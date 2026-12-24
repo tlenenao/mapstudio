@@ -22,7 +22,7 @@ test('writes the bytes of the public format', () => {
   assert.deepEqual(readGlyphs(bytes), { name: 'AB', range: '0-255', glyphs });
 });
 
-test('gives the distance to the edge: 192 on it, 32 less for each pixel outside', () => {
+test('gives the distance to the edge: 191 on it, 32 less for each pixel outside', () => {
   // Ink in the left half of 16 pixels by 9.
   const [width, height] = [16, 9];
   const ink = Uint8Array.from({ length: width * height * SCALE ** 2 }, (_, i) =>
@@ -39,7 +39,7 @@ test('measures the distance to a corner in a straight line', () => {
   const ink = new Uint8Array(size * size);
   for (let y = 0; y < 3 * SCALE; y++) ink.fill(1, y * size, y * size + 3 * SCALE);
   const field = fieldOf(ink, 9, 9);
-  assert.ok(Math.abs(field[5 * 9 + 5] - (192 - 32 * Math.hypot(2.5, 2.5))) <= 2);
+  assert.ok(Math.abs(field[5 * 9 + 5] - (191 - 32 * Math.hypot(2.5, 2.5))) <= 2);
 });
 
 for (const [title, name, message] of [

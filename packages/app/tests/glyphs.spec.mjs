@@ -10,6 +10,7 @@ const path = '@fontsource/source-sans-3/files/source-sans-3-latin-400-normal.wof
 const bytes = readFileSync(createRequire(import.meta.url).resolve(path));
 const font = create(bytes);
 const pixels = (units) => (units * 24) / font.unitsPerEm;
+const ascender = Math.floor(pixels(font.ascent));
 
 test('draws the glyphs of a font as it does itself', async ({ page }) => {
   const { files, missing } = await glyphFiles(page, bytes, 'Source Sans 3 Regular');
@@ -42,7 +43,7 @@ test('draws the glyphs of a font as it does itself', async ({ page }) => {
       near(glyph.left, bbox.minX);
       near(glyph.width, bbox.maxX - bbox.minX);
       near(glyph.height, bbox.maxY - bbox.minY);
-      near(glyph.top, bbox.maxY - font.ascent);
+      near(glyph.top + ascender, bbox.maxY);
       expect(glyph.bitmap).toHaveLength((glyph.width + 2 * BORDER) * (glyph.height + 2 * BORDER));
     });
   }
@@ -59,6 +60,8 @@ test('draws the glyphs of a font as it does itself', async ({ page }) => {
     const covered = await page.evaluate(
       async ({ bitmap, columns, rows, x, y, file }) => {
         const zoom = 8;
+        // Three quarters of 255: the cutoff of the format is a quarter.
+        const edge = 191.25;
         const face = new FontFace('expected', Uint8Array.fromBase64(file));
         document.fonts.add(await face.load());
         const canvas = new OffscreenCanvas(columns * zoom, rows * zoom).getContext('2d');
@@ -67,26 +70,29 @@ test('draws the glyphs of a font as it does itself', async ({ page }) => {
         const drawn = canvas.getImageData(0, 0, columns * zoom, rows * zoom).data;
         const at = (column, row) =>
           bitmap[Math.min(Math.max(row, 0), rows - 1) * columns + Math.min(Math.max(column, 0), columns - 1)];
-        let [both, either] = [0, 0];
+        let [both, field, drawing] = [0, 0, 0];
         for (let i = 0; i < drawn.length / 4; i++) {
           const u = ((i % (columns * zoom)) + 0.5) / zoom - 0.5;
           const v = (Math.floor(i / (columns * zoom)) + 0.5) / zoom - 0.5;
           const [column, row] = [Math.floor(u), Math.floor(v)];
           const mix = (r) => at(column, r) * (1 - u + column) + at(column + 1, r) * (u - column);
-          const inside = mix(row) * (1 - v + row) + mix(row + 1) * (v - row) >= 192;
+          const inside = mix(row) * (1 - v + row) + mix(row + 1) * (v - row) >= edge;
           const ink = drawn[4 * i + 3] >= 128;
           if (inside && ink) both++;
-          if (inside || ink) either++;
+          if (inside) field++;
+          if (ink) drawing++;
         }
-        return both / either;
+        return { drawing: both / drawing, field: both / field };
       },
       {
         ...{ bitmap: [...bitmap], columns: width + 2 * BORDER, rows: height + 2 * BORDER },
-        ...{ x: BORDER - left, y: BORDER + top + Math.ceil(pixels(font.ascent)) },
+        ...{ x: BORDER - left, y: BORDER + top + ascender },
         file: bytes.toString('base64'),
       },
     );
-    expect(covered).toBeGreaterThan(0.98);
+    // Neither thinner nor thicker than the drawing.
+    expect(covered.drawing).toBeGreaterThan(0.98);
+    expect(covered.field).toBeGreaterThan(0.98);
   });
 
   await test.step('the same bytes again', async () => {
