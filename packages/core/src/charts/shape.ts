@@ -4,6 +4,24 @@ import type { Pen } from './draw.ts';
 export type Question =
   'how-much' | 'over-time' | 'who-leads' | 'what-share' | 'how-spread' | 'related' | 'where' | 'against';
 
+// Without a capital: the application also says them in the middle of a sentence. Here, where nothing else would be
+// loaded with them.
+export const PROBLEMS = {
+  'needs-series': 'il faut un second regroupement',
+  'needs-two-measures': 'il faut un second indicateur',
+  'needs-reference': 'il faut une valeur de référence',
+  'needs-target': 'il faut un objectif',
+  'needs-spread': 'il faut la dispersion des valeurs',
+  'needs-zones': 'il faut le contour des zones',
+  'too-many-points': 'trop de valeurs pour cette forme de graphique',
+  'not-two-periods': 'il faut deux périodes',
+  'not-enough-points': 'pas assez de valeurs pour cette forme de graphique',
+  'not-a-share': 'ces valeurs ne sont pas les parts d’un tout',
+  'masked-values': 'des valeurs protégées empêchent ce graphique',
+  'annotation-hidden': 'un repère ne peut pas être affiché',
+  // Not loaded, or not delivered yet.
+  unavailable: 'ce graphique n’est pas encore disponible',
+};
 export type ChartProblem =
   | 'no-data'
   | 'all-masked'
@@ -12,20 +30,7 @@ export type ChartProblem =
   | 'not-additive'
   | 'negative-values'
   | 'not-ordered'
-  | 'needs-series'
-  | 'needs-two-measures'
-  | 'needs-reference'
-  | 'needs-target'
-  | 'needs-spread'
-  | 'needs-zones'
-  | 'too-many-points'
-  | 'not-two-periods'
-  | 'not-enough-points'
-  | 'not-a-share'
-  | 'masked-values'
-  | 'annotation-hidden'
-  // Not loaded, or not delivered yet.
-  | 'unavailable';
+  | keyof typeof PROBLEMS;
 
 // Drawn in a square of `size`.
 export type Icon = { id: string; size: number; nodes: readonly SvgNode[] };

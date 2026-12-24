@@ -1,4 +1,11 @@
-import type { BlockType, FormatId, SlotId } from '@mapstudio/core';
+import {
+  type BlockType,
+  type ChartKind,
+  type ChartProblem,
+  type FormatId,
+  PROBLEMS,
+  type SlotId,
+} from '@mapstudio/core';
 
 const slots: Record<SlotId, string> = {
   banner: 'bandeau',
@@ -326,19 +333,7 @@ export const texts = {
       'not-additive': 'ces valeurs ne s’additionnent pas',
       'negative-values': 'une valeur est négative',
       'not-ordered': 'ces groupes ne se suivent pas dans un ordre',
-      'needs-series': 'il faut un second regroupement',
-      'needs-two-measures': 'il faut un second indicateur',
-      'needs-reference': 'il faut une valeur de référence',
-      'needs-target': 'il faut un objectif',
-      'needs-spread': 'il faut la dispersion des valeurs',
-      'needs-zones': 'il faut le contour des zones',
-      'too-many-points': 'trop de valeurs, réduisez le nombre de groupes',
-      'not-two-periods': 'il faut deux périodes',
-      'not-enough-points': 'il n’y a pas assez de valeurs',
-      'not-a-share': 'ces valeurs ne sont pas les parts d’un tout',
-      'masked-values': 'des valeurs sont protégées',
-      'annotation-hidden': 'un repère ne peut pas être affiché',
-      unavailable: 'ce graphique n’est pas encore disponible',
+      ...PROBLEMS,
     } satisfies Record<ChartProblem, string>,
     impossible: (reason: string, kinds: string) => `Impossible, ${reason} : ${kinds}.`,
     errors: {

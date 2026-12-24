@@ -141,9 +141,7 @@ function upgrade({ base: old, pending, ...rest }: Draft): Known {
   const definition = applyPatches(old.definition, patchesOf(pending));
   const patches = (Object.keys(definition) as (keyof Definition)[])
     .filter((key) => JSON.stringify(definition[key]) !== JSON.stringify(base.definition[key]))
-    .map(
-      (key): JsonPatch => ({ op: 'replace', path: `/${key}`, value: definition[key] as JsonPatch['value'] }),
-    );
+    .map((key) => ({ op: 'replace', path: `/${key}`, value: definition[key] }) as JsonPatch);
   const last = pending.at(-1);
   // Its identifier too: `persist` recognises by it the draft that this one replaces.
   const waiting = last && patches.length > 0 ? [{ ...last, patches }] : [];

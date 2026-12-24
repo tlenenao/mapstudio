@@ -459,9 +459,11 @@ describeWithDatabase('definitions', () => {
       expect(answer).toMatchObject({ status: 503, body: { error: 'unavailable' } });
   });
   describeWithDatabase('written by the first application', () => {
+    // Someone else: the requests of one person are counted.
+    const coral = service.as('coral');
     /** As the first service stored it, with the lock held. */
     const stored = async (definition: object) => {
-      const url = await open(amber);
+      const url = await open(coral);
       await sql`update definitions set definition = ${JSON.stringify(definition)}::jsonb where id = ${url.split('/').at(-1)}::uuid`.execute(
         database,
       );
@@ -477,7 +479,7 @@ describeWithDatabase('definitions', () => {
     test('is read as the current version, several at a time, and the row stays as it was', async () => {
       for (const definition of Object.values(VERSION_1)) {
         const url = await stored(definition);
-        const answers = await Promise.all([amber('GET', url), amber('GET', url), amber('GET', url)]);
+        const answers = await Promise.all([coral('GET', url), coral('GET', url), coral('GET', url)]);
         for (const { status, body } of answers)
           expect([status, body.revision, body.definition]).toEqual([200, 1, parseDefinition(definition)]);
         expect(await rowOf(url)).toEqual(definition);
@@ -487,31 +489,31 @@ describeWithDatabase('definitions', () => {
       const before = VERSION_1['every-type'];
       const now = parseDefinition(before);
       const url = await stored(before);
-      const { body: version } = await amber('POST', `${url}/versions`, { name: 'Avant' });
-      expect((await amber('GET', `${url}/versions/${version.id}`)).body.definition).toEqual(now);
-      expect(await amber('PATCH', url, retitle('Deux', 1))).toMatchObject({ body: { revision: 2 } });
+      const { body: version } = await coral('POST', `${url}/versions`, { name: 'Avant' });
+      expect((await coral('GET', `${url}/versions/${version.id}`)).body.definition).toEqual(now);
+      expect(await coral('PATCH', url, retitle('Deux', 1))).toMatchObject({ body: { revision: 2 } });
       expect(await rowOf(url)).toEqual({ ...now, title: { ...now.title, text: 'Deux' } });
-      const restored = await amber('POST', `${url}/versions/${version.id}/restore`);
+      const restored = await coral('POST', `${url}/versions/${version.id}/restore`);
       expect(restored).toMatchObject({ status: 200, body: { revision: 3 } });
       expect(await rowOf(url)).toEqual(now);
       // An old page that makes a copy.
-      const copy = await amber('POST', '/api/definitions', { definition: before, layout: null });
+      const copy = await coral('POST', '/api/definitions', { definition: before, layout: null });
       expect([copy.status, copy.body.definition]).toEqual([201, now]);
     });
     test('a change of an old page is refused as a conflict, and nothing is written', async () => {
       const url = await stored(version1());
       const { schemaVersion: _, ...old } = retitle('Deux', 1);
       const conflict = { status: 409, body: { error: 'conflict', revision: 1 } };
-      expect(await amber('PATCH', url, old)).toMatchObject(conflict);
-      expect(await amber('PATCH', url, { ...old, schemaVersion: 3 })).toMatchObject(conflict);
+      expect(await coral('PATCH', url, old)).toMatchObject(conflict);
+      expect(await coral('PATCH', url, { ...old, schemaVersion: 3 })).toMatchObject(conflict);
       expect(await rowOf(url)).toEqual(version1());
       expect(await changesOf(url)).toEqual([]);
     });
     test('a change stored before the update is known again under its identifier', async () => {
-      const url = await open(amber);
+      const url = await open(coral);
       const { schemaVersion: _, ...old } = retitle('Deux', 1);
-      await amber('PATCH', url, { ...old, schemaVersion: SCHEMA_VERSION });
-      expect(await amber('PATCH', url, old)).toMatchObject({ status: 200, body: { revision: 2 } });
+      await coral('PATCH', url, { ...old, schemaVersion: SCHEMA_VERSION });
+      expect(await coral('PATCH', url, old)).toMatchObject({ status: 200, body: { revision: 2 } });
       expect(await changesOf(url)).toHaveLength(1);
     });
   });

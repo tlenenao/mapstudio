@@ -2,36 +2,27 @@ import type { ChartKind, SvgNode } from '../schema/index.ts';
 import { type DrawContext, fit, message, type Pen } from './draw.ts';
 import { marksOf, noData, PROTECTED, partsOf } from './points.ts';
 import { chartProblems, shapeOf } from './registry.ts';
-import type { ChartInput, ChartProblem, Shape } from './shape.ts';
+import { type ChartInput, type ChartProblem, PROBLEMS, type Shape } from './shape.ts';
 
-const MESSAGES: Record<Exclude<ChartProblem, 'no-data'>, string> = {
+const MESSAGES = {
   'all-masked': PROTECTED,
   'too-many-slices': 'Trop de parts pour cette forme de graphique',
   'no-comparison': 'Aucune comparaison disponible',
   'not-additive': 'Ces valeurs ne s’additionnent pas',
   'negative-values': 'Une valeur négative ne peut pas être une part',
   'not-ordered': 'Ces valeurs ne se suivent pas dans un ordre',
-  'needs-series': 'Il faut un second regroupement',
-  'needs-two-measures': 'Il faut un second indicateur',
-  'needs-reference': 'Il faut une valeur de référence',
-  'needs-target': 'Il faut un objectif',
-  'needs-spread': 'Il faut la dispersion des valeurs',
-  'needs-zones': 'Il faut le contour des zones',
-  'too-many-points': 'Trop de valeurs pour cette forme de graphique',
-  'not-two-periods': 'Il faut deux périodes',
-  'not-enough-points': 'Pas assez de valeurs pour cette forme de graphique',
-  'not-a-share': 'Ces valeurs ne sont pas les parts d’un tout',
-  'masked-values': 'Des valeurs protégées empêchent ce graphique',
-  'annotation-hidden': 'Un repère ne peut pas être affiché',
-  unavailable: 'Ce graphique n’est pas encore disponible',
 };
+const WORDS: Record<Exclude<ChartProblem, 'no-data'>, string> = { ...PROBLEMS, ...MESSAGES };
 // Far above any real figure, and low enough for a sum or a difference to stay finite.
 const LIMIT = 1e300;
 // The sentence that takes the place of the drawing, or null.
 export function chartMessage(kind: ChartKind, input: ChartInput): string | null {
   const { result } = input;
   const problem = chartProblems(kind, input)[0];
-  if (problem) return problem === 'no-data' ? noData(result.period) : MESSAGES[problem];
+  if (problem)
+    return problem === 'no-data'
+      ? noData(result.period)
+      : WORDS[problem].replace(/^./, (c) => c.toUpperCase());
   const marks = marksOf(result);
   if (marks.some(({ value, previous }) => Math.max(Math.abs(value ?? 0), Math.abs(previous ?? 0)) > LIMIT))
     return 'Valeur trop grande pour être dessinée';

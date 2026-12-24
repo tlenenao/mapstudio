@@ -7,6 +7,7 @@ export * from './format.ts';
 export * from './indicator.ts';
 export * from './migrate.ts';
 export * from './period.ts';
+export * from './result.ts';
 export * from './text.ts';
 export * from './theme.ts';
 export * from './units.ts';

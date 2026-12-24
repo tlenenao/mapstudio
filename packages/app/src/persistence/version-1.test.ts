@@ -51,7 +51,7 @@ const OLD_FORM = [
     op: 'add',
     path: '/pages/0/blocks/6',
     value: { ...VERSION_1['every-type'].pages[0].blocks[4], id: 'prices' },
-  }),
+  } as JsonPatch),
   renamed('Nouveau titre'),
 ];
 async function leave(changes: Partial<Draft> = {}): Promise<Draft> {

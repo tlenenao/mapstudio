@@ -15,4 +15,5 @@ export type {
   Shape,
   ZoneShapes,
 } from './shape.ts';
+export { PROBLEMS } from './shape.ts';
 export { svgToString } from './svg.ts';

@@ -51,9 +51,9 @@ test('it answers with the result, or with the code of the error', async () => {
     supportsStatistics: true,
   });
   const request = {
-    ...{ indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+    ...({ indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' } as const),
     ...neutralRequest(),
-  } as const;
+  };
   const scope = {
     period: { kind: 'year', year: 2024 },
     entity: null,
