@@ -85,7 +85,8 @@ const connect = (service, host, port, timeout) =>
 
 // At rest no Chromium runs: this asks the renderer for its health, which prints, and gives the signal to every process
 // of Chromium as soon as the page has its own. A good answer serves for a few seconds without printing: asks again
-// until a Chromium starts. `then` follows, with `answer`, the promise of the health.
+// until a Chromium starts, and leaves alone the one of the healthcheck of Docker, seen once its own request is over:
+// the answer would come from before the signal. `then` follows, with `answer`, the promise of the health.
 const CHROMIUM = `const { readdirSync, readFileSync } = require('node:fs');
   const chromium = () => readdirSync('/proc').filter(Number).flatMap((pid) => {
     try {
@@ -98,15 +99,20 @@ const signalChromium = (signal, then) =>
     'render',
     `${CHROMIUM}
      let answer;
+     let pending = false;
      let found = false;
      const ask = () => {
+       pending = true;
        answer = fetch('http://127.0.0.1:21001/health').then(({ status }) => status);
-       answer.then(() => found || setTimeout(ask, 50), failed);
+       answer.then(() => {
+         pending = false;
+         if (!found) setTimeout(ask, 50);
+       }, failed);
      };
      ask();
      const watch = () => {
        const list = chromium();
-       if (!list.some(({ args }) => args.includes('--type=renderer'))) return setImmediate(watch);
+       if (!pending || !list.some(({ args }) => args.includes('--type=renderer'))) return setImmediate(watch);
        found = true;
        const send = (list) => {
          for (const { pid } of list) try { process.kill(pid, '${signal}'); } catch {} // Gone with its parent.
@@ -289,7 +295,7 @@ await check('the export engine makes a PDF and a PNG from a test page, and finds
     if (!documentToSvg(document, fonts).startsWith('<svg')) throw new Error('no SVG');
     const size = [16, 20].map((at) => Buffer.from(png).readUInt32BE(at));
     done([Buffer.from(pdf).toString('latin1', 0, 5), Buffer.from(png).toString('latin1', 1, 4), ...size, fonts.length].join(' '));
-  })().catch((error) => done(String(error)));`;
+  })().catch((error) => done(String(error.cause ?? error)));`;
   assert.equal(probe('render', script, 20_000), '%PDF- PNG 2160 2160 16');
 });
 
