@@ -55,6 +55,8 @@ export function SidePanel({
   const side = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const inserted = useRef(false);
+  // Ready before the first block is selected, or the Tab key would find nothing after its heading. A failure is told then.
+  useEffect(() => void loadPanel().catch(() => {}), []);
   const [tries, setTries] = useState(0);
   // The next step after an insertion is the first field of the new block.
   useEffect(() => {

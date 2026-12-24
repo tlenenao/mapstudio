@@ -22,6 +22,10 @@
     outline: 2px solid var(--ms-color-focus);
   }
 }
+.name {
+  align-self: center;
+  font-weight: 700;
+}
 .panel {
   display: grid;
   gap: var(--ms-space-3);

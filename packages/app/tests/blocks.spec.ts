@@ -86,7 +86,9 @@ test('the sources come with the first figure, once, and can be added again', asy
   for (let i = 0; i < 3; i++) await insert(page, 'Chiffre clé');
   await expect(drawing(page, FIGURE)).toHaveCount(3);
   await expect(blocks(page)).toHaveCount(4);
-  const cited = sheet(page).getByText(/^Source : Suivi des réparations \(données .* \d{4}\)\.$/);
+  const cited = blocks(page).filter({
+    hasText: /Source\s:\sSuivi\sdes\sréparations\s\(données\s.*\s\d{4}\)\./,
+  });
   await expect(cited).toHaveCount(1);
   await page.getByRole('button', { name: 'Bloc sources' }).click();
   await page.keyboard.press('Delete');
@@ -325,8 +327,8 @@ test('says that the data client did not load, and tries again', async ({ page, p
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Éditeur');
 });
 test('keeps the page when the settings did not load, and tries again', async ({ page }) => {
-  await open(page);
   await page.route(/\/assets\/BlockPanel-.*\.js/, (route) => route.abort());
+  await open(page);
   await button(page, 'Chiffre clé').click();
   await expect(page.getByRole('alert')).toHaveText('Les réglages n’ont pas pu être chargés.');
   await expect(blocks(page)).toHaveCount(2);
