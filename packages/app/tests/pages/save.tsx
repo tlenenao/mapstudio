@@ -53,6 +53,15 @@ function Title({
 
 function Page({ session: { auth } }: { session: Session }) {
   const [id, setId] = useState(() => new URLSearchParams(location.search).get('id') ?? '');
+  const [hasLeft, setHasLeft] = useState(false);
+  useEffect(() => {
+    const leave = () => setHasLeft(true);
+    addEventListener('popstate', leave);
+    return () => removeEventListener('popstate', leave);
+  }, []);
+  return hasLeft ? <h1>Ailleurs</h1> : <Holder id={id} setId={setId} auth={auth} />;
+}
+function Holder({ id, setId, auth }: { id: string; setId: (id: string) => void; auth: Session['auth'] }) {
   const { saving, view } = useSync(id, auth);
   const open = (copy: string) => {
     history.pushState(null, '', `?id=${copy}`);

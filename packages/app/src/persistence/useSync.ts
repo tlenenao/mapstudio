@@ -1,7 +1,7 @@
 import type { Auth } from '@mapstudio/auth';
 import type { Change, Definition, FrozenLayout } from '@mapstudio/core';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { ApiFailure, createApiClient, type FailureCode } from './api.ts';
+import { ApiFailure, codeOf, createApiClient, type FailureCode } from './api.ts';
 import { createDrafts } from './draft.ts';
 import { forgetEdited, savings, wasEdited } from './leave.ts';
 import { createSync, type Opened, OpeningReplaced, type SyncState } from './sync.ts';
@@ -9,6 +9,7 @@ import { createSync, type Opened, OpeningReplaced, type SyncState } from './sync
 export type SaveView = {
   /** `failed`: nothing could be opened. What was shown before, if anything, stays, read only. */
   phase: 'opening' | 'open' | 'failed';
+  /** Of the opening. While `open`, `not-found`: the version saved was asked for, and is gone. */
   failure: FailureCode | null;
   /** A new `key` each time something else must be shown: the editor reads its content once. */
   content:
@@ -18,7 +19,7 @@ export type SaveView = {
         recovered: number;
       })
     | null;
-  /** Means nothing about the content unless `phase` is `open`, except `readOnly`. */
+  /** Means nothing about the content unless `phase` is `open`, except `readOnly`: true once closing begins. */
   state: SyncState;
 };
 export type Saving = {
@@ -29,7 +30,10 @@ export type Saving = {
   composed(layout: FrozenLayout): void;
   /** Again: after a failure, or to take over from another tab. Never rejects. */
   open(options?: { takeOver?: boolean }): Promise<void>;
-  /** After `conflict` or `rejected`: gives up what the service does not have, and shows what it has. */
+  /**
+   * After `conflict` or `rejected`: gives up what the service does not have, and shows what it has. Rejects with
+   * an `ApiFailure`, and gives up nothing, when that cannot be read: this device may hold the only copy.
+   */
   revert(): Promise<void>;
   /**
    * What is on the screen becomes another infographic, whose identifier is returned. The draft is given up only
@@ -60,7 +64,8 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
   const listeners = new Set<() => void>();
   let view: SaveView = { phase: 'opening', failure: null, content: null, state: sync.getState() };
   const set = (part: Partial<SaveView>) => {
-    view = { ...view, ...part, state: sync.getState() };
+    const state = sync.getState();
+    view = { ...view, ...part, state: closing ? { ...state, readOnly: true } : state };
     for (const listener of listeners) listener();
   };
   sync.subscribe(() => set({}));
@@ -86,7 +91,7 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
       if (wasEdited()) forgetEdited();
     } catch (error) {
       if (error instanceof OpeningReplaced) return;
-      set({ phase: 'failed', failure: error instanceof ApiFailure ? error.code : 'unavailable' });
+      set({ phase: 'failed', failure: codeOf(error) });
     }
   }
   // `opening` first: the state says `saved` as soon as nothing waits any more.
@@ -95,8 +100,9 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
     await sync.discard();
   }
   async function close(): Promise<void> {
-    const { pending, readOnly } = sync.getState();
-    if (pending > 0 && !readOnly) await sync.flush();
+    const { pending, readOnly, status } = sync.getState();
+    // Offline, `sync.close()` tries once more: enough.
+    if (pending > 0 && !readOnly && status !== 'offline') await sync.flush();
     await sync.close();
     savings.delete(saving);
   }
@@ -112,6 +118,10 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
     },
     open,
     async revert() {
+      await deps.api.read(id).catch((error) => {
+        if (codeOf(error) === 'not-found') set({ failure: 'not-found' });
+        throw error;
+      });
       await discard();
       await open();
     },
@@ -133,7 +143,10 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
     flush: sync.flush,
     leavePage: () => void sync.close(),
     close: () => {
-      closing ??= close();
+      if (!closing) {
+        closing = close();
+        set({});
+      }
       return closing;
     },
     getView: () => view,

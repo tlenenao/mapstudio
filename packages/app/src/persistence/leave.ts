@@ -1,7 +1,7 @@
 import type { Auth } from '@mapstudio/auth';
 import { texts } from '../texts.ts';
 import { createDrafts } from './draft.ts';
-import type { Sync } from './sync.ts';
+import type { Sync, SyncState } from './sync.ts';
 
 // Apart from `useSync.ts`: the library signs out too, and does not load the engine.
 type Open = {
@@ -9,26 +9,37 @@ type Open = {
   /** Sends what waits, then settles once nothing more will be written here. */
   close(): Promise<void>;
   flush: Sync['flush'];
-  getView(): { state: { unwritten: number; readOnly: boolean } };
+  getView(): { state: Pick<SyncState, 'status' | 'pending' | 'unwritten' | 'readOnly'> };
 };
 /** Those of this page that are not closed yet, even if their screen is gone. */
 export const savings = new Set<Open>();
 
-const flushAll = () => Promise.all([...savings].map((saving) => saving.flush()));
+const flushAll = (some: Iterable<Open> = savings) => Promise.all([...some].map((saving) => saving.flush()));
+// Nobody waits a minute to sign out. What was not sent stays in the draft.
+const LEAVE_MS = 10_000;
+const atMost = (work: Promise<unknown>) =>
+  Promise.race([work, new Promise((resolve) => setTimeout(resolve, LEAVE_MS))]);
 
 /** False: changes are written nowhere, and the person stays. */
 export async function signOut(
   auth: Pick<Auth, 'getState' | 'signOut'>,
   { mayLose = () => confirm(texts.save.signOutAnyway), drafts = createDrafts() } = {},
 ): Promise<boolean> {
-  await flushAll();
+  // Offline, the closing tries once more: enough.
+  await atMost(flushAll([...savings].filter((saving) => saving.getView().state.status !== 'offline')));
   const open = [...savings];
   if (open.some((saving) => saving.getView().state.unwritten > 0) && !mayLose()) return false;
-  await Promise.all(open.map((saving) => saving.close()));
+  const closed = Promise.all(open.map((saving) => saving.close()));
+  await atMost(closed);
   const state = auth.getState();
-  // Without a storage, there is nothing to empty.
-  if (state.status !== 'signed-out') await drafts.strip(state.username).catch(() => {});
+  const strip = async () => {
+    // Without a storage, there is nothing to empty.
+    if (state.status !== 'signed-out') await drafts.strip(state.username).catch(() => {});
+  };
+  await strip();
   await auth.signOut();
+  // An answer that comes only now writes its draft again.
+  void closed.then(strip);
   return true;
 }
 
@@ -42,6 +53,10 @@ export const forgetEdited = (): void =>
 /** The page goes away: what waits is written here first, and taken back on return. `returnTo`: without a hash. */
 export async function signInAgain(auth: Pick<Auth, 'signIn'>, returnTo: string): Promise<void> {
   await flushAll();
-  const isEdited = [...savings].some((saving) => !saving.getView().state.readOnly);
+  // With nothing to take back, another device that has it since is not evicted.
+  const isEdited = [...savings].some((saving) => {
+    const { readOnly, pending } = saving.getView().state;
+    return !readOnly && pending > 0;
+  });
   await auth.signIn(isEdited ? returnTo + EDITED : returnTo);
 }

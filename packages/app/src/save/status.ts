@@ -1,6 +1,7 @@
 import type { SyncState } from '../persistence/sync.ts';
 import type { SaveView } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';
+import { causeOf } from './cause.ts';
 import { momentOf } from './moment.ts';
 
 const say = texts.save;
@@ -9,18 +10,26 @@ const say = texts.save;
 export const isAtRisk = ({ unwritten, warnings }: SyncState): boolean =>
   unwritten > 0 && (warnings.includes('storage') || warnings.includes('draft'));
 
+/** Once open. Deleted elsewhere: what is shown exists only here. */
+export const isGone = ({ failure, state }: SaveView): boolean =>
+  failure === 'not-found' || state.failure === 'not-found';
+
 export function stateText(view: SaveView | null, now: Date): string {
   if (!view || view.phase === 'opening') return say.opening;
   if (view.phase === 'failed') return say.notOpened;
-  const { status, savedAt, unwritten, readOnly } = view.state;
+  if (isGone(view)) return say.deleted;
+  const { status, savedAt, pending, unwritten, readOnly, failure } = view.state;
   switch (status) {
     case 'saved':
       return say.saved(savedAt ? momentOf(savedAt, now) : '');
     case 'saving':
       return unwritten > 0 ? say.saving : say.local;
     case 'offline':
-      if (readOnly) return say.offlineReading;
-      return isAtRisk(view.state) ? say.offlineUnwritten : say.offline;
+      if (readOnly) return say.offlineReading(causeOf(failure));
+      if (isAtRisk(view.state)) return say.offlineUnwritten(causeOf(failure));
+      return failure === 'unauthenticated' ? say.sessionLost : say.offline(causeOf(failure));
+    case 'locked':
+      return pending > unwritten ? say.lockedPending(pending - unwritten) : say.locked;
     default:
       return say[status];
   }

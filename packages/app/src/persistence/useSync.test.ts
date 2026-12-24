@@ -119,7 +119,8 @@ test('the version saved cannot be opened after a conflict: said, and offered aga
     const { phase, state } = saving.getView();
     views.push(`${phase} ${state.status}`);
   });
-  service.fate = () => 'unreachable';
+  // Read, then out of reach.
+  service.fate = ({ name }) => (name === 'GET' ? 'served' : 'unreachable');
   await saving.revert();
   expect(saving.getView()).toMatchObject({ phase: 'failed', failure: 'offline', state: { readOnly: true } });
   // `open saved` would show « Enregistré ».
@@ -131,6 +132,99 @@ test('the version saved cannot be opened after a conflict: said, and offered aga
     failure: null,
     content: { definition: { title: { text: 'ailleurs' } } },
   });
+});
+test('the version saved cannot be read: nothing is given up for it', async () => {
+  const saving = await inConflict();
+  service.fate = () => 'unreachable';
+  await expect(saving.revert()).rejects.toMatchObject({ code: 'offline' });
+  expect(saving.getView()).toMatchObject({ phase: 'open', state: { status: 'conflict', pending: 1 } });
+  expect(await stored()).toMatchObject({ pending: [{}] });
+});
+test('deleted elsewhere while a change waits: the only copy left is never given up', async () => {
+  const saving = begin();
+  await settle();
+  await write(saving, 'mine');
+  service.definitions.clear();
+  await saving.flush();
+  expect(saving.getView().state).toMatchObject({ status: 'rejected', failure: 'not-found' });
+  await expect(saving.revert()).rejects.toMatchObject({ code: 'not-found' });
+  expect(await stored()).toMatchObject({ pending: [{}] });
+  expect(titleOf(await saving.copy())).toBe('mine');
+  expect(await stored()).not.toHaveProperty('pending');
+});
+test('deleted after a conflict: known once the version saved is asked for', async () => {
+  const saving = await inConflict();
+  service.definitions.clear();
+  await expect(saving.revert()).rejects.toMatchObject({ code: 'not-found' });
+  expect(saving.getView()).toMatchObject({
+    phase: 'open',
+    failure: 'not-found',
+    state: { status: 'conflict', pending: 1 },
+  });
+  expect(await stored()).toMatchObject({ pending: [{}] });
+});
+test('another device takes over while a change waits here: it is counted, and kept', async () => {
+  const saving = begin();
+  await settle();
+  await write(saving, 'mine');
+  const other = openTab(service, { drafts: createDrafts(createStore('device', 'drafts')) });
+  await other.sync.open({ takeOver: true });
+  await saving.flush();
+  expect(saving.getView().state).toMatchObject({ status: 'locked', pending: 1, unwritten: 0 });
+  expect(await stored()).toMatchObject({ pending: [{}] });
+  // Signed in again, it asks before evicting the other.
+  const auth = authOf();
+  await signInAgain(auth, '/e/x');
+  expect(auth.signIn).toHaveBeenCalledWith('/e/x');
+});
+test('says why the last call failed, until one succeeds', async () => {
+  const saving = begin();
+  await settle();
+  expect(saving.getView().state.failure).toBeNull();
+  service.fate = () => 401;
+  await write(saving, 'a');
+  await saving.flush();
+  expect(saving.getView().state).toMatchObject({ status: 'offline', failure: 'unauthenticated' });
+  service.fate = () => 'served';
+  await saving.flush();
+  expect(saving.getView().state).toMatchObject({ status: 'saved', failure: null });
+});
+test('says why the opening shows only what this device has', async () => {
+  const first = begin();
+  await settle();
+  fail('PATCH', 'unreachable');
+  await write(first, 'mine');
+  await first.close();
+  const reopened = async (fate: Fate, name?: string) => {
+    service.fate = (call) => (!name || call.name === name ? fate : 'served');
+    const saving = begin();
+    await settle();
+    return saving;
+  };
+  const refused = await reopened(413, 'PATCH');
+  expect(refused.getView().state).toMatchObject({ status: 'rejected', failure: 'too-large' });
+  service.fate = () => 'served';
+  await refused.close();
+  const silent = await reopened('unreachable');
+  expect(silent.getView().state).toMatchObject({ status: 'offline', failure: 'offline' });
+  service.fate = () => 401;
+  await silent.flush();
+  expect(silent.getView().state).toMatchObject({ status: 'offline', failure: 'unauthenticated' });
+  service.fate = () => 'served';
+  service.definitions.clear();
+  await silent.close();
+  const deleted = await reopened('served');
+  expect(deleted.getView().state).toMatchObject({ status: 'rejected', failure: 'not-found', pending: 1 });
+});
+test('opened twice at once: the first is not a failure', async () => {
+  const saving = begin();
+  await settle();
+  const phases: string[] = [];
+  saving.subscribe(() => phases.push(saving.getView().phase));
+  await Promise.all([saving.open(), saving.open()]);
+  await settle();
+  expect(phases).not.toContain('failed');
+  expect(saving.getView().phase).toBe('open');
 });
 test('an infographic that does not exist', async () => {
   service.definitions.clear();
@@ -158,6 +252,19 @@ test('a copy whose lines are refused is made without them', async () => {
   saving.composed(layoutOf(2001));
   expect(service.find(await saving.copy()).layout).toBeNull();
   expect(service.names().filter((name) => name === 'POST /')).toHaveLength(2);
+});
+test('a copy takes the lines saved with what it copies, never those of what was shown before', async () => {
+  service.seed(ID, newDefinition('page-1'), layoutOf(1));
+  const saving = begin();
+  await settle();
+  // Nothing was composed here yet.
+  expect(service.find(await saving.copy()).layout).toEqual(layoutOf(1));
+  saving.composed(layoutOf(2));
+  expect(service.find(await saving.copy()).layout).toEqual(layoutOf(2));
+  elsewhere();
+  service.find(ID).layout = layoutOf(3);
+  await saving.open({ takeOver: true });
+  expect(service.find(await saving.copy()).layout).toEqual(layoutOf(3));
 });
 test('a tab taken over keeps in a copy what is written nowhere, and leaves the draft of the other', async () => {
   const saving = begin();
@@ -192,8 +299,10 @@ test('closed while the page stays: what waits is sent, even above the 64 KB of a
   const value = 'x'.repeat(190);
   const patches = Array.from({ length: 400 }, () => ({ op: 'replace', path: '/title/text', value }) as const);
   await saving.add(changeOf(patches), newDefinition('page-1'));
+  expect(savings.size).toBe(1);
   await saving.close();
   expect(titleOf()).toBe(value);
+  expect(savings.size).toBe(0);
 });
 // The double mounting of React in development.
 test('closed before it opened: never takes the lock', async () => {
@@ -233,6 +342,58 @@ test('signing out with a change written nowhere: only if the person accepts', as
   service.fate = () => 'served';
   await saving.flush();
   expect(titleOf()).toBe('b');
+});
+test('signing out while the service is silent: one last try, not three', async () => {
+  const saving = begin();
+  await settle();
+  service.fate = () => 'unreachable';
+  await write(saving, 'a');
+  await saving.flush();
+  expect(saving.getView().state.status).toBe('offline');
+  const before = service.calls.length;
+  expect(await signOut(authOf(), { mayLose: () => false, drafts: drafts() })).toBe(true);
+  expect(service.names().slice(before)).toEqual(['PATCH', 'DELETE lock']);
+  expect(await stored()).toMatchObject({ pending: [{}] });
+});
+test('signing out ends even when no answer comes, and a late one leaves no content', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const saving = begin();
+    await settle();
+    const answer = Promise.withResolvers<Fate>();
+    service.fate = () => answer.promise;
+    await write(saving, 'a');
+    const auth = authOf();
+    const leaving = signOut(auth, { mayLose: () => false, drafts: drafts() });
+    for (let i = 0; i < 4; i++) {
+      await settle();
+      vi.advanceTimersByTime(10_000);
+    }
+    await settle();
+    expect(auth.signOut).toHaveBeenCalledOnce();
+    expect(await leaving).toBe(true);
+    expect(await stored()).toMatchObject({ pending: [{}] });
+    answer.resolve('served');
+    await settle();
+    expect(titleOf()).toBe('a');
+    expect(await stored()).toEqual({ tab: expect.any(String) });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+test('read only as soon as the person leaves: a change would be written nowhere', async () => {
+  const saving = begin();
+  await settle();
+  const answer = Promise.withResolvers<Fate>();
+  service.fate = ({ name }) => (name === 'DELETE lock' ? answer.promise : 'served');
+  const auth = authOf();
+  const leaving = signOut(auth, { mayLose: () => false, drafts: drafts() });
+  await settle();
+  expect(saving.getView().state.readOnly).toBe(true);
+  // Its token still gives the lock back.
+  expect(auth.signOut).not.toHaveBeenCalled();
+  answer.resolve('served');
+  expect(await leaving).toBe(true);
 });
 test('signing out without any storage', async () => {
   const auth = authOf();
@@ -291,6 +452,13 @@ test('a page that only read asks as usual on return', async () => {
   const saving = begin();
   await settle();
   expect(saving.getView().state.status).toBe('locked');
+  const auth = authOf();
+  await signInAgain(auth, '/e/x');
+  expect(auth.signIn).toHaveBeenCalledWith('/e/x');
+});
+test('nothing waits: on return, another device is not evicted', async () => {
+  begin();
+  await settle();
   const auth = authOf();
   await signInAgain(auth, '/e/x');
   expect(auth.signIn).toHaveBeenCalledWith('/e/x');

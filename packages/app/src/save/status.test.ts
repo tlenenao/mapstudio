@@ -23,6 +23,7 @@ const viewOf = (state: Partial<SyncState>, part: Partial<SaveView> = {}): SaveVi
     pending: 0,
     unwritten: 0,
     readOnly: false,
+    failure: null,
     warnings: [],
     ...state,
   },
@@ -33,6 +34,7 @@ const textOf = (state: Partial<SyncState>, part?: Partial<SaveView>) => stateTex
 test('moments are those of the reader, with the day when it is not today', () => {
   expect(momentOf('2026-01-15T09:42:00Z', now)).toBe('à 10:42');
   expect(momentOf('2026-01-14T09:42:00Z', now)).toBe('le 14 janvier 2026 à 10:42');
+  expect(momentOf('2026-01-01T09:42:00Z', now)).toBe('le 1er janvier 2026 à 10:42');
   // Today here, yesterday in UTC.
   expect(momentOf('2026-01-14T23:30:00Z', now)).toBe('à 00:30');
 });
@@ -41,6 +43,21 @@ test.each<[string, Partial<SyncState>, RegExp]>([
   ['being written', { status: 'saving', pending: 1, unwritten: 1 }, /^Enregistrement…$/],
   ['written here', { status: 'saving', pending: 1 }, /^Enregistré sur cet appareil$/],
   ['offline', { status: 'offline', pending: 1 }, /^Enregistré sur cet appareil\. .*ne répond pas/],
+  [
+    'offline, session lost',
+    { status: 'offline', pending: 1, failure: 'unauthenticated' },
+    /^Enregistré sur cet appareil\. Votre session a expiré/,
+  ],
+  [
+    'offline, too many requests',
+    { status: 'offline', pending: 1, failure: 'quota' },
+    /^Enregistré sur cet appareil\. MapStudio reçoit trop de demandes/,
+  ],
+  [
+    'offline, written nowhere, session lost',
+    { status: 'offline', pending: 1, unwritten: 1, failure: 'unauthenticated', warnings: ['storage'] },
+    /^Non enregistré\. Votre session a expiré/,
+  ],
   // For a moment, at each change: not the time to frighten.
   [
     'offline, being written',
@@ -65,6 +82,16 @@ test.each<[string, Partial<SyncState>, RegExp]>([
   ['conflict', { status: 'conflict', pending: 1 }, /^Non enregistré : modifiée ailleurs$/],
   ['rejected', { status: 'rejected', pending: 1 }, /^Non enregistré : refusé/],
   ['locked', { status: 'locked', readOnly: true }, /^Lecture seule : ouverte dans un autre onglet$/],
+  [
+    'locked, with changes kept here',
+    { status: 'locked', readOnly: true, pending: 2 },
+    /^Lecture seule : ouverte ailleurs, 2 modifications pas encore enregistrées$/,
+  ],
+  [
+    'deleted',
+    { status: 'rejected', pending: 1, failure: 'not-found' },
+    /^Non enregistré : supprimée ailleurs$/,
+  ],
   ['outdated', { status: 'outdated', readOnly: true }, /^Lecture seule : .*rechargé$/],
 ])('says %s in words', (_, state, text) => {
   expect(textOf(state)).toMatch(text);
@@ -104,4 +131,10 @@ test('announces a failure once, then the return, and nothing at each save', () =
   // Heard again the next time.
   hear({ status: 'offline', pending: 1 });
   expect(heard).toHaveLength(3);
+});
+test('a failure is no longer said once it is over, and nothing is said while nothing is open', () => {
+  const failed = announcementOf('', viewOf({ status: 'offline', pending: 1 }));
+  expect(announcementOf(failed, viewOf({ status: 'conflict', pending: 1 }))).toBe('');
+  expect(announcementOf(failed, viewOf({ status: 'saving', pending: 1 }))).toBe(failed);
+  expect(announcementOf(failed, viewOf({}, { phase: 'opening' }))).toBe(failed);
 });

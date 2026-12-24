@@ -10,7 +10,7 @@ import {
   MAX_PATCHES,
   migrate,
 } from '@mapstudio/core';
-import { type ApiClient, ApiFailure } from './api.ts';
+import { type ApiClient, codeOf, type FailureCode } from './api.ts';
 import type { Draft, DraftStore, Waiting } from './draft.ts';
 
 export type SyncState = {
@@ -19,6 +19,8 @@ export type SyncState = {
    * `outdated`: the service holds a definition of a newer application. The page must be reloaded.
    */
   status: 'saved' | 'saving' | 'offline' | 'conflict' | 'locked' | 'rejected' | 'outdated';
+  /** Why the last call failed, until one succeeds. */
+  failure: FailureCode | null;
   /** When the service last stored something. */
   savedAt: string | null;
   /** Changes that the service is not known to have. */
@@ -91,8 +93,7 @@ type Hold = 'claimed' | 'refused' | 'kept';
 type Known = { draft: Draft; definition: Definition };
 
 // Refused again, however often the same request is sent.
-const FINAL = new Set<ApiFailure['code']>(['invalid', 'too-large', 'not-found', 'too-recent']);
-const codeOf = (error: unknown) => (error instanceof ApiFailure ? error.code : 'offline');
+const FINAL = new Set<FailureCode>(['invalid', 'too-large', 'not-found', 'too-recent']);
 const patchesOf = (changes: readonly Waiting[]) => changes.flatMap(({ patches }) => patches);
 
 const encoder = new TextEncoder();
@@ -179,6 +180,7 @@ export function createSync(
   let inFlight = false;
 
   let status: SyncState['status'] = 'saved';
+  let failure: FailureCode | null = null;
   let savedAt: string | null = null;
   let readOnly = true;
   const warnings = new Set<SyncState['warnings'][number]>();
@@ -205,6 +207,7 @@ export function createSync(
   const unwritten = () => added - Math.max(written, accepted);
   const stateOf = (): SyncState => ({
     status,
+    failure,
     savedAt,
     pending: added - accepted,
     unwritten: unwritten(),
@@ -339,6 +342,7 @@ export function createSync(
     left = false;
     prepare();
     delay = RETRY_MS;
+    failure = null;
     savedAt = now();
     if (status !== 'locked') status = pending.length > 0 ? 'saving' : 'saved';
     void persist();
@@ -348,6 +352,7 @@ export function createSync(
     // Lost during the send: a failure of the network no longer matters.
     if (status === 'locked') return;
     const code = codeOf(error);
+    failure = code;
     if (code === 'locked') lose();
     else if (code === 'conflict') status = 'conflict';
     else if (FINAL.has(code)) status = 'rejected';
@@ -412,6 +417,7 @@ export function createSync(
   type Start = Pick<SyncState, 'status' | 'readOnly'> &
     Pick<Draft, 'base' | 'layout'> & {
       hold: Hold;
+      failure?: FailureCode;
       seen?: Partial<Draft> | undefined;
       warnings?: SyncState['warnings'];
       pending?: readonly Waiting[];
@@ -421,6 +427,7 @@ export function createSync(
   function start(from: Start): void {
     ({ base, layout, status, readOnly, hold, seen, pending = [], batch = null } = from);
     left = batch !== null;
+    failure = from.failure ?? null;
     prepare();
     warnings.clear();
     for (const warning of from.warnings ?? []) warnings.add(warning);
@@ -486,11 +493,11 @@ export function createSync(
     } satisfies Partial<Start>;
     const recovered = known?.draft.pending.length ?? 0;
     let rest: readonly Waiting[] = known?.draft.pending ?? [];
-    const stop = (kept: Known, status: 'conflict' | 'rejected'): Outcome => {
+    const stop = (kept: Known, status: 'conflict' | 'rejected', failure: FailureCode): Outcome => {
       const { base, layout } = kept.draft;
       return {
         opened: openedFrom(kept, recovered),
-        from: { base, layout, pending: rest, status, readOnly: false, ...mine },
+        from: { base, layout, pending: rest, status, failure, readOnly: false, ...mine },
       };
     };
 
@@ -509,8 +516,8 @@ export function createSync(
         check();
         const code = codeOf(error);
         if (code === 'locked') return watch();
-        if (code === 'conflict') return stop(known, 'conflict');
-        if (FINAL.has(code)) return stop(known, 'rejected');
+        if (code === 'conflict') return stop(known, 'conflict', code);
+        if (FINAL.has(code)) return stop(known, 'rejected', code);
         throw error;
       }
     }
@@ -522,11 +529,11 @@ export function createSync(
       // Otherwise the lines of the draft are those of an older document.
       if (same) layout = known.draft.layout ?? layout;
       if (rest.length > 0) {
-        if (!same) return stop(known, 'conflict');
+        if (!same) return stop(known, 'conflict', 'conflict');
         try {
           definition = applyPatches(definition, patchesOf(rest));
         } catch (error) {
-          if (error instanceof DefinitionError) return stop(known, 'conflict');
+          if (error instanceof DefinitionError) return stop(known, 'conflict', 'conflict');
           throw error;
         }
       }
@@ -553,7 +560,7 @@ export function createSync(
     const known = typeof understood === 'string' ? shown : understood;
     if (!known) throw error;
     const code = codeOf(error);
-    const from = { ...known.draft, batch: null, readOnly: true, hold: 'kept' } as const;
+    const from = { ...known.draft, failure: code, batch: null, readOnly: true, hold: 'kept' } as const;
     const opened = openedFrom(known, known.draft.pending.length);
     if (code === 'too-recent') return { opened, from: { ...from, status: 'outdated' } };
     if (FINAL.has(code)) {
@@ -579,8 +586,9 @@ export function createSync(
               retryOpening = null;
               deliver(outcome, resolve);
             },
-            () => {
+            (error) => {
               if (replaced(turn)) return;
+              failure = codeOf(error);
               status = 'offline';
               publish();
               retry(again);

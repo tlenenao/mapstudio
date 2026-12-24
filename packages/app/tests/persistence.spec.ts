@@ -203,6 +203,19 @@ test.describe('two tabs', () => {
     await expect(second.getByText(/^Enregistré/).first()).toBeFocused();
     await expect.poll(() => titleIn(service)).toBe('Bilan annuel');
   });
+  test('another device takes over: says what waits here, which is found again', async ({ page, service }) => {
+    await open(page);
+    await field(page).fill('Bilan annuel');
+    await says(page, 'Enregistré sur cet appareil');
+    service.find(ID).lock = { tab: 'another device', expires: Date.parse('2030-01-01') };
+    await online(page);
+    await says(page, 'Lecture seule : ouverte ailleurs, une modification pas encore enregistrée');
+    await says(page, /Votre dernière modification n’était pas encore enregistrée.*gardée sur cet appareil/);
+    await expectAccessible(page);
+    await press(page, 'Reprendre ici');
+    await expect(field(page)).toHaveValue('Bilan annuel');
+    await expect.poll(() => titleIn(service)).toBe('Bilan annuel');
+  });
   test('what is written nowhere is offered a copy before taking over again', async ({
     context,
     page,
@@ -291,11 +304,20 @@ test.describe('a conflict', () => {
     await says(page, /Vous travaillez maintenant dans la copie/);
     expect(count(service, 'POST /')).toBe(1);
   });
-  test('the version saved, even when it does not open at once', async ({ page, service }) => {
+  test('the version saved, only once it can be read', async ({ page, service }) => {
     await openInConflict(page, service);
     service.fate = () => 'unreachable';
     await press(page, 'Choisir la version à garder');
     await expect(page.getByRole('dialog')).toContainText('abandonne votre dernière modification');
+    await press(page, 'Reprendre la version enregistrée');
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText(
+      'n’a pas pu être lue : MapStudio ne répond pas',
+    );
+    await expectAccessible(page);
+    expect(await draftsOf(page)).toMatchObject([{ pending: [{}] }]);
+    await expect(field(page)).toHaveValue('Ma version');
+    // Read, then out of reach.
+    service.fate = ({ name }) => (name === 'GET' ? 'served' : 'unreachable');
     await press(page, 'Reprendre la version enregistrée');
     await expect(page.getByRole('alert')).toContainText('n’a pas pu être ouverte');
     await expect(page.getByText(/^Enregistré/)).toHaveCount(0);
@@ -304,6 +326,36 @@ test.describe('a conflict', () => {
     await press(page, 'Réessayer');
     await expect(field(page)).toHaveValue('Changé ailleurs');
     await expect(editable(page)).toHaveText('modifiable');
+  });
+  test('deleted elsewhere: only a copy is offered, and nothing is lost', async ({ page, service }) => {
+    await open(page);
+    await field(page).fill('Ma version');
+    await says(page, 'Enregistré sur cet appareil');
+    service.definitions.clear();
+    await online(page);
+    await expect(page.getByRole('alert')).toContainText('Cette infographie a été supprimée ailleurs');
+    await expectAccessible(page);
+    await press(page, 'Garder ma version');
+    await expect(button(page, 'Reprendre la version enregistrée')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).not.toContainText('version enregistrée');
+    await press(page, 'Garder ma version dans une copie');
+    await says(page, /Vous travaillez maintenant dans la copie/);
+    await expect(field(page)).toHaveValue('Ma version');
+  });
+  test('a copy that ends after the person has left leads nowhere', async ({ page, service }) => {
+    await openInConflict(page, service);
+    await press(page, 'Choisir la version à garder');
+    const answer = Promise.withResolvers<'served'>();
+    service.fate = ({ name }) => (name === 'POST /' ? answer.promise : 'served');
+    await press(page, 'Garder ma version dans une copie');
+    await says(page, 'Copie en cours…');
+    await page.evaluate(() => void dispatchEvent(new PopStateEvent('popstate')));
+    await expect(heading(page)).toHaveText('Ailleurs');
+    const created = page.waitForResponse((response) => response.request().method() === 'POST');
+    answer.resolve('served');
+    await (await created).finished();
+    await page.waitForTimeout(200);
+    expect(page.url()).toContain(HOLDER);
   });
   test('a change that the service refuses', async ({ page, service }) => {
     await open(page);
@@ -381,7 +433,7 @@ test.describe('the session', () => {
     portal.oauth.options.failure = 'refused';
     await field(page).fill('Bilan annuel');
     await online(page);
-    await says(page, /MapStudio ne répond pas/);
+    await says(page, /^Enregistré sur cet appareil\. Votre session a expiré/);
     portal.oauth.options.failure = 'none';
     await press(page, 'Se reconnecter');
     // The address of the test page belongs to another document.
@@ -403,7 +455,7 @@ test.describe('the library', () => {
     const items = page.getByRole('list', { name: 'Vos infographies' }).getByRole('listitem');
     await expect(items).toHaveText([
       /^BilanA4 portrait, modifiée à 08:42/,
-      /^Plus ancienA4 portrait, modifiée le 1 janvier 2026 à 00:30/,
+      /^Plus ancienA4 portrait, modifiée le 1er janvier 2026 à 00:30/,
     ]);
     await expectAccessible(page);
     await page.getByRole('link', { name: 'Bilan' }).press('Enter');
@@ -442,7 +494,103 @@ test.describe('the library', () => {
     await signedIn(page);
     service.fate = ({ name }) => (name === 'POST /' ? 429 : 'served');
     await press(page, 'Nouvelle infographie');
-    await expect(page.getByRole('alert')).toContainText('n’a pas été créée');
+    await expect(page.getByRole('alert')).toContainText(
+      'n’a pas été créée : MapStudio reçoit trop de demandes',
+    );
+  });
+  test('a creation that ends after the person has left leads nowhere', async ({ page, service }) => {
+    await signedIn(page);
+    const answer = Promise.withResolvers<'served'>();
+    service.fate = ({ name }) => (name === 'POST /' ? answer.promise : 'served');
+    await press(page, 'Nouvelle infographie');
+    await page.getByRole('link', { name: 'Bilan' }).click();
+    await expect(heading(page)).toHaveText('Éditeur');
+    const created = page.waitForResponse((response) => response.request().method() === 'POST');
+    answer.resolve('served');
+    await (await created).finished();
+    await page.waitForTimeout(200);
+    expect(page.url()).toMatch(new RegExp(`/e/${ID}$`));
+  });
+  test('a list that comes late erases neither the message of an action nor a newer list', async ({
+    page,
+    service,
+  }) => {
+    const [late, asked] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let first = true;
+    await page.route('**/api/definitions', async (route) => {
+      if (route.request().method() !== 'GET' || !first) return route.fallback();
+      first = false;
+      const response = await route.fetch();
+      asked.resolve();
+      await late.promise;
+      await route.fulfill({ response });
+    });
+    await signedIn(page);
+    await asked.promise;
+    service.fate = ({ name }) => (name === 'POST /' ? 'lost' : 'served');
+    await press(page, 'Nouvelle infographie');
+    await expect(page.getByRole('link', { name: 'Sans titre' })).toBeVisible();
+    const answered = page.waitForResponse((response) => response.request().method() === 'GET');
+    late.resolve();
+    await (await answered).finished();
+    await page.waitForTimeout(200);
+    await expect(page.getByRole('alert')).toContainText('existe peut-être déjà');
+    await expect(page.getByRole('link', { name: 'Sans titre' })).toBeVisible();
+  });
+  test('says that an infographic may exist, and reads the list again on request', async ({
+    page,
+    service,
+  }) => {
+    await signedIn(page);
+    service.fate = ({ name }) => (name === 'POST /' ? 'lost' : 'unreachable');
+    await press(page, 'Nouvelle infographie');
+    await expect(page.getByText(/existe peut-être déjà/)).toBeVisible();
+    service.fate = () => 'served';
+    await press(page, 'Réessayer');
+    await expect(page.getByRole('link', { name: 'Sans titre' })).toBeVisible();
+    await expect(page.getByText(/existe peut-être déjà/)).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(1);
+  });
+  test('a removal under way is said, and is not cancelled', async ({ page, service }) => {
+    await signedIn(page);
+    await press(page, 'Supprimer « Bilan »');
+    const answer = Promise.withResolvers<'served'>();
+    service.fate = ({ name }) => (name === 'DELETE' ? answer.promise : 'served');
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Supprimer' }).press('Enter');
+    await expect(dialog.getByRole('status')).toHaveText('Suppression en cours…');
+    await dialog.getByRole('button', { name: 'Annuler' }).press('Enter');
+    await expect(dialog).toBeVisible();
+    answer.resolve('served');
+    await expect(dialog).toHaveCount(0);
+  });
+  test('a title of spaces still has a name, and a long word stays inside', async ({ page, service }) => {
+    service.seed(ID, titled('   '));
+    const long = '00000000-0000-4000-8000-000000000002';
+    service.seed(long, titled('m'.repeat(200)));
+    await signedIn(page);
+    await expect(page.getByRole('link', { name: 'Sans titre' })).toBeVisible();
+    await expect(button(page, 'Supprimer « Sans titre »')).toBeVisible();
+    await page.setViewportSize({ width: 360, height: 700 });
+    await press(page, `Supprimer « ${'m'.repeat(200)} »`);
+    const dialog = page.getByRole('dialog');
+    const isWider = (selector: string) =>
+      page.locator(selector).evaluate((element) => element.scrollWidth > element.clientWidth);
+    expect(await isWider('[role=dialog]')).toBe(false);
+    await dialog.getByRole('button', { name: 'Supprimer' }).click();
+    await expect(page.getByRole('status')).toContainText('est supprimée');
+    expect(await isWider('main')).toBe(false);
+  });
+  test.describe('late in the evening', () => {
+    test.use({ fixedClock: false });
+    test('gives the day once midnight has passed', async ({ page }) => {
+      await signedIn(page);
+      await page.clock.install({ time: '2026-01-15T23:59:00+01:00' });
+      await page.reload();
+      await says(page, /modifiée à 08:42/);
+      await page.clock.runFor(70_000);
+      await says(page, /modifiée le 15 janvier 2026 à 08:42/);
+    });
   });
   test('removes one, once confirmed, with the keyboard only', async ({ page, service }) => {
     await signedIn(page);
