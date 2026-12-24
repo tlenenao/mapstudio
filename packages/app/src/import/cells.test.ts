@@ -93,7 +93,9 @@ test.each([
   ['a code that starts with zero', ['Code', '01234', '75001'], ['Code', '01234', '75001'], []],
   ['a long identifier', ['Code', '1234567890123456', '12'], ['Code', '1234567890123456', '12'], []],
   ['a header that looks like a code', ['01', '5', '6'], ['01', 5, 6], []],
-  ['a header that is a percentage', ['50 %', '5', '6'], [50, 5, 6], []],
+  ['a header that is a percentage', ['50 %', '5', '6'], [50, 5, 6], [0]],
+  ['a percentage in the first row, without a header', ['12 %', '0,5', '0,7'], [12, 0.5, 0.7], [0]],
+  ['a year above percentages', ['2024', '12 %', '5 %'], [2024, 12, 5], []],
   ['a text among numbers', ['12', 'n. c.', '1,5'], [12, 'n. c.', 1.5], []],
 ] as const)('a column is read as a whole: %s', (_, column, cells, ambiguous) => {
   expect(typed(...column)).toEqual({ cells, ambiguous });
@@ -150,6 +152,20 @@ test.each([
   // As many digits as zeros.
   [181, '00000', 5],
   [182, '0', null],
+  // Zeros first, with more around them.
+  [183, '00000;-00000', 5],
+  [184, '[$-40C]00000', 5],
+  [185, '00\\-000', 5],
+  // Zeros first or a unit that changes with the value: not applied, and told.
+  [186, '0#" "##" "##" "##" "##', 'unsure'],
+  [187, '00 00', 'unsure'],
+  [188, '0000.0', 'unsure'],
+  [189, '[<1]0%;0', 'unsure'],
+  [190, '[>=1]0;0.0%', 'unsure'],
+  [191, '[<=99999]00000;00000\\-0000', 'unsure'],
+  [192, '[<1]0"%";0', null],
+  [193, '[Red]0%', 'percent'],
+  [194, '0.00E+00', null],
 ])('the format %d %.30j is %s', (id, code, expected) => {
   expect(formatOf(id, code)).toBe(expected);
 });

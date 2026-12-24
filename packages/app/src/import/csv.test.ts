@@ -116,6 +116,51 @@ test.each([
       ['C', 't;u'],
     ],
   ],
+  // Another separator inside the texts of a table cut by commas.
+  [
+    'Nom,Tailles,Prix\nA,38|40,12\nB,36|42,30\nC,40|44,25',
+    [
+      ['Nom', 'Tailles', 'Prix'],
+      ['A', '38|40', '12'],
+      ['B', '36|42', '30'],
+      ['C', '40|44', '25'],
+    ],
+  ],
+  [
+    'Nom,Note,Prix\nA,bon; cher,12\nB,vu; ok,3\nC,neuf; ok,4',
+    [
+      ['Nom', 'Note', 'Prix'],
+      ['A', 'bon; cher', '12'],
+      ['B', 'vu; ok', '3'],
+      ['C', 'neuf; ok', '4'],
+    ],
+  ],
+  // Commas in every row, and still a table cut by semicolons.
+  [
+    'Site, bât.;Prix\nNord, A;12,5\nSud, B;8,5',
+    [
+      ['Site, bât.', 'Prix'],
+      ['Nord, A', '12,5'],
+      ['Sud, B', '8,5'],
+    ],
+  ],
+  // A quotation mark inside a quoted text: an inch.
+  [
+    'Ref;Nom;Prix\nA;"12"" tube";1,5\nB;"14"" tube";2,5\nC;"16"" tube";3,5',
+    [
+      ['Ref', 'Nom', 'Prix'],
+      ['A', '12" tube', '1,5'],
+      ['B', '14" tube', '2,5'],
+      ['C', '16" tube', '3,5'],
+    ],
+  ],
+  [
+    'A,"12"" tube",3\nB,"14"" tube",4',
+    [
+      ['A', '12" tube', '3'],
+      ['B', '14" tube', '4'],
+    ],
+  ],
 ])('%j', (text, rows) => expect(parseCsv(text)).toEqual(rows));
 test('a quotation mark that never closes is told', () => {
   expect(() => parseCsv('a;b\n"1;2\n3;4')).toThrow(failure('damaged', 'quote'));
@@ -213,6 +258,11 @@ test('pasted cells: tabulations only, blank rows kept', () => {
   });
   expect(readPasted('1,5\n2,5').rows).toEqual([[1.5], [2.5]]);
   expect(readPasted('"deux\nlignes"\t1').rows).toEqual([['deux\nlignes', 1]]);
+});
+test('pasted cells: the blank rows at the end are not counted', () => {
+  expect(readPasted(`a\t1\n${'\n'.repeat(700)}`)).toMatchObject({ rows: [['a', 1]], cut: null });
+  expect(readPasted(`${'1\n'.repeat(501)}${'\n'.repeat(700)}`).cut).toEqual({ rows: 1, columns: 0 });
+  expect(readPasted(`a\n${'\n'.repeat(700)}b\n\n`).cut).toEqual({ rows: 202, columns: 0 });
 });
 test('pasted cells: the same limits', () => {
   const { rows, cut } = readPasted(`${'1\t'.repeat(20)}1\n`.repeat(501));

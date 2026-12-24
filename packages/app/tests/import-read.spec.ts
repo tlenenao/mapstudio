@@ -138,6 +138,18 @@ test('percentages, codes, durations, and what is lost', async ({ page }) => {
     (await sheetsOf(page, { sheets: { a: rows }, styles }))[0]?.ambiguous;
   expect(await ambiguous(year + share)).toEqual([]);
   expect(await ambiguous(year + share + year)).toEqual([0]);
+  // A percentage is no header.
+  expect(await ambiguous(share + year)).toEqual([0]);
+});
+test('a format that is not applied is told', async ({ page }) => {
+  const formats = ['00\\-000', '0# ## ## ## ##', '[&lt;1]0%;0'];
+  const styles =
+    `<numFmts>${formats.map((code, i) => `<numFmt numFmtId="${200 + i}" formatCode="${code}"/>`).join('')}</numFmts>` +
+    `<cellXfs>${formats.map((_, i) => `<xf numFmtId="${200 + i}"/>`).join('')}</cellXfs>`;
+  const a = '<row><c s="0"><v>1234</v></c><c s="1"><v>612345678</v></c><c s="2"><v>5</v></c></row>';
+  expect(await sheetsOf(page, { sheets: { a }, styles })).toMatchObject([
+    { rows: [['01234', 612345678, 5]], ambiguous: [1, 2] },
+  ]);
 });
 test('formulas never computed are counted, not taken for empty cells', async ({ page }) => {
   const a = '<row><c><f>1+1</f><v></v></c><c t="str"><f>""</f><v></v></c></row>';
