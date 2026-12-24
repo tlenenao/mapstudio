@@ -41,6 +41,7 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/admin/Admin.tsx': { imports: ['index.html'] },
     'src/export/ExportDialog.tsx': { imports: ['_react.js'] },
     'src/Map.tsx': {},
+    'src/icons/data.json': {},
     ...changes,
   };
   const dist = mkdtempSync(join(tmpdir(), 'weights-'));
@@ -134,6 +135,24 @@ test('fails above the budget of the editor alone', () => {
   const { status, stderr } = weigh({ 'src/blocks/TextEditor.tsx': 351 });
   assert.equal(status, 1);
   assert.match(stderr, /editor/);
+  assert.doesNotMatch(stderr, /library/);
+});
+test('weighs the pictograms alone', () => {
+  const { status, stdout } = weigh({ 'src/icons/data.json': 40 });
+  assert.equal(status, 0);
+  assert.match(stdout, /^pictograms: 40\.\d KB of 45$/m);
+  assert.match(stdout, /^editor: 8\.\d KB of 350$/m);
+  const heavy = weigh({ 'src/icons/data.json': 46 });
+  assert.equal(heavy.status, 1);
+  assert.match(heavy.stderr, /^pictograms: 46\.\d KB of 45, over budget/m);
+});
+test('refuses the pictograms in what a screen loads at first', () => {
+  const { status, stderr } = weigh(
+    {},
+    { 'src/routes/Editor.tsx': { imports: ['index.html', 'src/icons/data.json'] } },
+  );
+  assert.equal(status, 1);
+  assert.match(stderr, /^editor: src\/icons\/data\.json must load on demand$/m);
   assert.doesNotMatch(stderr, /library/);
 });
 test('refuses a module missing from the manifest, unless it is pending', () => {
