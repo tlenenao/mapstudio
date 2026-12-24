@@ -578,15 +578,15 @@ test.describe('the library', () => {
       page.locator(selector).evaluate((element) => element.scrollWidth > element.clientWidth);
     expect(await isWider('[role=dialog]')).toBe(false);
     await dialog.getByRole('button', { name: 'Supprimer' }).click();
+    await expect(dialog).toHaveCount(0);
     await expect(page.getByRole('status')).toContainText('est supprimée');
     expect(await isWider('main')).toBe(false);
   });
   test.describe('late in the evening', () => {
     test.use({ fixedClock: false });
-    test('gives the day once midnight has passed', async ({ page }) => {
-      await signedIn(page);
+    test('gives the day once midnight has passed', async ({ page, service: _ }) => {
       await page.clock.install({ time: '2026-01-15T23:59:00+01:00' });
-      await page.reload();
+      await signedIn(page);
       await says(page, /modifiée à 08:42/);
       await page.clock.runFor(70_000);
       await says(page, /modifiée le 15 janvier 2026 à 08:42/);
@@ -604,6 +604,7 @@ test.describe('the library', () => {
     expect(service.definitions.size).toBe(1);
     await page.keyboard.press('Enter');
     await dialog.getByRole('button', { name: 'Supprimer' }).press('Enter');
+    await expect(dialog).toHaveCount(0);
     await expect(page.getByRole('status')).toHaveText('« Bilan » est supprimée.');
     await expect(remove).toHaveCount(0);
     await expect(heading(page)).toBeFocused();
