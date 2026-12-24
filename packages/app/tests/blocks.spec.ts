@@ -245,6 +245,8 @@ test.describe('the settings', () => {
     await expect(button(page, 'Chiffre clé')).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { level: 2 })).toBeFocused();
+    // The settings may still be loading.
+    await expect(page.getByRole('button', { name: 'Indicateur' })).toBeVisible();
     await page.keyboard.press('Tab');
     await expect(page.getByRole('button', { name: 'Indicateur' })).toBeFocused();
     await page.keyboard.press('Tab');
