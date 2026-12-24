@@ -1,0 +1,256 @@
+// Exports the reference documents through a running composition, as a person would, and checks the files:
+//   PORTAL_URL=http://172.17.0.1:21069/portal docker compose -f deploy/compose.yaml up --detach
+//   PORTAL_URL=http://172.17.0.1:21069/portal node scripts/pdf-checks/run.mjs <folder for the files>
+// The address is one of this machine that the containers reach: a false Portal answers there.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { resolve } from 'node:path';
+import { chromium } from '@playwright/test';
+import { newDefinition } from '../../packages/core/src/index.ts';
+import { compare, readPdf } from './fidelity.mjs';
+import { readReferences } from './fixtures.mjs';
+
+const MB = 1024 * 1024;
+const folder = resolve(process.argv[2] ?? 'pdf-checks');
+mkdirSync(folder, { recursive: true });
+
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
+const compose = (...args) =>
+  docker('compose', '-f', resolve(import.meta.dirname, '../../deploy/compose.yaml'), ...args);
+const inside = (service, ...command) => compose('exec', '-T', service, ...command);
+const cgroup = (service, file) => inside(service, 'cat', `/sys/fs/cgroup/${file}`);
+const origin = `http://${compose('port', 'server', '21000')}`;
+const restarts = (service) =>
+  Number(docker('inspect', '--format', '{{.RestartCount}}', compose('ps', '--quiet', service)));
+
+const table = [];
+let failed = false;
+/** `body` gives the figures, or throws. All the checks run, whatever the others say. */
+async function check(label, limit, body) {
+  let [ok, figures] = [true, ''];
+  try {
+    figures = await body();
+  } catch (error) {
+    [ok, figures] = [false, error.message];
+    failed = true;
+  }
+  table.push([label, limit, figures, ok ? 'ok' : 'NOT OK']);
+  console.log(`${ok ? 'ok' : 'not ok'} - ${label} (${limit}): ${figures}`);
+}
+
+// Another person at each run: the exports of a day are counted.
+const username = `reference-${Date.now()}`;
+const headers = { 'x-esri-authorization': 'Bearer reference', 'content-type': 'application/json' };
+const portal = createServer((_request, response) =>
+  response.setHeader('content-type', 'application/json').end(JSON.stringify({ username })),
+);
+const { hostname, port } = new URL(process.env.PORTAL_URL);
+await new Promise((ready, reject) => portal.on('error', reject).listen(Number(port), hostname, ready));
+const browser = await chromium.launch();
+
+async function post(path, body) {
+  const start = performance.now();
+  const response = await fetch(`${origin}/api${path}`, { method: 'POST', headers, body });
+  const file = Buffer.from(await response.arrayBuffer());
+  assert.ok(response.ok, `HTTP ${response.status}: ${file.toString('utf8', 0, 300)}`);
+  return { file, seconds: (performance.now() - start) / 1000 };
+}
+const { id } = JSON.parse(
+  (await post('/definitions', JSON.stringify({ definition: newDefinition('page-1'), layout: null }))).file,
+);
+const exportOf = (document, output) =>
+  post(`/definitions/${id}/exports`, JSON.stringify({ output, document }));
+
+const valuesOf = (value) =>
+  typeof value === 'object' && value !== null
+    ? Object.values(value).reduce((sum, child) => sum + 1 + valuesOf(child), 0)
+    : 0;
+
+// The pixels of a PNG, read by a browser. Each question is a rectangle in pixels; its answer, the bytes RGBA.
+const reader = await browser.newPage();
+const pixelsOf = (file, questions) =>
+  reader.evaluate(
+    async ({ base64, questions }) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.fromBase64(base64)]));
+      const { width, height } = image;
+      const pen = new OffscreenCanvas(width, height).getContext('2d');
+      pen.drawImage(image, 0, 0);
+      return { width, height, answers: questions.map((q) => [...pen.getImageData(...q).data]) };
+    },
+    { base64: file.toString('base64'), questions },
+  );
+
+try {
+  const references = await readReferences(browser, 21068);
+  const names = Object.keys(references);
+  const files = {};
+  for (const name of names) {
+    files[name] = {};
+    for (const output of ['pdf', 'png', 'svg']) {
+      const { file } = await exportOf(references[name], output);
+      files[name][output] = file;
+      writeFileSync(resolve(folder, `${name}.${output}`), file);
+    }
+    writeFileSync(resolve(folder, `${name}.json`), JSON.stringify(references[name]));
+  }
+
+  for (const name of names) {
+    const document = references[name];
+    const pdf = await readPdf(files[name].pdf);
+    await check(`${name}: text, start, end and baseline of each line`, '0 different, < 0.5 mm', () => {
+      const { count, different, worst } = compare(document, pdf.parts);
+      assert.deepEqual(different, []);
+      const figures = Object.entries(worst).map(([key, value]) => `${key} ${value.toFixed(3)}`);
+      assert.ok(count > 0 && Object.values(worst).every((value) => value < 0.5), figures.join(', '));
+      return `${count} lines, ${figures.join(', ')} mm`;
+    });
+    await check(`${name}: fonts`, 'all embedded, those of the theme', () => {
+      const families = pdf.fonts.map(({ family }) => family);
+      assert.ok(
+        pdf.fonts.length > 0 && pdf.fonts.every(({ embedded }) => embedded),
+        JSON.stringify(pdf.fonts),
+      );
+      assert.ok(
+        families.every((family) => /^Source(Sans3|Serif4)/.test(family.replaceAll(' ', ''))),
+        families.join(', '),
+      );
+      return [...new Set(families)].join(', ');
+    });
+    await check(`${name}: author, date and revision in the three files`, 'as in the document', () => {
+      const { author, date, revision } = document.metadata;
+      const { Author, CreationDate, Custom } = pdf.info;
+      const day = `D:${date.replace(/\D/g, '').slice(0, 14)}`;
+      assert.deepEqual(
+        [Author, CreationDate.slice(0, day.length), Custom?.get('Revision')],
+        [author, day, String(revision)],
+      );
+      const { png, svg } = files[name];
+      for (const text of [`Author\0\0\0\0\0${author}`, `Creation Time\0\0\0\0\0${date}`])
+        assert.ok(png.includes(text), text);
+      assert.ok(png.includes(`Revision\0\0\0\0\0${revision}`));
+      const drawing = svg.toString();
+      for (const text of [`>${author}<`, `>${date}<`, `<xmpMM:VersionID>${revision}<`])
+        assert.ok(drawing.includes(text), text);
+      return `${author}, ${date}, ${revision}`;
+    });
+    await check(`${name}: values in the document`, 'half of 50,000', () => {
+      const values = valuesOf(document);
+      assert.ok(values <= 25_000, `${values}: the limit of \`bounded\` must be looked at again`);
+      return `${values}`;
+    });
+  }
+
+  await check('the check of the lines sees a fault', '1 mm, or one letter', async () => {
+    const { parts } = await readPdf(files.a4.pdf);
+    const seen = (change) => {
+      const { different, worst } = compare(references.a4, change);
+      return different.length > 0 || Object.values(worst).some((value) => value >= 0.5);
+    };
+    const at = parts.findIndex(({ text }) => text.includes('’'));
+    const but = (changes) => parts.map((part, i) => (i === at ? { ...part, ...changes(part) } : part));
+    assert.ok(at >= 0 && !seen(but(() => ({}))));
+    assert.ok(seen(but(({ text }) => ({ text: text.replace('’', 'ʼ') }))));
+    assert.ok(seen(but(({ start, end }) => ({ start: start + 0.9, end: end + 0.9 }))));
+    return 'seen';
+  });
+
+  await check('square: size and edges of the PNG', '2160 x 2160, only the background', async () => {
+    const last = 2159;
+    const edges = [
+      [0, 0, 2160, 1],
+      [0, last, 2160, 1],
+      [0, 0, 1, 2160],
+      [last, 0, 1, 2160],
+    ];
+    const { width, height, answers } = await pixelsOf(files.square.png, edges);
+    assert.deepEqual([width, height], [2160, 2160]);
+    const background = Number.parseInt(references.square.theme.colors.background.slice(1), 16);
+    let others = 0;
+    for (const bytes of answers)
+      for (let i = 0; i < bytes.length; i += 4)
+        if (((bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2]) !== background) others++;
+    assert.equal(others, 0, `${others} pixels of another colour`);
+    return `${width} x ${height}, 0 pixel of another colour`;
+  });
+
+  await check('a4: the thinnest lines are drawn', 'all of them', async () => {
+    const perMm = 300 / 25.4;
+    const lines = references.a4.pages[0].blocks.filter(({ id }) => id.startsWith('thin'));
+    const questions = lines.map(({ rect: { x, y, width, height } }) => {
+      // Across the line, 13 pixels, at a third of its length: away from the other lines.
+      const [cx, cy] = width > height ? [x + width / 3, y + height / 2] : [x + width / 2, y + height / 3];
+      const [px, py] = [Math.floor(cx * perMm), Math.floor(cy * perMm)];
+      return width > height ? [px, py - 6, 1, 13] : [px - 6, py, 13, 1];
+    });
+    const { answers } = await pixelsOf(files.a4.png, questions);
+    // Black on white: the ink, in millimetres.
+    const drawn = answers.map((bytes) => {
+      let ink = 0;
+      for (let i = 0; i < bytes.length; i += 4) ink += 1 - bytes[i] / 255;
+      return ink / perMm;
+    });
+    const figures = lines
+      .map(({ rect }, i) => `${Math.min(rect.width, rect.height)} -> ${drawn[i].toFixed(2)}`)
+      .join(', ');
+    assert.ok(lines.length > 0 && drawn.every((thickness) => thickness > 0.05), figures);
+    return `${figures} mm`;
+  });
+
+  for (const [name, limit] of [
+    ['a4', 15],
+    ['a3', 60],
+  ])
+    await check(`${name}: duration of a PDF, median of 5`, `${limit} s`, async () => {
+      const durations = [];
+      for (let i = 0; i < 5; i++) durations.push((await exportOf(references[name], 'pdf')).seconds);
+      const median = durations.sort((a, b) => a - b)[2];
+      assert.ok(median < limit, `${median} s`);
+      return `${median.toFixed(2)} s`;
+    });
+
+  // Since the start of the container. As the kernel counts for the limit: files read are in it too.
+  const peakOf = (service) => {
+    assert.match(cgroup(service, 'memory.events'), /^oom_kill 0$/m);
+    assert.equal(restarts(service), 0);
+    return Number(cgroup(service, 'memory.peak')) / MB;
+  };
+  await check('memory of the renderer, two A3 at once', '1536 MB', async () => {
+    await Promise.all([exportOf(references.a3, 'png'), exportOf(references.a3, 'png')]);
+    const peak = peakOf('render');
+    assert.ok(peak < 1536, `${Math.round(peak)} MB`);
+    return `${Math.round(peak)} MB`;
+  });
+  await check('memory of the service, two bodies of 40 MB at once', '300 MB, no restart', async () => {
+    const before = Math.round(peakOf('server'));
+    const document = {
+      ...references.a4,
+      files: [{ id: 'large', type: 'application/pdf', base64: 'A'.repeat(4 * Math.floor(9.9 * MB)) }],
+    };
+    await Promise.all([exportOf(document, 'pdf'), exportOf(document, 'pdf')]);
+    const peak = peakOf('server');
+    assert.ok(peak < 300, `${Math.round(peak)} MB`);
+    return `${Math.round(peak)} MB (${before} before), renderer ${Math.round(peakOf('render'))} MB`;
+  });
+
+  await check('inventory of the licences in both images', 'the same, with Ghostscript', () => {
+    const [server, render] = ['server', 'render'].map((service) =>
+      inside(service, 'cat', '/usr/share/doc/mapstudio/licenses.txt'),
+    );
+    assert.equal(server, render);
+    for (const name of ['fastify', 'ghostscript', 'pdf-lib', 'react'])
+      assert.match(server, new RegExp(`^${name} \\d`, 'm'));
+    return `${server.split('\n').length} lines`;
+  });
+} finally {
+  await browser.close();
+  portal.close();
+}
+writeFileSync(
+  resolve(folder, 'summary.md'),
+  [['Check', 'Limit', 'Figures', 'Result'], ['---', '---', '---', '---'], ...table]
+    .map((cells) => `| ${cells.map((cell) => cell.replace(/[|\n]/g, ' ')).join(' | ')} |\n`)
+    .join(''),
+);
+process.exitCode = failed ? 1 : 0;

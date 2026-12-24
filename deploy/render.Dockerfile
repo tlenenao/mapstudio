@@ -1,11 +1,27 @@
 FROM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS node
 
-FROM node AS dependencies
+# The three stages of server.Dockerfile, word for word: built once for both images.
+FROM node AS pnpm
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # The version comes from package.json, which the rule cannot see.
 # hadolint ignore=DL3016
 RUN npm install --prefix /opt/pnpm --ignore-scripts "$(node -p 'require("./package.json").packageManager')"
+
+FROM pnpm AS app
+# What .dockerignore lets through.
+COPY packages packages
+RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --filter "@mapstudio/app..." \
+  && /opt/pnpm/node_modules/.bin/pnpm --filter @mapstudio/app exec vite build
+
+FROM pnpm AS licenses
+COPY packages packages
+COPY scripts/licenses.mjs scripts/
+# Everything that is distributed, in both images.
+RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod \
+  && PATH="/opt/pnpm/node_modules/.bin:$PATH" node scripts/licenses.mjs > /licenses.txt
+
+FROM pnpm AS dependencies
 COPY packages/core/package.json packages/core/
 COPY packages/render/package.json packages/render/
 RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod --filter "@mapstudio/render..."
@@ -44,6 +60,9 @@ COPY --from=dependencies /app /app
 WORKDIR /app/packages/render
 COPY packages/core/src ../core/src
 COPY packages/render/src src
+# For its page /render.
+COPY --from=app /app/packages/app/dist ../app/dist
+COPY --from=licenses /licenses.txt /usr/share/doc/mapstudio/licenses.txt
 # pwuser
 USER 1001:1001
 CMD ["node", "src/main.ts"]

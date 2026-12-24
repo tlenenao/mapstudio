@@ -13,6 +13,13 @@ COPY packages packages
 RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --filter "@mapstudio/app..." \
   && /opt/pnpm/node_modules/.bin/pnpm --filter @mapstudio/app exec vite build
 
+FROM pnpm AS licenses
+COPY packages packages
+COPY scripts/licenses.mjs scripts/
+# Everything that is distributed, in both images.
+RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod \
+  && PATH="/opt/pnpm/node_modules/.bin:$PATH" node scripts/licenses.mjs > /licenses.txt
+
 FROM pnpm AS dependencies
 COPY packages/core/package.json packages/core/
 COPY packages/server/package.json packages/server/
@@ -22,6 +29,7 @@ FROM node
 ENV NODE_ENV=production APP_DIR=/app/packages/app/dist
 COPY --from=dependencies /app /app
 COPY --from=app /app/packages/app/dist /app/packages/app/dist
+COPY --from=licenses /licenses.txt /usr/share/doc/mapstudio/licenses.txt
 WORKDIR /app/packages/server
 COPY packages/core/src ../core/src
 COPY packages/server/src src
