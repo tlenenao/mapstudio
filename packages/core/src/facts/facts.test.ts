@@ -170,7 +170,7 @@ test('the periods do not give a masked comparison', () => {
     points,
     total: 120,
     compare: 'previous-year',
-    trend: years([4, 6, 8, 120], 138),
+    trend: years([20, 30, 8, 120], 178),
   } as const;
   expect(kindsIn(inputOf({ ...changes, previousTotal: null }))).toEqual([]);
   expect(kindsIn(inputOf({ ...changes, previousTotal: 8 }))).toEqual(['change', 'trend', 'record']);
@@ -264,6 +264,8 @@ test('peers are equal when their values are written the same', () => {
   const close = groups(84.4, 84.1, 20, 10, 5);
   expect(rank(close, 0)).toMatchObject({ rank: { value: 1 }, tied: { value: 2 } });
   expect(rank(close, 1)).toMatchObject({ rank: { value: 2 }, tied: { value: 1 } });
+  // Written in scientific notation, with three decimals.
+  expect(rank(groups(2.0001e15, 2e15, 3, 2, 1), 0)).toMatchObject({ rank: { value: 1 }, tied: { value: 2 } });
   expect(rank(groups(0.1 + 0.2, 0.3, 0.2, 0.1, 0), 1)).toMatchObject({
     rank: { value: 1 },
     tied: { value: 2 },
@@ -324,7 +326,8 @@ test.each<[string, Partial<DataResult>]>([
   expect(kinds).not.toContain('concentration');
 });
 test('a sum of decimal numbers may be above the total by a hair', () => {
-  const share = found('share', inputOf({ points: groups(0.1, 0.2, 0.3), total: 0.6 }))?.values.share;
+  const share = found('share', inputOf({ points: groups(0.1, 0.2, 0.3), total: 0.6, decimals: 1 }))?.values
+    .share;
   expect(share).toMatchObject({ value: expect.closeTo(50, 9) });
 });
 test('two equal categories: none is the largest', () => {
@@ -396,6 +399,7 @@ test.each<[string, Partial<DataResult>, ReturnType<typeof against> | null]>([
     rate,
     against(20, { period: { from: '2023-01-01', to: '2023-12-31' } }),
   ],
+  ['the reference begins later', rate, against(20, { period: { from: '2024-02-01', to: '2024-12-31' } })],
   ['the reference has no period', rate, against(20, { period: null })],
   // The distinct values of one entity are fewer than those of all.
   ['the values are distinct counts', { ...rate, additivity: 'none' }, against(20, { additivity: 'none' })],

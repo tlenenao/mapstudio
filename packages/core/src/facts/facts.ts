@@ -1,4 +1,4 @@
-import { changeOf } from '../charts/numbers.ts';
+import { changeOf, formatNumber } from '../charts/numbers.ts';
 import { marksOf, NONE, OTHERS } from '../charts/points.ts';
 import type { DataResult } from '../schema/index.ts';
 import { type Angle, MIN_SCORE, scoreOf } from './score.ts';
@@ -23,8 +23,10 @@ export type Fact = {
   sense: 'good' | 'bad' | 'neutral';
   // Raw: the reader of a fact rounds and writes. By kind:
   // change: change, compared (the `compare` of the result); trend: pace (for each period), periods, from, to;
-  // rank: rank, of, tied (how many have this rank), entity; share: category, share; gap: gap, reference;
-  // record: value, period, periods (how many before it are lower); concentration: categories, share.
+  // rank: rank, of, tied (how many have this rank), entity; gap: gap, reference; share: category, share, and shown
+  // (how many categories are named) when "Autres" may hold a larger one: say "among the categories shown";
+  // record: value, period, periods (how many before it are lower); concentration: categories, share. Never write
+  // it as "the fewest": "Autres" may hold larger ones.
   values: Readonly<Record<string, FactValue>>;
   provisional: boolean;
   score: number;
@@ -36,6 +38,8 @@ export type FactInput = {
   trend: DataResult | null;
   // The entity of the page among its peers: the key of its point in `result`.
   self: string | null;
+  // The one that the data are about, if any: it only tells the facts of two entities apart.
+  entity: string | null;
   reference: { label: string; result: DataResult } | null;
   provisional: boolean;
 };
@@ -58,8 +62,25 @@ const period = (key: string): FactValue => ({ kind: 'period', key });
 const sum = (values: readonly number[]) => values.reduce((a, b) => a + b, 0);
 
 // The total minus the others would give the only masked value.
-const totalOf = (result: DataResult): number | null =>
-  result.totalMasked || result.points.filter(({ masked }) => masked).length === 1 ? null : result.total;
+const hidesTotal = ({ totalMasked, points }: DataResult) =>
+  totalMasked || points.filter(({ masked }) => masked).length === 1;
+// `result` and `trend` are cut in two ways: each could give what the other masks. A total may be that of a masked
+// period, or give it by subtraction; the last periods may be the total, or the one before, that is masked.
+const totalOf = ({ result, trend }: FactInput): number | null =>
+  hidesTotal(result) || trend?.totalMasked || trend?.points.some(({ masked }) => masked)
+    ? null
+    : result.total;
+// A comparison without a value may be a masked one.
+const seriesOf = ({ result, trend }: FactInput): DataResult | null =>
+  hidesTotal(result) || result.previousTotal === null ? null : trend;
+
+// As the page writes them: two values that are written the same are equal. Writing is slow, so not when they are
+// too far apart: by one unit of the last decimal, or by a thousandth for the huge ones, in scientific notation.
+const sameIn =
+  ({ decimals }: DataResult) =>
+  (a: number, b: number) =>
+    Math.abs(a - b) <= Math.max(10 ** -decimals, Math.abs(a) / 1000) &&
+    formatNumber(a, { decimals, unit: '' }) === formatNumber(b, { decimals, unit: '' });
 
 // `sign` is that of the difference as it is written: 0 when it is written 0, as beside a key figure.
 function differenceOf(value: number, base: number, { additivity, unit }: DataResult) {
@@ -70,10 +91,12 @@ function differenceOf(value: number, base: number, { additivity, unit }: DataRes
   return { sign: Math.sign(written.amount), amount: number(amount, written.unit, 1), size: amount / 100 };
 }
 
-function changeFrom({ result }: FactInput): Found | null {
-  const total = totalOf(result);
+function changeFrom(input: FactInput): Found | null {
+  const { result, self } = input;
+  const total = totalOf(input);
   const { previousTotal: previous, compare } = result;
-  if (total === null || !previous) return null;
+  // Among its peers, the total is not that of the entity.
+  if (self !== null || total === null || !previous) return null;
   const change = differenceOf(total, previous, result);
   if (!change) return null;
   return {
@@ -85,10 +108,19 @@ function changeFrom({ result }: FactInput): Found | null {
   };
 }
 
-function gapFrom({ result, reference }: FactInput): Found | null {
-  if (!reference || reference.result.unit !== result.unit) return null;
-  if (result.additivity === 'sum' || reference.result.additivity === 'sum') return null;
-  const [total, base] = [totalOf(result), totalOf(reference.result)];
+// Only between ratios: a count of one entity is below that of all of them by construction.
+const comparable = (a: DataResult, b: DataResult) =>
+  a.additivity === 'ratio' &&
+  b.additivity === 'ratio' &&
+  a.indicator === b.indicator &&
+  a.unit === b.unit &&
+  a.period?.from === b.period?.from &&
+  a.period?.to === b.period?.to;
+function gapFrom(input: FactInput): Found | null {
+  const { result, reference, self } = input;
+  if (self !== null || !reference || !comparable(result, reference.result)) return null;
+  const total = totalOf(input);
+  const base = hidesTotal(reference.result) ? null : reference.result.total;
   const gap = total !== null && base !== null && differenceOf(total, base, result);
   if (!gap) return null;
   return {
@@ -124,8 +156,8 @@ function periodsOf(series: DataResult | null) {
   });
 }
 
-function trendFrom({ trend }: FactInput): Found | null {
-  const recent = periodsOf(trend).slice(-5);
+function trendFrom(input: FactInput): Found | null {
+  const recent = periodsOf(seriesOf(input)).slice(-5);
   const [first, last] = [recent[0], recent.at(-1)];
   const values = recent.flatMap(({ value }) => value ?? []);
   if (!first || !last || values.length < 3 || values.length < recent.length) return null;
@@ -138,7 +170,7 @@ function trendFrom({ trend }: FactInput): Found | null {
     sum(values.map((value, i) => (i - middle) * (value - (values[0] as number)))) /
     sum(values.map((_, i) => (i - middle) ** 2));
   const steps = values.slice(1).map((value, i) => value - (values[i] as number));
-  const [against = 0, ...more] = steps.filter((step) => Math.sign(step) !== Math.sign(slope));
+  const [against = 0, ...more] = steps.filter((step) => step !== 0 && Math.sign(step) !== Math.sign(slope));
   const largest = Math.max(...steps.map(Math.abs));
   if (more.length > 0 || (against !== 0 && Math.abs(against) >= largest / 2)) return null;
   const pace = slope / mean;
@@ -156,14 +188,16 @@ function trendFrom({ trend }: FactInput): Found | null {
   };
 }
 
-function recordFrom({ trend }: FactInput): Found | null {
+function recordFrom(input: FactInput): Found | null {
+  const trend = seriesOf(input);
   const [last, ...before] = periodsOf(trend).reverse();
   if (!trend || !last || last.value === null) return null;
+  const same = sameIn(trend);
   const figures = [last.value];
   for (const { value } of before) {
     // "For at least so many periods" would say something about a value that is not shown.
     if (value === null) return null;
-    if (value >= last.value) break;
+    if (value >= last.value || same(value, last.value)) break;
     figures.push(value);
   }
   const lower = figures.length - 1;
@@ -198,8 +232,9 @@ function rankFrom({ result, self }: FactInput): Found | null {
   const peers = categories.named;
   const own = peers.find(({ key }) => key === self);
   if (!own || peers.length < 5) return null;
-  const higher = peers.filter(({ value }) => value > own.value).length;
-  const tied = peers.filter(({ value }) => value === own.value).length;
+  const same = sameIn(result);
+  const tied = peers.filter(({ value }) => same(value, own.value)).length;
+  const higher = peers.filter(({ value }) => value > own.value && !same(value, own.value)).length;
   if (tied > 2) return null;
   return {
     about: own.key,
@@ -210,33 +245,43 @@ function rankFrom({ result, self }: FactInput): Found | null {
   };
 }
 
-// Null: the groups are not parts of the total.
-function partsOf(result: DataResult) {
+// Null: the groups are not parts of the total, or one of them is all of it.
+function partsOf(input: FactInput) {
+  const { result } = input;
   const categories = categoriesOf(result);
-  const { total, additivity } = result;
-  if (!categories || additivity !== 'sum' || total === null || total <= 0) return null;
+  const total = totalOf(input);
+  if (!categories || result.additivity !== 'sum' || total === null || total <= 0) return null;
   const values = categories.all.map(({ value }) => value);
   // The sum of decimal numbers may be above by a hair.
   if (values.some((value) => value < 0) || sum(values) > total * (1 + 1e-9)) return null;
-  return { named: categories.named, total, values };
+  const same = sameIn(result);
+  if (values.filter((value) => !same(value, 0)).length < 2) return null;
+  const others = categories.all.find(({ key }) => key === OTHERS)?.value;
+  return { named: categories.named, others, total, values, same };
 }
 
-function shareFrom({ result }: FactInput): Found | null {
-  const parts = partsOf(result);
+function shareFrom(input: FactInput): Found | null {
+  const parts = partsOf(input);
   const [largest, second] = parts?.named ?? [];
   // Of two equal categories, none is the largest.
-  if (!parts || !largest?.value || largest.value === second?.value) return null;
+  if (!parts || !largest || parts.same(largest.value, second?.value ?? 0)) return null;
+  const { others, same } = parts;
+  const hidden = others !== undefined && (others > largest.value || same(others, largest.value));
   return {
     about: '',
     word: null,
-    values: { category: name(largest.label), share: percent(largest.value, parts.total) },
+    values: {
+      category: name(largest.label),
+      share: percent(largest.value, parts.total),
+      ...(hidden ? { shown: count(parts.named.length) } : {}),
+    },
     size: largest.value / parts.total,
     figures: parts.values,
   };
 }
 
-function concentrationFrom({ result }: FactInput): Found | null {
-  const parts = partsOf(result);
+function concentrationFrom(input: FactInput): Found | null {
+  const parts = partsOf(input);
   if (!parts || parts.named.length < 6) return null;
   let [reached, categories] = [0, 0];
   for (const { value } of parts.named) {
@@ -273,7 +318,7 @@ function senseOf(word: Fact['word'], { direction }: DataResult): Fact['sense'] {
 type Candidate = { fact: Omit<Fact, 'score'>; size: number; few: boolean };
 // Every fact of an input, whatever its note.
 export function candidatesOf(input: FactInput): Candidate[] {
-  const { result, sentence, trend, provisional } = input;
+  const { result, sentence, trend, entity, provisional } = input;
   return KINDS.flatMap((kind): Candidate[] => {
     const found = FINDERS[kind](input);
     if (!found) return [];
@@ -285,7 +330,7 @@ export function candidatesOf(input: FactInput): Candidate[] {
     const groups = grouping.kind === 'dimension' ? grouping.dimension : grouping.kind;
     // The groups count only for the facts that compare them: a total is the same in every block.
     const by = kind === 'change' || kind === 'gap' ? '' : groups;
-    const id = [kind, result.indicator, period?.from, period?.to, by, about].join(':');
+    const id = [kind, result.indicator, entity, period?.from, period?.to, by, about].join(':');
     const subject = { name: result.name, sentence };
     const sense = senseOf(word, result);
     return [
@@ -306,15 +351,8 @@ export function factsOf(inputs: readonly FactInput[], angle: Angle): Fact[] {
     .flatMap(candidatesOf)
     .map(({ fact, size, few }): Fact => ({ ...fact, score: scoreOf(fact, size, few, angle) }))
     .filter(({ score }) => score >= MIN_SCORE)
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) ||
-        byText(a.id, b.id) ||
-        byText(JSON.stringify(a), JSON.stringify(b)),
-    );
-  // The same data in two blocks is said once. Two entities also have the same identifier: nothing in a result
-  // tells which one it is about, so their sentences would contradict each other.
+    .sort((a, b) => b.score - a.score || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || byText(a.id, b.id));
+  // The same data in two blocks is said once.
   const facts = sorted.filter(({ id }, i) => sorted.findIndex((fact) => fact.id === id) === i);
   const first: Fact[] = [];
   for (const fact of facts) {
