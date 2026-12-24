@@ -165,6 +165,10 @@ test.each(['\u0000', '\u0008', '\u001b', '\u007f', '\ud800', '\udc00', '\uffff']
     expect(messages(frozenLayoutSchema.safeParse(layout))).toEqual([TOO_LARGE]);
   },
 );
+test.each(['a\u0000', '\ud800', '\uffff'])('refuses the key %j', (key) => {
+  const definition = { ...withBlocks(table([])), [key]: 1 };
+  expect(messages(definitionSchema.safeParse(definition))).toEqual([TOO_LARGE]);
+});
 test('keeps tabs, line breaks and characters outside the basic plane', () => {
   const definition = withBlocks(table([['a\tb\r\nc 😀']]));
   expect(parseDefinition(definition)).toEqual(definition);
