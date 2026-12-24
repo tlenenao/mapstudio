@@ -203,7 +203,7 @@ describe('fingerprint', () => {
     ['no date', { ...REPAIRS, date: null }, description],
     [
       'a date that the layer does not have',
-      { ...REPAIRS, date: { field: 'gone', precision: 'day' } },
+      { ...REPAIRS, date: { field: 'gone', precision: 'day', finest: 'day' } },
       description,
     ],
     ['no statistics', REPAIRS, ROWS_ONLY],

@@ -123,10 +123,21 @@ test('the other messages accept what they describe, and nothing more', () => {
   const config = { portalUrl: 'https://portal.example', clientId: 'app' };
   expect(appConfigSchema.parse(config)).toEqual(config);
   expect(appConfigSchema.safeParse({ ...config, trustedUrls: [] }).success).toBe(false);
-  const settings = { trustedUrls: [], timeZone: 'Etc/UTC', indicators: [] };
+  const settings = {
+    ...{
+      trustedUrls: [],
+      timeZone: 'Etc/UTC',
+      subjects: [],
+      indicators: [],
+      skins: [],
+      rights: ['indicators'],
+    },
+    ...{ zonings: [], licences: [], defaultLicence: null, projection: null, charter: null },
+  };
   expect(appSettingsSchema.parse(settings)).toEqual(settings);
   // It would throw at each use, and leave an empty page.
   expect(appSettingsSchema.safeParse({ ...settings, timeZone: 'Europe/Nowhere' }).success).toBe(false);
+  expect(appSettingsSchema.safeParse({ ...settings, rights: ['all'] }).success).toBe(false);
 });
 test('an export asks for one known kind of file, from a computed document', () => {
   const document = {

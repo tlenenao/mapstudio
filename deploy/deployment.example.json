@@ -1,0 +1,38 @@
+{
+  "zonings": [
+    {
+      "id": "zone",
+      "singular": "zone",
+      "plural": "zones",
+      "source": {
+        "layerUrl": "https://server.example/arcgis/rest/services/Workshop/Zones/MapServer/0",
+        "label": "Zones de l’atelier"
+      },
+      "codeField": "zone_code",
+      "nameField": "zone_name",
+      "parent": { "zoning": "sector", "field": "sector_code" },
+      "denominators": [
+        { "id": "bikes", "name": "Vélos inscrits", "field": "bikes", "per": 1000, "unit": "pour 1 000 vélos" }
+      ],
+      "hasShapes": true
+    },
+    {
+      "id": "sector",
+      "singular": "secteur",
+      "plural": "secteurs",
+      "source": {
+        "layerUrl": "https://server.example/arcgis/rest/services/Workshop/Sectors/MapServer/0",
+        "label": "Secteurs de l’atelier"
+      },
+      "codeField": "sector_code",
+      "nameField": "sector_name",
+      "parent": null,
+      "denominators": [],
+      "hasShapes": true
+    }
+  ],
+  "licences": [{ "id": "workshop", "name": "Réutilisation libre, en citant l’atelier" }],
+  "defaultLicence": "workshop",
+  "projection": 3857,
+  "charter": null
+}

@@ -1,17 +1,18 @@
 import { MAX_PATCHES, patchSchema } from '../history/patch-schema.ts';
 import {
-  bounded,
   computedDocumentSchema,
   type Definition,
   DefinitionError,
   formatIdSchema,
   frozenLayoutSchema,
-  indicatorSchema,
   LIMITS_MESSAGE,
   parseDefinition,
   withinLimits,
 } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
+import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
+
+export * from './catalogue.ts';
 
 // One spelling: they are compared as text.
 const uuidSchema = z.uuid().toLowerCase();
@@ -56,7 +57,10 @@ export const appSettingsSchema = z.strictObject({
   trustedUrls: z.array(z.string()),
   // An unknown one throws at each use.
   timeZone: z.string().refine(isTimeZone),
-  indicators: bounded(z.array(indicatorSchema)),
+  ...catalogueFields,
+  ...deploymentFields,
+  // Those of the person who asks.
+  rights: z.array(rightSchema),
 });
 export type AppSettings = z.infer<typeof appSettingsSchema>;
 
@@ -134,6 +138,8 @@ export type ExportRequest = z.infer<typeof exportRequestSchema>;
 export const apiErrorCodeSchema = z.enum([
   'invalid',
   'unauthenticated',
+  // Signed in, but without the right to do this.
+  'forbidden',
   'not-found',
   'conflict',
   'locked',
@@ -153,6 +159,8 @@ export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
 // `revision`: the current one, with `conflict` only.
 export const apiErrorSchema = z.strictObject({
   error: apiErrorCodeSchema,
+  // Of what is refused in the body, with `invalid` only: a JSON Pointer.
+  path: z.string().optional(),
   revision: revisionSchema.optional(),
 });
 export type ApiError = z.infer<typeof apiErrorSchema>;

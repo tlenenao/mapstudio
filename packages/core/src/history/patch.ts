@@ -6,7 +6,8 @@ enablePatches();
 
 type Json = Extract<JsonPatch, { op: 'add' }>['value'];
 
-const encode = (path: Patch['path']) =>
+/** The JSON Pointer of a path. */
+export const pointerOf = (path: readonly PropertyKey[]) =>
   path.map((key) => `/${String(key).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
 const decode = (pointer: string) =>
   pointer
@@ -18,15 +19,15 @@ const decode = (pointer: string) =>
 const toJson = (patches: Patch[]): JsonPatch[] =>
   patches.map(({ op, path, value }) =>
     op === 'remove' || value === undefined
-      ? { op: 'remove', path: encode(path) }
-      : { op, path: encode(path), value: value as Json },
+      ? { op: 'remove', path: pointerOf(path) }
+      : { op, path: pointerOf(path), value: value as Json },
   );
 
 // One patch for each part of the definition that differs.
 const replaceParts = (from: Definition, to: Definition): JsonPatch[] =>
   (Object.keys(to) as (keyof Definition)[])
     .filter((key) => from[key] !== to[key])
-    .map((key) => ({ op: 'replace', path: encode([key]), value: to[key] as Json }));
+    .map((key) => ({ op: 'replace', path: pointerOf([key]), value: to[key] as Json }));
 
 export type Edited = { next: Definition; patches: JsonPatch[]; inverse: JsonPatch[] };
 
