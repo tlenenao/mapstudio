@@ -227,7 +227,6 @@ class Parser extends PDFParser {
   }
   override parseObject(): PDFObject {
     const object = super.parseObject();
-    this.checkNumber(object);
     if (object instanceof PDFRawStream) {
       const type = object.dict.lookup(PDFName.Type);
       // pdf-lib unpacks these as soon as they are read, without a limit. It makes no use of the places in XRef.
@@ -386,7 +385,6 @@ function copierOf(parser: Parser, { context: from, get }: Sheet, to: PDFContext)
       for (const item of object.asArray()) result.push(copy(item));
       return result;
     }
-    // Those of a packed stream of objects are read by another parser.
     parser.checkNumber(object);
     return object;
   };

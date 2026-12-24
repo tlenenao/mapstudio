@@ -1,5 +1,5 @@
 import type { Page } from 'playwright';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import type { Browsers, Limits } from './browsers.ts';
 import { exportFile } from './export.ts';
 import { exportPdf } from './export-pdf.ts';
@@ -54,29 +54,55 @@ test('leaves more time to an A3 page', async () => {
   }
 });
 
-test('too late once the page is printed: its maps are too heavy, and nobody knows which one', async () => {
+test('too late: the maps are to blame only if they took more than half of the time', async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
   const map = blockOf({ kind: 'map', files: { pdf: 'file', svg: null }, background: '#dfe7ec' });
   const files = [{ id: 'file', type: 'application/pdf' as const, base64: 'AAAA' }];
   const [plain, withMap] = [documentOf(), documentOf([map], { files })];
   const late = failure(504, 'The export took too long');
+  const refused = { statusCode: 422, message: 'The maps take too long' };
   const exported = (document: typeof plain, output: 'pdf' | 'png') =>
     exportFile(browsersOf().browsers, document, output).catch((error) => error);
-  const printed: typeof exportPdf = async ({ open }) => {
-    await open(async () => {});
+  // The page takes `page` ms, then the maps the rest of the 15 s.
+  const printIn = (page: number): typeof exportPdf => {
+    return async ({ open }) =>
+      open(async () => {
+        vi.advanceTimersByTime(page);
+        return PDF;
+      });
+  };
+  const expire = (page: number) => async () => {
+    vi.advanceTimersByTime(15_000 - page);
     throw late;
   };
-  vi.mocked(exportPdf).mockImplementation(printed);
-  expect(await exported(withMap, 'pdf')).toMatchObject({
-    statusCode: 422,
-    message: 'The maps take too long',
-  });
+  const pdfIn = (page: number) =>
+    vi.mocked(exportPdf).mockImplementation(async (...args) => {
+      await printIn(page)(...args);
+      return expire(page)();
+    });
+  // A quick page and an endless map.
+  pdfIn(1000);
+  expect(await exported(withMap, 'pdf')).toMatchObject(refused);
   expect(await exported(plain, 'pdf')).toBe(late);
+  // A slow page and a small map: without the map, it would be late all the same.
+  pdfIn(14_900);
+  expect(await exported(withMap, 'pdf')).toBe(late);
+  pdfIn(7500);
+  expect(await exported(withMap, 'pdf')).toBe(late);
+  pdfIn(7499);
+  expect(await exported(withMap, 'pdf')).toMatchObject(refused);
   // Ghostscript draws them.
-  vi.mocked(exportPdf).mockImplementation(async ({ open }) => open(async () => PDF));
-  vi.mocked(pdfToPng).mockRejectedValue(late);
-  expect(await exported(withMap, 'png')).toMatchObject({ statusCode: 422 });
-  // The page itself: the maps are not the cause.
-  vi.mocked(exportPdf).mockRejectedValue(late);
+  for (const [page, answer] of [
+    [1000, refused],
+    [14_900, late],
+  ] as const) {
+    vi.mocked(exportPdf).mockImplementation(printIn(page));
+    vi.mocked(pdfToPng).mockImplementation(expire(page));
+    expect(await exported(withMap, 'png')).toMatchObject(answer);
+  }
+  // The page is not even printed.
+  vi.mocked(exportPdf).mockImplementation(expire(0));
   expect(await exported(withMap, 'pdf')).toBe(late);
   // Any other error stays what it is.
   const other = new Error('Ghostscript failed');
