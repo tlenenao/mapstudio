@@ -19,6 +19,8 @@ export default defineConfig({
     // The guard of fixtures.ts does not see the requests of a service worker.
     serviceWorkers: 'block',
     actionTimeout: 5000,
+    // A second barrier behind the guard: no other host has an address.
+    launchOptions: { args: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'] },
   },
   // The built application under the production headers: the development server would hide blocked styles.
   webServer: {

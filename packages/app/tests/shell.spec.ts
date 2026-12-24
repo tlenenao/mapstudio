@@ -58,6 +58,33 @@ test.describe('the guard', () => {
       expect.stringMatching(/^policy violation: Connecting to 'https:\/\/other\.example\/' violates/),
     ]);
   });
+  test('reports a redirection to another origin', async ({ page, problems }) => {
+    await page.goto('/');
+    await page.route('/away', (route) => route.fulfill({ status: 302, headers: { location: outside } }));
+    await page.evaluate(() => fetch('/away').catch(() => {}));
+    await expect.poll(() => problems.length).toBe(1);
+    expect(problems.splice(0)).toEqual([`redirection to ${outside}`]);
+  });
+  test('refuses a SharedWorker, whose requests it cannot see', async ({ page, problems }) => {
+    await page.goto('/');
+    const start = page.evaluate(() => void new SharedWorker('/probe.js'));
+    await expect(start).rejects.toThrow('SharedWorker');
+    expect(problems.splice(0)).toEqual(['SharedWorker /probe.js']);
+  });
+  test('reports a WebSocket', async ({ page, problems }) => {
+    await page.goto('/');
+    await page.evaluate(() => void new WebSocket('wss://portal.example/'));
+    await expect.poll(() => problems.length).toBe(1);
+    expect(problems.splice(0)).toEqual([
+      expect.stringMatching(/^policy violation: connect-src wss:\/\/portal\.example/),
+    ]);
+  });
+  // The route of the test comes before the guard: only the second barrier is left.
+  test('leaves the browser without any other host', async ({ page, baseURL }) => {
+    const other = `${baseURL?.replace('127.0.0.1', 'localhost')}/`;
+    await page.route(other, (route) => route.continue());
+    await expect(page.goto(other)).rejects.toThrow('ERR_NAME_NOT_RESOLVED');
+  });
   test.describe('fails the test', () => {
     test.fail();
     test('after a request', async ({ page }) => {
@@ -85,6 +112,21 @@ test('sends the production headers', async ({ page }) => {
   });
 });
 
+test('lets the page call the Portal, below the path of its address', async ({ page }) => {
+  await page.goto('/');
+  await page.route('https://portal.example/**', (route) =>
+    route.fulfill({ headers: { 'access-control-allow-origin': '*' }, body: 'answer' }),
+  );
+  const answer = await page.evaluate(async () =>
+    (await fetch('https://portal.example/portal/sharing/rest')).text(),
+  );
+  expect(answer).toBe('answer');
+});
+test('reads a definition without breaking the policy', async ({ page }) => {
+  await page.goto('/tests/pages/schema.html');
+  await expect(page.getByRole('main')).toHaveText('valid: page-1; refused: definition invalid');
+});
+
 test.describe('the routes', () => {
   for (const [path, title] of [
     ['/', 'Bibliothèque'],
@@ -97,6 +139,13 @@ test.describe('the routes', () => {
       await expectAccessible(page);
     });
   }
+  test('an unknown address leads back to the library', async ({ page }) => {
+    await page.goto('/unknown/address');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page introuvable');
+    await expectAccessible(page);
+    await page.getByRole('link', { name: 'Revenir à la bibliothèque' }).press('Enter');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bibliothèque');
+  });
   test('/render holds nothing but the page to print', async ({ page }) => {
     await page.goto('/render');
     await expect(page.getByRole('main')).toBeAttached();

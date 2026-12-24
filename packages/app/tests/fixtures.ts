@@ -4,7 +4,10 @@ import { test as base, expect, type Page } from '@playwright/test';
 export { expect };
 
 // `problems` collects what the guard reports, and must be empty at the end of the test. Only the tests of
-// the guard itself read it.
+// the guard itself read it. Its limits:
+// - a request fired after the last line of a test may escape: end a test on a visible result;
+// - a context made with browser.newContext() has no guard;
+// - a route set by a test comes before the guard, which then does not see the request.
 export const test = base.extend<{ problems: string[] }>({
   problems: [
     async ({ context, baseURL }, use) => {
@@ -16,14 +19,29 @@ export const test = base.extend<{ problems: string[] }>({
         problems.push(`request to ${url}`);
         return route.abort();
       });
-      await context.exposeBinding('reportViolation', (_, violation: string) => {
-        problems.push(`policy violation: ${violation}`);
+      // The routes do not see where a redirection leads.
+      context.on('request', (request) => {
+        const url = request.url();
+        if (request.redirectedFrom() && new URL(url).origin !== baseURL)
+          problems.push(`redirection to ${url}`);
+      });
+      await context.exposeBinding('reportProblem', (_, problem: string) => {
+        problems.push(problem);
       });
       await context.addInitScript(() => {
+        const { reportProblem } = window as unknown as { reportProblem: (problem: string) => void };
         addEventListener('securitypolicyviolation', ({ effectiveDirective, blockedURI, sourceFile }) => {
-          const { reportViolation } = window as unknown as { reportViolation: (violation: string) => void };
-          reportViolation(`${effectiveDirective} ${blockedURI} in ${sourceFile || location.href}`);
+          reportProblem(
+            `policy violation: ${effectiveDirective} ${blockedURI} in ${sourceFile || location.href}`,
+          );
         });
+        // Its requests and its violations belong to no page: nothing here would see them.
+        window.SharedWorker = class {
+          constructor(url: string | URL) {
+            reportProblem(`SharedWorker ${url}`);
+            throw new Error('SharedWorker: not covered by the guard of the tests');
+          }
+        } as unknown as typeof SharedWorker;
       });
       // The event of a violation in a Worker stays in that Worker: only the log of the page shows it.
       const listening: Promise<void>[] = [];
