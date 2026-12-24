@@ -21,7 +21,7 @@ export const BULLET = '•';
 // A word cut at the end of a line ends with a run of its own, "-", with the marks of the run before it. Within a
 // line, neighbours with the same marks are one run: a hyphen that belongs to the text can never look the same.
 const HYPHEN = '-';
-function isCut(runs: readonly TextRun[], next: FrozenLine | undefined): boolean {
+export function isCut(runs: readonly TextRun[], next: FrozenLine | undefined): boolean {
   const [before, last] = runs.slice(-2);
   return (
     next !== undefined &&
