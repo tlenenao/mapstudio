@@ -1,5 +1,5 @@
 import { type DefinitionSummary, type FormatId, formatIdSchema, newDefinition } from '@mapstudio/core';
-import { Banner, Button, Dialog, Select } from '@mapstudio/ui';
+import { Banner, Button, Dialog } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { ApiFailure, createApiClient, mayBeCreated } from '../persistence/api.ts';
@@ -9,7 +9,6 @@ import { texts } from '../texts.ts';
 import styles from './library.module.css';
 
 const say = texts.library;
-const FORMATS = formatIdSchema.options.map((value) => ({ value, label: say.formats[value] }));
 // That of the service, which gives more when several have the date of the last one.
 const PAGE = 50;
 
@@ -115,7 +114,17 @@ export default function Library({ session: { auth } }: { session: Pick<Session, 
         {say.title}
       </h1>
       <div className={styles.create}>
-        <Select label={say.format} value={format} options={FORMATS} onChange={setFormat} />
+        {/* Native: the one of `ui` weighs a third of what this screen may load. */}
+        <label className={styles.format}>
+          {say.format}
+          <select value={format} onChange={(event) => setFormat(event.target.value as FormatId)}>
+            {formatIdSchema.options.map((value) => (
+              <option key={value} value={value}>
+                {say.formats[value]}
+              </option>
+            ))}
+          </select>
+        </label>
         <Button variant="primary" onPress={() => void create()}>
           {say.create}
         </Button>

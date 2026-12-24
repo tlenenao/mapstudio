@@ -6,13 +6,19 @@ import { createApiClient } from './api.ts';
 import { createDrafts, type Draft, type DraftStore } from './draft.ts';
 import { savings, signInAgain, signOut } from './leave.ts';
 import { createFakeService, type FakeService, type Fate } from './testing/service.ts';
-import { ID, openTab, settle, titled } from './testing/tab.ts';
+import { changeOf, ID, openTab, settle, titled } from './testing/tab.ts';
 import { openSaving, type Saving } from './useSync.ts';
 
 let service: FakeService;
 beforeEach(() => {
   savings.clear();
-  sessionStorage.clear();
+  vi.stubGlobal('location', new URL('https://app.example/e/x'));
+  vi.stubGlobal('history', {
+    state: null,
+    replaceState: (_state: unknown, _title: string, address: string) => {
+      location.href = new URL(address, location.href).href;
+    },
+  });
   globalThis.indexedDB = new IDBFactory();
   service = createFakeService();
   service.seed(ID, newDefinition('page-1'));
@@ -180,6 +186,15 @@ test('the same infographic opened again at once: its lock is given back first', 
   expect(second.getView()).toMatchObject({ phase: 'open', state: { status: 'saved', readOnly: false } });
   expect(second.getView().content?.definition.title.text).toBe('a');
 });
+test('closed while the page stays: what waits is sent, even above the 64 KB of a page that goes', async () => {
+  const saving = begin();
+  await settle();
+  const value = 'x'.repeat(190);
+  const patches = Array.from({ length: 400 }, () => ({ op: 'replace', path: '/title/text', value }) as const);
+  await saving.add(changeOf(patches), newDefinition('page-1'));
+  await saving.close();
+  expect(titleOf()).toBe(value);
+});
 // The double mounting of React in development.
 test('closed before it opened: never takes the lock', async () => {
   const first = begin();
@@ -191,7 +206,7 @@ test('closed before it opened: never takes the lock', async () => {
 const authOf = () => ({
   getState: () => ({ status: 'signed-in' as const, username: 'demo' }),
   signOut: vi.fn(async () => {}),
-  signIn: vi.fn(async () => {}),
+  signIn: vi.fn(async (_returnTo: string) => {}),
 });
 test('signing out: sends, closes, empties the drafts, then ends the session', async () => {
   const saving = begin();
@@ -245,7 +260,7 @@ test('signing in again: what waits is written here first', async () => {
   expect(auth.signIn).not.toHaveBeenCalled();
   disk.resolve();
   await signing;
-  expect(auth.signIn).toHaveBeenCalledWith('/e/x');
+  expect(auth.signIn).toHaveBeenCalledWith('/e/x#edited');
   expect(await stored()).toMatchObject({ pending: [{}] });
 });
 // The session is lost: the lock cannot be given back, and stays with a page that no longer exists.
@@ -254,25 +269,29 @@ test('back from the sign-in: the page takes its own lock again, once, and its ch
   await settle();
   service.fate = () => 401;
   await write(first, 'a');
-  await signInAgain(authOf(), '/e/x');
+  const auth = authOf();
+  await signInAgain(auth, '/e/x');
   first.leavePage();
   await settle();
   savings.clear();
   service.fate = () => 'served';
   expect(service.find(ID).lock).not.toBeNull();
+  location.href = new URL(auth.signIn.mock.calls[0]?.[0] ?? '', location.href).href;
   const second = begin();
   await settle();
   expect(second.getView()).toMatchObject({ content: { recovered: 1 }, state: { readOnly: false } });
+  expect(location.href).toBe('https://app.example/e/x');
   // Another tab, since: asked as usual.
   await openTab(service).sync.open({ takeOver: true });
   await second.open();
   expect(second.getView().state.status).toBe('locked');
 });
-test('a sign-in that does not start leaves nothing behind', async () => {
-  begin();
+test('a page that only read asks as usual on return', async () => {
+  await openTab(service).sync.open({ takeOver: true });
+  const saving = begin();
   await settle();
+  expect(saving.getView().state.status).toBe('locked');
   const auth = authOf();
-  auth.signIn.mockRejectedValue(new Error('no Portal'));
-  await expect(signInAgain(auth, '/e/x')).rejects.toThrow('no Portal');
-  expect(sessionStorage).toHaveLength(0);
+  await signInAgain(auth, '/e/x');
+  expect(auth.signIn).toHaveBeenCalledWith('/e/x');
 });

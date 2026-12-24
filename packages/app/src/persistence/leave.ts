@@ -32,21 +32,16 @@ export async function signOut(
   return true;
 }
 
-// The infographic that this page was editing. Without a session it cannot give its lock back: on return it
-// would find itself « ouverte dans un autre onglet » for 15 minutes, without its last changes.
-const EDITED = 'mapstudio.edited';
-export const wasEdited = (id: string): boolean => sessionStorage.getItem(EDITED) === id;
-export const forgetEdited = (): void => sessionStorage.removeItem(EDITED);
+// In the address of the page that edits. Without a session it cannot give its lock back: on return it would
+// find itself « ouverte dans un autre onglet » for 15 minutes, without its last changes.
+const EDITED = '#edited';
+export const wasEdited = (): boolean => location.hash === EDITED;
+export const forgetEdited = (): void =>
+  history.replaceState(history.state, '', location.pathname + location.search);
 
-/** The page goes away: what waits is written here first, and taken back on return. */
+/** The page goes away: what waits is written here first, and taken back on return. `returnTo`: without a hash. */
 export async function signInAgain(auth: Pick<Auth, 'signIn'>, returnTo: string): Promise<void> {
   await flushAll();
-  const edited = [...savings].find((saving) => !saving.getView().state.readOnly);
-  if (edited) sessionStorage.setItem(EDITED, edited.id);
-  try {
-    await auth.signIn(returnTo);
-  } catch (error) {
-    forgetEdited();
-    throw error;
-  }
+  const isEdited = [...savings].some((saving) => !saving.getView().state.readOnly);
+  await auth.signIn(isEdited ? returnTo + EDITED : returnTo);
 }

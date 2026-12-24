@@ -387,7 +387,7 @@ test.describe('the session', () => {
     // The address of the test page belongs to another document.
     await expect(heading(page)).toHaveText('Page introuvable');
     expect(page.url()).toContain(HOLDER);
-    await page.goto(HOLDER);
+    await page.reload();
     await expect(field(page)).toHaveValue('Bilan annuel');
     // Not « ouverte dans un autre onglet »: the other one was this page, before the sign-in.
     await expect(editable(page)).toHaveText('modifiable');
@@ -416,11 +416,7 @@ test.describe('the library', () => {
     await expectAccessible(page);
     const answer = Promise.withResolvers<'served'>();
     service.fate = ({ name }) => (name === 'POST /' ? answer.promise : 'served');
-    await button(page, 'A4 portrait Format')
-      .or(page.getByRole('button', { name: /Format/ }))
-      .first()
-      .click();
-    await page.getByRole('option', { name: 'A3 paysage' }).click();
+    await page.getByRole('combobox', { name: 'Format' }).selectOption('A3 paysage');
     await button(page, 'Nouvelle infographie').dblclick();
     await expect(page.getByRole('status')).toHaveText('Création en cours…');
     answer.resolve('served');

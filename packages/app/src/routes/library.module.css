@@ -19,6 +19,30 @@
   gap: var(--ms-space-3);
 }
 
+.format {
+  display: grid;
+  gap: var(--ms-space-1);
+  font-size: var(--ms-text-small);
+  font-weight: 700;
+
+  & select {
+    box-sizing: border-box;
+    min-height: 2rem;
+    padding: var(--ms-space-1) var(--ms-space-2);
+    border: 1px solid var(--ms-color-control);
+    border-radius: var(--ms-radius);
+    background: var(--ms-color-surface);
+    color: var(--ms-color-text);
+    font: inherit;
+    font-weight: 400;
+
+    &:focus-visible {
+      outline: 2px solid var(--ms-color-focus);
+      outline-offset: 1px;
+    }
+  }
+}
+
 .list {
   margin: 0;
   padding: 0;

@@ -82,8 +82,8 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
     if (closing) return;
     set({ phase: 'opening', failure: null });
     try {
-      show(await sync.open({ takeOver: options?.takeOver || wasEdited(id) }));
-      if (wasEdited(id)) forgetEdited();
+      show(await sync.open({ takeOver: options?.takeOver || wasEdited() }));
+      if (wasEdited()) forgetEdited();
     } catch (error) {
       if (error instanceof OpeningReplaced) return;
       set({ phase: 'failed', failure: error instanceof ApiFailure ? error.code : 'unavailable' });
