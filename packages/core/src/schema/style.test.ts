@@ -37,6 +37,7 @@ test.each<[string, object, string]>([
   ['a limit too few', { method: 'manual', classes: 4, limits: [10, 20] }, 'limits'],
   ['limits out of order', { method: 'manual', classes: 3, limits: [20, 10] }, 'limits'],
   ['the same limit twice', { method: 'manual', classes: 3, limits: [10, 10] }, 'limits'],
+  ['a share of the total, still a count', { normalise: { by: 'total', field: 'people' } }, 'normalise.by'],
   ['eight classes', { classes: 8 }, 'classes'],
   ['sizes from the largest', { size: { min: 20, max: 4 } }, 'size'],
   ['scales the wrong way round', { scales: { min: 50_000, max: 1000 } }, 'scales'],

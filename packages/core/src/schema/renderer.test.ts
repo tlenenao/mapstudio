@@ -76,7 +76,6 @@ const HEAT = {
   blurRadius: 3,
   minPixelIntensity: 0,
   maxPixelIntensity: 25,
-  authoringInfo: { fadeRatio: 0.7 },
   legendOptions: { minLabel: 'Peu', maxLabel: 'Beaucoup' },
   colorStops: [
     { ratio: 0, color: [133, 193, 200, 0] },
@@ -97,10 +96,6 @@ const DOTS = {
   seed: 1,
   legendOptions: { dotLabel: 'Point', unit: 'personnes' },
 };
-const authoring = (theme: string, type = 'colorInfo') => ({
-  ...BREAKS,
-  authoringInfo: { type: 'classedColor', visualVariables: [{ type, theme, minSliderValue: 0 }] },
-});
 const refused = (renderer: unknown) => !rendererSchema.safeParse(renderer).success;
 
 test.each<[string, unknown]>([
@@ -127,7 +122,6 @@ test.each<[string, unknown]>([
     },
   ],
   ['sizes over a ground', { ...BREAKS, backgroundFillSymbol: FILL, visualVariables: [SIZE] }],
-  ['a permitted theme', authoring('centered-on')],
   [
     'a share of the total',
     {
@@ -158,14 +152,17 @@ test.each<[string, unknown]>([
   ['a picture hidden in a symbol', { ...SIMPLE, symbol: { ...MARKER, imageData: 'AAAA' } }],
   ['a symbol of another language', { ...SIMPLE, symbol: { type: 'CIMSymbolReference', symbol: {} } }],
   ['a theme where none is read', withVariable({ ...COLOR, theme: 'above-and-below' })],
-  ['a refused theme', authoring('above-and-below')],
-  ['a theme of colours on sizes', authoring('centered-on', 'sizeInfo')],
+  ['notes of an authoring tool, to clean first', { ...BREAKS, authoringInfo: {} }],
   ['a script for its classes', { ...BREAKS, valueExpression: '$feature.a' }],
   ['a script for its colours', withVariable({ ...COLOR, valueExpression: '$feature.a' })],
   ['a script for its angle', { ...SIMPLE, rotationExpression: '[angle]' }],
   ['a script for its dots', { ...DOTS, attributes: [{ ...DOTS.attributes[0], valueExpression: '1' }] }],
   ['a field that is not a name', { ...BREAKS, field: '1=1; --' }],
   ['classes out of order', { ...BREAKS, classBreakInfos: BREAKS.classBreakInfos.toReversed() }],
+  [
+    'two equal classes',
+    { ...BREAKS, classBreakInfos: [BREAKS.classBreakInfos[0], BREAKS.classBreakInfos[0]] },
+  ],
   ['no class', { ...BREAKS, classBreakInfos: [] }],
   ['a normalisation without its field', { ...BREAKS, normalizationField: undefined }],
   ['a field that no normalisation reads', { ...BREAKS, normalizationType: undefined }],

@@ -23,7 +23,7 @@ export const classMethodSchema = z.enum([
 export type ClassMethod = z.infer<typeof classMethodSchema>;
 
 export const MAX_CLASSES = 7;
-// Entries of a legend: the values, or nine of them and the others.
+// Entries of a legend, the others included: with it, nine values at most.
 export const MAX_CATEGORIES = 10;
 
 // A diverging palette cannot exist without its centre: the rule is in the type.
@@ -51,12 +51,8 @@ export const styleSpecSchema = z
     field: fieldSchema.nullable(),
     // The colour of `color-size`, and of no other. `field` gives the size.
     second: fieldSchema.nullable(),
-    normalise: z
-      .discriminatedUnion('by', [
-        z.strictObject({ by: z.literal('field'), field: fieldSchema }),
-        z.strictObject({ by: z.literal('total') }),
-      ])
-      .nullable(),
+    // Not by the total: a share of it is still a count.
+    normalise: z.strictObject({ by: z.literal('field'), field: fieldSchema }).nullable(),
     method: classMethodSchema,
     classes: z.int().min(2).max(MAX_CLASSES),
     // Between the classes, for `manual` only: one less than the classes, in increasing order.

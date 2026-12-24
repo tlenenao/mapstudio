@@ -1,3 +1,4 @@
+import { isLayerAddress, isPlainAddress } from './address.ts';
 import { idSchema, refSchema, rotationSchema } from './common.ts';
 import { periodSchema } from './data.ts';
 import { fieldSchema } from './indicator.ts';
@@ -8,11 +9,7 @@ import { z } from './zod.ts';
 // Identifier of an item of the target Portal.
 export const itemIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
 
-// Host, port, folders, service, layer. Letters, digits, `_.~-` and the escapes of other letters: no user, no query.
-// An escape that hides a sign of ASCII is refused, but for the space: `%3Ftoken%3D` is a query for a careless server.
-const LAYER_URL =
-  /^https:\/\/[a-z\d.-]+(?::\d{1,5})?(?:\/(?!\.{1,2}\/)(?:[\p{L}\p{N}_.~-]|%20|%[89a-f][\da-f])+)+\/(?:FeatureServer|MapServer)\/\d{1,9}$/iu;
-export const layerUrlSchema = z.string().max(2000, { abort: true }).regex(LAYER_URL);
+export const layerUrlSchema = z.string().refine(isLayerAddress, { error: 'not the address of a layer' });
 
 export const layerFilterSchema = z.strictObject({
   field: fieldSchema,
@@ -41,7 +38,12 @@ export type LayerFilter = z.infer<typeof layerFilterSchema>;
 export const layerSettingSchema = z
   .strictObject({
     // Of the layer in the web map, or made here for an added one.
-    key: z.string().min(1).max(100),
+    key: z
+      .string()
+      .min(1)
+      .max(100)
+      // The layers are found by it in objects.
+      .refine((key) => key !== '__proto__', { error: 'reserved key' }),
     // Null: a layer of the web map that is not a feature layer. It can only be shown, hidden, faded.
     url: layerUrlSchema.nullable(),
     added: z.boolean(),
@@ -61,7 +63,8 @@ export const layerSettingSchema = z
           !spec ||
           !(
             (renderer.type === 'classBreaks' && renderer.classBreakInfos.length > MAX_CLASSES) ||
-            (renderer.type === 'uniqueValue' && renderer.uniqueValueInfos.length > MAX_CATEGORIES)
+            (renderer.type === 'uniqueValue' &&
+              renderer.uniqueValueInfos.length + (renderer.defaultSymbol ? 1 : 0) > MAX_CATEGORIES)
           ),
         { error: 'too many classes or categories', path: ['renderer'] },
       )
@@ -74,10 +77,12 @@ export const layerSettingSchema = z
   });
 export type LayerSetting = z.infer<typeof layerSettingSchema>;
 
+// Units of the map: far beyond the largest false origin.
+const mapCoordinate = z.number().min(-1e9).max(1e9);
 // The centre. `scale`: the nominal one, that the print service receives. For that of the ground, `groundFactor`.
 export const mapExtentSchema = z.strictObject({
-  x: z.number(),
-  y: z.number(),
+  x: mapCoordinate,
+  y: mapCoordinate,
   wkid: z.int().positive(),
   scale: z.number().positive(),
 });
@@ -127,11 +132,7 @@ export type MapContent = z.infer<typeof mapContentSchema>;
 // Of the deployment.
 export const mapSettingsSchema = z.strictObject({
   // Null: the print service of the organisation. Neither credentials nor a query, as for the layers.
-  printUrl: z
-    .url({ protocol: /^https$/ })
-    .max(2000)
-    .regex(/^[^\s?#@\\]+$/)
-    .nullable(),
+  printUrl: z.string().refine(isPlainAddress, { error: 'not a plain https address' }).nullable(),
   basemap: itemIdSchema.nullable(),
   // On the print server AND served to the SDK. Empty: no labels.
   labelFonts: z.array(z.string().min(1).max(60)).max(10),

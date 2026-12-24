@@ -4,7 +4,7 @@ import { z } from './zod.ts';
 
 // `drawingInfo.renderer` of the ArcGIS REST API, as its documentation and the Web Map Specification describe it.
 // Closed: an unknown property is refused, never ignored. No Arcade, no expression, no picture, no CIM symbol.
-// Neither `uniqueValueGroups`: it wins over `uniqueValueInfos`, so a legend read from the list could be wrong.
+// The SDK adds more: `cleanRenderer` comes first, for `uniqueValueGroups`, `authoringInfo` and null.
 
 const channel = z.int().min(0).max(255);
 // Red, green, blue, alpha.
@@ -100,35 +100,6 @@ const classificationMethod = z
   ])
   .optional();
 
-// What an authoring tool notes for itself: it draws nothing. The themes are those that a print keeps.
-const authoringInfo = z
-  .strictObject({
-    type: z.enum(['classedColor', 'classedSize', 'dotDensity']),
-    classificationMethod,
-    standardDeviationInterval: z.literal([0.25, 0.33, 0.5, 1]),
-    fadeRatio: z.number().min(0).max(1),
-    minSliderValue: z.number(),
-    maxSliderValue: z.number(),
-    visualVariables: z
-      .array(
-        z
-          .strictObject({
-            type: z.enum(['colorInfo', 'sizeInfo', 'transparencyInfo']),
-            field: fieldSchema.optional(),
-            theme: z.enum(['high-to-low', 'centered-on']).optional(),
-            minSliderValue: z.number().optional(),
-            maxSliderValue: z.number().optional(),
-          })
-          .refine(({ type, theme }) => theme !== 'centered-on' || type === 'colorInfo', {
-            error: 'for colours only',
-            path: ['theme'],
-          }),
-      )
-      .max(3),
-  })
-  .partial()
-  .optional();
-
 const stops = <T extends z.ZodRawShape>(shape: T) =>
   z
     .array(z.strictObject({ value: z.number(), label: label.optional(), ...shape }))
@@ -202,7 +173,6 @@ const closedSchema = z.discriminatedUnion('type', [
     label: label.optional(),
     description: description.optional(),
     visualVariables,
-    authoringInfo,
   }),
   z.strictObject({
     type: z.literal('uniqueValue'),
@@ -228,7 +198,6 @@ const closedSchema = z.discriminatedUnion('type', [
     ...byDefault,
     legendOptions,
     visualVariables,
-    authoringInfo,
   }),
   z
     .strictObject({
@@ -267,7 +236,6 @@ const closedSchema = z.discriminatedUnion('type', [
       ...byDefault,
       legendOptions,
       visualVariables,
-      authoringInfo,
     })
     .refine(
       ({ normalizationType: type, normalizationField: field, normalizationTotal: total }) =>
@@ -295,7 +263,6 @@ const closedSchema = z.discriminatedUnion('type', [
           error: 'stops go from the lowest to the highest',
         }),
       legendOptions,
-      authoringInfo,
     })
     .refine(({ minDensity, maxDensity }) => minDensity < maxDensity, {
       error: 'from the lowest to the highest',
@@ -316,7 +283,6 @@ const closedSchema = z.discriminatedUnion('type', [
     // The same seed puts the dots at the same places.
     seed: z.int().optional(),
     legendOptions,
-    authoringInfo,
   }),
 ]);
 export type Renderer = z.infer<typeof closedSchema>;
