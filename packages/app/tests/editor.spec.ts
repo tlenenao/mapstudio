@@ -12,6 +12,7 @@ type Demo = {
         selection: string[];
         setReadOnly: (value: boolean) => void;
         change: (label: string, recipe: (draft: Definition) => void) => void;
+        undo: () => void;
       };
     };
     changes: Change[];
