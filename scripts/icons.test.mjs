@@ -22,13 +22,13 @@ test('keeps each drawing as it is, sorted by id, without the root or a colour', 
     },
   ]);
 });
-test('draws a disc as rings, which a line of any colour fills', () => {
-  const disc = (r) => ['circle', { cx: '5', cy: '6', r, fill: 'currentColor' }];
-  const [{ nodes }] = iconsOf({ wheel }, { wheel: [disc('.5'), disc('1')] });
-  assert.deepEqual(
-    nodes.map(({ attributes }) => attributes),
-    [0.5, 0.5, 1].map((r) => ({ cx: 5, cy: 6, r })),
-  );
+test('draws a disc as its ring and a point, which a line of any colour fills', () => {
+  const disc = ['circle', { cx: '5', cy: '6.5', r: '1', fill: 'currentColor' }];
+  const [{ nodes }] = iconsOf({ wheel }, { wheel: [disc] });
+  assert.deepEqual(nodes, [
+    { tag: 'circle', attributes: { cx: 5, cy: 6.5, r: 1 }, children: [] },
+    { tag: 'path', attributes: { d: 'M5 6.5h0' }, children: [] },
+  ]);
 });
 test('takes the drawing written in the list before that of the package', () => {
   const [{ nodes }] = iconsOf({ wheel: { ...wheel, drawing: [path] } }, { wheel: [] });
@@ -40,7 +40,7 @@ for (const [title, drawings] of [
   ['that cleanSvg refuses', { wheel: [['path', { ...path[1], opacity: '0.5' }]] }],
   ['with a colour of its own', { wheel: [['path', { ...path[1], stroke: '#ff0000' }]] }],
   ['with a filled shape', { wheel: [['path', { ...path[1], fill: 'currentColor' }]] }],
-  ['with a disc too large for its rings', { wheel: [['circle', { r: '4', fill: 'currentColor' }]] }],
+  ['with a disc too large for a line', { wheel: [['circle', { r: '4', fill: 'currentColor' }]] }],
 ]) {
   test(`refuses a drawing ${title}, and names it`, () => {
     assert.throws(() => iconsOf({ wheel }, drawings), /wheel/);
