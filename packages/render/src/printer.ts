@@ -1,9 +1,11 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import type { ComputedDocument } from '@mapstudio/core';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFString } from 'pdf-lib';
 import type { Making } from './browsers.ts';
 import { formatOf } from './export-pdf.ts';
+import { failure } from './failure.ts';
 import { runGhostscript, withTempFolder } from './files.ts';
 import { setPdfMetadata } from './metadata.ts';
 import { blackenPdf } from './printer/black.ts';
@@ -66,16 +68,11 @@ function warningsOf(pdf: PDFDocument): PrinterWarning[] {
   return [...warnings].sort();
 }
 
-/**
- * PDF/X-4 in the inks of `profile`, from one sheet printed with its bleed and a band of `MARKS` around it, maps
- * included. Fails rather than give a file in which something was lost: see `verifyPrinterPdf` for what is checked.
- */
-export async function toPrinterPdf(
-  { signal }: Pick<Making, 'signal'>,
-  printed: Uint8Array,
-  document: ComputedDocument,
-  profile = DEFAULT_PROFILE,
-): Promise<PrinterResult> {
+// 32 is enough for every real page of the trials, 256 for the longest drawing that is read.
+const MAX_HEAP_MB = 256;
+
+/** What Ghostscript gets, from a sheet as printed. */
+export async function prepare(printed: Uint8Array, document: ComputedDocument) {
   const source = await PDFDocument.load(printed, { updateMetadata: false });
   if (source.getPageCount() !== 1) throw new Error(`${source.getPageCount()} pages to convert`);
   const warnings = warningsOf(source);
@@ -84,15 +81,69 @@ export async function toPrinterPdf(
   nameLayers(source);
   removeLinks(source);
   setPdfMetadata(source, document);
-  const before = await source.save();
+  return { before: await source.save(), warnings };
+}
+
+// The maps come from outside: their files are read in a thread of their own, with a limit on its memory. `signal` is
+// the only limit on its time.
+const TASKS = { prepare, verify: verifyPrinterPdf };
+type Tasks = typeof TASKS;
+async function inThread<Name extends keyof Tasks>(
+  signal: AbortSignal,
+  task: Name,
+  ...input: Parameters<Tasks[Name]>
+): Promise<Awaited<ReturnType<Tasks[Name]>>> {
+  signal.throwIfAborted();
+  const { promise, resolve, reject } = Promise.withResolvers<Awaited<ReturnType<Tasks[Name]>>>();
+  const worker = new Worker(new URL(import.meta.url), {
+    workerData: { printer: { task, input } },
+    resourceLimits: { maxOldGenerationSizeMb: MAX_HEAP_MB },
+  });
+  const stopped = () => reject(signal.reason);
+  signal.addEventListener('abort', stopped);
+  worker.once('message', resolve);
+  worker.once('error', (error: NodeJS.ErrnoException) =>
+    reject(
+      error.code === 'ERR_WORKER_OUT_OF_MEMORY'
+        ? failure(422, 'The page needs too much memory to convert')
+        : error,
+    ),
+  );
+  // Without effect after a result or an error.
+  worker.once('exit', () => reject(new Error('The thread of the printer PDF stopped')));
+  try {
+    return await promise;
+  } finally {
+    signal.removeEventListener('abort', stopped);
+    await worker.terminate();
+  }
+}
+
+/**
+ * A PDF declared as PDF/X-4, not validated, in the inks of `profile`, from one sheet printed with its bleed and a band
+ * of `MARKS` around it, maps included. Fails rather than give a file in which something was lost: see
+ * `verifyPrinterPdf` for what is checked.
+ */
+export async function toPrinterPdf(
+  { signal }: Pick<Making, 'signal'>,
+  printed: Uint8Array,
+  document: ComputedDocument,
+  profile = DEFAULT_PROFILE,
+): Promise<PrinterResult> {
+  const { before, warnings } = await inThread(signal, 'prepare', printed, document);
   const pdf = await withTempFolder(async (folder) => {
     const [from, to] = [join(folder, 'page.pdf'), join(folder, 'printer.pdf')];
     await writeFile(from, before);
     await runGhostscript(printerOptions(profile, document.metadata, from, to), signal);
     return readFile(to);
   });
-  const problems = await verifyPrinterPdf(before, pdf);
+  const problems = await inThread(signal, 'verify', before, pdf);
   if (problems.length > 0)
     throw new Error('The printer PDF is not as expected', { cause: new Error(problems.join('; ')) });
   return { pdf, warnings };
+}
+
+if (!isMainThread && workerData?.printer) {
+  const { task, input } = workerData.printer;
+  parentPort?.postMessage(await (TASKS[task as keyof Tasks] as (...input: unknown[]) => unknown)(...input));
 }

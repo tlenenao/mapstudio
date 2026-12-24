@@ -7,6 +7,7 @@ import {
   type PDFObject,
   PDFRawStream,
 } from 'pdf-lib';
+import { failure } from '../failure.ts';
 import {
   type Drawing,
   dictOf,
@@ -61,6 +62,8 @@ const compose = (inner: Matrix, outer: Matrix): Matrix => {
   const [A, B, C, D, E, F] = outer;
   return [a * A + b * C, a * B + b * D, c * A + d * C, c * B + d * D, e * A + f * C + E, e * B + f * D + F];
 };
+// Nothing drawn through it has an area.
+const isFlat = ([a, b, c, d]: Matrix) => a * d === b * c;
 const moved = (matrix: Matrix, x: number, y: number) => compose([1, 0, 0, 1, x, y], matrix);
 
 // The box around some points, in the space of the sheet.
@@ -88,15 +91,16 @@ const numbersOf = <T extends number[]>(list: PDFObject | undefined, size: number
     : null;
 
 // Characters read, forms again each time they are drawn: hostile forms may be drawn more often than there are atoms.
-// The overlay lets 128 MB through for a map. ponytail: about 10 s of the main thread at worst: a worker would free it.
-const MAX_READ = 150_000_000;
+// The largest real drawing holds 1.9 million.
+const MAX_READ = 20_000_000;
 
 /**
  * What the page paints, forms included, as often as they are drawn, except what is wholly outside the sheet or its
- * clip: Ghostscript leaves it out. A gradient counts as the picture it becomes. `everywhere` counts all.
+ * clip: Ghostscript leaves it out. A gradient counts as the picture it becomes. `allGlyphs` counts the hidden ones too:
+ * Ghostscript may join several texts into one, which starts outside.
  * ponytail: a text is known by where it starts, as widths are not read; one that comes in from outside is not counted.
  */
-export function countObjects(pdf: PDFDocument, everywhere = false): Counts {
+export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
   const page = pageDrawing(pdf);
   const total: Counts = { fills: 0, lines: 0, pictures: 0, glyphs: 0 };
   // Unpacked once.
@@ -106,11 +110,13 @@ export function countObjects(pdf: PDFDocument, everywhere = false): Counts {
   const draw = ({ source, resources }: Drawing, place: Place, depth: number): void => {
     // Each form costs something, even an empty one.
     read += source.length + 1000;
-    if (read > MAX_READ || depth > 100) throw new Error('Drawings nested without end');
+    if (read > MAX_READ || depth > 100) throw failure(422, 'Drawings too long, or nested without end');
     // `fill` and `stroke`: the kind of pattern they paint with, 0 for none. `codeSize`: bytes of a glyph.
     let state = { ...place, width: 1, fill: 0, stroke: 0, codeSize: 1, leading: 0 };
     const stack: (typeof state)[] = [];
     let path = NOWHERE;
+    // Where the next segment starts: alone, it paints nothing.
+    let from: [number, number] | null = null;
     let clips = false;
     let line = PLAIN;
     const patternOf = (operand: string) => {
@@ -119,7 +125,10 @@ export function countObjects(pdf: PDFDocument, everywhere = false): Counts {
       return kind instanceof PDFNumber ? kind.asNumber() : 0;
     };
     const add = (kind: keyof Counts, box: Box, count = 1, margin = 0) => {
-      if (everywhere || seen(box, state.clip, margin)) total[kind] += count;
+      if ((allGlyphs && kind === 'glyphs') || seen(box, state.clip, margin)) total[kind] += count;
+    };
+    const addPicture = () => {
+      if (!isFlat(state.matrix)) add('pictures', aroundBox(NOWHERE, state.matrix, [0, 0, 1, 1]));
     };
     const newLine = (x: number, y: number) => {
       line = moved(line, x, y);
@@ -142,10 +151,14 @@ export function countObjects(pdf: PDFDocument, everywhere = false): Counts {
           state.width = number(0);
           break;
         case 'm':
+          from = [number(0), number(1)];
+          break;
         case 'l':
         case 'c':
         case 'v':
         case 'y':
+          if (from) path = around(path, state.matrix, ...from);
+          from = null;
           for (let i = 0; i < operands.length; i += 2)
             path = around(path, state.matrix, number(i), number(i + 1));
           break;
@@ -209,7 +222,9 @@ export function countObjects(pdf: PDFDocument, everywhere = false): Counts {
           if (operator === "'" || operator === '"') newLine(0, -state.leading);
           // Ghostscript draws the letters of a gradient in another way.
           if (state.fill === 2) break;
-          const start = around(NOWHERE, compose(line, state.matrix), 0, 0);
+          const matrix = compose(line, state.matrix);
+          if (isFlat(matrix)) break;
+          const start = around(NOWHERE, matrix, 0, 0);
           for (const { text } of operands)
             if (/^[(<]/.test(text)) add('glyphs', start, Math.floor(byteLength(text) / state.codeSize));
           break;
@@ -218,12 +233,12 @@ export function countObjects(pdf: PDFDocument, everywhere = false): Counts {
           add('pictures', state.clip);
           break;
         case 'ID':
-          add('pictures', aroundBox(NOWHERE, state.matrix, [0, 0, 1, 1]));
+          addPicture();
           break;
         case 'Do': {
           const object = resource(resources, 'XObject', last.slice(1));
           if (!(object instanceof PDFRawStream && isDrawing(object))) {
-            add('pictures', aroundBox(NOWHERE, state.matrix, [0, 0, 1, 1]));
+            addPicture();
             break;
           }
           const form = known.get(object) ?? drawingOf(object, page);
@@ -249,6 +264,7 @@ export function countObjects(pdf: PDFDocument, everywhere = false): Counts {
       if (clips) state.clip = shared(state.clip, path);
       clips = false;
       path = NOWHERE;
+      from = null;
     }
   };
   draw(page, { matrix: PLAIN, clip: boxOf(pdf, 'MediaBox') ?? NOWHERE }, 0);
@@ -296,6 +312,10 @@ function boxProblems(before: PDFDocument, after: PDFDocument): string[] {
       problems.push(`${key} moved`);
     parent = box;
   }
+  // They would change what the boxes say. Ghostscript writes none of them.
+  const { node } = after.getPage(0);
+  const others = { Rotate: node.Rotate(), UserUnit: node.get(name('UserUnit')), CropBox: node.CropBox() };
+  for (const [key, value] of Object.entries(others)) if (value) problems.push(`${key} is set`);
   return problems;
 }
 

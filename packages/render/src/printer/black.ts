@@ -8,6 +8,7 @@ import {
   type PDFObject,
   PDFRawStream,
 } from 'pdf-lib';
+import { failure } from '../failure.ts';
 
 export type Operator = { name: string; operands: { text: string; at: number }[]; start: number; end: number };
 
@@ -33,6 +34,9 @@ function stringEnd(source: string, from: number): number {
 // or by a string, whose bytes may be anything.
 const IMAGE_END = /EI(?=$|\s[\t\n\r -~]{10}|\s[\t\n\r -~]*(?:\(|$))/g;
 
+// Each open `q` keeps a state in memory. The most of any real file: 5 of them, and 103 operands.
+const MAX_OPEN = 10_000;
+
 /**
  * The operators of a content stream, one byte per character (latin1), as the data of inline images requires.
  * An inline image is `BI`, then an `ID` that holds its dictionary and ends after its data.
@@ -40,6 +44,8 @@ const IMAGE_END = /EI(?=$|\s[\t\n\r -~]{10}|\s[\t\n\r -~]*(?:\(|$))/g;
 export function* operators(source: string): Generator<Operator> {
   const tokens = new RegExp(TOKEN);
   let operands: Operator['operands'] = [];
+  let open = 0;
+  let packedEnd = 0;
   for (let match = tokens.exec(source); match; match = tokens.exec(source)) {
     let text = match[0];
     const at = match.index;
@@ -50,12 +56,18 @@ export function* operators(source: string): Generator<Operator> {
     if (text.startsWith('%')) continue;
     if (OPERAND.test(text)) {
       operands.push({ text, at });
+      if (operands.length > MAX_OPEN) throw failure(422, 'A drawing has too many operands');
       continue;
     }
+    if (text === 'q') open++;
+    if (text === 'Q') open = Math.max(open - 1, 0);
+    if (open > MAX_OPEN) throw failure(422, 'A drawing has too many open states');
     if (text === 'ID') {
       // Plain text too when it is packed in ASCII: its own end comes first.
       const packed = operands.some(({ text }) => text === '/A85' || text === '/ASCII85Decode');
-      IMAGE_END.lastIndex = packed ? Math.max(source.indexOf('~>', at), at) : at;
+      // Not searched again once none is left: it would be read to the end for each image.
+      if (packed && packedEnd >= 0) packedEnd = source.indexOf('~>', at);
+      IMAGE_END.lastIndex = packed ? Math.max(packedEnd, at) : at;
       const last = IMAGE_END.exec(source);
       if (!last) throw new Error('Inline image without an end');
       tokens.lastIndex = last.index + 2;

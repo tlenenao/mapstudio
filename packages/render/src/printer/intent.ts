@@ -25,8 +25,8 @@ const intent = (condition: string, date: string, revision: number) => `${PICTURE
   /DOCINFO pdfmark`;
 
 /**
- * Options that turn a PDF into PDF/X-4 in the inks of `profile`, the path of an ICC profile. Ghostscript keeps the title
- * and the author of the file, not its date nor its revision.
+ * Options that turn a PDF into one declared as PDF/X-4, not validated, in the inks of `profile`, the path of an ICC
+ * profile. Ghostscript keeps the title and the author of the file, not its date nor its revision.
  */
 export function printerOptions(
   profile: string,
