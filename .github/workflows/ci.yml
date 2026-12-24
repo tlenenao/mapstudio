@@ -35,6 +35,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: ./.github/actions/setup
       - run: pnpm types
+      - run: pnpm exec vite build packages/app --mode test | grep -A9 CHUNK
   unit:
     runs-on: ubuntu-latest
     timeout-minutes: 5
