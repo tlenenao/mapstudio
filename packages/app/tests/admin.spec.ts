@@ -20,10 +20,14 @@ const ROWS: LayerRow[] = Array.from({ length: 12 }, (_, i) => ({
 
 /** The writes that reach the service, and what happens to them. */
 type Fate = 'served' | 'silent' | 'answer lost';
-type Service = FakeCatalogue & { fate: Fate };
+/** `until`: what the publications and the trials wait for. */
+type Service = FakeCatalogue & { fate: Fate; until: Promise<void> };
 
 async function simulate(context: BrowserContext, portal: Portal): Promise<Service> {
-  const service: Service = Object.assign(createFakeCatalogue(), { fate: 'served' as Fate });
+  const service: Service = Object.assign(createFakeCatalogue(), {
+    fate: 'served' as Fate,
+    until: Promise.resolve(),
+  });
   service.seed('subject', WORKSHOP);
   service.seed('indicator', REPAIRS);
   portal.settings = () => ({
@@ -38,6 +42,7 @@ async function simulate(context: BrowserContext, portal: Portal): Promise<Servic
     if (!portal.oauth.accessTokens.has(token))
       return route.fulfill({ status: 401, json: { error: 'unauthenticated' } });
     if (service.fate === 'silent') return route.abort();
+    if (request.method() === 'POST') await service.until;
     const body = request.postData();
     const response = await service.fetch(request.url(), {
       method: request.method(),
@@ -52,6 +57,7 @@ async function simulate(context: BrowserContext, portal: Portal): Promise<Servic
   // The recordings only know 2024.
   await context.route(`${REPAIRS.source.layerUrl}/query`, async (route) => {
     if (portal.down.layers) return route.fallback();
+    await service.until;
     const params = Object.fromEntries(new URLSearchParams(route.request().postData() ?? ''));
     const headers = { 'access-control-allow-origin': '*' };
     await route.fulfill({ headers, json: answerQuery(ROWS, params, { maxRecordCount: 1000 }) });
@@ -99,6 +105,15 @@ async function tabTo(page: Page, target: Locator) {
   }
   await expect(target).toBeFocused();
 }
+/** What the service is asked waits, until the function that this gives is called. */
+function hold(service: Service): () => void {
+  let release = () => {};
+  service.until = new Promise((resolve) => {
+    release = resolve;
+  });
+  return release;
+}
+const LOSES = /fait perdre leurs chiffres aux infographies/;
 const elsewhere = (service: Service, changes: Partial<Subject>) =>
   service.seed('subject', { ...WORKSHOP, version: 2, ...changes });
 
@@ -143,7 +158,7 @@ test.describe('the access', () => {
     await expectAccessible(page);
     await press(page, 'Créer un sujet');
     await press(page, 'Publier la version 1');
-    await says(page, 'Répondez à cette question.');
+    await says(page, 'Remplissez ce champ.');
     await expectAccessible(page);
     await press(page, 'Fermer sans publier');
     await tab(page, 'Indicateurs').click();
@@ -155,7 +170,7 @@ test.describe('the access', () => {
     await press(page, 'Fermer sans publier');
     await press(page, 'Créer un indicateur');
     await press(page, 'Essayer l’indicateur');
-    await says(page, 'Répondez à cette question.');
+    await says(page, 'Remplissez ce champ.');
     await expectAccessible(page);
   });
 });
@@ -205,7 +220,7 @@ test.describe('an indicator', () => {
     await expect(button(page, 'Publier la version 1')).toHaveCount(0);
     await tabTo(page, button(page, 'Essayer l’indicateur'));
     await page.keyboard.press('Enter');
-    const result = page.getByText(/^Essai réussi/);
+    const result = page.getByText(/^Essai terminé/);
     await expect(result).toContainText('Total : 5,0');
     await expect(result).toContainText('décembre 2025');
     await expect(result).toBeFocused();
@@ -246,10 +261,11 @@ test.describe('an indicator', () => {
     await field(page, 'Nom').fill('Réparations faites');
     await press(page, 'Essayer l’indicateur');
     await expect(field(page, 'Définition')).toBeFocused();
-    await expect(field(page, 'Définition')).toHaveAccessibleDescription(/Répondez à cette question\.$/);
+    await expect(field(page, 'Définition')).toHaveAccessibleDescription(/Remplissez ce champ\.$/);
+    await says(page, 'L’essai n’a pas été lancé : corrigez les champs signalés.');
     await expect(field(page, 'Nom')).toHaveValue('Réparations faites');
     await field(page, 'Définition').fill('Vélos réparés.');
-    await expect(field(page, 'Définition')).not.toHaveAccessibleDescription(/Répondez/);
+    await expect(field(page, 'Définition')).not.toHaveAccessibleDescription(/Remplissez/);
     expect(catalogue.written).toEqual([]);
   });
   test('a layer that does not answer: said, and its fields are typed', async ({ page, portal }) => {
@@ -261,6 +277,39 @@ test.describe('an indicator', () => {
     portal.down.layers = false;
     await press(page, 'Réessayer');
     await expect(choice(page, 'Champ de la date')).toHaveValue('repaired_on');
+  });
+  test('an address without the number of a layer: said, and its fields are typed', async ({ page }) => {
+    await edit(page, 'Réparations');
+    await says(page, /^Couche lue/);
+    await field(page, 'Adresse de la couche').fill('https://portal.example/server/FeatureServer');
+    await says(page, /ne se termine pas par le numéro d’une couche/);
+    await expect(field(page, 'Champ de la date')).toHaveValue('repaired_on');
+  });
+  test('the end of a trial is announced, and leaves the focus where the person took it', async ({
+    page,
+    catalogue,
+  }) => {
+    await edit(page, 'Réparations');
+    const release = hold(catalogue);
+    await press(page, 'Essayer l’indicateur');
+    await field(page, 'Unité (facultatif)').focus();
+    release();
+    const result = page.getByRole('status').filter({ hasText: 'Essai terminé.' });
+    await expect(result).toContainText('Les champs des zonages et des regroupements n’ont pas été essayés.');
+    await expect(button(page, 'Publier la version 2')).toBeVisible();
+    await expect(field(page, 'Unité (facultatif)')).toBeFocused();
+  });
+  test('what a new version or a retirement does to the infographics is said', async ({ page }) => {
+    await open(page);
+    await expect(page.getByText(LOSES)).toHaveCount(0);
+    await tab(page, 'Indicateurs').click();
+    await says(page, LOSES);
+    await press(page, 'Modifier « Réparations »');
+    await says(page, LOSES);
+    await press(page, 'Fermer sans publier');
+    await press(page, 'Créer un indicateur');
+    await expect(heading(page, 'Nouvel indicateur')).toBeVisible();
+    await expect(page.getByText(LOSES)).toHaveCount(0);
   });
   test('a trial that fails does not show what the server says, and publishing then asks for another action', async ({
     page,
@@ -344,10 +393,10 @@ test.describe('what is typed is never lost', () => {
     await field(page, 'Nom').fill('Ma saisie');
     elsewhere(catalogue, { name: 'Ailleurs' });
     await press(page, 'Publier la version 2');
-    await says(page, /La version 2 a été publiée ailleurs.*diffère par : Nom\./);
+    await says(page, /Quelqu’un a publié la version 2 pendant votre saisie.*diffère par : Nom\./);
     await expect(field(page, 'Nom')).toHaveValue('Ma saisie');
     await expectAccessible(page);
-    await press(page, 'Relire');
+    await press(page, 'Voir la version publiée');
     await expect(field(page, 'Nom')).toHaveValue('Ailleurs');
     await press(page, 'Reprendre ma saisie');
     await expect(field(page, 'Nom')).toHaveValue('Ma saisie');
@@ -355,12 +404,123 @@ test.describe('what is typed is never lost', () => {
     await says(page, 'Champs changés : Nom.');
     expect(last(catalogue, 'workshop')).toMatchObject({ version: 3, content: { name: 'Ma saisie' } });
   });
+  test('two other versions read since: what was typed comes back first', async ({ page, catalogue }) => {
+    await edit(page, 'Atelier');
+    await field(page, 'Nom').fill('Ma saisie');
+    elsewhere(catalogue, { name: 'Ailleurs' });
+    await press(page, 'Publier la version 2');
+    await press(page, 'Voir la version publiée');
+    await choice(page, 'Version').selectOption('1');
+    await press(page, 'Revenir à la version 1');
+    // `press` alone would not see that the form has changed.
+    await expect(field(page, 'Nom')).toHaveValue('Atelier');
+    await press(page, 'Reprendre ma saisie');
+    await expect(field(page, 'Nom')).toHaveValue('Ma saisie');
+    await press(page, 'Reprendre ma saisie');
+    await expect(field(page, 'Nom')).toHaveValue('Atelier');
+    await press(page, 'Reprendre ma saisie');
+    await expect(field(page, 'Nom')).toHaveValue('Ma saisie');
+  });
+  test('an untouched form that closes leaves what another tab keeps', async ({ page, context }) => {
+    const other = await context.newPage();
+    await edit(other, 'Atelier');
+    await edit(page, 'Atelier');
+    await field(page, 'Nom').fill('Ma saisie');
+    await press(other, 'Fermer sans publier');
+    await expect(row(other, 'Atelier')).toBeVisible();
+    await page.reload();
+    await expect(field(page, 'Nom')).toHaveValue('Ma saisie');
+  });
+  test('taken back on an older version than the published one: said', async ({ page, catalogue }) => {
+    await edit(page, 'Atelier');
+    await field(page, 'Nom').fill('Ma saisie');
+    elsewhere(catalogue, { name: 'Ailleurs' });
+    await page.reload();
+    await says(page, /part de la version 1, et la version 2 est publiée depuis/);
+    await expect(field(page, 'Nom')).toHaveValue('Ma saisie');
+  });
+  test('nobody leaves a publication on its way', async ({ page, catalogue }) => {
+    await edit(page, 'Atelier');
+    await field(page, 'Nom').fill('Ma saisie');
+    const release = hold(catalogue);
+    await press(page, 'Publier la version 2');
+    await says(page, 'Publication en cours…');
+    for (const leave of [
+      tab(page, 'Indicateurs'),
+      page.getByRole('link', { name: 'Revenir à la bibliothèque' }),
+      button(page, 'Fermer sans publier'),
+    ])
+      await leave.click({ force: true });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(heading(page, 'Modifier « Atelier »')).toBeVisible();
+    release();
+    await says(page, /« Ma saisie » : version 2 publiée/);
+  });
+  test('an answer that comes once the screen is gone changes nothing', async ({ page, catalogue }) => {
+    await page.goto('/');
+    await signIn(page);
+    await page.getByRole('link', { name: 'Gérer les sujets et les indicateurs' }).click();
+    await press(page, 'Modifier « Atelier »');
+    await field(page, 'Nom').fill('Ma saisie');
+    const release = hold(catalogue);
+    await press(page, 'Publier la version 2');
+    await says(page, 'Publication en cours…');
+    await page.goBack();
+    await expect(heading(page, 'Bibliothèque')).toBeVisible();
+    await page.goForward();
+    await expect(field(page, 'Nom')).toHaveValue('Ma saisie');
+    const answer = page.waitForResponse((response) => response.request().method() === 'POST');
+    release();
+    await answer;
+    await page.reload();
+    await expect(field(page, 'Nom')).toHaveValue('Ma saisie');
+    await press(page, 'Publier la version 2');
+    await says(page, /« Ma saisie » : version 2 publiée/);
+    expect(catalogue.rows.filter(({ id }) => id === 'workshop')).toHaveLength(2);
+  });
+  test('created, the answer lost, then corrected: a choice, and no second entry', async ({
+    page,
+    catalogue,
+  }) => {
+    await open(page);
+    await press(page, 'Créer un sujet');
+    await field(page, 'Nom').fill('Velos');
+    catalogue.fate = 'answer lost';
+    await press(page, 'Publier la version 1');
+    await says(page, /La publication n’a pas été confirmée/);
+    await field(page, 'Nom').fill('Vélos');
+    await press(page, 'Publier la version 1');
+    await says(page, /La version 1 est déjà publiée, sans doute par votre premier envoi/);
+    await press(page, 'Garder ma saisie et remplacer');
+    await press(page, 'Publier la version 2');
+    await says(page, /« Vélos » : version 2 publiée/);
+    expect(catalogue.rows.map(({ id, version }) => `${id}@${version}`)).toEqual(
+      expect.arrayContaining(['velos@1', 'velos@2']),
+    );
+    expect(catalogue.rows).toHaveLength(4);
+  });
+  test('the same, with another identifier: no second entry either', async ({ page, catalogue }) => {
+    await open(page);
+    await press(page, 'Créer un sujet');
+    await field(page, 'Nom').fill('Velos');
+    catalogue.fate = 'answer lost';
+    await press(page, 'Publier la version 1');
+    await says(page, /La publication n’a pas été confirmée/);
+    await field(page, 'Nom').fill('Vélos');
+    await field(page, 'Identifiant').fill('velos-1');
+    await press(page, 'Publier la version 1');
+    await says(page, /La version 1 est déjà publiée, sans doute par votre premier envoi/);
+    await press(page, 'Garder ma saisie et remplacer');
+    await press(page, 'Publier la version 2');
+    await says(page, /« Vélos » : version 2 publiée/);
+    expect(catalogue.rows.map(({ id }) => id)).not.toContain('velos-1');
+  });
   test('published elsewhere: kept, and published over it', async ({ page, catalogue }) => {
     await edit(page, 'Atelier');
     await field(page, 'Nom').fill('Ma saisie');
     elsewhere(catalogue, { name: 'Ailleurs' });
     await press(page, 'Publier la version 2');
-    await press(page, 'Garder ma saisie');
+    await press(page, 'Garder ma saisie et remplacer');
     expect(last(catalogue, 'workshop')).toMatchObject({ version: 2 });
     await press(page, 'Publier la version 3');
     await says(page, /« Ma saisie » : version 3 publiée/);
@@ -457,6 +617,13 @@ test.describe('the versions', () => {
     expect(catalogue.written).toEqual([]);
     await press(page, 'Publier la version 3');
     await says(page, /« Atelier » : version 3 publiée/);
+  });
+  test('a version that cannot be read is not said to be missing', async ({ page, catalogue }) => {
+    catalogue.rows.length = 0;
+    catalogue.rows.push({ kind: 'subject', id: 'workshop', version: 1, retired: false, content: {} });
+    elsewhere(catalogue, {});
+    await edit(page, 'Atelier');
+    await says(page, 'La version précédente n’a pas pu être lue : elle n’est pas comparée.');
   });
   test('one that the service cannot read is shown, and repaired by the next one', async ({
     page,

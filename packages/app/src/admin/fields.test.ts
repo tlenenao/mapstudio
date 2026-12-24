@@ -10,6 +10,7 @@ import {
   type FormSchema,
   fieldsOf,
   identifierOf,
+  own,
 } from './fields.ts';
 
 const { errors, labels } = texts;
@@ -143,7 +144,7 @@ describe('check', () => {
       where: '',
       decimals: ' 2 ',
       disclosureThreshold: '1 000',
-      entityFields: { zone: 'zone_code', other: '' },
+      entityFields: { zone: ' zone_code ', other: ' ' },
     });
     expect(content).toEqual({
       ...WAIT_P90,
@@ -172,6 +173,15 @@ describe('check', () => {
       ),
     );
   });
+  test('a box that was never touched is an answer: no', () => {
+    const sentence = { subject: 'les réparations' };
+    expect(judge({ ...REPAIRS, sentence }).content?.sentence).toEqual({ ...sentence, plural: false });
+  });
+  test('of two problems of one field, the first is said', () => {
+    const layerUrl = `ftp://portal.example/${'a'.repeat(2000)}`;
+    const invalid = labels.indicator['source.layerUrl']?.invalid;
+    expect(errorsOf({ source: { ...REPAIRS.source, layerUrl } })).toEqual({ '/source/layerUrl': invalid });
+  });
   test('a list never decides in silence', () => {
     const reference = { id: 'all', label: 'Ensemble' };
     expect(errorsOf({ references: [reference] })).toEqual({
@@ -198,6 +208,12 @@ describe('check', () => {
     ],
     ['zero', { measure: { ...WAIT_P90.measure, percentile: '0' } }, '/measure/percentile', errors.above(0)],
     ['too long', { name: 'a'.repeat(121) }, '/name', errors.tooLong(120)],
+    [
+      'one line too long among others',
+      { keywords: `vélo\n${'a'.repeat(61)}` },
+      '/keywords/1',
+      `« ${'a'.repeat(40)}… » : ${errors.tooLong(60)}`,
+    ],
     ['too many', { keywords: 'a\n'.repeat(51) }, '/keywords', errors.tooMany(50)],
     ['an identifier', { id: 'Été' }, '/id', labels.indicator.id?.invalid ?? ''],
     [
@@ -232,6 +248,10 @@ test('the fields that differ, whatever the order of the keys', () => {
     changedFields(REPAIRS, { ...same, where: undefined, unit: '%', keywords: ['vélo', 'atelier'] }),
   ).toEqual(['keywords', 'unit']);
   expect(changedFields(REPAIRS, { ...same, where: '1=1' })).toEqual(['where']);
+});
+test('only the own values of an object are read', () => {
+  expect(own({}, 'constructor')).toBeUndefined();
+  expect(own({ constructor: 'a' }, 'constructor')).toBe('a');
 });
 test('an identifier from a name', () => {
   expect(identifierOf('Délai d’attente (cœur)')).toBe('delai-d-attente-coeur');

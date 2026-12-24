@@ -1,5 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { createStore } from 'idb-keyval';
+import { createStore, set, type UseStore } from 'idb-keyval';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createDrafts } from '../persistence/draft.ts';
 import { savings, signOut } from '../persistence/leave.ts';
@@ -10,8 +10,10 @@ const edited: Edited = {
   kind: 'subject',
   base: { id: 'workshop', version: 2 },
   draft: { name: 'Atel' },
-  aside: null,
+  aside: [],
+  isTyped: true,
   isDirty: true,
+  unsure: null,
 };
 let page: EventTarget;
 /** Whether closing the page asks the person. */
@@ -55,6 +57,89 @@ test('two tabs do not take the place of each other', async () => {
   b.forget(other.key);
   expect(await open().latest()).toEqual(edited);
 });
+test('a tab only deletes what it wrote or read last', async () => {
+  const [a, b] = [open(), open()];
+  a.keep(edited);
+  await written();
+  // Never read by this tab.
+  b.forget(edited.key);
+  expect(await a.read(edited.key)).toEqual(edited);
+  await b.read(edited.key);
+  const newer = { ...edited, draft: { name: 'Atelier' } };
+  a.keep(newer);
+  await written();
+  b.forget(edited.key);
+  expect(await open().read(edited.key)).toEqual(newer);
+  // The same, once read.
+  await b.latest();
+  b.forget(edited.key);
+  expect(await open().read(edited.key)).toBeNull();
+});
+test('closed after a write that failed: what was written before goes too', async () => {
+  const store = createStore('test', 'drafts');
+  let isFull = false;
+  const keeper = createKeeper('demo', async (mode, callback) => {
+    if (isFull) throw new Error('full');
+    return store(mode, callback);
+  });
+  keeper.keep(edited);
+  await written();
+  isFull = true;
+  keeper.keep({ ...edited, draft: { name: 'B' } });
+  await written();
+  expect(keeper.isKept()).toBe(false);
+  isFull = false;
+  keeper.forget(edited.key);
+  expect(await open().latest()).toBeNull();
+});
+test('the last one typed comes back first, whatever its name', async () => {
+  const now = vi.spyOn(Date, 'now');
+  for (const [at, key] of [
+    [3, 'subject:b'],
+    [2, 'subject:a'],
+    [1, 'subject:c'],
+  ] as const) {
+    now.mockReturnValue(at);
+    open().keep({ ...edited, key });
+    await written();
+  }
+  now.mockRestore();
+  expect((await open().latest())?.key).toBe('subject:b');
+});
+test('an older write that ends does not vouch for the newer one', async () => {
+  const store = createStore('test', 'drafts');
+  const gates: (() => void)[] = [];
+  const slow: UseStore = async (mode, callback) => {
+    await new Promise<void>((resolve) => gates.push(resolve));
+    return store(mode, callback);
+  };
+  const keeper = createKeeper('demo', slow);
+  keeper.keep(edited);
+  const [first] = [...savings].map((saving) => saving.flush());
+  keeper.keep({ ...edited, draft: { name: 'B' } });
+  gates[0]?.();
+  await first;
+  expect(keeper.isKept()).toBe(false);
+  gates[1]?.();
+  await written();
+  expect(keeper.isKept()).toBe(true);
+});
+test.each<[string, unknown]>([
+  ['nothing', null],
+  ['another kind', { ...edited, kind: 'page' }],
+  ['no form', { ...edited, draft: null }],
+  ['an older form', { ...edited, aside: null }],
+  ['a wrong base', { ...edited, base: { id: 'workshop' } }],
+])('what cannot be read is left out: %s', async (_, found) => {
+  const kept = { username: 'demo', at: 9, stamp: 'a', edited: found };
+  await set('admin:demo:subject:workshop', kept, createStore('test', 'drafts'));
+  expect(await open().read(edited.key)).toBeNull();
+  expect(await open().latest()).toBeNull();
+  const other = { ...edited, key: 'subject:other' };
+  open().keep(other);
+  await written();
+  expect(await open().latest()).toEqual(other);
+});
 test('it is never given to another person', async () => {
   open('demo:x').keep(edited);
   await written();
@@ -79,5 +164,5 @@ test('without a storage, the page asks before it closes, and so does the end of 
   expect([await keeper.latest(), await keeper.read(edited.key)]).toEqual([null, null]);
   expect(await signOut(auth, { mayLose: () => false })).toBe(false);
   keeper.forget(edited.key);
-  expect(asks()).toBe(false);
+  expect([asks(), keeper.isKept()]).toEqual([false, true]);
 });
