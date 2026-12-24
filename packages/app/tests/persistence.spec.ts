@@ -581,10 +581,11 @@ test.describe('the editor', () => {
     await edit(page);
     await expect(block(page, 'note')).toBeVisible();
     await press(page, 'Chiffre clé');
-    await expect(page.locator('[data-block]')).toHaveCount(4);
+    // With the block of its source.
+    await expect(page.locator('[data-block]')).toHaveCount(5);
     await remove(page, 'note');
     await online(page);
-    await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(3);
+    await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(4);
     // Those of the last whole page.
     expect(JSON.stringify(service.find(ID).layout)).toContain('À noter.');
   });
