@@ -332,8 +332,33 @@ test('the portal: web maps, groups, search', async () => {
   maps.addWebMap('The "big" map', {});
   expect(await quoted('type:"Web Map" AND "the \\"big\\" map"')).toBe(1);
   expect(await quoted('type:"Web Map" AND "\\") OR type:\\""')).toBe(0);
-  // In quotes, a word like the others: « foreign », « forbidden ».
-  expect(await quoted('"or"')).toBe(2);
+  // Whole words, in this order when they are in quotes. A part of a word needs an asterisk, at its end.
+  for (const [q, total] of [
+    ['"or"', 0],
+    ['"big map"', 1],
+    ['"map big"', 0],
+    ['"bi"', 0],
+    ['"bi*"', 0],
+    ['bi', 0],
+    ['bi*', 1],
+    ['type:"Web Map" AND ("bi" OR bi*) AND ("map" OR map*)', 1],
+    ['(type:"Web Map" AND big) AND -the', 0],
+    ['("or" OR or*)', 0],
+  ] as const)
+    expect(await quoted(q), q).toBe(total);
+  for (const q of [
+    '*ig',
+    'b*g',
+    'big OR map',
+    '(big OR map the)',
+    '(big',
+    'big)',
+    'NOT big',
+    '(big OR )',
+    'big~',
+    'AND big',
+  ])
+    await expect(async () => search({ q }), q).rejects.toThrow(UnknownRequest);
   const inGroup = await ask(`${PORTAL}/content/groups/${GROUPS.basemaps}/search`, {
     ...{ q: 'type:"Web Map" -type:"Web Application"', bbox: '', sortField: 'name', sortOrder: 'desc' },
   });

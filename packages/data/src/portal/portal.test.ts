@@ -107,7 +107,7 @@ test('a search: the type asked for, thirty results, the token in a header', asyn
   ]);
   expect(calls[0]?.params).toEqual({
     f: 'json',
-    q: 'type:"Web Map" AND "bicycle repairs"',
+    q: 'type:"Web Map" AND ("bicycle" OR bicycle*) AND ("repairs" OR repairs*)',
     num: '30',
   });
   expect(calls.map(headerOf)).toEqual([`Bearer ${TOKEN}`]);
@@ -135,28 +135,50 @@ test('my items without a name: never those of everyone', async () => {
   expect(paths()).toEqual(['/community/self']);
 });
 
+const words = (...all: string[]) => all.map((word) => `("${word}" OR ${word}*)`).join(' AND ');
 test.each([
-  ['") OR type:"', '"\\") OR type:\\""'],
-  ['\\', '"\\\\"'],
-  ['\\" OR owner:x', '"\\\\\\" OR owner:x"'],
-  ['a\n" -type:"Web Map', '"a \\" -type:\\"Web Map"'],
-  ['* ~ ? && || {a TO b} [c]', '"* ~ ? && || {a TO b} [c]"'],
+  // What people type.
+  ['repa', words('repa')],
+  ['Repairs BICYCLE', words('repairs', 'bicycle')],
+  ['Été 2024', words('été', '2024')],
+  ['e\u0301te\u0301', words('été')],
+  ["l'atelier zone-3", `"l'atelier" AND "zone-3"`],
+  ['repairs - zones', words('repairs', 'zones')],
+  // Hostile: no operator leaves the quotes.
+  ['") OR type:"', `${words('or')} AND "type:\\""`],
+  ['a OR b AND NOT c TO d', words('a', 'or', 'b', 'and', 'not', 'c', 'to', 'd')],
+  ['\\" OR owner:x', `${words('or')} AND "owner:x"`],
+  ['x\\', '"x\\\\"'],
+  ['x\\" y', `"x\\\\\\"" AND ${words('y')}`],
+  ['a\n" -type:"Web Map', `${words('a')} AND "-type:\\"Web" AND ${words('map')}`],
+  ['a* b~2 ?c x&&y {a TO b]', `"a*" AND "b~2" AND "?c" AND "x&&y" AND "{a" AND ${words('to')} AND "b]"`],
+  ['(a) -b +c !d', '"(a)" AND "-b" AND "+c" AND "!d"'],
   ['a&token=x#y', '"a&token=x#y"'],
-  ['half \ud83d', '"half \ufffd"'],
-  ['\u0000a\u0007', '"a"'],
-])('hostile text %j is one phrase', async (text, phrase) => {
+  ['half \ud83d', words('half')],
+  ['x\ud83d', '"x\ufffd"'],
+  ['a\u0000b\u0007', words('a', 'b')],
+])('the text %j', async (text, conditions) => {
   serve({ '/search': () => page() });
   await setup().findItems({ kind: 'web-map', text, mine: false }, never);
   expect(calls).toHaveLength(1);
-  expect(calls[0]?.params).toEqual({ f: 'json', num: '30', q: `type:"Web Map" AND ${phrase}` });
+  expect(calls[0]?.params).toEqual({ f: 'json', num: '30', q: `type:"Web Map" AND ${conditions}` });
 });
-test('a very long text is cut, never sent as it is', async () => {
+test('a text of signs only is no text', async () => {
   serve({ '/search': () => page() });
-  await setup().findItems(
-    { kind: 'web-map', text: `${'a'.repeat(99)}😀${'"'.repeat(9999)}`, mine: false },
-    never,
-  );
-  expect(calls[0]?.params.q).toBe(`type:"Web Map" AND "${'a'.repeat(99)}\ufffd"`);
+  await setup().findItems({ kind: 'web-map', text: '") * \\ ||', mine: false }, never);
+  expect(calls[0]?.params).toMatchObject({ q: 'type:"Web Map"', sortField: 'modified' });
+});
+test.each([
+  // The hundredth sign is in the last word, at its end, or before it.
+  [`${'a'.repeat(95)} repairs`, words('a'.repeat(95))],
+  [`${'a'.repeat(92)} repairs zones`, words('a'.repeat(92), 'repairs')],
+  [`${'a'.repeat(99)} repairs`, words('a'.repeat(99))],
+  // Alone, its beginning is better than a search for everything.
+  ['a'.repeat(200), words('a'.repeat(100))],
+])('a long text is cut between two words: %#', async (text, conditions) => {
+  serve({ '/search': () => page() });
+  await setup().findItems({ kind: 'web-map', text, mine: false }, never);
+  expect(calls[0]?.params.q).toBe(`type:"Web Map" AND ${conditions}`);
 });
 
 test('an item without a title, or that is not one, does not break the list', async () => {
@@ -265,6 +287,7 @@ test('the gallery of the organisation: the vector one if it prefers it, its defa
     default: itemOf(GROUND),
     items: [itemOf(GROUND)],
     printUrl: PRINT,
+    printRefused: false,
     problem: null,
   });
   expect(calls[1]?.params).toMatchObject({ q: 'title:"Vectors" AND owner:admin', num: '1' });
@@ -293,7 +316,7 @@ test.each<[string, object, Record<string, Answer>, string]>([
 ])('%s: an empty list and why, the default stays', async (_, changes, answers, problem) => {
   gallery(self({ useVectorBasemaps: false, ...changes }), answers);
   expect(await setup().readGallery(never)).toEqual({
-    ...{ default: itemOf(PLAIN), items: [], printUrl: PRINT, problem },
+    ...{ default: itemOf(PLAIN), items: [], printUrl: PRINT, printRefused: false, problem },
   });
 });
 test('a lost session, or a portal that does not answer, is not an empty gallery', async () => {
@@ -308,26 +331,32 @@ test('the print service: that of the deployment first, and only a trusted one', 
   const other = 'https://portal.example/server/rest/services/Other/GPServer/Print';
   gallery();
   expect((await setup({ printUrl: other }).readGallery(never)).printUrl).toBe(other);
+  const printOf = async (url: unknown, changes: Partial<PortalContentsDeps> = {}) => {
+    gallery(self({ helperServices: { printTask: { url } } }));
+    const { printUrl, printRefused } = await setup(changes).readGallery(never);
+    return [printUrl, printRefused];
+  };
   for (const url of [
     'https://elsewhere.example/print',
     'https://portal.example.evil.example/server',
+    PRINT.replace('https://', 'https://someone:secret@'),
+    PRINT.replace('https://', 'https://someone@'),
+    `${PRINT}?token=x`,
+    `${PRINT}#x`,
     5,
-    null,
-  ]) {
-    gallery(self({ helperServices: { printTask: { url } } }));
-    expect((await setup().readGallery(never)).printUrl).toBeNull();
-  }
+  ])
+    expect(await printOf(url), String(url)).toEqual([null, true]);
+  for (const url of [null, undefined, '']) expect(await printOf(url)).toEqual([null, false]);
+  // Refused, that of the deployment is not replaced in silence.
+  expect(await printOf(PRINT, { printUrl: 'https://elsewhere.example/print' })).toEqual([null, true]);
   gallery(self({ helperServices: null }));
-  expect((await setup().readGallery(never)).printUrl).toBeNull();
-  expect(
-    (await setup({ printUrl: 'https://elsewhere.example/print' }).readGallery(never)).printUrl,
-  ).toBeNull();
+  expect(await setup().readGallery(never)).toMatchObject({ printUrl: null, printRefused: false });
 });
 test('a search among the backgrounds stays in their group', async () => {
   gallery();
   const { findItems } = setup();
   expect(await findItems({ kind: 'basemap', text: 'x', mine: false }, never)).toEqual([itemOf(GROUND)]);
-  expect(calls.at(-1)?.params.q).toBe(`type:"Web Map" AND group:"${VECTOR_GROUP}" AND "x"`);
+  expect(calls.at(-1)?.params.q).toBe(`type:"Web Map" AND group:"${VECTOR_GROUP}" AND ("x" OR x*)`);
   calls = [];
   gallery(self(), { '/community/groups': () => page() });
   expect(await findItems({ kind: 'basemap', text: '', mine: false }, never)).toEqual([]);
@@ -340,6 +369,23 @@ test('a thumbnail: read with the token in a header, given as a file', async () =
   const blob = await setup().thumbnailOf(itemOf(MAP), never);
   expect([blob?.type, blob?.size]).toEqual(['image/png', 3]);
   expect(calls.map(headerOf)).toEqual([`Bearer ${TOKEN}`]);
+});
+test.each(['image/jpg', 'IMAGE/JPEG', 'image/webp; q=1'])('a thumbnail of type %s', async (type) => {
+  serve({ [THUMBNAIL]: () => new Response(new Uint8Array(3), { headers: { 'content-type': type } }) });
+  expect((await setup().thumbnailOf(itemOf(MAP), never))?.size).toBe(3);
+});
+test('5 MB at most are read, even of a type that is refused', async () => {
+  let sent = 0;
+  const pull = (controller: ReadableStreamDefaultController) => {
+    if (sent++ < 64) controller.enqueue(new Uint8Array(2 ** 20).fill(32));
+    else controller.close();
+  };
+  serve({
+    [THUMBNAIL]: () =>
+      new Response(new ReadableStream({ pull }), { headers: { 'content-type': 'text/html' } }),
+  });
+  expect(await setup().thumbnailOf(itemOf(MAP), never)).toBeNull();
+  expect(sent).toBeLessThan(9);
 });
 test.each<[string, Answer]>([
   ['gone', () => failure(400)],
