@@ -1,14 +1,17 @@
 import {
+  bounded,
   type ComputedDocument,
   convert,
   type FrozenLayout,
   type FrozenLine,
   type FrozenParagraph,
+  frozenParagraphSchema,
   type Paragraph,
   type RichText,
   type TextRun,
   type TextStyle,
 } from '../schema/index.ts';
+import { z } from '../schema/zod.ts';
 import { typesetUnits } from './typeset.ts';
 import { mapRuns, mergeRuns, sameMarks } from './units.ts';
 
@@ -49,36 +52,66 @@ const spelling = (runs: readonly TextRun[]) =>
     ]),
   );
 
+// Share of the font size.
+const BULLET_INDENT = 1.2;
+export const indentOf = (kind: Paragraph['kind'], { size }: TextStyle): number =>
+  kind === 'bullet' ? BULLET_INDENT * convert(size, 'pt', 'mm') : 0;
+// Those that `word-spacing` widens, not at the end of the line. The narrow space keeps its width.
+export const spacesIn = (runs: readonly TextRun[]): number =>
+  textOf(runs)
+    .trimEnd()
+    .match(/[ \u00a0]/g)?.length ?? 0;
+
 const TOLERANCE_MM = 0.1;
+const near = (a: number, b: number) => Math.abs(a - b) <= TOLERANCE_MM;
 // Saved lines come from outside. They must give the paragraph back, each in its own row and inside the frame.
+// The widths are not measured: a false one moves a centred or right-aligned line.
 export function canReuse(
   { height, lines }: Pick<FrozenParagraph, 'height' | 'lines'>,
-  { kind, runs }: Paragraph,
+  { kind, align, runs }: Paragraph,
   style: TextStyle,
   width: number,
 ): boolean {
-  const isList = kind === 'bullet';
-  const rows = isList ? lines.slice(1) : lines;
-  const bullet = lines[0];
-  if (isList && (bullet?.runs.length !== 1 || bullet.runs[0]?.text !== BULLET)) return false;
+  const bullet = kind === 'bullet' ? lines[0] : undefined;
+  const rows = kind === 'bullet' ? lines.slice(1) : lines;
   const text = mapRuns(runs, typesetUnits).map((run) => ({
     ...run,
     text: run.text.replaceAll('\u00ad', ''),
   }));
   if (spelling(joinLines(rows)) !== spelling(text.filter((run) => run.text !== ''))) return false;
-  const row = convert(style.size * style.lineHeight, 'pt', 'mm');
-  const limit = width + TOLERANCE_MM;
-  const fits = (line: FrozenLine, index: number) =>
-    line.x >= 0 &&
-    line.x <= limit &&
-    line.wordSpacing >= 0 &&
-    line.wordSpacing <= limit &&
-    Math.abs(line.baseline - (index + 0.5) * row) <= row / 2;
-  return (
-    Math.abs(height - Math.max(1, rows.length) * row) <= TOLERANCE_MM &&
-    rows.every(fits) &&
-    (!isList || fits(bullet as FrozenLine, 0))
-  );
+  const em = convert(style.size, 'pt', 'mm');
+  const row = em * style.lineHeight;
+  if (!near(height, Math.max(1, rows.length) * row)) return false;
+  const baseline = (rows[0] ?? bullet)?.baseline ?? 0;
+  if (lines.length > 0 && Math.abs(baseline - row / 2) > row / 2) return false;
+  if (kind === 'bullet') {
+    if (bullet?.runs.length !== 1 || bullet.runs[0]?.text !== BULLET) return false;
+    if (!near(bullet.x, 0) || !near(bullet.baseline, baseline) || bullet.wordSpacing !== 0) return false;
+  }
+  const indent = indentOf(kind, style);
+  const column = Math.max(0, width - indent);
+  return rows.every((line, index) => {
+    const free = column - line.width - line.wordSpacing * spacesIn(line.runs);
+    const shift = align === 'center' ? free / 2 : align === 'right' ? free : 0;
+    return (
+      !textOf(line.runs).slice(0, -1).includes('\n') &&
+      (align === 'justify' ? line.wordSpacing >= 0 : line.wordSpacing === 0) &&
+      near(line.x, indent + Math.max(0, shift)) &&
+      near(line.baseline, baseline + index * row) &&
+      // The browser itself lets a character wider than its column, or a cut that loses its kerning, go a little over.
+      // ponytail: Arabic letters, which widen when cut, may go further. They are then measured again.
+      free >= (line.wordSpacing === 0 ? -3 * em : -TOLERANCE_MM)
+    );
+  });
+}
+
+const layoutSchema = bounded(z.object({ version: z.literal(1), paragraphs: z.array(z.unknown()) }));
+const entrySchema = frozenParagraphSchema.pick({ key: true, height: true, lines: true });
+// The saved lines by key. An entry that cannot be read is left out: its paragraph is measured again.
+export function savedLines(saved: unknown): Map<string, FrozenLayout['paragraphs'][number]> {
+  const layout = layoutSchema.safeParse(saved);
+  const entries = (layout.data?.paragraphs ?? []).flatMap((entry) => entrySchema.safeParse(entry).data ?? []);
+  return new Map(entries.map((entry) => [entry.key, entry]));
 }
 
 // Largest number of paragraphs in the schema. Beyond it, the others are measured again.

@@ -61,7 +61,7 @@ function write(runs: readonly TextRun[], parent: Element): Text[] {
 }
 const isBlank = (run: TextRun | undefined) => run !== undefined && run.text.trimEnd() === '';
 // Without the spaces at the end, which take no room.
-export function trimEnd(runs: readonly TextRun[]): TextRun[] {
+function trimEnd(runs: readonly TextRun[]): TextRun[] {
   const kept = [...runs];
   while (isBlank(kept.at(-1))) kept.pop();
   const last = kept.pop();
@@ -86,7 +86,7 @@ export type Ruler = {
   baselineOf(family: FontFamily): number;
 };
 
-// `host`: anywhere in the page, outside any `transform`.
+// `host`: a visible part of the page, outside any `transform` or `zoom`.
 export function createRuler(host: HTMLElement): Ruler {
   const baselines = new Map<FontFamily, number>();
   function inPage<T>(use: (root: HTMLElement) => T): T {
@@ -99,6 +99,17 @@ export function createRuler(host: HTMLElement): Ruler {
       root.remove();
     }
   }
+  // Elsewhere, the lines would be wrong without any error. Checked once: the host must not change afterwards.
+  inPage((root) => {
+    const probe = element('', root);
+    probe.style.cssText = 'position: absolute; left: 100mm; top: 50mm';
+    const [from, to] = [root.getBoundingClientRect(), probe.getBoundingClientRect()];
+    const gap = Math.hypot(
+      convert(to.left - from.left, 'px', 'mm') - 100,
+      convert(to.top - from.top, 'px', 'mm') - 50,
+    );
+    if (gap > 0.05) throw new Error('Text cannot be measured here: hidden, zoomed or transformed');
+  });
   const dress = (target: HTMLElement, { family, size, weight, lineHeight }: TextStyle) => {
     target.style.fontFamily = `'${family}'`;
     target.style.fontSize = `${size}pt`;

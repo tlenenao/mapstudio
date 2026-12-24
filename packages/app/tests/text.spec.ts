@@ -54,7 +54,8 @@ const readDrawn = (page: Page) =>
             x: mm(Math.min(...rects.map((r) => r.left)) - origin.left),
             end: mm(Math.max(...rects.map((r) => r.right)) - origin.left),
             baseline: mm(baseline - origin.top),
-            rows: new Set(rects.map((r) => Math.round((r.top + r.bottom) / 2 / r.height))).size,
+            // A line that wraps goes back to the left.
+            rows: 1 + rects.filter((r, i) => i > 0 && r.left < (rects[i - 1] as DOMRect).left).length,
           };
         });
       }),
@@ -76,6 +77,7 @@ test('draws the frozen lines, at their place', async ({ page }) => {
         expect(lines.map(({ text }) => text)).toEqual(paragraph.lines.map(textOf));
         paragraph.lines.forEach((line, l) => {
           const seen = lines[l] as Drawn;
+          expect(seen.rows).toBe(1);
           const spaces =
             textOf(line)
               .trimEnd()
@@ -146,6 +148,103 @@ test('cuts a word of a title only when it is wider than the column', async ({ pa
   expect(lines[1]?.join('|')).toMatch(/rem-\|placer$/);
 });
 
+test('cuts with a hyphen only the words of a title that are too wide, capitals included', async ({
+  page,
+}) => {
+  const lines = await page.evaluate(async () => {
+    const measurer = await kit.createMeasurer(kit.host, null);
+    const freeze = async (text: string) =>
+      (
+        await measurer.freeze(
+          kit.input([kit.one([{ text }], { kind: 'heading' })], { role: 'title', width: 60 }),
+        )
+      )[0]?.lines.map((line) =>
+        line.runs
+          .map((run) => run.text)
+          .join('')
+          .trimEnd(),
+      );
+    return [
+      await freeze('DÉVELOPPEMENT INTERCOMMUNAUTAIRE'),
+      await freeze('Accompagnement intercommunautaire'),
+      await freeze('Réparer plutôt que anticonstitutionnellement'),
+    ];
+  });
+  expect(lines).toEqual([
+    ['DÉVELOPPE-', 'MENT IN-', 'TERCOMMU-', 'NAUTAIRE'],
+    ['Accompa-', 'gnement in-', 'tercommu-', 'nautaire'],
+    // Before, "plutôt" was cut too.
+    ['Réparer', 'plutôt que', 'anticonstitu-', 'tionnelle-', 'ment'],
+  ]);
+});
+
+test('refuses a page where a millimetre is not one', async ({ page }) => {
+  const seen = await page.evaluate(async () => {
+    const tried: Record<string, string> = {};
+    for (const style of [
+      'position: fixed; top: 9px; left: 3px',
+      'transform: translate(5px, 7px)',
+      'transform: scale(0.5)',
+      'transform: scale(1, 1.1)',
+      'transform: rotate(30deg)',
+      'transform: rotate(180deg)',
+      'zoom: 1.5',
+      'display: none',
+    ]) {
+      const host = document.createElement('div');
+      host.style.cssText = style;
+      document.body.append(host);
+      tried[style] = await kit.createMeasurer(host, null).then(
+        () => 'measures',
+        (error: Error) => error.message,
+      );
+      host.remove();
+    }
+    return tried;
+  });
+  const refusal = 'Text cannot be measured here: hidden, zoomed or transformed';
+  expect(Object.values(seen)).toEqual(['measures', 'measures', ...Array.from({ length: 6 }, () => refusal)]);
+});
+
+test('a drawing uses the font it was measured with, whatever the page around', async ({ page }) => {
+  const drawn = await page.evaluate(async () => {
+    const { measureText } = await kit.createMeasurer(kit.host, null);
+    const context = { ...kit.contextOf(80, 50), measureText };
+    const parent = document.createElement('div');
+    parent.style.cssText = 'width: 80mm; font-family: monospace; text-rendering: geometricPrecision';
+    document.body.append(parent);
+    return [
+      kit.renderChart('bar', kit.resultOf(), context),
+      kit.renderKpi('Réparations terminées', kit.resultOf(), context),
+    ].map((drawing) => {
+      parent.innerHTML = kit.svgToString(drawing);
+      return [...parent.querySelectorAll('text')].map((text) => {
+        const { fontFamily, fontSize, fontWeight } = getComputedStyle(text);
+        const measured = measureText(text.textContent ?? '', {
+          family: 'Source Sans 3',
+          // In the unit of the drawing: a millimetre.
+          size: kit.convert(Number.parseFloat(fontSize), 'mm', 'pt'),
+          weight: fontWeight === '700' ? 700 : 400,
+        });
+        return {
+          text: text.textContent ?? '',
+          fontFamily,
+          measured,
+          width: (text as SVGTextElement).getComputedTextLength(),
+        };
+      });
+    });
+  });
+  for (const texts of drawn) {
+    expect(texts.length).toBeGreaterThan(1);
+    for (const { text, fontFamily, measured, width } of texts) {
+      expect(fontFamily).toBe('"Source Sans 3"');
+      expect(width - measured, text).toBeLessThanOrEqual(0.02);
+      expect(measured - width, text).toBeLessThanOrEqual(text.length / 64);
+    }
+  }
+});
+
 test('uses the lines already frozen, without measuring', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const input = kit.samples.left;
@@ -191,10 +290,12 @@ test('uses the lines already frozen, without measuring', async ({ page }) => {
       crafted: await freeze(saved(other)),
       hidden: await freeze(saved(far)),
       broken: await freeze({ version: 1, paragraphs: [{ key: paragraph.key }] }),
+      beside: await freeze({ version: 1, paragraphs: [...saved(lines).paragraphs, { key: 'other' }] }),
     };
   });
   expect(result.lines).not.toEqual(result.measured);
   expect(result.kept).toEqual({ lines: result.lines, reads: 0 });
+  expect(result.beside).toEqual(result.kept);
   for (const refused of [result.crafted, result.hidden, result.broken]) {
     expect(refused.lines).toEqual(result.measured);
     expect(refused.reads).toBeGreaterThan(0);
@@ -278,7 +379,9 @@ test('any text: the lines put end to end give the text back, inside the column',
     for (const runs of texts) {
       const width = [0.5, 12, 30, 60][Math.floor(next() * 4)] as number;
       const align = (['left', 'center', 'right', 'justify'] as const)[Math.floor(next() * 4)] ?? 'left';
-      const [paragraph] = await measurer.freeze(kit.input([kit.one(runs, { align })], { width }));
+      const kind = (['body', 'heading', 'bullet'] as const)[Math.floor(next() * 3)] ?? 'body';
+      const of = kit.one(runs, { align, kind });
+      const [paragraph] = await measurer.freeze(kit.input([of], { width }));
       const source = runs.map((run) => run.text).join('');
       const problem = (what: string) =>
         found.push(`${what}: ${JSON.stringify(source.slice(0, 80))} in ${width}`);
@@ -286,10 +389,13 @@ test('any text: the lines put end to end give the text back, inside the column',
         problem('no paragraph');
         continue;
       }
+      const { style } = kit.styleOf('body', kind, kit.DEFAULT_THEME, 10);
+      if (!kit.canReuse(paragraph, of, style, width)) problem('refused once saved');
+      const lines = kind === 'bullet' ? paragraph.lines.slice(1) : paragraph.lines;
       // Without the hyphens of the cuts: a run of its own, with the marks of the run before.
       const same = (a?: Paragraph['runs'][number], b?: Paragraph['runs'][number]) =>
         !a?.bold === !b?.bold && a?.position === b?.position;
-      const back = paragraph.lines
+      const back = lines
         .flatMap(({ runs: all }) =>
           all.at(-1)?.text === '-' && all.length > 1 && same(all.at(-1), all.at(-2)) ? all.slice(0, -1) : all,
         )
@@ -297,16 +403,18 @@ test('any text: the lines put end to end give the text back, inside the column',
         .join('');
       if (back !== kit.typeset(source).replaceAll('\u00ad', ''))
         problem(`other text ${JSON.stringify(back)}`);
-      for (const line of paragraph.lines) {
+      // Chromium breaks with the kerning of the letter that follows, then draws without it: up to 0.1 em over.
+      const kerning = kit.convert(style.size, 'pt', 'mm') / 10;
+      for (const line of lines) {
         const text = line.runs.map((run) => run.text).join('');
         const letters = [...segmenter.segment(text.trimEnd())].length;
         // Arabic letters are joined in the paragraph and not at a cut: their width changes. The fonts have none.
-        if (letters > 2 && !/\p{Script=Arabic}/u.test(text) && line.x + line.width > width + 0.1)
+        if (letters > 2 && !/\p{Script=Arabic}/u.test(text) && line.x + line.width > width + 0.1 + kerning)
           problem(`a line of ${line.width} mm`);
         if (line.x < 0 || line.wordSpacing < 0) problem('a line out of place');
       }
       const whole = [...segmenter.segment(back)].length;
-      const parts = paragraph.lines.reduce(
+      const parts = lines.reduce(
         (sum, line) => sum + [...segmenter.segment(line.runs.map((run) => run.text).join(''))].length,
         0,
       );

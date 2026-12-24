@@ -5,12 +5,14 @@ import {
   type FrozenLayout,
   type FrozenLine,
   type FrozenParagraph,
-  frozenLayoutSchema,
+  indentOf,
   type MeasureText,
   type PageTheme,
   type Paragraph,
   prepare,
   type RichText,
+  savedLines,
+  spacesIn,
   styleOf,
   type TextRole,
   type TextRun,
@@ -19,7 +21,7 @@ import {
   textKey,
 } from '@mapstudio/core';
 import { createCache } from './cache.ts';
-import { createMeasureText, createRuler, loadFonts, type Ruler, trimEnd } from './measure.ts';
+import { createMeasureText, createRuler, loadFonts, type Ruler } from './measure.ts';
 
 export type TextInput = { text: RichText; role: TextRole; width: number; theme: PageTheme; body: number };
 export type Measurer = {
@@ -30,7 +32,6 @@ export type Measurer = {
 };
 
 // Share of the font size.
-const BULLET_INDENT = 1.2;
 const GAP = 0.6;
 const LIST_GAP = 0.2;
 // In characters of text: about a hundred versions of a full page.
@@ -40,8 +41,16 @@ const CACHE_LIMIT = 2_000_000;
 const round = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 const em = ({ size }: TextStyle) => convert(size, 'pt', 'mm');
 
-const cutsWord = (line: readonly TextRun[], next: readonly TextRun[] | undefined) =>
-  /\p{L}$/u.test(line.at(-1)?.text ?? '') && /^\p{L}/u.test(next?.[0]?.text ?? '');
+// Where a word goes on in the next line without a hyphen: it is wider than the column.
+function cutsOf(lines: readonly { runs: readonly TextRun[] }[]): number[] {
+  const texts = lines.map(({ runs }) => runs.map((run) => run.text).join(''));
+  let end = 0;
+  return texts.flatMap((text, i) => {
+    // The hyphen of a cut is not in the text.
+    end += text.length - (lines[i]?.runs.at(-1)?.text === '-' ? 1 : 0);
+    return /[\p{L}\p{M}]$/u.test(text) && /^\p{L}/u.test(texts[i + 1] ?? '') ? [end] : [];
+  });
+}
 
 type Broken = Pick<FrozenParagraph, 'height' | 'lines'>;
 function breakParagraph(
@@ -50,22 +59,18 @@ function breakParagraph(
   style: TextStyle,
   width: number,
 ): Broken {
-  const indent = kind === 'bullet' ? BULLET_INDENT * em(style) : 0;
+  const indent = indentOf(kind, style);
   const column = Math.max(0, width - indent);
   const row = em(style) * style.lineHeight;
   const baseline = (index: number) => round((index + 0.5) * row + ruler.baselineOf(style.family) * em(style));
   const isTitle = style.weight === 700;
-  // A title is hyphenated only if one of its words is wider than the column.
-  let measured = ruler.lines(prepare(runs, !isTitle), style, column);
-  if (isTitle && measured.some(({ runs: line }, l) => cutsWord(line, measured[l + 1]?.runs)))
-    measured = ruler.lines(prepare(runs), style, column);
+  // In a title, only the words wider than the column are hyphenated.
+  let measured = ruler.lines(prepare(runs, isTitle ? [] : undefined), style, column);
+  const cuts = isTitle ? cutsOf(measured) : [];
+  if (cuts.length > 0) measured = ruler.lines(prepare(runs, cuts), style, column);
   const lines = measured.map(({ runs: line, width: natural }, i): FrozenLine => {
-    const text = trimEnd(line)
-      .map((run) => run.text)
-      .join('');
     const ends = i === measured.length - 1 || line.at(-1)?.text.endsWith('\n');
-    // Those that `word-spacing` widens. The narrow space keeps its width.
-    const spaces = text.match(/[ \u00a0]/g)?.length ?? 0;
+    const spaces = spacesIn(line);
     const free = Math.max(0, column - natural);
     const shift = align === 'center' ? free / 2 : align === 'right' ? free : 0;
     return {
@@ -94,9 +99,7 @@ function breakParagraph(
 export async function createMeasurer(host: HTMLElement, saved: FrozenLayout | null): Promise<Measurer> {
   await loadFonts();
   const ruler = createRuler(host);
-  // Saved lines come from outside.
-  const layout = frozenLayoutSchema.safeParse(saved);
-  const reusable = new Map(layout.success ? layout.data.paragraphs.map((entry) => [entry.key, entry]) : []);
+  const reusable = savedLines(saved);
   const cache = createCache<FrozenParagraph>(CACHE_LIMIT);
 
   async function freeze({ text, role, width, theme, body }: TextInput): Promise<readonly FrozenParagraph[]> {

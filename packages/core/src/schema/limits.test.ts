@@ -120,7 +120,13 @@ test('a large input gives one error, a small one names the place', () => {
   ]);
 });
 test('stops at the first bad value of a drawing, even one of the right type', () => {
-  const attributes = [{ x: 1e9 }, { r: -1 }, { d: '!' }, { fill: '#FFF' }, { 'font-family': 'Other' }];
+  const attributes = [
+    { x: 1e9 },
+    { r: -1 },
+    { d: '!' },
+    { fill: '#FFF' },
+    { 'font-family': 'Source Sans 3' },
+  ];
   for (const bad of attributes) {
     let read = 0;
     const child = { tag: 'g', attributes: bad, children: [] };

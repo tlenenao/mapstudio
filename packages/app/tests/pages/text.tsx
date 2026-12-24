@@ -1,14 +1,20 @@
 import {
+  canReuse,
   convert,
   DEFAULT_THEME,
   type FrozenParagraph,
   frozenLayoutOf,
   type Paragraph,
+  renderChart,
+  renderKpi,
+  styleOf,
+  svgToString,
   textKey,
   typeset,
 } from '@mapstudio/core';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { contextOf, resultOf } from '../../../core/src/charts/testing/index.ts';
 import '../../../ui/src/tokens.css';
 import '../../src/fonts.css';
 import { FrozenText } from '../../src/page/FrozenText.tsx';
@@ -123,6 +129,8 @@ function show(
 }
 
 const kit = {
+  canReuse,
+  contextOf,
   convert,
   createMeasurer,
   DEFAULT_THEME,
@@ -132,8 +140,13 @@ const kit = {
   input,
   long,
   one,
+  renderChart,
+  renderKpi,
+  resultOf,
   samples,
   show,
+  styleOf,
+  svgToString,
   textKey,
   typeset,
 };

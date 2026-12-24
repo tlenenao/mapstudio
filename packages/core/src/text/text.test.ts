@@ -19,6 +19,7 @@ import {
   plainText,
   prepare,
   readableText,
+  savedLines,
   styleOf,
   textKey,
   typeset,
@@ -50,6 +51,7 @@ describe('hyphenate', () => {
     'https://exemple.example/developpement/frequentation',
     'developpement@frequentation.example',
     'dossier/developpement',
+    'developpement.frequentation',
     'developpement2024',
     'frequentation_annuelle',
     'DÉVELOPPEMENT',
@@ -62,12 +64,24 @@ describe('hyphenate', () => {
   });
 });
 
+test('a title: only the words that would be cut are hyphenated, capitals included', () => {
+  const runs = [{ text: 'Ré\u00adparer le DÉVELOP' }, { text: 'PEMENT régional', italic: true }];
+  // Position in the text shown, without its soft hyphens, inside the third word.
+  const cut = prepare(runs, [15]).map((run) => show(run.text));
+  expect(cut).toEqual(['Ré·parer le DÉ·VE·LOP·', 'PE·MENT régional']);
+  // Between two words, no word is cut.
+  expect(prepare(runs, [8, 11]).map((run) => show(run.text))).toEqual([
+    'Ré·parer le DÉVELOP',
+    'PEMENT régional',
+  ]);
+});
+
 test('a soft hyphen stays only between two letters: it must not cut a number', () => {
   expect(show(hyphenate('12\u00ad345 a\u00ad b\u00ad\u00adc e\u0301\u00adt'))).toBe('12345 a bc e\u0301·t');
 });
 
 test('a title keeps the soft hyphens of its author, and only between letters', () => {
-  expect(prepare([{ text: 'Répa\u00adration des 12\u00ad345 participations' }], false)).toEqual([
+  expect(prepare([{ text: 'Répa\u00adration des 12\u00ad345 participations' }], [])).toEqual([
     { text: 'Répa\u00adration des 12345 participations' },
   ]);
 });
@@ -89,6 +103,11 @@ describe('typeset', () => {
     ['un ""mot""’', 'un «~«~mot~»~»’'],
     ['"https://a.example"', '«~https://a.example~»'],
     ["d'a.example et l'11 mai", 'd’a.example et l’11 mai'],
+    ['1 250 m² et 3 km', '1_250~m² et 3~km'],
+    ['de 9 h à 18 h 30, 17 km/h', 'de 9~h à 18~h 30, 17~km/h'],
+    ['48 GWh, 1,4 °C, 450 k€, 5 €/m²', '48~GWh, 1,4~°C, 450~k€, 5~€/m²'],
+    ['voir le n° 12, p. 24', 'voir le n°~12, p.~24'],
+    ['M. Durand et Mme Martin', 'M.~Durand et Mme~Martin'],
     ['écran de 5" et 7"', 'écran de 5" et 7"'],
     ['un\ttab\r\nligne\rligne\u2028ligne', 'un tab\nligne\nligne\nligne'],
   ])('%s', (text, expected) => {
@@ -109,6 +128,13 @@ describe('typeset', () => {
     '{"a":1,"b":"c"}',
     'x="1"',
     'a ?b :c !important %d',
+    // Not units.
+    'en 2019 l’atelier',
+    'en 2024 m’a',
+    '5 minutes',
+    '12 habitants',
+    '3 s’il',
+    'cap. 24 et AM. Durand',
   ])('leaves %s as it is', (text) => {
     expect(typeset(text)).toBe(text);
   });
@@ -124,7 +150,28 @@ describe('typeset', () => {
     ...[' ', ' ', ' ', ' ', '\u00a0', '\u202f', '\n', '\r', '\t', '\u2028', '\u00ad', '\u200d', '\u200f'],
     ...['"', '"', "'", "'", '«', '»', '’', '(', ')', '[', '…', '-', '–', '/', '.', ',', '=', '{', '_', '@'],
     ...[':', ';', '!', '?', '%', '€', '1', '23', '456', '2024', '0', '10:30', '://', '5"'],
-    ...['a', 'été', 'l', 'fréquentation', 'DÉVELOPPEMENT', 'développement', 'e\u0301', '\u0301'],
+    ...[
+      'm²',
+      'm',
+      'h',
+      'km/h',
+      '°C',
+      'k€',
+      'GWh',
+      'n°',
+      'p.',
+      'M.',
+      'Mme',
+      'Durand',
+      'a',
+      'été',
+      'l',
+      'fréquentation',
+      'DÉVELOPPEMENT',
+      'développement',
+      'e\u0301',
+      '\u0301',
+    ],
     ...['👩‍👩‍👧', '😀', 'שלום', 'مرحبا', '١٢', 'a.example', 'İ', '★'],
   ];
   const texts = (count: number) => {
@@ -232,6 +279,9 @@ describe('textKey', () => {
       key({ kind: 'bullet' }),
       key({}, { ...body, size: 11 }),
       key({}, { ...body, family: 'Source Serif 4' }),
+      key({}, { ...body, lineHeight: 1.5 }),
+      key({}, { ...body, weight: 700 }),
+      key({}, { ...body, color: '#123456' }),
       key({}, body, 80.02),
     ];
     expect(new Set(keys).size).toBe(keys.length);
@@ -339,24 +389,101 @@ describe('canReuse', () => {
     ['a line before the frame', { ...frozen, lines: [lines[0], { ...lines[1], x: -5 }] }],
     ['words spread out of the frame', { ...frozen, lines: [{ ...lines[0], wordSpacing: 41 }, lines[1]] }],
     ['words over each other', { ...frozen, lines: [{ ...lines[0], wordSpacing: -1 }, lines[1]] }],
+    ['a line a little out of the frame', { ...frozen, lines: [lines[0], { ...lines[1], x: 11 }] }],
+    ['a line moved inside the frame', { ...frozen, lines: [lines[0], { ...lines[1], x: 5 }] }],
+    ['a line wider than the frame', { ...frozen, lines: [{ ...lines[0], width: 52 }, lines[1]] }],
+    ['words spread without justification', { ...frozen, lines: [{ ...lines[0], wordSpacing: 1 }, lines[1]] }],
+    [
+      'two lines almost on each other',
+      {
+        ...frozen,
+        lines: [
+          { ...lines[0], baseline: 0.99 * lineHeight },
+          { ...lines[1], baseline: 1.01 * lineHeight },
+        ],
+      },
+    ],
   ])('refuses %s', (_, saved) => {
     expect(accepts(saved as FrozenParagraph)).toBe(false);
+  });
+  test('refuses a line feed inside a line, drawn over the next one', () => {
+    const two = paragraph('Un\nDeux');
+    const cut = [line([{ text: 'Un\n' }], 0), line([{ text: 'Deux' }], 1)];
+    expect(accepts({ ...frozen, lines: cut }, two)).toBe(true);
+    expect(accepts({ height: lineHeight, lines: [line([{ text: 'Un\nDeux' }], 0)] }, two)).toBe(false);
+  });
+  test('justified words end inside the frame', () => {
+    const justified = { ...text, align: 'justify' as const };
+    const spread = (wordSpacing: number) => ({
+      ...frozen,
+      lines: [{ ...lines[0], wordSpacing } as FrozenLine, lines[1] as FrozenLine],
+    });
+    // One space in the first line, 10 mm free.
+    expect(accepts(spread(10), justified)).toBe(true);
+    expect(accepts(spread(10.2), justified)).toBe(false);
+  });
+  test.each([
+    ['center', 5],
+    ['right', 10],
+  ] as const)('a line aligned to the %s stands where its width puts it', (align, x) => {
+    const at = (place: number) => ({ ...frozen, lines: lines.map((one) => ({ ...one, x: place })) });
+    expect(accepts(at(x), { ...text, align })).toBe(true);
+    for (const wrong of [0, x - 1, x + 1]) expect(accepts(at(wrong), { ...text, align })).toBe(false);
+  });
+  test('one character may be wider than its column, by itself', () => {
+    const one = (width: number, wordSpacing = 0) =>
+      accepts(
+        { height: lineHeight, lines: [line([{ text: '😀 a' }], 0, { width, wordSpacing })] },
+        { ...paragraph('😀 a'), align: 'justify' },
+        1,
+      );
+    expect(one(5)).toBe(true);
+    expect(one(5, 0.5)).toBe(false);
+    expect(one(12)).toBe(false);
   });
   test('a hyphen is accepted only inside a word', () => {
     const number = paragraph('Total 12345');
     const cut = [line([{ text: 'Total 12' }, { text: '-' }], 0), line([{ text: '345' }], 1)];
     expect(accepts({ ...frozen, lines: cut }, number)).toBe(false);
   });
-  test('a list needs its bullet', () => {
+  test('a list needs its bullet, at its place', () => {
     const item: Paragraph = { ...paragraph('Un'), kind: 'bullet' };
-    const bullet = line([{ text: '•' }], 0);
-    const one = line([{ text: 'Un' }], 0, { x: 4 });
-    expect(accepts({ height: lineHeight, lines: [bullet, one] }, item)).toBe(true);
-    expect(accepts({ height: lineHeight, lines: [one] }, item)).toBe(false);
-    expect(accepts({ height: lineHeight, lines: [line([{ text: 'Faux' }], 0), one] }, item)).toBe(false);
+    const bullet = line([{ text: '•' }], 0, { width: 2 });
+    const one = line([{ text: 'Un' }], 0, { x: (1.2 * body.size * 25.4) / 72 });
+    const list = (...all: FrozenLine[]) => accepts({ height: lineHeight, lines: all }, item);
+    expect(list(bullet, one)).toBe(true);
+    expect(list(one)).toBe(false);
+    expect(list({ ...bullet, runs: [{ text: 'Faux' }] }, one)).toBe(false);
+    expect(list({ ...bullet, x: 3 }, one)).toBe(false);
+    expect(list({ ...bullet, baseline: 0.5 * lineHeight }, one)).toBe(false);
+    expect(list({ ...bullet, wordSpacing: 1 }, one)).toBe(false);
+    expect(list(bullet, { ...one, x: 0 })).toBe(false);
   });
   test('ignores the soft hyphens typed by the author', () => {
     expect(accepts(frozen, paragraph('La fré\u00adquentation : ', { text: 'forte', bold: true }))).toBe(true);
+  });
+});
+
+describe('savedLines', () => {
+  const entry = (key: string) => ({ key, ...frozen });
+  test('one bad entry does not lose the others', () => {
+    const saved = { version: 1, paragraphs: [entry('a'), { ...entry('b'), height: -1 }, null, entry('c')] };
+    expect([...savedLines(saved)]).toEqual([
+      ['a', entry('a')],
+      ['c', entry('c')],
+    ]);
+  });
+  test('nothing to read, another version or too much: no line', () => {
+    const many = Array.from({ length: 60_000 }, () => 0);
+    for (const saved of [
+      null,
+      undefined,
+      [],
+      { version: 2, paragraphs: [entry('a')] },
+      { version: 1, paragraphs: 'a' },
+      { version: 1, paragraphs: [entry('a'), ...many] },
+    ])
+      expect(savedLines(saved).size).toBe(0);
   });
 });
 
