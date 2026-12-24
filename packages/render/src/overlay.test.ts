@@ -419,11 +419,12 @@ test('leaves behind everything active in a map', async () => {
   expect(result.match(/\/Type \/Page\b/g)).toHaveLength(1);
 });
 
+const BOMB = deflateSync(Buffer.alloc(128 * 1024 * 1024 + 1));
 const contents = (text: string) => (pdf: PDFDocument) =>
   pdf.getPage(0).node.set(PDFName.of('Contents'), pdf.context.register(pdf.context.flateStream(text)));
 const extra = (object: (pdf: PDFDocument) => PDFObject) => (pdf: PDFDocument) =>
   resourcesOf(pdf).set(PDFName.of('XObject'), pdf.context.obj({ X: pdf.context.register(object(pdf)) }));
-const setPage = (key: string, value: Parameters<PDFDocument['context']['obj']>[0]) => (pdf: PDFDocument) =>
+const setPage = (key: string, value: unknown) => (pdf: PDFDocument) =>
   pdf.getPage(0).node.set(PDFName.of(key), pdf.context.obj(value as string));
 
 test.each<[string, string, (pdf: PDFDocument) => unknown]>([
@@ -438,7 +439,7 @@ test.each<[string, string, (pdf: PDFDocument) => unknown]>([
   ],
   ['no content', 'empty', (pdf) => pdf.getPage(0).node.delete(PDFName.of('Contents'))],
   ['a content of spaces', 'empty', contents(' \n ')],
-  ['a content that is missing', 'empty', (pdf) => setPage('Contents', pdf.context.nextRef() as never)(pdf)],
+  ['a content that is missing', 'empty', (pdf) => setPage('Contents', pdf.context.nextRef())(pdf)],
   [
     'a resource that is missing',
     'damaged',
@@ -459,17 +460,12 @@ test.each<[string, string, (pdf: PDFDocument) => unknown]>([
     'a content packed in an unusual way',
     'compressed',
     (pdf) =>
-      setPage(
-        'Contents',
-        pdf.context.register(pdf.context.stream('00>', { Filter: 'ASCIIHexDecode' })) as never,
-      )(pdf),
+      setPage('Contents', pdf.context.register(pdf.context.stream('00>', { Filter: 'ASCIIHexDecode' })))(pdf),
   ],
   [
-    'a picture that unpacks to 200 MB',
+    'a picture that unpacks to more than 128 MB',
     'too large',
-    extra(({ context }) =>
-      context.stream(deflateSync(Buffer.alloc(200_000_000)), { Subtype: 'Image', Filter: 'FlateDecode' }),
-    ),
+    extra(({ context }) => context.stream(BOMB, { Subtype: 'Image', Filter: 'FlateDecode' })),
   ],
   [
     'a damaged picture',
@@ -500,8 +496,7 @@ test('refuses a file cut short at any place, or that is not a PDF', async () => 
     await expect(withMap(file)).rejects.toThrow(/^Map 1: .*damaged/);
 });
 test('refuses objects packed to exhaust the memory', async () => {
-  const packed = (data: Buffer, dict: string) => {
-    const stream = deflateSync(data);
+  const packed = (stream: Buffer, dict: string) => {
     const head = `%PDF-1.7\n1 0 obj\n<</Type /ObjStm ${dict} /Filter /FlateDecode /Length ${stream.length}>>\nstream\n`;
     return Buffer.concat([
       Buffer.from(head),
@@ -509,12 +504,10 @@ test('refuses objects packed to exhaust the memory', async () => {
       Buffer.from('\nendstream\nendobj\nstartxref\n0\n%%EOF\n'),
     ]);
   };
-  await expect(withMap(packed(Buffer.alloc(200_000_000), '/N 1 /First 4'))).rejects.toThrow(
-    /^Map 1: .*too large/,
-  );
-  const numbers = Buffer.concat([Buffer.from('5 0 ['), Buffer.alloc(120_000_000, '[]'), Buffer.from(']')]);
-  await expect(withMap(packed(numbers, '/N 1 /First 4'))).rejects.toThrow(/too large|memory|time/i);
-}, 30_000);
+  await expect(withMap(packed(BOMB, '/N 1 /First 4'))).rejects.toThrow(/^Map 1: .*too large/);
+  const arrays = Buffer.concat([Buffer.from('5 0 ['), Buffer.alloc(10_000_000, '[]'), Buffer.from(']')]);
+  await expect(withMap(packed(deflateSync(arrays), '/N 1 /First 4'))).rejects.toThrow(/memory/);
+});
 test('gives up after its time', async () => {
   // Each digit starts a number that is read to the end again.
   const endless = Buffer.concat([await mapPdf(ONE), Buffer.alloc(5_000_000, '1')]);
