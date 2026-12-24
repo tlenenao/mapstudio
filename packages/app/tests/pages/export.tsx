@@ -1,0 +1,103 @@
+import { type Block, DEFAULT_THEME, newDefinition } from '@mapstudio/core';
+import { Button, TextField } from '@mapstudio/ui';
+import { lazy, StrictMode, Suspense, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
+import type { BlockProblem, Composition } from '../../src/page/compose.ts';
+import { createApiClient } from '../../src/persistence/api.ts';
+import '../../../ui/src/tokens.css';
+import '../../src/fonts.css';
+
+const ExportDialog = lazy(() => import('../../src/export/ExportDialog.tsx'));
+
+// The dialog as the editor will show it, on a page whose problems are given by the test.
+const chart = (id: string, title: string): Block => ({
+  ...{ id, type: 'chart', kind: 'bar', mode: 'locked', alt: null, title },
+  data: { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+  placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+});
+const compositionOf = (title: string, problems: readonly BlockProblem[]): Composition => ({
+  definition: {
+    ...newDefinition('page-1'),
+    pages: [{ id: 'page-1', blocks: [chart('repairs', 'Réparations'), chart('visits', 'Visites')] }],
+  },
+  document: {
+    ...{ version: 1, title, language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
+    pages: [{ format: 'a4-portrait', blocks: [] }],
+    metadata: { author: 'demo', date: '2026-01-15T09:00:00.000Z', revision: 1 },
+  },
+  layout: {} as Composition['layout'],
+  problems,
+});
+
+const auth = {
+  freshToken: async () => ({ token: 'access', username: 'demo', expiresAt: 0 }),
+  refresh: async () => {
+    throw Object.assign(new Error(), { code: 'session-lost' });
+  },
+};
+const api = createApiClient({ auth, fetch, tab: '00000000-0000-4000-8000-0000000000aa' });
+
+const state = {
+  title: 'Bilan : ateliers / 2025',
+  problems: [] as BlockProblem[],
+  // Those of the page once it is settled, when it differs from the page shown.
+  settled: null as BlockProblem[] | null,
+  fails: false,
+  // In milliseconds, before the page is settled.
+  delay: 0,
+  revision: 7,
+  isSaved: true,
+};
+const selected: string[] = [];
+let redraw = () => {};
+const kit = {
+  selected,
+  set(changes: Partial<typeof state>) {
+    Object.assign(state, changes);
+    flushSync(redraw);
+  },
+};
+export type Kit = typeof kit;
+Object.assign(window, { kit });
+
+function Demo() {
+  const [, setCount] = useState(0);
+  redraw = () => setCount((count) => count + 1);
+  const [isOpen, setIsOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  return (
+    <main>
+      <h1>Export</h1>
+      <Button onPress={() => setIsOpen(true)}>Exporter…</Button>
+      <TextField label="Titre" value={title} onChange={setTitle} />
+      {isOpen && (
+        <Suspense>
+          <ExportDialog
+            composition={compositionOf(state.title, state.problems)}
+            settled={async () => {
+              if (state.delay) await new Promise((done) => setTimeout(done, state.delay));
+              if (state.fails) throw new Error('no font');
+              return compositionOf(state.title, state.settled ?? state.problems);
+            }}
+            revision={state.revision}
+            isSaved={state.isSaved}
+            send={(request, signal) =>
+              api.exportFile('00000000-0000-4000-8000-000000000001', request, signal)
+            }
+            onSelect={(block) => selected.push(block)}
+            onClose={() => setIsOpen(false)}
+          />
+        </Suspense>
+      )}
+    </main>
+  );
+}
+
+const root = document.getElementById('root');
+if (!root) throw new Error('No #root element');
+createRoot(root).render(
+  <StrictMode>
+    <Demo />
+  </StrictMode>,
+);
