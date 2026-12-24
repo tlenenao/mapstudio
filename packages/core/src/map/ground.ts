@@ -1,7 +1,7 @@
 import type { MapExtent } from '../schema/map.ts';
 
-// Web Mercator, under its number and the two older ones of ArcGIS.
-const WEB_MERCATOR = [3857, 102100, 102113];
+// Web Mercator, under its number and its older ones.
+const WEB_MERCATOR = [3857, 102100, 102113, 3785, 900913];
 const EARTH_RADIUS = 6_378_137;
 
 /**
