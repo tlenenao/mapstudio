@@ -121,8 +121,10 @@ test('the last letters typed are found again when the page is left at once', asy
   await open(page);
   await button(page, 'Titre').click();
   await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toBeFocused();
+  // The browser asks while a letter is written nowhere: this person stays, then leaves again. Never a silent loss.
+  page.on('dialog', (question) => question.dismiss());
   await page.keyboard.type('Bilan de fin');
-  await page.reload();
+  await expect(() => page.reload({ timeout: 2000 })).toPass({ timeout: 15_000 });
   await expect(sheet(page).getByRole('heading', { level: 1 }).locator('[data-line]')).toHaveText(
     'Bilan de fin',
   );
