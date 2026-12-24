@@ -7,6 +7,7 @@ import {
   type MapContent,
   mapContentSchema,
   mapSettingsSchema,
+  sameLayer,
 } from './index.ts';
 
 const URL = 'https://maps.example/server/rest/services/repairs/FeatureServer/0';
@@ -47,6 +48,12 @@ test.each([
   URL.replace('/repairs', '/token=abc'),
   URL.replace('/repairs', '/repairs;token'),
   URL.replace('/repairs', '/repairs%3Ftoken%3Dabc'),
+  URL.replace('.example', '.example:99999'),
+  URL.replace('maps.', 'mapſ.'),
+  URL.replace('maps.example', '999.1.1.1'),
+  URL.replace('.example', '.example.'),
+  URL.replace('/repairs', '/repairs%FF'),
+  URL.replace('/0', '/00'),
   URL.replace('/repairs', '/..'),
   URL.replace('/repairs', '/%2e%2E'),
   URL.replace('/repairs', '/a\\b'),
@@ -54,6 +61,18 @@ test.each([
   URL.replace('/repairs', `/${'a'.repeat(2000)}`),
 ])('the address %j is refused', (url) => {
   expect(layerUrlSchema.safeParse(url).success).toBe(false);
+});
+
+test('one layer has several addresses', () => {
+  const other = URL.replace('repairs', 'Réparations');
+  expect(sameLayer(URL, URL.replace('maps.example', 'MAPS.Example:443'))).toBe(true);
+  for (const same of ['R%C3%A9parations', 'R%c3%a9parations'])
+    expect(sameLayer(other, URL.replace('repairs', same))).toBe(true);
+  expect(sameLayer(URL, other)).toBe(false);
+  expect(sameLayer(URL, URL.replace('/0', '/1'))).toBe(false);
+  expect(sameLayer(URL, URL.replace('.example', '.example:6443'))).toBe(false);
+  // What is not the address of a layer is the same as nothing, not even itself.
+  for (const bad of ['', `${URL}?token=a`, 'x'.repeat(5000)]) expect(sameLayer(bad, bad)).toBe(false);
 });
 
 test('a filter goes from the lowest to the highest', () => {
@@ -90,8 +109,10 @@ const categories = (count: number) => ({
   uniqueValueInfos: infos(count),
 });
 const classes = (count: number) => ({ type: 'classBreaks', field: 'cost', classBreakInfos: breaks(count) });
+const others = (count: number) => ({ ...categories(count), defaultSymbol: SYMBOL });
 test.each([
   ['10 categories', categories(10), categories(11)],
+  ['9 categories and the others', others(9), others(10)],
   ['7 classes', classes(7), classes(8)],
 ])('a style of the panel draws %s at most, an expert more', (_, most, beyond) => {
   const styled = (spec: object | null, renderer: object) =>
@@ -106,6 +127,7 @@ test.each<[string, object, string]>([
   ['drawn without an address', { style: { from: null, spec: null, renderer: SIMPLE } }, 'url'],
   ['filtered without an address', { filters: [{ field: 'zone', test: { is: 'entity' } }] }, 'url'],
   ['added without an address', { added: true }, 'url'],
+  ['with a key that is not one', { key: '__proto__' }, 'key'],
   ['too opaque', { opacity: 2 }, 'opacity'],
   ['with an unknown property', { popup: {} }, ''],
 ])('a layer %s is refused', (_, change, path) => {
@@ -121,6 +143,7 @@ test('a map is closed, and its layers have one key each', () => {
   const extent = { x: 0, y: 0, wkid: 3857, scale: 25_000 };
   expect(paths(mapContentSchema, { ...MAP, webmap: null, extent })).toEqual([]);
   expect(paths(mapContentSchema, { ...MAP, extent: { ...extent, scale: 0 } })).not.toEqual([]);
+  expect(paths(mapContentSchema, { ...MAP, extent: { ...extent, y: 1e10 } })).not.toEqual([]);
   expect(paths(mapContentSchema, { ...MAP, link: { block: 'map-2', as: 'inset' } })).toEqual([]);
 });
 
@@ -130,6 +153,11 @@ test('the print service has a plain https address', () => {
   const address = 'https://maps.example/print/GPServer/Export%20Web%20Map';
   const read = (printUrl: string) => mapSettingsSchema.safeParse({ ...settings, printUrl }).success;
   expect(read(address)).toBe(true);
-  for (const bad of ['http://maps.example/print', `${address}?token=a`, 'https://a:b@maps.example/print'])
+  for (const bad of [
+    'http://maps.example/print',
+    `${address}?token=a`,
+    `${address}%3Ftoken%3Da`,
+    'https://a:b@maps.example/print',
+  ])
     expect(read(bad)).toBe(false);
 });
