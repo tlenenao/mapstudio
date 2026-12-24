@@ -1,0 +1,98 @@
+/** OAuth server of an imaginary Portal, in memory. Its behaviours are hypotheses: no real Portal was observed. */
+export const PORTAL = 'https://portal.example/portal';
+
+export type OAuthOptions = {
+  // none: no refresh token in a renewal. soft: a new one, the old one still works. strict: the old one is refused.
+  rotation: 'none' | 'soft' | 'strict';
+  failure: 'none' | 'http-500' | 'json-500' | 'refused' | 'network';
+  expiresIn: number;
+};
+export type OAuthCall = { method: string; path: string; query: string; params: Record<string, string> };
+
+export function createOAuthServer(initial: Partial<OAuthOptions> = {}) {
+  const options: OAuthOptions = { rotation: 'none', failure: 'none', expiresIn: 1800, ...initial };
+  const calls: OAuthCall[] = [];
+  const codes = new Map<string, { challenge: string; redirectUri: string; clientId: string }>();
+  const refreshTokens = new Set<string>();
+  const accessTokens = new Set<string>();
+  let count = 0;
+
+  const error = (status: number, code: number) =>
+    Response.json({ error: { code, error: 'invalid_request', message: 'refused', details: [] } }, { status });
+  const issue = (withRefresh: boolean) => {
+    count += 1;
+    const token = `access-${count}`;
+    accessTokens.add(token);
+    const body: Record<string, unknown> = {
+      access_token: token,
+      expires_in: options.expiresIn,
+      username: 'demo',
+      ssl: true,
+    };
+    if (withRefresh) {
+      body.refresh_token = `refresh-${count}`;
+      refreshTokens.add(`refresh-${count}`);
+    }
+    return Response.json(body);
+  };
+
+  return {
+    options,
+    calls,
+    accessTokens,
+    /** Those that still work. */
+    refreshTokens,
+    /** What the sign-in page does when the person accepts: the address to return to. */
+    authorize(address: string): string {
+      const query = new URL(address).searchParams;
+      const redirectUri = query.get('redirect_uri') ?? '';
+      if (query.get('code_challenge_method') !== 'S256') throw new Error('S256 expected');
+      count += 1;
+      codes.set(`code-${count}`, {
+        challenge: query.get('code_challenge') ?? '',
+        redirectUri,
+        clientId: query.get('client_id') ?? '',
+      });
+      const back = new URL(redirectUri);
+      back.search = new URLSearchParams({
+        code: `code-${count}`,
+        state: query.get('state') ?? '',
+      }).toString();
+      return back.href;
+    },
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname, search } = new URL(request.url);
+      const path = pathname.split('/').at(-1) ?? '';
+      const params = Object.fromEntries(new URLSearchParams(await request.text()));
+      calls.push({ method: request.method, path, query: search, params });
+      if (options.failure === 'network') throw new TypeError('Failed to fetch');
+      if (options.failure === 'http-500') return new Response('Bad gateway', { status: 502 });
+      if (options.failure === 'json-500') return error(200, 500);
+      if (options.failure === 'refused') return error(400, 400);
+      if (path === 'revokeToken') {
+        refreshTokens.delete(params.auth_token ?? '');
+        return Response.json({ success: true });
+      }
+      if (params.grant_type === 'refresh_token') {
+        const token = params.refresh_token ?? '';
+        if (!refreshTokens.has(token)) return error(400, 400);
+        if (options.rotation === 'strict') refreshTokens.delete(token);
+        return issue(options.rotation !== 'none');
+      }
+      const code = codes.get(params.code ?? '');
+      codes.delete(params.code ?? '');
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(params.code_verifier));
+      const challenge = new Uint8Array(digest).toBase64({ alphabet: 'base64url', omitPadding: true });
+      if (
+        !code ||
+        code.challenge !== challenge ||
+        code.redirectUri !== params.redirect_uri ||
+        code.clientId !== params.client_id
+      ) {
+        return error(400, 400);
+      }
+      return issue(true);
+    }) as typeof fetch,
+  };
+}
