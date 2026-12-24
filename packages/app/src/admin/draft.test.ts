@@ -143,6 +143,45 @@ test.each<[string, unknown]>([
   await written();
   expect(await open().latest()).toEqual(other);
 });
+test('one that only names what was sent stays readable, and vouches for nothing', async () => {
+  const kept = { username: 'demo', at: 9, stamp: 'a', edited: { ...edited, unsure: 'workshop' } };
+  await set('admin:demo:subject:workshop', kept, createStore('test', 'drafts'));
+  expect(await open().read(edited.key)).toEqual(edited);
+  const sent = { ...edited, unsure: { id: 'workshop', version: 3, name: 'Atel' } };
+  open().keep(sent);
+  await written();
+  expect(await open().latest()).toEqual(sent);
+});
+test('a write that does not end is said as not kept yet, even while the person types', () => {
+  vi.useFakeTimers();
+  const keeper = createKeeper('demo', () => new Promise(() => {}));
+  keeper.keep(edited);
+  vi.advanceTimersByTime(4000);
+  keeper.keep(edited);
+  expect(keeper.isKept()).toBe(true);
+  vi.advanceTimersByTime(1000);
+  expect(keeper.isKept()).toBe(false);
+  keeper.forget(edited.key);
+  vi.advanceTimersByTime(9000);
+  expect(keeper.isKept()).toBe(true);
+  vi.useRealTimers();
+});
+test('a write that ends late is kept after all', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let end = () => {};
+  const keeper = createKeeper(
+    'demo',
+    () => new Promise<never>((done) => (end = () => done(undefined as never))),
+  );
+  keeper.keep(edited);
+  vi.advanceTimersByTime(5000);
+  expect(keeper.isKept()).toBe(false);
+  end();
+  await written();
+  vi.advanceTimersByTime(9000);
+  expect(keeper.isKept()).toBe(true);
+  vi.useRealTimers();
+});
 test('it is never given to another person', async () => {
   open('demo:x').keep(edited);
   await written();

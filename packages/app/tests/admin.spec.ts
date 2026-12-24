@@ -515,6 +515,46 @@ test.describe('what is typed is never lost', () => {
     await says(page, /« Vélos » : version 2 publiée/);
     expect(catalogue.rows.map(({ id }) => id)).not.toContain('velos-1');
   });
+  test('an identifier held by someone else, after a first try that never arrived: theirs stays', async ({
+    page,
+    catalogue,
+  }) => {
+    await open(page);
+    await press(page, 'Créer un sujet');
+    await field(page, 'Nom').fill('Workshop');
+    catalogue.fate = 'silent';
+    await press(page, 'Publier la version 1');
+    await says(page, /La publication n’a pas été confirmée/);
+    // Without an answer about the first try, nothing else is sent.
+    await press(page, 'Publier la version 1');
+    await says(page, /La publication n’a pas été confirmée/);
+    expect(publications(catalogue)).toHaveLength(0);
+    catalogue.fate = 'served';
+    await press(page, 'Publier la version 1');
+    await expect(field(page, 'Identifiant')).toBeFocused();
+    await expect(field(page, 'Identifiant')).toHaveAccessibleDescription(/déjà pris/);
+    await expect(button(page, 'Garder ma saisie et remplacer')).toHaveCount(0);
+    await field(page, 'Identifiant').fill('workshop-2');
+    await press(page, 'Publier la version 1');
+    await says(page, /« Workshop » : version 1 publiée/);
+    expect(catalogue.rows.filter(({ id }) => id === 'workshop')).toHaveLength(1);
+    expect(last(catalogue, 'workshop')).toMatchObject({ version: 1, content: WORKSHOP });
+  });
+  test('a first try that never arrived, then a version of a colleague: theirs is not called ours', async ({
+    page,
+    catalogue,
+  }) => {
+    await edit(page, 'Atelier');
+    await field(page, 'Nom').fill('Ma saisie');
+    catalogue.fate = 'silent';
+    await press(page, 'Publier la version 2');
+    await says(page, /La publication n’a pas été confirmée/);
+    catalogue.fate = 'served';
+    elsewhere(catalogue, { name: 'Ailleurs' });
+    await press(page, 'Publier la version 2');
+    await says(page, /Quelqu’un a publié la version 2 pendant votre saisie/);
+    await expect(page.getByText(/votre premier envoi/)).toHaveCount(0);
+  });
   test('published elsewhere: kept, and published over it', async ({ page, catalogue }) => {
     await edit(page, 'Atelier');
     await field(page, 'Nom').fill('Ma saisie');

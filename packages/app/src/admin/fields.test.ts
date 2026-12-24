@@ -215,6 +215,12 @@ describe('check', () => {
       `« ${'a'.repeat(40)}… » : ${errors.tooLong(60)}`,
     ],
     ['too many', { keywords: 'a\n'.repeat(51) }, '/keywords', errors.tooMany(50)],
+    [
+      'too many references',
+      { references: Array.from({ length: 21 }, () => ({})) },
+      '/references',
+      'Gardez-en 20 au plus.',
+    ],
     ['an identifier', { id: 'Été' }, '/id', labels.indicator.id?.invalid ?? ''],
     [
       'an address with a query',
