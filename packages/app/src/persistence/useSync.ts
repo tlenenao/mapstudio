@@ -100,9 +100,9 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
     await sync.discard();
   }
   async function close(): Promise<void> {
-    const { pending, readOnly, status } = sync.getState();
-    // Offline, `sync.close()` tries once more: enough.
-    if (pending > 0 && !readOnly && status !== 'offline') await sync.flush();
+    const { pending, readOnly, status, unwritten } = sync.getState();
+    // Offline, `sync.close()` tries once more: enough for what this device keeps.
+    if (pending > 0 && !readOnly && (status !== 'offline' || unwritten > 0)) await sync.flush();
     await sync.close();
     savings.delete(saving);
   }
@@ -122,6 +122,8 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
         if (codeOf(error) === 'not-found') set({ failure: 'not-found' });
         throw error;
       });
+      // The person has left: they no longer see what they would give up.
+      if (closing) return;
       await discard();
       await open();
     },

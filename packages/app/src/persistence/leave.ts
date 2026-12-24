@@ -25,8 +25,12 @@ export async function signOut(
   auth: Pick<Auth, 'getState' | 'signOut'>,
   { mayLose = () => confirm(texts.save.signOutAnyway), drafts = createDrafts() } = {},
 ): Promise<boolean> {
-  // Offline, the closing tries once more: enough.
-  await atMost(flushAll([...savings].filter((saving) => saving.getView().state.status !== 'offline')));
+  // Offline, the closing tries once more: enough for what this device keeps.
+  const worth = [...savings].filter((saving) => {
+    const { status, unwritten } = saving.getView().state;
+    return status !== 'offline' || unwritten > 0;
+  });
+  await atMost(flushAll(worth));
   const open = [...savings];
   if (open.some((saving) => saving.getView().state.unwritten > 0) && !mayLose()) return false;
   const closed = Promise.all(open.map((saving) => saving.close()));
