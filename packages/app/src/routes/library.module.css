@@ -57,7 +57,14 @@
   gap: var(--ms-space-4);
   padding: var(--ms-space-3) 0;
   border-bottom: 1px solid var(--ms-color-line);
-  overflow-wrap: anywhere;
+
+  & > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  & > button {
+    flex: none;
+  }
 }
 
 .link {
