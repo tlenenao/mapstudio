@@ -9,14 +9,35 @@ RUN npm install --prefix /opt/pnpm --ignore-scripts "$(node -p 'require("./packa
 COPY packages/render/package.json packages/render/
 RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod --filter @mapstudio/render
 
+# The Ubuntu package (10.02.1) cannot write PDF/X-4. This is the official Linux binary, a snap that its vendor
+# calls experimental.
+FROM node AS ghostscript
+ADD https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/gs10081/gs_10.08.1_amd64_snap.tgz /gs.tgz
+# From SHA512SUMS of the same release.
+COPY <<EOF /gs.sha512
+1a1a76e99e3bbd877787b40114d47f2ee162358c8be4914b65fa5a77a3d5a444da5e9fcc07fbd1c4c4d139a6d6f87a1016115808cdcf745801fb5dc627f74cfb  /gs.tgz
+EOF
+# Wildcard: Debian removes a revision from its archive when a fix replaces it.
+RUN sha512sum --check /gs.sha512 \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends squashfs-tools=1:4.* \
+  && rm -rf /var/lib/apt/lists/* \
+  && tar -xzf /gs.tgz --strip-components=1 \
+  && unsquashfs -d /ghostscript /gs_10.08.1_amd64.snap usr/local/bin/gs usr/local/share/doc/ghostscript/10.08.1/COPYING
+# The AGPL asks for its text, and for clear directions to the source code next to the binary (sections 4 and 6d).
+COPY <<EOF /ghostscript/usr/local/share/doc/ghostscript/10.08.1/SOURCE
+GPL Ghostscript 10.08.1, Copyright (C) 2026 Artifex Software, Inc.
+Unmodified official binary, distributed under the GNU Affero General Public License, version 3
+(see COPYING), WITHOUT ANY WARRANTY.
+Source code: https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/gs10081/ghostscript-10.08.1.tar.xz
+EOF
+
 FROM mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
-# Wildcards: Ubuntu removes a revision from its archive when a security fix replaces it, so an exact
-# version would break the build. The upstream version stays pinned.
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends ghostscript=10.02.1~dfsg1-0ubuntu7.* libatomic1=14.* \
-  && rm -rf /var/lib/apt/lists/*
-# Same Node as the service, over the one of the base image. Its binary needs libatomic1.
+# Same Node as the service, over the one of the base image.
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
+# Ghostscript embeds its resources, CMaps and ICC profiles. From the base image it needs libXt, libX11, libcups,
+# libstdc++, libgcc and glibc 2.38 or later: the smoke test must pass after any change of that image.
+COPY --from=ghostscript /ghostscript/usr/local/ /usr/local/
 ENV NODE_ENV=production
 COPY --from=dependencies /app /app
 WORKDIR /app/packages/render
