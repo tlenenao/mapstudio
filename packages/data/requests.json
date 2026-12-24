@@ -2,7 +2,9 @@
   {
     "name": "layer",
     "path": "/server/rest/services/Synthetic/Repairs/MapServer/0",
-    "params": { "f": "json" }
+    "params": {
+      "f": "json"
+    }
   },
   {
     "name": "totals",
@@ -110,7 +112,9 @@
   {
     "name": "feature-layer",
     "path": "/server/rest/services/Synthetic/Repairs/FeatureServer/0",
-    "params": { "f": "json" }
+    "params": {
+      "f": "json"
+    }
   },
   {
     "name": "feature-totals",
@@ -149,7 +153,11 @@
   {
     "name": "error",
     "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
-    "params": { "f": "json", "where": "missing_field = 1", "outFields": "*" }
+    "params": {
+      "f": "json",
+      "where": "missing_field = 1",
+      "outFields": "*"
+    }
   },
   {
     "name": "print",
@@ -165,5 +173,195 @@
   {
     "name": "print-file",
     "path": "/server/rest/directories/arcgisoutput/Utilities/PrintingTools_GPServer/map.pdf"
+  },
+  {
+    "name": "planned-layer",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0",
+    "method": "POST",
+    "params": {
+      "f": "json"
+    }
+  },
+  {
+    "name": "planned-repairs",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2025-01-01 00:00:00')",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"n\"}]"
+    }
+  },
+  {
+    "name": "planned-parts",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2025-01-01 00:00:00')",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"n\"},{\"statisticType\":\"sum\",\"onStatisticField\":\"parts\",\"outStatisticFieldName\":\"s\"},{\"statisticType\":\"count\",\"onStatisticField\":\"parts\",\"outStatisticFieldName\":\"c\"}]"
+    }
+  },
+  {
+    "name": "planned-wait",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2025-01-01 00:00:00')",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"n\"},{\"statisticType\":\"sum\",\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"s\"},{\"statisticType\":\"count\",\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"c\"}]"
+    }
+  },
+  {
+    "name": "planned-failures-numerator",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(outcome = 'failed') AND (repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2025-01-01 00:00:00')",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"n\"}]"
+    }
+  },
+  {
+    "name": "planned-percentile",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2025-01-01 00:00:00')",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"n\"},{\"statisticType\":\"PERCENTILE_CONT\",\"statisticParameters\":{\"value\":0.9},\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"p\"},{\"statisticType\":\"count\",\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"c\"}]"
+    }
+  },
+  {
+    "name": "planned-by-month-1",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2024-04-10 00:00:00')",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"n\"}]",
+      "groupByFieldsForStatistics": "repaired_on",
+      "orderByFields": "repaired_on"
+    }
+  },
+  {
+    "name": "planned-by-month-2",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(repaired_on >= TIMESTAMP '2024-04-10 00:00:00' AND repaired_on < TIMESTAMP '2024-07-19 00:00:00')",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"n\"}]",
+      "groupByFieldsForStatistics": "repaired_on",
+      "orderByFields": "repaired_on"
+    }
+  },
+  {
+    "name": "planned-by-month-3",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(repaired_on >= TIMESTAMP '2024-07-19 00:00:00' AND repaired_on < TIMESTAMP '2024-10-27 00:00:00')",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"n\"}]",
+      "groupByFieldsForStatistics": "repaired_on",
+      "orderByFields": "repaired_on"
+    }
+  },
+  {
+    "name": "planned-by-month-4",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(repaired_on >= TIMESTAMP '2024-10-27 00:00:00' AND repaired_on < TIMESTAMP '2025-01-01 00:00:00')",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"n\"}]",
+      "groupByFieldsForStatistics": "repaired_on",
+      "orderByFields": "repaired_on"
+    }
+  },
+  {
+    "name": "planned-by-zone",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2025-01-01 00:00:00')",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"n\"}]",
+      "groupByFieldsForStatistics": "zone_code,zone_name",
+      "orderByFields": "n DESC,zone_code,zone_name"
+    }
+  },
+  {
+    "name": "planned-failures-by-zone-numerator",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(outcome = 'failed') AND (repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2025-01-01 00:00:00')",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"n\"}]",
+      "groupByFieldsForStatistics": "zone_code,zone_name",
+      "orderByFields": "n DESC,zone_code,zone_name"
+    }
+  },
+  {
+    "name": "planned-rows-count",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2025-01-01 00:00:00')",
+      "returnCountOnly": "true"
+    }
+  },
+  {
+    "name": "planned-rows-page-1",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2025-01-01 00:00:00')",
+      "outFields": "OBJECTID,wait_min",
+      "orderByFields": "OBJECTID"
+    }
+  },
+  {
+    "name": "planned-rows-page-2",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2025-01-01 00:00:00')",
+      "outFields": "OBJECTID,wait_min",
+      "orderByFields": "OBJECTID",
+      "resultOffset": "100"
+    }
+  },
+  {
+    "name": "planned-rows-page-3",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "(repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2025-01-01 00:00:00')",
+      "outFields": "OBJECTID,wait_min",
+      "orderByFields": "OBJECTID",
+      "resultOffset": "200"
+    }
   }
 ]

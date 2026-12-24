@@ -1,0 +1,753 @@
+import { type DataRequest, type DataResult, dataResultSchema, type Indicator } from '@mapstudio/core';
+import { describe, expect, test } from 'vitest';
+import { type LayerCapabilities, parseCapabilities } from '../planner/capabilities.ts';
+import { DataError, type DataScope, type PlannedQuery, planRequest } from '../planner/plan.ts';
+import { FAILURE_RATE, PARTS, REPAIRS, WAIT_P90, WAIT_TIME } from '../testing/indicators.ts';
+import { answerQuery, type LayerRow } from '../testing/layer.ts';
+import { buildRequest, type RequestSpec, replayFetch } from '../testing/recording.ts';
+import { RECORDINGS, requests } from '../testing/synthetic.ts';
+import { compute, type Table } from './compute.ts';
+
+const recorded = async (name: string) => {
+  const spec = requests.find((request) => request.name === name) as RequestSpec;
+  return (await replayFetch(RECORDINGS)(buildRequest(spec, 'https://portal.example'))).json();
+};
+const json = await recorded('layer');
+const layer = parseCapabilities(json);
+const pages = await Promise.all(['page-1', 'page-2', 'page-3'].map(recorded));
+const repairs: LayerRow[] = pages.flatMap((page) =>
+  page.features.map((feature: { attributes: LayerRow }) => feature.attributes),
+);
+const scope: DataScope = {
+  period: { kind: 'year', year: 2024 },
+  entity: null,
+  today: '2026-01-15',
+  timeZone: 'Europe/Berlin',
+};
+const ask = (groupBy: DataRequest['groupBy'], changes: Partial<DataRequest> = {}): DataRequest => ({
+  indicator: 'repairs@1',
+  groupBy,
+  compare: 'none',
+  ...changes,
+});
+const alone = ask({ kind: 'none' });
+const byZone = (limit: number, changes: Partial<DataRequest> = {}) =>
+  ask({ kind: 'dimension', dimension: 'zone', limit }, changes);
+const byTime = (unit: 'month' | 'quarter' | 'year', changes: Partial<DataRequest> = {}) =>
+  ask({ kind: 'time', unit }, changes);
+
+type Options = { rows?: LayerRow[]; layer?: LayerCapabilities; scope?: DataScope; tables?: Table[] };
+function planOf(indicator: Indicator, request: DataRequest, options: Options = {}) {
+  const plan = planRequest(indicator, request, options.layer ?? layer, options.scope ?? scope);
+  if (plan.kind !== 'queries') throw new DataError('refused', plan.reason);
+  return plan;
+}
+const answersOf = (queries: readonly PlannedQuery[], rows: LayerRow[], timeZone: string): Table[] =>
+  queries.map(({ params }) => {
+    const answer = answerQuery(rows, params, { maxRecordCount: Number.MAX_SAFE_INTEGER, timeZone });
+    return 'features' in answer ? answer.features.map(({ attributes }) => attributes) : [];
+  });
+function resultOf(indicator: Indicator, request: DataRequest, options: Options = {}): DataResult {
+  const plan = planOf(indicator, request, options);
+  const tables = options.tables ?? answersOf(plan.queries, options.rows ?? repairs, plan.layerTimeZone);
+  const input = { indicator, request, plan, tables, updatedAt: null, queriedAt: '2026-01-15T10:00:00.000Z' };
+  const result = compute(input);
+  // Whatever is computed must be accepted by the contract.
+  expect(dataResultSchema.safeParse(result).error?.issues).toBe(undefined);
+  return result;
+}
+const errorOf = (run: () => unknown) => {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof DataError) return error.message;
+    throw error;
+  }
+  return 'no error';
+};
+const values = (result: DataResult) => result.points.map(({ value }) => value);
+const byKey = (result: DataResult) => Object.fromEntries(result.points.map(({ key, value }) => [key, value]));
+const close = (value: number) => expect.closeTo(value, 9);
+const strict = (indicator: Indicator, disclosureThreshold = 10): Indicator => ({
+  ...indicator,
+  disclosureThreshold,
+});
+const undated = (indicator: Indicator): Indicator => ({ ...indicator, date: null });
+const DISTINCT: Indicator = {
+  ...REPAIRS,
+  measure: { kind: 'distinct', field: 'zone_code' },
+  additivity: 'none',
+};
+const withoutPercentiles: LayerCapabilities = { ...layer, percentiles: false };
+
+let nextId = 1;
+/** `count` repairs of one zone on 1 June 2024; `changes` may depend on the rank. */
+const make = (zone: string | null, count: number, changes: (rank: number) => LayerRow = () => ({})) =>
+  Array.from(
+    { length: count },
+    (_, rank): LayerRow => ({
+      OBJECTID: nextId++,
+      zone_code: zone,
+      zone_name: zone,
+      outcome: 'fixed',
+      parts: 1,
+      wait_min: 5,
+      repaired_on: Date.UTC(2024, 5, 1),
+      ...changes(rank),
+    }),
+  );
+
+describe('figures of the synthetic corpus', () => {
+  test('totals', () => {
+    expect(resultOf(REPAIRS, alone)).toEqual({
+      indicator: 'repairs@1',
+      name: 'Réparations',
+      unit: '',
+      decimals: 0,
+      additivity: 'sum',
+      direction: 'neutral',
+      period: { from: '2024-01-01', to: '2024-12-31' },
+      grouping: { kind: 'none' },
+      compare: 'none',
+      points: [],
+      total: 240,
+      source: { label: 'Suivi des réparations', updatedAt: null, queriedAt: '2026-01-15T10:00:00.000Z' },
+    });
+    expect(resultOf(PARTS, alone).total).toBe(291);
+    expect(resultOf(WAIT_TIME, alone).total).toBeCloseTo(2667 / 220, 9);
+    expect(resultOf(FAILURE_RATE, alone).total).toBeCloseTo((16 / 240) * 100, 9);
+  });
+  test('by month and by quarter', () => {
+    const months = resultOf(REPAIRS, byTime('month'));
+    expect(values(months)).toEqual([26, 22, 14, 13, 14, 22, 19, 32, 18, 21, 20, 19]);
+    expect(months.points[1]).toEqual({ key: '2024-02', label: '2024-02', value: 22 });
+    expect([months.total, months.grouping]).toEqual([240, { kind: 'time', unit: 'month' }]);
+    const quarters = resultOf(REPAIRS, byTime('quarter'));
+    expect(byKey(quarters)).toEqual({ '2024-Q1': 62, '2024-Q2': 49, '2024-Q3': 69, '2024-Q4': 60 });
+    expect(byKey(resultOf(REPAIRS, byTime('year')))).toEqual({ '2024': 240 });
+  });
+  test('by zone, a tie being decided by the key', () => {
+    const result = resultOf(REPAIRS, byZone(4));
+    expect(result.points).toEqual([
+      { key: 'Z04', label: 'Indigo', value: 51 },
+      { key: 'Z02', label: 'Cobalt', value: 45 },
+      { key: 'Z05', label: 'Ochre', value: 37 },
+      { key: '__others__', label: 'Autres', value: 107 },
+    ]);
+    expect(result.grouping).toEqual({ kind: 'dimension', dimension: 'zone', name: 'Zone' });
+    const all = resultOf(REPAIRS, byZone(7));
+    expect(all.points.at(-1)).toEqual({ key: '__none__', label: 'Non renseigné', value: 6 });
+  });
+  test('the mean of the others is the mean of their rows', () => {
+    expect(byKey(resultOf(WAIT_TIME, byZone(4)))).toEqual({
+      Z04: expect.closeTo(11.3081, 4),
+      Z02: expect.closeTo(12.6845, 4),
+      Z05: expect.closeTo(11.8857, 4),
+      __others__: close(12.32),
+    });
+  });
+  test('a rate by zone', () => {
+    expect(byKey(resultOf(FAILURE_RATE, byZone(7)))).toMatchObject({
+      Z05: 0,
+      Z06: expect.closeTo(13.5135, 4),
+    });
+  });
+  test.each([
+    ['computed by the layer', layer],
+    ['from the rows', withoutPercentiles],
+  ])('a percentile %s', (_, capabilities) => {
+    expect(resultOf(WAIT_P90, alone, { layer: capabilities }).total).toBeCloseTo(19.775, 9);
+    // Not the mean, nor the greatest, of the percentiles of the zones.
+    expect(resultOf(WAIT_P90, byZone(7), { layer: capabilities }).total).toBeCloseTo(19.775, 9);
+    expect(resultOf(WAIT_P90, byTime('quarter'), { layer: capabilities }).total).toBeCloseTo(19.775, 9);
+    expect(errorOf(() => resultOf(WAIT_P90, byZone(4), { layer: capabilities }))).toBe(
+      'refused: others-not-computable',
+    );
+  });
+  test('distinct values: the group without a value does not count, and the total is the union', () => {
+    expect(resultOf(DISTINCT, alone).total).toBe(6);
+    const byOutcome = resultOf(DISTINCT, ask({ kind: 'dimension', dimension: 'outcome', limit: 2 }));
+    expect([values(byOutcome), byOutcome.total]).toEqual([[6, 6], 6]);
+    const months = resultOf(DISTINCT, byTime('quarter'));
+    expect([values(months), months.total]).toEqual([[6, 6, 6, 6], 6]);
+  });
+  test('nothing found: a count is 0, a sum or a rate is null', () => {
+    const none = { where: 'parts = 100' };
+    expect(resultOf({ ...REPAIRS, ...none }, alone).total).toBe(0);
+    expect(resultOf({ ...PARTS, ...none }, alone).total).toBe(null);
+    expect(resultOf({ ...FAILURE_RATE, ...none }, alone).total).toBe(null);
+    expect(resultOf({ ...WAIT_P90, ...none }, alone).total).toBe(null);
+    expect(resultOf({ ...REPAIRS, ...none }, byZone(4)).points).toEqual([]);
+    expect(values(resultOf({ ...PARTS, ...none }, byTime('quarter')))).toEqual([null, null, null, null]);
+  });
+});
+
+describe('reading of the answers', () => {
+  test('one code with two labels is one group, under its most frequent label', () => {
+    const rows = [
+      ...make('A', 2, () => ({ zone_name: 'Old', wait_min: 1 })),
+      ...make('A', 3, () => ({ zone_name: 'New', wait_min: 6 })),
+      ...make('B', 1),
+    ];
+    const count = resultOf(REPAIRS, byZone(4), { rows });
+    expect(count.points[0]).toEqual({ key: 'A', label: 'New', value: 5 });
+    expect(byKey(count)).toEqual({ A: 5, B: 1 });
+    expect(byKey(resultOf(PARTS, byZone(4), { rows }))).toEqual({ A: 5, B: 1 });
+    expect(byKey(resultOf(WAIT_TIME, byZone(4), { rows }))).toEqual({ A: 4, B: 5 });
+    const outcomes: Indicator = { ...DISTINCT, measure: { kind: 'distinct', field: 'outcome' } };
+    expect(byKey(resultOf(outcomes, byZone(4), { rows }))).toEqual({ A: 1, B: 1 });
+    // From the rows a percentile stays exact; from the layer it cannot be merged.
+    const exact = resultOf(WAIT_P90, byZone(4), { rows, layer: withoutPercentiles });
+    expect(byKey(exact)).toEqual({ A: 6, B: 5 });
+    expect(errorOf(() => resultOf(WAIT_P90, byZone(4), { rows }))).toBe('unexpected');
+  });
+  test('a mean over no value is null, and is not masked', () => {
+    const rows = [...make('A', 4, () => ({ wait_min: null })), ...make('B', 20)];
+    expect(byKey(resultOf(WAIT_TIME, byZone(4), { rows }))).toEqual({ A: null, B: 5 });
+    expect(resultOf(strict(WAIT_TIME), byZone(4), { rows }).points).toEqual([
+      { key: 'B', label: 'B', value: 5 },
+      { key: 'A', label: 'A', value: null },
+    ]);
+  });
+  test('a field of days', () => {
+    const rows = [
+      ...make('A', 1, () => ({ repaired_on: '2024-03-31' })),
+      ...make('A', 2, () => ({ repaired_on: '2024-04-01' })),
+    ];
+    const daysOnly = {
+      ...layer,
+      fields: new Map(layer.fields).set('repaired_on', 'esriFieldTypeDateOnly'),
+    };
+    expect(values(resultOf(REPAIRS, byTime('quarter'), { rows, layer: daysOnly }))).toEqual([1, 2, 0, 0]);
+  });
+  test.each(['W. Europe Standard Time', 'Eastern Standard Time', 'Tokyo Standard Time'])(
+    'days stored at midnight in %s stay in their month',
+    (timeZone) => {
+      const capabilities = parseCapabilities({ ...json, dateFieldsTimeReference: { timeZone } });
+      const zone = capabilities.timeZones.get('repaired_on') as string;
+      const rows = repairs.map((row) => ({
+        ...row,
+        repaired_on: Temporal.Instant.fromEpochMilliseconds(row.repaired_on as number)
+          .toZonedDateTimeISO('UTC')
+          .toPlainDate()
+          .toZonedDateTime(zone).epochMilliseconds,
+      }));
+      expect(values(resultOf(REPAIRS, byTime('month'), { rows, layer: capabilities }))).toEqual([
+        26, 22, 14, 13, 14, 22, 19, 32, 18, 21, 20, 19,
+      ]);
+    },
+  );
+  test('an indicator without a date names no period', () => {
+    expect(resultOf(undated(REPAIRS), byZone(4)).period).toBe(null);
+  });
+  test('the period is the one that was read, not the one asked for', () => {
+    const result = resultOf(REPAIRS, alone, { scope: { ...scope, today: '2024-05-14' } });
+    expect(result.period).toEqual({ from: '2024-01-01', to: '2024-05-14' });
+  });
+
+  const total = (row: Record<string, unknown>) => [[row]] as Table[];
+  test.each<[string, Indicator, Record<string, unknown>, number | string | null]>([
+    ['a count written as a text', REPAIRS, { n: '51' }, 51],
+    ['a text beyond exact integers', REPAIRS, { n: '9007199254740993' }, 'unexpected'],
+    ['a number beyond exact integers', REPAIRS, { n: 2 ** 53 }, 'unexpected'],
+    ['a missing count', REPAIRS, {}, 'unexpected'],
+    ['a null count', REPAIRS, { n: null }, 'unexpected'],
+    ['an empty text', REPAIRS, { n: '' }, 'unexpected'],
+    ['a negative count', REPAIRS, { n: -1 }, 'unexpected'],
+    ['a count that is not whole', REPAIRS, { n: 1.5 }, 'unexpected'],
+    ['a sum written as a text', PARTS, { n: 3, c: '2', s: '12.5' }, 12.5],
+    ['a negative sum', PARTS, { n: 3, c: 2, s: -4 }, -4],
+    ['a sum that is not a number', PARTS, { n: 3, c: 2, s: 'NaN' }, 'unexpected'],
+    ['NaN', PARTS, { n: 3, c: 2, s: Number.NaN }, 'unexpected'],
+    ['an infinite sum', PARTS, { n: 3, c: 2, s: Number.POSITIVE_INFINITY }, 'unexpected'],
+    ['a sum beyond exact integers', PARTS, { n: 3, c: 2, s: 1e300 }, 'unexpected'],
+    ['a sum of nothing given as 0', PARTS, { n: 3, c: 0, s: 0 }, null],
+    ['a sum without values', PARTS, { n: 3, c: 0, s: 7 }, 'unexpected'],
+    ['values without a sum', PARTS, { n: 3, c: 2, s: null }, 'unexpected'],
+    ['more values than rows', PARTS, { n: 3, c: 4, s: 7 }, 'unexpected'],
+    ['values without a percentile', WAIT_P90, { n: 3, c: 2, p: null }, 'unexpected'],
+  ])('%s', (_, indicator, row, expected) => {
+    const run = () => resultOf(indicator, alone, { tables: total(row) }).total;
+    if (expected === 'unexpected') expect(errorOf(run)).toBe('unexpected');
+    else expect(run()).toBe(expected);
+  });
+  test('a total has exactly one row, and every query has its answer', () => {
+    expect(errorOf(() => resultOf(REPAIRS, alone, { tables: [[]] }))).toBe('unexpected');
+    expect(errorOf(() => resultOf(REPAIRS, alone, { tables: [[{ n: 1 }, { n: 1 }]] }))).toBe('unexpected');
+    expect(errorOf(() => resultOf(REPAIRS, alone, { tables: [] }))).toBe('unexpected');
+  });
+  const zoneRow = (zone_code: unknown, n = 5, zone_name: unknown = 'A') => ({ zone_code, zone_name, n });
+  test.each<[string, Record<string, unknown>[]]>([
+    ['the same group twice', [zoneRow('A'), zoneRow('A')]],
+    ['a missing key', [{ zone_name: 'A', n: 5 }]],
+    ['a missing label', [{ zone_code: 'A', n: 5 }]],
+    ['a key that is an object', [zoneRow({})]],
+    // Two codes would become one.
+    ['a code beyond exact integers', [zoneRow(2 ** 53)]],
+    ['a code named like the others', [zoneRow('__others__')]],
+    ['a code named like the missing one', [zoneRow('__none__')]],
+  ])('%s is refused', (_, table) => {
+    expect(errorOf(() => resultOf(REPAIRS, byZone(4), { tables: [table as Table] }))).toBe('unexpected');
+  });
+  test('a code named like a property of every object is an ordinary code', () => {
+    const table = [zoneRow('constructor', 3), zoneRow('__proto__', 2)] as Table;
+    expect(
+      resultOf(REPAIRS, byZone(4), { tables: [table] }).points.map(({ key, value }) => [key, value]),
+    ).toEqual([
+      ['constructor', 3],
+      ['__proto__', 2],
+    ]);
+  });
+  test.each<[string, unknown]>([
+    ['a day outside the period', Date.UTC(2023, 11, 31)],
+    ['no day', null],
+    ['a text that is not a day', 'yesterday'],
+    ['a day that does not exist', '2024-02-31'],
+    ['a moment that does not exist', 9e15],
+    ['a moment that is not whole', 1.5],
+  ])('%s is refused', (_, repaired_on) => {
+    const tables = planOf(REPAIRS, byTime('month')).queries.map((_, index) =>
+      index === 0 ? ([{ repaired_on, n: 1 }] as Table) : [],
+    );
+    expect(errorOf(() => resultOf(REPAIRS, byTime('month'), { tables }))).toBe('unexpected');
+  });
+  test('the same day in two slices is refused, not counted twice', () => {
+    const day = [{ repaired_on: Date.UTC(2024, 0, 5), n: 1 }];
+    const tables = planOf(REPAIRS, byTime('month')).queries.map((_, index) => (index < 2 ? day : []));
+    expect(errorOf(() => resultOf(REPAIRS, byTime('month'), { tables }))).toBe('unexpected');
+  });
+  test('a field named like a statistic cannot be told from it', () => {
+    const named = { ...layer, fields: new Map(layer.fields).set('N', 'esriFieldTypeInteger') };
+    const dimensions = [{ id: 'zone', name: 'Zone', field: 'N' }];
+    const tables = [[{ N: 7, n: 7 }]];
+    expect(errorOf(() => resultOf({ ...REPAIRS, dimensions }, byZone(4), { layer: named, tables }))).toBe(
+      'unexpected',
+    );
+  });
+  test('more periods than a result can hold are refused', () => {
+    const request = byTime('month', { period: { kind: 'between', from: '1900-01-01', to: '2025-12-31' } });
+    const wide = { ...layer, maxRecordCount: 2000 };
+    expect(errorOf(() => resultOf(REPAIRS, request, { layer: wide }))).toBe('refused: too-many-rows');
+  });
+  test('a rate too large for a number is refused', () => {
+    const rate: Indicator = {
+      ...FAILURE_RATE,
+      measure: {
+        kind: 'rate',
+        numerator: { kind: 'count' },
+        denominator: { kind: 'sum', field: 'wait_min' },
+        per: 100,
+      },
+    };
+    const tables = [[{ n: 5 }], [{ n: 5, c: 5, s: 5e-324 }]];
+    expect(errorOf(() => resultOf(rate, alone, { tables }))).toBe('unexpected');
+  });
+});
+
+describe('comparison', () => {
+  const compared = (from: string, to: string) =>
+    byTime('month', { compare: 'previous-period', period: { kind: 'between', from, to } });
+  test('periods are paired by rank', () => {
+    const result = resultOf(REPAIRS, compared('2024-04-01', '2024-06-30'));
+    expect(result.points).toEqual([
+      { key: '2024-04', label: '2024-04', value: 13, previous: 26 },
+      { key: '2024-05', label: '2024-05', value: 14, previous: 22 },
+      { key: '2024-06', label: '2024-06', value: 22, previous: 14 },
+    ]);
+    expect([result.total, result.previousTotal, result.compare]).toEqual([49, 62, 'previous-period']);
+  });
+  test('a period without a counterpart has no previous value', () => {
+    // 1 February to 1 March: 30 days, that began in January, before them.
+    const plan = planOf(REPAIRS, compared('2024-01-31', '2024-03-01'));
+    expect(plan.previous).toEqual({ from: '2023-12-31', to: '2024-01-30' });
+    const shorter = { ...plan, previous: { from: '2024-01-01', to: '2024-01-30' } };
+    const result = compute({
+      indicator: REPAIRS,
+      request: compared('2024-01-31', '2024-03-01'),
+      plan: shorter,
+      tables: plan.queries.map(() => []),
+      updatedAt: null,
+      queriedAt: '2026-01-15T10:00:00.000Z',
+    });
+    expect(result.points.map(({ previous }) => previous)).toEqual([0, null, null]);
+  });
+  test('a group that only existed before is shown, and counts among the others', () => {
+    const year = (value: number) => () => ({ repaired_on: Date.UTC(value, 5, 1) });
+    const rows = [...make('A', 3), ...make('A', 2, year(2023)), ...make('Gone', 7, year(2023))];
+    const request = (limit: number) => byZone(limit, { compare: 'previous-year' });
+    expect(resultOf(REPAIRS, request(4), { rows }).points).toEqual([
+      { key: 'A', label: 'A', value: 3, previous: 2 },
+      { key: 'Gone', label: 'Gone', value: 0, previous: 7 },
+    ]);
+    const more = [...rows, ...make('B', 1)];
+    expect(resultOf(REPAIRS, request(2), { rows: more }).points).toEqual([
+      { key: 'A', label: 'A', value: 3, previous: 2 },
+      { key: '__others__', label: 'Autres', value: 1, previous: 7 },
+    ]);
+    expect(resultOf(PARTS, request(4), { rows }).points[1]).toMatchObject({ value: null, previous: 7 });
+  });
+});
+
+describe('disclosure', () => {
+  const shown = (result: DataResult) =>
+    result.points.map(({ key, value, masked }) => [key, masked ? 'masked' : value]);
+  test('the corpus: the smallest group and the next one', () => {
+    const result = resultOf(strict(REPAIRS), byZone(7));
+    expect(shown(result)).toEqual([
+      ['Z04', 51],
+      ['Z02', 45],
+      ['Z05', 37],
+      ['Z06', 37],
+      ['Z03', 35],
+      ['Z01', 'masked'],
+      ['__none__', 'masked'],
+    ]);
+    expect([result.total, result.totalMasked]).toEqual([240, undefined]);
+  });
+  test('two small groups hide each other, at the end in the order of their keys', () => {
+    const rows = [...make('D', 51), ...make('B', 6), ...make('A', 8), ...make('C', 29)];
+    const result = resultOf(strict(REPAIRS), byZone(7), { rows });
+    expect(shown(result)).toEqual([
+      ['D', 51],
+      ['C', 29],
+      ['A', 'masked'],
+      ['B', 'masked'],
+    ]);
+    expect(result.total).toBe(94);
+  });
+  test('a small total', () => {
+    expect(resultOf(strict(REPAIRS), alone, { rows: make('A', 6) })).toMatchObject({
+      total: null,
+      totalMasked: true,
+    });
+  });
+  test.each([WAIT_TIME, { ...PARTS, measure: { kind: 'sum', field: 'wait_min' } } as Indicator])(
+    'fifty rows with a single value would give it away: $name',
+    (indicator) => {
+      const rows = [...make('A', 50, (rank) => (rank ? { wait_min: null } : {})), ...make('B', 60)];
+      expect(shown(resultOf(strict(indicator), byZone(4), { rows }))).toEqual([
+        ['A', 'masked'],
+        ['B', 'masked'],
+      ]);
+    },
+  );
+  test('small groups go to the others, with the next ones until these can be shown', () => {
+    const rows = [...make('A', 40), ...make('B', 30), ...make('C', 2), ...make('D', 2)];
+    // Masking B and the others, 34 together, would tell that C and D are smaller than B.
+    expect(shown(resultOf(strict(REPAIRS), byZone(3), { rows }))).toEqual([
+      ['A', 40],
+      ['__others__', 34],
+    ]);
+  });
+  test('groups that cannot be shown even together are all masked, without the others', () => {
+    const rows = [...make('A', 3), ...make('B', 2), ...make('C', 1)];
+    const result = resultOf(strict(REPAIRS), byZone(2), { rows });
+    expect(shown(result)).toEqual([
+      ['A', 'masked'],
+      ['B', 'masked'],
+    ]);
+    expect(result.totalMasked).toBe(true);
+  });
+  test('a rate is judged on both of its counts', () => {
+    const failed = (count: number) => (rank: number) => ({ outcome: rank < count ? 'failed' : 'fixed' });
+    const rate = (count: number) =>
+      resultOf(strict(FAILURE_RATE), alone, { rows: make('A', 60, failed(count)) });
+    expect(rate(3)).toMatchObject({ total: null, totalMasked: true });
+    expect([rate(0).total, rate(0).totalMasked]).toEqual([0, undefined]);
+    expect(rate(15).total).toBe(25);
+    // A small denominator hides a rate of zero.
+    expect(resultOf(strict(FAILURE_RATE), alone, { rows: make('A', 6) }).total).toBe(null);
+  });
+  const year = (value: number) => () => ({ repaired_on: Date.UTC(value, 5, 1) });
+  const versus = byZone(4, { compare: 'previous-year' });
+  test('each series is judged on its own', () => {
+    const rows = [
+      ...make('A', 40),
+      ...make('B', 30),
+      ...make('C', 20),
+      ...make('A', 5, year(2023)),
+      ...make('B', 33, year(2023)),
+      ...make('C', 44, year(2023)),
+    ];
+    const result = resultOf(strict(REPAIRS), versus, { rows });
+    expect(result.points).toEqual([
+      { key: 'A', label: 'A', value: 40, previous: null },
+      { key: 'B', label: 'B', value: 30, previous: null },
+      { key: 'C', label: 'C', value: 20, previous: 44 },
+    ]);
+    expect(result.previousTotal).toBe(82);
+  });
+  test('a masked point loses its comparison', () => {
+    const rows = [
+      ...make('A', 40),
+      ...make('B', 4),
+      ...make('A', 50, year(2023)),
+      ...make('B', 60, year(2023)),
+    ];
+    expect(resultOf(strict(REPAIRS), versus, { rows }).points).toEqual([
+      { key: 'A', label: 'A', value: null, previous: null, masked: true },
+      { key: 'B', label: 'B', value: null, previous: null, masked: true },
+    ]);
+  });
+  test('a small previous total is null', () => {
+    const rows = [...make('A', 40), ...make('A', 4, year(2023))];
+    const request = { ...alone, compare: 'previous-year' } as const;
+    const result = resultOf(strict(REPAIRS), request, { rows });
+    expect([result.total, result.previousTotal, result.totalMasked]).toEqual([40, null, undefined]);
+  });
+  test('without a threshold nothing is masked', () => {
+    expect(resultOf(REPAIRS, alone, { rows: make('A', 1) }).total).toBe(1);
+  });
+});
+
+/**
+ * Every table of small counts, grouped by what a reader sees. The reader knows the rule, every zone, and that a
+ * zone may be missing: a small count is given away if all the tables that look the same agree on it.
+ */
+describe('no small count can be deduced', () => {
+  const ZONES = ['A', 'B', 'C', 'D'];
+  const planned = (series: PlannedQuery['series'], term: PlannedQuery['term']): PlannedQuery => ({
+    series,
+    term,
+    measure: { kind: 'count' },
+    bucket: null,
+    shape: 'groups',
+    groupFields: [{ field: 'zone_code', role: 'dimension' }],
+    params: {},
+  });
+  const period = { from: '2024-01-01', to: '2024-12-31' };
+  const count = [planned('current', 'value')];
+  const versus = [...count, planned('previous', 'value')];
+  const rate = [planned('current', 'numerator'), planned('current', 'denominator')];
+  const rates = [...rate, planned('previous', 'numerator'), planned('previous', 'denominator')];
+  test.each([
+    { name: 'counts', queries: count, threshold: 3, zones: 4, most: 7, limits: [2, 3, 4] },
+    { name: 'counts', queries: count, threshold: 4, zones: 4, most: 7, limits: [2, 3, 4] },
+    { name: 'counts', queries: count, threshold: 5, zones: 4, most: 8, limits: [2, 3, 4] },
+    { name: 'comparison', queries: versus, threshold: 3, zones: 3, most: 4, limits: [2, 3] },
+    { name: 'comparison', queries: versus, threshold: 4, zones: 3, most: 4, limits: [2, 3] },
+    { name: 'rate', queries: rate, threshold: 3, zones: 3, most: 5, limits: [2, 3] },
+    { name: 'rate', queries: rate, threshold: 4, zones: 3, most: 5, limits: [2, 3] },
+    { name: 'rate', queries: rate, threshold: 3, zones: 4, most: 3, limits: [3] },
+    { name: 'comparison of rates', queries: rates, threshold: 3, zones: 2, most: 4, limits: [2] },
+  ])('$name, threshold $threshold, $zones zones', ({ queries, threshold, zones, most, limits }) => {
+    const isRate = queries.some(({ term }) => term === 'numerator');
+    const compare = queries.some(({ series }) => series === 'previous') ? 'previous-year' : 'none';
+    // What one zone can hold: one count for each query, a numerator never being above its denominator.
+    let cells: number[][] = [[]];
+    for (const { term } of queries)
+      cells = cells
+        .flatMap((cell) => Array.from({ length: most + 1 }, (_, value) => [...cell, value]))
+        .filter((cell) => term !== 'denominator' || (cell.at(-2) as number) <= (cell.at(-1) as number));
+    for (const limit of limits) {
+      const seen = new Map<string, Set<number>[]>();
+      for (let n = 0; n < cells.length ** zones; n++) {
+        const table = Array.from(
+          { length: zones },
+          (_, zone) => cells[Math.floor(n / cells.length ** zone) % cells.length] as number[],
+        );
+        const { points, total, previousTotal } = compute({
+          indicator: strict(isRate ? FAILURE_RATE : REPAIRS, threshold),
+          request: byZone(limit, { compare }),
+          plan: {
+            kind: 'queries',
+            period,
+            previous: compare === 'none' ? null : period,
+            layerTimeZone: 'UTC',
+            queries,
+          },
+          tables: queries.map((_, index) =>
+            table.flatMap((cell, zone) =>
+              cell[index] ? [{ zone_code: ZONES[zone] as string, n: cell[index] }] : [],
+            ),
+          ),
+          updatedAt: null,
+          queriedAt: '',
+        });
+        const view = JSON.stringify([points, total, previousTotal]);
+        const possible = seen.get(view) ?? table.flatMap((cell) => cell.map(() => new Set<number>()));
+        for (const [index, value] of table.flat().entries()) possible[index]?.add(value);
+        seen.set(view, possible);
+      }
+      const given = [...seen].filter(([, possible]) =>
+        possible.some((set) => set.size === 1 && [...set].some((value) => value > 0 && value < threshold)),
+      );
+      expect(given.map(([view]) => view)).toEqual([]);
+    }
+  });
+});
+
+// The planned queries are answered by the synthetic layer; the expected figures come straight from the rows.
+describe('against an independent computation', () => {
+  type Simple = Exclude<Indicator['measure'], { kind: 'rate' }>;
+  const generator = (seed: number) => {
+    let state = seed;
+    return (limit: number) => {
+      state = (state * 48271) % 2147483647;
+      return state % limit;
+    };
+  };
+  const pick = <T>(random: (limit: number) => number, items: readonly T[]) =>
+    items[random(items.length)] as T;
+
+  function naive(measure: Indicator['measure'], rows: LayerRow[]): number | null {
+    if (measure.kind === 'rate') {
+      const [top, bottom] = [naive(measure.numerator, rows), naive(measure.denominator, rows)];
+      return top === null || !bottom ? null : (top / bottom) * measure.per;
+    }
+    const kept = measure.where ? rows.filter((row) => row.outcome === 'failed') : rows;
+    if (measure.kind === 'count') return kept.length;
+    const found = kept.map((row) => row[measure.field]).filter((value) => value !== null);
+    if (measure.kind === 'distinct') return new Set(found).size;
+    if (found.length === 0) return null;
+    const numbers = (found as number[]).toSorted((a, b) => a - b);
+    const sum = numbers.reduce((a, b) => a + b);
+    if (measure.kind === 'sum') return sum;
+    if (measure.kind === 'mean') return sum / numbers.length;
+    const rank = measure.percentile * (numbers.length - 1);
+    const below = numbers[Math.floor(rank)] as number;
+    return below + ((numbers[Math.ceil(rank)] as number) - below) * (rank % 1);
+  }
+  const simple = (random: (limit: number) => number): Simple => {
+    const where = random(3) === 0 ? { where: "outcome = 'failed'" } : {};
+    return pick<Simple>(random, [
+      { kind: 'count', ...where },
+      { kind: 'sum', field: 'parts', ...where },
+      { kind: 'mean', field: 'wait_min', ...where },
+      { kind: 'distinct', field: 'parts', ...where },
+      { kind: 'percentile', field: 'wait_min', percentile: pick(random, [0.1, 0.5, 0.9]), ...where },
+    ]);
+  };
+  const near = (value: number | null | undefined) => (value == null ? value : expect.closeTo(value, 6));
+
+  test.each(Array.from({ length: 400 }, (_, index) => index + 1))('seed %i', (seed) => {
+    const random = generator(seed * 7919);
+    for (let i = 0; i < 5; i++) random(2);
+    const layerZone = pick(random, ['UTC', 'Europe/Berlin', 'America/New_York', 'Asia/Tokyo', '+01:00']);
+    const precision = pick(random, ['day', 'instant'] as const);
+    const zone = precision === 'day' ? layerZone : scope.timeZone;
+    // Around both clock changes of 2023 and 2024, in Europe and in America.
+    const [from, to] = pick(random, [
+      ['2024-03-01', '2024-04-30'],
+      ['2024-10-01', '2024-11-30'],
+      ['2024-03-08', '2024-04-02'],
+      ['2024-02-01', '2024-02-29'],
+    ] as const);
+    const rows = Array.from({ length: random(60) }, (_, index): LayerRow => {
+      const day = Temporal.PlainDate.from(from)
+        .add({ days: random(100) - 30 })
+        .subtract({ years: random(2) });
+      const midnight = day.toZonedDateTime(zone);
+      const moment = precision === 'day' ? midnight : midnight.add({ minutes: random(1440) });
+      const code = pick(random, ['A', 'B', 'B', 'C', 'D', null]);
+      return {
+        OBJECTID: index + 1,
+        zone_code: code,
+        zone_name: code && pick(random, [`${code} one`, `${code} two`]),
+        outcome: pick(random, ['fixed', 'failed']),
+        parts: pick(random, [null, 0, 0, 1, 2, -3]),
+        wait_min: pick(random, [null, 0, 0.25, 7.5, 7.5, 21.75]),
+        repaired_on: moment.epochMilliseconds,
+      };
+    });
+    const measure: Indicator['measure'] =
+      random(4) === 0
+        ? { kind: 'rate', numerator: simple(random), denominator: simple(random), per: 100 }
+        : simple(random);
+    const indicator: Indicator = { ...REPAIRS, measure, date: { field: 'repaired_on', precision } };
+    const compare = pick(random, ['none', 'previous-period', 'previous-year'] as const);
+    const limit = 2 + random(5);
+    const request = pick(random, [
+      ask({ kind: 'none' }, { compare }),
+      byZone(limit, { compare }),
+      byTime(pick(random, ['month', 'quarter'] as const), { compare }),
+    ]);
+    const capabilities: LayerCapabilities = {
+      ...layer,
+      ...pick(random, [{}, { percentiles: false }, { statistics: false, percentiles: false }]),
+      maxRecordCount: 20,
+      timeZones: new Map([['repaired_on', layerZone]]),
+    };
+    const options = {
+      rows,
+      layer: capabilities,
+      scope: { ...scope, period: { kind: 'between', from, to } as const },
+    };
+
+    const plan = planOf(indicator, request, options);
+    const dayOf = (row: LayerRow) =>
+      Temporal.Instant.fromEpochMilliseconds(row.repaired_on as number)
+        .toZonedDateTimeISO(zone)
+        .toPlainDate()
+        .toString();
+    const within = (range: { from: string; to: string } | null) =>
+      range ? rows.filter((row) => dayOf(row) >= range.from && dayOf(row) <= range.to) : [];
+    const [now, before] = [within(plan.period), within(plan.previous)];
+    const both = compare !== 'none';
+    const point = (key: string, current: LayerRow[], previous: LayerRow[] | null) => ({
+      key,
+      value: near(naive(measure, current)),
+      ...(both ? { previous: previous && near(naive(measure, previous)) } : {}),
+    });
+
+    let run: () => DataResult = () => resultOf(indicator, request, options);
+    const { groupBy } = request;
+    let expected: object[] = [];
+    if (groupBy.kind === 'time') {
+      const keyOf = (day: string) =>
+        groupBy.unit === 'month'
+          ? day.slice(0, 7)
+          : `${day.slice(0, 4)}-Q${Math.ceil(Number(day.slice(5, 7)) / 3)}`;
+      const keysOf = (range: { from: string; to: string } | null) => {
+        const keys = new Set<string>();
+        for (let day = range?.from ?? '9'; range && day <= range.to; ) {
+          keys.add(keyOf(day));
+          day = Temporal.PlainDate.from(day).add({ days: 1 }).toString();
+        }
+        return [...keys];
+      };
+      const old = keysOf(plan.previous);
+      const of = (list: LayerRow[], key: string) => list.filter((row) => keyOf(dayOf(row)) === key);
+      expected = keysOf(plan.period).map((key, rank) =>
+        point(key, of(now, key), old[rank] === undefined ? null : of(before, old[rank])),
+      );
+    } else if (groupBy.kind === 'dimension') {
+      // The rank follows the rows that the measure keeps: those of the denominator for a rate.
+      const last = measure.kind === 'rate' ? measure.denominator : measure;
+      const kept = (list: LayerRow[]) =>
+        last.where ? list.filter((row) => row.outcome === 'failed').length : list.length;
+      const every = measure.kind === 'rate' ? [measure.numerator, measure.denominator] : [measure];
+      const seen = [...now, ...before].filter((row) =>
+        every.some(({ where }) => !where || row.outcome === 'failed'),
+      );
+      const of = (list: LayerRow[], codes: unknown[]) => list.filter((row) => codes.includes(row.zone_code));
+      const name = (code: unknown) => (code === null ? '__none__' : String(code));
+      const codes = [...new Set(seen.map((row) => row.zone_code))].sort(
+        (a, b) => kept(of(now, [b])) - kept(of(now, [a])) || (name(a) < name(b) ? -1 : 1),
+      );
+      const top = codes.length > limit ? codes.slice(0, limit - 1) : codes;
+      const rest = codes.slice(top.length);
+      expected = top.map((code) => point(name(code), of(now, [code]), of(before, [code])));
+      if (rest.length > 0) {
+        expected.push(point('__others__', of(now, rest), of(before, rest)));
+        if (every.some(({ kind }) => kind === 'percentile')) {
+          // Two labels of one code, given by the layer, are refused first.
+          expect(errorOf(run)).toMatch(
+            capabilities.percentiles ? /^(refused: others-not-computable|unexpected)$/ : /^refused: others/,
+          );
+          return;
+        }
+      }
+      // Two labels of one code: the percentile of the layer cannot be merged. The rows give it.
+      const merged = every.some(({ kind }) => kind === 'percentile') && capabilities.percentiles;
+      if (merged && errorOf(run) === 'unexpected') {
+        const exact = { ...options, layer: { ...capabilities, percentiles: false } };
+        run = () => resultOf(indicator, request, exact);
+      }
+    }
+    const result = run();
+    expect(result.points.map(({ label: _, ...rest }) => rest)).toEqual(expected);
+    expect(result.total).toEqual(near(naive(measure, now)));
+    expect(result.previousTotal).toEqual(both ? near(naive(measure, before)) : undefined);
+  });
+});

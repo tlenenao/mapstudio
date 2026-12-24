@@ -4,6 +4,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "@esri/arcgis-rest-request": "5.1.0",
     "@mapstudio/core": "workspace:*"
   }
 }
