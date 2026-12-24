@@ -36,6 +36,8 @@ let history = createHistory(newDefinition('page'));
 let frozen: readonly FrozenParagraph[] = [];
 let editing = false;
 let zoom = 1;
+let refuses = false;
+const said: string[] = [];
 const changes: Change[] = [];
 
 function block() {
@@ -90,14 +92,17 @@ function App(): ReactNode {
                   role={role}
                   theme={DEFAULT_THEME}
                   body={BODY}
-                  onChange={(next) =>
+                  onChange={(next) => {
+                    if (refuses) return false;
                     apply(
                       commit(history, { ...info(), label: 'écrire', mergeKey: 'text' }, (draft) => {
                         const [target] = pageOf(draft).blocks;
                         if (target?.type === 'text') writeText(target.text, next);
                       }),
-                    )
-                  }
+                    );
+                    return true;
+                  }}
+                  announce={(message) => said.push(message)}
                   onUndo={() => apply(undo(history, info()))}
                   onRedo={() => apply(redo(history, info()))}
                   onClose={close}
@@ -126,6 +131,10 @@ addEventListener('keydown', ({ key, target, defaultPrevented }) => {
 
 const kit = {
   reached,
+  said,
+  refuse(value: boolean) {
+    refuses = value;
+  },
   changes,
   async start(text: RichText, role: TextRole = 'body', scale = 1) {
     const definition = newDefinition('page');
@@ -164,7 +173,7 @@ const kit = {
         range.setStart(node, i);
         range.setEnd(node, i + 1);
         const { x, y, height } = range.getBoundingClientRect();
-        const mm = (px: number) => (px * 25.4) / 96;
+        const mm = (px: number) => (px * 25.4) / 96 / zoom;
         letters.push({ letter, x: mm(x - from.x), y: mm(y - from.y), height: mm(height) });
       }
     }

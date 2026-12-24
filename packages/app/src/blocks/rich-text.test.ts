@@ -15,6 +15,7 @@ import {
 import { Editor, getSchema, type JSONContent } from '@tiptap/core';
 import { Slice } from '@tiptap/pm/model';
 import { describe, expect, test } from 'vitest';
+import { texts } from '../texts.ts';
 import { fits, fromDocument, toDocument, writeText } from './rich-text.ts';
 import { cleanPaste, extensions, toggleKind } from './TextEditor.tsx';
 
@@ -171,7 +172,8 @@ describe('content from outside', () => {
     expect(fits(many)).toBe(false);
     const runs = (count: number) =>
       doc(p(...Array.from({ length: count }, (_, i) => t('a', ...(i % 2 ? ['bold'] : [])))));
-    expect(fromDocument(runs(201))[0]?.runs).toHaveLength(200);
+    // Too many changes of marks: the marks go, never the words.
+    expect(fromDocument(runs(201))[0]?.runs).toEqual([{ text: 'a'.repeat(201) }]);
     expect(fits(runs(201))).toBe(false);
     expect(fits(runs(200))).toBe(true);
   });
@@ -327,9 +329,12 @@ describe('in the editor', () => {
   });
 
   const paste = (editor: Editor, ...content: unknown[]) => {
+    const said: string[] = [];
     const { schema } = editor.state;
     const slice = Slice.maxOpen(schema.nodeFromJSON(doc(...content)).content);
-    editor.view.dispatch(editor.state.tr.replaceSelection(cleanPaste(slice, editor.state)));
+    const cleaned = cleanPaste(slice, editor.state, (message) => said.push(message));
+    editor.view.dispatch(editor.state.tr.replaceSelection(cleaned));
+    return said;
   };
   test('pastes the text, its marks and nothing else, aligned as where it lands', () => {
     const editor = edit([paragraph([{ text: 'ab' }], { kind: 'bullet', align: 'center' })]);
@@ -351,11 +356,28 @@ describe('in the editor', () => {
     const long = Array.from({ length: 150 }, (_, i) => p(t(`${i}`)));
     const editor = edit([paragraph([{ text: 'x' }]), paragraph([{ text: 'y' }])]);
     editor.commands.setTextSelection(2);
-    paste(editor, ...long);
+    expect(paste(editor, ...long)).toEqual([texts.textEditor.cut]);
     expect(textOf(editor)).toHaveLength(100);
     expect(textOf(editor).at(-1)?.runs).toEqual([{ text: 'y' }]);
     editor.commands.selectAll();
     paste(editor, ...long);
     expect(textOf(editor)).toHaveLength(100);
+  });
+  test('keeps the words of a paste that has too many marks, and says so', () => {
+    const mixed = (count: number) =>
+      p(...Array.from({ length: count }, (_, i) => t('a', ...(i % 2 ? ['bold'] : []))));
+    const wordsOf = (editor: Editor) =>
+      textOf(editor).map(({ runs }) => runs.map(({ text }) => text).join(''));
+    const editor = edit([paragraph([{ text: 'xy' }])]);
+    editor.commands.setTextSelection(2);
+    expect(paste(editor, mixed(250))).toEqual([texts.textEditor.plain]);
+    expect(wordsOf(editor)).toEqual([`x${'a'.repeat(250)}y`]);
+    // Each is short enough, but not both in one paragraph.
+    const full = edit(fromDocument(doc(mixed(150))));
+    full.commands.setTextSelection(76);
+    expect(paste(full, mixed(100))).toEqual([texts.textEditor.plain]);
+    expect(wordsOf(full)).toEqual(['a'.repeat(250)]);
+    expect(fits(full.getJSON())).toBe(true);
+    expect(paste(edit([paragraph([])]), p(t('a', 'bold')))).toEqual([]);
   });
 });

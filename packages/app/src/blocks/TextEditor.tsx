@@ -1,13 +1,20 @@
 import { type PageTheme, type RichText, styleOf, type TextRole } from '@mapstudio/core';
 import { Toolbar } from '@mapstudio/ui';
-import { type AnyExtension, type Editor, Extension } from '@tiptap/core';
+import { type Editor, Extension } from '@tiptap/core';
+import { Bold } from '@tiptap/extension-bold';
+import { Document } from '@tiptap/extension-document';
+import { HardBreak } from '@tiptap/extension-hard-break';
+import { Heading } from '@tiptap/extension-heading';
+import { Italic } from '@tiptap/extension-italic';
+import { BulletList, ListItem } from '@tiptap/extension-list';
+import { Paragraph } from '@tiptap/extension-paragraph';
 import { Subscript } from '@tiptap/extension-subscript';
 import { Superscript } from '@tiptap/extension-superscript';
+import { Text } from '@tiptap/extension-text';
 import { TextAlign } from '@tiptap/extension-text-align';
 import { DOMParser, type Node, Slice } from '@tiptap/pm/model';
 import { type EditorState, Plugin, TextSelection } from '@tiptap/pm/state';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
-import { StarterKit } from '@tiptap/starter-kit';
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -45,22 +52,6 @@ export function cleanPaste(slice: Slice, { selection, schema, tr }: EditorState)
   return Slice.maxOpen(schema.nodeFromJSON(toDocument(text)).content);
 }
 
-const own: Record<string, (extension: AnyExtension) => AnyExtension> = {
-  // One level and one paragraph per item, as in the schema. Without Tab: Shift+Tab must reach the toolbar.
-  listItem: (extension) => extension.extend({ content: 'paragraph', addKeyboardShortcuts: () => ({}) }),
-  // The feed as it was written.
-  hardBreak: (extension) =>
-    extension.extend({ addAttributes: () => ({ text: { default: '\n', rendered: false } }) }),
-  // Their shortcuts: see `toggleKind`.
-  heading: (extension) => extension.extend({ addKeyboardShortcuts: () => ({}) }),
-  bulletList: (extension) => extension.extend({ addKeyboardShortcuts: () => ({}) }),
-};
-const Kit = StarterKit.extend({
-  addExtensions() {
-    return (this.parent?.() ?? []).map((extension) => own[extension.name]?.(extension) ?? extension);
-  },
-});
-
 // The security policy blocks the `style` attributes and the <style> elements of what is pasted, bold and italic with
 // them. Under another name they are only data; written again by the CSSOM, the usual rules read them.
 const inert = (html: string) =>
@@ -97,26 +88,18 @@ const Guard = Extension.create({
 const classed = (run: Parameters<typeof runClass>[0]) => ({ HTMLAttributes: { class: runClass(run) } });
 
 export const extensions = [
-  Kit.configure({
-    bold: classed({ text: '', bold: true }),
-    italic: classed({ text: '', italic: true }),
-    heading: { levels: [2] },
-    // The only history is that of the definition.
-    undoRedo: false,
-    // It would add a paragraph after a list.
-    trailingNode: false,
-    listKeymap: false,
-    blockquote: false,
-    code: false,
-    codeBlock: false,
-    dropcursor: false,
-    gapcursor: false,
-    horizontalRule: false,
-    link: false,
-    orderedList: false,
-    strike: false,
-    underline: false,
-  }),
+  Document,
+  Text,
+  Paragraph,
+  // Their shortcuts: see `toggleKind`.
+  Heading.extend({ addKeyboardShortcuts: () => ({}) }).configure({ levels: [2] }),
+  BulletList.extend({ addKeyboardShortcuts: () => ({}) }),
+  // One level and one paragraph per item, as in the schema. Without Tab: Shift+Tab must reach the toolbar.
+  ListItem.extend({ content: 'paragraph', addKeyboardShortcuts: () => ({}) }),
+  // The feed as it was written.
+  HardBreak.extend({ addAttributes: () => ({ text: { default: '\n', rendered: false } }) }),
+  Bold.configure(classed({ text: '', bold: true })),
+  Italic.configure(classed({ text: '', italic: true })),
   Superscript.extend({ excludes: 'superscript subscript' }).configure(
     classed({ text: '', position: 'super' }),
   ),

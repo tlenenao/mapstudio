@@ -127,11 +127,10 @@ function expectSame(frozen: Letters, typed: Letters) {
     Math.max(...frozen.map((letter, i) => Math.abs(letter[key] - (typed[i]?.[key] ?? Number.NaN))));
   const gaps = { x: gap('x'), y: gap('y'), height: gap('height') };
   console.log(`largest gaps in mm: ${JSON.stringify(gaps)}`);
-  // The threshold of ADR-32. The browser rounds the height of a font to a pixel, the frozen text does not.
-  expect(Math.max(...Object.values(gaps))).toBeLessThanOrEqual(0.5);
+  expect(Math.max(...Object.values(gaps))).toBeLessThanOrEqual(0.3);
 }
-for (const role of ['title', 'subtitle', 'body', 'sources'] as const) {
-  test(`the text being typed looks like the frozen text: ${role}`, async ({ page }) => {
+const looks = (role: TextRole, zoom: number, name: string) =>
+  test(`the text being typed looks like the frozen text: ${role}, ${name}`, async ({ page }) => {
     // Short words: the editor does not hyphenate.
     const long = 'La rue du port va de la mer au bois et de là au pré, où les oies ont un abri sûr.';
     await start(
@@ -156,12 +155,21 @@ for (const role of ['title', 'subtitle', 'body', 'sources'] as const) {
         one('Fin', { kind: 'heading', align: 'right' }),
       ],
       role,
+      zoom,
     );
     const frozen = await page.evaluate(() => kit.letters());
     await open(page);
     expectSame(frozen, await page.evaluate(() => kit.letters()));
   });
+for (const role of ['title', 'subtitle', 'body', 'sources'] as const) {
+  looks(role, 1, '100 %');
+  looks(role, 2, 'page at 200 %');
 }
+test.describe('on a screen at 200 %', () => {
+  // As the zoom of the browser: it rounds to half a pixel.
+  test.use({ deviceScaleFactor: 2 });
+  for (const role of ['title', 'subtitle', 'body', 'sources'] as const) looks(role, 1, 'screen at 200 %');
+});
 
 test('keeps every character typed as it is', async ({ page }) => {
   await start(page, []);
@@ -326,6 +334,138 @@ test('pastes what other applications write', async ({ page }) => {
   expect(await textOf(page)).toEqual([
     one('', { runs: [{ text: 'un', italic: true }, { text: ' deux <p style="x">' }] }),
   ]);
+});
+
+test('pastes a table without joining its numbers', async ({ page }) => {
+  await start(page, [one('')]);
+  await open(page);
+  const cells = ['12', '34', '56', '78'];
+  const tables = [
+    '<table><tr><td>12</td><td>34</td></tr><tr><td>56</td><td>78</td></tr></table>',
+    `<table>
+      <thead><tr> <th> 12 </th> <th> 34 </th> </tr></thead>
+      <tbody><tr>
+        <td> 56 </td>
+        <td>
+          78
+        </td>
+      </tr></tbody>
+    </table>`,
+    '<table><tr><td><p>12</p></td><td><p>34</p></td></tr><tr><td> <p>56</p> </td><td><div>78</div></td></tr></table>',
+  ];
+  for (const table of tables) {
+    await page.keyboard.press('Control+a');
+    await paste(page, { 'text/html': table });
+    expect(await textOf(page)).toEqual(cells.map((cell) => one(cell)));
+  }
+  await page.keyboard.press('Control+a');
+  await paste(page, {
+    'text/html':
+      '<table><caption>Total 2024</caption><tr><td style="font-weight:700">10<sup>3</sup></td><td></td><td>1<br>2</td></tr></table>',
+  });
+  expect((await textOf(page)).map(({ runs }) => runs)).toEqual([
+    [{ text: 'Total 2024' }],
+    [
+      { text: '10', bold: true },
+      { text: '3', bold: true, position: 'super' },
+    ],
+    [{ text: '1\n2' }],
+  ]);
+});
+
+test('pastes hostile or unusual tags at once', async ({ page }) => {
+  await start(page, [one('')]);
+  await open(page);
+  await paste(page, {
+    'text/html': `<p title="a > b" style="font-weight: 700">gras</p><p data-x='">' style='font-style: italic'>italique</p>`,
+  });
+  expect((await textOf(page)).map(({ runs }) => runs)).toEqual([
+    [{ text: 'gras', bold: true }],
+    [{ text: 'italique', italic: true }],
+  ]);
+  for (const piece of ['<a', '<a "', "<a '", '<a style', '<a style  ']) {
+    const time = await box(page).evaluate((target, html) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/html', html);
+      const from = performance.now();
+      target.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+      return performance.now() - from;
+    }, piece.repeat(100_000));
+    console.log(`paste of ${piece} x 100,000: ${Math.round(time)} ms`);
+    expect(time).toBeLessThan(1000);
+  }
+});
+
+test('shows the saved text again when a change is refused, and says so', async ({ page }) => {
+  await start(page, [one('un')]);
+  await open(page);
+  await page.keyboard.type(' deux');
+  await page.evaluate(() => kit.refuse(true));
+  await page.keyboard.type('x');
+  await expect(box(page)).toHaveText('un deux');
+  expect(await page.evaluate(() => kit.said)).toEqual([
+    'La modification n’a pas pu être enregistrée. Le texte précédent est rétabli.',
+  ]);
+  await page.evaluate(() => kit.refuse(false));
+  await page.keyboard.type(' trois');
+  expect(await textOf(page)).toEqual([one('un deux trois')]);
+});
+
+test('says when a paste is cut', async ({ page }) => {
+  await start(page, [one('')]);
+  await open(page);
+  await paste(page, { 'text/plain': Array.from({ length: 101 }, (_, i) => `${i}`).join('\n') });
+  expect(await textOf(page)).toHaveLength(100);
+  expect(await page.evaluate(() => kit.said)).toEqual([
+    'Le texte collé était trop long : la fin n’a pas été collée.',
+  ]);
+  // A line more is refused.
+  await page.keyboard.press('Enter');
+  expect(await textOf(page)).toHaveLength(100);
+  expect((await page.evaluate(() => kit.said)).at(-1)).toBe(
+    'Limite atteinte : 100 paragraphes, et 200 changements de mise en forme par paragraphe.',
+  );
+});
+
+test('refuses what is dropped', async ({ page }) => {
+  await start(page, [one('un')]);
+  await open(page);
+  const refused = await box(page).evaluate((target) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData('text/plain', 'deux');
+    const { x, y } = target.getBoundingClientRect();
+    return ['dragover', 'drop'].map((type) => {
+      const at = { clientX: x + 2, clientY: y + 2 };
+      const event = new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true, ...at });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+  });
+  expect(refused).toEqual([true, true]);
+  expect(await textOf(page)).toEqual([one('un')]);
+});
+
+test('TEMPORARY probe of the parsers', async ({ page, problems }) => {
+  await start(page, [one('un')]);
+  for (const kind of ['DOMParser', 'parseHTML', 'template'] as const) {
+    problems.length = 0;
+    const found = await page.evaluate(async (kind) => {
+      const html = '<style>p{color:red}</style><p style="font-weight:700">a</p>';
+      let root: ParentNode | undefined;
+      if (kind === 'DOMParser') root = new DOMParser().parseFromString(html, 'text/html');
+      else if (kind === 'parseHTML')
+        root = (Document as unknown as { parseHTML?: (html: string) => Document }).parseHTML?.(html);
+      else {
+        const template = document.createElement('template');
+        template.innerHTML = html;
+        root = template.content;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return root?.querySelector('p')?.outerHTML;
+    }, kind);
+    console.log(`probe ${kind}: ${found} ${JSON.stringify(problems)}`);
+  }
+  problems.length = 0;
 });
 
 test('is accessible while a text is edited', async ({ page }) => {
