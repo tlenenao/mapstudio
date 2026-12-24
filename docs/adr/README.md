@@ -1,0 +1,76 @@
+# Registre des décisions d'architecture
+
+Une décision ne se modifie jamais : elle est remplacée ou amendée par une nouvelle ADR qui la cite.
+Seule la ligne Statut de l'ancienne change alors, pour pointer vers la nouvelle. Une amendée reste valable pour le reste.
+
+Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en français, sections Statut, Contexte, Décision, Conséquences, et Écartées si des alternatives ont été étudiées. L'ajouter ici. Vocabulaire neutre : [ADR-63](0063-organisation-agnostic-repository.md).
+
+| N° | Titre | Statut |
+| --- | --- | --- |
+| 01 | [Front autonome, SDK cantonné à la carte](0001-standalone-front-end.md) | acceptée |
+| 02 | [Données lues par le navigateur, sans compte de service](0002-browser-side-data-access.md) | acceptée, amendée par [ADR-60](0060-delegated-token-jobs.md) pour les travaux longs |
+| 03 | [Grille automatique, placement libre en mode avancé](0003-automatic-grid-free-placement.md) | acceptée |
+| 04 | [Une page d'abord, plusieurs pages en phase 5](0004-single-page-first.md) | acceptée |
+| 05 | [Profil imprimeur PDF/X-4 dès la phase 1](0005-print-shop-profile.md) | acceptée, en écart avec la recommandation initiale (attendre un besoin confirmé) |
+| 06 | [Verrou d'édition et versions](0006-edit-lock-and-versions.md) | acceptée |
+| 07 | [Habillages fixes, habillages d'organisation et import de thème](0007-themes-and-theme-import.md) | acceptée, étend la recommandation initiale (trois habillages fixes) |
+| 08 | [Couleurs de la charte par défaut, libres en mode avancé](0008-brand-colors-by-default.md) | acceptée |
+| 09 | [Une seule bibliothèque de pictogrammes libre](0009-single-icon-library.md) | acceptée |
+| 10 | [Petites cartes schématiques en SVG](0010-schematic-svg-maps.md) | acceptée |
+| 11 | [Cartes incrustées par superposition PDF](0011-pdf-map-overlay.md) | acceptée, en écart avec la recommandation initiale (SVG par défaut, arbitré par une expérience) |
+| 12 | [État de l'éditeur avec Zustand et Immer](0012-editor-state.md) | acceptée |
+| 13 | [Accès à la base avec Kysely](0013-database-access.md) | acceptée |
+| 14 | [Texte riche avec TipTap](0014-rich-text-editor.md) | acceptée |
+| 15 | [Jeton en mémoire et sessionStorage](0015-token-storage.md) | acceptée |
+| 16 | [Origine dédiée derrière un proxy inverse](0016-dedicated-origin.md) | acceptée |
+| 17 | [Mesures de fluidité anonymes](0017-anonymous-performance-metrics.md) | acceptée |
+| 18 | [Actions du modèle contraintes par JSON Schema](0018-schema-constrained-model-output.md) | acceptée |
+| 19 | [Plan unique découpé en phases](0019-single-phased-plan.md) | acceptée, amendée par [ADR-67](0067-autonomous-execution.md) (plus d'arrêt en fin de phase) |
+| 20 | [Spikes jetables en phase 0](0020-disposable-spikes.md) | acceptée, amendée par [ADR-67](0067-autonomous-execution.md) (spike en échec) |
+| 21 | [Réponses enregistrées et contrôle nocturne anonyme](0021-recorded-portal-responses.md) | acceptée, amendée par [ADR-67](0067-autonomous-execution.md) (données versionnées, recette du Portal cible) |
+| 22 | [Revue humaine en fin de phase](0022-human-review-per-phase.md) | acceptée, amendée par [ADR-67](0067-autonomous-execution.md) (validation humaine regroupée à la fin) |
+| 23 | [Règles TDD et définition de « fini »](0023-tdd-and-definition-of-done.md) | acceptée, prise par défaut |
+| 24 | [Code interne, dépôt toujours propre](0024-internal-source-code.md) | acceptée, amendée par [ADR-62](0062-temporary-github-forge.md) ; en écart avec la recommandation initiale (publication sous licence libre après la mise en service) |
+| 25 | [Edge et Chrome récents uniquement](0025-supported-browsers.md) | acceptée |
+| 26 | [Polices libres par défaut](0026-open-default-fonts.md) | acceptée, prise par défaut |
+| 27 | [Un seul thème pilote](0027-single-pilot-theme.md) | acceptée |
+| 28 | [Moteur graphique SVG sur modules d3](0028-custom-svg-charts.md) | acceptée |
+| 29 | [PostgreSQL dans son propre conteneur](0029-dedicated-postgresql.md) | acceptée |
+| 30 | [Un service Node et un conteneur de rendu](0030-one-service-one-renderer.md) | acceptée, précisée par [ADR-39](0039-tokenless-gateway.md) |
+| 31 | [Front léger et budgets de poids](0031-lightweight-front-end.md) | acceptée |
+| 32 | [Coupures de ligne figées](0032-frozen-line-breaks.md) | acceptée |
+| 33 | [Assistant sur un serveur de modèle interne](0033-internal-model-server.md) | remplacée par [ADR-42](0042-pluggable-model-provider.md) |
+| 34 | [Mentions au choix de l'auteur](0034-publication-notices.md) | acceptée, en écart avec la recommandation initiale (mentions et licence imposées) |
+| 35 | [Accessibilité : conformité WCAG 2.1 AA complète](0035-accessibility-target.md) | acceptée |
+| 36 | [Protection des données et contrôle de l'assistant](0036-data-protection-and-ai-oversight.md) | acceptée, prise par défaut |
+| 37 | [Pas de relecture visuelle par le modèle](0037-no-visual-model-review.md) | acceptée, prise par défaut |
+| 38 | [Versions figées en phase 0](0038-pinned-versions.md) | acceptée, prise par défaut |
+| 39 | [Passerelle sans jeton dans le service](0039-tokenless-gateway.md) | acceptée, prise par défaut ; précise [ADR-30](0030-one-service-one-renderer.md) |
+| 40 | [Administration en un écran à onglets](0040-single-admin-screen.md) | acceptée, prise par défaut |
+| 41 | [Mesure fiable des budgets de fluidité](0041-reliable-performance-budgets.md) | acceptée, prise par défaut ; amendée par [ADR-62](0062-temporary-github-forge.md) tant que la CI est hébergée |
+| 42 | [Fournisseur de modèle interchangeable, simulé par défaut](0042-pluggable-model-provider.md) | acceptée, remplace [ADR-33](0033-internal-model-server.md) |
+| 43 | [Modèles de document créés par les auteurs](0043-author-document-templates.md) | acceptée |
+| 44 | [Fond, couches, rendu et étiquettes réglables](0044-map-customization.md) | acceptée |
+| 45 | [Pas de circuit de validation](0045-no-approval-workflow.md) | acceptée, en écart avec la recommandation initiale |
+| 46 | [Lecteurs servis selon leurs propres droits](0046-reader-permissions.md) | acceptée, en écart avec la recommandation initiale |
+| 47 | [Données saisies ou importées](0047-manual-data.md) | acceptée |
+| 48 | [Pas d'environnement de recette](0048-production-only.md) | acceptée, en écart avec la recommandation initiale |
+| 49 | [Projection des cartes](0049-map-projection.md) | acceptée |
+| 50 | [Profil PDF accessible distinct](0050-accessible-pdf-profile.md) | acceptée |
+| 51 | [Éditions figées en PDF/A-2u](0051-archival-format.md) | acceptée |
+| 52 | [Pas d'export bureautique ni CSV](0052-no-office-export.md) | acceptée |
+| 53 | [Seuil de diffusion par indicateur](0053-disclosure-threshold.md) | acceptée, en écart avec la recommandation initiale |
+| 54 | [Zonages déclarés](0054-declared-zonings.md) | acceptée, précisée par [ADR-63](0063-organisation-agnostic-repository.md) |
+| 55 | [Valeurs de référence toujours calculées](0055-computed-references.md) | acceptée, en écart avec la recommandation initiale |
+| 56 | [Comparaison de l'année en cours](0056-current-year-comparison.md) | acceptée, variante de la recommandation initiale |
+| 57 | [Notifications dans l'application seulement](0057-in-app-notifications.md) | acceptée, prise par défaut |
+| 58 | [Mode atlas par zonage](0058-atlas-mode.md) | acceptée |
+| 59 | [Valeurs par défaut du service](0059-service-defaults.md) | acceptée, prise par défaut |
+| 60 | [Travaux longs sur le serveur avec jeton délégué](0060-delegated-token-jobs.md) | acceptée, amende [ADR-02](0002-browser-side-data-access.md) |
+| 61 | [Développement natif sous Windows, sans Docker](0061-native-windows-development.md) | remplacée par [ADR-66](0066-linux-wsl-development.md) |
+| 62 | [GitHub temporaire, puis forge interne](0062-temporary-github-forge.md) | acceptée, amende [ADR-24](0024-internal-source-code.md) et [ADR-41](0041-reliable-performance-budgets.md) ; amendée par [ADR-67](0067-autonomous-execution.md) (images, validation) |
+| 63 | [Dépôt agnostique de l'organisation](0063-organisation-agnostic-repository.md) | acceptée ; précise [ADR-54](0054-declared-zonings.md) |
+| 64 | [Voies parallèles selon la machine](0064-parallel-lanes.md) | acceptée, amendée par [ADR-66](0066-linux-wsl-development.md) (quota du poste partagé) |
+| 65 | [CI suivie jusqu'au vert](0065-ci-green-before-merge.md) | acceptée, amendée par [ADR-67](0067-autonomous-execution.md) (échecs répétés) |
+| 66 | [Développement sous WSL 2](0066-linux-wsl-development.md) | acceptée, remplace [ADR-61](0061-native-windows-development.md) ; amende [ADR-64](0064-parallel-lanes.md) |
+| 67 | [Exécution autonome jusqu'à la livraison](0067-autonomous-execution.md) | acceptée, amende [ADR-19](0019-single-phased-plan.md), [ADR-20](0020-disposable-spikes.md), [ADR-21](0021-recorded-portal-responses.md), [ADR-22](0022-human-review-per-phase.md), [ADR-62](0062-temporary-github-forge.md) et [ADR-65](0065-ci-green-before-merge.md) |
