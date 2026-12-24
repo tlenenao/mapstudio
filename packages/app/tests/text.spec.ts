@@ -247,8 +247,10 @@ test('a drawing uses the font it was measured with, whatever the page around', a
 
 test('uses the lines already frozen, without measuring', async ({ page }) => {
   const result = await page.evaluate(async () => {
-    const input = kit.samples.left;
-    if (!input) throw new Error('No sample');
+    // The second line is short: the word moved to it fits.
+    const input = kit.input([
+      kit.one([{ text: 'Les ateliers ont accueilli une nouvelle participante ce mois.' }]),
+    ]);
     const first = await kit.createMeasurer(kit.host, null);
     const [paragraph] = await first.freeze(input);
     if (!paragraph) throw new Error('No paragraph');
@@ -261,6 +263,12 @@ test('uses the lines already frozen, without measuring', async ({ page }) => {
     b.text = a.text.slice(cut) + b.text;
     a.text = a.text.slice(0, cut);
     if (hyphen) one.runs.pop();
+    for (const [line, { text }] of [
+      [one, a],
+      [two, b],
+    ] as const)
+      line.width = first.measureText(text.trimEnd(), { family: 'Source Sans 3', size: 10, weight: 400 });
+    if (two.width > 60) throw new Error('Too long');
     const saved = (lines: typeof paragraph.lines) =>
       ({ version: 1, paragraphs: [{ key: paragraph.key, height: paragraph.height, lines }] }) as const;
     let reads = 0;
@@ -300,6 +308,52 @@ test('uses the lines already frozen, without measuring', async ({ page }) => {
     expect(refused.lines).toEqual(result.measured);
     expect(refused.reads).toBeGreaterThan(0);
   }
+});
+
+test('refuses saved lines longer than they say, without reading the layout', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    let reads = 0;
+    for (const prototype of [Range.prototype, Element.prototype])
+      for (const name of ['getClientRects', 'getBoundingClientRect'] as const) {
+        const read = prototype[name] as () => never;
+        prototype[name] = function (this: Range & Element) {
+          reads++;
+          return read.call(this);
+        };
+      }
+    const first = await kit.createMeasurer(kit.host, null);
+    const reuse = async (input: Kit['samples'][string], change: (p: FrozenParagraph) => object) => {
+      const [paragraph] = await first.freeze(input);
+      if (!paragraph) throw new Error('No paragraph');
+      const { key, height, lines } = paragraph;
+      const entry = { key, height, lines, ...change(paragraph) };
+      const measurer = await kit.createMeasurer(kit.host, { version: 1, paragraphs: [entry] });
+      reads = 0;
+      const [again] = await measurer.freeze(input);
+      return { reused: reads === 0, same: JSON.stringify(again?.lines) === JSON.stringify(lines) };
+    };
+    const { left, right, centred, list, marks } = kit.samples;
+    if (!left || !right || !centred || !list || !marks) throw new Error('No sample');
+    const narrow = (x: number) => (p: FrozenParagraph) => ({
+      lines: p.lines.map((line) => ({ ...line, x, width: 0 })),
+    });
+    return {
+      untouched: await reuse(marks, () => ({})),
+      oneLine: await reuse(left, ({ height, lines }) => ({
+        height: height / lines.length,
+        lines: [{ ...lines[0], width: 60, runs: [{ text: kit.typeset(kit.long) }] }],
+      })),
+      right: await reuse(right, narrow(60)),
+      centred: await reuse(centred, narrow(30)),
+    };
+  });
+  const measuredAgain = { reused: false, same: true };
+  expect(result).toEqual({
+    untouched: { reused: true, same: true },
+    oneLine: measuredAgain,
+    right: measuredAgain,
+    centred: measuredAgain,
+  });
 });
 
 test('measures again only the paragraph that changed', async ({ page }) => {
@@ -346,6 +400,12 @@ test('any text: the lines put end to end give the text back, inside the column',
   const problems = await page.evaluate(async () => {
     const measurer = await kit.createMeasurer(kit.host, null);
     const found: string[] = [];
+    let reads = 0;
+    const read = Range.prototype.getClientRects;
+    Range.prototype.getClientRects = function () {
+      reads++;
+      return read.call(this);
+    };
     const segmenter = new Intl.Segmenter('fr', { granularity: 'grapheme' });
     let seed = 7;
     const next = () => {
@@ -391,6 +451,12 @@ test('any text: the lines put end to end give the text back, inside the column',
       }
       const { style } = kit.styleOf('body', kind, kit.DEFAULT_THEME, 10);
       if (!kit.canReuse(paragraph, of, style, width)) problem('refused once saved');
+      const { key, height } = paragraph;
+      const saved = { version: 1, paragraphs: [{ key, height, lines: paragraph.lines }] } as const;
+      const reopened = await kit.createMeasurer(kit.host, structuredClone(saved) as never);
+      reads = 0;
+      await reopened.freeze(kit.input([of], { width }));
+      if (reads > 0) problem('measured again once saved');
       const lines = kind === 'bullet' ? paragraph.lines.slice(1) : paragraph.lines;
       // Without the hyphens of the cuts: a run of its own, with the marks of the run before.
       const same = (a?: Paragraph['runs'][number], b?: Paragraph['runs'][number]) =>
@@ -548,7 +614,7 @@ test('never holds the page for more than 50 ms', async ({ page }) => {
   const session = await page.context().newCDPSession(page);
   await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const result = await page.evaluate(async () => {
-    const measurer = await kit.createMeasurer(kit.host, null);
+    const first = await kit.createMeasurer(kit.host, null);
     const texts = (length: number, count: number) =>
       Array.from({ length: count }, (_, i) =>
         kit.one([{ text: `${i} ${kit.long.repeat(Math.ceil(length / kit.long.length))}`.slice(0, length) }], {
@@ -559,7 +625,7 @@ test('never holds the page for more than 50 ms', async ({ page }) => {
     const observer = new PerformanceObserver((list) =>
       tasks.push(...list.getEntries().map((entry) => entry.duration)),
     );
-    const run = async (paragraphs: Paragraph[]) => {
+    const run = async (paragraphs: Paragraph[], measurer = first) => {
       await new Promise((resolve) => setTimeout(resolve, 100));
       tasks.length = 0;
       const start = new Event('x').timeStamp;
@@ -570,14 +636,24 @@ test('never holds the page for more than 50 ms', async ({ page }) => {
     };
     observer.observe({ type: 'longtask' });
     await run(texts(300, 2));
+    const page = texts(300, 30);
+    const usual = await run(page);
+    const paragraphs = (await first.freeze(kit.input(page))).map(({ key, height, lines }) => ({
+      key,
+      height,
+      lines,
+    }));
+    const reopened = await kit.createMeasurer(kit.host, { version: 1, paragraphs });
     return {
-      usual: await run(texts(300, 30)),
+      usual,
+      saved: await run(page, reopened),
       again: await run(texts(300, 30)),
       long: await run(texts(5000, 3)),
     };
   });
   console.log(`freeze, processor slowed 4 times: ${JSON.stringify(result)}`);
   expect(result.usual.longest).toBeLessThanOrEqual(50);
+  expect(result.saved.longest).toBeLessThanOrEqual(50);
 });
 
 test.describe('fonts', () => {

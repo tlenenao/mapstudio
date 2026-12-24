@@ -22,16 +22,17 @@ function hyphenateUnits(text: string, cuts?: readonly number[]): Units {
   for (const { start, end, literal } of wordsOf(text)) {
     const word = text.slice(start, end);
     if (literal || /[\d/]/.test(word)) continue;
+    if (cuts) {
+      const before = text.slice(0, start).replaceAll(SOFT_HYPHEN, '').length;
+      const after = before + word.replaceAll(SOFT_HYPHEN, '').length;
+      if (!cuts.some((cut) => cut > before && cut < after)) continue;
+    }
     for (const { 0: letters, index } of word.matchAll(/[\p{L}\p{M}\u00ad]+/gu)) {
       const kept = Array.from({ length: letters.length }, (_, i) => start + index + i).filter(
         (at) => units[at] !== '',
       );
       const whole = kept.map((at) => text[at]).join('');
       if (!(cuts ? WIDE_WORD : WORD).test(whole)) continue;
-      if (cuts) {
-        const before = text.slice(0, start + index).replaceAll(SOFT_HYPHEN, '').length;
-        if (!cuts.some((cut) => cut > before && cut < before + whole.length)) continue;
-      }
       let next = 0;
       for (const part of french.hyphenateSync(whole, { hyphenChar: SOFT_HYPHEN, minWordLength: 6 })) {
         if (part === SOFT_HYPHEN) units[kept[next - 1] as number] += part;

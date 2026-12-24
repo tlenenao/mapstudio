@@ -21,7 +21,7 @@ import {
   textKey,
 } from '@mapstudio/core';
 import { createCache } from './cache.ts';
-import { createMeasureText, createRuler, loadFonts, type Ruler } from './measure.ts';
+import { createMeasureText, createRuler, loadFonts, type Ruler, trimEnd } from './measure.ts';
 
 export type TextInput = { text: RichText; role: TextRole; width: number; theme: PageTheme; body: number };
 export type Measurer = {
@@ -94,11 +94,26 @@ function breakParagraph(
   return { height: round(Math.max(1, measured.length) * row), lines };
 }
 
+// Size of superscripts and subscripts, as in frozen-text.module.css.
+const RAISED = 0.65;
+// Whether a saved line may be as narrow as it says: a false width would draw it over the next block. Adding up the runs
+// ignores kerning between them, and the font may have changed since: a tenth and one letter are left.
+function isWideEnough({ runs, width }: FrozenLine, style: TextStyle, measureText: MeasureText): boolean {
+  const { family, size, weight } = style;
+  const natural = trimEnd(runs).reduce(
+    (sum, { text, bold, position }) =>
+      sum + measureText(text, { family, size: position ? size * RAISED : size, weight: bold ? 700 : weight }),
+    0,
+  );
+  return natural * 0.9 - em(style) <= width;
+}
+
 // Waits for the fonts. `saved`: the lines saved with the page, used as they are while they give its text back, even
 // after an update of the browser or of the fonts (ADR-32, ADR-68).
 export async function createMeasurer(host: HTMLElement, saved: FrozenLayout | null): Promise<Measurer> {
   await loadFonts();
   const ruler = createRuler(host);
+  const measureText = createMeasureText();
   const reusable = savedLines(saved);
   const cache = createCache<FrozenParagraph>(CACHE_LIMIT);
 
@@ -114,13 +129,16 @@ export async function createMeasurer(host: HTMLElement, saved: FrozenLayout | nu
       const place = `${y} ${identity}`;
       const known = () => cache.get(place) ?? cache.get(identity);
       const key = textKey(paragraph, style, width);
-      const entry = reusable.get(key);
-      let found: Broken | undefined =
-        known() ?? (entry && canReuse(entry, paragraph, style, width) ? entry : undefined);
+      let found: Broken | undefined = known();
       if (!found) {
         await scheduler.yield();
+        const entry = reusable.get(key);
+        const isSafe =
+          entry &&
+          canReuse(entry, paragraph, style, width) &&
+          entry.lines.every((line) => isWideEnough(line, style, measureText));
         // Another call may have measured it in the meantime.
-        found = known() ?? breakParagraph(ruler, paragraph, style, width);
+        found = known() ?? (isSafe ? entry : breakParagraph(ruler, paragraph, style, width));
       }
       let frozen = cache.get(place);
       if (!frozen) {
@@ -132,7 +150,7 @@ export async function createMeasurer(host: HTMLElement, saved: FrozenLayout | nu
     }
     return paragraphs;
   }
-  return { freeze, measureText: createMeasureText() };
+  return { freeze, measureText };
 }
 
 // Height of a block of text, in millimetres.

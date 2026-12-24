@@ -61,7 +61,7 @@ function write(runs: readonly TextRun[], parent: Element): Text[] {
 }
 const isBlank = (run: TextRun | undefined) => run !== undefined && run.text.trimEnd() === '';
 // Without the spaces at the end, which take no room.
-function trimEnd(runs: readonly TextRun[]): TextRun[] {
+export function trimEnd(runs: readonly TextRun[]): TextRun[] {
   const kept = [...runs];
   while (isBlank(kept.at(-1))) kept.pop();
   const last = kept.pop();

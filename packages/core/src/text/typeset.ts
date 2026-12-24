@@ -4,8 +4,8 @@ const SPACE = '\u00a0';
 const THIN = '\u202f';
 // Not before a letter or an apostrophe: "en 2019 l'atelier".
 const BEFORE_UNIT =
-  /(?<=\d) (?=(?:[mcdk]?m[²³23]?|km\/h|ha|h|min|s|[km]?g|t|[mch]?l|°C|(?:k|M|Md)?€|[kMGT]?Wh?)(?![\p{L}\p{N}'’]))/gu;
-const AFTER_REFERENCE = /(?<=(?<![\p{L}\p{N}])(?:n°|p\.)) (?=\d)/gu;
+  /(?<=\d) (?=(?:[mcdk]?m[²³23]?|km\/h|ha|h|min|mn|s|[km]?g|t|[mch]?l|°C|(?:k|M|Md)?€|[kMGT]?Wh?)(?![\p{L}\p{N}'’]))/gu;
+const AFTER_REFERENCE = /(?<=(?<![\p{L}\p{N}])(?:[nN]°|pp?\.)) (?=\d)/gu;
 const AFTER_TITLE = /(?<=(?<![\p{L}\p{N}])(?:MM?\.|Mme)) (?=\p{Lu})/gu;
 
 // "1 234 567", also after a year. "2024 125", a telephone number or an account number is not one number.

@@ -69,6 +69,10 @@ test('a title: only the words that would be cut are hyphenated, capitals include
   // Position in the text shown, without its soft hyphens, inside the third word.
   const cut = prepare(runs, [15]).map((run) => show(run.text));
   expect(cut).toEqual(['Ré·parer le DÉ·VE·LOP·', 'PE·MENT régional']);
+  // Cut after the apostrophe: a better place is before it.
+  expect(prepare([{ text: "Fait aujourd'hui" }], [14]).map((run) => show(run.text))).toEqual([
+    'Fait au·jourd’hui',
+  ]);
   // Between two words, no word is cut.
   expect(prepare(runs, [8, 11]).map((run) => show(run.text))).toEqual([
     'Ré·parer le DÉVELOP',
@@ -107,6 +111,7 @@ describe('typeset', () => {
     ['de 9 h à 18 h 30, 17 km/h', 'de 9~h à 18~h 30, 17~km/h'],
     ['48 GWh, 1,4 °C, 450 k€, 5 €/m²', '48~GWh, 1,4~°C, 450~k€, 5~€/m²'],
     ['voir le n° 12, p. 24', 'voir le n°~12, p.~24'],
+    ['N° 12, pp. 24-25, 5 mn', 'N°~12, pp.~24-25, 5~mn'],
     ['M. Durand et Mme Martin', 'M.~Durand et Mme~Martin'],
     ['écran de 5" et 7"', 'écran de 5" et 7"'],
     ['un\ttab\r\nligne\rligne\u2028ligne', 'un tab\nligne\nligne\nligne'],
