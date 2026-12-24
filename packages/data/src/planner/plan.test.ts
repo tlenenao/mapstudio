@@ -251,7 +251,7 @@ describe('entity', () => {
   test('a number is written without quotes, and nothing else is accepted', () => {
     const numeric = withType('zone_code', 'esriFieldTypeInteger');
     expect(wheres(REPAIRS, alone, numeric, at('-12'))).toEqual([`(zone_code = -12) AND ${YEAR}`]);
-    for (const code of ['1 OR 1=1', '1.5', '1e3', '', '--1', '1\n', '١', 'A']) {
+    for (const code of ['1 OR 1=1', '1.5', '1e3', '', '--1', '1\n', '١', 'A', '01', '-0', '-']) {
       expect(planRequest(REPAIRS, alone, numeric, at(code))).toEqual({
         kind: 'refused',
         reason: 'unknown-zoning',
@@ -261,6 +261,20 @@ describe('entity', () => {
   test('a field that holds neither text nor numbers identifies no entity', () => {
     const dated = withType('zone_code', 'esriFieldTypeDate');
     expect(planRequest(REPAIRS, alone, dated, at('1'))).toMatchObject({ reason: 'unknown-zoning' });
+  });
+  test('everything but one entity: the rows without any code are kept', () => {
+    const [wide, own] = [
+      { ...scope, entity: null },
+      { level: 'zone', code: "' OR 1=1 --" },
+    ];
+    const plan = planRequest(REPAIRS, alone, layer, wide, own);
+    expect(plan.kind === 'queries' && plan.queries.map(({ params }) => params.where)).toEqual([
+      `(zone_code IS NULL OR zone_code <> ''' OR 1=1 --') AND ${YEAR}`,
+    ]);
+    const refused = { kind: 'refused', reason: 'unknown-zoning' };
+    expect(planRequest(REPAIRS, alone, layer, wide, { level: 'gone', code: 'A' })).toEqual(refused);
+    const numeric = withType('zone_code', 'esriFieldTypeInteger');
+    expect(planRequest(REPAIRS, alone, numeric, wide, { level: 'zone', code: 'A' })).toEqual(refused);
   });
   test('the entity of the request wins, and null means none', () => {
     const own = { ...alone, entity: { level: 'zone', code: 'Z02' } };
