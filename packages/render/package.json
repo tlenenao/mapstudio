@@ -4,7 +4,11 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "@fontsource/source-sans-3": "5.3.2",
+    "@fontsource/source-serif-4": "5.3.2",
+    "@mapstudio/core": "workspace:*",
     "fastify": "5.12.10",
+    "pdf-lib": "1.17.1",
     "playwright": "1.66.1"
   }
 }
