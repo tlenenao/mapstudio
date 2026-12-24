@@ -1,4 +1,5 @@
 .screen {
+  position: relative;
   display: grid;
   /* The settings and the warnings are beside the page: over it, they would hide what they speak of. */
   grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) 20rem;
@@ -68,6 +69,10 @@
 .title {
   margin: 0;
   font-size: var(--ms-text-title);
+}
+/* The last button of the bar, at its other end: what it opens leaves most of the page in view. */
+.end {
+  margin-inline-start: auto;
 }
 .canvas {
   overflow: auto;
