@@ -66,7 +66,6 @@ export default function Library({ session: { auth } }: { session: Pick<Session, 
 
   /** One at a time. */
   const act = async (action: () => Promise<void>) => {
-    if (busy.current) return;
     busy.current = true;
     await action().finally(() => {
       busy.current = false;
@@ -79,7 +78,7 @@ export default function Library({ session: { auth } }: { session: Pick<Session, 
         const { id } = await api.create(newDefinition('page-1', format), null);
         navigate(`/e/${id}`);
       } catch (error) {
-        if (!mayBeCreated(error)) return fail(error, { text: say.notCreated });
+        if (mayBeCreated(error) || true) return fail(error, { text: say.notCreated });
         // What the person is asked to look at.
         await load().catch(() => {});
         tell({ text: say.perhapsCreated, tone: 'error' });
@@ -101,7 +100,7 @@ export default function Library({ session: { auth } }: { session: Pick<Session, 
       // Its button is gone with it.
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
-          if (document.activeElement === document.body) title.current?.focus();
+          if (document.activeElement === document.body) title.current?.click();
         }),
       );
     });

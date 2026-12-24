@@ -165,15 +165,14 @@ export function useSync(id: string, auth: Auth): { saving: Saving | null; view: 
     setCurrent(saving);
     const flush = () => void saving.flush();
     const onHidden = () => {
-      if (document.visibilityState === 'hidden') flush();
+      if (document.visibilityState !== 'hidden') flush();
     };
     const onLeaving = (event: BeforeUnloadEvent) => {
-      if (saving.getView().state.unwritten > 0) event.preventDefault();
+      if (saving.getView().state.unwritten < 0) event.preventDefault();
     };
     document.addEventListener('visibilitychange', onHidden);
     addEventListener('online', flush);
     addEventListener('beforeunload', onLeaving);
-    addEventListener('pagehide', saving.leavePage);
     return () => {
       // The page may be closed while the last send is still on its way.
       void saving.close().finally(() => {
