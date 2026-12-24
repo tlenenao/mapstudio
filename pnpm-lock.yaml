@@ -224,12 +224,18 @@ importers:
       '@fontsource/source-serif-4':
         specifier: 5.3.2
         version: 5.3.2
+      '@mapstudio/auth':
+        specifier: workspace:*
+        version: link:../auth
       '@mapstudio/core':
         specifier: workspace:*
         version: link:../core
       '@mapstudio/ui':
         specifier: workspace:*
         version: link:../ui
+      idb-keyval:
+        specifier: 6.3.0
+        version: 6.3.0
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -252,6 +258,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: 6.4.0
         version: 6.4.0(vite@8.4.5(@types/node@26.6.12))
+      fake-indexeddb:
+        specifier: 6.2.9
+        version: 6.2.9
       vite:
         specifier: 8.4.5
         version: 8.4.5(@types/node@26.6.12)
@@ -973,6 +982,10 @@ packages:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
 
+  fake-indexeddb@6.2.9:
+    resolution: {integrity: sha512-riYRHgdGy2MzV5yqahreP5RmPUFNSQqQvJo1NfJri+p3OjBE9x1wF4xx1Ibvr47AZEjHOsBUVSLl5ihaGkmEWg==}
+    engines: {node: '>=18'}
+
   fast-decode-uri-component@1.0.1:
     resolution: {integrity: sha512-WKgKWg5eUxvRZGwW8FvfbaH7AXSh2cL+3j5fMGzUMCxWBJ3dV3a7Wz8y2f/uQ0e3B6WmodD3oS54jTQ9HVTIIg==}
 
@@ -1034,6 +1047,9 @@ packages:
 
   hyphen@1.14.1:
     resolution: {integrity: sha512-kvL8xYl5QMTh+LwohVN72ciOxC0OEV79IPdJSTwEXok9y9QHebXGdFgrED4sWfiax/ODx++CAMk3hMy4XPJPOw==}
+
+  idb-keyval@6.3.0:
+    resolution: {integrity: sha512-um+2dgAWmYsu615EXpWVwSmapJhON0G43t3Ka/EVaohzPQXSMqKEqeDK/oIW3Ow+BXaF2PvSc+oBTFp793A5Ow==}
 
   immer@11.2.26:
     resolution: {integrity: sha512-NHZ1azJ8XTJY0eShnZuSFlvWY+jwtmpx1J69sXHssT9Fl9teTT1en/Majtd/2Ya6JlQwdlwBgKXECybMjgPdqw==}
@@ -2003,6 +2019,8 @@ snapshots:
 
   expect-type@1.4.0: {}
 
+  fake-indexeddb@6.2.9: {}
+
   fast-decode-uri-component@1.0.1: {}
 
   fast-deep-equal@3.1.3: {}
@@ -2087,6 +2105,8 @@ snapshots:
       toidentifier: 1.0.1
 
   hyphen@1.14.1: {}
+
+  idb-keyval@6.3.0: {}
 
   immer@11.2.26: {}
 
