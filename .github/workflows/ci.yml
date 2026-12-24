@@ -1,6 +1,7 @@
 name: ci
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 permissions:
@@ -19,6 +20,9 @@ jobs:
         with: { node-version-file: .nvmrc }
       - run: node --test scripts/*.test.mjs
       - run: node scripts/check-forbidden.mjs
+        env:
+          FORBIDDEN_TERMS: ${{ secrets.FORBIDDEN_TERMS }}
+      - run: node scripts/check-forbidden.mjs --commits
         env:
           FORBIDDEN_TERMS: ${{ secrets.FORBIDDEN_TERMS }}
       - run: node scripts/setup-hooks.mjs && .tools/gitleaks git --redact --no-banner .
