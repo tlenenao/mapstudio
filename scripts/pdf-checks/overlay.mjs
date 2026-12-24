@@ -44,7 +44,7 @@ export function withDrawings(document, make = ({ rect }) => mapSvg(rect)) {
 }
 /** A map of so many bytes, all in small elements: what weighs the most in a browser. */
 export function heavySvg(rect, bytes) {
-  const [start, end] = vectorsOf({ rect }).split('<g ');
+  const [start, end] = mapSvg(rect).split('<g ');
   const lines = Array.from({ length: Math.ceil(bytes / 40) }, (_, i) =>
     `<path stroke="#000" d="M${i % 190} ${i % 267}h.1"/>`.padEnd(40),
   );
