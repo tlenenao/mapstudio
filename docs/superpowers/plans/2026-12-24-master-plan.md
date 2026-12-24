@@ -32,7 +32,7 @@ Détail : `2026-12-24-phase-0.md`. **Sortie :** CI verte sur un projet vide, con
 
 ## Phase 1 : socle fluide (I1)
 
-**Sortie :** une page A4 réelle créée et exportée dans les budgets ; un PDF/X accepté par un imprimeur.
+Détail : `2026-12-24-phase-1.md`. **Sortie :** une page A4 réelle créée et exportée dans les budgets ; un PDF/X accepté par un imprimeur.
 
 | Id | Tâche | Dépend de | Zone |
 | --- | --- | --- | --- |
@@ -43,17 +43,19 @@ Détail : `2026-12-24-phase-0.md`. **Sortie :** CI verte sur un projet vide, con
 | 1.5 | Capacités des couches et planificateur de requêtes | 1.1 | data/planner |
 | 1.6 | Exécution, cache par empreinte, annulation, Workers | 1.5 | data/runtime |
 | 1.7 | Moteur graphique SVG : échelles, axes, nombres, formes de base du lot 1 | 1.1 | core/charts |
-| 1.8 | Coupures de ligne figées et césure | 1.1, S4 | core/text |
-| 1.9 | Jetons de style et composants d'interface accessibles | phase 0 | ui |
-| 1.10 | Base, migrations réversibles, API définitions, versions, verrou d'édition | 1.1 | server |
-| 1.11 | Page, sélection, glisser, redimensionner, repères, équivalents clavier | 1.2, 1.3, 1.9 | app/editor |
-| 1.12 | Blocs chiffre, graphique et texte (TipTap) | 1.6, 1.7, 1.8, 1.11 | app/blocks |
-| 1.13 | Brouillon local, sauvegarde incrémentale, reprise | 1.2, 1.10 | app/persistence |
-| 1.14 | Route `/render`, PDF, PNG, SVG | 1.12 | render |
-| 1.15 | Superposition des cartes en trois couches | 1.14, S1 | render |
-| 1.16 | Profil imprimeur PDF/X-4 | 1.15, S2 | render |
-| 1.17 | Quinze scénarios chronométrés, budgets de poids | 1.13, 1.14 | e2e |
-| 1.18 | Contrôle croisé : une même page à lignes figées passe le PDF accessible et la conversion PDF/X-4, essayés séparément jusqu'ici | 1.8, 1.16, S7 | render |
+| 1.8 | Coupures de ligne figées et césure | 1.1, 1.3, 1.7, 1.9, S4 | core/text, app/text |
+| 1.9 | Jetons de style, composants d'interface accessibles, socle de l'application, budgets de poids et licences contrôlés en CI | 1.1 | ui, app/shell, core/security |
+| 1.10 | Base, migrations réversibles, API définitions, versions, verrou d'édition | 1.1, 1.2, 1.9 | server, core/api |
+| 1.11 | Page, sélection, glisser, redimensionner, repères, équivalents clavier | 1.2, 1.3, 1.8, 1.9, S6 | app/editor, app/page |
+| 1.12 | Session, données, blocs chiffre et graphique, bloc de sources | 1.4, 1.6, 1.7, 1.8, 1.10, 1.11 | app/blocks |
+| 1.12b | Édition des textes (TipTap) | 1.12 | app/blocks |
+| 1.13 | Brouillon local, sauvegarde incrémentale, reprise | 1.2, 1.4, 1.10, 1.11, 1.12 | app/persistence |
+| 1.14 | Route `/render`, PDF standard, PNG, SVG | 0.10, 1.10, 1.12, 1.13 | render, server/exports, app/render |
+| 1.14b | Profil PDF accessible, séparé du PDF standard (ADR-50) | 1.14, S7 | render |
+| 1.15 | Superposition des cartes en trois couches, dans le PDF standard et le profil imprimeur | 1.14b, S1 | render, app/page |
+| 1.16 | Profil imprimeur PDF/X-4 | 0.10, 1.15, S2 | render |
+| 1.17 | Quinze scénarios chronométrés | 1.12b, 1.13, 1.14, S6 | e2e |
+| 1.18 | Contrôle croisé : une même page à lignes figées passe le PDF standard, le PDF accessible et la conversion PDF/X-4, essayés séparément jusqu'ici | 1.8, 1.14b, 1.16, S7 | render |
 
 ## Phase 2 : quatre clics et élégance (I2)
 
@@ -66,28 +68,28 @@ Détail : `2026-12-24-phase-0.md`. **Sortie :** CI verte sur un projet vide, con
 | 2.3 | Zonages déclarés par configuration, couches de référence | 2.2 | data/zoning |
 | 2.4 | Moteur de faits et notation | 2.2 | core/facts |
 | 2.5 | Textes types à trous | 2.4 | core/text |
-| 2.6 | Reste du catalogue graphique du lot 1, annotations, petits multiples | phase 1 | core/charts |
+| 2.6 | Reste du catalogue graphique du lot 1, annotations, petits multiples ; comparaison à date, données provisoires signalées (ADR-56) | phase 1 | core/charts |
 | 2.7 | Petites cartes schématiques SVG | 2.3, 2.6 | core/charts |
 | 2.8 | Huit gabarits × densités × habillages × formats | 2.1, 2.6 | templates |
-| 2.9 | Règles de composition et contrôles qualité | 2.8 | core/quality |
+| 2.9 | Règles de composition et contrôles qualité ; masquage contrôlé entre les blocs d'une page, dont un taux à côté des effectifs de son dénominateur, et taux proches de 100 % (ADR-53) | 2.8 | core/quality |
 | 2.10 | Parcours P1 et trois variantes | 2.4, 2.5, 2.8 | app/create |
-| 2.11 | Données saisies, import CSV et Excel | phase 1 | app/import |
+| 2.11 | Données saisies, import CSV et Excel ; d'abord, `data` devient une union étiquetée, avec migration du schéma | phase 1 | app/import |
 | 2.12 | Habillages d'organisation, import de thème Experience Builder | 2.1, S3 | app/themes |
-| 2.13 | Pictogrammes, images nettoyées, formes, QR code | 2.1 | app/blocks |
+| 2.13 | Pictogrammes, images nettoyées, formes, QR code ; export d'un seul bloc en SVG | 2.1 | app/blocks |
 
 ## Phase 3 : cartes (I3)
 
-**Sortie :** carte exportée conforme à l'aperçu pour chaque type de style.
+**Sortie :** carte exportée conforme à l'aperçu pour chaque type de style. Critère humain : fluidité et INP mesurés sur le poste type avec deux cartes vivantes ; au-delà de 200 ms à la recoloration, la règle des deux cartes est revue (ADR-71).
 
 | Id | Tâche | Dépend de | Zone |
 | --- | --- | --- | --- |
-| 3.1 | Adaptateur carte, cadres, deux cartes vivantes au plus ; inscription du jeton et gardes du SDK dans `packages/map` (ADR-69) | phase 2 | map/view |
+| 3.1 | Adaptateur carte, cadres, deux cartes vivantes au plus ; inscription du jeton et gardes du SDK dans `packages/map` (ADR-69), sur `freshToken`, `refresh` et l'état `lost` de 1.4 ; ressources du SDK hébergées par l'application (`config.assetsPath`), aucune requête vers un hôte tiers ; ni pause ni redessin des cartes pendant un geste sur un bloc, vérifiés par test ; poids du SDK suivi à part (ADR-31, ADR-71) | 1.4, phase 2 | map/view |
 | 3.2 | StyleSpec, règles de sémiologie et d'imprimabilité | phase 2 | core/style |
-| 3.3 | StyleSpec vers renderer par smart mapping | 3.1, 3.2 | map/style |
+| 3.3 | StyleSpec vers renderer par smart mapping ; changement de style appliqué d'abord aux blocs, puis aux cartes une fois l'interaction finie : règle déduite de S6, jamais essayée, donc à tester, gestes enchaînés compris (ADR-71) | 3.1, 3.2 | map/style |
 | 3.4 | Suggestions en un clic et panneau léger | 3.3 | app/map |
 | 3.5 | Politique de style et bibliothèque de styles | 3.2 | server |
 | 3.6 | Légende, échelle, attributions | 3.3 | app/legend |
-| 3.7 | Fonds, ajout de couches, étiquettes, JSON expert validé | 3.4, 3.5 | app/map |
+| 3.7 | Fonds, ajout de couches, étiquettes, JSON expert validé ; fichier de caractères des étiquettes hébergé (`config.fontsUrl`) et signalé s'il manque. **Droit de le redistribuer non établi** : ni dans le dépôt ni dans une image avant confirmation, sinon autre source (ADR-71) | 3.4, 3.5 | app/map |
 | 3.8 | Impression MAP_ONLY, cache, aperçu d'impression | 3.3, 3.6 | map/print |
 
 ## Phase 4 : vie des infographies (I4)
@@ -96,12 +98,12 @@ Détail : `2026-12-24-phase-0.md`. **Sortie :** CI verte sur un projet vide, con
 
 | Id | Tâche | Dépend de | Zone |
 | --- | --- | --- | --- |
-| 4.1 | Bibliothèque, partages par groupe, droits des lecteurs | phase 3 | server, app/library |
+| 4.1 | Bibliothèque, partages par groupe, droits des lecteurs ; bandeau dans un navigateur non garanti (ADR-25) | phase 3 | server, app/library |
 | 4.2 | Versions nommées, éditions figées | 4.1 | server |
-| 4.3 | Mode avancé : formulaires générés depuis les schémas | phase 3 | app/advanced |
-| 4.4 | Placement libre, rotation, empilement | 4.3 | app/editor |
+| 4.3 | Mode avancé : formulaires générés depuis les schémas ; palette de commandes | phase 3 | app/advanced |
+| 4.4 | Placement libre, rotation, empilement ; sélection multiple, alignement, répartition, groupes, duplication, copier-coller, reprise du style | 4.3 | app/editor |
 | 4.5 | Actualisation à la connexion | 4.2 | app/refresh |
-| 4.6 | Travaux longs et jeton délégué chiffré ; autorisation propre à chaque travail, écrans de lancement et de déconnexion (ADR-70) ; coupures de ligne sans navigateur (ADR-68). Close seulement après l'essai, sur un Portal réel, de la révocation du jeton d'un travail | 1.8, 4.2, S8 | server/jobs, render, app/jobs |
+| 4.6 | Travaux longs et jeton délégué chiffré ; autorisation propre à chaque travail, écrans de lancement et de déconnexion (ADR-70) ; coupures de ligne sans navigateur (ADR-68) ; exports A3 et multipages délégués, avancement par étapes (ADR-60). Close seulement après l'essai, sur un Portal réel, de la révocation du jeton d'un travail | 1.8, 4.2, S8 | server/jobs, render, app/jobs |
 | 4.7 | Séries et planche de vignettes | 4.6 | app/series |
 | 4.8 | Modèles de document | 4.1 | server, app/models |
 | 4.9 | Corbeille, transfert, notifications, journal d'audit | 4.1 | server, app/library |
@@ -115,9 +117,9 @@ Détail : `2026-12-24-phase-0.md`. **Sortie :** CI verte sur un projet vide, con
 | --- | --- | --- | --- |
 | 5.1 | Documents multipages, gabarit Dossier | phase 4 | core/layout, app/editor |
 | 5.2 | Mode atlas | 5.1 | server/jobs, app/atlas |
-| 5.3 | Profils accessible et archive | S7 | render |
+| 5.3 | Profil archive ; profil accessible étendu aux documents multipages | 1.14b, 5.1, S7 | render |
 | 5.4 | Corrections d'accessibilité après audit | 5.1 | ui, app |
-| 5.5 | Sauvegardes, restauration testée, supervision, quotas | phase 4 | server/ops |
+| 5.5 | Sauvegardes, restauration testée, supervision, quotas ; mesures anonymes de performance (ADR-17) | phase 4 | server/ops |
 | 5.6 | Prise en main, exemples, guide | 5.2 | app/onboarding |
 
 ## Phase 6 : assistant (lot 2)
