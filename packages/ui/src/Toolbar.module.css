@@ -1,0 +1,9 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ms-space-1);
+  padding: var(--ms-space-1);
+  border: 1px solid var(--ms-color-line);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-surface);
+}

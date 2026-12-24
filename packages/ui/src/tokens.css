@@ -1,0 +1,49 @@
+/* Style of the interface. The theme of a page is separate: it belongs to its definition. */
+:root {
+  --ms-color-background: #f4f6f8;
+  --ms-color-surface: #ffffff;
+  --ms-color-hover: #e9edf1;
+  --ms-color-selected: #dfeaf6;
+  --ms-color-text: #1b232b;
+  --ms-color-muted: #55606b;
+  --ms-color-line: #d5dbe1;
+  --ms-color-control: #7a8692;
+  --ms-color-focus: #0b63ce;
+  --ms-color-primary: #1f5a96;
+  --ms-color-primary-hover: #17466f;
+  --ms-color-on-primary: #ffffff;
+  --ms-color-danger: #b3261e;
+  --ms-color-danger-hover: #8c1d17;
+  --ms-color-on-danger: #ffffff;
+  --ms-color-info: #e6f0fa;
+  --ms-color-on-info: #17406b;
+  --ms-color-warning: #fdf1d3;
+  --ms-color-on-warning: #5e4200;
+  --ms-color-error: #fce9e7;
+  --ms-color-on-error: #86190f;
+  --ms-color-inverse: #1b232b;
+  --ms-color-on-inverse: #ffffff;
+  --ms-color-scrim: rgb(27 35 43 / 45%);
+
+  --ms-space-1: 0.25rem;
+  --ms-space-2: 0.5rem;
+  --ms-space-3: 0.75rem;
+  --ms-space-4: 1rem;
+  --ms-space-5: 1.5rem;
+  --ms-space-6: 2.5rem;
+
+  --ms-radius: 0.25rem;
+
+  --ms-text-font: "Source Sans 3", sans-serif;
+  --ms-text-small: 0.875rem;
+  --ms-text-body: 1rem;
+  --ms-text-title: 1.25rem;
+  --ms-text-leading: 1.4;
+}
+
+body {
+  margin: 0;
+  background: var(--ms-color-background);
+  color: var(--ms-color-text);
+  font: var(--ms-text-body) / var(--ms-text-leading) var(--ms-text-font);
+}
