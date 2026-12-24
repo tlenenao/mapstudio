@@ -27,7 +27,7 @@ export const ZONES: LayerFacts = {
     { name: 'people', alias: 'Habitants', kind: 'number' },
     { name: 'kind', alias: 'Type d’atelier', kind: 'text' },
   ],
-  ...{ nameField: null, problem: null },
+  ...{ nameField: null, sublayers: [], problem: null },
 };
 export const withRenderer = (
   renderer: Renderer,

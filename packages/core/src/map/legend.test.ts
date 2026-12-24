@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { DEFAULT_THEME, type Renderer, rendererSchema } from '../schema/index.ts';
+import { DEFAULT_THEME, type Renderer, rendererSchema, type StyleSpec } from '../schema/index.ts';
+import { neutralSpec, resolve, type Statistics } from '../style/index.ts';
 import { type Legend, type LegendEntry, legendOf } from './legend.ts';
 import {
   classes,
@@ -154,8 +155,15 @@ test('the value of a dot follows the scale of the map', () => {
   });
   expect(labels(at())).toEqual(['1 point = 100 personnes au 1:50\u202f000']);
   expect(labels(at(100_000, { referenceScale: null }))).toEqual(['1 point = 100 personnes']);
-  // As the SDK draws it: never less than one.
-  expect(labels(at(100))).toEqual(['1 point = 1 personnes']);
+  // As the SDK draws it: never less than one, for a value that follows the scale.
+  expect(labels(at(100))).toEqual(['1 point = 1 personne']);
+  const fixed = { dotValue: 0.25, referenceScale: null };
+  expect(labels(at(100, fixed))).toEqual(['1 point = 0,25 personne']);
+  const unit = (text: string) =>
+    labels(at(100, { ...fixed, legendOptions: { unit: text } }))?.[0]?.replace('1 point = 0,25 ', '');
+  expect(['personnes âgées', 'repas', 'tonnes de déchets', 'kg'].map(unit)).toEqual([
+    ...['personne âgée', 'repas', 'tonne de déchets', 'kg'],
+  ]);
 });
 test('a layer that is not drawn has no legend, one that cannot be read has its name', () => {
   const setting = withRenderer(LIMITS_10_20_40);
@@ -172,6 +180,127 @@ test('a layer that is not drawn has no legend, one that cannot be read has its n
   // As the service writes it, with what draws nothing.
   const served = { ...LIMITS_10_20_40, defaultSymbol: null, authoringInfo: { type: 'classedColor' } };
   expect(legend({ style: null }, {}, served)?.entries).toHaveLength(4);
+});
+
+// ---- The drawings that our own styles make.
+
+const POINTS = { ...ZONES, geometry: 'point' as const };
+const drawn = (changes: Partial<StyleSpec>, statistics: Statistics, facts = ZONES, scale?: number) => {
+  const spec = { ...neutralSpec('classes'), field: 'rate', ...changes };
+  const renderer = resolve(spec, statistics, facts, DEFAULT_THEME);
+  expect(rendererSchema.safeParse(renderer).success).toBe(true);
+  const setting = withRenderer(renderer, spec);
+  const legend = legendOf({ setting, facts, original: null }, DEFAULT_THEME, scale);
+  // Of the class that has no end.
+  expect(JSON.stringify(legend)).not.toMatch(/9.007|10\^|E15/);
+  const missing = 'defaultSymbol' in renderer ? renderer.defaultSymbol : null;
+  return { legend, renderer, missing };
+};
+const RANGE = { kind: 'range', min: 0, max: 80 } as const;
+const last = (legend: Legend | null) => legend?.entries.at(-1);
+
+test('what is missing has the symbol that the map draws', () => {
+  for (const [changes, facts] of [
+    [{ type: 'gradient' }, ZONES],
+    [{ type: 'gradient' }, POINTS],
+    [{ type: 'size' }, ZONES],
+    [{ type: 'size', normalise: { by: 'field', field: 'people' } }, POINTS],
+  ] as const) {
+    const { legend, missing } = drawn(changes, RANGE, facts);
+    expect(last(legend)).toEqual({ kind: 'swatch', label: 'Non disponible', symbol: missing });
+    expect(legend?.entries.map(({ kind }) => kind)).toEqual([
+      ...[changes.type === 'size' ? 'sizes' : 'ramp', 'swatch'],
+    ]);
+  }
+  // Another field paints it: its own colour is not the one of the map.
+  const other: Renderer = {
+    ...{ ...LIMITS_10_20_40, defaultSymbol: marker(RED, 4) },
+    visualVariables: [{ ...colorInfo, field: 'people' }],
+  };
+  const swatch = read(other)?.entries.find(
+    (entry) => labels({ entries: [entry] } as never)?.[0] === 'Autres valeurs',
+  );
+  expect(swatch).toMatchObject({ symbol: { size: 4 } });
+  expect(swatch).not.toMatchObject({ symbol: { color: RED } });
+});
+test('limits are written as they are, when no width says what counts', () => {
+  const two = (limit: number) =>
+    labels(
+      drawn(
+        { classes: 2, method: 'manual', limits: [limit] },
+        { kind: 'classes', limits: [], min: 0, max: 9e3 },
+      ).legend,
+    )?.slice(0, 2);
+  expect(two(99.95)).toEqual(['moins de 99,95', 'plus de 99,95']);
+  expect(two(2019.5)).toEqual(['moins de 2\u202f019,5', 'plus de 2\u202f019,5']);
+  expect(two(0.123456789)).toEqual(['moins de 0,123456789', 'plus de 0,123456789']);
+  // Beside a wide class too.
+  expect(labels(read(classes(0, 99.95, 100_000), null))).toEqual(['de 0 à 99,95', 'de 99,95 à 100\u202f000']);
+  // The noise of a computation is not written.
+  expect(labels(read(classes(0, 33.333333333, 66.6666666), null))?.[0]).toBe('de 0 à 33,33');
+});
+test('a value on the centre is in the class below, and the legend says so', () => {
+  const around = (center: number, limits: number[], min: number, max: number) =>
+    labels(
+      drawn(
+        { palette: { kind: 'diverging', center, reversed: false }, classes: limits.length + 1 },
+        { kind: 'classes', limits, min, max },
+      ).legend,
+    )?.slice(0, -1);
+  expect(around(0, [-10, 0, 10], -30, 30)).toEqual([
+    ...['moins de −10', 'de −10 à 0', 'plus de 0 à 10', 'plus de 10'],
+  ]);
+  expect(around(100, [80, 100, 120], 50, 150)).toEqual([
+    ...['moins de 80', 'de 80 à 100', 'plus de 100 à 120', 'plus de 120'],
+  ]);
+  expect(around(0, [0], -30, 30)).toEqual(['0 ou moins', 'plus de 0']);
+  expect(around(100, [100], 50, 150)).toEqual(['100 ou moins', 'plus de 100']);
+});
+test('no lowest value is no minimum', () => {
+  const { minValue: _, ...renderer } = classes(0, 10, 20);
+  expect(labels(read(renderer, null))).toEqual(['moins de 10', 'de 10 à 20']);
+});
+test('one value for all: its symbol has a name', () => {
+  const equal = { kind: 'range', min: 5, max: 5 } as const;
+  const names = ['Toutes les valeurs', 'Non disponible'];
+  expect(labels(drawn({ type: 'gradient' }, equal).legend)).toEqual(names);
+  expect(labels(drawn({}, { kind: 'classes', limits: [], min: 5, max: 5 }).legend)).toEqual(names);
+});
+test('outside its scales, a style draws nothing and says nothing', () => {
+  const scales = { min: 10_000, max: 50_000 };
+  const at = (scale?: number) => drawn({ type: 'gradient', scales }, RANGE, ZONES, scale).legend;
+  expect([at(9_000), at(60_000)]).toEqual([null, null]);
+  for (const scale of [undefined, 10_000, 50_000]) expect(at(scale)).not.toBeNull();
+});
+test('size and colour: the grey is said, and the colour that no feature has', () => {
+  const spec = { type: 'color-size', field: 'repairs', second: 'rate' } as const;
+  const size = { min: 0, max: 100 };
+  const { legend, renderer } = drawn(spec, { kind: 'two-ranges', size, color: size }, POINTS);
+  expect(labels(legend)).toEqual([
+    ...['Réparations', null, 'Non disponible', 'Taux de réparation', null, 'Non disponible'],
+  ]);
+  const grey = renderer.type === 'classBreaks' && renderer.classBreakInfos[0]?.symbol.color;
+  expect(last(legend)).toMatchObject({ symbol: { color: grey } });
+  // Every colour is missing.
+  const nothing = { min: Number.NaN, max: Number.NaN };
+  const none = drawn(spec, { kind: 'two-ranges', size, color: nothing }, POINTS).legend;
+  expect(labels(none)?.slice(-2)).toEqual(['Taux de réparation', 'Non disponible']);
+  const one = drawn(spec, { kind: 'two-ranges', size, color: { min: 7, max: 7 } }, POINTS).legend;
+  expect(labels(one)?.slice(-2)).toEqual(['Taux de réparation', 'Toutes les valeurs']);
+});
+test('the ninth stop is not drawn, so it is not told', () => {
+  const nine = Array.from({ length: 9 }, (_, i) => ({ value: i, color: i < 8 ? RED : GREEN, size: 1 + i }));
+  const with9 = (variable: object) =>
+    read({ type: 'simple', symbol: marker(RED), visualVariables: [variable as never] })?.entries[0];
+  const ramp = with9({ ...colorInfo, stops: nine.map(({ value, color }) => ({ value, color })) });
+  expect(ramp).toMatchObject({ from: '0', to: '7 ou plus' });
+  expect((ramp as { colors: string[] }).colors).not.toContain('#008000');
+  const sizes = with9({
+    type: 'sizeInfo',
+    field: 'repairs',
+    stops: nine.map(({ value, size }) => ({ value, size })),
+  });
+  expect((sizes as { sizes: object[] }).sizes.at(-1)).toEqual({ size: 8, label: '7 ou plus' });
 });
 
 // ---- Against random drawings: the legend is read back and compared with the renderer.

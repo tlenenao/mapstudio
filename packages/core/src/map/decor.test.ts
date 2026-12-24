@@ -63,6 +63,19 @@ test('three layers: the names go from the top one to the bottom one', () => {
     expect(titles).toEqual(['haut', 'milieu', 'bas']);
   }
 });
+test('two layers with the same title have their names', () => {
+  const one = legendFor(LIMITS_10_20_40);
+  const legends = [one, { ...one, layer: 'Quartiers' }, { ...one, title: 'Autre' }];
+  const { decor } = drawn({
+    legends,
+    decor: { ...NOTHING, legend: 'right' },
+    size: { width: 200, height: 150 },
+  });
+  const texts = textsOf(decor).join(' ');
+  for (const title of ['Quartiers : Taux de réparation', 'Zones : Taux de réparation'])
+    expect(texts).toContain(title);
+  expect(texts).not.toContain('Zones : Autre');
+});
 test('too small: the map keeps its share, whole legends only, and the lack is said', () => {
   const legends = Array.from({ length: 6 }, (_, i) => ({
     ...legendFor(LIMITS_10_20_40),
@@ -79,6 +92,8 @@ test('too small: the map keeps its share, whole legends only, and the lack is sa
       const { decor, frame, overflow } = drawDecor(inputOf({ size, legends, decor: { ...NOTHING, legend } }));
       expect(overflow).toBe(true);
       expect(frame.width * frame.height).toBeGreaterThanOrEqual(0.6 * width * height - 0.01);
+      // Under 40 mm there is no room even for the words: `overflow` alone says it.
+      expect(decor === null).toBe(Math.min(width, height) < 40);
       if (!decor) continue;
       expect(faults(decor, width, height)).toEqual([]);
       const texts = textsOf(decor).join(' ');
