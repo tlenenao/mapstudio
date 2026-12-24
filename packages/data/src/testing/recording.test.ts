@@ -201,3 +201,17 @@ test('replays an empty response and an HTTP error', async () => {
   const statuses = ['empty', 'down'].map(async (p) => (await replayFetch(d)(`https://a.test/${p}`)).status);
   expect(await Promise.all(statuses)).toEqual([204, 503]);
 });
+test('keeps the byte order mark of a text', async () => {
+  const bytes = Uint8Array.from([0xef, 0xbb, 0xbf, 0x61]);
+  const { d } = await recorded('/q', undefined, bytes);
+  const r = await replayFetch(d)('https://portal.example/q');
+  expect(new Uint8Array(await r.arrayBuffer())).toEqual(bytes);
+});
+test('replaces the longest of two hosts or tokens that start alike', async () => {
+  const d = await dir();
+  const both = { 'gis.real.test': 'portal.example', 'gis.real.test:6443': 'server.example' };
+  const reply = 'https://gis.real.test:6443/?token=issued-1 https://gis.real.test/?token=issued-1-more';
+  await recordFetch(d, both, async () => new Response(reply))('https://gis.real.test/q');
+  const r = await replayFetch(d)('https://portal.example/q');
+  expect(await r.text()).toBe('https://server.example/?token=*** https://portal.example/?token=***');
+});
