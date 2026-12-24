@@ -1,5 +1,4 @@
 import { expect, test } from 'vitest';
-import type { DataResult } from '../schema/index.ts';
 import { describeChart, describeKpi } from './describe.ts';
 import { byMonth, groups, masked, resultOf, ZONES } from './testing/index.ts';
 
@@ -101,9 +100,8 @@ test('stays within a text alternative, whatever the names', () => {
     expect(text).not.toMatch(/[\u0000-\u001f\u202e]/);
   }
 });
-// The type says so once task 1.6 is merged.
 test('without a date, no period is named', () => {
-  const result = { ...resultOf(), period: null } as unknown as DataResult;
+  const result = { ...resultOf(), period: null };
   expect(describeKpi('Réparations', result)).toBe('Réparations : 240.');
   expect(describeChart('bar', result)).toContain('Réparations par zone, 6 valeurs.');
   expect(describeChart('bar', { ...result, points: [], total: null })).toMatch(/ Aucune donnée\.$/);

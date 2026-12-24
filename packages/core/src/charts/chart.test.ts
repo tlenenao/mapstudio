@@ -96,9 +96,7 @@ test('nothing to draw is said, never an empty drawing', () => {
   const empty = resultOf({ points: [], total: null });
   for (const kind of KINDS) {
     expect(textsOf(draw(kind, empty)).join(' ')).toBe('Aucune donnée pour cette période');
-    expect(textsOf(draw(kind, { ...empty, period: null } as unknown as DataResult)).join(' ')).toBe(
-      'Aucune donnée',
-    );
+    expect(textsOf(draw(kind, { ...empty, period: null })).join(' ')).toBe('Aucune donnée');
     const hidden = textsOf(draw(kind, resultOf({ total: null, totalMasked: true }))).join(' ');
     expect(hidden).toBe('Donnée protégée');
   }
