@@ -1,6 +1,6 @@
-import { type Definition, newDefinition } from '@mapstudio/core';
-import { expect, test, vi } from 'vitest';
-import { ApiFailure, createApiClient, mayBeCreated } from './api.ts';
+import { DEFAULT_THEME, type Definition, newDefinition } from '@mapstudio/core';
+import { afterEach, expect, test, vi } from 'vitest';
+import { ApiFailure, createApiClient, type FileRequest, mayBeCreated } from './api.ts';
 import { createFakeService } from './testing/service.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -27,6 +27,10 @@ const request = (changeId = crypto.randomUUID()) => ({
   label: 'titre',
   patches: [{ op: 'replace' as const, path: '/title/text', value: 'Autre' }],
   layout: null,
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 test('every route', async () => {
@@ -162,4 +166,111 @@ test('after a failed creation, what may exist all the same', () => {
     (code) => new ApiFailure(code),
   );
   expect(refused.map(mayBeCreated)).toEqual([false, false, false, false]);
+});
+
+const toExport: FileRequest = {
+  output: 'pdf',
+  document: {
+    ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
+    pages: [{ format: 'square', blocks: [] }],
+    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 3 },
+  },
+};
+const fileOf = (type = 'application/pdf', body: BodyInit = '%PDF-') =>
+  new Response(body, { headers: { 'content-type': type } });
+const never = () => new AbortController().signal;
+function exporting(...responses: (() => Response | Promise<Response>)[]) {
+  const { auth } = setup();
+  const fetch = vi.fn(async (_url: string, init: RequestInit): Promise<Response> => {
+    init.signal?.throwIfAborted();
+    return (responses.shift() ?? fileOf)();
+  });
+  return { auth, fetch, api: createApiClient({ auth, fetch: fetch as typeof globalThis.fetch, tab: TAB }) };
+}
+
+test.each([
+  ['pdf', 'application/pdf'],
+  ['png', 'image/png'],
+  ['svg', 'image/svg+xml; charset=utf-8'],
+] as const)('an export sends the document, and gives the file: %s', async (output, type) => {
+  const { fetch, api } = exporting(() => fileOf(type, 'abc'));
+  const file = await api.exportFile(ID, { ...toExport, output }, never());
+  expect(await file.text()).toBe('abc');
+  const [url, init] = fetch.mock.calls[0] ?? [];
+  expect(url).toBe(`/api/definitions/${ID}/exports`);
+  expect(init?.method).toBe('POST');
+  const headers = new Headers(init?.headers);
+  expect(headers.get('content-type')).toBe('application/json');
+  expect(headers.get('x-esri-authorization')).toBe('Bearer first');
+  // A text, never a stream: the browser announces its size, which the service requires.
+  expect(init?.body).toBe(JSON.stringify({ ...toExport, output }));
+});
+test('an export waits longer than the service, the other calls do not', async () => {
+  const limit = vi.spyOn(AbortSignal, 'timeout');
+  await exporting().api.exportFile(ID, toExport, never());
+  // The 75 s of the service, then the 60 s that it leaves to take the file.
+  expect(limit.mock.calls[0]?.[0]).toBeGreaterThan(135_000);
+  limit.mockClear();
+  await setup().api.read(ID);
+  expect(limit).toHaveBeenCalledExactlyOnceWith(60_000);
+});
+test('an export stops at its limit', async () => {
+  const { fetch, api } = exporting();
+  vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(AbortSignal.abort());
+  await expect(api.exportFile(ID, toExport, never())).rejects.toMatchObject({ code: 'offline' });
+  expect(fetch.mock.calls.map(([, init]) => init.signal?.aborted)).toEqual([true]);
+});
+test('an export refused for its token is sent once more', async () => {
+  const { auth, fetch, api } = exporting(() => new Response(null, { status: 401 }));
+  await api.exportFile(ID, toExport, never());
+  expect(auth.refresh).toHaveBeenCalledExactlyOnceWith('first');
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+test('an export cancelled stops its request, even before the token is there', async () => {
+  const { fetch, api } = exporting(() => fileOf());
+  const stop = new AbortController();
+  const file = api.exportFile(ID, toExport, stop.signal);
+  stop.abort();
+  await expect(file).rejects.toBeInstanceOf(ApiFailure);
+  expect(fetch.mock.calls.every(([, init]) => init.signal?.aborted)).toBe(true);
+});
+test.each([
+  ['invalid', 400],
+  ['not-found', 404],
+  ['too-large', 413],
+  ['quota', 429],
+  ['export-quota', 429],
+  ['unsupported', 501],
+  ['unavailable', 503],
+  ['busy', 503],
+  ['export-timeout', 504],
+] as const)('an export refused says why: %s', async (error, status) => {
+  const { api } = exporting(() => Response.json({ error }, { status }));
+  await expect(api.exportFile(ID, toExport, never())).rejects.toMatchObject({ code: error });
+});
+// Saved as a PDF, the page of a proxy would only open as a broken file.
+test.each([
+  ['the page of a proxy', () => fileOf('text/html', '<html>')],
+  ['another kind of file', () => fileOf('image/png')],
+  ['an empty file', () => fileOf('application/pdf', '')],
+])('an export never gives %s', async (_, response) => {
+  await expect(exporting(response).api.exportFile(ID, toExport, never())).rejects.toMatchObject({
+    code: 'unavailable',
+  });
+});
+test('an export cut on its way gives nothing', async () => {
+  const cut = () => {
+    let sent = false;
+    const body = new ReadableStream({
+      pull(stream) {
+        if (sent) stream.error(new TypeError('network error'));
+        else stream.enqueue(new Uint8Array([37]));
+        sent = true;
+      },
+    });
+    return fileOf('application/pdf', body);
+  };
+  await expect(exporting(cut).api.exportFile(ID, toExport, never())).rejects.toMatchObject({
+    code: 'offline',
+  });
 });
