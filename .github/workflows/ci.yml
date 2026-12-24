@@ -8,6 +8,10 @@ permissions:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  # For the composition. Any password: the database lives as long as the job.
+  DATABASE_PASSWORD: smoke/@:#?
+  COMPOSE_FILE: deploy/compose.yaml
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -44,24 +48,32 @@ jobs:
         env:
           HADOLINT: hadolint/hadolint:v2.17.0@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569
   smoke:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      # Any value: the database lives as long as the job.
-      DATABASE_PASSWORD: smoke/@:#?
-      COMPOSE_FILE: deploy/compose.yaml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version-file: .nvmrc }
-      # Builds both images in parallel.
-      # No layer cache. Measured: 34 s with it, 38 s without, and 2 min to fill it, because the base
-      # image is pulled either way.
-      - run: docker compose build
-      - run: docker compose up --detach
-      - run: node scripts/smoke.mjs
-      - run: docker image ls && docker compose stats --no-stream
-        if: always()
-      - run: docker compose logs --timestamps
-        if: failure()
+      - uses: ./.github/actions/smoke
+  # On main, the same check, then the publication of the very images it tested. One job, because an artifact
+  # or a cache of a public repository would let anyone download them. Not the job above, because permissions
+  # cannot depend on the event, and pull requests must never hold the write permission.
+  smoke-and-publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/smoke
+      # The only step that is given the token.
+      - run: node scripts/publish-images.mjs
+        env:
+          REGISTRY: ghcr.io/${{ github.repository_owner }}
+          PACKAGES_API: ${{ github.api_url }}/users/${{ github.repository_owner }}/packages/container
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          IMAGE_TAG: ${{ github.sha }}
