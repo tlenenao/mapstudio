@@ -1,20 +1,23 @@
 import type { Auth } from '@mapstudio/auth';
 import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useState, useSyncExternalStore } from 'react';
+import { signInAgain, signOut } from '../persistence/leave.ts';
 import { texts } from '../texts.ts';
 import styles from './editor.module.css';
 
-/** The session, from the page of the author. Leaving it loses what is not saved: until 1.13, everything. */
-export function Account({ auth, isChanged }: { auth: Auth; isChanged: () => boolean }): ReactNode {
+/** The session, from the page of the author. `isKept`: every change is written somewhere. */
+export function Account({ auth, isKept }: { auth: Auth; isKept: boolean }): ReactNode {
   const { status } = useSyncExternalStore(auth.subscribe, auth.getState);
   const [failed, setFailed] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
   const { session } = texts;
-  // ponytail: the question of the browser, which weighs nothing. 1.13 saves the page, and removes it.
-  const mayLeave = () => !isChanged() || confirm(session.leaving);
   const signIn = () => {
-    if (!mayLeave()) return;
     setFailed(false);
-    auth.signIn(location.pathname + location.search + location.hash).catch(() => setFailed(true));
+    signInAgain(auth, location.pathname + location.search).catch(() => setFailed(true));
+  };
+  const leave = () => {
+    setIsLeaving(true);
+    void signOut(auth).finally(() => setIsLeaving(false));
   };
   return (
     <div className={styles.account}>
@@ -27,11 +30,13 @@ export function Account({ auth, isChanged }: { auth: Auth; isChanged: () => bool
             </Button>
           }
         >
-          {session.lost}
+          {session.lost} {isKept ? session.kept : session.notKept}
           {failed && ` ${session.failures.unavailable}`}
         </Banner>
       )}
-      <Button onPress={() => mayLeave() && void auth.signOut()}>{session.signOut}</Button>
+      {/* The last send may take a while. */}
+      <p role="status">{isLeaving ? session.leaving : ''}</p>
+      <Button onPress={() => !isLeaving && leave()}>{session.signOut}</Button>
     </div>
   );
 }

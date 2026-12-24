@@ -1,4 +1,4 @@
-import { newDefinition } from '@mapstudio/core';
+import { type Block, newDefinition } from '@mapstudio/core';
 import type { Page } from '@playwright/test';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { test as served } from './definitions.ts';
@@ -485,5 +485,175 @@ test.describe('the library', () => {
     await expect(links).toHaveCount(61);
     await expect(links.last()).toHaveText('Fiche 0');
     await expect(button(page, 'Afficher la suite')).toHaveCount(0);
+  });
+});
+
+test.describe('the editor', () => {
+  const EDITOR = `/e/${ID}`;
+  const settings = (page: Page) => page.getByRole('complementary', { name: 'Réglages' });
+  const block = (page: Page, id: string) => page.locator(`[data-block="${id}"]`);
+  const linesOf = (page: Page, id: string) =>
+    block(page, id)
+      .locator('[data-line]')
+      .evaluateAll((all) => all.map((one) => one.textContent));
+  const text = (id: string, order: number, words: string): Block => ({
+    id,
+    mode: 'locked',
+    alt: null,
+    type: 'text',
+    role: 'body',
+    text: [{ kind: 'body', align: 'left', runs: [{ text: words }] }],
+    placement: { mode: 'grid', slot: 'main', order, span: null },
+  });
+  const LONG = 'Les ateliers ont rendu les objets réparés dans la semaine, sauf ceux qui attendaient. ';
+  async function edit(page: Page): Promise<void> {
+    await signedIn(page);
+    await page.goto(EDITOR);
+    await expect(button(page, 'Annuler (Ctrl+Z)')).toBeVisible();
+  }
+  const remove = async (page: Page, id: string) => {
+    await page.locator(`[data-frame="${id}"]`).press('Delete');
+    await expect(block(page, id)).toHaveCount(0);
+  };
+  test.beforeEach(({ service }) => {
+    service.seed(ID, {
+      ...titled('Bilan'),
+      pages: [
+        {
+          id: 'page-1',
+          blocks: [text('intro', 0, LONG.repeat(3)), text('note', 1, 'À noter.'), text('end', 2, 'Fin.')],
+        },
+      ],
+    });
+  });
+
+  test('shows the infographic of the service, and keeps a change across a reload', async ({
+    page,
+    service,
+  }) => {
+    await edit(page);
+    await expect(block(page, 'note')).toBeVisible();
+    await says(page, /^Enregistré /);
+    await expectAccessible(page);
+    await remove(page, 'note');
+    await page.reload();
+    await expect(block(page, 'intro')).toBeVisible();
+    await expect(block(page, 'note')).toHaveCount(0);
+    await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(2);
+  });
+  test('saves the lines of the page, and shows those saved', async ({ page, service }) => {
+    await edit(page);
+    const measured = await linesOf(page, 'intro');
+    await remove(page, 'note');
+    await online(page);
+    await expect.poll(() => service.find(ID).layout?.paragraphs.length).toBeGreaterThan(1);
+    // As another browser may have cut it: the last word of the first line goes down.
+    const paragraph = service.find(ID).layout?.paragraphs.find(({ lines }) => lines.length > 1);
+    const [first, second] = [paragraph?.lines[0]?.runs[0], paragraph?.lines[1]?.runs[0]];
+    if (!first || !second) throw new Error('too short');
+    const at = first.text.trimEnd().lastIndexOf(' ') + 1;
+    second.text = first.text.slice(at) + second.text;
+    first.text = first.text.slice(0, at);
+    // Without the draft, whose lines come first.
+    await page.goto('/');
+    await expect(heading(page)).toHaveText('Bibliothèque');
+    await press(page, 'Se déconnecter');
+    await signIn(page);
+    await expect(heading(page)).toHaveText('Bibliothèque');
+    await page.goto(EDITOR);
+    await expect(block(page, 'intro')).toBeVisible();
+    const reopened = await linesOf(page, 'intro');
+    expect(reopened[0]).toBe(first.text);
+    expect(reopened[0]).not.toBe(measured[0]);
+    expect(reopened.join('')).toBe(measured.join(''));
+    // The next change does not cut them again.
+    await remove(page, 'end');
+    await online(page);
+    await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(1);
+    expect(service.find(ID).layout?.paragraphs[0]?.lines[0]?.runs[0]?.text).toBe(first.text);
+  });
+  test('read only, keeps the focus of the settings beside the page', async ({ context, page }) => {
+    await edit(page);
+    await press(page, 'Chiffre clé');
+    await expect(settings(page).getByRole('heading', { level: 2 })).toBeFocused();
+    const second = await context.newPage();
+    await edit(second);
+    await press(second, 'Reprendre ici');
+    await expect(second.getByRole('button', { name: 'Chiffre clé', exact: true })).toBeVisible();
+    // The first one learns it at its next change.
+    const label = settings(page).getByRole('textbox', { name: 'Libellé' });
+    await label.fill('Visites');
+    await says(page, 'Lecture seule : ouverte dans un autre onglet');
+    await expect(label).toHaveCount(0);
+    await expect(settings(page)).toBeFocused();
+    await expectAccessible(page);
+  });
+  test('a conflict: the version of the service replaces the page', async ({ page, service }) => {
+    await edit(page);
+    service.fate = ({ name }) => (name === 'PATCH' ? 'unreachable' : 'served');
+    await remove(page, 'note');
+    await page.goto('/');
+    await expect(heading(page)).toHaveText('Bibliothèque');
+    service.fate = () => 'served';
+    elsewhere(service);
+    await page.goto(EDITOR);
+    await expect(page.getByRole('alert')).toContainText('modifiée ailleurs');
+    await expect(block(page, 'intro')).toBeVisible();
+    await expect(block(page, 'note')).toHaveCount(0);
+    await expectAccessible(page);
+    await press(page, 'Choisir la version à garder');
+    await press(page, 'Reprendre la version enregistrée');
+    await expect(block(page, 'note')).toBeVisible();
+    await remove(page, 'end');
+    await online(page);
+    await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(2);
+    expect(titleIn(service)).toBe('Changé ailleurs');
+  });
+  test('a copy opens at its own address', async ({ page, service }) => {
+    await edit(page);
+    service.fate = ({ name }) => (name === 'PATCH' ? 413 : 'served');
+    await remove(page, 'note');
+    await online(page);
+    await press(page, 'Choisir la version à garder');
+    await press(page, 'Garder ma version dans une copie');
+    await says(page, /Vous travaillez maintenant dans la copie/);
+    const copy = [...service.definitions.keys()].find((id) => id !== ID);
+    await expect(page).toHaveURL(new RegExp(`/e/${copy}$`));
+    await expect(block(page, 'intro')).toBeVisible();
+    await expect(block(page, 'note')).toHaveCount(0);
+  });
+  test('says that it cannot be opened, and still lets the person sign out', async ({ page, service }) => {
+    await signedIn(page);
+    service.definitions.clear();
+    await page.goto(EDITOR);
+    await expect(page.getByRole('alert')).toContainText('n’existe pas, ou plus');
+    await expectAccessible(page);
+    await press(page, 'Se déconnecter');
+    await expect(heading(page)).toHaveText('Connexion');
+  });
+  test('a lost session promises nothing that is not true', async ({ context, page, portal }) => {
+    await context.addInitScript(() => {
+      IDBObjectStore.prototype.put = () => {
+        throw new DOMException('full', 'QuotaExceededError');
+      };
+    });
+    await edit(page);
+    portal.oauth.accessTokens.clear();
+    portal.oauth.options.failure = 'refused';
+    await remove(page, 'note');
+    await expect(page.getByRole('alert')).toContainText('ne sont enregistrées nulle part');
+    await expect(page.getByRole('alert')).not.toContainText('Votre travail est conservé');
+  });
+  test('signing out from the library leaves no content', async ({ page }) => {
+    await edit(page);
+    await remove(page, 'note');
+    await online(page);
+    await says(page, 'Enregistré à 10:00');
+    await page.goto('/');
+    await expect(heading(page)).toHaveText('Bibliothèque');
+    expect(await draftsOf(page)).toMatchObject([{ base: {} }]);
+    await press(page, 'Se déconnecter');
+    await expect(heading(page)).toHaveText('Connexion');
+    expect(await draftsOf(page)).toEqual([{ tab: expect.any(String) }]);
   });
 });

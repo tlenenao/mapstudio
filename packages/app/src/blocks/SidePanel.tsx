@@ -65,6 +65,20 @@ export function SidePanel({
     heading.current?.focus();
   });
 
+  // Read only, the settings go away: the focus that was in them, or in a list that they opened, stays beside.
+  const hadFocus = useRef(false);
+  useEffect(
+    () =>
+      store.subscribe((state, before) => {
+        if (state.readOnly && !before.readOnly) hadFocus.current = document.activeElement !== document.body;
+      }),
+    [store],
+  );
+  useEffect(() => {
+    if (readOnly && hadFocus.current && document.activeElement === document.body) side.current?.focus();
+    hadFocus.current = false;
+  }, [readOnly]);
+
   const { actions, announce: says } = texts.editor;
   const { change, select } = store.getState();
   const insert = (type: DataBlock['type']) => {
