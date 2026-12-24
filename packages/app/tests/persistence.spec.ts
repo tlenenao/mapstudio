@@ -68,39 +68,6 @@ async function openInConflict(page: Page, service: FakeService): Promise<void> {
   await expect(page.getByRole('alert')).toContainText('modifiée ailleurs');
 }
 
-test.describe('trace', () => {
-  for (let i = 0; i < 6; i++)
-    test(`reload ${i}`, async ({ page, service }) => {
-      const events: string[] = [];
-      const began = Date.now();
-      const { fetch: serve } = service;
-      service.fetch = (async (input: string, init: RequestInit) => {
-        const tab = new Headers(init.headers).get('x-tab')?.slice(0, 4);
-        events.push(`${Date.now() - began} ${init.method} ${input.slice(-8)} ${tab}`);
-        const response = await serve(input, init);
-        events.push(`${Date.now() - began} = ${response.status} ${tab}`);
-        return response;
-      }) as typeof fetch;
-      page.on('request', (r) => {
-        if (/definitions/.test(r.url())) events.push(`${Date.now() - began} seen ${r.method()}`);
-      });
-      page.on('requestfailed', (r) =>
-        events.push(`${Date.now() - began} failed ${r.method()} ${r.failure()?.errorText}`),
-      );
-      await open(page);
-      await field(page).fill('Bilan annuel');
-      events.push(`${Date.now() - began} reload`);
-      await page.reload();
-      await expect(field(page)).toBeVisible();
-      await page.waitForTimeout(700);
-      const value = await field(page).inputValue();
-      const line = await page.locator('main').innerText();
-      const drafts = JSON.stringify(await draftsOf(page)).replace(/"definition":.*?"revision"/g, '');
-      console.log(`TRACE ${value} | ${line.slice(0, 80).replaceAll('\n', ' ')} | ${events.join(' ; ')}`);
-      if (value !== 'Bilan annuel')
-        throw new Error([value, line, titleIn(service), drafts.slice(0, 600), ...events].join('\n'));
-    });
-});
 test.describe('the save', () => {
   test('says where the work is, at each step', async ({ page, service }) => {
     await open(page);
@@ -148,7 +115,7 @@ test.describe('the save', () => {
     await field(page).fill('Bilan annuel');
     await says(page, 'Enregistré sur cet appareil');
     await page.close();
-    // The lock was not given back.
+    // The outage lasts: the lock, which could not be given back, expires.
     service.find(ID).lock = null;
     const again = await context.newPage();
     await open(again);
@@ -500,7 +467,7 @@ test.describe('the library', () => {
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
   test('gives the oldest ones on request', async ({ page, service }) => {
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 60; i++) {
       const id = `00000000-0000-4000-9000-0000000000${i + 10}`;
       service.seed(id, titled(`Fiche ${i}`));
       service.find(id).updatedAt = new Date(Date.UTC(2025, 0, 1, 0, i)).toISOString();
