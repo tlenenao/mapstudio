@@ -45,10 +45,13 @@ export class ApiFailure extends Error {
   readonly code: FailureCode;
   /** The current one, with `conflict` only. */
   readonly revision: number | null;
-  constructor(code: FailureCode, revision: number | null = null) {
+  /** What the service refuses, as a JSON Pointer in the body. */
+  readonly path: string | null;
+  constructor(code: FailureCode, revision: number | null = null, path: string | null = null) {
     super(`api: ${code}`);
     this.code = code;
     this.revision = revision;
+    this.path = path;
   }
 }
 
@@ -61,7 +64,10 @@ const EXPORT_TIMEOUT_MS = 180_000;
 
 async function failureOf(response: Response): Promise<ApiFailure> {
   const body = apiErrorSchema.safeParse(await response.json().catch(() => null));
-  if (body.success) return new ApiFailure(body.data.error, body.data.revision ?? null);
+  if (body.success) {
+    const { error, revision = null, path = null } = body.data;
+    return new ApiFailure(error, revision, path);
+  }
   // A proxy answered, not the service. Only the size would be refused again.
   return new ApiFailure(response.status === 413 ? 'too-large' : 'unavailable');
 }
