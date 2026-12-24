@@ -117,6 +117,25 @@ test('a text is written on the page, saved, and read again', async ({ page, serv
   );
   await expect(text).toHaveCount(0);
 });
+test('a text inserted before the page is shown is written there as soon as it is', async ({ page }) => {
+  let show = () => {};
+  const isShown = new Promise<void>((resolve) => {
+    show = resolve;
+  });
+  await page.route(/source-serif-4-latin-700-normal.*woff/, async (route) => {
+    await isShown;
+    await route.continue();
+  });
+  await open(page);
+  await button(page, 'Titre').click();
+  await expect(sheet(page)).toHaveCount(0);
+  show();
+  await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toBeFocused();
+  await page.keyboard.type('Bilan');
+  await page.keyboard.press('Escape');
+  await expect(sheet(page).getByRole('heading', { level: 1 }).locator('[data-line]')).toHaveText('Bilan');
+  await expect(blocks(page)).toHaveCount(1);
+});
 test('the last letters typed are found again when the page is left at once', async ({ page }) => {
   await open(page);
   await button(page, 'Titre').click();
