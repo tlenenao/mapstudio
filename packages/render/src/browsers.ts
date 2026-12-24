@@ -41,6 +41,8 @@ export function createBrowsers({
       const timer = setTimeout(() => abandon(failure(504, 'Chromium took too long')), timeoutMs);
       const work = async () => {
         const { browser } = await opening;
+        // Playwright may never answer the opening of a page when Chromium dies during it.
+        browser.on('disconnected', () => abandon(new Error('Chromium stopped')));
         const context = await browser.newContext({ serviceWorkers: 'block' });
         await context.route('**/*', (route) =>
           new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),

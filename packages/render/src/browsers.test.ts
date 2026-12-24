@@ -11,8 +11,13 @@ afterEach(() => void vi.useRealTimers());
 
 // Like Playwright: whatever a page is doing fails when its browser is killed.
 function launcher({ print = async (): Promise<Buffer> => PDF, status = 200, startup = 0 } = {}) {
-  const launched: { killed: boolean; printed: boolean; url: string | undefined; route: Route | undefined }[] =
-    [];
+  const launched: {
+    killed: boolean;
+    printed: boolean;
+    url: string | undefined;
+    route: Route | undefined;
+    crash: () => void;
+  }[] = [];
   type Route = (route: unknown) => void;
   const launch = vi.fn(async (): Promise<Chromium> => {
     if (startup > 0) await new Promise((resolve) => setTimeout(resolve, startup));
@@ -21,6 +26,7 @@ function launcher({ print = async (): Promise<Buffer> => PDF, status = 200, star
       printed: false,
       url: undefined,
       route: undefined,
+      crash: () => {},
     };
     launched.push(state);
     const death = Promise.withResolvers<never>();
@@ -48,7 +54,10 @@ function launcher({ print = async (): Promise<Buffer> => PDF, status = 200, star
       state.killed = true;
       death.reject(new Error('Target closed'));
     };
-    return { kill, browser: { newContext: async () => context } } as unknown as Chromium;
+    const on = (_event: 'disconnected', listener: () => void) => {
+      state.crash = listener;
+    };
+    return { kill, browser: { newContext: async () => context, on } } as unknown as Chromium;
   });
   return { launch, launched, browsers: createBrowsers({ launch, appUrl: APP }) };
 }
@@ -66,6 +75,17 @@ test('an export has a browser of its own, open on the page, and killed afterward
   await vi.advanceTimersByTimeAsync(10);
   expect(launched[1]?.killed).toBe(true);
   expect(await Promise.all(exports)).toEqual(['done', 'done']);
+});
+// Playwright may leave the opening of a page without an answer when Chromium dies during it.
+test('a browser that dies ends its export at once, whatever the page waits for', async () => {
+  const { browsers, launched } = launcher();
+  const ended = settle(browsers.exportPage(never, 60_000));
+  await vi.advanceTimersByTimeAsync(10);
+  launched[0]?.crash();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(launched[0]?.killed).toBe(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(await ended).toEqual(new Error('Chromium stopped'));
 });
 test('a failed export gives its error, and its browser is killed', async () => {
   const { browsers, launched } = launcher();
