@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brotliCompressSync } from 'node:zlib';
 
+const pictograms = 'src/icons/data.json';
 // The modules of each screen, with their static imports and the Workers they start. A module loaded on demand counts only if named here.
 const budgets = [
   { screen: 'library', limit: 150, modules: ['index.html', 'src/routes/Library.tsx'] },
@@ -16,6 +17,7 @@ const budgets = [
       ...['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx'],
     ],
   },
+  { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];
 
 const { positionals, values } = parseArgs({
@@ -61,6 +63,10 @@ for (const { screen, limit, modules } of budgets) {
       console.error(`${screen}: ${module} is not in the manifest`);
       process.exitCode = 1;
     }
+  }
+  if (!modules.includes(pictograms) && [...files.values()].includes(pictograms)) {
+    console.error(`${screen}: ${pictograms} must load on demand`);
+    process.exitCode = 1;
   }
   const weights = [...files].map(([file, module]) => ({ module, weight: kilobytes(file) }));
   const total = weights.reduce((sum, { weight }) => sum + weight, 0);

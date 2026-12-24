@@ -72,7 +72,12 @@ function Content({ block, printing, drawing }: Shown): ReactNode {
 }
 
 const isLine = ({ content }: ComputedBlock) => content.kind === 'shape' && content.shape === 'line';
-const BlockView = memo(function BlockView({ block, printing, drawing }: Shown) {
+const BlockView = memo(function BlockView({
+  block,
+  printing,
+  drawing,
+  isEmpty,
+}: Shown & { isEmpty: boolean }) {
   return (
     <div
       data-block={block.id}
@@ -80,7 +85,7 @@ const BlockView = memo(function BlockView({ block, printing, drawing }: Shown) {
       className={styles.block}
       style={placeStyle(block)}
     >
-      <Content block={block} printing={printing} drawing={drawing} />
+      {!isEmpty && <Content block={block} printing={printing} drawing={drawing} />}
     </div>
   );
 });
@@ -92,6 +97,7 @@ export function PageView({
   edges,
   overlay,
   printing = false,
+  typed = null,
   layer,
   drawings,
 }: {
@@ -101,6 +107,8 @@ export function PageView({
   overlay?: ReactNode;
   // In /render: see FrozenText. The renderer paints the sheet, or leaves it transparent.
   printing?: boolean;
+  // The block whose text is in an editor, laid over it: not drawn here.
+  typed?: string | null;
   // Only the blocks of this one.
   layer?: Layer | undefined;
   // The address of the drawing of each map, by block. Without one, only its frame is painted.
@@ -124,7 +132,13 @@ export function PageView({
         {page.blocks
           .filter(({ id }) => layers?.get(id) === layer)
           .map((block) => (
-            <BlockView key={block.id} block={block} printing={printing} drawing={drawings?.get(block.id)} />
+            <BlockView
+              key={block.id}
+              block={block}
+              printing={printing}
+              drawing={drawings?.get(block.id)}
+              isEmpty={block.id === typed}
+            />
           ))}
         {overlay}
       </div>
