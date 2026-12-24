@@ -1,5 +1,5 @@
 import { createOAuthServer, PORTAL } from '@mapstudio/auth/testing';
-import type { AppConfig, AppSettings, Indicator } from '@mapstudio/core';
+import type { AppConfig, AppSettings, CatalogueEntry, Indicator } from '@mapstudio/core';
 import { RECORDINGS, REPAIRS, replayFetch, SETTINGS } from '@mapstudio/data/testing';
 import { type BrowserContext, expect, type Page, type Route } from '@playwright/test';
 
@@ -15,6 +15,10 @@ export type Portal = {
   addresses: string[];
   logs: string[];
   indicators: Indicator[];
+  /** Those that the catalogue of the service keeps, beside the ones that the settings offer. */
+  versions: Pick<CatalogueEntry<Indicator>, 'content' | 'retired'>[];
+  /** What else the settings say. */
+  settings: () => Partial<AppSettings>;
   /** Waited for before each answer, of the Portal, its servers and the service. */
   before: (url: URL, params: Record<string, string>) => Promise<unknown> | undefined;
   /** What stops working. */
@@ -33,6 +37,8 @@ export async function simulatePortal(context: BrowserContext): Promise<Portal> {
     addresses: [],
     logs: [],
     indicators: [REPAIRS],
+    versions: [],
+    settings: () => ({}),
     before: () => undefined,
     down: { service: false, layers: false },
   };
@@ -71,7 +77,29 @@ export async function simulatePortal(context: BrowserContext): Promise<Portal> {
         /^Bearer (.+)$/.exec(route.request().headers()['x-esri-authorization'] ?? '') ?? [];
       if (!oauth.accessTokens.has(token)) return json({ error: 'unauthenticated' }, 401);
       const { indicators } = portal;
-      return json({ ...SETTINGS, trustedUrls: [SERVER], indicators } satisfies AppSettings);
+      return json({
+        ...SETTINGS,
+        trustedUrls: [SERVER],
+        indicators,
+        ...portal.settings(),
+      } satisfies AppSettings);
+    }),
+  );
+  await context.route(
+    '**/api/catalogue/indicator/*/*',
+    answering((url, _params, route) => {
+      if (down.service) return json({ error: 'unavailable' }, 503);
+      const token = (route.request().headers()['x-esri-authorization'] ?? '').replace(/^Bearer /, '');
+      if (!oauth.accessTokens.has(token)) return json({ error: 'unauthenticated' }, 401);
+      const [id, version] = url.pathname.split('/').slice(-2);
+      const entry = portal.versions.find(
+        ({ content }) => content?.id === id && `${content?.version}` === version,
+      );
+      if (!entry?.content) return json({ error: 'not-found' }, 404);
+      return json({
+        ...{ kind: 'indicator', id: entry.content.id, version: entry.content.version },
+        ...{ createdAt: '2026-01-01T00:00:00.000Z', ...entry },
+      } satisfies CatalogueEntry<Indicator>);
     }),
   );
   await context.route(

@@ -50,6 +50,7 @@ export const texts = {
     formats,
     create: 'Nouvelle infographie',
     creating: 'Création en cours…',
+    manage: 'Gérer les sujets et les indicateurs',
     empty: 'Aucune infographie pour l’instant. Choisissez un format, puis créez la première.',
     list: 'Vos infographies',
     changed: (at: string) => `modifiée ${at}`,
@@ -276,6 +277,10 @@ export const texts = {
     fields: {
       indicator: 'Indicateur',
       gone: 'Indicateur supprimé',
+      unread: 'Indicateur non lu',
+      numbered: (name: string, version: number) => `${name} (version ${version})`,
+      older: (name: string, version: number) => `${name} (version ${version}, ancienne)`,
+      retired: (name: string, version: number) => `${name} (version ${version}, indicateur retiré)`,
       kind: 'Forme',
       groupBy: 'Regroupement',
       goneGroup: 'Dimension supprimée',
@@ -376,9 +381,11 @@ export const texts = {
     output: 'Fichier',
     outputs: {
       pdf: 'PDF, pour imprimer et partager',
+      'pdf-accessible': 'PDF accessible, pour les lecteurs d’écran',
       png: 'PNG, une image',
       svg: 'SVG, un dessin vectoriel',
     },
+    accessible: 'Contrôlé automatiquement. Cela ne remplace pas un essai avec un lecteur d’écran.',
     start: 'Exporter',
     cancel: 'Annuler l’export',
     close: 'Fermer',
@@ -422,12 +429,26 @@ export const texts = {
       missingSource: (source: string) =>
         `${source ? `la source « ${source} » n’est pas citée` : 'aucune source n’est citée'} sur la page. Ajoutez les sources.`,
       missingMap: 'la carte ne peut pas être exportée. Retirez le bloc pour l’instant.',
+      heavyMap:
+        'les cartes sont trop lourdes pour ce fichier, celle-ci surtout. Simplifiez-la ou retirez-la.',
+      remotePicture:
+        'la carte utilise une image qui n’est pas dans son fichier : cette image manquerait. Retirez-la de la carte, ou retirez le bloc.',
       mapOverlap: 'il est sur une carte et sous une autre. Déplacez-le, ou changez l’ordre des blocs.',
       mapRefused:
         'la carte ne peut pas être mise dans le fichier. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, elle est endommagée ou trop lourde : simplifiez-la ou retirez-la.',
       notDrawn: 'MapStudio ne dessine pas encore ce type de bloc. Retirez-le pour l’instant.',
       noData: 'aucune donnée pour cette période. Vérifiez la période : le bloc sera exporté ainsi.',
       missingAlt: 'il manque un texte alternatif. Ajoutez-le pour les personnes qui ne voient pas la page.',
+      nothingToRead: 'La page n’a rien à lire : ni texte, ni bloc décrit. Ajoutez un titre ou un texte.',
+      noTitle:
+        'La page n’a pas de titre principal, qui donne son nom au fichier. Insérez un bloc « Titre » et écrivez-le.',
+      emptyDrawing: 'il est vide, et sa description serait perdue. Remplissez-le ou retirez-le.',
+      textOffSheet:
+        'son texte est en tout ou partie hors de la feuille. Déplacez-le dans la page, ou raccourcissez-le.',
+      offSheet: 'il est hors de la feuille. Déplacez-le dans la page.',
+      titleOrder:
+        'son titre serait lu avant le titre principal. Déplacez-le après lui. Si le titre principal est posé librement, retirez-le, puis insérez un bloc « Titre » : il ira dans le bandeau.',
+      blankTitle: 'un titre n’est fait que d’espaces. Écrivez-le, ou retirez-le.',
     },
     notMade: 'La page n’a pas pu être préparée. Rechargez l’application, puis réessayez.',
     failures: {
@@ -442,6 +463,7 @@ export const texts = {
       quota: 'Trop de demandes à la suite. Attendez une minute, puis réessayez.',
       unavailable: 'MapStudio n’a pas pu faire le fichier. Réessayez dans un instant.',
       'export-quota': 'Vous avez fait tous les exports permis aujourd’hui. Revenez demain.',
+      'asset-quota': 'Vous avez déposé toutes les images permises. Prévenez la personne qui gère MapStudio.',
       busy: 'Un autre export est en cours, le vôtre ou celui d’une autre personne. Réessayez dans quelques secondes.',
       'export-timeout':
         'La page est trop longue à dessiner. Retirez des blocs ou choisissez un format plus petit, puis réessayez.',
@@ -478,6 +500,7 @@ export const texts = {
   },
   data: {
     unknownIndicator: 'Cet indicateur n’est plus disponible.',
+    unread: 'MapStudio n’a pas pu lire la définition de cet indicateur.',
     typedTable: 'Ce tableau ne peut pas encore être affiché.',
     errors: {
       aborted: 'La lecture des données a été interrompue.',

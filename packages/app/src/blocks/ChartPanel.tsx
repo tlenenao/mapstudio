@@ -10,6 +10,7 @@ import {
 } from '@mapstudio/core';
 import { Select } from '@mapstudio/ui';
 import type { ReactNode } from 'react';
+import type { VersionState } from '../data/useBlockData.ts';
 import type { BlockData } from '../page/content.ts';
 import { texts } from '../texts.ts';
 import { DataFields, type Edit, WordFields } from './DataFields.tsx';
@@ -38,12 +39,14 @@ export function ChartPanel({
   block,
   data,
   indicators,
+  versions,
   timeZone,
   edit,
 }: {
   block: BlockOf<'chart'>;
   data: BlockData | null;
   indicators: readonly Indicator[];
+  versions: ReadonlyMap<string, VersionState>;
   timeZone: string;
   edit: Edit;
 }): ReactNode {
@@ -55,7 +58,14 @@ export function ChartPanel({
   const reasons = [...refused].map(([kind, problem]) => impossibleOne(kinds[kind], problems[problem]));
   return (
     <>
-      <DataFields data={block.data} indicators={indicators} timeZone={timeZone} edit={edit} grouped />
+      <DataFields
+        data={block.data}
+        indicators={indicators}
+        versions={versions}
+        timeZone={timeZone}
+        edit={edit}
+        grouped
+      />
       <Select
         label={fields.kind}
         value={block.kind}

@@ -1,0 +1,19 @@
+H1 Réparations à l’atelier : +12,5 %
+H2 Où l’été a mûri : cœur, naïf, Œuvre
+P Les réparations de l’atelier ont progressé de 12,5 % en un an, soit 1 234 567 interventions supplémentaires ; cette augmentation exceptionnelle s’explique principalement par l’élargissement des horaires, la réorganisation administrative et l’accompagnement personnalisé des bénéficiaires. Est-ce anticonstitutionnellement durable ? « Oui », répond l’équipe : 45 000 € d’économies !
+P Du gras justifié et de l’italique, des m2 et du CO 2 dans une phrase assez longue pour tenir sur plusieurs lignes, afin de vérifier les espaces élargis entre des passages de styles différents.
+L
+  LI
+    LBody • Premier point de la liste, assez long pour passer à la ligne et montrer le retrait de la seconde ligne sous la première, quelle que soit la largeur.
+  LI
+    LBody • Deuxième point, justifié lui aussi, assez long pour passer à la ligne et montrer le retrait de la seconde ligne sous la première : 98,7 %.
+P Aligné à droite : 12 345,6 km²
+P Centré, Ł ő ž … € − × ½
+Figure Réparations : 1 234 567, année 2024.
+P Par zone, en 2024
+Figure Graphique en barres. Réparations par zone, année 2024, 6 valeurs. Maximum : Indigo, 51. Minimum : Amber, 29. Non renseigné : 6. Total : 240.
+P Par mois
+Figure Courbe. Réparations par mois, année 2020, 12 valeurs. Maximum : décembre 2020, 16. Minimum : janvier 2020, 3. Total : 112.
+P Part de chaque zone
+Figure Graphique en anneau. Réparations par zone, année 2024, 4 valeurs. Maximum : Indigo, 51. Minimum : Émeraude, 37 (à égalité). Total : 170.
+Figure Ateliers ouverts cette année

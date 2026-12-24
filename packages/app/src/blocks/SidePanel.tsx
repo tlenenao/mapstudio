@@ -2,6 +2,7 @@ import { type AppSettings, chartKindSchema, pageOf, prepareCharts } from '@mapst
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import type { VersionState } from '../data/useBlockData.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import type { EditorStore } from '../editor/store.ts';
 import type { BlockData, BlockProblem } from '../page/compose.ts';
@@ -31,10 +32,11 @@ export const mayWork = ({ kind, detail }: BlockProblem) => kind === 'error' && !
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 
 // On demand: the lists and the fields weigh more than the page, which is shown first.
+const loadPanel = () => import('./BlockPanel.tsx');
 // With every form of chart, or the panel would change once shown. One whose file does not come is not offered.
-const loadPanel = async () => {
+const loadChartPanel = async () => {
   const forms = prepareCharts(chartKindSchema.options).catch(() => {});
-  const panel = await import('./BlockPanel.tsx');
+  const panel = await loadPanel();
   await forms;
   return panel;
 };
@@ -65,6 +67,7 @@ function OnDemand<T>({
 export function SidePanel({
   store,
   settings: { indicators, timeZone },
+  versions,
   results,
   problems,
   onRetry,
@@ -73,6 +76,7 @@ export function SidePanel({
 }: {
   store: EditorStore;
   settings: Pick<AppSettings, 'indicators' | 'timeZone'>;
+  versions: ReadonlyMap<string, VersionState>;
   results: ReadonlyMap<string, BlockData>;
   problems: readonly BlockProblem[];
   onRetry: () => void;
@@ -88,7 +92,7 @@ export function SidePanel({
   const heading = useRef<HTMLHeadingElement>(null);
   const inserted = useRef(false);
   // Ready before the first block is selected, or the Tab key would find nothing after its heading. A failure is told then.
-  useEffect(() => void loadPanel().catch(() => {}), []);
+  useEffect(() => void loadChartPanel().catch(() => {}), []);
   const [tries, setTries] = useState(0);
   // The next step after an insertion is the first field of the new block.
   useEffect(() => {
@@ -168,12 +172,18 @@ export function SidePanel({
     section(
       block.id,
       texts.blocks[block.type],
-      <OnDemand key={tries} load={loadPanel} notLoaded={texts.blocks.notLoaded} retry={retry}>
+      <OnDemand
+        key={tries}
+        load={block.type === 'chart' ? loadChartPanel : loadPanel}
+        notLoaded={texts.blocks.notLoaded}
+        retry={retry}
+      >
         {({ BlockPanel }) => (
           <BlockPanel
             block={block}
             data={results.get(block.id) ?? null}
             indicators={indicators}
+            versions={versions}
             timeZone={timeZone}
             edit={edit}
           />

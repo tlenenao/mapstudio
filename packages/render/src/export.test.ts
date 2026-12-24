@@ -44,6 +44,12 @@ test('one place covers the PDF, then the PNG made from it, with one signal', asy
   expect(pdfToPng).toHaveBeenCalledWith(PDF, document, making.signal);
   expect(asked.map(({ signal }) => signal)).toEqual([signal, signal]);
 });
+test('an accessible PDF has a profile of its own', async () => {
+  vi.mocked(exportPdf).mockResolvedValue(PDF);
+  const document = documentOf();
+  expect(await exportFile(browsersOf().browsers, document, 'pdf-accessible')).toBe(PDF);
+  expect(vi.mocked(exportPdf).mock.lastCall?.slice(1)).toEqual([document, 'accessible']);
+});
 test('leaves more time to an A3 page', async () => {
   vi.mocked(exportPdf).mockResolvedValue(PDF);
   const formats = { 'a4-landscape': 15_000, banner: 15_000, 'a3-portrait': 60_000, 'a3-landscape': 60_000 };
