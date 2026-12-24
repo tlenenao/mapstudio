@@ -41,7 +41,7 @@ function ChoiceDialog({
   const [isCopying, setIsCopying] = useState(false);
   const [failure, setFailure] = useState({ text: '', count: 0 });
   const unlessBusy = (action: () => void) => () => {
-    if (busy) action();
+    if (!busy.current) action();
   };
   const copy = async () => {
     busy.current = true;
