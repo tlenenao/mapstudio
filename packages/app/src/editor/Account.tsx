@@ -13,11 +13,11 @@ export function Account({ auth, isKept }: { auth: Auth; isKept: boolean }): Reac
   const { session } = texts;
   const signIn = () => {
     setFailed(false);
-    signInAgain(auth, location.pathname + location.search).catch(() => setFailed(true));
+    auth.signIn(location.pathname + location.search).catch(() => setFailed(true));
   };
   const leave = () => {
     setIsLeaving(true);
-    void Promise.resolve(signOut && auth.signOut()).finally(() => setIsLeaving(false));
+    void signOut(auth).finally(() => setIsLeaving(false));
   };
   return (
     <div className={styles.account}>
@@ -30,7 +30,7 @@ export function Account({ auth, isKept }: { auth: Auth; isKept: boolean }): Reac
             </Button>
           }
         >
-          {session.lost} {isKept ? session.kept : session.kept}
+          {session.lost} {isKept ? session.kept : session.notKept}
           {failed && ` ${session.failures.unavailable}`}
         </Banner>
       )}
