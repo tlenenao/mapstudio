@@ -56,7 +56,7 @@ export function insertData(draft: Definition, block: DataBlock, sourcesId: strin
       other.type === 'kpi' || other.type === 'chart' || (other.type === 'text' && other.role === 'sources'),
   );
   append(draft, block);
-  if (alone || true) addSources(draft, sourcesId);
+  if (alone) addSources(draft, sourcesId);
 }
 
 export function changeIndicator(data: DataRequest, indicator: Indicator): void {
