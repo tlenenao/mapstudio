@@ -6,7 +6,7 @@ import type { DataResult, Paragraph, RichText } from '../schema/index.ts';
 import { plainText, typeset } from '../text/index.ts';
 import { TEMPLATES } from './templates.ts';
 
-// `start` and `end` are places in `plainText(text)`. `value` is a key of the `values` of the fact, or "subject".
+// `start` and `end` are places in `plainText(text)`, before `typeset`, which may add characters. `value` is a key of the `values` of the fact, or "subject".
 type Span = { start: number; end: number; fact: string; value: string };
 export type Written = { text: RichText; facts: readonly string[]; spans: readonly Span[] };
 
@@ -19,6 +19,7 @@ const VERBS = {
   stands: ['se situe', 'se situent'],
   reaches: ['atteint', 'atteignent'],
   exceeds: ['dépasse', 'dépassent'],
+  own: ['son', 'leur'],
 } as const;
 const UP = { direction: 'hausse', side: 'au-dessus', height: 'haut', quantity: 'plus' };
 const DOWN = { direction: 'baisse', side: 'au-dessous', height: 'bas', quantity: 'moins' };
@@ -30,8 +31,18 @@ const UNITS = {
 const unitOf = (key: string) => (key.includes('Q') ? 'quarter' : key.includes('-') ? 'month' : 'year');
 
 const nameOf = (text: string) => clean(text) || '—';
-// "Les réparations" inside a sentence; "SAV" stays.
-const lower = (text: string) => text.replace(/^\p{Lu}(?=[\p{Ll}\s'’])/u, (letter) => letter.toLowerCase());
+const small = (letter: string) => letter.toLowerCase();
+// Inside a sentence, only an article loses its capital: the rest may be a proper noun.
+const lower = (text: string) => text.replace(/^(?:L(?=['’])|(?:Le|La|Les|Un|Une|Des|Du)(?=\s))/, small);
+// The name of a dimension is a common noun, unless it is an acronym: as in the description of a chart.
+const breakdownOf = (text: string) => clean(text).replace(/^\p{Lu}(?!\p{Lu})/u, small) || 'catégorie';
+// Never 0 or 100 for a share that is only near.
+function shareOf(value: number): string {
+  const tenths = Math.round(value * 10);
+  const written = (amount: number) => formatNumber(amount, { decimals: 1, unit: '%' });
+  if (tenths === 0 && value > 0) return `moins de ${written(0.1)}`;
+  return tenths === 1000 && value < 100 - 1e-9 ? `plus de ${written(99.9)}` : written(value);
+}
 
 function countOf({ values }: Fact, name: string): number {
   const value = values[name];
@@ -54,7 +65,7 @@ function templatesOf(fact: Fact) {
       return countOf(fact, 'shown') === 1 ? TEMPLATES.shareAlone : TEMPLATES.shareAmong;
     }
     case 'concentration':
-      return countOf(fact, 'categories') === 1 ? TEMPLATES.concentrationInOne : TEMPLATES.concentration;
+      return TEMPLATES.concentration;
     case 'rank': {
       if (countOf(fact, 'tied') === 1) return TEMPLATES.rank;
       return countOf(fact, 'rank') === 1 ? TEMPLATES.rankTiedFirst : TEMPLATES.rankTied;
@@ -67,6 +78,7 @@ function write(fact: Fact, name: string, unit: string): string {
   const value = fact.values[name] as Fact['values'][string];
   switch (value.kind) {
     case 'number': {
+      if (name === 'share') return shareOf(value.value);
       if (name !== 'change' && name !== 'gap')
         return formatNumber(value.value, { decimals: value.decimals, unit: clean(value.unit, 60) });
       // Rounded as in `changeOf`, to give the figure of the key figure; the words say the direction.
@@ -83,9 +95,8 @@ function write(fact: Fact, name: string, unit: string): string {
       const before = name === 'period' ? (quarter ? 'au ' : 'en ') : quarter ? 'le ' : '';
       return before + formatPeriodKey(value.key);
     }
-    case 'fraction':
-      return `${value.one}/${value.of}`;
     case 'name':
+      if (name === 'breakdown') return breakdownOf(value.text);
       return name === 'compared'
         ? comparedTo({ compare: value.text } as DataResult) || 'par rapport à la période de comparaison'
         : nameOf(value.text);
@@ -93,12 +104,12 @@ function write(fact: Fact, name: string, unit: string): string {
 }
 
 type Phrase = { text: string; spans: Span[] };
-function phrase(fact: Fact): Phrase {
+function phrase(fact: Fact, wording = 0): Phrase {
   const { id, word, values, provisional } = fact;
   const sentence = clean(fact.subject.sentence?.subject ?? '');
   const templates = templatesOf(fact)[sentence ? 'sentence' : 'name'];
-  // The same fact always has the same wording.
-  const chosen = Array.from(id).reduce((sum, letter) => sum + (letter.codePointAt(0) as number), 0);
+  // The same fact always has the same wording. `wording`: 1 for the other one.
+  const chosen = Array.from(id).reduce((sum, letter) => sum + (letter.codePointAt(0) as number), wording);
   const template = templates[chosen % templates.length] as string;
 
   const key = values.period ?? values.to;
@@ -134,11 +145,11 @@ function phrase(fact: Fact): Phrase {
   return { text: provisional ? `${text} (données provisoires)` : text, spans };
 }
 
-function assemble(kind: Paragraph['kind'], facts: readonly Fact[], end = '.'): Written {
+function assemble(kind: Paragraph['kind'], facts: readonly Fact[], end = '.', wording = 0): Written {
   const text: Paragraph[] = [];
   const spans: Span[] = [];
   let before = 0;
-  for (const item of facts.map(phrase)) {
+  for (const item of facts.map((fact) => phrase(fact, wording))) {
     const line = item.text + end;
     text.push({ kind, align: 'left', runs: [{ text: line }] });
     for (const span of item.spans)
@@ -155,19 +166,29 @@ export const takeaways = (facts: readonly Fact[], max: number): Written =>
   assemble('bullet', facts.slice(0, max));
 
 const MAX_TITLE = 90;
-const join = (parts: (string | null)[]) =>
-  parts
-    .map((part) => clean(part ?? ''))
-    .filter(Boolean)
-    .join(', ');
-/** The first fact, or what the page is about when there is none or its sentence is too long. */
+// No period that the page writes is as long.
+const MAX_PERIOD = 60;
+const cut = (text: string, limit: number) => (text.length > limit ? clean(text, limit - 1) : text);
+// What a page is about, on one line. Beyond `limit`, the longest name is cut, or both, never the period.
+function aboutOf(names: (string | null)[], period: string, limit = Number.POSITIVE_INFINITY): string {
+  const end = clean(period, MAX_PERIOD);
+  const [first = '', second = ''] = names.map((name) => clean(name ?? '')).filter(Boolean);
+  // The name of a subject or an entity is copied as it is; a period begins with a small letter.
+  if (!first) return end.replace(/^./u, (letter) => letter.toUpperCase());
+  const room = limit - [first, second, end].filter(Boolean).join(', ').length + first.length + second.length;
+  const last = cut(second, Math.max(Math.floor(room / 2), room - first.length));
+  return [cut(first, room - last.length), last, end].filter(Boolean).join(', ');
+}
+/** The first fact, or what the page is about when there is none or its sentences are too long. */
 export function titleFrom(
   facts: readonly Fact[],
   { subject, entity, period }: { subject: string; entity: string | null; period: string },
 ): Written {
-  const title = assemble('heading', facts.slice(0, 1), '');
-  if (title.text.length > 0 && plainText(title.text).length <= MAX_TITLE) return title;
-  const text = join([subject, entity, period]);
+  for (const wording of [0, 1]) {
+    const title = assemble('heading', facts.slice(0, 1), '', wording);
+    if (title.text.length > 0 && plainText(title.text).length <= MAX_TITLE) return title;
+  }
+  const text = aboutOf([subject, entity], period, MAX_TITLE);
   return {
     text: text ? [{ kind: 'heading', align: 'left', runs: [{ text }] }] : [],
     facts: [],
@@ -180,8 +201,6 @@ export function subtitleFrom(context: {
   period: string;
   provisional: boolean;
 }): string {
-  const text = join([context.entity, context.period]);
-  // The name of an entity is copied as it is; a period begins with a small letter.
-  const begun = clean(context.entity ?? '') ? text : text.replace(/^./u, (letter) => letter.toUpperCase());
-  return context.provisional ? `${begun} (données provisoires)`.trimStart() : begun;
+  const text = aboutOf([context.entity], context.period);
+  return context.provisional ? `${text} (données provisoires)`.trimStart() : text;
 }

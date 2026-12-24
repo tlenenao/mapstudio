@@ -113,7 +113,7 @@ test('below 2 % for each period, the trend is stable', () => {
 test('not stable when the values are far apart, by 5 % of the mean', () => {
   expect(trendOf([100, 100, 100, 100, 109])).toBeUndefined();
   expect(trendOf([100, 101.5, 103, 104.5, 106])).toBeUndefined();
-  expect(trendOf([97.5, 100, 102.5])).toBeUndefined();
+  expect(trendOf([97.5, 98, 100, 102, 102.5])).toBeUndefined();
   expect(trendOf([100, 100, 100, 100, 104])?.word).toBe('stable');
   // A rise is one, whatever the values.
   expect(trendOf([100, 103, 106, 109])?.word).toBe('up');
@@ -213,7 +213,7 @@ test('neither a gap nor a share gives the total of a masked period', () => {
     kindsIn(
       inputOf({
         period,
-        points: groups(20, 9, 5, 2, 2, 2),
+        points: groups(14, 9, 6, 5, 3, 3),
         total: 40,
         trend: years([first, first, 50, 60], 153),
       }),
@@ -340,7 +340,7 @@ test('a masked group gives no share, whatever its size: its absence says nothing
     expect(kindsIn(inputOf({ points: [...groups(51, 40, 30), masked(key)], total: 400 }))).toEqual([]);
 });
 test('the share is the one that a donut writes', () => {
-  // 30.55, 30.55 and so on: the parts are rounded so that they add up to 100.
+  // 33.44 and twice 33.28: 33.4, 33.3 and 33.3 add up to 100.
   const points = groups(1, 1, 1).map((point, i) => ({ ...point, value: [2, 1.99, 1.99][i] as number }));
   const input = inputOf({ points, total: 5.98, decimals: 2 });
   const [part] = partsOf(marksOf(input.result), 5.98) ?? [];
@@ -348,7 +348,10 @@ test('the share is the one that a donut writes', () => {
   // Not when it would be written 0 or 100.
   const most = inputOf({ points: groups(99990, 1, 1), total: 99992 });
   expect(found('share', most)?.values.share).toEqual(number((99990 * 100) / 99992, '%'));
-  // Not when the groups are not all of the total.
+  // Nor beyond the eight parts that a chart shows.
+  const many = groups(20, 1, 1, 1, 1, 1, 1, 1, 1);
+  expect(found('share', inputOf({ points: many, total: 28 }))?.values.share).toEqual(number(2000 / 28, '%'));
+  // Nor when the groups are not all of the total.
   const some = inputOf({ points: groups(30, 20), total: 90 });
   expect(found('share', some)?.values.share).toEqual(number(3000 / 90, '%'));
 });

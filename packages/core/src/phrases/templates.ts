@@ -7,6 +7,11 @@ const about = (...endings: string[]): Templates => ({
   sentence: endings.map((ending) => `Pour {topic}, ${ending}`),
   name: endings.map((ending) => `{subject} : ${ending}`),
 });
+// The breakdown tells apart the facts of two charts about the same indicator.
+const within = (...endings: string[]): Templates => ({
+  sentence: endings.map((ending) => `Pour {topic}, dans la répartition par {breakdown}, ${ending}`),
+  name: endings.map((ending) => `{subject}, répartition par {breakdown} : ${ending}`),
+});
 
 export const TEMPLATES = {
   change: {
@@ -21,7 +26,7 @@ export const TEMPLATES = {
   },
   changeStable: {
     sentence: ['{subject} {remains} {stable} {compared}', '{subject} {is} {stable} {compared}'],
-    name: ['{subject} : niveau stable {compared}', '{subject} : stabilité {compared}'],
+    name: ['{subject} : niveau stable {compared}'],
   },
   // Not the pace: it is a part of the mean, and would be read as a growth.
   trend: {
@@ -66,33 +71,29 @@ export const TEMPLATES = {
   },
   record: {
     sentence: [
-      '{subject} {reaches} {value} {period}, au-dessus de {each} des {periods} {before}',
-      'Avec {value} {period}, {topic} {exceeds} {each} des {periods} {before}',
+      '{subject} {reaches} {value} {period}, plus que lors de {each} des {periods} {before}',
+      'Avec {value} {period}, {topic} {exceeds} {own} niveau de {each} des {periods} {before}',
     ],
     name: [
-      '{subject} : {value} {period}, au-dessus de {each} des {periods} {before}',
-      '{subject} : {value} {period}, plus que {each} des {periods} {before}',
+      '{subject} : {value} {period}, au-dessus du niveau de {each} des {periods} {before}',
+      '{subject} : {value} {period}, plus que lors de {each} des {periods} {before}',
     ],
   },
-  share: about(
+  share: within(
     'la plus grande catégorie est « {category} », avec {share} du total',
     '« {category} » est la plus grande catégorie, avec {share} du total',
   ),
-  shareAmong: about(
+  shareAmong: within(
     'parmi les {shown}\u00a0catégories affichées, la plus grande est « {category} », avec {share} du total',
     '« {category} » est la plus grande des {shown}\u00a0catégories affichées, avec {share} du total',
   ),
-  shareAlone: about(
+  shareAlone: within(
     'la seule catégorie affichée, « {category} », représente {share} du total',
     '« {category} », seule catégorie affichée, représente {share} du total',
   ),
-  concentration: about(
+  concentration: within(
     '{categories}\u00a0catégories réunissent {share} du total',
     '{categories}\u00a0catégories représentent ensemble {share} du total',
-  ),
-  concentrationInOne: about(
-    'à elle seule, une catégorie réunit {share} du total',
-    'une seule catégorie représente {share} du total',
   ),
   // Without the order, the first for a delay could be read as the shortest.
   rank: about(

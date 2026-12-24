@@ -650,6 +650,7 @@ test.each([
   ['État', 'état'],
   ['SAV', 'SAV'],
   ['Lot 12', 'lot 12'],
+  ['Zone\u0000\n\u202enord', 'zone nord'],
   ['', 'catégorie'],
 ])('the breakdown %j is written %j', (label, expected) => {
   const written = phraseOf(factOf('share', null, share({ breakdown: name(label) })));
@@ -680,7 +681,8 @@ test('provisional: said once in each item', () => {
   const lines = read(takeaways(facts, 5)).split('\n');
   expect(lines).toHaveLength(2);
   for (const line of lines) expect(line).toMatch(/^[^()]+ \(données provisoires\)\.$/);
-  expect(read(titleFrom([facts[1] as Fact], FALLBACK))).toMatch(/du total \(données provisoires\)$/);
+  const still = factOf('gap', 'stable', gap(0), null, { provisional: true });
+  expect(read(titleFrom([still], FALLBACK))).toMatch(/«~Ensemble~» \(données provisoires\)$/);
 });
 test('one item for each fact, up to the number asked for', () => {
   const facts = ['a', 'b', 'c'].map((id) => factOf('change', 'up', change(20), REPAIRS, { id }));
@@ -723,7 +725,7 @@ test('a title takes the other wording rather than none', () => {
 test('a title has at most 90 characters', () => {
   const titleOf = (length: number) => {
     const subject = { name: 'x'.repeat(length), sentence: null };
-    const fact = factOf('concentration', null, CONCENTRATION, null, { subject });
+    const fact = factOf('change', 'stable', change(0), null, { subject });
     return plainText(titleFrom([fact], FALLBACK).text);
   };
   const longest = 90 - (titleOf(10).length - 10);
@@ -761,6 +763,7 @@ test('a title that says what the page is about has at most 90 characters, and it
 test('a title that is only a period begins with a capital, and each part is one line of text', () => {
   expect(read(titleFrom([], { subject: '\u0000', entity: null, period: 'année 2024' }))).toBe('Année 2024');
   expect(read(titleFrom([], { ...FALLBACK, subject: 'a\n\u202eb' }))).toBe('a b, Cobalt, année 2024');
+  expect(read(titleFrom([], { ...FALLBACK, period: 'année\n2024' }))).toBe('Réparations, Cobalt, année 2024');
 });
 test('a subtitle', () => {
   const context = { entity: 'Cobalt', period: 'année 2024', provisional: false };

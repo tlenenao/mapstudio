@@ -181,11 +181,8 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
     const left = 1000 - [...tenths.values()].reduce((a, b) => a + b, 0);
     for (const { key } of exact.toSorted((a, b) => (b.tenths % 1) - (a.tenths % 1)).slice(0, left))
       tenths.set(key, (tenths.get(key) ?? 0) + 1);
-    const top = (count: number) =>
-      named
-        .toSorted((a, b) => (b.value ?? 0) - (a.value ?? 0))
-        .slice(0, count)
-        .reduce((all, { key }) => all + (tenths.get(key) ?? 0), 0) / 10;
+    // Beyond eight parts, no chart writes them.
+    const part = (key = '') => (result.points.length > 8 ? undefined : (tenths.get(key) ?? 0) / 10);
     const unknown = result.points.find(({ key }) => key === '__none__')?.value ?? 0;
     const [largest = 0, second = 0] = sizes;
     const others = result.points.find(({ key }) => key === '__others__')?.value ?? null;
@@ -193,7 +190,7 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
     if (written(largest, result) > written(Math.max(second, unknown), result) && filled.length >= 2)
       add('share', null, {
         category: named.find(({ value }) => value === largest)?.label ?? '',
-        share: top(1),
+        share: part(named.find(({ value }) => value === largest)?.key) ?? (100 * largest) / whole,
         breakdown,
         ...(others !== null && written(others, result) >= written(largest, result)
           ? { shown: sizes.length }
@@ -209,7 +206,11 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
     });
     const count = best.findIndex((reached) => reached >= whole / 2) + 1;
     if (count > 1 && sizes.length >= 6 && count * 3 <= sizes.length)
-      add('concentration', null, { categories: count, share: top(count), breakdown });
+      add('concentration', null, {
+        categories: count,
+        share: (100 * (best[count - 1] ?? 0)) / whole,
+        breakdown,
+      });
   }
 
   const secret = result.totalMasked || hidden === 1 || result.previousTotal === null;
