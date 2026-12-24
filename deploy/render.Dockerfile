@@ -6,8 +6,9 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # The version comes from package.json, which the rule cannot see.
 # hadolint ignore=DL3016
 RUN npm install --prefix /opt/pnpm --ignore-scripts "$(node -p 'require("./package.json").packageManager')"
+COPY packages/core/package.json packages/core/
 COPY packages/render/package.json packages/render/
-RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod --filter @mapstudio/render
+RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod --filter "@mapstudio/render..."
 
 # The Ubuntu package (10.02.1) cannot write PDF/X-4. This is the official Linux binary, a snap that its vendor
 # calls experimental.
@@ -41,6 +42,7 @@ COPY --from=ghostscript /ghostscript/usr/local/ /usr/local/
 ENV NODE_ENV=production
 COPY --from=dependencies /app /app
 WORKDIR /app/packages/render
+COPY packages/core/src ../core/src
 COPY packages/render/src src
 # pwuser
 USER 1001:1001
