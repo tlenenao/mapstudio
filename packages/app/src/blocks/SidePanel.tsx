@@ -114,8 +114,11 @@ export function SidePanel({
     const block = blockOf(store.getState().history.definition, id);
     if (!block) return;
     // The next step after a text is to write it.
-    if (block.type === 'text') write(id);
-    else inserted.current = true;
+    if (block.type === 'text') {
+      // Until the page is there to take it: on the button, a space would insert again.
+      side.current?.focus();
+      write(id);
+    } else inserted.current = true;
     announce(says.inserted(nameOf(block)));
   };
   const block = selected === undefined ? undefined : blockOf(definition, selected);

@@ -250,20 +250,24 @@ export function Canvas({
   }, [store, run, zoomTo, zoomBy]);
 
   // The positions of a gesture belong to one page: any change of it, from here or elsewhere, ends the gesture.
-  useEffect(
-    () =>
-      store.subscribe((state, before) => {
-        if (state.history !== before.history)
-          ages.current.of.set(state.history.definition, ++ages.current.last);
-        if (state.readOnly || state.history !== before.history) gesture.current?.cancel();
-        if (state.readOnly && before.editing !== null) announce(texts.editor.announce.readOnly);
-        if (state.editing === null || state.editing === before.editing) return;
-        session.current++;
-        // Until the text has it: on the button of an insertion, a space would insert again.
-        if (!scroller.current?.contains(document.activeElement)) scroller.current?.focus();
-      }),
-    [store, announce],
-  );
+  useEffect(() => {
+    const startTyping = () => {
+      session.current++;
+      // Until the text has it: on the button of an insertion, a space would insert again.
+      if (!scroller.current?.contains(document.activeElement)) scroller.current?.focus();
+    };
+    // Inserted from the settings, which are there before the page. Who went on elsewhere since is not called back.
+    const here = document.activeElement;
+    if (store.getState().editing !== null && (here === document.body || here?.closest('[data-panel]')))
+      startTyping();
+    return store.subscribe((state, before) => {
+      if (state.history !== before.history)
+        ages.current.of.set(state.history.definition, ++ages.current.last);
+      if (state.readOnly || state.history !== before.history) gesture.current?.cancel();
+      if (state.readOnly && before.editing !== null) announce(texts.editor.announce.readOnly);
+      if (state.editing !== null && state.editing !== before.editing) startTyping();
+    });
+  }, [store, announce]);
   useEffect(() => () => gesture.current?.cancel(), []);
 
   const select = (id: string) => {
