@@ -94,7 +94,7 @@ export const texts = {
       'Le service n’ouvre plus cette infographie, peut-être supprimée. Voici ce que cet appareil a gardé.',
     kept: 'Elles sont conservées sur cet appareil.',
     notKept: 'Cet appareil n’a pas pu les conserver : ne fermez pas cette page.',
-    lockedText: 'Ouvert dans un autre onglet ou sur un autre appareil.',
+    lockedText: 'Ouverte dans un autre onglet ou sur un autre appareil.',
     lockedUnwritten: 'Vos dernières modifications dans cet onglet ne sont écrites nulle part.',
     outdatedText:
       'Cette infographie a été enregistrée par une version plus récente de MapStudio. Rechargez la page pour la modifier.',
@@ -128,6 +128,29 @@ export const texts = {
       'MapStudio n’a pas confirmé la copie : elle existe peut-être déjà. Regardez dans la bibliothèque avant de recommencer. Votre version reste ici.',
     signOutAnyway:
       'Des modifications ne sont enregistrées nulle part et seront perdues. Se déconnecter quand même ?',
+  },
+  textEditor: {
+    region: 'Édition du texte',
+    text: 'Texte',
+    tools: 'Mise en forme du texte',
+    bold: 'Gras',
+    italic: 'Italique',
+    superscript: 'Exposant',
+    subscript: 'Indice',
+    heading: 'Intertitre',
+    bullets: 'Liste à puces',
+    align: {
+      left: 'Aligner à gauche',
+      center: 'Centrer',
+      right: 'Aligner à droite',
+      justify: 'Justifier',
+    },
+    refused: 'La modification n’a pas pu être enregistrée. Le texte précédent est rétabli.',
+    cut: 'Le texte collé était trop long : la fin n’a pas été collée.',
+    plain: 'Le texte collé avait trop de changements de mise en forme : une partie a été collée sans elle.',
+    tooLarge: 'Le contenu copié est trop volumineux pour être collé.',
+    notPasted: 'Le contenu copié n’a pas pu être collé.',
+    limit: 'Limite atteinte : 100 paragraphes, et 200 changements de mise en forme par paragraphe.',
   },
   editor: {
     title: 'Éditeur',
