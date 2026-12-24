@@ -43,13 +43,18 @@ export function commit(history: History, info: ChangeInfo, recipe: (draft: Defin
     last.patches.length + patches.length <= MERGE_PATCHES &&
     elapsed >= 0 &&
     elapsed < MERGE_WINDOW_MS;
+  if (!merges)
+    return { history: { definition: next, past: [...history.past, change], future: [] }, emitted: change };
   // The inverse of a then b is the inverse of b, then the inverse of a.
-  const past = merges
-    ? [
-        ...history.past.slice(0, -1),
-        { ...change, patches: [...last.patches, ...patches], inverse: [...inverse, ...last.inverse] },
-      ]
-    : [...history.past, change];
+  const merged = {
+    ...change,
+    patches: [...last.patches, ...patches],
+    inverse: [...inverse, ...last.inverse],
+  };
+  const [to, from] = [compact(merged.patches), compact(merged.inverse)];
+  // One value back to its start, as a letter typed then erased: undoing it would do nothing.
+  const isBack = to.length === 1 && JSON.stringify(to) === JSON.stringify(from);
+  const past = [...history.past.slice(0, -1), ...(isBack ? [] : [merged])];
   return { history: { definition: next, past, future: [] }, emitted: change };
 }
 

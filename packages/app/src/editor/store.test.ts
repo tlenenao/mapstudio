@@ -84,6 +84,39 @@ describe('createEditorStore', () => {
     store.getState().select(['b']);
     expect(store.getState().selection).toBe(selection);
   });
+  it('edits a selected block, until it is no longer selected, there or writable', () => {
+    const { store } = setup();
+    const { edit, select, setReadOnly, change, undo, redo } = store.getState();
+    const editing = () => store.getState().editing;
+    edit('a');
+    expect(editing()).toBeNull();
+    const start = () => {
+      select(['a']);
+      edit('a');
+      expect(editing()).toBe('a');
+    };
+    start();
+    change('déplacer', (draft) => moveFreeBlock(draft, 'f', 1, 1));
+    select(['a']);
+    expect(editing()).toBe('a');
+    edit(null);
+    expect(editing()).toBeNull();
+    start();
+    select(['b']);
+    expect(editing()).toBeNull();
+    change('supprimer', drop);
+    undo();
+    start();
+    redo();
+    expect(editing()).toBeNull();
+    undo();
+    start();
+    setReadOnly(true);
+    expect(editing()).toBeNull();
+    edit('a');
+    setReadOnly(false);
+    expect(editing()).toBeNull();
+  });
   it('changes nothing in read-only mode, by undo and redo either', () => {
     const { store, changes, ids } = setup();
     store.getState().change('supprimer', drop);
