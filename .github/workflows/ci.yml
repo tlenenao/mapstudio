@@ -34,3 +34,32 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm test
       - run: node --test scripts/*.test.mjs
+  hadolint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker run --rm --volume "$PWD/deploy:/deploy:ro" "$HADOLINT" hadolint /deploy/server.Dockerfile /deploy/render.Dockerfile
+        env:
+          HADOLINT: hadolint/hadolint:v2.17.0@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Any value: the database lives as long as the job.
+      DATABASE_PASSWORD: smoke/@:#?
+      COMPOSE_FILE: deploy/compose.yaml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc }
+      # Builds both images in parallel.
+      - run: docker compose build
+      - run: docker compose up --detach
+      - run: node scripts/smoke.mjs
+      - run: docker image ls && docker compose stats --no-stream
+        if: always()
+      - run: docker compose logs --timestamps
+        if: failure()
