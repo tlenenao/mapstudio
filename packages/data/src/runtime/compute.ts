@@ -133,9 +133,12 @@ function resultOf(tally: Tally, measure: SimpleMeasure): number | null {
       return tally.p !== undefined ? tally.p : percentileOf(tally.values, measure.percentile);
   }
 }
-/** The count that the threshold judges: what the value is made of. */
-const judged = (tally: Tally, { kind }: SimpleMeasure) =>
-  kind === 'count' || kind === 'distinct' ? tally.n : tally.c;
+/** The counts that the threshold judges: what the value is made of. */
+function judged({ n, c, distinct }: Tally, { kind }: SimpleMeasure): number[] {
+  // Many rows can hold one value, and few rows few values.
+  if (kind === 'distinct') return [n, distinct.size];
+  return [kind === 'count' ? n : c];
+}
 
 const keyOfDay = (day: string, unit: TimeUnit) => {
   if (unit === 'year') return day.slice(0, 4);
@@ -256,14 +259,22 @@ export function compute({
   });
 
   const nothing = emptyTally();
-  const [rankTerm] = terms.at(-1) as (typeof terms)[number];
+  const [rankTerm, ranked] = terms.at(-1) as (typeof terms)[number];
   const { tallies: ranks } = groupsOf('current', rankTerm);
-  // By number of rows, those of the denominator for a rate.
-  const rowsOf = (key: string) => (ranks.get(key) ?? nothing).n;
-  const codes = [...labels.keys()].sort((a, b) => rowsOf(b) - rowsOf(a) || (a < b ? -1 : 1));
+  // The largest first: the largest sums, otherwise the most rows, those of the denominator for a rate.
+  const sizeOf = (key: string) => {
+    const tally = ranks.get(key) ?? nothing;
+    return measure.kind === 'sum' ? (resultOf(tally, ranked) ?? -Infinity) : tally.n;
+  };
+  const codes = [...labels.keys()].sort((a, b) => {
+    const [first, second] = [sizeOf(a), sizeOf(b)];
+    return first === second ? (a < b ? -1 : 1) : second - first;
+  });
 
-  /** Judges one count of every group of a series, before any of them goes to the others. */
+  /** Judges every group of a series, before any of them goes to the others. */
   const threshold = indicator.disclosureThreshold;
+  const isSmall = (tally: Tally, simple: SimpleMeasure) =>
+    threshold !== null && judged(tally, simple).some((count) => count > 0 && count < threshold);
   function judge(series: Series) {
     const keys = groupBy.kind === 'time' ? periods[series] : codes;
     const parts = terms.map(([term, simple]) => {
@@ -271,15 +282,18 @@ export function compute({
       const counts = (groupBy.kind === 'none' ? [total] : keys.map((key) => tallies.get(key) ?? nothing)).map(
         (tally) => judged(tally, simple),
       );
-      const { hidden, total: totalHidden } =
-        threshold === null ? { hidden: new Set<number>(), total: false } : disclose(counts, threshold);
-      return {
-        simple,
-        tallies,
-        total,
-        totalHidden,
-        hidden: new Set(keys.filter((_, index) => hidden.has(index))),
-      };
+      const hidden = new Set<string>();
+      // Different values do not add up: their total can be small when their sum is not.
+      let totalHidden = isSmall(total, simple);
+      for (const rank of threshold === null ? [] : judged(nothing, simple).keys()) {
+        const found = disclose(
+          counts.map((some) => some[rank] as number),
+          threshold as number,
+        );
+        for (const index of found.hidden) hidden.add(keys[index] ?? '');
+        totalHidden ||= found.total;
+      }
+      return { simple, tallies, total, totalHidden, hidden };
     });
     return { keys, parts, totalHidden: parts.some(({ totalHidden }) => totalHidden) };
   }
@@ -290,22 +304,42 @@ export function compute({
   let keys = current.keys;
   if (groupBy.kind === 'dimension' && codes.length > groupBy.limit) {
     if (current.totalHidden) {
-      // Nothing can be shown, not even together: "others" would tell that there are more groups than the limit.
-      keys = codes.slice(0, groupBy.limit);
+      // Nothing can be shown, not even together: "others" would tell that there are more groups than the limit,
+      // and the largest groups that they are the largest.
+      keys = codes.toSorted().slice(0, groupBy.limit);
     } else {
-      // A masked point beside the others would tell that each of them is smaller than it: with the total, that
-      // gives small counts away. So the groups to hide go to the others, which can then be shown.
-      const hidden = [current, previous].flatMap((series) =>
-        series && !series.totalHidden ? series.parts.map((part) => part.hidden) : [],
-      );
-      const top = codes.filter((key) => !hidden.some((set) => set.has(key))).slice(0, groupBy.limit - 1);
       if (terms.some(([, { kind }]) => kind === 'percentile'))
         throw new DataError('refused', 'others-not-computable');
+      // A masked point beside the others would tell that each of them is smaller than it: with the total, that
+      // gives small counts away. So the groups to hide go to the others, which can then be shown.
+      const top = codes
+        .filter((key) => !current.parts.some(({ hidden }) => hidden.has(key)))
+        .slice(0, groupBy.limit - 1);
       const kept = new Set(top);
-      for (const { tallies } of groups.values()) {
-        const others = emptyTally();
-        for (const key of codes) if (!kept.has(key)) merge(others, tallies.get(key) ?? nothing);
-        tallies.set(OTHERS, others);
+      const toOthers = (key: string) => {
+        for (const { tallies } of groups.values()) {
+          const others = tallies.get(OTHERS) ?? emptyTally();
+          merge(others, tallies.get(key) ?? nothing);
+          tallies.set(OTHERS, others);
+        }
+      };
+      for (const key of codes) if (!kept.has(key)) toOthers(key);
+      // Groups that hold the same few values are still few values together.
+      while (
+        top.length > 0 &&
+        current.parts.some(({ tallies, simple }) => isSmall(tallies.get(OTHERS) ?? nothing, simple))
+      ) {
+        const last = top.pop() as string;
+        kept.delete(last);
+        toOthers(last);
+      }
+      for (const { simple, tallies, hidden, totalHidden } of previous?.parts ?? []) {
+        const others = tallies.get(OTHERS) ?? nothing;
+        const folded = [...hidden].filter((key) => !kept.has(key)).length;
+        // With a part of the hidden groups only, the others would give the rest of them away.
+        const partial = folded > 0 && folded < hidden.size;
+        if (partial || isSmall(others, simple) || (totalHidden && judged(others, simple).some(Boolean)))
+          hidden.add(OTHERS);
       }
       keys = [...top, OTHERS];
     }
@@ -322,12 +356,7 @@ export function compute({
   /** Undefined: masked. */
   function valueIn(series: Judged, key: string): number | null | undefined {
     const tallyIn = ({ tallies }: Judged['parts'][number]) => tallies.get(key) ?? nothing;
-    const masked = series.parts.some(
-      (part) =>
-        part.hidden.has(key) ||
-        (key === OTHERS && part.totalHidden && judged(tallyIn(part), part.simple) > 0),
-    );
-    return masked ? undefined : ratio(series, tallyIn);
+    return series.parts.some(({ hidden }) => hidden.has(key)) ? undefined : ratio(series, tallyIn);
   }
 
   let points = keys.map((key, index): DataPoint => {

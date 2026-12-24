@@ -344,6 +344,32 @@ describe('reading of the answers', () => {
   });
 });
 
+describe('the largest groups', () => {
+  const rows = [
+    ...make('Few', 12, () => ({ parts: 100, wait_min: 100 })),
+    ...[90, 80, 70, 60].flatMap((count, rank) => make('BCEF'[rank] as string, count)),
+  ];
+  const keysOf = (indicator: Indicator) =>
+    resultOf(indicator, byZone(4), { rows }).points.map(({ key }) => key);
+  test('for a sum, those of the largest sums', () => {
+    expect(resultOf(PARTS, byZone(4), { rows }).points.map(({ key, value }) => [key, value])).toEqual([
+      ['Few', 1200],
+      ['B', 90],
+      ['C', 80],
+      ['__others__', 130],
+    ]);
+    // Without others too, and a sum over nothing comes last.
+    const more = [...rows, ...make('Z', 99, () => ({ parts: null }))];
+    expect(resultOf(PARTS, byZone(9), { rows: more }).points.map(({ key }) => key)).toEqual([
+      ...['Few', 'B', 'C', 'E', 'F', 'Z'],
+    ]);
+  });
+  test('for a mean and a rate, those of the most rows', () => {
+    expect(keysOf(WAIT_TIME)).toEqual(['B', 'C', 'E', '__others__']);
+    expect(keysOf(FAILURE_RATE)).toEqual(['B', 'C', 'E', '__others__']);
+  });
+});
+
 describe('comparison', () => {
   const compared = (from: string, to: string) =>
     byTime('month', { compare: 'previous-period', period: { kind: 'between', from, to } });
@@ -439,14 +465,63 @@ describe('disclosure', () => {
       ['__others__', 34],
     ]);
   });
-  test('groups that cannot be shown even together are all masked, without the others', () => {
-    const rows = [...make('A', 3), ...make('B', 2), ...make('C', 1)];
+  test('groups that cannot be shown even together are all masked, in the order of their keys', () => {
+    // By size, C and B would come first, and tell that A is the smallest.
+    const rows = [...make('C', 3), ...make('B', 2), ...make('A', 1)];
     const result = resultOf(strict(REPAIRS), byZone(2), { rows });
     expect(shown(result)).toEqual([
       ['A', 'masked'],
       ['B', 'masked'],
     ]);
     expect(result.totalMasked).toBe(true);
+  });
+  describe('distinct values', () => {
+    const PARTS_SEEN: Indicator = { ...DISTINCT, measure: { kind: 'distinct', field: 'parts' } };
+    /** `count` rows that hold `different` values, from `first`. */
+    const holding = (zone: string, count: number, different: number, first = 0) =>
+      make(zone, count, (rank) => ({ parts: first + (rank % different) }));
+    test('many rows with few values are masked, and the next group with them', () => {
+      const rows = [...holding('A', 40, 20), ...holding('B', 30, 15), ...holding('C', 12, 1)];
+      const result = resultOf(strict(PARTS_SEEN), byZone(4), { rows });
+      expect(shown(result)).toEqual([
+        ['A', 20],
+        ['B', 'masked'],
+        ['C', 'masked'],
+      ]);
+      expect(result.total).toBe(20);
+    });
+    test('few rows are masked too, even without any value', () => {
+      const rows = [
+        ...holding('A', 40, 20),
+        ...holding('B', 30, 15),
+        ...make('C', 9, () => ({ parts: null })),
+      ];
+      expect(shown(resultOf(strict(PARTS_SEEN), byZone(4), { rows })).slice(1)).toEqual([
+        ['B', 'masked'],
+        ['C', 'masked'],
+      ]);
+    });
+    test('a small total is masked, even over groups that add up to more', () => {
+      const rows = [...holding('A', 40, 6), ...holding('B', 30, 6)];
+      expect(resultOf(strict(PARTS_SEEN), byZone(4), { rows })).toMatchObject({
+        total: null,
+        totalMasked: true,
+      });
+      expect(resultOf(strict(PARTS_SEEN), alone, { rows }).totalMasked).toBe(true);
+    });
+    test('the others take groups until they hold enough different values', () => {
+      const rows = [
+        ...holding('A', 50, 40),
+        ...holding('B', 40, 30),
+        // Twelve values one by one, but the same six.
+        ...holding('C', 30, 6),
+        ...holding('D', 20, 6),
+      ];
+      expect(shown(resultOf(strict(PARTS_SEEN), byZone(3), { rows }))).toEqual([
+        ['A', 40],
+        ['__others__', 30],
+      ]);
+    });
   });
   test('a rate is judged on both of its counts', () => {
     const failed = (count: number) => (rank: number) => ({ outcome: rank < count ? 'failed' : 'fixed' });
@@ -489,6 +564,46 @@ describe('disclosure', () => {
       { key: 'B', label: 'B', value: null, previous: null, masked: true },
     ]);
   });
+  test('a group that was small before stays among the largest', () => {
+    const sizes = { New: [500, 4], B: [90, 126], C: [80, 127], E: [70, 129], F: [60, 130] };
+    const rows = Object.entries(sizes).flatMap(([zone, [now = 0, before = 0]]) => [
+      ...make(zone, now),
+      ...make(zone, before, year(2023)),
+    ]);
+    const pointsOf = (limit: number) =>
+      resultOf(strict(REPAIRS), byZone(limit, { compare: 'previous-year' }), { rows }).points.map(
+        ({ key, value, previous }) => [key, value, previous],
+      );
+    expect(pointsOf(4)).toEqual([
+      ['New', 500, null],
+      ['B', 90, null],
+      ['C', 80, 127],
+      ['__others__', 130, 259],
+    ]);
+    // B, hidden with New, is among the others: their total would give New away.
+    expect(pointsOf(2)).toEqual([
+      ['New', 500, null],
+      ['__others__', 300, null],
+    ]);
+  });
+  test('the others are compared if they hold all the groups to hide, and enough different values', () => {
+    const before = (zone: string, count: number, different: number) =>
+      make(zone, count, (rank) => ({ parts: rank % different, ...year(2023)() }));
+    const rows = [
+      ...[50, 40, 30].flatMap((count, rank) => make('ABC'[rank] as string, count, (n) => ({ parts: n }))),
+      ...before('A', 50, 50),
+      ...before('B', 12, 6),
+      ...before('C', 12, 6),
+    ];
+    const othersOf = (measure: Indicator['measure']) =>
+      resultOf(strict({ ...REPAIRS, measure }), byZone(2, { compare: 'previous-year' }), { rows }).points[1];
+    expect(othersOf({ kind: 'count' })).toMatchObject({ value: 70, previous: 24 });
+    // B and C hold the same six values.
+    expect(othersOf({ kind: 'distinct', field: 'parts' })).toMatchObject({ value: 40, previous: null });
+    const small = rows.slice(0, -6);
+    const { points } = resultOf(strict(REPAIRS), byZone(2, { compare: 'previous-year' }), { rows: small });
+    expect(points.map(({ previous }) => previous)).toEqual([50, 18]);
+  });
   test('a small previous total is null', () => {
     const rows = [...make('A', 40), ...make('A', 4, year(2023))];
     const request = { ...alone, compare: 'previous-year' } as const;
@@ -506,74 +621,221 @@ describe('disclosure', () => {
  */
 describe('no small count can be deduced', () => {
   const ZONES = ['A', 'B', 'C', 'D'];
-  const planned = (series: PlannedQuery['series'], term: PlannedQuery['term']): PlannedQuery => ({
-    series,
-    term,
-    measure: { kind: 'count' },
-    bucket: null,
-    shape: 'groups',
-    groupFields: [{ field: 'zone_code', role: 'dimension' }],
-    params: {},
-  });
-  const period = { from: '2024-01-01', to: '2024-12-31' };
-  const count = [planned('current', 'value')];
-  const versus = [...count, planned('previous', 'value')];
-  const rate = [planned('current', 'numerator'), planned('current', 'denominator')];
-  const rates = [...rate, planned('previous', 'numerator'), planned('previous', 'denominator')];
-  test.each([
-    { name: 'counts', queries: count, threshold: 3, zones: 4, most: 7, limits: [2, 3, 4] },
-    { name: 'counts', queries: count, threshold: 4, zones: 4, most: 7, limits: [2, 3, 4] },
-    { name: 'counts', queries: count, threshold: 5, zones: 4, most: 8, limits: [2, 3, 4] },
-    { name: 'comparison', queries: versus, threshold: 3, zones: 3, most: 4, limits: [2, 3] },
-    { name: 'comparison', queries: versus, threshold: 4, zones: 3, most: 4, limits: [2, 3] },
-    { name: 'rate', queries: rate, threshold: 3, zones: 3, most: 5, limits: [2, 3] },
-    { name: 'rate', queries: rate, threshold: 4, zones: 3, most: 5, limits: [2, 3] },
-    { name: 'rate', queries: rate, threshold: 3, zones: 4, most: 3, limits: [3] },
-    { name: 'comparison of rates', queries: rates, threshold: 3, zones: 2, most: 4, limits: [2] },
-  ])('$name, threshold $threshold, $zones zones', ({ queries, threshold, zones, most, limits }) => {
-    const isRate = queries.some(({ term }) => term === 'numerator');
-    const compare = queries.some(({ series }) => series === 'previous') ? 'previous-year' : 'none';
-    // What one zone can hold: one count for each query, a numerator never being above its denominator.
-    let cells: number[][] = [[]];
-    for (const { term } of queries)
-      cells = cells
-        .flatMap((cell) => Array.from({ length: most + 1 }, (_, value) => [...cell, value]))
-        .filter((cell) => term !== 'denominator' || (cell.at(-2) as number) <= (cell.at(-1) as number));
-    for (const limit of limits) {
-      const seen = new Map<string, Set<number>[]>();
-      for (let n = 0; n < cells.length ** zones; n++) {
-        const table = Array.from(
-          { length: zones },
-          (_, zone) => cells[Math.floor(n / cells.length ** zone) % cells.length] as number[],
-        );
-        const { points, total, previousTotal } = compute({
-          indicator: strict(isRate ? FAILURE_RATE : REPAIRS, threshold),
-          request: byZone(limit, { compare }),
-          plan: {
-            kind: 'queries',
-            period,
-            previous: compare === 'none' ? null : period,
-            layerTimeZone: 'UTC',
-            queries,
-          },
-          tables: queries.map((_, index) =>
-            table.flatMap((cell, zone) =>
-              cell[index] ? [{ zone_code: ZONES[zone] as string, n: cell[index] }] : [],
-            ),
-          ),
-          updatedAt: null,
-          queriedAt: '',
-        });
-        const view = JSON.stringify([points, total, previousTotal]);
-        const possible = seen.get(view) ?? table.flatMap((cell) => cell.map(() => new Set<number>()));
-        for (const [index, value] of table.flat().entries()) possible[index]?.add(value);
-        seen.set(view, possible);
-      }
-      const given = [...seen].filter(([, possible]) =>
-        possible.some((set) => set.size === 1 && [...set].some((value) => value > 0 && value < threshold)),
+  // What one zone holds: the counts to protect, and its rows in the answer to each query of a series.
+  type Holding = { counts: number[]; answers: Record<string, number | null>[][] };
+  const upTo = (most: number) => Array.from({ length: most + 1 }, (_, value) => value);
+  const answer = (n: number) => (n > 0 ? [{ n }] : []);
+  const counts = (most: number) => upTo(most).map((n): Holding => ({ counts: [n], answers: [answer(n)] }));
+  const rates = (most: number) =>
+    upTo(most).flatMap((all) =>
+      upTo(all).map((some): Holding => ({ counts: [some, all], answers: [answer(some), answer(all)] })),
+    );
+  // One row more than values, and sums that do not follow the counts.
+  const sums = (most: number) =>
+    upTo(most).flatMap((c) =>
+      (c > 0 ? [-2, 0, 9] : [null]).map((s): Holding => ({ counts: [c], answers: [[{ n: c + 1, c, s }]] })),
+    );
+  // Every set of `size` values, disjoint or not, in as many rows, and in `more` rows more, without a value.
+  const sets = (size: number, more: number) =>
+    upTo(2 ** size - 1).flatMap((set) => {
+      const rows = upTo(size - 1).flatMap((parts) => ((set >> parts) & 1 ? [{ parts, n: 1 }] : []));
+      return [0, more].map(
+        (empty): Holding => ({
+          counts: [rows.length, rows.length + empty],
+          answers: [[...rows, ...(empty ? [{ parts: null, n: empty }] : [])]],
+        }),
       );
-      expect(given.map(([view]) => view)).toEqual([]);
+    });
+  const KINDS = {
+    count: { indicator: REPAIRS, terms: ['value'] },
+    rate: { indicator: FAILURE_RATE, terms: ['numerator', 'denominator'] },
+    sum: { indicator: PARTS, terms: ['value'] },
+    distinct: {
+      indicator: { ...REPAIRS, measure: { kind: 'distinct', field: 'parts' } } as Indicator,
+      terms: ['value'],
+    },
+  } as const;
+  type Case = {
+    name: string;
+    kind: keyof typeof KINDS;
+    threshold: number;
+    zones: number;
+    holdings: Holding[];
+    // 0: by month instead of by zone.
+    limits: number[];
+    // Compared with every table of `holdings`. The reader even knows these current ones.
+    current?: Holding[][];
+    // Compared, with every table on both sides.
+    both?: true;
+  };
+
+  /** What gives a small count away, in all the tables of one series, or of two. */
+  function givenAway({ kind, threshold, zones, holdings, both }: Case, limit: number, current?: Holding[]) {
+    const { indicator, terms } = KINDS[kind];
+    const byMonth = limit === 0;
+    const compare = both || current ? 'previous-year' : 'none';
+    const allSeries = compare === 'none' ? (['current'] as const) : (['current', 'previous'] as const);
+    const queries = allSeries.flatMap((series) =>
+      terms.map((term): PlannedQuery => {
+        const { measure } = indicator;
+        const simple = measure.kind === 'rate' ? ({ kind: 'count' } as const) : measure;
+        return {
+          series,
+          term,
+          measure: simple,
+          bucket: null,
+          shape: 'groups',
+          groupFields: [
+            byMonth ? { field: 'repaired_on', role: 'day' } : { field: 'zone_code', role: 'dimension' },
+            ...(simple.kind === 'distinct' ? [{ field: simple.field, role: 'distinct' } as const] : []),
+          ],
+          params: {},
+        };
+      }),
+    );
+    const input = {
+      indicator: strict(indicator, threshold),
+      request: byMonth ? byTime('month', { compare }) : byZone(limit, { compare }),
+      plan: {
+        kind: 'queries' as const,
+        period: { from: '2024-01-01', to: `2024-0${zones}-28` },
+        previous: compare === 'none' ? null : { from: '2023-01-01', to: `2023-0${zones}-28` },
+        layerTimeZone: 'UTC',
+        queries,
+      },
+      updatedAt: null,
+      queriedAt: '',
+    };
+    const rowsOf = (year: number, term: number, table: Holding[]) =>
+      table.flatMap(({ answers }, zone) => {
+        const key = byMonth ? { repaired_on: Date.UTC(year, zone, 1) } : { zone_code: ZONES[zone] as string };
+        return (answers[term] ?? []).map((row) => ({ ...key, ...row }));
+      });
+    const drawn = both ? 2 * zones : zones;
+    const seen = new Map<string, Set<number>[]>();
+    for (let rank = 0; rank < holdings.length ** drawn; rank++) {
+      const table = Array.from(
+        { length: drawn },
+        (_, place) => holdings[Math.floor(rank / holdings.length ** place) % holdings.length] as Holding,
+      );
+      const now = current ?? table.slice(0, zones);
+      const before = current ? table : table.slice(zones);
+      const tables = [
+        ...terms.map((_, term) => rowsOf(2024, term, now)),
+        ...(compare === 'none' ? [] : terms.map((_, term) => rowsOf(2023, term, before))),
+      ];
+      const { points, total, totalMasked, previousTotal } = compute({ ...input, tables });
+      const view = JSON.stringify([points, total, totalMasked, previousTotal]);
+      const hidden = table.flatMap((holding) => holding.counts);
+      const possible = seen.get(view) ?? hidden.map(() => new Set<number>());
+      for (const [index, count] of hidden.entries()) possible[index]?.add(count);
+      seen.set(view, possible);
     }
+    const small = (count: number) => count > 0 && count < threshold;
+    return [...seen].flatMap(([view, possible]) =>
+      possible.some((found) => found.size === 1 && [...found].some(small)) ? [view] : [],
+    );
+  }
+
+  const large = (...all: number[]) => all.map((n): Holding => ({ counts: [n], answers: [answer(n)] }));
+  const largeRates = (...all: [number, number][]) =>
+    all.map(([some, n]): Holding => ({ counts: [], answers: [answer(some), answer(n)] }));
+  const largeSets = (...all: number[]) =>
+    all.map((size): Holding => ({ counts: [], answers: [upTo(size - 1).map((parts) => ({ parts, n: 1 }))] }));
+  test.each<Case>([
+    { name: 'counts', kind: 'count', threshold: 3, zones: 4, holdings: counts(7), limits: [0, 1, 2, 3, 4] },
+    { name: 'counts', kind: 'count', threshold: 4, zones: 4, holdings: counts(7), limits: [2, 3, 4] },
+    { name: 'counts', kind: 'count', threshold: 5, zones: 4, holdings: counts(8), limits: [2, 3, 4] },
+    {
+      name: 'two series',
+      kind: 'count',
+      threshold: 3,
+      zones: 3,
+      holdings: counts(4),
+      limits: [0, 2, 3],
+      both: true,
+    },
+    {
+      name: 'two series',
+      kind: 'count',
+      threshold: 4,
+      zones: 3,
+      holdings: counts(4),
+      limits: [2, 3],
+      both: true,
+    },
+    {
+      name: 'a series before a known one',
+      kind: 'count',
+      threshold: 4,
+      zones: 4,
+      holdings: counts(6),
+      limits: [2, 3],
+      current: [large(9, 8, 7, 6), large(6, 7, 8, 9), large(9, 8, 1, 1)],
+    },
+    { name: 'rates', kind: 'rate', threshold: 3, zones: 3, holdings: rates(5), limits: [0, 1, 2, 3] },
+    { name: 'rates', kind: 'rate', threshold: 4, zones: 3, holdings: rates(5), limits: [0, 2, 3] },
+    { name: 'rates', kind: 'rate', threshold: 3, zones: 4, holdings: rates(3), limits: [3] },
+    {
+      name: 'two series of rates',
+      kind: 'rate',
+      threshold: 3,
+      zones: 2,
+      holdings: rates(3),
+      limits: [0, 1, 2],
+      both: true,
+    },
+    {
+      name: 'rates before known ones',
+      kind: 'rate',
+      threshold: 3,
+      zones: 3,
+      holdings: rates(5),
+      limits: [2, 3],
+      current: [
+        largeRates([4, 9], [5, 8], [6, 7]),
+        largeRates([6, 7], [5, 8], [4, 9]),
+        largeRates([4, 9], [1, 8], [1, 7]),
+      ],
+    },
+    { name: 'sums', kind: 'sum', threshold: 3, zones: 3, holdings: sums(5), limits: [0, 2, 3] },
+    { name: 'sums', kind: 'sum', threshold: 3, zones: 4, holdings: sums(3), limits: [2, 3] },
+    {
+      name: 'different values',
+      kind: 'distinct',
+      threshold: 3,
+      zones: 2,
+      holdings: sets(5, 3),
+      limits: [0, 1, 2],
+    },
+    {
+      name: 'different values',
+      kind: 'distinct',
+      threshold: 3,
+      zones: 3,
+      holdings: sets(4, 3),
+      limits: [2, 3],
+    },
+    {
+      name: 'different values',
+      kind: 'distinct',
+      threshold: 4,
+      zones: 2,
+      holdings: sets(5, 4),
+      limits: [1, 2],
+    },
+    {
+      name: 'different values before known ones',
+      kind: 'distinct',
+      threshold: 3,
+      zones: 3,
+      holdings: sets(4, 3),
+      limits: [2],
+      current: [largeSets(9, 8, 7), largeSets(9, 2, 2)],
+    },
+  ])('$name, threshold $threshold, $zones zones', (some) => {
+    for (const limit of some.limits)
+      for (const current of some.current ?? [undefined]) expect(givenAway(some, limit, current)).toEqual([]);
   });
 });
 
@@ -722,8 +984,11 @@ describe('against an independent computation', () => {
       );
       const of = (list: LayerRow[], codes: unknown[]) => list.filter((row) => codes.includes(row.zone_code));
       const name = (code: unknown) => (code === null ? '__none__' : String(code));
+      // For a sum, the rank follows the sums, and a sum over nothing comes last.
+      const size = (code: unknown) =>
+        measure.kind === 'sum' ? (naive(measure, of(now, [code])) ?? -1e9) : kept(of(now, [code]));
       const codes = [...new Set(seen.map((row) => row.zone_code))].sort(
-        (a, b) => kept(of(now, [b])) - kept(of(now, [a])) || (name(a) < name(b) ? -1 : 1),
+        (a, b) => size(b) - size(a) || (name(a) < name(b) ? -1 : 1),
       );
       const top = codes.length > limit ? codes.slice(0, limit - 1) : codes;
       const rest = codes.slice(top.length);
