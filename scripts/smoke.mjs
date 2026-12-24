@@ -52,8 +52,14 @@ async function waitForHealth(code, body, seconds = 60) {
       Date.now() < deadline,
       `no HTTP ${code} within ${seconds} s, last answer: ${JSON.stringify(last)}`,
     );
-    await sleep(500);
+    await sleep(100);
   }
+}
+
+async function assertDown(dependency) {
+  const { code, body, ms } = await health();
+  assert.deepEqual([code, body], [503, { ...healthy, status: 'down', [dependency]: 'down' }]);
+  assert.ok(ms < 3000, `answered in ${Math.round(ms)} ms`);
 }
 
 // Runs in the container, prints one word: the result, or the code of the error.
@@ -70,10 +76,35 @@ function probe(service, script, timeout = 2000) {
   console.log(`  ${service}: ${script} -> ${result}`);
   return result;
 }
-const connect = (service, host, port) =>
+const connect = (service, host, port, timeout) =>
   probe(
     service,
     `require('node:net').connect(${port}, '${host}').on('connect', () => done('open')).on('error', failed);`,
+    timeout,
+  );
+
+// At rest no Chromium runs: this asks the renderer for its health, which prints, and gives the signal to every process
+// of Chromium as soon as the page has its own. `then` follows, with `answer`, the promise of the health.
+const CHROMIUM = `const { readdirSync, readFileSync } = require('node:fs');
+  const chromium = () => readdirSync('/proc').filter(Number).flatMap((pid) => {
+    try {
+      const args = readFileSync('/proc/' + pid + '/cmdline', 'utf8');
+      return args.startsWith('/ms-playwright/') ? [{ pid: Number(pid), args }] : [];
+    } catch { return []; } // Already gone.
+  });`;
+const signalChromium = (signal, then) =>
+  probe(
+    'render',
+    `${CHROMIUM}
+     const answer = fetch('http://127.0.0.1:21001/health').then(({ status }) => status);
+     const watch = () => {
+       const list = chromium();
+       if (!list.some(({ args }) => args.includes('--type=renderer'))) return setImmediate(watch);
+       for (const { pid } of list) try { process.kill(pid, '${signal}'); } catch {} // Gone with its parent.
+       ${then}
+     };
+     watch();`,
+    10_000,
   );
 
 const processes = (service) =>
@@ -123,7 +154,7 @@ await check('the renderer reaches the service', () => {
 });
 await check('the renderer has no route to the outside', () => {
   // Reserved address (RFC 5737): nobody answers, so only the presence of a route is compared.
-  assert.notEqual(connect('server', '192.0.2.1', 443), 'ENETUNREACH');
+  assert.notEqual(connect('server', '192.0.2.1', 443, 500), 'ENETUNREACH');
   assert.equal(connect('render', '192.0.2.1', 443), 'ENETUNREACH');
 });
 await check('the renderer does not resolve outside names', () => {
@@ -151,6 +182,8 @@ await check('the renderer has no route to the host', async () => {
 });
 
 await check('Chromium runs inside its own sandbox', () => {
+  // Frozen while it prints, to be looked at. The next check goes on from there.
+  assert.equal(signalChromium('SIGSTOP', `done('frozen');`), 'frozen');
   const list = processes('render');
   assertNoRoot(list);
   const main = list.find(({ args }) => args.startsWith('node '));
@@ -162,6 +195,28 @@ await check('Chromium runs inside its own sandbox', () => {
     `no Chromium process has its own user namespace: ${JSON.stringify(list)}`,
   );
 });
+await check('a frozen Chromium is reported, then replaced', async () => {
+  await assertDown('render');
+  await waitForHealth(200, healthy, 20);
+});
+await check('a killed Chromium is reported, then replaced', async () => {
+  assert.equal(signalChromium('SIGKILL', 'answer.then(done, failed);'), '503');
+  await waitForHealth(200, healthy, 20);
+});
+await check('Chromium is killed when only its connection is lost', () => {
+  // Started by the code of the renderer, in a process that is killed: it can only drop the connection.
+  const script = `${CHROMIUM}
+    const start = "import('/app/packages/render/src/chromium.ts').then(({ launch }) => launch()).then(() => console.log('ready'))";
+    const parent = require('node:child_process').spawn(process.execPath, ['-e', start], { stdio: ['ignore', 'pipe', 'inherit'] });
+    parent.stdout.once('data', () => {
+      const started = chromium().map(({ pid }) => pid);
+      if (started.length === 0) done('no Chromium');
+      parent.kill('SIGKILL');
+      const watch = () => chromium().some(({ pid }) => started.includes(pid)) ? setImmediate(watch) : done('killed');
+      watch();
+    });`;
+  assert.equal(probe('render', script, 15_000), 'killed');
+});
 await check('both images run the Node version of the repository', () => {
   const version = `v${readFileSync(resolve(root, '.nvmrc'), 'utf8').trim()}`;
   for (const service of ['server', 'render']) assert.equal(run(service, 'node', '--version'), version);
@@ -171,7 +226,7 @@ await check('text advances scale with the font size, without hinting', () => {
   // Hinting rounds the advances at small sizes: line ends then differ from the browsers of users.
   // A web font, like those of the application: Chromium does not hint the installed fonts of this image.
   const script = `import('/app/packages/render/src/chromium.ts')
-    .then(({ launch }) => launch(() => {}))
+    .then(({ launch }) => launch())
     .then(async ({ browser }) => {
       const font = require('node:fs').readFileSync('/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf', 'base64');
       const page = await browser.newPage();
@@ -191,9 +246,16 @@ await check('text advances scale with the font size, without hinting', () => {
   assert.ok(Math.abs(ratio - 1) < 0.001, `small text is ${ratio} times its expected width`);
 });
 
+await check('the export engine loads, with its fonts', () => {
+  const script = `Promise.all(['export-pdf', 'png', 'svg', 'files'].map((name) => import('/app/packages/render/src/' + name + '.ts')))
+    .then(async ([, , , { readFonts }]) => done((await readFonts()).length))
+    .catch(failed);`;
+  assert.equal(probe('render', script, 15_000), '16');
+});
+
 await check('Ghostscript converts a page of Chromium to PDF/X-4', () => {
   const print = `import('/app/packages/render/src/chromium.ts')
-    .then(({ launch }) => launch(() => {}))
+    .then(({ launch }) => launch())
     .then(async ({ browser }) => {
       const page = await browser.newPage();
       await page.setContent('<p style="opacity: 0.5">MapStudio</p>');
@@ -240,11 +302,6 @@ async function whileHalted(halt, service, resume, body) {
     compose(resume, service);
   }
 }
-async function assertDown(dependency) {
-  const { code, body, ms } = await health();
-  assert.deepEqual([code, body], [503, { ...healthy, status: 'down', [dependency]: 'down' }]);
-  assert.ok(ms < 3000, `answered in ${Math.round(ms)} ms`);
-}
 for (const [halt, resume] of [
   ['stop', 'start'],
   ['pause', 'unpause'],
@@ -259,46 +316,6 @@ for (const [halt, resume] of [
     });
   }
 }
-
-const signalChromium = (signal) => {
-  const count = run(
-    'render',
-    'node',
-    '-e',
-    `const { readdirSync, readFileSync } = require('node:fs');
-     let count = 0;
-     for (const pid of readdirSync('/proc').filter(Number)) {
-       try {
-         if (!readFileSync('/proc/' + pid + '/cmdline', 'utf8').startsWith('/ms-playwright/')) continue;
-         process.kill(Number(pid), '${signal}');
-         count += 1;
-       } catch {} // Already gone, with its parent.
-     }
-     console.log(count);`,
-  );
-  assert.notEqual(count, '0', 'no Chromium process found');
-};
-await check('a killed Chromium is replaced', async () => {
-  signalChromium('SIGKILL');
-  await waitForHealth(200, healthy, 20);
-});
-await check('a frozen Chromium is reported, then replaced', async () => {
-  signalChromium('SIGSTOP');
-  await assertDown('render');
-  await waitForHealth(200, healthy, 20);
-});
-
-await check('Chromium is killed when only its connection is lost', () => {
-  // A second Chromium, started by the code of the renderer. Closing the client only drops the connection.
-  const script = `import('/app/packages/render/src/chromium.ts')
-    .then(({ launch }) => launch(() => {}))
-    .then(({ server, browser }) => {
-      server.on('close', () => done('killed'));
-      return browser.close();
-    })
-    .catch(failed);`;
-  assert.equal(probe('render', script, 15_000), 'killed');
-});
 
 await check('the service stops cleanly', async () => {
   await whileHalted('stop', 'server', 'start', () => {

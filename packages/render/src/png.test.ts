@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { pdfToPng } from './png.ts';
-import { documentOf } from './testing.ts';
+import { documentOf } from './testing/documents.ts';
 
 // Stands for Ghostscript: keeps its arguments and its input, and writes the smallest picture.
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==';

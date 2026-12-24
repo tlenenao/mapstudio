@@ -2,7 +2,7 @@ import type { ComputedBlock, FontFamily, SvgNode } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import type { FontFiles } from './files.ts';
 import { documentToSvg } from './svg.ts';
-import { blockOf, documentOf, lineOf, paragraphOf, textOf } from './testing.ts';
+import { blockOf, documentOf, lineOf, paragraphOf, textOf } from './testing/documents.ts';
 
 const FONTS: FontFiles = (['Source Sans 3', 'Source Serif 4'] as const).flatMap((family) =>
   ([400, 700] as const).flatMap((weight) =>

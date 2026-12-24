@@ -3,7 +3,7 @@ import type { Page } from 'playwright';
 import { expect, test } from 'vitest';
 import type { Browsers } from './browsers.ts';
 import { exportPdf } from './export-pdf.ts';
-import { documentOf } from './testing.ts';
+import { documentOf } from './testing/documents.ts';
 
 // Chromium rounds the size of a page: the file never has exactly the size asked for.
 function browsersOf(pages = 1) {

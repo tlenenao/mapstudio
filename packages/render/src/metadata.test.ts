@@ -2,7 +2,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { PDFDict, PDFDocument, PDFHexString, PDFName } from 'pdf-lib';
 import { expect, test } from 'vitest';
 import { pngWithMetadata, setPdfMetadata } from './metadata.ts';
-import { documentOf } from './testing.ts';
+import { documentOf } from './testing/documents.ts';
 
 const document = documentOf();
 const { title, metadata } = document;
