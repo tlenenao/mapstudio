@@ -12,7 +12,7 @@ import { createRef, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { EditorScreen } from '../../src/editor/EditorScreen.tsx';
 import { createEditorStore } from '../../src/editor/store.ts';
-import { type Composer, type Composition, compose } from '../../src/page/compose.ts';
+import { type BlockData, type Composer, type Composition, compose } from '../../src/page/compose.ts';
 import { createMeasurer, type Measurer } from '../../src/text/freeze.ts';
 import '../../../ui/src/tokens.css';
 import '../../src/fonts.css';
@@ -99,7 +99,7 @@ const measurer: typeof createMeasurer = async (...from) => {
     },
   };
 };
-const results = new Map();
+const results = new Map<string, BlockData>();
 const settings = { indicators: [REPAIRS], timeZone: 'Europe/Berlin' };
 const composer = createRef<Composer>();
 const metadata = { author: '', date: new Date().toISOString(), revision: 1 };
@@ -109,7 +109,7 @@ const composeNow = (previous: Composition | null) => {
   const { timeZone } = settings;
   return compose({ definition, theme: DEFAULT_THEME, results, metadata, timeZone }, real, previous);
 };
-Object.assign(window, { editor: { store, changes, measure, composeNow, frozenLayoutOf, composer } });
+Object.assign(window, { editor: { store, changes, measure, composeNow, frozenLayoutOf, composer, results } });
 // Set by a test before the page opens.
 const { saved = null } = window as { saved?: FrozenLayout };
 

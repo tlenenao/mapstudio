@@ -3,7 +3,7 @@ import { REPAIRS } from '@mapstudio/data/testing';
 import { describe, expect, it } from 'vitest';
 import { createEditorStore } from '../editor/store.ts';
 import { definitionOf, textBlock } from '../editor/testing.ts';
-import { addSources, changeIndicator, dataBlock, insertData } from './data-blocks.ts';
+import { addSources, changeIndicator, dataBlock, hasAutoSources, insertData } from './data-blocks.ts';
 
 const undated: Indicator = { ...REPAIRS, id: 'stock', date: null };
 const plain: Indicator = { ...undated, dimensions: [] };
@@ -46,6 +46,18 @@ describe('inserting data', () => {
     cited.getState().change('ajouter', (draft) => addSources(draft, 's'));
     insert(cited, 'a');
     expect(blocksOf(cited).map(({ id }) => id)).toEqual(['s', 'a']);
+  });
+  it('knows the sources that write themselves, placed or not', () => {
+    const store = open(textBlock('t', 'footer', 0));
+    const has = () => hasAutoSources(store.getState().history.definition);
+    expect(has()).toBe(false);
+    store.getState().change('ajouter', (draft) => addSources(draft, 's'));
+    expect(has()).toBe(true);
+    // Written by the author, they may cite nothing.
+    store.getState().change('écrire', (draft) => {
+      for (const block of pageOf(draft).blocks) block.mode = 'locked';
+    });
+    expect(has()).toBe(false);
   });
   it('goes after the blocks of its slot', () => {
     const store = open();

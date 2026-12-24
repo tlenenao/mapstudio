@@ -186,6 +186,21 @@ test.describe('the settings', () => {
     await button(page, 'Rétablir le texte automatique').click();
     await expect(drawing(page, FIGURE)).toBeVisible();
     await expect(alt).toHaveValue('');
+    const label = field(page, 'Libellé');
+    await label.fill('x'.repeat(201));
+    await expect(label).toHaveAttribute('aria-invalid', 'true');
+    await button(page, 'Rétablir le texte automatique').click();
+    await expect(label).toHaveValue('');
+    await expect(label).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(button(page, 'Rétablir le texte automatique')).toBeFocused();
+  });
+  test('start from the last year of the configured time zone', async ({ page }) => {
+    // Already 2026 in Berlin, the zone of the service.
+    await page.clock.setFixedTime('2025-12-31T23:30:00Z');
+    await open(page);
+    await button(page, 'Chiffre clé').click();
+    await choose(page, 'Période', 'Une année');
+    await expect(field(page, 'Année')).toHaveValue('2025');
   });
   test('tie an error to its field, and write nothing wrong', async ({ page }) => {
     await open(page);
@@ -237,6 +252,19 @@ test.describe('the settings', () => {
     await expect(blocks(page)).toHaveCount(0);
     await expect(sheet(page)).toBeFocused();
   });
+  test('take the focus when an undo removes the field that had it', async ({ page, portal }) => {
+    const [repairs] = portal.indicators;
+    if (!repairs) throw new Error('no indicator');
+    portal.indicators = [{ ...repairs, id: 'stock', name: 'Stock', date: null }, repairs];
+    await open(page);
+    await button(page, 'Chiffre clé').click();
+    await choose(page, 'Indicateur', 'Réparations');
+    const period = page.getByRole('button', { name: 'Période' });
+    await period.focus();
+    await page.keyboard.press('Control+z');
+    await expect(period).toHaveCount(0);
+    await expect(settings(page)).toBeFocused();
+  });
   test('are reached and used with the keyboard alone', async ({ page }) => {
     await open(page);
     await page.getByRole('button', { name: 'Taille réelle' }).focus();
@@ -264,6 +292,38 @@ test.describe('the settings', () => {
 });
 
 test.describe('the session', () => {
+  test('lost, stays in view on a narrow screen, and never hides the field in use', async ({
+    page,
+    portal,
+  }) => {
+    await open(page);
+    await insert(page, 'Chiffre clé');
+    await expect(drawing(page, FIGURE)).toBeVisible();
+    portal.oauth.accessTokens.clear();
+    portal.oauth.options.failure = 'refused';
+    portal.before = () => undefined;
+    await field(page, 'Année').fill('2022');
+    await expect(page.getByRole('alert')).toBeAttached();
+    // A telephone, then 1280 × 720 enlarged to 200 %.
+    for (const [width, height] of [
+      [380, 700],
+      [640, 360],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await button(page, 'Rétablir le texte automatique').focus();
+      let fields = 0;
+      for (; await settings(page).evaluate((e) => e.contains(document.activeElement)); fields++) {
+        await expect(button(page, 'Se reconnecter')).toBeInViewport({ ratio: 1 });
+        const room = await page.evaluate(() => {
+          const banner = document.querySelector('[role="alert"]')?.getBoundingClientRect().bottom ?? 0;
+          return (document.activeElement?.getBoundingClientRect().top ?? 0) - banner;
+        });
+        expect(room, `field ${fields} from the end, ${width} px wide`).toBeGreaterThanOrEqual(0);
+        await page.keyboard.press('Shift+Tab');
+      }
+      expect(fields).toBeGreaterThan(6);
+    }
+  });
   test('lost, keeps the page and its work, and warns before leaving it', async ({
     page,
     portal,
@@ -314,7 +374,7 @@ test.describe('the session', () => {
   test('ends from the library too', async ({ page }) => {
     await page.goto('/');
     await signIn(page);
-    await button(page, 'Se déconnecter').click();
+    await page.getByRole('banner').getByRole('button', { name: 'Se déconnecter' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
   });
 });
