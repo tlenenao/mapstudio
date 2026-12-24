@@ -1,6 +1,7 @@
 // What a screen reader is told of each page, against the expected list, which a person wrote:
 //   node scripts/pdf-checks/tags.mjs <folder>/a4.pdf …
 // with a4.json, the document, and a4.tags.txt, the expected list, next to a4.pdf.
+// PDF.js does not follow the tags of a block with an opacity, which Chromium draws apart: no document has one yet.
 // Reading order and words: veraPDF sees neither. This does not replace a person with a screen reader.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
