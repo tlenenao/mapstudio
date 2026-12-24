@@ -1,5 +1,4 @@
 import { expect, test } from 'vitest';
-import { z } from 'zod';
 import {
   type Block,
   computedBlockSchema,
@@ -13,6 +12,7 @@ import {
   newDefinition,
   parseDefinition,
 } from './index.ts';
+import { z } from './zod.ts';
 
 const kpi = (id: string): Block => ({
   id,
