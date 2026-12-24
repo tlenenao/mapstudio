@@ -7,6 +7,10 @@ import './fonts.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('No #root element');
+// « Précédent » can bring back a page as it was left, with the data of a person who has signed out since.
+addEventListener('pageshow', ({ persisted }) => {
+  if (persisted) location.reload();
+});
 createRoot(root).render(
   <StrictMode>
     <App />

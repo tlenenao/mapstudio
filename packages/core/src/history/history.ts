@@ -1,5 +1,6 @@
 import { type Definition, parseDefinition } from '../schema/index.ts';
-import { type Edited, edit, type JsonPatch, replay } from './patch.ts';
+import { type Edited, edit, replay } from './patch.ts';
+import type { JsonPatch } from './patch-schema.ts';
 
 export type Author = { kind: 'person'; name: string } | { kind: 'assistant' };
 export type Change = {

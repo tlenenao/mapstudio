@@ -18,9 +18,12 @@ export type AuthErrorCode = 'session-lost' | 'unavailable' | 'refused' | 'state-
 export class AuthError extends Error {
   override name = 'AuthError';
   readonly code: AuthErrorCode;
-  constructor(code: AuthErrorCode) {
+  /** The page that asked for the sign-in that failed. */
+  readonly returnTo: string | null;
+  constructor(code: AuthErrorCode, returnTo: string | null = null) {
     super(`auth: ${code}`);
     this.code = code;
+    this.returnTo = returnTo;
   }
 }
 export type Auth = {
@@ -200,13 +203,16 @@ export function createAuth(config: AuthConfig, deps: AuthDeps): Auth {
       const back = new URL(config.redirectUri);
       const returned = origin === back.origin && pathname === back.pathname;
       const answered = returned ? searchParams.get('state') : null;
-      if (answered !== null) {
+      // Without a state, an error can only be shown: it proves nothing.
+      if (answered !== null || (returned && searchParams.has('error'))) {
         const pending = store.takePending();
+        const failed = (code: AuthErrorCode) => new AuthError(code, pending?.returnTo);
+        if (answered === null) throw failed('refused');
         if (!pending || pending.state !== answered || deps.now() - pending.at > SIGN_IN_MS) {
-          throw new AuthError('state-mismatch');
+          throw failed('state-mismatch');
         }
         const code = searchParams.get('code');
-        if (!code) throw new AuthError('refused');
+        if (!code) throw failed('refused');
         const mine = ++session;
         renewing = null;
         let tokens: Tokens;
@@ -218,16 +224,16 @@ export function createAuth(config: AuthConfig, deps: AuthDeps): Auth {
             code_verifier: pending.verifier,
           });
         } catch (error) {
-          throw new AuthError(error instanceof Refused ? 'refused' : 'unavailable');
+          throw failed(error instanceof Refused ? 'refused' : 'unavailable');
         }
         const { refresh_token: refreshToken } = tokens;
-        if (!refreshToken) throw new AuthError('refused');
+        if (!refreshToken) throw failed('refused');
         const id = deps.random();
         if (mine === session) await deps.claim(id);
         if (mine !== session) {
           // Signed out meanwhile, before or during the claim.
           await revoke(refreshToken);
-          throw new AuthError('refused');
+          throw failed('refused');
         }
         accept(tokens, refreshToken, id);
         return { returnTo: pending.returnTo };

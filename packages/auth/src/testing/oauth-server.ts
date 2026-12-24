@@ -7,7 +7,8 @@ const OAUTH = `${PORTAL}/sharing/rest/oauth2`;
 export type OAuthOptions = {
   // none: no refresh token in a renewal. soft: a new one, the old one still works. strict: the old one is refused.
   rotation: 'none' | 'soft' | 'strict';
-  failure: 'none' | 'http-500' | 'json-500' | 'refused' | 'network';
+  // denied: the person refuses, on the page of the Portal.
+  failure: 'none' | 'http-500' | 'json-500' | 'refused' | 'network' | 'denied';
   expiresIn: number;
 };
 export type OAuthCall = {
@@ -53,7 +54,7 @@ export function createOAuthServer(initial: Partial<OAuthOptions> = {}) {
     accessTokens,
     /** Those that still work. */
     refreshTokens,
-    /** What the sign-in page does when the person accepts: the address to return to. */
+    /** What the sign-in page does when the person answers: the address to return to. */
     authorize(address: string): string {
       const { origin, pathname, searchParams: query } = new URL(address);
       if (origin + pathname !== `${OAUTH}/authorize`) throw new Error('authorize address expected');
@@ -61,16 +62,18 @@ export function createOAuthServer(initial: Partial<OAuthOptions> = {}) {
       if (query.get('client_id') !== CLIENT) throw new Error('registered client expected');
       const redirectUri = query.get('redirect_uri') ?? '';
       if (query.get('code_challenge_method') !== 'S256') throw new Error('S256 expected');
+      const back = new URL(redirectUri);
+      const state = query.get('state') ?? '';
+      if (options.failure === 'denied') {
+        back.search = new URLSearchParams({ error: 'access_denied', state }).toString();
+        return back.href;
+      }
       count += 1;
       codes.set(`code-${count}`, {
         challenge: query.get('code_challenge') ?? '',
         redirectUri,
       });
-      const back = new URL(redirectUri);
-      back.search = new URLSearchParams({
-        code: `code-${count}`,
-        state: query.get('state') ?? '',
-      }).toString();
+      back.search = new URLSearchParams({ code: `code-${count}`, state }).toString();
       return back.href;
     },
     fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
