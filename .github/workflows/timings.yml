@@ -1,0 +1,50 @@
+# The durations of the whole application, for information: a hosted runner is not a reference (ADR-62). What a
+# scenario checks, and the page slowed on purpose, fail the job all the same. Not a required check.
+name: timings
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions:
+  contents: read
+# One series at a time, and to its end. Of those that wait, only the newest is kept.
+concurrency: { group: "timings-${{ github.ref }}" }
+env:
+  # `1`: a median over 120 % of its budget fails the job. For a runner of our own only.
+  BUDGETS_BLOCKING: "0"
+  TIMINGS: "1"
+jobs:
+  timings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DATABASE_PASSWORD: smoke/@:#?
+      OAUTH_CLIENT_ID: smoke
+      TRUSTED_URLS: https://portal.example/server
+      TIME_ZONE: Etc/UTC
+      COMPOSE_FILE: deploy/compose.yaml
+      # This machine, seen from the containers: scenario 15 answers there in place of the Portal.
+      PORTAL_URL: http://172.17.0.1:21069/portal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: pnpm exec playwright install --with-deps chromium
+      # Alone on the machine. Each repetition has its own browser, and plays all the scenarios in turn.
+      - run: pnpm exec playwright test --project scenarios --workers 1 --repeat-each 5 --reporter list,./packages/app/tests/scenarios/report.ts
+      - run: docker compose build
+        if: ${{ !cancelled() }}
+      - run: PORT=21100 docker compose up --detach --wait
+        if: ${{ !cancelled() }}
+      - run: pnpm exec playwright test --project scenarios --workers 1 --repeat-each 5 --grep '15 Export' --reporter list,./packages/app/tests/scenarios/report.ts
+        if: ${{ !cancelled() }}
+        env: { SERVICE_URL: "http://127.0.0.1:21100" }
+      - run: docker compose logs --timestamps
+        if: failure()
+      # One more pass, slower, whose durations do not count: what Chromium did, to open in its Performance panel.
+      - run: mkdir traces && pnpm exec playwright test --project scenarios --workers 1
+        if: ${{ !cancelled() }}
+        env: { TRACES: traces }
+      # Invented data only: anyone can download them.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with: { name: traces, path: traces, retention-days: 14 }

@@ -1,16 +1,61 @@
-import { FORMATS, type FormatId, type SlotId } from '../schema/index.ts';
+import type { Question } from '../charts/shape.ts';
+import type { Angle } from '../facts/score.ts';
+import type { Block, Density, FormatId, SlotId } from '../schema/index.ts';
 import { type Cells, COLUMNS, gridOf } from './grid.ts';
+import { GRID_SIZES, type PageShape, type Preferred, shapeOfFormat } from './preferred.ts';
 
 export type Slots = Readonly<Record<SlotId, Cells>>;
-export type Template = { ref: string; slots: (format: FormatId) => Slots };
+// What a template expects in a slot. Whoever fills it leaves out the wants of a slot that the format does not have.
+export type Want = {
+  slot: SlotId;
+  block:
+    | 'title'
+    | 'subtitle'
+    | 'figure'
+    | 'chart'
+    | 'map'
+    | 'takeaways'
+    | 'pictogram'
+    | 'image'
+    | 'table'
+    | 'note'
+    | 'sources';
+  // For a block of data.
+  question: Question | null;
+  // At most. Without `optional`, at least one.
+  count: number;
+  optional: boolean;
+};
+export type Template = {
+  ref: string;
+  // Shown to people.
+  name: string;
+  angle: Angle;
+  // They cover the whole grid and never overlap. A slot that the format does not have is 0 × 0.
+  slots(format: FormatId): Slots;
+  preferred(block: Block, shape: PageShape): Preferred;
+  // Here each text takes a row of its own, if there are enough rows.
+  stacked: readonly SlotId[];
+  // An empty `side`, `hero` or `footer` gives its place to `main` or `side`.
+  reclaims: boolean;
+  // Blocks of content. Beyond it, `PageLayout.crowded`.
+  maxBlocks: Readonly<Record<Density, number>>;
+  wants: readonly Want[];
+};
 
-// The only template of phase 1. The slots cover the whole grid and never overlap.
+// The only template of phase 1: its pages must never move.
 export const GRID_TEMPLATE: Template = {
   ref: 'grid@1',
+  name: 'Grille',
+  angle: 'overview',
+  preferred: ({ type }) => GRID_SIZES[type],
+  stacked: [],
+  reclaims: false,
+  maxBlocks: { airy: Infinity, standard: Infinity, dense: Infinity },
+  wants: [],
   slots: (format) => {
     const { rows } = gridOf(format, 'standard');
-    const { width, height } = FORMATS[format];
-    if (width > height * 2) {
+    if (shapeOfFormat(format) === 'strip') {
       // Banner: title, figure, main content and note side by side.
       return {
         banner: { col: 0, row: 0, cols: COLUMNS, rows: 1 },

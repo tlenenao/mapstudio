@@ -68,7 +68,7 @@ export function buildRender(
     if (!success) throw failure(400, 'Not a document');
     const { output, document } = data;
     if (output === 'svg') return documentToSvg(document, await readFonts());
-    if (output !== 'pdf' && output !== 'png') throw failure(501, 'This kind of file does not exist yet');
+    if (output === 'pdf-printer') throw failure(501, 'This kind of file does not exist yet');
     const left = new AbortController();
     // 499, as nginx: nobody reads it, and it is no failure of the renderer.
     reply.raw.once('close', () => left.abort(failure(499, 'The client left')));

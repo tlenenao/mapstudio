@@ -18,6 +18,7 @@ import {
   parseDefinition,
   periodSchema,
   rectSchema,
+  svgNodeSchema,
 } from './index.ts';
 
 const TOO_LARGE = 'too deep, too large, or a text or number that cannot be stored';
@@ -241,6 +242,24 @@ const cases: [string, { safeParse(input: unknown): { success: boolean } }, unkno
   ['500 rows', definitionSchema, rows(500), rows(501)],
   ['20 columns', definitionSchema, columns(20), columns(21)],
   ['bleed from 0', definitionSchema, bleed(0), bleed(-0.1)],
+  [
+    'rule of the holes',
+    computedDocumentSchema,
+    svgWith({ 'fill-rule': 'evenodd' }),
+    svgWith({ 'fill-rule': 'inherit' }),
+  ],
+  [
+    'corners from 1',
+    computedDocumentSchema,
+    svgWith({ 'stroke-miterlimit': 1 }),
+    svgWith({ 'stroke-miterlimit': 0.9 }),
+  ],
+  [
+    'corners to 100',
+    computedDocumentSchema,
+    svgWith({ 'stroke-miterlimit': 100 }),
+    svgWith({ 'stroke-miterlimit': 101 }),
+  ],
   ['bleed to 10', definitionSchema, bleed(10), bleed(10.1)],
   [
     'bleed of a document',
@@ -494,4 +513,38 @@ test.each([
 test('refuses an empty file', () => {
   const empty = [{ ...(files[0] as (typeof files)[number]), base64: '' }];
   expect(computedDocumentSchema.safeParse(documentOf([], { files: empty })).success).toBe(false);
+});
+test('a drawing holds no number that a browser cannot hold, and a box that can be laid out', () => {
+  const accepts = (attributes: object) =>
+    svgNodeSchema.safeParse({ tag: 'svg', attributes, children: [] }).success;
+  for (const attributes of [
+    { viewBox: '-5 -5.5 1e2 0.5' },
+    { d: 'M0 0a1 1 0 0110 10L1e5-3.5.5' },
+    { transform: 'translate(1 2) scale(1e-7)' },
+  ])
+    expect([attributes, accepts(attributes)]).toEqual([attributes, true]);
+  for (const attributes of [
+    ...[
+      '0 0 10',
+      '0 0 10 10 10',
+      '0 0 1e9 10',
+      '0 -1e9 10 10',
+      '0 0 1e-300 10',
+      '0 0 10 0',
+      '0 0 -1 1',
+      '0 0 e e',
+    ],
+  ].map((viewBox) => ({ viewBox })))
+    expect([attributes, accepts(attributes)]).toEqual([attributes, false]);
+  for (const attributes of [
+    { d: 'M0 0L1e999 1' },
+    // Beyond what a browser holds for a drawing, but not JavaScript.
+    { d: 'M0 0L1e39 1' },
+    // Two numbers without a space.
+    { d: 'M0 0L.5.9e99' },
+    { d: `M0 0L${'9'.repeat(400)} 1` },
+    { transform: 'scale(1e999)' },
+    { 'stroke-dasharray': '1 1e999' },
+  ])
+    expect([attributes, accepts(attributes)]).toEqual([attributes, false]);
 });
