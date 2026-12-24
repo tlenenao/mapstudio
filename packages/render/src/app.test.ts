@@ -6,11 +6,11 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { buildRender } from './app.ts';
 import type { Browsers } from './browsers.ts';
-import { exportFile } from './export.ts';
+import { exportFile, exportPrinterFile } from './export.ts';
 import { failure } from './failure.ts';
 import { documentOf } from './testing/documents.ts';
 
-vi.mock('./export.ts', () => ({ exportFile: vi.fn() }));
+vi.mock('./export.ts', () => ({ exportFile: vi.fn(), exportPrinterFile: vi.fn() }));
 beforeEach(() => void vi.mocked(exportFile).mockReset().mockResolvedValue(Buffer.from('file')));
 afterEach(() => {
   vi.useRealTimers();
@@ -27,7 +27,8 @@ const browsersOf = (probe: Browsers['probe'] = async () => true): Browsers => ({
   make: async () => Promise.reject(new Error('unused')),
   close: async () => {},
 });
-const appOf = (probe?: Browsers['probe'], logger?: object) => buildRender(browsersOf(probe), appDir, logger);
+const appOf = (probe?: Browsers['probe'], logger?: object | false, profile?: string) =>
+  buildRender(browsersOf(probe), appDir, logger, profile);
 
 test('is healthy when the probe succeeds', async () => {
   const r = await appOf().inject('/health');
@@ -113,9 +114,23 @@ test('writes an SVG without a browser', async () => {
   expect([response.statusCode, response.body.slice(0, 4)]).toEqual([200, '<svg']);
   expect(exportFile).not.toHaveBeenCalled();
 });
-test('does not make a PDF for a printer yet', async () => {
-  expect((await send(appOf(), { output: 'pdf-printer', document: documentOf() })).statusCode).toBe(501);
+test('gives the PDF for a printer, with the profile of the deployment, and says what changed', async () => {
+  const document = documentOf();
+  const pdf = Buffer.from('file');
+  vi.mocked(exportPrinterFile).mockResolvedValue({
+    pdf,
+    warnings: ['gradient-rasterized', 'transparency-shift'],
+  });
+  const response = await send(appOf(undefined, false, '/printer.icc'), { output: 'pdf-printer', document });
+  expect([response.statusCode, response.body]).toEqual([200, 'file']);
+  expect(response.headers['x-export-warnings']).toBe('gradient-rasterized,transparency-shift');
+  const [, sent, signal, profile] = vi.mocked(exportPrinterFile).mock.lastCall ?? [];
+  expect([sent, profile]).toEqual([document, '/printer.icc']);
+  expect(signal).toBeInstanceOf(AbortSignal);
   expect(exportFile).not.toHaveBeenCalled();
+  vi.mocked(exportPrinterFile).mockResolvedValue({ pdf, warnings: [] });
+  const plain = await send(appOf(), { output: 'pdf-printer', document });
+  expect(plain.headers).not.toHaveProperty('x-export-warnings');
 });
 test('refuses what is not a document, without repeating it', async () => {
   const { logger, log } = logged();

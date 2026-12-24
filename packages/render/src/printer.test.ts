@@ -12,7 +12,7 @@ import { blackenPdf, pageDrawing } from './printer/black.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
 import { prepare, toPrinterPdf } from './printer.ts';
 import { documentOf } from './testing/documents.ts';
-import { printerPdf, sheetPdf } from './testing/printer-pdf.ts';
+import { HEADER, printerPdf, sheetPdf } from './testing/printer-pdf.ts';
 
 const name = PDFName.of;
 const making = { signal: new AbortController().signal };
@@ -129,6 +129,24 @@ test('refuses a sheet without its bleed and marks, and several sheets', async ()
   two.addPage(size);
   await expect(toPrinterPdf(making, await two.save(), document)).rejects.toThrow('2 pages');
   expect(await readdir(folder)).not.toContain('args');
+});
+test('a profile that cannot be read, or in other inks, fails the export before Ghostscript', async () => {
+  const printed = await (await sheetPdf({ size })).save();
+  const profile = join(folder, 'other.icc');
+  const failed = async () => {
+    const error = await toPrinterPdf(making, printed, document, profile).catch((error) => error);
+    // A fault of the deployment: 500, and no map to blame.
+    expect(error).not.toHaveProperty('statusCode');
+    return error.message;
+  };
+  expect(await failed()).toBe('PRINTER_ICC_FILE cannot be read');
+  await writeFile(profile, HEADER.replace('CMYK', 'RGB '), 'latin1');
+  expect(await failed()).toBe('PRINTER_ICC_FILE is not the CMYK profile of a printer');
+  await writeFile(profile, '');
+  expect(await failed()).toBe('PRINTER_ICC_FILE is not the CMYK profile of a printer');
+  expect(await readdir(folder)).not.toContain('args');
+  await writeFile(profile, HEADER, 'latin1');
+  await expect(toPrinterPdf(making, printed, document, profile)).resolves.toBeDefined();
 });
 test('an export given up stops', async () => {
   const reason = new Error('given up');

@@ -19,12 +19,13 @@ const problem = (kind: string, detail = '', block = 'repairs') =>
 const TYPES = {
   pdf: 'application/pdf',
   'pdf-accessible': 'application/pdf',
+  'pdf-printer': 'application/pdf',
   png: 'image/png',
   svg: 'image/svg+xml',
 };
-const give = (route: Route, body = '%PDF-1.7') => {
+const give = (route: Route, body = '%PDF-1.7', headers = {}) => {
   const { output } = route.request().postDataJSON() as { output: keyof typeof TYPES };
-  return route.fulfill({ contentType: TYPES[output], body });
+  return route.fulfill({ contentType: TYPES[output], body, headers });
 };
 /** A service that answers when the test says so. */
 async function holding(page: Page) {
@@ -89,19 +90,40 @@ test.describe('the file', () => {
     expect(files).toHaveLength(1);
     await expect.poll(() => openAddresses(page)).toBe(0);
   });
-  test('is one of the four that the service makes', async ({ page }) => {
+  test('is one of the five that the service makes', async ({ page }) => {
     const files = await watchFiles(page);
     await page.route(ROUTE, (route) => give(route));
     await dialog(page)
       .getByRole('button', { name: /Fichier/ })
       .click();
-    await expect(page.getByRole('option')).toHaveText([/^PDF, pour/, /^PDF accessible/, /^PNG/, /^SVG/]);
+    await expect(page.getByRole('option')).toHaveText([
+      ...[/^PDF, pour/, /^PDF accessible/, /^PDF pour un imprimeur/, /^PNG/, /^SVG/],
+    ]);
     await page.getByRole('option', { name: /^PNG/ }).click();
     await button(page, 'Exporter').click();
     await expect.poll(() => files).toEqual(['Bilan ateliers 2025.png']);
     await choose(page, /^SVG/);
     await button(page, 'Exporter').click();
     await expect.poll(() => files).toEqual(['Bilan ateliers 2025.png', 'Bilan ateliers 2025.svg']);
+  });
+  test('for a printer, is to be approved by the printer, and says what changed', async ({ page }) => {
+    const note = dialog(page).getByText('à faire valider par l’imprimeur');
+    await expect(note).toBeHidden();
+    await choose(page, /^PDF pour un imprimeur/);
+    await expect(note).toBeVisible();
+    // The checks are partial.
+    await expect(dialog(page)).not.toContainText(/conforme|PDF\/X/);
+    let warnings = 'gradient-rasterized,transparency-shift';
+    await page.route(ROUTE, (route) => give(route, '%PDF-1.7', { 'x-export-warnings': warnings }));
+    await button(page, 'Exporter').click();
+    await expect(said(page)).toHaveText(
+      /« Bilan ateliers 2025\.pdf » a commencé\. .*dégradé.*image.* .*transparence.*couleurs.*noir.*plusieurs encres/,
+    );
+    await expectAccessible(page);
+    await page.screenshot({ path: test.info().outputPath('dialog.png') });
+    warnings = '';
+    await button(page, 'Exporter').click();
+    await expect(said(page)).toHaveText('Le téléchargement de « Bilan ateliers 2025.pdf » a commencé.');
   });
 });
 
@@ -457,6 +479,22 @@ test.describe('a failure', () => {
     const alert = dialog(page).getByRole('alert');
     await expect(alert).toHaveText(/^Les cartes de la page sont trop lourdes/);
     await expect(alert.getByRole('button')).toHaveCount(0);
+  });
+  test('of the PDF for a printer says what to change, or what to do instead', async ({ page }) => {
+    await choose(page, /^PDF pour un imprimeur/);
+    let answer: object = { status: 422, json: { error: 'map-refused', block: 'visits' } };
+    await page.route(ROUTE, (route) => route.fulfill(answer));
+    const alert = dialog(page).getByRole('alert');
+    for (const [next, text] of [
+      [answer, /^Bloc Visites : la carte .*dégradés.*lignes.*transparences.*couches/],
+      [{ status: 422, json: { error: 'map-refused' } }, /^Les cartes .*dégradés.*retirez-en une/],
+      [{ status: 503, json: { error: 'unavailable' } }, /Réessayez.*« PDF, pour imprimer et partager »/],
+    ] as const) {
+      answer = next;
+      await button(page, 'Exporter').click();
+      await expect(alert).toHaveText(text);
+    }
+    await expectAccessible(page);
   });
   test('of the network says so, and the next export clears it', async ({ page }) => {
     await page.route(ROUTE, (route) => route.abort());

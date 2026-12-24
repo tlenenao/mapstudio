@@ -134,6 +134,7 @@ describeWithDatabase('the exports', () => {
   test.each([
     ['pdf', 'application/pdf'],
     ['pdf-accessible', 'application/pdf'],
+    ['pdf-printer', 'application/pdf'],
     ['png', 'image/png'],
     ['svg', 'image/svg+xml'],
   ] as const)('gives the %s back, and keeps its fingerprint', async (output, type) => {
@@ -198,11 +199,21 @@ describeWithDatabase('the exports', () => {
     expect(await answer(url)).toBe(404);
     expect(asked).toEqual([]);
   });
-  test('does not make a PDF for a printer yet', async () => {
+  test('passes on what changed in the file, in the words of the contract only', async () => {
     const { username, url } = await person();
-    const response = await send(username, url, requestOf({}, 'pdf-printer'));
-    expect([response.statusCode, response.json()]).toEqual([501, { error: 'unsupported' }]);
-    expect(await rows(username)).toEqual([]);
+    const warned = async (value: string) => {
+      renderer.answer = async () => {
+        const response = fileOf(FILE);
+        response.headers.set('x-export-warnings', value);
+        return response;
+      };
+      return (await send(username, url, requestOf({}, 'pdf-printer'))).headers['x-export-warnings'];
+    };
+    expect(await warned('gradient-rasterized,transparency-shift')).toBe(
+      'gradient-rasterized,transparency-shift',
+    );
+    expect(await warned('transparency-shift,secret detail')).toBe('transparency-shift');
+    expect(await warned('secret detail')).toBeUndefined();
   });
 
   test('30 exports a day for each person', async () => {
