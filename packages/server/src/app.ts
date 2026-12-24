@@ -1,7 +1,9 @@
 import fastifyStatic from '@fastify/static';
-import type { AppConfig, AppSettings } from '@mapstudio/core';
+import type { AppConfig, AppSettings, CatalogueKind } from '@mapstudio/core';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Kysely } from 'kysely';
+import { catalogueRoutes } from './catalogue/routes.ts';
+import { createCatalogue } from './catalogue/store.ts';
 import type { Config } from './config.ts';
 import type { Database } from './database.ts';
 import { definitionRoutes } from './definitions/routes.ts';
@@ -74,20 +76,26 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
 
   app.register(
     async (api) => {
-      security.requireUser(
-        api,
-        createIdentity({ portalUrl: config.portalUrl, fetch: dependencies.fetch, now }),
-        now,
-      );
+      security.requireUser(api, createIdentity({ ...config, fetch: dependencies.fetch, now }), now);
       api.setNotFoundHandler(async () => {
         throw new ApiFailure('not-found');
       });
       api.get('/config', { config: { public: true } }, async (): Promise<AppConfig> => {
         return { portalUrl: config.portalUrl, clientId: config.clientId };
       });
-      api.get('/settings', async (): Promise<AppSettings> => {
-        return { trustedUrls: config.trustedUrls, timeZone: config.timeZone, indicators: config.indicators };
+      const catalogue = createCatalogue(dependencies);
+      api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
+        const shown = async <K extends CatalogueKind>(kind: K) =>
+          (await catalogue.list(kind, log)).flatMap(({ retired, content }) => (retired ? [] : [content]));
+        const [subjects, indicators, skins] = await Promise.all([
+          shown('subject'),
+          shown('indicator'),
+          shown('skin'),
+        ]);
+        const { trustedUrls, timeZone, deployment } = config;
+        return { trustedUrls, timeZone, subjects, indicators, skins, ...deployment, rights: user.rights };
       });
+      catalogueRoutes(api, catalogue, config.deployment);
       const store = createStore(dependencies);
       definitionRoutes(api, store);
       api.register(exportRoutes(store, dependencies));

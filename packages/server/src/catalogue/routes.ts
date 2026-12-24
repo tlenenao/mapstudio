@@ -1,0 +1,95 @@
+import {
+  type CatalogueContent,
+  type CatalogueKind,
+  catalogueContentSchemas,
+  catalogueKindSchema,
+  type Indicator,
+  idSchema,
+  pointerOf,
+  publishRequestSchema,
+  type Right,
+  retireRequestSchema,
+  SKINS,
+} from '@mapstudio/core';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { Deployment } from '../deployment.ts';
+import { ApiFailure, parse } from '../failure.ts';
+import type { createCatalogue } from './store.ts';
+
+const NEEDED: Record<CatalogueKind, Right> = {
+  subject: 'indicators',
+  indicator: 'indicators',
+  skin: 'settings',
+};
+const kindSchema = z.object({ kind: catalogueKindSchema });
+const entrySchema = kindSchema.extend({ id: idSchema });
+const versionSchema = entrySchema.extend({
+  version: z
+    .string()
+    .regex(/^[1-9]\d{0,5}$/)
+    .transform(Number),
+});
+const kindOf = (request: FastifyRequest) => parse(kindSchema, request.params, 'not-found').kind;
+
+type Path = readonly PropertyKey[];
+const invalid = (path: Path) => new ApiFailure('invalid', { path: pointerOf(path) });
+
+/** Each mention of a zoning by an indicator, with its place. */
+const zoningsOf = ({ entityFields, dimensions, references }: Indicator): [string | null, Path][] => [
+  ...Object.keys(entityFields).map((level): [string, Path] => [level, ['entityFields', level]]),
+  ...dimensions.map(({ zoning }, i): [string | null, Path] => [zoning, ['dimensions', i, 'zoning']]),
+  ...references.map(({ level }, i): [string | null, Path] => [level, ['references', i, 'level']]),
+];
+
+export function catalogueRoutes(
+  app: FastifyInstance,
+  catalogue: ReturnType<typeof createCatalogue>,
+  { zonings }: Deployment,
+): void {
+  /** The path of what a publication may not hold, though it can be read. */
+  function problemOf(kind: CatalogueKind, content: CatalogueContent[CatalogueKind]): Path | undefined {
+    // The application has its own ones, under the same references.
+    if (kind === 'skin') return SKINS.some(({ id }) => id === content.id) ? ['id'] : undefined;
+    if (kind !== 'indicator') return;
+    const indicator = content as Indicator;
+    // Null in a file written before the subjects.
+    if (indicator.subject === null) return ['subject'];
+    return zoningsOf(indicator).find(
+      ([level]) => level !== null && !zonings.some(({ id }) => id === level),
+    )?.[1];
+  }
+
+  // Before the body is read.
+  const onRequest = async (request: FastifyRequest) => {
+    if (!request.user.rights.includes(NEEDED[kindOf(request)])) throw new ApiFailure('forbidden');
+  };
+
+  app.get('/catalogue/:kind', async (request) => ({
+    items: await catalogue.list(kindOf(request), request.log),
+  }));
+  app.get('/catalogue/:kind/:id/:version', async (request) => {
+    const { kind, id, version } = parse(versionSchema, request.params, 'not-found');
+    return catalogue.read(kind, id, version, request.log);
+  });
+  app.post('/catalogue/:kind', { onRequest }, async (request) => {
+    const kind = kindOf(request);
+    const result = publishRequestSchema<z.ZodType<CatalogueContent[CatalogueKind]>>(
+      catalogueContentSchemas[kind],
+    ).safeParse(request.body);
+    // Only the path of the first problem: the messages of Zod may repeat a text.
+    if (!result.success) throw invalid(result.error.issues[0]?.path ?? []);
+    const { base, content } = result.data;
+    const version = (base ?? 0) + 1;
+    const problem = content.version === version ? problemOf(kind, content) : ['version'];
+    if (problem) throw invalid(['content', ...problem]);
+    await catalogue.publish(request.user, kind, base, content);
+    return { version };
+  });
+  app.post('/catalogue/:kind/:id/retire', { onRequest }, async (request) => {
+    const { kind, id } = parse(entrySchema, request.params, 'not-found');
+    const { base, retired } = parse(retireRequestSchema, request.body);
+    await catalogue.retire(kind, id, base, retired);
+    return { version: base };
+  });
+}

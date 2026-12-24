@@ -1,0 +1,59 @@
+import { licenceSchema, subjectSchema, zoningSchema } from '../schema/catalogue.ts';
+import { bounded, idSchema, indicatorSchema } from '../schema/index.ts';
+import { z } from '../schema/zod.ts';
+import { charterSchema, skinSchema } from '../theme/skins.ts';
+
+export const catalogueKindSchema = z.enum(['subject', 'indicator', 'skin']);
+export type CatalogueKind = z.infer<typeof catalogueKindSchema>;
+// `indicators`: publish subjects and indicators. `settings`: publish skins.
+export const rightSchema = z.enum(['indicators', 'settings']);
+export type Right = z.infer<typeof rightSchema>;
+
+export const catalogueContentSchemas = {
+  subject: bounded(subjectSchema),
+  indicator: bounded(indicatorSchema),
+  skin: skinSchema,
+};
+export type CatalogueContent = {
+  [Kind in CatalogueKind]: z.infer<(typeof catalogueContentSchemas)[Kind]>;
+};
+
+const versionSchema = z.int().min(1).max(999_999);
+export const catalogueEntrySchema = <T extends z.ZodType>(content: T) =>
+  z.strictObject({
+    kind: catalogueKindSchema,
+    id: idSchema,
+    version: versionSchema,
+    retired: z.boolean(),
+    createdAt: z.iso.datetime(),
+    content,
+  });
+export type CatalogueEntry<T> = {
+  kind: CatalogueKind;
+  id: string;
+  version: number;
+  retired: boolean;
+  createdAt: string;
+  content: T;
+};
+// `base`: the last version that the person read. Null: a new entry.
+export const publishRequestSchema = <T extends z.ZodType>(content: T) =>
+  z.strictObject({ base: versionSchema.nullable(), content });
+export const retireRequestSchema = z.strictObject({ base: versionSchema, retired: z.boolean() });
+export const publishResponseSchema = z.strictObject({ version: versionSchema });
+
+/** What the deployment decides, not the catalogue. */
+export const deploymentFields = {
+  zonings: bounded(z.array(zoningSchema)),
+  licences: bounded(z.array(licenceSchema)),
+  defaultLicence: idSchema.nullable(),
+  // A number of the spatial references of ArcGIS. Null: that of the layer.
+  projection: z.int().min(1).max(999_999).nullable(),
+  charter: charterSchema.nullable(),
+};
+// Each entry within the limits, not all together: a long catalogue must not take the settings down.
+export const catalogueFields = {
+  subjects: z.array(catalogueContentSchemas.subject),
+  indicators: z.array(catalogueContentSchemas.indicator),
+  skins: z.array(catalogueContentSchemas.skin),
+};
