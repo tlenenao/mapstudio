@@ -66,9 +66,10 @@ const label = (more: Partial<Label> = {}): Label => ({
 const labelled = (more?: Partial<Label>) => ({ ...neutralLayer('repairs', URL), labels: label(more) });
 const found = (setting: LayerSetting, policy: LayerPolicy | null, settings = {}) => {
   expect(layerSettingSchema.safeParse(setting).error).toBeUndefined();
-  return policyProblems({ setting, facts: null }, policy ? [policy] : [], { ...SETTINGS, ...settings }).map(
-    ({ path, kind }) => `${kind} ${path}`,
-  );
+  return policyProblems({ setting, facts: 'map-not-seen' }, policy ? [policy] : [], {
+    ...SETTINGS,
+    ...settings,
+  }).map(({ path, kind }) => `${kind} ${path}`);
 };
 
 const custom = spec('classes', { palette: { kind: 'custom', colors: ['#aabbcc'] } });
@@ -168,7 +169,7 @@ const drawn = (url: string | null, sublayers: LayerFacts['sublayers'] = []) => (
 // Of a layer as the map draws it.
 const judge = (
   url: string | null,
-  facts: ReturnType<typeof drawn> | null,
+  facts: ReturnType<typeof drawn> | 'map-not-seen',
   settings = guard(URL),
   policies: LayerPolicy[] = [],
 ) =>
@@ -218,8 +219,32 @@ test('what the web map draws is judged, not only what the setting says', () => {
   const service = OTHER.replace('FeatureServer/3', 'MapServer');
   expect(judge(null, drawn(service, [OTHER]))).toEqual([]);
   // The service has not seen the map.
-  expect(judge(URL, null)).toEqual(['protected']);
-  expect(judge(null, null)).toEqual([]);
+  expect(judge(URL, 'map-not-seen')).toEqual(['protected']);
+  expect(judge(null, 'map-not-seen')).toEqual([]);
+  // A layer that was not found is not a map that was not seen.
+  // @ts-expect-error
+  expect(() => judge(null, null)).toThrow();
+});
+
+test('one layer written in two ways is no other layer', () => {
+  for (const url of [OTHER.replace('https', 'http'), `${OTHER}/`, `${OTHER}?token=x`]) {
+    expect(judge(OTHER, drawn(url))).toEqual([]);
+    expect(judge(null, drawn(url))).toEqual(['other-layer']);
+  }
+  // Its service, or a source that cannot be read, is not this layer.
+  for (const url of [OTHER.replace('/3', ''), 'https://geo.example/wms'])
+    expect(judge(OTHER, drawn(url, [OTHER]), guard())).toEqual(['other-layer']);
+  // A group has no address in its setting.
+  expect(judge(null, drawn(OTHER.replace('FeatureServer/3', 'MapServer/2'), [OTHER]))).toEqual([]);
+});
+
+test('without an address in its setting, a layer keeps the limits of its policy', () => {
+  const setting = { ...styled(spec('classes')), url: null };
+  const limits = { ...OPEN, types: ['single' as const] };
+  expect(policyProblems({ setting, facts: drawn(URL) }, [limits], SETTINGS)).toEqual([
+    { path: 'url', kind: 'other-layer' },
+    { path: 'style.spec.type', kind: 'type' },
+  ]);
 });
 
 test('a map image is judged by the layers that it draws', () => {
