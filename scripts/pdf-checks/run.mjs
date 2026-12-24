@@ -333,7 +333,10 @@ try {
     const before = Math.round(peakOf('server'));
     const document = {
       ...references.a4,
-      files: [{ id: 'large', type: 'application/pdf', base64: 'A'.repeat(4 * Math.floor(9.9 * MB)) }],
+      files: [
+        ...references.a4.files,
+        { id: 'large', type: 'application/pdf', base64: 'A'.repeat(4 * Math.floor(9.9 * MB)) },
+      ],
     };
     await twoAtOnce(document, 'pdf');
     const peak = peakOf('server');
@@ -375,6 +378,8 @@ try {
         const sizes = answers.map(({ file }) => Math.round(file.length / MB));
         const figures = `service ${server} MB, renderer ${render} MB, ${seconds.toFixed(1)} s, files of ${sizes[0]} MB`;
         assert.ok(server < 300 && render < 1536 && seconds < 60, figures);
+        // The maps are in the files.
+        if (noise && output === 'pdf') assert.ok(Math.min(...sizes) >= 28, figures);
         return figures;
       });
 
