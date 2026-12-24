@@ -25,4 +25,8 @@ test('the library loads neither the data client nor its cache', () => {
   const library = loadedBy(['main.tsx', 'routes/Library.tsx']);
   expect(library).toContain(resolve(import.meta.dirname, 'session.ts'));
   expect(heavy(['main.tsx', 'routes/Library.tsx'])).toEqual([]);
+  // The part of core that it uses. A module goes whole in the file that two screens share, whatever each needs.
+  const core = loadedBy(['../../core/src/api/index.ts']);
+  expect(core).toContain('zod');
+  expect(core).not.toContain('immer');
 });

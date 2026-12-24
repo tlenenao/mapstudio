@@ -10,7 +10,8 @@ export type DataSession = {
   cache: QueryClient;
 };
 
-const PASSING = ['unreachable', 'timeout'];
+const passes = (error: unknown) =>
+  error instanceof DataError && ['unreachable', 'timeout'].includes(error.code);
 
 /** Only for `openSession`, which loads this module on demand: the library does without it. */
 export function openData(auth: Auth, config: AppConfig, settings: AppSettings): DataSession {
@@ -21,13 +22,19 @@ export function openData(auth: Auth, config: AppConfig, settings: AppSettings): 
         // Offline, a request must fail and say so, not wait without a word.
         networkMode: 'always',
         // Any other failure would come back the same.
-        retry: (count, error) => count < 1 && error instanceof DataError && PASSING.includes(error.code),
+        retry: (count, error) => count < 1 && passes(error),
+        // What is out of date, or failed. The cache only sees the return once mounted.
+        refetchOnWindowFocus: ({ state: { error } }) => !error || passes(error),
       },
     },
   });
+  // Without it, a second attempt due in a hidden tab would never be made.
+  cache.mount();
   // Also aborts what is on its way: `auth` may have given its token a moment ago.
   auth.subscribe(() => {
-    if (auth.getState().status === 'signed-out') cache.clear();
+    if (auth.getState().status !== 'signed-out') return;
+    cache.unmount();
+    cache.clear();
   });
   const data = createDataClient({
     tokens: auth,

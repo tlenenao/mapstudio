@@ -8,7 +8,7 @@ import { texts } from '../texts.ts';
 import { openData } from './open.ts';
 import { type BlockData, follow, messageOf, useBlockData } from './useBlockData.ts';
 
-const result = (total: number) => ({ total, period: null }) as DataResult;
+const result = (total: number) => ({ indicator: 'x@1', total, period: null }) as DataResult;
 const ready = (value: DataResult): BlockData => ({ status: 'ready', result: value });
 const loading: BlockData = { status: 'loading' };
 
@@ -64,12 +64,10 @@ test('every failure has its sentence, which quotes nobody', () => {
 
 /** The real hook and cache, in just enough of a page for a component that draws nothing. */
 describe('in a page', async () => {
-  const node = (type: number, more: object) =>
+  const node = <T extends object>(type: number, more: T) =>
     Object.assign(new EventTarget(), { nodeType: type, nodeName: 'DIV', tagName: 'DIV', ...more });
   const win = Object.assign(new EventTarget(), { HTMLIFrameElement: class {}, event: undefined });
-  const doc = node(9, { defaultView: win, visibilityState: 'visible' }) as EventTarget & {
-    visibilityState: string;
-  };
+  const doc = node(9, { defaultView: win, visibilityState: 'visible' });
   vi.stubGlobal('window', Object.assign(win, { document: doc }));
   vi.stubGlobal('document', doc);
   const { createRoot } = await import('react-dom/client');

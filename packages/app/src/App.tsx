@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Link, Route, Switch } from 'wouter';
 import { SignedIn } from './SignedIn.tsx';
+import { CALLBACK } from './session.ts';
 import { texts } from './texts.ts';
 
 const Library = lazy(() => import('./routes/Library.tsx'));
@@ -13,7 +14,7 @@ export function App() {
     <Suspense fallback={<p role="status">{texts.loading}</p>}>
       <Switch>
         <Route path="/render" component={Render} />
-        <Route path="/auth/callback" component={Callback} />
+        <Route path={CALLBACK} component={Callback} />
         <Route>
           <SignedIn>
             {() => (

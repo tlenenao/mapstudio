@@ -1,7 +1,7 @@
 import { type DataRequest, type DataResult, type Definition, type Indicator, pageOf } from '@mapstudio/core';
 import { DataError, type DataScope, queryKey } from '@mapstudio/data';
 import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { texts } from '../texts.ts';
 import type { DataSession } from './open.ts';
 
@@ -29,13 +29,19 @@ function same(a: BlockData | undefined, b: BlockData): boolean {
 const lastValue = (data: BlockData | undefined) =>
   data?.status === 'ready' ? data.result : data?.status === 'loading' ? data.previous : undefined;
 
-/** `before` itself when nothing changed: the editor composes the page again at each new Map. */
-export function follow(before: Results, now: readonly (readonly [string, BlockData])[]): Results {
+/**
+ * `before` itself when nothing changed: the editor composes the page again at each new Map.
+ * `now`: the block, its data, and the reference of its indicator, whose last value alone can wait there.
+ */
+export function follow(
+  before: Results,
+  now: readonly (readonly [string, BlockData, DataRequest['indicator']])[],
+): Results {
   const after = new Map(
-    now.map(([id, data]) => {
+    now.map(([id, data, indicator]) => {
       const old = before.get(id);
       const previous = data.status === 'loading' ? lastValue(old) : undefined;
-      const next: BlockData = previous ? { status: 'loading', previous } : data;
+      const next: BlockData = previous?.indicator === indicator ? { status: 'loading', previous } : data;
       return [id, old && same(old, next) ? old : next] as const;
     }),
   );
@@ -56,16 +62,20 @@ function useShared<T>(session: DataSession, queries: readonly (Query<T> | null)[
   return hashes.map((hash) => (hash === null ? null : (byHash.get(hash) ?? null)));
 }
 
+const onVisibility = (changed: () => void) => {
+  document.addEventListener('visibilitychange', changed);
+  return () => document.removeEventListener('visibilitychange', changed);
+};
+
 /** By identifier of block. The same session for the life of the component. */
 export function useBlockData(session: DataSession, definition: Definition): Results {
   const { settings, data } = session;
   const { period, entity } = definition.parameters;
   const { timeZone } = settings;
-  const today = Temporal.Instant.fromEpochMilliseconds(Date.now())
-    .toZonedDateTimeISO(timeZone)
-    .toPlainDate()
-    .toString();
-  const scope: DataScope = { period, entity, today, timeZone };
+  // Read at each render, and on return to the tab: midnight may have passed.
+  const today = useSyncExternalStore(onVisibility, () =>
+    Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO(timeZone).toPlainDate().toString(),
+  );
   const asked = pageOf(definition).blocks.flatMap(
     (block): { id: string; request: DataRequest; indicator: Indicator | undefined }[] => {
       if (block.type !== 'kpi' && block.type !== 'chart') return [];
@@ -90,6 +100,13 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     asked.map(({ indicator, request }, i) => {
       const fingerprint = fingerprints[i]?.data;
       if (!indicator || fingerprint === undefined) return null;
+      // Those of the block win: the key must not follow the page then.
+      const scope: DataScope = {
+        period: request.period ?? period,
+        entity: request.entity === undefined ? entity : request.entity,
+        today,
+        timeZone,
+      };
       return {
         queryKey: queryKey(indicator, request, scope, fingerprint),
         queryFn: ({ signal }: { signal: AbortSignal }) => data.run(indicator, request, scope, signal),
@@ -99,12 +116,13 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     }),
   );
 
-  const now = asked.map(({ id, indicator }, i): [string, BlockData] => {
-    if (!indicator) return [id, { status: 'error', message: texts.data.unknownIndicator }];
+  const now = asked.map(({ id, request, indicator }, i): [string, BlockData, string] => {
+    const entry = (data: BlockData): [string, BlockData, string] => [id, data, request.indicator];
+    if (!indicator) return entry({ status: 'error', message: texts.data.unknownIndicator });
     // Without a result, the failure is that of the fingerprint. A known one still serves when its renewal fails.
     const state = results[i] ?? fingerprints[i];
-    if (results[i]?.data) return [id, { status: 'ready', result: results[i].data }];
-    return [id, state?.error ? { status: 'error', message: messageOf(state.error) } : { status: 'loading' }];
+    if (results[i]?.data) return entry({ status: 'ready', result: results[i].data });
+    return entry(state?.error ? { status: 'error', message: messageOf(state.error) } : { status: 'loading' });
   });
   const [held, setHeld] = useState<Results>(new Map());
   const next = follow(held, now);

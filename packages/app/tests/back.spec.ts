@@ -19,16 +19,33 @@ test.use({
   },
 });
 
+const reasons = async (page: import('@playwright/test').Page) => {
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  return page.evaluate(() =>
+    JSON.stringify({
+      persisted: (window as unknown as { persisted: boolean }).persisted,
+      type: performance.getEntriesByType('navigation').map((entry) => {
+        const { type, notRestoredReasons } = entry as unknown as {
+          type: string;
+          notRestoredReasons: unknown;
+        };
+        return { type, notRestoredReasons };
+      }),
+    }),
+  );
+};
 test('the browser of these tests does restore a page', async ({ page, restored }) => {
   await page.goto('/tests/pages/schema.html');
   await expect(page.getByRole('main')).toHaveText(/^valid/);
   await page.goto('/render');
   await page.goBack({ waitUntil: 'commit' });
+  console.log('REASONS control', await reasons(page));
   await expect.poll(restored).toBe(true);
 });
 test('« Précédent » after a sign-out never shows the page of the person who left', async ({
   page,
   context,
+  restored,
 }) => {
   await simulatePortal(context);
   const holder = '/tests/pages/session.html';
@@ -43,6 +60,7 @@ test('« Précédent » after a sign-out never shows the page of the person who 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
   await page.goBack({ waitUntil: 'commit' });
   await expect(page).toHaveURL(/session\.html$/);
+  console.log('REASONS session', await restored(), await reasons(page));
   await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible();
   await expect(page.getByTestId('values')).toHaveCount(0);
 });

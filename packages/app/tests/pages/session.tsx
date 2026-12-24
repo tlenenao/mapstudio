@@ -71,11 +71,9 @@ function Data({ session, opened }: { session: Session; opened: DataSession }) {
 
 function Opening({ session }: { session: Session }) {
   const opened = useAnswer(session.openData);
-  return typeof opened === 'string' ? (
-    <main>{opened}</main>
-  ) : (
-    <Data session={session} opened={opened.value} />
-  );
+  if (opened === 'waiting') return <main>…</main>;
+  if (opened.failed) return <main>{String(opened.error)}</main>;
+  return <Data session={session} opened={opened.value} />;
 }
 
 const root = document.getElementById('root');
