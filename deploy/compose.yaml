@@ -15,6 +15,7 @@ x-internal: &internal
 services:
   server:
     <<: *hardened
+    image: mapstudio-server
     build: { context: .., dockerfile: deploy/server.Dockerfile }
     environment:
       PORT: "21000"
@@ -40,6 +41,7 @@ services:
 
   render:
     <<: *hardened
+    image: mapstudio-render
     build: { context: .., dockerfile: deploy/render.Dockerfile }
     init: true
     security_opt: ["no-new-privileges:true", "seccomp=chromium-seccomp.json"]
