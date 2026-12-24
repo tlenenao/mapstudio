@@ -1,6 +1,6 @@
 import { ArcGISRequestError, rawRequest } from '@esri/arcgis-rest-request';
 import { DataError } from '../planner/plan.ts';
-import { createTokenGate, type TokenSource } from './token.ts';
+import { createTokenGate, type TokenGate, type TokenSource } from './token.ts';
 
 export type Json = Record<string, unknown>;
 /** Sends a request to a layer, or to its `/query`, and gives the JSON object of the answer. */
@@ -12,8 +12,10 @@ export type Send = (
 
 const TIMEOUT_MS = 30_000;
 const PER_LAYER = 4;
+const PICTURES = 4;
 // 100,000 rows in one page, at 670 bytes each: a number and three texts of 150 characters, with their names.
 const MAX_BYTES = 64 * 2 ** 20;
+const MAX_PICTURE_BYTES = 5 * 2 ** 20;
 // The library acts on its own at other addresses, such as `portals/self`, and a layer never needs them.
 const LAYER = /^([^?#]+\/(?:Map|Feature)Server\/\d+)(?:\/query)?$/i;
 
@@ -75,22 +77,26 @@ function readFailure(error: unknown): DataError {
   const { code } = objectOf(objectOf(error.response).error);
   return failureOf(Number(code) || status);
 }
-/** Like `text()`, which has no limit: a very large answer would exhaust the memory of the page. */
-async function textOf({ body }: Response): Promise<string> {
+/** The body has no limit of its own: a very large answer would exhaust the memory of the page. */
+async function* partsOf({ body }: Response, limit: number) {
   const reader = body?.getReader();
-  const decoder = new TextDecoder();
-  let text = '';
   let size = 0;
   for (;;) {
     const { done, value } = (await reader?.read()) ?? { done: true };
-    if (done) return text + decoder.decode();
+    if (done) return;
     size += value.length;
-    if (size > MAX_BYTES) {
+    if (size > limit) {
       reader?.cancel().catch(() => {});
       throw new DataError('unexpected');
     }
-    text += decoder.decode(value, { stream: true });
+    yield value;
   }
+}
+async function textOf(response: Response): Promise<string> {
+  const decoder = new TextDecoder();
+  let text = '';
+  for await (const part of partsOf(response, MAX_BYTES)) text += decoder.decode(part, { stream: true });
+  return text + decoder.decode();
 }
 function readAnswer(text: string): Json {
   let json: unknown;
@@ -103,34 +109,75 @@ function readAnswer(text: string): Json {
   return json as Json;
 }
 
+const readJson = async (response: Response) => readAnswer(await textOf(response));
+/** Only an image of points: a drawing may hold a script. */
+async function readPicture(response: Response): Promise<Blob> {
+  const [type] = /^image\/(?:png|jpeg|gif|webp|bmp)\b/.exec(response.headers.get('content-type') ?? '') ?? [];
+  if (!type) {
+    // An error, maybe that of the token.
+    await readJson(response);
+    throw new DataError('unexpected');
+  }
+  const parts = [];
+  for await (const part of partsOf(response, MAX_PICTURE_BYTES)) parts.push(part);
+  return new Blob(parts, { type });
+}
+
 /**
  * `rawRequest` and not `request`: the latter reports an answer that is not an object as a network failure. The
- * token goes in the parameters: given as an authentication, it would be sent wherever the library decides.
+ * token goes in the parameters: given as an authentication, it would be sent wherever the library decides. In a GET,
+ * the library moves it to a header: it never is in an address.
  */
-async function post(url: string, params: Json, signal: AbortSignal): Promise<Json> {
+async function exchange<T>(
+  method: 'GET' | 'POST',
+  url: string,
+  params: Json,
+  signal: AbortSignal,
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), TIMEOUT_MS);
   const either = AbortSignal.any([signal, timeout.signal]);
   try {
-    const text = await abortable(either, async () => {
+    return await abortable(either, async () => {
       try {
         const response = await rawRequest(url, {
           params: { ...params, f: 'json' },
+          requestFlags: { useXEsriAuthorizationHeader: method === 'GET' },
           // A redirection would send the token to a server that nobody chose.
-          fetchOptions: { method: 'POST', signal: either, redirect: 'error', credentials: 'omit' },
+          fetchOptions: { method, signal: either, redirect: 'error', credentials: 'omit' },
         });
-        return await textOf(response);
+        return await read(response);
       } catch (error) {
         throw readFailure(error);
       }
     });
-    return readAnswer(text);
   } catch (error) {
     if (signal.aborted) throw new DataError('aborted');
     throw timeout.signal.aborted ? new DataError('timeout') : error;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Sends with the token, and once more with a new one if it is refused. */
+async function withToken<T>(
+  gate: TokenGate,
+  url: string,
+  params: Json,
+  signal: AbortSignal,
+  send: (params: Json) => Promise<T>,
+): Promise<T> {
+  const sendWith = (token: string) => send(token ? { ...params, token } : params);
+  const token = await abortable(signal, () => gate.getToken(url));
+  try {
+    return await sendWith(token);
+  } catch (error) {
+    if ((error as DataError).code !== 'token') throw error;
+    // A server that is not trusted wants a token: it gets none, and none is renewed for it.
+    if (!token) throw new DataError('denied');
+  }
+  return sendWith(await abortable(signal, () => gate.refresh(token)));
 }
 
 export function createRequester(tokens: TokenSource, trustedUrls: readonly string[]): Send {
@@ -143,17 +190,38 @@ export function createRequester(tokens: TokenSource, trustedUrls: readonly strin
     if (signal.aborted) throw new DataError('aborted');
     const queue = queues.get(layer) ?? createQueue(PER_LAYER);
     queues.set(layer, queue);
-    return queue(signal, async () => {
-      const send = (token: string) => post(url, token ? { ...params, token } : params, signal);
-      const token = await abortable(signal, () => gate.getToken(url));
-      try {
-        return await send(token);
-      } catch (error) {
-        if ((error as DataError).code !== 'token') throw error;
-        // A server that is not trusted wants a token: it gets none, and none is renewed for it.
-        if (!token) throw new DataError('denied');
-      }
-      return send(await abortable(signal, () => gate.refresh(token)));
-    });
+    return queue(signal, () =>
+      withToken(gate, url, params, signal, (all) => exchange('POST', url, all, signal, readJson)),
+    );
+  };
+}
+
+export type PortalRequester = {
+  /** `path`: under `/sharing/rest`, made by this package only. */
+  json(path: string, params: Readonly<Record<string, string>>, signal: AbortSignal): Promise<Json>;
+  /** At most `PICTURES` at once, so that a list of them does not hold a search. */
+  picture(path: string, signal: AbortSignal): Promise<Blob>;
+};
+/** The portal documents its readings as GET only. */
+export function createPortalRequester(
+  tokens: TokenSource,
+  trustedUrls: readonly string[],
+  portalUrl: string,
+): PortalRequester {
+  const gate = createTokenGate(tokens, trustedUrls);
+  const queue = createQueue(PICTURES);
+  const root = `${portalUrl.replace(/\/+$/, '')}/sharing/rest`;
+  const get = <T>(
+    path: string,
+    params: Json,
+    signal: AbortSignal,
+    read: (response: Response) => Promise<T>,
+  ) => withToken(gate, root + path, params, signal, (all) => exchange('GET', root + path, all, signal, read));
+  return {
+    json: (path, params, signal) => get(path, params, signal, readJson),
+    picture: async (path, signal) => {
+      if (signal.aborted) throw new DataError('aborted');
+      return queue(signal, () => get(path, {}, signal, readPicture));
+    },
   };
 }
