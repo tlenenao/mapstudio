@@ -251,6 +251,9 @@ importers:
 
   packages/core:
     dependencies:
+      immer:
+        specifier: 11.2.26
+        version: 11.2.26
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -884,6 +887,9 @@ packages:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
+
+  immer@11.2.26:
+    resolution: {integrity: sha512-NHZ1azJ8XTJY0eShnZuSFlvWY+jwtmpx1J69sXHssT9Fl9teTT1en/Majtd/2Ya6JlQwdlwBgKXECybMjgPdqw==}
 
   ipaddr.js@2.5.0:
     resolution: {integrity: sha512-aq+t5NAc+cS6rZQQVWC2x98CPqGtKKTMDd4Gaodv0wShnItdKg/51djkGJ1hqH+Oy0ivDftCbSLCQob8zso01w==}
@@ -1747,6 +1753,8 @@ snapshots:
 
   fsevents@2.3.3:
     optional: true
+
+  immer@11.2.26: {}
 
   ipaddr.js@2.5.0: {}
 
