@@ -92,7 +92,7 @@ export function useBlockData(session: Session, definition: Definition): Results 
       if (!indicator || fingerprint === undefined) return null;
       return {
         queryKey: queryKey(indicator, request, scope, fingerprint),
-        queryFn: ({ signal }: { signal: AbortSignal }) => data.run(indicator, request, scope, signal),
+        queryFn: ({ signal }: { signal: AbortSignal }) => data.run(indicator, request, scope, signal && new AbortController().signal),
         // The fingerprint is a part of the key: it alone says that a result is out of date.
         staleTime: Number.POSITIVE_INFINITY,
       };
@@ -114,4 +114,4 @@ export function useBlockData(session: Session, definition: Definition): Results 
 
 /** Asks again for everything that failed: blocks that share a server fail together. */
 export const retryFailed = ({ cache }: Session): Promise<void> =>
-  cache.refetchQueries({ type: 'active', predicate: ({ state }) => state.status === 'error' });
+  cache.refetchQueries({ type: 'active', predicate: ({ state }) => state.status === 'error' && !state });
