@@ -77,7 +77,7 @@ test('takes a time in proportion to a hostile content', () => {
     '/CS0 cs ',
   ])
     try {
-      blackToK(`BI ID EI (é) ${part.repeat(300_000)}`, isRgb);
+      blackToK(`BI ID EI (é) ${part.repeat(600_000)}`, isRgb);
     } catch (error) {
       expect(error).toMatchObject({ statusCode: 422 });
     }
