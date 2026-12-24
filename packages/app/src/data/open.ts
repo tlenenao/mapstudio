@@ -23,8 +23,9 @@ export function openData(auth: Auth, config: AppConfig, settings: AppSettings): 
         networkMode: 'always',
         // Any other failure would come back the same.
         retry: (count, error) => count < 1 && passes(error),
-        // What is out of date, or failed. The cache only sees the return once mounted.
-        refetchOnWindowFocus: ({ state: { error } }) => !error || passes(error),
+        // What is out of date, or failed. The cache only sees the return once mounted. With a value, a failure
+        // is that of a renewal, which nobody sees: always tried again.
+        refetchOnWindowFocus: ({ state: { data, error } }) => data !== undefined || !error || passes(error),
       },
     },
   });
