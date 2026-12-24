@@ -283,8 +283,10 @@ test.describe('a conflict', () => {
     await press(page, 'Choisir la version à garder');
     const answer = Promise.withResolvers<'served'>();
     service.fate = ({ name }) => (name === 'POST /' ? answer.promise : 'served');
-    await button(page, 'Garder ma version dans une copie').dblclick();
+    // The keyboard: the button moves under the pointer when the copy begins.
+    await button(page, 'Garder ma version dans une copie').press('Enter');
     await says(page, 'Copie en cours…');
+    await page.keyboard.press('Enter');
     answer.resolve('served');
     await says(page, /Vous travaillez maintenant dans la copie/);
     expect(count(service, 'POST /')).toBe(1);
