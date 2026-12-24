@@ -1,0 +1,23 @@
+.page {
+  position: relative;
+  overflow: hidden;
+}
+/* Nothing of the page around, as for the texts: the labels have the width that was measured. */
+.drawing {
+  composes: type from "./frozen-text.module.css";
+}
+.trim,
+.block,
+.drawing,
+.fill {
+  position: absolute;
+}
+/* A line may be wider than its column. */
+.block {
+  overflow: clip;
+}
+.drawing svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

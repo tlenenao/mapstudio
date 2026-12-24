@@ -8,9 +8,11 @@ export { expect };
 // - a request fired after the last line of a test may escape: end a test on a visible result;
 // - a context made with browser.newContext() has no guard;
 // - a route set by a test comes before the guard, which then does not see the request.
-export const test = base.extend<{ problems: string[] }>({
+export const test = base.extend<{ problems: string[]; fixedClock: boolean }>({
+  // False to measure images: the clock of Playwright replaces requestAnimationFrame by a timer.
+  fixedClock: [true, { option: true }],
   problems: [
-    async ({ context, baseURL }, use) => {
+    async ({ context, baseURL, fixedClock }, use) => {
       const problems: string[] = [];
       // Covers the Workers, unlike scripts/offline.mjs.
       await context.route('**', (route) => {
@@ -62,7 +64,7 @@ export const test = base.extend<{ problems: string[] }>({
           }),
         );
       });
-      await context.clock.setFixedTime('2026-01-15T10:00:00+01:00');
+      if (fixedClock) await context.clock.setFixedTime('2026-01-15T10:00:00+01:00');
       await use(problems);
       await Promise.all(listening);
       // A round trip to each page, so that the violations already raised arrive.

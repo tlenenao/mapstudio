@@ -252,7 +252,8 @@ test('no click and no key acts on the blocks of the page', async ({ page }) => {
   await box(page).click();
   await tool(page, 'Gras').click();
   await tool(page, 'Gras').focus();
-  for (const key of ['Delete', 'ArrowDown', 'ArrowRight', 'Control+d', 'Escape']) await page.keyboard.press(key);
+  for (const key of ['Delete', 'ArrowDown', 'ArrowRight', 'Control+d', 'Escape'])
+    await page.keyboard.press(key);
   await expect(box(page)).toBeHidden();
   expect(await page.evaluate(() => kit.reached)).toEqual([]);
 });

@@ -1,0 +1,25 @@
+import { type Block, type Definition, newDefinition, type SlotId } from '@mapstudio/core';
+
+// Blocks for the tests of the editor.
+export const textBlock = (id: string, slot: SlotId, order: number, words = `Texte ${id}`): Block => ({
+  id,
+  type: 'text',
+  mode: 'locked',
+  alt: null,
+  role: 'body',
+  text: [{ kind: 'body', align: 'left', runs: [{ text: words }] }],
+  placement: { mode: 'grid', slot, order, span: null },
+});
+export const freeBlock = (id: string, x: number, y: number, z = 0): Block => ({
+  id,
+  type: 'shape',
+  mode: 'locked',
+  alt: null,
+  shape: 'rectangle',
+  fill: '#1f5a96',
+  placement: { mode: 'free', rect: { x, y, width: 40, height: 20 }, rotation: 0, z },
+});
+export const definitionOf = (...blocks: Block[]): Definition => ({
+  ...newDefinition('page-1'),
+  pages: [{ id: 'page-1', blocks }],
+});
