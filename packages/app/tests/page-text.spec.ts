@@ -425,7 +425,7 @@ test('an insertion that the definition cannot hold is refused, and said', async 
     await expect(status(page)).toHaveText(/^Bloc /);
     await button(page, name).click();
     await expect(status(page)).toHaveText(
-      'La modification n’a pas pu être enregistrée. Le texte précédent est rétabli.',
+      'Le bloc n’a pas pu être inséré : l’infographie est trop lourde. Supprimez un bloc ou raccourcissez un texte, puis réessayez.',
     );
     await frame(page, 'note').focus();
   }

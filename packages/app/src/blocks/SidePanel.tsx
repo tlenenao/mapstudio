@@ -73,6 +73,7 @@ export function SidePanel({
   const definition = useStore(store, ({ history }) => history.definition);
   const readOnly = useStore(store, (state) => state.readOnly);
   const selected = useStore(store, ({ selection }) => selection[0]);
+  const editing = useStore(store, (state) => state.editing);
   const side = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const inserted = useRef(false);
@@ -112,7 +113,7 @@ export function SidePanel({
       });
     } catch {
       // Over a limit of the definition.
-      announce(texts.textEditor.refused);
+      announce(texts.blocks.notInserted);
       return;
     }
     select([id]);
@@ -171,7 +172,7 @@ export function SidePanel({
           <InsertMenu types={indicators.length > 0 ? [...DATA, ...WRITTEN] : WRITTEN} insert={insert} />
           {indicators.length === 0 && <p>{texts.blocks.noIndicator}</p>}
           {pageOf(definition).blocks.length === 0 && <p>{texts.blocks.empty}</p>}
-          {block?.type === 'text' && (
+          {block?.type === 'text' && editing !== block.id && (
             <p>{isAutoSources(block) ? texts.blocks.automatic : texts.blocks.write}</p>
           )}
         </>
