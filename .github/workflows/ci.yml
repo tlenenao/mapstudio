@@ -65,6 +65,14 @@ jobs:
       # Until the editor shows them. Their join to it removes the option of each.
       - run: node scripts/weights.mjs packages/app/dist --pending src/blocks/TextEditor.tsx --pending src/export/ExportDialog.tsx
       - run: pnpm exec playwright test
+      - run: |
+          sed "s#, 'src/export/ExportDialog.tsx'##" scripts/weights.mjs > scripts/without.mjs
+          node scripts/without.mjs packages/app/dist-test
+          node scripts/weights.mjs packages/app/dist-test
+        if: always()
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: shots, path: shots, retention-days: 1 }
   hadolint:
     runs-on: ubuntu-latest
     timeout-minutes: 5
