@@ -24,6 +24,7 @@ Une image dure 16,7 ms. Les quatre méthodes tiennent 60 images/s : la retenue e
 **Règles** :
 
 - Pendant un geste, la position suit une `transform` CSS appliquée directement au bloc. La définition ne change pas.
+- Au redimensionnement, l'essai a écrit largeur et hauteur directement sur le bloc, sans toucher à l'état : même règle.
 - Au relâchement, un seul patch écrit le résultat. Un geste compte donc pour une seule annulation.
 
-**Non vérifié** : le coût d'une écriture à chaque mouvement avec l'annulation, le brouillon et les recalculs, absents de l'essai, qui devraient l'alourdir ; une page plus riche, avec grille et panneaux.
+**Non vérifié** : pivoter un bloc ; le coût d'une écriture à chaque mouvement avec l'annulation, le brouillon et les recalculs, absents de l'essai, qui devraient l'alourdir ; une page plus riche, avec grille et panneaux.

@@ -9,7 +9,7 @@
 
 **Question** : comment mesurer la fluidité de l'éditeur sans se tromper ?
 
-**Verdict** : la mesure du glisser est fiable sur une machine de CI hébergée. Celle des gestes qui redessinent une carte ne l'est pas sans carte graphique. Résultats de l'éditeur : [ADR-71](0071-live-maps-in-editor.md).
+**Verdict** : la mesure du glisser a donné le même résultat sur deux machines de CI hébergées. Celle des gestes qui redessinent une carte n'est pas exploitable sans carte graphique. Résultats de l'éditeur : [ADR-71](0071-live-maps-in-editor.md).
 
 | Déplacer un bloc, cartes vivantes | Normal | Ralenti exprès, 50 ms par mouvement |
 | --- | --- | --- |
@@ -25,6 +25,10 @@
 - **Un témoin ralenti exprès reste dans la suite.** S'il n'est pas détecté, la mesure ne vaut rien.
 - **La machine qui juge les gestes de carte a une carte graphique.** Sans elle, ces gestes sont mesurés pour information.
 
-**À fixer** : la part tolérée d'images de 25 ms ou plus, car une marge de 120 % ne s'applique pas à un budget de 0 %.
+**À fixer** :
+
+- la part tolérée d'images de 25 ms ou plus, car une marge de 120 % ne s'applique pas à un budget de 0 % ;
+- l'écart de cadence admis avec la page vide ;
+- le seuil à partir duquel le témoin ralenti est jugé détecté.
 
 **Non vérifié** : le poste type ; la marge au-delà de 60 images/s, plafond de la machine de CI ; les images réellement affichées, car la mesure suit le rythme du fil principal ; l'effet du ralentissement sur les tâches de fond et le processus graphique, qu'il ne touche pas.

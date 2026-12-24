@@ -39,7 +39,7 @@ Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en fra
 | 28 | [Moteur graphique SVG sur modules d3](0028-custom-svg-charts.md) | acceptée |
 | 29 | [PostgreSQL dans son propre conteneur](0029-dedicated-postgresql.md) | acceptée |
 | 30 | [Un service Node et un conteneur de rendu](0030-one-service-one-renderer.md) | acceptée, précisée par [ADR-39](0039-tokenless-gateway.md) |
-| 31 | [Front léger et budgets de poids](0031-lightweight-front-end.md) | acceptée ; spike S6 : 179 Ko sans le SDK pour une page d'essai |
+| 31 | [Front léger et budgets de poids](0031-lightweight-front-end.md) | acceptée ; spike S6 : 179 Ko sans le SDK pour une page d'essai ; éditeur complet non mesuré |
 | 32 | [Coupures de ligne figées](0032-frozen-line-breaks.md) | acceptée, amendée par [ADR-68](0068-line-breaks-without-browser.md) (calcul sans navigateur ouvert) ; spike S4 : seuil tenu avec un figement étendu |
 | 33 | [Assistant sur un serveur de modèle interne](0033-internal-model-server.md) | remplacée par [ADR-42](0042-pluggable-model-provider.md) |
 | 34 | [Mentions au choix de l'auteur](0034-publication-notices.md) | acceptée, en écart avec la recommandation initiale (mentions et licence imposées) |
