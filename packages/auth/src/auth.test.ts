@@ -509,9 +509,7 @@ test('the stored session is only touched in one place', () => {
   const naming = (pattern: RegExp) =>
     sources.filter((file) => pattern.test(readFileSync(resolve(root, file), 'utf8')));
   const store = 'packages/auth/src/token-store.ts';
-  // session.ts comes with task 1.12: it hands window.sessionStorage to createAuth.
-  const places = naming(/sessionStorage|mapstudio\.session/);
-  expect(places).toContain(store);
-  expect(places.filter((file) => file !== store && file !== 'packages/app/src/session.ts')).toEqual([]);
+  // session.ts hands window.sessionStorage to createAuth.
+  expect(naming(/sessionStorage|mapstudio\.session/).sort()).toEqual(['packages/app/src/session.ts', store]);
   expect(naming(/localStorage/)).toEqual([]);
 });

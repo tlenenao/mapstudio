@@ -1,0 +1,117 @@
+import { type DataRequest, type DataResult, type Definition, type Indicator, pageOf } from '@mapstudio/core';
+import { DataError, type DataScope, queryKey } from '@mapstudio/data';
+import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
+import { useState } from 'react';
+import type { Session } from '../session.ts';
+import { texts } from '../texts.ts';
+
+export type BlockData =
+  // `previous`: the last value of this block, to show dimmed.
+  | { status: 'loading'; previous?: DataResult }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; result: DataResult };
+type Results = ReadonlyMap<string, BlockData>;
+
+const FINGERPRINT_MS = 60_000;
+
+/** Never the message of the server: only what the code says. */
+export function messageOf(error: unknown): string {
+  const { errors, refusals } = texts.data;
+  if (!(error instanceof DataError)) return errors.unexpected;
+  return error.reason ? refusals[error.reason] : errors[error.code];
+}
+
+function same(a: BlockData | undefined, b: BlockData): boolean {
+  if (a?.status === 'ready' && b.status === 'ready') return a.result === b.result;
+  if (a?.status === 'error' && b.status === 'error') return a.message === b.message;
+  return a?.status === 'loading' && b.status === 'loading' && a.previous === b.previous;
+}
+const lastValue = (data: BlockData | undefined) =>
+  data?.status === 'ready' ? data.result : data?.status === 'loading' ? data.previous : undefined;
+
+/** `before` itself when nothing changed: the editor composes the page again at each new Map. */
+export function follow(before: Results, now: readonly (readonly [string, BlockData])[]): Results {
+  const after = new Map(
+    now.map(([id, data]) => {
+      const old = before.get(id);
+      const previous = data.status === 'loading' ? lastValue(old) : undefined;
+      const next: BlockData = previous ? { status: 'loading', previous } : data;
+      return [id, old && same(old, next) ? old : next] as const;
+    }),
+  );
+  const unchanged = after.size === before.size && [...after].every(([id, data]) => before.get(id) === data);
+  return unchanged ? before : after;
+}
+
+type Query<T> = Pick<UseQueryOptions<T>, 'staleTime'> & {
+  queryKey: readonly unknown[];
+  queryFn: (context: { signal: AbortSignal }) => Promise<T>;
+};
+/** The state of each query. Two that are the same are only observed once, and null stays null. */
+function useShared<T>(session: Session, queries: readonly (Query<T> | null)[]) {
+  const hashes = queries.map((query) => query && hashKey(query.queryKey));
+  const unique = new Map(queries.flatMap((query, i) => (query ? [[hashes[i], query] as const] : [])));
+  const states = useQueries({ queries: [...unique.values()] }, session.cache);
+  const byHash = new Map([...unique.keys()].map((hash, i) => [hash, states[i]]));
+  return hashes.map((hash) => (hash === null ? null : (byHash.get(hash) ?? null)));
+}
+
+/** By identifier of block. The same session for the life of the component. */
+export function useBlockData(session: Session, definition: Definition): Results {
+  const { settings, data } = session;
+  const { period, entity } = definition.parameters;
+  const { timeZone } = settings;
+  const today = Temporal.Instant.fromEpochMilliseconds(Date.now())
+    .toZonedDateTimeISO(timeZone)
+    .toPlainDate()
+    .toString();
+  const scope: DataScope = { period, entity, today, timeZone };
+  const asked = pageOf(definition).blocks.flatMap(
+    (block): { id: string; request: DataRequest; indicator: Indicator | undefined }[] => {
+      if (block.type !== 'kpi' && block.type !== 'chart') return [];
+      const named = ({ id, version }: Indicator) => `${id}@${version}` === block.data.indicator;
+      return [{ id: block.id, request: block.data, indicator: settings.indicators.find(named) }];
+    },
+  );
+
+  const fingerprints = useShared(
+    session,
+    asked.map(({ indicator }) => {
+      if (!indicator) return null;
+      return {
+        queryKey: ['fingerprint', indicator],
+        queryFn: ({ signal }: { signal: AbortSignal }) => data.fingerprint(indicator, signal),
+        staleTime: FINGERPRINT_MS,
+      };
+    }),
+  );
+  const results = useShared(
+    session,
+    asked.map(({ indicator, request }, i) => {
+      const fingerprint = fingerprints[i]?.data;
+      if (!indicator || fingerprint === undefined) return null;
+      return {
+        queryKey: queryKey(indicator, request, scope, fingerprint),
+        queryFn: ({ signal }: { signal: AbortSignal }) => data.run(indicator, request, scope, signal),
+        // The fingerprint is a part of the key: it alone says that a result is out of date.
+        staleTime: Number.POSITIVE_INFINITY,
+      };
+    }),
+  );
+
+  const now = asked.map(({ id, indicator }, i): [string, BlockData] => {
+    if (!indicator) return [id, { status: 'error', message: texts.data.unknownIndicator }];
+    // Without a result, the failure is that of the fingerprint. A known one still serves when its renewal fails.
+    const state = results[i] ?? fingerprints[i];
+    if (results[i]?.data) return [id, { status: 'ready', result: results[i].data }];
+    return [id, state?.error ? { status: 'error', message: messageOf(state.error) } : { status: 'loading' }];
+  });
+  const [held, setHeld] = useState<Results>(new Map());
+  const next = follow(held, now);
+  if (next !== held) setHeld(next);
+  return next;
+}
+
+/** Asks again for everything that failed: blocks that share a server fail together. */
+export const retryFailed = ({ cache }: Session): Promise<void> =>
+  cache.refetchQueries({ type: 'active', predicate: ({ state }) => state.status === 'error' });
