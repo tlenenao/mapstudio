@@ -553,6 +553,9 @@ test.describe('what is typed is never lost', () => {
     portal.oauth.options.failure = 'refused';
     await press(page, 'Publier la version 2');
     await says(page, /Votre session a expiré\. Votre travail est conservé\./);
+    // Its write has just begun.
+    await field(page, 'Description (facultatif)').press('a');
+    await says(page, /Votre session a expiré\. Votre travail est conservé\./);
     portal.oauth.options.failure = 'none';
     await press(page, 'Se reconnecter');
     await says(page, 'Votre saisie non publiée est reprise.');

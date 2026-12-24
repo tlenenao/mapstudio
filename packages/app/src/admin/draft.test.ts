@@ -37,8 +37,8 @@ test('what is typed outlives the page, until it is published', async () => {
   const keeper = open();
   keeper.keep({ ...edited, draft: { name: 'A' } });
   keeper.keep(edited);
-  // Not written yet.
-  expect([asks(), keeper.isKept()]).toEqual([true, false]);
+  // Not written yet, and nothing says that it will not be.
+  expect([asks(), keeper.isKept()]).toEqual([true, true]);
   await written();
   expect([asks(), keeper.isKept()]).toEqual([false, true]);
   expect(await open().latest()).toEqual(edited);
@@ -85,11 +85,14 @@ test('closed after a write that failed: what was written before goes too', async
   keeper.keep(edited);
   await written();
   isFull = true;
+  const told: boolean[] = [];
+  keeper.subscribe(() => told.push(keeper.isKept()));
   keeper.keep({ ...edited, draft: { name: 'B' } });
   await written();
-  expect(keeper.isKept()).toBe(false);
+  expect(told).toEqual([false]);
   isFull = false;
   keeper.forget(edited.key);
+  expect(told).toEqual([false, true]);
   expect(await open().latest()).toBeNull();
 });
 test('the last one typed comes back first, whatever its name', async () => {
@@ -119,10 +122,10 @@ test('an older write that ends does not vouch for the newer one', async () => {
   keeper.keep({ ...edited, draft: { name: 'B' } });
   gates[0]?.();
   await first;
-  expect(keeper.isKept()).toBe(false);
+  expect(asks()).toBe(true);
   gates[1]?.();
   await written();
-  expect(keeper.isKept()).toBe(true);
+  expect(asks()).toBe(false);
 });
 test.each<[string, unknown]>([
   ['nothing', null],
