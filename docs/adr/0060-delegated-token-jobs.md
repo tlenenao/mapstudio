@@ -1,6 +1,6 @@
 # ADR-60 · Travaux longs sur le serveur avec jeton délégué
 
-- **Statut** : acceptée, amende [ADR-02](0002-browser-side-data-access.md) ; amendée par [ADR-68](0068-line-breaks-without-browser.md) (coupures de ligne) et [ADR-70](0070-separate-job-authorization.md) (autorisation propre à chaque travail).
+- **Statut** : acceptée, amende [ADR-02](0002-browser-side-data-access.md) ; amendée par [ADR-68](0068-line-breaks-without-browser.md) (coupures de ligne) et [ADR-70](0070-separate-job-authorization.md) (autorisation propre à chaque travail ; remplace la délégation du jeton par le navigateur et le jeton de rafraîchissement joint aux seuls travaux longs).
 - **Contexte** : les travaux volumineux ne doivent pas immobiliser le navigateur de leur auteur.
 - **Décision** :
   - L'auteur lance le travail, puis peut fermer son navigateur. Celui-ci transmet un plan de travail sans jeton (définition, entités, modèles d'impression) et délègue séparément le jeton au module de génération du service.
@@ -30,7 +30,9 @@ La documentation se contredit sur le renouvellement du jeton de rafraîchissemen
 | Renouvelé, réemploi de l'ancien sanctionné | échec, session perdue | réussi, session intacte |
 | L'auteur se déconnecte à 40 min | échec | réussi |
 
-Avec le jeton d'accès seul, le travail échoue après 31 étapes ; un travail de 20 minutes aboutit. Avec un vrai navigateur fermé pendant le travail et une autorisation propre, 115 étapes sur 115 aboutissent.
+Chaque essai avec autorisation propre a révoqué le jeton du travail à la fin. Ne jamais le révoquer, comme ADR-70 le maintient, n'a donc pas été essayé tel quel.
+
+Avec le jeton d'accès seul, le travail échoue après 31 étapes ; un travail de 20 minutes aboutit. Avec un vrai navigateur fermé pendant le travail et une autorisation propre, sans renouvellement du jeton, 115 étapes sur 115 aboutissent.
 
 | Incident simulé, autorisation propre | Résultat |
 | --- | --- |

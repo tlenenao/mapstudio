@@ -3,23 +3,28 @@
 - **Statut** : acceptée, issue du spike S8, simulé ; amende [ADR-60](0060-delegated-token-jobs.md).
 - **Contexte** : ADR-60 fait transmettre au service le jeton de rafraîchissement du navigateur. En simulation, ce partage échoue si le portail renouvelle ses jetons et refuse les anciens, ou si l'auteur se déconnecte. Une autorisation séparée aboutit dans tous les comportements simulés. **Aucun Portal réel n'a été contacté.**
 - **Décision** :
-  - Chaque travail long reçoit sa propre autorisation PKCE. Au clic de l'auteur, le service crée le `state` et le vérificateur, qu'il garde. Une fenêtre passe par le Portal et revient au service, qui échange le code et obtient ses propres jetons, sans secret d'application.
+  - Chaque travail long reçoit sa propre autorisation PKCE, même s'il dure moins de 30 minutes. Cela remplace deux phrases d'ADR-60 : le navigateur « délègue séparément le jeton », et le jeton de rafraîchissement « n'est joint que si le travail dépasse la vie du jeton d'accès ».
+  - Avant le clic, le service contrôle l'identité de l'auteur, fige le plan du travail et pose un cookie `Secure`, `HttpOnly`, `SameSite=Lax`, distinct pour chaque demande.
+  - Le clic ouvre directement une adresse du service, qui crée le `state` et le vérificateur, les garde et redirige vers le Portal. Si la fenêtre est bloquée, un lien reste visible.
+  - Le `state` désigne ce seul travail et ne sert qu'une fois. Le vérificateur et lui expirent après 10 minutes. Le cookie lie le retour au navigateur qui a fait la demande.
+  - Au retour, le service échange le code et obtient ses propres jetons, sans secret d'application.
   - **Le jeton de rafraîchissement du navigateur n'est jamais transmis.** Les jetons du travail ne passent jamais par le navigateur.
   - L'autorisation est demandée pour 130 minutes environ : les 2 h au plus d'ADR-60 et une marge.
-  - Au lancement, le service vérifie que la personne qui autorise est celle qui a demandé le travail, et que la durée accordée au jeton suffit. Sinon, il refuse le travail, détruit le jeton et dit pourquoi.
-  - **« Jamais révoqué » reste en vigueur**, dans tous les cas de fin ou de refus, tant qu'un Portal réel n'a pas montré que révoquer le jeton du travail laisse vivre la session du navigateur. La copie locale est détruite comme avant.
-  - Quand l'auteur se déconnecte, l'écran propose d'annuler le travail en cours. Sans annulation, le travail continue, dans sa limite.
+  - Au lancement, le service compare l'identité rendue par le Portal à celle contrôlée à la demande, et vérifie que la durée accordée au jeton suffit. Sinon, il refuse le travail, détruit le jeton et dit pourquoi.
+  - Seul l'auteur lit l'état et le résultat du travail, ou l'annule.
+  - **« Jamais révoqué » reste en vigueur** pour le jeton du travail, dans tous les cas de fin ou de refus, tant qu'un Portal réel n'a pas montré que révoquer le jeton du travail laisse vivre la session du navigateur. La copie locale est détruite comme avant. **Ce choix s'écarte de la recommandation du spike**, qui révoque à la fin, et n'a pas été essayé tel quel : chaque travail simulé avec une autorisation propre a révoqué son jeton. La vérification sur un Portal réel conditionne la clôture de la tâche 4.6.
+  - Quand l'auteur se déconnecte, le jeton du navigateur est effacé et révoqué ([ADR-15](0015-token-storage.md)), et l'écran propose d'annuler le travail en cours. Sans annulation, le travail continue, dans sa limite. Si le Portal réel révoque alors toutes les autorisations de l'application, l'écran avertit que le travail s'arrêtera.
   - Le reste d'ADR-60 est inchangé : accord explicite, un travail à la fois, chiffrement, aucun jeton dans un journal ni dans le service de rendu.
 - **Conséquences** :
   - Une seconde URI de redirection est à enregistrer ([ADR-16](0016-dedicated-origin.md)).
-  - Le retour au service est lié au navigateur qui a lancé la demande, et le `state` ne sert qu'une fois. La fenêtre s'ouvre avec `noopener` ([ADR-15](0015-token-storage.md)) : l'écran apprend donc le résultat par le service.
+  - La fenêtre s'ouvre avec `noopener` ([ADR-15](0015-token-storage.md)) : l'écran apprend donc le résultat par le service.
   - Faute de révocation, un jeton volé avant sa destruction reste utilisable jusqu'à son expiration. D'où la durée courte. Selon la documentation, un jeton d'accès vit 30 minutes : le dernier obtenu peut donc rester valable jusqu'à 30 minutes de plus.
   - PostgreSQL garde les lignes supprimées jusqu'au nettoyage (`VACUUM`), et plus longtemps dans ses journaux de transactions et ses sauvegardes. Détruire la ligne ne suffit donc pas : c'est le chiffrement, avec une clé gardée hors de la base et de ses sauvegardes, qui protège ces copies.
-- **Cas d'échec connu** : si le service est tué pendant un rafraîchissement et que le portail refuse l'ancien jeton, le nouveau est perdu. **Le travail est perdu lui aussi** ; il est déclaré en échec et signalé à l'auteur, qui le relance. En simulation, il s'arrête à 26 étapes ; sans renouvellement du jeton, il reprend et se termine.
+- **Cas d'échec connu** : si le service est tué pendant un rafraîchissement et que le portail refuse l'ancien jeton, le nouveau est perdu. **Le travail est perdu lui aussi** ; il est déclaré en échec et signalé à l'auteur, qui le relance. En simulation, il s'arrête à 26 étapes ; sans renouvellement du jeton, il reprend et se termine (110 étapes).
 - **À vérifier sur le Portal réel** :
   - Révoquer le jeton du travail laisse-t-il vivre la session du navigateur ? En simulation, oui, sauf si le portail révoque toutes les autorisations de l'application : la session tombe alors. Ce résultat découle des hypothèses du simulateur, et la documentation ne tranche pas.
-  - À l'inverse, le travail survit-il à la déconnexion de l'auteur ? Oui en simulation, là aussi par hypothèse.
+  - À l'inverse, le travail survit-il à la déconnexion de l'auteur, qui révoque le jeton du navigateur ? Oui en simulation, là aussi par hypothèse.
   - Le Portal accepte-t-il plusieurs autorisations simultanées pour une même personne et une même application, et redemande-t-il le mot de passe ?
   - Accorde-t-il 130 minutes, sans que cette durée reparte à chaque rafraîchissement ? Un plafond de l'organisation peut interdire les travaux longs : en simulation, avec un plafond de 60 minutes, le travail est refusé dès le lancement.
-- **Non essayé** : la fenêtre ouverte depuis l'écran, avec les règles de blocage du navigateur ; PostgreSQL.
+- **Non essayé** : la fenêtre ouverte depuis l'écran, avec les règles de blocage du navigateur ; l'ouverture par une adresse du service ; l'attribut `Secure` ; le gel du plan ; l'accès réservé à l'auteur ; l'expiration des 10 minutes ; PostgreSQL.
 - **Écartées** : jeton de rafraîchissement du navigateur, pour les raisons ci-dessus ; jeton d'accès seul, qui échoue après 31 étapes d'une minute en simulation ; échange du jeton par le service, qui perd la session du navigateur si l'ancien jeton est invalidé et échoue si l'auteur se déconnecte.
