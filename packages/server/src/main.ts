@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { buildServer } from './app.ts';
-import { loadConfig } from './config.ts';
+import { createCatalogue } from './catalogue/store.ts';
+import { loadConfig, loadIndicators } from './config.ts';
 import { openDatabase } from './database.ts';
 import { reasonOf } from './failure.ts';
 import { migrate } from './migrate.ts';
@@ -16,6 +17,10 @@ await migrate(config.databaseUrl, 'up');
 const renderHealth = new URL('/health', config.renderUrl);
 const { pool, database } = openDatabase(config.databaseUrl);
 
+const now = () => new Date();
+// On failure the process stops, as above.
+await createCatalogue({ database, now }).seed(() => loadIndicators(process.env));
+
 const app = buildServer(
   {
     ping: async () => {
@@ -29,7 +34,7 @@ const app = buildServer(
     database,
     config,
     fetch,
-    now: () => new Date(),
+    now,
     newId: randomUUID,
   },
   {},

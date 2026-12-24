@@ -31,13 +31,18 @@ test('writes the inventory of allowed licences', () => {
   assert.equal(status, 0);
   assert.match(
     stdout,
-    /^a-font 5\.3\.2 OFL-1\.1\ncldr-core 49\.1\.0 Unicode-3\.0\ncompact-icc-profiles bdd8466 CC0-1\.0\nghostscript 10\.08\.1 AGPL-3\.0-only\nhyph-fr 2\.13 MIT\nicc-profiles-basiccolor-printing2009 1\.2\.0 Zlib\nkind 1\.0\.0, 2\.0\.0 MIT\n/,
+    /^a-font 5\.3\.2 OFL-1\.1\ncldr-core 49\.1\.0 Unicode-3\.0\ncompact-icc-profiles bdd8466 CC0-1\.0\nghostscript 10\.08\.1 AGPL-3\.0-only\nhyph-fr 2\.13 MIT\nicc-profiles-basiccolor-printing2009 1\.2\.0 Zlib\nkind 1\.0\.0, 2\.0\.0 MIT\nlucide-static 1\.96\.0 \(ISC AND MIT\)\n/,
   );
 });
 test('takes the version of Ghostscript that the image holds', () => {
   const dockerfile = readFileSync(join(import.meta.dirname, '../deploy/render.Dockerfile'), 'utf8');
   const [, version] = /ghostscript-([\d.]+)\.tar/.exec(dockerfile);
   assert.ok(check({ MIT: [mit] }).stdout.includes(`\nghostscript ${version} `));
+});
+test('takes the version of the pictograms that is installed', () => {
+  const manifest = readFileSync(join(import.meta.dirname, '../package.json'), 'utf8');
+  const version = JSON.parse(manifest).devDependencies['lucide-static'];
+  assert.ok(check({ MIT: [mit] }).stdout.includes(`\nlucide-static ${version} (ISC AND MIT)\n`));
 });
 test('accepts several licences together when each one is allowed', () => {
   const { status, stdout } = check({ '(MIT AND Zlib)': [mit] });
