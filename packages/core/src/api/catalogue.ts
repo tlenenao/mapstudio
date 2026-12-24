@@ -26,7 +26,8 @@ export const catalogueEntrySchema = <T extends z.ZodType>(content: T) =>
     version: versionSchema,
     retired: z.boolean(),
     createdAt: z.iso.datetime(),
-    content,
+    // Null in a list: this version cannot be read. The next one repairs it.
+    content: content.nullable(),
   });
 export type CatalogueEntry<T> = {
   kind: CatalogueKind;
@@ -34,18 +35,19 @@ export type CatalogueEntry<T> = {
   version: number;
   retired: boolean;
   createdAt: string;
-  content: T;
+  content: T | null;
 };
-// `base`: the last version that the person read. Null: a new entry.
+// `base`: the entry that the person edits, and its last version when they read it. Null: a new entry.
 export const publishRequestSchema = <T extends z.ZodType>(content: T) =>
-  z.strictObject({ base: versionSchema.nullable(), content });
+  z.strictObject({ base: z.strictObject({ id: idSchema, version: versionSchema }).nullable(), content });
 export const retireRequestSchema = z.strictObject({ base: versionSchema, retired: z.boolean() });
-export const publishResponseSchema = z.strictObject({ version: versionSchema });
+/** To a publication and to a retirement. */
+export const publishResponseSchema = z.strictObject({ version: versionSchema, retired: z.boolean() });
 
 /** What the deployment decides, not the catalogue. */
 export const deploymentFields = {
-  zonings: bounded(z.array(zoningSchema)),
-  licences: bounded(z.array(licenceSchema)),
+  zonings: bounded(z.array(zoningSchema).max(100)),
+  licences: bounded(z.array(licenceSchema).max(100)),
   defaultLicence: idSchema.nullable(),
   // A number of the spatial references of ArcGIS. Null: that of the layer.
   projection: z.int().min(1).max(999_999).nullable(),

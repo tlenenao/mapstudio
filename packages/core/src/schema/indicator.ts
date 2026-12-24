@@ -61,7 +61,9 @@ export const indicatorSchema = z.strictObject({
     })
     .nullable(),
   // Level of a zoning, then the field that holds the code of the entity.
-  entityFields: z.record(idSchema, fieldSchema),
+  entityFields: z.record(idSchema, fieldSchema).refine((fields) => Object.keys(fields).length <= 100, {
+    error: 'too many fields of entities',
+  }),
   dimensions: z
     .array(
       z.strictObject({
@@ -73,6 +75,7 @@ export const indicatorSchema = z.strictObject({
         zoning: idSchema.nullable().default(null),
       }),
     )
+    .max(100)
     .refine((dimensions) => new Set(dimensions.map(({ id }) => id)).size === dimensions.length, {
       error: 'duplicate dimension id',
     }),

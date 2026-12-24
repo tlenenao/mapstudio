@@ -32,6 +32,7 @@ export const zoningSchema = z.strictObject({
         unit: z.string().max(40),
       }),
     )
+    .max(100)
     .refine((denominators) => new Set(denominators.map(({ id }) => id)).size === denominators.length, {
       error: 'duplicate denominator id',
     }),

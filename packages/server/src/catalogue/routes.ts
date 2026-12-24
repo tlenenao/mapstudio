@@ -80,16 +80,17 @@ export function catalogueRoutes(
     // Only the path of the first problem: the messages of Zod may repeat a text.
     if (!result.success) throw invalid(result.error.issues[0]?.path ?? []);
     const { base, content } = result.data;
-    const version = (base ?? 0) + 1;
+    // Never over the entry of another identifier.
+    if (base && base.id !== content.id) throw invalid(['content', 'id']);
+    const version = (base?.version ?? 0) + 1;
     const problem = content.version === version ? problemOf(kind, content) : ['version'];
     if (problem) throw invalid(['content', ...problem]);
-    await catalogue.publish(request.user, kind, base, content);
-    return { version };
+    return { version, retired: await catalogue.publish(request.user, kind, base?.version ?? null, content) };
   });
   app.post('/catalogue/:kind/:id/retire', { onRequest }, async (request) => {
     const { kind, id } = parse(entrySchema, request.params, 'not-found');
     const { base, retired } = parse(retireRequestSchema, request.body);
     await catalogue.retire(kind, id, base, retired);
-    return { version: base };
+    return { version: base, retired };
   });
 }

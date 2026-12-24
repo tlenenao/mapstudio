@@ -1,5 +1,5 @@
 import fastifyStatic from '@fastify/static';
-import type { AppConfig, AppSettings, CatalogueKind } from '@mapstudio/core';
+import type { AppConfig, AppSettings } from '@mapstudio/core';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Kysely } from 'kysely';
 import { catalogueRoutes } from './catalogue/routes.ts';
@@ -85,15 +85,9 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       });
       const catalogue = createCatalogue(dependencies);
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
-        const shown = async <K extends CatalogueKind>(kind: K) =>
-          (await catalogue.list(kind, log)).flatMap(({ retired, content }) => (retired ? [] : [content]));
-        const [subjects, indicators, skins] = await Promise.all([
-          shown('subject'),
-          shown('indicator'),
-          shown('skin'),
-        ]);
         const { trustedUrls, timeZone, deployment } = config;
-        return { trustedUrls, timeZone, subjects, indicators, skins, ...deployment, rights: user.rights };
+        const offered = await catalogue.offered(log);
+        return { trustedUrls, timeZone, ...offered, ...deployment, rights: user.rights };
       });
       catalogueRoutes(api, catalogue, config.deployment);
       const store = createStore(dependencies);

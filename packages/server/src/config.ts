@@ -18,6 +18,7 @@ export type Config = {
   appDir: string;
 };
 
+export class ConfigurationError extends Error {}
 // The messages below never repeat a value: an address may hold a password.
 const passes = (check: () => unknown) => {
   try {
@@ -102,7 +103,7 @@ function read<T extends z.ZodType>(schema: T, env: NodeJS.ProcessEnv): z.output<
   const result = schema.safeParse(Object.fromEntries(Object.entries(env).filter(([, value]) => value)));
   if (result.success) return result.data;
   const lines = result.error.issues.map(({ path, message }) => `${String(path[0])}: ${message}`);
-  throw new Error(`Configuration refused\n${lines.join('\n')}`);
+  throw new ConfigurationError(`Configuration refused\n${lines.join('\n')}`);
 }
 
 /** Alone, for the migrations: they need nothing else. */
