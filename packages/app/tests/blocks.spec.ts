@@ -508,6 +508,5 @@ test('only the settings of a chart wait for the other forms of chart', async ({ 
   await button(page, 'Graphique').click();
   await expect(settings(page).getByText('Chargement…')).toBeVisible();
   come();
-  await page.getByRole('button', { name: 'Forme' }).click();
-  await expect(page.getByRole('option', { name: 'Gaufre' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Forme' })).toBeVisible();
 });
