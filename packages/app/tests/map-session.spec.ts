@@ -109,12 +109,13 @@ test('a portal that refuses the token early opens the map after one renewal', as
 });
 test('a renewal that fails is waited for, then the layer fails, without a loop', async ({
   page,
+  portal,
   maps,
   renewals,
 }) => {
   await start(page);
   maps.tokens.layerDies();
-  maps.fail.add('refresh');
+  portal.oauth.options.failure = 'http-500';
   expect(await show(page, WEBMAPS.simple)).toEqual([{ ...ZONES, features: 0, problem: 'unreachable' }]);
   expect(await state(page)).toBe('signed-in');
   const tried = renewals.length;
@@ -179,7 +180,7 @@ test.describe('the security policy', () => {
   // One that a map does without, and without a word, must leave packages/core/src/security.ts.
   for (const { without, removed, sign, opens } of [
     { without: 'WebAssembly', removed: " 'wasm-unsafe-eval'", sign: 'script-src wasm-eval', opens: false },
-    // The SDK then does the work of its Workers in the page, which freezes meanwhile.
+    // The SDK then does the work of its Workers in the page.
     {
       without: 'Workers from a blob',
       removed: / blob:(?=; connect-src)/,
