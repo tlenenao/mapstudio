@@ -1,4 +1,4 @@
-import type { IncomingMessage } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import {
   assetDrawingSchema,
@@ -12,11 +12,35 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { idOf } from '../definitions/routes.ts';
 import { readOnce } from '../exports/body.ts';
 import { ApiFailure, parse } from '../failure.ts';
+import type { User } from '../identity.ts';
 import { cleanImage, headerOf, unsupported } from './sniff.ts';
 import type { createAssets, NewAsset } from './store.ts';
 
 // Type and size are known by then in a picture written by a browser, and in those of cameras.
 const HEAD_BYTES = 256 * 1024;
+
+// A page of 20 images opens at once. One that nobody takes holds 1 MB.
+const READS_AT_ONCE = 24;
+// A proxy takes the image at once.
+const TAKING_MS = 60_000;
+// Of 8 MB. Apart from the 30 MB of the other writes, which slow images would block: scripts/pdf-checks/run.mjs measures
+// the memory.
+const UPLOADS_AT_ONCE = 3;
+
+/** Takes a place until the connection of the answer closes. False: the client has left already. */
+function createPlaces(forEach: number, forAll = Number.POSITIVE_INFINITY) {
+  // The person of each. In memory: one process only (ADR-30).
+  const taken: string[] = [];
+  return ({ username }: User, raw: ServerResponse): boolean => {
+    // It left while the Portal answered: no event will give the place back.
+    if (raw.closed) return false;
+    if (taken.filter((name) => name === username).length >= forEach) throw new ApiFailure('quota');
+    if (taken.length >= forAll) throw new ApiFailure('unavailable', { reason: 'BUSY' });
+    taken.push(username);
+    raw.once('close', () => taken.splice(taken.indexOf(username), 1));
+    return true;
+  };
+}
 
 /** The same bytes, but an error as soon as their start is that of no image that the service takes. */
 async function* watched(stream: AsyncIterable<Buffer>): AsyncGenerator<Buffer> {
@@ -86,6 +110,8 @@ export async function readDrawing(
 export const assetRoutes =
   (assets: ReturnType<typeof createAssets>): ((app: FastifyInstance) => Promise<void>) =>
   async (app) => {
+    const takeUpload = createPlaces(1, UPLOADS_AT_ONCE);
+    const takeRead = createPlaces(READS_AT_ONCE);
     const reading =
       (read: typeof readImage) =>
       (request: FastifyRequest, stream: IncomingMessage): Promise<NewAsset> =>
@@ -99,9 +125,11 @@ export const assetRoutes =
       '/assets',
       {
         bodyLimit: MAX_ASSET_BYTES,
-        // Before the body is read.
-        onRequest: (request) =>
-          assets.requireRoom(request.user, Number(request.headers['content-length']) || 0),
+        config: { ownLimit: true },
+        // Before the body is read. The room of the person comes after: an image that is there already needs none.
+        onRequest: async (request, { raw }) => {
+          takeUpload(request.user, raw);
+        },
       },
       async (request, reply) => {
         if (!request.body) throw unsupported();
@@ -110,6 +138,15 @@ export const assetRoutes =
     );
     // Only for its owner. The images of the skins, and shared infographics, will open it to others.
     app.get('/assets/:id', async (request, reply) => {
+      const { raw } = reply;
+      if (takeRead(request.user, raw)) {
+        const timer = setTimeout(() => {
+          // The answer has started: nothing else tells why it stops.
+          request.log.error({ reason: 'FILE_NOT_TAKEN' }, 'request failed');
+          raw.destroy();
+        }, TAKING_MS);
+        raw.once('close', () => clearTimeout(timer));
+      }
       const id = idOf(request);
       const { type, size } = await assets.find(request.user, id);
       return (
@@ -120,7 +157,7 @@ export const assetRoutes =
           .header('Content-Disposition', 'attachment')
           .header('Content-Security-Policy', "default-src 'none'; sandbox")
           .header('Cross-Origin-Resource-Policy', 'same-origin')
-          .header('Cache-Control', 'private, max-age=31536000, immutable')
+          // `Cache-Control` stays `no-store`: on a shared computer, a copy on the disk would open to the next person.
           .send(Readable.from(assets.pieces(id, size)))
       );
     });

@@ -24,7 +24,7 @@ export function createAssets({
   newId: () => string;
 }) {
   /** Refuses one more image of this size. */
-  async function requireRoom(user: User, size: number, db: Kysely<Database> = database): Promise<void> {
+  async function requireRoom(user: User, size: number, db: Kysely<Database>): Promise<void> {
     const { count, total } = await db
       .selectFrom('assets')
       .select([
@@ -37,8 +37,6 @@ export function createAssets({
   }
 
   return {
-    requireRoom,
-
     /** The same image gives the same identifier. */
     add: (user: User, { type, width, height, bytes }: NewAsset): Promise<AssetResponse> =>
       database.transaction().execute(async (trx) => {

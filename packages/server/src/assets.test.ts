@@ -166,6 +166,11 @@ describe('what is kept of a file', () => {
     ['a second transparency', png(3, 2, 0, chunk('tRNS', SCRIPT), chunk('tRNS', SCRIPT))],
     ['a table of quantities', jpeg(3, 2, segment(0xdb, Buffer.concat([TABLES.subarray(4), SCRIPT])))],
     ['a table of quantities without a number', jpeg(3, 2, segment(0xdb, SCRIPT))],
+    ['a table of an unknown kind', jpeg(3, 2, segment(0xdb, Buffer.alloc(65, 0x41)))],
+    [
+      'a scan of 26 colours',
+      Buffer.concat([SOI, frame(3, 2), segment(0xda, Buffer.alloc(56, 26)), SCAN, EOI]),
+    ],
     ['an empty table', jpeg(3, 2, segment(0xdb, Buffer.alloc(0)))],
     ['a table of codes', jpeg(3, 2, segment(0xc4, Buffer.concat([CODES.subarray(4), SCRIPT])))],
     [
@@ -293,7 +298,8 @@ describe('reading a body', () => {
 
 describe('places are limited', () => {
   const MB = 1024 * 1024;
-  const FILE = Buffer.alloc(8 * MB);
+  // More than a connection holds by itself.
+  const SIZE = 64 * MB;
   /** The routes over a store in memory, on a true connection. */
   async function connected() {
     const lines: string[] = [];
@@ -307,9 +313,9 @@ describe('places are limited', () => {
     app.register(
       assetRoutes({
         add: async () => added,
-        find: async () => ({ type: 'image/png', size: FILE.length }),
+        find: async () => ({ type: 'image/png', size: SIZE }),
         async *pieces() {
-          for (let at = 0; at < FILE.length; at += MB) yield FILE.subarray(at, at + MB);
+          for (let at = 0; at < SIZE; at += MB) yield Buffer.alloc(MB);
         },
       }),
     );
@@ -363,7 +369,7 @@ describe('places are limited', () => {
     expect(next.statusCode).toBe(200);
     let size = 0;
     for await (const part of next) size += part.length;
-    expect(size).toBe(FILE.length);
+    expect(size).toBe(SIZE);
     await app.close();
   });
   test('an image that nobody takes loses its connection', async () => {
@@ -406,7 +412,7 @@ describe('places are limited', () => {
     const start = (name: string, path: string, length: number) => {
       const headers = {
         'x-esri-authorization': `Bearer token-${name}`,
-        'content-type': 'application/json',
+        'content-type': path === 'assets' ? 'image/png' : 'application/json',
         'content-length': length,
       };
       const sent = request({ port, host: '127.0.0.1', path: `/api/${path}`, method: 'POST', headers });

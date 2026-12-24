@@ -167,10 +167,10 @@ describe('refuses, with the reason', () => {
 describe('limits', () => {
   const complex = { problem: 'too-complex' };
   test('characters of paths, over the whole drawing', () => {
-    const half = `M0 0h${'1'.repeat(99_995)}`;
+    const half = `M0 0h${'1'.padStart(99_995)}`;
     expect(problemOf(path({ d: half }), path({ d: half }))).toHaveProperty('drawing');
     expect(problemOf(path({ d: half }), path({ d: `${half}1` }))).toEqual(complex);
-    expect(problemOf(path({ d: `M0 0h${'1'.repeat(199_996)}` }))).toEqual(complex);
+    expect(problemOf(path({ d: `M0 0h${'1'.padStart(199_996)}` }))).toEqual(complex);
   });
   test('nodes, levels and text', () => {
     const many = (count: number) => Array.from({ length: count }, () => path());

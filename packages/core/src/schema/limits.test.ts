@@ -540,6 +540,8 @@ test('a drawing holds no number that a browser cannot hold, and a box that can b
     { d: 'M0 0L1e999 1' },
     // Beyond what a browser holds for a drawing, but not JavaScript.
     { d: 'M0 0L1e39 1' },
+    // Two numbers without a space.
+    { d: 'M0 0L.5.9e99' },
     { d: `M0 0L${'9'.repeat(400)} 1` },
     { transform: 'scale(1e999)' },
     { 'stroke-dasharray': '1 1e999' },

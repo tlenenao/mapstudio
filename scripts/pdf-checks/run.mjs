@@ -4,9 +4,11 @@
 // The address is one of this machine that the containers reach: a false Portal answers there.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
+import { crc32 } from 'node:zlib';
 import { chromium } from '@playwright/test';
 import { FORMATS, newDefinition } from '../../packages/core/src/index.ts';
 import { coloursOf, compare, drawPdf, mapColoursOf, operatorsOf, readPdf } from './fidelity.mjs';
@@ -52,8 +54,8 @@ const { hostname, port } = new URL(process.env.PORTAL_URL);
 await new Promise((ready, reject) => portal.on('error', reject).listen(Number(port), hostname, ready));
 const browser = await chromium.launch();
 
-async function post(who, path, body) {
-  const headers = { 'x-esri-authorization': `Bearer ${who}`, 'content-type': 'application/json' };
+async function post(who, path, body, type = 'application/json') {
+  const headers = { 'x-esri-authorization': `Bearer ${who}`, 'content-type': type };
   const start = performance.now();
   // More than the service gives an export: it answers first.
   const signal = AbortSignal.timeout(120_000);
@@ -343,6 +345,58 @@ try {
     assert.ok(peak < 300, `${Math.round(peak)} MB`);
     return `${Math.round(peak)} MB (${before} before), renderer ${Math.round(peakOf('render'))} MB`;
   });
+
+  await check(
+    'memory of the service, two exports, three images of 8 MB, then 20 to read',
+    '300 MB',
+    async () => {
+      const chunk = (name, data) => {
+        const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+        const body = Buffer.concat([Buffer.from(name), data]);
+        length.writeUInt32BE(data.length);
+        sum.writeUInt32BE(crc32(body));
+        return Buffer.concat([length, body, sum]);
+      };
+      // One pixel, then noise that the service does not decode. Another image for each person.
+      const imageOf = () =>
+        Buffer.concat([
+          Buffer.from('89504e470d0a1a0a', 'hex'),
+          chunk('IHDR', Buffer.from('00000001000000010802000000', 'hex')),
+          chunk('IDAT', randomBytes(8 * MB - 57)),
+          chunk('IEND', Buffer.alloc(0)),
+        ]);
+      const people = ['first', 'second', 'third'];
+      const files = [{ id: 'large', type: 'image/svg+xml', base64: 'A'.repeat(4 * Math.floor(9.9 * MB)) }];
+      const [page] = references.a4.pages;
+      const blocks = page.blocks.map((block) =>
+        block.id === 'map'
+          ? { ...block, content: { ...block.content, files: { pdf: null, svg: 'large' } } }
+          : block,
+      );
+      const document = { ...references.a4, pages: [{ ...page, blocks }], files };
+      // Three times each: what one leaves in memory meets the next.
+      const own = {};
+      const send = async (who) => {
+        for (let i = 0; i < 3; i++) {
+          const image = imageOf();
+          own[who] = { image, id: JSON.parse((await post(who, '/assets', image, 'image/png')).file).id };
+        }
+      };
+      await Promise.all([twoAtOnce(document, 'svg'), ...people.map(send)]);
+      const sent = Math.round(peakOf('server'));
+      const { id, image } = own.first;
+      const read = async () => {
+        const headers = { 'x-esri-authorization': 'Bearer first' };
+        const response = await fetch(`${origin}/api/assets/${id}`, { headers });
+        assert.ok(image.equals(Buffer.from(await response.arrayBuffer())), `HTTP ${response.status}`);
+      };
+      await Promise.all([twoAtOnce(document, 'svg'), ...Array.from({ length: 20 }, read)]);
+      const peak = peakOf('server');
+      const figures = `${sent} MB to send, ${Math.round(peak)} MB to read`;
+      assert.ok(peak < 300, figures);
+      return figures;
+    },
+  );
 
   // What comes back is as large as what was sent.
   await check('memory of the service, two SVG of 40 MB at once', '300 MB, no restart', async () => {
