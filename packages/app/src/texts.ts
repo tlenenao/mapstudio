@@ -344,8 +344,12 @@ export const texts = {
     saving: 'Enregistrement de vos dernières modifications, puis export…',
     notOpen:
       'Export non lancé : l’infographie n’est pas ouverte. Suivez ce que dit le haut de la page, puis exportez de nouveau.',
+    notYetOpen:
+      'Export non lancé : l’infographie n’est pas encore ouverte. MapStudio essaie de l’ouvrir : exportez dès qu’elle le sera.',
+    lost: 'La fenêtre d’export s’est fermée, car l’infographie vient d’être rouverte. Si le fichier n’est pas arrivé, exportez de nouveau.',
     notSaved: (reason: string) =>
       `Export non lancé : vos dernières modifications ne sont pas enregistrées. ${reason}`,
+    gone: 'Cette infographie a été supprimée ailleurs. Choisissez « Garder ma version » en haut de la page, puis exportez la copie.',
     choose: 'Choisissez d’abord la version à garder, en haut de la page, puis exportez de nouveau.',
     retry: (cause: string) => `${sentence(cause)}. Attendez un instant, puis exportez de nouveau.`,
     blocking: 'À corriger avant l’export',

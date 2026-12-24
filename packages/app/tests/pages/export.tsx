@@ -100,7 +100,7 @@ function Demo() {
   close = () => setIsOpen(false);
   const [title, setTitle] = useState('');
   return (
-    <main>
+    <main style={{ position: 'relative', minHeight: '100vh' }}>
       <h1>Export</h1>
       <Button onPress={() => setIsOpen(true)}>Exporter…</Button>
       <TextField label="Titre" value={title} onChange={setTitle} />

@@ -67,6 +67,7 @@ export function EditorScreen({
   saved,
   account,
   saving,
+  onExportLost,
   composerRef,
   onComposed,
   measurer = createMeasurer,
@@ -84,6 +85,8 @@ export function EditorScreen({
   account?: ReactNode;
   // Without it, the page cannot be exported.
   saving?: Saving;
+  // True when the screen goes with its export dialog still open, false when one is asked for. Always the same one.
+  onExportLost?: (isLost: boolean) => void;
   // For what works on the page shown: `settled` gives the last document.
   composerRef?: RefObject<Composer | null>;
   // Each page shown, once it is. The same one for the life of the screen.
@@ -146,7 +149,7 @@ export function EditorScreen({
         {account}
       </header>
       {composer && composition ? (
-        <Canvas {...{ store, composition, saving, announce }} settled={composer.settled} />
+        <Canvas {...{ store, composition, saving, onExportLost, announce }} settled={composer.settled} />
       ) : (
         // The other region says what failed.
         <p>{failed ? '' : texts.loading}</p>

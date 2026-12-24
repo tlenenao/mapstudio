@@ -465,7 +465,9 @@ test.describe('the dialog in the editor', () => {
     await expect(dialog(page)).toBeVisible();
     await page.keyboard.type('unis');
     await expect(typing(page)).toHaveText('Les ateliers réunis');
-    // The text that had the focus is gone by then.
+    // The bar of the text may cover the buttons: it goes as soon as the person comes to the dialog.
+    await dialog(page).getByRole('heading', { name: 'Exporter la page' }).click();
+    await expect(page.getByRole('toolbar', { name: 'Mise en forme du texte' })).toHaveCount(0);
     await inside(page, 'Fermer').click();
     await expect(dialog(page)).toHaveCount(0);
     await expect(opener(page)).toBeFocused();

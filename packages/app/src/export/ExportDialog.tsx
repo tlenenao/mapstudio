@@ -2,6 +2,7 @@ import type { ChartProblem } from '@mapstudio/core';
 import { Banner, Button, Select } from '@mapstudio/ui';
 import {
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -14,6 +15,7 @@ import type { BlockProblem, Composition } from '../page/compose.ts';
 import { ApiFailure, type FailureCode, type FileOutput } from '../persistence/api.ts';
 import type { SaveView, Saving } from '../persistence/useSync.ts';
 import { causeOf } from '../save/cause.ts';
+import { isGone } from '../save/status.ts';
 import { texts } from '../texts.ts';
 import styles from './export.module.css';
 import { download, fileNameOf } from './file.ts';
@@ -66,11 +68,18 @@ function adviceOf({ kind, detail }: BlockProblem): string {
 
 // The state means nothing until the page is open: `saved`, perhaps, of a version that was given up.
 const isSaved = ({ phase, state }: SaveView) => phase === 'open' && state.pending === 0;
-function whyNotSaved({ phase, state: { status, failure } }: SaveView): string {
+// What this device kept, until the service answers. Sending would open the page again, and close this dialog.
+const isReopening = ({ state }: SaveView) => state.readOnly && state.status === 'offline';
+function whyNotSaved(view: SaveView): string {
+  const { phase, state } = view;
+  const { status, failure } = state;
   if (phase !== 'open') return say.notOpen;
+  if (isGone(view)) return say.notSaved(say.gone);
+  if (status === 'outdated') return say.notSaved(FAILURES['too-recent']);
   if (status === 'conflict' || status === 'rejected') return say.notSaved(say.choose);
   if (status === 'locked') return say.notSaved(FAILURES.locked);
   if (failure === 'unauthenticated') return say.notSaved(FAILURES.unauthenticated);
+  if (isReopening(view)) return say.notYetOpen;
   return say.notSaved(say.retry(causeOf(failure)));
 }
 
@@ -135,6 +144,8 @@ export default function ExportDialog({
   composition,
   settled,
   saving,
+  opener,
+  onFocus,
   onSelect,
   onClose,
 }: {
@@ -144,6 +155,10 @@ export default function ExportDialog({
   settled: () => Promise<Composition>;
   /** The page is saved first: the service refuses a revision that it does not have. */
   saving: Pick<Saving, 'getView' | 'subscribe' | 'flush' | 'exportFile'>;
+  /** The button that opens it. Without it, the closing gives the focus back to what had it. */
+  opener?: RefObject<HTMLElement | null>;
+  /** The person comes to it. */
+  onFocus?: () => void;
   /** Shows the block, and may take the focus there. */
   onSelect: (block: string) => void;
   onClose: () => void;
@@ -160,27 +175,37 @@ export default function ExportDialog({
   const [refused, setRefused] = useState<string | null>(null);
 
   // The block selected from here last: the closing goes back to it.
-  const selected = useRef<Element | null>(null);
+  const selected = useRef<HTMLElement | null>(null);
   // Before anything is taken off the page: the focus would already be lost.
   useLayoutEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     const dialog = heading.current?.parentElement;
+    const button = opener?.current;
     // Loaded late: the person may already be typing elsewhere.
-    if (!before?.matches('input, [contenteditable="true"]')) heading.current?.focus();
+    if (!before?.matches('input, [contenteditable="true"]')) {
+      heading.current?.focus();
+      // Both in view, when the whole screen scrolls.
+      button?.scrollIntoView();
+    }
     return () => {
       if (!dialog?.contains(document.activeElement)) return;
-      const back = selected.current?.isConnected ? (selected.current as HTMLElement) : before;
+      const back = [selected.current, button, before].find((element) => element?.isConnected);
       back?.focus();
     };
-  }, []);
+  }, [opener]);
   const select = (block: string) => {
     onSelect(block);
-    const here = document.activeElement;
+    const here = document.activeElement as HTMLElement | null;
     if (!heading.current?.parentElement?.contains(here)) selected.current = here;
   };
   useEffect(() => () => running.current?.abort(), []);
 
-  const { state } = useSyncExternalStore(saving.subscribe, saving.getView);
+  const view = useSyncExternalStore(saving.subscribe, saving.getView);
+  const { state } = view;
+  const isStored = isSaved(view);
+  useEffect(() => {
+    if (isStored) setFailure((failure) => (failure.startsWith(say.notSaved('')) ? '' : failure));
+  }, [isStored]);
   // Otherwise they cannot be sent: the export says why.
   const waits = !state.readOnly && state.pending > 0 && ['saving', 'offline'].includes(state.status);
   const { definition } = composition;
@@ -228,6 +253,7 @@ export default function ExportDialog({
         if (preflight(page, output).blocking.length > 0) return end(stop, { said: say.refused });
         const view = saving.getView();
         if (isSaved(view)) break;
+        if (isReopening(view)) return end(stop, { failed: whyNotSaved(view) });
         setMessage(say.saving);
         await saving.flush();
         if (stop.signal.aborted) return;
@@ -259,6 +285,7 @@ export default function ExportDialog({
       tabIndex={-1}
       aria-labelledby={title}
       className={styles.dialog}
+      onFocus={onFocus}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !event.defaultPrevented) onClose();
       }}

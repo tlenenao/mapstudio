@@ -80,6 +80,7 @@ export function Canvas({
   composition,
   settled,
   saving,
+  onExportLost,
   announce,
 }: {
   store: EditorStore;
@@ -88,6 +89,7 @@ export function Canvas({
   settled: () => Promise<Composition>;
   // For the export.
   saving: Saving | undefined;
+  onExportLost: ((isLost: boolean) => void) | undefined;
   announce: (text: string) => void;
 }): ReactNode {
   const definition = useStore(store, ({ history }) => history.definition);
@@ -454,7 +456,18 @@ export function Canvas({
 
   // While it is open.
   const [ExportDialog, setExportDialog] = useState<typeof ExportDialogComponent | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  // From the press on its button to its closing by the person.
+  const exporting = useRef(false);
+  useEffect(
+    () => () => {
+      if (exporting.current) onExportLost?.(true);
+    },
+    [onExportLost],
+  );
   const openExport = () => {
+    exporting.current = true;
+    onExportLost?.(false);
     // Its toolbar would cover the dialog.
     store.getState().edit(null);
     if (ExportDialog) return document.querySelector('dialog')?.focus();
@@ -464,7 +477,10 @@ export function Canvas({
         setExportDialog(() => loaded.default);
         announce('');
       },
-      () => announce(texts.export.notLoaded),
+      () => {
+        exporting.current = false;
+        announce(texts.export.notLoaded);
+      },
     );
   };
 
@@ -556,18 +572,30 @@ export function Canvas({
         {zoomButton('actual', 'Ctrl+1', percent.format(zoom))}
         {zoomButton('in', 'Ctrl++', '+')}
         {zoomButton('fit', 'Ctrl+0', '⤢')}
-        {saving && <Button onPress={openExport}>{texts.export.open}</Button>}
+        {saving && (
+          <div className={styles.end}>
+            <Button ref={opener} onPress={openExport}>
+              {texts.export.open}
+            </Button>
+          </div>
+        )}
       </Toolbar>
       {ExportDialog && saving && (
         <ExportDialog
           composition={composition}
           settled={settled}
           saving={saving}
+          opener={opener}
+          // The bar of an open text would cover it.
+          onFocus={() => store.getState().edit(null)}
           onSelect={(id) => {
             select(id);
             focus(id);
           }}
-          onClose={() => setExportDialog(null)}
+          onClose={() => {
+            exporting.current = false;
+            setExportDialog(null);
+          }}
         />
       )}
       {/* It takes the focus when its last block is removed. Tab stops on it when there is no block to stop on. */}
