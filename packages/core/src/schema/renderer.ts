@@ -209,7 +209,7 @@ const closedSchema = z.discriminatedUnion('type', [
         .optional(),
       normalizationField: fieldSchema.optional(),
       normalizationTotal: z.number().positive().optional(),
-      // Of the first class. Absent: 0.
+      // Of the first class. Absent: it has no lowest value.
       minValue: z.number().optional(),
       classBreakInfos: z
         .array(
