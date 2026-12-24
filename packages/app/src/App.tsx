@@ -7,6 +7,7 @@ import { texts } from './texts.ts';
 
 const Library = lazy(() => import('./routes/Library.tsx'));
 const Editor = lazy(() => import('./routes/Editor.tsx'));
+const Admin = lazy(() => import('./admin/Admin.tsx'));
 const Render = lazy(() => import('./routes/Render.tsx'));
 const Callback = lazy(() => import('./routes/Callback.tsx'));
 
@@ -28,6 +29,9 @@ export function App() {
                 </Route>
                 <Route path="/e/:id">
                   <Editor session={session} />
+                </Route>
+                <Route path="/admin">
+                  <Admin session={session} />
                 </Route>
                 <Route>
                   <main>
