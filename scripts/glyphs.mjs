@@ -1,5 +1,5 @@
 // Writes the glyph files of the labels of maps, <out>/<name>/<first>-<last>.pbf, from a font. See glyphs/README.md.
-// Usage: node scripts/glyphs.mjs --font <file> --name noto-sans-regular --out <folder>
+// Usage: node scripts/glyphs.mjs --font <file> --license <file> --name noto-sans-regular --out <folder>
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,17 +14,21 @@ const SIZE = 24;
 const RANGES = [0, 256, 512, 768, 1024, 7680, 7936, 8192];
 
 const release = 'https://raw.githubusercontent.com/notofonts/notofonts.github.io';
-// Tag noto-monthly-release-2026.12.01. Noto Sans 2.015, licence OFL-1.1 (fonts/LICENSE of the same commit).
-const folder = `${release}/7a35fe3411ec512a8a0ed9f9e7ace74a24ea3444/fonts/NotoSans/unhinted/ttf`;
+// Tag noto-monthly-release-2026.12.01. Noto Sans 2.015, licence OFL-1.1.
+const folder = `${release}/7a35fe3411ec512a8a0ed9f9e7ace74a24ea3444/fonts`;
+const LICENSE = {
+  url: `${folder}/LICENSE`,
+  sha256: 'f2095b08bed08b23a6fe26112fcd679a2bee3f002eef077eb05d215ed1051bd8',
+};
 const FONTS = {
   'noto-sans-regular': {
     title: 'Noto Sans Regular',
-    url: `${folder}/NotoSans-Regular.ttf`,
+    url: `${folder}/NotoSans/unhinted/ttf/NotoSans-Regular.ttf`,
     sha256: 'f3961a9cde016d41a4879aecda1474d3a36d6bf54fa0e4643de029cc2248b0e8',
   },
   'noto-sans-bold': {
     title: 'Noto Sans Bold',
-    url: `${folder}/NotoSans-Bold.ttf`,
+    url: `${folder}/NotoSans/unhinted/ttf/NotoSans-Bold.ttf`,
     sha256: '87cb2d84472a7d66da659ee47b6cdb9552326e8c128245231f191b6ac72529d9',
   },
 };
@@ -99,21 +103,31 @@ export async function glyphFiles(page, bytes, title) {
   return { files, missing };
 }
 
-if (import.meta.main) {
-  const text = { type: 'string' };
-  const { font: path, name, out } = parseArgs({ options: { font: text, name: text, out: text } }).values;
-  if (!path || !name || !out) throw new Error('Usage: glyphs.mjs --font <file> --name <name> --out <folder>');
-  if (!Object.hasOwn(FONTS, name)) throw new Error(`Unknown name. Known: ${Object.keys(FONTS).join(', ')}`);
-  const { title, url, sha256 } = FONTS[name];
+function readPinned(path, { url, sha256 }) {
   const bytes = readFileSync(path);
   const actual = createHash('sha256').update(bytes).digest('hex');
   if (actual !== sha256) throw new Error(`SHA-256 of ${path}: ${actual}, not ${sha256}, that of ${url}`);
+  return bytes;
+}
 
-  // Without it, Chromium rounds the widths.
+/** The command. Its tests give another font: Noto Sans is not in the repository. */
+export async function run(args, { fonts, license } = { fonts: FONTS, license: LICENSE }) {
+  const text = { type: 'string' };
+  const { values } = parseArgs({ args, options: { font: text, license: text, name: text, out: text } });
+  const { font, name, out } = values;
+  if (!font || !values.license || !name || !out)
+    throw new Error('Usage: glyphs.mjs --font <file> --license <file> --name <name> --out <folder>');
+  if (!Object.hasOwn(fonts, name)) throw new Error(`Unknown name. Known: ${Object.keys(fonts).join(', ')}`);
+  const bytes = readPinned(font, fonts[name]);
+  const notice = readPinned(values.license, license);
+
+  // Without it, Chromium hints the font, which changes some widths and shapes.
   const browser = await chromium.launch({ args: ['--font-render-hinting=none'] });
   try {
-    const { files, missing } = await glyphFiles(await browser.newPage(), bytes, title);
+    const { files, missing } = await glyphFiles(await browser.newPage(), bytes, fonts[name].title);
     mkdirSync(join(out, name), { recursive: true });
+    // The licence goes wherever the files go.
+    writeFileSync(join(out, 'LICENSE'), notice);
     for (const [range, file] of files) {
       writeFileSync(join(out, name, `${range}.pbf`), file);
       const absent = missing.get(range);
@@ -125,3 +139,5 @@ if (import.meta.main) {
     await browser.close();
   }
 }
+
+if (import.meta.main) await run(process.argv.slice(2));

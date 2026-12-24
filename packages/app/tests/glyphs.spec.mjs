@@ -1,16 +1,22 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { expect, test } from '@playwright/test';
 import { create } from 'fontkit';
-import { BORDER, readGlyphs } from '../../../scripts/glyphs/encode.mjs';
-import { glyphFiles } from '../../../scripts/glyphs.mjs';
+import { readGlyphs } from '../../../scripts/glyphs/encode.mjs';
+import { glyphFiles, run } from '../../../scripts/glyphs.mjs';
 
-// A font of the application: that of the maps is not in the repository.
-const path = '@fontsource/source-sans-3/files/source-sans-3-latin-400-normal.woff2';
+// A font of the application: that of the maps is not in the repository. Its .woff has no hinting, like that one.
+const path = '@fontsource/source-sans-3/files/source-sans-3-latin-400-normal.woff';
 const bytes = readFileSync(createRequire(import.meta.url).resolve(path));
 const font = create(bytes);
 const pixels = (units) => (units * 24) / font.unitsPerEm;
+// Of the format, whatever the encoder says.
+const BORDER = 3;
 const ascender = Math.floor(pixels(font.ascent));
+
+// As the script starts it.
+test.use({ launchOptions: { args: ['--font-render-hinting=none'] } });
 
 test('draws the glyphs of a font as it does itself', async ({ page }) => {
   const { files, missing } = await glyphFiles(page, bytes, 'Source Sans 3 Regular');
@@ -99,4 +105,31 @@ test('draws the glyphs of a font as it does itself', async ({ page }) => {
     const again = await glyphFiles(page, bytes, 'Source Sans 3 Regular');
     for (const [range, file] of files) expect(Buffer.compare(file, again.files.get(range))).toBe(0);
   });
+});
+
+test('writes the files from the command line, with exact widths and the licence', async ({
+  browserName,
+}, info) => {
+  expect(browserName).toBe('chromium');
+  const [licence, out] = [info.outputPath('OFL.txt'), info.outputPath('glyphs')];
+  writeFileSync(licence, 'The licence.\n');
+  const file = info.outputPath('font.woff');
+  writeFileSync(file, bytes);
+  const sha256 = (content) => createHash('sha256').update(content).digest('hex');
+  const pinned = {
+    fonts: { 'source-sans': { title: 'Source Sans 3 Regular', url: 'here', sha256: sha256(bytes) } },
+    license: { url: 'here', sha256: sha256('The licence.\n') },
+  };
+  await run(['--font', file, '--license', licence, '--name', 'source-sans', '--out', out], pinned);
+
+  expect(readdirSync(out).sort()).toEqual(['LICENSE', 'source-sans']);
+  expect(readFileSync(`${out}/LICENSE`, 'utf8')).toBe('The licence.\n');
+  expect(readdirSync(`${out}/source-sans`)).toHaveLength(8);
+  // The nearest pixel. Chromium started without its option hints the font and changes ten of them.
+  const { glyphs } = readGlyphs(readFileSync(`${out}/source-sans/0-255.pbf`));
+  const visible = glyphs.filter(({ bitmap }) => bitmap.length > 0);
+  expect(visible.length).toBeGreaterThan(180);
+  expect(visible.map(({ id, advance }) => [id, advance])).toEqual(
+    visible.map(({ id }) => [id, Math.round(pixels(font.glyphForCodePoint(id).advanceWidth))]),
+  );
 });

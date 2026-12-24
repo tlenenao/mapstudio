@@ -43,14 +43,23 @@ test('measures the distance to a corner in a straight line', () => {
 });
 
 for (const [title, name, message] of [
-  ['another file than the pinned one', 'noto-sans-regular', /SHA-256/],
+  ['another file than the pinned one', 'noto-sans-regular', /SHA-256 of .*font\.ttf/],
   ['a name that is not pinned', 'another', /noto-sans-bold/],
 ]) {
   test(`refuses ${title}, and writes nothing`, () => {
     const folder = mkdtempSync(join(tmpdir(), 'glyphs-'));
     try {
       writeFileSync(join(folder, 'font.ttf'), 'not the font');
-      const args = ['--font', join(folder, 'font.ttf'), '--name', name, '--out', join(folder, 'out')];
+      const args = [
+        '--font',
+        join(folder, 'font.ttf'),
+        '--license',
+        join(folder, 'font.ttf'),
+        '--name',
+        name,
+        '--out',
+        join(folder, 'out'),
+      ];
       assert.throws(
         () =>
           execFileSync(process.execPath, [join(import.meta.dirname, 'glyphs.mjs'), ...args], {
