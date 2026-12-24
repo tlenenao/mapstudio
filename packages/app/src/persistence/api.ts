@@ -10,10 +10,16 @@ import {
   type DefinitionSummary,
   definitionRecordSchema,
   definitionSummarySchema,
+  type ExportRequest,
   type FrozenLayout,
   type LockResponse,
   lockResponseSchema,
 } from '@mapstudio/core';
+
+/** Those that the service makes today: the others of `ExportOutput` are answered `unsupported`. */
+const FILE_TYPES = { pdf: 'application/pdf', png: 'image/png', svg: 'image/svg+xml' } as const;
+export type FileOutput = keyof typeof FILE_TYPES;
+export type FileRequest = ExportRequest & { output: FileOutput };
 
 export type ApiClient = {
   list(before?: string): Promise<DefinitionSummary[]>;
@@ -24,6 +30,8 @@ export type ApiClient = {
   lock(id: string, takeOver?: boolean): Promise<LockResponse>;
   unlock(id: string): Promise<void>;
   remove(id: string): Promise<void>;
+  /** The whole file, or a failure: also when its connection is cut midway. `signal`: the person gave up. */
+  exportFile(id: string, request: FileRequest, signal: AbortSignal): Promise<Blob>;
 };
 
 /**
@@ -46,6 +54,8 @@ export class ApiFailure extends Error {
 
 // Without a limit, one answer that never comes would stop every later send. 1.5 MB take 12 s at 1 Mbit/s.
 const TIMEOUT_MS = 60_000;
+// The service gives itself 75 s to make the file, then 60 s to send it. The rest is for the document to leave.
+const EXPORT_TIMEOUT_MS = 180_000;
 
 async function failureOf(response: Response): Promise<ApiFailure> {
   const body = apiErrorSchema.safeParse(await response.json().catch(() => null));
@@ -69,9 +79,9 @@ export function createApiClient(deps: {
     return last;
   };
 
-  type Options = { body?: unknown; keepalive?: boolean };
+  type Options = { body?: unknown; keepalive?: boolean; signal?: AbortSignal };
   async function call(method: string, path: string, options: Options = {}): Promise<Response> {
-    const { body, keepalive = false } = options;
+    const { body, keepalive = false, signal } = options;
     const send = async (fresh: Promise<{ token: string }>) => {
       const { token } = await fresh.catch((error: AuthError) => {
         throw new ApiFailure(error.code === 'session-lost' ? 'unauthenticated' : 'offline');
@@ -85,7 +95,7 @@ export function createApiClient(deps: {
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: signal ?? AbortSignal.timeout(TIMEOUT_MS),
         redirect: 'error',
         keepalive,
       }).catch(() => {
@@ -134,6 +144,17 @@ export function createApiClient(deps: {
     },
     remove: async (id) => {
       await call('DELETE', `/${id}`);
+    },
+    exportFile: async (id, request, stopped) => {
+      const signal = AbortSignal.any([stopped, AbortSignal.timeout(EXPORT_TIMEOUT_MS)]);
+      const response = await call('POST', `/${id}/exports`, { body: request, signal });
+      const file = await response.blob().catch(() => {
+        throw new ApiFailure('offline');
+      });
+      // Not from the service: under its name, it would only look like a broken file.
+      if (file.size === 0 || !file.type.startsWith(FILE_TYPES[request.output]))
+        throw new ApiFailure('unavailable');
+      return file;
     },
   };
 }
