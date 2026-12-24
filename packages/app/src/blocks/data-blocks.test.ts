@@ -3,7 +3,15 @@ import { REPAIRS } from '@mapstudio/data/testing';
 import { describe, expect, it } from 'vitest';
 import { createEditorStore } from '../editor/store.ts';
 import { definitionOf, textBlock } from '../editor/testing.ts';
-import { addSources, changeIndicator, dataBlock, hasAutoSources, insertData } from './data-blocks.ts';
+import {
+  addSources,
+  append,
+  changeIndicator,
+  dataBlock,
+  emptyText,
+  hasAutoSources,
+  insertData,
+} from './data-blocks.ts';
 
 const undated: Indicator = { ...REPAIRS, id: 'stock', date: null };
 const plain: Indicator = { ...undated, dimensions: [] };
@@ -69,6 +77,16 @@ describe('inserting data', () => {
       ['a', 0],
       ['b', 1],
       ['c', 2],
+    ]);
+  });
+  it('adds a text to write, without sources', () => {
+    const store = open(textBlock('t', 'main', 0));
+    for (const role of ['title', 'subtitle', 'body'] as const)
+      store.getState().change('insérer', (draft) => append(draft, emptyText(role, role)));
+    expect(blocksOf(store).slice(1)).toMatchObject([
+      { id: 'title', role: 'title', mode: 'locked', text: [], placement: { slot: 'banner', order: 0 } },
+      { id: 'subtitle', role: 'subtitle', placement: { slot: 'banner', order: 1 } },
+      { id: 'body', role: 'body', placement: { slot: 'main', order: 1 } },
     ]);
   });
   it('groups a chart by what the indicator has', () => {

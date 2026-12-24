@@ -7,7 +7,7 @@ import {
   type TextStyle,
 } from '@mapstudio/core';
 import { Toolbar } from '@mapstudio/ui';
-import { type Editor, Extension } from '@tiptap/core';
+import { Editor, Extension } from '@tiptap/core';
 import { Bold } from '@tiptap/extension-bold';
 import { Document } from '@tiptap/extension-document';
 import { HardBreak } from '@tiptap/extension-hard-break';
@@ -22,12 +22,12 @@ import { TextAlign } from '@tiptap/extension-text-align';
 import { type Node, DOMParser as SchemaParser, Slice } from '@tiptap/pm/model';
 import { type EditorState, Plugin, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
-import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import {
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
 } from 'react';
@@ -240,21 +240,27 @@ const LINES = {
   right: [2, 14, 7, 14],
   justify: [2, 14, 2, 14],
 };
-function AlignIcon({ align }: { align: (typeof ALIGNMENTS)[number] }) {
+const alignPath = (align: (typeof ALIGNMENTS)[number]) => {
   const [x1, x2, x3, x4] = LINES[align];
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      width="16"
-      height="16"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      aria-hidden="true"
-    >
-      <path d={`M${x1} 3.5H${x2}M${x3} 8H${x4}M${x1} 12.5H${x2}`} />
-    </svg>
-  );
-}
+  return `M${x1} 3.5H${x2}M${x3} 8H${x4}M${x1} 12.5H${x2}`;
+};
+// Drawn, not written: a text on a button must be part of its name.
+const SUPERSCRIPT = 'M2 5.5L8 13M8 5.5L2 13M10.5 3.2C10.8 1.4 14 1.5 13.8 3.6C13.6 4.9 10.6 6 10.5 7.2H14.3';
+const SUBSCRIPT =
+  'M2 3L8 10.5M8 3L2 10.5M10.5 9.7C10.8 7.9 14 8 13.8 10.1C13.6 11.4 10.6 12.5 10.5 13.7H14.3';
+const Icon = ({ path }: { path: string }) => (
+  <svg
+    viewBox="0 0 16 16"
+    width="16"
+    height="16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    aria-hidden="true"
+  >
+    <path d={path} />
+  </svg>
+);
 
 // ProseMirror cleans what is dropped without saying where it lands: it would take the look of another paragraph.
 function refuse(_: unknown, event: DragEvent): boolean {
@@ -306,48 +312,54 @@ export default function TextEditor({
 }): ReactNode {
   const shown = useRef(spell(text));
   const tools = useRef<HTMLDivElement>(null);
-  const [content] = useState(() => documentOf(text));
+  const host = useRef<HTMLDivElement>(null);
   const undoFromMenu = (event: InputEvent) => {
     if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return;
     event.preventDefault();
     (event.inputType === 'historyUndo' ? onUndo : onRedo)();
   };
-  const latest = useRef({ undoFromMenu, announce });
-  latest.current = { undoFromMenu, announce };
-  const [extensions] = useState(() => createExtensions((message) => latest.current.announce(message)));
-  const [editorProps] = useState(() => ({
-    attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': texts.textEditor.text },
-    handleDOMEvents: {
-      beforeinput: (_: unknown, event: InputEvent) => latest.current.undoFromMenu(event),
-      paste: (view: EditorView, event: ClipboardEvent) => pasteInto(view, event, latest.current.announce),
-      dragover: refuse,
-      drop: refuse,
-    },
-  }));
-  const editor = useEditor({
-    extensions,
-    content,
-    editorProps,
-    autofocus: 'end',
-    // The security policy forbids its <style> element.
-    injectCSS: false,
-    // Otherwise « *a* » would lose its asterisks.
-    enableInputRules: false,
-    enablePasteRules: false,
-    shouldRerenderOnTransaction: false,
-    onUpdate({ editor }) {
-      const next = fromDocument(editor.getJSON());
-      const spelled = JSON.stringify(next);
-      if (spelled === shown.current) return;
-      const before = shown.current;
-      shown.current = spelled;
-      if (onChange(next)) return;
-      shown.current = before;
-      // Not `text`: it may be older, when several changes come before the next rendering.
-      show(editor, JSON.parse(before));
-      announce(texts.textEditor.refused);
-    },
-  });
+  const latest = useRef({ undoFromMenu, announce, onChange });
+  latest.current = { undoFromMenu, announce, onChange };
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  // Without `@tiptap/react`: most of it serves blocks drawn by React, and the editor has none.
+  const [editor] = useState(
+    () =>
+      new Editor({
+        // Mounted below.
+        element: null,
+        extensions: createExtensions((message) => latest.current.announce(message)),
+        content: documentOf(text),
+        editorProps: {
+          attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': texts.textEditor.text },
+          handleDOMEvents: {
+            beforeinput: (_, event) => latest.current.undoFromMenu(event),
+            paste: (view, event) => pasteInto(view, event, latest.current.announce),
+            dragover: refuse,
+            drop: refuse,
+          },
+        },
+        autofocus: 'end',
+        // The security policy forbids its <style> element.
+        injectCSS: false,
+        // Otherwise « *a* » would lose its asterisks.
+        enableInputRules: false,
+        enablePasteRules: false,
+        // The toolbar follows the cursor.
+        onTransaction: redraw,
+        onUpdate({ editor }) {
+          const next = fromDocument(editor.getJSON());
+          const spelled = JSON.stringify(next);
+          if (spelled === shown.current) return;
+          const before = shown.current;
+          shown.current = spelled;
+          if (latest.current.onChange(next)) return;
+          shown.current = before;
+          // Not `text`: it may be older, when several changes come before the next rendering.
+          show(editor, JSON.parse(before));
+          latest.current.announce(texts.textEditor.refused);
+        },
+      }),
+  );
 
   // An undo, or a change from elsewhere. Before anything else can be typed.
   useLayoutEffect(() => {
@@ -368,29 +380,23 @@ export default function TextEditor({
       `${shiftOf(ruler, styleOf(role, 'heading', theme, body).style)}px`,
     );
   }, [role, theme, body]);
+  // After each rendering: the browser closes it when React moves the block among the others.
+  useLayoutEffect(() => {
+    if (!tools.current?.matches(':popover-open')) tools.current?.showPopover();
+  });
   useLayoutEffect(() => {
     const before = document.activeElement;
     const region = tools.current?.parentElement;
-    tools.current?.showPopover();
+    editor.mount(host.current as HTMLDivElement);
+    // `autofocus` comes a task later: the keys typed meanwhile would be lost.
+    editor.view.focus();
     return () => {
       // Not when the person already went elsewhere.
       const here = document.activeElement;
       if (before instanceof HTMLElement && (here === document.body || region?.contains(here))) before.focus();
+      editor.unmount();
     };
-  }, []);
-
-  const active = useEditorState({
-    editor,
-    selector: ({ editor }) => ({
-      bold: editor.isActive('bold'),
-      italic: editor.isActive('italic'),
-      superscript: editor.isActive('superscript'),
-      subscript: editor.isActive('subscript'),
-      heading: editor.isActive('heading'),
-      bullet: editor.isActive('bulletList'),
-      align: ALIGNMENTS.find((align) => editor.isActive({ textAlign: align })),
-    }),
-  });
+  }, [editor]);
 
   const keydown = (event: KeyboardEvent) => {
     const { key, ctrlKey, metaKey, altKey, shiftKey } = event;
@@ -438,33 +444,55 @@ export default function TextEditor({
       {/* Above everything: a page cuts what goes out of it, and is scaled. */}
       <div ref={tools} popover="manual" className={styles.tools}>
         <Toolbar label={labels.tools}>
-          {button(labels.bold, active.bold, () => editor.commands.toggleBold(), <b>G</b>, 'B')}
-          {button(labels.italic, active.italic, () => editor.commands.toggleItalic(), <i>I</i>, 'I')}
+          {button(labels.bold, editor.isActive('bold'), () => editor.commands.toggleBold(), <b>G</b>, 'B')}
+          {button(
+            labels.italic,
+            editor.isActive('italic'),
+            () => editor.commands.toggleItalic(),
+            <i>I</i>,
+            'I',
+          )}
           {button(
             labels.superscript,
-            active.superscript,
+            editor.isActive('superscript'),
             () => editor.commands.toggleSuperscript(),
-            'x²',
+            <Icon path={SUPERSCRIPT} />,
             '.',
           )}
-          {button(labels.subscript, active.subscript, () => editor.commands.toggleSubscript(), 'x₂', ',')}
+          {button(
+            labels.subscript,
+            editor.isActive('subscript'),
+            () => editor.commands.toggleSubscript(),
+            <Icon path={SUBSCRIPT} />,
+            ',',
+          )}
           {/* Elsewhere, a heading looks like the rest. */}
           {role === 'body' &&
-            button(labels.heading, active.heading, () => toggleKind(editor, 'heading'), labels.heading)}
-          {button(labels.bullets, active.bullet, () => toggleKind(editor, 'bullet'), labels.bullets)}
+            button(
+              labels.heading,
+              editor.isActive('heading'),
+              () => toggleKind(editor, 'heading'),
+              labels.heading,
+            )}
+          {button(
+            labels.bullets,
+            editor.isActive('bulletList'),
+            () => toggleKind(editor, 'bullet'),
+            labels.bullets,
+          )}
           {ALIGNMENTS.map((align) => (
             <span key={align} className={styles.item}>
               {button(
                 labels.align[align],
-                active.align === align,
+                editor.isActive({ textAlign: align }),
                 () => editor.commands.setTextAlign(align),
-                <AlignIcon align={align} />,
+                <Icon path={alignPath(align)} />,
               )}
             </span>
           ))}
         </Toolbar>
       </div>
-      <EditorContent editor={editor} className={`${frozen.type} ${styles.text}`} style={look} />
+      <div ref={host} className={`${frozen.type} ${styles.text}`} style={look} />
     </section>
   );
 }

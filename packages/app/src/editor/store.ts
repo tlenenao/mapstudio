@@ -12,12 +12,20 @@ import {
 } from '@mapstudio/core';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 
-export type EditorState = { history: History; selection: readonly string[]; readOnly: boolean };
+export type EditorState = {
+  history: History;
+  selection: readonly string[];
+  // The selected block whose text is being typed.
+  editing: string | null;
+  readOnly: boolean;
+};
 export type EditorActions = {
   change(label: string, recipe: (draft: Definition) => void, mergeKey?: string): void;
   undo(): void;
   redo(): void;
   select(ids: readonly string[]): void;
+  // Null: ends the typing. Of a block that is not selected, or read only, does the same.
+  edit(id: string | null): void;
   setReadOnly(value: boolean): void;
 };
 export type EditorDeps = {
@@ -35,15 +43,20 @@ export function createEditorStore(definition: Definition, deps: EditorDeps): Edi
       const known = new Set(pageOf(history.definition).blocks.map(({ id }) => id));
       return ids.every((id) => known.has(id)) ? ids : ids.filter((id) => known.has(id));
     };
+    const withSelection = (selection: readonly string[]) => {
+      const { editing } = get();
+      return { selection, editing: editing !== null && selection.includes(editing) ? editing : null };
+    };
     const info = () => ({ id: deps.newId(), at: deps.now(), author: deps.author });
     const apply = ({ history, emitted }: Step) => {
       if (!emitted) return;
-      set({ history, selection: existing(history, get().selection) });
+      set({ history, ...withSelection(existing(history, get().selection)) });
       deps.onChange(emitted);
     };
     return {
       history: createHistory(definition),
       selection: [],
+      editing: null,
       readOnly: false,
       change(label, recipe, mergeKey) {
         if (get().readOnly) return;
@@ -59,9 +72,13 @@ export function createEditorStore(definition: Definition, deps: EditorDeps): Edi
         const { history, selection } = get();
         const next = existing(history, ids);
         if (next.length !== selection.length || next.some((id, at) => id !== selection[at]))
-          set({ selection: next });
+          set(withSelection(next));
       },
-      setReadOnly: (readOnly) => set({ readOnly }),
+      edit(id) {
+        const { selection, readOnly } = get();
+        set({ editing: id !== null && !readOnly && selection.includes(id) ? id : null });
+      },
+      setReadOnly: (readOnly) => set({ readOnly, ...(readOnly && { editing: null }) }),
     };
   });
 }

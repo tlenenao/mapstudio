@@ -310,6 +310,44 @@ test('pastes only the text, its bold, its italic and its positions', async ({ pa
   await expect(box(page).locator('a, img, u, code, h1, script')).toHaveCount(0);
 });
 
+const copy = async (page: Page, data: Record<string, string>) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate((entries) => navigator.clipboard.write([new ClipboardItem(entries)]), data);
+};
+test('Ctrl+Shift+V pastes the words without their look', async ({ page }) => {
+  await start(page, [one('')]);
+  await copy(page, { 'text/plain': 'un deux', 'text/html': '<b>un</b> <i>deux</i>' });
+  await open(page);
+  await page.keyboard.press('Control+v');
+  expect((await textOf(page))[0]?.runs).toEqual([
+    { text: 'un', bold: true },
+    { text: ' ' },
+    { text: 'deux', italic: true },
+  ]);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+Shift+v');
+  expect(await textOf(page)).toEqual([one('un deux')]);
+});
+
+test('a paste during a composition loses neither what is composed nor what is pasted', async ({ page }) => {
+  await start(page, [one('un ')]);
+  await copy(page, { 'text/plain': 'collé', 'text/html': '<u>collé</u>' });
+  await open(page);
+  const session = await page.context().newCDPSession(page);
+  const compose = (text: string) =>
+    session.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  await compose('ka');
+  await expect(box(page)).toHaveText('un ka');
+  await page.keyboard.press('Control+v');
+  await expect(box(page)).toHaveText('un kacollé');
+  await page.keyboard.type(' fin');
+  await expect(box(page)).toHaveText('un kacollé fin');
+  expect(await textOf(page)).toEqual([one('un kacollé fin')]);
+  await compose('ni');
+  await session.send('Input.insertText', { text: 'né' });
+  expect(await textOf(page)).toEqual([one('un kacollé finné')]);
+});
+
 test('pastes a text without what a definition refuses', async ({ page }) => {
   await start(page, [one('')]);
   await open(page);
@@ -532,7 +570,6 @@ test('comes with its own file, and the editor stays within its budget', async ({
   const before = scripts.length;
   await open(page);
   expect(scripts.slice(before).some((path) => path.includes('TextEditor'))).toBe(true);
-  // Until the editor screen imports it, the application itself does not have it.
   const answer = execFileSync(process.execPath, ['scripts/weights.mjs', 'packages/app/dist-test'], {
     encoding: 'utf8',
   });

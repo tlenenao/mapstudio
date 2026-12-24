@@ -1,5 +1,6 @@
 .region {
   anchor-name: --ms-text-editor;
+  height: 100%;
 }
 .tools {
   position: fixed;
@@ -47,7 +48,11 @@
 
 /* With the classes of frozen-text.module.css, the same lines, sizes and gaps as `freeze` gives. */
 .text {
+  height: 100%;
+
   & [role="textbox"] {
+    /* A click anywhere in the frame reaches the text. */
+    min-height: 100%;
     outline: 2px solid var(--ms-color-focus);
     outline-offset: 2px;
     white-space: pre-wrap;

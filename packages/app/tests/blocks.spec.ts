@@ -101,6 +101,47 @@ test('the sources come with the first figure, once, and can be added again', asy
   await expect(warnings(page)).toHaveText('');
   await expect(settings(page)).toBeFocused();
 });
+test('a text is written on the page, saved, and read again', async ({ page, service }) => {
+  await open(page);
+  await button(page, 'Titre').click();
+  const text = page.getByRole('textbox', { name: 'Texte', exact: true });
+  await expect(text).toBeFocused();
+  await page.keyboard.type('Bilan : 12 %');
+  await expect
+    .poll(() => JSON.stringify(service.find(ID).definition.pages[0]?.blocks))
+    .toContain('"runs":[{"text":"Bilan : 12 %"}]');
+  // Without leaving the text.
+  await page.reload();
+  await expect(sheet(page).getByRole('heading', { level: 1 }).locator('[data-line]')).toHaveText(
+    /^Bilan\s:\s12\s%$/,
+  );
+  await expect(text).toHaveCount(0);
+});
+test('the last letters typed are found again when the page is left at once', async ({ page }) => {
+  await open(page);
+  await button(page, 'Titre').click();
+  await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toBeFocused();
+  // The browser asks while a letter is written nowhere: this person stays, then leaves again. Never a silent loss.
+  page.on('dialog', (question) => question.dismiss());
+  await page.keyboard.type('Bilan de fin');
+  await expect(() => page.reload({ timeout: 2000 })).toPass({ timeout: 15_000 });
+  await expect(sheet(page).getByRole('heading', { level: 1 }).locator('[data-line]')).toHaveText(
+    'Bilan de fin',
+  );
+});
+test('without an indicator, only texts can be inserted', async ({ page, portal }) => {
+  portal.indicators = [];
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  await expect(settings(page)).toContainText(
+    'Aucun indicateur n’est configuré : seuls des textes peuvent être insérés.',
+  );
+  await expect(settings(page).getByRole('toolbar').getByRole('button')).toHaveText([
+    'Titre',
+    'Sous-titre',
+    'Texte',
+  ]);
+});
 test('two blocks that ask the same thing send one request', async ({ page, portal }) => {
   await open(page);
   await insert(page, 'Chiffre clé');
