@@ -86,6 +86,19 @@ test('a map whose file is not there would leave an empty frame, without a word',
   // Said once, with the better reason.
   expect(stopped(drawnMap(null, null), [{ block: 'map', kind: 'error', detail: 'Refusé' }])).toEqual(OUTPUTS);
 });
+test('a block between two maps only stops the files where the maps are laid over the page', () => {
+  const found = problem('map-overlap');
+  for (const output of OUTPUTS) {
+    const blocking = ['svg', 'pdf-accessible'].includes(output) ? [] : [found];
+    expect(preflight(compositionOf([found]), output)).toEqual({ blocking, warnings: [] });
+  }
+  // The other files still tell what else is wrong with it.
+  const image: Block = { id: 'one', type: 'image', mode, placement, alt: 'Photo', asset: 'photo' };
+  const drawn = [computed('one', { kind: 'shape', shape: 'rectangle', fill: '#eeeeee' })];
+  expect(preflight(compositionOf([found], { blocks: [image], drawn }), 'svg').blocking).toEqual([
+    problem('not-drawn'),
+  ]);
+});
 test('a map that has no place is only told as such', () => {
   const unplaced: BlockProblem = { block: 'map', kind: 'unplaced', detail: '' };
   expect(preflight(compositionOf([unplaced], { blocks: [map] }), 'pdf').blocking).toEqual([unplaced]);

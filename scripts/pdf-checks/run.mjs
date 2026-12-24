@@ -9,8 +9,9 @@ import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { chromium } from '@playwright/test';
 import { FORMATS, newDefinition } from '../../packages/core/src/index.ts';
-import { coloursOf, compare, drawPdf, readPdf } from './fidelity.mjs';
+import { coloursOf, compare, drawPdf, mapColoursOf, operatorsOf, readPdf } from './fidelity.mjs';
 import { readReferences } from './fixtures.mjs';
+import { crossesOf, gapsOf, heavyMap, isMap, withMaps } from './overlay.mjs';
 
 const MB = 1024 * 1024;
 const folder = resolve(process.argv[2] ?? 'pdf-checks');
@@ -62,8 +63,9 @@ async function post(who, path, body) {
   return { file, seconds: (performance.now() - start) / 1000 };
 }
 // One export at a time for each person: two at once are those of two people.
+// The third one is for the durations: 30 exports a day are for one person.
 const ids = {};
-for (const who of ['first', 'second']) {
+for (const who of ['first', 'second', 'third']) {
   const definition = JSON.stringify({ definition: newDefinition('page-1'), layout: null });
   ids[who] = JSON.parse((await post(who, '/definitions', definition)).file).id;
 }
@@ -92,7 +94,7 @@ const pixelsOf = (file, questions) =>
   );
 
 try {
-  const references = await readReferences(browser, 21068);
+  const { heavy, ...references } = await readReferences(browser, 21068);
   const names = Object.keys(references);
   const files = {};
   for (const name of names) {
@@ -132,7 +134,13 @@ try {
         families.every((family) => /^Source(Sans3|Serif4)/.test(family.replaceAll(' ', ''))),
         families.join(', '),
       );
-      return [...new Set(families)].join(', ');
+      // Those of the maps come with them.
+      const maps = document.pages[0].blocks.filter(isMap);
+      assert.deepEqual(
+        pdf.labels,
+        maps.map(() => 'Helvetica'),
+      );
+      return [...new Set(families), `${maps.length} maps`].join(', ');
     });
     await check(`${name}: author, date and revision in the three files`, 'as in the document', () => {
       const { author, date, revision } = document.metadata;
@@ -175,27 +183,84 @@ try {
   });
 
   const DPI = 300;
-  for (const [label, picture] of [
-    ['PNG', async () => files.a4.png],
-    ['PDF', () => drawPdf(files.a4.pdf, DPI)],
-  ])
-    await check(`a4: colours in the ${label}`, 'the bar, the turned shape, the map, the rule', async () => {
-      const points = coloursOf(references.a4);
-      const questions = points.map(({ x, y }) => [
-        ...[x, y].map((value) => Math.floor((value * DPI) / 25.4)),
-        ...[1, 1],
-      ]);
-      const { answers } = await pixelsOf(await picture(), questions);
-      const wrong = points.flatMap(({ name, colour }, i) => {
-        const wanted = [1, 3, 5].map((at) => Number.parseInt(colour.slice(at, at + 2), 16));
-        const found = answers[i].slice(0, 3);
-        return found.every((value, channel) => Math.abs(value - wanted[channel]) <= 2)
-          ? []
-          : [`${name}: ${found} instead of ${wanted}`];
-      });
-      assert.deepEqual(wrong, []);
-      return `${points.length} points`;
+  const channelsOf = (colour) => [1, 3, 5].map((at) => Number.parseInt(colour.slice(at, at + 2), 16));
+  /** The points that do not have their colour. */
+  async function wrongColours(points, picture) {
+    const questions = points.map(({ x, y, width = 0, height = 0 }) => [
+      ...[x, y].map((value) => Math.floor((value * DPI) / 25.4)),
+      ...[width, height].map((value) => Math.max(1, Math.round((value * DPI) / 25.4))),
+    ]);
+    const { answers } = await pixelsOf(picture, questions);
+    return points.flatMap(({ name, colour, forbidden }, i) => {
+      const has = (wanted) =>
+        answers[i].some(
+          (_, at, bytes) =>
+            at % 4 === 0 &&
+            channelsOf(wanted).every((value, channel) => Math.abs(bytes[at + channel] - value) <= 2),
+        );
+      if (has(colour) && !(forbidden && has(forbidden))) return [];
+      return [`${name}: from ${answers[i].slice(0, 3)} instead of ${channelsOf(colour)}`];
     });
+  }
+  for (const [name, points, what] of [
+    ['a4', coloursOf(references.a4), 'the bar, the curve, the ring, the figure, the shapes, the map'],
+    ['maps', mapColoursOf(references.maps), 'the maps, what is under and over them'],
+  ])
+    for (const [label, picture] of [
+      ['PNG', async () => files[name].png],
+      ['PDF', () => drawPdf(files[name].pdf, DPI)],
+    ])
+      await check(`${name}: colours in the ${label}`, what, async () => {
+        assert.deepEqual(await wrongColours(points, await picture()), []);
+        return `${points.length} points`;
+      });
+  await check('the check of the colours sees a fault', 'every point, with another colour', async () => {
+    let count = 0;
+    for (const [name, points] of [
+      ['a4', coloursOf(references.a4)],
+      ['maps', mapColoursOf(references.maps)],
+    ]) {
+      const others = points.map((point) => ({ ...point, colour: '#123456' }));
+      assert.equal((await wrongColours(others, files[name].png)).length, points.length);
+      count += points.length;
+    }
+    return `${count} refused`;
+  });
+
+  await check('maps: distance of the crosses, at 1200 dpi by Ghostscript', '0.1 mm', async () => {
+    const dpi = 1200;
+    // Without smoothing. In a file: Ghostscript goes back and forth in a PDF.
+    const command = `cat > /tmp/maps.pdf && gs -q -dSAFER -dBATCH -dNOPAUSE -sDEVICE=png16m -r${dpi} \
+      -sOutputFile=- /tmp/maps.pdf; rm /tmp/maps.pdf`;
+    const container = compose('ps', '--quiet', 'render');
+    const picture = execFileSync('docker', ['exec', '-i', container, 'sh', '-c', command], {
+      input: files.maps.pdf,
+      maxBuffer: 256 * MB,
+    });
+    const crosses = crossesOf(references.maps).filter(({ forbidden }) => !forbidden);
+    const pixels = (questions) => pixelsOf(picture, questions);
+    const worst = Math.max(...(await gapsOf(crosses, dpi, pixels)));
+    assert.ok(worst <= 0.1, `${worst} mm`);
+    // The measure sees a shift of 0.2 mm.
+    const moved = crosses.map((cross) => ({ ...cross, x: cross.x + 0.2 }));
+    const least = Math.min(...(await gapsOf(moved, dpi, pixels)));
+    assert.ok(least > 0.1, `${least} mm for a shift of 0.2 mm`);
+    return `${worst.toFixed(3)} mm at most for ${crosses.length} crosses; ${least.toFixed(3)} seen for 0.2`;
+  });
+  await check('maps: the operators of each map', 'all there, in their order, and no picture', async () => {
+    const page = await operatorsOf(files.maps.pdf);
+    const counts = [];
+    for (const { id, base64 } of references.maps.files) {
+      const map = await operatorsOf(Buffer.from(base64, 'base64'));
+      assert.ok(map.length > 10 && page.join('\n').includes(map.join('\n')), `${id} is not whole`);
+      counts.push(map.length);
+    }
+    assert.deepEqual(
+      page.filter((operator) => /^paint(?!FormXObject)/.test(operator)),
+      [],
+    );
+    return `${counts.join(' and ')} of ${page.length}`;
+  });
 
   await check('square: size and edges of the PNG', '2160 x 2160, only the background', async () => {
     const last = 2159;
@@ -242,10 +307,11 @@ try {
   for (const [name, limit] of [
     ['a4', 15],
     ['a3', 60],
+    ['maps', 15],
   ])
     await check(`${name}: duration of a PDF, median of 5`, `${limit} s`, async () => {
       const durations = [];
-      for (let i = 0; i < 5; i++) durations.push((await exportOf(references[name], 'pdf')).seconds);
+      for (let i = 0; i < 5; i++) durations.push((await exportOf(references[name], 'pdf', 'third')).seconds);
       const median = durations.sort((a, b) => a - b)[2];
       assert.ok(median < limit, `${median} s`);
       return `${median.toFixed(2)} s`;
@@ -294,6 +360,23 @@ try {
     assert.ok(peak < 300, `${Math.round(peak)} MB`);
     return `${Math.round(peak)} MB, renderer ${Math.round(peakOf('render'))} MB, ${sizes.join(' and ')} MB received`;
   });
+
+  // Two maps in an A3 page: files that fill the 40 MB of a body, then small ones that unpack to 120 MB each.
+  for (const [label, points, noise] of [
+    ['40 MB of maps', 5e6, true],
+    ['maps that unpack to 240 MB', 40e6, false],
+  ])
+    for (const output of ['pdf', 'png'])
+      await check(`memory, two A3 ${output} with ${label} at once`, '300 and 1536 MB, 60 s', async () => {
+        const document = await withMaps(heavy, ({ rect }) => heavyMap(rect, points, noise));
+        const answers = await twoAtOnce(document, output);
+        const [server, render] = ['server', 'render'].map((service) => Math.round(peakOf(service)));
+        const seconds = Math.max(...answers.map((answer) => answer.seconds));
+        const sizes = answers.map(({ file }) => Math.round(file.length / MB));
+        const figures = `service ${server} MB, renderer ${render} MB, ${seconds.toFixed(1)} s, files of ${sizes[0]} MB`;
+        assert.ok(server < 300 && render < 1536 && seconds < 60, figures);
+        return figures;
+      });
 
   await check('inventory of the licences in both images', 'the same, with Ghostscript', () => {
     const [server, render] = ['server', 'render'].map((service) =>

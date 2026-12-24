@@ -816,6 +816,7 @@ test('says which map is refused, from its own thread too', async () => {
   await expect(overlay(input, NEVER)).rejects.toMatchObject({
     message: 'Map main: damaged',
     statusCode: 422,
+    block: 'main',
   });
 });
 test('gives the same result from its own thread, which leaves the input as it was', async () => {
