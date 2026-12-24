@@ -49,9 +49,9 @@ describeWithDatabase('several requests at once', () => {
     for (const _ of range(10)) {
       const url = await open(amber);
       const change = retitle('A', 1);
-      const answers = await Promise.all(range(5).map(() => amber('PATCH', url, change)));
+      const answers = await Promise.all(range(4).map(() => amber('PATCH', url, change)));
       expect(answers.map(({ status, body }) => [status, body])).toEqual(
-        range(5).map(() => [200, { revision: 2 }]),
+        range(4).map(() => [200, { revision: 2 }]),
       );
       await expectNoHole(url, 2);
     }
@@ -149,7 +149,7 @@ describeWithDatabase('several requests at once', () => {
     const held = await Promise.all(range(10).map(() => pool.connect()));
     try {
       const start = performance.now();
-      const answers = await Promise.all(range(10).map(() => amber('PATCH', url, retitle('A', 1))));
+      const answers = await Promise.all(range(4).map(() => amber('PATCH', url, retitle('A', 1))));
       expect(answers.every(({ status, body }) => status === 503 && body.error === 'unavailable')).toBe(true);
       expect(performance.now() - start).toBeLessThan(3000);
     } finally {

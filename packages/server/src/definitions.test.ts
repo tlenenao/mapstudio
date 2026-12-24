@@ -332,17 +332,22 @@ describeWithDatabase('definitions', () => {
     const url = await open(amber);
     const version = await amber('POST', `${url}/versions`, { name: 'V' });
     expect(await amber('DELETE', url)).toMatchObject({ status: 204, body: null });
+    // In two parts: one person writes 4 times at once at most.
     const answers = await Promise.all([
       amber('GET', url),
       amber('DELETE', url),
       amber('PATCH', url, retitle('Deux', 1)),
       amber('GET', `${url}/versions`),
       amber('GET', `${url}/versions/${version.body.id}`),
-      amber('POST', `${url}/versions`, { name: 'V' }),
-      amber('POST', `${url}/versions/${version.body.id}/restore`),
-      amber('PUT', `${url}/lock`, { takeOver: true }),
-      amber('DELETE', `${url}/lock`),
     ]);
+    answers.push(
+      ...(await Promise.all([
+        amber('POST', `${url}/versions`, { name: 'V' }),
+        amber('POST', `${url}/versions/${version.body.id}/restore`),
+        amber('PUT', `${url}/lock`, { takeOver: true }),
+        amber('DELETE', `${url}/lock`),
+      ])),
+    );
     expect(answers.map(({ status }) => status)).toEqual(answers.map(() => 404));
     const id = url.split('/').at(-1);
     expect((await amber('GET', '/api/definitions?limit=100')).body.items).not.toContainEqual(

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { connect } from 'node:net';
+import { connect, createServer, type Socket } from 'node:net';
 import { afterAll, afterEach, expect, test, vi } from 'vitest';
 import { openDatabase } from './database.ts';
 import { INVALID_TOKEN, json, startService } from './testing/service.ts';
@@ -167,7 +167,7 @@ test('300 requests a minute for each person', async () => {
   expect(await ask('amber')).toBe(200);
 });
 const startServiceForLimits = () => startService(database);
-test('10 writes at once for each person: their bodies share the memory of the service', async () => {
+test('4 writes at once for each person: their bodies share the memory of the service', async () => {
   const own = startService(database);
   await own.app.listen({ host: '127.0.0.1', port: 0 });
   const { port } = own.app.server.address() as AddressInfo;
@@ -185,10 +185,14 @@ test('10 writes at once for each person: their bodies share the memory of the se
     const status = new Promise((done) => sent.on('response', (r) => done(r.resume().statusCode)));
     return { sent, status };
   };
-  const pending = Array.from({ length: 10 }, () => start('amber'));
-  await vi.waitFor(() => expect(own.log().match(/incoming request/g)).toHaveLength(10));
+  const sent = Array.from({ length: 10 }, () => start('amber'));
+  const answers: unknown[] = [];
+  for (const { status } of sent) status.then((code) => answers.push(code));
+  await vi.waitFor(() => expect(answers.length).toBeGreaterThanOrEqual(6));
   const refused = start('amber');
   expect(await refused.status).toBe(429);
+  // Exactly 4 are being read: the others have their answer.
+  expect(answers).toEqual(Array.from({ length: 6 }, () => 429));
   for (const method of ['PATCH', 'PUT', 'DELETE']) {
     const { sent, status } = start('amber', method);
     expect([method, await status]).toEqual([method, 429]);
@@ -201,7 +205,7 @@ test('10 writes at once for each person: their bodies share the memory of the se
   jade.sent.end('123456789');
   expect(await jade.status).toBe(400);
   // Left in the middle or answered, a write gives its place back.
-  for (const { sent } of [...pending, refused]) sent.destroy();
+  for (const write of [...sent, refused]) write.sent.destroy();
   const status = async () => {
     const next = start('amber');
     next.sent.end('123456789');
@@ -231,7 +235,7 @@ test('30 MB of bodies at once for everyone, and no more', async () => {
   const { port } = own.app.server.address() as AddressInfo;
   let person = 0;
   const MB = 1024 * 1024;
-  // Another person each time. Without a length, the body counts for 2 MB.
+  // Another person each time. In pieces, without a length, the body counts for 2 MB.
   const start = (length: number | null) => {
     const headers = {
       'x-esri-authorization': `Bearer token-p${person++}`,
@@ -269,6 +273,46 @@ test('30 MB of bodies at once for everyone, and no more', async () => {
   last.sent.end('123456789');
   expect(await last.status).toBe(400);
   for (const { sent } of again) sent.destroy();
+  await own.app.close();
+});
+test('writes without a body take none of the 30 MB', async () => {
+  // A database that never answers: every write waits for it.
+  const sockets: Socket[] = [];
+  const silent = createServer((socket) => sockets.push(socket.on('error', () => {}))).listen(0, '127.0.0.1');
+  await new Promise((ready) => silent.once('listening', ready));
+  const { port } = silent.address() as AddressInfo;
+  const slow = openDatabase(`postgres://127.0.0.1:${port}/x`);
+  const own = startService(slow.database);
+  const waiting = Array.from({ length: 20 }, (_, i) =>
+    own.as(`p${i}`)('DELETE', `/api/definitions/${randomUUID()}`),
+  );
+  await vi.waitFor(() => expect(own.portal.calls).toHaveLength(20));
+  expect((await own.as('jade')('POST', '/api/definitions', {})).status).toBe(400);
+  for (const { status } of await Promise.all(waiting)) expect(status).toBe(503);
+  for (const socket of sockets) socket.destroy();
+  silent.close();
+  await own.app.close();
+  await slow.database.destroy();
+});
+test('nothing is written in the middle of an answer', async () => {
+  const own = startService(database);
+  own.app.get('/half', (_, reply) => {
+    reply.hijack();
+    reply.raw.write('half');
+  });
+  await own.app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = own.app.server.address() as AddressInfo;
+  const got = await new Promise<string>((done) => {
+    let text = '';
+    const socket = connect(port, '127.0.0.1', () => socket.write('GET /half HTTP/1.1\r\nhost: x\r\n\r\n'));
+    socket.on('error', () => {}).on('close', () => done(text));
+    socket.on('data', (data) => {
+      text += data;
+      if (text.endsWith('half\r\n')) socket.write('malformed\r\n\r\n');
+    });
+  });
+  expect(got.match(/HTTP\/1\.1/g)).toHaveLength(1);
+  expect(got.endsWith('half\r\n')).toBe(true);
   await own.app.close();
 });
 test('a request too slow or malformed gets the same answer as the others', async () => {

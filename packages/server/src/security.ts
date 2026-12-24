@@ -1,4 +1,4 @@
-import { STATUS_CODES } from 'node:http';
+import { type ServerResponse, STATUS_CODES } from 'node:http';
 import type { Socket } from 'node:net';
 import { securityHeaders } from '@mapstudio/core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -18,7 +18,7 @@ declare module 'fastify' {
 
 const TOKEN_HEADER = 'x-esri-authorization';
 const REQUESTS_PER_MINUTE = 300;
-const WRITES_AT_ONCE = 10;
+const WRITES_AT_ONCE = 4;
 const BYTES_AT_ONCE = 30 * 1024 * 1024;
 
 // In place of those of Fastify, which log the query, and the message and the bytes of an error.
@@ -55,7 +55,10 @@ function createLimit(now: () => Date) {
   };
 }
 
-/** 100 bodies of 2 MB of one person, or 30 of several, stop a service of 300 MB, for everyone. */
+/**
+ * 30 bodies of 2 MB at once stop a service of 300 MB, for everyone. So do 10 of 0.3 MB from one person, wave after
+ * wave: 98,000 empty objects take far more memory once read.
+ */
 function createWriteLimit() {
   const writes = new Map<string, number>();
   let bytes = 0;
@@ -66,7 +69,8 @@ function createWriteLimit() {
     if (count >= WRITES_AT_ONCE) throw new ApiFailure('quota');
     // No more than what is read: a body too large is refused for good, with 413, not for now.
     const limit = request.routeOptions.bodyLimit ?? BYTES_AT_ONCE;
-    const size = Math.min(Number(request.headers['content-length'] ?? limit), limit);
+    const { 'transfer-encoding': inPieces, 'content-length': length = 0 } = request.headers;
+    const size = inPieces ? limit : Math.min(Number(length), limit);
     if (bytes + size > BYTES_AT_ONCE) throw new ApiFailure('unavailable', { reason: 'BUSY' });
     bytes += size;
     writes.set(username, count + 1);
@@ -99,7 +103,9 @@ export function createSecurity(config: Config) {
   }
   /** For what Node refuses before any route: a request too slow, or that it cannot read. */
   function answerClientError(error: NodeJS.ErrnoException, socket: Socket): void {
-    if (error.code !== 'ECONNRESET' && socket.writable) {
+    // As Node does: these bytes would end up in the middle of an answer that has started.
+    const { _httpMessage: answer } = socket as Socket & { _httpMessage?: ServerResponse };
+    if (error.code !== 'ECONNRESET' && socket.writable && !answer?.headersSent) {
       const [status, code] =
         error.code === 'ERR_HTTP_REQUEST_TIMEOUT' ? [408, 'unavailable'] : [400, 'invalid'];
       const body = JSON.stringify({ error: code });
