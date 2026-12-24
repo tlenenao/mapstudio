@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { catalogueContentSchemas, publishRequestSchema, SKINS } from '../index.ts';
+import { apiErrorSchema, catalogueContentSchemas, publishRequestSchema, SKINS } from '../index.ts';
 import { subjectSchema, zoningSchema } from './catalogue.ts';
 import { indicatorSchema } from './indicator.ts';
 
@@ -100,4 +100,9 @@ test('a publication names its base, and the path of what is wrong', () => {
     expect(schema.safeParse({ base, content }).success).toBe(false);
   const wrong = schema.safeParse({ base: null, content: { ...content, name: '' } });
   expect(wrong.error?.issues[0]?.path).toEqual(['content', 'name']);
+});
+test('a refusal says where, or that the right is missing', () => {
+  const refused = { error: 'invalid', path: '/content/name' };
+  expect(apiErrorSchema.parse(refused)).toEqual(refused);
+  expect(apiErrorSchema.parse({ error: 'forbidden' })).toEqual({ error: 'forbidden' });
 });
