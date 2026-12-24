@@ -34,7 +34,22 @@ test('writes the inventory of allowed licences', () => {
     /^a-font 5\.3\.2 OFL-1\.1\ncldr-core 49\.1\.0 Unicode-3\.0\nhyph-fr 2\.13 MIT\nkind 1\.0\.0, 2\.0\.0 MIT\n/,
   );
 });
-for (const license of ['AGPL-3.0-only', 'Unknown', '(MIT AND GPL-3.0-only)', 'constructor']) {
+test('accepts several licences together when each one is allowed', () => {
+  const { status, stdout } = check({ '(MIT AND Zlib)': [mit] });
+  assert.equal(status, 0);
+  assert.match(stdout, /^kind 1\.0\.0, 2\.0\.0 \(MIT AND Zlib\)$/m);
+});
+for (const license of [
+  'AGPL-3.0-only',
+  'Unknown',
+  'constructor',
+  '(MIT AND GPL-3.0-only)',
+  '(GPL-3.0-only AND MIT)',
+  '(MIT AND Zlib AND GPL-3.0-only)',
+  '(MIT AND (Zlib OR GPL-3.0-only))',
+  '(MIT OR GPL-3.0-only)',
+  '(MIT AND )',
+]) {
   test(`refuses ${license}`, () => {
     const { status, stderr } = check({ MIT: [mit], [license]: [{ name: 'strict', versions: ['3.0.0'] }] });
     assert.equal(status, 1);
