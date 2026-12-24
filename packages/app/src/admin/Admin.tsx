@@ -49,6 +49,7 @@ export const TABS: readonly {
   { kind: 'indicator', right: 'indicators', Form: IndicatorPanel },
 ];
 
+const UNTOUCHED = { aside: [], isTyped: false, isDirty: false, unsure: null };
 const HOME = '/';
 const PANEL = 'admin-panel';
 const tabId = (kind: string) => `admin-tab-${kind}`;
@@ -94,6 +95,7 @@ function Manager({
   const [api] = useState(() => createCatalogue(createRequest({ auth, fetch, tab: crypto.randomUUID() })));
   const [edited, setEdited] = useState(restored);
   const [isRestored, setIsRestored] = useState(restored !== null);
+  const [isSending, setIsSending] = useState(false);
   const [rank, setRank] = useState(() =>
     Math.max(
       0,
@@ -113,12 +115,18 @@ function Manager({
     setEdited(next);
   };
   const close = (told: Message | null) => {
+    // Only what this tab wrote or read: nothing, if the form was not touched.
     if (edited) keeper.forget(edited.key);
     setEdited(null);
     setMessage(told);
     setIsBack(true);
   };
-  const leave = (go: () => void) => (edited?.isDirty ? setLeaving({ go }) : go());
+  const leave = (go: () => void) => {
+    // What is on its way would be published anyway.
+    if (isSending) return;
+    if (edited?.isDirty) setLeaving({ go });
+    else go();
+  };
   const choose = (next: number) => {
     if (next === rank) return;
     leave(() => {
@@ -153,11 +161,11 @@ function Manager({
     if (kept) return open(kept, true);
     // One that the service cannot read: everything is to be written again, under the same identifier.
     const draft = (content as Draft | null) ?? { id };
-    open({ key, kind, base: { id, version }, draft, aside: null, isDirty: false });
+    open({ key, kind, base: { id, version }, draft, ...UNTOUCHED });
   };
   const create = () => {
     const key = `${current.kind}:new:${crypto.randomUUID()}`;
-    open({ key, kind: current.kind, base: null, draft: {}, aside: null, isDirty: false });
+    open({ key, kind: current.kind, base: null, draft: {}, ...UNTOUCHED });
   };
   const { Form } = current;
   return (
@@ -165,11 +173,12 @@ function Manager({
       <header className={styles.actions}>
         <Link
           href={HOME}
+          aria-disabled={isSending}
           onClick={(event) => {
-            if (!edited?.isDirty) return;
+            if (!edited?.isDirty && !isSending) return;
             event.preventDefault();
             leave(() => {
-              keeper.forget(edited.key);
+              if (edited) keeper.forget(edited.key);
               navigate(HOME);
             });
           }}
@@ -190,6 +199,7 @@ function Manager({
               id={tabId(tab.kind)}
               aria-selected={tab.kind === current.kind}
               aria-controls={PANEL}
+              aria-disabled={isSending && tab.kind !== current.kind}
               tabIndex={tab.kind === current.kind ? 0 : -1}
               onClick={() => choose(i)}
               onKeyDown={move}
@@ -209,6 +219,8 @@ function Manager({
                 keeper.keep(next);
                 setEdited(next);
               }}
+              isSending={isSending}
+              onSending={setIsSending}
               onPublished={close}
               onClose={() => leave(() => close(null))}
             />

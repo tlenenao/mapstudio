@@ -2,7 +2,7 @@ import type { CatalogueKind } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { keepFocus } from '../focus.ts';
-import { codeOf } from '../persistence/api.ts';
+import { ApiFailure } from '../persistence/api.ts';
 import { momentOf, useNow } from '../save/moment.ts';
 import { texts } from '../texts/admin.ts';
 import { texts as common } from '../texts.ts';
@@ -69,7 +69,10 @@ export function EntryList({
       const text = (retired ? say.wasRetired : say.wasRestored)(nameOf(entry));
       tell({ text, tone: 'info', action: reloading });
     } catch (error) {
-      const text = codeOf(error) === 'conflict' ? say.changed : problemOf(error, say.notRetired);
+      const isLate = error instanceof ApiFailure && error.code === 'conflict';
+      const text = isLate
+        ? say.changed(error.revision ?? entry.version + 1)
+        : problemOf(error, say.notRetired);
       tell({ text, tone: 'error' });
     }
     await read();
@@ -91,6 +94,7 @@ export function EntryList({
         </Button>
         {isUnread && <Button onPress={again}>{texts.retry}</Button>}
       </div>
+      {kind === 'indicator' && <p>{texts.losesFigures}</p>}
       {!entries && !isUnread && <p>{common.loading}</p>}
       {entries?.length === 0 && <p>{words.empty}</p>}
       {entries && entries.length > 0 && (

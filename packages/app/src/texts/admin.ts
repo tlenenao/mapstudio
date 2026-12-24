@@ -4,7 +4,7 @@ const layerUrl = {
   label: 'Adresse de la couche',
   help: 'Copiez-la depuis la page de la couche dans le Portal. Elle se termine par un numéro : …/MapServer/0 ou …/FeatureServer/0.',
   invalid:
-    'Une adresse complète, qui commence par https:// et se termine par le numéro de la couche, sans « ? » ni « # ».',
+    'Une adresse complète, qui commence par https:// ou http://, sans espace ni « ? », « # », « @ » ou « \\ ».',
 };
 const sourceLabel = {
   label: 'Nom de la source',
@@ -23,7 +23,7 @@ const innerId = {
 const fieldName = 'Un nom de champ de la couche : des lettres sans accent, des chiffres et « _ ».';
 const where = {
   label: 'Filtre',
-  help: "Pour ne garder que certaines lignes de la couche, en SQL, par exemple : outcome = 'fixed'. Laissez vide pour tout garder.",
+  help: "Pour ne garder que certaines lignes de la couche, en SQL, par exemple : outcome = 'fixed'. Laissez vide pour tout garder. Si vous ne connaissez pas ce langage, demandez à la personne qui gère les données.",
   isLong: true,
 };
 const kinds = {
@@ -105,7 +105,7 @@ const indicator: Labels = {
     'Le bas de la fraction : toutes les réparations, par exemple.',
   ),
   'measure.per': {
-    label: 'Résultat pour',
+    label: 'Multiplier le résultat par',
     help: '100 pour un pourcentage, 1000 pour un taux pour mille, 1 pour un simple rapport.',
   },
   where: { ...where, label: 'Filtre de l’indicateur', help: `S’applique à toute la mesure. ${where.help}` },
@@ -118,11 +118,11 @@ const indicator: Labels = {
   'date.field': { label: 'Champ de la date', invalid: fieldName },
   'date.precision': {
     label: 'Ce que contient ce champ',
-    options: { day: 'Des jours, sans heure', instant: 'Des jours avec une heure' },
+    options: { day: 'Une date, sans heure', instant: 'Une date et une heure' },
   },
   'date.finest': {
     label: 'Plus petite période utile',
-    help: 'En dessous, les données ne veulent plus rien dire.',
+    help: 'Les périodes plus courtes ne seront pas fiables.',
     options: { day: 'Le jour', month: 'Le mois', quarter: 'Le trimestre', year: 'L’année' },
   },
   entityFields: {
@@ -257,6 +257,9 @@ export const texts = {
   },
   sorts,
   labels: { subject, indicator },
+  // To remove once the infographics read the exact version of their indicators.
+  losesFigures:
+    'Attention : pour l’instant, publier une nouvelle version d’un indicateur, ou le retirer, fait perdre leurs chiffres aux infographies qui utilisent la version précédente.',
   retry: 'Réessayer',
   cancel: 'Annuler',
   list: {
@@ -271,10 +274,12 @@ export const texts = {
     restore: 'Remettre',
     of: (action: string, name: string) => `${action} « ${name} »`,
     wasRetired: (name: string) =>
-      `« ${name} » est retiré. Il n’est plus proposé après rechargement de la page.`,
-    wasRestored: (name: string) => `« ${name} » est remis. Il est proposé après rechargement de la page.`,
+      `« ${name} » est retiré. Il ne sera plus proposé dans l’éditeur, une fois la page rechargée.`,
+    wasRestored: (name: string) =>
+      `« ${name} » est remis. Il sera de nouveau proposé dans l’éditeur, une fois la page rechargée.`,
     notRetired: (cause: string) => `Le changement n’a pas été confirmé : ${cause}.`,
-    changed: 'Cet élément a été publié ailleurs depuis. La liste est à jour : regardez-la, puis recommencez.',
+    changed: (version: number) =>
+      `Quelqu’un a publié la version ${version} entre-temps. La liste est à jour : regardez-la, puis recommencez.`,
     reload: 'Recharger la page',
   },
   form: {
@@ -303,16 +308,20 @@ export const texts = {
     notPublished: (cause: string) =>
       `La publication n’a pas été confirmée : ${cause}. Votre saisie est gardée. Vous pouvez recommencer : rien ne sera publié deux fois.`,
     refused: 'MapStudio a refusé la publication. Votre saisie est gardée.',
-    incomplete: 'Rien n’est publié : corrigez les réponses signalées.',
+    incomplete: 'Rien n’est publié : corrigez les champs signalés.',
     forbidden:
       'Vous n’avez plus le droit de publier. Demandez-le à la personne qui gère MapStudio. Votre saisie est gardée.',
     restored: 'Votre saisie non publiée est reprise.',
+    restoredLate: (from: number, last: number) =>
+      `Votre saisie non publiée est reprise. Elle part de la version ${from}, et la version ${last} est publiée depuis.`,
     conflict: (version: number) =>
-      `La version ${version} a été publiée ailleurs pendant votre saisie. Rien n’est perdu : choisissez.`,
+      `Quelqu’un a publié la version ${version} pendant votre saisie. Rien n’est perdu : choisissez.`,
+    conflictOfOurs: (version: number) =>
+      `La version ${version} est déjà publiée, sans doute par votre premier envoi, dont la réponse s’est perdue. Rien n’est perdu : choisissez.`,
     differences: (changed: readonly string[]) =>
       changed.length ? `Votre saisie en diffère par : ${list(changed)}.` : 'Votre saisie lui est identique.',
-    reread: 'Relire',
-    keep: 'Garder ma saisie',
+    reread: 'Voir la version publiée',
+    keep: 'Garder ma saisie et remplacer',
     wasReread: (version: number) =>
       `Le formulaire contient la version ${version}. Votre saisie est mise de côté.`,
     wasKept: (version: number) => `Votre saisie est gardée. La publier remplacera la version ${version}.`,
@@ -330,6 +339,7 @@ export const texts = {
         ? `Changé depuis la version ${version} : ${list(names)}.`
         : `Rien n’a changé depuis la version ${version}.`,
     first: 'Aucune version précédente à comparer.',
+    notCompared: 'La version précédente n’a pas pu être lue : elle n’est pas comparée.',
     notRead: 'Cette version n’a pas pu être lue.',
     revert: (version: number) => `Revenir à la version ${version}`,
     reverted: (version: number) =>
@@ -338,16 +348,20 @@ export const texts = {
   trial: {
     start: 'Essayer l’indicateur',
     again: 'Essayer de nouveau',
-    why: 'Un essai calcule le total de la dernière période complète, avec vos propres droits. Il est demandé avant de publier.',
+    why: 'Un essai calcule le total de la dernière période complète, avec vos propres droits. Il est demandé avant de publier. Vérifiez ensuite que le résultat est plausible.',
     running: 'Essai en cours…',
-    passed: (result: string) => `Essai réussi. ${result} Vérifiez que ce résultat est plausible.`,
+    notStarted: 'L’essai n’a pas été lancé : corrigez les champs signalés.',
+    passed: (result: string) =>
+      `Essai terminé. ${result} Les champs des zonages et des regroupements n’ont pas été essayés.`,
     failed: (problem: string) =>
-      `L’essai a échoué. ${problem} Corrigez l’indicateur, ou publiez-le quand même.`,
+      `L’essai a échoué. ${problem} Réessayez, corrigez l’indicateur, ou publiez-le quand même.`,
     publishAnyway: 'Publier quand même',
   },
   layer: {
     waiting: 'Indiquez l’adresse de la couche : ses champs seront proposés dans les listes.',
     reading: 'Lecture de la couche…',
+    unnumbered:
+      'Cette adresse ne se termine pas par le numéro d’une couche : ajoutez-le, ou écrivez les noms des champs.',
     ready: (count: number) =>
       `Couche lue : ${count} ${count > 1 ? 'champs proposés' : 'champ proposé'} dans les listes.`,
     failed: (problem: string) => `${problem} Écrivez les noms des champs, ou réessayez.`,
@@ -361,18 +375,20 @@ export const texts = {
     leave: 'Quitter sans publier',
   },
   errors: {
-    required: 'Répondez à cette question.',
+    required: 'Remplissez ce champ.',
     number: 'Un nombre, par exemple 12 ou 0,5.',
     whole: 'Un nombre entier.',
-    least: (limit: number) => `${limit} au moins.`,
-    above: (limit: number) => `Plus de ${limit}.`,
-    most: (limit: number) => `${limit} au plus.`,
-    below: (limit: number) => `Moins de ${limit}.`,
+    least: (limit: number) => `Indiquez ${limit} ou plus.`,
+    above: (limit: number) => `Indiquez plus de ${limit}.`,
+    most: (limit: number) => `Indiquez ${limit} ou moins.`,
+    below: (limit: number) => `Indiquez moins de ${limit}.`,
     tooLong: (limit: number) => `${limit} caractères au plus.`,
-    tooMany: (limit: number) => `${limit} au plus.`,
+    tooMany: (limit: number) => `${limit} lignes au plus.`,
+    item: (value: string, problem: string) =>
+      `« ${value.length > 40 ? `${value.slice(0, 40)}…` : value} » : ${problem}`,
     invalid: 'Cette réponse n’a pas la forme attendue.',
     unreadable:
-      'Un texte contient un caractère qui ne peut pas être enregistré. Effacez ce que vous avez collé, puis recopiez-le.',
+      'Un texte ou un nombre ne peut pas être enregistré. Effacez ce que vous avez collé, puis recopiez-le.',
     taken: 'Cet identifiant est déjà pris. Choisissez-en un autre.',
     refused: 'MapStudio refuse cette réponse. Choisissez-en une autre.',
   },

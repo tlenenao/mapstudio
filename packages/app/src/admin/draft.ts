@@ -1,8 +1,8 @@
-import type { CatalogueKind } from '@mapstudio/core';
-import { createStore, del, entries, get, set, type UseStore } from 'idb-keyval';
+import { type CatalogueKind, catalogueKindSchema, publishRequestSchema } from '@mapstudio/core';
+import { createStore, entries, get, promisifyRequest, set, type UseStore } from 'idb-keyval';
 import { savings } from '../persistence/leave.ts';
 import type { Base } from './api.ts';
-import type { Draft } from './fields.ts';
+import { type Draft, recordOf } from './fields.ts';
 
 /** What the person fills in. */
 export type Edited = {
@@ -11,12 +11,31 @@ export type Edited = {
   kind: CatalogueKind;
   base: Base;
   draft: Draft;
-  /** What they typed before the form took another version. */
-  aside: Draft | null;
+  /** What the form held before it took another version, the last one at the end. */
+  aside: readonly Draft[];
+  /** `draft` is of the person, not a version that they only read. */
+  isTyped: boolean;
   /** Typed, and published nowhere. */
   isDirty: boolean;
+  /** The identifier of a publication that was sent, and whose outcome is unknown. */
+  unsure: string | null;
 };
-type Kept = { username: string; at: number; edited: Edited };
+/** `stamp`: another one at each write. */
+type Kept = { username: string; at: number; stamp: string; edited: unknown };
+
+const isDraft = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value);
+const target = publishRequestSchema(catalogueKindSchema);
+/** Null: written by another version of the application. The values of a draft are only judged by its form. */
+function editedOf(found: unknown): Edited | null {
+  const { key, kind, base, draft, aside, isTyped, isDirty, unsure } = recordOf(found);
+  const isReadable =
+    typeof key === 'string' &&
+    target.safeParse({ base, content: kind }).success &&
+    [draft, ...(Array.isArray(aside) ? aside : [null])].every(isDraft) &&
+    [isTyped, isDirty].every((flag) => typeof flag === 'boolean') &&
+    (unsure === null || typeof unsure === 'string');
+  return isReadable ? (found as Edited) : null;
+}
 
 /**
  * What one person typed and did not publish, on this device, beside the drafts of the infographics: it outlives a
@@ -27,6 +46,13 @@ export function createKeeper(username: string, store: UseStore = createStore('ma
   let writing: Promise<void> = Promise.resolve();
   let turn = 0;
   let isWritten = true;
+  /** The stamps of what this tab wrote or read. */
+  const known = new Set<string>();
+  const take = (kept: Kept | undefined): Edited | null => {
+    const edited = editedOf(kept?.edited);
+    if (kept && edited) known.add(kept.stamp);
+    return edited;
+  };
   // Only what this device could not write would be lost.
   const ask = (event: BeforeUnloadEvent) => {
     if (!isWritten) event.preventDefault();
@@ -54,7 +80,8 @@ export function createKeeper(username: string, store: UseStore = createStore('ma
       addEventListener('beforeunload', ask);
       const mine = ++turn;
       isWritten = false;
-      const kept: Kept = { username, at: Date.now(), edited };
+      const kept: Kept = { username, at: Date.now(), stamp: crypto.randomUUID(), edited };
+      known.add(kept.stamp);
       // `async`: the store may throw at once.
       writing = (async () => set(keyOf(edited.key), kept, store))().then(
         () => {
@@ -64,28 +91,36 @@ export function createKeeper(username: string, store: UseStore = createStore('ma
         () => {},
       );
     },
+    /** Another tab may have written since: that one stays. */
     forget(key: string): void {
       turn += 1;
       isWritten = true;
       release();
-      (async () => del(keyOf(key), store))().catch(() => {});
+      const remove = async () =>
+        store('readwrite', (objects) => {
+          const request: IDBRequest<Kept | undefined> = objects.get(keyOf(key));
+          request.onsuccess = () => {
+            if (request.result && known.has(request.result.stamp)) objects.delete(keyOf(key));
+          };
+          return promisifyRequest(objects.transaction);
+        });
+      remove().catch(() => {});
     },
     /** False: closing the page would lose something. */
     isKept: () => isWritten,
     read: (key: string): Promise<Edited | null> =>
-      (async () => get<Kept>(keyOf(key), store))().then(
-        (kept) => kept?.edited ?? null,
-        () => null,
-      ),
+      (async () => get<Kept>(keyOf(key), store))().then(take, () => null),
     /** The last one, whatever the tab. */
     latest: (): Promise<Edited | null> =>
-      (async () => entries<IDBValidKey, Partial<Kept>>(store))().then(
+      (async () => entries<IDBValidKey, Kept>(store))().then(
         (all) =>
-          all
-            .filter(
-              ([key, kept]) => kept.edited && kept.username === username && String(key).startsWith('admin:'),
-            )
-            .sort(([, a], [, b]) => (b.at ?? 0) - (a.at ?? 0))[0]?.[1].edited ?? null,
+          take(
+            all
+              .filter(([key, kept]) => String(key).startsWith('admin:') && kept?.username === username)
+              .map(([, kept]) => kept)
+              .filter(({ edited }) => editedOf(edited))
+              .sort((a, b) => b.at - a.at)[0],
+          ),
         () => null,
       ),
   };

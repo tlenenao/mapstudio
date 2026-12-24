@@ -168,7 +168,12 @@ function contentOf(field: Field, given: unknown): unknown {
           .filter(Boolean);
       return listOf(value).map((item) => contentOf(field.item, item));
     case 'record':
-      return Object.fromEntries(Object.entries(recordOf(value)).filter(([, item]) => item));
+      return Object.fromEntries(
+        Object.entries(recordOf(value)).flatMap(([key, given]) => {
+          const item = contentOf(field.item, given);
+          return item ? [[key, item]] : [];
+        }),
+      );
     case 'union': {
       const tag = own(value, field.tag);
       const fields = typeof tag === 'string' && Object.hasOwn(field.variants, tag) ? field.variants[tag] : [];
@@ -215,7 +220,10 @@ export function check<T>(schema: FormSchema<T>, draft: Draft, labels: Labels): C
     const message = issue.path.length
       ? messageOf(issue, content, labelAt(labels, issue.path))
       : errors.unreadable;
-    found[pointerOf(issue.path)] ??= message;
+    const value = at(content, issue.path);
+    // The lines of a list share one control.
+    const isLine = typeof issue.path.at(-1) === 'number' && typeof value === 'string';
+    found[pointerOf(issue.path)] ??= isLine ? errors.item(value, message) : message;
   }
   return { content: null, errors: found };
 }

@@ -57,15 +57,18 @@ export const choicesOf = (fields: LayerCapabilities['fields'], only?: Kind): Cho
     .map(([value, type]) => ({ value, label: texts.layer.field(value, texts.layer.types[typeOf(type)]) }));
 
 type Layer =
-  | { status: 'waiting' | 'reading' }
+  | { status: 'waiting' | 'reading' | 'unnumbered' }
   | { status: 'ready'; fields: LayerCapabilities['fields'] }
   | { status: 'failed'; problem: string };
-const LAYER = /^https?:\/\/[^\s?#@\\]+\/\d+\/?$/;
+const ADDRESS = /^https?:\/\/[^\s?#@\\]+$/;
+const LAYER = /\/\d+\/?$/;
 const PAUSE_MS = 500;
 
 /** The fields of the layer at this address, once the person stops typing it. */
 function useLayer({ data }: DataSession, address: unknown): [Layer, () => void] {
-  const url = typeof address === 'string' && LAYER.test(address.trim()) ? address.trim() : null;
+  const typed = typeof address === 'string' ? address.trim() : '';
+  const isAddress = ADDRESS.test(typed);
+  const url = isAddress && LAYER.test(typed) ? typed : null;
   const [turn, setTurn] = useState(0);
   const [read, setRead] = useState<{ url: string; turn: number; layer: Layer } | null>(null);
   // The lists give way to text fields when the layer does not answer: the keyboard must not lose its place.
@@ -95,7 +98,7 @@ function useLayer({ data }: DataSession, address: unknown): [Layer, () => void] 
   }, [data, url, turn]);
   const layer: Layer =
     url === null
-      ? { status: 'waiting' }
+      ? { status: isAddress ? 'unnumbered' : 'waiting' }
       : read?.url === url && read.turn === turn
         ? read.layer
         : { status: 'reading' };
@@ -121,9 +124,9 @@ function LayerState({ layer, onRetry }: { layer: Layer; onRetry: () => void }): 
 }
 
 const MEASURES = ['measure', 'measure.numerator', 'measure.denominator'];
-/** The lists of the form. Without an answer of the layer, its fields are typed. */
+/** The lists of the form. When the layer cannot be read, its fields are typed. */
 function layerChoices(layer: Layer, measure: unknown): Record<string, readonly Choice[]> {
-  if (layer.status === 'failed') return {};
+  if (layer.status === 'failed' || layer.status === 'unnumbered') return {};
   const fields: LayerCapabilities['fields'] = layer.status === 'ready' ? layer.fields : new Map();
   const all = choicesOf(fields);
   const numbers = choicesOf(fields, 'number');

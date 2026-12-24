@@ -38,7 +38,7 @@ export function Notice({ message }: { message: Told | null }): ReactNode {
   );
 }
 
-/** Nothing of the person is lost by it: what they typed is in the storage of the tab. */
+/** Nothing of the person is lost by it: what they typed is kept on this device. */
 export const reloading = <Button onPress={() => location.reload()}>{texts.list.reload}</Button>;
 export const problemOf = (error: unknown, textOf: (cause: string) => string): string =>
   codeOf(error) === 'forbidden' ? texts.form.forbidden : textOf(causeOf(codeOf(error)));

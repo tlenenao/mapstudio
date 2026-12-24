@@ -30,7 +30,7 @@ services:
 
 Les sujets, les indicateurs et les habillages sont dans la base, par versions : publier écrit une nouvelle version et garde les anciennes dans la base. `INDICATORS_FILE` ne sert qu'à remplir un catalogue vide, au démarrage et en une fois. Ensuite, le service ne le lit plus : modifier le fichier ne change rien.
 
-**Avant la version qui apporte l'écran de gestion du catalogue, ne rien publier, ne rien retirer, et ne pas installer cette version avec un `INDICATORS_FILE` qui contient plusieurs versions d'un même identifiant.** L'application ne connaît pour l'instant que la dernière version de chaque indicateur non retiré. Une infographie qui en utilise une autre perd ses chiffres et affiche « Cet indicateur n'est plus disponible », même si l'ancienne version est encore dans la base.
+**Ne pas déployer cette version : attendre celle où une infographie lit la version exacte de ses indicateurs.** Pour l'instant, l'application ne connaît que la dernière version de chaque indicateur non retiré. Publier une nouvelle version d'un indicateur ou le retirer, dans l'écran de gestion, fait donc perdre leurs chiffres aux infographies qui utilisent la version précédente : elles affichent « Cet indicateur n'est plus disponible », même si cette version est encore dans la base. Un `INDICATORS_FILE` qui contient plusieurs versions d'un même identifiant a le même effet.
 
 Un nouveau bloc prend le premier indicateur dans l'ordre des identifiants, et non plus dans celui du fichier. Au plus 100 dimensions et 100 niveaux de zonage par indicateur, 100 zonages, 100 licences, et 100 dénominateurs par zonage.
 
