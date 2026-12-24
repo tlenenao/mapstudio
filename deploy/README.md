@@ -18,7 +18,7 @@ Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TL
 
 ## Ghostscript
 
-L'image de rendu contient le binaire officiel de [Ghostscript 10.08.1](https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/tag/gs10081), non modifié, sous licence [AGPL v3](https://www.gnu.org/licenses/agpl-3.0.html). Seule l'architecture amd64 est publiée. Qui transmet l'image transmet ce binaire : la licence demande d'y joindre son texte (section 4) et d'indiquer où trouver le code source (section 6). Les deux sont dans l'image, sous `/usr/local/share/doc/ghostscript/10.08.1/`. À chaque montée de version, changer ensemble l'archive, sa somme SHA-512 et l'adresse du code source.
+L'image de rendu contient le binaire officiel de [Ghostscript 10.08.1](https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/tag/gs10081), non modifié, sous licence [AGPL v3](https://www.gnu.org/licenses/agpl-3.0.html). Seule l'architecture amd64 est publiée, et l'éditeur qualifie cette version Linux d'expérimentale. Elle utilise libXt, libX11, libcups, libstdc++, libgcc et glibc (2.38 ou plus récente) de l'image Playwright : après tout changement de cette image, le contrôle de bout en bout doit passer. Qui transmet l'image transmet ce binaire : la licence demande d'y joindre son texte (section 4) et d'indiquer où trouver le code source (section 6). Les deux sont dans l'image, sous `/usr/local/share/doc/ghostscript/10.08.1/`. À chaque montée de version, changer ensemble l'archive, sa somme SHA-512 et l'adresse du code source.
 
 ## Données
 

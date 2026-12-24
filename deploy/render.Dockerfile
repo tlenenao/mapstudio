@@ -9,7 +9,8 @@ RUN npm install --prefix /opt/pnpm --ignore-scripts "$(node -p 'require("./packa
 COPY packages/render/package.json packages/render/
 RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod --filter @mapstudio/render
 
-# The Ubuntu package (10.02.1) cannot write PDF/X-4. This is the official Linux binary, published as a snap.
+# The Ubuntu package (10.02.1) cannot write PDF/X-4. This is the official Linux binary, a snap that its vendor
+# calls experimental.
 FROM node AS ghostscript
 ADD https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/gs10081/gs_10.08.1_amd64_snap.tgz /gs.tgz
 # From SHA512SUMS of the same release.
@@ -34,7 +35,8 @@ EOF
 FROM mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
 # Same Node as the service, over the one of the base image.
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
-# Ghostscript needs only libraries of the base image: its resources, CMaps and ICC profiles are inside the binary.
+# Ghostscript embeds its resources, CMaps and ICC profiles. From the base image it needs libXt, libX11, libcups,
+# libstdc++, libgcc and glibc 2.38 or later: the smoke test must pass after any change of that image.
 COPY --from=ghostscript /ghostscript/usr/local/ /usr/local/
 ENV NODE_ENV=production
 COPY --from=dependencies /app /app
