@@ -1,7 +1,7 @@
 import type { Auth } from '@mapstudio/auth';
 import type { Change, Definition, FrozenLayout } from '@mapstudio/core';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { ApiFailure, codeOf, createApiClient, type FailureCode } from './api.ts';
+import { ApiFailure, codeOf, createApiClient, type FailureCode, type FileRequest } from './api.ts';
 import { createDrafts } from './draft.ts';
 import { forgetEdited, savings, wasEdited } from './leave.ts';
 import { createSync, type Opened, OpeningReplaced, type SyncState } from './sync.ts';
@@ -42,6 +42,8 @@ export type Saving = {
   copy(): Promise<string>;
   dropUnreadable(): Promise<void>;
   flush(): Promise<void>;
+  /** `ApiClient.exportFile`, for this infographic. */
+  exportFile(request: FileRequest, signal: AbortSignal): Promise<Blob>;
   /** On `pagehide`. */
   leavePage(): void;
   /** When the screen goes and the page stays: sends what waits, whatever its size. */
@@ -143,6 +145,7 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
     },
     dropUnreadable: sync.dropUnreadable,
     flush: sync.flush,
+    exportFile: (request, signal) => deps.api.exportFile(id, request, signal),
     leavePage: () => void sync.close(),
     close: () => {
       if (!closing) {
