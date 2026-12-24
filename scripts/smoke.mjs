@@ -100,7 +100,10 @@ const signalChromium = (signal, then) =>
      const watch = () => {
        const list = chromium();
        if (!list.some(({ args }) => args.includes('--type=renderer'))) return setImmediate(watch);
-       for (const { pid } of list) try { process.kill(pid, '${signal}'); } catch {} // Gone with its parent.
+       const send = (list) => {
+         for (const { pid } of list) try { process.kill(pid, '${signal}'); } catch {} // Gone with its parent.
+       };
+       send(list);
        ${then}
      };
      watch();`,
@@ -200,7 +203,9 @@ await check('a frozen Chromium is reported, then replaced', async () => {
   await waitForHealth(200, healthy, 20);
 });
 await check('a killed Chromium is reported, then replaced', async () => {
-  assert.equal(signalChromium('SIGKILL', 'answer.then(done, failed);'), '503');
+  // Until none is left: one that was being born when the others were listed would keep the connection open.
+  const all = 'for (let left; (left = chromium()).length > 0; ) send(left); answer.then(done, failed);';
+  assert.equal(signalChromium('SIGKILL', all), '503');
   await waitForHealth(200, healthy, 20);
 });
 await check('Chromium is killed when only its connection is lost', () => {
