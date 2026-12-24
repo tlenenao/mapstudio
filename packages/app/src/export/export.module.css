@@ -4,6 +4,8 @@
   z-index: 4;
   inset: auto auto var(--ms-space-3) var(--ms-space-3);
   display: grid;
+  /* Never as wide as its longest word: the texts break instead. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ms-space-3);
   box-sizing: border-box;
   width: min(24rem, 100vw - 2 * var(--ms-space-3));
@@ -32,6 +34,7 @@
 }
 .problems {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ms-space-2);
   padding: 0;
   list-style: none;
