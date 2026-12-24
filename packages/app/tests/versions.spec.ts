@@ -98,6 +98,21 @@ test('a retired indicator keeps its figures, and is no longer offered', async ({
   await chosen(page).click();
   await expect(page.getByRole('option')).toHaveText(['Autre']);
 });
+test('a version published since the tab was opened has its number in the list', async ({
+  page,
+  portal,
+  service,
+}) => {
+  portal.versions = [{ content: { ...REPAIRS, version: 2 }, retired: false }];
+  const definition = pageWith(0);
+  pageOf(definition).blocks.push(dataBlock('kpi', 'figure', { ...REPAIRS, version: 2 }));
+  service.seed(ID, definition);
+  await open(page);
+  await expect(figures(page)).toHaveCount(1);
+  await page.getByRole('button', { name: 'Bloc chiffre clé' }).click();
+  await chosen(page).click();
+  await expect(page.getByRole('option')).toHaveText(['Réparations (version 2)', 'Réparations']);
+});
 test('a version that does not exist is told once, without another try', async ({ page, portal, service }) => {
   portal.indicators = [NEXT];
   service.seed(ID, pageWith(1));

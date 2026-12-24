@@ -314,6 +314,22 @@ describe('in a page', async () => {
       await vi.waitFor(() => expect(tab.version('repairs@7')).toMatchObject({ status: 'ready' }));
       expect(tab.service).toHaveBeenCalledTimes(1);
     });
+    test('beside another version of the same indicator, each block keeps its own', async () => {
+      const older = { ...OLD, version: 6, disclosureThreshold: null };
+      tab.service.mockImplementation(async (path) => entry(path.endsWith('/7') ? OLD : older));
+      const definition = page(OLD, 2024);
+      const [other] = pageOf(page(older, 2024)).blocks;
+      if (!other) throw new Error('no block');
+      pageOf(definition).blocks.push({ ...other, id: 'b' });
+      tab.show(definition);
+      await vi.waitFor(() =>
+        expect([...tab.all()]).toMatchObject([
+          ['a', { status: 'ready', result: { indicator: 'repairs@7' } }],
+          ['b', { status: 'ready', result: { indicator: 'repairs@6' } }],
+        ]),
+      );
+      expect(tab.run.mock.calls.map(([indicator]) => indicator)).toEqual([OLD, older]);
+    });
     test('offered, is not asked to the service', async () => {
       tab.show(page(REPAIRS, 2024));
       await tab.expectShown(total(240));
@@ -337,6 +353,7 @@ describe('in a page', async () => {
       ['something else', () => new Response('<html>')],
       ['another shape', () => entry({ id: 'repairs' })],
       ['no content', () => entry(null)],
+      ['another version', () => entry({ ...OLD, version: 6 })],
       ['a failure', () => Response.json({ error: 'unavailable' }, { status: 503 })],
     ])('answered by %s, says that it was not read, and is asked again on demand', async (_, answer) => {
       tab.service.mockImplementation(async () => answer());
