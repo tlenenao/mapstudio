@@ -43,7 +43,11 @@ export type BlockProblem = {
     | 'loading'
     | 'error'
     | 'missing-alt'
-    | 'missing-source';
+    | 'missing-source'
+    // A map placed without its file: open it, and wait until it is drawn.
+    | 'missing-map'
+    // A type that MapStudio cannot draw yet: remove the block.
+    | 'not-drawn';
   // The missing characters, the message of the error, the problem of the chart or the name of the source.
   detail: string;
 };

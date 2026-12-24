@@ -17,7 +17,7 @@ RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --filter "@mapstu
 FROM pnpm AS licenses
 COPY packages packages
 COPY scripts/licenses.mjs scripts/
-# Everything that is distributed, in both images.
+# What the project adds: npm packages, fonts, data and Ghostscript. The base images keep their own notices.
 RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod \
   && PATH="/opt/pnpm/node_modules/.bin:$PATH" node scripts/licenses.mjs > /licenses.txt
 

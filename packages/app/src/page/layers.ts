@@ -1,4 +1,4 @@
-import { type ComputedBlock, type ComputedPage, convert } from '@mapstudio/core';
+import { type ComputedBlock, type ComputedPage, convert, type Rect } from '@mapstudio/core';
 
 // The three passes of a page with maps (ADR-11): the page without its maps, the maps, then what covers them.
 export type Layer = 'below' | 'above';
@@ -6,15 +6,16 @@ export type Layer = 'below' | 'above';
 // Millimetres, too little to be seen. Hides the noise of the computations too: snapped blocks share an edge without covering each other.
 const TOLERANCE = 0.01;
 
-// Thickness of a line, as PageView paints it: in the middle of its block, along its longer side.
+// The rectangle of a line, in its block: in the middle, along the longer side, never cut. PageView paints this one.
 const LINE = convert(1, 'pt', 'mm');
+export const lineSize = ({ width, height }: Pick<Rect, 'width' | 'height'>): [number, number] =>
+  width >= height ? [width, LINE] : [LINE, height];
 
 type Point = readonly [x: number, y: number];
 type Shape = { center: Point; axes: readonly [Point, Point]; half: Point };
 function shapeOf({ rect: { x, y, width, height }, rotation, content }: ComputedBlock): Shape {
-  const thickness = content.kind === 'shape' && content.shape === 'line' ? LINE : Number.POSITIVE_INFINITY;
-  const [w, h] =
-    width >= height ? [width, Math.min(height, thickness)] : [Math.min(width, thickness), height];
+  const line = content.kind === 'shape' && content.shape === 'line';
+  const [w, h] = line ? lineSize({ width, height }) : [width, height];
   const angle = (rotation * Math.PI) / 180;
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   return {

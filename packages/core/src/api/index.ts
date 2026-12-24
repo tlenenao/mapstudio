@@ -130,6 +130,12 @@ export const apiErrorCodeSchema = z.enum([
   'too-large',
   'quota',
   'unavailable',
+  // The exports of the day are spent.
+  'export-quota',
+  // Too many exports at this moment: try again soon.
+  'busy',
+  // The page took too long to make: it would again.
+  'export-timeout',
   // A kind of file that this version of the service cannot make.
   'unsupported',
 ]);

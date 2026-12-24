@@ -9,8 +9,11 @@ const STATUS: Record<ApiErrorCode, number> = {
   'too-large': 413,
   locked: 423,
   quota: 429,
+  'export-quota': 429,
   unsupported: 501,
+  busy: 503,
   unavailable: 503,
+  'export-timeout': 504,
 };
 
 /** The only errors whose content reaches the client. */
