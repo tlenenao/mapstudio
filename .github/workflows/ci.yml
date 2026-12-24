@@ -27,6 +27,8 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm lint
       - run: node scripts/licenses.mjs
+      # The committed pictograms are those that the script writes.
+      - run: node scripts/icons.mjs && git diff --exit-code
   types:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -63,7 +65,7 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm exec vite build packages/app
       # Until the editor shows them. Their join to it removes the option of each.
-      - run: node scripts/weights.mjs packages/app/dist --pending src/blocks/TextEditor.tsx --pending src/export/ExportDialog.tsx
+      - run: node scripts/weights.mjs packages/app/dist --pending src/blocks/TextEditor.tsx --pending src/export/ExportDialog.tsx --pending src/icons/data.json
       - run: pnpm exec playwright test
   hadolint:
     runs-on: ubuntu-latest

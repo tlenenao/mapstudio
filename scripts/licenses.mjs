@@ -31,6 +31,9 @@ const embedded = [
   { name: 'hyph-fr', version: '2.13', license: 'MIT' },
   // Default CMYK profile of the printer exports, with its notice beside it: packages/render/assets.
   { name: 'icc-profiles-basiccolor-printing2009', version: '1.2.0', license: 'Zlib' },
+  // Drawings of the pictograms, with both notices in the same file: packages/app/src/icons/data.json. Some come from
+  // Feather, under the MIT licence.
+  { name: 'lucide-static', version: '1.96.0', license: '(ISC AND MIT)' },
 ];
 // A program of its own, unmodified, that the renderer starts as a separate process: its licence does not reach the
 // code of the project. Its text and the address of its source are beside it in the image (deploy/render.Dockerfile).
