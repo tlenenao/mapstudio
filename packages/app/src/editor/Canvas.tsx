@@ -284,7 +284,7 @@ export function Canvas({
           block?.type === 'text' &&
           block.text.length === 0 &&
           history.past.at(-1)?.label === texts.editor.actions.insert;
-        if (isNew) announce(texts.editor.announce.inserted(nameOf(block)));
+        announce(isNew ? texts.editor.announce.inserted(nameOf(block)) : '');
         // The person went on elsewhere: the text must not take the focus from there.
         const here = document.activeElement;
         if (here !== document.body && !scroller.current?.contains(here)) edit(null);
@@ -324,7 +324,7 @@ export function Canvas({
           block.mode = 'locked';
           writeText(block.text, text);
         },
-        `text-${session.current}`,
+        `block-${id}-text-${session.current}`,
       );
     } catch {
       // Too large to be stored.
@@ -461,12 +461,12 @@ export function Canvas({
         aria-label={texts.editor.announce.block(nameOf(block))}
         aria-pressed={isSelected}
         // The editor laid over it takes its place.
-        tabIndex={undefined}
+        tabIndex={isTyped ? -1 : undefined}
         onFocus={() => select(id)}
         onClick={() => select(id)}
         onDoubleClick={() => open(id)}
         onKeyDown={(event) => {
-          if (event.key !== 'Enter' || block.type !== 'text') return;
+          if (event.key !== 'Enter' || !isSelected || block.type !== 'text') return;
           event.preventDefault();
           open(id);
         }}
