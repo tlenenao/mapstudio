@@ -27,6 +27,14 @@ test('follows four references and no more', () => {
   expect(find([chain(4)], ['sys.a0'])).toBe('#8a2f4d');
   expect(find([chain(5)], ['sys.a0'])).toBeUndefined();
 });
+test('follows a reference of 200 characters at most', () => {
+  const read = (length: number) => {
+    const name = 'a'.repeat(length - 'sys.'.length);
+    return find([{ a: `sys.${name}`, sys: { [name]: 'found' } }], ['a']);
+  };
+  expect(read(200)).toBe('found');
+  expect(read(201)).not.toBe('found');
+});
 test('a loop has no value', () => {
   expect(find([{ colors: { a: 'var(--b)', b: 'var(--a)' } }], ['colors.a'])).toBeUndefined();
   expect(find([{ sys: { a: 'sys.a' } }], ['sys.a'])).toBeUndefined();

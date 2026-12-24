@@ -46,4 +46,9 @@ test.each([
 test.each(['#', ' ', 'rgb(', 'rgb(0 ', 'rgb(0,0,0,', '0'])('refuses a very long text of %j', (part) => {
   expect(parseColor(part.repeat(1_000_000))).toBeNull();
   expect(parseColor(`rgb(0${part.repeat(1_000_000)})`)).toBeNull();
+  expect(parseColor(`rgb(0,0,0,${part.repeat(1_000_000)}`)).toBeNull();
+});
+test('reads up to 64 characters', () => {
+  expect(parseColor('#00aaff'.padEnd(64))).toBe('#00aaff');
+  expect(parseColor('#00aaff'.padEnd(65))).toBeNull();
 });
