@@ -2,8 +2,6 @@ import { applyPatches as applyImmer, enablePatches, type Patch, produceWithPatch
 import { bounded, type Definition, DefinitionError, parseDefinition, withinLimits } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 
-enablePatches();
-
 // The most patches that one change holds, and that the service takes at once.
 export const MAX_PATCHES = 500;
 
@@ -48,6 +46,8 @@ const replaceParts = (from: Definition, to: Definition): JsonPatch[] =>
 export type Edited = { next: Definition; patches: JsonPatch[]; inverse: JsonPatch[] };
 
 export function edit(base: Definition, recipe: (draft: Definition) => void): Edited {
+  // Here, not when the module loads: a screen that only reads the schema of a patch does without Immer.
+  enablePatches();
   const [next, ...both] = produceWithPatches(base, (draft) => {
     recipe(draft as Definition);
   });
@@ -62,6 +62,7 @@ export function edit(base: Definition, recipe: (draft: Definition) => void): Edi
 
 // For patches made by this module: the blocks they do not touch keep their identity, so React skips them.
 export function replay(base: Definition, patches: readonly JsonPatch[]): Definition {
+  enablePatches();
   return applyImmer(
     base,
     patches.map((patch) => ({ ...patch, path: decode(patch.path) })),

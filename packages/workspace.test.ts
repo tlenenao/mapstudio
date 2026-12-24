@@ -34,13 +34,15 @@ test('every package is named after its folder and exports its source', () => {
   }
 });
 // The simulated servers and the recordings read files: they must never reach the application.
-const importsTesting = (text: string) =>
-  /(?:\bfrom|\bimport|\bimport\(|\brequire\()\s*['"`][^'"`\n]*\/testing(?:\/[^'"`\n]*)?['"`]/.test(text);
+// Any quoted path, whatever reads it. Not one put together from pieces: this finds slips, not bad faith.
+const importsTesting = (text: string) => /['"`][^'"`\n]*\/testing(?:[/.][^'"`\n]*)?['"`]/.test(text);
 test.each([
   `import { PORTAL } from '@mapstudio/auth/testing';`,
   `import '@mapstudio/data/testing';`,
   `export * from "./testing/index.ts";`,
   `await import('../testing/layer.ts')`,
+  `new URL('../testing/layer.ts', import.meta.url)`,
+  `import x from './testing.ts'`,
 ])('finds the test tools in %s', (text) => {
   expect(importsTesting(text)).toBe(true);
   expect(importsTesting(text.replace('testing', 'testing-notes'))).toBe(false);

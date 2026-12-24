@@ -8,7 +8,7 @@ import { texts } from '../texts.ts';
 import { openData } from './open.ts';
 import { type BlockData, follow, messageOf, useBlockData } from './useBlockData.ts';
 
-const result = (total: number) => ({ total, period: null }) as DataResult;
+const result = (total: number) => ({ indicator: 'x@1', total, period: null }) as DataResult;
 const ready = (value: DataResult): BlockData => ({ status: 'ready', result: value });
 const loading: BlockData = { status: 'loading' };
 
