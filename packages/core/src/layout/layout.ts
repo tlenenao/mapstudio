@@ -23,6 +23,7 @@ const PREFERRED: Record<BlockType, Span> = {
   pictogram: { cols: 2, rows: 2 },
   image: { cols: 4, rows: 3 },
   shape: { cols: 2, rows: 1 },
+  qr: { cols: 2, rows: 2 },
 };
 
 type GridBlock = Block & { placement: Extract<Placement, { mode: 'grid' }> };

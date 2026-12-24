@@ -214,7 +214,7 @@ test('nothing waiting, or changes that end where they began: nothing to send', a
   expect(sent()).toEqual([]);
 });
 test('an old draft that no longer gives a definition stays, and is said', async () => {
-  const before = await leave({ pending: [waiting({ op: 'remove', path: '/nothing' })] });
+  const before = await leave({ pending: [waiting({ op: 'remove', path: '/nothing/here' })] });
   const tab = openTab(service);
   expect((await tab.sync.open()).definition).toEqual(NOW);
   expect(tab.sync.getState().warnings).toEqual(['draft']);

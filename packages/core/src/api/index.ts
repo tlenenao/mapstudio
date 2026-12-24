@@ -91,6 +91,8 @@ export const changeRequestSchema = request(
   z.strictObject({
     changeId: uuidSchema,
     baseRevision: revisionSchema,
+    // Of the definition that the patches change. The first version of the application does not send it.
+    schemaVersion: z.int().default(1),
     // 200 characters, and room for « Annuler : » or « Rétablir : ».
     label: textSchema(240),
     patches: z.array(patchSchema).min(1).max(MAX_PATCHES, { abort: true }),

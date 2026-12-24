@@ -3,7 +3,7 @@ import { chartKindSchema } from '../schema/index.ts';
 import type { ChartInput, Family, Shape } from './shape.ts';
 import { contextOf, groups, resultOf, textsOf } from './testing/index.ts';
 
-const loads = vi.hoisted((): string[] => []);
+const loads: string[] = [];
 const family = (name: string, value: Family) => {
   loads.push(name);
   return { [name]: value };
@@ -15,14 +15,15 @@ const shape = (name: string, changes: Partial<Shape> = {}): Shape => ({
   }),
   ...changes,
 });
-vi.mock('./shapes/time.ts', () => family('TIME', { waffle: shape('Gaufre'), slope: shape('Pente') }));
-vi.mock('./shapes/amounts.ts', () => family('AMOUNTS', { lollipop: shape('Sucettes') }));
-vi.mock('./shapes/relations.ts', () => family('RELATIONS', { scatter: shape('Nuage') }));
-vi.mock('./shapes/maps.ts', () => family('MAPS', {}));
 
 let charts: typeof import('./index.ts');
 beforeEach(async () => {
   vi.resetModules();
+  // Not `mock`: its families would be kept from one test to the next.
+  vi.doMock('./shapes/time.ts', () => family('TIME', { waffle: shape('Gaufre'), slope: shape('Pente') }));
+  vi.doMock('./shapes/amounts.ts', () => family('AMOUNTS', { lollipop: shape('Sucettes') }));
+  vi.doMock('./shapes/relations.ts', () => family('RELATIONS', { scatter: shape('Nuage') }));
+  vi.doMock('./shapes/maps.ts', () => family('MAPS', {}));
   loads.length = 0;
   charts = await import('./index.ts');
 });

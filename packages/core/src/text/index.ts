@@ -12,6 +12,6 @@ export {
   savedLines,
   spacesIn,
 } from './lines.ts';
-export { styleOf, type TextRole } from './styles.ts';
+export { styleOf } from './styles.ts';
 export { typeset } from './typeset.ts';
 export { mergeRuns } from './units.ts';

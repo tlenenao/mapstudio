@@ -5,7 +5,10 @@
   "sideEffects": [
     "./src/schema/zod.ts"
   ],
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema/index.ts"
+  },
   "dependencies": {
     "d3-array": "3.2.5",
     "d3-shape": "3.2.1",

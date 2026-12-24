@@ -1,15 +1,6 @@
-import { apportion, type ChartKind, type DataResult } from '../schema/index.ts';
+import { apportion, type DataResult } from '../schema/index.ts';
 import { clean } from './draw.ts';
 import { periodParts } from './numbers.ts';
-
-export type ChartProblem =
-  | 'no-data'
-  | 'all-masked'
-  | 'too-many-slices'
-  | 'no-comparison'
-  | 'not-additive'
-  | 'negative-values'
-  | 'not-ordered';
 
 // Keys given by `packages/data` to the groups that are not a value of the dimension.
 export const NONE = '__none__';
@@ -88,57 +79,5 @@ function shortPeriod(key: string, label: string): string {
   return period?.year && period.long === label ? `${period.short} ${period.year}` : label;
 }
 
-const MAX_PARTS = { donut: 5, 'stacked-bar-100': 8 };
-export function chartProblems(kind: ChartKind, result: DataResult): ChartProblem[] {
-  const marks = marksOf(result);
-  const values = valuesOf(marks);
-  // Added up, the groups would give a masked total away: none of them is shown.
-  if (result.totalMasked) return ['all-masked'];
-  if (values.length === 0) return [marks.some(({ masked }) => masked) ? 'all-masked' : 'no-data'];
-  switch (kind) {
-    case 'bar':
-      return [];
-    case 'grouped-bar':
-      return result.compare === 'none' || marks.every(({ previous }) => previous === null)
-        ? ['no-comparison']
-        : [];
-    case 'line':
-    case 'area':
-      return result.grouping.kind === 'time' ? [] : ['not-ordered'];
-    case 'histogram':
-      return result.grouping.kind === 'time' || classesOf(marks) ? [] : ['not-ordered'];
-    case 'donut':
-    case 'stacked-bar-100': {
-      if (result.additivity !== 'sum') return ['not-additive'];
-      if (values.some((value) => value < 0)) return ['negative-values'];
-      const parts = partsOf(marks, result.total);
-      if (!parts) return ['all-masked'];
-      return parts.length > MAX_PARTS[kind] ? ['too-many-slices'] : [];
-    }
-  }
-}
-
-const MESSAGES: Record<Exclude<ChartProblem, 'no-data'>, string> = {
-  'all-masked': PROTECTED,
-  'too-many-slices': 'Trop de parts pour cette forme de graphique',
-  'no-comparison': 'Aucune comparaison disponible',
-  'not-additive': 'Ces valeurs ne s’additionnent pas',
-  'negative-values': 'Une valeur négative ne peut pas être une part',
-  'not-ordered': 'Ces valeurs ne se suivent pas dans un ordre',
-};
 export const noData = (period: DataResult['period'] | null) =>
   period ? 'Aucune donnée pour cette période' : 'Aucune donnée';
-// Far above any real figure, and low enough for a sum or a difference to stay finite.
-const LIMIT = 1e300;
-// The sentence that takes the place of the drawing, or null.
-export function chartMessage(kind: ChartKind, result: DataResult): string | null {
-  const problem = chartProblems(kind, result)[0];
-  if (problem) return problem === 'no-data' ? noData(result.period) : MESSAGES[problem];
-  const marks = marksOf(result);
-  if (marks.some(({ value, previous }) => Math.max(Math.abs(value ?? 0), Math.abs(previous ?? 0)) > LIMIT))
-    return 'Valeur trop grande pour être dessinée';
-  // Nothing to share out, which is not a lack of data.
-  const share = kind === 'donut' || kind === 'stacked-bar-100';
-  if (share && partsOf(marks, result.total)?.every(({ weight }) => weight === 0)) return 'Total : 0';
-  return null;
-}

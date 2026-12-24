@@ -6,13 +6,15 @@ import {
   type Definition,
   type GroupBy,
   type Indicator,
+  neutralOptions,
+  neutralRequest,
   pageOf,
   type SlotId,
 } from '@mapstudio/core';
 import { insertBlock } from '../editor/placement.ts';
 
 export type DataBlock = BlockOf<'kpi' | 'chart'>;
-export type WrittenRole = Exclude<BlockOf<'text'>['role'], 'sources'>;
+export type WrittenRole = Extract<BlockOf<'text'>['role'], 'title' | 'subtitle' | 'body'>;
 export const refOf = ({ id, version }: Indicator) => `${id}@${version}`;
 
 function groupFor({ dimensions: [dimension], date }: Indicator): GroupBy {
@@ -22,16 +24,22 @@ function groupFor({ dimensions: [dimension], date }: Indicator): GroupBy {
 
 export function dataBlock(type: DataBlock['type'], id: string, indicator: Indicator): DataBlock {
   const common = { id, mode: 'auto', alt: null } as const;
-  const data = { indicator: refOf(indicator), compare: 'none' } as const;
+  const bound = (groupBy: GroupBy): DataBlock['data'] => ({
+    from: 'catalogue',
+    request: { indicator: refOf(indicator), groupBy, compare: 'none', ...neutralRequest() },
+  });
   // The rank is given on insertion.
   const placed = (slot: SlotId) => ({ placement: { mode: 'grid' as const, slot, order: 0, span: null } });
   return type === 'kpi'
-    ? { ...common, ...placed('hero'), type, label: null, data: { ...data, groupBy: { kind: 'none' } } }
+    ? {
+        ...{ ...common, ...placed('hero'), type, kind: 'figure', target: null, label: null },
+        data: bound({ kind: 'none' }),
+      }
     : {
         ...common,
         ...placed('main'),
-        ...{ type, kind: 'bar', title: null },
-        data: { ...data, groupBy: groupFor(indicator) },
+        ...{ type, kind: 'bar', title: null, options: neutralOptions() },
+        data: bound(groupFor(indicator)),
       };
 }
 

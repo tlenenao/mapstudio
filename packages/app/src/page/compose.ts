@@ -10,6 +10,7 @@ import {
   type FrozenParagraph,
   GRID_TEMPLATE,
   type Grid,
+  inputOf,
   layoutPage,
   missingGlyphs,
   type Page,
@@ -17,6 +18,7 @@ import {
   type PageTheme,
   type Paragraph,
   pageOf,
+  prepareCharts,
   type Rect,
   type SvgNode,
   slotIdSchema,
@@ -149,7 +151,7 @@ function dataProblem(block: Block, data: BlockData): Pick<BlockProblem, 'kind' |
   if (data.status === 'error') return { kind: 'error', detail: data.message };
   const { result } = data;
   if (block.type === 'chart') {
-    const [problem] = chartProblems(block.kind, result);
+    const [problem] = chartProblems(block.kind, inputOf(result, { options: block.options }));
     if (!problem) return null;
     return problem === 'no-data' ? { kind: 'no-data', detail: '' } : { kind: 'chart', detail: problem };
   }
@@ -179,6 +181,10 @@ export async function compose(
         : block,
     ),
   };
+  // Without its file, a form says that it is not available: the rest of the page is still there.
+  await prepareCharts(page.blocks.flatMap((block) => (block.type === 'chart' ? [block.kind] : []))).catch(
+    () => {},
+  );
   const layout = await layOut(page, input, measurer);
   const placed = readingOrder(page).filter(({ id }) => Object.hasOwn(layout.rects, id));
 

@@ -25,9 +25,9 @@ import { type Insertion, InsertMenu } from './InsertMenu.tsx';
 const DATA = ['kpi', 'chart'] as const;
 const WRITTEN = ['title', 'subtitle', 'body'] as const;
 
-/** Failed data, that another try may bring: a deleted indicator would fail the same way. */
-export const mayWork = ({ kind, detail }: BlockProblem) =>
-  kind === 'error' && detail !== texts.data.unknownIndicator;
+/** Failed data, that another try may bring: these would fail the same way. */
+const LASTING: readonly string[] = [texts.data.unknownIndicator, texts.data.typedTable];
+export const mayWork = ({ kind, detail }: BlockProblem) => kind === 'error' && !LASTING.includes(detail);
 /** A figure on the page without its source. One that is not there yet has nothing to cite. */
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 

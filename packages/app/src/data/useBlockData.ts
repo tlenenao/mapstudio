@@ -77,11 +77,13 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   const { timeZone } = settings;
   // Read at each render, and on return to the tab: midnight may have passed.
   const today = useSyncExternalStore(onVisibility, () => todayIn(timeZone).toString());
-  const asked = pageOf(definition).blocks.flatMap(
-    (block): { id: string; request: DataRequest; indicator: Indicator | undefined }[] => {
-      if (block.type !== 'kpi' && block.type !== 'chart') return [];
-      const named = ({ id, version }: Indicator) => `${id}@${version}` === block.data.indicator;
-      return [{ id: block.id, request: block.data, indicator: settings.indicators.find(named) }];
+  const blocks = pageOf(definition).blocks.filter((block) => block.type === 'kpi' || block.type === 'chart');
+  const asked = blocks.flatMap(
+    ({ id, data }): { id: string; request: DataRequest; indicator: Indicator | undefined }[] => {
+      if (data.from !== 'catalogue') return [];
+      const { request } = data;
+      const named = ({ id, version }: Indicator) => `${id}@${version}` === request.indicator;
+      return [{ id, request, indicator: settings.indicators.find(named) }];
     },
   );
 
@@ -141,6 +143,8 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     if (results[i]?.data) return entry({ status: 'ready', result: results[i].data });
     return entry(state?.error ? { status: 'error', message: messageOf(state.error) } : { status: 'loading' });
   });
+  for (const { id, data } of blocks)
+    if (data.from === 'table') now.push([id, { status: 'error', message: texts.data.typedTable }, '']);
   const [held, setHeld] = useState<Results>(new Map());
   const next = follow(held, now);
   if (next !== held) setHeld(next);

@@ -10,6 +10,7 @@ import {
   type JsonPatch,
   type LockResponse,
   parseDefinition,
+  SCHEMA_VERSION,
   type VersionSummary,
 } from '@mapstudio/core';
 import { type Kysely, sql, type Transaction } from 'kysely';
@@ -180,7 +181,10 @@ export function createStore({
           .executeTakeFirst();
         if (known) return known.revision;
         await requireLock(trx, user, id, tab);
-        if (revision !== request.baseRevision) throw new ApiFailure('conflict', { revision });
+        // Patches written for another form of the definition: a page left open since before an update. It then reads
+        // the definition again, and asks to be reloaded.
+        if (request.schemaVersion !== SCHEMA_VERSION || revision !== request.baseRevision)
+          throw new ApiFailure('conflict', { revision });
         const { definition } = await trx
           .selectFrom('definitions')
           .select('definition')

@@ -9,6 +9,7 @@ import {
   type FrozenParagraph,
   frozenLayoutSchema,
   type Paragraph,
+  type TextRole,
   type TextRun,
 } from '../schema/index.ts';
 import {
@@ -21,7 +22,6 @@ import {
   readableText,
   savedLines,
   styleOf,
-  type TextRole,
   textKey,
   typeset,
 } from './index.ts';

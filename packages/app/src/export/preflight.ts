@@ -4,7 +4,7 @@ import type { BlockProblem, Composition } from '../page/compose.ts';
 // The others stop the export: something is missing on the page, or it would tell something false.
 const WARNINGS: readonly BlockProblem['kind'][] = ['no-data', 'missing-alt'];
 // The page only shows a frame with their name: `contentOf`. The task that draws one removes it from here.
-const NOT_DRAWN: readonly BlockType[] = ['table', 'pictogram', 'image'];
+const NOT_DRAWN: readonly BlockType[] = ['table', 'pictogram', 'image', 'qr'];
 // Each use of a map has its own file: the drawing in what is read, the PDF laid over the page in what is printed.
 const WITH_SVG: readonly ExportOutput[] = ['svg', 'pdf-accessible'];
 
@@ -19,7 +19,8 @@ export function preflight(
   const undrawn = pageOf(definition).blocks.flatMap(({ id, type }): BlockProblem[] => {
     const content = drawn.get(id);
     if (!content || told.has(id)) return [];
-    if (NOT_DRAWN.includes(type)) return [{ block: id, kind: 'not-drawn', detail: '' }];
+    if (NOT_DRAWN.includes(type) || (type === 'shape' && content.kind === 'drawing'))
+      return [{ block: id, kind: 'not-drawn', detail: '' }];
     if (type !== 'map') return [];
     return content.kind === 'map' && content.files[file] !== null
       ? []

@@ -8,6 +8,7 @@ import {
   DefinitionError,
   type FrozenLayout,
   type JsonPatch,
+  parseDefinition,
   SCHEMA_VERSION,
 } from '@mapstudio/core';
 
@@ -70,7 +71,7 @@ export function createFakeService() {
       throw new Refusal(409, { error: 'conflict', revision: stored.revision });
     let definition: Definition;
     try {
-      definition = applyPatches(stored.definition, request.patches);
+      definition = applyPatches(parseDefinition(stored.definition), request.patches);
     } catch (error) {
       throw error instanceof DefinitionError ? new Refusal(400, { error: 'invalid' }) : error;
     }

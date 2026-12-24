@@ -153,15 +153,19 @@ test('undoing a merged addition and removal at the same place sends both', () =>
   expect(applyPatches(removed.definition, emitted?.patches ?? [])).toEqual(three.definition);
 });
 test('emptying an optional field survives JSON, and so does undoing it', () => {
-  const block = (draft: Definition) => blocksOf(draft)[0] as Extract<Block, { type: 'kpi' }>;
+  const requestOf = (draft: Definition) => {
+    const { data } = blocksOf(draft)[0] as Extract<Block, { type: 'kpi' }>;
+    if (data.from !== 'catalogue') throw new Error('not of the catalogue');
+    return data.request;
+  };
   const dated = commit(three, info('c1', 1), (draft) => {
-    block(draft).data.period = { kind: 'year', year: 2024 };
+    requestOf(draft).period = { kind: 'year', year: 2024 };
   }).history;
   const emptied = commit(dated, info('c2', 2), (draft) => {
     // What a form does when the author clears the field.
-    Object.assign(block(draft).data, { period: undefined });
+    Object.assign(requestOf(draft), { period: undefined });
   });
-  expect(emptied.emitted?.patches).toEqual([{ op: 'remove', path: '/pages/0/blocks/0/data/period' }]);
+  expect(emptied.emitted?.patches).toEqual([{ op: 'remove', path: '/pages/0/blocks/0/data/request/period' }]);
   const received = JSON.parse(JSON.stringify(emptied.emitted?.patches)).map(patchSchema.parse);
   expect(applyPatches(dated.definition, received)).toEqual(three.definition);
   const undone = undo(emptied.history, info('c3', 3)).emitted;

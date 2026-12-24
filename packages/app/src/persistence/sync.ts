@@ -7,8 +7,10 @@ import {
   type DefinitionRecord,
   type FrozenLayout,
   frozenLayoutSchema,
+  type JsonPatch,
   MAX_PATCHES,
-  migrate,
+  parseDefinition,
+  SCHEMA_VERSION,
 } from '@mapstudio/core';
 import { type ApiClient, codeOf, type FailureCode } from './api.ts';
 import type { Draft, DraftStore, Waiting } from './draft.ts';
@@ -80,8 +82,8 @@ const MAX_BYTES = 1_500_000;
 const MAX_VALUES = 105_000;
 const MAX_KEEPALIVE_BYTES = 64 * 1024;
 const MAX_LABEL = 240;
-// Of a request without its patches and its layout: five properties, a label, two identifiers.
-const ENVELOPE = { bytes: 2000, values: 5 };
+// Of a request without its patches and its layout: six properties, a label, two identifiers.
+const ENVELOPE = { bytes: 2000, values: 6 };
 
 type Size = { patches: number; bytes: number; values: number };
 type Batch = NonNullable<Draft['batch']>;
@@ -130,15 +132,34 @@ function fits(changes: readonly Waiting[], layout?: FrozenLayout): boolean {
   return patches <= MAX_PATCHES && bytes <= MAX_BYTES && values <= MAX_VALUES;
 }
 
+/**
+ * The draft of an older application: its changes name places of the old form. They are made there, then become one
+ * change of the new form, whole. A send that had left is forgotten: if it arrived, the revision says so.
+ */
+function upgrade({ base: old, pending, ...rest }: Draft): Known {
+  const base = { ...old, definition: parseDefinition(old.definition) };
+  const definition = applyPatches(old.definition, patchesOf(pending));
+  const patches = (Object.keys(definition) as (keyof Definition)[])
+    .filter((key) => JSON.stringify(definition[key]) !== JSON.stringify(base.definition[key]))
+    .map(
+      (key): JsonPatch => ({ op: 'replace', path: `/${key}`, value: definition[key] as JsonPatch['value'] }),
+    );
+  const last = pending.at(-1);
+  // Its identifier too: `persist` recognises by it the draft that this one replaces.
+  const waiting = last && patches.length > 0 ? [{ ...last, patches }] : [];
+  return { draft: { ...rest, base, pending: waiting, batch: null }, definition };
+}
 /** What the storage holds, when it is a draft that still gives a definition. */
 function understand(found: unknown): Known | 'none' | 'unreadable' {
   const draft = found as Draft | undefined;
   if (draft?.base === undefined) return 'none';
   try {
-    const base = { ...draft.base, definition: migrate(draft.base.definition) as Definition };
-    const definition = applyPatches(base.definition, patchesOf(draft.pending));
+    const isOld = draft.base.definition.schemaVersion < SCHEMA_VERSION;
+    const known = isOld
+      ? upgrade(draft)
+      : { draft, definition: applyPatches(draft.base.definition, patchesOf(draft.pending)) };
     const layout = draft.layout && sizeOf(draft.layout, true) ? draft.layout : null;
-    return { draft: { ...draft, base, layout }, definition };
+    return { ...known, draft: { ...known.draft, layout } };
   } catch {
     return 'unreadable';
   }
@@ -325,6 +346,7 @@ export function createSync(
     return {
       changeId,
       baseRevision: revision,
+      schemaVersion: SCHEMA_VERSION,
       // `toWellFormed`: the cut may fall inside a character, and the service would refuse the half.
       label: (changes.at(-1) as Waiting).label.slice(0, MAX_LABEL).toWellFormed(),
       patches: patchesOf(changes),
