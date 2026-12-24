@@ -17,9 +17,11 @@ export function App() {
         <Route path={CALLBACK} component={Callback} />
         <Route>
           <SignedIn>
-            {() => (
+            {(session) => (
               <Switch>
-                <Route path="/" component={Library} />
+                <Route path="/">
+                  <Library session={session} />
+                </Route>
                 <Route path="/e/:id" component={Editor} />
                 <Route>
                   <main>

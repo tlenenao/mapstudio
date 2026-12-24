@@ -1,0 +1,27 @@
+.save {
+  display: grid;
+  gap: var(--ms-space-2);
+}
+
+.line {
+  margin: 0;
+  color: var(--ms-color-muted);
+  font-size: var(--ms-text-small);
+}
+
+.warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-2) var(--ms-space-4);
+}
+
+/* Still read by the screen readers. */
+.hidden {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  clip-path: inset(50%);
+}

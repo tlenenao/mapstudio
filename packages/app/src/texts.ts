@@ -1,4 +1,4 @@
-import type { BlockType, SlotId } from '@mapstudio/core';
+import type { BlockType, FormatId, SlotId } from '@mapstudio/core';
 
 const slots: Record<SlotId, string> = {
   banner: 'bandeau',
@@ -17,13 +17,118 @@ const types: Record<BlockType, string> = {
   image: 'image',
   shape: 'forme',
 };
+const formats: Record<FormatId, string> = {
+  'a4-portrait': 'A4 portrait',
+  'a4-landscape': 'A4 paysage',
+  'a3-portrait': 'A3 portrait',
+  'a3-landscape': 'A3 paysage',
+  square: 'Carré, 1080 × 1080',
+  story: 'Vertical, 1080 × 1920',
+  slide: 'Diapositive, 1920 × 1080',
+  banner: 'Bandeau, 1500 × 500',
+};
+const changes = (count: number) => (count > 1 ? `${count} modifications` : 'Une modification');
 const size = ({ cols, rows }: { cols: number; rows: number }) =>
   `${cols} colonne${cols > 1 ? 's' : ''} sur ${rows} rangée${rows > 1 ? 's' : ''}`;
 
 // Every text of the interface.
 export const texts = {
   loading: 'Chargement…',
-  library: { title: 'Bibliothèque' },
+  library: {
+    title: 'Bibliothèque',
+    format: 'Format',
+    formats,
+    create: 'Nouvelle infographie',
+    creating: 'Création en cours…',
+    empty: 'Aucune infographie pour l’instant. Choisissez un format, puis créez la première.',
+    list: 'Vos infographies',
+    changed: (at: string) => `modifiée ${at}`,
+    more: 'Afficher la suite',
+    remove: 'Supprimer',
+    removeOne: (title: string) => `Supprimer « ${title} »`,
+    removeTitle: 'Supprimer cette infographie ?',
+    removeText: (title: string) => `« ${title} » disparaîtra de votre bibliothèque.`,
+    removed: (title: string) => `« ${title} » est supprimée.`,
+    cancel: 'Annuler',
+    retry: 'Réessayer',
+    notLoaded: 'La bibliothèque n’a pas pu être lue : MapStudio ne répond pas.',
+    notRemoved: 'La suppression n’a pas été confirmée : MapStudio ne répond pas.',
+    notCreated: 'L’infographie n’a pas été créée : MapStudio a refusé la demande.',
+    perhapsCreated:
+      'MapStudio n’a pas confirmé la création : l’infographie existe peut-être déjà. Regardez la liste avant de recommencer.',
+  },
+  save: {
+    at: (time: string) => `à ${time}`,
+    on: (day: string, time: string) => `le ${day} à ${time}`,
+    opening: 'Ouverture…',
+    notOpened: 'Non ouverte',
+    saved: (at: string) => `Enregistré ${at}`,
+    saving: 'Enregistrement…',
+    local: 'Enregistré sur cet appareil',
+    offline: 'Enregistré sur cet appareil. MapStudio ne répond pas, nouvel essai automatique.',
+    offlineUnwritten: 'Non enregistré. MapStudio ne répond pas : gardez cette page ouverte.',
+    offlineReading: 'Lecture seule : MapStudio ne répond pas. Voici ce que cet appareil a gardé.',
+    conflict: 'Non enregistré : modifiée ailleurs',
+    rejected: 'Non enregistré : refusé par MapStudio',
+    locked: 'Lecture seule : ouverte dans un autre onglet',
+    outdated: 'Lecture seule : MapStudio doit être rechargé',
+    backOnline: 'MapStudio répond de nouveau, tout est enregistré.',
+    recovered: (count: number) =>
+      `${changes(count)} de votre dernière visite, ${count > 1 ? 'gardées' : 'gardée'} sur cet appareil : votre travail est repris.`,
+    copied: 'Votre version est gardée. Vous travaillez maintenant dans la copie.',
+    close: 'Fermer',
+    cancel: 'Annuler',
+    retry: 'Réessayer',
+    reload: 'Recharger la page',
+    takeOver: 'Reprendre ici',
+    takeOverWithout: 'Reprendre ici sans elles',
+    choose: 'Choisir la version à garder',
+    copy: 'Garder ma version dans une copie',
+    revert: 'Reprendre la version enregistrée',
+    copying: 'Copie en cours…',
+    dropDraft: 'Supprimer ces anciennes modifications',
+    home: 'Revenir à la bibliothèque',
+    conflictText: 'Cette infographie a été modifiée ailleurs : vos dernières modifications ne partent plus.',
+    rejectedText: 'Le service refuse vos dernières modifications.',
+    rejectedEmpty:
+      'Le service n’ouvre plus cette infographie, peut-être supprimée. Voici ce que cet appareil a gardé.',
+    kept: 'Elles sont conservées sur cet appareil.',
+    notKept: 'Cet appareil n’a pas pu les conserver : ne fermez pas cette page.',
+    lockedText: 'Ouvert dans un autre onglet ou sur un autre appareil.',
+    lockedUnwritten: 'Vos dernières modifications dans cet onglet ne sont écrites nulle part.',
+    outdatedText:
+      'Cette infographie a été enregistrée par une version plus récente de MapStudio. Rechargez la page pour la modifier.',
+    warnings: {
+      storage:
+        'Cet appareil ne peut rien conserver : votre travail n’est à l’abri qu’une fois « Enregistré » par MapStudio.',
+      layout:
+        'Les coupures de lignes n’ont pas pu être enregistrées : elles peuvent changer à la réouverture.',
+      draft:
+        'Cet appareil garde d’anciennes modifications, devenues illisibles. Tant qu’elles y sont, il ne peut pas conserver les nouvelles.',
+    },
+    failures: {
+      gone: 'Cette infographie n’existe pas, ou plus.',
+      recent: 'Cette infographie demande une version plus récente de MapStudio. Rechargez la page.',
+      session: 'L’infographie n’a pas pu être ouverte : votre session a expiré.',
+      silent: 'L’infographie n’a pas pu être ouverte : MapStudio ne répond pas.',
+    },
+    chooseTitle: 'Quelle version garder ?',
+    copyMeans: 'La copie contient tout ce que vous voyez. La version enregistrée ne change pas.',
+    revertMeans: (count: number) =>
+      count > 1
+        ? `Reprendre la version enregistrée abandonne vos ${count} dernières modifications.`
+        : 'Reprendre la version enregistrée abandonne votre dernière modification.',
+    takeOverTitle: 'Garder vos dernières modifications ?',
+    takeOverText: (count: number) =>
+      count > 1
+        ? `${count} modifications de cet onglet ne sont écrites nulle part. Reprendre ici les abandonne, sauf dans une copie.`
+        : 'Une modification de cet onglet n’est écrite nulle part. Reprendre ici l’abandonne, sauf dans une copie.',
+    notCopied: 'La copie n’a pas été créée : MapStudio a refusé la demande. Rien n’est perdu.',
+    perhapsCopied:
+      'MapStudio n’a pas confirmé la copie : elle existe peut-être déjà. Regardez dans la bibliothèque avant de recommencer. Votre version reste ici.',
+    signOutAnyway:
+      'Des modifications ne sont enregistrées nulle part et seront perdues. Se déconnecter quand même ?',
+  },
   editor: {
     title: 'Éditeur',
     page: 'Page',

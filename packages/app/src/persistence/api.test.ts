@@ -31,7 +31,7 @@ const request = (changeId = crypto.randomUUID()) => ({
 
 test('every route', async () => {
   const { service, api } = setup();
-  expect(await api.list()).toEqual([]);
+  expect(await api.list()).toMatchObject([{ id: ID, title: 'Sans titre', format: 'a4-portrait' }]);
   expect((await api.read(ID)).revision).toBe(1);
   expect((await api.lock(ID)).holder).toBe('you');
   expect(await api.change(ID, request())).toEqual({ revision: 2 });

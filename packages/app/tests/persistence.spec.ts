@@ -1,0 +1,493 @@
+import { newDefinition } from '@mapstudio/core';
+import type { Page } from '@playwright/test';
+import type { FakeService } from '../src/persistence/testing/service.ts';
+import { serveDefinitions } from './definitions.ts';
+import { expect, expectAccessible, test as guarded } from './fixtures.ts';
+import { type Portal, signIn, simulatePortal } from './portal.ts';
+
+const test = guarded.extend<{ portal: Portal; service: FakeService }>({
+  portal: async ({ context, problems }, use) => {
+    // After the guard: its routes come first.
+    expect(problems).toEqual([]);
+    await use(await simulatePortal(context));
+  },
+  service: async ({ context, portal }, use) => {
+    const service = await serveDefinitions(context, portal);
+    service.seed(ID, titled('Bilan'));
+    service.find(ID).updatedAt = '2026-01-15T07:42:00.000Z';
+    await use(service);
+  },
+});
+const ID = '00000000-0000-4000-8000-000000000001';
+const HOLDER = `/tests/pages/save.html?id=${ID}`;
+const titled = (text: string) => ({ ...newDefinition('page-1'), title: { mode: 'auto' as const, text } });
+const heading = (page: Page) => page.getByRole('heading', { level: 1 });
+const field = (page: Page) => page.getByRole('textbox', { name: 'Titre' });
+const editable = (page: Page) => page.getByTestId('editable');
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const press = (page: Page, name: string) => button(page, name).click();
+const says = (page: Page, text: string | RegExp) => expect(page.getByText(text).first()).toBeVisible();
+/** Sends now, and tries again now, as when the network is back. */
+const online = (page: Page) => page.evaluate(() => void dispatchEvent(new Event('online')));
+const titleIn = (service: FakeService, id = ID) => service.find(id).definition.title.text;
+const elsewhere = (service: FakeService) =>
+  service.elsewhere(ID, [{ op: 'replace', path: '/title/text', value: 'Changé ailleurs' }]);
+const count = (service: FakeService, name: string) => service.names().filter((each) => each === name).length;
+const draftsOf = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<unknown[]>((resolve, reject) => {
+        const opening = indexedDB.open('mapstudio');
+        opening.onerror = () => reject(opening.error);
+        opening.onsuccess = () => {
+          const reading = opening.result.transaction('drafts').objectStore('drafts').getAll();
+          reading.onsuccess = () => {
+            opening.result.close();
+            resolve(reading.result);
+          };
+        };
+      }),
+  );
+
+async function signedIn(page: Page): Promise<void> {
+  await page.goto('/');
+  await signIn(page);
+  await expect(heading(page)).toHaveText('Bibliothèque');
+}
+/** The page of the tests: the real save, around one field. */
+async function open(page: Page): Promise<void> {
+  await signedIn(page);
+  await page.goto(HOLDER);
+  await expect(field(page)).toBeVisible();
+}
+/** Opened with a change that never left this device, after another device changed the infographic. */
+async function openInConflict(page: Page, service: FakeService): Promise<void> {
+  await open(page);
+  service.fate = ({ name }) => (name === 'PATCH' ? 'unreachable' : 'served');
+  await field(page).fill('Ma version');
+  await says(page, 'Enregistré sur cet appareil');
+  await page.goto('/');
+  await expect(heading(page)).toHaveText('Bibliothèque');
+  service.fate = () => 'served';
+  elsewhere(service);
+  await page.goto(HOLDER);
+  await expect(page.getByRole('alert')).toContainText('modifiée ailleurs');
+}
+
+test.describe('the save', () => {
+  test('says where the work is, at each step', async ({ page, service }) => {
+    await open(page);
+    await says(page, 'Enregistré à 08:42');
+    await expectAccessible(page);
+    await field(page).fill('Bilan annuel');
+    await says(page, 'Enregistré sur cet appareil');
+    expect(titleIn(service)).toBe('Bilan');
+    await online(page);
+    await says(page, 'Enregistré à 10:00');
+    expect(titleIn(service)).toBe('Bilan annuel');
+    // Neither the token nor anything of the session is in the draft.
+    expect(JSON.stringify(await draftsOf(page))).not.toMatch(/access-\d|refresh-\d/);
+  });
+  test('a change, then a reload at once: nothing is lost, and the page is still editable', async ({
+    page,
+    service,
+  }) => {
+    await open(page);
+    await field(page).fill('Bilan annuel');
+    await page.reload();
+    await expect(field(page)).toHaveValue('Bilan annuel');
+    await expect(editable(page)).toHaveText('modifiable');
+    await field(page).fill('Bilan annuel, suite');
+    await online(page);
+    await expect.poll(() => titleIn(service)).toBe('Bilan annuel, suite');
+    expect(service.log).toHaveLength(2);
+  });
+  test('sends when the tab is hidden', async ({ page, service }) => {
+    await open(page);
+    await field(page).fill('Bilan annuel');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect.poll(() => titleIn(service)).toBe('Bilan annuel');
+  });
+  test('a tab closed while the service is silent, then opened again: shown, then taken back', async ({
+    context,
+    page,
+    service,
+  }) => {
+    await open(page);
+    service.fate = () => 'unreachable';
+    await field(page).fill('Bilan annuel');
+    await says(page, 'Enregistré sur cet appareil');
+    await page.close();
+    // The lock was not given back.
+    service.find(ID).lock = null;
+    const again = await context.newPage();
+    await open(again);
+    await expect(field(again)).toHaveValue('Bilan annuel');
+    await expect(editable(again)).toHaveText('lecture seule');
+    await says(again, /^Lecture seule : MapStudio ne répond pas/);
+    await expectAccessible(again);
+    service.fate = () => 'served';
+    await online(again);
+    await says(again, /^Une modification de votre dernière visite/);
+    await expect(editable(again)).toHaveText('modifiable');
+    await expect(field(again)).toHaveValue('Bilan annuel');
+    await expect.poll(() => titleIn(service)).toBe('Bilan annuel');
+    await press(again, 'Fermer');
+    await expect(again.getByText(/dernière visite/)).toHaveCount(0);
+    // The button is gone: the keyboard goes on from the state.
+    await expect(again.getByText(/^Enregistré/).first()).toBeFocused();
+  });
+  test('announces a failure and the return, not each save', async ({ page, service }) => {
+    await open(page);
+    await page.evaluate(() => {
+      const heard: string[] = [];
+      Object.assign(window, { heard });
+      new MutationObserver(() => {
+        const text = document.querySelector('[role=status]')?.textContent ?? '';
+        if (text !== heard.at(-1)) heard.push(text);
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    const heard = () => page.evaluate(() => (window as unknown as { heard: string[] }).heard);
+    for (const text of ['a', 'b']) {
+      await field(page).fill(text);
+      await online(page);
+      await expect.poll(() => titleIn(service)).toBe(text);
+    }
+    expect((await heard()).filter(Boolean)).toEqual([]);
+    service.fate = () => 'unreachable';
+    await field(page).fill('c');
+    await online(page);
+    await says(page, /MapStudio ne répond pas, nouvel essai automatique/);
+    service.fate = () => 'served';
+    await online(page);
+    await expect.poll(() => titleIn(service)).toBe('c');
+    await expect
+      .poll(async () => (await heard()).filter(Boolean))
+      .toEqual([
+        'Enregistré sur cet appareil. MapStudio ne répond pas, nouvel essai automatique.',
+        'MapStudio répond de nouveau, tout est enregistré.',
+      ]);
+  });
+  test('cannot be opened: said, then offered again', async ({ page, service }) => {
+    await signedIn(page);
+    service.fate = () => 'unreachable';
+    await page.goto(HOLDER);
+    await expect(page.getByRole('alert')).toContainText('MapStudio ne répond pas');
+    await says(page, 'Non ouverte');
+    await expectAccessible(page);
+    service.fate = () => 'served';
+    await button(page, 'Réessayer').press('Enter');
+    await expect(field(page)).toHaveValue('Bilan');
+    await expect(page.getByText('Enregistré à 08:42')).toBeFocused();
+  });
+  test('an infographic that is gone leads back to the library', async ({ page, service }) => {
+    await signedIn(page);
+    service.definitions.clear();
+    await page.goto(HOLDER);
+    await expect(page.getByRole('alert')).toContainText('n’existe pas, ou plus');
+    await expect(page.getByRole('link', { name: 'Revenir à la bibliothèque' })).toHaveAttribute('href', '/');
+  });
+});
+
+test.describe('two tabs', () => {
+  test('the second reads, then takes over without any loss', async ({ context, page, service }) => {
+    await open(page);
+    await field(page).fill('Bilan annuel');
+    await says(page, 'Enregistré sur cet appareil');
+    const second = await context.newPage();
+    await open(second);
+    await says(second, 'Lecture seule : ouverte dans un autre onglet');
+    await expect(editable(second)).toHaveText('lecture seule');
+    await expect(field(second)).toHaveValue('Bilan');
+    await expectAccessible(second);
+    await button(second, 'Reprendre ici').press('Enter');
+    await expect(editable(second)).toHaveText('modifiable');
+    await expect(field(second)).toHaveValue('Bilan annuel');
+    await expect(second.getByText(/^Enregistré/).first()).toBeFocused();
+    await expect.poll(() => titleIn(service)).toBe('Bilan annuel');
+  });
+  test('what is written nowhere is offered a copy before taking over again', async ({
+    context,
+    page,
+    service,
+  }) => {
+    await open(page);
+    const second = await context.newPage();
+    await open(second);
+    await press(second, 'Reprendre ici');
+    await expect(editable(second)).toHaveText('modifiable');
+    // The first learns it at its next change.
+    await field(page).fill('Écrit nulle part');
+    await says(page, /ne sont écrites nulle part/);
+    await expect(editable(page)).toHaveText('lecture seule');
+    await press(page, 'Reprendre ici');
+    const dialog = page.getByRole('dialog', { name: 'Garder vos dernières modifications ?' });
+    await expect(dialog).toContainText('Une modification de cet onglet n’est écrite nulle part');
+    await expectAccessible(page);
+    await page.keyboard.press('Escape');
+    await expect(button(page, 'Reprendre ici')).toBeFocused();
+    await press(page, 'Reprendre ici');
+    await press(page, 'Garder ma version dans une copie');
+    await says(page, /Vous travaillez maintenant dans la copie/);
+    await expect(field(page)).toHaveValue('Écrit nulle part');
+    await expect(editable(page)).toHaveText('modifiable');
+    expect(service.definitions.size).toBe(2);
+    expect(titleIn(service)).toBe('Bilan');
+    // The other tab was not disturbed.
+    await field(second).fill('Suite');
+    await online(second);
+    await expect.poll(() => titleIn(service)).toBe('Suite');
+  });
+});
+
+test.describe('a conflict', () => {
+  test('is kept in a copy, with the keyboard only', async ({ page, service }) => {
+    await openInConflict(page, service);
+    await says(page, 'Non enregistré : modifiée ailleurs');
+    await expect(field(page)).toHaveValue('Ma version');
+    await expectAccessible(page);
+    await button(page, 'Choisir la version à garder').press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Quelle version garder ?' });
+    await expect(dialog).toBeVisible();
+    await expectAccessible(page);
+    // The focus is in the dialog and stays there.
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press('Tab');
+      expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(button(page, 'Choisir la version à garder')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await button(page, 'Garder ma version dans une copie').press('Enter');
+    await says(page, /Vous travaillez maintenant dans la copie/);
+    await expect(dialog).toHaveCount(0);
+    await expect(field(page)).toHaveValue('Ma version');
+    await expect(page.getByText(/^Enregistré/).first()).toBeFocused();
+    expect(titleIn(service)).toBe('Changé ailleurs');
+    expect([...service.definitions.keys()].map((id) => titleIn(service, id)).sort()).toEqual([
+      'Changé ailleurs',
+      'Ma version',
+    ]);
+  });
+  test('a copy whose answer is lost: said as it is, and nothing is given up', async ({ page, service }) => {
+    await openInConflict(page, service);
+    service.fate = ({ name }) => (name === 'POST /' ? 'lost' : 'served');
+    await press(page, 'Choisir la version à garder');
+    await press(page, 'Garder ma version dans une copie');
+    await expect(page.getByRole('alert').last()).toContainText('elle existe peut-être déjà');
+    await expectAccessible(page);
+    expect(count(service, 'POST /')).toBe(1);
+    await press(page, 'Annuler');
+    await expect(field(page)).toHaveValue('Ma version');
+    expect(await draftsOf(page)).toMatchObject([{ pending: [{}] }]);
+  });
+  test('two presses make one copy', async ({ page, service }) => {
+    await openInConflict(page, service);
+    await press(page, 'Choisir la version à garder');
+    await button(page, 'Garder ma version dans une copie').dblclick();
+    await says(page, /Vous travaillez maintenant dans la copie/);
+    expect(count(service, 'POST /')).toBe(1);
+  });
+  test('the version saved, even when it does not open at once', async ({ page, service }) => {
+    await openInConflict(page, service);
+    service.fate = () => 'unreachable';
+    await press(page, 'Choisir la version à garder');
+    await expect(page.getByRole('dialog')).toContainText('abandonne votre dernière modification');
+    await press(page, 'Reprendre la version enregistrée');
+    await expect(page.getByRole('alert')).toContainText('n’a pas pu être ouverte');
+    await expect(page.getByText(/^Enregistré/)).toHaveCount(0);
+    await expect(editable(page)).toHaveText('lecture seule');
+    service.fate = () => 'served';
+    await press(page, 'Réessayer');
+    await expect(field(page)).toHaveValue('Changé ailleurs');
+    await expect(editable(page)).toHaveText('modifiable');
+  });
+  test('a change that the service refuses', async ({ page, service }) => {
+    await open(page);
+    service.fate = ({ name }) => (name === 'PATCH' ? 413 : 'served');
+    await field(page).fill('Trop grand');
+    await online(page);
+    await expect(page.getByRole('alert')).toHaveText(
+      /^Le service refuse vos dernières modifications. Elles sont conservées sur cet appareil./,
+    );
+    await expectAccessible(page);
+  });
+});
+
+test.describe('a storage that refuses everything', () => {
+  test.beforeEach(({ context }) =>
+    context.addInitScript(() => {
+      IDBObjectStore.prototype.put = () => {
+        throw new DOMException('full', 'QuotaExceededError');
+      };
+    }),
+  );
+  test('is said, and the browser asks before closing only while a change is written nowhere', async ({
+    page,
+    service,
+  }) => {
+    await open(page);
+    const asked: string[] = [];
+    page.on('dialog', async (dialog) => {
+      asked.push(dialog.type());
+      await dialog.dismiss();
+    });
+    await says(page, /^Cet appareil ne peut rien conserver/);
+    await expectAccessible(page);
+    await field(page).fill('Envoyé aussitôt');
+    await expect.poll(() => titleIn(service)).toBe('Envoyé aussitôt');
+    service.fate = () => 'unreachable';
+    await field(page).fill('Écrit nulle part');
+    await says(page, /^Non enregistré\. MapStudio ne répond pas/);
+    await page.close({ runBeforeUnload: true });
+    await expect.poll(() => asked).toEqual(['beforeunload']);
+    // The person stayed. Signing out asks as well.
+    await press(page, 'Se déconnecter');
+    await expect.poll(() => asked).toEqual(['beforeunload', 'confirm']);
+    await expect(field(page)).toHaveValue('Écrit nulle part');
+    service.fate = () => 'served';
+    await online(page);
+    await expect.poll(() => titleIn(service)).toBe('Écrit nulle part');
+    await says(page, 'Enregistré à 10:00');
+    await page.goto('/');
+    await expect(heading(page)).toHaveText('Bibliothèque');
+    expect(asked).toHaveLength(2);
+  });
+});
+
+test.describe('the session', () => {
+  test('signing out sends the last change, gives the lock back and leaves no content', async ({
+    page,
+    service,
+  }) => {
+    await open(page);
+    await field(page).fill('Bilan annuel');
+    await press(page, 'Se déconnecter');
+    await expect(heading(page)).toHaveText('Connexion');
+    expect(titleIn(service)).toBe('Bilan annuel');
+    expect(service.find(ID).lock).toBeNull();
+    expect(await draftsOf(page)).toEqual([{ tab: expect.any(String) }]);
+  });
+  test('expired, then signed in again: the same page, with its changes', async ({
+    page,
+    portal,
+    service,
+  }) => {
+    await open(page);
+    portal.oauth.accessTokens.clear();
+    portal.oauth.options.failure = 'refused';
+    await field(page).fill('Bilan annuel');
+    await online(page);
+    await says(page, /MapStudio ne répond pas/);
+    portal.oauth.options.failure = 'none';
+    await press(page, 'Se reconnecter');
+    // The address of the test page belongs to another document.
+    await expect(heading(page)).toHaveText('Page introuvable');
+    expect(page.url()).toContain(HOLDER);
+    await page.goto(HOLDER);
+    await expect(field(page)).toHaveValue('Bilan annuel');
+    // Not « ouverte dans un autre onglet »: the other one was this page, before the sign-in.
+    await expect(editable(page)).toHaveText('modifiable');
+    await expect.poll(() => titleIn(service)).toBe('Bilan annuel');
+  });
+});
+
+test.describe('the library', () => {
+  test('lists the infographics, the newest first, with the time of the reader', async ({ page, service }) => {
+    service.seed('00000000-0000-4000-8000-000000000002', titled('Plus ancien'));
+    service.find('00000000-0000-4000-8000-000000000002').updatedAt = '2025-12-31T23:30:00.000Z';
+    await signedIn(page);
+    const items = page.getByRole('list', { name: 'Vos infographies' }).getByRole('listitem');
+    await expect(items).toHaveText([
+      /^BilanA4 portrait, modifiée à 08:42/,
+      /^Plus ancienA4 portrait, modifiée le 1 janvier 2026 à 00:30/,
+    ]);
+    await expectAccessible(page);
+    await page.getByRole('link', { name: 'Bilan' }).press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/e/${ID}$`));
+  });
+  test('creates one in the format chosen, once, even with two presses', async ({ page, service }) => {
+    service.definitions.clear();
+    await signedIn(page);
+    await says(page, /^Aucune infographie/);
+    await expectAccessible(page);
+    const answer = Promise.withResolvers<'served'>();
+    service.fate = ({ name }) => (name === 'POST /' ? answer.promise : 'served');
+    await button(page, 'A4 portrait Format')
+      .or(page.getByRole('button', { name: /Format/ }))
+      .first()
+      .click();
+    await page.getByRole('option', { name: 'A3 paysage' }).click();
+    await button(page, 'Nouvelle infographie').dblclick();
+    await expect(page.getByRole('status')).toHaveText('Création en cours…');
+    answer.resolve('served');
+    await expect(page).toHaveURL(/\/e\/[0-9a-f-]{36}$/);
+    expect(count(service, 'POST /')).toBe(1);
+    const [created] = [...service.definitions.values()];
+    expect(created?.definition.parameters.format).toBe('a3-landscape');
+  });
+  test('says that an infographic may exist when the answer is lost, and shows it', async ({
+    page,
+    service,
+  }) => {
+    service.definitions.clear();
+    await signedIn(page);
+    service.fate = ({ name }) => (name === 'POST /' ? 'lost' : 'served');
+    await press(page, 'Nouvelle infographie');
+    await expect(page.getByRole('alert')).toContainText('existe peut-être déjà');
+    await expect(page.getByRole('link', { name: 'Sans titre' })).toBeVisible();
+    await expectAccessible(page);
+    expect(count(service, 'POST /')).toBe(1);
+  });
+  test('says that nothing was created when the service refuses', async ({ page, service }) => {
+    await signedIn(page);
+    service.fate = ({ name }) => (name === 'POST /' ? 429 : 'served');
+    await press(page, 'Nouvelle infographie');
+    await expect(page.getByRole('alert')).toContainText('n’a pas été créée');
+  });
+  test('removes one, once confirmed, with the keyboard only', async ({ page, service }) => {
+    await signedIn(page);
+    const remove = button(page, 'Supprimer « Bilan »');
+    await remove.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Supprimer cette infographie ?' });
+    await expect(dialog).toContainText('« Bilan » disparaîtra');
+    await expectAccessible(page);
+    await page.keyboard.press('Escape');
+    await expect(remove).toBeFocused();
+    expect(service.definitions.size).toBe(1);
+    await page.keyboard.press('Enter');
+    await dialog.getByRole('button', { name: 'Supprimer' }).press('Enter');
+    await expect(page.getByRole('status')).toHaveText('« Bilan » est supprimée.');
+    await expect(remove).toHaveCount(0);
+    await expect(heading(page)).toBeFocused();
+    expect(service.definitions.size).toBe(0);
+  });
+  test('says that the service is silent, then reads again', async ({ page, service }) => {
+    service.fate = () => 'unreachable';
+    await signedIn(page);
+    await expect(page.getByRole('alert')).toContainText('MapStudio ne répond pas');
+    await expect(page.getByText(/^Aucune infographie/)).toHaveCount(0);
+    await expectAccessible(page);
+    service.fate = () => 'served';
+    await press(page, 'Réessayer');
+    await expect(page.getByRole('link', { name: 'Bilan' })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+  test('gives the oldest ones on request', async ({ page, service }) => {
+    for (let i = 0; i < 60; i++) {
+      const id = `00000000-0000-4000-9000-0000000000${i + 10}`;
+      service.seed(id, titled(`Fiche ${i}`));
+      service.find(id).updatedAt = new Date(Date.UTC(2025, 0, 1, 0, i)).toISOString();
+    }
+    await signedIn(page);
+    const links = page.getByRole('listitem').getByRole('link');
+    await expect(links).toHaveCount(50);
+    await press(page, 'Afficher la suite');
+    await expect(links).toHaveCount(61);
+    await expect(links.last()).toHaveText('Fiche 0');
+    await expect(button(page, 'Afficher la suite')).toHaveCount(0);
+  });
+});

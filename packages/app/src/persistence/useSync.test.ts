@@ -1,0 +1,278 @@
+import { type Change, type FrozenLayout, newDefinition } from '@mapstudio/core';
+import { IDBFactory } from 'fake-indexeddb';
+import { createStore } from 'idb-keyval';
+import { beforeEach, expect, test, vi } from 'vitest';
+import { createApiClient } from './api.ts';
+import { createDrafts, type Draft, type DraftStore } from './draft.ts';
+import { savings, signInAgain, signOut } from './leave.ts';
+import { createFakeService, type FakeService, type Fate } from './testing/service.ts';
+import { ID, openTab, settle, titled } from './testing/tab.ts';
+import { openSaving, type Saving } from './useSync.ts';
+
+let service: FakeService;
+beforeEach(() => {
+  savings.clear();
+  sessionStorage.clear();
+  globalThis.indexedDB = new IDBFactory();
+  service = createFakeService();
+  service.seed(ID, newDefinition('page-1'));
+});
+
+const drafts = () => createDrafts(createStore('test', 'drafts'));
+const stored = () => drafts().read(ID, 'demo') as Promise<Draft>;
+const elsewhere = () => service.elsewhere(ID, [{ op: 'replace', path: '/title/text', value: 'ailleurs' }]);
+const fresh = async () => ({ token: 'secret-token', username: 'demo', expiresAt: 0 });
+function begin(store: DraftStore = drafts()): Saving {
+  const tab = crypto.randomUUID();
+  return openSaving(ID, {
+    api: createApiClient({ auth: { freshToken: fresh, refresh: fresh }, fetch: service.fetch, tab }),
+    drafts: store,
+    now: () => new Date().toISOString(),
+    newId: () => crypto.randomUUID(),
+    username: 'demo',
+    tab,
+  });
+}
+const full = async () => {
+  throw new DOMException('full', 'QuotaExceededError');
+};
+/** As the editor does: the definition changes, then the change is handed over. */
+async function write(saving: Saving, title: string): Promise<void> {
+  const change: Change = titled(title);
+  const shown = saving.getView().content?.definition ?? newDefinition('page-1');
+  await saving.add(change, { ...shown, title: { ...shown.title, text: title } });
+}
+const titleOf = (id = ID) => service.find(id).definition.title.text;
+const fail = (name: string, fate: Fate) => {
+  service.fate = (call) => (call.name === name ? fate : 'served');
+};
+/** Opened with a change that never left this device, after another device changed the infographic. */
+async function inConflict(): Promise<Saving> {
+  const first = begin();
+  await settle();
+  fail('PATCH', 'unreachable');
+  await write(first, 'mine');
+  await first.close();
+  service.fate = () => 'served';
+  elsewhere();
+  const saving = begin();
+  await settle();
+  expect(saving.getView()).toMatchObject({ content: { recovered: 0 }, state: { status: 'conflict' } });
+  return saving;
+}
+const layoutOf = (count: number): FrozenLayout => ({
+  version: 1,
+  paragraphs: Array.from({ length: count }, (_, index) => ({ key: `k${index}`, height: 1, lines: [] })),
+});
+
+test('the definition and the right to change it come in one view', async () => {
+  const saving = begin();
+  const views = [saving.getView()];
+  saving.subscribe(() => views.push(saving.getView()));
+  expect(saving.getView()).toMatchObject({ phase: 'opening', content: null, state: { readOnly: true } });
+  await settle();
+  expect(saving.getView()).toMatchObject({ phase: 'open', state: { readOnly: false, status: 'saved' } });
+  await openTab(service).sync.open({ takeOver: true });
+  await write(saving, 'a');
+  expect(saving.getView().state.status).toBe('locked');
+  const before = saving.getView().content?.key;
+  await saving.open({ takeOver: true });
+  const { key } = saving.getView().content ?? {};
+  expect(key).not.toBe(before);
+  // Never editable on what was shown before.
+  const editable = views.filter(({ state }) => !state.readOnly);
+  expect(editable.every(({ content }) => content !== null)).toBe(true);
+  const taken = views.findIndex(({ content }) => content?.key === key);
+  const lost = views.findIndex(({ state }) => state.status === 'locked');
+  expect(views.slice(lost, taken).every(({ state }) => state.readOnly)).toBe(true);
+});
+test('a silent service: the draft, then what the service holds, under a new key', async () => {
+  const first = begin();
+  await settle();
+  fail('PATCH', 'unreachable');
+  await write(first, 'a');
+  await first.close();
+  service.fate = () => 'unreachable';
+  const saving = begin();
+  await settle();
+  const { content, state } = saving.getView();
+  expect(state).toMatchObject({ status: 'offline', readOnly: true });
+  // Shown, not taken back yet.
+  expect(content).toMatchObject({ recovered: 0, definition: { title: { text: 'a' } } });
+  service.fate = () => 'served';
+  await saving.flush();
+  await settle();
+  expect(saving.getView()).toMatchObject({ content: { recovered: 1 }, state: { readOnly: false } });
+  expect(saving.getView().content?.key).not.toBe(content?.key);
+  expect(titleOf()).toBe('a');
+});
+test('the version saved cannot be opened after a conflict: said, and offered again', async () => {
+  const saving = await inConflict();
+  const views: string[] = [];
+  saving.subscribe(() => {
+    const { phase, state } = saving.getView();
+    views.push(`${phase} ${state.status}`);
+  });
+  service.fate = () => 'unreachable';
+  await saving.revert();
+  expect(saving.getView()).toMatchObject({ phase: 'failed', failure: 'offline', state: { readOnly: true } });
+  // `open saved` would show « Enregistré ».
+  expect(views).not.toContain('open saved');
+  service.fate = () => 'served';
+  await saving.open();
+  expect(saving.getView()).toMatchObject({
+    phase: 'open',
+    failure: null,
+    content: { definition: { title: { text: 'ailleurs' } } },
+  });
+});
+test('an infographic that does not exist', async () => {
+  service.definitions.clear();
+  const saving = begin();
+  await settle();
+  expect(saving.getView()).toMatchObject({ phase: 'failed', failure: 'not-found', content: null });
+});
+
+test('a conflict kept in a copy: the draft goes only once the copy exists', async () => {
+  const saving = await inConflict();
+  fail('POST /', 'lost');
+  await expect(saving.copy()).rejects.toMatchObject({ code: 'offline' });
+  expect(await stored()).toMatchObject({ pending: [{}] });
+  expect(saving.getView()).toMatchObject({ phase: 'open', state: { status: 'conflict' } });
+  service.fate = () => 'served';
+  const copy = await saving.copy();
+  expect(titleOf(copy)).toBe('mine');
+  expect(titleOf()).toBe('ailleurs');
+  expect(await stored()).not.toHaveProperty('pending');
+  // Not « Enregistré »: the screen is about to leave.
+  expect(saving.getView().phase).toBe('opening');
+});
+test('a copy whose lines are refused is made without them', async () => {
+  const saving = await inConflict();
+  saving.composed(layoutOf(2001));
+  expect(service.find(await saving.copy()).layout).toBeNull();
+  expect(service.names().filter((name) => name === 'POST /')).toHaveLength(2);
+});
+test('a tab taken over keeps in a copy what is written nowhere, and leaves the draft of the other', async () => {
+  const saving = begin();
+  await settle();
+  const other = openTab(service);
+  await other.sync.open({ takeOver: true });
+  await other.sync.add(titled('theirs'));
+  await write(saving, 'mine');
+  expect(saving.getView().state).toMatchObject({ status: 'locked', unwritten: 1 });
+  expect(titleOf(await saving.copy())).toBe('mine');
+  expect(await stored()).toMatchObject({ tab: other.id, pending: [{}] });
+});
+
+test('the same infographic opened again at once: its lock is given back first', async () => {
+  const first = begin();
+  await settle();
+  await write(first, 'a');
+  void first.close();
+  const second = begin();
+  await settle();
+  expect(service.names().filter((name) => /lock/.test(name))).toEqual([
+    'PUT lock',
+    'DELETE lock',
+    'PUT lock',
+  ]);
+  expect(second.getView()).toMatchObject({ phase: 'open', state: { status: 'saved', readOnly: false } });
+  expect(second.getView().content?.definition.title.text).toBe('a');
+});
+// The double mounting of React in development.
+test('closed before it opened: never takes the lock', async () => {
+  const first = begin();
+  await first.close();
+  await settle();
+  expect(service.names().filter((name) => name === 'PUT lock')).toEqual([]);
+});
+
+const authOf = () => ({
+  getState: () => ({ status: 'signed-in' as const, username: 'demo' }),
+  signOut: vi.fn(async () => {}),
+  signIn: vi.fn(async () => {}),
+});
+test('signing out: sends, closes, empties the drafts, then ends the session', async () => {
+  const saving = begin();
+  await settle();
+  await write(saving, 'a');
+  const auth = authOf();
+  auth.signOut.mockImplementation(async () => {
+    expect(titleOf()).toBe('a');
+    expect(service.find(ID).lock).toBeNull();
+    expect(await stored()).toEqual({ tab: expect.any(String) });
+  });
+  expect(await signOut(auth, { mayLose: () => false, drafts: drafts() })).toBe(true);
+  expect(auth.signOut).toHaveBeenCalledOnce();
+});
+test('signing out with a change written nowhere: only if the person accepts', async () => {
+  const saving = begin({ ...drafts(), claim: full, write: full });
+  await settle();
+  service.fate = () => 'unreachable';
+  await write(saving, 'a');
+  const auth = authOf();
+  expect(await signOut(auth, { mayLose: () => false, drafts: drafts() })).toBe(false);
+  expect(auth.signOut).not.toHaveBeenCalled();
+  await write(saving, 'b');
+  service.fate = () => 'served';
+  await saving.flush();
+  expect(titleOf()).toBe('b');
+});
+test('signing out without any storage', async () => {
+  const auth = authOf();
+  expect(await signOut(auth, { mayLose: () => false, drafts: { ...drafts(), strip: full } })).toBe(true);
+  expect(auth.signOut).toHaveBeenCalledOnce();
+});
+test('signing in again: what waits is written here first', async () => {
+  const slow = drafts();
+  const disk = Promise.withResolvers<void>();
+  let held = false;
+  const saving = begin({
+    ...slow,
+    write: async (draft) => {
+      if (held) await disk.promise;
+      return slow.write(draft);
+    },
+  });
+  await settle();
+  held = true;
+  service.fate = () => 401;
+  void write(saving, 'a');
+  const auth = authOf();
+  const signing = signInAgain(auth, '/e/x');
+  await settle();
+  expect(auth.signIn).not.toHaveBeenCalled();
+  disk.resolve();
+  await signing;
+  expect(auth.signIn).toHaveBeenCalledWith('/e/x');
+  expect(await stored()).toMatchObject({ pending: [{}] });
+});
+// The session is lost: the lock cannot be given back, and stays with a page that no longer exists.
+test('back from the sign-in: the page takes its own lock again, once, and its changes', async () => {
+  const first = begin();
+  await settle();
+  service.fate = () => 401;
+  await write(first, 'a');
+  await signInAgain(authOf(), '/e/x');
+  first.leavePage();
+  await settle();
+  savings.clear();
+  service.fate = () => 'served';
+  expect(service.find(ID).lock).not.toBeNull();
+  const second = begin();
+  await settle();
+  expect(second.getView()).toMatchObject({ content: { recovered: 1 }, state: { readOnly: false } });
+  // Another tab, since: asked as usual.
+  await openTab(service).sync.open({ takeOver: true });
+  await second.open();
+  expect(second.getView().state.status).toBe('locked');
+});
+test('a sign-in that does not start leaves nothing behind', async () => {
+  begin();
+  await settle();
+  const auth = authOf();
+  auth.signIn.mockRejectedValue(new Error('no Portal'));
+  await expect(signInAgain(auth, '/e/x')).rejects.toThrow('no Portal');
+  expect(sessionStorage).toHaveLength(0);
+});
