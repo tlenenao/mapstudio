@@ -40,6 +40,10 @@ export const texts = {
       right: 'Aligner à droite',
       justify: 'Justifier',
     },
+    refused: 'La modification n’a pas pu être enregistrée. Le texte précédent est rétabli.',
+    cut: 'Le texte collé était trop long : la fin n’a pas été collée.',
+    plain: 'Le texte collé avait trop de changements de mise en forme : une partie a été collée sans elle.',
+    limit: 'Limite atteinte : 100 paragraphes, et 200 changements de mise en forme par paragraphe.',
   },
   editor: {
     title: 'Éditeur',

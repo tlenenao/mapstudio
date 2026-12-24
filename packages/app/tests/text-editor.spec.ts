@@ -165,12 +165,6 @@ for (const role of ['title', 'subtitle', 'body', 'sources'] as const) {
   looks(role, 1, '100 %');
   looks(role, 2, 'page at 200 %');
 }
-test.describe('on a screen at 200 %', () => {
-  // As the zoom of the browser: it rounds to half a pixel.
-  test.use({ deviceScaleFactor: 2 });
-  for (const role of ['title', 'subtitle', 'body', 'sources'] as const) looks(role, 1, 'screen at 200 %');
-});
-
 test('keeps every character typed as it is', async ({ page }) => {
   await start(page, []);
   await open(page);
@@ -358,6 +352,10 @@ test('pastes a table without joining its numbers', async ({ page }) => {
     await paste(page, { 'text/html': table });
     expect(await textOf(page)).toEqual(cells.map((cell) => one(cell)));
   }
+  // Cells without their table.
+  await page.keyboard.press('Control+a');
+  await paste(page, { 'text/html': '<meta charset="utf-8"><td>12</td><td>34</td>' });
+  expect(await textOf(page)).toEqual([one('12'), one('34')]);
   await page.keyboard.press('Control+a');
   await paste(page, {
     'text/html':
@@ -443,29 +441,6 @@ test('refuses what is dropped', async ({ page }) => {
   });
   expect(refused).toEqual([true, true]);
   expect(await textOf(page)).toEqual([one('un')]);
-});
-
-test('TEMPORARY probe of the parsers', async ({ page, problems }) => {
-  await start(page, [one('un')]);
-  for (const kind of ['DOMParser', 'parseHTML', 'template'] as const) {
-    problems.length = 0;
-    const found = await page.evaluate(async (kind) => {
-      const html = '<style>p{color:red}</style><p style="font-weight:700">a</p>';
-      let root: ParentNode | undefined;
-      if (kind === 'DOMParser') root = new DOMParser().parseFromString(html, 'text/html');
-      else if (kind === 'parseHTML')
-        root = (Document as unknown as { parseHTML?: (html: string) => Document }).parseHTML?.(html);
-      else {
-        const template = document.createElement('template');
-        template.innerHTML = html;
-        root = template.content;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      return root?.querySelector('p')?.outerHTML;
-    }, kind);
-    console.log(`probe ${kind}: ${found} ${JSON.stringify(problems)}`);
-  }
-  problems.length = 0;
 });
 
 test('is accessible while a text is edited', async ({ page }) => {

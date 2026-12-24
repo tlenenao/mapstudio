@@ -17,8 +17,9 @@ import { Slice } from '@tiptap/pm/model';
 import { describe, expect, test } from 'vitest';
 import { texts } from '../texts.ts';
 import { fits, fromDocument, toDocument, writeText } from './rich-text.ts';
-import { cleanPaste, extensions, toggleKind } from './TextEditor.tsx';
+import { cleanPaste, createExtensions, toggleKind } from './TextEditor.tsx';
 
+const extensions = createExtensions(() => {});
 const paragraph = (runs: Paragraph['runs'], change: Partial<Paragraph> = {}): Paragraph => ({
   kind: 'body',
   align: 'left',

@@ -62,8 +62,23 @@ function runOf({ type, text, attrs, marks }: Fields): TextRun {
   };
 }
 
+const partsOf = (runs: readonly TextRun[]): TextRun[] =>
+  mergeRuns(runs, Number.POSITIVE_INFINITY).flatMap((run) =>
+    (run.text.match(PARTS) ?? []).map((text) => ({ ...run, text })),
+  );
+export const withoutMarks = (paragraph: Paragraph): Paragraph => ({
+  ...paragraph,
+  runs: partsOf(paragraph.runs.map(({ text }) => ({ text }))),
+});
+// Too many changes of marks: the marks go rather than the words.
+export function limited(paragraph: Paragraph): Paragraph {
+  if (paragraph.runs.length <= MAX_RUNS) return paragraph;
+  const plain = withoutMarks(paragraph);
+  return { ...plain, runs: plain.runs.slice(0, MAX_RUNS) };
+}
+
 // Without the limits. A loop, because a deep document would overflow the stack.
-function read(document: unknown): RichText {
+export function read(document: unknown): RichText {
   const paragraphs: RichText = [];
   // The one that receives the text. Text outside any paragraph starts one.
   let open: Paragraph | null = null;
@@ -100,19 +115,12 @@ function read(document: unknown): RichText {
     for (const child of content.toReversed())
       stack.push({ node: child, listed: listed || type === 'listItem', inside: inside || isParagraph });
   }
-  return paragraphs.map((paragraph) => ({
-    ...paragraph,
-    runs: mergeRuns(paragraph.runs, Number.POSITIVE_INFINITY).flatMap((run) =>
-      (run.text.match(PARTS) ?? []).map((text) => ({ ...run, text })),
-    ),
-  }));
+  return paragraphs.map((paragraph) => ({ ...paragraph, runs: partsOf(paragraph.runs) }));
 }
 
 // Takes anything, pasted content included: the result can always be stored.
 export const fromDocument = (document: JSONContent): RichText =>
-  read(document)
-    .slice(0, MAX_PARAGRAPHS)
-    .map((paragraph) => ({ ...paragraph, runs: paragraph.runs.slice(0, MAX_RUNS) }));
+  read(document).slice(0, MAX_PARAGRAPHS).map(limited);
 
 // Whether `fromDocument` keeps everything.
 export function fits(document: JSONContent): boolean {

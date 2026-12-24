@@ -60,11 +60,20 @@
   & h2 {
     font: var(--heading-weight) var(--heading-size) / var(--heading-leading) var(--heading-family);
   }
+  /* See `shiftOf`. */
+  & [role="textbox"] > :is(p, h2) {
+    position: relative;
+    top: var(--shift);
+  }
+  & [role="textbox"] > h2 {
+    top: var(--heading-shift);
+  }
   & [role="textbox"] > * + * {
     margin-top: 0.6em;
   }
   & li {
     position: relative;
+    top: var(--shift);
     padding-left: 1.2em;
     list-style: none;
   }

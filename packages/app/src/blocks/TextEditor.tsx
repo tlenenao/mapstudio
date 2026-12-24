@@ -1,4 +1,11 @@
-import { type PageTheme, type RichText, styleOf, type TextRole } from '@mapstudio/core';
+import {
+  convert,
+  type PageTheme,
+  type RichText,
+  styleOf,
+  type TextRole,
+  type TextStyle,
+} from '@mapstudio/core';
 import { Toolbar } from '@mapstudio/ui';
 import { type Editor, Extension } from '@tiptap/core';
 import { Bold } from '@tiptap/extension-bold';
@@ -12,7 +19,7 @@ import { Subscript } from '@tiptap/extension-subscript';
 import { Superscript } from '@tiptap/extension-superscript';
 import { Text } from '@tiptap/extension-text';
 import { TextAlign } from '@tiptap/extension-text-align';
-import { DOMParser, type Node, Slice } from '@tiptap/pm/model';
+import { type Node, DOMParser as SchemaParser, Slice } from '@tiptap/pm/model';
 import { type EditorState, Plugin, TextSelection } from '@tiptap/pm/state';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import {
@@ -25,8 +32,9 @@ import {
 } from 'react';
 import { runClass } from '../page/FrozenText.tsx';
 import frozen from '../page/frozen-text.module.css';
+import { createRuler, type Ruler } from '../text/measure.ts';
 import { texts } from '../texts.ts';
-import { fits, fromDocument, MAX_PARAGRAPHS, toDocument } from './rich-text.ts';
+import { fits, fromDocument, limited, MAX_PARAGRAPHS, read, toDocument, withoutMarks } from './rich-text.ts';
 import styles from './text-editor.module.css';
 
 const paragraphsOf = (doc: Node): { node: Node; at: number }[] => {
@@ -38,56 +46,93 @@ const paragraphsOf = (doc: Node): { node: Node; at: number }[] => {
   return found;
 };
 
-// Of what is pasted or dropped, only the text and its marks. Superscripts too: without them, 10³ would read 103.
+type Tell = (message: string) => void;
+const lengthOf = (text: RichText) =>
+  text.flatMap(({ runs }) => runs).reduce((sum, run) => sum + run.text.length, 0);
+
+// Of what is pasted, only the text and its marks. Superscripts too: without them, 10³ would read 103.
 // In a list, each paragraph is an item.
-export function cleanPaste(slice: Slice, { selection, schema, tr }: EditorState): Slice {
+export function cleanPaste(slice: Slice, state: EditorState, tell: Tell): Slice {
+  const { selection, schema, tr } = state;
   const { parent, depth } = selection.$from;
   const align = parent.attrs.textAlign;
   const kind = depth > 1 ? ('bullet' as const) : ('body' as const);
   // The first paragraph joins the one that holds the cursor.
   const room = MAX_PARAGRAPHS + 1 - paragraphsOf(tr.deleteSelection().doc).length;
-  const text = fromDocument({ type: 'doc', content: slice.content.toJSON() })
-    .slice(0, room)
-    .map(({ runs }) => ({ kind, align, runs }));
-  return Slice.maxOpen(schema.nodeFromJSON(toDocument(text)).content);
+  const whole = read({ type: 'doc', content: slice.content.toJSON() });
+  const given = whole.slice(0, room);
+  const build = (text: RichText) =>
+    Slice.maxOpen(schema.nodeFromJSON(toDocument(text.map(({ runs }) => ({ kind, align, runs })))).content);
+  const text = given.map(limited);
+  let pasted = build(text);
+  let isPlain = text.some((paragraph, i) => paragraph !== given[i]);
+  if (!fits(state.tr.replaceSelection(pasted).doc.toJSON())) {
+    // Its ends join paragraphs that have marks too.
+    pasted = build(text.map((paragraph, i) => (i % (text.length - 1) ? paragraph : withoutMarks(paragraph))));
+    isPlain = true;
+  }
+  if (lengthOf(text) < lengthOf(whole)) tell(texts.textEditor.cut);
+  else if (isPlain) tell(texts.textEditor.plain);
+  return pasted;
 }
 
-// The security policy blocks the `style` attributes and the <style> elements of what is pasted, bold and italic with
-// them. Under another name they are only data; written again by the CSSOM, the usual rules read them.
-const inert = (html: string) =>
-  html
-    .replace(/<(\/?)style\b/gi, '<$1template')
-    .replace(/<[a-z][^>]*>/gi, (tag) => tag.replace(/([\s"'])style(?=\s*=)/gi, '$1data-style'));
-class PastedParser extends DOMParser {
-  override parseSlice(...[dom, options]: Parameters<DOMParser['parseSlice']>): Slice {
-    for (const element of (dom as Element).querySelectorAll<HTMLElement>('[data-style]'))
+// The security policy refuses the `style` attributes and the <style> elements in the document where ProseMirror reads
+// what is pasted, bold and italic with them. Not in the one of the browser's own parser: the attributes take another
+// name there, and the usual rules read them once written again by the CSSOM.
+function inert(html: string): string {
+  // Cells without their table would lose their tags.
+  const isPart = /^(\s*<meta [^>]*>)*\s*<(t(r|d|h|head|body|foot)|caption)\b/i.test(html);
+  const { body } = new DOMParser().parseFromString(isPart ? `<table>${html}` : html, 'text/html');
+  for (const element of body.querySelectorAll('style')) element.remove();
+  for (const element of body.querySelectorAll('[style]')) {
+    element.setAttribute('data-style', element.getAttribute('style') ?? '');
+    element.removeAttribute('style');
+  }
+  return body.innerHTML;
+}
+class PastedParser extends SchemaParser {
+  override parseSlice(...[dom, options]: Parameters<SchemaParser['parseSlice']>): Slice {
+    const root = dom as Element;
+    for (const element of root.querySelectorAll<HTMLElement>('[data-style]'))
       element.style.cssText = element.dataset.style ?? '';
+    // ProseMirror does not know them as blocks: the numbers of two cells would become one. A paragraph each.
+    for (const cell of root.querySelectorAll<HTMLElement>('td, th, caption')) {
+      const block = document.createElement('div');
+      block.style.cssText = cell.style.cssText;
+      block.append(...cell.childNodes);
+      cell.replaceWith(block);
+    }
     return super.parseSlice(dom, options);
   }
 }
-const Guard = Extension.create({
-  name: 'guard',
-  addKeyboardShortcuts() {
-    return { Enter: () => this.editor.commands.splitListItem('listItem') };
-  },
-  addProseMirrorPlugins() {
-    const { schema } = this.editor;
-    return [
-      new Plugin({
-        // Refused rather than cut: a new line in the middle must not drop the last paragraph.
-        filterTransaction: (change) => !change.docChanged || fits(change.doc.toJSON()),
-        props: {
-          transformPastedHTML: inert,
-          clipboardParser: new PastedParser(schema, DOMParser.fromSchema(schema).rules),
-          transformPasted: (slice, { state }) => cleanPaste(slice, state),
-        },
-      }),
-    ];
-  },
-});
+const guard = (tell: Tell) =>
+  Extension.create({
+    name: 'guard',
+    addKeyboardShortcuts() {
+      return { Enter: () => this.editor.commands.splitListItem('listItem') };
+    },
+    addProseMirrorPlugins() {
+      const { schema } = this.editor;
+      return [
+        new Plugin({
+          // Refused rather than cut: a new line in the middle must not drop the last paragraph.
+          filterTransaction(change) {
+            if (!change.docChanged || fits(change.doc.toJSON())) return true;
+            tell(texts.textEditor.limit);
+            return false;
+          },
+          props: {
+            transformPastedHTML: inert,
+            clipboardParser: new PastedParser(schema, SchemaParser.fromSchema(schema).rules),
+            transformPasted: (slice, { state }) => cleanPaste(slice, state, tell),
+          },
+        }),
+      ];
+    },
+  });
 const classed = (run: Parameters<typeof runClass>[0]) => ({ HTMLAttributes: { class: runClass(run) } });
 
-export const extensions = [
+export const createExtensions = (tell: Tell) => [
   Document,
   Text,
   Paragraph,
@@ -105,7 +150,7 @@ export const extensions = [
   ),
   Subscript.extend({ excludes: 'superscript subscript' }).configure(classed({ text: '', position: 'sub' })),
   TextAlign.configure({ types: ['heading', 'paragraph'], defaultAlignment: 'left' }),
-  Guard,
+  guard(tell),
 ];
 
 // Not with the commands of TipTap: with one paragraph per item, they cannot list several paragraphs at once, and they
@@ -154,6 +199,29 @@ function show({ state, view, schema }: Editor, text: RichText): void {
   view.dispatch(change.setMeta('preventUpdate', true).scrollIntoView());
 }
 
+// In pixels: how far below its place in the editor a line is once frozen. The browser rounds the height of a font to
+// the pixel, and the frozen baselines are not rounded.
+function shiftOf(ruler: Ruler, { family, size, weight, lineHeight }: TextStyle): number {
+  const root = document.createElement('div');
+  root.className = `${frozen.type} ${frozen.measure}`;
+  Object.assign(root.style, {
+    fontFamily: `'${family}'`,
+    fontSize: `${size}pt`,
+    fontWeight: weight,
+    lineHeight,
+  });
+  const line = document.createElement('div');
+  // Without content, it stands on the baseline.
+  const probe = document.createElement('span');
+  probe.style.display = 'inline-block';
+  line.append('x', probe);
+  root.append(line);
+  document.body.append(root);
+  const baseline = probe.getBoundingClientRect().bottom - line.getBoundingClientRect().top;
+  root.remove();
+  return convert(size * (lineHeight / 2 + ruler.baselineOf(family)), 'pt', 'px') - baseline;
+}
+
 const ALIGNMENTS = ['left', 'center', 'right', 'justify'] as const;
 const LINES = {
   left: [2, 14, 2, 9],
@@ -177,6 +245,13 @@ function AlignIcon({ align }: { align: (typeof ALIGNMENTS)[number] }) {
   );
 }
 
+// ProseMirror cleans what is dropped without saying where it lands: it would take the look of another paragraph.
+function refuse(_: unknown, event: DragEvent): boolean {
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+  event.preventDefault();
+  return true;
+}
+
 // Takes the place of the frozen text, in a parent of the same width. `body`: size of the body text, in points.
 export default function TextEditor({
   text,
@@ -187,17 +262,20 @@ export default function TextEditor({
   onUndo,
   onRedo,
   onClose,
+  announce,
 }: {
   // The current one, from the history: a late one would erase what was typed since.
   text: RichText;
   role: TextRole;
   theme: PageTheme;
   body: number;
-  onChange: (text: RichText) => void;
+  // False when the definition refuses it: the editor then shows `text` again.
+  onChange: (text: RichText) => boolean;
   // The browser and TipTap keep no history of their own.
   onUndo: () => void;
   onRedo: () => void;
   onClose: () => void;
+  announce: (message: string) => void;
 }): ReactNode {
   const shown = useRef(spell(text));
   const tools = useRef<HTMLDivElement>(null);
@@ -207,11 +285,16 @@ export default function TextEditor({
     event.preventDefault();
     (event.inputType === 'historyUndo' ? onUndo : onRedo)();
   };
-  const latest = useRef(undoFromMenu);
-  latest.current = undoFromMenu;
+  const latest = useRef({ undoFromMenu, announce });
+  latest.current = { undoFromMenu, announce };
+  const [extensions] = useState(() => createExtensions((message) => latest.current.announce(message)));
   const [editorProps] = useState(() => ({
     attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': texts.textEditor.text },
-    handleDOMEvents: { beforeinput: (_: unknown, event: InputEvent) => latest.current(event) },
+    handleDOMEvents: {
+      beforeinput: (_: unknown, event: InputEvent) => latest.current.undoFromMenu(event),
+      dragover: refuse,
+      drop: refuse,
+    },
   }));
   const editor = useEditor({
     extensions,
@@ -228,8 +311,12 @@ export default function TextEditor({
       const next = fromDocument(editor.getJSON());
       const spelled = JSON.stringify(next);
       if (spelled === shown.current) return;
+      const before = shown.current;
       shown.current = spelled;
-      onChange(next);
+      if (onChange(next)) return;
+      shown.current = before;
+      show(editor, text);
+      announce(texts.textEditor.refused);
     },
   });
 
@@ -240,6 +327,15 @@ export default function TextEditor({
     shown.current = spelled;
     show(editor, text);
   }, [editor, text]);
+  const { style: base } = styleOf(role, 'body', theme, body);
+  const { style: heading } = styleOf(role, 'heading', theme, body);
+  useLayoutEffect(() => {
+    const region = tools.current?.parentElement;
+    // In the body: the page around the editor is scaled.
+    const ruler = createRuler(document.body);
+    region?.style.setProperty('--shift', `${shiftOf(ruler, styleOf(role, 'body', theme, body).style)}px`);
+    region?.style.setProperty('--heading-shift', `${shiftOf(ruler, styleOf(role, 'heading', theme, body).style)}px`);
+  }, [role, theme, body]);
   useLayoutEffect(() => {
     const before = document.activeElement;
     const region = tools.current?.parentElement;
@@ -293,8 +389,6 @@ export default function TextEditor({
       {face}
     </button>
   );
-  const { style: base } = styleOf(role, 'body', theme, body);
-  const { style: heading } = styleOf(role, 'heading', theme, body);
   const look = {
     fontFamily: `'${base.family}'`,
     fontSize: `${base.size}pt`,
