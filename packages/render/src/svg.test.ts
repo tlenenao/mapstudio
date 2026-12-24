@@ -196,6 +196,14 @@ test('a drawing keeps its own scale, its colours and its fonts, below its captio
   ]);
   expect(svg.attributes['font-family']).toBe("'Source Sans 3'");
 });
+test('a caption is painted over its drawing, which may hold the band behind it', () => {
+  const drawing: SvgNode = { tag: 'svg', attributes: {}, children: [] };
+  const [group] = all(svgOf([drawingOf(drawing, [paragraphOf()])]), 'g');
+  expect(group?.children.map((child) => (typeof child === 'string' ? child : child.tag))).toEqual([
+    'svg',
+    ...paragraphOf().lines.map(() => 'text'),
+  ]);
+});
 test('a text of a drawing that has its own weight brings the font of that weight', () => {
   const drawing: SvgNode = { tag: 'svg', attributes: {}, children: [text({ 'font-weight': 700 }, 'a')] };
   expect(facesOf(svgOf([drawingOf(drawing)]))).toEqual(['Source Sans 3 700 normal']);
