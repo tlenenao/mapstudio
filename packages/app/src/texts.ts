@@ -339,7 +339,7 @@ export const texts = {
     changed: 'La page a changé depuis : exportez-la de nouveau pour avoir ces changements.',
     cancelled: 'Export annulé.',
     refused: 'Export non lancé : corrigez d’abord ce qui est signalé.',
-    unsaved: 'Vos dernières modifications ne sont pas encore enregistrées. Elles le seront avant l’export.',
+    unsaved: 'Vos dernières modifications ne sont pas encore enregistrées par MapStudio. Elles le seront avant l’export.',
     saving: 'Enregistrement de vos dernières modifications, puis export…',
     notOpen:
       'Export non lancé : l’infographie n’est pas ouverte. Suivez ce que dit le haut de la page, puis exportez de nouveau.',
