@@ -16,6 +16,10 @@ Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TL
 - **Processus.** Aucun n'est root. Partout : système de fichiers en lecture seule, aucune capacité, `no-new-privileges`.
 - **Bac à sable de Chromium.** Il reste actif. Il crée ses propres espaces de noms, ce que le profil seccomp par défaut de Docker refuse. `chromium-seccomp.json` est le profil de Docker 28.0.4, sans les règles liées à une capacité, avec trois appels de plus : `chroot`, `clone` et `unshare`. Sans bac à sable, Chromium refuse de démarrer et `/health` répond 503. À chaque montée de version de Docker, comparer de nouveau ce fichier au profil par défaut.
 
+## Ghostscript
+
+L'image de rendu contient le binaire officiel de [Ghostscript 10.08.1](https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/tag/gs10081), non modifié, sous licence [AGPL v3](https://www.gnu.org/licenses/agpl-3.0.html). Seule l'architecture amd64 est publiée, et l'éditeur qualifie cette version Linux d'expérimentale. Elle utilise libXt, libX11, libcups, libstdc++, libgcc et glibc (2.38 ou plus récente) de l'image Playwright : après tout changement de cette image, le contrôle de bout en bout doit passer. Qui transmet l'image transmet ce binaire : la licence demande d'y joindre son texte (section 4) et d'indiquer où trouver le code source (section 6). Les deux sont dans l'image, sous `/usr/local/share/doc/ghostscript/10.08.1/`. À chaque montée de version, changer ensemble l'archive, sa somme SHA-512 et l'adresse du code source.
+
 ## Données
 
 Depuis PostgreSQL 18, les données sont dans un dossier par version majeure : le volume se monte sur `/var/lib/postgresql`, pas sur `/var/lib/postgresql/data`. `DATABASE_PASSWORD` n'est lu qu'à la création du volume ; ensuite, changer aussi le mot de passe dans PostgreSQL.

@@ -151,6 +151,70 @@ await check('both images run the Node version of the repository', () => {
   for (const service of ['server', 'render']) assert.equal(run(service, 'node', '--version'), version);
 });
 
+await check('text advances scale with the font size, without hinting', () => {
+  // Hinting rounds the advances at small sizes: line ends then differ from the browsers of users.
+  // A web font, like those of the application: Chromium does not hint the installed fonts of this image.
+  const script = `import('/app/packages/render/src/chromium.ts')
+    .then(({ launch }) => launch(() => {}))
+    .then(async ({ browser }) => {
+      const font = require('node:fs').readFileSync('/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf', 'base64');
+      const page = await browser.newPage();
+      await page.setContent('<span style="font-family: probe; white-space: nowrap">Hamburgefonstiv, 0123456789 to the end of the line</span>');
+      const [small, large] = await page.evaluate(async (font) => {
+        document.fonts.add(await new FontFace('probe', 'url(data:font/ttf;base64,' + font + ')').load());
+        const span = document.querySelector('span');
+        return [11, 1100].map((size) => {
+          span.style.fontSize = size + 'px';
+          return span.getBoundingClientRect().width / size;
+        });
+      }, font);
+      done((small / large).toFixed(4));
+    })
+    .catch(failed);`;
+  const ratio = Number(probe('render', script, 15_000));
+  assert.ok(Math.abs(ratio - 1) < 0.001, `small text is ${ratio} times its expected width`);
+});
+
+await check('Ghostscript converts a page of Chromium to PDF/X-4', () => {
+  const print = `import('/app/packages/render/src/chromium.ts')
+    .then(({ launch }) => launch(() => {}))
+    .then(async ({ browser }) => {
+      const page = await browser.newPage();
+      await page.setContent('<p style="opacity: 0.5">MapStudio</p>');
+      await page.pdf({ path: '/tmp/page.pdf' });
+      done('printed');
+    })
+    .catch(failed);`;
+  assert.equal(probe('render', print, 15_000), 'printed');
+  // Bundled with Ghostscript. Not its default profile, to see that the option is obeyed.
+  const profile = 'ps_cmyk.icc';
+  const intent = `[/_objdef {icc} /type /stream /OBJ pdfmark
+    [{icc} << /N 4 >> /PUT pdfmark
+    [{icc} (%rom%iccprofiles/${profile}) (r) file /PUT pdfmark
+    [{Catalog} << /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX
+      /OutputConditionIdentifier (Custom) /DestOutputProfile {icc} >>] >> /PUT pdfmark
+    [/GTS_PDFXVersion (PDF/X-4) /Title (Smoke test) /Trapped /False /DOCINFO pdfmark`;
+  const gs = (device, ...args) =>
+    run('render', 'sh', '-c', 'gs -q "$@" 2>&1', 'gs', `-sDEVICE=${device}`, ...args);
+  // Uncompressed, to be read below.
+  const readable = ['-dCompressStreams=false', '-dCompressPages=false', '-dWriteObjStms=false'];
+  const color = ['-sColorConversionStrategy=CMYK', `-sOutputICCProfile=${profile}`];
+  const output = ['-o', '/tmp/x4.pdf', '-c', intent, '-f', '/tmp/page.pdf'];
+  // Ghostscript also exits with 0 after an error, a lost text or an ignored profile.
+  assert.equal(gs('pdfwrite', '-dPDFX=4', ...color, ...readable, ...output), '');
+
+  const pdf = run('render', 'cat', '/tmp/x4.pdf');
+  assert.match(pdf, /pdfxid:GTS_PDFXVersion='PDF\/X-4'/);
+  assert.match(pdf, /\/S\s*\/GTS_PDFX\b/, 'no output intent');
+  assert.match(pdf, /\/DestOutputProfile\s+\d+ 0 R/, 'the output intent has no profile');
+  assert.match(pdf, /prtrCMYK/, 'no embedded output profile');
+  assert.doesNotMatch(pdf, /\/DeviceRGB/);
+  assert.match(pdf, /\/ca 0?\.5\b/, 'the transparency was lost');
+  // Black for this profile: three inks. The default profile adds black ink.
+  assert.match(pdf, /^0\.996 0\.996 0\.996 0 k$/m, 'the output profile was ignored');
+  assert.equal(gs('txtwrite', '-o', '-', '/tmp/x4.pdf'), 'MapStudio');
+});
+
 // Whatever body does, the stack is left running.
 async function whileHalted(halt, service, resume, body) {
   try {
