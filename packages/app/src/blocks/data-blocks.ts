@@ -81,14 +81,27 @@ export function insertData(draft: Definition, block: DataBlock, sourcesId: strin
   if (alone) addSources(draft, sourcesId);
 }
 
+/** Keeps what the new indicator can still answer. No field of the panel could take the rest away. */
 export function changeIndicator(data: DataRequest, indicator: Indicator): void {
-  const { groupBy } = data;
+  const { dimensions, date, measure, references } = indicator;
+  const has = (by: GroupBy) =>
+    by.kind === 'none' ||
+    (by.kind === 'time' ? date !== null : dimensions.some(({ id }) => id === by.dimension));
+  // What two groupings must not share.
+  const fieldOf = (by: GroupBy) =>
+    by.kind === 'dimension' ? dimensions.find(({ id }) => id === by.dimension)?.field : by.kind;
   data.indicator = refOf(indicator);
-  const known =
-    groupBy.kind === 'none' ||
-    (groupBy.kind === 'time'
-      ? indicator.date !== null
-      : indicator.dimensions.some(({ id }) => id === groupBy.dimension));
-  if (!known) data.groupBy = groupFor(indicator);
-  if (!indicator.date) data.compare = 'none';
+  if (!has(data.groupBy)) {
+    data.groupBy = groupFor(indicator);
+    // They were chosen for the groups of before: nothing says that they have the new ones.
+    data.with = [];
+  }
+  const { groupBy, splitBy } = data;
+  if (splitBy && (groupBy.kind === 'none' || !has(splitBy) || fieldOf(splitBy) === fieldOf(groupBy)))
+    data.splitBy = null;
+  if (data.with.some((ref) => ref.startsWith(`${indicator.id}@`)))
+    data.with = data.with.filter((ref) => !ref.startsWith(`${indicator.id}@`));
+  if (!references.some(({ id }) => id === data.reference)) data.reference = null;
+  if (groupBy.kind === 'none' || ['count', 'distinct', 'rate'].includes(measure.kind)) data.spread = false;
+  if (!date) data.compare = 'none';
 }
