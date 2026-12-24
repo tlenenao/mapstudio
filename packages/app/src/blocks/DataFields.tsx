@@ -40,7 +40,7 @@ function Checked({
       label={label}
       value={text}
       error={check(text)}
-      {...(description && { description })}
+      {...(description !== undefined && { description })}
       onChange={(next) => {
         const isValid = check(next) === null;
         setTyped({ text: next, written: isValid ? next : value });
@@ -322,7 +322,7 @@ export function WordFields({
         value={block.alt ?? ''}
         check={words(1000)}
         onChange={(text) => edit(write({ alt: text.trim() ? text : null }), 'alt')}
-        {...(automatic && { description: fields.automatic(automatic) })}
+        description={automatic ? fields.automatic(automatic) : ''}
       />
       <Button
         onPress={() =>

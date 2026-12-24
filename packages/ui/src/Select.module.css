@@ -43,6 +43,10 @@
 .description {
   color: var(--ms-color-muted);
   font-size: var(--ms-text-small);
+
+  &:empty {
+    display: none;
+  }
 }
 
 .popover {

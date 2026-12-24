@@ -22,7 +22,7 @@ export function Select<T extends string>({
   value: T;
   options: readonly { value: T; label: string; isDisabled?: boolean }[];
   onChange: (value: T) => void;
-  // Why some options are disabled: they cannot be reached to say it.
+  // Why some options are disabled: they cannot be reached to say it. Empty when it may come later.
   description?: string;
 }): ReactNode {
   return (
@@ -34,7 +34,7 @@ export function Select<T extends string>({
           <path d="M2.5 4.5 6 8l3.5-3.5" />
         </svg>
       </Button>
-      {description && (
+      {description !== undefined && (
         <Text slot="description" className={`${styles.description}`}>
           {description}
         </Text>

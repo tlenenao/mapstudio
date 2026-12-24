@@ -3,7 +3,7 @@ import { type ChartProblem, DEFAULT_THEME, pageOf } from '@mapstudio/core';
 import { Banner } from '@mapstudio/ui';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { SidePanel } from '../blocks/SidePanel.tsx';
+import { isUncited, SidePanel } from '../blocks/SidePanel.tsx';
 import type { BlockData, Composer, Composition } from '../page/compose.ts';
 import { createComposer } from '../page/compose.ts';
 import { createMeasurer } from '../text/freeze.ts';
@@ -39,7 +39,7 @@ function warningsOf({ definition, layout, problems }: Composition): string[] {
           return [];
       }
     }),
-    ...(problems.some(({ kind }) => kind === 'missing-source') ? [missingSources] : []),
+    ...(problems.some(isUncited) ? [missingSources] : []),
     ...layout.unplaced.flatMap((id) => {
       const block = blockOf(definition, id);
       return block?.placement.mode === 'grid' ? [unplaced(nameOf(block), block.placement.slot)] : [];

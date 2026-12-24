@@ -90,6 +90,7 @@ export const texts = {
     sources: 'sources',
     addSources: 'Ajouter les sources',
     retry: 'Réessayer',
+    notLoaded: 'Les réglages n’ont pas pu être chargés.',
     updating: (alt: string) => `Mise à jour en cours. Dernière valeur : ${alt}`,
     by: (name: string, group: string) => `${name} par ${group}`,
     units: { year: 'année', quarter: 'trimestre', month: 'mois' },
@@ -164,13 +165,7 @@ export const texts = {
     signOut: 'Se déconnecter',
     lost: 'Votre session a expiré. Votre travail est conservé.',
     signInAgain: 'Se reconnecter',
-    leaving: {
-      title: 'Quitter la page ?',
-      warning: 'La page n’est pas enregistrée : vos modifications seront perdues.',
-      stay: 'Rester',
-      signIn: 'Se reconnecter quand même',
-      signOut: 'Se déconnecter quand même',
-    },
+    leaving: 'La page n’est pas enregistrée : vos modifications seront perdues. Continuer quand même ?',
     failures: {
       'session-lost': 'Votre session a expiré.',
       unavailable: 'Le Portal ne répond pas. Réessayez dans un instant.',

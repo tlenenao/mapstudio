@@ -221,7 +221,7 @@ export async function compose(
     // A block of data describes itself, once they are there.
     if (pictured && shown.alt === null && !data) add('missing-alt');
     if (!data) continue;
-    const label = data.status === 'ready' ? data.result.source.label : '';
+    const label = shownResult(data)?.source.label ?? '';
     if (!cited.some((text) => text.includes(letters(label)))) add('missing-source', label);
   }
 

@@ -280,16 +280,18 @@ test.describe('the session', () => {
     await expect(page).toHaveURL(`${baseURL}/e/some-id`);
     await expect(blocks(page)).toHaveCount(2);
     await expectAccessible(page);
+    const asked: string[] = [];
+    page.once('dialog', (dialog) => {
+      asked.push(dialog.message());
+      void dialog.dismiss();
+    });
     await button(page, 'Se reconnecter').click();
-    const dialog = page.getByRole('dialog', { name: 'Quitter la page ?' });
-    await expect(dialog).toContainText('vos modifications seront perdues');
-    await expectAccessible(page);
-    await dialog.getByRole('button', { name: 'Rester' }).click();
+    expect(asked).toEqual([expect.stringContaining('vos modifications seront perdues')]);
     await expect(button(page, 'Se reconnecter')).toBeFocused();
     await expect(blocks(page)).toHaveCount(2);
     portal.oauth.options.failure = 'none';
+    page.once('dialog', (dialog) => void dialog.accept());
     await button(page, 'Se reconnecter').click();
-    await dialog.getByRole('button', { name: 'Se reconnecter quand même' }).click();
     await expect(settings(page)).toContainText('La page est vide.');
     await expect(page).toHaveURL(`${baseURL}/e/some-id`);
     await expectNoLeak(page, portal);
@@ -300,8 +302,8 @@ test.describe('the session', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
     await signIn(page);
     await insert(page, 'Chiffre clé');
+    page.once('dialog', (dialog) => void dialog.accept());
     await button(page, 'Se déconnecter').click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Se déconnecter quand même' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
     await expectNoLeak(page, portal);
   });
@@ -321,4 +323,15 @@ test('says that the data client did not load, and tries again', async ({ page, p
   await page.unroute(/\/assets\/open-.*\.js/);
   await button(page, 'Réessayer').click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Éditeur');
+});
+test('keeps the page when the settings did not load, and tries again', async ({ page }) => {
+  await open(page);
+  await page.route(/\/assets\/BlockPanel-.*\.js/, (route) => route.abort());
+  await button(page, 'Chiffre clé').click();
+  await expect(page.getByRole('alert')).toHaveText('Les réglages n’ont pas pu être chargés.');
+  await expect(blocks(page)).toHaveCount(2);
+  await page.unroute(/\/assets\/BlockPanel-.*\.js/);
+  await button(page, 'Réessayer').click();
+  await expect(field(page, 'Libellé')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2 })).toBeFocused();
 });

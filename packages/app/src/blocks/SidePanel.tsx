@@ -1,17 +1,34 @@
 import { type AppSettings, pageOf } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import type { EditorStore } from '../editor/store.ts';
 import type { BlockData, BlockProblem } from '../page/compose.ts';
+import { useAnswer } from '../SignedIn.tsx';
 import { texts } from '../texts.ts';
+import type { BlockPanelProps } from './BlockPanel.tsx';
 import styles from './blocks.module.css';
-import { ChartPanel } from './ChartPanel.tsx';
 import type { Edit } from './DataFields.tsx';
 import { addSources, type DataBlock, dataBlock, insertData } from './data-blocks.ts';
 import { InsertMenu } from './InsertMenu.tsx';
-import { KpiPanel } from './KpiPanel.tsx';
+
+/** A figure on the page without its source. One that is not there yet has nothing to cite. */
+export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
+
+// On demand: the lists and the fields weigh more than the page, which is shown first.
+const loadPanel = () => import('./BlockPanel.tsx');
+function Panel({ retry, ...shown }: BlockPanelProps & { retry: () => void }) {
+  const loaded = useAnswer(loadPanel);
+  if (loaded === 'waiting') return <p role="status">{texts.loading}</p>;
+  if (!loaded.failed) return <loaded.value.BlockPanel {...shown} />;
+  return (
+    <>
+      <p role="alert">{texts.blocks.notLoaded}</p>
+      <Button onPress={retry}>{texts.blocks.retry}</Button>
+    </>
+  );
+}
 
 /** Beside the page, never over it: what to insert, the settings of the selected block, and what is wrong. */
 export function SidePanel({
@@ -38,6 +55,7 @@ export function SidePanel({
   const side = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const inserted = useRef(false);
+  const [tries, setTries] = useState(0);
   // The next step after an insertion is the first field of the new block.
   useEffect(() => {
     if (!inserted.current) return;
@@ -73,17 +91,22 @@ export function SidePanel({
     action();
   };
   const panelOf = (block: DataBlock) => {
-    const shared = { data: results.get(block.id) ?? null, indicators, edit };
     return (
       <section key={block.id} className={styles.panel} aria-labelledby="block-settings">
         <h2 id="block-settings" ref={heading} tabIndex={-1} className={styles.title}>
           {texts.blocks[block.type]}
         </h2>
-        {block.type === 'kpi' ? (
-          <KpiPanel block={block} {...shared} />
-        ) : (
-          <ChartPanel block={block} {...shared} />
-        )}
+        <Panel
+          key={tries}
+          block={block}
+          data={results.get(block.id) ?? null}
+          indicators={indicators}
+          edit={edit}
+          retry={() => {
+            heading.current?.focus();
+            setTries(tries + 1);
+          }}
+        />
       </section>
     );
   };
@@ -99,7 +122,7 @@ export function SidePanel({
       )}
       {children}
       {has('error') && <Button onPress={solve(onRetry)}>{texts.blocks.retry}</Button>}
-      {has('missing-source') && !readOnly && (
+      {problems.some(isUncited) && !readOnly && (
         <Button
           onPress={solve(() => change(actions.sources, (draft) => addSources(draft, crypto.randomUUID())))}
         >

@@ -62,7 +62,7 @@ export function ChartPanel({
             if (block.type === 'chart') block.kind = kind;
           })
         }
-        {...(reasons.length > 0 && { description: reasons.join(' ') })}
+        description={reasons.join(' ')}
       />
       <WordFields block={block} data={data} edit={edit} />
     </>
