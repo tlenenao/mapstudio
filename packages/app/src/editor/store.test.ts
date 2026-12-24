@@ -1,0 +1,114 @@
+import type { Change, Definition } from '@mapstudio/core';
+import { pageOf } from '@mapstudio/core';
+import { describe, expect, it } from 'vitest';
+import { moveFreeBlock, removeBlocks } from './placement.ts';
+import { createEditorStore } from './store.ts';
+import { definitionOf, freeBlock, textBlock } from './testing.ts';
+
+const start = definitionOf(textBlock('a', 'main', 0), textBlock('b', 'main', 1), freeBlock('f', 10, 10));
+
+function setup() {
+  const changes: Change[] = [];
+  let count = 0;
+  const store = createEditorStore(start, {
+    now: () => '2026-01-15T09:00:00.000Z',
+    newId: () => `change-${++count}`,
+    author: { kind: 'person', name: 'Amber' },
+    onChange: (change) => changes.push(change),
+  });
+  const ids = () => pageOf(store.getState().history.definition).blocks.map(({ id }) => id);
+  return { store, changes, ids };
+}
+const drop = (draft: Definition) => removeBlocks(draft, ['a']);
+
+describe('createEditorStore', () => {
+  it('emits every change, undo and redo included', () => {
+    const { store, changes, ids } = setup();
+    store.getState().change('supprimer un bloc', drop);
+    expect(ids()).toEqual(['b', 'f']);
+    store.getState().undo();
+    expect(ids()).toEqual(['a', 'b', 'f']);
+    store.getState().redo();
+    expect(ids()).toEqual(['b', 'f']);
+    expect(changes.map(({ id, label }) => [id, label])).toEqual([
+      ['change-1', 'supprimer un bloc'],
+      ['change-2', 'Annuler : supprimer un bloc'],
+      ['change-3', 'Rétablir : supprimer un bloc'],
+    ]);
+    expect(changes[0]).toMatchObject({ at: '2026-01-15T09:00:00.000Z', author: { name: 'Amber' } });
+  });
+  it('is already up to date when it emits', () => {
+    const seen: number[] = [];
+    const store = createEditorStore(start, {
+      now: () => '',
+      newId: () => 'x',
+      author: { kind: 'assistant' },
+      onChange: () => seen.push(pageOf(store.getState().history.definition).blocks.length),
+    });
+    store.getState().change('supprimer', drop);
+    expect(seen).toEqual([2]);
+  });
+  it('emits nothing when nothing changes', () => {
+    const { store, changes } = setup();
+    const before = store.getState();
+    store.getState().change('rien', () => {});
+    store.getState().undo();
+    store.getState().redo();
+    expect(changes).toEqual([]);
+    expect(store.getState()).toBe(before);
+  });
+  it('merges quick changes of the same key into one step', () => {
+    const { store, changes } = setup();
+    for (const x of [11, 12, 13])
+      store.getState().change('déplacer', (d) => moveFreeBlock(d, 'f', x, 10), 'move-f');
+    expect(changes).toHaveLength(3);
+    expect(store.getState().history.past).toHaveLength(1);
+  });
+  it('selects only blocks that exist, and forgets the removed ones', () => {
+    const { store } = setup();
+    store.getState().select(['a', 'constructor', 'b']);
+    expect(store.getState().selection).toEqual(['a', 'b']);
+    store.getState().change('supprimer', drop);
+    expect(store.getState().selection).toEqual(['b']);
+    // An undone insertion removes a block too.
+    store.getState().undo();
+    store.getState().select(['a']);
+    store.getState().redo();
+    expect(store.getState().selection).toEqual([]);
+  });
+  it('keeps the same selection when no block of it goes away', () => {
+    const { store } = setup();
+    store.getState().select(['b']);
+    const { selection } = store.getState();
+    store.getState().change('supprimer', drop);
+    store.getState().select(['b']);
+    expect(store.getState().selection).toBe(selection);
+  });
+  it('changes nothing in read-only mode, by undo and redo either', () => {
+    const { store, changes, ids } = setup();
+    store.getState().change('supprimer', drop);
+    store.getState().change('supprimer', (draft) => removeBlocks(draft, ['b']));
+    store.getState().undo();
+    changes.length = 0;
+    store.getState().setReadOnly(true);
+    store.getState().change('supprimer', (draft) => removeBlocks(draft, ['f']));
+    store.getState().undo();
+    store.getState().redo();
+    expect(ids()).toEqual(['b', 'f']);
+    expect(changes).toEqual([]);
+    store.getState().setReadOnly(false);
+    store.getState().undo();
+    expect(ids()).toEqual(['a', 'b', 'f']);
+  });
+  it('throws and changes nothing when the schema refuses the result', () => {
+    const { store, changes } = setup();
+    const before = store.getState();
+    expect(() =>
+      store.getState().change('casser', (draft) => {
+        draft.export.bleed = 99;
+      }),
+    ).toThrow('invalid');
+    expect(store.getState()).toBe(before);
+    expect(changes).toEqual([]);
+  });
+});
