@@ -3,7 +3,7 @@ import { contrastRatio, DEFAULT_THEME, luminance, type PageTheme, type Palette }
 import { SKINS, themeOf } from '../theme/index.ts';
 import { HARD_CHARTERS } from '../theme/testing/index.ts';
 import { colorsOf } from './index.ts';
-import { CATEGORY, categoryColors, classColors, DISTINCT, difference, neutralOf, rgbOf } from './palette.ts';
+import { categoryColors, classColors, DISTINCT, difference, neutralOf, rgbOf } from './palette.ts';
 
 const skinned = SKINS.map(({ id }) => themeOf(`${id}@1`, SKINS) as PageTheme);
 const THEMES = [DEFAULT_THEME, ...skinned];
@@ -85,7 +85,7 @@ test.each(THEMES.map((theme) => [theme.ref, theme] as const))(
   (_, theme) => {
     const nine = colorsOf({ kind: 'series' }, 9, theme);
     expect(nine[0]).toBe(theme.series[0]);
-    for (const [a, b] of pairs(nine)) expect(difference(a, b), `${a} ${b}`).toBeGreaterThanOrEqual(CATEGORY);
+    for (const [a, b] of pairs(nine)) expect(difference(a, b), `${a} ${b}`).toBeGreaterThanOrEqual(0.075);
     // Hues, not greys.
     const greys = nine.filter((color) => Math.max(...rgbOf(color)) - Math.min(...rgbOf(color)) < 20);
     expect(greys).toEqual([]);
