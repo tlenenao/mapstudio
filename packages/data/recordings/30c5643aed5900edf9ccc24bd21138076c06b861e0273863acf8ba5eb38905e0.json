@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "https://portal.example/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "params": [
+      {
+        "name": "f",
+        "value": "json"
+      },
+      {
+        "name": "returnGeometry",
+        "value": "false"
+      },
+      {
+        "name": "where",
+        "value": "(repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2025-01-01 00:00:00')"
+      },
+      {
+        "name": "outFields",
+        "value": "OBJECTID,wait_min"
+      },
+      {
+        "name": "orderByFields",
+        "value": "OBJECTID"
+      },
+      {
+        "name": "resultOffset",
+        "value": "100"
+      }
+    ],
+    "body": ""
+  },
+  "status": 200,
+  "contentType": "application/json; charset=UTF-8",
+  "body": "{\"displayFieldName\":\"\",\"fieldAliases\":{\"OBJECTID\":\"OBJECTID\",\"wait_min\":\"wait_min\"},\"fields\":[{\"name\":\"OBJECTID\",\"type\":\"esriFieldTypeOID\",\"alias\":\"OBJECTID\"},{\"name\":\"wait_min\",\"type\":\"esriFieldTypeDouble\",\"alias\":\"wait_min\"}],\"features\":[{\"attributes\":{\"OBJECTID\":101,\"wait_min\":21.5}},{\"attributes\":{\"OBJECTID\":102,\"wait_min\":8}},{\"attributes\":{\"OBJECTID\":103,\"wait_min\":18.75}},{\"attributes\":{\"OBJECTID\":104,\"wait_min\":19.25}},{\"attributes\":{\"OBJECTID\":105,\"wait_min\":21.25}},{\"attributes\":{\"OBJECTID\":106,\"wait_min\":9.5}},{\"attributes\":{\"OBJECTID\":107,\"wait_min\":12.25}},{\"attributes\":{\"OBJECTID\":108,\"wait_min\":2.5}},{\"attributes\":{\"OBJECTID\":109,\"wait_min\":21.25}},{\"attributes\":{\"OBJECTID\":110,\"wait_min\":7}},{\"attributes\":{\"OBJECTID\":111,\"wait_min\":12.75}},{\"attributes\":{\"OBJECTID\":112,\"wait_min\":18.25}},{\"attributes\":{\"OBJECTID\":113,\"wait_min\":5}},{\"attributes\":{\"OBJECTID\":114,\"wait_min\":6.25}},{\"attributes\":{\"OBJECTID\":115,\"wait_min\":21.5}},{\"attributes\":{\"OBJECTID\":116,\"wait_min\":9.25}},{\"attributes\":{\"OBJECTID\":117,\"wait_min\":3}},{\"attributes\":{\"OBJECTID\":118,\"wait_min\":null}},{\"attributes\":{\"OBJECTID\":119,\"wait_min\":14.5}},{\"attributes\":{\"OBJECTID\":120,\"wait_min\":8.5}},{\"attributes\":{\"OBJECTID\":121,\"wait_min\":12.75}},{\"attributes\":{\"OBJECTID\":122,\"wait_min\":7.75}},{\"attributes\":{\"OBJECTID\":123,\"wait_min\":null}},{\"attributes\":{\"OBJECTID\":124,\"wait_min\":18}},{\"attributes\":{\"OBJECTID\":125,\"wait_min\":13.5}},{\"attributes\":{\"OBJECTID\":126,\"wait_min\":18}},{\"attributes\":{\"OBJECTID\":127,\"wait_min\":15.5}},{\"attributes\":{\"OBJECTID\":128,\"wait_min\":12.25}},{\"attributes\":{\"OBJECTID\":129,\"wait_min\":21.25}},{\"attributes\":{\"OBJECTID\":130,\"wait_min\":18.25}},{\"attributes\":{\"OBJECTID\":131,\"wait_min\":13.25}},{\"attributes\":{\"OBJECTID\":132,\"wait_min\":14.25}},{\"attributes\":{\"OBJECTID\":133,\"wait_min\":7}},{\"attributes\":{\"OBJECTID\":134,\"wait_min\":17.75}},{\"attributes\":{\"OBJECTID\":135,\"wait_min\":null}},{\"attributes\":{\"OBJECTID\":136,\"wait_min\":4.75}},{\"attributes\":{\"OBJECTID\":137,\"wait_min\":13.75}},{\"attributes\":{\"OBJECTID\":138,\"wait_min\":19.75}},{\"attributes\":{\"OBJECTID\":139,\"wait_min\":6}},{\"attributes\":{\"OBJECTID\":140,\"wait_min\":17}},{\"attributes\":{\"OBJECTID\":141,\"wait_min\":9.75}},{\"attributes\":{\"OBJECTID\":142,\"wait_min\":null}},{\"attributes\":{\"OBJECTID\":143,\"wait_min\":16.5}},{\"attributes\":{\"OBJECTID\":144,\"wait_min\":5}},{\"attributes\":{\"OBJECTID\":145,\"wait_min\":2.25}},{\"attributes\":{\"OBJECTID\":146,\"wait_min\":12.5}},{\"attributes\":{\"OBJECTID\":147,\"wait_min\":10.5}},{\"attributes\":{\"OBJECTID\":148,\"wait_min\":12.5}},{\"attributes\":{\"OBJECTID\":149,\"wait_min\":21.75}},{\"attributes\":{\"OBJECTID\":150,\"wait_min\":14.5}},{\"attributes\":{\"OBJECTID\":151,\"wait_min\":17.75}},{\"attributes\":{\"OBJECTID\":152,\"wait_min\":3.25}},{\"attributes\":{\"OBJECTID\":153,\"wait_min\":15.5}},{\"attributes\":{\"OBJECTID\":154,\"wait_min\":3}},{\"attributes\":{\"OBJECTID\":155,\"wait_min\":19.5}},{\"attributes\":{\"OBJECTID\":156,\"wait_min\":3.25}},{\"attributes\":{\"OBJECTID\":157,\"wait_min\":11.25}},{\"attributes\":{\"OBJECTID\":158,\"wait_min\":5}},{\"attributes\":{\"OBJECTID\":159,\"wait_min\":19.75}},{\"attributes\":{\"OBJECTID\":160,\"wait_min\":13}},{\"attributes\":{\"OBJECTID\":161,\"wait_min\":15}},{\"attributes\":{\"OBJECTID\":162,\"wait_min\":18.5}},{\"attributes\":{\"OBJECTID\":163,\"wait_min\":17.5}},{\"attributes\":{\"OBJECTID\":164,\"wait_min\":5.5}},{\"attributes\":{\"OBJECTID\":165,\"wait_min\":14.75}},{\"attributes\":{\"OBJECTID\":166,\"wait_min\":12.25}},{\"attributes\":{\"OBJECTID\":167,\"wait_min\":7}},{\"attributes\":{\"OBJECTID\":168,\"wait_min\":14.75}},{\"attributes\":{\"OBJECTID\":169,\"wait_min\":16.5}},{\"attributes\":{\"OBJECTID\":170,\"wait_min\":null}},{\"attributes\":{\"OBJECTID\":171,\"wait_min\":null}},{\"attributes\":{\"OBJECTID\":172,\"wait_min\":7.25}},{\"attributes\":{\"OBJECTID\":173,\"wait_min\":12.5}},{\"attributes\":{\"OBJECTID\":174,\"wait_min\":9.75}},{\"attributes\":{\"OBJECTID\":175,\"wait_min\":13.5}},{\"attributes\":{\"OBJECTID\":176,\"wait_min\":11.75}},{\"attributes\":{\"OBJECTID\":177,\"wait_min\":16.5}},{\"attributes\":{\"OBJECTID\":178,\"wait_min\":19}},{\"attributes\":{\"OBJECTID\":179,\"wait_min\":6}},{\"attributes\":{\"OBJECTID\":180,\"wait_min\":2}},{\"attributes\":{\"OBJECTID\":181,\"wait_min\":6.75}},{\"attributes\":{\"OBJECTID\":182,\"wait_min\":13.75}},{\"attributes\":{\"OBJECTID\":183,\"wait_min\":20}},{\"attributes\":{\"OBJECTID\":184,\"wait_min\":null}},{\"attributes\":{\"OBJECTID\":185,\"wait_min\":8.5}},{\"attributes\":{\"OBJECTID\":186,\"wait_min\":2.25}},{\"attributes\":{\"OBJECTID\":187,\"wait_min\":11.75}},{\"attributes\":{\"OBJECTID\":188,\"wait_min\":18.5}},{\"attributes\":{\"OBJECTID\":189,\"wait_min\":14.75}},{\"attributes\":{\"OBJECTID\":190,\"wait_min\":4.75}},{\"attributes\":{\"OBJECTID\":191,\"wait_min\":4.25}},{\"attributes\":{\"OBJECTID\":192,\"wait_min\":15.5}},{\"attributes\":{\"OBJECTID\":193,\"wait_min\":20.25}},{\"attributes\":{\"OBJECTID\":194,\"wait_min\":5.25}},{\"attributes\":{\"OBJECTID\":195,\"wait_min\":8.25}},{\"attributes\":{\"OBJECTID\":196,\"wait_min\":16.25}},{\"attributes\":{\"OBJECTID\":197,\"wait_min\":3.25}},{\"attributes\":{\"OBJECTID\":198,\"wait_min\":19}},{\"attributes\":{\"OBJECTID\":199,\"wait_min\":14.25}},{\"attributes\":{\"OBJECTID\":200,\"wait_min\":20.75}}],\"exceededTransferLimit\":true}"
+}

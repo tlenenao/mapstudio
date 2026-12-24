@@ -7,6 +7,7 @@
  */
 import { readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { answerQuery, type LayerRow } from './layer.ts';
 import { type RequestSpec, recordAll } from './recording.ts';
 
 const root = resolve(import.meta.dirname, '../..');
@@ -17,7 +18,6 @@ const ORIGIN = 'https://synthetic.invalid';
 const PAGE = 100;
 const ZONES = ['Amber', 'Cobalt', 'Émeraude', 'Indigo', 'Ochre', 'Slate'];
 
-type Row = Record<string, string | number | null>;
 type Repair = ReturnType<typeof generate>[number];
 
 function generate(count: number) {
@@ -63,7 +63,7 @@ const fields = [
   { name: 'repaired_on', type: 'esriFieldTypeDate', alias: 'repaired_on', length: 8 },
 ];
 
-const table = (columns: { name: string; alias: string }[], rows: Row[], displayFieldName = '') => ({
+const table = (columns: { name: string; alias: string }[], rows: LayerRow[], displayFieldName = '') => ({
   displayFieldName,
   fieldAliases: Object.fromEntries(columns.map(({ name, alias }) => [name, alias])),
   fields: columns,
@@ -81,7 +81,7 @@ function percentile(p: number): number {
   return at(low) + (at(Math.ceil(position)) - at(low)) * (position - low);
 }
 
-function byZone(): Row[] {
+function byZone(): LayerRow[] {
   return [...Map.groupBy(repairs, (row) => row.zone_code).values()]
     .map((rows) => {
       const { zone_code, zone_name } = rows[0] as Repair;
@@ -258,8 +258,35 @@ const replies: Record<string, object> = {
   'print-file': mapPdf(),
 };
 
-function toResponse(name = ''): Response {
-  const reply = replies[name];
+/** Requests written by the planner, whose names start with `planned-`: the rows above answer them. */
+function toPlanned({ path, params = {} }: RequestSpec): object {
+  if (!path.endsWith('/query')) return layer;
+  const answer = answerQuery(repairs, params, { maxRecordCount: PAGE });
+  if ('count' in answer) return answer;
+  const { features, ...rest } = answer;
+  const typeOf = (name: string) => fields.find((field) => field.name === name)?.type;
+  const statistics = (JSON.parse(params.outStatistics ?? '[]') as Record<string, string>[]).map(
+    (statistic) => {
+      const { statisticType, onStatisticField = '', outStatisticFieldName = '' } = statistic;
+      const whole = statisticType === 'count' || typeOf(onStatisticField) === 'esriFieldTypeInteger';
+      return (whole ? bigInteger : double)(outStatisticFieldName);
+    },
+  );
+  const asked =
+    (params.outStatistics ? params.groupByFieldsForStatistics : params.outFields)?.split(',') ?? [];
+  const columns = [...fields.filter(({ name }) => asked.includes(name)), ...statistics];
+  return {
+    ...table(
+      columns,
+      features.map(({ attributes }) => attributes),
+    ),
+    ...rest,
+  };
+}
+
+function toResponse(spec?: RequestSpec): Response {
+  const name = spec?.name ?? '';
+  const reply = spec && name.startsWith('planned-') ? toPlanned(spec) : replies[name];
   if (!reply) throw new Error('no synthetic reply');
   if (reply instanceof Buffer) {
     return new Response(new Uint8Array(reply), { headers: { 'content-type': 'application/pdf' } });
@@ -270,6 +297,6 @@ function toResponse(name = ''): Response {
 /** Writes the whole corpus again in `dir`, whose previous content is removed. */
 export async function recordSynthetic(dir: string, specs: RequestSpec[] = requests): Promise<void> {
   await rm(dir, { recursive: true, force: true });
-  const names = specs.map(({ name }) => name);
-  await recordAll(specs, ORIGIN, dir, { upstream: async () => toResponse(names.shift()) });
+  const left = [...specs];
+  await recordAll(specs, ORIGIN, dir, { upstream: async () => toResponse(left.shift()) });
 }

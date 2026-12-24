@@ -7,7 +7,13 @@
   ],
   "exports": "./src/index.ts",
   "dependencies": {
+    "d3-array": "3.2.5",
+    "d3-shape": "3.2.1",
     "immer": "11.2.26",
     "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/d3-array": "3.2.2",
+    "@types/d3-shape": "3.2.0"
   }
 }
