@@ -46,6 +46,14 @@ export function createKeeper(username: string, store: UseStore = createStore('ma
   let writing: Promise<void> = Promise.resolve();
   let turn = 0;
   let isWritten = true;
+  /** False once a write failed, not while one is on its way. */
+  let isKept = true;
+  const listeners = new Set<() => void>();
+  const tell = (next: boolean) => {
+    if (next === isKept) return;
+    isKept = next;
+    for (const listener of listeners) listener();
+  };
   /** The stamps of what this tab wrote or read. */
   const known = new Set<string>();
   const take = (kept: Kept | undefined): Edited | null => {
@@ -85,16 +93,20 @@ export function createKeeper(username: string, store: UseStore = createStore('ma
       // `async`: the store may throw at once.
       writing = (async () => set(keyOf(edited.key), kept, store))().then(
         () => {
-          if (mine === turn) isWritten = true;
+          if (mine !== turn) return;
+          isWritten = true;
+          tell(true);
         },
         // Full, or forbidden: the form still has it.
-        () => {},
+        () => {
+          if (mine === turn) tell(false);
+        },
       );
     },
     /** Another tab may have written since: that one stays. */
     forget(key: string): void {
       turn += 1;
-      isWritten = true;
+      tell(true);
       release();
       const remove = async () =>
         store('readwrite', (objects) => {
@@ -107,7 +119,11 @@ export function createKeeper(username: string, store: UseStore = createStore('ma
       remove().catch(() => {});
     },
     /** False: closing the page would lose something. */
-    isKept: () => isWritten,
+    isKept: () => isKept,
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     read: (key: string): Promise<Edited | null> =>
       (async () => get<Kept>(keyOf(key), store))().then(take, () => null),
     /** The last one, whatever the tab. */

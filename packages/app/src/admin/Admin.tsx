@@ -56,6 +56,7 @@ const tabId = (kind: string) => `admin-tab-${kind}`;
 
 function LostSession({ auth, keeper }: Pick<Session, 'auth'> & { keeper: Keeper }): ReactNode {
   const { status } = useSyncExternalStore(auth.subscribe, auth.getState);
+  const isKept = useSyncExternalStore(keeper.subscribe, keeper.isKept);
   const [failed, setFailed] = useState(false);
   const { session } = common;
   const signIn = () => {
@@ -72,7 +73,7 @@ function LostSession({ auth, keeper }: Pick<Session, 'auth'> & { keeper: Keeper 
           </Button>
         }
       >
-        {session.lost} {keeper.isKept() ? session.kept : session.notKept}
+        {session.lost} {isKept ? session.kept : session.notKept}
         {failed && ` ${session.failures.unavailable}`}
       </Banner>
     )
