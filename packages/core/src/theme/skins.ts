@@ -1,4 +1,5 @@
 import {
+  bounded,
   contrastRatio,
   DEFAULT_THEME,
   fontFamilySchema,
@@ -23,13 +24,16 @@ export const charterSchema = z.strictObject({
 });
 export type Charter = z.infer<typeof charterSchema>;
 
-export const skinSchema = z.strictObject({
-  id: idSchema,
-  version: z.int().min(1).max(999_999),
-  name: z.string().min(1).max(100),
-  base: z.enum(['editorial', 'institutional', 'sober']),
-  charter: charterSchema,
-});
+export const skinSchema = bounded(
+  z.strictObject({
+    // `themeOf` never looks for a skin with the name of the fixed theme.
+    id: idSchema.refine((id) => id !== 'default', { error: 'reserved id' }),
+    version: z.int().min(1).max(999_999),
+    name: z.string().trim().min(1).max(100),
+    base: z.enum(['editorial', 'institutional', 'sober']),
+    charter: charterSchema,
+  }),
+);
 export type Skin = z.infer<typeof skinSchema>;
 export type SkinBase = Skin['base'];
 
@@ -81,14 +85,16 @@ function build(ref: string, base: SkinBase, { colors, series, fonts }: Charter):
   // Light enough for every text. What is readable on it is also readable on the white paper.
   const surface = readable(lightest, '#000000', 16);
   const on = (color: string, ratio: number) => readable(color, surface, ratio);
-  const text = on(darkest, 4.5);
+  // Pure black is the only one that a printer writes with a single ink. The greys keep the tint of the charter.
+  const text = '#000000';
+  const ink = on(darkest, 4.5);
   // Whatever its own lightness, the colour with exactly that contrast.
   const at = (color: string, ratio: number) =>
     withLuminance(color, (luminance(surface) + 0.05) / ratio - 0.05);
   // Two colours for the institutional skin; elsewhere one, and greys.
   const several = base === 'institutional';
   const lead = base === 'editorial' ? colors.accent : colors.primary;
-  const side = (color: string) => ramp(at(text, 1.15), at(color, 7), 4);
+  const side = (color: string) => ramp(at(ink, 1.15), at(color, 7), 4);
   return {
     ref,
     colors: {
@@ -96,22 +102,23 @@ function build(ref: string, base: SkinBase, { colors, series, fonts }: Charter):
       surface,
       text,
       muted: on(dark, 4.5),
-      line: on(light, 3),
+      // Not `readable`, which makes a vivid colour of a tinted white.
+      line: at(light, 3.1),
       primary: colors.primary,
-      onPrimary:
-        contrastRatio('#ffffff', colors.primary) >= 4.5 ? '#ffffff' : readable(text, colors.primary, 4.5),
+      // Where white does not reach 4.5:1, black does.
+      onPrimary: contrastRatio('#ffffff', colors.primary) >= 4.5 ? '#ffffff' : text,
       accent: on(colors.accent, 3),
       good: on(colors.good, 4.5),
       bad: on(colors.bad, 4.5),
     },
     series: several
       ? series.map((color) => on(color, 3))
-      : alternate(on(lead, 3), surface, (ratio) => at(text, ratio)),
+      : alternate(on(lead, 3), surface, (ratio) => at(ink, ratio)),
     fonts,
     neutrals,
     palettes: {
       sequential: ramp(surface, at(lead, 7), 6).slice(1),
-      diverging: [...side(several ? colors.accent : text).reverse(), ...side(lead).slice(1)],
+      diverging: [...side(several ? colors.accent : ink).reverse(), ...side(lead).slice(1)],
     },
     ...STYLES[base],
   };

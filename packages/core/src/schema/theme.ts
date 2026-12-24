@@ -23,7 +23,7 @@ export const pageThemeSchema = z.strictObject({
   // Data series, in order. Each reaches 3:1 against the background.
   series: z.array(hexColorSchema).length(8),
   fonts: z.strictObject({ title: fontFamilySchema, body: fontFamilySchema }),
-  // From the lightest to the darkest.
+  // From the lightest to the darkest, as they are in the charter: a line or a text needs `readable` first.
   neutrals: z.array(hexColorSchema).length(6),
   palettes: z.strictObject({
     sequential: z.array(hexColorSchema).length(5),
