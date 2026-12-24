@@ -751,7 +751,7 @@ test.describe('the editor', () => {
     // The first one learns it at its next change.
     const label = settings(page).getByRole('textbox', { name: 'Libellé' });
     await label.fill('Visites');
-    await says(page, 'Lecture seule : ouverte dans un autre onglet');
+    await says(page, /^Lecture seule : ouverte ailleurs, /);
     await expect(label).toHaveCount(0);
     await expect(settings(page)).toBeFocused();
     await expectAccessible(page);
