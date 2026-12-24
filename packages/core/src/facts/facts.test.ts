@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { marksOf, partsOf } from '../charts/points.ts';
 import { byMonth, groups, masked, resultOf } from '../charts/testing/index.ts';
 import type { DataResult } from '../schema/index.ts';
 import { candidatesOf, type FactInput, type FactKind, factsOf } from './facts.ts';
@@ -109,6 +110,14 @@ test('below 2 % for each period, the trend is stable', () => {
   // A sum of these would not be exactly 0.
   expect(trendOf([0.1, 0.1, 0.1, 0.1, 0.1])?.word).toBe('stable');
 });
+test('not stable when the values are far apart, by 5 % of the mean', () => {
+  expect(trendOf([100, 100, 100, 100, 109])).toBeUndefined();
+  expect(trendOf([100, 101.5, 103, 104.5, 106])).toBeUndefined();
+  expect(trendOf([97.5, 98, 100, 102, 102.5])).toBeUndefined();
+  expect(trendOf([100, 100, 100, 100, 104])?.word).toBe('stable');
+  // A rise is one, whatever the values.
+  expect(trendOf([100, 103, 106, 109])?.word).toBe('up');
+});
 
 const recordOf = (values: (number | null)[], changes: Partial<DataResult> = {}) =>
   found('record', inputOf({ trend: months(values, changes) }));
@@ -204,7 +213,7 @@ test('neither a gap nor a share gives the total of a masked period', () => {
     kindsIn(
       inputOf({
         period,
-        points: groups(20, 9, 5, 2, 2, 2),
+        points: groups(14, 9, 6, 5, 3, 3),
         total: 40,
         trend: years([first, first, 50, 60], 153),
       }),
@@ -305,12 +314,46 @@ test.each<[string, Partial<DataResult> & { self: string | null }]>([
 });
 
 test('the share is that of the largest named category', () => {
-  const points = [...groups(30, 60), other('__others__', 90), other('__none__', 70)];
-  expect(found('share', inputOf({ points, total: 250 }))).toMatchObject({
+  const points = [...groups(30, 60), other('__others__', 90), other('__none__', 20)];
+  expect(found('share', inputOf({ points, total: 200 }))).toMatchObject({
     word: null,
     sense: 'neutral',
-    values: { category: { kind: 'name', text: 'Zone 1' }, share: number(24, '%') },
+    values: {
+      category: { kind: 'name', text: 'Zone 1' },
+      share: number(30, '%'),
+      breakdown: { kind: 'name', text: 'Zone' },
+    },
   });
+});
+test('no largest category when as much is not known', () => {
+  const kinds = (unknown: number, decimals = 0) =>
+    kindsIn(inputOf({ points: [...groups(51, 40, 30), other('__none__', unknown)], total: 400, decimals }));
+  expect(kinds(50)).toContain('share');
+  expect(kinds(51)).not.toContain('share');
+  expect(kinds(200)).not.toContain('share');
+  // Written the same.
+  expect(kinds(50.8)).not.toContain('share');
+  expect(kinds(50.8, 1)).toContain('share');
+});
+test('a masked group gives no share, whatever its size: its absence says nothing of it', () => {
+  for (const key of ['__none__', '__others__', 'G9'])
+    expect(kindsIn(inputOf({ points: [...groups(51, 40, 30), masked(key)], total: 400 }))).toEqual([]);
+});
+test('the share is the one that a donut writes', () => {
+  // 33.44 and twice 33.28: 33.4, 33.3 and 33.3 add up to 100.
+  const points = groups(1, 1, 1).map((point, i) => ({ ...point, value: [2, 1.99, 1.99][i] as number }));
+  const input = inputOf({ points, total: 5.98, decimals: 2 });
+  const [part] = partsOf(marksOf(input.result), 5.98) ?? [];
+  expect(found('share', input)?.values.share).toEqual(number((part?.tenths ?? 0) / 10, '%'));
+  // Not when it would be written 0 or 100.
+  const most = inputOf({ points: groups(99990, 1, 1), total: 99992 });
+  expect(found('share', most)?.values.share).toEqual(number((99990 * 100) / 99992, '%'));
+  // Nor beyond the eight parts that a chart shows.
+  const many = groups(20, 1, 1, 1, 1, 1, 1, 1, 1);
+  expect(found('share', inputOf({ points: many, total: 28 }))?.values.share).toEqual(number(2000 / 28, '%'));
+  // Nor when the groups are not all of the total.
+  const some = inputOf({ points: groups(30, 20), total: 90 });
+  expect(found('share', some)?.values.share).toEqual(number(3000 / 90, '%'));
 });
 test.each<[string, Partial<DataResult>]>([
   ['the values are averages', { additivity: 'ratio' }],
@@ -357,11 +400,17 @@ test('a few categories hold half of the total', () => {
   const points = groups(30, 25, 10, 9, 8, 7, 6, 5);
   expect(found('concentration', inputOf({ points, total: 100 }))).toMatchObject({
     word: null,
-    values: { categories: { kind: 'count', value: 2 }, share: number(55, '%') },
+    values: {
+      categories: { kind: 'count', value: 2 },
+      share: number(55, '%'),
+      breakdown: { kind: 'name', text: 'Zone' },
+    },
   });
 });
 test.each<[string, number[]]>([
   ['there are five', [90, 5, 2, 2, 1]],
+  // The share says it.
+  ['one is enough', [60, 10, 10, 10, 5, 5]],
   ['they are more than a third', [20, 20, 20, 20, 10, 10]],
   ['they are more than three', [15, 15, 12, 8, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]],
 ])('no concentration when %s', (_, values) => {
