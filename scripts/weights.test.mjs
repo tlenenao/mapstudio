@@ -6,13 +6,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-// Text that gzip cannot shrink below the given size, and hardly makes larger.
+// Bytes that nothing can compress.
 const noise = (name, kilobytes) =>
   Buffer.concat(
-    Array.from({ length: (kilobytes * 1000) / 32 }, (_, i) =>
+    Array.from({ length: Math.ceil((kilobytes * 1000) / 32) }, (_, i) =>
       createHash('sha256').update(`${name}${i}`).digest(),
     ),
   );
+
+// A file sent as its Brotli file, of this weight in KB, which its source does not tell. Or its source, with no Brotli file.
+function write(path, name, weight = 1) {
+  if (typeof weight !== 'number') return writeFileSync(path, weight);
+  writeFileSync(path, 'a'.repeat(1000));
+  writeFileSync(`${path}.br`, noise(name, weight));
+}
 
 // The chunks of an application: its weights in KB, and what differs from the usual manifest.
 function weigh(kilobytes, changes = {}, ...args) {
@@ -41,12 +48,11 @@ function weigh(kilobytes, changes = {}, ...args) {
     for (const [module, chunk] of Object.entries(manifest)) {
       if (!chunk) continue;
       chunk.file = `${module.replaceAll('/', '-')}.js`;
-      for (const asset of chunk.assets ?? [])
-        writeFileSync(join(dist, asset), noise(asset, kilobytes[asset] ?? 1));
+      for (const asset of chunk.assets ?? []) write(join(dist, asset), asset, kilobytes[asset]);
     }
     // After the assets: a Worker is both an asset and a module.
     for (const [module, chunk] of Object.entries(manifest)) {
-      if (chunk) writeFileSync(join(dist, chunk.file), noise(module, kilobytes[module] ?? 1));
+      if (chunk) write(join(dist, chunk.file), module, kilobytes[module]);
     }
     writeFileSync(join(dist, '.vite/manifest.json'), JSON.stringify(manifest));
     const script = join(import.meta.dirname, 'weights.mjs');
@@ -128,4 +134,12 @@ test('refuses a module missing from the manifest, unless it is pending', () => {
   const other = weigh({}, { 'src/routes/Library.tsx': undefined }, '--pending', 'src/blocks/TextEditor.tsx');
   assert.equal(other.status, 1);
   assert.match(other.stderr, /src\/routes\/Library\.tsx/);
+});
+test('refuses a Brotli file that is missing, unless it would be larger than its source', () => {
+  const missing = weigh({ 'src/routes/Library.tsx': 'a'.repeat(1000) });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /src-routes-Library\.tsx\.js\.br is missing/);
+  const larger = weigh({ 'src/routes/Library.tsx': noise('library', 50) });
+  assert.equal(larger.status, 0);
+  assert.match(larger.stdout, /^library: 53\.\d KB of 150$/m);
 });

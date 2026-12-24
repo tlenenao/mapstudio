@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { securityHeaders } from '@mapstudio/core';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { compress } from './compress.ts';
 
 const root = import.meta.dirname;
 
@@ -10,7 +11,7 @@ export default defineConfig(({ mode }) => {
   const testing = mode === 'test';
   return {
     root,
-    plugins: [react()],
+    plugins: [react(), { name: 'compress', writeBundle: ({ dir }) => dir && compress(dir) }],
     build: {
       target: 'chrome158',
       // The security policy forbids data: addresses for scripts and fonts.

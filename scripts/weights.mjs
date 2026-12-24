@@ -1,9 +1,9 @@
-// Checks the weight of the JavaScript that each screen loads, compressed with gzip. 1 KB = 1000 bytes.
+// Checks the weight of the JavaScript that each screen loads, as sent: in Brotli. 1 KB = 1000 bytes.
 // Usage: node scripts/weights.mjs <dist> [--pending <module>]
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync } from 'node:zlib';
 
 // The modules of each screen, with their static imports and the Workers they start. A module loaded on demand counts only if named here.
 const budgets = [
@@ -25,7 +25,18 @@ const { positionals, values } = parseArgs({
 const dist = positionals[0];
 if (!dist) throw new Error('Usage: node scripts/weights.mjs <dist> [--pending <module>]');
 const manifest = JSON.parse(readFileSync(join(dist, '.vite/manifest.json'), 'utf8'));
-const kilobytes = (file) => gzipSync(readFileSync(join(dist, file))).length / 1000;
+
+// The build writes no Brotli file when it would be larger: the source is then what is sent.
+function kilobytes(file) {
+  const path = join(dist, file);
+  if (existsSync(`${path}.br`)) return statSync(`${path}.br`).size / 1000;
+  const source = readFileSync(path);
+  if (brotliCompressSync(source).length < source.length) {
+    console.error(`${file}.br is missing`);
+    process.exitCode = 1;
+  }
+  return source.length / 1000;
+}
 
 const moduleOf = new Map(Object.entries(manifest).map(([module, { file }]) => [file, module]));
 

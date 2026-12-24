@@ -8,7 +8,7 @@ docker compose -f deploy/compose.yaml up --build --detach
 node scripts/smoke.mjs                # contrôle de bout en bout ; arrête et fige un instant chaque conteneur
 ```
 
-Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TLS, le publie. Le régler pour qu'il reçoive chaque corps en entier avant de le transmettre (`proxy_request_buffering on` pour nginx, sa valeur par défaut) : des clients lents ne retiennent alors pas les 30 Mo de corps que le service accepte à la fois.
+Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TLS, le publie. Le régler pour qu'il reçoive chaque corps en entier avant de le transmettre (`proxy_request_buffering on` pour nginx, sa valeur par défaut) : des clients lents ne retiennent alors pas les 30 Mo de corps que le service accepte à la fois. Le proxy doit aussi laisser passer `Accept-Encoding` vers le service et `Content-Encoding` vers le navigateur : le service envoie des fichiers déjà compressés.
 
 ## Réglages
 

@@ -6,6 +6,7 @@ export {
   canReuse,
   frozenLayoutOf,
   indentOf,
+  isCut,
   plainText,
   readableText,
   savedLines,
