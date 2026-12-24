@@ -426,8 +426,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     rank(1),
     REPAIRS,
     [
-      'Pour les réparations, «~Émeraude~» arrive en première position sur 8, par ordre décroissant.',
-      'Pour les réparations, «~Émeraude~» occupe la première place sur 8, par ordre décroissant.',
+      'Pour les réparations, «~Émeraude~» arrive en première~position sur 8, par ordre décroissant.',
+      'Pour les réparations, «~Émeraude~» occupe la première~place sur 8, par ordre décroissant.',
     ],
   ],
   [
@@ -481,8 +481,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     rank(1, 2),
     REPAIRS,
     [
-      'Pour les réparations, «~Émeraude~» arrive en première position ex æquo sur 8, par ordre décroissant.',
-      'Pour les réparations, «~Émeraude~» occupe la première place ex æquo sur 8, par ordre décroissant.',
+      'Pour les réparations, «~Émeraude~» arrive en première~position ex æquo sur 8, par ordre décroissant.',
+      'Pour les réparations, «~Émeraude~» occupe la première~place ex æquo sur 8, par ordre décroissant.',
     ],
   ],
   [
@@ -492,8 +492,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     rank(1, 2),
     null,
     [
-      'Réparations~: «~Émeraude~» arrive en première position ex æquo sur 8, par ordre décroissant.',
-      'Réparations~: «~Émeraude~» occupe la première place ex æquo sur 8, par ordre décroissant.',
+      'Réparations~: «~Émeraude~» arrive en première~position ex æquo sur 8, par ordre décroissant.',
+      'Réparations~: «~Émeraude~» occupe la première~place ex æquo sur 8, par ordre décroissant.',
     ],
   ],
 ];
