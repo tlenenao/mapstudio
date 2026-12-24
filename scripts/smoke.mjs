@@ -152,17 +152,22 @@ await check('both images run the Node version of the repository', () => {
 });
 
 await check('text advances scale with the font size, without hinting', () => {
-  // Hinting rounds the advances at small sizes only: line ends then differ from the browsers of users.
+  // Hinting rounds the advances at small sizes: line ends then differ from the browsers of users.
+  // A web font, like those of the application: Chromium does not hint the installed fonts of this image.
   const script = `import('/app/packages/render/src/chromium.ts')
     .then(({ launch }) => launch(() => {}))
     .then(async ({ browser }) => {
+      const font = require('node:fs').readFileSync('/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf', 'base64');
       const page = await browser.newPage();
-      await page.setContent('<span style="font-family: Liberation Sans; white-space: nowrap">Hamburgefonstiv, 0123456789 to the end of the line</span>');
-      const [small, large] = await page.evaluate(() => [11, 1100].map((size) => {
+      await page.setContent('<span style="font-family: probe; white-space: nowrap">Hamburgefonstiv, 0123456789 to the end of the line</span>');
+      const [small, large] = await page.evaluate(async (font) => {
+        document.fonts.add(await new FontFace('probe', 'url(data:font/ttf;base64,' + font + ')').load());
         const span = document.querySelector('span');
-        span.style.fontSize = size + 'px';
-        return span.getBoundingClientRect().width / size;
-      }));
+        return [11, 1100].map((size) => {
+          span.style.fontSize = size + 'px';
+          return span.getBoundingClientRect().width / size;
+        });
+      }, font);
       done((small / large).toFixed(4));
     })
     .catch(failed);`;
