@@ -268,6 +268,9 @@ function toPlanned({ path, params = {} }: RequestSpec): object {
   const statistics = (JSON.parse(params.outStatistics ?? '[]') as Record<string, string>[]).map(
     (statistic) => {
       const { statisticType, onStatisticField = '', outStatisticFieldName = '' } = statistic;
+      // The latest date is a date.
+      if (statisticType === 'max')
+        return { name: outStatisticFieldName, type: typeOf(onStatisticField), alias: outStatisticFieldName };
       const whole = statisticType === 'count' || typeOf(onStatisticField) === 'esriFieldTypeInteger';
       return (whole ? bigInteger : double)(outStatisticFieldName);
     },

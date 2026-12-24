@@ -1,0 +1,120 @@
+import { createOAuthServer, PORTAL } from '@mapstudio/auth/testing';
+import type { AppConfig, AppSettings, Indicator } from '@mapstudio/core';
+import { RECORDINGS, REPAIRS, replayFetch } from '@mapstudio/data/testing';
+import { type BrowserContext, expect, type Page, type Route } from '@playwright/test';
+
+const SERVER = 'https://portal.example/server';
+const replay = replayFetch(RECORDINGS);
+const json = (body: unknown, status = 200) => Response.json(body, { status });
+
+export type Portal = {
+  oauth: ReturnType<typeof createOAuthServer>;
+  // The queries that a layer received, without the descriptions of the layer.
+  queries: Record<string, string>[];
+  // Of every page, with what they logged.
+  addresses: string[];
+  logs: string[];
+  indicators: Indicator[];
+  /** Waited for before each answer, of the Portal, its servers and the service. */
+  before: (url: URL, params: Record<string, string>) => Promise<unknown> | undefined;
+  /** What stops working. */
+  down: { service: boolean; layers: boolean };
+};
+
+/**
+ * Answers for the Portal, its server and the settings of the service. Any other address goes on to the guard of
+ * fixtures.ts, which fails the test: no undeclared server can receive a token unseen.
+ */
+export async function simulatePortal(context: BrowserContext): Promise<Portal> {
+  const portal: Portal = {
+    // The strictest one: two tabs that share a session lose it.
+    oauth: createOAuthServer({ rotation: 'strict' }),
+    queries: [],
+    addresses: [],
+    logs: [],
+    indicators: [REPAIRS],
+    before: () => undefined,
+    down: { service: false, layers: false },
+  };
+  const { oauth, down } = portal;
+  context.on('request', (request) => portal.addresses.push(request.url()));
+  context.on('console', (message) => portal.logs.push(message.text()));
+
+  const answering =
+    (answer: (url: URL, params: Record<string, string>, route: Route) => Response | Promise<Response>) =>
+    async (route: Route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const params = Object.fromEntries(new URLSearchParams(request.postData() ?? ''));
+      await portal.before(url, params);
+      const response = await answer(url, params, route);
+      const headers = { ...Object.fromEntries(response.headers), 'access-control-allow-origin': '*' };
+      // The page may have aborted the request, or left.
+      await route
+        .fulfill({ status: response.status, headers, body: Buffer.from(await response.arrayBuffer()) })
+        .catch(() => {});
+    };
+
+  await context.route(
+    '**/api/config',
+    answering(() =>
+      down.service
+        ? json({ error: 'unavailable' }, 503)
+        : json({ portalUrl: PORTAL, clientId: 'mapstudio' } satisfies AppConfig),
+    ),
+  );
+  await context.route(
+    '**/api/settings',
+    answering((_url, _params, route) => {
+      if (down.service) return json({ error: 'unavailable' }, 503);
+      const [, token = ''] =
+        /^Bearer (.+)$/.exec(route.request().headers()['x-esri-authorization'] ?? '') ?? [];
+      if (!oauth.accessTokens.has(token)) return json({ error: 'unauthenticated' }, 401);
+      const { indicators } = portal;
+      return json({ trustedUrls: [SERVER], timeZone: 'Europe/Berlin', indicators } satisfies AppSettings);
+    }),
+  );
+  await context.route(
+    `${PORTAL}/sharing/rest/oauth2/**`,
+    answering(async (url, _params, route) => {
+      // The person accepts at once.
+      if (url.pathname.endsWith('/authorize'))
+        return new Response(null, { status: 302, headers: { location: oauth.authorize(url.href) } });
+      const request = route.request();
+      return oauth.fetch(url.href, {
+        method: request.method(),
+        ...(request.method() === 'POST' ? { body: new URLSearchParams(request.postData() ?? '') } : {}),
+      });
+    }),
+  );
+  await context.route(
+    `${SERVER}/**`,
+    answering((url, params) => {
+      if (url.pathname.endsWith('/query')) portal.queries.push(params);
+      if (down.layers) return json({}, 503);
+      // The recordings do not look at the token.
+      if (!oauth.accessTokens.has(params.token ?? '')) return json({ error: { code: 498 } });
+      return replay(url.href, { method: 'POST', body: new URLSearchParams(params) });
+    }),
+  );
+  return portal;
+}
+
+/** From the screen of the sign-in, which the page must show. */
+export async function signIn(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Se connecter' }).click();
+}
+
+/** No token in an address, a log, or a storage that outlives the tab. */
+export async function expectNoLeak(page: Page, { addresses, logs }: Portal): Promise<void> {
+  const secret = /access-\d|refresh-\d/;
+  expect([...addresses, ...logs].filter((text) => secret.test(text))).toEqual([]);
+  const kept = await page.evaluate(async () => ({
+    local: { ...localStorage },
+    databases: (await indexedDB.databases()).map(({ name }) => name),
+    session: JSON.stringify({ ...sessionStorage }),
+    history: JSON.stringify(history.state),
+  }));
+  expect(kept).toMatchObject({ local: {}, databases: [], history: 'null' });
+  expect(kept.session).not.toMatch(/access-\d/);
+}

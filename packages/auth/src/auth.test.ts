@@ -69,6 +69,28 @@ test('refuses an unknown, replayed or late answer', async () => {
   tab.now += minutes(11);
   await expect(auth.init(server.authorize(tab.address))).rejects.toMatchObject({ code: 'state-mismatch' });
 });
+test.each(['denied', 'refused', 'http-500'] as const)(
+  'a sign-in that fails (%s) names the page that asked',
+  async (failure) => {
+    const { server, tab, open } = setup({ failure });
+    const auth = open();
+    await auth.signIn('/e/abc');
+    await expect(auth.init(server.authorize(tab.address))).rejects.toMatchObject({
+      code: failure === 'http-500' ? 'unavailable' : 'refused',
+      returnTo: '/e/abc',
+    });
+  },
+);
+test('a refusal without a state is still a refusal', async () => {
+  const { open } = setup();
+  const auth = open();
+  await auth.signIn('/e/abc');
+  await expect(auth.init(`${APP}?error=access_denied`)).rejects.toMatchObject({
+    code: 'refused',
+    returnTo: '/e/abc',
+  });
+  await expect(auth.init('https://app.example/e/abc?error=x')).resolves.toEqual({ returnTo: null });
+});
 test('refuses a forged answer while a sign-in is pending', async () => {
   const { server, tab, open } = setup();
   const auth = open();
@@ -509,9 +531,7 @@ test('the stored session is only touched in one place', () => {
   const naming = (pattern: RegExp) =>
     sources.filter((file) => pattern.test(readFileSync(resolve(root, file), 'utf8')));
   const store = 'packages/auth/src/token-store.ts';
-  // session.ts comes with task 1.12: it hands window.sessionStorage to createAuth.
-  const places = naming(/sessionStorage|mapstudio\.session/);
-  expect(places).toContain(store);
-  expect(places.filter((file) => file !== store && file !== 'packages/app/src/session.ts')).toEqual([]);
+  // session.ts hands window.sessionStorage to createAuth.
+  expect(naming(/sessionStorage|mapstudio\.session/).sort()).toEqual(['packages/app/src/session.ts', store]);
   expect(naming(/localStorage/)).toEqual([]);
 });

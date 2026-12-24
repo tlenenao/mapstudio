@@ -24,11 +24,35 @@ test('every package is named after its folder and exports its source', () => {
   const files = globSync('packages/*/package.json', { cwd: root }).sort();
   expect(files).toEqual(names.map((name) => `packages/${name}/package.json`));
   for (const name of names) {
-    expect(JSON.parse(read(`packages/${name}/package.json`))).toMatchObject({
-      name: `@mapstudio/${name}`,
-      exports: './src/index.ts',
-    });
+    const { name: named, exports } = JSON.parse(read(`packages/${name}/package.json`));
+    expect(named).toBe(`@mapstudio/${name}`);
+    expect(exports, name).toEqual(
+      ['auth', 'data'].includes(name)
+        ? { '.': './src/index.ts', './testing': './src/testing/index.ts' }
+        : './src/index.ts',
+    );
   }
+});
+// The simulated servers and the recordings read files: they must never reach the application.
+// Any quoted path, whatever reads it. Not one put together from pieces: this finds slips, not bad faith.
+const importsTesting = (text: string) => /['"`][^'"`\n]*\/testing(?:[/.][^'"`\n]*)?['"`]/.test(text);
+test.each([
+  `import { PORTAL } from '@mapstudio/auth/testing';`,
+  `import '@mapstudio/data/testing';`,
+  `export * from "./testing/index.ts";`,
+  `await import('../testing/layer.ts')`,
+  `new URL('../testing/layer.ts', import.meta.url)`,
+  `import x from './testing.ts'`,
+])('finds the test tools in %s', (text) => {
+  expect(importsTesting(text)).toBe(true);
+  expect(importsTesting(text.replace('testing', 'testing-notes'))).toBe(false);
+});
+test('only tests use the test tools', () => {
+  const sources = tracked.filter(
+    (file) => /^packages\/[^/]+\/src\/.*\.tsx?$/.test(file) && !/\.test\.tsx?$|\/testing\//.test(file),
+  );
+  expect(sources).toContain('packages/app/src/App.tsx');
+  expect(sources.filter((file) => importsTesting(read(file)))).toEqual([]);
 });
 test('versions are exact', () => {
   for (const file of ['package.json', ...names.map((name) => `packages/${name}/package.json`)]) {

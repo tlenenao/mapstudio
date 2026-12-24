@@ -1,4 +1,4 @@
-import { MAX_PATCHES, patchSchema } from '../history/index.ts';
+import { MAX_PATCHES, patchSchema } from '../history/patch-schema.ts';
 import {
   bounded,
   computedDocumentSchema,
