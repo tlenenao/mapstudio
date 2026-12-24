@@ -49,8 +49,8 @@ function wordsOf(annotation: Annotation, input: ChartInput, mean: number | null)
   const { result } = input;
   const typed = (value: number) => exactly(value, result, 10);
   if (annotation.kind === 'line') {
-    if (annotation.at !== 'mean') return `${label && `${label} : `}${typed(annotation.at)}`;
-    return mean === null ? '' : `${label || MEAN} : ${exactly(mean, result, result.decimals + 1)}`;
+    if (annotation.at !== 'mean') return `${label && `${label}\u00a0: `}${typed(annotation.at)}`;
+    return mean === null ? '' : `${label || MEAN}\u00a0: ${exactly(mean, result, result.decimals + 1)}`;
   }
   if (annotation.kind !== 'band') return label;
   const { at } = annotation;
@@ -226,7 +226,19 @@ function place(
   const lines: { segment: Segment; color: string; width: number }[] = [];
   const labels: SvgNode[] = [];
 
+  // Their edges must not cross a name, nor its background hide a part of them.
+  const bands = named.flatMap(({ annotation }): Box[] => {
+    if (annotation.kind !== 'band' || annotation.at === 'previous') return [];
+    const [a, b] = [valueAt(annotation.at.from), valueAt(annotation.at.to)];
+    const [from, size] = [Math.min(a, b), Math.abs(a - b)];
+    return [upright ? { ...plot, y: from, height: size } : { ...plot, x: from, width: size }];
+  });
+  const holds = (band: Box, box: Box) =>
+    upright
+      ? box.y >= band.y && box.y + box.height <= band.y + band.height
+      : box.x >= band.x && box.x + box.width <= band.x + band.width;
   const isFree = (box: Box, soft: boolean) => {
+    if (bands.some((band) => overlap(band, box) && (soft || !holds(band, box)))) return false;
     if (box.x < plot.x - 0.01 || box.x + box.width > pen.width + 0.01) return false;
     if (box.y < plot.y - 0.01 || box.y + box.height > bottom + 0.01) return false;
     const crossed = (segment: Segment) => inside(segment, box) !== null;

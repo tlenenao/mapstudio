@@ -66,7 +66,7 @@ test.each([
     [60, 90],
   ] as const) {
     const drawing = draw('bar', resultOf(), [line(at, 'Objectif')], width, height);
-    expect(textsOf(drawing).join(' ').includes('Objectif :')).toBe(shown);
+    expect(textsOf(drawing).join(' ').includes('Objectif\u00a0:')).toBe(shown);
     expect(rulesOf(drawing).length > 0).toBe(shown);
     expect(faults(drawing, width, height)).toEqual([]);
   }
@@ -82,9 +82,11 @@ test('the mean is that of the groups shown, and is refused beside a single maske
   const others: DataPoint = { key: '__others__', label: 'Autres', value: 900 };
   expect(
     textsOf(draw('bar', resultOf({ points: [...groups(10, 20), others] }), [line('mean')])).join(' '),
-  ).toContain('Moyenne des valeurs affichées : 15');
+  ).toContain('Moyenne des valeurs affichées\u00a0: 15');
   const two = resultOf({ points: [...groups(10, 20), masked('A'), masked('B')] });
-  expect(textsOf(draw('bar', two, [line('mean')])).join(' ')).toContain('Moyenne des valeurs affichées : 15');
+  expect(textsOf(draw('bar', two, [line('mean')])).join(' ')).toContain(
+    'Moyenne des valeurs affichées\u00a0: 15',
+  );
   const one = resultOf({ points: [...groups(10, 20), masked('A')], total: 45 });
   expect(textsOf(draw('bar', one, [line('mean')])).join(' ')).not.toContain('Moyenne');
   expect(chartProblems('bar', inputWith(one, line('mean')))).toEqual(['annotation-hidden']);
@@ -156,8 +158,8 @@ test('a form without a plot shows none, and says it', () => {
   const result = resultOf({ points: groups(3, 2, 1), total: 6 });
   const input = inputWith(result, line(2, 'Objectif'));
   expect(chartProblems('donut', input)).toEqual(['annotation-hidden']);
-  expect(describeChart('donut', input)).toMatch(/Repères non affichés : Objectif : 2\.$/);
-  expect(textsOf(renderChart('donut', input, contextOf(90, 60)))).not.toContain('Objectif : 2');
+  expect(describeChart('donut', input)).toMatch(/Repères non affichés : Objectif\u00a0: 2\.$/);
+  expect(textsOf(renderChart('donut', input, contextOf(90, 60)))).not.toContain('Objectif\u00a0: 2');
 });
 test('eight annotations in a small frame never overlap, and those without room are told', () => {
   const all = [
@@ -196,13 +198,15 @@ test('eight annotations in a small frame never overlap, and those without room a
 });
 test('annotations are read in the text alternative, whose length stays limited', () => {
   const text = describeChart('line', inputWith(MONTHS, line(30, 'Objectif'), event('2020-04', 'Ouverture')));
-  expect(text).toMatch(/Repères : Objectif : 30 ; avril 2020, Ouverture\.$/);
+  expect(text).toMatch(/Repères : Objectif\u00a0: 30 ; avril 2020, Ouverture\.$/);
   const long = Array.from({ length: 8 }, (_, i) => callout(`2020-0${i + 1}`, 'x'.repeat(120)));
   expect(describeChart('line', inputWith(MONTHS, ...long)).length).toBeLessThan(2000);
 });
 test('two lines across lying bars are both named, at the size of a half page', () => {
   const drawing = draw('bar', resultOf(), [line('mean'), line(48, 'Objectif de l’année')]);
-  expect(textsOf(drawing).join(' ')).toMatch(/Moyenne des valeurs affichées : 39.*Objectif de l’année : 48/);
+  expect(textsOf(drawing).join(' ')).toMatch(
+    /Moyenne des valeurs affichées\u00a0: 39.*Objectif de l’année\u00a0: 48/,
+  );
   expect(faults(drawing, 90, 60)).toEqual([]);
 });
 test('the previous period is named beside its last point, or against its line', () => {
@@ -291,12 +295,12 @@ test('a key that is not there, or that is protected, changes nothing', () => {
 test('the figure of a line is where the line is', () => {
   const said = (points: DataPoint[], annotation: Annotation, changes: Partial<DataResult> = {}) =>
     textsOf(draw('bar', resultOf({ points, ...changes }), [annotation], 180, 65)).join(' ');
-  expect(said(groups(1, 2, 2), line('mean'))).toContain('affichées : 1,7');
-  expect(said(groups(2, 2, 1.9), line('mean'))).toContain('affichées : 2,0');
-  expect(said(groups(1.5, 1.6), line('mean'), { decimals: 1 })).toContain('affichées : 1,55');
+  expect(said(groups(1, 2, 2), line('mean'))).toContain('affichées\u00a0: 1,7');
+  expect(said(groups(2, 2, 1.9), line('mean'))).toContain('affichées\u00a0: 2,0');
+  expect(said(groups(1.5, 1.6), line('mean'), { decimals: 1 })).toContain('affichées\u00a0: 1,55');
   expect(said(groups(60, 20), line(37.5))).toContain('37,5');
-  expect(said(groups(60, 20), line(37.5, 'Objectif'))).toContain('Objectif : 37,5');
-  expect(said(groups(60, 20), line(37, 'Objectif'), { decimals: 1 })).toContain('Objectif : 37,0');
+  expect(said(groups(60, 20), line(37.5, 'Objectif'))).toContain('Objectif\u00a0: 37,5');
+  expect(said(groups(60, 20), line(37, 'Objectif'), { decimals: 1 })).toContain('Objectif\u00a0: 37,0');
   const band: Annotation = { kind: 'band', at: { from: 12.25, to: 30 }, label: '' };
   expect(said(groups(60, 20), band)).toContain('De 12,25 à 30');
 });
@@ -355,4 +359,31 @@ test('a protected comparison: no band when its total is, a word when some of its
   expect(textsOf(renderChart('line', some, contextOf(180, 65))).join(' ')).toContain('Donnée protégée');
   expect(describeChart('line', some)).toContain('Donnée protégée');
   expect(describeChart('line', inputWith(result, previous))).not.toContain('protégée');
+});
+
+test('a name never covers a part of a band', () => {
+  const band: Annotation = { kind: 'band', at: { from: 10, to: 20 }, label: 'Niveau habituel' };
+  const all = [line('mean'), line(30, 'Objectif'), band, event('2020-04', 'Nouveau calcul')];
+  let bands = 0;
+  for (const width of [50, 60, 70, 80, 90])
+    for (const height of [30, 40, 50, 60]) {
+      const rects = nodesOf(draw('line', MONTHS, all, width, height), 'rect').map(({ attributes: a }) => ({
+        fill: a.fill,
+        ...{ x: Number(a.x), y: Number(a.y), right: Number(a.x) + Number(a.width) },
+        bottom: Number(a.y) + Number(a.height),
+      }));
+      const plates = rects.filter(({ fill }) => fill === DEFAULT_THEME.colors.background);
+      for (const a of rects.filter(({ fill }) => fill === DEFAULT_THEME.neutrals[1])) {
+        bands++;
+        const covers = plates.filter(
+          (b) => a.x < b.right && b.x < a.right && a.y < b.bottom - 0.01 && b.y < a.bottom - 0.01,
+        );
+        // The page itself has the same colour.
+        expect(
+          covers.filter(({ x, y }) => x > 0 || y > 0),
+          `${width} × ${height}`,
+        ).toEqual([]);
+      }
+    }
+  expect(bands).toBeGreaterThan(10);
 });
