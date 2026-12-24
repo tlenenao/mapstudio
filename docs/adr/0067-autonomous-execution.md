@@ -1,6 +1,6 @@
 # ADR-67 · Exécution autonome jusqu'à la livraison (amende ADR-21, ADR-22, ADR-62 et ADR-65)
 
-- **Statut** : acceptée, décidée par le responsable du projet au lancement ; amende [ADR-21](0021-recorded-portal-responses.md), [ADR-22](0022-human-review-per-phase.md), [ADR-62](0062-temporary-github-forge.md) et [ADR-65](0065-ci-green-before-merge.md).
+- **Statut** : acceptée, décidée par le responsable du projet au lancement ; amende [ADR-19](0019-single-phased-plan.md), [ADR-20](0020-disposable-spikes.md), [ADR-21](0021-recorded-portal-responses.md), [ADR-22](0022-human-review-per-phase.md), [ADR-62](0062-temporary-github-forge.md) et [ADR-65](0065-ci-green-before-merge.md).
 - **Contexte** : le plan prévoyait un arrêt humain à chaque fin de phase et après trois échecs de CI sur la même cause.
 - **Décision** :
   - Les phases s'enchaînent sans arrêt. Les captures sont approuvées provisoirement par l'orchestrateur et listées pour une validation humaine finale. Chaque phase est étiquetée sur une branche principale verte, avec un bilan.

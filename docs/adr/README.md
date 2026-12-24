@@ -25,8 +25,8 @@ Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en fra
 | 16 | [Origine dédiée derrière un proxy inverse](0016-dedicated-origin.md) | acceptée |
 | 17 | [Mesures de fluidité anonymes](0017-anonymous-performance-metrics.md) | acceptée |
 | 18 | [Actions du modèle contraintes par JSON Schema](0018-schema-constrained-model-output.md) | acceptée |
-| 19 | [Plan unique découpé en phases](0019-single-phased-plan.md) | acceptée |
-| 20 | [Spikes jetables en phase 0](0020-disposable-spikes.md) | acceptée |
+| 19 | [Plan unique découpé en phases](0019-single-phased-plan.md) | acceptée, amendée par [ADR-67](0067-autonomous-execution.md) (plus d'arrêt en fin de phase) |
+| 20 | [Spikes jetables en phase 0](0020-disposable-spikes.md) | acceptée, amendée par [ADR-67](0067-autonomous-execution.md) (spike en échec) |
 | 21 | [Réponses enregistrées et contrôle nocturne anonyme](0021-recorded-portal-responses.md) | acceptée, amendée par [ADR-67](0067-autonomous-execution.md) (données versionnées, recette du Portal cible) |
 | 22 | [Revue humaine en fin de phase](0022-human-review-per-phase.md) | acceptée, amendée par [ADR-67](0067-autonomous-execution.md) (validation humaine regroupée à la fin) |
 | 23 | [Règles TDD et définition de « fini »](0023-tdd-and-definition-of-done.md) | acceptée, prise par défaut |
@@ -70,7 +70,7 @@ Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en fra
 | 61 | [Développement natif sous Windows, sans Docker](0061-native-windows-development.md) | remplacée par [ADR-66](0066-linux-wsl-development.md) |
 | 62 | [GitHub temporaire, puis forge interne](0062-temporary-github-forge.md) | acceptée, amende [ADR-24](0024-internal-source-code.md) et [ADR-41](0041-reliable-performance-budgets.md) ; amendée par [ADR-67](0067-autonomous-execution.md) (images, validation) |
 | 63 | [Dépôt agnostique de l'organisation](0063-organisation-agnostic-repository.md) | acceptée ; précise [ADR-54](0054-declared-zonings.md) |
-| 64 | [Voies parallèles selon la machine](0064-parallel-lanes.md) | acceptée |
+| 64 | [Voies parallèles selon la machine](0064-parallel-lanes.md) | acceptée, amendée par [ADR-66](0066-linux-wsl-development.md) (quota du poste partagé) |
 | 65 | [CI suivie jusqu'au vert](0065-ci-green-before-merge.md) | acceptée, amendée par [ADR-67](0067-autonomous-execution.md) (échecs répétés) |
-| 66 | [Développement sous WSL 2](0066-linux-wsl-development.md) | acceptée, remplace [ADR-61](0061-native-windows-development.md) |
-| 67 | [Exécution autonome jusqu'à la livraison](0067-autonomous-execution.md) | acceptée, amende [ADR-21](0021-recorded-portal-responses.md), [ADR-22](0022-human-review-per-phase.md), [ADR-62](0062-temporary-github-forge.md) et [ADR-65](0065-ci-green-before-merge.md) |
+| 66 | [Développement sous WSL 2](0066-linux-wsl-development.md) | acceptée, remplace [ADR-61](0061-native-windows-development.md) ; amende [ADR-64](0064-parallel-lanes.md) |
+| 67 | [Exécution autonome jusqu'à la livraison](0067-autonomous-execution.md) | acceptée, amende [ADR-19](0019-single-phased-plan.md), [ADR-20](0020-disposable-spikes.md), [ADR-21](0021-recorded-portal-responses.md), [ADR-22](0022-human-review-per-phase.md), [ADR-62](0062-temporary-github-forge.md) et [ADR-65](0065-ci-green-before-merge.md) |
