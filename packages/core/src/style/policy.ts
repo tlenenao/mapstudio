@@ -1,5 +1,12 @@
 import type { LayerFacts } from '../map/layer.ts';
-import { canReadAddress, sameExactAddress, sameLayer } from '../schema/address.ts';
+import {
+  canReadAddress,
+  isVectorTiles,
+  isWholeService,
+  maybeSameHost,
+  sameExactAddress,
+  sameLayer,
+} from '../schema/address.ts';
 import { idSchema } from '../schema/common.ts';
 import { fieldSchema, type Indicator } from '../schema/indicator.ts';
 import { type LayerSetting, layerUrlSchema } from '../schema/map.ts';
@@ -25,38 +32,49 @@ export const layerPolicySchema = z.strictObject({
   labelFields: z.array(fieldSchema).max(500).nullable(),
   filterFields: z.array(fieldSchema).max(500).nullable(),
   expert: z.boolean(),
-  // Its rows may be drawn although an indicator that reads them hides small numbers.
-  showsProtected: z.boolean(),
+  // The indicators that hide small numbers of this layer, and although which its rows may be drawn. Signed for
+  // a threshold, or a lower one. An indicator that is not here, or that hides more since, closes the layer again.
+  showsProtected: z
+    .array(z.strictObject({ indicator: idSchema, threshold: z.int().min(3).max(1000) }))
+    .max(200),
 });
 export type LayerPolicy = z.infer<typeof layerPolicySchema>;
 
-// `indicator`: the name of the one that reads this layer and hides its small numbers.
-export type ProtectedLayer = { url: string; indicator: string };
+// A layer that this indicator reads while it hides the numbers under its threshold.
+export type ProtectedLayer = { url: string; indicator: string; name: string; threshold: number };
 
 /** The layers whose rows an indicator reads while it hides its small numbers. */
 export const protectedLayers = (
-  indicators: readonly Pick<Indicator, 'name' | 'source' | 'references' | 'disclosureThreshold'>[],
+  indicators: readonly Pick<Indicator, 'id' | 'name' | 'source' | 'references' | 'disclosureThreshold'>[],
 ): ProtectedLayer[] =>
-  indicators
-    .filter(({ disclosureThreshold }) => disclosureThreshold !== null)
-    .flatMap(({ name, source, references }) =>
-      [source, ...references.map((reference) => reference.source)].flatMap((one) =>
-        one ? [{ url: one.layerUrl, indicator: name }] : [],
-      ),
-    );
+  indicators.flatMap(({ id, name, source, references, disclosureThreshold: threshold }) =>
+    threshold === null
+      ? []
+      : [source, ...references.map((reference) => reference.source)].flatMap((one) =>
+          one ? [{ url: one.layerUrl, indicator: id, name, threshold }] : [],
+        ),
+  );
 
-/** Whether this address may lead to one of them. In doubt, yes: see `sameLayer`. */
-export const isProtected = (address: string, layers: readonly ProtectedLayer[]): boolean =>
-  layers.some(({ url }) => sameLayer(address, url));
-
-/** The policy of the layer at this address: its own, or that of its other door. Of two, the one that shows less. */
+/** The policy of the layer at this address: its own, or that of its other door. */
 export function policyFor(address: string, policies: readonly LayerPolicy[]): LayerPolicy | null {
   if (!canReadAddress(address)) return null;
-  const ordered = [...policies].sort((a, b) => Number(a.showsProtected) - Number(b.showsProtected));
   return (
-    ordered.find(({ layer }) => sameExactAddress(address, layer)) ??
-    ordered.find(({ layer }) => canReadAddress(layer) && sameLayer(address, layer)) ??
+    policies.find(({ layer }) => sameExactAddress(address, layer)) ??
+    policies.find(({ layer }) => canReadAddress(layer) && sameLayer(address, layer)) ??
     null
+  );
+}
+
+// By every policy of this exact address.
+function isSigned(address: string, one: ProtectedLayer, policies: readonly LayerPolicy[]): boolean {
+  const own = policies.filter(({ layer }) => sameExactAddress(address, layer));
+  return (
+    own.length > 0 &&
+    own.every(({ showsProtected }) =>
+      showsProtected.some(
+        ({ indicator, threshold }) => indicator === one.indicator && one.threshold <= threshold,
+      ),
+    )
   );
 }
 
@@ -85,23 +103,88 @@ export type PolicyProblem =
   | {
       // From the setting of the layer: `style.spec.type`, `filters.0.field`.
       path: string;
-      kind: 'type' | 'palette' | 'size' | 'label' | 'filter' | 'expert' | 'protected';
+      // `protected`: an indicator hides small numbers of this layer.
+      // `unknown-source`: nobody can say what it draws, and it is on the host of a protected layer.
+      // `other-layer`: the web map no longer draws the layer that the setting was made for.
+      kind:
+        | 'type'
+        | 'palette'
+        | 'size'
+        | 'label'
+        | 'filter'
+        | 'expert'
+        | 'protected'
+        | 'unknown-source'
+        | 'other-layer';
     }
   // The layer of this indicator has an address that cannot be read: it may be this one. The indicator is to correct.
-  | { path: 'url'; kind: 'unreadable-source'; indicator: string };
+  | { path: 'url'; kind: 'unreadable-source'; indicator: string; name: string };
+type Seen = Pick<LayerFacts, 'url' | 'sublayers'>;
+
+// The address of a feature layer, the only one that a setting holds.
+const featureLayer = ({ url, sublayers }: Seen): string | null =>
+  url !== null && sublayers?.length === 0 && canReadAddress(url) && !isWholeService(url) ? url : null;
+
+// The SDK draws the raw rows: whatever the style, hidden or not.
+function sourceProblems(
+  url: string | null,
+  facts: Seen | 'map-not-seen',
+  policies: readonly LayerPolicy[],
+  layers: readonly ProtectedLayer[],
+): PolicyProblem[] {
+  const map = facts === 'map-not-seen' ? { url: null, sublayers: [] } : facts;
+  const list = map.sublayers ?? [];
+  // An image, tiled or not, or a source that cannot be read: judged by its leaves when they are known.
+  const image = map.url !== null && (isWholeService(map.url) || !canReadAddress(map.url));
+  // Vector tiles are prepared ones, not the rows of a layer: an internal basemap is often on the same host.
+  const tiles = map.url !== null && isVectorTiles(map.url) && !canReadAddress(map.url);
+  const noLeaves = map.sublayers === null || (image && !tiles && list.length === 0);
+  const seen = map.url !== null && !tiles && !(image && list.length > 0) ? [map.url] : [];
+  const addresses = [...(url === null ? [] : [url]), ...seen, ...list];
+  let met = false;
+  let unknown = false;
+  const unreadable = new Map<string, PolicyProblem>();
+  for (const one of layers) {
+    for (const address of addresses) {
+      if (!canReadAddress(address)) unknown ||= maybeSameHost(address, one.url);
+      else if (sameLayer(address, one.url) && !isSigned(address, one, policies)) {
+        const { indicator, name } = one;
+        if (canReadAddress(one.url)) met = true;
+        else unreadable.set(indicator, { path: 'url', kind: 'unreadable-source', indicator, name });
+      }
+    }
+    if (noLeaves) unknown ||= map.url === null || maybeSameHost(map.url, one.url);
+  }
+  const problems: PolicyProblem[] = [];
+  if (met) problems.push({ path: 'url', kind: 'protected' });
+  else if (unknown) problems.push({ path: 'url', kind: 'unknown-source' });
+  problems.push(...unreadable.values());
+  if (facts !== 'map-not-seen') {
+    // `http`, a final slash or a query do not make another layer.
+    const now = featureLayer(facts);
+    if (url === null || now === null ? url !== now : !sameLayer(url, now))
+      problems.push({ path: 'url', kind: 'other-layer' });
+  }
+  return problems;
+}
 
 /**
  * What the policies refuse in one layer of a map. The panel, the service and the export all call it.
  *
  * To call for EVERY layer of the map, not only for those of the definition: a layer of the web map that has no
- * setting is drawn too, and may be protected. Give it `neutralLayer(key, url)`.
+ * setting is drawn too, and so are those of the basemap. Give them `neutralLayer(key, url)`,
+ * with a null `url` for what is not a feature layer: group, map image, tiles, WMS.
  *
- * `sublayers`: that of its `LayerFacts`. Null, for a map image whose layers are not known, is refused as soon as one
- * layer is protected. The service does not see the map: for a setting without address it can only give an empty
- * list, and leave the judgement to the browser.
+ * `facts`: what the map says of the layer, always given by the browser. `map-not-seen` is for the service only: it
+ * judges the address of the setting. Without one it can judge neither the source nor the limits of the policy, and
+ * leaves them to the browser.
+ *
+ * What cannot be seen from here: a protected layer behind another name of its host, a proxy or another service on
+ * the same data. A WMS, a tiled map or any other image is refused on the host of a protected layer only, unless its
+ * leaves are known. `VectorTileServer` is allowed there by name: tiles made from a protected layer would pass.
  */
 export function policyProblems(
-  { setting, sublayers }: { setting: LayerSetting; sublayers: LayerFacts['sublayers'] },
+  { setting, facts }: { setting: LayerSetting; facts: Seen | 'map-not-seen' },
   policies: readonly LayerPolicy[],
   settings: {
     freeColors: boolean;
@@ -110,27 +193,12 @@ export function policyProblems(
   },
 ): PolicyProblem[] {
   const { url, style, labels, filters } = setting;
-  const policy = url === null ? null : policyFor(url, policies);
-  const problems: PolicyProblem[] = [];
+  // A setting that lacks its address does not escape the limits.
+  const address = url ?? (facts === 'map-not-seen' ? null : featureLayer(facts));
+  const policy = address === null ? null : policyFor(address, policies);
+  const problems = sourceProblems(url, facts, policies, settings.protectedLayers);
   const refuse = (kind: Exclude<PolicyProblem['kind'], 'unreadable-source'>, path: string) =>
     problems.push({ path, kind });
-
-  // The SDK draws the raw rows: whatever the style, hidden or not. A signature is for one exact address.
-  const unsigned = [...(url === null ? [] : [url]), ...(sublayers ?? [])].filter((address) => {
-    const own = policyFor(address, policies);
-    return !own?.showsProtected || !sameExactAddress(address, own.layer);
-  });
-  const met = settings.protectedLayers.filter((one) =>
-    unsigned.some((address) => isProtected(address, [one])),
-  );
-  if (
-    (sublayers === null && settings.protectedLayers.length > 0) ||
-    met.some((one) => canReadAddress(one.url))
-  )
-    refuse('protected', 'url');
-  const unreadable = met.filter((one) => !canReadAddress(one.url)).map(({ indicator }) => indicator);
-  for (const indicator of new Set(unreadable))
-    problems.push({ path: 'url', kind: 'unreadable-source', indicator });
 
   if (style) {
     const { spec, renderer } = style;

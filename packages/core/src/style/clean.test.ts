@@ -71,18 +71,29 @@ test('the notes of the authoring tool go away, whatever they hold', () => {
   const authoringInfo = {
     colorRamp: { type: 'algorithmic', fromColor: [1, 1, 1, 255] },
     univariateTheme: 'high-to-low',
-    visualVariables: [{ type: 'colorInfo', theme: 'centered-on' }, null],
+    visualVariables: [{ type: 'colorInfo', theme: 'centered-on' }],
   };
   expect(cleanRenderer({ ...SIMPLE, authoringInfo })).toEqual({
     ok: true,
     renderer: SIMPLE,
     themes: ['high-to-low', 'centered-on'],
   });
-  expect(cleanRenderer({ ...SIMPLE, authoringInfo: 3 })).toEqual({ ok: true, renderer: SIMPLE, themes: [] });
+  expect(cleanRenderer({ ...SIMPLE, authoringInfo: null })).toEqual({
+    ok: true,
+    renderer: SIMPLE,
+    themes: [],
+  });
+  expect(cleanRenderer({ ...SIMPLE, authoringInfo: {} })).toEqual({ ok: true, renderer: SIMPLE, themes: [] });
   // Not cleaned: refused, never lost in silence.
   expect(rendererSchema.safeParse({ ...SIMPLE, authoringInfo }).success).toBe(false);
 });
-test.each<[object, string[]]>([
+test.each<[unknown, string[]]>([
+  // Nobody can say what notes of another shape mean.
+  [3, ['unknown']],
+  [[], ['unknown']],
+  [{ univariateTheme: '' }, ['unknown']],
+  [{ visualVariables: { theme: 'above-and-below' } }, ['unknown']],
+  [{ visualVariables: [{ theme: 'extremes' }, null, 'x'] }, ['extremes', 'unknown']],
   [{ univariateTheme: 'above-and-below' }, ['above-and-below']],
   [
     { visualVariables: [{ theme: 'extremes' }, { theme: 'above-and-below' }] },

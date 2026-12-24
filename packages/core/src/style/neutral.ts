@@ -23,7 +23,7 @@ export const neutralSpec = (type: StyleType): StyleSpec => ({
   unit: null,
 });
 
-/** A layer of the web map, as it is there. */
+/** A layer of the web map, as it is there. `url`: null for what is not a feature layer (group, map image, tiles, WMS). */
 export const neutralLayer = (key: string, url: string | null): LayerSetting => ({
   key,
   url,

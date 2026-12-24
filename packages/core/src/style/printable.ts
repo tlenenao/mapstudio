@@ -2,6 +2,7 @@
 // Read again at each update of the SDK: a test compares this version with that of the map package.
 // Source: « Known Limitations » of https://developers.arcgis.com/javascript/latest/references/core/rest/print/
 // read on 2026-12-24, the same text as in `rest/print.d.ts` of the package 5.2.13.
+// For a print service of server 11.5 or later: the limits of older ones are left out.
 // « Not documented » marks what that page does not say: nothing was printed to check it.
 export const PRINT_LIMITS_VERSION = '5.2.13';
 
@@ -45,7 +46,8 @@ export type PrintFacts = {
     blendMode: string;
     // On the layer or on some of its features.
     effect: boolean;
-    reduction: 'cluster' | 'binning' | null;
+    // `pie-cluster`: clusters drawn as pies.
+    reduction: 'cluster' | 'pie-cluster' | 'binning' | null;
     pixelFilter: boolean;
     // Features joined along their tracks.
     tracks: boolean;
@@ -98,9 +100,8 @@ const RENDERERS = new Set([
   'vectorField',
 ]);
 const THEMES = new Set(['high-to-low', 'centered-on']);
-// The page says nothing against them, and nobody has printed one. It refuses `above-and-below`.
-// Its halves, `above` and `below`, that it does not name either, are refused with it.
-const UNCHECKED_THEMES = new Set(['extremes', 'reference-size', 'spike']);
+// The page refuses `above-and-below` only. It does not name these, and nobody has printed one.
+const UNCHECKED_THEMES = new Set(['above', 'below', 'extremes', 'reference-size', 'spike']);
 // The page also lists the fifteen others, as not supported.
 const BLEND_MODES = new Set([
   'color',
@@ -153,8 +154,10 @@ export function printableProblems({ rotation, layers, basemap }: PrintFacts): Pr
     if (layer.themes.some((theme) => UNCHECKED_THEMES.has(theme))) add('info', 'unchecked-theme');
     const images: PrintProblemKind[] = [];
     if (layer.effect && !blended) images.push('effect');
-    // Clusters: documented for GeoJSON layers and for servers up to 10.9.0. The facts do not give the server.
-    if (layer.reduction) images.push(layer.reduction);
+    if (layer.reduction === 'binning') images.push('binning');
+    // The server draws the others. Not documented for pies: `rest/print.js` photographs them.
+    if (layer.reduction === 'pie-cluster' || (layer.reduction === 'cluster' && layer.kind === 'geojson'))
+      images.push('cluster');
     if (renderer === 'pieChart') images.push('pie-chart');
     if (layer.tracks) images.push('tracks');
     for (const kind of images) add('info', kind);
