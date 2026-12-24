@@ -3,11 +3,11 @@ Infographics studio for ArcGIS Enterprise portals
 
 ## Development
 
-Use the Node version of `.nvmrc`, on Linux or WSL. This installs the pinned pnpm in `.tools/`, without any global change:
+On Linux or WSL, unpack the Node version of `.nvmrc` so that `.tools/node/bin/node` exists (`tar --strip-components=1`). It must come first in `PATH`: an older system Node lacks functions used by the tests. The pinned pnpm also goes in `.tools/`, without any global change:
 
 ```sh
+export PATH="$PWD/.tools/node/bin:$PWD/.tools/node_modules/.bin:$PATH"
 npm install --prefix .tools --no-save --no-package-lock --ignore-scripts "$(node -p 'require("./package.json").packageManager')"
-export PATH="$PWD/.tools/node_modules/.bin:$PATH"
 pnpm install
 node scripts/setup-hooks.mjs
 ```
