@@ -13,6 +13,7 @@ export const PROBLEMS = {
   'needs-target': 'il faut un objectif',
   'needs-spread': 'il faut la dispersion des valeurs',
   'needs-zones': 'il faut le contour des zones',
+  'needs-entity': 'il faut choisir l’entité à montrer',
   'too-many-points': 'trop de valeurs pour cette forme de graphique',
   'not-two-periods': 'il faut deux périodes',
   'not-enough-points': 'pas assez de valeurs pour cette forme de graphique',

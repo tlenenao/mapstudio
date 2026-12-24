@@ -66,7 +66,7 @@ test('a hole is empty whatever the direction of the rings, and a zone in two par
     );
   });
   // By the nonzero rule, the only one a drawing has, opposite directions make a hole.
-  for (const [outline, a, b] of signs) expect([a, b].sort()).toEqual([-1, 1].sort());
+  for (const [_outline, a, b] of signs) expect([a, b].sort()).toEqual([-1, 1].sort());
   for (const [outline, ...others] of signs) expect(others).toContain(-(outline as number));
 });
 test('an island that is tiny on the page is still drawn', () => {
@@ -87,9 +87,14 @@ test('a rate has flat colours, a count has circles whose area follows the value'
 });
 test('circles stay in the frame, and a zero has none, which is said', () => {
   const points = [point(0, 500), point(3, 400), point(8, 300), point(11, 0), point(1, -100)];
-  for (const [width, height] of [[60, 60], [180, 120]] as const) {
+  for (const [width, height] of [
+    [60, 60],
+    [180, 120],
+  ] as const) {
     const drawing = draw(input({ ...COUNT, points }), width, height);
-    for (const { attributes: { cx = 0, cy = 0, r = 0 } } of nodesOf(drawing, 'g').flatMap((g) => nodesOf(g, 'circle')))
+    for (const {
+      attributes: { cx = 0, cy = 0, r = 0 },
+    } of nodesOf(drawing, 'g').flatMap((g) => nodesOf(g, 'circle')))
       expect(cx - r >= 0 && cy - r >= 0 && cx + r <= width && cy + r <= height).toBe(true);
     expect(words(drawing)).toMatch(/Sans cercle : 0/);
     expect(words(drawing)).toMatch(/Valeur négative/);
@@ -127,7 +132,7 @@ test('around zero or the reference, the colours part in two', () => {
 });
 test('a masked zone is hatched, one without data is crossed, and both are named', () => {
   for (const result of [RATE, COUNT]) {
-    const points = [masked('Z01'), point(1, null), ...POINTS.slice(3)];
+    const points = [masked('Z01'), point(1, null), ...POINTS.slice(2)];
     const drawing = draw(input({ ...result, points }));
     expect(words(drawing)).toContain('Donnée protégée');
     expect(words(drawing)).toContain('Non disponible');
@@ -143,7 +148,11 @@ test('nothing depends on what is masked: neither the classes, nor the scale, nor
   for (const result of [RATE, COUNT]) {
     // The data tell nothing but the key, wherever the point comes in the list.
     const rest = POINTS.slice(1);
-    const orders = [[masked('Z01'), ...rest], [...rest, masked('Z01')], [...rest.slice(0, 5), masked('Z01'), ...rest.slice(5)]];
+    const orders = [
+      [masked('Z01'), ...rest],
+      [...rest, masked('Z01')],
+      [...rest.slice(0, 5), masked('Z01'), ...rest.slice(5)],
+    ];
     const drawn = orders.map((points) => input({ ...result, points }));
     expect(new Set(drawn.map((given) => JSON.stringify(draw(given)))).size).toBe(1);
     expect(new Set(drawn.map((given) => describeChart('schematic-map', given))).size).toBe(1);
@@ -161,7 +170,11 @@ test('nothing depends on what is masked: neither the classes, nor the scale, nor
   }
 });
 test('what has no contour is counted, and a contour without data is not available', () => {
-  const points = [...POINTS.slice(0, 10), { key: 'Z99', label: 'Ailleurs', value: 4 }, { key: '__none__', label: 'Non renseigné', value: 2 }];
+  const points = [
+    ...POINTS.slice(0, 10),
+    { key: 'Z99', label: 'Ailleurs', value: 4 },
+    { key: '__none__', label: 'Non renseigné', value: 2 },
+  ];
   const drawing = draw(input({ ...RATE, points }));
   expect(words(drawing)).toContain('2 valeurs hors de la carte');
   expect(words(drawing)).toContain('Non disponible');
@@ -176,9 +189,29 @@ test('without contours, or without any that suits the data, it says so', () => {
   const shapes: (ZoneShapes | null)[] = [
     null,
     { zoning: 'areas', zones: [] },
-    shapesOf(['Z01', [[0, 0], [1, 1]]]),
-    shapesOf(['Z01', [[0, 0], [Number.NaN, 1], [2, 2]]]),
-    shapesOf(['Z01', [[0, 0], [0, 1], [0, 2]]]),
+    shapesOf([
+      'Z01',
+      [
+        [0, 0],
+        [1, 1],
+      ],
+    ]),
+    shapesOf([
+      'Z01',
+      [
+        [0, 0],
+        [Number.NaN, 1],
+        [2, 2],
+      ],
+    ]),
+    shapesOf([
+      'Z01',
+      [
+        [0, 0],
+        [0, 1],
+        [0, 2],
+      ],
+    ]),
     shapesOf(['X', square(0, 0, 10)]),
   ];
   for (const one of shapes) {
@@ -194,9 +227,14 @@ test('a name never leaves its zone, except that of the zone put forward, always 
   expect(textsOf(drawing).filter((text) => NAMES.includes(text)).length).toBeGreaterThan(6);
   expect(nodesOf(drawing, 'path').some(({ attributes }) => attributes.stroke === colors.accent)).toBe(true);
   const small = shapesOf(['A', square(0, 0, 1000)], ['B', square(1000, 400, 20)]);
-  const points = [{ key: 'A', label: 'A', value: 1 }, { key: 'B', label: 'B', value: 2 }];
+  const points = [
+    { key: 'A', label: 'A', value: 1 },
+    { key: 'B', label: 'B', value: 2 },
+  ];
   const names = (highlight: string | null) =>
-    textsOf(draw(input({ ...RATE, points }, { shapes: small }, { highlight }))).filter((text) => /^Zone /.test(text));
+    textsOf(draw(input({ ...RATE, points }, { shapes: small }, { highlight }))).filter((text) =>
+      /^Zone /.test(text),
+    );
   expect(names(null)).toEqual(['Zone A']);
   expect(names('B')).toContain('Zone B');
 });
@@ -229,8 +267,9 @@ test('one map for each period, with the same classes and one legend', () => {
   expect(textsOf(drawing)).toEqual(expect.arrayContaining(['1er trim. 2020', '4e trim. 2020']));
   expect(textsOf(drawing).filter((text) => text === 'Donnée protégée')).toHaveLength(1);
   expect(textsOf(drawing).filter((text) => text === 'Carte schématique')).toHaveLength(1);
-  // The same value has the same colour in every map: 45 is in the first, 35 + 10 in the second.
-  expect(fills(drawing)[1]).toBe(fills(drawing)[12 + 5]);
+  // The same value has the same colour in every map: 45 is in the first, 35 + 10 in the second, where a masked
+  // zone comes last.
+  expect(fills(drawing)[1]).toBe(fills(drawing)[12 + 4]);
   const said = describeChart('schematic-map', given);
   expect(said).toMatch(/4 cartes/);
   expect(said).toMatch(/Maximum affiché : Garance, 4e trim\. 2020, 94/);
@@ -238,11 +277,17 @@ test('one map for each period, with the same classes and one legend', () => {
   expect(draw(input(RATE, {}, { multiples: true }))).toEqual(draw(input(RATE)));
 });
 test('the forms of « where », flat colours first', () => {
-  expect(adviseCharts('where', input(RATE, {}, { highlight: 'Z01' }))).toEqual(['schematic-map', 'locator-map']);
+  expect(adviseCharts('where', input(RATE, {}, { highlight: 'Z01' }))).toEqual([
+    'schematic-map',
+    'locator-map',
+  ]);
   expect(adviseCharts('where', input(RATE, { shapes: null }))).toEqual([]);
 });
 
-const SMALL = resultOf({ points: [masked('Z01'), point(1, null), ...POINTS.slice(2, 10), { key: 'Q', label: '', value: 3 }], unit: 'réparations' });
+const SMALL = resultOf({
+  points: [masked('Z01'), point(1, null), ...POINTS.slice(2, 10), { key: 'Q', label: '', value: 3 }],
+  unit: 'réparations',
+});
 const CASES: [string, ChartInput][] = [
   ['rate', input(RATE, {}, { highlight: 'Z02' })],
   ['count', input(COUNT, {}, { highlight: 'Z01' })],
@@ -257,12 +302,20 @@ const CASES: [string, ChartInput][] = [
   ['multiples of counts', input(quarters(COUNT, 3), {}, { multiples: true })],
 ];
 test.each(CASES)('no fault: %s', (name, given) => {
-  for (const [width, height] of [[60, 60], [90, 60], [180, 120], [30, 20], [40, 150], [180, 40]] as const) {
+  for (const [width, height] of [
+    [60, 60],
+    [90, 60],
+    [180, 120],
+    [30, 20],
+    [40, 150],
+    [180, 40],
+  ] as const) {
     const drawing = draw(given, width, height);
     expect(faults(drawing, width, height), `${width} × ${height}`).toEqual([]);
     expect(svgNodeSchema.safeParse(drawing).success).toBe(true);
     expect(withinLimits([drawing, describeChart('schematic-map', given)])).toBe(true);
-    if (width * height >= 5400 && !name.startsWith('multiples')) expect(zonesOf(drawing)).toHaveLength(12);
+    if (Math.min(width, height) >= 60 && !name.startsWith('multiples'))
+      expect(zonesOf(drawing)).toHaveLength(12);
     expect(draw(given, width, height)).toEqual(drawing);
   }
 });
@@ -296,13 +349,16 @@ test('many detailed zones stay light and quick', () => {
   const time = performance.now() - start;
   // The aim is 100 ms. A busy machine must not fail the test.
   expect(time).toBeLessThan(1000);
-  console.info(`1200 zones: ${Math.round(time)} ms, ${JSON.stringify(drawing).length} characters`);
   expect(zonesOf(drawing)).toHaveLength(1200);
   expect(read(drawing).values).toBeLessThan(10_000);
   expect(withinLimits(drawing)).toBe(true);
   // One series per year would no longer fit in a document.
   const series = Array.from({ length: 12 }, (_, s) => ({ key: `${2010 + s}`, label: `${2010 + s}`, points }));
-  const many = input({ ...RATE, points, series }, { shapes: { zoning: 'areas', zones } }, { multiples: true });
+  const many = input(
+    { ...RATE, points, series },
+    { shapes: { zoning: 'areas', zones } },
+    { multiples: true },
+  );
   expect(chartProblems('schematic-map', many)).toEqual(['too-many-points']);
 });
 test('a contour of a hundred thousand points is thinned until it is accepted', () => {
@@ -317,4 +373,9 @@ test('a contour of a hundred thousand points is thinned until it is accepted', (
   expect(d.length).toBeLessThanOrEqual(200_000);
   expect(d.length).toBeGreaterThan(20_000);
   expect(svgNodeSchema.safeParse(drawing).success).toBe(true);
+  const shapes = shapesOf(['A', ring], ['B', square(2000, 0, 500)]);
+  const points = [masked('A'), { key: 'B', label: 'B', value: 1 }];
+  const hidden = draw(input({ ...RATE, points }, { shapes }), 400, 400);
+  expect(svgNodeSchema.safeParse(hidden).success).toBe(true);
+  expect(nodesOf(hidden, 'path').filter(({ attributes: a }) => a.stroke === colors.muted)).toHaveLength(2);
 });

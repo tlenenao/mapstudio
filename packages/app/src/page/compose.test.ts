@@ -255,11 +255,11 @@ describe('compose', () => {
         ['d', 'chart', 'not-additive'],
       ]);
     });
-    it('a form that nobody can draw yet, which stops neither the page nor its other blocks', async () => {
+    it('a form without what it needs, which stops neither the page nor its other blocks', async () => {
       const map: Block = { ...donut, kind: 'locator-map' };
       const page = definitionOf(map, kpi('k'), cited);
       const composition = await composed(page, { d: ready(), k: ready() });
-      expect(kinds(composition)).toEqual([['d', 'chart', 'unavailable']]);
+      expect(kinds(composition)).toEqual([['d', 'chart', 'needs-zones']]);
       expect(blocksOf(composition).map(({ id }) => id)).toContain('k');
     });
     it('missing-alt, not for a decorative shape, a text nor data, which describe themselves', async () => {

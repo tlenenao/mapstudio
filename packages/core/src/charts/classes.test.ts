@@ -3,7 +3,10 @@ import { classesFor } from './classes.ts';
 
 const sizes = (values: readonly number[], count = 5) => {
   const { limits, classOf } = classesFor(values, count);
-  return limits.map((_, i) => i).concat(limits.length).map((i) => values.filter((v) => classOf(v) === i).length);
+  return limits
+    .map((_, i) => i)
+    .concat(limits.length)
+    .map((i) => values.filter((v) => classOf(v) === i).length);
 };
 
 test('as many values in each class, with limits of two significant digits', () => {
@@ -22,7 +25,14 @@ test('the order of the values changes nothing, and they are left as they are', (
 test('fewer classes when limits meet, and never an empty one', () => {
   expect(classesFor([7, 7, 7], 5).limits).toEqual([]);
   expect(classesFor([], 5).limits).toEqual([]);
-  for (const values of [[1, 1, 1, 1, 100], [1, 2], [1, 1, 2, 2, 3], [0, 0, 0, 0, 0, 0, 0, 0, 0, 5], [-9, -1, 4]])
+  expect(classesFor([1, 2, 3], 1).limits).toEqual([]);
+  for (const values of [
+    [1, 1, 1, 1, 100],
+    [1, 2],
+    [1, 1, 2, 2, 3],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 5],
+    [-9, -1, 4],
+  ])
     for (const count of [2, 3, 5]) {
       expect(sizes(values, count).length).toBeGreaterThan(1);
       expect(sizes(values, count), `${values}`).not.toContain(0);
