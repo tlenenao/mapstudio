@@ -39,7 +39,7 @@ Détail : `2026-12-24-phase-0.md`. **Sortie :** CI verte sur un projet vide, con
 | 1.1 | Schémas Zod de la définition (pages, blocs, demandes), unités mm, migrations | phase 0 | core/schema |
 | 1.2 | Historique par patchs RFC 6902, annuler/rétablir | 1.1 | core/history |
 | 1.3 | Moteur de grille, emplacements, densités | 1.1 | core/layout |
-| 1.4 | OAuth2 PKCE, rafraîchissement, reconnexion, serveur OAuth simulé | phase 0 | auth |
+| 1.4 | OAuth2 PKCE, rafraîchissement, reconnexion, serveur OAuth simulé (ADR-15, ADR-69) | phase 0 | auth |
 | 1.5 | Capacités des couches et planificateur de requêtes | 1.1 | data/planner |
 | 1.6 | Exécution, cache par empreinte, annulation, Workers | 1.5 | data/runtime |
 | 1.7 | Moteur graphique SVG : échelles, axes, nombres, formes de base du lot 1 | 1.1 | core/charts |
@@ -81,7 +81,7 @@ Détail : `2026-12-24-phase-0.md`. **Sortie :** CI verte sur un projet vide, con
 
 | Id | Tâche | Dépend de | Zone |
 | --- | --- | --- | --- |
-| 3.1 | Adaptateur carte, cadres, deux cartes vivantes au plus | phase 2 | map/view |
+| 3.1 | Adaptateur carte, cadres, deux cartes vivantes au plus ; inscription du jeton et gardes du SDK dans `packages/map` (ADR-69) | phase 2 | map/view |
 | 3.2 | StyleSpec, règles de sémiologie et d'imprimabilité | phase 2 | core/style |
 | 3.3 | StyleSpec vers renderer par smart mapping | 3.1, 3.2 | map/style |
 | 3.4 | Suggestions en un clic et panneau léger | 3.3 | app/map |
@@ -101,7 +101,7 @@ Détail : `2026-12-24-phase-0.md`. **Sortie :** CI verte sur un projet vide, con
 | 4.3 | Mode avancé : formulaires générés depuis les schémas | phase 3 | app/advanced |
 | 4.4 | Placement libre, rotation, empilement | 4.3 | app/editor |
 | 4.5 | Actualisation à la connexion | 4.2 | app/refresh |
-| 4.6 | Travaux longs et jeton délégué chiffré ; coupures de ligne sans navigateur (ADR-68) | 1.8, 4.2, S8 | server/jobs, render |
+| 4.6 | Travaux longs et jeton délégué chiffré ; autorisation propre à chaque travail, écrans de lancement et de déconnexion (ADR-70) ; coupures de ligne sans navigateur (ADR-68). Close seulement après l'essai, sur un Portal réel, de la révocation du jeton d'un travail | 1.8, 4.2, S8 | server/jobs, render, app/jobs |
 | 4.7 | Séries et planche de vignettes | 4.6 | app/series |
 | 4.8 | Modèles de document | 4.1 | server, app/models |
 | 4.9 | Corbeille, transfert, notifications, journal d'audit | 4.1 | server, app/library |
