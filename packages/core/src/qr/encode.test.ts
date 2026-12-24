@@ -142,7 +142,7 @@ test('the 16 codewords of version 1, padding included, under each of the 8 masks
     (x, y) => (((x * y) % 3) + x + y) % 2,
   ];
   const seen = new Set<number>();
-  for (let n = 0; n < 200; n++) {
+  for (let n = 0; n < 500; n++) {
     const text = String(n);
     const modules = qrOf(text);
     // The three bits of the mask, under the fixed 101 of the standard.

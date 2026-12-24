@@ -16,7 +16,8 @@ export type SvgProblem =
   'script' | 'external' | 'gradient' | 'clip' | 'image' | 'opacity' | 'text' | 'too-complex' | 'not-svg';
 
 const MAX_NODES = 5_000;
-const MAX_LEVELS = 20;
+// A page holds no more: its own levels, then two for each of these, within the limit of a document.
+const MAX_LEVELS = 17;
 const MAX_TEXT = 1_000_000;
 const MAX_PATH = 200_000;
 const MAX_USES = 3;
@@ -58,11 +59,12 @@ const INITIAL = {
   'stroke-linejoin': 'miter',
   'stroke-miterlimit': '4',
   'stroke-width': '1',
+  'fill-opacity': '1',
+  'stroke-opacity': '1',
   visibility: 'visible',
 };
 type State = Record<keyof typeof INITIAL, string>;
 const INHERITED = Object.keys(INITIAL) as (keyof State)[];
-const OPACITIES = ['opacity', 'fill-opacity', 'stroke-opacity'];
 const GEOMETRY: Record<string, readonly (keyof SvgAttributes)[]> = {
   rect: ['x', 'y', 'width', 'height'],
   circle: ['cx', 'cy', 'r'],
@@ -76,15 +78,26 @@ const REFUSED_PROPERTIES = [
 ];
 // The same, but only in a style: the attributes of these names are read, or have no effect.
 const STYLE_ONLY = [
-  ...['transform', 'translate', 'rotate', 'scale', 'zoom', 'offset-path', 'background', 'background-color'],
+  ...[
+    'transform',
+    'translate',
+    'rotate',
+    'scale',
+    'zoom',
+    'offset-path',
+    'background',
+    'background-color',
+    'background-image',
+  ],
   ...['d', 'rx', 'ry', ...Object.values(GEOMETRY).flat()],
 ];
 const NEUTRAL = ['none', 'normal', 'auto', 'transparent'];
-const ATTRIBUTES = [...Object.keys(INITIAL), ...OPACITIES, ...CLIPS, ...REFUSED_PROPERTIES, 'display'];
+const ATTRIBUTES = [...Object.keys(INITIAL), ...CLIPS, ...REFUSED_PROPERTIES, 'opacity', 'display'];
 
 // In each of these expressions, a character can be read in one way only: a long text takes no longer than its length.
 const NUMBER = String.raw`[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?`;
 const NUMBERS = new RegExp(NUMBER, 'g');
+const CHANNEL = new RegExp(`^${NUMBER}%?$`);
 const LENGTH = new RegExp(`^(${NUMBER})([a-zA-Z]*)$`);
 const UNITS: Record<string, number> = {
   '': 1,
@@ -98,6 +111,9 @@ const UNITS: Record<string, number> = {
 function numbersOf(text: string): number[] {
   if (/[^\s,]/.test(text.replace(NUMBERS, ' '))) refuse('not-svg');
   return (text.match(NUMBERS) ?? []).map(Number);
+}
+function opaque(value: string): void {
+  if (!(Number.parseFloat(value) >= (value.endsWith('%') ? 100 : 1))) refuse('opacity');
 }
 function lengthOf(text: string): number {
   if (text.endsWith('%')) refuse('too-complex');
@@ -167,7 +183,7 @@ function colorOf(text: string): string {
   const parts = inside.match(/[^\s,/]+/g) ?? [];
   if (parts.length < 3 || parts.length > 4) refuse('too-complex');
   const values = parts.map((part, i) => {
-    const value = Number(part.replace('%', ''));
+    const value = CHANNEL.test(part) ? Number.parseFloat(part) : Number.NaN;
     return part.endsWith('%') ? (value / 100) * (i < 3 ? 255 : 1) : value;
   });
   if (!((values[3] ?? 1) >= 1)) refuse('opacity');
@@ -213,6 +229,7 @@ function rulesOf(css: string): Rules {
       const rule = rules.get(name) ?? new Map();
       for (const [property, value] of declarations) rule.set(property, { value, place });
       rules.set(name, rule);
+      if (rules.size > MAX_NODES) refuse('too-complex');
     }
   });
   return rules;
@@ -240,6 +257,8 @@ function counter(): (node: RawNode, level: number) => void {
 function inspect(root: RawNode): { ids: Map<string, RawNode>; rules: Rules } {
   const ids = new Map<string, RawNode>();
   const sheets: string[] = [];
+  // Drawn by a browser, unlike the elements of editors. Declared by the element itself or before it.
+  const prefixes = new Set(['svg']);
   const count = counter();
   const stack: [RawNode, number][] = [[root, 1]];
   for (let item = stack.pop(); item; item = stack.pop()) {
@@ -248,6 +267,9 @@ function inspect(root: RawNode): { ids: Map<string, RawNode>; rules: Rules } {
     count(node, level);
     const name = localName(tag);
     if (name === 'script') refuse('script');
+    for (const [key, value] of Object.entries(attributes))
+      if (key.startsWith('xmlns:') && value === SVG) prefixes.add(localName(key));
+    if (name !== tag && prefixes.has(tag.slice(0, -name.length - 1))) refuse('too-complex');
     if (isDescription(node)) continue;
     for (const [key, value] of Object.entries(attributes)) {
       if (localName(key) !== 'href') continue;
@@ -268,8 +290,8 @@ function inspect(root: RawNode): { ids: Map<string, RawNode>; rules: Rules } {
 }
 
 function clean(root: RawNode): { drawing: SvgNode; ignored: SvgProblem[] } {
-  if (root.tag !== 'svg' || isDescription(root)) refuse('not-svg');
   const { ids, rules } = inspect(root);
+  if (root.tag !== 'svg' || isDescription(root)) refuse('not-svg');
   const ignored = new Set<SvgProblem>();
   // Again, because each use counts.
   const count = counter();
@@ -282,8 +304,6 @@ function clean(root: RawNode): { drawing: SvgNode; ignored: SvgProblem[] } {
 
   const paintOf = (own: string, color: string): string => {
     const value = own === 'currentcolor' ? color : own;
-    // Read again for each element that inherits it.
-    if (value.length > 200) refuse('too-complex');
     if (!/^url\(/i.test(value)) return colorOf(value);
     const address = value.slice(4).replace(/^\s*["']?/, '');
     if (!address.startsWith('#')) refuse('external');
@@ -303,6 +323,8 @@ function clean(root: RawNode): { drawing: SvgNode; ignored: SvgProblem[] } {
     for (const [name, { value }] of applied.sort(([, a], [, b]) => a.place - b.place)) own.set(name, value);
     for (const [name, value] of declarationsOf(withoutComments(attributes.style ?? ''))) own.set(name, value);
     for (const [name, value] of own) {
+      // A class would copy it to every element.
+      if (value.length > 200) refuse('too-complex');
       if (/^(?:|inherit|unset)$/i.test(value)) own.delete(name);
       // An address keeps its capitals.
       else if (!value.includes('#')) own.set(name, value.toLowerCase());
@@ -341,9 +363,9 @@ function clean(root: RawNode): { drawing: SvgNode; ignored: SvgProblem[] } {
         if (CLIPS.includes(key)) refuse('clip');
         if (REFUSED_PROPERTIES.includes(key) || STYLE_ONLY.includes(key)) refuse('too-complex');
       }
-      if (OPACITIES.includes(key) && !(Number.parseFloat(value) >= (value.endsWith('%') ? 100 : 1)))
-        refuse('opacity');
     }
+
+    opaque(own.get('opacity') ?? '1');
 
     const state = { ...inherited };
     for (const key of INHERITED) state[key] = own.get(key) ?? state[key];
@@ -438,8 +460,10 @@ function clean(root: RawNode): { drawing: SvgNode; ignored: SvgProblem[] } {
 
     // Path, polyline or polygon: the only ones with holes and sharp corners.
     const isFree = tag.startsWith('p');
+    if (fill !== 'none') opaque(state['fill-opacity']);
     if (isFree && fill !== 'none' && state['fill-rule'] !== 'nonzero') refuse('too-complex');
     if (stroke === 'none') return result;
+    opaque(state['stroke-opacity']);
     if (fill !== 'none' && state['paint-order'] !== 'normal') refuse('too-complex');
     if (
       state['stroke-dasharray'] !== '0' &&
@@ -455,7 +479,8 @@ function clean(root: RawNode): { drawing: SvgNode; ignored: SvgProblem[] } {
 
   const drawing = build(root, INITIAL, 1, 0);
   // The last word is the schema's: nothing leaves that a page could not hold.
-  if (!drawing || !withinLimits(drawing) || !svgNodeSchema.validate(drawing)) return refuse('not-svg');
+  if (!drawing || !svgNodeSchema.validate(drawing)) return refuse('not-svg');
+  if (!withinLimits(drawing)) refuse('too-complex');
   return { drawing, ignored: [...ignored] };
 }
 
