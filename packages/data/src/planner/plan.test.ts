@@ -788,6 +788,11 @@ describe('spread', () => {
     ['distinct values', DISTINCT_ZONES, byOutcome],
     ['a rate', FAILURE_RATE, byZone],
     ['no group to hold it', WAIT_TIME, alone],
+    [
+      'two groupings',
+      WAIT_TIME,
+      { ...byZone, splitBy: { kind: 'dimension', dimension: 'outcome', limit: 5 } },
+    ],
   ])('%s: refused', (_, indicator, request) => {
     expect(planRequest(indicator, { ...request, spread }, layer, scope)).toEqual({
       kind: 'refused',

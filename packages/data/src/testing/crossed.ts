@@ -1,3 +1,5 @@
+import { disclose } from '../runtime/disclosure.ts';
+
 /** Crossed tables of counts, and what a reader can work out from those that are shown. Everything is invented. */
 export type Counts = number[][];
 type Shown = {
@@ -13,6 +15,16 @@ type Shown = {
 export const sumOf = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 export const transposed = (counts: Counts): Counts =>
   (counts[0] ?? []).map((_, column) => counts.map((row) => row[column] as number));
+
+/** The totals hidden by both groupings taken alone. Those of a rate are also judged on what is left of it. */
+export function marginsOf(counts: Counts, threshold: number, of?: Counts) {
+  const left = of?.map((row, i) => row.map((all, j) => all - (counts[i]?.[j] as number)));
+  const judged = [counts, ...(left ? [left] : [])].map((table) =>
+    [table, transposed(table)].map((lines) => disclose(lines.map(sumOf), threshold)),
+  );
+  const hidden = (side: number) => new Set(judged.flatMap((both) => [...(both[side]?.hidden ?? [])]));
+  return { rows: hidden(0), columns: hidden(1), total: judged.flat().some(({ total }) => total) };
+}
 
 /** Park-Miller, like the synthetic corpus. */
 export function generator(seed: number) {

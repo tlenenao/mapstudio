@@ -1223,19 +1223,20 @@ describe('disclosure over two groupings', () => {
     expect(series).toHaveLength(2);
     for (const { points } of series) for (const { masked } of points) expect(masked).toBe(true);
   });
-  test('sums of 0 are not hidden together alone: they would be known', () => {
+  test.each(['sum', 'mean'] as const)('0 for each of two hidden cells, %s: more are hidden', (kind) => {
     const counts = [
       [2, 9, 30],
       [9, 9, 30],
       [30, 30, 30],
     ];
+    const indicator = strict({ ...PARTS, measure: { kind, field: 'parts' } }, T);
     const masked = (parts: number[][]) => {
       const rows = counts.flatMap((line, i) =>
         line.flatMap((count, j) =>
           make(`Z${i}`, count, (rank) => ({ outcome: `o${j}`, parts: rank > 0 ? 0 : (parts[i]?.[j] ?? 0) })),
         ),
       );
-      const { series = [] } = resultOf(strict(PARTS, T), byZone(5, { splitBy: byOutcome }), { rows });
+      const { series = [] } = resultOf(indicator, byZone(5, { splitBy: byOutcome }), { rows });
       const ofZone = ({ points }: (typeof series)[number]) => points.find(({ key }) => key === 'Z0');
       return series.flatMap((one) => (ofZone(one)?.masked ? [one.key] : [])).sort();
     };

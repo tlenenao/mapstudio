@@ -4,17 +4,30 @@ import {
   drawCounts,
   generator,
   intervalsOf,
+  marginsOf,
   sumOf,
   tablesUpTo,
   transposed,
 } from '../testing/crossed.ts';
-import { crossDisclose } from './cross.ts';
+import { type CrossOptions, crossDisclose } from './cross.ts';
 import { disclose } from './disclosure.ts';
 
 const isSmall = (count: number, threshold: number) => count > 0 && count < threshold;
 /** The table as it is shown: '#' for a hidden cell. */
 const shownOf = (counts: Counts, hidden: ReadonlySet<string>) =>
   counts.map((row, i) => row.map((count, j) => (hidden.has(`${i}:${j}`) ? '#' : count)));
+
+/** With the totals of both groupings, as `compute` judges them. */
+const crossed = (
+  counts: Counts,
+  threshold: number,
+  { of, ...options }: Partial<CrossOptions> & { of?: Counts } = {},
+) =>
+  crossDisclose(counts, threshold, {
+    margins: marginsOf(counts, threshold, of),
+    ...(of ? { of } : {}),
+    ...options,
+  });
 
 const nothingHidden = { rows: new Set<number>(), columns: new Set<number>(), total: false };
 
@@ -24,7 +37,7 @@ test('a hidden cell cannot be found from its row, nor from its column', () => {
     [15, 18, 22],
     [9, 14, 27],
   ];
-  const { hidden } = crossDisclose(counts, 5);
+  const { hidden } = crossed(counts, 5);
   expect(hidden).toContain('0:1');
   const inRow = (row: number) => [0, 1, 2].filter((column) => hidden.has(`${row}:${column}`)).length;
   const inColumn = (column: number) => [0, 1, 2].filter((row) => hidden.has(`${row}:${column}`)).length;
@@ -34,7 +47,7 @@ test('a hidden cell cannot be found from its row, nor from its column', () => {
   }
 });
 test('nothing small: nothing is hidden', () => {
-  const found = crossDisclose(
+  const found = crossed(
     [
       [12, 0],
       [5, 9],
@@ -44,7 +57,7 @@ test('nothing small: nothing is hidden', () => {
   expect(found).toEqual({ hidden: new Set(), rows: new Set(), columns: new Set(), total: false });
 });
 test('the smallest total: everything is hidden', () => {
-  const { hidden, total } = crossDisclose(
+  const { hidden, total } = crossed(
     [
       [1, 1],
       [0, 1],
@@ -54,8 +67,8 @@ test('the smallest total: everything is hidden', () => {
   expect([hidden.size, total]).toEqual([4, true]);
 });
 test('no row, or no column', () => {
-  expect(crossDisclose([], 5).hidden.size).toBe(0);
-  expect(crossDisclose([[], []], 5).hidden.size).toBe(0);
+  expect(crossed([], 5).hidden.size).toBe(0);
+  expect(crossed([[], []], 5).hidden.size).toBe(0);
 });
 
 // Each row and each column of these tables would have no hidden cell, or at least two, with the small ones alone.
@@ -73,7 +86,7 @@ test('two hidden cells in each line are not enough: lines are combined', () => {
   const visible = { ...nothingHidden, counts };
   const naive = intervalsOf({ ...visible, hidden: small }).find(({ cell }) => cell === '1:2');
   expect(naive).toEqual({ cell: '1:2', low: expect.closeTo(2, 6), high: expect.closeTo(2, 6) });
-  const { hidden } = crossDisclose(counts, 5);
+  const { hidden } = crossed(counts, 5);
   const found = intervalsOf({ ...visible, hidden }).find(({ cell }) => cell === '1:2');
   expect((found?.high ?? 0) - (found?.low ?? 0)).toBeGreaterThan(0.999);
 });
@@ -83,12 +96,12 @@ test('a line that can only hold ones is hidden with its zeros', () => {
     [20, 30, 40, 50],
     [25, 35, 45, 55],
   ];
-  const { hidden } = crossDisclose(counts, 3, { margins: nothingHidden });
+  const { hidden } = crossed(counts, 3, { margins: nothingHidden });
   expect([0, 1, 2, 3].filter((column) => hidden.has(`0:${column}`))).toEqual([0, 1, 2, 3]);
 });
 test('totals judged elsewhere are kept', () => {
   const margins = { rows: new Set([1]), columns: new Set<number>(), total: false };
-  const found = crossDisclose(
+  const found = crossed(
     [
       [20, 30],
       [40, 50],
@@ -112,8 +125,8 @@ test('what is left of a known denominator is judged too', () => {
       [100, 120],
     ],
   ];
-  expect(crossDisclose(some as Counts, 5).hidden.size).toBe(0);
-  expect(crossDisclose(some as Counts, 5, { of: of as Counts }).hidden).toContain('0:0');
+  expect(crossed(some as Counts, 5).hidden.size).toBe(0);
+  expect(crossed(some as Counts, 5, { of: of as Counts }).hidden).toContain('0:0');
 });
 test('hidden ones cannot be lowered: more cells are hidden', () => {
   // The reader knows that none of the nine is 0: three in each line can only be three ones.
@@ -123,7 +136,7 @@ test('hidden ones cannot be lowered: more cells are hidden', () => {
     [1, 1, 1, 50],
     [60, 70, 80, 90],
   ];
-  const { hidden } = crossDisclose(counts, 3, { margins: nothingHidden });
+  const { hidden } = crossed(counts, 3, { margins: nothingHidden });
   expect(hidden.size).toBeGreaterThan(9);
 });
 test('a sum of 0 cannot be lowered: more cells are hidden', () => {
@@ -138,8 +151,8 @@ test('a sum of 0 cannot be lowered: more cells are hidden', () => {
     [6, 6, 6],
   ];
   // With the counts alone, 0:0 and 0:1 are hidden in the first row: together 0, so 0 each.
-  expect(crossDisclose(counts, 5).hidden).toEqual(new Set(['0:0', '0:1', '1:0', '1:1']));
-  const { hidden } = crossDisclose(counts, 5, { amounts });
+  expect(crossed(counts, 5).hidden).toEqual(new Set(['0:0', '0:1', '1:0', '1:1']));
+  const { hidden } = crossed(counts, 5, { amounts });
   const found = intervalsOf({ ...nothingHidden, counts: amounts, hidden });
   for (const { low, high } of found) expect(high - low).toBeGreaterThan(0.999);
 });
@@ -193,16 +206,75 @@ test.each([
     cell: '3:2',
   },
 ])('1 of 2 is not known by subtraction, cell $cell', ({ counts, of, cell }) => {
-  const found = intervalsOf({ counts, of, ...crossDisclose(counts, 3, { of }) }).find(
-    (one) => one.cell === cell,
-  );
+  const found = intervalsOf({ counts, of, ...crossed(counts, 3, { of }) }).find((one) => one.cell === cell);
   expect((found?.high ?? 0) - (found?.low ?? 0)).toBeGreaterThanOrEqual(1);
+});
+
+// Found by the review: no loop at all, and the search stopped there.
+test.each([
+  {
+    counts: [
+      [10, 3],
+      [3, 0],
+    ],
+    of: [
+      [11, 9],
+      [13, 9],
+    ],
+  },
+  {
+    counts: [
+      [30, 43],
+      [17, 55],
+      [39, 0],
+      [36, 0],
+    ],
+    of: [
+      [31, 50],
+      [17, 58],
+      [44, 0],
+      [39, 0],
+    ],
+  },
+])('one person left is not known when there is no loop: $counts', ({ counts, of }) => {
+  const { hidden, ...margins } = crossed(counts, 3, { of });
+  expect(margins).toEqual(nothingHidden);
+  const found = intervalsOf({ counts, of, hidden, ...margins }).find(({ cell }) => cell === '0:0');
+  expect((found?.high ?? 0) - (found?.low ?? 0)).toBeGreaterThan(0.999);
+});
+test('a sum of 2 rows is not known when there is no loop', () => {
+  const [counts, amounts] = [
+    [
+      [8, 18],
+      [44, 1],
+    ],
+    [
+      [8, 0],
+      [0, 2],
+    ],
+  ];
+  const shown = crossed(counts, 5, { amounts });
+  for (const { low, high } of intervalsOf({ ...shown, counts: amounts }))
+    expect(high - low).toBeGreaterThan(0.999);
+});
+test('a row shown at 100 % gives its cells: hiding the other row would not help', () => {
+  const [counts, of] = [
+    [
+      [0, 12, 0],
+      [8, 2, 11],
+    ],
+    [
+      [4, 12, 10],
+      [8, 2, 11],
+    ],
+  ];
+  expect(crossed(counts, 3, { of }).hidden).toEqual(new Set(['1:1']));
 });
 
 describe('1,000 drawn tables', () => {
   test('no row and no column with a visible total has a single hidden cell', () => {
     for (const { counts, threshold } of draws) {
-      const { hidden, rows, columns } = crossDisclose(counts, threshold);
+      const { hidden, rows, columns } = crossed(counts, threshold);
       const single = (table: string[][], known: ReadonlySet<number>) =>
         table.some((line, i) => !known.has(i) && line.filter((cell) => hidden.has(cell)).length === 1);
       const cells = counts.map((row, i) => row.map((_, j) => `${i}:${j}`));
@@ -212,7 +284,7 @@ describe('1,000 drawn tables', () => {
   });
   test('every small count is hidden, and the totals are those of `disclose`', () => {
     for (const { counts, threshold } of draws) {
-      const { hidden, rows, columns } = crossDisclose(counts, threshold);
+      const { hidden, rows, columns } = crossed(counts, threshold);
       const forgotten = shownOf(counts, hidden)
         .flat()
         .filter((cell) => cell !== '#' && isSmall(cell as number, threshold));
@@ -225,7 +297,7 @@ describe('1,000 drawn tables', () => {
   test('from all that is shown, every hidden cell has more than one possible value', () => {
     let checked = 0;
     for (const { counts, threshold } of draws) {
-      const { hidden, rows, columns, total } = crossDisclose(counts, threshold);
+      const { hidden, rows, columns, total } = crossed(counts, threshold);
       for (const { cell, low, high } of intervalsOf({ counts, hidden, rows, columns, total })) {
         const [row = 0, column = 0] = cell.split(':').map(Number);
         const count = counts[row]?.[column] as number;
@@ -248,7 +320,7 @@ describe('1,000 drawn tables', () => {
           (all) => Array.from({ length: all }, () => random(100)).filter((draw) => draw < share).length,
         ),
       );
-      const shown = crossDisclose(counts, threshold, { of });
+      const shown = crossed(counts, threshold, { of });
       for (const { cell, low, high } of intervalsOf({ counts, of, ...shown })) {
         const [row = 0, column = 0] = cell.split(':').map(Number);
         const [some, all] = [counts[row]?.[column] as number, of[row]?.[column] as number];
@@ -269,14 +341,14 @@ describe('1,000 drawn tables', () => {
           .sort((a, b) => a.draw - b.draw)
           .map(({ rank }) => rank);
       const [rows, columns] = [shuffled(counts.length), shuffled(counts[0]?.length ?? 0)];
-      const { hidden } = crossDisclose(counts, threshold);
+      const { hidden } = crossed(counts, threshold);
       const moved = rows.map((row) => columns.map((column) => counts[row]?.[column] as number));
-      const back = [...crossDisclose(moved, threshold).hidden].map((cell) => {
+      const back = [...crossed(moved, threshold).hidden].map((cell) => {
         const [row = 0, column = 0] = cell.split(':').map(Number);
         return `${rows[row]}:${columns[column]}`;
       });
       expect(new Set(back)).toEqual(hidden);
-      const turned = [...crossDisclose(transposed(counts), threshold).hidden];
+      const turned = [...crossed(transposed(counts), threshold).hidden];
       expect(new Set(turned.map((cell) => cell.split(':').reverse().join(':')))).toEqual(hidden);
     }
   });
@@ -328,7 +400,7 @@ describe('every table up to a total', () => {
     { height: 3, width: 3, most: 8, threshold: 3 },
   ])('counts, $height × $width up to $most, threshold $threshold', ({ height, width, most, threshold }) => {
     const found = givenAway(tablesUpTo(height, width, most), threshold, (counts) => {
-      const { hidden, rows, columns, total } = crossDisclose(counts, threshold);
+      const { hidden, rows, columns, total } = crossed(counts, threshold);
       const totals = [
         masked(counts.map(sumOf), rows),
         masked(transposed(counts).map(sumOf), columns),
@@ -343,7 +415,7 @@ describe('every table up to a total', () => {
     const found = givenAway(tablesUpTo(2, 4, 10), 3, (both) => {
       const some = both.map((row) => row.slice(0, 2));
       const of = both.map((row) => [0, 1].map((j) => (row[j] as number) + (row[j + 2] as number)));
-      const { hidden, rows, columns, total } = crossDisclose(some, 3, { of });
+      const { hidden, rows, columns, total } = crossed(some, 3, { of });
       const totals = [
         masked(some.map(sumOf), rows),
         masked(transposed(some).map(sumOf), columns),
