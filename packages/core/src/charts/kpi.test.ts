@@ -33,9 +33,10 @@ test.each([
 });
 test('the short change says what it is compared with', () => {
   const texts = (compare: string, previousTotal = 200) =>
-    textsOf(renderKpi('Réparations', compared(previousTotal, { compare }), contextOf(45, 25)));
+    textsOf(renderKpi('Réparations', compared(previousTotal, { compare }), contextOf(55, 18)));
   expect(texts('previous-year')).toContain('+20\u202f% sur un an');
-  expect(texts('previous-period')).toContain('+20\u202f% sur une période');
+  expect(texts('previous-period')).toContain('+20\u202f% d’une période à l’autre');
+  expect(texts('previous-period', 240)).toContain('stable d’une période à l’autre');
   expect(texts('previous-year', 240)).toContain('stable sur un an');
 });
 test('no text under 7 points: the change goes first, then a sentence', () => {

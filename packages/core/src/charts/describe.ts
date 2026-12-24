@@ -82,7 +82,7 @@ export function describeChart(kind: ChartKind, result: DataResult): string {
   const none = marks.find(({ key }) => key === NONE)?.value ?? null;
   const others = marks.find(({ key }) => key === OTHERS);
   const masked = marks.filter((mark) => mark.masked).length;
-  const missing = own.filter((mark) => mark.value === null && !mark.masked).length;
+  const missing = marks.filter((mark) => mark.value === null && !mark.masked).length;
   const place = ({ label, value }: (typeof shown)[number]) => {
     const text = write(value, result);
     const equal = shown.filter((other) => write(other.value, result) === text).length > 1;

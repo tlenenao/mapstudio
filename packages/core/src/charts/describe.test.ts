@@ -54,6 +54,13 @@ test('"Autres" may hold the highest value of an average, and holds the lowest', 
   const hidden = [...ZONES.slice(0, 3), { ...masked('__others__'), label: 'Autres' }];
   expect(describeChart('bar', resultOf({ points: hidden }))).not.toContain('Minimum');
 });
+test.each([
+  ['__none__', 'Non renseigné'],
+  ['__others__', 'Autres'],
+])('%s without a value is drawn, so it is said', (key, label) => {
+  const points = [...groups(20, 40), { key, label, value: null }];
+  expect(describeChart('bar', resultOf({ points }))).toContain(' 1 valeur non disponible.');
+});
 test('periods, an average, a comparison', () => {
   expect(
     describeChart('line', byMonth([26, 22, null, 32], { total: 12.5, decimals: 1, additivity: 'ratio' })),

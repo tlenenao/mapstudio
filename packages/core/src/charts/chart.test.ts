@@ -12,6 +12,7 @@ import {
 } from '../schema/index.ts';
 import { renderChart } from './chart.ts';
 import { describeChart } from './describe.ts';
+import { namesOf } from './draw.ts';
 import { chartProblems } from './points.ts';
 import { tint } from './shapes/line.ts';
 import {
@@ -230,17 +231,33 @@ test('two names are never cut into the same one', () => {
   // On two lines when there is room.
   for (const kind of ['donut', 'stacked-bar-100', 'bar'] as const)
     expect(textsOf(draw(kind, named(...PLACES), 90, 60)).join(' '), kind).toContain('quartier sud');
-  // Otherwise no drawing, rather than names that nobody can tell apart.
+  // Otherwise cut in the middle: the last word is what tells them apart.
   const names = [...PLACES, 'Halle', 'Dépôt', 'Selle', 'Pneus', 'Roues'];
+  const cut = ['nord', 'sud', 'est'].map((place) => expect.stringMatching(`^Ate.*… ${place}$`));
+  expect(textsOf(draw('donut', named(...PLACES), 60, 42))).toEqual(expect.arrayContaining(cut));
   for (const kind of ['stacked-bar-100', 'bar'] as const)
-    expect(textsOf(draw(kind, named(...names), 45, 30)).join(' '), kind).toBe(
-      'Cadre trop petit pour ce graphique',
+    expect(textsOf(draw(kind, named(...names), 60, 42)), kind).toEqual(
+      expect.arrayContaining([...cut, 'Halle']),
     );
-  expect(textsOf(draw('donut', named(...PLACES), 40, 30)).join(' ')).toBe(
-    'Cadre trop petit pour ce graphique',
-  );
   // The same name twice in the data is not the fault of the drawing.
   expect(textsOf(draw('bar', named('Halle', 'Halle')))).toContain('Halle');
+});
+test('names that clash once cut keep their last word, or are refused', () => {
+  // One unit of width per letter.
+  const cut = (width: number, ...names: string[]) =>
+    namesOf(names, width, 1, { measure: (text) => text.length, cutMiddle: true });
+  // Only those that clash.
+  expect(cut(12, 'Atelier du nord', 'Atelier du nez', 'Dépôt des roues')).toEqual([
+    ['Atelie… nord'],
+    ['Atelier… nez'],
+    ['Dépôt des r…'],
+  ]);
+  // Three letters before the last word, not fewer.
+  expect(cut(9, 'Atelier nord', 'Atelier sud')).toEqual([['Ate… nord'], ['Atel… sud']]);
+  expect(cut(8, 'Atelier nord', 'Atelier sud')).toBeNull();
+  // The same last word, or a single word.
+  expect(cut(12, 'Atelier du quai nord', 'Atelier du parc nord')).toBeNull();
+  expect(cut(8, 'Intercommunal', 'Intercommunautaire')).toBeNull();
 });
 test('a word is cut with an ellipsis, not split over two lines', () => {
   const texts = textsOf(draw('donut', named('Anticonstitutionnellement', 'Halle'), 60, 42));

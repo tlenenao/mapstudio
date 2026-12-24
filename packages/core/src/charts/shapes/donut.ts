@@ -35,7 +35,7 @@ function key(
     const hidden = shown.length < parts.length && pen.measure(PROTECTED) > room + figures;
     if (room < 3 * em || hidden) break;
     for (const lines of [1, 2]) {
-      const names = namesOf(shown, room, lines, pen.measure);
+      const names = namesOf(shown, room, lines, pen);
       if (!names) continue;
       const heights = parts.map((_, i) => 1.5 * em + ((names[i]?.length ?? 1) - 1) * line);
       const height = max(

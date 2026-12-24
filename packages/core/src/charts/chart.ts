@@ -10,7 +10,12 @@ export function renderChart(kind: ChartKind, result: DataResult, context: DrawCo
   const instead = chartMessage(kind, result);
   if (instead) return message(context, instead);
   const draw = shapeOf(kind, result);
-  return fit(context, context.body * 0.9, draw) ?? message(context, 'Cadre trop petit pour ce graphique');
+  const from = context.body * 0.9;
+  return (
+    fit(context, from, draw) ??
+    fit(context, from, (pen) => draw({ ...pen, cutMiddle: true })) ??
+    message(context, 'Cadre trop petit pour ce graphique')
+  );
 }
 
 function shapeOf(kind: ChartKind, result: DataResult): (pen: Pen) => SvgNode[] | null {

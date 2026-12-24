@@ -192,7 +192,7 @@ function horizontal(
     marks.map(({ label }) => label),
     labelWidth,
     Math.min(2, Math.floor(row / line)),
-    pen.measure,
+    pen,
   );
   if (!names) return null;
   const entries = entriesOf(marks, pair);

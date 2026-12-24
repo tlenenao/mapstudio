@@ -40,6 +40,8 @@ export type Pen = {
   size: number;
   em: number;
   line: number;
+  // Last resort before no drawing at all: names that clash are cut in the middle.
+  cutMiddle?: boolean;
   measure(text: string, weight?: 400 | 700, size?: number): number;
   write(x: number, baseline: number, text: string, options?: TextOptions): SvgNode;
 };
@@ -140,21 +142,32 @@ export function wrap(text: string, width: number, lines: number, measure: Measur
   return [...result, shorten(rest, width, measure)].filter((line) => line !== '');
 }
 
+// "Atelier de… nord": the last word is often the one that differs. Null: under three letters before it.
+function middleCut(name: string, width: number, measure: Measure): string[] | null {
+  const end = `… ${name.slice(name.lastIndexOf(' ') + 1)}`;
+  const start = beginning(name, width, measure, end).trimEnd();
+  return start.length < 3 ? null : [start + end];
+}
 // Names on one line or more. Null: once cut, two different names would read the same.
 export function namesOf(
   names: readonly string[],
   width: number,
   lines: number,
-  measure: Measure,
+  { measure, cutMiddle }: Pick<Pen, 'measure' | 'cutMiddle'>,
 ): string[][] | null {
+  const clashing = (written: readonly string[][]) => {
+    const read = written.map((name) => name.join('\n'));
+    return names.map((name, i) => read.some((text, j) => text === read[i] && names[j] !== name));
+  };
   const written = names.map((name) => wrap(name, width, lines, measure));
-  const read = new Map<string, string>();
+  const clashes = clashing(written);
+  const result: string[][] = [];
   for (const [i, name] of names.entries()) {
-    const text = (written[i] ?? []).join('\n');
-    if ((read.get(text) ?? name) !== name) return null;
-    read.set(text, name);
+    const shown = clashes[i] ? cutMiddle && middleCut(name, width, measure) : written[i];
+    if (!shown) return null;
+    result.push(shown);
   }
-  return written;
+  return clashing(result).includes(true) ? null : result;
 }
 
 // A sentence in place of a drawing, always whole: smaller rather than cut.

@@ -62,7 +62,11 @@ function draw(
 }
 
 // What the change is compared with, when the whole sentence does not fit.
-const OVER = { none: '', 'previous-period': 'sur une période', 'previous-year': 'sur un an' };
+const OVER = {
+  none: '',
+  'previous-period': 'd’une période à l’autre',
+  'previous-year': 'sur un an',
+};
 function trendLines(pen: Pen, { word, amount }: Trend, result: DataResult) {
   const { good, bad, text } = pen.theme.colors;
   const rising = word === 'hausse';
