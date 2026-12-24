@@ -13,6 +13,8 @@ declare module 'fastify' {
   }
   interface FastifyContextConfig {
     public?: boolean;
+    /** The route limits its bodies itself: they do not fit in the total of the others. */
+    ownLimit?: boolean;
   }
 }
 
@@ -150,7 +152,9 @@ export function createSecurity(config: Config) {
         const user = token ? await identify(token) : null;
         if (!user) throw new ApiFailure('unauthenticated');
         limit(user);
-        if (request.method !== 'GET' && request.method !== 'HEAD') limitWrites(user, request, reply);
+        const { ownLimit } = request.routeOptions.config;
+        if (request.method !== 'GET' && request.method !== 'HEAD' && !ownLimit)
+          limitWrites(user, request, reply);
         request.user = user;
       });
     },

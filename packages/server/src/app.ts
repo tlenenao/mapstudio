@@ -6,6 +6,7 @@ import type { Config } from './config.ts';
 import type { Database } from './database.ts';
 import { definitionRoutes } from './definitions/routes.ts';
 import { createStore, MAX_BYTES } from './definitions/store.ts';
+import { exportRoutes } from './exports/routes.ts';
 import { ApiFailure, reasonOf } from './failure.ts';
 import { createIdentity } from './identity.ts';
 import { createSecurity, serializers } from './security.ts';
@@ -87,7 +88,9 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       api.get('/settings', async (): Promise<AppSettings> => {
         return { trustedUrls: config.trustedUrls, timeZone: config.timeZone, indicators: config.indicators };
       });
-      definitionRoutes(api, createStore(dependencies));
+      const store = createStore(dependencies);
+      definitionRoutes(api, store);
+      api.register(exportRoutes(store, dependencies));
     },
     { prefix: '/api' },
   );

@@ -117,7 +117,16 @@ export function createStore({
     return at;
   }
 
+  /** The current revision. */
+  async function revisionOf(user: User, id: string): Promise<number> {
+    const row = await owned(database, user, id).select('revision').executeTakeFirst();
+    if (!row) throw new ApiFailure('not-found');
+    return row.revision;
+  }
+
   return {
+    revisionOf,
+
     async list(
       user: User,
       { limit, before }: { limit: number; before?: Date | undefined },
@@ -196,8 +205,7 @@ export function createStore({
       }),
 
     async versions(user: User, id: string): Promise<VersionSummary[]> {
-      if (!(await owned(database, user, id).select('id').executeTakeFirst()))
-        throw new ApiFailure('not-found');
+      await revisionOf(user, id);
       const rows = await database
         .selectFrom('definition_versions')
         .select(['id', 'name', 'revision', 'created_at'])

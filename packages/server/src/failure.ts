@@ -9,6 +9,7 @@ const STATUS: Record<ApiErrorCode, number> = {
   'too-large': 413,
   locked: 423,
   quota: 429,
+  unsupported: 501,
   unavailable: 503,
 };
 

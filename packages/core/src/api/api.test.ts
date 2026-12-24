@@ -5,7 +5,9 @@ import {
   appSettingsSchema,
   changeRequestSchema,
   createRequestSchema,
+  DEFAULT_THEME,
   definitionRecordSchema,
+  exportRequestSchema,
   type JsonPatch,
   lockRequestSchema,
   MAX_PATCHES,
@@ -117,4 +119,24 @@ test('the other messages accept what they describe, and nothing more', () => {
   expect(appConfigSchema.safeParse({ ...config, trustedUrls: [] }).success).toBe(false);
   const settings = { trustedUrls: [], timeZone: 'Etc/UTC', indicators: [] };
   expect(appSettingsSchema.parse(settings)).toEqual(settings);
+});
+test('an export asks for one known kind of file, from a computed document', () => {
+  const document = {
+    version: 1,
+    title: 'Titre',
+    language: 'fr',
+    bleed: 0,
+    theme: DEFAULT_THEME,
+    pages: [{ format: 'square', blocks: [] }],
+    files: [],
+    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+  };
+  const isValid = (input: object) => exportRequestSchema.safeParse(input).success;
+  for (const output of ['pdf', 'png', 'svg', 'pdf-accessible', 'pdf-printer'])
+    expect(isValid({ output, document })).toBe(true);
+  expect(isValid({ output: 'jpeg', document })).toBe(false);
+  expect(isValid({ output: 'pdf', document: { ...document, pages: [] } })).toBe(false);
+  expect(isValid({ output: 'pdf', document, token: 'x' })).toBe(false);
+  // Refused as a whole: nothing counts the values beside the document.
+  expect(isValid({ output: 'pdf', document, more: Array.from({ length: 200_000 }, () => 1) })).toBe(false);
 });
