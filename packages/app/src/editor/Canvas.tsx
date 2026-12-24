@@ -1,6 +1,23 @@
-import { type ComputedBlock, convert, FORMATS, pageOf, type Rect, rectOf, snap } from '@mapstudio/core';
+import {
+  type ComputedBlock,
+  convert,
+  type Definition,
+  FORMATS,
+  pageOf,
+  type Rect,
+  rectOf,
+  snap,
+} from '@mapstudio/core';
 import { Button, Toolbar, Tooltip } from '@mapstudio/ui';
-import { type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type PointerEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { useStore } from 'zustand';
 import type { Composition } from '../page/compose.ts';
@@ -8,9 +25,9 @@ import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
 import { texts } from '../texts.ts';
 import { blockOf, nameOf, placeOf } from './announce.ts';
 import styles from './editor.module.css';
-import { dropTarget, type Point, track } from './gesture.ts';
-import { commandOf, runCommand, type ZoomTo } from './keyboard.ts';
-import { clampSpan, moveBlock, moveFreeBlock, resizeBlock, spanOf } from './placement.ts';
+import { dropTarget, type Point, type Tracking, track } from './gesture.ts';
+import { type Command, commandOf, runCommand, type ZoomTo } from './keyboard.ts';
+import { clampFree, clampSpan, moveBlock, moveFreeBlock, resizeBlock, spanOf } from './placement.ts';
 import type { EditorStore } from './store.ts';
 
 const PX_PER_MM = convert(1, 'mm', 'px');
@@ -25,7 +42,8 @@ const KEEPS_KEYS =
 
 // What a gesture shows at one position of the pointer, and what its release writes. Null: nothing would change.
 type Step = {
-  style: Partial<Record<'transform' | 'width' | 'height', string>>;
+  // The place of the block, in millimetres.
+  at: Rect;
   marks: readonly Rect[];
   write: (() => void) | null;
 };
@@ -65,21 +83,52 @@ export function Canvas({
   const scroller = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const marks = useRef<HTMLDivElement>(null);
-  // How to give up the gesture under way, and how to put back the block of the last one.
-  const giveUp = useRef(() => {});
-  const putBack = useRef(() => {});
+  const gesture = useRef<Tracking | null>(null);
+  // The blocks dropped since the page shown was asked for. They stay where they were dropped until a page that knows
+  // the drop arrives, or they would jump back meanwhile.
+  const dropped = useRef(new Map<string, { at: Rect; age: number }>());
+  // The definitions in the order of their arrival: a page in progress may be older than a drop.
+  const ages = useRef({ last: 0, of: new WeakMap<Definition, number>() });
   // For what runs outside React.
   const shown = useRef({ composition, zoom });
   shown.current = { composition, zoom };
   const [page] = composition.document.pages;
   const { width, height } = FORMATS[page?.format ?? 'a4-portrait'];
 
+  // Shows a block elsewhere than on the page, or back on it. The only styles that a gesture writes.
+  const put = useCallback((id: string, at: Rect | null) => {
+    const block = shown.current.composition.document.pages[0]?.blocks.find((other) => other.id === id);
+    if (!block) return;
+    const base = placeStyle(block);
+    const style = at
+      ? {
+          transform: `translate(${(at.x - block.rect.x) * PX_PER_MM}px, ${(at.y - block.rect.y) * PX_PER_MM}px) ${base.transform}`,
+          width: boxOf(at).width,
+          height: boxOf(at).height,
+          willChange: 'transform',
+          zIndex: '1',
+        }
+      : { ...base, willChange: '', zIndex: '' };
+    const both = `[data-block="${id}"], [data-frame="${id}"]`;
+    for (const element of scroller.current?.querySelectorAll<HTMLElement>(both) ?? [])
+      Object.assign(element.style, style);
+  }, []);
+  // Before the new page is painted.
+  useLayoutEffect(() => {
+    const age = ages.current.of.get(composition.definition) ?? 0;
+    for (const [id, drop] of dropped.current) {
+      if (drop.age <= age) dropped.current.delete(id);
+      put(id, dropped.current.get(id)?.at ?? null);
+    }
+    gesture.current?.refresh();
+  }, [composition, put]);
+
   // `at` stays under the same point of the page: the pointer, or the middle of the view.
   const zoomTo = useCallback((next: number, at?: Point) => {
     const view = scroller.current;
     const sheet = overlay.current;
     if (!view || !sheet) return;
-    giveUp.current();
+    gesture.current?.cancel();
     const area = view.getBoundingClientRect();
     const { x, y } = at ?? { x: area.x + area.width / 2, y: area.y + area.height / 2 };
     const before = sheet.getBoundingClientRect();
@@ -96,10 +145,11 @@ export function Canvas({
       else if (to === 'out') zoomTo(ZOOMS.findLast((step) => step < now - 0.001) ?? MIN_ZOOM);
       else if (to === 'actual') zoomTo(1);
       else if (view) {
+        // Without the horizontal scrollbar, which goes away; the room of the other one is always kept.
         const { paddingLeft, paddingTop } = getComputedStyle(view);
         const [w, h] = [
           view.clientWidth - 2 * Number.parseFloat(paddingLeft),
-          view.clientHeight - 2 * Number.parseFloat(paddingTop),
+          view.offsetHeight - 2 * (view.clientTop + Number.parseFloat(paddingTop)),
         ];
         zoomTo(Math.min(w / (width * PX_PER_MM), h / (height * PX_PER_MM)));
       }
@@ -113,6 +163,21 @@ export function Canvas({
     return () => cancelAnimationFrame(request);
   }, [zoomBy]);
 
+  const run = useCallback(
+    (command: Exclude<Command, { kind: 'zoom' }>, focuses: boolean) => {
+      const focus = (id: string | null) => {
+        const frame = id && overlay.current?.querySelector<HTMLElement>(`[data-frame="${id}"]`);
+        (frame || scroller.current)?.focus();
+      };
+      runCommand(command, {
+        store,
+        shown: shown.current.composition,
+        announce,
+        focus: focuses ? focus : () => {},
+      });
+    },
+    [store, announce],
+  );
   useEffect(() => {
     const view = scroller.current;
     const wheel = (event: WheelEvent) => {
@@ -121,9 +186,14 @@ export function Canvas({
       const step = Math.min(Math.max(event.deltaY, -100), 100);
       zoomTo(shown.current.zoom * Math.exp(-step / 400), { x: event.clientX, y: event.clientY });
     };
-    const focus = (id: string | null) => {
-      const frame = id && overlay.current?.querySelector<HTMLElement>(`[data-frame="${id}"]`);
-      (frame || view)?.focus();
+    // A drag that ends beside the page is no click there.
+    let beside = false;
+    const isBeside = ({ target }: Event) => !(target as Element).closest('[data-frame]');
+    const pointerdown = (event: Event) => {
+      beside = isBeside(event);
+    };
+    const click = (event: Event) => {
+      if (beside && isBeside(event)) run({ kind: 'deselect' }, false);
     };
     const keydown = (event: KeyboardEvent) => {
       const target = event.target as Element;
@@ -131,32 +201,39 @@ export function Canvas({
       const command = commandOf(event);
       if (!command) return;
       const anywhere = command.kind === 'zoom' || command.kind === 'undo' || command.kind === 'redo';
-      // Elsewhere, the arrows belong to the toolbars.
-      if (!anywhere && target !== document.body && !view?.contains(target)) return;
+      // Elsewhere, the arrows belong to the toolbars, and the focus stays.
+      const onPage = target === document.body || !!view?.contains(target);
+      if (!anywhere && !onPage) return;
       // Without a selection, they scroll the page.
       if (!anywhere && store.getState().selection.length === 0) return;
       event.preventDefault();
       if (command.kind === 'zoom') zoomBy(command.to);
-      else runCommand(command, { store, layout: shown.current.composition.layout, announce, focus });
+      else run(command, onPage);
     };
     // React would make it passive.
     view?.addEventListener('wheel', wheel, { passive: false });
+    view?.addEventListener('pointerdown', pointerdown);
+    view?.addEventListener('click', click);
     addEventListener('keydown', keydown);
     return () => {
       view?.removeEventListener('wheel', wheel);
+      view?.removeEventListener('pointerdown', pointerdown);
+      view?.removeEventListener('click', click);
       removeEventListener('keydown', keydown);
     };
-  }, [store, announce, zoomTo, zoomBy]);
+  }, [store, run, zoomTo, zoomBy]);
 
   // The positions of a gesture belong to one page: any change of it, from here or elsewhere, ends the gesture.
   useEffect(
     () =>
       store.subscribe((state, before) => {
-        if (state.readOnly || state.history !== before.history) giveUp.current();
+        if (state.history !== before.history)
+          ages.current.of.set(state.history.definition, ++ages.current.last);
+        if (state.readOnly || state.history !== before.history) gesture.current?.cancel();
       }),
     [store],
   );
-  useEffect(() => () => giveUp.current(), []);
+  useEffect(() => () => gesture.current?.cancel(), []);
 
   const select = (id: string) => {
     if (store.getState().selection[0] === id) return;
@@ -164,29 +241,25 @@ export function Canvas({
     announce(placeOf(store.getState().history.definition, id));
   };
 
-  const stepOf = (id: string, kind: 'move' | 'resize', dx: number, dy: number, point: Point): Step | null => {
+  const stepOf = (id: string, kind: 'move' | 'resize', from: Rect, by: Point, point: Point): Step | null => {
     const { layout } = shown.current.composition;
     const { history, change } = store.getState();
     const { definition } = history;
     const block = blockOf(definition, id);
     if (!block || !Object.hasOwn(layout.rects, id)) return null;
     const { actions } = texts.editor;
-    const moved = (x: number, y: number) => {
-      const turn = block.placement.mode === 'free' ? block.placement.rotation : 0;
-      return `translate(${x * PX_PER_MM}px, ${y * PX_PER_MM}px) ${placeStyle({ rect, rotation: turn }).transform}`;
-    };
-    const rect = layout.rects[id] as Rect;
     if (kind === 'resize' && block.placement.mode === 'grid') {
-      const size = {
-        width: Math.max(rect.width + dx, layout.grid.cellWidth),
-        height: Math.max(rect.height + dy, layout.grid.cellHeight),
+      const at = {
+        ...from,
+        width: Math.max(from.width + by.x, layout.grid.cellWidth),
+        height: Math.max(from.height + by.y, layout.grid.cellHeight),
       };
-      const now = spanOf(layout.grid, rect);
-      const span = clampSpan(definition, block.placement.slot, spanOf(layout.grid, size));
+      const now = spanOf(layout.grid, from);
+      const span = clampSpan(definition, block.placement.slot, spanOf(layout.grid, at));
       const { width, height } = rectOf(layout.grid, { col: 0, row: 0, ...span });
       return {
-        style: { width: `${size.width * PX_PER_MM}px`, height: `${size.height * PX_PER_MM}px` },
-        marks: [{ ...rect, width, height }],
+        at,
+        marks: [{ ...from, width, height }],
         write:
           span.cols === now.cols && span.rows === now.rows
             ? null
@@ -197,10 +270,11 @@ export function Canvas({
       };
     }
     const says = () => announce(placeOf(store.getState().history.definition, id));
+    const near = { ...from, x: from.x + by.x, y: from.y + by.y };
     if (block.placement.mode === 'grid') {
       const { slot, index, marker } = dropTarget(pageOf(definition), layout, id, point);
       return {
-        style: { transform: moved(dx, dy) },
+        at: near,
         marks: [marker],
         write: () => {
           change(actions.move, (draft) => moveBlock(draft, id, slot, index));
@@ -208,20 +282,20 @@ export function Canvas({
         },
       };
     }
-    const from = block.placement.rect;
-    const near = { ...from, x: from.x + dx, y: from.y + dy };
     const line = 1 / (shown.current.zoom * PX_PER_MM);
     const others = Object.entries(layout.rects).flatMap(([other, box]) => (other === id ? [] : [box]));
-    const aligned = snap(near, [{ x: 0, y: 0, width, height }, ...others], SNAP_PX * line);
+    const kept = clampFree(definition, near);
+    const aligned = snap(kept, [{ x: 0, y: 0, width, height }, ...others], SNAP_PX * line);
+    const at = clampFree(definition, { ...kept, x: kept.x + aligned.dx, y: kept.y + aligned.dy });
     return {
-      style: { transform: moved(dx + aligned.dx, dy + aligned.dy) },
+      at,
       marks: aligned.guides.map(({ axis, position }) =>
         axis === 'x'
           ? { x: position - line / 2, y: 0, width: line, height }
           : { x: 0, y: position - line / 2, width, height: line },
       ),
       write: () => {
-        change(actions.move, (draft) => moveFreeBlock(draft, id, near.x + aligned.dx, near.y + aligned.dy));
+        change(actions.move, (draft) => moveFreeBlock(draft, id, at.x, at.y));
         says();
       },
     };
@@ -231,51 +305,52 @@ export function Canvas({
     if (!event.isPrimary || event.button !== 0) return;
     select(id);
     const sheet = overlay.current;
-    const block = sheet?.parentElement?.querySelector<HTMLElement>(`[data-block="${id}"]`);
     const frame = sheet?.querySelector<HTMLElement>(`[data-frame="${id}"]`);
     const spots = marks.current;
-    if (store.getState().readOnly || !sheet || !block || !frame || !spots) return;
-    putBack.current();
+    if (!sheet || !frame || !spots) return;
+    if (store.getState().readOnly) {
+      const end = (at: Point | null) => at && announce(texts.editor.announce.readOnly);
+      gesture.current = track(event.nativeEvent, frame, { frame() {}, end });
+      return;
+    }
     const onPage = ({ x, y }: Point) => {
       const box = sheet.getBoundingClientRect();
       const scale = shown.current.zoom * PX_PER_MM;
       return { x: (x - box.x) / scale, y: (y - box.y) / scale };
     };
     const start = onPage({ x: event.clientX, y: event.clientY });
-    const stepAt = (at: Point) => {
-      const point = onPage(at);
-      return stepOf(id, kind, point.x - start.x, point.y - start.y, point);
+    // Where the block was seen when it began to move. The page may change under it since.
+    let from: Rect | undefined;
+    const stepAt = (pointer: Point) => {
+      const { rects } = shown.current.composition.layout;
+      from ??= dropped.current.get(id)?.at ?? (Object.hasOwn(rects, id) ? rects[id] : undefined);
+      const point = onPage(pointer);
+      return from ? stepOf(id, kind, from, { x: point.x - start.x, y: point.y - start.y }, point) : null;
     };
-    const restore = () => {
-      putBack.current = () => {};
-      const latest = shown.current.composition.document.pages[0]?.blocks.find((other) => other.id === id);
-      for (const { style } of [block, frame]) {
-        Object.assign(style, { willChange: '', zIndex: '' }, latest && placeStyle(latest));
-      }
-    };
-    giveUp.current = track(event.nativeEvent, frame, {
-      frame(at) {
-        const step = stepAt(at);
+    gesture.current = track(event.nativeEvent, frame, {
+      frame(pointer) {
+        const step = stepAt(pointer);
         if (!step) return;
-        for (const { style } of [block, frame]) {
-          Object.assign(style, { willChange: 'transform', zIndex: '1' }, step.style);
-        }
+        put(id, step.at);
         show(spots, step.marks);
       },
-      end(at) {
+      end(pointer) {
         hide(spots);
         const { history } = store.getState();
-        if (at) stepAt(at)?.write?.();
-        if (store.getState().history === history) {
-          restore();
-          return;
+        const step = pointer && stepAt(pointer);
+        step?.write?.();
+        const { definition } = store.getState().history;
+        if (step && store.getState().history !== history) {
+          const drop = { at: step.at, age: ages.current.of.get(definition) ?? 0 };
+          dropped.current.set(id, drop);
+          // No page will come: back to its place on the last one.
+          settled().catch(() => {
+            if (dropped.current.get(id) !== drop) return;
+            dropped.current.delete(id);
+            put(id, null);
+          });
         }
-        // The block stays where it was dropped until the page shows the change, or it would jump back meanwhile.
-        putBack.current = restore;
-        const done = () => {
-          if (putBack.current === restore) restore();
-        };
-        settled().then(done, done);
+        put(id, dropped.current.get(id)?.at ?? null);
       },
     });
   };
@@ -311,7 +386,15 @@ export function Canvas({
     );
   };
 
-  const { zoom: labels } = texts.editor;
+  const { zoom: labels, tools } = texts.editor;
+  // Never disabled: a button that goes out under the focus loses it.
+  const historyButton = (kind: 'undo' | 'redo', shortcut: string) => (
+    <Tooltip text={texts.editor[kind]} shortcut={shortcut}>
+      <Button aria-label={`${texts.editor[kind]} (${shortcut})`} onPress={() => run({ kind }, false)}>
+        {texts.editor[kind]}
+      </Button>
+    </Tooltip>
+  );
   const zoomButton = (to: ZoomTo, shortcut: string, face: string) => (
     <Tooltip text={labels[to]} shortcut={shortcut}>
       <Button aria-label={to === 'actual' ? `${labels[to]}, ${face}` : labels[to]} onPress={() => zoomBy(to)}>
@@ -321,14 +404,21 @@ export function Canvas({
   );
   return (
     <>
-      <Toolbar label={labels.label}>
+      <Toolbar label={tools}>
+        {historyButton('undo', 'Ctrl+Z')}
+        {historyButton('redo', 'Ctrl+Maj+Z')}
         {zoomButton('out', 'Ctrl+−', '−')}
         {zoomButton('actual', 'Ctrl+1', percent.format(zoom))}
         {zoomButton('in', 'Ctrl++', '+')}
         {zoomButton('fit', 'Ctrl+0', '⤢')}
       </Toolbar>
-      {/* It takes the focus when its last block is removed. */}
-      <section ref={scroller} className={styles.canvas} aria-label={texts.editor.page} tabIndex={-1}>
+      {/* It takes the focus when its last block is removed. Tab stops on it when there is no block to stop on. */}
+      <section
+        ref={scroller}
+        className={styles.canvas}
+        aria-label={texts.editor.page}
+        tabIndex={page?.blocks.length ? -1 : 0}
+      >
         <div
           className={styles.sheet}
           style={{ width: width * PX_PER_MM * zoom, height: height * PX_PER_MM * zoom }}
@@ -348,6 +438,7 @@ export function Canvas({
                     ref={overlay}
                     className={styles.overlay}
                     role="application"
+                    data-read-only={readOnly || undefined}
                     aria-label={texts.editor.blocks}
                   >
                     {page.blocks.map(frameOf)}

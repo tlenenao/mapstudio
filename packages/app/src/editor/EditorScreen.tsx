@@ -1,7 +1,7 @@
 import type { ComputedDocument } from '@mapstudio/core';
 import { DEFAULT_THEME, pageOf } from '@mapstudio/core';
 import { Banner } from '@mapstudio/ui';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { BlockData, Composer, Composition } from '../page/compose.ts';
 import { createComposer } from '../page/compose.ts';
@@ -17,11 +17,15 @@ const MAX_WARNINGS = 3;
 
 // What the author asked for and the layout could not give.
 function warningsOf({ definition, layout }: Composition): string[] {
-  const { reduced, unplaced, others } = texts.editor;
+  const { reduced, unplaced, tooLong, others } = texts.editor;
   const all = [
     ...layout.unplaced.flatMap((id) => {
       const block = blockOf(definition, id);
       return block?.placement.mode === 'grid' ? [unplaced(nameOf(block), block.placement.slot)] : [];
+    }),
+    ...layout.overflowing.flatMap((id) => {
+      const block = blockOf(definition, id);
+      return block ? [tooLong(nameOf(block))] : [];
     }),
     ...reducedOf(pageOf(definition), layout).flatMap(({ id, wanted, obtained }) => {
       const block = blockOf(definition, id);
@@ -36,17 +40,21 @@ export function EditorScreen({
   store,
   results,
   metadata,
+  measurer = createMeasurer,
 }: {
   store: EditorStore;
   // By identifier of block.
   results: ReadonlyMap<string, BlockData>;
   metadata: ComputedDocument['metadata'];
+  // The same one for the life of the screen.
+  measurer?: typeof createMeasurer;
 }): ReactNode {
   const host = useRef<HTMLDivElement>(null);
   const [composer, setComposer] = useState<Composer | null>(null);
   const [composition, setComposition] = useState<Composition | null>(null);
   const [failed, setFailed] = useState(false);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState({ text: '', count: 0 });
+  const announce = useCallback((text: string) => setMessage(({ count }) => ({ text, count: count + 1 })), []);
 
   useEffect(() => {
     let mounted = true;
@@ -58,14 +66,14 @@ export function EditorScreen({
           setFailed(false);
         });
     };
-    createMeasurer(host.current as HTMLDivElement, null).then(
+    measurer(host.current as HTMLDivElement, null).then(
       (measurer) => mounted && setComposer(createComposer(measurer, publish)),
       () => mounted && setFailed(true),
     );
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [measurer]);
 
   useEffect(() => {
     if (!composer) return;
@@ -89,22 +97,25 @@ export function EditorScreen({
     <main className={styles.screen}>
       <h1 className={styles.title}>{texts.editor.title}</h1>
       {composer && composition ? (
-        <Canvas store={store} composition={composition} settled={composer.settled} announce={setMessage} />
+        <Canvas store={store} composition={composition} settled={composer.settled} announce={announce} />
       ) : (
         <p>{texts.loading}</p>
       )}
       {/* Both regions stay mounted: one added with its text may not be announced. */}
-      <div className={styles.status}>
-        <div className={message ? undefined : styles.empty}>
-          <Banner tone="info">{message}</Banner>
+      <div className={styles.messages}>
+        <div className={message.text ? styles.message : styles.empty}>
+          <Banner tone="info">
+            {/* A new element each time: the same words twice are two announcements. */}
+            <span key={message.count}>{message.text}</span>
+          </Banner>
         </div>
-      </div>
-      <div className={warnings.length > 0 ? undefined : styles.empty}>
-        <Banner tone="warning">
-          {warnings.map((warning, i) => (
-            <div key={i}>{warning}</div>
-          ))}
-        </Banner>
+        <div className={warnings.length > 0 ? styles.message : styles.empty}>
+          <Banner tone="warning">
+            {warnings.map((warning, i) => (
+              <div key={i}>{warning}</div>
+            ))}
+          </Banner>
+        </div>
       </div>
       <div ref={host} className={styles.host} aria-hidden="true" />
     </main>

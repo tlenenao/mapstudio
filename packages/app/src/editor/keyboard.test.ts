@@ -1,12 +1,21 @@
 import { GRID_TEMPLATE, layoutPage, pageOf } from '@mapstudio/core';
 import { describe, expect, it } from 'vitest';
 import { blockOf } from './announce.ts';
-import { commandOf, runCommand } from './keyboard.ts';
+import { type CommandContext, commandOf, runCommand } from './keyboard.ts';
 import { createEditorStore } from './store.ts';
 import { definitionOf, freeBlock, textBlock } from './testing.ts';
 
 const press = (key: string, options: Partial<KeyboardEvent> = {}) =>
-  commandOf({ key, code: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...options });
+  commandOf({
+    key,
+    code: '',
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    altKey: false,
+    repeat: false,
+    ...options,
+  });
 const ctrl = { ctrlKey: true };
 
 describe('commandOf', () => {
@@ -44,6 +53,8 @@ describe('commandOf', () => {
     // AltGr is Ctrl and Alt on Windows; Alt and an arrow go back in the history of the browser.
     ['à', { ...ctrl, altKey: true, code: 'Digit0' }],
     ['ArrowLeft', { altKey: true }],
+    // Held down, it would empty the page.
+    ['Delete', { repeat: true }],
     ['constructor', ctrl],
   ])('leaves %s with %o to the browser', (key, options) => {
     expect(press(key, options)).toBeNull();
@@ -68,12 +79,15 @@ describe('runCommand', () => {
     store.getState().select([selected]);
     const said: string[] = [];
     const focused: (string | null)[] = [];
-    const run = (key: string, options: Partial<KeyboardEvent> = {}) => {
+    const run = (key: string, options: Partial<KeyboardEvent> = {}, shown?: CommandContext['shown']) => {
       const command = press(key, options);
       if (!command || command.kind === 'zoom') throw new Error('not a command on a block');
       runCommand(command, {
         store,
-        layout: layoutPage(pageOf(definition), GRID_TEMPLATE, 'a4-portrait', 'standard', () => 0),
+        shown: shown ?? {
+          definition,
+          layout: layoutPage(pageOf(definition), GRID_TEMPLATE, 'a4-portrait', 'standard', () => 0),
+        },
         announce: (text) => said.push(text),
         focus: (id) => focused.push(id),
       });
@@ -99,7 +113,7 @@ describe('runCommand', () => {
     expect(placement()).toMatchObject({ rect: { x: 12, y: 20 } });
     expect(store.getState().history.past).toHaveLength(1);
   });
-  it('resizes from the size on the page, then from the size asked for', () => {
+  it('resizes from the size on the page, or from the size asked for when the page is late', () => {
     const { run, said, placement } = setup('a');
     run('ArrowLeft', ctrl);
     run('ArrowUp', ctrl);
@@ -108,6 +122,23 @@ describe('runCommand', () => {
       'Bloc Texte a, 7 colonnes sur 5 rangées',
       'Bloc Texte a, 7 colonnes sur 4 rangées',
     ]);
+  });
+  it('resizes a reduced block from what it obtained', () => {
+    const { run, store, placement } = setup('s');
+    const shown = () => {
+      const { definition } = store.getState().history;
+      const layout = layoutPage(pageOf(definition), GRID_TEMPLATE, 'a4-portrait', 'standard', () => 0);
+      return { definition, layout };
+    };
+    store.getState().change('agrandir', (draft) => {
+      const block = pageOf(draft).blocks.find(({ id }) => id === 's');
+      if (block?.placement.mode === 'grid') block.placement.span = { cols: 8, rows: 2 };
+    });
+    // At its largest: nothing to write.
+    run('ArrowRight', ctrl, shown());
+    expect(placement()).toMatchObject({ span: { cols: 8 } });
+    run('ArrowLeft', ctrl, shown());
+    expect(placement()).toMatchObject({ span: { cols: 3, rows: 2 } });
   });
   it('resizes no free block', () => {
     const { run, store, said } = setup('f');
@@ -140,7 +171,26 @@ describe('runCommand', () => {
     run('z', ctrl);
     run('y', ctrl);
     run('y', ctrl);
-    expect(said.slice(1)).toEqual(['Annulé : déplacer un bloc', 'Rétabli : déplacer un bloc']);
+    expect(said).toEqual([
+      'Rien à annuler',
+      'Bloc Texte a, emplacement principal, 2 sur 2',
+      'Annulé : déplacer un bloc',
+      'Rétabli : déplacer un bloc',
+      'Rien à rétablir',
+    ]);
+  });
+  it('goes on from the next block when an undo removes the selected one', () => {
+    const { run, store, said, focused } = setup('a');
+    store.getState().change('ajouter', (draft) => {
+      pageOf(draft).blocks.push(textBlock('new', 'side', 1));
+    });
+    store.getState().select(['new']);
+    run('z', ctrl);
+    expect(store.getState().selection).toEqual(['f']);
+    expect(focused).toEqual(['f']);
+    expect(said).toEqual(['Annulé : ajouter. Bloc forme, à 10 mm du bord gauche et 10 mm du haut']);
+    run('z', ctrl);
+    expect(said.at(-1)).toBe('Rien à annuler');
   });
   it('deselects once', () => {
     const { run, store, said } = setup('a');

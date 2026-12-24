@@ -4,6 +4,7 @@ import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { EditorScreen } from '../../src/editor/EditorScreen.tsx';
 import { createEditorStore } from '../../src/editor/store.ts';
+import { createMeasurer } from '../../src/text/pending.ts';
 import '../../../ui/src/tokens.css';
 import '../../src/fonts.css';
 
@@ -36,6 +37,7 @@ const free = (id: string, x: number, y: number, alt: string | null): Block => ({
 const LONG =
   'Les ateliers ont rendu les objets réparés dans la semaine, sauf ceux qui attendaient une pièce. ';
 
+const query = new URLSearchParams(location.search);
 const blocks: Block[] = [
   text('title', 'banner', 0, 'Bilan des ateliers'),
   kpi('visits', 0, 'Visites'),
@@ -59,12 +61,12 @@ const blocks: Block[] = [
   free('band', 20, 8, 'Bande'),
 ];
 // `?blocks=30`: a heavier page, for the frames.
-for (let i = blocks.length; i < Number(new URLSearchParams(location.search).get('blocks')); i++)
+for (let i = blocks.length; i < Number(query.get('blocks')); i++)
   blocks.push(text(`more-${i}`, i % 3 === 0 ? 'side' : 'main', i, `Ajout ${i}. ${LONG}`));
 
 const changes: Change[] = [];
 const store = createEditorStore(
-  { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks }] },
+  { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks: query.has('empty') ? [] : blocks }] },
   {
     now: () => new Date().toISOString(),
     newId: () => crypto.randomUUID(),
@@ -72,7 +74,20 @@ const store = createEditorStore(
     onChange: (change) => changes.push(change),
   },
 );
-Object.assign(window, { editor: { store, changes } });
+// What a test can do to the measure of the texts: `delay` in milliseconds, for each of them.
+const measure = { delay: 0, fails: false };
+const measurer: typeof createMeasurer = async (...from) => {
+  const real = await createMeasurer(...from);
+  return {
+    ...real,
+    async freeze(input) {
+      if (measure.delay) await new Promise((done) => setTimeout(done, measure.delay));
+      if (measure.fails) throw new Error('no font');
+      return real.freeze(input);
+    },
+  };
+};
+Object.assign(window, { editor: { store, changes, measure } });
 const results = new Map();
 const metadata = { author: '', date: new Date().toISOString(), revision: 1 };
 
@@ -81,7 +96,7 @@ function Demo() {
   const [name, setName] = useState('');
   return (
     <>
-      <EditorScreen store={store} results={results} metadata={metadata} />
+      <EditorScreen store={store} results={results} metadata={metadata} measurer={measurer} />
       <aside>
         <TextField label="Nom" value={name} onChange={setName} />
         <Button onPress={() => setIsOpen(true)}>Ouvrir</Button>

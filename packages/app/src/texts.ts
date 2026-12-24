@@ -30,8 +30,10 @@ export const texts = {
     blocks: 'Blocs de la page',
     types,
     failed: 'La page n’a pas pu être mise à jour. Vos modifications sont conservées.',
+    tools: 'Outils de la page',
+    undo: 'Annuler',
+    redo: 'Rétablir',
     zoom: {
-      label: 'Zoom',
       out: 'Réduire',
       in: 'Agrandir',
       actual: 'Taille réelle',
@@ -48,6 +50,8 @@ export const texts = {
       size: (name: string, span: { cols: number; rows: number }) => `Bloc ${name}, ${size(span)}`,
       removed: (name: string) => `Bloc ${name} supprimé`,
       deselected: 'Aucun bloc sélectionné',
+      nothingToUndo: 'Rien à annuler',
+      nothingToRedo: 'Rien à rétablir',
       undone: (label: string) => `Annulé : ${label}`,
       redone: (label: string) => `Rétabli : ${label}`,
       readOnly: 'Lecture seule : la page ne peut pas être modifiée',
@@ -59,6 +63,7 @@ export const texts = {
     ) => `Bloc ${name} : place insuffisante, ${size(obtained)} au lieu de ${size(wanted)}.`,
     unplaced: (name: string, slot: SlotId) =>
       `Bloc ${name} : aucune place dans l’emplacement ${slots[slot]}, il n’est pas affiché.`,
+    tooLong: (name: string) => `Bloc ${name} : le texte est trop long pour son cadre.`,
     others: (count: number) => `Et ${count} autre${count > 1 ? 's' : ''}.`,
   },
   callback: { title: 'Connexion en cours' },

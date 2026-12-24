@@ -54,13 +54,15 @@ export function dropTarget(
   return { slot, index, marker };
 }
 
+export type Tracking = { cancel: () => void; refresh: () => void };
 // Follows one pointer from its press. `frame` runs at most once per image, and `end` once, only if the pointer
-// moved enough: with null, the gesture was given up and must leave no trace. Returns how to give up.
+// moved enough: with null, the gesture was given up and must leave no trace. `refresh` runs `frame` at once, for a
+// page that changed under the pointer.
 export function track(
   start: PointerEvent,
   target: Element,
   { frame, end }: { frame: (point: Point) => void; end: (point: Point | null) => void },
-): () => void {
+): Tracking {
   const { pointerId } = start;
   const listening = new AbortController();
   const { signal } = listening;
@@ -128,5 +130,10 @@ export function track(
   );
   // The page may scroll under a pointer that does not move.
   addEventListener('scroll', schedule, { signal, capture: true });
-  return cancel;
+  return {
+    cancel,
+    refresh() {
+      if (moving && !signal.aborted) frame(point);
+    },
+  };
 }

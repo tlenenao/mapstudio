@@ -14,6 +14,7 @@ type Demo = {
       };
     };
     changes: Change[];
+    measure: { delay: number; fails: boolean };
   };
 };
 const URL = '/tests/pages/editor.html';
@@ -193,6 +194,45 @@ test.describe('the pointer', () => {
     await expectAtRest(page, 'band');
   });
 
+  test('keeps a free block where it can be dropped', async ({ page }) => {
+    await open(page);
+    const from = await pointOf(frame(page, 'band'));
+    await pull(page, from, { x: 20, y: 700 });
+    await image(page);
+    const shown = await block(page, 'band').boundingBox();
+    await page.mouse.up();
+    await expectAtRest(page, 'band');
+    expect(await steps(page)).toBe(1);
+    const dropped = await block(page, 'band').boundingBox();
+    expect(shown?.x).toBeCloseTo(dropped?.x ?? 0, 0);
+    expect(shown?.y).toBeCloseTo(dropped?.y ?? 0, 0);
+  });
+
+  test('deselects by a click beside the page, not at the end of a drag', async ({ page }) => {
+    await open(page);
+    await frame(page, 'repairs').click();
+    const from = await pointOf(frame(page, 'repairs'));
+    await pull(page, from, { x: 100, y: 300 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(frame(page, 'repairs')).toHaveAttribute('aria-pressed', 'true');
+    await page.mouse.click(100, 300);
+    await expect(frame(page, 'repairs')).toHaveAttribute('aria-pressed', 'false');
+    await expect(status(page)).toHaveText('Aucun bloc sélectionné');
+  });
+
+  test('says that the page is read-only, and does not offer to move', async ({ page }) => {
+    await open(page);
+    await expect(frame(page, 'repairs')).toHaveCSS('cursor', 'move');
+    await page.evaluate(() => (window as unknown as Demo).editor.store.getState().setReadOnly(true));
+    await expect(frame(page, 'repairs')).toHaveCSS('cursor', 'default');
+    await pull(page, await pointOf(frame(page, 'repairs')), await pointOf(frame(page, 'note')));
+    await page.mouse.up();
+    await expect(status(page)).toHaveText('Lecture seule : la page ne peut pas être modifiée');
+    expect(await steps(page)).toBe(0);
+    await expectAtRest(page, 'repairs');
+  });
+
   test('follows the page when it scrolls under the pointer', async ({ page }) => {
     await open(page);
     await page.keyboard.press('Control+1');
@@ -208,6 +248,110 @@ test.describe('the pointer', () => {
   });
 });
 
+const slowDown = (page: Page, delay: number) =>
+  page.evaluate((ms) => {
+    (window as unknown as Demo).editor.measure.delay = ms;
+  }, delay);
+// Where a block was, at each change of its style.
+const watch = (page: Page, id: string) =>
+  page.evaluate((name) => {
+    const lefts: number[] = [];
+    const moved = document.querySelector(`[data-block="${name}"]`) as Element;
+    new MutationObserver(() => lefts.push(moved.getBoundingClientRect().x)).observe(moved, {
+      attributes: true,
+    });
+    Object.assign(window, { [`lefts-${name}`]: lefts });
+  }, id);
+const leftmost = (page: Page, id: string) =>
+  page.evaluate(
+    (name) => Math.min(...((window as unknown as Record<string, number[]>)[`lefts-${name}`] ?? [])),
+    id,
+  );
+
+test.describe('while the page is being composed', () => {
+  test('a dropped block stays there, and the next one follows the pointer', async ({ page }) => {
+    await open(page);
+    const old = (await block(page, 'repairs').boundingBox())?.x ?? 0;
+    await slowDown(page, 30);
+    const [from, to] = [await pointOf(frame(page, 'repairs')), await pointOf(frame(page, 'note'), 0.2)];
+    const next = await pointOf(frame(page, 'comment'));
+    const rest = await block(page, 'comment').boundingBox();
+    await pull(page, from, to);
+    await watch(page, 'repairs');
+    await page.mouse.up();
+    await pull(page, next, { x: next.x + 10, y: next.y + 10 });
+    await image(page);
+    await expect(block(page, 'repairs')).toHaveCSS('will-change', 'transform');
+    // The page arrives under the second gesture, whose pointer does not move.
+    await expect(block(page, 'repairs')).toHaveCSS('will-change', 'auto');
+    const held = await block(page, 'comment').boundingBox();
+    expect(held?.x).toBeCloseTo((rest?.x ?? 0) + 10, 0);
+    expect(held?.y).toBeCloseTo((rest?.y ?? 0) + 10, 0);
+    await page.mouse.up();
+    await expectAtRest(page, 'comment');
+    await expectAtRest(page, 'repairs');
+    expect(await leftmost(page, 'repairs')).toBeGreaterThan(old + 50);
+  });
+  test('a dropped block can be taken again', async ({ page }) => {
+    await open(page);
+    await slowDown(page, 30);
+    const [from, to] = [await pointOf(frame(page, 'repairs')), await pointOf(frame(page, 'note'), 0.2)];
+    await pull(page, from, to);
+    await image(page);
+    const dropped = await block(page, 'repairs').boundingBox();
+    await page.mouse.up();
+    await pull(page, to, { x: to.x + 10, y: to.y + 10 });
+    await image(page);
+    expect((await block(page, 'repairs').boundingBox())?.x).toBeCloseTo((dropped?.x ?? 0) + 10, 0);
+    // Given up: where the first drop left it, not where it was before.
+    await page.keyboard.press('Escape');
+    expect((await block(page, 'repairs').boundingBox())?.x).toBeCloseTo(dropped?.x ?? 0, 0);
+    await page.mouse.up();
+    await expectAtRest(page, 'repairs');
+    expect(await steps(page)).toBe(1);
+  });
+  test('two drops in a row both hold', async ({ page }) => {
+    await open(page);
+    const old = (await block(page, 'repairs').boundingBox())?.x ?? 0;
+    await slowDown(page, 30);
+    const to = await pointOf(frame(page, 'note'), 0.2);
+    const next = await pointOf(frame(page, 'comment'));
+    await pull(page, await pointOf(frame(page, 'repairs')), to);
+    for (const id of ['repairs', 'comment']) await watch(page, id);
+    await page.mouse.up();
+    // The first page to come knows the first drop only.
+    await page.waitForTimeout(100);
+    await pull(page, next, to);
+    await image(page);
+    await watch(page, 'comment');
+    await page.mouse.up();
+    await expectAtRest(page, 'repairs');
+    await expectAtRest(page, 'comment');
+    for (const id of ['repairs', 'comment']) expect(await leftmost(page, id)).toBeGreaterThan(old + 50);
+    expect(await slotOf(page, 'main')).toEqual(['intro']);
+  });
+});
+
+test('says when a page could not be composed, and goes on', async ({ page }) => {
+  await open(page);
+  const fail = (fails: boolean) =>
+    page.evaluate((value) => {
+      (window as unknown as Demo).editor.measure.fails = value;
+    }, fails);
+  await fail(true);
+  await pull(page, await pointOf(frame(page, 'repairs')), await pointOf(frame(page, 'note'), 0.2));
+  await page.mouse.up();
+  await expect(warning(page)).toHaveText(
+    'La page n’a pas pu être mise à jour. Vos modifications sont conservées.',
+  );
+  // The change is kept, the block is shown where the last page has it.
+  expect(await slotOf(page, 'side')).toEqual(['repairs', 'note', 'method']);
+  await expectAtRest(page, 'repairs');
+  await fail(false);
+  await page.keyboard.press('Control+z');
+  await expect(warning(page)).toHaveText('');
+});
+
 test.describe('a gesture given up leaves no trace', () => {
   const ways: Record<string, (page: Page) => Promise<unknown>> = {
     Escape: (page) => page.keyboard.press('Escape'),
@@ -215,6 +359,11 @@ test.describe('a gesture given up leaves no trace', () => {
       frame(page, 'repairs').evaluate((element) =>
         element.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true })),
       ),
+    // The browser tells it with the next event of the pointer.
+    'a lost capture': async (page) => {
+      await frame(page, 'repairs').evaluate((element) => element.releasePointerCapture(1));
+      await page.mouse.move(400, 400);
+    },
     'the loss of the window': (page) => page.evaluate(() => window.dispatchEvent(new Event('blur'))),
     'a second pointer': (page) =>
       frame(page, 'note').evaluate((element) =>
@@ -323,6 +472,67 @@ test.describe('the keyboard', () => {
     expect(await region?.evaluate((element) => element.isConnected)).toBe(true);
   });
 
+  test('says the same words again, as a new content of the same region', async ({ page }) => {
+    await open(page);
+    await frame(page, 'repairs').focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Control+z');
+    await expect(status(page)).toHaveText('Annulé : déplacer un bloc');
+    await status(page).evaluate((region) => {
+      Object.assign(window, { region, added: 0 });
+      new MutationObserver((records) => {
+        for (const { addedNodes } of records)
+          (window as unknown as { added: number }).added += addedNodes.length;
+      }).observe(region, { childList: true, subtree: true, characterData: true });
+    });
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => steps(page)).toBe(1);
+    await image(page);
+    expect(await page.evaluate(() => (window as unknown as { added: number }).added)).toBe(1);
+    expect(await page.evaluate(() => (window as unknown as { region: Element }).region.isConnected)).toBe(
+      true,
+    );
+    await expect(status(page)).toHaveText('Annulé : déplacer un bloc');
+  });
+
+  test('keeps the focus on the page when an undo removes the block', async ({ page }) => {
+    await open(page);
+    await page.evaluate(() =>
+      (window as unknown as Demo).editor.store.getState().change('ajouter', (draft) => {
+        const [first] = draft.pages[0]?.blocks.filter(({ id }) => id === 'note') ?? [];
+        if (first) draft.pages[0]?.blocks.push({ ...first, id: 'added' });
+      }),
+    );
+    await frame(page, 'added').focus();
+    await page.keyboard.press('Control+z');
+    await expect(frame(page, 'added')).toHaveCount(0);
+    await expect(frame(page, 'method')).toBeFocused();
+    await expect(status(page)).toHaveText(
+      /^Annulé : ajouter\. Bloc Méthode.*, emplacement latéral, 2 sur 2$/,
+    );
+  });
+
+  test('removes one block however long the key is held', async ({ page }) => {
+    await open(page);
+    await frame(page, 'intro').focus();
+    for (let i = 0; i < 5; i++) await page.keyboard.down('Delete');
+    await page.keyboard.up('Delete');
+    expect(await steps(page)).toBe(1);
+  });
+
+  test('scrolls an empty page', async ({ page }) => {
+    await open(page, `${URL}?empty`);
+    await expectAccessible(page);
+    await page.keyboard.press('Control+1');
+    await page.getByRole('button', { name: 'Taille réelle' }).focus();
+    await page.keyboard.press('Tab');
+    const view = page.getByRole('region', { name: 'Page' });
+    await expect(view).toBeFocused();
+    await view.evaluate((element) => element.scrollTo(0, 0));
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => view.evaluate(({ scrollTop }) => scrollTop)).toBeGreaterThan(0);
+  });
+
   test('reaches the blocks with Tab, in the reading order', async ({ page }) => {
     await open(page);
     await page.getByRole('button', { name: 'Taille réelle' }).focus();
@@ -383,6 +593,79 @@ test('tells when a size asked for was reduced', async ({ page }) => {
   );
   await page.keyboard.press('Control+ArrowLeft');
   await expect(warning(page)).toHaveText('');
+});
+
+test('resizes a reduced block to the same page with the pointer and the keyboard', async ({ page }) => {
+  const reduced = async () => {
+    await open(page);
+    await page.evaluate(() =>
+      (window as unknown as Demo).editor.store.getState().change('agrandir', (draft) => {
+        const placement = draft.pages[0]?.blocks.find(({ id }) => id === 'note')?.placement;
+        if (placement?.mode === 'grid') placement.span = { cols: 8, rows: 4 };
+      }),
+    );
+    await expect(warning(page)).toHaveText(/4 colonnes sur 4 rangées au lieu de 8 colonnes/);
+    await frame(page, 'note').focus();
+  };
+  await reduced();
+  const from = await pointOf(frame(page, 'note').locator('[data-handle]'));
+  const cell = ((await block(page, 'note').boundingBox())?.width ?? 0) / 4;
+  await pull(page, from, { x: from.x - cell, y: from.y });
+  await page.mouse.up();
+  const pointed = await definition(page);
+  expect(await placementOf(page, 'note')).toMatchObject({ span: { cols: 3, rows: 4 } });
+  await reduced();
+  await page.keyboard.press('Control+ArrowLeft');
+  expect(await definition(page)).toEqual(pointed);
+});
+
+test('tells when a text is too long, without moving the page', async ({ page }) => {
+  await open(page);
+  const view = page.getByRole('region', { name: 'Page' });
+  const before = await view.boundingBox();
+  await page.evaluate(() =>
+    (window as unknown as Demo).editor.store.getState().change('écrire', (draft) => {
+      const block = draft.pages[0]?.blocks.find(({ id }) => id === 'sources');
+      if (block?.type === 'text' && block.text[0])
+        block.text[0].runs = [{ text: 'Source : atelier. '.repeat(80) }];
+    }),
+  );
+  await expect(warning(page)).toHaveText(
+    'Bloc Source : atelier. Source : atelier.… : le texte est trop long pour son cadre.',
+  );
+  expect(await view.boundingBox()).toEqual(before);
+});
+
+test('names three warnings, and counts the others', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() =>
+    (window as unknown as Demo).editor.store.getState().change('agrandir', (draft) => {
+      for (const { placement } of draft.pages[0]?.blocks ?? [])
+        if (placement.mode === 'grid') placement.span = { cols: 12, rows: 1 };
+    }),
+  );
+  await expect(warning(page).locator('div > div')).toHaveCount(4);
+  await expect(warning(page)).toHaveText(/Et \d autres\.$/);
+});
+
+test('undoes and redoes with buttons, which keep the focus', async ({ page }) => {
+  await open(page);
+  const before = await definition(page);
+  await frame(page, 'repairs').focus();
+  await page.keyboard.press('ArrowDown');
+  const after = await definition(page);
+  const undo = page.getByRole('button', { name: 'Annuler (Ctrl+Z)' });
+  await undo.click();
+  expect(await definition(page)).toEqual(before);
+  await expect(status(page)).toHaveText('Annulé : déplacer un bloc');
+  await undo.click();
+  await expect(status(page)).toHaveText('Rien à annuler');
+  await expect(undo).toBeFocused();
+  const redo = page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)' });
+  await redo.click();
+  expect(await definition(page)).toEqual(after);
+  await redo.click();
+  await expect(status(page)).toHaveText('Rien à rétablir');
 });
 
 test.describe('the zoom', () => {
@@ -453,7 +736,13 @@ test('is accessible, with a block selected and with a dialog open', async ({ pag
   expect(await page.locator('svg:empty').count()).toBe(0);
 });
 
+test('refuses to measure the images of a replaced clock', async ({ page }) => {
+  await page.goto('/tests/pages/blank.html');
+  await expect(recordFrames(page, () => page.waitForTimeout(50))).rejects.toThrow('fixedClock');
+});
+
 test.describe('the images during a gesture', () => {
+  test.use({ fixedClock: false });
   const slow = async (page: Page) => {
     const session = await page.context().newCDPSession(page);
     await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });

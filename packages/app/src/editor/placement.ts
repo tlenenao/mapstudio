@@ -71,16 +71,19 @@ export function resizeBlock(draft: Definition, id: string, span: Span): void {
   if (now?.cols !== next.cols || now.rows !== next.rows) block.placement.span = next;
 }
 
+// The centre stays on the page: a block can never get lost.
+export function clampFree(definition: Definition, rect: Rect): Rect {
+  const page = FORMATS[definition.parameters.format];
+  const along = (value: number, size: number, length: number) =>
+    Math.round(clamp(value, -size / 2, length - size / 2) * 1000) / 1000;
+  return { ...rect, x: along(rect.x, rect.width, page.width), y: along(rect.y, rect.height, page.height) };
+}
+
 export function moveFreeBlock(draft: Definition, id: string, x: number, y: number): void {
   const block = find(draft, id);
   if (block?.placement.mode !== 'free') return;
   const { rect } = block.placement;
-  const page = FORMATS[draft.parameters.format];
-  // The centre stays on the page: a block can never get lost.
-  const along = (value: number, size: number, length: number) =>
-    Math.round(clamp(value, -size / 2, length - size / 2) * 1000) / 1000;
-  rect.x = along(x, rect.width, page.width);
-  rect.y = along(y, rect.height, page.height);
+  Object.assign(rect, clampFree(draft, { ...rect, x, y }));
 }
 
 // A block of the grid is inserted at its own rank.

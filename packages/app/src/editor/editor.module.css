@@ -1,6 +1,6 @@
 .screen {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: var(--ms-space-2);
   box-sizing: border-box;
   height: 100vh;
@@ -12,6 +12,7 @@
 }
 .canvas {
   overflow: auto;
+  scrollbar-gutter: stable;
   box-sizing: border-box;
   min-height: 0;
   padding: var(--ms-space-5);
@@ -54,6 +55,9 @@
   outline: calc(2px / var(--ms-zoom)) solid var(--ms-color-focus);
   outline-offset: calc(2px / var(--ms-zoom));
 }
+.overlay[data-read-only] .frame {
+  cursor: default;
+}
 /* Above every frame, half outside its own. */
 .handle {
   position: absolute;
@@ -86,9 +90,22 @@
   visibility: hidden;
   contain: strict;
 }
-/* Its room is kept: the page must not move under the pointer that selects a block. */
-.status {
-  min-height: 2.5rem;
+/* Room for one line each, side by side: the page must not move under the pointer. More lines go over the view. */
+.messages {
+  position: relative;
+  height: 2.5rem;
+  pointer-events: none;
+}
+.message {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: calc(50% - var(--ms-space-1));
+}
+.message + .message,
+.empty + .message {
+  right: 0;
+  left: auto;
 }
 .empty {
   position: absolute;

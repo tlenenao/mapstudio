@@ -263,6 +263,13 @@ describe('compose', () => {
         ['k', 'missing-source', ''],
       ]);
     });
+    it('finds a source whose accents are written in two characters, not one in capitals', async () => {
+      const cite = async (text: string) =>
+        kinds(await composed(definitionOf(kpi('k'), sources(text)), { k: ready({ source: accented }) }));
+      const accented = { label: 'Atelier de réparation', updatedAt: null, queriedAt: '2026-01-15T09:00:00Z' };
+      expect(await cite(accented.label.normalize('NFD'))).toEqual([]);
+      expect(await cite(accented.label.toUpperCase())).toHaveLength(1);
+    });
     it('finds a source written with other spaces, apostrophes and line breaks', async () => {
       const text = "Source : Ate-\nlier\u00a0d'exemple";
       expect(kinds(await composed(definitionOf(kpi('k'), sources(text)), { k: ready() }))).toEqual([]);
