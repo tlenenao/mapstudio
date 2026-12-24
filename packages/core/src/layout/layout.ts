@@ -36,58 +36,59 @@ export function blocksOfSlot(page: Page, slot: SlotId): GridBlock[] {
     .toSorted((a, b) => a.placement.order - b.placement.order);
 }
 
-// Shares `total` between items: explicit sizes are kept when they fit, the others take what is left.
-// When they do not fit, the others get 1 and the explicit sizes shrink: none ever exceeds what was asked.
-function share(items: readonly { size: number; fixed: boolean }[], total: number): number[] {
-  const fixed = items.filter((item) => item.fixed).reduce((sum, item) => sum + item.size, 0);
-  const others = items.filter((item) => !item.fixed);
-  if (fixed + others.length > total)
+// Shares `total` between items. Each gets its floor, and what is left goes by `grow`: nowhere if every `grow` is 0.
+// When the floors do not fit, they shrink, never below 1.
+function share(items: readonly { floor: number; grow: number }[], total: number): number[] {
+  const spare = total - items.reduce((sum, item) => sum + item.floor, 0);
+  if (spare < 0)
     return apportion(
-      items.map((item) => (item.fixed ? item.size - 1 : 0)),
+      items.map((item) => item.floor - 1),
       total,
       1,
     );
-  const rest =
-    others.length > 0
-      ? apportion(
-          others.map((item) => item.size),
-          total - fixed,
-          1,
-        )
-      : [];
-  return items.map((item) => (item.fixed ? item.size : (rest.shift() as number)));
+  const extra = apportion(
+    items.map((item) => item.grow),
+    spare,
+  );
+  return items.map((item, i) => item.floor + (extra[i] as number));
+}
+
+type Item = Span & { id: string; fixed: boolean; narrow: number };
+
+// Fills one row after the other, without going back to an earlier one. An automatic block counts for its narrow
+// width in a row that holds an explicit block, whichever comes first, and in every row when `tight`.
+function shelvesOf(items: readonly Item[], cols: number, tight: boolean): Item[][] {
+  const shelves: Item[][] = [];
+  for (const item of items) {
+    const shelf = [...(shelves.at(-1) ?? []), item];
+    const narrow = tight || shelf.some(({ fixed }) => fixed);
+    const width = shelf.reduce((sum, { narrow: least, cols }) => sum + (narrow ? least : cols), 0);
+    if (shelves.length > 0 && width <= cols) shelves[shelves.length - 1] = shelf;
+    else shelves.push([item]);
+  }
+  return shelves;
 }
 
 // A shelf needs at least one row: the blocks of the shelves beyond the last row get no cells.
 function fillSlot(blocks: readonly GridBlock[], area: Cells): Map<string, Cells> {
-  const items = blocks.map((block) => {
+  const items = blocks.map((block): Item => {
+    const fixed = block.placement.span !== null;
     const span = block.placement.span ?? PREFERRED[block.type];
     return {
       id: block.id,
-      cols: Math.min(span.cols, area.cols),
+      cols: span.cols,
       rows: Math.min(span.rows, area.rows),
-      fixed: block.placement.span !== null,
+      fixed,
+      narrow: fixed ? span.cols : Math.ceil(span.cols / 2),
     };
   });
-  const shelves: (typeof items)[] = [];
-  let used = Number.POSITIVE_INFINITY;
-  for (const item of items) {
-    if (used + item.cols > area.cols) {
-      shelves.push([]);
-      used = 0;
-    }
-    shelves.at(-1)?.push(item);
-    used += item.cols;
-  }
-  shelves.length = Math.min(shelves.length, area.rows);
+  let shelves = shelvesOf(items, area.cols, false);
+  // Narrower blocks rather than missing ones, but only then.
+  if (shelves.length > area.rows) shelves = shelvesOf(items, area.cols, true).slice(0, area.rows);
+  const tallest = (shelf: readonly Item[], fixed: boolean) =>
+    Math.max(0, ...shelf.filter((item) => item.fixed === fixed).map((item) => item.rows));
   const heights = share(
-    shelves.map((shelf) => {
-      const fixed = shelf.filter((item) => item.fixed);
-      return {
-        size: Math.max(...(fixed.length > 0 ? fixed : shelf).map((item) => item.rows)),
-        fixed: fixed.length > 0,
-      };
-    }),
+    shelves.map((shelf) => ({ floor: Math.max(1, tallest(shelf, true)), grow: tallest(shelf, false) })),
     area.rows,
   );
   const cells = new Map<string, Cells>();
@@ -96,10 +97,10 @@ function fillSlot(blocks: readonly GridBlock[], area: Cells): Map<string, Cells>
     const rows = heights[s] as number;
     let col = area.col;
     share(
-      shelf.map((item) => ({ size: item.cols, fixed: item.fixed })),
+      shelf.map((item) => (item.fixed ? { floor: item.cols, grow: 0 } : { floor: 1, grow: item.cols })),
       area.cols,
     ).forEach((cols, i) => {
-      const item = shelf[i] as (typeof items)[number];
+      const item = shelf[i] as Item;
       cells.set(item.id, { col, row, cols, rows: item.fixed ? Math.min(item.rows, rows) : rows });
       col += cols;
     });

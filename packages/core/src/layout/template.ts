@@ -14,8 +14,8 @@ export const GRID_TEMPLATE: Template = {
       // Banner: title, figure, main content and note side by side.
       return {
         banner: { col: 0, row: 0, cols: COLUMNS, rows: 1 },
-        hero: { col: 0, row: 1, cols: 3, rows: rows - 2 },
-        main: { col: 3, row: 1, cols: 6, rows: rows - 2 },
+        hero: { col: 0, row: 1, cols: 4, rows: rows - 2 },
+        main: { col: 4, row: 1, cols: 5, rows: rows - 2 },
         side: { col: 9, row: 1, cols: 3, rows: rows - 2 },
         footer: { col: 0, row: rows - 1, cols: COLUMNS, rows: 1 },
       };
