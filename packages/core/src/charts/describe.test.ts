@@ -1,0 +1,96 @@
+import { expect, test } from 'vitest';
+import type { DataResult } from '../schema/index.ts';
+import { describeChart, describeKpi } from './describe.ts';
+import { byMonth, groups, masked, resultOf, ZONES } from './testing/index.ts';
+
+test('key figure', () => {
+  const compared = resultOf({ compare: 'previous-period', previousTotal: 200 });
+  expect(describeKpi('Réparations', compared)).toBe(
+    'Réparations : 240, année 2024. Hausse de 20\u202f% par rapport à la période précédente.',
+  );
+  expect(
+    describeKpi('Taux', {
+      ...compared,
+      additivity: 'ratio',
+      unit: '%',
+      total: 5.2,
+      previousTotal: 6.7,
+      decimals: 1,
+      compare: 'previous-year',
+    }),
+  ).toBe(
+    'Taux : 5,2\u202f%, année 2024. Baisse de 1,5\u00a0point par rapport à la même période de l’année précédente.',
+  );
+  expect(describeKpi('Réparations', { ...compared, previousTotal: 240 })).toBe(
+    'Réparations : 240, année 2024. Stable par rapport à la période précédente.',
+  );
+  expect(describeKpi('', { ...compared, previousTotal: null })).toBe('Réparations : 240, année 2024.');
+  expect(describeKpi('Réparations', resultOf({ total: null }))).toBe(
+    'Réparations, année 2024. Aucune donnée pour cette période.',
+  );
+});
+test('a masked total gives neither a figure nor a change', () => {
+  const hidden = resultOf({ total: null, totalMasked: true, compare: 'previous-period', previousTotal: 200 });
+  expect(describeKpi('Réparations', hidden)).toBe('Réparations, année 2024. Donnée protégée.');
+  expect(describeChart('bar', hidden)).toBe(
+    'Graphique en barres. Réparations par zone, année 2024. Donnée protégée.',
+  );
+});
+test('chart: "Non renseigné" is neither a value, nor the lowest', () => {
+  expect(describeChart('bar', resultOf())).toBe(
+    'Graphique en barres. Réparations par zone, année 2024, 6 valeurs. Maximum : Indigo, 51. Minimum : Amber, 29. Total : 240.',
+  );
+});
+test('"Autres" is not the highest value, and holds the lowest', () => {
+  const points = [...ZONES.slice(0, 3), { key: '__others__', label: 'Autres', value: 107 }];
+  expect(describeChart('bar', resultOf({ points }))).toBe(
+    'Graphique en barres. Réparations par zone, année 2024, 3 valeurs. Maximum : Indigo, 51. Autres : 107. Total : 240.',
+  );
+});
+test('periods, an average, a comparison', () => {
+  expect(
+    describeChart('line', byMonth([26, 22, null, 32], { total: 12.5, decimals: 1, additivity: 'ratio' })),
+  ).toBe(
+    'Courbe. Réparations par mois, année 2024, 3 valeurs. Maximum : avril 2020, 32,0. Minimum : février 2020, 22,0. 1 valeur non disponible. Ensemble : 12,5.',
+  );
+  const points = groups(4, 6).map((point) => ({ ...point, previous: 5 }));
+  expect(describeChart('grouped-bar', resultOf({ points, total: 10, compare: 'previous-year' }))).toContain(
+    'Réparations par zone, année 2024, par rapport à la même période de l’année précédente, 2 valeurs.',
+  );
+});
+test('one masked value: no total, which would give it by subtraction', () => {
+  const points = [...groups(20, 40), masked('G9')];
+  expect(describeChart('bar', resultOf({ points, total: 67 }))).toBe(
+    'Graphique en barres. Réparations par zone, année 2024, 2 valeurs. Maximum affiché : Zone 1, 40. Minimum affiché : Zone 0, 20. 1 valeur protégée.',
+  );
+  const two = resultOf({ points: [...points, masked('G8')], total: 90 });
+  expect(describeChart('bar', two)).toContain('2 valeurs protégées. Total : 90.');
+});
+test('no problem of the drawing is hidden', () => {
+  expect(describeChart('donut', resultOf())).toMatch(/Trop de parts pour cette forme de graphique\.$/);
+  expect(describeChart('bar', resultOf({ points: [], total: null }))).toMatch(
+    /Aucune donnée pour cette période\.$/,
+  );
+});
+test('stays within a text alternative, whatever the names', () => {
+  const long = `NOM\u0000\u202e ${'très long '.repeat(500)}`;
+  const points = groups(1, 2, 3).map((point) => ({ ...point, label: long }));
+  const result = resultOf({
+    name: long,
+    unit: long,
+    points,
+    grouping: { kind: 'dimension', dimension: 'zone', name: long },
+  });
+  for (const text of [describeChart('bar', result), describeKpi(long, result)]) {
+    expect(text.length).toBeLessThan(2000);
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: what must not be there
+    expect(text).not.toMatch(/[\u0000-\u001f\u202e]/);
+  }
+});
+// The type says so once task 1.6 is merged.
+test('without a date, no period is named', () => {
+  const result = { ...resultOf(), period: null } as unknown as DataResult;
+  expect(describeKpi('Réparations', result)).toBe('Réparations : 240.');
+  expect(describeChart('bar', result)).toContain('Réparations par zone, 6 valeurs.');
+  expect(describeChart('bar', { ...result, points: [], total: null })).toMatch(/ Aucune donnée\.$/);
+});
