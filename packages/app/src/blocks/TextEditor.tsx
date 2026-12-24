@@ -380,10 +380,13 @@ export default function TextEditor({
       `${shiftOf(ruler, styleOf(role, 'heading', theme, body).style)}px`,
     );
   }, [role, theme, body]);
+  // After each rendering: the browser closes it when React moves the block among the others.
+  useLayoutEffect(() => {
+    if (!tools.current?.matches(':popover-open')) tools.current?.showPopover();
+  });
   useLayoutEffect(() => {
     const before = document.activeElement;
     const region = tools.current?.parentElement;
-    tools.current?.showPopover();
     editor.mount(host.current as HTMLDivElement);
     // `autofocus` comes a task later: the keys typed meanwhile would be lost.
     editor.view.focus();

@@ -386,10 +386,9 @@ test('each time a text is opened is a step, and so is each block', async ({ page
     'block-title-text',
     'block-note-text',
   ]);
-  await edit(page, 'title');
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');
-  await expect(box(page)).toHaveText('Bilan des ateliersa');
+  await expect(lines(page, 'title')).toHaveText(['Bilan des ateliersa']);
 });
 
 test('a click elsewhere during a composition keeps what is composed', async ({ page }) => {
