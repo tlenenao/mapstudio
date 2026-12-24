@@ -1,3 +1,4 @@
+import type { Worker } from 'node:worker_threads';
 import { deflateSync } from 'node:zlib';
 import {
   PDFArray,
@@ -39,6 +40,7 @@ async function read(data: Uint8Array) {
   const strokes: ({ color: string; visible: boolean } & Point)[] = [];
   const fills: { color: string; corners: Point[] }[] = [];
   const clips: Point[][] = [];
+  const labels: string[] = [];
   const operators: string[] = [];
   const names = new Map(Object.entries(OPS).map(([name, code]) => [code as number, name]));
   let matrix = page.getViewport({ scale: 1 / MM }).transform as Matrix;
@@ -73,6 +75,7 @@ async function read(data: Uint8Array) {
       hidden.push(args[0] === 'OC' && !layers.isVisible(args[1]));
     else if (code === OPS.beginMarkedContent) hidden.push(false);
     else if (code === OPS.endMarkedContent) hidden.pop();
+    else if (code === OPS.showText) labels.push(color.fill);
     else if (code === OPS.clip || code === OPS.eoClip) clipping = true;
     else if (code === OPS.constructPath) {
       const box = args[2] as ArrayLike<number>;
@@ -94,7 +97,7 @@ async function read(data: Uint8Array) {
   const groups = [...layers].map(([, { name, visible }]) => ({ name, visible }));
   const { width, height } = page.getViewport({ scale: 1 / MM });
   await task.destroy();
-  return { strokes, fills, clips, operators, text, groups, order, width, height };
+  return { strokes, fills, clips, labels, operators, text, groups, order, width, height };
 }
 type Read = Awaited<ReturnType<typeof read>>;
 
@@ -117,6 +120,7 @@ async function sheet(
   return pdf.save();
 }
 const frame = (pdf: Uint8Array, rect: MapFrame['rect'], changes: Partial<MapFrame> = {}): MapFrame => ({
+  id: 'main',
   rect,
   rotation: 0,
   background: '#eeeeee',
@@ -212,6 +216,8 @@ test('counts the offset of the bleed', async () => {
 test.each<[string, Omit<Parameters<typeof mapPdf>[0], 'width' | 'height'>]>([
   ['an origin that is not zero', { box: [-100, 250] }],
   ['a quarter turn', { rotate: 90 }],
+  ['a half turn', { rotate: 180 }],
+  ['three quarters of a turn', { rotate: 270 }],
   ['a sheet larger than the page', { crop: true }],
   ['another unit', { unit: 2.5 }],
   ['all of them', { box: [-100, 250], rotate: 90, crop: true, unit: 2.5 }],
@@ -227,6 +233,34 @@ test.each<[string, Omit<Parameters<typeof mapPdf>[0], 'width' | 'height'>]>([
       maps.map((map) => expected(map)),
     ),
   ).toBeLessThan(0.001);
+});
+test.each<[string, (page: PDFDict, box: PDFArray) => void]>([
+  [
+    'that its parent holds',
+    (page, box) => {
+      page.delete(PDFName.of('MediaBox'));
+      page.lookup(PDFName.of('Parent'), PDFDict).set(PDFName.of('MediaBox'), box);
+    },
+  ],
+  [
+    'smaller than its CropBox',
+    (page, box) => page.set(PDFName.of('CropBox'), box.context.obj([-9000, -9000, 9000, 9000])),
+  ],
+  [
+    'written from its other corner',
+    (page, box) => {
+      const [x0, y0, x1, y1] = box.asArray() as [PDFObject, PDFObject, PDFObject, PDFObject];
+      page.set(PDFName.of('MediaBox'), box.context.obj([x1, y1, x0, y0]));
+    },
+  ],
+])('reads a map with a box %s', async (_, change) => {
+  const pdf = await changed(await mapPdf({ ...ONE, box: [-100, 250] }), (pdf) => {
+    const page = pdf.getPage(0).node;
+    change(page, page.lookup(PDFName.of('MediaBox'), PDFArray));
+  });
+  const map = frame(pdf, ONE);
+  const result = await read(await compose({ ...NOTHING, below: await sheet(BELOW), maps: [map] }));
+  expect(gap(result, [expected(map)])).toBeLessThan(0.001);
 });
 test('turns a map with its frame', async () => {
   const maps = [frame(await mapPdf({ ...ONE, rotate: 90 }), ONE, { rotation: 30 })];
@@ -254,12 +288,14 @@ test.each([
 ])('refuses a map that was not asked at the size of its frame (%f, %f)', async (width, height) => {
   const good = await mapPdf(ONE);
   const wrong = await mapPdf({ width: TWO.width + width, height: TWO.height + height });
-  const maps = [frame(good, ONE), frame(wrong, TWO)];
-  await expect(compose({ ...NOTHING, below: await sheet(BELOW), maps })).rejects.toThrow(/^Map 2: .* mm/);
+  const maps = [frame(good, ONE), frame(wrong, TWO, { id: 'inset' })];
+  await expect(compose({ ...NOTHING, below: await sheet(BELOW), maps })).rejects.toThrow(/^Map inset: .* mm/);
 });
 test('clips a map to its frame, over the background of the frame', async () => {
   const map = frame(await mapPdf({ ...ONE, width: 90.4 }), ONE, { rotation: 90, background: '#abcdef' });
-  const { clips, fills } = await read(await compose({ ...NOTHING, below: await sheet(BELOW), maps: [map] }));
+  const { clips, fills, labels } = await read(
+    await compose({ ...NOTHING, below: await sheet(BELOW), maps: [map] }),
+  );
   // 90 × 60 mm around its middle, once turned.
   const corners = [
     [95, 15],
@@ -272,6 +308,8 @@ test('clips a map to its frame, over the background of the frame', async () => {
     expect(found).toEqual(expect.arrayContaining(corners));
   }
   expect(fills.map(({ color }) => color)).toEqual(['#abcdef']);
+  // The label has no colour of its own: black, not the background.
+  expect(labels).toEqual(['#000000']);
 });
 test('paints the page, the maps in their order, then what covers them', async () => {
   const maps = [frame(await mapPdf(ONE), ONE), frame(await mapPdf({ ...TWO, layers: true }), TWO)];
@@ -288,6 +326,19 @@ test('refuses pages that do not match', async () => {
   await expect(compose({ below, above, maps: [], offset: 0 })).rejects.toThrow('not the same size');
   const two = await sheet(BELOW, { pages: 2 });
   await expect(compose({ below: two, above: null, maps: [], offset: 0 })).rejects.toThrow('2 pages');
+  const layered = await mapPdf({ ...A4, layers: true });
+  for (const pages of [
+    { below: layered, above: null },
+    { below, above: layered },
+  ])
+    await expect(compose({ ...pages, maps: [], offset: 0 })).rejects.toMatchObject({
+      message: expect.stringContaining('layers of its own'),
+      statusCode: 500,
+    });
+  for (const options of [{ rotate: 180 }, { unit: 2 }] as const)
+    await expect(
+      compose({ below: await mapPdf({ ...A4, ...options }), above: null, maps: [], offset: 0 }),
+    ).rejects.toThrow('turned');
 });
 
 test('keeps the layers of each map, those hidden stay hidden', async () => {
@@ -318,6 +369,28 @@ test('keeps hidden the layers of a map that hides all but some', async () => {
   const { groups } = await read(await compose({ ...NOTHING, below: await sheet(BELOW), maps }));
   expect(groups.map(({ visible }) => visible)).toEqual([true, false, true, false]);
 });
+test('keeps how the layers of a map are listed, locked, exclusive or printed', async () => {
+  const plain = await mapPdf({ ...ONE, layers: true });
+  const pdf = await changed(plain, (pdf) => {
+    const layers = pdf.catalog.lookup(PDFName.of('OCProperties'), PDFDict);
+    const [roads, notes] = layers.lookup(PDFName.of('OCGs'), PDFArray).asArray() as [PDFObject, PDFObject];
+    const print = { Event: 'Print', Category: ['Print'], OCGs: [notes] };
+    layers.set(
+      PDFName.of('D'),
+      pdf.context.obj({ Order: [notes, [roads]], Locked: [roads], RBGroups: [[roads, notes]], AS: [print] }),
+    );
+  });
+  const maps = [frame(pdf, ONE), frame(pdf, { ...ONE, y: 100 })];
+  const result = await PDFDocument.load(await compose({ ...NOTHING, below: await sheet(BELOW), maps }));
+  const layers = result.catalog.lookup(PDFName.of('OCProperties'), PDFDict);
+  const [r1, n1, r2, n2] = layers.lookup(PDFName.of('OCGs'), PDFArray).asArray();
+  const state = layers.lookup(PDFName.of('D'), PDFDict);
+  const flat = (key: string) => String(state.get(PDFName.of(key))).match(/\d+ 0 R/g);
+  expect(flat('Order')).toEqual([n1, r1, n2, r2].map(String));
+  expect(flat('Locked')).toEqual([r1, r2].map(String));
+  expect(flat('RBGroups')).toEqual([r1, n1, r2, n2].map(String));
+  expect(flat('AS')).toEqual([n1, n2].map(String));
+});
 
 test('keeps vectors, texts and fonts as they are', async () => {
   const pdf = await mapPdf(ONE);
@@ -334,12 +407,17 @@ test('keeps vectors, texts and fonts as they are', async () => {
   expect(result.operators.filter((operator) => /image/i.test(operator))).toEqual([]);
 });
 test('keeps the transparency group of a map to itself', async () => {
-  const pdf = await changed(await mapPdf(ONE), (pdf) =>
-    pdf.getPage(0).node.set(PDFName.of('Group'), pdf.context.obj({ S: 'Transparency', CS: 'DeviceRGB' })),
-  );
-  const result = await compose({ ...NOTHING, below: await sheet(BELOW), maps: [frame(pdf, ONE)] });
-  expect((await read(result)).operators).toContain('beginGroup');
-  expect(await written(result)).toMatch(/\/I true/);
+  const grouped = await changed(await mapPdf(ONE), setPage('Group', { S: 'Transparency', CS: 'DeviceRGB' }));
+  // A page without a group is one all the same.
+  for (const [pdf, space] of [
+    [grouped, true],
+    [await mapPdf(ONE), false],
+  ] as const) {
+    const result = await withMap(pdf);
+    expect((await read(result)).operators).toContain('beginGroup');
+    expect(await written(result)).toMatch(/\/I true/);
+    expect((await written(result)).includes('/CS /DeviceRGB')).toBe(space);
+  }
 });
 test('gives the same bytes twice, and keeps the metadata of the page', async () => {
   const input = {
@@ -422,10 +500,60 @@ test('leaves behind everything active in a map', async () => {
   );
   expect(result.match(/\/Type \/Page\b/g)).toHaveLength(1);
 });
+type Dict = NonNullable<Parameters<PDFDocument['context']['stream']>[1]>;
+const inProperties = (value: unknown) => (pdf: PDFDocument) =>
+  resourcesOf(pdf).set(PDFName.of('Properties'), pdf.context.obj({ P: value as string }));
+test.each<[string, unknown]>([
+  ['an action without a Type', { S: 'JavaScript', Marker: 1 }],
+  ...['Action', 'Annot', 'Page', 'Pages', 'Catalog', 'Filespec', 'EmbeddedFile', 'Metadata'].map(
+    (Type): [string, unknown] => [`an object of type ${Type}`, { Type, Marker: 1 }],
+  ),
+])('leaves behind %s', async (_, object) => {
+  for (const wrap of [
+    () => object as PDFObject,
+    (pdf: PDFDocument) => pdf.context.register(pdf.context.obj(object as string)),
+  ]) {
+    const pdf = await changed(await mapPdf(ONE), (pdf) => inProperties(wrap(pdf))(pdf));
+    expect(await written(pdf)).toContain('/Marker');
+    expect(await written(await withMap(pdf))).not.toContain('/Marker');
+  }
+});
+test.each(['AF', 'Metadata', 'OPI', 'Ref', 'Alternates', 'PieceInfo'])(
+  'leaves behind the %s of a picture',
+  async (key) => {
+    const pdf = await changed(await mapPdf(ONE), extra(picture({ [key]: { Marker: 1 } })));
+    expect(await written(pdf)).toContain('/Marker');
+    expect(await written(await withMap(pdf))).not.toContain('/Marker');
+  },
+);
 
-const BOMB = deflateSync(Buffer.alloc(128 * 1024 * 1024 + 1));
-const contents = (text: string) => (pdf: PDFDocument) =>
-  pdf.getPage(0).node.set(PDFName.of('Contents'), pdf.context.register(pdf.context.flateStream(text)));
+const MB = 1024 * 1024;
+const zeros = (size: number) => deflateSync(Buffer.alloc(size));
+const BOMB = zeros(128 * MB + 1);
+// The content of the page, in one or more parts, written as they are.
+const packed =
+  (parts: (string | Uint8Array)[], dict: Dict = {}) =>
+  (pdf: PDFDocument) => {
+    const streams = parts.map((part) => pdf.context.register(pdf.context.stream(part, dict)));
+    pdf.getPage(0).node.set(PDFName.of('Contents'), pdf.context.obj(streams));
+  };
+const contents = (...parts: string[]) => packed(parts);
+// One grey point, unless told otherwise.
+const picture =
+  (dict: Dict = {}, data: Uint8Array = new Uint8Array([0])) =>
+  ({ context }: PDFDocument) =>
+    context.stream(data, {
+      Subtype: 'Image',
+      Width: 1,
+      Height: 1,
+      BitsPerComponent: 8,
+      ColorSpace: 'DeviceGray',
+      ...dict,
+    });
+const form =
+  (content: string | Uint8Array, dict: Dict = {}) =>
+  (pdf: PDFDocument) =>
+    pdf.context.stream(content, { Subtype: 'Form', BBox: [0, 0, 9, 9], ...dict });
 const extra = (object: (pdf: PDFDocument) => PDFObject) => (pdf: PDFDocument) =>
   resourcesOf(pdf).set(PDFName.of('XObject'), pdf.context.obj({ X: pdf.context.register(object(pdf)) }));
 const setPage = (key: string, value: unknown) => (pdf: PDFDocument) =>
@@ -454,77 +582,175 @@ test.each<[string, string, (pdf: PDFDocument) => unknown]>([
   ['a page cut to nothing', 'damaged', setPage('CropBox', [5000, 5000, 5100, 5100])],
   ['a slanted page', 'damaged', setPage('Rotate', 45)],
   ['a unit of zero', 'damaged', setPage('UserUnit', 0)],
-  [
-    'a picture kept elsewhere',
-    'outside',
-    extra(({ context }) => context.stream('', { Subtype: 'Image', F: PDFString.of('elsewhere.bin') })),
-  ],
+  ['a picture kept elsewhere', 'outside', extra(picture({ F: PDFString.of('elsewhere.bin') }))],
+  ['a content kept elsewhere', 'outside', packed(['0 0 m 9 9 l S'], { F: PDFString.of('elsewhere.bin') })],
   ['a PostScript object', 'PostScript', extra(({ context }) => context.stream('quit', { Subtype: 'PS' }))],
+  ['a content packed in an unusual way', 'compressed', packed(['00>'], { Filter: 'ASCIIHexDecode' })],
   [
-    'a content packed in an unusual way',
+    'a content packed twice',
     'compressed',
-    (pdf) =>
-      setPage('Contents', pdf.context.register(pdf.context.stream('00>', { Filter: 'ASCIIHexDecode' })))(pdf),
+    packed([deflateSync(deflateSync('0 0 m 9 9 l S'))], { Filter: ['FlateDecode', 'FlateDecode'] }),
   ],
+  [
+    'a content packed with a predictor',
+    'compressed',
+    packed([deflateSync('\x000 0 m 9 9 l S')], {
+      Filter: 'FlateDecode',
+      DecodeParms: { Predictor: 12, Columns: 13 },
+    }),
+  ],
+  ...[
+    ['FlateDecode', 'FlateDecode'],
+    ['ASCIIHexDecode', 'FlateDecode'],
+    'Fl',
+    'RunLengthDecode',
+    'LZWDecode',
+    ['ASCII85Decode', 'DCTDecode'],
+  ].map((Filter): [string, string, (pdf: PDFDocument) => unknown] => [
+    `a picture packed with ${Filter}`,
+    'compressed',
+    extra(picture({ Filter })),
+  ]),
   [
     'a picture that unpacks to more than 128 MB',
     'too large',
-    extra(({ context }) => context.stream(BOMB, { Subtype: 'Image', Filter: 'FlateDecode' })),
+    extra(picture({ Filter: 'FlateDecode', Width: 128 * MB }, BOMB)),
+  ],
+  [
+    'two pictures of 70 MB',
+    'too large',
+    (pdf) => {
+      const data = zeros(70 * MB);
+      const [A, B] = [1, 2].map(() =>
+        pdf.context.register(picture({ Filter: 'FlateDecode', Width: 70 * MB }, data)(pdf)),
+      );
+      resourcesOf(pdf).set(PDFName.of('XObject'), pdf.context.obj({ A, B }));
+    },
+  ],
+  [
+    'a picture of too many points',
+    'too large',
+    extra(picture({ Filter: 'DCTDecode', Width: 60_000, Height: 60_000 }, new Uint8Array([0xff, 0xd8]))),
+  ],
+  ['a picture with less data than points', 'damaged', extra(picture({ Height: 2 }))],
+  ['a picture without a size', 'damaged', extra(picture({ Width: 'Wide' }))],
+  ['a photograph that is not one', 'damaged', extra(picture({ Filter: 'DCTDecode' }))],
+  [
+    'a content that unpacks to more than 32 MB',
+    'too large',
+    packed([zeros(20 * MB), zeros(20 * MB)], { Filter: 'FlateDecode' }),
+  ],
+  [
+    'a drawing that unpacks to more than 32 MB',
+    'too large',
+    extra(form(zeros(33 * MB), { Filter: 'FlateDecode' })),
   ],
   [
     'a damaged picture',
     'damaged',
-    extra(({ context }) =>
-      context.stream(deflateSync(Buffer.alloc(1000, 'ab')).subarray(0, 9), {
-        Subtype: 'Image',
-        Filter: ['FlateDecode'],
-      }),
-    ),
+    extra(picture({ Filter: ['FlateDecode'] }, deflateSync(Buffer.alloc(1000, 'ab')).subarray(0, 9))),
+  ],
+  // Would close the clip of the frame, and paint the rest of the page.
+  ['a state closed once too often', 'damaged', contents('q Q Q 0 0 m 9 9 l S')],
+  ['a state left open', 'damaged', contents('q 0 0 m 9 9 l S')],
+  ['a drawing that closes the state of the page', 'damaged', extra(form('Q 0 0 m 9 9 l S'))],
+  [
+    'a pattern that closes the state of the page',
+    'damaged',
+    extra(({ context }) => context.stream('Q 0 0 m 9 9 l S', { PatternType: 1, BBox: [0, 0, 9, 9] })),
+  ],
+  ['a picture among the operators', 'inside', contents('BI /W 1 /H 1 /BPC 8 /CS /G ID 0 EI')],
+  ['a text without an end', 'damaged', contents('(a')],
+  ['nothing but comments and states', 'empty', contents('q % 0 0 m 9 9 l S\n Q')],
+  ['nothing but an end of path', 'empty', contents('0 0 m 9 9 l n')],
+  ...['/X Do', '/X 8 Tf', '/X gs', '/X sh', '/X cs', '/X CS', '/X scn', '/X SCN', '/OC /X BDC'].map(
+    (use): [string, string, (pdf: PDFDocument) => unknown] => [
+      `${use}, and no X`,
+      'damaged',
+      contents(`${use} 0 0 m 9 9 l S`),
+    ],
+  ),
+  [
+    'a drawing that is neither a form nor a picture',
+    'damaged',
+    (pdf) => {
+      extra(({ context }) => context.stream('0 0 m 9 9 l S', { Subtype: 'Fosm' }))(pdf);
+      contents('/X Do')(pdf);
+    },
   ],
 ])('refuses a map with %s', async (_, message, change) => {
   const pdf = await changed(await mapPdf(ONE), change);
-  await expect(withMap(pdf)).rejects.toThrow(new RegExp(`^Map 1: .*${message}`));
+  await expect(withMap(pdf)).rejects.toThrow(new RegExp(`^Map main: .*${message}`));
+});
+test('reads a content as a reader does', async () => {
+  // Texts, comments and names may hold what looks like operators.
+  const content = [
+    '/Span <</MCID 0 /E (Q \\) (Q) Q)>> BDC % Q Q (',
+    '/DeviceRGB cs 1 0 0 scn <51> pop /Device#52GB CS 1 0 0 SCN /P#31 gs',
+    // Cut between two words: the space is not written.
+    'EMC 0 0 m 9 9 l 0 0 1 RG',
+    'S',
+  ];
+  const pdf = await changed(await mapPdf(ONE), (pdf) => {
+    contents(...content)(pdf);
+    resourcesOf(pdf).set(PDFName.of('ExtGState'), pdf.context.obj({ P1: { LW: 2 } }));
+    // Without resources of its own, a form uses those of the page.
+    extra(form('q /P1 gs Q'))(pdf);
+  });
+  const { strokes } = await read(await withMap(pdf));
+  expect(strokes.map(({ color }) => color)).toEqual([BELOW, '#0000ff']);
 });
 test('refuses pages that hold themselves', async () => {
   const pdf = Buffer.from(await changed(await mapPdf(ONE), () => {})).toString('latin1');
   const kids = /(\d+) 0 obj\n<<\n\/Type \/Pages\n\/Kids \[ \d+/;
   expect(pdf).toMatch(kids);
   const looped = pdf.replace(kids, '$1 0 obj\n<<\n/Type /Pages\n/Kids [ $1');
-  await expect(withMap(Buffer.from(looped, 'latin1'))).rejects.toThrow('Map 1: damaged');
+  await expect(withMap(Buffer.from(looped, 'latin1'))).rejects.toThrow('Map main: damaged');
 });
 test('refuses a file cut short at any place, or that is not a PDF', async () => {
   const pdf = await mapPdf({ ...ONE, layers: true });
   const cuts = [0, 5, 0.3, 0.6, 0.9].map((part) => Math.floor(part < 1 ? pdf.length * part : part));
   const files = [...cuts, pdf.length - 8].map((end) => pdf.slice(0, end));
   for (const file of [...files, Buffer.from('<html>%PDF</html>')])
-    await expect(withMap(file)).rejects.toThrow(/^Map 1: .*damaged/);
+    await expect(withMap(file)).rejects.toThrow(/^Map main: .*damaged/);
 });
 test('refuses objects packed to exhaust the memory', async () => {
-  const packed = (stream: Buffer, dict: string) => {
-    const head = `%PDF-1.7\n1 0 obj\n<</Type /ObjStm ${dict} /Filter /FlateDecode /Length ${stream.length}>>\nstream\n`;
+  const file = (stream: Buffer, dict: string) => {
+    const head = `%PDF-1.7\n1 0 obj\n<<${dict} /Filter /FlateDecode /Length ${stream.length}>>\nstream\n`;
     return Buffer.concat([
       Buffer.from(head),
       stream,
       Buffer.from('\nendstream\nendobj\nstartxref\n0\n%%EOF\n'),
     ]);
   };
-  await expect(overlay(await inputOf(packed(BOMB, '/N 1 /First 4')))).rejects.toThrow(/^Map 1: .*too large/);
+  for (const type of ['/Type /ObjStm /N 1 /First 4', '/Type /XRef /Size 1 /W [1 2 1]'])
+    await expect(overlay(await inputOf(file(BOMB, type)))).rejects.toThrow(/^Map main: .*too large/);
   const arrays = Buffer.concat([Buffer.from('5 0 ['), Buffer.alloc(10_000_000, '[]'), Buffer.from(']')]);
-  await expect(overlay(await inputOf(packed(deflateSync(arrays), '/N 1 /First 4')))).rejects.toThrow(
-    /memory/,
-  );
+  await expect(
+    overlay(await inputOf(file(deflateSync(arrays), '/Type /ObjStm /N 1 /First 4'))),
+  ).rejects.toMatchObject({
+    message: expect.stringContaining('memory'),
+    statusCode: 422,
+  });
 });
 test('gives up after its time', async () => {
   // Each digit starts a number that is read to the end again.
   const endless = Buffer.concat([await mapPdf(ONE), Buffer.alloc(5_000_000, '1')]);
+  const started = new Promise<Worker>((resolve) => process.once('worker', resolve));
   const start = performance.now();
   await expect(
     overlay(await inputOf(Buffer.concat([endless, Buffer.from('\n%%EOF')])), 1000),
-  ).rejects.toThrow('too long');
+  ).rejects.toMatchObject({ message: expect.stringContaining('too long'), statusCode: 504 });
   expect(performance.now() - start).toBeLessThan(5000);
+  // Its thread is gone.
+  expect((await started).threadId).toBe(-1);
 });
 test('refuses a file of a size that no map has', async () => {
-  await expect(withMap(new Uint8Array(33 * 1024 * 1024))).rejects.toThrow(/^Map 1: .*too large/);
+  await expect(withMap(new Uint8Array(33 * 1024 * 1024))).rejects.toThrow(/^Map main: .*too large/);
+});
+test('says which map is refused, from its own thread too', async () => {
+  const input = await inputOf(new Uint8Array(9));
+  await expect(overlay(input)).rejects.toMatchObject({ message: 'Map main: damaged', statusCode: 422 });
 });
 test('gives the same result from its own thread, which leaves the input as it was', async () => {
   const input = { ...(await inputOf(await mapPdf(ONE))), above: await sheet(ABOVE) };

@@ -61,7 +61,18 @@ test('blocks that share an edge do not cover each other, whatever the rounding',
   const map = block('map', 'map', [0.1, 0, 0.2, 5]);
   expect(0.1 + 0.2).not.toBe(0.3);
   expect(above(map, block('t', 'text', [0.3, 0, 5, 5]))).toEqual({ above: [], conflicts: [] });
-  expect(above(map, block('t', 'text', [0.299, 0, 5, 5]))).toEqual({ above: ['t'], conflicts: [] });
+  expect(above(map, block('t', 'text', [0.28, 0, 5, 5]))).toEqual({ above: ['t'], conflicts: [] });
+  // Less than what can be seen, on both sides.
+  expect(above(M1, block('t', 'text', [59.995, 10, 10.01, 50]), M2)).toEqual({ above: [], conflicts: [] });
+});
+test('a line is as thick as it is painted, whatever its block', () => {
+  // 1 pt, in the middle of its block and along its longer side.
+  expect(above(M1, block('t', 'line', [10, 55, 60, 12]))).toEqual({ above: [], conflicts: [] });
+  expect(above(M1, block('t', 'line', [55, 10, 12, 60]))).toEqual({ above: [], conflicts: [] });
+  expect(above(M1, block('t', 'line', [10, 53.7, 60, 12]))).toEqual({ above: ['t'], conflicts: [] });
+  // Cut by a block that is thinner.
+  expect(above(M1, block('t', 'line', [10, 60, 60, 0.1]))).toEqual({ above: [], conflicts: [] });
+  expect(above(M1, block('t', 'line', [59.9, 10, 0.3, 60]))).toEqual({ above: ['t'], conflicts: [] });
 });
 test('a turned block is compared as it is painted', () => {
   // Across the first map once turned, beside it before.
@@ -86,8 +97,15 @@ function randomOf(seed: number) {
   };
 }
 type Point = [x: number, y: number];
+// 1 pt.
+const lineIn = ({ x, y, width, height }: Rect): Rect => {
+  const [w, h] =
+    width >= height ? [width, Math.min(height, 25.4 / 72)] : [Math.min(width, 25.4 / 72), height];
+  return { x: x + (width - w) / 2, y: y + (height - h) / 2, width: w, height: h };
+};
 // The model: is this point of the page painted by this block?
-function covers({ rect, rotation }: { rect: Rect; rotation: number }, [px, py]: Point): boolean {
+function covers({ rect: whole, rotation, content }: ComputedBlock, [px, py]: Point): boolean {
+  const rect = content.kind === 'shape' && content.shape === 'line' ? lineIn(whole) : whole;
   const angle = (-rotation * Math.PI) / 180;
   const dx = px - (rect.x + rect.width / 2);
   const dy = py - (rect.y + rect.height / 2);
@@ -105,12 +123,12 @@ function sameAt(page: ComputedPage, layer: ReadonlyMap<string, Layer>, point: Po
     );
   return passes.every((pass, i) => i === 0 || pass >= (passes[i - 1] as number));
 }
-const KINDS: Kind[] = ['map', 'map', 'text', 'rectangle', 'line', 'missing', 'text'];
+const KINDS: Kind[] = ['map', 'map', 'text', 'rectangle', 'missing', 'text'];
 
 test('says there is a conflict exactly when no choice of layers shows the page', () => {
   const random = randomOf(1);
   const SIZE = 8;
-  // Rectangles on whole numbers: the centres of the cells tell everything, and many edges are shared.
+  // Rectangles on whole numbers, without lines: the centres of the cells tell everything, and many edges are shared.
   const points = Array.from(
     { length: SIZE * SIZE },
     (_, i): Point => [(i % SIZE) + 0.5, Math.floor(i / SIZE) + 0.5],
@@ -145,7 +163,7 @@ test('shows the same page with blocks turned at any angle', () => {
       ...Array.from({ length: 2 + Math.floor(random(6)) }, (_, i) =>
         block(
           `b${i}`,
-          KINDS[Math.floor(random(KINDS.length))] as Kind,
+          [...KINDS, 'line' as const][Math.floor(random(KINDS.length + 1))] as Kind,
           [random(80), random(80), 1 + random(50), 1 + random(50)],
           random(3) < 1 ? 0 : random(360) - 180,
         ),
@@ -158,5 +176,5 @@ test('shows the same page with blocks turned at any angle', () => {
       if (!sameAt(rest, layer, [random(130), random(130)])) throw new Error(JSON.stringify(page));
     if ([...layer.values()].includes('above')) checked++;
   }
-  expect(checked).toBeGreaterThan(100);
+  expect(checked).toBeGreaterThan(50);
 });

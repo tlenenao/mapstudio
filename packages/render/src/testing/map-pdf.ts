@@ -23,7 +23,7 @@ export async function mapPdf({
   height,
   layers = false,
   box: [left, bottom] = [0, 0],
-  rotate,
+  rotate = 0,
   crop = false,
   unit = 1,
 }: {
@@ -33,7 +33,7 @@ export async function mapPdf({
   layers?: boolean;
   // Lower left corner of the page, in points.
   box?: [number, number];
-  rotate?: 90;
+  rotate?: 0 | 90 | 180 | 270;
   // A sheet larger than the page, cut by its CropBox.
   crop?: boolean;
   // UserUnit: size of the unit of the page, in points.
@@ -43,18 +43,24 @@ export async function mapPdf({
   const { context } = pdf;
   const scale = MM / unit;
   const seen = [width * scale, height * scale] as const;
-  const [w, h] = rotate ? [seen[1], seen[0]] : seen;
+  const [w, h] = rotate % 180 === 0 ? seen : [seen[1], seen[0]];
   const page = pdf.addPage([w, h]);
   page.setMediaBox(left, bottom, w, h);
   if (crop) {
     page.setMediaBox(left - 40, bottom - 70, w + 90, h + 100);
     page.setCropBox(left, bottom, w, h);
   }
-  if (rotate) page.node.set(PDFName.of('Rotate'), context.obj(rotate));
+  if (rotate !== 0) page.node.set(PDFName.of('Rotate'), context.obj(rotate));
   if (unit !== 1) page.node.set(PDFName.of('UserUnit'), context.obj(unit));
 
   // From the top left corner of the page as it is seen to its own coordinates.
-  const at = (x: number, y: number) => (rotate ? [left + y, bottom + x] : [left + x, bottom + h - y]);
+  const at = (x: number, y: number) =>
+    ({
+      0: [left + x, bottom + h - y],
+      90: [left + y, bottom + x],
+      180: [left + w - x, bottom + y],
+      270: [left + w - y, bottom + h - x],
+    })[rotate];
   const cross = (color: string, xMm: number, yMm: number) => {
     const [x, y, arm] = [...at(xMm * scale, yMm * scale), ARM * scale] as [number, number, number];
     const rgb = [1, 3, 5].map((i) => Number.parseInt(color.slice(i, i + 2), 16) / 255);
