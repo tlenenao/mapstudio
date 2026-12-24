@@ -98,7 +98,16 @@ test('a block between two maps only stops the files where the maps are laid over
     expect(preflight(compositionOf([found]), output)).toEqual({ blocking, warnings: [] });
   }
   // The other files still tell what else is wrong with it.
-  const image: Block = { id: 'one', type: 'image', mode, placement, alt: 'Photo', asset: 'photo' };
+  const image: Block = {
+    id: 'one',
+    type: 'image',
+    mode,
+    placement,
+    alt: 'Photo',
+    asset: 'photo',
+    crop: { x: 0, y: 0, width: 1, height: 1 },
+    tone: 'original',
+  };
   const drawn = [computed('one', { kind: 'shape', shape: 'rectangle', fill: '#eeeeee' })];
   expect(preflight(compositionOf([found], { blocks: [image], drawn }), 'svg').blocking).toEqual([
     problem('not-drawn'),
