@@ -21,6 +21,7 @@ import { Text as TextNode } from '@tiptap/extension-text';
 import { TextAlign } from '@tiptap/extension-text-align';
 import { type Node, DOMParser as SchemaParser, Slice } from '@tiptap/pm/model';
 import { type EditorState, Plugin, TextSelection } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import {
   type CSSProperties,
@@ -47,6 +48,8 @@ const paragraphsOf = (doc: Node): { node: Node; at: number }[] => {
 };
 
 type Tell = (message: string) => void;
+// In characters.
+const MAX_PASTE = 5_000_000;
 const lengthOf = (text: RichText) =>
   text.flatMap(({ runs }) => runs).reduce((sum, run) => sum + run.text.length, 0);
 
@@ -76,14 +79,15 @@ export function cleanPaste(slice: Slice, state: EditorState, tell: Tell): Slice 
   return pasted;
 }
 
-// The security policy refuses the `style` attributes and the <style> elements in the document where ProseMirror reads
+// The security policy refuses the `style` attributes, the <style> and the <base> elements in the document where ProseMirror reads
 // what is pasted, bold and italic with them. Not in the one of the browser's own parser: the attributes take another
 // name there, and the usual rules read them once written again by the CSSOM.
 function inert(html: string): string {
   // Cells without their table would lose their tags.
-  const isPart = /^(\s*<meta [^>]*>)*\s*<(t(r|d|h|head|body|foot)|caption)\b/i.test(html);
+  const [, first = ''] = /<(?!meta\b)([a-z][^\s>]*)/i.exec(html) ?? [];
+  const isPart = /^(t[rdh]|thead|tbody|tfoot|caption)$/i.test(first);
   const { body } = new DOMParser().parseFromString(isPart ? `<table>${html}` : html, 'text/html');
-  for (const element of body.querySelectorAll('style')) element.remove();
+  for (const element of body.querySelectorAll('style, base')) element.remove();
   for (const element of body.querySelectorAll('[style]')) {
     element.setAttribute('data-style', element.getAttribute('style') ?? '');
     element.removeAttribute('style');
@@ -96,13 +100,13 @@ class PastedParser extends SchemaParser {
     for (const element of root.querySelectorAll<HTMLElement>('[data-style]'))
       element.style.cssText = element.dataset.style ?? '';
     // ProseMirror does not know them as blocks: the numbers of two cells would become one, and the spaces between them
-    // paragraphs. A paragraph for each cell.
+    // paragraphs. A paragraph for each cell. One node at a time: too many arguments would throw.
     for (const part of root.querySelectorAll('table, thead, tbody, tfoot, tr'))
-      part.replaceChildren(...part.children);
+      for (const child of [...part.childNodes]) if (child instanceof Text) child.remove();
     for (const cell of root.querySelectorAll<HTMLElement>('td, th, caption')) {
       const block = document.createElement('div');
       block.style.cssText = cell.style.cssText;
-      block.append(...cell.childNodes);
+      while (cell.firstChild) block.append(cell.firstChild);
       if (block.firstChild instanceof Text) block.firstChild.data = block.firstChild.data.trimStart();
       cell.replaceWith(block);
     }
@@ -257,6 +261,22 @@ function refuse(_: unknown, event: DragEvent): boolean {
   return true;
 }
 
+// Instead of the one of ProseMirror, which leaves the paste to the browser when it fails: nothing would be cleaned.
+function pasteInto(view: EditorView, event: ClipboardEvent, tell: Tell): boolean {
+  event.preventDefault();
+  const html = event.clipboardData?.getData('text/html');
+  const content = html || event.clipboardData?.getData('text/plain') || '';
+  if (content.length > MAX_PASTE) tell(texts.textEditor.tooLarge);
+  else
+    try {
+      if (html) view.pasteHTML(html, event);
+      else view.pasteText(content, event);
+    } catch {
+      tell(texts.textEditor.notPasted);
+    }
+  return true;
+}
+
 // Takes the place of the frozen text, in a parent of the same width. `body`: size of the body text, in points.
 export default function TextEditor({
   text,
@@ -274,7 +294,7 @@ export default function TextEditor({
   role: TextRole;
   theme: PageTheme;
   body: number;
-  // False when the definition refuses it: the editor then shows `text` again.
+  // False when the definition refuses it: the editor then shows the last accepted text again.
   onChange: (text: RichText) => boolean;
   // The browser and TipTap keep no history of their own.
   onUndo: () => void;
@@ -297,6 +317,7 @@ export default function TextEditor({
     attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': texts.textEditor.text },
     handleDOMEvents: {
       beforeinput: (_: unknown, event: InputEvent) => latest.current.undoFromMenu(event),
+      paste: (view: EditorView, event: ClipboardEvent) => pasteInto(view, event, latest.current.announce),
       dragover: refuse,
       drop: refuse,
     },
@@ -320,7 +341,8 @@ export default function TextEditor({
       shown.current = spelled;
       if (onChange(next)) return;
       shown.current = before;
-      show(editor, text);
+      // Not `text`: it may be older, when several changes come before the next rendering.
+      show(editor, JSON.parse(before));
       announce(texts.textEditor.refused);
     },
   });

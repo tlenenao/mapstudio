@@ -43,6 +43,8 @@ export const texts = {
     refused: 'La modification n’a pas pu être enregistrée. Le texte précédent est rétabli.',
     cut: 'Le texte collé était trop long : la fin n’a pas été collée.',
     plain: 'Le texte collé avait trop de changements de mise en forme : une partie a été collée sans elle.',
+    tooLarge: 'Le contenu copié est trop volumineux pour être collé.',
+    notPasted: 'Le contenu copié n’a pas pu être collé.',
     limit: 'Limite atteinte : 100 paragraphes, et 200 changements de mise en forme par paragraphe.',
   },
   editor: {
