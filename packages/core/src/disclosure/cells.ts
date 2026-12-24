@@ -1,0 +1,515 @@
+// Every number of a page as a cell, and what the cells have in common as equations.
+import {
+  bucketsOf,
+  type DataResult,
+  type DayRange,
+  type Entity,
+  type Indicator,
+  previousRange,
+  type SimpleMeasure,
+} from '../schema/index.ts';
+
+export type Shown = { result: DataResult; indicator: Indicator; entity: Entity | null };
+
+// Where a cell is written. No `series`: in the points; no `point`: the total.
+export type Place = {
+  block: string;
+  series: number | null;
+  point: number | null;
+  previous: boolean;
+  masked: boolean;
+};
+export type Cell = {
+  // Rows and values are counted, sums are added up. Nothing is computed from the others.
+  kind: 'count' | 'distinct' | 'sum' | 'other';
+  // Undefined: not shown. NaN: shown, divided by a number that readers may find elsewhere.
+  value: number | undefined;
+  // Masked somewhere on the page.
+  hidden: boolean;
+  // Masked in a table of two groupings, which may hide a zero.
+  crossed: boolean;
+  // Where it is written, or something that would help to find it.
+  places: Place[];
+  // Those of a rate or of a mean. `rest`: the rows of the denominator that the numerator leaves out.
+  parts: { top: Cell; below: Cell; rest: Cell | null } | null;
+};
+// The sum of `by` times each cell is 0.
+export type Equation = {
+  terms: readonly { cell: Cell; by: number }[];
+  // The sum of the others.
+  total: Cell | null;
+  // The rate that it comes from.
+  quotient: Cell | null;
+};
+export type Model = { cells: readonly Cell[]; equations: readonly Equation[] };
+
+export const OTHERS = '__others__';
+
+// By field: its value, or all the values but these.
+type Where = ReadonlyMap<string, string | readonly string[]>;
+type Slot = { from: string; range: DayRange | null; where: Where };
+type Line = {
+  slot: Slot;
+  measure: SimpleMeasure;
+  field: string;
+  named: Map<string, Cell>;
+  others: Map<Cell, readonly string[]>;
+  // The names in each block that names every group: the others have nothing.
+  lists: ReadonlySet<string>[];
+};
+// What one point of a grouping keeps of the rows. Null: a period that is not known.
+type Part = { range: DayRange } | { field: string; value: string | readonly string[] } | null;
+
+const EQUAL = /^([A-Za-z_][\w.]*)\s*=\s*(?:'((?:[^']|'')*)'|(-?\d+))$/;
+// ponytail: more conditions than this are read as one, since each of them doubles the totals to look at.
+const MAX_CONDITIONS = 3;
+/** Conditions are only compared as texts, but `field = 'value'` is also the group of this value. */
+function conditionsOf(texts: readonly (string | undefined)[]): Where {
+  const all = texts.flatMap((text) => {
+    if (!text) return [];
+    const parts = /\bor\b|\bbetween\b|\(/i.test(text) ? [text] : text.split(/\s+and\s+/i);
+    // " AND " was in a value.
+    return (parts.some((part) => part.split("'").length % 2 === 0) ? [text] : parts).map((part) =>
+      part.trim(),
+    );
+  });
+  const unique = [...new Set(all)].sort();
+  const kept = unique.length > MAX_CONDITIONS ? [unique.join(' AND ')] : unique;
+  const where = new Map<string, string>();
+  for (const text of kept) {
+    const [, field, word, number] = EQUAL.exec(text) ?? [];
+    if (field && !where.has(field)) where.set(field, word?.replaceAll("''", "'") ?? (number as string));
+    else where.set(text, 'true');
+  }
+  return where;
+}
+
+/** Null: no row can be in both. */
+function restrict(slot: Slot, part: Exclude<Part, null>): Slot | null {
+  if ('range' in part) {
+    if (!slot.range) return slot;
+    const from = [slot.range.from, part.range.from].sort()[1] as string;
+    const to = firstDay(slot.range.to, part.range.to);
+    return from > to ? null : { ...slot, range: { from, to } };
+  }
+  const { field, value } = part;
+  const known = slot.where.get(field);
+  const excludes = (some: string | readonly string[], one: string | readonly string[]) =>
+    typeof some !== 'string' && typeof one === 'string' && some.includes(one);
+  if (known === undefined) return { ...slot, where: new Map(slot.where).set(field, value) };
+  if (typeof known === 'string' && typeof value === 'string') return known === value ? slot : null;
+  if (excludes(known, value) || excludes(value, known)) return null;
+  return typeof known === 'string' ? slot : { ...slot, where: new Map(slot.where).set(field, value) };
+}
+const without = ({ where, ...slot }: Slot, field: string): Slot => {
+  const rest = new Map(where);
+  rest.delete(field);
+  return { ...slot, where: rest };
+};
+
+const isAdditive = ({ kind }: SimpleMeasure) => kind === 'count' || kind === 'sum';
+const measureId = (measure: SimpleMeasure) =>
+  [
+    measure.kind,
+    'field' in measure ? measure.field : '',
+    measure.kind === 'percentile' ? measure.percentile : '',
+  ].join(' ');
+const whereId = ({ from, where }: Slot) =>
+  JSON.stringify([from, [...where].sort(([a], [b]) => (a < b ? -1 : 1))]);
+const rangeId = ({ range }: Slot) => (range ? `${range.from}/${range.to}` : '');
+
+const firstDay = (a: string, b: string) => [a, b].sort()[0] as string;
+const nextDay = (day: string) => Temporal.PlainDate.from(day).add({ days: 1 }).toString();
+const dayBefore = (day: string) => Temporal.PlainDate.from(day).subtract({ days: 1 }).toString();
+
+/** The days compared with those of a result. A period under way is compared up to the day of the question. */
+function comparedRange({ period, compare, provisional, source }: DataResult): DayRange | null {
+  if (!period || compare === 'none') return null;
+  const today = source.queriedAt.slice(0, 10);
+  if (!provisional || today < period.from || today >= period.to) return previousRange(period, compare);
+  if (compare === 'previous-year') return previousRange({ from: period.from, to: today }, compare);
+  // Close enough to tell apart the periods that are over: only the last one is cut.
+  const { from, to } = previousRange(period, compare);
+  const { days } = Temporal.PlainDate.from(period.from).until(today);
+  const reached = Temporal.PlainDate.from(from).add({ days }).toString();
+  return { from, to: firstDay(reached, to) };
+}
+
+/** What is left of 0.142857…: 1 and 7. Null: not a fraction of two counts. */
+export function fractionOf(value: number): [number, number] | null {
+  let [low, high] = [
+    [0, 1],
+    [1, 0],
+  ] as [[number, number], [number, number]];
+  let rest = value;
+  for (let i = 0; i < 40; i++) {
+    const whole = Math.floor(rest + 1e-9);
+    const next: [number, number] = [whole * high[0] + low[0], whole * high[1] + low[1]];
+    if (next[1] > 1e6) return null;
+    [low, high] = [high, next];
+    if (Math.abs(next[0] / next[1] - value) <= 1e-13 * Math.max(1, value)) return next;
+    rest = 1 / (rest - whole);
+  }
+  return null;
+}
+
+/** `blocks` in the order of their identifiers, so that the result does not depend on that of the page. */
+export function modelOf(blocks: readonly (readonly [id: string, Shown])[]): Model {
+  const count: SimpleMeasure = { kind: 'count' };
+  const cells = new Map<string, Cell>();
+  const equations: Equation[] = [];
+  const lines = new Map<string, Line>();
+  // The periods of each population.
+  const spans = new Map<string, { slot: Slot; measure: SimpleMeasure; ranges: Map<string, DayRange> }>();
+
+  // The conditions of each count, and the groups of rows that are counted.
+  const populations = new Map<string, Slot>();
+  const counted: Slot[] = [];
+
+  function newCell(id: string, kind: Cell['kind'], parts: Cell['parts'] = null): Cell {
+    const cell: Cell = { kind, value: undefined, hidden: false, crossed: false, places: [], parts };
+    cells.set(id, cell);
+    return cell;
+  }
+  const cellId = (measure: SimpleMeasure, slot: Slot) =>
+    `${measureId(measure)} ${rangeId(slot)} ${whereId(slot)}`;
+  const kindOf = ({ kind }: SimpleMeasure): Cell['kind'] =>
+    kind === 'count' || kind === 'distinct' || kind === 'sum' ? kind : 'other';
+  function cellAt(measure: SimpleMeasure, slot: Slot): Cell {
+    const id = cellId(measure, slot);
+    const known = cells.get(id);
+    if (known) return known;
+    const cell = newCell(id, kindOf(measure));
+    if (!isAdditive(measure)) return cell;
+    if (measure.kind === 'count') counted.push(slot);
+    if (slot.range) {
+      const name = `${measureId(measure)} ${whereId(slot)}`;
+      const span = spans.get(name) ?? { slot, measure, ranges: new Map() };
+      spans.set(name, span);
+      span.ranges.set(rangeId(slot), slot.range);
+    }
+    for (const [field, value] of slot.where) join(measure, without(slot, field), field, value, cell);
+    return cell;
+  }
+  /** The groups of one field, among the rows of `slot`. */
+  function lineOf(measure: SimpleMeasure, slot: Slot, field: string): Line {
+    const id = JSON.stringify([field, cellId(measure, slot)]);
+    const known = lines.get(id);
+    if (known) return known;
+    const line: Line = { slot, measure, field, named: new Map(), others: new Map(), lists: [] };
+    lines.set(id, line);
+    cellAt(measure, slot);
+    return line;
+  }
+  function join(
+    measure: SimpleMeasure,
+    slot: Slot,
+    field: string,
+    value: string | readonly string[],
+    cell: Cell,
+  ) {
+    const line = lineOf(measure, slot, field);
+    if (typeof value === 'string') line.named.set(value, cell);
+    else line.others.set(cell, value);
+  }
+
+  for (const [block, { result, indicator, entity }] of blocks) {
+    const { measure, date } = indicator;
+    const from = JSON.stringify([indicator.source.layerUrl, date?.field ?? null]);
+    const compared = comparedRange(result);
+    // Divided by a number of the zoning.
+    const isNormalised = result.additivity === 'ratio' && isAdditive(measure as SimpleMeasure);
+    const isHiddenWhole =
+      result.totalMasked === true &&
+      [result.points, ...(result.series ?? []).map(({ points }) => points)].every((points) =>
+        points.every(({ masked }) => masked),
+      );
+
+    // Every point of a grouping, then of the same in the period compared.
+    type Axis = { parts: readonly (readonly [Part, Part])[]; field: string | null; zoned: boolean };
+    function axisOf(by: DataResult['grouping'], keys: readonly string[]): Axis {
+      if (by.kind === 'time') {
+        const [now, before] = [result.period, compared].map((range) =>
+          range ? bucketsOf(range, by.unit) : [],
+        );
+        const parts = keys.map((key): [Part, Part] => {
+          const rank = now?.findIndex((bucket) => bucket.key === key) ?? -1;
+          // Periods are compared by rank.
+          const [range, other] = [now?.[rank], before?.[rank]];
+          return [range ? { range } : null, other ? { range: other } : null];
+        });
+        return { parts, field: null, zoned: false };
+      }
+      if (by.kind === 'none') return { parts: [], field: null, zoned: false };
+      const dimension = indicator.dimensions.find(({ id }) => id === by.dimension);
+      const field = dimension?.field ?? by.dimension;
+      const names = keys.filter((key) => key !== OTHERS).sort();
+      const parts = keys.map((key): [Part, Part] => {
+        const part = { field, value: key === OTHERS ? names : key };
+        return [part, part];
+      });
+      return { parts, field, zoned: dimension?.zoning != null };
+    }
+    for (const simple of measure.kind === 'rate' ? [measure.numerator, measure.denominator] : [measure]) {
+      const all = { from, range: null, where: conditionsOf([indicator.where, simple.where]) };
+      populations.set(whereId(all), all);
+    }
+    const rows = axisOf(
+      result.grouping,
+      result.points.map(({ key }) => key),
+    );
+    const columns =
+      result.split &&
+      axisOf(
+        result.split,
+        (result.series ?? []).map(({ key }) => key),
+      );
+
+    const level = entity?.level;
+    const entityField =
+      level === undefined
+        ? null
+        : Object.hasOwn(indicator.entityFields, level)
+          ? (indicator.entityFields[level] as string)
+          : level;
+
+    function slotOf(simple: SimpleMeasure, previous: boolean, parts: readonly Part[]): Slot | null {
+      const range = previous ? compared : result.period;
+      if (previous && !range) return null;
+      let slot: Slot | null = { from, range, where: conditionsOf([indicator.where, simple.where]) };
+      const all = entity && entityField ? [{ field: entityField, value: entity.code }, ...parts] : parts;
+      for (const part of all) slot = slot && part && restrict(slot, part);
+      return slot;
+    }
+    /** A zone inside a larger one is the same zone alone. */
+    function cellIn(simple: SimpleMeasure, slot: Slot, axes: readonly Axis[]): Cell {
+      const zone = axes.find(
+        ({ zoned, field }) => zoned && typeof slot.where.get(field as string) === 'string',
+      );
+      if (!zone || !entityField || zone.field === entityField || !slot.where.has(entityField))
+        return cellAt(simple, slot);
+      const cell = cellAt(simple, without(slot, entityField));
+      const field = zone.field as string;
+      if (isAdditive(simple))
+        join(simple, without(slot, field), field, slot.where.get(field) as string, cell);
+      return cell;
+    }
+
+    function put(place: Place, value: number | null, parts: readonly Part[], axes: readonly Axis[]): void {
+      const simples = measure.kind === 'rate' ? [measure.numerator, measure.denominator] : [measure];
+      const slots = simples.map((simple) => slotOf(simple, place.previous, parts));
+      const [slot, slotBelow = slot] = slots;
+      if (!slot || !slotBelow) return;
+      const [first, below = count] = simples as [SimpleMeasure, SimpleMeasure?];
+      const main = cellIn(first, slot, axes);
+      // Nothing else is shown of rows whose number is hidden.
+      const needs = new Set([main, cellIn(count, slot, axes)]);
+      let own = main;
+      if (measure.kind === 'rate' || measure.kind === 'mean') {
+        const over = cellIn(below, slotBelow, axes);
+        needs.add(over).add(cellIn(count, slotBelow, axes));
+        const top =
+          measure.kind === 'mean' ? cellIn({ kind: 'sum', field: measure.field }, slot, axes) : main;
+        needs.add(top);
+        const id = `${measure.kind === 'rate' ? `rate ${measure.per}` : 'mean'} ${cellId(first, slot)} / ${cellId(below, slotBelow)}`;
+        own =
+          cells.get(id) ??
+          newCell(id, 'other', { top, below: over, rest: restOf(top, over, slot, slotBelow) });
+        if (own.parts?.rest) needs.add(own.parts.rest);
+        if (measure.kind === 'rate' && !place.masked) addRate(own, value);
+      } else if (isNormalised) {
+        const id = `${result.unit} ${cellId(first, slot)}`;
+        own = cells.get(id) ?? newCell(id, 'other');
+        if (value !== null) main.value ??= Number.NaN;
+      }
+      needs.add(own);
+      for (const cell of needs) cell.places.push(place);
+      if (place.masked) {
+        own.hidden = true;
+        if (place.series !== null) own.crossed = true;
+        return;
+      }
+      // The sum of nothing.
+      const shown = value ?? (own.kind === 'sum' ? 0 : undefined);
+      if (own.value === undefined || Number.isNaN(own.value)) own.value = shown;
+    }
+    /** Null, unless both terms count rows and the numerator only adds conditions. */
+    function restOf(top: Cell, below: Cell, slot: Slot, slotBelow: Slot): Cell | null {
+      const isShare =
+        measure.kind === 'rate' &&
+        top !== below &&
+        [top, below].every(({ kind }) => kind === 'count') &&
+        [...slotBelow.where].every(([field, one]) => isSame(slot.where.get(field), one));
+      if (!isShare) return null;
+      const id = `rest ${cellId(measure.numerator, slot)} / ${cellId(measure.denominator, slotBelow)}`;
+      const known = cells.get(id);
+      if (known) return known;
+      const rest = newCell(id, 'count');
+      const terms = [
+        { cell: below, by: -1 },
+        { cell: top, by: 1 },
+        { cell: rest, by: 1 },
+      ];
+      equations.push({ terms, total: below, quotient: null });
+      return rest;
+    }
+    const rated = new Set<Cell>();
+    function addRate(quotient: Cell, value: number | null): void {
+      if (measure.kind !== 'rate' || !quotient.parts) return;
+      const { top, below } = quotient.parts;
+      const counts = top.kind === 'count' && below.kind === 'count';
+      if (rated.has(quotient) || top === below) return;
+      rated.add(quotient);
+      if (value === null) {
+        // Divided by zero.
+        if (below.kind === 'count')
+          equations.push({ terms: [{ cell: below, by: 1 }], total: null, quotient });
+        return;
+      }
+      const ratio = value / measure.per;
+      const [some, all] = (counts && fractionOf(ratio)) || [ratio, 1];
+      equations.push({
+        // A rate of 0 says nothing of its denominator.
+        terms: [{ cell: top, by: all }, ...(some === 0 ? [] : [{ cell: below, by: -some }])],
+        total: null,
+        quotient,
+      });
+    }
+
+    function putPoints(
+      points: DataResult['points'],
+      series: number | null,
+      by: readonly [Part, Part] | null,
+    ) {
+      const axes = columns && by ? [rows, columns] : [rows];
+      points.forEach((one, point) => {
+        const part = rows.parts[point] as readonly [Part, Part];
+        const at = { block, series, point };
+        const partsOf = (rank: 0 | 1) => (by ? [part[rank], by[rank]] : [part[rank]]);
+        const masked = one.masked === true;
+        put({ ...at, previous: false, masked }, one.value, partsOf(0), axes);
+        if (one.previousMasked || one.previous != null)
+          put(
+            { ...at, previous: true, masked: one.previousMasked === true },
+            one.previous ?? null,
+            partsOf(1),
+            axes,
+          );
+      });
+    }
+    const at = { block, series: null, point: null };
+    put({ ...at, previous: false, masked: result.totalMasked === true }, result.total, [], []);
+    if (result.previousTotalMasked || result.previousTotal != null)
+      put(
+        { ...at, previous: true, masked: result.previousTotalMasked === true },
+        result.previousTotal ?? null,
+        [],
+        [],
+      );
+    putPoints(result.points, null, null);
+    result.series?.forEach(({ points }, series) => {
+      putPoints(points, series, columns?.parts[series] as readonly [Part, Part]);
+    });
+
+    // With neither "others" nor everything hidden, every group is named.
+    if (isHiddenWhole) continue;
+    const terms = (measure.kind === 'rate' ? [measure.numerator, measure.denominator] : [measure]).filter(
+      isAdditive,
+    ) as SimpleMeasure[];
+    const complete = (axis: Axis, inside: readonly Part[], previous: boolean) => {
+      const { field, parts } = axis;
+      if (field === null || parts.some(([part]) => part && 'value' in part && typeof part.value !== 'string'))
+        return;
+      for (const simple of terms) {
+        const slot = slotOf(simple, previous, inside);
+        if (!slot || slot.where.has(field)) continue;
+        // A masked point no longer has the one that it was compared with.
+        for (const [part] of parts) {
+          const named = part && restrict(slot, part);
+          if (named) cellIn(simple, named, [axis]);
+        }
+        lineOf(simple, slot, field).lists.push(
+          new Set(parts.flatMap(([part]) => (part && 'value' in part ? [part.value as string] : []))),
+        );
+      }
+    };
+    for (const [rank, previous] of [false, true].entries()) {
+      if (previous && !compared) continue;
+      complete(rows, [], previous);
+      if (!columns) continue;
+      for (const part of columns.parts) complete(rows, [part[rank] as Part], previous);
+      for (const part of rows.parts) complete(columns, [part[rank] as Part], previous);
+    }
+  }
+
+  // Where there are no repairs there are no failures, and a list of all the repairs has all the failures: they are
+  // cells too, even when no block shows them.
+  const has = (where: Where, part: Where) =>
+    [...part].every(([field, value]) => isSame(where.get(field), value));
+  const parts = [...populations.values()].flatMap((wide) =>
+    [...populations.values()]
+      .filter(
+        ({ from, where }) => from === wide.from && where.size > wide.where.size && has(where, wide.where),
+      )
+      .map(({ where }) => ({ wide, more: [...where].filter(([field]) => !wide.where.has(field)) })),
+  );
+  const within = (slot: Slot): Slot[] =>
+    parts
+      .filter(
+        ({ wide, more }) =>
+          wide.from === slot.from &&
+          has(slot.where, wide.where) &&
+          !more.some(([field]) => slot.where.has(field)),
+      )
+      .map(({ more }) => ({ ...slot, where: new Map([...slot.where, ...more]) }));
+  for (const slot of [...counted]) for (const part of within(slot)) cellAt(count, part);
+  for (const { slot, measure, field, lists } of [...lines.values()])
+    if (lists.length > 0 && measure.kind === 'count')
+      for (const part of within(slot))
+        if (!part.where.has(field)) lineOf(count, part, field).lists.push(...lists);
+
+  // A period is the sum of the shortest ones that the page cuts it into. The most detailed populations first:
+  // each period that they add is one for the totals too.
+  for (let size = Math.max(0, ...[...spans.values()].map(({ slot }) => slot.where.size)); size >= 0; size--)
+    for (const { slot, measure, ranges } of [...spans.values()]) {
+      if (slot.where.size !== size || ranges.size === 1) continue;
+      const all = [...ranges.values()];
+      const starts = [...new Set(all.flatMap(({ from, to }) => [from, nextDay(to)]))].sort();
+      for (const range of all) {
+        const inside = starts.filter((day) => day > range.from && day <= range.to);
+        if (inside.length === 0) continue;
+        const total = cellAt(measure, { ...slot, range });
+        const parts = [range.from, ...inside].map((from, i) => {
+          const to = inside[i] === undefined ? range.to : dayBefore(inside[i]);
+          return { cell: cellAt(measure, { ...slot, range: { from, to } }), by: 1 };
+        });
+        equations.push({ terms: [{ cell: total, by: -1 }, ...parts], total, quotient: null });
+      }
+    }
+
+  for (const { slot, measure, field, named, others } of [...lines.values()])
+    for (const key of [...others.values()].flat())
+      if (!named.has(key))
+        named.set(key, cellAt(measure, { ...slot, where: new Map(slot.where).set(field, key) }));
+  for (const { slot, measure, field, named, others, lists } of [...lines.values()]) {
+    const rest = { ...slot, where: new Map(slot.where).set(field, [...named.keys()].sort()) };
+    const restId = cellId(measure, rest);
+    const outside = lists.length > 0 ? null : (cells.get(restId) ?? newCell(restId, kindOf(measure)));
+    const add = (total: Cell, excluded: readonly string[]) => {
+      const parts = [...named].filter(([key]) => !excluded.includes(key)).map(([, cell]) => cell);
+      if (outside) parts.push(outside);
+      if (parts.includes(total)) return;
+      const terms = [{ cell: total, by: -1 }, ...parts.map((cell) => ({ cell, by: 1 }))];
+      equations.push({ terms, total, quotient: null });
+    };
+    for (const [key, cell] of named)
+      if (lists.some((list) => !list.has(key)))
+        equations.push({ terms: [{ cell, by: 1 }], total: null, quotient: null });
+    add(cellAt(measure, slot), []);
+    for (const [cell, excluded] of others) add(cell, excluded);
+  }
+  return { cells: [...cells.values()], equations };
+}
+
+const isSame = (a: string | readonly string[] | undefined, b: string | readonly string[]) =>
+  a === b || (typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
