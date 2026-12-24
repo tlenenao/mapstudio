@@ -33,12 +33,12 @@ Monorepo pnpm, dossiers `packages/<nom>`, importés sous `@mapstudio/<nom>`.
 - L'éditeur et l'export partagent le même code de rendu.
 - Les données sont lues par le navigateur avec le jeton de la personne. Seule exception : le jeton délégué des travaux longs ([ADR-60](docs/adr/0060-delegated-token-jobs.md)).
 - Aucun jeton dans un journal. Polices et ressources auto-hébergées, aucun CDN.
-- Exclus : Tailwind, CSS-in-JS, Redis, ECharts, Calcite, React Hook Form, Dexie, Arquero ([ADR-31](docs/adr/0031-lightweight-front-end.md)).
+- Exclus : Tailwind, CSS-in-JS, Redis, ECharts, Calcite, React Hook Form, Dexie, Arquero ([ADR-01](docs/adr/0001-standalone-front-end.md), [ADR-28](docs/adr/0028-custom-svg-charts.md), [ADR-29](docs/adr/0029-dedicated-postgresql.md), [ADR-31](docs/adr/0031-lightweight-front-end.md)).
 
 ## Commandes
 
 ```sh
-node scripts/setup-hooks.mjs    # une fois par clone : hooks et gitleaks
+node scripts/setup-hooks.mjs    # une fois par worktree : hooks et gitleaks
 pnpm install --frozen-lockfile
 pnpm lint                       # Biome, frontière de paquets comprise
 pnpm types                      # tsc --noEmit
@@ -59,7 +59,7 @@ Versions exactes, jamais de `^` ni de `~`. Node : `.nvmrc`. Scripts du dépôt e
 - Ne jamais désactiver, ignorer ou assouplir un test pour obtenir le vert.
 - Exception : un spike se fait hors TDD et hors dépôt ; seul son résultat entre, en ADR.
 
-**Fini** = tests, types, lint, budgets et axe-core verts, revue par un autre agent, CI verte sur la branche, puis sur `main` après fusion.
+**Fini** = tests, types, lint, budgets de poids et axe-core verts, revue par un autre agent, CI verte sur la branche, puis sur `main` après fusion. Les budgets de fluidité restent indicatifs tant que la CI est hébergée ([ADR-62](docs/adr/0062-temporary-github-forge.md)).
 
 ## Budgets
 
@@ -97,6 +97,6 @@ Accessibilité WCAG 2.1 AA : tout geste au pointeur a un équivalent clavier.
 ## Machine partagée
 
 - Deux voies au plus, environ 2 cœurs et 4 Go en tout. Jamais deux tâches de même zone ensemble.
-- Suite lourde (navigateur, couverture, build complet) sous le verrou commun : `flock "$HEAVY_LOCK" <commande>`. Variable absente : la demander, ne pas lancer.
+- Suite lourde (navigateur, couverture, build complet) : `$HEAVY_LOCK <commande>`, sans guillemets. La variable contient un préfixe de commande qui prend le verrou commun, puis lance la suite. Variable absente : la demander, ne pas lancer. Ne jamais écrire sa valeur dans le dépôt.
 - PostgreSQL : port 5500, une base `mapstudio_<id>` par tâche. Applications : ports 21000 à 21099, dix par voie.
 - Conteneurs nommés `mapstudio-*`. Ne toucher à aucun autre conteneur, processus ou port.
