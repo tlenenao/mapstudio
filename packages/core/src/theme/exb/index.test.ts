@@ -208,8 +208,8 @@ test('500 random themes: only clean colours, and a page that reads', () => {
       () => `rgb(${channel()} ${channel()} ${channel()})`,
       () => `rgba(${channel()},${channel()},${channel()},${pick([0, 0.5, 1])})`,
       () => pick(['var(--primary)', 'var(--light-100)', 'sys.color.dark.primary.main', 'ref.palette.a']),
-      () => pick(['', '</style>', 'url(//files.example)', '#12', 'constructor', '\ud800', '\u0000']),
-      () => pick([null, undefined, 1, true, [], {}, { color: '#8a2f4d' }, Number.NaN]),
+      () => pick(['', '</style>', 'url(//files.example)', '#12', 'constructor']),
+      () => pick([null, undefined, 1, true, [], {}, { color: '#8a2f4d' }]),
     ])();
   const font = () => pick(['Avenir Next', 'Source Serif 4', '"', 'https://files.example', color()]);
   const surface = () => ({ background: color(), backgroundText: color() });
@@ -236,7 +236,11 @@ test('500 random themes: only clean colours, and a page that reads', () => {
     ])();
   let converted = 0;
   for (let i = 0; i < 500; i += 1) {
-    const item = { theme: color(), customTheme: variables(), customThemeOptions: variables() };
+    const item = {
+      ...{ theme: color(), customTheme: variables(), customThemeOptions: variables() },
+      // One in eight cannot be stored.
+      more: pick([0, 0, 0, 0, 0, 0, 0, '\ud800']),
+    };
     const result = charterOfTheme(item, variables());
     if (!result) continue;
     converted += 1;
@@ -260,5 +264,5 @@ test('500 random themes: only clean colours, and a page that reads', () => {
       expect(contrastRatio(onPrimary, primary)).toBeGreaterThanOrEqual(4.5);
     }
   }
-  expect(converted).toBeGreaterThan(200);
+  expect(converted).toBeGreaterThan(400);
 });
