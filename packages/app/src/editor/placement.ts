@@ -1,0 +1,105 @@
+import {
+  type Block,
+  blocksOfSlot,
+  type Cells,
+  type Definition,
+  FORMATS,
+  GRID_TEMPLATE,
+  type Grid,
+  type Page,
+  type PageLayout,
+  pageOf,
+  type Rect,
+  type SlotId,
+  slotIdSchema,
+} from '@mapstudio/core';
+
+export type Span = { cols: number; rows: number };
+const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+const find = (draft: Definition, id: string) => pageOf(draft).blocks.find((block) => block.id === id);
+
+export const slotCells = (definition: Definition, slot: SlotId): Cells =>
+  GRID_TEMPLATE.slots(definition.parameters.format)[slot];
+
+// `index`: the rank of the block once moved. Only the ranks that change are written.
+function place(draft: Definition, block: Block, slot: SlotId, index: number): void {
+  if (block.placement.mode !== 'grid') return;
+  const present = blocksOfSlot(pageOf(draft), slot);
+  const others = present.filter(({ id }) => id !== block.id);
+  const rank = clamp(index, 0, others.length);
+  if (present[rank]?.id === block.id) return;
+  others.splice(rank, 0, block as (typeof others)[number]);
+  if (block.placement.slot !== slot) block.placement.slot = slot;
+  others.forEach(({ placement }, order) => {
+    if (placement.order !== order) placement.order = order;
+  });
+}
+
+export function moveBlock(draft: Definition, id: string, slot: SlotId, index: number): void {
+  const block = find(draft, id);
+  if (block) place(draft, block, slot, index);
+}
+
+// One rank before or after, then the end or the start of the neighbouring slot.
+export function stepBlock(draft: Definition, id: string, by: 1 | -1): void {
+  const block = find(draft, id);
+  if (block?.placement.mode !== 'grid') return;
+  const { slot } = block.placement;
+  const count = (of: SlotId) => blocksOfSlot(pageOf(draft), of).length;
+  const index = blocksOfSlot(pageOf(draft), slot).findIndex((other) => other.id === id) + by;
+  if (index >= 0 && index < count(slot)) return place(draft, block, slot, index);
+  const next = slotIdSchema.options[slotIdSchema.options.indexOf(slot) + by];
+  if (next) place(draft, block, next, by > 0 ? 0 : count(next));
+}
+
+export function resizeBlock(draft: Definition, id: string, span: Span): void {
+  const block = find(draft, id);
+  if (block?.placement.mode !== 'grid') return;
+  const { cols, rows } = slotCells(draft, block.placement.slot);
+  const next = { cols: clamp(span.cols, 1, cols), rows: clamp(span.rows, 1, rows) };
+  const now = block.placement.span;
+  if (now?.cols !== next.cols || now.rows !== next.rows) block.placement.span = next;
+}
+
+export function moveFreeBlock(draft: Definition, id: string, x: number, y: number): void {
+  const block = find(draft, id);
+  if (block?.placement.mode !== 'free') return;
+  const { rect } = block.placement;
+  const page = FORMATS[draft.parameters.format];
+  // The centre stays on the page: a block can never get lost.
+  const along = (value: number, size: number, length: number) =>
+    Math.round(clamp(value, -size / 2, length - size / 2) * 1000) / 1000;
+  rect.x = along(x, rect.width, page.width);
+  rect.y = along(y, rect.height, page.height);
+}
+
+// A block of the grid is inserted at its own rank.
+export function insertBlock(draft: Definition, block: Block): void {
+  const { blocks } = pageOf(draft);
+  blocks.push(block);
+  const added = blocks.at(-1) as Block;
+  if (added.placement.mode === 'grid') place(draft, added, added.placement.slot, added.placement.order);
+}
+
+export function removeBlocks(draft: Definition, ids: readonly string[]): void {
+  const { blocks } = pageOf(draft);
+  for (let at = blocks.length - 1; at >= 0; at--)
+    if (ids.includes((blocks[at] as Block).id)) blocks.splice(at, 1);
+}
+
+export const spanOf = (grid: Grid, { width, height }: Pick<Rect, 'width' | 'height'>): Span => ({
+  cols: Math.round((width + grid.gutter) / (grid.cellWidth + grid.gutter)),
+  rows: Math.round((height + grid.gutter) / (grid.cellHeight + grid.gutter)),
+});
+
+// The blocks whose size asked for by the author was cut by the layout, which does not tell.
+export function reducedOf(page: Page, layout: PageLayout): { id: string; wanted: Span; obtained: Span }[] {
+  return page.blocks.flatMap(({ id, placement }) => {
+    if (placement.mode !== 'grid' || !placement.span || !Object.hasOwn(layout.rects, id)) return [];
+    const obtained = spanOf(layout.grid, layout.rects[id] as Rect);
+    const { span } = placement;
+    return obtained.cols < span.cols || obtained.rows < span.rows
+      ? [{ id, wanted: { ...span }, obtained }]
+      : [];
+  });
+}
