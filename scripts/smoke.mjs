@@ -56,14 +56,14 @@ async function waitForHealth(code, body, seconds = 60) {
 }
 
 // Runs in the container, prints one word: the result, or the code of the error.
-function probe(service, script) {
+function probe(service, script, timeout = 2000) {
   const result = run(
     service,
     'node',
     '-e',
     `const done = (result) => { console.log(result); process.exit(); };
      const failed = (error) => done(error.code ?? error.name);
-     setTimeout(done, 2000, 'timeout');
+     setTimeout(done, ${timeout}, 'timeout');
      ${script}`,
   );
   console.log(`  ${service}: ${script} -> ${result}`);
@@ -153,8 +153,8 @@ await check('both images run the Node version of the repository', () => {
 
 // Whatever body does, the stack is left running.
 async function whileHalted(halt, service, resume, body) {
-  compose(halt, service);
   try {
+    compose(halt, service);
     await body();
   } finally {
     compose(resume, service);
@@ -206,6 +206,18 @@ await check('a frozen Chromium is reported, then replaced', async () => {
   signalChromium('SIGSTOP');
   await assertDown('render');
   await waitForHealth(200, healthy, 20);
+});
+
+await check('Chromium is killed when only its connection is lost', () => {
+  // A second Chromium, started by the code of the renderer. Closing the client only drops the connection.
+  const script = `import('/app/packages/render/src/chromium.ts')
+    .then(({ launch }) => launch(() => {}))
+    .then(({ server, browser }) => {
+      server.on('close', () => done('killed'));
+      return browser.close();
+    })
+    .catch(failed);`;
+  assert.equal(probe('render', script, 15_000), 'killed');
 });
 
 await check('the service stops cleanly', async () => {

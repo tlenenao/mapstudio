@@ -1,38 +1,14 @@
-import { type Browser, type BrowserServer, chromium } from 'playwright';
 import { buildRender } from './app.ts';
+import { type Chromium, launch } from './chromium.ts';
 
-const LAUNCH_TIMEOUT_MS = 10_000;
 const PRINT_TIMEOUT_MS = 5000;
 const STOP_TIMEOUT_MS = 8000;
 
-type Chromium = { server: BrowserServer; browser: Browser };
-
-// A browser server, because only it has kill(): close() waits 30 s for a hung browser.
-async function launch(): Promise<Chromium> {
-  const server = await chromium.launchServer({
-    host: '127.0.0.1',
-    // Chromium then refuses to start rather than run without its sandbox.
-    chromiumSandbox: true,
-    handleSIGTERM: false,
-    timeout: LAUNCH_TIMEOUT_MS,
-  });
-  try {
-    const browser = await chromium.connect(server.wsEndpoint(), { timeout: LAUNCH_TIMEOUT_MS });
-    browser.on('disconnected', () => {
-      current = undefined;
-      // Only the connection may be lost. Without effect on a Chromium that already exited.
-      void server.kill();
-    });
-    return { server, browser };
-  } catch (error) {
-    await server.kill();
-    throw error;
-  }
-}
-
 let current: Promise<Chromium> | undefined;
 function openChromium(): Promise<Chromium> {
-  current ??= launch().catch((error) => {
+  current ??= launch(() => {
+    current = undefined;
+  }).catch((error) => {
     current = undefined;
     throw error;
   });
