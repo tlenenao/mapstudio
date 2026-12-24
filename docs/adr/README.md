@@ -20,7 +20,7 @@ Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en fra
 | 09 | [Une seule bibliothèque de pictogrammes libre](0009-single-icon-library.md) | acceptée |
 | 10 | [Petites cartes schématiques en SVG](0010-schematic-svg-maps.md) | acceptée |
 | 11 | [Cartes incrustées par superposition PDF](0011-pdf-map-overlay.md) | acceptée, en écart avec la recommandation initiale (SVG par défaut, arbitré par une expérience) ; spike S1 : seuil tenu sur un service 12.1, à confirmer en 11.5 |
-| 12 | [État de l'éditeur avec Zustand et Immer](0012-editor-state.md) | acceptée |
+| 12 | [État de l'éditeur avec Zustand et Immer](0012-editor-state.md) | acceptée ; spike S6 : 60 images/s au glisser en CI, poste type non mesuré |
 | 13 | [Accès à la base avec Kysely](0013-database-access.md) | acceptée |
 | 14 | [Texte riche avec TipTap](0014-rich-text-editor.md) | acceptée |
 | 15 | [Jeton en mémoire et sessionStorage](0015-token-storage.md) | acceptée, précisée par [ADR-69](0069-own-sign-in-module.md) ; spike S5, simulé : connexion fonctionnelle, jeton de rafraîchissement lisible par un script injecté |
@@ -39,7 +39,7 @@ Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en fra
 | 28 | [Moteur graphique SVG sur modules d3](0028-custom-svg-charts.md) | acceptée |
 | 29 | [PostgreSQL dans son propre conteneur](0029-dedicated-postgresql.md) | acceptée |
 | 30 | [Un service Node et un conteneur de rendu](0030-one-service-one-renderer.md) | acceptée, précisée par [ADR-39](0039-tokenless-gateway.md) |
-| 31 | [Front léger et budgets de poids](0031-lightweight-front-end.md) | acceptée |
+| 31 | [Front léger et budgets de poids](0031-lightweight-front-end.md) | acceptée ; spike S6 : 179 Ko sans le SDK pour une page d'essai ; éditeur complet non mesuré |
 | 32 | [Coupures de ligne figées](0032-frozen-line-breaks.md) | acceptée, amendée par [ADR-68](0068-line-breaks-without-browser.md) (calcul sans navigateur ouvert) ; spike S4 : seuil tenu avec un figement étendu |
 | 33 | [Assistant sur un serveur de modèle interne](0033-internal-model-server.md) | remplacée par [ADR-42](0042-pluggable-model-provider.md) |
 | 34 | [Mentions au choix de l'auteur](0034-publication-notices.md) | acceptée, en écart avec la recommandation initiale (mentions et licence imposées) |
@@ -49,7 +49,7 @@ Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en fra
 | 38 | [Versions figées en phase 0](0038-pinned-versions.md) | acceptée, prise par défaut |
 | 39 | [Passerelle sans jeton dans le service](0039-tokenless-gateway.md) | acceptée, prise par défaut ; précise [ADR-30](0030-one-service-one-renderer.md) |
 | 40 | [Administration en un écran à onglets](0040-single-admin-screen.md) | acceptée, prise par défaut |
-| 41 | [Mesure fiable des budgets de fluidité](0041-reliable-performance-budgets.md) | acceptée, prise par défaut ; amendée par [ADR-62](0062-temporary-github-forge.md) tant que la CI est hébergée |
+| 41 | [Mesure fiable des budgets de fluidité](0041-reliable-performance-budgets.md) | acceptée, prise par défaut ; amendée par [ADR-62](0062-temporary-github-forge.md) tant que la CI est hébergée ; spike S6 : critères de mesure précisés |
 | 42 | [Fournisseur de modèle interchangeable, simulé par défaut](0042-pluggable-model-provider.md) | acceptée, remplace [ADR-33](0033-internal-model-server.md) |
 | 43 | [Modèles de document créés par les auteurs](0043-author-document-templates.md) | acceptée |
 | 44 | [Fond, couches, rendu et étiquettes réglables](0044-map-customization.md) | acceptée |
@@ -79,3 +79,4 @@ Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en fra
 | 68 | [Coupures de ligne sans navigateur ouvert](0068-line-breaks-without-browser.md) | acceptée, amende [ADR-32](0032-frozen-line-breaks.md) et [ADR-60](0060-delegated-token-jobs.md) |
 | 69 | [Module de connexion propre à MapStudio](0069-own-sign-in-module.md) | acceptée, précise [ADR-15](0015-token-storage.md) ; essayée en simulation seulement |
 | 70 | [Autorisation propre à chaque travail long](0070-separate-job-authorization.md) | acceptée, amende [ADR-60](0060-delegated-token-jobs.md) ; essayée en simulation seulement |
+| 71 | [Cartes vivantes dans l'éditeur](0071-live-maps-in-editor.md) | acceptée ; spike S6 : glisser tenu en CI, INP de 200 ms non atteint sur la session, poste type non mesuré ; style différé non essayé |
