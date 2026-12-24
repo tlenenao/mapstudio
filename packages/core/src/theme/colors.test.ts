@@ -10,6 +10,11 @@ const hueOf = (hex: string) => {
   ];
   return (Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180) / Math.PI;
 };
+const saturationOf = (hex: string) => {
+  const channels = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255);
+  const [top, bottom] = [Math.max(...channels), Math.min(...channels)];
+  return (top - bottom) / (1 - Math.abs(top + bottom - 1));
+};
 
 test('a colour that is readable already stays as it is', () => {
   expect(readable('#1f5a96', '#ffffff', 4.5)).toBe('#1f5a96');
@@ -24,6 +29,16 @@ test('goes towards black or white, whichever is readable first', () => {
   expect(luminance(readable('#1f5a96', '#101820', 4.5))).toBeGreaterThan(luminance('#1f5a96'));
   // White never reaches 4.5:1 on this grey.
   expect(luminance(readable('#8f8f8f', '#7f7f7f', 4.5))).toBeLessThan(luminance('#7f7f7f'));
+});
+test.each([
+  ['#1f5a96', '#101820'],
+  ['#8a2f4d', '#000000'],
+  ['#c98a5e', '#ffffff'],
+])('%s keeps its hue and its saturation on %s', (color, background) => {
+  const result = readable(color, background, 4.5);
+  expect(result).not.toBe(color);
+  expect(Math.abs(hueOf(result) - hueOf(color))).toBeLessThanOrEqual(2);
+  expect(Math.abs(saturationOf(result) - saturationOf(color))).toBeLessThanOrEqual(0.02);
 });
 test('gives the best there is when no colour reaches the ratio', () => {
   expect(readable('#1f5a96', '#7f7f7f', 7)).toBe('#000000');

@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import {
   contrastRatio,
   DEFAULT_THEME,
+  LIMITS_MESSAGE,
   luminance,
   newDefinition,
   type PageTheme,
@@ -93,6 +94,26 @@ test.each(SKINS)('$id stays readable with any charter', (skin) => {
     expect(contrastRatio(onPrimary, primary)).toBeGreaterThanOrEqual(4.5);
   }
 });
+test.each(SKINS)('$id writes in black, and reads on every part of a chart', ({ id }) => {
+  for (const charter of CHARTERS) {
+    const { colors, series } = themed(id, charter);
+    // The printer moves only pure black to a single ink.
+    expect(colors.text).toBe('#000000');
+    for (const color of series) {
+      const best = Math.max(contrastRatio(colors.background, color), contrastRatio(colors.text, color));
+      expect(best).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+test.each(SKINS)('the lines of $id stay grey when the neutrals are warm', ({ id }) => {
+  const neutrals = ['#fdfaf5', '#faf5ec', '#f5eee4', '#a39b8f', '#5e574d', '#2a2520'];
+  const { background, surface, line } = themed(id, {
+    ...DEFAULT_CHARTER,
+    colors: { ...DEFAULT_CHARTER.colors, neutrals },
+  }).colors;
+  expect(saturation(line)).toBeLessThan(20);
+  for (const paper of [background, surface]) expect(contrastRatio(line, paper)).toBeGreaterThanOrEqual(3);
+});
 test.each(SKINS)('the neutrals and the palettes of $id go in order', ({ id }) => {
   for (const charter of CHARTERS) {
     const { neutrals, palettes } = themed(id, charter);
@@ -123,7 +144,12 @@ test.each(['editorial', 'sober'])('%s has one colour, and neighbours that differ
 test('each skin has its own look', () => {
   expect(themed('editorial')).toMatchObject({
     fonts: { title: 'Source Serif 4', body: 'Source Sans 3' },
-    ...{ titleWeight: 700, panel: 'none', space: 1.4, radius: 0 },
+    ...{ titleWeight: 700, panel: 'none', space: 1.4, radius: 0, strokes: { accent: 0.7 } },
+  });
+  expect(themed('sober')).toMatchObject({
+    fonts: { title: 'Source Sans 3', body: 'Source Sans 3' },
+    ...{ titleWeight: 400, panel: 'surface', space: 1.2, radius: 0, iconStroke: 0.06 },
+    strokes: { hairline: 0.09, line: 0.2, accent: 0.4 },
   });
   expect(themed('institutional')).toMatchObject({
     fonts: { title: 'Source Sans 3' },
@@ -147,5 +173,13 @@ test('refuses a charter or a skin that is not complete', () => {
   expect(refused({ series: ['red'] })).toBe(true);
   expect(refused({ fonts: { title: 'Other', body: 'Source Sans 3' } })).toBe(true);
   expect(refused({ extra: 1 })).toBe(true);
-  expect(skinSchema.safeParse({ ...SKINS[0], base: 'other' }).success).toBe(false);
+  const skin = (changes: object) => skinSchema.safeParse({ ...SKINS[0], ...changes });
+  expect(skin({ base: 'other' }).success).toBe(false);
+  expect(skin({ name: '  Atelier ' }).data?.name).toBe('Atelier');
+  expect(skin({ name: '  ' }).success).toBe(false);
+  // `themeOf` would never look at it.
+  expect(skin({ id: 'default' }).success).toBe(false);
+  let deep: unknown = 1;
+  for (let i = 0; i < 50; i += 1) deep = [deep];
+  expect(skin({ charter: deep }).error?.issues.map(({ message }) => message)).toContain(LIMITS_MESSAGE);
 });
