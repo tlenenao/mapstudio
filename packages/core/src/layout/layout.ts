@@ -8,6 +8,7 @@ import {
   type Rect,
   type SlotId,
   slotIdSchema,
+  type TextRole,
 } from '../schema/index.ts';
 import { type Cells, type Grid, gridOf, rectOf } from './grid.ts';
 import { type Preferred, shapeOfFormat } from './preferred.ts';
@@ -172,13 +173,15 @@ export type PageLayout = {
   // Placed, but their content is taller than their rectangle in the densest layout.
   overflowing: readonly string[];
   unplaced: readonly string[];
-  // More blocks on the page than the template advises for this density. They are placed all the same.
+  // More blocks of content than the template advises for this density. They are placed all the same.
   crowded: boolean;
 };
 // Height in millimetres that the content needs for this width, or 0 when it adapts to any size.
 export type MeasureHeight = (block: Block, width: number, grid: Grid) => number;
 
 const TOLERANCE_MM = 0.05;
+// Every page has them: they do not crowd it.
+const NOT_CONTENT: readonly TextRole[] = ['title', 'subtitle', 'sources'];
 
 function layoutWith(
   page: Page,
@@ -217,7 +220,8 @@ function layoutWith(
       return !(measure(block, width, grid) <= height + TOLERANCE_MM);
     })
     .map((block) => block.id);
-  const crowded = page.blocks.length > template.maxBlocks[density];
+  const content = page.blocks.filter((block) => block.type !== 'text' || !NOT_CONTENT.includes(block.role));
+  const crowded = content.length > template.maxBlocks[density];
   return { density, grid, slots, rects, overflowing, unplaced, crowded };
 }
 

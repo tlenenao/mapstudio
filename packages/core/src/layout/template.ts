@@ -37,7 +37,7 @@ export type Template = {
   stacked: readonly SlotId[];
   // An empty `side`, `hero` or `footer` gives its place to `main` or `side`.
   reclaims: boolean;
-  // Beyond it, `PageLayout.crowded`.
+  // Blocks of content. Beyond it, `PageLayout.crowded`.
   maxBlocks: Readonly<Record<Density, number>>;
   wants: readonly Want[];
 };
