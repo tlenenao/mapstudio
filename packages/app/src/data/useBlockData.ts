@@ -67,15 +67,16 @@ const onVisibility = (changed: () => void) => {
   return () => document.removeEventListener('visibilitychange', changed);
 };
 
+export const todayIn = (timeZone: string): Temporal.PlainDate =>
+  Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO(timeZone).toPlainDate();
+
 /** By identifier of block. The same session for the life of the component. */
 export function useBlockData(session: DataSession, definition: Definition): Results {
   const { settings, data } = session;
   const { period, entity } = definition.parameters;
   const { timeZone } = settings;
   // Read at each render, and on return to the tab: midnight may have passed.
-  const today = useSyncExternalStore(onVisibility, () =>
-    Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO(timeZone).toPlainDate().toString(),
-  );
+  const today = useSyncExternalStore(onVisibility, () => todayIn(timeZone).toString());
   const asked = pageOf(definition).blocks.flatMap(
     (block): { id: string; request: DataRequest; indicator: Indicator | undefined }[] => {
       if (block.type !== 'kpi' && block.type !== 'chart') return [];

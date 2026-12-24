@@ -117,4 +117,6 @@ test('the other messages accept what they describe, and nothing more', () => {
   expect(appConfigSchema.safeParse({ ...config, trustedUrls: [] }).success).toBe(false);
   const settings = { trustedUrls: [], timeZone: 'Etc/UTC', indicators: [] };
   expect(appSettingsSchema.parse(settings)).toEqual(settings);
+  // It would throw at each use, and leave an empty page.
+  expect(appSettingsSchema.safeParse({ ...settings, timeZone: 'Europe/Nowhere' }).success).toBe(false);
 });

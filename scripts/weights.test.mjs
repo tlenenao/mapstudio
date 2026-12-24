@@ -6,13 +6,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-// Text that gzip cannot shrink below the given size, and hardly makes larger.
+// Bytes that nothing can compress.
 const noise = (name, kilobytes) =>
   Buffer.concat(
-    Array.from({ length: (kilobytes * 1000) / 32 }, (_, i) =>
+    Array.from({ length: Math.ceil((kilobytes * 1000) / 32) }, (_, i) =>
       createHash('sha256').update(`${name}${i}`).digest(),
     ),
   );
+
+// A file sent as its Brotli file, of this weight in KB, which its source does not tell. Or its source, with no Brotli file.
+function write(path, name, weight = 1) {
+  if (typeof weight !== 'number') return writeFileSync(path, weight);
+  writeFileSync(path, 'a'.repeat(1000));
+  writeFileSync(`${path}.br`, noise(name, weight));
+}
 
 // The chunks of an application: its weights in KB, and what differs from the usual manifest.
 function weigh(kilobytes, changes = {}, ...args) {
@@ -29,6 +36,8 @@ function weigh(kilobytes, changes = {}, ...args) {
       dynamicImports: ['src/blocks/TextEditor.tsx', 'src/Map.tsx'],
     },
     'src/blocks/TextEditor.tsx': { imports: ['_react.js'] },
+    'src/blocks/BlockPanel.tsx': { imports: ['_react.js'] },
+    'src/data/open.ts': {},
     'src/Map.tsx': {},
     ...changes,
   };
@@ -39,12 +48,11 @@ function weigh(kilobytes, changes = {}, ...args) {
     for (const [module, chunk] of Object.entries(manifest)) {
       if (!chunk) continue;
       chunk.file = `${module.replaceAll('/', '-')}.js`;
-      for (const asset of chunk.assets ?? [])
-        writeFileSync(join(dist, asset), noise(asset, kilobytes[asset] ?? 1));
+      for (const asset of chunk.assets ?? []) write(join(dist, asset), asset, kilobytes[asset]);
     }
     // After the assets: a Worker is both an asset and a module.
     for (const [module, chunk] of Object.entries(manifest)) {
-      if (chunk) writeFileSync(join(dist, chunk.file), noise(module, kilobytes[module] ?? 1));
+      if (chunk) write(join(dist, chunk.file), module, kilobytes[module]);
     }
     writeFileSync(join(dist, '.vite/manifest.json'), JSON.stringify(manifest));
     const script = join(import.meta.dirname, 'weights.mjs');
@@ -61,12 +69,12 @@ test('counts a shared import once, and the text editor although it loads on dema
   const { status, stdout } = weigh({ '_react.js': 60, '_shared.js': 40, 'src/blocks/TextEditor.tsx': 100 });
   assert.equal(status, 0);
   assert.match(stdout, /^library: 102\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 202\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 204\.\d KB of 350$/m);
 });
 test('ignores a dynamic import that is not on the list', () => {
   const { status, stdout } = weigh({ 'src/Map.tsx': 900 });
   assert.equal(status, 0);
-  assert.match(stdout, /^editor: 5\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 7\.\d KB of 350$/m);
 });
 test('counts the script of a Worker, once, with the screens that start it', () => {
   const worker = { assets: ['assets/compute.worker-x.js', 'assets/font.woff2'] };
@@ -79,7 +87,7 @@ test('counts the script of a Worker, once, with the screens that start it', () =
   );
   assert.equal(status, 0);
   assert.match(stdout, /^library: 4\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 105\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 107\.\d KB of 350$/m);
 });
 test('counts a Worker started by a Worker, and what they import', () => {
   const { status, stdout } = weigh(
@@ -94,7 +102,7 @@ test('counts a Worker started by a Worker, and what they import', () => {
   );
   assert.equal(status, 0);
   assert.match(stdout, /^library: 4\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 156\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 158\.\d KB of 350$/m);
 });
 test('fails above a budget, and names the ten largest modules', () => {
   const imports = Array.from({ length: 12 }, (_, i) => `_part${i}.js`);
@@ -126,4 +134,12 @@ test('refuses a module missing from the manifest, unless it is pending', () => {
   const other = weigh({}, { 'src/routes/Library.tsx': undefined }, '--pending', 'src/blocks/TextEditor.tsx');
   assert.equal(other.status, 1);
   assert.match(other.stderr, /src\/routes\/Library\.tsx/);
+});
+test('refuses a Brotli file that is missing, unless it would be larger than its source', () => {
+  const missing = weigh({ 'src/routes/Library.tsx': 'a'.repeat(1000) });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /src-routes-Library\.tsx\.js\.br is missing/);
+  const larger = weigh({ 'src/routes/Library.tsx': noise('library', 50) });
+  assert.equal(larger.status, 0);
+  assert.match(larger.stdout, /^library: 53\.\d KB of 150$/m);
 });

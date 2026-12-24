@@ -1,0 +1,106 @@
+import { type Block, type DataRequest, type Indicator, pageOf } from '@mapstudio/core';
+import { REPAIRS } from '@mapstudio/data/testing';
+import { describe, expect, it } from 'vitest';
+import { createEditorStore } from '../editor/store.ts';
+import { definitionOf, textBlock } from '../editor/testing.ts';
+import { addSources, changeIndicator, dataBlock, hasAutoSources, insertData } from './data-blocks.ts';
+
+const undated: Indicator = { ...REPAIRS, id: 'stock', date: null };
+const plain: Indicator = { ...undated, dimensions: [] };
+const open = (...blocks: Block[]) =>
+  createEditorStore(definitionOf(...blocks), {
+    now: () => '2026-01-15T09:00:00.000Z',
+    newId: () => 'c',
+    author: { kind: 'assistant' },
+    onChange: () => {},
+  });
+type Store = ReturnType<typeof open>;
+const blocksOf = (store: Store) => pageOf(store.getState().history.definition).blocks;
+const insert = (store: Store, id: string, type: 'kpi' | 'chart' = 'kpi') =>
+  store
+    .getState()
+    .change('insérer', (draft) => insertData(draft, dataBlock(type, id, REPAIRS), `sources-${id}`));
+
+describe('inserting data', () => {
+  it('adds the sources with the first block, in one step, and only then', () => {
+    const store = open(textBlock('t', 'footer', 0));
+    insert(store, 'a');
+    expect(blocksOf(store).map(({ id }) => id)).toEqual(['t', 'a', 'sources-a']);
+    expect(blocksOf(store)[2]).toEqual({
+      ...{ id: 'sources-a', type: 'text', role: 'sources', mode: 'auto', alt: null, text: [] },
+      placement: { mode: 'grid', slot: 'footer', order: 1, span: null },
+    });
+    insert(store, 'b');
+    insert(store, 'c', 'chart');
+    expect(blocksOf(store)).toHaveLength(5);
+    for (let i = 0; i < 3; i++) store.getState().undo();
+    expect(blocksOf(store).map(({ id }) => id)).toEqual(['t']);
+  });
+  it('does not bring back sources that the author removed, nor doubles those that are there', () => {
+    const store = open();
+    insert(store, 'a');
+    store.getState().change('supprimer', (draft) => pageOf(draft).blocks.pop());
+    insert(store, 'b');
+    expect(blocksOf(store).map(({ id }) => id)).toEqual(['a', 'b']);
+    const cited = open();
+    cited.getState().change('ajouter', (draft) => addSources(draft, 's'));
+    insert(cited, 'a');
+    expect(blocksOf(cited).map(({ id }) => id)).toEqual(['s', 'a']);
+  });
+  it('knows the sources that write themselves, placed or not', () => {
+    const store = open(textBlock('t', 'footer', 0));
+    const has = () => hasAutoSources(store.getState().history.definition);
+    expect(has()).toBe(false);
+    store.getState().change('ajouter', (draft) => addSources(draft, 's'));
+    expect(has()).toBe(true);
+    // Written by the author, they may cite nothing.
+    store.getState().change('écrire', (draft) => {
+      for (const block of pageOf(draft).blocks) block.mode = 'locked';
+    });
+    expect(has()).toBe(false);
+  });
+  it('goes after the blocks of its slot', () => {
+    const store = open();
+    for (const id of ['a', 'b', 'c']) insert(store, id, 'chart');
+    const orders = blocksOf(store).flatMap(({ id, placement }) =>
+      placement.mode === 'grid' && placement.slot === 'main' ? [[id, placement.order]] : [],
+    );
+    expect(orders).toEqual([
+      ['a', 0],
+      ['b', 1],
+      ['c', 2],
+    ]);
+  });
+  it('groups a chart by what the indicator has', () => {
+    const groupOf = (indicator: Indicator) => dataBlock('chart', 'a', indicator).data.groupBy;
+    expect(groupOf(REPAIRS)).toEqual({ kind: 'dimension', dimension: 'zone', limit: 10 });
+    expect(groupOf({ ...REPAIRS, dimensions: [] })).toEqual({ kind: 'time', unit: 'month' });
+    expect(groupOf(plain)).toEqual({ kind: 'none' });
+    expect(dataBlock('kpi', 'a', REPAIRS).data.groupBy).toEqual({ kind: 'none' });
+  });
+});
+
+describe('another indicator', () => {
+  const base: DataRequest = {
+    indicator: 'other@1',
+    groupBy: { kind: 'dimension', dimension: 'zone', limit: 4 },
+    compare: 'previous-year',
+    period: { kind: 'year', year: 2024 },
+  };
+  const after = (changes: Partial<DataRequest>, indicator: Indicator) => {
+    const data = { ...base, ...changes };
+    changeIndicator(data, indicator);
+    return data;
+  };
+  it('keeps what it can still answer', () => {
+    expect(after({}, REPAIRS)).toEqual({ ...base, indicator: 'repairs@1' });
+  });
+  it('drops what it cannot', () => {
+    expect(after({}, undated)).toMatchObject({ groupBy: base.groupBy, compare: 'none' });
+    expect(after({}, plain).groupBy).toEqual({ kind: 'none' });
+    expect(after({ groupBy: { kind: 'time', unit: 'year' } }, undated).groupBy).toEqual({
+      ...{ kind: 'dimension', dimension: 'zone', limit: 10 },
+    });
+    expect(after({ groupBy: { kind: 'none' } }, REPAIRS).groupBy).toEqual({ kind: 'none' });
+  });
+});

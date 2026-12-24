@@ -39,9 +39,11 @@ const shape = (kind: 'rectangle' | 'line'): ComputedBlock['content'] => ({
   shape: kind,
   fill: '#b4470f',
 });
+// Not the black of a browser: a drawing that lost its colour would look right.
+const theme = { ...DEFAULT_THEME, colors: { ...DEFAULT_THEME.colors, text: '#24356b' } };
 await loadFonts();
 const measureText = createMeasureText();
-const context = { ...contextOf(80, 50), measureText };
+const context = { ...contextOf(80, 50), theme, measureText };
 // As core really draws them: the font, the size and the colour of the labels are on the root.
 const made = {
   bar: renderChart('bar', resultOf(), context),
@@ -113,7 +115,7 @@ const page: ComputedDocument = computedDocumentSchema.parse({
   title: 'Page',
   language: 'fr',
   bleed: 3,
-  theme: DEFAULT_THEME,
+  theme,
   pages: [{ format: 'a4-portrait', blocks }],
   files: [],
   metadata: { author: '', date: '2026-01-15T09:00:00.000Z', revision: 1 },
