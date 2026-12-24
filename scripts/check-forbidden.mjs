@@ -22,19 +22,35 @@ function main() {
     console.error('Forbidden terms list missing: set FORBIDDEN_TERMS or FORBIDDEN_TERMS_FILE.');
     return 2;
   }
-  const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
-  const staged = process.argv.includes('--staged');
-  const files = (staged
-    ? git('diff', '--cached', '--name-only', '--diff-filter=d', '-z')
-    : git('ls-files', '-z')
-  ).split('\0').filter(Boolean);
+  // Git's own messages may contain a path, hence a term: never show them.
+  const git = (...args) =>
+    execFileSync('git', args, { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
+  const list = (...args) => git(...args, '-z').toString().split('\0').filter(Boolean);
+  process.chdir(git('rev-parse', '--show-toplevel').toString().replace(/\n$/, ''));
+  let entries = list('ls-files', '-s').map((entry) => {
+    const tab = entry.indexOf('\t');
+    const [mode, sha] = entry.slice(0, tab).split(' ');
+    return { mode, sha, file: entry.slice(tab + 1) };
+  });
+  if (process.argv.includes('--staged')) {
+    const changed = new Set(list('diff', '--cached', '--name-only', '--no-renames', '--diff-filter=d'));
+    entries = entries.filter(({ file }) => changed.has(file));
+  }
   let failed = false;
-  for (const [i, file] of files.entries()) {
+  for (const [i, { mode, sha, file }] of entries.entries()) {
     const badName = findForbidden(file, terms).length > 0;
     if (badName) console.error(`Forbidden term in the name of file #${i + 1} of the list`);
-    const lines = findForbidden(git('show', `:${file}`), terms);
-    for (const n of lines) console.error(`Forbidden term: ${badName ? `file #${i + 1}` : file}:${n}`);
-    failed ||= badName || lines.length > 0;
+    failed ||= badName;
+    if (mode === '160000') continue; // submodule: no content in this repository
+    try {
+      for (const n of findForbidden(git('cat-file', 'blob', sha).toString(), terms)) {
+        console.error(`Forbidden term: ${badName ? `file #${i + 1}` : file}:${n}`);
+        failed = true;
+      }
+    } catch {
+      console.error(`Cannot read file #${i + 1}`);
+      failed = true;
+    }
   }
   return failed ? 1 : 0;
 }

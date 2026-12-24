@@ -74,3 +74,30 @@ test('--staged handles binary files and symlinks', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /leak:1/);
 });
+// An index entry whose object does not exist: gitlink (160000) or unreadable file (100644).
+function addMissing(cwd, mode, name) {
+  const entry = `${mode},${'1'.repeat(40)},${name}`;
+  assert.equal(spawnSync('git', ['update-index', '--add', '--cacheinfo', entry], { cwd }).status, 0);
+}
+for (const args of [[], ['--staged']]) {
+  test(`checks the name of a gitlink but not its content ${args}`, () => {
+    const cwd = repo({ 'a.txt': 'x' });
+    addMissing(cwd, '160000', 'module');
+    const clean = run(cwd, { FORBIDDEN_TERMS: 'secretville' }, args);
+    assert.equal(clean.status, 0, clean.stderr);
+    addMissing(cwd, '160000', 'secretville');
+    const r = run(cwd, { FORBIDDEN_TERMS: 'secretville' }, args);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /name of file #3/);
+    assert.doesNotMatch(r.stdout + r.stderr, /secretville/);
+  });
+  test(`reports an unreadable file without printing its path ${args}`, () => {
+    const cwd = repo({ 'z.txt': 'secretville' });
+    addMissing(cwd, '100644', 'secretville');
+    const r = run(cwd, { FORBIDDEN_TERMS: 'secretville' }, args);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /^Cannot read file #1$/m);
+    assert.match(r.stderr, /z\.txt:1/);
+    assert.doesNotMatch(r.stdout + r.stderr, /secretville/);
+  });
+}
