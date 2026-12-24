@@ -234,9 +234,13 @@ function place(
     return !obstacles.segments.some(crossed) && (soft || !obstacles.grid.some(crossed));
   };
   // The name whole, on one line or more, never cut.
-  const layouts = (text: string, rows: number) => {
-    const all = [0.2, 0.35, 0.55, 1].flatMap((share) => {
-      const wrapped = wrap(text, share * plot.width, rows, pen.measure);
+  const layouts = (
+    text: string,
+    rows: number,
+    widths = [0.2, 0.35, 0.55, 1].map((share) => share * plot.width),
+  ) => {
+    const all = widths.flatMap((width) => {
+      const wrapped = wrap(text, width, rows, pen.measure);
       return wrapped.join(' ') === text ? [wrapped] : [];
     });
     return all
@@ -281,7 +285,7 @@ function place(
 
   // Beside the plot, at that height; otherwise along the line, on either side of it.
   const besidePlot = (text: string, at: number): Label[] =>
-    layouts(text, 3).flatMap(({ lines, width, height }) => {
+    layouts(text, 3, [pen.width - right - 0.6 * em]).flatMap(({ lines, width, height }) => {
       const clamp = (y: number) => Math.min(Math.max(y, plot.y), bottom - height);
       return [0, -0.5, 0.5, -1, 1].map(
         (shift): Label => ({
