@@ -385,16 +385,8 @@ test('14 reopens after a reload during an outage', async ({ page, service }) => 
   expect(service.find(ID).definition.pages[0]?.blocks).toHaveLength(12);
   service.fate = () => 'served';
   await online(page);
-  // The page that was reloaded could not give its lock back: the service holds it for a tab that is gone.
-  console.log(
-    await page.getByRole('main').locator('..').innerText(),
-    await page.locator('[data-block]').count(),
-  );
-  await page.waitForTimeout(1000);
-  console.log(
-    await page.getByRole('main').locator('..').innerText(),
-    await page.locator('[data-block]').count(),
-  );
+  // The page that was reloaded could not give its lock back: the service holds it for a tab that is gone. Until this
+  // button, the screen shows the version of the service, without a word about the change kept here.
   await button(page, 'Reprendre ici').click();
   await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(11);
   await isSaved(page);
