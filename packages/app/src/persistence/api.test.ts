@@ -1,6 +1,6 @@
-import { DEFAULT_THEME, type Definition, type ExportRequest, newDefinition } from '@mapstudio/core';
+import { DEFAULT_THEME, type Definition, newDefinition } from '@mapstudio/core';
 import { afterEach, expect, test, vi } from 'vitest';
-import { ApiFailure, createApiClient } from './api.ts';
+import { ApiFailure, createApiClient, type FileRequest } from './api.ts';
 import { createFakeService } from './testing/service.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -160,7 +160,7 @@ test('the last calls of a page do not use a token that has ended, or was refused
   expect(auth.freshToken).toHaveBeenCalledTimes(4);
 });
 
-const toExport: ExportRequest = {
+const toExport: FileRequest = {
   output: 'pdf',
   document: {
     ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
