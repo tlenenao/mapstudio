@@ -54,7 +54,7 @@ export function stepBlock(draft: Definition, id: string, by: 1 | -1): void {
   if (block?.placement.mode !== 'grid') return;
   const { slot } = block.placement;
   const count = (of: SlotId) => blocksOfSlot(pageOf(draft), of).length;
-  const index = blocksOfSlot(pageOf(draft), slot).findIndex((other) => other.id === id) + 2 * by;
+  const index = blocksOfSlot(pageOf(draft), slot).findIndex((other) => other.id === id) + by;
   if (index >= 0 && index < count(slot)) {
     place(draft, block, slot, index);
     return;
