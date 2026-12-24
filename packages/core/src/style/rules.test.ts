@@ -14,6 +14,7 @@ import { isRatio, LINES, POINTS, ZONES } from './testing.ts';
 const CONTEXT = { theme: DEFAULT_THEME, freeColors: false, isRatio };
 const COUNT: StyleSpec = { ...neutralSpec('classes'), field: 'repairs' };
 const RATE: StyleSpec = { ...COUNT, field: 'rate' };
+const kindsOf = (...found: Parameters<typeof diagnose>) => diagnose(...found).map(({ kind }) => kind);
 const free = (change: Partial<StyleSpec>) =>
   diagnose({ ...RATE, ...change }, ZONES, { ...CONTEXT, freeColors: true });
 const custom = (...colors: string[]) => ({ palette: { kind: 'custom' as const, colors } });
@@ -58,7 +59,6 @@ test.each<[string, Partial<StyleSpec>, typeof ZONES, boolean]>([
   ['a count in dots', { type: 'dot-density' }, ZONES, false],
   ['a date', { field: 'opened' }, ZONES, false],
   ['points', {}, POINTS, false],
-  ['lines', {}, LINES, false],
 ])('%s: is it a raw count in areas?', (_, change, layer, expected) => {
   const kinds = diagnose({ ...COUNT, ...change }, layer, CONTEXT).map(({ kind }) => kind);
   expect(kinds).toEqual(expected ? ['raw-count'] : []);
@@ -99,6 +99,46 @@ test.each<[string, [string, string][], string | null]>([
   const [finding] = diagnose(COUNT, withFields(...fields), { ...CONTEXT, isRatio: () => null });
   const fix = finding?.fixes.find(({ label }) => label === 'normalise');
   expect(fix?.spec.normalise ?? null).toEqual(expected && { by: 'field', field: expected });
+});
+
+test('people are not divided by people', () => {
+  const layer = withFields(['people', 'Population'], ['nbMenages', 'Ménages'], ['surface', 'Surface']);
+  const read = (fields: typeof layer) =>
+    diagnose({ ...COUNT, field: 'people' }, fields, CONTEXT)[0]?.fixes.map(({ label, spec }) => [
+      label,
+      spec.normalise?.field,
+    ]);
+  expect(read(layer)).toEqual([
+    ['normalise', 'surface'],
+    ['use-sizes', undefined],
+  ]);
+  expect(read(withFields(['people', 'Population'], ['nbMenages', 'Ménages']))).toEqual([
+    ['use-sizes', undefined],
+  ]);
+});
+
+test('a line that is pale on the page is found: its width can say the value', () => {
+  const [finding, ...others] = diagnose(RATE, LINES, CONTEXT);
+  expect(others).toEqual([]);
+  expect(finding?.kind).toBe('weak-outline');
+  expect(finding?.fixes.map(({ label }) => label)).toEqual(['use-sizes']);
+  const context = { ...CONTEXT, freeColors: true };
+  const dark = custom('#767676', '#000000');
+  expect(kindsOf({ ...RATE, classes: 3, ...dark }, LINES, context)).toEqual([]);
+  // The opacity counts.
+  expect(kindsOf({ ...RATE, classes: 3, ...dark, opacity: 0.6 }, LINES, context)).toEqual(['weak-outline']);
+  const pale = { ...neutralSpec('categories'), field: 'name', ...custom('#ffff00', '#000000') };
+  expect(diagnose(pale, LINES, context)[0]?.fixes.map(({ label }) => label)).toEqual(['charter']);
+});
+
+test('colours that differ, but not through the opacity', () => {
+  const colors = { ...custom('#1d558e', '#5f84ab'), classes: 2 };
+  expect(free(colors)).toEqual([]);
+  expect(free({ ...colors, opacity: 0.2 }).map(({ kind }) => kind)).toContain('weak-steps');
+  // Two categories are far enough where nine are not.
+  const spec: StyleSpec = { ...neutralSpec('categories'), field: 'name', opacity: 0.5 };
+  expect(kindsOf(spec, ZONES, { ...CONTEXT, categories: 2 })).toEqual([]);
+  expect(kindsOf(spec, ZONES, CONTEXT)).toEqual(['weak-steps']);
 });
 
 test('a colour out of the theme goes back to it', () => {
@@ -147,8 +187,9 @@ test.each<[string, Partial<StyleSpec>, string[]]>([
   ['almost transparent', { opacity: 0.1 }, []],
   ['half transparent', { opacity: 0.6 }, []],
 ])('an outline: %s', (name, change, fixes) => {
+  // Almost transparent, the classes look the same as well.
   const [finding, ...others] = free(change);
-  expect(others).toEqual([]);
+  expect(others.map(({ kind }) => kind)).toEqual(name.startsWith('almost') ? ['weak-steps'] : []);
   expect(finding?.kind).toBe(name.startsWith('dark') || name.startsWith('half') ? undefined : 'weak-outline');
   expect(finding?.fixes.map(({ label }) => label) ?? []).toEqual(fixes);
 });
@@ -185,7 +226,11 @@ test('a neutral style of a ratio has nothing to say, whatever the theme and the 
             const second = type === 'color-size' ? 'cost' : null;
             const spec = { ...neutralSpec(type), field, second, palette, classes };
             const theme = themeOf(`${id}@1`, SKINS) as PageTheme;
-            expect(diagnose(spec, layer, { ...CONTEXT, theme })).toEqual([]);
+            const kinds = kindsOf(spec, layer, { ...CONTEXT, theme });
+            // The light end of a palette is pale for a line.
+            const pale = layer === LINES && ['classes', 'gradient', 'color-size'].includes(type);
+            if (pale && palette.kind === 'sequential') expect(kinds).toEqual(['weak-outline']);
+            else expect(kinds.filter((kind) => !pale || kind !== 'weak-outline')).toEqual([]);
           }
 });
 

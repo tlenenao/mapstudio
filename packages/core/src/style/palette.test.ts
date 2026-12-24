@@ -3,7 +3,7 @@ import { contrastRatio, DEFAULT_THEME, luminance, type PageTheme, type Palette }
 import { SKINS, themeOf } from '../theme/index.ts';
 import { HARD_CHARTERS } from '../theme/testing/index.ts';
 import { colorsOf } from './index.ts';
-import { classColors, DISTINCT, difference, neutralOf } from './palette.ts';
+import { CATEGORY, categoryColors, classColors, DISTINCT, difference, neutralOf, rgbOf } from './palette.ts';
 
 const skinned = SKINS.map(({ id }) => themeOf(`${id}@1`, SKINS) as PageTheme);
 const THEMES = [DEFAULT_THEME, ...skinned];
@@ -85,7 +85,10 @@ test.each(THEMES.map((theme) => [theme.ref, theme] as const))(
   (_, theme) => {
     const nine = colorsOf({ kind: 'series' }, 9, theme);
     expect(nine[0]).toBe(theme.series[0]);
-    for (const [a, b] of pairs(nine)) expect(difference(a, b), `${a} ${b}`).toBeGreaterThanOrEqual(DISTINCT);
+    for (const [a, b] of pairs(nine)) expect(difference(a, b), `${a} ${b}`).toBeGreaterThanOrEqual(CATEGORY);
+    // Hues, not greys.
+    const greys = nine.filter((color) => Math.max(...rgbOf(color)) - Math.min(...rgbOf(color)) < 20);
+    expect(greys).toEqual([]);
     for (const color of nine) expect(contrastRatio(color, theme.colors.background)).toBeGreaterThanOrEqual(3);
     for (let count = 1; count < 9; count += 1)
       expect(colorsOf({ kind: 'series' }, count, theme)).toEqual(nine.slice(0, count));
@@ -101,6 +104,12 @@ test('colours chosen by hand: spread over the classes, and completed for the cat
   expect(spread).toEqual(['#ffffff', '#c0c0c0', '#808080', '#404040', '#000000']);
   for (const color of ['#ffff00', '#000000', '#ffffff', '#1f5a96'])
     expect(new Set(colorsOf(custom(color), 7, DEFAULT_THEME)).size).toBe(7);
+});
+
+test('categories by hand keep their colours, the greys too, and hues complete them', () => {
+  const colors = categoryColors(custom('#777777', '#222222'), 9, DEFAULT_THEME);
+  expect(colors.slice(0, 2)).toEqual(['#777777', '#222222']);
+  for (const [a, b] of pairs(colors)) expect(difference(a, b)).toBeGreaterThanOrEqual(DISTINCT);
 });
 
 test('the neutral colour is that of no class', () => {

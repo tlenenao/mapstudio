@@ -67,7 +67,7 @@ test('classes keep their limits, and the colours of the theme from light to dark
     { ...CLASSES, classes: 4 },
     { kind: 'classes', limits: [10.02, 19.97, 40.4], min: 1.5, max: 81 },
   );
-  expect(ends(renderer)).toEqual([10, 20, 40, OPEN]);
+  expect(ends(renderer)).toEqual([10.1, 20, 40.4, OPEN]);
   const shades = fills(renderer).map(luminance);
   expect(shades).toEqual(shades.toSorted((a, b) => b - a));
 });
@@ -160,6 +160,16 @@ test('all the values on one side of the centre take one half of the palette', ()
   expect(above.map(luminance)).toEqual(above.map(luminance).toSorted((a, b) => b - a));
 });
 
+test('one value only, on the centre: the same colour in classes and in a gradient, that of the side below', () => {
+  const one: Statistics = { kind: 'classes', limits: [5, 5], min: 5, max: 5 };
+  const classes = draw('classBreaks', around(5), one);
+  expect(ends(classes)).toEqual([OPEN]);
+  const gradient = around(5, { type: 'gradient' });
+  expect(fills(draw('classBreaks', gradient, { kind: 'range', min: 5, max: 5 }))).toEqual(fills(classes));
+  expect(fills(draw('classBreaks', around(6), one))).toEqual(fills(classes));
+  expect(fills(draw('classBreaks', around(4), one))).not.toEqual(fills(classes));
+});
+
 test('nine categories, then the others, by count and by name', () => {
   const nine = draw('uniqueValue', CATEGORIES, { kind: 'values', values: values(9) }, POINTS);
   expect(nine.uniqueValueInfos).toHaveLength(9);
@@ -196,8 +206,22 @@ test('strange categories: the same as text, empty, too long', () => {
   };
   const renderer = draw('uniqueValue', CATEGORIES, statistics);
   expect(renderer.uniqueValueInfos.map(({ value }) => value.length)).toEqual([1, 300]);
-  // One value is not in the list, and it is not missing.
-  expect(renderer.defaultLabel).toBe('Autres');
+  // One value is not in the list, and others are missing.
+  expect(renderer.defaultLabel).toBe('Autres ou non disponible');
+});
+
+test('« no value », as a server writes it, is no category', () => {
+  const missing = ['<Null>', 'null', ' NULL ', ''].map((value) => ({ value, count: 90 }));
+  const read = (all: { value: string; count: number }[]) =>
+    draw('uniqueValue', CATEGORIES, { kind: 'values', values: all });
+  const few = read([...missing, ...values(3)]);
+  expect(few.uniqueValueInfos.map(({ value }) => value)).toEqual(['v0', 'v1', 'v2']);
+  expect(few.defaultLabel).toBe('Autre ou non disponible');
+  expect(read([...missing, ...values(10)]).defaultLabel).toBe('Autres ou non disponible');
+  expect(read(values(10)).defaultLabel).toBe('Autres');
+  expect(read(missing).defaultLabel).toBe('Non disponible');
+  // A word that only holds it is a value.
+  expect(read([{ value: 'nullement', count: 1 }]).uniqueValueInfos).toHaveLength(1);
 });
 
 test('40 % of opacity is in every colour, outline included', () => {
@@ -289,11 +313,11 @@ const sizeOf = (stops: readonly { value: number; size: number }[], value: number
 test('the area of a symbol follows its value, and zero draws nothing', () => {
   const renderer = draw('classBreaks', specOf('size'), RANGE);
   const { stops } = variableOf(renderer, 'sizeInfo') as { stops: { value: number; size: number }[] };
-  // The documentation of the SDK allows six.
-  expect(stops.length).toBeLessThanOrEqual(6);
+  // The SDK keeps eight.
+  expect(stops.length).toBeLessThanOrEqual(8);
   expect(stops[0]).toEqual({ value: 0, size: 0 });
   expect(stops.at(-1)).toEqual({ value: 400, size: 30 });
-  for (let value = 4; value <= 400; value += 1) {
+  for (let value = 0.4; value <= 400; value += 0.1) {
     const exact = 30 * Math.sqrt(value / 400);
     expect(Math.abs(sizeOf(stops, value) / exact - 1)).toBeLessThan(0.045);
   }
