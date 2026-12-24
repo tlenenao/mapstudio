@@ -59,6 +59,7 @@ export const texts = {
     ) => `Bloc ${name} : place insuffisante, ${size(obtained)} au lieu de ${size(wanted)}.`,
     unplaced: (name: string, slot: SlotId) =>
       `Bloc ${name} : aucune place dans l’emplacement ${slots[slot]}, il n’est pas affiché.`,
+    others: (count: number) => `Et ${count} autre${count > 1 ? 's' : ''}.`,
   },
   callback: { title: 'Connexion en cours' },
   notFound: { title: 'Page introuvable', home: 'Revenir à la bibliothèque' },

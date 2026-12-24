@@ -1,0 +1,346 @@
+import {
+  type Block,
+  type ComputedBlock,
+  commit,
+  computedDocumentSchema,
+  createHistory,
+  type DataResult,
+  DEFAULT_THEME,
+  type Definition,
+  type FrozenParagraph,
+  pageOf,
+  type SlotId,
+} from '@mapstudio/core';
+import { describe, expect, it } from 'vitest';
+
+import { moveBlock, removeBlocks } from '../editor/placement.ts';
+import { createEditorStore } from '../editor/store.ts';
+import { definitionOf, freeBlock, textBlock } from '../editor/testing.ts';
+import type { Measurer } from '../text/pending.ts';
+import { type BlockData, type ComposeInput, type Composition, compose, createComposer } from './compose.ts';
+
+// A paragraph is as many millimetres high as it has characters. Nothing is cached: every object is new.
+function fakeMeasurer() {
+  const frozen: string[] = [];
+  const measurer: Measurer = {
+    async freeze({ text, width, body, theme }) {
+      frozen.push(`${text[0]?.runs[0]?.text} ${body}`);
+      await null;
+      let y = 0;
+      return text.map(({ runs }): FrozenParagraph => {
+        const height = runs.reduce((sum, run) => sum + run.text.length, 0);
+        const paragraph: FrozenParagraph = {
+          tag: 'p',
+          style: {
+            family: theme.fonts.body,
+            size: body,
+            lineHeight: 1.4,
+            weight: 400,
+            color: theme.colors.text,
+          },
+          y,
+          height,
+          lines: runs.length > 0 ? [{ runs: [...runs], x: 0, width, baseline: 1, wordSpacing: 0 }] : [],
+          key: 'k',
+        };
+        y += height;
+        return paragraph;
+      });
+    },
+    measureText: (text) => text.length,
+  };
+  return { measurer, frozen };
+}
+
+const result: DataResult = {
+  indicator: 'repairs@1',
+  name: 'Réparations',
+  unit: '',
+  decimals: 0,
+  additivity: 'sum',
+  direction: 'neutral',
+  period: null,
+  grouping: { kind: 'none' },
+  compare: 'none',
+  points: [],
+  total: 240,
+  source: { label: 'Atelier d’exemple', updatedAt: null, queriedAt: '2026-01-15T09:00:00Z' },
+};
+const ready = (changes: Partial<DataResult> = {}): BlockData => ({
+  status: 'ready',
+  result: { ...result, ...changes },
+});
+const request = { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' } as const;
+const shared = { mode: 'locked', alt: 'Réparations : 240' } as const;
+const grid = (slot: SlotId, order: number) => ({ mode: 'grid', slot, order, span: null }) as const;
+const kpi = (id: string, alt: string | null = shared.alt): Block => ({
+  ...shared,
+  id,
+  alt,
+  type: 'kpi',
+  data: request,
+  label: null,
+  placement: grid('hero', 0),
+});
+const donut: Block = {
+  ...shared,
+  id: 'd',
+  type: 'chart',
+  kind: 'donut',
+  data: request,
+  title: null,
+  placement: grid('hero', 1),
+};
+const sources = (text: string): Block => {
+  const block = textBlock('src', 'side', 0, text);
+  return block.type === 'text' ? { ...block, role: 'sources' } : block;
+};
+const inputOf = (definition: Definition, results: Record<string, BlockData> = {}): ComposeInput => ({
+  definition,
+  theme: DEFAULT_THEME,
+  results: new Map(Object.entries(results)),
+  metadata: { author: 'Amber', date: '2026-01-15T09:00:00.000Z', revision: 1 },
+});
+const composed = (definition: Definition, results?: Record<string, BlockData>) =>
+  compose(inputOf(definition, results), fakeMeasurer().measurer, null);
+const blocksOf = ({ document }: Composition) => document.pages[0]?.blocks as ComputedBlock[];
+const kinds = ({ problems }: Composition) => problems.map(({ block, kind, detail }) => [block, kind, detail]);
+
+describe('compose', () => {
+  it('gives a valid document, in the reading order', async () => {
+    const definition = definitionOf(
+      freeBlock('high', 0, 0, 2),
+      freeBlock('low', 50, 0, 1),
+      textBlock('foot', 'footer', 0),
+      textBlock('side', 'side', 0),
+      textBlock('m2', 'main', 5),
+      textBlock('constructor', 'main', 1),
+      kpi('k'),
+      textBlock('title', 'banner', 0),
+    );
+    const composition = await composed(definition, { k: ready() });
+    const document = computedDocumentSchema.parse(composition.document);
+    expect(document.pages[0]?.blocks.map(({ id }) => id)).toEqual([
+      ...['title', 'k', 'constructor', 'm2', 'side', 'foot', 'low', 'high'],
+    ]);
+    expect(document).toMatchObject({ title: 'Sans titre', bleed: 3, metadata: { author: 'Amber' } });
+  });
+  it('freezes the texts at the width of each density tried, and only then', async () => {
+    const { measurer, frozen } = fakeMeasurer();
+    const page = definitionOf(
+      textBlock('a', 'footer', 0, 'x'.repeat(14)),
+      textBlock('b', 'main', 0, 'short'),
+    );
+    // 14 mm: too high for a cell of the footer in every density.
+    const { layout } = await compose(inputOf(page), measurer, null);
+    expect(layout.density).toBe('dense');
+    expect([...new Set(frozen)].map((text) => text.replace('x'.repeat(14), 'a'))).toEqual([
+      ...['a 11', 'short 11', 'a 10', 'short 10', 'a 9', 'short 9'],
+    ]);
+    frozen.length = 0;
+    await compose(inputOf(definitionOf(textBlock('b', 'main', 0, 'short'))), measurer, null);
+    expect(new Set(frozen)).toEqual(new Set(['short 11']));
+  });
+  it('gives each text the lines of the density kept', async () => {
+    const { document } = await composed(definitionOf(textBlock('a', 'footer', 0, 'x'.repeat(14))));
+    expect(document.pages[0]?.blocks[0]?.content).toMatchObject({ paragraphs: [{ style: { size: 9 } }] });
+  });
+
+  describe('keeps the object of a block', () => {
+    const page = definitionOf(
+      textBlock('a', 'main', 0),
+      textBlock('b', 'main', 1),
+      kpi('k'),
+      freeBlock('f', 0, 0),
+    );
+    const results = { k: ready() };
+    it('when another one changes', async () => {
+      const { measurer } = fakeMeasurer();
+      const first = await compose(inputOf(page, results), measurer, null);
+      const changed = structuredClone(page);
+      const [a] = pageOf(changed).blocks;
+      if (a?.type === 'text') a.text = [{ kind: 'body', align: 'left', runs: [{ text: 'Autre' }] }];
+      const second = await compose(inputOf(changed, { k: ready() }), measurer, first);
+      const [before, after] = [blocksOf(first), blocksOf(second)];
+      expect(after.map((block, i) => block === before[i])).toEqual([true, false, true, true]);
+    });
+    it('after a removal and its undo, which create the blocks again', async () => {
+      const { measurer } = fakeMeasurer();
+      const store = createEditorStore(page, {
+        now: () => '2026-01-15T09:00:00.000Z',
+        newId: () => 'c',
+        author: { kind: 'assistant' },
+        onChange: () => {},
+      });
+      const first = await compose(inputOf(page, results), measurer, null);
+      store.getState().change('supprimer', (draft) => removeBlocks(draft, ['a']));
+      store.getState().undo();
+      const { definition } = store.getState().history;
+      expect(pageOf(definition).blocks[1]).not.toBe(pageOf(page).blocks[1]);
+      const second = await compose(inputOf(definition, results), measurer, first);
+      expect(blocksOf(second).every((block, i) => block === blocksOf(first)[i])).toBe(true);
+    });
+    it('but not when it moves', async () => {
+      const { measurer } = fakeMeasurer();
+      const first = await compose(inputOf(page, results), measurer, null);
+      const { history } = commit(
+        createHistory(page),
+        { id: 'c', at: '', author: { kind: 'assistant' }, label: '' },
+        (draft) => moveBlock(draft, 'b', 'side', 0),
+      );
+      const second = await compose(inputOf(history.definition, results), measurer, first);
+      const [before, after] = [first, second].map((one) => blocksOf(one).find(({ id }) => id === 'b'));
+      expect(after).not.toBe(before);
+      expect(after?.rect).not.toEqual(before?.rect);
+    });
+  });
+
+  describe('finds the problems', () => {
+    const cited = sources('Source : Atelier d’exemple');
+    it('none on a page without a fault', async () => {
+      expect(kinds(await composed(definitionOf(kpi('k'), cited), { k: ready() }))).toEqual([]);
+    });
+    it('too-long and unplaced', async () => {
+      const page = definitionOf(
+        textBlock('long', 'side', 0, 'x'.repeat(400)),
+        ...['p', 'q'].map((id, order): Block => {
+          const block = textBlock(id, 'footer', order);
+          return {
+            ...block,
+            placement: { mode: 'grid', slot: 'footer', order, span: { cols: 12, rows: 1 } },
+          };
+        }),
+      );
+      expect(kinds(await composed(page))).toEqual([
+        ['q', 'unplaced', ''],
+        ['long', 'too-long', ''],
+      ]);
+    });
+    it('missing-glyph, in a text and in a drawing', async () => {
+      const page = definitionOf(textBlock('a', 'main', 0, 'Bien ★★ noté ☂'), kpi('k'), cited);
+      expect(kinds(await composed(page, { k: ready() }))).toEqual([['a', 'missing-glyph', '★☂']]);
+    });
+    it('loading, also for a block without any data yet, and error', async () => {
+      const page = definitionOf(kpi('k'), kpi('l'), kpi('constructor'), cited);
+      const results = { k: { status: 'loading' }, l: { status: 'error', message: 'Refusé' } } as const;
+      expect(kinds(await composed(page, results))).toEqual([
+        ['k', 'loading', ''],
+        ['l', 'error', 'Refusé'],
+        ['constructor', 'loading', ''],
+      ]);
+    });
+    it('no-data, which a masked figure is not', async () => {
+      const page = definitionOf(kpi('k'), kpi('l'), donut, cited);
+      const results = {
+        k: ready({ total: null }),
+        l: ready({ total: null, totalMasked: true }),
+        d: ready({ total: null }),
+      };
+      expect(kinds(await composed(page, results))).toEqual([
+        ['k', 'no-data', ''],
+        ['d', 'no-data', ''],
+      ]);
+    });
+    it('chart', async () => {
+      const points = [{ key: 'a', label: 'A', value: 1 }];
+      const results = { d: ready({ additivity: 'ratio', points }) };
+      expect(kinds(await composed(definitionOf(donut, cited), results))).toEqual([
+        ['d', 'chart', 'not-additive'],
+      ]);
+    });
+    it('missing-alt, not for a decorative shape nor a text', async () => {
+      const page = definitionOf(kpi('k', null), freeBlock('f', 0, 0), textBlock('t', 'main', 0), cited);
+      expect(kinds(await composed(page, { k: ready() }))).toEqual([['k', 'missing-alt', '']]);
+    });
+    it('missing-source: no block of sources, or another source in it', async () => {
+      const missing = [['k', 'missing-source', 'Atelier d’exemple']];
+      expect(kinds(await composed(definitionOf(kpi('k')), { k: ready() }))).toEqual(missing);
+      const other = definitionOf(kpi('k'), sources('Source : autre'));
+      expect(kinds(await composed(other, { k: ready() }))).toEqual(missing);
+      // The label is known only once the data are there, but the lack of a block already is.
+      expect(kinds(await composed(definitionOf(kpi('k'))))).toEqual([
+        ['k', 'loading', ''],
+        ['k', 'missing-source', ''],
+      ]);
+    });
+    it('finds a source written with other spaces, apostrophes and line breaks', async () => {
+      const text = "Source : Ate-\nlier\u00a0d'exemple";
+      expect(kinds(await composed(definitionOf(kpi('k'), sources(text)), { k: ready() }))).toEqual([]);
+    });
+  });
+});
+
+describe('createComposer', () => {
+  const titled = (text: string): ComposeInput => {
+    const definition = definitionOf(textBlock('a', 'main', 0, text));
+    return inputOf({ ...definition, title: { mode: 'locked', text } });
+  };
+  // Each composition waits for the test to let it go, at the first use of its text.
+  function held() {
+    const seen = new Set<unknown>();
+    const waiting: PromiseWithResolvers<void>[] = [];
+    const { measurer } = fakeMeasurer();
+    const published: string[] = [];
+    const composer = createComposer(
+      {
+        ...measurer,
+        async freeze(input) {
+          const words = input.text[0]?.runs[0]?.text;
+          if (seen.has(words)) return measurer.freeze(input);
+          seen.add(words);
+          const gate = Promise.withResolvers<void>();
+          waiting.push(gate);
+          await gate.promise;
+          return measurer.freeze(input);
+        },
+      },
+      ({ document }) => published.push(document.title),
+    );
+    const next = async () => {
+      await expect.poll(() => waiting.length).toBeGreaterThan(0);
+      return waiting.shift() as PromiseWithResolvers<void>;
+    };
+    return { composer, published, next, waiting };
+  }
+
+  it('drops the requests passed by a newer one, and publishes in order', async () => {
+    const { composer, published, next, waiting } = held();
+    for (const title of ['1', '2', '3']) composer.request(titled(title));
+    (await next()).resolve();
+    await expect.poll(() => published).toEqual(['1']);
+    (await next()).resolve();
+    expect((await composer.settled()).document.title).toBe('3');
+    expect(published).toEqual(['1', '3']);
+    expect(waiting).toEqual([]);
+  });
+  it('waits for the newest request, even one made meanwhile', async () => {
+    const { composer, next } = held();
+    composer.request(titled('1'));
+    const settled = composer.settled();
+    const first = await next();
+    composer.request(titled('2'));
+    first.resolve();
+    (await next()).resolve();
+    expect((await settled).document.title).toBe('2');
+    // Idle: the last one, at once.
+    expect((await composer.settled()).document.title).toBe('2');
+  });
+  it('answers who waited before the first request', async () => {
+    const { composer, next } = held();
+    const settled = composer.settled();
+    composer.request(titled('1'));
+    (await next()).resolve();
+    expect((await settled).document.title).toBe('1');
+  });
+  it('goes on after a failure, and gives it only to who waits for it', async () => {
+    const { composer, published, next } = held();
+    composer.request(titled('1'));
+    const settled = composer.settled();
+    (await next()).reject(new Error('a font is missing'));
+    await expect(settled).rejects.toThrow('a font is missing');
+    composer.request(titled('2'));
+    (await next()).resolve();
+    expect((await composer.settled()).document.title).toBe('2');
+    expect(published).toEqual(['2']);
+  });
+});

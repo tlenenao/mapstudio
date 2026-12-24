@@ -58,9 +58,9 @@ export function dropTarget(
 // moved enough: with null, the gesture was given up and must leave no trace. Returns how to give up.
 export function track(
   start: PointerEvent,
+  target: Element,
   { frame, end }: { frame: (point: Point) => void; end: (point: Point | null) => void },
 ): () => void {
-  const target = start.currentTarget as Element;
   const { pointerId } = start;
   const listening = new AbortController();
   const { signal } = listening;

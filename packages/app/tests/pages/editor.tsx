@@ -1,0 +1,107 @@
+import { type Block, type Change, newDefinition, type SlotId } from '@mapstudio/core';
+import { Button, Dialog, TextField } from '@mapstudio/ui';
+import { StrictMode, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { EditorScreen } from '../../src/editor/EditorScreen.tsx';
+import { createEditorStore } from '../../src/editor/store.ts';
+import '../../../ui/src/tokens.css';
+import '../../src/fonts.css';
+
+const base = (id: string) => ({ id, mode: 'locked', alt: null }) as const;
+const grid = (slot: SlotId, order: number) => ({ mode: 'grid', slot, order, span: null }) as const;
+const text = (id: string, slot: SlotId, order: number, words: string): Block => ({
+  ...base(id),
+  type: 'text',
+  role: 'body',
+  text: [{ kind: 'body', align: 'left', runs: [{ text: words }] }],
+  placement: grid(slot, order),
+});
+const data = { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' } as const;
+const kpi = (id: string, order: number, label: string): Block => ({
+  ...base(id),
+  alt: `${label} : 240`,
+  type: 'kpi',
+  data,
+  label,
+  placement: grid('hero', order),
+});
+const free = (id: string, x: number, y: number, alt: string | null): Block => ({
+  ...base(id),
+  alt,
+  type: 'shape',
+  shape: 'rectangle',
+  fill: '#b4470f',
+  placement: { mode: 'free', rect: { x, y, width: 30, height: 12 }, rotation: 0, z: 0 },
+});
+const LONG =
+  'Les ateliers ont rendu les objets réparés dans la semaine, sauf ceux qui attendaient une pièce. ';
+
+const blocks: Block[] = [
+  text('title', 'banner', 0, 'Bilan des ateliers'),
+  kpi('visits', 0, 'Visites'),
+  kpi('parts', 1, 'Pièces posées'),
+  kpi('delay', 2, 'Délai moyen'),
+  text('intro', 'main', 0, LONG.repeat(3)),
+  {
+    ...base('repairs'),
+    alt: 'Réparations par zone',
+    type: 'chart',
+    kind: 'bar',
+    data,
+    title: 'Réparations',
+    placement: grid('main', 1),
+  },
+  text('comment', 'main', 2, `Commentaire. ${LONG}`),
+  text('note', 'side', 0, `À noter. ${LONG}`),
+  text('method', 'side', 1, `Méthode. ${LONG}`),
+  text('sources', 'footer', 0, 'Source : atelier'),
+  free('badge', 160, 8, null),
+  free('band', 20, 8, 'Bande'),
+];
+// `?blocks=30`: a heavier page, for the frames.
+for (let i = blocks.length; i < Number(new URLSearchParams(location.search).get('blocks')); i++)
+  blocks.push(text(`more-${i}`, i % 3 === 0 ? 'side' : 'main', i, `Ajout ${i}. ${LONG}`));
+
+const changes: Change[] = [];
+const store = createEditorStore(
+  { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks }] },
+  {
+    now: () => new Date().toISOString(),
+    newId: () => crypto.randomUUID(),
+    author: { kind: 'person', name: '' },
+    onChange: (change) => changes.push(change),
+  },
+);
+Object.assign(window, { editor: { store, changes } });
+const results = new Map();
+const metadata = { author: '', date: new Date().toISOString(), revision: 1 };
+
+function Demo() {
+  const [isOpen, setIsOpen] = useState(false);
+  const [name, setName] = useState('');
+  return (
+    <>
+      <EditorScreen store={store} results={results} metadata={metadata} />
+      <aside>
+        <TextField label="Nom" value={name} onChange={setName} />
+        <Button onPress={() => setIsOpen(true)}>Ouvrir</Button>
+        <Dialog
+          title="Renommer"
+          isOpen={isOpen}
+          onClose={() => setIsOpen(false)}
+          actions={<Button onPress={() => setIsOpen(false)}>Fermer</Button>}
+        >
+          La page reste derrière.
+        </Dialog>
+      </aside>
+    </>
+  );
+}
+
+const root = document.getElementById('root');
+if (!root) throw new Error('No #root element');
+createRoot(root).render(
+  <StrictMode>
+    <Demo />
+  </StrictMode>,
+);

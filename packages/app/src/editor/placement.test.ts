@@ -71,6 +71,15 @@ describe('moveBlock', () => {
     expect(ids(next, 'side')).toEqual(['s', 'a', 't']);
     expect(ids(next, 'main')).toEqual(['b', 'c']);
   });
+  it('closes the gap that it leaves: the path of a block does not show in the page', () => {
+    const direct = run(page, (draft) => moveBlock(draft, 'b', 'side', 0)).next;
+    const stepped = run(page, (draft) => {
+      stepBlock(draft, 'b', 1);
+      stepBlock(draft, 'b', 1);
+    }).next;
+    expect(orders(direct, 'main')).toEqual([0, 1]);
+    expect(stepped).toEqual(direct);
+  });
   it.each([
     ['a rank too high', 99, ['b', 'c', 'a']],
     ['a negative rank', -1, ['a', 'b', 'c']],

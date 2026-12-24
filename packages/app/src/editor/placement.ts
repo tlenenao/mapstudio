@@ -1,7 +1,6 @@
 import {
   type Block,
   blocksOfSlot,
-  type Cells,
   type Definition,
   FORMATS,
   GRID_TEMPLATE,
@@ -18,8 +17,16 @@ export type Span = { cols: number; rows: number };
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 const find = (draft: Definition, id: string) => pageOf(draft).blocks.find((block) => block.id === id);
 
-export const slotCells = (definition: Definition, slot: SlotId): Cells =>
-  GRID_TEMPLATE.slots(definition.parameters.format)[slot];
+// Beyond its slot, a size would change nothing on the page.
+export function clampSpan(definition: Definition, slot: SlotId, { cols, rows }: Span): Span {
+  const area = GRID_TEMPLATE.slots(definition.parameters.format)[slot];
+  return { cols: clamp(cols, 1, area.cols), rows: clamp(rows, 1, area.rows) };
+}
+
+const number = (blocks: ReturnType<typeof blocksOfSlot>) =>
+  blocks.forEach(({ placement }, order) => {
+    if (placement.order !== order) placement.order = order;
+  });
 
 // `index`: the rank of the block once moved. Only the ranks that change are written.
 function place(draft: Definition, block: Block, slot: SlotId, index: number): void {
@@ -29,10 +36,11 @@ function place(draft: Definition, block: Block, slot: SlotId, index: number): vo
   const rank = clamp(index, 0, others.length);
   if (present[rank]?.id === block.id) return;
   others.splice(rank, 0, block as (typeof others)[number]);
-  if (block.placement.slot !== slot) block.placement.slot = slot;
-  others.forEach(({ placement }, order) => {
-    if (placement.order !== order) placement.order = order;
-  });
+  const left = block.placement.slot;
+  if (left !== slot) block.placement.slot = slot;
+  number(others);
+  // Without the gap, the same page is the same definition, whatever the path of the block.
+  if (left !== slot) number(blocksOfSlot(pageOf(draft), left));
 }
 
 export function moveBlock(draft: Definition, id: string, slot: SlotId, index: number): void {
@@ -47,7 +55,10 @@ export function stepBlock(draft: Definition, id: string, by: 1 | -1): void {
   const { slot } = block.placement;
   const count = (of: SlotId) => blocksOfSlot(pageOf(draft), of).length;
   const index = blocksOfSlot(pageOf(draft), slot).findIndex((other) => other.id === id) + by;
-  if (index >= 0 && index < count(slot)) return place(draft, block, slot, index);
+  if (index >= 0 && index < count(slot)) {
+    place(draft, block, slot, index);
+    return;
+  }
   const next = slotIdSchema.options[slotIdSchema.options.indexOf(slot) + by];
   if (next) place(draft, block, next, by > 0 ? 0 : count(next));
 }
@@ -55,8 +66,7 @@ export function stepBlock(draft: Definition, id: string, by: 1 | -1): void {
 export function resizeBlock(draft: Definition, id: string, span: Span): void {
   const block = find(draft, id);
   if (block?.placement.mode !== 'grid') return;
-  const { cols, rows } = slotCells(draft, block.placement.slot);
-  const next = { cols: clamp(span.cols, 1, cols), rows: clamp(span.rows, 1, rows) };
+  const next = clampSpan(draft, block.placement.slot, span);
   const now = block.placement.span;
   if (now?.cols !== next.cols || now.rows !== next.rows) block.placement.span = next;
 }

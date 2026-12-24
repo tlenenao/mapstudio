@@ -1,0 +1,16 @@
+.page {
+  position: relative;
+  overflow: hidden;
+  text-rendering: geometricprecision;
+}
+.trim,
+.block,
+.drawing,
+.fill {
+  position: absolute;
+}
+.drawing svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

@@ -9,7 +9,10 @@ export type ZoomTo = 'fit' | 'actual' | 'in' | 'out';
 export type Command =
   | { kind: 'move'; dx: number; dy: number; far: boolean }
   | { kind: 'resize'; dx: number; dy: number }
-  | { kind: 'delete' | 'deselect' | 'undo' | 'redo' }
+  | { kind: 'delete' }
+  | { kind: 'deselect' }
+  | { kind: 'undo' }
+  | { kind: 'redo' }
   | { kind: 'zoom'; to: ZoomTo };
 
 const ARROWS = new Map([
@@ -71,15 +74,20 @@ export function runCommand(
   if (command.kind === 'deselect') {
     if (id === undefined) return;
     select([]);
-    return announce(says.deselected);
+    announce(says.deselected);
+    return;
   }
-  if (readOnly) return announce(says.readOnly);
+  if (readOnly) {
+    announce(says.readOnly);
+    return;
+  }
   if (command.kind === 'undo' || command.kind === 'redo') {
     const step = command.kind === 'undo' ? history.past.at(-1) : history.future[0];
     if (!step) return;
     if (command.kind === 'undo') undo();
     else redo();
-    return announce(command.kind === 'undo' ? says.undone(step.label) : says.redone(step.label));
+    announce(command.kind === 'undo' ? says.undone(step.label) : says.redone(step.label));
+    return;
   }
   const block = id === undefined ? undefined : blockOf(definition, id);
   if (!block) return;
@@ -91,9 +99,8 @@ export function runCommand(
     change(actions.remove, (draft) => removeBlocks(draft, selection));
     select(next === null ? [] : [next]);
     focus(next);
-    return announce(
-      [says.removed(nameOf(block)), ...(next === null ? [] : [placeOf(current(), next)])].join('. '),
-    );
+    announce([says.removed(nameOf(block)), ...(next === null ? [] : [placeOf(current(), next)])].join('. '));
+    return;
   }
   const { placement } = block;
   const { dx, dy } = command;
@@ -110,7 +117,8 @@ export function runCommand(
         `move-${block.id}`,
       );
     }
-    return announce(placeOf(current(), block.id));
+    announce(placeOf(current(), block.id));
+    return;
   }
   if (placement.mode !== 'grid') return;
   const span =
