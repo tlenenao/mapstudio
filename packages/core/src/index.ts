@@ -5,6 +5,7 @@ export * from './history/index.ts';
 export * from './layout/index.ts';
 export * from './phrases/index.ts';
 export * from './qr/index.ts';
+export * from './quality/index.ts';
 export * from './schema/index.ts';
 export * from './security.ts';
 export * from './svg/index.ts';
