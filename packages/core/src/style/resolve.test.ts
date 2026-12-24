@@ -16,6 +16,8 @@ import { needsOf, neutralSpec, resolve, type Statistics, StyleRefusal } from './
 import { LINES, POINTS, randomOf, ZONES } from './testing.ts';
 
 const THEMES = [DEFAULT_THEME, ...SKINS.map(({ id }) => themeOf(`${id}@1`, SKINS) as PageTheme)];
+// The end of a class that has none.
+const OPEN = Number.MAX_SAFE_INTEGER;
 const CLASSES: StyleSpec = { ...neutralSpec('classes'), field: 'rate' };
 const CATEGORIES: StyleSpec = { ...neutralSpec('categories'), field: 'name' };
 const FIVE: Statistics = { kind: 'classes', limits: [10, 20, 30, 40], min: 1, max: 50 };
@@ -65,7 +67,7 @@ test('classes keep their limits, and the colours of the theme from light to dark
     { ...CLASSES, classes: 4 },
     { kind: 'classes', limits: [10.02, 19.97, 40.4], min: 1.5, max: 81 },
   );
-  expect(ends(renderer)).toEqual([10, 20, 40, 81]);
+  expect(ends(renderer)).toEqual([10, 20, 40, OPEN]);
   const shades = fills(renderer).map(luminance);
   expect(shades).toEqual(shades.toSorted((a, b) => b - a));
 });
@@ -88,43 +90,52 @@ test('all values are missing: no class, one neutral symbol', () => {
 test('limits that say the same make fewer classes, never an empty one', () => {
   const same = draw('classBreaks', CLASSES, { kind: 'classes', limits: [0, 0, 3, 9], min: 0, max: 9 });
   // The first holds the zeros alone.
-  expect(ends(same)).toEqual([0, 3, 9]);
+  expect(ends(same)).toEqual([0, 3, OPEN]);
   const one = draw('classBreaks', CLASSES, { kind: 'classes', limits: [7, 7, 7, 7], min: 7, max: 7 });
-  expect(ends(one)).toEqual([7]);
+  expect(ends(one)).toEqual([OPEN]);
 });
 
 test('limits by hand are never rounded', () => {
   const spec: StyleSpec = { ...CLASSES, method: 'manual', classes: 3, limits: [10.123_456, 20.5] };
-  expect(ends(draw('classBreaks', spec, FIVE))).toEqual([10.123_456, 20.5, 50]);
+  expect(ends(draw('classBreaks', spec, FIVE))).toEqual([10.123_456, 20.5, OPEN]);
   // Out of the values: an empty class, unless two editions must stay comparable.
   const low: Statistics = { kind: 'classes', limits: [], min: 1, max: 15 };
-  expect(ends(draw('classBreaks', spec, low))).toEqual([10.123_456, 15]);
+  expect(ends(draw('classBreaks', spec, low))).toEqual([10.123_456, OPEN]);
   expect(ends(draw('classBreaks', { ...spec, breaks: 'fixed' }, low)).slice(0, 2)).toEqual([
     10.123_456, 20.5,
   ]);
 });
 
-test('fixed classes, and ratios, take the values beyond the ones that were read', () => {
-  const fixed = draw('classBreaks', { ...CLASSES, breaks: 'fixed' }, FIVE);
-  expect([classOf(fixed, -500), classOf(fixed, 5000)]).toEqual([0, 4]);
-  // The server and the browser do not divide with the same precision.
-  const ratio = draw('classBreaks', { ...CLASSES, normalise: { by: 'field', field: 'people' } }, FIVE);
-  expect(classOf(ratio, 50.000_001)).toBe(4);
-  expect(ratio).toMatchObject({ normalizationType: 'esriNormalizeByField', normalizationField: 'people' });
+test('a value beyond those that were read has a class: it is never said to be missing', () => {
+  const normalise = { by: 'field', field: 'people' } as const;
+  for (const change of [{}, { breaks: 'fixed' as const }, { normalise }]) {
+    const renderer = draw('classBreaks', { ...CLASSES, ...change }, FIVE);
+    expect([-500, 0.99, 50.000_001, 5000].map((value) => classOf(renderer, value))).toEqual([0, 0, 4, 4]);
+  }
+  expect(draw('classBreaks', { ...CLASSES, normalise }, FIVE)).toMatchObject({
+    normalizationType: 'esriNormalizeByField',
+    normalizationField: 'people',
+  });
 });
 
 test('a method that ignores the count of classes cannot give more than seven', () => {
   const limits = [10, 20, 30, 40, 50, 60, 70, 80];
   const spec: StyleSpec = { ...CLASSES, method: 'standard-deviation' };
   expect(ends(draw('classBreaks', spec, { kind: 'classes', limits, min: 0, max: 100 }))).toEqual([
-    20, 30, 40, 50, 60, 70, 100,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    OPEN,
   ]);
 });
 
 test('the centre of a diverging palette becomes a limit', () => {
   const statistics: Statistics = { kind: 'classes', limits: [-20, -4, 11, 30], min: -50, max: 50 };
   const renderer = draw('classBreaks', around(0), statistics);
-  expect(ends(renderer)).toEqual([-20, 0, 11, 30, 50]);
+  expect(ends(renderer)).toEqual([-20, 0, 11, 30, OPEN]);
   const levels = fills(renderer).map(luminance);
   // The lightest are on each side of the centre.
   expect(
@@ -135,10 +146,10 @@ test('the centre of a diverging palette becomes a limit', () => {
   ).toEqual([levels[1], levels[2]].sort());
   // Limits by hand all stay.
   const manual = around(0, { method: 'manual', classes: 3, limits: [-7, 8] });
-  expect(ends(draw('classBreaks', manual, statistics))).toEqual([-7, 0, 8, 50]);
+  expect(ends(draw('classBreaks', manual, statistics))).toEqual([-7, 0, 8, OPEN]);
   // One class only, on both sides of the centre.
   const single: Statistics = { ...statistics, limits: [] };
-  expect(ends(draw('classBreaks', around(0), single))).toEqual([0, 50]);
+  expect(ends(draw('classBreaks', around(0), single))).toEqual([0, OPEN]);
 });
 
 test('all the values on one side of the centre take one half of the palette', () => {
