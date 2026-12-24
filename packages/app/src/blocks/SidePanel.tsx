@@ -14,8 +14,7 @@ import { addSources, type DataBlock, dataBlock, hasAutoSources, insertData } fro
 import { InsertMenu } from './InsertMenu.tsx';
 
 /** Failed data, that another try may bring: a deleted indicator would fail the same way. */
-export const mayWork = ({ kind, detail }: BlockProblem) =>
-  kind === 'error' && detail !== texts.data.unknownIndicator;
+export const mayWork = ({ kind, detail }: BlockProblem) => kind === 'error' && detail !== '';
 /** A figure on the page without its source. One that is not there yet has nothing to cite. */
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 

@@ -132,7 +132,6 @@ export function SaveStatus({
   const key = view?.content?.key;
   const lastKey = useRef(key);
   useEffect(() => {
-    if (lastKey.current && lastKey.current !== key) keepFocus(line);
     lastKey.current = key;
   }, [key]);
   // A copy that ends once the person is elsewhere must not bring them back.

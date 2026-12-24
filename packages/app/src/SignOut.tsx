@@ -14,7 +14,7 @@ export function SignOut({ auth }: { auth: Auth }): ReactNode {
     <>
       {/* The last send may take a while. */}
       <span role="status">{isLeaving ? texts.session.leaving : ''}</span>
-      <Button onPress={() => !isLeaving && leave()}>{texts.session.signOut}</Button>
+      <Button onPress={() => leave()}>{texts.session.signOut}</Button>
     </>
   );
 }
