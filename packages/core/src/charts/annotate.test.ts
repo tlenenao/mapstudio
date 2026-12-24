@@ -11,6 +11,7 @@ import {
   svgNodeSchema,
 } from '../schema/index.ts';
 import { SKINS, themeOf } from '../theme/index.ts';
+import { annotate, describeAnnotations } from './annotate.ts';
 import {
   chartProblems,
   describeChart,
@@ -386,4 +387,13 @@ test('a name never covers a part of a band', () => {
       }
     }
   expect(bands).toBeGreaterThan(10);
+});
+
+test('the events of a timeline are left to it, the other annotations are not', () => {
+  const plain = () => null;
+  const opening = event('2020-04', 'Ouverture');
+  expect(annotate('timeline', plain, inputWith(MONTHS, opening))).toBeNull();
+  expect(annotate('timeline', plain, inputWith(MONTHS, opening, line(30)))).not.toBeNull();
+  expect(annotate('line', plain, inputWith(MONTHS, opening))).not.toBeNull();
+  expect(describeAnnotations('timeline', inputWith(MONTHS, opening))).toBe('');
 });
