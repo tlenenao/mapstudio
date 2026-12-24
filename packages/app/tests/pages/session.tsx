@@ -54,7 +54,7 @@ function Data({ session }: { session: Session }) {
       <p data-testid="maps">{seen}</p>
       <p data-testid="renders">{renders}</p>
       <p data-testid="session">{renewed}</p>
-      {[2021, 2022, 2023, 2024].map((year) => (
+      {[2022, 2023, 2024].map((year) => (
         <Button key={year} onPress={() => setDefinition((definition) => during(definition, year))}>
           {year}
         </Button>

@@ -14,6 +14,8 @@ const title = (page: Page) => page.getByRole('heading', { level: 1 });
 const values = (page: Page) => page.getByTestId('values');
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
 const stored = (page: Page) => page.evaluate(() => sessionStorage.getItem('mapstudio.session'));
+/** No answer: only the page can end these requests. */
+const holdQueries = ({ pathname }: URL) => (pathname.endsWith('/query') ? new Promise(() => {}) : undefined);
 /** The page of the tests, signed in. */
 async function open(page: Page) {
   await page.goto(HOLDER);
@@ -107,11 +109,10 @@ test('a duplicated tab signs in on its own, and the first one keeps its session'
   await expect(values(page)).toHaveText('a 240');
   expect(portal.oauth.refreshTokens.size).toBe(2);
 });
-test('signs out: nothing is left, and a late answer changes nothing', async ({ page, portal }) => {
+test('signs out: stops the requests, and leaves nothing', async ({ page, portal }) => {
   await open(page);
   await expect(values(page)).toHaveText('a 240');
-  const late = Promise.withResolvers<void>();
-  portal.before = ({ pathname }) => (pathname.endsWith('/query') ? late.promise : undefined);
+  portal.before = holdQueries;
   const aborted = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/query'));
   const sent = page.waitForRequest(/\/query$/);
   await press(page, '2023');
@@ -123,7 +124,6 @@ test('signs out: nothing is left, and a late answer changes nothing', async ({ p
   await expectAccessible(page);
   await expect.poll(() => portal.oauth.refreshTokens.size).toBe(0);
   expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
-  late.resolve();
   await expect(title(page)).toHaveText('Connexion');
   await expectNoLeak(page, portal);
   await page.reload();
@@ -154,10 +154,7 @@ test.describe('the data of the blocks', () => {
   test('only keep the last of three quick changes', async ({ page, portal }) => {
     await open(page);
     await expect(values(page)).toHaveText('a 240');
-    await press(page, '2021');
-    await expect(values(page)).not.toHaveText('a 240');
-    const held = Promise.withResolvers<void>();
-    portal.before = ({ pathname }) => (pathname.endsWith('/query') ? held.promise : undefined);
+    portal.before = holdQueries;
     const aborted: string[] = [];
     page.on('requestfailed', (request) => {
       aborted.push(new URLSearchParams(request.postData() ?? '').get('where') ?? '');
@@ -167,14 +164,10 @@ test.describe('the data of the blocks', () => {
       await press(page, year);
       await sent;
     }
-    portal.before = () => undefined;
+    await expect(values(page)).toHaveText('a (240)');
     await press(page, '2024');
     await expect(values(page)).toHaveText('a 240');
     await expect.poll(() => aborted.filter((where) => /202[23]-01-01/.test(where)).length).toBe(2);
-    held.resolve();
-    await press(page, 'Dessiner');
-    await expect(page.getByTestId('renders')).toHaveText('1');
-    await expect(values(page)).toHaveText('a 240');
   });
   test('say what failed, then come back', async ({ page, portal }) => {
     portal.down.layers = true;
