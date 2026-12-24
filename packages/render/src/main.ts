@@ -3,6 +3,7 @@ import { buildRender } from './app.ts';
 
 const LAUNCH_TIMEOUT_MS = 10_000;
 const PRINT_TIMEOUT_MS = 5000;
+const STOP_TIMEOUT_MS = 8000;
 
 type Chromium = { server: BrowserServer; browser: Browser };
 
@@ -55,6 +56,8 @@ async function print(): Promise<Uint8Array> {
 
 const app = buildRender({ print }, true);
 process.once('SIGTERM', async () => {
+  // Docker kills the container after 10 s. Closing a hung browser takes up to 30 s; exiting kills it.
+  setTimeout(() => process.exit(1), STOP_TIMEOUT_MS).unref();
   await app.close();
   // A launch that fails has nothing to close.
   const chromium = await current?.catch(() => undefined);

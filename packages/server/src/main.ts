@@ -2,6 +2,7 @@ import pg from 'pg';
 import { buildServer } from './app.ts';
 
 const TIMEOUT_MS = 2000;
+const STOP_TIMEOUT_MS = 8000;
 
 function required(name: string): string {
   const value = process.env[name];
@@ -35,6 +36,8 @@ pool.on('error', (error: Error & { code?: string }) => {
 });
 
 process.once('SIGTERM', async () => {
+  // Docker kills the container after 10 s. The pool waits for PostgreSQL to close idle connections, for ever if it is frozen.
+  setTimeout(() => process.exit(1), STOP_TIMEOUT_MS).unref();
   await app.close();
   await pool.end();
 });
