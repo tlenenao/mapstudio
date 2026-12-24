@@ -21,7 +21,9 @@ function entryOf<K extends CatalogueKind>(
   { id, version, retired, created_at, content }: Row,
   log: FastifyBaseLogger,
 ): CatalogueEntry<CatalogueContent[K]> | null {
-  const result = (catalogueContentSchemas[kind] as z.ZodType<CatalogueContent[K]>).safeParse(content);
+  // TypeScript does not relate a schema chosen by a generic kind to the content of that kind.
+  const schema = catalogueContentSchemas[kind] as unknown as z.ZodType<CatalogueContent[K]>;
+  const result = schema.safeParse(content);
   if (result.success)
     return { kind, id, version, retired, createdAt: created_at.toISOString(), content: result.data };
   log.error({ kind, id, version }, 'unreadable entry of the catalogue');

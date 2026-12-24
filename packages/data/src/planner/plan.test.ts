@@ -502,7 +502,12 @@ describe('refusals', () => {
     [
       'a dimension on an unknown field',
       'unknown-field',
-      [{ ...REPAIRS, dimensions: [{ id: 'zone', name: 'Zone', field: 'missing' }] }, byZone, layer, scope],
+      [
+        { ...REPAIRS, dimensions: [{ id: 'zone', name: 'Zone', field: 'missing', zoning: null }] },
+        byZone,
+        layer,
+        scope,
+      ],
     ],
     [
       'a label in an unknown field',
@@ -510,7 +515,7 @@ describe('refusals', () => {
       [
         {
           ...REPAIRS,
-          dimensions: [{ id: 'zone', name: 'Zone', field: 'zone_code', labelField: 'missing' }],
+          dimensions: [{ id: 'zone', name: 'Zone', field: 'zone_code', labelField: 'missing', zoning: null }],
         },
         byZone,
         layer,

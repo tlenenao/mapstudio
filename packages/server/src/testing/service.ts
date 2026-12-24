@@ -13,7 +13,7 @@ const zoning = (id: string, parent: string | null) => ({
   source: { layerUrl: `https://server.example:6443/arcgis/rest/services/${id}/MapServer/0`, label: id },
   codeField: 'code',
   nameField: 'name',
-  parent: parent && { zoning: parent, field: `${parent}_code` },
+  parent: parent === null ? null : { zoning: parent, field: `${parent}_code` },
   denominators: [],
   hasShapes: true,
 });

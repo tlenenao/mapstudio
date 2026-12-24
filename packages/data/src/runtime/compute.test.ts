@@ -318,7 +318,7 @@ describe('reading of the answers', () => {
   });
   test('a field named like a statistic cannot be told from it', () => {
     const named = { ...layer, fields: new Map(layer.fields).set('N', 'esriFieldTypeInteger') };
-    const dimensions = [{ id: 'zone', name: 'Zone', field: 'N' }];
+    const dimensions = [{ id: 'zone', name: 'Zone', field: 'N', zoning: null }];
     const tables = [[{ N: 7, n: 7 }]];
     expect(errorOf(() => resultOf({ ...REPAIRS, dimensions }, byZone(4), { layer: named, tables }))).toBe(
       'unexpected',

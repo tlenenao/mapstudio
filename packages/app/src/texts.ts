@@ -225,6 +225,8 @@ export const texts = {
     failures: {
       invalid: 'MapStudio a refusé cette page. Rechargez l’application ou retirez des blocs, puis réessayez.',
       unauthenticated: 'Votre session a expiré. Reconnectez-vous, puis exportez de nouveau.',
+      forbidden:
+        'Vous n’avez pas le droit de faire cet export. Demandez-le à la personne qui gère MapStudio.',
       'not-found': 'Cette infographie n’existe plus. Revenez à la bibliothèque.',
       conflict: 'Cette infographie a été modifiée ailleurs. Rechargez l’application, puis réessayez.',
       locked: 'Cette infographie est ouverte ailleurs. Reprenez-la ici, puis réessayez.',
