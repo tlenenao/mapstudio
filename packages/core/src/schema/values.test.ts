@@ -7,6 +7,7 @@ import {
   DEFAULT_THEME,
   FORMATS,
   type Period,
+  pageThemeSchema,
   previousRange,
   resolvePeriod,
   startIn,
@@ -36,6 +37,22 @@ test('the default theme is readable on white and on its surface', () => {
   }
   expect(contrastRatio(colors.onPrimary, colors.primary)).toBeGreaterThanOrEqual(4.5);
   expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21, 6);
+});
+test('a theme gives every token, within its limits', () => {
+  expect(pageThemeSchema.parse(DEFAULT_THEME)).toEqual(DEFAULT_THEME);
+  const refused = (changes: object) => !pageThemeSchema.safeParse({ ...DEFAULT_THEME, ...changes }).success;
+  const tokens = ['neutrals', 'palettes', 'strokes', 'radius', 'space', 'panel', 'titleWeight', 'iconStroke'];
+  for (const token of tokens) expect(refused({ [token]: undefined }), token).toBe(true);
+  const { palettes, strokes } = DEFAULT_THEME;
+  expect(refused({ neutrals: DEFAULT_THEME.neutrals.slice(1) })).toBe(true);
+  expect(refused({ palettes: { ...palettes, sequential: palettes.diverging } })).toBe(true);
+  expect(refused({ palettes: { ...palettes, diverging: palettes.sequential } })).toBe(true);
+  expect(refused({ strokes: { ...strokes, hairline: 0 } })).toBe(true);
+  for (const space of [0.9, 1.6]) expect(refused({ space })).toBe(true);
+  expect(refused({ radius: -1 })).toBe(true);
+  expect(refused({ panel: 'glass' })).toBe(true);
+  expect(refused({ titleWeight: 500 })).toBe(true);
+  expect(refused({ iconStroke: 0 })).toBe(true);
 });
 test.each<[Period, string, string, string]>([
   [{ kind: 'last-complete', unit: 'year' }, '2026-05-14', '2025-01-01', '2025-12-31'],
