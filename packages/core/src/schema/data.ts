@@ -1,5 +1,5 @@
-import { z } from 'zod';
 import { idSchema, isoDateSchema, refSchema } from './common.ts';
+import { z } from './zod.ts';
 
 export const timeUnitSchema = z.enum(['year', 'quarter', 'month']);
 export type TimeUnit = z.infer<typeof timeUnitSchema>;

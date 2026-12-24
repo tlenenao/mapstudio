@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from './zod.ts';
 
 export const textRunSchema = z.strictObject({
   text: z.string().min(1).max(5000),

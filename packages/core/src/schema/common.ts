@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from './zod.ts';
 
 const MAX_DEPTH = 40;
 // A table of 500 rows and 20 columns alone holds 10,500 values.

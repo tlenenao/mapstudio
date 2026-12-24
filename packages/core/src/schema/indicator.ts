@@ -1,5 +1,5 @@
-import { z } from 'zod';
 import { idSchema } from './common.ts';
+import { z } from './zod.ts';
 
 const fieldSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_.]{0,127}$/);
 // Written by the person in charge of the data, never by an author or an assistant.

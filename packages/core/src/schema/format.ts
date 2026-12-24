@@ -1,5 +1,5 @@
-import { z } from 'zod';
 import { convert } from './units.ts';
+import { z } from './zod.ts';
 
 export const formatIdSchema = z.enum([
   'a4-portrait',

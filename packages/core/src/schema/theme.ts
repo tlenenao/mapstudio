@@ -1,5 +1,5 @@
-import { z } from 'zod';
 import { hexColorSchema, refSchema } from './common.ts';
+import { z } from './zod.ts';
 
 export const fontFamilySchema = z.enum(['Source Sans 3', 'Source Serif 4']);
 export type FontFamily = z.infer<typeof fontFamilySchema>;
