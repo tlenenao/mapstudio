@@ -125,6 +125,10 @@ test('says what is wrong with an address', () => {
   expect(() => loadConfig({ ...env, PORTAL_URL: 'https://[::1]' })).toThrow(
     'PORTAL_URL: must start with http:// or https:// in lower case, then a host name or an IPv4 address (no IPv6), without credentials, query or fragment',
   );
+  for (const name of ['ADMIN_GROUP_ID', 'DATA_GROUP_ID'])
+    expect(() => loadConfig({ ...env, [name]: 'Data managers' })).toThrow(
+      `${name}: must be the identifier of a group, not its name or its address`,
+    );
   const indicators = fileOf('place.json', JSON.stringify([indicator, { ...indicator, version: 0 }]));
   expect(() => loadIndicators({ ...env, INDICATORS_FILE: indicators })).toThrow(
     'INDICATORS_FILE: invalid at 1.version',

@@ -1,5 +1,11 @@
 import { expect, test } from 'vitest';
-import { apiErrorSchema, catalogueContentSchemas, publishRequestSchema, SKINS } from '../index.ts';
+import {
+  apiErrorSchema,
+  catalogueContentSchemas,
+  deploymentFields,
+  publishRequestSchema,
+  SKINS,
+} from '../index.ts';
 import { subjectSchema, zoningSchema } from './catalogue.ts';
 import { indicatorSchema } from './indicator.ts';
 
@@ -70,6 +76,37 @@ test('the new fields of an indicator', () => {
   ])
     expect([wrong, accepts(wrong)]).toEqual([wrong, false]);
 });
+test('100 dimensions and fields of entities, 100 denominators: not one more', () => {
+  const many = <T>(length: number, make: (id: string) => T) =>
+    Array.from({ length }, (_, i) => make(`a${i}`));
+  const dimensions = (length: number) => ({
+    dimensions: many(length, (id) => ({ ...old.dimensions[0], id })),
+  });
+  const entityFields = (length: number) => ({
+    entityFields: Object.fromEntries(many(length, (id) => [id, 'code'])),
+  });
+  for (const changes of [dimensions, entityFields])
+    expect([accepts(changes(100)), accepts(changes(101))]).toEqual([true, false]);
+  const zoning = {
+    ...{ id: 'zone', singular: 'zone', plural: 'zones', source, codeField: 'code', nameField: 'name' },
+    ...{ parent: null, hasShapes: false },
+  };
+  const denominators = (length: number) =>
+    zoningSchema.safeParse({
+      ...zoning,
+      denominators: many(length, (id) => ({ id, name: 'Vélos', field: 'bikes', per: 1, unit: '' })),
+    }).success;
+  expect([denominators(100), denominators(101)]).toEqual([true, false]);
+  const { zonings, licences } = deploymentFields;
+  const list = (length: number) => [
+    zonings.safeParse(many(length, (id) => ({ ...zoning, id, denominators: [] }))).success,
+    licences.safeParse(many(length, (id) => ({ id, name: 'Libre' }))).success,
+  ];
+  expect([list(100), list(101)]).toEqual([
+    [true, true],
+    [false, false],
+  ]);
+});
 test('a subject', () => {
   const subject = { id: 'workshop', version: 1, name: 'Atelier', description: '', icon: null };
   expect(subjectSchema.parse(subject)).toEqual(subject);
@@ -95,8 +132,16 @@ test('a zoning', () => {
 test('a publication names its base, and the path of what is wrong', () => {
   const schema = publishRequestSchema(catalogueContentSchemas.skin);
   const content = SKINS[0];
-  for (const base of [null, 1, 999_999]) expect(schema.safeParse({ base, content }).success).toBe(true);
-  for (const base of [undefined, 0, 1.5, '1', 1_000_000])
+  for (const base of [null, { id: 'house', version: 1 }, { id: 'house', version: 999_999 }])
+    expect(schema.safeParse({ base, content }).success).toBe(true);
+  for (const base of [
+    undefined,
+    1,
+    { id: 'house' },
+    { version: 1 },
+    { id: 'A', version: 1 },
+    { id: 'house', version: 0 },
+  ])
     expect(schema.safeParse({ base, content }).success).toBe(false);
   const wrong = schema.safeParse({ base: null, content: { ...content, name: '' } });
   expect(wrong.error?.issues[0]?.path).toEqual(['content', 'name']);

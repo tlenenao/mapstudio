@@ -1,8 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { type CatalogueKind, type Indicator, SKINS } from '@mapstudio/core';
+import {
+  type CatalogueKind,
+  catalogueEntrySchema,
+  type Indicator,
+  indicatorSchema,
+  publishResponseSchema,
+  SKINS,
+} from '@mapstudio/core';
 import { sql } from 'kysely';
 import { expect, test } from 'vitest';
 import { createCatalogue } from './catalogue/store.ts';
+import { loadIndicators } from './config.ts';
 import { describeWithDatabase, useDatabase } from './testing/database.ts';
 import { type Call, config, startService } from './testing/service.ts';
 
@@ -33,6 +41,8 @@ const REPAIRS: Indicator = {
 };
 const SUBJECT = { id: 'workshop', version: 1, name: 'Atelier', description: '', icon: null };
 const SKIN = { ...(SKINS[0] as (typeof SKINS)[number]), id: 'house' };
+/** The version `version` of the entry that a publication starts from. */
+const from = (id: string, version: number) => ({ id, version });
 const fresh = (changes: object = {}) => ({ ...REPAIRS, id: `i-${randomUUID()}`, ...changes });
 
 describeWithDatabase('the catalogue', () => {
@@ -54,6 +64,11 @@ describeWithDatabase('the catalogue', () => {
   const settings = async (call: Call) => (await call('GET', '/api/settings')).body;
   const listed = async (id: string) =>
     (await settings(reader)).indicators.find((indicator: Indicator) => indicator.id === id);
+  const insert = (kind: string, id: string, version: number, content: unknown, owner: string | null = null) =>
+    sql`insert into catalogue_entries (kind, id, version, content, retired, owner, created_at)
+      values (${kind}, ${id}, ${version}, ${JSON.stringify(content)}::jsonb, false, ${owner}, now())`.execute(
+      database,
+    );
   const count = async () =>
     (await sql<{ count: number }>`select count(*)::int as count from catalogue_entries`.execute(database))
       .rows[0]?.count;
@@ -70,12 +85,13 @@ describeWithDatabase('the catalogue', () => {
     expect((await settings(admin)).rights).toEqual(['indicators', 'settings']);
   });
   test('publishing writes a new version and leaves the old one as it was', async () => {
-    expect(await publish(dataManager, 'indicator', { base: null, content: REPAIRS })).toMatchObject({
-      status: 200,
-      body: { version: 1 },
-    });
+    const first = await publish(dataManager, 'indicator', { base: null, content: REPAIRS });
+    expect(first).toMatchObject({ status: 200, body: { version: 1, retired: false } });
+    expect(publishResponseSchema.parse(first.body)).toEqual(first.body);
     const renamed = { ...REPAIRS, version: 2, name: 'Réparations terminées' };
-    expect(await publish(dataManager, 'indicator', { base: 1, content: renamed })).toMatchObject({
+    expect(
+      await publish(dataManager, 'indicator', { base: from('repairs', 1), content: renamed }),
+    ).toMatchObject({
       status: 200,
       body: { version: 2 },
     });
@@ -87,6 +103,7 @@ describeWithDatabase('the catalogue', () => {
     expect((await settings(reader)).indicators).toEqual([renamed]);
     const { body } = await reader('GET', '/api/catalogue/indicator');
     expect(body.items).toMatchObject([{ id: 'repairs', version: 2, content: renamed }]);
+    expect(catalogueEntrySchema(indicatorSchema).array().parse(body.items)).toEqual(body.items);
   });
   test('subjects and skins too, each with its own right', async () => {
     expect((await publish(dataManager, 'subject', { base: null, content: SUBJECT })).status).toBe(200);
@@ -139,8 +156,27 @@ describeWithDatabase('the catalogue', () => {
     ],
     ['no subject', { base: null, content: fresh({ subject: null }) }, '/content/subject'],
     ['another first version', { base: null, content: fresh({ version: 2 }) }, '/content/version'],
-    ['another next version', { base: 2, content: { ...REPAIRS, version: 4 } }, '/content/version'],
-    ['the identifier of no entry', { base: 2, content: fresh({ version: 3 }) }, '/content/id'],
+    [
+      'another next version',
+      { base: from('repairs', 2), content: { ...REPAIRS, version: 4 } },
+      '/content/version',
+    ],
+    [
+      'the identifier of no entry',
+      { base: from('repairs', 2), content: fresh({ version: 3 }) },
+      '/content/id',
+    ],
+    ['a base without its identifier', { base: 2, content: { ...REPAIRS, version: 3 } }, '/base'],
+    [
+      '101 dimensions',
+      {
+        base: null,
+        content: fresh({
+          dimensions: Array.from({ length: 101 }, (_, i) => ({ ...REPAIRS.dimensions[0], id: `d${i}` })),
+        }),
+      },
+      '/content/dimensions',
+    ],
     [
       'an unknown zoning in a dimension',
       { base: null, content: fresh({ dimensions: [{ ...REPAIRS.dimensions[0], zoning: 'gone' }] }) },
@@ -173,6 +209,41 @@ describeWithDatabase('the catalogue', () => {
     });
     expect(await count()).toBe(before);
   });
+  test('the identifier of another entry never publishes over that entry', async () => {
+    const [mine, other] = [fresh(), fresh()];
+    for (const content of [mine, other]) await publish(dataManager, 'indicator', { base: null, content });
+    const body = { base: from(mine.id, 1), content: { ...mine, id: other.id, version: 2 } };
+    expect(await publish(dataManager, 'indicator', body)).toMatchObject({
+      status: 400,
+      body: { error: 'invalid', path: '/content/id' },
+    });
+    expect(await listed(other.id)).toEqual(other);
+    const gone = fresh({ version: 2 });
+    expect((await publish(dataManager, 'indicator', { base: from(gone.id, 1), content: gone })).status).toBe(
+      404,
+    );
+  });
+  test('one identifier in two kinds is two entries', async () => {
+    const content = fresh();
+    const { id } = content;
+    const subject = { ...SUBJECT, id };
+    await publish(dataManager, 'subject', { base: null, content: subject });
+    expect((await publish(dataManager, 'indicator', { base: null, content })).status).toBe(200);
+    expect(
+      (await publish(dataManager, 'subject', { base: from(id, 1), content: { ...subject, version: 2 } }))
+        .status,
+    ).toBe(200);
+    expect((await retire(dataManager, id, 1)).status).toBe(200);
+    expect((await read(reader, 'subject', id, 2)).retired).toBe(false);
+    expect(await listed(id)).toBe(undefined);
+  });
+  test('the entry of a person is not that of the organisation', async () => {
+    const content = fresh();
+    await insert('indicator', content.id, 1, content, 'amber');
+    expect(await listed(content.id)).toBe(undefined);
+    const { body } = await reader('GET', '/api/catalogue/indicator');
+    expect(JSON.stringify(body)).not.toContain(content.id);
+  });
   test('a skin of the application cannot be replaced', async () => {
     for (const content of SKINS)
       expect(await publish(admin, 'skin', { base: null, content })).toMatchObject({
@@ -197,8 +268,8 @@ describeWithDatabase('the catalogue', () => {
   test('of two publications on the same base, one is refused and none is lost', async () => {
     for (let i = 0; i < 10; i++) {
       const content = fresh();
-      for (const base of [null, 1]) {
-        const version = (base ?? 0) + 1;
+      for (const base of [null, from(content.id, 1)]) {
+        const version = (base?.version ?? 0) + 1;
         const names = ['A', 'B', 'C'];
         const answers = await Promise.all(
           names.map((name) =>
@@ -217,18 +288,22 @@ describeWithDatabase('the catalogue', () => {
     const content = fresh();
     const { id } = content;
     await publish(dataManager, 'indicator', { base: null, content });
-    expect(await retire(dataManager, id, 1)).toMatchObject({ status: 200, body: { version: 1 } });
+    const answer = await retire(dataManager, id, 1);
+    expect(answer).toMatchObject({ status: 200, body: { version: 1, retired: true } });
+    expect(publishResponseSchema.parse(answer.body)).toEqual(answer.body);
     expect(await listed(id)).toBe(undefined);
     expect(await read(reader, 'indicator', id, 1)).toMatchObject({ retired: true, content });
     const { body } = await reader('GET', '/api/catalogue/indicator');
     expect(body.items).toContainEqual(expect.objectContaining({ id, retired: true }));
     // A new version does not bring it back by itself.
     expect(
-      (await publish(dataManager, 'indicator', { base: 1, content: { ...content, version: 2 } })).status,
-    ).toBe(200);
+      await publish(dataManager, 'indicator', { base: from(id, 1), content: { ...content, version: 2 } }),
+    ).toMatchObject({ status: 200, body: { version: 2, retired: true } });
     expect(await listed(id)).toBe(undefined);
     expect(await retire(dataManager, id, 1, false)).toMatchObject({ status: 409, body: { revision: 2 } });
     expect((await retire(dataManager, id, 2, false)).status).toBe(200);
+    // Every version, not only the last one.
+    expect((await read(reader, 'indicator', id, 1)).retired).toBe(false);
     expect(await listed(id)).toMatchObject({ version: 2 });
     for (const body of [{}, { base: null, retired: true }, { base: 2, retired: 'yes' }])
       expect((await dataManager('POST', `/api/catalogue/indicator/${id}/retire`, body)).status).toBe(400);
@@ -238,7 +313,10 @@ describeWithDatabase('the catalogue', () => {
       const content = fresh();
       await publish(dataManager, 'indicator', { base: null, content });
       const [published, retired] = await Promise.all([
-        publish(dataManager, 'indicator', { base: 1, content: { ...content, version: 2 } }),
+        publish(dataManager, 'indicator', {
+          base: from(content.id, 1),
+          content: { ...content, version: 2 },
+        }),
         retire(dataManager, content.id, 1),
       ]);
       expect(published.status).toBe(200);
@@ -247,15 +325,16 @@ describeWithDatabase('the catalogue', () => {
     }
   });
 
-  test('an unreadable row is left out, and named in the log without its content', async () => {
+  test('an unreadable row is left out, and named once in the log without its content', async () => {
     const { id } = fresh();
     for (const [kind, content] of [
       ['indicator', { id, name: 'hidden-value' }],
       ['subject', 'hidden-value'],
       ['skin', null],
-    ])
-      await sql`insert into catalogue_entries (kind, id, version, content, retired, created_at)
-        values (${kind}, ${id}, 1, ${JSON.stringify(content)}::jsonb, false, now())`.execute(database);
+    ] as const)
+      await insert(kind, id, 1, content);
+    // A kind of a later version.
+    await insert('template', id, 1, {});
     service.lines.length = 0;
     const answer = await reader('GET', '/api/settings');
     expect(answer.status).toBe(200);
@@ -267,14 +346,33 @@ describeWithDatabase('the catalogue', () => {
       ['skin', 1],
       ['subject', 1],
     ]);
-    expect((await reader('GET', '/api/catalogue/indicator')).status).toBe(200);
+    // The screen can show it.
+    const { body } = await reader('GET', '/api/catalogue/indicator');
+    expect(body.items).toContainEqual({
+      ...{ kind: 'indicator', id, version: 1, retired: false },
+      ...{ createdAt: expect.any(String), content: null },
+    });
+    expect(catalogueEntrySchema(indicatorSchema).array().parse(body.items)).toEqual(body.items);
     expect((await reader('GET', `/api/catalogue/indicator/${id}/1`)).status).toBe(503);
+    await reader('GET', '/api/settings');
+    expect(service.log().split('unreadable entry').length - 1).toBe(3);
     expect(service.log()).not.toContain('hidden-value');
     // The next version repairs it.
     expect(
-      (await publish(dataManager, 'indicator', { base: 1, content: fresh({ id, version: 2 }) })).status,
+      (await publish(dataManager, 'indicator', { base: from(id, 1), content: fresh({ id, version: 2 }) }))
+        .status,
     ).toBe(200);
     expect(await listed(id)).toBeDefined();
+  });
+  test('a content that is not that of its row is unreadable', async () => {
+    const [id, version] = [fresh().id, fresh().id];
+    await insert('indicator', id, 1, REPAIRS);
+    await insert('indicator', version, 2, { ...REPAIRS, id: version });
+    expect(await listed(id)).toBe(undefined);
+    expect(await listed(version)).toBe(undefined);
+    expect((await settings(reader)).indicators.filter((i: Indicator) => i.id === 'repairs')).toHaveLength(1);
+    expect((await reader('GET', `/api/catalogue/indicator/${id}/1`)).status).toBe(503);
+    expect((await reader('GET', `/api/catalogue/indicator/${version}/2`)).status).toBe(503);
   });
   test('the log of a publication holds neither person, token, group nor content', async () => {
     service.lines.length = 0;
@@ -315,20 +413,41 @@ describeWithDatabase('the catalogue', () => {
     expect(await rows()).toEqual(before);
     // All or nothing. The first of two entries with the same reference counts, as before.
     await sql`truncate catalogue_entries`.execute(database);
-    await expect(seed([REPAIRS, { ...REPAIRS, version: 0 }])).rejects.toThrow();
+    // The message of PostgreSQL could hold a content.
+    await expect(seed([REPAIRS, { ...REPAIRS, version: 0 }])).rejects.toThrow(
+      /^Filling the catalogue failed: 23514$/,
+    );
     expect(await rows()).toEqual([]);
     await seed([REPAIRS, { ...REPAIRS, name: 'Autre' }]);
     expect(await rows()).toMatchObject([{ id: 'repairs', name: 'Réparations' }]);
     await sql`truncate catalogue_entries`.execute(database);
     await seed([]);
     expect(await rows()).toEqual([]);
+    // What is wrong with the file is said as it is.
+    await expect(
+      createCatalogue({ database, now: () => new Date() }).seed(() =>
+        loadIndicators({ INDICATORS_FILE: '/nowhere' }),
+      ),
+    ).rejects.toThrow('INDICATORS_FILE: cannot be read');
+  });
+  test('of a file with two versions of one identifier, both are kept and the last one is offered', async () => {
+    await sql`truncate catalogue_entries`.execute(database);
+    const second = { ...REPAIRS, version: 2, name: 'Autre' };
+    await createCatalogue({ database, now: () => new Date() }).seed(() => [second, REPAIRS]);
+    expect((await settings(reader)).indicators).toEqual([second]);
+    expect((await read(reader, 'indicator', 'repairs', 1)).content).toEqual(REPAIRS);
+    expect((await read(reader, 'indicator', 'repairs', 2)).content).toEqual(second);
+    await sql`truncate catalogue_entries`.execute(database);
   });
   test('an indicator of the first file, without a subject, can be shown but not published as it is', async () => {
     const content = { ...REPAIRS, subject: null };
     await createCatalogue({ database, now: () => new Date() }).seed(() => [content]);
     expect(await listed('repairs')).toEqual(content);
     expect(
-      await publish(dataManager, 'indicator', { base: 1, content: { ...content, version: 2 } }),
+      await publish(dataManager, 'indicator', {
+        base: from('repairs', 1),
+        content: { ...content, version: 2 },
+      }),
     ).toMatchObject({ status: 400, body: { path: '/content/subject' } });
   });
 });
