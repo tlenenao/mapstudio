@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://portal.example/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "params": [
+      {
+        "name": "f",
+        "value": "json"
+      },
+      {
+        "name": "where",
+        "value": "parts > 100"
+      },
+      {
+        "name": "outStatistics",
+        "value": "[{\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"repairs\",\"statisticType\":\"count\"},{\"onStatisticField\":\"parts\",\"outStatisticFieldName\":\"parts_sum\",\"statisticType\":\"sum\"}]"
+      }
+    ],
+    "body": ""
+  },
+  "status": 200,
+  "contentType": "application/json; charset=UTF-8",
+  "body": "{\"displayFieldName\":\"\",\"fieldAliases\":{\"repairs\":\"repairs\",\"parts_sum\":\"parts_sum\"},\"fields\":[{\"name\":\"repairs\",\"type\":\"esriFieldTypeBigInteger\",\"alias\":\"repairs\"},{\"name\":\"parts_sum\",\"type\":\"esriFieldTypeBigInteger\",\"alias\":\"parts_sum\"}],\"features\":[{\"attributes\":{\"repairs\":0,\"parts_sum\":null}}]}"
+}

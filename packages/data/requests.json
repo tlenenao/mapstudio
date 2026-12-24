@@ -1,42 +1,42 @@
 [
   {
     "name": "layer",
-    "path": "/server/rest/services/Synthetic/Accidents/MapServer/0",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0",
     "params": { "f": "json" }
   },
   {
     "name": "totals",
-    "path": "/server/rest/services/Synthetic/Accidents/MapServer/0/query",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
     "params": {
       "f": "json",
       "where": "1=1",
-      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"accidents\"},{\"statisticType\":\"sum\",\"onStatisticField\":\"injured\",\"outStatisticFieldName\":\"injured_sum\"},{\"statisticType\":\"avg\",\"onStatisticField\":\"response_min\",\"outStatisticFieldName\":\"response_avg\"},{\"statisticType\":\"min\",\"onStatisticField\":\"response_min\",\"outStatisticFieldName\":\"response_lowest\"},{\"statisticType\":\"max\",\"onStatisticField\":\"response_min\",\"outStatisticFieldName\":\"response_highest\"}]"
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"repairs\"},{\"statisticType\":\"sum\",\"onStatisticField\":\"parts\",\"outStatisticFieldName\":\"parts_sum\"},{\"statisticType\":\"avg\",\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_avg\"},{\"statisticType\":\"min\",\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_lowest\"},{\"statisticType\":\"max\",\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_highest\"}]"
     }
   },
   {
     "name": "by-zone",
-    "path": "/server/rest/services/Synthetic/Accidents/MapServer/0/query",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
     "method": "POST",
     "params": {
       "f": "json",
       "where": "1=1",
       "groupByFieldsForStatistics": "zone_code,zone_name",
-      "orderByFields": "accidents DESC,zone_code",
-      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"accidents\"},{\"statisticType\":\"sum\",\"onStatisticField\":\"injured\",\"outStatisticFieldName\":\"injured_sum\"}]"
+      "orderByFields": "repairs DESC,zone_code",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"repairs\"},{\"statisticType\":\"sum\",\"onStatisticField\":\"parts\",\"outStatisticFieldName\":\"parts_sum\"}]"
     }
   },
   {
     "name": "percentiles",
-    "path": "/server/rest/services/Synthetic/Accidents/MapServer/0/query",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
     "params": {
       "f": "json",
       "where": "1=1",
-      "outStatistics": "[{\"statisticType\":\"PERCENTILE_CONT\",\"statisticParameters\":{\"value\":0.5},\"onStatisticField\":\"response_min\",\"outStatisticFieldName\":\"response_p50\"},{\"statisticType\":\"PERCENTILE_DISC\",\"statisticParameters\":{\"value\":0.9},\"onStatisticField\":\"response_min\",\"outStatisticFieldName\":\"response_p90\"},{\"statisticType\":\"PERCENTILE_CONT\",\"statisticParameters\":{\"value\":0.9},\"onStatisticField\":\"response_min\",\"outStatisticFieldName\":\"response_p90_cont\"}]"
+      "outStatistics": "[{\"statisticType\":\"PERCENTILE_CONT\",\"statisticParameters\":{\"value\":0.5},\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_p50\"},{\"statisticType\":\"PERCENTILE_DISC\",\"statisticParameters\":{\"value\":0.9},\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_p90\"},{\"statisticType\":\"PERCENTILE_CONT\",\"statisticParameters\":{\"value\":0.9},\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_p90_cont\"}]"
     }
   },
   {
     "name": "distinct",
-    "path": "/server/rest/services/Synthetic/Accidents/MapServer/0/query",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
     "params": {
       "f": "json",
       "where": "1=1",
@@ -48,11 +48,11 @@
   },
   {
     "name": "page-1",
-    "path": "/server/rest/services/Synthetic/Accidents/MapServer/0/query",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
     "params": {
       "f": "json",
       "where": "1=1",
-      "outFields": "OBJECTID,zone_code,zone_name,severity,injured,response_min,accident_date",
+      "outFields": "OBJECTID,zone_code,zone_name,outcome,parts,wait_min,repaired_on",
       "orderByFields": "OBJECTID",
       "resultOffset": "0",
       "resultRecordCount": "100",
@@ -61,11 +61,11 @@
   },
   {
     "name": "page-2",
-    "path": "/server/rest/services/Synthetic/Accidents/MapServer/0/query",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
     "params": {
       "f": "json",
       "where": "1=1",
-      "outFields": "OBJECTID,zone_code,zone_name,severity,injured,response_min,accident_date",
+      "outFields": "OBJECTID,zone_code,zone_name,outcome,parts,wait_min,repaired_on",
       "orderByFields": "OBJECTID",
       "resultOffset": "100",
       "resultRecordCount": "100",
@@ -74,11 +74,11 @@
   },
   {
     "name": "page-3",
-    "path": "/server/rest/services/Synthetic/Accidents/MapServer/0/query",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
     "params": {
       "f": "json",
       "where": "1=1",
-      "outFields": "OBJECTID,zone_code,zone_name,severity,injured,response_min,accident_date",
+      "outFields": "OBJECTID,zone_code,zone_name,outcome,parts,wait_min,repaired_on",
       "orderByFields": "OBJECTID",
       "resultOffset": "200",
       "resultRecordCount": "100",
@@ -86,12 +86,12 @@
     }
   },
   {
-    "name": "fatal",
-    "path": "/server/rest/services/Synthetic/Accidents/MapServer/0/query",
+    "name": "failed",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
     "params": {
       "f": "json",
-      "where": "severity = 'fatal'",
-      "outFields": "OBJECTID,zone_code,zone_name,severity,injured,response_min,accident_date",
+      "where": "outcome = 'failed'",
+      "outFields": "OBJECTID,zone_code,zone_name,outcome,parts,wait_min,repaired_on",
       "orderByFields": "OBJECTID",
       "resultOffset": "0",
       "resultRecordCount": "100",
@@ -100,16 +100,55 @@
   },
   {
     "name": "nothing",
-    "path": "/server/rest/services/Synthetic/Accidents/MapServer/0/query",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
     "params": {
       "f": "json",
-      "where": "injured > 100",
-      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"accidents\"},{\"statisticType\":\"sum\",\"onStatisticField\":\"injured\",\"outStatisticFieldName\":\"injured_sum\"}]"
+      "where": "parts > 100",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"repairs\"},{\"statisticType\":\"sum\",\"onStatisticField\":\"parts\",\"outStatisticFieldName\":\"parts_sum\"}]"
+    }
+  },
+  {
+    "name": "feature-layer",
+    "path": "/server/rest/services/Synthetic/Repairs/FeatureServer/0",
+    "params": { "f": "json" }
+  },
+  {
+    "name": "feature-totals",
+    "path": "/server/rest/services/Synthetic/Repairs/FeatureServer/0/query",
+    "params": {
+      "f": "json",
+      "where": "1=1",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"repairs\"},{\"statisticType\":\"sum\",\"onStatisticField\":\"parts\",\"outStatisticFieldName\":\"parts_sum\"},{\"statisticType\":\"avg\",\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_avg\"},{\"statisticType\":\"min\",\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_lowest\"},{\"statisticType\":\"max\",\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_highest\"}]"
+    }
+  },
+  {
+    "name": "feature-by-zone",
+    "path": "/server/rest/services/Synthetic/Repairs/FeatureServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "where": "1=1",
+      "groupByFieldsForStatistics": "zone_code,zone_name",
+      "orderByFields": "repairs DESC,zone_code",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"repairs\"},{\"statisticType\":\"sum\",\"onStatisticField\":\"parts\",\"outStatisticFieldName\":\"parts_sum\"}]"
+    }
+  },
+  {
+    "name": "feature-page-1",
+    "path": "/server/rest/services/Synthetic/Repairs/FeatureServer/0/query",
+    "params": {
+      "f": "json",
+      "where": "1=1",
+      "outFields": "OBJECTID,zone_code,zone_name,outcome,parts,wait_min,repaired_on",
+      "orderByFields": "OBJECTID",
+      "resultOffset": "0",
+      "resultRecordCount": "100",
+      "returnGeometry": "false"
     }
   },
   {
     "name": "error",
-    "path": "/server/rest/services/Synthetic/Accidents/MapServer/0/query",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
     "params": { "f": "json", "where": "missing_field = 1", "outFields": "*" }
   },
   {
@@ -120,7 +159,7 @@
       "f": "json",
       "Format": "PDF",
       "Layout_Template": "MAP_ONLY",
-      "Web_Map_as_JSON": "{\"mapOptions\":{\"extent\":{\"xmin\":0,\"ymin\":0,\"xmax\":3,\"ymax\":2,\"spatialReference\":{\"wkid\":4326}}},\"operationalLayers\":[{\"id\":\"accidents\",\"url\":\"https://portal.example/server/rest/services/Synthetic/Accidents/MapServer\"}],\"exportOptions\":{\"outputSize\":[300,200],\"dpi\":96}}"
+      "Web_Map_as_JSON": "{\"mapOptions\":{\"extent\":{\"xmin\":0,\"ymin\":0,\"xmax\":3,\"ymax\":2,\"spatialReference\":{\"wkid\":4326}}},\"operationalLayers\":[{\"id\":\"repairs\",\"url\":\"https://portal.example/server/rest/services/Synthetic/Repairs/MapServer\"}],\"exportOptions\":{\"outputSize\":[300,200],\"dpi\":96}}"
     }
   },
   {

@@ -1,0 +1,296 @@
+import {
+  bucketsOf,
+  type DataRequest,
+  type DayRange,
+  type Entity,
+  type Indicator,
+  type Measure,
+  type Period,
+  previousRange,
+  resolvePeriod,
+  type SimpleMeasure,
+  startIn,
+} from '@mapstudio/core';
+import type { LayerCapabilities } from './capabilities.ts';
+
+export const MAX_QUERIES = 60;
+export const MAX_ROWS = 100_000;
+
+// `today` and the days of the period are those of `timeZone`, the configured time zone.
+export type DataScope = { period: Period; entity: Entity | null; today: string; timeZone: string };
+export type RefusalReason =
+  | 'unknown-field'
+  | 'unknown-dimension'
+  | 'unknown-zoning'
+  | 'no-date-field'
+  | 'period-not-started'
+  | 'unknown-time-zone'
+  | 'no-pagination'
+  | 'too-many-queries'
+  | 'too-many-rows'
+  | 'others-not-computable';
+
+export type Term = 'value' | 'numerator' | 'denominator';
+export type PlannedQuery = {
+  series: 'current' | 'previous';
+  term: Term;
+  measure: SimpleMeasure;
+  // Key of the only period asked for, otherwise null.
+  bucket: string | null;
+  // groups: one row for each value of `groupFields`. total: one row. rows: rows to compute in a Worker.
+  shape: 'groups' | 'total' | 'rows';
+  // dimension: value of the dimension. day: days, grouped into periods later. distinct: counted value.
+  // One field may have two roles; the query then asks for it once.
+  groupFields: { field: string; role: 'dimension' | 'label' | 'day' | 'distinct' }[];
+  // Names of the statistics: `n` rows, `s` sum of the field, `p` percentile of the field, `c` values of the
+  // field that are not null.
+  params: Readonly<Record<string, string>>;
+};
+export type Plan =
+  // layerTimeZone: also needed to read the dates of the answers, always given in UTC.
+  | {
+      kind: 'queries';
+      period: DayRange;
+      previous: DayRange | null;
+      layerTimeZone: string;
+      queries: readonly PlannedQuery[];
+    }
+  | { kind: 'refused'; reason: RefusalReason };
+
+type GroupField = PlannedQuery['groupFields'][number];
+// What one query covers.
+type Part = { bucket: string | null; range: DayRange; groupFields: GroupField[] };
+
+const TEXT_TYPES = ['String', 'GUID', 'GlobalID'];
+const NUMBER_TYPES = ['OID', 'SmallInteger', 'Integer', 'BigInteger', 'Single', 'Double'];
+const isOneOf = (types: string[], type = '') => types.some((name) => type === `esriFieldType${name}`);
+
+const refuse = (reason: RefusalReason): Plan => ({ kind: 'refused', reason });
+const addDays = (day: string, days: number) => Temporal.PlainDate.from(day).add({ days }).toString();
+const list = (fields: string[]) => [...new Set(fields)].join(',');
+
+function termsOf(measure: Measure): { term: Term; measure: SimpleMeasure }[] {
+  if (measure.kind !== 'rate') return [{ term: 'value', measure }];
+  return [
+    { term: 'numerator', measure: measure.numerator },
+    { term: 'denominator', measure: measure.denominator },
+  ];
+}
+const measured = (measure: SimpleMeasure) => (measure.kind === 'count' ? [] : [measure.field]);
+
+/** The code comes from a definition: it is not trusted. Null: it cannot be a value of the field. */
+function entityCondition(field: string, type: string | undefined, code: string): string | null {
+  if (isOneOf(TEXT_TYPES, type)) return `${field} = '${code.replaceAll("'", "''")}'`;
+  if (isOneOf(NUMBER_TYPES, type) && /^-?\d+$/.test(code)) return `${field} = ${code}`;
+  return null;
+}
+
+function statisticsOf(measure: SimpleMeasure, objectIdField: string): string {
+  const count = (field: string, name: string) => ({
+    statisticType: 'count',
+    onStatisticField: field,
+    outStatisticFieldName: name,
+  });
+  const statistics: object[] = [count(objectIdField, 'n')];
+  if (measure.kind === 'sum' || measure.kind === 'mean') {
+    statistics.push({ statisticType: 'sum', onStatisticField: measure.field, outStatisticFieldName: 's' });
+    statistics.push(count(measure.field, 'c'));
+  } else if (measure.kind === 'percentile') {
+    statistics.push({
+      statisticType: 'PERCENTILE_CONT',
+      statisticParameters: { value: measure.percentile },
+      onStatisticField: measure.field,
+      outStatisticFieldName: 'p',
+    });
+    statistics.push(count(measure.field, 'c'));
+  }
+  return JSON.stringify(statistics);
+}
+
+/** Ranges of at most `size` days. One more than the allowed queries is enough to refuse. */
+function slicesOf(range: DayRange, size: number): DayRange[] {
+  const slices: DayRange[] = [];
+  let from = range.from;
+  while (from <= range.to && slices.length <= MAX_QUERIES) {
+    const left = Temporal.PlainDate.from(from).until(range.to).days;
+    const to = left < size ? range.to : addDays(from, size - 1);
+    slices.push({ from, to });
+    from = addDays(to, 1);
+  }
+  return slices;
+}
+
+/** The range to compare with, for a period under way: it stops where `period` stands today. */
+function previousToDate(
+  period: DayRange,
+  compare: 'previous-period' | 'previous-year',
+  today: string,
+): DayRange {
+  // The same days, one year before.
+  if (compare === 'previous-year') return previousRange({ from: period.from, to: today }, compare);
+  const { from } = previousRange(period, compare);
+  const start = Temporal.PlainDate.from(period.from);
+  const tomorrow = addDays(today, 1);
+  const wholeMonths = start.day === 1 && addDays(period.to, 1).endsWith('-01');
+  // Shifted by a number of days: as many days on both sides.
+  if (!wholeMonths) return { from, to: addDays(from, start.until(tomorrow).days - 1) };
+  // Shifted by months: as many months, then the same day of the next one, or its last day if it is shorter.
+  const { months, days } = start.until(tomorrow, { largestUnit: 'months' });
+  const reached = Temporal.PlainDate.from(from).add({ months });
+  return { from, to: days === 0 ? addDays(reached.toString(), -1) : reached.with({ day: days }).toString() };
+}
+
+/** Plans the queries that give an indicator, without sending any. */
+export function planRequest(
+  indicator: Indicator,
+  request: DataRequest,
+  layer: LayerCapabilities,
+  scope: DataScope,
+): Plan {
+  const { groupBy, compare } = request;
+  const { date } = indicator;
+  const entity = request.entity === undefined ? scope.entity : request.entity;
+
+  const dimension =
+    groupBy.kind === 'dimension' ? indicator.dimensions.find(({ id }) => id === groupBy.dimension) : null;
+  if (dimension === undefined) return refuse('unknown-dimension');
+  const entityField =
+    entity && Object.hasOwn(indicator.entityFields, entity.level)
+      ? indicator.entityFields[entity.level]
+      : undefined;
+  if (entity && entityField === undefined) return refuse('unknown-zoning');
+  // Without a date, both series of a comparison would be the same: "stable" would be false.
+  if (!date && (groupBy.kind === 'time' || compare !== 'none')) return refuse('no-date-field');
+
+  const terms = termsOf(indicator.measure);
+  const used = [
+    ...terms.flatMap(({ measure }) => measured(measure)),
+    ...[date?.field, dimension?.field, dimension?.labelField, entityField].filter(
+      (field) => field !== undefined,
+    ),
+  ];
+  if (!used.every((field) => layer.fields.has(field))) return refuse('unknown-field');
+
+  const ofEntity =
+    entity && entityField !== undefined
+      ? entityCondition(entityField, layer.fields.get(entityField), entity.code)
+      : '';
+  if (ofEntity === null) return refuse('unknown-zoning');
+
+  const dateType = date ? layer.fields.get(date.field) : undefined;
+  // A field of days has no time zone, whatever the precision declared by the indicator.
+  const daysOnly = dateType === 'esriFieldTypeDateOnly';
+  if (date && !daysOnly && dateType !== 'esriFieldTypeDate') return refuse('no-date-field');
+  const zone = date && !daysOnly ? layer.timeZones.get(date.field) : 'UTC';
+  if (!zone) return refuse('unknown-time-zone');
+  // Esri asks not to convert dates whose time zone is unknown.
+  const converted = date?.precision === 'instant' && !daysOnly && zone !== 'unknown';
+
+  // An hour repeated when summer time ends is ambiguous in the time zone of the layer. It only matters if
+  // midnight of the configured zone falls in it; `where` has no way to say which of the two hours is meant.
+  const bound = (day: string) => {
+    if (daysOnly) return `DATE '${day}'`;
+    return `TIMESTAMP '${converted ? startIn(day, scope.timeZone, zone) : `${day} 00:00:00`}'`;
+  };
+  const during = ({ from, to }: DayRange) =>
+    date ? `${date.field} >= ${bound(from)} AND ${date.field} < ${bound(addDays(to, 1))}` : '';
+  const whereOf = (measure: SimpleMeasure, range: DayRange) =>
+    [indicator.where, measure.where, ofEntity, during(range)]
+      .filter(Boolean)
+      .map((condition) => `(${condition})`)
+      .join(' AND ') || '1=1';
+
+  const needsRows = (measure: SimpleMeasure) =>
+    !layer.statistics || (measure.kind === 'percentile' && !layer.percentiles);
+
+  function partsOf(measure: SimpleMeasure, range: DayRange): Part[] {
+    const whole = { bucket: null, range, groupFields: [] };
+    // Neither a percentile nor a distinct count can be added up.
+    const additive = measure.kind !== 'percentile' && measure.kind !== 'distinct';
+    const total = measure.kind === 'percentile' && !needsRows(measure) ? [whole] : [];
+    const distinct: GroupField[] =
+      measure.kind === 'distinct' ? [{ field: measure.field, role: 'distinct' }] : [];
+    if (groupBy.kind === 'time' && date) {
+      if (additive && !needsRows(measure) && (daysOnly || date.precision === 'day')) {
+        // One row for each day at most: a slice always fits in one page.
+        const groupFields: GroupField[] = [{ field: date.field, role: 'day' }];
+        return slicesOf(range, layer.maxRecordCount).map((slice) => ({
+          ...whole,
+          range: slice,
+          groupFields,
+        }));
+      }
+      const buckets = bucketsOf(range, groupBy.unit).slice(0, MAX_QUERIES + 1);
+      const parts = buckets.map(({ key, from, to }) => ({
+        bucket: key,
+        range: { from, to },
+        groupFields: distinct,
+      }));
+      return [...parts, ...total];
+    }
+    if (!dimension) return [{ ...whole, groupFields: distinct }];
+    const groupFields: GroupField[] = [{ field: dimension.field, role: 'dimension' }];
+    if (dimension.labelField) groupFields.push({ field: dimension.labelField, role: 'label' });
+    return [{ ...whole, groupFields: [...groupFields, ...distinct] }, ...total];
+  }
+
+  const common = {
+    returnGeometry: 'false',
+    // Without it, a feature service whose time zone is unknown refuses every query.
+    ...(/\/FeatureServer\//i.test(indicator.source.layerUrl) &&
+    [...layer.timeZones.values()].includes('unknown')
+      ? { timeReferenceUnknownClient: 'true' }
+      : {}),
+  };
+  const sortedBy = (order: string) => (layer.orderBy ? { orderByFields: order } : {});
+
+  function paramsOf(measure: SimpleMeasure, { range, groupFields }: Part): PlannedQuery['params'] {
+    const params = { ...common, where: whereOf(measure, range) };
+    const fields = groupFields.map(({ field }) => field);
+    if (needsRows(measure)) {
+      const outFields = list([layer.objectIdField, ...fields, ...measured(measure)]);
+      return { ...params, outFields, ...sortedBy(layer.objectIdField) };
+    }
+    const statistics = { ...params, outStatistics: statisticsOf(measure, layer.objectIdField) };
+    if (fields.length === 0) return statistics;
+    const keys = list(fields);
+    // Every group field, or groups that tie could be repeated or lost between two pages.
+    const byCount = layer.orderByStatistics && groupFields[0]?.role !== 'day';
+    return {
+      ...statistics,
+      groupByFieldsForStatistics: keys,
+      ...sortedBy(byCount ? `n DESC,${keys}` : keys),
+    };
+  }
+
+  const asked = resolvePeriod(request.period ?? scope.period, scope.today);
+  if (date && asked.from > scope.today) return refuse('period-not-started');
+  // Nothing goes beyond today, so that a total and a curve of one page always agree.
+  const underWay = date !== null && asked.to > scope.today;
+  const period = underWay ? { from: asked.from, to: scope.today } : asked;
+  const compared = (kind: 'previous-period' | 'previous-year') =>
+    underWay ? previousToDate(asked, kind, scope.today) : previousRange(asked, kind);
+  const previous = compare === 'none' ? null : compared(compare);
+  const planned = (series: PlannedQuery['series'], range: DayRange) =>
+    terms.flatMap(({ term, measure }) =>
+      partsOf(measure, range).map((part): PlannedQuery => {
+        const { bucket, groupFields } = part;
+        const shape = needsRows(measure) ? 'rows' : groupFields.length > 0 ? 'groups' : 'total';
+        return { series, term, measure, bucket, shape, groupFields, params: paramsOf(measure, part) };
+      }),
+    );
+  const queries = [...planned('current', period), ...(previous ? planned('previous', previous) : [])];
+  if (queries.length > MAX_QUERIES) return refuse('too-many-queries');
+  return { kind: 'queries', period, previous, layerTimeZone: zone === 'unknown' ? 'UTC' : zone, queries };
+}
+
+export class DataError extends Error {
+  override name = 'DataError';
+  code: 'aborted' | 'unreachable' | 'timeout' | 'token' | 'denied' | 'query' | 'unexpected' | 'refused';
+  reason: RefusalReason | null;
+  constructor(code: DataError['code'], reason: RefusalReason | null = null) {
+    super(reason ? `${code}: ${reason}` : code);
+    this.code = code;
+    this.reason = reason;
+  }
+}
