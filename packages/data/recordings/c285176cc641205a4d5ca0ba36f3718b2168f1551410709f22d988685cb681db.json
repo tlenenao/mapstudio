@@ -20,5 +20,5 @@
   },
   "status": 200,
   "contentType": "application/json; charset=UTF-8",
-  "body": "{\"displayFieldName\":\"\",\"fieldAliases\":{\"accidents\":\"accidents\",\"injured_sum\":\"injured_sum\"},\"fields\":[{\"name\":\"accidents\",\"type\":\"esriFieldTypeInteger\",\"alias\":\"accidents\"},{\"name\":\"injured_sum\",\"type\":\"esriFieldTypeDouble\",\"alias\":\"injured_sum\"}],\"features\":[{\"attributes\":{\"accidents\":0,\"injured_sum\":null}}]}"
+  "body": "{\"displayFieldName\":\"\",\"fieldAliases\":{\"accidents\":\"accidents\",\"injured_sum\":\"injured_sum\"},\"fields\":[{\"name\":\"accidents\",\"type\":\"esriFieldTypeBigInteger\",\"alias\":\"accidents\"},{\"name\":\"injured_sum\",\"type\":\"esriFieldTypeBigInteger\",\"alias\":\"injured_sum\"}],\"features\":[{\"attributes\":{\"accidents\":0,\"injured_sum\":null}}]}"
 }
