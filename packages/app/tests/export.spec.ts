@@ -339,6 +339,8 @@ test.describe('the dialog', () => {
       const box = await target.boundingBox();
       expect(box?.width).toBeGreaterThanOrEqual(24);
       expect(box?.height).toBeGreaterThanOrEqual(24);
+      // One line: beside a long text, a button was cut into three.
+      expect(box?.height).toBeLessThan(40);
     }
     expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
   });

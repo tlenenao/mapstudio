@@ -41,6 +41,9 @@
     align-items: start;
     justify-content: space-between;
     gap: var(--ms-space-2);
+  }
+  /* The text only: the button keeps its word whole. */
+  & span {
     overflow-wrap: anywhere;
   }
 }
