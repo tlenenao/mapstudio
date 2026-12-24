@@ -31,6 +31,31 @@ test.each([
   expect(nodesOf(drawing, 'path')[0]?.attributes.fill).toBe(fill);
   expect(textsOf(drawing).join(' ')).toContain(word);
 });
+test('the short change says what it is compared with', () => {
+  const texts = (compare: string, previousTotal = 200) =>
+    textsOf(renderKpi('Réparations', compared(previousTotal, { compare }), contextOf(45, 25)));
+  expect(texts('previous-year')).toContain('+20\u202f% sur un an');
+  expect(texts('previous-period')).toContain('+20\u202f% sur une période');
+  expect(texts('previous-year', 240)).toContain('stable sur un an');
+});
+test('no text under 7 points: the change goes first, then a sentence', () => {
+  const sizes = (width: number, height: number, body = 10) => {
+    const drawing = renderKpi(
+      'Attente moyenne avant la prise en charge',
+      compared(200),
+      contextOf(width, height, body),
+    );
+    const all = [drawing, ...nodesOf(drawing, 'text')].flatMap(({ attributes: a }) => a['font-size'] ?? []);
+    return { texts: textsOf(drawing), smallest: (Math.min(...all) * 72) / 25.4 };
+  };
+  const small = sizes(40, 12);
+  expect(small.texts[0]).toBe('240');
+  expect(small.texts.join(' ')).not.toContain('%');
+  expect(small.smallest).toBeGreaterThan(6.99);
+  expect(sizes(20, 8).texts.join(' ')).toBe('Cadre trop petit pour ce chiffre');
+  // A page whose text is already smaller keeps its own size.
+  expect(sizes(20, 8, 4).texts[0]).toBe('240');
+});
 test('masked or missing: a sentence, no figure, no change', () => {
   const masked = renderKpi(
     'Réparations',
@@ -70,5 +95,6 @@ test.each([1.7e308, -123456789012345, 0, 5e-324])('%d, with awkward names, in ev
         expect(faults(drawing, width, height)).toEqual([]);
         expect(svgNodeSchema.safeParse(drawing).success).toBe(true);
         expect(textsOf(drawing)[0]).not.toContain('…');
+        if (width === 180) expect(textsOf(drawing).join(' ')).not.toContain('Cadre');
       }
 });

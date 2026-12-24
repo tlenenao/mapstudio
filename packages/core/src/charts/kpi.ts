@@ -1,6 +1,6 @@
 import type { DataResult, SvgNode } from '../schema/index.ts';
 import { comparedTo, type Trend, trendOf } from './describe.ts';
-import { ASCENT, clean, createPen, type DrawContext, element, frame, type Pen, round, wrap } from './draw.ts';
+import { ASCENT, clean, type DrawContext, element, fit, message, type Pen, round, wrap } from './draw.ts';
 import { formatNumber } from './numbers.ts';
 import { noData, PROTECTED } from './points.ts';
 
@@ -8,26 +8,27 @@ const LARGEST = 4;
 const SMALLEST = 1.5;
 
 export function renderKpi(label: string, result: DataResult, context: DrawContext): SvgNode {
-  for (let size = context.body; size > 0.01; size *= 0.92) {
-    const pen = createPen(context, size);
-    const nodes = draw(pen, label, result);
-    if (nodes) return frame(pen, nodes);
-  }
-  return frame(createPen(context, context.body), []);
+  const instead = result.total !== null ? null : result.totalMasked ? PROTECTED : noData(result.period);
+  const trend = instead === null ? trendOf(result) : null;
+  const at = (change: Trend | null) =>
+    fit(context, context.body, (pen) => draw(pen, label, result, instead, change));
+  // The change goes before the text becomes too small.
+  return at(trend) ?? (trend && at(null)) ?? message(context, instead ?? 'Cadre trop petit pour ce chiffre');
 }
 
-function draw(pen: Pen, label: string, result: DataResult): SvgNode[] | null {
-  const { total, decimals, totalMasked } = result;
+function draw(
+  pen: Pen,
+  label: string,
+  result: DataResult,
+  instead: string | null,
+  trend: Trend | null,
+): SvgNode[] | null {
+  const { total, decimals } = result;
   const { size, em, line, width, height } = pen;
   const unit = clean(result.unit, 60);
   const name = clean(label) || clean(result.name);
   const fits = (text: string) => (at: number) => pen.measure(text, 700, at) <= width;
-  let value =
-    total === null
-      ? totalMasked
-        ? PROTECTED
-        : noData(result.period)
-      : formatNumber(total, { decimals, unit });
+  let value = instead ?? formatNumber(total ?? 0, { decimals, unit });
   let below = name;
   // A long unit would make the figure small: it goes after the label.
   if (total !== null && unit !== '' && !fits(value)(SMALLEST * size)) {
@@ -35,7 +36,6 @@ function draw(pen: Pen, label: string, result: DataResult): SvgNode[] | null {
     below = clean(`${name} (${unit})`, 260);
   }
   const lines = wrap(below, width, 2, pen.measure);
-  const trend = total === null ? null : trendOf(result);
   const direction = trend && trendLines(pen, trend, result);
   const rest = (count: number) => lines.length * line + (count > 0 ? 0.3 * em + count * line : 0);
   for (const change of direction ? [direction.long, direction.short] : [[]]) {
@@ -61,13 +61,18 @@ function draw(pen: Pen, label: string, result: DataResult): SvgNode[] | null {
   return null;
 }
 
+// What the change is compared with, when the whole sentence does not fit.
+const OVER = { none: '', 'previous-period': 'sur une période', 'previous-year': 'sur un an' };
 function trendLines(pen: Pen, { word, amount }: Trend, result: DataResult) {
   const { good, bad, text } = pen.theme.colors;
   const rising = word === 'hausse';
   const neutral = word === 'stable' || result.direction === 'neutral';
   const fill = neutral ? text : rising === (result.direction === 'up-is-good') ? good : bad;
-  const short = word === 'stable' ? 'stable' : `${rising ? '+' : '−'}${amount}, ${word}`;
-  const long = wrap(`${short} ${comparedTo(result)}`.trim(), pen.width - 1.1 * pen.em, 2, pen.measure);
+  const signed = `${rising ? '+' : '−'}${amount}`;
+  const change = word === 'stable' ? word : `${signed}, ${word}`;
+  const over = OVER[result.compare];
+  const short = over ? `${word === 'stable' ? word : signed} ${over}` : change;
+  const long = wrap(`${change} ${comparedTo(result)}`.trim(), pen.width - 1.1 * pen.em, 2, pen.measure);
   // Cut short, the comparison would say nothing.
   return { fill, long: long.some((line) => line.endsWith('…')) ? [short] : long, short: [short] };
 }

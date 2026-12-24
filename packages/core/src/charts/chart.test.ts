@@ -78,7 +78,7 @@ test.each<[string, ChartKind, DataResult, string[]]>([
   ['an area of zones', 'area', resultOf(), ['not-ordered']],
   ['a histogram of zones', 'histogram', resultOf(), ['not-ordered']],
   ['a histogram of classes', 'histogram', classes('0', '10', '20'), []],
-  ['classes in disorder', 'histogram', classes('10', '0', '20'), ['not-ordered']],
+  ['classes sorted by count', 'histogram', classes('10', '0', '20'), []],
   ['a class without a key', 'histogram', classes('', '1'), ['not-ordered']],
   ['nothing', 'bar', resultOf({ points: [], total: null }), ['no-data']],
   ['only masked points', 'bar', resultOf({ points: [masked('A'), masked('B')] }), ['all-masked']],
@@ -206,8 +206,106 @@ test('a protected slice does not overlap the slices beside it', () => {
         .slice(0, 1)
         .flatMap((path) => pathPoints(String(path.d)).map(([x, y]) => Math.hypot(x, y))),
     );
-  // Half of the line around a slice hides its edge.
-  expect(reach(false)).toBeCloseTo(reach(true) - 0.2, 1);
+  expect(reach(false)).toBeCloseTo(reach(true), 2);
+});
+test('classes are drawn in the order of their keys, however the groups arrive', () => {
+  const drawing = draw('histogram', classes('10', '0', '20'));
+  expect(textsOf(drawing).filter((text) => text.endsWith('min'))).toEqual(['0 min', '10 min', '20 min']);
+  expect(barsOf(drawing).map(({ attributes: a }) => a.x)).toEqual([0, 30, 60]);
+  expect(textsOf(drawing).slice(0, 3)).toEqual(['11', '10', '12']);
+});
+const named = (...labels: string[]) =>
+  resultOf({ points: labels.map((label, i) => ({ key: `K${i}`, label, value: 50 - 5 * i })), total: null });
+const PLACES = ['nord', 'sud', 'est'].map((place) => `Atelier de réparation du quartier ${place}`);
+test('two names are never cut into the same one', () => {
+  const quarters = resultOf({
+    grouping: { kind: 'time', unit: 'quarter' },
+    points: ['2023-Q4', '2024-Q1', '2024-Q2', '2024-Q3', '2024-Q4'].map((key) => ({
+      key,
+      label: '',
+      value: 9,
+    })),
+  });
+  expect(textsOf(draw('donut', quarters, 60, 42))).toEqual(expect.arrayContaining(['T4 2023', 'T4 2024']));
+  // On two lines when there is room.
+  for (const kind of ['donut', 'stacked-bar-100', 'bar'] as const)
+    expect(textsOf(draw(kind, named(...PLACES), 90, 60)).join(' '), kind).toContain('quartier sud');
+  // Otherwise no drawing, rather than names that nobody can tell apart.
+  const names = [...PLACES, 'Halle', 'Dépôt', 'Selle', 'Pneus', 'Roues'];
+  for (const kind of ['stacked-bar-100', 'bar'] as const)
+    expect(textsOf(draw(kind, named(...names), 45, 30)).join(' '), kind).toBe(
+      'Cadre trop petit pour ce graphique',
+    );
+  expect(textsOf(draw('donut', named(...PLACES), 40, 30)).join(' ')).toBe(
+    'Cadre trop petit pour ce graphique',
+  );
+  // The same name twice in the data is not the fault of the drawing.
+  expect(textsOf(draw('bar', named('Halle', 'Halle')))).toContain('Halle');
+});
+test('a word is cut with an ellipsis, not split over two lines', () => {
+  const texts = textsOf(draw('donut', named('Anticonstitutionnellement', 'Halle'), 60, 42));
+  expect(texts.some((text) => /^Anti.*…$/.test(text))).toBe(true);
+});
+test('the unit is written after a word that suits all of them', () => {
+  expect(textsOf(draw('bar', resultOf({ unit: 'pour 1 000 habitants' })))).toContain(
+    'Unité : pour 1 000 habitants',
+  );
+});
+test('few bars use the whole width, without becoming slabs', () => {
+  const drawing = draw('bar', resultOf({ points: groups(51, 30, 12) }), 180, 65);
+  const bars = barsOf(drawing).map(({ attributes: a }) => a);
+  expect(bars.map(({ width }) => width)).toEqual([20, 20, 20]);
+  expect(bars.map(({ x }) => x)).toEqual([20, 80, 140]);
+  expect(nodesOf(drawing, 'path').some(({ attributes }) => /^M0,[\d.]+H180$/.test(attributes.d ?? ''))).toBe(
+    true,
+  );
+});
+test('a zero has no surface among many bars either', () => {
+  const values = Array.from({ length: 60 }, (_, i) => (i % 3 ? 10 + i : 0));
+  const months = byMonth(values);
+  const points = months.points.map((point) => ({ ...point, previous: point.value }));
+  const drawing = draw('grouped-bar', { ...months, compare: 'previous-year', points }, 180, 60);
+  const paths = nodesOf(drawing, 'path').map(({ attributes }) => attributes);
+  const series = paths.filter((a) => a.d?.includes('v') && (a.fill === color || a.stroke === color));
+  expect(series).toHaveLength(2);
+  for (const { d = '' } of series) expect(d.match(/M/g)).toHaveLength(40);
+  // A tiny value of the comparison is a thin bar, not an outline larger than it.
+  const tiny = points.map((point, i) => ({ ...point, previous: i === 1 ? 0.2 : point.value }));
+  const thin = nodesOf(
+    draw('grouped-bar', { ...months, compare: 'previous-year', points: tiny }, 180, 60),
+    'path',
+  );
+  expect(thin.find(({ attributes: a }) => a.fill === color)?.attributes.d?.match(/M/g)).toHaveLength(41);
+});
+test('a thin slice is not hidden by the lines beside it', () => {
+  const drawing = draw('donut', resultOf({ points: groups(500, 300, 2, 198), total: 1000 }), 90, 55);
+  const [ring] = nodesOf(drawing, 'g');
+  const lines = (ring?.children ?? []).flatMap((node) =>
+    typeof node !== 'string' && node.attributes.stroke === DEFAULT_THEME.colors.background
+      ? [node.attributes['stroke-width'] as number]
+      : [],
+  );
+  // Length of the arc of the thin one, in the middle of the ring.
+  const arc = 0.002 * 2 * Math.PI * 18.7 * 0.79;
+  expect(lines).toHaveLength(4);
+  expect(lines.filter((width) => width === 0.4)).toHaveLength(2);
+  for (const width of lines) expect(width === 0.4 || width < arc / 2).toBe(true);
+});
+test('a part that is not zero is never written as zero', () => {
+  for (const kind of ['donut', 'stacked-bar-100'] as const) {
+    const texts = textsOf(draw(kind, resultOf({ points: groups(60000, 40000, 1, 0), total: null })));
+    expect(texts).toEqual(
+      expect.arrayContaining(['60,0\u202f%', '40,0\u202f%', '<\u00a00,1\u202f%', '0,0\u202f%']),
+    );
+  }
+});
+test('a stacked bar is in the middle of a tall frame', () => {
+  const drawing = draw('stacked-bar-100', resultOf({ points: groups(117, 51), total: 168 }), 90, 90);
+  const { texts, points } = read(drawing);
+  const top = Math.min(...points.map(([, y]) => y));
+  const bottom = 90 - Math.max(...texts.map((text) => text.bottom));
+  expect(top).toBeGreaterThan(15);
+  expect(Math.abs(top - bottom)).toBeLessThan(2);
 });
 test('what carries information stands out from the background', () => {
   const { background, text } = DEFAULT_THEME.colors;
@@ -372,7 +470,7 @@ test.each(KINDS)(
       expect(svgNodeSchema.safeParse(drawing).success, `seed ${seed}`).toBe(true);
       expect(withinLimits([drawing, describeChart(kind, result)]), `seed ${seed}`).toBe(true);
       expect(draw(kind, result, width, height)).toEqual(drawing);
-      if (drawing.children.length > 4) drawn++;
+      if (nodesOf(drawing, 'path').length + nodesOf(drawing, 'rect').length > 0) drawn++;
     }
     // Most are real drawings, not sentences.
     expect(drawn).toBeGreaterThan(kind === 'donut' || kind === 'stacked-bar-100' ? 40 : 100);

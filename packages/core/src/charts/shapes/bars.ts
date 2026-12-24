@@ -12,10 +12,9 @@ import {
   legend,
   MIDDLE,
   max,
+  namesOf,
   type Pen,
   round,
-  shorten,
-  wrap,
 } from '../draw.ts';
 import type { Mark } from '../points.ts';
 import { axisOf, domainOf, drawAxis, drawLabels, labelRows } from '../scales.ts';
@@ -59,12 +58,15 @@ function drawBars(pen: Pen, rectangles: readonly Rectangle[], separated: boolean
       return node;
     });
   }
-  return [0, 1].flatMap((side) => {
-    const boxes = rectangles.filter((rectangle) => rectangle.side === side).map(({ box }) => box);
+  // A zero has no surface: a path would still draw the outline of one.
+  const drawn = rectangles.filter(({ box }) => round(box.width) > 0 && round(box.height) > 0);
+  // Too thin to be hollow: filled.
+  const isHollow = ({ side, box }: Rectangle) => side === 1 && Math.min(box.width, box.height) > 2 * HOLLOW;
+  return [false, true].flatMap((outline) => {
+    const boxes = drawn.filter((rectangle) => isHollow(rectangle) === outline).map(({ box }) => box);
     if (boxes.length === 0) return [];
-    const outline = side === 1;
     const d = boxes
-      .map((box) => (outline && box.height > HOLLOW ? inset(box) : box))
+      .map((box) => (outline ? inset(box) : box))
       .map(({ x, y, width, height }) => {
         const [w, h] = [round(width), round(height)];
         return `M${round(x)},${round(y)}h${w}v${h}h${round(-w)}Z`;
@@ -113,8 +115,8 @@ function vertical(
   const widestValue = max(texts.map((text) => pen.measure(text))) + 0.3 * em;
   const fill = joined ? 1 : 0.72;
   // A bar as wide as the page would be a slab.
-  const stepIn = (room: number) => Math.min(room / marks.length, joined ? room : Math.max(28, widest));
-  const direct = widestValue <= stepIn(width) * (pair ? fill / 2 : 1);
+  const thicknessIn = (step: number) => Math.min((step * fill) / (pair ? 2 : 1), joined ? step : 20);
+  const direct = widestValue <= (pair ? thicknessIn(width / marks.length) : width / marks.length);
   const bottom = height - (ordered ? labelRows(marks) : 1) * line - gap;
   const values = entries.map(({ value }) => value);
   const domain = domainOf(values, unit);
@@ -126,13 +128,13 @@ function vertical(
   if (!direct && !axis) return null;
   const { low, high } = axis ?? domain;
   const left = axis ? axis.width + 0.8 * em : 0;
-  const step = stepIn(width - left);
-  const thickness = (step * fill) / (pair ? 2 : 1);
+  const step = (width - left) / marks.length;
+  const thickness = thicknessIn(step);
   // An outline needs some room inside.
   if (step < widest || thickness < (pair ? 3 * HOLLOW : 0.25)) return null;
   const y = (value: number) => bottom - below - ((value - low) / (high - low)) * room;
-  const end = left + step * marks.length;
-  const start = (index: number, side: number) => left + (index + (1 - fill) / 2) * step + side * thickness;
+  const start = (index: number, side: number) =>
+    left + (index + 0.5) * step + (pair ? side - 1 : -0.5) * thickness;
 
   const { muted } = pen.theme.colors;
   const rectangles = entries.map(({ index, side, value }) => {
@@ -140,16 +142,25 @@ function vertical(
     return { side, box: { x: start(index, side), y: from, width: thickness, height: to - from } };
   });
   const masked = marks.flatMap(({ masked }, index) =>
-    masked ? [{ x: start(index, 0), y: top + above, width: step * fill, height: bottom - top - above }] : [],
+    masked
+      ? [
+          {
+            x: start(index, 0),
+            y: top + above,
+            width: thickness * (pair ? 2 : 1),
+            height: bottom - top - above,
+          },
+        ]
+      : [],
   );
   const missing = missingOf(marks, pair).map(({ index, side }) =>
     cross(start(index, side) + thickness / 2, y(0) - 0.5 * em, Math.min(em, 2 * thickness)),
   );
   return [
-    ...(axis ? drawAxis(pen, axis, y, axis.width, end) : []),
+    ...(axis ? drawAxis(pen, axis, y, axis.width, width) : []),
     ...(masked.length > 0 ? [hatch(masked, muted)] : []),
     ...drawBars(pen, rectangles, joined && step > 1),
-    drawBaseline(`M${round(left)},${round(y(0))}H${round(end)}`, muted),
+    drawBaseline(`M${round(left)},${round(y(0))}H${round(width)}`, muted),
     ...(missing.length > 0 ? [crosses(missing.join(''), muted)] : []),
     ...(direct ? entries : []).map(({ index, side, value }, i) => {
       const baseline = value < 0 ? y(value) + ASCENT * em : y(value) - 0.3 * em;
@@ -177,6 +188,13 @@ function horizontal(
   const row = Math.min((end - top) / marks.length, line * (pair ? 3.4 : 2.4));
   if (row < line * (pair && direct ? 2.4 : 1)) return null;
   const labelWidth = Math.min(max(marks.map(({ label }) => pen.measure(label))), 0.42 * width);
+  const names = namesOf(
+    marks.map(({ label }) => label),
+    labelWidth,
+    Math.min(2, Math.floor(row / line)),
+    pen.measure,
+  );
+  if (!names) return null;
   const entries = entriesOf(marks, pair);
   const texts = entries.map(({ value }) => format(value));
   const values = entries.map(({ value }) => value);
@@ -205,7 +223,6 @@ function horizontal(
   const missing = missingOf(marks, pair).map(({ index, side }) =>
     cross(x(0) + 0.6 * em, start(index, side) + thickness / 2, em),
   );
-  const rows = Math.min(2, Math.floor(row / line));
   const bottom = top + row * marks.length;
   const ticks = axis?.ticks ?? [];
   const grid = ticks.map(({ value }) => `M${round(x(value))},${round(top)}V${round(bottom)}`).join('');
@@ -228,9 +245,7 @@ function horizontal(
         value < 0 ? { anchor: 'end' } : {},
       ),
     ),
-    ...marks.flatMap(({ label }, index) => {
-      const lines =
-        rows < 2 ? [shorten(label, labelWidth, pen.measure)] : wrap(label, labelWidth, rows, pen.measure);
+    ...names.flatMap((lines, index) => {
       const first = top + (index + 0.5) * row - ((lines.length - 1) * line) / 2 + MIDDLE * em;
       return lines.map((text, i) => pen.write(0, first + i * line, text));
     }),

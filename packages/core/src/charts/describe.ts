@@ -79,14 +79,19 @@ export function describeChart(kind: ChartKind, result: DataResult): string {
   const shown = own.flatMap(({ label, value }) =>
     value === null ? [] : [{ label: clean(label, 100), value }],
   );
-  const others = marks.find(({ key }) => key === OTHERS)?.value ?? null;
+  const none = marks.find(({ key }) => key === NONE)?.value ?? null;
+  const others = marks.find(({ key }) => key === OTHERS);
   const masked = marks.filter((mark) => mark.masked).length;
   const missing = own.filter((mark) => mark.value === null && !mark.masked).length;
-  const place = ({ label, value }: (typeof shown)[number]) => `${label}, ${write(value, result)}`;
+  const place = ({ label, value }: (typeof shown)[number]) => {
+    const text = write(value, result);
+    const equal = shown.filter((other) => write(other.value, result) === text).length > 1;
+    return `${label}, ${text}${equal ? ' (à égalité)' : ''}`;
+  };
   const highest = shown.reduce((a, b) => (b.value > a.value ? b : a), shown[0] as (typeof shown)[number]);
   const lowest = shown.reduce((a, b) => (b.value < a.value ? b : a), shown[0] as (typeof shown)[number]);
-  // With a masked value, "maximum" alone would claim something about it.
-  const among = masked > 0 ? ' affiché' : '';
+  // "Maximum" alone would claim something about a masked value, or about the groups inside "Autres".
+  const among = masked > 0 || others ? ' affiché' : '';
   // One masked value would be the total minus the others.
   const total = masked === 1 ? null : result.total;
   return join(
@@ -95,8 +100,9 @@ export function describeChart(kind: ChartKind, result: DataResult): string {
       `${join([...about, shown.length > 0 && count(shown.length, 'valeur', 'valeurs')], ', ')}.`,
       shown.length > 0 && `Maximum${among} : ${place(highest)}.`,
       // The smallest groups are inside "Autres".
-      shown.length > 0 && others === null && `Minimum${among} : ${place(lowest)}.`,
-      others !== null && `Autres : ${write(others, result)}.`,
+      shown.length > 0 && !others && `Minimum${among} : ${place(lowest)}.`,
+      none !== null && `Non renseigné : ${write(none, result)}.`,
+      others?.value != null && `Autres : ${write(others.value, result)}.`,
       masked > 0 && `${count(masked, 'valeur protégée', 'valeurs protégées')}.`,
       missing > 0 && `${count(missing, 'valeur non disponible', 'valeurs non disponibles')}.`,
       total !== null && `${additivity === 'sum' ? 'Total' : 'Ensemble'} : ${write(total, result)}.`,

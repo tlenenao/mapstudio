@@ -51,18 +51,13 @@ export function marksOf({ grouping, points, name, total, previousTotal }: DataRe
 }
 export const valuesOf = (marks: readonly Mark[]): number[] => marks.flatMap(({ value }) => value ?? []);
 
-// Classes of a histogram, in the order of their keys. Null: the keys are not increasing numbers.
-// The masked ones come last in the result, so only the others can tell.
+// Classes of a histogram, in the order of their keys: the groups arrive sorted by value. Null: a key is not a number.
 export function classesOf(marks: readonly Mark[]): Mark[] | null {
-  const numbers = (list: readonly Mark[]) =>
-    list.map(({ key }) => (key.trim() === '' ? Number.NaN : Number(key)));
-  if (!numbers(marks).every(Number.isFinite)) return null;
-  const shown = numbers(marks.filter(({ masked }) => !masked));
-  if (shown.some((key, i) => i > 0 && key <= (shown[i - 1] as number))) return null;
+  if (!marks.every(({ key }) => key.trim() !== '' && Number.isFinite(Number(key)))) return null;
   return marks.toSorted((a, b) => Number(a.key) - Number(b.key));
 }
 
-// `value` is null for the masked points, drawn as one part; `tenths` is a whole number of tenths of a percent.
+// All the masked points are one part, without a figure. `tenths`: whole number of tenths of a percent.
 export type Part = { label: string; weight: number; tenths: number; kind: 'shown' | 'masked' | 'empty' };
 // Null: a part of the whole would give a masked value away, as the total minus the others.
 export function partsOf(marks: readonly Mark[], total: number | null): Part[] | null {
@@ -73,8 +68,8 @@ export function partsOf(marks: readonly Mark[], total: number | null): Part[] | 
   // A tiny rest comes from the rounding of the sum.
   if (hidden === 1 || (hidden > 1 && rest <= 1e-9 * sum)) return null;
   const parts = shown.map(
-    ({ label, value }): Omit<Part, 'tenths'> => ({
-      label,
+    ({ key, label, value }): Omit<Part, 'tenths'> => ({
+      label: shortPeriod(key, label),
       weight: value ?? 0,
       kind: value === null ? 'empty' : 'shown',
     }),
@@ -87,11 +82,17 @@ export function partsOf(marks: readonly Mark[], total: number | null): Part[] | 
   return parts.map((part, i) => ({ ...part, tenths: tenths[i] as number }));
 }
 
+// "T4 2023" for a period, whose long name could be cut before the year.
+function shortPeriod(key: string, label: string): string {
+  const period = periodParts(key);
+  return period?.year && period.long === label ? `${period.short} ${period.year}` : label;
+}
+
 const MAX_PARTS = { donut: 5, 'stacked-bar-100': 8 };
 export function chartProblems(kind: ChartKind, result: DataResult): ChartProblem[] {
   const marks = marksOf(result);
   const values = valuesOf(marks);
-  // The groups that are shown beside a masked total would give it away.
+  // Added up, the groups would give a masked total away: none of them is shown.
   if (result.totalMasked) return ['all-masked'];
   if (values.length === 0) return [marks.some(({ masked }) => masked) ? 'all-masked' : 'no-data'];
   switch (kind) {

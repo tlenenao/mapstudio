@@ -36,16 +36,23 @@ test('a masked total gives neither a figure nor a change', () => {
     'Graphique en barres. Réparations par zone, année 2024. Donnée protégée.',
   );
 });
-test('chart: "Non renseigné" is neither a value, nor the lowest', () => {
+test('chart: "Non renseigné" is neither a value, nor the lowest, but is said', () => {
   expect(describeChart('bar', resultOf())).toBe(
-    'Graphique en barres. Réparations par zone, année 2024, 6 valeurs. Maximum : Indigo, 51. Minimum : Amber, 29. Total : 240.',
+    'Graphique en barres. Réparations par zone, année 2024, 6 valeurs. Maximum : Indigo, 51. Minimum : Amber, 29. Non renseigné : 6. Total : 240.',
   );
 });
-test('"Autres" is not the highest value, and holds the lowest', () => {
+test('equal values: the one named is not alone', () => {
+  const text = (...values: number[]) => describeChart('bar', resultOf({ points: groups(...values) }));
+  expect(text(51, 51, 12)).toContain('Maximum : Zone 0, 51 (à égalité). Minimum : Zone 2, 12. ');
+  expect(text(51, 0, 0)).toContain('Maximum : Zone 0, 51. Minimum : Zone 1, 0 (à égalité). ');
+});
+test('"Autres" may hold the highest value of an average, and holds the lowest', () => {
   const points = [...ZONES.slice(0, 3), { key: '__others__', label: 'Autres', value: 107 }];
   expect(describeChart('bar', resultOf({ points }))).toBe(
-    'Graphique en barres. Réparations par zone, année 2024, 3 valeurs. Maximum : Indigo, 51. Autres : 107. Total : 240.',
+    'Graphique en barres. Réparations par zone, année 2024, 3 valeurs. Maximum affiché : Indigo, 51. Autres : 107. Total : 240.',
   );
+  const hidden = [...ZONES.slice(0, 3), { ...masked('__others__'), label: 'Autres' }];
+  expect(describeChart('bar', resultOf({ points: hidden }))).not.toContain('Minimum');
 });
 test('periods, an average, a comparison', () => {
   expect(

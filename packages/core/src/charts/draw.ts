@@ -79,6 +79,22 @@ export function createPen({ size: frame, theme, measureText }: DrawContext, size
       ),
   };
 }
+// Smallest text, in points, unless the body of the page is already smaller.
+const SMALLEST = 7;
+// The drawing with the largest text that fits, from the size `from` down. Null: the frame is too small.
+export function fit(
+  context: DrawContext,
+  from: number,
+  draw: (pen: Pen) => SvgNode[] | null,
+): SvgNode | null {
+  const smallest = Math.min(SMALLEST, context.body);
+  for (let size = from; ; size *= 0.92) {
+    const pen = createPen(context, Math.max(size, smallest));
+    const nodes = draw(pen);
+    if (nodes) return frame(pen, nodes);
+    if (size <= smallest) return null;
+  }
+}
 export const frame = ({ theme, width, height, em }: Pen, children: SvgNode[]): SvgNode =>
   element(
     'svg',
@@ -114,13 +130,31 @@ export function wrap(text: string, width: number, lines: number, measure: Measur
   let rest = text;
   while (rest !== '' && result.length < lines - 1 && measure(rest) > width) {
     const start = beginning(rest, width, measure);
-    if (start === '') break;
     const space = rest[start.length] === ' ' ? start.length : start.lastIndexOf(' ');
-    const line = space > 0 ? rest.slice(0, space) : start;
+    // A word is cut with an ellipsis, not split.
+    if (space <= 0) break;
+    const line = rest.slice(0, space);
     result.push(line);
     rest = rest.slice(line.length).trimStart();
   }
   return [...result, shorten(rest, width, measure)].filter((line) => line !== '');
+}
+
+// Names on one line or more. Null: once cut, two different names would read the same.
+export function namesOf(
+  names: readonly string[],
+  width: number,
+  lines: number,
+  measure: Measure,
+): string[][] | null {
+  const written = names.map((name) => wrap(name, width, lines, measure));
+  const read = new Map<string, string>();
+  for (const [i, name] of names.entries()) {
+    const text = (written[i] ?? []).join('\n');
+    if ((read.get(text) ?? name) !== name) return null;
+    read.set(text, name);
+  }
+  return written;
 }
 
 // A sentence in place of a drawing, always whole: smaller rather than cut.

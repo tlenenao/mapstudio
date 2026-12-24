@@ -27,7 +27,7 @@ export function notesOf(marks: readonly Mark[], reading: Reading, pair: boolean)
     ({ value, previous, masked }) => !masked && (value === null || (pair && previous === null)),
   );
   const items: LegendItem[] = [];
-  if (reading.unitName) items.push({ mark: 'none', label: `En ${reading.unitName}` });
+  if (reading.unitName) items.push({ mark: 'none', label: `Unité : ${reading.unitName}` });
   if (pair)
     items.push({ mark: 'solid', label: 'Période affichée' }, { mark: 'hollow', label: reading.compared });
   if (marks.some(({ masked }) => masked)) items.push({ mark: 'hatch', label: PROTECTED });
