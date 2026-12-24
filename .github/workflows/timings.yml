@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-# One series at a time, and all of them to their end.
+# One series at a time, and to its end. Of those that wait, only the newest is kept.
 concurrency: { group: "timings-${{ github.ref }}" }
 env:
   # `1`: a median over 120 % of its budget fails the job. For a runner of our own only.

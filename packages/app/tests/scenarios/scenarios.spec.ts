@@ -250,6 +250,7 @@ test('7 goes back to the previous period, without a request', async ({ page, ser
   expect(asked).toEqual([]);
 });
 
+const transform = (page: Page, id: string) => block(page, id).evaluate(({ style }) => style.transform);
 const HANDLE = '[data-frame="chart-0"] [data-handle]';
 for (const { name, id, from, to, dx, isDone } of [
   {
@@ -268,6 +269,7 @@ for (const { name, id, from, to, dx, isDone } of [
     await openEditor(page, 30);
     await frame(page, id).click();
     const [start, end] = [await pointOf(page, from), await pointOf(page, to)];
+    const before = await transform(page, id);
     const asked: string[] = [];
     page.on('request', (request) => asked.push(request.url()));
     await page.mouse.move(start.x, start.y);
@@ -276,6 +278,8 @@ for (const { name, id, from, to, dx, isDone } of [
     await measureFrames(page, name, blank, () =>
       page.mouse.move(end.x + dx, end.y, { steps: isTimed ? 90 : 10 }),
     );
+    // The block follows the pointer before it is dropped.
+    await expect.poll(() => transform(page, id)).not.toBe(before);
     await page.mouse.up();
     expect(asked, 'requests during the gesture').toEqual([]);
     await expect(page.locator('[data-marker]:visible')).toHaveCount(0);
@@ -307,9 +311,13 @@ test('11 types 200 characters in a text', async ({ page, service }) => {
   // ProseMirror puts the cursor back during the 200 ms that follow the focus.
   await page.waitForTimeout(250);
   await measure(page, '11 Type 200 characters in a text, longest interaction', 200, async () => {
+    const count = () => page.evaluate(() => performance.interactionCount);
+    const before = await count();
     // As a fast typist.
     await page.keyboard.type(words, { delay: isTimed ? 60 : 0 });
     await calm(page);
+    // Otherwise a browser that tells nothing would look fast.
+    if (isTimed) expect((await count()) - before).toBeGreaterThanOrEqual(words.length);
     return longestInteraction(page);
   });
   await expect(box).toHaveText(words);
@@ -318,6 +326,8 @@ test('11 types 200 characters in a text', async ({ page, service }) => {
 });
 
 test('12 undoes then redoes 20 times', async ({ page, service }) => {
+  // Sixty presses, each followed by up to one second of `calm`.
+  test.slow();
   seed(service, 30);
   await openEditor(page, 30);
   await frame(page, 'chart-0').click();
@@ -350,13 +360,17 @@ test('13 changes the format, A4 to A3 landscape', async ({ page, service }) => {
   await measure(page, '13 Change format, A4 to A3 landscape', 300, () =>
     untilShown(page, sheet, () => changePage(page, { format: 'a3-landscape' })),
   );
-  const { width, height } = FORMATS['a3-landscape'];
-  await expect
-    .poll(async () => {
-      const box = await page.locator(sheet).boundingBox();
-      return box && box.width / box.height;
-    })
-    .toBeCloseTo(width / height, 1);
+  // In millimetres, whatever the zoom.
+  const sizeOf = (selector: string) =>
+    page.locator(selector).evaluate((element) => {
+      const { offsetWidth, offsetHeight } = element as HTMLElement;
+      return { width: (offsetWidth * 25.4) / 96, height: (offsetHeight * 25.4) / 96 };
+    });
+  const { width, height } = await sizeOf(sheet);
+  expect(width).toBeCloseTo(FORMATS['a3-landscape'].width, 0);
+  expect(height).toBeCloseTo(FORMATS['a3-landscape'].height, 0);
+  // The blocks were placed again: at its place on the A4 page, the title would span less than half.
+  expect((await sizeOf('[data-block="title"]')).width).toBeGreaterThan(0.8 * width);
   await expect(page.locator('[data-block]')).toHaveCount(12);
   await expect(drawings(page, /240, année 2024\.$/)).toHaveCount(8);
 });
@@ -369,6 +383,8 @@ test('14 reopens after a reload during an outage', async ({ page, service }) => 
   await frame(page, 'hero-3').click();
   await page.keyboard.press('Delete');
   await expect(block(page, 'hero-3')).toHaveCount(0);
+  // Written on this device, or the reload could come first.
+  await expect(page.getByText(/^Enregistré sur cet appareil/).first()).toBeVisible();
   const kept = shows(12).replace(':has([data-block="hero-3"] [role="img"])', '');
   await measure(page, '14 Reopen after a reload during an outage', 2000, async () => {
     await page.reload({ waitUntil: 'commit' });

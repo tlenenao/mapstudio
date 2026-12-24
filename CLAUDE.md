@@ -99,6 +99,7 @@ Accessibilité WCAG 2.1 AA : tout geste au pointeur a un équivalent clavier.
 - Commits atomiques, messages conventionnels en anglais. Ne jamais contourner un hook (`--no-verify`).
 - Suivre la CI jusqu'à son terme ; si elle est rouge, lire les journaux et corriger la cause.
 - Une fusion à la fois, branche à jour, historique linéaire. `main` rouge : plus aucune fusion avant réparation.
+- `timings` rouge sur `main` : lire le journal. Une durée n'arrête pas les fusions ; un scénario qui échoue par son résultat les arrête.
 - Actions GitHub épinglées par SHA et portables vers Gitea. Images construites par la CI seulement.
 - Trois échecs de même cause : mettre la tâche de côté et la signaler ([ADR-67](docs/adr/0067-autonomous-execution.md)).
 
