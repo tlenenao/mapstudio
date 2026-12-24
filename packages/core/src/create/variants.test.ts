@@ -376,14 +376,14 @@ test.each([
 
 test('a masked result has no map, not even that of a place', () => {
   const variant = first([want('main', 'map', { optional: true })], { entity: SECTOR });
-  const rings = [
+  const rings: [number, number][][] = [
     [
       [0, 0],
       [1, 0],
       [1, 1],
       [0, 0],
     ],
-  ] as const;
+  ];
   const zones = ['S1', 'S2'].map((code) => ({ code, name: code, rings }));
   const options = { ...inputOf(resultOf()).options, highlight: 'S1' };
   const input = inputOf(resultOf({ points: ['S1', 'S2'].map(masked), total: 240 }), {
