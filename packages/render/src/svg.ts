@@ -3,6 +3,7 @@ import {
   type ComputedDocument,
   convert,
   FORMATS,
+  type FontFamily,
   type FrozenParagraph,
   type Rect,
   type SvgNode,
@@ -20,8 +21,10 @@ const LINE = 1;
 // 0.26 mm too early. Lines are written in smaller units.
 const FINE = 100;
 
-const quoted = (family: string) => `'${family.replaceAll("'", '')}'`;
-const styleKey = (family: string, weight: number, italic: boolean) => `${quoted(family)} ${weight} ${italic}`;
+// Without quotes, a name with a number is not valid CSS, and the browser ignores it.
+const quoted = (family: FontFamily) => `'${family}'` as const;
+type Quoted = ReturnType<typeof quoted>;
+const styleKey = (family: Quoted, weight: number, italic: boolean) => `${family} ${weight} ${italic}`;
 
 /** Same picture as the page view. A file of its own: fonts and maps are inside, nothing is asked for. */
 export function documentToSvg(document: ComputedDocument, fonts: FontFiles): string {
@@ -37,7 +40,7 @@ export function documentToSvg(document: ComputedDocument, fonts: FontFiles): str
       let shift = 0;
       const runs = line.runs.map(({ text, bold, italic, position }) => {
         const weight = bold ? 700 : style.weight;
-        used.add(styleKey(style.family, weight, italic === true));
+        used.add(styleKey(quoted(style.family), weight, italic === true));
         const move = (position ? SHIFT[position] * size : 0) - shift;
         shift += move;
         const attributes = {
@@ -61,20 +64,12 @@ export function documentToSvg(document: ComputedDocument, fonts: FontFiles): str
     });
   }
 
-  function drawn(node: SvgNode, inherited: { family: string; weight: number }): SvgNode {
-    const { 'font-family': family = inherited.family, 'font-weight': weight = inherited.weight } =
-      node.attributes;
-    if (node.children.some((child) => typeof child === 'string')) used.add(styleKey(family, weight, false));
-    return {
-      ...node,
-      attributes:
-        node.attributes['font-family'] === undefined
-          ? node.attributes
-          : { ...node.attributes, 'font-family': quoted(family) as never },
-      children: node.children.map((child) =>
-        typeof child === 'string' ? child : drawn(child, { family, weight }),
-      ),
-    };
+  function useFonts({ attributes, children }: SvgNode, family: Quoted, weight: number): void {
+    const { 'font-family': own = family, 'font-weight': ownWeight = weight } = attributes;
+    for (const child of children) {
+      if (typeof child === 'string') used.add(styleKey(own, ownWeight, false));
+      else useFonts(child, own, ownWeight);
+    }
   }
 
   function contentOf({ content, rect }: ComputedBlock): SvgNode[] {
@@ -83,9 +78,10 @@ export function documentToSvg(document: ComputedDocument, fonts: FontFiles): str
       case 'text':
         return content.paragraphs.flatMap(linesOf);
       case 'drawing': {
-        const node = drawn(content.drawing, { family: theme.fonts.body, weight: 400 });
-        const attributes = { ...node.attributes, ...content.drawingRect };
-        return [...content.caption.flatMap(linesOf), { ...node, attributes }];
+        const { drawing, drawingRect, caption } = content;
+        useFonts(drawing, quoted(theme.fonts.body), 400);
+        const attributes = { ...drawing.attributes, ...drawingRect };
+        return [...caption.flatMap(linesOf), { ...drawing, attributes }];
       }
       case 'map': {
         const file = files.find(({ id }) => id === content.files.svg);
@@ -111,7 +107,7 @@ export function documentToSvg(document: ComputedDocument, fonts: FontFiles): str
     return element('g', attributes, contentOf(block));
   });
   const faces = fonts
-    .filter(({ family, weight, italic }) => used.has(styleKey(family, weight, italic)))
+    .filter(({ family, weight, italic }) => used.has(styleKey(quoted(family), weight, italic)))
     .map(
       ({ family, weight, italic, base64 }) =>
         `@font-face{font-family:${quoted(family)};font-weight:${weight};font-style:${italic ? 'italic' : 'normal'};` +

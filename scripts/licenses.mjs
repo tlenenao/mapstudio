@@ -17,6 +17,8 @@ const allowed = new Set([
 const embedded = [
   // windowsZones, in packages/data/src/planner/windows-zones.json, with its notice beside it.
   { name: 'cldr-core', version: '49.1.0', license: 'Unicode-3.0' },
+  // French patterns inside the npm package `hyphen`, without their notice: packages/core/src/text/hyph-fr.LICENSE.txt.
+  { name: 'hyph-fr', version: '2.13', license: 'MIT' },
 ];
 
 // Recursive: the root of the workspace has no production dependency.

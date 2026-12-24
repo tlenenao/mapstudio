@@ -9,6 +9,7 @@
   "dependencies": {
     "d3-array": "3.2.5",
     "d3-shape": "3.2.1",
+    "hyphen": "1.14.1",
     "immer": "11.2.26",
     "zod": "4.6.7"
   },

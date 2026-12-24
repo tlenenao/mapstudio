@@ -171,7 +171,7 @@ test('a drawing keeps its own scale, its colours and its fonts, below its captio
     attributes: { viewBox: '0 0 196 80', 'font-size': 4, fill: '#445566' },
     children: [
       text({ x: 1, 'font-weight': 700 }, 'Zone & co'),
-      text({ 'font-family': 'Source Serif 4' as never }, 'b'),
+      text({ 'font-family': "'Source Serif 4'" }, 'b'),
     ],
   };
   const svg = svgOf([drawingOf(drawing, [paragraphOf()])]);
@@ -187,7 +187,6 @@ test('a drawing keeps its own scale, its colours and its fonts, below its captio
     fill: '#445566',
   });
   expect(content(nested)).toBe('Zone & cob');
-  // Without quotes, a name with a number is not valid CSS, and the browser ignores it.
   expect(all(nested as Element, 'text')[1]?.attributes['font-family']).toBe("'Source Serif 4'");
   // The caption, then the text without a font of its own, in the font of the theme.
   expect(facesOf(svg)).toEqual([
