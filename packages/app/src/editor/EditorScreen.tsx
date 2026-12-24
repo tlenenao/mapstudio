@@ -6,6 +6,7 @@ import { flushSync } from 'react-dom';
 import { isUncited, SidePanel } from '../blocks/SidePanel.tsx';
 import type { BlockData, Composer, Composition } from '../page/compose.ts';
 import { createComposer } from '../page/compose.ts';
+import type { Saving } from '../persistence/useSync.ts';
 import { createMeasurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
 import { blockOf, nameOf } from './announce.ts';
@@ -65,6 +66,8 @@ export function EditorScreen({
   metadata,
   saved,
   account,
+  saving,
+  onExportLost,
   composerRef,
   onComposed,
   measurer = createMeasurer,
@@ -80,7 +83,11 @@ export function EditorScreen({
   saved: FrozenLayout | null;
   // The session, at the top of the screen.
   account?: ReactNode;
-  // For what works on the page shown: `settled` gives the last document, to save its lines and to export it.
+  // Without it, the page cannot be exported.
+  saving?: Saving;
+  // True when the screen goes with its export dialog still open, false when one is asked for. Always the same one.
+  onExportLost?: (isLost: boolean) => void;
+  // For what works on the page shown: `settled` gives the last document.
   composerRef?: RefObject<Composer | null>;
   // Each page shown, once it is. The same one for the life of the screen.
   onComposed?: (composition: Composition) => void;
@@ -142,7 +149,7 @@ export function EditorScreen({
         {account}
       </header>
       {composer && composition ? (
-        <Canvas store={store} composition={composition} settled={composer.settled} announce={announce} />
+        <Canvas {...{ store, composition, saving, onExportLost, announce }} settled={composer.settled} />
       ) : (
         // The other region says what failed.
         <p>{failed ? '' : texts.loading}</p>

@@ -122,10 +122,15 @@ export function SaveStatus({
   saving,
   view,
   onCopied,
+  message = '',
+  onMessageClosed,
 }: {
   saving: Saving | null;
   view: SaveView | null;
   onCopied: (id: string) => void;
+  /** Of the page that was replaced, until the person closes it. */
+  message?: string;
+  onMessageClosed?: () => void;
 }): ReactNode {
   const line = useRef<HTMLParagraphElement>(null);
   const now = useNow();
@@ -227,6 +232,8 @@ export function SaveStatus({
       notice = say.recovered(content.recovered);
   }
 
+  if (message) notice = [notice, message].filter(Boolean).join(' ');
+
   // Otherwise the dialog would open on its own at the next conflict.
   if (isChoosing && !choice) setIsChoosing(false);
 
@@ -247,6 +254,7 @@ export function SaveStatus({
             notice &&
             button(say.close, () => {
               setCopied('');
+              onMessageClosed?.();
               setClosed(view?.content?.key ?? 0);
             })
           }
