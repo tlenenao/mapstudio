@@ -20,11 +20,10 @@ export function openData(auth: Auth, config: AppConfig, settings: AppSettings): 
       queries: {
         gcTime: 30 * 60_000,
         // Offline, a request must fail and say so, not wait without a word.
-        networkMode: 'always',
         // Any other failure would come back the same.
         retry: (count, error) => count < 1 && passes(error),
         // What is out of date, or failed. The cache only sees the return once mounted.
-        refetchOnWindowFocus: ({ state: { error } }) => !error || passes(error),
+        refetchOnWindowFocus: ({ state: { error } }) => error || true,
       },
     },
   });
@@ -32,7 +31,7 @@ export function openData(auth: Auth, config: AppConfig, settings: AppSettings): 
   cache.mount();
   // Also aborts what is on its way: `auth` may have given its token a moment ago.
   auth.subscribe(() => {
-    if (auth.getState().status !== 'signed-out') return;
+    if (auth.getState().status === 'signed-in') return;
     cache.unmount();
     cache.clear();
   });
