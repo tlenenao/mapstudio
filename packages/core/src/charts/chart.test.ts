@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import {
   type ChartKind,
@@ -522,3 +523,39 @@ test('thirty of the largest drawings fit in a document', () => {
   });
   for (const [kind, count] of counts) expect(count * 30, kind).toBeLessThan(50_000);
 });
+
+test('the forms of phase 1 are the same as in phase 1, to the byte', () => {
+  const cases = [
+    resultOf(),
+    resultOf({ points: groups(117, 51), total: 168 }),
+    resultOf({ points: [...groups(50, 20), masked('G8'), masked('G9')], total: 100 }),
+    resultOf({ points: groups(0, 0), total: 0 }),
+    resultOf({ points: groups(3, -2, null), unit: 'min', total: 1 }),
+    resultOf({ points: groups(1e301, 2), total: 1e301 }),
+    resultOf({ points: [], total: null, period: null }),
+    resultOf({ points: [], total: null, totalMasked: true }),
+    resultOf({ grouping: { kind: 'none' }, points: [] }),
+    resultOf({ additivity: 'ratio', unit: '%', decimals: 1 }),
+    compared(groups(10, 20, 30), [12, null, 28]),
+    byMonth([3, 5, 4, null, 9, 7, 11, 12, 10, 14, 13, 16]),
+    ...Array.from({ length: 200 }, (_, seed) => randomResult(seed + 1)),
+  ];
+  const digests = KINDS.map((kind) => {
+    const hash = createHash('sha256');
+    for (const result of cases)
+      for (const [width, height] of FRAMES) hash.update(JSON.stringify(draw(kind, result, width, height)));
+    for (const result of cases) hash.update(describeChart(kind, result) + chartProblems(kind, result));
+    return `${kind} ${hash.digest('hex').slice(0, 16)}`;
+  });
+  expect(digests).toMatchInlineSnapshot(`
+    [
+      "bar 2eaa06756ea97157",
+      "grouped-bar 72c809342e0c13a9",
+      "stacked-bar-100 9dfc894934c72ea5",
+      "line d17e8fb85da78983",
+      "area 714282c285a0bba8",
+      "donut b4722b831ad2c7c4",
+      "histogram ecda351dd6e82987",
+    ]
+  `);
+}, 60_000);
