@@ -1,0 +1,116 @@
+// The maps of a reference document, once laid over its page: their places, their colours, their vectors, their texts.
+import { randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { deflateSync } from 'node:zlib';
+import { CROSSES, HIDDEN, INSET, mapPdf, SHOWN } from '../../packages/render/src/testing/map-pdf.ts';
+
+// A dependency of the renderer.
+const { PDFDocument, PDFName } = createRequire(
+  new URL('../../packages/render/package.json', import.meta.url),
+)('pdf-lib');
+
+export const isMap = ({ content }) => content.kind === 'map' && content.files.pdf !== null;
+
+// How the file of each map is made. The others are plain.
+const OPTIONS = { turned: { layers: true, rotate: 90, box: [-100, 250], crop: true, unit: 2 } };
+/** The document, with a file for each of its maps. `make` gives another file than the usual one. */
+export async function withMaps(document, make = ({ id, rect }) => mapPdf({ ...rect, ...OPTIONS[id] })) {
+  const files = [];
+  const blocks = [];
+  for (const block of document.pages[0].blocks) {
+    if (block.content.kind !== 'map') {
+      blocks.push(block);
+      continue;
+    }
+    const { id } = block;
+    const base64 = Buffer.from(await make(block)).toString('base64');
+    files.push({ id, type: 'application/pdf', base64 });
+    blocks.push({ ...block, content: { ...block.content, files: { pdf: id, svg: null } } });
+  }
+  return { ...document, files, pages: [{ ...document.pages[0], blocks }] };
+}
+
+/** A map with a picture of so many points, each of three bytes: noise, which nothing packs, or a single colour. */
+export async function heavyMap(rect, points, noise) {
+  const pdf = await PDFDocument.load(await mapPdf(rect), { updateMetadata: false });
+  const { context } = pdf;
+  const Width = 2000;
+  const Height = Math.floor(points / Width);
+  const size = 3 * Width * Height;
+  const picture = context.stream(deflateSync(noise ? randomBytes(size) : Buffer.alloc(size)), {
+    ...{ Type: 'XObject', Subtype: 'Image', Filter: 'FlateDecode' },
+    ...{ Width, Height, BitsPerComponent: 8, ColorSpace: 'DeviceRGB' },
+  });
+  const page = pdf.getPage(0);
+  page.node.setXObject(PDFName.of('Picture'), context.register(picture));
+  const { width, height } = page.getSize();
+  const content = context.stream(`q ${width} 0 0 ${height} 0 0 cm /Picture Do Q`);
+  page.node.addContentStream(context.register(content));
+  return pdf.save();
+}
+
+/** A page of as many maps as a document can hold, each a small file that unpacks to about 30 MB of lines. */
+export async function manyMaps(document) {
+  const [block] = document.pages[0].blocks.filter(({ content }) => content.kind === 'map');
+  const pdf = await PDFDocument.load(await mapPdf(block.rect), { updateMetadata: false });
+  const lines = deflateSync(Buffer.from('0 0 m 1 1 l S\n'.repeat(2_200_000)));
+  const content = pdf.context.stream(lines, { Filter: 'FlateDecode' });
+  pdf.getPage(0).node.addContentStream(pdf.context.register(content));
+  const file = await pdf.save();
+  const blocks = Array.from({ length: 20 }, (_, i) => ({ ...block, id: `many-${i}` }));
+  return withMaps({ ...document, pages: [{ ...document.pages[0], blocks }] }, () => file);
+}
+
+/** The crosses of each map, in millimetres of the page. Null: the colour of a layer that must stay hidden. */
+export const crossesOf = ({ pages: [{ blocks }] }) =>
+  blocks.filter(isMap).flatMap(({ id, rect, rotation, content }) => {
+    const [right, low] = [rect.width - INSET, rect.height - INSET];
+    const places = {
+      topLeft: [INSET, INSET, CROSSES.topLeft],
+      topRight: [right, INSET, CROSSES.topRight],
+      bottomLeft: [INSET, low, CROSSES.bottomLeft],
+      bottomRight: [right, low, CROSSES.bottomRight],
+      center: [rect.width / 2, rect.height / 2, CROSSES.center],
+      ...(OPTIONS[id]?.layers && {
+        shown: [rect.width / 2, INSET, SHOWN],
+        hidden: [INSET, rect.height / 2, null],
+      }),
+    };
+    const angle = (rotation * Math.PI) / 180;
+    return Object.entries(places).map(([name, [left, top, colour]]) => {
+      const [x, y] = [left - rect.width / 2, top - rect.height / 2];
+      return {
+        name: `${id}, ${name}`,
+        x: rect.x + rect.width / 2 + x * Math.cos(angle) - y * Math.sin(angle),
+        y: rect.y + rect.height / 2 + x * Math.sin(angle) + y * Math.cos(angle),
+        colour: colour ?? content.background,
+        forbidden: colour === null ? HIDDEN : null,
+      };
+    });
+  });
+
+/** Millimetres from each cross to its place, in a picture without smoothing. `pixels`: see `pixelsOf` in run.mjs. */
+export async function gapsOf(crosses, dpi, pixels) {
+  // The arms are 2 mm long.
+  const reach = 2.5;
+  const at = (mm) => (mm * dpi) / 25.4;
+  const side = Math.round(at(2 * reach));
+  const corners = crosses.map(({ x, y }) => [x, y].map((mm) => Math.round(at(mm - reach))));
+  const { answers } = await pixels(corners.map((corner) => [...corner, side, side]));
+  return crosses.map(({ name, x, y, colour }, i) => {
+    const wanted = [1, 3, 5].map((from) => Number.parseInt(colour.slice(from, from + 2), 16));
+    let [count, sumX, sumY] = [0, 0, 0];
+    const bytes = answers[i];
+    for (let p = 0; p < bytes.length; p += 4) {
+      if (!wanted.every((value, channel) => Math.abs(bytes[p + channel] - value) <= 2)) continue;
+      count++;
+      sumX += ((p / 4) % side) + 0.5;
+      sumY += Math.floor(p / 4 / side) + 0.5;
+    }
+    // Two lines of 4 mm, 0.5 pt thick.
+    const area = (count * (25.4 / dpi) ** 2) / (8 * 0.5 * (25.4 / 72));
+    if (!(area > 0.8 && area < 1.2)) throw new Error(`${name}: ${area.toFixed(2)} of the cross is there`);
+    const [left, top] = corners[i];
+    return Math.hypot(left + sumX / count - at(x), top + sumY / count - at(y)) * (25.4 / dpi);
+  });
+}

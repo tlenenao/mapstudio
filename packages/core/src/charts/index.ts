@@ -3,7 +3,15 @@ export { describeChart, describeKpi } from './describe.ts';
 export type { DrawContext, DrawingSize, MeasureText, TextFont } from './draw.ts';
 export { renderKpi } from './kpi.ts';
 export { formatChange, formatNumber, formatPeriodKey } from './numbers.ts';
-export { adviseCharts, chartProblems, inputOf, prepareCharts } from './registry.ts';
+export {
+  adviseCharts,
+  availableCharts,
+  chartProblems,
+  chartRefusal,
+  inputOf,
+  isAdvice,
+  prepareCharts,
+} from './registry.ts';
 export type {
   Box,
   ChartInput,

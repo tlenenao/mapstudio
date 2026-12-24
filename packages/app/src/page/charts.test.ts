@@ -1,4 +1,4 @@
-import { DEFAULT_THEME, neutralOptions, neutralRequest } from '@mapstudio/core';
+import { type BlockOf, DEFAULT_THEME, neutralOptions, neutralRequest } from '@mapstudio/core';
 import { expect, test, vi } from 'vitest';
 import type { Shape } from '../../../core/src/charts/shape.ts';
 import { resultOf, textsOf } from '../../../core/src/charts/testing/index.ts';
@@ -21,13 +21,12 @@ vi.mock('../../../core/src/charts/shapes/amounts.ts', () => {
   throw new Error('offline');
 });
 
-const chart = (kind: 'waffle' | 'lollipop', order: number) =>
-  ({
-    ...{ id: kind, type: 'chart', kind, mode: 'locked', alt: null, title: null },
-    data: { from: 'catalogue', request: { ...neutralRequest(), indicator: 'repairs@1' } },
-    options: { ...neutralOptions(), highlight: 'amber' },
-    placement: { mode: 'grid', slot: 'main', order, span: null },
-  }) as const;
+const chart = (kind: 'waffle' | 'lollipop', order: number): BlockOf<'chart'> => ({
+  ...{ id: kind, type: 'chart', kind, mode: 'locked', alt: null, title: null },
+  data: { from: 'catalogue', request: { ...neutralRequest(), indicator: 'repairs@1' } },
+  options: { ...neutralOptions(), highlight: 'amber' },
+  placement: { mode: 'grid', slot: 'main', order, span: null },
+});
 
 test('waits for the forms of the page, passes them their options, and does without one that fails', async () => {
   const ready: BlockData = { status: 'ready', result: resultOf() };

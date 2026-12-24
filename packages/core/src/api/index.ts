@@ -1,18 +1,19 @@
 import { MAX_PATCHES, patchSchema } from '../history/patch-schema.ts';
 import {
-  computedDocumentSchema,
   type Definition,
   DefinitionError,
   formatIdSchema,
   frozenLayoutSchema,
-  LIMITS_MESSAGE,
+  idSchema,
   parseDefinition,
   withinLimits,
 } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
+import { request } from './envelope.ts';
 
 export * from './catalogue.ts';
+export * from './export.ts';
 
 // One spelling: they are compared as text.
 const uuidSchema = z.uuid().toLowerCase();
@@ -20,15 +21,6 @@ const uuidSchema = z.uuid().toLowerCase();
 const revisionSchema = z.int().min(1).max(2_147_483_647);
 const momentSchema = z.iso.datetime();
 const textSchema = (max: number) => z.string().trim().min(1).max(max, { abort: true }).refine(withinLimits);
-
-// A definition and a layout, each as large as allowed, and the envelope of MAX_PATCHES patches.
-const MAX_REQUEST_VALUES = 105_000;
-// First of all: 500 patches, each within the limits of one value, would exhaust the memory of the service.
-const request = <T extends z.ZodType>(schema: T) =>
-  z
-    .unknown()
-    .refine((input) => withinLimits(input, MAX_REQUEST_VALUES), { abort: true, error: LIMITS_MESSAGE })
-    .pipe(schema);
 
 // Not `definitionSchema`: an older definition is migrated, and a more recent one is named.
 const storedDefinitionSchema = z.unknown().transform((input, context): Definition => {
@@ -126,15 +118,6 @@ export const lockResponseSchema = z.strictObject({
 });
 export type LockResponse = z.infer<typeof lockResponseSchema>;
 
-// A page with its maps does not fit in the 2 MB of the other requests. For the service and the renderer alike.
-export const MAX_EXPORT_BYTES = 40 * 1024 * 1024;
-export const exportOutputSchema = z.enum(['pdf', 'png', 'svg', 'pdf-accessible', 'pdf-printer']);
-export type ExportOutput = z.infer<typeof exportOutputSchema>;
-export const exportRequestSchema = request(
-  z.strictObject({ output: exportOutputSchema, document: computedDocumentSchema }),
-);
-export type ExportRequest = z.infer<typeof exportRequestSchema>;
-
 export const apiErrorCodeSchema = z.enum([
   'invalid',
   'unauthenticated',
@@ -146,6 +129,8 @@ export const apiErrorCodeSchema = z.enum([
   'too-large',
   'quota',
   'unavailable',
+  // What is stored under this identifier can no longer be read: it would fail again.
+  'unreadable',
   // The exports of the day are spent.
   'export-quota',
   // Too many exports at this moment: try again soon.
@@ -154,13 +139,16 @@ export const apiErrorCodeSchema = z.enum([
   'export-timeout',
   // A kind of file that this version of the service cannot make.
   'unsupported',
+  // The file of a map cannot be laid on the page: it would fail again.
+  'map-refused',
 ]);
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
-// `revision`: the current one, with `conflict` only.
+// `revision`: the current one, with `conflict` only. `block`: that of the map, with `map-refused` only, if it is known.
 export const apiErrorSchema = z.strictObject({
   error: apiErrorCodeSchema,
   // Of what is refused in the body, with `invalid` only: a JSON Pointer.
   path: z.string().optional(),
   revision: revisionSchema.optional(),
+  block: idSchema.optional(),
 });
 export type ApiError = z.infer<typeof apiErrorSchema>;

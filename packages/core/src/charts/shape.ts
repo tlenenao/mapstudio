@@ -66,11 +66,14 @@ export type Shape = {
   // For the text alternative: « Graphique en barres ».
   name: string;
   question: Question;
-  // Of this form only: the lack of data and what is protected are checked before.
+  // Of this form only: the lack of data and what is protected are checked before. `annotation-hidden` is only an
+  // advice: the form is drawn all the same.
   problems(input: ChartInput): ChartProblem[];
   // From 0, not advised, to 1, the best.
   score(input: ChartInput): number;
   // Null: the frame is too small at this size.
   draw(input: ChartInput): (pen: Pen) => Drawn | null;
+  // What its marks say, in sentences, when the highest and the lowest do not tell it. Never a protected value.
+  describe?(input: ChartInput): string;
 };
 export type Family = Partial<Record<ChartKind, Shape>>;

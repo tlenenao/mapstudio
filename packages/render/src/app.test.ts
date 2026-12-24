@@ -154,6 +154,18 @@ test.each([
   expect(response.body).not.toContain('secret');
   expect(log()).toContain('secret');
 });
+test('a map that is refused is named by its block only, and its reason is in the log', async () => {
+  const refused = Object.assign(failure(422, 'Map 4f: damaged'), {
+    ...{ block: '4f', cause: new Error('secret') },
+  });
+  vi.mocked(exportFile).mockRejectedValue(refused);
+  const { logger, log } = logged();
+  const response = await send(appOf(undefined, logger), { output: 'pdf', document: documentOf() });
+  expect([response.statusCode, response.json()]).toEqual([422, { statusCode: 422, block: '4f' }]);
+  expect(log()).toContain('Map 4f: damaged');
+  // The words of a parser can hold a piece of the file.
+  expect(log()).not.toContain('secret');
+});
 test('a client that leaves stops the export, which is no failure', async () => {
   const { logger, log } = logged();
   const app = appOf(undefined, logger);

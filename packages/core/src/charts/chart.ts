@@ -1,7 +1,7 @@
 import type { ChartKind, SvgNode } from '../schema/index.ts';
 import { type DrawContext, fit, message, type Pen } from './draw.ts';
 import { marksOf, noData, PROTECTED, partsOf } from './points.ts';
-import { chartProblems, shapeOf } from './registry.ts';
+import { chartRefusal, shapeOf } from './registry.ts';
 import { type ChartInput, type ChartProblem, PROBLEMS, type Shape } from './shape.ts';
 
 const MESSAGES = {
@@ -18,7 +18,7 @@ const LIMIT = 1e300;
 // The sentence that takes the place of the drawing, or null.
 export function chartMessage(kind: ChartKind, input: ChartInput): string | null {
   const { result } = input;
-  const problem = chartProblems(kind, input)[0];
+  const problem = chartRefusal(kind, input);
   if (problem)
     return problem === 'no-data'
       ? noData(result.period)

@@ -22,9 +22,11 @@ export function buildRender(
   app.addHook('onRequest', async (_request, reply) => void reply.headers(headers));
   // The status is the whole answer: a message can hold the words of Playwright, of Ghostscript or of the document.
   app.setErrorHandler((error, request, reply) => {
-    const { statusCode = 500 } = error as { statusCode?: number };
+    const { statusCode = 500, block } = error as { statusCode?: number; block?: string };
     if (statusCode >= 500) request.log.error({ err: error }, 'request failed');
-    return reply.code(statusCode).send({ statusCode });
+    // A map: our own words. Those of the parser, in `cause`, can hold a piece of the file.
+    if (statusCode === 422) request.log.warn({ reason: (error as Error).message }, 'map refused');
+    return reply.code(statusCode).send({ statusCode, block });
   });
 
   async function check(): Promise<boolean> {
