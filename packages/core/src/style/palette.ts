@@ -1,4 +1,4 @@
-import { contrastRatio, type PageTheme, type Palette } from '../schema/index.ts';
+import { contrastRatio, luminance, type PageTheme, type Palette } from '../schema/index.ts';
 import { readable } from '../theme/index.ts';
 
 export type Rgb = [number, number, number];
@@ -110,6 +110,33 @@ function completed(first: readonly string[], count: number, theme: PageTheme): s
   return colors;
 }
 
+/** The same theme, its ordered palettes without what is too pale for a line: they are spread over the rest. */
+export function themeOfLines(theme: PageTheme): PageTheme {
+  const { background } = theme.colors;
+  const { sequential, diverging } = theme.palettes;
+  const middle = readable(diverging[3] as string, background, 3);
+  // From the dark end to the last place that is seen, and that is not taken for the colour that follows.
+  const cut = (dark: readonly string[], count: number, next?: string) => {
+    const places = Array.from({ length: (dark.length - 1) * 20 + 1 }, (_, i) => i / 20);
+    const hidden = places.findIndex((at) => {
+      const color = along(dark, at);
+      return contrastRatio(color, background) < 3 || (next && difference(color, next) < DISTINCT);
+    });
+    return spread(dark, count, hidden < 0 ? dark.length - 1 : Math.max(0, hidden - 1) / 20);
+  };
+  return {
+    ...theme,
+    palettes: {
+      sequential: cut(sequential.toReversed(), 5).reverse(),
+      diverging: [
+        ...cut(diverging.slice(0, 4), 3, middle),
+        middle,
+        ...cut(diverging.slice(3).reverse(), 3, middle).reverse(),
+      ],
+    },
+  };
+}
+
 /** The colours of ordered classes. Around a centre, `below` of them are under it. */
 export function classColors(palette: Palette, below: number, above: number, theme: PageTheme): string[] {
   if (palette.kind !== 'diverging') return colorsOf(palette, below + above, theme);
@@ -117,8 +144,11 @@ export function classColors(palette: Palette, below: number, above: number, them
   const all = palette.reversed ? diverging.toReversed() : diverging;
   // Each from its end to the centre.
   const [left, right] = [all.slice(0, 4), all.slice(3).reverse()];
-  if (above === 0) return spread(left, below);
-  if (below === 0) return spread(right, above).reverse();
+  // To the centre, unless it is no lighter than the colour before it, as on lines.
+  const end = (side: readonly string[]) =>
+    luminance(along(side, 2.5)) > luminance(side[2] as string) ? 3 : 2;
+  if (above === 0) return spread(left, below, end(left));
+  if (below === 0) return spread(right, above, end(right)).reverse();
   // Both stop as near to the centre as they can and still look different: 3 is the centre itself.
   const last = [2, 1.75, 1.5].find((at) => difference(along(left, at), along(right, at)) >= DISTINCT) ?? 2;
   // The same rank from the centre has the same strength on both sides.

@@ -119,7 +119,11 @@ test('people are not divided by people', () => {
 
 test('a line of a pale colour by hand is found: its width can say the value', () => {
   const context = { ...CONTEXT, freeColors: true };
-  const [finding, ...others] = diagnose({ ...RATE, ...custom('#dddddd', '#000000') }, LINES, context);
+  const [finding, ...others] = diagnose(
+    { ...RATE, ...custom('#dddddd', '#555555', '#000000') },
+    LINES,
+    context,
+  );
   expect(others).toEqual([]);
   expect(finding?.kind).toBe('weak-outline');
   expect(finding?.fixes.map(({ label }) => label)).toEqual(['use-sizes', 'charter']);
