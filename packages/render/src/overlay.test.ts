@@ -244,13 +244,13 @@ test.each<[string, (page: PDFDict, box: PDFArray) => void]>([
   ],
   [
     'smaller than its CropBox',
-    (page, box) => page.set(PDFName.of('CropBox'), box.context.obj([-9000, -9000, 9000, 9000])),
+    (page) => page.set(PDFName.of('CropBox'), page.context.obj([-9000, -9000, 9000, 9000])),
   ],
   [
     'written from its other corner',
     (page, box) => {
       const [x0, y0, x1, y1] = box.asArray() as [PDFObject, PDFObject, PDFObject, PDFObject];
-      page.set(PDFName.of('MediaBox'), box.context.obj([x1, y1, x0, y0]));
+      page.set(PDFName.of('MediaBox'), page.context.obj([x1, y1, x0, y0]));
     },
   ],
 ])('reads a map with a box %s', async (_, change) => {
@@ -407,16 +407,20 @@ test('keeps vectors, texts and fonts as they are', async () => {
   expect(result.operators.filter((operator) => /image/i.test(operator))).toEqual([]);
 });
 test('keeps the transparency group of a map to itself', async () => {
-  const grouped = await changed(await mapPdf(ONE), setPage('Group', { S: 'Transparency', CS: 'DeviceRGB' }));
+  const grouped = await changed(
+    await mapPdf(ONE),
+    setPage('Group', { S: 'Transparency', CS: 'DeviceRGB', K: true }),
+  );
   // A page without a group is one all the same.
-  for (const [pdf, space] of [
+  for (const [pdf, own] of [
     [grouped, true],
     [await mapPdf(ONE), false],
   ] as const) {
     const result = await withMap(pdf);
     expect((await read(result)).operators).toContain('beginGroup');
     expect(await written(result)).toMatch(/\/I true/);
-    expect((await written(result)).includes('/CS /DeviceRGB')).toBe(space);
+    for (const entry of ['/CS /DeviceRGB', '/K true'])
+      expect((await written(result)).includes(entry)).toBe(own);
   }
 });
 test('gives the same bytes twice, and keeps the metadata of the page', async () => {
@@ -572,11 +576,7 @@ test.each<[string, string, (pdf: PDFDocument) => unknown]>([
   ['no content', 'empty', (pdf) => pdf.getPage(0).node.delete(PDFName.of('Contents'))],
   ['a content of spaces', 'empty', contents(' \n ')],
   ['a content that is missing', 'empty', (pdf) => setPage('Contents', pdf.context.nextRef())(pdf)],
-  [
-    'a resource that is missing',
-    'damaged',
-    (pdf) => setPage('Resources', { Font: { F: pdf.context.nextRef() } })(pdf),
-  ],
+  ['a resource that is missing', 'damaged', (pdf) => inProperties(pdf.context.nextRef())(pdf)],
   ['a page without a size', 'damaged', setPage('MediaBox', [0, 0, 0, 100])],
   ['a page box that is not one', 'damaged', setPage('CropBox', [0, 0])],
   ['a page cut to nothing', 'damaged', setPage('CropBox', [5000, 5000, 5100, 5100])],
@@ -634,6 +634,7 @@ test.each<[string, string, (pdf: PDFDocument) => unknown]>([
   ],
   ['a picture with less data than points', 'damaged', extra(picture({ Height: 2 }))],
   ['a picture without a size', 'damaged', extra(picture({ Width: 'Wide' }))],
+  ['a picture of a size that cannot be', 'damaged', extra(picture({ Width: -1 }))],
   ['a photograph that is not one', 'damaged', extra(picture({ Filter: 'DCTDecode' }))],
   [
     'a content that unpacks to more than 32 MB',
@@ -651,7 +652,7 @@ test.each<[string, string, (pdf: PDFDocument) => unknown]>([
     extra(picture({ Filter: ['FlateDecode'] }, deflateSync(Buffer.alloc(1000, 'ab')).subarray(0, 9))),
   ],
   // Would close the clip of the frame, and paint the rest of the page.
-  ['a state closed once too often', 'damaged', contents('q Q Q 0 0 m 9 9 l S')],
+  ['a state closed once too often', 'damaged', contents('q Q Q 0 0 m 9 9 l S q')],
   ['a state left open', 'damaged', contents('q 0 0 m 9 9 l S')],
   ['a drawing that closes the state of the page', 'damaged', extra(form('Q 0 0 m 9 9 l S'))],
   [
@@ -662,6 +663,7 @@ test.each<[string, string, (pdf: PDFDocument) => unknown]>([
   ['a picture among the operators', 'inside', contents('BI /W 1 /H 1 /BPC 8 /CS /G ID 0 EI')],
   ['a text without an end', 'damaged', contents('(a')],
   ['nothing but comments and states', 'empty', contents('q % 0 0 m 9 9 l S\n Q')],
+  ['nothing but a text that is not shown', 'empty', contents('<F> pop')],
   ['nothing but an end of path', 'empty', contents('0 0 m 9 9 l n')],
   ...['/X Do', '/X 8 Tf', '/X gs', '/X sh', '/X cs', '/X CS', '/X scn', '/X SCN', '/OC /X BDC'].map(
     (use): [string, string, (pdf: PDFDocument) => unknown] => [
@@ -686,7 +688,7 @@ test('reads a content as a reader does', async () => {
   // Texts, comments and names may hold what looks like operators.
   const content = [
     '/Span <</MCID 0 /E (Q \\) (Q) Q)>> BDC % Q Q (',
-    '/DeviceRGB cs 1 0 0 scn <51> pop /Device#52GB CS 1 0 0 SCN /P#31 gs',
+    '/DeviceRGB cs 1 0 0 scn <51> pop /Device#52GB CS 1 0 0 SCN /Pattern cs /P#31 gs',
     // Cut between two words: the space is not written.
     'EMC 0 0 m 9 9 l 0 0 1 RG',
     'S',
