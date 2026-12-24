@@ -352,6 +352,16 @@ test.describe('the dialog', () => {
     expect(box?.y).toBeGreaterThanOrEqual(0);
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(320);
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(256);
+    // The names of those that go out of it, on the right.
+    const out = await dialog(page).evaluate((e) => {
+      const right = e.getBoundingClientRect().left + e.clientLeft + e.clientWidth;
+      return [...e.querySelectorAll('*')]
+        .filter((child) => child.getBoundingClientRect().right > right)
+        .map(
+          (child) => `${child.tagName} ${child.textContent} ${child.getBoundingClientRect().right - right}`,
+        );
+    });
+    expect(out).toEqual([]);
     expect(await dialog(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
     await button(page, 'Exporter').scrollIntoViewIfNeeded();
     await expect(button(page, 'Exporter')).toBeInViewport();
