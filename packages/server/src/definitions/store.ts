@@ -1,0 +1,286 @@
+import {
+  applyPatches,
+  type ChangeRequest,
+  type CreateRequest,
+  type Definition,
+  DefinitionError,
+  type DefinitionRecord,
+  type DefinitionSummary,
+  type FrozenLayout,
+  type JsonPatch,
+  type LockResponse,
+  parseDefinition,
+  type VersionSummary,
+} from '@mapstudio/core';
+import { type Kysely, sql, type Transaction } from 'kysely';
+import type { Database } from '../database.ts';
+import { ApiFailure } from '../failure.ts';
+import type { User } from '../identity.ts';
+
+const LOCK_MS = 15 * 60_000;
+/** Of a request, and of a definition once stored. */
+export const MAX_BYTES = 2 * 1024 * 1024;
+
+type Change = { id: string; label: string; patches: JsonPatch[] };
+type Row = { id: string; revision: number; definition: unknown; layout: FrozenLayout | null };
+
+// A failure here is that of the service, never `invalid`: the person sent nothing wrong.
+const recordOf = (row: Row, updatedAt: Date): DefinitionRecord => ({
+  id: row.id,
+  revision: row.revision,
+  updatedAt: updatedAt.toISOString(),
+  definition: parseDefinition(row.definition),
+  layout: row.layout,
+});
+function contentOf(definition: Definition) {
+  const text = JSON.stringify(definition);
+  // Without this, small changes add up to a definition that no longer fits in the memory of the service.
+  if (Buffer.byteLength(text) > MAX_BYTES) throw new ApiFailure('too-large');
+  return { title: definition.title.text, format: definition.parameters.format, definition: text };
+}
+
+export function createStore({
+  database,
+  now,
+  newId,
+}: {
+  database: Kysely<Database>;
+  now: () => Date;
+  newId: () => string;
+}) {
+  /** The only way to an infographic: that of another person does not exist. */
+  const owned = (db: Kysely<Database>, user: User, id: string) =>
+    db
+      .selectFrom('definitions')
+      .where('definitions.id', '=', id)
+      .where('definitions.owner', '=', user.username)
+      .where('definitions.deleted_at', 'is', null);
+
+  /** Every write on an infographic, its lock included, first takes its row: they follow one another. */
+  const writing = <T>(
+    user: User,
+    id: string,
+    write: (trx: Transaction<Database>, revision: number) => Promise<T>,
+  ) =>
+    database.transaction().execute(async (trx) => {
+      const row = await owned(trx, user, id).select('revision').forUpdate().executeTakeFirst();
+      if (!row) throw new ApiFailure('not-found');
+      return write(trx, row.revision);
+    });
+
+  // Expired but taken by nobody, the lock is still that of its tab: a long pause does not stop the work.
+  async function requireLock(trx: Transaction<Database>, user: User, id: string, tab: string): Promise<void> {
+    const held = await trx
+      .updateTable('edit_locks')
+      .set({ expires_at: new Date(now().getTime() + LOCK_MS) })
+      .where('definition_id', '=', id)
+      .where('holder', '=', user.username)
+      .where('tab', '=', tab)
+      .returning('tab')
+      .executeTakeFirst();
+    if (!held) throw new ApiFailure('locked');
+  }
+
+  /** `layout`: absent, unchanged. */
+  async function writeRevision(
+    trx: Transaction<Database>,
+    user: User,
+    id: string,
+    revision: number,
+    change: Change,
+    definition: Definition,
+    layout?: FrozenLayout | null,
+  ): Promise<Date> {
+    const at = now();
+    await trx
+      .updateTable('definitions')
+      .set({
+        ...contentOf(definition),
+        ...(layout === undefined ? {} : { layout: layout && JSON.stringify(layout) }),
+        revision,
+        updated_at: at,
+      })
+      .where('id', '=', id)
+      .execute();
+    await trx
+      .insertInto('definition_changes')
+      .values({
+        definition_id: id,
+        revision,
+        change_id: change.id,
+        author: user.username,
+        label: change.label,
+        patches: JSON.stringify(change.patches),
+        created_at: at,
+      })
+      .execute();
+    return at;
+  }
+
+  return {
+    async list(
+      user: User,
+      { limit, before }: { limit: number; before?: Date | undefined },
+    ): Promise<DefinitionSummary[]> {
+      let query = database
+        .selectFrom('definitions')
+        .select(['id', 'title', 'format', 'revision', 'updated_at'])
+        .where('owner', '=', user.username)
+        .where('deleted_at', 'is', null)
+        .orderBy('updated_at', 'desc')
+        // With those of the same date as the last one: the next page starts strictly before that date.
+        .fetch(limit, 'with ties');
+      if (before) query = query.where('updated_at', '<', before);
+      const rows = await query.execute();
+      return rows.map(({ updated_at, ...row }) => ({ ...row, updatedAt: updated_at.toISOString() }));
+    },
+
+    async create(user: User, { definition, layout }: CreateRequest): Promise<DefinitionRecord> {
+      const [id, at] = [newId(), now()];
+      await database
+        .insertInto('definitions')
+        .values({
+          ...contentOf(definition),
+          id,
+          owner: user.username,
+          revision: 1,
+          layout: layout && JSON.stringify(layout),
+          created_at: at,
+          updated_at: at,
+        })
+        .execute();
+      return { id, revision: 1, updatedAt: at.toISOString(), definition, layout };
+    },
+
+    async read(user: User, id: string): Promise<DefinitionRecord> {
+      const row = await owned(database, user, id)
+        .select(['id', 'revision', 'definition', 'layout', 'updated_at'])
+        .executeTakeFirst();
+      if (!row) throw new ApiFailure('not-found');
+      return recordOf(row, row.updated_at);
+    },
+
+    change: (user: User, id: string, tab: string, request: ChangeRequest): Promise<number> =>
+      writing(user, id, async (trx, revision) => {
+        // First: a change whose answer was lost is sent again, perhaps after others or from a tab that lost the lock.
+        const known = await trx
+          .selectFrom('definition_changes')
+          .select('revision')
+          .where('definition_id', '=', id)
+          .where('change_id', '=', request.changeId)
+          .executeTakeFirst();
+        if (known) return known.revision;
+        await requireLock(trx, user, id, tab);
+        if (revision !== request.baseRevision) throw new ApiFailure('conflict', { revision });
+        const { definition } = await trx
+          .selectFrom('definitions')
+          .select('definition')
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow();
+        const base = parseDefinition(definition);
+        let next: Definition;
+        try {
+          next = applyPatches(base, request.patches);
+        } catch (error) {
+          throw error instanceof DefinitionError ? new ApiFailure('invalid') : error;
+        }
+        const change = { id: request.changeId, label: request.label, patches: request.patches };
+        await writeRevision(trx, user, id, revision + 1, change, next, request.layout ?? undefined);
+        return revision + 1;
+      }),
+
+    // Marked only: the bin is task 4.9.
+    remove: (user: User, id: string): Promise<void> =>
+      writing(user, id, async (trx) => {
+        await trx.updateTable('definitions').set({ deleted_at: now() }).where('id', '=', id).execute();
+      }),
+
+    async versions(user: User, id: string): Promise<VersionSummary[]> {
+      if (!(await owned(database, user, id).select('id').executeTakeFirst()))
+        throw new ApiFailure('not-found');
+      const rows = await database
+        .selectFrom('definition_versions')
+        .select(['id', 'name', 'revision', 'created_at'])
+        .where('definition_id', '=', id)
+        .orderBy('created_at', 'desc')
+        .orderBy('revision', 'desc')
+        .execute();
+      return rows.map(({ created_at, ...row }) => ({ ...row, createdAt: created_at.toISOString() }));
+    },
+
+    // One statement, inside the database: a version is always one whole revision.
+    async createVersion(user: User, id: string, name: string): Promise<VersionSummary> {
+      const [versionId, at] = [newId(), now()];
+      const { rows } = await sql<{ revision: number }>`
+        insert into definition_versions (id, definition_id, revision, name, author, definition, layout, created_at)
+        select ${versionId}::uuid, id, revision, ${name}, owner, definition, layout, ${at}::timestamptz
+        from definitions where id = ${id}::uuid and owner = ${user.username} and deleted_at is null
+        returning revision`.execute(database);
+      if (!rows[0]) throw new ApiFailure('not-found');
+      return { id: versionId, name, revision: rows[0].revision, createdAt: at.toISOString() };
+    },
+
+    async version(user: User, id: string, versionId: string): Promise<DefinitionRecord> {
+      const row = await owned(database, user, id)
+        .innerJoin('definition_versions as v', 'v.definition_id', 'definitions.id')
+        .where('v.id', '=', versionId)
+        .select(['definitions.id', 'v.revision', 'v.definition', 'v.layout', 'v.created_at'])
+        .executeTakeFirst();
+      if (!row) throw new ApiFailure('not-found');
+      return recordOf(row, row.created_at);
+    },
+
+    restore: (user: User, id: string, versionId: string, tab: string): Promise<DefinitionRecord> =>
+      writing(user, id, async (trx, current) => {
+        const version = await trx
+          .selectFrom('definition_versions')
+          .select(['name', 'definition', 'layout'])
+          .where('definition_id', '=', id)
+          .where('id', '=', versionId)
+          .executeTakeFirst();
+        if (!version) throw new ApiFailure('not-found');
+        await requireLock(trx, user, id, tab);
+        const definition = parseDefinition(version.definition);
+        // Written as a change like any other, so that the log has a row for each revision.
+        const { schemaVersion: _, ...parts } = definition;
+        const patches = Object.entries(parts).map(
+          ([key, value]) => ({ op: 'replace', path: `/${key}`, value }) as JsonPatch,
+        );
+        const change = { id: newId(), label: version.name, patches };
+        const revision = current + 1;
+        const at = await writeRevision(trx, user, id, revision, change, definition, version.layout);
+        return { id, revision, updatedAt: at.toISOString(), definition, layout: version.layout };
+      }),
+
+    lock: (user: User, id: string, tab: string, takeOver: boolean): Promise<LockResponse> =>
+      writing(user, id, async (trx) => {
+        const at = now();
+        const lock = await trx
+          .selectFrom('edit_locks')
+          .select(['holder', 'tab', 'expires_at'])
+          .where('definition_id', '=', id)
+          .executeTakeFirst();
+        const mine = lock?.holder === user.username && lock.tab === tab;
+        if (lock && !mine && !takeOver && lock.expires_at > at)
+          return { holder: 'other-tab', expiresAt: lock.expires_at.toISOString() };
+        const held = { holder: user.username, tab, expires_at: new Date(at.getTime() + LOCK_MS) };
+        await trx
+          .insertInto('edit_locks')
+          .values({ definition_id: id, ...held })
+          .onConflict((conflict) => conflict.column('definition_id').doUpdateSet(held))
+          .execute();
+        return { holder: 'you', expiresAt: held.expires_at.toISOString() };
+      }),
+
+    // Without effect from another tab.
+    unlock: (user: User, id: string, tab: string): Promise<void> =>
+      writing(user, id, async (trx) => {
+        await trx
+          .deleteFrom('edit_locks')
+          .where('definition_id', '=', id)
+          .where('holder', '=', user.username)
+          .where('tab', '=', tab)
+          .execute();
+      }),
+  };
+}

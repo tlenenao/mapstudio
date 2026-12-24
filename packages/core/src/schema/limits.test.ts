@@ -19,7 +19,7 @@ import {
   rectSchema,
 } from './index.ts';
 
-const TOO_LARGE = 'too deep, too large or unreadable text';
+const TOO_LARGE = 'too deep, too large, or a text or number that cannot be stored';
 const messages = (result: { error?: { issues: { message: string }[] } | undefined }) =>
   result.error?.issues.map(({ message }) => message) ?? [];
 
@@ -120,7 +120,13 @@ test('a large input gives one error, a small one names the place', () => {
   ]);
 });
 test('stops at the first bad value of a drawing, even one of the right type', () => {
-  const attributes = [{ x: 1e9 }, { r: -1 }, { d: '!' }, { fill: '#FFF' }, { 'font-family': 'Other' }];
+  const attributes = [
+    { x: 1e9 },
+    { r: -1 },
+    { d: '!' },
+    { fill: '#FFF' },
+    { 'font-family': 'Source Sans 3' },
+  ];
   for (const bad of attributes) {
     let read = 0;
     const child = { tag: 'g', attributes: bad, children: [] };
@@ -168,6 +174,15 @@ test.each(['\u0000', '\u0008', '\u001b', '\u007f', '\ud800', '\udc00', '\uffff']
 test.each(['a\u0000', '\ud800', '\uffff'])('refuses the key %j', (key) => {
   const definition = { ...withBlocks(table([])), [key]: 1 };
   expect(messages(definitionSchema.safeParse(definition))).toEqual([TOO_LARGE]);
+});
+// `jsonb` writes a number out in full: 5e-324 takes three characters here, and more than 300 once stored.
+test.each([1.1e30, -1.1e30, 1e308, 9e-31, -9e-31, 5e-324])('refuses the number %d', (value) => {
+  expect(messages(definitionSchema.safeParse(withBlocks(table([[value]] as never))))).toEqual([TOO_LARGE]);
+  expect(messages(computedDocumentSchema.safeParse(at(value)))).toEqual([TOO_LARGE]);
+});
+test('keeps zero and the noise of a computation', () => {
+  for (const value of [0, -0, 0.1 + 0.2 - 0.3, -(2 ** -52), Math.sin(Math.PI), 1e-30])
+    expect([value, computedDocumentSchema.safeParse(at(value)).success]).toEqual([value, true]);
 });
 test('keeps tabs, line breaks and characters outside the basic plane', () => {
   const definition = withBlocks(table([['a\tb\r\nc 😀']]));

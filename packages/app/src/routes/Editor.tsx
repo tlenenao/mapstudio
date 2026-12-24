@@ -16,5 +16,5 @@ export default function Editor() {
     }),
   );
   const [metadata] = useState(() => ({ author: '', date: new Date().toISOString(), revision: 1 }));
-  return <EditorScreen store={store} results={NO_RESULTS} metadata={metadata} />;
+  return <EditorScreen store={store} results={NO_RESULTS} metadata={metadata} saved={null} />;
 }

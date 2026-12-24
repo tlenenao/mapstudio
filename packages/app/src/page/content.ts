@@ -7,7 +7,7 @@ import {
   type PageTheme,
   type Rect,
 } from '@mapstudio/core';
-import type { Measurer } from '../text/pending.ts';
+import type { Measurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
 
 export type BlockData =
@@ -55,7 +55,7 @@ export async function contentOf(
             y: height / 2,
             fill: theme.colors.text,
             'text-anchor': 'middle',
-            'font-family': theme.fonts.body,
+            'font-family': `'${theme.fonts.body}'`,
             'font-size': convert(grid.body, 'pt', 'mm'),
           },
           children: [texts.editor.types[block.type]],

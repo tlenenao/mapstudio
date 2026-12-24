@@ -11,6 +11,7 @@ import {
   GRID_TEMPLATE,
   type Grid,
   layoutPage,
+  missingGlyphs,
   type Page,
   type PageLayout,
   type PageTheme,
@@ -20,7 +21,7 @@ import {
   type SvgNode,
   slotIdSchema,
 } from '@mapstudio/core';
-import { heightOf, type Measurer, missingGlyphs } from '../text/pending.ts';
+import { heightOf, type Measurer } from '../text/freeze.ts';
 import { altOf, type BlockData, contentOf } from './content.ts';
 
 export type { BlockData } from './content.ts';
@@ -109,14 +110,15 @@ const textOf = (paragraphs: readonly FrozenParagraph[]) =>
 // its own.
 const letters = (text: string) => text.normalize('NFC').replace(/[^\p{L}\p{N}]/gu, '');
 
-function missingIn(content: ComputedBlock['content'], theme: PageTheme): string {
+export function missingIn(content: ComputedBlock['content'], theme: PageTheme): string {
   const missing = new Set<string>();
   const look = (text: string, family: FontFamily) => {
     const paragraph: Paragraph = { kind: 'body', align: 'left', runs: [{ text }] };
     for (const glyph of missingGlyphs([paragraph], family)) missing.add(glyph);
   };
   const walk = ({ attributes, children }: SvgNode, inherited: FontFamily) => {
-    const family = attributes['font-family'] ?? inherited;
+    // Written between apostrophes.
+    const family = (attributes['font-family']?.slice(1, -1) as FontFamily | undefined) ?? inherited;
     for (const child of children) {
       if (typeof child === 'string') look(child, family);
       else walk(child, family);

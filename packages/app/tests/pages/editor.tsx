@@ -1,10 +1,19 @@
-import { type Block, type Change, newDefinition, type SlotId } from '@mapstudio/core';
+import {
+  type Block,
+  type Change,
+  DEFAULT_THEME,
+  type FrozenLayout,
+  frozenLayoutOf,
+  newDefinition,
+  type SlotId,
+} from '@mapstudio/core';
 import { Button, Dialog, TextField } from '@mapstudio/ui';
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { EditorScreen } from '../../src/editor/EditorScreen.tsx';
 import { createEditorStore } from '../../src/editor/store.ts';
-import { createMeasurer } from '../../src/text/pending.ts';
+import { type Composition, compose } from '../../src/page/compose.ts';
+import { createMeasurer, type Measurer } from '../../src/text/freeze.ts';
 import '../../../ui/src/tokens.css';
 import '../../src/fonts.css';
 
@@ -76,8 +85,9 @@ const store = createEditorStore(
 );
 // What a test can do to the measure of the texts: `delay` in milliseconds, for each of them.
 const measure = { delay: 0, fails: false };
+let real: Measurer;
 const measurer: typeof createMeasurer = async (...from) => {
-  const real = await createMeasurer(...from);
+  real = await createMeasurer(...from);
   return {
     ...real,
     async freeze(input) {
@@ -87,16 +97,23 @@ const measurer: typeof createMeasurer = async (...from) => {
     },
   };
 };
-Object.assign(window, { editor: { store, changes, measure } });
 const results = new Map();
 const metadata = { author: '', date: new Date().toISOString(), revision: 1 };
+// The page as it is now, composed after `previous`.
+const composeNow = (previous: Composition | null) => {
+  const { definition } = store.getState().history;
+  return compose({ definition, theme: DEFAULT_THEME, results, metadata }, real, previous);
+};
+Object.assign(window, { editor: { store, changes, measure, composeNow, frozenLayoutOf } });
+// Set by a test before the page opens.
+const { saved = null } = window as { saved?: FrozenLayout };
 
 function Demo() {
   const [isOpen, setIsOpen] = useState(false);
   const [name, setName] = useState('');
   return (
     <>
-      <EditorScreen store={store} results={results} metadata={metadata} measurer={measurer} />
+      <EditorScreen store={store} results={results} metadata={metadata} saved={saved} measurer={measurer} />
       <aside>
         <TextField label="Nom" value={name} onChange={setName} />
         <Button onPress={() => setIsOpen(true)}>Ouvrir</Button>

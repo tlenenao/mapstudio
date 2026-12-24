@@ -10,14 +10,22 @@ import {
   type FrozenParagraph,
   pageOf,
   type SlotId,
+  type SvgNode,
 } from '@mapstudio/core';
 import { describe, expect, it } from 'vitest';
 
 import { moveBlock, removeBlocks } from '../editor/placement.ts';
 import { createEditorStore } from '../editor/store.ts';
 import { definitionOf, freeBlock, textBlock } from '../editor/testing.ts';
-import type { Measurer } from '../text/pending.ts';
-import { type BlockData, type ComposeInput, type Composition, compose, createComposer } from './compose.ts';
+import type { Measurer } from '../text/freeze.ts';
+import {
+  type BlockData,
+  type ComposeInput,
+  type Composition,
+  compose,
+  createComposer,
+  missingIn,
+} from './compose.ts';
 
 // A paragraph is as many millimetres high as it has characters. Nothing is cached: every object is new.
 function fakeMeasurer() {
@@ -219,6 +227,26 @@ describe('compose', () => {
     it('missing-glyph, in a text and in a drawing', async () => {
       const page = definitionOf(textBlock('a', 'main', 0, 'Bien ★★ noté ☂'), kpi('k'), cited);
       expect(kinds(await composed(page, { k: ready() }))).toEqual([['a', 'missing-glyph', '★☂']]);
+    });
+    it('missing-glyph, in the font of each label of a drawing', () => {
+      const label = (font: 'Source Sans 3' | 'Source Serif 4', text: string): SvgNode => ({
+        tag: 'text',
+        attributes: { 'font-family': `'${font}'` },
+        children: [text],
+      });
+      const missing = (...children: SvgNode[]) =>
+        missingIn(
+          {
+            kind: 'drawing',
+            caption: [],
+            drawingRect: { x: 0, y: 0, width: 1, height: 1 },
+            drawing: { tag: 'svg', attributes: {}, children },
+          },
+          DEFAULT_THEME,
+        );
+      // Only the first of the two fonts has this letter.
+      expect(missing(label('Source Sans 3', 'Ɔ ★'))).toBe('★');
+      expect(missing(label('Source Serif 4', 'Ɔ'))).toBe('Ɔ');
     });
     it('loading, also for a block without any data yet, and error', async () => {
       const page = definitionOf(kpi('k'), kpi('l'), kpi('constructor'), cited);

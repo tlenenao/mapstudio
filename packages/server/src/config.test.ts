@@ -1,0 +1,113 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, expect, test } from 'vitest';
+import { loadConfig } from './config.ts';
+
+const folder = mkdtempSync(join(tmpdir(), 'mapstudio-'));
+afterAll(() => rmSync(folder, { recursive: true }));
+const fileOf = (name: string, text: string) => {
+  writeFileSync(join(folder, name), text);
+  return join(folder, name);
+};
+const indicator = {
+  id: 'repairs',
+  version: 1,
+  name: 'Réparations',
+  definition: 'Nombre de réparations.',
+  source: { layerUrl: 'https://server.example/arcgis/rest/services/Repairs/MapServer/0', label: 'Suivi' },
+  measure: { kind: 'count' },
+  date: null,
+  entityFields: {},
+  dimensions: [],
+  unit: '',
+  decimals: 0,
+  additivity: 'sum',
+  direction: 'neutral',
+  disclosureThreshold: null,
+};
+const env = {
+  DATABASE_URL: 'postgres://mapstudio@database:5432/mapstudio',
+  RENDER_URL: 'http://render:21001',
+  PORTAL_URL: 'https://portal.example/portal/',
+  OAUTH_CLIENT_ID: 'mapstudio',
+  TIME_ZONE: 'Etc/UTC',
+  APP_DIR: resolve(import.meta.dirname, 'testing/app'),
+};
+
+test('reads the variables', () => {
+  expect(loadConfig(env)).toEqual({
+    databaseUrl: env.DATABASE_URL,
+    renderUrl: env.RENDER_URL,
+    port: 21000,
+    portalUrl: 'https://portal.example/portal',
+    clientId: 'mapstudio',
+    trustedUrls: [],
+    timeZone: 'Etc/UTC',
+    indicators: [],
+    appDir: env.APP_DIR,
+  });
+  const more = {
+    ...env,
+    PORT: '21031',
+    TRUSTED_URLS: ' https://a.example/arcgis , http://b.example:6080 ',
+    INDICATORS_FILE: fileOf('indicators.json', JSON.stringify([indicator])),
+  };
+  expect(loadConfig(more)).toMatchObject({
+    port: 21031,
+    trustedUrls: ['https://a.example/arcgis', 'http://b.example:6080'],
+    indicators: [indicator],
+  });
+});
+test('an empty variable counts as a missing one', () => {
+  expect(loadConfig({ ...env, TRUSTED_URLS: '', INDICATORS_FILE: '', PORT: '' }).port).toBe(21000);
+  expect(() => loadConfig({ ...env, TIME_ZONE: '' })).toThrow('TIME_ZONE');
+});
+test('names every variable at fault at once', () => {
+  expect(() => loadConfig({})).toThrow(
+    /DATABASE_URL.*RENDER_URL.*PORTAL_URL.*OAUTH_CLIENT_ID.*TIME_ZONE.*APP_DIR/s,
+  );
+});
+const secret = 'hidden-value';
+test.each([
+  ['DATABASE_URL', `mysql://a:${secret}@host/x`],
+  ['DATABASE_URL', `postgres://a:${secret}@host:port/x`],
+  ['RENDER_URL', secret],
+  ['PORTAL_URL', `https://someone:${secret}@portal.example`],
+  ['PORTAL_URL', `https://portal.example/portal?token=${secret}`],
+  ['PORTAL_URL', `https://portal.example/${secret}#x`],
+  // Refused by the address schema of the security policy.
+  ['PORTAL_URL', `https://[::1]:7443/${secret}`],
+  ['PORTAL_URL', `HTTPS://portal.example/${secret}`],
+  ['PORTAL_URL', `https://portal.example:99999/${secret}`],
+  ['TRUSTED_URLS', `https://a.example,https://[::1]/${secret}`],
+  ['TRUSTED_URLS', `https://a.example,HTTPS://b.example/${secret}`],
+  ['TRUSTED_URLS', `https://a.example,,https://b.example/${secret}`],
+  ['TRUSTED_URLS', `https://a.example https://b.example/${secret}`],
+  ['PORT', secret],
+  ['PORT', '70000'],
+  ['TIME_ZONE', secret],
+  ['APP_DIR', `/nowhere/${secret}`],
+  ['INDICATORS_FILE', `/nowhere/${secret}.json`],
+  ['INDICATORS_FILE', fileOf('broken.json', `{"${secret}"`)],
+  ['INDICATORS_FILE', fileOf('refused.json', JSON.stringify([{ ...indicator, [secret]: 1 }]))],
+])('names %s, never its value (%#)', (name, value) => {
+  let error: Error | undefined;
+  try {
+    loadConfig({ ...env, [name]: value });
+  } catch (e) {
+    error = e as Error;
+  }
+  expect(error?.message).toContain(name);
+  expect(error?.message.match(/[A-Z]+_[A-Z_]+|PORT\b/g)).toEqual([name]);
+  expect(`${error?.stack}${JSON.stringify(error)}${error?.cause}`).not.toContain(secret);
+});
+test('says what is wrong with an address', () => {
+  expect(() => loadConfig({ ...env, PORTAL_URL: 'https://[::1]' })).toThrow(
+    'PORTAL_URL: must start with http:// or https:// in lower case, then a host name or an IPv4 address (no IPv6), without credentials, query or fragment',
+  );
+  const indicators = fileOf('place.json', JSON.stringify([indicator, { ...indicator, version: 0 }]));
+  expect(() => loadConfig({ ...env, INDICATORS_FILE: indicators })).toThrow(
+    'INDICATORS_FILE: invalid at 1.version',
+  );
+});

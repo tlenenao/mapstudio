@@ -1,0 +1,81 @@
+/* Shared by the measure and the drawing: any difference between the two would move the ends of the lines. */
+.type {
+  /* Nothing comes from the page around. */
+  all: initial;
+  display: block;
+  direction: ltr;
+  text-rendering: geometricPrecision;
+  font-kerning: normal;
+  hyphens: manual;
+}
+
+.bold {
+  font-weight: 700;
+}
+.italic {
+  font-style: italic;
+}
+.super,
+.sub {
+  position: relative;
+  font-size: 0.65em;
+}
+.super {
+  top: -0.55em;
+}
+.sub {
+  top: 0.2em;
+}
+
+/* Hidden, and without size: a long line must not add a scroll bar. */
+.measure {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.column {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.single {
+  width: max-content;
+  white-space: pre;
+}
+
+.text {
+  position: relative;
+}
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.paragraph {
+  display: block;
+  position: absolute;
+  left: 0;
+  margin: 0;
+  width: 100%;
+  line-height: 0;
+}
+/* The strut stands on the baseline and is the highest thing of the line: the baseline is always 1em below its top. */
+.line {
+  position: absolute;
+  white-space: pre;
+}
+.line::before {
+  display: inline-block;
+  height: 1em;
+  content: "";
+}
+.copy {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  line-height: 1;
+  white-space: nowrap;
+}

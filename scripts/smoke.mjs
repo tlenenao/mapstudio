@@ -16,7 +16,8 @@ const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).t
 const compose = (...args) => docker('compose', '-f', resolve(root, 'deploy/compose.yaml'), ...args);
 const run = (service, ...command) => compose('exec', '-T', service, ...command);
 const containers = Object.fromEntries(services.map((name) => [name, compose('ps', '--quiet', name)]));
-const url = `http://${compose('port', 'server', '21000')}/health`;
+const origin = `http://${compose('port', 'server', '21000')}`;
+const url = `${origin}/health`;
 const inspect = (service, format) => docker('inspect', '--format', format, containers[service]);
 
 async function check(label, body) {
@@ -101,6 +102,21 @@ for (const service of services) {
 }
 
 await check('/health answers 200', () => waitForHealth(200, healthy));
+
+await check('the service gives the application, with its security policy', async () => {
+  const setting = (name) => run('server', 'printenv', name);
+  const page = await fetch(origin);
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.ok(page.headers.get('content-security-policy').includes(new URL(setting('PORTAL_URL')).origin));
+  const script = /<script[^>]+src="([^"]+)"/.exec(await page.text())?.[1];
+  assert.match((await fetch(new URL(script, origin))).headers.get('content-type'), /javascript/);
+  const config = await fetch(`${origin}/api/config`);
+  assert.deepEqual(await config.json(), {
+    portalUrl: setting('PORTAL_URL').replace(/\/+$/, ''),
+    clientId: setting('OAUTH_CLIENT_ID'),
+  });
+});
 
 await check('the renderer reaches the service', () => {
   assert.equal(connect('render', 'server', 21000), 'open');

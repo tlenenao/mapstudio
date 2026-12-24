@@ -29,6 +29,7 @@ export const texts = {
     page: 'Page',
     blocks: 'Blocs de la page',
     types,
+    notShown: 'La page n’a pas pu être affichée. Rechargez l’application.',
     failed: 'La page n’a pas pu être mise à jour. Vos modifications sont conservées.',
     tools: 'Outils de la page',
     undo: 'Annuler',

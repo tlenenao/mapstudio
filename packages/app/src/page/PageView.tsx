@@ -7,8 +7,8 @@ import {
   type Rect,
 } from '@mapstudio/core';
 import { type CSSProperties, memo, type ReactNode } from 'react';
-import { FrozenText } from '../text/PendingText.tsx';
 import { Drawing } from './Drawing.tsx';
+import { FrozenText } from './FrozenText.tsx';
 import styles from './page.module.css';
 
 const px = (millimetres: number) => `${convert(millimetres, 'mm', 'px')}px`;

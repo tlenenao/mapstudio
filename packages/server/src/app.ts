@@ -1,4 +1,14 @@
+import fastifyStatic from '@fastify/static';
+import type { AppConfig, AppSettings } from '@mapstudio/core';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import type { Kysely } from 'kysely';
+import type { Config } from './config.ts';
+import type { Database } from './database.ts';
+import { definitionRoutes } from './definitions/routes.ts';
+import { createStore, MAX_BYTES } from './definitions/store.ts';
+import { ApiFailure, reasonOf } from './failure.ts';
+import { createIdentity } from './identity.ts';
+import { createSecurity, serializers } from './security.ts';
 
 type Check = () => Promise<void>;
 
@@ -19,17 +29,30 @@ async function withTimeout(check: Check): Promise<void> {
   }
 }
 
-// Messages and properties of driver errors can hold a connection string: only a code or a class name is kept.
-function reasonOf(error: unknown): string {
-  const { code, name, cause } = error as { code?: string; name?: string; cause?: { code?: string } };
-  return code ?? cause?.code ?? name ?? 'unknown';
-}
+export type Dependencies = {
+  ping: Check;
+  render: Check;
+  database: Kysely<Database>;
+  config: Config;
+  fetch: typeof fetch;
+  now: () => Date;
+  newId: () => string;
+};
 
-export function buildServer(
-  dependencies: { ping: Check; render: Check },
-  logger: FastifyServerOptions['logger'] = false,
-): FastifyInstance {
-  const app = Fastify({ logger });
+export function buildServer(dependencies: Dependencies, logger: object | false = false): FastifyInstance {
+  const { config, now } = dependencies;
+  const security = createSecurity(config);
+  const app: FastifyInstance = Fastify({
+    logger: logger && ({ ...logger, serializers } as FastifyServerOptions['logger'] & object),
+    bodyLimit: MAX_BYTES,
+    // Fastify removes the limit of Node on the time to receive a request.
+    // 90 seconds in fact: Node only looks every 30.
+    requestTimeout: 60_000,
+    frameworkErrors: security.answerError,
+    clientErrorHandler: security.answerClientError,
+  });
+  security.protect(app);
+
   app.get('/health', { logLevel: 'warn' }, async (request, reply) => {
     const stateOf = async (dependency: string, check: Check) => {
       try {
@@ -46,6 +69,40 @@ export function buildServer(
     ]);
     const status = database === 'ok' && render === 'ok' ? 'ok' : 'down';
     return reply.code(status === 'ok' ? 200 : 503).send({ status, database, render });
+  });
+
+  app.register(
+    async (api) => {
+      security.requireUser(
+        api,
+        createIdentity({ portalUrl: config.portalUrl, fetch: dependencies.fetch, now }),
+        now,
+      );
+      api.setNotFoundHandler(async () => {
+        throw new ApiFailure('not-found');
+      });
+      api.get('/config', { config: { public: true } }, async (): Promise<AppConfig> => {
+        return { portalUrl: config.portalUrl, clientId: config.clientId };
+      });
+      api.get('/settings', async (): Promise<AppSettings> => {
+        return { trustedUrls: config.trustedUrls, timeZone: config.timeZone, indicators: config.indicators };
+      });
+      definitionRoutes(api, createStore(dependencies));
+    },
+    { prefix: '/api' },
+  );
+
+  // One route for each file of the build, so that any other address is one of the application.
+  app.register(fastifyStatic, { root: config.appDir, wildcard: false });
+  const notFound = async () => {
+    throw new ApiFailure('not-found');
+  };
+  app.setNotFoundHandler(async (request, reply) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return notFound();
+    // The page to print belongs to the renderer. Whatever its case: the router of the page may ignore it.
+    const [path = ''] = request.url.split('?');
+    if (/^\/render(\/|$)/i.test(decodeURI(path))) return notFound();
+    return reply.sendFile('index.html');
   });
   return app;
 }

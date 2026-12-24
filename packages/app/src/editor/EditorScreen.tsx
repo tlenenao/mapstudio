@@ -1,11 +1,11 @@
-import type { ComputedDocument } from '@mapstudio/core';
+import type { ComputedDocument, FrozenLayout } from '@mapstudio/core';
 import { DEFAULT_THEME, pageOf } from '@mapstudio/core';
 import { Banner } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { BlockData, Composer, Composition } from '../page/compose.ts';
 import { createComposer } from '../page/compose.ts';
-import { createMeasurer } from '../text/pending.ts';
+import { createMeasurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
 import { blockOf, nameOf } from './announce.ts';
 import { Canvas } from './Canvas.tsx';
@@ -40,15 +40,19 @@ export function EditorScreen({
   store,
   results,
   metadata,
+  saved,
   measurer = createMeasurer,
 }: {
   store: EditorStore;
   // By identifier of block.
   results: ReadonlyMap<string, BlockData>;
   metadata: ComputedDocument['metadata'];
+  // The lines saved with the definition. Read when the screen opens, and only then.
+  saved: FrozenLayout | null;
   // The same one for the life of the screen.
   measurer?: typeof createMeasurer;
 }): ReactNode {
+  const [opened] = useState(saved);
   const host = useRef<HTMLDivElement>(null);
   const [composer, setComposer] = useState<Composer | null>(null);
   const [composition, setComposition] = useState<Composition | null>(null);
@@ -66,14 +70,14 @@ export function EditorScreen({
           setFailed(false);
         });
     };
-    measurer(host.current as HTMLDivElement, null).then(
+    measurer(host.current as HTMLDivElement, opened).then(
       (measurer) => mounted && setComposer(createComposer(measurer, publish)),
       () => mounted && setFailed(true),
     );
     return () => {
       mounted = false;
     };
-  }, [measurer]);
+  }, [measurer, opened]);
 
   useEffect(() => {
     if (!composer) return;
@@ -90,7 +94,7 @@ export function EditorScreen({
   }, [composer, store, results, metadata]);
 
   const warnings = [
-    ...(failed ? [texts.editor.failed] : []),
+    ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
     ...(composition ? warningsOf(composition) : []),
   ];
   return (
@@ -99,7 +103,8 @@ export function EditorScreen({
       {composer && composition ? (
         <Canvas store={store} composition={composition} settled={composer.settled} announce={announce} />
       ) : (
-        <p>{texts.loading}</p>
+        // The other region says what failed.
+        <p>{failed ? '' : texts.loading}</p>
       )}
       {/* Both regions stay mounted: one added with its text may not be announced. */}
       <div className={styles.messages}>

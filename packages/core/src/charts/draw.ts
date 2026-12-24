@@ -102,7 +102,7 @@ export const frame = ({ theme, width, height, em }: Pen, children: SvgNode[]): S
     'svg',
     {
       viewBox: `0 0 ${round(width)} ${round(height)}`,
-      'font-family': theme.fonts.body,
+      'font-family': `'${theme.fonts.body}'`,
       'font-size': round(em),
       fill: theme.colors.text,
     },

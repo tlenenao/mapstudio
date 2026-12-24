@@ -1,5 +1,6 @@
-import type { Change, Definition } from '@mapstudio/core';
+import type { Change, ComputedBlock, Definition, frozenLayoutOf } from '@mapstudio/core';
 import type { Locator, Page } from '@playwright/test';
+import type { Composition } from '../src/page/compose.ts';
 import { expect, expectAccessible, test } from './fixtures.ts';
 import { recordFrames } from './frames.ts';
 
@@ -15,6 +16,8 @@ type Demo = {
     };
     changes: Change[];
     measure: { delay: number; fails: boolean };
+    composeNow: (previous: Composition | null) => Promise<Composition>;
+    frozenLayoutOf: typeof frozenLayoutOf;
   };
 };
 const URL = '/tests/pages/editor.html';
@@ -634,6 +637,104 @@ test('tells when a text is too long, without moving the page', async ({ page }) 
     'Bloc Source : atelier. Source : atelier.… : le texte est trop long pour son cadre.',
   );
   expect(await view.boundingBox()).toEqual(before);
+  const cut = await page
+    .locator('[data-block]')
+    .evaluateAll((all) => all.map((one) => getComputedStyle(one).overflow));
+  expect(new Set(cut)).toEqual(new Set(['clip']));
+});
+
+// Writes the text of a block, as the author would.
+const write = (page: Page, id: string, words: string) =>
+  page.evaluate(
+    ([name, text]) =>
+      (window as unknown as Demo).editor.store.getState().change('écrire', (draft) => {
+        const block = draft.pages[0]?.blocks.find((one) => one.id === name);
+        if (block?.type === 'text' && block.text[0]) block.text[0].runs = [{ text: text ?? '' }];
+      }),
+    [id, words],
+  );
+
+test('says whole words where the page cuts them', async ({ page }) => {
+  await open(page);
+  const words = 'Approvisionnement, accompagnement, développement, renouvellement, fonctionnement.';
+  await write(page, 'note', words);
+  const lines = block(page, 'note').locator('[data-line]');
+  await expect(lines.filter({ hasText: /-$/ })).not.toHaveCount(0);
+  await expect(block(page, 'note').locator('[data-copy]')).toHaveText(words);
+  await expect(block(page, 'note').locator('[aria-hidden="true"] [data-line]')).toHaveCount(
+    await lines.count(),
+  );
+  // The hidden copy takes neither the focus nor the name of the block.
+  await frame(page, 'comment').focus();
+  await page.keyboard.press('Tab');
+  await expect(frame(page, 'note')).toBeFocused();
+  await expect(frame(page, 'note')).toHaveAccessibleName(/^Bloc Approvisionnement, accompagnement/);
+  await expect(status(page)).toHaveText(/^Bloc Approvisionnement, accompagnement.*, emplacement latéral/);
+  await expectAccessible(page);
+});
+
+test('keeps the object of the blocks that did not change', async ({ page }) => {
+  await open(page);
+  const changed = await page.evaluate(async () => {
+    const { store, composeNow } = (window as unknown as Demo).editor;
+    const blocksOf = ({ document }: Composition): readonly ComputedBlock[] => document.pages[0]?.blocks ?? [];
+    const after = async (previous: Composition) => {
+      const next = await composeNow(previous);
+      return {
+        next,
+        ids: blocksOf(next)
+          .filter((one) => !blocksOf(previous).includes(one))
+          .map(({ id }) => id),
+      };
+    };
+    const first = await composeNow(null);
+    const same = await after(first);
+    store.getState().change('écrire', (draft) => {
+      const block = draft.pages[0]?.blocks.find(({ id }) => id === 'note');
+      if (block?.type === 'text' && block.text[0]) block.text[0].runs = [{ text: 'Autre' }];
+    });
+    const written = await after(same.next);
+    store.getState().undo();
+    const undone = await after(written.next);
+    return [same.ids, written.ids, undone.ids];
+  });
+  expect(changed).toEqual([[], ['note'], ['note']]);
+});
+
+test('opens with the lines saved with the page', async ({ page }) => {
+  const shown = () =>
+    block(page, 'intro')
+      .locator('[data-line]')
+      .evaluateAll((all) => all.map((one) => one.textContent));
+  await open(page);
+  const measured = await shown();
+  // As another browser may have cut it: the last word of the first line goes down.
+  const saved = await page.evaluate(async () => {
+    const { composeNow, frozenLayoutOf } = (window as unknown as Demo).editor;
+    const { document } = await composeNow(null);
+    const content = document.pages[0]?.blocks.find(({ id }) => id === 'intro')?.content;
+    const lines = content?.kind === 'text' ? content.paragraphs[0]?.lines : undefined;
+    const [first, second] = [lines?.[0]?.runs[0], lines?.[1]?.runs[0]];
+    if (!first || !second) throw new Error('too short');
+    const at = first.text.trimEnd().lastIndexOf(' ') + 1;
+    second.text = first.text.slice(at) + second.text;
+    first.text = first.text.slice(0, at);
+    return frozenLayoutOf(document);
+  });
+  await page.addInitScript((layout) => Object.assign(window, { saved: layout }), saved);
+  await open(page);
+  const reopened = await shown();
+  expect(reopened[0]).not.toBe(measured[0]);
+  expect(measured[0]?.startsWith(reopened[0] ?? '')).toBe(true);
+  expect(reopened.join('')).toBe(measured.join(''));
+});
+
+test('says that the page cannot be shown without its fonts', async ({ page }) => {
+  await page.route(/source-serif-4-latin-700-normal.*woff/, (route) => route.abort());
+  await page.goto(URL);
+  await expect(warning(page)).toHaveText('La page n’a pas pu être affichée. Rechargez l’application.');
+  await expect(page.getByText('Chargement…')).toHaveCount(0);
+  await expect(page.locator('[data-block]')).toHaveCount(0);
 });
 
 test('names three warnings, and counts the others', async ({ page }) => {
@@ -671,6 +772,15 @@ test('undoes and redoes with buttons, which keep the focus', async ({ page }) =>
 test.describe('the zoom', () => {
   const lines = (page: Page) =>
     page.locator('[data-block="intro"] [data-line]').evaluateAll((all) => all.map((one) => one.textContent));
+  // Of the letters, not of the box around them.
+  const widths = (page: Page) =>
+    page.locator('[data-block="intro"] [data-line]').evaluateAll((all) =>
+      all.map((one) => {
+        const range = document.createRange();
+        range.selectNodeContents(one);
+        return range.getBoundingClientRect().width;
+      }),
+    );
   const label = (page: Page) => page.getByRole('button', { name: 'Taille réelle' });
 
   test('keeps the lines of text at 50 % and 200 %', async ({ page }) => {
@@ -678,6 +788,7 @@ test.describe('the zoom', () => {
     await page.keyboard.press('Control+1');
     await expect(label(page)).toHaveText(/^100/);
     const [before, real] = [await lines(page), await block(page, 'intro').boundingBox()];
+    const drawn = await widths(page);
     expect(before.length).toBeGreaterThan(2);
     for (const [name, clicks, text, ratio] of [
       ['Agrandir', 2, /^150/, 1.5],
@@ -689,6 +800,8 @@ test.describe('the zoom', () => {
       await expect(label(page)).toHaveText(text);
       expect((await block(page, 'intro').boundingBox())?.width).toBeCloseTo((real?.width ?? 0) * ratio, 0);
       expect(await lines(page)).toEqual(before);
+      const now = (await widths(page)).map((width) => width / ratio);
+      expect(now).toEqual(drawn.map((width) => expect.closeTo(width, 0)));
     }
   });
   test('follows the keyboard, and fits the page to the window', async ({ page }) => {
