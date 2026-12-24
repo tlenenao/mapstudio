@@ -32,7 +32,7 @@ const byMonth = ask({ kind: 'time', unit: 'month' });
 
 const instant = (indicator: Indicator): Indicator => ({
   ...indicator,
-  date: { field: 'repaired_on', precision: 'instant' },
+  date: { field: 'repaired_on', precision: 'instant', finest: 'day' },
 });
 const DISTINCT_ZONES: Indicator = { ...REPAIRS, measure: { kind: 'distinct', field: 'zone_code' } };
 const inZone = (timeZone: string) => parseCapabilities({ ...json, dateFieldsTimeReference: { timeZone } });
@@ -497,7 +497,7 @@ describe('refusals', () => {
     [
       'a date in an unknown field',
       'unknown-field',
-      [{ ...REPAIRS, date: { field: 'missing', precision: 'day' } }, alone, layer, scope],
+      [{ ...REPAIRS, date: { field: 'missing', precision: 'day', finest: 'day' } }, alone, layer, scope],
     ],
     [
       'a dimension on an unknown field',
@@ -537,7 +537,7 @@ describe('refusals', () => {
     [
       'a date in a field of texts',
       'no-date-field',
-      [{ ...REPAIRS, date: { field: 'outcome', precision: 'day' } }, alone, layer, scope],
+      [{ ...REPAIRS, date: { field: 'outcome', precision: 'day', finest: 'day' } }, alone, layer, scope],
     ],
     ['a time zone of an unknown name', 'unknown-time-zone', [REPAIRS, alone, unknown, scope]],
   ])('%s', (_, reason, args) => {

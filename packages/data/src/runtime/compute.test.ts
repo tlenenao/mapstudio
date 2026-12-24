@@ -916,7 +916,11 @@ describe('against an independent computation', () => {
       random(4) === 0
         ? { kind: 'rate', numerator: simple(random), denominator: simple(random), per: 100 }
         : simple(random);
-    const indicator: Indicator = { ...REPAIRS, measure, date: { field: 'repaired_on', precision } };
+    const indicator: Indicator = {
+      ...REPAIRS,
+      measure,
+      date: { field: 'repaired_on', precision, finest: 'day' },
+    };
     const compare = pick(random, ['none', 'previous-period', 'previous-year'] as const);
     const limit = 2 + random(5);
     const request = pick(random, [

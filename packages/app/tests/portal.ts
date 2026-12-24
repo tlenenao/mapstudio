@@ -1,6 +1,6 @@
 import { createOAuthServer, PORTAL } from '@mapstudio/auth/testing';
 import type { AppConfig, AppSettings, Indicator } from '@mapstudio/core';
-import { RECORDINGS, REPAIRS, replayFetch } from '@mapstudio/data/testing';
+import { RECORDINGS, REPAIRS, replayFetch, SETTINGS } from '@mapstudio/data/testing';
 import { type BrowserContext, expect, type Page, type Route } from '@playwright/test';
 
 const SERVER = 'https://portal.example/server';
@@ -71,7 +71,7 @@ export async function simulatePortal(context: BrowserContext): Promise<Portal> {
         /^Bearer (.+)$/.exec(route.request().headers()['x-esri-authorization'] ?? '') ?? [];
       if (!oauth.accessTokens.has(token)) return json({ error: 'unauthenticated' }, 401);
       const { indicators } = portal;
-      return json({ trustedUrls: [SERVER], timeZone: 'Europe/Berlin', indicators } satisfies AppSettings);
+      return json({ ...SETTINGS, trustedUrls: [SERVER], indicators } satisfies AppSettings);
     }),
   );
   await context.route(

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
-import { loadConfig } from './config.ts';
+import { loadConfig, loadIndicators } from './config.ts';
 
 const folder = mkdtempSync(join(tmpdir(), 'mapstudio-'));
 afterAll(() => rmSync(folder, { recursive: true }));
@@ -44,20 +44,33 @@ test('reads the variables', () => {
     clientId: 'mapstudio',
     trustedUrls: [],
     timeZone: 'Etc/UTC',
-    indicators: [],
+    adminGroupId: null,
+    dataGroupId: null,
+    deployment: { zonings: [], licences: [], defaultLicence: null, projection: null, charter: null },
     appDir: env.APP_DIR,
   });
   const more = {
     ...env,
     PORT: '21031',
     TRUSTED_URLS: ' https://a.example/arcgis , http://b.example:6080 ',
-    INDICATORS_FILE: fileOf('indicators.json', JSON.stringify([indicator])),
+    ADMIN_GROUP_ID: 'a'.repeat(32),
+    DATA_GROUP_ID: 'd'.repeat(32),
+    DEPLOYMENT_FILE: fileOf('deployment.json', '{"projection":3857}'),
   };
   expect(loadConfig(more)).toMatchObject({
     port: 21031,
     trustedUrls: ['https://a.example/arcgis', 'http://b.example:6080'],
-    indicators: [indicator],
+    adminGroupId: 'a'.repeat(32),
+    dataGroupId: 'd'.repeat(32),
+    deployment: { zonings: [], projection: 3857 },
   });
+});
+test('reads the indicators alone, when they are asked for', () => {
+  expect(loadIndicators(env)).toEqual([]);
+  const file = fileOf('indicators.json', JSON.stringify([indicator]));
+  expect(loadIndicators({ ...env, INDICATORS_FILE: file })).toMatchObject([indicator]);
+  // Once the catalogue is filled, nobody reads the file: it may be gone.
+  expect(loadConfig({ ...env, INDICATORS_FILE: '/nowhere' }).port).toBe(21000);
 });
 test('an empty variable counts as a missing one', () => {
   expect(loadConfig({ ...env, TRUSTED_URLS: '', INDICATORS_FILE: '', PORT: '' }).port).toBe(21000);
@@ -88,6 +101,11 @@ test.each([
   ['PORT', '70000'],
   ['TIME_ZONE', secret],
   ['APP_DIR', `/nowhere/${secret}`],
+  ['ADMIN_GROUP_ID', `the group ${secret}`],
+  ['DATA_GROUP_ID', `https://portal.example/${secret}`],
+  ['DEPLOYMENT_FILE', `/nowhere/${secret}.json`],
+  ['DEPLOYMENT_FILE', fileOf('broken-deployment.json', `{"${secret}"`)],
+  ['DEPLOYMENT_FILE', fileOf('refused-deployment.json', `{"${secret}":1}`)],
   ['INDICATORS_FILE', `/nowhere/${secret}.json`],
   ['INDICATORS_FILE', fileOf('broken.json', `{"${secret}"`)],
   ['INDICATORS_FILE', fileOf('refused.json', JSON.stringify([{ ...indicator, [secret]: 1 }]))],
@@ -95,6 +113,7 @@ test.each([
   let error: Error | undefined;
   try {
     loadConfig({ ...env, [name]: value });
+    loadIndicators({ ...env, [name]: value });
   } catch (e) {
     error = e as Error;
   }
@@ -107,7 +126,7 @@ test('says what is wrong with an address', () => {
     'PORTAL_URL: must start with http:// or https:// in lower case, then a host name or an IPv4 address (no IPv6), without credentials, query or fragment',
   );
   const indicators = fileOf('place.json', JSON.stringify([indicator, { ...indicator, version: 0 }]));
-  expect(() => loadConfig({ ...env, INDICATORS_FILE: indicators })).toThrow(
+  expect(() => loadIndicators({ ...env, INDICATORS_FILE: indicators })).toThrow(
     'INDICATORS_FILE: invalid at 1.version',
   );
 });
