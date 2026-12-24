@@ -2,7 +2,6 @@ import { DataError } from './plan.ts';
 import { layerTimeZone } from './time-zone.ts';
 
 export type LayerCapabilities = {
-  kind: 'map' | 'feature';
   objectIdField: string;
   // Name, then Esri type. Only the names that can be written in a query as they are.
   fields: ReadonlyMap<string, string>;
@@ -10,8 +9,10 @@ export type LayerCapabilities = {
   statistics: boolean;
   percentiles: boolean;
   orderBy: boolean;
+  // False if the layer only sorts by its own fields, not by the name of a statistic.
+  orderByStatistics: boolean;
   pagination: boolean;
-  // Not the same as `pagination`: false unless the layer announces it.
+  // Not the same as `pagination`: false unless the layer announces it, and can sort.
   aggregatedPagination: boolean;
   lastEditDate: number | null;
   // For each date field: a time zone for Temporal, 'unknown' if the layer says so, null if we do not know its name.
@@ -25,9 +26,14 @@ const objectOf = (value: unknown): Json => (isObject(value) ? value : {});
 const PLAIN_NAME = /^[A-Za-z_][A-Za-z0-9_.]*$/;
 
 function readFields(json: Json): Map<string, string> {
-  if (!Array.isArray(json.fields) || !json.fields.every(isObject)) throw new DataError('unexpected');
-  const names = json.fields.map(({ name, type }): [string, string] => [String(name), String(type)]);
-  return new Map(names.filter(([name]) => PLAIN_NAME.test(name)));
+  if (!Array.isArray(json.fields)) throw new DataError('unexpected');
+  const fields = new Map<string, string>();
+  for (const field of json.fields) {
+    const { name, type } = objectOf(field);
+    if (typeof name !== 'string' || typeof type !== 'string') throw new DataError('unexpected');
+    if (PLAIN_NAME.test(name)) fields.set(name, type);
+  }
+  return fields;
 }
 
 function readTimeZones(json: Json, fields: ReadonlyMap<string, string>): Map<string, string | null> {
@@ -45,14 +51,14 @@ function readTimeZones(json: Json, fields: ReadonlyMap<string, string>): Map<str
 /** Reads the description of a layer. Throws a DataError if it is not one, or if it cannot be queried. */
 export function parseCapabilities(json: unknown): LayerCapabilities {
   if (!isObject(json) || 'error' in json) throw new DataError('unexpected');
-  const rights = String(json.capabilities).split(/\s*,\s*/);
   const fields = readFields(json);
   // The layer of a map service has no `objectIdField`.
   const objectIdField =
     json.objectIdField ?? [...fields].find(([, type]) => type === 'esriFieldTypeOID')?.[0];
-  const { maxRecordCount } = json;
+  const { capabilities, maxRecordCount } = json;
   if (
-    !rights.includes('Query') ||
+    typeof capabilities !== 'string' ||
+    !capabilities.split(/\s*,\s*/).includes('Query') ||
     typeof objectIdField !== 'string' ||
     !fields.has(objectIdField) ||
     !Number.isSafeInteger(maxRecordCount) ||
@@ -61,18 +67,18 @@ export function parseCapabilities(json: unknown): LayerCapabilities {
     throw new DataError('unexpected');
   }
   const advanced = objectOf(json.advancedQueryCapabilities);
+  const orderBy = (advanced.supportsOrderBy ?? json.supportsAdvancedQueries) === true;
   const { lastEditDate } = objectOf(json.editingInfo);
   return {
-    // `Map` is a right of map services only.
-    kind: rights.includes('Map') ? 'map' : 'feature',
     objectIdField,
     fields,
     maxRecordCount: Number(maxRecordCount),
     statistics: (advanced.supportsStatistics ?? json.supportsStatistics) === true,
     percentiles: advanced.supportsPercentileStatistics === true,
-    orderBy: (advanced.supportsOrderBy ?? json.supportsAdvancedQueries) === true,
+    orderBy,
+    orderByStatistics: orderBy && advanced.supportsOrderByOnlyOnLayerFields !== true,
     pagination: advanced.supportsPagination === true,
-    aggregatedPagination: advanced.supportsPaginationOnAggregatedQueries === true,
+    aggregatedPagination: orderBy && advanced.supportsPaginationOnAggregatedQueries === true,
     lastEditDate: typeof lastEditDate === 'number' ? lastEditDate : null,
     timeZones: readTimeZones(json, fields),
   };

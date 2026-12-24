@@ -7,7 +7,8 @@ import windowsZones from './windows-zones.json' with { type: 'json' };
 export function layerTimeZone(reference: unknown): string | null {
   if (reference === null || reference === undefined) return 'UTC';
   const { timeZone, timeZoneIANA, respectsDaylightSaving } = reference as Record<string, unknown>;
-  const name = String(timeZoneIANA ?? timeZone);
+  const name = timeZoneIANA ?? timeZone;
+  if (typeof name !== 'string') return null;
   const zone = Object.hasOwn(windowsZones, name) ? windowsZones[name as keyof typeof windowsZones] : name;
   try {
     const offsets = ['2026-01-01T12:00Z', '2026-07-01T12:00Z'].map(

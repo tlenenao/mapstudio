@@ -12,7 +12,6 @@ const recorded = async (name: string) => {
 };
 const json = await recorded('layer');
 const layer = parseCapabilities(json);
-const featureLayer = parseCapabilities(await recorded('feature-layer'));
 const scope: DataScope = {
   period: { kind: 'year', year: 2024 },
   entity: null,
@@ -72,7 +71,7 @@ test('counts repairs by zone over a year', () => {
       "(repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2025-01-01 00:00:00')",
     groupByFieldsForStatistics: 'zone_code,zone_name',
     outStatistics: '[{"statisticType":"count","onStatisticField":"OBJECTID","outStatisticFieldName":"n"}]',
-    orderByFields: 'n DESC,zone_code',
+    orderByFields: 'n DESC,zone_code,zone_name',
     returnGeometry: 'false',
   });
   expect(plan.previous).toBe(null);
@@ -151,16 +150,88 @@ describe('period', () => {
     expect(zone(parseCapabilities({ ...json, datesInUnknownTimezone: true }))).toBe('UTC');
     expect(zone(inZone('Imaginary Standard Time'), { ...REPAIRS, date: null })).toBe('UTC');
   });
-  // The comparison to date belongs to a later task: until then, nothing is cut silently.
-  test('a period that ends in the future is asked whole', () => {
-    const request = {
-      ...alone,
-      compare: 'previous-year',
-      period: { kind: 'year', year: 2026 },
-    } as const;
-    expect(planRequest(REPAIRS, request, layer, scope)).toMatchObject({
-      period: { from: '2026-01-01', to: '2026-12-31' },
-      previous: { from: '2025-01-01', to: '2025-12-31' },
+  const under = (from: string, to: string, compare: DataRequest['compare'], today: string) => {
+    const request = { ...alone, compare, period: { kind: 'between', from, to } } as const;
+    const { period, previous } = valid(planRequest(REPAIRS, request, layer, { ...scope, today }));
+    return [period, previous].map((range) => range && `${range.from} ${range.to}`);
+  };
+  test.each<[string, string, string, string]>([
+    ['2026-01-01', '2026-12-31', '2026-01-15', '2025-01-01 2025-01-15'],
+    ['2028-01-01', '2028-12-31', '2028-02-28', '2027-01-01 2027-02-28'],
+    ['2028-01-01', '2028-12-31', '2028-02-29', '2027-01-01 2027-02-28'],
+    ['2025-01-01', '2025-12-31', '2025-02-28', '2024-01-01 2024-02-29'],
+    ['2026-01-01', '2026-12-31', '2026-04-30', '2025-01-01 2025-04-30'],
+    ['2026-01-01', '2026-12-31', '2026-12-31', '2025-01-01 2025-12-31'],
+    // From the middle of a month: the same day of the year before, on both sides of a leap day.
+    ['2025-01-15', '2025-06-14', '2025-03-10', '2024-01-15 2024-03-10'],
+    ['2028-02-29', '2028-12-31', '2028-03-30', '2027-02-28 2027-03-30'],
+  ])('%s to %s, seen on %s, against the year before', (from, to, today, previous) => {
+    expect(under(from, to, 'previous-year', today)).toEqual([`${from} ${today}`, previous]);
+  });
+  test.each<[string, string, string, string]>([
+    ['2026-01-01', '2026-12-31', '2026-01-15', '2025-01-01 2025-01-15'],
+    ['2026-01-01', '2026-03-31', '2026-02-15', '2025-10-01 2025-11-15'],
+    ['2026-01-01', '2026-03-31', '2026-02-28', '2025-10-01 2025-11-30'],
+    // March against February: never beyond the end of the month reached.
+    ['2026-03-01', '2026-03-31', '2026-03-28', '2026-02-01 2026-02-28'],
+    ['2026-03-01', '2026-03-31', '2026-03-30', '2026-02-01 2026-02-28'],
+    ['2026-04-01', '2026-06-30', '2026-05-30', '2026-01-01 2026-02-28'],
+    ['2026-04-01', '2026-06-30', '2026-05-31', '2026-01-01 2026-02-28'],
+    // Not whole months: as many days on both sides.
+    ['2026-02-10', '2026-04-20', '2026-03-10', '2025-12-02 2025-12-30'],
+    ['2026-03-01', '2026-03-30', '2026-03-29', '2026-01-30 2026-02-27'],
+    ['2026-03-10', '2026-03-16', '2026-03-10', '2026-03-03 2026-03-03'],
+  ])('%s to %s, seen on %s, against the period before', (from, to, today, previous) => {
+    expect(under(from, to, 'previous-period', today)).toEqual([`${from} ${today}`, previous]);
+  });
+  test('a comparison to date only grows from one day to the next, up to the whole range', () => {
+    for (const compare of ['previous-period', 'previous-year'] as const) {
+      for (const [from, to] of [
+        ['2025-10-01', '2026-06-30'],
+        ['2027-11-15', '2028-05-20'],
+        ['2028-01-01', '2028-12-31'],
+      ] as const) {
+        let last = '';
+        const whole = String(under(from, to, compare, to)[1]);
+        for (let day = Temporal.PlainDate.from(from); `${day}` <= to; day = day.add({ days: 1 })) {
+          const previous = String(under(from, to, compare, `${day}`)[1]);
+          expect(previous >= last && previous <= whole, `${compare} ${day}`).toBe(true);
+          last = previous;
+        }
+        expect(last).toBe(whole);
+      }
+    }
+  });
+  test('a period that ends today, or before, is asked whole', () => {
+    const [from, to] = ['2025-01-01', '2025-12-31'];
+    for (const today of [to, '2026-01-01', '2030-06-01']) {
+      expect(under(from, to, 'previous-period', today)).toEqual([`${from} ${to}`, '2024-01-01 2024-12-31']);
+    }
+  });
+  test('every query stops at today, whatever the grouping', () => {
+    const request = { period: { kind: 'year', year: 2026 } } as const;
+    const end = "repaired_on < TIMESTAMP '2026-01-16 00:00:00')";
+    for (const base of [alone, byZone, byMonth]) {
+      for (const where of wheres(REPAIRS, { ...base, ...request }, layer, scope))
+        expect(where).toContain(end);
+    }
+    const months = queries(instant(REPAIRS), { ...byMonth, ...request }, layer, scope);
+    expect(months.map(({ bucket, params }) => [bucket, params.where])).toEqual([
+      [
+        '2026-01',
+        "(repaired_on >= TIMESTAMP '2025-12-31 23:00:00' AND repaired_on < TIMESTAMP '2026-01-15 23:00:00')",
+      ],
+    ]);
+  });
+  test('a period that has not started is refused, unless nothing depends on it', () => {
+    const request = { ...alone, period: { kind: 'between', from: '2026-01-16', to: '2026-02-01' } } as const;
+    expect(planRequest(REPAIRS, request, layer, scope)).toEqual({
+      kind: 'refused',
+      reason: 'period-not-started',
+    });
+    expect(planRequest({ ...REPAIRS, date: null }, request, layer, scope)).toMatchObject({
+      kind: 'queries',
+      period: { from: '2026-01-16', to: '2026-02-01' },
     });
   });
 });
@@ -300,7 +371,7 @@ describe('measures', () => {
   test('a field with two roles is asked once', () => {
     const [query] = queries(DISTINCT_ZONES, byZone, layer, scope);
     expect(query?.params.groupByFieldsForStatistics).toBe('zone_code,zone_name');
-    expect(query?.params.orderByFields).toBe('n DESC,zone_code');
+    expect(query?.params.orderByFields).toBe('n DESC,zone_code,zone_name');
     expect(query?.groupFields.map(({ role }) => role)).toEqual(['dimension', 'label', 'distinct']);
   });
 });
@@ -492,15 +563,29 @@ test('a layer that cannot sort is not asked to', () => {
     }
   }
 });
+test('a layer that sorts by its own fields only is not asked to sort by a count', () => {
+  const own = parseCapabilities({
+    ...json,
+    advancedQueryCapabilities: { ...json.advancedQueryCapabilities, supportsOrderByOnlyOnLayerFields: true },
+  });
+  const order = (request: DataRequest, indicator = REPAIRS) =>
+    queries(indicator, request, own, scope)[0]?.params.orderByFields;
+  expect(order(byZone)).toBe('zone_code,zone_name');
+  expect(order(byOutcome, DISTINCT_ZONES)).toBe('outcome,zone_code');
+  expect(order(byMonth)).toBe('repaired_on');
+});
 test('a feature service with unknown time zones wants to know that we understand', () => {
-  const asked = (capabilities: LayerCapabilities, indicator = REPAIRS) =>
-    queries(indicator, alone, capabilities, scope)[0]?.params.timeReferenceUnknownClient;
-  const timeZones = new Map([['repaired_on', 'unknown']]);
-  expect(asked({ ...featureLayer, timeZones })).toBe('true');
+  const asked = (service: string, timeZone: string, date = REPAIRS.date) => {
+    const layerUrl = `https://portal.example/server/rest/services/Synthetic/Repairs/${service}/0`;
+    const indicator = { ...REPAIRS, date, source: { ...REPAIRS.source, layerUrl } };
+    const capabilities = { ...layer, timeZones: new Map([['repaired_on', timeZone]]) };
+    return queries(indicator, alone, capabilities, scope)[0]?.params.timeReferenceUnknownClient;
+  };
+  expect(asked('FeatureServer', 'unknown')).toBe('true');
   // Even without a date: the service refuses any query otherwise.
-  expect(asked({ ...featureLayer, timeZones }, { ...REPAIRS, date: null })).toBe('true');
-  expect(asked(featureLayer)).toBe(undefined);
-  expect(asked({ ...layer, timeZones })).toBe(undefined);
+  expect(asked('FeatureServer', 'unknown', null)).toBe('true');
+  expect(asked('FeatureServer', 'UTC')).toBe(undefined);
+  expect(asked('MapServer', 'unknown')).toBe(undefined);
 });
 test('an error tells its code and its reason, nothing else', () => {
   expect(new DataError('refused', 'too-many-rows')).toMatchObject({

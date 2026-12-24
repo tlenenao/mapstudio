@@ -17,6 +17,7 @@ test.each<[unknown, string | null]>([
   [{ timeZone: 'Imaginary Standard Time' }, null],
   [{ timeZone: 'constructor' }, null],
   [{ timeZone: null, timeZoneIANA: null }, null],
+  [{ timeZone: { toString: 1 } }, null],
   [{}, null],
   ['UTC', null],
 ])('%j', (reference, expected) => {

@@ -15,7 +15,6 @@ const zoneOf = (changes: object) => parseCapabilities({ ...map, ...changes }).ti
 test('reads a layer of a map service', () => {
   const layer = parseCapabilities(map);
   expect(layer).toMatchObject({
-    kind: 'map',
     objectIdField: 'OBJECTID',
     maxRecordCount: 100,
     statistics: true,
@@ -23,6 +22,7 @@ test('reads a layer of a map service', () => {
     orderBy: true,
     pagination: true,
     aggregatedPagination: false,
+    orderByStatistics: true,
     lastEditDate: null,
   });
   expect(layer.fields.get('repaired_on')).toBe('esriFieldTypeDate');
@@ -30,13 +30,12 @@ test('reads a layer of a map service', () => {
 });
 test('reads a layer of a feature service', () => {
   expect(parseCapabilities(feature)).toMatchObject({
-    kind: 'feature',
     objectIdField: 'OBJECTID',
     lastEditDate: 1735810200000,
   });
 });
 test('accepts spaces in the list of rights', () => {
-  expect(parseCapabilities({ ...map, capabilities: 'Map, Query, Data' }).kind).toBe('map');
+  expect(parseCapabilities({ ...map, capabilities: 'Map, Query, Data' })).toEqual(parseCapabilities(map));
 });
 test('without advanced capabilities, the older properties give two of them', () => {
   const older = (supportsStatistics: boolean, supportsAdvancedQueries: boolean) =>
@@ -57,10 +56,16 @@ test('the pagination of rows says nothing about that of groups', () => {
     pagination: true,
     aggregatedPagination: false,
   });
-  expect(paging({ supportsPaginationOnAggregatedQueries: true })).toMatchObject({
-    pagination: false,
-    aggregatedPagination: true,
-  });
+  const groups = { supportsPaginationOnAggregatedQueries: true };
+  expect(paging(groups)).toMatchObject({ pagination: false, aggregatedPagination: true });
+  // Pages of groups in no order could repeat or lose some.
+  expect(paging({ ...groups, supportsOrderBy: false })).toMatchObject({ aggregatedPagination: false });
+});
+test('a layer can refuse to sort by a statistic', () => {
+  const only = (supportsOrderByOnlyOnLayerFields: unknown) =>
+    parseCapabilities({ ...map, advancedQueryCapabilities: { supportsOrderByOnlyOnLayerFields } });
+  expect(only(true)).toMatchObject({ orderBy: true, orderByStatistics: false });
+  expect(only(false)).toMatchObject({ orderBy: true, orderByStatistics: true });
 });
 test('gives the time zone of the dates', () => {
   expect(zoneOf({ dateFieldsTimeReference: null })).toBe('UTC');
@@ -113,6 +118,12 @@ test.each<[string, unknown]>([
   ['a broken field', { ...map, fields: [...map.fields, null] }],
   ['no page size', { ...map, maxRecordCount: undefined }],
   ['a page size of zero', { ...map, maxRecordCount: 0 }],
+  ['rights that are not a text', { ...map, capabilities: { toString: 1 } }],
+  ['a field whose name is not a text', { ...map, fields: [...map.fields, { name: { toString: 1 } }] }],
+  [
+    'a field whose type is not a text',
+    { ...map, fields: [...map.fields, { name: 'x', type: { toString: 1 } }] },
+  ],
   ['an error', { error: { code: 400 } }],
   ['null', null],
   ['a text', 'Query'],

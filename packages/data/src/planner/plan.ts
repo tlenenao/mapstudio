@@ -23,6 +23,7 @@ export type RefusalReason =
   | 'unknown-dimension'
   | 'unknown-zoning'
   | 'no-date-field'
+  | 'period-not-started'
   | 'unknown-time-zone'
   | 'no-pagination'
   | 'too-many-queries'
@@ -119,6 +120,26 @@ function slicesOf(range: DayRange, size: number): DayRange[] {
   return slices;
 }
 
+/** The range to compare with, for a period under way: it stops where `period` stands today. */
+function previousToDate(
+  period: DayRange,
+  compare: 'previous-period' | 'previous-year',
+  today: string,
+): DayRange {
+  // The same days, one year before.
+  if (compare === 'previous-year') return previousRange({ from: period.from, to: today }, compare);
+  const { from } = previousRange(period, compare);
+  const start = Temporal.PlainDate.from(period.from);
+  const tomorrow = addDays(today, 1);
+  const wholeMonths = start.day === 1 && addDays(period.to, 1).endsWith('-01');
+  // Shifted by a number of days: as many days on both sides.
+  if (!wholeMonths) return { from, to: addDays(from, start.until(tomorrow).days - 1) };
+  // Shifted by months: as many months, then the same day of the next one, or its last day if it is shorter.
+  const { months, days } = start.until(tomorrow, { largestUnit: 'months' });
+  const reached = Temporal.PlainDate.from(from).add({ months });
+  return { from, to: days === 0 ? addDays(reached.toString(), -1) : reached.with({ day: days }).toString() };
+}
+
 /** Plans the queries that give an indicator, without sending any. */
 export function planRequest(
   indicator: Indicator,
@@ -165,6 +186,8 @@ export function planRequest(
   // Esri asks not to convert dates whose time zone is unknown.
   const converted = date?.precision === 'instant' && !daysOnly && zone !== 'unknown';
 
+  // An hour repeated when summer time ends is ambiguous in the time zone of the layer. It only matters if
+  // midnight of the configured zone falls in it; `where` has no way to say which of the two hours is meant.
   const bound = (day: string) => {
     if (daysOnly) return `DATE '${day}'`;
     return `TIMESTAMP '${converted ? startIn(day, scope.timeZone, zone) : `${day} 00:00:00`}'`;
@@ -214,7 +237,8 @@ export function planRequest(
   const common = {
     returnGeometry: 'false',
     // Without it, a feature service whose time zone is unknown refuses every query.
-    ...(layer.kind === 'feature' && [...layer.timeZones.values()].includes('unknown')
+    ...(/\/FeatureServer\//i.test(indicator.source.layerUrl) &&
+    [...layer.timeZones.values()].includes('unknown')
       ? { timeReferenceUnknownClient: 'true' }
       : {}),
   };
@@ -229,17 +253,24 @@ export function planRequest(
     }
     const statistics = { ...params, outStatistics: statisticsOf(measure, layer.objectIdField) };
     if (fields.length === 0) return statistics;
-    const keys = list(groupFields.filter(({ role }) => role !== 'label').map(({ field }) => field));
-    const byDay = groupFields[0]?.role === 'day';
+    const keys = list(fields);
+    // Every group field, or groups that tie could be repeated or lost between two pages.
+    const byCount = layer.orderByStatistics && groupFields[0]?.role !== 'day';
     return {
       ...statistics,
-      groupByFieldsForStatistics: list(fields),
-      ...sortedBy(byDay ? keys : `n DESC,${keys}`),
+      groupByFieldsForStatistics: keys,
+      ...sortedBy(byCount ? `n DESC,${keys}` : keys),
     };
   }
 
-  const period = resolvePeriod(request.period ?? scope.period, scope.today);
-  const previous = compare === 'none' ? null : previousRange(period, compare);
+  const asked = resolvePeriod(request.period ?? scope.period, scope.today);
+  if (date && asked.from > scope.today) return refuse('period-not-started');
+  // Nothing goes beyond today, so that a total and a curve of one page always agree.
+  const underWay = date !== null && asked.to > scope.today;
+  const period = underWay ? { from: asked.from, to: scope.today } : asked;
+  const compared = (kind: 'previous-period' | 'previous-year') =>
+    underWay ? previousToDate(asked, kind, scope.today) : previousRange(asked, kind);
+  const previous = compare === 'none' ? null : compared(compare);
   const planned = (series: PlannedQuery['series'], range: DayRange) =>
     terms.flatMap(({ term, measure }) =>
       partsOf(measure, range).map((part): PlannedQuery => {
