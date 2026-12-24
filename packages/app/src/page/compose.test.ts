@@ -104,6 +104,28 @@ describe('compose', () => {
     ]);
     expect(document).toMatchObject({ title: 'Sans titre', bleed: 3, metadata: { author: 'Amber' } });
   });
+  it('is called by its first main title, unless the author named it', async () => {
+    const main = (id: string, order: number, ...words: string[]): Block => ({
+      ...{ id, type: 'text', mode: 'locked', alt: null, role: 'title', placement: grid('banner', order) },
+      text: words.map((text) => ({ kind: 'body', align: 'left', runs: [{ text }] })),
+    });
+    const definition = definitionOf(
+      main('second', 2, 'Autre'),
+      main('first', 1, ' ', 'Bilan\u00a0des\nateliers  '),
+      textBlock('text', 'banner', 0),
+    );
+    const titleOf = async (definition: Definition) => {
+      const { document } = await compose(inputOf(definition), fakeMeasurer().measurer, null);
+      expect(computedDocumentSchema.safeParse(document).success).toBe(true);
+      return document.title;
+    };
+    expect(await titleOf(definition)).toBe('Bilan des ateliers');
+    expect(await titleOf({ ...definition, title: { mode: 'locked', text: 'Choisi' } })).toBe('Choisi');
+    // As long as a title can be.
+    expect(await titleOf(definitionOf(main('one', 0, `${'a'.repeat(199)} bc`)))).toBe('a'.repeat(199));
+    expect(await titleOf(definitionOf(main('one', 0, `${'a'.repeat(199)}🔧`)))).toBe('a'.repeat(199));
+    expect(await titleOf(definitionOf(textBlock('text', 'banner', 0)))).toBe('Sans titre');
+  });
   it('freezes the texts at the width of each density tried, and only then', async () => {
     const { measurer, frozen } = fakeMeasurer();
     const page = definitionOf(

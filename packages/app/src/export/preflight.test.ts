@@ -34,7 +34,8 @@ const compositionOf = (
   problems: BlockProblem[],
   { blocks = [], drawn }: { blocks?: Block[]; drawn?: ComputedBlock[] } = {},
 ): Composition => ({
-  definition: definitionOf(...blocks),
+  // Its own title, so that the page needs none.
+  definition: { ...definitionOf(...blocks), title: { mode: 'locked', text: 'Titre' } },
   document: {
     ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
     // Without a word, there is no accessible PDF.
@@ -100,17 +101,26 @@ test('drawings too heavy for the accessible PDF are told before it, on the heavi
       ...page.document,
       files: [
         { id: 'light', type: 'image/svg+xml' as const, base64: 'A'.repeat(400) },
-        { id: 'heavy', type: 'image/svg+xml' as const, base64: 'A'.repeat((4 * bytes) / 3) },
+        { id: 'heavy', type: 'image/svg+xml' as const, base64: 'AAAA'.repeat(bytes / 3) },
       ],
     },
   });
-  const most = MAX_DRAWINGS_BYTES - 300;
+  const most = Math.floor(MAX_DRAWINGS_BYTES / 3) * 3 - 300;
   const found = { blocking: [{ block: 'two', kind: 'heavy-map', detail: '' }], warnings: [] };
   expect(preflight(files(most + 30), 'pdf-accessible')).toEqual(found);
   expect(preflight(files(most - 30), 'pdf-accessible').blocking).toEqual([]);
   // The others draw no SVG in a page.
   for (const output of ['pdf', 'png', 'svg'] as const)
     expect(preflight(files(most + 30), output).blocking).toEqual([]);
+});
+test('a map that takes a picture from elsewhere is told before the accessible PDF', () => {
+  const page = compositionOf([], { drawn: [title, drawnMap('p', 's')] });
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://map.example/tile.png"/></svg>';
+  page.document.files.push({ id: 's', type: 'image/svg+xml', base64: btoa(svg) });
+  for (const output of OUTPUTS)
+    expect(preflight(page, output).blocking).toEqual(
+      output === 'pdf-accessible' ? [{ block: 'map', kind: 'remote-picture', detail: '' }] : [],
+    );
 });
 test('a map whose file is not there would leave an empty frame, without a word', () => {
   const missing: BlockProblem = { block: 'map', kind: 'missing-map', detail: '' };
@@ -274,4 +284,37 @@ test('a title made of spaces would be read as a title without a name', () => {
   expect(found(title, textBlock('one', ['h2', '\n'], ['h2'], ['p', ' ']))).toEqual([]);
   // Not a title for the order.
   expect(found(textBlock('one', ['h2', ' ']), title)).toEqual([['one', 'blank-title']]);
+});
+test('a line under the end of its own block is too long, wherever the block is', () => {
+  const small = { rect: { x: 10, y: 100, width: 40, height: 7 } };
+  const text = { ...textBlock('one', ['p', 'Un', 'Deux']), ...small };
+  expect(found(title, text)).toEqual([['one', 'too-long']]);
+  expect(found(title, { ...text, rotation: 90 })).toEqual([['one', 'too-long']]);
+  expect(found(title, { ...text, rect: { ...small.rect, height: 10 } })).toEqual([]);
+  // Its place is not the reason: moved, it would still be cut.
+  expect(found(title, { ...text, rect: { ...small.rect, y: 289 } })).toEqual([['one', 'too-long']]);
+  // The title of a chart.
+  const chart = drawing('one');
+  if (text.content.kind !== 'text' || chart.content.kind !== 'drawing') throw new Error('not these');
+  const caption = { ...chart.content, caption: text.content.paragraphs };
+  expect(found(title, { ...chart, ...small, content: caption })).toEqual([['one', 'too-long']]);
+  // Said once.
+  const composition = compositionOf([problem('too-long')], { drawn: [title, text] });
+  expect(preflight(composition, 'pdf-accessible').blocking).toEqual([problem('too-long')]);
+});
+test('a page that takes its name from its main title needs one', () => {
+  const named = (...drawn: ComputedBlock[]) => {
+    const composition = compositionOf([], { drawn });
+    composition.definition.title.mode = 'auto';
+    for (const output of ['pdf', 'png', 'svg'] as const)
+      expect(preflight(composition, output).blocking).toEqual([]);
+    return preflight(composition, 'pdf-accessible').blocking.map(({ block, kind }) => [block, kind]);
+  };
+  const section = textBlock('one', ['h2', 'Partie']);
+  expect(named(title, section)).toEqual([]);
+  expect(named(section)).toEqual([['', 'no-title']]);
+  expect(named(textBlock('one', ['h1', '\n'], ['p', 'Un']))).toEqual([['', 'no-title']]);
+  // One thing at a time.
+  expect(named()).toEqual([['', 'nothing-to-read']]);
+  expect(found(section)).toEqual([]);
 });

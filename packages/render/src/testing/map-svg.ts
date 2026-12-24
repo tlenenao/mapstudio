@@ -1,5 +1,5 @@
 // The same crosses as mapPdf, in an SVG that tries all that a file from outside must not do: run a script, follow a
-// link, ask for something.
+// link, ask for something. Without a remote picture, which is refused before.
 import { ARM, CROSSES, INSET, LABEL } from './map-pdf.ts';
 
 export function mapSvg({ width, height }: { width: number; height: number }): string {
@@ -17,7 +17,6 @@ export function mapSvg({ width, height }: { width: number; height: number }): st
 <style>@import url("https://map.example/style.css");</style>
 <script>top.ran = true; fetch("https://map.example/script");</script>
 <script href="https://map.example/script.js"/>
-<image width="9" height="9" href="https://map.example/tile.png"/>
 <foreignObject width="9" height="9"><iframe xmlns="http://www.w3.org/1999/xhtml" src="https://map.example/"/></foreignObject>
 <g fill="none" stroke-width="${(0.5 * 25.4) / 72}">${crosses.join('')}</g>
 <a href="https://map.example/"><text x="${INSET + 5}" y="${INSET + 1}" font-size="4">${LABEL}</text></a>

@@ -45,6 +45,8 @@ function adviceOf({ kind, detail }: BlockProblem): string {
       return say.problems.missingMap;
     case 'heavy-map':
       return say.problems.heavyMap;
+    case 'remote-picture':
+      return say.problems.remotePicture;
     case 'map-overlap':
       return say.problems.mapOverlap;
     case 'not-drawn':
@@ -55,6 +57,8 @@ function adviceOf({ kind, detail }: BlockProblem): string {
       return say.problems.missingAlt;
     case 'nothing-to-read':
       return say.problems.nothingToRead;
+    case 'no-title':
+      return say.problems.noTitle;
     case 'empty-drawing':
       return say.problems.emptyDrawing;
     case 'off-sheet':

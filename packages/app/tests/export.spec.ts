@@ -257,8 +257,8 @@ test.describe('a page that is not ready', () => {
     await expect(said(page)).toHaveText(/^Export non lancé/);
     expect(routes).toEqual([]);
 
-    const at = (id: string, y: number) =>
-      blockOf(textOf(paragraphOf({ tag: 'h2' })), { id, rect: { x: 10, y, width: 100, height: 50 } });
+    const at = (id: string, y: number, tag: 'h1' | 'h2' = 'h2') =>
+      blockOf(textOf(paragraphOf({ tag })), { id, rect: { x: 10, y, width: 100, height: 50 } });
     const blank = lineOf({ runs: [{ text: ' ' }] });
     const visits = blockOf(textOf(paragraphOf({ tag: 'h1' }), paragraphOf({ tag: 'h2', lines: [blank] })));
     const svg = { tag: 'svg' as const, attributes: {}, children: [] };
@@ -284,6 +284,9 @@ test.describe('a page that is not ready', () => {
 
     await choose(page, /^PDF accessible/);
     await set(page, { blocks: [at('repairs', 20)] });
+    await expect(stops).toHaveText([/^La page n’a pas de titre principal.* Insérez/]);
+    await expect(stops.getByRole('button')).toHaveCount(0);
+    await set(page, { blocks: [at('repairs', 20, 'h1')] });
     await button(page, 'Exporter').click();
     await expect.poll(() => routes.length).toBe(1);
     await give(routes[0] as Route);

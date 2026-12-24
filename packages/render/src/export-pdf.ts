@@ -1,7 +1,14 @@
-import { type ComputedDocument, convert, FORMATS, type Format, tooHeavyMap } from '@mapstudio/core';
+import {
+  type ComputedDocument,
+  convert,
+  FORMATS,
+  type Format,
+  remotePictureMap,
+  tooHeavyMap,
+} from '@mapstudio/core';
 import { PDFDocument } from 'pdf-lib';
 import type { Page } from 'playwright';
-import { makeAccessible } from './accessible.ts';
+import { accessible } from './accessible.ts';
 import { fixApostrophes } from './apostrophe.ts';
 import type { Making } from './browsers.ts';
 import { failure } from './failure.ts';
@@ -99,9 +106,11 @@ export async function exportPdf(
     });
     const heavy = tooHeavyMap(document);
     if (heavy) throw refused(heavy, 'the drawings are too heavy');
+    const remote = remotePictureMap(document);
+    if (remote) throw refused(remote, 'a picture is not in its drawing');
     const pdf = await open((page) => printPage(page, document, undefined, sheet, files));
     fixApostrophes(pdf);
-    return makeAccessible(await pdf.save(), document);
+    return accessible(await pdf.save(), { ...document, files: files ?? [] }, signal);
   }
   const maps = document.pages[0]?.blocks.flatMap(({ id, rect, rotation, content }) => {
     const file = content.kind === 'map' && document.files.find((file) => file.id === content.files.pdf);

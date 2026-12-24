@@ -31,11 +31,8 @@ export async function withMaps(document, make = ({ id, rect }) => mapPdf({ ...re
   return { ...document, files, pages: [{ ...document.pages[0], blocks }] };
 }
 
-// Without its remote picture, for which a browser paints a small sign: any picture would then be a map that is no
-// longer made of vectors.
-const vectorsOf = ({ rect }) => mapSvg(rect).replace(/<image .*/, '');
 /** The document, with a drawing for each of its maps, beside the files that it has. */
-export function withDrawings(document, make = vectorsOf) {
+export function withDrawings(document, make = ({ rect }) => mapSvg(rect)) {
   const files = [...document.files];
   const blocks = document.pages[0].blocks.map((block) => {
     if (block.content.kind !== 'map') return block;

@@ -5,6 +5,8 @@ import {
   computedDocumentSchema,
   type DataResult,
   DEFAULT_THEME,
+  describeChart,
+  describeKpi,
   FORMATS,
   type PageTheme,
   type Paragraph,
@@ -56,7 +58,14 @@ const TEXT = [
   par('body', 'right', 'Aligné à droite : 12 345,6 km²'),
   par('body', 'center', 'Centré, Ł ő ž … € − × ½'),
 ];
-const MONTHS = byMonth([3, 5, 4, 8, 9, 7, 11, 12, 10, 14, 13, 16]);
+const MONTHS = byMonth([3, 5, 4, 8, 9, 7, 11, 12, 10, 14, 13, 16], {
+  ...{ period: { from: '2020-01-01', to: '2020-12-31' }, total: 112 },
+});
+// One of the zones is protected.
+const MASKED = resultOf({
+  points: ZONES.map((point) => (point.key === 'Z03' ? { ...point, value: null, masked: true } : point)),
+});
+const REPAIRS = resultOf({ total: 1_234_567 });
 
 type Rect = ComputedBlock['rect'];
 const at = (x: number, y: number, width: number, height: number): Rect => ({ x, y, width, height });
@@ -102,13 +111,13 @@ function draughtsman(theme: PageTheme, body: number) {
         drawing,
         drawingRect: at(0, 7, width, height - 7),
       };
-      return { id, rect, rotation: 0, alt: title, content } satisfies ComputedBlock;
+      return { id, rect, rotation: 0, alt: describeChart(kind, result), content } satisfies ComputedBlock;
     },
     kpi: (id: string, rect: Rect): ComputedBlock => ({
-      ...{ id, rect, rotation: 0, alt: 'Réparations : 1 234 567' },
+      ...{ id, rect, rotation: 0, alt: describeKpi('Réparations', REPAIRS) },
       content: {
         ...{ kind: 'drawing', caption: [], drawingRect: at(0, 0, rect.width, rect.height) },
-        drawing: renderKpi('Réparations', resultOf({ total: 1_234_567 }), context(rect.width, rect.height)),
+        drawing: renderKpi('Réparations', REPAIRS, context(rect.width, rect.height)),
       },
     }),
   };
@@ -157,7 +166,7 @@ async function landscape() {
     await text('left', at(15, 40, 120, 240), 'body', TEXT),
     await text('right', at(285, 40, 120, 240), 'body', TEXT),
     kpi('kpi', at(145, 40, 130, 40)),
-    await chart('bars', at(145, 90, 130, 90), 'bar', 'Par zone, en 2024', resultOf()),
+    await chart('bars', at(145, 90, 130, 90), 'bar', 'Par zone, en 2024', MASKED),
     await chart('line', at(145, 190, 130, 90), 'line', 'Par mois', MONTHS),
   ]);
 }

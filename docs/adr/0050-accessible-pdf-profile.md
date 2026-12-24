@@ -28,8 +28,14 @@ Une carte PDF incrustée ([ADR-11](0011-pdf-map-overlay.md)) peut aussi être ba
 
 ## Mise en place (tâche 1.14b)
 
-- Une carte est un `<img>` tiré de son fichier SVG, et non un `<svg>` : ses scripts, liens et requêtes sont inertes, et le PDF garde des vecteurs. Une image distante citée par ce fichier n'est pas demandée : un petit signe d'image manquante paraît à sa place.
+- Une carte est un `<img>` tiré de son fichier SVG, et non un `<svg>` : ses scripts, liens et requêtes sont inertes, et le PDF garde des vecteurs. Une image que ce fichier prend ailleurs (`image` ou `feImage` dont l'adresse n'est ni `data:` ni `#`) manquerait sans un mot : la carte est refusée, avant l'export et par le rendu.
 - Les SVG des cartes d'une page pèsent 4 Mo au plus ensemble, pour la mémoire du rendu.
-- L'écran d'export signale avant l'export ce que Chromium laisserait de côté sans le dire : rien à lire, dessin vide, bloc ou texte hors de la feuille, titres dans le désordre.
+- L'écran d'export signale avant l'export ce que Chromium laisserait de côté sans le dire : rien à lire, dessin vide, bloc ou texte hors de la feuille, titres dans le désordre, texte plus haut que son bloc, page sans titre principal alors que le fichier en prend le nom.
+- Les balises sont complétées dans un fil à part, arrêté par l'annulation ou le délai : 256 Mo de mémoire et 32 Mo de contenu décompressé au plus. Au-delà, l'export est refusé sur la carte la plus lourde.
+
+**Limites connues**, lues dans le code et non reproduites :
+
+- La taille d'un SVG ne borne pas le travail de Chromium. Sous les 4 Mo, des filtres, une très grande image incluse ou des `<use>` imbriqués ne sont ni limités ni mesurés. Deux exports de suite qui expirent dans Chromium déclarent le rendu en mauvaise santé pendant 120 s (`browsers.ts`).
+- Les textes d'une carte utilisent les polices du système du rendu, une police à empattements dans les fichiers de la CI. Un caractère absent d'une vraie carte ne serait pas signalé.
 
 **Non vérifié** : audit humain ; autre validateur ; vraie carte SVG d'un service ArcGIS, celle de l'essai étant dessinée à la main ; plusieurs pages ; autres polices ; balisage de Chromium après une mise à jour, car il n'est pas garanti ; lignes figées d'[ADR-32](0032-frozen-line-breaks.md), qui changent la structure du texte.

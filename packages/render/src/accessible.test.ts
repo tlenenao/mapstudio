@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
+import { getEventListeners } from 'node:events';
 import { readFileSync } from 'node:fs';
+import thisProcess from 'node:process';
+import type { Worker } from 'node:worker_threads';
 import type { ComputedBlock } from '@mapstudio/core';
 import {
   decodePDFRawStream,
@@ -13,7 +16,8 @@ import {
   type PDFRef,
 } from 'pdf-lib';
 import { expect, test } from 'vitest';
-import { makeAccessible, markArtifacts } from './accessible.ts';
+import { accessible, makeAccessible, markArtifacts } from './accessible.ts';
+import { failure } from './failure.ts';
 import { blockOf, documentOf, lineOf, paragraphOf, textOf } from './testing/documents.ts';
 
 const name = PDFName.of;
@@ -483,4 +487,57 @@ test('gives the same bytes twice, with an identifier of its own', async () => {
   expect(await idOf(first)).toMatch(/^\[ <([\da-f]{32})> <\1> \]$/);
   const other = await makeAccessible(pdf, documentOf([], { title: 'Autre' }));
   expect(await idOf(other)).not.toBe(await idOf(first));
+});
+
+const NEVER = new AbortController().signal;
+// Of these bytes, before the page itself: none paints.
+const heavy = (megabytes: number) => `${'0 0 m n\n'.repeat(megabytes * 131_072)}${PAGE}`;
+const drawn = (id: string, bytes: number) => ({
+  block: blockOf({ kind: 'map', files: { pdf: null, svg: id }, background: '#dfe7ec' }, { id }),
+  file: { id, type: 'image/svg+xml' as const, base64: 'AAAA'.repeat(bytes / 3) },
+});
+test('stops its thread at the signal, and answers meanwhile', async () => {
+  const content = await printed({ content: heavy(30) });
+  const started = new Promise<Worker>((resolve) => thisProcess.once('worker', resolve));
+  const stop = new AbortController();
+  const late = failure(504, 'too long');
+  setTimeout(() => stop.abort(late), 300);
+  const start = performance.now();
+  await expect(accessible(content, documentOf(), stop.signal)).rejects.toBe(late);
+  expect(performance.now() - start).toBeLessThan(1000);
+  expect((await started).threadId).toBe(-1);
+  // Already stopped, it starts nothing.
+  await expect(accessible(content, documentOf(), stop.signal)).rejects.toBe(late);
+});
+test('says so when its thread ends by itself', async () => {
+  thisProcess.once('worker', (worker) => worker.terminate());
+  await expect(accessible(await printed(), documentOf(), NEVER)).rejects.toThrow(
+    'The thread of the accessible PDF stopped',
+  );
+});
+test('leaves nothing on a signal that goes on', async () => {
+  const { signal } = new AbortController();
+  await accessible(await printed(), documentOf(), signal);
+  await expect(accessible(await printed({ tags: null }), documentOf(), signal)).rejects.toThrow(
+    'The page has no tags',
+  );
+  expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+});
+test('gives the same file from its thread, which leaves the print as it was', async () => {
+  const pdf = await printed();
+  const before = pdf.slice();
+  const file = await accessible(pdf, documentOf(), NEVER);
+  expect(Buffer.from(file).equals(await makeAccessible(pdf, documentOf()))).toBe(true);
+  expect(pdf).toEqual(before);
+});
+test('refuses a page too heavy once unpacked, with its heaviest map', async () => {
+  const [light, most] = [drawn('1a', 30), drawn('4f', 300)];
+  const document = documentOf([light.block, most.block], { files: [light.file, most.file] });
+  const refused = { statusCode: 422, block: '4f' };
+  const inPage = await printed({ content: heavy(40) });
+  await expect(accessible(inPage, document, NEVER)).rejects.toMatchObject(refused);
+  // Together, not each.
+  const forms = { One: { content: heavy(20) }, Two: { content: heavy(20) } };
+  const inForms = await printed({ content: `${PAGE}/One Do\n/Two Do\n`, forms });
+  await expect(accessible(inForms, documentOf(), NEVER)).rejects.toMatchObject({ statusCode: 422 });
 });

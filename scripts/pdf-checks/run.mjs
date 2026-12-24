@@ -324,7 +324,7 @@ try {
   for (const name of names)
     await check(
       `${name}: the accessible PDF`,
-      'vectors only; the standard one is the same, to the byte',
+      'vectors only; the standard one is the same with and without drawings',
       async () => {
         const document = withDrawings(references[name]);
         const { file } = await exportOf(document, 'pdf-accessible', 'fourth');

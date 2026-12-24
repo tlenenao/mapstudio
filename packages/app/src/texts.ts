@@ -361,6 +361,8 @@ export const texts = {
       missingMap: 'la carte ne peut pas être exportée. Retirez le bloc pour l’instant.',
       heavyMap:
         'les cartes sont trop lourdes pour ce fichier, celle-ci surtout. Simplifiez-la ou retirez-la.',
+      remotePicture:
+        'la carte utilise une image qui n’est pas dans son fichier : cette image manquerait. Retirez-la de la carte, ou retirez le bloc.',
       mapOverlap: 'il est sur une carte et sous une autre. Déplacez-le, ou changez l’ordre des blocs.',
       mapRefused:
         'la carte ne peut pas être mise dans le fichier. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, elle est endommagée ou trop lourde : simplifiez-la ou retirez-la.',
@@ -368,12 +370,14 @@ export const texts = {
       noData: 'aucune donnée pour cette période. Vérifiez la période : le bloc sera exporté ainsi.',
       missingAlt: 'il manque un texte alternatif. Ajoutez-le pour les personnes qui ne voient pas la page.',
       nothingToRead: 'La page n’a rien à lire : ni texte, ni bloc décrit. Ajoutez un titre ou un texte.',
+      noTitle:
+        'La page n’a pas de titre principal, qui donne son nom au fichier. Insérez un bloc « Titre » et écrivez-le.',
       emptyDrawing: 'il est vide, et sa description serait perdue. Remplissez-le ou retirez-le.',
       textOffSheet:
         'son texte est en tout ou partie hors de la feuille. Déplacez-le dans la page, ou raccourcissez-le.',
       offSheet: 'il est hors de la feuille. Déplacez-le dans la page.',
       titleOrder:
-        'son titre serait lu avant le titre principal. Déplacez-le après lui dans l’ordre des blocs.',
+        'son titre serait lu avant le titre principal. Déplacez-le après lui. Si le titre principal est posé librement, retirez-le, puis insérez un bloc « Titre » : il ira dans le bandeau.',
       blankTitle: 'un titre n’est fait que d’espaces. Écrivez-le, ou retirez-le.',
     },
     notMade: 'La page n’a pas pu être préparée. Rechargez l’application, puis réessayez.',

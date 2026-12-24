@@ -8,6 +8,7 @@ import {
   type FrozenParagraph,
   pageOf,
   type Rect,
+  remotePictureMap,
   type SvgNode,
   tooHeavyMap,
 } from '@mapstudio/core';
@@ -63,7 +64,7 @@ const linesOf = ({ style, y, lines }: FrozenParagraph): Rect[] => {
 };
 
 /** What a screen reader would not be told: Chromium leaves out, without a word, what it does not paint. */
-function unheard({ format, blocks }: ComputedPage): BlockProblem[] {
+function unheard({ format, blocks }: ComputedPage, needsTitle: boolean): BlockProblem[] {
   const { width, height } = FORMATS[format];
   const sheet = shapeOf({
     ...{ rect: { x: 0, y: 0, width, height }, rotation: 0 },
@@ -78,10 +79,14 @@ function unheard({ format, blocks }: ComputedPage): BlockProblem[] {
   const problems = blocks.flatMap((block): BlockProblem[] => {
     const { id, alt, content } = block;
     const texts = textsOf(block);
+    // The end of the block hides them.
+    const isCut = ({ y, height }: Rect) => y + height > block.rect.height + TOLERANCE;
+    const lines = texts.flatMap(linesOf);
     const kinds: [boolean, BlockProblem['kind'], string?][] = [
       [content.kind !== 'text' && alt !== null && !isWritten(alt), 'missing-alt'],
       [content.kind === 'drawing' && alt !== null && !paints(content.drawing), 'empty-drawing'],
-      [texts.flatMap(linesOf).some((line) => !isInside(block, line, format)), 'off-sheet', 'text'],
+      [lines.some(isCut), 'too-long'],
+      [lines.some((line) => !isCut(line) && !isInside(block, line, format)), 'off-sheet', 'text'],
       [
         // A drawing holds words too.
         content.kind === 'drawing'
@@ -101,7 +106,12 @@ function unheard({ format, blocks }: ComputedPage): BlockProblem[] {
   const isRead = blocks.some((block) =>
     [...textsOf(block).map(wordsOf), (block.content.kind !== 'text' && block.alt) || ''].some(isWritten),
   );
-  return isRead ? problems : [{ block: '', kind: 'nothing-to-read', detail: '' }, ...problems];
+  const ofPage = !isRead
+    ? 'nothing-to-read'
+    : needsTitle && !titles.some(({ tag }) => tag === 'h1')
+      ? 'no-title'
+      : null;
+  return ofPage ? [{ block: '', kind: ofPage, detail: '' }, ...problems] : problems;
 }
 
 /** What stops the export of a page, and what the person should only know. From `composer.settled()`. */
@@ -124,14 +134,21 @@ export function preflight(
       : [{ block: id, kind: 'missing-map', detail: '' }];
   });
   const [page] = document.pages;
-  const heavy = output === 'pdf-accessible' ? tooHeavyMap(document) : null;
+  const isAccessible = output === 'pdf-accessible';
+  const heavy = isAccessible ? tooHeavyMap(document) : null;
+  const remote = isAccessible && !heavy ? remotePictureMap(document) : null;
+  // Otherwise, the file is called by its main title.
+  const needsTitle = definition.title.mode === 'auto';
+  const isTold = ({ block, kind }: BlockProblem) =>
+    problems.some((other) => other.block === block && other.kind === kind);
   const all = [
     ...problems,
     ...undrawn,
     ...(heavy ? [{ block: heavy, kind: 'heavy-map', detail: '' } as const] : []),
-    ...(output === 'pdf-accessible' && page ? unheard(page) : []),
+    ...(remote ? [{ block: remote, kind: 'remote-picture', detail: '' } as const] : []),
+    ...(isAccessible && page ? unheard(page, needsTitle).filter((problem) => !isTold(problem)) : []),
   ];
   const isWarning = ({ kind }: BlockProblem) =>
-    WARNINGS.includes(kind) && !(kind === 'missing-alt' && output === 'pdf-accessible');
+    WARNINGS.includes(kind) && !(kind === 'missing-alt' && isAccessible);
   return { blocking: all.filter((problem) => !isWarning(problem)), warnings: all.filter(isWarning) };
 }

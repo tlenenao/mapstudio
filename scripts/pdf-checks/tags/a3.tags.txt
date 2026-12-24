@@ -19,8 +19,8 @@ L
     LBody • Deuxième point, justifié lui aussi, assez long pour passer à la ligne et montrer le retrait de la seconde ligne sous la première : 98,7 %.
 P Aligné à droite : 12 345,6 km²
 P Centré, Ł ő ž … € − × ½
-Figure Réparations : 1 234 567
+Figure Réparations : 1 234 567, année 2024.
 P Par zone, en 2024
-Figure Par zone, en 2024
+Figure Graphique en barres. Réparations par zone, année 2024, 5 valeurs. Maximum affiché : Indigo, 51. Minimum affiché : Amber, 29. Non renseigné : 6. 1 valeur protégée.
 P Par mois
-Figure Par mois
+Figure Courbe. Réparations par mois, année 2020, 12 valeurs. Maximum : décembre 2020, 16. Minimum : janvier 2020, 3. Total : 112.

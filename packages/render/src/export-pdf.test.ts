@@ -3,7 +3,7 @@ import { PDFDocument } from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { Page } from 'playwright';
 import { afterEach, expect, test, vi } from 'vitest';
-import { makeAccessible } from './accessible.ts';
+import { accessible } from './accessible.ts';
 import { fixApostrophes } from './apostrophe.ts';
 import type { Making } from './browsers.ts';
 import { exportPdf, printPage } from './export-pdf.ts';
@@ -222,7 +222,7 @@ test('a map that is refused gives the identifier of its block', async () => {
 
 const svgOf = (id: string) => ({ id, type: 'image/svg+xml' as const, base64: 'PHN2Zy8+' });
 test('an accessible PDF is one print, with the drawings of its maps and no other file', async () => {
-  vi.mocked(makeAccessible).mockImplementationOnce(async (pdf) => pdf);
+  vi.mocked(accessible).mockImplementationOnce(async (pdf) => pdf);
   vi.mocked(fixApostrophes).mockImplementationOnce((pdf) => pdf.setSubject('corrected'));
   const { making, prints } = pageOf();
   const map = mapOf('one', 'a', {
@@ -236,13 +236,18 @@ test('an accessible PDF is one print, with the drawings of its maps and no other
     expect.objectContaining({ drawn: { ...document, files: [svgOf('b')] }, layer: undefined }),
   ]);
   expect(overlay).not.toHaveBeenCalled();
-  expect(makeAccessible).toHaveBeenCalledExactlyOnceWith(expect.anything(), document);
+  expect(accessible).toHaveBeenCalledExactlyOnceWith(
+    expect.anything(),
+    // The other files would only fill the memory of its thread.
+    { ...document, files: [svgOf('b')] },
+    making.signal,
+  );
   // Before the tags are written: their texts come from the file.
   expect((await PDFDocument.load(file)).getSubject()).toBe('corrected');
 });
 test('a standard PDF does not go through the accessible profile', async () => {
   await exportPdf(pageOf().making, documentOf(), 'standard');
-  expect(makeAccessible).not.toHaveBeenCalled();
+  expect(accessible).not.toHaveBeenCalled();
 });
 test('a map without its drawing stops the accessible PDF, and gives its block', async () => {
   const { making, prints } = pageOf();
@@ -259,6 +264,18 @@ test('drawings that would fill the memory are refused before the page, with the 
   const heavy = { ...svgOf('d'), base64: 'AAAA'.repeat(MAX_DRAWINGS_BYTES / 3) };
   const document = documentOf([mapWith('1a', 'b'), mapWith('4f', 'd')], { files: [svgOf('b'), heavy] });
   await expect(exportPdf(making, document, 'accessible')).rejects.toMatchObject({
+    ...{ statusCode: 422, block: '4f' },
+  });
+  expect(prints).toEqual([]);
+});
+test('a picture that a map takes from elsewhere is refused before the page, with the map', async () => {
+  const { making, prints } = pageOf();
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://map.example/tile.png"/></svg>';
+  const map = mapOf('4f', 'a', {
+    content: { kind: 'map', files: { pdf: null, svg: 'b' }, background: '#dfe7ec' },
+  });
+  const files = [{ ...svgOf('b'), base64: Buffer.from(svg).toString('base64') }];
+  await expect(exportPdf(making, documentOf([map], { files }), 'accessible')).rejects.toMatchObject({
     ...{ statusCode: 422, block: '4f' },
   });
   expect(prints).toEqual([]);
