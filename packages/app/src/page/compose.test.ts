@@ -122,8 +122,17 @@ describe('compose', () => {
       main('first', 1, ' ', 'Bilan\u00a0des\nateliers  '),
       textBlock('text', 'banner', 0),
     );
+    const { measurer } = fakeMeasurer();
+    // As the real one does.
+    const tagged: typeof measurer = {
+      ...measurer,
+      freeze: async (input) =>
+        (await measurer.freeze(input)).map((paragraph) =>
+          input.role === 'title' ? { ...paragraph, tag: 'h1' } : paragraph,
+        ),
+    };
     const titleOf = async (definition: Definition) => {
-      const { document } = await compose(inputOf(definition), fakeMeasurer().measurer, null);
+      const { document } = await compose(inputOf(definition), tagged, null);
       expect(computedDocumentSchema.safeParse(document).success).toBe(true);
       return document.title;
     };

@@ -5,14 +5,14 @@ import type { Measurer } from '../text/freeze.ts';
 export function fakeMeasurer() {
   const frozen: string[] = [];
   const measurer: Measurer = {
-    async freeze({ text, role, width, body, theme }) {
+    async freeze({ text, width, body, theme }) {
       frozen.push(`${text[0]?.runs[0]?.text} ${body}`);
       await null;
       let y = 0;
       return text.map(({ runs }): FrozenParagraph => {
         const height = runs.reduce((sum, run) => sum + run.text.length, 0);
         const paragraph: FrozenParagraph = {
-          tag: role === 'title' ? 'h1' : 'p',
+          tag: 'p',
           style: {
             family: theme.fonts.body,
             size: body,
