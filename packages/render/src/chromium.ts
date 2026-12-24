@@ -10,6 +10,8 @@ export async function launch(onDisconnected: () => void): Promise<Chromium> {
     host: '127.0.0.1',
     // Chromium then refuses to start rather than run without its sandbox.
     chromiumSandbox: true,
+    // By default the headless build rounds the advances of web fonts: lines end elsewhere than for users.
+    args: ['--font-render-hinting=none'],
     handleSIGTERM: false,
     timeout: LAUNCH_TIMEOUT_MS,
   });
