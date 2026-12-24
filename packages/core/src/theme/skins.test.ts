@@ -129,6 +129,16 @@ test.each(SKINS)('the neutrals and the palettes of $id go in order', ({ id }) =>
   }
   expect(saturation(themed(id).palettes.diverging[3] as string)).toBeLessThan(12);
 });
+test.each(SKINS)('a rise and a fall differ in $id, also with a single colour', ({ id }) => {
+  for (const color of ['#8a2f4d', '#ffe14a', '#1f5a96']) {
+    const charter = {
+      ...DEFAULT_CHARTER,
+      colors: { ...DEFAULT_CHARTER.colors, primary: color, accent: color },
+    };
+    const { diverging } = themed(id, charter).palettes;
+    for (const step of [0, 1, 2]) expect(diverging[step]).not.toBe(diverging[6 - step]);
+  }
+});
 test.each(['editorial', 'sober'])('%s has one colour, and neighbours that differ without it', (id) => {
   for (const charter of CHARTERS) {
     const { series } = themed(id, charter);
