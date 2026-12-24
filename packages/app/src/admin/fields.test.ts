@@ -214,7 +214,7 @@ describe('check', () => {
       '/keywords/1',
       `« ${'a'.repeat(40)}… » : ${errors.tooLong(60)}`,
     ],
-    ['too many', { keywords: 'a\n'.repeat(51) }, '/keywords', errors.tooMany(50)],
+    ['too many', { keywords: 'a\n'.repeat(51) }, '/keywords', errors.tooManyLines(50)],
     [
       'too many references',
       { references: Array.from({ length: 21 }, () => ({})) },

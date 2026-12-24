@@ -191,7 +191,8 @@ function messageOf({ code, path, ...limits }: Issue, content: unknown, label: La
   const [minimum, maximum] = [Number(limits.minimum), Number(limits.maximum)];
   if (value === undefined || value === null || value === '') return errors.required;
   if (code === 'too_big' && typeof value === 'string') return errors.tooLong(maximum);
-  if (code === 'too_big' && Array.isArray(value)) return errors.tooMany(maximum);
+  if (code === 'too_big' && Array.isArray(value))
+    return typeof value[0] === 'string' ? errors.tooManyLines(maximum) : errors.tooMany(maximum);
   if (code === 'too_big') return inclusive ? errors.most(maximum) : errors.below(maximum);
   if (code === 'too_small') return inclusive ? errors.least(minimum) : errors.above(minimum);
   if (label?.invalid) return label.invalid;

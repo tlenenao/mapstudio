@@ -383,7 +383,8 @@ export const texts = {
     most: (limit: number) => `Indiquez ${limit} ou moins.`,
     below: (limit: number) => `Indiquez moins de ${limit}.`,
     tooLong: (limit: number) => `${limit} caractères au plus.`,
-    tooMany: (limit: number) => `${limit} lignes au plus.`,
+    tooMany: (limit: number) => `Gardez-en ${limit} au plus.`,
+    tooManyLines: (limit: number) => `${limit} lignes au plus.`,
     item: (value: string, problem: string) =>
       `« ${value.length > 40 ? `${value.slice(0, 40)}…` : value} » : ${problem}`,
     invalid: 'Cette réponse n’a pas la forme attendue.',

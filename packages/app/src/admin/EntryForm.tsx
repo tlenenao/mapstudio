@@ -7,7 +7,7 @@ import type { Session } from '../session.ts';
 import { texts } from '../texts/admin.ts';
 import styles from './admin.module.css';
 import type { Base, Catalogue, Entry } from './api.ts';
-import type { Edited } from './draft.ts';
+import type { Edited, Sent } from './draft.ts';
 import {
   changedFields,
   check,
@@ -45,6 +45,11 @@ type Props<T> = FormProps & {
 
 const SHOWN_VERSIONS = 100;
 const HIDDEN = ['version', 'icon'];
+
+const isSame = (one: object | null, other: object) => one !== null && changedFields(one, other).length === 0;
+/** An identifier is not enough: someone else may have taken it. */
+const isOurs = ({ version, content }: Pick<Entry, 'version' | 'content'>, sent: Sent) =>
+  version === sent.version && isSame(content, sent);
 
 /** The versions of an entry, each compared with the one before. */
 function History({
@@ -279,7 +284,6 @@ export function EntryForm<T extends { id: string; name: string }>({
       const before =
         previous ?? (base && (await api.read(kind, base.id, base.version).catch(() => null))?.content);
       const changed = before && changedFields(before, content);
-      if (base && changed?.length === 0) return tell({ text: say.unchanged(base.version), tone: 'info' });
       // The screen may be gone: what is typed is then kept, and the next publication sees that it is done.
       const done = ({ version, retired }: { version: number; retired: boolean }) =>
         isShown.current &&
@@ -288,19 +292,23 @@ export function EntryForm<T extends { id: string; name: string }>({
           tone: 'info',
           ...(retired ? {} : { action: reloading }),
         });
-      // The first try went under another identifier: this one would be a second entry.
+      // The first try may have arrived: another one would be a second entry, or a second version.
       const first =
-        !base &&
         unsure &&
-        unsure !== content.id &&
-        (await api.list(kind)).find((entry) => entry.id === unsure);
-      if (first) {
+        (await api.read(kind, unsure.id, unsure.version).catch((error) => {
+          if (codeOf(error) === 'not-found') return null;
+          throw error;
+        }));
+      if (first && isOurs(first, unsure)) {
+        const last = (await api.list(kind)).find((entry) => entry.id === unsure.id) ?? first;
+        if (last.version === next && isSame(last.content, content)) return done(last);
         tell(null);
-        return setConflict(first);
+        return setConflict(last);
       }
+      if (base && changed?.length === 0) return tell({ text: say.unchanged(base.version), tone: 'info' });
       if (!isShown.current) return;
       // Kept before it leaves: a reload must not forget it either.
-      const sent = { ...edited, isDirty: true, unsure: content.id };
+      const sent = { ...edited, isDirty: true, unsure: { ...content, version: next } };
       onEdit(sent);
       try {
         return done(await api.publish(kind, base, content));
@@ -308,10 +316,8 @@ export function EntryForm<T extends { id: string; name: string }>({
         if (isShown.current && !mayBeCreated(error)) onEdit({ ...sent, unsure });
         if (codeOf(error) !== 'conflict') throw error;
         const last = (await api.list(kind)).find((entry) => entry.id === content.id);
-        // Ours: a first try whose answer was lost.
-        if (last?.content && last.version === next && changedFields(last.content, content).length === 0)
-          return done(last);
-        if (!base && unsure !== content.id) return refuse({ '/id': texts.errors.taken });
+        if (last?.version === next && isSame(last.content, content)) return done(last);
+        if (!base) return refuse({ '/id': texts.errors.taken });
         if (!last) throw error;
         tell(null);
         setConflict(last);
@@ -403,7 +409,7 @@ export function EntryForm<T extends { id: string; name: string }>({
               </>
             }
           >
-            {(unsure === conflict.id ? say.conflictOfOurs : say.conflict)(conflict.version)}{' '}
+            {(unsure && isOurs(conflict, unsure) ? say.conflictOfOurs : say.conflict)(conflict.version)}{' '}
             {conflict.content &&
               say.differences(labelsOf(changedFields(conflict.content, contentOf(draft).content ?? draft)))}
           </Banner>
