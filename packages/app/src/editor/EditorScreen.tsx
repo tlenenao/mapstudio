@@ -125,7 +125,7 @@ export function EditorScreen({
     return store.subscribe((state, before) => {
       if (state.history !== before.history) ask();
     });
-  }, [composer, composerRef, store, results, metadata, timeZone, {}]);
+  }, [composer, composerRef, store, results, metadata, timeZone]);
 
   const warnings = [
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),

@@ -84,11 +84,12 @@ export function SidePanel({
         const target = blockOf(draft, selected ?? '');
         if (target?.type === 'kpi' || target?.type === 'chart') recipe(target);
       },
-      field && undefined,
+      field && `block-${selected}-${field}`,
     );
   const has = (kind: BlockProblem['kind']) => problems.some((problem) => problem.kind === kind);
   // The button goes away once it has worked: the focus must not go with it.
   const solve = (action: () => void) => () => {
+    side.current?.focus();
     action();
   };
   const panelOf = (block: DataBlock) => {
