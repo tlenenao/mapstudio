@@ -14,30 +14,43 @@ export const ICON_IDS: readonly string[] = ids;
 const entries = async () =>
   (await import('./data.json', { with: { type: 'json' } })).default.icons as Entry[];
 
+// Only the start of a text is read.
+const lower = (text: string) =>
+  text.slice(0, 100).normalize('NFC').toLowerCase().replaceAll('œ', 'oe').replaceAll("'", '’').trim();
 const wordsOf = (text: string) =>
-  text
-    .toLowerCase()
-    .replaceAll('œ', 'oe')
+  lower(text)
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
-    .match(/[\p{L}\p{N}]+/gu) ?? [];
+    .match(/[\p{L}\p{N}]+|[%€]/gu) ?? [];
+const LINKS = ['l', 'd', 'le', 'la', 'les', 'de', 'du', 'des', 'en', 'et', 'a', 'au', 'aux'];
+
+type Fits = (word: string, typed: string) => boolean;
+const isSame: Fits = (word, typed) => word === typed;
 // Irregular plurals are keywords.
-const isWord = (word: string, typed: string) =>
+const isWord: Fits = (word, typed) =>
   [typed, `${typed}s`].includes(word) || [`${word}s`, `${word}x`].includes(typed);
-const startsWord = (word: string, typed: string) => word.startsWith(typed) || isWord(word, typed);
+const startsWord: Fits = (word, typed) => word.startsWith(typed);
 
 /** Those with every typed word: first in their name, then in their name and keywords. */
-function search(icons: Entry[], query: string, fits: typeof isWord): Entry[] {
-  const typed = wordsOf(query);
-  const matches = (text: string) => {
-    const words = wordsOf(text);
+function search(icons: Entry[], query: string, fits: Fits): Entry[] {
+  const all = wordsOf(query);
+  const telling = all.filter((word) => !LINKS.includes(word));
+  const typed = telling.length > 0 ? telling : all;
+  const matches = (texts: string[]) => {
+    const words = texts.flatMap(wordsOf);
     return typed.every((part) => words.some((word) => fits(word, part)));
   };
-  const named = icons.filter(({ name }) => matches(name));
-  const others = icons.filter(
-    (icon) => !named.includes(icon) && matches([icon.name, ...icon.keywords].join(' ')),
-  );
-  return [...named, ...others];
+  // Some are there twice: only the first place counts.
+  return [
+    ...icons.filter(({ name }) => matches([name])),
+    ...icons.filter(({ name, keywords }) => matches([name, ...keywords])),
+  ];
+}
+
+/** The one whose whole name is this text, or else a whole keyword. With the accents: « marché » is not « marche ». */
+function named(icons: Entry[], text: string, fits: Fits): Entry | undefined {
+  const isText = (one: string) => fits(lower(one), lower(text));
+  return icons.find(({ name }) => isText(name)) ?? icons.find(({ keywords }) => keywords.some(isText));
 }
 
 export async function loadIcon(id: string): Promise<Icon | null> {
@@ -45,16 +58,19 @@ export async function loadIcon(id: string): Promise<Icon | null> {
   return found ? { id, name: found.name, nodes: found.nodes } : null;
 }
 
-/** For a person who types: from the start of a word, whatever its accents. The whole list for an empty query. */
+/** For a person who types: whole words, then starts of words, whatever the accents. All of them for an empty query. */
 export async function findIcons(query: string): Promise<{ id: string; name: string }[]> {
-  return search(await entries(), query, startsWord).map(({ id, name }) => ({ id, name }));
+  const icons = await entries();
+  const found = new Set([isWord, startsWord].flatMap((fits) => search(icons, query, fits)));
+  return [...found].map(({ id, name }) => ({ id, name }));
 }
 
 /** Chosen without a person: whole words only. The first keyword that finds one decides. */
 export async function iconFor(keywords: readonly string[]): Promise<string | null> {
   const icons = await entries();
-  for (const keyword of keywords) {
-    const [found] = wordsOf(keyword).length > 0 ? search(icons, keyword, isWord) : [];
+  for (const keyword of keywords.filter((text) => wordsOf(text).length > 0)) {
+    const found =
+      named(icons, keyword, isSame) ?? named(icons, keyword, isWord) ?? search(icons, keyword, isWord)[0];
     if (found) return found.id;
   }
   return null;

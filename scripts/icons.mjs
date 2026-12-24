@@ -21,7 +21,7 @@ function withoutFill(node) {
   const { fill, ...ring } = node.attributes;
   if (!fill) return [node];
   if (node.tag !== 'circle' || !(ring.r <= 1)) throw new Error('only a small disc can be filled');
-  const point = { tag: 'path', attributes: { d: `M${ring.cx} ${ring.cy}h0` }, children: [] };
+  const point = { tag: 'path', attributes: { d: `M${ring.cx} ${ring.cy}h.01` }, children: [] };
   return [{ ...node, attributes: ring }, point];
 }
 

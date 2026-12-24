@@ -26,13 +26,13 @@
     "name": "Cartable",
     "keywords": ["sac à dos", "écolier", "écolière", "élève", "scolaire", "rentrée", "randonnée"]
   },
-  "ban": { "name": "Interdit", "keywords": ["interdiction", "défense", "sens interdit", "exclu"] },
+  "ban": { "name": "Interdit", "keywords": ["interdiction", "défense", "exclu"] },
   "bandage": { "name": "Pansement", "keywords": ["blessure", "soin", "infirmerie", "accident", "blessé"] },
   "banknote": {
     "name": "Billet de banque",
     "keywords": ["argent", "monnaie", "espèces", "revenu", "salaire", "paiement"]
   },
-  "bath": { "name": "Baignoire", "keywords": ["bain", "hygiène", "salle de bain", "sanitaires", "eau"] },
+  "bath": { "name": "Baignoire", "keywords": ["bain", "hygiène", "salle de bain", "sanitaires"] },
   "battery-charging": { "name": "Batterie en charge", "keywords": ["recharge", "pile", "stockage"] },
   "bed": {
     "name": "Lit",
@@ -59,17 +59,14 @@
   "bridge": { "name": "Pont", "keywords": ["ouvrage d’art", "franchissement", "viaduc", "infrastructure"] },
   "briefcase": {
     "name": "Mallette",
-    "keywords": ["emploi", "travail", "travaux", "métier", "profession", "entreprise", "affaires", "cadre"]
+    "keywords": ["emploi", "travail", "métier", "profession", "entreprise", "affaires", "cadre", "société"]
   },
   "briefcase-medical": {
     "name": "Trousse de secours",
     "keywords": ["premiers secours", "urgence", "pharmacie", "soins", "infirmerie"]
   },
-  "broom": { "name": "Balai", "keywords": ["propreté", "nettoyage", "ménage", "entretien", "nettoyer"] },
-  "bug": {
-    "name": "Insecte",
-    "keywords": ["animal", "animaux", "coccinelle", "moustique", "nuisible", "anomalie"]
-  },
+  "broom": { "name": "Balai", "keywords": ["propreté", "nettoyage", "entretien", "nettoyer"] },
+  "bug": { "name": "Insecte", "keywords": ["animal", "animaux", "coccinelle", "nuisible", "anomalie"] },
   "building": {
     "name": "Immeuble",
     "keywords": ["bâtiment", "appartement", "habitat collectif", "HLM", "copropriété", "bureaux", "tour"]
@@ -80,7 +77,15 @@
   },
   "bus": {
     "name": "Autobus",
-    "keywords": ["bus", "autocar", "car", "transport en commun", "transports collectifs", "ligne"]
+    "keywords": [
+      "bus",
+      "autocar",
+      "car",
+      "transport en commun",
+      "transports collectifs",
+      "ligne",
+      "transport"
+    ]
   },
   "cable-car": {
     "name": "Téléphérique",
@@ -108,15 +113,15 @@
     "name": "Voiture électrique",
     "keywords": ["véhicule électrique", "électromobilité", "recharge"]
   },
-  "car-taxi-front": { "name": "Taxi", "keywords": ["VTC", "chauffeur", "véhicule", "transport"] },
+  "car-taxi-front": { "name": "Taxi", "keywords": ["VTC", "chauffeur", "véhicule"] },
   "caravan": { "name": "Caravane", "keywords": ["camping", "camping-car", "mobile-home", "habitat mobile"] },
   "carrot": { "name": "Carotte", "keywords": ["légume", "alimentation", "maraîchage", "potager"] },
   "castle": { "name": "Château", "keywords": ["forteresse", "patrimoine", "monument", "histoire"] },
   "cat": { "name": "Chat", "keywords": ["animal", "animaux", "domestique", "félin"] },
   "cctv": { "name": "Caméra de surveillance", "keywords": ["vidéosurveillance", "vidéoprotection"] },
   "chart-column": {
-    "name": "Histogramme",
-    "keywords": ["graphique", "statistiques", "données", "barres", "résultats", "chiffres"]
+    "name": "Diagramme en barres",
+    "keywords": ["graphique", "statistiques", "données", "résultats", "chiffres", "histogramme"]
   },
   "chart-line": {
     "name": "Courbe",
@@ -130,7 +135,7 @@
     "name": "Toque de cuisine",
     "keywords": ["cuisinier", "cuisinière", "restauration", "restaurant", "cantine"]
   },
-  "church": { "name": "Église", "keywords": ["culte", "religion", "chapelle", "patrimoine", "clocher"] },
+  "church": { "name": "Église", "keywords": ["chapelle", "patrimoine", "clocher"] },
   "cigarette": { "name": "Cigarette", "keywords": ["tabac", "tabagisme", "fumeur", "fumeuse", "addiction"] },
   "cinema": { "name": "Cinéma", "keywords": ["film", "projection", "culture", "salle"] },
   "circle-check": {
@@ -178,7 +183,7 @@
     "name": "Croissant",
     "keywords": ["boulangerie", "viennoiserie", "petit déjeuner", "pâtisserie"]
   },
-  "dam": { "name": "Barrage", "keywords": ["retenue", "hydroélectricité", "eau", "hydraulique"] },
+  "dam": { "name": "Barrage", "keywords": ["retenue", "hydroélectricité", "hydraulique"] },
   "database": { "name": "Base de données", "keywords": ["données", "stockage", "informatique", "serveur"] },
   "dna": { "name": "ADN", "keywords": ["génétique", "biologie", "hérédité", "gène"] },
   "dog": { "name": "Chien", "keywords": ["animal", "animaux", "domestique", "chenil"] },
@@ -193,7 +198,7 @@
   },
   "droplet": {
     "name": "Goutte d’eau",
-    "keywords": ["eau", "eaux", "eau potable", "liquide", "humidité", "fuite", "sang"]
+    "keywords": ["eau", "eaux", "eau potable", "liquide", "humidité", "fuite", "sang", "qualité de l’eau"]
   },
   "dumbbell": {
     "name": "Haltère",
@@ -260,17 +265,14 @@
     "name": "Compteur",
     "keywords": ["vitesse", "performance", "tableau de bord", "indicateur", "jauge"]
   },
-  "gavel": {
-    "name": "Marteau de justice",
-    "keywords": ["juge", "tribunal", "tribunaux", "droit", "jugement", "enchères", "loi"]
-  },
+  "gavel": { "name": "Marteau de président", "keywords": ["droit", "enchères", "loi"] },
   "gift": { "name": "Cadeau", "keywords": ["cadeaux", "don", "fête", "récompense", "avantage"] },
   "glass-water": { "name": "Verre d’eau", "keywords": ["eau potable", "boire", "boisson", "hydratation"] },
   "globe": {
     "name": "Globe",
     "keywords": ["monde", "international", "internet", "planète", "site web", "étranger"]
   },
-  "goal": { "name": "But", "keywords": ["objectif", "cible", "réussite", "golf"] },
+  "goal": { "name": "Objectif", "keywords": ["cible", "réussite", "golf", "but"] },
   "graduation-cap": {
     "name": "Diplôme",
     "keywords": [
@@ -304,7 +306,7 @@
   },
   "hand-heart": {
     "name": "Don",
-    "keywords": ["aide", "générosité", "soin", "bénévolat", "association", "solidarité"]
+    "keywords": ["aide", "générosité", "soin", "bénévolat", "association", "solidarité", "bénévole"]
   },
   "handshake": {
     "name": "Poignée de main",
@@ -333,7 +335,17 @@
   "hourglass": { "name": "Sablier", "keywords": ["temps", "attente", "délai", "durée", "patience"] },
   "house": {
     "name": "Maison",
-    "keywords": ["logement", "habitat", "habitation", "domicile", "foyer", "résidence", "pavillon", "loyer"]
+    "keywords": [
+      "logement",
+      "habitat",
+      "habitation",
+      "domicile",
+      "foyer",
+      "résidence",
+      "pavillon",
+      "loyer",
+      "immobilier"
+    ]
   },
   "house-heart": {
     "name": "Aide à domicile",
@@ -373,7 +385,7 @@
       "patrimoine",
       "banque",
       "ministère",
-      "tribunal"
+      "commune"
     ]
   },
   "languages": { "name": "Langues", "keywords": ["traduction", "traduire", "linguistique", "étranger"] },
@@ -384,8 +396,8 @@
     "keywords": ["nature", "écologie", "végétal", "végétaux", "environnement", "biologique", "durable"]
   },
   "library": {
-    "name": "Bibliothèque",
-    "keywords": ["médiathèque", "livres", "lecture publique", "archives", "collection"]
+    "name": "Livres rangés",
+    "keywords": ["médiathèque", "lecture publique", "archives", "collection", "bibliothèque"]
   },
   "life-buoy": {
     "name": "Bouée de sauvetage",
@@ -407,7 +419,7 @@
   "luggage": { "name": "Valise", "keywords": ["bagage", "voyage", "tourisme", "vacances", "séjour"] },
   "mail": {
     "name": "Enveloppe",
-    "keywords": ["courrier", "lettre", "courriel", "e-mail", "poste", "message", "contact"]
+    "keywords": ["courrier", "lettre", "courriel", "e-mail", "poste", "message", "contact", "email"]
   },
   "map": { "name": "Carte", "keywords": ["plan", "géographie", "territoire", "cartographie"] },
   "map-pin": {
@@ -418,14 +430,14 @@
     "name": "Adresse",
     "keywords": ["domicile", "lieu de résidence", "localisation", "proximité"]
   },
-  "mars": { "name": "Homme", "keywords": ["symbole masculin", "masculin", "garçon", "sexe", "genre"] },
+  "mars": { "name": "Homme", "keywords": ["symbole masculin", "masculin", "garçon"] },
   "megaphone": {
     "name": "Mégaphone",
     "keywords": ["annonce", "communication", "campagne", "concertation", "manifestation", "porte-voix"]
   },
   "message-circle": {
     "name": "Bulle de dialogue",
-    "keywords": ["commentaire", "discussion", "avis", "message", "témoignage", "conversation"]
+    "keywords": ["commentaire", "discussion", "avis", "message", "témoignage", "conversation", "SMS"]
   },
   "messages-square": {
     "name": "Discussion",
@@ -441,7 +453,7 @@
   "monitor": { "name": "Écran", "keywords": ["ordinateur", "informatique", "numérique", "affichage"] },
   "moon": { "name": "Lune", "keywords": ["nuit", "sommeil", "nocturne", "soir"] },
   "moped": { "name": "Scooter", "keywords": ["cyclomoteur", "mobylette", "deux-roues", "livraison"] },
-  "mosque": { "name": "Mosquée", "keywords": ["culte", "religion", "minaret"] },
+  "mosque": { "name": "Mosquée", "keywords": ["minaret"] },
   "motorbike": { "name": "Moto", "keywords": ["motocyclette", "motard", "deux-roues"] },
   "mountain": { "name": "Montagne", "keywords": ["sommet", "relief", "altitude", "massif", "randonnée"] },
   "mountain-snow": {
@@ -490,7 +502,10 @@
     "name": "Personne aux bras ouverts",
     "keywords": ["enfant", "liberté", "bien-être", "gymnastique"]
   },
-  "person-cycling": { "name": "Cycliste", "keywords": ["vélo", "bicyclette", "cyclisme", "sport"] },
+  "person-cycling": {
+    "name": "Cycliste",
+    "keywords": ["vélo", "bicyclette", "cyclisme", "sport", "piste cyclable"]
+  },
   "person-running": {
     "name": "Course à pied",
     "keywords": ["coureur", "coureuse", "courir", "jogging", "sport", "athlétisme"]
@@ -508,8 +523,8 @@
     "keywords": ["malvoyant", "aveugle", "cécité", "déficience visuelle"]
   },
   "person-walking-stick": {
-    "name": "Personne âgée",
-    "keywords": ["canne", "senior", "aîné", "retraité", "retraite", "vieillesse", "autonomie", "dépendance"]
+    "name": "Personne avec une canne",
+    "keywords": ["senior", "aîné", "retraité", "retraite", "autonomie"]
   },
   "person-wheelchair": {
     "name": "Fauteuil roulant",
@@ -531,22 +546,41 @@
   "podium": { "name": "Podium", "keywords": ["classement", "palmarès", "premier", "compétition", "rang"] },
   "presentation": {
     "name": "Présentation",
-    "keywords": ["tableau", "réunion", "formation", "cours", "classe", "conférence"]
+    "keywords": [
+      "tableau",
+      "réunion",
+      "formation",
+      "cours",
+      "classe",
+      "conférence",
+      "enseignant",
+      "enseignante",
+      "professeur",
+      "professeure"
+    ]
   },
   "puzzle": { "name": "Pièce de puzzle", "keywords": ["jeu", "complémentarité", "solution", "inclusion"] },
   "quote": { "name": "Citation", "keywords": ["guillemets", "témoignage", "verbatim", "parole"] },
-  "radiation": { "name": "Radioactivité", "keywords": ["nucléaire", "radiation", "rayonnement", "danger"] },
+  "radiation": { "name": "Radioactivité", "keywords": ["nucléaire", "radiation", "rayonnement"] },
   "radio-tower": {
     "name": "Antenne-relais",
     "keywords": ["télécommunications", "réseau mobile", "couverture mobile", "émetteur", "ondes"]
   },
   "receipt-euro": {
-    "name": "Facture",
-    "keywords": ["ticket de caisse", "reçu", "dépenses", "impôt", "taxe", "achat", "paiement"]
+    "name": "Ticket de caisse",
+    "keywords": ["reçu", "dépenses", "impôt", "taxe", "achat", "paiement", "facture"]
   },
   "recycle": {
     "name": "Recyclage",
-    "keywords": ["tri", "recycler", "déchets", "déchetterie", "économie circulaire", "valorisation"]
+    "keywords": [
+      "tri",
+      "recycler",
+      "déchets",
+      "déchetterie",
+      "économie circulaire",
+      "valorisation",
+      "gestion des déchets"
+    ]
   },
   "refresh-cw": {
     "name": "Actualisation",
@@ -565,7 +599,18 @@
   "sailboat": { "name": "Voilier", "keywords": ["bateau", "bateaux", "voile", "nautisme", "plaisance"] },
   "scale": {
     "name": "Balance",
-    "keywords": ["justice", "droit", "équité", "égalité", "tribunal", "loi", "équilibre"]
+    "keywords": [
+      "justice",
+      "droit",
+      "équité",
+      "égalité",
+      "tribunal",
+      "loi",
+      "équilibre",
+      "tribunaux",
+      "juge",
+      "jugement"
+    ]
   },
   "school": {
     "name": "École",
@@ -709,7 +754,7 @@
   },
   "trash-leaf": {
     "name": "Biodéchets",
-    "keywords": ["compost", "compostage", "déchets verts", "organique", "poubelle"]
+    "keywords": ["compost", "compostage", "déchets verts", "organique", "poubelle", "composteur"]
   },
   "tree-deciduous": {
     "name": "Arbre",
@@ -777,7 +822,17 @@
   },
   "users": {
     "name": "Groupe",
-    "keywords": ["population", "habitants", "personnes", "public", "équipe", "ménage", "famille", "collectif"]
+    "keywords": [
+      "population",
+      "habitants",
+      "personnes",
+      "public",
+      "équipe",
+      "ménage",
+      "famille",
+      "collectif",
+      "démographie"
+    ]
   },
   "utensils": {
     "name": "Couverts",
@@ -791,7 +846,7 @@
     "name": "Fourgonnette",
     "keywords": ["camionnette", "utilitaire", "livraison", "artisan", "minibus"]
   },
-  "venus": { "name": "Femme", "keywords": ["symbole féminin", "féminin", "fille", "sexe", "genre"] },
+  "venus": { "name": "Femme", "keywords": ["symbole féminin", "féminin", "fille"] },
   "venus-and-mars": {
     "name": "Femme et homme",
     "keywords": ["égalité", "parité", "mixité", "sexe", "genre"]
@@ -834,13 +889,16 @@
   "wheat": { "name": "Blé", "keywords": ["céréales", "agriculture", "épi", "culture", "moisson", "gluten"] },
   "wifi": {
     "name": "Wi-Fi",
-    "keywords": ["internet", "réseau sans fil", "connexion", "haut débit", "fibre optique", "numérique"]
+    "keywords": ["internet", "réseau sans fil", "connexion", "haut débit", "numérique", "wifi"]
   },
-  "wind": { "name": "Vent", "keywords": ["air", "souffle", "tempête", "éolien", "qualité de l’air"] },
+  "wind": {
+    "name": "Vent",
+    "keywords": ["air", "souffle", "tempête", "éolien", "qualité de l’air", "éolienne"]
+  },
   "wine": { "name": "Verre de vin", "keywords": ["alcool", "boisson", "œnologie", "viticulture", "bar"] },
   "wrench": {
-    "name": "Clé à molette",
-    "keywords": ["réparation", "réparer", "outil", "entretien", "maintenance", "mécanique"]
+    "name": "Clé plate",
+    "keywords": ["réparation", "réparer", "outil", "entretien", "maintenance", "mécanique", "clé à molette"]
   },
   "zap": {
     "name": "Éclair",

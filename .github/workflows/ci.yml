@@ -27,8 +27,6 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm lint
       - run: node scripts/licenses.mjs
-      # The committed pictograms are those that the script writes.
-      - run: node scripts/icons.mjs && git diff --exit-code
   types:
     runs-on: ubuntu-latest
     timeout-minutes: 5

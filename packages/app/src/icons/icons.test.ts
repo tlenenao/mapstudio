@@ -56,13 +56,13 @@ test('leaves out the words that only link the others, unless they are all there 
     expect(await idsOf(query), query).toContain(id);
     expect(await iconFor([query]), query).toBe(id);
   }
-  expect(await idsOf('de')).toContain('syringe');
+  expect(await idsOf('de')).toContain('pencil');
   expect(await idsOf('de')).not.toHaveLength(ICON_IDS.length);
 });
 test('gives whole words before starts of words', async () => {
   for (const [query, id] of [
     ['port', 'anchor'],
-    ['feu', 'flame'],
+    ['feu', 'fire-extinguisher'],
     ['car', 'bus'],
   ] as const)
     expect((await idsOf(query))[0], query).toBe(id);
@@ -155,6 +155,8 @@ test.each([
   ['démographie', 'users'],
   ['bibliothèque', 'library'],
   ['facture', 'receipt-euro'],
+  ['eau', 'droplet'],
+  ['transport', 'bus'],
 ])('chooses for « %s »', async (keyword, id) => {
   expect(await iconFor([keyword])).toBe(id);
 });
