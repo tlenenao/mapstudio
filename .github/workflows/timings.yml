@@ -4,7 +4,6 @@ name: timings
 on:
   push: { branches: [main] }
   workflow_dispatch:
-  pull_request: # TEMPORARY, removed before the review
 permissions:
   contents: read
 # One series at a time, and all of them to their end.
