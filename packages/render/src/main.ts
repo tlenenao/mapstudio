@@ -20,6 +20,8 @@ async function launch(): Promise<Chromium> {
     const browser = await chromium.connect(server.wsEndpoint(), { timeout: LAUNCH_TIMEOUT_MS });
     browser.on('disconnected', () => {
       current = undefined;
+      // Only the connection may be lost. Without effect on a Chromium that already exited.
+      void server.kill();
     });
     return { server, browser };
   } catch (error) {
