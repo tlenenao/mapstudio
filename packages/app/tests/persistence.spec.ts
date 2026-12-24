@@ -766,7 +766,8 @@ test.describe('the editor', () => {
     await expect(page.getByText('Cet indicateur n’est plus disponible.').first()).toBeVisible();
     await remove(page, 'note');
     await online(page);
-    await expect.poll(() => JSON.stringify(service.find(ID).layout)).toContain('Fin.');
+    await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(4);
+    expect(JSON.stringify(service.find(ID).layout)).toContain('Fin.');
     expect(JSON.stringify(service.find(ID).layout)).not.toContain('À noter.');
   });
   test('read only, keeps the focus of the settings beside the page', async ({ context, page, portal }) => {
@@ -873,7 +874,7 @@ test.describe('the editor', () => {
     await button(page, 'Se déconnecter').focus();
     service.fate = () => 'served';
     await online(page);
-    await expect(page.getByText(/^Enregistré à /)).toBeFocused();
+    await expect(page.getByText(/^Enregistré /)).toBeFocused();
   });
   test('signing out asks once before it loses a change, whatever is pressed', async ({
     context,

@@ -1,8 +1,7 @@
-import { Button } from '@mapstudio/ui';
 import { lazy, Suspense } from 'react';
 import { Link, Route, Switch } from 'wouter';
-import { signOut } from './persistence/leave.ts';
 import { SignedIn } from './SignedIn.tsx';
+import { SignOut } from './SignOut.tsx';
 import { CALLBACK } from './session.ts';
 import { texts } from './texts.ts';
 
@@ -23,7 +22,7 @@ export function App() {
               <Switch>
                 <Route path="/">
                   <header>
-                    <Button onPress={() => void signOut(session.auth)}>{texts.session.signOut}</Button>
+                    <SignOut auth={session.auth} />
                   </header>
                   <Library session={session} />
                 </Route>

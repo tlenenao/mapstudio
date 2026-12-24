@@ -15,7 +15,7 @@ type Open = {
 export const savings = new Set<Open>();
 
 const flushAll = (some: Iterable<Open> = savings) => Promise.all([...some].map((saving) => saving.flush()));
-// Nobody waits a minute to sign out. What was not sent stays in the draft.
+// Nobody waits a minute to sign out, or in again. What was not sent stays in the draft.
 const LEAVE_MS = 10_000;
 const atMost = (work: Promise<unknown>) =>
   Promise.race([work, new Promise((resolve) => setTimeout(resolve, LEAVE_MS))]);
@@ -56,7 +56,7 @@ export const forgetEdited = (): void =>
 
 /** The page goes away: what waits is written here first, and taken back on return. `returnTo`: without a hash. */
 export async function signInAgain(auth: Pick<Auth, 'signIn'>, returnTo: string): Promise<void> {
-  await flushAll();
+  await atMost(flushAll());
   // With nothing to take back, another device that has it since is not evicted.
   const isEdited = [...savings].some((saving) => {
     const { readOnly, pending } = saving.getView().state;

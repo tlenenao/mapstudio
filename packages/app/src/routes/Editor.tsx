@@ -1,7 +1,8 @@
 import { frozenLayoutOf } from '@mapstudio/core';
-import { type ReactNode, useLayoutEffect, useState } from 'react';
+import { memo, type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
 import { useLocation, useParams } from 'wouter';
 import { useStore } from 'zustand';
+import { mayWork } from '../blocks/SidePanel.tsx';
 import type { DataSession } from '../data/open.ts';
 import { retryFailed, useBlockData } from '../data/useBlockData.ts';
 import { Account } from '../editor/Account.tsx';
@@ -12,11 +13,12 @@ import type { Composition } from '../page/compose.ts';
 import { type SaveView, type Saving, useSync } from '../persistence/useSync.ts';
 import { Unavailable, useAnswer } from '../SignedIn.tsx';
 import { SaveStatus } from '../save/SaveStatus.tsx';
+import { isKept } from '../save/status.ts';
 import type { Session } from '../session.ts';
 import { texts } from '../texts.ts';
 
-/** One definition, from its opening to the next one, which takes a new `key`. */
-function Page({
+/** One definition, from its opening to the next one, which takes a new `key`. Not rendered at each step of a save. */
+const Page = memo(function Page({
   saving,
   content,
   readOnly,
@@ -48,8 +50,8 @@ function Page({
   const results = useBlockData(data, definition);
   const [onComposed] = useState(() => (composition: Composition) => {
     // The page of an older definition, or without the lines of its data yet: what is saved is better.
-    const isLoading = composition.problems.some(({ kind }) => kind === 'loading');
-    if (isLoading || composition.definition !== store.getState().history.definition) return;
+    const isPartial = composition.problems.some((problem) => problem.kind === 'loading' || mayWork(problem));
+    if (isPartial || composition.definition !== store.getState().history.definition) return;
     saving.composed(frozenLayoutOf(composition.document));
   });
   return (
@@ -64,13 +66,14 @@ function Page({
       onComposed={onComposed}
     />
   );
-}
+});
 
 function Opened({ id, session: { auth }, data }: { id: string; session: Session; data: DataSession }) {
   const [, navigate] = useLocation();
   const { saving, view } = useSync(id, auth);
   const state = auth.getState();
-  const account = <Account auth={auth} isKept={!view?.state.unwritten} />;
+  const kept = !view || isKept(view.state);
+  const account = useMemo(() => <Account auth={auth} isKept={kept} />, [auth, kept]);
   return (
     <div className={styles.editor}>
       <SaveStatus saving={saving} view={view} onCopied={(copy) => navigate(`/e/${copy}`)} />
