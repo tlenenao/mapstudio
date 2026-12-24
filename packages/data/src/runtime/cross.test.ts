@@ -150,6 +150,55 @@ const draws = Array.from({ length: 1000 }, (_, index) => {
   const threshold = [3, 5, 11][random(3)] as number;
   return { counts: drawCounts(random, height, width, [2, 6, 20, 60][random(4)] as number), threshold };
 });
+test.each([
+  {
+    counts: [
+      [6, 39],
+      [1, 4],
+    ],
+    of: [
+      [22, 100],
+      [2, 8],
+    ],
+    cell: '1:0',
+  },
+  {
+    counts: [
+      [4, 0],
+      [3, 1],
+      [7, 3],
+      [0, 0],
+    ],
+    of: [
+      [12, 0],
+      [12, 2],
+      [24, 7],
+      [3, 1],
+    ],
+    cell: '1:1',
+  },
+  {
+    counts: [
+      [11, 9, 13, 22],
+      [6, 41, 2, 14],
+      [16, 21, 21, 4],
+      [8, 6, 1, 0],
+    ],
+    of: [
+      [14, 14, 17, 33],
+      [12, 78, 3, 19],
+      [25, 39, 26, 6],
+      [12, 10, 2, 0],
+    ],
+    cell: '3:2',
+  },
+])('1 of 2 is not known by subtraction, cell $cell', ({ counts, of, cell }) => {
+  const found = intervalsOf({ counts, of, ...crossDisclose(counts, 3, { of }) }).find(
+    (one) => one.cell === cell,
+  );
+  expect((found?.high ?? 0) - (found?.low ?? 0)).toBeGreaterThanOrEqual(1);
+});
+
 describe('1,000 drawn tables', () => {
   test('no row and no column with a visible total has a single hidden cell', () => {
     for (const { counts, threshold } of draws) {
@@ -188,6 +237,29 @@ describe('1,000 drawn tables', () => {
       }
     }
     expect(checked).toBeGreaterThan(5000);
+  });
+  test('of known denominators: no small numerator, nor small remainder, is known', () => {
+    let checked = 0;
+    for (const [index, { counts: of, threshold }] of draws.slice(0, 100).entries()) {
+      const random = generator(index + 1);
+      const share = [5, 30, 95][random(3)] as number;
+      const counts = of.map((row) =>
+        row.map(
+          (all) => Array.from({ length: all }, () => random(100)).filter((draw) => draw < share).length,
+        ),
+      );
+      const shown = crossDisclose(counts, threshold, { of });
+      for (const { cell, low, high } of intervalsOf({ counts, of, ...shown })) {
+        const [row = 0, column = 0] = cell.split(':').map(Number);
+        const [some, all] = [counts[row]?.[column] as number, of[row]?.[column] as number];
+        // Known without harm: a value that is not small, and 0 or 100 % of a small denominator, itself not published.
+        const isSmall = (value: number) => value > 0 && value < threshold;
+        if (some === 0 || some === all || !(isSmall(some) || isSmall(all - some))) continue;
+        if (high - low < 0.999) expect([counts, of, threshold, cell, low, high]).toBe('several values');
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(200);
   });
   test('the order of the rows and of the columns changes nothing, nor which of the two is in rows', () => {
     for (const [index, { counts, threshold }] of draws.slice(0, 300).entries()) {

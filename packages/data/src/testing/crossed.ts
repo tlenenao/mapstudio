@@ -6,6 +6,8 @@ type Shown = {
   rows: ReadonlySet<number>;
   columns: ReadonlySet<number>;
   total: boolean;
+  // What each count is a part of, and known to be: the denominators of a rate.
+  of?: Counts;
 };
 
 export const sumOf = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
@@ -92,16 +94,18 @@ function greatest(equations: readonly number[][], results: readonly number[], go
  * the totals that are shown, and knows that a count is not negative. Linear programming over the whole table: it
  * shares nothing with the way the cells are chosen.
  */
-export function intervalsOf({ counts, hidden, rows, columns, total }: Shown) {
+export function intervalsOf({ counts, hidden, rows, columns, total, of }: Shown) {
   const height = counts.length;
   const width = counts[0]?.length ?? 0;
   const unknowns = [
-    ...[...hidden].map((cell) => cell),
+    ...hidden,
     ...[...rows].map((row) => `${row}:${width}`),
     ...[...columns].map((column) => `${height}:${column}`),
     ...(total ? [`${height}:${width}`] : []),
   ];
-  const whole = [...counts, transposed(counts).map(sumOf)].map((row) => [...row, sumOf(row)]);
+  const withTotals = (table: Counts) =>
+    [...table, transposed(table).map(sumOf)].map((row) => [...row, sumOf(row)]);
+  const whole = withTotals(counts);
   // In each line, the cells minus their total make 0.
   const lines = [
     ...whole.map((line, row) => line.map((_, column) => [row, column] as const)),
@@ -119,14 +123,29 @@ export function intervalsOf({ counts, hidden, rows, columns, total }: Shown) {
     }
     return { factors, result: 0 - known };
   });
-  const [factors, results] = [equations.map((one) => one.factors), equations.map((one) => one.result)];
+  // One more unknown for what is left of each denominator: it is not negative either.
+  const most = of ? withTotals(of) : null;
+  const left = most ? unknowns : [];
+  const factors = [
+    ...equations.map((one) => [...one.factors, ...left.map(() => 0)]),
+    ...left.map((_, i) =>
+      [...unknowns, ...left].map((_, j) => (j === i || j === unknowns.length + i ? 1 : 0)),
+    ),
+  ];
+  const results = [
+    ...equations.map((one) => one.result),
+    ...left.map((cell) => {
+      const [row = 0, column = 0] = cell.split(':').map(Number);
+      return most?.[row]?.[column] as number;
+    }),
+  ];
   return [...hidden].map((cell, place) => {
     const towards = (sign: number) =>
       sign *
       greatest(
         factors,
         results,
-        unknowns.map((_, i) => (i === place ? sign : 0)),
+        [...unknowns, ...left].map((_, i) => (i === place ? sign : 0)),
       );
     return { cell, low: towards(-1), high: towards(1) };
   });
