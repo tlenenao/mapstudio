@@ -1,0 +1,29 @@
+# Never a required check: it depends on a server that is not ours. Its secrets are described in
+# scripts/nightly.mjs. They, and whatever the server answers, must never reach the public log.
+name: nightly
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+permissions: {}
+# Two runs at once could open two issues.
+concurrency:
+  group: nightly
+jobs:
+  shapes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc }
+      # No dependencies: the script only needs Node.
+      - run: node scripts/nightly.mjs
+        env:
+          NIGHTLY_PORTAL_URL: ${{ secrets.NIGHTLY_PORTAL_URL }}
+          NIGHTLY_REQUESTS: ${{ secrets.NIGHTLY_REQUESTS }}
+          GITHUB_TOKEN: ${{ github.token }}

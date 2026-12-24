@@ -2,7 +2,8 @@
  * Synthetic responses: road accidents in an imaginary territory. Everything here is invented.
  * Esri's terms of use give no right to redistribute the responses of its sample server, so it only
  * served to check the shape of these. It denies anonymous access to its feature services: this corpus
- * covers a map service only, whose answers differ from those of a feature service. The shape of the print response comes from Esri's documentation.
+ * covers a map service only, whose answers differ from those of a feature service. The shape of the
+ * print response comes from Esri's documentation.
  */
 import { readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';

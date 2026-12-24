@@ -11,7 +11,13 @@
  * address, not when that address is itself percent-encoded; replay then finds no recording.
  *
  * Not searched for tokens and hosts: base64 text, and compressed streams inside a binary response,
- * such as those of a PDF. An unknown host is only found in an http(s) address.
+ * such as those of a PDF. An unknown host is only found in an address that starts with http(s)://,
+ * ws(s):// or `//`: not in ftp://, file:// nor a Windows share.
+ *
+ * `//` is ambiguous without a scheme. Legitimate text that is refused all the same: a comment stuck to a
+ * dotted word or to a path (`//see.this`, `//width/height`), an XPath (`//node/child`), and base64 text
+ * that starts with `//`, letters and `/`. Addresses that still pass: a single name without path nor port
+ * (`//machine`), and the odd spellings that browsers repair (`///host/x`, `https:/host/x`).
  */
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -38,10 +44,20 @@ const MASK = '***';
 const NAMES = 'token|access_?token|refresh_?token|esri_token|api_?key|x-api-key|client_secret|password';
 const SECRET_NAME = new RegExp(`^(?:${NAMES})$`, 'i');
 // In a response, `code` is ordinary data, such as the number of an ArcGIS error.
-const isSecretParam = ({ name }: Param) => SECRET_NAME.test(name) || /^code$/i.test(name);
+const isCode = ({ name }: Pick<Param, 'name'>) => /^code$/i.test(name);
+export const isSecretParam = (param: Pick<Param, 'name'>) => SECRET_NAME.test(param.name) || isCode(param);
 const SECRET_HEADERS = ['authorization', 'x-esri-authorization', 'x-api-key'];
 const SECRET_PARAM = new RegExp(`\\b((?:${NAMES})=)[^&#\\s"'<>\\\\]+`, 'gi');
-const ADDRESS_HOST = /https?:\/\/(?:[^/\s"'<>\\?#@]*@)?([^/\s"'<>\\?#:@]+)/gi;
+const ADDRESS_HOSTS: [rule: string, pattern: RegExp][] = [
+  ['http or ws', /(?:https?|wss?):\/\/(?:[^/\s"'<>\\?#@]*@)?([^/\s"'<>\\?#:@]+)/gi],
+  // Without a scheme, `//` also starts comments and appears inside paths and base64 text. It only counts
+  // at the start of a word (`\n` can come before it in JSON), and before what looks like a host: a dotted
+  // name, an IP address, or a name followed by a path or a port.
+  [
+    '// without a scheme',
+    /(?:(?<![\p{L}\p{N}_:/.+%-])|(?<=\\[nrt]))\/\/(?:[^/\s"'<>\\?#@]*@)?((?:[\p{L}\p{N}_-]+\.)+\p{L}[\p{L}\p{N}-]+|\d+(?:\.\d+){3}|\[[\da-f:.]+\]|\p{L}[\p{L}\p{N}_-]*(?=\/|:\d))/giu,
+  ],
+];
 // Real tokens are longer. Shorter values would mask ordinary words of the response.
 const SECRET_VALUES = [
   new RegExp(`\\b(?:${NAMES})=([^&#\\s"'<>\\\\]{8,})`, 'gi'),
@@ -158,12 +174,14 @@ function scrubber(secrets: Set<string>, declared: Map<string, string>, allowed: 
       if (decoded.some(leaks)) {
         throw new Error('Response not recorded: a token or a real host remains in it');
       }
-      const unknown = (view: string) =>
-        [...view.toLowerCase().matchAll(ADDRESS_HOST)].some(
-          ([, host = '']) => !known.has(host.replace(/[^\w-]+$/, '')),
-        );
-      if (decoded.some(unknown)) {
-        throw new Error('Response not recorded: an address on an undeclared host remains in it');
+      for (const [rule, pattern] of ADDRESS_HOSTS) {
+        const unknown = (view: string) =>
+          [...view.toLowerCase().matchAll(pattern)].some(
+            ([, host = '']) => !known.has(host.replace(/[^\w-]+$/, '')),
+          );
+        if (decoded.some(unknown)) {
+          throw new Error(`Response not recorded: an address on an undeclared host remains in it (${rule})`);
+        }
       }
     },
   };
@@ -198,6 +216,10 @@ export function recordFetch(
     assertDeclared(request.url);
     if (request.headers.has('cookie')) throw new Error('Not recorded: the request has a cookie');
     const { parts, fields, text } = await read(request);
+    if (fields.some((field) => isCode(field) && field.value.length < 8)) {
+      // Masking it everywhere would also change ordinary numbers and words of the response.
+      throw new Error('Not recorded: a code has fewer than 8 characters');
+    }
 
     const response = await upstream(request);
     if (response.url) assertDeclared(response.url);
@@ -267,11 +289,37 @@ export function replayFetch(dir: string): typeof fetch {
   };
 }
 
+/** Reads a list of requests. The error never quotes the text, unlike the one of JSON.parse. */
+export function parseRequests(text: string): RequestSpec[] {
+  const isObject = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value);
+  const isSpec = (spec: RequestSpec) =>
+    isObject(spec) &&
+    typeof spec.name === 'string' &&
+    typeof spec.path === 'string' &&
+    ['GET', 'POST', undefined].includes(spec.method) &&
+    (spec.params === undefined ||
+      (isObject(spec.params) && Object.values(spec.params).every((value) => typeof value === 'string')));
+  try {
+    const list = JSON.parse(text);
+    if (Array.isArray(list) && list.every(isSpec)) return list;
+  } catch {} // same error as below
+  throw new Error('The requests must be a JSON list of {name, path, method: GET or POST, params: texts}');
+}
+
+function httpUrl(address: string, base?: string): URL {
+  const url = URL.parse(address, base);
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) {
+    throw new Error('The address must be http: or https:, without credentials');
+  }
+  return url;
+}
+
 export function buildRequest({ path, method = 'GET', params = {} }: RequestSpec, base: string): Request {
-  const url = new URL(path, base);
+  const url = httpUrl(path, base);
   const headers = { 'user-agent': 'mapstudio-recorder' };
   const body = new URLSearchParams(params);
   if (method === 'POST') return new Request(url, { method, headers, body });
+  if (url.search) throw new Error('A query in the path of a GET would be lost: move it to params');
   url.search = body.toString();
   return new Request(url, { headers });
 }
@@ -286,11 +334,13 @@ export async function recordAll(
   dir: string,
   options: { hosts?: Record<string, string>; allowed?: string[]; upstream?: typeof fetch } = {},
 ): Promise<void> {
-  const hosts = { ...options.hosts, [new URL(base).host]: 'portal.example' };
+  const hosts = { ...options.hosts, [httpUrl(base).host]: 'portal.example' };
   const record = recordFetch(dir, hosts, options.upstream, options.allowed);
   for (const spec of specs) {
-    await record(buildRequest(spec, base)).catch((error: Error) => {
-      throw new Error(`${spec.name}: ${error.message}`); // no cause: it can name the host
-    });
+    try {
+      await record(buildRequest(spec, base));
+    } catch (error) {
+      throw new Error(`${spec.name}: ${(error as Error).message}`); // no cause: it can name the host
+    }
   }
 }
