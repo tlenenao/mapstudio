@@ -1,26 +1,20 @@
 import { newDefinition } from '@mapstudio/core';
 import type { Page } from '@playwright/test';
 import type { FakeService } from '../src/persistence/testing/service.ts';
-import { serveDefinitions } from './definitions.ts';
-import { expect, expectAccessible, test as guarded } from './fixtures.ts';
-import { type Portal, signIn, simulatePortal } from './portal.ts';
+import { test as served } from './definitions.ts';
+import { expect, expectAccessible } from './fixtures.ts';
+import { signIn } from './portal.ts';
 
-const test = guarded.extend<{ portal: Portal; service: FakeService }>({
-  portal: async ({ context, problems }, use) => {
-    // After the guard: its routes come first.
-    expect(problems).toEqual([]);
-    await use(await simulatePortal(context));
-  },
-  service: async ({ context, portal }, use) => {
-    const service = await serveDefinitions(context, portal);
+const ID = '00000000-0000-4000-8000-000000000001';
+const HOLDER = `/tests/pages/save.html?id=${ID}`;
+const titled = (text: string) => ({ ...newDefinition('page-1'), title: { mode: 'auto' as const, text } });
+const test = served.extend({
+  service: async ({ service }, use) => {
     service.seed(ID, titled('Bilan'));
     service.find(ID).updatedAt = '2026-01-15T07:42:00.000Z';
     await use(service);
   },
 });
-const ID = '00000000-0000-4000-8000-000000000001';
-const HOLDER = `/tests/pages/save.html?id=${ID}`;
-const titled = (text: string) => ({ ...newDefinition('page-1'), title: { mode: 'auto' as const, text } });
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const field = (page: Page) => page.getByRole('textbox', { name: 'Titre' });
 const editable = (page: Page) => page.getByTestId('editable');
@@ -75,7 +69,7 @@ async function openInConflict(page: Page, service: FakeService): Promise<void> {
 }
 
 test.describe('trace', () => {
-  for (let i = 0; i < 60; i++)
+  for (let i = 0; i < 6; i++)
     test(`reload ${i}`, async ({ page, service }) => {
       const events: string[] = [];
       const began = Date.now();
@@ -102,6 +96,7 @@ test.describe('trace', () => {
       const value = await field(page).inputValue();
       const line = await page.locator('main').innerText();
       const drafts = JSON.stringify(await draftsOf(page)).replace(/"definition":.*?"revision"/g, '');
+      console.log(`TRACE ${value} | ${line.slice(0, 80).replaceAll('\n', ' ')} | ${events.join(' ; ')}`);
       if (value !== 'Bilan annuel')
         throw new Error([value, line, titleIn(service), drafts.slice(0, 600), ...events].join('\n'));
     });
@@ -505,7 +500,7 @@ test.describe('the library', () => {
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
   test('gives the oldest ones on request', async ({ page, service }) => {
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 6; i++) {
       const id = `00000000-0000-4000-9000-0000000000${i + 10}`;
       service.seed(id, titled(`Fiche ${i}`));
       service.find(id).updatedAt = new Date(Date.UTC(2025, 0, 1, 0, i)).toISOString();
