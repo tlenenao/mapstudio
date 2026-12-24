@@ -358,6 +358,9 @@ export const texts = {
       missingSource: (source: string) =>
         `${source ? `la source « ${source} » n’est pas citée` : 'aucune source n’est citée'} sur la page. Ajoutez les sources.`,
       missingMap: 'la carte ne peut pas être exportée. Retirez le bloc pour l’instant.',
+      mapOverlap: 'il est sur une carte et sous une autre. Déplacez-le, ou changez l’ordre des blocs.',
+      mapRefused:
+        'la carte ne peut pas être mise dans le fichier. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, elle est endommagée ou trop lourde : simplifiez-la ou retirez-la.',
       notDrawn: 'MapStudio ne dessine pas encore ce type de bloc. Retirez-le pour l’instant.',
       noData: 'aucune donnée pour cette période. Vérifiez la période : le bloc sera exporté ainsi.',
       missingAlt: 'il manque un texte alternatif. Ajoutez-le pour les personnes qui ne voient pas la page.',
@@ -381,6 +384,9 @@ export const texts = {
       unsupported: 'MapStudio ne fait pas ce fichier ici. Choisissez un autre fichier.',
       offline:
         'Le fichier n’est pas arrivé : le Portal ou MapStudio n’a pas répondu à temps, ou la connexion a été coupée. Vérifiez votre connexion, puis réessayez.',
+      // Without a block: the maps together. With one: `mapRefused`.
+      'map-refused':
+        'Les cartes de la page sont trop lourdes pour le fichier. Simplifiez-les ou retirez-en une, puis réessayez.',
       'too-recent': 'Cette infographie demande une version plus récente. Rechargez l’application.',
     },
   },

@@ -10,10 +10,12 @@ const WITH_SVG: readonly ExportOutput[] = ['svg', 'pdf-accessible'];
 
 /** What stops the export of a page, and what the person should only know. From `composer.settled()`. */
 export function preflight(
-  { definition, document, problems }: Composition,
+  { definition, document, problems: found }: Composition,
   output: ExportOutput,
 ): { blocking: BlockProblem[]; warnings: BlockProblem[] } {
   const file = WITH_SVG.includes(output) ? 'svg' : 'pdf';
+  // A drawing keeps its place among the blocks: nothing is laid over the page.
+  const problems = found.filter(({ kind }) => file === 'pdf' || kind !== 'map-overlap');
   const drawn = new Map(document.pages[0]?.blocks.map(({ id, content }) => [id, content]));
   const told = new Set(problems.filter(({ kind }) => !WARNINGS.includes(kind)).map(({ block }) => block));
   const undrawn = pageOf(definition).blocks.flatMap(({ id, type }): BlockProblem[] => {

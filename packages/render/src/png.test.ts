@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { pdfToPng } from './png.ts';
+import { pdfToPng, pngSheet } from './png.ts';
 import { documentOf } from './testing/documents.ts';
 
 // Stands for Ghostscript: keeps its arguments and its input, and writes the smallest picture.
@@ -37,8 +37,7 @@ async function pdfOf(width: number, height: number): Promise<Uint8Array> {
 }
 const read = async () => {
   const args = (await readFile(join(folder, 'args'), 'utf8')).trim().split('\n');
-  const pdf = await PDFDocument.load(await readFile(join(folder, 'in.pdf')));
-  return { args, box: pdf.getPage(0).getMediaBox() };
+  return { args, input: await readFile(join(folder, 'in.pdf')) };
 };
 
 test.each([
@@ -47,8 +46,13 @@ test.each([
   ['a4-portrait', 595.2756, 841.8898, '-r300', '-g2480x3508'],
   ['a3-landscape', 1190.5512, 841.8898, '-r300', '-g4961x3508'],
 ] as const)('a page of format %s has its exact size in pixels', async (format, width, height, dpi, size) => {
-  const png = await pdfToPng(await pdfOf(width, height), documentOf([], { format }), signal);
-  const { args, box } = await read();
+  const document = documentOf([], { format });
+  const sheet = pngSheet(document);
+  const pdf = await pdfOf(...sheet);
+  const png = await pdfToPng(pdf, document, signal);
+  const { args, input } = await read();
+  // Holds the maps, which are read only in their own thread.
+  expect(input.equals(pdf)).toBe(true);
   expect(args).toEqual(
     expect.arrayContaining([
       '-dSAFER',
@@ -60,10 +64,11 @@ test.each([
       size,
     ]),
   );
-  // Whole pixels, from the top: a part of a pixel would leave a pale line at an edge.
-  const pixels = [box.width, box.height].map((points) => (points / 72) * Number(dpi.slice(2)));
+  // Whole pixels: a part of a pixel would leave a pale line at an edge.
+  const pixels = sheet.map((points) => (points / 72) * Number(dpi.slice(2)));
   expect(`-g${pixels.map((n) => n.toFixed(3)).join('x')}`).toBe(size.replace(/\d+/g, '$&.000'));
-  expect(box.y + box.height).toBeCloseTo(height + 2, 3);
+  for (const [i, points] of [width, height].entries())
+    expect(Math.abs((sheet[i] ?? 0) - points)).toBeLessThan(0.4);
   expect(Buffer.from(png).includes('Creation Time')).toBe(true);
 });
 test('nothing of the document reaches the arguments', async () => {

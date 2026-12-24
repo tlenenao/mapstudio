@@ -120,6 +120,12 @@ test('failures', async () => {
   expect(failure).toBeInstanceOf(ApiFailure);
   expect(failure.code).toBe('offline');
 });
+test('a map that is refused is named by its block', async () => {
+  const refused = Response.json({ error: 'map-refused', block: 'map-1' }, { status: 422 });
+  await expect(answering(() => refused).read(ID)).rejects.toMatchObject({
+    ...{ code: 'map-refused', block: 'map-1', revision: null },
+  });
+});
 // A proxy, or a page of an access point: whether the service did the work is unknown, so nothing is final.
 test('the signed request serves the other routes of the service, with the same renewal', async () => {
   const { auth } = setup();

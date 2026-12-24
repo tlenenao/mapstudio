@@ -1,55 +1,8 @@
 import { bounded, hexColorSchema, idSchema, rectSchema, rotationSchema } from './common.ts';
 import { formatIdSchema } from './format.ts';
-import { textRunSchema } from './text.ts';
+import { abort, coordinate, frozenParagraphSchema, size } from './frozen.ts';
 import { fontFamilySchema, pageThemeSchema } from './theme.ts';
 import { z } from './zod.ts';
-
-// Wide enough for a long text in a narrow column, far from the values that break a renderer.
-// `abort`: a drawing holds thousands of them, and `validate` must stop at the first bad one.
-const abort = true;
-const coordinate = z.number().min(-100_000, { abort }).max(100_000, { abort });
-const size = z.number().min(0, { abort }).max(100_000, { abort });
-
-// Millimetres, relative to the top left corner of the paragraph: moving a paragraph changes none of its lines.
-export const frozenLineSchema = z.strictObject({
-  runs: z.array(textRunSchema).min(1),
-  x: coordinate,
-  width: size,
-  baseline: coordinate,
-  wordSpacing: coordinate,
-});
-export type FrozenLine = z.infer<typeof frozenLineSchema>;
-
-export const textStyleSchema = z.strictObject({
-  family: fontFamilySchema,
-  // Points.
-  size: z.number().min(4).max(400),
-  lineHeight: z.number().min(0.8).max(3),
-  weight: z.union([z.literal(400), z.literal(700)]),
-  color: hexColorSchema,
-});
-export type TextStyle = z.infer<typeof textStyleSchema>;
-
-export const frozenParagraphSchema = z.strictObject({
-  tag: z.enum(['h1', 'h2', 'p', 'li']),
-  style: textStyleSchema,
-  // Top of the paragraph in its block, and height.
-  y: coordinate,
-  height: size,
-  lines: z.array(frozenLineSchema),
-  // Fingerprint of the content, the style and the width: same key, same lines, never broken again.
-  key: z.string().min(1).max(64),
-});
-export type FrozenParagraph = z.infer<typeof frozenParagraphSchema>;
-
-// The lines already broken, saved next to the definition: reopening never breaks them again (ADR-32, ADR-68).
-export const frozenLayoutSchema = bounded(
-  z.strictObject({
-    version: z.literal(1),
-    paragraphs: z.array(frozenParagraphSchema.pick({ key: true, height: true, lines: true })).max(2000),
-  }),
-);
-export type FrozenLayout = z.infer<typeof frozenLayoutSchema>;
 
 // A drawing: closed list of elements and attributes, so that a document can never carry a script.
 const svgTagSchema = z.enum(['svg', 'g', 'path', 'rect', 'circle', 'line', 'text', 'tspan']);
@@ -171,6 +124,7 @@ export const computedDocumentSchema = bounded(
         types.set(file.id, file.type);
       });
       const seen = new Set<string>();
+      const used = new Set<string>();
       document.pages.forEach((page, p) => {
         page.blocks.forEach(({ id, content }, b) => {
           const path = ['pages', p, 'blocks', b];
@@ -179,8 +133,12 @@ export const computedDocumentSchema = bounded(
           if (content.kind !== 'map') return;
           const { pdf, svg } = content.files;
           const check = (use: 'pdf' | 'svg', file: string | null, type: string) => {
-            if (file !== null && types.get(file) !== type)
-              issue('file missing or of another type', [...path, 'content', 'files', use]);
+            if (file === null) return;
+            const at = [...path, 'content', 'files', use];
+            if (types.get(file) !== type) issue('file missing or of another type', at);
+            // Each use is read and written again: `files` is what bounds the cost of a document.
+            if (used.has(file)) issue('file of another block', at);
+            used.add(file);
           };
           check('pdf', pdf, 'application/pdf');
           check('svg', svg, 'image/svg+xml');
