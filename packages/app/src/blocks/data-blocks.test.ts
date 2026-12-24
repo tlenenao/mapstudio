@@ -7,7 +7,7 @@ import {
   pageOf,
 } from '@mapstudio/core';
 import { REPAIRS } from '@mapstudio/data/testing';
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { createEditorStore } from '../editor/store.ts';
 import { definitionOf, textBlock } from '../editor/testing.ts';
@@ -187,6 +187,32 @@ describe('another indicator', () => {
     fields.props.children[0]?.props.onChange('stock@1');
     expect(blocksOf(store)[0]).toMatchObject({
       data: { request: { ...neutralRequest(), indicator: 'stock@1', groupBy: { kind: 'none' } } },
+    });
+    store.getState().undo();
+    expect(blocksOf(store)).toEqual([block]);
+  });
+});
+
+describe('no grouping', () => {
+  it('takes the second one away, in the panel', () => {
+    const block = dataBlock('chart', 'a', REPAIRS);
+    if (block.data.from === 'catalogue')
+      block.data.request.splitBy = { kind: 'dimension', dimension: 'outcome', limit: 3 };
+    const store = open(block);
+    type Parent = ReactElement<{ children: ReactElement<{ onChange: (key: string) => void }>[] }>;
+    const { children } = (
+      DataFields({
+        ...{ data: block.data, indicators: [REPAIRS], versions: new Map(), timeZone: 'UTC', grouped: true },
+        edit: (recipe) =>
+          store.getState().change('modifier', (draft) => recipe(pageOf(draft).blocks[0] as DataBlock)),
+      }) as Parent
+    ).props;
+    // The second field: that of the groups, a part of the panel without a state of its own.
+    const groups = children[1] as ReactElement<object, (props: object) => ReactNode>;
+    const [list] = (groups.type(groups.props) as Parent).props.children;
+    list?.props.onChange('none');
+    expect(blocksOf(store)[0]).toMatchObject({
+      data: { request: { groupBy: { kind: 'none' }, splitBy: null } },
     });
     store.getState().undo();
     expect(blocksOf(store)).toEqual([block]);
