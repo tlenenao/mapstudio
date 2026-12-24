@@ -5,9 +5,9 @@ import { groundFactor, viewScale } from './index.ts';
 const at45 = { x: 0, y: 5_621_521, wkid: 3857, scale: 25_000 };
 
 test('the ground is shorter than the map in Web Mercator', () => {
-  expect(groundFactor(at45)).toBeCloseTo(0.7071, 3);
-  expect(groundFactor({ ...at45, y: -at45.y, wkid: 102100 })).toBeCloseTo(0.7071, 3);
-  expect(groundFactor({ ...at45, wkid: 102113 })).toBeCloseTo(0.7071, 3);
+  expect(groundFactor(at45)).toBeCloseTo(Math.SQRT1_2, 3);
+  expect(groundFactor({ ...at45, y: -at45.y, wkid: 102100 })).toBeCloseTo(Math.SQRT1_2, 3);
+  expect(groundFactor({ ...at45, wkid: 102113 })).toBeCloseTo(Math.SQRT1_2, 3);
   expect(groundFactor({ ...at45, y: 0 })).toBe(1);
 });
 test('a local projection in metres is the ground', () => {
