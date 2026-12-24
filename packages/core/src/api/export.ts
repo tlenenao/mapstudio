@@ -1,6 +1,6 @@
 import { computedDocumentSchema } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
-import { request } from './request.ts';
+import { request } from './envelope.ts';
 
 // Apart from `index.ts`: the application sends these requests, and does not carry their schema.
 

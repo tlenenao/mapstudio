@@ -10,7 +10,7 @@ import {
 } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
-import { request } from './request.ts';
+import { request } from './envelope.ts';
 
 export * from './catalogue.ts';
 export * from './export.ts';
