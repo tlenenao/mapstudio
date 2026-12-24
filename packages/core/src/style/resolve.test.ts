@@ -13,6 +13,7 @@ import {
 } from '../schema/index.ts';
 import { SKINS, themeOf } from '../theme/index.ts';
 import { needsOf, neutralSpec, resolve, type Statistics, StyleRefusal } from './index.ts';
+import { difference } from './palette.ts';
 import { LINES, POINTS, randomOf, ZONES } from './testing.ts';
 
 const THEMES = [DEFAULT_THEME, ...SKINS.map(({ id }) => themeOf(`${id}@1`, SKINS) as PageTheme)];
@@ -430,6 +431,10 @@ test('an ordered scale on lines starts where it is seen on the page, and keeps i
         const [left, right] = [levels.slice(0, lightest), levels.slice(lightest)];
         expect(left).toEqual(left.toSorted((a, b) => a - b));
         expect(right).toEqual(right.toSorted((a, b) => b - a));
+        // Up to five steps, each one is told from the next, for every sight.
+        if (colors.length <= 5)
+          for (const [i, color] of colors.slice(1).entries())
+            expect(difference(color, colors[i] as string)).toBeGreaterThanOrEqual(0.04);
       };
       for (let classes = 2; classes <= 7; classes += 1) {
         const limits = Array.from({ length: classes - 1 }, (_, i) => ((i + 1) * 100) / classes);

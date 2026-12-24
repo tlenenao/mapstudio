@@ -51,7 +51,7 @@ export const difference = (a: string, b: string): number => apart(seen(a), seen(
 // The steps of a palette of seven classes are at 0.07; the eye hardly sees 0.02 side by side.
 export const DISTINCT = 0.04;
 // Categories are far from each other on a map, and their order says nothing.
-export const CATEGORY = 0.075;
+const CATEGORY = 0.075;
 const closest = (color: string, others: readonly string[]) =>
   Math.min(...others.map((other) => difference(color, other)));
 
@@ -144,9 +144,9 @@ export function classColors(palette: Palette, below: number, above: number, them
   const all = palette.reversed ? diverging.toReversed() : diverging;
   // Each from its end to the centre.
   const [left, right] = [all.slice(0, 4), all.slice(3).reverse()];
-  // To the centre, unless it is no lighter than the colour before it, as on lines.
+  // To the centre, unless it is hardly lighter than the colour before it, as on lines.
   const end = (side: readonly string[]) =>
-    luminance(along(side, 2.5)) > luminance(side[2] as string) ? 3 : 2;
+    luminance(side[3] as string) > luminance(side[2] as string) * 1.3 ? 3 : 2;
   if (above === 0) return spread(left, below, end(left));
   if (below === 0) return spread(right, above, end(right)).reverse();
   // Both stop as near to the centre as they can and still look different: 3 is the centre itself.
