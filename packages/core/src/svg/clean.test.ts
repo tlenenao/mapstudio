@@ -76,6 +76,7 @@ describe('refuses, with the reason', () => {
     ['partial opacity', 'opacity', [path({ style: 'fill:#0a0;opacity:.5' })]],
     ['partial fill opacity', 'opacity', [path({ 'fill-opacity': '50%' })]],
     ['a translucent colour', 'opacity', [path({ fill: 'rgba(0, 0, 0, 0.5)' })]],
+    ['an opacity that is not a number', 'opacity', [path({ fill: 'rgba(0,0,0,x)' })]],
     ['a translucent hexadecimal colour', 'opacity', [path({ fill: '#0008' })]],
     ['a text', 'text', [raw('text', {}, ['A'])]],
     ['a filter', 'too-complex', [path({ filter: 'url(#a)' })]],
@@ -102,7 +103,8 @@ describe('refuses, with the reason', () => {
     ],
     ['scaled dashes', 'too-complex', [path({ stroke: 'red', 'stroke-dasharray': '1', pathLength: '1' })]],
     ['a stroke under the fill', 'too-complex', [path({ stroke: 'red', 'paint-order': 'stroke' })]],
-    ['a stretched part', 'too-complex', [raw('svg', { viewBox: '0 0 1 1', preserveAspectRatio: 'none' })]],
+    ['a drawing in the drawing', 'too-complex', [raw('svg')]],
+    ['a use of a symbol', 'too-complex', [raw('symbol', { id: 'a' }), raw('use', { href: '#a' })]],
     ['NaN in a path', 'not-svg', [path({ d: 'M0 0L1 NaN' })]],
     ['unknown letters in a path', 'not-svg', [path({ d: 'M0 0 k1' })]],
     ['NaN in a length', 'not-svg', [raw('circle', { r: 'NaN' })]],
@@ -181,6 +183,10 @@ describe('limits', () => {
     cleanSvg(svg(raw('style', {}, ['.a{fill:red}']), raw('path', attributes)));
     expect(performance.now() - start).toBeLessThan(2_000);
   });
+  test('a long colour is not read again for each element', () => {
+    const color = `rgb(0 0 0${' '.repeat(900_000)})`;
+    expect(problemOf(raw('g', { color }, [path({ fill: 'currentColor' })]))).toEqual(complex);
+  });
   test('a long sheet used by every element is read at once', () => {
     const sheet = '.a,.a{fill:red}'.repeat(50_000);
     const shapes = Array.from({ length: 4_000 }, () => path({ class: 'a' }));
@@ -212,19 +218,19 @@ describe('colours', () => {
     ['#a1b2c3ff', '#a1b2c3'],
     ['rgb(255, 128,0)', '#ff8000'],
     ['RGB(100% 0% 50% / 100%)', '#ff0080'],
-    ['rgba(300,-5,0,1)', '#ff0000'],
+    ['rgba(255,0,0,1)', '#ff0000'],
     [' RebeccaPurple ', '#663399'],
     ['none', 'none'],
     ['transparent', 'none'],
   ])('%s is written %s', (from, to) => {
     expect(first(path({ fill: from })).attributes.fill).toBe(to);
   });
-  test.each(['rgb(1,2)', 'rgb(a,b,c)', '#12', '#ggg', 'constructor', 'hsl(1 2% 3%)'])(
-    'refuses %s',
-    (fill) => {
-      expect(problemOf(path({ fill }))).toEqual({ problem: 'too-complex' });
-    },
-  );
+  test.each(['rgb(1,2)', '#12', '#ggg', 'constructor', 'hsl(1 2% 3%)'])('refuses %s', (fill) => {
+    expect(problemOf(path({ fill }))).toEqual({ problem: 'too-complex' });
+  });
+  test.each(['rgb(300,0,0)', 'rgb(-5,0,0)', 'rgb(a,b,c)'])('refuses the values of %s', (fill) => {
+    expect(problemOf(path({ fill }))).toEqual({ problem: 'not-svg' });
+  });
   test('currentColor follows the colour of the element itself', () => {
     const drawn = first(raw('g', { color: 'red', fill: 'currentColor' }, [path(), path({ color: 'blue' })]));
     expect(drawn.attributes).toEqual({ fill: '#ff0000' });
@@ -282,6 +288,9 @@ describe('styles', () => {
     expect(first(raw('rect', { width: '1', height: '1', 'fill-rule': 'evenodd' })).tag).toBe('rect');
     const square = { width: '1', height: '1', stroke: 'red', 'stroke-miterlimit': '10' };
     expect(first(raw('rect', square)).tag).toBe('rect');
+    // Written as paths, but without a corner or a hole.
+    for (const tag of ['rect', 'ellipse'])
+      expect(first(raw(tag, { ...square, rx: '.2', 'fill-rule': 'evenodd' })).tag).toBe('path');
   });
   test('hidden elements are left out, but a visible part of a hidden group stays', () => {
     const group = raw('g', { visibility: 'hidden' }, [path(), path({ visibility: 'visible', fill: 'red' })]);
@@ -289,6 +298,7 @@ describe('styles', () => {
       { tag: 'g', attributes: {}, children: [path({ fill: '#ff0000' })] },
     ]);
     expect(childrenOf(raw('g', { display: 'none' }, [raw('image')]))).toEqual([]);
+    expect(childrenOf(path({ visibility: 'VISIBLE' }), path({ style: 'display:None' }))).toEqual([path()]);
   });
 });
 
@@ -312,15 +322,15 @@ describe('shapes', () => {
   test('the others become paths', () => {
     const d = (tag: string, attributes: Record<string, string>) => first(raw(tag, attributes)).attributes.d;
     expect(d('path', { d: 'M0\n0\th1' })).toBe('M0 0 h1');
-    expect(d('polyline', { points: '0,0 1-2\n3 4' })).toBe('M0 0L1 -2L3 4');
-    expect(d('polygon', { points: '0 0 1 0 1 1' })).toBe('M0 0L1 0L1 1Z');
+    expect(d('polyline', { points: '0,0 1-2\n3 4' })).toBe('M0 0 1 -2 3 4');
+    expect(d('polygon', { points: '0 0 1 0 1 1' })).toBe('M0 0 1 0 1 1Z');
     expect(d('polygon', {})).toBe('');
-    expect(d('ellipse', { cx: '5', cy: '5', rx: '4', ry: '2' })).toBe('M9 5A4 2 0 0 1 1 5A4 2 0 0 1 9 5Z');
+    expect(d('ellipse', { cx: '5', cy: '5', rx: '4', ry: '2' })).toBe('M9 5a4 2 0 0 1 -8 0a4 2 0 0 1 8 0Z');
     expect(d('rect', { x: '1', y: '1', width: '8', height: '6', rx: '2' })).toBe(
-      'M3 1H7A2 2 0 0 1 9 3V5A2 2 0 0 1 7 7H3A2 2 0 0 1 1 5V3A2 2 0 0 1 3 1Z',
+      'M3 1h4a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-4a2 2 0 0 1 -2 -2v-2a2 2 0 0 1 2 -2Z',
     );
     // No radius is larger than half a side.
-    expect(d('rect', { width: '2', height: '2', rx: '9', ry: '1' })).toContain('A1 1 ');
+    expect(d('rect', { width: '2', height: '2', rx: '9', ry: '1' })).toContain('a1 1 ');
     expect(first(raw('rect', { width: '2', height: '2', rx: '0', ry: '1' })).tag).toBe('rect');
     expect(childrenOf(raw('ellipse', { rx: '0', ry: '2', stroke: 'red' }))).toEqual([]);
   });
@@ -341,12 +351,6 @@ describe('shapes', () => {
     ]);
     expect(first(shape, raw('use', { 'xlink:href': '#a' })).attributes).toEqual({});
   });
-  test('a symbol takes the size of its use', () => {
-    const symbol = raw('symbol', { id: 'a', viewBox: '0 0 4 4' }, [path()]);
-    expect(first(symbol, raw('use', { href: '#a', width: '8', height: '100%' })).children).toEqual([
-      { tag: 'svg', attributes: { viewBox: '0 0 4 4', width: 8 }, children: [path()] },
-    ]);
-  });
 });
 
 function random(seed: number) {
@@ -358,10 +362,21 @@ function random(seed: number) {
   return { next, pick: <T>(items: readonly T[]) => items[Math.floor(next() * items.length)] as T };
 }
 const TAGS = [
-  ...['svg', 'g', 'g', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'use', 'use'],
-  ...['defs', 'symbol', 'style', 'title', 'x:y'],
+  ...['g', 'g', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'use', 'use'],
+  ...['defs', 'style', 'title', 'x:y'],
 ];
-const RARE_TAGS = ['script', 'image', 'text', 'a', '__proto__', 'constructor', '', 'x:script', 'clipPath'];
+const RARE_TAGS = [
+  'svg',
+  'script',
+  'image',
+  'text',
+  'a',
+  '__proto__',
+  'constructor',
+  '',
+  'x:script',
+  'clipPath',
+];
 const NAMES = [
   ...['d', 'points', 'x', 'y', 'width', 'height', 'rx', 'ry', 'cx', 'cy', 'r', 'x1', 'y2', 'viewBox'],
   ...['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'color', 'transform', 'class', 'style', 'id'],
