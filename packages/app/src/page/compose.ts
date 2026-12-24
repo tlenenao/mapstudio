@@ -53,8 +53,15 @@ export type BlockProblem = {
     // Over a map and under a later one: no layer can show it. Move it, or change the order.
     | 'map-overlap'
     // A type that MapStudio cannot draw yet: remove the block.
-    | 'not-drawn';
-  // The missing characters, the message of the error, the problem of the chart or the name of the source.
+    | 'not-drawn'
+    // Only for the accessible PDF, from `preflight`. The first one is of the page: its block is ''.
+    | 'nothing-to-read'
+    | 'empty-drawing'
+    | 'off-sheet'
+    | 'title-order'
+    | 'blank-title';
+  // The missing characters, the message of the error, the problem of the chart, the name of the source, or `text` for
+  // words that are off the sheet.
   detail: string;
 };
 export type Composition = {

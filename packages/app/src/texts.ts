@@ -316,9 +316,11 @@ export const texts = {
     output: 'Fichier',
     outputs: {
       pdf: 'PDF, pour imprimer et partager',
+      'pdf-accessible': 'PDF accessible, pour les lecteurs d’écran',
       png: 'PNG, une image',
       svg: 'SVG, un dessin vectoriel',
     },
+    accessible: 'Contrôlé automatiquement. Cela ne remplace pas un essai avec un lecteur d’écran.',
     start: 'Exporter',
     cancel: 'Annuler l’export',
     close: 'Fermer',
@@ -356,6 +358,14 @@ export const texts = {
       notDrawn: 'MapStudio ne dessine pas encore ce type de bloc. Retirez-le pour l’instant.',
       noData: 'aucune donnée pour cette période. Vérifiez la période : le bloc sera exporté ainsi.',
       missingAlt: 'il manque un texte alternatif. Ajoutez-le pour les personnes qui ne voient pas la page.',
+      nothingToRead: 'La page n’a rien à lire : ni texte, ni bloc décrit. Ajoutez un titre ou un texte.',
+      emptyDrawing: 'il est vide, et sa description serait perdue. Remplissez-le ou retirez-le.',
+      textOffSheet:
+        'son texte est en tout ou partie hors de la feuille. Déplacez-le dans la page, ou raccourcissez-le.',
+      offSheet: 'il est hors de la feuille. Déplacez-le dans la page.',
+      titleOrder:
+        'son titre serait lu avant le titre principal. Déplacez-le après lui dans l’ordre des blocs.',
+      blankTitle: 'un titre n’est fait que d’espaces. Écrivez-le, ou retirez-le.',
     },
     notMade: 'La page n’a pas pu être préparée. Rechargez l’application, puis réessayez.',
     failures: {

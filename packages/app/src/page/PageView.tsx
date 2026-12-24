@@ -31,7 +31,8 @@ function shapeStyle(rect: Rect, shape: 'rectangle' | 'line'): CSSProperties {
   return boxOf({ x: (rect.width - width) / 2, y: (rect.height - height) / 2, width, height });
 }
 
-function Content({ block, printing }: { block: ComputedBlock; printing: boolean }): ReactNode {
+type Shown = { block: ComputedBlock; printing: boolean; drawing?: string | undefined };
+function Content({ block, printing, drawing }: Shown): ReactNode {
   const { content, alt, rect } = block;
   const named = alt === null ? { 'aria-hidden': true } : { role: 'img', 'aria-label': alt };
   switch (content.kind) {
@@ -46,9 +47,19 @@ function Content({ block, printing }: { block: ComputedBlock; printing: boolean 
           </div>
         </>
       );
-    // The files are laid over the page by the export.
+    // Without its drawing, a file is laid over the page by the export.
     case 'map':
-      return <div className={styles.fill} style={{ inset: 0, background: content.background }} {...named} />;
+      // In an image, a script never runs and a link is never followed. It stays made of vectors in a PDF.
+      return drawing ? (
+        <img
+          className={styles.fill}
+          style={{ width: '100%', height: '100%', objectFit: 'contain', background: content.background }}
+          src={drawing}
+          alt={alt ?? ''}
+        />
+      ) : (
+        <div className={styles.fill} style={{ inset: 0, background: content.background }} {...named} />
+      );
     case 'shape':
       return (
         <div
@@ -61,7 +72,7 @@ function Content({ block, printing }: { block: ComputedBlock; printing: boolean 
 }
 
 const isLine = ({ content }: ComputedBlock) => content.kind === 'shape' && content.shape === 'line';
-const BlockView = memo(function BlockView({ block, printing }: { block: ComputedBlock; printing: boolean }) {
+const BlockView = memo(function BlockView({ block, printing, drawing }: Shown) {
   return (
     <div
       data-block={block.id}
@@ -69,7 +80,7 @@ const BlockView = memo(function BlockView({ block, printing }: { block: Computed
       className={styles.block}
       style={placeStyle(block)}
     >
-      <Content block={block} printing={printing} />
+      <Content block={block} printing={printing} drawing={drawing} />
     </div>
   );
 });
@@ -82,6 +93,7 @@ export function PageView({
   overlay,
   printing = false,
   layer,
+  drawings,
 }: {
   page: ComputedPage;
   document: ComputedDocument;
@@ -91,6 +103,8 @@ export function PageView({
   printing?: boolean;
   // Only the blocks of this one.
   layer?: Layer | undefined;
+  // The address of the drawing of each map, by block. Without one, only its frame is painted.
+  drawings?: ReadonlyMap<string, string>;
 }): ReactNode {
   const layers = layer && layersOf(page).layer;
   const { width, height } = FORMATS[page.format];
@@ -110,7 +124,7 @@ export function PageView({
         {page.blocks
           .filter(({ id }) => layers?.get(id) === layer)
           .map((block) => (
-            <BlockView key={block.id} block={block} printing={printing} />
+            <BlockView key={block.id} block={block} printing={printing} drawing={drawings?.get(block.id)} />
           ))}
         {overlay}
       </div>

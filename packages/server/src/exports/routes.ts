@@ -21,6 +21,7 @@ const MAX_FILE_BYTES = 64 * 1024 * 1024;
 // Those that the renderer can make.
 const TYPES: Partial<Record<ExportOutput, string>> = {
   pdf: 'application/pdf',
+  'pdf-accessible': 'application/pdf',
   png: 'image/png',
   svg: 'image/svg+xml',
 };

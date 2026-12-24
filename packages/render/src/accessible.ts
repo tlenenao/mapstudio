@@ -211,24 +211,23 @@ function readTexts(tags: PDFDict[], document: ComputedDocument): void {
     .flatMap(({ content }): readonly FrozenParagraph[] =>
       content.kind === 'text' ? content.paragraphs : content.kind === 'drawing' ? content.caption : [],
     );
-  const holds = (pattern: RegExp) =>
-    paragraphs.filter(({ lines }) => lines.some(({ runs }) => runs.some(({ text }) => pattern.test(text))));
-  // Chromium makes a tag of a text made of spaces, but not of an empty one, nor of a line break.
-  // ponytail: lines lost inside a text that has its tag are not seen. scripts/pdf-checks/tags.mjs compares the words.
-  const needed = holds(/\S/).length;
-  if (found.length < needed)
-    throw new Error(`The page only has the tags of ${found.length} of the ${needed} texts`);
-  const written = holds(/[^\n]/);
-  if (found.length !== written.length) return;
+  // Chromium makes a tag of spaces, but not of a line break.
+  const isPrinted = ({ text }: { text: string }) => /[^\n]/.test(text);
+  const written = paragraphs.filter(({ lines }) => lines.some(({ runs }) => runs.some(isPrinted)));
+  if (found.length < written.length)
+    throw new Error(`The page only has the tags of ${found.length} of the ${written.length} texts`);
+  if (found.length > written.length) return;
   written.forEach(({ tag, lines }, i) => {
     const text = found[i] as PDFDict;
     if (typeOf(text) !== tag.toUpperCase()) return;
     // Chromium gives a tag of its own to each run.
     const pieces = tagsIn(text).filter((piece) => kidsOf(piece).every((kid) => !tagOf(kid, piece)));
     const runs = lines.flatMap(({ runs }, j) =>
-      runs.map((_run, k) => k === runs.length - 1 && isCut(runs, lines[j + 1])),
+      runs.flatMap((run, k) => (isPrinted(run) ? [k === runs.length - 1 && isCut(runs, lines[j + 1])] : [])),
     );
-    if (pieces.length !== runs.length) return;
+    if (pieces.length < runs.length)
+      throw new Error(`Text ${i + 1} only has ${pieces.length} of its ${runs.length} pieces`);
+    if (pieces.length > runs.length) return;
     pieces.forEach((piece, j) => {
       if (!runs[j]) return;
       piece.set(name('S'), name('Span'));

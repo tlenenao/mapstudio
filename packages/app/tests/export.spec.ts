@@ -274,7 +274,7 @@ test.describe('a page that is not ready', () => {
       /^Bloc Réparations : son texte est en tout ou partie hors de la feuille\. Déplacez/,
       /^Bloc Réparations : .*avant le titre principal.* Déplacez/,
       /^Bloc Visites : .*titre.*espaces.* Écrivez/,
-      /^Bloc Visites : .*vide.* Retirez/,
+      /^Bloc Visites : .*vide.* retirez/,
       /^Bloc Visites : il est hors de la feuille\. Déplacez/,
     ]);
     await expectAccessible(page);
