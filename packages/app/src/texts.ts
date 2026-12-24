@@ -454,6 +454,8 @@ export const texts = {
       'too-many-queries': 'Cette demande est trop détaillée. Choisissez une période plus courte.',
       'too-many-rows': 'Cette demande porte sur trop de données. Choisissez une période plus courte.',
       'others-not-computable': 'Le groupe « Autres » ne peut pas être calculé. Augmentez la limite.',
+      'split-not-computable': 'Ce croisement ne peut pas être calculé. Choisissez une autre répartition.',
+      'spread-not-computable': 'La dispersion ne peut pas être calculée ici. Retirez-la de la demande.',
     },
   },
   sources: {
