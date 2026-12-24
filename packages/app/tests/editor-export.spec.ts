@@ -9,9 +9,9 @@ const ID = '00000000-0000-4000-8000-000000000001';
 const ROUTE = '**/api/definitions/*/exports';
 const MODULE = /\/assets\/ExportDialog-.*\.js$/;
 const LONG = 'Les ateliers ont rendu les objets réparés dans la semaine, sauf ceux qui attendaient. ';
-const text = (id: string, order: number, words: string): Block => ({
+const text = (id: string, order: number, words: string, times = 1): Block => ({
   ...{ id, type: 'text', role: 'body', mode: 'locked', alt: null },
-  text: [{ kind: 'body', align: 'left', runs: [{ text: words }] }],
+  text: [{ kind: 'body', align: 'left', runs: Array(times).fill({ text: words }) }],
   placement: { mode: 'grid', slot: 'main', order, span: null },
 });
 const seed = (service: FakeService, blocks: Block[]) =>
@@ -404,7 +404,7 @@ test.describe('the dialog in the editor', () => {
     await expect(dialog(page)).toBeVisible();
   });
   test('leads to the block to correct, and its closing goes back there', async ({ page, service }) => {
-    seed(service, [text('intro', 0, 'Les ateliers'), text('note', 1, LONG.repeat(80))]);
+    seed(service, [text('intro', 0, 'Les ateliers'), text('note', 1, LONG, 80)]);
     await open(page);
     const { routes } = await exportsOf(page);
     await openDialog(page);
