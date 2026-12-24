@@ -26,7 +26,8 @@ export const createHistory = (definition: Definition): History => ({ definition,
 export function commit(history: History, info: ChangeInfo, recipe: (draft: Definition) => void): Step {
   const { next, patches, inverse }: Edited = edit(history.definition, recipe);
   if (patches.length === 0) return { history, emitted: null };
-  // ponytail: reads the whole definition, 15 ms with four full tables. Skip the untouched blocks if that shows.
+  // ponytail: reads the whole definition twice when it is large, 16 ms with four full tables. If that shows:
+  // `withinLimits`, one `validate` of the inner schema, and `parseDefinition` only on failure, about 8 ms.
   // Throws before anything changes. `next` is kept, not the copy, for the identity of the blocks.
   parseDefinition(next);
   const change: Change = { ...info, patches, inverse };
@@ -51,13 +52,26 @@ export function commit(history: History, info: ChangeInfo, recipe: (draft: Defin
   return { history: { definition: next, past, future: [] }, emitted: change };
 }
 
+// Of the steps of merged typing, only the last value counts: a long text would otherwise be sent fifty times.
+const compact = (patches: JsonPatch[]): JsonPatch[] =>
+  patches.every(({ op, path }) => op === 'replace' && path === patches[0]?.path)
+    ? patches.slice(-1)
+    : patches;
+// The history keeps every patch; only what is emitted is reduced.
+const emit = (
+  info: Pick<ChangeInfo, 'id' | 'at' | 'author'>,
+  label: string,
+  patches: JsonPatch[],
+  inverse: JsonPatch[],
+): Change => ({ ...info, label, patches: compact(patches), inverse: compact(inverse) });
+
 export function undo(history: History, info: Pick<ChangeInfo, 'id' | 'at' | 'author'>): Step {
   const last = history.past.at(-1);
   if (!last) return { history, emitted: null };
   const definition = replay(history.definition, last.inverse);
   return {
     history: { definition, past: history.past.slice(0, -1), future: [last, ...history.future] },
-    emitted: { ...info, label: `Annuler : ${last.label}`, patches: last.inverse, inverse: last.patches },
+    emitted: emit(info, `Annuler : ${last.label}`, last.inverse, last.patches),
   };
 }
 
@@ -67,6 +81,6 @@ export function redo(history: History, info: Pick<ChangeInfo, 'id' | 'at' | 'aut
   const definition = replay(history.definition, next.patches);
   return {
     history: { definition, past: [...history.past, next], future },
-    emitted: { ...info, label: `Rétablir : ${next.label}`, patches: next.patches, inverse: next.inverse },
+    emitted: emit(info, `Rétablir : ${next.label}`, next.patches, next.inverse),
   };
 }

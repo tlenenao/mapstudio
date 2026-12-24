@@ -83,10 +83,59 @@ test('undoing a long run of typing stays small enough to be saved', () => {
   expect(history.past.length).toBe(1 + 1000 / 50);
   for (let i = 0; i < 20; i++) {
     const { emitted, history: undone } = undo(history, info(`u${i}`, 300_000 + i));
-    expect(emitted?.patches.length).toBe(50);
+    expect(emitted?.patches.length).toBe(1);
     history = undone;
   }
   expect(history.definition).toEqual(three.definition);
+});
+test('undoing or redoing merged typing sends the text once, however long it is', () => {
+  const write = (text: string) => (draft: Definition) => {
+    const block = blocksOf(draft).at(-1) as BlockOf<'text'>;
+    block.text = [{ kind: 'body', align: 'left', runs: Array.from({ length: 10 }, () => ({ text })) }];
+  };
+  const start = commit(three, info('c1', 0), (draft) => {
+    const { id, mode, alt, placement } = kpi('t');
+    blocksOf(draft).push({ id, mode, alt, placement, type: 'text', role: 'body', text: [] });
+    write('a')(draft);
+  }).history;
+  let typed = start;
+  for (let i = 0; i < 50; i++)
+    typed = commit(typed, info(`k${i}`, 5000 + i, 'text'), write('b'.repeat(4000 + i))).history;
+  expect(typed.past.length).toBe(start.past.length + 1);
+  const undone = undo(typed, info('u', 6000));
+  const redone = redo(undone.history, info('r', 7000));
+  for (const { emitted } of [undone, redone]) {
+    expect([emitted?.patches.length, emitted?.inverse.length]).toEqual([1, 1]);
+    expect(JSON.stringify(emitted).length).toBeLessThan(45_000);
+  }
+  // The history itself keeps every patch.
+  expect(redone.history).toEqual(typed);
+  const service = applyPatches(typed.definition, undone.emitted?.patches ?? []);
+  expect(service).toEqual(start.definition);
+  expect(applyPatches(service, redone.emitted?.patches ?? [])).toEqual(typed.definition);
+});
+test('undoing merged changes of several paths sends them all', () => {
+  const both = (text: string) => (draft: Definition) => {
+    draft.title.text = text;
+    (blocksOf(draft)[0] as BlockOf<'kpi'>).label = text;
+  };
+  const a = commit(three, info('c1', 0, 'both'), both('A')).history;
+  const ab = commit(a, info('c2', 1, 'both'), both('B')).history;
+  const { emitted } = undo(ab, info('c3', 2));
+  expect(emitted?.patches.length).toBe(4);
+  expect(applyPatches(ab.definition, emitted?.patches ?? [])).toEqual(three.definition);
+});
+test('undoing a merged addition and removal at the same place sends both', () => {
+  const added = commit(three, info('c1', 0, 'blocks'), (draft) => {
+    blocksOf(draft).push(kpi('d'));
+  }).history;
+  const removed = commit(added, info('c2', 1, 'blocks'), (draft) => {
+    blocksOf(draft).pop();
+  }).history;
+  expect(removed.past.length).toBe(2);
+  const { emitted } = undo(removed, info('c3', 2));
+  expect(emitted?.patches.map(({ op }) => op)).toEqual(['add', 'remove']);
+  expect(applyPatches(removed.definition, emitted?.patches ?? [])).toEqual(three.definition);
 });
 test('emptying an optional field survives JSON, and so does undoing it', () => {
   const block = (draft: Definition) => blocksOf(draft)[0] as Extract<Block, { type: 'kpi' }>;
@@ -362,6 +411,10 @@ test('the patch schema refuses a value too deep, too large or unreadable, withou
   expect(accepts(1, `/${'a'.repeat(499)}`)).toBe(true);
   expect(accepts(1, `/${'a'.repeat(500)}`)).toBe(false);
   expect(accepts(undefined)).toBe(false);
+  // Keys too: PostgreSQL would refuse to store the patch.
+  expect(accepts({ a: [{ 'b\u0000': 1 }] })).toBe(false);
+  expect(accepts({ '\ud800': 1 })).toBe(false);
+  expect(accepts({ 'é 😀': 1 })).toBe(true);
 });
 test('the largest value that a definition holds fits in a patch', () => {
   const pages = JSON.parse(JSON.stringify(newDefinition('page-1').pages));
@@ -409,6 +462,20 @@ test('an addition in the middle of an array shifts the rest', () => {
   const value = JSON.parse(JSON.stringify(kpi('d')));
   const next = applyPatches(three.definition, [{ op: 'add', path: '/pages/0/blocks/1', value }]);
   expect(blocksOf(next).map(({ id }) => id)).toEqual(['a', 'd', 'b', 'c']);
+});
+test('a path of several megabytes is refused, not read', () => {
+  const path = '/a'.repeat(4_000_000);
+  expect(patchSchema.safeParse({ op: 'remove', path }).success).toBe(false);
+});
+test.each<JsonPatch>([
+  { op: 'replace', path: '/schemaVersion', value: 1 },
+  { op: 'replace', path: '/schemaVersion', value: 0 },
+  { op: 'remove', path: '/schemaVersion' },
+  { op: 'add', path: '/schemaVersion/x', value: 1 },
+])('no patch writes the version of the schema: $op $path $value', (patch) => {
+  expect(() => applyPatches(three.definition, [patch])).toThrow(
+    `definition invalid at ${patch.path}: the schema version is not editable`,
+  );
 });
 test('a refusal names the patch at fault', () => {
   const patches: JsonPatch[] = [

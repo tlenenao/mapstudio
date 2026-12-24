@@ -9,7 +9,8 @@ export const MAX_PATCHES = 500;
 
 const pointerSchema = z
   .string()
-  .max(500)
+  // `abort`: the expression below overflows the stack on a path of several megabytes.
+  .max(500, { abort: true })
   .regex(/^(\/([^~/]|~[01])*)+$/)
   .refine(withinLimits);
 const valueSchema = bounded(z.json());
@@ -82,6 +83,8 @@ function applyOne(root: unknown, patch: JsonPatch): void {
   const keys = decode(patch.path);
   const last = keys.pop();
   if (last === undefined) throw new Error('unknown path');
+  // An older number would make a current definition migrate again.
+  if ((keys[0] ?? last) === 'schemaVersion') throw new Error('the schema version is not editable');
   let parent = root;
   for (const key of keys) {
     const target = holder(parent, key);

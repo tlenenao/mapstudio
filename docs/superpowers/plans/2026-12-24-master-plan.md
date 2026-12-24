@@ -73,7 +73,7 @@ Détail : `2026-12-24-phase-1.md`. **Sortie :** une page A4 réelle créée et e
 | 2.8 | Huit gabarits × densités × habillages × formats | 2.1, 2.6 | templates |
 | 2.9 | Règles de composition et contrôles qualité ; masquage contrôlé entre les blocs d'une page, dont un taux à côté des effectifs de son dénominateur, et taux proches de 100 % (ADR-53) | 2.8 | core/quality |
 | 2.10 | Parcours P1 et trois variantes | 2.4, 2.5, 2.8 | app/create |
-| 2.11 | Données saisies, import CSV et Excel ; d'abord, `data` devient une union étiquetée, avec migration du schéma | phase 1 | app/import |
+| 2.11 | Données saisies, import CSV et Excel ; d'abord, `data` devient une union étiquetée, avec migration du schéma ; traiter une modification plus lourde que la limite du service (2 Mo), qui ne se coupe pas : 4,9 Mo pour un tableau plein de textes longs | phase 1 | app/import |
 | 2.12 | Habillages d'organisation, import de thème Experience Builder | 2.1, S3 | app/themes |
 | 2.13 | Pictogrammes, images nettoyées, formes, QR code ; export d'un seul bloc en SVG | 2.1 | app/blocks |
 
