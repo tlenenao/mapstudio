@@ -278,6 +278,8 @@ test.describe('the settings', () => {
     await expect(page.getByRole('option', { name: 'Entre deux jours' })).toBeFocused();
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');
+    // The list gives the focus back once it is closed.
+    await expect(page.getByRole('button', { name: 'Période' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(field(page, 'Année')).toBeFocused();
     await page.keyboard.type('2024');
