@@ -20,6 +20,7 @@ const viewOf = (state: Partial<SyncState>, part: Partial<SaveView> = {}): SaveVi
   state: {
     status: 'saved',
     savedAt: '2026-01-15T09:42:00Z',
+    revision: 1,
     pending: 0,
     unwritten: 0,
     readOnly: false,
