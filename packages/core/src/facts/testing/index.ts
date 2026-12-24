@@ -106,11 +106,7 @@ export const plainOf = ({ word, values }: Pick<Fact, 'word' | 'values'>): Plain 
   values: Object.fromEntries(
     Object.entries(values).map(([name, value]) => [
       name,
-      value.kind === 'name'
-        ? value.text
-        : value.kind === 'period'
-          ? value.key
-          : plainNumber(value.kind === 'fraction' ? value.one / value.of : value.value),
+      value.kind === 'name' ? value.text : value.kind === 'period' ? value.key : plainNumber(value.value),
     ]),
   ),
 });
@@ -177,13 +173,28 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
   }
   if (known && result.additivity === 'sum' && total) {
     const whole = total;
+    const breakdown = result.grouping.kind === 'dimension' ? result.grouping.name : '';
+    // As a donut: tenths of a percent, one more for the largest remainders, so that they add up to 1,000.
+    const tenths = new Map<string, number>();
+    const exact = result.points.map(({ key, value }) => ({ key, tenths: (1000 * (value ?? 0)) / whole }));
+    for (const { key, tenths: part } of exact) tenths.set(key, Math.floor(part));
+    const left = 1000 - [...tenths.values()].reduce((a, b) => a + b, 0);
+    for (const { key } of exact.toSorted((a, b) => (b.tenths % 1) - (a.tenths % 1)).slice(0, left))
+      tenths.set(key, (tenths.get(key) ?? 0) + 1);
+    const top = (count: number) =>
+      named
+        .toSorted((a, b) => (b.value ?? 0) - (a.value ?? 0))
+        .slice(0, count)
+        .reduce((all, { key }) => all + (tenths.get(key) ?? 0), 0) / 10;
+    const unknown = result.points.find(({ key }) => key === '__none__')?.value ?? 0;
     const [largest = 0, second = 0] = sizes;
     const others = result.points.find(({ key }) => key === '__others__')?.value ?? null;
     const filled = result.points.filter(({ value }) => written(value ?? 0, result) > 0);
-    if (written(largest, result) > written(second, result) && filled.length >= 2)
+    if (written(largest, result) > written(Math.max(second, unknown), result) && filled.length >= 2)
       add('share', null, {
         category: named.find(({ value }) => value === largest)?.label ?? '',
-        share: (100 * largest) / whole,
+        share: top(1),
+        breakdown,
         ...(others !== null && written(others, result) >= written(largest, result)
           ? { shown: sizes.length }
           : {}),
@@ -197,8 +208,8 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
       return Math.max(0, ...sums(0, size));
     });
     const count = best.findIndex((reached) => reached >= whole / 2) + 1;
-    if (count > 0 && sizes.length >= 6 && count * 3 <= sizes.length)
-      add('concentration', null, { categories: count, share: (100 * (best[count - 1] ?? 0)) / whole });
+    if (count > 1 && sizes.length >= 6 && count * 3 <= sizes.length)
+      add('concentration', null, { categories: count, share: top(count), breakdown });
   }
 
   const secret = result.totalMasked || hidden === 1 || result.previousTotal === null;
@@ -221,7 +232,10 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
       const steps = y.slice(1).map((value, i) => value - (y[i] ?? 0));
       const against = steps.filter((step) => step !== 0 && step * slope <= 0);
       const largest = Math.max(...steps.map(Math.abs));
-      if (against.length === 0 || (against.length === 1 && 2 * Math.abs(against[0] ?? 0) < largest))
+      const oneWay =
+        against.length === 0 || (against.length === 1 && 2 * Math.abs(against[0] ?? 0) < largest);
+      const near = (n * (Math.max(...y) - Math.min(...y))) / all < 0.05;
+      if (oneWay && (near || Math.abs(pace) >= 2))
         add('trend', Math.abs(pace) < 2 ? 'stable' : pace > 0 ? 'up' : 'down', {
           pace,
           periods: n,

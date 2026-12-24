@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { describeKpi } from '../charts/describe.ts';
 import { type Fact, type FactKind, type FactValue, factsOf, type Sentence } from '../facts/index.ts';
 import { random, randomInput } from '../facts/testing/index.ts';
 import { richTextSchema } from '../schema/index.ts';
@@ -63,8 +64,10 @@ const record = (key: string, value = number(1240, '', 0)) => ({
 const share = (changes: Fact['values'] = {}) => ({
   category: name('Indigo'),
   share: number(21.25),
+  breakdown: name('Zone'),
   ...changes,
 });
+const CONCENTRATION = { categories: count(2), share: number(55), breakdown: name('Zone') };
 const rank = (place: number, tied = 1) => ({
   rank: count(place),
   of: count(8),
@@ -125,14 +128,7 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     WAIT,
     [`L’attente moyenne est stable ${YEAR}.`, `L’attente moyenne reste stable ${YEAR}.`],
   ],
-  [
-    'stable, no sentence',
-    'change',
-    'stable',
-    change(0),
-    null,
-    [`Réparations~: niveau stable ${YEAR}.`, `Réparations~: stabilité ${YEAR}.`],
-  ],
+  ['stable, no sentence', 'change', 'stable', change(0), null, [`Réparations~: niveau stable ${YEAR}.`]],
   [
     'trend up, plural, months',
     'trend',
@@ -283,8 +279,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     record('2024-04'),
     REPAIRS,
     [
-      'Avec 1_240 en avril 2024, les réparations dépassent chacun des 3~mois précédents.',
-      'Les réparations atteignent 1_240 en avril 2024, au-dessus de chacun des 3~mois précédents.',
+      'Avec 1_240 en avril 2024, les réparations dépassent leur niveau de chacun des 3~mois précédents.',
+      'Les réparations atteignent 1_240 en avril 2024, plus que lors de chacun des 3~mois précédents.',
     ],
   ],
   [
@@ -294,8 +290,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     record('2024-Q2', number(12, 'min')),
     WAIT,
     [
-      'Avec 12,0~min au 2e trim. 2024, l’attente moyenne dépasse chacun des 3~trimestres précédents.',
-      'L’attente moyenne atteint 12,0~min au 2e trim. 2024, au-dessus de chacun des 3~trimestres précédents.',
+      'Avec 12,0~min au 2e trim. 2024, l’attente moyenne dépasse son niveau de chacun des 3~trimestres précédents.',
+      'L’attente moyenne atteint 12,0~min au 2e trim. 2024, plus que lors de chacun des 3~trimestres précédents.',
     ],
   ],
   [
@@ -305,8 +301,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     record('2024'),
     null,
     [
-      'Réparations~: 1_240 en 2024, au-dessus de chacune des 3~années précédentes.',
-      'Réparations~: 1_240 en 2024, plus que chacune des 3~années précédentes.',
+      'Réparations~: 1_240 en 2024, au-dessus du niveau de chacune des 3~années précédentes.',
+      'Réparations~: 1_240 en 2024, plus que lors de chacune des 3~années précédentes.',
     ],
   ],
   [
@@ -316,8 +312,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     share(),
     REPAIRS,
     [
-      'Pour les réparations, la plus grande catégorie est «~Indigo~», avec 21,3_% du total.',
-      'Pour les réparations, «~Indigo~» est la plus grande catégorie, avec 21,3_% du total.',
+      'Pour les réparations, dans la répartition par zone, la plus grande catégorie est «~Indigo~», avec 21,3_% du total.',
+      'Pour les réparations, dans la répartition par zone, «~Indigo~» est la plus grande catégorie, avec 21,3_% du total.',
     ],
   ],
   [
@@ -327,8 +323,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     share(),
     null,
     [
-      'Réparations~: la plus grande catégorie est «~Indigo~», avec 21,3_% du total.',
-      'Réparations~: «~Indigo~» est la plus grande catégorie, avec 21,3_% du total.',
+      'Réparations, répartition par zone~: la plus grande catégorie est «~Indigo~», avec 21,3_% du total.',
+      'Réparations, répartition par zone~: «~Indigo~» est la plus grande catégorie, avec 21,3_% du total.',
     ],
   ],
   [
@@ -338,8 +334,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     share({ shown: count(6) }),
     REPAIRS,
     [
-      'Pour les réparations, parmi les 6~catégories affichées, la plus grande est «~Indigo~», avec 21,3_% du total.',
-      'Pour les réparations, «~Indigo~» est la plus grande des 6~catégories affichées, avec 21,3_% du total.',
+      'Pour les réparations, dans la répartition par zone, parmi les 6~catégories affichées, la plus grande est «~Indigo~», avec 21,3_% du total.',
+      'Pour les réparations, dans la répartition par zone, «~Indigo~» est la plus grande des 6~catégories affichées, avec 21,3_% du total.',
     ],
   ],
   [
@@ -349,8 +345,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     share({ shown: count(6) }),
     null,
     [
-      'Réparations~: parmi les 6~catégories affichées, la plus grande est «~Indigo~», avec 21,3_% du total.',
-      'Réparations~: «~Indigo~» est la plus grande des 6~catégories affichées, avec 21,3_% du total.',
+      'Réparations, répartition par zone~: parmi les 6~catégories affichées, la plus grande est «~Indigo~», avec 21,3_% du total.',
+      'Réparations, répartition par zone~: «~Indigo~» est la plus grande des 6~catégories affichées, avec 21,3_% du total.',
     ],
   ],
   [
@@ -360,8 +356,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     share({ shown: count(1) }),
     REPAIRS,
     [
-      'Pour les réparations, la seule catégorie affichée, «~Indigo~», représente 21,3_% du total.',
-      'Pour les réparations, «~Indigo~», seule catégorie affichée, représente 21,3_% du total.',
+      'Pour les réparations, dans la répartition par zone, la seule catégorie affichée, «~Indigo~», représente 21,3_% du total.',
+      'Pour les réparations, dans la répartition par zone, «~Indigo~», seule catégorie affichée, représente 21,3_% du total.',
     ],
   ],
   [
@@ -371,52 +367,30 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     share({ shown: count(1) }),
     null,
     [
-      'Réparations~: la seule catégorie affichée, «~Indigo~», représente 21,3_% du total.',
-      'Réparations~: «~Indigo~», seule catégorie affichée, représente 21,3_% du total.',
+      'Réparations, répartition par zone~: la seule catégorie affichée, «~Indigo~», représente 21,3_% du total.',
+      'Réparations, répartition par zone~: «~Indigo~», seule catégorie affichée, représente 21,3_% du total.',
     ],
   ],
   [
     'concentration, plural',
     'concentration',
     null,
-    { categories: count(2), share: number(55) },
+    CONCENTRATION,
     REPAIRS,
     [
-      'Pour les réparations, 2~catégories représentent ensemble 55,0_% du total.',
-      'Pour les réparations, 2~catégories réunissent 55,0_% du total.',
+      'Pour les réparations, dans la répartition par zone, 2~catégories représentent ensemble 55,0_% du total.',
+      'Pour les réparations, dans la répartition par zone, 2~catégories réunissent 55,0_% du total.',
     ],
   ],
   [
     'concentration, no sentence',
     'concentration',
     null,
-    { categories: count(2), share: number(55) },
+    CONCENTRATION,
     null,
     [
-      'Réparations~: 2~catégories représentent ensemble 55,0_% du total.',
-      'Réparations~: 2~catégories réunissent 55,0_% du total.',
-    ],
-  ],
-  [
-    'concentration in one, plural',
-    'concentration',
-    null,
-    { categories: count(1), share: number(55) },
-    REPAIRS,
-    [
-      'Pour les réparations, une seule catégorie représente 55,0_% du total.',
-      'Pour les réparations, à elle seule, une catégorie réunit 55,0_% du total.',
-    ],
-  ],
-  [
-    'concentration in one, no sentence',
-    'concentration',
-    null,
-    { categories: count(1), share: number(55) },
-    null,
-    [
-      'Réparations~: une seule catégorie représente 55,0_% du total.',
-      'Réparations~: à elle seule, une catégorie réunit 55,0_% du total.',
+      'Réparations, répartition par zone~: 2~catégories représentent ensemble 55,0_% du total.',
+      'Réparations, répartition par zone~: 2~catégories réunissent 55,0_% du total.',
     ],
   ],
   [
@@ -556,6 +530,49 @@ test('every text can be stored, has no hole left, and the fonts have its charact
     expect(missingGlyphs(text, 'Source Serif 4')).toEqual([]);
   }
 });
+test('sentences say what the data say, in the words of the key figure', () => {
+  let [changes, shares] = [0, 0];
+  for (let seed = 1; seed <= 400; seed++) {
+    const input = randomInput(seed);
+    const { result } = input;
+    for (const fact of factsOf([input], 'reference')) {
+      const written = phraseOf(fact);
+      const plain = plainText(written.text);
+      const at = (value: string) => {
+        const span = written.spans.find((span) => span.value === value);
+        return span ? plain.slice(span.start, span.end) : '';
+      };
+      if (fact.kind === 'change') {
+        changes++;
+        const rises = (result.total ?? 0) > (result.previousTotal ?? 0);
+        const [word, other] = rises ? ['hausse', 'baisse'] : ['baisse', 'hausse'];
+        const kpi = describeKpi('', result);
+        if (plain.includes('stable')) expect(kpi).toContain('Stable par rapport');
+        else {
+          expect(kpi.toLowerCase()).toContain(`${word} de ${at('change')} par rapport`);
+          expect(plain).toContain(`${word} de ${at('change')} par rapport`);
+          expect(plain).not.toContain(other);
+        }
+      }
+      if (fact.kind === 'share') {
+        shares++;
+        const named = result.points.filter(({ key }) => !key.startsWith('__'));
+        const largest = named.reduce((a, b) => ((b.value ?? 0) > (a.value ?? 0) ? b : a));
+        const unknown = result.points.find(({ key }) => key === '__none__')?.value ?? 0;
+        expect(at('category')).toBe(largest.label);
+        expect(largest.value).toBeGreaterThan(unknown);
+        const figure = Number(at('share').replace(',', '.').replace(/\s%$/, ''));
+        expect(Math.abs(figure - (100 * (largest.value ?? 0)) / (result.total ?? 0))).toBeLessThan(0.1);
+      }
+    }
+  }
+  expect(Math.min(changes, shares)).toBeGreaterThan(30);
+});
+test('two breakdowns of one indicator do not contradict each other', () => {
+  const by = (label: string) => read(phraseOf(factOf('share', null, share({ breakdown: name(label) }))));
+  expect(by('Zone')).toContain('répartition par zone');
+  expect(by('Type')).toContain('répartition par type');
+});
 test('a span gives the place of its value', () => {
   const written = phraseOf(factOf('change', 'down', change(-20), WAIT));
   const plain = plainText(written.text);
@@ -576,14 +593,19 @@ test('a number is written as beside a key figure, without a sign', () => {
   expect(amount(-2, 'point')).toContain('baisse de 2~points');
   expect(amount(-1234.5)).toContain('baisse de 1_234,5_%');
 });
+test('a change is rounded before its unit agrees', () => {
+  expect(read(phraseOf(factOf('change', 'up', change(1.96, 'point'))))).toContain('de 2~points ');
+});
+test('a unit is one line of readable text', () => {
+  const unit = phraseOf(
+    factOf('record', 'highest', record('2024', number(12, `m\u0000\n${'x'.repeat(100)}`))),
+  );
+  expect(read(unit)).toContain(`12,0~m ${'x'.repeat(57)}… `);
+});
 test('a comparison that is not known keeps a true wording', () => {
   expect(read(phraseOf(factOf('change', 'up', change(20, '%', 'none'))))).toMatch(
     /de 20_% par rapport à la période de comparaison\.$/,
   );
-});
-test('a part may be a fraction', () => {
-  const values = share({ share: { kind: 'fraction', one: 1, of: 3 } });
-  expect(read(phraseOf(factOf('share', null, values)))).toMatch(/avec 1\/3 du total\.$/);
 });
 test('the name of a category is copied as it is', () => {
   for (const text of ['{share} <b>vélos</b>', 'dit "le grand"', '$& $1', 'x'.repeat(200)]) {
@@ -603,22 +625,54 @@ test('a name with a figure is covered', () => {
     'category',
   );
 });
-test('a subject inside a sentence', () => {
-  const about = (subject: string) =>
-    read(phraseOf(factOf('rank', null, rank(3), { subject, plural: false })));
-  expect(about("L'attente moyenne")).toMatch(/^Pour l'attente moyenne, /);
-  expect(about('À-coups')).toMatch(/^Pour À-coups, /);
-  expect(about('Un délai')).toMatch(/^Pour un délai, /);
-  expect(about('Le SAV')).toMatch(/^Pour le SAV, /);
-  expect(about('SAV')).toMatch(/^Pour SAV, /);
-  // Nothing to read: as if there were none.
-  expect(about(' ')).toMatch(/^Réparations~: /);
+test.each([
+  ["L'attente moyenne", "l'attente moyenne"],
+  ['Un délai', 'un délai'],
+  ['Le SAV', 'le SAV'],
+  ['Des vélos', 'des vélos'],
+  ['SAV', 'SAV'],
+  // Only an article loses its capital: the rest may be a proper noun.
+  ['Paris', 'Paris'],
+  ['Mme Martin', 'Mme Martin'],
+  ['Lestrade', 'Lestrade'],
+  ['À-coups', 'À-coups'],
+])('the subject %j inside a sentence', (subject, expected) => {
+  const written = phraseOf(factOf('rank', null, rank(3), { subject, plural: false }));
+  expect(read(written).startsWith(`Pour ${expected}, `)).toBe(true);
+});
+test('a subject without anything to read counts as none', () => {
+  expect(read(phraseOf(factOf('rank', null, rank(3), { subject: ' ', plural: false })))).toMatch(
+    /^Réparations~: /,
+  );
+});
+test.each([
+  ['Type de réparation', 'type de réparation'],
+  ['État', 'état'],
+  ['SAV', 'SAV'],
+  ['Lot 12', 'lot 12'],
+  ['', 'catégorie'],
+])('the breakdown %j is written %j', (label, expected) => {
+  const written = phraseOf(factOf('share', null, share({ breakdown: name(label) })));
+  expect(read(written)).toContain(`, dans la répartition par ${expected}, `);
+  expect(uncovered(written)).not.toMatch(/\d/);
+});
+test.each([
+  [0.04, 'moins de 0,1_%'],
+  [0.05, '0,1_%'],
+  [99.94, '99,9_%'],
+  [99.96, 'plus de 99,9_%'],
+  [100, '100,0_%'],
+  [100 - 1e-12, '100,0_%'],
+])('a share of %d is written %j', (value, expected) => {
+  const written = phraseOf(factOf('share', null, share({ share: number(value) })));
+  const { start, end } = written.spans.find((span) => span.value === 'share') ?? { start: 0, end: 0 };
+  expect(visible(plainText(written.text).slice(start, end))).toBe(expected);
 });
 
 test('provisional: said once in each item', () => {
   const facts = [
     factOf('change', 'up', change(20), REPAIRS, { provisional: true }),
-    factOf('concentration', null, { categories: count(2), share: number(55) }, null, {
+    factOf('concentration', null, CONCENTRATION, null, {
       id: 'b',
       provisional: true,
     }),
@@ -645,19 +699,31 @@ test('one item for each fact, up to the number asked for', () => {
 const FALLBACK = { subject: 'Réparations', entity: 'Cobalt', period: 'année 2024' };
 test('a title is the best fact, without its full stop', () => {
   const facts = [
-    factOf('concentration', null, { categories: count(2), share: number(55) }, null, { id: 'b' }),
+    factOf('concentration', null, CONCENTRATION, null, { id: 'b' }),
     factOf('change', 'up', change(20)),
   ];
   const title = titleFrom(facts, FALLBACK);
   expect(title.text.map(({ kind }) => kind)).toEqual(['heading']);
   expect(title.facts).toEqual(['b']);
-  expect(read(title)).toMatch(/^Réparations~: 2~catégories .* du total$/);
+  expect(read(title)).toMatch(/^Réparations, répartition par zone~: 2~catégories .* du total$/);
+});
+test('a title takes the other wording rather than none', () => {
+  // One of the two is too long.
+  const facts = ['a', 'b'].map((id) => factOf('trend', 'up', trend('2023-01', '2023-12'), REPAIRS, { id }));
+  const lengths = facts.map((fact) => plainText(phraseOf(fact).text).length - 1);
+  expect(Math.max(...lengths)).toBeGreaterThan(90);
+  expect(Math.min(...lengths)).toBeLessThanOrEqual(90);
+  const titles = facts.map((fact) => titleFrom([fact], FALLBACK));
+  expect(titles.map(({ facts }) => facts)).toEqual([['a'], ['b']]);
+  expect(titles.map(({ text }) => plainText(text).length)).toEqual([
+    Math.min(...lengths),
+    Math.min(...lengths),
+  ]);
 });
 test('a title has at most 90 characters', () => {
-  const values = { categories: count(2), share: number(55) };
   const titleOf = (length: number) => {
     const subject = { name: 'x'.repeat(length), sentence: null };
-    const fact = factOf('concentration', null, values, null, { subject });
+    const fact = factOf('concentration', null, CONCENTRATION, null, { subject });
     return plainText(titleFrom([fact], FALLBACK).text);
   };
   const longest = 90 - (titleOf(10).length - 10);
@@ -672,6 +738,29 @@ test('without a fact, a title says what the page is about', () => {
   });
   expect(read(titleFrom([], { ...FALLBACK, entity: null }))).toBe('Réparations, année 2024');
   expect(titleFrom([], { subject: '', entity: null, period: '' }).text).toEqual([]);
+});
+test('a title that says what the page is about has at most 90 characters, and its whole period', () => {
+  const period = 'du 28 septembre 2024 au 30 septembre 2025';
+  const titleOf = (subject: string, entity: string | null) =>
+    plainText(titleFrom([], { subject, entity, period }).text);
+  const long = 'x'.repeat(300);
+  for (const [subject, entity] of [
+    [long, long],
+    [long, null],
+    ['', long],
+  ] as const) {
+    const title = titleOf(subject, entity);
+    expect(title).toHaveLength(90);
+    expect(title.endsWith(`…, ${period}`)).toBe(true);
+  }
+  // The short one stays whole.
+  expect(titleOf(long, 'Cobalt')).toMatch(/^x+…, Cobalt, du 28/);
+  expect(titleOf('Réparations', long)).toMatch(/^Réparations, x+…, du 28/);
+  expect(titleOf(long, 'Cobalt')).toHaveLength(90);
+});
+test('a title that is only a period begins with a capital, and each part is one line of text', () => {
+  expect(read(titleFrom([], { subject: '\u0000', entity: null, period: 'année 2024' }))).toBe('Année 2024');
+  expect(read(titleFrom([], { ...FALLBACK, subject: 'a\n\u202eb' }))).toBe('a b, Cobalt, année 2024');
 });
 test('a subtitle', () => {
   const context = { entity: 'Cobalt', period: 'année 2024', provisional: false };
