@@ -93,7 +93,7 @@ export function randomInput(seed: number): FactInput {
 }
 
 export type Plain = { word: Fact['word']; values: Record<string, number | string> };
-const plainNumber = (value: number) => Number(value.toPrecision(9));
+const plainNumber = (value: number) => Number(value.toFixed(6)) + 0;
 export const plainOf = ({ word, values }: Pick<Fact, 'word' | 'values'>): Plain => ({
   word,
   values: Object.fromEntries(

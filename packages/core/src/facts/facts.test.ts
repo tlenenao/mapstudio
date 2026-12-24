@@ -229,6 +229,10 @@ test.each<[string, Partial<DataResult>]>([
   expect(kinds).not.toContain('share');
   expect(kinds).not.toContain('concentration');
 });
+test('a sum of decimal numbers may be above the total by a hair', () => {
+  const share = found('share', inputOf({ points: groups(0.1, 0.2, 0.3), total: 0.6 }))?.values.share;
+  expect(share).toMatchObject({ value: expect.closeTo(50, 9) });
+});
 test('two equal categories: none is the largest', () => {
   expect(found('share', inputOf({ points: groups(60, 60, 20), total: 140 }))).toBeUndefined();
 });
@@ -242,7 +246,7 @@ test('a few categories hold half of the total', () => {
 });
 test.each<[string, number[]]>([
   ['there are five', [90, 5, 2, 2, 1]],
-  ['they are more than a third', [30, 25, 20, 15, 5, 5]],
+  ['they are more than a third', [20, 20, 20, 20, 10, 10]],
   ['they are more than three', [15, 15, 12, 8, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]],
 ])('no concentration when %s', (_, values) => {
   expect(found('concentration', inputOf({ points: groups(...values), total: 100 }))).toBeUndefined();
@@ -318,6 +322,8 @@ test('every number is finite, whatever the values', () => {
           }
         }
   expect(facts).toBeGreaterThan(100);
+  // Their sum is not.
+  expect(trendOf([1.1e308, 1.2e308, 1.3e308, 1.4e308])).toBeUndefined();
 });
 
 test('a second, direct method finds the same facts', () => {

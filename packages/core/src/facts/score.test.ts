@@ -95,17 +95,39 @@ test('equal notes: the order of the kinds, then the identifier', () => {
   ]);
   expect(new Set(facts.map(({ score }) => score)).size).toBe(1);
 });
+test('equal notes: a trend comes before a record', () => {
+  const trend = months(Array.from({ length: 13 }, (_, i) => 100 * 1.3 ** i));
+  const facts = factsOf([inputOf({ points: [], trend })], 'reference');
+  expect(kindsOf(facts)).toEqual(['trend', 'record']);
+  expect(facts[0]?.score).toBe(facts[1]?.score);
+});
+test('two blocks with the same trend say it once, whatever their own periods', () => {
+  const trend = months([100, 200, 300]);
+  const block = (from: string) => inputOf({ points: [], trend, period: { from, to: '2020-03-31' } });
+  expect(factsOf([block('2020-01-01'), block('2020-03-01')], 'change')).toHaveLength(1);
+});
 test('two blocks with the same data say it once, and identifiers are unique', () => {
   expect(factsOf([change(125), change(125)], 'change')).toHaveLength(1);
   // Two entities: nothing in a fact tells them apart, so only one is said.
   expect(factsOf([change(125), change(60)], 'change')).toHaveLength(1);
+  // The best of the two, at its place.
+  const between = change(110, { indicator: 'delays@1' });
+  const facts = factsOf([change(101), between, change(125)], 'change');
+  expect(facts.map(({ indicator }) => indicator)).toEqual(['repairs@1', 'delays@1']);
   const periods = [change(125), change(125, { compare: 'previous-period' })];
   expect(factsOf(periods, 'change')).toHaveLength(2);
 });
 
 test('the order of the inputs does not count', () => {
   // The last two have the same identifiers and notes, but not the same values.
-  const inputs = [...Array.from({ length: 12 }, (_, i) => randomInput(i + 1)), change(200), change(300)];
+  const inputs = [
+    ...Array.from({ length: 12 }, (_, i) => {
+      const input = randomInput(i + 1);
+      return { ...input, result: { ...input.result, indicator: `repairs-${i % 4}@1` } };
+    }),
+    change(200),
+    change(300),
+  ];
   const expected = factsOf(inputs, 'overview');
   expect(expected.length).toBeGreaterThan(5);
   const { next } = random(7);
