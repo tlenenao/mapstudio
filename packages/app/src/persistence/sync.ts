@@ -24,6 +24,8 @@ export type SyncState = {
   failure: FailureCode | null;
   /** When the service last stored something. */
   savedAt: string | null;
+  /** The last one that the service stored, on which the `pending` changes rest. 0 until the opening. */
+  revision: number;
   /** Changes that the service is not known to have. */
   pending: number;
   /** Those of them that are written nowhere: closing the page would lose them. */
@@ -232,6 +234,7 @@ export function createSync(
     status,
     failure,
     savedAt,
+    revision: base?.revision ?? 0,
     pending: added - accepted,
     unwritten: unwritten(),
     readOnly,

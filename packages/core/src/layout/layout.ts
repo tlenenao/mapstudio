@@ -8,6 +8,7 @@ import {
   type Rect,
   type SlotId,
   slotIdSchema,
+  type TextRole,
 } from '../schema/index.ts';
 import { type Cells, type Grid, gridOf, rectOf } from './grid.ts';
 import { type Preferred, shapeOfFormat } from './preferred.ts';
@@ -67,6 +68,8 @@ function shelvesOf(items: readonly Item[], cols: number, tight: boolean): Item[]
   return shelves;
 }
 
+const isAbsent = ({ cols, rows }: Cells) => cols === 0 || rows === 0;
+
 // A shelf needs at least one row: the blocks of the shelves beyond the last row get no cells.
 function fillSlot(
   blocks: readonly GridBlock[],
@@ -74,6 +77,7 @@ function fillSlot(
   preferred: (block: Block) => Preferred,
   stacked: boolean,
 ): Map<string, Cells> {
+  if (isAbsent(area)) return new Map();
   const items = blocks.map((block): Item => {
     const fixed = block.placement.span !== null;
     const span: Preferred = block.placement.span ?? preferred(block);
@@ -99,36 +103,45 @@ function fillSlot(
     if (fits(tight) || placed(tight) > placed(shelves)) shelves = tight;
   }
   shelves = shelves.slice(0, area.rows);
-  const widths = shelves.map((shelf) =>
+  const widthsOf = (shelf: readonly Item[]) =>
     share(
       shelf.map((item) => (item.fixed ? { floor: item.cols, grow: 0 } : { floor: 1, grow: item.cols })),
       area.cols,
-    ),
-  );
-  // A single block that stretches frees the whole shelf: the bottoms stay aligned.
-  const mostOf = (shelf: readonly Item[], cols: readonly number[]) =>
-    Math.max(
-      floorOf(shelf),
-      ...shelf.map((item, i) => {
-        if (item.fixed) return 0;
-        if (item.stretches !== false) return area.rows;
-        return Math.max(item.rows, Math.ceil((item.rows * (cols[i] as number)) / item.cols));
-      }),
     );
-  const heights = share(
-    shelves.map((shelf, s) => ({
-      floor: floorOf(shelf),
-      grow: tallest(shelf, false),
-      most: mostOf(shelf, widths[s] as number[]),
-    })),
-    area.rows,
-  );
+  const isHeld = (item: Item) => !item.fixed && item.stretches === false;
+  const canStretch = (item: Item) => !item.fixed && item.stretches !== false;
+  // `mixed`: a block that stretches takes its whole shelf along, the bottoms stay aligned.
+  const heightsOf = (rows: readonly Item[][], mixed: boolean) =>
+    share(
+      rows.map((shelf) => {
+        const floor = floorOf(shelf);
+        const widths = widthsOf(shelf);
+        const held = shelf.flatMap((item, i) =>
+          isHeld(item) ? [Math.ceil(item.rows * Math.max(1, (widths[i] as number) / item.cols))] : [],
+        );
+        const free = shelf.some(canStretch) && (mixed || held.length === 0);
+        return { floor, grow: tallest(shelf, false), most: free ? area.rows : Math.max(floor, ...held) };
+      }),
+      area.rows,
+    );
+  const holeOf = (rows: readonly number[]) => rows.reduce((left, one) => left - one, area.rows);
+  let heights = heightsOf(shelves, false);
+  if (holeOf(heights) > 0 && shelves.flat().some(canStretch)) heights = heightsOf(shelves, true);
+  // Wider, so taller, one by one: from the last shelf, and no more of them than the hole needs.
+  for (let s = shelves.length - 1; s >= 0 && holeOf(heights) > 0; s--) {
+    const shelf = shelves[s] as Item[];
+    if (!shelf.every(isHeld)) continue;
+    const split = shelves.toSpliced(s, 1, ...shelf.map((item) => [item]));
+    if (!fits(split)) continue;
+    const taller = heightsOf(split, false);
+    if (holeOf(taller) < holeOf(heights)) [shelves, heights] = [split, taller];
+  }
   const cells = new Map<string, Cells>();
   let row = area.row;
   shelves.forEach((shelf, s) => {
     const rows = heights[s] as number;
     let col = area.col;
-    (widths[s] as number[]).forEach((cols, i) => {
+    widthsOf(shelf).forEach((cols, i) => {
       const item = shelf[i] as Item;
       cells.set(item.id, { col, row, cols, rows: item.fixed ? Math.min(item.rows, rows) : rows });
       col += cols;
@@ -149,9 +162,13 @@ function joined(a: Cells, b: Cells): Cells | null {
 // The empty slots give their cells to the body, and keep none.
 function reclaimed(slots: Slots, isEmpty: (slot: SlotId) => boolean): Slots {
   const result = { ...slots };
-  const takers: SlotId[] = isEmpty('side') ? ['main'] : ['main', 'side'];
+  const takers = (['main', 'side'] as const).filter(
+    (slot) => !isAbsent(slots[slot]) && (slot === 'main' || !isEmpty(slot)),
+  );
   // `side` first: `main` then has the width of the slots above and below it.
-  for (const giver of (['side', 'hero', 'footer'] as const).filter(isEmpty))
+  for (const giver of (['side', 'hero', 'footer'] as const).filter(
+    (slot) => isEmpty(slot) && !isAbsent(slots[slot]),
+  ))
     for (const taker of takers) {
       const cells = joined(result[taker], result[giver]);
       if (!cells) continue;
@@ -160,6 +177,12 @@ function reclaimed(slots: Slots, isEmpty: (slot: SlotId) => boolean): Slots {
       break;
     }
   return result;
+}
+
+// Where the slots of the page are in this format, without laying the blocks out.
+export function slotsOf(page: Page, template: Template, format: FormatId): Slots {
+  const slots = template.slots(format);
+  return template.reclaims ? reclaimed(slots, (slot) => blocksOfSlot(page, slot).length === 0) : slots;
 }
 
 export type PageLayout = {
@@ -172,13 +195,15 @@ export type PageLayout = {
   // Placed, but their content is taller than their rectangle in the densest layout.
   overflowing: readonly string[];
   unplaced: readonly string[];
-  // More blocks on the page than the template advises for this density. They are placed all the same.
+  // More blocks of content than the template advises for this density. They are placed all the same.
   crowded: boolean;
 };
 // Height in millimetres that the content needs for this width, or 0 when it adapts to any size.
 export type MeasureHeight = (block: Block, width: number, grid: Grid) => number;
 
 const TOLERANCE_MM = 0.05;
+// Every page has them: they do not crowd it.
+const NOT_CONTENT: readonly TextRole[] = ['title', 'subtitle', 'sources'];
 
 function layoutWith(
   page: Page,
@@ -189,8 +214,7 @@ function layoutWith(
 ): PageLayout {
   const grid = gridOf(format, density);
   const shape = shapeOfFormat(format);
-  const own = template.slots(format);
-  const slots = template.reclaims ? reclaimed(own, (slot) => blocksOfSlot(page, slot).length === 0) : own;
+  const slots = slotsOf(page, template, format);
   const rects: Record<string, Rect> = {};
   const unplaced: string[] = [];
   for (const slot of slotIdSchema.options) {
@@ -217,7 +241,8 @@ function layoutWith(
       return !(measure(block, width, grid) <= height + TOLERANCE_MM);
     })
     .map((block) => block.id);
-  const crowded = page.blocks.length > template.maxBlocks[density];
+  const content = page.blocks.filter((block) => block.type !== 'text' || !NOT_CONTENT.includes(block.role));
+  const crowded = content.length > template.maxBlocks[density];
   return { density, grid, slots, rects, overflowing, unplaced, crowded };
 }
 

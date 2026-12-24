@@ -5,7 +5,7 @@ import { type Cells, COLUMNS, gridOf } from './grid.ts';
 import { GRID_SIZES, type PageShape, type Preferred, shapeOfFormat } from './preferred.ts';
 
 export type Slots = Readonly<Record<SlotId, Cells>>;
-// What a template expects in a slot.
+// What a template expects in a slot. Whoever fills it leaves out the wants of a slot that the format does not have.
 export type Want = {
   slot: SlotId;
   block:
@@ -22,6 +22,7 @@ export type Want = {
     | 'sources';
   // For a block of data.
   question: Question | null;
+  // At most. Without `optional`, at least one.
   count: number;
   optional: boolean;
 };
@@ -30,14 +31,14 @@ export type Template = {
   // Shown to people.
   name: string;
   angle: Angle;
-  // They cover the whole grid and never overlap.
+  // They cover the whole grid and never overlap. A slot that the format does not have is 0 × 0.
   slots(format: FormatId): Slots;
   preferred(block: Block, shape: PageShape): Preferred;
   // Here each text takes a row of its own, if there are enough rows.
   stacked: readonly SlotId[];
   // An empty `side`, `hero` or `footer` gives its place to `main` or `side`.
   reclaims: boolean;
-  // Beyond it, `PageLayout.crowded`.
+  // Blocks of content. Beyond it, `PageLayout.crowded`.
   maxBlocks: Readonly<Record<Density, number>>;
   wants: readonly Want[];
 };
