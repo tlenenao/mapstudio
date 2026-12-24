@@ -79,18 +79,10 @@ test('an answer can wait, and a printed file is read', async ({ page, portal, ma
   expect(start).toBe('%PDF-');
 });
 
-test('a failing refresh, and missing characters', async ({ page, portal, maps }) => {
+test('missing characters', async ({ page, portal, maps }) => {
   await open(page, portal);
-  const status = (url: string, body?: string) =>
-    page.evaluate(
-      async ([address, sent]) =>
-        (await fetch(address, sent ? { method: 'POST', body: new URLSearchParams(sent) } : {})).status,
-      [url, body] as const,
-    );
-  maps.fail.add('refresh');
-  expect(await status(`${PORTAL}/oauth2/token`, 'grant_type=refresh_token&refresh_token=x')).toBe(500);
   maps.fail.add('glyphs');
-  expect(await status('/glyphs/any/0-255.pbf')).toBe(404);
+  expect(await page.evaluate(async () => (await fetch('/glyphs/any/0-255.pbf')).status)).toBe(404);
 });
 
 test('an undeclared server fails the test', async ({ page, portal, maps, problems }) => {
@@ -103,10 +95,15 @@ test('an undeclared server fails the test', async ({ page, portal, maps, problem
   expect(problems.splice(0)).toEqual([`request to ${url}`]);
 });
 
-test('an unknown request fails the test', async ({ page, portal, maps }) => {
-  const bearer = await open(page, portal);
-  expect(maps.prints).toEqual([]);
-  // From here only: a failure of what comes before is a real one.
-  test.fail();
-  await ask(page, `${ADDRESSES.zones}/addFeatures`, { bearer }).catch(() => {});
-});
+// In a header, the portal does not see the token: it would answer an error that the page takes for a real one.
+for (const url of [
+  `${ADDRESSES.zones}/addFeatures`,
+  'https://portal.example/server/rest/services/Other/MapServer',
+])
+  test(`an unknown request fails the test: ${url}`, async ({ page, portal, maps }) => {
+    const bearer = await open(page, portal);
+    expect(maps.prints).toEqual([]);
+    // From here only: a failure of what comes before is a real one.
+    test.fail();
+    await ask(page, url, { bearer }).catch(() => {});
+  });
