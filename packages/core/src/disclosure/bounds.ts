@@ -56,6 +56,11 @@ export function pinned(
   }
   // The small ones first: a large one may take all that is left.
   for (const { members, linked } of groups.sort((a, b) => a.members.length - b.members.length)) {
+    // Its table alone is more than what is left. A small one may have its answer already.
+    if (members.length * linked.size > Math.max(budget.left, 1e6)) {
+      unchecked.push(members);
+      continue;
+    }
     const ranks = new Map(members.map((member, rank) => [member, rank]));
     const some = members.map((member) => unknowns[member] as Unknown);
     const own = [...linked].map(({ terms, value }) => ({
