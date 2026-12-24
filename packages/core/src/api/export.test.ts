@@ -59,16 +59,14 @@ test.each([
 test('a page without a drawing has none', () => {
   expect(remotePictureMap(documentOf())).toBeNull();
 });
-test('the warnings of a file are read from its headers, and no other word', () => {
-  const read = (value?: string) =>
-    exportWarningsOf(new Headers(value === undefined ? {} : { 'x-export-warnings': value }));
-  expect(read()).toEqual([]);
-  expect(read('transparency-shift')).toEqual(['transparency-shift']);
-  expect(read('gradient-rasterized,transparency-shift')).toEqual([
+test('the warnings of a file are read from its header, and no other word', () => {
+  expect(exportWarningsOf(null)).toEqual([]);
+  expect(exportWarningsOf('transparency-shift')).toEqual(['transparency-shift']);
+  expect(exportWarningsOf('gradient-rasterized,transparency-shift')).toEqual([
     'gradient-rasterized',
     'transparency-shift',
   ]);
-  expect(read('secret detail, transparency-shift')).toEqual(['transparency-shift']);
+  expect(exportWarningsOf('secret detail, transparency-shift')).toEqual(['transparency-shift']);
 });
 // From outside, and as heavy as it can be: read in one pass.
 test.each([

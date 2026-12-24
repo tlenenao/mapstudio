@@ -1,7 +1,7 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
-import type { ComputedDocument } from '@mapstudio/core';
+import { isMainThread, parentPort, workerData } from 'node:worker_threads';
+import type { ComputedDocument, ExportWarning } from '@mapstudio/core';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFString } from 'pdf-lib';
 import type { Making } from './browsers.ts';
 import { formatOf } from './export-pdf.ts';
@@ -12,9 +12,9 @@ import { blackenPdf } from './printer/black.ts';
 import { type Box, MARKS, pageBoxes } from './printer/boxes.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
 import { countObjects, everything, resultTooLong, verifyPrinterPdf } from './printer/verify.ts';
+import { runThread } from './thread.ts';
 
-export type PrinterWarning = 'gradient-rasterized' | 'transparency-shift';
-export type PrinterResult = { pdf: Uint8Array; warnings: PrinterWarning[] };
+export type PrinterResult = { pdf: Uint8Array; warnings: ExportWarning[] };
 
 const name = PDFName.of;
 // Points. Chromium rounds the size of a sheet.
@@ -51,8 +51,8 @@ function removeLinks(pdf: PDFDocument): void {
 }
 
 // What changes although the conversion succeeds. Our own drawings hold neither: they come from a map.
-function warningsOf(pdf: PDFDocument): PrinterWarning[] {
-  const warnings = new Set<PrinterWarning>();
+function warningsOf(pdf: PDFDocument): ExportWarning[] {
+  const warnings = new Set<ExportWarning>();
   const plain = [undefined, name('Normal'), name('Compatible')];
   for (const dict of everything(pdf)) {
     if (dict instanceof PDFArray) continue;
@@ -70,8 +70,6 @@ function warningsOf(pdf: PDFDocument): PrinterWarning[] {
 
 // Bytes. Outside the heap of the thread too. An A3 sheet covered by a photograph takes 20 MB.
 const MAX_RESULT = 128 * 1024 * 1024;
-// 32 is enough for every real page of the trials, 256 for the longest drawing that is read.
-const MAX_HEAP_MB = 256;
 
 /** What Ghostscript gets, from a sheet as printed. */
 export async function prepare(printed: Uint8Array, document: ComputedDocument) {
@@ -98,30 +96,23 @@ async function inThread<Name extends keyof Tasks>(
   task: Name,
   ...input: Parameters<Tasks[Name]>
 ): Promise<Awaited<ReturnType<Tasks[Name]>>> {
-  signal.throwIfAborted();
-  const { promise, resolve, reject } = Promise.withResolvers<Awaited<ReturnType<Tasks[Name]>>>();
-  const worker = new Worker(new URL(import.meta.url), {
-    workerData: { printer: { task, input } },
-    resourceLimits: { maxOldGenerationSizeMb: MAX_HEAP_MB },
-  });
-  const stopped = () => reject(signal.reason);
-  signal.addEventListener('abort', stopped);
-  worker.once('message', resolve);
-  worker.once('error', (error: NodeJS.ErrnoException) =>
-    reject(
-      error.code === 'ERR_WORKER_OUT_OF_MEMORY'
+  return runThread<Awaited<ReturnType<Tasks[Name]>>>(import.meta.url, { printer: { task, input } }, signal, {
+    label: 'the printer PDF',
+    refuse: (code) =>
+      code === 'ERR_WORKER_OUT_OF_MEMORY'
         ? failure(422, 'The page needs too much memory to convert')
-        : error,
-    ),
-  );
-  // Without effect after a result or an error.
-  worker.once('exit', () => reject(new Error('The thread of the printer PDF stopped')));
-  try {
-    return await promise;
-  } finally {
-    signal.removeEventListener('abort', stopped);
-    await worker.terminate();
-  }
+        : undefined,
+  });
+}
+
+// For the log. Said before the work: Ghostscript would fail later, and a map would be blamed.
+async function checkProfile(profile: string): Promise<void> {
+  const file = await readFile(profile).catch((cause) => {
+    throw new Error('PRINTER_ICC_FILE cannot be read', { cause });
+  });
+  // Its class, then its inks.
+  if (file.toString('latin1', 12, 20) !== 'prtrCMYK')
+    throw new Error('PRINTER_ICC_FILE is not the CMYK profile of a printer');
 }
 
 /**
@@ -135,6 +126,7 @@ export async function toPrinterPdf(
   document: ComputedDocument,
   profile = DEFAULT_PROFILE,
 ): Promise<PrinterResult> {
+  await checkProfile(profile);
   const { before, warnings } = await inThread(signal, 'prepare', printed, document);
   const pdf = await withTempFolder(async (folder) => {
     const [from, to] = [join(folder, 'page.pdf'), join(folder, 'printer.pdf')];

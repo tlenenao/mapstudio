@@ -133,7 +133,10 @@ test('too late: the maps are to blame only if they took more than half of the ti
   );
   // Of two, nobody knows which one.
   pdfIn(1000);
-  const two = documentOf([map, { ...map, id: 'other' }], { files });
+  const second = { ...map, id: 'other', content: { ...map.content, files: { pdf: 'more', svg: null } } };
+  const two = documentOf([map, second as typeof map], {
+    files: [...files, { ...files[0], id: 'more' }] as typeof files,
+  });
   expect(await exported(two, 'pdf')).toMatchObject({ ...refused, block: undefined });
   // The page is not even printed.
   vi.mocked(exportPdf).mockImplementation(expire(0));

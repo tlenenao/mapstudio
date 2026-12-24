@@ -1,6 +1,12 @@
-import { DEFAULT_THEME, type Definition, newDefinition, SCHEMA_VERSION } from '@mapstudio/core';
+import {
+  DEFAULT_THEME,
+  type Definition,
+  type ExportRequest,
+  newDefinition,
+  SCHEMA_VERSION,
+} from '@mapstudio/core';
 import { afterEach, expect, test, vi } from 'vitest';
-import { ApiFailure, createApiClient, createRequest, type FileRequest, mayBeCreated } from './api.ts';
+import { ApiFailure, createApiClient, createRequest, mayBeCreated } from './api.ts';
 import { createFakeService } from './testing/service.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -203,7 +209,7 @@ test('after a failed creation, what may exist all the same', () => {
   expect(refused.map(mayBeCreated)).toEqual([false, false, false, false]);
 });
 
-const toExport: FileRequest = {
+const toExport: ExportRequest = {
   output: 'pdf',
   document: {
     ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },

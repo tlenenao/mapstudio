@@ -27,8 +27,8 @@ const page = {
 } as unknown as Page;
 function makingOf(signal = new AbortController().signal) {
   prints.length = 0;
-  const open = vi.fn(<T>(use: (page: Page) => Promise<T>) => use(page));
-  return { signal, open } satisfies Making;
+  const making: Making = { signal, open: (use) => use(page) };
+  return making;
 }
 const mapOf = (id: string): ComputedBlock =>
   blockOf({ kind: 'map', files: { pdf: id, svg: null }, background: '#dfe7ec' }, { id });
@@ -60,9 +60,10 @@ function convertWhen(fails: (maps: string[]) => Error | null) {
 test('prints both layers with the bleed and the marks, lays the maps, then converts', async () => {
   const sheets = convertWhen(() => null);
   const making = makingOf();
+  const open = vi.spyOn(making, 'open');
   const document = documentWith('one', 'two');
   expect(await exportPrinterPdf(making, document, '/printer.icc')).toBe(made);
-  expect(making.open).toHaveBeenCalledTimes(1);
+  expect(open).toHaveBeenCalledTimes(1);
   expect(prints).toMatchObject([
     { width: '230mm', height: '317mm' },
     { width: '230mm', height: '317mm' },

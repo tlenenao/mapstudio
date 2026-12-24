@@ -19,7 +19,7 @@ export default function Render() {
         failure = { error };
       },
     });
-    const draw = async (computed: ComputedDocument, layer?: Layer) => {
+    const draw = async (computed: ComputedDocument, layer?: Layer, marks = 0) => {
       failure = null;
       const page = computed.pages[0] as ComputedPage;
       // The application stops such an export. Printed, the block would be over both maps, without a word.
@@ -39,7 +39,8 @@ export default function Render() {
           <PageView
             page={page}
             document={computed}
-            edges="trim"
+            edges={marks > 0 ? 'bleed' : 'trim'}
+            marks={marks}
             printing
             layer={layer}
             drawings={drawings}
@@ -59,8 +60,8 @@ export default function Render() {
       }
       return undefined;
     };
-    window.mapstudioRender = (computed, layer) => {
-      window.mapstudioReady = draw(computed, layer);
+    window.mapstudioRender = (computed, layer, marks) => {
+      window.mapstudioReady = draw(computed, layer, marks);
     };
   }, []);
   return <main ref={main} />;

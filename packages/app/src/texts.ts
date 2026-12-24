@@ -364,10 +364,28 @@ export const texts = {
     outputs: {
       pdf: 'PDF, pour imprimer et partager',
       'pdf-accessible': 'PDF accessible, pour les lecteurs d’écran',
+      'pdf-printer': 'PDF pour un imprimeur, en quatre encres',
       png: 'PNG, une image',
       svg: 'SVG, un dessin vectoriel',
     },
     accessible: 'Contrôlé automatiquement. Cela ne remplace pas un essai avec un lecteur d’écran.',
+    printer: {
+      note: 'Avec fond perdu et traits de coupe. Conversion contrôlée par l’application, à faire valider par l’imprimeur.',
+      warnings: {
+        'gradient-rasterized':
+          'Un dégradé d’une carte est devenu une image : ses bords peuvent être moins nets une fois imprimés.',
+        'transparency-shift':
+          'Une carte a une transparence : ses couleurs peuvent un peu changer, et le noir placé dessous peut s’imprimer en plusieurs encres.',
+      },
+      mapRefused:
+        'la carte ne peut pas être mise dans le fichier pour l’imprimeur. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, simplifiez-la : retirez ses dégradés, surtout le long des lignes, puis ses transparences ou des couches.',
+      failures: {
+        'map-refused':
+          'Les cartes de la page, ensemble, sont trop lourdes pour le fichier de l’imprimeur. Retirez leurs dégradés, surtout le long des lignes, ou retirez-en une, puis réessayez.',
+        unavailable:
+          'MapStudio n’a pas pu faire le fichier pour l’imprimeur. Réessayez dans un instant. Si cela recommence, prévenez la personne qui gère MapStudio, ou choisissez « PDF, pour imprimer et partager ».',
+      },
+    },
     start: 'Exporter',
     cancel: 'Annuler l’export',
     close: 'Fermer',

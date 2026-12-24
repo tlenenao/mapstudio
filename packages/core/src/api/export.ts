@@ -13,6 +13,16 @@ export const exportRequestSchema = request(
 );
 export type ExportRequest = z.infer<typeof exportRequestSchema>;
 
+// What changed in the PDF for a printer although it was made. Without a schema: the application reads them.
+export const EXPORT_WARNINGS = ['gradient-rasterized', 'transparency-shift'] as const;
+export type ExportWarning = (typeof EXPORT_WARNINGS)[number];
+export const EXPORT_WARNINGS_HEADER = 'X-Export-Warnings';
+/** From the value of this header. Any other word is left out. */
+export function exportWarningsOf(value: string | null): ExportWarning[] {
+  const words = value?.split(/, */) ?? [];
+  return EXPORT_WARNINGS.filter((warning) => words.includes(warning));
+}
+
 // Of the maps drawn in an accessible PDF. Two exports at once with 4 MB each take 949 of the 1536 MB of the renderer;
 // with 8 MB, 1431: see the `pdf` job.
 export const MAX_DRAWINGS_BYTES = 4 * 1024 * 1024;

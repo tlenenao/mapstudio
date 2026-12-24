@@ -1,6 +1,6 @@
 // Lays printed maps, as vectors, between two prints of a page (ADR-11).
 // Map files come from outside. They are read in a thread of their own, with limits on its time and memory.
-import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
+import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { convert, type Rect } from '@mapstudio/core';
 import {
@@ -17,6 +17,7 @@ import {
   PDFRef,
 } from 'pdf-lib';
 import { failure } from './failure.ts';
+import { runThread } from './thread.ts';
 
 export type MapFrame = {
   // Of the block: names the map in the errors.
@@ -34,8 +35,10 @@ export type OverlayInput = {
   above: Uint8Array | null;
   // In painting order.
   maps: readonly MapFrame[];
-  // Millimetres between the edge of the sheet and that of the trimmed page: the bleed, or 0.
+  // Millimetres between the edge of the sheet and that of the trimmed page: the bleed and the band, or 0.
   offset: number;
+  // Millimetres along the edges of the sheet, for the crop marks: no map goes there.
+  band?: number;
 };
 
 const MM = convert(1, 'mm', 'pt');
@@ -48,8 +51,6 @@ const MAX_FILE = 32 * 1024 * 1024;
 const MAX_UNPACKED = 128 * 1024 * 1024;
 // Operators, for each drawing: the page, and every object it is made of.
 const MAX_DRAWING = 32 * 1024 * 1024;
-// Without effect if Node is started with an option that sets the size of its heap.
-const MAX_HEAP_MB = 256;
 
 const name = PDFName.of;
 const nameSet = (...names: string[]) => new Set<unknown>(names.map(name));
@@ -497,7 +498,7 @@ async function named<T>(
 }
 
 // Without limits on time and heap: exported for the tests only. Everything else calls `overlay`.
-export async function compose({ below, above, maps, offset }: OverlayInput): Promise<Uint8Array> {
+export async function compose({ below, above, maps, offset, band = 0 }: OverlayInput): Promise<Uint8Array> {
   const pdf = await PDFDocument.load(below, { updateMetadata: false });
   const { context } = pdf;
   const page = await named(500, 'Page', below, () => {
@@ -511,6 +512,11 @@ export async function compose({ below, above, maps, offset }: OverlayInput): Pro
   const [left, top] = [page.box.x, page.box.y + page.box.height];
   const layers: Layers = { OCGs: [], OFF: [], Order: [], Locked: [], RBGroups: [], AS: [] };
   const content: string[] = [];
+  if (band > 0) {
+    const [width, height] = [page.box.width, page.box.height].map((side) => side - 2 * band * MM);
+    const inside = [left + band * MM, page.box.y + band * MM, width as number, height as number];
+    content.push('q', `${inside.map(decimal).join(' ')} re W n`);
+  }
 
   // One after the other: only one map is unpacked at a time.
   for (const { id, rect, rotation, background, pdf: bytes } of maps)
@@ -547,6 +553,7 @@ export async function compose({ below, above, maps, offset }: OverlayInput): Pro
       },
       id,
     );
+  if (band > 0) content.push('Q');
   if (above)
     await named(500, 'Page above the maps', above, async () => {
       const { parser, sheet } = await read(above);
@@ -568,33 +575,16 @@ export async function compose({ below, above, maps, offset }: OverlayInput): Pro
 // Refuses a map that cannot be shown as it is, and names its block: "Map 4f: damaged", and `block`. `signal` is the
 // only limit on its time: rejects with its reason, once the thread has ended.
 export async function overlay(input: OverlayInput, signal: AbortSignal): Promise<Uint8Array> {
-  signal.throwIfAborted();
-  const { promise, resolve, reject } = Promise.withResolvers<Uint8Array>();
-  const worker = new Worker(new URL(import.meta.url), {
-    workerData: { overlay: input },
-    resourceLimits: { maxOldGenerationSizeMb: MAX_HEAP_MB },
-  });
-  const stopped = () => reject(signal.reason);
-  signal.addEventListener('abort', stopped);
-  worker.once('message', resolve);
-  worker.once('error', (error: NodeJS.ErrnoException) =>
-    reject(
-      error.code === 'ERR_WORKER_OUT_OF_MEMORY'
+  return runThread(import.meta.url, { overlay: input }, signal, {
+    label: 'the maps',
+    refuse: (code) =>
+      code === 'ERR_WORKER_OUT_OF_MEMORY'
         ? // Nobody knows which one, unless it is alone.
           Object.assign(failure(422, 'The maps need too much memory'), {
             block: input.maps.length === 1 ? input.maps[0]?.id : undefined,
           })
-        : error,
-    ),
-  );
-  // Without effect after a result or an error.
-  worker.once('exit', () => reject(new Error('The thread of the maps stopped')));
-  try {
-    return await promise;
-  } finally {
-    signal.removeEventListener('abort', stopped);
-    await worker.terminate();
-  }
+        : undefined,
+  });
 }
 if (!isMainThread && workerData?.overlay) {
   // pdf-lib says there what it reads of a file that comes from outside, at any length.

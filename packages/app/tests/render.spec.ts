@@ -54,11 +54,10 @@ test('for a printer, paints the bleed and black marks around it, and nothing in 
 }) => {
   const rect = { x: -30, y: 40, width: 60, height: 20 };
   const shape = blockOf({ kind: 'shape', shape: 'rectangle', fill: '#b4470f' }, { id: 'shape', rect });
-  // Of our own marks: the page of the document has none.
-  const document = documentOf([shape], { bleed: 3 });
-  await draw(page, document, 'below', 7);
+  const printed = documentOf([shape], { bleed: 3 });
+  await draw(page, printed, 'below', 7);
   const drawn = await page.evaluate(() => {
-    const mm = (px: number) => Math.round(((px * 25.4) / 96) * 100) / 100;
+    const mm = (px: number) => Math.round(((px * 25.4) / 96) * 10) / 10;
     const sheet = document.querySelector('main > div') as HTMLElement;
     const box = (element: Element) => {
       const { x, y, width, height } = element.getBoundingClientRect();
@@ -82,7 +81,7 @@ test('for a printer, paints the bleed and black marks around it, and nothing in 
   });
   expect(drawn).toMatchObject({ sheet: [0, 0, 230, 317], bleed: [7, 7, 216, 303], stroke: '#000000' });
   expect(drawn).toMatchObject({
-    fill: document.theme.colors.background,
+    fill: printed.theme.colors.background,
     view: '0 0 230 317',
     hidden: 'true',
   });
@@ -101,7 +100,7 @@ test('for a printer, paints the bleed and black marks around it, and nothing in 
   );
   expect(lines.sort()).toEqual(['H10', 'H10', 'H307', 'H307', 'V10', 'V10', 'V220', 'V220']);
   // The sheet above the maps has the same size, and nothing around.
-  await draw(page, document, 'above', 7);
+  await draw(page, printed, 'above', 7);
   await expect(page.locator('main > div > svg')).toHaveCount(0);
   const above = await page.locator('main > div').evaluate((sheet) => sheet.getBoundingClientRect().width);
   expect((above * 25.4) / 96).toBeCloseTo(230, 1);

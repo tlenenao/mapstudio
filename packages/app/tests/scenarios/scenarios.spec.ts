@@ -502,7 +502,7 @@ if (process.env.SERVICE_URL && process.env.PORTAL_URL) {
       const { id } = await api.create(service.find(ID).definition, null);
       let file = new Blob();
       await measure(page, name, budget, async () => {
-        file = await api.exportFile(id, { output: 'pdf', document }, AbortSignal.timeout(120_000));
+        ({ file } = await api.exportFile(id, { output: 'pdf', document }, AbortSignal.timeout(120_000)));
       });
       portal.close();
       // Written in JavaScript, without types.

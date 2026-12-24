@@ -90,6 +90,18 @@ const BlockView = memo(function BlockView({
   );
 });
 
+// Eight lines on the edges of the trimmed page, in the band only: 1 mm away from the bleed and from the edge.
+function cropMarks(width: number, height: number, margin: number, band: number): string {
+  const ends = (size: number) => [
+    [1, band - 1],
+    [size - band + 1, size - 1],
+  ];
+  return [
+    ...[margin, width - margin].flatMap((x) => ends(height).map(([from, to]) => `M${x} ${from}V${to}`)),
+    ...[margin, height - margin].flatMap((y) => ends(width).map(([from, to]) => `M${from} ${y}H${to}`)),
+  ].join('');
+}
+
 // At its real size. `overlay` is laid over the blocks, from the corner of the trimmed page.
 export function PageView({
   page,
@@ -100,6 +112,7 @@ export function PageView({
   typed = null,
   layer,
   drawings,
+  marks = 0,
 }: {
   page: ComputedPage;
   document: ComputedDocument;
@@ -113,22 +126,48 @@ export function PageView({
   layer?: Layer | undefined;
   // The address of the drawing of each map, by block. Without one, only its frame is painted.
   drawings?: ReadonlyMap<string, string>;
+  // In /render, for a printer: millimetres of the band of the crop marks, around the bleed. The bleed is painted here,
+  // under the lowest layer, and the band stays empty.
+  marks?: number;
 }): ReactNode {
   const layers = layer && layersOf(page).layer;
   const { width, height } = FORMATS[page.format];
   const bleed = edges === 'bleed' ? document.bleed : 0;
+  const margin = bleed + marks;
+  const [sheetWidth, sheetHeight] = [width + 2 * margin, height + 2 * margin];
   return (
     <div
       className={styles.page}
       lang={document.language}
       style={{
-        width: px(width + 2 * bleed),
-        height: px(height + 2 * bleed),
+        width: px(sheetWidth),
+        height: px(sheetHeight),
         background: printing ? undefined : document.theme.colors.background,
         color: document.theme.colors.text,
       }}
     >
-      <div className={styles.trim} style={boxOf({ x: bleed, y: bleed, width, height })}>
+      {/* In a drawing, nothing is moved to a whole pixel. */}
+      {marks > 0 && layer !== 'above' && (
+        <svg
+          aria-hidden
+          className={styles.fill}
+          viewBox={`0 0 ${sheetWidth} ${sheetHeight}`}
+          style={boxOf({ x: 0, y: 0, width: sheetWidth, height: sheetHeight })}
+        >
+          <rect
+            {...{ x: marks, y: marks, width: width + 2 * bleed, height: height + 2 * bleed }}
+            fill={document.theme.colors.background}
+          />
+          <path d={cropMarks(sheetWidth, sheetHeight, margin, marks)} stroke="#000000" strokeWidth={0.09} />
+        </svg>
+      )}
+      <div
+        className={styles.trim}
+        style={{
+          ...boxOf({ x: margin, y: margin, width, height }),
+          ...(marks > 0 ? { overflow: 'clip', overflowClipMargin: px(bleed) } : {}),
+        }}
+      >
         {page.blocks
           .filter(({ id }) => layers?.get(id) === layer)
           .map((block) => (
