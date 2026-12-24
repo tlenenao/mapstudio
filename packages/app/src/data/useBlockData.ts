@@ -74,7 +74,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   const { timeZone } = settings;
   // Read at each render, and on return to the tab: midnight may have passed.
   const today = useSyncExternalStore(onVisibility, () =>
-    Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO('Etc/UTC').toPlainDate().toString(),
+    Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO(timeZone).toPlainDate().toString(),
   );
   const asked = pageOf(definition).blocks.flatMap(
     (block): { id: string; request: DataRequest; indicator: Indicator | undefined }[] => {
@@ -91,7 +91,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
       return {
         queryKey: ['fingerprint', indicator],
         queryFn: ({ signal }: { signal: AbortSignal }) => data.fingerprint(indicator, signal),
-        staleTime: FINGERPRINT_MS,
+        staleTime: 0,
       };
     }),
   );
@@ -108,7 +108,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
         timeZone,
       };
       return {
-        queryKey: queryKey(indicator, request, scope, ''),
+        queryKey: queryKey(indicator, request, scope, fingerprint),
         queryFn: ({ signal }: { signal: AbortSignal }) => data.run(indicator, request, scope, signal),
         // The fingerprint is a part of the key: it alone says that a result is out of date.
         staleTime: Number.POSITIVE_INFINITY,
@@ -120,7 +120,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     const entry = (data: BlockData): [string, BlockData, string] => [id, data, request.indicator];
     if (!indicator) return entry({ status: 'error', message: texts.data.unknownIndicator });
     // Without a result, the failure is that of the fingerprint. A known one still serves when its renewal fails.
-    const state = fingerprints[i];
+    const state = results[i] ?? fingerprints[i];
     if (results[i]?.data) return entry({ status: 'ready', result: results[i].data });
     return entry(state?.error ? { status: 'error', message: messageOf(state.error) } : { status: 'loading' });
   });

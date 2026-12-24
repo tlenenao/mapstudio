@@ -1,11 +1,5 @@
-import { type BrowserContext, test } from '@playwright/test';
+import { type BrowserContext, chromium, test } from '@playwright/test';
 
-test.use({
-  launchOptions: {
-    args: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'],
-    ignoreDefaultArgs: ['--disable-back-forward-cache'],
-  },
-});
 const variants: Record<string, (context: BrowserContext) => Promise<unknown>> = {
   plain: async () => {},
   route: (context) => context.route('**', (route) => route.continue()),
@@ -16,30 +10,30 @@ const variants: Record<string, (context: BrowserContext) => Promise<unknown>> = 
       navigator.locks.request('x', () => new Promise(() => {}));
     }),
 };
-for (const [name, prepare] of Object.entries(variants))
-  test(`diag ${name}`, async ({ page, context }) => {
-    await prepare(context);
-    await page.addInitScript(() => {
-      addEventListener('pageshow', ({ persisted }) => Object.assign(window, { persisted }));
+for (const channel of [undefined, 'chromium'])
+  for (const [name, prepare] of Object.entries(variants))
+    test(`diag ${channel} ${name}`, async ({ baseURL }) => {
+      const browser = await chromium.launch({
+        ...(channel ? { channel } : {}),
+        ignoreDefaultArgs: ['--disable-back-forward-cache'],
+      });
+      const context = await browser.newContext();
+      await prepare(context);
+      const page = await context.newPage();
+      const shows: unknown[] = [];
+      page.on('console', (message) => shows.push(message.text()));
+      const session = await context.newCDPSession(page);
+      await session.send('Page.enable');
+      session.on('Page.backForwardCacheNotUsed', ({ notRestoredExplanations }) =>
+        console.log('REASONS', channel, name, JSON.stringify(notRestoredExplanations)),
+      );
+      await page.addInitScript(() => {
+        addEventListener('pageshow', ({ persisted }) => console.log(`show ${persisted}`));
+      });
+      await page.goto(`${baseURL}/tests/pages/schema.html`);
+      await page.goto(`${baseURL}/render`);
+      await page.goBack({ waitUntil: 'commit', timeout: 3000 }).catch(() => shows.push('goBack failed'));
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      console.log('REASONS', channel, name, page.url(), JSON.stringify(shows));
+      await browser.close();
     });
-    await page.goto('/tests/pages/schema.html');
-    await page.waitForTimeout(300);
-    await page.goto('/render');
-    await page.waitForTimeout(300);
-    await page.goBack({ waitUntil: 'commit' }).catch((error) => console.log('REASONS', name, String(error)));
-    await page.waitForTimeout(1000);
-    console.log(
-      'REASONS',
-      name,
-      page.url(),
-      await page.evaluate(() =>
-        JSON.stringify({
-          persisted: (window as unknown as { persisted: boolean }).persisted,
-          entries: performance.getEntriesByType('navigation').map((entry) => {
-            const { type, notRestoredReasons } = entry as unknown as Record<string, unknown>;
-            return { type, notRestoredReasons };
-          }),
-        }),
-      ),
-    );
-  });
