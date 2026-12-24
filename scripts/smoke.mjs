@@ -158,7 +158,16 @@ await check('the service gives the application, with its security policy', async
   assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
   assert.ok(page.headers.get('content-security-policy').includes(new URL(setting('PORTAL_URL')).origin));
   const script = /<script[^>]+src="([^"]+)"/.exec(await page.text())?.[1];
-  assert.match((await fetch(new URL(script, origin))).headers.get('content-type'), /javascript/);
+  // fetch decodes what it receives: the two texts are the same only if the Brotli is good.
+  const [brotli, plain] = await Promise.all(
+    ['br', 'identity'].map((encoding) =>
+      fetch(new URL(script, origin), { headers: { 'accept-encoding': encoding } }),
+    ),
+  );
+  for (const { headers } of [brotli, plain]) assert.match(headers.get('content-type'), /javascript/);
+  assert.equal(brotli.headers.get('content-encoding'), 'br');
+  assert.equal(plain.headers.get('content-encoding'), null);
+  assert.equal(await brotli.text(), await plain.text());
   const config = await fetch(`${origin}/api/config`);
   assert.deepEqual(await config.json(), {
     portalUrl: setting('PORTAL_URL').replace(/\/+$/, ''),

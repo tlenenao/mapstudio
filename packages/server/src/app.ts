@@ -96,15 +96,22 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
   );
 
   // One route for each file of the build, so that any other address is one of the application.
-  app.register(fastifyStatic, { root: config.appDir, wildcard: false });
+  // Sent in Brotli or gzip when the build wrote them (packages/app/compress.ts), but not under their own address.
+  app.register(fastifyStatic, {
+    root: config.appDir,
+    wildcard: false,
+    preCompressed: true,
+    globIgnore: ['**/*.{br,gz}'],
+  });
   const notFound = async () => {
     throw new ApiFailure('not-found');
   };
   app.setNotFoundHandler(async (request, reply) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') return notFound();
     // The page to print belongs to the renderer. Whatever its case: the router of the page may ignore it.
+    // A compressed file is no address of the application either.
     const [path = ''] = request.url.split('?');
-    if (/^\/render(\/|$)/i.test(decodeURI(path))) return notFound();
+    if (/^\/render(\/|$)|\.(br|gz)$/i.test(decodeURI(path))) return notFound();
     return reply.sendFile('index.html');
   });
   return app;

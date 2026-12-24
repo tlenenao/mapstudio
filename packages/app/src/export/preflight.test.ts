@@ -90,3 +90,24 @@ test('a map that has no place is only told as such', () => {
   const unplaced: BlockProblem = { block: 'map', kind: 'unplaced', detail: '' };
   expect(preflight(compositionOf([unplaced], { blocks: [map] }), 'pdf').blocking).toEqual([unplaced]);
 });
+test.each<[string, Block]>([
+  [
+    'table',
+    {
+      ...{ id: 'one', type: 'table', mode, placement, alt: 'Tableau', title: null },
+      ...{ columns: [{ name: 'Nom', kind: 'text' }], rows: [], source: 'Atelier', date: '2026-01-15' },
+    },
+  ],
+  ['pictogram', { id: 'one', type: 'pictogram', mode, placement, alt: 'Roue', icon: 'wheel@1' }],
+  ['image', { id: 'one', type: 'image', mode, placement, alt: 'Photo', asset: 'photo' }],
+])('a %s is only a frame with its name so far: it stops every export', (_type, block) => {
+  const drawn = [computed('one', { kind: 'shape', shape: 'rectangle', fill: '#eeeeee' })];
+  for (const output of OUTPUTS) {
+    expect(preflight(compositionOf([], { blocks: [block], drawn }), output)).toEqual({
+      blocking: [problem('not-drawn')],
+      warnings: [],
+    });
+    const unplaced = problem('unplaced');
+    expect(preflight(compositionOf([unplaced], { blocks: [block] }), output).blocking).toEqual([unplaced]);
+  }
+});
