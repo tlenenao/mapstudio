@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { apiErrorCodeSchema, exportRequestSchema } from '@mapstudio/core';
 import type { Page, Request, Route } from '@playwright/test';
+import { texts } from '../src/texts.ts';
 import { expect, expectAccessible, test } from './fixtures.ts';
 import type { Kit } from './pages/export.tsx';
 
@@ -10,6 +11,7 @@ const button = (page: Page, name: string) => dialog(page).getByRole('button', { 
 const said = (page: Page) => dialog(page).getByRole('status');
 const set = (page: Page, changes: Parameters<Kit['set']>[0]) =>
   page.evaluate((changes) => (window as unknown as { kit: Kit }).kit.set(changes), changes);
+const edit = (page: Page) => page.evaluate(() => (window as unknown as { kit: Kit }).kit.edit());
 const problem = (kind: string, detail = '', block = 'repairs') =>
   ({ block, kind, detail }) as NonNullable<Parameters<Kit['set']>[0]['problems']>[number];
 
@@ -119,6 +121,67 @@ test.describe('a page that is not ready', () => {
     await expect(said(page)).toHaveText(/^Export non lancé/);
     expect(routes).toEqual([]);
   });
+  test('is no longer refused once nothing stops it', async ({ page }) => {
+    await set(page, { problems: [problem('too-long'), problem('loading')] });
+    await button(page, 'Exporter').click();
+    await expect(said(page)).toHaveText(/^Export non lancé/);
+    await set(page, { problems: [problem('too-long'), problem('no-data')] });
+    await expect(said(page)).toHaveText(/^Export non lancé/);
+    await set(page, { problems: [problem('no-data')] });
+    await expect(said(page)).toHaveText('');
+  });
+  test('gives the focus to its title when the problem that had it is gone', async ({ page }) => {
+    const title = dialog(page).getByRole('heading', { name: 'Exporter la page' });
+    const show = (name: string) => button(page, `Sélectionner le bloc ${name}`);
+    const [first, second, note] = [
+      problem('too-long'),
+      problem('too-long', '', 'visits'),
+      problem('no-data', '', 'visits'),
+    ];
+    await set(page, { problems: [first, second] });
+    // The one that stays keeps it, wherever it goes in the list.
+    await show('Visites').focus();
+    await set(page, { problems: [second] });
+    await expect(show('Visites')).toBeFocused();
+    await set(page, { problems: [first, second] });
+    await expect(show('Visites')).toBeFocused();
+    await show('Réparations').focus();
+    await set(page, { problems: [second] });
+    await expect(title).toBeFocused();
+    // The last one goes with its whole list.
+    await show('Visites').focus();
+    await set(page, { problems: [note] });
+    await expect(title).toBeFocused();
+    // Two that are the same: one of them goes.
+    await set(page, { problems: [note, note] });
+    await show('Visites').last().focus();
+    await set(page, { problems: [note] });
+    await expect(title).toBeFocused();
+    // Nothing is taken from the person who works elsewhere.
+    const field = page.getByRole('textbox', { name: 'Titre' });
+    await field.focus();
+    await set(page, { problems: [] });
+    await expect(field).toBeFocused();
+  });
+  test('gives the advice that fits the cause', async ({ page }) => {
+    await set(page, {
+      problems: [
+        problem('missing-source'),
+        problem('chart', 'no-comparison'),
+        problem('error', texts.data.unknownIndicator),
+        problem('error', texts.data.errors.token),
+        problem('too-long', '', 'gone'),
+      ],
+    });
+    await expect(dialog(page).getByRole('listitem')).toHaveText([
+      /^Bloc Réparations : aucune source n’est citée sur la page\. Ajoutez les sources\./,
+      /^Bloc Réparations : il faut une comparaison\. Ajoutez/,
+      /^Bloc Réparations : Cet indicateur n’est plus disponible\. Choisissez-en un autre/,
+      /^Bloc Réparations : Votre session ne permet plus de lire ces données\. Reconnectez-vous/,
+      // Never the identifier of a block, even of one that is not on the page.
+      /^Bloc sans nom : le texte est trop long/,
+    ]);
+  });
   test('tells each problem, its block and what to do, and shows the block', async ({ page }) => {
     const blocking = [
       problem('too-long'),
@@ -179,6 +242,30 @@ test.describe('a page that is not ready', () => {
 });
 
 test.describe('an export on its way', () => {
+  test('gives the last revision saved once the page is settled', async ({ page }) => {
+    const routes = await holding(page);
+    await set(page, { delay: 300 });
+    await button(page, 'Exporter').click();
+    await set(page, { revision: 8 });
+    await expect.poll(() => routes.length).toBe(1);
+    expect(routes[0]?.request().postDataJSON()).toMatchObject({ document: { metadata: { revision: 8 } } });
+  });
+  test('says when the page has changed since it was sent, and only then', async ({ page }) => {
+    const routes = await holding(page);
+    // Before it is settled: this change is in the file.
+    await set(page, { delay: 300 });
+    await button(page, 'Exporter').click();
+    await edit(page);
+    await expect.poll(() => routes.length).toBe(1);
+    await give(routes[0] as Route);
+    await expect(said(page)).toHaveText('Le téléchargement de « Bilan ateliers 2025.pdf » a commencé.');
+    await button(page, 'Exporter').click();
+    await expect.poll(() => routes.length).toBe(2);
+    await expect(said(page)).toHaveText(/à partir de maintenant ne seront pas dans le fichier/);
+    await edit(page);
+    await give(routes[1] as Route);
+    await expect(said(page)).toHaveText(/\.pdf » a commencé\. La page a changé depuis/);
+  });
   test('is sent once, whatever is pressed, and lets the person work', async ({ page }) => {
     const routes = await holding(page);
     await button(page, 'Exporter').press('Enter');
@@ -208,7 +295,7 @@ test.describe('an export on its way', () => {
     await expect(said(page)).toHaveText(/a commencé/);
     await expect(dialog(page).getByText(/Temps écoulé/)).toBeHidden();
     expect(await page.evaluate(() => (window as unknown as { heard: string[] }).heard)).toEqual([
-      'Export en cours…',
+      'Export en cours. Les changements faits à partir de maintenant ne seront pas dans le fichier.',
       'Le téléchargement de « Bilan ateliers 2025.pdf » a commencé.',
     ]);
   });
@@ -245,6 +332,11 @@ test.describe('an export on its way', () => {
     await set(page, { delay: 300 });
     await button(page, 'Exporter').click();
     await button(page, 'Annuler l’export').click();
+    // Well after the page is settled: nothing takes the place of what was said.
+    await page.waitForTimeout(500);
+    await expect(said(page)).toHaveText('Export annulé.');
+    await expect(dialog(page).getByRole('alert')).toBeHidden();
+    expect(routes).toEqual([]);
     await set(page, { delay: 600 });
     await button(page, 'Exporter').click();
     await expect.poll(() => routes.length).toBe(1);
@@ -254,7 +346,7 @@ test.describe('an export on its way', () => {
 test.describe('a failure', () => {
   // What the person has to do, for each code of the service.
   const NEXT: Record<string, RegExp> = {
-    invalid: /Rechargez/,
+    invalid: /Rechargez.*retirez des blocs/,
     unauthenticated: /session a expiré\. Reconnectez-vous/,
     'not-found': /n’existe plus/,
     conflict: /Rechargez/,
@@ -285,7 +377,7 @@ test.describe('a failure', () => {
   test('of the network says so, and the next export clears it', async ({ page }) => {
     await page.route(ROUTE, (route) => route.abort());
     await button(page, 'Exporter').click();
-    await expect(dialog(page).getByRole('alert')).toHaveText(/connexion/);
+    await expect(dialog(page).getByRole('alert')).toHaveText(/Portal.* à temps.* connexion/);
     await page.unroute(ROUTE);
     const routes = await holding(page);
     await button(page, 'Exporter').click();
@@ -324,8 +416,10 @@ test.describe('the dialog', () => {
     await field.focus();
     await page.keyboard.press('Escape');
     await expect(dialog(page)).toBeVisible();
-    await button(page, 'Fermer').click();
+    // Closed by something else than its own buttons.
+    await page.evaluate(() => (window as unknown as { kit: Kit }).kit.close());
     await expect(dialog(page)).toBeHidden();
+    await expect(field).toBeFocused();
   });
   test('offers targets of 24 px or more, and moves nothing', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });

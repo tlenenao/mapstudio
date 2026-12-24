@@ -16,11 +16,13 @@ const chart = (id: string, title: string): Block => ({
   data: { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
 });
+// The same object until the page is edited, as in the store of the editor.
+let definition: Composition['definition'] = {
+  ...newDefinition('page-1'),
+  pages: [{ id: 'page-1', blocks: [chart('repairs', 'Réparations'), chart('visits', 'Visites')] }],
+};
 const compositionOf = (title: string, problems: readonly BlockProblem[]): Composition => ({
-  definition: {
-    ...newDefinition('page-1'),
-    pages: [{ id: 'page-1', blocks: [chart('repairs', 'Réparations'), chart('visits', 'Visites')] }],
-  },
+  definition,
   document: {
     ...{ version: 1, title, language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
     pages: [{ format: 'a4-portrait', blocks: [] }],
@@ -51,12 +53,18 @@ const state = {
 };
 const selected: string[] = [];
 let redraw = () => {};
+let close = () => {};
 const kit = {
   selected,
   set(changes: Partial<typeof state>) {
     Object.assign(state, changes);
     flushSync(redraw);
   },
+  edit() {
+    definition = { ...definition };
+    flushSync(redraw);
+  },
+  close: () => flushSync(close),
 };
 export type Kit = typeof kit;
 Object.assign(window, { kit });
@@ -65,6 +73,7 @@ function Demo() {
   const [, setCount] = useState(0);
   redraw = () => setCount((count) => count + 1);
   const [isOpen, setIsOpen] = useState(false);
+  close = () => setIsOpen(false);
   const [title, setTitle] = useState('');
   return (
     <main>
@@ -80,7 +89,7 @@ function Demo() {
               if (state.fails) throw new Error('no font');
               return compositionOf(state.title, state.settled ?? state.problems);
             }}
-            revision={state.revision}
+            revision={() => state.revision}
             isSaved={state.isSaved}
             send={(request, signal) =>
               api.exportFile('00000000-0000-4000-8000-000000000001', request, signal)

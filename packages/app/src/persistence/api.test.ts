@@ -206,6 +206,12 @@ test('an export waits longer than the service, the other calls do not', async ()
   await setup().api.read(ID);
   expect(limit).toHaveBeenCalledExactlyOnceWith(60_000);
 });
+test('an export stops at its limit', async () => {
+  const { fetch, api } = exporting();
+  vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(AbortSignal.abort());
+  await expect(api.exportFile(ID, toExport, never())).rejects.toMatchObject({ code: 'offline' });
+  expect(fetch.mock.calls.map(([, init]) => init.signal?.aborted)).toEqual([true]);
+});
 test('an export refused for its token is sent once more', async () => {
   const { auth, fetch, api } = exporting(() => new Response(null, { status: 401 }));
   await api.exportFile(ID, toExport, never());

@@ -32,6 +32,8 @@ test('a long title is cut, never in the middle of a character', () => {
   const bytes = (name: string) => new TextEncoder().encode(name).length;
   const name = fileNameOf('📊'.repeat(500), 'svg');
   expect(name).toMatch(/^(📊)+\.svg$/u);
+  // Not a multiple of the length of the character.
+  expect(fileNameOf(`a${'📊'.repeat(500)}`, 'svg')).toMatch(/^a(📊)+\.svg$/u);
   // The limit of most file systems.
   expect(bytes(name)).toBeLessThanOrEqual(255);
   expect(fileNameOf(`${'a'.repeat(59)} b`, 'pdf')).toBe(`${'a'.repeat(59)}.pdf`);
