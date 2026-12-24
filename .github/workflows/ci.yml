@@ -62,7 +62,8 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm exec vite build packages/app
-      - run: node scripts/weights.mjs packages/app/dist
+      # Until the editor shows it. Its join to it removes the option.
+      - run: node scripts/weights.mjs packages/app/dist --pending src/export/ExportDialog.tsx
       - run: pnpm exec playwright test
   hadolint:
     runs-on: ubuntu-latest
