@@ -923,10 +923,12 @@ function pictogramProblems(input: ChartInput): ChartProblem[] {
   const share = shareIn(input);
   if (typeof share === 'string') return [share];
   const { count, of, about } = fractionOf(share.value);
-  // « environ 1 sur 10 » would be more than 2.5 points away.
+  // « environ 1 sur 10 », or 9, would be too far away: 2.5 points.
   if ((count === 0 && share.value > 0) || (about && count === 1 && share.value < 7.5))
     return ['share-too-small'];
-  return count === of && share.value < 100 ? ['share-too-large'] : [];
+  if ((count === of && share.value < 100) || (about && count === 9 && share.value >= 92.5))
+    return ['share-too-large'];
+  return [];
 }
 type Share = Exclude<ReturnType<typeof shareIn>, string>;
 const toldOf = (input: ChartInput) => {

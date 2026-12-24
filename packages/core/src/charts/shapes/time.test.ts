@@ -202,10 +202,13 @@ test('the exact share comes from the values, not from parts rounded to make a hu
   expect(problems('pictograms', share(40, 99_960), first)).toEqual(['share-too-small']);
   expect(problems('pictograms', share(99_960, 40), first)).toEqual(['share-too-large']);
 });
-test('about one out of ten is not said of a share that is far from it', () => {
+test('about one or nine out of ten is not said of a share that is far from it', () => {
   for (const value of [5, 7, 7.4])
     expect(problems('pictograms', rate(value)), `${value}`).toEqual(['share-too-small']);
   expect(said(draw('pictograms', rate(7.5), 90, 40))).toContain('environ 1 sur 10');
+  for (const value of [92.5, 94])
+    expect(problems('pictograms', rate(value)), `${value}`).toEqual(['share-too-large']);
+  expect(said(draw('pictograms', rate(92.4), 90, 40))).toContain('environ 9 sur 10');
 });
 test('a share is not told when another group has no value', () => {
   const result = resultOf({ points: groups(50, null), total: 50 });
