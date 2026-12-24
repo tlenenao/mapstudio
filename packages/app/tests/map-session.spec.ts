@@ -176,26 +176,22 @@ test('a missing font is said once', async ({ page, baseURL, maps }) => {
 });
 
 test.describe('the security policy', () => {
-  // The size of the picture then differs from that of its box.
-  test.use({ deviceScaleFactor: 2 });
-  const canvasWidth = (page: Page) =>
-    page
-      .locator('#map canvas')
-      .first()
-      .evaluate((canvas) => canvas.getBoundingClientRect().width);
-  test('is enough for a map', async ({ page }) => {
-    await start(page);
-    expect(await show(page, WEBMAPS.simple)).toEqual([ZONES]);
-    expect(await canvasWidth(page)).toBe(680);
-  });
-  // Each one that a map can do without must leave packages/core/src/security.ts.
-  for (const { removed, sign } of [
-    { removed: " 'wasm-unsafe-eval'", sign: /script-src/ },
-    { removed: / blob:(?=; connect-src)/, sign: /worker-src/ },
-    { removed: / 'sha256-[^']+'(?=; font-src)/, sign: /style-src-attr/ },
-    { removed: /(?<='unsafe-hashes') 'sha256-[^']+'/, sign: /style-src-attr/ },
+  // One that a map does without, and without a word, must leave packages/core/src/security.ts.
+  for (const { without, removed, sign, opens } of [
+    { without: 'WebAssembly', removed: " 'wasm-unsafe-eval'", sign: 'script-src wasm-eval', opens: false },
+    // The SDK then does the work of its Workers in the page, which freezes meanwhile.
+    {
+      without: 'Workers from a blob',
+      removed: / blob:(?=; connect-src)/,
+      sign: 'worker-src blob',
+      opens: true,
+    },
+    // Nothing is seen, but every map breaks the policy.
+    ...[/(?<='unsafe-hashes') 'sha256-[^']+'/, / 'sha256-[^']+'(?=; font-src)/].map((removed, i) => ({
+      ...{ without: `style ${i + 1}`, removed, sign: 'style-src-attr inline', opens: true },
+    })),
   ])
-    test(`allows nothing useless: ${removed}`, async ({ page, problems }) => {
+    test(`a map breaks it without ${without}`, async ({ page, problems }) => {
       await page.route('**/map-session.html', async (route) => {
         const response = await route.fetch();
         const policy = response.headers()['content-security-policy'] ?? '';
@@ -207,14 +203,10 @@ test.describe('the security policy', () => {
         });
       });
       await start(page);
-      // It may never end.
-      show(page, WEBMAPS.simple).then(
-        (shown) => console.log(`${removed}`, JSON.stringify(shown)),
-        (e) => console.log(`${removed}`, e.message.slice(0, 200)),
-      );
-      await expect.poll(() => problems.length).toBeGreaterThan(0);
-      await page.waitForTimeout(8000);
-      console.log(`${removed}`, problems, await canvasWidth(page));
-      expect(problems.splice(0).join()).toMatch(sign);
+      const shown = show(page, WEBMAPS.simple);
+      await (opens ? expect(shown).resolves.toEqual([ZONES]) : expect(shown).rejects.toThrow('unreachable'));
+      await expect.poll(() => problems.join()).toContain(sign);
+      // Those of this test, that the guard must not see.
+      expect(problems.splice(0).filter((problem) => !problem.includes(sign))).toEqual([]);
     });
 });

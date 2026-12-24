@@ -1,0 +1,52 @@
+import config from '@arcgis/core/config.js';
+import has from '@arcgis/core/core/has.js';
+import identityManager from '@arcgis/core/identity/IdentityManager.js';
+import esriRequest from '@arcgis/core/request.js';
+import { mapError } from './errors.ts';
+import { guard, type Identity, type MapSetup, register, signing } from './guards.ts';
+
+export type { MapSetup } from './guards.ts';
+
+const identity = identityManager as unknown as Identity;
+// One object for the life of the page: the guards hold it.
+const current = {} as MapSetup;
+let installed = false;
+let unsubscribe: (() => void) | undefined;
+
+function install(setup: MapSetup): void {
+  // The SDK does not see by itself that the policy forbids to make code from text: without this, no layer is drawn.
+  has.add('esri-csp-restrictions', true, false, true);
+  guard(identity, setup);
+  const interceptor = signing(identity, setup, esriRequest as never);
+  config.request.interceptors.push(interceptor as never);
+}
+
+/** Once for the page, before any other call. A second call with another person replaces the first. */
+export async function startMaps(setup: MapSetup): Promise<void> {
+  const from = (address: string) => new URL(address, location.href).href;
+  const absolute = { ...setup, assetsUrl: from(setup.assetsUrl), fontsUrl: from(setup.fontsUrl) };
+  delete current.onProblem;
+  Object.assign(current, absolute);
+  if (!installed) install(current);
+  installed = true;
+  const { auth, portalUrl, assetsUrl, fontsUrl } = current;
+  const withoutSlash = (address: string) => address.replace(/\/$/, '');
+  Object.assign(config, {
+    portalUrl,
+    assetsPath: withoutSlash(assetsUrl),
+    fontsUrl: withoutSlash(fontsUrl),
+  });
+  unsubscribe?.();
+  // The maps keep their last image. The SDK asks the token again before its next request.
+  unsubscribe = auth.subscribe(() => {
+    if (auth.getState().status !== 'signed-in') identity.destroyCredentials();
+  });
+  await renewCredentials();
+}
+
+/** The SDK writes the tokens of the layers in a print: to call just before it does. */
+export async function renewCredentials(): Promise<void> {
+  if (!installed) throw new Error('startMaps comes first');
+  const session = await current.auth.freshToken().catch((error: unknown) => Promise.reject(mapError(error)));
+  register(identity, current, session);
+}
