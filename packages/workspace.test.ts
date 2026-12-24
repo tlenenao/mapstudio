@@ -1,0 +1,75 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, globSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expect, test } from 'vitest';
+
+const root = resolve(import.meta.dirname, '..');
+const names = ['app', 'auth', 'core', 'data', 'map', 'render', 'server', 'ui'];
+const read = (file: string) => readFileSync(resolve(root, file), 'utf8');
+const tracked = execFileSync('git', ['ls-files', '-z', 'package.json', 'packages'], {
+  cwd: root,
+  encoding: 'utf8',
+})
+  .split('\0')
+  .filter((file) => file && existsSync(resolve(root, file)));
+
+const allowed: Record<string, string[]> = { arcgis: ['map'], esri: ['data', 'auth'] };
+// Quoted, in a URL or path, or after "npm:". Plain prose does not match.
+const esriScopes = (text: string) =>
+  [...text.matchAll(/(?:["'`/:]|url\(\s*)@(arcgis|esri)\//g)].map((match) => match[1] ?? '');
+const violations = (file: string, text: string) =>
+  esriScopes(text).filter((scope) => !allowed[scope]?.some((name) => file.startsWith(`packages/${name}/`)));
+
+test('every package is named after its folder and exports its source', () => {
+  const files = globSync('packages/*/package.json', { cwd: root }).sort();
+  expect(files).toEqual(names.map((name) => `packages/${name}/package.json`));
+  for (const name of names) {
+    expect(JSON.parse(read(`packages/${name}/package.json`))).toMatchObject({
+      name: `@mapstudio/${name}`,
+      exports: './src/index.ts',
+    });
+  }
+});
+test('versions are exact', () => {
+  for (const file of ['package.json', ...names.map((name) => `packages/${name}/package.json`)]) {
+    const manifest = JSON.parse(read(file));
+    for (const kind of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+      for (const [name, version] of Object.entries(manifest[kind] ?? {})) {
+        expect(version, `${name} in ${file}`).toMatch(/^(\d+\.\d+\.\d+(-[\w.]+)?|workspace:\*)$/);
+      }
+    }
+  }
+});
+
+// The names are assembled so that this file does not match itself.
+const sdk = ['@arcgis', 'core'].join('/');
+const rest = ['@esri', 'arcgis-rest-request'].join('/');
+test.each([
+  `import(\`${sdk}\`)`,
+  `import('${sdk}').Map`,
+  `require("${sdk}")`,
+  `// biome-ignore lint/style/noRestrictedImports: x\nimport '${sdk}';`,
+  `import 'https://cdn.example/npm/${sdk}@5/Map.js'`,
+  `@import url(${sdk}/main.css);`,
+  `{ "dependencies": { "${sdk}": "5.2.13" } }`,
+  `{ "dependencies": { "x": "npm:${sdk}@5.2.13" } }`,
+])('finds the Esri library in %s', (text) => {
+  expect(violations('packages/ui/src/x', text)).toEqual(['arcgis']);
+  expect(violations('package.json', text)).toEqual(['arcgis']);
+  expect(violations('packages/map/src/x', text)).toEqual([]);
+});
+test('accepts prose, and each library in its own packages only', () => {
+  expect(violations('packages/ui/src/x', `// ${sdk} is only used by map`)).toEqual([]);
+  expect(violations('packages/auth/src/x', `import '${rest}'`)).toEqual([]);
+  expect(violations('packages/map/src/x', `import '${rest}'`)).toEqual(['esri']);
+});
+// Covers every file type, and the forms that Biome does not see or that a comment can silence.
+test('no tracked file uses an Esri library outside its packages', () => {
+  expect(tracked.length).toBeGreaterThan(names.length);
+  expect(tracked.filter((file) => violations(file, read(file)).length > 0)).toEqual([]);
+});
+test('core does not load other types with a reference directive', () => {
+  const core = tracked.filter((file) => file.startsWith('packages/core/src/'));
+  expect(core).not.toEqual([]);
+  expect(core.filter((file) => /\/\/\/\s*<reference/.test(read(file)))).toEqual([]);
+});

@@ -2,31 +2,65 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 
 const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function findForbidden(text, terms) {
-  const words = terms.map((t) => escape(fold(t))).join('|');
-  const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'u');
-  return text.split('\n').flatMap((line, i) => (re.test(fold(line)) ? [i + 1] : []));
+// Below this length, a term can appear by chance in the random bytes of a binary file.
+const MIN_BINARY_LENGTH = 5;
+// Bytes 0x80 to 0x9F are left out: they are punctuation in Windows-1252 text.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: detecting them is the purpose
+const CONTROL = /[\0-\x08\x0B\x0E-\x1F\x7F]/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the final letter of a colour code hides a term
+const ANSI = /\x1B\[[0-?]*[ -/]*[@-~]/g;
+
+function matcher(words) {
+  if (words.length === 0) return /(?!)/; // matches nothing
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}])`, 'u');
 }
 
-function scan(buffer, terms) {
+// Content of files and patches can be binary; messages, titles and names cannot.
+export function findForbidden(text, terms, content = false) {
+  const words = terms.map(fold);
+  const all = matcher(words);
+  const long = matcher(words.filter((w) => [...w].length >= MIN_BINARY_LENGTH));
+  return text.split('\n').flatMap((line, i) => {
+    const plain = line.replace(ANSI, '');
+    const re = content && CONTROL.test(plain) ? long : all;
+    return re.test(fold(plain)) || re.test(fold(line)) ? [i + 1] : [];
+  });
+}
+
+function scan(buffer, terms, content) {
   const text = buffer.toString();
-  const lines = findForbidden(text, terms);
+  const lines = findForbidden(text, terms, content);
   if (!text.includes('\uFFFD')) return lines;
-  return [...new Set([...lines, ...findForbidden(buffer.toString('latin1'), terms)])];
+  // Both decodings keep the same line breaks. Other lines are blanked to keep the numbers.
+  const valid = text.split('\n').map((line) => !line.includes('\uFFFD'));
+  const latin1 = buffer
+    .toString('latin1')
+    .split('\n')
+    .map((line, i) => (valid[i] ? '' : line));
+  return [...new Set([...lines, ...findForbidden(latin1.join('\n'), terms, content)])];
 }
 
 function loadTerms() {
   const { FORBIDDEN_TERMS, FORBIDDEN_TERMS_FILE } = process.env;
-  const raw = FORBIDDEN_TERMS ?? (existsSync(FORBIDDEN_TERMS_FILE ?? '') ? readFileSync(FORBIDDEN_TERMS_FILE, 'utf8') : '');
-  return raw.split('\n').map((t) => t.trim()).filter(Boolean);
+  const raw =
+    FORBIDDEN_TERMS ??
+    (existsSync(FORBIDDEN_TERMS_FILE ?? '') ? readFileSync(FORBIDDEN_TERMS_FILE, 'utf8') : '');
+  return raw
+    .split('\n')
+    .map((t) => t.trim())
+    .filter(Boolean);
 }
 
 // Git's own messages may contain a path, hence a term: never show them.
 const git = (...args) =>
   execFileSync('git', args, { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
-const list = (...args) => git(...args, '-z').toString().split('\0').filter(Boolean);
+const list = (...args) =>
+  git(...args, '-z')
+    .toString()
+    .split('\0')
+    .filter(Boolean);
 
 // Checks tracked files, or only the staged ones, as they are in the index.
 function checkFiles(terms, staged) {
@@ -48,7 +82,7 @@ function checkFiles(terms, staged) {
     if (mode === '160000') continue; // submodule: no content in this repository
     try {
       const label = badName ? `file #${i + 1}` : file;
-      failed = report(label, git('cat-file', 'blob', sha), terms) || failed;
+      failed = report(label, git('cat-file', 'blob', sha), terms, true) || failed;
     } catch {
       console.error(`Cannot read file #${i + 1}`);
       failed = true;
@@ -57,13 +91,14 @@ function checkFiles(terms, staged) {
   return failed;
 }
 
-function report(label, buffer, terms) {
-  const lines = scan(buffer, terms);
+function report(label, buffer, terms, content = false) {
+  const lines = scan(buffer, terms, content);
   for (const n of lines) console.error(`Forbidden term: ${label}:${n}`);
   return lines.length > 0;
 }
 
-// Checks the messages and added lines of the commits of a GitHub event, and the pull request text.
+// Checks the messages and added lines of the commits of a GitHub event, and the pull request text
+// and branch name.
 // The event is read from its file because Actions prints step variables in the public log.
 function checkCommits(terms) {
   const path = process.env.GITHUB_EVENT_PATH;
@@ -76,11 +111,15 @@ function checkCommits(terms) {
     range = [head, `^${base}`];
   } catch {} // new branch or rewritten history: scan everything
   let failed = false;
-  for (const sha of git('rev-list', ...range, '--').toString().split('\n').filter(Boolean)) {
+  for (const sha of git('rev-list', ...range, '--')
+    .toString()
+    .split('\n')
+    .filter(Boolean)) {
     const label = sha.slice(0, 10);
     failed = report(`${label} message`, git('show', '-s', '--format=%B', sha), terms) || failed;
-    failed = report(`${label} patch`, addedLines(sha), terms) || failed;
+    failed = report(`${label} patch`, addedLines(sha), terms, true) || failed;
   }
+  failed = report('pull request branch', Buffer.from(pr?.head.ref ?? ''), terms) || failed;
   failed = report('pull request title', Buffer.from(pr?.title ?? ''), terms) || failed;
   return report('pull request body', Buffer.from(pr?.body ?? ''), terms) || failed;
 }

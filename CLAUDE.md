@@ -28,7 +28,7 @@ Monorepo pnpm, dossiers `packages/<nom>`, importés sous `@mapstudio/<nom>`.
 | `server` | API Fastify, file de travaux, passerelle vers le modèle | `@arcgis/*`, `@esri/*` ; jeton dans la passerelle |
 | `render` | PDF, PNG et SVG depuis un document calculé | `@arcgis/*`, `@esri/*` ; recevoir un jeton ou des lignes de données |
 
-- ArcGIS REST JS (`@esri/*`) : `data` et `auth` seulement. Le lint fait échouer toute violation.
+- ArcGIS REST JS (`@esri/*`) : `data` et `auth` seulement. Le lint et `packages/workspace.test.ts` refusent toute violation.
 - La définition JSON est la seule source de vérité ; écran, export et assistant la modifient par patchs.
 - L'éditeur et l'export partagent le même code de rendu.
 - Les données sont lues par le navigateur avec le jeton de la personne. Seule exception : le jeton délégué des travaux longs ([ADR-60](docs/adr/0060-delegated-token-jobs.md)).
@@ -39,10 +39,11 @@ Monorepo pnpm, dossiers `packages/<nom>`, importés sous `@mapstudio/<nom>`.
 
 ```sh
 node scripts/setup-hooks.mjs    # une fois par worktree : hooks et gitleaks
+export PATH="$PWD/.tools/node_modules/.bin:$PATH"  # pnpm figé, installé par la commande du README
 pnpm install --frozen-lockfile
-pnpm lint                       # Biome, frontière de paquets comprise
-pnpm types                      # tsc --noEmit
-pnpm test                       # Vitest ; un seul paquet : pnpm vitest run packages/core
+pnpm lint                       # Biome, avertissements compris
+pnpm types                      # tsc, puis core seul, sans DOM ni Node
+pnpm test                       # Vitest ; un seul dossier : pnpm vitest run packages/<nom>
 node --test scripts/*.test.mjs  # scripts du dépôt
 ```
 

@@ -1,0 +1,17 @@
+{
+  "name": "mapstudio",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "lint": "biome ci --error-on-warnings .",
+    "types": "tsc --noEmit && tsc --noEmit -p packages/core",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}
