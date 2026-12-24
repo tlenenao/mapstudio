@@ -1,3 +1,4 @@
+import { itemIdSchema } from '@mapstudio/core';
 import { DataError } from '../planner/plan.ts';
 import { createPortalRequester, type Json } from '../runtime/request.ts';
 import type { TokenSource } from '../runtime/token.ts';
@@ -11,7 +12,7 @@ export type PortalDeps = {
 export type PortalQuery = {
   /** All of them must be true. Their values are data: they are escaped here. */
   is: Readonly<Partial<Record<'type' | 'owner' | 'group' | 'typekeywords' | 'tags', string>>>;
-  /** What the person wrote, searched as one phrase. Empty: everything, the latest first. */
+  /** What the person wrote: all its words, or their beginnings. Without any word: everything, the latest first. */
   text: string;
   num: number;
 };
@@ -31,21 +32,30 @@ export type PortalClient = {
 };
 
 const MAX_TEXT = 100;
-const ID = /^[0-9a-f]{32}$/;
-export const isId = (value: unknown): value is string => typeof value === 'string' && ID.test(value);
+export const isId = (value: unknown): value is string => itemIdSchema.safeParse(value).success;
 /** A name directly in the folder of the thumbnails: neither a longer path nor parameters. */
 export const isThumbnail = (value: unknown): value is string =>
   typeof value === 'string' && /^thumbnail\/(?!\.{1,2}$)[^/\\?#]+$/.test(value);
 
 /** In quotes, the operators of the search are plain characters, but for these two. */
 const quoted = (value: string) => `"${value.replace(/["\\]/g, '\\$&')}"`;
-/** Well formed: half a character cannot be written in an address. */
-const cleaned = (text: string) =>
-  text
+/** At most `MAX_TEXT` characters. The word that this cuts is dropped, unless it is alone. */
+function wordsOf(text: string): string[] {
+  const clean = text
+    .normalize('NFC')
     .replace(/[\p{Cc}\s]+/gu, ' ')
-    .trim()
-    .slice(0, MAX_TEXT)
-    .toWellFormed();
+    .trim();
+  const words = clean.slice(0, MAX_TEXT).split(' ');
+  if (clean.length > MAX_TEXT && clean[MAX_TEXT] !== ' ' && words.length > 1) words.pop();
+  // Well formed: half a character cannot be written in an address.
+  return words.filter((word) => /[\p{L}\p{N}]/u.test(word)).map((word) => word.toWellFormed());
+}
+/** The portal finds whole words, and with an asterisk their beginnings. In lower case, `OR` is a word. */
+function conditionOf(word: string): string {
+  if (!/^[\p{L}\p{N}]+$/u.test(word)) return quoted(word);
+  const lower = word.toLowerCase();
+  return `(${quoted(lower)} OR ${lower}*)`;
+}
 
 function resultsOf({ results }: Json): Json[] {
   if (!Array.isArray(results)) throw new DataError('unexpected');
@@ -60,13 +70,14 @@ export function createPortalClient({ tokens, trustedUrls, portalUrl }: PortalDep
   };
   return {
     async search({ is, text, num }, signal) {
-      const phrase = cleaned(text);
-      const conditions = Object.entries(is).map(([field, value]) => `${field}:${quoted(value)}`);
-      if (phrase) conditions.push(quoted(phrase));
+      const words = wordsOf(text);
+      const conditions = Object.entries(is)
+        .map(([field, value]) => `${field}:${quoted(value)}`)
+        .concat(words.map(conditionOf));
       const params = {
         q: conditions.join(' AND '),
         num: String(num),
-        ...(phrase ? {} : { sortField: 'modified', sortOrder: 'desc' }),
+        ...(words.length > 0 ? {} : { sortField: 'modified', sortOrder: 'desc' }),
       };
       return resultsOf(await send.json('/search', params, signal));
     },

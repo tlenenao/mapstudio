@@ -92,10 +92,10 @@ async function* partsOf({ body }: Response, limit: number) {
     yield value;
   }
 }
-async function textOf(response: Response): Promise<string> {
+async function textOf(response: Response, limit = MAX_BYTES): Promise<string> {
   const decoder = new TextDecoder();
   let text = '';
-  for await (const part of partsOf(response, MAX_BYTES)) text += decoder.decode(part, { stream: true });
+  for await (const part of partsOf(response, limit)) text += decoder.decode(part, { stream: true });
   return text + decoder.decode();
 }
 function readAnswer(text: string): Json {
@@ -112,10 +112,11 @@ function readAnswer(text: string): Json {
 const readJson = async (response: Response) => readAnswer(await textOf(response));
 /** Only an image of points: a drawing may hold a script. */
 async function readPicture(response: Response): Promise<Blob> {
-  const [type] = /^image\/(?:png|jpeg|gif|webp|bmp)\b/.exec(response.headers.get('content-type') ?? '') ?? [];
+  const [type] =
+    /^image\/(?:png|jpe?g|gif|webp|bmp)\b/i.exec(response.headers.get('content-type') ?? '') ?? [];
   if (!type) {
     // An error, maybe that of the token.
-    await readJson(response);
+    readAnswer(await textOf(response, MAX_PICTURE_BYTES));
     throw new DataError('unexpected');
   }
   const parts = [];

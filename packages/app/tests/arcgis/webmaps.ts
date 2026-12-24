@@ -236,32 +236,73 @@ const describeGroup = (id: string) => ({
   access: 'org',
 });
 
-// Conditions joined by AND, written or not. Anything else of the language of the portal is refused.
-const CONDITION = /\s*(?:AND\s+)?(-?)(?:(\w+):)?(?:"((?:[^"\\]|\\.)*)"|([^\s"():]+))/y;
+type Test = (item: Record<string, string>) => boolean;
+const TOKEN =
+  /\s*(?:([()])|(AND|OR)(?![^\s()])|(-?)(?:(\w+):)?(?:"((?:[^"\\]|\\.)*)"|([\p{L}\p{N}][\p{L}\p{N}_.-]*\*?)(?![^\s()])))/uy;
+const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+/** Whole words side by side; `start`: the last one may go on. */
+function hasWords(title: string, value: string, start: boolean): boolean {
+  const [own, wanted] = [wordsOf(title), wordsOf(value)];
+  const same = (word: string | undefined, i: number, at: number) =>
+    start && i === wanted.length - 1 ? !!own[at + i]?.startsWith(word ?? '') : own[at + i] === word;
+  return wanted.length > 0 && own.some((_, at) => wanted.every((word, i) => same(word, i, at)));
+}
+/**
+ * The documented syntax: words, phrases in quotes, `*` at the end of a word, AND written or not, `-`, parentheses.
+ * OR only alone in parentheses. Anything else is refused.
+ * ASSUMPTION: without a field, the title only. The real one also looks elsewhere, and for `fires` finds `fire`.
+ */
 export function matches(
   query: string,
 ): (found: { type: string; title: string; id: string; group: string }) => boolean {
-  const tests: ((item: Record<string, string>) => boolean)[] = [];
-  let text = query.trim();
-  // Around the whole.
-  while (/^\([^()]*\)$/.test(text)) text = text.slice(1, -1).trim();
-  CONDITION.lastIndex = 0;
-  for (let end = 0; text.slice(end).trim() !== ''; end = CONDITION.lastIndex) {
-    const [, minus, key = 'title', quoted, bare] = CONDITION.exec(text) ?? [];
-    const value = (quoted?.replace(/\\(.)/g, '$1') ?? bare)?.toLowerCase();
-    if (
-      value === undefined ||
-      !['title', 'type', 'id', 'group', 'owner'].includes(key) ||
-      /^or$/i.test(bare ?? '')
-    )
-      throw new UnknownRequest(`Search not understood: ${query}`);
-    const word = value.replace(/\*$/, '');
-    tests.push((item) => {
-      const own = (item[key] ?? '').toLowerCase();
-      return (key === 'title' ? own.includes(word) : own === value) !== (minus === '-');
-    });
+  const fail = () => new UnknownRequest(`Search not understood: ${query}`);
+  const text = query.trim();
+  TOKEN.lastIndex = 0;
+  function read(inside: boolean): Test {
+    const tests: Test[] = [];
+    const joins = new Set<string>();
+    // Written, and waiting for what it joins.
+    let join: string | undefined;
+    const add = (test: Test) => {
+      if (tests.length > 0) joins.add(join ?? 'AND');
+      join = undefined;
+      tests.push(test);
+    };
+    for (;;) {
+      const ended = TOKEN.lastIndex === text.length;
+      const [, bracket, operator, minus, key = 'title', phrase, bare] =
+        (ended ? null : TOKEN.exec(text)) ?? [];
+      if (ended || bracket === ')') {
+        if (ended === inside || join || (inside && tests.length === 0)) throw fail();
+        break;
+      }
+      if (bracket) add(read(true));
+      else if (operator) {
+        if (join || tests.length === 0) throw fail();
+        join = operator;
+      } else {
+        const value = phrase?.replace(/\\(.)/g, '$1') ?? bare;
+        if (
+          value === undefined ||
+          !['title', 'type', 'id', 'group', 'owner'].includes(key) ||
+          /^(?:and|or|not)$/i.test(bare ?? '')
+        )
+          throw fail();
+        add((item) => {
+          const own = item[key] ?? '';
+          const found =
+            key === 'title'
+              ? hasWords(own, value, !!bare?.endsWith('*'))
+              : own.toLowerCase() === value.toLowerCase();
+          return found !== (minus === '-');
+        });
+      }
+    }
+    if (joins.has('OR') && (!inside || joins.size > 1)) throw fail();
+    return (item) => (joins.has('OR') ? tests.some((test) => test(item)) : tests.every((test) => test(item)));
   }
-  return (item) => tests.every((test) => test({ ...item, owner: OWNER }));
+  const test = read(false);
+  return (item) => test({ ...item, owner: OWNER });
 }
 function search(params: Record<string, string>, found: Item[]) {
   for (const [name, value] of Object.entries(params))

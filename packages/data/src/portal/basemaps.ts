@@ -1,3 +1,4 @@
+import { isPlainAddress } from '@mapstudio/core';
 import { DataError } from '../planner/plan.ts';
 import { type Json, objectOf } from '../runtime/request.ts';
 import { createTrust } from '../runtime/token.ts';
@@ -9,8 +10,10 @@ export type GalleryProblem = 'empty' | 'no-group' | DataError['code'];
 export type Gallery = {
   default: PortalItem | null;
   items: PortalItem[];
-  /** Null: none, or not on a trusted server. */
+  /** Null: none, or refused. */
   printUrl: string | null;
+  /** There is an address, but not a plain https one on a trusted server. */
+  printRefused: boolean;
   /** Why `items` is empty. */
   problem: GalleryProblem | null;
 };
@@ -75,11 +78,14 @@ export async function readGallery(
   // The portal documents a title for its default, but not always an identifier.
   const sameTitle = () => items.find(({ title }) => title !== '' && title === own.title) ?? null;
 
-  const printUrl = settings.printUrl ?? objectOf(objectOf(organisation.helperServices).printTask).url;
+  const print = settings.printUrl ?? objectOf(objectOf(organisation.helperServices).printTask).url;
+  const printUrl =
+    typeof print === 'string' && isPlainAddress(print) && createTrust(trustedUrls)(print) ? print : null;
   return {
     default: item ?? (settings.basemap === null ? sameTitle() : null),
     items,
-    printUrl: typeof printUrl === 'string' && createTrust(trustedUrls)(printUrl) ? printUrl : null,
+    printUrl,
+    printRefused: printUrl === null && (print ?? '') !== '',
     problem,
   };
 }
