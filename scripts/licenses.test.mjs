@@ -31,7 +31,7 @@ test('writes the inventory of allowed licences', () => {
   assert.equal(status, 0);
   assert.match(
     stdout,
-    /^a-font 5\.3\.2 OFL-1\.1\ncldr-core 49\.1\.0 Unicode-3\.0\ncompact-icc-profiles bdd8466 CC0-1\.0\nghostscript 10\.08\.1 AGPL-3\.0-only\nhyph-fr 2\.13 MIT\nkind 1\.0\.0, 2\.0\.0 MIT\n/,
+    /^a-font 5\.3\.2 OFL-1\.1\ncldr-core 49\.1\.0 Unicode-3\.0\ncompact-icc-profiles bdd8466 CC0-1\.0\nghostscript 10\.08\.1 AGPL-3\.0-only\nhyph-fr 2\.13 MIT\nicc-profiles-basiccolor-printing2009 1\.2\.0 Zlib\nkind 1\.0\.0, 2\.0\.0 MIT\n/,
   );
 });
 test('takes the version of Ghostscript that the image holds', () => {
