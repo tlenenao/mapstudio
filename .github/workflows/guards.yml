@@ -1,4 +1,4 @@
-name: ci
+name: guards
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
+  group: guards-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   guards:
