@@ -21,8 +21,9 @@ import {
   type SvgNode,
   slotIdSchema,
 } from '@mapstudio/core';
+import { sourcesText } from '../blocks/sources.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
-import { altOf, type BlockData, contentOf } from './content.ts';
+import { altOf, type BlockData, contentOf, shownResult } from './content.ts';
 
 export type { BlockData } from './content.ts';
 export type ComposeInput = {
@@ -31,6 +32,8 @@ export type ComposeInput = {
   // By identifier of block.
   results: ReadonlyMap<string, BlockData>;
   metadata: ComputedDocument['metadata'];
+  // Configured, never that of the browser: for the dates of the sources.
+  timeZone: string;
 };
 export type BlockProblem = {
   block: string;
@@ -66,12 +69,16 @@ export function readingOrder(page: Page): Block[] {
 
 // `layoutPage` is synchronous, the texts are not. It runs until every height it asks for is known: once more
 // per density tried, and the texts of a density that is not tried are never measured.
-async function layOut({ definition, theme }: ComposeInput, measurer: Measurer): Promise<PageLayout> {
+async function layOut(
+  page: Page,
+  { definition, theme }: ComposeInput,
+  measurer: Measurer,
+): Promise<PageLayout> {
   const heights = new Map<string, number>();
   for (;;) {
     const unknown: { key: string; block: Block; width: number; grid: Grid }[] = [];
     const layout = layoutPage(
-      pageOf(definition),
+      page,
       GRID_TEMPLATE,
       definition.parameters.format,
       definition.template.density,
@@ -150,16 +157,25 @@ export async function compose(
   measurer: Measurer,
   previous: Composition | null,
 ): Promise<Composition> {
-  const { definition, theme, results, metadata } = input;
-  const layout = await layOut(input, measurer);
+  const { definition, theme, results, metadata, timeZone } = input;
   // A block of data without an entry has not been asked for yet.
   const dataOf = (block: Block): BlockData | null =>
     isData(block) ? (results.get(block.id) ?? { status: 'loading' }) : null;
-  const placed = readingOrder(pageOf(definition)).filter(({ id }) => Object.hasOwn(layout.rects, id));
-  const sources = placed.flatMap((block): DataResult['source'][] => {
-    const data = dataOf(block);
-    return data?.status === 'ready' ? [data.result.source] : [];
-  });
+  const written = pageOf(definition);
+  const sources = readingOrder(written).flatMap(
+    (block): DataResult['source'][] => shownResult(dataOf(block))?.source ?? [],
+  );
+  // The definition does not hold the text of the automatic sources: it comes with the data.
+  const page: Page = {
+    ...written,
+    blocks: written.blocks.map((block) =>
+      block.type === 'text' && block.role === 'sources' && block.mode === 'auto'
+        ? { ...block, text: sourcesText(sources, timeZone) }
+        : block,
+    ),
+  };
+  const layout = await layOut(page, input, measurer);
+  const placed = readingOrder(page).filter(({ id }) => Object.hasOwn(layout.rects, id));
 
   const before = new Map(previous?.document.pages[0]?.blocks.map((block) => [block.id, block]));
   const computed: { block: Block; shown: ComputedBlock }[] = [];
@@ -178,8 +194,6 @@ export async function compose(
         theme,
         data,
         measurer,
-        previous: old?.content ?? null,
-        sources,
       }),
     };
     computed.push({ block, shown: old && same(old, next) ? old : next });
@@ -203,8 +217,8 @@ export async function compose(
     const missing = missingIn(shown.content, theme);
     if (missing) add('missing-glyph', missing);
     const pictured = shown.content.kind === 'drawing' || shown.content.kind === 'map';
-    // The alternative of a block of data may come from its data.
-    if (pictured && shown.alt === null && (!data || data.status === 'ready')) add('missing-alt');
+    // A block of data describes itself, once they are there.
+    if (pictured && shown.alt === null && !data) add('missing-alt');
     if (!data) continue;
     const label = data.status === 'ready' ? data.result.source.label : '';
     if (!cited.some((text) => text.includes(letters(label)))) add('missing-source', label);

@@ -1,10 +1,27 @@
 .screen {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  /* The settings and the warnings are beside the page: over it, they would hide what they speak of. */
+  grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) 20rem;
   gap: var(--ms-space-2);
   box-sizing: border-box;
   height: 100vh;
   padding: var(--ms-space-3);
+
+  @media (max-width: 45rem) {
+    grid-template: auto auto 60vh auto auto / minmax(0, 1fr);
+    height: auto;
+  }
+}
+.header,
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-2);
+}
+.header {
+  grid-column: 1 / -1;
+  justify-content: space-between;
 }
 .title {
   margin: 0;
@@ -90,22 +107,11 @@
   visibility: hidden;
   contain: strict;
 }
-/* Room for one line each, side by side: the page must not move under the pointer. More lines go over the view. */
-.messages {
-  position: relative;
-  height: 2.5rem;
-  pointer-events: none;
-}
+/* Room for one line: the page must not move under the pointer. */
 .message {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: calc(50% - var(--ms-space-1));
-}
-.message + .message,
-.empty + .message {
-  right: 0;
-  left: auto;
+  grid-row: 4;
+  overflow: auto;
+  height: 2.5rem;
 }
 .empty {
   position: absolute;

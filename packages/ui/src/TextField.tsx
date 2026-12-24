@@ -9,6 +9,7 @@ export function TextField({
   onCommit,
   error,
   description,
+  type = 'text',
 }: {
   label: string;
   value: string;
@@ -16,6 +17,7 @@ export function TextField({
   onCommit?: () => void;
   error?: string | null;
   description?: string;
+  type?: 'text' | 'date';
 }): ReactNode {
   // Whether the person typed since the last commit. Not the value: the parent may change it meanwhile.
   const edited = useRef(false);
@@ -26,6 +28,7 @@ export function TextField({
   };
   return (
     <AriaTextField
+      type={type}
       value={value}
       onChange={(next) => {
         edited.current = true;
