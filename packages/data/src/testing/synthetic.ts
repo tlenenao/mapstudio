@@ -46,10 +46,12 @@ function generate(count: number) {
 }
 const accidents = generate(240);
 
-// Counts are integers; other statistics are doubles, a sum of integers included, as in Esri's
-// documentation of a map service.
 const integer = (name: string) => ({ name, type: 'esriFieldTypeInteger', alias: name });
 const double = (name: string) => ({ name, type: 'esriFieldTypeDouble', alias: name });
+// Observed on an 11.5 map service: counts and sums of integers are big integers, whose values stay JSON
+// numbers; other statistics are doubles. The type may depend on the database, so application code must
+// accept any numeric field type for a statistic.
+const bigInteger = (name: string) => ({ name, type: 'esriFieldTypeBigInteger', alias: name });
 const text = (name: string, length: number) => ({ name, type: 'esriFieldTypeString', alias: name, length });
 const zoneFields = [text('zone_code', 3), text('zone_name', 50)];
 const fields = [
@@ -175,8 +177,8 @@ const replies: Record<string, object> = {
   layer,
   totals: table(
     [
-      integer('accidents'),
-      double('injured_sum'),
+      bigInteger('accidents'),
+      bigInteger('injured_sum'),
       double('response_avg'),
       double('response_lowest'),
       double('response_highest'),
@@ -191,7 +193,7 @@ const replies: Record<string, object> = {
       },
     ],
   ),
-  'by-zone': table([...zoneFields, integer('accidents'), double('injured_sum')], byZone()),
+  'by-zone': table([...zoneFields, bigInteger('accidents'), bigInteger('injured_sum')], byZone()),
   percentiles: table(
     [double('response_p50'), double('response_p90'), double('response_p90_cont')],
     [
@@ -222,7 +224,7 @@ const replies: Record<string, object> = {
     ),
     exceededTransferLimit: false,
   },
-  nothing: table([integer('accidents'), double('injured_sum')], [{ accidents: 0, injured_sum: null }]),
+  nothing: table([bigInteger('accidents'), bigInteger('injured_sum')], [{ accidents: 0, injured_sum: null }]),
   error: { error: { code: 400, message: 'Failed to execute query.', details: [] } },
   print: {
     results: [

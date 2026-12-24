@@ -92,11 +92,21 @@ test('the totals are the expected ones', async () => {
       response_highest: 21.75,
     },
   ]);
-  const { fields } = await json('totals');
-  expect(fields.slice(0, 2).map((field: { type: string }) => field.type)).toEqual([
-    'esriFieldTypeInteger',
-    'esriFieldTypeDouble',
-  ]);
+});
+test('counts and sums of integers are big integers, other statistics are doubles', async () => {
+  const types = async (name: string) =>
+    Object.fromEntries(
+      (await json(name)).fields.map((field: { name: string; type: string }) => [field.name, field.type]),
+    );
+  const totals = { accidents: 'esriFieldTypeBigInteger', injured_sum: 'esriFieldTypeBigInteger' };
+  expect(await types('totals')).toEqual({
+    ...totals,
+    response_avg: 'esriFieldTypeDouble',
+    response_lowest: 'esriFieldTypeDouble',
+    response_highest: 'esriFieldTypeDouble',
+  });
+  expect(await types('by-zone')).toMatchObject(totals);
+  expect(await types('nothing')).toEqual(totals);
 });
 test('a sum over no row is null', async () => {
   expect(await rows('nothing')).toEqual([{ accidents: 0, injured_sum: null }]);
