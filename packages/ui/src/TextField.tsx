@@ -17,23 +17,23 @@ export function TextField({
   error?: string | null;
   description?: string;
 }): ReactNode {
-  // At the focus, then at each commit.
-  const committed = useRef(value);
+  // Whether the person typed since the last commit. Not the value: the parent may change it meanwhile.
+  const edited = useRef(false);
   const commit = () => {
-    if (value === committed.current) return;
-    committed.current = value;
+    if (!edited.current) return;
+    edited.current = false;
     onCommit?.();
   };
   return (
     <AriaTextField
       value={value}
-      onChange={onChange}
+      onChange={(next) => {
+        edited.current = true;
+        onChange(next);
+      }}
       className={`${styles.field}`}
       isInvalid={Boolean(error)}
       validationBehavior="aria"
-      onFocus={() => {
-        committed.current = value;
-      }}
       onBlur={commit}
       onKeyDown={(event) => {
         // While a character is being composed, Enter only accepts it.

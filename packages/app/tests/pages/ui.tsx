@@ -24,9 +24,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Gallery() {
   const [calls, setCalls] = useState<string[]>([]);
   const [title, setTitle] = useState('Rapport annuel');
+  const [tag, setTag] = useState('');
   const [period, setPeriod] = useState<'year' | 'quarter' | 'month'>('year');
   const [isOpen, setIsOpen] = useState(false);
   const call = (name: string) => () => setCalls((all) => [...all, name]);
+  // For the tests: a change that does not come from the field, such as an undo.
+  Object.assign(window, { setTitle });
   return (
     <main style={column}>
       <h1>Galerie</h1>
@@ -53,6 +56,15 @@ function Gallery() {
           onChange={setTitle}
           onCommit={call('commit')}
           error={title ? null : 'Le titre est obligatoire.'}
+        />
+        <TextField
+          label="Étiquette"
+          value={tag}
+          onChange={setTag}
+          onCommit={() => {
+            call(`add-${tag}`)();
+            setTag('');
+          }}
         />
         <Select
           label="Période"

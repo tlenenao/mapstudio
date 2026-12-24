@@ -3,6 +3,12 @@ import type { Page } from '@playwright/test';
 import { expect, expectAccessible, test } from './fixtures.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+// A change of the title that does not come from its field.
+const setTitle = (page: Page, title: string) =>
+  page.evaluate(
+    (value) => (window as unknown as { setTitle: (value: string) => void }).setTitle(value),
+    title,
+  );
 const calls = (page: Page) => page.getByTestId('calls');
 
 test.beforeEach(async ({ page }) => {
@@ -24,7 +30,7 @@ test.describe('every component', () => {
   });
   test('is reached with the Tab key, in order', async ({ page }) => {
     const reached: string[] = [];
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 10; i++) {
       await page.keyboard.press('Tab');
       reached.push(
         await page.evaluate(() => {
@@ -35,12 +41,12 @@ test.describe('every component', () => {
     }
     expect(reached).toEqual([
       ...['Enregistrer', 'Dupliquer', 'Supprimer', '−'],
-      ...['Rapport annuel', 'Année', 'Gras', 'Ouvrir', 'Réessayer'],
+      ...['Rapport annuel', '', 'Année', 'Gras', 'Ouvrir', 'Réessayer'],
     ]);
   });
   test('offers targets of 24 px or more', async ({ page }) => {
-    const targets = [...(await page.getByRole('button').all()), page.getByRole('textbox')];
-    expect(targets.length).toBe(12);
+    const targets = [...(await page.getByRole('button').all()), ...(await page.getByRole('textbox').all())];
+    expect(targets.length).toBe(13);
     for (const target of targets) {
       const box = await target.boundingBox();
       expect(box?.width).toBeGreaterThanOrEqual(24);
@@ -50,7 +56,7 @@ test.describe('every component', () => {
   test('shows the focus with an outline of 2 px', async ({ page }) => {
     for (const target of [
       button(page, 'Enregistrer'),
-      page.getByRole('textbox'),
+      page.getByRole('textbox', { name: 'Titre' }),
       page.getByRole('button', { name: 'Période' }),
     ]) {
       await expect(target).toHaveCSS('outline-style', 'none');
@@ -90,7 +96,7 @@ test.describe('TextField', () => {
     const field = page.getByRole('textbox', { name: 'Titre' });
     await expect(field).toHaveAccessibleDescription('Affiché en haut de la page.');
     // The live region must exist before the error, or nothing is announced.
-    const live = page.locator('[aria-live=polite]');
+    const live = page.locator('[aria-live=polite]').first();
     await expect(live).toHaveText('');
     await field.fill('');
     await expect(field).toHaveAccessibleDescription(/Le titre est obligatoire\./);
@@ -98,7 +104,7 @@ test.describe('TextField', () => {
     await expect(live).toHaveText('Le titre est obligatoire.');
     await expectAccessible(page);
   });
-  test('commits a changed value, with Enter or when it loses the focus', async ({ page }) => {
+  test('commits what was typed, with Enter or when it loses the focus', async ({ page }) => {
     const field = page.getByRole('textbox', { name: 'Titre' });
     await field.fill('Bilan');
     await expect(calls(page)).toHaveText('');
@@ -114,6 +120,38 @@ test.describe('TextField', () => {
     await field.fill('Synthèse');
     await field.press('Tab');
     await expect(calls(page)).toHaveText('commit commit');
+  });
+  test('commits a value typed again after an undo', async ({ page }) => {
+    const field = page.getByRole('textbox', { name: 'Titre' });
+    await field.fill('Bilan');
+    await field.press('Enter');
+    await setTitle(page, 'Rapport annuel');
+    await expect(field).toHaveValue('Rapport annuel');
+    await field.fill('Bilan');
+    await field.press('Enter');
+    await expect(calls(page)).toHaveText('commit commit');
+  });
+  test('commits the same value twice when the parent empties the field', async ({ page }) => {
+    const field = page.getByRole('textbox', { name: 'Étiquette' });
+    for (const expected of ['add-Amber', 'add-Amber add-Amber']) {
+      await field.fill('Amber');
+      await field.press('Enter');
+      await expect(field).toHaveValue('');
+      await expect(calls(page)).toHaveText(expected);
+    }
+    await field.press('Tab');
+    await expect(field).not.toBeFocused();
+    await expect(calls(page)).toHaveText('add-Amber add-Amber');
+  });
+  test('commits nothing when only the parent changed the value', async ({ page }) => {
+    const field = page.getByRole('textbox', { name: 'Titre' });
+    await field.focus();
+    await setTitle(page, 'Bilan');
+    await expect(field).toHaveValue('Bilan');
+    await field.press('Enter');
+    await field.press('Tab');
+    await expect(field).not.toBeFocused();
+    await expect(calls(page)).toHaveText('');
   });
 });
 
