@@ -71,6 +71,7 @@ COPY --from=dependencies /app /app
 WORKDIR /app/packages/render
 COPY packages/core/src ../core/src
 COPY packages/render/src src
+COPY packages/render/assets assets
 # For its page /render.
 COPY --from=app /app/packages/app/dist ../app/dist
 COPY --from=licenses /licenses.txt /usr/share/doc/mapstudio/licenses.txt

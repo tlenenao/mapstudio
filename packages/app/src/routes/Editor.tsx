@@ -4,7 +4,7 @@ import { useLocation, useParams } from 'wouter';
 import { useStore } from 'zustand';
 import { mayWork } from '../blocks/SidePanel.tsx';
 import type { DataSession } from '../data/open.ts';
-import { retryFailed, useBlockData } from '../data/useBlockData.ts';
+import { retryFailed, useBlockData, useVersions } from '../data/useBlockData.ts';
 import { Account } from '../editor/Account.tsx';
 import { EditorScreen } from '../editor/EditorScreen.tsx';
 import styles from '../editor/editor.module.css';
@@ -50,6 +50,7 @@ const Page = memo(function Page({
   const definition = useStore(store, ({ history }) => history.definition);
   // As it is: another Map composes the page again.
   const results = useBlockData(data, definition);
+  const versions = useVersions(data, definition);
   const [onComposed] = useState(() => (composition: Composition) => {
     // The page of an older definition, or without the lines of its data yet: what is saved is better.
     const isPartial = composition.problems.some((problem) => problem.kind === 'loading' || mayWork(problem));
@@ -60,6 +61,7 @@ const Page = memo(function Page({
     <EditorScreen
       store={store}
       settings={data.settings}
+      versions={versions}
       results={results}
       onRetry={() => void retryFailed(data)}
       metadata={metadata}

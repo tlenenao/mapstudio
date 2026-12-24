@@ -24,7 +24,7 @@ import { preflight } from './preflight.ts';
 const say = texts.export;
 // Typed here: a new code without its text does not compile.
 const FAILURES: Record<FailureCode, string> = say.failures;
-const OUTPUTS = (['pdf', 'png', 'svg'] satisfies FileOutput[]).map((value) => ({
+const OUTPUTS = (['pdf', 'pdf-accessible', 'png', 'svg'] satisfies FileOutput[]).map((value) => ({
   value,
   label: say.outputs[value],
 }));
@@ -56,6 +56,10 @@ function adviceOf({ kind, detail }: BlockProblem): string {
       return say.problems.missingSource(detail);
     case 'missing-map':
       return say.problems.missingMap;
+    case 'heavy-map':
+      return say.problems.heavyMap;
+    case 'remote-picture':
+      return say.problems.remotePicture;
     case 'map-overlap':
       return say.problems.mapOverlap;
     case 'not-drawn':
@@ -64,6 +68,18 @@ function adviceOf({ kind, detail }: BlockProblem): string {
       return say.problems.noData;
     case 'missing-alt':
       return say.problems.missingAlt;
+    case 'nothing-to-read':
+      return say.problems.nothingToRead;
+    case 'no-title':
+      return say.problems.noTitle;
+    case 'empty-drawing':
+      return say.problems.emptyDrawing;
+    case 'off-sheet':
+      return detail === 'text' ? say.problems.textOffSheet : say.problems.offSheet;
+    case 'title-order':
+      return say.problems.titleOrder;
+    case 'blank-title':
+      return say.problems.blankTitle;
   }
 }
 
@@ -113,14 +129,17 @@ function Problems({
       <h3 id={id}>{title}</h3>
       <ul className={styles.problems} aria-labelledby={id}>
         {problems.map((problem, i) => {
-          const name = nameIn(definition, problem.block);
+          // Empty: a problem of the page.
+          const name = problem.block && nameIn(definition, problem.block);
           const same = keys.slice(0, i).filter((key) => key === keys[i]).length;
           return (
             <li key={`${keys[i]} ${same}`} ref={keepFocus}>
-              <span>{texts.editor.problem(name, adviceOf(problem))}</span>
-              <Button aria-label={say.selectOne(name)} onPress={() => onSelect(problem.block)}>
-                {say.select}
-              </Button>
+              <span>{name ? texts.editor.problem(name, adviceOf(problem)) : adviceOf(problem)}</span>
+              {name && (
+                <Button aria-label={say.selectOne(name)} onPress={() => onSelect(problem.block)}>
+                  {say.select}
+                </Button>
+              )}
             </li>
           );
         })}
@@ -295,6 +314,7 @@ export default function ExportDialog({
         {say.title}
       </h2>
       <Select label={say.output} value={output} options={OUTPUTS} onChange={setOutput} />
+      {output === 'pdf-accessible' && <p>{say.accessible}</p>}
       <Problems definition={definition} onSelect={select} title={say.blocking} problems={blocking} />
       <Problems definition={definition} onSelect={select} title={say.warnings} problems={warnings} />
       {waits && <p>{say.unsaved}</p>}
