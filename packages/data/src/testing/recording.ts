@@ -11,8 +11,13 @@
  * address, not when that address is itself percent-encoded; replay then finds no recording.
  *
  * Not searched for tokens and hosts: base64 text, and compressed streams inside a binary response,
- * such as those of a PDF. An unknown host is only found in an address that starts with http(s), ws(s)
- * or `//`: not in ftp://, file:// nor a Windows share.
+ * such as those of a PDF. An unknown host is only found in an address that starts with http(s)://,
+ * ws(s):// or `//`: not in ftp://, file:// nor a Windows share.
+ *
+ * `//` is ambiguous without a scheme. Legitimate text that is refused all the same: a comment stuck to a
+ * dotted word or to a path (`//see.this`, `//width/height`), an XPath (`//node/child`), and base64 text
+ * that starts with `//`, letters and `/`. Addresses that still pass: a single name without path nor port
+ * (`//machine`), and the odd spellings that browsers repair (`///host/x`, `https:/host/x`).
  */
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -39,16 +44,19 @@ const MASK = '***';
 const NAMES = 'token|access_?token|refresh_?token|esri_token|api_?key|x-api-key|client_secret|password';
 const SECRET_NAME = new RegExp(`^(?:${NAMES})$`, 'i');
 // In a response, `code` is ordinary data, such as the number of an ArcGIS error.
-const isCode = ({ name }: Param) => /^code$/i.test(name);
-const isSecretParam = (param: Param) => SECRET_NAME.test(param.name) || isCode(param);
+const isCode = ({ name }: Pick<Param, 'name'>) => /^code$/i.test(name);
+export const isSecretParam = (param: Pick<Param, 'name'>) => SECRET_NAME.test(param.name) || isCode(param);
 const SECRET_HEADERS = ['authorization', 'x-esri-authorization', 'x-api-key'];
 const SECRET_PARAM = new RegExp(`\\b((?:${NAMES})=)[^&#\\s"'<>\\\\]+`, 'gi');
-const ADDRESS_HOSTS = [
-  /(?:https?|wss?):\/\/(?:[^/\s"'<>\\?#@]*@)?([^/\s"'<>\\?#:@]+)/gi,
+const ADDRESS_HOSTS: [rule: string, pattern: RegExp][] = [
+  ['http or ws', /(?:https?|wss?):\/\/(?:[^/\s"'<>\\?#@]*@)?([^/\s"'<>\\?#:@]+)/gi],
   // Without a scheme, `//` also starts comments and appears inside paths and base64 text. It only counts
   // at the start of a word (`\n` can come before it in JSON), and before what looks like a host: a dotted
   // name, an IP address, or a name followed by a path or a port.
-  /(?:(?<![\p{L}\p{N}_:/.+%-])|(?<=\\[nrt]))\/\/(?:[^/\s"'<>\\?#@]*@)?((?:[\p{L}\p{N}_-]+\.)+\p{L}[\p{L}\p{N}-]+|\d+(?:\.\d+){3}|\[[\da-f:.]+\]|\p{L}[\p{L}\p{N}_-]*(?=\/|:\d))/giu,
+  [
+    '// without a scheme',
+    /(?:(?<![\p{L}\p{N}_:/.+%-])|(?<=\\[nrt]))\/\/(?:[^/\s"'<>\\?#@]*@)?((?:[\p{L}\p{N}_-]+\.)+\p{L}[\p{L}\p{N}-]+|\d+(?:\.\d+){3}|\[[\da-f:.]+\]|\p{L}[\p{L}\p{N}_-]*(?=\/|:\d))/giu,
+  ],
 ];
 // Real tokens are longer. Shorter values would mask ordinary words of the response.
 const SECRET_VALUES = [
@@ -166,12 +174,14 @@ function scrubber(secrets: Set<string>, declared: Map<string, string>, allowed: 
       if (decoded.some(leaks)) {
         throw new Error('Response not recorded: a token or a real host remains in it');
       }
-      const unknown = (view: string) =>
-        ADDRESS_HOSTS.flatMap((pattern) => [...view.toLowerCase().matchAll(pattern)]).some(
-          ([, host = '']) => !known.has(host.replace(/[^\w-]+$/, '')),
-        );
-      if (decoded.some(unknown)) {
-        throw new Error('Response not recorded: an address on an undeclared host remains in it');
+      for (const [rule, pattern] of ADDRESS_HOSTS) {
+        const unknown = (view: string) =>
+          [...view.toLowerCase().matchAll(pattern)].some(
+            ([, host = '']) => !known.has(host.replace(/[^\w-]+$/, '')),
+          );
+        if (decoded.some(unknown)) {
+          throw new Error(`Response not recorded: an address on an undeclared host remains in it (${rule})`);
+        }
       }
     },
   };

@@ -392,3 +392,12 @@ test('reads a list of requests', () => {
   ];
   expect(parseRequests(JSON.stringify(list))).toEqual(list);
 });
+test('the refusal of an undeclared host says which rule applied', async () => {
+  const errors = ['wss://machine/x', '//machine/x'].map(
+    async (r) => (await recorded('/q', undefined, r)).error,
+  );
+  expect(await Promise.all(errors)).toEqual([
+    expect.stringMatching(/undeclared host .*\(http or ws\)$/),
+    expect.stringMatching(/undeclared host .*\(\/\/ without a scheme\)$/),
+  ]);
+});
