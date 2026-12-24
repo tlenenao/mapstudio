@@ -62,8 +62,8 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm exec vite build packages/app
-      # The text editor comes with task 1.12b, which removes the option.
-      - run: node scripts/weights.mjs packages/app/dist --pending src/blocks/TextEditor.tsx
+      # Until the editor shows them. Their join to it removes the option of each.
+      - run: node scripts/weights.mjs packages/app/dist --pending src/blocks/TextEditor.tsx --pending src/export/ExportDialog.tsx
       - run: pnpm exec playwright test
   hadolint:
     runs-on: ubuntu-latest
