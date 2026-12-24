@@ -1,4 +1,5 @@
-import { isLayerAddress, sameLayer } from '../schema/address.ts';
+import type { LayerFacts } from '../map/layer.ts';
+import { canReadAddress, sameExactAddress, sameLayer } from '../schema/address.ts';
 import { idSchema } from '../schema/common.ts';
 import { fieldSchema, type Indicator } from '../schema/indicator.ts';
 import { type LayerSetting, layerUrlSchema } from '../schema/map.ts';
@@ -29,70 +30,32 @@ export const layerPolicySchema = z.strictObject({
 });
 export type LayerPolicy = z.infer<typeof layerPolicySchema>;
 
-// In browsers and in Node alike, but in none of the types that this package may use.
-declare const URL: new (url: string) => { protocol: string; hostname: string; pathname: string };
-
-// What an address leads to, or null when nobody can say. An indicator may have been written with `http`, a final
-// slash, the address of a whole service or of a query: `sameLayer` alone would call all of these another layer.
-function readAddress(address: string): { service: string; layer: string | null } | null {
-  try {
-    let text = address;
-    // Escapes may hide others. A broken one throws.
-    for (let next = decodeURIComponent(text); next !== text; next = decodeURIComponent(text)) text = next;
-    // The parser drops the user, the port and the query, and follows the `..`.
-    const { protocol, hostname, pathname } = new URL(text.normalize('NFKC'));
-    if (!/^https?:$/.test(protocol)) return null;
-    // Without the case: ArcGIS does not tell `Repairs` from `repairs`.
-    const path = decodeURIComponent(pathname)
-      .normalize('NFKC')
-      .replace(/;[^/]*/g, '')
-      .replace(/\/+/g, '/')
-      .toUpperCase();
-    const found = /^(.*)\/(?:FEATURESERVER|MAPSERVER)(?:\/(\d+)(?=\/|$)|(?=\/|$))/.exec(path);
-    if (!found) return null;
-    const [, folders = '', layer] = found;
-    return {
-      service: `https://${hostname.replace(/\.+$/, '')}${folders}/FeatureServer`,
-      // Null: the whole service.
-      layer: layer === undefined ? null : `${Number(layer)}`,
-    };
-  } catch {
-    return null;
-  }
-}
-
-// By any door: port, `MapServer` or `FeatureServer`. Null: nobody can say.
-function maybeSame(a: string, b: string): boolean | null {
-  const [one, two] = [readAddress(a), readAddress(b)];
-  if (!one || !two) return null;
-  const first = `${one.service}/${one.layer ?? two.layer ?? 0}`;
-  const second = `${two.service}/${two.layer ?? one.layer ?? 0}`;
-  return isLayerAddress(first) && isLayerAddress(second) ? sameLayer(first, second) : null;
-}
-
-/**
- * Whether this address may lead to one of the protected layers. In doubt, yes: another port, the other kind of
- * server, a whole service, an address that cannot be read.
- * A second name of the same host, or a second service on the same data, cannot be seen from here.
- */
-export const isProtected = (address: string, protectedUrls: readonly string[]): boolean =>
-  protectedUrls.some((url) => maybeSame(address, url) !== false);
+// `indicator`: the name of the one that reads this layer and hides its small numbers.
+export type ProtectedLayer = { url: string; indicator: string };
 
 /** The layers whose rows an indicator reads while it hides its small numbers. */
-export const protectedUrls = (
-  indicators: readonly Pick<Indicator, 'source' | 'references' | 'disclosureThreshold'>[],
-): string[] =>
+export const protectedLayers = (
+  indicators: readonly Pick<Indicator, 'name' | 'source' | 'references' | 'disclosureThreshold'>[],
+): ProtectedLayer[] =>
   indicators
     .filter(({ disclosureThreshold }) => disclosureThreshold !== null)
-    .flatMap(({ source, references }) => [source, ...references.map((reference) => reference.source)])
-    .flatMap((source) => (source ? [source.layerUrl] : []));
+    .flatMap(({ name, source, references }) =>
+      [source, ...references.map((reference) => reference.source)].flatMap((one) =>
+        one ? [{ url: one.layerUrl, indicator: name }] : [],
+      ),
+    );
+
+/** Whether this address may lead to one of them. In doubt, yes: see `sameLayer`. */
+export const isProtected = (address: string, layers: readonly ProtectedLayer[]): boolean =>
+  layers.some(({ url }) => sameLayer(address, url));
 
 /** The policy of the layer at this address: its own, or that of its other door. Of two, the one that shows less. */
 export function policyFor(address: string, policies: readonly LayerPolicy[]): LayerPolicy | null {
+  if (!canReadAddress(address)) return null;
   const ordered = [...policies].sort((a, b) => Number(a.showsProtected) - Number(b.showsProtected));
   return (
-    ordered.find(({ layer }) => sameLayer(address, layer)) ??
-    ordered.find(({ layer }) => maybeSame(address, layer)) ??
+    ordered.find(({ layer }) => sameExactAddress(address, layer)) ??
+    ordered.find(({ layer }) => canReadAddress(layer) && sameLayer(address, layer)) ??
     null
   );
 }
@@ -118,27 +81,56 @@ function drawnSizes(renderer: Renderer): number[] {
   return symbols.flatMap((symbol) => (symbol?.type === 'esriSMS' ? [symbol.size] : []));
 }
 
-export type PolicyProblem = {
-  // From the setting of the layer: `style.spec.type`, `filters.0.field`.
-  path: string;
-  kind: 'type' | 'palette' | 'size' | 'label' | 'filter' | 'expert' | 'protected';
-};
+export type PolicyProblem =
+  | {
+      // From the setting of the layer: `style.spec.type`, `filters.0.field`.
+      path: string;
+      kind: 'type' | 'palette' | 'size' | 'label' | 'filter' | 'expert' | 'protected';
+    }
+  // The layer of this indicator has an address that cannot be read: it may be this one. The indicator is to correct.
+  | { path: 'url'; kind: 'unreadable-source'; indicator: string };
 
 /**
- * What the policy of its layer refuses in a setting. The panel, the service and the export all call it.
- * For every layer of the map, those of the web map included: one that has no setting takes `neutralLayer`.
+ * What the policies refuse in one layer of a map. The panel, the service and the export all call it.
+ *
+ * To call for EVERY layer of the map, not only for those of the definition: a layer of the web map that has no
+ * setting is drawn too, and may be protected. Give it `neutralLayer(key, url)`.
+ *
+ * `sublayers`: that of its `LayerFacts`. Null, for a map image whose layers are not known, is refused as soon as one
+ * layer is protected. The service does not see the map: for a setting without address it can only give an empty
+ * list, and leave the judgement to the browser.
  */
 export function policyProblems(
-  { url, style, labels, filters }: LayerSetting,
-  policy: LayerPolicy | null,
-  settings: { freeColors: boolean; labelFonts: readonly string[]; protectedUrls: readonly string[] },
+  { setting, sublayers }: { setting: LayerSetting; sublayers: LayerFacts['sublayers'] },
+  policies: readonly LayerPolicy[],
+  settings: {
+    freeColors: boolean;
+    labelFonts: readonly string[];
+    protectedLayers: readonly ProtectedLayer[];
+  },
 ): PolicyProblem[] {
+  const { url, style, labels, filters } = setting;
+  const policy = url === null ? null : policyFor(url, policies);
   const problems: PolicyProblem[] = [];
-  const refuse = (kind: PolicyProblem['kind'], path: string) => problems.push({ path, kind });
+  const refuse = (kind: Exclude<PolicyProblem['kind'], 'unreadable-source'>, path: string) =>
+    problems.push({ path, kind });
 
   // The SDK draws the raw rows: whatever the style, hidden or not. A signature is for one exact address.
-  if (url !== null && isProtected(url, settings.protectedUrls))
-    if (!policy?.showsProtected || !sameLayer(url, policy.layer)) refuse('protected', 'url');
+  const unsigned = [...(url === null ? [] : [url]), ...(sublayers ?? [])].filter((address) => {
+    const own = policyFor(address, policies);
+    return !own?.showsProtected || !sameExactAddress(address, own.layer);
+  });
+  const met = settings.protectedLayers.filter((one) =>
+    unsigned.some((address) => isProtected(address, [one])),
+  );
+  if (
+    (sublayers === null && settings.protectedLayers.length > 0) ||
+    met.some((one) => canReadAddress(one.url))
+  )
+    refuse('protected', 'url');
+  const unreadable = met.filter((one) => !canReadAddress(one.url)).map(({ indicator }) => indicator);
+  for (const indicator of new Set(unreadable))
+    problems.push({ path: 'url', kind: 'unreadable-source', indicator });
 
   if (style) {
     const { spec, renderer } = style;

@@ -13,6 +13,7 @@ export type PrintProblemKind =
   | 'blend-mode'
   | 'effect-and-blend'
   | 'pixel-filter'
+  | 'unchecked-theme'
   | 'turned-image'
   | 'effect'
   | 'binning'
@@ -23,7 +24,7 @@ export type PrintProblemKind =
   | 'raster-basemap'
   | 'grey-basemap';
 export type PrintProblem = {
-  // Blocking: not printed, or wrongly. Info: printed as an image.
+  // Blocking: not printed, or wrongly. Info: printed as an image or, for `unchecked-theme`, to look at in the print.
   level: 'blocking' | 'info';
   kind: PrintProblemKind;
   // Its key. Null: the basemap.
@@ -38,9 +39,9 @@ export type PrintFacts = {
     kind: string;
     // Type of its renderer, as the service or the SDK writes it. Null: a layer that has none, such as tiles.
     renderer: string | null;
-    // `theme` that `cleanRenderer` reports of the original drawing: the cleaned one no longer says it.
-    // `unknown` when that drawing could not be read.
-    theme: string | null;
+    // Those that `cleanRenderer` reports of the original drawing: the cleaned one no longer says them.
+    // `['unknown']` when that drawing could not be read.
+    themes: readonly string[];
     blendMode: string;
     // On the layer or on some of its features.
     effect: boolean;
@@ -96,9 +97,10 @@ const RENDERERS = new Set([
   'rasterStretch',
   'vectorField',
 ]);
-// The page refuses `above-and-below`. Not documented: `above`, `below`, `extremes`, `reference-size`, `spike`.
-// Refused too: `cleanRenderer` reports one theme, which may stand before the worst one.
 const THEMES = new Set(['high-to-low', 'centered-on']);
+// The page says nothing against them, and nobody has printed one. It refuses `above-and-below`.
+// Its halves, `above` and `below`, that it does not name either, are refused with it.
+const UNCHECKED_THEMES = new Set(['extremes', 'reference-size', 'spike']);
 // The page also lists the fifteen others, as not supported.
 const BLEND_MODES = new Set([
   'color',
@@ -142,11 +144,13 @@ export function printableProblems({ rotation, layers, basemap }: PrintFacts): Pr
     }
     if (renderer === null ? NEED_RENDERER.has(layer.kind) : !RENDERERS.has(renderer))
       add('blocking', 'renderer');
-    if (layer.theme !== null && !THEMES.has(layer.theme)) add('blocking', 'theme');
+    if (layer.themes.some((theme) => !THEMES.has(theme) && !UNCHECKED_THEMES.has(theme)))
+      add('blocking', 'theme');
     if (!BLEND_MODES.has(blendMode)) add('blocking', 'blend-mode');
     if (layer.effect && blended) add('blocking', 'effect-and-blend');
     if (layer.pixelFilter) add('blocking', 'pixel-filter');
 
+    if (layer.themes.some((theme) => UNCHECKED_THEMES.has(theme))) add('info', 'unchecked-theme');
     const images: PrintProblemKind[] = [];
     if (layer.effect && !blended) images.push('effect');
     // Clusters: documented for GeoJSON layers and for servers up to 10.9.0. The facts do not give the server.
@@ -156,7 +160,9 @@ export function printableProblems({ rotation, layers, basemap }: PrintFacts): Pr
     for (const kind of images) add('info', kind);
     // Not documented, and `rest/print.js` sends it as features: the server makes the image. So it can be turned.
     if (renderer === 'heatmap') add('info', 'heatmap');
-    if (turnedMap && images.length > 0 && layer.turned) add('blocking', 'turned-image');
+    // Not documented: `rest/print.js` photographs areas drawn with spikes.
+    const photographed = images.length > 0 || layer.themes.includes('spike');
+    if (turnedMap && photographed && layer.turned) add('blocking', 'turned-image');
   }
   if (basemap.raster) problems.push({ level: 'info', kind: 'raster-basemap', layer: null });
   if (basemap.grey) {
