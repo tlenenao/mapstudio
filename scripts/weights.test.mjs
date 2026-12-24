@@ -36,6 +36,8 @@ function weigh(kilobytes, changes = {}, ...args) {
       dynamicImports: ['src/blocks/TextEditor.tsx', 'src/Map.tsx'],
     },
     'src/blocks/TextEditor.tsx': { imports: ['_react.js'] },
+    'src/blocks/BlockPanel.tsx': { imports: ['_react.js'] },
+    'src/data/open.ts': {},
     'src/Map.tsx': {},
     ...changes,
   };
@@ -67,12 +69,12 @@ test('counts a shared import once, and the text editor although it loads on dema
   const { status, stdout } = weigh({ '_react.js': 60, '_shared.js': 40, 'src/blocks/TextEditor.tsx': 100 });
   assert.equal(status, 0);
   assert.match(stdout, /^library: 102\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 202\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 204\.\d KB of 350$/m);
 });
 test('ignores a dynamic import that is not on the list', () => {
   const { status, stdout } = weigh({ 'src/Map.tsx': 900 });
   assert.equal(status, 0);
-  assert.match(stdout, /^editor: 5\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 7\.\d KB of 350$/m);
 });
 test('counts the script of a Worker, once, with the screens that start it', () => {
   const worker = { assets: ['assets/compute.worker-x.js', 'assets/font.woff2'] };
@@ -85,7 +87,7 @@ test('counts the script of a Worker, once, with the screens that start it', () =
   );
   assert.equal(status, 0);
   assert.match(stdout, /^library: 4\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 105\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 107\.\d KB of 350$/m);
 });
 test('counts a Worker started by a Worker, and what they import', () => {
   const { status, stdout } = weigh(
@@ -100,7 +102,7 @@ test('counts a Worker started by a Worker, and what they import', () => {
   );
   assert.equal(status, 0);
   assert.match(stdout, /^library: 4\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 156\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 158\.\d KB of 350$/m);
 });
 test('fails above a budget, and names the ten largest modules', () => {
   const imports = Array.from({ length: 12 }, (_, i) => `_part${i}.js`);

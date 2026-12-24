@@ -1,0 +1,140 @@
+import { type AppSettings, pageOf } from '@mapstudio/core';
+import { Button } from '@mapstudio/ui';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useStore } from 'zustand';
+import { blockOf, nameOf } from '../editor/announce.ts';
+import type { EditorStore } from '../editor/store.ts';
+import type { BlockData, BlockProblem } from '../page/compose.ts';
+import { useAnswer } from '../SignedIn.tsx';
+import { texts } from '../texts.ts';
+import type { BlockPanelProps } from './BlockPanel.tsx';
+import styles from './blocks.module.css';
+import type { Edit } from './DataFields.tsx';
+import { addSources, type DataBlock, dataBlock, hasAutoSources, insertData } from './data-blocks.ts';
+import { InsertMenu } from './InsertMenu.tsx';
+
+/** A figure on the page without its source. One that is not there yet has nothing to cite. */
+export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
+
+// On demand: the lists and the fields weigh more than the page, which is shown first.
+const loadPanel = () => import('./BlockPanel.tsx');
+function Panel({ retry, ...shown }: BlockPanelProps & { retry: () => void }) {
+  const loaded = useAnswer(loadPanel);
+  if (loaded === 'waiting') return <p role="status">{texts.loading}</p>;
+  if (!loaded.failed) return <loaded.value.BlockPanel {...shown} />;
+  return (
+    <>
+      <p role="alert">{texts.blocks.notLoaded}</p>
+      <Button onPress={retry}>{texts.blocks.retry}</Button>
+    </>
+  );
+}
+
+/** Beside the page, never over it: what to insert, the settings of the selected block, and what is wrong. */
+export function SidePanel({
+  store,
+  settings: { indicators, timeZone },
+  results,
+  problems,
+  onRetry,
+  announce,
+  children,
+}: {
+  store: EditorStore;
+  settings: Pick<AppSettings, 'indicators' | 'timeZone'>;
+  results: ReadonlyMap<string, BlockData>;
+  problems: readonly BlockProblem[];
+  onRetry: () => void;
+  announce: (text: string) => void;
+  // The warnings, before the buttons that solve them.
+  children: ReactNode;
+}): ReactNode {
+  const definition = useStore(store, ({ history }) => history.definition);
+  const readOnly = useStore(store, (state) => state.readOnly);
+  const selected = useStore(store, ({ selection }) => selection[0]);
+  const side = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const inserted = useRef(false);
+  // Ready before the first block is selected, or the Tab key would find nothing after its heading. A failure is told then.
+  useEffect(() => void loadPanel().catch(() => {}), []);
+  const [tries, setTries] = useState(0);
+  // The next step after an insertion is the first field of the new block.
+  useEffect(() => {
+    if (!inserted.current) return;
+    inserted.current = false;
+    heading.current?.focus();
+  });
+
+  const { actions, announce: says } = texts.editor;
+  const { change, select } = store.getState();
+  const insert = (type: DataBlock['type']) => {
+    const [indicator] = indicators;
+    if (!indicator) return;
+    const block = dataBlock(type, crypto.randomUUID(), indicator);
+    change(actions.insert, (draft) => insertData(draft, block, crypto.randomUUID()));
+    select([block.id]);
+    inserted.current = true;
+    announce(says.inserted(nameOf(block)));
+  };
+  const block = selected === undefined ? undefined : blockOf(definition, selected);
+  const edit: Edit = (recipe, field) =>
+    change(
+      actions.edit,
+      (draft) => {
+        const target = blockOf(draft, selected ?? '');
+        if (target?.type === 'kpi' || target?.type === 'chart') recipe(target);
+      },
+      field && `block-${selected}-${field}`,
+    );
+  // A deleted indicator would fail the same way.
+  const mayWork = ({ kind, detail }: BlockProblem) =>
+    kind === 'error' && detail !== texts.data.unknownIndicator;
+  // The button goes away once it has worked: the focus must not go with it.
+  const solve = (action: () => void) => () => {
+    side.current?.focus();
+    action();
+  };
+  const panelOf = (block: DataBlock) => {
+    return (
+      <section key={block.id} className={styles.panel} aria-labelledby="block-settings">
+        <h2 id="block-settings" ref={heading} tabIndex={-1} className={styles.title}>
+          {texts.blocks[block.type]}
+        </h2>
+        <Panel
+          key={tries}
+          block={block}
+          data={results.get(block.id) ?? null}
+          indicators={indicators}
+          timeZone={timeZone}
+          edit={edit}
+          retry={() => {
+            heading.current?.focus();
+            setTries(tries + 1);
+          }}
+        />
+      </section>
+    );
+  };
+  return (
+    <aside ref={side} tabIndex={-1} className={styles.side} aria-label={texts.blocks.side} data-panel>
+      {readOnly ? (
+        <p>{says.readOnly}.</p>
+      ) : (
+        <>
+          <InsertMenu hasIndicators={indicators.length > 0} insert={insert} />
+          {pageOf(definition).blocks.length === 0 && indicators.length > 0 && <p>{texts.blocks.empty}</p>}
+        </>
+      )}
+      {children}
+      {problems.some(mayWork) && <Button onPress={solve(onRetry)}>{texts.blocks.retry}</Button>}
+      {problems.some(isUncited) && !hasAutoSources(definition) && !readOnly && (
+        <Button
+          onPress={solve(() => change(actions.sources, (draft) => addSources(draft, crypto.randomUUID())))}
+        >
+          {texts.blocks.addSources}
+        </Button>
+      )}
+      {!readOnly && (block?.type === 'kpi' || block?.type === 'chart') && panelOf(block)}
+    </aside>
+  );
+}

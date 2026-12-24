@@ -1,10 +1,48 @@
 .screen {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  /* The settings and the warnings are beside the page: over it, they would hide what they speak of. */
+  grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) 20rem;
   gap: var(--ms-space-2);
   box-sizing: border-box;
   height: 100vh;
   padding: var(--ms-space-3);
+
+  @media (max-width: 45rem) {
+    /* No grid: a sticky child would not leave its row. */
+    display: flex;
+    flex-direction: column;
+    height: auto;
+  }
+}
+.header,
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-2);
+}
+.header {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+
+  /* The page scrolls: a lost session stays in view, without the title and the other button. */
+  @media (max-width: 45rem) {
+    &:has([role="alert"]),
+    &:has([role="alert"]) .account {
+      display: contents;
+    }
+    & [role="alert"] {
+      position: sticky;
+      z-index: 3;
+      top: 0;
+    }
+  }
+}
+/* The field that takes the focus stops below it. */
+@media (max-width: 45rem) {
+  :root:has(.header [role="alert"]) {
+    scroll-padding-top: 9rem;
+  }
 }
 .title {
   margin: 0;
@@ -19,6 +57,10 @@
   border: 1px solid var(--ms-color-line);
   border-radius: var(--ms-radius);
   background: var(--ms-color-hover);
+
+  @media (max-width: 45rem) {
+    height: 60vh;
+  }
 }
 .sheet {
   margin: 0 auto;
@@ -90,22 +132,11 @@
   visibility: hidden;
   contain: strict;
 }
-/* Room for one line each, side by side: the page must not move under the pointer. More lines go over the view. */
-.messages {
-  position: relative;
-  height: 2.5rem;
-  pointer-events: none;
-}
+/* Room for one line: the page must not move under the pointer. */
 .message {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: calc(50% - var(--ms-space-1));
-}
-.message + .message,
-.empty + .message {
-  right: 0;
-  left: auto;
+  grid-row: 4;
+  overflow: auto;
+  height: 2.5rem;
 }
 .empty {
   position: absolute;

@@ -11,7 +11,10 @@ const budgets = [
   {
     screen: 'editor',
     limit: 350,
-    modules: ['index.html', 'src/routes/Editor.tsx', 'src/blocks/TextEditor.tsx'],
+    modules: [
+      ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/blocks/BlockPanel.tsx'],
+      'src/blocks/TextEditor.tsx',
+    ],
   },
 ];
 
