@@ -1,5 +1,12 @@
 import type { Auth } from '@mapstudio/auth';
-import { type DataResult, type Definition, type Indicator, newDefinition, pageOf } from '@mapstudio/core';
+import {
+  type DataResult,
+  type Definition,
+  type Indicator,
+  neutralRequest,
+  newDefinition,
+  pageOf,
+} from '@mapstudio/core';
 import { type DataClient, DataError, type DataScope } from '@mapstudio/data';
 import { REPAIRS, WAIT_TIME } from '@mapstudio/data/testing';
 import { createElement } from 'react';
@@ -80,12 +87,16 @@ describe('in a page', async () => {
       mode: 'auto',
       placement: { mode: 'grid', slot: 'main', order: 0, span: null },
       alt: null,
-      label: null,
+      ...{ label: null, kind: 'figure', target: null },
       data: {
-        indicator: `${indicator.id}@${indicator.version}`,
-        groupBy: { kind: 'none' },
-        compare: 'none',
-        ...own,
+        from: 'catalogue',
+        request: {
+          ...neutralRequest(),
+          indicator: `${indicator.id}@${indicator.version}`,
+          groupBy: { kind: 'none' },
+          compare: 'none',
+          ...own,
+        },
       },
     };
     return {
@@ -253,6 +264,15 @@ describe('in a page', async () => {
     tab.show({ ...other, parameters: { ...other.parameters, entity: { level: 'zone', code: '1' } } });
     await settle();
     expect(tab.run).toHaveBeenCalledTimes(1);
+  });
+  test('a typed table is not asked to the service: the block says that it cannot be shown yet', async () => {
+    const definition = page(REPAIRS, 2024);
+    Object.assign(pageOf(definition).blocks[0] ?? {}, {
+      data: { from: 'table', table: 't', label: 0, value: 1, previous: null, with: [] },
+    });
+    tab.show(definition);
+    await tab.expectShown({ status: 'error', message: 'Ce tableau ne peut pas encore être affiché.' });
+    expect([tab.fingerprint.mock.calls, tab.run.mock.calls]).toEqual([[], []]);
   });
   test('the day is that of the configured time zone, and follows midnight on return to the tab', async () => {
     tab.show(page(REPAIRS, 2024));

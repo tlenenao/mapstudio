@@ -1,4 +1,4 @@
-import type { DataRequest, Indicator } from '@mapstudio/core';
+import { type DataRequest, type Indicator, neutralRequest } from '@mapstudio/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DataError, DataScope } from '../planner/plan.ts';
 import { FAILURE_RATE, PARTS, REPAIRS, WAIT_P90, WAIT_TIME } from '../testing/indicators.ts';
@@ -21,7 +21,12 @@ const scope: DataScope = {
   today: '2026-01-15',
   timeZone: 'Europe/Berlin',
 };
-const alone: DataRequest = { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' };
+const alone: DataRequest = {
+  ...neutralRequest(),
+  indicator: 'repairs@1',
+  groupBy: { kind: 'none' },
+  compare: 'none',
+};
 const byZone: DataRequest = { ...alone, groupBy: { kind: 'dimension', dimension: 'zone', limit: 10 } };
 const byMonth: DataRequest = { ...alone, groupBy: { kind: 'time', unit: 'month' } };
 const never = new AbortController().signal;

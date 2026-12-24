@@ -71,14 +71,10 @@ const layoutOf = (count: number, size: number): FrozenLayout => ({
 // A table whose source weighs nothing, and whose cells hold `size` characters in all.
 const table = (id: string, rows: number, columns: number, cell: string): JsonPatch => ({
   op: 'add',
-  path: '/pages/0/blocks/0',
+  path: '/tables/0',
   value: {
     id,
-    type: 'table',
-    mode: 'locked',
-    alt: null,
-    placement: { mode: 'grid', slot: 'main', order: 0, span: null },
-    title: null,
+    name: 'Prix',
     columns: Array.from({ length: columns }, () => ({ name: 'c', kind: 'text' })),
     rows: Array.from({ length: rows }, () => Array.from({ length: columns }, () => cell)),
     source: 's',

@@ -205,27 +205,29 @@ test('refuses what the definition cannot hold, and says so', async ({ page }) =>
   await page.evaluate(() => {
     const { change } = (window as unknown as Demo).editor.store.getState();
     let count = 0;
-    const repeat = (recipe: (blocks: NonNullable<Definition['pages'][0]>['blocks']) => void) => {
+    const repeat = (recipe: (draft: Definition) => void) => {
       try {
-        for (;;) change('remplir', (draft) => recipe(draft.pages[0]?.blocks ?? []));
+        for (;;) change('remplir', recipe);
       } catch {
         // Full.
       }
     };
     const rows = (length: number) => Array.from({ length }, () => Array(20).fill(1));
-    for (const length of [500, 50, 0])
-      repeat((blocks) =>
-        blocks.push({
-          ...{ id: `table-${count++}`, type: 'table', mode: 'locked', alt: 'Tableau', title: null },
+    // Ten tables at most.
+    for (const length of [500, 100, 10])
+      repeat(({ tables }) =>
+        tables.push({
+          ...{ id: `table-${count++}`, name: 'Prix' },
           columns: Array.from({ length: 20 }, () => ({ name: 'a', kind: 'number' })),
           ...{ rows: rows(length), source: 'Atelier', date: '2025-01-01' },
-          placement: { mode: 'free', rect: { x: 0, y: 280, width: 5, height: 5 }, rotation: 0, z: 0 },
         }),
       );
-    repeat((blocks) => {
-      const text = blocks.find(({ id }) => id === 'sources');
-      if (text?.type === 'text') text.text[0]?.runs.push({ text: 'a' });
-    });
+    for (const length of [100, 10, 1])
+      repeat(({ pages }) => {
+        const text = pages[0]?.blocks.find(({ id }) => id === 'sources');
+        const runs = Array.from({ length }, () => ({ text: 'a' }));
+        if (text?.type === 'text') text.text.push({ kind: 'body', align: 'left', runs });
+      });
   });
   await edit(page, 'title');
   // One value replaces another.

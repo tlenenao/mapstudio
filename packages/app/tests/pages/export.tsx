@@ -1,4 +1,4 @@
-import { type Block, DEFAULT_THEME, newDefinition } from '@mapstudio/core';
+import { type Block, DEFAULT_THEME, neutralOptions, neutralRequest, newDefinition } from '@mapstudio/core';
 import { Button, TextField } from '@mapstudio/ui';
 import { lazy, StrictMode, Suspense, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -13,7 +13,11 @@ const ExportDialog = lazy(() => import('../../src/export/ExportDialog.tsx'));
 // The dialog as the editor will show it, on a page whose problems are given by the test.
 const chart = (id: string, title: string): Block => ({
   ...{ id, type: 'chart', kind: 'bar', mode: 'locked', alt: null, title },
-  data: { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+  data: {
+    from: 'catalogue',
+    request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+  },
+  options: neutralOptions(),
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
 });
 // The same object until the page is edited, as in the store of the editor.

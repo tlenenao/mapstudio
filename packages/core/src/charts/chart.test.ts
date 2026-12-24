@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import {
   type ChartKind,
-  chartKindSchema,
   contrastRatio,
   type DataPoint,
   type DataResult,
@@ -12,9 +11,9 @@ import {
   withinLimits,
 } from '../schema/index.ts';
 import { renderChart } from './chart.ts';
-import { describeChart } from './describe.ts';
+import { describeChart as describeInput } from './describe.ts';
 import { namesOf } from './draw.ts';
-import { chartProblems } from './points.ts';
+import { inputOf, chartProblems as problemsOf } from './registry.ts';
 import { tint } from './shapes/line.ts';
 import {
   byMonth,
@@ -30,9 +29,13 @@ import {
   ZONES,
 } from './testing/index.ts';
 
-const KINDS = chartKindSchema.options;
+// Those of phase 1, always there.
+const KINDS = ['bar', 'grouped-bar', 'stacked-bar-100', 'line', 'area', 'donut', 'histogram'] as const;
+type Basic = (typeof KINDS)[number];
+const chartProblems = (kind: ChartKind, result: DataResult) => problemsOf(kind, inputOf(result));
+const describeChart = (kind: ChartKind, result: DataResult) => describeInput(kind, inputOf(result));
 const draw = (kind: ChartKind, result: DataResult, width = 90, height = 60) =>
-  renderChart(kind, result, contextOf(width, height));
+  renderChart(kind, inputOf(result), contextOf(width, height));
 const color = DEFAULT_THEME.series[0];
 const barsOf = (drawing: ReturnType<typeof draw>) =>
   nodesOf(drawing, 'rect').filter(({ attributes }) => attributes.fill === color);
@@ -500,7 +503,7 @@ test('thirty of the largest drawings fit in a document', () => {
   const points = months.points.map((point, i) => ({ ...point, previous: i % 5 === 0 ? null : 300 }));
   const parts = (count: number) =>
     resultOf({ points: groups(...Array.from({ length: count }, (_, i) => 90 - i)) });
-  const largest: Record<ChartKind, DataResult[]> = {
+  const largest: Record<Basic, DataResult[]> = {
     bar: [months, parts(40), byMonth(values.slice(0, 40))],
     'grouped-bar': [
       { ...months, compare: 'previous-year', points },

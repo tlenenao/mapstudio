@@ -8,6 +8,7 @@ import {
   DefinitionError,
   type FrozenLayout,
   type JsonPatch,
+  SCHEMA_VERSION,
 } from '@mapstudio/core';
 
 type Stored = {
@@ -65,7 +66,7 @@ export function createFakeService() {
     if (known !== undefined) return { revision: known };
     if (stored.lock?.tab !== tab) throw new Refusal(423, { error: 'locked' });
     stored.lock.expires = Date.now() + LOCK_MS;
-    if (stored.revision !== request.baseRevision)
+    if (request.schemaVersion !== SCHEMA_VERSION || stored.revision !== request.baseRevision)
       throw new Refusal(409, { error: 'conflict', revision: stored.revision });
     let definition: Definition;
     try {
@@ -160,6 +161,7 @@ export function createFakeService() {
       change(id, 'elsewhere', {
         changeId: crypto.randomUUID(),
         baseRevision: find(id).revision,
+        schemaVersion: SCHEMA_VERSION,
         label: 'elsewhere',
         patches,
         layout: null,

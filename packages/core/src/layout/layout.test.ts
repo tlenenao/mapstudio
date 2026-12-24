@@ -5,6 +5,8 @@ import {
   FORMATS,
   type FormatId,
   formatIdSchema,
+  neutralOptions,
+  neutralRequest,
   type Page,
   type Placement,
   pageSchema,
@@ -21,8 +23,13 @@ const kpi = (id: string, order = 0, slot: SlotId = 'hero', span: Span = null): B
   mode: 'auto',
   alt: null,
   label: null,
+  kind: 'figure',
+  target: null,
   placement: { mode: 'grid', slot, order, span },
-  data: { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+  data: {
+    from: 'catalogue',
+    request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+  },
 });
 const common = { mode: 'auto', alt: null } as const;
 const page = (...blocks: Block[]): Page => ({ id: 'page-1', blocks });
@@ -137,10 +144,14 @@ const chart = (id: string, order = 0, slot: SlotId = 'main'): Block => ({
   type: 'chart',
   kind: 'bar',
   title: null,
+  options: neutralOptions(),
   mode: 'auto',
   alt: null,
   placement: { mode: 'grid', slot, order, span: null },
-  data: { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+  data: {
+    from: 'catalogue',
+    request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+  },
 });
 // The rectangles as [col, row, cols, rows], in the order of the page.
 const cellsOf = (p: Page, format: FormatId = 'a4-portrait') => {
@@ -288,7 +299,8 @@ test('pages without an explicit size that fit keep their layout', () => {
     ...common,
     id,
     type: 'pictogram',
-    icon: 'wrench@1',
+    icon: 'wrench',
+    tint: 'text',
     placement: { mode: 'grid', slot: 'side', order, span: null },
   });
   expect(cellsOf(page(icon('a', 0), icon('b', 1), icon('c', 2)))).toEqual([
@@ -338,23 +350,23 @@ const randomPage = (seed: number): Page => {
   const random = generator(seed);
   const upTo = (n: number) => Math.floor(random() * n);
   const pick = <T>(values: readonly T[]) => values[upTo(values.length)] as T;
-  const data = { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' } as const;
+  const request = { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' };
+  const data = { from: 'catalogue', request };
   const contents = [
     { type: 'text', role: 'body', text: [] },
-    { type: 'kpi', data, label: null },
-    { type: 'chart', kind: 'bar', data, title: null },
+    { type: 'kpi', kind: 'figure', target: null, data, label: null },
+    { type: 'chart', kind: 'bar', data, options: neutralOptions(), title: null },
     { type: 'map', webmap: null, style: null, extent: 'auto' },
     {
       type: 'table',
       title: null,
-      columns: [{ name: 'a', kind: 'text' }],
-      rows: [],
-      source: 'a',
-      date: '2026-01-15',
+      data,
+      decor: { bars: false, arrows: false, heat: false, sparkline: false },
     },
-    { type: 'pictogram', icon: 'wrench@1' },
-    { type: 'image', asset: 'photo-1' },
-    { type: 'shape', shape: 'line', fill: null },
+    { type: 'pictogram', icon: 'wrench', tint: 'text' },
+    { type: 'image', asset: null, crop: { x: 0, y: 0, width: 1, height: 1 }, tone: 'original' },
+    { type: 'shape', shape: 'line', paint: { kind: 'solid', color: null } },
+    { type: 'qr', url: 'https://workshop.example/' },
   ] as const;
   const count = pick([1, 2, 3, 4, 5, 8, 20, 200]);
   const free = pick([0, 0.2]);

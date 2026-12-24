@@ -1,17 +1,23 @@
 import { randomUUID } from 'node:crypto';
-import { applyPatches, type Block, type Definition, type JsonPatch, newDefinition } from '@mapstudio/core';
+import {
+  applyPatches,
+  type Block,
+  type Definition,
+  type JsonPatch,
+  newDefinition,
+  parseDefinition,
+  SCHEMA_VERSION,
+} from '@mapstudio/core';
 import { sql } from 'kysely';
 import { expect, test } from 'vitest';
+import { VERSION_1, version1 } from '../../core/src/schema/testing/version-1.ts';
 import { describeWithDatabase, useDatabase } from './testing/database.ts';
 import { layoutOf, open, retitle, startService, titled } from './testing/service.ts';
 
-const table = (id: string, cell: string | number | null, rows = 500, columns = 20): Block => ({
+type Table = Definition['tables'][number];
+const table = (id: string, cell: string | number | null, rows = 500, columns = 20): Table => ({
   id,
-  mode: 'auto',
-  alt: null,
-  placement: { mode: 'grid', slot: 'main', order: 0, span: null },
-  type: 'table',
-  title: null,
+  name: 'Prix',
   columns: Array.from({ length: columns }, () => ({
     name: 'Zone',
     kind: typeof cell === 'number' ? ('number' as const) : ('text' as const),
@@ -20,9 +26,15 @@ const table = (id: string, cell: string | number | null, rows = 500, columns = 2
   source: 'Saisie manuelle',
   date: '2026-01-15',
 });
-const withBlocks = (...blocks: Block[]): Definition => ({
-  ...newDefinition('page-1'),
-  pages: [{ id: 'page-1', blocks }],
+const withTables = (...tables: Table[]): Definition => ({ ...newDefinition('page-1'), tables });
+// 1.8 MB.
+const longText = (id: string): Block => ({
+  ...{ id, mode: 'auto', alt: null, type: 'text', role: 'body' },
+  placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+  text: Array.from({ length: 2 }, () => ({
+    ...{ kind: 'body', align: 'left' },
+    runs: Array.from({ length: 180 }, () => ({ text: 'x'.repeat(5000) })),
+  })),
 });
 
 describeWithDatabase('definitions', () => {
@@ -169,7 +181,7 @@ describeWithDatabase('definitions', () => {
       'is one too many',
       Array.from({ length: 501 }, () => ({ op: 'replace', path: '/title/text', value: 'a' })),
     ],
-    ['raises the version of the schema', [{ op: 'replace', path: '/schemaVersion', value: 2 }]],
+    ['raises the version of the schema', [{ op: 'replace', path: '/schemaVersion', value: 3 }]],
   ])('refuses a patch that %s, and keeps the revision', async (_, patches) => {
     const url = await open(amber);
     const answer = await amber('PATCH', url, retitle('Deux', 1, { patches }));
@@ -192,7 +204,7 @@ describeWithDatabase('definitions', () => {
     await expect(sql`select ${JSON.stringify(character)}::jsonb`.execute(database)).rejects.toThrow();
     const text = `a${character}`;
     const url = await open(amber);
-    const block = { ...table('t', 'a', 1, 1), [text]: 1 };
+    const added = { ...table('t', 'a', 1, 1), [text]: 1 };
     const attempts = [
       () => amber('POST', '/api/definitions', { definition: titled(text), layout: null }),
       () => amber('POST', '/api/definitions', { definition: { ...titled('a'), [text]: 1 }, layout: null }),
@@ -203,11 +215,7 @@ describeWithDatabase('definitions', () => {
       () => amber('PATCH', url, retitle('a', 1, { [text]: 1 })),
       () => amber('PATCH', url, retitle('a', 1, { patches: [{ op: 'remove', path: `/${text}` }] })),
       () =>
-        amber(
-          'PATCH',
-          url,
-          retitle('a', 1, { patches: [{ op: 'add', path: '/pages/0/blocks/0', value: block }] }),
-        ),
+        amber('PATCH', url, retitle('a', 1, { patches: [{ op: 'add', path: '/tables/0', value: added }] })),
       () => amber('POST', `${url}/versions`, { name: text }),
       () => amber('PUT', `${url}/lock`, { [text]: true }),
     ];
@@ -224,9 +232,9 @@ describeWithDatabase('definitions', () => {
     expect((await changesOf(url))[0]?.label).toBe(text.trim());
   });
   test('keeps the numbers exactly', async () => {
-    const definition = withBlocks(table('t', 0, 1, 7));
+    const definition = withTables(table('t', 0, 1, 7));
     const values = [0.1, 1.2345678901234567e-30, 1e30, 123456789.12345679, -2.5, 9007199254740991, 1e-7];
-    Object.assign(definition.pages[0]?.blocks[0] ?? {}, { rows: [values] });
+    Object.assign(definition.tables[0] ?? {}, { rows: [values] });
     const { body } = await amber('POST', '/api/definitions', { definition, layout: null });
     expect((await amber('GET', `/api/definitions/${body.id}`)).body.definition).toEqual(definition);
   });
@@ -234,7 +242,7 @@ describeWithDatabase('definitions', () => {
   test.each([
     ['a token among the properties', { definition: { ...titled('a'), token: 'x' }, layout: null }],
     ['no layout', { definition: titled('a') }],
-    ['a more recent definition', { definition: { ...titled('a'), schemaVersion: 2 }, layout: null }],
+    ['a more recent definition', { definition: { ...titled('a'), schemaVersion: 3 }, layout: null }],
     ['a text', 'x'],
     ['nothing', undefined],
     ['a list', []],
@@ -262,7 +270,7 @@ describeWithDatabase('definitions', () => {
         'PATCH',
         url,
         retitle('a', revision, {
-          patches: [{ op: 'add', path: '/pages/0/blocks/0', value: table(id, 'x'.repeat(500), 180, 20) }],
+          patches: [{ op: 'add', path: '/pages/0/blocks/0', value: longText(id) }],
         }),
       );
     expect(await add('one', 1)).toMatchObject({ status: 200 });
@@ -450,8 +458,65 @@ describeWithDatabase('definitions', () => {
     for (const answer of [await amber('GET', url), await amber('PATCH', url, retitle('Deux', 1))])
       expect(answer).toMatchObject({ status: 503, body: { error: 'unavailable' } });
   });
+  describeWithDatabase('written by the first application', () => {
+    /** As the first service stored it, with the lock held. */
+    const stored = async (definition: object) => {
+      const url = await open(amber);
+      await sql`update definitions set definition = ${JSON.stringify(definition)}::jsonb where id = ${url.split('/').at(-1)}::uuid`.execute(
+        database,
+      );
+      return url;
+    };
+    const rowOf = async (url: string) =>
+      (
+        await sql<{
+          definition: object;
+        }>`select definition from definitions where id = ${url.split('/').at(-1)}::uuid`.execute(database)
+      ).rows[0]?.definition;
+
+    test('is read as the current version, several at a time, and the row stays as it was', async () => {
+      for (const definition of Object.values(VERSION_1)) {
+        const url = await stored(definition);
+        const answers = await Promise.all([amber('GET', url), amber('GET', url), amber('GET', url)]);
+        for (const { status, body } of answers)
+          expect([status, body.revision, body.definition]).toEqual([200, 1, parseDefinition(definition)]);
+        expect(await rowOf(url)).toEqual(definition);
+      }
+    });
+    test('is changed, named, restored and copied without losing a block', async () => {
+      const before = VERSION_1['every-type'];
+      const now = parseDefinition(before);
+      const url = await stored(before);
+      const { body: version } = await amber('POST', `${url}/versions`, { name: 'Avant' });
+      expect((await amber('GET', `${url}/versions/${version.id}`)).body.definition).toEqual(now);
+      expect(await amber('PATCH', url, retitle('Deux', 1))).toMatchObject({ body: { revision: 2 } });
+      expect(await rowOf(url)).toEqual({ ...now, title: { ...now.title, text: 'Deux' } });
+      const restored = await amber('POST', `${url}/versions/${version.id}/restore`);
+      expect(restored).toMatchObject({ status: 200, body: { revision: 3 } });
+      expect(await rowOf(url)).toEqual(now);
+      // An old page that makes a copy.
+      const copy = await amber('POST', '/api/definitions', { definition: before, layout: null });
+      expect([copy.status, copy.body.definition]).toEqual([201, now]);
+    });
+    test('a change of an old page is refused as a conflict, and nothing is written', async () => {
+      const url = await stored(version1());
+      const { schemaVersion: _, ...old } = retitle('Deux', 1);
+      const conflict = { status: 409, body: { error: 'conflict', revision: 1 } };
+      expect(await amber('PATCH', url, old)).toMatchObject(conflict);
+      expect(await amber('PATCH', url, { ...old, schemaVersion: 3 })).toMatchObject(conflict);
+      expect(await rowOf(url)).toEqual(version1());
+      expect(await changesOf(url)).toEqual([]);
+    });
+    test('a change stored before the update is known again under its identifier', async () => {
+      const url = await open(amber);
+      const { schemaVersion: _, ...old } = retitle('Deux', 1);
+      await amber('PATCH', url, { ...old, schemaVersion: SCHEMA_VERSION });
+      expect(await amber('PATCH', url, old)).toMatchObject({ status: 200, body: { revision: 2 } });
+      expect(await changesOf(url)).toHaveLength(1);
+    });
+  });
   test('stores the largest definition', async () => {
-    const definition = withBlocks(...['a', 'b', 'c', 'd'].map((id) => table(id, 'abcdefgh')));
+    const definition = withTables(...['a', 'b', 'c', 'd'].map((id) => table(id, 'abcdefg')));
     const { status, body } = await amber('POST', '/api/definitions', { definition, layout: null });
     expect(status).toBe(201);
     expect((await amber('GET', `/api/definitions/${body.id}`)).body.definition).toEqual(definition);

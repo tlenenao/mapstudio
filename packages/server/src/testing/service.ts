@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import { type Definition, newDefinition } from '@mapstudio/core';
+import { type Definition, newDefinition, SCHEMA_VERSION } from '@mapstudio/core';
 import type { InjectOptions } from 'fastify';
 import { buildServer } from '../app.ts';
 import type { Config } from '../config.ts';
@@ -87,6 +87,7 @@ export const layoutOf = (key: string) => ({
 export const retitle = (text: string, baseRevision: number, changes: object = {}) => ({
   changeId: randomUUID(),
   baseRevision,
+  schemaVersion: SCHEMA_VERSION,
   label: 'Changer le titre',
   patches: [{ op: 'replace', path: '/title/text', value: text }],
   layout: null,

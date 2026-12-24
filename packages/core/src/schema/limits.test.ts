@@ -13,6 +13,7 @@ import {
   type FrozenParagraph,
   frozenLayoutSchema,
   indicatorSchema,
+  neutralRequest,
   newDefinition,
   parseDefinition,
   periodSchema,
@@ -25,16 +26,22 @@ const messages = (result: { error?: { issues: { message: string }[] } | undefine
 
 const grid = (order: number) => ({ mode: 'grid' as const, slot: 'main' as const, order, span: null });
 const common = (id: string, order = 0) => ({ id, mode: 'auto' as const, alt: null, placement: grid(order) });
-const data = {
+const request = {
+  ...neutralRequest(),
   indicator: 'repairs@1',
   groupBy: { kind: 'time' as const, unit: 'month' as const },
   compare: 'previous-year' as const,
 };
-const shape = (id: string): Block => ({ ...common(id), type: 'shape', shape: 'line', fill: null });
-const table = (rows: (string | null)[][], width = 1): Block => ({
-  ...common('table-1'),
-  type: 'table',
-  title: null,
+const shape = (id: string): Block => ({
+  ...common(id),
+  type: 'shape',
+  shape: 'line',
+  paint: { kind: 'solid', color: null },
+});
+type Table = Definition['tables'][number];
+const table = (rows: (string | null)[][], width = 1): Table => ({
+  id: 'table-1',
+  name: 'Prix',
   columns: Array.from({ length: width }, () => ({ name: 'Zone', kind: 'text' as const })),
   rows,
   source: 'Saisie manuelle',
@@ -44,6 +51,7 @@ const withBlocks = (...blocks: Block[]): Definition => ({
   ...newDefinition('page-1'),
   pages: [{ id: 'page-1', blocks }],
 });
+const withTables = (...tables: Table[]): Definition => ({ ...newDefinition('page-1'), tables });
 
 const rect = { x: 0, y: 0, width: 10, height: 10 };
 const paragraph: FrozenParagraph = {
@@ -96,8 +104,8 @@ const deepList = (depth: number) => {
 const wide = Array.from({ length: 60_000 }, () => ({}));
 
 test.each([
-  ['a definition, deep', definitionSchema, withBlocks(table(deepList(1000) as never))],
-  ['a definition, wide', definitionSchema, withBlocks(table([wide] as never))],
+  ['a definition, deep', definitionSchema, withTables(table(deepList(1000) as never))],
+  ['a definition, wide', definitionSchema, withTables(table([wide] as never))],
   ['a layout, deep', frozenLayoutSchema, { version: 1, paragraphs: deepList(1000) }],
   ['a layout, wide', frozenLayoutSchema, { version: 1, paragraphs: wide }],
   ['a document, deep', computedDocumentSchema, drawing(nested(1000))],
@@ -147,24 +155,24 @@ test('stops at the first bad value of a drawing, even one of the right type', ()
 });
 test('accepts the largest table, and three of them on one page', () => {
   const full = Array.from({ length: 500 }, () => Array.from({ length: 20 }, () => 'a'));
-  const tables = ['a', 'b', 'c'].map((id): Block => ({ ...table(full, 20), id }));
-  expect(definitionSchema.safeParse(withBlocks(...tables)).success).toBe(true);
+  const tables = ['a', 'b', 'c'].map((id): Table => ({ ...table(full, 20), id }));
+  expect(definitionSchema.safeParse(withTables(...tables)).success).toBe(true);
 });
 test('counts the holes of a sparse array', () => {
-  const definition = withBlocks(table([]));
-  Object.assign(definition.pages[0]?.blocks[0] ?? {}, { rows: new Array(20_000_000) });
+  const definition = withTables(table([]));
+  Object.assign(definition.tables[0] ?? {}, { rows: new Array(20_000_000) });
   expect(messages(definitionSchema.safeParse(definition))).toEqual([TOO_LARGE]);
 });
 test('checks a definition before migrating it, but names a more recent version first', () => {
-  const definition = withBlocks(table([wide] as never));
+  const definition = withTables(table([wide] as never));
   expect(() => parseDefinition(definition)).toThrow(`definition invalid at /: ${TOO_LARGE}`);
-  expect(() => parseDefinition({ ...definition, schemaVersion: 2 })).toThrow('definition too-recent');
+  expect(() => parseDefinition({ ...definition, schemaVersion: 3 })).toThrow('definition too-recent');
 });
 test.each(['\u0000', '\u0008', '\u001b', '\u007f', '\ud800', '\udc00', '\uffff'])(
   'refuses the text %j, which PostgreSQL or XML cannot store',
   (character) => {
     const text = `a${character}b`;
-    expect(messages(definitionSchema.safeParse(withBlocks(table([[text]]))))).toEqual([TOO_LARGE]);
+    expect(messages(definitionSchema.safeParse(withTables(table([[text]]))))).toEqual([TOO_LARGE]);
     expect(messages(computedDocumentSchema.safeParse(documentOf([], { title: text })))).toEqual([TOO_LARGE]);
     const lines = paragraph.lines.map((line) => ({ ...line, runs: [{ text }] }));
     const layout = { version: 1, paragraphs: [{ key: 'k', height: 1, lines }] };
@@ -172,12 +180,12 @@ test.each(['\u0000', '\u0008', '\u001b', '\u007f', '\ud800', '\udc00', '\uffff']
   },
 );
 test.each(['a\u0000', '\ud800', '\uffff'])('refuses the key %j', (key) => {
-  const definition = { ...withBlocks(table([])), [key]: 1 };
+  const definition = { ...withTables(table([])), [key]: 1 };
   expect(messages(definitionSchema.safeParse(definition))).toEqual([TOO_LARGE]);
 });
 // `jsonb` writes a number out in full: 5e-324 takes three characters here, and more than 300 once stored.
 test.each([1.1e30, -1.1e30, 1e308, 9e-31, -9e-31, 5e-324])('refuses the number %d', (value) => {
-  expect(messages(definitionSchema.safeParse(withBlocks(table([[value]] as never))))).toEqual([TOO_LARGE]);
+  expect(messages(definitionSchema.safeParse(withTables(table([[value]] as never))))).toEqual([TOO_LARGE]);
   expect(messages(computedDocumentSchema.safeParse(at(value)))).toEqual([TOO_LARGE]);
 });
 test('keeps zero and the noise of a computation', () => {
@@ -185,13 +193,13 @@ test('keeps zero and the noise of a computation', () => {
     expect([value, computedDocumentSchema.safeParse(at(value)).success]).toEqual([value, true]);
 });
 test('keeps tabs, line breaks and characters outside the basic plane', () => {
-  const definition = withBlocks(table([['a\tb\r\nc 😀']]));
+  const definition = withTables(table([['a\tb\r\nc 😀']]));
   expect(parseDefinition(definition)).toEqual(definition);
 });
 
 const blocks = (count: number) => withBlocks(...Array.from({ length: count }, (_, i) => shape(`s-${i}`)));
-const rows = (count: number) => withBlocks(table(Array.from({ length: count }, () => ['a'])));
-const columns = (count: number) => withBlocks(table([Array.from({ length: count }, () => 'a')], count));
+const rows = (count: number) => withTables(table(Array.from({ length: count }, () => ['a'])));
+const columns = (count: number) => withTables(table([Array.from({ length: count }, () => 'a')], count));
 const bleed = (value: number) => ({
   ...newDefinition('page-1'),
   export: { formats: ['pdf'], profile: 'standard', bleed: value },
@@ -259,7 +267,7 @@ test.each(cases)('limit: %s', (_, schema, inside, outside) => {
 });
 test('a row is never longer than the widest table', () => {
   const row = Array.from({ length: 21 }, () => 'a');
-  expect(definitionSchema.safeParse(withBlocks(table([row]))).error?.issues[0]?.code).toBe('too_big');
+  expect(definitionSchema.safeParse(withTables(table([row]))).error?.issues[0]?.code).toBe('too_big');
 });
 
 test.each([
@@ -323,43 +331,126 @@ test('a masked value is never given', () => {
 });
 
 test('every type of block survives JSON', () => {
-  const definition = withBlocks(
-    {
-      ...common('text-1'),
-      type: 'text',
-      role: 'body',
-      text: [
-        {
-          kind: 'bullet',
-          align: 'justify',
-          runs: [{ text: 'CO' }, { text: '2', position: 'sub', bold: true, italic: false }],
+  const catalogue = { from: 'catalogue' as const, request };
+  const typed = { from: 'table' as const, table: 'table-1' };
+  const definition = {
+    ...withBlocks(
+      {
+        ...common('text-1'),
+        type: 'text',
+        role: 'standfirst',
+        text: [
+          {
+            kind: 'bullet',
+            align: 'justify',
+            runs: [{ text: 'CO' }, { text: '2', position: 'sub', bold: true, italic: false }],
+          },
+        ],
+      },
+      {
+        ...common('kpi-1', 1),
+        type: 'kpi',
+        kind: 'progress',
+        label: 'Réparations',
+        target: { value: 300, label: 'Objectif' },
+        data: {
+          from: 'catalogue',
+          request: {
+            ...{
+              ...request,
+              period: { kind: 'last-months', count: 12 },
+              entity: { level: 'zone', code: 'Z01' },
+            },
+            ...{ splitBy: { kind: 'dimension', dimension: 'trade', limit: 4 }, with: ['visits@1'] },
+            ...{ reference: 'network', normaliseBy: 'population' },
+          },
         },
-      ],
-    },
-    {
-      ...common('kpi-1', 1),
-      type: 'kpi',
-      label: 'Réparations',
-      data: { ...data, period: { kind: 'last-months', count: 12 }, entity: { level: 'zone', code: 'Z01' } },
-    },
-    { ...common('chart-1', 2), type: 'chart', kind: 'line', title: null, data: { ...data, entity: null } },
-    {
-      ...common('map-1', 3),
-      type: 'map',
-      webmap: '0123456789abcdef0123456789abcdef',
-      style: 'plain@1',
-      extent: { x: 1.5, y: -2, wkid: 3857, scale: 25_000 },
-    },
-    table([['Amber'], [null]]),
-    {
-      ...common('pictogram-1'),
-      type: 'pictogram',
-      icon: 'wrench@2',
-      placement: { mode: 'free', rect, rotation: -90, z: 1 },
-    },
-    { ...common('image-1', 4), type: 'image', asset: 'photo-1' },
-    { ...common('shape-1', 5), type: 'shape', shape: 'rectangle', fill: '#1f5a96' },
-  );
+      },
+      {
+        ...common('chart-1', 2),
+        type: 'chart',
+        kind: 'bubble',
+        title: null,
+        data: { ...typed, label: 0, value: 1, previous: null, with: [1, 1] },
+        options: {
+          highlight: 'Z01',
+          annotations: [
+            { kind: 'line', at: 'mean', label: '' },
+            { kind: 'band', at: { from: 1, to: 2 }, label: 'Habituel' },
+            { kind: 'event', key: '2024-03', label: 'Ouverture' },
+            { kind: 'callout', key: 'Z02', label: 'Le plus haut' },
+          ],
+          target: { value: 40, label: 'Objectif' },
+          ...{ multiples: true, icon: 'wrench' },
+        },
+      },
+      {
+        ...common('map-1', 3),
+        type: 'map',
+        webmap: '0123456789abcdef0123456789abcdef',
+        style: 'plain@1',
+        extent: { x: 1.5, y: -2, wkid: 3857, scale: 25_000 },
+      },
+      {
+        ...common('table-1', 4),
+        type: 'table',
+        title: null,
+        data: { ...typed, columns: [1, 0] },
+        decor: { bars: true, arrows: false, heat: false, sparkline: false },
+      },
+      {
+        ...common('table-2', 5),
+        type: 'table',
+        title: 'Zones',
+        data: catalogue,
+        decor: { bars: false, arrows: true, heat: true, sparkline: true },
+      },
+      {
+        ...common('pictogram-1'),
+        type: 'pictogram',
+        icon: 'wrench',
+        tint: 'accent',
+        placement: { mode: 'free', rect, rotation: -90, z: 1 },
+      },
+      {
+        ...common('image-1', 6),
+        type: 'image',
+        asset: 'photo-1',
+        crop: { x: 0.25, y: 0, width: 0.5, height: 1 },
+        tone: 'monochrome',
+      },
+      {
+        ...common('image-2', 7),
+        type: 'image',
+        asset: null,
+        crop: { x: 0, y: 0, width: 1, height: 1 },
+        tone: 'original',
+      },
+      {
+        ...common('shape-1', 8),
+        type: 'shape',
+        shape: 'frame',
+        paint: { kind: 'gradient', from: '#1f5a96', to: null, direction: 'down' },
+      },
+      {
+        ...common('shape-2', 9),
+        type: 'shape',
+        shape: 'arrow',
+        paint: { kind: 'pattern', pattern: 'dots', color: '#1f5a96' },
+      },
+      { ...common('qr-1', 10), type: 'qr', url: 'https://workshop.example/bilan?annee=2025#prix' },
+    ),
+    mentions: { licence: 'open-1', note: 'Chiffres arrondis' },
+    tables: [
+      {
+        ...table([['Amber', null]], 2),
+        columns: [
+          { name: 'Lot', kind: 'text' },
+          { name: 'Prix', kind: 'number' },
+        ],
+      },
+    ],
+  };
   expect(parseDefinition(JSON.parse(JSON.stringify(definition)))).toEqual(definition);
 });
 test('a full computed document survives JSON', () => {

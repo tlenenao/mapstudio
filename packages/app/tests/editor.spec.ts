@@ -882,7 +882,8 @@ test('names a dimension that the indicator lost', async ({ page }) => {
     const { store } = (window as unknown as Demo).editor;
     store.getState().change('regrouper', (draft) => {
       for (const block of draft.pages[0]?.blocks ?? [])
-        if (block.type === 'chart') block.data.groupBy = { kind: 'dimension', dimension: 'old', limit: 5 };
+        if (block.type === 'chart' && block.data.from === 'catalogue')
+          block.data.request.groupBy = { kind: 'dimension', dimension: 'old', limit: 5 };
     });
   });
   await frame(page, 'repairs').click();

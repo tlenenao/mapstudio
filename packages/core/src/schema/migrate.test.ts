@@ -1,0 +1,222 @@
+import { expect, test } from 'vitest';
+import {
+  type Block,
+  type BlockOf,
+  type DataRequest,
+  type Definition,
+  type DefinitionError,
+  dataPointSchema,
+  dataResultSchema,
+  migrate,
+  neutralOptions,
+  neutralRequest,
+  newDefinition,
+  parseDefinition,
+  SCHEMA_VERSION,
+} from './index.ts';
+import { VERSION_1, version1 } from './testing/version-1.ts';
+
+const placement = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
+const base = (id: string) => ({ id, mode: 'locked' as const, alt: null, placement });
+const REPAIRS = { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' } as const;
+const refusal = (input: unknown): string[] => {
+  try {
+    parseDefinition(input);
+  } catch (error) {
+    // Anything else, such as a `TypeError` of the migration, would take the page or the service down.
+    expect((error as DefinitionError).name).toBe('DefinitionError');
+    return (error as DefinitionError).issues.map(({ path }) => path);
+  }
+  throw new Error('accepted');
+};
+
+test('a definition of version 1 becomes the same page in version 2', () => {
+  const before = version1(
+    {
+      ...{ ...base('a'), type: 'chart', kind: 'bar', title: 'Zones' },
+      data: { ...REPAIRS, groupBy: { kind: 'dimension', dimension: 'zone', limit: 8 } },
+    },
+    {
+      ...{ ...base('b'), type: 'table', title: 'Prix', columns: [{ name: 'Lot', kind: 'text' }] },
+      ...{ rows: [['A']], source: 'Atelier', date: '2026-01-31' },
+    },
+  );
+  const after = parseDefinition(before);
+  expect(after.schemaVersion).toBe(2);
+  expect(after.pages[0]?.blocks[0]).toEqual({
+    ...{ ...base('a'), type: 'chart', kind: 'bar', title: 'Zones' },
+    data: {
+      from: 'catalogue',
+      request: {
+        ...{ ...REPAIRS, groupBy: { kind: 'dimension', dimension: 'zone', limit: 8 } },
+        ...{ splitBy: null, with: [], reference: null, normaliseBy: null, spread: false },
+      },
+    },
+    options: { highlight: null, annotations: [], target: null, multiples: false, icon: null },
+  });
+  expect(after.pages[0]?.blocks[1]).toEqual({
+    ...{ ...base('b'), type: 'table', title: 'Prix' },
+    data: { from: 'table', table: 'b', columns: [0] },
+    decor: { bars: false, arrows: false, heat: false, sparkline: false },
+  });
+  expect(after.tables).toEqual([
+    {
+      ...{ id: 'b', name: 'Prix', columns: [{ name: 'Lot', kind: 'text' }], rows: [['A']] },
+      ...{ source: 'Atelier', date: '2026-01-31' },
+    },
+  ]);
+  expect(after.mentions).toEqual({ licence: 'default', note: null });
+});
+test('the other blocks of version 1 keep what they said', () => {
+  const after = parseDefinition(VERSION_1['every-type']);
+  const by = Object.fromEntries((after.pages[0]?.blocks ?? []).map((block) => [block.id, block]));
+  expect(by['kpi-1']).toMatchObject({ kind: 'figure', target: null, label: 'Réparations' });
+  expect(by['kpi-1']).toMatchObject({
+    data: { request: { compare: 'previous-year', period: { kind: 'last-months', count: 12 } } },
+  });
+  expect(by['pictogram-1']).toMatchObject({ icon: 'wrench', tint: 'text' });
+  const whole = { x: 0, y: 0, width: 1, height: 1 };
+  expect(by['image-1']).toMatchObject({ asset: 'photo-1', crop: whole, tone: 'original' });
+  expect(by['shape-1']).toMatchObject({ shape: 'rectangle', paint: { kind: 'solid', color: '#1f5a96' } });
+  expect(by['shape-2']).toMatchObject({ shape: 'line', paint: { kind: 'solid', color: null } });
+  const untitled = parseDefinition(VERSION_1.settings);
+  expect(untitled.tables.map(({ name }) => name)).toEqual(['Tableau']);
+  expect(untitled.pages[0]?.blocks[0]).toMatchObject({ title: null });
+});
+test.each(Object.entries(VERSION_1))('%s of version 1 loses nothing, and is read once', (_, saved) => {
+  const copy = structuredClone(saved);
+  const after = parseDefinition(saved);
+  expect(saved).toEqual(copy);
+  expect(parseDefinition(after)).toEqual(after);
+  expect(parseDefinition(JSON.parse(JSON.stringify(after)))).toEqual(after);
+  const { pages, schemaVersion: _version, ...rest } = saved;
+  expect(after).toMatchObject(rest);
+  const own = (block: object) => {
+    const { id, type, mode, alt, placement } = block as Block;
+    return { id, type, mode, alt, placement };
+  };
+  expect(after.pages[0]?.blocks.map(own)).toEqual(pages[0].blocks.map(own));
+  const texts = (blocks: readonly object[]) => blocks.filter((block) => own(block).type === 'text');
+  expect(texts(after.pages[0]?.blocks ?? [])).toEqual(texts(pages[0].blocks));
+});
+test('a malformed definition of version 1 is refused with its place, never with a crash', () => {
+  const page = (...blocks: unknown[]) => version1(...(blocks as never[]));
+  expect(refusal({ schemaVersion: 1 })).toContain('/pages');
+  expect(refusal({ ...VERSION_1.empty, pages: 'x' })).toEqual(['/pages']);
+  expect(refusal({ ...VERSION_1.empty, pages: [null] })).toEqual(['/pages/0']);
+  expect(refusal({ ...VERSION_1.empty, pages: [{ id: 'p', blocks: null }] })).toEqual(['/pages/0/blocks']);
+  expect(refusal(page(null))).toEqual(['/pages/0/blocks/0']);
+  expect(refusal(page([], 'x'))).toEqual(['/pages/0/blocks/0', '/pages/0/blocks/1']);
+  for (const type of ['kpi', 'chart', 'table', 'pictogram', 'image', 'shape'])
+    expect(refusal(page({ ...base('a'), type }))[0], type).toMatch(/^\/(pages\/0\/blocks\/0|tables\/0)\//);
+  // What version 1 refused is still refused, not dropped on the way.
+  const extra = { ...VERSION_1.editor.pages[0].blocks[2], token: 'x' };
+  expect(refusal(page(extra))).toEqual(['/pages/0/blocks/0']);
+  const table = { ...VERSION_1.settings.pages[0].blocks[0], token: 'x' };
+  expect(refusal(page(table))).toEqual(['/pages/0/blocks/0']);
+});
+test('a more recent definition is named as such', () => {
+  expect(SCHEMA_VERSION).toBe(2);
+  expect(() => migrate({ ...VERSION_1.empty, schemaVersion: 3 })).toThrow('definition too-recent');
+});
+
+const chart = (data: BlockOf<'chart'>['data']): BlockOf<'chart'> => ({
+  ...{ ...base('c'), type: 'chart', kind: 'bar', title: null },
+  ...{ data, options: neutralOptions() },
+});
+const asked = (changes: Partial<DataRequest>) =>
+  chart({ from: 'catalogue', request: { ...neutralRequest(), ...REPAIRS, ...changes } });
+type Table = Definition['tables'][number];
+const table = (id: string, changes: Partial<Table> = {}): Table => ({
+  ...{ id, name: 'Prix', rows: [], source: 'Atelier', date: '2026-01-31' },
+  columns: ['Lot', 'Prix', 'Avant'].map((name, i) => ({ name, kind: i ? 'number' : 'text' })),
+  ...changes,
+});
+const holding = (tables: Table[], ...blocks: Block[]) => ({
+  ...{ ...newDefinition('p'), tables },
+  pages: [{ id: 'p', blocks }],
+});
+const typed = { from: 'table', table: 't', label: 0, value: 1, previous: null, with: [] } as const;
+
+test('a second grouping needs a first one, and no spread', () => {
+  const splitBy = { kind: 'time', unit: 'year' } as const;
+  const groupBy = { kind: 'dimension', dimension: 'zone', limit: 8 } as const;
+  expect(() => parseDefinition(holding([], asked({ groupBy, splitBy })))).not.toThrow();
+  const at = ['/pages/0/blocks/0/data/request'];
+  expect(refusal(holding([], asked({ splitBy })))).toEqual(at);
+  expect(refusal(holding([], asked({ groupBy, splitBy, spread: true })))).toEqual(at);
+});
+test('typed tables: ten, 300,000 characters, one identifier each', () => {
+  const ids = (count: number) => Array.from({ length: count }, (_, i) => table(`t${i}`));
+  expect(() => parseDefinition(holding(ids(10)))).not.toThrow();
+  expect(refusal(holding(ids(11)))).toEqual(['/tables']);
+  expect(refusal(holding([table('t'), table('t')]))).toEqual(['/tables/1/id']);
+  const columns = [{ name: 'Lot', kind: 'text' as const }];
+  const cells = (count: number) => Array.from({ length: count }, () => ['a'.repeat(500)]);
+  const half = table('a', { columns, rows: cells(300) });
+  expect(() => parseDefinition(holding([half, { ...half, id: 'b' }]))).not.toThrow();
+  const more = [half, { ...half, id: 'b' }, table('c', { columns, rows: [['a']] })];
+  expect(refusal(holding(more))).toEqual(['/tables']);
+});
+test('a block names a typed table that exists, and columns that it has', () => {
+  const at = '/pages/0/blocks/0/data';
+  const has = [table('t')];
+  expect(() => parseDefinition(holding(has, chart({ ...typed, previous: 2, with: [1] })))).not.toThrow();
+  expect(refusal(holding([], chart({ ...typed, with: [] })))).toEqual([`${at}/table`]);
+  expect(refusal(holding(has, chart({ ...typed, value: 19, with: [] })))).toEqual([`${at}/value`]);
+  expect(refusal(holding(has, chart({ ...typed, value: 20, with: [] })))).toEqual([`${at}/value`]);
+  expect(refusal(holding(has, chart({ ...typed, label: 3, with: [] })))).toEqual([`${at}/label`]);
+  expect(refusal(holding(has, chart({ ...typed, previous: 3, with: [] })))).toEqual([`${at}/previous`]);
+  expect(refusal(holding(has, chart({ ...typed, with: [1, 3] })))).toEqual([`${at}/with/1`]);
+  const shown = (columns: number[], id = 't'): Block => ({
+    ...{ ...base('b'), type: 'table', title: null, data: { from: 'table', table: id, columns } },
+    decor: { bars: false, arrows: false, heat: false, sparkline: false },
+  });
+  expect(() => parseDefinition(holding(has, shown([2, 0])))).not.toThrow();
+  expect(refusal(holding(has, shown([0, 3])))).toEqual([`${at}/columns/1`]);
+  expect(refusal(holding(has, shown([0], 'gone')))).toEqual([`${at}/table`]);
+});
+test.each([
+  ['https://workshop.example/bilan?annee=2025#prix', true],
+  ['http://workshop.example', true],
+  [`https://workshop.example/${'a'.repeat(475)}`, true],
+  [`https://workshop.example/${'a'.repeat(476)}`, false],
+  ['javascript:alert(1)', false],
+  ['JavaScript:alert(1)', false],
+  ['data:text/html,x', false],
+  ['https://user:secret@workshop.example/', false],
+  ['https://user@workshop.example/', false],
+  ['workshop.example', false],
+  ['', false],
+])('address of a QR code %s: %s', (url, accepted) => {
+  const definition = holding([], { ...base('q'), type: 'qr', url });
+  if (accepted) expect(parseDefinition(definition)).toEqual(definition);
+  else expect(refusal(definition)).toEqual(['/pages/0/blocks/0/url']);
+});
+
+test('a hidden comparison and a spread hold together, or are refused', () => {
+  const point = { key: 'a', label: 'A', value: 3 };
+  const accepts = (more: object) => dataPointSchema.safeParse({ ...point, ...more }).success;
+  const spread = { low: 1, q1: 2, median: 3, q3: 4, high: 5 };
+  expect(accepts({ previous: null, previousMasked: true, spread })).toBe(true);
+  expect(accepts({ previous: 2, previousMasked: true })).toBe(false);
+  expect(accepts({ value: null, masked: true, spread })).toBe(false);
+  expect(accepts({ spread: { ...spread, q1: 6 } })).toBe(false);
+});
+test('the series of a result have the same keys as its points', () => {
+  const points = ['a', 'b'].map((key) => ({ key, label: key, value: 1 }));
+  const result = {
+    ...{ indicator: 'typed@1', name: 'Prix', unit: '', decimals: 0, additivity: 'sum', direction: 'neutral' },
+    ...{ period: null, grouping: { kind: 'dimension', dimension: 'zone', name: 'Zone' }, compare: 'none' },
+    ...{ points, total: 2, typed: true, provisional: true },
+    split: { kind: 'dimension', dimension: 'trade', name: 'Métier' },
+    source: { label: 'Atelier', updatedAt: null, queriedAt: '2026-01-15T10:00:00Z' },
+  };
+  const accepts = (more: object) => dataResultSchema.safeParse({ ...result, ...more }).success;
+  const one = { key: 's', label: 'S', points };
+  expect(accepts({ series: [one] })).toBe(true);
+  expect(accepts({ series: Array.from({ length: 13 }, () => one) })).toBe(false);
+  expect(accepts({ series: [{ ...one, points: points.slice(1) }] })).toBe(false);
+  expect(accepts({ previousTotal: null, previousTotalMasked: true })).toBe(true);
+  expect(accepts({ previousTotal: 1, previousTotalMasked: true })).toBe(false);
+});

@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { neutralRequest } from '@mapstudio/core';
 import { afterEach, expect, test, vi } from 'vitest';
 import { parseCapabilities } from '../planner/capabilities.ts';
 import { planRequest } from '../planner/plan.ts';
@@ -23,6 +24,8 @@ test('the Worker and all it imports have no way to reach the network', async () 
     for (const [, name = ''] of text.matchAll(IMPORT)) {
       if (name.startsWith('.')) await read(new URL(name, url));
       else if (name === '@mapstudio/core') await read(new URL('../../../core/src/index.ts', import.meta.url));
+      else if (name === '@mapstudio/core/schema')
+        await read(new URL('../../../core/src/schema/index.ts', import.meta.url));
       else packages.add(name);
     }
   };
@@ -47,7 +50,10 @@ test('it answers with the result, or with the code of the error', async () => {
     maxRecordCount: 10,
     supportsStatistics: true,
   });
-  const request = { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' } as const;
+  const request = {
+    ...{ indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+    ...neutralRequest(),
+  } as const;
   const scope = {
     period: { kind: 'year', year: 2024 },
     entity: null,

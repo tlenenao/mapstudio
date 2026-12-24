@@ -21,6 +21,7 @@ import {
   readableText,
   savedLines,
   styleOf,
+  type TextRole,
   textKey,
   typeset,
 } from './index.ts';
@@ -311,6 +312,19 @@ describe('styleOf', () => {
       tag: 'h1',
       style: { family: 'Source Serif 4', size: 26, lineHeight: 1.15, weight: 700, color: '#000000' },
     });
+  });
+  test('the other roles', () => {
+    const of = (role: TextRole) => {
+      const { tag, style } = styleOf(role, 'body', DEFAULT_THEME, 10);
+      return [tag, style.size, style.weight, style.family === DEFAULT_THEME.fonts.title];
+    };
+    expect(of('overline')).toEqual(['p', 9, 700, false]);
+    expect(of('standfirst')).toEqual(['p', 12, 400, false]);
+    expect(of('takeaways')).toEqual(['p', 10.5, 400, false]);
+    expect(of('quote')).toEqual(['p', 13, 400, true]);
+    expect(of('note')).toEqual(['p', 8, 400, false]);
+    // As the sources: still readable once printed.
+    expect(styleOf('note', 'body', DEFAULT_THEME, 8).style.size).toBe(7);
   });
   test('sources are never under 7 points', () => {
     expect(styleOf('sources', 'body', DEFAULT_THEME, 10)).toMatchObject({ tag: 'p', style: { size: 8 } });

@@ -95,13 +95,30 @@ test.each<[string, Block]>([
     'table',
     {
       ...{ id: 'one', type: 'table', mode, placement, alt: 'Tableau', title: null },
-      ...{ columns: [{ name: 'Nom', kind: 'text' }], rows: [], source: 'Atelier', date: '2026-01-15' },
+      data: { from: 'table', table: 't', columns: [0] },
+      decor: { bars: false, arrows: false, heat: false, sparkline: false },
     },
   ],
-  ['pictogram', { id: 'one', type: 'pictogram', mode, placement, alt: 'Roue', icon: 'wheel@1' }],
-  ['image', { id: 'one', type: 'image', mode, placement, alt: 'Photo', asset: 'photo' }],
+  ['pictogram', { id: 'one', type: 'pictogram', mode, placement, alt: 'Roue', icon: 'wheel', tint: 'text' }],
+  [
+    'image',
+    {
+      ...{ id: 'one', type: 'image', mode, placement, alt: 'Photo', asset: 'photo' },
+      ...{ crop: { x: 0, y: 0, width: 1, height: 1 }, tone: 'original' },
+    },
+  ],
+  ['qr', { id: 'one', type: 'qr', mode, placement, alt: 'Lien', url: 'https://workshop.example/' }],
+  [
+    'shape with an arrow',
+    {
+      ...{ id: 'one', type: 'shape', mode, placement, alt: null },
+      ...{ shape: 'arrow', paint: { kind: 'solid', color: null } },
+    },
+  ],
 ])('a %s is only a frame with its name so far: it stops every export', (_type, block) => {
-  const drawn = [computed('one', { kind: 'shape', shape: 'rectangle', fill: '#eeeeee' })];
+  const root = { tag: 'svg' as const, attributes: {}, children: [] };
+  const drawingRect = { x: 0, y: 0, width: 10, height: 10 };
+  const drawn = [computed('one', { kind: 'drawing', caption: [], drawingRect, drawing: root })];
   for (const output of OUTPUTS) {
     expect(preflight(compositionOf([], { blocks: [block], drawn }), output)).toEqual({
       blocking: [problem('not-drawn')],
