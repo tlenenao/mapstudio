@@ -119,7 +119,6 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   // A tab that stays visible: one screen must not show two states of a layer. What is asked is the key, not the
   // definition, which changes at each edit. One renewal on its way serves the next questions too.
   const question = hashKey([asked.map(({ request }) => request), period, entity]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new question is the reason to run.
   useEffect(() => {
     void session.cache.refetchQueries(
       {

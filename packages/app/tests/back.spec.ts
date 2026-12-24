@@ -11,7 +11,8 @@ const test = guarded.extend<{ restored: () => Promise<boolean> }>({
         if (persisted) sessionStorage.setItem('restored', 'yes');
       });
     });
-    await use(() => page.evaluate(() => sessionStorage.getItem('restored') === 'yes'));
+    // The reload may interrupt the question: the test asks again.
+    await use(() => page.evaluate(() => sessionStorage.getItem('restored') === 'yes').catch(() => false));
   },
 });
 test.use({
