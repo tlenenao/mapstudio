@@ -16,6 +16,7 @@ export const ZONES: LayerFacts = {
     number('people', 'Population'),
   ],
   nameField: 'name',
+  sublayers: [],
   problem: null,
 };
 export const POINTS: LayerFacts = { ...ZONES, key: 'workshops', title: 'Ateliers', geometry: 'point' };
