@@ -53,7 +53,7 @@ async function start(): Promise<Started> {
       wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       random: randomText,
       navigate: (url) => location.assign(url),
-      claim: async () => true,
+      claim: claimWithLocks(navigator.locks),
     },
   );
   // Replaced, not followed: neither the address nor the history keeps the code and the state.
