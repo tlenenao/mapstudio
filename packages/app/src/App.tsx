@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Route, Switch } from 'wouter';
+import { Link, Route, Switch } from 'wouter';
 import { texts } from './texts.ts';
 
 const Library = lazy(() => import('./routes/Library.tsx'));
@@ -15,6 +15,12 @@ export function App() {
         <Route path="/e/:id" component={Editor} />
         <Route path="/render" component={Render} />
         <Route path="/auth/callback" component={Callback} />
+        <Route>
+          <main>
+            <h1>{texts.notFound.title}</h1>
+            <Link href="/">{texts.notFound.home}</Link>
+          </main>
+        </Route>
       </Switch>
     </Suspense>
   );

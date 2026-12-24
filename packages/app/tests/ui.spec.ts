@@ -98,12 +98,20 @@ test.describe('TextField', () => {
     await expect(live).toHaveText('Le titre est obligatoire.');
     await expectAccessible(page);
   });
-  test('commits with Enter, and when it loses the focus', async ({ page }) => {
+  test('commits a changed value, with Enter or when it loses the focus', async ({ page }) => {
     const field = page.getByRole('textbox', { name: 'Titre' });
     await field.fill('Bilan');
     await expect(calls(page)).toHaveText('');
     await field.press('Enter');
     await expect(calls(page)).toHaveText('commit');
+    // Already committed, then never changed.
+    await field.press('Tab');
+    await expect(field).not.toBeFocused();
+    await field.press('Enter');
+    await field.press('Tab');
+    await expect(field).not.toBeFocused();
+    await expect(calls(page)).toHaveText('commit');
+    await field.fill('Synthèse');
     await field.press('Tab');
     await expect(calls(page)).toHaveText('commit commit');
   });
@@ -203,7 +211,8 @@ test.describe('the colours', () => {
     'on-inverse': ['inverse'],
   };
   // Outlines and borders that show a control or the focus.
-  const graphic = { focus: ['background', 'surface'], control: ['background', 'surface'] };
+  const behind = ['background', 'surface', 'hover', 'info', 'warning', 'error'];
+  const graphic = { focus: behind, control: behind };
   const decorative = ['line', 'scrim'];
 
   test('reach 4.5:1 for text and 3:1 for controls', async ({ page }) => {

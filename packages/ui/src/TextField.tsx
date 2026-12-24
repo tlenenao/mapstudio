@@ -1,13 +1,14 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { TextField as AriaTextField, FieldError, Input, Label, Text } from 'react-aria-components/TextField';
 import styles from './TextField.module.css';
 
 export function TextField({
   label,
-  description,
-  error,
+  value,
+  onChange,
   onCommit,
-  ...props
+  error,
+  description,
 }: {
   label: string;
   value: string;
@@ -16,16 +17,27 @@ export function TextField({
   error?: string | null;
   description?: string;
 }): ReactNode {
+  // At the focus, then at each commit.
+  const committed = useRef(value);
+  const commit = () => {
+    if (value === committed.current) return;
+    committed.current = value;
+    onCommit?.();
+  };
   return (
     <AriaTextField
-      {...props}
+      value={value}
+      onChange={onChange}
       className={`${styles.field}`}
       isInvalid={Boolean(error)}
       validationBehavior="aria"
-      onBlur={() => onCommit?.()}
+      onFocus={() => {
+        committed.current = value;
+      }}
+      onBlur={commit}
       onKeyDown={(event) => {
         // While a character is being composed, Enter only accepts it.
-        if (event.key === 'Enter' && !event.nativeEvent.isComposing) onCommit?.();
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) commit();
       }}
     >
       <Label className={`${styles.label}`}>{label}</Label>
