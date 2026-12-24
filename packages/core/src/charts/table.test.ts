@@ -231,6 +231,141 @@ test('no fault in any frame, and a description that stays short', () => {
   expect(describeTable('Zones', fiveOf(300, ALL))).toMatch(/Et \d+ autres lignes\.$/);
 });
 
+const named = (...keys: string[]) =>
+  keys.map((key, i) => ({ key, label: key === '__others__' ? 'Autres' : `Zone ${key}`, value: 90 - 10 * i }));
+const second = (points: DataPoint[], changes = {}) => resultOf({ name: 'Délai', points, ...changes });
+test('an indicator that has other groups: no figure of another group, nothing lost in silence', () => {
+  const main = resultOf({ points: named('A', 'B', '__others__') });
+  const view = tableOf(inputOf(main, { others: [second(named('C', 'A', 'D', '__others__'))] }), NONE);
+  expect(view.rows.map(({ cells }) => cells[2])).toEqual(['80', 'non détaillé', 'non comparable']);
+  const note =
+    'Délai : non affichés : Zone C, Zone D, Autres ; « non détaillé » : dans « Autres » ou sans donnée';
+  expect(view.notes).toEqual([note]);
+  for (const width of [90, 60]) {
+    const drawing = renderTable(view, contextOf(width, 60));
+    expect(textsOf(drawing).join(' ')).toContain(note);
+    expect(faults(drawing, width, 60)).toEqual([]);
+  }
+  expect(describeTable('Zones', view)).toContain(`${note}.`);
+  // Without "Autres", a group that is not there has no data.
+  const whole = tableOf(inputOf(main, { others: [second(named('A', 'C'))] }), NONE);
+  expect(whole.rows.map(({ cells }) => cells[2])).toEqual(['90', 'n.\u00a0d.', 'non comparable']);
+  expect(whole.notes).toEqual(['Délai : non affichés : Zone C']);
+  const many = second(named('A', ...'CDEFGHI'));
+  expect(tableOf(inputOf(main, { others: [many] }), NONE).notes?.[0]).toMatch(/Zone E et 4 autres$/);
+});
+test('an indicator that has the same groups, in any order, fills them all', () => {
+  const main = resultOf({ points: named('A', 'B', '__others__') });
+  const view = tableOf(inputOf(main, { others: [second(named('B', 'A', '__others__'))] }), NONE);
+  expect(view.rows.map(({ cells }) => cells[2])).toEqual(['80', '90', '70']);
+  expect(view.notes).toBeUndefined();
+});
+test('two long names never read the same', () => {
+  const start = 'Atelier municipal de réparation et de prêt de vélos du quartier de la gare centrale';
+  const points = ['nord', 'sud'].map((end, i) => ({ key: end, label: `${start} ${end}`, value: 5 - i }));
+  for (const width of [90, 60, 40]) {
+    const drawing = renderTable(tableOf(inputOf(resultOf({ points })), NONE), contextOf(width, 60));
+    const words = textsOf(drawing).join(' ');
+    expect(words, `${width}`).toMatch(/nord.*sud/);
+    expect(faults(drawing, width, 60)).toEqual([]);
+  }
+});
+test('small lines: their scale is said, and so are protected months', () => {
+  const [a, b, c] = ['G0', 'G1', 'G2'] as [string, string, string];
+  const at = (key: string, value: number | null): DataPoint =>
+    value === null ? { ...masked(key), label: key } : { key, label: key, value };
+  const timed = (changes: Partial<DataResult> = {}) =>
+    resultOf({
+      points: groups(6, 9, 4),
+      split: { kind: 'time', unit: 'month' },
+      series: [1, 2, 3, 4].map((i) => ({
+        key: `2020-0${i}`,
+        label: '',
+        points: [at(a, i), at(b, i === 2 || i === 3 ? null : i), at(c, null)],
+      })),
+      ...changes,
+    });
+  const view = tableOf(inputOf(timed()), { ...NONE, sparkline: true });
+  expect(view.rows.map(({ cells }) => cells[2])).toEqual([
+    'de 1 à 4',
+    'de 1 à 4 (Donnée protégée)',
+    'protégé',
+  ]);
+  const drawing = renderTable(view, contextOf(90, 60));
+  expect(textsOf(drawing)).toEqual(
+    expect.arrayContaining(['Tendance : échelle propre à chaque ligne', 'Donnée protégée', 'protégé']),
+  );
+  expect(faults(drawing, 90, 60)).toEqual([]);
+  const plain = timed({ points: groups(6) });
+  expect(
+    textsOf(renderTable(tableOf(inputOf(plain), { ...NONE, sparkline: true }), contextOf(90, 60))),
+  ).not.toContain('Donnée protégée');
+  // Months would add up to what is masked: that of all the groups, or of one.
+  const total = tableOf(inputOf(timed({ total: null, totalMasked: true })), { ...NONE, sparkline: true });
+  expect(total.columns.map(({ kind }) => kind)).not.toContain('spark');
+  expect(total.rows.some(({ spark }) => spark)).toBe(false);
+  const one = timed({ points: [...groups(6), { ...masked(b) }] });
+  expect(tableOf(inputOf(one), { ...NONE, sparkline: true }).rows[1]).toEqual({
+    cells: ['Zone G1', null, null],
+    masked: true,
+  });
+});
+test('a masked total hides the figures that add up to it, in every indicator', () => {
+  const beside = second(named('A', 'B'), { total: null, totalMasked: true });
+  const view = tableOf(inputOf(resultOf({ points: named('A', 'B') }), { others: [beside] }), NONE);
+  expect(view.rows.map(({ cells }) => cells[2])).toEqual(['protégé', 'protégé']);
+  const points = named('A', 'B').map((point) => ({ ...point, previous: 7 }));
+  const before = resultOf({
+    points,
+    compare: 'previous-year',
+    previousTotal: null,
+    previousTotalMasked: true,
+  });
+  const changes = tableOf(inputOf(before), ALL);
+  expect(changes.rows.map(({ cells }) => cells[2])).toEqual(['protégé', 'protégé']);
+  expect(changes.rows.some(({ change }) => change)).toBe(false);
+});
+test('a head is written smaller rather than cut, and never without its unit', () => {
+  const headed = (name: string, width: number) => {
+    const others = [
+      second(groups(3, 2), { name, unit: 'jours ouvrés' }),
+      second(groups(1, 2), { name, unit: 'km' }),
+    ];
+    const drawing = renderTable(
+      tableOf(inputOf(resultOf({ points: groups(3, 2) }), { others }), NONE),
+      contextOf(width, 60),
+    );
+    expect(faults(drawing, width, 60)).toEqual([]);
+    return textsOf(drawing).join(' ');
+  };
+  for (const width of [120, 90, 75]) {
+    const words = headed('Durée moyenne de réparation', width);
+    expect(words, `${width}`).toContain('(jours ouvrés)');
+    expect(words).toContain('(km)');
+    expect(words).not.toContain('…');
+  }
+  expect(headed('Durée moyenne constatée avant la réparation complète des vélos '.repeat(3), 90)).toContain(
+    '(km)',
+  );
+});
+test('coloured cells stay in the frame, whatever their column', () => {
+  for (const width of [90, 60, 40]) {
+    const drawing = renderTable(
+      tableOf(inputOf(resultOf({ points: groups(9, 5, 1) })), { ...NONE, heat: true }),
+      contextOf(width, 40),
+    );
+    for (const { attributes: a } of nodesOf(drawing, 'rect')) {
+      expect(a.x ?? 0).toBeGreaterThanOrEqual(0);
+      expect((a.x ?? 0) + (a.width ?? 0)).toBeLessThanOrEqual(width + 0.001);
+    }
+  }
+});
+test('a sentence that ends with an abbreviation has one full stop', () => {
+  const view = tableOf(inputOf(resultOf({ points: named('A') }), { others: [second(named('C'))] }), NONE);
+  expect(describeTable('Zones', view)).toContain('Délai n.\u00a0d. ');
+  expect(describeTable('Zones', view)).not.toContain('..');
+});
+
 // Advance widths of the ten digits, in units of the font of the application.
 const FILES = '../../../app/node_modules/@fontsource/source-sans-3/files/source-sans-3-latin-';
 function digitsOf(weight: number): number[] {

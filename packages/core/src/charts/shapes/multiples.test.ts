@@ -9,7 +9,7 @@ import {
   svgNodeSchema,
 } from '../../schema/index.ts';
 import { fit } from '../draw.ts';
-import { chartProblems, inputOf, prepareCharts, renderChart } from '../index.ts';
+import { chartProblems, describeChart, inputOf, prepareCharts, renderChart } from '../index.ts';
 import {
   byMonth,
   contextOf,
@@ -167,4 +167,38 @@ test('no fault in any frame, whatever the series', () => {
           drawn++;
         }
   expect(drawn).toBeGreaterThan(80);
+});
+
+test('the text alternative names the panels, and counts what is protected in them', () => {
+  const result = splitOf(MONTHS, [3, 1, 2], (i, points) =>
+    points.map((point, j) =>
+      i === 0 && j < 2
+        ? { ...masked(point.key), label: point.key }
+        : i === 1 && j === 3
+          ? { ...point, value: null }
+          : point,
+    ),
+  );
+  for (const kind of ['line', 'bar'] as const) {
+    const text = describeChart(kind, inputWith(result));
+    // The one that hides something comes last, as in the drawing: its rank tells nothing.
+    expect(text).toContain('3 vignettes à la même échelle : Cobalt, Émeraude, Amber.');
+    expect(text).toContain('2 valeurs protégées.');
+    expect(text).toContain('1 valeur non disponible.');
+    // The highest of those drawn, not of their sums.
+    expect(text).toContain('Maximum affiché : Amber, mai 2020, 27.');
+    expect(text).not.toContain('Total');
+  }
+  // The option is only for some forms.
+  expect(describeChart('histogram', inputWith(result))).not.toContain('vignettes');
+});
+test('the text alternative of panels stays short', () => {
+  const long = 'Atelier '.repeat(25);
+  const result = splitOf(
+    resultOf({ name: long, unit: long }),
+    Array.from({ length: 12 }, (_, i) => i + 1),
+  );
+  const named = { ...result, series: result.series?.map((one) => ({ ...one, label: long + one.key })) };
+  const annotations = Array.from({ length: 8 }, () => ({ kind: 'line', at: 10, label: long.slice(0, 120) }));
+  expect(describeChart('bar', inputWith(named, { annotations })).length).toBeLessThan(2000);
 });

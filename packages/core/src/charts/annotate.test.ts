@@ -66,7 +66,7 @@ test.each([
     [60, 90],
   ] as const) {
     const drawing = draw('bar', resultOf(), [line(at, 'Objectif')], width, height);
-    expect(textsOf(drawing).includes('Objectif')).toBe(shown);
+    expect(textsOf(drawing).join(' ').includes('Objectif :')).toBe(shown);
     expect(rulesOf(drawing).length > 0).toBe(shown);
     expect(faults(drawing, width, height)).toEqual([]);
   }
@@ -82,14 +82,14 @@ test('the mean is that of the groups shown, and is refused beside a single maske
   const others: DataPoint = { key: '__others__', label: 'Autres', value: 900 };
   expect(
     textsOf(draw('bar', resultOf({ points: [...groups(10, 20), others] }), [line('mean')])).join(' '),
-  ).toContain('Moyenne : 15');
+  ).toContain('Moyenne des valeurs affichées : 15');
   const two = resultOf({ points: [...groups(10, 20), masked('A'), masked('B')] });
-  expect(textsOf(draw('bar', two, [line('mean')])).join(' ')).toContain('Moyenne : 15');
+  expect(textsOf(draw('bar', two, [line('mean')])).join(' ')).toContain('Moyenne des valeurs affichées : 15');
   const one = resultOf({ points: [...groups(10, 20), masked('A')], total: 45 });
   expect(textsOf(draw('bar', one, [line('mean')])).join(' ')).not.toContain('Moyenne');
   expect(chartProblems('bar', inputWith(one, line('mean')))).toEqual(['annotation-hidden']);
   const words = describeChart('bar', inputWith(one, line('mean')));
-  expect(words).toContain('Repères non affichés : Moyenne.');
+  expect(words).toContain('Repères non affichés : Moyenne des valeurs affichées.');
   expect(words).not.toMatch(/15|45/);
 });
 test('the previous period is a grey surface behind the line, with its name', () => {
@@ -156,8 +156,8 @@ test('a form without a plot shows none, and says it', () => {
   const result = resultOf({ points: groups(3, 2, 1), total: 6 });
   const input = inputWith(result, line(2, 'Objectif'));
   expect(chartProblems('donut', input)).toEqual(['annotation-hidden']);
-  expect(describeChart('donut', input)).toMatch(/Repères non affichés : Objectif\.$/);
-  expect(textsOf(renderChart('donut', input, contextOf(90, 60)))).not.toContain('Objectif');
+  expect(describeChart('donut', input)).toMatch(/Repères non affichés : Objectif : 2\.$/);
+  expect(textsOf(renderChart('donut', input, contextOf(90, 60)))).not.toContain('Objectif : 2');
 });
 test('eight annotations in a small frame never overlap, and those without room are told', () => {
   const all = [
@@ -196,13 +196,13 @@ test('eight annotations in a small frame never overlap, and those without room a
 });
 test('annotations are read in the text alternative, whose length stays limited', () => {
   const text = describeChart('line', inputWith(MONTHS, line(30, 'Objectif'), event('2020-04', 'Ouverture')));
-  expect(text).toMatch(/Repères : Objectif ; avril 2020, Ouverture\.$/);
+  expect(text).toMatch(/Repères : Objectif : 30 ; avril 2020, Ouverture\.$/);
   const long = Array.from({ length: 8 }, (_, i) => callout(`2020-0${i + 1}`, 'x'.repeat(120)));
   expect(describeChart('line', inputWith(MONTHS, ...long)).length).toBeLessThan(2000);
 });
 test('two lines across lying bars are both named, at the size of a half page', () => {
   const drawing = draw('bar', resultOf(), [line('mean'), line(48, 'Objectif de l’année')]);
-  expect(textsOf(drawing).join(' ')).toMatch(/Moyenne : 39.*Objectif de l’année/);
+  expect(textsOf(drawing).join(' ')).toMatch(/Moyenne des valeurs affichées : 39.*Objectif de l’année : 48/);
   expect(faults(drawing, 90, 60)).toEqual([]);
 });
 test('the previous period is named beside its last point, or against its line', () => {
@@ -286,4 +286,73 @@ test('a key that is not there, or that is protected, changes nothing', () => {
   const plain = renderChart('bar', inputOf(result), contextOf(180, 65));
   expect(highlighted('bar', result, 'gone')).toEqual(plain);
   expect(highlighted('bar', result, 'A')).toEqual(plain);
+});
+
+test('the figure of a line is where the line is', () => {
+  const said = (points: DataPoint[], annotation: Annotation, changes: Partial<DataResult> = {}) =>
+    textsOf(draw('bar', resultOf({ points, ...changes }), [annotation], 180, 65)).join(' ');
+  expect(said(groups(1, 2, 2), line('mean'))).toContain('affichées : 1,7');
+  expect(said(groups(2, 2, 1.9), line('mean'))).toContain('affichées : 2,0');
+  expect(said(groups(1.5, 1.6), line('mean'), { decimals: 1 })).toContain('affichées : 1,55');
+  expect(said(groups(60, 20), line(37.5))).toContain('37,5');
+  expect(said(groups(60, 20), line(37.5, 'Objectif'))).toContain('Objectif : 37,5');
+  expect(said(groups(60, 20), line(37, 'Objectif'), { decimals: 1 })).toContain('Objectif : 37,0');
+  const band: Annotation = { kind: 'band', at: { from: 12.25, to: 30 }, label: '' };
+  expect(said(groups(60, 20), band)).toContain('De 12,25 à 30');
+});
+test('a callout to a group without a value is not drawn, and is said to be hidden', () => {
+  const missing = byMonth([12, 18, null, 22]);
+  const protects = resultOf({ points: [...groups(20, 10), masked('A'), masked('B')] });
+  for (const [kind, result, key] of [
+    ['line', missing, '2020-03'],
+    ['bar', missing, '2020-03'],
+    ['bar', protects, 'A'],
+  ] as const) {
+    const input = inputWith(result, callout(key, 'Travaux'));
+    expect(textsOf(renderChart(kind, input, contextOf(180, 90)))).not.toContain('Travaux');
+    expect(chartProblems(kind, input)).toEqual(['annotation-hidden']);
+    expect(describeChart(kind, input)).toMatch(/Repères non affichés : [^.]+, Travaux\.$/);
+  }
+});
+test('the text alternative lists as shown only what is drawn in that frame', () => {
+  const input = inputWith(
+    MONTHS,
+    line(30, 'Objectif'),
+    callout('2020-07', 'Fête du vélo'),
+    callout('2020-08', 'Record du mois'),
+    callout('2020-09', 'Second atelier'),
+  );
+  for (const [width, height] of [
+    [40, 25],
+    [60, 40],
+    [180, 90],
+  ] as const) {
+    const context = contextOf(width, height);
+    const words = describeChart('line', input, context);
+    const [shown = '', hidden = ''] = words.slice(words.indexOf('Repères')).split('Repères non affichés');
+    const drawn = textsOf(renderChart('line', input, context)).join(' ');
+    for (const label of ['Objectif', 'Fête du vélo', 'Record du mois', 'Second atelier']) {
+      expect(shown.includes(label), `${width} ${label}`).toBe(drawn.includes(label));
+      expect(hidden.includes(label), `${width} ${label}`).toBe(!drawn.includes(label));
+    }
+  }
+});
+test('a protected comparison: no band when its total is, a word when some of its points are', () => {
+  const result = compared(MONTHS);
+  const total: DataResult = { ...result, previousTotal: null, previousTotalMasked: true };
+  const input = inputWith(total, previous);
+  expect(chartProblems('line', input)).toEqual(['annotation-hidden']);
+  expect(textsOf(renderChart('line', input, contextOf(180, 65))).join(' ')).not.toContain('Année');
+  // Not even through the axis.
+  const high = { ...total, points: total.points.map((point) => ({ ...point, previous: 5000 })) };
+  expect(renderChart('line', inputWith(high, previous), contextOf(180, 65))).toEqual(
+    renderChart('line', input, contextOf(180, 65)),
+  );
+  const points = result.points.map((point, i) =>
+    i === 3 || i === 4 ? { ...point, previous: null, previousMasked: true as const } : point,
+  );
+  const some = inputWith({ ...result, points }, previous);
+  expect(textsOf(renderChart('line', some, contextOf(180, 65))).join(' ')).toContain('Donnée protégée');
+  expect(describeChart('line', some)).toContain('Donnée protégée');
+  expect(describeChart('line', inputWith(result, previous))).not.toContain('protégée');
 });
