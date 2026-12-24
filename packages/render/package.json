@@ -10,5 +10,8 @@
     "fastify": "5.12.10",
     "pdf-lib": "1.17.1",
     "playwright": "1.66.1"
+  },
+  "devDependencies": {
+    "pdfjs-dist": "6.5.438"
   }
 }
