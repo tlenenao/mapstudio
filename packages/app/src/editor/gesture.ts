@@ -122,7 +122,6 @@ export function track(
       if (event.key !== 'Escape' || !moving) return;
       // Escape gives up the gesture only: the block stays selected.
       event.preventDefault();
-      event.stopImmediatePropagation();
       cancel();
     },
     { signal, capture: true },

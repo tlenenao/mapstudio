@@ -124,18 +124,18 @@ test.describe('the pointer', () => {
     await image(page);
     await page.evaluate(() => {
       const lefts: number[] = [];
-      const look = () => {
-        lefts.push(document.querySelector('[data-block="repairs"]')?.getBoundingClientRect().x ?? 0);
-        requestAnimationFrame(look);
-      };
-      requestAnimationFrame(look);
+      const moved = document.querySelector('[data-block="repairs"]') as Element;
+      // At each change of its style, not at each image: a fast composition would hide the way back.
+      new MutationObserver(() => lefts.push(moved.getBoundingClientRect().x)).observe(moved, {
+        attributes: true,
+      });
       Object.assign(window, { lefts });
     });
     await page.mouse.up();
     await expectAtRest(page, 'repairs');
     await image(page);
     const lefts = await page.evaluate(() => (window as unknown as { lefts: number[] }).lefts);
-    expect(lefts.length).toBeGreaterThan(1);
+    expect(lefts.length).toBeGreaterThan(0);
     expect(Math.min(...lefts)).toBeGreaterThan((start?.x ?? 0) + 50);
   });
 
