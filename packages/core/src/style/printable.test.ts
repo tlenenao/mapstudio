@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import type { Renderer } from '../schema/renderer.ts';
-import { type PrintFacts, printableProblems, SDK_VERSION } from './printable.ts';
+import { PRINT_LIMITS_VERSION, type PrintFacts, printableProblems } from './printable.ts';
 
 type Layer = PrintFacts['layers'][number];
 const LAYER: Layer = {
@@ -34,7 +34,7 @@ test('the list is that of the version of the SDK that the map package uses', () 
   const versions = Object.entries(dependencies).flatMap(([name, version]) =>
     name.startsWith('@arcgis') ? [version] : [],
   );
-  expect(versions).toEqual(versions.map(() => SDK_VERSION));
+  expect(versions).toEqual(versions.map(() => PRINT_LIMITS_VERSION));
 });
 
 test.each(

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { LayerSetting } from '../schema/map.ts';
 import { layerSettingSchema } from '../schema/map.ts';
-import type { Renderer } from '../schema/renderer.ts';
+import type { MapSymbol, Renderer } from '../schema/renderer.ts';
 import type { Label, StyleSpec, StyleType } from '../schema/style.ts';
 import { neutralLayer, neutralSpec } from './neutral.ts';
 import {
@@ -29,8 +29,12 @@ const OPEN: LayerPolicy = {
 };
 const SETTINGS = { freeColors: true, labelFonts: ['Example Sans'], protectedUrls: [] as string[] };
 
-const marker = (size: number) =>
-  ({ type: 'esriSMS', style: 'esriSMSCircle', color: [0, 0, 0, 255], size }) as const;
+const marker = (size: number): MapSymbol => ({
+  type: 'esriSMS',
+  style: 'esriSMSCircle',
+  color: [0, 0, 0, 255],
+  size,
+});
 const simple = (size: number): Renderer => ({ type: 'simple', symbol: marker(size) });
 const proportional = (minSize: number, maxSize: number): Renderer => ({
   ...(simple(8) as Extract<Renderer, { type: 'simple' }>),
