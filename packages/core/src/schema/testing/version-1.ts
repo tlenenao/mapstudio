@@ -126,3 +126,13 @@ export const VERSION_1: Record<'empty' | 'every-type' | 'editor' | 'charts' | 's
     export: { formats: ['svg', 'png'], profile: 'printer', bleed: 5 },
   },
 };
+
+/** Two tables, one of them with an empty title, and an icon whose version has two digits. */
+export const TWO_TABLES = version1(
+  ...['prices', 'delays'].map((id, order) => ({
+    ...{ ...locked(id), type: 'table', title: order === 0 ? '' : 'Délais', placement: grid('main', order) },
+    columns: [{ name: id, kind: 'text' }],
+    ...{ rows: [[id]], source: 'Atelier', date: '2026-01-31' },
+  })),
+  { ...auto('icon'), type: 'pictogram', icon: 'wrench@12', placement: grid('side', 0) },
+);

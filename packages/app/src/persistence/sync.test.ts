@@ -186,6 +186,7 @@ test('a send that never arrived, then another revision: conflict, draft untouche
 test.each([
   [400, () => changeOf([{ op: 'replace', path: '/pages/0/id', value: '?' }]), 'served' as Fate],
   [413, () => titled('a'), 413 as Fate],
+  [500, () => titled('a'), 500 as Fate],
 ])('%i is final: one send, the draft stays, and what follows is still written', async (_, change, fate) => {
   patches(fate);
   const tab = await edited();

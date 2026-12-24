@@ -41,6 +41,11 @@ test.each<[BlockProblem['kind'], string]>([
   for (const output of OUTPUTS)
     expect(preflight(compositionOf([found]), output)).toEqual({ blocking: [found], warnings: [] });
 });
+test('an advice about a chart is only a warning', () => {
+  const found = problem('chart', 'annotation-hidden');
+  for (const output of OUTPUTS)
+    expect(preflight(compositionOf([found]), output)).toEqual({ blocking: [], warnings: [found] });
+});
 test('a block without data is only a warning', () => {
   const found = problem('no-data');
   for (const output of OUTPUTS)

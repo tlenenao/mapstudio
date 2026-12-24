@@ -14,7 +14,7 @@ import {
   parseDefinition,
   SCHEMA_VERSION,
 } from './index.ts';
-import { VERSION_1, version1 } from './testing/version-1.ts';
+import { TWO_TABLES, VERSION_1, version1 } from './testing/version-1.ts';
 
 const placement = { mode: 'grid', slot: 'main', order: 0, span: null } as const;
 const base = (id: string) => ({ id, mode: 'locked' as const, alt: null, placement });
@@ -82,6 +82,18 @@ test('the other blocks of version 1 keep what they said', () => {
   const untitled = parseDefinition(VERSION_1.settings);
   expect(untitled.tables.map(({ name }) => name)).toEqual(['Tableau']);
   expect(untitled.pages[0]?.blocks[0]).toMatchObject({ title: null });
+});
+test('two tables of version 1 stay two, an empty title needs a name, and an icon loses its whole version', () => {
+  const after = parseDefinition(TWO_TABLES);
+  expect(after.tables).toMatchObject([
+    { id: 'prices', name: 'Tableau', columns: [{ name: 'prices' }], rows: [['prices']] },
+    { id: 'delays', name: 'Délais', columns: [{ name: 'delays' }], rows: [['delays']] },
+  ]);
+  expect(after.pages[0]?.blocks).toMatchObject([
+    { title: '', data: { table: 'prices' } },
+    { title: 'Délais', data: { table: 'delays' } },
+    { icon: 'wrench' },
+  ]);
 });
 test.each(Object.entries(VERSION_1))('%s of version 1 loses nothing, and is read once', (_, saved) => {
   const copy = structuredClone(saved);
@@ -175,6 +187,9 @@ test('a block names a typed table that exists, and columns that it has', () => {
   expect(() => parseDefinition(holding(has, shown([2, 0])))).not.toThrow();
   expect(refusal(holding(has, shown([0, 3])))).toEqual([`${at}/columns/1`]);
   expect(refusal(holding(has, shown([0], 'gone')))).toEqual([`${at}/table`]);
+  // Twice the same column says nothing more.
+  expect(refusal(holding(has, shown([2, 0, 2])))).toEqual([`${at}/columns/2`]);
+  expect(refusal(holding(has, chart({ ...typed, with: [2, 2] })))).toEqual([`${at}/with/1`]);
 });
 test.each([
   ['https://workshop.example/bilan?annee=2025#prix', true],
@@ -186,12 +201,39 @@ test.each([
   ['data:text/html,x', false],
   ['https://user:secret@workshop.example/', false],
   ['https://user@workshop.example/', false],
+  ['https:///user:secret@workshop.example', false],
+  ['https:\\\\user:secret@workshop.example', false],
+  ['https://:secret@workshop.example', false],
+  ['https://workshop.example/@amber?to=a@b.example', true],
   ['workshop.example', false],
   ['', false],
 ])('address of a QR code %s: %s', (url, accepted) => {
   const definition = holding([], { ...base('q'), type: 'qr', url });
   if (accepted) expect(parseDefinition(definition)).toEqual(definition);
   else expect(refusal(definition)).toEqual(['/pages/0/blocks/0/url']);
+});
+
+test('a crop stays inside its image', () => {
+  const image = (x: number, y: number, width: number, height: number) =>
+    holding([], {
+      ...{ ...base('i'), type: 'image', asset: 'photo-1', tone: 'original' },
+      crop: { x, y, width, height },
+    });
+  expect(() => parseDefinition(image(0.25, 0, 0.75, 1))).not.toThrow();
+  // 1.0000000000000002, once added.
+  expect(() => parseDefinition(image(0.7 + 0.1, 0, 0.1 + 0.1 + 1e-16, 1))).not.toThrow();
+  expect(refusal(image(0.5, 0, 0.6, 1))).toEqual(['/pages/0/blocks/0/crop']);
+  expect(refusal(image(0, 0.5, 1, 0.6))).toEqual(['/pages/0/blocks/0/crop']);
+});
+test('a band goes from the lowest to the highest', () => {
+  const band = (from: number, to: number) => {
+    const block = asked({});
+    block.options.annotations = [{ kind: 'band', at: { from, to }, label: '' }];
+    return holding([], block);
+  };
+  expect(() => parseDefinition(band(-3, 2))).not.toThrow();
+  expect(() => parseDefinition(band(2, 2))).not.toThrow();
+  expect(refusal(band(3, 2))).toEqual(['/pages/0/blocks/0/options/annotations/0/at']);
 });
 
 test('a hidden comparison and a spread hold together, or are refused', () => {

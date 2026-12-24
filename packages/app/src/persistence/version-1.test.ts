@@ -1,4 +1,5 @@
 import {
+  applyPatches,
   type ChangeRequest,
   type Definition,
   type DefinitionRecord,
@@ -8,7 +9,7 @@ import {
 } from '@mapstudio/core';
 import { IDBFactory } from 'fake-indexeddb';
 import { createStore } from 'idb-keyval';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { VERSION_1 } from '../../../core/src/schema/testing/version-1.ts';
 import { createDrafts, type Draft } from './draft.ts';
 import { createFakeService, type FakeService } from './testing/service.ts';
@@ -52,7 +53,7 @@ const OLD_FORM = [
     path: '/pages/0/blocks/6',
     value: { ...VERSION_1['every-type'].pages[0].blocks[4], id: 'prices' },
   } as JsonPatch),
-  renamed('Nouveau titre'),
+  { ...renamed('Nouveau titre'), label: 'renommer' },
 ];
 async function leave(changes: Partial<Draft> = {}): Promise<Draft> {
   const base: DefinitionRecord = {
@@ -65,6 +66,17 @@ async function leave(changes: Partial<Draft> = {}): Promise<Draft> {
   await drafts().write(draft);
   return draft;
 }
+/** The first changes reached the service, and its answer was lost. */
+function arrived(pending: Draft['pending'], count: number): void {
+  const at = service.find(ID);
+  at.definition = applyPatches(
+    BEFORE,
+    pending.slice(0, count).flatMap(({ patches }) => patches),
+  );
+  at.revision = 2;
+  at.changes.set(SENT, 2);
+}
+const UNDONE = [renamed('X'), renamed('Sans titre')];
 const expected = (): Definition => {
   const definition = structuredClone(NOW);
   const [, , kpi, chart, , shape] = definition.pages[0]?.blocks ?? [];
@@ -90,10 +102,10 @@ test('a draft written before the update keeps its waiting changes, and sends the
   const tab = openTab(service);
   const opened = await tab.sync.open();
   expect(opened.definition).toEqual(expected());
-  expect(opened.recovered).toBe(1);
+  expect(opened.recovered).toBe(OLD_FORM.length);
   await tab.sync.flush();
   expect(service.find(ID).definition).toEqual(expected());
-  expect(sent()).toMatchObject([{ schemaVersion: SCHEMA_VERSION, baseRevision: 1, label: 'modifier' }]);
+  expect(sent()).toMatchObject([{ schemaVersion: SCHEMA_VERSION, baseRevision: 1, label: 'renommer' }]);
   // One patch for each part that differs, and none on the version.
   expect(
     sent()[0]
@@ -106,36 +118,155 @@ test('a draft written before the update keeps its waiting changes, and sends the
   await tab.sync.flush();
   expect(service.find(ID).definition).toEqual({ ...expected(), title: { mode: 'auto', text: 'Ensuite' } });
 });
-test('a change already sent under its old identifier, but never arrived, is sent again', async () => {
-  await leave({ batch: { changeId: SENT, count: 2 } });
+test('the joined change keeps the identifier and the label of the last one', async () => {
+  await leave();
+  service.fate = ({ name }) => (name === 'PATCH' ? 'unreachable' : 'served');
   const tab = openTab(service);
   await tab.sync.open();
   await tab.sync.flush();
-  expect(service.find(ID).definition).toEqual(expected());
-  expect(sent().map(({ changeId }) => changeId)).not.toContain(SENT);
+  const { id, label } = OLD_FORM.at(-1) as Draft['pending'][number];
+  const { pending, base } = await stored();
+  expect(base.definition.schemaVersion).toBe(SCHEMA_VERSION);
+  expect(pending).toMatchObject([{ id, label }]);
 });
-test('a change already sent, and stored: a conflict to settle, never written twice nor dropped', async () => {
-  const before = await leave({ batch: { changeId: SENT, count: 1 } });
-  service.find(ID).revision = 2;
-  service.find(ID).changes.set(SENT, 2);
-  const tab = openTab(service);
-  expect((await tab.sync.open()).definition).toEqual(expected());
-  await tab.sync.flush();
-  expect(tab.sync.getState()).toMatchObject({ status: 'conflict', pending: 1, unwritten: 0 });
-  expect(sent()).toEqual([]);
-  expect(await stored()).toEqual({ ...before, tab: tab.id });
-  // Goes on working beside the conflict, then the tab crashes: everything is still there.
-  await tab.sync.add(titled('Encore'));
-  tab.kill();
-  service.find(ID).lock = null;
-  const again = openTab(service);
-  expect((await again.sync.open()).definition).toEqual({
-    ...expected(),
-    title: { mode: 'auto', text: 'Encore' },
+
+describe('a send that had left before the update', () => {
+  test('never arrived: asked again as it was, then sent in the new form', async () => {
+    const { pending } = await leave({ batch: { changeId: SENT, count: 2 } });
+    const tab = openTab(service);
+    await tab.sync.open();
+    await tab.sync.flush();
+    expect(service.find(ID).definition).toEqual(expected());
+    const [first, second, ...more] = sent();
+    expect(first).toMatchObject({ changeId: SENT, baseRevision: 1, schemaVersion: 1, label: 'modifier' });
+    expect(first?.patches).toEqual(pending.slice(0, 2).flatMap(({ patches }) => patches));
+    expect(second).toMatchObject({ baseRevision: 1, schemaVersion: SCHEMA_VERSION });
+    expect(second?.changeId).not.toBe(SENT);
+    expect(more).toEqual([]);
+    expect(service.log).toHaveLength(1);
   });
-  expect(again.sync.getState()).toMatchObject({ status: 'conflict', pending: 2 });
-  await again.sync.discard();
-  expect((await again.sync.open()).definition).toEqual(NOW);
+  test('arrived, for the first changes: only the others leave', async () => {
+    await leave({ batch: { changeId: SENT, count: 1 } });
+    arrived(OLD_FORM, 1);
+    const tab = openTab(service);
+    const { definition, recovered } = await tab.sync.open();
+    expect([definition, recovered]).toEqual([expected(), OLD_FORM.length]);
+    await tab.sync.flush();
+    expect(tab.sync.getState()).toMatchObject({ status: 'saved', pending: 0 });
+    expect(service.find(ID)).toMatchObject({ revision: 3, definition: expected() });
+    expect(sent()[1]).toMatchObject({ baseRevision: 2, schemaVersion: SCHEMA_VERSION });
+    expect(service.log).toHaveLength(1);
+  });
+  test('arrived whole, the page closed just after: saved, and no conflict with oneself', async () => {
+    await leave({ batch: { changeId: SENT, count: OLD_FORM.length } });
+    arrived(OLD_FORM, OLD_FORM.length);
+    const tab = openTab(service);
+    expect((await tab.sync.open()).definition).toEqual(expected());
+    await tab.sync.flush();
+    expect(tab.sync.getState()).toMatchObject({ status: 'saved', pending: 0, readOnly: false });
+    expect(service.log).toEqual([]);
+    expect(await stored()).toMatchObject({ pending: [], batch: null, base: { revision: 2 } });
+  });
+  test('arrived, then undone here: the undoing leaves too', async () => {
+    await leave({ pending: UNDONE, batch: { changeId: SENT, count: 1 } });
+    arrived(UNDONE, 1);
+    const tab = openTab(service);
+    expect((await tab.sync.open()).definition).toEqual(NOW);
+    await tab.sync.flush();
+    expect(tab.sync.getState()).toMatchObject({ status: 'saved', pending: 0 });
+    expect(service.find(ID)).toMatchObject({ revision: 3, definition: NOW });
+  });
+  test('never arrived, and undone here: nothing more to send', async () => {
+    await leave({ pending: UNDONE, batch: { changeId: SENT, count: 1 } });
+    const tab = openTab(service);
+    expect((await tab.sync.open()).definition).toEqual(NOW);
+    await tab.sync.flush();
+    expect(tab.sync.getState()).toMatchObject({ status: 'saved', pending: 0 });
+    expect(service.find(ID)).toMatchObject({ revision: 1 });
+  });
+  test('never arrived, and changed elsewhere: a conflict, and nothing is lost', async () => {
+    const before = await leave({ batch: { changeId: SENT, count: 1 } });
+    service.elsewhere(ID, [{ op: 'replace', path: '/title/text', value: 'Ailleurs' }]);
+    const tab = openTab(service);
+    expect((await tab.sync.open()).definition).toEqual(expected());
+    await tab.sync.flush();
+    expect(tab.sync.getState()).toMatchObject({ status: 'conflict', pending: 1, unwritten: 0 });
+    expect(service.find(ID).definition.title.text).toBe('Ailleurs');
+    expect(await stored()).toEqual({ ...before, tab: tab.id });
+    // Goes on working beside the conflict, then the tab crashes: everything is still there.
+    await tab.sync.add(titled('Encore'));
+    tab.kill();
+    service.find(ID).lock = null;
+    const again = openTab(service);
+    expect((await again.sync.open()).definition).toEqual({
+      ...expected(),
+      title: { mode: 'auto', text: 'Encore' },
+    });
+    expect(again.sync.getState()).toMatchObject({ status: 'conflict', pending: 2 });
+    await again.sync.discard();
+    expect((await again.sync.open()).definition.title.text).toBe('Ailleurs');
+  });
+  test('arrived, then changed elsewhere: a conflict for the others, none without any', async () => {
+    for (const count of [1, OLD_FORM.length]) {
+      service.seed(ID, BEFORE);
+      await leave({ batch: { changeId: SENT, count } });
+      arrived(OLD_FORM, count);
+      service.elsewhere(ID, [{ op: 'replace', path: '/title/text', value: 'Ailleurs' }]);
+      const tab = openTab(service);
+      const { definition } = await tab.sync.open({ takeOver: true });
+      const isWhole = count === OLD_FORM.length;
+      expect(definition.title.text).toBe(isWhole ? 'Ailleurs' : 'Nouveau titre');
+      expect(tab.sync.getState().status).toBe(isWhole ? 'saved' : 'conflict');
+      globalThis.indexedDB = new IDBFactory();
+    }
+  });
+  test.each(['unreachable', 'lost', 401] as const)(
+    'without an answer (%s): kept as it is, then asked again',
+    async (fate) => {
+      const before = await leave({ pending: UNDONE, batch: { changeId: SENT, count: 1 } });
+      arrived(UNDONE, 1);
+      service.fate = ({ name }) => (name === 'PATCH' ? fate : 'served');
+      const tab = openTab(service);
+      const opened = await tab.sync.open();
+      expect([opened.definition, opened.recovered]).toEqual([NOW, 2]);
+      expect(tab.sync.getState()).toMatchObject({ status: 'offline', readOnly: true });
+      expect(await stored()).toEqual({ ...before, tab: tab.id });
+      service.fate = () => 'served';
+      await tab.sync.flush();
+      expect((await opened.later)?.definition).toEqual(NOW);
+      await tab.sync.flush();
+      expect(tab.sync.getState()).toMatchObject({ status: 'saved', pending: 0 });
+      expect(service.find(ID)).toMatchObject({ revision: 3, definition: NOW });
+    },
+  );
+  test('asked by two tabs at once: written once', async () => {
+    for (const rounds of [0, 1, 2, 3, 5, 8, 13, 21, 34]) {
+      service.seed(ID, BEFORE);
+      service.log.length = 0;
+      await leave({ batch: { changeId: SENT, count: 1 } });
+      arrived(OLD_FORM, 1);
+      const [one, two] = [openTab(service), openTab(service)];
+      const first = one.sync.open({ takeOver: true }).catch(() => null);
+      await settle(rounds);
+      const second = await two.sync.open({ takeOver: true });
+      await first;
+      await Promise.all([one.sync.flush(), two.sync.flush()]);
+      await settle();
+      expect(second.definition, `${rounds}`).toEqual(expected());
+      expect(service.find(ID).definition, `${rounds}`).toEqual(expected());
+      expect(service.log, `${rounds}`).toHaveLength(1);
+      expect(one.sync.getState().status, `${rounds}`).not.toBe('conflict');
+      globalThis.indexedDB = new IDBFactory();
+    }
+  });
+});
+test('an undone change that had not left, and another revision: said, never dropped in silence', async () => {
+  const before = await leave({ pending: UNDONE });
+  service.elsewhere(ID, [{ op: 'replace', path: '/title/text', value: 'X' }]);
+  const tab = openTab(service);
+  expect((await tab.sync.open()).definition).toEqual(NOW);
+  expect(tab.sync.getState()).toMatchObject({ status: 'conflict' });
+  expect(await stored()).toEqual({ ...before, tab: tab.id });
 });
 test('another revision on the service: the usual conflict, with the changes on the screen', async () => {
   const before = await leave();
@@ -171,20 +302,24 @@ test('without network, the draft is shown read only, and kept; then sent', async
   await tab.sync.flush();
   expect(service.find(ID).definition).toEqual(expected());
 });
-test('a crash at any moment of the opening loses nothing, and writes nothing twice', async () => {
-  await leave({ batch: { changeId: SENT, count: 1 } });
-  for (const rounds of [0, 1, 2, 3, 5, 8, 13, 21, 34]) {
-    const tab = openTab(service);
-    void tab.sync.open({ takeOver: true });
-    await settle(rounds);
-    tab.kill();
-  }
-  const last = openTab(service);
-  expect((await last.sync.open({ takeOver: true })).definition).toEqual(expected());
-  await last.sync.flush();
-  expect(service.find(ID).definition).toEqual(expected());
-  expect(service.log).toHaveLength(1);
-});
+test.each([true, false])(
+  'a crash at any moment of the opening loses and doubles nothing (arrived: %s)',
+  async (hasArrived) => {
+    await leave({ batch: { changeId: SENT, count: 1 } });
+    if (hasArrived) arrived(OLD_FORM, 1);
+    for (const rounds of [0, 1, 2, 3, 5, 8, 13, 21, 34]) {
+      const tab = openTab(service);
+      void tab.sync.open({ takeOver: true });
+      await settle(rounds);
+      tab.kill();
+    }
+    const last = openTab(service);
+    expect((await last.sync.open({ takeOver: true })).definition).toEqual(expected());
+    await last.sync.flush();
+    expect(service.find(ID).definition).toEqual(expected());
+    expect(service.log).toHaveLength(1);
+  },
+);
 test('a full storage at the opening: the changes leave, and only then the old draft goes', async () => {
   await leave();
   const { claim: _, write: __, ...rest } = drafts();
@@ -206,7 +341,9 @@ test('nothing waiting, or changes that end where they began: nothing to send', a
   for (const pending of [[], [renamed('A'), renamed('Sans titre')]]) {
     await leave({ pending, batch: null });
     const tab = openTab(service);
-    expect(await tab.sync.open({ takeOver: true })).toMatchObject({ definition: NOW, recovered: 0 });
+    expect(await tab.sync.open({ takeOver: true })).toMatchObject({
+      ...{ definition: NOW, recovered: pending.length },
+    });
     await tab.sync.flush();
     expect(tab.sync.getState()).toMatchObject({ status: 'saved', pending: 0 });
     globalThis.indexedDB = new IDBFactory();
