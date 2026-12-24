@@ -1,0 +1,624 @@
+import { beforeAll, expect, test } from 'vitest';
+import {
+  type ChartKind,
+  contrastRatio,
+  type DataPoint,
+  type DataResult,
+  DEFAULT_THEME,
+  dataPointSchema,
+  dataResultSchema,
+  neutralOptions,
+  type SvgNode,
+  svgNodeSchema,
+  withinLimits,
+} from '../../schema/index.ts';
+import { SKINS, themeOf } from '../../theme/index.ts';
+import { renderChart } from '../chart.ts';
+import { describeChart } from '../describe.ts';
+import { createPen } from '../draw.ts';
+import { adviseCharts, chartProblems, inputOf, prepareCharts } from '../registry.ts';
+import type { ChartInput, Drawn, Shape } from '../shape.ts';
+import {
+  contextOf,
+  faults,
+  groups,
+  masked,
+  nodesOf,
+  pathPoints,
+  read,
+  resultOf,
+  textsOf,
+} from '../testing/index.ts';
+import { RELATIONS } from './relations.ts';
+
+const KINDS = ['box-plot', 'pyramid', 'scatter', 'bubble', 'heatmap'] as const;
+type Kind = (typeof KINDS)[number];
+beforeAll(() => prepareCharts(KINDS));
+
+const draw = (kind: ChartKind, input: ChartInput, width = 90, height = 60, body = 10) =>
+  renderChart(kind, input, contextOf(width, height, body));
+const drawn = (kind: Kind, input: ChartInput, width = 90, height = 60) =>
+  (RELATIONS[kind] as Shape).draw(input)(createPen(contextOf(width, height), 8)) as Drawn;
+const place = (key: string, label: string, value: number | null, more: Partial<DataPoint> = {}) => ({
+  ...{ key, label, value },
+  ...more,
+});
+const spread = (middle: number) => ({
+  low: middle - 8,
+  q1: middle - 3,
+  median: middle,
+  q3: middle + 4,
+  high: middle + 15,
+});
+const NAMES = ['Indigo', 'Cobalt', 'Émeraude', 'Ochre', 'Slate', 'Amber', 'Corail'];
+const zones = (...values: (number | null)[]) =>
+  values.map((value, i) => place(`Z${i}`, NAMES[i] ?? `Zone ${i}`, value));
+const spreads = (...middles: number[]) =>
+  zones(...middles).map((point) => ({ ...point, spread: spread(point.value as number) }));
+
+const measure = (name: string, unit: string, points: DataPoint[]): DataResult =>
+  resultOf({ name, unit, points, additivity: 'none', total: null });
+// Horizontal, vertical, size.
+const COUNTS = [51, 45, 37, 36, 35, 29, 12];
+const DELAYS = [14, 9, 22, 17, 8, 12, 19];
+const SIZES = [400, 250, 90, 10, 160, 40, 300];
+const related = (
+  x: DataPoint[] = zones(...COUNTS),
+  y: DataPoint[] = zones(...DELAYS),
+  size: DataPoint[] = zones(...SIZES),
+) =>
+  inputOf(resultOf({ points: x, total: null }), {
+    others: [measure('Délai moyen', 'jours', y), measure('Vélos inscrits', '', size)],
+  });
+const split = (
+  points: DataPoint[],
+  series: Record<string, (number | null | 'masked')[]>,
+  more: Partial<DataResult> = {},
+): ChartInput =>
+  inputOf(
+    resultOf({
+      points,
+      total: null,
+      split: { kind: 'dimension', dimension: 'side', name: 'Côté' },
+      series: Object.entries(series).map(([label, values], i) => ({
+        ...{ key: `S${i}`, label },
+        points: values.map((value, at) => {
+          const { key, label } = points[at] as DataPoint;
+          return value === 'masked' ? { key, label, value: null, masked: true } : { key, label, value };
+        }),
+      })),
+      ...more,
+    }),
+  );
+const AGES = [
+  place('b', '5–9 ans', 60),
+  place('a', '0–4 ans', 40),
+  place('c', '10–14 ans', 90),
+  place('__none__', 'Non renseigné', 7),
+];
+const ages = (left: (number | null | 'masked')[] = [25, 10, 50, 3], right = [35, 30, 40, 4]) =>
+  split(AGES, { Ville: left, Route: right });
+const crossed = (...lines: (number | null | 'masked')[][]) =>
+  split(
+    zones(...(lines[0] ?? []).map((_, i) => 100 - i)),
+    Object.fromEntries(lines.map((line, i) => [`Issue ${i + 1}`, line])),
+  );
+const MATRIX = crossed([12, 25, 31, 44, 58], [71, 16, 22, 38, 49], [63, 27, 19, 80, 95]);
+const SAMPLES: Record<Kind, ChartInput> = {
+  'box-plot': inputOf(resultOf({ points: spreads(51, 45, 37, 36, 35, 29), unit: 'min' })),
+  pyramid: ages(),
+  scatter: related(),
+  bubble: related(),
+  heatmap: MATRIX,
+};
+const discs = (node: SvgNode) =>
+  nodesOf(node, 'path').flatMap(({ attributes: { d = '' } }) =>
+    [...d.matchAll(/M(\S+?),(\S+?)A(\S+?),\S+ 0 1 0 (\S+?),/g)].map(([, left, y, r, right]) => ({
+      ...{ x: (Number(left) + Number(right)) / 2, y: Number(y), r: Number(r) },
+    })),
+  );
+const discsOf = (kind: Kind, input: ChartInput) =>
+  discs({ tag: 'g', attributes: {}, children: drawn(kind, input).nodes });
+const INSTEAD = 'Cadre trop petit pour ce graphique';
+
+test.each(KINDS)('%s: no fault in the usual frames, in every skin', (kind) => {
+  for (const [width, height] of [
+    [60, 40],
+    [90, 60],
+    [180, 60],
+  ] as const)
+    for (const body of [7, 10, 12])
+      for (const ref of ['default@1', ...SKINS.map(({ id, version }) => `${id}@${version}`)]) {
+        const theme = themeOf(ref, SKINS);
+        if (!theme) throw new Error(ref);
+        expect(chartProblems(kind, SAMPLES[kind])).toEqual([]);
+        const drawing = renderChart(kind, SAMPLES[kind], { ...contextOf(width, height, body), theme });
+        const name = `${width} × ${height}, ${body} pt, ${ref}`;
+        expect(faults(drawing, width, height), name).toEqual([]);
+        expect(textsOf(drawing).join(' '), name).not.toContain(INSTEAD);
+        expect(svgNodeSchema.safeParse(drawing).success, name).toBe(true);
+        for (const { x, y, r } of discs(drawing)) {
+          expect(Math.min(x, width - x, y, height - y), name).toBeGreaterThanOrEqual(r);
+        }
+      }
+});
+test.each(KINDS)('%s: what is hidden changes nothing in the drawing nor in the text', (kind) => {
+  const hide = (points: readonly DataPoint[], value: number): DataPoint[] =>
+    points.map((point, i) =>
+      i === 1 || i === 2 ? { ...point, value, masked: true, spread: spread(value) } : point,
+    );
+  const outputs = [3, 9000].flatMap((value) =>
+    [false, true].map((swap) => {
+      const { result, others } = SAMPLES[kind];
+      const move = <T>(points: T[]) =>
+        swap ? points.with(1, points[2] as T).with(2, points[1] as T) : points;
+      const input = inputOf(
+        {
+          ...result,
+          points: move(result.series ? result.points : hide(result.points, value)),
+          ...(result.series && {
+            series: result.series.map((one) => ({ ...one, points: move(hide(one.points, value)) })),
+          }),
+        },
+        { others: others.map((one, i) => (i === 0 ? { ...one, points: hide(one.points, value) } : one)) },
+      );
+      return JSON.stringify([draw(kind, input), describeChart(kind, input)]);
+    }),
+  );
+  // The place of a row that is shown may differ, not what it says.
+  expect(new Set(outputs.filter((_, i) => i % 2 === 0)).size).toBe(1);
+  if (kind !== 'heatmap') expect(new Set(outputs).size).toBe(1);
+  expect(outputs[0]).toMatch(/protégé/);
+  expect(outputs[0]).not.toContain('9000');
+});
+test.each(KINDS)('%s: a hidden total, or nothing at all, takes the place of the drawing', (kind) => {
+  const { result, others } = SAMPLES[kind];
+  const hidden = { ...result, total: null, totalMasked: true as const };
+  expect(chartProblems(kind, inputOf(hidden, { others }))).toEqual(['all-masked']);
+  expect(chartProblems(kind, inputOf({ ...result, points: [] }, { others }))).toEqual(['no-data']);
+  if (others.length > 0) {
+    const other = others.map((one) => ({ ...one, totalMasked: true as const }));
+    expect(chartProblems(kind, inputOf(result, { others: other }))).toEqual(['all-masked']);
+  }
+});
+
+test('each form says what it needs', () => {
+  const plain = inputOf(resultOf());
+  expect(chartProblems('box-plot', plain)).toEqual(['needs-spread']);
+  expect(chartProblems('pyramid', plain)).toEqual(['needs-series']);
+  expect(chartProblems('heatmap', plain)).toEqual(['needs-series']);
+  expect(chartProblems('scatter', plain)).toEqual(['needs-two-measures']);
+  const two = related();
+  expect(chartProblems('bubble', { ...two, others: two.others.slice(0, 1) })).toEqual(['needs-two-measures']);
+  expect(chartProblems('scatter', { ...two, others: two.others.slice(0, 1) })).toEqual([]);
+  const many = (count: number) => Array.from({ length: count }, (_, i) => i + 20);
+  expect(chartProblems('box-plot', inputOf(resultOf({ points: spreads(...many(13)) })))).toEqual([
+    'too-many-points',
+  ]);
+  expect(chartProblems('box-plot', inputOf(resultOf({ points: spreads(...many(12)) })))).toEqual([]);
+  expect(chartProblems('heatmap', crossed(many(21), many(21)))).toEqual(['too-many-points']);
+  expect(chartProblems('heatmap', crossed(many(20), many(20)))).toEqual([]);
+  expect(chartProblems('heatmap', crossed(many(20)))).toEqual(['needs-series']);
+  expect(chartProblems('heatmap', crossed([1], [2]))).toEqual(['not-enough-points']);
+  expect(chartProblems('heatmap', crossed(['masked', 'masked'], ['masked', null]))).toEqual(['all-masked']);
+  expect(
+    chartProblems('pyramid', split(AGES, { A: [1, 2, 3, 4], B: [1, 2, 3, 4], C: [1, 2, 3, 4] })),
+  ).toEqual(['needs-series']);
+  expect(chartProblems('pyramid', ages([1, -2, 3, 4]))).toEqual(['negative-values']);
+  expect(chartProblems('pyramid', crossed([1, 2], [3, 4]))).toEqual(['not-ordered']);
+  // Nobody is on both sides.
+  const apart = related(
+    zones(1, 2),
+    zones(1, 2).map((point) => ({ ...point, key: `${point.key}b` })),
+  );
+  expect(chartProblems('scatter', apart)).toEqual(['not-enough-points']);
+  const hidden = zones(1, 2).map(({ key, label }): DataPoint => ({ key, label, value: null, masked: true }));
+  expect(chartProblems('scatter', related(zones(1, 2), hidden))).toEqual(['all-masked']);
+});
+test('advises the best form for the question', () => {
+  expect(adviseCharts('related', related())).toEqual(['bubble', 'scatter']);
+  const many = (value: number) => groups(...Array.from({ length: 8 }, (_, i) => value + i * i));
+  expect(adviseCharts('related', related(many(3), many(5), many(9)))).toEqual(['scatter', 'bubble']);
+  expect(adviseCharts('how-spread', SAMPLES['box-plot'])).toEqual(['box-plot']);
+  expect(adviseCharts('how-spread', ages())).toEqual(['pyramid']);
+  const { result } = MATRIX;
+  const score = (split: DataResult['split']) =>
+    RELATIONS.heatmap?.score(inputOf({ ...result, ...(split && { split }) }));
+  expect(score({ kind: 'time', unit: 'year' })).toBe(0.75);
+  expect(score(result.split)).toBeLessThan(0.75);
+});
+
+test('the area of a bubble follows the value, not its radius', () => {
+  const [one, four] = discsOf('bubble', related(zones(1, 2), zones(1, 2), zones(10, 40))).slice(-2);
+  const [small, large] = [one?.r ?? 0, four?.r ?? 0].sort((a, b) => a - b) as [number, number];
+  expect(large / small).toBeCloseTo(2, 2);
+});
+test('the sizes of the key have the scale of the bubbles', () => {
+  const found = discsOf('bubble', related());
+  // Three in the key, seven in the drawing: the largest is 400, and 200 in the key.
+  expect(found).toHaveLength(10);
+  const largest = Math.max(...found.slice(3).map(({ r }) => r));
+  expect(found.slice(0, 3).map(({ r }) => (r / largest) ** 2 * 400)).toEqual([
+    expect.closeTo(200, 0),
+    expect.closeTo(100, 0),
+    expect.closeTo(50, 0),
+  ]);
+  expect(textsOf(draw('bubble', related()))).toEqual(expect.arrayContaining(['200', '100', '50']));
+});
+test('a size that is not above zero has no bubble, and is counted', () => {
+  const input = related(undefined, undefined, zones(400, 0, -5, 10, 160, 40, 300));
+  expect(discsOf('bubble', input)).toHaveLength(3 + 5);
+  expect(textsOf(draw('bubble', input))).toContain('2 groupes de taille nulle ou négative');
+  expect(describeChart('bubble', input)).toContain('2 groupes de taille nulle ou négative.');
+});
+test('groups are joined by their key; the others are counted, never placed', () => {
+  const y = zones(...DELAYS)
+    .toReversed()
+    .filter(({ key }) => key !== 'Z3')
+    .map((point): DataPoint => (/[12]/.test(point.key) ? { ...point, value: null, masked: true } : point));
+  const input = related(undefined, y);
+  const { anchors } = drawn('scatter', input);
+  expect([...(anchors?.keys() ?? [])].sort()).toEqual(['Z0', 'Z4', 'Z5', 'Z6']);
+  expect(discsOf('scatter', input)).toHaveLength(4);
+  const texts = textsOf(draw('scatter', input));
+  expect(texts).toEqual(expect.arrayContaining(['2 groupes protégés', '1 groupe sans donnée']));
+  for (const name of ['Cobalt', 'Émeraude', 'Ochre']) {
+    expect(texts).not.toContain(name);
+    expect(describeChart('scatter', input)).not.toContain(name);
+  }
+});
+test('« Autres » is not the same groups on both sides: it is not placed', () => {
+  const others = place('__others__', 'Autres', 80);
+  const input = related([...zones(5, 4, 3), others], [...zones(1, 2), others]);
+  expect(discsOf('scatter', input)).toHaveLength(2);
+  const texts = textsOf(draw('scatter', input));
+  expect(texts).toContain('Groupes de « Autres » non placés');
+  expect(texts.join(' ')).not.toContain('sans donnée');
+});
+test('axes are named with their unit, and say when they leave zero out', () => {
+  const names = ['Réparations', 'Délai moyen (jours)'];
+  expect(textsOf(draw('scatter', related()))).toEqual(expect.arrayContaining(names));
+  const far = related(zones(1000, 1010, 1030), zones(2000, 2100, 2050));
+  expect(textsOf(draw('scatter', far))).toContain('Axes ne partant pas de zéro');
+  const one = related(zones(0, 10, 30), zones(2000, 2100, 2050));
+  expect(textsOf(draw('scatter', one))).toContain('Axe vertical ne partant pas de zéro');
+  const none = related(zones(0, 10, 30), zones(0, 21, 5));
+  expect(textsOf(draw('scatter', none)).join(' ')).not.toContain('partant');
+  const { plot, valueAt } = drawn('scatter', none);
+  expect(valueAt?.(0)).toBeGreaterThanOrEqual(plot?.x ?? 1000);
+});
+test('equal values are in the middle of an axis that can be read', () => {
+  const input = related(zones(42, 42, 42), zones(1, 2, 3));
+  const { plot } = drawn('scatter', input);
+  const found = discsOf('scatter', input);
+  expect(new Set(found.map(({ x }) => x)).size).toBe(1);
+  const left = drawn('scatter', input).valueAt;
+  const [low, high] = [40, 44].map((value) => left?.(value) ?? 0) as [number, number];
+  expect(found[0]?.x).toBeCloseTo((low + high) / 2, 1);
+  expect(found[0]?.x).toBeGreaterThan((plot?.x ?? 0) + 0.4 * (plot?.width ?? 0));
+  expect(found[0]?.x).toBeLessThan((plot?.x ?? 0) + 0.6 * (plot?.width ?? 0));
+  expect(textsOf(draw('scatter', input)).filter((text) => /^\d\d$/.test(text)).length).toBeGreaterThan(1);
+});
+test('two groups at the same place are said', () => {
+  const texts = textsOf(draw('scatter', related(zones(1, 1, 3, 1), zones(2, 2, 4, 2))));
+  expect(texts).toContain('2 points cachés par d’autres');
+});
+test('the group to highlight is named first, larger, in bold; its colour is not alone', () => {
+  const points = Array.from({ length: 60 }, (_, i) => place(`G${i}`, `Zone ${i}`, 50 + (i % 8)));
+  const y = points.map((point, i) => ({ ...point, value: 50 + Math.floor(i / 8) }));
+  const input = { ...related(points, y), options: { ...neutralOptions(), highlight: 'G27' } };
+  const drawing = draw('scatter', input, 180, 120);
+  const bold = nodesOf(drawing, 'text').filter(({ attributes: a }) => a['font-weight'] === 700);
+  expect(bold.map(({ children }) => children[0])).toEqual(['Zone 27']);
+  const radii = discs(drawing).map(({ r }) => r);
+  expect(radii.filter((r) => r === Math.max(...radii))).toHaveLength(1);
+  const fills = nodesOf(drawing, 'path').map(({ attributes }) => attributes.fill);
+  expect(fills).toContain(DEFAULT_THEME.colors.accent);
+  expect(fills).not.toContain(DEFAULT_THEME.series[0]);
+});
+test('the group to highlight is named at the edge of a small frame too', () => {
+  const input = { ...related(), options: { ...neutralOptions(), highlight: 'Z0' } };
+  for (const [width, height] of [
+    [60, 40],
+    [90, 60],
+  ] as const) {
+    const names = nodesOf(draw('scatter', input, width, height), 'text').filter(
+      ({ attributes: a }) => a['font-weight'] === 700,
+    );
+    expect(names.map(({ children }) => children[0])).toEqual(['Indigo']);
+  }
+});
+test('no line of the grid goes through a name when another place is free', () => {
+  // The three points are on a tick of the vertical axis.
+  const { nodes, plot } = drawn('scatter', related(zones(10, 20, 30), zones(0, 10, 20)));
+  const root: SvgNode = { tag: 'g', attributes: {}, children: nodes };
+  const lines = nodesOf(root, 'path')
+    .flatMap(({ attributes: { d = '' } }) => [...d.matchAll(/M[\d.]+,([\d.]+)H/g)])
+    .map(([, y]) => Number(y));
+  expect(lines.length).toBeGreaterThan(2);
+  const names = nodesOf(root, 'text').filter(({ children }) => NAMES.includes(children[0] as string));
+  expect(names).toHaveLength(3);
+  for (const { attributes: a } of names) {
+    expect(a.y).toBeGreaterThan(plot?.y ?? 0);
+    expect(lines.some((y) => y < (a.y ?? 0) - 0.1 && y > (a.y ?? 0) - 1.2)).toBe(false);
+  }
+});
+test('no word of cause, no line through the points', () => {
+  for (const kind of ['scatter', 'bubble'] as const) {
+    const said = describeChart(kind, related());
+    expect(said).not.toMatch(/caus|expliqu|effet|corrél|tendance|lié/i);
+    expect(said).toContain('Axe horizontal : Réparations, de 12 (Corail) à 51 (Indigo).');
+    expect(said).toContain('Axe vertical : Délai moyen, de 8\u00a0jours (Slate) à 22\u00a0jours (Émeraude).');
+    expect(said).toContain('7 groupes placés.');
+  }
+});
+
+test('a box goes from the first to the third quarter, its whiskers from the 5th to the 95th centile', () => {
+  const input = inputOf(resultOf({ points: spreads(50, 30) }));
+  const { nodes, valueAt, anchors, along } = drawn('box-plot', input);
+  expect(along).toBe('x');
+  const root: SvgNode = { tag: 'g', attributes: {}, children: nodes };
+  const [box] = nodesOf(root, 'rect').map(({ attributes: a }) => a);
+  expect(box?.x).toBeCloseTo(valueAt?.(47) ?? 0, 2);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeCloseTo(valueAt?.(54) ?? 0, 2);
+  expect(anchors?.get('Z0')?.x).toBeCloseTo(valueAt?.(50) ?? 0, 2);
+  const xs = nodesOf(root, 'path').flatMap(({ attributes }) => pathPoints(attributes.d ?? ''));
+  for (const end of [42, 65]) expect(xs.some(([x]) => Math.abs(x - (valueAt?.(end) ?? 0)) < 0.01)).toBe(true);
+  expect(textsOf(draw('box-plot', input))).toContain('Moustaches : 5ᵉ et 95ᵉ centiles');
+  expect(describeChart('box-plot', input)).toContain('Médianes : Indigo, 50 ; Cobalt, 30.');
+});
+test('a spread that goes back is refused by the schema, and never drawn', () => {
+  const wrong = { ...spread(40), q1: 41 };
+  expect(dataPointSchema.safeParse(place('A', 'A', 40, { spread: wrong })).success).toBe(false);
+  const only = inputOf(resultOf({ points: [place('A', 'A', 40, { spread: wrong })] }));
+  expect(chartProblems('box-plot', only)).toEqual(['needs-spread']);
+  const both = inputOf(resultOf({ points: [...spreads(50), place('A', 'A', 40, { spread: wrong })] }));
+  expect(drawn('box-plot', both).anchors?.size).toBe(1);
+  // As for a group with too few values: it is there, and says that it has no spread.
+  expect(textsOf(draw('box-plot', both))).toEqual(expect.arrayContaining(['A', 'Dispersion non disponible']));
+});
+
+test('slices are in the order of their first number, the youngest at the bottom', () => {
+  const heights = (input: ChartInput) => {
+    const texts = read(draw('pyramid', input)).texts.filter(({ text }) => /\d.*ans/.test(text));
+    return texts.toSorted((a, b) => b.top - a.top).map(({ text }) => text);
+  };
+  expect(heights(ages())).toEqual(['0–4 ans', '5–9 ans', '10–14 ans']);
+  const labels = ['65 ans et plus', 'Moins de 5 ans', 'De 5 à 64 ans'];
+  const points = labels.map((label, i) => place(`${i}`, label, 9));
+  const open = split(points, { A: [1, 2, 3], B: [3, 2, 1] });
+  expect(heights(open)).toEqual(['Moins de 5 ans', 'De 5 à 64 ans', '65 ans et plus']);
+});
+test('both sides of a pyramid have the same scale, back to back', () => {
+  const bars = nodesOf(draw('pyramid', ages()), 'rect').map(({ attributes: a }) => a);
+  const [ville, route] = [DEFAULT_THEME.series[0], DEFAULT_THEME.series[1]].map((color) =>
+    bars.filter(({ fill }) => fill === color).toSorted((a, b) => (b.y ?? 0) - (a.y ?? 0)),
+  );
+  const unit = (ville?.[0]?.width ?? 0) / 10;
+  expect(ville?.map(({ width = 0 }) => width / unit)).toEqual([10, 25, 50].map((n) => expect.closeTo(n, 1)));
+  expect(route?.map(({ width = 0 }) => width / unit)).toEqual([30, 35, 40].map((n) => expect.closeTo(n, 1)));
+  expect(new Set(ville?.map(({ x = 0, width = 0 }) => (x + width).toFixed(2))).size).toBe(1);
+  expect(new Set(route?.map(({ x }) => x)).size).toBe(1);
+  expect(textsOf(draw('pyramid', ages()))).toEqual(expect.arrayContaining(['Ville', 'Route']));
+});
+test('what has no slice is written under the pyramid', () => {
+  const { texts } = read(draw('pyramid', ages()));
+  const under = texts.find(({ text }) => text.startsWith('Non renseigné'));
+  expect(under?.text).toBe('Non renseigné : Ville, 3 ; Route, 4');
+  expect(under?.top).toBeGreaterThan(Math.max(...texts.filter((t) => t !== under).map(({ top }) => top)));
+  const hidden = textsOf(draw('pyramid', ages([25, 10, 50, 'masked'])));
+  expect(hidden).toContain('Non renseigné : Ville, donnée protégée ; Route, 4');
+  expect(describeChart('pyramid', ages())).toContain('Ville : maximum 50 (10–14 ans).');
+});
+test('a pyramid of a hundred slices keeps an axis and some of its labels', () => {
+  const points = Array.from({ length: 100 }, (_, i) => place(`${i}`, `${i} ans`, 9));
+  const values = points.map((_, i) => 1000 - 9 * i);
+  const drawing = draw('pyramid', split(points, { A: values, B: values }), 90, 120);
+  expect(faults(drawing, 90, 120)).toEqual([]);
+  expect(textsOf(drawing)).toContain('0 ans');
+  expect(textsOf(drawing).filter((text) => text.endsWith('ans')).length).toBeGreaterThan(10);
+  // Fewer than 1,667 for each drawing: thirty of them fit in a document.
+  expect(read(drawing).values).toBeLessThan(1667);
+});
+
+const fillsOf = (input: ChartInput) =>
+  nodesOf(draw('heatmap', input), 'rect').map(({ attributes }) => attributes.fill as string);
+test('cells have up to five classes, readable figures, and a key', () => {
+  const { sequential } = DEFAULT_THEME.palettes;
+  expect(new Set(fillsOf(MATRIX))).toEqual(new Set(sequential));
+  const drawing = draw('heatmap', MATRIX);
+  expect(textsOf(drawing)).toEqual(expect.arrayContaining(['12', '95', 'Issue 1', 'Indigo']));
+  for (const fill of sequential)
+    expect(Math.max(contrastRatio(fill, '#ffffff'), contrastRatio(fill, '#000000'))).toBeGreaterThan(4.5);
+  const inks = nodesOf(drawing, 'text').map(({ attributes }) => attributes.fill);
+  expect(inks).toContain(DEFAULT_THEME.colors.background);
+});
+test('equal values have one class, and a key of one line', () => {
+  const equal = crossed([7, 7], [7, 7]);
+  // Four cells and the key.
+  expect(fillsOf(equal)).toHaveLength(5);
+  expect(new Set(fillsOf(equal)).size).toBe(1);
+  expect(textsOf(draw('heatmap', equal)).filter((text) => text === '7')).toHaveLength(5);
+});
+test('two cells that read the same have the same class', () => {
+  const near = crossed([39.6, 40.4, 12, 80], [40, 39.5, 20, 60]);
+  const cells = nodesOf(draw('heatmap', near), 'rect').slice(-8);
+  const alike = cells.filter((_, i) => i % 4 < 2).map(({ attributes }) => attributes.fill);
+  expect(new Set(alike).size).toBeLessThanOrEqual(2);
+  const classes = new Map<string, Set<string>>();
+  const { nodes } = drawn('heatmap', near);
+  const root: SvgNode = { tag: 'g', attributes: {}, children: nodes };
+  for (const { attributes: a, children } of nodesOf(root, 'text')) {
+    if (children[0] !== '40') continue;
+    const under = nodesOf(root, 'rect').findLast(
+      ({ attributes: b }) =>
+        (b.x ?? 0) < (a.x ?? 0) &&
+        (b.x ?? 0) + (b.width ?? 0) > (a.x ?? 0) &&
+        (b.y ?? 0) < (a.y ?? 0) &&
+        (b.y ?? 0) + (b.height ?? 0) > (a.y ?? 0),
+    );
+    if (under) classes.set('40', (classes.get('40') ?? new Set()).add(under.attributes.fill as string));
+  }
+  expect(classes.get('40')?.size).toBe(1);
+});
+test('a hidden cell is hatched, an empty one has a cross', () => {
+  const input = crossed([12, 'masked', 31], [null, 16, 22]);
+  const texts = textsOf(draw('heatmap', input));
+  expect(texts).toEqual(expect.arrayContaining(['Donnée protégée', 'Non disponible']));
+  expect(describeChart('heatmap', input)).toBe(
+    'Matrice. Réparations par zone, année 2024. 3 lignes et 2 colonnes. ' +
+      'Maximum affiché : 31 (Émeraude, Issue 1). Minimum affiché : 12 (Indigo, Issue 1). ' +
+      '1 valeur protégée. 1 valeur non disponible.',
+  );
+});
+test('a column with nothing to show tells nothing by its place', () => {
+  const hidden = ['masked', 'masked', 'masked'] as const;
+  const texts = [
+    split(zones(3, 2, 1), { A: [1, 2, 3], B: [...hidden], C: [4, 5, 6] }),
+    split(zones(3, 2, 1), { A: [1, 2, 3], C: [4, 5, 6], B: [...hidden] }),
+  ].map((input) => textsOf(draw('heatmap', input)).filter((text) => /^[ABC]$/.test(text)));
+  expect(texts).toEqual([
+    ['A', 'C', 'B'],
+    ['A', 'C', 'B'],
+  ]);
+});
+test('time is read from left to right, whichever grouping it is', () => {
+  const years = ['2022', '2023', '2024'].map((key) => place(key, key, 9));
+  const input = split(
+    years,
+    { Nord: [1, 2, 3], Sud: [4, 5, 6] },
+    { grouping: { kind: 'time', unit: 'year' } },
+  );
+  const { texts } = read(draw('heatmap', input));
+  const at = (name: string) => texts.find(({ text }) => text === name);
+  expect(at('2022')?.top).toBe(at('2024')?.top);
+  expect(at('2022')?.left).toBeLessThan(at('2024')?.left ?? 0);
+  expect(at('Nord')?.top).toBeLessThan(at('Sud')?.top ?? 0);
+});
+
+test('two hundred points: quick, light, and names that do not touch', () => {
+  const points = (step: number) =>
+    groups(...Array.from({ length: 200 }, (_, i) => ((i * step) % 197) + i / 10));
+  const input = related(points(31), points(53), points(17));
+  for (const kind of ['scatter', 'bubble'] as const) {
+    const start = performance.now();
+    const drawing = draw(kind, input, 180, 120);
+    // Told, not judged: the machine is shared.
+    console.info(`${kind}, 200 points: ${(performance.now() - start).toFixed(1)} ms`);
+    expect(faults(drawing, 180, 120)).toEqual([]);
+    expect(read(drawing).values).toBeLessThan(1667);
+  }
+});
+
+// Park-Miller, exact in a double.
+function random(seed: number) {
+  let state = seed;
+  const next = (limit: number) => {
+    state = (state * 48271) % 2147483647;
+    return state % limit;
+  };
+  return { next, pick: <T>(list: readonly T[]) => list[next(list.length)] as T };
+}
+const LABELS = [
+  '',
+  'A',
+  '5–9 ans',
+  'Zone nord',
+  'Très long libellé d’une zone imaginaire '.repeat(8),
+  '3'.repeat(9000),
+  '👩‍👩‍👧‍👦'.repeat(20),
+  '\u202eenvers',
+  'a\u0000b\nc\ud800',
+  '<b>&"',
+];
+const VALUES: ((next: (limit: number) => number) => number)[] = [
+  (next) => next(1000),
+  (next) => next(1000) - 500,
+  () => 0,
+  () => 42,
+  (next) => next(7) / 1e9,
+  (next) => (next(3) - 1) * 1.7e308,
+  (next) => 10 ** (next(600) - 320),
+  (next) => 1e15 + next(9),
+];
+function randomInput(seed: number): ChartInput {
+  const { next, pick } = random(seed);
+  const [size, value, holes] = [pick([1, 2, 3, 5, 8, 12, 20, 100]), pick(VALUES), pick([0, 0, 3, 8])];
+  const ordered = next(3) > 0;
+  const names = Array.from({ length: size }, (_, i) => (ordered ? `${5 * i} ans` : pick(LABELS)));
+  const time = next(4) === 0;
+  const column = (): DataPoint[] =>
+    names.map((label, i) => {
+      const key = time
+        ? `${1990 + i}`
+        : i === size - 1 && size > 3
+          ? pick(['__none__', '__others__'])
+          : `${i}`;
+      const state = holes ? next(holes) : 2;
+      if (state === 0) return { key, label, value: null, masked: true };
+      if (state === 1) return { key, label, value: null };
+      const [low, q1, median, q3, high] = Array.from({ length: 5 }, () => value(next) + 0).sort(
+        (a, b) => a - b,
+      ) as [number, number, number, number, number];
+      return { key, label, value: median, ...(next(4) && { spread: { low, q1, median, q3, high } }) };
+    });
+  // One key for the last group, everywhere.
+  const points = column();
+  const same = (other: DataPoint[]) => other.map((point, i) => ({ ...point, key: points[i]?.key ?? '' }));
+  const base = (): DataResult => ({
+    ...resultOf(),
+    name: pick(LABELS),
+    grouping: time ? { kind: 'time', unit: 'year' } : { kind: 'dimension', dimension: 'zone', name: 'Zone' },
+    unit: pick(['', '%', 'min', 'kilomètres parcourus par jour ouvré', '\u0000']),
+    decimals: next(4),
+    total: null,
+    points,
+  });
+  const series = Array.from({ length: pick([0, 1, 2, 2, 2, 5, 12]) }, (_, i) => ({
+    ...{ key: `${i}`, label: next(3) ? `Côté ${i}` : pick(LABELS) },
+    points: same(column()),
+  }));
+  const parsed = dataResultSchema.parse({ ...base(), ...(next(6) && { series }) });
+  return inputOf(parsed, {
+    others: [0, 1].map(() =>
+      dataResultSchema.parse({ ...base(), points: next(2) ? same(column()) : column() }),
+    ),
+    options: { ...neutralOptions(), highlight: pick([null, '1', '__none__']) },
+  });
+}
+const FRAMES = [
+  [12, 8],
+  [60, 40],
+  [90, 60],
+  [180, 60],
+  [180, 120],
+  [40, 150],
+] as const;
+test.each(KINDS)(
+  '%s: no fault in any random input',
+  (kind) => {
+    let real = 0;
+    for (let seed = 1; seed <= 600; seed++) {
+      const input = randomInput(seed);
+      const [width, height] = FRAMES[seed % FRAMES.length] as (typeof FRAMES)[number];
+      const drawing = draw(kind, input, width, height);
+      expect(faults(drawing, width, height), `seed ${seed}`).toEqual([]);
+      expect(svgNodeSchema.safeParse(drawing).success, `seed ${seed}`).toBe(true);
+      const said = describeChart(kind, input);
+      expect(said.length, `seed ${seed}`).toBeLessThanOrEqual(2000);
+      expect(said, `seed ${seed}`).not.toMatch(/NaN|Infinity|undefined/);
+      expect(withinLimits([drawing, said]), `seed ${seed}`).toBe(true);
+      expect(draw(kind, randomInput(seed), width, height)).toEqual(drawing);
+      if (nodesOf(drawing, 'path').length + nodesOf(drawing, 'rect').length > 0) real++;
+    }
+    expect(real).toBeGreaterThan(30);
+  },
+  60_000,
+);
+test.each(KINDS)('%s: a frame that is too small says so', (kind) => {
+  expect(textsOf(draw(kind, SAMPLES[kind], 20, 10)).join(' ')).toBe(INSTEAD);
+});
+test('hidden points beside the others, for the same reason in each form', () => {
+  const points = [...spreads(50, 30), masked('G8')];
+  expect(textsOf(draw('box-plot', inputOf(resultOf({ points }))))).toContain('Donnée protégée');
+});
