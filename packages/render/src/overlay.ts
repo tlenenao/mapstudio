@@ -220,8 +220,14 @@ class Parser extends PDFParser {
       if (length < Math.ceil((width * bits) / 8) * height) throw new Error('A picture without all its data');
     }
   }
+  // Readers cannot hold it, and pdf-lib writes a line in the log for each.
+  checkNumber(object: PDFObject): void {
+    if (object instanceof PDFNumber && Math.abs(object.asNumber()) > Number.MAX_SAFE_INTEGER)
+      throw this.refuse('a number is too large');
+  }
   override parseObject(): PDFObject {
     const object = super.parseObject();
+    this.checkNumber(object);
     if (object instanceof PDFRawStream) {
       const type = object.dict.lookup(PDFName.Type);
       // pdf-lib unpacks these as soon as they are read, without a limit. It makes no use of the places in XRef.
@@ -380,6 +386,8 @@ function copierOf(parser: Parser, { context: from, get }: Sheet, to: PDFContext)
       for (const item of object.asArray()) result.push(copy(item));
       return result;
     }
+    // Those of a packed stream of objects are read by another parser.
+    parser.checkNumber(object);
     return object;
   };
   return copy;
@@ -559,8 +567,8 @@ export async function compose({ below, above, maps, offset }: OverlayInput): Pro
   return pdf.save();
 }
 
-// Refuses a map that cannot be shown as it is, and names its block: "Map 4f: damaged", and `block`. `signal` is the only limit on
-// its time: rejects with its reason, once the thread has ended.
+// Refuses a map that cannot be shown as it is, and names its block: "Map 4f: damaged", and `block`. `signal` is the
+// only limit on its time: rejects with its reason, once the thread has ended.
 export async function overlay(input: OverlayInput, signal: AbortSignal): Promise<Uint8Array> {
   signal.throwIfAborted();
   const { promise, resolve, reject } = Promise.withResolvers<Uint8Array>();
@@ -572,7 +580,14 @@ export async function overlay(input: OverlayInput, signal: AbortSignal): Promise
   signal.addEventListener('abort', stopped);
   worker.once('message', resolve);
   worker.once('error', (error: NodeJS.ErrnoException) =>
-    reject(error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? failure(422, 'The maps need too much memory') : error),
+    reject(
+      error.code === 'ERR_WORKER_OUT_OF_MEMORY'
+        ? // Nobody knows which one, unless it is alone.
+          Object.assign(failure(422, 'The maps need too much memory'), {
+            block: input.maps.length === 1 ? input.maps[0]?.id : undefined,
+          })
+        : error,
+    ),
   );
   // Without effect after a result or an error.
   worker.once('exit', () => reject(new Error('The thread of the maps stopped')));
@@ -583,4 +598,8 @@ export async function overlay(input: OverlayInput, signal: AbortSignal): Promise
     await worker.terminate();
   }
 }
-if (!isMainThread && workerData?.overlay) parentPort?.postMessage(await compose(workerData.overlay));
+if (!isMainThread && workerData?.overlay) {
+  // pdf-lib says there what it reads of a file that comes from outside, at any length.
+  console.warn = () => {};
+  parentPort?.postMessage(await compose(workerData.overlay));
+}

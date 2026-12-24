@@ -24,11 +24,23 @@ export type PdfProfile = 'standard' | 'accessible';
 export const formatOf = (document: ComputedDocument): Format =>
   FORMATS[(document.pages[0] as ComputedDocument['pages'][0]).format];
 
+// Width and height, in points.
+export type Sheet = readonly [number, number];
+const sheetOf = (document: ComputedDocument): Sheet => {
+  const { width, height } = formatOf(document);
+  return [convert(width, 'mm', 'pt'), convert(height, 'mm', 'pt')];
+};
+
 /**
- * One sheet, cut to the exact size of the format. The same page can be printed several times. The layer above the
+ * One sheet, cut to the exact size of the format, or to `sheet`. The same page can be printed several times. The layer above the
  * maps is on a sheet that is not painted.
  */
-export async function printPage(page: Page, document: ComputedDocument, layer?: Layer): Promise<PDFDocument> {
+export async function printPage(
+  page: Page,
+  document: ComputedDocument,
+  layer?: Layer,
+  [w, h] = sheetOf(document),
+): Promise<PDFDocument> {
   await page.waitForFunction(() => window.mapstudioRender !== undefined);
   await page.evaluate(
     async ({ document, layer, paint }) => {
@@ -58,10 +70,9 @@ export async function printPage(page: Page, document: ComputedDocument, layer?: 
   });
   const pdf = await PDFDocument.load(printed, { updateMetadata: false });
   if (pdf.getPageCount() !== 1) throw new Error(`Chromium printed ${pdf.getPageCount()} pages`);
-  const sheet = pdf.getPage(0);
-  const [w, h] = [convert(width, 'mm', 'pt'), convert(height, 'mm', 'pt')];
+  const printedSheet = pdf.getPage(0);
   // From the top, where the page starts.
-  sheet.setMediaBox(0, sheet.getHeight() - h, w, h);
+  printedSheet.setMediaBox(0, printedSheet.getHeight() - h, w, h);
   return pdf;
 }
 
@@ -69,6 +80,7 @@ export async function exportPdf(
   { open, signal }: Making,
   document: ComputedDocument,
   profile: PdfProfile,
+  sheet?: Sheet,
 ): Promise<Uint8Array> {
   if (profile === 'accessible') throw failure(501, 'The accessible profile does not exist yet');
   const maps = document.pages[0]?.blocks.flatMap(({ id, rect, rotation, content }) => {
@@ -78,19 +90,17 @@ export async function exportPdf(
       : [];
   });
   const print = async (page: Page, layer?: Layer) => {
-    const printed = await printPage(page, document, layer);
-    fixApostrophes(printed);
-    return printed;
+    const pdf = await printPage(page, document, layer, sheet);
+    fixApostrophes(pdf);
+    // That of the page below stays when the maps are laid.
+    setPdfMetadata(pdf, document);
+    return pdf.save();
   };
-  let pdf: PDFDocument;
-  if (maps?.length) {
-    const prints = await open(async (page) => ({
-      below: await (await print(page, 'below')).save(),
-      above: await (await print(page, 'above')).save(),
-    }));
-    const laid = await overlay({ ...prints, maps, offset: 0 }, signal);
-    pdf = await PDFDocument.load(laid, { updateMetadata: false });
-  } else pdf = await open((page) => print(page));
-  setPdfMetadata(pdf, document);
-  return pdf.save();
+  if (!maps?.length) return open((page) => print(page));
+  const prints = await open(async (page) => ({
+    below: await print(page, 'below'),
+    above: await print(page, 'above'),
+  }));
+  // Given as it is: the files of the maps are read in the thread of `overlay` only.
+  return overlay({ ...prints, maps, offset: 0 }, signal);
 }

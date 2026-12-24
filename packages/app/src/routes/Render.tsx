@@ -2,7 +2,7 @@ import type { ComputedDocument, ComputedPage } from '@mapstudio/core';
 import { useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import type { Layer } from '../page/layers.ts';
+import { type Layer, layersOf } from '../page/layers.ts';
 import { PageView } from '../page/PageView.tsx';
 
 // Only opened by the renderer, whose `printPage` says what `window` holds and paints the sheet.
@@ -22,6 +22,9 @@ export default function Render() {
     const draw = async (computed: ComputedDocument, layer?: Layer) => {
       failure = null;
       const page = computed.pages[0] as ComputedPage;
+      // The application stops such an export. Printed, the block would be over both maps, without a word.
+      const conflicts = layer ? layersOf(page).conflicts : [];
+      if (conflicts.length > 0) throw new Error(`Between two maps: ${conflicts.join(', ')}`);
       flushSync(() =>
         root.render(<PageView page={page} document={computed} edges="trim" printing layer={layer} />),
       );

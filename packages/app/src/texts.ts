@@ -184,7 +184,7 @@ export const texts = {
     },
     failures: {
       'map-refused':
-        'Une carte ne peut pas être mise dans le fichier : elle est endommagée, trop lourde ou d’une autre taille que son cadre. Simplifiez-la ou retirez-la, puis réessayez.',
+        'Une carte ne peut pas être mise dans le fichier. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, elle est endommagée ou trop lourde : simplifiez-la ou retirez-la, puis réessayez.',
     },
   },
   callback: { title: 'Connexion en cours' },

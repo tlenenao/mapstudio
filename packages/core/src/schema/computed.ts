@@ -171,6 +171,7 @@ export const computedDocumentSchema = bounded(
         types.set(file.id, file.type);
       });
       const seen = new Set<string>();
+      const used = new Set<string>();
       document.pages.forEach((page, p) => {
         page.blocks.forEach(({ id, content }, b) => {
           const path = ['pages', p, 'blocks', b];
@@ -179,8 +180,12 @@ export const computedDocumentSchema = bounded(
           if (content.kind !== 'map') return;
           const { pdf, svg } = content.files;
           const check = (use: 'pdf' | 'svg', file: string | null, type: string) => {
-            if (file !== null && types.get(file) !== type)
-              issue('file missing or of another type', [...path, 'content', 'files', use]);
+            if (file === null) return;
+            const at = [...path, 'content', 'files', use];
+            if (types.get(file) !== type) issue('file missing or of another type', at);
+            // Each use is read and written again: `files` is what bounds the cost of a document.
+            if (used.has(file)) issue('file of another block', at);
+            used.add(file);
           };
           check('pdf', pdf, 'application/pdf');
           check('svg', svg, 'image/svg+xml');
