@@ -4,14 +4,23 @@
 // The address is one of this machine that the containers reach: a false Portal answers there.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { chromium } from '@playwright/test';
 import { FORMATS, newDefinition } from '../../packages/core/src/index.ts';
 import { coloursOf, compare, drawPdf, mapColoursOf, operatorsOf, readPdf } from './fidelity.mjs';
 import { readReferences } from './fixtures.mjs';
-import { crossesOf, gapsOf, heavyMap, isMap, manyMaps, withMaps } from './overlay.mjs';
+import {
+  crossesOf,
+  gapsOf,
+  heavyMap,
+  heavySvg,
+  isMap,
+  manyMaps,
+  withDrawings,
+  withMaps,
+} from './overlay.mjs';
 
 const MB = 1024 * 1024;
 const folder = resolve(process.argv[2] ?? 'pdf-checks');
@@ -63,9 +72,9 @@ async function post(who, path, body) {
   return { file, seconds: (performance.now() - start) / 1000 };
 }
 // One export at a time for each person: two at once are those of two people.
-// The third one is for the durations: 30 exports a day are for one person.
+// The others share the rest: 30 exports a day are for one person.
 const ids = {};
-for (const who of ['first', 'second', 'third']) {
+for (const who of ['first', 'second', 'third', 'fourth']) {
   const definition = JSON.stringify({ definition: newDefinition('page-1'), layout: null });
   ids[who] = JSON.parse((await post(who, '/definitions', definition)).file).id;
 }
@@ -94,7 +103,10 @@ const pixelsOf = (file, questions) =>
   );
 
 try {
-  const { heavy, ...references } = await readReferences(browser, 21068);
+  const {
+    references: { heavy, ...references },
+    raw,
+  } = await readReferences(browser, 21068);
   const names = Object.keys(references);
   const files = {};
   for (const name of names) {
@@ -304,6 +316,49 @@ try {
     return `${figures} mm`;
   });
 
+  // Then read by tags.mjs and by verapdf.mjs.
+  const read = resolve(folder, 'accessible');
+  mkdirSync(read, { recursive: true });
+  writeFileSync(resolve(read, 'raw.pdf'), raw);
+  const accessible = {};
+  for (const name of names)
+    await check(
+      `${name}: the accessible PDF`,
+      'vectors only; the standard one is the same with and without drawings',
+      async () => {
+        const document = withDrawings(references[name]);
+        const { file } = await exportOf(document, 'pdf-accessible', 'fourth');
+        accessible[name] = file;
+        writeFileSync(resolve(read, `${name}.pdf`), file);
+        writeFileSync(resolve(read, `${name}.json`), JSON.stringify(document));
+        copyFileSync(
+          resolve(import.meta.dirname, `tags/${name}.tags.txt`),
+          resolve(read, `${name}.tags.txt`),
+        );
+        const operators = await operatorsOf(file);
+        assert.deepEqual(
+          operators.filter((operator) => /^paint(?!FormXObject)/.test(operator)),
+          [],
+        );
+        const standard = await exportOf(document, 'pdf', 'fourth');
+        assert.ok(standard.file.equals(files[name].pdf), 'the drawings changed the standard PDF');
+        return `${operators.length} operators, ${Math.round(file.length / 1024)} KB`;
+      },
+    );
+  await check('maps: colours in the accessible PDF', 'the maps, what is under and over them', async () => {
+    // The drawings have no layers.
+    const points = mapColoursOf(references.maps).filter(({ name }) => !/shown|hidden/.test(name));
+    assert.deepEqual(await wrongColours(points, await drawPdf(accessible.maps, DPI)), []);
+    return `${points.length} points`;
+  });
+  await check('a map whose drawing is damaged', '422, and its block', async () => {
+    const document = withDrawings(references.a4, () => '<svg');
+    await assert.rejects(exportOf(document, 'pdf-accessible', 'fourth'), {
+      message: `HTTP 422: ${JSON.stringify({ error: 'map-refused', block: 'map' })}`,
+    });
+    return 'named: map';
+  });
+
   for (const [name, limit] of [
     ['a4', 15],
     ['a3', 60],
@@ -328,6 +383,30 @@ try {
     const peak = peakOf('render');
     assert.ok(peak < 1536, `${Math.round(peak)} MB`);
     return `${Math.round(peak)} MB`;
+  });
+  // Before the maps laid over the page, which weigh more: the peaks only rise.
+  for (const [label, document] of [
+    ['two A3', references.a3],
+    ...[1, 2, 4].map((size) => [
+      `two A3 with ${size} MB of drawings`,
+      // The rest of each file is small.
+      withDrawings(heavy, ({ rect }) => heavySvg(rect, (size * MB) / 2 - 5000)),
+    ]),
+  ])
+    await check(`memory, ${label}, accessible, at once`, '300 and 1536 MB, 60 s', async () => {
+      const answers = await twoAtOnce(document, 'pdf-accessible');
+      const [server, render] = ['server', 'render'].map((service) => Math.round(peakOf(service)));
+      const seconds = Math.max(...answers.map((answer) => answer.seconds));
+      const figures = `service ${server} MB, renderer ${render} MB, ${seconds.toFixed(1)} s`;
+      assert.ok(server < 300 && render < 1536 && seconds < 60, figures);
+      return figures;
+    });
+  await check('drawings too heavy for the accessible PDF, 4.1 MB', '422, and the block', async () => {
+    const document = withDrawings(heavy, ({ rect }) => heavySvg(rect, 2.05 * MB));
+    await assert.rejects(exportOf(document, 'pdf-accessible', 'fourth'), {
+      message: /^HTTP 422: {"error":"map-refused","block":"/,
+    });
+    return 'refused';
   });
   await check('memory of the service, two bodies of 40 MB at once', '300 MB, no restart', async () => {
     const before = Math.round(peakOf('server'));

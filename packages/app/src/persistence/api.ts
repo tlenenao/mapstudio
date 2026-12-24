@@ -17,7 +17,12 @@ import {
 } from '@mapstudio/core';
 
 /** Those that the service makes today: the others of `ExportOutput` are answered `unsupported`. */
-const FILE_TYPES = { pdf: 'application/pdf', png: 'image/png', svg: 'image/svg+xml' } as const;
+const FILE_TYPES = {
+  pdf: 'application/pdf',
+  'pdf-accessible': 'application/pdf',
+  png: 'image/png',
+  svg: 'image/svg+xml',
+} as const;
 export type FileOutput = keyof typeof FILE_TYPES;
 export type FileRequest = ExportRequest & { output: FileOutput };
 
