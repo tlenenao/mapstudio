@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 
 const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Below this length, a term can appear by chance in the random bytes of a binary file.
 const MIN_BINARY_LENGTH = 5;
@@ -12,7 +12,7 @@ const CONTROL = /[\0-\x08\x0B\x0C\x0E-\x1F\x7F]/;
 
 function matcher(words) {
   if (words.length === 0) return /(?!)/; // matches nothing
-  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.map(escape).join('|')})(?![\\p{L}\\p{N}])`, 'u');
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}])`, 'u');
 }
 
 export function findForbidden(text, terms) {
@@ -30,20 +30,32 @@ function scan(buffer, terms) {
   if (!text.includes('\uFFFD')) return lines;
   // Both decodings keep the same line breaks. Other lines are blanked to keep the numbers.
   const valid = text.split('\n').map((line) => !line.includes('\uFFFD'));
-  const latin1 = buffer.toString('latin1').split('\n').map((line, i) => (valid[i] ? '' : line));
+  const latin1 = buffer
+    .toString('latin1')
+    .split('\n')
+    .map((line, i) => (valid[i] ? '' : line));
   return [...new Set([...lines, ...findForbidden(latin1.join('\n'), terms)])];
 }
 
 function loadTerms() {
   const { FORBIDDEN_TERMS, FORBIDDEN_TERMS_FILE } = process.env;
-  const raw = FORBIDDEN_TERMS ?? (existsSync(FORBIDDEN_TERMS_FILE ?? '') ? readFileSync(FORBIDDEN_TERMS_FILE, 'utf8') : '');
-  return raw.split('\n').map((t) => t.trim()).filter(Boolean);
+  const raw =
+    FORBIDDEN_TERMS ??
+    (existsSync(FORBIDDEN_TERMS_FILE ?? '') ? readFileSync(FORBIDDEN_TERMS_FILE, 'utf8') : '');
+  return raw
+    .split('\n')
+    .map((t) => t.trim())
+    .filter(Boolean);
 }
 
 // Git's own messages may contain a path, hence a term: never show them.
 const git = (...args) =>
   execFileSync('git', args, { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
-const list = (...args) => git(...args, '-z').toString().split('\0').filter(Boolean);
+const list = (...args) =>
+  git(...args, '-z')
+    .toString()
+    .split('\0')
+    .filter(Boolean);
 
 // Checks tracked files, or only the staged ones, as they are in the index.
 function checkFiles(terms, staged) {
@@ -94,7 +106,10 @@ function checkCommits(terms) {
     range = [head, `^${base}`];
   } catch {} // new branch or rewritten history: scan everything
   let failed = false;
-  for (const sha of git('rev-list', ...range, '--').toString().split('\n').filter(Boolean)) {
+  for (const sha of git('rev-list', ...range, '--')
+    .toString()
+    .split('\n')
+    .filter(Boolean)) {
     const label = sha.slice(0, 10);
     failed = report(`${label} message`, git('show', '-s', '--format=%B', sha), terms) || failed;
     failed = report(`${label} patch`, addedLines(sha), terms) || failed;
