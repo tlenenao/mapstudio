@@ -3,18 +3,24 @@ import {
   type DataRequest,
   type DayRange,
   type Entity,
+  type GroupBy,
   type Indicator,
   type Measure,
   type Period,
   previousRange,
   resolvePeriod,
   type SimpleMeasure,
+  type SplitBy,
   startIn,
 } from '@mapstudio/core/schema';
 import type { LayerCapabilities } from './capabilities.ts';
 
 export const MAX_QUERIES = 60;
 export const MAX_ROWS = 100_000;
+/** Never the least nor the greatest value, which is that of a single row. */
+export const SPREAD = { p05: 0.05, p25: 0.25, p50: 0.5, p75: 0.75, p95: 0.95 };
+// The most a DataResult can hold.
+const MAX_SERIES = 12;
 
 // `today` and the days of the period are those of `timeZone`, the configured time zone.
 export type DataScope = { period: Period; entity: Entity | null; today: string; timeZone: string };
@@ -28,7 +34,10 @@ export type RefusalReason =
   | 'no-pagination'
   | 'too-many-queries'
   | 'too-many-rows'
-  | 'others-not-computable';
+  | 'others-not-computable'
+  | 'split-not-computable'
+  | 'spread-not-computable'
+  | 'not-normalisable';
 
 export type Term = 'value' | 'numerator' | 'denominator';
 export type PlannedQuery = {
@@ -40,10 +49,15 @@ export type PlannedQuery = {
   // groups: one row for each value of `groupFields`. total: one row. rows: rows to compute in a Worker.
   shape: 'groups' | 'total' | 'rows';
   // dimension: value of the dimension. day: days, grouped into periods later. distinct: counted value.
-  // One field may have two roles; the query then asks for it once.
-  groupFields: { field: string; role: 'dimension' | 'label' | 'day' | 'distinct' }[];
+  // split: value of the dimension of `splitBy`. One field may have two roles; the query then asks for it once.
+  groupFields: {
+    field: string;
+    role: 'dimension' | 'label' | 'split' | 'split-label' | 'day' | 'distinct';
+  }[];
+  // The percentiles of SPREAD are asked too.
+  spread?: true;
   // Names of the statistics: `n` rows, `s` sum of the field, `p` percentile of the field, `c` values of the
-  // field that are not null.
+  // field that are not null, and those of SPREAD.
   params: Readonly<Record<string, string>>;
 };
 export type Plan =
@@ -52,6 +66,8 @@ export type Plan =
       kind: 'queries';
       period: DayRange;
       previous: DayRange | null;
+      // The period asked is not over.
+      provisional?: true;
       layerTimeZone: string;
       queries: readonly PlannedQuery[];
     }
@@ -78,32 +94,38 @@ function termsOf(measure: Measure): { term: Term; measure: SimpleMeasure }[] {
 }
 const measured = (measure: SimpleMeasure) => (measure.kind === 'count' ? [] : [measure.field]);
 
-/** The code comes from a definition: it is not trusted. Null: it cannot be a value of the field. */
+/**
+ * The code comes from a definition: it is not trusted. Null: it cannot be a value of the field. Codes are compared
+ * as texts, so "01" is not the number 1.
+ */
 function entityCondition(field: string, type: string | undefined, code: string): string | null {
   if (isOneOf(TEXT_TYPES, type)) return `${field} = '${code.replaceAll("'", "''")}'`;
-  if (isOneOf(NUMBER_TYPES, type) && /^-?\d+$/.test(code)) return `${field} = ${code}`;
+  if (isOneOf(NUMBER_TYPES, type) && /^(0|-?[1-9]\d*)$/.test(code)) return `${field} = ${code}`;
   return null;
 }
 
-function statisticsOf(measure: SimpleMeasure, objectIdField: string): string {
+function statisticsOf(measure: SimpleMeasure, objectIdField: string, spread: boolean): string {
   const count = (field: string, name: string) => ({
     statisticType: 'count',
     onStatisticField: field,
     outStatisticFieldName: name,
   });
   const statistics: object[] = [count(objectIdField, 'n')];
+  const percentile = (field: string, value: number, name: string) => ({
+    statisticType: 'PERCENTILE_CONT',
+    statisticParameters: { value },
+    onStatisticField: field,
+    outStatisticFieldName: name,
+  });
   if (measure.kind === 'sum' || measure.kind === 'mean') {
     statistics.push({ statisticType: 'sum', onStatisticField: measure.field, outStatisticFieldName: 's' });
     statistics.push(count(measure.field, 'c'));
   } else if (measure.kind === 'percentile') {
-    statistics.push({
-      statisticType: 'PERCENTILE_CONT',
-      statisticParameters: { value: measure.percentile },
-      onStatisticField: measure.field,
-      outStatisticFieldName: 'p',
-    });
+    statistics.push(percentile(measure.field, measure.percentile, 'p'));
     statistics.push(count(measure.field, 'c'));
   }
+  if (spread && measure.kind !== 'count')
+    statistics.push(...Object.entries(SPREAD).map(([name, value]) => percentile(measure.field, value, name)));
   return JSON.stringify(statistics);
 }
 
@@ -140,42 +162,62 @@ function previousToDate(
   return { from, to: days === 0 ? addDays(reached.toString(), -1) : reached.with({ day: days }).toString() };
 }
 
-/** Plans the queries that give an indicator, without sending any. */
+/** The entity that a request is about. In a request, null means none, and nothing means that of the page. */
+export const entityOf = (request: DataRequest, scope: DataScope): Entity | null =>
+  request.entity === undefined ? scope.entity : request.entity;
+
+/** Plans the queries that give an indicator, without sending any. `except`: everything but this entity. */
 export function planRequest(
   indicator: Indicator,
   request: DataRequest,
   layer: LayerCapabilities,
   scope: DataScope,
+  except: Entity | null = null,
 ): Plan {
-  const { groupBy, compare } = request;
+  const { groupBy, splitBy, compare } = request;
   const { date } = indicator;
-  const entity = request.entity === undefined ? scope.entity : request.entity;
+  const entity = entityOf(request, scope);
 
-  const dimension =
-    groupBy.kind === 'dimension' ? indicator.dimensions.find(({ id }) => id === groupBy.dimension) : null;
-  if (dimension === undefined) return refuse('unknown-dimension');
-  const entityField =
-    entity && Object.hasOwn(indicator.entityFields, entity.level)
-      ? indicator.entityFields[entity.level]
-      : undefined;
-  if (entity && entityField === undefined) return refuse('unknown-zoning');
+  const dimensionOf = (by: GroupBy | SplitBy | null) =>
+    by?.kind === 'dimension' ? indicator.dimensions.find(({ id }) => id === by.dimension) : null;
+  const [dimension, split] = [dimensionOf(groupBy), dimensionOf(splitBy)];
+  if (dimension === undefined || split === undefined) return refuse('unknown-dimension');
+  if (splitBy && (groupBy.kind === 'none' || (groupBy.kind === 'time' && splitBy.kind === 'time')))
+    return refuse('split-not-computable');
+  if (dimension && dimension.field === split?.field) return refuse('split-not-computable');
+  const fieldOf = (one: Entity | null) =>
+    one && Object.hasOwn(indicator.entityFields, one.level) ? indicator.entityFields[one.level] : undefined;
+  const [entityField, exceptField] = [fieldOf(entity), fieldOf(except)];
+  if ((entity && entityField === undefined) || (except && exceptField === undefined))
+    return refuse('unknown-zoning');
   // Without a date, both series of a comparison would be the same: "stable" would be false.
-  if (!date && (groupBy.kind === 'time' || compare !== 'none')) return refuse('no-date-field');
+  if (!date && (groupBy.kind === 'time' || splitBy?.kind === 'time' || compare !== 'none'))
+    return refuse('no-date-field');
+
+  if (
+    request.spread &&
+    (splitBy || groupBy.kind === 'none' || ['count', 'distinct', 'rate'].includes(indicator.measure.kind))
+  )
+    return refuse('spread-not-computable');
 
   const terms = termsOf(indicator.measure);
   const used = [
     ...terms.flatMap(({ measure }) => measured(measure)),
-    ...[date?.field, dimension?.field, dimension?.labelField, entityField].filter(
-      (field) => field !== undefined,
-    ),
+    ...[
+      date?.field,
+      entityField,
+      exceptField,
+      ...[dimension, split].flatMap((by) => [by?.field, by?.labelField]),
+    ].filter((field) => field !== undefined),
   ];
   if (!used.every((field) => layer.fields.has(field))) return refuse('unknown-field');
 
-  const ofEntity =
-    entity && entityField !== undefined
-      ? entityCondition(entityField, layer.fields.get(entityField), entity.code)
-      : '';
-  if (ofEntity === null) return refuse('unknown-zoning');
+  const conditionOn = (one: Entity | null, field: string | undefined) =>
+    one && field !== undefined ? entityCondition(field, layer.fields.get(field), one.code) : '';
+  const [ofEntity, ofExcept] = [conditionOn(entity, entityField), conditionOn(except, exceptField)];
+  if (ofEntity === null || ofExcept === null) return refuse('unknown-zoning');
+  // Without the first part, the rows without a code would be left out too.
+  const elsewhere = ofExcept && `${exceptField} IS NULL OR ${ofExcept.replace(' = ', ' <> ')}`;
 
   const dateType = date ? layer.fields.get(date.field) : undefined;
   // A field of days has no time zone, whatever the precision declared by the indicator.
@@ -195,43 +237,50 @@ export function planRequest(
   const during = ({ from, to }: DayRange) =>
     date ? `${date.field} >= ${bound(from)} AND ${date.field} < ${bound(addDays(to, 1))}` : '';
   const whereOf = (measure: SimpleMeasure, range: DayRange) =>
-    [indicator.where, measure.where, ofEntity, during(range)]
+    [indicator.where, measure.where, ofEntity, elsewhere, during(range)]
       .filter(Boolean)
       .map((condition) => `(${condition})`)
       .join(' AND ') || '1=1';
 
-  const needsRows = (measure: SimpleMeasure) =>
-    !layer.statistics || (measure.kind === 'percentile' && !layer.percentiles);
+  const needsRows = (measure: SimpleMeasure, spread: boolean) =>
+    !layer.statistics || ((spread || measure.kind === 'percentile') && !layer.percentiles);
 
-  function partsOf(measure: SimpleMeasure, range: DayRange): Part[] {
-    const whole = { bucket: null, range, groupFields: [] };
-    // Neither a percentile nor a distinct count can be added up.
-    const additive = measure.kind !== 'percentile' && measure.kind !== 'distinct';
-    const total = measure.kind === 'percentile' && !needsRows(measure) ? [whole] : [];
+  /** `crossed`: by both groupings at once. */
+  function partsBy(crossed: boolean, measure: SimpleMeasure, range: DayRange, spread: boolean): Part[] {
+    const time = [groupBy, crossed ? splitBy : null].find((by) => by?.kind === 'time');
+    const second = crossed ? split : null;
+    const fields = [
+      { field: dimension?.field, role: 'dimension' },
+      { field: dimension?.labelField, role: 'label' },
+      { field: second?.field, role: 'split' },
+      { field: second?.labelField, role: 'split-label' },
+    ].filter((group): group is GroupField => group.field !== undefined);
     const distinct: GroupField[] =
       measure.kind === 'distinct' ? [{ field: measure.field, role: 'distinct' }] : [];
-    if (groupBy.kind === 'time' && date) {
-      if (additive && !needsRows(measure) && (daysOnly || date.precision === 'day')) {
-        // One row for each day at most: a slice always fits in one page.
-        const groupFields: GroupField[] = [{ field: date.field, role: 'day' }];
-        return slicesOf(range, layer.maxRecordCount).map((slice) => ({
+    const whole: Part = { bucket: null, range, groupFields: [...fields, ...distinct] };
+    if (time?.kind !== 'time' || !date) return [whole];
+    // Neither a percentile nor a distinct count can be added up.
+    const additive = measure.kind !== 'percentile' && measure.kind !== 'distinct' && !spread;
+    if (additive && !needsRows(measure, spread) && (daysOnly || date.precision === 'day')) {
+      // One row for each day at most: without another field, a slice always fits in one page.
+      const groupFields: GroupField[] = [{ field: date.field, role: 'day' }, ...fields];
+      return slicesOf(range, layer.maxRecordCount).map(
+        (slice): Part => ({
           ...whole,
           range: slice,
           groupFields,
-        }));
-      }
-      const buckets = bucketsOf(range, groupBy.unit).slice(0, MAX_QUERIES + 1);
-      const parts = buckets.map(({ key, from, to }) => ({
-        bucket: key,
-        range: { from, to },
-        groupFields: distinct,
-      }));
-      return [...parts, ...total];
+        }),
+      );
     }
-    if (!dimension) return [{ ...whole, groupFields: distinct }];
-    const groupFields: GroupField[] = [{ field: dimension.field, role: 'dimension' }];
-    if (dimension.labelField) groupFields.push({ field: dimension.labelField, role: 'label' });
-    return [{ ...whole, groupFields: [...groupFields, ...distinct] }, ...total];
+    const buckets = bucketsOf(range, time.unit).slice(0, MAX_QUERIES + 1);
+    return buckets.map(({ key, from, to }): Part => ({ ...whole, bucket: key, range: { from, to } }));
+  }
+  function partsOf(measure: SimpleMeasure, range: DayRange, spread: boolean): Part[] {
+    const parts = partsBy(true, measure, range, spread);
+    // The percentiles of a layer cannot be merged: those of the groups and of the whole are asked for too.
+    if (groupBy.kind === 'none' || measure.kind !== 'percentile' || needsRows(measure, spread)) return parts;
+    if (splitBy) parts.push(...partsBy(false, measure, range, spread));
+    return [...parts, { bucket: null, range, groupFields: [] }];
   }
 
   const common = {
@@ -244,14 +293,18 @@ export function planRequest(
   };
   const sortedBy = (order: string) => (layer.orderBy ? { orderByFields: order } : {});
 
-  function paramsOf(measure: SimpleMeasure, { range, groupFields }: Part): PlannedQuery['params'] {
+  function paramsOf(
+    measure: SimpleMeasure,
+    { range, groupFields }: Part,
+    spread: boolean,
+  ): PlannedQuery['params'] {
     const params = { ...common, where: whereOf(measure, range) };
     const fields = groupFields.map(({ field }) => field);
-    if (needsRows(measure)) {
+    if (needsRows(measure, spread)) {
       const outFields = list([layer.objectIdField, ...fields, ...measured(measure)]);
       return { ...params, outFields, ...sortedBy(layer.objectIdField) };
     }
-    const statistics = { ...params, outStatistics: statisticsOf(measure, layer.objectIdField) };
+    const statistics = { ...params, outStatistics: statisticsOf(measure, layer.objectIdField, spread) };
     if (fields.length === 0) return statistics;
     const keys = list(fields);
     // Every group field, or groups that tie could be repeated or lost between two pages.
@@ -268,20 +321,32 @@ export function planRequest(
   // Nothing goes beyond today, so that a total and a curve of one page always agree.
   const underWay = date !== null && asked.to > scope.today;
   const period = underWay ? { from: asked.from, to: scope.today } : asked;
+  if (splitBy?.kind === 'time' && bucketsOf(period, splitBy.unit).length > MAX_SERIES)
+    return refuse('split-not-computable');
   const compared = (kind: 'previous-period' | 'previous-year') =>
     underWay ? previousToDate(asked, kind, scope.today) : previousRange(asked, kind);
   const previous = compare === 'none' ? null : compared(compare);
   const planned = (series: PlannedQuery['series'], range: DayRange) =>
-    terms.flatMap(({ term, measure }) =>
-      partsOf(measure, range).map((part): PlannedQuery => {
+    terms.flatMap(({ term, measure }) => {
+      const spread = request.spread && series === 'current';
+      return partsOf(measure, range, spread).map((part): PlannedQuery => {
         const { bucket, groupFields } = part;
-        const shape = needsRows(measure) ? 'rows' : groupFields.length > 0 ? 'groups' : 'total';
-        return { series, term, measure, bucket, shape, groupFields, params: paramsOf(measure, part) };
-      }),
-    );
+        const shape = needsRows(measure, spread) ? 'rows' : groupFields.length > 0 ? 'groups' : 'total';
+        const params = paramsOf(measure, part, spread);
+        const query = { series, term, measure, bucket, shape, groupFields, params } as const;
+        return spread ? { ...query, spread } : query;
+      });
+    });
   const queries = [...planned('current', period), ...(previous ? planned('previous', previous) : [])];
   if (queries.length > MAX_QUERIES) return refuse('too-many-queries');
-  return { kind: 'queries', period, previous, layerTimeZone: zone === 'unknown' ? 'UTC' : zone, queries };
+  return {
+    kind: 'queries',
+    period,
+    previous,
+    ...(underWay ? { provisional: true } : {}),
+    layerTimeZone: zone === 'unknown' ? 'UTC' : zone,
+    queries,
+  };
 }
 
 export class DataError extends Error {
