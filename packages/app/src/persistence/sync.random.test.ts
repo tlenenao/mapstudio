@@ -58,7 +58,14 @@ afterEach(() => {
 });
 
 /** `history`: what the screen shows. `opening`: the last `open()` has not handed over its definition yet. */
-type Editor = { tab: Tab; history: History | null; adds: Change[]; opening: boolean; turn: number };
+type Editor = {
+  tab: Tab;
+  history: History | null;
+  adds: Change[];
+  opening: boolean;
+  failed: boolean;
+  turn: number;
+};
 const seen = { stored: 0, taken: 0, conflicts: 0, announced: 0, recovered: 0, repeated: 0 };
 
 async function play(seed: number): Promise<void> {
@@ -93,7 +100,14 @@ async function play(seed: number): Promise<void> {
   };
   const drafts: DraftStore = {
     read: store.read,
-    erase: store.erase,
+    async erase(id, username, tab, when) {
+      await store.erase(id, username, tab, (found) => {
+        const erased = when(found);
+        // Its mark: the storage may have refused its claim.
+        if (erased) owner = tab;
+        return erased;
+      });
+    },
     strip: store.strip,
     async claim(id, username, tab) {
       if (full) throw new DOMException('full', 'QuotaExceededError');
@@ -129,11 +143,14 @@ async function play(seed: number): Promise<void> {
     excuse(editor);
     const turn = ++editor.turn;
     // The definition shown before stays on the screen, and may be edited as long as the state allows it.
-    editor.opening = true;
+    [editor.opening, editor.failed] = [true, false];
     if (takeOver) seen.taken++;
     editor.tab.sync.open({ takeOver }).then(
       (opened) => show(editor, opened, turn),
-      () => {},
+      () => {
+        // Neither the service nor the storage has anything to show: the person opens it again.
+        if (turn === editor.turn) editor.failed = true;
+      },
     );
   }
   function watch({ tab }: Editor): void {
@@ -216,7 +233,7 @@ async function play(seed: number): Promise<void> {
       () => {
         if (editors.length >= 3) return;
         const tab = openTab(service, { drafts });
-        const editor: Editor = { tab, history: null, adds: [], opening: true, turn: 0 };
+        const editor: Editor = { tab, history: null, adds: [], opening: true, failed: false, turn: 0 };
         editors.push(editor);
         watch(editor);
         open(editor, random.chance(0.5));
@@ -281,8 +298,9 @@ async function play(seed: number): Promise<void> {
     await settle(10);
   }
   await check('rest');
-  for (const { tab } of editors)
-    expect(['saving', 'offline'], `seed ${seed}: never sent`).not.toContain(tab.sync.getState().status);
+  for (const { tab, failed } of editors)
+    if (!failed)
+      expect(['saving', 'offline'], `seed ${seed}: never sent`).not.toContain(tab.sync.getState().status);
   // Written only by the last tab that claimed it.
   if (owner) expect((await readDraft())?.tab, `seed ${seed}: not the owner`).toBe(owner);
   for (const editor of [...editors]) leave(editor);

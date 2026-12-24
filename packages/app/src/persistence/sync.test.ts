@@ -638,7 +638,7 @@ test('after a conflict, the version of the service on request only', async () =>
   const again = openTab(service);
   await again.sync.open();
   await again.sync.discard();
-  expect(await stored()).toMatchObject({ pending: [], batch: null });
+  expect(await stored()).toEqual({ tab: again.id });
   expect(await again.sync.open()).toMatchObject({
     definition: { title: { text: 'elsewhere' } },
     recovered: 0,
@@ -765,6 +765,7 @@ test('the state is the same object until it changes', async () => {
   const stop = tab.sync.subscribe(() => states.push(tab.sync.getState()));
   expect(tab.sync.getState()).toBe(states[0]);
   await tab.sync.open();
+  await settle();
   expect(states.length).toBeGreaterThan(1);
   expect(tab.sync.getState()).toBe(states.at(-1));
   stop();
@@ -1044,4 +1045,51 @@ test('a silent service, the draft shown given up by another tab, then an infogra
   await tab.sync.flush();
   expect((await later)?.definition.title.text).toBe('Sans titre');
   expect(tab.sync.getState()).toMatchObject({ status: 'rejected', readOnly: true });
+});
+// Found by the random runs: the screen would wait for the network instead of offering to take over.
+test('taken over during a send that then fails: still locked, not offline', async () => {
+  const answer = held<Fate>();
+  patches(answer.promise);
+  const first = await edited('a');
+  void first.sync.flush();
+  await settle();
+  await openTab(service).sync.open({ takeOver: true });
+  await first.sync.add(titled('b'));
+  answer.release('unreachable');
+  await settle();
+  expect(first.sync.getState()).toMatchObject({ status: 'locked', readOnly: true, unwritten: 1 });
+});
+test('a tab whose storage is full never erases what another tab has written since', async () => {
+  const answer = held<Fate>();
+  patches(answer.promise);
+  const first = openTab(service, { drafts: { ...spy(), claim: full, write: full } });
+  await first.sync.open();
+  await first.sync.add(titled('a'));
+  await settle();
+  const second = openTab(service);
+  await second.sync.open({ takeOver: true });
+  service.find(ID).lock = { tab: first.id, expires: Date.now() + 60_000 };
+  await second.sync.add(titled('b'));
+  answer.release('served');
+  await settle();
+  expect(first.sync.getState()).toMatchObject({ status: 'saved', pending: 0 });
+  expect(await stored()).toMatchObject({ tab: second.id, pending: [{}] });
+});
+test('opened again while a draft is being given up: claimed only afterwards', async () => {
+  (await edited('a')).kill();
+  service.elsewhere(ID, retitled);
+  const drafts = spy();
+  const disk = held<void>();
+  const erase: DraftStore['erase'] = async (...args) => {
+    await disk.promise;
+    return drafts.erase(...args);
+  };
+  const tab = openTab(service, { drafts: { ...drafts, erase } });
+  await tab.sync.open();
+  void tab.sync.discard();
+  const opening = tab.sync.open();
+  await settle();
+  disk.release();
+  await opening;
+  expect(tab.sync.getState()).toMatchObject({ status: 'saved', pending: 0 });
 });

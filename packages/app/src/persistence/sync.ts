@@ -46,6 +46,7 @@ export type Sync = {
   /**
    * Again after `locked`, `conflict` or `rejected`: this tab then forgets its `unwritten` changes.
    * Read only until it settles: no change is ever taken on the definition shown before.
+   * Rejects when neither the service nor this device has anything to show: still read only, until the next.
    */
   open(options?: { takeOver?: boolean }): Promise<Opened>;
   /** Settles once the change is written here, or known not to be. */
@@ -340,6 +341,8 @@ export function createSync(
     publish();
   }
   function fail(error: unknown): void {
+    // Lost during the send: a failure of the network no longer matters.
+    if (status === 'locked') return;
     const code = codeOf(error);
     if (code === 'locked') lose();
     else if (code === 'conflict') status = 'conflict';
