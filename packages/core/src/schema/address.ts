@@ -41,7 +41,9 @@ function target(address: string): { service: string; layer: string | null } | nu
       .normalize('NFKC')
       .replace(/;[^/]*/g, '')
       .replace(/\/+/g, '/')
-      .toUpperCase();
+      .toUpperCase()
+      // The doors of the other standards, WMS and WFS, have none.
+      .replace(/\/REST(?=\/SERVICES\/)/, '');
     const found = /^(.*)\/(?:FEATURESERVER|MAPSERVER)(?:\/0*(\d+)(?=\/|$)|(?=\/|$))/.exec(path);
     if (!found) return null;
     const [, service = '', layer = null] = found;
@@ -54,6 +56,23 @@ function target(address: string): { service: string; layer: string | null } | nu
 
 /** Whether `sameLayer` knows what this address leads to: a service of maps or of features, or one of its layers. */
 export const canReadAddress = (address: string): boolean => target(address) !== null;
+
+/** Whether it is a service, or a door that shows all its layers. */
+export const isWholeService = (address: string): boolean => target(address)?.layer === null;
+
+function hostOf(address: string): string | null {
+  try {
+    const { protocol, hostname } = new URL(address);
+    return /^https?:$/.test(protocol) ? hostname.replace(/\.+$/, '') : null;
+  } catch {
+    return null;
+  }
+}
+/** Whether two addresses, readable or not, may be on one host. In doubt, true. The port makes no difference. */
+export function maybeSameHost(a: string, b: string): boolean {
+  const [one, two] = [hostOf(a), hostOf(b)];
+  return one === null || two === null || one === two;
+}
 
 /**
  * Whether two addresses MAY lead to the same rows. To refuse, never to allow: in doubt, true.
