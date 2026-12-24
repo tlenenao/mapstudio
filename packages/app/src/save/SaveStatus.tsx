@@ -128,6 +128,13 @@ export function SaveStatus({
 }): ReactNode {
   const line = useRef<HTMLParagraphElement>(null);
   const now = useNow();
+  // Another content replaces the page, and the element that had the focus.
+  const key = view?.content?.key;
+  const lastKey = useRef(key);
+  useEffect(() => {
+    if (lastKey.current && lastKey.current !== key) keepFocus(line);
+    lastKey.current = key;
+  }, [key]);
   // A copy that ends once the person is elsewhere must not bring them back.
   const shown = useRef<Saving | null>(null);
   useEffect(() => {

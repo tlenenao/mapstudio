@@ -383,9 +383,11 @@ export const texts = {
     signedOut:
       'Vous êtes déconnecté de MapStudio. La session du Portal peut rester ouverte : sur un poste partagé, fermez aussi le navigateur.',
     signOut: 'Se déconnecter',
-    lost: 'Votre session a expiré. Votre travail est conservé.',
+    lost: 'Votre session a expiré.',
+    kept: 'Votre travail est conservé.',
+    notKept: 'Vos dernières modifications ne sont enregistrées nulle part : gardez cette page ouverte.',
     signInAgain: 'Se reconnecter',
-    leaving: 'La page n’est pas enregistrée : vos modifications seront perdues. Continuer quand même ?',
+    leaving: 'Déconnexion…',
     failures: {
       'session-lost': 'Votre session a expiré.',
       unavailable: 'Le Portal ne répond pas. Réessayez dans un instant.',

@@ -111,10 +111,28 @@ export async function expectNoLeak(page: Page, { addresses, logs }: Portal): Pro
   expect([...addresses, ...logs].filter((text) => secret.test(text))).toEqual([]);
   const kept = await page.evaluate(async () => ({
     local: { ...localStorage },
-    databases: (await indexedDB.databases()).map(({ name }) => name),
+    // The drafts of the save, and nothing else.
+    databases: (await indexedDB.databases()).map(({ name }) => name).filter((name) => name !== 'mapstudio'),
+    drafts: JSON.stringify(
+      await new Promise<unknown[]>((resolve, reject) => {
+        const opening = indexedDB.open('mapstudio');
+        // Not created here, or the application would find it without its store.
+        opening.onupgradeneeded = () => opening.transaction?.abort();
+        opening.onerror = () => resolve([]);
+        opening.onsuccess = () => {
+          const reading = opening.result.transaction('drafts').objectStore('drafts').getAll();
+          reading.onerror = () => reject(reading.error);
+          reading.onsuccess = () => {
+            opening.result.close();
+            resolve(reading.result);
+          };
+        };
+      }),
+    ),
     session: JSON.stringify({ ...sessionStorage }),
     history: JSON.stringify(history.state),
   }));
   expect(kept).toMatchObject({ local: {}, databases: [], history: 'null' });
   expect(kept.session).not.toMatch(/access-\d/);
+  expect(kept.drafts).not.toMatch(secret);
 }

@@ -14,12 +14,33 @@
     height: auto;
   }
 }
+/* The state of the save, then the page, which takes what is left. */
+.editor {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+
+  & > .screen {
+    flex: 1;
+    min-height: 0;
+  }
+  & > :not(.screen) {
+    padding: var(--ms-space-2) var(--ms-space-3) 0;
+  }
+  @media (max-width: 45rem) {
+    height: auto;
+  }
+}
 .header,
 .account {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ms-space-2);
+}
+/* Still a live region when it has nothing to say, without its gap. */
+.account > :empty {
+  position: absolute;
 }
 .header {
   grid-column: 1 / -1;
