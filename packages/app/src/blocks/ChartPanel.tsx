@@ -3,14 +3,12 @@ import {
   type BlockOf,
   type ChartKind,
   type ChartOptions,
-  chartKindSchema,
   chartRefusal,
   type Indicator,
   inputOf,
-  prepareCharts,
 } from '@mapstudio/core';
 import { Select } from '@mapstudio/ui';
-import { type ReactNode, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { BlockData } from '../page/content.ts';
 import { texts } from '../texts.ts';
 import { DataFields, type Edit, WordFields } from './DataFields.tsx';
@@ -52,19 +50,11 @@ export function ChartPanel({
   timeZone: string;
   edit: Edit;
 }): ReactNode {
-  const [offered, setOffered] = useState(availableCharts);
-  useEffect(() => {
-    let mounted = true;
-    const update = () => mounted && setOffered(availableCharts());
-    // Those whose file does not come are not offered.
-    void prepareCharts(chartKindSchema.options).then(update, update);
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  // All those whose file came: `SidePanel` asks for them before it shows this panel.
+  const offered = availableCharts();
   const refused = refusedBy(offered, data, block.options);
   const disabled = [...refused.values()].flat();
-  // One that is not offered yet stays named, as long as it is not replaced.
+  // One that is not offered stays named, as long as it is not replaced.
   const shown = offered.includes(block.kind) ? offered : [block.kind, ...offered];
   const reasons = [...refused].map(([reason, all]) =>
     impossible(reason, all.map((kind) => kinds[kind]).join(', ')),
