@@ -448,7 +448,10 @@ test('pastes a very large table, and a very large cell', async ({ page }) => {
   await page.keyboard.press('Control+a');
   const cell = '<b>1</b>'.repeat(150_000);
   expect(await paste(page, { 'text/html': `<table><tr><td>${cell}</td></tr></table>` })).toBe(false);
-  expect((await textOf(page)).map(({ runs }) => runs.map(({ bold }) => bold))).toEqual([[true]]);
+  const [paragraph, ...others] = await textOf(page);
+  expect(others).toEqual([]);
+  // In runs of 5,000 characters.
+  expect(paragraph?.runs).toEqual(Array.from({ length: 30 }, () => ({ text: '1'.repeat(5000), bold: true })));
 });
 
 test('a paste that fails or is too large changes nothing, and says so', async ({ page }) => {

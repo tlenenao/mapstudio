@@ -79,15 +79,17 @@ export function cleanPaste(slice: Slice, state: EditorState, tell: Tell): Slice 
   return pasted;
 }
 
-// The security policy refuses the `style` attributes, the <style> and the <base> elements in the document where ProseMirror reads
+// The security policy refuses the `style` attributes and the <style> elements in the document where ProseMirror reads
 // what is pasted, bold and italic with them. Not in the one of the browser's own parser: the attributes take another
 // name there, and the usual rules read them once written again by the CSSOM.
 function inert(html: string): string {
   // Cells without their table would lose their tags.
   const [, first = ''] = /<(?!meta\b)([a-z][^\s>]*)/i.exec(html) ?? [];
   const isPart = /^(t[rdh]|thead|tbody|tfoot|caption)$/i.test(first);
-  const { body } = new DOMParser().parseFromString(isPart ? `<table>${html}` : html, 'text/html');
-  for (const element of body.querySelectorAll('style, base')) element.remove();
+  // The policy covers <base> even in this parser: it must not read any. A <meta> does nothing here.
+  const safe = html.replace(/<base\b/gi, '<meta');
+  const { body } = new DOMParser().parseFromString(isPart ? `<table>${safe}` : safe, 'text/html');
+  for (const element of body.querySelectorAll('style')) element.remove();
   for (const element of body.querySelectorAll('[style]')) {
     element.setAttribute('data-style', element.getAttribute('style') ?? '');
     element.removeAttribute('style');
