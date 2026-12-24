@@ -1,8 +1,8 @@
 import type { ChartKind, SvgNode } from '../schema/index.ts';
-import { type DrawContext, fit, message, type Pen } from './draw.ts';
+import { type DrawContext, message } from './draw.ts';
 import { marksOf, noData, PROTECTED, partsOf } from './points.ts';
-import { chartRefusal, shapeOf } from './registry.ts';
-import { type ChartInput, type ChartProblem, PROBLEMS, type Shape } from './shape.ts';
+import { chartRefusal, drawChart, isTooLarge, shapeOf } from './registry.ts';
+import { type ChartInput, type ChartProblem, PROBLEMS } from './shape.ts';
 
 const MESSAGES = {
   'all-masked': PROTECTED,
@@ -13,8 +13,6 @@ const MESSAGES = {
   'not-ordered': 'Ces valeurs ne se suivent pas dans un ordre',
 };
 const WORDS: Record<Exclude<ChartProblem, 'no-data'>, string> = { ...PROBLEMS, ...MESSAGES };
-// Far above any real figure, and low enough for a sum or a difference to stay finite.
-const LIMIT = 1e300;
 // The sentence that takes the place of the drawing, or null.
 export function chartMessage(kind: ChartKind, input: ChartInput): string | null {
   const { result } = input;
@@ -24,8 +22,7 @@ export function chartMessage(kind: ChartKind, input: ChartInput): string | null 
       ? noData(result.period)
       : WORDS[problem].replace(/^./, (c) => c.toUpperCase());
   const marks = marksOf(result);
-  if (marks.some(({ value, previous }) => Math.max(Math.abs(value ?? 0), Math.abs(previous ?? 0)) > LIMIT))
-    return 'Valeur trop grande pour être dessinée';
+  if (isTooLarge(input)) return 'Valeur trop grande pour être dessinée';
   // Nothing to share out, which is not a lack of data.
   const share = shapeOf(kind)?.question === 'what-share';
   if (share && partsOf(marks, result.total)?.every(({ weight }) => weight === 0)) return 'Total : 0';
@@ -35,13 +32,6 @@ export function chartMessage(kind: ChartKind, input: ChartInput): string | null 
 export function renderChart(kind: ChartKind, input: ChartInput, context: DrawContext): SvgNode {
   const instead = chartMessage(kind, input);
   if (instead) return message(context, instead);
-  // Not undefined: `chartMessage` has seen to it.
-  const drawn = (shapeOf(kind) as Shape).draw(input);
-  const draw = (pen: Pen) => drawn(pen)?.nodes ?? null;
-  const from = context.body * 0.9;
-  return (
-    fit(context, from, draw) ??
-    fit(context, from, (pen) => draw({ ...pen, cutMiddle: true })) ??
-    message(context, 'Cadre trop petit pour ce graphique')
-  );
+  const { drawing } = drawChart(kind, input, context);
+  return drawing ?? message(context, 'Cadre trop petit pour ce graphique');
 }

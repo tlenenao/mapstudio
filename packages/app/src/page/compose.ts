@@ -7,6 +7,7 @@ import {
   chartRefusal,
   type DataResult,
   type Definition,
+  type DrawContext,
   type FontFamily,
   type FrozenParagraph,
   GRID_TEMPLATE,
@@ -150,13 +151,18 @@ export function missingIn(content: ComputedBlock['content'], theme: PageTheme): 
 
 const isData = (block: Block) => block.type === 'kpi' || block.type === 'chart';
 
-function dataProblem(block: Block, data: BlockData): Pick<BlockProblem, 'kind' | 'detail'> | null {
+function dataProblem(
+  block: Block,
+  data: BlockData,
+  // Of the drawing: an annotation may find no room in it.
+  context: DrawContext | undefined,
+): Pick<BlockProblem, 'kind' | 'detail'> | null {
   if (data.status === 'loading') return { kind: 'loading', detail: '' };
   if (data.status === 'error') return { kind: 'error', detail: data.message };
   const { result } = data;
   if (block.type === 'chart') {
     const input = inputOf(result, { options: block.options });
-    const problem = chartRefusal(block.kind, input) ?? chartProblems(block.kind, input)[0];
+    const problem = chartRefusal(block.kind, input) ?? chartProblems(block.kind, input, context)[0];
     if (!problem) return null;
     return problem === 'no-data' ? { kind: 'no-data', detail: '' } : { kind: 'chart', detail: problem };
   }
@@ -228,7 +234,10 @@ export async function compose(
   for (const { block, shown } of computed) {
     const add = (kind: BlockProblem['kind'], detail = '') => problems.push({ block: block.id, kind, detail });
     const data = dataOf(block);
-    const problem = data && dataProblem(block, data);
+    const size = shown.content.kind === 'drawing' ? shown.content.drawingRect : null;
+    const { measureText } = measurer;
+    const context = size ? { size, theme, body: layout.grid.body, measureText } : undefined;
+    const problem = data && dataProblem(block, data, context);
     if (problem) add(problem.kind, problem.detail);
     const missing = missingIn(shown.content, theme);
     if (missing) add('missing-glyph', missing);

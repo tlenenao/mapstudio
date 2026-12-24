@@ -1,0 +1,540 @@
+import type { ChartKind, ChartOptions, SvgNode } from '../schema/index.ts';
+import { readable } from '../theme/colors.ts';
+import { ASCENT, clean, element, type Pen, round, wrap } from './draw.ts';
+import { formatPeriodKey } from './numbers.ts';
+import { type Mark, marksOf, NONE, OTHERS } from './points.ts';
+import type { Box, ChartInput, Drawn } from './shape.ts';
+import { readingOf } from './shapes/reading.ts';
+
+type Annotation = ChartOptions['annotations'][number];
+// `room`: it would be shown in a larger frame. Otherwise, these data or this form have no place for it.
+export type Hidden = { annotation: Annotation; room: boolean };
+type Point = { x: number; y: number };
+type Segment = [Point, Point];
+
+/** Those that the annotations have to show: a timeline draws its events itself. */
+export const annotationsOf = (kind: ChartKind, { options }: ChartInput): Annotation[] =>
+  options.annotations.filter((annotation) => kind !== 'timeline' || annotation.kind !== 'event');
+
+/** The mean of the groups shown. Null when a single one is masked: the mean would help to find it. */
+export function meanOf(marks: readonly Mark[]): number | null {
+  if (marks.filter(({ masked }) => masked).length === 1) return null;
+  // Several groups in one, and those without a name, are not one more group.
+  const values = marks.flatMap(({ key, value }) =>
+    value === null || key === NONE || key === OTHERS ? [] : [value],
+  );
+  return values.length === 0 ? null : values.reduce((sum, value) => sum + value / values.length, 0);
+}
+// Null: nothing to call it.
+function wordsOf(annotation: Annotation, input: ChartInput, mean: number | null): string {
+  const label = clean(annotation.label, 120);
+  if (annotation.kind === 'line') {
+    const { format } = readingOf(input.result);
+    if (annotation.at === 'mean') return mean === null ? '' : `${label || 'Moyenne'} : ${format(mean)}`;
+    return label || format(annotation.at);
+  }
+  if (annotation.kind !== 'band' || label) return label;
+  const { format, compared } = readingOf(input.result);
+  const { at } = annotation;
+  return at === 'previous' ? compared : `De ${format(at.from)} à ${format(at.to)}`;
+}
+
+/** Draws a form with its annotations: they ask for some room, then for less when the form does not fit. */
+export function annotate(
+  draw: (pen: Pen) => Drawn | null,
+  annotations: readonly Annotation[],
+  input: ChartInput,
+): (pen: Pen) => { nodes: SvgNode[]; hidden: Hidden[] } | null {
+  const marks = marksOf(input.result);
+  const mean = meanOf(marks);
+  const named = annotations.map((annotation) => ({ annotation, text: wordsOf(annotation, input, mean) }));
+  return (pen) => {
+    const plain = draw(pen);
+    if (!plain) return null;
+    const upright = plain.along === 'y';
+    const are = (...kinds: Annotation['kind'][]) =>
+      named.filter(({ annotation: { kind }, text }) => text !== '' && kinds.includes(kind));
+    // On the right of the plot, and above it: the names of the lines across it, and those of the rest.
+    const [beside, over] = [are('line', 'band'), are('event', 'callout')];
+    const [right, above] = upright ? [beside, over] : [are('callout'), beside];
+    const widths = right.map(({ text }) => widthOf(pen, text));
+    const side = right.length > 0 ? Math.max(...widths) + (upright ? 0.6 : 1.7) * pen.em : 0;
+    const head = above.length > 0 ? 2.4 * pen.line : 0;
+    let best: ReturnType<typeof place> | null = null;
+    for (const [margin, top] of [
+      [side, head],
+      [0, head],
+      [side, 0],
+      [0, 0],
+    ] as const) {
+      const drawn = margin + top > 0 ? draw({ ...pen, width: pen.width - margin, head: top }) : plain;
+      // Narrower, the bars may have turned.
+      if (!drawn || drawn.along !== plain.along) continue;
+      const placed = place(drawn, named, marks, input, { ...pen, head: top });
+      if (!best || placed.hidden.length < best.hidden.length) best = placed;
+      if (best.hidden.length === 0) break;
+    }
+    return best;
+  };
+}
+// Of a name on the right, on three lines at most.
+function widthOf(pen: Pen, text: string): number {
+  const longest = Math.max(...text.split(' ').map((word) => pen.measure(word)));
+  const whole = pen.measure(text);
+  for (const width of [0.12, 0.17, 0.22, 0.28].map((share) => share * pen.width)) {
+    if (whole <= width) return whole;
+    if (longest > width) continue;
+    const lines = wrap(text, width, 3, pen.measure);
+    if (lines.join(' ') === text) return Math.max(...lines.map((line) => pen.measure(line)));
+  }
+  return 0;
+}
+
+const overlap = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+// The part of a segment that is in a box, from 0 to 1 along it. Null: none.
+function inside([a, b]: Segment, box: Box): [number, number] | null {
+  let [from, to] = [0, 1];
+  for (const [start, end, low, high] of [
+    [a.x, b.x, box.x, box.x + box.width],
+    [a.y, b.y, box.y, box.y + box.height],
+  ] as const) {
+    if (start === end) {
+      if (start <= low || start >= high) return null;
+      continue;
+    }
+    const [one, other] = [(low - start) / (end - start), (high - start) / (end - start)];
+    from = Math.max(from, Math.min(one, other));
+    to = Math.min(to, Math.max(one, other));
+  }
+  return from < to ? [from, to] : null;
+}
+
+type Obstacles = { texts: Box[]; marks: Box[]; segments: Segment[]; grid: Segment[] };
+// What a form has drawn, read again: the names must not cover it.
+function obstaclesOf(nodes: readonly SvgNode[], pen: Pen, dx = 0, dy = 0): Obstacles {
+  const found: Obstacles = { texts: [], marks: [], segments: [], grid: [] };
+  for (const { tag, attributes: a, children } of nodes) {
+    const at = (x = 0, y = 0) => ({ x: x + dx, y: y + dy });
+    if (tag === 'text') {
+      const text = children.join('');
+      const em = a['font-size'] ?? pen.em;
+      const width = pen.measure(text, a['font-weight'], (pen.size * em) / pen.em);
+      const shift = a['text-anchor'] === 'middle' ? width / 2 : a['text-anchor'] === 'end' ? width : 0;
+      const { x, y } = at(a.x, a.y);
+      found.texts.push({ x: x - shift, y: y - ASCENT * em, width, height: 1.2 * em });
+    } else if (tag === 'rect') {
+      found.marks.push({ ...at(a.x, a.y), width: a.width ?? 0, height: a.height ?? 0 });
+    } else if (tag === 'circle') {
+      const r = a.r ?? 0;
+      found.marks.push({ ...at((a.cx ?? 0) - r, (a.cy ?? 0) - r), width: 2 * r, height: 2 * r });
+    } else if (tag === 'path' || tag === 'line') {
+      const segments =
+        tag === 'line' ? [[at(a.x1, a.y1), at(a.x2, a.y2)] as Segment] : segmentsOf(a.d ?? '', dx, dy);
+      (a.stroke === pen.theme.colors.line ? found.grid : found.segments).push(...segments);
+    } else {
+      const [, x = 0, y = 0] = /^translate\((\S+) (\S+)\)$/.exec(a.transform ?? '') ?? [];
+      const inner = children.filter((child) => typeof child !== 'string');
+      const other = obstaclesOf(inner, pen, dx + Number(x), dy + Number(y));
+      for (const key of ['texts', 'marks', 'segments', 'grid'] as const)
+        (found[key] as unknown[]).push(...other[key]);
+    }
+  }
+  return found;
+}
+// ponytail: a curve or an arc counts as its chord. The forms with a plot draw straight lines.
+function segmentsOf(d: string, dx: number, dy: number): Segment[] {
+  const found: Segment[] = [];
+  let [x, y] = [0, 0];
+  let start: Point = { x, y };
+  for (const [, command = '', rest = ''] of d.matchAll(/([A-Za-z])([^A-Za-z]*)/g)) {
+    const n = Array.from(rest.matchAll(/-?\d*\.?\d+(?:e[-+]?\d+)?/g), ([number]) => Number(number));
+    const upper = command.toUpperCase();
+    const relative = command !== upper;
+    const count = { M: 2, L: 2, H: 1, V: 1, A: 7, C: 6, S: 4, Q: 4, T: 2 }[upper] ?? 0;
+    const go = (toX: number, toY: number, drawn = true) => {
+      if (drawn)
+        found.push([
+          { x: x + dx, y: y + dy },
+          { x: toX + dx, y: toY + dy },
+        ]);
+      [x, y] = [toX, toY];
+    };
+    if (upper === 'Z') go(start.x, start.y);
+    for (let i = 0; count > 0 && i + count <= n.length; i += count) {
+      const [last, before] = [n[i + count - 1] as number, n[i + count - 2] ?? 0];
+      const [fromX, fromY] = relative ? [x, y] : [0, 0];
+      if (upper === 'H') go(fromX + last, y);
+      else if (upper === 'V') go(x, fromY + last);
+      else go(fromX + before, fromY + last, upper !== 'M' || i > 0);
+      if (upper === 'M' && i === 0) start = { x, y };
+    }
+  }
+  return found;
+}
+
+type Label = { box: Box; lines: string[]; anchor: 'start' | 'middle' | 'end' };
+const DISTANCES = [0.9, 1.6, 2.6, 4, 6, 9];
+
+function place(
+  drawn: Drawn,
+  named: readonly { annotation: Annotation; text: string }[],
+  marks: readonly Mark[],
+  { result }: ChartInput,
+  pen: Pen,
+): { nodes: SvgNode[]; hidden: Hidden[] } {
+  const { plot, anchors, valueAt, along } = drawn;
+  const hidden: Hidden[] = [];
+  if (!plot || !anchors || !valueAt || !along)
+    return {
+      nodes: drawn.nodes,
+      hidden: named.map(({ annotation }) => ({ annotation, room: false })),
+    };
+  const { em, line, theme } = pen;
+  const { text: ink, background } = theme.colors;
+  const grey = readable(theme.neutrals[3] as string, background, 3);
+  const pale = theme.neutrals[1] as string;
+  const upright = along === 'y';
+  const [right, bottom] = [plot.x + plot.width, plot.y + plot.height];
+  const obstacles = obstaclesOf(drawn.nodes, pen);
+  const [behind, above]: [SvgNode[], SvgNode[]] = [[], []];
+  const values = [...obstacles.texts];
+  const lines: { segment: Segment; color: string; width: number }[] = [];
+  const labels: SvgNode[] = [];
+
+  const isFree = (box: Box, soft: boolean) => {
+    if (box.x < plot.x - 0.01 || box.x + box.width > pen.width + 0.01) return false;
+    if (box.y < plot.y - 0.01 || box.y + box.height > bottom + 0.01) return false;
+    const crossed = (segment: Segment) => inside(segment, box) !== null;
+    if ([...obstacles.texts, ...obstacles.marks].some((other) => overlap(box, other))) return false;
+    return !obstacles.segments.some(crossed) && (soft || !obstacles.grid.some(crossed));
+  };
+  // The name whole, on one line or more, never cut.
+  const layouts = (text: string, rows: number) => {
+    const all = [0.2, 0.35, 0.55, 1].flatMap((share) => {
+      const wrapped = wrap(text, share * plot.width, rows, pen.measure);
+      return wrapped.join(' ') === text ? [wrapped] : [];
+    });
+    return all
+      .filter((one, i) => all.findIndex(({ length }) => length === one.length) === i)
+      .toSorted((a, b) => a.length - b.length)
+      .map((wrapped) => ({
+        lines: wrapped,
+        width: Math.max(...wrapped.map((one) => pen.measure(one))),
+        height: wrapped.length * line,
+      }));
+  };
+  // The first place that is free, clear of the grid if possible.
+  const write = (candidates: readonly Label[], accept: (label: Label) => boolean = () => true) => {
+    for (const soft of [false, true]) {
+      const found = candidates.find((label) => isFree(label.box, soft) && accept(label));
+      if (!found) continue;
+      const { box, anchor } = found;
+      if (soft) {
+        const fill = { fill: background };
+        labels.push(
+          element('rect', {
+            ...{ x: round(box.x), y: round(box.y), width: round(box.width), height: round(box.height) },
+            ...fill,
+          }),
+        );
+      }
+      const x = box.x + { start: 0, middle: box.width / 2, end: box.width }[anchor];
+      found.lines.forEach((one, i) => {
+        const options = anchor === 'start' ? {} : { anchor };
+        labels.push(pen.write(x, box.y + i * line + ASCENT * em, one, options));
+      });
+      obstacles.texts.push(box);
+      return found;
+    }
+    return null;
+  };
+  // A line keeps clear of every text, those to come included: it is cut around them at the end.
+  const rule = (segment: Segment, color: string, width: number) => {
+    lines.push({ segment, color, width });
+    obstacles.segments.push(segment);
+  };
+
+  // Beside the plot, at that height; otherwise along the line, on either side of it.
+  const besidePlot = (text: string, at: number): Label[] =>
+    layouts(text, 3).flatMap(({ lines, width, height }) => {
+      const clamp = (y: number) => Math.min(Math.max(y, plot.y), bottom - height);
+      return [0, -0.5, 0.5, -1, 1].map(
+        (shift): Label => ({
+          ...{ lines, anchor: 'start' },
+          box: { x: right + 0.6 * em, y: clamp(at - height / 2 + shift * height), width, height },
+        }),
+      );
+    });
+  const alongLine = (text: string, at: number, gap: number): Label[] => [
+    ...besidePlot(text, at),
+    ...layouts(text, 3).flatMap(({ lines, width, height }) =>
+      [1, 0, 0.75, 0.5, 0.25].flatMap((share) =>
+        [at - height - gap, at + gap].map(
+          (y): Label => ({
+            ...{ lines, anchor: 'start' },
+            box: { x: plot.x + share * (plot.width - width), y, width, height },
+          }),
+        ),
+      ),
+    ),
+  ];
+  // Beside an upright line, from the top.
+  const besideLine = (text: string, at: number): Label[] =>
+    layouts(text, 3).flatMap(({ lines, width, height }) =>
+      [0, 1, 2, 3, 4, 6, 8].flatMap((row) =>
+        (['start', 'end'] as const).map((anchor): Label => {
+          const x = anchor === 'start' ? at + 0.4 * em : at - 0.4 * em - width;
+          return { lines, anchor, box: { x, y: plot.y + row * line, width, height } };
+        }),
+      ),
+    );
+  const nameLine = (text: string, at: number, gap: number) =>
+    write(upright ? alongLine(text, at, gap) : besideLine(text, at + gap));
+
+  const within = (at: number) =>
+    upright ? at >= plot.y - 0.01 && at <= bottom + 0.01 : at >= plot.x - 0.01 && at <= right + 0.01;
+  const acrossPlot = (at: number): Segment =>
+    upright
+      ? [
+          { x: plot.x, y: at },
+          { x: right, y: at },
+        ]
+      : [
+          { x: at, y: plot.y },
+          { x: at, y: bottom },
+        ];
+
+  const drawLine = (annotation: Extract<Annotation, { kind: 'line' }>, text: string): Hidden | null => {
+    const value = annotation.at === 'mean' ? meanOf(marks) : annotation.at;
+    const at = value === null ? Number.NaN : valueAt(value);
+    if (!within(at)) return { annotation, room: false };
+    const segment = acrossPlot(at);
+    // Above the marks, a name may cross another line, which is then cut around it.
+    const top = plot.y + (upright ? 0 : (pen.head ?? 0));
+    obstacles.segments.push(upright ? segment : [{ x: at, y: top }, segment[1]]);
+    if (!nameLine(text, at, 0.15 * em)) return { annotation, room: true };
+    lines.push({ segment, color: ink, width: 0.35 });
+    return null;
+  };
+  const drawBand = (annotation: Extract<Annotation, { kind: 'band' }>, text: string): Hidden | null => {
+    if (annotation.at === 'previous') return drawPrevious(annotation, text);
+    const ends = [annotation.at.from, annotation.at.to].map(valueAt).toSorted((a, b) => a - b);
+    const [low, high] = ends as [number, number];
+    const [first, last] = upright ? [plot.y, bottom] : [plot.x, right];
+    // Not entirely in the plot: it would seem to stop where the plot does.
+    if (!(low >= first - 0.01 && high <= last + 0.01)) return { annotation, room: false };
+    const middle = (low + high) / 2;
+    const placed = nameLine(text, middle, -pen.line / 2) ?? nameLine(text, middle, (high - low) / 2);
+    if (!placed) return { annotation, room: true };
+    const [start, size] = [round(low), round(Math.max(high - low, 0.2))];
+    behind.push(
+      element('rect', {
+        ...(upright
+          ? { x: round(plot.x), y: start, width: round(plot.width), height: size }
+          : { x: start, y: round(plot.y), width: size, height: round(plot.height) }),
+        fill: pale,
+      }),
+    );
+    for (const at of ends) behind.push(drawSegment(acrossPlot(at), grey, 0.15));
+    return null;
+  };
+  // A pale surface, under a line in a grey that can be seen.
+  const drawPrevious = (annotation: Annotation, text: string): Hidden | null => {
+    const points = marks.map(({ key, previous }) => {
+      const x = anchors.get(key)?.x;
+      const y = previous === null ? Number.NaN : valueAt(previous);
+      return x !== undefined && within(y) ? { x, y } : null;
+    });
+    const known = points.filter((point) => point !== null);
+    const lost = marks.some(({ previous }, i) => previous !== null && !points[i]);
+    if (!upright || result.grouping.kind !== 'time' || known.length === 0 || lost)
+      return { annotation, room: false };
+    const base = Math.min(valueAt(0), bottom);
+    const runs: Point[][] = [[]];
+    for (const point of points) {
+      if (point) runs.at(-1)?.push(point);
+      else runs.push([]);
+    }
+    const shown = runs.filter((run) => run.length > 0);
+    // The name must not hide the line that it names.
+    for (const run of shown)
+      for (const [i, point] of run.entries()) obstacles.segments.push([run[i - 1] ?? point, point]);
+    const near = besidePlot(text, (known.at(-1) as Point).y);
+    const beside = layouts(text, 2).flatMap(({ lines, width, height }) =>
+      known.flatMap(({ x, y }) =>
+        [y + 0.3 * em, y - height - 0.3 * em].map(
+          (top): Label => ({
+            ...{ lines, anchor: 'middle' },
+            box: { x: Math.min(Math.max(x - width / 2, plot.x), right - width), y: top, width, height },
+          }),
+        ),
+      ),
+    );
+    if (!write([...near, ...beside])) return { annotation, room: true };
+    const path = (run: readonly Point[]) => run.map(({ x, y }) => `${round(x)},${round(y)}`).join('L');
+    const surfaces = shown.map((run) => {
+      const [first, last] = [run[0] as Point, run.at(-1) as Point];
+      return `M${round(first.x)},${round(base)}L${path(run)}L${round(last.x)},${round(base)}Z`;
+    });
+    behind.push(element('path', { d: surfaces.join(''), fill: pale }));
+    // A point without neighbours is a dot.
+    const d = shown.map((run) => (run.length === 1 ? `M${path(run)}h0` : `M${path(run)}`)).join('');
+    const round_ = { 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } as const;
+    above.push(element('path', { d, fill: 'none', stroke: grey, 'stroke-width': 0.3, ...round_ }));
+    return null;
+  };
+  // Where its period begins: between two marks, which it does not hide.
+  const drawEvent = (annotation: Extract<Annotation, { kind: 'event' }>, text: string): Hidden | null => {
+    const keys = [...anchors.keys()];
+    const index = keys.indexOf(annotation.key);
+    if (!upright || result.grouping.kind !== 'time' || index < 0) return { annotation, room: false };
+    const xOf = (i: number) => anchors.get(keys[i] ?? '')?.x;
+    const own = xOf(index) as number;
+    const [before, after] = [xOf(index - 1), xOf(index + 1)];
+    const step = before !== undefined ? own - before : after !== undefined ? after - own : plot.width;
+    const at = own - step / 2;
+    const segment: Segment = [
+      { x: at, y: plot.y },
+      { x: at, y: bottom },
+    ];
+    obstacles.segments.push(segment);
+    if (!write(besideLine(text, at))) return { annotation, room: true };
+    lines.push({ segment, color: ink, width: 0.25 });
+    return null;
+  };
+  // A name and an arrow: above, on the right, below, then on the left.
+  const drawCallout = (annotation: Extract<Annotation, { kind: 'callout' }>, text: string): Hidden | null => {
+    const point = anchors.get(annotation.key);
+    if (!point) return { annotation, room: false };
+    for (const [ux, uy] of [
+      [0, -1],
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+    ] as const) {
+      // Past the value written beside the mark, which stays between the two.
+      let from = 0.35 * em;
+      const reach: Segment = [point, { x: point.x + ux * 2 * em, y: point.y + uy * 2 * em }];
+      for (const box of values) {
+        if (!inside(reach, box)) continue;
+        const edge = ux > 0 ? box.x + box.width : ux < 0 ? box.x : uy > 0 ? box.y + box.height : box.y;
+        from = Math.max(from, Math.abs(edge - (ux === 0 ? point.y : point.x)) + 0.15 * em);
+      }
+      const tip = { x: point.x + ux * from, y: point.y + uy * from };
+      const candidates = layouts(text, 4).flatMap((layout) =>
+        DISTANCES.map((distance) => ({ layout, away: distance * em })),
+      );
+      const ends = new Map<Label, Segment>();
+      const boxes = candidates.map(({ layout: { lines, width, height }, away }): Label => {
+        const end = { x: tip.x + ux * away, y: tip.y + uy * away };
+        const inPlot = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
+        const x =
+          ux > 0 ? end.x : ux < 0 ? end.x - width : inPlot(end.x - width / 2, plot.x, pen.width - width);
+        const y =
+          uy > 0 ? end.y : uy < 0 ? end.y - height : inPlot(end.y - height / 2, plot.y, bottom - height);
+        const label: Label = {
+          ...{ lines, anchor: ux > 0 ? 'start' : ux < 0 ? 'end' : 'middle' },
+          box: { x: x + ux * 0.2 * em, y, width, height },
+        };
+        ends.set(label, [tip, end]);
+        return label;
+      });
+      const isClear = (label: Label) => {
+        const leader = ends.get(label) as Segment;
+        const [a, b] = leader;
+        // Room for the head of the arrow.
+        const half = 0.25 * em;
+        const lane: Box = {
+          x: Math.min(a.x, b.x) - (ux === 0 ? half : 0),
+          y: Math.min(a.y, b.y) - (uy === 0 ? half : 0),
+          width: Math.abs(a.x - b.x) + (ux === 0 ? 2 * half : 0),
+          height: Math.abs(a.y - b.y) + (uy === 0 ? 2 * half : 0),
+        };
+        return (
+          ![...obstacles.texts, ...obstacles.marks].some((box) => overlap(lane, box)) &&
+          !obstacles.segments.some((segment) => inside(segment, lane)) &&
+          !overlap(lane, { ...label.box, x: label.box.x + ux * 0.01, y: label.box.y + uy * 0.01 })
+        );
+      };
+      const found = write(boxes, isClear);
+      if (!found) continue;
+      const [start, end] = ends.get(found) as Segment;
+      rule([start, end], ink, 0.25);
+      const [w, l] = [0.22 * em, 0.45 * em];
+      const wing = (side: number) =>
+        `${round(start.x + ux * l + side * uy * w)},${round(start.y + uy * l + side * ux * w)}`;
+      const d = `M${round(start.x)},${round(start.y)}L${wing(1)}L${wing(-1)}Z`;
+      above.push(element('path', { d, fill: ink }));
+      return null;
+    }
+    return { annotation, room: true };
+  };
+
+  // The lines first: they cannot move.
+  const ranks = { line: 0, band: 1, event: 2, callout: 3 };
+  for (const { annotation, text } of named.toSorted(
+    (a, b) => ranks[a.annotation.kind] - ranks[b.annotation.kind],
+  )) {
+    const problem =
+      text === ''
+        ? { annotation, room: false }
+        : annotation.kind === 'line'
+          ? drawLine(annotation, text)
+          : annotation.kind === 'band'
+            ? drawBand(annotation, text)
+            : annotation.kind === 'event'
+              ? drawEvent(annotation, text)
+              : drawCallout(annotation, text);
+    if (problem) hidden.push(problem);
+  }
+  const drawnLines = lines.flatMap(({ segment, color, width }) => {
+    const pieces = around(segment, obstacles.texts, 0.15 * em);
+    return pieces.map((piece) => drawSegment(piece, color, width));
+  });
+  return { nodes: [...behind, ...drawn.nodes, ...above, ...drawnLines, ...labels], hidden };
+}
+const drawSegment = ([a, b]: Segment, stroke: string, width: number) =>
+  element('path', {
+    d: `M${round(a.x)},${round(a.y)}L${round(b.x)},${round(b.y)}`,
+    ...{ fill: 'none', stroke, 'stroke-width': width },
+  });
+// The parts of a segment that are clear of the texts.
+function around([a, b]: Segment, texts: readonly Box[], margin: number): Segment[] {
+  const gaps = texts
+    .flatMap(({ x, y, width, height }) => {
+      const wider = { x: x - margin, y, width: width + 2 * margin, height };
+      return [inside([a, b], wider) ?? []].filter((gap) => gap.length > 0) as [number, number][];
+    })
+    .toSorted((one, other) => one[0] - other[0]);
+  const at = (share: number): Point => ({ x: a.x + share * (b.x - a.x), y: a.y + share * (b.y - a.y) });
+  const pieces: Segment[] = [];
+  let start = 0;
+  for (const [from, to] of [...gaps, [1, 1] as const]) {
+    if (from > start + 1e-6) pieces.push([at(start), at(from)]);
+    start = Math.max(start, to);
+  }
+  return pieces;
+}
+
+/** In words, for the text alternative: also those that are not drawn, which are said to be hidden. */
+export function describeAnnotations(
+  annotations: readonly Annotation[],
+  input: ChartInput,
+  hidden: readonly Annotation[],
+): string {
+  const marks = marksOf(input.result);
+  const mean = meanOf(marks);
+  const say = (annotation: Annotation) => {
+    const text = wordsOf(annotation, input, mean) || clean(annotation.label, 120) || 'Moyenne';
+    if (annotation.kind !== 'event' && annotation.kind !== 'callout') return text;
+    const own = marks.find(({ key }) => key === annotation.key)?.label ?? formatPeriodKey(annotation.key);
+    return `${clean(own, 60)}, ${text}`;
+  };
+  const list = (all: readonly Annotation[]) => clean(all.map(say).join(' ; '), 700);
+  const shown = annotations.filter((annotation) => !hidden.includes(annotation));
+  return [
+    ...(shown.length > 0 ? [`Repères : ${list(shown)}.`] : []),
+    ...(hidden.length > 0 ? [`Repères non affichés : ${list(hidden)}.`] : []),
+  ].join(' ');
+}

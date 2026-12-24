@@ -3,7 +3,7 @@ import { chartMessage } from './chart.ts';
 import { clean } from './draw.ts';
 import { changeOf, formatAmount, formatNumber, formatRange } from './numbers.ts';
 import { marksOf, NONE, noData, OTHERS, PROTECTED } from './points.ts';
-import { shapeOf } from './registry.ts';
+import { annotationsText, shapeOf } from './registry.ts';
 import type { ChartInput } from './shape.ts';
 
 const UNITS = { year: 'année', quarter: 'trimestre', month: 'mois' };
@@ -70,7 +70,9 @@ export function describeChart(kind: ChartKind, input: ChartInput): string {
   // The same sentence as in the drawing.
   const instead = chartMessage(kind, input);
   if (instead) return `${form}. ${join(about, ', ')}. ${instead}.`;
-  if (shape?.describe) return `${form}. ${join(about, ', ')}. ${shape.describe(input)}`;
+  const annotations = annotationsText(kind, input);
+  if (shape?.describe)
+    return join([`${form}. ${join(about, ', ')}. ${shape.describe(input)}`, annotations], ' ');
 
   const marks = marksOf(result);
   const own = marks.filter(({ key }) => key !== NONE && key !== OTHERS);
@@ -104,6 +106,7 @@ export function describeChart(kind: ChartKind, input: ChartInput): string {
       masked > 0 && `${count(masked, 'valeur protégée', 'valeurs protégées')}.`,
       missing > 0 && `${count(missing, 'valeur non disponible', 'valeurs non disponibles')}.`,
       total !== null && `${additivity === 'sum' ? 'Total' : 'Ensemble'} : ${write(total, result)}.`,
+      annotations,
     ],
     ' ',
   );

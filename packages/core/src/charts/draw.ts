@@ -42,6 +42,8 @@ export type Pen = {
   line: number;
   // Last resort before no drawing at all: names that clash are cut in the middle.
   cutMiddle?: boolean;
+  // Room left free above the marks, between the legend and the plot, for the annotations.
+  head?: number;
   measure(text: string, weight?: 400 | 700, size?: number): number;
   write(x: number, baseline: number, text: string, options?: TextOptions): SvgNode;
 };
