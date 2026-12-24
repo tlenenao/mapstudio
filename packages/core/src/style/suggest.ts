@@ -67,15 +67,16 @@ function looksOf(geometry: Geometry, { colors }: PageTheme): Change[] {
     case 'polygon':
       return [
         {},
-        // The basemap is seen through it.
-        { opacity: 0.6 },
+        // The basemap is seen through it. With less, some skins have categories that look the same.
+        { opacity: 0.8 },
         { outline: { color: colors.text, width: 0.75 } },
-        { opacity: 0.8, outline: { color: null, width: 1.5 } },
+        { outline: { color: null, width: 1.5 } },
       ];
     case 'point':
-      return [size(7), size(11), { ...size(16), opacity: 0.6 }, size(5)];
+      return [size(7), size(11), { ...size(16), opacity: 0.8 }, size(5)];
     case 'line':
-      return [size(2), size(1), size(4), { ...size(7), opacity: 0.6 }];
+      // Always opaque: its own colour is all that shows it.
+      return [size(2), size(1), size(4), size(7)];
   }
 }
 
