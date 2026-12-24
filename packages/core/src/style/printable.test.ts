@@ -56,14 +56,16 @@ test.each(
 test.each<[string, Partial<Layer>, string[]]>([
   ['an effect', { effect: true }, ['info effect']],
   ['an effect with a blend mode', { effect: true, blendMode: 'multiply' }, ['blocking effect-and-blend']],
-  ['clusters', { reduction: 'cluster' }, ['info cluster']],
+  ['clusters, that the server draws', { reduction: 'cluster' }, []],
+  ['clusters of a file', { kind: 'geojson', reduction: 'cluster' }, ['info cluster']],
+  ['clusters drawn as pies', { reduction: 'pie-cluster' }, ['info cluster']],
   ['bins', { reduction: 'binning' }, ['info binning']],
   ['pie charts', { renderer: 'pieChart' }, ['info pie-chart']],
   ['a heat map', { renderer: 'heatmap' }, ['info heatmap']],
   ['tracks', { tracks: true }, ['info tracks']],
   ['a theme from the middle', { themes: ['above-and-below'] }, ['blocking theme']],
-  ['one half of it', { themes: ['above'] }, ['blocking theme']],
-  ['the other half', { themes: ['below'] }, ['blocking theme']],
+  ['one half of it', { themes: ['above'] }, ['info unchecked-theme']],
+  ['the other half', { themes: ['below'] }, ['info unchecked-theme']],
   ['spikes', { themes: ['spike'] }, ['info unchecked-theme']],
   ['extremes and a reference', { themes: ['extremes', 'reference-size'] }, ['info unchecked-theme']],
   [
@@ -110,6 +112,8 @@ test('on a turned map, a layer sent as an image keeps no upright label or symbol
   expect(found({ effect: true, turned: true }, { rotation: -360 })).toEqual(['info effect']);
   expect(found({ effect: true }, turned)).toEqual(['info effect']);
   expect(found({ turned: true }, turned)).toEqual([]);
+  expect(found({ reduction: 'cluster', turned: true }, turned)).toEqual([]);
+  expect(found({ reduction: 'pie-cluster', turned: true }, turned)).toContain('blocking turned-image');
   // Areas with spikes are photographed.
   expect(found({ themes: ['spike'], turned: true }, turned)).toContain('blocking turned-image');
 });
@@ -127,7 +131,10 @@ test('the basemap: an image, but never with its labels on a turned map', () => {
 });
 
 test('each problem names its layer', () => {
-  const layers = [LAYER, { ...LAYER, key: 'zones', effect: true, blendMode: 'xor', themes: ['above'] }];
+  const layers = [
+    LAYER,
+    { ...LAYER, key: 'zones', effect: true, blendMode: 'xor', themes: ['above-and-below'] },
+  ];
   expect(printableProblems(facts({}, { layers }))).toEqual([
     { level: 'blocking', kind: 'theme', layer: 'zones' },
     { level: 'blocking', kind: 'blend-mode', layer: 'zones' },
