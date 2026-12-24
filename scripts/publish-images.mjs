@@ -1,0 +1,105 @@
+// Publishes the images of the running, tested composition, only to packages confirmed private.
+// Never creates a package: it could be public for good. Run by the CI after a push to main. See deploy/README.md.
+import { execFileSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+
+export async function publish({ services, registry, packagesApi, user, token, tag, fetch, docker }) {
+  if (!/^[0-9a-f]{40}$/.test(tag)) throw new Error('the tag must be a full commit SHA');
+  const names = services.map((service) => `mapstudio-${service}`);
+
+  // 'private' is the only answer that allows a push.
+  async function visibility(name) {
+    try {
+      const response = await fetch(`${packagesApi}/${name}`, {
+        headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (response.status === 404) return 'not found, or hidden from this token';
+      if (response.status !== 200) return `unknown (HTTP ${response.status})`;
+      const found = await response.json();
+      if (found.name !== name || typeof found.visibility !== 'string') return 'unknown (unexpected answer)';
+      // A linked package may inherit the readers of its repository, whatever its own visibility.
+      if (found.visibility === 'private' && found.repository && found.repository.private !== true)
+        return 'private, but linked to a repository that is not';
+      return found.visibility;
+    } catch {
+      return 'unknown (no clear answer)';
+    }
+  }
+
+  const before = [];
+  for (const name of names) before.push({ name, state: await visibility(name) });
+  if (before.some(({ state }) => state !== 'private')) {
+    return {
+      failed: false,
+      lines: [
+        'Nothing was published: every package must be confirmed private first. See deploy/README.md.',
+        ...before.map(({ name, state }) => `- ${name}: ${state}`),
+      ],
+    };
+  }
+
+  const lines = [];
+  const attempted = [];
+  let failed = false;
+  try {
+    // No logout: the token expires with the job.
+    docker(['login', registry.split('/')[0], '--username', user, '--password-stdin'], token);
+    for (const [index, service] of services.entries()) {
+      const name = names[index];
+      const image = `${registry}/${name}:${tag}`;
+      // The image of the tested container, not whatever a local tag points to.
+      const container = docker(['compose', 'ps', '--quiet', service]);
+      docker(['tag', docker(['inspect', '--format', '{{.Image}}', container]), image]);
+      const state = await visibility(name);
+      if (state !== 'private') {
+        lines.push(`- ${name} was not pushed, no longer confirmed private: ${state}. See deploy/README.md.`);
+        // An incomplete pair is a failure; nothing published is not.
+        failed = attempted.length > 0;
+        break;
+      }
+      attempted.push(name);
+      docker(['push', image]);
+      lines.push(`- Published ${image}`);
+    }
+  } catch (error) {
+    failed = true;
+    lines.push(`- Push failed: ${error.message}`);
+  }
+  for (const name of attempted) {
+    const state = await visibility(name);
+    if (state === 'private') continue;
+    failed = true;
+    lines.push(`- ${name} is no longer confirmed private after the push: ${state}. Check it now.`);
+  }
+  return { failed, lines };
+}
+
+if (import.meta.main) {
+  const setting = (name) => {
+    if (!process.env[name]) throw new Error(`${name} is required`);
+    return process.env[name];
+  };
+  const { failed, lines } = await publish({
+    services: ['server', 'render'],
+    registry: setting('REGISTRY'),
+    packagesApi: setting('PACKAGES_API'),
+    user: setting('REGISTRY_USER'),
+    token: setting('REGISTRY_TOKEN'),
+    tag: setting('IMAGE_TAG'),
+    fetch,
+    docker: (args, input) =>
+      execFileSync('docker', args, {
+        encoding: 'utf8',
+        input,
+        stdio: ['pipe', 'pipe', 'inherit'],
+        // A push that hangs must still leave time for the second check and the summary.
+        timeout: 5 * 60_000,
+        killSignal: 'SIGKILL',
+      }).trim(),
+  });
+  const report = ['## Images', '', ...lines, ''].join('\n');
+  console.log(report);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report);
+  if (failed) process.exitCode = 1;
+}

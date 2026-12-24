@@ -56,14 +56,14 @@ async function waitForHealth(code, body, seconds = 60) {
 }
 
 // Runs in the container, prints one word: the result, or the code of the error.
-function probe(service, script) {
+function probe(service, script, timeout = 2000) {
   const result = run(
     service,
     'node',
     '-e',
     `const done = (result) => { console.log(result); process.exit(); };
      const failed = (error) => done(error.code ?? error.name);
-     setTimeout(done, 2000, 'timeout');
+     setTimeout(done, ${timeout}, 'timeout');
      ${script}`,
   );
   console.log(`  ${service}: ${script} -> ${result}`);
@@ -151,6 +151,15 @@ await check('both images run the Node version of the repository', () => {
   for (const service of ['server', 'render']) assert.equal(run(service, 'node', '--version'), version);
 });
 
+// Whatever body does, the stack is left running.
+async function whileHalted(halt, service, resume, body) {
+  try {
+    compose(halt, service);
+    await body();
+  } finally {
+    compose(resume, service);
+  }
+}
 async function assertDown(dependency) {
   const { code, body, ms } = await health();
   assert.deepEqual([code, body], [503, { ...healthy, status: 'down', [dependency]: 'down' }]);
@@ -162,10 +171,10 @@ for (const [halt, resume] of [
 ]) {
   for (const dependency of ['database', 'render']) {
     await check(`/health answers 503 after "${halt}" of ${dependency}, 200 after "${resume}"`, async () => {
-      compose(halt, dependency);
-      if (halt === 'stop') assert.equal(inspect(dependency, '{{.State.ExitCode}}'), '0', 'unclean stop');
-      await assertDown(dependency);
-      compose(resume, dependency);
+      await whileHalted(halt, dependency, resume, async () => {
+        if (halt === 'stop') assert.equal(inspect(dependency, '{{.State.ExitCode}}'), '0', 'unclean stop');
+        await assertDown(dependency);
+      });
       await waitForHealth(200, healthy);
     });
   }
@@ -199,21 +208,33 @@ await check('a frozen Chromium is reported, then replaced', async () => {
   await waitForHealth(200, healthy, 20);
 });
 
+await check('Chromium is killed when only its connection is lost', () => {
+  // A second Chromium, started by the code of the renderer. Closing the client only drops the connection.
+  const script = `import('/app/packages/render/src/chromium.ts')
+    .then(({ launch }) => launch(() => {}))
+    .then(({ server, browser }) => {
+      server.on('close', () => done('killed'));
+      return browser.close();
+    })
+    .catch(failed);`;
+  assert.equal(probe('render', script, 15_000), 'killed');
+});
+
 await check('the service stops cleanly', async () => {
-  compose('stop', 'server');
-  assert.equal(inspect('server', '{{.State.ExitCode}}'), '0');
-  compose('start', 'server');
+  await whileHalted('stop', 'server', 'start', () => {
+    assert.equal(inspect('server', '{{.State.ExitCode}}'), '0');
+  });
   await waitForHealth(200, healthy);
 });
 await check('the service stops by itself while the database is frozen', async () => {
   // The last /health left an idle connection open, which the database can no longer close.
-  compose('pause', 'database');
   try {
-    compose('stop', 'server');
-    assert.notEqual(inspect('server', '{{.State.ExitCode}}'), '137', 'killed by Docker');
+    await whileHalted('pause', 'database', 'unpause', () => {
+      compose('stop', 'server');
+      assert.notEqual(inspect('server', '{{.State.ExitCode}}'), '137', 'killed by Docker');
+    });
   } finally {
-    compose('unpause', 'database');
+    compose('start', 'server');
   }
-  compose('start', 'server');
   await waitForHealth(200, healthy);
 });

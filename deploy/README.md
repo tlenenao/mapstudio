@@ -19,3 +19,37 @@ Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TL
 ## Données
 
 Depuis PostgreSQL 18, les données sont dans un dossier par version majeure : le volume se monte sur `/var/lib/postgresql`, pas sur `/var/lib/postgresql/data`. `DATABASE_PASSWORD` n'est lu qu'à la création du volume ; ensuite, changer aussi le mot de passe dans PostgreSQL.
+
+## Images publiées
+
+Après chaque fusion sur `main`, la CI publie les images qu'elle vient de tester, étiquetées par le SHA complet du commit : `mapstudio-server` et `mapstudio-render`. Elle ne crée jamais de paquet et ne publie rien tant que l'API ne confirme pas que les deux existent et sont privés ; le résumé de l'exécution dit pourquoi.
+
+**Avant la première publication**, le propriétaire, dans cet ordre :
+
+1. Rend le dépôt privé. C'est indispensable avant que le SDK ArcGIS n'entre dans les images : un dépôt public qui a accès à un paquet privé [peut l'ouvrir à ses forks](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#ensuring-workflow-access-to-your-package).
+2. Crée les deux paquets à la main, car un paquet créé par un workflow [hérite de la visibilité du dépôt](https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions#default-permissions-and-access-settings-for-packages-modified-through-workflows), et un paquet public [ne redevient jamais privé](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#configuring-visibility-of-packages-for-your-personal-account). Il faut un jeton classique à expiration courte, créé par [ce lien](https://github.com/settings/tokens/new?scopes=write:packages) : cocher `write:packages` dans l'interface ajoute aussi `repo`. Le révoquer ensuite.
+
+   ```sh
+   docker login ghcr.io --username <compte>    # le jeton est demandé
+   for name in mapstudio-server mapstudio-render; do
+     tar --create --files-from /dev/null | docker import - "ghcr.io/<compte>/$name:empty"
+     docker push "ghcr.io/<compte>/$name:empty"
+   done
+   docker logout ghcr.io
+   ```
+
+3. Dans « Package settings » de chaque paquet, vérifie qu'il est privé, puis ajoute ce dépôt sous « Manage Actions access » avec le rôle « Write ».
+
+**Si les paquets sont créés alors que le dépôt est encore public**, la première publication peut rendre `main` rouge et bloquer les suivantes : un envoi par un workflow [relie le paquet au dépôt](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images), et le paquet [pourrait hériter de ses lecteurs](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#about-inheritance-of-access-permissions). Rendre alors le dépôt privé, ou [délier le paquet](https://docs.github.com/en/packages/learn-github-packages/connecting-a-repository-to-a-package#unlinking-a-repository-from-a-package-on-github) : « Package settings », section « Repository source », icône de corbeille.
+
+**Non vérifié** : GitHub ne dit pas si le jeton du workflow peut lire la visibilité d'un paquet privé. « not found, or hidden from this token » est normal tant que les paquets n'existent pas. S'ils existent, ce jeton ne les voit pas : revoir l'étape 3 ; si le message persiste, la publication reste coupée et il faudra un autre jeton.
+
+Relancer le job reconstruit les images et les remplace sous la même étiquette : pour une référence immuable, déployer par empreinte (`mapstudio-server@sha256:…`).
+
+**Tirer une image sur un serveur.** Créer un jeton classique limité à `read:packages`, avec une date d'expiration, pour un compte qui peut lire les paquets :
+
+```sh
+docker login ghcr.io --username <compte> --password-stdin < fichier-du-jeton
+docker pull ghcr.io/<compte>/mapstudio-server:<sha du commit>
+docker logout ghcr.io    # sinon le jeton reste en clair dans ~/.docker/config.json
+```
