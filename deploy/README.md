@@ -63,7 +63,7 @@ Une ancienne image refuse de démarrer sur une base plus récente (« previously
 **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
 
 ```sh
-docker compose -f deploy/compose.yaml exec -T database pg_restore --username mapstudio --dbname mapstudio --clean --if-exists < mapstudio.dump
+docker compose -f deploy/compose.yaml exec -T database pg_restore --username mapstudio --dbname postgres --clean --if-exists --create < mapstudio.dump
 ```
 
 ## Images publiées
