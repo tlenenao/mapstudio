@@ -26,6 +26,8 @@ export type DataClient = {
 };
 
 const MAX_INLINE_ROWS = 2000;
+// Masking over two groupings takes longer.
+const MAX_INLINE_CROSSED_ROWS = 500;
 const SLICE_ROWS = 20_000;
 // For all the queries of one request: a layer whose answers never end must not hold the page.
 const MAX_PAGES = 1000;
@@ -68,7 +70,8 @@ const runInWorker: ComputeRunner = async (input, signal) => {
 };
 const runByDefault: ComputeRunner = async (input, signal) => {
   const rows = input.tables.reduce((sum, table) => sum + table.length, 0);
-  return rows > MAX_INLINE_ROWS ? runInWorker(input, signal) : compute(input);
+  const most = input.request.splitBy ? MAX_INLINE_CROSSED_ROWS : MAX_INLINE_ROWS;
+  return rows > most ? runInWorker(input, signal) : compute(input);
 };
 
 const isCut = (page: Json) =>
