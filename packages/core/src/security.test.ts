@@ -26,11 +26,38 @@ test('sends the production headers, with the addresses the browser may call', ()
 test('allows only its own origin without an address', () => {
   expect(securityHeaders([])['Content-Security-Policy']).toContain("connect-src 'self';");
 });
+// A source with a path would allow that very path only, and none of the requests below it.
 test.each([
+  ['https://portal.example/portal', 'https://portal.example'],
+  ['https://portal.example:7443/', 'https://portal.example:7443'],
+  ['http://127.0.0.1:21000/portal/sharing/rest?f=json', 'http://127.0.0.1:21000'],
+])('keeps the origin of %s', (address, origin) => {
+  expect(securityHeaders([address])['Content-Security-Policy']).toContain(`connect-src 'self' ${origin}; `);
+});
+test.each([
+  '',
+  '*',
+  'https:',
+  'https://',
+  'https://*',
+  'https://*.example',
+  "'unsafe-inline'",
+  'wss://portal.example',
+  'portal.example',
+  'https://portal.example?x',
   'https://a.example https://b.example',
+  'https://a.example/portal https://b.example',
+  'https://a.example/portal; script-src *',
+  'https://a.example/portal,https://b.example',
+  'https://a.example/portal\n',
+  'https://someone:secret@a.example/portal',
+  'https://a.example/portal/someone:secret@b.example',
   'https://a.example; script-src *',
   'https://a.example,https://b.example',
   'https://a.example\nX-Other: 1',
 ])('refuses the address %j', (address) => {
-  expect(() => securityHeaders(['https://portal.example', address])).toThrow(/address/i);
+  expect(() => securityHeaders(['https://portal.example', address])).toThrow('Address 2 ');
+});
+test('does not repeat a refused address, which may hold a password', () => {
+  expect(() => securityHeaders(['https://someone:secret@a.example'])).toThrow(/^(?!.*secret)/);
 });

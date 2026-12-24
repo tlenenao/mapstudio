@@ -24,6 +24,6 @@ export default defineConfig(({ mode }) => {
         ),
       },
     },
-    preview: { headers: securityHeaders(['https://portal.example']) },
+    preview: { headers: securityHeaders(['https://portal.example/portal']) },
   };
 });
