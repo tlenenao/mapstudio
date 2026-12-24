@@ -2,5 +2,9 @@
   "name": "@mapstudio/map",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts"
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@arcgis/core": "5.2.13",
+    "@mapstudio/core": "workspace:*"
+  }
 }

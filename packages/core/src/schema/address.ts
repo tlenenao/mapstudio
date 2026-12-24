@@ -1,0 +1,100 @@
+// Apart from `map.ts`: comparing two addresses must not bring the schemas along.
+
+// In browsers and in Node alike, but in none of the types that this package may use.
+declare const URL: new (
+  url: string,
+) => { href: string; protocol: string; hostname: string; pathname: string };
+
+const MAX_LENGTH = 2000;
+// Host, port, path. Letters, digits, `_.~-` and the escapes of other letters: no user, no query, no `..`.
+// An escape that hides a sign of ASCII is refused, but for the space: `%3Ftoken%3D` is a query for a careless server.
+const PLAIN =
+  /^https:\/\/[A-Za-z\d](?:[A-Za-z\d.-]*[A-Za-z\d])?(?::\d{1,5})?(?:\/(?!\.{1,2}(?:\/|$))(?:[\p{L}\p{N}_.~-]|%20|%[89A-Fa-f][\dA-Fa-f])+)*$/u;
+const LAYER = /\/(?:FeatureServer|MapServer)\/(?:0|[1-9]\d{0,8})$/;
+
+// One form for all the ways to write an address, or null if it is not a plain one.
+function canonical(address: string): string | null {
+  if (address.length > MAX_LENGTH || !PLAIN.test(address)) return null;
+  try {
+    return decodeURIComponent(new URL(address).href);
+  } catch {
+    return null;
+  }
+}
+
+/** An https address without user, query, fragment, nor anything that hides one. */
+export const isPlainAddress = (address: string): boolean => canonical(address) !== null;
+export const isLayerAddress = (address: string): boolean => LAYER.test(address) && isPlainAddress(address);
+
+// What an address leads to, or null when nobody can say.
+function target(address: string): { service: string; layer: string | null } | null {
+  if (address.length > MAX_LENGTH) return null;
+  try {
+    let text = address;
+    // Escapes may hide others. A broken one throws.
+    for (let next = decodeURIComponent(text); next !== text; next = decodeURIComponent(text)) text = next;
+    // The parser drops the user, the port and the query, and follows the `..`.
+    const { protocol, hostname, pathname } = new URL(text.normalize('NFKC'));
+    if (!/^https?:$/.test(protocol)) return null;
+    // Without the case: ArcGIS does not tell `Repairs` from `repairs`.
+    const path = decodeURIComponent(pathname)
+      .normalize('NFKC')
+      .replace(/;[^/]*/g, '')
+      .replace(/\/+/g, '/')
+      .toUpperCase()
+      // The doors of the other standards, WMS and WFS, have none.
+      .replace(/\/REST(?=\/SERVICES\/)/, '');
+    const found = /^(.*)\/(?:FEATURESERVER|MAPSERVER)(?:\/0*(\d+)(?=\/|$)|(?=\/|$))/.exec(path);
+    if (!found) return null;
+    const [, service = '', layer = null] = found;
+    // A null layer: the whole service.
+    return { service: `${hostname.replace(/\.+$/, '')}${service}`, layer };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `sameLayer` knows what this address leads to: a service of maps or of features, or one of its layers. */
+export const canReadAddress = (address: string): boolean => target(address) !== null;
+
+/** Whether it is a service, or a door that shows all its layers. */
+export const isWholeService = (address: string): boolean => target(address)?.layer === null;
+
+/** Whether it is a service of vector tiles, or its style, written plainly. */
+export const isVectorTiles = (address: string): boolean =>
+  isPlainAddress(address) &&
+  /\/rest\/services\/(?:[^/]+\/)+VectorTileServer(?:\/resources\/styles(?:\/root\.json)?)?$/i.test(address);
+
+function hostOf(address: string): string | null {
+  try {
+    const { protocol, hostname } = new URL(address);
+    return /^https?:$/.test(protocol) ? hostname.replace(/\.+$/, '') : null;
+  } catch {
+    return null;
+  }
+}
+/** Whether two addresses, readable or not, may be on one host. In doubt, true. The port makes no difference. */
+export function maybeSameHost(a: string, b: string): boolean {
+  const [one, two] = [hostOf(a), hostOf(b)];
+  return one === null || two === null || one === two;
+}
+
+/**
+ * Whether two addresses MAY lead to the same rows. To refuse, never to allow: in doubt, true.
+ * `http`, port, case, slashes, escapes, query, `MapServer` or `FeatureServer` make no difference, a whole service
+ * is each of its layers, and an address that cannot be read is any layer.
+ * Its limits: a service of maps and that of features may number their layers in another way, and neither another
+ * name of the same host nor another service on the same data can be seen.
+ */
+export function sameLayer(a: string, b: string): boolean {
+  const [one, two] = [target(a), target(b)];
+  if (!one || !two) return true;
+  return one.service === two.service && (one.layer === null || two.layer === null || one.layer === two.layer);
+}
+
+/**
+ * Whether two addresses are one and the same, but for the case of the host, the default port and the escapes of
+ * letters. For what a signature allows. False if one is not that of a layer that a map may hold.
+ */
+export const sameExactAddress = (a: string, b: string): boolean =>
+  isLayerAddress(a) && isLayerAddress(b) && canonical(a) === canonical(b);
