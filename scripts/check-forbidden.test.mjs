@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -101,3 +101,10 @@ for (const args of [[], ['--staged']]) {
     assert.doesNotMatch(r.stdout + r.stderr, /secretville/);
   });
 }
+test('still checks on a Node version without import.meta.main', () => {
+  const cwd = repo({ 'a.txt': 'secretville' });
+  const old = join(mkdtempSync(join(tmpdir(), 'old-')), 'check.mjs');
+  writeFileSync(old, readFileSync(script, 'utf8').replaceAll('import.meta.main', 'undefined'));
+  const env = { ...process.env, FORBIDDEN_TERMS: 'secretville' };
+  assert.equal(spawnSync('node', [old], { cwd, env }).status, 1);
+});

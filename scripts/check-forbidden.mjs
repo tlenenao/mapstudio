@@ -55,4 +55,5 @@ function main() {
   return failed ? 1 : 0;
 }
 
-if (import.meta.main) process.exitCode = main();
+// Undefined on older Node versions: run the check rather than skip it.
+if (import.meta.main !== false) process.exitCode = main();
