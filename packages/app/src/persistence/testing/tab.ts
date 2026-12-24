@@ -30,21 +30,25 @@ const never = new Promise<never>(() => {});
 
 export function openTab(
   service: FakeService,
-  { drafts = createDrafts(createStore('test', 'drafts')) }: { drafts?: DraftStore } = {},
+  {
+    drafts = createDrafts(createStore('test', 'drafts')),
+    id: infographic = ID,
+  }: { drafts?: DraftStore; id?: string } = {},
 ): Tab {
   const id = crypto.randomUUID();
   let dead = false;
+  // Not `async`: a call that throws at once, as `indexedDB.open` may, must reach the engine as it is.
   const alive =
     <A extends unknown[], T>(call: (...args: A) => Promise<T>) =>
-    async (...args: A): Promise<T> => {
+    (...args: A): Promise<T> => {
       if (dead) return never;
-      try {
-        const answer = await call(...args);
-        return dead ? never : answer;
-      } catch (error) {
-        if (dead) return never;
-        throw error;
-      }
+      return call(...args).then(
+        (answer) => (dead ? never : answer),
+        (error) => {
+          if (dead) return never;
+          throw error;
+        },
+      );
     };
   const fresh = async () => ({ token: 'secret-token', username: 'demo', expiresAt: 0 });
   const tab: Tab = {
@@ -54,7 +58,7 @@ export function openTab(
     kill: () => {
       dead = true;
     },
-    sync: createSync(ID, {
+    sync: createSync(infographic, {
       api: createApiClient({
         auth: { freshToken: fresh, refresh: fresh },
         fetch: alive(service.fetch) as typeof fetch,

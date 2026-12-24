@@ -1,8 +1,15 @@
-import { type ChangeRequest, type FrozenLayout, type JsonPatch, newDefinition } from '@mapstudio/core';
+import {
+  type ChangeRequest,
+  type Definition,
+  type FrozenLayout,
+  type JsonPatch,
+  newDefinition,
+} from '@mapstudio/core';
 import { IDBFactory } from 'fake-indexeddb';
 import { createStore } from 'idb-keyval';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createDrafts, type Draft, type DraftStore } from './draft.ts';
+import { OpeningReplaced } from './sync.ts';
 import { createFakeService, type FakeService, type Fate } from './testing/service.ts';
 import { changeOf, ID, openTab, settle, type Tab, titled } from './testing/tab.ts';
 
@@ -706,7 +713,9 @@ test('no IndexedDB at all: the same, from the opening', async () => {
   const broken = async () => {
     throw new DOMException('no', 'InvalidStateError');
   };
-  const tab = openTab(service, { drafts: { claim: broken, read: broken, write: broken } });
+  const tab = openTab(service, {
+    drafts: { claim: broken, read: broken, write: broken, erase: broken, strip: broken },
+  });
   expect(await tab.sync.open()).toMatchObject({ definition: { title: { text: 'Sans titre' } } });
   expect(tab.sync.getState()).toMatchObject({ warnings: ['storage'], readOnly: false });
   await tab.sync.add(titled('a'));
@@ -745,7 +754,7 @@ test('a draft that can no longer be read: kept, said, and the version of the ser
   await settle();
   expect(title()).toBe('b');
   expect(await stored()).toEqual({ ...broken, tab: again.id });
-  await again.sync.discard();
+  await again.sync.dropUnreadable();
   await again.sync.add(titled('c'));
   expect(await stored()).toMatchObject({ pending: [{}], base: { revision: 2 } });
   expect(again.sync.getState().warnings).toEqual([]);
@@ -762,4 +771,277 @@ test('the state is the same object until it changes', async () => {
   const count = states.length;
   await tab.sync.add(titled('a'));
   expect(states).toHaveLength(count);
+});
+
+const full = async () => {
+  throw new DOMException('full', 'QuotaExceededError');
+};
+const blocks = () => service.find(ID).definition.pages[0]?.blocks.map(({ id }) => id);
+// The draft shown is older than the version of the service: a change made on it would hit another block.
+test('back after a silent service: not editable before the definition is handed over', async () => {
+  const first = await edited();
+  for (const id of ['b', 'a']) await first.sync.add(changeOf([table(id, 1, 1, 'x')]));
+  await first.sync.close();
+  first.kill();
+  service.elsewhere(ID, [table('new', 1, 1, 'x')]);
+  service.fate = () => 'unreachable';
+  const drafts = spy();
+  const disk = held<void>();
+  const write: DraftStore['write'] = async (draft) => {
+    await disk.promise;
+    return drafts.write(draft);
+  };
+  const tab = openTab(service, { drafts: { ...drafts, write } });
+  const opened = await tab.sync.open();
+  let shown = opened.definition;
+  void opened.later?.then(({ definition }) => {
+    shown = definition;
+  });
+  tab.sync.subscribe(() => {
+    if (!tab.sync.getState().readOnly) expect(shown.pages[0]?.blocks).toHaveLength(3);
+  });
+  service.fate = () => 'served';
+  void tab.sync.flush();
+  await settle();
+  // Removes the first block shown, if the screen may.
+  const target = shown.pages[0]?.blocks[0]?.id;
+  if (!tab.sync.getState().readOnly)
+    void tab.sync.add(changeOf([{ op: 'remove', path: '/pages/0/blocks/0' }]));
+  disk.release();
+  await settle();
+  await tab.sync.flush();
+  expect([target, blocks()]).toEqual(['new', ['a', 'b']]);
+});
+test('indexedDB.open throws at once: the version of the service opens', async () => {
+  globalThis.indexedDB = {
+    open() {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    },
+  } as unknown as IDBFactory;
+  const tab = openTab(service);
+  await tab.sync.open();
+  expect(tab.sync.getState()).toMatchObject({ warnings: ['storage'], readOnly: false });
+});
+test('opened again during a slow send: the next change still leaves on its own', async () => {
+  const answer = held<Fate>();
+  patches(answer.promise);
+  const tab = await edited('a');
+  await pass(30_000);
+  await tab.sync.open({ takeOver: true });
+  await tab.sync.add(titled('b'));
+  await pass(1000);
+  answer.release('served');
+  await pass(60_000);
+  expect(title()).toBe('b');
+  expect(tab.sync.getState()).toMatchObject({ status: 'saved', pending: 0 });
+});
+test('the layout of an emptied draft does not hide a newer one', async () => {
+  const tab = await edited();
+  tab.layout = layoutOf(1, 1);
+  await tab.sync.add(titled('a'));
+  await tab.sync.flush();
+  const newer = layoutOf(2, 2);
+  service.elsewhere(ID, retitled);
+  service.find(ID).layout = newer;
+  // The same tab too: the screen still holds the lines of the document before.
+  expect((await tab.sync.open({ takeOver: true })).layout).toEqual(newer);
+  await settle();
+  expect((await stored()).layout).toEqual(newer);
+  await tab.sync.close();
+  tab.kill();
+  service.elsewhere(ID, retitled);
+  service.find(ID).layout = layoutOf(3, 3);
+  expect((await openTab(service).sync.open()).layout).toEqual(layoutOf(3, 3));
+});
+const unreadable = async () => {
+  (await edited('a')).kill();
+  const broken = await stored();
+  broken.pending[0]?.patches.push({ op: 'remove', path: '/nowhere/x' });
+  await spy().write(broken);
+  const tab = openTab(service);
+  await tab.sync.open({ takeOver: true });
+  return tab;
+};
+test('an unreadable draft is given up twice: the work done since stays', async () => {
+  const tab = await unreadable();
+  service.fate = () => 'unreachable';
+  await tab.sync.add(titled('work'));
+  await settle();
+  // Not a conflict: there is nothing for `discard` to give up.
+  await tab.sync.discard();
+  expect(tab.sync.getState()).toMatchObject({ pending: 1, unwritten: 1, warnings: ['draft'] });
+  await Promise.all([tab.sync.dropUnreadable(), tab.sync.dropUnreadable()]);
+  expect(tab.sync.getState()).toMatchObject({ pending: 1, unwritten: 0, warnings: [] });
+  expect((await stored()).pending).toHaveLength(1);
+  service.fate = () => 'served';
+  await pass(60_000);
+  expect(title()).toBe('work');
+});
+test('a conflict beside an unreadable draft: one choice is enough', async () => {
+  const tab = await unreadable();
+  service.find(ID).revision = 5;
+  await tab.sync.add(titled('work'));
+  await settle();
+  expect(tab.sync.getState().status).toBe('conflict');
+  await tab.sync.discard();
+  await tab.sync.open({ takeOver: true });
+  expect(tab.sync.getState()).toMatchObject({ status: 'saved', warnings: [], pending: 0 });
+});
+test('discarding without a conflict does nothing, even during a send', async () => {
+  const answer = held<Fate>();
+  patches(answer.promise);
+  const tab = await edited('a');
+  void tab.sync.flush();
+  await settle();
+  await tab.sync.discard();
+  await tab.sync.add(titled('b'));
+  answer.release('served');
+  await pass(60_000);
+  expect(title()).toBe('b');
+  expect(service.log).toHaveLength(2);
+  expect(tab.sync.getState()).toMatchObject({ status: 'saved', pending: 0, unwritten: 0 });
+});
+test('a conflict discarded twice, the second time once opened again: the work done since stays', async () => {
+  (await edited('a')).kill();
+  service.elsewhere(ID, retitled);
+  const tab = openTab(service);
+  await tab.sync.open();
+  const twice = [tab.sync.discard(), tab.sync.discard()];
+  expect(tab.sync.getState()).toMatchObject({ status: 'saved', readOnly: true, pending: 0, unwritten: 0 });
+  const opening = tab.sync.open();
+  await Promise.all([...twice, tab.sync.discard(), opening]);
+  await tab.sync.add(titled('since'));
+  await tab.sync.discard();
+  expect(tab.sync.getState()).toMatchObject({ status: 'saving', pending: 1, unwritten: 0 });
+  expect((await stored()).pending).toHaveLength(1);
+});
+test('a conflict while the storage is full: discarding works all the same', async () => {
+  (await edited('a')).kill();
+  service.elsewhere(ID, retitled);
+  const tab = openTab(service, { drafts: { ...spy(), claim: full, write: full } });
+  await tab.sync.open();
+  expect(tab.sync.getState().status).toBe('conflict');
+  await tab.sync.discard();
+  expect(await tab.sync.open()).toMatchObject({ definition: { title: { text: 'elsewhere' } } });
+  expect(tab.sync.getState()).toMatchObject({ status: 'saved', warnings: ['storage'] });
+});
+test.each(['since a change', 'since the opening'])(
+  'storage full %s, everything stored by the service: no conflict at the next opening',
+  async (since) => {
+    const drafts = spy();
+    let isFull = false;
+    const failing =
+      <A extends unknown[], T>(call: (...args: A) => Promise<T>) =>
+      (...args: A) =>
+        isFull ? full() : call(...args);
+    const options = {
+      drafts: { ...drafts, claim: failing(drafts.claim), write: failing(drafts.write) },
+    };
+    let tab = openTab(service, options);
+    await tab.sync.open();
+    // `b` waits in the draft beside a batch on its way.
+    patches('unreachable');
+    await tab.sync.add(titled('a'));
+    await tab.sync.flush();
+    await tab.sync.add(titled('b'));
+    isFull = true;
+    if (since === 'since the opening') {
+      tab.kill();
+      tab = openTab(service, options);
+      await tab.sync.open({ takeOver: true });
+    }
+    await tab.sync.add(titled('c'));
+    await tab.sync.flush();
+    await settle();
+    expect(title()).toBe('c');
+    tab.kill();
+    const again = openTab(service);
+    expect(await again.sync.open({ takeOver: true })).toMatchObject({ definition: { title: { text: 'c' } } });
+    expect(again.sync.getState()).toMatchObject({ status: 'saved', pending: 0 });
+  },
+);
+test('small changes add up to more than the service takes: final, the draft stays', async () => {
+  const tab = await edited();
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) {
+    await tab.sync.add(changeOf([table(id, 40, 20, 'y'.repeat(500))]));
+    await tab.sync.flush();
+  }
+  expect(tab.sync.getState()).toMatchObject({ status: 'rejected', pending: 1, unwritten: 0 });
+  expect(blocks()).toHaveLength(5);
+  expect((await stored()).pending).toHaveLength(1);
+});
+test('a second opening replaces the first, which says so', async () => {
+  const tab = openTab(service);
+  const [first, second] = await Promise.allSettled([tab.sync.open(), tab.sync.open()]);
+  expect(first).toMatchObject({ status: 'rejected', reason: expect.any(OpeningReplaced) });
+  expect(second.status).toBe('fulfilled');
+  service.fate = () => 'unreachable';
+  const closed = tab.sync.open();
+  await tab.sync.close();
+  await expect(closed).rejects.toBeInstanceOf(OpeningReplaced);
+});
+test('a definition of a newer application: said, and not tried again', async () => {
+  const tab = await edited('a');
+  tab.kill();
+  const before = await stored();
+  const newer = { ...service.find(ID).definition, schemaVersion: 99 } as unknown as Definition;
+  service.find(ID).definition = newer;
+  service.find(ID).changes.set(before.batch?.changeId ?? '', 2);
+  service.find(ID).lock = null;
+  service.calls.length = 0;
+  const again = openTab(service);
+  expect(await again.sync.open()).toMatchObject({ definition: { title: { text: 'a' } }, later: null });
+  expect(again.sync.getState()).toMatchObject({ status: 'outdated', readOnly: true });
+  await pass(300_000);
+  expect(service.names()).toEqual(['PUT lock', 'PATCH', 'GET']);
+  await again.sync.discard();
+  expect((await stored()).pending).toHaveLength(1);
+  globalThis.indexedDB = new IDBFactory();
+  await expect(openTab(service).sync.open({ takeOver: true })).rejects.toMatchObject({ code: 'too-recent' });
+});
+test('what undoes a change is not kept', async () => {
+  const tab = await edited();
+  await tab.sync.add({ ...titled('a'), inverse: titled('Sans titre').patches });
+  expect((await stored()).pending[0]).not.toHaveProperty('inverse');
+});
+
+const OTHER = '00000000-0000-4000-8000-000000000002';
+test('an emptied draft keeps its content for the last infographic opened only', async () => {
+  service.seed(OTHER, newDefinition('page-1'));
+  const tab = await edited('a');
+  await tab.sync.flush();
+  expect((await stored()).base.definition.title.text).toBe('a');
+  // During an outage, nothing is given up.
+  service.fate = () => 'unreachable';
+  await openTab(service, { id: OTHER })
+    .sync.open()
+    .catch(() => {});
+  await settle();
+  expect(await stored()).toHaveProperty('base');
+  service.fate = () => 'served';
+  await openTab(service, { id: OTHER }).sync.open();
+  await settle();
+  expect(await stored()).toEqual({ tab: tab.id });
+  expect(await spy().read(OTHER, 'demo')).toHaveProperty('base');
+  // The first tab, still open, goes on as before.
+  await tab.sync.add(titled('b'));
+  expect(tab.sync.getState()).toMatchObject({ status: 'saving', unwritten: 0, readOnly: false });
+  await openTab(service, { id: OTHER }).sync.open({ takeOver: true });
+  await settle();
+  expect((await stored()).pending).toHaveLength(1);
+  await tab.sync.flush();
+  expect(title()).toBe('b');
+  expect(tab.sync.getState().status).toBe('saved');
+});
+test('a silent service, the draft shown given up by another tab, then an infographic deleted', async () => {
+  await (await edited()).sync.close();
+  service.fate = () => 'unreachable';
+  const tab = openTab(service);
+  const { later } = await tab.sync.open();
+  await spy().strip('demo');
+  service.fate = () => 'served';
+  service.definitions.clear();
+  await tab.sync.flush();
+  expect((await later)?.definition.title.text).toBe('Sans titre');
+  expect(tab.sync.getState()).toMatchObject({ status: 'rejected', readOnly: true });
 });

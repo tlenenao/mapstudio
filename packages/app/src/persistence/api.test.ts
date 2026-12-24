@@ -127,10 +127,31 @@ test.each([
 ])('an answer that is not from the service: %#', async (response, code) => {
   await expect(answering(() => response).change(ID, request())).rejects.toMatchObject({ code });
 });
-test('a definition that cannot be read', async () => {
-  const definition = { ...newDefinition('page-1'), schemaVersion: 99 } as unknown as Definition;
+test.each([
+  [99, 'too-recent'],
+  [0, 'unavailable'],
+])('a definition of version %i', async (schemaVersion, code) => {
+  const definition = { ...newDefinition('page-1'), schemaVersion } as unknown as Definition;
   const record = { id: ID, revision: 1, updatedAt: '2026-01-01T00:00:00.000Z', definition, layout: null };
-  await expect(answering(() => Response.json(record)).read(ID)).rejects.toMatchObject({
-    code: 'unavailable',
-  });
+  await expect(answering(() => Response.json(record)).read(ID)).rejects.toMatchObject({ code });
+});
+// A renewal takes seconds, and the page is going away.
+test('the last calls of a page use the token held, as long as it is valid', async () => {
+  const { service, auth, api } = setup();
+  auth.freshToken.mockResolvedValueOnce({ ...fresh('held'), expiresAt: Date.now() + 60_000 });
+  await api.lock(ID);
+  auth.freshToken.mockReturnValue(new Promise(() => {}));
+  await api.unlock(ID);
+  expect(new Headers(service.calls.at(-1)?.init.headers).get('x-esri-authorization')).toBe('Bearer held');
+});
+test('the last calls of a page do not use a token that has ended, or was refused', async () => {
+  const { service, auth, api } = setup();
+  await api.lock(ID);
+  await api.unlock(ID);
+  expect(auth.freshToken).toHaveBeenCalledTimes(2);
+  auth.freshToken.mockResolvedValueOnce({ ...fresh('held'), expiresAt: Date.now() + 60_000 });
+  service.fate = () => 401;
+  await api.read(ID).catch(() => {});
+  await api.unlock(ID).catch(() => {});
+  expect(auth.freshToken).toHaveBeenCalledTimes(4);
 });

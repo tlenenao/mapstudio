@@ -1,4 +1,4 @@
-import type { Auth, AuthError } from '@mapstudio/auth';
+import type { Auth, AuthError, FreshToken } from '@mapstudio/auth';
 import {
   type ApiErrorCode,
   apiErrorSchema,
@@ -26,13 +26,18 @@ export type ApiClient = {
   remove(id: string): Promise<void>;
 };
 
-/** The only error of an `ApiClient`. `offline`: no answer, so the service may have done the work or not. */
+/**
+ * `offline`: no answer, so the service may have done the work or not.
+ * `too-recent`: a definition written by a newer application. This page must be reloaded.
+ */
+export type FailureCode = ApiErrorCode | 'offline' | 'too-recent';
+/** The only error of an `ApiClient`. */
 export class ApiFailure extends Error {
   override name = 'ApiFailure';
-  readonly code: ApiErrorCode | 'offline';
+  readonly code: FailureCode;
   /** The current one, with `conflict` only. */
   readonly revision: number | null;
-  constructor(code: ApiErrorCode | 'offline', revision: number | null = null) {
+  constructor(code: FailureCode, revision: number | null = null) {
     super(`api: ${code}`);
     this.code = code;
     this.revision = revision;
@@ -56,6 +61,13 @@ export function createApiClient(deps: {
 }): ApiClient {
   // Called without a receiver: browsers refuse `deps.fetch(...)`.
   const { auth, fetch, tab } = deps;
+
+  let last: FreshToken | null = null;
+  // A page that closes cannot wait for a renewal: the last token is used until its very end.
+  const tokenOf = async (keepalive: boolean) => {
+    if (!keepalive || !last || last.expiresAt <= Date.now()) last = await auth.freshToken();
+    return last;
+  };
 
   type Options = { body?: unknown; keepalive?: boolean };
   async function call(method: string, path: string, options: Options = {}): Promise<Response> {
@@ -81,8 +93,11 @@ export function createApiClient(deps: {
       });
       return { response, token };
     };
-    let { response, token } = await send(auth.freshToken());
-    if (response.status === 401) ({ response } = await send(auth.refresh(token)));
+    let { response, token } = await send(tokenOf(keepalive));
+    if (response.status === 401) {
+      last = null;
+      ({ response } = await send(auth.refresh(token)));
+    }
     if (!response.ok) throw await failureOf(response);
     return response;
   }
@@ -96,8 +111,10 @@ export function createApiClient(deps: {
     const response = await call(method, path, options);
     try {
       return schema.parse(await response.json());
-    } catch {
-      throw new ApiFailure('unavailable');
+    } catch (error) {
+      const issues = (error as { issues?: { message: string }[] }).issues ?? [];
+      const recent = issues.some(({ message }) => message === 'too-recent');
+      throw new ApiFailure(recent ? 'too-recent' : 'unavailable');
     }
   }
   const itemsSchema = {

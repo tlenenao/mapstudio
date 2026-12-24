@@ -1,7 +1,7 @@
 import { type Definition, newDefinition } from '@mapstudio/core';
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { createStore } from 'idb-keyval';
-import { beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createDrafts, type Draft } from './draft.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -20,6 +20,9 @@ const draftOf = (tab: string, username = 'demo', title = 'a'): Draft => {
 };
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 const open = () => createDrafts(createStore('test', 'drafts'));
 
@@ -69,4 +72,65 @@ test('the draft of another person is neither shown nor erased', async () => {
   await drafts.claim(ID, 'Demo', 'b');
   await drafts.write(draftOf('b', 'Demo', 'theirs'));
   expect(((await drafts.read(ID, 'demo')) as Draft).base.definition.title.text).toBe('mine');
+});
+// As with cookies blocked: an exception, not an event.
+test('indexedDB.open throws at once: every call rejects', async () => {
+  globalThis.indexedDB = {
+    open() {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    },
+  } as unknown as IDBFactory;
+  const drafts = open();
+  const calls = [
+    () => drafts.read(ID, 'demo'),
+    () => drafts.claim(ID, 'demo', 'a'),
+    () => drafts.write(draftOf('a')),
+    () => drafts.erase(ID, 'demo', 'a', () => true),
+    () => drafts.strip('demo'),
+  ];
+  for (const call of calls) await expect(call()).rejects.toMatchObject({ name: 'SecurityError' });
+});
+test('erasing leaves a mark, and only when asked to', async () => {
+  const drafts = open();
+  await drafts.write(draftOf('a'));
+  await drafts.erase(ID, 'demo', 'b', () => false);
+  expect(await drafts.read(ID, 'demo')).toEqual(draftOf('a'));
+  await drafts.erase(ID, 'demo', 'b', (found) => (found as Draft).tab === 'a');
+  expect(await drafts.read(ID, 'demo')).toEqual({ tab: 'b' });
+});
+test('erasing in a full storage', async () => {
+  const drafts = open();
+  await drafts.write(draftOf('a'));
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+    throw new DOMException('full', 'QuotaExceededError');
+  });
+  await drafts.erase(ID, 'demo', 'a', () => false);
+  expect(await drafts.read(ID, 'demo')).toEqual(draftOf('a'));
+  await drafts.erase(ID, 'demo', 'a', () => true);
+  expect(await drafts.read(ID, 'demo')).toBeUndefined();
+});
+test('signing out: the emptied drafts of that person go, and nothing else', async () => {
+  const drafts = open();
+  const at = (digit: number) => `00000000-0000-4000-8000-00000000000${digit}`;
+  const put = (id: string, username: string, waiting: boolean) => {
+    const draft = draftOf('a', username);
+    const pending = waiting
+      ? [{ id: 'c', at: '', author: { kind: 'assistant' as const }, label: 'c', patches: [] }]
+      : [];
+    return drafts.write({ ...draft, base: { ...draft.base, id }, pending });
+  };
+  await put(at(1), 'demo', false);
+  await put(at(2), 'demo', true);
+  await put(at(3), 'Demo', false);
+  await put(at(4), 'demo', false);
+  await drafts.strip('demo', at(4));
+  expect(await drafts.read(at(1), 'demo')).toEqual({ tab: 'a' });
+  for (const [id, username] of [
+    [at(2), 'demo'],
+    [at(3), 'Demo'],
+    [at(4), 'demo'],
+  ] as const)
+    expect(await drafts.read(id, username)).toHaveProperty('base');
+  await drafts.strip('demo');
+  expect(await drafts.read(at(4), 'demo')).toEqual({ tab: 'a' });
 });

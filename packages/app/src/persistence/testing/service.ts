@@ -23,6 +23,7 @@ export type Call = { name: string; tab: string; body: unknown; init: RequestInit
 export type Fate = 'served' | 'unreachable' | 'lost' | number;
 
 const LOCK_MS = 15 * 60_000;
+const MAX_BYTES = 2 * 1024 * 1024;
 const CODES: Record<number, ApiError['error']> = {
   401: 'unauthenticated',
   408: 'unavailable',
@@ -65,11 +66,16 @@ export function createFakeService() {
     stored.lock.expires = Date.now() + LOCK_MS;
     if (stored.revision !== request.baseRevision)
       throw new Refusal(409, { error: 'conflict', revision: stored.revision });
+    let definition: Definition;
     try {
-      stored.definition = applyPatches(stored.definition, request.patches);
+      definition = applyPatches(stored.definition, request.patches);
     } catch (error) {
       throw error instanceof DefinitionError ? new Refusal(400, { error: 'invalid' }) : error;
     }
+    // Small changes add up.
+    if (new TextEncoder().encode(JSON.stringify(definition)).length > MAX_BYTES)
+      throw new Refusal(413, { error: 'too-large' });
+    stored.definition = definition;
     stored.revision++;
     stored.updatedAt = now();
     stored.layout = request.layout ?? stored.layout;

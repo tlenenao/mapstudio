@@ -57,7 +57,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-type Editor = { tab: Tab; history: History | null; adds: Change[] };
+/** `history`: what the screen shows. `opening`: the last `open()` has not handed over its definition yet. */
+type Editor = { tab: Tab; history: History | null; adds: Change[]; opening: boolean; turn: number };
 const seen = { stored: 0, taken: 0, conflicts: 0, announced: 0, recovered: 0, repeated: 0 };
 
 async function play(seed: number): Promise<void> {
@@ -81,6 +82,7 @@ async function play(seed: number): Promise<void> {
   // Said to be written nowhere, or given up by an explicit choice.
   const excused = new Set<string>();
   const inConflict = new Set<Tab>();
+  const broken: string[] = [];
 
   service.fate = () => {
     const fate: Fate = random.chance(trouble)
@@ -91,6 +93,8 @@ async function play(seed: number): Promise<void> {
   };
   const drafts: DraftStore = {
     read: store.read,
+    erase: store.erase,
+    strip: store.strip,
     async claim(id, username, tab) {
       if (full) throw new DOMException('full', 'QuotaExceededError');
       const found = await store.claim(id, username, tab);
@@ -99,7 +103,11 @@ async function play(seed: number): Promise<void> {
     },
     async write(draft) {
       if (full) throw new DOMException('full', 'QuotaExceededError');
-      return store.write(draft);
+      const mine = await store.write(draft);
+      // Written, but the page learns it late.
+      const wait = slow ? random.pick([0, 0, 0, 500]) : 0;
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      return mine;
     },
   };
 
@@ -109,26 +117,40 @@ async function play(seed: number): Promise<void> {
     seen.announced += unwritten;
     if (unwritten > 0) for (const { patches } of adds.slice(-unwritten)) excused.add(markOf(patches));
   }
-  function show(editor: Editor, opened: Opened): void {
+  function show(editor: Editor, opened: Opened, turn: number): void {
+    if (turn !== editor.turn) return;
     editor.history = createHistory(opened.definition);
+    editor.adds = [];
+    editor.opening = opened.later !== null;
     seen.recovered += opened.recovered;
-    void opened.later?.then((later) => show(editor, later));
+    void opened.later?.then((later) => show(editor, later, turn));
   }
   function open(editor: Editor, takeOver: boolean): void {
     excuse(editor);
-    editor.adds = [];
-    editor.history = null;
+    const turn = ++editor.turn;
+    // The definition shown before stays on the screen, and may be edited as long as the state allows it.
+    editor.opening = true;
     if (takeOver) seen.taken++;
     editor.tab.sync.open({ takeOver }).then(
-      (opened) => show(editor, opened),
+      (opened) => show(editor, opened, turn),
       () => {},
     );
+  }
+  function watch({ tab }: Editor): void {
+    tab.sync.subscribe(() => {
+      const { status, pending, unwritten, readOnly } = tab.sync.getState();
+      const here = `seed ${seed}: ${status}, ${pending} waiting, ${unwritten} unwritten`;
+      if (unwritten < 0 || unwritten > pending || (status === 'saved' && !readOnly && pending > 0))
+        broken.push(here);
+      const editor = editors.find((other) => other.tab === tab);
+      if (editor?.opening && !readOnly) broken.push(`${here}: editable before the definition`);
+    });
   }
   function edit(editor: Editor): void {
     if (!editor.history) return;
     // Shown read only from the start: the editor takes no change. A tab that has just lost its lock may still.
     const { readOnly, status } = editor.tab.sync.getState();
-    if (readOnly && status !== 'locked') return;
+    if (readOnly && (status !== 'locked' || editor.opening)) return;
     const mark = `m${++count}`;
     const info = { id: crypto.randomUUID(), at: new Date().toISOString(), label: mark } as const;
     const { history, emitted } = commit(
@@ -156,6 +178,7 @@ async function play(seed: number): Promise<void> {
   /** Never lost, never twice, whatever is on its way. */
   async function check(when: string): Promise<void> {
     const here = `seed ${seed}, ${when}`;
+    expect(broken).toEqual([]);
     const draft = await readDraft();
     // Changes grouped in one request are found one by one: each writes its own mark.
     const marks = accepted().flatMap((patches) =>
@@ -192,14 +215,18 @@ async function play(seed: number): Promise<void> {
       3,
       () => {
         if (editors.length >= 3) return;
-        const editor: Editor = { tab: openTab(service, { drafts }), history: null, adds: [] };
+        const tab = openTab(service, { drafts });
+        const editor: Editor = { tab, history: null, adds: [], opening: true, turn: 0 };
         editors.push(editor);
+        watch(editor);
         open(editor, random.chance(0.5));
       },
     ],
     [8, () => vi.advanceTimersByTimeAsync(random.pick([20, 1000, 5000, 31_000]))],
     [1, () => vi.advanceTimersByTimeAsync(16 * 60_000)],
     [3, () => editors.length > 0 && void random.pick(editors).tab.sync.flush()],
+    // At any moment, even during a send or another opening.
+    [2, () => editors.length > 0 && open(random.pick(editors), random.chance(0.7))],
     // The page goes away while its last calls may be on their way.
     [
       2,
@@ -248,6 +275,14 @@ async function play(seed: number): Promise<void> {
   [trouble, full, slow] = [0, false, false];
   await vi.advanceTimersByTimeAsync(5000);
   await settle();
+  // Nobody touches anything any more: what waits leaves on its own.
+  for (let turn = 0; turn < 5; turn++) {
+    await vi.advanceTimersByTimeAsync(61_000);
+    await settle(10);
+  }
+  await check('rest');
+  for (const { tab } of editors)
+    expect(['saving', 'offline'], `seed ${seed}: never sent`).not.toContain(tab.sync.getState().status);
   // Written only by the last tab that claimed it.
   if (owner) expect((await readDraft())?.tab, `seed ${seed}: not the owner`).toBe(owner);
   for (const editor of [...editors]) leave(editor);
