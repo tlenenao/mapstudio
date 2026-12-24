@@ -1,8 +1,9 @@
-import type { ComputedDocument, FrozenLayout } from '@mapstudio/core';
-import { DEFAULT_THEME, pageOf } from '@mapstudio/core';
+import type { AppSettings, ComputedDocument, FrozenLayout } from '@mapstudio/core';
+import { type ChartProblem, DEFAULT_THEME, pageOf } from '@mapstudio/core';
 import { Banner } from '@mapstudio/ui';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { isUncited, SidePanel } from '../blocks/SidePanel.tsx';
 import type { BlockData, Composer, Composition } from '../page/compose.ts';
 import { createComposer } from '../page/compose.ts';
 import { createMeasurer } from '../text/freeze.ts';
@@ -15,10 +16,30 @@ import type { EditorStore } from './store.ts';
 
 const MAX_WARNINGS = 3;
 
-// What the author asked for and the layout could not give.
-function warningsOf({ definition, layout }: Composition): string[] {
-  const { reduced, unplaced, tooLong, others } = texts.editor;
+// The problems, then what the author asked for and the layout could not give.
+function warningsOf({ definition, layout, problems }: Composition): string[] {
+  const { reduced, unplaced, tooLong, others, problem, missingGlyphs, missingAlt, missingSources } =
+    texts.editor;
   const all = [
+    ...problems.flatMap(({ block: id, kind, detail }) => {
+      const block = blockOf(definition, id);
+      const say = (text: string) => (block ? [problem(nameOf(block), text)] : []);
+      switch (kind) {
+        case 'error':
+          return say(detail);
+        case 'no-data':
+          return say(`${texts.blocks.problems['no-data']}.`);
+        case 'chart':
+          return say(`${texts.blocks.problems[detail as ChartProblem]}.`);
+        case 'missing-glyph':
+          return say(missingGlyphs(detail));
+        case 'missing-alt':
+          return say(missingAlt);
+        default:
+          return [];
+      }
+    }),
+    ...(problems.some(isUncited) ? [missingSources] : []),
     ...layout.unplaced.flatMap((id) => {
       const block = blockOf(definition, id);
       return block?.placement.mode === 'grid' ? [unplaced(nameOf(block), block.placement.slot)] : [];
@@ -38,17 +59,28 @@ function warningsOf({ definition, layout }: Composition): string[] {
 
 export function EditorScreen({
   store,
+  settings,
   results,
+  onRetry,
   metadata,
   saved,
+  account,
+  composerRef,
   measurer = createMeasurer,
 }: {
   store: EditorStore;
+  settings: Pick<AppSettings, 'indicators' | 'timeZone'>;
   // By identifier of block.
   results: ReadonlyMap<string, BlockData>;
+  // Reads again the data that failed.
+  onRetry: () => void;
   metadata: ComputedDocument['metadata'];
   // The lines saved with the definition. Read when the screen opens, and only then.
   saved: FrozenLayout | null;
+  // The session, at the top of the screen.
+  account?: ReactNode;
+  // For what works on the page shown: `settled` gives the last document, to save its lines and to export it.
+  composerRef?: RefObject<Composer | null>;
   // The same one for the life of the screen.
   measurer?: typeof createMeasurer;
 }): ReactNode {
@@ -79,11 +111,13 @@ export function EditorScreen({
     };
   }, [measurer, opened]);
 
+  const { timeZone } = settings;
   useEffect(() => {
     if (!composer) return;
+    if (composerRef) composerRef.current = composer;
     const ask = () => {
       const { definition } = store.getState().history;
-      composer.request({ definition, theme: DEFAULT_THEME, results, metadata });
+      composer.request({ definition, theme: DEFAULT_THEME, results, metadata, timeZone });
       composer.settled().catch(() => setFailed(true));
     };
     ask();
@@ -91,7 +125,7 @@ export function EditorScreen({
     return store.subscribe((state, before) => {
       if (state.history !== before.history) ask();
     });
-  }, [composer, store, results, metadata]);
+  }, [composer, composerRef, store, results, metadata, timeZone]);
 
   const warnings = [
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
@@ -99,29 +133,41 @@ export function EditorScreen({
   ];
   return (
     <main className={styles.screen}>
-      <h1 className={styles.title}>{texts.editor.title}</h1>
+      <header className={styles.header}>
+        <h1 className={styles.title}>{texts.editor.title}</h1>
+        {account}
+      </header>
       {composer && composition ? (
         <Canvas store={store} composition={composition} settled={composer.settled} announce={announce} />
       ) : (
         // The other region says what failed.
         <p>{failed ? '' : texts.loading}</p>
       )}
-      {/* Both regions stay mounted: one added with its text may not be announced. */}
-      <div className={styles.messages}>
-        <div className={message.text ? styles.message : styles.empty}>
+      <div className={styles.message}>
+        <div className={message.text ? '' : styles.empty}>
           <Banner tone="info">
             {/* A new element each time: the same words twice are two announcements. */}
             <span key={message.count}>{message.text}</span>
           </Banner>
         </div>
-        <div className={warnings.length > 0 ? styles.message : styles.empty}>
+      </div>
+      <SidePanel
+        store={store}
+        settings={settings}
+        results={results}
+        problems={composition?.problems ?? []}
+        onRetry={onRetry}
+        announce={announce}
+      >
+        {/* Always mounted, as the other region: one added with its text may not be announced. */}
+        <div className={warnings.length > 0 ? '' : styles.empty}>
           <Banner tone="warning">
             {warnings.map((warning, i) => (
               <div key={i}>{warning}</div>
             ))}
           </Banner>
         </div>
-      </div>
+      </SidePanel>
       <div ref={host} className={styles.host} aria-hidden="true" />
     </main>
   );

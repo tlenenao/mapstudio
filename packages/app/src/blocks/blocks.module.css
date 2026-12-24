@@ -1,0 +1,38 @@
+/* As high as the page: its content scrolls. */
+.side {
+  grid-area: 2 / 2 / 5;
+  display: grid;
+  align-content: start;
+  gap: var(--ms-space-3);
+  box-sizing: border-box;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--ms-space-3);
+  border: 1px solid var(--ms-color-line);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-surface);
+
+  & p {
+    margin: 0;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ms-color-focus);
+  }
+}
+.name {
+  align-self: center;
+  font-weight: 700;
+}
+.panel {
+  display: grid;
+  gap: var(--ms-space-3);
+}
+.title {
+  margin: 0;
+  font-size: var(--ms-text-body);
+
+  &:focus-visible {
+    outline: 2px solid var(--ms-color-focus);
+    outline-offset: 2px;
+  }
+}

@@ -8,14 +8,16 @@ import {
   type SlotId,
 } from '@mapstudio/core';
 import { Button, Dialog, TextField } from '@mapstudio/ui';
-import { StrictMode, useState } from 'react';
+import { createRef, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { EditorScreen } from '../../src/editor/EditorScreen.tsx';
 import { createEditorStore } from '../../src/editor/store.ts';
-import { type Composition, compose } from '../../src/page/compose.ts';
+import { type BlockData, type Composer, type Composition, compose } from '../../src/page/compose.ts';
 import { createMeasurer, type Measurer } from '../../src/text/freeze.ts';
 import '../../../ui/src/tokens.css';
 import '../../src/fonts.css';
+// Not its index, which reads the recordings from the disk.
+import { REPAIRS } from '../../../data/src/testing/indicators.ts';
 
 const base = (id: string) => ({ id, mode: 'locked', alt: null }) as const;
 const grid = (slot: SlotId, order: number) => ({ mode: 'grid', slot, order, span: null }) as const;
@@ -97,14 +99,17 @@ const measurer: typeof createMeasurer = async (...from) => {
     },
   };
 };
-const results = new Map();
+const results = new Map<string, BlockData>();
+const settings = { indicators: [REPAIRS], timeZone: 'Europe/Berlin' };
+const composer = createRef<Composer>();
 const metadata = { author: '', date: new Date().toISOString(), revision: 1 };
 // The page as it is now, composed after `previous`.
 const composeNow = (previous: Composition | null) => {
   const { definition } = store.getState().history;
-  return compose({ definition, theme: DEFAULT_THEME, results, metadata }, real, previous);
+  const { timeZone } = settings;
+  return compose({ definition, theme: DEFAULT_THEME, results, metadata, timeZone }, real, previous);
 };
-Object.assign(window, { editor: { store, changes, measure, composeNow, frozenLayoutOf } });
+Object.assign(window, { editor: { store, changes, measure, composeNow, frozenLayoutOf, composer, results } });
 // Set by a test before the page opens.
 const { saved = null } = window as { saved?: FrozenLayout };
 
@@ -113,7 +118,16 @@ function Demo() {
   const [name, setName] = useState('');
   return (
     <>
-      <EditorScreen store={store} results={results} metadata={metadata} saved={saved} measurer={measurer} />
+      <EditorScreen
+        store={store}
+        settings={settings}
+        results={results}
+        onRetry={() => {}}
+        metadata={metadata}
+        saved={saved}
+        composerRef={composer}
+        measurer={measurer}
+      />
       <aside>
         <TextField label="Nom" value={name} onChange={setName} />
         <Button onPress={() => setIsOpen(true)}>Ouvrir</Button>

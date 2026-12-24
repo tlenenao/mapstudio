@@ -1,3 +1,4 @@
+import { Button } from '@mapstudio/ui';
 import { lazy, Suspense } from 'react';
 import { Link, Route, Switch } from 'wouter';
 import { SignedIn } from './SignedIn.tsx';
@@ -17,10 +18,17 @@ export function App() {
         <Route path={CALLBACK} component={Callback} />
         <Route>
           <SignedIn>
-            {() => (
+            {(session) => (
               <Switch>
-                <Route path="/" component={Library} />
-                <Route path="/e/:id" component={Editor} />
+                <Route path="/">
+                  <header>
+                    <Button onPress={() => void session.auth.signOut()}>{texts.session.signOut}</Button>
+                  </header>
+                  <Library />
+                </Route>
+                <Route path="/e/:id">
+                  <Editor session={session} />
+                </Route>
                 <Route>
                   <main>
                     <h1>{texts.notFound.title}</h1>

@@ -9,9 +9,13 @@ test.use({
 
 for (const [limit, width] of [
   ['height', 700],
-  ['width', 450],
+  ['width', 380],
+  // The settings are beside the page.
+  ['width', 800],
 ] as const) {
-  test(`fits the page to the same size from a scrolled view, limited by its ${limit}`, async ({ page }) => {
+  test(`fits the page to the same size from a scrolled view, limited by its ${limit}, ${width} px wide`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/tests/pages/editor.html');
     const label = page.getByRole('button', { name: 'Taille réelle' });
