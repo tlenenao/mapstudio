@@ -19,8 +19,6 @@ const one = (text: string, change: Partial<Paragraph> = {}): Paragraph => ({
 const box = (page: Page) => page.getByRole('textbox', { name: 'Texte' });
 const tool = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const start = async (page: Page, text: RichText, role: TextRole = 'body', zoom = 1) => {
-  page.on('pageerror', (error) => console.log('PAGEERROR', error.stack));
-  page.on('console', (message) => console.log('CONSOLE', message.text()));
   await page.goto('/tests/pages/text-editor.html');
   await page.waitForFunction(() => 'kit' in window);
   await page.evaluate(([t, r, z]) => kit.start(t, r, z), [text, role, zoom] as const);
