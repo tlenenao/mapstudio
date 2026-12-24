@@ -28,11 +28,13 @@ export async function runGhostscript(args: readonly string[], signal: AbortSigna
       env: { PATH: process.env.PATH, TMPDIR: folder },
     });
     // The `signal` option of Node would only ask politely, and would not wait for the end of the process.
-    signal.addEventListener('abort', () => running.child.kill('SIGKILL'));
+    const stop = () => running.child.kill('SIGKILL');
+    signal.addEventListener('abort', stop);
     const { stdout, stderr, error } = await running.then(
       (output) => ({ ...output, error: undefined }),
       (error) => ({ stdout: '', stderr: '', ...error, error }),
     );
+    signal.removeEventListener('abort', stop);
     signal.throwIfAborted();
     const log = `${stdout}${stderr}`.trim();
     if (error || log !== '')

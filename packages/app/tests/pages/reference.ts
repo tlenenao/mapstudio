@@ -1,0 +1,182 @@
+import {
+  type ChartKind,
+  type ComputedBlock,
+  type ComputedDocument,
+  computedDocumentSchema,
+  type DataResult,
+  DEFAULT_THEME,
+  FORMATS,
+  type PageTheme,
+  type Paragraph,
+  renderChart,
+  renderKpi,
+} from '@mapstudio/core';
+import { byMonth, resultOf, ZONES } from '../../../core/src/charts/testing/index.ts';
+import '../../src/fonts.css';
+import { createMeasurer, type TextInput } from '../../src/text/freeze.ts';
+
+// Reference documents of the `pdf` job, all invented: lines frozen by a browser, as in the editor, but laid out here,
+// so that they stay the same when the layout changes.
+
+const par = (
+  kind: Paragraph['kind'],
+  align: Paragraph['align'],
+  ...runs: (string | Paragraph['runs'][number])[]
+): Paragraph => ({ kind, align, runs: runs.map((run) => (typeof run === 'string' ? { text: run } : run)) });
+const TEXT = [
+  par('heading', 'left', 'Où l’été a mûri : cœur, naïf, Œuvre'),
+  par(
+    'body',
+    'justify',
+    'Les réparations de l’atelier ont progressé de 12,5 % en un an, soit 1 234 567 interventions supplémentaires ; cette augmentation exceptionnelle s’explique principalement par l’élargissement des horaires, la réorganisation administrative et l’accompagnement personnalisé des bénéficiaires. Est-ce anticonstitutionnellement durable ? « Oui », répond l’équipe : 45 000 € d’économies !',
+  ),
+  par(
+    'body',
+    'justify',
+    ...[
+      'Du ',
+      { text: 'gras justifié', bold: true },
+      ' et de l’',
+      { text: 'italique', italic: true },
+      ', des m',
+    ],
+    ...[{ text: '2', position: 'super' as const }, ' et du CO', { text: '2', position: 'sub' as const }],
+    ' dans une phrase assez longue pour tenir sur plusieurs lignes, afin de vérifier les espaces élargis entre des passages de styles différents.',
+  ),
+  par(
+    'bullet',
+    'left',
+    'Premier point de la liste, assez long pour passer à la ligne et montrer le retrait de la seconde ligne sous la première, quelle que soit la largeur.',
+  ),
+  par(
+    'bullet',
+    'justify',
+    'Deuxième point, justifié lui aussi, assez long pour passer à la ligne et montrer le retrait de la seconde ligne sous la première : 98,7 %.',
+  ),
+  par('body', 'right', 'Aligné à droite : 12 345,6 km²'),
+  par('body', 'center', 'Centré, Ł ő ž … € − × ½'),
+];
+const MONTHS = byMonth([3, 5, 4, 8, 9, 7, 11, 12, 10, 14, 13, 16]);
+
+type Rect = ComputedBlock['rect'];
+const at = (x: number, y: number, width: number, height: number): Rect => ({ x, y, width, height });
+const shape = (
+  id: string,
+  rect: Rect,
+  shape: 'line' | 'rectangle',
+  fill: string,
+  rotation = 0,
+): ComputedBlock => ({ id, rect, rotation, alt: null, content: { kind: 'shape', shape, fill } });
+
+const measurer = await createMeasurer(document.body, null);
+function draughtsman(theme: PageTheme, body: number) {
+  const freeze = async (text: Paragraph[], role: TextInput['role'], width: number) => [
+    ...(await measurer.freeze({ text, role, width, theme, body })),
+  ];
+  const context = (width: number, height: number) => ({
+    ...{ size: { width, height }, theme, body },
+    measureText: measurer.measureText,
+  });
+  return {
+    text: async (
+      id: string,
+      rect: Rect,
+      role: TextInput['role'],
+      text: Paragraph[],
+    ): Promise<ComputedBlock> => ({
+      ...{ id, rect, rotation: 0, alt: null },
+      content: { kind: 'text', paragraphs: await freeze(text, role, rect.width) },
+    }),
+    chart: async (id: string, rect: Rect, kind: ChartKind, title: string, result: DataResult) => {
+      const { width, height } = rect;
+      const caption = await freeze([par('body', 'left', { text: title, bold: true })], 'body', width);
+      const drawing = renderChart(kind, result, context(width, height - 7));
+      const content = {
+        kind: 'drawing' as const,
+        caption,
+        drawing,
+        drawingRect: at(0, 7, width, height - 7),
+      };
+      return { id, rect, rotation: 0, alt: title, content } satisfies ComputedBlock;
+    },
+    kpi: (id: string, rect: Rect): ComputedBlock => ({
+      ...{ id, rect, rotation: 0, alt: 'Réparations : 1 234 567' },
+      content: {
+        ...{ kind: 'drawing', caption: [], drawingRect: at(0, 0, rect.width, rect.height) },
+        drawing: renderKpi('Réparations', resultOf({ total: 1_234_567 }), context(rect.width, rect.height)),
+      },
+    }),
+  };
+}
+const documentOf = (
+  format: ComputedDocument['pages'][0]['format'],
+  blocks: ComputedBlock[],
+  theme: PageTheme = DEFAULT_THEME,
+): ComputedDocument =>
+  computedDocumentSchema.parse({
+    ...{ version: 1, title: 'Été (1) <à l’atelier> & co', language: 'fr', bleed: 0, theme, files: [] },
+    pages: [{ format, blocks }],
+    metadata: { author: 'Zoé Exemple', date: '2025-01-15T10:20:30.000Z', revision: 1 },
+  });
+
+async function portrait() {
+  const { text, chart, kpi } = draughtsman(DEFAULT_THEME, 10);
+  return documentOf('a4-portrait', [
+    await text('title', at(12, 10, 186, 16), 'title', [
+      par('body', 'left', 'Réparations à l’atelier : +12,5 %'),
+    ]),
+    shape('rule', at(12, 27, 186, 4), 'line', '#b4470f'),
+    await text('text', at(12, 34, 87, 160), 'body', TEXT),
+    kpi('kpi', at(111, 34, 87, 34)),
+    await chart('bars', at(111, 72, 87, 60), 'bar', 'Par zone, en 2024', resultOf()),
+    await chart('line', at(12, 200, 87, 60), 'line', 'Par mois', MONTHS),
+    await chart(
+      'donut',
+      at(111, 136, 87, 60),
+      'donut',
+      'Part de chaque zone',
+      resultOf({ points: ZONES.slice(0, 4), total: 170 }),
+    ),
+    {
+      ...{ id: 'map', rect: at(111, 200, 87, 60), rotation: 0, alt: 'Carte' },
+      content: { kind: 'map', files: { pdf: null, svg: null }, background: '#dfe7ec' },
+    },
+    shape('turned', at(188, 12, 8, 8), 'rectangle', '#7a4fa3', 30),
+    // Thinner than the point of a line. The first one is where a line cut by its block was lost.
+    shape('thin-1', at(12, 274.5069, 186, 0.1), 'line', '#000000'),
+    shape('thin-2', at(12, 269.17, 186, 0.2), 'line', '#000000'),
+    shape('thin-3', at(105.11, 34, 0.1, 226), 'line', '#000000'),
+  ]);
+}
+async function landscape() {
+  const { text, chart, kpi } = draughtsman(DEFAULT_THEME, 12);
+  return documentOf('a3-landscape', [
+    await text('title', at(15, 12, 390, 20), 'title', [par('body', 'left', 'L’année de l’atelier')]),
+    await text('left', at(15, 40, 120, 240), 'body', TEXT),
+    await text('right', at(285, 40, 120, 240), 'body', TEXT),
+    kpi('kpi', at(145, 40, 130, 40)),
+    await chart('bars', at(145, 90, 130, 90), 'bar', 'Par zone, en 2024', resultOf()),
+    await chart('line', at(145, 190, 130, 90), 'line', 'Par mois', MONTHS),
+  ]);
+}
+async function square() {
+  const colors = { ...DEFAULT_THEME.colors, background: '#143d5c', text: '#ffffff', muted: '#d5dfe7' };
+  const theme = { ...DEFAULT_THEME, colors };
+  const { text } = draughtsman(theme, 24);
+  const { width } = FORMATS.square;
+  return documentOf(
+    'square',
+    [
+      await text('title', at(15, 20, width - 30, 60), 'title', [par('body', 'left', 'L’été à l’atelier')]),
+      await text('text', at(15, 90, width - 30, 150), 'body', [
+        par('body', 'left', 'Douze ateliers ouverts, « sans rendez-vous », jusqu’à la fin de l’été.'),
+      ]),
+      shape('rule', at(15, 82, width - 30, 2), 'line', '#ffffff'),
+    ],
+    theme,
+  );
+}
+
+const references = { a4: await portrait(), a3: await landscape(), square: await square() };
+export type References = typeof references;
+Object.assign(window, { references });

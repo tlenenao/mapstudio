@@ -21,6 +21,7 @@ export type Limits = { timeoutMs: number; signal?: AbortSignal | undefined };
 // `make` covers the whole making of a file, Ghostscript included: two at once, ten that wait. Rejects with a
 // `statusCode`: 503 when too many wait or when the service stops, 504 after the timeout, which starts with the work.
 // `signal` cancels it, even while it waits: rejects with the reason of the signal, once everything has ended.
+// A Chromium frozen while it starts is killed only when its launch gives up: it may outlive its export by about 30 s.
 // `probe` may also reject, with the cause.
 export type Browsers = {
   make<T>(file: (making: Making) => Promise<T>, limits: Limits): Promise<T>;
