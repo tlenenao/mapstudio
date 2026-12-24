@@ -13,7 +13,7 @@ export function Account({ auth, isKept }: { auth: Auth; isKept: boolean }): Reac
   const { session } = texts;
   const signIn = () => {
     setFailed(false);
-    auth.signIn(location.pathname + location.search).catch(() => setFailed(true));
+    signInAgain(auth, location.pathname + location.search).catch(() => setFailed(true));
   };
   const leave = () => {
     setIsLeaving(true);

@@ -41,6 +41,7 @@ function Page({
     created.getState().setReadOnly(readOnly);
     return created;
   });
+  useLayoutEffect(() => store.getState().setReadOnly(readOnly), [store, readOnly]);
   const [metadata] = useState(() => ({ author: username, date: new Date().toISOString(), revision: 1 }));
   const definition = useStore(store, ({ history }) => history.definition);
   // As it is: another Map composes the page again.
@@ -49,7 +50,7 @@ function Page({
     // The page of an older definition, or without the lines of its data yet: what is saved is better.
     const isLoading = composition.problems.some(({ kind }) => kind === 'loading');
     if (isLoading || composition.definition !== store.getState().history.definition) return;
-    void (frozenLayoutOf(composition.document));
+    saving.composed(frozenLayoutOf(composition.document));
   });
   return (
     <EditorScreen
