@@ -30,11 +30,9 @@ test('the public configuration holds the Portal and the client, nothing else', a
 test('the settings need a token', async () => {
   const refused = await app.inject('/api/settings');
   expect([refused.statusCode, refused.json()]).toEqual([401, { error: 'unauthenticated' }]);
-  const r = await app.inject({ url: '/api/settings', headers: token });
-  expect([r.statusCode, r.json()]).toEqual([
-    200,
-    { trustedUrls: ['https://server.example:6443/arcgis'], timeZone: 'Etc/UTC', indicators: [] },
-  ]);
+  // Known, but here the database is down: catalogue.test.ts reads them whole.
+  const known = await app.inject({ url: '/api/settings', headers: token });
+  expect([known.statusCode, known.json()]).toEqual([503, { error: 'unavailable' }]);
 });
 test.each([
   'secret-token',
@@ -156,15 +154,16 @@ test('300 requests a minute for each person', async () => {
   const ask = async (name: string) =>
     (
       await limited.inject({
-        url: '/api/settings',
+        // No route, so no database.
+        url: '/api/unknown',
         headers: { 'x-esri-authorization': `Bearer token-${name}` },
       })
     ).statusCode;
-  for (let i = 0; i < 300; i++) expect(await ask('amber')).toBe(200);
+  for (let i = 0; i < 300; i++) expect(await ask('amber')).toBe(404);
   expect(await ask('amber')).toBe(429);
-  expect(await ask('jade')).toBe(200);
+  expect(await ask('jade')).toBe(404);
   clock.now += 60_000;
-  expect(await ask('amber')).toBe(200);
+  expect(await ask('amber')).toBe(404);
 });
 const startServiceForLimits = () => startService(database);
 test('4 writes at once for each person: their bodies share the memory of the service', async () => {
@@ -198,8 +197,8 @@ test('4 writes at once for each person: their bodies share the memory of the ser
     expect([method, await status]).toEqual([method, 429]);
     sent.destroy();
   }
-  const read = await own.app.inject({ url: '/api/settings', headers: token });
-  expect(read.statusCode).toBe(200);
+  const read = await own.app.inject({ url: '/api/unknown', headers: token });
+  expect(read.statusCode).toBe(404);
   // Another person is not held back: refused for its content only.
   const jade = start('jade');
   jade.sent.end('123456789');

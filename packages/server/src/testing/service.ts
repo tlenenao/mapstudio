@@ -6,6 +6,17 @@ import { buildServer } from '../app.ts';
 import type { Config } from '../config.ts';
 import type { openDatabase } from '../database.ts';
 
+const zoning = (id: string, parent: string | null) => ({
+  id,
+  singular: id,
+  plural: `${id}s`,
+  source: { layerUrl: `https://server.example:6443/arcgis/rest/services/${id}/MapServer/0`, label: id },
+  codeField: 'code',
+  nameField: 'name',
+  parent: parent === null ? null : { zoning: parent, field: `${parent}_code` },
+  denominators: [],
+  hasShapes: true,
+});
 export const config: Config = {
   databaseUrl: 'postgres://unused',
   renderUrl: 'http://render.example',
@@ -14,7 +25,15 @@ export const config: Config = {
   clientId: 'mapstudio',
   trustedUrls: ['https://server.example:6443/arcgis'],
   timeZone: 'Etc/UTC',
-  indicators: [],
+  adminGroupId: 'a'.repeat(32),
+  dataGroupId: 'd'.repeat(32),
+  deployment: {
+    zonings: [zoning('zone', 'sector'), zoning('sector', null)],
+    licences: [],
+    defaultLicence: null,
+    projection: null,
+    charter: null,
+  },
   appDir: resolve(import.meta.dirname, 'app'),
 };
 
@@ -24,10 +43,16 @@ export const INVALID_TOKEN = { error: { code: 498, message: 'Invalid token.', de
 /** A Portal where the token "token-amber" is that of amber. */
 export function fakePortal() {
   const calls: string[] = [];
+  // Identifiers of the groups of each person.
+  const groups: Record<string, string[]> = {};
   const portal = {
     calls,
-    answer: async (token: string): Promise<Response> =>
-      token.startsWith('token-') ? json({ username: token.slice(6) }) : json(INVALID_TOKEN),
+    groups,
+    answer: async (token: string): Promise<Response> => {
+      if (!token.startsWith('token-')) return json(INVALID_TOKEN);
+      const username = token.slice(6);
+      return json({ username, groups: (groups[username] ?? []).map((id) => ({ id, title: 'Atelier' })) });
+    },
     fetch: (async (_url, init) => {
       const token = new Headers(init?.headers).get('X-Esri-Authorization')?.slice(7) ?? '';
       calls.push(token);
