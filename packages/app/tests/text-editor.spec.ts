@@ -6,6 +6,10 @@ import type { Kit } from './pages/text-editor.tsx';
 
 declare const kit: Kit;
 
+// ProseMirror takes a cursor sent to the start within 200 ms of the focus for an error of the browser, and puts it
+// back. With a fixed clock, that time never ends.
+test.use({ fixedClock: false });
+
 const one = (text: string, change: Partial<Paragraph> = {}): Paragraph => ({
   kind: 'body',
   align: 'left',
@@ -15,9 +19,6 @@ const one = (text: string, change: Partial<Paragraph> = {}): Paragraph => ({
 const box = (page: Page) => page.getByRole('textbox', { name: 'Texte' });
 const tool = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const start = async (page: Page, text: RichText, role: TextRole = 'body', zoom = 1) => {
-  // A clock that runs: ProseMirror takes a cursor sent to the start within 200 ms of the focus for an error of the
-  // browser, and puts it back.
-  await page.clock.install({ time: '2026-01-15T10:00:00+01:00' });
   await page.goto('/tests/pages/text-editor.html');
   await page.waitForFunction(() => 'kit' in window);
   await page.evaluate(([t, r, z]) => kit.start(t, r, z), [text, role, zoom] as const);

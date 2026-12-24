@@ -294,8 +294,8 @@ export default function TextEditor({
     event.preventDefault();
   };
 
-  const { commands } = editor;
   const labels = texts.textEditor;
+  // `editor.commands` starts from the selection at the time it is read: at the click, never before.
   const button = (label: string, pressed: boolean, act: () => void, face: ReactNode, letter?: string) => (
     <button
       type="button"
@@ -329,10 +329,16 @@ export default function TextEditor({
       {/* Above everything: a page cuts what goes out of it, and is scaled. */}
       <div ref={tools} popover="manual" className={styles.tools}>
         <Toolbar label={labels.tools}>
-          {button(labels.bold, active.bold, () => commands.toggleBold(), <b>G</b>, 'B')}
-          {button(labels.italic, active.italic, () => commands.toggleItalic(), <i>I</i>, 'I')}
-          {button(labels.superscript, active.superscript, () => commands.toggleSuperscript(), 'x²', '.')}
-          {button(labels.subscript, active.subscript, () => commands.toggleSubscript(), 'x₂', ',')}
+          {button(labels.bold, active.bold, () => editor.commands.toggleBold(), <b>G</b>, 'B')}
+          {button(labels.italic, active.italic, () => editor.commands.toggleItalic(), <i>I</i>, 'I')}
+          {button(
+            labels.superscript,
+            active.superscript,
+            () => editor.commands.toggleSuperscript(),
+            'x²',
+            '.',
+          )}
+          {button(labels.subscript, active.subscript, () => editor.commands.toggleSubscript(), 'x₂', ',')}
           {/* Elsewhere, a heading looks like the rest. */}
           {role === 'body' &&
             button(labels.heading, active.heading, () => toggleKind(editor, 'heading'), labels.heading)}
@@ -342,7 +348,7 @@ export default function TextEditor({
               {button(
                 labels.align[align],
                 active.align === align,
-                () => commands.setTextAlign(align),
+                () => editor.commands.setTextAlign(align),
                 <AlignIcon align={align} />,
               )}
             </span>
