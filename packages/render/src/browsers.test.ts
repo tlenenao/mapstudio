@@ -226,6 +226,17 @@ test('two expired exports are reported for two minutes, whatever Chromium prints
   expect(await browsers.probe()).toBe(true);
   expect(launched).toMatchObject([{}, {}, { printed: true }]);
 });
+test('an export that is over is no proof of life for the next one', async () => {
+  const { browsers, exportPage } = launcher({ dying: 500 });
+  const first = exportPage(work(1), 5000);
+  await vi.advanceTimersByTimeAsync(501);
+  await first;
+  const expired = settle(exportPage(never, 1000));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await browsers.probe()).toBe(false);
+  await vi.advanceTimersByTimeAsync(500);
+  await expired;
+});
 test('an export past its time is no proof of life, even when its browser takes long to die', async () => {
   const { browsers, exportPage } = launcher({ dying: 500 });
   const expired = settle(exportPage(never, 1000));
@@ -392,10 +403,13 @@ test('two exports at once, ten that wait in order, and the next one is refused',
   await vi.advanceTimersByTimeAsync(99);
   expect(launched).toHaveLength(2);
   await vi.advanceTimersByTimeAsync(1);
+  // A place handed over is not free as well.
+  const late = exportPage(work(100), 1000);
+  await vi.advanceTimersByTimeAsync(0);
   expect(launched).toHaveLength(4);
   // The time spent waiting does not count.
-  await vi.advanceTimersByTimeAsync(500);
-  await Promise.all(accepted);
+  await vi.advanceTimersByTimeAsync(600);
+  await Promise.all([...accepted, late]);
   expect(order).toEqual(Array.from({ length: 12 }, (_, i) => i));
 });
 test('closing kills every browser and refuses the exports that wait', async () => {

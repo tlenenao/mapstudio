@@ -356,6 +356,9 @@ importers:
 
   packages/render:
     dependencies:
+      '@fastify/static':
+        specifier: 11.0.0
+        version: 11.0.0
       '@fontsource/source-sans-3':
         specifier: 5.3.2
         version: 5.3.2

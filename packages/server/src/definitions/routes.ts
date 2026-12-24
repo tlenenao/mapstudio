@@ -27,7 +27,7 @@ const listSchema = z.strictObject({
 });
 
 // An identifier in another format is that of no infographic.
-const idOf = (request: FastifyRequest) => parse(paramsSchema, request.params, 'not-found').id;
+export const idOf = (request: FastifyRequest) => parse(paramsSchema, request.params, 'not-found').id;
 const versionOf = (request: FastifyRequest) => parse(versionParamsSchema, request.params, 'not-found');
 const tabOf = (request: FastifyRequest) => parse(tabSchema, request.headers['x-tab']);
 
