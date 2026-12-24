@@ -4,17 +4,34 @@ import { ASCENT, clean, type DrawContext, element, fit, message, type Pen, round
 import { formatNumber } from './numbers.ts';
 import { noData, PROTECTED } from './points.ts';
 
-const LARGEST = 4;
+export const LARGEST = 4;
 const SMALLEST = 1.5;
 
-export function renderKpi(label: string, result: DataResult, context: DrawContext): SvgNode {
+// `bottom`: where what is written ends.
+type Written = { nodes: SvgNode[]; bottom: number };
+/** Draws a figure and its words, leaving `room` under them. Null: they do not fit. */
+export type Above = (room: number) => Written | null;
+
+/** `add` takes the place of the drawing when there is a figure to show, and may put `above` in its own. */
+export function renderWith(
+  label: string,
+  result: DataResult,
+  context: DrawContext,
+  add?: (pen: Pen, above: Above) => SvgNode[] | null,
+): SvgNode {
   const instead = result.total !== null ? null : result.totalMasked ? PROTECTED : noData(result.period);
   const trend = instead === null ? trendOf(result) : null;
   const at = (change: Trend | null) =>
-    fit(context, context.body, (pen) => draw(pen, label, result, instead, change));
+    fit(context, context.body, (pen) => {
+      const above = (room: number) =>
+        draw({ ...pen, height: pen.height - room }, label, result, instead, change);
+      return add && instead === null ? add(pen, above) : (above(0)?.nodes ?? null);
+    });
   // The change goes before the text becomes too small.
   return at(trend) ?? (trend && at(null)) ?? message(context, instead ?? 'Cadre trop petit pour ce chiffre');
 }
+export const renderKpi = (label: string, result: DataResult, context: DrawContext): SvgNode =>
+  renderWith(label, result, context);
 
 function draw(
   pen: Pen,
@@ -22,7 +39,7 @@ function draw(
   result: DataResult,
   instead: string | null,
   trend: Trend | null,
-): SvgNode[] | null {
+): Written | null {
   const { total, decimals } = result;
   const { size, em, line, width, height } = pen;
   const unit = clean(result.unit, 60);
@@ -55,7 +72,7 @@ function draw(
           (text, i) => void nodes.push(pen.write(1.1 * em, start + i * line + ASCENT * em, text, { fill })),
         );
       }
-      return nodes;
+      return { nodes, bottom: top + rest(change.length) };
     }
   }
   return null;
