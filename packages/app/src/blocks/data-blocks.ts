@@ -12,6 +12,7 @@ import {
 import { insertBlock } from '../editor/placement.ts';
 
 export type DataBlock = BlockOf<'kpi' | 'chart'>;
+export type WrittenRole = Exclude<BlockOf<'text'>['role'], 'sources'>;
 export const refOf = ({ id, version }: Indicator) => `${id}@${version}`;
 
 function groupFor({ dimensions: [dimension], date }: Indicator): GroupBy {
@@ -34,7 +35,13 @@ export function dataBlock(type: DataBlock['type'], id: string, indicator: Indica
       };
 }
 
-function append(draft: Definition, block: Block): void {
+export const emptyText = (role: WrittenRole, id: string): Block => ({
+  ...{ id, type: 'text', role, mode: 'locked', alt: null, text: [] },
+  placement: { mode: 'grid', slot: role === 'body' ? 'main' : 'banner', order: 0, span: null },
+});
+
+/** At the end of its slot. */
+export function append(draft: Definition, block: Block): void {
   const { placement } = block;
   if (placement.mode !== 'grid') return;
   const order = blocksOfSlot(pageOf(draft), placement.slot).length;
@@ -49,11 +56,12 @@ export function addSources(draft: Definition, id: string): void {
   });
 }
 
+/** The page composes their text: what is typed there would not be shown. */
+export const isAutoSources = (block: Block): boolean =>
+  block.type === 'text' && block.role === 'sources' && block.mode === 'auto';
 /** Placed or not: without room on the page, a second one would change nothing. */
 export const hasAutoSources = (definition: Definition): boolean =>
-  pageOf(definition).blocks.some(
-    (block) => block.type === 'text' && block.role === 'sources' && block.mode === 'auto',
-  );
+  pageOf(definition).blocks.some(isAutoSources);
 
 /** With the sources, when it is the first one: the author may have removed them since. */
 export function insertData(draft: Definition, block: DataBlock, sourcesId: string): void {
