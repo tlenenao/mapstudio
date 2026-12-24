@@ -1,16 +1,22 @@
 // The map services of a fake portal, true enough for the real map SDK: see the files of arcgis/. Every datum is
 // invented. A request that they do not know fails the test and says its address: no answer is « probably fine ».
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PORTAL } from '@mapstudio/auth/testing';
+import { RECORDINGS } from '@mapstudio/data/testing';
 import type { BrowserContext, Route } from '@playwright/test';
 import { answerBasemap } from './arcgis/basemaps.ts';
 import {
+  addressOf,
   describeLayer,
   describeService,
   generateRenderer,
+  type Layer,
   layerAt,
   query,
   SERVER,
   SERVICE,
+  wkidOf,
 } from './arcgis/layers.ts';
 import {
   describePrintService,
@@ -21,7 +27,7 @@ import {
   svgOf,
 } from './arcgis/print.ts';
 import { ServiceError, UnknownRequest } from './arcgis/sql.ts';
-import { answerPortal, PRINT } from './arcgis/webmaps.ts';
+import { answerPortal, type Item, PRINT, webMapItem } from './arcgis/webmaps.ts';
 import type { Portal } from './portal.ts';
 
 export { ADDRESSES, CENTER } from './arcgis/layers.ts';
@@ -49,8 +55,15 @@ export type Maps = {
   prints: PrintJob[];
   /** Waited for before each answer. */
   before: (url: URL) => Promise<unknown> | undefined;
-  /** What stops working. A refusal of the refresh is `portal.oauth.options.failure`. */
-  fail: Set<'layer' | 'webmap' | 'print' | 'glyphs' | 'refresh'>;
+  /**
+   * What stops working. A refresh that fails is `portal.oauth.options.failure`. `token`: no token for a server.
+   * `print-size`: a file of another size. `print-html`: a web page answers the request, or with `file-html` the file.
+   */
+  fail: Set<'layer' | 'webmap' | 'print' | 'print-size' | 'print-html' | 'file-html' | 'glyphs' | 'token'>;
+  /** For this test. Gives its address. */
+  addLayer(layer: Omit<Layer, 'id'>): string;
+  /** For this test. `data` replaces parts of an empty web map. Gives its id. */
+  addWebMap(title: string, data: object): string;
   tokens: {
     /** The layers and the print refuse every token known so far. The portal still accepts them. */
     layerDies(): void;
@@ -63,6 +76,15 @@ const PRINTS = [
   { task: decodeURI(PRINT.async), kind: 'Asynchronous' },
 ] as const;
 const OUTPUT = `${SERVER}/rest/directories/arcgisoutput/Atlas`;
+// The addresses that portal.ts answers.
+const RECORDED = new Set(
+  readdirSync(RECORDINGS).map((file) => {
+    const { request } = JSON.parse(readFileSync(join(RECORDINGS, file), 'utf8'));
+    return new URL(request.url).pathname;
+  }),
+);
+const webPage = () =>
+  new Response('<!doctype html><title>Sign in</title>', { headers: { 'content-type': 'text/html' } });
 const json = (body: unknown) => Response.json(body);
 // ArcGIS answers its errors in a body of status 200.
 const failed = (code: number, message: string, details: string[] = []) =>
@@ -71,23 +93,35 @@ const failed = (code: number, message: string, details: string[] = []) =>
 /** The answers, without a browser. Null: an address of someone else. */
 export function mapServices(accessTokens: ReadonlySet<string>) {
   const dead = new Set<string>();
-  // Those that the portal gives for one server.
-  const serverTokens = new Set<string>();
+  // Those that the portal gives for one server, with the token that each comes from.
+  const serverTokens = new Map<string, string>();
+  const layers: Layer[] = [];
+  const webMaps: Item[] = [];
   const maps: Maps = {
     requests: [],
     prints: [],
     before: () => undefined,
     fail: new Set(),
+    addLayer(layer) {
+      const { id, url } = addressOf(layers.length);
+      layers.push({ ...layer, id });
+      return url;
+    },
+    addWebMap(title, data) {
+      const item = webMapItem(webMaps.length, title, data);
+      webMaps.push(item);
+      return item.id;
+    },
     tokens: {
       layerDies() {
-        for (const token of [...accessTokens, ...serverTokens]) dead.add(token);
+        for (const token of [...accessTokens, ...serverTokens.keys()]) dead.add(token);
       },
     },
   };
   const { fail } = maps;
-  const accepts = (token = '') => (accessTokens.has(token) || serverTokens.has(token)) && !dead.has(token);
+  const accepts = (token = '') => accessTokens.has(serverTokens.get(token) ?? token) && !dead.has(token);
   const files = new Map<string, Response>();
-  const jobs = new Map<string, { asked: number; file: string | null }>();
+  const jobs = new Map<string, { asked: number; file: string | null; cancelled?: true }>();
 
   // Returns the address of the file.
   function print(params: Record<string, string>): string {
@@ -97,23 +131,34 @@ export function mapServices(accessTokens: ReadonlySet<string>) {
     for (const [name, value] of Object.entries(rest))
       if (value !== '' && !['f', 'env:outSR', 'env:processSR'].includes(name))
         throw new UnknownRequest(`Parameter of a print not known: ${name}=${value}`);
+    for (const name of ['env:outSR', 'env:processSR'])
+      if (wkidOf(params[name]) !== 'mercator')
+        throw new UnknownRequest(`A print in another projection: ${name}=${params[name]}`);
     if ((Format !== 'PDF' && Format !== 'SVG') || Layout_Template !== 'MAP_ONLY' || Report_Template)
       throw new UnknownRequest(`Print not known: ${Format}, ${Layout_Template}, ${Report_Template}`);
     const webMap = JSON.parse(Web_Map_as_JSON ?? '') as PrintedMap;
-    const page = drawPage(webMap, accepts);
+    const drawn = drawPage(webMap, accepts, layers);
+    const file = fail.has('print-size') ? { ...drawn, width: drawn.width * 1.1 } : drawn;
     const renderers = webMap.operationalLayers.flatMap(({ layerDefinition, featureCollection }) =>
       [layerDefinition, ...(featureCollection?.layers ?? []).map((layer) => layer.layerDefinition)].flatMap(
         (definition) => definition?.drawingInfo?.renderer ?? [],
       ),
     );
-    maps.prints.push({ format: Format, webMap, renderer: renderers.at(-1) ?? null, notDrawn: page.notDrawn });
+    maps.prints.push({
+      format: Format,
+      webMap,
+      renderer: renderers.at(-1) ?? null,
+      notDrawn: drawn.notDrawn,
+    });
     const pdf = Format === 'PDF';
     const url = `${OUTPUT}/map-${maps.prints.length}.${pdf ? 'pdf' : 'svg'}`;
     files.set(
       url,
-      new Response(new Uint8Array(pdf ? pdfOf(page) : svgOf(page)), {
-        headers: { 'content-type': pdf ? 'application/pdf' : 'image/svg+xml' },
-      }),
+      fail.has('file-html')
+        ? webPage()
+        : new Response(new Uint8Array(pdf ? pdfOf(file) : svgOf(file)), {
+            headers: { 'content-type': pdf ? 'application/pdf' : 'image/svg+xml' },
+          }),
     );
     return url;
   }
@@ -126,6 +171,7 @@ export function mapServices(accessTokens: ReadonlySet<string>) {
     const rest = url.slice(task.length);
     if (!url.startsWith(task)) return json(describePrintService(kind));
     if (rest === '') return json(describePrintTask(kind));
+    if (fail.has('print-html') && /^\/(execute|submitJob)$/.test(rest)) return webPage();
     if (rest === '/execute' && kind === 'Synchronous')
       return json({ results: [output(print(params))], messages: [] });
     if (rest === '/submitJob' && kind === 'Asynchronous') {
@@ -143,7 +189,9 @@ export function mapServices(accessTokens: ReadonlySet<string>) {
     const [, jobId = '', part] = /^\/jobs\/(\w+)(\/cancel|\/results\/Output_File)?$/.exec(rest) ?? [];
     const job = jobs.get(jobId);
     if (!job) throw new UnknownRequest(`Not known of a print: ${rest}`);
-    if (part === '/cancel') return json({ jobId, jobStatus: 'esriJobCancelled', messages: [] });
+    if (part === '/cancel') Object.assign(job, { cancelled: true, file: null });
+    if (job.cancelled && part !== '/results/Output_File')
+      return json({ jobId, jobStatus: 'esriJobCancelled', messages: [] });
     if (part && job.file) return json(output(job.file));
     if (part) return failed(400, 'Unable to complete operation.');
     // Not ready the first time.
@@ -174,12 +222,14 @@ export function mapServices(accessTokens: ReadonlySet<string>) {
       if (path === '/generateToken') {
         if (!params.serverUrl?.startsWith(SERVER))
           throw new UnknownRequest(`A token for another server: ${params.serverUrl}`);
+        // ASSUMPTION: the words of a refusal.
+        if (fail.has('token')) return failed(400, 'Unable to generate token.');
         const made = `server-${serverTokens.size + 1}`;
-        serverTokens.add(made);
+        serverTokens.set(made, given);
         return json({ token: made, expires: Date.now() + 1_800_000, ssl: true });
       }
       if (fail.has('webmap') && path.startsWith('/content/items/')) return failed(500, 'Internal error.');
-      return answerPortal(path, params, 'demo');
+      return answerPortal(path, params, 'demo', webMaps);
     }
     if (url === `${SERVER}/rest/info`)
       return json({
@@ -194,15 +244,18 @@ export function mapServices(accessTokens: ReadonlySet<string>) {
     if (url.startsWith(OUTPUT)) return new Response('Not found', { status: 404 });
     const basemap = answerBasemap(url);
     if (basemap) return basemap;
-    if (!url.startsWith(`${SERVER}/rest/services/Atlas/`)) return null;
+    if (!url.startsWith(`${SERVER}/rest/services/Atlas/`)) {
+      if (RECORDED.has(new URL(url).pathname)) return null;
+      throw new UnknownRequest('Neither here nor in the recordings');
+    }
     if (!token) return failed(499, 'Token Required');
     if (!accepts(token)) return failed(498, 'Invalid token.');
     const printed = answerPrint(url, params);
     if (printed) return printed;
     if (fail.has('layer')) return failed(500, 'Error performing query operation');
-    if (url === SERVICE) return json(describeService());
+    if (url === SERVICE) return json(describeService(layers));
     const [, address = url, action] = /^(.*\/\d+)\/(query|generateRenderer)$/.exec(url) ?? [];
-    const layer = layerAt(address);
+    const layer = layerAt(address, layers);
     if (layer.forbidden) return failed(403, 'You do not have permissions to access this resource.');
     if (action === 'query') return json(query(layer, params));
     if (action) return json(generateRenderer(layer, params));
@@ -216,11 +269,10 @@ export function mapServices(accessTokens: ReadonlySet<string>) {
         return answer(asked);
       } catch (error) {
         if (error instanceof ServiceError) return failed(error.code, error.message, error.details);
-        if (!(error instanceof UnknownRequest)) throw error;
-        // The token stays out of the message.
+        // Any other error too: a JSON that cannot be read. The token stays out of the message.
         const params = Object.entries(asked.params).filter(([name]) => name !== 'token');
         const written = params.map(([name, value]) => `${name}=${value.slice(0, 500)}`).join('&');
-        throw new UnknownRequest(`${asked.method} ${asked.url}?${written}\n${error.message}`);
+        throw new UnknownRequest(`${asked.method} ${asked.url}?${written}\n${error}`, { cause: error });
       }
     },
   };
@@ -233,8 +285,8 @@ const allowing = (origin = '*') => ({
 });
 
 /**
- * Adds the map services to a fake portal. Call it after `simulatePortal`: its routes come first. Any other address goes
- * on to the portal, then to the guard of fixtures.ts, which fails the test.
+ * Adds the map services to a fake portal. Call it after `simulatePortal`: its routes come first. The recorded
+ * addresses go on to the portal, and other hosts to the guard of fixtures.ts, which fails the test.
  */
 export async function simulateMaps(context: BrowserContext, portal: Portal): Promise<Maps> {
   const { maps, answer } = mapServices(portal.oauth.accessTokens);
@@ -279,14 +331,9 @@ export async function simulateMaps(context: BrowserContext, portal: Portal): Pro
       .catch(() => {});
   };
   await context.route(`${SERVER}/**`, handle);
-  await context.route(`${PORTAL}/sharing/rest/**`, (route) => {
-    const { pathname } = new URL(route.request().url());
-    if (!pathname.includes('/oauth2/')) return handle(route);
-    const refresh =
-      new URLSearchParams(route.request().postData() ?? '').get('grant_type') === 'refresh_token';
-    if (!refresh || !maps.fail.has('refresh')) return route.fallback();
-    return route.fulfill({ status: 500, headers: allowing(route.request().headers().origin), body: '' });
-  });
+  await context.route(`${PORTAL}/sharing/rest/**`, (route) =>
+    new URL(route.request().url()).pathname.includes('/oauth2/') ? route.fallback() : handle(route),
+  );
   await context.route('**/glyphs/**', (route) =>
     maps.fail.has('glyphs') ? route.fulfill({ status: 404, body: '' }) : route.fallback(),
   );

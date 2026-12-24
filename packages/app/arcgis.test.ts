@@ -332,7 +332,8 @@ test('the portal: web maps, groups, search', async () => {
   maps.addWebMap('The "big" map', {});
   expect(await quoted('type:"Web Map" AND "the \\"big\\" map"')).toBe(1);
   expect(await quoted('type:"Web Map" AND "\\") OR type:\\""')).toBe(0);
-  expect(await quoted('"or"')).toBe(0);
+  // In quotes, a word like the others: « foreign », « forbidden ».
+  expect(await quoted('"or"')).toBe(2);
   const inGroup = await ask(`${PORTAL}/content/groups/${GROUPS.basemaps}/search`, {
     ...{ q: 'type:"Web Map" -type:"Web Application"', bbox: '', sortField: 'name', sortOrder: 'desc' },
   });
@@ -652,6 +653,29 @@ test('what the real service prints wrongly fails the test', () => {
     'no drawing for esriSLSDash',
   );
   expect(drawn({ ...CIRCLE, angle: 0, xoffset: 0, yoffset: 0 })).not.toThrow();
+  const dots = { type: 'dotDensity', dotValue: 1, attributes: [{ field: 'repairs', color: RED }] };
+  expect(print(webMap([zones({ ...dots, outline: { ...LINE, style: 'esriSLSDot' } })]))).toThrow(
+    'esriSLSDot',
+  );
+  // Drawn by hand on the map, each with its own symbol.
+  const sketch = (feature: object) =>
+    print(
+      webMap([
+        {
+          featureCollection: {
+            layers: [
+              {
+                layerDefinition: { geometryType: 'esriGeometryPoint', drawingInfo: { renderer: simple } },
+                featureSet: { features: [feature] },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+  expect(sketch({ attributes: {}, geometry: { x: 0, y: 0 }, symbol: CIRCLE })).toThrow('feature.symbol');
+  const degrees = { x: 2, y: 48, spatialReference: { wkid: 4326 } };
+  expect(sketch({ attributes: {}, geometry: degrees })).toThrow('projection');
   // A class that no zone is in.
   const unused = { value: 'huge', symbol: { ...fill(RED), shadow: 1 } };
   expect(print(webMap([zones({ type: 'uniqueValue', field1: 'size', uniqueValueInfos: [unused] })]))).toThrow(

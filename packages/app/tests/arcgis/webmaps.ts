@@ -151,7 +151,23 @@ const document = (operationalLayers: object[], background: object) => ({
   version: '2.35',
 });
 
-type Item = { id: string; type: string; title: string; url: string | null; group: string; data: object };
+export type Item = {
+  id: string;
+  type: string;
+  title: string;
+  url: string | null;
+  group: string;
+  data: object;
+};
+/** `data` replaces parts of a web map on the vector background. `n`: how many a test added before. */
+export const webMapItem = (n: number, title: string, data: object): Item => ({
+  id: itemId(0xe00 + n),
+  type: 'Web Map',
+  title,
+  url: null,
+  group: GROUPS.maps,
+  data: { ...document([], basemap.vector), ...data },
+});
 const ITEMS: Item[] = [
   ...Object.entries(WEBMAPS).map(([name, id]) => ({
     id,
@@ -221,7 +237,7 @@ const describeGroup = (id: string) => ({
 });
 
 // Conditions joined by AND, written or not. Anything else of the language of the portal is refused.
-const CONDITION = /\s*(?:AND\s+)?(-?)(?:(\w+):)?(?:"([^"]*)"|([^\s"():]+))/y;
+const CONDITION = /\s*(?:AND\s+)?(-?)(?:(\w+):)?(?:"((?:[^"\\]|\\.)*)"|([^\s"():]+))/y;
 export function matches(
   query: string,
 ): (found: { type: string; title: string; id: string; group: string }) => boolean {
@@ -232,8 +248,12 @@ export function matches(
   CONDITION.lastIndex = 0;
   for (let end = 0; text.slice(end).trim() !== ''; end = CONDITION.lastIndex) {
     const [, minus, key = 'title', quoted, bare] = CONDITION.exec(text) ?? [];
-    const value = (quoted ?? bare)?.toLowerCase();
-    if (value === undefined || !['title', 'type', 'id', 'group', 'owner'].includes(key) || value === 'or')
+    const value = (quoted?.replace(/\\(.)/g, '$1') ?? bare)?.toLowerCase();
+    if (
+      value === undefined ||
+      !['title', 'type', 'id', 'group', 'owner'].includes(key) ||
+      /^or$/i.test(bare ?? '')
+    )
       throw new UnknownRequest(`Search not understood: ${query}`);
     const word = value.replace(/\*$/, '');
     tests.push((item) => {
@@ -265,7 +285,13 @@ function search(params: Record<string, string>, found: Item[]) {
 }
 
 /** `path`: after `/sharing/rest`. */
-export function answerPortal(path: string, params: Record<string, string>, username: string): Response {
+export function answerPortal(
+  path: string,
+  params: Record<string, string>,
+  username: string,
+  added: readonly Item[] = [],
+): Response {
+  const items = [...ITEMS, ...added];
   const user = {
     username,
     fullName: 'Test Person',
@@ -303,7 +329,7 @@ export function answerPortal(path: string, params: Record<string, string>, usern
     return Response.json(search(params, groups as never));
   }
   if (path === '/search') {
-    const answer = search(params, ITEMS);
+    const answer = search(params, items);
     return Response.json({ ...answer, results: answer.results.map(describe) });
   }
   const [, group, members] = /^\/(?:community|content)\/groups\/(\w+)(\/search)?$/.exec(path) ?? [];
@@ -311,14 +337,14 @@ export function answerPortal(path: string, params: Record<string, string>, usern
     if (!members) return Response.json(describeGroup(group));
     const answer = search(
       params,
-      ITEMS.filter((item) => item.group === group),
+      items.filter((item) => item.group === group),
     );
     return Response.json({ ...answer, results: answer.results.map(describe) });
   }
   const [, id, part] =
     /^\/content\/items\/(\w+)(\/data|\/info\/thumbnail\/preview\.png|\/resources\/.+)?$/.exec(path) ?? [];
   if (id) {
-    const item = ITEMS.find((known) => known.id === id);
+    const item = items.find((known) => known.id === id);
     // As the real one does for an item that is gone, or never was.
     if (!item) throw new ServiceError(400, 'Item does not exist or is inaccessible.');
     // ASSUMPTION: the SDK looks here for a style, before that of the service.

@@ -1,6 +1,6 @@
 // Synthetic layers: a repair workshop network in invented zones, in the middle of an ocean. The shape of the answers
 // is that of the ArcGIS REST API. What was neither recorded nor found in its documentation is marked ASSUMPTION.
-import { compile, type Row, ServiceError, UnknownRequest, type Value } from './sql.ts';
+import { compile, isNumber, type Read, type Row, ServiceError, UnknownRequest, type Value } from './sql.ts';
 
 export type { Row };
 export type Point = [x: number, y: number];
@@ -215,10 +215,16 @@ export const ADDRESSES = {
   forbidden: `${SERVICE}/4`,
   changed: `${SERVICE}/5`,
 };
+/** The address of the first layer, second… that a test adds. */
+export const addressOf = (added: number) => ({
+  id: LAYERS.length + added,
+  url: `${SERVICE}/${LAYERS.length + added}`,
+});
 export const LAST_EDIT = Date.UTC(2025, 11, 1, 9, 30);
 
-export function layerAt(url: string): Layer {
-  const layer = LAYERS.find(({ id }) => url === `${SERVICE}/${id}`);
+/** `added`: those of one test. */
+export function layerAt(url: string, added: readonly Layer[] = []): Layer {
+  const layer = [...LAYERS, ...added].find(({ id }) => url === `${SERVICE}/${id}`);
   if (!layer) throw new UnknownRequest(`No synthetic layer at ${url}`);
   return layer;
 }
@@ -261,7 +267,7 @@ const fromDegrees = ([x, y]: Point): Point => [
   (x * Math.PI * RADIUS) / 180,
   RADIUS * Math.log(Math.tan(Math.PI / 4 + (y * Math.PI) / 360)),
 ];
-function wkidOf(value: string | undefined): 'mercator' | 'degrees' {
+export function wkidOf(value: string | undefined): 'mercator' | 'degrees' {
   if (!value) return 'mercator';
   const read: unknown = JSON.parse(value);
   const { latestWkid, wkid } = typeof read === 'number' ? { latestWkid: read, wkid: read } : (read as never);
@@ -285,7 +291,21 @@ type Statistic = {
   outStatisticFieldName?: string;
   statisticParameters?: { value: number; orderBy?: string };
 };
+/** An expression that gives a value, not a condition. */
+function columnOf(expression: string, { fields }: Pick<Layer, 'fields'>): Read {
+  const read = compile(expression, fields);
+  if (read.kind === 'boolean') throw new UnknownRequest(`A condition in place of a value: ${expression}`);
+  return read;
+}
+export function numberOf(expression: string, layer: Pick<Layer, 'fields'>): Read {
+  const read = columnOf(expression, layer);
+  if (!isNumber(read))
+    throw new ServiceError(400, 'Unable to complete operation.', [`Not a number: ${expression}`]);
+  return read;
+}
+const STATISTICS = ['count', 'sum', 'avg', 'min', 'max', 'var', 'stddev', 'percentile_cont'];
 export function statistic(type: string, values: readonly Value[], parameter = 0.5): number | string | null {
+  if (!STATISTICS.includes(type)) throw new UnknownRequest(`Statistic not computed: ${type}`);
   const present = values.filter((value) => value !== null) as number[];
   const { length } = present;
   if (type === 'count') return length;
@@ -303,18 +323,16 @@ export function statistic(type: string, values: readonly Value[], parameter = 0.
     const variance = present.reduce((total, value) => total + (value - sum / length) ** 2, 0) / (length - 1);
     return type === 'var' ? variance : Math.sqrt(variance);
   }
-  if (type === 'percentile_cont') {
-    const sorted = present.toSorted((a, b) => a - b);
-    const position = parameter * (length - 1);
-    const [low, high] = [sorted[Math.floor(position)], sorted[Math.ceil(position)]] as [number, number];
-    return low + (high - low) * (position % 1);
-  }
-  throw new UnknownRequest(`Statistic not computed: ${type}`);
+  const sorted = present.toSorted((a, b) => a - b);
+  const position = parameter * (length - 1);
+  const [low, high] = [sorted[Math.floor(position)], sorted[Math.ceil(position)]] as [number, number];
+  return low + (high - low) * (position % 1);
 }
 
 /** The features of a layer that a query keeps, before their order and their pages. */
 export function select(layer: Layer, params: Record<string, string>): Feature[] {
   const test = compile(params.where || '1=1', layer.fields);
+  if (test.kind !== 'boolean') throw new UnknownRequest(`Not a condition: ${params.where}`);
   let found = layer.features.filter(({ attributes }) => test(attributes) === true);
   if (params.objectIds) {
     const ids = new Set(params.objectIds.split(',').map(Number));
@@ -369,17 +387,22 @@ export function query(layer: Layer, params: Record<string, string>): object {
       ...(is(params.returnCountOnly) ? { count: found.length } : {}),
     };
 
+  const named = (asked: string) =>
+    layer.fields.find(({ name }) => name.toUpperCase() === asked.toUpperCase());
   const list = (value: string | undefined) => (value ? value.split(',').map((name) => name.trim()) : []);
   let fields: Field[];
   let rows: { attributes: Row; geometry?: Shape; source: Row }[];
   if (params.outStatistics) {
     const statistics = (JSON.parse(params.outStatistics) as Statistic[]).map((asked, i) => {
       const type = asked.statisticType.toLowerCase();
-      const own = layer.fields.find(({ name }) => name === asked.onStatisticField);
+      const own = named(asked.onStatisticField);
       const name = asked.outStatisticFieldName ?? `${type}_${i}`;
+      if (asked.statisticParameters?.orderBy?.toUpperCase() === 'DESC')
+        throw new UnknownRequest('A percentile from the top is not computed');
+      const anyKind = ['count', 'min', 'max'].includes(type);
       return {
         type,
-        read: compile(asked.onStatisticField, layer.fields),
+        read: (anyKind ? columnOf : numberOf)(asked.onStatisticField, layer),
         parameter: asked.statisticParameters?.value,
         // The first and the last date are dates.
         field:
@@ -390,9 +413,9 @@ export function query(layer: Layer, params: Record<string, string>): object {
     const asked = params.groupByFieldsForStatistics ?? '';
     const groups = (/^\s*(case|\()/i.test(asked) ? [asked] : list(asked)).map((expression, i) => ({
       // ASSUMPTION: the name of a column that is an expression.
-      field: layer.fields.find(({ name }) => name === expression) ?? double(`EXPR_${i + 1}`, `EXPR_${i + 1}`),
+      field: named(expression) ?? double(`EXPR_${i + 1}`, `EXPR_${i + 1}`),
       expression,
-      read: compile(expression, layer.fields),
+      read: columnOf(expression, layer),
     }));
     fields = [...groups, ...statistics].map(({ field }) => field);
     const grouped = Map.groupBy(found, ({ attributes }) =>
@@ -426,7 +449,7 @@ export function query(layer: Layer, params: Record<string, string>): object {
   } else {
     const asked = params.outFields === '*' ? names : list(params.outFields || 'OBJECTID');
     fields = asked.map((name) => {
-      const field = layer.fields.find((known) => known.name.toUpperCase() === name.toUpperCase());
+      const field = named(name);
       if (!field) throw new ServiceError(400, 'Unable to complete operation.', [`Invalid field: ${name}`]);
       return field;
     });
@@ -586,14 +609,13 @@ export function generateRenderer(layer: Layer, params: Record<string, string>): 
   } = asked;
   if (asked.type !== 'classBreaksDef')
     throw new UnknownRequest(`Classes not known: ${params.classificationDef}`);
-  const read = compile(classificationField, layer.fields);
+  const read = numberOf(classificationField, layer);
   const total = statistic('sum', rows.map(read)) as number | null;
-  const divide = normalizationField ? compile(normalizationField, layer.fields) : null;
+  const divide = normalizationField ? numberOf(normalizationField, layer) : null;
   const values = rows
     .flatMap((row) => {
       const value = read(row);
-      if (value === null) return [];
-      if (typeof value !== 'number') throw new ServiceError(400, 'Unable to complete operation.');
+      if (typeof value !== 'number') return [];
       if (!normalizationType) return value;
       if (normalizationType === 'esriNormalizeByPercentOfTotal') return (value / (total ?? 1)) * 100;
       if (normalizationType === 'esriNormalizeByLog') return value > 0 ? Math.log10(value) : [];
@@ -684,7 +706,7 @@ export function describeLayer(layer: Layer): object {
   };
 }
 
-export const describeService = () => ({
+export const describeService = (added: readonly Layer[] = []) => ({
   currentVersion: 11.5,
   serviceDescription: 'Synthetic data',
   hasVersionedData: false,
@@ -694,7 +716,7 @@ export const describeService = () => ({
   spatialReference: MERCATOR,
   allowGeometryUpdates: false,
   units: 'esriMeters',
-  layers: LAYERS.map(({ id, name, geometryType }) => ({
+  layers: [...LAYERS, ...added].map(({ id, name, geometryType }) => ({
     id,
     name,
     parentLayerId: -1,
