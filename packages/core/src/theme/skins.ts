@@ -118,7 +118,10 @@ function build(ref: string, base: SkinBase, { colors, series, fonts }: Charter):
     neutrals,
     palettes: {
       sequential: ramp(surface, at(lead, 7), 6).slice(1),
-      diverging: [...side(several ? colors.accent : ink).reverse(), ...side(lead).slice(1)],
+      diverging: [
+        ...side(several && colors.accent !== lead ? colors.accent : ink).reverse(),
+        ...side(lead).slice(1),
+      ],
     },
     ...STYLES[base],
   };
