@@ -27,7 +27,7 @@ test('draws a disc as its ring and a point, which a line of any colour fills', (
   const [{ nodes }] = iconsOf({ wheel }, { wheel: [disc] });
   assert.deepEqual(nodes, [
     { tag: 'circle', attributes: { cx: 5, cy: 6.5, r: 1 }, children: [] },
-    { tag: 'path', attributes: { d: 'M5 6.5h0' }, children: [] },
+    { tag: 'path', attributes: { d: 'M5 6.5h.01' }, children: [] },
   ]);
 });
 test('takes the drawing written in the list before that of the package', () => {
