@@ -1,10 +1,21 @@
-import type { ChartKind, ChartOptions, SvgNode } from '../schema/index.ts';
+import { type ChartKind, type ChartOptions, DEFAULT_THEME, type SvgNode } from '../schema/index.ts';
 import { readable } from '../theme/colors.ts';
-import { ASCENT, clean, element, type Pen, round, wrap } from './draw.ts';
+import { ASCENT, clean, type DrawContext, element, fitChart, type Pen, round, wrap } from './draw.ts';
 import { formatPeriodKey } from './numbers.ts';
 import { type Mark, marksOf, NONE, OTHERS } from './points.ts';
+import { chartRefusal, formOf, isTooLarge } from './registry.ts';
 import type { Box, ChartInput, Drawn } from './shape.ts';
 import { readingOf } from './shapes/reading.ts';
+
+// The three are loaded together.
+export { highlighted } from './highlight.ts';
+export { multiples } from './shapes/multiples.ts';
+
+// Where only the data can hide an annotation, not the lack of room.
+const LARGE: DrawContext = {
+  ...{ size: { width: 180, height: 120 }, theme: DEFAULT_THEME, body: 10 },
+  measureText: (text, { size }) => text.length * size * 0.18,
+};
 
 type Annotation = ChartOptions['annotations'][number];
 // `room`: it would be shown in a larger frame. Otherwise, these data or this form have no place for it.
@@ -12,8 +23,8 @@ export type Hidden = { annotation: Annotation; room: boolean };
 type Point = { x: number; y: number };
 type Segment = [Point, Point];
 
-/** Those that the annotations have to show: a timeline draws its events itself. */
-export const annotationsOf = (kind: ChartKind, { options }: ChartInput): Annotation[] =>
+// Not the events of a timeline, which draws them itself.
+const annotationsOf = (kind: ChartKind, { options }: ChartInput): Annotation[] =>
   options.annotations.filter((annotation) => kind !== 'timeline' || annotation.kind !== 'event');
 
 /** The mean of the groups shown. Null when a single one is masked: the mean would help to find it. */
@@ -39,12 +50,14 @@ function wordsOf(annotation: Annotation, input: ChartInput, mean: number | null)
   return at === 'previous' ? compared : `De ${format(at.from)} à ${format(at.to)}`;
 }
 
-/** Draws a form with its annotations: they ask for some room, then for less when the form does not fit. */
+/** Draws a form with its annotations, if it has any: they ask for some room, then for less when the form does not fit. */
 export function annotate(
+  kind: ChartKind,
   draw: (pen: Pen) => Drawn | null,
-  annotations: readonly Annotation[],
   input: ChartInput,
-): (pen: Pen) => { nodes: SvgNode[]; hidden: Hidden[] } | null {
+): ((pen: Pen) => { nodes: SvgNode[]; hidden: Hidden[] } | null) | null {
+  const annotations = annotationsOf(kind, input);
+  if (annotations.length === 0) return null;
   const marks = marksOf(input.result);
   const mean = meanOf(marks);
   const named = annotations.map((annotation) => ({ annotation, text: wordsOf(annotation, input, mean) }));
@@ -517,12 +530,24 @@ function around([a, b]: Segment, texts: readonly Box[], margin: number): Segment
   return pieces;
 }
 
+/** See the function of the same name in `registry.ts`, which loads this one. */
+export function hiddenAnnotations(kind: ChartKind, input: ChartInput, context?: DrawContext): Annotation[] {
+  if (annotationsOf(kind, input).length === 0 || chartRefusal(kind, input) || isTooLarge(input)) return [];
+  const draw = formOf(kind, input) as ReturnType<typeof annotate>;
+  let hidden: Hidden[] = [];
+  fitChart(context ?? LARGE, (pen) => {
+    const drawn = draw?.(pen) ?? null;
+    hidden = drawn?.hidden ?? [];
+    return drawn;
+  });
+  return hidden.filter(({ room }) => context !== undefined || !room).map(({ annotation }) => annotation);
+}
+
 /** In words, for the text alternative: also those that are not drawn, which are said to be hidden. */
-export function describeAnnotations(
-  annotations: readonly Annotation[],
-  input: ChartInput,
-  hidden: readonly Annotation[],
-): string {
+export function describeAnnotations(kind: ChartKind, input: ChartInput): string {
+  const annotations = annotationsOf(kind, input);
+  if (annotations.length === 0) return '';
+  const hidden = hiddenAnnotations(kind, input);
   const marks = marksOf(input.result);
   const mean = meanOf(marks);
   const say = (annotation: Annotation) => {

@@ -3,13 +3,11 @@ import {
   type ChartOptions,
   chartKindSchema,
   type DataResult,
-  DEFAULT_THEME,
   neutralOptions,
-  type SvgNode,
 } from '../schema/index.ts';
-import { type DrawContext, fit, type Pen } from './draw.ts';
+import type { DrawContext, Pen } from './draw.ts';
 import { marksOf, valuesOf } from './points.ts';
-import type { ChartInput, ChartProblem, Family, Question, Shape } from './shape.ts';
+import type { ChartInput, ChartProblem, Drawn, Family, Question, Shape } from './shape.ts';
 import { BASIC } from './shapes/basic.ts';
 
 const amounts = () => import('./shapes/amounts.ts').then(({ AMOUNTS }): Family => AMOUNTS);
@@ -38,10 +36,7 @@ const FAMILIES: Record<Exclude<ChartKind, keyof typeof BASIC>, () => Promise<Fam
 };
 
 // What the options need: loaded with the first chart, whatever its form.
-const loadExtras = async () => ({
-  ...(await import('./annotate.ts')),
-  ...(await import('./shapes/multiples.ts')),
-});
+const loadExtras = () => import('./annotate.ts');
 let extras: Awaited<ReturnType<typeof loadExtras>> | null = null;
 
 const loaded: Family = { ...BASIC };
@@ -80,53 +75,27 @@ export const isTooLarge = ({ result }: ChartInput): boolean =>
     ({ value, previous }) => Math.max(Math.abs(value ?? 0), Math.abs(previous ?? 0)) > LIMIT,
   );
 
-type Annotation = ChartOptions['annotations'][number];
-export type DrawnChart = {
-  // Null: the frame is too small.
-  drawing: SvgNode | null;
-  // `room`: it would be shown in a larger frame.
-  hidden: { annotation: Annotation; room: boolean }[];
-};
-/** Once nothing refuses the form. */
-export function drawChart(kind: ChartKind, input: ChartInput, context: DrawContext): DrawnChart {
+/** What draws the form, with its options, once nothing refuses it. */
+export function formOf(kind: ChartKind, input: ChartInput): (pen: Pen) => Drawn | null {
   const form =
     extras && hasPanels(kind, input) ? extras.multiples(kind, input) : (shapeOf(kind) as Shape).draw(input);
-  const asked = extras ? extras.annotationsOf(kind, input) : input.options.annotations;
-  let hidden: DrawnChart['hidden'] = asked.map((annotation) => ({ annotation, room: false }));
-  const annotated = asked.length > 0 ? extras?.annotate(form, asked, input) : undefined;
-  const draw = (pen: Pen) => {
-    if (!annotated) return form(pen)?.nodes ?? null;
-    const drawn = annotated(pen);
-    if (drawn) hidden = drawn.hidden;
-    return drawn?.nodes ?? null;
-  };
-  const from = context.body * 0.9;
-  const drawing = fit(context, from, draw) ?? fit(context, from, (pen) => draw({ ...pen, cutMiddle: true }));
-  return { drawing, hidden };
+  const tint = kind in BASIC && !hasPanels(kind, input) && extras?.highlighted(kind, input);
+  const tinted = tint ? (pen: Pen) => form(tint(pen)) : form;
+  return extras?.annotate(kind, tinted, input) ?? tinted;
 }
-
-// Where only the data can hide an annotation, not the lack of room.
-const LARGE: DrawContext = {
-  ...{ size: { width: 180, height: 120 }, theme: DEFAULT_THEME, body: 10 },
-  measureText: (text, { size }) => text.length * size * 0.18,
-};
 /**
  * The annotations that are not drawn. Without a context, only those that no frame would show: the form has no
  * place for them, or the data have no such key nor such a value.
  */
-export function hiddenAnnotations(kind: ChartKind, input: ChartInput, context?: DrawContext): Annotation[] {
-  if (input.options.annotations.length === 0 || chartRefusal(kind, input) || isTooLarge(input)) return [];
-  return drawChart(kind, input, context ?? LARGE)
-    .hidden.filter(({ room }) => context !== undefined || !room)
-    .map(({ annotation }) => annotation);
-}
+export const hiddenAnnotations = (
+  kind: ChartKind,
+  input: ChartInput,
+  context?: DrawContext,
+): ChartOptions['annotations'] =>
+  extras ? extras.hiddenAnnotations(kind, input, context) : input.options.annotations;
 /** What the annotations say. Empty: there are none. */
-export function annotationsText(kind: ChartKind, input: ChartInput): string {
-  const asked = extras?.annotationsOf(kind, input) ?? [];
-  return asked.length === 0
-    ? ''
-    : (extras?.describeAnnotations(asked, input, hiddenAnnotations(kind, input)) ?? '');
-}
+export const annotationsText = (kind: ChartKind, input: ChartInput): string =>
+  extras?.describeAnnotations(kind, input) ?? '';
 
 /**
  * What is wrong with these data in this form. See `chartRefusal` for what takes the place of the drawing.

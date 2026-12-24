@@ -15,10 +15,10 @@ import {
   round,
   wrap,
 } from '../draw.ts';
+import { greyed } from '../highlight.ts';
 import { type Mark, marksOf, OTHERS, PROTECTED, valuesOf } from '../points.ts';
 import { axisOf, type Domain, domainOf, drawLabels, labelRows } from '../scales.ts';
 import type { ChartInput, Drawn } from '../shape.ts';
-import { greyed } from './basic.ts';
 import { tint } from './line.ts';
 import { notesOf, type Reading, readingOf } from './reading.ts';
 

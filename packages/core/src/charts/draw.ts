@@ -99,6 +99,17 @@ export function fit(
     if (size <= smallest) return null;
   }
 }
+// A chart, whose names are cut only when it does not fit otherwise.
+export function fitChart(
+  context: DrawContext,
+  draw: (pen: Pen) => { nodes: SvgNode[] } | null,
+): SvgNode | null {
+  const from = context.body * 0.9;
+  return (
+    fit(context, from, (pen) => draw(pen)?.nodes ?? null) ??
+    fit(context, from, (pen) => draw({ ...pen, cutMiddle: true })?.nodes ?? null)
+  );
+}
 export const frame = ({ theme, width, height, em }: Pen, children: SvgNode[]): SvgNode =>
   element(
     'svg',

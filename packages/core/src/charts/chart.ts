@@ -1,7 +1,7 @@
 import type { ChartKind, SvgNode } from '../schema/index.ts';
-import { type DrawContext, message } from './draw.ts';
+import { type DrawContext, fitChart, message } from './draw.ts';
 import { marksOf, noData, PROTECTED, partsOf } from './points.ts';
-import { chartRefusal, drawChart, isTooLarge, shapeOf } from './registry.ts';
+import { chartRefusal, formOf, isTooLarge, shapeOf } from './registry.ts';
 import { type ChartInput, type ChartProblem, PROBLEMS } from './shape.ts';
 
 const MESSAGES = {
@@ -32,6 +32,5 @@ export function chartMessage(kind: ChartKind, input: ChartInput): string | null 
 export function renderChart(kind: ChartKind, input: ChartInput, context: DrawContext): SvgNode {
   const instead = chartMessage(kind, input);
   if (instead) return message(context, instead);
-  const { drawing } = drawChart(kind, input, context);
-  return drawing ?? message(context, 'Cadre trop petit pour ce graphique');
+  return fitChart(context, formOf(kind, input)) ?? message(context, 'Cadre trop petit pour ce graphique');
 }
