@@ -96,8 +96,10 @@ test.each([
   ['€', 'euro'],
   ['pistes cyclables', 'person-cycling'],
 ])('knows « %s »', async (query, id) => {
-  if (id) expect(await idsOf(query)).toContain(id);
-  else expect(await idsOf(query)).toEqual([]);
+  const found = await idsOf(query);
+  if (id) expect(found).toContain(id);
+  else expect(found).toEqual([]);
+  expect(found).not.toHaveLength(ICON_IDS.length);
 });
 
 test('chooses the same pictogram for the same words, the first word first', async () => {
