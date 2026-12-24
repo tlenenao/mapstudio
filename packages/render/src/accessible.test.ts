@@ -530,13 +530,16 @@ test('gives the same file from its thread, which leaves the print as it was', as
   expect(Buffer.from(file).equals(await makeAccessible(pdf, documentOf()))).toBe(true);
   expect(pdf).toEqual(before);
 });
-test('refuses a page too heavy once unpacked, with its heaviest map', async () => {
+// Tens of megabytes to unpack, in a run that is slowed down by the measure of coverage.
+const HEAVY_MS = 60_000;
+test('refuses a page too heavy once unpacked, with its heaviest map', { timeout: HEAVY_MS }, async () => {
   const [light, most] = [drawn('1a', 30), drawn('4f', 300)];
   const document = documentOf([light.block, most.block], { files: [light.file, most.file] });
   const refused = { statusCode: 422, block: '4f' };
   const inPage = await printed({ content: heavy(40) });
   await expect(accessible(inPage, document, NEVER)).rejects.toMatchObject(refused);
-  // Together, not each.
+});
+test('refuses forms that are too heavy together, not each', { timeout: HEAVY_MS }, async () => {
   const forms = { One: { content: heavy(20) }, Two: { content: heavy(20) } };
   const inForms = await printed({ content: `${PAGE}/One Do\n/Two Do\n`, forms });
   await expect(accessible(inForms, documentOf(), NEVER)).rejects.toMatchObject({ statusCode: 422 });

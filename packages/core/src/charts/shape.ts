@@ -14,9 +14,13 @@ export const PROBLEMS = {
   'needs-spread': 'il faut la dispersion des valeurs',
   'needs-zones': 'il faut le contour des zones',
   'too-many-points': 'trop de valeurs pour cette forme de graphique',
+  'too-many-groups': 'trop de groupes pour cette forme de graphique',
+  'too-large': 'valeur trop grande pour être dessinée',
   'not-two-periods': 'il faut deux périodes',
   'not-enough-points': 'pas assez de valeurs pour cette forme de graphique',
   'not-a-share': 'ces valeurs ne sont pas les parts d’un tout',
+  'share-too-small': 'part trop petite pour des pictogrammes',
+  'share-too-large': 'part trop proche du tout pour des pictogrammes',
   'masked-values': 'des valeurs protégées empêchent ce graphique',
   'annotation-hidden': 'un repère ne peut pas être affiché',
   // Not loaded, or not delivered yet.
