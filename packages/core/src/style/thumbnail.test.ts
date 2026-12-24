@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { faults, nodesOf } from '../charts/testing/index.ts';
 import {
   DEFAULT_THEME,
+  type MapSymbol,
   type Renderer,
   type StyleSpec,
   type SvgNode,
@@ -21,8 +22,11 @@ const fills = (root: SvgNode) =>
   new Set(
     [...nodesOf(root, 'path'), ...nodesOf(root, 'circle')].map(({ attributes }) => attributes.fill as string),
   );
-const symbol = (red: number) =>
-  ({ type: 'esriSFS', style: 'esriSFSSolid', color: [red, 0, 0, 255] }) as const;
+const symbol = (red: number): MapSymbol => ({
+  type: 'esriSFS',
+  style: 'esriSFSSolid',
+  color: [red, 0, 0, 255],
+});
 function sound(root: SvgNode) {
   const [, , width, height] = (root.attributes.viewBox as string).split(' ').map(Number) as number[];
   expect(svgNodeSchema.parse(root)).toEqual(root);
@@ -67,6 +71,9 @@ test('sizes and colours vary as the variables say', () => {
   const proportional = drawn(size);
   expect(new Set(radii(proportional)).size).toBeGreaterThan(8);
   expect(nodesOf(proportional, 'path')).toHaveLength(12);
+  // Not in order from one side to the other: it would look like a result.
+  const rows = nodesOf(proportional, 'circle').map(({ attributes }) => attributes.cy as number);
+  expect(new Set(rows.slice(0, 3).map((y) => Math.floor(y / 9.4))).size).toBe(3);
   // The largest are under the others.
   expect(radii(proportional)).toEqual(radii(proportional).toSorted((a, b) => b - a));
   expect(fills(drawn({ ...size, type: 'color-size', second: 'rate' })).size).toBeGreaterThan(8);
@@ -82,7 +89,11 @@ test('what is transparent is mixed with the page', () => {
 test('dots are more or less close, and a density has its rings', () => {
   const dots = drawn({ ...neutralSpec('dot-density'), field: 'repairs' });
   sound(dots);
-  expect(nodesOf(dots, 'circle').length).toBeGreaterThan(50);
+  const places = nodesOf(dots, 'circle').map(({ attributes: { cx = 0, cy = 0 } }) => [cx, cy] as const);
+  expect(places.length).toBeGreaterThan(50);
+  // Spread, without rows: none touches another.
+  for (const [i, [x, y]] of places.entries())
+    for (const [cx, cy] of places.slice(i + 1)) expect(Math.hypot(x - cx, y - cy)).toBeGreaterThan(0.8);
   const heat = drawn(neutralSpec('heatmap'), POINTS);
   sound(heat);
   expect(fills(heat).size).toBeGreaterThanOrEqual(5);

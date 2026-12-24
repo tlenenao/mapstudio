@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest';
 import type { LayerFacts } from '../map/index.ts';
 import {
+  contrastRatio,
   DEFAULT_THEME,
   type LayerSetting,
+  type MapSymbol,
   type PageTheme,
   rendererSchema,
   type StyleSpec,
@@ -24,6 +26,7 @@ import {
   suggest,
 } from './index.ts';
 import { isRatio, LINES, POINTS, randomOf, ZONES } from './testing.ts';
+import { opaque } from './thumbnail.ts';
 
 const THEMES = [DEFAULT_THEME, ...SKINS.map(({ id }) => themeOf(`${id}@1`, SKINS) as PageTheme)];
 const CONTEXT: SuggestContext = {
@@ -96,6 +99,16 @@ test('values below zero: two colours around it, and no size', () => {
   expect(offered[0]?.palette).toEqual({ kind: 'diverging', reversed: false, center: 0 });
   expect(offered.length).toBeGreaterThanOrEqual(4);
   for (const type of typesOf(offered)) expect(['classes', 'gradient']).toContain(type);
+});
+
+test.each(THEMES)('the other categories, almost white, are seen by their outline: $ref', (theme) => {
+  for (const layer of [ZONES, POINTS])
+    for (const spec of suggest(layer, 'name', { ...CONTEXT, theme })) {
+      const renderer = resolve(spec, sampleOf(spec), layer, theme) as { defaultSymbol?: MapSymbol };
+      const { outline } = renderer.defaultSymbol as Extract<MapSymbol, { type: 'esriSMS' }>;
+      const line = opaque(outline?.color as number[], theme);
+      expect(contrastRatio(line, theme.colors.background)).toBeGreaterThanOrEqual(3);
+    }
 });
 
 test('what cannot be drawn has no style', () => {

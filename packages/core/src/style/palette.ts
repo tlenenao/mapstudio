@@ -32,7 +32,7 @@ const LAB = [
   0.2104542553, 0.793617785, -0.0040720468, 1.9779984951, -2.428592205, 0.4505937099, 0.0259040371,
   0.7827717662, -0.808675766,
 ];
-const seen = (hex: string) => {
+const sightsOf = (hex: string) => {
   const linear = rgbOf(hex).map((channel) => {
     const c = channel / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -42,6 +42,18 @@ const seen = (hex: string) => {
     return times(LAB, times(CONES, light).map(Math.cbrt));
   });
 };
+// The same few colours are compared thousands of times.
+const known = new Map<string, number[][]>();
+function seen(hex: string): number[][] {
+  let sights = known.get(hex);
+  if (!sights) {
+    // Someone may try colours for hours.
+    if (known.size >= 1000) known.clear();
+    sights = sightsOf(hex);
+    known.set(hex, sights);
+  }
+  return sights;
+}
 /** How far two colours look, for the sight that tells them apart the least. */
 export function difference(a: string, b: string): number {
   const [x, y] = [seen(a), seen(b)];

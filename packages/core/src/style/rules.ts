@@ -140,7 +140,8 @@ function rankOf(text: string): number {
     .filter((word) => word !== '' && !AROUND.has(word));
   return words.length === 1 ? DENOMINATORS.findIndex((known) => known.has(words[0] as string)) : -1;
 }
-function denominatorOf(
+/** The field that this count can be divided by: people first, then an area. */
+export function denominatorOf(
   { fields }: LayerFacts,
   field: string | null,
   isRatio: StyleContext['isRatio'],
