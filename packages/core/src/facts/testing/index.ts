@@ -3,6 +3,9 @@ import { byMonth, masked, resultOf } from '../../charts/testing/index.ts';
 import type { DataPoint, DataResult } from '../../schema/index.ts';
 import type { Fact, FactInput, FactKind } from '../facts.ts';
 
+// `provisional` is a word of both.
+type Inputs = Omit<Partial<DataResult>, 'provisional'> &
+  Partial<Omit<FactInput, 'result' | 'provisional'>> & { provisional?: boolean | undefined };
 export const inputOf = ({
   sentence = null,
   trend = null,
@@ -11,7 +14,7 @@ export const inputOf = ({
   reference = null,
   provisional = false,
   ...changes
-}: Partial<DataResult> & Partial<Omit<FactInput, 'result'>> = {}): FactInput => ({
+}: Inputs = {}): FactInput => ({
   result: resultOf(changes),
   sentence,
   trend,

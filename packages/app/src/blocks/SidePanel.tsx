@@ -1,4 +1,4 @@
-import { type AppSettings, pageOf } from '@mapstudio/core';
+import { type AppSettings, chartKindSchema, pageOf, prepareCharts } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
@@ -25,14 +25,20 @@ import { type Insertion, InsertMenu } from './InsertMenu.tsx';
 const DATA = ['kpi', 'chart'] as const;
 const WRITTEN = ['title', 'subtitle', 'body'] as const;
 
-/** Failed data, that another try may bring: a deleted indicator would fail the same way. */
-export const mayWork = ({ kind, detail }: BlockProblem) =>
-  kind === 'error' && detail !== texts.data.unknownIndicator;
+/** Failed data, that another try may bring: these would fail the same way. */
+const LASTING: readonly string[] = [texts.data.unknownIndicator, texts.data.typedTable];
+export const mayWork = ({ kind, detail }: BlockProblem) => kind === 'error' && !LASTING.includes(detail);
 /** A figure on the page without its source. One that is not there yet has nothing to cite. */
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 
 // On demand: the lists and the fields weigh more than the page, which is shown first.
-const loadPanel = () => import('./BlockPanel.tsx');
+// With every form of chart, or the panel would change once shown. One whose file does not come is not offered.
+const loadPanel = async () => {
+  const forms = prepareCharts(chartKindSchema.options).catch(() => {});
+  const panel = await import('./BlockPanel.tsx');
+  await forms;
+  return panel;
+};
 function Panel({ retry, ...shown }: BlockPanelProps & { retry: () => void }) {
   const loaded = useAnswer(loadPanel);
   if (loaded === 'waiting') return <p role="status">{texts.loading}</p>;
@@ -67,6 +73,7 @@ export function SidePanel({
   const definition = useStore(store, ({ history }) => history.definition);
   const readOnly = useStore(store, (state) => state.readOnly);
   const selected = useStore(store, ({ selection }) => selection[0]);
+  const editing = useStore(store, (state) => state.editing);
   const side = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const inserted = useRef(false);
@@ -106,7 +113,7 @@ export function SidePanel({
       });
     } catch {
       // Over a limit of the definition.
-      announce(texts.textEditor.refused);
+      announce(texts.blocks.notInserted);
       return;
     }
     select([id]);
@@ -165,7 +172,7 @@ export function SidePanel({
           <InsertMenu types={indicators.length > 0 ? [...DATA, ...WRITTEN] : WRITTEN} insert={insert} />
           {indicators.length === 0 && <p>{texts.blocks.noIndicator}</p>}
           {pageOf(definition).blocks.length === 0 && <p>{texts.blocks.empty}</p>}
-          {block?.type === 'text' && (
+          {block?.type === 'text' && editing !== block.id && (
             <p>{isAutoSources(block) ? texts.blocks.automatic : texts.blocks.write}</p>
           )}
         </>

@@ -4,7 +4,65 @@ import { type Definition, definitionSchema, SCHEMA_VERSION } from './definition.
 type Json = Record<string, unknown>;
 // migrations[n] turns a definition of version n into version n + 1.
 export type Migrations = Readonly<Record<number, (definition: Json) => Json>>;
-const migrations: Migrations = {};
+
+const isObject = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const neutralRequest = { splitBy: null, with: [], reference: null, normaliseBy: null, spread: false };
+const neutralOptions = { highlight: null, annotations: [], target: null, multiples: false, icon: null };
+// Every value is written here, never taken from the current code: the result of a migration must not change with it.
+// A part of the wrong form is left as it is, or away: the schema then refuses it, with its place.
+function toVersion2(definition: Json): Json {
+  const tables: Json[] = [];
+  const blockOf = (block: unknown): unknown => {
+    if (!isObject(block)) return block;
+    const bound = { from: 'catalogue', request: { ...(block.data as Json), ...neutralRequest } };
+    switch (block.type) {
+      case 'kpi':
+        return { ...block, kind: 'figure', target: null, data: bound };
+      case 'chart':
+        return { ...block, data: bound, options: neutralOptions };
+      case 'table': {
+        const { columns, rows, source, date, ...rest } = block;
+        tables.push({ id: block.id, name: block.title || 'Tableau', columns, rows, source, date });
+        return {
+          ...rest,
+          data: {
+            from: 'table',
+            table: block.id,
+            columns: Array.isArray(columns) ? columns.map((_, rank) => rank) : [],
+          },
+          decor: { bars: false, arrows: false, heat: false, sparkline: false },
+        };
+      }
+      case 'pictogram':
+        return {
+          ...block,
+          icon: typeof block.icon === 'string' ? block.icon.replace(/@\d+$/, '') : block.icon,
+          tint: 'text',
+        };
+      case 'image':
+        return { ...block, crop: { x: 0, y: 0, width: 1, height: 1 }, tone: 'original' };
+      case 'shape': {
+        const { fill, ...rest } = block;
+        return { ...rest, paint: { kind: 'solid', color: fill } };
+      }
+      default:
+        return block;
+    }
+  };
+  const { pages } = definition;
+  return {
+    ...definition,
+    mentions: { licence: 'default', note: null },
+    pages: !Array.isArray(pages)
+      ? pages
+      : pages.map((page) =>
+          isObject(page) && Array.isArray(page.blocks) ? { ...page, blocks: page.blocks.map(blockOf) } : page,
+        ),
+    tables,
+  };
+}
+const migrations: Migrations = { 1: toVersion2 };
 
 export class DefinitionError extends Error {
   override name = 'DefinitionError';

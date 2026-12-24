@@ -50,7 +50,7 @@ node scripts/licenses.mjs       # inventaire des licences ; code 1 sur une licen
 node scripts/icons.mjs          # pictogrammes, après un changement de scripts/icons.json
 # Navigateur complet (back.spec.ts) et sans écran, une fois par version de Playwright ; la variable garde les navigateurs des autres projets dans le cache commun
 PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright install chromium
-pnpm exec vite build packages/app && node scripts/weights.mjs packages/app/dist --pending src/export/ExportDialog.tsx --pending src/icons/data.json
+pnpm exec vite build packages/app && node scripts/weights.mjs packages/app/dist --pending src/icons/data.json
 LANE=0 pnpm exec playwright test  # application construite, en-têtes de production ; port 21000 + 10 × LANE
 ```
 

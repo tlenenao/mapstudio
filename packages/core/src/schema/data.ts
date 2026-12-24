@@ -34,58 +34,58 @@ export type GroupBy = z.infer<typeof groupBySchema>;
 export const compareSchema = z.enum(['none', 'previous-period', 'previous-year']);
 export type Compare = z.infer<typeof compareSchema>;
 
-export const dataRequestSchema = z.strictObject({
-  indicator: refSchema,
-  groupBy: groupBySchema,
-  compare: compareSchema,
-  // Present: it wins over the parameter of the whole infographic. Absent: that parameter applies.
-  period: periodSchema.optional(),
-  entity: entitySchema.nullable().optional(),
-});
-export type DataRequest = z.infer<typeof dataRequestSchema>;
+export const splitBySchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('dimension'), dimension: idSchema, limit: z.int().min(2).max(12) }),
+  z.strictObject({ kind: z.literal('time'), unit: timeUnitSchema }),
+]);
+export type SplitBy = z.infer<typeof splitBySchema>;
 
-export const dataPointSchema = z
-  .strictObject({
-    key: z.string(),
-    label: z.string(),
-    value: z.number().nullable(),
-    previous: z.number().nullable().optional(),
-    // Hidden by the disclosure threshold of the indicator. `value` and `previous` are then null.
-    masked: z.literal(true).optional(),
-  })
-  .refine((point) => !point.masked || (point.value === null && point.previous == null), {
-    error: 'a masked value must be null',
-  });
-export type DataPoint = z.infer<typeof dataPointSchema>;
-
-// Aggregated values only, never a row of a layer.
-export const dataResultSchema = z
+export const dataRequestSchema = z
   .strictObject({
     indicator: refSchema,
-    name: z.string(),
-    unit: z.string(),
-    decimals: z.int().min(0).max(6),
-    additivity: z.enum(['sum', 'ratio', 'none']),
-    direction: z.enum(['up-is-good', 'down-is-good', 'neutral']),
-    // Days, both included, in the configured time zone. Null: the indicator has no date.
-    period: z.strictObject({ from: isoDateSchema, to: isoDateSchema }).nullable(),
-    // What the points are, for descriptions: nothing, consecutive periods in order, or the values of a dimension.
-    grouping: z.discriminatedUnion('kind', [
-      z.strictObject({ kind: z.literal('none') }),
-      z.strictObject({ kind: z.literal('time'), unit: timeUnitSchema }),
-      z.strictObject({ kind: z.literal('dimension'), dimension: idSchema, name: z.string() }),
-    ]),
+    groupBy: groupBySchema,
     compare: compareSchema,
-    points: z.array(dataPointSchema).max(1000),
-    total: z.number().nullable(),
-    // As for a point: `total` is then null.
-    totalMasked: z.literal(true).optional(),
-    previousTotal: z.number().nullable().optional(),
-    source: z.strictObject({
-      label: z.string(),
-      updatedAt: z.iso.datetime().nullable(),
-      queriedAt: z.iso.datetime(),
-    }),
+    // Present: it wins over the parameter of the whole infographic. Absent: that parameter applies.
+    period: periodSchema.optional(),
+    entity: entitySchema.nullable().optional(),
+    // A second grouping: one series for each of its values.
+    splitBy: splitBySchema.nullable(),
+    // Other indicators, for the same groups.
+    with: z.array(refSchema).max(2),
+    // One of the references of the indicator.
+    reference: idSchema.nullable(),
+    // One of the denominators of the zoning.
+    normaliseBy: idSchema.nullable(),
+    // The spread of the values of each group, for a box plot.
+    spread: z.boolean(),
   })
-  .refine((result) => !result.totalMasked || result.total === null, { error: 'a masked total must be null' });
-export type DataResult = z.infer<typeof dataResultSchema>;
+  .refine(({ splitBy, groupBy, spread }) => !splitBy || (groupBy.kind !== 'none' && !spread), {
+    error: 'splitBy needs a grouping, without spread',
+  });
+export type DataRequest = z.infer<typeof dataRequestSchema>;
+// What a request without any of these says. A new object each time: definitions are changed in place by recipes.
+export const neutralRequest = (): Pick<
+  DataRequest,
+  'splitBy' | 'with' | 'reference' | 'normaliseBy' | 'spread'
+> => ({ splitBy: null, with: [], reference: null, normaliseBy: null, spread: false });
+
+export const MAX_TABLE_ROWS = 500;
+export const MAX_TABLE_COLUMNS = 20;
+// Rank of a column of a typed table.
+export const columnSchema = z
+  .int()
+  .min(0)
+  .max(MAX_TABLE_COLUMNS - 1, { abort: true });
+// Where the values of a block come from. `BlockData` is already the state of a request, in the application.
+export const dataBindingSchema = z.discriminatedUnion('from', [
+  z.strictObject({ from: z.literal('catalogue'), request: dataRequestSchema }),
+  z.strictObject({
+    from: z.literal('table'),
+    table: idSchema,
+    label: columnSchema,
+    value: columnSchema,
+    previous: columnSchema.nullable(),
+    with: z.array(columnSchema).max(2),
+  }),
+]);
+export type DataBinding = z.infer<typeof dataBindingSchema>;

@@ -68,27 +68,29 @@ const fill = (page: Page) =>
   page.evaluate(() => {
     const { change } = (window as unknown as Demo).editor.store.getState();
     let count = 0;
-    const repeat = (recipe: (blocks: NonNullable<Definition['pages'][0]>['blocks']) => void) => {
+    const repeat = (recipe: (draft: Definition) => void) => {
       try {
-        for (;;) change('remplir', (draft) => recipe(draft.pages[0]?.blocks ?? []));
+        for (;;) change('remplir', recipe);
       } catch {
         // Full.
       }
     };
     const rows = (length: number) => Array.from({ length }, () => Array(20).fill(1));
-    for (const length of [500, 50, 0])
-      repeat((blocks) =>
-        blocks.push({
-          ...{ id: `table-${count++}`, type: 'table', mode: 'locked', alt: 'Tableau', title: null },
+    // Ten tables at most.
+    for (const length of [500, 100, 10])
+      repeat(({ tables }) =>
+        tables.push({
+          ...{ id: `table-${count++}`, name: 'Prix' },
           columns: Array.from({ length: 20 }, () => ({ name: 'a', kind: 'number' })),
           ...{ rows: rows(length), source: 'Atelier', date: '2025-01-01' },
-          placement: { mode: 'free', rect: { x: 0, y: 280, width: 5, height: 5 }, rotation: 0, z: 0 },
         }),
       );
-    repeat((blocks) => {
-      const text = blocks.find(({ id }) => id === 'sources');
-      if (text?.type === 'text') text.text[0]?.runs.push({ text: 'a' });
-    });
+    for (const length of [100, 10, 1])
+      repeat(({ pages }) => {
+        const text = pages[0]?.blocks.find(({ id }) => id === 'sources');
+        const runs = Array.from({ length }, () => ({ text: 'a' }));
+        if (text?.type === 'text') text.text.push({ kind: 'body', align: 'left', runs });
+      });
   });
 const keysOf = (page: Page) =>
   page.evaluate(() =>
@@ -423,7 +425,7 @@ test('an insertion that the definition cannot hold is refused, and said', async 
     await expect(status(page)).toHaveText(/^Bloc /);
     await button(page, name).click();
     await expect(status(page)).toHaveText(
-      'La modification n’a pas pu être enregistrée. Le texte précédent est rétabli.',
+      'Le bloc n’a pas pu être inséré : l’infographie est trop lourde. Supprimez un bloc ou raccourcissez un texte, puis réessayez.',
     );
     await frame(page, 'note').focus();
   }

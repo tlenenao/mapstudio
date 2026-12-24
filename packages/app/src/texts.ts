@@ -1,4 +1,11 @@
-import type { BlockType, FormatId, SlotId } from '@mapstudio/core';
+import {
+  type BlockType,
+  type ChartKind,
+  type ChartProblem,
+  type FormatId,
+  PROBLEMS,
+  type SlotId,
+} from '@mapstudio/core';
 
 const slots: Record<SlotId, string> = {
   banner: 'bandeau',
@@ -16,6 +23,7 @@ const types: Record<BlockType, string> = {
   pictogram: 'pictogramme',
   image: 'image',
   shape: 'forme',
+  qr: 'QR code',
 };
 const formats: Record<FormatId, string> = {
   'a4-portrait': 'A4 portrait',
@@ -106,6 +114,9 @@ export const texts = {
     conflictText: 'Cette infographie a été modifiée ailleurs : vos dernières modifications ne partent plus.',
     deletedText: 'Cette infographie a été supprimée ailleurs : vos dernières modifications ne partent plus.',
     deletedEmpty: 'Cette infographie a été supprimée ailleurs. Voici ce que cet appareil a gardé.',
+    // What was done here had been undone.
+    conflictEmpty:
+      'Cette infographie a été modifiée ailleurs depuis votre dernière visite. Voici ce que cet appareil a gardé.',
     rejectedText: 'Le service refuse vos dernières modifications.',
     rejectedEmpty:
       'Le service n’ouvre plus cette infographie, peut-être supprimée. Voici ce que cet appareil a gardé.',
@@ -131,6 +142,8 @@ export const texts = {
     failures: {
       gone: 'Cette infographie n’existe pas, ou plus.',
       recent: 'Cette infographie demande une version plus récente de MapStudio. Rechargez la page.',
+      unreadable:
+        'MapStudio ne sait plus lire cette infographie. Elle est conservée : signalez-la à la personne qui gère MapStudio.',
       other: (cause: string) => `L’infographie n’a pas pu être ouverte : ${cause}.`,
     },
     chooseTitle: 'Quelle version garder ?',
@@ -254,6 +267,8 @@ export const texts = {
     addSources: 'Ajouter les sources',
     retry: 'Réessayer',
     notLoaded: 'Les réglages n’ont pas pu être chargés.',
+    notInserted:
+      'Le bloc n’a pas pu être inséré : l’infographie est trop lourde. Supprimez un bloc ou raccourcissez un texte, puis réessayez.',
     updating: (alt: string) => `Mise à jour en cours. Dernière valeur : ${alt}`,
     by: (name: string, group: string) => `${name} par ${group}`,
     units: { year: 'année', quarter: 'trimestre', month: 'mois' },
@@ -285,7 +300,24 @@ export const texts = {
       area: 'Aires',
       donut: 'Anneau',
       histogram: 'Histogramme',
-    },
+      lollipop: 'Sucettes',
+      dumbbell: 'Haltères',
+      ranking: 'Classement',
+      'reference-bar': 'Barres avec référence',
+      bullet: 'Barres avec objectif',
+      'stacked-area': 'Aires empilées',
+      slope: 'Pentes',
+      timeline: 'Frise',
+      waffle: 'Gaufre',
+      pictograms: 'Pictogrammes',
+      'box-plot': 'Boîtes à moustaches',
+      pyramid: 'Pyramide',
+      scatter: 'Nuage de points',
+      bubble: 'Bulles',
+      heatmap: 'Carte de chaleur',
+      'schematic-map': 'Carte schématique',
+      'locator-map': 'Carte de situation',
+    } satisfies Record<ChartKind, string>,
     compare: {
       none: 'Aucune',
       'previous-period': 'Période précédente',
@@ -308,7 +340,8 @@ export const texts = {
       'not-additive': 'ces valeurs ne s’additionnent pas',
       'negative-values': 'une valeur est négative',
       'not-ordered': 'ces groupes ne se suivent pas dans un ordre',
-    },
+      ...PROBLEMS,
+    } satisfies Record<ChartProblem, string>,
     impossible: (reason: string, kinds: string) => `Impossible, ${reason} : ${kinds}.`,
     errors: {
       number: (min: number, max: number) => `Un nombre entier de ${min} à ${max}.`,
@@ -319,6 +352,8 @@ export const texts = {
     },
   },
   export: {
+    open: 'Exporter…',
+    notLoaded: 'La fenêtre d’export n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.',
     title: 'Exporter la page',
     output: 'Fichier',
     outputs: {
@@ -336,7 +371,18 @@ export const texts = {
     cancelled: 'Export annulé.',
     refused: 'Export non lancé : corrigez d’abord ce qui est signalé.',
     unsaved:
-      'Vos dernières modifications ne sont pas encore enregistrées. Le fichier les contiendra, avec le numéro de la dernière révision enregistrée.',
+      'Vos dernières modifications ne sont pas encore enregistrées par MapStudio. Elles le seront avant l’export.',
+    saving: 'Enregistrement de vos dernières modifications, puis export…',
+    notOpen:
+      'Export non lancé : l’infographie n’est pas ouverte. Suivez ce que dit le haut de la page, puis exportez de nouveau.',
+    notYetOpen:
+      'Export non lancé : l’infographie n’est pas encore ouverte. MapStudio essaie de l’ouvrir : exportez dès qu’elle le sera.',
+    lost: 'La fenêtre d’export s’est fermée, car l’infographie vient d’être rouverte. Si le fichier n’est pas arrivé, exportez de nouveau.',
+    notSaved: (reason: string) =>
+      `Export non lancé : vos dernières modifications ne sont pas enregistrées. ${reason}`,
+    gone: 'Cette infographie a été supprimée ailleurs. Choisissez « Garder ma version » en haut de la page, puis exportez la copie.',
+    choose: 'Choisissez d’abord la version à garder, en haut de la page, puis exportez de nouveau.',
+    retry: (cause: string) => `${sentence(cause)}. Attendez un instant, puis exportez de nouveau.`,
     blocking: 'À corriger avant l’export',
     warnings: 'À savoir',
     select: 'Sélectionner',
@@ -353,6 +399,7 @@ export const texts = {
       error: (problem: string, advice = 'Réessayez la lecture, ou retirez le bloc.') =>
         `${problem} ${advice}`,
       unknownIndicator: 'Choisissez-en un autre, ou retirez le bloc.',
+      typedTable: 'Retirez le bloc pour l’instant.',
       token: 'Reconnectez-vous, puis exportez de nouveau.',
       missingSource: (source: string) =>
         `${source ? `la source « ${source} » n’est pas citée` : 'aucune source n’est citée'} sur la page. Ajoutez les sources.`,
@@ -387,6 +434,7 @@ export const texts = {
       'map-refused':
         'Les cartes de la page sont trop lourdes pour le fichier. Simplifiez-les ou retirez-en une, puis réessayez.',
       'too-recent': 'Cette infographie demande une version plus récente. Rechargez l’application.',
+      unreadable: 'MapStudio ne sait plus lire cette infographie. Signalez-la à la personne qui le gère.',
     },
   },
   callback: { title: 'Connexion en cours' },
@@ -412,6 +460,7 @@ export const texts = {
   },
   data: {
     unknownIndicator: 'Cet indicateur n’est plus disponible.',
+    typedTable: 'Ce tableau ne peut pas encore être affiché.',
     errors: {
       aborted: 'La lecture des données a été interrompue.',
       unreachable: 'Le serveur de données ne répond pas.',

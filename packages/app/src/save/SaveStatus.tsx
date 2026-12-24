@@ -110,6 +110,7 @@ function ChoiceDialog({
 function failureOf(code: FailureCode | null): { text: string; kind: 'retry' | 'reload' | 'home' } {
   if (code === 'not-found') return { text: say.failures.gone, kind: 'home' };
   if (code === 'too-recent') return { text: say.failures.recent, kind: 'reload' };
+  if (code === 'unreadable') return { text: say.failures.unreadable, kind: 'home' };
   return { text: say.failures.other(causeOf(code)), kind: 'retry' };
 }
 
@@ -121,10 +122,15 @@ export function SaveStatus({
   saving,
   view,
   onCopied,
+  message = '',
+  onMessageClosed,
 }: {
   saving: Saving | null;
   view: SaveView | null;
   onCopied: (id: string) => void;
+  /** Of the page that was replaced, until the person closes it. */
+  message?: string;
+  onMessageClosed?: () => void;
 }): ReactNode {
   const line = useRef<HTMLParagraphElement>(null);
   const now = useNow();
@@ -184,7 +190,7 @@ export function SaveStatus({
     if (choice === 'version') {
       const gone = isGone(view);
       const text = gone ? say.deletedText : status === 'conflict' ? say.conflictText : say.rejectedText;
-      const empty = gone ? say.deletedEmpty : say.rejectedEmpty;
+      const empty = gone ? say.deletedEmpty : status === 'conflict' ? say.conflictEmpty : say.rejectedEmpty;
       const kept = isAtRisk(state) ? say.notKept : say.kept;
       alerts.push(
         <Banner
@@ -226,6 +232,8 @@ export function SaveStatus({
       notice = say.recovered(content.recovered);
   }
 
+  if (message) notice = [notice, message].filter(Boolean).join(' ');
+
   // Otherwise the dialog would open on its own at the next conflict.
   if (isChoosing && !choice) setIsChoosing(false);
 
@@ -246,6 +254,7 @@ export function SaveStatus({
             notice &&
             button(say.close, () => {
               setCopied('');
+              onMessageClosed?.();
               setClosed(view?.content?.key ?? 0);
             })
           }
