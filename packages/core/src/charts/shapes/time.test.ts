@@ -194,6 +194,24 @@ test('draws the chosen pictogram, coloured by its group', () => {
   expect(svgNodeSchema.safeParse(drawing).success).toBe(true);
 });
 
+test('the exact share comes from the values, not from parts rounded to make a hundred', () => {
+  const share = (...values: number[]) => resultOf({ points: groups(...values), total: null });
+  const first = { highlight: 'G0' };
+  expect(textsOf(draw('pictograms', share(10, 10, 10), 90, 40, first))).toContain('33,3\u202f% · Zone 0');
+  expect(describe('pictograms', share(10, 10, 10), first)).toContain('1 sur 3, exactement 33,3\u202f%.');
+  expect(problems('pictograms', share(40, 99_960), first)).toEqual(['share-too-small']);
+  expect(problems('pictograms', share(99_960, 40), first)).toEqual(['share-too-large']);
+});
+test('about one out of ten is not said of a share that is far from it', () => {
+  for (const value of [5, 7, 7.4])
+    expect(problems('pictograms', rate(value)), `${value}`).toEqual(['share-too-small']);
+  expect(said(draw('pictograms', rate(7.5), 90, 40))).toContain('environ 1 sur 10');
+});
+test('a share is not told when another group has no value', () => {
+  const result = resultOf({ points: groups(50, null), total: 50 });
+  expect(problems('pictograms', result, { highlight: 'G0' })).toEqual(['not-a-share']);
+});
+
 // --- Waffle
 const cellsOf = (node: SvgNode) =>
   nodesOf(node, 'path')
@@ -243,6 +261,23 @@ test('masked parts of a waffle are one hatched part, without a figure', () => {
   expect(said(drawing)).toContain('Donnée protégée');
   expect(said(drawing)).not.toContain('30');
   expect(describe('waffle', result)).not.toContain('30');
+});
+test('the chosen part of a waffle is the right one after masked parts', () => {
+  const others = { key: '__others__', label: 'Autres', value: 10 };
+  const points = [masked('A'), masked('B'), ...groups(50, 20), others];
+  const drawing = draw('waffle', resultOf({ points, total: 100 }), 90, 60, { highlight: '__others__' });
+  const [lit] = fills(drawing, 'path', DEFAULT_THEME.colors.accent);
+  expect(lit?.attributes.d?.match(/M/g)).toHaveLength(10);
+});
+test('a waffle with a part that is not available says of what it is the whole', () => {
+  const [whole, partial] = [resultOf({ points: groups(50, 20) }), resultOf({ points: groups(50, 20, null) })];
+  for (const [width, height] of FRAMES) {
+    const drawing = draw('waffle', partial, width, height);
+    expect(said(drawing)).toContain('Parts des valeurs connues');
+    expect(faults(drawing, width, height)).toEqual([]);
+  }
+  expect(describe('waffle', partial)).toContain('Parts des valeurs connues.');
+  expect(said(draw('waffle', whole)) + describe('waffle', whole)).not.toContain('connues');
 });
 test.each<[string, DataResult, string[]]>([
   ['six parts', resultOf({ points: groups(1, 2, 3, 4, 5, 6) }), ['too-many-slices']],
@@ -309,6 +344,17 @@ test('a period without all its values cuts the areas, and one alone is still see
   );
   const xs = pathPoints(alone[0]?.attributes.d ?? '').map(([x]) => x);
   expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(0.5);
+});
+test('areas that stop before a last period that is not over are not provisional', () => {
+  const rows = [
+    [5, 6, null],
+    [1, 2, 3],
+  ];
+  const drawing = draw('stacked-area', crossed(rows, { provisional: true }));
+  expect(nodesOf(drawing, 'path').filter(({ attributes: a }) => a['stroke-dasharray'])).toEqual([]);
+  expect(nodesOf(drawing, 'circle')).toEqual([]);
+  expect(said(drawing)).not.toContain('provisoire');
+  expect(describe('stacked-area', crossed(rows, { provisional: true }))).not.toContain('provisoire');
 });
 test.each<[string, DataResult, string[]]>([
   ['no series', byMonth([1, 2]), ['needs-series']],
@@ -404,6 +450,53 @@ test('a masked side is said, and leaves nothing to measure', () => {
   expect(nodesOf(drawing, 'circle')).toHaveLength(5);
   expect(describe('slope', result)).toContain('Zone 1 : donnée protégée, puis 40.');
 });
+test('the place of a protected group among the others changes nothing in the drawing', () => {
+  for (const size of [4, 7]) {
+    const { points, ...rest } = compared(
+      Array.from({ length: size }, (_, i): [Cell, Cell] => [40 - 4 * i, i === 1 ? 'masked' : 50 - 5 * i]),
+    );
+    const [hidden, others] = [points[1] as DataPoint, points.filter((_, i) => i !== 1)];
+    const at = (place: number): DataResult => ({ ...rest, points: others.toSpliced(place, 0, hidden) });
+    for (let place = 0; place < size; place++) {
+      expect(draw('slope', at(place)), `${place}`).toEqual(draw('slope', at(size - 1)));
+      expect(describe('slope', at(place))).toBe(describe('slope', at(size - 1)));
+    }
+    if (size === 4)
+      expect(new Set(fills(draw('slope', at(0)), 'circle', DEFAULT_THEME.series[2] as string)).size).toBe(2);
+  }
+});
+test('protected groups of a slope are named by key, not by size', () => {
+  const result = compared([
+    [45, 51],
+    ['masked', 40],
+    [30, 'masked'],
+  ]);
+  const reversed = { ...result, points: result.points.toReversed() };
+  expect(said(draw('slope', reversed))).toContain('Donnée protégée : Zone 1, Zone 2');
+  expect(describe('slope', reversed)).toMatch(/Zone 0 : .*Zone 1 : .*Zone 2 : /);
+});
+test('a slope says when its axis does not start at zero', () => {
+  const from = (low: number) =>
+    said(
+      draw(
+        'slope',
+        compared([
+          [low, 51],
+          [47, 40],
+        ]),
+      ),
+    );
+  expect(from(20)).toContain('Axe ne partant pas de zéro');
+  expect(from(0)).not.toContain('Axe ne partant pas de zéro');
+});
+test('a slope counts the groups it does not name', () => {
+  const close = compared(Array.from({ length: 12 }, (_, i): [number, number] => [10 * i, 50]));
+  const drawing = draw('slope', close);
+  expect(faults(drawing, 90, 60)).toEqual([]);
+  const named = textsOf(drawing).filter((text) => text.includes('Zone')).length;
+  expect(textsOf(drawing)).toContain(`${12 - named} groupes non nommés`);
+  expect(said(draw('slope', compared([[45, 51]])))).not.toContain('non nommé');
+});
 test('names that touch are moved the least, and those too far away are left out, except the chosen one', () => {
   const close = compared(Array.from({ length: 12 }, (_, i): [number, number] => [10 * i, 50]));
   const drawing = draw('slope', close, 90, 60, { highlight: 'G11' });
@@ -475,6 +568,40 @@ test('an event on a masked or missing month tells nothing of its value', () => {
   expect(said(draw('timeline', at(null, false), 90, 60, { annotations: EVENTS }))).toContain(
     'Non disponible',
   );
+});
+test('a curve is cut at a period that is missing or masked', () => {
+  for (const hidden of [{}, { masked: true as const }]) {
+    const result = byMonth(YEAR);
+    const points = result.points.map((point, i) => (i === 5 ? { ...point, value: null, ...hidden } : point));
+    const drawing = draw('timeline', { ...result, points }, 90, 60, { annotations: EVENTS });
+    const curves = nodesOf(drawing, 'path').filter(
+      ({ attributes: a }) => a.stroke === DEFAULT_THEME.series[0],
+    );
+    expect(curves).toHaveLength(1);
+    expect(curves[0]?.attributes.d?.match(/M/g)).toHaveLength(2);
+  }
+});
+test('the stem of an event ends on its own period, even at the right edge', () => {
+  const months = byMonth(Array.from({ length: 36 }, (_, i) => 10 + i));
+  const annotations = [event('2022-11', 'Avant'), event('2022-12', 'Fin')];
+  const drawing = draw('timeline', months, 60, 40, { annotations });
+  expect(faults(drawing, 60, 40)).toEqual([]);
+  const paths = nodesOf(drawing, 'path').map(({ attributes: a }) => a);
+  const curve = pathPoints(paths.find(({ stroke }) => stroke === DEFAULT_THEME.series[0])?.d ?? '');
+  const stems = paths.find(({ d, stroke }) => stroke === DEFAULT_THEME.colors.muted && d)?.d ?? '';
+  const ends = stems
+    .split('M')
+    .slice(1)
+    .map((stem) => pathPoints(`M${stem}`).at(-1));
+  // The reader gives each point of a line twice.
+  expect(ends).toEqual([curve.at(-3), curve.at(-1)]);
+});
+test('an event of another grain has no period, which is not the same as being outside', () => {
+  const annotations = [...EVENTS, event('2020-Q2', 'Trimestre'), event('2020', 'Année')];
+  const alt = describe('timeline', byMonth(YEAR), { annotations });
+  expect(alt).toContain('Sans période correspondante, non affiché : 2e trim. 2020, Trimestre.');
+  expect(alt).toContain('Sans période correspondante, non affiché : 2020, Année.');
+  expect(alt).not.toContain('Hors de la période');
 });
 test.each<[string, DataResult, More, string[]]>([
   ['no event', byMonth(YEAR), {}, ['not-enough-points']],
