@@ -9,7 +9,7 @@ import {
 } from '../schema/index.ts';
 import { neutralSpec } from './neutral.ts';
 import { categoryColors, classColors, colorsOf, DISTINCT, difference, mix } from './palette.ts';
-import { heatColors, orderedPalette, outlineColor, plain } from './resolve.ts';
+import { heatColors, orderedPalette, outlineColor, plain, themeFor } from './resolve.ts';
 
 export type StyleFinding = {
   kind:
@@ -49,8 +49,8 @@ function find(spec: StyleSpec, layer: LayerFacts, context: StyleContext): StyleF
     ['raw-count', isRawCount(spec, layer, context)],
     ['too-many-classes', spec.type === 'classes' && spec.classes > MAX_CLASSES],
     ['too-many-categories', spec.type === 'categories' && (context.categories ?? 0) >= MAX_CATEGORIES],
-    ['weak-outline', hasWeakOutline(spec, layer, context.theme)],
-    ['weak-steps', hasWeakSteps(spec, context)],
+    ['weak-outline', hasWeakOutline(spec, layer, themeFor(spec, layer.geometry, context.theme))],
+    ['weak-steps', hasWeakSteps(spec, layer, context)],
     ['colour-not-allowed', !context.freeColors && hasOtherColors(spec, context.theme)],
   ];
   return found.filter(([, is]) => is).map(([kind]) => kind);
@@ -113,7 +113,7 @@ function fixesOf(
       const fewer = [6, 5, 4, 3, 2]
         .filter((classes) => spec.type === 'classes' && classes < spec.classes)
         .map((classes) => ({ ...computed, classes }))
-        .find((candidate) => !hasWeakSteps(candidate, context));
+        .find((candidate) => !hasWeakSteps(candidate, layer, context));
       return [...(fewer ? [{ label: 'reduce', spec: fewer } as const] : []), charter];
     }
     case 'colour-not-allowed':
@@ -196,7 +196,8 @@ function colorsIn(
 // As they are seen: through the opacity, on the page.
 const shown = (color: string, { opacity }: StyleSpec, { colors }: PageTheme) =>
   mix(colors.background, color, opacity);
-function hasWeakSteps(spec: StyleSpec, { theme, categories }: StyleContext): boolean {
+function hasWeakSteps(spec: StyleSpec, layer: LayerFacts, { categories, ...context }: StyleContext): boolean {
+  const theme = themeFor(spec, layer.geometry, context.theme);
   const colors = colorsIn(spec, theme, categories).map((color) => shown(color, spec, theme));
   return colors.some((color, i) => colors.slice(0, i).some((other) => difference(color, other) < DISTINCT));
 }

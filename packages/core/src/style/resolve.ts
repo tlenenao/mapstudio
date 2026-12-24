@@ -10,7 +10,16 @@ import {
   type StyleSpec,
   type VisualVariable,
 } from '../schema/index.ts';
-import { categoryColors, classColors, colorsOf, hexOf, mix, neutralOf, rgbOf } from './palette.ts';
+import {
+  categoryColors,
+  classColors,
+  colorsOf,
+  hexOf,
+  mix,
+  neutralOf,
+  rgbOf,
+  themeOfLines,
+} from './palette.ts';
 import { roundLimits } from './round.ts';
 
 export type StatisticsRequest = Pick<
@@ -53,6 +62,16 @@ export const needsOf = (spec: StyleSpec): StatisticsRequest => ({
 /** What is ordered never takes the colours of categories. */
 export const orderedPalette = (palette: Palette): Palette =>
   palette.kind === 'series' ? { kind: 'sequential', reversed: false } : palette;
+
+/** The theme that gives the colours of this style. An ordered scale on lines leaves its pale end. */
+export const themeFor = (
+  { type }: StyleSpec,
+  geometry: LayerFacts['geometry'],
+  theme: PageTheme,
+): PageTheme =>
+  geometry === 'line' && (type === 'classes' || type === 'gradient' || type === 'color-size')
+    ? themeOfLines(theme)
+    : theme;
 
 const MISSING = 'Non disponible';
 const OTHERS = 'Autres';
@@ -339,7 +358,7 @@ export function resolve(
   const { geometry } = layer;
   const only = { 'dot-density': 'polygon', heatmap: 'point' }[type as string] ?? geometry;
   if (!geometry || geometry !== only) throw new StyleRefusal('geometry');
-  const pen: Pen = { spec, theme, geometry };
+  const pen: Pen = { spec, theme: themeFor(spec, geometry, theme), geometry };
   if (type === 'single') return { type: 'simple', symbol: symbolOf(pen, plain(spec.palette, theme)) };
   if (!field && type !== 'heatmap') throw new StyleRefusal('field');
   if (field && type === 'categories') return drawCategories(pen, field, statistics);

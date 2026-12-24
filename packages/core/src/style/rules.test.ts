@@ -117,12 +117,16 @@ test('people are not divided by people', () => {
   ]);
 });
 
-test('a line that is pale on the page is found: its width can say the value', () => {
-  const [finding, ...others] = diagnose(RATE, LINES, CONTEXT);
+test('a line of a pale colour by hand is found: its width can say the value', () => {
+  const context = { ...CONTEXT, freeColors: true };
+  const [finding, ...others] = diagnose(
+    { ...RATE, ...custom('#dddddd', '#555555', '#000000') },
+    LINES,
+    context,
+  );
   expect(others).toEqual([]);
   expect(finding?.kind).toBe('weak-outline');
-  expect(finding?.fixes.map(({ label }) => label)).toEqual(['use-sizes']);
-  const context = { ...CONTEXT, freeColors: true };
+  expect(finding?.fixes.map(({ label }) => label)).toEqual(['use-sizes', 'charter']);
   const dark = custom('#767676', '#000000');
   expect(kindsOf({ ...RATE, classes: 3, ...dark }, LINES, context)).toEqual([]);
   // The opacity counts.
@@ -226,11 +230,13 @@ test('a neutral style of a ratio has nothing to say, whatever the theme and the 
             const second = type === 'color-size' ? 'cost' : null;
             const spec = { ...neutralSpec(type), field, second, palette, classes };
             const theme = themeOf(`${id}@1`, SKINS) as PageTheme;
-            const kinds = kindsOf(spec, layer, { ...CONTEXT, theme });
-            // The light end of a palette is pale for a line.
-            const pale = layer === LINES && ['classes', 'gradient', 'color-size'].includes(type);
-            if (pale && palette.kind === 'sequential') expect(kinds).toEqual(['weak-outline']);
-            else expect(kinds.filter((kind) => !pale || kind !== 'weak-outline')).toEqual([]);
+            const findings = diagnose(spec, layer, { ...CONTEXT, theme });
+            if (layer !== LINES || type !== 'classes' || classes < 6) expect(findings).toEqual([]);
+            // The part of a palette that is seen on the page is short: seven steps may be too close.
+            for (const { kind, fixes } of findings) {
+              expect(kind).toBe('weak-steps');
+              expect(fixes[0]?.label).toBe('reduce');
+            }
           }
 });
 
