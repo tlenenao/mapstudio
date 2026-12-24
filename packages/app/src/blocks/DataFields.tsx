@@ -9,6 +9,7 @@ import {
 } from '@mapstudio/core';
 import { Button, Select, TextField } from '@mapstudio/ui';
 import { type ReactNode, useState } from 'react';
+import { todayIn } from '../data/useBlockData.ts';
 import { altOf, type BlockData } from '../page/content.ts';
 import { texts } from '../texts.ts';
 import { changeIndicator, type DataBlock, refOf } from './data-blocks.ts';
@@ -114,9 +115,9 @@ const choiceOf = (period: Period | undefined): PeriodChoice => {
   if (period.kind === 'last-complete') return period.unit;
   return period.kind === 'year' ? 'one-year' : period.kind;
 };
-function periodOf(choice: Exclude<PeriodChoice, 'page'>): Period {
+function periodOf(choice: Exclude<PeriodChoice, 'page'>, timeZone: string): Period {
   // The last whole year: these are only first values, to change in the next field.
-  const year = new Date().getFullYear() - 1;
+  const year = todayIn(timeZone).year - 1;
   switch (choice) {
     case 'one-year':
       return { kind: 'year', year };
@@ -131,7 +132,7 @@ function periodOf(choice: Exclude<PeriodChoice, 'page'>): Period {
 const optionsOf = <T extends string>(labels: Record<T, string>) =>
   (Object.entries(labels) as [T, string][]).map(([value, label]) => ({ value, label }));
 
-function PeriodFields({ data, edit }: { data: DataRequest; edit: Edit }) {
+function PeriodFields({ data, timeZone, edit }: { data: DataRequest; timeZone: string; edit: Edit }) {
   const { period } = data;
   return (
     <>
@@ -142,7 +143,7 @@ function PeriodFields({ data, edit }: { data: DataRequest; edit: Edit }) {
         onChange={(choice) =>
           edit(({ data }) => {
             if (choice === 'page') delete data.period;
-            else data.period = periodOf(choice);
+            else data.period = periodOf(choice, timeZone);
           })
         }
       />
@@ -205,18 +206,22 @@ function GroupFields({
   indicator: Indicator;
   edit: Edit;
 }) {
-  const options = [
+  const known = [
     { value: 'none', label: fields.noGroup },
     ...indicator.dimensions.map(({ id, name }) => ({ value: `dimension ${id}`, label: name })),
     ...(indicator.date
       ? optionsOf(units).map(({ value, label }) => ({ value: `time ${value}`, label }))
       : []),
   ];
+  const now = keyOf(groupBy);
+  const options = known.some(({ value }) => value === now)
+    ? known
+    : [{ value: now, label: fields.goneGroup, isDisabled: true }, ...known];
   return (
     <>
       <Select
         label={fields.groupBy}
-        value={keyOf(groupBy)}
+        value={now}
         options={options}
         onChange={(key) =>
           edit(({ data }) => {
@@ -245,11 +250,13 @@ function GroupFields({
 export function DataFields({
   data,
   indicators,
+  timeZone,
   edit,
   grouped,
 }: {
   data: DataRequest;
   indicators: readonly Indicator[];
+  timeZone: string;
   edit: Edit;
   // False for a key figure, which only shows a total.
   grouped: boolean;
@@ -272,7 +279,7 @@ export function DataFields({
       {indicator && grouped && <GroupFields data={data} indicator={indicator} edit={edit} />}
       {indicator?.date && (
         <>
-          <PeriodFields data={data} edit={edit} />
+          <PeriodFields data={data} timeZone={timeZone} edit={edit} />
           <Select
             label={fields.compare}
             value={data.compare}
@@ -308,16 +315,20 @@ export function WordFields({
     if (block.type === 'kpi') block.label = words.name;
     else block.title = words.name;
   };
+  // Fields made again: what was refused in them is not in the block, which cannot clear it.
+  const [restored, setRestored] = useState(0);
   const automatic = data?.status === 'ready' ? altOf({ ...block, alt: null }, data) : null;
   return (
     <>
       <Checked
+        key={`name-${restored}`}
         label={block.type === 'kpi' ? fields.label : fields.title}
         value={name ?? ''}
         check={words(200)}
         onChange={(text) => edit(write({ name: text.trim() ? text : null }), 'name')}
       />
       <Checked
+        key={`alt-${restored}`}
         label={fields.alt}
         value={block.alt ?? ''}
         check={words(1000)}
@@ -325,12 +336,13 @@ export function WordFields({
         description={automatic ? fields.automatic(automatic) : ''}
       />
       <Button
-        onPress={() =>
+        onPress={() => {
           edit((block) => {
             write({ name: null, alt: null })(block);
             block.mode = 'auto';
-          })
-        }
+          });
+          setRestored(restored + 1);
+        }}
       >
         {fields.restore}
       </Button>

@@ -7,16 +7,18 @@ export function KpiPanel({
   block,
   data,
   indicators,
+  timeZone,
   edit,
 }: {
   block: BlockOf<'kpi'>;
   data: BlockData | null;
   indicators: readonly Indicator[];
+  timeZone: string;
   edit: Edit;
 }): ReactNode {
   return (
     <>
-      <DataFields data={block.data} indicators={indicators} edit={edit} grouped={false} />
+      <DataFields data={block.data} indicators={indicators} timeZone={timeZone} edit={edit} grouped={false} />
       <WordFields block={block} data={data} edit={edit} />
     </>
   );

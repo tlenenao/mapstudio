@@ -34,11 +34,13 @@ export function ChartPanel({
   block,
   data,
   indicators,
+  timeZone,
   edit,
 }: {
   block: BlockOf<'chart'>;
   data: BlockData | null;
   indicators: readonly Indicator[];
+  timeZone: string;
   edit: Edit;
 }): ReactNode {
   const refused = refusedBy(data);
@@ -48,7 +50,7 @@ export function ChartPanel({
   );
   return (
     <>
-      <DataFields data={block.data} indicators={indicators} edit={edit} grouped />
+      <DataFields data={block.data} indicators={indicators} timeZone={timeZone} edit={edit} grouped />
       <Select
         label={fields.kind}
         value={block.kind}

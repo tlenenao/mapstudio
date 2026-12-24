@@ -49,6 +49,12 @@ export function addSources(draft: Definition, id: string): void {
   });
 }
 
+/** Placed or not: without room on the page, a second one would change nothing. */
+export const hasAutoSources = (definition: Definition): boolean =>
+  pageOf(definition).blocks.some(
+    (block) => block.type === 'text' && block.role === 'sources' && block.mode === 'auto',
+  );
+
 /** With the sources, when it is the first one: the author may have removed them since. */
 export function insertData(draft: Definition, block: DataBlock, sourcesId: string): void {
   const alone = !pageOf(draft).blocks.some(

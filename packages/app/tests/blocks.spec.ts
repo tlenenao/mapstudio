@@ -256,6 +256,8 @@ test.describe('the settings', () => {
     const [repairs] = portal.indicators;
     if (!repairs) throw new Error('no indicator');
     portal.indicators = [{ ...repairs, id: 'stock', name: 'Stock', date: null }, repairs];
+    // The values do not matter here.
+    portal.before = ({ pathname }) => (pathname.endsWith('/query') ? new Promise(() => {}) : undefined);
     await open(page);
     await button(page, 'Chiffre clé').click();
     await choose(page, 'Indicateur', 'Réparations');
@@ -310,6 +312,8 @@ test.describe('the session', () => {
       [640, 360],
     ] as const) {
       await page.setViewportSize({ width, height });
+      // Shift+Tab below ends on another block.
+      await page.getByRole('button', { name: 'Bloc chiffre clé' }).focus();
       await button(page, 'Rétablir le texte automatique').focus();
       let fields = 0;
       for (; await settings(page).evaluate((e) => e.contains(document.activeElement)); fields++) {

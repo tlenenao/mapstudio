@@ -21,8 +21,10 @@ export function App() {
             {(session) => (
               <Switch>
                 <Route path="/">
+                  <header>
+                    <Button onPress={() => void session.auth.signOut()}>{texts.session.signOut}</Button>
+                  </header>
                   <Library />
-                  <Button onPress={() => void session.auth.signOut()}>{texts.session.signOut}</Button>
                 </Route>
                 <Route path="/e/:id">
                   <Editor session={session} />

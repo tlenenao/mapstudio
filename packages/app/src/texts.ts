@@ -122,6 +122,7 @@ export const texts = {
       gone: 'Indicateur supprimé',
       kind: 'Forme',
       groupBy: 'Regroupement',
+      goneGroup: 'Dimension supprimée',
       noGroup: 'Aucun, le total seul',
       limit: 'Nombre de groupes, « Autres » compris',
       compare: 'Comparaison',

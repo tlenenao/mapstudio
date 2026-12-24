@@ -10,7 +10,7 @@ import { texts } from '../texts.ts';
 import type { BlockPanelProps } from './BlockPanel.tsx';
 import styles from './blocks.module.css';
 import type { Edit } from './DataFields.tsx';
-import { addSources, type DataBlock, dataBlock, insertData } from './data-blocks.ts';
+import { addSources, type DataBlock, dataBlock, hasAutoSources, insertData } from './data-blocks.ts';
 import { InsertMenu } from './InsertMenu.tsx';
 
 /** A figure on the page without its source. One that is not there yet has nothing to cite. */
@@ -33,7 +33,7 @@ function Panel({ retry, ...shown }: BlockPanelProps & { retry: () => void }) {
 /** Beside the page, never over it: what to insert, the settings of the selected block, and what is wrong. */
 export function SidePanel({
   store,
-  settings: { indicators },
+  settings: { indicators, timeZone },
   results,
   problems,
   onRetry,
@@ -41,7 +41,7 @@ export function SidePanel({
   children,
 }: {
   store: EditorStore;
-  settings: Pick<AppSettings, 'indicators'>;
+  settings: Pick<AppSettings, 'indicators' | 'timeZone'>;
   results: ReadonlyMap<string, BlockData>;
   problems: readonly BlockProblem[];
   onRetry: () => void;
@@ -86,7 +86,9 @@ export function SidePanel({
       },
       field && `block-${selected}-${field}`,
     );
-  const has = (kind: BlockProblem['kind']) => problems.some((problem) => problem.kind === kind);
+  // A deleted indicator would fail the same way.
+  const mayWork = ({ kind, detail }: BlockProblem) =>
+    kind === 'error' && detail !== texts.data.unknownIndicator;
   // The button goes away once it has worked: the focus must not go with it.
   const solve = (action: () => void) => () => {
     side.current?.focus();
@@ -103,6 +105,7 @@ export function SidePanel({
           block={block}
           data={results.get(block.id) ?? null}
           indicators={indicators}
+          timeZone={timeZone}
           edit={edit}
           retry={() => {
             heading.current?.focus();
@@ -123,8 +126,8 @@ export function SidePanel({
         </>
       )}
       {children}
-      {has('error') && <Button onPress={solve(onRetry)}>{texts.blocks.retry}</Button>}
-      {problems.some(isUncited) && !readOnly && (
+      {problems.some(mayWork) && <Button onPress={solve(onRetry)}>{texts.blocks.retry}</Button>}
+      {problems.some(isUncited) && !hasAutoSources(definition) && !readOnly && (
         <Button
           onPress={solve(() => change(actions.sources, (draft) => addSources(draft, crypto.randomUUID())))}
         >

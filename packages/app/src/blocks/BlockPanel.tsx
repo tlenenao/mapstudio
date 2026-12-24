@@ -10,6 +10,7 @@ export type BlockPanelProps = {
   block: DataBlock;
   data: BlockData | null;
   indicators: readonly Indicator[];
+  timeZone: string;
   edit: Edit;
 };
 export function BlockPanel({ block, ...shared }: BlockPanelProps): ReactNode {
