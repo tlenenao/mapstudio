@@ -1,3 +1,6 @@
 packages:
   - packages/*
 saveExact: true
+# It reports the use of the Vaadin components to their maker, during development. Nothing here needs it.
+allowBuilds:
+  "@vaadin/vaadin-usage-statistics": false

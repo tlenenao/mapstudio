@@ -1,9 +1,24 @@
 // Publishes the images of the running, tested composition, only to packages confirmed private.
 // Never creates a package: it could be public for good. Run by the CI after a push to main. See deploy/README.md.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { LABEL, labelOf } from './map-resources.mjs';
 
-export async function publish({ services, registry, packagesApi, user, token, tag, fetch, docker }) {
+// The decision on the rights over the SDK of the maps. Until it is accepted, no image that holds the SDK goes out.
+export const ADR = new URL('../docs/adr/0074-map-sdk-redistribution.md', import.meta.url);
+export const isAccepted = (adr) => /^- \*\*Statut\*\* : acceptée/m.test(adr);
+
+export async function publish({
+  services,
+  registry,
+  packagesApi,
+  user,
+  token,
+  tag,
+  sdkAccepted,
+  fetch,
+  docker,
+}) {
   if (!/^[0-9a-f]{40}$/.test(tag)) throw new Error('the tag must be a full commit SHA');
   const names = services.map((service) => `mapstudio-${service}`);
 
@@ -43,14 +58,27 @@ export async function publish({ services, registry, packagesApi, user, token, ta
   const attempted = [];
   let failed = false;
   try {
+    // The images of the tested containers, not whatever a local tag points to.
+    const images = services.map((service) =>
+      docker(['inspect', '--format', '{{.Image}}', docker(['compose', 'ps', '--quiet', service])]),
+    );
+    // The label comes from the build itself. An image that does not say what it holds is refused as well.
+    const labels = images.map((image) => labelOf(image, (...args) => docker(args)));
+    if (!sdkAccepted && labels.some((label) => label !== 'absent')) {
+      return {
+        failed: true,
+        lines: [
+          'Nothing was published: the right to distribute the SDK of the maps is not established (ADR-74, proposed).',
+          'Build the images with MAP_RESOURCES=absent.',
+          ...names.map((name, i) => `- ${name}: ${LABEL}=${labels[i]}`),
+        ],
+      };
+    }
     // No logout: the token expires with the job.
     docker(['login', registry.split('/')[0], '--username', user, '--password-stdin'], token);
-    for (const [index, service] of services.entries()) {
-      const name = names[index];
+    for (const [index, name] of names.entries()) {
       const image = `${registry}/${name}:${tag}`;
-      // The image of the tested container, not whatever a local tag points to.
-      const container = docker(['compose', 'ps', '--quiet', service]);
-      docker(['tag', docker(['inspect', '--format', '{{.Image}}', container]), image]);
+      docker(['tag', images[index], image]);
       const state = await visibility(name);
       if (state !== 'private') {
         lines.push(`- ${name} was not pushed, no longer confirmed private: ${state}. See deploy/README.md.`);
@@ -87,6 +115,7 @@ if (import.meta.main) {
     user: setting('REGISTRY_USER'),
     token: setting('REGISTRY_TOKEN'),
     tag: setting('IMAGE_TAG'),
+    sdkAccepted: isAccepted(readFileSync(ADR, 'utf8')),
     fetch,
     docker: (args, input) =>
       execFileSync('docker', args, {

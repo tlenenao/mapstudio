@@ -1,5 +1,7 @@
 // Writes the inventory of everything third-party that is distributed, and refuses a licence that is not allowed.
 import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 // Licences that allow redistribution without conditions on the code of the project.
 const allowed = new Set([
@@ -15,11 +17,11 @@ const allowed = new Set([
   'Unlicense',
   'Zlib',
 ]);
-// Every part of "(A AND B)" must be allowed. Any other expression is refused.
+// Every part of "(A AND B)" or "(A OR B)" must be allowed. Any other expression is refused.
 const isAllowed = (license) =>
   license
     .replace(/^\((.*)\)$/, '$1')
-    .split(' AND ')
+    .split(/ AND | OR /)
     .every((part) => allowed.has(part));
 // What is distributed without being an npm dependency: { name, version, license }. The fonts are dependencies.
 const embedded = [
@@ -38,20 +40,53 @@ const embedded = [
 // A program of its own, unmodified, that the renderer starts as a separate process: its licence does not reach the
 // code of the project. Its text and the address of its source are beside it in the image (deploy/render.Dockerfile).
 const separate = [{ name: 'ghostscript', version: '10.08.1', license: 'AGPL-3.0-only' }];
+// The SDK of the maps, and what it brings under a licence of its maker: each package by its name and exact version,
+// for each one was read. Only in an image built with MAP_RESOURCES=included, never published as long as ADR-74 is
+// not accepted. Their notices follow the inventory.
+const mapSdk = {
+  '@amcharts/amcharts5 5.20.8': 'Free amCharts license (linkware)',
+  '@arcgis/core 5.2.13': 'Esri Master License Agreement',
+  '@arcgis/lumina 5.2.13': 'Esri Master License Agreement',
+  '@arcgis/toolkit 5.2.13': 'Esri Master License Agreement',
+  '@esri/calcite-components 5.2.2': 'Esri Master License Agreement',
+  '@esri/calcite-design-tokens 4.2.0': 'Esri Master License Agreement',
+  '@esri/calcite-ui-icons 4.6.0': 'Esri Master License Agreement',
+  'markerjs2 2.32.7': 'marker.js 2 Linkware License',
+};
 
 // Recursive: the root of the workspace has no production dependency.
 const answer = execFileSync('pnpm', ['licenses', 'list', '--recursive', '--prod', '--json'], {
   encoding: 'utf8',
 });
 const dependencies = Object.entries(JSON.parse(answer)).flatMap(([license, packages]) =>
-  packages.map(({ name, versions }) => ({ name, version: versions.join(', '), license })),
+  packages.map(({ name, versions, paths }) => {
+    const version = versions.join(', ');
+    // Two versions make another key: refused.
+    const known = Object.hasOwn(mapSdk, `${name} ${version}`) ? mapSdk[`${name} ${version}`] : null;
+    return { name, version, license: known ?? license, folder: known && paths[0] };
+  }),
 );
 if (dependencies.length === 0) throw new Error('pnpm lists no dependency: is everything installed?');
 
 const inventory = [...dependencies, ...embedded, ...separate].sort((a, b) => (a.name < b.name ? -1 : 1));
 for (const { name, version, license } of inventory) console.log(`${name} ${version} ${license}`);
-const refused = [...dependencies, ...embedded].filter(({ license }) => !isAllowed(license));
+const refused = [...dependencies, ...embedded].filter(
+  ({ license, folder }) => !folder && !isAllowed(license),
+);
 for (const { name, version, license } of refused) {
   console.error(`Licence not allowed: ${name} ${version} (${license})`);
 }
 if (refused.length > 0) process.exitCode = 1;
+
+for (const { name, version, folder } of dependencies.filter(({ folder }) => folder)) {
+  const notices = readdirSync(folder, { withFileTypes: true }).filter(
+    (entry) => entry.isFile() && /^(licen[cs]e|notice|third-party)/i.test(entry.name),
+  );
+  if (notices.length === 0) {
+    console.error(`${name} ${version} has no notice`);
+    process.exitCode = 1;
+  }
+  for (const { name: file } of notices) {
+    console.log(`\n===== ${name} ${version}, ${file}\n\n${readFileSync(join(folder, file), 'utf8').trim()}`);
+  }
+}

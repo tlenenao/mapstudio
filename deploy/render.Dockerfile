@@ -1,6 +1,7 @@
 FROM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS node
 
-# The three stages of server.Dockerfile, word for word: built once for both images.
+# The three stages of server.Dockerfile, word for word: built once for both images. The page to print needs no SDK:
+# the composition never gives MAP_RESOURCES here.
 FROM node AS pnpm
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -9,16 +10,23 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install --prefix /opt/pnpm --ignore-scripts "$(node -p 'require("./package.json").packageManager')"
 
 FROM pnpm AS app
+# `included` puts the SDK of the maps in the image. Never published as long as its rights are not settled: ADR-74.
+ARG MAP_RESOURCES=absent
 # What .dockerignore lets through.
 COPY packages packages
-RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --filter "@mapstudio/app..." \
+COPY scripts/sdk-assets.mjs scripts/
+# Without the package of the maps, the SDK is not even downloaded.
+RUN if [ "$MAP_RESOURCES" != included ]; then rm -r packages/map; fi \
+  && /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --filter "@mapstudio/app..." \
   && /opt/pnpm/node_modules/.bin/pnpm --filter @mapstudio/app exec vite build
 
 FROM pnpm AS licenses
+ARG MAP_RESOURCES=absent
 COPY packages packages
 COPY scripts/licenses.mjs scripts/
 # What the project adds: npm packages, fonts, data and Ghostscript. The base images keep their own notices.
-RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod \
+RUN if [ "$MAP_RESOURCES" != included ]; then rm -r packages/map; fi \
+  && /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod \
   && PATH="/opt/pnpm/node_modules/.bin:$PATH" node scripts/licenses.mjs > /licenses.txt
 
 FROM pnpm AS dependencies
@@ -50,6 +58,9 @@ Source code: https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/down
 EOF
 
 FROM mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+ARG MAP_RESOURCES=absent
+# Read by scripts/publish-images.mjs.
+LABEL mapstudio.map-resources=$MAP_RESOURCES
 # Same Node as the service, over the one of the base image.
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 # Ghostscript embeds its resources, CMaps and ICC profiles. From the base image it needs libXt, libX11, libcups,
