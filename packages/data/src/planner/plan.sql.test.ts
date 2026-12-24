@@ -4,7 +4,7 @@
  * removed. This checks the conditions and the grouping, not how an ArcGIS server reads them.
  */
 import { DatabaseSync } from 'node:sqlite';
-import { bucketsOf, type DataRequest, type DayRange, type Indicator } from '@mapstudio/core';
+import { bucketsOf, type DataRequest, type DayRange, type Indicator, neutralRequest } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { FAILURE_RATE, PARTS, REPAIRS, WAIT_P90, WAIT_TIME } from '../testing/indicators.ts';
 import { buildRequest, type RequestSpec, replayFetch } from '../testing/recording.ts';
@@ -85,6 +85,7 @@ const scope: DataScope = {
 };
 const byMonth = { kind: 'time', unit: 'month' } as const;
 const ask = (groupBy: DataRequest['groupBy'], compare: DataRequest['compare'] = 'none'): DataRequest => ({
+  ...neutralRequest(),
   indicator: 'repairs@1',
   groupBy,
   compare,

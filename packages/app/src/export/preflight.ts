@@ -6,6 +6,7 @@ import {
   type ExportOutput,
   FORMATS,
   type FrozenParagraph,
+  isAdvice,
   pageOf,
   type Rect,
   remotePictureMap,
@@ -17,8 +18,18 @@ import { covers, shapeOf } from '../page/layers.ts';
 
 // The others stop the export: something is missing on the page, or it would tell something false.
 const WARNINGS: readonly BlockProblem['kind'][] = ['no-data', 'missing-alt'];
-// The page only shows a frame with their name: `contentOf`. The task that draws one removes it from here.
-const NOT_DRAWN: readonly BlockType[] = ['table', 'pictogram', 'image'];
+// The page only shows a frame with their name: `contentOf`. The task that draws one changes its line.
+const NOT_DRAWN: Record<BlockType, boolean> = {
+  text: false,
+  kpi: false,
+  chart: false,
+  map: false,
+  table: true,
+  pictogram: true,
+  image: true,
+  shape: false,
+  qr: true,
+};
 // Each use of a map has its own file: the drawing in what is read, the PDF laid over the page in what is printed.
 const WITH_SVG: readonly ExportOutput[] = ['svg', 'pdf-accessible'];
 
@@ -127,7 +138,8 @@ export function preflight(
   const undrawn = pageOf(definition).blocks.flatMap(({ id, type }): BlockProblem[] => {
     const content = drawn.get(id);
     if (!content || told.has(id)) return [];
-    if (NOT_DRAWN.includes(type)) return [{ block: id, kind: 'not-drawn', detail: '' }];
+    if (NOT_DRAWN[type] || (type === 'shape' && content.kind === 'drawing'))
+      return [{ block: id, kind: 'not-drawn', detail: '' }];
     if (type !== 'map') return [];
     return content.kind === 'map' && content.files[file] !== null
       ? []
@@ -140,7 +152,10 @@ export function preflight(
   // Otherwise, the file is called by its main title.
   const needsTitle = definition.title.mode === 'auto';
   const isTold = ({ block, kind }: BlockProblem) =>
-    problems.some((other) => other.block === block && other.kind === kind);
+    // A block that is not drawn yet is to be removed: nothing else to say.
+    [...problems, ...undrawn].some(
+      (other) => other.block === block && [kind, 'not-drawn'].includes(other.kind),
+    );
   const all = [
     ...problems,
     ...undrawn,
@@ -148,7 +163,9 @@ export function preflight(
     ...(remote ? [{ block: remote, kind: 'remote-picture', detail: '' } as const] : []),
     ...(isAccessible && page ? unheard(page, needsTitle).filter((problem) => !isTold(problem)) : []),
   ];
-  const isWarning = ({ kind }: BlockProblem) =>
-    WARNINGS.includes(kind) && !(kind === 'missing-alt' && isAccessible);
+  const isWarning = ({ kind, detail }: BlockProblem) =>
+    kind === 'chart'
+      ? isAdvice(detail)
+      : WARNINGS.includes(kind) && !(kind === 'missing-alt' && isAccessible);
   return { blocking: all.filter((problem) => !isWarning(problem)), warnings: all.filter(isWarning) };
 }

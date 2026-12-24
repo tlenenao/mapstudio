@@ -1,6 +1,6 @@
-import { DEFAULT_THEME, type Definition, newDefinition } from '@mapstudio/core';
+import { DEFAULT_THEME, type Definition, newDefinition, SCHEMA_VERSION } from '@mapstudio/core';
 import { afterEach, expect, test, vi } from 'vitest';
-import { ApiFailure, createApiClient, type FileRequest, mayBeCreated } from './api.ts';
+import { ApiFailure, createApiClient, createRequest, type FileRequest, mayBeCreated } from './api.ts';
 import { createFakeService } from './testing/service.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -24,6 +24,7 @@ const answering = (response: () => Response) => {
 const request = (changeId = crypto.randomUUID()) => ({
   changeId,
   baseRevision: 1,
+  schemaVersion: SCHEMA_VERSION,
   label: 'titre',
   patches: [{ op: 'replace' as const, path: '/title/text', value: 'Autre' }],
   layout: null,
@@ -127,6 +128,34 @@ test('a map that is refused is named by its block', async () => {
   });
 });
 // A proxy, or a page of an access point: whether the service did the work is unknown, so nothing is final.
+test('a change of a page left open on the first application: conflict, and nothing is written', async () => {
+  const { service, api } = setup();
+  await api.lock(ID);
+  const { schemaVersion: _, ...old } = request();
+  const stale = { ...old, schemaVersion: 1 };
+  await expect(api.change(ID, stale)).rejects.toMatchObject({ code: 'conflict', revision: 1 });
+  expect(service.find(ID)).toMatchObject({ revision: 1, definition: newDefinition('page-1') });
+  // Known already: its answer, not a conflict.
+  service.find(ID).changes.set(stale.changeId, 1);
+  expect(await api.change(ID, stale)).toEqual({ revision: 1 });
+});
+test('the signed request serves the other routes of the service, with the same renewal', async () => {
+  const { auth } = setup();
+  const seen: [string, RequestInit][] = [];
+  const send = createRequest({
+    auth,
+    fetch: async (input, init = {}) => {
+      seen.push([String(input), init]);
+      return new Response('{}', { status: seen.length === 1 ? 401 : 200 });
+    },
+    tab: TAB,
+  });
+  expect((await send('PUT', '/api/assets/a', { body: { a: 1 } })).status).toBe(200);
+  expect(seen.map(([path]) => path)).toEqual(['/api/assets/a', '/api/assets/a']);
+  const tokens = seen.map(([, { headers }]) => new Headers(headers).get('x-esri-authorization'));
+  expect(tokens).toEqual(['Bearer first', 'Bearer second']);
+  expect(seen[1]?.[1]).toMatchObject({ method: 'PUT', body: '{"a":1}', redirect: 'error' });
+});
 test.each([
   [new Response('<html>', { status: 502 }), 'unavailable'],
   [new Response('<html>', { status: 403 }), 'unavailable'],

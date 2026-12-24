@@ -10,7 +10,7 @@ import {
   resolvePeriod,
   type SimpleMeasure,
   startIn,
-} from '@mapstudio/core';
+} from '@mapstudio/core/schema';
 import type { LayerCapabilities } from './capabilities.ts';
 
 export const MAX_QUERIES = 60;

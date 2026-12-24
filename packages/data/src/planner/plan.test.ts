@@ -1,4 +1,4 @@
-import type { DataRequest, Indicator } from '@mapstudio/core';
+import { type DataRequest, type Indicator, neutralRequest } from '@mapstudio/core';
 import { describe, expect, test } from 'vitest';
 import { FAILURE_RATE, PARTS, REPAIRS, WAIT_P90, WAIT_TIME } from '../testing/indicators.ts';
 import { buildRequest, type RequestSpec, replayFetch } from '../testing/recording.ts';
@@ -20,6 +20,7 @@ const scope: DataScope = {
 };
 
 const ask = (groupBy: DataRequest['groupBy'], changes: Partial<DataRequest> = {}): DataRequest => ({
+  ...neutralRequest(),
   indicator: 'repairs@1',
   groupBy,
   compare: 'none',

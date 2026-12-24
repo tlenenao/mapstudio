@@ -8,6 +8,7 @@ import {
   describeChart,
   describeKpi,
   FORMATS,
+  inputOf,
   type PageTheme,
   type Paragraph,
   renderChart,
@@ -104,14 +105,20 @@ function draughtsman(theme: PageTheme, body: number) {
     chart: async (id: string, rect: Rect, kind: ChartKind, title: string, result: DataResult) => {
       const { width, height } = rect;
       const caption = await freeze([par('body', 'left', { text: title, bold: true })], 'body', width);
-      const drawing = renderChart(kind, result, context(width, height - 7));
+      const drawing = renderChart(kind, inputOf(result), context(width, height - 7));
       const content = {
         kind: 'drawing' as const,
         caption,
         drawing,
         drawingRect: at(0, 7, width, height - 7),
       };
-      return { id, rect, rotation: 0, alt: describeChart(kind, result), content } satisfies ComputedBlock;
+      return {
+        id,
+        rect,
+        rotation: 0,
+        alt: describeChart(kind, inputOf(result)),
+        content,
+      } satisfies ComputedBlock;
     },
     kpi: (id: string, rect: Rect): ComputedBlock => ({
       ...{ id, rect, rotation: 0, alt: describeKpi('Réparations', REPAIRS) },

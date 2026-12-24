@@ -26,7 +26,7 @@
 
 ## Unité des budgets (note du 2026-12-24)
 
-Les plafonds de 150 et 350 Ko portent sur le **Brotli** (qualité 11), en milliers d'octets. C'est l'unité du tableau ci-dessus, et désormais celle de l'envoi : la construction de l'application écrit un `.br` et un `.gz` à côté de chaque fichier de texte, et le service les envoie. La CI pèse ces `.br` mêmes, et échoue s'il en manque un. Un fichier que la compression agrandirait est envoyé et compté tel quel. Jusque-là, le service ne compressait rien, et la CI mesurait un gzip que personne ne recevait. Les plafonds ne changent pas.
+Les plafonds de 150 et 350 Ko portent sur le **Brotli** (qualité 11), en milliers d'octets. C'est l'unité du tableau ci-dessus, et désormais celle de l'envoi : la construction de l'application écrit un `.br` et un `.gz` à côté de chaque fichier de texte, et le service les envoie. La CI pèse ces `.br` mêmes, et échoue s'il en manque un. Un fichier que la compression agrandirait est envoyé et compté tel quel. Jusque-là, le service ne compressait rien, et la CI mesurait un gzip que personne ne recevait. Les plafonds ne changent pas. Ce qui est pesé est la construction livrée (`packages/app/dist`). Celle des tests contient des pages d'essai et n'est jamais livrée : elle n'est pas jugée.
 
 | Écran, sur les mêmes fichiers | Envoyé avant, brut | Mesuré avant, en gzip | Envoyé et mesuré, en Brotli | Plafond |
 | --- | --- | --- | --- | --- |

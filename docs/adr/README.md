@@ -80,3 +80,4 @@ Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en fra
 | 69 | [Module de connexion propre à MapStudio](0069-own-sign-in-module.md) | acceptée, précise [ADR-15](0015-token-storage.md) ; essayée en simulation seulement |
 | 70 | [Autorisation propre à chaque travail long](0070-separate-job-authorization.md) | acceptée, amende [ADR-60](0060-delegated-token-jobs.md) ; essayée en simulation seulement |
 | 71 | [Cartes vivantes dans l'éditeur](0071-live-maps-in-editor.md) | acceptée ; spike S6 : glisser tenu en CI, INP de 200 ms non atteint sur la session, poste type non mesuré ; style différé non essayé |
+| 72 | [Définition en version 2, et brouillons d'une version antérieure](0072-definition-version-2.md) | acceptée |

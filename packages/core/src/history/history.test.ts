@@ -1,5 +1,12 @@
 import { expect, test } from 'vitest';
-import { type Block, type BlockOf, type Definition, newDefinition } from '../schema/index.ts';
+import {
+  type Block,
+  type BlockOf,
+  type Definition,
+  MAX_PATCHES,
+  neutralRequest,
+  newDefinition,
+} from '../schema/index.ts';
 import {
   applyPatches,
   type ChangeInfo,
@@ -8,7 +15,6 @@ import {
   edit,
   type History,
   type JsonPatch,
-  MAX_PATCHES,
   patchSchema,
   redo,
   undo,
@@ -20,8 +26,13 @@ const kpi = (id: string): Block => ({
   mode: 'auto',
   alt: null,
   label: null,
+  kind: 'figure',
+  target: null,
   placement: { mode: 'grid', slot: 'hero', order: 0, span: null },
-  data: { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+  data: {
+    from: 'catalogue',
+    request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+  },
 });
 const info = (id: string, ms: number, mergeKey?: string): ChangeInfo => ({
   id,
@@ -148,15 +159,19 @@ test('undoing a merged addition and removal at the same place sends both', () =>
   expect(applyPatches(removed.definition, emitted?.patches ?? [])).toEqual(three.definition);
 });
 test('emptying an optional field survives JSON, and so does undoing it', () => {
-  const block = (draft: Definition) => blocksOf(draft)[0] as Extract<Block, { type: 'kpi' }>;
+  const requestOf = (draft: Definition) => {
+    const { data } = blocksOf(draft)[0] as Extract<Block, { type: 'kpi' }>;
+    if (data.from !== 'catalogue') throw new Error('not of the catalogue');
+    return data.request;
+  };
   const dated = commit(three, info('c1', 1), (draft) => {
-    block(draft).data.period = { kind: 'year', year: 2024 };
+    requestOf(draft).period = { kind: 'year', year: 2024 };
   }).history;
   const emptied = commit(dated, info('c2', 2), (draft) => {
     // What a form does when the author clears the field.
-    Object.assign(block(draft).data, { period: undefined });
+    Object.assign(requestOf(draft), { period: undefined });
   });
-  expect(emptied.emitted?.patches).toEqual([{ op: 'remove', path: '/pages/0/blocks/0/data/period' }]);
+  expect(emptied.emitted?.patches).toEqual([{ op: 'remove', path: '/pages/0/blocks/0/data/request/period' }]);
   const received = JSON.parse(JSON.stringify(emptied.emitted?.patches)).map(patchSchema.parse);
   expect(applyPatches(dated.definition, received)).toEqual(three.definition);
   const undone = undo(emptied.history, info('c3', 3)).emitted;
@@ -208,13 +223,10 @@ test.each([
 // What the service does with a change: JSON, the schema of patches, then the checked application.
 const received = (patches: readonly JsonPatch[] = []) =>
   JSON.parse(JSON.stringify(patches)).map((patch: unknown) => patchSchema.parse(patch)) as JsonPatch[];
-const table = (id: string, rows: number, columns: number): BlockOf<'table'> => ({
+type Table = Definition['tables'][number];
+const table = (id: string, rows: number, columns: number): Table => ({
   id,
-  type: 'table',
-  mode: 'locked',
-  alt: null,
-  title: null,
-  placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+  name: 'Prix',
   columns: Array.from({ length: columns }, (_, i) => ({ name: `c${i}`, kind: 'text' })),
   rows: Array.from({ length: rows }, (_, r) => Array.from({ length: columns }, (_, c) => `${r}-${c}`)),
   source: 'Saisie manuelle',
@@ -222,10 +234,9 @@ const table = (id: string, rows: number, columns: number): BlockOf<'table'> => (
 });
 const withTable = (rows: number, columns: number) =>
   commit(createHistory(newDefinition('page-1')), info('t0', 0), (draft) => {
-    blocksOf(draft).push(table('t', rows, columns));
+    draft.tables.push(table('t', rows, columns));
   }).history;
-const tableOf = (draft: Definition) =>
-  blocksOf(draft).find(({ type }) => type === 'table') as BlockOf<'table'>;
+const tableOf = (draft: Definition) => draft.tables[0] as Table;
 
 // Mulberry32: the same sequence at each run.
 const randomFrom = (seed: number) => {
@@ -245,6 +256,7 @@ test.each(Array.from({ length: 40 }, (_, seed) => seed))('random edits, undos an
   let service = structuredClone(first);
   let clock = 0;
   let count = 0;
+  const someTable = (draft: Definition) => draft.tables[random(draft.tables.length || 1)];
   const some = (draft: Definition) => blocksOf(draft)[random(blocksOf(draft).length || 1)];
   const recipes: ((draft: Definition) => void)[] = [
     (draft) => {
@@ -254,7 +266,8 @@ test.each(Array.from({ length: 40 }, (_, seed) => seed))('random edits, undos an
       blocksOf(draft).splice(random(blocksOf(draft).length + 1), 0, kpi(`k${count}`), kpi(`l${count}`));
     },
     (draft) => {
-      blocksOf(draft).push(table(`t${count}`, 1 + random(4), 2));
+      if (draft.tables.length === 10) draft.tables.splice(random(10), 1 + random(3));
+      draft.tables.push(table(`t${count}`, 1 + random(4), 2));
     },
     (draft) => {
       blocksOf(draft).splice(random(4), 1 + random(2));
@@ -275,24 +288,24 @@ test.each(Array.from({ length: 40 }, (_, seed) => seed))('random edits, undos an
     },
     (draft) => {
       const block = some(draft);
-      if (block?.type === 'kpi')
-        Object.assign(block.data, {
+      if (block?.type === 'kpi' && block.data.from === 'catalogue')
+        Object.assign(block.data.request, {
           period: random(2) ? { kind: 'year', year: 2000 + random(9) } : undefined,
         });
     },
     (draft) => {
       const block = some(draft);
-      if (block?.type === 'kpi') delete block.data.period;
+      if (block?.type === 'kpi' && block.data.from === 'catalogue') delete block.data.request.period;
     },
     (draft) => {
-      const block = some(draft);
-      if (block?.type !== 'table') return;
+      const block = someTable(draft);
+      if (!block) return;
       block.rows.splice(random(3), random(2), ['~/', 'x'], [null, `${count}`]);
       block.rows.sort((a, b) => String(a[1]).localeCompare(String(b[1])));
     },
     (draft) => {
-      const block = some(draft);
-      if (block?.type !== 'table') return;
+      const block = someTable(draft);
+      if (!block) return;
       block.columns.shift();
       block.columns.push({ name: 'n', kind: 'text' });
       for (const row of block.rows) row.push(row.shift() ?? null);
@@ -372,7 +385,8 @@ test('writing what is already there is not a change, and keeps what could be red
       draft.title = { ...draft.title };
     },
     (draft) => {
-      Object.assign((blocksOf(draft)[0] as BlockOf<'kpi'>).data, { period: undefined });
+      const { data } = blocksOf(draft)[0] as BlockOf<'kpi'>;
+      Object.assign('request' in data ? data.request : {}, { period: undefined });
     },
   ];
   for (const recipe of same)
@@ -387,7 +401,7 @@ test('a change never needs more patches than the service takes', () => {
     for (const row of rows) row.shift();
     draft.title.text = 'Neuf colonnes';
   });
-  expect(emitted?.patches.map(({ path }) => path).sort()).toEqual(['/pages', '/title']);
+  expect(emitted?.patches.map(({ path }) => path).sort()).toEqual(['/tables', '/title']);
   expect(applyPatches(before.definition, received(emitted?.patches))).toEqual(history.definition);
   const undone = undo(history, info('c2', 2));
   expect(undone.emitted?.patches.length).toBe(2);
@@ -427,10 +441,9 @@ test('the patch schema refuses a value too deep, too large or unreadable, withou
   expect(accepts({ 'é 😀': 1 })).toBe(true);
 });
 test('the largest value that a definition holds fits in a patch', () => {
-  const pages = JSON.parse(JSON.stringify(newDefinition('page-1').pages));
-  pages[0].blocks = ['a', 'b', 'c', 'd'].map((id) => table(id, 500, 20));
-  const patches = received([{ op: 'replace', path: '/pages', value: pages }]);
-  expect(applyPatches(newDefinition('page-1'), patches).pages).toEqual(pages);
+  const tables = ['a', 'b', 'c', 'd'].map((id) => table(id, 500, 20));
+  const patches = received([{ op: 'replace', path: '/tables', value: tables }]);
+  expect(applyPatches(newDefinition('page-1'), patches).tables).toEqual(tables);
 });
 test('patches that move a huge array again and again stay cheap', () => {
   const value = Array.from({ length: 49_000 }, () => 0);

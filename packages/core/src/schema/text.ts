@@ -15,5 +15,18 @@ export const paragraphSchema = z.strictObject({
 });
 export type Paragraph = z.infer<typeof paragraphSchema>;
 
+export const textRoleSchema = z.enum([
+  'title',
+  'subtitle',
+  'body',
+  'sources',
+  'overline',
+  'standfirst',
+  'takeaways',
+  'quote',
+  'note',
+]);
+export type TextRole = z.infer<typeof textRoleSchema>;
+
 export const richTextSchema = z.array(paragraphSchema).max(100);
 export type RichText = z.infer<typeof richTextSchema>;

@@ -18,6 +18,7 @@ const { fields, errors, units, periods, compare: comparisons } = texts.blocks;
 
 /** Changes one block. With `field`, what is typed there in one go is one step to undo. */
 export type Edit = (recipe: (block: DataBlock) => void, field?: string) => void;
+type EditRequest = (recipe: (data: DataRequest) => void, field?: string) => void;
 
 /** What is typed stays as it is, with its error. Only a valid value is written. */
 function Checked({
@@ -132,7 +133,7 @@ function periodOf(choice: Exclude<PeriodChoice, 'page'>, timeZone: string): Peri
 const optionsOf = <T extends string>(labels: Record<T, string>) =>
   (Object.entries(labels) as [T, string][]).map(([value, label]) => ({ value, label }));
 
-function PeriodFields({ data, timeZone, edit }: { data: DataRequest; timeZone: string; edit: Edit }) {
+function PeriodFields({ data, timeZone, edit }: { data: DataRequest; timeZone: string; edit: EditRequest }) {
   const { period } = data;
   return (
     <>
@@ -141,7 +142,7 @@ function PeriodFields({ data, timeZone, edit }: { data: DataRequest; timeZone: s
         value={choiceOf(period)}
         options={optionsOf(periods)}
         onChange={(choice) =>
-          edit(({ data }) => {
+          edit((data) => {
             if (choice === 'page') delete data.period;
             else data.period = periodOf(choice, timeZone);
           })
@@ -154,7 +155,7 @@ function PeriodFields({ data, timeZone, edit }: { data: DataRequest; timeZone: s
           max={2200}
           value={period.year}
           onChange={(year) =>
-            edit(({ data }) => {
+            edit((data) => {
               if (data.period?.kind === 'year') data.period.year = year;
             }, 'year')
           }
@@ -167,7 +168,7 @@ function PeriodFields({ data, timeZone, edit }: { data: DataRequest; timeZone: s
           max={120}
           value={period.count}
           onChange={(count) =>
-            edit(({ data }) => {
+            edit((data) => {
               if (data.period?.kind === 'last-months') data.period.count = count;
             }, 'months')
           }
@@ -178,7 +179,7 @@ function PeriodFields({ data, timeZone, edit }: { data: DataRequest; timeZone: s
           from={period.from}
           to={period.to}
           onChange={(days) =>
-            edit(({ data }) => {
+            edit((data) => {
               if (data.period?.kind === 'between') Object.assign(data.period, days);
             }, 'days')
           }
@@ -204,7 +205,7 @@ function GroupFields({
 }: {
   data: DataRequest;
   indicator: Indicator;
-  edit: Edit;
+  edit: EditRequest;
 }) {
   const known = [
     { value: 'none', label: fields.noGroup },
@@ -224,7 +225,7 @@ function GroupFields({
         value={now}
         options={options}
         onChange={(key) =>
-          edit(({ data }) => {
+          edit((data) => {
             data.groupBy = groupOf(key, data.groupBy.kind === 'dimension' ? data.groupBy.limit : 10);
           })
         }
@@ -236,7 +237,7 @@ function GroupFields({
           max={50}
           value={groupBy.limit}
           onChange={(limit) =>
-            edit(({ data }) => {
+            edit((data) => {
               if (data.groupBy.kind === 'dimension') data.groupBy.limit = limit;
             }, 'limit')
           }
@@ -248,19 +249,26 @@ function GroupFields({
 
 /** What a block reads. Only the choices that its indicator allows, and why the others are not there. */
 export function DataFields({
-  data,
+  data: binding,
   indicators,
   timeZone,
-  edit,
+  edit: editBlock,
   grouped,
 }: {
-  data: DataRequest;
+  data: DataBlock['data'];
   indicators: readonly Indicator[];
   timeZone: string;
   edit: Edit;
   // False for a key figure, which only shows a total.
   grouped: boolean;
 }): ReactNode {
+  // A typed table has fields of its own.
+  if (binding.from === 'table') return null;
+  const data = binding.request;
+  const edit: EditRequest = (recipe, field) =>
+    editBlock((block) => {
+      if (block.data.from === 'catalogue') recipe(block.data.request);
+    }, field);
   const indicator = indicators.find((one) => refOf(one) === data.indicator);
   const names = indicators.map((one) => ({ value: refOf(one), label: one.name }));
   return (
@@ -273,7 +281,7 @@ export function DataFields({
         }
         onChange={(ref) => {
           const next = indicators.find((one) => refOf(one) === ref);
-          if (next) edit(({ data }) => changeIndicator(data, next));
+          if (next) edit((data) => changeIndicator(data, next));
         }}
       />
       {indicator && grouped && <GroupFields data={data} indicator={indicator} edit={edit} />}
@@ -285,7 +293,7 @@ export function DataFields({
             value={data.compare}
             options={optionsOf(comparisons)}
             onChange={(compare) =>
-              edit(({ data }) => {
+              edit((data) => {
                 data.compare = compare;
               })
             }

@@ -17,7 +17,9 @@ export {
 } from './frozen.ts';
 export * from './indicator.ts';
 export * from './migrate.ts';
+export * from './page-theme.ts';
 export * from './period.ts';
+export * from './result.ts';
 export * from './text.ts';
 export * from './theme.ts';
 export * from './units.ts';

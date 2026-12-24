@@ -83,15 +83,13 @@ const UNSURE = new Set<FailureCode>(['offline', 'unavailable', 'too-recent']);
 /** After a failed `create`. */
 export const mayBeCreated = (error: unknown) => !(error instanceof ApiFailure) || UNSURE.has(error.code);
 
-/**
- * Of one signed-in session, never kept for the next person: it holds their last token. Every `Sync` that uses
- * it is closed before `signOut()`, after which its calls could only fail.
- */
-export function createApiClient(deps: {
-  auth: Pick<Auth, 'freshToken' | 'refresh'>;
-  fetch: typeof fetch;
-  tab: string;
-}): ApiClient {
+type RequestDeps = { auth: Pick<Auth, 'freshToken' | 'refresh'>; fetch: typeof fetch; tab: string };
+export type RequestOptions = { body?: unknown; keepalive?: boolean; signal?: AbortSignal };
+/** Resolves with an accepted answer only. Rejects with an `ApiFailure`. `path`: from the root, `/api/…`. */
+export type SignedRequest = (method: string, path: string, options?: RequestOptions) => Promise<Response>;
+
+/** The signed calls to the service, for the client of each group of routes. Of one session: see `createApiClient`. */
+export function createRequest(deps: RequestDeps): SignedRequest {
   // Called without a receiver: browsers refuse `deps.fetch(...)`.
   const { auth, fetch, tab } = deps;
 
@@ -102,14 +100,13 @@ export function createApiClient(deps: {
     return last;
   };
 
-  type Options = { body?: unknown; keepalive?: boolean; signal?: AbortSignal };
-  async function call(method: string, path: string, options: Options = {}): Promise<Response> {
+  return async (method, path, options = {}) => {
     const { body, keepalive = false, signal } = options;
     const send = async (fresh: Promise<{ token: string }>) => {
       const { token } = await fresh.catch((error: AuthError) => {
         throw new ApiFailure(error.code === 'session-lost' ? 'unauthenticated' : 'offline');
       });
-      const response = await fetch(`/api/definitions${path}`, {
+      const response = await fetch(path, {
         method,
         headers: {
           'X-Esri-Authorization': `Bearer ${token}`,
@@ -133,13 +130,23 @@ export function createApiClient(deps: {
     }
     if (!response.ok) throw await failureOf(response);
     return response;
-  }
+  };
+}
+
+/**
+ * Of one signed-in session, never kept for the next person: it holds their last token. Every `Sync` that uses
+ * it is closed before `signOut()`, after which its calls could only fail.
+ */
+export function createApiClient(deps: RequestDeps): ApiClient {
+  const request = createRequest(deps);
+  const call = (method: string, path: string, options?: RequestOptions) =>
+    request(method, `/api/definitions${path}`, options);
   // An answer of another shape is not from the service: a proxy, an access point.
   async function ask<T>(
     schema: { parse(input: unknown): T },
     method: string,
     path: string,
-    options?: Options,
+    options?: RequestOptions,
   ): Promise<T> {
     const response = await call(method, path, options);
     try {
