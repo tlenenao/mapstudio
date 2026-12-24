@@ -53,6 +53,7 @@ Détail : `2026-12-24-phase-0.md`. **Sortie :** CI verte sur un projet vide, con
 | 1.15 | Superposition des cartes en trois couches | 1.14, S1 | render |
 | 1.16 | Profil imprimeur PDF/X-4 | 1.15, S2 | render |
 | 1.17 | Quinze scénarios chronométrés, budgets de poids | 1.13, 1.14 | e2e |
+| 1.18 | Contrôle croisé : une même page à lignes figées passe le PDF accessible et la conversion PDF/X-4, essayés séparément jusqu'ici | 1.8, 1.16, S7 | render |
 
 ## Phase 2 : quatre clics et élégance (I2)
 
@@ -100,7 +101,7 @@ Détail : `2026-12-24-phase-0.md`. **Sortie :** CI verte sur un projet vide, con
 | 4.3 | Mode avancé : formulaires générés depuis les schémas | phase 3 | app/advanced |
 | 4.4 | Placement libre, rotation, empilement | 4.3 | app/editor |
 | 4.5 | Actualisation à la connexion | 4.2 | app/refresh |
-| 4.6 | Travaux longs et jeton délégué chiffré | 4.2, S8 | server/jobs |
+| 4.6 | Travaux longs et jeton délégué chiffré ; coupures de ligne sans navigateur (ADR-68) | 1.8, 4.2, S8 | server/jobs, render |
 | 4.7 | Séries et planche de vignettes | 4.6 | app/series |
 | 4.8 | Modèles de document | 4.1 | server, app/models |
 | 4.9 | Corbeille, transfert, notifications, journal d'audit | 4.1 | server, app/library |

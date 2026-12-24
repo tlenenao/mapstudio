@@ -24,13 +24,15 @@
 | Dégradés | 1 | 0, remplacé par une image |
 | Écarts au contrôle partiel | 17 | 0 |
 
-Polices et transparences sont conservées. Le calage reste à 0,0084 mm au plus, pour un seuil de 0,1 mm. Le contrôle partiel est le nôtre : il ne remplace pas un validateur. Aucun validateur PDF/X-4 libre et utilisable n'a été trouvé, et le texte complet de la norme n'a pas été lu.
+Polices et transparences sont conservées. Les mélanges transparents changent toutefois de teinte, car ils sont calculés en CMJN et non plus en RVB. Les verts et les bleus vifs perdent beaucoup d'éclat : c'est la limite de l'encre. Le calage reste à 0,0084 mm au plus, pour un seuil de 0,1 mm. Le contrôle partiel est le nôtre : il ne remplace pas un validateur. Aucun validateur PDF/X-4 libre et utilisable n'a été trouvé, et le texte complet de la norme n'a pas été lu.
 
 **Règles** :
 
 - Ghostscript 10.08.1, installé depuis la source officielle avec somme vérifiée. La version 10.02.1 de l'image de rendu ne prend pas en charge PDF/X-4 et ignore sans avertir le profil demandé par l'option habituelle : la remplacer avant de livrer ce profil.
 - Avant la conversion, les calques sont déclarés et le noir pur passe sur la seule encre noire. Sinon, le texte noir sort en quatre encres (322 %).
 - Après la conversion, le service compare tracés et glyphes, puis relance le contrôle partiel et mesure une mire d'encres. Un code de sortie nul ne prouve rien.
+- TrimBox et BleedBox se comptent depuis le haut de la page, comme les cartes ([ADR-11](0011-pdf-map-overlay.md)).
+- Les dégradés sont acceptés comme images, ou exclus de ce profil : à trancher avant la tâche 1.16.
 - La qualité JPEG est fixée explicitement, car les photos sont recompressées.
 - Le profil par défaut est `ISOcoated_v2_bas.ICC` (FOGRA39), sous licence zlib d'après le paquet qui le distribue. L'administrateur peut fournir celui de son imprimeur.
 

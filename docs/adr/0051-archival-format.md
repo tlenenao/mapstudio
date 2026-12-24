@@ -14,7 +14,7 @@
 **Règles** :
 
 - Le post-traitement ajoute les métadonnées XMP avec les deux identifiants et le schéma d'extension de PDF/UA, une intention de sortie sRVB et un identifiant de fichier. Le profil sRVB essayé est sous licence CC0 d'après le paquet qui le distribue.
-- Transparences et dégradés sont acceptés.
+- Transparences et dégradés sont acceptés par veraPDF.
 - Un caractère absent des polices rend le fichier non conforme : il est détecté avant l'export.
 - Chaque édition figée est contrôlée avant d'être enregistrée ; l'outil à employer hors CI reste à choisir. La CI validera les deux normes avec l'image officielle de veraPDF, épinglée et sans réseau. Elle exigera un code de sortie nul, le nombre de fichiers attendu et un rapport conforme pour chaque norme.
 

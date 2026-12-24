@@ -24,8 +24,8 @@
 
 - Le document calculé garde pour chaque ligne son texte, sa position, sa largeur, sa ligne de base et l'espacement de ses mots, et pour chaque bloc sa hauteur.
 - Le texte est rendu partout avec `text-rendering: geometricPrecision`. Le service de rendu lance aussi Chromium avec `--font-render-hinting=none` : l'un des deux suffit dans ces mesures, les deux protègent d'un oubli.
-- Un texte inchangé n'est jamais recoupé. Recalculés, 0,6 à 0,9 % des paragraphes changent avec le zoom d'Edge, et 0,8 à 1,8 % entre Edge et le conteneur.
-- Un caractère absent de la police est signalé avant l'export : la police de secours diffère selon le système.
+- Un texte inchangé n'est jamais recoupé. Recalculés avec ce réglage, 0,6 à 0,9 % des paragraphes changent avec le zoom d'Edge, et 0,8 à 1,8 % entre Edge et le conteneur.
+- Un caractère absent de la police est signalé avant l'export : la police de secours diffère selon le système. Les trois blocs d'essai concernés, comptés à part, ont une fin de ligne écartée de 2,12 mm.
 - Le contrôle de fidélité vérifie aussi les fins de ligne, seules à révéler une police remplacée.
 
 Quand aucun navigateur n'est ouvert, [ADR-68](0068-line-breaks-without-browser.md) s'applique.

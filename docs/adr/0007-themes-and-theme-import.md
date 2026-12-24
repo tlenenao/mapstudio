@@ -19,8 +19,8 @@
 | Mesure | Résultat |
 | --- | --- |
 | Sources converties en jetons | 11 |
-| Couleur primaire lue | 9 sur 11 |
-| Primaire trop peu contrastée pour du texte ou un trait (moins de 3:1) | 3 sur 9 |
+| Couleur primaire lue dans la source | 8 sur 11 ; une neuvième, non personnalisée, vient du code d'Esri |
+| Primaire trop peu contrastée pour du texte ou un trait (moins de 3:1) | 3 sur ces 9 |
 | Applications Experience Builder lues qui personnalisent leur police | 0 sur 19 |
 
 **Règles** :
@@ -28,9 +28,10 @@
 - L'import reprend les couleurs. Palette de graphiques et tailles viennent toujours de MapStudio.
 - Il lit la version publiée, jamais le brouillon, et gère les deux générations de thèmes d'Experience Builder. Dans l'ancienne, la couleur « secondary » est un gris : elle va aux neutres, et l'accent vient de la primaire.
 - L'item ne contient que les écarts au thème de base. **Les valeurs des thèmes standard d'Esri sont lues à l'import. Elles ne sont livrées avec MapStudio qu'une fois le droit de les copier confirmé**, ce qui n'est pas établi. Thème inconnu : repli sur l'habillage MapStudio.
+- Limite de cette lecture : le fichier du thème `default` est vide et le chemin des thèmes change à chaque version. Sans copie autorisée, les couleurs non personnalisées de ce thème ne se lisent pas : l'import prend celles de l'habillage MapStudio et le dit à l'auteur.
 - La couleur d'origine sert aux aplats. Des variantes corrigées servent au texte (4,5:1) et aux traits (3:1) ; l'auteur voit l'écart.
 - Une police absente du catalogue est remplacée et l'auteur averti. Un nom de police ne donne aucun droit de l'incorporer. Les étiquettes de carte demandent une police connue du serveur, pas celle du thème.
-- Les valeurs sont analysées puis réécrites. Aucune ressource désignée par le thème n'est chargée, sauf un logo hébergé par le portail configuré.
+- Les valeurs sont analysées puis réécrites. Aucune ressource désignée par le thème n'est chargée, sauf un logo hébergé par le portail configuré. Son type réel et sa taille sont contrôlés ; un SVG est refusé ou assaini. Ce contrôle du logo n'a pas été essayé.
 
 Le thème partagé du portail est une autre source lisible, la plus simple, et la seule des deux qui donne un logo. L'ajouter étendrait la décision : à trancher avant de réaliser l'import.
 

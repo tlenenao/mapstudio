@@ -38,7 +38,7 @@ Monorepo pnpm, dossiers `packages/<nom>`, importés sous `@mapstudio/<nom>`.
 ## Commandes
 
 ```sh
-# Node et pnpm figés, installés selon le README ; un Node système plus ancien fait échouer des tests
+# Node et pnpm figés, installés selon le README, dans chaque worktree ; un Node système plus ancien fait échouer des tests
 export PATH="$PWD/.tools/node/bin:$PWD/.tools/node_modules/.bin:$PATH"
 node scripts/setup-hooks.mjs    # une fois par worktree : hooks et gitleaks
 pnpm install --frozen-lockfile

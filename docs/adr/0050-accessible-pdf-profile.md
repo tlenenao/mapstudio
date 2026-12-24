@@ -26,4 +26,4 @@
 
 Une carte PDF incrustée ([ADR-11](0011-pdf-map-overlay.md)) peut aussi être balisée et rester conforme selon veraPDF. Le SVG reste un choix, non une contrainte technique.
 
-**Non vérifié** : audit humain ; autre validateur ; vraie carte SVG d'un service ArcGIS, celle de l'essai étant dessinée à la main ; plusieurs pages ; autres polices ; exécution dans l'image de rendu ; lignes figées d'[ADR-32](0032-frozen-line-breaks.md), qui changent la structure du texte.
+**Non vérifié** : audit humain ; autre validateur ; vraie carte SVG d'un service ArcGIS, celle de l'essai étant dessinée à la main ; plusieurs pages ; autres polices ; exécution dans l'image de rendu ; balisage de Chromium après une mise à jour, car il n'est pas garanti ; lignes figées d'[ADR-32](0032-frozen-line-breaks.md), qui changent la structure du texte.
