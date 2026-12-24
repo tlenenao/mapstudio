@@ -1,4 +1,5 @@
 export { type Decor, type DecorInput, drawDecor } from './decor.ts';
+export { describeMap } from './describe.ts';
 export * from './ground.ts';
 export * from './layer.ts';
 export { type Legend, type LegendEntry, legendOf } from './legend.ts';

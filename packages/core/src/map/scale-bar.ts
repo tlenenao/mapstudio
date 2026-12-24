@@ -17,3 +17,9 @@ export function writeDistance(metres: number): string {
   const [value, unit] = metres >= 1000 ? [metres / 1000, 'km'] : [metres, 'm'];
   return formatNumber(value, { decimals: Math.max(0, -Math.floor(Math.log10(value))), unit });
 }
+
+/** That of the ground, at the centre of the map. */
+export function writeScale(extent: MapExtent): string {
+  const ground = Number((extent.scale * groundFactor(extent)).toPrecision(3));
+  return `1:${formatNumber(ground, { decimals: 0, unit: '' })} environ`;
+}

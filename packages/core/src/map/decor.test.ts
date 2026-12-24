@@ -72,9 +72,9 @@ test('two layers with the same title have their names', () => {
     size: { width: 200, height: 150 },
   });
   const texts = textsOf(decor).join(' ');
-  for (const title of ['Quartiers : Taux de réparation', 'Zones : Taux de réparation'])
+  for (const title of ['Quartiers – Taux de réparation', 'Zones – Taux de réparation'])
     expect(texts).toContain(title);
-  expect(texts).not.toContain('Zones : Autre');
+  expect(texts).not.toContain('Zones – Autre');
 });
 test('too small: the map keeps its share, whole legends only, and the lack is said', () => {
   const legends = Array.from({ length: 6 }, (_, i) => ({

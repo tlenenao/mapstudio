@@ -237,7 +237,7 @@ test('limits are written as they are, when no width says what counts', () => {
   // Beside a wide class too.
   expect(labels(read(classes(0, 99.95, 100_000), null))).toEqual(['de 0 à 99,95', 'de 99,95 à 100\u202f000']);
   // The noise of a computation is not written.
-  expect(labels(read(classes(0, 33.333333333, 66.6666666), null))?.[0]).toBe('de 0 à 33,33');
+  expect(labels(read(classes(0, 33.333333333, 66.6666666), null))?.[0]).toBe('de 0 à 33,3');
 });
 test('a value on the centre is in the class below, and the legend says so', () => {
   const around = (center: number, limits: number[], min: number, max: number) =>
@@ -293,14 +293,17 @@ test('the ninth stop is not drawn, so it is not told', () => {
   const with9 = (variable: object) =>
     read({ type: 'simple', symbol: marker(RED), visualVariables: [variable as never] })?.entries[0];
   const ramp = with9({ ...colorInfo, stops: nine.map(({ value, color }) => ({ value, color })) });
-  expect(ramp).toMatchObject({ from: '0', to: '7 ou plus' });
-  expect((ramp as { colors: string[] }).colors).not.toContain('#008000');
+  expect(ramp).toMatchObject({ from: '0 ou moins', to: '7 ou plus' });
+  expect((ramp as Extract<LegendEntry, { kind: 'ramp' }>).colors).not.toContain('#008000');
   const sizes = with9({
     type: 'sizeInfo',
     field: 'repairs',
     stops: nine.map(({ value, size }) => ({ value, size })),
   });
-  expect((sizes as { sizes: object[] }).sizes.at(-1)).toEqual({ size: 8, label: '7 ou plus' });
+  expect((sizes as Extract<LegendEntry, { kind: 'sizes' }>).sizes.at(-1)).toEqual({
+    size: 8,
+    label: '7 ou plus',
+  });
 });
 
 // ---- Against random drawings: the legend is read back and compared with the renderer.

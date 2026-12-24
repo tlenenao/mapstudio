@@ -10,7 +10,6 @@ import {
   round,
   wrap,
 } from '../charts/draw.ts';
-import { formatNumber } from '../charts/numbers.ts';
 import type { Rect } from '../schema/common.ts';
 import type { SvgAttributes, SvgNode } from '../schema/computed.ts';
 import type { MapContent, MapExtent } from '../schema/map.ts';
@@ -18,8 +17,8 @@ import type { PageTheme } from '../schema/page-theme.ts';
 import type { MapSymbol } from '../schema/renderer.ts';
 import { convert } from '../schema/units.ts';
 import { groundFactor } from './ground.ts';
-import { hexOf, type Legend, type LegendEntry } from './legend.ts';
-import { scaleBar, writeDistance } from './scale-bar.ts';
+import { hexOf, type Legend, type LegendEntry, titlesOf } from './legend.ts';
+import { scaleBar, writeDistance, writeScale } from './scale-bar.ts';
 
 export type DecorInput = {
   // Of the block. Millimetres.
@@ -397,7 +396,9 @@ function layLegend({ size, body, legends, decor, theme, measurer }: DecorInput):
   const beside = decor.legend === 'right';
   const width = beside ? SHARE * size.width - GAP : size.width;
   const height = beside ? size.height : SHARE * size.height - GAP;
-  const top = decor.legend === 'none' ? [] : legends.toReversed();
+  const titles = titlesOf(legends);
+  const named = legends.map((legend, i) => ({ ...legend, title: titles[i] as string }));
+  const top = decor.legend === 'none' ? [] : named.reverse();
   for (let points = 0.9 * body; ; points *= 0.92) {
     const pen = createPen({ size, theme, body, measureText: measurer }, Math.max(points, smallest));
     if (top.length === 0) return { pen, legend: null, overflow: false };
@@ -518,9 +519,8 @@ function northPlate(pen: Pen, { rotation, theme }: DecorInput, frame: Rect): Pla
 function scalePlate(pen: Pen, { extent, imposed, theme }: DecorInput, frame: Rect): Plate {
   const { em, line } = pen;
   const { millimetres, metres } = scaleBar(extent, frame.width);
-  const ground = Number((extent.scale * groundFactor(extent)).toPrecision(3));
   const distance = writeDistance(metres);
-  const scale = `1:${formatNumber(ground, { decimals: 0, unit: '' })} environ`;
+  const scale = writeScale(extent);
   const pad = 0.5 * em;
   const width = Math.max(millimetres, pen.measure(distance), imposed ? pen.measure(scale) : 0) + 2 * pad;
   const height = (imposed ? 2.4 : 1.4) * line + 2 * pad;
