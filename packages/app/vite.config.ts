@@ -13,8 +13,11 @@ const resources = process.env.MAP_RESOURCES ?? 'absent';
 if (!['absent', 'included'].includes(resources)) throw new Error('MAP_RESOURCES must be absent or included');
 const included = resources === 'included';
 
-const holdsSdk = ({ moduleIds }: { moduleIds: string[] }) =>
-  moduleIds.some((id) => /[/\\]@arcgis[/\\]/.test(id));
+const holds = (packages: RegExp, { moduleIds }: { moduleIds: string[] }) =>
+  moduleIds.some((id) => packages.test(id));
+// What is under the licence of Esri, and amCharts, which comes with it.
+const ESRI = /[/\\](@arcgis|@esri[/\\]calcite-components)[/\\]/;
+const AMCHARTS = /[/\\]@amcharts[/\\]/;
 
 function maps(): Plugin {
   return {
@@ -30,7 +33,9 @@ function maps(): Plugin {
     load: (id) => (id === '\0no-maps' ? 'export {};' : null),
     // Read by scripts/weights.mjs.
     generateBundle(_options, bundle) {
-      const files = Object.values(bundle).filter((file) => file.type === 'chunk' && holdsSdk(file));
+      const files = Object.values(bundle).filter(
+        (file) => file.type === 'chunk' && (holds(ESRI, file) || holds(AMCHARTS, file)),
+      );
       const source = JSON.stringify(files.map(({ fileName }) => fileName));
       this.emitFile({ type: 'asset', fileName: '.vite/sdk.json', source });
     },
@@ -41,6 +46,7 @@ export default defineConfig(({ mode }) => {
   const testing = mode === 'test';
   return {
     root,
+    // Only the files of the maps are there. Those left by another build must not go into one without the maps.
     publicDir: included && 'public',
     plugins: [maps(), react(), { name: 'compress', writeBundle: ({ dir }) => dir && compress(dir) }],
     build: {
@@ -57,8 +63,16 @@ export default defineConfig(({ mode }) => {
           // Weighed before a screen asks for it. The first one that does removes this line, and the 0.4 KB that it costs.
           ...(included ? ['../map/src/index.ts'] : []),
         ].map((page) => resolve(root, page)),
-        // The minifier removes the notice of each file, which the licence asks to keep.
-        output: { postBanner: (chunk) => (holdsSdk(chunk) ? '/* COPYRIGHT Esri - /sdk/LICENSE.md */' : '') },
+        // The minifier removes the notice of each file, which both licences ask to keep.
+        output: {
+          postBanner: (chunk) =>
+            [
+              holds(ESRI, chunk) && '/* COPYRIGHT Esri - /sdk/LICENSE.md */',
+              holds(AMCHARTS, chunk) && '/* amCharts, free amCharts license - /sdk/amcharts5/LICENSE */',
+            ]
+              .filter(Boolean)
+              .join('\n'),
+        },
       },
     },
     preview: { headers: securityHeaders(['https://portal.example/portal']) },

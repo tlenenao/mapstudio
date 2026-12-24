@@ -9,7 +9,7 @@ import {
   vectorTile,
 } from './tests/arcgis/basemaps.ts';
 import { layerAt, limitsOf, type Row, statistic } from './tests/arcgis/layers.ts';
-import { compile, UnknownRequest } from './tests/arcgis/sql.ts';
+import { compile, ServiceError, UnknownRequest } from './tests/arcgis/sql.ts';
 import { ADDRESSES, BASEMAPS, CENTER, GROUPS, mapServices, PRINT, WEBMAPS } from './tests/arcgis.ts';
 
 const PORTAL = 'https://portal.example/portal/sharing/rest';
@@ -74,6 +74,31 @@ test('statistics are computed on the rows that the filter keeps', async () => {
   expect(statistic('percentile_cont', [4, 1, 2, null, 3])).toBe(2.5);
 });
 
+test('statistics over nothing, or that no layer computes', async () => {
+  const { ask, respond } = start();
+  const statistics = (statisticType: string, onStatisticField: string, more: object = {}) => ({
+    where: '1=1',
+    outStatistics: JSON.stringify([{ statisticType, onStatisticField, outStatisticFieldName: 'n', ...more }]),
+  });
+  const url = `${ADDRESSES.zones}/query`;
+  const nothing = async (type: string) =>
+    attributes(await ask(url, { ...statistics(type, 'repairs'), where: '1=0' }));
+  expect(await nothing('count')).toEqual([{ n: 0 }]);
+  for (const type of ['sum', 'avg', 'min', 'max', 'stddev', 'percentile_cont'])
+    expect(await nothing(type), type).toEqual([{ n: null }]);
+  const grouped = { ...statistics('count', 'repairs'), where: '1=0', groupByFieldsForStatistics: 'size' };
+  expect((await ask(url, grouped)).features).toEqual([]);
+  for (const type of ['sum', 'avg', 'stddev', 'percentile_cont'])
+    expect((await ask(url, statistics(type, 'size'))).error?.code, type).toBe(400);
+  expect(attributes(await ask(url, statistics('min', 'size')))).toEqual([{ n: 'large' }]);
+  const down = { statisticParameters: { value: 0.9, orderBy: 'DESC' } };
+  expect(() => respond(url, statistics('percentile_cont', 'repairs', down))).toThrow(UnknownRequest);
+  expect(() => respond(url, { ...statistics('mode', 'repairs'), where: '1=0' })).toThrow(UnknownRequest);
+  expect(() => respond(url, statistics('count', 'repairs = 1'))).toThrow(UnknownRequest);
+  expect(() => respond(url, { where: 'repairs' })).toThrow(UnknownRequest);
+  expect((await ask(url, statistics('avg', 'repairs / workshops'))).error.code).toBe(400);
+});
+
 test('groups, order and pages', async () => {
   const { ask } = start();
   const grouped = attributes(
@@ -86,6 +111,16 @@ test('groups, order and pages', async () => {
     }),
   );
   expect(grouped.map(({ outcome }) => outcome)[0]).toBe('fixed');
+  const shouted = await ask(`${ADDRESSES.repairs}/query`, {
+    outStatistics: JSON.stringify([
+      { statisticType: 'max', onStatisticField: 'REPAIRED_ON', outStatisticFieldName: 'last' },
+    ]),
+    groupByFieldsForStatistics: 'OUTCOME',
+  });
+  expect(shouted.fields).toMatchObject([
+    { name: 'outcome', type: 'esriFieldTypeString' },
+    { name: 'last', type: 'esriFieldTypeDate' },
+  ]);
   expect(numbers(grouped, 'n').reduce((a, b) => a + b, 0)).toBe(800);
   const page = (resultOffset: string) =>
     ask(`${ADDRESSES.repairs}/query`, {
@@ -131,7 +166,8 @@ test('what the map view asks for each of its tiles', async () => {
 
 test('the SQL of the SDK, with its unknown', () => {
   const row = { a: 4, b: null, c: "l'eau", d: Date.UTC(2025, 0, 2) };
-  const fields = Object.keys(row).map((name) => ({ name, type: name === 'd' ? 'esriFieldTypeDate' : '' }));
+  const types = { a: 'Integer', b: 'Double', c: 'String', d: 'Date' };
+  const fields = Object.entries(types).map(([name, type]) => ({ name, type: `esriFieldType${type}` }));
   const read = (text: string) => compile(text, fields)(row);
   expect(read('a = 4 AND b = 1')).toBeNull();
   expect(read('a = 5 AND b = 1')).toBe(false);
@@ -142,10 +178,21 @@ test('the SQL of the SDK, with its unknown', () => {
   // Between two dates: days.
   expect(read("(d - TIMESTAMP '2025-01-01 12:00:00')")).toBe(0.5);
   expect(read('a NOT IN (1, 2) AND a BETWEEN 4 AND 5')).toBe(true);
-  expect(read('((a / 0) * 100)')).toBeNull();
+  // Whole numbers stay whole.
+  expect([read('a / 3'), read('a / 3.0'), read('CAST(a AS FLOAT) / 5')]).toEqual([1, 4 / 3, 0.8]);
+  expect(() => read('((a / 0) * 100)')).toThrow(ServiceError);
+  expect(read('CASE WHEN a = 0 THEN 1 / a END')).toBeNull();
   expect(read('power(a, 0.5) + a * 2 - 1')).toBe(9);
   expect(read('CASE WHEN ((a >= 1) AND (a < 3)) THEN 1 WHEN a > 3 THEN 2 ELSE 0 END')).toBe(2);
   for (const text of ['a LIKE 4', 'soundex(a) = 1', 'a = 4; drop', 'a = 4 4', "a = '"])
+    expect(() => read(text), text).toThrow(UnknownRequest);
+  // Each database has its own answer for mixed types.
+  for (const text of [
+    ...['c = 5', "a = 'abc'", "d >= '2025-01-01'", 'd > 5', "a IN (1, '2')", "a BETWEEN 1 AND 'z'"],
+    ...["CASE WHEN a = 4 THEN 1 ELSE 'x' END", 'c + 1', '-c', 'power(c, 2)', 'CAST(c AS FLOAT)'],
+    ...['a AND b = 1', 'NOT a', 'CASE WHEN a THEN 1 END', '(a = 4) = (a = 5)'],
+    ...["d = DATE '2025-02-30'", "d = TIMESTAMP '2025-01-01 25:00:00'", "d = DATE '2025'"],
+  ])
     expect(() => read(text), text).toThrow(UnknownRequest);
 });
 
@@ -192,7 +239,24 @@ test('a request that nobody knows says its address, without the token', () => {
     [`${PORTAL}/search`, { q: 'type:"Web Map" OR type:"Layer"' }],
   ] as const)
     expect(() => respond(address, params), address).toThrow(UnknownRequest);
-  expect(respond('https://portal.example/server/rest/services/Synthetic/Repairs/FeatureServer/0')).toBeNull();
+  // The answers of the portal: only what it recorded.
+  const server = 'https://portal.example/server/rest';
+  expect(respond(`${server}/services/Synthetic/Repairs/FeatureServer/0`)).toBeNull();
+  expect(
+    respond(`${server}/services/Utilities/PrintingTools/GPServer/Export%20Web%20Map%20Task/execute`),
+  ).toBeNull();
+  for (const address of [
+    `${server}/services`,
+    `${server}/services/Synthetic/Repairs/FeatureServer/7`,
+    `${server}/services/Other/MapServer`,
+    'https://portal.example/server/admin',
+  ])
+    expect(() => respond(address), address).toThrow(`POST ${address}?f=json`);
+  for (const params of [{ geometry: '{' }, { outStatistics: '[{' }])
+    expect(() => respond(url, params), JSON.stringify(params)).toThrow(`POST ${url}?f=json&`);
+  expect(() => respond(`${PRINT.sync}/execute`, asked(webMap([]), 'PDF', '{'))).toThrow(
+    '/execute?f=json&Web_Map',
+  );
 });
 
 test('tokens', async () => {
@@ -210,6 +274,47 @@ test('tokens', async () => {
   expect((await ask(ADDRESSES.zones, {}, 'access-2')).name).toBe('Zones');
 });
 
+test('a token for the server lives as long as that of the person, and can be refused', async () => {
+  const { accessTokens, maps, ask } = start();
+  const url = `${PORTAL}/generateToken`;
+  const { token } = await ask(url, { serverUrl: ADDRESSES.zones });
+  accessTokens.delete('access-1');
+  accessTokens.add('access-2');
+  expect((await ask(ADDRESSES.zones, {}, token)).error.code).toBe(498);
+  const other = await ask(url, { serverUrl: ADDRESSES.zones }, 'access-2');
+  expect((await ask(ADDRESSES.zones, {}, other.token)).name).toBe('Zones');
+  maps.fail.add('token');
+  expect((await ask(url, { serverUrl: ADDRESSES.zones }, 'access-2')).error.code).toBe(400);
+  expect((await ask(`${PORTAL}/portals/self`, {}, 'access-2')).user.username).toBe('demo');
+});
+
+test('layers that fail, and what a test adds', async () => {
+  const { maps, ask } = start();
+  const url = maps.addLayer({ ...layerAt(ADDRESSES.zones), name: 'More zones' });
+  expect(Object.values(ADDRESSES)).not.toContain(url);
+  expect((await ask(url)).name).toBe('More zones');
+  expect((await ask(`${url}/query`, { returnCountOnly: 'true' })).count).toBe(60);
+  const service = await ask(url.replace(/\/\d+$/, ''));
+  expect(service.layers.at(-1)).toMatchObject({ name: 'More zones' });
+  const id = maps.addWebMap('In degrees', { operationalLayers: [{ url }], spatialReference: { wkid: 4326 } });
+  const added = await ask(`${PORTAL}/content/items/${id}/data`);
+  expect(added).toMatchObject({ operationalLayers: [{ url }], spatialReference: { wkid: 4326 } });
+  expect(added.baseMap.title).toBe('Ground');
+  expect((await ask(`${PORTAL}/search`, { q: '"in degrees"' })).results).toMatchObject([{ id }]);
+  await ask(
+    `${PRINT.sync}/execute`,
+    asked(webMap([{ ...zones({ type: 'simple', symbol: fill(RED) }), url }])),
+  );
+  expect(maps.prints).toHaveLength(1);
+  // For this test only.
+  const again = start();
+  expect(() => again.respond(url)).toThrow(UnknownRequest);
+  expect((await again.ask(`${PORTAL}/content/items/${id}`)).error.code).toBe(400);
+  maps.fail.add('layer');
+  expect((await ask(ADDRESSES.zones)).error.code).toBe(500);
+  expect((await ask(`${ADDRESSES.zones}/query`)).error.code).toBe(500);
+});
+
 test('the portal: web maps, groups, search', async () => {
   const { ask, maps } = start();
   const { basemapGalleryGroupQuery } = await ask(`${PORTAL}/portals/self`);
@@ -222,6 +327,38 @@ test('the portal: web maps, groups, search', async () => {
   );
   expect(await search({ q: 'type:"Web Map" group:x' })).toMatchObject({ total: 0, nextStart: -1 });
   expect(await search({ q: 'type:"Web Map"', num: '4' })).toMatchObject({ total: 9, num: 4, nextStart: 5 });
+  // A title in quotes, with the quotes of the person escaped.
+  const quoted = async (q: string) => (await search({ q })).total;
+  maps.addWebMap('The "big" map', {});
+  expect(await quoted('type:"Web Map" AND "the \\"big\\" map"')).toBe(1);
+  expect(await quoted('type:"Web Map" AND "\\") OR type:\\""')).toBe(0);
+  // Whole words, in this order when they are in quotes. A part of a word needs an asterisk, at its end.
+  for (const [q, total] of [
+    ['"or"', 0],
+    ['"big map"', 1],
+    ['"map big"', 0],
+    ['"bi"', 0],
+    ['"bi*"', 0],
+    ['bi', 0],
+    ['bi*', 1],
+    ['type:"Web Map" AND ("bi" OR bi*) AND ("map" OR map*)', 1],
+    ['(type:"Web Map" AND big) AND -the', 0],
+    ['("or" OR or*)', 0],
+  ] as const)
+    expect(await quoted(q), q).toBe(total);
+  for (const q of [
+    '*ig',
+    'b*g',
+    'big OR map',
+    '(big OR map the)',
+    '(big',
+    'big)',
+    'NOT big',
+    '(big OR )',
+    'big~',
+    'AND big',
+  ])
+    await expect(async () => search({ q }), q).rejects.toThrow(UnknownRequest);
   const inGroup = await ask(`${PORTAL}/content/groups/${GROUPS.basemaps}/search`, {
     ...{ q: 'type:"Web Map" -type:"Web Application"', bbox: '', sortField: 'name', sortOrder: 'desc' },
   });
@@ -236,6 +373,8 @@ test('the portal: web maps, groups, search', async () => {
     'cluster',
   );
   expect((await data(WEBMAPS.forbidden)).operationalLayers[1].url).toBe(ADDRESSES.forbidden);
+  // Gone, or never there.
+  expect((await data('0'.repeat(32))).error.code).toBe(400);
   maps.fail.add('webmap');
   expect((await data(WEBMAPS.simple)).error.code).toBe(500);
 });
@@ -282,8 +421,8 @@ const webMap = (operationalLayers: object[], options: object = {}, size: object 
   exportOptions: { dpi: 300, outputSize: [1063, 709], ...size },
   operationalLayers,
 });
-const asked = (map: object, Format = 'PDF') => ({
-  Web_Map_as_JSON: JSON.stringify(map),
+const asked = (map: object, Format = 'PDF', Web_Map_as_JSON = JSON.stringify(map)) => ({
+  Web_Map_as_JSON,
   Format,
   Layout_Template: 'MAP_ONLY',
 });
@@ -475,6 +614,38 @@ test('the transparency, the blend and the backgrounds', async () => {
   expect(drawn).toContain('1 1 1 rg 0 0 255.12 170.16 re f');
   const clear = await printed(webMap([layer], { background: { color: [0, 0, 0, 0] } }));
   expect(clear.drawn).not.toContain(' re f');
+  const svg = await printed(webMap([layer], { background: { color: [0, 0, 0, 0] } }), 'SVG');
+  expect(svg.text).toContain('<g opacity="0.5" style="mix-blend-mode:multiply"');
+  expect(svg.text).toContain('fill="rgb(255,0,0)" fill-opacity="0.2"');
+  expect(svg.text).toContain('fill="rgb(0,0,0)" fill-opacity="0"');
+});
+
+test('a layer that is hidden, or out of its scales, is not drawn', async () => {
+  const layer = zones({ type: 'simple', symbol: fill(RED) });
+  const drawn = async (more: object) =>
+    (await printed(webMap([{ ...layer, ...more }]), 'SVG')).text.match(/<path/g)?.length ?? 0;
+  expect(await drawn({ visibility: false })).toBe(0);
+  expect(await drawn({ minScale: SCALE - 1 })).toBe(0);
+  expect(await drawn({ maxScale: SCALE + 1 })).toBe(0);
+  expect(await drawn({ minScale: SCALE, maxScale: SCALE })).toBe(60);
+  expect(await drawn({ minScale: 0, maxScale: 0 })).toBe(60);
+});
+
+test('only Web Mercator is printed', () => {
+  const { respond } = start();
+  const print = (map: object, outSR?: object) => () =>
+    respond(`${PRINT.sync}/execute`, {
+      ...asked(map),
+      ...(outSR ? { 'env:outSR': JSON.stringify(outSR) } : {}),
+    });
+  const { extent } = webMap([]).mapOptions;
+  for (const known of [{ wkid: 102100 }, { wkid: 3857 }, { wkid: 102100, latestWkid: 3857 }])
+    expect(print(webMap([], { spatialReference: known }), known)).not.toThrow();
+  for (const other of [{ wkid: 4326 }, { wkid: 2154 }, { wkt: 'PROJCS[]' }]) {
+    expect(print(webMap([], { spatialReference: other }))).toThrow('projection');
+    expect(print(webMap([], { extent: { ...extent, spatialReference: other } }))).toThrow('projection');
+    expect(print(webMap([]), other)).toThrow('projection');
+  }
 });
 
 test('what the real service prints wrongly fails the test', () => {
@@ -490,6 +661,51 @@ test('what the real service prints wrongly fails the test', () => {
   const theme = { type: 'colorInfo', field: 'ratio', theme: 'above-and-below', stops: [] };
   expect(print(webMap([zones({ ...simple, visualVariables: [theme] })]))).toThrow('variable.theme');
   expect(print(webMap([]), 'PNG32')).toThrow('Print not known');
+  // Nothing that is sent and not drawn passes in silence.
+  const drawn = (symbol: object) => print(webMap([zones({ type: 'simple', symbol })]));
+  expect(print(webMap([{ ...zones(simple), effect: 'blur(2px)', visibility: false }]))).toThrow('effect');
+  expect(print(webMap([], { showAttribution: true }))).toThrow('showAttribution');
+  expect(print({ ...webMap([]), layoutOptions: { titleText: 'Repairs' } })).toThrow('titleText');
+  expect(print(webMap([zones(simple, { minScale: 1000 })]))).toThrow('minScale');
+  expect(print(webMap([zones(simple, { drawingInfo: { renderer: simple, transparency: 40 } })]))).toThrow(
+    'transparency',
+  );
+  expect(drawn({ ...CIRCLE, xoffset: 2 })).toThrow('xoffset');
+  expect(drawn({ ...CIRCLE, angle: 45 })).toThrow('angle');
+  expect(drawn({ ...CIRCLE, style: 'esriSMSCross' })).toThrow('no drawing for esriSMSCross');
+  expect(drawn({ ...fill(RED), haloSize: 2 })).toThrow('haloSize');
+  expect(drawn({ ...fill(RED), outline: { ...LINE, style: 'esriSLSDash' } })).toThrow(
+    'no drawing for esriSLSDash',
+  );
+  expect(drawn({ ...CIRCLE, angle: 0, xoffset: 0, yoffset: 0 })).not.toThrow();
+  const dots = { type: 'dotDensity', dotValue: 1, attributes: [{ field: 'repairs', color: RED }] };
+  expect(print(webMap([zones({ ...dots, outline: { ...LINE, style: 'esriSLSDot' } })]))).toThrow(
+    'esriSLSDot',
+  );
+  // Drawn by hand on the map, each with its own symbol.
+  const sketch = (feature: object) =>
+    print(
+      webMap([
+        {
+          featureCollection: {
+            layers: [
+              {
+                layerDefinition: { geometryType: 'esriGeometryPoint', drawingInfo: { renderer: simple } },
+                featureSet: { features: [feature] },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+  expect(sketch({ attributes: {}, geometry: { x: 0, y: 0 }, symbol: CIRCLE })).toThrow('feature.symbol');
+  const degrees = { x: 2, y: 48, spatialReference: { wkid: 4326 } };
+  expect(sketch({ attributes: {}, geometry: degrees })).toThrow('projection');
+  // A class that no zone is in.
+  const unused = { value: 'huge', symbol: { ...fill(RED), shadow: 1 } };
+  expect(print(webMap([zones({ type: 'uniqueValue', field1: 'size', uniqueValueInfos: [unused] })]))).toThrow(
+    'shadow',
+  );
 });
 
 test('a print that fails, at once or later', async () => {
@@ -525,7 +741,40 @@ test('a print that fails, at once or later', async () => {
   // A layer that the server cannot read.
   const without = webMap([{ ...zones({}), token: undefined }]);
   expect((await ask(`${PRINT.sync}/execute`, asked(without))).error.code).toBe(400);
+  // With the right token too, when the person has no right to it.
+  const forbidden = webMap([{ ...zones({}), url: ADDRESSES.forbidden }]);
+  expect((await ask(`${PRINT.sync}/execute`, asked(forbidden))).error).toMatchObject({
+    ...{ code: 400, details: [`Failed to create layer from URL ${ADDRESSES.forbidden}`] },
+  });
   maps.fail.add('print');
   expect((await ask(`${PRINT.sync}/execute`, asked(map))).error.code).toBe(400);
   expect((await end()).status).toBe('esriJobFailed');
+});
+
+test('a job that is cancelled never succeeds', async () => {
+  const { ask } = start();
+  const { jobId } = await ask(`${PRINT.async}/submitJob`, asked(webMap([])));
+  const job = `${PRINT.async}/jobs/${jobId}`;
+  expect((await ask(`${job}/cancel`)).jobStatus).toBe('esriJobCancelled');
+  for (let i = 0; i < 3; i++) expect((await ask(job)).jobStatus).toBe('esriJobCancelled');
+  expect((await ask(`${job}/results/Output_File`)).error.code).toBe(400);
+});
+
+test('a page of the wrong size, and web pages in place of a print', async () => {
+  const { ask, respond, maps } = start();
+  const execute = async () => {
+    const { results } = await ask(`${PRINT.sync}/execute`, asked(webMap([])));
+    return respond(results[0].value.url) as Response;
+  };
+  maps.fail.add('print-size');
+  const [, width] = /\/MediaBox \[0 0 (\S+) /.exec(await (await execute()).text()) ?? [];
+  expect(Math.abs(Number(width) - 255.12)).toBeGreaterThan(10);
+  maps.fail.clear();
+  maps.fail.add('file-html');
+  expect((await execute()).headers.get('content-type')).toBe('text/html');
+  maps.fail.add('print-html');
+  for (const task of [`${PRINT.sync}/execute`, `${PRINT.async}/submitJob`]) {
+    const answer = respond(task, asked(webMap([])));
+    expect([answer?.status, await answer?.text()]).toEqual([200, expect.stringMatching(/^<!doctype html>/)]);
+  }
 });

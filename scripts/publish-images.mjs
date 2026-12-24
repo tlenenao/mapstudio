@@ -4,9 +4,22 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { LABEL, labelOf } from './map-resources.mjs';
 
-// The decision on the rights over the SDK of the maps. Until it is accepted, no image that holds the SDK goes out.
+// The decision on the rights over the SDK of the maps. An image that holds the SDK goes out only when it is accepted,
+// allows the publication on its own line, and leaves no question without an answer.
 export const ADR = new URL('../docs/adr/0074-map-sdk-redistribution.md', import.meta.url);
-export const isAccepted = (adr) => /^- \*\*Statut\*\* : acceptée/m.test(adr);
+// The rows of its table: question, reason, answer.
+export const QUESTIONS = /^\|[^|]+\? \|[^|]*\|([^|]*)\|$/gm;
+export function isAccepted(adr) {
+  const publication = [...adr.matchAll(/^- \*\*Publication du SDK\*\* : ?(.*)$/gm)];
+  const answers = [...adr.matchAll(QUESTIONS)].map(([, answer]) => answer.trim());
+  return (
+    /^- \*\*Statut\*\* : acceptée(?!\p{L})/mu.test(adr) &&
+    publication.length === 1 &&
+    publication[0][1] === 'autorisée' &&
+    answers.length === 3 &&
+    answers.every((answer) => answer !== '' && !/^aucune/i.test(answer))
+  );
+}
 
 export async function publish({
   services,
@@ -68,7 +81,7 @@ export async function publish({
       return {
         failed: true,
         lines: [
-          'Nothing was published: the right to distribute the SDK of the maps is not established (ADR-74, proposed).',
+          'Nothing was published: the right to distribute the SDK of the maps is not established (ADR-74).',
           'Build the images with MAP_RESOURCES=absent.',
           ...names.map((name, i) => `- ${name}: ${LABEL}=${labels[i]}`),
         ],

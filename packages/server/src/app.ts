@@ -114,9 +114,10 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
   app.setNotFoundHandler(async (request, reply) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') return notFound();
     // The page to print belongs to the renderer. Whatever its case: the router of the page may ignore it.
-    // A compressed file is no address of the application either.
+    // A compressed file is no address of the application either, nor a file of the maps that is missing.
+    // A malformed address never comes here: the router refuses it.
     const [path = ''] = request.url.split('?');
-    if (/^\/render(\/|$)|\.(br|gz)$/i.test(decodeURI(path))) return notFound();
+    if (/^\/(render|sdk|glyphs)(\/|$)|\.(br|gz)$/i.test(decodeURI(path))) return notFound();
     return reply.sendFile('index.html');
   });
   return app;

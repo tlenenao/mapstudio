@@ -1,6 +1,6 @@
 // Writes the inventory of everything third-party that is distributed, and refuses a licence that is not allowed.
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Licences that allow redistribution without conditions on the code of the project.
@@ -41,18 +41,21 @@ const embedded = [
 // code of the project. Its text and the address of its source are beside it in the image (deploy/render.Dockerfile).
 const separate = [{ name: 'ghostscript', version: '10.08.1', license: 'AGPL-3.0-only' }];
 // The SDK of the maps, and what it brings under a licence of its maker: each package by its name and exact version,
-// for each one was read. Only in an image built with MAP_RESOURCES=included, never published as long as ADR-74 is
-// not accepted. Their notices follow the inventory.
-const mapSdk = {
-  '@amcharts/amcharts5 5.20.8': 'Free amCharts license (linkware)',
-  '@arcgis/core 5.2.13': 'Esri Master License Agreement',
-  '@arcgis/lumina 5.2.13': 'Esri Master License Agreement',
-  '@arcgis/toolkit 5.2.13': 'Esri Master License Agreement',
-  '@esri/calcite-components 5.2.2': 'Esri Master License Agreement',
-  '@esri/calcite-design-tokens 4.2.0': 'Esri Master License Agreement',
-  '@esri/calcite-ui-icons 4.6.0': 'Esri Master License Agreement',
-  'markerjs2 2.32.7': 'marker.js 2 Linkware License',
-};
+// for each one was read. Only in an image built with MAP_RESOURCES=included, never published as long as ADR-74 does
+// not allow it. Their notices follow the inventory. The other images have no package of the maps, and refuse them.
+const hasMaps = existsSync(new URL('../packages/map/package.json', import.meta.url));
+const mapSdk = !hasMaps
+  ? {}
+  : {
+      '@amcharts/amcharts5 5.20.8': 'Free amCharts license (linkware)',
+      '@arcgis/core 5.2.13': 'Esri Master License Agreement',
+      '@arcgis/lumina 5.2.13': 'Esri Master License Agreement',
+      '@arcgis/toolkit 5.2.13': 'Esri Master License Agreement',
+      '@esri/calcite-components 5.2.2': 'Esri Master License Agreement',
+      '@esri/calcite-design-tokens 4.2.0': 'Esri Master License Agreement',
+      '@esri/calcite-ui-icons 4.6.0': 'Esri Master License Agreement',
+      'markerjs2 2.32.7': 'marker.js 2 Linkware License',
+    };
 
 // Recursive: the root of the workspace has no production dependency.
 const answer = execFileSync('pnpm', ['licenses', 'list', '--recursive', '--prod', '--json'], {

@@ -1,24 +1,20 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 
 // Runs the script with a pnpm that answers with the given licences.
-function check(licenses) {
+function check(licenses, script = join(import.meta.dirname, 'licenses.mjs')) {
   const bin = mkdtempSync(join(tmpdir(), 'licenses-'));
   try {
     writeFileSync(join(bin, 'answer.json'), JSON.stringify(licenses));
     writeFileSync(join(bin, 'pnpm'), `#!/bin/sh\ncat '${join(bin, 'answer.json')}'\n`, { mode: 0o755 });
-    const { status, stdout, stderr } = spawnSync(
-      process.execPath,
-      [join(import.meta.dirname, 'licenses.mjs')],
-      {
-        encoding: 'utf8',
-        env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` },
-      },
-    );
+    const { status, stdout, stderr } = spawnSync(process.execPath, [script], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` },
+    });
     return { status, stdout, stderr };
   } finally {
     rmSync(bin, { recursive: true });
@@ -81,12 +77,12 @@ const manifestOfMap = JSON.parse(
 const sdk = { name: '@arcgis/core', versions: [manifestOfMap.dependencies['@arcgis/core']] };
 
 // With a folder that holds these files, as pnpm gives it.
-function checkMaker(entry, files) {
+function checkMaker(entry, files, script) {
   const folder = mkdtempSync(join(tmpdir(), 'maker-'));
   try {
     for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
     mkdirSync(join(folder, 'license'));
-    return check({ MIT: [mit], Unknown: [{ ...entry, paths: [folder] }] });
+    return check({ MIT: [mit], Unknown: [{ ...entry, paths: [folder] }] }, script);
   } finally {
     rmSync(folder, { recursive: true });
   }
@@ -121,4 +117,23 @@ test('refuses a package of the same maker that is not named', () => {
 });
 test('accepts a choice between licences when each one is allowed', () => {
   assert.equal(check({ '(MIT OR CC0-1.0)': [mit] }).status, 0);
+});
+// As in the image without the maps, which has no package for them.
+test('refuses what comes with the SDK of the maps when their package is not there', () => {
+  const root = mkdtempSync(join(tmpdir(), 'no-maps-'));
+  try {
+    mkdirSync(join(root, 'scripts'));
+    const script = join(root, 'scripts/licenses.mjs');
+    copyFileSync(join(import.meta.dirname, 'licenses.mjs'), script);
+    for (const [name, version] of [
+      ['@amcharts/amcharts5', '5.20.8'],
+      ['markerjs2', '2.32.7'],
+    ]) {
+      const { status, stderr } = checkMaker({ name, versions: [version] }, { LICENSE: 'x' }, script);
+      assert.equal(status, 1);
+      assert.ok(stderr.includes(`${name} ${version}`));
+    }
+  } finally {
+    rmSync(root, { recursive: true });
+  }
 });

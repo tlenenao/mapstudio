@@ -10,6 +10,7 @@ import {
 import { DataError, type DataScope, queryKey } from '@mapstudio/data';
 import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { shallow } from 'zustand/shallow';
 import { ApiFailure, createRequest } from '../persistence/api.ts';
 import { texts } from '../texts.ts';
 import type { DataSession } from './open.ts';
@@ -131,7 +132,7 @@ export function useVersions(session: DataSession, definition: Definition): Reado
       };
     }),
   );
-  return new Map(
+  const now = new Map(
     refs.map((ref, i): [string, VersionState] => {
       const indicator = offered[i];
       if (indicator) return [ref, { status: 'ready', indicator, retired: false }];
@@ -141,6 +142,11 @@ export function useVersions(session: DataSession, definition: Definition): Reado
       return [ref, error ? { status: 'error', message: messageOf(error) } : { status: 'loading' }];
     }),
   );
+  // The same Map when nothing changed: the settings render again at each new one.
+  const [held, setHeld] = useState(now);
+  if (held.size === now.size && [...now].every(([ref, state]) => shallow(held.get(ref), state))) return held;
+  setHeld(now);
+  return now;
 }
 
 /** By identifier of block. The same session for the life of the component. */

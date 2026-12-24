@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { ADR, isAccepted, publish } from './publish-images.mjs';
+import { ADR, isAccepted, publish, QUESTIONS } from './publish-images.mjs';
 
 const tag = 'a'.repeat(40);
 const isPrivate = (name) => ({ status: 200, body: { name, visibility: 'private' } });
@@ -149,12 +149,39 @@ test('publishes the maps once the decision on their rights is accepted', async (
   assert.equal(failed, false);
   assert.deepEqual(pushes, real);
 });
-test('reads the decision in its status only', () => {
-  const adr = (status) => `# ADR-74\n\n- **Statut** : ${status}\n- **Contexte** : acceptée ?\n`;
-  assert.equal(isAccepted(adr('acceptée, réponse du propriétaire')), true);
-  for (const status of ['proposée', 'proposée ; deviendra acceptée', 'non acceptée', ''])
-    assert.equal(isAccepted(adr(status)), false, status);
+const decision = { status: 'acceptée', publication: 'autorisée', answers: ['non', 'oui', 'oui, privée'] };
+const adr = (changes) => {
+  const { status, publication, answers } = { ...decision, ...changes };
+  const rows = answers.map((answer, i) => `| Question ${i} ? | Parce que. | ${answer} |`).join('\n');
+  return `# ADR-74\n\n- **Statut** : ${status}\n- **Publication du SDK** : ${publication}\n\n| Question | Pourquoi | Réponse |\n| --- | --- | --- |\n${rows}\n`;
+};
+test('opens the publication with every condition', () => {
+  assert.equal(isAccepted(adr({})), true);
+  assert.equal(isAccepted(adr({ status: 'acceptée ; réponse écrite' })), true);
 });
-test('finds the status of the decision', () => {
-  assert.match(readFileSync(ADR, 'utf8'), /^- \*\*Statut\*\* : (proposée|acceptée)/m);
+for (const changes of [
+  { status: 'proposée' },
+  { status: 'proposée ; deviendra acceptée' },
+  { status: 'non acceptée' },
+  { publication: 'non autorisée' },
+  { publication: 'autorisée sous réserve' },
+  { publication: 'Autorisée' },
+  { publication: '' },
+  { answers: ['oui', 'oui', 'aucune'] },
+  { answers: ['Aucune', 'oui', 'oui'] },
+  { answers: ['oui', '', 'oui'] },
+  { answers: ['oui', 'oui'] },
+]) {
+  test(`keeps the publication closed with ${JSON.stringify(changes)}`, () => {
+    assert.equal(isAccepted(adr(changes)), false);
+  });
+}
+test('keeps it closed without the line on the publication', () => {
+  assert.equal(isAccepted(adr({}).replace(/^- .*Publication.*\n/m, '')), false);
+});
+test('finds each condition in the decision itself', () => {
+  const text = readFileSync(ADR, 'utf8');
+  assert.match(text, /^- \*\*Statut\*\* : (proposée|acceptée)/m);
+  assert.match(text, /^- \*\*Publication du SDK\*\* : (non )?autorisée$/m);
+  assert.equal(text.match(QUESTIONS).length, 3);
 });

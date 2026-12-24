@@ -8,10 +8,12 @@ import {
   type Feature,
   type Layer,
   layerAt,
+  numberOf,
   type Point,
   partsOf,
   type Row,
   select,
+  wkidOf,
 } from './layers.ts';
 import { compile, ServiceError, UnknownRequest } from './sql.ts';
 
@@ -25,7 +27,6 @@ type MapSymbol =
       style: string;
       color: Color | null;
       size: number;
-      angle?: number;
       outline?: Line | null;
     };
 type Stop = { value: number; color?: Color; size?: number; transparency?: number };
@@ -68,7 +69,7 @@ type Definition = Record<string, unknown> & {
 /** What the service received in `Web_Map_as_JSON`. */
 export type PrintedMap = {
   mapOptions: Record<string, unknown> & {
-    extent: { xmin: number; ymin: number; xmax: number; ymax: number };
+    extent: { xmin: number; ymin: number; xmax: number; ymax: number; spatialReference?: unknown };
     scale: number;
     rotation?: number;
     background?: { color: number[] };
@@ -77,7 +78,6 @@ export type PrintedMap = {
   operationalLayers: OperationalLayer[];
   baseMap?: { title?: string; baseMapLayers: OperationalLayer[] };
   layoutOptions?: { legendOptions?: unknown } | null;
-  background?: unknown;
 };
 
 const refuse = (reason: string): never => {
@@ -85,10 +85,23 @@ const refuse = (reason: string): never => {
 };
 function only(where: string, found: object, known: string): void {
   const names = known.split(/\s+/);
-  // The SDK writes the options that are off.
+  // The SDK writes the options that are off: null, false or 0.
   for (const [name, value] of Object.entries(found))
-    if (value !== null && value !== undefined && value !== false && !names.includes(name))
+    if (value && !names.includes(name))
       refuse(`${where}.${name} is not known, ${JSON.stringify(value).slice(0, 200)}`);
+}
+
+const projection = (where: string, reference: unknown) => {
+  if (reference && wkidOf(JSON.stringify(reference)) !== 'mercator')
+    refuse(`${where} in another projection, ${JSON.stringify(reference)}`);
+};
+/** What `draw` does not draw is refused, on no feature too. */
+function checked(symbol: MapSymbol | null | undefined): void {
+  if (!symbol) return;
+  only('symbol', symbol, 'type style color size width outline');
+  const known = ['esriSLSSolid', 'esriSLSNull', 'esriSFSSolid', 'esriSFSNull', ...Object.keys(MARKS)];
+  if (!known.includes(symbol.style)) refuse(`no drawing for ${symbol.style}`);
+  if ('outline' in symbol) checked(symbol.outline);
 }
 
 // The blends that the service prints. Those of PDF and of CSS have the same names, but for their form.
@@ -107,13 +120,21 @@ export type Page = {
   notDrawn: string[];
 };
 
-/** `accepts`: whether the server that prints can read a layer with this token. */
-export function drawPage(map: PrintedMap, accepts: (token: string | undefined) => boolean): Page {
-  only('map', map, 'mapOptions exportOptions operationalLayers baseMap layoutOptions background version');
+/** `accepts`: whether the server that prints can read a layer with this token. `added`: the layers of one test. */
+export function drawPage(
+  map: PrintedMap,
+  accepts: (token: string | undefined) => boolean,
+  added: readonly Layer[] = [],
+): Page {
+  only('map', map, 'mapOptions exportOptions operationalLayers baseMap layoutOptions version');
+  // Without a layout there is no legend. The SDK asks for one all the same.
+  only('layoutOptions', map.layoutOptions ?? {}, 'legendOptions');
   const { mapOptions, exportOptions, baseMap } = map;
-  only('mapOptions', mapOptions, 'extent scale rotation spatialReference showAttribution background');
+  only('mapOptions', mapOptions, 'extent scale rotation spatialReference background');
   only('exportOptions', exportOptions, 'dpi outputSize enablePdfAccessibility');
   const { extent, scale, rotation = 0 } = mapOptions;
+  projection('the map', mapOptions.spatialReference);
+  projection('the extent', extent.spatialReference);
   // The real one then shows the whole extent, at a scale that the page does not know.
   if (!(scale > 0)) refuse('no scale');
   const { dpi, outputSize } = exportOptions;
@@ -144,10 +165,11 @@ export function drawPage(map: PrintedMap, accepts: (token: string | undefined) =
     const blend = layer.blendMode ?? 'normal';
     if (!BLENDS.includes(blend)) refuse(`the blend ${blend} of ${name} cannot be printed`);
     const { minScale = 0, maxScale = 0 } = layer;
-    if (layer.visibility === false || (minScale && scale > minScale) || (maxScale && scale < maxScale))
-      continue;
     const drawing: Drawing = { opacity: layer.opacity ?? 1, blend, shapes: [] };
-    page.drawings.push(drawing);
+    // What is hidden is checked too, but for its symbols.
+    const shown =
+      layer.visibility !== false && !(minScale && scale > minScale) && !(maxScale && scale < maxScale);
+    if (shown) page.drawings.push(drawing);
     const common = 'id title opacity visibility blendMode minScale maxScale layerType type itemId token';
     if (layer.styleUrl) {
       only(name, layer, `${common} styleUrl additionalTokens`);
@@ -191,20 +213,32 @@ export function drawPage(map: PrintedMap, accepts: (token: string | undefined) =
             features: featureSet.features,
           } as Layer,
         }))
-      : [{ definition: layer.layerDefinition ?? {}, source: layerAt(layer.url ?? '') }];
+      : [{ definition: layer.layerDefinition ?? {}, source: layerAt(layer.url ?? '', added) }];
+    for (const { definition } of parts)
+      only(
+        name,
+        definition,
+        layer.featureCollection
+          ? 'geometryType fields drawingInfo name objectIdField'
+          : 'definitionExpression drawingInfo featureReduction',
+      );
+    for (const feature of layer.featureCollection?.layers.flatMap(({ featureSet }) => featureSet.features) ??
+      []) {
+      only('feature', feature, 'attributes geometry');
+      projection('a feature', (feature.geometry as { spatialReference?: unknown }).spatialReference);
+    }
+    if (!shown) continue;
     // ASSUMPTION: the server does not use the token of the print itself to read a protected layer.
     if (layer.url && (!accepts(layer.token) || parts.some(({ source }) => source.forbidden)))
       throw new ServiceError(400, 'Error executing tool.', [`Failed to create layer from URL ${layer.url}`]);
     for (const { definition, source } of parts) {
-      if (!layer.featureCollection)
-        only(name, definition, 'definitionExpression drawingInfo featureReduction minScale maxScale');
       // ponytail: the points are drawn one by one, and the page says so. The real service draws the groups.
       const { featureReduction } = definition as { featureReduction?: { type: string } | null };
       if (featureReduction && featureReduction.type !== 'cluster')
         refuse(`no drawing for ${name} reduced by ${featureReduction.type}`);
       if (featureReduction) page.notDrawn.push(`groups of ${name}`);
       const { renderer = source.renderer as Renderer, labelingInfo, ...rest } = definition.drawingInfo ?? {};
-      only(`${name}.drawingInfo`, rest, 'transparency showLabels');
+      only(`${name}.drawingInfo`, rest, '');
       const features = select(source, { where: definition.definitionExpression ?? '' });
       drawing.shapes.push(...drawLayer(renderer, source, features, place, scale));
       // ponytail: a text needs an embedded font and the language of its expression. Asked, but only said.
@@ -236,12 +270,10 @@ function drawLayer(
   place: (point: Point) => Point,
   scale: number,
 ): Shape[] {
-  const read = (field: unknown): ((row: Row) => number | string | null) =>
-    compile(String(field), fields) as never;
   // One value for each feature, divided as asked.
   const reader = (by: { field?: unknown; normalizationField?: unknown; normalizationType?: unknown }) => {
-    const [own, total] = [read(by.field), renderer.normalizationTotal as number];
-    const norm = by.normalizationField ? read(by.normalizationField) : null;
+    const [own, total] = [numberOf(String(by.field), { fields }), renderer.normalizationTotal as number];
+    const norm = by.normalizationField ? numberOf(String(by.normalizationField), { fields }) : null;
     return (row: Row): number | null => {
       const value = own(row);
       if (typeof value !== 'number') return null;
@@ -255,6 +287,17 @@ function drawLayer(
   if (renderer.type === 'heatmap') return heatmap(renderer, features, place, reader);
   if (renderer.type === 'dotDensity') return dots(renderer, features, place, reader, scale);
 
+  const infosOf = (known: string, found: unknown) => {
+    const infos = (found ?? []) as { symbol: MapSymbol }[];
+    for (const info of infos) {
+      only('class', info, `label description symbol ${known}`);
+      checked(info.symbol);
+    }
+    return infos;
+  };
+  for (const symbol of [renderer.symbol, renderer.defaultSymbol, renderer.backgroundFillSymbol])
+    checked(symbol as MapSymbol | null);
+
   let symbolOf: (row: Row) => MapSymbol | null;
   if (renderer.type === 'simple') {
     only('renderer', renderer, `${common} symbol`);
@@ -265,8 +308,13 @@ function drawLayer(
       renderer,
       `${common} field1 field2 field3 fieldDelimiter defaultSymbol defaultLabel uniqueValueInfos uniqueValueGroups`,
     );
-    const keys = [renderer.field1, renderer.field2, renderer.field3].filter(Boolean).map(read);
-    const infos = (renderer.uniqueValueInfos ?? []) as { value: string | number; symbol: MapSymbol }[];
+    const keys = [renderer.field1, renderer.field2, renderer.field3]
+      .filter(Boolean)
+      .map((field) => compile(String(field), fields));
+    const infos = infosOf('value', renderer.uniqueValueInfos) as {
+      value: string | number;
+      symbol: MapSymbol;
+    }[];
     if (infos.length === 0) refuse('categories without uniqueValueInfos');
     const symbols = new Map(infos.map(({ value, symbol }) => [String(value), symbol]));
     symbolOf = (row) =>
@@ -281,7 +329,7 @@ function drawLayer(
       normalizationTotal defaultSymbol defaultLabel backgroundFillSymbol`,
     );
     const value = reader(renderer);
-    const infos = renderer.classBreakInfos as {
+    const infos = infosOf('classMinValue classMaxValue', renderer.classBreakInfos) as {
       classMinValue?: number;
       classMaxValue: number;
       symbol: MapSymbol;
@@ -309,6 +357,8 @@ function drawLayer(
       { value: Number(maxDataValue), size: Number(maxSize) },
     ];
     const used = stops ?? ends;
+    if (!stops && type !== 'sizeInfo') refuse(`${type} without stops`);
+    for (const stop of used) only('stop', stop, 'value color size transparency label');
     if (
       type === 'sizeInfo' &&
       !used.every(({ size, value }) => Number.isFinite(size) && Number.isFinite(value))
@@ -345,41 +395,28 @@ function drawLayer(
   });
 }
 
+const SQUARE: Point[] = [
+  [-0.5, -0.5],
+  [0.5, -0.5],
+  [0.5, 0.5],
+  [-0.5, 0.5],
+];
 const MARKS: Record<string, Point[]> = {
   // ponytail: 32 sides, under a hundredth of a millimetre from a circle of 10 points.
   esriSMSCircle: Array.from({ length: 32 }, (_, i): Point => {
     const angle = (i * Math.PI) / 16;
     return [Math.cos(angle) / 2, Math.sin(angle) / 2];
   }),
-  esriSMSSquare: [
-    [-0.5, -0.5],
-    [0.5, -0.5],
-    [0.5, 0.5],
-    [-0.5, 0.5],
-  ],
-  esriSMSDiamond: [
-    [0, -0.5],
-    [0.5, 0],
-    [0, 0.5],
-    [-0.5, 0],
-  ],
-  esriSMSTriangle: [
-    [0, -0.5],
-    [0.5, 0.5],
-    [-0.5, 0.5],
-  ],
+  esriSMSSquare: SQUARE,
 };
 function draw(symbol: MapSymbol, parts: Point[][], geometryType: Layer['geometryType']): Shape[] {
   if (symbol.type === 'esriSLS')
     return [{ parts, closed: geometryType === 'esriGeometryPolygon', line: symbol }];
   if (symbol.type === 'esriSFS') {
-    if (!['esriSFSSolid', 'esriSFSNull'].includes(symbol.style)) refuse(`no drawing for ${symbol.style}`);
     const fill = symbol.style === 'esriSFSNull' ? null : symbol.color;
     return [{ parts, closed: true, fill, line: symbol.outline ?? null }];
   }
-  const mark = symbol.type === 'esriSMS' && MARKS[symbol.style];
-  if (!mark || symbol.angle)
-    return refuse(`no drawing for the symbol ${JSON.stringify(symbol).slice(0, 200)}`);
+  const mark = MARKS[symbol.style] as Point[];
   // ASSUMPTION: a mark for an area stands at its centre of gravity.
   const [x, y] = centroid(parts[0] as Point[]);
   const ring = mark.map(([right, down]): Point => [x + right * symbol.size, y + down * symbol.size]);
@@ -464,7 +501,6 @@ function dots(
     backgroundColor,
     outline,
     dotSize = 1,
-    seed = 1,
   } = renderer as unknown as {
     attributes: { field: string; color: Color }[];
     dotValue: number;
@@ -472,65 +508,41 @@ function dots(
     backgroundColor?: Color | null;
     outline?: Line | null;
     dotSize?: number;
-    seed?: number;
   };
   if (!(dotValue > 0)) refuse('dots without a value');
   // Closer, the same area holds more dots: each is worth less.
   const worth = referenceScale ? dotValue * (scale / referenceScale) ** 2 : dotValue;
+  checked(outline);
   const reads = attributes.map(({ field, color }) => ({ color, value: reader({ field }) }));
-  // ASSUMPTION: the size of a dot is in points. Not the places of the SDK: only their number and their colours can be compared.
-  let state = Math.max(1, Math.abs(Math.trunc(seed)) % 2147483647);
-  const random = () => {
-    state = (state * 48271) % 2147483647;
-    return state / 2147483647;
-  };
+  // ASSUMPTION: the size of a dot is in points. ponytail: their number and their colours only, in a spiral around the
+  // centre. The SDK and the real service spread them over the area, in places that `seed` gives.
   return features.flatMap(({ attributes: row, geometry }) => {
-    const ring = (partsOf(geometry)[0] as Point[]).map(place);
-    const [xs, ys] = [ring.map(([x]) => x), ring.map(([, y]) => y)];
-    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const inside = (x: number, y: number) =>
-      ring.reduce((within, [ax, ay], i) => {
-        const [bx, by] = ring[(i + 1) % ring.length] as Point;
-        return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !within : within;
-      }, false);
-    const shapes: Shape[] = [
-      { parts: [ring], closed: true, fill: backgroundColor ?? null, line: outline ?? null },
-    ];
-    for (const { color, value } of reads) {
+    const parts = partsOf(geometry).map((part) => part.map(place));
+    const [x, y] = centroid(parts[0] as Point[]);
+    const colors = reads.flatMap(({ color, value }) => {
       const count = Math.round((value(row) ?? 0) / worth);
       if (count > 100_000) refuse(`${count} dots in one area`);
-      for (let drawn = 0; drawn < count; ) {
-        const [x, y] = [between(left, right, random()), between(top, bottom, random())];
-        if (!inside(x, y)) continue;
-        drawn++;
-        const half = dotSize / 2;
-        const square: Point[] = [
-          [x - half, y - half],
-          [x + half, y - half],
-          [x + half, y + half],
-          [x - half, y + half],
-        ];
-        shapes.push({ parts: [square], closed: true, fill: color });
-      }
-    }
-    return shapes;
+      return Array.from({ length: Math.max(0, count) }, () => color);
+    });
+    return [
+      { parts, closed: true, fill: backgroundColor ?? null, line: outline ?? null },
+      ...colors.map((fill, i): Shape => {
+        const [across, down] = [Math.cos(i * 2.4) * Math.sqrt(i), Math.sin(i * 2.4) * Math.sqrt(i)];
+        const square = SQUARE.map(
+          ([sx, sy]): Point => [x + (across + sx) * dotSize, y + (down + sy) * dotSize],
+        );
+        return { parts: [square], closed: true, fill };
+      }),
+    ];
   });
 }
 
 const round = (value: number) => Number(value.toFixed(3));
-// ASSUMPTION: the lengths of the dashes, in widths of the line.
-const DASHES: Record<string, number[]> = {
-  esriSLSSolid: [],
-  esriSLSDash: [4, 3],
-  esriSLSDot: [1, 3],
-  esriSLSDashDot: [4, 3, 1, 3],
-};
 const alphaOf = (color: Color) => round((color[3] ?? 255) / 255);
 /** The line as it is drawn, or null. */
-function strokeOf({ line }: Shape): { color: Color; width: number; dashes: number[] } | null {
+function strokeOf({ line }: Shape): { color: Color; width: number } | null {
   if (!line?.color || line.style === 'esriSLSNull' || line.width === 0) return null;
-  const dashes = DASHES[line.style] ?? refuse(`no drawing for the line ${line.style}`);
-  return { color: line.color, width: line.width, dashes: dashes.map((length) => round(length * line.width)) };
+  return { color: line.color, width: line.width };
 }
 
 export function pdfOf({ width, height, background, drawings }: Page): Buffer {
@@ -566,7 +578,7 @@ export function pdfOf({ width, height, background, drawings }: Page): Buffer {
       const [fill, stroke] = [shape.fill && alphaOf(shape.fill) > 0 ? shape.fill : null, strokeOf(shape)];
       if (!fill && !stroke) continue;
       if (fill) content.push(`${rgb(fill)} rg`);
-      if (stroke) content.push(`${rgb(stroke.color)} RG ${stroke.width} w [${stroke.dashes.join(' ')}] 0 d`);
+      if (stroke) content.push(`${rgb(stroke.color)} RG ${stroke.width} w`);
       const [a, b] = [fill ? alphaOf(fill) : 1, stroke ? alphaOf(stroke.color) : 1];
       content.push(state(`${a}-${b}`, `/ca ${a} /CA ${b}`));
       for (const part of shape.parts) {
@@ -638,7 +650,7 @@ export function svgOf({ width, height, background, drawings }: Page): Buffer {
         .join('');
       return `<path d="${d}" fill-rule="evenodd" ${fill ? `fill="${rgb(fill)}" fill-opacity="${alphaOf(fill)}"` : 'fill="none"'}${
         stroke
-          ? ` stroke="${rgb(stroke.color)}" stroke-opacity="${alphaOf(stroke.color)}" stroke-width="${stroke.width}" stroke-dasharray="${stroke.dashes.join(' ') || 'none'}"`
+          ? ` stroke="${rgb(stroke.color)}" stroke-opacity="${alphaOf(stroke.color)}" stroke-width="${stroke.width}"`
           : ''
       }/>`;
     });
