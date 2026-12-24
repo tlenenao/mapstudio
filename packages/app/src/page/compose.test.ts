@@ -7,7 +7,6 @@ import {
   type DataResult,
   DEFAULT_THEME,
   type Definition,
-  type FrozenParagraph,
   pageOf,
   type SlotId,
   type SvgNode,
@@ -17,7 +16,6 @@ import { describe, expect, it } from 'vitest';
 import { moveBlock, removeBlocks } from '../editor/placement.ts';
 import { createEditorStore } from '../editor/store.ts';
 import { definitionOf, freeBlock, textBlock } from '../editor/testing.ts';
-import type { Measurer } from '../text/freeze.ts';
 import {
   type BlockData,
   type ComposeInput,
@@ -26,39 +24,7 @@ import {
   createComposer,
   missingIn,
 } from './compose.ts';
-
-// A paragraph is as many millimetres high as it has characters. Nothing is cached: every object is new.
-function fakeMeasurer() {
-  const frozen: string[] = [];
-  const measurer: Measurer = {
-    async freeze({ text, width, body, theme }) {
-      frozen.push(`${text[0]?.runs[0]?.text} ${body}`);
-      await null;
-      let y = 0;
-      return text.map(({ runs }): FrozenParagraph => {
-        const height = runs.reduce((sum, run) => sum + run.text.length, 0);
-        const paragraph: FrozenParagraph = {
-          tag: 'p',
-          style: {
-            family: theme.fonts.body,
-            size: body,
-            lineHeight: 1.4,
-            weight: 400,
-            color: theme.colors.text,
-          },
-          y,
-          height,
-          lines: runs.length > 0 ? [{ runs: [...runs], x: 0, width, baseline: 1, wordSpacing: 0 }] : [],
-          key: 'k',
-        };
-        y += height;
-        return paragraph;
-      });
-    },
-    measureText: (text) => text.length,
-  };
-  return { measurer, frozen };
-}
+import { fakeMeasurer } from './testing.ts';
 
 const result: DataResult = {
   indicator: 'repairs@1',
@@ -108,6 +74,7 @@ const inputOf = (definition: Definition, results: Record<string, BlockData> = {}
   theme: DEFAULT_THEME,
   results: new Map(Object.entries(results)),
   metadata: { author: 'Amber', date: '2026-01-15T09:00:00.000Z', revision: 1 },
+  timeZone: 'Europe/Berlin',
 });
 const composed = (definition: Definition, results?: Record<string, BlockData>) =>
   compose(inputOf(definition, results), fakeMeasurer().measurer, null);
@@ -276,9 +243,19 @@ describe('compose', () => {
         ['d', 'chart', 'not-additive'],
       ]);
     });
-    it('missing-alt, not for a decorative shape nor a text', async () => {
-      const page = definitionOf(kpi('k', null), freeBlock('f', 0, 0), textBlock('t', 'main', 0), cited);
-      expect(kinds(await composed(page, { k: ready() }))).toEqual([['k', 'missing-alt', '']]);
+    it('missing-alt, not for a decorative shape, a text nor data, which describe themselves', async () => {
+      const icon: Block = {
+        ...{ id: 'i', type: 'pictogram', mode: 'locked', alt: null, icon: 'wrench@1' },
+        placement: grid('main', 1),
+      };
+      const page = definitionOf(
+        kpi('k', null),
+        icon,
+        freeBlock('f', 0, 0),
+        textBlock('t', 'main', 0),
+        cited,
+      );
+      expect(kinds(await composed(page, { k: ready() }))).toEqual([['i', 'missing-alt', '']]);
     });
     it('missing-source: no block of sources, or another source in it', async () => {
       const missing = [['k', 'missing-source', 'Atelier d’exemple']];
@@ -302,6 +279,53 @@ describe('compose', () => {
       const text = "Source : Ate-\nlier\u00a0d'exemple";
       expect(kinds(await composed(definitionOf(kpi('k'), sources(text)), { k: ready() }))).toEqual([]);
     });
+  });
+});
+
+describe('an automatic block of sources', () => {
+  const auto: Block = {
+    ...{ id: 'src', type: 'text', mode: 'auto', alt: null, role: 'sources', text: [] },
+    placement: grid('footer', 0),
+  };
+  const page = definitionOf(kpi('k'), kpi('l'), auto);
+  const wordsOf = ({ document }: Composition) => {
+    const content = document.pages[0]?.blocks.find(({ id }) => id === 'src')?.content;
+    return content?.kind === 'text'
+      ? content.paragraphs.flatMap(({ lines }) => lines.flatMap(({ runs }) => runs.map(({ text }) => text)))
+      : [];
+  };
+  const from = (label: string): Partial<DataResult> => ({ source: { ...result.source, label } });
+  it('cites every block, in the configured time zone, and leaves the definition as it is', async () => {
+    const late = { ...result.source, queriedAt: '2026-01-15T23:30:00Z' };
+    const composition = await composed(page, { k: ready({ source: late }), l: ready({ source: late }) });
+    expect(wordsOf(composition).join('')).toBe(
+      'Source : Atelier d’exemple (données interrogées le 16 janvier 2026).',
+    );
+    expect(composition.definition).toBe(page);
+    expect(kinds(composition)).toEqual([]);
+  });
+  it('follows the data, and keeps the source of a figure that is being read again', async () => {
+    const { measurer } = fakeMeasurer();
+    const first = await compose(inputOf(page, { k: ready(from('A')), l: ready(from('B')) }), measurer, null);
+    expect(wordsOf(first).join('')).toMatch(/^Sources : A .* ; B /);
+    const { source } = { ...result, ...from('A') };
+    const results = {
+      k: { status: 'loading', previous: { ...result, source } },
+      l: ready(from('C')),
+    } as const;
+    const second = await compose(inputOf(page, results), measurer, first);
+    expect(wordsOf(second).join('')).toMatch(/^Sources : A .* ; C /);
+    expect(kinds(second)).toEqual([['k', 'loading', '']]);
+  });
+  it('takes the height of what it says', async () => {
+    const long = ready(from('x'.repeat(150)));
+    const { layout } = await composed(page, { k: long, l: long });
+    expect(layout.overflowing).toEqual(['src']);
+  });
+  it('is no longer written once the author has changed it', async () => {
+    const locked = definitionOf(kpi('k'), sources('Source : à la main'));
+    const composition = await composed(locked, { k: ready() });
+    expect(wordsOf(composition)).toEqual(['Source : à la main']);
   });
 });
 

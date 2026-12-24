@@ -9,7 +9,7 @@ test.use({
 
 for (const [limit, width] of [
   ['height', 700],
-  ['width', 450],
+  ['width', 380],
 ] as const) {
   test(`fits the page to the same size from a scrolled view, limited by its ${limit}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
