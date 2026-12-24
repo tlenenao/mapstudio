@@ -128,3 +128,42 @@ test('only what can be read for the entity and the period', () => {
   expect(inside(yearly, { period: { kind: 'between', from: '2024-01-01', to: '2024-12-31' } })).toBeDefined();
   expect(inside(yearly, { period: { kind: 'last-months', count: 6 } })).toBeUndefined();
 });
+
+test('a curve by quarter or by year is never cut', () => {
+  const over = (period: Period, finest: 'quarter' | 'year') =>
+    askFor('over-time', { ...FULL, date: { ...date, finest } }, { period, entity: null });
+  const between = (from: string, to: string): Period => ({ kind: 'between', from, to });
+  for (const unit of ['quarter', 'year'] as const)
+    expect(over({ kind: 'last-months', count: 98 }, unit)).toBeNull();
+  expect(over({ kind: 'last-complete', unit: 'year' }, 'quarter')).not.toBeNull();
+  expect(over(between('2023-04-01', '2024-03-31'), 'quarter')).not.toBeNull();
+  expect(over(between('2023-05-01', '2024-03-31'), 'quarter')).toBeNull();
+  expect(over(between('2023-04-01', '2024-03-30'), 'quarter')).toBeNull();
+  expect(over(between('2022-01-01', '2024-12-31'), 'year')).not.toBeNull();
+  expect(over(between('2022-04-01', '2025-03-31'), 'year')).toBeNull();
+});
+
+test('among peers, only the reference of everything', () => {
+  const zone = { ...REFERENCE, id: 'zone', level: 'zone' };
+  const against = (references: Indicator['references'], entity: { level: string; code: string }) =>
+    askFor('against', { ...FULL, additivity: 'ratio', references }, { period: CHOICE.period, entity });
+  const [peer, other] = [
+    { level: 'sector', code: 'S1' },
+    { level: 'street', code: 'A' },
+  ];
+  expect(against([zone, REFERENCE], peer)).toMatchObject({ entity: null, reference: 'all' });
+  expect(against([zone], peer)).toMatchObject({ entity: null, reference: null, compare: 'previous-year' });
+  expect(against([zone, REFERENCE], other)).toMatchObject({ reference: 'zone' });
+});
+
+test('a table by period has twelve of them at most', () => {
+  const related = (period: Period) =>
+    askFor('related', { ...FULL, dimensions: [dimensionOf('kind')] }, { period, entity: null });
+  expect(related({ kind: 'last-months', count: 12 })).not.toBeNull();
+  expect(related({ kind: 'last-months', count: 13 })).toBeNull();
+  // Twelve months long, over thirteen of them.
+  expect(related({ kind: 'between', from: '2024-01-15', to: '2025-01-14' })).toBeNull();
+  expect(
+    askFor('over-time', FULL, { period: { kind: 'last-months', count: 13 }, entity: null }),
+  ).not.toBeNull();
+});

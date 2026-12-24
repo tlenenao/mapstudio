@@ -44,3 +44,13 @@ test('at equal notes, the order of the list; without contours, a map comes after
     ),
   ).toEqual(['ranking', 'figure', 'overview', 'place']);
 });
+
+test('the first indicator is not ranked because another one has places', () => {
+  const list = [
+    indicatorOf('a', { dimensions: [dimensionOf('kind')] }),
+    indicatorOf('b', { dimensions: zoned }),
+  ];
+  expect(anglesOf(list, ZONINGS, null)).not.toContain('ranking');
+  // A map takes the indicator that has places.
+  expect(anglesOf(list, ZONINGS, null)).toContain('place');
+});

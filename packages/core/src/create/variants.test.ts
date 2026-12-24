@@ -353,3 +353,64 @@ test('the last whole period of the first indicator', () => {
       variantsOf({ ...defaultsFor(id, CATALOGUE, '2026-03-10'), format: 'square' }, CATALOGUE),
     ).not.toEqual([]);
 });
+
+test.each([
+  ['of all the places', 'who-leads', { entity: SECTOR }, 'entity'],
+  ['of another period', 'over-time', {}, 'period'],
+] as const)('a chart does not become a figure %s', (_, question, choice, own) => {
+  const variant = first([want('hero', 'figure'), want('main', 'chart', { question })], choice);
+  expect(requestsIn(variant.definition)[1]).toHaveProperty(own);
+  for (const result of [
+    resultOf({ points: groups(240), total: 240 }),
+    resultOf({ points: [masked('a'), masked('b')], total: 240 }),
+  ])
+    expect(settled(variant, inputOf(result)).at(-1)).toMatchObject({ id: 'main-1', type: 'chart' });
+});
+
+test('a masked result has no map, not even that of a place', () => {
+  const variant = first([want('main', 'map', { optional: true })], { entity: SECTOR });
+  const rings = [
+    [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 0],
+    ],
+  ] as const;
+  const zones = ['S1', 'S2'].map((code) => ({ code, name: code, rings }));
+  const options = { ...inputOf(resultOf()).options, highlight: 'S1' };
+  const input = inputOf(resultOf({ points: ['S1', 'S2'].map(masked), total: 240 }), {
+    ...{ shapes: { zoning: 'sector', zones }, options },
+  });
+  expect(settled(variant, input)).toEqual([]);
+});
+
+test('a locked block stays as it is', () => {
+  const variant = share(true);
+  for (const block of blocksOf(variant.definition)) block.mode = 'locked';
+  expect(settled(variant, null)).toHaveLength(1);
+  const input = inputOf(resultOf({ points: groups(60, 40), total: 100 }));
+  expect(settled(variant, input)).toEqual(dataOf(variant.definition));
+});
+
+const anglesWith = (
+  wants: Partial<Record<'change' | 'comparison' | 'overview' | 'figure', Template['wants']>>,
+) =>
+  anglesIn(
+    {},
+    { templates: Object.entries(wants).map(([angle, own]) => templateOf(angle as 'change', [...own])) },
+  );
+test('never two pages with the same data, nor one inside another', () => {
+  const hero = want('hero', 'figure');
+  const curve = want('main', 'chart', { question: 'over-time' });
+  const parts = want('main', 'chart', { question: 'what-share' });
+  expect(anglesWith({ change: [hero, curve], comparison: [curve, hero] })).toEqual(['change']);
+  expect(anglesWith({ change: [hero, curve, parts], comparison: [hero, parts] })).toEqual(['change']);
+  expect(anglesWith({ change: [hero, curve], comparison: [hero, curve, parts] })).toEqual([
+    'change',
+    'comparison',
+  ]);
+  // A single figure is another page, but not twice.
+  expect(anglesWith({ change: [hero, curve], figure: [hero] })).toEqual(['change', 'figure']);
+  expect(anglesWith({ change: [hero], figure: [hero] })).toEqual(['change']);
+});
