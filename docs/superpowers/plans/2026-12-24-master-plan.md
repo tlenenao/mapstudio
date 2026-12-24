@@ -32,7 +32,7 @@ Détail : `2026-12-24-phase-0.md`. **Sortie :** CI verte sur un projet vide, con
 
 ## Phase 1 : socle fluide (I1)
 
-**Sortie :** une page A4 réelle créée et exportée dans les budgets ; un PDF/X accepté par un imprimeur.
+Détail : `2026-12-24-phase-1.md`. **Sortie :** une page A4 réelle créée et exportée dans les budgets ; un PDF/X accepté par un imprimeur.
 
 | Id | Tâche | Dépend de | Zone |
 | --- | --- | --- | --- |
@@ -43,16 +43,16 @@ Détail : `2026-12-24-phase-0.md`. **Sortie :** CI verte sur un projet vide, con
 | 1.5 | Capacités des couches et planificateur de requêtes | 1.1 | data/planner |
 | 1.6 | Exécution, cache par empreinte, annulation, Workers | 1.5 | data/runtime |
 | 1.7 | Moteur graphique SVG : échelles, axes, nombres, formes de base du lot 1 | 1.1 | core/charts |
-| 1.8 | Coupures de ligne figées et césure | 1.1, S4 | core/text |
-| 1.9 | Jetons de style et composants d'interface accessibles | phase 0 | ui |
-| 1.10 | Base, migrations réversibles, API définitions, versions, verrou d'édition | 1.1 | server |
-| 1.11 | Page, sélection, glisser, redimensionner, repères, équivalents clavier | 1.2, 1.3, 1.9 | app/editor |
-| 1.12 | Blocs chiffre, graphique et texte (TipTap) | 1.6, 1.7, 1.8, 1.11 | app/blocks |
-| 1.13 | Brouillon local, sauvegarde incrémentale, reprise | 1.2, 1.10 | app/persistence |
-| 1.14 | Route `/render`, PDF, PNG, SVG | 1.12 | render |
+| 1.8 | Coupures de ligne figées et césure | 1.1, 1.3, 1.7, 1.9, S4 | core/text, app/text |
+| 1.9 | Jetons de style, composants d'interface accessibles, socle de l'application | 1.1 | ui, app/shell |
+| 1.10 | Base, migrations réversibles, API définitions, versions, verrou d'édition | 1.1, 1.2 | server, core/api |
+| 1.11 | Page, sélection, glisser, redimensionner, repères, équivalents clavier | 1.2, 1.3, 1.8, 1.9 | app/editor, app/page |
+| 1.12 | Blocs chiffre, graphique et texte (TipTap) | 1.4, 1.6, 1.7, 1.8, 1.10, 1.11 | app/blocks |
+| 1.13 | Brouillon local, sauvegarde incrémentale, reprise | 1.2, 1.4, 1.10, 1.11, 1.12 | app/persistence |
+| 1.14 | Route `/render`, PDF, PNG, SVG | 0.10, 1.10, 1.12, 1.13 | render, server/exports, app/render |
 | 1.15 | Superposition des cartes en trois couches | 1.14, S1 | render |
-| 1.16 | Profil imprimeur PDF/X-4 | 1.15, S2 | render |
-| 1.17 | Quinze scénarios chronométrés, budgets de poids | 1.13, 1.14 | e2e |
+| 1.16 | Profil imprimeur PDF/X-4 | 0.10, 1.15, S2 | render |
+| 1.17 | Quinze scénarios chronométrés, budgets de poids | 1.13, 1.14, S6 | e2e |
 | 1.18 | Contrôle croisé : une même page à lignes figées passe le PDF accessible et la conversion PDF/X-4, essayés séparément jusqu'ici | 1.8, 1.16, S7 | render |
 
 ## Phase 2 : quatre clics et élégance (I2)
@@ -81,7 +81,7 @@ Détail : `2026-12-24-phase-0.md`. **Sortie :** CI verte sur un projet vide, con
 
 | Id | Tâche | Dépend de | Zone |
 | --- | --- | --- | --- |
-| 3.1 | Adaptateur carte, cadres, deux cartes vivantes au plus | phase 2 | map/view |
+| 3.1 | Adaptateur carte, cadres, deux cartes vivantes au plus ; gardes du SDK (ADR-69) : intercepteur de requêtes, remplacement de `generateToken` et `signIn`, `registerToken`, sur `freshToken`, `refresh` et l'état `lost` de 1.4 | 1.4, phase 2 | map/view |
 | 3.2 | StyleSpec, règles de sémiologie et d'imprimabilité | phase 2 | core/style |
 | 3.3 | StyleSpec vers renderer par smart mapping | 3.1, 3.2 | map/style |
 | 3.4 | Suggestions en un clic et panneau léger | 3.3 | app/map |
