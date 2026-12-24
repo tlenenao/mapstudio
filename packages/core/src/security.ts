@@ -31,7 +31,7 @@ export function securityHeaders(connect: readonly string[]): Record<string, stri
       ...(maps ? [`style-src-attr 'unsafe-hashes' ${MAP_STYLES.map((hash) => `'${hash}'`).join(' ')}`] : []),
       "font-src 'self'",
       "img-src 'self' data: blob:",
-      // The SDK starts its Workers from a script that it makes. Refused, it does their work in the page.
+      // The SDK starts its Workers from a script that it makes: only a script already allowed can do so.
       `worker-src 'self'${maps ? ' blob:' : ''}`,
       ["connect-src 'self'", ...origins].join(' '),
       "base-uri 'none'",
