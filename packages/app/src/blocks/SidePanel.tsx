@@ -79,7 +79,11 @@ export function SidePanel({
         <h2 id="block-settings" ref={heading} tabIndex={-1} className={styles.title}>
           {texts.blocks[block.type]}
         </h2>
-        {block.type === 'kpi' ? <KpiPanel block={block} {...shared} /> : <ChartPanel block={block} {...shared} />}
+        {block.type === 'kpi' ? (
+          <KpiPanel block={block} {...shared} />
+        ) : (
+          <ChartPanel block={block} {...shared} />
+        )}
       </section>
     );
   };

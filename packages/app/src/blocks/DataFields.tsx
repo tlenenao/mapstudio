@@ -70,12 +70,7 @@ function Whole({
   const check = (text: string) =>
     /^[1-9]\d*$/.test(text) && Number(text) >= min && Number(text) <= max ? null : errors.number(min, max);
   return (
-    <Checked
-      label={label}
-      value={`${value}`}
-      check={check}
-      onChange={(text) => onChange(Number(text))}
-    />
+    <Checked label={label} value={`${value}`} check={check} onChange={(text) => onChange(Number(text))} />
   );
 }
 
@@ -201,11 +196,21 @@ function groupOf(key: string, limit: number): GroupBy {
   if (kind === 'time') return { kind, unit: name as TimeUnit };
   return kind === 'dimension' ? { kind, dimension: name, limit } : { kind: 'none' };
 }
-function GroupFields({ data: { groupBy }, indicator, edit }: { data: DataRequest; indicator: Indicator; edit: Edit }) {
+function GroupFields({
+  data: { groupBy },
+  indicator,
+  edit,
+}: {
+  data: DataRequest;
+  indicator: Indicator;
+  edit: Edit;
+}) {
   const options = [
     { value: 'none', label: fields.noGroup },
     ...indicator.dimensions.map(({ id, name }) => ({ value: `dimension ${id}`, label: name })),
-    ...(indicator.date ? optionsOf(units).map(({ value, label }) => ({ value: `time ${value}`, label })) : []),
+    ...(indicator.date
+      ? optionsOf(units).map(({ value, label }) => ({ value: `time ${value}`, label }))
+      : []),
   ];
   return (
     <>
@@ -256,7 +261,9 @@ export function DataFields({
       <Select
         label={fields.indicator}
         value={data.indicator}
-        options={indicator ? names : [{ value: data.indicator, label: fields.gone, isDisabled: true }, ...names]}
+        options={
+          indicator ? names : [{ value: data.indicator, label: fields.gone, isDisabled: true }, ...names]
+        }
         onChange={(ref) => {
           const next = indicators.find((one) => refOf(one) === ref);
           if (next) edit(({ data }) => changeIndicator(data, next));

@@ -248,13 +248,7 @@ describe('compose', () => {
         ...{ id: 'i', type: 'pictogram', mode: 'locked', alt: null, icon: 'wrench@1' },
         placement: grid('main', 1),
       };
-      const page = definitionOf(
-        kpi('k', null),
-        icon,
-        freeBlock('f', 0, 0),
-        textBlock('t', 'main', 0),
-        cited,
-      );
+      const page = definitionOf(kpi('k', null), icon, freeBlock('f', 0, 0), textBlock('t', 'main', 0), cited);
       expect(kinds(await composed(page, { k: ready() }))).toEqual([['i', 'missing-alt', '']]);
     });
     it('missing-source: no block of sources, or another source in it', async () => {
@@ -294,6 +288,9 @@ describe('an automatic block of sources', () => {
       ? content.paragraphs.flatMap(({ lines }) => lines.flatMap(({ runs }) => runs.map(({ text }) => text)))
       : [];
   };
+  // The false measurer gives a paragraph one millimetre per character: far too much for its slot.
+  const dataKinds = (composition: Composition) =>
+    kinds(composition).filter(([, kind]) => kind !== 'too-long');
   const from = (label: string): Partial<DataResult> => ({ source: { ...result.source, label } });
   it('cites every block, in the configured time zone, and leaves the definition as it is', async () => {
     const late = { ...result.source, queriedAt: '2026-01-15T23:30:00Z' };
@@ -302,7 +299,7 @@ describe('an automatic block of sources', () => {
       'Source : Atelier d’exemple (données interrogées le 16 janvier 2026).',
     );
     expect(composition.definition).toBe(page);
-    expect(kinds(composition)).toEqual([]);
+    expect(dataKinds(composition)).toEqual([]);
   });
   it('follows the data, and keeps the source of a figure that is being read again', async () => {
     const { measurer } = fakeMeasurer();
@@ -315,11 +312,11 @@ describe('an automatic block of sources', () => {
     } as const;
     const second = await compose(inputOf(page, results), measurer, first);
     expect(wordsOf(second).join('')).toMatch(/^Sources : A .* ; C /);
-    expect(kinds(second)).toEqual([['k', 'loading', '']]);
+    expect(dataKinds(second)).toEqual([['k', 'loading', '']]);
   });
   it('takes the height of what it says', async () => {
-    const long = ready(from('x'.repeat(150)));
-    const { layout } = await composed(page, { k: long, l: long });
+    expect((await composed(page, {})).layout.overflowing).toEqual([]);
+    const { layout } = await composed(page, { k: ready(), l: ready() });
     expect(layout.overflowing).toEqual(['src']);
   });
   it('is no longer written once the author has changed it', async () => {

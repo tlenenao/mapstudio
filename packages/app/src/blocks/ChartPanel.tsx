@@ -1,4 +1,10 @@
-import { type BlockOf, type ChartKind, chartKindSchema, chartProblems, type Indicator } from '@mapstudio/core';
+import {
+  type BlockOf,
+  type ChartKind,
+  chartKindSchema,
+  chartProblems,
+  type Indicator,
+} from '@mapstudio/core';
 import { Select } from '@mapstudio/ui';
 import type { ReactNode } from 'react';
 import type { BlockData } from '../page/content.ts';

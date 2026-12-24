@@ -162,9 +162,10 @@ export async function compose(
   const dataOf = (block: Block): BlockData | null =>
     isData(block) ? (results.get(block.id) ?? { status: 'loading' }) : null;
   const written = pageOf(definition);
-  const sources = readingOrder(written).flatMap(
-    (block): DataResult['source'][] => shownResult(dataOf(block))?.source ?? [],
-  );
+  const sources = readingOrder(written).flatMap((block): DataResult['source'][] => {
+    const result = shownResult(dataOf(block));
+    return result ? [result.source] : [];
+  });
   // The definition does not hold the text of the automatic sources: it comes with the data.
   const page: Page = {
     ...written,

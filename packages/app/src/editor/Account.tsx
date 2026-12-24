@@ -13,10 +13,7 @@ export function Account({ auth, isChanged }: { auth: Auth; isChanged: () => bool
   const leave = (by: 'signIn' | 'signOut') => {
     setLeaving(null);
     if (by === 'signOut') void auth.signOut();
-    else
-      auth
-        .signIn(location.pathname + location.search + location.hash)
-        .catch(() => setFailed(true));
+    else auth.signIn(location.pathname + location.search + location.hash).catch(() => setFailed(true));
   };
   const ask = (by: 'signIn' | 'signOut') => (isChanged() ? setLeaving(by) : leave(by));
   return (

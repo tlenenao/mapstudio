@@ -1,8 +1,8 @@
 import {
   type BlockOf,
   computedBlockSchema,
-  DEFAULT_THEME,
   type DataResult,
+  DEFAULT_THEME,
   describeChart,
   describeKpi,
   gridOf,

@@ -7,7 +7,6 @@ import {
   newDefinition,
   type SlotId,
 } from '@mapstudio/core';
-import { REPAIRS } from '@mapstudio/data/testing';
 import { Button, Dialog, TextField } from '@mapstudio/ui';
 import { createRef, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -17,6 +16,8 @@ import { type Composer, type Composition, compose } from '../../src/page/compose
 import { createMeasurer, type Measurer } from '../../src/text/freeze.ts';
 import '../../../ui/src/tokens.css';
 import '../../src/fonts.css';
+// Not its index, which reads the recordings from the disk.
+import { REPAIRS } from '../../../data/src/testing/indicators.ts';
 
 const base = (id: string) => ({ id, mode: 'locked', alt: null }) as const;
 const grid = (slot: SlotId, order: number) => ({ mode: 'grid', slot, order, span: null }) as const;

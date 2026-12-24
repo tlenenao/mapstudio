@@ -3,20 +3,23 @@ import { expect, expectAccessible, test as guarded } from './fixtures.ts';
 import { expectNoLeak, type Portal, signIn, simulatePortal } from './portal.ts';
 
 const test = guarded.extend<{ portal: Portal }>({
-  portal: async ({ context, problems }, use) => {
-    // After the guard: its routes come first.
-    expect(problems).toEqual([]);
-    const portal = await simulatePortal(context);
-    // Only 2024 is recorded, and a new block shows the last whole year, 2025.
-    portal.before = holdOtherYears;
-    await use(portal);
-  },
+  portal: [
+    async ({ context, problems }, use) => {
+      // After the guard: its routes come first.
+      expect(problems).toEqual([]);
+      const portal = await simulatePortal(context);
+      // Only 2024 is recorded, and a new block shows the last whole year, 2025.
+      portal.before = ({ pathname }, { where }) =>
+        pathname.endsWith('/query') && !['', '2024'].includes(yearOf(where))
+          ? new Promise(() => {})
+          : undefined;
+      await use(portal);
+    },
+    { auto: true },
+  ],
 });
-const yearsOf = (where = '') => where.match(/\d{4}(?=-01-01)/g) ?? [];
-const holdOtherYears: Portal['before'] = ({ pathname }, { where }) =>
-  pathname.endsWith('/query') && !yearsOf(where).every((year) => year === '2024')
-    ? new Promise(() => {})
-    : undefined;
+/** The year that a query asks for: it also names the first day of the next one. */
+const yearOf = (where = '') => /\d{4}(?=-01-01)/.exec(where)?.[0] ?? '';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true });
@@ -44,7 +47,7 @@ async function insert(page: Page, type: 'Chiffre clé' | 'Graphique') {
   await choose(page, 'Période', 'Une année');
   await field(page, 'Année').fill('2024');
 }
-const FIGURE = 'Réparations : 240, 2024.';
+const FIGURE = 'Réparations : 240, année 2024.';
 
 test('an empty page leads to the insertion, and a figure shows its real value', async ({ page, portal }) => {
   await open(page);
@@ -98,7 +101,7 @@ test('two blocks that ask the same thing send one request', async ({ page, porta
   await open(page);
   await insert(page, 'Chiffre clé');
   await expect(drawing(page, FIGURE)).toHaveCount(1);
-  const recorded = () => portal.queries.filter(({ where }) => yearsOf(where).includes('2024')).length;
+  const recorded = () => portal.queries.filter(({ where }) => yearOf(where) === '2024').length;
   const before = recorded();
   expect(before).toBeGreaterThan(0);
   await insert(page, 'Chiffre clé');
@@ -125,14 +128,14 @@ test('three quick changes of the period: two are aborted, and the last value sta
   await expect(waiting).toHaveAttribute('fill', '#8c8c8c');
   await field(page, 'Année').fill('2024');
   await expect(drawing(page, new RegExp(`^${FIGURE}`))).toHaveAttribute('fill', '#000000');
-  await expect.poll(() => aborted.filter((where) => /202[23]-01-01/.test(where)).length).toBe(2);
+  await expect.poll(() => aborted.map(yearOf)).toEqual(['2022', '2023']);
 });
 test('says what failed in the block, and tries again', async ({ page, portal }) => {
   await open(page);
   portal.down.layers = true;
   await insert(page, 'Chiffre clé');
   const message = 'Le serveur de données ne répond pas.';
-  await expect(sheet(page).getByText(message)).toBeVisible();
+  await expect(sheet(page).getByText(message).last()).toBeVisible();
   await expect(warnings(page)).toContainText(`Bloc chiffre clé : ${message}`);
   await expectAccessible(page);
   portal.down.layers = false;
@@ -170,7 +173,7 @@ test.describe('the settings', () => {
     await insert(page, 'Chiffre clé');
     await expect(drawing(page, FIGURE)).toBeVisible();
     await field(page, 'Libellé').pressSequentially('Vélos');
-    await expect(drawing(page, 'Vélos : 240, 2024.')).toBeVisible();
+    await expect(drawing(page, 'Vélos : 240, année 2024.')).toBeVisible();
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect(drawing(page, FIGURE)).toBeVisible();
     await expect(field(page, 'Libellé')).toHaveValue('');
@@ -206,7 +209,7 @@ test.describe('the settings', () => {
     await expect(to).toHaveAccessibleDescription('Le dernier jour doit suivre le premier.');
     await from.fill('2024-01-01');
     await expect(to).toHaveAccessibleDescription('');
-    await expect(drawing(page, FIGURE)).toBeVisible();
+    await expect(drawing(page, /^Réparations : 240/)).toBeVisible();
   });
   test('only offer what the indicator allows, and say why', async ({ page, portal }) => {
     const [repairs] = portal.indicators;
@@ -257,7 +260,11 @@ test.describe('the settings', () => {
 });
 
 test.describe('the session', () => {
-  test('lost, keeps the page and its work, and warns before leaving it', async ({ page, portal, baseURL }) => {
+  test('lost, keeps the page and its work, and warns before leaving it', async ({
+    page,
+    portal,
+    baseURL,
+  }) => {
     await open(page);
     await insert(page, 'Chiffre clé');
     await expect(drawing(page, FIGURE)).toBeVisible();

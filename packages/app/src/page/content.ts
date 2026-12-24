@@ -100,7 +100,11 @@ async function dataContent(
     caption: [...caption],
     drawingRect: { x: 0, y, ...size },
     drawing: !result
-      ? { tag: 'svg', attributes: { viewBox: `0 0 ${width} ${size.height}` }, children: [surface(size, theme)] }
+      ? {
+          tag: 'svg',
+          attributes: { viewBox: `0 0 ${width} ${size.height}` },
+          children: [surface(size, theme)],
+        }
       : block.type === 'kpi'
         ? renderKpi(block.label ?? '', result, context)
         : renderChart(block.kind, result, context),
