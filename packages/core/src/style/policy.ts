@@ -1,7 +1,6 @@
 import type { LayerFacts } from '../map/layer.ts';
 import {
   canReadAddress,
-  isLayerAddress,
   isVectorTiles,
   isWholeService,
   maybeSameHost,
@@ -122,20 +121,25 @@ export type PolicyProblem =
   | { path: 'url'; kind: 'unreadable-source'; indicator: string; name: string };
 type Seen = Pick<LayerFacts, 'url' | 'sublayers'>;
 
+// The address of a feature layer, the only one that a setting holds.
+const featureLayer = ({ url, sublayers }: Seen): string | null =>
+  url !== null && sublayers?.length === 0 && canReadAddress(url) && !isWholeService(url) ? url : null;
+
 // The SDK draws the raw rows: whatever the style, hidden or not.
 function sourceProblems(
   url: string | null,
-  facts: Seen | null,
+  facts: Seen | 'map-not-seen',
   policies: readonly LayerPolicy[],
   layers: readonly ProtectedLayer[],
 ): PolicyProblem[] {
-  const list = facts?.sublayers ?? [];
+  const map = facts === 'map-not-seen' ? { url: null, sublayers: [] } : facts;
+  const list = map.sublayers ?? [];
   // An image, tiled or not, or a source that cannot be read: judged by its leaves when they are known.
-  const image = facts?.url != null && (isWholeService(facts.url) || !canReadAddress(facts.url));
+  const image = map.url !== null && (isWholeService(map.url) || !canReadAddress(map.url));
   // Vector tiles are prepared ones, not the rows of a layer: an internal basemap is often on the same host.
-  const tiles = facts?.url != null && isVectorTiles(facts.url) && !canReadAddress(facts.url);
-  const noLeaves = facts?.sublayers === null || (image && !tiles && list.length === 0);
-  const seen = facts?.url != null && !tiles && !(image && list.length > 0) ? [facts.url] : [];
+  const tiles = map.url !== null && isVectorTiles(map.url) && !canReadAddress(map.url);
+  const noLeaves = map.sublayers === null || (image && !tiles && list.length === 0);
+  const seen = map.url !== null && !tiles && !(image && list.length > 0) ? [map.url] : [];
   const addresses = [...(url === null ? [] : [url]), ...seen, ...list];
   let met = false;
   let unknown = false;
@@ -149,16 +153,16 @@ function sourceProblems(
         else unreadable.set(indicator, { path: 'url', kind: 'unreadable-source', indicator, name });
       }
     }
-    if (facts && noLeaves) unknown ||= facts.url === null || maybeSameHost(facts.url, one.url);
+    if (noLeaves) unknown ||= map.url === null || maybeSameHost(map.url, one.url);
   }
   const problems: PolicyProblem[] = [];
   if (met) problems.push({ path: 'url', kind: 'protected' });
   else if (unknown) problems.push({ path: 'url', kind: 'unknown-source' });
   problems.push(...unreadable.values());
-  if (facts) {
-    // A setting holds the address of a feature layer, and no other.
-    const now = facts.url !== null && isLayerAddress(facts.url) ? facts.url : null;
-    if (url === null || now === null ? url !== now : !sameExactAddress(url, now))
+  if (facts !== 'map-not-seen') {
+    // `http`, a final slash or a query do not make another layer.
+    const now = featureLayer(facts);
+    if (url === null || now === null ? url !== now : !sameLayer(url, now))
       problems.push({ path: 'url', kind: 'other-layer' });
   }
   return problems;
@@ -168,17 +172,19 @@ function sourceProblems(
  * What the policies refuse in one layer of a map. The panel, the service and the export all call it.
  *
  * To call for EVERY layer of the map, not only for those of the definition: a layer of the web map that has no
- * setting is drawn too, and so are those of the basemap. Give them `neutralLayer(key, url)`.
+ * setting is drawn too, and so are those of the basemap. Give them `neutralLayer(key, url)`,
+ * with a null `url` for what is not a feature layer: group, map image, tiles, WMS.
  *
- * `facts`: what the map says of the layer, always given by the browser. Null for the service only, which does not
- * see the map: it judges the address of the setting, and leaves the rest to the browser.
+ * `facts`: what the map says of the layer, always given by the browser. `map-not-seen` is for the service only: it
+ * judges the address of the setting. Without one it can judge neither the source nor the limits of the policy, and
+ * leaves them to the browser.
  *
  * What cannot be seen from here: a protected layer behind another name of its host, a proxy or another service on
  * the same data. A WMS, a tiled map or any other image is refused on the host of a protected layer only, unless its
  * leaves are known. `VectorTileServer` is allowed there by name: tiles made from a protected layer would pass.
  */
 export function policyProblems(
-  { setting, facts }: { setting: LayerSetting; facts: Seen | null },
+  { setting, facts }: { setting: LayerSetting; facts: Seen | 'map-not-seen' },
   policies: readonly LayerPolicy[],
   settings: {
     freeColors: boolean;
@@ -187,7 +193,9 @@ export function policyProblems(
   },
 ): PolicyProblem[] {
   const { url, style, labels, filters } = setting;
-  const policy = url === null ? null : policyFor(url, policies);
+  // A setting that lacks its address does not escape the limits.
+  const address = url ?? (facts === 'map-not-seen' ? null : featureLayer(facts));
+  const policy = address === null ? null : policyFor(address, policies);
   const problems = sourceProblems(url, facts, policies, settings.protectedLayers);
   const refuse = (kind: Exclude<PolicyProblem['kind'], 'unreadable-source'>, path: string) =>
     problems.push({ path, kind });
