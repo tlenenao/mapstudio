@@ -8,8 +8,8 @@ import type { User } from '../identity.ts';
 const MAX_ASSETS = 200;
 const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
 // The driver receives bytes as a text twice as long: a page of 20 images, each in one piece, would not fit in the
-// memory of the service.
-const PIECE = 512 * 1024;
+// memory of the service. Nor would 20 pieces of 512 KB beside two exports: scripts/pdf-checks/run.mjs measures it.
+const PIECE = 64 * 1024;
 
 /** Already clean: see `routes.ts`. */
 export type NewAsset = { type: AssetType; width: number; height: number; bytes: Buffer };

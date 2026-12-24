@@ -19,7 +19,7 @@ import type { createAssets, NewAsset } from './store.ts';
 // Type and size are known by then in a picture written by a browser, and in those of cameras.
 const HEAD_BYTES = 256 * 1024;
 
-// A page of 20 images opens at once. One that nobody takes holds 1 MB.
+// A page of 20 images opens at once. Those that nobody takes hold memory.
 const READS_AT_ONCE = 24;
 // A proxy takes the image at once.
 const TAKING_MS = 60_000;
