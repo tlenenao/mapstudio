@@ -572,7 +572,9 @@ test.describe('the editor', () => {
     await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(1);
     expect(service.find(ID).layout?.paragraphs[0]?.lines[0]?.runs[0]?.text).toBe(first.text);
   });
-  test('read only, keeps the focus of the settings beside the page', async ({ context, page }) => {
+  test('read only, keeps the focus of the settings beside the page', async ({ context, page, portal }) => {
+    // The year of a new block is not recorded.
+    portal.before = ({ pathname }) => (pathname.endsWith('/query') ? new Promise(() => {}) : undefined);
     await edit(page);
     await press(page, 'Chiffre clé');
     await expect(settings(page).getByRole('heading', { level: 2 })).toBeFocused();

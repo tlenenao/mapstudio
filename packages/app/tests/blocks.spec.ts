@@ -347,6 +347,7 @@ test.describe('the session', () => {
     portal.oauth.accessTokens.clear();
     portal.oauth.options.failure = 'refused';
     await field(page, 'Année').fill('2023');
+    const { before } = portal;
     portal.before = () => undefined;
     await field(page, 'Année').fill('2022');
     await expect(page.getByRole('alert')).toContainText(
@@ -357,6 +358,8 @@ test.describe('the session', () => {
     await expectAccessible(page);
     expect(service.log).toEqual([]);
     portal.oauth.options.failure = 'none';
+    // 2022 is not recorded.
+    portal.before = before;
     await button(page, 'Se reconnecter').click();
     await expect(page.getByText(/modifications de votre dernière visite/)).toBeVisible();
     await expect(blocks(page)).toHaveCount(2);
