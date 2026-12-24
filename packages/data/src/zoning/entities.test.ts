@@ -92,7 +92,9 @@ test('numbers are codes too, and numbers written as texts are denominators', asy
 test.each<[string, LayerRow[]]>([
   ['given twice', [{ code: 'Z01' }, { code: 'Z01' }]],
   ['given twice, as a text and as a number', [{ code: '1' }, { code: 1 }]],
+  ['given twice, but for spaces', [{ code: 'Z01' }, { code: 'Z01 ' }]],
   ['null', [{ code: null }]],
+  ['made of spaces', [{ code: '  ' }]],
   ['empty', [{ code: '' }]],
   ['one of ours', [{ code: '__others__' }]],
   ['one of ours', [{ code: '__none__' }]],

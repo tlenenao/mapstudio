@@ -1,0 +1,191 @@
+/** What a reader works out from an entity, its reference and the difference between them, by trying every case. */
+import { type DataRequest, type DataResult, type Indicator, neutralRequest } from '@mapstudio/core';
+import { describe, expect, test } from 'vitest';
+import { parseCapabilities } from '../planner/capabilities.ts';
+import { planRequest } from '../planner/plan.ts';
+import { compute, type Table } from '../runtime/compute.ts';
+import { FAILURE_RATE, PARTS, REPAIRS, WAIT_TIME } from '../testing/indicators.ts';
+import { layerAnswer, repairsIn } from '../testing/zonings.ts';
+import { maskedLike } from './reference.ts';
+
+const scope = {
+  period: { kind: 'year', year: 2024 },
+  entity: null,
+  today: '2026-01-15',
+  timeZone: 'UTC',
+} as const;
+const layer = parseCapabilities(layerAnswer(repairsIn([['Z01', 1]]), {}, false));
+const alone: DataRequest = {
+  ...neutralRequest(),
+  indicator: 'repairs@1',
+  groupBy: { kind: 'none' },
+  compare: 'none',
+};
+/** Gives the result over the answers of the layer, one table for each query. Each one is computed once. */
+function totals(
+  indicator: Indicator,
+  disclosureThreshold: number,
+  groupBy: DataRequest['groupBy'] = alone.groupBy,
+) {
+  const [one, request] = [
+    { ...indicator, disclosureThreshold },
+    { ...alone, groupBy },
+  ];
+  const plan = planRequest(one, request, layer, scope);
+  if (plan.kind === 'refused') throw new Error(plan.reason);
+  const known = new Map<string, DataResult>();
+  return (...tables: Table[]) => {
+    const key = JSON.stringify(tables);
+    const found =
+      known.get(key) ?? compute({ indicator: one, request, plan, tables, updatedAt: null, queriedAt: '' });
+    known.set(key, found);
+    return found;
+  };
+}
+type Case = {
+  // What the reader has without the reference, then what the reference adds.
+  before: string;
+  after: string;
+  // By name: a number that must stay open. Null: it is not small.
+  secrets: Record<string, { value: number; small: boolean }>;
+};
+/** The small numbers that the reference alone makes certain. */
+function leaksIn(cases: readonly Case[]): string[] {
+  const possible = new Map<string, Set<number>>();
+  const setOf = (view: string, name: string) => {
+    const key = `${view} | ${name}`;
+    const found = possible.get(key) ?? new Set<number>();
+    possible.set(key, found);
+    return found;
+  };
+  const viewOf = ({ before, after }: Case) => `${before} ${after}`;
+  for (const one of cases)
+    for (const [name, { value }] of Object.entries(one.secrets)) {
+      setOf(one.before, name).add(value);
+      setOf(viewOf(one), name).add(value);
+    }
+  return cases.flatMap((one) =>
+    Object.entries(one.secrets).flatMap(([name, { value, small }]) =>
+      small && setOf(one.before, name).size > 1 && setOf(viewOf(one), name).size === 1
+        ? [`${name} = ${value}: ${viewOf(one)}`]
+        : [],
+    ),
+  );
+}
+const upTo = (most: number) => Array.from({ length: most + 1 }, (_, i) => i);
+const shownIn = ({ total, totalMasked }: DataResult) => (totalMasked ? '?' : String(total));
+const isSmall = (count: number, threshold: number) => count > 0 && count < threshold;
+
+describe('a count', () => {
+  test.each([3, 5, 10])('threshold %d', (threshold) => {
+    const [total, near] = [totals(REPAIRS, threshold), totals(REPAIRS, 2 * threshold - 1)];
+    const cases = upTo(59).flatMap((own) =>
+      upTo(199).map((rest): Case => {
+        const wide: Table = [{ n: own + rest }];
+        const mine = total([{ n: own }]);
+        const shown = maskedLike(total(wide), { own: mine, rest: total([{ n: rest }]), near: near(wide) });
+        return {
+          before: shownIn(mine),
+          after: shownIn(shown),
+          secrets: {
+            // At the edge of the enumeration a single case is left, whatever is shown.
+            own: { value: own, small: isSmall(own, threshold) && own + rest <= 199 },
+            rest: { value: rest, small: isSmall(rest, threshold) },
+          },
+        };
+      }),
+    );
+    expect(leaksIn(cases)).toEqual([]);
+    // It still serves: only what is near the threshold is masked.
+    expect(cases.filter(({ after }) => after === '?').length / cases.length).toBeLessThan(0.1);
+  });
+  test.each([3, 5])('in two groups, threshold %d', (threshold) => {
+    const [total, near] = [totals(REPAIRS, threshold), totals(REPAIRS, 2 * threshold - 1)];
+    const grouped = totals(REPAIRS, threshold, { kind: 'dimension', dimension: 'zone', limit: 5 });
+    const sizes = upTo(2 * threshold + 2);
+    const most = 40;
+    const cases = sizes.flatMap((a) =>
+      sizes.flatMap((b) =>
+        upTo(most).map((rest): Case => {
+          const table = (counts: number[]): Table =>
+            counts.flatMap((n, i) => (n > 0 ? [{ zone_code: 'AB'[i] as string, zone_name: 'x', n }] : []));
+          const mine = grouped(table([a, b]));
+          const wide: Table = [{ n: a + b + rest }];
+          const shown = maskedLike(total(wide), { own: mine, rest: total([{ n: rest }]), near: near(wide) });
+          const inside = a + b + rest <= most;
+          return {
+            before: JSON.stringify([mine.points, shownIn(mine)]),
+            after: shownIn(shown),
+            secrets: {
+              a: { value: a, small: isSmall(a, threshold) && inside },
+              b: { value: b, small: isSmall(b, threshold) && inside },
+              // Masked in the block, whatever its size.
+              own: { value: a + b, small: mine.totalMasked === true && inside },
+              rest: { value: rest, small: isSmall(rest, threshold) },
+            },
+          };
+        }),
+      ),
+    );
+    expect(leaksIn(cases)).toEqual([]);
+  });
+});
+
+/** Both denominators are known: the numerators and what is left of them are to be protected. */
+test.each([
+  [3, 14],
+  [5, 18],
+])('a rate, threshold %d', (threshold, most) => {
+  const [total, near] = [totals(FAILURE_RATE, threshold), totals(FAILURE_RATE, 2 * threshold - 1)];
+  const tables = (some: number, all: number): [Table, Table] => [[{ n: some }], [{ n: all }]];
+  const cases: Case[] = [];
+  for (const all of upTo(most))
+    for (const others of upTo(most))
+      for (const some of upTo(all))
+        for (const elsewhere of upTo(others)) {
+          const mine = total(...tables(some, all));
+          const wide = tables(some + elsewhere, all + others);
+          const rest = total(...tables(elsewhere, others));
+          const shown = maskedLike(total(...wide), { own: mine, rest, near: near(...wide) });
+          const small = (count: number, of: number) =>
+            isSmall(count, threshold) || isSmall(of - count, threshold);
+          cases.push({
+            before: `${all} ${others} ${shownIn(mine)}`,
+            after: shownIn(shown),
+            secrets: {
+              own: { value: some, small: small(some, all) },
+              rest: { value: elsewhere, small: small(elsewhere, others) },
+            },
+          });
+        }
+  expect(leaksIn(cases)).toEqual([]);
+});
+
+/** The numbers of values are known, which is more than the page says. Each value is from 0 to 4. */
+test.each([
+  ['a sum', PARTS],
+  ['a mean', WAIT_TIME],
+])('%s, threshold 3', (_, indicator) => {
+  const [total, near] = [totals(indicator, 3), totals(indicator, 5)];
+  const table = (c: number, s: number): Table => [{ n: c, c, s: c === 0 ? null : s }];
+  const cases: Case[] = [];
+  for (const c of upTo(6))
+    for (const others of upTo(6))
+      for (const s of upTo(4 * c))
+        for (const elsewhere of upTo(4 * others)) {
+          const mine = total(table(c, s));
+          const wide = table(c + others, s + elsewhere);
+          const rest = total(table(others, elsewhere));
+          const shown = maskedLike(total(wide), { own: mine, rest, near: near(wide) });
+          cases.push({
+            before: `${c} ${others} ${shownIn(mine)}`,
+            after: shownIn(shown),
+            secrets: {
+              // A reader does not know the greatest value: a sum near it is not certain for that.
+              own: { value: s, small: isSmall(c, 3) && s + elsewhere <= 4 * others },
+              rest: { value: elsewhere, small: isSmall(others, 3) },
+            },
+          });
+        }
+  expect(leaksIn(cases)).toEqual([]);
+});
