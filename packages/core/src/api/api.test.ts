@@ -120,6 +120,9 @@ test('the other messages accept what they describe, and nothing more', () => {
     revision: 2,
   });
   expect(apiErrorSchema.safeParse({ error: 'other' }).success).toBe(false);
+  const refused = { error: 'map-refused', block: 'map-1' };
+  expect(apiErrorSchema.parse(refused)).toEqual(refused);
+  expect(apiErrorSchema.safeParse({ ...refused, block: 'Map 4f: damaged' }).success).toBe(false);
   const config = { portalUrl: 'https://portal.example', clientId: 'app' };
   expect(appConfigSchema.parse(config)).toEqual(config);
   expect(appConfigSchema.safeParse({ ...config, trustedUrls: [] }).success).toBe(false);

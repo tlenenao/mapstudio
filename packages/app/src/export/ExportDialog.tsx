@@ -44,6 +44,8 @@ function adviceOf({ kind, detail }: BlockProblem): string {
       return say.problems.missingSource(detail);
     case 'missing-map':
       return say.problems.missingMap;
+    case 'map-overlap':
+      return say.problems.mapOverlap;
     case 'not-drawn':
       return say.problems.notDrawn;
     case 'no-data':
@@ -51,6 +53,11 @@ function adviceOf({ kind, detail }: BlockProblem): string {
     case 'missing-alt':
       return say.problems.missingAlt;
   }
+}
+
+function nameIn(definition: Composition['definition'], id: string): string {
+  const block = blockOf(definition, id);
+  return block ? nameOf(block) : say.unknownBlock;
 }
 
 // Its button goes with it: without this, the focus would be nowhere.
@@ -77,8 +84,7 @@ function Problems({
       <h3 id={id}>{title}</h3>
       <ul className={styles.problems} aria-labelledby={id}>
         {problems.map((problem, i) => {
-          const block = blockOf(definition, problem.block);
-          const name = block ? nameOf(block) : say.unknownBlock;
+          const name = nameIn(definition, problem.block);
           const same = keys.slice(0, i).filter((key) => key === keys[i]).length;
           return (
             <li key={`${keys[i]} ${same}`} ref={keepFocus}>
@@ -136,6 +142,8 @@ export default function ExportDialog({
   const [isRunning, setIsRunning] = useState(false);
   const [message, setMessage] = useState('');
   const [failure, setFailure] = useState('');
+  // The map to blame for this failure.
+  const [refused, setRefused] = useState<string | null>(null);
 
   // Before anything is taken off the page: the focus would already be lost.
   useLayoutEffect(() => {
@@ -160,12 +168,16 @@ export default function ExportDialog({
   }, [isBlocked]);
 
   /** A file made, a message or a failure. Nothing at all once cancelled: another export may be on its way. */
-  function end(stop: AbortController, { said = '', failed = '' }) {
+  function end(
+    stop: AbortController,
+    { said = '', failed = '', block = null }: { said?: string; failed?: string; block?: string | null },
+  ) {
     if (running.current !== stop) return;
     running.current = null;
     setIsRunning(false);
     setMessage(said);
     setFailure(failed);
+    setRefused(block);
   }
   function cancel() {
     const stop = running.current;
@@ -193,7 +205,9 @@ export default function ExportDialog({
       download(file, name);
       end(stop, { said: say.done(name) + (shown.current === page.definition ? '' : ` ${say.changed}`) });
     } catch (error) {
-      end(stop, { failed: error instanceof ApiFailure ? FAILURES[error.code] : say.notMade });
+      if (!(error instanceof ApiFailure)) return end(stop, { failed: say.notMade });
+      const { code, block } = error;
+      end(stop, { failed: block === null ? FAILURES[code] : say.problems.mapRefused, block });
     }
   }
 
@@ -216,7 +230,23 @@ export default function ExportDialog({
       {/* Always there: a region added with its text may not be announced. */}
       <p role="status">{message}</p>
       {isRunning && <Elapsed />}
-      {failure && <Banner tone="error">{failure}</Banner>}
+      {failure && (
+        <Banner
+          tone="error"
+          action={
+            refused !== null && (
+              <Button
+                aria-label={say.selectOne(nameIn(definition, refused))}
+                onPress={() => onSelect(refused)}
+              >
+                {say.select}
+              </Button>
+            )
+          }
+        >
+          {refused === null ? failure : texts.editor.problem(nameIn(definition, refused), failure)}
+        </Banner>
+      )}
       <div className={styles.actions}>
         {/* One button: the focus stays on it. */}
         <Button onPress={isRunning ? cancel : onClose}>{isRunning ? say.cancel : say.close}</Button>

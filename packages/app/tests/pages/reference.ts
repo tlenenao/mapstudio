@@ -68,6 +68,11 @@ const shape = (
   fill: string,
   rotation = 0,
 ): ComputedBlock => ({ id, rect, rotation, alt: null, content: { kind: 'shape', shape, fill } });
+// The job gives a file to each map: scripts/pdf-checks/overlay.mjs.
+const map = (id: string, rect: Rect, rotation = 0): ComputedBlock => ({
+  ...{ id, rect, rotation, alt: 'Carte' },
+  content: { kind: 'map', files: { pdf: null, svg: null }, background: '#dfe7ec' },
+});
 
 const measurer = await createMeasurer(document.body, null);
 function draughtsman(theme: PageTheme, body: number) {
@@ -138,10 +143,7 @@ async function portrait() {
       'Part de chaque zone',
       resultOf({ points: ZONES.slice(0, 4), total: 170 }),
     ),
-    {
-      ...{ id: 'map', rect: at(111, 200, 87, 60), rotation: 0, alt: 'Carte' },
-      content: { kind: 'map', files: { pdf: null, svg: null }, background: '#dfe7ec' },
-    },
+    map('map', at(111, 200, 87, 60)),
     shape('turned', at(188, 12, 8, 8), 'rectangle', '#7a4fa3', 30),
     // Thinner than the point of a line. The first one is where a line cut by its block was lost.
     shape('thin-1', at(12, 274.5069, 186, 0.1), 'line', '#000000'),
@@ -178,6 +180,26 @@ async function square() {
   );
 }
 
-const references = { a4: await portrait(), a3: await landscape(), square: await square() };
+// Two maps, one of them turned, with a block under one, and a shape and a text over it.
+async function maps() {
+  const { text } = draughtsman(DEFAULT_THEME, 10);
+  return documentOf('a4-portrait', [
+    await text('title', at(12, 10, 186, 16), 'title', [par('body', 'left', 'Deux cartes de l’atelier')]),
+    shape('under', at(10, 85, 20, 15), 'rectangle', '#7a4fa3'),
+    map('plain', at(20, 30, 90, 60)),
+    shape('over', at(33, 43, 30, 10), 'rectangle', '#ffd966'),
+    await text('note', at(35, 45, 27, 6), 'body', [par('body', 'left', 'L’été, ici')]),
+    map('turned', at(100, 150, 80, 110), 30),
+    await text('text', at(12, 110, 60, 80), 'body', TEXT.slice(1, 2)),
+  ]);
+}
+// The heaviest page: what its maps weigh is up to the job.
+const heavy = () =>
+  documentOf('a3-landscape', [map('one', at(15, 15, 190, 267)), map('two', at(215, 15, 190, 267))]);
+
+const references = {
+  ...{ a4: await portrait(), a3: await landscape(), square: await square(), maps: await maps() },
+  heavy: heavy(),
+};
 export type References = typeof references;
 Object.assign(window, { references });

@@ -27,6 +27,7 @@ import {
 import { sourcesText } from '../blocks/sources.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { altOf, type BlockData, contentOf, shownResult } from './content.ts';
+import { layersOf } from './layers.ts';
 
 export type { BlockData } from './content.ts';
 export type ComposeInput = {
@@ -52,6 +53,8 @@ export type BlockProblem = {
     | 'missing-source'
     // A map placed without its file: open it, and wait until it is drawn.
     | 'missing-map'
+    // Over a map and under a later one: no layer can show it. Move it, or change the order.
+    | 'map-overlap'
     // A type that MapStudio cannot draw yet: remove the block.
     | 'not-drawn';
   // The missing characters, the message of the error, the problem of the chart or the name of the source.
@@ -236,6 +239,8 @@ export async function compose(
     const label = shownResult(data)?.source.label ?? '';
     if (!cited.some((text) => text.includes(letters(label)))) add('missing-source', label);
   }
+  const drawn = { format: definition.parameters.format, blocks: computed.map(({ shown }) => shown) };
+  for (const block of layersOf(drawn).conflicts) problems.push({ block, kind: 'map-overlap', detail: '' });
 
   return {
     definition,
@@ -245,7 +250,7 @@ export async function compose(
       language: 'fr',
       bleed: definition.export.bleed,
       theme,
-      pages: [{ format: definition.parameters.format, blocks: computed.map(({ shown }) => shown) }],
+      pages: [drawn],
       files: [],
       metadata,
     },

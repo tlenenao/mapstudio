@@ -8,6 +8,7 @@ const STATUS: Record<ApiErrorCode, number> = {
   'not-found': 404,
   conflict: 409,
   'too-large': 413,
+  'map-refused': 422,
   locked: 423,
   quota: 429,
   'export-quota': 429,
