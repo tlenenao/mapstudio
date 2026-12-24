@@ -33,6 +33,8 @@ function countValues(input: unknown, max = MAX_VALUES): number | null {
   }
   return values;
 }
+// The most patches that one change holds, and that the service takes at once.
+export const MAX_PATCHES = 500;
 export const withinLimits = (input: unknown, max?: number): boolean => countValues(input, max) !== null;
 
 // For whatever comes from outside. `validate` stops at the first error, so a large input is read twice when valid.

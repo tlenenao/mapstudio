@@ -1,11 +1,24 @@
-import type { Block } from '@mapstudio/core';
+import { type Block, neutralRequest } from '@mapstudio/core';
 import { describe, expect, it } from 'vitest';
 import { nameOf, placeOf } from './announce.ts';
 import { definitionOf, freeBlock, textBlock } from './testing.ts';
 
-const data = { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' } as const;
+const data = {
+  from: 'catalogue',
+  request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+} as const;
 const { id, mode, alt, placement } = textBlock('k', 'main', 1);
-const kpi = (label: string | null): Block => ({ id, mode, alt, placement, type: 'kpi', data, label });
+const kpi = (label: string | null): Block => ({
+  id,
+  mode,
+  alt,
+  placement,
+  type: 'kpi',
+  kind: 'figure',
+  target: null,
+  data,
+  label,
+});
 
 describe('nameOf', () => {
   it('takes the label, the title or the first words, or else the type', () => {

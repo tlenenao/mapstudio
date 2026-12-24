@@ -4,6 +4,7 @@ import {
   computedDocumentSchema,
   convert,
   DEFAULT_THEME,
+  inputOf,
   renderChart,
   renderKpi,
   type SvgAttributes,
@@ -46,7 +47,7 @@ const measureText = createMeasureText();
 const context = { ...contextOf(80, 50), theme, measureText };
 // As core really draws them: the font, the size and the colour of the labels are on the root.
 const made = {
-  bar: renderChart('bar', resultOf(), context),
+  bar: renderChart('bar', inputOf(resultOf()), context),
   figure: renderKpi('Réparations terminées', resultOf(), context),
 };
 // Each label with the attributes it has or inherits, and its width in millimetres.

@@ -6,6 +6,7 @@ import {
   type DataResult,
   DEFAULT_THEME,
   FORMATS,
+  inputOf,
   type PageTheme,
   type Paragraph,
   renderChart,
@@ -95,7 +96,7 @@ function draughtsman(theme: PageTheme, body: number) {
     chart: async (id: string, rect: Rect, kind: ChartKind, title: string, result: DataResult) => {
       const { width, height } = rect;
       const caption = await freeze([par('body', 'left', { text: title, bold: true })], 'body', width);
-      const drawing = renderChart(kind, result, context(width, height - 7));
+      const drawing = renderChart(kind, inputOf(result), context(width, height - 7));
       const content = {
         kind: 'drawing' as const,
         caption,

@@ -1,11 +1,7 @@
 import { bounded, withinLimits } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 
-// Apart from patch.ts: a screen that only talks to the service would load Immer with it.
-
-// The most patches that one change holds, and that the service takes at once.
-export const MAX_PATCHES = 500;
-
+// Apart from patch.ts: only the service reads the patches of someone else.
 const pointerSchema = z
   .string()
   // `abort`: the expression below overflows the stack on a path of several megabytes.

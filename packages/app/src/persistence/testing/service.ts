@@ -8,6 +8,8 @@ import {
   DefinitionError,
   type FrozenLayout,
   type JsonPatch,
+  parseDefinition,
+  SCHEMA_VERSION,
 } from '@mapstudio/core';
 
 type Stored = {
@@ -30,6 +32,7 @@ const CODES: Record<number, ApiError['error']> = {
   408: 'unavailable',
   413: 'too-large',
   429: 'quota',
+  500: 'unreadable',
   503: 'unavailable',
 };
 class Refusal extends Error {
@@ -65,11 +68,11 @@ export function createFakeService() {
     if (known !== undefined) return { revision: known };
     if (stored.lock?.tab !== tab) throw new Refusal(423, { error: 'locked' });
     stored.lock.expires = Date.now() + LOCK_MS;
-    if (stored.revision !== request.baseRevision)
+    if (request.schemaVersion !== SCHEMA_VERSION || stored.revision !== request.baseRevision)
       throw new Refusal(409, { error: 'conflict', revision: stored.revision });
     let definition: Definition;
     try {
-      definition = applyPatches(stored.definition, request.patches);
+      definition = applyPatches(parseDefinition(stored.definition), request.patches);
     } catch (error) {
       throw error instanceof DefinitionError ? new Refusal(400, { error: 'invalid' }) : error;
     }
@@ -160,6 +163,7 @@ export function createFakeService() {
       change(id, 'elsewhere', {
         changeId: crypto.randomUUID(),
         baseRevision: find(id).revision,
+        schemaVersion: SCHEMA_VERSION,
         label: 'elsewhere',
         patches,
         layout: null,

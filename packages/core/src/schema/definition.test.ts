@@ -9,6 +9,7 @@ import {
   definitionSchema,
   indicatorSchema,
   migrate,
+  neutralRequest,
   newDefinition,
   parseDefinition,
 } from './index.ts';
@@ -21,15 +22,22 @@ const kpi = (id: string): Block => ({
   alt: null,
   label: null,
   placement: { mode: 'grid', slot: 'hero', order: 0, span: null },
-  data: { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'previous-year' },
+  kind: 'figure',
+  target: null,
+  data: {
+    from: 'catalogue',
+    request: {
+      ...neutralRequest(),
+      indicator: 'repairs@1',
+      groupBy: { kind: 'none' },
+      compare: 'previous-year',
+    },
+  },
 });
-const table = (rows: (string | number | null)[][]): Block => ({
+type Table = Definition['tables'][number];
+const table = (rows: (string | number | null)[][]): Table => ({
   id: 'table-1',
-  type: 'table',
-  mode: 'locked',
-  alt: null,
-  title: null,
-  placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+  name: 'Prix',
   columns: [
     { name: 'Zone', kind: 'text' },
     { name: 'Total', kind: 'number' },
@@ -43,21 +51,25 @@ const withBlocks = (...blocks: Block[]): Definition => ({
   pages: [{ id: 'page-1', blocks }],
 });
 
+const withTables = (...tables: Table[]): Definition => ({ ...newDefinition('page-1'), tables });
+
 test('a new definition is valid and survives JSON', () => {
-  const definition = withBlocks(
-    kpi('kpi-1'),
-    table([
-      ['Amber', 29],
-      [null, null],
-    ]),
-  );
+  const definition = {
+    ...withBlocks(kpi('kpi-1')),
+    tables: [
+      table([
+        ['Amber', 29],
+        [null, null],
+      ]),
+    ],
+  };
   expect(parseDefinition(JSON.parse(JSON.stringify(definition)))).toEqual(definition);
 });
 test.each<[string, unknown, string]>([
   ['an unknown property', { ...newDefinition('page-1'), token: 'x' }, 'at /: Unrecognized key: "token"'],
   ['two blocks with one id', withBlocks(kpi('a'), kpi('a')), 'at /pages/0/blocks/1/id: duplicate block id'],
-  ['a cell of the wrong kind', withBlocks(table([['Amber', '29']])), 'at /pages/0/blocks/0/rows/0'],
-  ['a short row', withBlocks(table([['Amber']])), 'at /pages/0/blocks/0/rows/0'],
+  ['a cell of the wrong kind', withTables(table([['Amber', '29']])), 'at /tables/0/rows/0'],
+  ['a short row', withTables(table([['Amber']])), 'at /tables/0/rows/0'],
   [
     'two pages',
     {
@@ -71,13 +83,13 @@ test.each<[string, unknown, string]>([
   ],
   [
     'a table without its source',
-    withBlocks({ ...table([]), source: undefined } as unknown as Block),
-    'at /pages/0/blocks/0/source',
+    withTables({ ...table([]), source: undefined } as unknown as Table),
+    'at /tables/0/source',
   ],
   [
     'a table without its date',
-    withBlocks({ ...table([]), date: undefined } as unknown as Block),
-    'at /pages/0/blocks/0/date',
+    withTables({ ...table([]), date: undefined } as unknown as Table),
+    'at /tables/0/date',
   ],
   [
     'a period that ends before it starts',
@@ -92,7 +104,7 @@ test.each<[string, unknown, string]>([
   ],
   ['a missing version', { title: 'x' }, 'definition invalid'],
   ['a list', [], 'definition invalid'],
-  ['a more recent version', { ...newDefinition('page-1'), schemaVersion: 2 }, 'definition too-recent'],
+  ['a more recent version', { ...newDefinition('page-1'), schemaVersion: 3 }, 'definition too-recent'],
 ])('refuses %s', (_, input, message) => {
   expect(() => parseDefinition(input)).toThrow(message);
 });

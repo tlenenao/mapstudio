@@ -1,37 +1,13 @@
-import { MAX_PATCHES, patchSchema } from '../history/patch-schema.ts';
-import {
-  type Definition,
-  DefinitionError,
-  formatIdSchema,
-  frozenLayoutSchema,
-  idSchema,
-  parseDefinition,
-  withinLimits,
-} from '../schema/index.ts';
+import { formatIdSchema, frozenLayoutSchema, idSchema } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
-import { request } from './envelope.ts';
+import { revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.ts';
 
 export * from './catalogue.ts';
 export * from './export.ts';
+export * from './requests.ts';
 
-// One spelling: they are compared as text.
-const uuidSchema = z.uuid().toLowerCase();
-// The largest integer of a PostgreSQL column.
-const revisionSchema = z.int().min(1).max(2_147_483_647);
 const momentSchema = z.iso.datetime();
-const textSchema = (max: number) => z.string().trim().min(1).max(max, { abort: true }).refine(withinLimits);
-
-// Not `definitionSchema`: an older definition is migrated, and a more recent one is named.
-const storedDefinitionSchema = z.unknown().transform((input, context): Definition => {
-  try {
-    return parseDefinition(input);
-  } catch (error) {
-    if (!(error instanceof DefinitionError)) throw error;
-    context.addIssue({ code: 'custom', message: error.code });
-    return z.NEVER;
-  }
-});
 
 // Public: just enough to sign in.
 export const appConfigSchema = z.strictObject({ portalUrl: z.string(), clientId: z.string() });
@@ -75,31 +51,9 @@ export const definitionRecordSchema = z.strictObject({
 });
 export type DefinitionRecord = z.infer<typeof definitionRecordSchema>;
 
-export const createRequestSchema = request(
-  z.strictObject({ definition: storedDefinitionSchema, layout: frozenLayoutSchema.nullable() }),
-);
-export type CreateRequest = z.infer<typeof createRequestSchema>;
-
-// The header `X-Tab`.
-export const tabSchema = uuidSchema;
-
-export const changeRequestSchema = request(
-  z.strictObject({
-    changeId: uuidSchema,
-    baseRevision: revisionSchema,
-    // 200 characters, and room for « Annuler : » or « Rétablir : ».
-    label: textSchema(240),
-    patches: z.array(patchSchema).min(1).max(MAX_PATCHES, { abort: true }),
-    // Null: unchanged.
-    layout: frozenLayoutSchema.nullable(),
-  }),
-);
-export type ChangeRequest = z.infer<typeof changeRequestSchema>;
 export const changeResponseSchema = z.strictObject({ revision: revisionSchema });
 export type ChangeResponse = z.infer<typeof changeResponseSchema>;
 
-export const versionRequestSchema = request(z.strictObject({ name: textSchema(120) }));
-export type VersionRequest = z.infer<typeof versionRequestSchema>;
 export const versionSummarySchema = z.strictObject({
   id: uuidSchema,
   name: z.string(),
@@ -108,8 +62,6 @@ export const versionSummarySchema = z.strictObject({
 });
 export type VersionSummary = z.infer<typeof versionSummarySchema>;
 
-export const lockRequestSchema = request(z.strictObject({ takeOver: z.boolean().optional() }));
-export type LockRequest = z.infer<typeof lockRequestSchema>;
 export const lockResponseSchema = z.strictObject({
   holder: z.enum(['you', 'other-tab']),
   expiresAt: momentSchema,
@@ -127,6 +79,8 @@ export const apiErrorCodeSchema = z.enum([
   'too-large',
   'quota',
   'unavailable',
+  // What is stored under this identifier can no longer be read: it would fail again.
+  'unreadable',
   // The exports of the day are spent.
   'export-quota',
   // Too many exports at this moment: try again soon.

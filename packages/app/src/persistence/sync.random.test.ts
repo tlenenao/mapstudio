@@ -47,7 +47,8 @@ const blockOf = (id: string): Block => ({
   mode: 'auto',
   alt: null,
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
-  icon: 'sun@1',
+  icon: 'sun',
+  tint: 'text',
 });
 
 beforeEach(() => {
