@@ -46,7 +46,10 @@ const paste = (page: Page, data: Record<string, string>) =>
   box(page).evaluate((target, entries) => {
     const clipboardData = new DataTransfer();
     for (const [type, value] of Object.entries(entries)) clipboardData.setData(type, value);
-    target.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    // False when the browser must not paste by itself.
+    return target.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    );
   }, data);
 
 test('saves what was typed, and freezes it with its typography', async ({ page }) => {
@@ -127,7 +130,7 @@ function expectSame(frozen: Letters, typed: Letters) {
     Math.max(...frozen.map((letter, i) => Math.abs(letter[key] - (typed[i]?.[key] ?? Number.NaN))));
   const gaps = { x: gap('x'), y: gap('y'), height: gap('height') };
   console.log(`largest gaps in mm: ${JSON.stringify(gaps)}`);
-  expect(Math.max(...Object.values(gaps))).toBeLessThanOrEqual(0.3);
+  expect(Math.max(...Object.values(gaps))).toBeLessThanOrEqual(0.1);
 }
 const looks = (role: TextRole, zoom: number, name: string) =>
   test(`the text being typed looks like the frozen text: ${role}, ${name}`, async ({ page }) => {
@@ -353,9 +356,15 @@ test('pastes a table without joining its numbers', async ({ page }) => {
     expect(await textOf(page)).toEqual(cells.map((cell) => one(cell)));
   }
   // Cells without their table.
-  await page.keyboard.press('Control+a');
-  await paste(page, { 'text/html': '<meta charset="utf-8"><td>12</td><td>34</td>' });
-  expect(await textOf(page)).toEqual([one('12'), one('34')]);
+  for (const part of [
+    '<meta charset="utf-8"><td>12</td><td>34</td>',
+    '<!--StartFragment--><td>12</td><td>34</td>',
+    '<meta charset="utf-8"><!--StartFragment--><tr><td>12</td><td>34</td></tr><!--EndFragment-->',
+  ]) {
+    await page.keyboard.press('Control+a');
+    await paste(page, { 'text/html': part });
+    expect.soft(await textOf(page), part).toEqual([one('12'), one('34')]);
+  }
   await page.keyboard.press('Control+a');
   await paste(page, {
     'text/html':
@@ -407,6 +416,66 @@ test('shows the saved text again when a change is refused, and says so', async (
   await page.evaluate(() => kit.refuse(false));
   await page.keyboard.type(' trois');
   expect(await textOf(page)).toEqual([one('un deux trois')]);
+});
+
+test('shows the last accepted text when the next change is refused at once', async ({ page }) => {
+  await start(page, [one('abc')]);
+  await open(page);
+  // In one task: nothing is drawn in between.
+  await box(page).evaluate((target) => {
+    const write = (text: string) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', text);
+      target.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    };
+    write('1');
+    kit.refuse(true);
+    write('2');
+    kit.refuse(false);
+  });
+  expect(await textOf(page)).toEqual([one('abc1')]);
+  await expect(box(page)).toHaveText('abc1');
+  await page.keyboard.type('d');
+  expect(await textOf(page)).toEqual([one('abc1d')]);
+});
+
+test('pastes a very large table, and a very large cell', async ({ page }) => {
+  await start(page, [one('')]);
+  await open(page);
+  const rows = '<tr><td>1</td></tr>'.repeat(150_000);
+  expect(await paste(page, { 'text/html': `<table>${rows}</table>` })).toBe(false);
+  expect(await textOf(page)).toEqual(Array.from({ length: 100 }, () => one('1')));
+  await page.keyboard.press('Control+a');
+  const cell = '<b>1</b>'.repeat(150_000);
+  expect(await paste(page, { 'text/html': `<table><tr><td>${cell}</td></tr></table>` })).toBe(false);
+  expect((await textOf(page)).map(({ runs }) => runs.map(({ bold }) => bold))).toEqual([[true]]);
+});
+
+test('a paste that fails or is too large changes nothing, and says so', async ({ page }) => {
+  await start(page, [one('un')]);
+  await open(page);
+  const large = { 'text/html': `<p>${'a'.repeat(5_000_000)}</p>` };
+  expect(await paste(page, large)).toBe(false);
+  await page.evaluate(() => {
+    DOMParser.prototype.parseFromString = () => {
+      throw new Error('No memory');
+    };
+  });
+  // Not left to the browser, which would paste it as it is.
+  expect(await paste(page, { 'text/html': '<p>deux</p>' })).toBe(false);
+  expect(await textOf(page)).toEqual([one('un')]);
+  expect(await page.evaluate(() => kit.said)).toEqual([
+    'Le contenu copié est trop volumineux pour être collé.',
+    'Le contenu copié n’a pas pu être collé.',
+  ]);
+});
+
+test('pastes without the address that changes every link', async ({ page }) => {
+  await start(page, [one('')]);
+  await open(page);
+  // The fixture refuses what the security policy reports.
+  await paste(page, { 'text/html': '<p>un</p><base href="https://lien.example/"><p>deux</p>' });
+  expect(await textOf(page)).toEqual([one('un'), one('deux')]);
 });
 
 test('says when a paste is cut', async ({ page }) => {
