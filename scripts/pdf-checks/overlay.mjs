@@ -49,6 +49,18 @@ export async function heavyMap(rect, points, noise) {
   return pdf.save();
 }
 
+/** A page of as many maps as a document can hold, each a small file that unpacks to about 30 MB of lines. */
+export async function manyMaps(document) {
+  const [block] = document.pages[0].blocks.filter(({ content }) => content.kind === 'map');
+  const pdf = await PDFDocument.load(await mapPdf(block.rect), { updateMetadata: false });
+  const lines = deflateSync(Buffer.from('0 0 m 1 1 l S\n'.repeat(2_200_000)));
+  const content = pdf.context.stream(lines, { Filter: 'FlateDecode' });
+  pdf.getPage(0).node.addContentStream(pdf.context.register(content));
+  const file = await pdf.save();
+  const blocks = Array.from({ length: 20 }, (_, i) => ({ ...block, id: `many-${i}` }));
+  return withMaps({ ...document, pages: [{ ...document.pages[0], blocks }] }, () => file);
+}
+
 /** The crosses of each map, in millimetres of the page. Null: the colour of a layer that must stay hidden. */
 export const crossesOf = ({ pages: [{ blocks }] }) =>
   blocks.filter(isMap).flatMap(({ id, rect, rotation, content }) => {

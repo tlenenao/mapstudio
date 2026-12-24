@@ -120,6 +120,12 @@ test('gives the page the exact size of its format, counted from the top', async 
   expect(height).toBeCloseTo((297 * 72) / 25.4, 3);
   expect(y + height).toBeCloseTo(847, 3);
 });
+test('cuts every print to another sheet, counted from the top too', async () => {
+  const document = documentOf([mapOf('one', 'a')], { files: [fileOf('a', await mapPdf(MAP))] });
+  const file = await exportPdf(pageOf().making, document, 'standard', [590, 840]);
+  const box = (await PDFDocument.load(file)).getPage(0).getMediaBox();
+  expect(box).toEqual({ x: 0, y: 7, width: 590, height: 840 });
+});
 test('writes the metadata, and gives the same bytes twice', async () => {
   const document = documentOf();
   const first = await exportPdf(pageOf().making, document, 'standard');
@@ -166,10 +172,9 @@ test('lays the maps between two prints of the page, made in one browser', async 
   const { making, prints } = pageOf();
   const open = vi.fn(making.open);
   const [first, second] = [await mapPdf(MAP), await mapPdf({ ...MAP, layers: true })];
-  const document = documentOf(
-    [mapOf('one', 'b'), mapOf('none', null), mapOf('two', 'a', { rotation: 30 }), mapOf('three', 'b')],
-    { files: [fileOf('a', first), fileOf('b', second)] },
-  );
+  const document = documentOf([mapOf('one', 'b'), mapOf('none', null), mapOf('two', 'a', { rotation: 30 })], {
+    files: [fileOf('a', first), fileOf('b', second)],
+  });
   const file = await exportPdf({ ...making, open: open as Making['open'] }, document, 'standard');
   expect(open).toHaveBeenCalledTimes(1);
   const { background } = document.theme.colors;
@@ -182,13 +187,14 @@ test('lays the maps between two prints of the page, made in one browser', async 
   expect(signal).toBe(making.signal);
   expect(input.offset).toBe(0);
   const frame = { rect: MAP, rotation: 0, background: '#dfe7ec' };
-  // In their painting order. The same file can be used twice.
+  // In their painting order.
   expect(input.maps.map(({ pdf, ...map }) => ({ ...map, pdf: Buffer.from(pdf) }))).toEqual([
     { ...frame, id: 'one', pdf: Buffer.from(second) },
     { ...frame, id: 'two', rotation: 30, pdf: Buffer.from(first) },
-    { ...frame, id: 'three', pdf: Buffer.from(second) },
   ]);
-  expect(await textIn(file)).toBe(LABEL.repeat(3));
+  // As they come out of the thread: nothing reads the maps again.
+  expect(file).toBe(await vi.mocked(overlay).mock.results[0]?.value);
+  expect(await textIn(file)).toBe(LABEL.repeat(2));
   const read = await PDFDocument.load(file, { updateMetadata: false });
   expect([read.getPageCount(), read.getTitle(), read.getAuthor()]).toEqual([
     ...[1, document.title, document.metadata.author],

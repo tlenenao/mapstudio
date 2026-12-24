@@ -11,7 +11,7 @@ import { chromium } from '@playwright/test';
 import { FORMATS, newDefinition } from '../../packages/core/src/index.ts';
 import { coloursOf, compare, drawPdf, mapColoursOf, operatorsOf, readPdf } from './fidelity.mjs';
 import { readReferences } from './fixtures.mjs';
-import { crossesOf, gapsOf, heavyMap, isMap, withMaps } from './overlay.mjs';
+import { crossesOf, gapsOf, heavyMap, isMap, manyMaps, withMaps } from './overlay.mjs';
 
 const MB = 1024 * 1024;
 const folder = resolve(process.argv[2] ?? 'pdf-checks');
@@ -364,6 +364,17 @@ try {
     return `${Math.round(peak)} MB, renderer ${Math.round(peakOf('render'))} MB, ${sizes.join(' and ')} MB received`;
   });
 
+  await check('a damaged map', '422, and its block', async () => {
+    const { files } = references.maps;
+    const [good, bad] = files;
+    const damaged = { ...bad, base64: Buffer.from('%PDF-1.7 nothing').toString('base64') };
+    for (const output of ['pdf', 'png'])
+      await assert.rejects(exportOf({ ...references.maps, files: [good, damaged] }, output, 'third'), {
+        message: `HTTP 422: ${JSON.stringify({ error: 'map-refused', block: bad.id })}`,
+      });
+    return `named: ${bad.id}`;
+  });
+
   // Two maps in an A3 page: files that fill the 40 MB of a body, then small ones that unpack to 120 MB each.
   for (const [label, points, noise] of [
     ['40 MB of maps', 5e6, true],
@@ -382,6 +393,25 @@ try {
         if (noise && output === 'pdf') assert.ok(Math.min(...sizes) >= 28, figures);
         return figures;
       });
+
+  // Drawn by Ghostscript for longer than a page of this size may take.
+  await check('maps too long to draw, two A4 png at once', '422, 300 and 1536 MB', async () => {
+    const document = await manyMaps(references.a4);
+    const answers = await Promise.allSettled(
+      ['first', 'second'].map((who) => exportOf(document, 'png', who)),
+    );
+    assert.deepEqual(
+      answers.map(({ reason }) => reason?.message),
+      Array(2).fill(`HTTP 422: ${JSON.stringify({ error: 'map-refused' })}`),
+    );
+    const [server, render] = ['server', 'render'].map((service) => Math.round(peakOf(service)));
+    const figures = `service ${server} MB, renderer ${render} MB`;
+    assert.ok(server < 300 && render < 1536, figures);
+    // Chromium is not to blame: the renderer still says that it is well.
+    const health = `fetch('http://127.0.0.1:21001/health').then(({ status }) => console.log(status))`;
+    assert.equal(inside('render', 'node', '-e', health).trim(), '200');
+    return `${figures}, renderer healthy`;
+  });
 
   await check('inventory of the licences in both images', 'the same, with Ghostscript', () => {
     const [server, render] = ['server', 'render'].map((service) =>

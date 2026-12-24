@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createBrowsers, type Making } from './browsers.ts';
 import type { Chromium } from './chromium.ts';
+import { failure } from './failure.ts';
 
 const APP = 'http://127.0.0.1:21001/render';
 const PDF = Buffer.from('%PDF-1.7');
@@ -208,6 +209,29 @@ test('two exports in a row that expire make the health check fail', async () => 
   await vi.advanceTimersByTimeAsync(10);
   await next;
   expect(await browsers.probe()).toBe(true);
+});
+test('an export that expires once its page is printed says nothing against Chromium', async () => {
+  const { browsers } = launcher();
+  const expire = async (file: (making: Making) => Promise<unknown>) => {
+    const expired = settle(browsers.make(file, { timeoutMs: 1000 }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await expired).toMatchObject({ statusCode: 504 });
+  };
+  const heavy = async ({ open, signal }: Making) => {
+    await open(work(1));
+    await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  };
+  for (let i = 0; i < 3; i++) await expire(heavy);
+  expect(await browsers.probe()).toBe(true);
+  // It printed: the count starts again.
+  await expire(({ open }) => open(never));
+  await expire(heavy);
+  await expire(({ open }) => open(never));
+  expect(await browsers.probe()).toBe(true);
+  // Whatever the export says of it.
+  const other = ({ open }: Making) => open(never).catch(() => Promise.reject(failure(504, 'other')));
+  await expire(other);
+  expect(await browsers.probe()).toBe(false);
 });
 test('two expired exports are reported for two minutes, whatever Chromium prints meanwhile, then forgotten', async () => {
   const { browsers, launched, exportPage } = launcher();

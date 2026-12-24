@@ -384,6 +384,11 @@ test('a full computed document survives JSON', () => {
 test.each([
   ['two blocks with one id', documentOf([line, line]), 'duplicate block id'],
   ['two files with one id', documentOf([], { files: [...files, ...files.slice(1)] }), 'duplicate file id'],
+  [
+    'a file laid twice',
+    documentOf([map('map-1-pdf', null), { ...map('map-1-pdf', null), id: 'again' }]),
+    'file of another block',
+  ],
   ['a map without its file', documentOf([map('other', null)]), 'file missing or of another type'],
   ['an SVG file as the PDF', documentOf([map('map-1-svg', null)]), 'file missing or of another type'],
   ['a PDF file as the SVG', documentOf([map(null, 'map-1-pdf')]), 'file missing or of another type'],

@@ -75,6 +75,22 @@ test('draws one layer at a time, each block in one of them, and paints nothing e
   expect(await shown('above')).toEqual({ blocks: ['over'], painted: 0 });
   expect(await shown()).toEqual({ blocks: ['m1', 'over', 'm2', 'beside'], painted: 2 });
 });
+test('draws no layer of a page with a block between two maps, which would lose it without a word', async ({
+  page,
+}) => {
+  const map = (id: string, x: number): ComputedBlock =>
+    blockOf(
+      { kind: 'map', files: { pdf: id, svg: null }, background: '#dfe7ec' },
+      { id, rect: { x, y: 20, width: 60, height: 50 } },
+    );
+  const between = blockOf(said('Titre'), { id: 'between', rect: { x: 50, y: 25, width: 60, height: 10 } });
+  const files = ['m1', 'm2'].map((id) => ({ id, type: 'application/pdf' as const, base64: 'AAAA' }));
+  const document = documentOf([map('m1', 10), between, map('m2', 90)], { files });
+  for (const layer of ['below', 'above'] as const)
+    await expect(draw(page, document, layer)).rejects.toThrow('Between two maps: between');
+  await draw(page, document);
+  await expect(page.locator('[data-block]')).toHaveCount(3);
+});
 test('draws another document in place of the first one', async ({ page }) => {
   await draw(page, documentOf([blockOf(said('Avant'))]));
   await draw(page, documentOf([blockOf(said('Après'))]));
