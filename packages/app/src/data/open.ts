@@ -24,7 +24,7 @@ export function openData(auth: Auth, config: AppConfig, settings: AppSettings): 
         // Any other failure would come back the same.
         retry: (count, error) => count < 1 && passes(error),
         // What is out of date, or failed. The cache only sees the return once mounted.
-        refetchOnWindowFocus: ({ state: { error } }) => !error || !!error,
+        refetchOnWindowFocus: ({ state: { error } }) => !error || passes(error),
       },
     },
   });

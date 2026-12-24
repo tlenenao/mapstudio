@@ -91,7 +91,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
       return {
         queryKey: ['fingerprint', indicator],
         queryFn: ({ signal }: { signal: AbortSignal }) => data.fingerprint(indicator, signal),
-        staleTime: 0,
+        staleTime: FINGERPRINT_MS,
       };
     }),
   );

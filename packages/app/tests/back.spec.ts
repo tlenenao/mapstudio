@@ -1,7 +1,8 @@
 import { expect, test as guarded } from './fixtures.ts';
 import { signIn, simulatePortal } from './portal.ts';
 
-// Chromium keeps the page that one leaves, as it is, for « Précédent ». The tests usually run without it.
+// Chromium keeps the page that one leaves, as it is, for « Précédent ». Playwright turns this off, and its
+// default headless browser cannot do it: hence the channel.
 const test = guarded.extend<{ restored: () => Promise<boolean> }>({
   restored: async ({ page }, use) => {
     await page.addInitScript(() => {
@@ -13,33 +14,18 @@ const test = guarded.extend<{ restored: () => Promise<boolean> }>({
   },
 });
 test.use({
+  channel: 'chromium',
   launchOptions: {
     args: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'],
     ignoreDefaultArgs: ['--disable-back-forward-cache'],
   },
 });
 
-const reasons = async (page: import('@playwright/test').Page) => {
-  await new Promise((resolve) => setTimeout(resolve, 1500));
-  return page.evaluate(() =>
-    JSON.stringify({
-      persisted: (window as unknown as { persisted: boolean }).persisted,
-      type: performance.getEntriesByType('navigation').map((entry) => {
-        const { type, notRestoredReasons } = entry as unknown as {
-          type: string;
-          notRestoredReasons: unknown;
-        };
-        return { type, notRestoredReasons };
-      }),
-    }),
-  );
-};
 test('the browser of these tests does restore a page', async ({ page, restored }) => {
   await page.goto('/tests/pages/schema.html');
   await expect(page.getByRole('main')).toHaveText(/^valid/);
   await page.goto('/render');
   await page.goBack({ waitUntil: 'commit' });
-  console.log('REASONS control', await reasons(page));
   await expect.poll(restored).toBe(true);
 });
 test('« Précédent » after a sign-out never shows the page of the person who left', async ({
@@ -52,6 +38,11 @@ test('« Précédent » after a sign-out never shows the page of the person who 
   await page.goto('/');
   await signIn(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bibliothèque');
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Page.enable');
+  cdp.on('Page.backForwardCacheNotUsed', (e) =>
+    console.log('REASONS why', JSON.stringify(e.notRestoredExplanations)),
+  );
   await page.goto(holder);
   await expect(page.getByTestId('values')).toHaveText('a 240');
   await page.goto(`${holder}?second`);
@@ -60,7 +51,8 @@ test('« Précédent » after a sign-out never shows the page of the person who 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
   await page.goBack({ waitUntil: 'commit' });
   await expect(page).toHaveURL(/session\.html$/);
-  console.log('REASONS session', await restored(), await reasons(page));
+  await page.waitForLoadState();
+  console.log('REASONS session', await restored());
   await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible();
   await expect(page.getByTestId('values')).toHaveCount(0);
 });

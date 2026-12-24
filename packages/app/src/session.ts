@@ -21,7 +21,7 @@ export const CALLBACK = /^\/auth\/callback\/?$/i;
 const TIMEOUT_MS = 10_000;
 
 const ask = (path: string, headers: Record<string, string> = {}) =>
-  fetch(path, { headers, redirect: 'error' });
+  fetch(path, { headers, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
 async function read<T>(response: Response, schema: { parse(input: unknown): T }): Promise<T> {
   if (!response.ok) throw new Error(`The service answered ${response.status}`);
   return schema.parse(await response.json());
@@ -56,6 +56,7 @@ async function start(): Promise<Started> {
     leaveTo(ownAddress(returnTo));
     return { auth, config, failure: null };
   } catch (error) {
+    leaveTo(RETURN);
     if (!(error instanceof AuthError)) throw error;
     return { auth, config, failure: error };
   }
