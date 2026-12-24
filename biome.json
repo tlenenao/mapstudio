@@ -11,9 +11,12 @@
           "level": "error",
           "options": {
             "patterns": [
-              { "group": ["@arcgis/**"], "message": "Only packages/map may import the ArcGIS Maps SDK." },
               {
-                "group": ["@esri/**"],
+                "group": ["@arcgis/**", "**/@arcgis/**"],
+                "message": "Only packages/map may import the ArcGIS Maps SDK."
+              },
+              {
+                "group": ["@esri/**", "**/@esri/**"],
                 "message": "Only packages/data and packages/auth may import ArcGIS REST JS."
               }
             ]
@@ -33,7 +36,7 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["@esri/**"],
+                    "group": ["@esri/**", "**/@esri/**"],
                     "message": "Only packages/data and packages/auth may import ArcGIS REST JS."
                   }
                 ]
@@ -52,7 +55,10 @@
               "level": "error",
               "options": {
                 "patterns": [
-                  { "group": ["@arcgis/**"], "message": "Only packages/map may import the ArcGIS Maps SDK." }
+                  {
+                    "group": ["@arcgis/**", "**/@arcgis/**"],
+                    "message": "Only packages/map may import the ArcGIS Maps SDK."
+                  }
                 ]
               }
             }

@@ -15,11 +15,13 @@ const forms = {
   'type import': (m) => `import type { X } from '${m}';\nexport type { X };\n`,
   're-export': (m) => `export * from '${m}';\n`,
   'dynamic import': (m) => `export const x = () => import('${m}');\n`,
+  'relative re-export': (m) => `export { default } from '../../map/node_modules/${m}';\n`,
+  'relative dynamic import': (m) => `export const x = () => import('../../map/node_modules/${m}');\n`,
 };
 const probes = cases.flatMap(([module, allowed, denied], i) =>
   Object.entries(forms).flatMap(([form, code]) =>
     [...allowed, ...denied].map((p) => ({
-      file: `packages/${p}/src/${form.replace(' ', '-')}-${i}.ts`,
+      file: `packages/${p}/src/${form.replaceAll(' ', '-')}-${i}.ts`,
       code: code(module),
       refused: denied.includes(p),
       name: `${p}: ${form} of ${module}`,
