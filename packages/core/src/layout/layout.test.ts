@@ -1,0 +1,502 @@
+import { expect, test } from 'vitest';
+import {
+  type Block,
+  densitySchema,
+  FORMATS,
+  type FormatId,
+  formatIdSchema,
+  type Page,
+  type Placement,
+  pageSchema,
+  type Rect,
+  type SlotId,
+  slotIdSchema,
+} from '../schema/index.ts';
+import { blocksOfSlot, GRID_TEMPLATE, gridOf, layoutPage, rectOf, snap } from './index.ts';
+
+type Span = Extract<Placement, { mode: 'grid' }>['span'];
+const kpi = (id: string, order = 0, slot: SlotId = 'hero', span: Span = null): Block => ({
+  id,
+  type: 'kpi',
+  mode: 'auto',
+  alt: null,
+  label: null,
+  placement: { mode: 'grid', slot, order, span },
+  data: { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+});
+const common = { mode: 'auto', alt: null } as const;
+const page = (...blocks: Block[]): Page => ({ id: 'page-1', blocks });
+const layout = (p: Page, density: 'auto' | 'airy' | 'standard' = 'standard', height = 0) =>
+  layoutPage(p, GRID_TEMPLATE, 'a4-portrait', density, () => height);
+const round = (n: number | undefined) => Math.round((n ?? Number.NaN) * 100) / 100;
+
+test('grid of an A4 page', () => {
+  const grid = gridOf('a4-portrait', 'standard');
+  expect(grid).toMatchObject({ rows: 16, margin: 12, gutter: 5, cellHeight: 12.375, body: 10 });
+  expect(grid.cellWidth).toBeCloseTo(10.9167, 4);
+  expect(gridOf('a3-portrait', 'standard').margin).toBeCloseTo(16.9714, 4);
+  // Never below 12 CSS pixels on a screen.
+  expect(gridOf('banner', 'dense').body).toBe(9);
+});
+test('in every format the slots cover the grid once, inside the margins', () => {
+  for (const format of formatIdSchema.options) {
+    const grid = gridOf(format, 'airy');
+    const seen = new Set<string>();
+    for (const { col, row, cols, rows } of Object.values(GRID_TEMPLATE.slots(format)))
+      for (let c = col; c < col + cols; c++)
+        for (let r = row; r < row + rows; r++) {
+          expect(seen.has(`${c}/${r}`)).toBe(false);
+          seen.add(`${c}/${r}`);
+        }
+    expect(seen.size).toBe(12 * grid.rows);
+    const all = rectOf(grid, { col: 0, row: 0, cols: 12, rows: grid.rows });
+    expect(all.width + 2 * grid.margin).toBeCloseTo(FORMATS[format].width, 6);
+    expect(all.height + 2 * grid.margin).toBeCloseTo(FORMATS[format].height, 6);
+  }
+});
+test('a banner has its slots side by side', () => {
+  const { hero, main, side } = GRID_TEMPLATE.slots('banner');
+  expect([hero, main, side]).toEqual([
+    { col: 0, row: 1, cols: 4, rows: 2 },
+    { col: 4, row: 1, cols: 5, rows: 2 },
+    { col: 9, row: 1, cols: 3, rows: 2 },
+  ]);
+});
+test('three blocks share a slot, in their order', () => {
+  const { rects } = layout(page(kpi('c', 2), kpi('a', 0), kpi('b', 1)));
+  expect(['a', 'b', 'c'].map((id) => round(rects[id]?.x))).toEqual([12, 75.67, 139.33]);
+  expect(['a', 'b', 'c'].map((id) => round(rects[id]?.width))).toEqual([58.67, 58.67, 58.67]);
+  expect([round(rects.a?.y), round(rects.a?.height)]).toEqual([46.75, 47.13]);
+});
+test('an explicit span is kept, the others take what is left', () => {
+  const { rects } = layout(page(kpi('a', 0, 'hero', { cols: 6, rows: 2 }), kpi('b', 1), kpi('c', 2)));
+  expect(['a', 'b', 'c'].map((id) => round(rects[id]?.width))).toEqual([90.5, 42.75, 42.75]);
+  expect(round(rects.a?.height)).toBe(29.75);
+});
+test('a slot with too many blocks lists them, it does not shrink them to nothing', () => {
+  const full = (id: string, order: number) => kpi(id, order, 'footer', { cols: 12, rows: 1 });
+  expect(layout(page(full('a', 0), full('b', 1)), 'auto').unplaced).toEqual(['b']);
+  // Four full-width blocks, three rows.
+  const wide = (id: string, order: number) => kpi(id, order, 'hero', { cols: 12, rows: 1 });
+  const { rects, unplaced } = layout(page(wide('a', 0), wide('b', 1), wide('c', 2), wide('d', 3)));
+  expect([Object.keys(rects), unplaced]).toEqual([['a', 'b', 'c'], ['d']]);
+});
+test('auto takes the airiest density that fits', () => {
+  // Height of the slot: 45.19 mm airy, 47.13 mm standard, 48.69 mm dense.
+  const chosen = (height: number) => {
+    const { density, overflowing } = layout(page(kpi('a')), 'auto', height);
+    return [density, overflowing];
+  };
+  expect(chosen(45)).toEqual(['airy', []]);
+  expect(chosen(47)).toEqual(['standard', []]);
+  expect(chosen(48)).toEqual(['dense', []]);
+  expect(chosen(50)).toEqual(['dense', ['a']]);
+});
+test('a rounding error is not an overflow', () => {
+  const height = layout(page(kpi('a'))).rects.a?.height ?? 0;
+  expect(layout(page(kpi('a')), 'standard', height + 0.04).overflowing).toEqual([]);
+  expect(layout(page(kpi('a')), 'standard', height + 0.06).overflowing).toEqual(['a']);
+});
+test('a free block keeps its rectangle', () => {
+  const rect = { x: 1, y: 2, width: 30, height: 40 };
+  const free: Block = { ...kpi('a'), placement: { mode: 'free', rect, rotation: 0, z: 0 } };
+  expect(layout(page(free)).rects).toEqual({ a: rect });
+});
+test('snaps to the nearest edge or centre, and shows the guide', () => {
+  const target = { x: 10, y: 100, width: 50, height: 10 };
+  const near = snap({ x: 10.4, y: 50, width: 20, height: 10 }, [target], 1);
+  expect([round(near.dx), near.dy]).toEqual([-0.4, 0]);
+  expect(near.guides).toEqual([{ axis: 'x', position: 10 }]);
+  expect(snap({ x: 24.6, y: 0, width: 20, height: 10 }, [target], 1).guides).toEqual([
+    { axis: 'x', position: 35 },
+  ]);
+  expect(snap({ x: 80, y: 0, width: 20, height: 10 }, [target], 1)).toEqual({ dx: 0, dy: 0, guides: [] });
+});
+
+const heights = (p: Page) => {
+  const { grid, rects } = layout(p);
+  return Object.values(rects).map(({ height }) =>
+    round((height + grid.gutter) / (grid.cellHeight + grid.gutter)),
+  );
+};
+test('explicit heights that exceed the slot shrink, without a wasted row', () => {
+  const tall = (id: string, order: number, rows: number, cols = 12) => kpi(id, order, 'main', { cols, rows });
+  // Ten rows for 1 + 8 + 8: the short block keeps its only row.
+  expect(heights(page(tall('a', 0, 1), tall('b', 1, 8), tall('c', 2, 8)))).toEqual([1, 5, 4]);
+  // Beyond the slot, only its own height counts.
+  expect(heights(page(tall('a', 0, 24), tall('b', 1, 10)))).toEqual([5, 5]);
+  // A block without a size gives way before an explicit one.
+  expect(heights(page(tall('a', 0, 10), kpi('b', 1, 'main')))).toEqual([9, 1]);
+  expect(heights(page(tall('a', 0, 24)))).toEqual([10]);
+  // Two explicit blocks fill the first row, five high; the third block takes the five rows left.
+  expect(heights(page(tall('a', 0, 2, 4), tall('b', 1, 5, 4), kpi('c', 2, 'main')))).toEqual([2, 5, 5]);
+});
+
+const chart = (id: string, order = 0, slot: SlotId = 'main'): Block => ({
+  id,
+  type: 'chart',
+  kind: 'bar',
+  title: null,
+  mode: 'auto',
+  alt: null,
+  placement: { mode: 'grid', slot, order, span: null },
+  data: { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+});
+// The rectangles as [col, row, cols, rows], in the order of the page.
+const cellsOf = (p: Page, format: FormatId = 'a4-portrait') => {
+  const { grid, rects } = layoutPage(p, GRID_TEMPLATE, format, 'standard', () => 0);
+  const [w, h] = [grid.cellWidth + grid.gutter, grid.cellHeight + grid.gutter];
+  return p.blocks.map(({ id }) => {
+    const rect = rects[id];
+    if (!rect) return null;
+    const { x, y, width, height } = rect;
+    return [
+      (x - grid.margin) / w,
+      (y - grid.margin) / h,
+      (width + grid.gutter) / w,
+      (height + grid.gutter) / h,
+    ].map(Math.round);
+  });
+};
+// In A4, `main` has 8 columns and the rows 5 to 14; on a slide, 8 columns and the rows 3 to 6.
+test('an explicit height is a minimum for its row, which an automatic block makes taller', () => {
+  const sized = (id: string, order: number, cols: number, rows: number) =>
+    kpi(id, order, 'main', { cols, rows });
+  expect(cellsOf(page(sized('a', 0, 2, 1), chart('b', 1)))).toEqual([
+    [0, 5, 2, 1],
+    [2, 5, 6, 10],
+  ]);
+  expect(cellsOf(page(sized('a', 0, 2, 2), sized('b', 1, 2, 5), chart('c', 2)))).toEqual([
+    [0, 5, 2, 2],
+    [2, 5, 2, 5],
+    [4, 5, 4, 10],
+  ]);
+  // Two rows: 6 and 1 at least, the 3 others in the proportion 4 to 2 of the automatic blocks.
+  expect(cellsOf(page(sized('a', 0, 4, 6), chart('b', 1), kpi('c', 2, 'main')))).toEqual([
+    [0, 5, 4, 6],
+    [4, 5, 4, 8],
+    [0, 13, 8, 2],
+  ]);
+  // Nothing automatic: the rows left stay empty.
+  expect(cellsOf(page(sized('a', 0, 8, 2), sized('b', 1, 8, 3)))).toEqual([
+    [0, 5, 8, 2],
+    [0, 7, 8, 3],
+  ]);
+});
+test('next to an explicit block, before or after it, an automatic one narrows rather than wraps', () => {
+  const map = (order: number, rows: number) => kpi('map', order, 'main', { cols: 4, rows });
+  expect(cellsOf(page(map(0, 10), chart('b', 1)))).toEqual([
+    [0, 5, 4, 10],
+    [4, 5, 4, 10],
+  ]);
+  expect(cellsOf(page(chart('b', 0), map(1, 10)))).toEqual([
+    [0, 5, 4, 10],
+    [4, 5, 4, 10],
+  ]);
+  expect(cellsOf(page(map(0, 4), chart('b', 1)), 'slide')).toEqual([
+    [0, 3, 4, 4],
+    [4, 3, 4, 4],
+  ]);
+  // Half of 6 is still too wide next to 6 of 8.
+  expect(cellsOf(page(kpi('a', 0, 'main', { cols: 6, rows: 2 }), chart('b', 1)))).toEqual([
+    [0, 5, 6, 2],
+    [0, 7, 8, 8],
+  ]);
+});
+test('half of the preferred width counts, not half of the slot', () => {
+  // `side` has 4 columns: 2 and half of 6 do not fit.
+  expect(cellsOf(page(kpi('a', 0, 'side', { cols: 2, rows: 2 }), chart('b', 1, 'side')))).toEqual([
+    [8, 5, 2, 2],
+    [8, 7, 4, 8],
+  ]);
+});
+test('automatic blocks narrow when the rows run out, not before', () => {
+  const figures = (count: number, slot: SlotId) =>
+    page(...Array.from({ length: count }, (_, i) => kpi(`k-${i}`, i, slot)));
+  expect(cellsOf(figures(3, 'hero'), 'banner')).toEqual([
+    [0, 1, 2, 1],
+    [2, 1, 2, 1],
+    [0, 2, 4, 1],
+  ]);
+  // Four rows for three: the first gets the one left.
+  expect(cellsOf(figures(5, 'side'), 'slide')).toEqual([
+    [8, 3, 2, 2],
+    [10, 3, 2, 2],
+    [8, 5, 2, 1],
+    [10, 5, 2, 1],
+    [8, 6, 4, 1],
+  ]);
+  expect(cellsOf(figures(4, 'side'), 'slide')).toEqual([3, 4, 5, 6].map((row) => [8, row, 4, 1]));
+  // Four rows of two are the most: the ninth is named.
+  expect(layoutPage(figures(9, 'side'), GRID_TEMPLATE, 'slide', 'auto', () => 0).unplaced).toEqual(['k-8']);
+});
+test('automatic blocks narrow to keep an explicit height below them', () => {
+  // Three rows of blocks would need 1 + 1 + 3 of the 4 rows; two need 1 + 3.
+  const side = page(kpi('a', 0, 'side'), kpi('b', 1, 'side'), kpi('c', 2, 'side', { cols: 4, rows: 3 }));
+  expect(cellsOf(side, 'slide')).toEqual([
+    [8, 3, 2, 1],
+    [10, 3, 2, 1],
+    [8, 4, 4, 3],
+  ]);
+});
+test('automatic blocks narrow to keep an explicit height beside them', () => {
+  // Five times half of 3, rounded up, and 2: exactly the 12 columns.
+  const five = ['a', 'b', 'c', 'd', 'e'].map((id, i) => kpi(id, i));
+  expect(cellsOf(page(...five, kpi('f', 5, 'hero', { cols: 2, rows: 3 })))).toEqual(
+    [0, 2, 4, 6, 8, 10].map((col) => [col, 2, 2, 3]),
+  );
+});
+test('automatic blocks do not narrow for nothing', () => {
+  // Side by side, the charts would still leave 9 rows for 10, and all three blocks are placed either way.
+  const full = page(kpi('a', 0, 'main', { cols: 8, rows: 10 }), chart('b', 1), chart('c', 2));
+  expect(cellsOf(full)).toEqual([
+    [0, 5, 8, 8],
+    [0, 13, 8, 1],
+    [0, 14, 8, 1],
+  ]);
+});
+test('pages without an explicit size that fit keep their layout', () => {
+  // Weights 4, 2 and 2 for the 7 rows beyond one each: 3.5, 1.75 and 1.75.
+  const text: Block = {
+    ...common,
+    id: 'c',
+    type: 'text',
+    role: 'body',
+    text: [],
+    placement: chart('c', 2).placement,
+  };
+  expect(cellsOf(page(chart('a', 0), kpi('b', 1, 'main'), text))).toEqual([
+    [0, 5, 8, 4],
+    [0, 9, 8, 3],
+    [0, 12, 8, 3],
+  ]);
+  // `hero`: rows 2 to 4.
+  expect(cellsOf(page(...['a', 'b', 'c', 'd', 'e'].map((id, i) => kpi(id, i))))).toEqual([
+    [0, 2, 3, 2],
+    [3, 2, 3, 2],
+    [6, 2, 3, 2],
+    [9, 2, 3, 2],
+    [0, 4, 12, 1],
+  ]);
+  // Weights 6 and 3 for the 10 columns beyond one each: 6.67 and 3.33.
+  expect(cellsOf(page(chart('a', 0, 'hero'), kpi('b', 1)))).toEqual([
+    [0, 2, 8, 3],
+    [8, 2, 4, 3],
+  ]);
+  // `side`: columns 8 to 11.
+  const icon = (id: string, order: number): Block => ({
+    ...common,
+    id,
+    type: 'pictogram',
+    icon: 'wrench@1',
+    placement: { mode: 'grid', slot: 'side', order, span: null },
+  });
+  expect(cellsOf(page(icon('a', 0), icon('b', 1), icon('c', 2)))).toEqual([
+    [8, 5, 2, 5],
+    [10, 5, 2, 5],
+    [8, 10, 4, 5],
+  ]);
+});
+test('a height that is not a number is reported, never taken for a fit', () => {
+  for (const height of [Number.NaN, Number.POSITIVE_INFINITY]) {
+    const { density, overflowing } = layout(page(kpi('a')), 'auto', height);
+    expect([density, overflowing]).toEqual(['dense', ['a']]);
+  }
+});
+test('an unplaced block is never measured, even with the name of a built-in property', () => {
+  const full = (id: string, order: number) => kpi(id, order, 'footer', { cols: 12, rows: 1 });
+  const widths: number[] = [];
+  const { unplaced, overflowing } = layoutPage(
+    page(full('a', 0), full('constructor', 1)),
+    GRID_TEMPLATE,
+    'a4-portrait',
+    'auto',
+    (_, width) => {
+      widths.push(width);
+      return 0;
+    },
+  );
+  expect([unplaced, overflowing, widths]).toEqual([['constructor'], [], [180]]);
+});
+test('an empty page has a grid and no rectangle', () => {
+  expect(layout(page(), 'auto', 1)).toMatchObject({
+    density: 'airy',
+    rects: {},
+    overflowing: [],
+    unplaced: [],
+  });
+});
+
+// Deterministic generator (mulberry32): a failure can be replayed.
+const generator = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+};
+const randomPage = (seed: number): Page => {
+  const random = generator(seed);
+  const upTo = (n: number) => Math.floor(random() * n);
+  const pick = <T>(values: readonly T[]) => values[upTo(values.length)] as T;
+  const data = { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' } as const;
+  const contents = [
+    { type: 'text', role: 'body', text: [] },
+    { type: 'kpi', data, label: null },
+    { type: 'chart', kind: 'bar', data, title: null },
+    { type: 'map', webmap: null, style: null, extent: 'auto' },
+    {
+      type: 'table',
+      title: null,
+      columns: [{ name: 'a', kind: 'text' }],
+      rows: [],
+      source: 'a',
+      date: '2026-01-15',
+    },
+    { type: 'pictogram', icon: 'wrench@1' },
+    { type: 'image', asset: 'photo-1' },
+    { type: 'shape', shape: 'line', fill: null },
+  ] as const;
+  const count = pick([1, 2, 3, 4, 5, 8, 20, 200]);
+  const free = pick([0, 0.2]);
+  const sized = pick([0, 0.5, 1, 1]);
+  const rows = pick([2, 24]);
+  const slots = pick([slotIdSchema.options, [pick(slotIdSchema.options)]]);
+  return pageSchema.parse({
+    id: 'page-1',
+    blocks: Array.from({ length: count }, (_, i) => ({
+      ...common,
+      ...pick(contents),
+      id: ['constructor', 'valueof', '0'][i] ?? `b-${i}`,
+      placement:
+        random() < free
+          ? {
+              mode: 'free',
+              rect: { x: upTo(4000) - 2000, y: upTo(300), width: 1 + upTo(2000), height: 0.1 },
+              rotation: upTo(361) - 180,
+              z: upTo(1000),
+            }
+          : {
+              mode: 'grid',
+              slot: pick(slots),
+              order: pick([0, 1, 2, 998, 999]),
+              span: random() < sized ? { cols: 1 + upTo(12), rows: 1 + upTo(rows) } : null,
+            },
+    })),
+  });
+};
+test('any page: every block is placed once, in its slot, without overlap, or named', () => {
+  for (let seed = 0; seed < 200; seed++) {
+    const p = randomPage(seed);
+    for (const format of formatIdSchema.options)
+      for (const density of densitySchema.options) {
+        const run = () => layoutPage(p, GRID_TEMPLATE, format, density, () => 0);
+        const { grid, slots, rects, unplaced } = run();
+        const at = `seed ${seed}, ${format}, ${density}`;
+        expect(run(), at).toEqual({ density, grid, slots, rects, overflowing: [], unplaced });
+        expect([...Object.keys(rects), ...unplaced].toSorted(), at).toEqual(
+          p.blocks.map(({ id }) => id).toSorted(),
+        );
+        for (const { id, placement } of p.blocks)
+          if (placement.mode === 'free') expect(rects[id], at).toEqual(placement.rect);
+        for (const slot of slotIdSchema.options) {
+          const area = slots[slot];
+          const taken = new Set<number>();
+          let cellCount = 0;
+          const usedRows = new Set<number>();
+          // First row of each shelf, with the height asked for: at least one row.
+          const asked = new Map<number, number>();
+          const shrunk: string[] = [];
+          let last = -1;
+          let named = false;
+          for (const { id, placement } of blocksOfSlot(p, slot)) {
+            if (unplaced.includes(id)) {
+              named = true;
+              continue;
+            }
+            // The blocks left out are the last ones of the slot.
+            expect(named, at).toBe(false);
+            const rect = rects[id] as Rect;
+            // Back to whole cells.
+            const cell = {
+              col: Math.round((rect.x - grid.margin) / (grid.cellWidth + grid.gutter)),
+              row: Math.round((rect.y - grid.margin) / (grid.cellHeight + grid.gutter)),
+              cols: Math.round((rect.width + grid.gutter) / (grid.cellWidth + grid.gutter)),
+              rows: Math.round((rect.height + grid.gutter) / (grid.cellHeight + grid.gutter)),
+            };
+            expect(rect, at).toEqual(rectOf(grid, cell));
+            expect(Math.min(cell.cols, cell.rows), at).toBeGreaterThan(0);
+            expect(cell.col >= area.col && cell.col + cell.cols <= area.col + area.cols, at).toBe(true);
+            expect(cell.row >= area.row && cell.row + cell.rows <= area.row + area.rows, at).toBe(true);
+            // Reading order.
+            expect(cell.row * 12 + cell.col, at).toBeGreaterThan(last);
+            last = cell.row * 12 + cell.col;
+            for (let r = cell.row; r < cell.row + cell.rows; r++) {
+              usedRows.add(r);
+              for (let c = cell.col; c < cell.col + cell.cols; c++) taken.add(r * 12 + c);
+            }
+            cellCount += cell.cols * cell.rows;
+            asked.set(
+              cell.row,
+              Math.max(asked.get(cell.row) ?? 1, Math.min(placement.span?.rows ?? 1, area.rows)),
+            );
+            if (!placement.span) continue;
+            expect(cell.cols, at).toBe(Math.min(placement.span.cols, area.cols));
+            const rows = Math.min(placement.span.rows, area.rows);
+            expect(cell.rows, at).toBeLessThanOrEqual(rows);
+            if (cell.rows < rows) shrunk.push(id);
+          }
+          // No cell taken twice.
+          expect(taken.size, at).toBe(cellCount);
+          // An explicit height gives way only when no row is left.
+          if (shrunk.length > 0 || named) expect([usedRows.size, shrunk], at).toEqual([area.rows, shrunk]);
+          const total = [...asked.values()].reduce((sum, rows) => sum + rows, 0);
+          expect(shrunk.length > 0, at).toBe(total > area.rows);
+        }
+      }
+  }
+});
+
+test('the guide stays the same while the pointer moves along equal rectangles', () => {
+  const target = { x: 10, y: 100, width: 50, height: 10 };
+  const positions = Array.from({ length: 100 }, (_, i) => {
+    const { guides } = snap({ x: 10 + i / 100, y: 0, width: 50, height: 10 }, [target], 1);
+    return guides.map(({ position }) => position);
+  });
+  expect(new Set(positions.flat())).toEqual(new Set([10]));
+});
+test('snap: without tolerance, only what is already aligned', () => {
+  const target = { x: 10, y: 100, width: 50, height: 10 };
+  const still = snap({ x: 10, y: 0, width: 20, height: 10 }, [target], 0);
+  expect(still).toEqual({ dx: 0, dy: 0, guides: [{ axis: 'x', position: 10 }] });
+  expect(snap({ x: 10.001, y: 0, width: 20, height: 10 }, [target], 0).guides).toEqual([]);
+  expect(snap({ x: 10, y: 0, width: 20, height: 10 }, [], 1)).toEqual({ dx: 0, dy: 0, guides: [] });
+});
+test('snap: at equal distance, the first target wins', () => {
+  const at = (x: number): Rect => ({ x, y: 100, width: 5, height: 5 });
+  const moving = { x: 20, y: 0, width: 40, height: 10 };
+  expect(snap(moving, [at(21), at(14)], 1).dx).toBe(1);
+  expect(snap(moving, [at(14), at(21)], 1).dx).toBe(-1);
+});
+test('snap: the moved rectangle always touches its guides', () => {
+  const random = generator(1);
+  const rect = (): Rect => ({
+    x: random() * 200,
+    y: random() * 200,
+    width: 1 + random() * 80,
+    height: 1 + random() * 80,
+  });
+  let guided = 0;
+  for (let i = 0; i < 500; i++) {
+    const moving = rect();
+    const { dx, dy, guides } = snap(moving, [rect(), rect(), rect()], 2);
+    expect(Math.max(Math.abs(dx), Math.abs(dy))).toBeLessThanOrEqual(2);
+    expect(guides.map(({ axis }) => axis)).toEqual([...(dx ? ['x'] : []), ...(dy ? ['y'] : [])]);
+    for (const { axis, position } of guides) {
+      guided++;
+      const [start, size] = axis === 'x' ? [moving.x + dx, moving.width] : [moving.y + dy, moving.height];
+      const gaps = [start, start + size / 2, start + size].map((edge) => Math.abs(edge - position));
+      expect(Math.min(...gaps)).toBeLessThan(1e-9);
+    }
+  }
+  expect(guided).toBeGreaterThan(100);
+});
