@@ -2,9 +2,16 @@
  * Records ArcGIS REST responses once, then replays them without any network. For tests only: this
  * module uses Node and is not exported by the package.
  *
- * Limits: a nested token is ignored in the key when it is a JSON property or a `token=` parameter
- * of an address, not when that address is itself percent-encoded; replay then finds no recording.
- * Compressed streams inside a binary response, such as those of a PDF, are not searched for leaks.
+ * The key leaves out the host and the token, so a replay detects neither a wrong host nor a missing
+ * token: tests must assert those separately. Other differences that the key does not see: a
+ * parameter named like a token, `code` included; JSON numbers beyond the precision of a double; and
+ * invalid percent escapes in a form, which all become the same character.
+ *
+ * A nested token is ignored in the key when it is a JSON property or a `token=` parameter of an
+ * address, not when that address is itself percent-encoded; replay then finds no recording.
+ *
+ * Not searched for tokens and hosts: base64 text, and compressed streams inside a binary response,
+ * such as those of a PDF. An unknown host is only found in an http(s) address.
  */
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -28,9 +35,13 @@ export type RequestSpec = {
 };
 
 const MASK = '***';
-const NAMES = 'token|access_token|refresh_token|client_secret|password';
+const NAMES = 'token|access_?token|refresh_?token|esri_token|api_?key|x-api-key|client_secret|password';
 const SECRET_NAME = new RegExp(`^(?:${NAMES})$`, 'i');
+// In a response, `code` is ordinary data, such as the number of an ArcGIS error.
+const isSecretParam = ({ name }: Param) => SECRET_NAME.test(name) || /^code$/i.test(name);
+const SECRET_HEADERS = ['authorization', 'x-esri-authorization', 'x-api-key'];
 const SECRET_PARAM = new RegExp(`\\b((?:${NAMES})=)[^&#\\s"'<>\\\\]+`, 'gi');
+const ADDRESS_HOST = /https?:\/\/(?:[^/\s"'<>\\?#@]*@)?([^/\s"'<>\\?#:@]+)/gi;
 // Real tokens are longer. Shorter values would mask ordinary words of the response.
 const SECRET_VALUES = [
   new RegExp(`\\b(?:${NAMES})=([^&#\\s"'<>\\\\]{8,})`, 'gi'),
@@ -55,7 +66,8 @@ function sortKeys(name: string, value: unknown): unknown {
 async function read(request: Request) {
   const url = new URL(request.url);
   const type = request.headers.get('content-type') ?? '';
-  const text = await request.clone().text();
+  const text = decode(Buffer.from(await request.clone().arrayBuffer()));
+  if (text === undefined) throw new Error('Cannot record or replay a request body that is not UTF-8');
   const isForm = /^(?:application\/x-www-form-urlencoded|multipart\/form-data)/i.test(type);
   const fields = [...url.searchParams, ...(isForm ? await request.clone().formData() : [])].map(
     ([name, value]): Param => {
@@ -67,7 +79,7 @@ async function read(request: Request) {
     method: request.method,
     url: url.origin + url.pathname,
     params: fields
-      .filter(({ name }) => !SECRET_NAME.test(name))
+      .filter((field) => !isSecretParam(field))
       .map(({ name, value }) => ({ name, value: canonical(value) })),
     body: isForm ? '' : canonical(text),
   };
@@ -88,13 +100,17 @@ export async function requestKey(input: RequestInfo | URL, init?: RequestInit): 
   return keyOf((await read(toRequest(input, init))).parts);
 }
 
-/** The text, then the same text with its percent and JSON escapes decoded, until nothing changes. */
+const character = (hexadecimal: string) => String.fromCharCode(Number.parseInt(hexadecimal, 16));
+
+/** The text, then the same text with its percent, JSON and numeric HTML escapes decoded, repeatedly. */
 function views(text: string): string[] {
   const all = [text];
   for (let last = text; all.length < 6; all.push(last)) {
     const next = last
-      .replace(/%([0-7][0-9a-f])/gi, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)))
-      .replace(/\\u([0-9a-f]{4})/gi, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)))
+      .replace(/%([0-7][0-9a-f])/gi, (_, hex) => character(hex))
+      .replace(/\\u([0-9a-f]{4})/gi, (_, hex) => character(hex))
+      .replace(/&#x0*([0-9a-f]{1,4});?/gi, (_, hex) => character(hex))
+      .replace(/&#0*(\d{1,5});?/g, (_, code) => String.fromCharCode(Number(code)))
       .replace(/\\(["\\/])/g, '$1');
     if (next === last) break;
     last = next;
@@ -113,8 +129,17 @@ function writtenForms(secret: string): string[] {
   return [secret, json, json.replaceAll('/', '\\/'), once, lower, encodeURIComponent(once)];
 }
 
-/** Masks tokens and replaces hosts. `check` refuses what is left of them, however it is escaped. */
-function scrubber(secrets: Set<string>, hosts: Map<string, string>) {
+const hostname = (host: string) => host.replace(/:\d+$/, '');
+
+/**
+ * Masks tokens and replaces hosts. `check` refuses what is left of them, however it is escaped, and
+ * any address on another host that is not allowed.
+ */
+function scrubber(secrets: Set<string>, declared: Map<string, string>, allowed: string[]) {
+  // A declared host is also replaced without its port, or with another one.
+  const hosts = new Map([...declared].map(([real, name]) => [hostname(real), hostname(name)]));
+  for (const [real, name] of declared) hosts.set(real, name);
+  const known = new Set([...hosts.values(), ...allowed].map((name) => hostname(name).toLowerCase()));
   const longestFirst = (a: string, b: string) => b.length - a.length;
   const forms = [...new Set([...secrets].flatMap(writtenForms))].sort(longestFirst);
   const names = [...hosts.keys()].sort(longestFirst);
@@ -126,11 +151,19 @@ function scrubber(secrets: Set<string>, hosts: Map<string, string>) {
     },
     check(text: string): void {
       // Without null characters, ASCII text in UTF-16 reads like any other.
-      for (const view of views(text.replaceAll('\0', ''))) {
-        const lower = view.toLowerCase();
-        if ([...secrets].some((s) => view.includes(s)) || names.some((name) => lower.includes(name))) {
-          throw new Error('Response not recorded: a token or a real host remains in it');
-        }
+      const decoded = views(text.replaceAll('\0', ''));
+      const leaks = (view: string) =>
+        [...secrets].some((secret) => view.includes(secret)) ||
+        names.some((name) => view.toLowerCase().includes(name));
+      if (decoded.some(leaks)) {
+        throw new Error('Response not recorded: a token or a real host remains in it');
+      }
+      const unknown = (view: string) =>
+        [...view.toLowerCase().matchAll(ADDRESS_HOST)].some(
+          ([, host = '']) => !known.has(host.replace(/[^\w-]+$/, '')),
+        );
+      if (decoded.some(unknown)) {
+        throw new Error('Response not recorded: an address on an undeclared host remains in it');
       }
     },
   };
@@ -146,13 +179,16 @@ function decode(bytes: Buffer): string | undefined {
 
 /**
  * A fetch that writes each response in `dir`. `hosts` maps every real host, with its port if any, to
- * the name to write instead. Errors never quote a host or a token, because CI logs are public.
+ * the name to write instead. `allowed` lists the public hosts that may stay in a response. Errors
+ * never quote a host or a token, because CI logs are public.
  */
 export function recordFetch(
   dir: string,
   hosts: Record<string, string>,
   upstream: typeof fetch = fetch,
+  allowed: string[] = [],
 ): typeof fetch {
+  const keys = new Set<string>();
   const declared = new Map(Object.entries(hosts).map(([real, name]) => [real.toLowerCase(), name]));
   const assertDeclared = (url: string) => {
     if (!declared.has(new URL(url).host)) throw new Error('Not recorded: undeclared host');
@@ -168,14 +204,14 @@ export function recordFetch(
     const bytes = Buffer.from(await response.clone().arrayBuffer());
     const content = decode(bytes);
 
-    const headers = ['authorization', 'x-esri-authorization'].map((name) => request.headers.get(name) ?? '');
+    const headers = SECRET_HEADERS.map((name) => request.headers.get(name) ?? '');
     const secrets = new Set([
-      ...fields.filter(({ name }) => SECRET_NAME.test(name)).map(({ value }) => value),
+      ...fields.filter(isSecretParam).map(({ value }) => value),
       ...headers.map((value) => value.replace(/^\w+\s+/, '')),
       ...[request.url, text, content ?? bytes.toString('latin1')].flatMap(secretsIn),
     ]);
     for (const harmless of ['', MASK]) secrets.delete(harmless);
-    const { scrub, check } = scrubber(secrets, declared);
+    const { scrub, check } = scrubber(secrets, declared, allowed);
 
     const type = response.headers.get('content-type');
     const recording: Recording = {
@@ -199,10 +235,17 @@ export function recordFetch(
     written.push(typeof recording.body === 'string' ? recording.body : bytes.toString('latin1'));
     written.forEach(check);
 
+    const key = keyOf(recording.request);
+    if (keys.has(key)) throw new Error('Not recorded: an earlier request of this run has the same key');
+    keys.add(key);
     await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, `${keyOf(recording.request)}.json`), `${JSON.stringify(recording, null, 2)}\n`);
+    await writeFile(join(dir, `${key}.json`), `${JSON.stringify(recording, null, 2)}\n`);
     return response;
   };
+}
+
+export class MissingRecordingError extends Error {
+  override name = 'MissingRecordingError';
 }
 
 /** A fetch that only reads the recordings of `dir`. */
@@ -210,8 +253,10 @@ export function replayFetch(dir: string): typeof fetch {
   return async (input, init) => {
     const { parts } = await read(toRequest(input, init));
     const key = keyOf(parts);
-    const text = await readFile(join(dir, `${key}.json`), 'utf8').catch(() => {
-      throw new Error(`No recording ${key} for ${parts.method} ${parts.url} ${JSON.stringify(parts.params)}`);
+    const text = await readFile(join(dir, `${key}.json`), 'utf8').catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+      const request = `${parts.method} ${parts.url} ${JSON.stringify(parts.params)}`;
+      throw new MissingRecordingError(`No recording ${key} for ${request}`);
     });
     const { status, contentType, body } = JSON.parse(text) as Recording;
     const bytes = typeof body === 'string' ? body : Buffer.from(body.base64, 'base64');

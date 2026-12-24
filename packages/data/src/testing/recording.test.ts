@@ -1,8 +1,8 @@
-import { mkdtemp, readdir, readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { recordFetch, replayFetch, requestKey } from './recording.ts';
+import { MissingRecordingError, recordFetch, replayFetch, requestKey } from './recording.ts';
 
 const dir = () => mkdtemp(join(tmpdir(), 'rec-'));
 const hosts = { 'gis.real.test': 'portal.example' };
@@ -173,6 +173,7 @@ test.each<[string, BodyInit]>([
   ['a host in JSON escapes', '"gis\\u002ereal\\u002etest"'],
   ['a token in JSON escapes', '"\\u0066ake+tok/en=1"'],
   ['a token in percent escapes', '%66ake%2Btok%2Fen%3D1'],
+  ['a host in numeric HTML entities', 'gis&#46;real&#x02E;test'],
   ['a host in binary content', Uint8Array.from([0xff, 0, ...Buffer.from('gis.real.test')])],
   ['a token in binary content', Uint8Array.from([0xff, 0, ...Buffer.from(token)])],
   ['a host in UTF-16', Uint8Array.from([0xff, 0xfe, ...Buffer.from('gis.real.test', 'utf16le')])],
@@ -214,4 +215,72 @@ test('replaces the longest of two hosts or tokens that start alike', async () =>
   await recordFetch(d, both, async () => new Response(reply))('https://gis.real.test/q');
   const r = await replayFetch(d)('https://portal.example/q');
   expect(await r.text()).toBe('https://server.example/?token=*** https://portal.example/?token=***');
+});
+
+/** Records one reply for two declared hosts, one of them with a port. */
+async function federated(reply: BodyInit, allowed?: string[]) {
+  const d = await dir();
+  const names = { 'gis.real.test:7443': 'portal.example', 'maps.real.test': 'server.example' };
+  await recordFetch(d, names, async () => new Response(reply), allowed)('https://gis.real.test:7443/q');
+  return (await replayFetch(d)('https://portal.example/q')).text();
+}
+test('replaces a declared host without its port, or with another one', async () => {
+  const text = 'https://gis.real.test:7443/a https://gis.real.test:6443/b gis.real.test';
+  expect(await federated(text)).toBe('https://portal.example/a https://portal.example:6443/b portal.example');
+});
+test('refuses an address on an unknown host, without quoting it, unless it is allowed', async () => {
+  for (const url of [
+    'https://machine.internal.test/x',
+    'HTTP:\\/\\/machine.internal.test:6443',
+    encodeURIComponent('https://user@machine.internal.test/x'),
+  ]) {
+    const error = await federated(url).catch((e: Error) => e.message);
+    expect(error).toMatch(/undeclared host/);
+    expect(error).not.toMatch(/internal/);
+  }
+  const binary = Uint8Array.from([0xff, ...Buffer.from('https://machine.internal.test')]);
+  await expect(federated(binary)).rejects.toThrow(/undeclared host/);
+  const text = 'See http://www.w3.org/2000/svg, or https://maps.real.test.';
+  expect(await federated(text, ['www.w3.org'])).toBe(text.replace('maps.real.test', 'server.example'));
+});
+test('refuses to overwrite a recording of the same run', async () => {
+  const names = { 'gis.real.test': 'portal.example', 'maps.real.test': 'server.example' };
+  const d = await dir();
+  const record = recordFetch(
+    d,
+    names,
+    async (input) => new Response(new URL((input as Request).url).pathname),
+  );
+  await record('https://gis.real.test/q');
+  await expect(record('https://maps.real.test/q')).rejects.toThrow(/same key/);
+  expect(await readdir(d)).toHaveLength(1);
+});
+test('refuses a request body that is not UTF-8', async () => {
+  const body = Uint8Array.from([0xff, 0xfe]);
+  await expect(requestKey('https://a.test/q', { method: 'POST', body })).rejects.toThrow(/UTF-8/);
+});
+test.each(['accessToken', 'refreshToken', 'esri_token', 'apiKey', 'x-api-key', 'code'])(
+  'treats the parameter %s as a token',
+  async (name) => {
+    const { text } = await recorded(`/q?${name}=hidden-1`, undefined, 'hidden-1');
+    expect(text).not.toMatch(/hidden/);
+    expect(await requestKey(`https://a.test/q?${name}=1`)).toBe(await requestKey('https://a.test/q'));
+  },
+);
+test('treats the header x-api-key as a token', async () => {
+  const { text } = await recorded('/q', { headers: { 'x-api-key': 'hidden-1' } }, 'hidden-1');
+  expect(JSON.parse(text).body).toBe('***');
+});
+test('masks the other token names in a response, but keeps a code', async () => {
+  const reply = '{"accessToken":"hidden-1","apiKey":"hidden-2","esri_token":"hidden-3","code":"zone-code-1"}';
+  const { text } = await recorded('/q', undefined, reply);
+  expect(text).not.toMatch(/hidden/);
+  expect(text).toContain('zone-code-1');
+});
+test('a missing recording has its own error, unlike an unreadable directory', async () => {
+  const d = await dir();
+  await expect(replayFetch(d)('https://portal.example/q')).rejects.toBeInstanceOf(MissingRecordingError);
+  await writeFile(join(d, 'file'), '');
+  const unreadable = replayFetch(join(d, 'file'))('https://portal.example/q');
+  await expect(unreadable).rejects.not.toBeInstanceOf(MissingRecordingError);
 });
