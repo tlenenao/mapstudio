@@ -2,6 +2,7 @@ import { type AppSettings, chartKindSchema, pageOf, prepareCharts } from '@mapst
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import type { VersionState } from '../data/useBlockData.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import type { EditorStore } from '../editor/store.ts';
 import type { BlockData, BlockProblem } from '../page/compose.ts';
@@ -55,6 +56,7 @@ function Panel({ retry, ...shown }: BlockPanelProps & { retry: () => void }) {
 export function SidePanel({
   store,
   settings: { indicators, timeZone },
+  versions,
   results,
   problems,
   onRetry,
@@ -63,6 +65,7 @@ export function SidePanel({
 }: {
   store: EditorStore;
   settings: Pick<AppSettings, 'indicators' | 'timeZone'>;
+  versions: ReadonlyMap<string, VersionState>;
   results: ReadonlyMap<string, BlockData>;
   problems: readonly BlockProblem[];
   onRetry: () => void;
@@ -152,6 +155,7 @@ export function SidePanel({
           block={block}
           data={results.get(block.id) ?? null}
           indicators={indicators}
+          versions={versions}
           timeZone={timeZone}
           edit={edit}
           retry={() => {

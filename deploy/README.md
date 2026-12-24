@@ -30,7 +30,11 @@ services:
 
 Les sujets, les indicateurs et les habillages sont dans la base, par versions : publier écrit une nouvelle version et garde les anciennes dans la base. `INDICATORS_FILE` ne sert qu'à remplir un catalogue vide, au démarrage et en une fois. Ensuite, le service ne le lit plus : modifier le fichier ne change rien.
 
-**Avant la version qui apporte l'écran de gestion du catalogue, ne rien publier, ne rien retirer, et ne pas installer cette version avec un `INDICATORS_FILE` qui contient plusieurs versions d'un même identifiant.** L'application ne connaît pour l'instant que la dernière version de chaque indicateur non retiré. Une infographie qui en utilise une autre perd ses chiffres et affiche « Cet indicateur n'est plus disponible », même si l'ancienne version est encore dans la base.
+Une infographie lit toujours la version exacte de ses indicateurs, même ancienne ou retirée. Publier une version d'un indicateur ou le retirer ne change donc aucune infographie existante : seuls les nouveaux blocs prennent la dernière version, et retirer un indicateur cesse seulement de le proposer. Un `INDICATORS_FILE` peut contenir plusieurs versions d'un même identifiant.
+
+**Changer `disclosureThreshold` ne corrige pas les infographies existantes** : chacune garde le seuil de la version qu'elle lit, jusqu'à ce qu'une personne choisisse la nouvelle version dans les réglages de chaque bloc.
+
+**Ordre de mise à jour : le service d'abord, l'application ensuite.** L'image du service contient l'application : les mettre à jour ensemble suffit. Si l'application est servie à part, attendre que le nouveau service réponde : un service sans catalogue ferait passer les anciennes versions pour supprimées. Ne rien publier ni retirer avant que les deux soient en place, et recharger les onglets restés ouverts : l'ancienne application ne connaît que la dernière version de chaque indicateur non retiré.
 
 Un nouveau bloc prend le premier indicateur dans l'ordre des identifiants, et non plus dans celui du fichier. Au plus 100 dimensions et 100 niveaux de zonage par indicateur, 100 zonages, 100 licences, et 100 dénominateurs par zonage.
 

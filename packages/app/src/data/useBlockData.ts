@@ -1,7 +1,16 @@
-import { type DataRequest, type DataResult, type Definition, type Indicator, pageOf } from '@mapstudio/core';
+import type { Auth } from '@mapstudio/auth';
+import {
+  catalogueContentSchemas,
+  type DataRequest,
+  type DataResult,
+  type Definition,
+  type Indicator,
+  pageOf,
+} from '@mapstudio/core';
 import { DataError, type DataScope, queryKey } from '@mapstudio/data';
 import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { ApiFailure, createRequest } from '../persistence/api.ts';
 import { texts } from '../texts.ts';
 import type { DataSession } from './open.ts';
 
@@ -16,7 +25,8 @@ const FINGERPRINT_MS = 60_000;
 
 /** Never the message of the server: only what the code says. */
 export function messageOf(error: unknown): string {
-  const { errors, refusals } = texts.data;
+  const { errors, refusals, unread } = texts.data;
+  if (error instanceof ApiFailure) return error.code === 'unauthenticated' ? errors.token : unread;
   if (!(error instanceof DataError)) return errors.unexpected;
   return error.reason ? refusals[error.reason] : errors[error.code];
 }
@@ -49,7 +59,7 @@ export function follow(
   return unchanged ? before : after;
 }
 
-type Query<T> = Pick<UseQueryOptions<T>, 'staleTime'> & {
+type Query<T> = Pick<UseQueryOptions<T>, 'staleTime' | 'gcTime' | 'retry' | 'refetchOnWindowFocus'> & {
   queryKey: readonly unknown[];
   queryFn: (context: { signal: AbortSignal }) => Promise<T>;
 };
@@ -70,6 +80,67 @@ const onVisibility = (changed: () => void) => {
 export const todayIn = (timeZone: string): Temporal.PlainDate =>
   Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO(timeZone).toPlainDate();
 
+const dataBlocksOf = (definition: Definition) =>
+  pageOf(definition).blocks.filter((block) => block.type === 'kpi' || block.type === 'chart');
+
+/** `retired`: the whole indicator is no longer offered. */
+type Version = { indicator: Indicator; retired: boolean };
+const VERSION_TIMEOUT_MS = 10_000;
+/** The one that `id@version` names, whatever was published since. Null: the service does not know it. */
+async function readVersion(auth: Auth, ref: string, signal: AbortSignal): Promise<Version | null> {
+  try {
+    const request = createRequest({ auth, fetch, tab: crypto.randomUUID() });
+    const response = await request('GET', `/api/catalogue/indicator/${ref.replace('@', '/')}`, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(VERSION_TIMEOUT_MS)]),
+    });
+    const { content, retired } = await response.json();
+    return { indicator: catalogueContentSchemas.indicator.parse(content), retired: retired === true };
+  } catch (error) {
+    // Cut midway, or of another shape: not an answer of the service.
+    if (!(error instanceof ApiFailure)) throw new ApiFailure('unavailable');
+    if (error.code === 'not-found') return null;
+    throw error;
+  }
+}
+
+export type VersionState =
+  { status: 'loading' } | { status: 'error'; message: string } | ({ status: 'ready' } & Version);
+/** By reference, the indicators that the blocks name, each at its exact version. */
+export function useVersions(session: DataSession, definition: Definition): ReadonlyMap<string, VersionState> {
+  const refs = dataBlocksOf(definition).flatMap(({ data }) =>
+    data.from === 'catalogue' ? [data.request.indicator] : [],
+  );
+  const offered = refs.map((ref) =>
+    session.settings.indicators.find(({ id, version }) => `${id}@${version}` === ref),
+  );
+  const read = useShared(
+    session,
+    refs.map((ref, i) => {
+      if (offered[i]) return null;
+      return {
+        queryKey: ['version', ref],
+        queryFn: ({ signal }: { signal: AbortSignal }) => readVersion(session.auth, ref, signal),
+        // It never changes: once for the session.
+        staleTime: Number.POSITIVE_INFINITY,
+        gcTime: Number.POSITIVE_INFINITY,
+        // Whatever failed: once more alone, then on return to the tab or on demand.
+        retry: 1,
+        refetchOnWindowFocus: true,
+      };
+    }),
+  );
+  return new Map(
+    refs.map((ref, i): [string, VersionState] => {
+      const indicator = offered[i];
+      if (indicator) return [ref, { status: 'ready', indicator, retired: false }];
+      const { data, error } = read[i] ?? {};
+      if (data) return [ref, { status: 'ready', ...data }];
+      if (data === null) return [ref, { status: 'error', message: texts.data.unknownIndicator }];
+      return [ref, error ? { status: 'error', message: messageOf(error) } : { status: 'loading' }];
+    }),
+  );
+}
+
 /** By identifier of block. The same session for the life of the component. */
 export function useBlockData(session: DataSession, definition: Definition): Results {
   const { settings, data } = session;
@@ -77,13 +148,14 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   const { timeZone } = settings;
   // Read at each render, and on return to the tab: midnight may have passed.
   const today = useSyncExternalStore(onVisibility, () => todayIn(timeZone).toString());
-  const blocks = pageOf(definition).blocks.filter((block) => block.type === 'kpi' || block.type === 'chart');
+  const versions = useVersions(session, definition);
+  const blocks = dataBlocksOf(definition);
   const asked = blocks.flatMap(
     ({ id, data }): { id: string; request: DataRequest; indicator: Indicator | undefined }[] => {
       if (data.from !== 'catalogue') return [];
       const { request } = data;
-      const named = ({ id, version }: Indicator) => `${id}@${version}` === request.indicator;
-      return [{ id, request, indicator: settings.indicators.find(named) }];
+      const version = versions.get(request.indicator);
+      return [{ id, request, indicator: version?.status === 'ready' ? version.indicator : undefined }];
     },
   );
 
@@ -137,7 +209,9 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
 
   const now = asked.map(({ id, request, indicator }, i): [string, BlockData, string] => {
     const entry = (data: BlockData): [string, BlockData, string] => [id, data, request.indicator];
-    if (!indicator) return entry({ status: 'error', message: texts.data.unknownIndicator });
+    const version = versions.get(request.indicator);
+    if (version?.status === 'error') return entry(version);
+    if (!indicator) return entry({ status: 'loading' });
     // Without a result, the failure is that of the fingerprint. A known one still serves when its renewal fails.
     const state = results[i] ?? fingerprints[i];
     if (results[i]?.data) return entry({ status: 'ready', result: results[i].data });

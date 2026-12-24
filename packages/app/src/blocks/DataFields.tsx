@@ -9,7 +9,7 @@ import {
 } from '@mapstudio/core';
 import { Button, Select, TextField } from '@mapstudio/ui';
 import { type ReactNode, useState } from 'react';
-import { todayIn } from '../data/useBlockData.ts';
+import { todayIn, type VersionState } from '../data/useBlockData.ts';
 import { altOf, type BlockData } from '../page/content.ts';
 import { texts } from '../texts.ts';
 import { changeIndicator, type DataBlock, refOf } from './data-blocks.ts';
@@ -247,16 +247,30 @@ function GroupFields({
   );
 }
 
+/** The indicator of a block that is not among those offered. */
+function labelOf(version: VersionState | undefined, offered: readonly Indicator[]): string {
+  if (!version || version.status === 'loading') return texts.loading;
+  if (version.status === 'error')
+    return version.message === texts.data.unknownIndicator ? fields.gone : fields.unread;
+  const { indicator, retired } = version;
+  if (retired) return fields.retired(indicator.name, indicator.version);
+  // Not older when it was published after these settings were read.
+  const isOlder = offered.some(({ id, version }) => id === indicator.id && version > indicator.version);
+  return isOlder ? fields.older(indicator.name, indicator.version) : indicator.name;
+}
+
 /** What a block reads. Only the choices that its indicator allows, and why the others are not there. */
 export function DataFields({
   data: binding,
   indicators,
+  versions,
   timeZone,
   edit: editBlock,
   grouped,
 }: {
   data: DataBlock['data'];
   indicators: readonly Indicator[];
+  versions: ReadonlyMap<string, VersionState>;
   timeZone: string;
   edit: Edit;
   // False for a key figure, which only shows a total.
@@ -269,7 +283,9 @@ export function DataFields({
     editBlock((block) => {
       if (block.data.from === 'catalogue') recipe(block.data.request);
     }, field);
-  const indicator = indicators.find((one) => refOf(one) === data.indicator);
+  const offered = indicators.find((one) => refOf(one) === data.indicator);
+  const version = versions.get(data.indicator);
+  const indicator = offered ?? (version?.status === 'ready' ? version.indicator : undefined);
   const names = indicators.map((one) => ({ value: refOf(one), label: one.name }));
   return (
     <>
@@ -277,7 +293,12 @@ export function DataFields({
         label={fields.indicator}
         value={data.indicator}
         options={
-          indicator ? names : [{ value: data.indicator, label: fields.gone, isDisabled: true }, ...names]
+          offered
+            ? names
+            : [
+                { value: data.indicator, label: labelOf(version, indicators), isDisabled: !indicator },
+                ...names,
+              ]
         }
         onChange={(ref) => {
           const next = indicators.find((one) => refOf(one) === ref);
