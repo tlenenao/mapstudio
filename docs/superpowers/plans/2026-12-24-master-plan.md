@@ -1,0 +1,134 @@
+# MapStudio : plan maître, phases 0 à 6
+
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. Ce fichier fixe les phases, tâches, dépendances et critères de sortie. Seul le plan détaillé de la phase en cours est écrit (ADR-19).
+
+**Goal:** une application web autonome qui produit en quelques minutes une infographie à partir de couches ArcGIS Enterprise 11.5 et l'exporte en qualité d'impression.
+
+**Architecture:** le navigateur interroge les données avec le jeton de l'utilisateur ; un service Node stocke les définitions et pilote les travaux ; un conteneur de rendu isolé produit les fichiers. Une définition JSON, modifiée par patchs, est la seule source de vérité.
+
+**Tech Stack:** TypeScript strict, React, React Aria Components, Zustand + Immer, Zod, modules d3, TipTap, @arcgis/core, ArcGIS REST JS, Fastify, Kysely, pg-boss, PostgreSQL, Playwright, pdf-lib, Ghostscript.
+
+## Global Constraints
+
+- `@arcgis/core` importé seulement dans `packages/map` ; ArcGIS REST JS seulement dans `packages/data` et `packages/auth`.
+- Aucun jeton ni ligne de données dans le service de rendu ou le module passerelle.
+- TDD strict : test rouge, code minimal, test vert ; horloge, aléa et réseau figés. Couverture ≥ 90 % sur `core` et `data`.
+- Budgets : bibliothèque ≤ 150 Ko, éditeur ≤ 350 Ko (compressés, hors SDK) ; INP ≤ 200 ms ; PDF A4 < 15 s, A3 < 60 s.
+- Accessibilité WCAG 2.1 AA ; chaque geste au pointeur a un équivalent clavier.
+- Dépôt agnostique : aucun nom d'organisation, de territoire, d'hôte ou de personne ; toute configuration en variables d'environnement.
+- CI verte avant fusion et après fusion ; une seule fusion à la fois ; aucun test désactivé pour passer au vert.
+- Code en anglais, interface en français, textes centralisés.
+
+## Exécution
+
+- Une tâche = un sous-agent neuf, un worktree, une branche `phase-N/<id>`, une base `mapstudio_<id>`, une plage de 10 ports à partir de `21000 + 10 × voie` (sous la plage éphémère de Linux).
+- Deux tâches de même **zone** ne tournent jamais ensemble.
+- Voies = min((cœurs − 2) ÷ 2 ; (mémoire libre en Go − 4) ÷ 3), arrondi à l'inférieur, borné à [1 ; 6], recalculé à chaque phase. Sur une machine partagée, le quota accordé par les travaux prioritaires est un plafond supplémentaire.
+- Fin de phase : critère de sortie mesuré, étiquette `phase-N` sur une `main` verte, bilan publié, puis phase suivante sans arrêt (ADR-67). Les critères qui exigent une personne restent ouverts jusqu'à la recette finale.
+
+## Phase 0 : socle et spikes
+
+Détail : `2026-12-24-phase-0.md`. **Sortie :** CI verte sur un projet vide, conteneurs démarrés en CI, résultats S1 à S8 consignés en ADR.
+
+## Phase 1 : socle fluide (I1)
+
+**Sortie :** une page A4 réelle créée et exportée dans les budgets ; un PDF/X accepté par un imprimeur.
+
+| Id | Tâche | Dépend de | Zone |
+| --- | --- | --- | --- |
+| 1.1 | Schémas Zod de la définition (pages, blocs, demandes), unités mm, migrations | phase 0 | core/schema |
+| 1.2 | Historique par patchs RFC 6902, annuler/rétablir | 1.1 | core/history |
+| 1.3 | Moteur de grille, emplacements, densités | 1.1 | core/layout |
+| 1.4 | OAuth2 PKCE, rafraîchissement, reconnexion, serveur OAuth simulé | phase 0 | auth |
+| 1.5 | Capacités des couches et planificateur de requêtes | 1.1 | data/planner |
+| 1.6 | Exécution, cache par empreinte, annulation, Workers | 1.5 | data/runtime |
+| 1.7 | Moteur graphique SVG : échelles, axes, nombres, formes de base du lot 1 | 1.1 | core/charts |
+| 1.8 | Coupures de ligne figées et césure | 1.1, S4 | core/text |
+| 1.9 | Jetons de style et composants d'interface accessibles | phase 0 | ui |
+| 1.10 | Base, migrations réversibles, API définitions, versions, verrou d'édition | 1.1 | server |
+| 1.11 | Page, sélection, glisser, redimensionner, repères, équivalents clavier | 1.2, 1.3, 1.9 | app/editor |
+| 1.12 | Blocs chiffre, graphique et texte (TipTap) | 1.6, 1.7, 1.8, 1.11 | app/blocks |
+| 1.13 | Brouillon local, sauvegarde incrémentale, reprise | 1.2, 1.10 | app/persistence |
+| 1.14 | Route `/render`, PDF, PNG, SVG | 1.12 | render |
+| 1.15 | Superposition des cartes en trois couches | 1.14, S1 | render |
+| 1.16 | Profil imprimeur PDF/X-4 | 1.15, S2 | render |
+| 1.17 | Quinze scénarios chronométrés, budgets de poids | 1.13, 1.14 | e2e |
+
+## Phase 2 : quatre clics et élégance (I2)
+
+**Sortie :** 4 infographies sur 5 publiables après 5 minutes de retouche.
+
+| Id | Tâche | Dépend de | Zone |
+| --- | --- | --- | --- |
+| 2.1 | Système de design complet, trois habillages | phase 1 | ui |
+| 2.2 | Catalogue d'indicateurs versionné, écran de gestion à onglets | phase 1 | server, app/admin |
+| 2.3 | Zonages déclarés par configuration, couches de référence | 2.2 | data/zoning |
+| 2.4 | Moteur de faits et notation | 2.2 | core/facts |
+| 2.5 | Textes types à trous | 2.4 | core/text |
+| 2.6 | Reste du catalogue graphique du lot 1, annotations, petits multiples | phase 1 | core/charts |
+| 2.7 | Petites cartes schématiques SVG | 2.3, 2.6 | core/charts |
+| 2.8 | Huit gabarits × densités × habillages × formats | 2.1, 2.6 | templates |
+| 2.9 | Règles de composition et contrôles qualité | 2.8 | core/quality |
+| 2.10 | Parcours P1 et trois variantes | 2.4, 2.5, 2.8 | app/create |
+| 2.11 | Données saisies, import CSV et Excel | phase 1 | app/import |
+| 2.12 | Habillages d'organisation, import de thème Experience Builder | 2.1, S3 | app/themes |
+| 2.13 | Pictogrammes, images nettoyées, formes, QR code | 2.1 | app/blocks |
+
+## Phase 3 : cartes (I3)
+
+**Sortie :** carte exportée conforme à l'aperçu pour chaque type de style.
+
+| Id | Tâche | Dépend de | Zone |
+| --- | --- | --- | --- |
+| 3.1 | Adaptateur carte, cadres, deux cartes vivantes au plus | phase 2 | map/view |
+| 3.2 | StyleSpec, règles de sémiologie et d'imprimabilité | phase 2 | core/style |
+| 3.3 | StyleSpec vers renderer par smart mapping | 3.1, 3.2 | map/style |
+| 3.4 | Suggestions en un clic et panneau léger | 3.3 | app/map |
+| 3.5 | Politique de style et bibliothèque de styles | 3.2 | server |
+| 3.6 | Légende, échelle, attributions | 3.3 | app/legend |
+| 3.7 | Fonds, ajout de couches, étiquettes, JSON expert validé | 3.4, 3.5 | app/map |
+| 3.8 | Impression MAP_ONLY, cache, aperçu d'impression | 3.3, 3.6 | map/print |
+
+## Phase 4 : vie des infographies (I4)
+
+**Sortie :** pilote de 4 à 6 semaines avec 5 à 10 auteurs.
+
+| Id | Tâche | Dépend de | Zone |
+| --- | --- | --- | --- |
+| 4.1 | Bibliothèque, partages par groupe, droits des lecteurs | phase 3 | server, app/library |
+| 4.2 | Versions nommées, éditions figées | 4.1 | server |
+| 4.3 | Mode avancé : formulaires générés depuis les schémas | phase 3 | app/advanced |
+| 4.4 | Placement libre, rotation, empilement | 4.3 | app/editor |
+| 4.5 | Actualisation à la connexion | 4.2 | app/refresh |
+| 4.6 | Travaux longs et jeton délégué chiffré | 4.2, S8 | server/jobs |
+| 4.7 | Séries et planche de vignettes | 4.6 | app/series |
+| 4.8 | Modèles de document | 4.1 | server, app/models |
+| 4.9 | Corbeille, transfert, notifications, journal d'audit | 4.1 | server, app/library |
+| 4.10 | Widget d'entrée Experience Builder et contrat d'URL | 4.1 | widget |
+
+## Phase 5 : industrialisation (I5)
+
+**Sortie :** mise en service générale.
+
+| Id | Tâche | Dépend de | Zone |
+| --- | --- | --- | --- |
+| 5.1 | Documents multipages, gabarit Dossier | phase 4 | core/layout, app/editor |
+| 5.2 | Mode atlas | 5.1 | server/jobs, app/atlas |
+| 5.3 | Profils accessible et archive | S7 | render |
+| 5.4 | Corrections d'accessibilité après audit | 5.1 | ui, app |
+| 5.5 | Sauvegardes, restauration testée, supervision, quotas | phase 4 | server/ops |
+| 5.6 | Prise en main, exemples, guide | 5.2 | app/onboarding |
+
+## Phase 6 : assistant (lot 2)
+
+**Sortie :** 85 % d'actions conformes au premier tour ; interrupteur coupé par défaut.
+
+| Id | Tâche | Dépend de | Zone |
+| --- | --- | --- | --- |
+| 6.1 | Catalogue d'actions typées et JSON Schema | phase 5 | core/actions |
+| 6.2 | Passerelle, fournisseur simulé par défaut, sans jeton | 6.1 | server/gateway |
+| 6.3 | Fournisseurs compatibles OpenAI, garde-fou de portail | 6.2 | server/gateway |
+| 6.4 | Boucle de validation, réparation unique, aperçu | 6.1 | app/assistant |
+| 6.5 | Panneau, barre de commande, application par action | 6.4 | app/assistant |
+| 6.6 | Styles de carte en langage naturel, rédaction à trous | 6.4 | app/assistant |
+| 6.7 | Jeux d'évaluation : 50 infographies, 40 styles, 60 commandes | 6.3 | evals |
