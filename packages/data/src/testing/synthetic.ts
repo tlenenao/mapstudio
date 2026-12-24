@@ -1,5 +1,5 @@
 /**
- * Synthetic responses: road accidents in an imaginary territory. Everything here is invented.
+ * Synthetic responses: bicycle repairs in imaginary zones. Everything here is invented.
  * Esri's terms of use give no right to redistribute the responses of its sample server, so it only
  * served to check the shape of these. It denies anonymous access to its feature services: this corpus
  * covers a map service only, whose answers differ from those of a feature service. The shape of the
@@ -18,7 +18,7 @@ const PAGE = 100;
 const ZONES = ['Amber', 'Cobalt', 'Émeraude', 'Indigo', 'Ochre', 'Slate'];
 
 type Row = Record<string, string | number | null>;
-type Accident = ReturnType<typeof generate>[number];
+type Repair = ReturnType<typeof generate>[number];
 
 function generate(count: number) {
   let state = 1;
@@ -29,22 +29,22 @@ function generate(count: number) {
   return Array.from({ length: count }, (_, i) => {
     const zone = next(ZONES.length);
     const draw = next(20);
-    // Every fortieth accident has no zone, for a group whose key is null.
+    // Every fortieth repair has no zone, for a group whose key is null.
     const located = (i + 1) % 40 !== 0;
-    const severity = draw < 14 ? 'minor' : draw < 19 ? 'serious' : 'fatal';
+    const outcome = draw < 14 ? 'fixed' : draw < 19 ? 'replaced' : 'failed';
     return {
       OBJECTID: i + 1,
       zone_code: located ? `Z0${zone + 1}` : null,
       zone_name: located ? (ZONES[zone] as string) : null,
-      severity,
-      injured: severity === 'minor' ? next(2) : 1 + next(4),
+      outcome,
+      parts: outcome === 'fixed' ? next(2) : 1 + next(4),
       // Quarters of a minute: sums stay exact. One value in ten is missing.
-      response_min: next(10) === 0 ? null : (8 + next(80)) / 4,
-      accident_date: Date.UTC(2024, 0, 1 + next(366)),
+      wait_min: next(10) === 0 ? null : (8 + next(80)) / 4,
+      repaired_on: Date.UTC(2024, 0, 1 + next(366)),
     };
   });
 }
-const accidents = generate(240);
+const repairs = generate(240);
 
 const integer = (name: string) => ({ name, type: 'esriFieldTypeInteger', alias: name });
 const double = (name: string) => ({ name, type: 'esriFieldTypeDouble', alias: name });
@@ -57,10 +57,10 @@ const zoneFields = [text('zone_code', 3), text('zone_name', 50)];
 const fields = [
   { name: 'OBJECTID', type: 'esriFieldTypeOID', alias: 'OBJECTID' },
   ...zoneFields,
-  text('severity', 10),
-  integer('injured'),
-  double('response_min'),
-  { name: 'accident_date', type: 'esriFieldTypeDate', alias: 'accident_date', length: 8 },
+  text('outcome', 10),
+  integer('parts'),
+  double('wait_min'),
+  { name: 'repaired_on', type: 'esriFieldTypeDate', alias: 'repaired_on', length: 8 },
 ];
 
 const table = (columns: { name: string; alias: string }[], rows: Row[], displayFieldName = '') => ({
@@ -70,39 +70,37 @@ const table = (columns: { name: string; alias: string }[], rows: Row[], displayF
   features: rows.map((attributes) => ({ attributes })),
 });
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
-const injured = (rows: Accident[]) => sum(rows.map((row) => row.injured));
+const parts = (rows: Repair[]) => sum(rows.map((row) => row.parts));
 
-const responses = accidents.flatMap((row) => row.response_min ?? []).sort((a, b) => a - b);
-const at = (index: number) => responses[index] as number;
+const waits = repairs.flatMap((row) => row.wait_min ?? []).sort((a, b) => a - b);
+const at = (index: number) => waits[index] as number;
 /** Interpolated, like PERCENTILE_CONT. */
 function percentile(p: number): number {
-  const position = p * (responses.length - 1);
+  const position = p * (waits.length - 1);
   const low = Math.floor(position);
   return at(low) + (at(Math.ceil(position)) - at(low)) * (position - low);
 }
 
 function byZone(): Row[] {
-  return [...Map.groupBy(accidents, (row) => row.zone_code).values()]
+  return [...Map.groupBy(repairs, (row) => row.zone_code).values()]
     .map((rows) => {
-      const { zone_code, zone_name } = rows[0] as Accident;
-      return { zone_code, zone_name, accidents: rows.length, injured_sum: injured(rows) };
+      const { zone_code, zone_name } = rows[0] as Repair;
+      return { zone_code, zone_name, repairs: rows.length, parts_sum: parts(rows) };
     })
-    .sort(
-      (a, b) => b.accidents - a.accidents || String(a.zone_code).localeCompare(String(b.zone_code), 'en'),
-    );
+    .sort((a, b) => b.repairs - a.repairs || String(a.zone_code).localeCompare(String(b.zone_code), 'en'));
 }
-// The two forms of a last page: without the property here, with `false` for the fatal accidents.
+// The two forms of a last page: without the property here, with `false` for the failed repairs.
 function page(number: number) {
   const end = number * PAGE;
-  const result = table(fields, accidents.slice(end - PAGE, end), 'zone_name');
-  return end < accidents.length ? { ...result, exceededTransferLimit: true } : result;
+  const result = table(fields, repairs.slice(end - PAGE, end), 'zone_name');
+  return end < repairs.length ? { ...result, exceededTransferLimit: true } : result;
 }
 
 const spatialReference = { wkid: 4326, latestWkid: 4326 };
 const layer = {
   currentVersion: 11.5,
   id: 0,
-  name: 'Accidents',
+  name: 'Repairs',
   type: 'Feature Layer',
   description: 'Synthetic data',
   geometryType: 'esriGeometryPoint',
@@ -177,30 +175,30 @@ const replies: Record<string, object> = {
   layer,
   totals: table(
     [
-      bigInteger('accidents'),
-      bigInteger('injured_sum'),
-      double('response_avg'),
-      double('response_lowest'),
-      double('response_highest'),
+      bigInteger('repairs'),
+      bigInteger('parts_sum'),
+      double('wait_avg'),
+      double('wait_lowest'),
+      double('wait_highest'),
     ],
     [
       {
-        accidents: accidents.length,
-        injured_sum: injured(accidents),
-        response_avg: sum(responses) / responses.length,
-        response_lowest: at(0),
-        response_highest: at(responses.length - 1),
+        repairs: repairs.length,
+        parts_sum: parts(repairs),
+        wait_avg: sum(waits) / waits.length,
+        wait_lowest: at(0),
+        wait_highest: at(waits.length - 1),
       },
     ],
   ),
-  'by-zone': table([...zoneFields, bigInteger('accidents'), bigInteger('injured_sum')], byZone()),
+  'by-zone': table([...zoneFields, bigInteger('repairs'), bigInteger('parts_sum')], byZone()),
   percentiles: table(
-    [double('response_p50'), double('response_p90'), double('response_p90_cont')],
+    [double('wait_p50'), double('wait_p90'), double('wait_p90_cont')],
     [
       {
-        response_p50: percentile(0.5),
-        response_p90: at(Math.ceil(0.9 * responses.length) - 1),
-        response_p90_cont: percentile(0.9),
+        wait_p50: percentile(0.5),
+        wait_p90: at(Math.ceil(0.9 * waits.length) - 1),
+        wait_p90_cont: percentile(0.9),
       },
     ],
   ),
@@ -216,15 +214,15 @@ const replies: Record<string, object> = {
   'page-1': page(1),
   'page-2': page(2),
   'page-3': page(3),
-  fatal: {
+  failed: {
     ...table(
       fields,
-      accidents.filter((row) => row.severity === 'fatal'),
+      repairs.filter((row) => row.outcome === 'failed'),
       'zone_name',
     ),
     exceededTransferLimit: false,
   },
-  nothing: table([bigInteger('accidents'), bigInteger('injured_sum')], [{ accidents: 0, injured_sum: null }]),
+  nothing: table([bigInteger('repairs'), bigInteger('parts_sum')], [{ repairs: 0, parts_sum: null }]),
   error: { error: { code: 400, message: 'Failed to execute query.', details: [] } },
   print: {
     results: [

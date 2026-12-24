@@ -26,23 +26,23 @@ const statistics = (name: string) => {
 
 // The replies are looked up by name: the figures only hold for these definitions and filters.
 test('the requests ask for what the replies contain', () => {
-  const count = ['count', 'OBJECTID', 'accidents'];
-  const sum = ['sum', 'injured', 'injured_sum'];
+  const count = ['count', 'OBJECTID', 'repairs'];
+  const sum = ['sum', 'parts', 'parts_sum'];
   expect(statistics('totals')).toEqual([
     count,
     sum,
-    ['avg', 'response_min', 'response_avg'],
-    ['min', 'response_min', 'response_lowest'],
-    ['max', 'response_min', 'response_highest'],
+    ['avg', 'wait_min', 'wait_avg'],
+    ['min', 'wait_min', 'wait_lowest'],
+    ['max', 'wait_min', 'wait_highest'],
   ]);
   expect(statistics('by-zone')).toEqual([count, sum]);
   expect(statistics('nothing')).toEqual([count, sum]);
   expect(statistics('percentiles')).toEqual([
-    ['PERCENTILE_CONT', 0.5, 'response_min', 'response_p50'],
-    ['PERCENTILE_DISC', 0.9, 'response_min', 'response_p90'],
-    ['PERCENTILE_CONT', 0.9, 'response_min', 'response_p90_cont'],
+    ['PERCENTILE_CONT', 0.5, 'wait_min', 'wait_p50'],
+    ['PERCENTILE_DISC', 0.9, 'wait_min', 'wait_p90'],
+    ['PERCENTILE_CONT', 0.9, 'wait_min', 'wait_p90_cont'],
   ]);
-  const all = 'OBJECTID,zone_code,zone_name,severity,injured,response_min,accident_date';
+  const all = 'OBJECTID,zone_code,zone_name,outcome,parts,wait_min,repaired_on';
   const page = (where: string, resultOffset: string) => ({
     f: 'json',
     where,
@@ -62,7 +62,7 @@ test('the requests ask for what the replies contain', () => {
     'page-1': page('1=1', '0'),
     'page-2': page('1=1', '100'),
     'page-3': page('1=1', '200'),
-    fatal: page("severity = 'fatal'", '0'),
+    failed: page("outcome = 'failed'", '0'),
     distinct: {
       where: '1=1',
       outFields: 'zone_code,zone_name',
@@ -72,12 +72,12 @@ test('the requests ask for what the replies contain', () => {
   });
   expect(params.totals).toEqual({ f: 'json', where: '1=1' });
   expect(params.percentiles).toEqual({ f: 'json', where: '1=1' });
-  expect(params.nothing).toEqual({ f: 'json', where: 'injured > 100' });
+  expect(params.nothing).toEqual({ f: 'json', where: 'parts > 100' });
   expect(params['by-zone']).toEqual({
     f: 'json',
     where: '1=1',
     groupByFieldsForStatistics: 'zone_code,zone_name',
-    orderByFields: 'accidents DESC,zone_code',
+    orderByFields: 'repairs DESC,zone_code',
   });
 });
 
@@ -85,11 +85,11 @@ test('the requests ask for what the replies contain', () => {
 test('the totals are the expected ones', async () => {
   expect(await rows('totals')).toEqual([
     {
-      accidents: 240,
-      injured_sum: 291,
-      response_avg: 2667 / 220,
-      response_lowest: 2,
-      response_highest: 21.75,
+      repairs: 240,
+      parts_sum: 291,
+      wait_avg: 2667 / 220,
+      wait_lowest: 2,
+      wait_highest: 21.75,
     },
   ]);
 });
@@ -98,25 +98,25 @@ test('counts and sums of integers are big integers, other statistics are doubles
     Object.fromEntries(
       (await json(name)).fields.map((field: { name: string; type: string }) => [field.name, field.type]),
     );
-  const totals = { accidents: 'esriFieldTypeBigInteger', injured_sum: 'esriFieldTypeBigInteger' };
+  const totals = { repairs: 'esriFieldTypeBigInteger', parts_sum: 'esriFieldTypeBigInteger' };
   expect(await types('totals')).toEqual({
     ...totals,
-    response_avg: 'esriFieldTypeDouble',
-    response_lowest: 'esriFieldTypeDouble',
-    response_highest: 'esriFieldTypeDouble',
+    wait_avg: 'esriFieldTypeDouble',
+    wait_lowest: 'esriFieldTypeDouble',
+    wait_highest: 'esriFieldTypeDouble',
   });
   expect(await types('by-zone')).toMatchObject(totals);
   expect(await types('nothing')).toEqual(totals);
 });
 test('a sum over no row is null', async () => {
-  expect(await rows('nothing')).toEqual([{ accidents: 0, injured_sum: null }]);
+  expect(await rows('nothing')).toEqual([{ repairs: 0, parts_sum: null }]);
 });
 test('the percentiles are the expected ones', async () => {
   const [row] = await rows('percentiles');
   expect(row).toEqual({
-    response_p50: 12.5,
-    response_p90: 19.75,
-    response_p90_cont: expect.closeTo(19.775, 9),
+    wait_p50: 12.5,
+    wait_p90: 19.75,
+    wait_p90_cont: expect.closeTo(19.775, 9),
   });
 });
 test('the zones are grouped, in descending order, with a group for the missing zone', async () => {
@@ -131,7 +131,7 @@ test('the zones are grouped, in descending order, with a group for the missing z
   ]);
 });
 test('a complete answer can say that nothing is left', async () => {
-  const { features, exceededTransferLimit } = await json('fatal');
+  const { features, exceededTransferLimit } = await json('failed');
   const found = features.map((f: { attributes: { OBJECTID: number } }) => f.attributes.OBJECTID);
   expect(found).toEqual([16, 17, 18, 31, 49, 63, 72, 102, 120, 132, 134, 136, 143, 187, 195, 200]);
   expect(exceededTransferLimit).toBe(false);
@@ -141,8 +141,8 @@ test('the pages hold every row once, and only the last one ends the reading', as
   expect(pages.map((page) => page.exceededTransferLimit)).toEqual([true, true, undefined]);
   const all = pages.flatMap((page) => page.features.map((f: { attributes: object }) => f.attributes));
   expect(all.map((row) => row.OBJECTID)).toEqual(Array.from({ length: 240 }, (_, i) => i + 1));
-  expect(all.reduce((total, row) => total + row.injured, 0)).toBe(291);
-  expect(all.filter((row) => row.response_min === null)).toHaveLength(20);
+  expect(all.reduce((total, row) => total + row.parts, 0)).toBe(291);
+  expect(all.filter((row) => row.wait_min === null)).toHaveLength(20);
 });
 test('the other responses are present', async () => {
   expect((await json('layer')).maxRecordCount).toBe(100);

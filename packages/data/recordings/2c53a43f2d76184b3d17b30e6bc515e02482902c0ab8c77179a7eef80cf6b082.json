@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://portal.example/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "params": [
+      {
+        "name": "f",
+        "value": "json"
+      },
+      {
+        "name": "where",
+        "value": "1=1"
+      },
+      {
+        "name": "outStatistics",
+        "value": "[{\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"repairs\",\"statisticType\":\"count\"},{\"onStatisticField\":\"parts\",\"outStatisticFieldName\":\"parts_sum\",\"statisticType\":\"sum\"},{\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_avg\",\"statisticType\":\"avg\"},{\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_lowest\",\"statisticType\":\"min\"},{\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_highest\",\"statisticType\":\"max\"}]"
+      }
+    ],
+    "body": ""
+  },
+  "status": 200,
+  "contentType": "application/json; charset=UTF-8",
+  "body": "{\"displayFieldName\":\"\",\"fieldAliases\":{\"repairs\":\"repairs\",\"parts_sum\":\"parts_sum\",\"wait_avg\":\"wait_avg\",\"wait_lowest\":\"wait_lowest\",\"wait_highest\":\"wait_highest\"},\"fields\":[{\"name\":\"repairs\",\"type\":\"esriFieldTypeBigInteger\",\"alias\":\"repairs\"},{\"name\":\"parts_sum\",\"type\":\"esriFieldTypeBigInteger\",\"alias\":\"parts_sum\"},{\"name\":\"wait_avg\",\"type\":\"esriFieldTypeDouble\",\"alias\":\"wait_avg\"},{\"name\":\"wait_lowest\",\"type\":\"esriFieldTypeDouble\",\"alias\":\"wait_lowest\"},{\"name\":\"wait_highest\",\"type\":\"esriFieldTypeDouble\",\"alias\":\"wait_highest\"}],\"features\":[{\"attributes\":{\"repairs\":240,\"parts_sum\":291,\"wait_avg\":12.122727272727273,\"wait_lowest\":2,\"wait_highest\":21.75}}]}"
+}
