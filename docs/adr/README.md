@@ -30,7 +30,7 @@ Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en fra
 | 21 | [Réponses enregistrées et contrôle nocturne anonyme](0021-recorded-portal-responses.md) | acceptée, amendée par [ADR-67](0067-autonomous-execution.md) (données versionnées, recette du Portal cible) |
 | 22 | [Revue humaine en fin de phase](0022-human-review-per-phase.md) | acceptée, amendée par [ADR-67](0067-autonomous-execution.md) (validation humaine regroupée à la fin) |
 | 23 | [Règles TDD et définition de « fini »](0023-tdd-and-definition-of-done.md) | acceptée, prise par défaut |
-| 24 | [Code interne, prêt à être transmis](0024-internal-source-code.md) | acceptée, amendée par [ADR-62](0062-temporary-github-forge.md) ; en écart avec la recommandation initiale (publication sous licence libre après la mise en service) |
+| 24 | [Code interne, dépôt toujours propre](0024-internal-source-code.md) | acceptée, amendée par [ADR-62](0062-temporary-github-forge.md) ; en écart avec la recommandation initiale (publication sous licence libre après la mise en service) |
 | 25 | [Edge et Chrome récents uniquement](0025-supported-browsers.md) | acceptée |
 | 26 | [Polices libres par défaut](0026-open-default-fonts.md) | acceptée, prise par défaut |
 | 27 | [Un seul thème pilote](0027-single-pilot-theme.md) | acceptée |
