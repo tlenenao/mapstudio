@@ -82,7 +82,8 @@ function discloseShares(counts: readonly number[], threshold: number, of: readon
   };
   while (!safe()) {
     const next = blocks.find(([first]) => !hidden.has(first as number));
-    if (!next) return { hidden, total: true };
+    // What stays visible beside a hidden total would tell that nothing was enough.
+    if (!next) return { hidden: new Set(counts.keys()), total: true };
     for (const index of next) hidden.add(index);
   }
   return { hidden, total };

@@ -49,6 +49,7 @@ test('no hidden rate can be recovered by someone who knows the rule and the deno
     [4, [2, 8, 8, 9]],
     [3, [2, 6, 7, 8]],
     [3, [1, 2, 5, 6]],
+    [5, [6, 6, 6, 6, 6]],
   ] as const) {
     const seen = new Map<string, Set<number>[]>();
     const tables = of.reduce<number[][]>(
@@ -85,8 +86,9 @@ test('rates are hidden by blocks of denominators, 0 and 100 % are shown', () => 
   // Equal denominators, and a last one alone, go with the block.
   expect(hide([2, 10, 10, 10], [20, 30, 30, 40])).toEqual([[0, 1, 2, 3], false]);
   expect(hide([0, 30, 2, 10], [20, 30, 40, 50])).toEqual([[2, 3], false]);
-  // 2 of 40, and no other group to hide.
-  expect(hide([0, 2, 30], [20, 40, 30])).toEqual([[1], true]);
+  // Nothing is enough, and what stayed visible would say so: four hidden groups and a 0 would mean 1 each.
+  expect(hide([0, 2, 30], [20, 40, 30])).toEqual([[0, 1, 2], true]);
+  expect(hide([1, 1, 1, 1, 0], [20, 30, 40, 50, 60])).toEqual([[0, 1, 2, 3, 4], true]);
   // A small denominator is hidden, whatever its rate.
   expect(hide([0, 3], [3, 3])).toEqual([[0, 1], true]);
   // 1 and 1: the next block goes with them.
