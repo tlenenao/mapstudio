@@ -78,6 +78,11 @@ const ENVELOPE = { bytes: 2000, values: 5 };
 
 type Size = { patches: number; bytes: number; values: number };
 type Batch = NonNullable<Draft['batch']>;
+/**
+ * Of the draft in the storage. `claimed`: this tab writes it. `refused`: the storage did not let it be
+ * claimed. `kept`: it must stay as it is.
+ */
+type Hold = 'claimed' | 'refused' | 'kept';
 type Known = { draft: Draft; definition: Definition };
 
 // Refused again, however often the same request is sent.
@@ -172,9 +177,8 @@ export function createSync(
   let savedAt: string | null = null;
   let readOnly = true;
   const warnings = new Set<SyncState['warnings'][number]>();
-  // Of the draft in the storage. `claimed`: this tab writes it. `refused`: the storage did not let it be
-  // claimed, and `seen` is what it held. `kept`: it must stay as it is.
-  let hold: 'claimed' | 'refused' | 'kept' = 'kept';
+  let hold: Hold = 'kept';
+  // What the storage held, when it is `refused`.
   let seen: Partial<Draft> | undefined;
   // Changes since the opening. They are written, and stored by the service, in the order of their arrival.
   let added = 0;
@@ -400,7 +404,7 @@ export function createSync(
 
   type Start = Pick<SyncState, 'status' | 'readOnly'> &
     Pick<Draft, 'base' | 'layout'> & {
-      hold: typeof hold;
+      hold: Hold;
       seen?: Partial<Draft> | undefined;
       warnings?: SyncState['warnings'];
       pending?: readonly Waiting[];
