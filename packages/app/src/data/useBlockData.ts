@@ -7,9 +7,14 @@ import type { DataSession } from './open.ts';
 
 export type BlockData =
   // `previous`: the last value of this block, to show dimmed.
-  | { status: 'loading'; previous?: DataResult }
-  | { status: 'error'; message: string }
-  | { status: 'ready'; result: DataResult };
+  (
+    | { status: 'loading'; previous?: DataResult }
+    | { status: 'error'; message: string }
+    | { status: 'ready'; result: DataResult }
+  ) & {
+    // Of its indicator on the page, which gives its colour: see `ranked`. The first one without it.
+    rank?: number;
+  };
 type Results = ReadonlyMap<string, BlockData>;
 
 const FINGERPRINT_MS = 60_000;

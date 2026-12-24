@@ -12,6 +12,13 @@
 .fill {
   position: absolute;
 }
+/* Under the caption of its block, and still over the other blocks: the band of a panel is behind its title. */
+.block {
+  z-index: 0;
+}
+.drawing {
+  z-index: -1;
+}
 /* The line of a text may be wider than its column. The line of a shape is never cut: in a block thinner than a pixel,
    nothing would be left of it. */
 .block:not([data-line-shape]) {

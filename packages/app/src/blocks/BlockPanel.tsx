@@ -6,7 +6,7 @@ import type { Edit } from './DataFields.tsx';
 import type { DataBlock } from './data-blocks.ts';
 import { KpiPanel } from './KpiPanel.tsx';
 
-export type BlockPanelProps = {
+type BlockPanelProps = {
   block: DataBlock;
   data: BlockData | null;
   indicators: readonly Indicator[];

@@ -14,7 +14,7 @@ const budgets = [
     limit: 350,
     modules: [
       ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/blocks/BlockPanel.tsx'],
-      ...['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx'],
+      ...['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx', 'src/panel/PagePanel.tsx'],
     ],
   },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
