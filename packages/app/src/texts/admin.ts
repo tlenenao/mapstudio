@@ -257,9 +257,6 @@ export const texts = {
   },
   sorts,
   labels: { subject, indicator },
-  // To remove once the infographics read the exact version of their indicators.
-  losesFigures:
-    'Attention : pour l’instant, publier une nouvelle version d’un indicateur, ou le retirer, fait perdre leurs chiffres aux infographies qui utilisent la version précédente.',
   retry: 'Réessayer',
   cancel: 'Annuler',
   list: {

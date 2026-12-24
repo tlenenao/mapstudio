@@ -276,6 +276,10 @@ export const texts = {
     fields: {
       indicator: 'Indicateur',
       gone: 'Indicateur supprimé',
+      unread: 'Indicateur non lu',
+      numbered: (name: string, version: number) => `${name} (version ${version})`,
+      older: (name: string, version: number) => `${name} (version ${version}, ancienne)`,
+      retired: (name: string, version: number) => `${name} (version ${version}, indicateur retiré)`,
       kind: 'Forme',
       groupBy: 'Regroupement',
       goneGroup: 'Dimension supprimée',
@@ -461,6 +465,7 @@ export const texts = {
   },
   data: {
     unknownIndicator: 'Cet indicateur n’est plus disponible.',
+    unread: 'MapStudio n’a pas pu lire la définition de cet indicateur.',
     typedTable: 'Ce tableau ne peut pas encore être affiché.',
     errors: {
       aborted: 'La lecture des données a été interrompue.',

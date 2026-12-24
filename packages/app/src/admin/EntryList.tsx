@@ -94,7 +94,6 @@ export function EntryList({
         </Button>
         {isUnread && <Button onPress={again}>{texts.retry}</Button>}
       </div>
-      {kind === 'indicator' && <p>{texts.losesFigures}</p>}
       {!entries && !isUnread && <p>{common.loading}</p>}
       {entries?.length === 0 && <p>{words.empty}</p>}
       {entries && entries.length > 0 && (

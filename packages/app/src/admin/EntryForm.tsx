@@ -420,7 +420,6 @@ export function EntryForm<T extends { id: string; name: string }>({
           {tried ? tried.text : texts.trial.why}
         </div>
       )}
-      {kind === 'indicator' && base && <p>{texts.losesFigures}</p>}
       <div className={styles.actions}>
         {mayPublish && (
           <Button variant="primary" onPress={() => void publish()}>

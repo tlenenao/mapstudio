@@ -113,7 +113,6 @@ function hold(service: Service): () => void {
   });
   return release;
 }
-const LOSES = /fait perdre leurs chiffres aux infographies/;
 const elsewhere = (service: Service, changes: Partial<Subject>) =>
   service.seed('subject', { ...WORKSHOP, version: 2, ...changes });
 
@@ -298,18 +297,6 @@ test.describe('an indicator', () => {
     await expect(result).toContainText('Les champs des zonages et des regroupements n’ont pas été essayés.');
     await expect(button(page, 'Publier la version 2')).toBeVisible();
     await expect(field(page, 'Unité (facultatif)')).toBeFocused();
-  });
-  test('what a new version or a retirement does to the infographics is said', async ({ page }) => {
-    await open(page);
-    await expect(page.getByText(LOSES)).toHaveCount(0);
-    await tab(page, 'Indicateurs').click();
-    await says(page, LOSES);
-    await press(page, 'Modifier « Réparations »');
-    await says(page, LOSES);
-    await press(page, 'Fermer sans publier');
-    await press(page, 'Créer un indicateur');
-    await expect(heading(page, 'Nouvel indicateur')).toBeVisible();
-    await expect(page.getByText(LOSES)).toHaveCount(0);
   });
   test('a trial that fails does not show what the server says, and publishing then asks for another action', async ({
     page,
