@@ -17,7 +17,7 @@ import { BulletList, ListItem } from '@tiptap/extension-list';
 import { Paragraph } from '@tiptap/extension-paragraph';
 import { Subscript } from '@tiptap/extension-subscript';
 import { Superscript } from '@tiptap/extension-superscript';
-import { Text } from '@tiptap/extension-text';
+import { Text as TextNode } from '@tiptap/extension-text';
 import { TextAlign } from '@tiptap/extension-text-align';
 import { type Node, DOMParser as SchemaParser, Slice } from '@tiptap/pm/model';
 import { type EditorState, Plugin, TextSelection } from '@tiptap/pm/state';
@@ -95,11 +95,15 @@ class PastedParser extends SchemaParser {
     const root = dom as Element;
     for (const element of root.querySelectorAll<HTMLElement>('[data-style]'))
       element.style.cssText = element.dataset.style ?? '';
-    // ProseMirror does not know them as blocks: the numbers of two cells would become one. A paragraph each.
+    // ProseMirror does not know them as blocks: the numbers of two cells would become one, and the spaces between them
+    // paragraphs. A paragraph for each cell.
+    for (const part of root.querySelectorAll('table, thead, tbody, tfoot, tr'))
+      part.replaceChildren(...part.children);
     for (const cell of root.querySelectorAll<HTMLElement>('td, th, caption')) {
       const block = document.createElement('div');
       block.style.cssText = cell.style.cssText;
       block.append(...cell.childNodes);
+      if (block.firstChild instanceof Text) block.firstChild.data = block.firstChild.data.trimStart();
       cell.replaceWith(block);
     }
     return super.parseSlice(dom, options);
@@ -134,7 +138,7 @@ const classed = (run: Parameters<typeof runClass>[0]) => ({ HTMLAttributes: { cl
 
 export const createExtensions = (tell: Tell) => [
   Document,
-  Text,
+  TextNode,
   Paragraph,
   // Their shortcuts: see `toggleKind`.
   Heading.extend({ addKeyboardShortcuts: () => ({}) }).configure({ levels: [2] }),
@@ -211,6 +215,7 @@ function shiftOf(ruler: Ruler, { family, size, weight, lineHeight }: TextStyle):
     lineHeight,
   });
   const line = document.createElement('div');
+  line.className = frozen.single as string;
   // Without content, it stands on the baseline.
   const probe = document.createElement('span');
   probe.style.display = 'inline-block';
@@ -334,7 +339,10 @@ export default function TextEditor({
     // In the body: the page around the editor is scaled.
     const ruler = createRuler(document.body);
     region?.style.setProperty('--shift', `${shiftOf(ruler, styleOf(role, 'body', theme, body).style)}px`);
-    region?.style.setProperty('--heading-shift', `${shiftOf(ruler, styleOf(role, 'heading', theme, body).style)}px`);
+    region?.style.setProperty(
+      '--heading-shift',
+      `${shiftOf(ruler, styleOf(role, 'heading', theme, body).style)}px`,
+    );
   }, [role, theme, body]);
   useLayoutEffect(() => {
     const before = document.activeElement;
