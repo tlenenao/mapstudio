@@ -13,6 +13,8 @@ export type BlockPanelProps = {
   indicators: readonly Indicator[];
   timeZone: string;
   edit: Edit;
+  /** How many forms of chart are loaded: the panel reads their list, which grows when a file comes late. */
+  forms: number;
 };
 // The place of the block changes at each press of an arrow, and shows nowhere here.
 const isSame = (before: BlockPanelProps, after: BlockPanelProps) =>

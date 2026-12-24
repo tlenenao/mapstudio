@@ -1,4 +1,4 @@
-import { type AppSettings, chartKindSchema, pageOf, prepareCharts } from '@mapstudio/core';
+import { type AppSettings, availableCharts, chartKindSchema, pageOf, prepareCharts } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
@@ -166,6 +166,7 @@ export function SidePanel({
           indicators={indicators}
           timeZone={timeZone}
           edit={edit}
+          forms={availableCharts().length}
           retry={() => {
             heading.current?.focus();
             setTries(tries + 1);

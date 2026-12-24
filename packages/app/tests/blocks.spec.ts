@@ -550,9 +550,9 @@ test('ten new sizes of a block render neither the toolbars nor its settings agai
   }
   const last = await Promise.all(buttons.map(propertiesOf));
   for (const [i, before] of first.entries())
-    expect(await page.evaluate(([one, other]) => one === other, [before, last[i]]), `${buttons[i]}`).toBe(
-      true,
-    );
+    expect
+      .soft(await page.evaluate(([one, other]) => one === other, [before, last[i]]), `${buttons[i]}`)
+      .toBe(true);
 });
 test('keeps the page when the settings did not load, and tries again', async ({ page }) => {
   await page.route(/\/assets\/BlockPanel-.*\.js/, (route) => route.abort());
