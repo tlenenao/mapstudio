@@ -68,6 +68,19 @@ export function countOf(row: Table[number], column: string): number {
   return count;
 }
 
+/** The rows that a rate of counts is divided by, without any group. Null: another measure. */
+export function denominatorsOf({ indicator: { measure }, plan, tables }: ComputeInput) {
+  if (measure.kind !== 'rate' || measure.numerator.kind !== 'count' || measure.denominator.kind !== 'count')
+    return null;
+  const rowsOf = (series: PlannedQuery['series']) => {
+    const rank = plan.queries.findIndex((query) => query.series === series && query.term === 'denominator');
+    const table = tables[rank] ?? [];
+    if (plan.queries[rank]?.shape === 'rows') return table.length;
+    return table[0] ? countOf(table[0], 'n') : 0;
+  };
+  return { total: rowsOf('current'), previousTotal: rowsOf('previous') };
+}
+
 // What is known of one group, for one measure. Everything but `p` can be merged with another group.
 type Tally = {
   n: number;

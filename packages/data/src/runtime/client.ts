@@ -9,9 +9,18 @@ import {
   planRequest,
 } from '../planner/plan.ts';
 import { entitiesOf, entityQuery, MAX_ENTITIES } from '../zoning/entities.ts';
-import { basisOf, normalise } from '../zoning/normalise.ts';
-import { broader, type EntityRow, inside, maskedLike, pathTo } from '../zoning/reference.ts';
-import { type ComputeInput, cellOf, columnsOf, compute, countOf, NONE, type Table } from './compute.ts';
+import { type Basis, basisOf, normalise } from '../zoning/normalise.ts';
+import { broader, closeTo, type EntityRow, inside, maskedLike, pathTo } from '../zoning/reference.ts';
+import {
+  type ComputeInput,
+  cellOf,
+  columnsOf,
+  compute,
+  countOf,
+  denominatorsOf,
+  NONE,
+  type Table,
+} from './compute.ts';
 import type { WorkerMessage } from './compute.worker.ts';
 import { abortable, createRequester, type Json, objectOf } from './request.ts';
 import type { TokenSource } from './token.ts';
@@ -61,6 +70,53 @@ export const queryKey = (
   scope: DataScope,
   fingerprint: string,
 ): readonly unknown[] => ['data', indicator, request, scope, fingerprint];
+/** What a reference ignores. The groups count: they may mask the total of the entity. */
+const forReference = (request: DataRequest): DataRequest => ({
+  ...request,
+  ...{ splitBy: null, with: [], spread: false },
+});
+/** `fingerprint`: that of the layer of the reference, which may have its own. */
+export const referenceKey = (
+  indicator: Indicator,
+  request: DataRequest,
+  scope: DataScope,
+  fingerprint: string,
+): readonly unknown[] => ['reference', indicator, forReference(request), scope, fingerprint];
+
+/**
+ * One work for all those who ask for the same thing at once: it only stops when the last of them leaves. `keep`: its
+ * result serves for the session. A failure never does.
+ */
+function createShare<T>(keep: boolean) {
+  const works = new Map<string, { result: Promise<T>; stop: AbortController; users: number }>();
+  return async (key: string, signal: AbortSignal, start: (stop: AbortSignal) => Promise<T>): Promise<T> => {
+    if (signal.aborted) throw new DataError('aborted');
+    let work = works.get(key);
+    if (!work) {
+      const stop = new AbortController();
+      work = { result: start(stop.signal), stop, users: 0 };
+      works.set(key, work);
+    }
+    const { result, stop } = work;
+    const forget = () => {
+      if (works.get(key) === work) works.delete(key);
+    };
+    work.users++;
+    try {
+      const found = await abortable(signal, () => result);
+      // Whoever leaves now, it is over.
+      work.users = Number.POSITIVE_INFINITY;
+      if (!keep) forget();
+      return found;
+    } catch (error) {
+      if (--work.users === 0 || (error as DataError).code !== 'aborted') {
+        stop.abort();
+        forget();
+      }
+      throw error;
+    }
+  };
+}
 
 /** Copying 100,000 rows at once holds a slow page for 100 ms. */
 async function sendInSlices(
@@ -158,6 +214,8 @@ export function createDataClient({
   const send = createRequester(tokens, trustedUrls);
   // What the layers can do, in memory only. `fingerprint` reads it again each time.
   const known = new Map<string, LayerCapabilities>();
+  const shareLayer = createShare<LayerCapabilities>(false);
+  const shareEntities = createShare<readonly EntityRow[]>(true);
 
   const addressOf = ({ source }: Pick<Indicator, 'source'>) => source.layerUrl.replace(/\/+$/, '');
   async function describe(url: string, signal: AbortSignal) {
@@ -253,67 +311,43 @@ export function createDataClient({
     work: (layer: LayerCapabilities, inner: AbortSignal) => Promise<T>,
   ): Promise<T> {
     /** In a guard of its own: a reading that fails stops its other requests. */
-    const read = (described?: LayerCapabilities) =>
-      guarded(stop, async (inner) => work(described ?? (await describe(url, inner)), inner));
-    return read(known.get(url)).catch((error: DataError) => {
-      if (error.code !== 'changed') throw error;
-      return read();
-    });
+    const read = (layerOf: (inner: AbortSignal) => LayerCapabilities | Promise<LayerCapabilities>) =>
+      guarded(stop, async (inner) => work(await layerOf(inner), inner));
+    return read((inner) => known.get(url) ?? shareLayer(url, inner, (shared) => describe(url, shared))).catch(
+      (error: DataError) => {
+        if (error.code !== 'changed') throw error;
+        return read((inner) => describe(url, inner));
+      },
+    );
   }
-  async function measure(
+  function gather(
     indicator: Indicator,
     request: DataRequest,
     scope: DataScope,
     stop: AbortSignal,
     except: Entity | null = null,
-  ) {
+  ): Promise<ComputeInput> {
     const url = addressOf(indicator);
-    const input = await reading(url, stop, async (layer, inner): Promise<ComputeInput> => {
+    return reading(url, stop, async (layer, inner) => {
       const plan = planRequest(indicator, request, layer, scope, except);
       if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
       const tables = await load(url, layer, plan.queries, inner);
       const queriedAt = new Date(now()).toISOString();
       return { indicator, request, plan, tables, updatedAt: updatedAt(layer), queriedAt };
     });
-    const result = await abortable(stop, () => runner(input, stop));
-    return { result, codes: request.normaliseBy === null ? [] : codesIn(input) };
   }
+  const computed = (input: ComputeInput, stop: AbortSignal) => abortable(stop, () => runner(input, stop));
 
-  // Shared by all those who ask: the reading only stops when the last of them leaves.
-  const zones = new Map<
-    string,
-    { rows: Promise<readonly EntityRow[]>; stop: AbortController; users: number }
-  >();
-  async function entities(zoning: Zoning, signal: AbortSignal): Promise<readonly EntityRow[]> {
-    if (signal.aborted) throw new DataError('aborted');
-    const key = JSON.stringify(zoning);
-    let table = zones.get(key);
-    if (!table) {
-      const [url, stop] = [addressOf(zoning), new AbortController()];
-      const rows = reading(url, stop.signal, async (layer, inner) => {
+  const entities = (zoning: Zoning, signal: AbortSignal) =>
+    shareEntities(JSON.stringify(zoning), signal, (stop) => {
+      const url = addressOf(zoning);
+      return reading(url, stop, async (layer, inner) => {
         const query = entityQuery(zoning, layer, everyRow(layer));
         const [found = []] = await load(url, layer, [query], inner, MAX_ENTITIES);
         if (found.length <= MAX_INLINE_ROWS) return entitiesOf(zoning, found);
         return (await inWorker([found], { zoning }, inner)).entities;
       });
-      table = { rows, stop, users: 0 };
-      zones.set(key, table);
-    }
-    const { rows, stop } = table;
-    table.users++;
-    try {
-      const found = await abortable(signal, () => rows);
-      // Kept from now on, whoever leaves.
-      table.users = Number.POSITIVE_INFINITY;
-      return found;
-    } catch (error) {
-      if (--table.users === 0 || (error as DataError).code !== 'aborted') {
-        stop.abort();
-        if (zones.get(key) === table) zones.delete(key);
-      }
-      throw error;
-    }
-  }
+    });
   const tablesOf = async (path: readonly Zoning[], stop: AbortSignal) =>
     new Map(await Promise.all(path.map(async (one) => [one.id, await entities(one, stop)] as const)));
   /** The entities of a zoning that are in this one, or all of them. */
@@ -328,6 +362,19 @@ export function createDataClient({
     const basis = basisOf(indicator, request, entity, zonings);
     if (!basis) throw new DataError('refused', 'not-normalisable');
     return basis;
+  }
+
+  /** The codes of the zoning found in the data of an entity: some may be missing from its table. */
+  async function codesOf(
+    indicator: Indicator,
+    request: DataRequest,
+    { zoning, field }: Basis,
+    scope: DataScope,
+    stop: AbortSignal,
+  ) {
+    const dimensions = [{ id: 'codes', name: zoning.singular, field, zoning: null }];
+    const groupBy = { kind: 'dimension', dimension: 'codes', limit: 2 } as const;
+    return codesIn(await gather({ ...indicator, dimensions }, { ...request, groupBy }, scope, stop));
   }
 
   return {
@@ -354,19 +401,22 @@ export function createDataClient({
       guarded(signal, async (stop) => {
         const entity = entityOf(request, scope);
         const basis = dividedBy(indicator, request, entity);
-        const [{ result, codes }, rows] = await Promise.all([
-          measure(indicator, request, scope, stop),
+        const [input, rows] = await Promise.all([
+          gather(indicator, request, scope, stop),
           basis && entitiesIn(basis.zoning, entity, stop),
         ]);
+        const result = await computed(input, stop);
         if (!basis || !rows) return result;
-        return normalise(result, rows, basis.denominator, basis.each ? null : (entity?.code ?? null), codes);
+        const one = basis.each ? null : (entity?.code ?? null);
+        return normalise(result, rows, basis.denominator, one, codesIn(input));
       }),
     entities,
-    reference: (indicator, request, scope, signal) =>
+    reference: (indicator, received, scope, signal) =>
       guarded(signal, async (stop) => {
+        const request: DataRequest = { ...forReference(received), reference: null, normaliseBy: null };
         const own = entityOf(request, scope);
-        if (request.reference === null || !own) return null;
-        const found = indicator.references.find(({ id }) => id === request.reference);
+        if (received.reference === null || !own) return null;
+        const found = indicator.references.find(({ id }) => id === received.reference);
         if (!found) throw new DataError('refused');
         const { label: name, level } = found;
         let wide: Entity | null = null;
@@ -375,22 +425,34 @@ export function createDataClient({
           wide = path && broader(own, level, zonings, await tablesOf(path, stop));
           if (!wide) return null;
         }
-        const basis = dividedBy(indicator, request, own);
+        const basis = dividedBy(indicator, forReference(received), own);
         const there = { ...indicator, name, source: found.source ?? indicator.source };
         // One value to compare with: groups would not be the same at another scale.
-        const asked: DataRequest = {
-          ...request,
-          entity: wide,
-          groupBy: { kind: 'none' },
-          ...{ splitBy: null, with: [], reference: null, normaliseBy: null, spread: false },
+        const asked: DataRequest = { ...request, entity: wide, groupBy: { kind: 'none' } };
+        const threshold = indicator.disclosureThreshold;
+        const totalOf = async () => {
+          const [input, mine, left] = await Promise.all([
+            gather(there, asked, scope, stop),
+            threshold === null ? null : gather(indicator, request, scope, stop),
+            threshold === null ? null : gather(there, asked, scope, stop, own),
+          ]);
+          const total = await computed(input, stop);
+          if (threshold === null || !mine || !left) return total;
+          const [block, rest] = await Promise.all([computed(mine, stop), computed(left, stop)]);
+          const close = closeTo(threshold, block, codesIn(mine).length);
+          const near = await computed(
+            { ...input, indicator: { ...there, disclosureThreshold: close } },
+            stop,
+          );
+          const [all, others] = [denominatorsOf(input), denominatorsOf(left)];
+          return maskedLike(total, { own: block, rest, near, all, others }, indicator);
         };
-        const [{ result }, rest, rows] = await Promise.all([
-          measure(there, asked, scope, stop),
-          indicator.disclosureThreshold === null ? null : measure(there, asked, scope, stop, own),
+        const [total, rows, codes] = await Promise.all([
+          totalOf(),
           basis && entitiesIn(basis.zoning, wide, stop),
+          basis && codesOf(there, asked, basis, scope, stop),
         ]);
-        const shown = rest ? maskedLike(result, rest.result) : result;
-        return basis && rows ? normalise(shown, rows, basis.denominator, null) : shown;
+        return basis && rows && codes ? normalise(total, rows, basis.denominator, null, codes) : total;
       }),
   };
 }

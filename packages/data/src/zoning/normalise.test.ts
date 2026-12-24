@@ -84,17 +84,29 @@ describe('normalise', () => {
     expect(valuesOf(missing)).toEqual({ A: 30, __others__: null });
     expect(missing.total).toBe(null);
   });
-  test('the others hold rows without a zone, or with an unknown one: no value, but the total has one', () => {
+  test('rows without a zone: no value for the others that hold them, but the total has one', () => {
     const result = resultOf({ points: [point('A', 30), point('__others__', 12)], total: 42 });
     const rows = [row('A', 1000), row('B', 500)];
-    for (const code of ['__none__', 'X']) {
-      const found = normalise(result, rows, residents, null, ['A', 'B', code]);
-      expect(valuesOf(found)).toEqual({ A: 30, __others__: null });
-      expect(found.total).toBe(28);
-    }
+    const none = normalise(result, rows, residents, null, ['A', 'B', '__none__']);
+    expect(valuesOf(none)).toEqual({ A: 30, __others__: null });
+    expect(none.total).toBe(28);
     const shown = resultOf({ points: [point('__none__', 3), point('__others__', 5)] });
     const found = normalise(shown, rows, residents, null, ['A', 'B', '__none__']);
     expect(found.points.map(({ value }) => value)).toEqual([null, (5 * 1000) / 1500]);
+  });
+  test('a code that the table does not have, shown or not: no total', () => {
+    const rows = [row('A', 1000), row('B', 500)];
+    const compared = { compare: 'previous-year', total: 42, previousTotal: 42 } as const;
+    const folded = resultOf({ ...compared, points: [point('A', 30), point('__others__', 12)] });
+    const shown = resultOf({ ...compared, points: [point('A', 30), point('X', 12)] });
+    for (const [result, last] of [
+      [folded, '__others__'],
+      [shown, 'X'],
+    ] as const) {
+      const found = normalise(result, rows, residents, null, ['A', 'B', 'X']);
+      expect(valuesOf(found)).toEqual({ A: 30, [last]: null });
+      expect(found).toMatchObject({ total: null, previousTotal: null });
+    }
   });
   test('a masked value stays masked, whatever its denominator, and leaves no trace of it', () => {
     const masked = point('A', null, { masked: true, previous: null });

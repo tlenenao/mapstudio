@@ -7,7 +7,7 @@ import {
 } from '@mapstudio/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DataError, DataScope } from '../planner/plan.ts';
-import { createDataClient } from '../runtime/client.ts';
+import { createDataClient, referenceKey } from '../runtime/client.ts';
 import { FAILURE_RATE, PARTS, REPAIRS, WAIT_TIME } from '../testing/indicators.ts';
 import type { LayerRow } from '../testing/layer.ts';
 import { replayFetch } from '../testing/recording.ts';
@@ -224,6 +224,32 @@ describe('the reference', () => {
       'refused: not-normalisable',
     );
   });
+  test('normalised: no value when the data have a zone that the table does not have in the sector', async () => {
+    const strange = repairsIn([['Z01', 9]]).map((one) => ({ ...one, zone_code: 'X' }));
+    serve([...repairs, ...strange].map((one, i) => ({ ...one, OBJECTID: i })));
+    const groupBy = { kind: 'dimension', dimension: 'zone', limit: 5 } as const;
+    for (const more of [{}, { groupBy }])
+      for (const reference of ['sector', 'all'])
+        expect(
+          await refer(LOCATED, { ...more, reference, normaliseBy: 'residents' }, Z('Z02')),
+        ).toMatchObject({ total: null });
+    expect((await refer(LOCATED, {}, Z('Z02')))?.total).toBe(69);
+  });
+  test('the key of the cache has nothing that the reference ignores', () => {
+    const key = (more: Partial<DataRequest>) =>
+      JSON.stringify(referenceKey(LOCATED, { ...request, ...more }, scope(Z('Z02')), 'f'));
+    const first = key({});
+    const splitBy = { kind: 'dimension', dimension: 'outcome', limit: 2 } as const;
+    for (const same of [{ splitBy }, { with: ['parts@1'] }, { spread: true }]) expect(key(same)).toBe(first);
+    const others: Partial<DataRequest>[] = [
+      { reference: 'all' },
+      { normaliseBy: 'residents' },
+      { compare: 'previous-year' },
+      { groupBy: { kind: 'time', unit: 'month' } },
+      { entity: null },
+    ];
+    expect(new Set([first, ...others.map(key)]).size).toBe(6);
+  });
   test('on the recordings', async () => {
     vi.stubGlobal('fetch', replayFetch(RECORDINGS));
     const page = { ...scope(Z('Z04')), timeZone: 'Europe/Berlin' };
@@ -291,6 +317,65 @@ describe('under a threshold', () => {
       ]),
     );
     expect((await refer(guarded(), { reference: 'all' }, Z('Z02')))?.totalMasked).toBe(true);
+  });
+  test('1 in the zone, masked, and 5 elsewhere: 6 in the sector could only be 1 and 5', async () => {
+    const counts = (own: number, rest: number) =>
+      repairsIn([
+        ['Z01', own],
+        ['Z02', rest],
+      ]);
+    for (const [own, rest, total] of [
+      [1, 5, null],
+      [3, 5, null],
+      [4, 5, 9],
+      [1, 8, 9],
+      [6, 5, 11],
+    ] as const) {
+      serve(counts(own, rest));
+      expect((await refer(guarded(), {}, Z('Z01')))?.total, `${own} + ${rest}`).toBe(total);
+      const before = counts(own, rest).map((one) => ({ ...one, repaired_on: Date.UTC(2023, 1, 1) }));
+      serve([...before, ...counts(50, 50)].map((one, i) => ({ ...one, OBJECTID: i })));
+      const compared = await refer(guarded(), { compare: 'previous-year' }, Z('Z01'));
+      expect(compared, `${own} + ${rest}, before`).toMatchObject({ total: 100, previousTotal: total });
+    }
+  });
+  test('the total that the groups of the block mask is not given by the reference', async () => {
+    const inMonths = (code: string, months: number[]) =>
+      months.flatMap((count, month) =>
+        repairsIn([[code, count]]).map((one) => ({ ...one, repaired_on: Date.UTC(2024, month, 1) })),
+      );
+    const number = (rows: LayerRow[]) => rows.map((one, i) => ({ ...one, OBJECTID: i }));
+    const groupBy = { kind: 'time', unit: 'month' } as const;
+    serve(number(inMonths('Z01', [4, 4])));
+    const block = await client().run(guarded(), { ...request, groupBy }, scope(Z('Z01')), never);
+    expect(block.totalMasked).toBe(true);
+    expect(await refer(guarded(), { groupBy }, Z('Z01'))).toMatchObject({ total: null, totalMasked: true });
+    // Without groups, the block shows 8.
+    expect((await refer(guarded(), {}, Z('Z01')))?.total).toBe(8);
+    serve(number([...inMonths('Z01', [4, 4]), ...inMonths('Z02', [30])]));
+    expect((await refer(guarded(), { groupBy }, Z('Z01')))?.total).toBe(38);
+  });
+  test('few cases left: two groups of 1, a rate, a sum', async () => {
+    const rowsOf = (code: string, failed: number, fixed: number, month = 0) =>
+      repairsIn([[code, failed + fixed]]).map((one, i) => ({
+        ...one,
+        outcome: i < failed ? 'failed' : 'fixed',
+        repaired_on: Date.UTC(2024, month, 1),
+      }));
+    const show = async (measure: Indicator['measure'], rows: LayerRow[], more: Partial<DataRequest> = {}) => {
+      serve(rows.map((one, i) => ({ ...one, OBJECTID: i })));
+      return (await refer({ ...guarded(measure), disclosureThreshold: 3 }, more, Z('Z01')))?.total;
+    };
+    const months = [...rowsOf('Z01', 0, 1), ...rowsOf('Z01', 0, 1, 1)];
+    const groupBy = { kind: 'time', unit: 'month' } as const;
+    // 6 could not be 2 and 2, and 2 elsewhere.
+    expect(await show(REPAIRS.measure, [...months, ...rowsOf('Z02', 0, 4)], { groupBy })).toBe(null);
+    expect(await show(REPAIRS.measure, [...months, ...rowsOf('Z02', 0, 5)], { groupBy })).toBe(7);
+    // 5 out of 10 could only be 2 out of 4, and 3 out of 6.
+    expect(await show(FAILURE_RATE.measure, [...rowsOf('Z01', 2, 2), ...rowsOf('Z02', 3, 3)])).toBe(null);
+    expect(await show(FAILURE_RATE.measure, [...rowsOf('Z01', 2, 2), ...rowsOf('Z02', 3, 13)])).toBe(25);
+    expect(await show(PARTS.measure, [...rowsOf('Z01', 0, 2), ...rowsOf('Z02', 0, 60)])).toBe(null);
+    expect(await show(PARTS.measure, [...rowsOf('Z01', 0, 3), ...rowsOf('Z02', 0, 3)])).toBe(6);
   });
   test('the comparison is judged on its own', async () => {
     const before = repairsIn([

@@ -229,6 +229,17 @@ describe('fingerprint', () => {
     expect((await run(REPAIRS, alone, never, client)).source.updatedAt).toBe('2025-01-02T09:30:00.000Z');
     expect(calls.filter((call) => !isQuery(call))).toHaveLength(2);
   });
+  test('simultaneous requests read the layer once; one that leaves does not stop the other', async () => {
+    serve(layerOf(make(5)));
+    const client = setup();
+    const leaving = new AbortController();
+    const first = errorOf(run(REPAIRS, alone, leaving.signal, client));
+    const others = [run(REPAIRS, alone, never, client), run(PARTS, alone, never, client)];
+    leaving.abort();
+    expect(await first).toBe('aborted');
+    expect((await Promise.all(others)).map(({ total }) => total)).toEqual([5, 5]);
+    expect(calls.filter((call) => !isQuery(call))).toHaveLength(1);
+  });
   test('a feature service whose time zone is unknown is told that it is understood', async () => {
     const indicator = {
       ...REPAIRS,

@@ -1,30 +1,39 @@
 import type { DataPoint, DataRequest, DataResult, Entity, Indicator, Zoning } from '@mapstudio/core/schema';
-import { OTHERS } from '../runtime/compute.ts';
+import { NONE, OTHERS } from '../runtime/compute.ts';
 import { type EntityRow, pathTo } from './reference.ts';
 
 type Denominator = Zoning['denominators'][number];
 /** `each`: every group is an entity of the zoning. Otherwise the whole request is about one of them. */
-export type Basis = { zoning: Zoning; denominator: Denominator; each: boolean };
+export type Basis = {
+  zoning: Zoning;
+  // Of the data: it holds the codes of this zoning.
+  field: string;
+  denominator: Denominator;
+  each: boolean;
+};
 
 /** What a request is divided by. Null: it cannot be. */
 export function basisOf(
-  { measure, dimensions }: Indicator,
+  { measure, dimensions, entityFields }: Indicator,
   { groupBy, splitBy, normaliseBy }: DataRequest,
   entity: Entity | null,
   zonings: readonly Zoning[],
 ): Basis | null {
   // A rate or a mean for a thousand residents means nothing.
   if (measure.kind !== 'count' && measure.kind !== 'sum') return null;
-  const zoningOf = (by: typeof groupBy | typeof splitBy) =>
-    by?.kind === 'dimension' ? dimensions.find(({ id }) => id === by.dimension)?.zoning : null;
-  const each = zoningOf(groupBy);
+  const dimensionOf = (by: typeof groupBy | typeof splitBy) =>
+    by?.kind === 'dimension' ? dimensions.find(({ id }) => id === by.dimension) : undefined;
+  const groups = dimensionOf(groupBy);
+  const each = groups?.zoning;
   // A series for each zone would be divided by the residents of something else.
-  if (zoningOf(splitBy)) return null;
+  if (dimensionOf(splitBy)?.zoning) return null;
   // Groups wider than the entity, or that cut across it: only a part of each is counted.
   if (each && entity && !pathTo(each, entity.level, zonings)) return null;
-  const zoning = zonings.find(({ id }) => id === (each ?? entity?.level));
+  const level = each ?? entity?.level ?? '';
+  const zoning = zonings.find(({ id }) => id === level);
+  const field = each ? groups.field : Object.hasOwn(entityFields, level) ? entityFields[level] : undefined;
   const denominator = zoning?.denominators.find(({ id }) => id === normaliseBy);
-  return zoning && denominator ? { zoning, denominator, each: !!each } : null;
+  return zoning && field && denominator ? { zoning, field, denominator, each: !!each } : null;
 }
 
 /** Null as soon as one is missing. An entity without anybody adds nothing. */
@@ -36,7 +45,7 @@ const plus = (sum: number | null, value: number | null) =>
  * `entity`, everything is about it, and is divided by its denominator. `seen`: the codes found in the data, since
  * some may have no row.
  *
- * It only reads what is shown and what is public, so it gives nothing away but one thing: that the others hold
+ * It only reads what is shown and what is public, so it gives nothing away but one thing: that there are
  * rows without a known entity.
  */
 export function normalise(
@@ -60,7 +69,11 @@ export function normalise(
     else others = plus(others, value);
     if (code === entity) known.set(code, value);
   }
-  for (const code of unknown) if (!shown.has(code)) others = null;
+  for (const code of unknown) {
+    if (!shown.has(code)) others = null;
+    // The table and the data disagree. Rows without any code are part of the whole all the same.
+    if (code !== NONE) all = null;
+  }
   const of = (code: string) => known.get(code) ?? null;
   const whole = entity === null ? all : of(entity);
 

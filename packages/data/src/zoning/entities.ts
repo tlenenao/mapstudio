@@ -50,8 +50,9 @@ export function entitiesOf(
   const rows = table.map((row): EntityRow => {
     const code = textOf(row, codeField);
     // Two rows with one code: nobody knows which denominator is the right one.
-    if (code === null || codes.has(code)) throw new DataError('unexpected');
-    codes.add(code);
+    // Many databases ignore the spaces at the end: a condition would find both.
+    if (code === null || codes.has(code.trim())) throw new DataError('unexpected');
+    codes.add(code.trim());
     return {
       code,
       name: textOf(row, nameField)?.trim() || code,
