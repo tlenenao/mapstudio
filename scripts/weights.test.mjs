@@ -21,7 +21,7 @@ function write(path, name, weight = 1) {
   writeFileSync(`${path}.br`, noise(name, weight));
 }
 
-// The chunks of an application: its weights in KB, and what differs from the usual manifest.
+// The chunks of an application: its weights in KB, and what differs from the usual manifest. `sdk`: holds a part of it.
 function weigh(kilobytes, changes = {}, ...args) {
   const manifest = {
     'index.html': {
@@ -58,6 +58,8 @@ function weigh(kilobytes, changes = {}, ...args) {
       if (chunk) write(join(dist, chunk.file), module, kilobytes[module]);
     }
     writeFileSync(join(dist, '.vite/manifest.json'), JSON.stringify(manifest));
+    const holders = Object.values(manifest).filter((chunk) => chunk?.sdk);
+    writeFileSync(join(dist, '.vite/sdk.json'), JSON.stringify(holders.map(({ file }) => file)));
     const script = join(import.meta.dirname, 'weights.mjs');
     const { status, stdout, stderr } = spawnSync(process.execPath, [script, dist, ...args], {
       encoding: 'utf8',
@@ -180,4 +182,48 @@ test('refuses a Brotli file that is missing, unless it would be larger than its 
   const larger = weigh({ 'src/routes/Library.tsx': noise('library', 50) });
   assert.equal(larger.status, 0);
   assert.match(larger.stdout, /^library: 53\.\d KB of 150$/m);
+});
+
+const withMaps = {
+  '../map/src/index.ts': { imports: ['index.html', '_view.js'], dynamicImports: ['_3d.js'], sdk: true },
+  '_view.js': { sdk: true },
+  '_3d.js': { sdk: true },
+};
+test('tells the weight of the SDK of the maps, without a limit', () => {
+  const { status, stdout } = weigh({ '../map/src/index.ts': 100, '_view.js': 900, '_3d.js': 5000 }, withMaps);
+  assert.equal(status, 0);
+  assert.match(stdout, /^maps SDK: 1000\.\d KB, no limit$/m);
+  assert.match(weigh({}).stdout, /^maps SDK: not in this build$/m);
+});
+test('accepts the SDK behind a dynamic import', () => {
+  const { status, stdout } = weigh(
+    { '_view.js': 900 },
+    {
+      ...withMaps,
+      'src/routes/Editor.tsx': {
+        imports: ['index.html', '_shared.js'],
+        dynamicImports: ['../map/src/index.ts'],
+      },
+    },
+  );
+  assert.equal(status, 0);
+  assert.match(stdout, /^editor: 8\.\d KB of 350$/m);
+});
+test('refuses the SDK in what a screen loads at first, and names the path', () => {
+  const imports = ['index.html', '_shared.js', 'src/Map.tsx'];
+  const changes = { ...withMaps, 'src/Map.tsx': { imports: ['../map/src/index.ts'] } };
+  const editor = weigh({}, { ...changes, 'src/routes/Editor.tsx': { imports } });
+  assert.equal(editor.status, 1);
+  assert.match(
+    editor.stderr,
+    /^src\/routes\/Editor\.tsx: the SDK of the maps must load on demand: src\/routes\/Editor\.tsx > src\/Map\.tsx > \.\.\/map\/src\/index\.ts$/m,
+  );
+  assert.doesNotMatch(editor.stderr, /Library/);
+  // A screen without a budget, and one that holds the SDK itself.
+  const render = weigh({}, { ...changes, 'src/routes/Render.tsx': { imports } });
+  assert.equal(render.status, 1);
+  assert.match(render.stderr, /^src\/routes\/Render\.tsx: the SDK/m);
+  const inside = weigh({}, { ...withMaps, 'src/routes/Library.tsx': { sdk: true } });
+  assert.equal(inside.status, 1);
+  assert.match(inside.stderr, /^src\/routes\/Library\.tsx: the SDK/m);
 });
