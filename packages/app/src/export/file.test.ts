@@ -24,9 +24,8 @@ test.each([
   expect(fileNameOf(title, 'pdf')).toBe(name);
 });
 test('the name ends with the kind of the file', () => {
-  expect((['pdf', 'png', 'svg'] as const).map((output) => fileNameOf('a', output))).toEqual([
-    ...['a.pdf', 'a.png', 'a.svg'],
-  ]);
+  const outputs = ['pdf', 'pdf-accessible', 'png', 'svg'] as const;
+  expect(outputs.map((output) => fileNameOf('a', output))).toEqual(['a.pdf', 'a.pdf', 'a.png', 'a.svg']);
 });
 test('a long title is cut, never in the middle of a character', () => {
   const bytes = (name: string) => new TextEncoder().encode(name).length;

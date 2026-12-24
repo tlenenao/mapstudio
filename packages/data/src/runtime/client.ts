@@ -18,6 +18,8 @@ export type DataClientDeps = {
 };
 /** Once its signal aborts, a call sends nothing more and always rejects with `aborted`. */
 export type DataClient = {
+  /** What a layer can do, read again each time. */
+  describe(layerUrl: string, signal: AbortSignal): Promise<LayerCapabilities>;
   /** Changes when the layer does: a part of the key of the cache, never to be shown. */
   fingerprint(indicator: Indicator, signal: AbortSignal): Promise<string>;
   run(indicator: Indicator, request: DataRequest, scope: DataScope, signal: AbortSignal): Promise<DataResult>;
@@ -105,7 +107,8 @@ export function createDataClient({
   // What the layers can do, in memory only. `fingerprint` reads it again each time.
   const known = new Map<string, LayerCapabilities>();
 
-  const addressOf = ({ source }: Indicator) => source.layerUrl.replace(/\/+$/, '');
+  const trimmed = (layerUrl: string) => layerUrl.replace(/\/+$/, '');
+  const addressOf = ({ source }: Indicator) => trimmed(source.layerUrl);
   async function describe(url: string, signal: AbortSignal) {
     const layer = parseCapabilities(await send(url, {}, signal));
     known.set(url, layer);
@@ -192,6 +195,7 @@ export function createDataClient({
   }
 
   return {
+    describe: (layerUrl, signal) => guarded(signal, (stop) => describe(trimmed(layerUrl), stop)),
     fingerprint: (indicator, signal) =>
       guarded(signal, async (stop) => {
         const url = addressOf(indicator);

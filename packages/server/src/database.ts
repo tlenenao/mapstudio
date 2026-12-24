@@ -13,6 +13,8 @@ import pg from 'pg';
 // Written as text: the driver would turn a list into an array of PostgreSQL.
 type Json<T> = ColumnType<T, string, string>;
 
+export type AssetType = 'image/png' | 'image/jpeg' | 'application/json';
+
 export type Database = {
   definitions: {
     id: string;
@@ -67,6 +69,19 @@ export type Database = {
     owner: ColumnType<string | null, string | null | undefined>;
     /** Null: the file of the first start. */
     created_by: ColumnType<string | null, string | null | undefined>;
+    created_at: Date;
+  };
+  /** The images of each person. A row never changes. */
+  assets: {
+    id: string;
+    owner: string;
+    /** `application/json`: a drawing, as an `SvgNode`. */
+    type: AssetType;
+    width: number;
+    height: number;
+    bytes: Buffer;
+    /** Of the bytes, in hexadecimal. */
+    sha256: string;
     created_at: Date;
   };
   edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date };
