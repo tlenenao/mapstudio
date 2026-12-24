@@ -42,14 +42,17 @@ export function cleanPaste(slice: Slice, { selection, schema, tr }: EditorState)
   const text = fromDocument({ type: 'doc', content: slice.content.toJSON() })
     .slice(0, room)
     .map(({ runs }) => ({ kind, align, runs }));
-  return text.length < 0 ? Slice.empty : slice;
+  return Slice.maxOpen(schema.nodeFromJSON(toDocument(text)).content);
 }
 
 const own: Record<string, (extension: AnyExtension) => AnyExtension> = {
   // One level and one paragraph per item, as in the schema. Without Tab: Shift+Tab must reach the toolbar.
   listItem: (extension) =>
     extension.extend({
-      content: 'paragraph block*',
+      content: 'paragraph',
+      addKeyboardShortcuts() {
+        return { Enter: () => this.editor.commands.splitListItem('listItem') };
+      },
     }),
   // The feed as it was written.
   hardBreak: (extension) =>
@@ -83,6 +86,7 @@ export const extensions = [
     // The only history is that of the definition.
     undoRedo: false,
     // It would add a paragraph after a list.
+    trailingNode: false,
     listKeymap: false,
     blockquote: false,
     code: false,
@@ -199,6 +203,7 @@ export default function TextEditor({
   const [content] = useState(() => documentOf(text));
   const undoFromMenu = (event: InputEvent) => {
     if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return;
+    event.preventDefault();
     (event.inputType === 'historyUndo' ? onUndo : onRedo)();
   };
   const latest = useRef(undoFromMenu);
@@ -215,6 +220,8 @@ export default function TextEditor({
     // The security policy forbids its <style> element.
     injectCSS: false,
     // Otherwise « *a* » would lose its asterisks.
+    enableInputRules: false,
+    enablePasteRules: false,
     shouldRerenderOnTransaction: false,
     onUpdate({ editor }) {
       const next = fromDocument(editor.getJSON());
@@ -235,10 +242,11 @@ export default function TextEditor({
   useLayoutEffect(() => {
     const before = document.activeElement;
     const region = tools.current?.parentElement;
+    tools.current?.showPopover();
     return () => {
       // Not when the person already went elsewhere.
       const here = document.activeElement;
-      if (before instanceof HTMLElement && (here === document.body || region?.contains(here))) before.blur();
+      if (before instanceof HTMLElement && (here === document.body || region?.contains(here))) before.focus();
     };
   }, []);
 
@@ -260,6 +268,8 @@ export default function TextEditor({
     if (event.nativeEvent.isComposing) return;
     const letter = (ctrlKey || metaKey) && !altKey ? key.toLowerCase() : '';
     if (key === 'Escape') onClose();
+    else if (letter === 'z') (shiftKey ? onRedo : onUndo)();
+    else if (letter === 'y') onRedo();
     else return;
     event.preventDefault();
   };
@@ -296,7 +306,7 @@ export default function TextEditor({
   return (
     <section className={styles.region} aria-label={labels.region} onKeyDown={keydown}>
       {/* Above everything: a page cuts what goes out of it, and is scaled. */}
-      <div ref={tools} className={styles.tools}>
+      <div ref={tools} popover="manual" className={styles.tools}>
         <Toolbar label={labels.tools}>
           {button(labels.bold, active.bold, () => commands.toggleBold(), <b>G</b>, 'B')}
           {button(labels.italic, active.italic, () => commands.toggleItalic(), <i>I</i>, 'I')}
@@ -318,7 +328,7 @@ export default function TextEditor({
           ))}
         </Toolbar>
       </div>
-      <EditorContent editor={editor} className={`${frozen.type} ${styles.text}`} />
+      <EditorContent editor={editor} className={`${frozen.type} ${styles.text}`} style={look} />
     </section>
   );
 }
