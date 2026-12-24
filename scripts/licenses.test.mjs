@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
@@ -72,4 +72,53 @@ test('refuses an empty inventory', () => {
   const { status, stderr } = check({});
   assert.equal(status, 1);
   assert.match(stderr, /no dependency/i);
+});
+
+// The libraries that come with the SDK of the maps have licences of their makers, that pnpm does not know.
+const manifestOfMap = JSON.parse(
+  readFileSync(join(import.meta.dirname, '../packages/map/package.json'), 'utf8'),
+);
+const sdk = { name: '@arcgis/core', versions: [manifestOfMap.dependencies['@arcgis/core']] };
+
+// With a folder that holds these files, as pnpm gives it.
+function checkMaker(entry, files) {
+  const folder = mkdtempSync(join(tmpdir(), 'maker-'));
+  try {
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
+    mkdirSync(join(folder, 'license'));
+    return check({ MIT: [mit], Unknown: [{ ...entry, paths: [folder] }] });
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+}
+test('accepts the SDK of the maps in the version of its package, and gives its notices', () => {
+  const { status, stdout } = checkMaker(sdk, {
+    'LICENSE.md': 'COPYRIGHT of the maker',
+    'THIRD-PARTY-NOTICES.md': 'Notices of others',
+    'README.md': 'Get started',
+  });
+  assert.equal(status, 0);
+  assert.match(stdout, /^@arcgis\/core 5\.2\.13 Esri Master License Agreement$/m);
+  assert.match(stdout, /COPYRIGHT of the maker[\s\S]*Notices of others/);
+  assert.doesNotMatch(stdout, /Get started/);
+});
+test('refuses the SDK of the maps without its notice', () => {
+  const { status, stderr } = checkMaker(sdk, { 'README.md': 'Get started' });
+  assert.equal(status, 1);
+  assert.match(stderr, /@arcgis\/core.*notice/);
+});
+test('refuses another version of the SDK, alone or beside the one that is known', () => {
+  for (const versions of [['5.2.14'], [...sdk.versions, '5.2.14']]) {
+    const { status, stderr } = checkMaker({ ...sdk, versions }, { 'LICENSE.md': 'COPYRIGHT' });
+    assert.equal(status, 1);
+    assert.match(stderr, /@arcgis\/core .*5\.2\.14/);
+  }
+});
+test('refuses a package of the same maker that is not named', () => {
+  const { status, stderr } = checkMaker({ name: '@arcgis/other', versions: ['5.2.13'] }, { LICENSE: 'x' });
+  assert.equal(status, 1);
+  assert.match(stderr, /@arcgis\/other 5\.2\.13/);
+});
+test('accepts a choice between licences when each one is allowed', () => {
+  assert.equal(check({ '(MIT OR CC0-1.0)': [mit] }).status, 0);
 });

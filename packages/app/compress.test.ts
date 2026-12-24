@@ -16,9 +16,9 @@ const text = 'const answer = 42;\n'.repeat(100);
 
 test.each(['index.html', 'assets/a.js', 'assets/a.css', 'assets/a.svg', 'assets/a.json'])(
   'writes %s in Brotli and in gzip beside it',
-  (file) => {
+  async (file) => {
     writeFileSync(join(dir, file), text);
-    compress(dir);
+    await compress(dir);
     expect(readFileSync(join(dir, file), 'utf8')).toBe(text);
     const best = { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } };
     expect(readFileSync(join(dir, `${file}.br`))).toEqual(brotliCompressSync(text, best));
@@ -26,9 +26,9 @@ test.each(['index.html', 'assets/a.js', 'assets/a.css', 'assets/a.svg', 'assets/
     expect(gunzipSync(readFileSync(join(dir, `${file}.gz`))).toString()).toBe(text);
   },
 );
-test('leaves alone a font, and a file that would grow', () => {
+test('leaves alone a font, and a file that would grow', async () => {
   writeFileSync(join(dir, 'assets/font.woff2'), text);
   writeFileSync(join(dir, 'assets/tiny.js'), 'a');
-  compress(dir);
+  await compress(dir);
   expect(readdirSync(join(dir, 'assets')).sort()).toEqual(['font.woff2', 'tiny.js']);
 });
