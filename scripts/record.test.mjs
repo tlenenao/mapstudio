@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
+
+const script = resolve(import.meta.dirname, 'record.mjs');
+
+async function run(args, env = {}) {
+  const { RECORD_PORTAL_URL: _, ...base } = process.env;
+  const child = spawn(process.execPath, [script, ...args], { env: { ...base, ...env } });
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => (output += data));
+  const [status] = await once(child, 'close');
+  return { status, output };
+}
+// A local server stands for the portal.
+async function serve(t, answer) {
+  const server = createServer(answer).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  return `127.0.0.1:${server.address().port}`;
+}
+function files(requests) {
+  const cwd = mkdtempSync(join(tmpdir(), 'record-'));
+  writeFileSync(join(cwd, 'requests.json'), JSON.stringify(requests));
+  return [join(cwd, 'requests.json'), join(cwd, 'out')];
+}
+
+test('records one request at a time, under its own name, without the host', async (t) => {
+  let active = 0;
+  let most = 0;
+  const seen = [];
+  const host = await serve(t, async (request, response) => {
+    most = Math.max(most, ++active);
+    seen.push([request.method, request.url, request.headers['user-agent']]);
+    await setTimeout(20);
+    active--;
+    response.end(`http://${host}/next`);
+  });
+  const [list, out] = files([
+    { name: 'a', path: '/a', params: { x: '1' } },
+    { name: 'b', path: '/b', method: 'POST', params: { x: '1' } },
+  ]);
+  const { status, output } = await run([list, out], { RECORD_PORTAL_URL: `http://${host}/portal` });
+  assert.equal(status, 0, output);
+  assert.equal(most, 1);
+  assert.deepEqual(seen, [
+    ['GET', '/a?x=1', 'mapstudio-recorder'],
+    ['POST', '/b', 'mapstudio-recorder'],
+  ]);
+  const texts = readdirSync(out).map((file) => readFileSync(join(out, file), 'utf8'));
+  assert.equal(texts.length, 2);
+  for (const text of texts) {
+    assert.doesNotMatch(text, /127\.0\.0\.1/);
+    assert.match(text, /portal\.example\/next/);
+  }
+});
+test('a failure names the request, not the host', async (t) => {
+  const host = await serve(t, (request) => request.socket.destroy());
+  const [list, out] = files([{ name: 'broken', path: '/a' }]);
+  const { status, output } = await run([list, out], { RECORD_PORTAL_URL: `http://${host}` });
+  assert.equal(status, 1);
+  assert.match(output, /broken/);
+  assert.doesNotMatch(output, /127\.0\.0\.1/);
+});
+test('explains its use when the address or an argument is missing', async () => {
+  for (const [args, env] of [
+    [['a', 'b'], {}],
+    [['a'], { RECORD_PORTAL_URL: 'https://gis.example.org' }],
+  ]) {
+    const { status, output } = await run(args, env);
+    assert.equal(status, 2);
+    assert.match(output, /RECORD_PORTAL_URL/);
+  }
+});

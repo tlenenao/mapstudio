@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "https://portal.example/server/rest/services/Utilities/PrintingTools/GPServer/Export%20Web%20Map%20Task/execute",
+    "params": [
+      {
+        "name": "f",
+        "value": "json"
+      },
+      {
+        "name": "Format",
+        "value": "PDF"
+      },
+      {
+        "name": "Layout_Template",
+        "value": "MAP_ONLY"
+      },
+      {
+        "name": "Web_Map_as_JSON",
+        "value": "{\"exportOptions\":{\"dpi\":96,\"outputSize\":[300,200]},\"mapOptions\":{\"extent\":{\"spatialReference\":{\"wkid\":4326},\"xmax\":3,\"xmin\":0,\"ymax\":2,\"ymin\":0}},\"operationalLayers\":[{\"id\":\"accidents\",\"url\":\"https://portal.example/server/rest/services/Synthetic/Accidents/MapServer\"}]}"
+      }
+    ],
+    "body": ""
+  },
+  "status": 200,
+  "contentType": "application/json; charset=UTF-8",
+  "body": "{\"results\":[{\"paramName\":\"Output_File\",\"dataType\":\"GPDataFile\",\"value\":{\"url\":\"https://portal.example/server/rest/directories/arcgisoutput/Utilities/PrintingTools_GPServer/map.pdf\"}}],\"messages\":[]}"
+}
