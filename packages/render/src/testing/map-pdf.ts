@@ -5,7 +5,7 @@ import { PDFDocument, PDFName, PDFString, StandardFonts } from 'pdf-lib';
 const MM = 72 / 25.4;
 // Millimetres from the edges to the centre of a cross, and half the length of its lines.
 export const INSET = 10;
-const ARM = 2;
+export const ARM = 2;
 export const CROSSES = {
   topLeft: '#ff0000',
   topRight: '#00ff00',

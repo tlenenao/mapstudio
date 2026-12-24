@@ -26,7 +26,11 @@ function problemOf(error: unknown, textOf: (cause: string) => string, action?: R
 }
 
 /** Read from the service each time, and kept nowhere else. */
-export default function Library({ session: { auth } }: { session: Pick<Session, 'auth'> }): ReactNode {
+export default function Library({
+  session: { auth, rights },
+}: {
+  session: Pick<Session, 'auth' | 'rights'>;
+}): ReactNode {
   const [api] = useState(() => createApiClient({ auth, fetch, tab: crypto.randomUUID() }));
   const [, navigate] = useLocation();
   const [items, setItems] = useState<readonly DefinitionSummary[] | null>(null);
@@ -152,6 +156,7 @@ export default function Library({ session: { auth } }: { session: Pick<Session, 
         <Button variant="primary" onPress={() => void create()}>
           {say.create}
         </Button>
+        {rights.includes('indicators') && <Link href="/admin">{say.manage}</Link>}
       </div>
       {/* Always mounted: a region added with its text may not be announced. */}
       <div className={text && tone === 'info' ? '' : styles.hidden}>

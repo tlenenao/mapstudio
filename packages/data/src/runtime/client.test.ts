@@ -570,6 +570,19 @@ describe('failures', () => {
   });
 });
 
+describe('describe', () => {
+  test('the fields of a layer, whatever the end of its address', async () => {
+    serve(() => description);
+    const { fields } = await setup().describe(`${REPAIRS.source.layerUrl}/`, never);
+    expect(fields.get('repaired_on')).toBe('esriFieldTypeDate');
+    expect(calls.map(({ url }) => url)).toEqual([REPAIRS.source.layerUrl]);
+  });
+  test('a layer that is not one', async () => {
+    serve(() => ({ name: 'Repairs' }));
+    expect(await errorOf(setup().describe(REPAIRS.source.layerUrl, never))).toBe('unexpected');
+  });
+});
+
 describe('cancellation', () => {
   /** Cancels when the nth request arrives; it is then never answered. */
   const cancelAt = async (rank: number, start: (signal: AbortSignal) => Promise<unknown>, answer: Answer) => {

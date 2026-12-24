@@ -3,6 +3,7 @@ import { z } from '../schema/zod.ts';
 import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
 import { revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.ts';
 
+export * from './assets.ts';
 export * from './catalogue.ts';
 export * from './export.ts';
 export * from './requests.ts';
@@ -83,11 +84,13 @@ export const apiErrorCodeSchema = z.enum([
   'unreadable',
   // The exports of the day are spent.
   'export-quota',
+  // No room for one more image of the person.
+  'asset-quota',
   // Too many exports at this moment: try again soon.
   'busy',
   // The page took too long to make: it would again.
   'export-timeout',
-  // A kind of file that this version of the service cannot make.
+  // A kind of file that this version of the service cannot make, or an image that it does not take.
   'unsupported',
   // The file of a map cannot be laid on the page: it would fail again.
   'map-refused',

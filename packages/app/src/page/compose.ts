@@ -21,6 +21,7 @@ import {
   pageOf,
   prepareCharts,
   type Rect,
+  readableText,
   type SvgNode,
   slotIdSchema,
 } from '@mapstudio/core';
@@ -56,8 +57,18 @@ export type BlockProblem = {
     // Over a map and under a later one: no layer can show it. Move it, or change the order.
     | 'map-overlap'
     // A type that MapStudio cannot draw yet: remove the block.
-    | 'not-drawn';
-  // The missing characters, the message of the error, the problem of the chart or the name of the source.
+    | 'not-drawn'
+    // Only for the accessible PDF, from `preflight`. The first two are of the page: their block is ''.
+    | 'nothing-to-read'
+    | 'no-title'
+    | 'empty-drawing'
+    | 'off-sheet'
+    | 'heavy-map'
+    | 'remote-picture'
+    | 'title-order'
+    | 'blank-title';
+  // The missing characters, the message of the error, the problem of the chart, the name of the source, or `text` for
+  // words that are off the sheet.
   detail: string;
 };
 export type Composition = {
@@ -163,6 +174,23 @@ function dataProblem(block: Block, data: BlockData): Pick<BlockProblem, 'kind' |
   return result.total === null && !result.totalMasked ? { kind: 'no-data', detail: '' } : null;
 }
 
+// Of the file. Automatic, that of the page: its first main title.
+function titleOf({ title }: Definition, blocks: readonly ComputedBlock[]): string {
+  if (title.mode !== 'auto') return title.text;
+  const main = blocks
+    .flatMap(({ content }) => (content.kind === 'text' ? content.paragraphs : []))
+    .filter(({ tag }) => tag === 'h1')
+    .map((paragraph) => readableText(paragraph).replace(/\s+/g, ' ').trim())
+    .find(Boolean);
+  // As long as the schema allows, without half a character.
+  return (
+    main
+      ?.slice(0, 200)
+      .replace(/[\uD800-\uDBFF]$/, '')
+      .trim() ?? title.text
+  );
+}
+
 export async function compose(
   input: ComposeInput,
   measurer: Measurer,
@@ -246,7 +274,7 @@ export async function compose(
     definition,
     document: {
       version: 1,
-      title: definition.title.text,
+      title: titleOf(definition, drawn.blocks),
       language: 'fr',
       bleed: definition.export.bleed,
       theme,

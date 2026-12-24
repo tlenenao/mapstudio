@@ -188,6 +188,47 @@ test.each([
   expect(leaksIn(cases)).toEqual([]);
 });
 
+/** Every denominator is known. The block shows two groups, or hides them all when that is not enough. */
+test.each([
+  { threshold: 3, sizes: [0, 1, 2, 3, 4, 5, 6, 7, 8], elsewhere: [0, 1, 2, 3, 4, 5, 6, 8, 10] },
+  { threshold: 5, sizes: [5, 8, 9, 10], elsewhere: [0, 5, 8, 9, 10, 12, 16] },
+])('a rate in two groups, threshold $threshold', ({ threshold, sizes, elsewhere }) => {
+  const grouped = totals(FAILURE_RATE, threshold, { kind: 'dimension', dimension: 'zone', limit: 5 });
+  const table = (counts: number[]): Table =>
+    counts.flatMap((n, i) => (n > 0 ? [{ zone_code: 'AB'[i] as string, zone_name: 'x', n }] : []));
+  const cases: Case[] = [];
+  // The total is masked for its groups only.
+  let hiddenWhole = 0;
+  const partsOf = (all: number) => upTo(all).map((some) => ({ some, all }));
+  const small = ({ some, all }: { some: number; all: number }) =>
+    isSmall(some, threshold) || isSmall(all - some, threshold);
+  for (const a of sizes.flatMap(partsOf))
+    for (const b of sizes.filter((size) => size >= a.all).flatMap(partsOf)) {
+      const own = { some: a.some + b.some, all: a.all + b.all };
+      const mine = grouped(table([a.some, b.some]), table([a.all, b.all]));
+      if (mine.totalMasked && ![own, { some: a.all, all: 0 }, { some: b.all, all: 0 }].some(small))
+        hiddenWhole++;
+      for (const rest of elsewhere.flatMap(partsOf)) {
+        const wide: Table[] = [[{ n: own.some + rest.some }], [{ n: own.all + rest.all }]];
+        const left: Table[] = [[{ n: rest.some }], [{ n: rest.all }]];
+        const shown = refer(FAILURE_RATE, threshold, mine, wide, left, (a.all && 1) + (b.all && 1));
+        const points = mine.points.map(({ key, value, masked }) => `${key}${masked ? '?' : value}`);
+        cases.push({
+          before: `${a.all} ${b.all} ${rest.all} ${points} ${shownIn(mine)}`,
+          after: shownIn(shown),
+          secrets: {
+            a: { value: a.some, small: small(a) },
+            b: { value: b.some, small: small(b) },
+            own: { value: own.some, small: mine.totalMasked === true },
+            rest: { value: rest.some, small: small(rest) },
+          },
+        });
+      }
+    }
+  expect(hiddenWhole).toBeGreaterThan(0);
+  expect(leaksIn(cases)).toEqual([]);
+});
+
 /** The numbers of values are known, which is more than the page says. Each value is from 0 to 4. */
 test.each([
   ['a sum', PARTS],

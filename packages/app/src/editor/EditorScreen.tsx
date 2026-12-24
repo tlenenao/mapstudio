@@ -4,6 +4,7 @@ import { Banner } from '@mapstudio/ui';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { isUncited, SidePanel } from '../blocks/SidePanel.tsx';
+import type { VersionState } from '../data/useBlockData.ts';
 import type { BlockData, Composer, Composition } from '../page/compose.ts';
 import { createComposer } from '../page/compose.ts';
 import type { Saving } from '../persistence/useSync.ts';
@@ -61,6 +62,7 @@ function warningsOf({ definition, layout, problems }: Composition): string[] {
 export function EditorScreen({
   store,
   settings,
+  versions,
   results,
   onRetry,
   metadata,
@@ -74,6 +76,8 @@ export function EditorScreen({
 }: {
   store: EditorStore;
   settings: Pick<AppSettings, 'indicators' | 'timeZone'>;
+  // By reference, the indicators of the blocks: `settings` only holds those of a new one.
+  versions: ReadonlyMap<string, VersionState>;
   // By identifier of block.
   results: ReadonlyMap<string, BlockData>;
   // Reads again the data that failed.
@@ -165,6 +169,7 @@ export function EditorScreen({
       <SidePanel
         store={store}
         settings={settings}
+        versions={versions}
         results={results}
         problems={composition?.problems ?? []}
         onRetry={onRetry}

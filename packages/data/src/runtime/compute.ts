@@ -378,11 +378,15 @@ export function compute({
   /** Judges every group of a series, before any of them goes to the others. */
   function judge({ name, by }: Axis, series: Series, codes: readonly string[]) {
     const keys = by.kind === 'time' ? periodsOf(by, series) : codes;
+    const talliesOf = (term: string) => {
+      const { [name]: tallies, total } = groupsOf(series, term);
+      return by.kind === 'none' ? [total] : keys.map((key) => tallies.get(key) ?? nothing);
+    };
     const parts = judgedTerms.map(({ term, simple }) => {
       const { [name]: tallies, total } = groupsOf(series, term);
-      const counts = (by.kind === 'none' ? [total] : keys.map((key) => tallies.get(key) ?? nothing)).map(
-        (tally) => judged(tally, simple),
-      );
+      const counts = talliesOf(term).map((tally) => judged(tally, simple));
+      const of =
+        isShare(measure) && term !== 'denominator' ? talliesOf('denominator').map(({ n }) => n) : undefined;
       const hidden = new Set<string>();
       // Different values do not add up: their total can be small when their sum is not.
       let totalHidden = isSmall(total, simple);
@@ -390,6 +394,7 @@ export function compute({
         const found = disclose(
           counts.map((some) => some[rank] as number),
           threshold as number,
+          of,
         );
         for (const index of found.hidden) hidden.add(keys[index] ?? '');
         totalHidden ||= found.total;

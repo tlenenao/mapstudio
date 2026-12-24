@@ -1,0 +1,88 @@
+import { createHash } from 'node:crypto';
+import type { AssetResponse } from '@mapstudio/core';
+import { type Kysely, sql } from 'kysely';
+import type { AssetType, Database } from '../database.ts';
+import { ApiFailure } from '../failure.ts';
+import type { User } from '../identity.ts';
+
+const MAX_ASSETS = 200;
+const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
+// The driver receives bytes as a text twice as long: a page of 20 images, each in one piece, would not fit in the
+// memory of the service. Nor would 20 pieces of 512 KB beside two exports: scripts/pdf-checks/run.mjs measures it.
+const PIECE = 64 * 1024;
+
+/** Already clean: see `routes.ts`. */
+export type NewAsset = { type: AssetType; width: number; height: number; bytes: Buffer };
+
+export function createAssets({
+  database,
+  now,
+  newId,
+}: {
+  database: Kysely<Database>;
+  now: () => Date;
+  newId: () => string;
+}) {
+  /** Refuses one more image of this size. */
+  async function requireRoom(user: User, size: number, db: Kysely<Database>): Promise<void> {
+    const { count, total } = await db
+      .selectFrom('assets')
+      .select([
+        sql<number>`count(*)::int`.as('count'),
+        sql<number>`coalesce(sum(octet_length(bytes)), 0)::float8`.as('total'),
+      ])
+      .where('owner', '=', user.username)
+      .executeTakeFirstOrThrow();
+    if (count >= MAX_ASSETS || total + size > MAX_TOTAL_BYTES) throw new ApiFailure('asset-quota');
+  }
+
+  return {
+    /** The same image gives the same identifier. */
+    add: (user: User, { type, width, height, bytes }: NewAsset): Promise<AssetResponse> =>
+      database.transaction().execute(async (trx) => {
+        // One at a time for each person: two sent together would both take the last place.
+        await sql`select pg_advisory_xact_lock(hashtextextended(${`assets/${user.username}`}, 0))`.execute(
+          trx,
+        );
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        const known = await trx
+          .selectFrom('assets')
+          .select(['id', 'width', 'height'])
+          .where('owner', '=', user.username)
+          .where('sha256', '=', sha256)
+          .executeTakeFirst();
+        if (known) return known;
+        await requireRoom(user, bytes.length, trx);
+        const id = newId();
+        await trx
+          .insertInto('assets')
+          .values({ id, owner: user.username, type, width, height, bytes, sha256, created_at: now() })
+          .execute();
+        return { id, width, height };
+      }),
+
+    /** That of another person does not exist. */
+    async find(user: User, id: string): Promise<{ type: AssetType; size: number }> {
+      const row = await database
+        .selectFrom('assets')
+        .select(['type', sql<number>`octet_length(bytes)`.as('size')])
+        .where('id', '=', id)
+        .where('owner', '=', user.username)
+        .executeTakeFirst();
+      if (!row) throw new ApiFailure('not-found');
+      return row;
+    },
+
+    /** After `find`, which checks the person. A row never changes. */
+    async *pieces(id: string, size: number): AsyncGenerator<Buffer> {
+      for (let start = 1; start <= size; start += PIECE) {
+        const { piece } = await database
+          .selectFrom('assets')
+          .select(sql<Buffer>`substring(bytes from ${start}::int for ${PIECE}::int)`.as('piece'))
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow();
+        yield piece;
+      }
+    },
+  };
+}

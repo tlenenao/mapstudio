@@ -195,6 +195,17 @@ export function crossDisclose(
     if (more.length === 0) break;
     for (const [row, column] of more) (hidden[row] as boolean[])[column] = true;
   }
+  // This table alone must protect too: a line at 0 or 100 % may not be shown beside it.
+  for (let more: Cell[] = []; of; ) {
+    more = lines.flatMap((line) => {
+      const filled = line.filter((cell) => at(known, ...cell) > 0);
+      return filled.filter((cell) => isHidden(...cell)).length === 1
+        ? filled.filter((cell) => !isHidden(...cell))
+        : [];
+    });
+    if (more.length === 0) break;
+    for (const [row, column] of more) (hidden[row] as boolean[])[column] = true;
+  }
   const found = cells.filter(([row, column]) => row < height && column < width && isHidden(row, column));
   return new Set(found.map(([row, column]) => `${row}:${column}`));
 }
