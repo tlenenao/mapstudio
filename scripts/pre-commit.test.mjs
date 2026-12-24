@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -30,7 +30,9 @@ function repo({ text = 'clean', gitleaks = 0, terms = 'secretville' } = {}) {
 }
 function stubGitleaks(cwd, code) {
   mkdirSync(join(cwd, '.tools'));
-  writeFileSync(join(cwd, '.tools/gitleaks'), `#!/bin/sh\nexit ${code}\n`, { mode: 0o755 });
+  const args = 'git --staged --redact --no-banner .';
+  const stub = `#!/bin/sh\n[ $# -eq 5 ] && [ "$*" = "${args}" ] || exit 9\nexit ${code}\n`;
+  writeFileSync(join(cwd, '.tools/gitleaks'), stub, { mode: 0o755 });
 }
 const status = (cwd) => spawnSync('node', [hook], { cwd, env }).status;
 
@@ -53,6 +55,19 @@ test('finds the list from a worktree located elsewhere', () => {
   writeFileSync(join(tree, 'b.txt'), 'secretville');
   git(tree, 'add', '-A');
   assert.equal(status(tree), 1);
+});
+
+// A real commit through the real .githooks folder; Git ignores a hook that is not executable.
+function commit(cwd, message) {
+  symlinkSync(import.meta.dirname, join(cwd, 'scripts'));
+  const hooks = resolve(import.meta.dirname, '../.githooks');
+  const id = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
+  const args = [...id, '-c', `core.hooksPath=${hooks}`, 'commit', '-qm', message];
+  return spawnSync('git', args, { cwd, env, encoding: 'utf8' });
+}
+test('Git runs the pre-commit hook', () => {
+  assert.equal(commit(repo(), 'clean').status, 0);
+  assert.notEqual(commit(repo({ text: 'secretville' }), 'clean').status, 0);
 });
 
 function runSetup(cwd) {
