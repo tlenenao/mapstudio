@@ -299,6 +299,49 @@ test('equal values are in the middle of an axis that can be read', () => {
   expect(found[0]?.x).toBeLessThan((plot?.x ?? 0) + 0.6 * (plot?.width ?? 0));
   expect(textsOf(draw('scatter', input)).filter((text) => /^\d\d$/.test(text)).length).toBeGreaterThan(1);
 });
+test('points that a far one crushes together are said to be hidden', () => {
+  const texts = textsOf(draw('scatter', related(zones(1, 2, 3, 1_000_000), zones(1, 2, 3, 1_000_000))));
+  expect(texts).toContain('2 points cachés par d’autres');
+});
+test('the highlighted bubble hides none of the others', () => {
+  const input = {
+    ...related(zones(10, 10.5, 40), zones(10, 10, 40), zones(400, 10, 50)),
+    options: { ...neutralOptions(), highlight: 'Z0' },
+  };
+  const paths = drawn('bubble', input).nodes.filter(({ attributes: a }) => a.d?.includes('A'));
+  // The key, then the fill of the highlighted one, the others, and its outline alone.
+  const last = paths.map(({ attributes: a }) => ({ count: a.d?.split('Z').length, fill: a.fill })).slice(-3);
+  expect(last.map(({ count }) => count)).toEqual([2, 3, 2]);
+  expect(last[2]?.fill).toBe('none');
+  expect(textsOf(draw('bubble', input)).join(' ')).not.toContain('caché');
+});
+test('a name does not touch the point of another group', () => {
+  const points = (step: number) => groups(...Array.from({ length: 30 }, (_, i) => (i * step) % 31));
+  const input = related(points(7), points(12));
+  const { anchors } = drawn('scatter', input, 60, 40);
+  const drawing: SvgNode = { tag: 'g', attributes: {}, children: drawn('scatter', input, 60, 40).nodes };
+  const em = createPen(contextOf(60, 40), 8).em;
+  const names = nodesOf(drawing, 'text').filter(({ children }) => /^Zone \d+$/.test(String(children[0])));
+  expect(names.length).toBeGreaterThan(0);
+  for (const { attributes: a, children } of names) {
+    const [left, bottom] = [a.x ?? 0, (a.y ?? 0) + 0.28 * em];
+    const right = left + String(children[0]).length * 8 * 0.18;
+    for (const [key, { x, y }] of anchors ?? []) {
+      if (`Zone ${key.slice(1)}` === children[0]) continue;
+      const [dx, dy] = [Math.max(left - x, 0, x - right), Math.max(bottom - 1.2 * em - y, 0, y - bottom)];
+      expect(Math.hypot(dx, dy), `${children[0]}, ${key}`).toBeGreaterThan(0.6 * em);
+    }
+  }
+});
+test('points without a name are counted', () => {
+  const points = (step: number) => groups(...Array.from({ length: 40 }, (_, i) => (i * step) % 41));
+  const texts = textsOf(draw('scatter', related(points(7), points(11)), 180, 120));
+  const named = texts.filter((text) => /^Zone \d+$/.test(text)).length;
+  expect(texts).toContain(`${40 - named} points sans nom`);
+  expect(textsOf(draw('scatter', related(zones(1, 5, 9), zones(3, 9, 1)))).join(' ')).not.toContain(
+    'sans nom',
+  );
+});
 test('two groups at the same place are said', () => {
   const texts = textsOf(draw('scatter', related(zones(1, 1, 3, 1), zones(2, 2, 4, 2))));
   expect(texts).toContain('2 points cachés par d’autres');
@@ -310,8 +353,10 @@ test('the group to highlight is named first, larger, in bold; its colour is not 
   const drawing = draw('scatter', input, 180, 120);
   const bold = nodesOf(drawing, 'text').filter(({ attributes: a }) => a['font-weight'] === 700);
   expect(bold.map(({ children }) => children[0])).toEqual(['Zone 27']);
-  const radii = discs(drawing).map(({ r }) => r);
-  expect(radii.filter((r) => r === Math.max(...radii))).toHaveLength(1);
+  const found = discs(drawing);
+  const largest = Math.max(...found.map(({ r }) => r));
+  // Its fill and its outline, at one place.
+  expect(new Set(found.filter(({ r }) => r === largest).map(({ x, y }) => `${x} ${y}`)).size).toBe(1);
   const fills = nodesOf(drawing, 'path').map(({ attributes }) => attributes.fill);
   expect(fills).toContain(DEFAULT_THEME.colors.accent);
   expect(fills).not.toContain(DEFAULT_THEME.series[0]);
@@ -389,6 +434,46 @@ test('slices are in the order of their first number, the youngest at the bottom'
   const open = split(points, { A: [1, 2, 3], B: [3, 2, 1] });
   expect(heights(open)).toEqual(['Moins de 5 ans', 'De 5 à 64 ans', '65 ans et plus']);
 });
+const sliced = (...labels: string[]) =>
+  split(
+    labels.map((label, i) => place(`${i}`, label, 9)),
+    { A: labels.map((_, i) => i + 1), B: labels.map((_, i) => i + 2) },
+  );
+test.each([
+  ['names with a number', ['Atelier 1', 'Atelier 2', 'Atelier 3']],
+  ['two units', ['6–11 mois', '1–4 ans', '5–9 ans']],
+  ['two units in one label', ['6 mois–2 ans', '3–4 ans']],
+  ['an address', ['5 rue haute', '6 rue haute']],
+  ['a range that goes back', ['9–5 ans', '10–14 ans']],
+])('not a pyramid: %s', (_, labels) => {
+  expect(chartProblems('pyramid', sliced(...labels))).toEqual(['not-ordered']);
+});
+test.each([
+  ['Moins de 5', '5–9', '10–14', '15 et plus'],
+  ['< 5 ans', '5-9 ans', '10 à 14 ans', '15 ans ou plus'],
+  ['0 an', '1 an', '2 ans', '3+'],
+  ['0 à 10 000 km', '10 000 à 20 000 km', 'Plus de 20 000 km'],
+  ['De −5 à 0', 'De 0 à 5', 'De 5 à 10'],
+  ['4 ans et moins', 'de 5 à 9 ans', 'à partir de 10 ans'],
+])('ranges that follow each other need no note: %s, %s…', (...labels) => {
+  const input = sliced(...labels.toReversed());
+  expect(chartProblems('pyramid', input)).toEqual([]);
+  expect(`${textsOf(draw('pyramid', input))} ${describeChart('pyramid', input)}`).not.toMatch(/Tranches /);
+  const { anchors } = drawn('pyramid', input);
+  const heights = labels.map((_, i) => anchors?.get(`${labels.length - 1 - i}`)?.y ?? 0);
+  expect(heights).toEqual(heights.toSorted((a, b) => b - a));
+});
+test.each([
+  ['Tranches d’étendues différentes', ['0–4 ans', '5–19 ans', '20 ans et plus']],
+  ['Tranches manquantes', ['0–4 ans', '10–14 ans', '15 ans et plus']],
+  ['Tranches manquantes', ['Moins de 5 ans', '6–10 ans']],
+  ['Tranches manquantes', ['0–4 ans', '65 ans et plus']],
+])('%s: said in the drawing and in the text', (note, labels) => {
+  const input = sliced(...labels);
+  const texts = textsOf(draw('pyramid', input));
+  expect(texts.filter((text) => text.startsWith('Tranches '))).toEqual([note]);
+  expect(describeChart('pyramid', input)).toContain(`${note}.`);
+});
 test('both sides of a pyramid have the same scale, back to back', () => {
   const bars = nodesOf(draw('pyramid', ages()), 'rect').map(({ attributes: a }) => a);
   const [ville, route] = [DEFAULT_THEME.series[0], DEFAULT_THEME.series[1]].map((color) =>
@@ -400,6 +485,16 @@ test('both sides of a pyramid have the same scale, back to back', () => {
   expect(new Set(ville?.map(({ x = 0, width = 0 }) => (x + width).toFixed(2))).size).toBe(1);
   expect(new Set(route?.map(({ x }) => x)).size).toBe(1);
   expect(textsOf(draw('pyramid', ages()))).toEqual(expect.arrayContaining(['Ville', 'Route']));
+});
+test('eight slices keep all their names in a small frame', () => {
+  const labels = ['0–4', '5–9', '10–14', '15–19', '20–29', '30–44', '45–59', '60 et plus'];
+  const points = [
+    ...labels.map((label, i) => place(`${i}`, label, 9)),
+    place('__none__', 'Non renseigné', 7),
+  ];
+  const values = points.map((_, i) => 60 - i);
+  const texts = textsOf(draw('pyramid', split(points, { A: values, B: values }), 60, 40));
+  expect(texts).toEqual(expect.arrayContaining(['Tranches d’étendues différentes', ...labels]));
 });
 test('what has no slice is written under the pyramid', () => {
   const { texts } = read(draw('pyramid', ages()));
@@ -439,6 +534,84 @@ test('equal values have one class, and a key of one line', () => {
   expect(fillsOf(equal)).toHaveLength(5);
   expect(new Set(fillsOf(equal)).size).toBe(1);
   expect(textsOf(draw('heatmap', equal)).filter((text) => text === '7')).toHaveLength(5);
+});
+// The classes of the key, from the first texts, and the cells with their colour. For a matrix without a note.
+function keyOf(input: ChartInput, width = 180, height = 60) {
+  const root: SvgNode = { tag: 'g', attributes: {}, children: drawn('heatmap', input, width, height).nodes };
+  const values = (input.result.series ?? []).flatMap(({ points }) => points.map(({ value }) => value));
+  const fills = nodesOf(root, 'rect').map(({ attributes }) => attributes.fill as string);
+  const swatches = fills.slice(0, -values.length);
+  const rows = input.result.points.length;
+  const cells = fills.slice(-values.length).map((fill, i) => {
+    const columns = values.length / rows;
+    return { fill, value: values[(i % columns) * rows + Math.floor(i / columns)] as number };
+  });
+  return { swatches, cells, texts: textsOf(root) };
+}
+const numberOf = (text: string) => Number(text.replace(/\s/g, '').replace(',', '.').replace('−', '-'));
+test.each([
+  ['far apart', MATRIX],
+  ['close', crossed([101200, 101350, 101900, 102400], [102800, 103000, 103143, 101500])],
+  ['negative', crossed([-52, -31, -20, 0], [14, 9, 88, -7])],
+  ['with a very large one', crossed([1, 2, 3, 4, 5], [6, 7, 8, 9, 1000000])],
+  ['two values', crossed([1, 9], [9, 9])],
+  ['nearly all equal', crossed([5, 5, 5], [5, 5, 6])],
+])('whole values %s: the key says the true class of each cell', (_, input) => {
+  const { swatches, cells, texts } = keyOf(input);
+  const classes = texts.slice(0, swatches.length).map((text) => {
+    const [low, high = low] = text.split(' à ').map(numberOf);
+    return [low, high] as [number, number];
+  });
+  for (const { value, fill } of cells) {
+    const [low, high] = classes[swatches.indexOf(fill)] ?? [1, 0];
+    expect(value).toBeGreaterThanOrEqual(low);
+    expect(value).toBeLessThanOrEqual(high);
+  }
+  // Classes follow each other without sharing a value.
+  for (const [i, [low]] of classes.entries()) if (i > 0) expect(low).toBe((classes[i - 1]?.[1] ?? 0) + 1);
+  const values = cells.map(({ value }) => value);
+  expect([classes[0]?.[0], classes.at(-1)?.[1]]).toEqual([Math.min(...values), Math.max(...values)]);
+});
+test('close values keep several classes', () => {
+  const near = crossed([101200, 101350, 101900, 102400], [102800, 103000, 103143, 101500]);
+  expect(keyOf(near).swatches.length).toBeGreaterThan(3);
+});
+test('a value equal to a limit is in the class above, and the key says so', () => {
+  // 0.1 × 3 is not 0.3.
+  const tenths = crossed([0.1, 0.1, 0.2, 0.3, 0.3], [0.4, 0.5, 0.6, 0.7, 0.8]);
+  const input = { ...tenths, result: { ...tenths.result, decimals: 1 } };
+  const { swatches, cells, texts } = keyOf(input);
+  expect(texts[0]).toBe('Borne basse incluse');
+  const limits = texts.slice(1, 1 + swatches.length).map(numberOf);
+  expect(limits).toContain(0.3);
+  for (const { value, fill } of cells) {
+    const rank = swatches.indexOf(fill);
+    expect(value).toBeGreaterThanOrEqual(limits[rank] ?? 9);
+    expect(value).toBeLessThan(limits[rank + 1] ?? 9);
+  }
+});
+test('no limit is written twice in the key', () => {
+  const one = crossed([0.1, 0.9, 0.9], [0.9, 0.9, 0.9], [0.9, 0.9, 0.9]);
+  const { texts, swatches } = keyOf({ ...one, result: { ...one.result, decimals: 1 } });
+  expect(swatches).toHaveLength(2);
+  expect(texts.slice(1, 4)).toEqual(['0,1', '0,9', 'Issue 1']);
+});
+test('a key too wide for its classes gives their limits', () => {
+  const near = crossed([101200, 101350, 101900, 102400], [102800, 103000, 103143, 101500]);
+  const texts = textsOf(draw('heatmap', near, 60, 40));
+  expect(texts).toContain('Borne basse incluse');
+  expect(texts.join(' ')).not.toContain(INSTEAD);
+});
+test('the title of a narrow column is split between two syllables, not cut', () => {
+  const input = split(zones(3, 2, 1), {
+    Réparé: [1, 2, 3],
+    'Pièce commandée': [4, 5, 6],
+    Irréparable: [7, 8, 9],
+    'Sans suite': [1, 2, 3],
+  });
+  const texts = textsOf(draw('heatmap', input, 60, 40));
+  expect(texts.join(' ')).not.toContain('…');
+  expect(texts.join(' ').replaceAll('- ', '')).toContain('Irréparable');
 });
 test('two cells that read the same have the same class', () => {
   const near = crossed([39.6, 40.4, 12, 80], [40, 39.5, 20, 60]);
