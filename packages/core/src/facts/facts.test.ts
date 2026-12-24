@@ -177,7 +177,13 @@ test('the periods do not give a masked comparison', () => {
 });
 test('a total does not give a masked period', () => {
   const period = { from: '2023-01-01', to: '2023-12-31' };
-  const compared = { points: [], period, total: 50, previousTotal: 40, compare: 'previous-year' } as const;
+  const compared: Partial<DataResult> = {
+    points: [],
+    period,
+    total: 50,
+    previousTotal: 40,
+    compare: 'previous-year',
+  };
   // 3 repairs in 2021, 40 in 2022: 153 - 60 - 50, and "+25 %", would give the 3.
   expect(kindsIn(inputOf({ ...compared, trend: years([null, null, 50, 60], 153) }))).toEqual([]);
   const hidden = years([9, 40, 50, 60], null, { totalMasked: true });
