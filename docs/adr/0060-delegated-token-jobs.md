@@ -1,6 +1,6 @@
 # ADR-60 · Travaux longs sur le serveur avec jeton délégué
 
-- **Statut** : acceptée, amende [ADR-02](0002-browser-side-data-access.md).
+- **Statut** : acceptée, amende [ADR-02](0002-browser-side-data-access.md) ; amendée par [ADR-68](0068-line-breaks-without-browser.md) (coupures de ligne).
 - **Contexte** : les travaux volumineux ne doivent pas immobiliser le navigateur de leur auteur.
 - **Décision** :
   - L'auteur lance le travail, puis peut fermer son navigateur. Celui-ci transmet un plan de travail sans jeton (définition, entités, modèles d'impression) et délègue séparément le jeton au module de génération du service.
