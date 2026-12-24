@@ -41,7 +41,7 @@ function ChoiceDialog({
   const [isCopying, setIsCopying] = useState(false);
   const [failure, setFailure] = useState({ text: '', count: 0 });
   const unlessBusy = (action: () => void) => () => {
-    if (busy) action();
+    if (!busy.current) action();
   };
   const copy = async () => {
     busy.current = true;
@@ -113,7 +113,7 @@ export function SaveStatus({
   const [closed, setClosed] = useState(0);
   const [said, setSaid] = useState('');
   useEffect(() => {
-    if (view) setSaid((before) => announcementOf(before, view) && stateText(view, new Date()));
+    if (view) setSaid((before) => announcementOf(before, view));
   }, [view]);
 
   /** The button pressed is often gone afterwards: the keyboard goes on from the state, which is then read. */
@@ -122,7 +122,7 @@ export function SaveStatus({
     // After the dialog has given the focus back.
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        if (document.activeElement === document.body) line.current?.click();
+        if (document.activeElement === document.body) line.current?.focus();
       }),
     );
   };

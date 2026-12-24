@@ -43,5 +43,5 @@ export const forgetEdited = (): void =>
 export async function signInAgain(auth: Pick<Auth, 'signIn'>, returnTo: string): Promise<void> {
   await flushAll();
   const isEdited = [...savings].some((saving) => !saving.getView().state.readOnly);
-  await auth.signIn(isEdited ? returnTo : returnTo);
+  await auth.signIn(isEdited ? returnTo + EDITED : returnTo);
 }
