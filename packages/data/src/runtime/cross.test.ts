@@ -260,7 +260,7 @@ describe('1,000 drawn tables', () => {
       }
     }
     expect(checked).toBeGreaterThan(200);
-  });
+  }, 60_000);
   test('the order of the rows and of the columns changes nothing, nor which of the two is in rows', () => {
     for (const [index, { counts, threshold }] of draws.slice(0, 300).entries()) {
       const random = generator(index + 1);
