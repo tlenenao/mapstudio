@@ -12,7 +12,14 @@ const allowed = new Set([
   'OFL-1.1',
   'Unicode-3.0',
   'Unlicense',
+  'Zlib',
 ]);
+// Every part of "(A AND B)" must be allowed. Any other expression is refused.
+const isAllowed = (license) =>
+  license
+    .replace(/^\((.*)\)$/, '$1')
+    .split(' AND ')
+    .every((part) => allowed.has(part));
 // What is distributed without being an npm dependency: { name, version, license }. The fonts are dependencies.
 const embedded = [
   // windowsZones, in packages/data/src/planner/windows-zones.json, with its notice beside it.
@@ -32,7 +39,7 @@ if (dependencies.length === 0) throw new Error('pnpm lists no dependency: is eve
 
 const inventory = [...dependencies, ...embedded].sort((a, b) => (a.name < b.name ? -1 : 1));
 for (const { name, version, license } of inventory) console.log(`${name} ${version} ${license}`);
-const refused = inventory.filter(({ license }) => !allowed.has(license));
+const refused = inventory.filter(({ license }) => !isAllowed(license));
 for (const { name, version, license } of refused) {
   console.error(`Licence not allowed: ${name} ${version} (${license})`);
 }
