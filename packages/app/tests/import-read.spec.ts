@@ -1,0 +1,257 @@
+import { readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import type { Sheet } from '../src/import/cells.ts';
+import { type Parts, workbook, zip } from './files/zip.ts';
+import { expect, test } from './fixtures.ts';
+import type { Kit } from './pages/import.ts';
+
+declare const kit: Kit;
+const FILES = join(import.meta.dirname, 'files');
+
+const give = (page: Page, content: string | Buffer, name = 'essai.xlsx') =>
+  page.getByLabel('Fichier').setInputFiles({ name, mimeType: '', buffer: Buffer.from(content) });
+// The result, or the code of the error.
+const read = async (page: Page, content: string | Buffer, name?: string) => {
+  await give(page, content, name);
+  return page.evaluate(async () => {
+    const file = document.querySelector('input')?.files?.[0] as File;
+    try {
+      return await kit.readFile(file, new AbortController().signal);
+    } catch (error) {
+      return (error as { code?: unknown }).code ?? `${error}`;
+    }
+  });
+};
+const sheetsOf = async (page: Page, parts: Parts) => {
+  const found = await read(page, zip(workbook(parts)));
+  if (typeof found !== 'object' || found === null || !('sheets' in found)) throw new Error(`${found}`);
+  return found.sheets as Sheet[];
+};
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/tests/pages/import.html');
+  await page.waitForFunction(() => 'kit' in window);
+});
+
+test('two ways of writing a workbook give the same values', async ({ page }) => {
+  const expected = {
+    sheets: [
+      {
+        name: 'Ateliers',
+        rows: [
+          ['Atelier', 'Réparations', 'Ouverture', 'Ouvert'],
+          ['Été', 1234.5, '2024-01-01', 'VRAI'],
+          ['Vélo & roue', 2469, null, null],
+        ],
+        cut: null,
+        ambiguous: [],
+        unreadable: 1,
+      },
+    ],
+    leftOut: 0,
+    guessedEncoding: false,
+  };
+  for (const name of ['shared-strings', 'inline-strings'])
+    expect(await read(page, readFileSync(join(FILES, `${name}.xlsx`))), name).toEqual(expected);
+});
+test('reads a CSV file, named after it', async ({ page }) => {
+  expect(await read(page, readFileSync(join(FILES, 'windows-1252.csv')), 'relevé.2024.csv')).toMatchObject({
+    sheets: [
+      {
+        name: 'relevé.2024',
+        rows: [
+          ['Atelier', 'Réparations', 'Part'],
+          ['Été', 1234.5, 12],
+          ['Vélo; roue', 12, 8.5],
+        ],
+      },
+    ],
+    guessedEncoding: true,
+  });
+});
+
+test('missing cells, markup, formulas and values out of range', async ({ page }) => {
+  const [sheet] = await sheetsOf(page, {
+    sheets: {
+      a:
+        '<row r="2"><c r="A2" t="inlineStr"><is><t>&lt;script&gt;alert(1)&lt;/script&gt;</t></is></c><c r="C2"><v>3</v></c></row>' +
+        '<row r="9"><c r="A9" t="str"><f>1+1</f><v>=1+1</v></c><c r="B9"><f>1+1</f></c><c r="C9"><v>1e300</v></c></row>' +
+        '<row r="10"><c r="A10" t="d"><v>2024-02-03T10:00:00Z</v></c><c r="B10" t="b"><v>0</v></c><c r="C10" t="s"><v>99</v></c></row>' +
+        '<row r="11"><c r="A11" t="inlineStr"><is><r><t>a</t></r><rPh><t>non</t></rPh><r><t>b_x000D_\n_x005F_</t></r></is></c></row>',
+    },
+    strings: '<si><t>seul</t></si>',
+  });
+  expect(sheet).toMatchObject({
+    rows: [
+      ['<script>alert(1)</script>', null, 3],
+      ['=1+1', null, null],
+      ['2024-02-03', 'FAUX', null],
+      ['ab\r\n_', null, null],
+    ],
+    unreadable: 3,
+  });
+});
+test('dates from 1904, and the day that never was', async ({ page }) => {
+  const styles = '<cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs>';
+  const days = (...serials: number[]) => ({
+    a: serials.map((serial) => `<row><c s="1"><v>${serial}</v></c><c><v>1</v></c></row>`).join(''),
+  });
+  const [from1904] = await sheetsOf(page, { sheets: days(0, 43830), styles, date1904: true });
+  expect(from1904?.rows.map(([date]) => date)).toEqual(['1904-01-01', '2024-01-01']);
+  const [from1900] = await sheetsOf(page, { sheets: days(59, 60, 61), styles });
+  expect(from1900?.rows.map(([date]) => date)).toEqual(['1900-02-28', null, '1900-03-01']);
+  expect(from1900?.unreadable).toBe(1);
+});
+test('501 rows, 21 columns and 21 sheets', async ({ page }) => {
+  const row = `<row>${'<c><v>1</v></c>'.repeat(21)}</row>`;
+  const names = Array.from({ length: 21 }, (_, i) => [`f${i}`, i ? row : row.repeat(501)]);
+  const found = (await read(page, zip(workbook({ sheets: Object.fromEntries(names) })))) as {
+    sheets: Sheet[];
+    leftOut: number;
+  };
+  expect([found.sheets.length, found.leftOut]).toEqual([20, 1]);
+  const [first] = found.sheets;
+  expect([first?.rows.length, first?.rows[0]?.length, first?.cut]).toEqual([
+    500,
+    20,
+    { rows: 1, columns: 1 },
+  ]);
+});
+
+const small = () => workbook({ sheets: { a: '<row><c><v>1</v></c></row>' } });
+const altered = (name: string, change: (data: string) => string) =>
+  zip(small().map((entry) => (entry.name === name ? { ...entry, data: change(`${entry.data}`) } : entry)));
+const compound = (stream: string) =>
+  Buffer.concat([Buffer.from('d0cf11e0a1b11ae1', 'hex'), Buffer.alloc(600), Buffer.from(stream, 'utf16le')]);
+test('tells why a file is refused', async ({ page }) => {
+  const sheet = 'xl/worksheets/sheet1.xml';
+  const cases: [string, string, Buffer | string][] = [
+    ['empty file', 'empty', ''],
+    ['empty sheet', 'empty', zip(workbook({ sheets: { a: '' } }))],
+    ['cut workbook', 'damaged', zip(small()).subarray(0, 900)],
+    ['image', 'not-a-table', Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')],
+    ['another kind of archive', 'not-a-table', zip([{ name: 'texte.txt', data: 'a' }])],
+    ['text document', 'not-a-table', altered('xl/workbook.xml', () => '<document><body/></document>')],
+    ['old workbook', 'old-excel', compound('Workbook')],
+    ['protected workbook', 'encrypted', compound('EncryptedPackage')],
+    ['old text document', 'not-a-table', compound('WordDocument')],
+    [
+      'document type',
+      'damaged',
+      altered(sheet, (data) => data.replace('<worksheet', '<!DOCTYPE a><worksheet')),
+    ],
+    ['broken XML', 'damaged', altered(sheet, (data) => data.replace('</v>', '</w>'))],
+    ['unknown entity', 'damaged', altered(sheet, (data) => data.replace('<v>1', '<v>&x;'))],
+    [
+      'sheet that is not there',
+      'damaged',
+      altered('xl/_rels/workbook.xml.rels', (data) => data.replace('sheet1', 'sheet2')),
+    ],
+    ['5 MB and one byte', 'too-large', Buffer.alloc(5_000_001, 'a')],
+  ];
+  for (const [name, code, content] of cases) expect(await read(page, content), name).toBe(code);
+});
+test('a huge text repeated in every cell is refused, deep elements too', async ({ page }) => {
+  const cells = '<row>'.concat('<c t="s"><v>0</v></c>'.repeat(20), '</row>').repeat(500);
+  const strings = `<si><t>${'x'.repeat(32_767)}</t></si>`;
+  expect(await read(page, zip(workbook({ sheets: { a: cells }, strings })))).toBe('too-large');
+  const deep = `<row><c t="inlineStr"><is>${'<r>'.repeat(20_000)}${'</r>'.repeat(20_000)}</is></c></row>`;
+  expect(['damaged', 'empty']).toContain(await read(page, zip(workbook({ sheets: { a: deep } }))));
+});
+
+test.describe('with the real clock', () => {
+  test.use({ fixedClock: false });
+  test('500 × 20 cells never hold the page for more than 50 ms', async ({ page }) => {
+    const text = (i: number) => `<c t="s"><v>${i}</v></c>`;
+    const cells = Array.from({ length: 500 }, (_, row) =>
+      '<row>'.concat(
+        ...Array.from({ length: 20 }, (_, i) => (i % 2 ? text(row * 20 + i) : `<c><v>${row}.5</v></c>`)),
+        '</row>',
+      ),
+    );
+    const strings = Array.from({ length: 10_000 }, (_, i) => `<si><t>Réparation ${i}</t></si>`).join('');
+    await give(page, zip(workbook({ sheets: { a: cells.join('') }, strings })));
+    // A task made long by the reading is long each time, one made long by a busy machine is not: the best of five.
+    const longest = await page.evaluate(async () => {
+      const file = document.querySelector('input')?.files?.[0] as File;
+      const best: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const tasks: number[] = [];
+        const observer = new PerformanceObserver((list) => {
+          for (const { duration } of list.getEntries()) tasks.push(duration);
+        });
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        observer.observe({ type: 'longtask' });
+        const { sheets } = await kit.readFile(file, new AbortController().signal);
+        if (sheets[0]?.rows.length !== 500 || sheets[0].rows[499]?.[19] !== 'Réparation 9999')
+          throw new Error('wrong');
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        observer.disconnect();
+        best.push(Math.max(0, ...tasks));
+      }
+      return best;
+    });
+    console.log(`longest tasks above 50 ms: ${longest.join(', ')}`);
+    expect(Math.min(...longest)).toBe(0);
+  });
+});
+
+test('a cancellation rejects and stops the Worker', async ({ page }) => {
+  await give(page, zip(small()));
+  const early = await page.evaluate(() =>
+    kit
+      .readFile(document.querySelector('input')?.files?.[0] as File, AbortSignal.abort())
+      .catch((error) => error.name),
+  );
+  expect(early).toBe('AbortError');
+  expect(page.workers()).toHaveLength(0);
+  const late = await page.evaluate(async () => {
+    const calls: string[] = [];
+    // Never gets the question, so never answers: only the cancellation can end the reading.
+    window.Worker = class extends Worker {
+      override postMessage() {
+        calls.push('asked');
+      }
+      override terminate() {
+        calls.push('stopped');
+        super.terminate();
+      }
+    };
+    const stop = new AbortController();
+    const file = document.querySelector('input')?.files?.[0] as File;
+    const reading = kit.readFile(file, stop.signal).catch((error) => error.name);
+    setTimeout(() => stop.abort());
+    return [await reading, ...calls];
+  });
+  expect(late).toEqual(['AbortError', 'asked', 'stopped']);
+  await expect.poll(() => page.workers().length).toBe(0);
+});
+test('a finished reading leaves no Worker', async ({ page }) => {
+  await read(page, zip(small()));
+  await expect.poll(() => page.workers().length).toBe(0);
+});
+
+test('weighs less than 12 KB, Worker included', () => {
+  const dist = join(import.meta.dirname, '../dist-test');
+  const manifest = JSON.parse(readFileSync(join(dist, '.vite/manifest.json'), 'utf8'));
+  const files = new Set<string>();
+  const add = ({
+    file,
+    imports = [],
+    assets = [],
+  }: {
+    file: string;
+    imports?: string[];
+    assets?: string[];
+  }) => {
+    files.add(file);
+    for (const name of imports) add(manifest[name]);
+    for (const asset of assets) files.add(asset);
+  };
+  add(manifest['tests/pages/import.html']);
+  expect([...files].some((file) => file.includes('worker'))).toBe(true);
+  const sizes = [...files].map((file) => ({ file, size: statSync(join(dist, `${file}.br`)).size }));
+  console.log(`weight of the import, in Brotli: ${JSON.stringify(sizes)}`);
+  expect(sizes.reduce((sum, { size }) => sum + size, 0)).toBeLessThan(12_000);
+});
