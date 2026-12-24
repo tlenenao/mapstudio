@@ -2,6 +2,7 @@
 // Map files come from outside. They are read in a thread of their own, with limits on its time and memory.
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { deflateSync, inflateSync } from 'node:zlib';
+import { convert, type Rect } from '@mapstudio/core';
 import {
   PDFArray,
   type PDFContext,
@@ -15,12 +16,13 @@ import {
   PDFRawStream,
   PDFRef,
 } from 'pdf-lib';
+import { failure } from './failure.ts';
 
 export type MapFrame = {
   // Of the block: names the map in the errors.
   id: string;
   // Millimetres from the top left corner of the trimmed page, and degrees clockwise: those of the block.
-  rect: { x: number; y: number; width: number; height: number };
+  rect: Rect;
   rotation: number;
   // Painted here too: under a map laid over another one, the frame of the page is hidden.
   background: string;
@@ -36,8 +38,7 @@ export type OverlayInput = {
   offset: number;
 };
 
-// CSS definition, as `convert` in core.
-const MM = 72 / 25.4;
+const MM = convert(1, 'mm', 'pt');
 // Millimetres. Beyond, the map was not asked at the size of its frame.
 const SIZE_TOLERANCE = 0.5;
 // Hides the noise of the computations, and joins two prints of the same page.
@@ -54,9 +55,6 @@ const nameSet = (...names: string[]) => new Set<unknown>(names.map(name));
 
 // Written for whoever reads the message. Any other error means that the file is damaged.
 class MapError extends Error {}
-// Fastify answers with `statusCode`.
-const failure = (statusCode: number, message: string, cause?: unknown) =>
-  Object.assign(new Error(message, { cause }), { statusCode });
 
 // The names and the operators of a drawing: do they paint, do they stay inside, is all they use there?
 // Everything else is left to whoever draws the result.
@@ -462,7 +460,7 @@ async function named<T>(
     // An encrypted file may fail before its trailer is read.
     const encrypted = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length).includes('/Encrypt');
     const reason = error instanceof MapError ? error.message : encrypted ? 'encrypted' : 'damaged';
-    throw failure(statusCode, `${label}: ${reason}`, error);
+    throw Object.assign(failure(statusCode, `${label}: ${reason}`), { cause: error });
   }
 }
 
@@ -529,26 +527,25 @@ export async function compose({ below, above, maps, offset }: OverlayInput): Pro
   return pdf.save();
 }
 
-// Refuses a map that cannot be shown as it is, and names its block: "Map 4f: damaged".
-export async function overlay(input: OverlayInput, timeout = 10_000): Promise<Uint8Array> {
+// Refuses a map that cannot be shown as it is, and names its block: "Map 4f: damaged". `signal` is the only limit on
+// its time: rejects with its reason, once the thread has ended.
+export async function overlay(input: OverlayInput, signal: AbortSignal): Promise<Uint8Array> {
+  signal.throwIfAborted();
   const { promise, resolve, reject } = Promise.withResolvers<Uint8Array>();
   const worker = new Worker(new URL(import.meta.url), {
     workerData: { overlay: input },
     resourceLimits: { maxOldGenerationSizeMb: MAX_HEAP_MB },
   });
-  const timer = setTimeout(() => reject(failure(504, 'The overlay of the maps takes too long')), timeout);
+  const stopped = () => reject(signal.reason);
+  signal.addEventListener('abort', stopped);
   worker.once('message', resolve);
   worker.once('error', (error: NodeJS.ErrnoException) =>
-    reject(
-      error.code === 'ERR_WORKER_OUT_OF_MEMORY'
-        ? failure(422, 'The maps need too much memory', error)
-        : error,
-    ),
+    reject(error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? failure(422, 'The maps need too much memory') : error),
   );
   try {
     return await promise;
   } finally {
-    clearTimeout(timer);
+    signal.removeEventListener('abort', stopped);
     await worker.terminate();
   }
 }

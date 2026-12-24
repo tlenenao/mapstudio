@@ -12,6 +12,7 @@ import {
 } from 'pdf-lib';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { expect, test } from 'vitest';
+import { failure } from './failure.ts';
 import { compose, type MapFrame, overlay } from './overlay.ts';
 import { CROSSES, HIDDEN, INSET, LABEL, mapPdf, SHOWN } from './testing/map-pdf.ts';
 
@@ -162,6 +163,7 @@ function gap({ strokes }: Pick<Read, 'strokes'>, places: Record<string, Point>[]
   return Math.max(...gaps);
 }
 const LIMIT = 0.1;
+const NEVER = new AbortController().signal;
 const NOTHING = { above: null, offset: 0 };
 
 test('puts two maps in their frames on an A4 page', async () => {
@@ -726,7 +728,7 @@ test('refuses objects packed to exhaust the memory', async () => {
     ]);
   };
   for (const type of ['/Type /ObjStm /N 1 /First 4', '/Type /XRef /Size 1 /W [1 2 1]'])
-    await expect(overlay(await inputOf(file(BOMB, type)))).rejects.toThrow(/^Map main: .*too large/);
+    await expect(overlay(await inputOf(file(BOMB, type)), NEVER)).rejects.toThrow(/^Map main: .*too large/);
   const arrays = Buffer.concat([Buffer.from('5 0 ['), Buffer.alloc(10_000_000, '[]'), Buffer.from(']')]);
   await expect(
     overlay(await inputOf(file(deflateSync(arrays), '/Type /ObjStm /N 1 /First 4'))),
@@ -735,28 +737,33 @@ test('refuses objects packed to exhaust the memory', async () => {
     statusCode: 422,
   });
 });
-test('gives up after its time', async () => {
+test('stops its thread at the signal', async () => {
   // Each digit starts a number that is read to the end again.
-  const endless = Buffer.concat([await mapPdf(ONE), Buffer.alloc(5_000_000, '1')]);
+  const endless = Buffer.concat([await mapPdf(ONE), Buffer.alloc(5_000_000, '1'), Buffer.from('\n%%EOF')]);
   const started = new Promise<Worker>((resolve) => process.once('worker', resolve));
+  const stop = new AbortController();
+  const late = failure(504, 'too long');
+  setTimeout(() => stop.abort(late), 1000);
   const start = performance.now();
-  await expect(
-    overlay(await inputOf(Buffer.concat([endless, Buffer.from('\n%%EOF')])), 1000),
-  ).rejects.toMatchObject({ message: expect.stringContaining('too long'), statusCode: 504 });
+  await expect(overlay(await inputOf(endless), stop.signal)).rejects.toBe(late);
   expect(performance.now() - start).toBeLessThan(5000);
-  // Its thread is gone.
   expect((await started).threadId).toBe(-1);
+  // Already stopped, it starts nothing.
+  await expect(overlay(await inputOf(endless), stop.signal)).rejects.toBe(late);
 });
 test('refuses a file of a size that no map has', async () => {
   await expect(withMap(new Uint8Array(33 * 1024 * 1024))).rejects.toThrow(/^Map main: .*too large/);
 });
 test('says which map is refused, from its own thread too', async () => {
   const input = await inputOf(new Uint8Array(9));
-  await expect(overlay(input)).rejects.toMatchObject({ message: 'Map main: damaged', statusCode: 422 });
+  await expect(overlay(input, NEVER)).rejects.toMatchObject({
+    message: 'Map main: damaged',
+    statusCode: 422,
+  });
 });
 test('gives the same result from its own thread, which leaves the input as it was', async () => {
   const input = { ...(await inputOf(await mapPdf(ONE))), above: await sheet(ABOVE) };
   const before = structuredClone(input);
-  expect(Buffer.from(await overlay(input)).equals(await compose(input))).toBe(true);
+  expect(Buffer.from(await overlay(input, NEVER)).equals(await compose(input))).toBe(true);
   expect(input).toEqual(before);
 });
