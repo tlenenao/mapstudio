@@ -23,23 +23,20 @@ function loadTerms() {
   return raw.split('\n').map((t) => t.trim()).filter(Boolean);
 }
 
-function main() {
-  const terms = loadTerms();
-  if (terms.length === 0) {
-    console.error('Forbidden terms list missing: set FORBIDDEN_TERMS or FORBIDDEN_TERMS_FILE.');
-    return 2;
-  }
-  // Git's own messages may contain a path, hence a term: never show them.
-  const git = (...args) =>
-    execFileSync('git', args, { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
-  const list = (...args) => git(...args, '-z').toString().split('\0').filter(Boolean);
+// Git's own messages may contain a path, hence a term: never show them.
+const git = (...args) =>
+  execFileSync('git', args, { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
+const list = (...args) => git(...args, '-z').toString().split('\0').filter(Boolean);
+
+// Checks tracked files, or only the staged ones, as they are in the index.
+function checkFiles(terms, staged) {
   process.chdir(git('rev-parse', '--show-toplevel').toString().replace(/\n$/, ''));
   let entries = list('ls-files', '-s').map((entry) => {
     const tab = entry.indexOf('\t');
     const [mode, sha] = entry.slice(0, tab).split(' ');
     return { mode, sha, file: entry.slice(tab + 1) };
   });
-  if (process.argv.includes('--staged')) {
+  if (staged) {
     const changed = new Set(list('diff', '--cached', '--name-only', '--no-renames', '--diff-filter=d'));
     entries = entries.filter(({ file }) => changed.has(file));
   }
@@ -50,17 +47,69 @@ function main() {
     failed ||= badName;
     if (mode === '160000') continue; // submodule: no content in this repository
     try {
-      for (const n of scan(git('cat-file', 'blob', sha), terms)) {
-        console.error(`Forbidden term: ${badName ? `file #${i + 1}` : file}:${n}`);
-        failed = true;
-      }
+      const label = badName ? `file #${i + 1}` : file;
+      failed = report(label, git('cat-file', 'blob', sha), terms) || failed;
     } catch {
       console.error(`Cannot read file #${i + 1}`);
       failed = true;
     }
   }
-  return failed ? 1 : 0;
+  return failed;
+}
+
+function report(label, buffer, terms) {
+  const lines = scan(buffer, terms);
+  for (const n of lines) console.error(`Forbidden term: ${label}:${n}`);
+  return lines.length > 0;
+}
+
+// Checks the messages and added lines of the commits of a GitHub event, and the pull request text.
+// The event is read from its file because Actions prints step variables in the public log.
+function checkCommits(terms) {
+  const path = process.env.GITHUB_EVENT_PATH;
+  const { pull_request: pr, before, after } = path ? JSON.parse(readFileSync(path, 'utf8')) : {};
+  const base = pr ? pr.base.sha : before;
+  const head = pr ? pr.head.sha : (after ?? 'HEAD');
+  let range = [head];
+  try {
+    git('cat-file', '-e', `${base}^{commit}`);
+    range = [head, `^${base}`];
+  } catch {} // new branch or rewritten history: scan everything
+  let failed = false;
+  for (const sha of git('rev-list', ...range, '--').toString().split('\n').filter(Boolean)) {
+    const label = sha.slice(0, 10);
+    failed = report(`${label} message`, git('show', '-s', '--format=%B', sha), terms) || failed;
+    failed = report(`${label} patch`, addedLines(sha), terms) || failed;
+  }
+  failed = report('pull request title', Buffer.from(pr?.title ?? ''), terms) || failed;
+  return report('pull request body', Buffer.from(pr?.body ?? ''), terms) || failed;
+}
+
+// Blanks other lines, so line numbers stay those of the patch. "+++" headers keep file names.
+function addedLines(sha) {
+  const patch = git(
+    ...['-c', 'core.quotePath=false', 'diff-tree', '--root', '-p', '-U0', '--text', '--no-renames'],
+    ...['--no-ext-diff', '--no-textconv', '--diff-merges=first-parent', '--no-commit-id', sha],
+  );
+  const lines = patch.toString('latin1').split('\n');
+  return Buffer.from(lines.map((l) => (l[0] === '+' ? l.slice(1) : '')).join('\n'), 'latin1');
+}
+
+function main([mode, file]) {
+  const terms = loadTerms();
+  if (terms.length === 0) {
+    console.error('Forbidden terms list missing: set FORBIDDEN_TERMS or FORBIDDEN_TERMS_FILE.');
+    return 2;
+  }
+  try {
+    if (mode === '--commits') return checkCommits(terms) ? 1 : 0;
+    if (mode === '--message') return report('message', readFileSync(file), terms) ? 1 : 0;
+    return checkFiles(terms, mode === '--staged') ? 1 : 0;
+  } catch {
+    console.error('Forbidden terms check failed to run.'); // details could contain a term
+    return 1;
+  }
 }
 
 // Undefined on older Node versions: run the check rather than skip it.
-if (import.meta.main !== false) process.exitCode = main();
+if (import.meta.main !== false) process.exitCode = main(process.argv.slice(2));

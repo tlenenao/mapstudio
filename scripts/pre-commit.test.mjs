@@ -87,3 +87,10 @@ test('setup rejects an archive with a wrong checksum', () => {
   assert.match(r.stderr, /checksum/i);
   assert.equal(existsSync(join(cwd, '.tools/gitleaks')), false);
 });
+test('Git runs the commit-msg hook', () => {
+  const cwd = repo();
+  const r = commit(cwd, 'subject\n\nabout secretville');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /message:3/);
+  assert.doesNotMatch(r.stdout + r.stderr, /secretville/);
+});

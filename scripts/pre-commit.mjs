@@ -16,8 +16,12 @@ function run(command, args) {
   return status === 0;
 }
 
-const results = [
-  run(process.execPath, [join(import.meta.dirname, 'check-forbidden.mjs'), '--staged']),
-  run(join(root, '.tools/gitleaks'), ['git', '--staged', '--redact', '--no-banner', '.']),
-];
+const check = (...args) => run(process.execPath, [join(import.meta.dirname, 'check-forbidden.mjs'), ...args]);
+const messageFile = process.argv[2]; // given by the commit-msg hook only
+const results = messageFile
+  ? [check('--message', messageFile)]
+  : [
+      check('--staged'),
+      run(join(root, '.tools/gitleaks'), ['git', '--staged', '--redact', '--no-banner', '.']),
+    ];
 process.exitCode = results.every(Boolean) ? 0 : 1;
