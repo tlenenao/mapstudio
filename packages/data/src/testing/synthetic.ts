@@ -1,9 +1,9 @@
 /**
  * Synthetic responses: bicycle repairs in imaginary zones. Everything here is invented.
  * Esri's terms of use give no right to redistribute the responses of its sample server, so it only
- * served to check the shape of these. It denies anonymous access to its feature services: this corpus
- * covers a map service only, whose answers differ from those of a feature service. The shape of the
- * print response comes from Esri's documentation.
+ * served to check the shape of these. It denies anonymous access to its feature services: only the
+ * answers of the map service are of an observed shape. Those of the feature service and of the print
+ * service follow Esri's documentation, and were not observed.
  */
 import { readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -171,27 +171,48 @@ function mapPdf(): Buffer {
   return Buffer.from(file, 'latin1');
 }
 
+/** The same answer from a feature service. */
+const fromFeatures = ({ fields, features, ...rest }: ReturnType<typeof page>) => {
+  const { displayFieldName: _, fieldAliases: __, ...others } = rest;
+  return { objectIdFieldName: 'OBJECTID', globalIdFieldName: '', fields, features, ...others };
+};
+const { sourceSpatialReference: _, parentLayer: __, subLayers: ___, ...shared } = layer;
+const featureLayer = {
+  ...shared,
+  objectIdField: 'OBJECTID',
+  globalIdField: '',
+  capabilities: 'Query',
+  editingInfo: { lastEditDate: Date.UTC(2025, 0, 2, 9, 30) },
+};
+
+const totals = table(
+  [
+    bigInteger('repairs'),
+    bigInteger('parts_sum'),
+    double('wait_avg'),
+    double('wait_lowest'),
+    double('wait_highest'),
+  ],
+  [
+    {
+      repairs: repairs.length,
+      parts_sum: parts(repairs),
+      wait_avg: sum(waits) / waits.length,
+      wait_lowest: at(0),
+      wait_highest: at(waits.length - 1),
+    },
+  ],
+);
+const zoneTotals = table([...zoneFields, bigInteger('repairs'), bigInteger('parts_sum')], byZone());
+
 const replies: Record<string, object> = {
   layer,
-  totals: table(
-    [
-      bigInteger('repairs'),
-      bigInteger('parts_sum'),
-      double('wait_avg'),
-      double('wait_lowest'),
-      double('wait_highest'),
-    ],
-    [
-      {
-        repairs: repairs.length,
-        parts_sum: parts(repairs),
-        wait_avg: sum(waits) / waits.length,
-        wait_lowest: at(0),
-        wait_highest: at(waits.length - 1),
-      },
-    ],
-  ),
-  'by-zone': table([...zoneFields, bigInteger('repairs'), bigInteger('parts_sum')], byZone()),
+  totals,
+  'by-zone': zoneTotals,
+  'feature-layer': featureLayer,
+  'feature-totals': fromFeatures(totals),
+  'feature-by-zone': fromFeatures(zoneTotals),
+  'feature-page-1': fromFeatures(page(1)),
   percentiles: table(
     [double('wait_p50'), double('wait_p90'), double('wait_p90_cont')],
     [

@@ -108,6 +108,45 @@
     }
   },
   {
+    "name": "feature-layer",
+    "path": "/server/rest/services/Synthetic/Repairs/FeatureServer/0",
+    "params": { "f": "json" }
+  },
+  {
+    "name": "feature-totals",
+    "path": "/server/rest/services/Synthetic/Repairs/FeatureServer/0/query",
+    "params": {
+      "f": "json",
+      "where": "1=1",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"repairs\"},{\"statisticType\":\"sum\",\"onStatisticField\":\"parts\",\"outStatisticFieldName\":\"parts_sum\"},{\"statisticType\":\"avg\",\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_avg\"},{\"statisticType\":\"min\",\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_lowest\"},{\"statisticType\":\"max\",\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_highest\"}]"
+    }
+  },
+  {
+    "name": "feature-by-zone",
+    "path": "/server/rest/services/Synthetic/Repairs/FeatureServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "where": "1=1",
+      "groupByFieldsForStatistics": "zone_code,zone_name",
+      "orderByFields": "repairs DESC,zone_code",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"repairs\"},{\"statisticType\":\"sum\",\"onStatisticField\":\"parts\",\"outStatisticFieldName\":\"parts_sum\"}]"
+    }
+  },
+  {
+    "name": "feature-page-1",
+    "path": "/server/rest/services/Synthetic/Repairs/FeatureServer/0/query",
+    "params": {
+      "f": "json",
+      "where": "1=1",
+      "outFields": "OBJECTID,zone_code,zone_name,outcome,parts,wait_min,repaired_on",
+      "orderByFields": "OBJECTID",
+      "resultOffset": "0",
+      "resultRecordCount": "100",
+      "returnGeometry": "false"
+    }
+  },
+  {
     "name": "error",
     "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
     "params": { "f": "json", "where": "missing_field = 1", "outFields": "*" }

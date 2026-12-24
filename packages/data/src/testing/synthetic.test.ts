@@ -144,6 +144,38 @@ test('the pages hold every row once, and only the last one ends the reading', as
   expect(all.reduce((total, row) => total + row.parts, 0)).toBe(291);
   expect(all.filter((row) => row.wait_min === null)).toHaveLength(20);
 });
+test('the feature service is asked the same questions as the map service', () => {
+  const spec = (name: string) => requests.find((request) => request.name === name);
+  for (const name of ['layer', 'totals', 'by-zone', 'page-1']) {
+    const { path, ...rest } = spec(name) as RequestSpec;
+    expect(spec(`feature-${name}`)).toEqual({
+      ...rest,
+      name: `feature-${name}`,
+      path: path.replace('MapServer', 'FeatureServer'),
+    });
+  }
+});
+test('the feature service gives the same figures as the map service', async () => {
+  expect(await rows('feature-totals')).toEqual(await rows('totals'));
+  expect((await rows('feature-totals'))[0]).toMatchObject({ repairs: 240, parts_sum: 291 });
+  expect(await rows('feature-by-zone')).toEqual(await rows('by-zone'));
+  expect(await rows('feature-page-1')).toEqual(await rows('page-1'));
+  const page = await json('feature-page-1');
+  expect(page.features).toHaveLength(100);
+  expect(page.exceededTransferLimit).toBe(true);
+});
+test('the answers of the feature service have their own shape', async () => {
+  for (const name of ['feature-totals', 'feature-by-zone', 'feature-page-1']) {
+    const answer = await json(name);
+    expect(answer).toMatchObject({ objectIdFieldName: 'OBJECTID', globalIdFieldName: '' });
+    expect(answer).not.toHaveProperty('displayFieldName');
+    expect(answer).not.toHaveProperty('fieldAliases');
+  }
+  expect(await json('feature-layer')).toMatchObject({
+    objectIdField: 'OBJECTID',
+    editingInfo: { lastEditDate: Date.UTC(2025, 0, 2, 9, 30) },
+  });
+});
 test('the other responses are present', async () => {
   expect((await json('layer')).maxRecordCount).toBe(100);
   const zones = (await rows('distinct')).map((row: { zone_code: string }) => row.zone_code);

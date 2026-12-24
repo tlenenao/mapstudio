@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "https://portal.example/server/rest/services/Synthetic/Repairs/FeatureServer/0/query",
+    "params": [
+      {
+        "name": "f",
+        "value": "json"
+      },
+      {
+        "name": "where",
+        "value": "1=1"
+      },
+      {
+        "name": "groupByFieldsForStatistics",
+        "value": "zone_code,zone_name"
+      },
+      {
+        "name": "orderByFields",
+        "value": "repairs DESC,zone_code"
+      },
+      {
+        "name": "outStatistics",
+        "value": "[{\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"repairs\",\"statisticType\":\"count\"},{\"onStatisticField\":\"parts\",\"outStatisticFieldName\":\"parts_sum\",\"statisticType\":\"sum\"}]"
+      }
+    ],
+    "body": ""
+  },
+  "status": 200,
+  "contentType": "application/json; charset=UTF-8",
+  "body": "{\"objectIdFieldName\":\"OBJECTID\",\"globalIdFieldName\":\"\",\"fields\":[{\"name\":\"zone_code\",\"type\":\"esriFieldTypeString\",\"alias\":\"zone_code\",\"length\":3},{\"name\":\"zone_name\",\"type\":\"esriFieldTypeString\",\"alias\":\"zone_name\",\"length\":50},{\"name\":\"repairs\",\"type\":\"esriFieldTypeBigInteger\",\"alias\":\"repairs\"},{\"name\":\"parts_sum\",\"type\":\"esriFieldTypeBigInteger\",\"alias\":\"parts_sum\"}],\"features\":[{\"attributes\":{\"zone_code\":\"Z04\",\"zone_name\":\"Indigo\",\"repairs\":51,\"parts_sum\":48}},{\"attributes\":{\"zone_code\":\"Z02\",\"zone_name\":\"Cobalt\",\"repairs\":45,\"parts_sum\":61}},{\"attributes\":{\"zone_code\":\"Z05\",\"zone_name\":\"Ochre\",\"repairs\":37,\"parts_sum\":31}},{\"attributes\":{\"zone_code\":\"Z06\",\"zone_name\":\"Slate\",\"repairs\":37,\"parts_sum\":59}},{\"attributes\":{\"zone_code\":\"Z03\",\"zone_name\":\"Émeraude\",\"repairs\":35,\"parts_sum\":37}},{\"attributes\":{\"zone_code\":\"Z01\",\"zone_name\":\"Amber\",\"repairs\":29,\"parts_sum\":41}},{\"attributes\":{\"zone_code\":null,\"zone_name\":null,\"repairs\":6,\"parts_sum\":14}}]}"
+}
