@@ -412,6 +412,54 @@ test('lines stay visible: what is neutral reaches 3:1 on the page', () => {
   }
 });
 
+test('an ordered scale on lines starts where it is seen on the page, and keeps its order', () => {
+  const range = { min: 0, max: 100 };
+  const palettes: StyleSpec['palette'][] = [
+    { kind: 'sequential', reversed: false },
+    { kind: 'sequential', reversed: true },
+    ...[-1, 50, 101].map((center) => ({ kind: 'diverging' as const, reversed: false, center })),
+  ];
+  for (const theme of THEMES)
+    for (const palette of palettes) {
+      const check = (colors: string[], neutral: string) => {
+        for (const color of colors)
+          expect(contrastRatio(color, theme.colors.background), color).toBeGreaterThanOrEqual(3);
+        expect(new Set([...colors, neutral]).size).toBe(colors.length + 1);
+        const levels = colors.map(luminance);
+        const lightest = levels.indexOf(Math.max(...levels));
+        const [left, right] = [levels.slice(0, lightest), levels.slice(lightest)];
+        expect(left).toEqual(left.toSorted((a, b) => a - b));
+        expect(right).toEqual(right.toSorted((a, b) => b - a));
+      };
+      for (let classes = 2; classes <= 7; classes += 1) {
+        const limits = Array.from({ length: classes - 1 }, (_, i) => ((i + 1) * 100) / classes);
+        const spec = { ...CLASSES, classes, palette };
+        const renderer = draw('classBreaks', spec, { kind: 'classes', limits, ...range }, LINES, theme);
+        check(fills(renderer), hexOf(renderer.defaultSymbol?.color ?? null));
+      }
+      for (const type of ['gradient', 'color-size'] as const) {
+        const statistics: Statistics =
+          type === 'gradient'
+            ? { kind: 'range', ...range }
+            : { kind: 'two-ranges', size: range, color: range };
+        const renderer = draw('classBreaks', { ...specOf(type), palette }, statistics, LINES, theme);
+        const stops = (variableOf(renderer, 'colorInfo').stops ?? []) as { color: number[] }[];
+        check(
+          stops.map(({ color }) => hexOf(color)),
+          hexOf(renderer.defaultSymbol?.color ?? null),
+        );
+      }
+    }
+  // Colours by hand stay as they are.
+  const spec: StyleSpec = {
+    ...CLASSES,
+    classes: 2,
+    palette: { kind: 'custom', colors: ['#eeeeee', '#000000'] },
+  };
+  const two: Statistics = { kind: 'classes', limits: [50], ...range };
+  expect(fills(draw('classBreaks', spec, two, LINES))).toEqual(['#eeeeee', '#000000']);
+});
+
 test('what a style asks for is only what it reads', () => {
   const normalise = { by: 'field', field: 'people' } as const;
   expect(needsOf({ ...CLASSES, normalise })).toEqual({
