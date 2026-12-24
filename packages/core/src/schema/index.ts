@@ -1,4 +1,5 @@
 export * from './apportion.ts';
+export * from './catalogue.ts';
 export * from './common.ts';
 export * from './computed.ts';
 export * from './data.ts';
