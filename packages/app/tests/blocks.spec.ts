@@ -117,6 +117,18 @@ test('a text is written on the page, saved, and read again', async ({ page, serv
   );
   await expect(text).toHaveCount(0);
 });
+test('the last letters typed are found again when the page is left at once', async ({ page }) => {
+  await open(page);
+  await button(page, 'Titre').click();
+  await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toBeFocused();
+  // The browser asks while a letter is written nowhere: this person stays, then leaves again. Never a silent loss.
+  page.on('dialog', (question) => question.dismiss());
+  await page.keyboard.type('Bilan de fin');
+  await expect(() => page.reload({ timeout: 2000 })).toPass({ timeout: 15_000 });
+  await expect(sheet(page).getByRole('heading', { level: 1 }).locator('[data-line]')).toHaveText(
+    'Bilan de fin',
+  );
+});
 test('without an indicator, only texts can be inserted', async ({ page, portal }) => {
   portal.indicators = [];
   await page.goto(`/e/${ID}`);

@@ -93,6 +93,8 @@ export function Canvas({
   const overlay = useRef<HTMLDivElement>(null);
   const marks = useRef<HTMLDivElement>(null);
   const gesture = useRef<Tracking | null>(null);
+  // How many times a text was opened: each time is a step to undo.
+  const session = useRef(0);
   // The blocks dropped since the page shown was asked for. They stay where they were dropped until a page that knows
   // the drop arrives, or they would jump back meanwhile.
   const dropped = useRef(new Map<string, { at: Rect; age: number }>());
@@ -247,6 +249,10 @@ export function Canvas({
           ages.current.of.set(state.history.definition, ++ages.current.last);
         if (state.readOnly || state.history !== before.history) gesture.current?.cancel();
         if (state.readOnly && before.editing !== null) announce(texts.editor.announce.readOnly);
+        if (state.editing === null || state.editing === before.editing) return;
+        session.current++;
+        // Until the text has it: on the button of an insertion, a space would insert again.
+        if (!scroller.current?.contains(document.activeElement)) scroller.current?.focus();
       }),
     [store, announce],
   );
@@ -269,8 +275,19 @@ export function Canvas({
     if (isWaiting) announce(texts.loading);
     loadTextEditor().then(
       (loaded) => {
+        if (!isCurrent) return;
         setTextEditor(() => loaded.default);
-        if (isCurrent && isWaiting) announce('');
+        if (!isWaiting) return;
+        const { history, edit } = store.getState();
+        const block = blockOf(history.definition, editing);
+        const isNew =
+          block?.type === 'text' &&
+          block.text.length === 0 &&
+          history.past.at(-1)?.label === texts.editor.actions.insert;
+        announce(isNew ? texts.editor.announce.inserted(nameOf(block)) : '');
+        // The person went on elsewhere: the text must not take the focus from there.
+        const here = document.activeElement;
+        if (here !== document.body && !scroller.current?.contains(here)) edit(null);
       },
       () => {
         if (!isCurrent || !isWaiting) return;
@@ -281,7 +298,7 @@ export function Canvas({
     return () => {
       isCurrent = false;
     };
-  }, [store, announce, mayEdit, isWaiting, TextEditor]);
+  }, [store, announce, mayEdit, isWaiting, editing, TextEditor]);
   // Without room on the page, there is no place to write.
   useEffect(() => {
     if (editing === null || composition.definition !== store.getState().history.definition) return;
@@ -307,7 +324,7 @@ export function Canvas({
           block.mode = 'locked';
           writeText(block.text, text);
         },
-        `block-${id}-text`,
+        `block-${id}-text-${session.current}`,
       );
     } catch {
       // Too large to be stored.

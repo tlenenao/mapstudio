@@ -98,18 +98,23 @@ export function SidePanel({
   const { change, select, edit: write } = store.getState();
   const insert = (type: Insertion) => {
     const id = crypto.randomUUID();
-    if (type === 'kpi' || type === 'chart') {
-      const [indicator] = indicators;
-      if (!indicator) return;
-      const block = dataBlock(type, id, indicator);
-      change(actions.insert, (draft) => insertData(draft, block, crypto.randomUUID()));
-      inserted.current = true;
-    } else change(actions.insert, (draft) => append(draft, emptyText(type, id)));
+    const [indicator] = indicators;
+    try {
+      change(actions.insert, (draft) => {
+        if (type !== 'kpi' && type !== 'chart') append(draft, emptyText(type, id));
+        else if (indicator) insertData(draft, dataBlock(type, id, indicator), crypto.randomUUID());
+      });
+    } catch {
+      // Over a limit of the definition.
+      announce(texts.textEditor.refused);
+      return;
+    }
     select([id]);
     const block = blockOf(store.getState().history.definition, id);
     if (!block) return;
     // The next step after a text is to write it.
     if (block.type === 'text') write(id);
+    else inserted.current = true;
     announce(says.inserted(nameOf(block)));
   };
   const block = selected === undefined ? undefined : blockOf(definition, selected);

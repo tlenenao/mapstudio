@@ -545,6 +545,8 @@ test.describe('the library', () => {
     service.fate = ({ name }) => (name === 'POST /' ? 'lost' : 'unreachable');
     await press(page, 'Nouvelle infographie');
     await expect(page.getByText(/existe peut-être déjà/)).toBeVisible();
+    // The list is read again after the message: not before that has failed.
+    await expect(button(page, 'Réessayer')).toBeVisible();
     service.fate = () => 'served';
     await press(page, 'Réessayer');
     await expect(page.getByRole('link', { name: 'Sans titre' })).toBeVisible();
