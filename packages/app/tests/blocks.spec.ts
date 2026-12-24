@@ -194,14 +194,6 @@ test.describe('the settings', () => {
     await expect(label).not.toHaveAttribute('aria-invalid', 'true');
     await expect(button(page, 'Rétablir le texte automatique')).toBeFocused();
   });
-  test('start from the last year of the configured time zone', async ({ page }) => {
-    // Already 2026 in Berlin, the zone of the service.
-    await page.clock.setFixedTime('2025-12-31T23:30:00Z');
-    await open(page);
-    await button(page, 'Chiffre clé').click();
-    await choose(page, 'Période', 'Une année');
-    await expect(field(page, 'Année')).toHaveValue('2025');
-  });
   test('tie an error to its field, and write nothing wrong', async ({ page }) => {
     await open(page);
     await insert(page, 'Chiffre clé');
@@ -290,6 +282,18 @@ test.describe('the settings', () => {
     await expect(field(page, 'Année')).toBeFocused();
     await page.keyboard.type('2024');
     await expect(drawing(page, FIGURE)).toBeVisible();
+  });
+});
+
+test.describe('the settings, from another time zone', () => {
+  test.use({ timezoneId: 'Etc/UTC' });
+  test('start from the last year of the configured time zone', async ({ page }) => {
+    // Already 2026 in the time zone of the service.
+    await page.clock.setFixedTime('2025-12-31T23:30:00Z');
+    await open(page);
+    await button(page, 'Chiffre clé').click();
+    await choose(page, 'Période', 'Une année');
+    await expect(field(page, 'Année')).toHaveValue('2025');
   });
 });
 
