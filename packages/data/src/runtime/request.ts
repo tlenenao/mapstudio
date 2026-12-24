@@ -12,6 +12,8 @@ export type Send = (
 
 const TIMEOUT_MS = 30_000;
 const PER_LAYER = 4;
+// 100,000 rows in one page, at 670 bytes each: a number and three texts of 150 characters, with their names.
+const MAX_BYTES = 64 * 2 ** 20;
 // The library acts on its own at other addresses, such as `portals/self`, and a layer never needs them.
 const LAYER = /^([^?#]+\/(?:Map|Feature)Server\/\d+)(?:\/query)?$/i;
 
@@ -66,11 +68,29 @@ const failureOf = (code: number) => {
 };
 /** From what the library throws. It quotes the server and holds the parameters: nothing of it is kept. */
 function readFailure(error: unknown): DataError {
+  if (error instanceof DataError) return error;
   if (!(error instanceof ArcGISRequestError)) return new DataError('unreachable');
   const status = Number(/^HTTP (\d+)/.exec(String(error.code))?.[1]);
   if (status >= 500 || status === 429) return new DataError('unreachable');
   const { code } = objectOf(objectOf(error.response).error);
   return failureOf(Number(code) || status);
+}
+/** Like `text()`, which has no limit: a very large answer would exhaust the memory of the page. */
+async function textOf({ body }: Response): Promise<string> {
+  const reader = body?.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  let size = 0;
+  for (;;) {
+    const { done, value } = (await reader?.read()) ?? { done: true };
+    if (done) return text + decoder.decode();
+    size += value.length;
+    if (size > MAX_BYTES) {
+      reader?.cancel().catch(() => {});
+      throw new DataError('unexpected');
+    }
+    text += decoder.decode(value, { stream: true });
+  }
 }
 function readAnswer(text: string): Json {
   let json: unknown;
@@ -99,7 +119,7 @@ async function post(url: string, params: Json, signal: AbortSignal): Promise<Jso
           // A redirection would send the token to a server that nobody chose.
           fetchOptions: { method: 'POST', signal: either, redirect: 'error', credentials: 'omit' },
         });
-        return await response.text();
+        return await textOf(response);
       } catch (error) {
         throw readFailure(error);
       }

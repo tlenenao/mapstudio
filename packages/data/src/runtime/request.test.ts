@@ -154,6 +154,50 @@ test.each<[string, () => Response | Promise<Response>, string]>([
   expect(calls).toHaveLength(1);
 });
 
+test('an answer that is too large is not read to its end', async () => {
+  const MIB = 2 ** 20;
+  let sent = 0;
+  const cancelled = vi.fn();
+  /** `size` MiB of spaces, then an object. */
+  const answerOf = (size: number) =>
+    new Response(
+      new ReadableStream({
+        pull: (controller) => {
+          if (sent < size) controller.enqueue(new Uint8Array(MIB).fill(32));
+          else {
+            controller.enqueue(new TextEncoder().encode('{}'));
+            controller.close();
+          }
+          sent++;
+        },
+        cancel: cancelled,
+      }),
+    );
+  serve(() => answerOf(63));
+  expect(await setup().send(LAYER, {}, never)).toEqual({});
+  expect(cancelled).not.toHaveBeenCalled();
+  sent = 0;
+  serve(() => answerOf(200));
+  expect(await codeOf(setup().send(LAYER, {}, never))).toBe('unexpected');
+  expect(cancelled).toHaveBeenCalledTimes(1);
+  expect(sent).toBeLessThan(70);
+});
+test('letters cut between two parts of an answer', async () => {
+  const bytes = new TextEncoder().encode('{"name":"Bézier €"}');
+  serve(
+    () =>
+      new Response(
+        new ReadableStream({
+          start: (controller) => {
+            for (const byte of bytes) controller.enqueue(new Uint8Array([byte]));
+            controller.close();
+          },
+        }),
+      ),
+  );
+  expect(await setup().send(LAYER, {}, never)).toEqual({ name: 'Bézier €' });
+});
+
 test('thirty seconds for a request, its body included', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const { send } = setup();

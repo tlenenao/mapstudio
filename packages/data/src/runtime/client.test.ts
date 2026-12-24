@@ -325,11 +325,6 @@ describe('rows and pages', () => {
   });
   test.each<[string, unknown, Json[]]>([
     ['an empty page that says there are more', 3, [rowsPage([1], true), rowsPage([], true)]],
-    ['a row given twice', 3, [rowsPage([1, 2], true), rowsPage([2])]],
-    ['the same page for ever', 300, [rowsPage([1, 2], true)]],
-    ['fewer rows than counted', 3, [rowsPage([1, 2])]],
-    ['more rows than counted', 1, [rowsPage([1, 2])]],
-    ['more pages than counted rows', 1, [rowsPage([1], true), rowsPage([2], true), rowsPage([3], true)]],
     ['a row without its number', 1, [{ features: [{ attributes: {} }] }]],
     ['a number that is not one', 1, [{ features: [{ attributes: { OBJECTID: null } }] }]],
     ['no list', 1, [{}]],
@@ -365,6 +360,145 @@ describe('rows and pages', () => {
     });
     expect(await errorOf(run(REPAIRS, byZone))).toBe('refused: too-many-rows');
     expect(calls.length).toBeLessThan(1100);
+  });
+});
+
+describe('a layer that changes while it is read', () => {
+  const PAGED = describedAs({ maxRecordCount: 2 }, { supportsPaginationOnAggregatedQueries: true });
+  const groupsPage = (groups: [string, number][], more = false): Json => ({
+    features: groups.map(([zone_code, n]) => ({ attributes: { zone_code, zone_name: null, n } })),
+    ...(more ? { exceededTransferLimit: true } : {}),
+  });
+  const firstRows = () => queriesSent().filter((sent) => !sent.returnCountOnly && !sent.resultOffset);
+
+  test.each<[string, number, Json[]]>([
+    ['a row given twice', 3, [rowsPage([1, 2], true), rowsPage([2])]],
+    ['the same page for ever', 300, [rowsPage([1, 2], true)]],
+    ['fewer rows than counted', 3, [rowsPage([1, 2])]],
+    ['more rows than counted', 1, [rowsPage([1, 2])]],
+    ['more pages than counted rows', 1, [rowsPage([1], true), rowsPage([2], true), rowsPage([3], true)]],
+  ])('%s: read again once, then an error', async (_, count, pages) => {
+    let answer = paged(count, pages);
+    serve((call, index) => {
+      // Each reading starts with the description.
+      if (!isQuery(call)) answer = paged(count, pages);
+      return answer(call, index);
+    });
+    expect(await errorOf(run(REPAIRS))).toBe('changed');
+    expect(firstRows()).toHaveLength(2);
+    expect(calls.length).toBeLessThan(12);
+  });
+  test.each<[string, number, Json[]]>([
+    [
+      'cut, without saying so',
+      9,
+      [
+        groupsPage([
+          ['A', 4],
+          ['B', 3],
+        ]),
+      ],
+    ],
+    [
+      'one group lost between two pages',
+      9,
+      [
+        groupsPage(
+          [
+            ['A', 4],
+            ['B', 3],
+          ],
+          true,
+        ),
+        groupsPage([['D', 1]]),
+      ],
+    ],
+    [
+      'one group given twice in place of another',
+      9,
+      [
+        groupsPage(
+          [
+            ['A', 4],
+            ['B', 3],
+          ],
+          true,
+        ),
+        groupsPage([['B', 2]]),
+      ],
+    ],
+  ])('groups %s', async (_, count, pages) => {
+    let answer = paged(count, pages, PAGED);
+    serve((call, index) => {
+      if (!isQuery(call)) answer = paged(count, pages, PAGED);
+      return answer(call, index);
+    });
+    expect(await errorOf(run(REPAIRS, byZone))).toBe('changed');
+    expect(firstRows()).toHaveLength(2);
+  });
+  test('the groups are compared with the number of rows of the same condition', async () => {
+    serve(layerOf(make(7), PAGED));
+    expect((await run(REPAIRS, byZone)).total).toBe(7);
+    const counted = queriesSent().filter((sent) => sent.returnCountOnly);
+    expect(counted).toHaveLength(1);
+    expect(counted[0]?.where).toBe(queriesSent()[0]?.where);
+    expect(counted[0]).not.toHaveProperty('outStatistics');
+    expect(counted[0]).not.toHaveProperty('groupByFieldsForStatistics');
+    expect(counted[0]).not.toHaveProperty('orderByFields');
+  });
+  test('a list that does not fill its page costs nothing more', async () => {
+    serve(layerOf(make(7), { ...PAGED, maxRecordCount: 4 }));
+    expect((await run(REPAIRS, byZone)).total).toBe(7);
+    expect(queriesSent()).toHaveLength(1);
+  });
+  test('a slice of days that fills its page is whole', async () => {
+    const rows = make(366).map((row, day) => ({ ...row, repaired_on: Date.UTC(2024, 0, 1 + day) }));
+    serve(layerOf(rows, describedAs({ maxRecordCount: 366 })));
+    expect((await run(REPAIRS, byMonth)).total).toBe(366);
+    expect(queriesSent().map(({ returnCountOnly }) => returnCountOnly)).toEqual([undefined, 'true']);
+  });
+  test('the second reading starts from the description, and its figures are the only ones', async () => {
+    const edited = Date.UTC(2025, 0, 2);
+    const after = { ...ROWS_ONLY, editingInfo: { lastEditDate: edited } };
+    let described = 0;
+    serve((call, index) => {
+      if (!isQuery(call)) described++;
+      const answer = described < 2 ? paged(3, [rowsPage([1, 2])]) : layerOf(make(5), after);
+      return answer(call, index);
+    });
+    const result = await run(REPAIRS);
+    expect(result.total).toBe(5);
+    expect(result.source.updatedAt).toBe(new Date(edited).toISOString());
+    expect(described).toBe(2);
+  });
+  test('the other requests of the first reading are stopped before the second', async () => {
+    const signals: (AbortSignal | null | undefined)[] = [];
+    let stopped: unknown;
+    serve((call, index) => {
+      if (isQuery(call) && stopped) return layerOf(make(5), ROWS_ONLY)(call, index);
+      if (!isQuery(call)) {
+        if (index > 0) stopped = signals.map((signal) => signal?.aborted);
+        return ROWS_ONLY;
+      }
+      if (call.params.returnCountOnly) return { count: 3 };
+      signals.push(call.init.signal);
+      return signals.length === 1 ? rowsPage([1, 2]) : new Promise(() => {});
+    });
+    expect((await run(FAILURE_RATE)).total).toBe(0);
+    expect(stopped).toEqual([true, true]);
+  });
+  // The first reading: description, count, page.
+  test.each([3, 4, 5])('cancelled at request %i, in the second reading', async (rank) => {
+    const controller = new AbortController();
+    const answer = paged(3, [rowsPage([1, 2])]);
+    serve((call, index) => {
+      if (index < rank) return answer(call, index);
+      controller.abort();
+      return new Promise(() => {});
+    });
+    expect(await errorOf(run(REPAIRS, alone, controller.signal))).toBe('aborted');
+    await settle();
+    expect(calls).toHaveLength(rank + 1);
   });
 });
 

@@ -129,15 +129,20 @@ export function createDataClient({
     queries: readonly PlannedQuery[],
     signal: AbortSignal,
   ): Promise<Table[]> {
-    const count = async ({ shape, params }: PlannedQuery) => {
-      if (shape !== 'rows') return null;
-      const { outFields: _, orderByFields: __, ...rest } = params;
+    const count = async ({ params }: PlannedQuery) => {
+      const {
+        outFields: _,
+        orderByFields: __,
+        outStatistics: ___,
+        groupByFieldsForStatistics: ____,
+        ...rest
+      } = params;
       return countOf(
         project(await send(`${url}/query`, { ...rest, returnCountOnly: 'true' }, signal), ['count']),
         'count',
       );
     };
-    const counts = await Promise.all(queries.map(count));
+    const counts = await Promise.all(queries.map((query) => (query.shape === 'rows' ? count(query) : null)));
     if (counts.reduce((sum: number, rows) => sum + (rows ?? 0), 0) > MAX_ROWS)
       throw new DataError('refused', 'too-many-rows');
 
@@ -148,6 +153,7 @@ export function createDataClient({
       const columns = columnsOf(query);
       const table: Table[number][] = [];
       const ids = new Set<string>();
+      let full = false;
       for (let more = true; more; ) {
         if (++pages > MAX_PAGES) throw new DataError('refused', 'too-many-rows');
         const next = table.length > 0 ? { resultOffset: String(table.length) } : {};
@@ -157,17 +163,26 @@ export function createDataClient({
         if (loaded > MAX_ROWS) throw new DataError('refused', 'too-many-rows');
         for (const row of rows) {
           table.push(project(row, columns));
-          if (expected !== null) ids.add(String(project(row, [layer.objectIdField])[layer.objectIdField]));
+          const id = expected === null ? query.groupFields.map(({ field }) => field) : [layer.objectIdField];
+          ids.add(JSON.stringify(Object.values(project(row, id))));
         }
         more = isCut(page);
+        full ||= more || rows.length >= layer.maxRecordCount;
         if (more && !(expected === null ? layer.aggregatedPagination : layer.pagination))
           throw new DataError('refused', 'no-pagination');
         if (more && rows.length === 0) throw new DataError('unexpected');
-        // A row given twice would hide a missing one. The layer may also have changed since it was counted.
-        if (expected !== null && (ids.size < table.length || table.length > expected || ids.has('null')))
-          throw new DataError('unexpected');
+        if (expected !== null && ids.has('[null]')) throw new DataError('unexpected');
+        // A row given twice would hide a missing one.
+        if (expected !== null && (ids.size < table.length || table.length > expected))
+          throw new DataError('changed');
       }
-      if (expected !== null && table.length !== expected) throw new DataError('unexpected');
+      if (expected !== null && table.length !== expected) throw new DataError('changed');
+      // Some layers cut a list without saying so, and a group can move from one page to another. Only a list that
+      // fills a page can be cut.
+      if (query.shape === 'groups' && full) {
+        const rows = table.reduce((sum, row) => sum + countOf(row, 'n'), 0);
+        if (ids.size < table.length || rows !== (await count(query))) throw new DataError('changed');
+      }
       return table;
     };
     return Promise.all(queries.map(read));
@@ -203,12 +218,21 @@ export function createDataClient({
     run: (indicator, request, scope, signal) =>
       guarded(signal, async (stop) => {
         const url = addressOf(indicator);
-        const layer = known.get(url) ?? (await describe(url, stop));
-        const plan = planRequest(indicator, request, layer, scope);
-        if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
-        const tables = await load(url, layer, plan.queries, stop);
-        const queriedAt = new Date(now()).toISOString();
-        const input = { indicator, request, plan, tables, updatedAt: updatedAt(layer), queriedAt };
+        /** In a guard of its own: a reading that fails stops its other requests. */
+        const read = (described?: LayerCapabilities) =>
+          guarded(stop, async (inner) => {
+            const layer = described ?? (await describe(url, inner));
+            const plan = planRequest(indicator, request, layer, scope);
+            if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
+            const tables = await load(url, layer, plan.queries, inner);
+            const queriedAt = new Date(now()).toISOString();
+            return { indicator, request, plan, tables, updatedAt: updatedAt(layer), queriedAt };
+          });
+        const input = await read(known.get(url)).catch((error: DataError) => {
+          if (error.code !== 'changed') throw error;
+          // Once only: a layer that is edited all the time must not hold the page.
+          return read();
+        });
         return abortable(stop, () => runner(input, stop));
       }),
   };
