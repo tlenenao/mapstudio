@@ -41,6 +41,7 @@ export const texts = {
     formats,
     create: 'Nouvelle infographie',
     creating: 'Création en cours…',
+    manage: 'Gérer les sujets et les indicateurs',
     empty: 'Aucune infographie pour l’instant. Choisissez un format, puis créez la première.',
     list: 'Vos infographies',
     changed: (at: string) => `modifiée ${at}`,

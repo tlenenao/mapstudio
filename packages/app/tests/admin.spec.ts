@@ -167,10 +167,10 @@ test.describe('an indicator', () => {
       await tabTo(page, field(page, name));
       await page.keyboard.type(text);
     };
-    // The letters choose in a native list.
-    const pick = async (name: string, text: string, value: string) => {
+    const pick = async (name: string, value: string) => {
       await tabTo(page, choice(page, name));
-      await page.keyboard.type(text);
+      for (let i = 0; i < 20 && (await choice(page, name).inputValue()) !== value; i++)
+        await page.keyboard.press('ArrowDown');
       await expect(choice(page, name)).toHaveValue(value);
     };
     await tabTo(page, button(page, 'Créer un indicateur'));
@@ -179,22 +179,22 @@ test.describe('an indicator', () => {
     await type('Nom', 'Délai moyen');
     await tabTo(page, field(page, 'Identifiant'));
     await expect(field(page, 'Identifiant')).toHaveValue('delai-moyen');
-    await pick('Sujet', 'Atelier', 'workshop');
+    await pick('Sujet', 'workshop');
     await type('Définition', 'Attente avant la réparation.');
     await type('Adresse de la couche', REPAIRS.source.layerUrl);
     await type('Nom de la source', 'Suivi des réparations');
     await says(page, /^Couche lue/);
-    await pick('Calcul', 'Moyenne', 'mean');
-    await pick('Champ à calculer', 'wait', 'wait_min');
+    await pick('Calcul', 'mean');
+    await pick('Champ à calculer', 'wait_min');
     await tabTo(page, page.getByRole('radio', { name: 'Un champ de la couche donne la date' }));
     await page.keyboard.press('Space');
-    await pick('Champ de la date', 'repaired', 'repaired_on');
-    await pick('Ce que contient ce champ', 'Des jours, sans', 'day');
-    await pick('Zones', 'zone_code', 'zone_code');
+    await pick('Champ de la date', 'repaired_on');
+    await pick('Ce que contient ce champ', 'day');
+    await pick('Zones', 'zone_code');
     await type('Unité (facultatif)', 'min');
     await type('Chiffres après la virgule', '1');
-    await pick('Peut-on additionner les valeurs ?', 'Non, c', 'ratio');
-    await pick('Sens d’une hausse', 'Une mauvaise', 'down-is-good');
+    await pick('Peut-on additionner les valeurs ?', 'ratio');
+    await pick('Sens d’une hausse', 'down-is-good');
     const radios = page.getByRole('group', { name: 'Protection des petits effectifs' }).getByRole('radio');
     // Nothing is chosen for the person.
     await expect(radios).toHaveCount(2);
