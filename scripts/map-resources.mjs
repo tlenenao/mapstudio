@@ -10,13 +10,21 @@ export const labelOf = (image, run = docker) =>
   run('inspect', '--format', `{{index .Config.Labels "${LABEL}"}}`, image);
 
 // By name in the whole image, by content in what the project puts there. Both must find it in an image that has it.
-const BY_NAME = `find / -xdev \\( -path '*@arcgis*' -o -path '*/dist/sdk/*' \\) 2>/dev/null | head -n 5`;
-const BY_CONTENT = `grep -rlE 'COPYRIGHT Esri|js\\.arcgis\\.com|esri/(core|layers|views)/' /app /usr/share/doc/mapstudio | head -n 5`;
+// The folders are checked first: a search that fails must not mean `absent`. The lock file names what is not installed.
+export function searches(root = '') {
+  const folders = `${root}/app ${root}/usr/share/doc/mapstudio`;
+  const names = ['*@arcgis*', '*@amcharts*', '*/dist/sdk/*', '*/dist/glyphs/*'];
+  const text = 'COPYRIGHT Esri|js\\.arcgis\\.com|esri/(core|layers|views)/|amcharts';
+  return [
+    `find ${root}/ -xdev \\( ${names.map((name) => `-path '${name}'`).join(' -o ')} \\) 2>/dev/null`,
+    `grep -rlE --exclude='*lock.yaml' '${text}' ${folders}`,
+  ].map((search) => `for folder in ${folders}; do test -d "$folder" || exit 1; done; ${search} | head -n 5`);
+}
 
 export function checkImage(image) {
   const label = labelOf(image);
   assert.ok(['absent', 'included'].includes(label), `${image}: ${LABEL}=${label}`);
-  for (const search of [BY_NAME, BY_CONTENT]) {
+  for (const search of searches()) {
     const found = docker('run', '--rm', '--network', 'none', '--entrypoint', 'sh', image, '-c', search);
     assert.equal(found !== '', label === 'included', `${image} is labelled ${label}, and holds: ${found}`);
   }

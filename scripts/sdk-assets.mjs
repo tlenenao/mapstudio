@@ -33,5 +33,10 @@ if (import.meta.main) {
   const target = process.argv[2];
   if (!target) throw new Error('Usage: node scripts/sdk-assets.mjs <folder named sdk>');
   const { resolve: find } = createRequire(new URL('../packages/map/package.json', import.meta.url));
-  copyAssets(dirname(find('@arcgis/core/package.json')), target);
+  const core = dirname(find('@arcgis/core/package.json'));
+  copyAssets(core, target);
+  // The SDK brings amCharts, whose licence asks to go with its files.
+  const amcharts = dirname(find('@amcharts/amcharts5/package.json', { paths: [core] }));
+  for (const file of ['LICENSE', 'LICENSE-3RD-PARTY.md'])
+    cpSync(join(amcharts, file), join(target, 'amcharts5', file));
 }
