@@ -14,10 +14,26 @@ export function createTokenStore(storage: Pick<Storage, 'getItem' | 'setItem' | 
       return null;
     }
   };
+  // The storage only serves reloads: this page keeps its session when the storage is full or emptied.
+  let held: Saved | null = null;
   return {
-    read: () => read<Saved>(SESSION),
-    write: (saved: Saved) => storage.setItem(SESSION, JSON.stringify(saved)),
-    clear: () => storage.removeItem(SESSION),
+    read: () => {
+      held ??= read<Saved>(SESSION);
+      return held;
+    },
+    write: (saved: Saved) => {
+      held = saved;
+      try {
+        storage.setItem(SESSION, JSON.stringify(saved));
+      } catch {
+        // The stored copy is out of date, and may be of another person: a reload must not use it.
+        storage.removeItem(SESSION);
+      }
+    },
+    clear: () => {
+      held = null;
+      storage.removeItem(SESSION);
+    },
     writePending: (pending: Pending) => storage.setItem(PENDING, JSON.stringify(pending)),
     // Read once: an answer cannot be replayed.
     takePending: () => {

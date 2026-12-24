@@ -9,12 +9,15 @@ const APP = 'https://app.example/auth/callback';
 function setup(options: Partial<OAuthOptions> = {}) {
   const server = createOAuthServer(options);
   const items = new Map<string, string>();
-  const tab = { now: Date.UTC(2026, 0, 15, 10), waits: [] as number[], address: '' };
+  const tab = { now: Date.UTC(2026, 0, 15, 10), waits: [] as number[], address: '', full: false };
   const deps = {
     fetch: server.fetch,
     storage: {
       getItem: (key: string) => items.get(key) ?? null,
-      setItem: (key: string, value: string) => void items.set(key, value),
+      setItem: (key: string, value: string) => {
+        if (tab.full) throw new DOMException('full', 'QuotaExceededError');
+        items.set(key, value);
+      },
       removeItem: (key: string) => void items.delete(key),
     },
     now: () => tab.now,
@@ -75,15 +78,47 @@ test('refuses a forged answer while a sign-in is pending', async () => {
   await expect(auth.init(back.href)).rejects.toMatchObject({ code: 'state-mismatch' });
   expect([server.calls.length, auth.getState().status]).toEqual([0, 'signed-out']);
 });
-test('renews early, once for simultaneous callers', async () => {
+test('renews early, in the background, once for simultaneous callers', async () => {
   const { server, tab, auth } = await signedIn();
   tab.now += minutes(24);
   expect((await auth.freshToken()).token).toBe('access-2');
+  expect(renewals(server)).toBe(0);
   tab.now += minutes(2);
   const tokens = await Promise.all([auth.freshToken(), auth.freshToken(), auth.refresh('access-2')]);
-  expect(new Set(tokens.map(({ token }) => token)).size).toBe(1);
+  expect(tokens.map(({ token }) => token)).toEqual(['access-2', 'access-2', 'access-3']);
+  expect(await auth.freshToken()).toEqual(tokens[2]);
   expect(renewals(server)).toBe(1);
-  expect(tokens[0]?.expiresAt).toBe(tab.now + minutes(30));
+  expect(tokens[2]?.expiresAt).toBe(tab.now + minutes(30));
+});
+test('close to the end, simultaneous callers wait for the same renewal', async () => {
+  const { server, tab, auth } = await signedIn();
+  tab.now += minutes(28);
+  const tokens = await Promise.all([auth.freshToken(), auth.freshToken(), auth.refresh('access-2')]);
+  expect(tokens.map(({ token }) => token)).toEqual(['access-3', 'access-3', 'access-3']);
+  expect(renewals(server)).toBe(1);
+});
+test('a Portal that hangs does not hold back a valid token', async () => {
+  const { server, tab, open } = await signedIn();
+  let hangs = false;
+  const auth = open(true, {
+    fetch: (...args) => (hangs ? new Promise(() => {}) : server.fetch(...args)),
+  });
+  await auth.init('https://app.example/');
+  hangs = true;
+  tab.now += minutes(26);
+  const answer = await Promise.race([auth.freshToken(), new Promise((end) => setTimeout(end, 200, 'late'))]);
+  expect(answer).toMatchObject({ token: 'access-3' });
+});
+test('a refusal in the background is notified', async () => {
+  const { server, tab, items, auth } = await signedIn();
+  const states: string[] = [];
+  auth.subscribe(() => states.push(auth.getState().status));
+  server.options.failure = 'refused';
+  tab.now += minutes(26);
+  expect((await auth.freshToken()).token).toBe('access-2');
+  await expect.poll(() => states).toEqual(['lost']);
+  expect(items.size).toBe(0);
+  await expect(auth.freshToken()).rejects.toMatchObject({ code: 'session-lost' });
 });
 test.each<OAuthOptions['rotation']>(['none', 'soft', 'strict'])(
   'reloads the page, rotation %s',
@@ -103,11 +138,29 @@ test.each<OAuthOptions['failure']>(['http-500', 'json-500', 'network'])(
   async (failure) => {
     const { server, tab, auth } = await signedIn();
     server.options.failure = failure;
+    const valid = async () => expect((await auth.freshToken()).token).toBe('access-2');
     tab.now += minutes(26);
-    expect((await auth.freshToken()).token).toBe('access-2');
+    await valid();
+    expect(tab.waits).toEqual([]);
+    // Joins the renewal started in the background.
+    await expect(auth.refresh('access-2')).rejects.toMatchObject({ code: 'unavailable' });
     expect(tab.waits).toEqual([1000, 3000]);
-    tab.now += minutes(5);
-    await expect(auth.freshToken()).rejects.toMatchObject({ code: 'unavailable' });
+    // No other series of attempts for a while.
+    for (let i = 0; i < 3; i++) await valid();
+    expect(renewals(server)).toBe(3);
+    // Second half of the window: the caller waits, for one series only.
+    tab.now += minutes(2);
+    await valid();
+    expect([renewals(server), tab.waits.length]).toEqual([6, 4]);
+    await valid();
+    expect(renewals(server)).toBe(6);
+    // Expired: one series, single attempts for 30 seconds, then a series again.
+    tab.now += minutes(3);
+    for (const total of [9, 10, 13]) {
+      await expect(auth.freshToken()).rejects.toMatchObject({ code: 'unavailable' });
+      expect(renewals(server)).toBe(total);
+      tab.now += 20_000;
+    }
     expect(auth.getState().status).toBe('signed-in');
     server.options.failure = 'none';
     expect((await auth.freshToken()).token).toBe('access-3');
@@ -279,19 +332,146 @@ test('a late complaint about an old token does not bring back an expired one', a
   tab.now += minutes(31);
   expect((await auth.refresh(token)).expiresAt).toBe(tab.now + minutes(30));
 });
-test('a full storage does not renew twice', async () => {
-  const { server, open, items } = await signedIn({ rotation: 'strict' });
-  const auth = open(true, {
-    storage: {
-      getItem: (key) => items.get(key) ?? null,
-      setItem: () => {
-        throw new Error('full');
-      },
-      removeItem: (key) => void items.delete(key),
-    },
+test('a full storage keeps the session of this page', async () => {
+  const { server, tab, items, auth } = await signedIn({ rotation: 'strict' });
+  tab.full = true;
+  for (let i = 0; i < 2; i++) {
+    tab.now += minutes(29);
+    expect((await auth.freshToken()).expiresAt).toBe(tab.now + minutes(30));
+  }
+  expect([renewals(server), auth.getState().status]).toEqual([2, 'signed-in']);
+  // The stored copy is out of date: a reload must not send it.
+  expect(items.size).toBe(0);
+  await auth.signOut();
+  expect([...server.refreshTokens]).toEqual([]);
+});
+test('a sign-in ends with a full storage', async () => {
+  const { server, tab, open } = setup({ rotation: 'strict' });
+  const auth = open();
+  await auth.signIn('/e/abc');
+  tab.full = true;
+  expect(await auth.init(server.authorize(tab.address))).toEqual({ returnTo: '/e/abc' });
+  expect(auth.getState()).toEqual({ status: 'signed-in', username: 'demo' });
+  expect((await auth.refresh()).token).toBe('access-3');
+});
+test.each([true, false])(
+  'a storage emptied elsewhere does not end the session, reloaded %s',
+  async (reload) => {
+    const { server, items, open, auth: first } = await signedIn({ rotation: 'strict' });
+    const auth = reload ? open() : first;
+    server.options.failure = 'network';
+    if (reload) await auth.init('https://app.example/');
+    items.clear();
+    server.options.failure = 'none';
+    await auth.refresh();
+    expect([auth.getState().status, items.size]).toEqual(['signed-in', 1]);
+    items.clear();
+    await auth.signOut();
+    expect([...server.refreshTokens]).toEqual([]);
+  },
+);
+test('a listener that throws does not prevent the revocation', async () => {
+  const { server, auth } = await signedIn();
+  auth.subscribe(() => {
+    throw new Error('listener');
   });
-  await auth.init('https://app.example/').catch(() => {});
-  expect([renewals(server), auth.getState().status]).toEqual([1, 'signed-in']);
+  await expect(auth.signOut()).rejects.toThrow('listener');
+  await expect.poll(() => server.refreshTokens.size).toBe(0);
+});
+test.each([
+  { body: '<h1>Forbidden</h1>', status: 403, state: 'signed-in' },
+  { body: '{"message":"not found"}', status: 404, state: 'signed-in' },
+  { body: '{"error":"invalid_grant"}', status: 400, state: 'signed-out' },
+  { body: '{"error":{"code":498}}', status: 200, state: 'signed-out' },
+])('only an answer with an error is a refusal: $status $body', async ({ body, status, state }) => {
+  const { open } = await signedIn();
+  const auth = open(true, { fetch: async () => new Response(body, { status }) });
+  await auth.init('https://app.example/');
+  expect(auth.getState().status).toBe(state);
+});
+test.each(['https://app.example/e/abc', 'https://other.example/auth/callback'])(
+  'a `state` at another address is not an answer: %s',
+  async (address) => {
+    const { server, tab, open } = setup();
+    const auth = open();
+    await auth.signIn('/');
+    expect(await auth.init(`${address}?code=x&state=forged`)).toEqual({ returnTo: null });
+    // The sign-in can still end.
+    expect(await auth.init(server.authorize(tab.address))).toEqual({ returnTo: '/' });
+  },
+);
+test('signing out cancels a sign-in', async () => {
+  const { server, items, tab, open } = setup();
+  const auth = open();
+  await auth.signIn('/');
+  const back = server.authorize(tab.address);
+  await auth.signOut();
+  expect(items.size).toBe(0);
+  await expect(auth.init(back)).rejects.toMatchObject({ code: 'state-mismatch' });
+  tab.address = '';
+  const starting = auth.signIn('/');
+  await auth.signOut();
+  await starting;
+  expect([tab.address, items.size]).toEqual(['', 0]);
+});
+test('signing out during the first renewal is notified once', async () => {
+  const { server, open } = await signedIn();
+  const { promise, resolve: answer } = Promise.withResolvers<void>();
+  const auth = open(true, { fetch: (...args) => promise.then(() => server.fetch(...args)) });
+  const states: string[] = [];
+  auth.subscribe(() => {
+    states.push(auth.getState().status);
+  });
+  const opening = auth.init('https://app.example/');
+  await expect.poll(() => states).toEqual(['signed-in']);
+  const out = auth.signOut();
+  answer();
+  await Promise.all([opening, out]);
+  expect(states).toEqual(['signed-in', 'signed-out']);
+});
+test('requests send no cookie and follow no redirection', async () => {
+  const { server, auth } = await signedIn();
+  await auth.signOut();
+  // Nothing is left to revoke.
+  await auth.signOut();
+  const safe = { method: 'POST', query: '', credentials: 'omit', redirect: 'error' };
+  // The revocation survives the closing of the page.
+  expect(server.calls).toMatchObject([
+    { ...safe, path: 'token', keepalive: false },
+    { ...safe, path: 'revokeToken', keepalive: true },
+  ]);
+});
+test.each([
+  { path: '/wrong/token' },
+  { path: '/sharing/rest/oauth2/other' },
+  { path: '/sharing/rest/oauth2/token?f=json' },
+  { method: 'PUT' },
+  { change: { f: 'html' }, status: 400 },
+  { change: { client_id: 'other' }, status: 400 },
+  { change: { grant_type: 'password' }, status: 400 },
+  { status: 200 },
+])('the simulated server is strict: %j', async (wrong) => {
+  const { path = '/sharing/rest/oauth2/token', method = 'POST', change = {}, status = 404 } = wrong;
+  const { server } = await signedIn();
+  const params = {
+    f: 'json',
+    client_id: 'mapstudio',
+    grant_type: 'refresh_token',
+    refresh_token: 'refresh-2',
+  };
+  const body = new URLSearchParams({ ...params, ...change });
+  expect((await server.fetch(PORTAL + path, { method, body })).status).toBe(status);
+});
+test.each([
+  ['/authorize?', '/other?'],
+  ['response_type=code', 'response_type=token'],
+  ['client_id=mapstudio', 'client_id=other'],
+  ['S256', 'plain'],
+])('the simulated sign-in page is strict: %s', async (right, wrong) => {
+  const { server, tab, open } = setup();
+  await open().signIn('/');
+  expect(tab.address).toContain(right);
+  expect(() => server.authorize(tab.address.replace(right, wrong))).toThrow('expected');
 });
 test('calls fetch as browsers require, without a receiver, and with a time limit', async () => {
   const { server, tab, open } = setup();

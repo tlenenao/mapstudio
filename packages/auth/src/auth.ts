@@ -28,7 +28,7 @@ export type Auth = {
   init(url: string): Promise<{ returnTo: string | null }>;
   signIn(returnTo: string): Promise<void>;
   signOut(): Promise<void>;
-  /** A token good for at least a few minutes, renewed first if needed. */
+  /** A valid token. Close to its end it is renewed in the background, then, closer still, before the answer. */
   freshToken(): Promise<FreshToken>;
   /** Forced renewal, after a server refused `rejected`. */
   refresh(rejected?: string): Promise<FreshToken>;
@@ -41,6 +41,8 @@ const EARLY_MS = 5 * 60_000;
 const SIGN_IN_MS = 10 * 60_000;
 const TIMEOUT_MS = 10_000;
 const RETRY_MS = [1000, 3000];
+// After a full series of attempts: single attempts only, and none while the token works.
+const QUIET_MS = 30_000;
 
 type Tokens = { access_token: string; expires_in: number; username: string; refresh_token?: string };
 class Refused extends Error {}
@@ -76,33 +78,37 @@ export function createAuth(config: AuthConfig, deps: AuthDeps): Auth {
   let renewing: Promise<FreshToken> | null = null;
   // Changes at each sign-in and sign-out: an answer to an older session is dropped.
   let session = 0;
+  let quietUntil = 0;
 
   const setState = (next: AuthState) => {
     state = next;
     for (const listener of listeners) listener();
   };
-  async function post(path: string, params: Record<string, string>): Promise<unknown> {
+  async function post(path: string, params: Record<string, string>, keepalive = false): Promise<unknown> {
     const response = await fetch(`${endpoint}/${path}`, {
       method: 'POST',
       body: new URLSearchParams({ f: 'json', client_id: config.clientId, ...params }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
       credentials: 'omit',
+      redirect: 'error',
+      keepalive,
     });
     if (response.status >= 500 || response.status === 429) throw new Error('unavailable');
     const body = await response.json();
-    const code = body?.error?.code ?? (response.ok ? undefined : response.status);
-    if (code !== undefined) throw code >= 500 || code === 429 ? new Error('unavailable') : new Refused();
+    const error = body?.error;
+    if (error) throw error.code >= 500 || error.code === 429 ? new Error('unavailable') : new Refused();
     return body;
   }
   async function requestTokens(params: Record<string, string>): Promise<Tokens> {
     const body = (await post('token', params)) as Partial<Tokens>;
+    // Without an error of the Portal, a proxy answered: not a refusal, whatever the status.
     if (!body.access_token || !body.username || !((body.expires_in ?? 0) > 0))
       throw new Error('unexpected answer');
     return body as Tokens;
   }
-  // Best effort: the local copies are already gone.
+  // Best effort: the local copies are already gone. Goes on if the page closes.
   const revoke = (refreshToken: string) =>
-    post('revokeToken', { auth_token: refreshToken, token_type_hint: 'refresh_token' }).catch(() => {});
+    post('revokeToken', { auth_token: refreshToken, token_type_hint: 'refresh_token' }, true).catch(() => {});
   function accept(tokens: Tokens, refreshToken: string, id: string): FreshToken {
     const now = deps.now();
     const lifetime = tokens.expires_in * 1000;
@@ -126,6 +132,7 @@ export function createAuth(config: AuthConfig, deps: AuthDeps): Auth {
     // Signed out: the stored session, if any, may belong to the tab this one was copied from.
     const saved = state.status === 'signed-in' ? store.read() : null;
     if (!saved) throw new AuthError('session-lost');
+    const delays = deps.now() < quietUntil ? [] : RETRY_MS;
     for (let attempt = 0; ; attempt++) {
       let tokens: Tokens;
       try {
@@ -133,8 +140,11 @@ export function createAuth(config: AuthConfig, deps: AuthDeps): Auth {
       } catch (error) {
         if (mine !== session) throw new AuthError('session-lost');
         if (error instanceof Refused) throw lose(saved.username);
-        const delay = RETRY_MS[attempt];
-        if (delay === undefined) throw new AuthError('unavailable');
+        const delay = delays[attempt];
+        if (delay === undefined) {
+          if (delays.length > 0) quietUntil = deps.now() + QUIET_MS;
+          throw new AuthError('unavailable');
+        }
         await deps.wait(delay);
         if (mine !== session) throw new AuthError('session-lost');
         continue;
@@ -158,8 +168,16 @@ export function createAuth(config: AuthConfig, deps: AuthDeps): Auth {
 
   async function freshToken(): Promise<FreshToken> {
     const held = current;
-    if (held && deps.now() < held.renewAt)
-      return { token: held.token, username: held.username, expiresAt: held.expiresAt };
+    const now = deps.now();
+    if (held && now < held.expiresAt) {
+      const { renewAt, ...fresh } = held;
+      if (now < renewAt || now < quietUntil) return fresh;
+      if (now < (renewAt + held.expiresAt) / 2) {
+        // Nobody waits for it. A refusal reaches the listeners.
+        renewOnce().catch(() => {});
+        return fresh;
+      }
+    }
     try {
       return await renewOnce();
     } catch (error) {
@@ -178,8 +196,10 @@ export function createAuth(config: AuthConfig, deps: AuthDeps): Auth {
 
   return {
     async init(url) {
-      const { searchParams } = new URL(url);
-      const answered = searchParams.get('state');
+      const { origin, pathname, searchParams } = new URL(url);
+      const back = new URL(config.redirectUri);
+      const returned = origin === back.origin && pathname === back.pathname;
+      const answered = returned ? searchParams.get('state') : null;
       if (answered !== null) {
         const pending = store.takePending();
         if (!pending || pending.state !== answered || deps.now() - pending.at > SIGN_IN_MS) {
@@ -229,12 +249,14 @@ export function createAuth(config: AuthConfig, deps: AuthDeps): Auth {
           await renewOnce();
         } catch (error) {
           // Nothing is open yet: a refusal simply means signing in again.
-          if ((error as AuthError).code === 'session-lost') setState({ status: 'signed-out' });
+          if (mine === session && (error as AuthError).code === 'session-lost')
+            setState({ status: 'signed-out' });
         }
       }
       return { returnTo: null };
     },
     async signIn(returnTo) {
+      const mine = session;
       const pending = { state: deps.random(), verifier: deps.random(), returnTo, at: deps.now() };
       const url = new URL(`${endpoint}/authorize`);
       url.search = new URLSearchParams({
@@ -246,6 +268,8 @@ export function createAuth(config: AuthConfig, deps: AuthDeps): Auth {
         code_challenge_method: 'S256',
         expiration: String(SESSION_MINUTES),
       }).toString();
+      // Signed out meanwhile: stay here.
+      if (mine !== session) return;
       store.writePending(pending);
       deps.navigate(url.href);
     },
@@ -256,9 +280,15 @@ export function createAuth(config: AuthConfig, deps: AuthDeps): Auth {
       current = null;
       renewing = null;
       store.clear();
-      setState({ status: 'signed-out' });
+      store.takePending();
       // Never revokes the session of the tab this one was copied from.
-      if (saved && (held || (await deps.claim(saved.id)))) await revoke(saved.refreshToken);
+      const revokeOwn = async () => {
+        if (saved && (held || (await deps.claim(saved.id)))) await revoke(saved.refreshToken);
+      };
+      // Started first: a listener may throw.
+      const revoked = revokeOwn();
+      setState({ status: 'signed-out' });
+      await revoked;
     },
     freshToken,
     async refresh(rejected) {
