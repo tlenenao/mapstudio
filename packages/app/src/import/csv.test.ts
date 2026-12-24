@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { withinLimits } from '@mapstudio/core';
 import { expect, test } from 'vitest';
-import { parseCsv, readCsv } from './csv.ts';
+import { parseCsv, readCsv, readPasted } from './csv.ts';
 
 const read = (text: string | Uint8Array) =>
   readCsv(typeof text === 'string' ? new TextEncoder().encode(text) : text, 'essai');
@@ -10,7 +10,8 @@ const sheet = (text: string | Uint8Array) => {
   if (!first) throw new Error('no sheet');
   return first;
 };
-const failure = (code: string) => expect.objectContaining({ name: 'ImportError', code });
+const failure = (code: string, detail: string | null = null) =>
+  expect.objectContaining({ name: 'ImportError', code, detail });
 
 test.each([
   [
@@ -96,9 +97,28 @@ test.each([
     ],
   ],
   ['', []],
+  // The separator that Excel reads on the first line.
+  [
+    'sep=,\na;b,1\nc;d,2',
+    [
+      ['a;b', '1'],
+      ['c;d', '2'],
+    ],
+  ],
+  ['"sep=|"\r\na;b|1', [['a;b', '1']]],
+  // Semicolons inside quoted texts cut nothing.
+  [
+    'Nom,Notes\nA,"x;y"\nB,"z;w"\nC,"t;u"',
+    [
+      ['Nom', 'Notes'],
+      ['A', 'x;y'],
+      ['B', 'z;w'],
+      ['C', 't;u'],
+    ],
+  ],
 ])('%j', (text, rows) => expect(parseCsv(text)).toEqual(rows));
 test('a quotation mark that never closes is told', () => {
-  expect(() => parseCsv('a;b\n"1;2\n3;4')).toThrow(failure('damaged'));
+  expect(() => parseCsv('a;b\n"1;2\n3;4')).toThrow(failure('damaged', 'quote'));
 });
 
 test.each(['utf-8', 'utf-8-bom', 'utf-16', 'windows-1252'])('reads %s', (name) => {
@@ -116,6 +136,9 @@ test.each(['utf-8', 'utf-8-bom', 'utf-16', 'windows-1252'])('reads %s', (name) =
         cut: null,
         ambiguous: [],
         unreadable: 0,
+        hidden: { sheet: false, rows: 0, columns: 0 },
+        lost: [],
+        refused: null,
       },
     ],
     leftOut: 0,
@@ -154,6 +177,53 @@ test('an ambiguous column is told', () => {
   expect(sheet('1,5\n2,5')).toMatchObject({ rows: [[1.5], [2.5]], ambiguous: [0] });
 });
 test.each([
+  [
+    'a title and a date above',
+    'Relevé des ateliers, année 2024\nÉdité le 3 mars, 10:00\nAtelier;Part\nNord;12,5\nSud;8,5\nEst;3,5',
+    ['Nord', 12.5],
+  ],
+  [
+    'a last column left out',
+    'Atelier;Part;Note\nNord;12,5\nSud;8,5;ok\nEst;3,5\nOuest;4,5;ok',
+    ['Nord', 12.5, null],
+  ],
+  [
+    'two notes below',
+    'Atelier;Part\nNord;12,5\nSud;8,5\nSource : relevé, 2024\nMis à jour en mars, provisoire',
+    ['Nord', 12.5],
+  ],
+  ['tabulations', 'Titre, un\nTitre, deux\nNord\t12,5\nSud\t8,5', ['Nord', 12.5]],
+])('a decimal comma never cuts a number in two: %s', (_, text, row) => {
+  expect(sheet(text).rows).toContainEqual(row);
+});
+test('commas that may be decimal under a title are told', () => {
+  expect(sheet('Prix, en euros\n1,5\n2,5').ambiguous).toEqual([0, 1]);
+  expect(sheet('Nom,Prix\nA,1\nB,2').ambiguous).toEqual([]);
+});
+
+test('pasted cells: tabulations only, blank rows kept', () => {
+  expect(readPasted('Nom, prénom\tPart\r\n\r\nA;1\t12,5 %\r\n')).toMatchObject({
+    rows: [
+      ['Nom, prénom', 'Part'],
+      [null, null],
+      ['A;1', 12.5],
+    ],
+    cut: null,
+    ambiguous: [],
+  });
+  expect(readPasted('1,5\n2,5').rows).toEqual([[1.5], [2.5]]);
+  expect(readPasted('"deux\nlignes"\t1').rows).toEqual([['deux\nlignes', 1]]);
+});
+test('pasted cells: the same limits', () => {
+  const { rows, cut } = readPasted(`${'1\t'.repeat(20)}1\n`.repeat(501));
+  expect([rows.length, rows[0]?.length, cut]).toEqual([500, 20, { rows: 1, columns: 1 }]);
+  expect(() => readPasted('\t\n\n')).toThrow(failure('empty'));
+  const start = performance.now();
+  expect(() => readPasted('a\t'.repeat(5_000_000))).toThrow(failure('too-large', 'sheet'));
+  expect(performance.now() - start).toBeLessThan(1000);
+});
+
+test.each([
   ['empty', ''],
   ['empty', '\uFEFF'],
   ['empty', '\r\n;;\n '],
@@ -161,10 +231,14 @@ test.each([
   ['not-a-table', '%PDF-1.7\n1;2'],
   ['not-a-table', '\n<!DOCTYPE html><table>'],
   ['not-a-table', '<html><table>'],
+  ['not-a-table', '<table><tr><td>1;2'],
+  ['not-a-table', '\r\n<meta charset="utf-8">\n<table>'],
+  ['not-a-table', '<!-- a --><table>'],
   ['not-a-table', Buffer.from('a;b\n1;2', 'utf16le')],
-  ['too-large', `a;${'x'.repeat(40_000)}`],
-])('refuses as %s: %.40j', (code, content) => {
-  expect(() => read(content)).toThrow(failure(code));
+  ['too-large', `a;${'x'.repeat(40_000)}`, 'cell'],
+  ['damaged', Buffer.from([0xff, 0xfe, 0, 0xd8, 0x61, 0]), 'encoding'],
+] as const)('refuses as %s: %.40j', (code, content, detail: string | null = null) => {
+  expect(() => read(content)).toThrow(failure(code, detail));
 });
 // Each of these is 5 MB, the largest file accepted. The limit is wide, for a busy machine: a quadratic reading takes minutes.
 test.each([

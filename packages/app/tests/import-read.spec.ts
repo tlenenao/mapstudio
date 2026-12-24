@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { Sheet } from '../src/import/cells.ts';
@@ -11,7 +11,7 @@ const FILES = join(import.meta.dirname, 'files');
 
 const give = (page: Page, content: string | Buffer, name = 'essai.xlsx') =>
   page.getByLabel('Fichier').setInputFiles({ name, mimeType: '', buffer: Buffer.from(content) });
-// The result, or the code of the error.
+// The result, or the code of the error and its detail.
 const read = async (page: Page, content: string | Buffer, name?: string) => {
   await give(page, content, name);
   return page.evaluate(async () => {
@@ -19,7 +19,8 @@ const read = async (page: Page, content: string | Buffer, name?: string) => {
     try {
       return await kit.readFile(file, new AbortController().signal);
     } catch (error) {
-      return (error as { code?: unknown }).code ?? `${error}`;
+      const { code, detail } = error as { code?: string; detail?: string | null };
+      return code ? `${code}${detail ? `, ${detail}` : ''}` : `${error}`;
     }
   });
 };
@@ -47,6 +48,9 @@ test('two ways of writing a workbook give the same values', async ({ page }) => 
         cut: null,
         ambiguous: [],
         unreadable: 1,
+        hidden: { sheet: false, rows: 0, columns: 0 },
+        lost: [],
+        refused: null,
       },
     ],
     leftOut: 0,
@@ -103,6 +107,90 @@ test('dates from 1904, and the day that never was', async ({ page }) => {
   expect(from1900?.rows.map(([date]) => date)).toEqual(['1900-02-28', null, '1900-03-01']);
   expect(from1900?.unreadable).toBe(1);
 });
+test('percentages, codes, durations, and what is lost', async ({ page }) => {
+  const formats = ['0.0 %', '[h]:mm', '00000', 'dd/mm/yyyy hh:mm', 'General'];
+  const styles =
+    `<numFmts>${formats.map((code, i) => `<numFmt numFmtId="${200 + i}" formatCode="${code}"/>`).join('')}</numFmts>` +
+    `<cellXfs>${formats.map((_, i) => `<xf numFmtId="${200 + i}"/>`).join('')}</cellXfs>`;
+  const row = (...values: number[]) =>
+    `<row>${values.map((value, style) => `<c s="${style}"><v>${value}</v></c>`).join('')}</row>`;
+  const header = `<row>${'<c t="inlineStr"><is><t>a</t></is></c>'.repeat(5)}</row>`;
+  const a = header + row(0.07, 1.5, 1234, 45292.5, 1) + row(0.12, 0.25, 75001, 45293, 12345678901234567890);
+  const [sheet] = await sheetsOf(page, { sheets: { a }, styles });
+  expect(sheet).toMatchObject({
+    rows: [
+      ['a', 'a', 'a', 'a', 'a'],
+      [7, 1.5, '01234', '2024-01-01', 1],
+      [12, 0.25, '75001', '2024-01-02', 12345678901234567000],
+    ],
+    // Its last digits are not those of the file.
+    ambiguous: [4],
+    lost: [
+      { column: 1, kind: 'duration' },
+      { column: 3, kind: 'time' },
+    ],
+    unreadable: 0,
+  });
+  // The first row, a year here, may be a header.
+  const year = '<row><c s="4"><v>2024</v></c></row>';
+  const share = '<row><c s="0"><v>0.07</v></c></row>';
+  const ambiguous = async (rows: string) =>
+    (await sheetsOf(page, { sheets: { a: rows }, styles }))[0]?.ambiguous;
+  expect(await ambiguous(year + share)).toEqual([]);
+  expect(await ambiguous(year + share + year)).toEqual([0]);
+});
+test('formulas never computed are counted, not taken for empty cells', async ({ page }) => {
+  const a = '<row><c><f>1+1</f><v></v></c><c t="str"><f>""</f><v></v></c></row>';
+  expect(await sheetsOf(page, { sheets: { a } })).toMatchObject([{ rows: [], unreadable: 1 }]);
+});
+test('hidden sheets, rows and columns are read and told', async ({ page }) => {
+  const a =
+    '<row><c><v>1</v></c><c><v>2</v></c><c><v>3</v></c></row><row hidden="1"><c><v>4</v></c></row><row hidden="1"/>';
+  const before = '<cols><col min="2" max="16384" hidden="1"/><col min="1" max="1" hidden="0"/></cols>';
+  expect(await sheetsOf(page, { sheets: { a, b: a }, before, hidden: ['b'] })).toMatchObject([
+    {
+      rows: [
+        [1, 2, 3],
+        [4, null, null],
+      ],
+      hidden: { sheet: false, rows: 1, columns: 2 },
+    },
+    {
+      rows: [
+        [1, 2, 3],
+        [4, null, null],
+      ],
+      hidden: { sheet: true, rows: 1, columns: 2 },
+    },
+  ]);
+});
+test('a sheet that is too heavy does not refuse the others', async ({ page }) => {
+  const heavy = `<row><c t="str"><v>${'x'.repeat(200_000)}</v></c></row>`;
+  const long = `<row><c t="str"><v>${'x'.repeat(40_000)}</v></c></row>`;
+  const a = '<row><c><v>1</v></c></row>';
+  expect(await sheetsOf(page, { sheets: { heavy, a, long } })).toMatchObject([
+    { name: 'heavy', rows: [], refused: 'row' },
+    { name: 'a', rows: [[1]], refused: null },
+    { name: 'long', rows: [], refused: 'cell' },
+  ]);
+  expect(await read(page, zip(workbook({ sheets: { heavy } })))).toBe('too-large, row');
+});
+test('a file that is gone, and a Worker that does not load', async ({ page }, info) => {
+  const path = info.outputPath('essai.csv');
+  writeFileSync(path, 'a;b\n1;2');
+  await page.getByLabel('Fichier').setInputFiles(path);
+  rmSync(path);
+  const codeOf = () =>
+    page.evaluate(() =>
+      kit.readFile(document.querySelector('input')?.files?.[0] as File, new AbortController().signal).then(
+        () => 'read',
+        (error) => error.code,
+      ),
+    );
+  expect(await codeOf()).toBe('unreadable');
+  await page.route(/read\.worker/, (route) => route.fulfill({ status: 404, body: '' }));
+  expect(await codeOf()).toBe('unavailable');
+});
 test('501 rows, 21 columns and 21 sheets', async ({ page }) => {
   const row = `<row>${'<c><v>1</v></c>'.repeat(21)}</row>`;
   const names = Array.from({ length: 21 }, (_, i) => [`f${i}`, i ? row : row.repeat(501)]);
@@ -129,7 +217,7 @@ test('tells why a file is refused', async ({ page }) => {
   const cases: [string, string, Buffer | string][] = [
     ['empty file', 'empty', ''],
     ['empty sheet', 'empty', zip(workbook({ sheets: { a: '' } }))],
-    ['cut workbook', 'damaged', zip(small()).subarray(0, 900)],
+    ['cut workbook', 'damaged, archive', zip(small()).subarray(0, 900)],
     ['image', 'not-a-table', Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')],
     ['another kind of archive', 'not-a-table', zip([{ name: 'texte.txt', data: 'a' }])],
     ['text document', 'not-a-table', altered('xl/workbook.xml', () => '<document><body/></document>')],
@@ -138,26 +226,26 @@ test('tells why a file is refused', async ({ page }) => {
     ['old text document', 'not-a-table', compound('WordDocument')],
     [
       'document type',
-      'damaged',
+      'damaged, xml',
       altered(sheet, (data) => data.replace('<worksheet', '<!DOCTYPE a><worksheet')),
     ],
-    ['broken XML', 'damaged', altered(sheet, (data) => data.replace('</v>', '</w>'))],
-    ['unknown entity', 'damaged', altered(sheet, (data) => data.replace('<v>1', '<v>&x;'))],
+    ['broken XML', 'damaged, xml', altered(sheet, (data) => data.replace('</v>', '</w>'))],
+    ['unknown entity', 'damaged, xml', altered(sheet, (data) => data.replace('<v>1', '<v>&x;'))],
     [
       'sheet that is not there',
-      'damaged',
+      'damaged, archive',
       altered('xl/_rels/workbook.xml.rels', (data) => data.replace('sheet1', 'sheet2')),
     ],
-    ['5 MB and one byte', 'too-large', Buffer.alloc(5_000_001, 'a')],
+    ['5 MB and one byte', 'too-large, file', Buffer.alloc(5_000_001, 'a')],
   ];
   for (const [name, code, content] of cases) expect(await read(page, content), name).toBe(code);
 });
 test('a huge text repeated in every cell is refused, deep elements too', async ({ page }) => {
   const cells = '<row>'.concat('<c t="s"><v>0</v></c>'.repeat(20), '</row>').repeat(500);
   const strings = `<si><t>${'x'.repeat(32_767)}</t></si>`;
-  expect(await read(page, zip(workbook({ sheets: { a: cells }, strings })))).toBe('too-large');
+  expect(await read(page, zip(workbook({ sheets: { a: cells }, strings })))).toBe('too-large, sheet');
   const deep = `<row><c t="inlineStr"><is>${'<r>'.repeat(20_000)}${'</r>'.repeat(20_000)}</is></c></row>`;
-  expect(['damaged', 'empty']).toContain(await read(page, zip(workbook({ sheets: { a: deep } }))));
+  expect(['damaged, xml', 'empty']).toContain(await read(page, zip(workbook({ sheets: { a: deep } }))));
 });
 
 test.describe('with the real clock', () => {

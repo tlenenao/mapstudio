@@ -1,6 +1,15 @@
 import { withinLimits } from '@mapstudio/core';
 import { expect, test } from 'vitest';
-import { cleanText, dateOfSerial, headerOf, isDateFormat, numberOf, sheetOf, typeColumns } from './cells.ts';
+import {
+  cleanText,
+  dateOfSerial,
+  formatOf,
+  headerOf,
+  numberOf,
+  percentOf,
+  sheetOf,
+  typeColumns,
+} from './cells.ts';
 
 test.each([
   ...([
@@ -79,10 +88,12 @@ test.each([
   ['nothing, with commas', ['1,234', null], [1.234, null], [0]],
   ['two contrary signs', ['1.5', '2,5', '1.234'], [1.5, 2.5, 1234], [0]],
   ['numbers without a mark', ['1 234', '12'], [1234, 12], []],
-  ['percentages among plain numbers', ['12 %', '0,5'], [12, 0.5], [0]],
+  ['percentages among plain numbers', ['Part', '12 %', '0,5'], ['Part', 12, 0.5], [0]],
   ['percentages alone', ['12 %', '0,5 %'], [12, 0.5], []],
   ['a code that starts with zero', ['Code', '01234', '75001'], ['Code', '01234', '75001'], []],
-  ['a long identifier', ['1234567890123456', '12'], ['1234567890123456', '12'], []],
+  ['a long identifier', ['Code', '1234567890123456', '12'], ['Code', '1234567890123456', '12'], []],
+  ['a header that looks like a code', ['01', '5', '6'], ['01', 5, 6], []],
+  ['a header that is a percentage', ['50 %', '5', '6'], [50, 5, 6], []],
   ['a text among numbers', ['12', 'n. c.', '1,5'], [12, 'n. c.', 1.5], []],
 ] as const)('a column is read as a whole: %s', (_, column, cells, ambiguous) => {
   expect(typed(...column)).toEqual({ cells, ambiguous });
@@ -109,27 +120,45 @@ test.each([
 });
 
 test.each([
-  [14, undefined, true],
-  [22, undefined, true],
-  [0, undefined, false],
-  [10, undefined, false],
+  [14, undefined, 'date'],
+  [22, undefined, 'date'],
+  [0, undefined, null],
+  [4, undefined, null],
+  [9, undefined, 'percent'],
+  [10, undefined, 'percent'],
   // Hours alone are not a date.
-  [20, undefined, false],
-  [164, 'dd\\/mm\\/yyyy', true],
-  [165, '[$-40C]d mmmm yyyy;@', true],
-  [166, 'mmmm', true],
-  [167, '[h]:mm', false],
-  [168, 'hh:mm:ss', false],
-  [169, '#,##0.00\\ "jours d\'essai"', false],
-  [170, '[Red]0.0;[Blue]-0.0', false],
-  [171, '_-* #,##0_d', false],
-  [172, 'General', false],
-  [173, 'Standard', false],
-  [174, '"'.repeat(100_000), false],
-  [175, '['.repeat(100_000), false],
-])('the format %d %.30j is a date: %s', (id, code, expected) => {
-  expect(isDateFormat(id, code)).toBe(expected);
+  [20, undefined, 'duration'],
+  [46, undefined, 'duration'],
+  [164, 'dd\\/mm\\/yyyy', 'date'],
+  [165, '[$-40C]d mmmm yyyy;@', 'date'],
+  [166, 'mmmm', 'date'],
+  [167, '[h]:mm', 'duration'],
+  [168, 'hh:mm:ss', 'duration'],
+  [169, '#,##0.00\\ "jours d\'essai"', null],
+  [170, '[Red]0.0;[Blue]-0.0', null],
+  [171, '_-* #,##0_d', null],
+  [172, 'General', null],
+  [173, 'Standard', null],
+  [174, '"'.repeat(100_000), null],
+  [175, '['.repeat(100_000), null],
+  // Escaped characters are texts.
+  [176, '0\\d', null],
+  [177, '0.0\\ \\h', null],
+  [178, '0\\%', null],
+  [179, '0.0 %', 'percent'],
+  [180, '0"%"', null],
+  // As many digits as zeros.
+  [181, '00000', 5],
+  [182, '0', null],
+])('the format %d %.30j is %s', (id, code, expected) => {
+  expect(formatOf(id, code)).toBe(expected);
 });
+test.each([
+  [0.12, 12],
+  [0.07, 7],
+  [0.285, 28.5],
+  [1.1, 110],
+])('%d is %d %%', (value, percent) => expect(percentOf(value)).toBe(percent));
 
 test('texts can be stored, and what cannot be read stays visible', () => {
   expect(cleanText('a\u0000b\ud800\uffffc\td\n')).toBe('a\ufffdb\ufffd\ufffdc\td\n');
@@ -156,12 +185,26 @@ test('a sheet is a rectangle of cells that can be stored', () => {
     cut: null,
     ambiguous: [],
     unreadable: 3,
+    hidden: { sheet: false, rows: 0, columns: 0 },
+    lost: [],
+    refused: null,
   });
   expect(withinLimits(sheet)).toBe(true);
 });
+test('more rows than a call can have arguments', () => {
+  const rows = Array.from({ length: 300_000 }, () => ['a']);
+  expect(headerOf(rows).header).toEqual(['a']);
+  expect(typeColumns(rows).ambiguous).toEqual([]);
+});
+test('a sheet with too much text is refused', () => {
+  const rows = Array.from({ length: 101 }, () => ['x'.repeat(20_000)]);
+  expect(() => sheetOf('a', rows)).toThrow(expect.objectContaining({ code: 'too-large', detail: 'sheet' }));
+});
 test('a cell longer than those of a spreadsheet is refused', () => {
   expect(sheetOf('a', [['x'.repeat(32_767)]]).rows).toHaveLength(1);
-  expect(() => sheetOf('a', [['x'.repeat(32_768)]])).toThrow(expect.objectContaining({ code: 'too-large' }));
+  expect(() => sheetOf('a', [['x'.repeat(32_768)]])).toThrow(
+    expect.objectContaining({ code: 'too-large', detail: 'cell' }),
+  );
 });
 
 test.each([

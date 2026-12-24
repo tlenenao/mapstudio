@@ -63,6 +63,10 @@ export type Parts = {
   /** The content of each `sheetData`. */
   sheets: Record<string, string>;
   strings?: string;
+  /** What comes before the `sheetData` of every sheet. */
+  before?: string;
+  /** Names of the hidden sheets. */
+  hidden?: string[];
   styles?: string;
   date1904?: boolean;
   /** Prefix of the names, colon included. The content given must have it too. */
@@ -75,6 +79,8 @@ export type Parts = {
 export function workbook({
   sheets,
   strings,
+  before = '',
+  hidden = [],
   styles,
   date1904,
   prefix: p = '',
@@ -87,7 +93,10 @@ export function workbook({
   const relations = (content: string) => `${XML}<Relationships xmlns="${PACKAGE}">${content}</Relationships>`;
   const base = absolute ? '/xl/' : '';
   const names = Object.keys(sheets);
-  const list = names.map((name, i) => `<${p}sheet name="${name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`);
+  const list = names.map(
+    (name, i) =>
+      `<${p}sheet name="${name}" sheetId="${i + 1}"${hidden.includes(name) ? ' state="hidden"' : ''} r:id="rId${i + 1}"/>`,
+  );
   const links = names.map((_, i) =>
     relation(`rId${i + 1}`, 'worksheet', `${base}worksheets/sheet${i + 1}.xml`),
   );
@@ -108,7 +117,7 @@ export function workbook({
     { name: 'xl/_rels/workbook.xml.rels', data: relations(links.join('')) },
     ...Object.values(sheets).map((content, i) => ({
       name: `xl/worksheets/sheet${i + 1}.xml`,
-      data: root('worksheet', `<${p}sheetData>${content}</${p}sheetData>`),
+      data: root('worksheet', `${before}<${p}sheetData>${content}</${p}sheetData>`),
     })),
     ...(strings === undefined ? [] : [{ name: 'xl/sharedStrings.xml', data: root('sst', strings) }]),
     ...(styles === undefined ? [] : [{ name: 'xl/styles.xml', data: root('styleSheet', styles) }]),
