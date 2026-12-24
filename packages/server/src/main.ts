@@ -1,21 +1,20 @@
-import pg from 'pg';
+import { randomUUID } from 'node:crypto';
 import { buildServer } from './app.ts';
+import { loadConfig } from './config.ts';
+import { openDatabase } from './database.ts';
+import { reasonOf } from './failure.ts';
+import { migrate } from './migrate.ts';
 
 const TIMEOUT_MS = 2000;
 const STOP_TIMEOUT_MS = 8000;
 
-function required(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing environment variable ${name}`);
-  return value;
-}
+const config = loadConfig(process.env);
+// Before listening: no request ever meets tables of another version. On failure the process stops, and Docker
+// starts it again.
+await migrate(config.databaseUrl, 'up');
 
-const renderHealth = new URL('/health', required('RENDER_URL'));
-const pool = new pg.Pool({
-  connectionString: required('DATABASE_URL'),
-  connectionTimeoutMillis: TIMEOUT_MS,
-  query_timeout: TIMEOUT_MS,
-});
+const renderHealth = new URL('/health', config.renderUrl);
+const { pool, database } = openDatabase(config.databaseUrl);
 
 const app = buildServer(
   {
@@ -27,18 +26,24 @@ const app = buildServer(
       await response.body?.cancel();
       if (!response.ok) throw new Error('Renderer unhealthy', { cause: { code: `HTTP_${response.status}` } });
     },
+    database,
+    config,
+    fetch,
+    now: () => new Date(),
+    newId: randomUUID,
   },
-  true,
+  {},
 );
 // Without a listener, an idle connection cut by PostgreSQL would stop the process.
-pool.on('error', (error: Error & { code?: string }) => {
-  app.log.warn({ reason: error.code ?? error.name }, 'idle database connection lost');
+pool.on('error', (error) => {
+  app.log.warn({ reason: reasonOf(error) }, 'idle database connection lost');
 });
 
 process.once('SIGTERM', async () => {
   // Docker kills the container after 10 s. The pool waits for PostgreSQL to close idle connections, for ever if it is frozen.
   setTimeout(() => process.exit(1), STOP_TIMEOUT_MS).unref();
   await app.close();
+  // Not `database.destroy()`, which leaves the pool open when no request has used the database yet.
   await pool.end();
 });
-await app.listen({ host: '0.0.0.0', port: Number(process.env.PORT ?? 21000) });
+await app.listen({ host: '0.0.0.0', port: config.port });

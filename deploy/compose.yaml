@@ -24,6 +24,15 @@ services:
       # Read by the driver. Outside the URL, any character is allowed.
       PGPASSWORD: ${DATABASE_PASSWORD:?required}
       RENDER_URL: http://render:21001
+      PORTAL_URL: ${PORTAL_URL:?required}
+      OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:?required}
+      TRUSTED_URLS: ${TRUSTED_URLS:-}
+      TIME_ZONE: ${TIME_ZONE:?required}
+      INDICATORS_FILE: ${INDICATORS_FILE:-}
+    # The service migrates the database when it starts. Not required: Docker calls a database unhealthy for up
+    # to 30 s after a pause, and that must not prevent the service from starting.
+    depends_on:
+      database: { condition: service_healthy, required: false }
     ports: ["127.0.0.1:${PORT:-21000}:21000"]
     networks: [exposed, database, rendering]
     mem_limit: 300m

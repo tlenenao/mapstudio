@@ -1,0 +1,77 @@
+import {
+  changeRequestSchema,
+  createRequestSchema,
+  lockRequestSchema,
+  tabSchema,
+  versionRequestSchema,
+} from '@mapstudio/core';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { parse } from '../failure.ts';
+import type { createStore } from './store.ts';
+
+const uuidSchema = z.uuid();
+const paramsSchema = z.object({ id: uuidSchema });
+const versionParamsSchema = z.object({ id: uuidSchema, version: uuidSchema });
+const listSchema = z.strictObject({
+  limit: z
+    .string()
+    .regex(/^[1-9]\d{0,2}$/)
+    .transform(Number)
+    .pipe(z.number().max(100))
+    .default(50),
+  before: z.iso
+    .datetime()
+    .transform((date) => new Date(date))
+    .optional(),
+});
+
+// An identifier in another format is that of no infographic.
+const idOf = (request: FastifyRequest) => parse(paramsSchema, request.params, 'not-found').id;
+const versionOf = (request: FastifyRequest) => parse(versionParamsSchema, request.params, 'not-found');
+const tabOf = (request: FastifyRequest) => parse(tabSchema, request.headers['x-tab']);
+
+export function definitionRoutes(app: FastifyInstance, store: ReturnType<typeof createStore>): void {
+  app.get('/definitions', async (request) => ({
+    items: await store.list(request.user, parse(listSchema, request.query)),
+  }));
+  app.post('/definitions', async (request, reply) =>
+    reply.code(201).send(await store.create(request.user, parse(createRequestSchema, request.body))),
+  );
+  app.get('/definitions/:id', async (request) => store.read(request.user, idOf(request)));
+  app.patch('/definitions/:id', async (request) => {
+    const [id, tab] = [idOf(request), tabOf(request)];
+    return { revision: await store.change(request.user, id, tab, parse(changeRequestSchema, request.body)) };
+  });
+  app.delete('/definitions/:id', async (request, reply) => {
+    await store.remove(request.user, idOf(request));
+    return reply.code(204).send();
+  });
+
+  app.get('/definitions/:id/versions', async (request) => ({
+    items: await store.versions(request.user, idOf(request)),
+  }));
+  app.post('/definitions/:id/versions', async (request, reply) => {
+    const id = idOf(request);
+    const { name } = parse(versionRequestSchema, request.body);
+    return reply.code(201).send(await store.createVersion(request.user, id, name));
+  });
+  app.get('/definitions/:id/versions/:version', async (request) => {
+    const { id, version } = versionOf(request);
+    return store.version(request.user, id, version);
+  });
+  app.post('/definitions/:id/versions/:version/restore', async (request) => {
+    const { id, version } = versionOf(request);
+    return store.restore(request.user, id, version, tabOf(request));
+  });
+
+  app.put('/definitions/:id/lock', async (request) => {
+    const [id, tab] = [idOf(request), tabOf(request)];
+    const { takeOver = false } = parse(lockRequestSchema, request.body ?? {});
+    return store.lock(request.user, id, tab, takeOver);
+  });
+  app.delete('/definitions/:id/lock', async (request, reply) => {
+    await store.unlock(request.user, idOf(request), tabOf(request));
+    return reply.code(204).send();
+  });
+}

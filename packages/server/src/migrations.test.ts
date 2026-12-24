@@ -1,0 +1,128 @@
+import { newDefinition } from '@mapstudio/core';
+import { sql } from 'kysely';
+import { expect, test } from 'vitest';
+import { createStore } from './definitions/store.ts';
+import { migrate } from './migrate.ts';
+import { migrations } from './migrations/index.ts';
+import { asAdmin, describeWithDatabase, useDatabase } from './testing/database.ts';
+
+const user = { username: 'amber' };
+
+describeWithDatabase('migrations', () => {
+  const context = useDatabase(false);
+  const { database } = context.open();
+  const catalogue = async () =>
+    (
+      await sql`select table_name, column_name, data_type, is_nullable, column_default from information_schema.columns
+        where table_schema = 'public' and table_name not like 'kysely%' order by 1, 2`.execute(database)
+    ).rows;
+  const constraints = async () =>
+    (
+      await sql`select conrelid::regclass::text as relation, pg_get_constraintdef(oid) as definition from pg_constraint
+        where connamespace = 'public'::regnamespace order by 1, 2`.execute(database)
+    ).rows;
+  const store = createStore({ database, now: () => new Date(), newId: () => crypto.randomUUID() });
+
+  test('two services that start at once migrate once', async () => {
+    for (let i = 0; i < 5; i++) {
+      await Promise.all([1, 2, 3].map(() => migrate(context.url, 'up')));
+      expect((await sql`select name from kysely_migration`.execute(database)).rows).toEqual([
+        { name: '0001-definitions' },
+      ]);
+      await sql`drop schema public cascade`.execute(database);
+      await sql`create schema public`.execute(database);
+    }
+  });
+  test('up, down, up gives the same tables, and down leaves none', async () => {
+    await migrate(context.url, 'up');
+    const before = [await catalogue(), await constraints()];
+    expect(before[0]).toContainEqual(
+      expect.objectContaining({ table_name: 'definitions', column_name: 'layout', is_nullable: 'YES' }),
+    );
+    await migrate(context.url, 'down');
+    expect(await catalogue()).toEqual([]);
+    await migrate(context.url, 'up');
+    expect([await catalogue(), await constraints()]).toEqual(before);
+  });
+
+  const second = {
+    ...migrations,
+    '0002-later': {
+      up: async (db: typeof database) => {
+        await sql`alter table definitions add column later text`.execute(db);
+      },
+      down: async (db: typeof database) => {
+        await sql`alter table definitions drop column later`.execute(db);
+      },
+    },
+  };
+  test('an older service refuses a newer base, and starts again after down', async () => {
+    const created = await store.create(user, { definition: newDefinition('page-1'), layout: null });
+    await migrate(context.url, 'up', second);
+    await expect(migrate(context.url, 'up')).rejects.toThrow('0002-later is missing');
+    await migrate(context.url, 'down', second);
+    await migrate(context.url, 'up');
+    expect(await store.read(user, created.id)).toEqual(created);
+  });
+  test('a migration that fails halfway leaves nothing behind, and the next start repairs it', async () => {
+    const broken = {
+      ...migrations,
+      '0002-later': {
+        ...second['0002-later'],
+        up: async (db: typeof database) => {
+          await second['0002-later'].up(db);
+          await sql`select 1 / 0`.execute(db);
+        },
+      },
+    };
+    const before = await catalogue();
+    await expect(migrate(context.url, 'up', broken)).rejects.toThrow('0002-later failed: 22012');
+    expect(await catalogue()).toEqual(before);
+    await migrate(context.url, 'up', second);
+    expect(await catalogue()).toContainEqual(expect.objectContaining({ column_name: 'later' }));
+    await migrate(context.url, 'down', second);
+  });
+  test('a migration may last longer than a request', async () => {
+    const slow = {
+      ...migrations,
+      '0002-later': {
+        ...second['0002-later'],
+        up: async (db: typeof database) => {
+          await sql`select pg_sleep(6)`.execute(db);
+        },
+        down: async () => {},
+      },
+    };
+    await migrate(context.url, 'up', slow);
+    await migrate(context.url, 'down', slow);
+  }, 15_000);
+  test('a cut during a migration leaves the previous state', async () => {
+    const before = await catalogue();
+    const cut = {
+      ...migrations,
+      '0002-later': {
+        ...second['0002-later'],
+        up: async (db: typeof database) => {
+          await second['0002-later'].up(db);
+          await context.cut();
+          await sql`select 1`.execute(db);
+        },
+      },
+    };
+    await expect(migrate(context.url, 'up', cut)).rejects.toThrow();
+    expect(await catalogue()).toEqual(before);
+    await migrate(context.url, 'up');
+  });
+  test('an address that cannot be reached is not repeated in the error', async () => {
+    const error = await migrate('postgres://someone:hidden@127.0.0.1:1/x', 'up').catch((e) => e);
+    expect(`${error.stack}${JSON.stringify(error)}`).toContain('ECONNREFUSED');
+    expect(`${error.stack}${JSON.stringify(error)}`).not.toContain('hidden');
+  });
+  test('the database refuses a revision below 1', async () => {
+    await expect(
+      asAdmin(async () => {
+        await sql`update definitions set revision = 0`.execute(database);
+      }),
+    ).rejects.toThrow('definitions_revision_check');
+  });
+});

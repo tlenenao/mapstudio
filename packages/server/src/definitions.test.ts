@@ -1,0 +1,459 @@
+import { randomUUID } from 'node:crypto';
+import { applyPatches, type Block, type Definition, type JsonPatch, newDefinition } from '@mapstudio/core';
+import { sql } from 'kysely';
+import { expect, test } from 'vitest';
+import { describeWithDatabase, useDatabase } from './testing/database.ts';
+import { layoutOf, open, retitle, startService, titled } from './testing/service.ts';
+
+const table = (id: string, cell: string | number | null, rows = 500, columns = 20): Block => ({
+  id,
+  mode: 'auto',
+  alt: null,
+  placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+  type: 'table',
+  title: null,
+  columns: Array.from({ length: columns }, () => ({
+    name: 'Zone',
+    kind: typeof cell === 'number' ? ('number' as const) : ('text' as const),
+  })),
+  rows: Array.from({ length: rows }, () => Array.from({ length: columns }, () => cell)),
+  source: 'Saisie manuelle',
+  date: '2026-01-15',
+});
+const withBlocks = (...blocks: Block[]): Definition => ({
+  ...newDefinition('page-1'),
+  pages: [{ id: 'page-1', blocks }],
+});
+
+describeWithDatabase('definitions', () => {
+  const context = useDatabase();
+  const { database } = context.open();
+  const service = startService(database);
+  const amber = service.as('amber');
+  const changesOf = async (url: string) =>
+    (
+      await sql<
+        Record<string, unknown>
+      >`select revision, change_id, author, label, patches from definition_changes
+        where definition_id = ${url.split('/').at(-1)}::uuid order by revision`.execute(database)
+    ).rows;
+
+  test('creates, then reads the same thing', async () => {
+    const definition = titled('Bilan');
+    const created = await amber('POST', '/api/definitions', { definition, layout: layoutOf('a') });
+    expect(created.status).toBe(201);
+    expect(created.body).toEqual({
+      id: expect.any(String),
+      revision: 1,
+      updatedAt: '2026-01-15T10:00:00.000Z',
+      definition,
+      layout: layoutOf('a'),
+    });
+    const read = await amber('GET', `/api/definitions/${created.body.id}`);
+    expect([read.status, read.body]).toEqual([200, created.body]);
+    // jsonb sorts the keys. The fingerprint of a text must not depend on it.
+    expect(JSON.stringify(read.body.definition)).toBe(JSON.stringify(created.body.definition));
+  });
+  test('applies a change and signs it', async () => {
+    const url = await open(amber);
+    const change = retitle('Deux', 1);
+    expect((await amber('PATCH', url, change)).body).toEqual({ revision: 2 });
+    const { body } = await amber('GET', url);
+    expect([body.revision, body.definition.title.text]).toEqual([2, 'Deux']);
+    expect(await changesOf(url)).toEqual([
+      {
+        revision: 2,
+        change_id: change.changeId,
+        author: 'amber',
+        label: 'Changer le titre',
+        patches: change.patches,
+      },
+    ]);
+  });
+  test('stores the patches that the schema gave back, not those received', async () => {
+    const url = await open(amber);
+    const text = JSON.stringify(
+      retitle('Deux', 1, {
+        patches: [{ op: 'add', path: '/pages/0/blocks/0', value: table('t', 'a', 1, 1) }],
+      }),
+    );
+    // Fastify refuses `__proto__` on its own; `constructor` with a prototype too.
+    for (const key of ['"__proto__":{"a":1}', '"constructor":{"prototype":{"a":1}}']) {
+      const { status, body } = await amber('PATCH', url, text.replace('"value":{', `"value":{${key},`), {
+        'content-type': 'application/json',
+      });
+      expect([status, body]).toEqual([400, { error: 'invalid' }]);
+    }
+    expect(await changesOf(url)).toEqual([]);
+  });
+  test('gives its first answer to a change sent again, even after others', async () => {
+    const url = await open(amber);
+    const change = retitle('Deux', 1);
+    await amber('PATCH', url, change);
+    await amber('PATCH', url, retitle('Trois', 2));
+    expect(await amber('PATCH', url, change)).toMatchObject({ status: 200, body: { revision: 2 } });
+    const spelled = { ...change, changeId: change.changeId.toUpperCase() };
+    expect(await amber('PATCH', url, spelled)).toMatchObject({ status: 200, body: { revision: 2 } });
+    expect(await changesOf(url)).toHaveLength(2);
+    expect((await amber('GET', url)).body.definition.title.text).toBe('Trois');
+  });
+  test('refuses an older revision, and gives the current one', async () => {
+    const url = await open(amber);
+    await amber('PATCH', url, retitle('Deux', 1));
+    for (const revision of [1, 3])
+      expect(await amber('PATCH', url, retitle('Trois', revision))).toMatchObject({
+        status: 409,
+        body: { error: 'conflict', revision: 2 },
+      });
+  });
+  test('keeps the lines through a change without lines, a version and a restoration', async () => {
+    const url = await open(amber);
+    const layout = async () => (await amber('GET', url)).body.layout;
+    await amber('PATCH', url, retitle('Deux', 1, { layout: layoutOf('a') }));
+    await amber('PATCH', url, retitle('Trois', 2));
+    expect(await layout()).toEqual(layoutOf('a'));
+    const version = await amber('POST', `${url}/versions`, { name: 'Validée' });
+    await amber('PATCH', url, retitle('Quatre', 3, { layout: layoutOf('b') }));
+    expect(await layout()).toEqual(layoutOf('b'));
+    expect((await amber('GET', `${url}/versions/${version.body.id}`)).body.layout).toEqual(layoutOf('a'));
+    await amber('POST', `${url}/versions/${version.body.id}/restore`);
+    expect(await layout()).toEqual(layoutOf('a'));
+  });
+  test('gives each version its own content', async () => {
+    const url = await open(amber);
+    const { body: one } = await amber('POST', `${url}/versions`, { name: 'Un' });
+    await amber('PATCH', url, retitle('Deux', 1));
+    const { body: two } = await amber('POST', `${url}/versions`, { name: 'Deux' });
+    const titleOf = async (id: string) =>
+      (await amber('GET', `${url}/versions/${id}`)).body.definition.title.text;
+    expect([await titleOf(one.id), await titleOf(two.id)]).toEqual(['Un', 'Deux']);
+  });
+  test('restores revision 1 from revision 5 as revision 6, without erasing anything', async () => {
+    const url = await open(amber);
+    const version = await amber('POST', `${url}/versions`, { name: 'Première' });
+    expect(version).toMatchObject({ status: 201, body: { name: 'Première', revision: 1 } });
+    for (let i = 1; i < 5; i++) await amber('PATCH', url, retitle(`Titre ${i}`, i));
+    const before = await changesOf(url);
+    service.clock.now += 1000;
+    const restored = await amber('POST', `${url}/versions/${version.body.id}/restore`);
+    expect(restored).toMatchObject({ status: 200, body: { revision: 6, definition: titled('Un') } });
+    expect((await amber('GET', url)).body).toEqual(restored.body);
+    // Each revision after the first has its row, so that the log has no hole.
+    const after = await changesOf(url);
+    expect(after.slice(0, -1)).toEqual(before);
+    expect(after.at(-1)).toEqual({
+      revision: 6,
+      change_id: expect.any(String),
+      author: 'amber',
+      label: 'Première',
+      patches: expect.any(Array),
+    });
+    expect(applyPatches(titled('Titre 4'), after.at(-1)?.patches as JsonPatch[])).toEqual(titled('Un'));
+    expect((await amber('GET', `${url}/versions`)).body.items).toEqual([version.body]);
+    expect(await amber('PATCH', url, retitle('Ensuite', 6))).toMatchObject({ body: { revision: 7 } });
+    // The version did not follow.
+    expect((await amber('GET', `${url}/versions/${version.body.id}`)).body).toMatchObject({
+      id: url.split('/').at(-1),
+      revision: 1,
+      definition: titled('Un'),
+    });
+  });
+
+  test.each([
+    ['breaks the schema', [{ op: 'replace', path: '/title/text', value: '' }]],
+    ['writes to the prototype', [{ op: 'add', path: '/__proto__/x', value: 1 }]],
+    ['has an unknown path', [{ op: 'add', path: '/nothing', value: 1 }]],
+    ['is not a list', { op: 'remove', path: '/title' }],
+    ['is empty', []],
+    [
+      'is one too many',
+      Array.from({ length: 501 }, () => ({ op: 'replace', path: '/title/text', value: 'a' })),
+    ],
+    ['raises the version of the schema', [{ op: 'replace', path: '/schemaVersion', value: 2 }]],
+  ])('refuses a patch that %s, and keeps the revision', async (_, patches) => {
+    const url = await open(amber);
+    const answer = await amber('PATCH', url, retitle('Deux', 1, { patches }));
+    expect([answer.status, answer.body]).toEqual([400, { error: 'invalid' }]);
+    expect((await amber('GET', url)).body.revision).toBe(1);
+    expect(await changesOf(url)).toEqual([]);
+  });
+  test('refuses an array of twenty million holes at once', async () => {
+    const url = await open(amber);
+    const patches = [{ op: 'replace', path: '/pages/0/blocks/length', value: 20_000_000 }];
+    const memory = process.memoryUsage().rss;
+    const start = performance.now();
+    expect((await amber('PATCH', url, retitle('Deux', 1, { patches }))).status).toBe(400);
+    expect(performance.now() - start).toBeLessThan(100);
+    expect(process.memoryUsage().rss - memory).toBeLessThan(50_000_000);
+  });
+
+  // The database itself refuses NUL and lone surrogates: that would be an error of the service.
+  test.each(['\u0000', '\ud800', '\udc00'])('refuses %j in every text with 400', async (character) => {
+    await expect(sql`select ${JSON.stringify(character)}::jsonb`.execute(database)).rejects.toThrow();
+    const text = `a${character}`;
+    const url = await open(amber);
+    const block = { ...table('t', 'a', 1, 1), [text]: 1 };
+    const attempts = [
+      () => amber('POST', '/api/definitions', { definition: titled(text), layout: null }),
+      () => amber('POST', '/api/definitions', { definition: { ...titled('a'), [text]: 1 }, layout: null }),
+      () => amber('POST', '/api/definitions', { definition: titled('a'), layout: layoutOf(text) }),
+      () => amber('PATCH', url, retitle(text, 1)),
+      () => amber('PATCH', url, retitle('a', 1, { label: text })),
+      () => amber('PATCH', url, retitle('a', 1, { layout: layoutOf(text) })),
+      () => amber('PATCH', url, retitle('a', 1, { [text]: 1 })),
+      () => amber('PATCH', url, retitle('a', 1, { patches: [{ op: 'remove', path: `/${text}` }] })),
+      () =>
+        amber(
+          'PATCH',
+          url,
+          retitle('a', 1, { patches: [{ op: 'add', path: '/pages/0/blocks/0', value: block }] }),
+        ),
+      () => amber('POST', `${url}/versions`, { name: text }),
+      () => amber('PUT', `${url}/lock`, { [text]: true }),
+    ];
+    for (const attempt of attempts) {
+      const answer = await attempt();
+      expect([answer.status, answer.body]).toEqual([400, { error: 'invalid' }]);
+    }
+  });
+  test('stores every other character as it is', async () => {
+    const text = 'é e\u0301 😀 \\u0000 "\' \u2028 \ufeff';
+    const url = await open(amber);
+    expect((await amber('PATCH', url, retitle(text, 1, { label: text }))).status).toBe(200);
+    expect((await amber('GET', url)).body.definition.title.text).toBe(text);
+    expect((await changesOf(url))[0]?.label).toBe(text.trim());
+  });
+  test('keeps the numbers exactly', async () => {
+    const definition = withBlocks(table('t', 0, 1, 7));
+    const values = [0.1, 1.2345678901234567e-30, 1e30, 123456789.12345679, -2.5, 9007199254740991, 1e-7];
+    Object.assign(definition.pages[0]?.blocks[0] ?? {}, { rows: [values] });
+    const { body } = await amber('POST', '/api/definitions', { definition, layout: null });
+    expect((await amber('GET', `/api/definitions/${body.id}`)).body.definition).toEqual(definition);
+  });
+
+  test.each([
+    ['a token among the properties', { definition: { ...titled('a'), token: 'x' }, layout: null }],
+    ['no layout', { definition: titled('a') }],
+    ['a more recent definition', { definition: { ...titled('a'), schemaVersion: 2 }, layout: null }],
+    ['a text', 'x'],
+    ['nothing', undefined],
+    ['a list', []],
+  ])('refuses to create from %s', async (_, body) => {
+    const answer = await amber('POST', '/api/definitions', body);
+    expect([answer.status, answer.body]).toEqual([400, { error: 'invalid' }]);
+  });
+  test('refuses what is not JSON, too deep or too large', async () => {
+    const send = (payload: string, type = 'application/json') =>
+      amber('POST', '/api/definitions', payload, { 'content-type': type });
+    const deep = 200_000;
+    for (const text of ['{', '', `${'['.repeat(deep)}${']'.repeat(deep)}`, '{"definition":1,"layout":1}'])
+      expect(await send(text)).toMatchObject({ status: 400, body: { error: 'invalid' } });
+    expect(await send('a=b', 'application/x-www-form-urlencoded')).toMatchObject({ status: 400 });
+    expect(await send(`"${'a'.repeat(3_000_000)}"`)).toMatchObject({
+      status: 413,
+      body: { error: 'too-large' },
+    });
+  });
+
+  test('does not let small changes add up to more than one request may hold', async () => {
+    const url = await open(amber);
+    const add = (id: string, revision: number) =>
+      amber(
+        'PATCH',
+        url,
+        retitle('a', revision, {
+          patches: [{ op: 'add', path: '/pages/0/blocks/0', value: table(id, 'x'.repeat(500), 180, 20) }],
+        }),
+      );
+    expect(await add('one', 1)).toMatchObject({ status: 200 });
+    expect(await add('two', 2)).toMatchObject({ status: 413, body: { error: 'too-large' } });
+    expect((await amber('GET', url)).body.revision).toBe(2);
+  });
+
+  test('lists its own infographics, the most recent first, page by page', async () => {
+    const jade = service.as('jade');
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      service.clock.now += 1000;
+      ids.unshift(
+        (await jade('POST', '/api/definitions', { definition: titled(`N${i}`), layout: null })).body.id,
+      );
+    }
+    const first = (await jade('GET', '/api/definitions?limit=2')).body.items;
+    expect(first).toEqual([
+      { id: ids[0], title: 'N4', format: 'a4-portrait', revision: 1, updatedAt: expect.any(String) },
+      expect.objectContaining({ id: ids[1] }),
+    ]);
+    const next = (await jade('GET', `/api/definitions?limit=50&before=${first[1].updatedAt}`)).body.items;
+    expect(next.map(({ id }: { id: string }) => id)).toEqual(ids.slice(2));
+    await jade('PUT', `/api/definitions/${ids[4]}/lock`, {});
+    service.clock.now += 1000;
+    await jade('PATCH', `/api/definitions/${ids[4]}`, retitle('Repris', 1));
+    expect((await jade('GET', '/api/definitions')).body.items[0]).toMatchObject({
+      title: 'Repris',
+      revision: 2,
+    });
+  });
+  test('no infographic is lost between two pages when several have the same date', async () => {
+    const coral = service.as('coral');
+    for (let i = 0; i < 5; i++)
+      await coral('POST', '/api/definitions', { definition: titled(`N${i}`), layout: null });
+    const seen = new Set<string>();
+    let before = '';
+    for (;;) {
+      const { items } = (await coral('GET', `/api/definitions?limit=2${before}`)).body;
+      if (items.length === 0) break;
+      for (const { id } of items) seen.add(id);
+      before = `&before=${items.at(-1).updatedAt}`;
+    }
+    expect(seen.size).toBe(5);
+  });
+  test.each([
+    'limit=0',
+    'limit=101',
+    'limit=1e1',
+    'limit=',
+    'limit=2&limit=3',
+    'before=yesterday',
+    'before=2026-13-01T00:00:00Z',
+    'before=%00',
+    'other=1',
+  ])('refuses the list with %s', async (query) => {
+    expect(await amber('GET', `/api/definitions?${query}`)).toMatchObject({ status: 400 });
+  });
+  test.each(['0000-01-01T00:00:00Z', '9999-12-31T23:59:59Z'])(
+    'lists before the extreme date %s',
+    async (date) => {
+      expect((await amber('GET', `/api/definitions?before=${date}`)).status).toBe(200);
+    },
+  );
+
+  test('deletes: everything then answers 404, and the content stays in the database', async () => {
+    const url = await open(amber);
+    const version = await amber('POST', `${url}/versions`, { name: 'V' });
+    expect(await amber('DELETE', url)).toMatchObject({ status: 204, body: null });
+    // In two parts: one person writes 4 times at once at most.
+    const answers = await Promise.all([
+      amber('GET', url),
+      amber('DELETE', url),
+      amber('PATCH', url, retitle('Deux', 1)),
+      amber('GET', `${url}/versions`),
+      amber('GET', `${url}/versions/${version.body.id}`),
+    ]);
+    answers.push(
+      ...(await Promise.all([
+        amber('POST', `${url}/versions`, { name: 'V' }),
+        amber('POST', `${url}/versions/${version.body.id}/restore`),
+        amber('PUT', `${url}/lock`, { takeOver: true }),
+        amber('DELETE', `${url}/lock`),
+      ])),
+    );
+    expect(answers.map(({ status }) => status)).toEqual(answers.map(() => 404));
+    const id = url.split('/').at(-1);
+    expect((await amber('GET', '/api/definitions?limit=100')).body.items).not.toContainEqual(
+      expect.objectContaining({ id }),
+    );
+    const { rows } = await sql`select definition from definitions where id = ${id}::uuid`.execute(database);
+    expect(rows).toEqual([{ definition: titled('Un') }]);
+  });
+
+  describeWithDatabase('the rights', () => {
+    const jade = service.as('jade');
+    const routes = (url: string, version: string) =>
+      [
+        ['GET', url],
+        ['PATCH', url, retitle('Volé', 1)],
+        ['DELETE', url],
+        ['GET', `${url}/versions`],
+        ['POST', `${url}/versions`, { name: 'V' }],
+        ['GET', `${url}/versions/${version}`],
+        ['POST', `${url}/versions/${version}/restore`],
+        ['PUT', `${url}/lock`, {}],
+        ['PUT', `${url}/lock`, { takeOver: true }],
+        ['DELETE', `${url}/lock`],
+      ] as const;
+    test('the infographic of someone else answers 404 on every route, with the same tab too', async () => {
+      const tab = randomUUID();
+      const owner = service.as('amber', tab);
+      const url = await open(owner);
+      const { body: version } = await owner('POST', `${url}/versions`, { name: 'V' });
+      const other = service.as('jade', tab);
+      for (const [method, path, body] of routes(url, version.id))
+        expect([method, path, await other(method, path, body)]).toMatchObject([
+          method,
+          path,
+          { status: 404, body: { error: 'not-found' } },
+        ]);
+      expect((await jade('GET', '/api/definitions?limit=100')).body.items).not.toContainEqual(
+        expect.objectContaining({ id: url.split('/').at(-1) }),
+      );
+      // Neither the content nor the lock moved.
+      expect((await owner('PATCH', url, retitle('Deux', 1))).body).toEqual({ revision: 2 });
+      expect((await owner('GET', `${url}/versions`)).body.items).toHaveLength(1);
+    });
+    test('a version is only reached through its own infographic', async () => {
+      const [mine, other] = [await open(amber), await open(amber)];
+      const { body: version } = await amber('POST', `${mine}/versions`, { name: 'V' });
+      const theirs = await open(jade);
+      for (const [call, url] of [
+        [amber, other],
+        [jade, theirs],
+      ] as const) {
+        expect(await call('GET', `${url}/versions/${version.id}`)).toMatchObject({ status: 404 });
+        expect(await call('POST', `${url}/versions/${version.id}/restore`)).toMatchObject({ status: 404 });
+        expect((await call('GET', url)).body.revision).toBe(1);
+      }
+    });
+    test.each(['x', '1', '%00', 'null', "' or 1=1 --".replaceAll(' ', '%20'), `${randomUUID()}0`, '{}'])(
+      'the identifier %s answers 404',
+      async (id) => {
+        for (const [method, path, body] of routes(`/api/definitions/${id}`, randomUUID()))
+          expect(await amber(method, path, body)).toMatchObject({
+            status: 404,
+            body: { error: 'not-found' },
+          });
+        const url = await open(amber);
+        expect(await amber('GET', `${url}/versions/${id}`)).toMatchObject({ status: 404 });
+        expect(await amber('POST', `${url}/versions/${id}/restore`)).toMatchObject({ status: 404 });
+      },
+    );
+    // Two accounts may differ by that alone: neither ever receives the work of the other.
+    test.each([
+      ['amber', 'Amber'],
+      ['h\u00e9l', 'he\u0301l'],
+      ['amber', 'amber '],
+      ['amber', '\u0430mber'],
+    ])('%j and %j are two persons', async (first, second) => {
+      const person = (username: string) => {
+        service.portal.answer = async () => Response.json({ username });
+        return service.as(randomUUID());
+      };
+      const usual = service.portal.answer;
+      try {
+        const one = person(first);
+        const url = await open(one);
+        const two = person(second);
+        expect((await two('GET', url)).status).toBe(404);
+        expect((await one('GET', url)).status).toBe(200);
+      } finally {
+        service.portal.answer = usual;
+      }
+    });
+  });
+
+  test('a definition stored by a more recent service is not declared invalid for good', async () => {
+    const url = await open(amber);
+    const id = url.split('/').at(-1);
+    await sql`update definitions set definition = jsonb_set(definition, '{schemaVersion}', '99') where id = ${id}::uuid`.execute(
+      database,
+    );
+    for (const answer of [await amber('GET', url), await amber('PATCH', url, retitle('Deux', 1))])
+      expect(answer).toMatchObject({ status: 503, body: { error: 'unavailable' } });
+  });
+  test('stores the largest definition', async () => {
+    const definition = withBlocks(...['a', 'b', 'c', 'd'].map((id) => table(id, 'abcdefgh')));
+    const { status, body } = await amber('POST', '/api/definitions', { definition, layout: null });
+    expect(status).toBe(201);
+    expect((await amber('GET', `/api/definitions/${body.id}`)).body.definition).toEqual(definition);
+  });
+});
