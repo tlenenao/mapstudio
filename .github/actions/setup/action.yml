@@ -1,0 +1,13 @@
+name: setup
+description: Installs Node, the pnpm version pinned in package.json, and the locked dependencies
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with: { node-version-file: .nvmrc }
+    - run: npm install --prefix .tools --no-save --no-package-lock --ignore-scripts "$(node -p 'require("./package.json").packageManager')"
+      shell: bash
+    - run: echo "$PWD/.tools/node_modules/.bin" >> "$GITHUB_PATH"
+      shell: bash
+    - run: pnpm install --frozen-lockfile
+      shell: bash

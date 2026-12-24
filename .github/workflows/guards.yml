@@ -18,7 +18,8 @@ jobs:
         with: { fetch-depth: 0, persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .nvmrc }
-      - run: node --test scripts/*.test.mjs
+      # No dependencies here: the job "unit" runs all the script tests.
+      - run: node --test scripts/check-*.test.mjs scripts/pre-commit.test.mjs
       - run: node scripts/check-forbidden.mjs
         env:
           FORBIDDEN_TERMS: ${{ secrets.FORBIDDEN_TERMS }}
