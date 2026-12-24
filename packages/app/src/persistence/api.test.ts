@@ -1,4 +1,4 @@
-import { DEFAULT_THEME, type Definition, newDefinition } from '@mapstudio/core';
+import { DEFAULT_THEME, type Definition, newDefinition, SCHEMA_VERSION } from '@mapstudio/core';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ApiFailure, createApiClient, createRequest, type FileRequest, mayBeCreated } from './api.ts';
 import { createFakeService } from './testing/service.ts';
@@ -24,6 +24,7 @@ const answering = (response: () => Response) => {
 const request = (changeId = crypto.randomUUID()) => ({
   changeId,
   baseRevision: 1,
+  schemaVersion: SCHEMA_VERSION,
   label: 'titre',
   patches: [{ op: 'replace' as const, path: '/title/text', value: 'Autre' }],
   layout: null,
@@ -127,6 +128,17 @@ test('a map that is refused is named by its block', async () => {
   });
 });
 // A proxy, or a page of an access point: whether the service did the work is unknown, so nothing is final.
+test('a change of a page left open on the first application: conflict, and nothing is written', async () => {
+  const { service, api } = setup();
+  await api.lock(ID);
+  const { schemaVersion: _, ...old } = request();
+  const stale = { ...old, schemaVersion: 1 };
+  await expect(api.change(ID, stale)).rejects.toMatchObject({ code: 'conflict', revision: 1 });
+  expect(service.find(ID)).toMatchObject({ revision: 1, definition: newDefinition('page-1') });
+  // Known already: its answer, not a conflict.
+  service.find(ID).changes.set(stale.changeId, 1);
+  expect(await api.change(ID, stale)).toEqual({ revision: 1 });
+});
 test('the signed request serves the other routes of the service, with the same renewal', async () => {
   const { auth } = setup();
   const seen: [string, RequestInit][] = [];

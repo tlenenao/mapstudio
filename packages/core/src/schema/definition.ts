@@ -7,14 +7,25 @@ import {
   refSchema,
   rotationSchema,
 } from './common.ts';
-import { dataRequestSchema, entitySchema, periodSchema } from './data.ts';
+import {
+  columnSchema,
+  dataBindingSchema,
+  dataRequestSchema,
+  entitySchema,
+  MAX_TABLE_COLUMNS,
+  MAX_TABLE_ROWS,
+  periodSchema,
+} from './data.ts';
 import { formatIdSchema } from './format.ts';
-import { richTextSchema } from './text.ts';
+import { richTextSchema, textRoleSchema } from './text.ts';
 import { z } from './zod.ts';
+
+// In browsers and in Node alike, but in none of the types that this package may use.
+declare const URL: new (url: string) => { username: string; password: string };
 
 // Any added, changed or removed field raises this number and adds a migration: an older version of the
 // application then answers `too-recent` instead of `invalid`, and leaves the work untouched.
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const slotIdSchema = z.enum(['banner', 'hero', 'main', 'side', 'footer']);
 export type SlotId = z.infer<typeof slotIdSchema>;
@@ -57,30 +68,143 @@ export const chartKindSchema = z.enum([
   'area',
   'donut',
   'histogram',
+  'lollipop',
+  'dumbbell',
+  'ranking',
+  'reference-bar',
+  'bullet',
+  'stacked-area',
+  'slope',
+  'timeline',
+  'waffle',
+  'pictograms',
+  'box-plot',
+  'pyramid',
+  'scatter',
+  'bubble',
+  'heatmap',
+  'schematic-map',
+  'locator-map',
 ]);
 export type ChartKind = z.infer<typeof chartKindSchema>;
 
-export const MAX_TABLE_ROWS = 500;
-export const MAX_TABLE_COLUMNS = 20;
+const targetSchema = z.strictObject({ value: z.number(), label: z.string().min(1).max(80) }).nullable();
+
+export const chartOptionsSchema = z.strictObject({
+  // Key of a point: in the accent colour, the others in grey.
+  highlight: z.string().min(1).max(200).nullable(),
+  annotations: z
+    .array(
+      z.discriminatedUnion('kind', [
+        z.strictObject({
+          kind: z.literal('line'),
+          at: z.union([z.literal('mean'), z.number()]),
+          label: z.string().max(80),
+        }),
+        z.strictObject({
+          kind: z.literal('band'),
+          at: z.union([
+            z.literal('previous'),
+            z
+              .strictObject({ from: z.number(), to: z.number() })
+              .refine(({ from, to }) => from <= to, { error: 'from the lowest to the highest' }),
+          ]),
+          label: z.string().max(80),
+        }),
+        // Between two periods: a change of method, an opening.
+        z.strictObject({
+          kind: z.literal('event'),
+          key: z.string().max(40),
+          label: z.string().min(1).max(80),
+        }),
+        z.strictObject({ kind: z.literal('callout'), key: z.string().max(200), label: z.string().max(120) }),
+      ]),
+    )
+    .max(8),
+  target: targetSchema,
+  // One panel for each series, with shared scales.
+  multiples: z.boolean(),
+  icon: idSchema.nullable(),
+});
+export type ChartOptions = z.infer<typeof chartOptionsSchema>;
+// A new object each time: definitions are changed in place by recipes.
+export const neutralOptions = (): ChartOptions => ({
+  highlight: null,
+  annotations: [],
+  target: null,
+  multiples: false,
+  icon: null,
+});
+
+// Null: a colour of the theme.
+export const paintSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('solid'), color: hexColorSchema.nullable() }),
+  z.strictObject({
+    kind: z.literal('pattern'),
+    pattern: z.enum(['lines', 'dots']),
+    color: hexColorSchema.nullable(),
+  }),
+  z.strictObject({
+    kind: z.literal('gradient'),
+    from: hexColorSchema.nullable(),
+    to: hexColorSchema.nullable(),
+    direction: z.enum(['down', 'right']),
+  }),
+]);
+export type Paint = z.infer<typeof paintSchema>;
+
+const MAX_TABLES = 10;
+const MAX_TABLES_LENGTH = 300_000;
+// Entered by hand: the only data allowed in a definition. Its source and its date are required.
+export const typedTableSchema = z.strictObject({
+  id: idSchema,
+  name: z.string().min(1).max(200),
+  columns: z
+    .array(z.strictObject({ name: z.string().min(1).max(80), kind: z.enum(['text', 'number']) }))
+    .min(1)
+    .max(MAX_TABLE_COLUMNS),
+  rows: z
+    .array(z.array(z.union([z.string().max(500), z.number(), z.null()])).max(MAX_TABLE_COLUMNS))
+    .max(MAX_TABLE_ROWS),
+  source: z.string().min(1).max(500),
+  date: isoDateSchema,
+});
+export type TypedTable = z.infer<typeof typedTableSchema>;
+
+// Of the whole image, from 0 to 1. Decimals do not add up exactly.
+const MAX_EDGE = 1 + 1e-9;
+const cropSchema = z
+  .strictObject({
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    width: z.number().positive().max(1),
+    height: z.number().positive().max(1),
+  })
+  .refine(({ x, y, width, height }) => x + width <= MAX_EDGE && y + height <= MAX_EDGE, {
+    error: 'outside the image',
+  });
 
 export const blockSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...base,
     type: z.literal('text'),
-    role: z.enum(['title', 'subtitle', 'body', 'sources']),
+    role: textRoleSchema,
     text: richTextSchema,
   }),
   z.strictObject({
     ...base,
     type: z.literal('kpi'),
-    data: dataRequestSchema,
+    kind: z.enum(['figure', 'sparkline', 'gauge', 'progress']),
+    target: targetSchema,
+    data: dataBindingSchema,
     label: z.string().max(200).nullable(),
   }),
   z.strictObject({
     ...base,
     type: z.literal('chart'),
     kind: chartKindSchema,
-    data: dataRequestSchema,
+    data: dataBindingSchema,
+    options: chartOptionsSchema,
     title: z.string().max(200).nullable(),
   }),
   z.strictObject({
@@ -106,24 +230,55 @@ export const blockSchema = z.discriminatedUnion('type', [
     ...base,
     type: z.literal('table'),
     title: z.string().max(200).nullable(),
-    // Entered by hand: the only data allowed in a definition. Its source and its date are required.
-    columns: z
-      .array(z.strictObject({ name: z.string().min(1).max(80), kind: z.enum(['text', 'number']) }))
-      .min(1)
-      .max(MAX_TABLE_COLUMNS),
-    rows: z
-      .array(z.array(z.union([z.string().max(500), z.number(), z.null()])).max(MAX_TABLE_COLUMNS))
-      .max(MAX_TABLE_ROWS),
-    source: z.string().min(1).max(500),
-    date: isoDateSchema,
+    data: z.discriminatedUnion('from', [
+      z.strictObject({ from: z.literal('catalogue'), request: dataRequestSchema }),
+      z.strictObject({
+        from: z.literal('table'),
+        table: idSchema,
+        columns: z.array(columnSchema).min(1).max(MAX_TABLE_COLUMNS),
+      }),
+    ]),
+    decor: z.strictObject({
+      bars: z.boolean(),
+      arrows: z.boolean(),
+      heat: z.boolean(),
+      sparkline: z.boolean(),
+    }),
   }),
-  z.strictObject({ ...base, type: z.literal('pictogram'), icon: refSchema }),
-  z.strictObject({ ...base, type: z.literal('image'), asset: idSchema }),
+  z.strictObject({
+    ...base,
+    type: z.literal('pictogram'),
+    icon: idSchema,
+    tint: z.enum(['text', 'muted', 'primary', 'accent']),
+  }),
+  z.strictObject({
+    ...base,
+    type: z.literal('image'),
+    // Null: not chosen yet.
+    asset: idSchema.nullable(),
+    crop: cropSchema,
+    tone: z.enum(['original', 'monochrome']),
+  }),
   z.strictObject({
     ...base,
     type: z.literal('shape'),
-    shape: z.enum(['rectangle', 'line']),
-    fill: hexColorSchema.nullable(),
+    shape: z.enum(['rectangle', 'frame', 'line', 'arrow']),
+    paint: paintSchema,
+  }),
+  z.strictObject({
+    ...base,
+    type: z.literal('qr'),
+    // Printed for anyone to scan: never a password, nor anything but a page.
+    url: z
+      .url({ protocol: /^https?$/, abort: true })
+      .max(500)
+      .refine(
+        (url) => {
+          const { username, password } = new URL(url);
+          return !username && !password;
+        },
+        { error: 'an address without credentials' },
+      ),
   }),
 ]);
 export type Block = z.infer<typeof blockSchema>;
@@ -146,7 +301,13 @@ export const definitionSchema = bounded(
         period: periodSchema,
         format: formatIdSchema,
       }),
+      mentions: z.strictObject({
+        // An identifier of the configuration, `default` for its own choice, or null for none.
+        licence: idSchema.nullable(),
+        note: z.string().max(500).nullable(),
+      }),
       template: z.strictObject({ ref: refSchema, density: z.union([z.literal('auto'), densitySchema]) }),
+      tables: z.array(typedTableSchema).max(MAX_TABLES),
       // Exactly one page until multi-page documents exist.
       pages: z.array(pageSchema).length(1),
       refresh: z.strictObject({ every: z.enum(['month', 'quarter', 'half-year', 'year']).nullable() }),
@@ -161,29 +322,44 @@ export const definitionSchema = bounded(
       }),
     })
     .superRefine((definition, context) => {
+      const refuse = (message: string, path: (string | number)[]) =>
+        context.addIssue({ code: 'custom', message, path });
+      const tables = new Map<string, TypedTable>();
+      let length = 0;
+      definition.tables.forEach((table, t) => {
+        if (tables.has(table.id)) refuse('duplicate table id', ['tables', t, 'id']);
+        tables.set(table.id, table);
+        table.rows.forEach((row, r) => {
+          for (const cell of row) if (cell !== null) length += String(cell).length;
+          const valid =
+            row.length === table.columns.length &&
+            row.every(
+              (cell, c) =>
+                cell === null || typeof cell === (table.columns[c]?.kind === 'number' ? 'number' : 'string'),
+            );
+          if (!valid) refuse('row does not match the columns', ['tables', t, 'rows', r]);
+        });
+      });
+      if (length > MAX_TABLES_LENGTH) refuse('the tables are too long', ['tables']);
       const seen = new Set<string>();
       definition.pages.forEach((page, p) => {
         page.blocks.forEach((block, b) => {
           const path = ['pages', p, 'blocks', b];
-          if (seen.has(block.id))
-            context.addIssue({ code: 'custom', message: 'duplicate block id', path: [...path, 'id'] });
+          if (seen.has(block.id)) refuse('duplicate block id', [...path, 'id']);
           seen.add(block.id);
-          if (block.type !== 'table') return;
-          block.rows.forEach((row, r) => {
-            const valid =
-              row.length === block.columns.length &&
-              row.every(
-                (cell, c) =>
-                  cell === null ||
-                  typeof cell === (block.columns[c]?.kind === 'number' ? 'number' : 'string'),
-              );
-            if (!valid)
-              context.addIssue({
-                code: 'custom',
-                message: 'row does not match the columns',
-                path: [...path, 'rows', r],
-              });
-          });
+          if (!('data' in block) || block.data.from !== 'table') return;
+          const { data } = block;
+          const table = tables.get(data.table);
+          if (!table) {
+            refuse('unknown table', [...path, 'data', 'table']);
+            return;
+          }
+          for (const [key, ranks] of Object.entries(data))
+            [ranks].flat().forEach((rank, i, all) => {
+              const at = [...path, 'data', key, ...(Array.isArray(ranks) ? [i] : [])];
+              if (typeof rank === 'number' && rank >= table.columns.length) refuse('unknown column', at);
+              else if (all.indexOf(rank) < i) refuse('duplicate column', at);
+            });
         });
       });
     }),
@@ -206,7 +382,9 @@ export function newDefinition(
       period: { kind: 'last-complete', unit: 'year' },
       format,
     },
+    mentions: { licence: 'default', note: null },
     template: { ref: 'grid@1', density: 'auto' },
+    tables: [],
     pages: [{ id: pageId, blocks: [] }],
     refresh: { every: null },
     export: { formats: ['pdf'], profile: 'standard', bleed: 3 },

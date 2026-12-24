@@ -71,20 +71,31 @@ const layoutOf = (count: number, size: number): FrozenLayout => ({
 // A table whose source weighs nothing, and whose cells hold `size` characters in all.
 const table = (id: string, rows: number, columns: number, cell: string): JsonPatch => ({
   op: 'add',
-  path: '/pages/0/blocks/0',
+  path: '/tables/0',
   value: {
     id,
-    type: 'table',
-    mode: 'locked',
-    alt: null,
-    placement: { mode: 'grid', slot: 'main', order: 0, span: null },
-    title: null,
+    name: 'Prix',
     columns: Array.from({ length: columns }, () => ({ name: 'c', kind: 'text' })),
     rows: Array.from({ length: rows }, () => Array.from({ length: columns }, () => cell)),
     source: 's',
     date: '2026-01-01',
   },
 });
+// A text of `size` characters, at the start of the page.
+const text = (id: string, size: number, character = 'y'): JsonPatch => {
+  const runs = Array.from({ length: Math.ceil(size / 5000) }, (_, i) => ({
+    text: character.repeat(Math.min(5000, size - i * 5000)),
+  }));
+  return {
+    op: 'add',
+    path: '/pages/0/blocks/0',
+    value: {
+      ...{ id, type: 'text', role: 'body', mode: 'locked', alt: null },
+      placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+      text: [{ kind: 'body', align: 'left', runs }],
+    },
+  };
+};
 
 test('tells the revision that the service stored last', async () => {
   const tab = openTab(service);
@@ -184,6 +195,7 @@ test('a send that never arrived, then another revision: conflict, draft untouche
 test.each([
   [400, () => changeOf([{ op: 'replace', path: '/pages/0/id', value: '?' }]), 'served' as Fate],
   [413, () => titled('a'), 413 as Fate],
+  [500, () => titled('a'), 500 as Fate],
 ])('%i is final: one send, the draft stays, and what follows is still written', async (_, change, fate) => {
   patches(fate);
   const tab = await edited();
@@ -371,7 +383,7 @@ test('a silent service, then an infographic deleted meanwhile', async () => {
 test('a large layout goes with the last patches', async () => {
   const tab = await edited();
   tab.layout = layoutOf(270, 5000);
-  for (const id of ['a', 'b', 'c']) await tab.sync.add(changeOf([table(id, 100, 2, 'y'.repeat(500))]));
+  for (const id of ['a', 'b', 'c']) await tab.sync.add(changeOf([text(id, 100_000)]));
   await tab.sync.flush();
   expect(sent().map(({ patches, layout }) => [patches.length, layout === null])).toEqual([
     [2, true],
@@ -425,7 +437,7 @@ test('more than 105,000 values, all counted: several sends', async () => {
   // Two whole definitions of almost 50,000 values each, then small changes.
   const parts = (first: string) =>
     changeOf([
-      { op: 'replace', path: '/pages/0/blocks', value: [] },
+      { op: 'replace', path: '/tables', value: [] },
       ...['a', 'b', 'c', 'd'].map((id) => table(`${first}${id}`, 500, 20, 'x')),
     ]);
   for (const first of ['x', 'y', 'z']) await tab.sync.add(parts(first));
@@ -435,7 +447,7 @@ test('more than 105,000 values, all counted: several sends', async () => {
 });
 test('more than 1.5 MB in one change: sent whole', async () => {
   const tab = await edited();
-  await tab.sync.add(changeOf(['a', 'b', 'c', 'd'].map((id) => table(id, 40, 20, 'y'.repeat(500)))));
+  await tab.sync.add(changeOf(['a', 'b', 'c', 'd'].map((id) => text(id, 400_000))));
   await tab.sync.add(titled('a'));
   await tab.sync.flush();
   expect(sent().map(({ patches }) => patches.length)).toEqual([4, 1]);
@@ -450,7 +462,7 @@ test('a batch made smaller for the layout, its answer lost, its draft not writte
   };
   const tab = openTab(service, { drafts: { ...drafts, write } });
   await tab.sync.open();
-  for (const id of ['a', 'b', 'c']) await tab.sync.add(changeOf([table(id, 100, 2, 'y'.repeat(500))]));
+  for (const id of ['a', 'b', 'c']) await tab.sync.add(changeOf([text(id, 100_000)]));
   tab.layout = layoutOf(270, 5000);
   full = true;
   patches('lost');
@@ -510,9 +522,9 @@ test.each([
   };
   const tab = openTab(service, { drafts: { ...drafts, write } });
   await tab.sync.open();
-  await tab.sync.add(changeOf([table('a', 1, 1, 'x')]));
+  await tab.sync.add(changeOf([text('a', 1)]));
   closing = true;
-  void tab.sync.add(changeOf([table('b', 1, 1, 'x')]));
+  void tab.sync.add(changeOf([text('b', 1)]));
   void tab.sync.close();
   await lastTurns();
   tab.kill();
@@ -546,7 +558,7 @@ test('two tabs send the same draft, and one has a change more that is written no
 });
 test('closing with more than 64 KB: not tried, taken back at the next opening', async () => {
   const tab = await edited();
-  await tab.sync.add(changeOf([table('a', 70, 2, 'é'.repeat(250))]));
+  await tab.sync.add(changeOf([text('a', 35_000, 'é')]));
   await tab.sync.close();
   expect(sent()).toHaveLength(0);
   expect(await openTab(service).sync.open()).toMatchObject({ recovered: 1 });
@@ -625,7 +637,7 @@ test('a change during a send waits for the next one', async () => {
 test('the same revision, but changes that no longer apply: conflict', async () => {
   patches('lost');
   const tab = await edited();
-  await tab.sync.add(changeOf([table('a', 1, 1, 'x')]));
+  await tab.sync.add(changeOf([text('a', 1)]));
   await pass(30_000);
   await tab.sync.add(changeOf([{ op: 'remove', path: '/pages/0/blocks/0' }]));
   tab.kill();
@@ -644,7 +656,7 @@ test('a second send waits until the draft no longer names the first', async () =
   };
   const tab = openTab(service, { drafts: { ...drafts, write } });
   await tab.sync.open();
-  for (const id of ['a', 'b']) await tab.sync.add(changeOf([table(id, 250, 20, 'y'.repeat(200))]));
+  for (const id of ['a', 'b']) await tab.sync.add(changeOf([text(id, 1_000_000)]));
   const disk = held<void>();
   slow = disk.promise;
   const flushed = tab.sync.flush();
@@ -812,10 +824,10 @@ const blocks = () => service.find(ID).definition.pages[0]?.blocks.map(({ id }) =
 // The draft shown is older than the version of the service: a change made on it would hit another block.
 test('back after a silent service: not editable before the definition is handed over', async () => {
   const first = await edited();
-  for (const id of ['b', 'a']) await first.sync.add(changeOf([table(id, 1, 1, 'x')]));
+  for (const id of ['b', 'a']) await first.sync.add(changeOf([text(id, 1)]));
   await first.sync.close();
   first.kill();
-  service.elsewhere(ID, [table('new', 1, 1, 'x')]);
+  service.elsewhere(ID, [text('new', 1)]);
   service.fate = () => 'unreachable';
   const drafts = spy();
   const disk = held<void>();
@@ -995,7 +1007,7 @@ test.each(['since a change', 'since the opening'])(
 test('small changes add up to more than the service takes: final, the draft stays', async () => {
   const tab = await edited();
   for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) {
-    await tab.sync.add(changeOf([table(id, 40, 20, 'y'.repeat(500))]));
+    await tab.sync.add(changeOf([text(id, 400_000)]));
     await tab.sync.flush();
   }
   expect(tab.sync.getState()).toMatchObject({ status: 'rejected', pending: 1, unwritten: 0 });

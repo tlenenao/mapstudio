@@ -69,6 +69,19 @@ async function openInConflict(page: Page, service: FakeService): Promise<void> {
 }
 
 test.describe('the save', () => {
+  test('a stored infographic that nobody can read: says so, without a retry that would never end', async ({
+    page,
+    service,
+  }) => {
+    await signedIn(page);
+    service.fate = ({ name }) => (name === 'GET' ? 500 : 'served');
+    await page.goto(HOLDER);
+    await expect(page.getByRole('alert')).toContainText('MapStudio ne sait plus lire cette infographie');
+    await expect(page.getByRole('alert')).not.toContainText('ne répond pas');
+    await expect(button(page, 'Réessayer')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Revenir à la bibliothèque' })).toBeVisible();
+    await expectAccessible(page);
+  });
   test('says where the work is, at each step', async ({ page, service }) => {
     await open(page);
     await says(page, 'Enregistré à 08:42');
@@ -326,6 +339,45 @@ test.describe('a conflict', () => {
     await press(page, 'Réessayer');
     await expect(field(page)).toHaveValue('Changé ailleurs');
     await expect(editable(page)).toHaveText('modifiable');
+  });
+  test('undone here before an update, and changed elsewhere: says so', async ({ page, service }) => {
+    await open(page);
+    service.fate = ({ name }) => (name === 'PATCH' ? 'unreachable' : 'served');
+    await field(page).fill('X');
+    await field(page).fill('Bilan');
+    await says(page, 'Enregistré sur cet appareil');
+    await page.goto('/');
+    await expect(heading(page)).toHaveText('Bibliothèque');
+    // As the first version of the application would have left it.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const opening = indexedDB.open('mapstudio');
+          opening.onerror = () => reject(opening.error);
+          opening.onsuccess = () => {
+            const writing = opening.result.transaction('drafts', 'readwrite');
+            writing.objectStore('drafts').openCursor().onsuccess = ({ target }) => {
+              const cursor = (target as IDBRequest<IDBCursorWithValue | null>).result;
+              if (!cursor) return;
+              const { mentions: _, tables: __, ...definition } = cursor.value.base.definition;
+              const base = { ...cursor.value.base, definition: { ...definition, schemaVersion: 1 } };
+              cursor.update({ ...cursor.value, base });
+            };
+            writing.oncomplete = () => {
+              opening.result.close();
+              resolve();
+            };
+          };
+        }),
+    );
+    service.fate = () => 'served';
+    elsewhere(service);
+    await page.goto(HOLDER);
+    await expect(page.getByRole('alert')).toContainText('modifiée ailleurs depuis votre dernière visite');
+    await expect(field(page)).toHaveValue('Bilan');
+    await press(page, 'Choisir la version à garder');
+    await press(page, 'Reprendre la version enregistrée');
+    await expect(field(page)).toHaveValue('Changé ailleurs');
   });
   test('deleted elsewhere: only a copy is offered, and nothing is lost', async ({ page, service }) => {
     await open(page);

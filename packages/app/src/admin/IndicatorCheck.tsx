@@ -3,6 +3,7 @@ import {
   type DataRequest,
   describeKpi,
   type Indicator,
+  neutralRequest,
   type TimeUnit,
 } from '@mapstudio/core';
 import type { LayerCapabilities } from '@mapstudio/data';
@@ -26,6 +27,7 @@ async function tryIndicator({ data, settings }: DataSession, indicator: Indicato
     indicator: `${indicator.id}@${indicator.version}`,
     groupBy: { kind: 'none' },
     compare: 'none',
+    ...neutralRequest(),
   };
   const { timeZone } = settings;
   const today = todayIn(timeZone).toString();

@@ -7,8 +7,9 @@ import {
   type DefinitionRecord,
   type FrozenLayout,
   frozenLayoutSchema,
+  type JsonPatch,
   MAX_PATCHES,
-  migrate,
+  SCHEMA_VERSION,
 } from '@mapstudio/core';
 import { type ApiClient, codeOf, type FailureCode } from './api.ts';
 import type { Draft, DraftStore, Waiting } from './draft.ts';
@@ -82,8 +83,8 @@ const MAX_BYTES = 1_500_000;
 const MAX_VALUES = 105_000;
 const MAX_KEEPALIVE_BYTES = 64 * 1024;
 const MAX_LABEL = 240;
-// Of a request without its patches and its layout: five properties, a label, two identifiers.
-const ENVELOPE = { bytes: 2000, values: 5 };
+// Of a request without its patches and its layout: six properties, a label, two identifiers.
+const ENVELOPE = { bytes: 2000, values: 6 };
 
 type Size = { patches: number; bytes: number; values: number };
 type Batch = NonNullable<Draft['batch']>;
@@ -92,10 +93,11 @@ type Batch = NonNullable<Draft['batch']>;
  * claimed. `kept`: it must stay as it is.
  */
 type Hold = 'claimed' | 'refused' | 'kept';
-type Known = { draft: Draft; definition: Definition };
+/** `found`: the draft as it was written, perhaps in the form of an older application. */
+type Known = { draft: Draft; definition: Definition; found: Draft };
 
 // Refused again, however often the same request is sent.
-const FINAL = new Set<FailureCode>(['invalid', 'too-large', 'not-found', 'too-recent']);
+const FINAL = new Set<FailureCode>(['invalid', 'too-large', 'not-found', 'too-recent', 'unreadable']);
 const patchesOf = (changes: readonly Waiting[]) => changes.flatMap(({ patches }) => patches);
 
 const encoder = new TextEncoder();
@@ -132,15 +134,36 @@ function fits(changes: readonly Waiting[], layout?: FrozenLayout): boolean {
   return patches <= MAX_PATCHES && bytes <= MAX_BYTES && values <= MAX_VALUES;
 }
 
+const isOld = ({ base }: Draft) => base.definition.schemaVersion < SCHEMA_VERSION;
+/**
+ * The draft of an older application: its changes name places of the old form. They are made there, then become one
+ * change of the new form, whole. The first `count` arrived, and made `revision`.
+ */
+function upgrade(found: Draft, count = 0, revision = found.base.revision): Known {
+  const { pending, ...rest } = found;
+  const old = found.base.definition;
+  const base = {
+    ...found.base,
+    revision,
+    definition: applyPatches(old, patchesOf(pending.slice(0, count))),
+  };
+  const definition = applyPatches(old, patchesOf(pending));
+  const patches = (Object.keys(definition) as (keyof Definition)[])
+    .filter((key) => JSON.stringify(definition[key]) !== JSON.stringify(base.definition[key]))
+    .map((key) => ({ op: 'replace', path: `/${key}`, value: definition[key] }) as JsonPatch);
+  const last = pending.at(-1);
+  // Its identifier too: `persist` recognises by it the draft that this one replaces.
+  const waiting = last && patches.length > 0 ? [{ ...last, patches }] : [];
+  return { draft: { ...rest, base, pending: waiting, batch: null }, definition, found };
+}
 /** What the storage holds, when it is a draft that still gives a definition. */
 function understand(found: unknown): Known | 'none' | 'unreadable' {
-  const draft = found as Draft | undefined;
-  if (draft?.base === undefined) return 'none';
+  const stored = found as Draft | undefined;
+  if (stored?.base === undefined) return 'none';
   try {
-    const base = { ...draft.base, definition: migrate(draft.base.definition) as Definition };
-    const definition = applyPatches(base.definition, patchesOf(draft.pending));
-    const layout = draft.layout && sizeOf(draft.layout, true) ? draft.layout : null;
-    return { draft: { ...draft, base, layout }, definition };
+    const draft = { ...stored, layout: stored.layout && sizeOf(stored.layout, true) ? stored.layout : null };
+    if (isOld(draft)) return upgrade(draft);
+    return { draft, definition: applyPatches(draft.base.definition, patchesOf(draft.pending)), found: draft };
   } catch {
     return 'unreadable';
   }
@@ -319,7 +342,7 @@ export function createSync(
     while (first < pending.length && !fits(pending.slice(first), layout)) first++;
     if (first < pending.length) batch = { changeId: newId(), count: first };
   }
-  function requestOf({ changeId, count }: Batch, { revision }: DefinitionRecord): ChangeRequest {
+  function requestOf({ changeId, count }: Batch, { revision, definition }: DefinitionRecord): ChangeRequest {
     const changes = pending.slice(0, count);
     const last = count === pending.length && layout !== null;
     const sent = last && layout && fits(changes, layout) ? layout : null;
@@ -328,6 +351,7 @@ export function createSync(
     return {
       changeId,
       baseRevision: revision,
+      schemaVersion: definition.schemaVersion,
       // `toWellFormed`: the cut may fall inside a character, and the service would refuse the half.
       label: (changes.at(-1) as Waiting).label.slice(0, MAX_LABEL).toWellFormed(),
       patches: patchesOf(changes),
@@ -487,14 +511,16 @@ export function createSync(
     });
     check();
     const understood = understand(found);
-    const known = typeof understood === 'string' ? null : understood;
+    let known = typeof understood === 'string' ? null : understood;
     const unreadable = understood === 'unreadable';
     const mine = {
       hold: unreadable ? 'kept' : claimed ? 'claimed' : 'refused',
       seen: found as Partial<Draft> | undefined,
       warnings: [...(claimed ? [] : (['storage'] as const)), ...(unreadable ? (['draft'] as const) : [])],
     } satisfies Partial<Start>;
-    const recovered = known?.draft.pending.length ?? 0;
+    const recovered = known?.found.pending.length ?? 0;
+    // Those that the service is not known to have. Of an older form, they may be one in `rest`, or undo each other.
+    let waiting = recovered;
     let rest: readonly Waiting[] = known?.draft.pending ?? [];
     const stop = (kept: Known, status: 'conflict' | 'rejected', failure: FailureCode): Outcome => {
       const { base, layout } = kept.draft;
@@ -504,24 +530,32 @@ export function createSync(
       };
     };
 
-    if (known?.draft.batch) {
-      const { draft } = known;
-      const { batch } = known.draft;
-      start({ ...draft, ...mine, status: 'saving', readOnly: true, hold: 'kept' });
+    const sent = known?.found.batch;
+    if (known && sent) {
+      // As it was sent, form included: the service knows an identifier again before it looks at anything else.
+      const { draft, found } = known;
+      start({ ...found, ...mine, status: 'saving', readOnly: true, hold: 'kept' });
       notify();
       try {
         // Before revisions are compared: this batch may be what made the difference.
-        const { revision } = await api.change(id, requestOf(batch, draft.base));
+        const { revision } = await api.change(id, requestOf(sent, found.base));
         check();
-        draft.base = storedAs(draft.base, rest.slice(0, batch.count), revision);
-        rest = rest.slice(batch.count);
+        waiting -= sent.count;
+        if (isOld(found)) {
+          known = upgrade(found, sent.count, revision);
+          rest = known.draft.pending;
+        } else {
+          draft.base = storedAs(draft.base, rest.slice(0, sent.count), revision);
+          rest = rest.slice(sent.count);
+        }
       } catch (error) {
         check();
         const code = codeOf(error);
         if (code === 'locked') return watch();
-        if (code === 'conflict') return stop(known, 'conflict', code);
+        // Of an older form, it never arrived: the revisions say whether its changes can still be sent.
+        if (code === 'conflict' && !isOld(found)) return stop(known, 'conflict', code);
         if (FINAL.has(code)) return stop(known, 'rejected', code);
-        throw error;
+        if (code !== 'conflict') throw error;
       }
     }
 
@@ -531,7 +565,7 @@ export function createSync(
       const same = base.revision === known.draft.base.revision;
       // Otherwise the lines of the draft are those of an older document.
       if (same) layout = known.draft.layout ?? layout;
-      if (rest.length > 0) {
+      if (waiting > 0) {
         if (!same) return stop(known, 'conflict', 'conflict');
         try {
           definition = applyPatches(definition, patchesOf(rest));
@@ -564,7 +598,7 @@ export function createSync(
     if (!known) throw error;
     const code = codeOf(error);
     const from = { ...known.draft, failure: code, batch: null, readOnly: true, hold: 'kept' } as const;
-    const opened = openedFrom(known, known.draft.pending.length);
+    const opened = openedFrom(known, known.found.pending.length);
     if (code === 'too-recent') return { opened, from: { ...from, status: 'outdated' } };
     if (FINAL.has(code)) {
       // Deleted: no tab holds a lock any more, and `discard` needs the draft.

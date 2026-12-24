@@ -99,7 +99,7 @@ export function createSecurity(config: Config) {
   // The body is that of ApiError, never a message of PostgreSQL, Zod or Fastify.
   function answerError(error: unknown, request: FastifyRequest, reply: FastifyReply) {
     const failure = failureOf(error);
-    if (failure.status === 503 || failure.status === 504)
+    if ([500, 503, 504].includes(failure.status))
       request.log.error({ reason: failure.reason }, 'request failed');
     // The headers also here: an address that cannot be decoded reaches no hook.
     return (

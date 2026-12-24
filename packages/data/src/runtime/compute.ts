@@ -1,3 +1,4 @@
+// `core/schema`, not `core`: a Worker holds neither the charts nor the files that they load on demand.
 import {
   bucketsOf,
   type DataPoint,
@@ -6,7 +7,7 @@ import {
   type Indicator,
   type SimpleMeasure,
   type TimeUnit,
-} from '@mapstudio/core';
+} from '@mapstudio/core/schema';
 import { DataError, type Plan, type PlannedQuery } from '../planner/plan.ts';
 import { disclose } from './disclosure.ts';
 

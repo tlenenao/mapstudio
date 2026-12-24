@@ -1,9 +1,12 @@
 import {
   type Block,
+  type BlockOf,
   type Change,
   DEFAULT_THEME,
   type FrozenLayout,
   frozenLayoutOf,
+  neutralOptions,
+  neutralRequest,
   newDefinition,
   type SlotId,
 } from '@mapstudio/core';
@@ -28,11 +31,16 @@ const text = (id: string, slot: SlotId, order: number, words: string): Block => 
   text: [{ kind: 'body', align: 'left', runs: [{ text: words }] }],
   placement: grid(slot, order),
 });
-const data = { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' } as const;
+const data = {
+  from: 'catalogue',
+  request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+} satisfies BlockOf<'kpi'>['data'];
 const kpi = (id: string, order: number, label: string): Block => ({
   ...base(id),
   alt: `${label} : 240`,
   type: 'kpi',
+  kind: 'figure',
+  target: null,
   data,
   label,
   placement: grid('hero', order),
@@ -42,7 +50,7 @@ const free = (id: string, x: number, y: number, alt: string | null): Block => ({
   alt,
   type: 'shape',
   shape: 'rectangle',
-  fill: '#b4470f',
+  paint: { kind: 'solid', color: '#b4470f' },
   placement: { mode: 'free', rect: { x, y, width: 30, height: 12 }, rotation: 0, z: 0 },
 });
 const LONG =
@@ -61,6 +69,7 @@ const blocks: Block[] = [
     type: 'chart',
     kind: 'bar',
     data,
+    options: neutralOptions(),
     title: 'Réparations',
     placement: grid('main', 1),
   },

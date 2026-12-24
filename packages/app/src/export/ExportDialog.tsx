@@ -32,6 +32,7 @@ const OUTPUTS = (['pdf', 'png', 'svg'] satisfies FileOutput[]).map((value) => ({
 // For the causes that another reading does not solve.
 const ADVICE: Partial<Record<string, string>> = {
   [texts.data.unknownIndicator]: say.problems.unknownIndicator,
+  [texts.data.typedTable]: say.problems.typedTable,
   [texts.data.errors.token]: say.problems.token,
 };
 

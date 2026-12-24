@@ -214,7 +214,7 @@ test('a drawing uses the font it was measured with, whatever the page around', a
     parent.style.cssText = 'width: 80mm; font-family: monospace; text-rendering: geometricPrecision';
     document.body.append(parent);
     return [
-      kit.renderChart('bar', kit.resultOf(), context),
+      kit.renderChart('bar', kit.inputOf(kit.resultOf()), context),
       kit.renderKpi('Réparations terminées', kit.resultOf(), context),
     ].map((drawing) => {
       parent.innerHTML = kit.svgToString(drawing);

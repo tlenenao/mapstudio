@@ -3,5 +3,25 @@ export { describeChart, describeKpi } from './describe.ts';
 export type { DrawContext, DrawingSize, MeasureText, TextFont } from './draw.ts';
 export { renderKpi } from './kpi.ts';
 export { formatChange, formatNumber, formatPeriodKey } from './numbers.ts';
-export { type ChartProblem, chartProblems } from './points.ts';
+export {
+  adviseCharts,
+  availableCharts,
+  chartProblems,
+  chartRefusal,
+  inputOf,
+  isAdvice,
+  prepareCharts,
+} from './registry.ts';
+export type {
+  Box,
+  ChartInput,
+  ChartProblem,
+  Drawn,
+  Family,
+  Icon,
+  Question,
+  Shape,
+  ZoneShapes,
+} from './shape.ts';
+export { PROBLEMS } from './shape.ts';
 export { svgToString } from './svg.ts';

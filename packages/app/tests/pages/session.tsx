@@ -1,4 +1,4 @@
-import { type Definition, newDefinition, pageOf } from '@mapstudio/core';
+import { type Definition, neutralRequest, newDefinition, pageOf } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { useEffect, useReducer, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -16,7 +16,11 @@ const kpi = (id: string): Definition['pages'][number]['blocks'][number] => ({
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
   alt: null,
   label: null,
-  data: { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+  ...{ kind: 'figure', target: null },
+  data: {
+    from: 'catalogue',
+    request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+  },
 });
 function withBlock(definition: Definition, id: string): Definition {
   const page = pageOf(definition);

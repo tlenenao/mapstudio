@@ -1,5 +1,6 @@
 import {
   type Block,
+  type BlockOf,
   type ComputedBlock,
   commit,
   computedDocumentSchema,
@@ -7,6 +8,8 @@ import {
   type DataResult,
   DEFAULT_THEME,
   type Definition,
+  neutralOptions,
+  neutralRequest,
   pageOf,
   type SlotId,
   type SvgNode,
@@ -48,7 +51,10 @@ const ready = (changes: Partial<DataResult> = {}): BlockData => ({
   status: 'ready',
   result: { ...result, ...changes },
 });
-const request = { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' } as const;
+const request = {
+  from: 'catalogue',
+  request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+} satisfies BlockOf<'kpi'>['data'];
 const shared = { mode: 'locked', alt: 'Réparations : 240' } as const;
 const grid = (slot: SlotId, order: number) => ({ mode: 'grid', slot, order, span: null }) as const;
 const kpi = (id: string, alt: string | null = shared.alt): Block => ({
@@ -56,6 +62,7 @@ const kpi = (id: string, alt: string | null = shared.alt): Block => ({
   id,
   alt,
   type: 'kpi',
+  ...{ kind: 'figure', target: null },
   data: request,
   label: null,
   placement: grid('hero', 0),
@@ -65,6 +72,7 @@ const donut: Block = {
   id: 'd',
   type: 'chart',
   kind: 'donut',
+  options: neutralOptions(),
   data: request,
   title: null,
   placement: grid('hero', 1),
@@ -247,9 +255,16 @@ describe('compose', () => {
         ['d', 'chart', 'not-additive'],
       ]);
     });
+    it('a form that nobody can draw yet, which stops neither the page nor its other blocks', async () => {
+      const map: Block = { ...donut, kind: 'locator-map' };
+      const page = definitionOf(map, kpi('k'), cited);
+      const composition = await composed(page, { d: ready(), k: ready() });
+      expect(kinds(composition)).toEqual([['d', 'chart', 'unavailable']]);
+      expect(blocksOf(composition).map(({ id }) => id)).toContain('k');
+    });
     it('missing-alt, not for a decorative shape, a text nor data, which describe themselves', async () => {
       const icon: Block = {
-        ...{ id: 'i', type: 'pictogram', mode: 'locked', alt: null, icon: 'wrench@1' },
+        ...{ id: 'i', type: 'pictogram', mode: 'locked', alt: null, icon: 'wrench', tint: 'text' },
         placement: grid('main', 1),
       };
       const page = definitionOf(kpi('k', null), icon, freeBlock('f', 0, 0), textBlock('t', 'main', 0), cited);
