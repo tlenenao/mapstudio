@@ -6,6 +6,9 @@ import {
   describeChart,
   describeKpi,
   gridOf,
+  inputOf,
+  neutralOptions,
+  neutralRequest,
   type Rect,
 } from '@mapstudio/core';
 import { describe, expect, it } from 'vitest';
@@ -18,10 +21,20 @@ const common = {
   mode: 'auto',
   alt: null,
   placement: { mode: 'grid', slot: 'main', order: 0, span: null },
-  data: { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
-} as const;
-const kpi: BlockOf<'kpi'> = { ...common, id: 'k', type: 'kpi', label: null };
-const chart: BlockOf<'chart'> = { ...common, id: 'c', type: 'chart', kind: 'bar', title: 'Par zone' };
+  data: {
+    from: 'catalogue',
+    request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+  },
+} as const satisfies Partial<BlockOf<'kpi'>>;
+const kpi: BlockOf<'kpi'> = { ...common, id: 'k', type: 'kpi', kind: 'figure', target: null, label: null };
+const chart: BlockOf<'chart'> = {
+  ...common,
+  id: 'c',
+  type: 'chart',
+  kind: 'bar',
+  title: 'Par zone',
+  options: neutralOptions(),
+};
 const single = resultOf({ grouping: { kind: 'none' }, points: [] });
 const ready = (result: DataResult): BlockData => ({ status: 'ready', result });
 const RECT = { x: 10, y: 20, width: 80, height: 50 };
@@ -82,7 +95,7 @@ describe('a chart', () => {
     const [first, ...others] = ZONES;
     const result = resultOf({ points: [...others, masked(first?.key ?? '')] });
     const alt = altOf(chart, ready(result));
-    expect(alt).toBe(describeChart('bar', result));
+    expect(alt).toBe(describeChart('bar', inputOf(result)));
     expect(alt).not.toMatch(/240|51/);
   });
 });
@@ -94,6 +107,36 @@ describe('the alternative text', () => {
   it('does not name a figure that is not there', () => {
     for (const data of [{ status: 'loading' }, { status: 'error', message: 'Refusé' }, null] as const)
       expect(altOf({ ...kpi, alt: 'Deux cent quarante' }, data)).toBeNull();
+  });
+});
+
+describe('a shape', () => {
+  const context = {
+    ...{ rect: RECT, grid: gridOf('a4-portrait', 'standard'), theme: DEFAULT_THEME },
+    ...{ data: null, measurer: fakeMeasurer().measurer },
+  };
+  const shape = (shape: BlockOf<'shape'>['shape'], paint: BlockOf<'shape'>['paint']): BlockOf<'shape'> => ({
+    ...{ id: 's', type: 'shape', mode: 'locked', alt: null, shape, paint },
+    placement: common.placement,
+  });
+  it('of one colour is drawn, in that of the theme without its own', async () => {
+    expect(await contentOf(shape('line', { kind: 'solid', color: '#112233' }), context)).toEqual({
+      ...{ kind: 'shape', shape: 'line', fill: '#112233' },
+    });
+    expect(await contentOf(shape('rectangle', { kind: 'solid', color: null }), context)).toEqual({
+      ...{ kind: 'shape', shape: 'rectangle', fill: DEFAULT_THEME.colors.line },
+    });
+  });
+  it('that nothing draws yet is a frame with its name, never another shape', async () => {
+    for (const block of [
+      shape('arrow', { kind: 'solid', color: null }),
+      shape('frame', { kind: 'solid', color: null }),
+      shape('rectangle', { kind: 'pattern', pattern: 'dots', color: null }),
+    ]) {
+      const content = await contentOf(block, context);
+      if (content.kind !== 'drawing') throw new Error(content.kind);
+      expect(textsOf(content.drawing)).toEqual([texts.editor.types.shape]);
+    }
   });
 });
 

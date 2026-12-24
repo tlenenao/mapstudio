@@ -1,9 +1,11 @@
 import {
+  availableCharts,
   type BlockOf,
   type ChartKind,
-  chartKindSchema,
-  chartProblems,
+  type ChartOptions,
+  chartRefusal,
   type Indicator,
+  inputOf,
 } from '@mapstudio/core';
 import { Select } from '@mapstudio/ui';
 import type { ReactNode } from 'react';
@@ -14,12 +16,17 @@ import { DataFields, type Edit, WordFields } from './DataFields.tsx';
 const { fields, kinds, problems, impossible } = texts.blocks;
 
 /** The forms that cannot show these data, by reason. */
-function refusedBy(data: BlockData | null): Map<string, ChartKind[]> {
+function refusedBy(
+  offered: ChartKind[],
+  data: BlockData | null,
+  options: ChartOptions,
+): Map<string, ChartKind[]> {
   // What even bars cannot show is a lack of data, not a matter of form.
-  if (data?.status !== 'ready' || chartProblems('bar', data.result).length > 0) return new Map();
-  const { result } = data;
-  const refused = chartKindSchema.options.flatMap((kind) => {
-    const [problem] = chartProblems(kind, result);
+  if (data?.status !== 'ready') return new Map();
+  const input = inputOf(data.result, { options });
+  if (chartRefusal('bar', input)) return new Map();
+  const refused = offered.flatMap((kind) => {
+    const problem = chartRefusal(kind, input);
     return problem ? [{ kind, reason: problems[problem] }] : [];
   });
   return new Map(
@@ -43,8 +50,12 @@ export function ChartPanel({
   timeZone: string;
   edit: Edit;
 }): ReactNode {
-  const refused = refusedBy(data);
+  // All those whose file came: `SidePanel` asks for them before it shows this panel.
+  const offered = availableCharts();
+  const refused = refusedBy(offered, data, block.options);
   const disabled = [...refused.values()].flat();
+  // One that is not offered stays named, as long as it is not replaced.
+  const shown = offered.includes(block.kind) ? offered : [block.kind, ...offered];
   const reasons = [...refused].map(([reason, all]) =>
     impossible(reason, all.map((kind) => kinds[kind]).join(', ')),
   );
@@ -54,10 +65,10 @@ export function ChartPanel({
       <Select
         label={fields.kind}
         value={block.kind}
-        options={chartKindSchema.options.map((kind) => ({
+        options={shown.map((kind) => ({
           value: kind,
           label: kinds[kind],
-          isDisabled: disabled.includes(kind),
+          isDisabled: disabled.includes(kind) || !offered.includes(kind),
         }))}
         onChange={(kind) =>
           edit((block) => {

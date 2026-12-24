@@ -8,6 +8,7 @@ import {
   describeChart,
   describeKpi,
   type Grid,
+  inputOf,
   type PageTheme,
   type Rect,
   renderChart,
@@ -107,10 +108,11 @@ async function dataContent(
         }
       : block.type === 'kpi'
         ? renderKpi(block.label ?? '', result, context)
-        : renderChart(block.kind, result, context),
+        : renderChart(block.kind, inputOf(result, { options: block.options }), context),
   };
 }
 
+const isPlain = (shape: BlockOf<'shape'>['shape']) => shape === 'rectangle' || shape === 'line';
 export async function contentOf(block: Block, context: ContentContext): Promise<ComputedBlock['content']> {
   const { rect, grid, theme, measurer } = context;
   if (block.type === 'text') {
@@ -118,8 +120,8 @@ export async function contentOf(block: Block, context: ContentContext): Promise<
     const paragraphs = await measurer.freeze({ text, role, width: rect.width, theme, body: grid.body });
     return { kind: 'text', paragraphs: [...paragraphs] };
   }
-  if (block.type === 'shape')
-    return { kind: 'shape', shape: block.shape, fill: block.fill ?? theme.colors.line };
+  if (block.type === 'shape' && block.paint.kind === 'solid' && isPlain(block.shape))
+    return { kind: 'shape', shape: block.shape, fill: block.paint.color ?? theme.colors.line };
   if (block.type === 'kpi' || block.type === 'chart') return dataContent(block, context);
   // Until its own task draws it: the name of the type in a frame.
   const { width, height } = rect;
@@ -157,6 +159,8 @@ export function altOf(block: Block, data: BlockData | null): string | null {
   if (!result) return null;
   const alt =
     block.alt ??
-    (block.type === 'kpi' ? describeKpi(block.label ?? '', result) : describeChart(block.kind, result));
+    (block.type === 'kpi'
+      ? describeKpi(block.label ?? '', result)
+      : describeChart(block.kind, inputOf(result, { options: block.options })));
   return data?.status === 'loading' ? texts.blocks.updating(alt) : alt;
 }

@@ -1,17 +1,11 @@
 import type { ChartKind, DataResult } from '../schema/index.ts';
+import { chartMessage } from './chart.ts';
 import { clean } from './draw.ts';
 import { changeOf, formatAmount, formatNumber, formatRange } from './numbers.ts';
-import { chartMessage, marksOf, NONE, noData, OTHERS, PROTECTED } from './points.ts';
+import { marksOf, NONE, noData, OTHERS, PROTECTED } from './points.ts';
+import { shapeOf } from './registry.ts';
+import type { ChartInput } from './shape.ts';
 
-const KINDS: Record<ChartKind, string> = {
-  bar: 'Graphique en barres',
-  'grouped-bar': 'Graphique en barres groupées',
-  'stacked-bar-100': 'Barre empilée à 100\u202f%',
-  line: 'Courbe',
-  area: 'Graphique en aires',
-  donut: 'Graphique en anneau',
-  histogram: 'Histogramme',
-};
 const UNITS = { year: 'année', quarter: 'trimestre', month: 'mois' };
 const COMPARED = {
   none: '',
@@ -60,7 +54,10 @@ export function describeKpi(label: string, result: DataResult): string {
   );
 }
 
-export function describeChart(kind: ChartKind, result: DataResult): string {
+export function describeChart(kind: ChartKind, input: ChartInput): string {
+  const { result } = input;
+  const shape = shapeOf(kind);
+  const form = shape?.name ?? 'Graphique';
   const { grouping, additivity } = result;
   const name = clean(result.name);
   const by =
@@ -71,8 +68,9 @@ export function describeChart(kind: ChartKind, result: DataResult): string {
         : '';
   const about = [name + by, periodOf(result.period), kind === 'grouped-bar' && comparedTo(result)];
   // The same sentence as in the drawing.
-  const instead = chartMessage(kind, result);
-  if (instead) return `${KINDS[kind]}. ${join(about, ', ')}. ${instead}.`;
+  const instead = chartMessage(kind, input);
+  if (instead) return `${form}. ${join(about, ', ')}. ${instead}.`;
+  if (shape?.describe) return `${form}. ${join(about, ', ')}. ${shape.describe(input)}`;
 
   const marks = marksOf(result);
   const own = marks.filter(({ key }) => key !== NONE && key !== OTHERS);
@@ -96,7 +94,7 @@ export function describeChart(kind: ChartKind, result: DataResult): string {
   const total = masked === 1 ? null : result.total;
   return join(
     [
-      `${KINDS[kind]}.`,
+      `${form}.`,
       `${join([...about, shown.length > 0 && count(shown.length, 'valeur', 'valeurs')], ', ')}.`,
       shown.length > 0 && `Maximum${among} : ${place(highest)}.`,
       // The smallest groups are inside "Autres".

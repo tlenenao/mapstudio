@@ -1,4 +1,11 @@
-import { type Block, type DataRequest, type Indicator, pageOf } from '@mapstudio/core';
+import {
+  type Block,
+  blockSchema,
+  type DataRequest,
+  type Indicator,
+  neutralRequest,
+  pageOf,
+} from '@mapstudio/core';
 import { REPAIRS } from '@mapstudio/data/testing';
 import { describe, expect, it } from 'vitest';
 import { createEditorStore } from '../editor/store.ts';
@@ -90,16 +97,21 @@ describe('inserting data', () => {
     ]);
   });
   it('groups a chart by what the indicator has', () => {
-    const groupOf = (indicator: Indicator) => dataBlock('chart', 'a', indicator).data.groupBy;
+    const groupOf = (indicator: Indicator, type: 'kpi' | 'chart' = 'chart') => {
+      const block = blockSchema.parse(dataBlock(type, 'a', indicator));
+      if (block.type !== type || !('data' in block) || block.data.from !== 'catalogue') throw new Error();
+      return block.data.request.groupBy;
+    };
     expect(groupOf(REPAIRS)).toEqual({ kind: 'dimension', dimension: 'zone', limit: 10 });
     expect(groupOf({ ...REPAIRS, dimensions: [] })).toEqual({ kind: 'time', unit: 'month' });
     expect(groupOf(plain)).toEqual({ kind: 'none' });
-    expect(dataBlock('kpi', 'a', REPAIRS).data.groupBy).toEqual({ kind: 'none' });
+    expect(groupOf(REPAIRS, 'kpi')).toEqual({ kind: 'none' });
   });
 });
 
 describe('another indicator', () => {
   const base: DataRequest = {
+    ...neutralRequest(),
     indicator: 'other@1',
     groupBy: { kind: 'dimension', dimension: 'zone', limit: 4 },
     compare: 'previous-year',

@@ -1,6 +1,10 @@
 import { expect, test } from 'vitest';
-import { describeChart, describeKpi } from './describe.ts';
+import { describeChart as describeInput, describeKpi } from './describe.ts';
+import { inputOf } from './registry.ts';
 import { byMonth, groups, masked, resultOf, ZONES } from './testing/index.ts';
+
+const describeChart = (kind: Parameters<typeof describeInput>[0], result: ReturnType<typeof resultOf>) =>
+  describeInput(kind, inputOf(result));
 
 test('key figure', () => {
   const compared = resultOf({ compare: 'previous-period', previousTotal: 200 });

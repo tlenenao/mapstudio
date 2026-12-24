@@ -30,6 +30,12 @@ test('a change holds from 1 to MAX_PATCHES patches', () => {
     false,
   ]);
 });
+test('a change that does not say its version comes from the first application', () => {
+  expect(changeRequestSchema.parse(change).schemaVersion).toBe(1);
+  expect(changeRequestSchema.parse({ ...change, schemaVersion: 2 }).schemaVersion).toBe(2);
+  expect(accepts({ schemaVersion: '2' })).toBe(false);
+  expect(accepts({ schemaVersion: 1.5 })).toBe(false);
+});
 test('a label of 200 characters leaves room for the prefix of an undo or a redo', () => {
   expect(accepts({ label: `Annuler : ${'a'.repeat(200)}` })).toBe(true);
   expect(accepts({ label: `Rétablir : ${'a'.repeat(200)}` })).toBe(true);

@@ -1,5 +1,13 @@
 import { createServer } from 'node:http';
-import { type Block, type ComputedDocument, type Definition, FORMATS, newDefinition } from '@mapstudio/core';
+import {
+  type Block,
+  type ComputedDocument,
+  type Definition,
+  FORMATS,
+  neutralOptions,
+  neutralRequest,
+  newDefinition,
+} from '@mapstudio/core';
 import type { Page } from '@playwright/test';
 import { answerQuery } from '../../../data/src/testing/layer.ts';
 import { createApiClient } from '../../src/persistence/api.ts';
@@ -75,7 +83,12 @@ const test = served.extend<{ ready: undefined }>({
 test.setTimeout(isTimed ? 120_000 : 30_000);
 
 const base = (id: string) => ({ id, mode: 'locked', alt: null }) as const;
-const data = { indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' } as const;
+const total = {
+  ...neutralRequest(),
+  indicator: 'repairs@1',
+  groupBy: { kind: 'none' },
+  compare: 'none',
+} as const;
 const at = (
   slot: 'banner' | 'hero' | 'main' | 'side' | 'footer',
   order: number,
@@ -88,7 +101,8 @@ const text = (id: string, words: string, place: ReturnType<typeof at>): Block =>
 });
 const many = (count: number, make: (i: number) => Block) => Array.from({ length: count }, (_, i) => make(i));
 const kpi = (id: string, place: ReturnType<typeof at>): Block => ({
-  ...{ ...base(id), ...place, type: 'kpi', data, label: `Atelier ${id}` },
+  ...{ ...base(id), ...place, type: 'kpi', kind: 'figure', target: null, label: `Atelier ${id}` },
+  data: { from: 'catalogue', request: total },
 });
 // The whole grid of an A4 page, and not one block more.
 const BLOCKS: Block[] = [
@@ -99,7 +113,11 @@ const BLOCKS: Block[] = [
     2,
     (i): Block => ({
       ...{ ...base(`chart-${i}`), ...at('main', i, 4, 4), type: 'chart', kind: 'bar', title: 'Réparations' },
-      data: { ...data, groupBy: { kind: 'dimension', dimension: 'zone', limit: 10 } },
+      options: neutralOptions(),
+      data: {
+        from: 'catalogue',
+        request: { ...total, groupBy: { kind: 'dimension', dimension: 'zone', limit: 10 } },
+      },
     }),
   ),
   ...many(10, (i) => kpi(`side-${i}`, at('side', i, 2, 2))),

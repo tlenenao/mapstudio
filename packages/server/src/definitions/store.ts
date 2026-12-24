@@ -10,6 +10,7 @@ import {
   type JsonPatch,
   type LockResponse,
   parseDefinition,
+  SCHEMA_VERSION,
   type VersionSummary,
 } from '@mapstudio/core';
 import { type Kysely, sql, type Transaction } from 'kysely';
@@ -24,12 +25,21 @@ export const MAX_BYTES = 2 * 1024 * 1024;
 type Change = { id: string; label: string; patches: JsonPatch[] };
 type Row = { id: string; revision: number; definition: unknown; layout: FrozenLayout | null };
 
-// A failure here is that of the service, never `invalid`: the person sent nothing wrong.
+// A failure here is that of the service, never `invalid`: the person sent nothing wrong. The log names the row, and
+// nothing that it holds. A more recent definition is not lost: another instance of the service reads it.
+function readStored(id: string, definition: unknown): Definition {
+  try {
+    return parseDefinition(definition);
+  } catch (error) {
+    if (!(error instanceof DefinitionError) || error.code === 'too-recent') throw error;
+    throw new ApiFailure('unreadable', { reason: `unreadable definition ${id}` });
+  }
+}
 const recordOf = (row: Row, updatedAt: Date): DefinitionRecord => ({
   id: row.id,
   revision: row.revision,
   updatedAt: updatedAt.toISOString(),
-  definition: parseDefinition(row.definition),
+  definition: readStored(row.id, row.definition),
   layout: row.layout,
 });
 function contentOf(definition: Definition) {
@@ -180,13 +190,16 @@ export function createStore({
           .executeTakeFirst();
         if (known) return known.revision;
         await requireLock(trx, user, id, tab);
-        if (revision !== request.baseRevision) throw new ApiFailure('conflict', { revision });
+        // Patches written for another form of the definition: a page left open since before an update. It then reads
+        // the definition again, and asks to be reloaded.
+        if (request.schemaVersion !== SCHEMA_VERSION || revision !== request.baseRevision)
+          throw new ApiFailure('conflict', { revision });
         const { definition } = await trx
           .selectFrom('definitions')
           .select('definition')
           .where('id', '=', id)
           .executeTakeFirstOrThrow();
-        const base = parseDefinition(definition);
+        const base = readStored(id, definition);
         let next: Definition;
         try {
           next = applyPatches(base, request.patches);
@@ -248,7 +261,7 @@ export function createStore({
           .executeTakeFirst();
         if (!version) throw new ApiFailure('not-found');
         await requireLock(trx, user, id, tab);
-        const definition = parseDefinition(version.definition);
+        const definition = readStored(id, version.definition);
         // Written as a change like any other, so that the log has a row for each revision.
         const { schemaVersion: _, ...parts } = definition;
         const patches = Object.entries(parts).map(

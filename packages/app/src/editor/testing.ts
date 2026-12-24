@@ -16,7 +16,7 @@ export const freeBlock = (id: string, x: number, y: number, z = 0): Block => ({
   mode: 'locked',
   alt: null,
   shape: 'rectangle',
-  fill: '#1f5a96',
+  paint: { kind: 'solid', color: '#1f5a96' },
   placement: { mode: 'free', rect: { x, y, width: 40, height: 20 }, rotation: 0, z },
 });
 export const definitionOf = (...blocks: Block[]): Definition => ({

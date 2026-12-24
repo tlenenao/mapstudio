@@ -1,4 +1,10 @@
-import { type DataRequest, type DataResult, dataResultSchema, type Indicator } from '@mapstudio/core';
+import {
+  type DataRequest,
+  type DataResult,
+  dataResultSchema,
+  type Indicator,
+  neutralRequest,
+} from '@mapstudio/core';
 import { describe, expect, test } from 'vitest';
 import { type LayerCapabilities, parseCapabilities } from '../planner/capabilities.ts';
 import { DataError, type DataScope, type PlannedQuery, planRequest } from '../planner/plan.ts';
@@ -25,6 +31,7 @@ const scope: DataScope = {
   timeZone: 'Europe/Berlin',
 };
 const ask = (groupBy: DataRequest['groupBy'], changes: Partial<DataRequest> = {}): DataRequest => ({
+  ...neutralRequest(),
   indicator: 'repairs@1',
   groupBy,
   compare: 'none',

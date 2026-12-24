@@ -23,12 +23,14 @@ const violations = (file: string, text: string) =>
 test('every package is named after its folder and exports its source', () => {
   const files = globSync('packages/*/package.json', { cwd: root }).sort();
   expect(files).toEqual(names.map((name) => `packages/${name}/package.json`));
+  // `schema`: for the Worker of the data, which cannot load the charts on demand.
+  const more: Record<string, string> = { auth: 'testing', core: 'schema', data: 'testing' };
   for (const name of names) {
     const { name: named, exports } = JSON.parse(read(`packages/${name}/package.json`));
     expect(named).toBe(`@mapstudio/${name}`);
     expect(exports, name).toEqual(
-      ['auth', 'data'].includes(name)
-        ? { '.': './src/index.ts', './testing': './src/testing/index.ts' }
+      more[name]
+        ? { '.': './src/index.ts', [`./${more[name]}`]: `./src/${more[name]}/index.ts` }
         : './src/index.ts',
     );
   }
