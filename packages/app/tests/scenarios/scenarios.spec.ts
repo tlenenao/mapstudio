@@ -154,10 +154,10 @@ const changePage = (page: Page, parameters: Partial<Definition['parameters']>) =
     dispatchEvent(new Event('change-asked'));
     store.getState().change('régler la page', (draft) => void Object.assign(draft.parameters, parameters));
   }, parameters);
-const pointOf = async (page: Page, selector: string, fx = 0.5) => {
+const pointOf = async (page: Page, selector: string) => {
   const box = await page.locator(selector).boundingBox();
   if (!box) throw new Error(`${selector} is not on the screen`);
-  return { x: box.x + box.width * fx, y: box.y + box.height / 2 };
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 };
 /** The longest of these presses, each to its image. */
 async function longestPress(page: Page, keys: readonly string[], changed: string): Promise<number> {
@@ -250,29 +250,24 @@ test('7 goes back to the previous period, without a request', async ({ page, ser
   expect(asked).toEqual([]);
 });
 
-for (const [name, from, to, expected] of [
-  [
-    '8 Drag a block, page of 30 blocks',
-    '[data-frame="main-0"]',
-    () => [`[data-frame="main-5"]`, 0.8, 0] as const,
-    ({ order }: { order: number }) => order > 5,
-  ],
-  [
-    '9 Resize a block, page of 30 blocks',
-    '[data-frame="chart-0"] [data-handle]',
-    () => ['[data-frame="chart-0"] [data-handle]', 0.5, -70] as const,
-    ({ span }: { span: { cols: number } | null }) => (span?.cols ?? 4) < 4,
-  ],
-] as const)
+const HANDLE = '[data-frame="chart-0"] [data-handle]';
+for (const { name, id, from, to, dx, isDone } of [
+  {
+    ...{ name: '8 Drag a block, page of 30 blocks', id: 'main-0' },
+    ...{ from: '[data-frame="main-0"]', to: '[data-frame="main-5"]', dx: 10 },
+    isDone: ({ order }: ReturnType<typeof saved>) => order > 5,
+  },
+  {
+    ...{ name: '9 Resize a block, page of 30 blocks', id: 'chart-0', from: HANDLE, to: HANDLE, dx: -70 },
+    isDone: ({ span }: ReturnType<typeof saved>) => span !== null && span.cols < 4,
+  },
+])
   test(name, async ({ page, service }) => {
     const blank = await blankFrames(page);
     seed(service, 30);
     await openEditor(page, 30);
-    const id = /"(.+?)"/.exec(from)?.[1] ?? '';
-    const before = saved(service, id);
     await frame(page, id).click();
-    const [target, fx, dx] = to();
-    const [start, end] = [await pointOf(page, from), await pointOf(page, target, fx)];
+    const [start, end] = [await pointOf(page, from), await pointOf(page, to)];
     const asked: string[] = [];
     page.on('request', (request) => asked.push(request.url()));
     await page.mouse.move(start.x, start.y);
@@ -285,8 +280,7 @@ for (const [name, from, to, expected] of [
     expect(asked, 'requests during the gesture').toEqual([]);
     await expect(page.locator('[data-marker]:visible')).toHaveCount(0);
     await online(page);
-    await expect.poll(() => saved(service, id)).not.toEqual(before);
-    expect(expected(saved(service, id)), JSON.stringify(saved(service, id))).toBe(true);
+    await expect.poll(() => isDone(saved(service, id))).toBe(true);
   });
 
 test('10 moves and resizes a block with the keyboard', async ({ page, service }) => {
