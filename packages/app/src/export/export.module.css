@@ -4,7 +4,6 @@
   z-index: 4;
   inset: auto auto var(--ms-space-3) var(--ms-space-3);
   display: grid;
-  /* Never as wide as its longest word: the texts break instead. */
   grid-template-columns: minmax(0, 1fr);
   gap: var(--ms-space-3);
   box-sizing: border-box;
@@ -40,12 +39,12 @@
   list-style: none;
 
   & li {
-    display: flex;
+    display: grid;
+    /* Not flex: a button may shrink to its smallest width, less than its word. */
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
-    justify-content: space-between;
     gap: var(--ms-space-2);
   }
-  /* The text only: the button keeps its word whole. */
   & span {
     overflow-wrap: anywhere;
   }
