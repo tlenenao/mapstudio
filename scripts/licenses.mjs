@@ -29,6 +29,8 @@ const embedded = [
   { name: 'compact-icc-profiles', version: 'bdd8466', license: 'CC0-1.0' },
   // French patterns inside the npm package `hyphen`, without their notice: packages/core/src/text/hyph-fr.LICENSE.txt.
   { name: 'hyph-fr', version: '2.13', license: 'MIT' },
+  // Default CMYK profile of the printer exports, with its notice beside it: packages/render/assets.
+  { name: 'icc-profiles-basiccolor-printing2009', version: '1.2.0', license: 'Zlib' },
 ];
 
 // Recursive: the root of the workspace has no production dependency.
