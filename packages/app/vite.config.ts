@@ -14,9 +14,9 @@ export default defineConfig(({ mode }) => {
     root,
     plugins: [
       react(),
-      optimizeLocales.vite({ locales: ['fr-FR'] }),
-      // Not for the tests, whose server sends the files as they are.
-      !testing && { name: 'compress', writeBundle: ({ dir }) => dir && compress(dir) },
+      // The messages of React Aria. Without English, its fallback, a page with a list stays empty in a German browser.
+      optimizeLocales.vite({ locales: ['fr-FR', 'en-US'] }),
+      { name: 'compress', writeBundle: ({ dir }) => dir && compress(dir) },
     ],
     build: {
       target: 'chrome158',

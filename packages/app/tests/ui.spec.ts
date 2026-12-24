@@ -183,9 +183,9 @@ test.describe('the messages of React Aria', () => {
     await page.getByRole('button', { name: 'Période' }).click();
     await expect(button(page, 'Rejeter').first()).toBeAttached();
     const scripts = await page.evaluate(async () => {
-      const urls = performance.getEntriesByType('resource').map(({ name }) => name);
-      const texts = urls.filter((url) => url.endsWith('.js')).map(async (url) => (await fetch(url)).text());
-      return (await Promise.all(texts)).join();
+      const files = document.querySelectorAll<HTMLElement>('script[src], link[rel=modulepreload]');
+      const urls = [...files].map((file) => file.getAttribute('src') ?? file.getAttribute('href') ?? '');
+      return (await Promise.all(urls.map(async (url) => (await fetch(url)).text()))).join();
     });
     expect(scripts).toContain('Rejeter');
     expect(scripts).not.toContain('Schließen');

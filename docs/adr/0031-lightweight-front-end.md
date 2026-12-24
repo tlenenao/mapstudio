@@ -23,3 +23,16 @@
 - Le SDK n'est chargé qu'au premier cadre carte, comme décidé. Ses ressources sont hébergées par l'application ([ADR-71](0071-live-maps-in-editor.md)).
 
 **Non vérifié** : le poids de l'éditeur complet ; le SDK avec d'autres types de couches ; le temps de chargement sur un réseau réel.
+
+## Unité des budgets (note du 2026-12-24)
+
+Les plafonds de 150 et 350 Ko portent sur le **Brotli** (qualité 11), en milliers d'octets. C'est l'unité du tableau ci-dessus, et désormais celle de l'envoi : la construction de l'application écrit un `.br` et un `.gz` à côté de chaque fichier de texte, et le service les envoie. La CI pèse ces `.br` mêmes, et échoue s'il en manque un. Un fichier que la compression agrandirait est envoyé et compté tel quel. Jusque-là, le service ne compressait rien, et la CI mesurait un gzip que personne ne recevait. Les plafonds ne changent pas.
+
+| Écran, sur les mêmes fichiers | Envoyé avant, brut | Mesuré avant, en gzip | Envoyé et mesuré, en Brotli | Plafond |
+| --- | --- | --- | --- | --- |
+| Bibliothèque | 384,9 Ko | 119,0 Ko | 103,0 Ko | 150 Ko |
+| Éditeur, sans l'éditeur de texte | 497,4 Ko | 159,9 Ko | 139,2 Ko | 350 Ko |
+
+Le Brotli pèse 13 % de moins que le gzip : l'écart avec l'ancienne mesure est un changement d'unité, pas un allègement.
+
+La construction ne garde des messages de React Aria que le français, et l'anglais, son repli : sans lui, une page qui contient une liste reste vide dans un navigateur réglé sur une autre langue. Le gain est nul sur les écrans actuels, qui n'emploient encore aucun composant à messages ; il est de 3,5 Ko sur l'ensemble des pages d'essai, qui les emploient.
