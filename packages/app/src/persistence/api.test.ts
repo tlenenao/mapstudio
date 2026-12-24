@@ -1,6 +1,6 @@
 import { DEFAULT_THEME, type Definition, newDefinition } from '@mapstudio/core';
 import { afterEach, expect, test, vi } from 'vitest';
-import { ApiFailure, createApiClient, type FileRequest } from './api.ts';
+import { ApiFailure, createApiClient, type FileRequest, mayBeCreated } from './api.ts';
 import { createFakeService } from './testing/service.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -35,7 +35,7 @@ afterEach(() => {
 
 test('every route', async () => {
   const { service, api } = setup();
-  expect(await api.list()).toEqual([]);
+  expect(await api.list()).toMatchObject([{ id: ID, title: 'Sans titre', format: 'a4-portrait' }]);
   expect((await api.read(ID)).revision).toBe(1);
   expect((await api.lock(ID)).holder).toBe('you');
   expect(await api.change(ID, request())).toEqual({ revision: 2 });
@@ -158,6 +158,14 @@ test('the last calls of a page do not use a token that has ended, or was refused
   await api.read(ID).catch(() => {});
   await api.unlock(ID).catch(() => {});
   expect(auth.freshToken).toHaveBeenCalledTimes(4);
+});
+test('after a failed creation, what may exist all the same', () => {
+  const unsure = (['offline', 'unavailable', 'too-recent'] as const).map((code) => new ApiFailure(code));
+  expect(unsure.map(mayBeCreated)).toEqual([true, true, true]);
+  const refused = (['invalid', 'too-large', 'quota', 'unauthenticated'] as const).map(
+    (code) => new ApiFailure(code),
+  );
+  expect(refused.map(mayBeCreated)).toEqual([false, false, false, false]);
 });
 
 const toExport: FileRequest = {

@@ -24,7 +24,7 @@ export function App() {
                   <header>
                     <Button onPress={() => void session.auth.signOut()}>{texts.session.signOut}</Button>
                   </header>
-                  <Library />
+                  <Library session={session} />
                 </Route>
                 <Route path="/e/:id">
                   <Editor session={session} />
