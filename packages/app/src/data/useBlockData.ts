@@ -2,8 +2,8 @@ import { type DataRequest, type DataResult, type Definition, type Indicator, pag
 import { DataError, type DataScope, queryKey } from '@mapstudio/data';
 import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
 import { useState } from 'react';
-import type { Session } from '../session.ts';
 import { texts } from '../texts.ts';
+import type { DataSession } from './open.ts';
 
 export type BlockData =
   // `previous`: the last value of this block, to show dimmed.
@@ -48,7 +48,7 @@ type Query<T> = Pick<UseQueryOptions<T>, 'staleTime'> & {
   queryFn: (context: { signal: AbortSignal }) => Promise<T>;
 };
 /** The state of each query. Two that are the same are only observed once, and null stays null. */
-function useShared<T>(session: Session, queries: readonly (Query<T> | null)[]) {
+function useShared<T>(session: DataSession, queries: readonly (Query<T> | null)[]) {
   const hashes = queries.map((query) => query && hashKey(query.queryKey));
   const unique = new Map(queries.flatMap((query, i) => (query ? [[hashes[i], query] as const] : [])));
   const states = useQueries({ queries: [...unique.values()] }, session.cache);
@@ -57,7 +57,7 @@ function useShared<T>(session: Session, queries: readonly (Query<T> | null)[]) {
 }
 
 /** By identifier of block. The same session for the life of the component. */
-export function useBlockData(session: Session, definition: Definition): Results {
+export function useBlockData(session: DataSession, definition: Definition): Results {
   const { settings, data } = session;
   const { period, entity } = definition.parameters;
   const { timeZone } = settings;
@@ -113,5 +113,5 @@ export function useBlockData(session: Session, definition: Definition): Results 
 }
 
 /** Asks again for everything that failed: blocks that share a server fail together. */
-export const retryFailed = ({ cache }: Session): Promise<void> =>
+export const retryFailed = ({ cache }: DataSession): Promise<void> =>
   cache.refetchQueries({ type: 'active', predicate: ({ state }) => state.status === 'error' });

@@ -158,7 +158,7 @@ test('the settings are asked with the token, renewed once when the service refus
 });
 test('a layer behind the address of the Portal gets the token too, another server does not', async () => {
   const { openSession, started } = await opened();
-  const { data } = await openSession(started);
+  const { data } = await (await openSession(started)).openData();
   const bodies: string[] = [];
   vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
     bodies.push(String(init.body));
@@ -179,7 +179,7 @@ test('a layer behind the address of the Portal gets the token too, another serve
 test('signing out stops what is on its way and forgets every result, without waiting for the Portal', async () => {
   const { openSession, signOut, started } = await opened();
   const session = await openSession(started);
-  const { cache } = session;
+  const { cache } = await session.openData();
   cache.setQueryData(['data', 'kept'], 240);
   let signal: AbortSignal | undefined;
   const late = Promise.withResolvers<number>();
@@ -208,10 +208,20 @@ test('signing out stops what is on its way and forgets every result, without wai
   revoked.resolve();
   await told;
 });
+test('signing out while the data client is still loading leaves none behind', async () => {
+  const { openSession, signOut, started } = await opened();
+  const session = await openSession(started);
+  const opening = session.openData();
+  expect(session.openData()).toBe(opening);
+  const told = signOut(session);
+  await expect(opening).rejects.toThrow('signed out');
+  await expect(session.openData()).rejects.toThrow('signed out');
+  await told;
+});
 test('only a passing failure is asked again, once', async () => {
   const { openSession, started } = await opened();
   const { DataError } = await import('@mapstudio/data');
-  const { cache } = await openSession(started);
+  const { cache } = await (await openSession(started)).openData();
   const count = async (error: Error) => {
     let calls = 0;
     const queryFn = async () => {

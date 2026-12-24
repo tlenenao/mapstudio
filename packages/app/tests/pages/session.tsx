@@ -2,8 +2,9 @@ import { type Definition, newDefinition, pageOf } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { useEffect, useReducer, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import type { DataSession } from '../../src/data/open.ts';
 import { type BlockData, retryFailed, useBlockData } from '../../src/data/useBlockData.ts';
-import { SignedIn } from '../../src/SignedIn.tsx';
+import { SignedIn, useAnswer } from '../../src/SignedIn.tsx';
 import { type Session, signOut } from '../../src/session.ts';
 import '../../../ui/src/tokens.css';
 
@@ -33,12 +34,12 @@ function write(data: BlockData): string {
 }
 
 let maps = 0;
-function Data({ session }: { session: Session }) {
+function Data({ session, opened }: { session: Session; opened: DataSession }) {
   const [definition, setDefinition] = useState(() => during(first, 2024));
   const [renders, render] = useReducer((count: number) => count + 1, 0);
   const [renewed, setRenewed] = useState('');
   const [seen, setSeen] = useState(0);
-  const results = useBlockData(session, definition);
+  const results = useBlockData(opened, definition);
   useEffect(() => {
     if (results) setSeen(++maps);
   }, [results]);
@@ -61,12 +62,21 @@ function Data({ session }: { session: Session }) {
       ))}
       <Button onPress={() => setDefinition((definition) => withBlock(definition, 'b'))}>Ajouter</Button>
       <Button onPress={render}>Dessiner</Button>
-      <Button onPress={() => void retryFailed(session)}>Réessayer</Button>
+      <Button onPress={() => void retryFailed(opened)}>Réessayer</Button>
       <Button onPress={() => void renew()}>Renouveler</Button>
       <Button onPress={() => void signOut(session)}>Se déconnecter</Button>
     </main>
   );
 }
 
+function Opening({ session }: { session: Session }) {
+  const opened = useAnswer(session.openData);
+  return typeof opened === 'string' ? (
+    <main>{opened}</main>
+  ) : (
+    <Data session={session} opened={opened.value} />
+  );
+}
+
 const root = document.getElementById('root');
-if (root) createRoot(root).render(<SignedIn>{(session) => <Data session={session} />}</SignedIn>);
+if (root) createRoot(root).render(<SignedIn>{(session) => <Opening session={session} />}</SignedIn>);

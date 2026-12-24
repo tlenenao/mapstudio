@@ -7,8 +7,7 @@ import {
   randomText,
 } from '@mapstudio/auth';
 import { type AppConfig, type AppSettings, appConfigSchema, appSettingsSchema } from '@mapstudio/core';
-import { createDataClient, type DataClient, DataError } from '@mapstudio/data';
-import { QueryClient } from '@tanstack/react-query';
+import type { DataSession } from './data/open.ts';
 
 export type Started = {
   auth: Auth;
@@ -21,9 +20,8 @@ export type Started = {
 export type Session = {
   auth: Auth;
   settings: AppSettings;
-  data: DataClient;
-  // In memory only.
-  cache: QueryClient;
+  /** Loads the data client and its cache, once. Rejects after a sign-out, even one that came meanwhile. */
+  openData: () => Promise<DataSession>;
 };
 
 const CALLBACK = '/auth/callback';
@@ -80,8 +78,6 @@ export function startAuth(): Promise<Started> {
   return started;
 }
 
-const PASSING = ['unreachable', 'timeout'];
-
 export async function openSession({ auth, config }: Pick<Started, 'auth' | 'config'>): Promise<Session> {
   const askWith = ({ token }: { token: string }) =>
     ask('/api/settings', { 'X-Esri-Authorization': `Bearer ${token}` });
@@ -89,33 +85,21 @@ export async function openSession({ auth, config }: Pick<Started, 'auth' | 'conf
   let response = await askWith(fresh);
   if (response.status === 401) response = await askWith(await auth.refresh(fresh.token));
   const settings = await read(response, appSettingsSchema);
-  return {
-    auth,
-    settings,
-    data: createDataClient({
-      tokens: auth,
-      // The settings only name the servers beside the Portal.
-      trustedUrls: [config.portalUrl, ...settings.trustedUrls],
-      now: Date.now,
-    }),
-    cache: new QueryClient({
-      defaultOptions: {
-        queries: {
-          gcTime: 30 * 60_000,
-          // Offline, a request must fail and say so, not wait without a word.
-          networkMode: 'always',
-          // Any other failure would come back the same.
-          retry: (count, error) => count < 1 && error instanceof DataError && PASSING.includes(error.code),
-        },
-      },
-    }),
+  const load = async () => {
+    const { openData } = await import('./data/open.ts');
+    if (auth.getState().status === 'signed-out') throw new Error('The person signed out');
+    return openData(auth, config, settings);
   };
+  let opening: Promise<DataSession> | null = null;
+  const openData = () => {
+    opening ??= load().catch((error) => {
+      opening = null;
+      throw error;
+    });
+    return opening;
+  };
+  return { auth, settings, openData };
 }
 
-/** Ends once the Portal has answered, or not. The screen does not have to wait. */
-export function signOut({ auth, cache }: Session): Promise<void> {
-  const told = auth.signOut();
-  // Aborts what is on its way: `auth` may have given its token a moment ago.
-  cache.clear();
-  return told;
-}
+/** Its data stop and are forgotten at once. Ends when the Portal has answered, or not: the screen need not wait. */
+export const signOut = ({ auth }: Session): Promise<void> => auth.signOut();

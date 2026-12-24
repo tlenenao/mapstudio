@@ -1,0 +1,28 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expect, test } from 'vitest';
+
+/** What these modules load at once: neither types nor what import() asks for later. */
+function loadedBy(modules: string[]): Set<string> {
+  const found = new Set<string>();
+  const visit = (module: string) => {
+    if (found.has(module)) return;
+    found.add(module);
+    if (!/\.tsx?$/.test(module)) return;
+    const source = readFileSync(module, 'utf8');
+    for (const [, from = ''] of source.matchAll(/^(?:import|export) (?!type )(?:[^;']* from )?'([^']+)'/gm))
+      visit(from.startsWith('.') ? resolve(module, '..', from) : from);
+  };
+  for (const module of modules) visit(resolve(import.meta.dirname, module));
+  return found;
+}
+
+// They weigh half of its budget, and it shows no indicator.
+test('the library loads neither the data client nor its cache', () => {
+  const heavy = (modules: string[]) =>
+    [...loadedBy(modules)].filter((module) => /^@(mapstudio\/data|tanstack|esri)/.test(module));
+  expect(heavy(['data/open.ts'])).toEqual(['@mapstudio/data', '@tanstack/react-query']);
+  const library = loadedBy(['main.tsx', 'routes/Library.tsx']);
+  expect(library).toContain(resolve(import.meta.dirname, 'session.ts'));
+  expect(heavy(['main.tsx', 'routes/Library.tsx'])).toEqual([]);
+});
