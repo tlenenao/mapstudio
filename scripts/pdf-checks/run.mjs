@@ -387,9 +387,10 @@ try {
   // Before the maps laid over the page, which weigh more: the peaks only rise.
   for (const [label, document] of [
     ['two A3', references.a3],
-    ...[1, 2, 4, 8].map((size) => [
+    ...[1, 2, 4].map((size) => [
       `two A3 with ${size} MB of drawings`,
-      withDrawings(heavy, ({ rect }) => heavySvg(rect, (size * MB) / 2)),
+      // The rest of each file is small.
+      withDrawings(heavy, ({ rect }) => heavySvg(rect, (size * MB) / 2 - 5000)),
     ]),
   ])
     await check(`memory, ${label}, accessible, at once`, '300 and 1536 MB, 60 s', async () => {
@@ -400,6 +401,13 @@ try {
       assert.ok(server < 300 && render < 1536 && seconds < 60, figures);
       return figures;
     });
+  await check('drawings too heavy for the accessible PDF, 4.1 MB', '422, and the block', async () => {
+    const document = withDrawings(heavy, ({ rect }) => heavySvg(rect, 2.05 * MB));
+    await assert.rejects(exportOf(document, 'pdf-accessible', 'fourth'), {
+      message: /^HTTP 422: {"error":"map-refused","block":"/,
+    });
+    return 'refused';
+  });
   await check('memory of the service, two bodies of 40 MB at once', '300 MB, no restart', async () => {
     const before = Math.round(peakOf('server'));
     const document = {

@@ -76,7 +76,7 @@ for (const [label, tag, lines] of [
   ['only narrow spaces', 'p', [['\u202f\u2009']]],
   ['a list', 'li', [['•'], ['Un', ' point'], ['long']]],
   ['ligatures and accents', 'p', [['fin e\u0301te\u0301', ' œuvre', ' 45 000 €', ' −½']]],
-  ['many runs', 'p', [Array.from({ length: 40 }, (_, i) => `${i} `)]],
+  ['many runs', 'p', [0, 1, 2, 3].map(() => Array.from({ length: 20 }, (_, i) => `${i} `))],
   ['a soft hyphen and a joiner', 'p', [['aug\u00admentation', '\u2060ici']]],
 ] as const)
   test(`a correct text is never refused: ${label}`, async ({ page }) => {

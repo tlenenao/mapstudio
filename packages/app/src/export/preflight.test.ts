@@ -1,4 +1,10 @@
-import { type Block, type ComputedBlock, DEFAULT_THEME, type ExportOutput } from '@mapstudio/core';
+import {
+  type Block,
+  type ComputedBlock,
+  DEFAULT_THEME,
+  type ExportOutput,
+  MAX_DRAWINGS_BYTES,
+} from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { definitionOf, freeBlock } from '../editor/testing.ts';
 import type { BlockProblem, Composition } from '../page/compose.ts';
@@ -84,6 +90,28 @@ const map: Block = {
 };
 const drawnMap = (pdf: string | null, svg: string | null) =>
   computed('map', { kind: 'map', files: { pdf, svg }, background: '#eeeeee' });
+test('drawings too heavy for the accessible PDF are told before it, on the heaviest map', () => {
+  const page = compositionOf([], {
+    drawn: [drawnMap('p', 'light'), { ...drawnMap('p', 'heavy'), id: 'two' }],
+  });
+  const files = (bytes: number) => ({
+    ...page,
+    document: {
+      ...page.document,
+      files: [
+        { id: 'light', type: 'image/svg+xml' as const, base64: 'A'.repeat(400) },
+        { id: 'heavy', type: 'image/svg+xml' as const, base64: 'A'.repeat((4 * bytes) / 3) },
+      ],
+    },
+  });
+  const most = MAX_DRAWINGS_BYTES - 300;
+  const found = { blocking: [{ block: 'two', kind: 'heavy-map', detail: '' }], warnings: [] };
+  expect(preflight(files(most + 30), 'pdf-accessible')).toEqual(found);
+  expect(preflight(files(most - 30), 'pdf-accessible').blocking).toEqual([]);
+  // The others draw no SVG in a page.
+  for (const output of ['pdf', 'png', 'svg'] as const)
+    expect(preflight(files(most + 30), output).blocking).toEqual([]);
+});
 test('a map whose file is not there would leave an empty frame, without a word', () => {
   const missing: BlockProblem = { block: 'map', kind: 'missing-map', detail: '' };
   const stopped = (drawn: ComputedBlock, problems: BlockProblem[] = []) =>

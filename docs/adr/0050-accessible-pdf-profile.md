@@ -26,4 +26,10 @@
 
 Une carte PDF incrustée ([ADR-11](0011-pdf-map-overlay.md)) peut aussi être balisée et rester conforme selon veraPDF. Le SVG reste un choix, non une contrainte technique.
 
-**Non vérifié** : audit humain ; autre validateur ; vraie carte SVG d'un service ArcGIS, celle de l'essai étant dessinée à la main ; plusieurs pages ; autres polices ; exécution dans l'image de rendu ; balisage de Chromium après une mise à jour, car il n'est pas garanti ; lignes figées d'[ADR-32](0032-frozen-line-breaks.md), qui changent la structure du texte.
+## Mise en place (tâche 1.14b)
+
+- Une carte est un `<img>` tiré de son fichier SVG, et non un `<svg>` : ses scripts, liens et requêtes sont inertes, et le PDF garde des vecteurs. Une image distante citée par ce fichier n'est pas demandée : un petit signe d'image manquante paraît à sa place.
+- Les SVG des cartes d'une page pèsent 4 Mo au plus ensemble, pour la mémoire du rendu.
+- L'écran d'export signale avant l'export ce que Chromium laisserait de côté sans le dire : rien à lire, dessin vide, bloc ou texte hors de la feuille, titres dans le désordre.
+
+**Non vérifié** : audit humain ; autre validateur ; vraie carte SVG d'un service ArcGIS, celle de l'essai étant dessinée à la main ; plusieurs pages ; autres polices ; balisage de Chromium après une mise à jour, car il n'est pas garanti ; lignes figées d'[ADR-32](0032-frozen-line-breaks.md), qui changent la structure du texte.

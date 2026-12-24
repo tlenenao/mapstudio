@@ -1,4 +1,4 @@
-import { type ComputedDocument, convert, FORMATS, type Format } from '@mapstudio/core';
+import { type ComputedDocument, convert, FORMATS, type Format, tooHeavyMap } from '@mapstudio/core';
 import { PDFDocument } from 'pdf-lib';
 import type { Page } from 'playwright';
 import { makeAccessible } from './accessible.ts';
@@ -97,6 +97,8 @@ export async function exportPdf(
       if (!file) throw refused(id, 'no drawing');
       return [file];
     });
+    const heavy = tooHeavyMap(document);
+    if (heavy) throw refused(heavy, 'the drawings are too heavy');
     const pdf = await open((page) => printPage(page, document, undefined, sheet, files));
     fixApostrophes(pdf);
     return makeAccessible(await pdf.save(), document);

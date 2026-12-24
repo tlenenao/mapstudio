@@ -359,6 +359,8 @@ export const texts = {
       missingSource: (source: string) =>
         `${source ? `la source « ${source} » n’est pas citée` : 'aucune source n’est citée'} sur la page. Ajoutez les sources.`,
       missingMap: 'la carte ne peut pas être exportée. Retirez le bloc pour l’instant.',
+      heavyMap:
+        'les cartes sont trop lourdes pour ce fichier, celle-ci surtout. Simplifiez-la ou retirez-la.',
       mapOverlap: 'il est sur une carte et sous une autre. Déplacez-le, ou changez l’ordre des blocs.',
       mapRefused:
         'la carte ne peut pas être mise dans le fichier. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, elle est endommagée ou trop lourde : simplifiez-la ou retirez-la.',

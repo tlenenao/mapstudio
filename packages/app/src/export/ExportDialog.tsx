@@ -43,6 +43,8 @@ function adviceOf({ kind, detail }: BlockProblem): string {
       return say.problems.missingSource(detail);
     case 'missing-map':
       return say.problems.missingMap;
+    case 'heavy-map':
+      return say.problems.heavyMap;
     case 'map-overlap':
       return say.problems.mapOverlap;
     case 'not-drawn':

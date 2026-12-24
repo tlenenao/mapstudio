@@ -31,8 +31,11 @@ export async function withMaps(document, make = ({ id, rect }) => mapPdf({ ...re
   return { ...document, files, pages: [{ ...document.pages[0], blocks }] };
 }
 
+// Without its remote picture, for which a browser paints a small sign: any picture would then be a map that is no
+// longer made of vectors.
+const vectorsOf = ({ rect }) => mapSvg(rect).replace(/<image .*/, '');
 /** The document, with a drawing for each of its maps, beside the files that it has. */
-export function withDrawings(document, make = ({ rect }) => mapSvg(rect)) {
+export function withDrawings(document, make = vectorsOf) {
   const files = [...document.files];
   const blocks = document.pages[0].blocks.map((block) => {
     if (block.content.kind !== 'map') return block;
@@ -44,7 +47,7 @@ export function withDrawings(document, make = ({ rect }) => mapSvg(rect)) {
 }
 /** A map of so many bytes, all in small elements: what weighs the most in a browser. */
 export function heavySvg(rect, bytes) {
-  const [start, end] = mapSvg(rect).split('<g ');
+  const [start, end] = vectorsOf({ rect }).split('<g ');
   const lines = Array.from({ length: Math.ceil(bytes / 40) }, (_, i) =>
     `<path stroke="#000" d="M${i % 190} ${i % 267}h.1"/>`.padEnd(40),
   );

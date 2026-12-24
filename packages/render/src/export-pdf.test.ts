@@ -1,4 +1,4 @@
-import type { ComputedBlock } from '@mapstudio/core';
+import { type ComputedBlock, MAX_DRAWINGS_BYTES } from '@mapstudio/core';
 import { PDFDocument } from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { Page } from 'playwright';
@@ -247,6 +247,17 @@ test('a standard PDF does not go through the accessible profile', async () => {
 test('a map without its drawing stops the accessible PDF, and gives its block', async () => {
   const { making, prints } = pageOf();
   const document = documentOf([mapOf('4f', 'a')], { files: [fileOf('a', await mapPdf(MAP))] });
+  await expect(exportPdf(making, document, 'accessible')).rejects.toMatchObject({
+    ...{ statusCode: 422, block: '4f' },
+  });
+  expect(prints).toEqual([]);
+});
+test('drawings that would fill the memory are refused before the page, with the heaviest map', async () => {
+  const { making, prints } = pageOf();
+  const mapWith = (id: string, svg: string) =>
+    mapOf(id, 'a', { content: { kind: 'map', files: { pdf: null, svg }, background: '#dfe7ec' } });
+  const heavy = { ...svgOf('d'), base64: 'AAAA'.repeat(MAX_DRAWINGS_BYTES / 3) };
+  const document = documentOf([mapWith('1a', 'b'), mapWith('4f', 'd')], { files: [svgOf('b'), heavy] });
   await expect(exportPdf(making, document, 'accessible')).rejects.toMatchObject({
     ...{ statusCode: 422, block: '4f' },
   });

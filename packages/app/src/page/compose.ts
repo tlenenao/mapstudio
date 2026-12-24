@@ -58,6 +58,7 @@ export type BlockProblem = {
     | 'nothing-to-read'
     | 'empty-drawing'
     | 'off-sheet'
+    | 'heavy-map'
     | 'title-order'
     | 'blank-title';
   // The missing characters, the message of the error, the problem of the chart, the name of the source, or `text` for

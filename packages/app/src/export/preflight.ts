@@ -9,6 +9,7 @@ import {
   pageOf,
   type Rect,
   type SvgNode,
+  tooHeavyMap,
 } from '@mapstudio/core';
 import type { BlockProblem, Composition } from '../page/compose.ts';
 import { covers, shapeOf } from '../page/layers.ts';
@@ -123,7 +124,13 @@ export function preflight(
       : [{ block: id, kind: 'missing-map', detail: '' }];
   });
   const [page] = document.pages;
-  const all = [...problems, ...undrawn, ...(output === 'pdf-accessible' && page ? unheard(page) : [])];
+  const heavy = output === 'pdf-accessible' ? tooHeavyMap(document) : null;
+  const all = [
+    ...problems,
+    ...undrawn,
+    ...(heavy ? [{ block: heavy, kind: 'heavy-map', detail: '' } as const] : []),
+    ...(output === 'pdf-accessible' && page ? unheard(page) : []),
+  ];
   const isWarning = ({ kind }: BlockProblem) =>
     WARNINGS.includes(kind) && !(kind === 'missing-alt' && output === 'pdf-accessible');
   return { blocking: all.filter((problem) => !isWarning(problem)), warnings: all.filter(isWarning) };

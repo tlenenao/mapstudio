@@ -1,4 +1,4 @@
-import { computedDocumentSchema } from '../schema/index.ts';
+import { type ComputedDocument, computedDocumentSchema } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { request } from './envelope.ts';
 
@@ -12,3 +12,18 @@ export const exportRequestSchema = request(
   z.strictObject({ output: exportOutputSchema, document: computedDocumentSchema }),
 );
 export type ExportRequest = z.infer<typeof exportRequestSchema>;
+
+// Of the maps drawn in an accessible PDF. Two exports at once with 4 MB each take 949 of the 1536 MB of the renderer;
+// with 8 MB, 1431: see the `pdf` job.
+export const MAX_DRAWINGS_BYTES = 4 * 1024 * 1024;
+/** The heaviest map, when the drawings are too heavy together. */
+export function tooHeavyMap({ pages, files }: ComputedDocument): string | null {
+  const maps = pages
+    .flatMap(({ blocks }) => blocks)
+    .flatMap(({ id, content }) => {
+      const file = content.kind === 'map' && files.find((file) => file.id === content.files.svg);
+      return file ? [{ id, bytes: (file.base64.length * 3) / 4 }] : [];
+    })
+    .sort((a, b) => b.bytes - a.bytes);
+  return maps.reduce((sum, { bytes }) => sum + bytes, 0) > MAX_DRAWINGS_BYTES ? (maps[0]?.id ?? null) : null;
+}
