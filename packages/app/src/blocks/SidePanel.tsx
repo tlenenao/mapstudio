@@ -33,15 +33,16 @@ export const mayWork = ({ kind, detail }: BlockProblem) => kind === 'error' && !
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 
 // On demand: the lists and the fields weigh more than the page, which is shown first.
+const loadPanel = () => import('./BlockPanel.tsx');
 // With every form of chart, or the panel would change once shown. One whose file does not come is not offered.
-const loadPanel = async () => {
+const loadChartPanel = async () => {
   const forms = prepareCharts(chartKindSchema.options).catch(() => {});
-  const panel = await import('./BlockPanel.tsx');
+  const panel = await loadPanel();
   await forms;
   return panel;
 };
 function Panel({ retry, ...shown }: BlockPanelProps & { retry: () => void }) {
-  const loaded = useAnswer(loadPanel);
+  const loaded = useAnswer(shown.block.type === 'chart' ? loadChartPanel : loadPanel);
   if (loaded === 'waiting') return <p role="status">{texts.loading}</p>;
   if (!loaded.failed) return <loaded.value.BlockPanel {...shown} />;
   return (
@@ -81,7 +82,7 @@ export function SidePanel({
   const heading = useRef<HTMLHeadingElement>(null);
   const inserted = useRef(false);
   // Ready before the first block is selected, or the Tab key would find nothing after its heading. A failure is told then.
-  useEffect(() => void loadPanel().catch(() => {}), []);
+  useEffect(() => void loadChartPanel().catch(() => {}), []);
   const [tries, setTries] = useState(0);
   // The next step after an insertion is the first field of the new block.
   useEffect(() => {

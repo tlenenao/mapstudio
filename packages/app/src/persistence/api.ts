@@ -47,11 +47,19 @@ export class ApiFailure extends Error {
   readonly revision: number | null;
   /** That of the map, with `map-refused` only. Null when it is not known. */
   readonly block: string | null;
-  constructor(code: FailureCode, revision: number | null = null, block: string | null = null) {
+  /** What the service refuses, as a JSON Pointer in the body. */
+  readonly path: string | null;
+  constructor(
+    code: FailureCode,
+    revision: number | null = null,
+    block: string | null = null,
+    path: string | null = null,
+  ) {
     super(`api: ${code}`);
     this.code = code;
     this.revision = revision;
     this.block = block;
+    this.path = path;
   }
 }
 
@@ -65,8 +73,8 @@ const EXPORT_TIMEOUT_MS = 180_000;
 async function failureOf(response: Response): Promise<ApiFailure> {
   const body = apiErrorSchema.safeParse(await response.json().catch(() => null));
   if (body.success) {
-    const { error, revision = null, block = null } = body.data;
-    return new ApiFailure(error, revision, block);
+    const { error, revision = null, block = null, path = null } = body.data;
+    return new ApiFailure(error, revision, block, path);
   }
   // A proxy answered, not the service. Only the size would be refused again.
   return new ApiFailure(response.status === 413 ? 'too-large' : 'unavailable');

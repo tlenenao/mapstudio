@@ -133,6 +133,69 @@ test('three changes in 10 seconds: three local writes, one send at 30 seconds', 
   await pass(300_000);
   expect(sent()).toHaveLength(1);
 });
+test('three changes faster than the local writes: grouped all the same', async () => {
+  const tab = await edited();
+  for (const text of ['a', 'b', 'c']) void tab.sync.add(titled(text));
+  await settle();
+  expect(tab.sync.getState()).toMatchObject({ status: 'saving', pending: 3, unwritten: 0, revision: 1 });
+  await pass(29_999);
+  expect(sent()).toHaveLength(0);
+  await pass(1);
+  expect(sent()).toHaveLength(1);
+  expect(title()).toBe('c');
+  expect(tab.sync.getState()).toMatchObject({ status: 'saved', pending: 0, revision: 2 });
+});
+test.each([
+  ['hidden', (tab: Tab) => tab.sync.flush()],
+  ['left or closed', (tab: Tab) => tab.sync.close()],
+])('fast changes, then the page is %s: all of them leave at once', async (_, leave) => {
+  for (const written of [true, false]) {
+    const tab = await edited();
+    const before = sent().length;
+    for (const text of ['a', 'b', `c ${written}`]) void tab.sync.add(titled(text));
+    if (written) await settle();
+    expect(sent()).toHaveLength(before);
+    void leave(tab);
+    // No timer runs.
+    await settle();
+    expect(sent()).toHaveLength(before + 1);
+    expect(title()).toBe(`c ${written}`);
+    expect(await stored()).toMatchObject({ pending: [], batch: null });
+    await tab.sync.close();
+  }
+});
+// The closing could not take them.
+test('fast changes that a closing page could not send do not wait', async () => {
+  const tab = await edited();
+  const block = (id: string) => changeOf([text(id, 12_000)]);
+  void tab.sync.add(block('a'));
+  await tab.sync.add(block('b'));
+  await settle();
+  expect(sent()).toHaveLength(0);
+  await tab.sync.add(block('c'));
+  await settle();
+  expect(sent().map(({ patches }) => patches.length)).toEqual([3]);
+  // The lines of the page leave with them.
+  tab.layout = layoutOf(10, 4000);
+  for (const text of ['d', 'e']) void tab.sync.add(titled(text));
+  await settle();
+  expect(title()).toBe('e');
+});
+test('fast changes that are written nowhere do not wait', async () => {
+  const drafts = spy();
+  let full = false;
+  const write: DraftStore['write'] = async (draft) => {
+    if (full) throw new DOMException('full', 'QuotaExceededError');
+    return drafts.write(draft);
+  };
+  const tab = openTab(service, { drafts: { ...drafts, write } });
+  await tab.sync.open();
+  full = true;
+  for (const text of ['a', 'b', 'c']) void tab.sync.add(titled(text));
+  await settle();
+  expect(title()).toBe('c');
+  expect(tab.sync.getState()).toMatchObject({ status: 'saved', pending: 0, unwritten: 0 });
+});
 test('an answer lost after the write: the same change is sent again, once', async () => {
   patches('lost');
   const tab = await edited('a');
@@ -367,6 +430,27 @@ test('a silent service, then the lock of another tab', async () => {
   expect(again.sync.getState().status).toBe('locked');
   await tab.sync.flush();
   expect(title()).toBe('a');
+});
+test.each([
+  ['a killed tab that could not send', true, 1],
+  ['a tab that has sent everything', false, 0],
+])('a silent service, then the lock of %s: says what waits here', async (_, silent, pending) => {
+  const tab = await edited('a');
+  if (silent) tab.kill();
+  else await tab.sync.flush();
+  const before = await stored();
+  service.fate = () => 503;
+  const again = openTab(service);
+  const opened = await again.sync.open();
+  service.fate = () => 'served';
+  await again.sync.flush();
+  await opened.later;
+  expect(again.sync.getState()).toMatchObject({ status: 'locked', readOnly: true, pending, unwritten: 0 });
+  // Only read: it belongs to the other tab.
+  expect(await stored()).toEqual(before);
+  expect(await again.sync.open({ takeOver: true })).toMatchObject({ definition: { title: { text: 'a' } } });
+  expect(again.sync.getState()).toMatchObject({ status: 'saved', pending: 0 });
+  expect(service.log).toHaveLength(1);
 });
 test('a silent service, then an infographic deleted meanwhile', async () => {
   (await edited('a')).kill();

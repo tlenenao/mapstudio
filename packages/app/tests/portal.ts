@@ -17,6 +17,8 @@ export type Portal = {
   indicators: Indicator[];
   /** Those that the catalogue of the service keeps, beside the ones that the settings offer. */
   versions: Pick<CatalogueEntry<Indicator>, 'content' | 'retired'>[];
+  /** What else the settings say. */
+  settings: () => Partial<AppSettings>;
   /** Waited for before each answer, of the Portal, its servers and the service. */
   before: (url: URL, params: Record<string, string>) => Promise<unknown> | undefined;
   /** What stops working. */
@@ -36,6 +38,7 @@ export async function simulatePortal(context: BrowserContext): Promise<Portal> {
     logs: [],
     indicators: [REPAIRS],
     versions: [],
+    settings: () => ({}),
     before: () => undefined,
     down: { service: false, layers: false },
   };
@@ -74,7 +77,12 @@ export async function simulatePortal(context: BrowserContext): Promise<Portal> {
         /^Bearer (.+)$/.exec(route.request().headers()['x-esri-authorization'] ?? '') ?? [];
       if (!oauth.accessTokens.has(token)) return json({ error: 'unauthenticated' }, 401);
       const { indicators } = portal;
-      return json({ ...SETTINGS, trustedUrls: [SERVER], indicators } satisfies AppSettings);
+      return json({
+        ...SETTINGS,
+        trustedUrls: [SERVER],
+        indicators,
+        ...portal.settings(),
+      } satisfies AppSettings);
     }),
   );
   await context.route(

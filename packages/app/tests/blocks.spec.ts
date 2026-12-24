@@ -107,6 +107,8 @@ test('a text is written on the page, saved, and read again', async ({ page, serv
   const text = page.getByRole('textbox', { name: 'Texte', exact: true });
   await expect(text).toBeFocused();
   await page.keyboard.type('Bilan : 12 %');
+  // Sends now what waits.
+  await page.evaluate(() => void dispatchEvent(new Event('online')));
   await expect
     .poll(() => JSON.stringify(service.find(ID).definition.pages[0]?.blocks))
     .toContain('"runs":[{"text":"Bilan : 12 %"}]');
@@ -487,4 +489,24 @@ test('keeps the page when the settings did not load, and tries again', async ({ 
   await button(page, 'Réessayer').click();
   await expect(field(page, 'Libellé')).toBeVisible();
   await expect(page.getByRole('heading', { level: 2 })).toBeFocused();
+});
+test('only the settings of a chart wait for the other forms of chart', async ({ page }) => {
+  let come = () => {};
+  const forms = new Promise<void>((resolve) => {
+    come = resolve;
+  });
+  let held = 0;
+  await page.route(/\/assets\/(amounts|time|relations|maps)-.*\.js/, async (route) => {
+    held++;
+    await forms;
+    await route.continue();
+  });
+  await open(page);
+  await button(page, 'Chiffre clé').click();
+  await expect(field(page, 'Libellé')).toBeVisible();
+  expect(held).toBe(4);
+  await button(page, 'Graphique').click();
+  await expect(settings(page).getByText('Chargement…')).toBeVisible();
+  come();
+  await expect(page.getByRole('button', { name: 'Forme' })).toBeVisible();
 });

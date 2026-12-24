@@ -121,7 +121,7 @@ function sizeOf(value: object, isLayout = false): Size | null {
   return size;
 }
 /** `layout`: goes with them. */
-function fits(changes: readonly Waiting[], layout?: FrozenLayout): boolean {
+function fits(changes: readonly Waiting[], layout?: FrozenLayout | null, most = MAX_BYTES): boolean {
   const parts = changes.map(({ patches }) => sizeOf(patches));
   if (layout) parts.push(sizeOf(layout, true));
   let [patches, bytes, values] = [0, ENVELOPE.bytes, ENVELOPE.values];
@@ -131,7 +131,7 @@ function fits(changes: readonly Waiting[], layout?: FrozenLayout): boolean {
     bytes += part.bytes;
     values += part.values;
   }
-  return patches <= MAX_PATCHES && bytes <= MAX_BYTES && values <= MAX_VALUES;
+  return patches <= MAX_PATCHES && bytes <= most && values <= MAX_VALUES;
 }
 
 const isOld = ({ base }: Draft) => base.definition.schemaVersion < SCHEMA_VERSION;
@@ -218,6 +218,8 @@ export function createSync(
   let accepted = 0;
   // Those to send now.
   let goal = 0;
+  // Changes came faster than the local writes since the last send.
+  let rushed = false;
 
   // An `open()` replaces the one before, whose late answers no longer count.
   let opening = 0;
@@ -428,6 +430,7 @@ export function createSync(
   }
   async function sendNow(): Promise<void> {
     goal = added;
+    rushed = false;
     if (running) {
       await running;
       // Tried just now: the next try is planned.
@@ -617,6 +620,13 @@ export function createSync(
             if (!FINAL.has(codeOf(error))) throw error;
             return fallBack(error, takeOver, turn, known);
           })
+          .then(async (outcome) => {
+            if (outcome.from.status !== 'locked') return outcome;
+            // Shown until now, and no longer: what waits here is said, not only that another tab has the lock.
+            const kept = understand(await drafts.read(id, username).catch(() => undefined));
+            const pending = typeof kept === 'string' ? [] : kept.found.pending;
+            return { ...outcome, from: { ...outcome.from, pending } };
+          })
           .then(
             (outcome) => {
               if (replaced(turn)) return;
@@ -671,8 +681,13 @@ export function createSync(
       if (sendable() && !running) schedule(SEND_MS, sendNow);
       publish();
       await write;
-      // Written nowhere: sent at once. Offline, the next try is already planned.
-      if (unwritten() > 0 && status === 'saving') void sendNow();
+      if (unwritten() > 0) rushed = true;
+      // Offline, the next try is already planned.
+      if (!rushed || status !== 'saving') return;
+      // Written nowhere, and not only for the moment that the next local write takes: sent at once.
+      const isAtRisk = unwritten() > 0 && (warnings.has('storage') || warnings.has('draft'));
+      // Nor may they become more than the closing can send. Half of it: the next lines may be longer.
+      if (isAtRisk || !fits(pending, composed(), MAX_KEEPALIVE_BYTES / 2)) void sendNow();
     },
     async flush() {
       if (retryOpening) return retryOpening();
