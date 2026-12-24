@@ -192,6 +192,7 @@ test.describe('a page that is not ready', () => {
       problem('error', 'Le serveur de données ne répond pas.'),
       problem('missing-source', 'Atelier'),
       problem('missing-map'),
+      problem('map-overlap'),
       problem('not-drawn'),
     ];
     const warnings = [problem('no-data', '', 'visits'), problem('missing-alt', '', 'visits')];
@@ -209,6 +210,7 @@ test.describe('a page that is not ready', () => {
       /^Bloc Réparations : Le serveur de données ne répond pas\. Réessayez/,
       /^Bloc Réparations : .*« Atelier ».* Ajoutez/,
       /^Bloc Réparations : .*carte.* Retirez/,
+      /^Bloc Réparations : .*sur une carte et sous une autre.* Déplacez/,
       /^Bloc Réparations : .*ce type de bloc.* Retirez/,
     ]);
     await expect(notes.getByRole('listitem')).toHaveText([
@@ -348,6 +350,7 @@ test.describe('a failure', () => {
   const NEXT: Record<string, RegExp> = {
     invalid: /Rechargez.*retirez des blocs/,
     unauthenticated: /session a expiré\. Reconnectez-vous/,
+    forbidden: /Demandez-le/,
     'not-found': /n’existe plus/,
     conflict: /Rechargez/,
     locked: /Reprenez/,
@@ -358,6 +361,7 @@ test.describe('a failure', () => {
     busy: /Réessayez dans quelques secondes/,
     'export-timeout': /Retirez des blocs/,
     unsupported: /Choisissez un autre/,
+    'map-refused': /cartes.* trop lourdes.* Simplifiez/,
   };
   test('says what to do next, for every code', async ({ page }) => {
     expect(Object.keys(NEXT).sort()).toEqual([...apiErrorCodeSchema.options].sort());
@@ -373,6 +377,27 @@ test.describe('a failure', () => {
     }
     await expectAccessible(page);
     expect(files).toEqual([]);
+  });
+  test('of a map names its block, says what to do, and shows it', async ({ page }) => {
+    let block = 'visits';
+    await page.route(ROUTE, (route) => route.fulfill({ status: 422, json: { error: 'map-refused', block } }));
+    const alert = dialog(page).getByRole('alert');
+    await button(page, 'Exporter').click();
+    await expect(alert).toHaveText(/^Bloc Visites : la carte .*ouvrez-la de nouveau.* simplifiez-la/);
+    await expectAccessible(page);
+    await alert.getByRole('button', { name: 'Sélectionner le bloc Visites' }).click();
+    expect(await page.evaluate(() => (window as unknown as { kit: Kit }).kit.selected)).toEqual(['visits']);
+    // Taken off the page meanwhile: never its identifier.
+    block = 'gone';
+    await button(page, 'Exporter').click();
+    await expect(alert).toHaveText(/^Bloc sans nom : la carte /);
+  });
+  test('of the maps together names none, and has nothing to select', async ({ page }) => {
+    await page.route(ROUTE, (route) => route.fulfill({ status: 422, json: { error: 'map-refused' } }));
+    await button(page, 'Exporter').click();
+    const alert = dialog(page).getByRole('alert');
+    await expect(alert).toHaveText(/^Les cartes de la page sont trop lourdes/);
+    await expect(alert.getByRole('button')).toHaveCount(0);
   });
   test('of the network says so, and the next export clears it', async ({ page }) => {
     await page.route(ROUTE, (route) => route.abort());

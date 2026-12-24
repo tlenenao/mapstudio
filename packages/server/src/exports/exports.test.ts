@@ -275,6 +275,22 @@ describeWithDatabase('the exports', () => {
     expect([response.statusCode, response.json()]).toEqual([400, { error: 'invalid' }]);
     expect(await rows(username)).toEqual([]);
   });
+  test.each<[string, object, object]>([
+    ['names its block', { statusCode: 422, block: 'map-1' }, { block: 'map-1' }],
+    ['names no block', { statusCode: 422 }, {}],
+    ['writes a sentence in place of the block', { block: 'Map 4f: secret detail' }, {}],
+    ['writes something else', ['secret detail'], {}],
+    ['writes too much', { block: 'map-1', more: 'a'.repeat(10_000) }, {}],
+  ])('a map that will always fail has its own code: the renderer %s', async (_label, answer, block) => {
+    const { username, url } = await person();
+    const body = Buffer.from(JSON.stringify(answer));
+    renderer.answer = async () =>
+      new Response(body, { status: 422, headers: { 'content-length': String(body.length) } });
+    const response = await send(username, url);
+    expect([response.statusCode, response.json()]).toEqual([422, { error: 'map-refused', ...block }]);
+    expect(service.log()).not.toContain('secret detail');
+    expect(await rows(username)).toEqual([]);
+  });
   test('a silent renderer gives 503', async () => {
     const { username, url } = await person();
     const timers = vi.spyOn(globalThis, 'setTimeout');
@@ -388,7 +404,7 @@ describeWithDatabase('the exports', () => {
     await app.close();
   });
   test('an answer that nobody takes loses its connection, and is not counted', async () => {
-    const { app, start } = await connected();
+    const { app, start, log } = await connected();
     const { username, url } = await person();
     // By pieces of 64 KB, as from a socket.
     const [piece, count] = [Buffer.alloc(65_536), 640];
@@ -406,6 +422,7 @@ describeWithDatabase('the exports', () => {
     const { complete, size } = await received(response);
     expect(complete).toBe(false);
     expect(size).toBeLessThan(count * piece.length);
+    expect(log()).toContain('FILE_NOT_TAKEN');
     // Nor was the whole file held here.
     expect(given).toBeLessThan(count);
     expect(await rows(username)).toEqual([]);

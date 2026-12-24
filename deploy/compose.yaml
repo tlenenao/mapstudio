@@ -28,6 +28,9 @@ services:
       OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:?required}
       TRUSTED_URLS: ${TRUSTED_URLS:-}
       TIME_ZONE: ${TIME_ZONE:?required}
+      ADMIN_GROUP_ID: ${ADMIN_GROUP_ID:-}
+      DATA_GROUP_ID: ${DATA_GROUP_ID:-}
+      DEPLOYMENT_FILE: ${DEPLOYMENT_FILE:-}
       INDICATORS_FILE: ${INDICATORS_FILE:-}
     # The service migrates the database when it starts. Not required: Docker calls a database unhealthy for up
     # to 30 s after a pause, and that must not prevent the service from starting.

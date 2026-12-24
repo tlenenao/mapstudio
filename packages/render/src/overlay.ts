@@ -220,8 +220,14 @@ class Parser extends PDFParser {
       if (length < Math.ceil((width * bits) / 8) * height) throw new Error('A picture without all its data');
     }
   }
+  // Readers cannot hold it, and pdf-lib writes a line in the log for each.
+  checkNumber(object: PDFObject): void {
+    if (object instanceof PDFNumber && Math.abs(object.asNumber()) > Number.MAX_SAFE_INTEGER)
+      throw this.refuse('a number is too large');
+  }
   override parseObject(): PDFObject {
     const object = super.parseObject();
+    this.checkNumber(object);
     if (object instanceof PDFRawStream) {
       const type = object.dict.lookup(PDFName.Type);
       // pdf-lib unpacks these as soon as they are read, without a limit. It makes no use of the places in XRef.
@@ -380,6 +386,8 @@ function copierOf(parser: Parser, { context: from, get }: Sheet, to: PDFContext)
       for (const item of object.asArray()) result.push(copy(item));
       return result;
     }
+    // Those of a packed stream of objects are read by another parser.
+    parser.checkNumber(object);
     return object;
   };
   return copy;
@@ -478,6 +486,7 @@ async function named<T>(
   label: string,
   bytes: Uint8Array,
   action: () => T | Promise<T>,
+  block?: string,
 ): Promise<T> {
   try {
     return await action();
@@ -485,7 +494,7 @@ async function named<T>(
     // An encrypted file may fail before its trailer is read.
     const encrypted = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length).includes('/Encrypt');
     const reason = error instanceof MapError ? error.message : encrypted ? 'encrypted' : 'damaged';
-    throw Object.assign(failure(statusCode, `${label}: ${reason}`), { cause: error });
+    throw Object.assign(failure(statusCode, `${label}: ${reason}`), { cause: error, block });
   }
 }
 
@@ -507,33 +516,39 @@ export async function compose({ below, above, maps, offset }: OverlayInput): Pro
 
   // One after the other: only one map is unpacked at a time.
   for (const { id, rect, rotation, background, pdf: bytes } of maps)
-    await named(422, `Map ${id}`, bytes, async () => {
-      const { parser, sheet } = await read(bytes);
-      const [width, height] = [sheet.size.width / MM, sheet.size.height / MM];
-      const limit = SIZE_TOLERANCE + 1e-6;
-      if (!(Math.abs(width - rect.width) <= limit && Math.abs(height - rect.height) <= limit)) {
-        const text = (w: number, h: number) => `${w.toFixed(2)} × ${h.toFixed(2)} mm`;
-        throw new MapError(`${text(width, height)} in a frame of ${text(rect.width, rect.height)}`);
-      }
-      const copy = copierOf(parser, sheet, context);
-      const { ref, painted } = embed(parser, sheet, copy, context);
-      if (!painted) throw new MapError('empty');
-      const key = node.newXObject('Map', ref);
-      addLayers(layers, sheet, copy);
-      const [w, h] = [rect.width * MM, rect.height * MM];
-      const frame = [-w / 2, -h / 2, w, h].map(decimal).join(' ');
-      const color = [1, 3, 5].map((at) => decimal(Number.parseInt(background.slice(at, at + 2), 16) / 255));
-      content.push(
-        'q',
-        move(left + (offset + rect.x) * MM + w / 2, top - (offset + rect.y) * MM - h / 2),
-        turn(rotation),
-        `${frame} re W n`,
-        // The colour stays out of the map, which starts with black.
-        `q ${color.join(' ')} rg ${frame} re f Q`,
-        ...draw(sheet, key),
-        'Q',
-      );
-    });
+    await named(
+      422,
+      `Map ${id}`,
+      bytes,
+      async () => {
+        const { parser, sheet } = await read(bytes);
+        const [width, height] = [sheet.size.width / MM, sheet.size.height / MM];
+        const limit = SIZE_TOLERANCE + 1e-6;
+        if (!(Math.abs(width - rect.width) <= limit && Math.abs(height - rect.height) <= limit)) {
+          const text = (w: number, h: number) => `${w.toFixed(2)} × ${h.toFixed(2)} mm`;
+          throw new MapError(`${text(width, height)} in a frame of ${text(rect.width, rect.height)}`);
+        }
+        const copy = copierOf(parser, sheet, context);
+        const { ref, painted } = embed(parser, sheet, copy, context);
+        if (!painted) throw new MapError('empty');
+        const key = node.newXObject('Map', ref);
+        addLayers(layers, sheet, copy);
+        const [w, h] = [rect.width * MM, rect.height * MM];
+        const frame = [-w / 2, -h / 2, w, h].map(decimal).join(' ');
+        const color = [1, 3, 5].map((at) => decimal(Number.parseInt(background.slice(at, at + 2), 16) / 255));
+        content.push(
+          'q',
+          move(left + (offset + rect.x) * MM + w / 2, top - (offset + rect.y) * MM - h / 2),
+          turn(rotation),
+          `${frame} re W n`,
+          // The colour stays out of the map, which starts with black.
+          `q ${color.join(' ')} rg ${frame} re f Q`,
+          ...draw(sheet, key),
+          'Q',
+        );
+      },
+      id,
+    );
   if (above)
     await named(500, 'Page above the maps', above, async () => {
       const { parser, sheet } = await read(above);
@@ -552,8 +567,8 @@ export async function compose({ below, above, maps, offset }: OverlayInput): Pro
   return pdf.save();
 }
 
-// Refuses a map that cannot be shown as it is, and names its block: "Map 4f: damaged". `signal` is the only limit on
-// its time: rejects with its reason, once the thread has ended.
+// Refuses a map that cannot be shown as it is, and names its block: "Map 4f: damaged", and `block`. `signal` is the
+// only limit on its time: rejects with its reason, once the thread has ended.
 export async function overlay(input: OverlayInput, signal: AbortSignal): Promise<Uint8Array> {
   signal.throwIfAborted();
   const { promise, resolve, reject } = Promise.withResolvers<Uint8Array>();
@@ -565,7 +580,14 @@ export async function overlay(input: OverlayInput, signal: AbortSignal): Promise
   signal.addEventListener('abort', stopped);
   worker.once('message', resolve);
   worker.once('error', (error: NodeJS.ErrnoException) =>
-    reject(error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? failure(422, 'The maps need too much memory') : error),
+    reject(
+      error.code === 'ERR_WORKER_OUT_OF_MEMORY'
+        ? // Nobody knows which one, unless it is alone.
+          Object.assign(failure(422, 'The maps need too much memory'), {
+            block: input.maps.length === 1 ? input.maps[0]?.id : undefined,
+          })
+        : error,
+    ),
   );
   // Without effect after a result or an error.
   worker.once('exit', () => reject(new Error('The thread of the maps stopped')));
@@ -576,4 +598,8 @@ export async function overlay(input: OverlayInput, signal: AbortSignal): Promise
     await worker.terminate();
   }
 }
-if (!isMainThread && workerData?.overlay) parentPort?.postMessage(await compose(workerData.overlay));
+if (!isMainThread && workerData?.overlay) {
+  // pdf-lib says there what it reads of a file that comes from outside, at any length.
+  console.warn = () => {};
+  parentPort?.postMessage(await compose(workerData.overlay));
+}

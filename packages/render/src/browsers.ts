@@ -5,7 +5,7 @@ import { failure } from './failure.ts';
 const MAX_RUNNING = 2;
 const MAX_WAITING = 10;
 const PROBE_TIMEOUT_MS = 5000;
-// Exports in a row that expired: beyond this, Chromium is thought to hang, for a fixed time. Not for ever: no export
+// Exports in a row that expired while their browser was open: beyond this, Chromium is thought to hang, for a fixed time. Not for ever: no export
 // may come to prove the contrary while the service is down.
 const MAX_EXPIRED = 2;
 const SUSPECT_MS = 120_000;
@@ -128,6 +128,7 @@ export function createBrowsers({
       await takePlace(asked);
       const deadline = { until: performance.now() + timeoutMs };
       inFlight.add(deadline);
+      let hung = false;
       try {
         const work = (signal: AbortSignal) =>
           file({
@@ -137,7 +138,10 @@ export function createBrowsers({
                 const response = await page.goto(appUrl);
                 if (!response?.ok()) throw new Error(`The page to print answered ${response?.status()}`);
                 return use(page);
-              }, signal),
+              }, signal).catch((error) => {
+                hung = error.statusCode === 504;
+                throw error;
+              }),
           });
         const result = await limited(work, timeoutMs, asked);
         expired = 0;
@@ -145,7 +149,8 @@ export function createBrowsers({
       } catch (error) {
         // Cancelled, it says nothing of Chromium.
         if (!asked.aborted) {
-          expired = (error as { statusCode?: number }).statusCode === 504 ? expired + 1 : 0;
+          // Once the page is printed, the maps or Ghostscript took the time.
+          expired = hung ? expired + 1 : 0;
           if (expired >= MAX_EXPIRED) suspectUntil = performance.now() + SUSPECT_MS;
         }
         throw error;

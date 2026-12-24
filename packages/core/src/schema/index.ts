@@ -1,9 +1,20 @@
 export * from './apportion.ts';
+export * from './catalogue.ts';
 export * from './common.ts';
 export * from './computed.ts';
 export * from './data.ts';
 export * from './definition.ts';
 export * from './format.ts';
+export {
+  type FrozenLayout,
+  type FrozenLine,
+  type FrozenParagraph,
+  frozenLayoutSchema,
+  frozenLineSchema,
+  frozenParagraphSchema,
+  type TextStyle,
+  textStyleSchema,
+} from './frozen.ts';
 export * from './indicator.ts';
 export * from './migrate.ts';
 export * from './period.ts';

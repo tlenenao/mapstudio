@@ -1,5 +1,5 @@
 import { createOAuthServer, PORTAL } from '@mapstudio/auth/testing';
-import { REPAIRS } from '@mapstudio/data/testing';
+import { REPAIRS, SETTINGS } from '@mapstudio/data/testing';
 import { onlineManager } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -23,9 +23,9 @@ beforeEach(() => {
     '/api/config': () => Response.json({ portalUrl: PORTAL, clientId: 'mapstudio' }),
     '/api/settings': () =>
       Response.json({
+        ...SETTINGS,
         trustedUrls: ['https://portal.example/server'],
         timeZone: 'Etc/UTC',
-        indicators: [REPAIRS],
       }),
   };
   const items = new Map<string, string>();

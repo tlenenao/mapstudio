@@ -775,13 +775,32 @@ test('refuses objects packed to exhaust the memory', async () => {
   for (const type of ['/Type /ObjStm /N 1 /First 4', '/Type /XRef /Size 1 /W [1 2 1]'])
     await expect(overlay(await inputOf(file(BOMB, type)), NEVER)).rejects.toThrow(/^Map main: .*too large/);
   const arrays = Buffer.concat([Buffer.from('5 0 ['), Buffer.alloc(10_000_000, '[]'), Buffer.from(']')]);
-  await expect(
-    overlay(await inputOf(file(deflateSync(arrays), '/Type /ObjStm /N 1 /First 4')), NEVER),
-  ).rejects.toMatchObject({
-    message: expect.stringContaining('memory'),
-    statusCode: 422,
-  });
+  const input = await inputOf(file(deflateSync(arrays), '/Type /ObjStm /N 1 /First 4'));
+  const refusal = { message: expect.stringContaining('memory'), statusCode: 422 };
+  await expect(overlay(input, NEVER)).rejects.toMatchObject({ ...refusal, block: 'main' });
+  // One of them, but which?
+  const [map] = input.maps as [MapFrame];
+  const two = { ...input, maps: [map, { ...map, id: 'inset' }] };
+  await expect(overlay(two, NEVER)).rejects.toMatchObject({ ...refusal, block: undefined });
 });
+test.each([1e20, -1e20])(
+  'refuses a number that readers cannot hold, without a word in the log: %d',
+  async (number) => {
+    const pdf = await PDFDocument.load(await mapPdf(ONE), { updateMetadata: false });
+    resourcesOf(pdf).set(PDFName.of('Odd'), pdf.context.obj(Array(1000).fill(number)));
+    // In plain sight, then in a packed stream of objects.
+    for (const useObjectStreams of [false, true]) {
+      let said = '';
+      process.once('worker', (worker) => worker.stderr.on('data', (words) => (said += words)));
+      const input = await inputOf(await pdf.save({ useObjectStreams }));
+      await expect(overlay(input, NEVER)).rejects.toMatchObject({
+        ...{ message: 'Map main: a number is too large', statusCode: 422, block: 'main' },
+      });
+      // The words of the parser hold pieces of the file.
+      expect(said).toBe('');
+    }
+  },
+);
 test('stops its thread at the signal', async () => {
   // Each digit starts a number that is read to the end again.
   const endless = Buffer.concat([await mapPdf(ONE), Buffer.alloc(5_000_000, '1'), Buffer.from('\n%%EOF')]);
@@ -816,6 +835,7 @@ test('says which map is refused, from its own thread too', async () => {
   await expect(overlay(input, NEVER)).rejects.toMatchObject({
     message: 'Map main: damaged',
     statusCode: 422,
+    block: 'main',
   });
 });
 test('gives the same result from its own thread, which leaves the input as it was', async () => {

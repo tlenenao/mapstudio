@@ -9,7 +9,7 @@ import {
 import { type CSSProperties, memo, type ReactNode } from 'react';
 import { Drawing } from './Drawing.tsx';
 import { FrozenText } from './FrozenText.tsx';
-import { lineSize } from './layers.ts';
+import { type Layer, layersOf, lineSize } from './layers.ts';
 import styles from './page.module.css';
 
 const px = (millimetres: number) => `${convert(millimetres, 'mm', 'px')}px`;
@@ -90,6 +90,7 @@ export function PageView({
   overlay,
   printing = false,
   typed = null,
+  layer,
 }: {
   page: ComputedPage;
   document: ComputedDocument;
@@ -99,7 +100,10 @@ export function PageView({
   printing?: boolean;
   // The block whose text is in an editor, laid over it: not drawn here.
   typed?: string | null;
+  // Only the blocks of this one.
+  layer?: Layer | undefined;
 }): ReactNode {
+  const layers = layer && layersOf(page).layer;
   const { width, height } = FORMATS[page.format];
   const bleed = edges === 'bleed' ? document.bleed : 0;
   return (
@@ -114,9 +118,11 @@ export function PageView({
       }}
     >
       <div className={styles.trim} style={boxOf({ x: bleed, y: bleed, width, height })}>
-        {page.blocks.map((block) => (
-          <BlockView key={block.id} block={block} printing={printing} isEmpty={block.id === typed} />
-        ))}
+        {page.blocks
+          .filter(({ id }) => layers?.get(id) === layer)
+          .map((block) => (
+            <BlockView key={block.id} block={block} printing={printing} isEmpty={block.id === typed} />
+          ))}
         {overlay}
       </div>
     </div>
