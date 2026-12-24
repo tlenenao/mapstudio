@@ -276,14 +276,18 @@ export function buildRequest({ path, method = 'GET', params = {} }: RequestSpec,
   return new Request(url, { headers });
 }
 
-/** Records the requests one by one. The host of `base` becomes `portal.example`. */
+/**
+ * Records the requests one by one. The host of `base` becomes `portal.example`. `hosts` declares
+ * others; the path of a request can be a full address on one of them.
+ */
 export async function recordAll(
   specs: RequestSpec[],
   base: string,
   dir: string,
-  upstream: typeof fetch = fetch,
+  options: { hosts?: Record<string, string>; allowed?: string[]; upstream?: typeof fetch } = {},
 ): Promise<void> {
-  const record = recordFetch(dir, { [new URL(base).host]: 'portal.example' }, upstream);
+  const hosts = { ...options.hosts, [new URL(base).host]: 'portal.example' };
+  const record = recordFetch(dir, hosts, options.upstream, options.allowed);
   for (const spec of specs) {
     await record(buildRequest(spec, base)).catch((error: Error) => {
       throw new Error(`${spec.name}: ${error.message}`); // no cause: it can name the host

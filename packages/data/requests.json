@@ -31,7 +31,7 @@
     "params": {
       "f": "json",
       "where": "1=1",
-      "outStatistics": "[{\"statisticType\":\"PERCENTILE_CONT\",\"statisticParameters\":{\"value\":0.5},\"onStatisticField\":\"response_min\",\"outStatisticFieldName\":\"response_p50\"},{\"statisticType\":\"PERCENTILE_DISC\",\"statisticParameters\":{\"value\":0.9},\"onStatisticField\":\"response_min\",\"outStatisticFieldName\":\"response_p90\"}]"
+      "outStatistics": "[{\"statisticType\":\"PERCENTILE_CONT\",\"statisticParameters\":{\"value\":0.5},\"onStatisticField\":\"response_min\",\"outStatisticFieldName\":\"response_p50\"},{\"statisticType\":\"PERCENTILE_DISC\",\"statisticParameters\":{\"value\":0.9},\"onStatisticField\":\"response_min\",\"outStatisticFieldName\":\"response_p90\"},{\"statisticType\":\"PERCENTILE_CONT\",\"statisticParameters\":{\"value\":0.9},\"onStatisticField\":\"response_min\",\"outStatisticFieldName\":\"response_p90_cont\"}]"
     }
   },
   {
@@ -83,6 +83,28 @@
       "resultOffset": "200",
       "resultRecordCount": "100",
       "returnGeometry": "false"
+    }
+  },
+  {
+    "name": "fatal",
+    "path": "/server/rest/services/Synthetic/Accidents/MapServer/0/query",
+    "params": {
+      "f": "json",
+      "where": "severity = 'fatal'",
+      "outFields": "OBJECTID,zone_code,zone_name,severity,injured,response_min,accident_date",
+      "orderByFields": "OBJECTID",
+      "resultOffset": "0",
+      "resultRecordCount": "100",
+      "returnGeometry": "false"
+    }
+  },
+  {
+    "name": "nothing",
+    "path": "/server/rest/services/Synthetic/Accidents/MapServer/0/query",
+    "params": {
+      "f": "json",
+      "where": "injured > 100",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"accidents\"},{\"statisticType\":\"sum\",\"onStatisticField\":\"injured\",\"outStatisticFieldName\":\"injured_sum\"}]"
     }
   },
   {

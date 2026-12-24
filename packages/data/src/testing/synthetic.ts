@@ -1,8 +1,8 @@
 /**
  * Synthetic responses: road accidents in an imaginary territory. Everything here is invented.
  * Esri's terms of use give no right to redistribute the responses of its sample server, so it only
- * served to check the shape of these. It denies anonymous access to its feature services, hence the
- * shape of a map service. The shape of the print response comes from Esri's documentation.
+ * served to check the shape of these. It denies anonymous access to its feature services: this corpus
+ * covers a map service only, whose answers differ from those of a feature service. The shape of the print response comes from Esri's documentation.
  */
 import { readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -28,11 +28,13 @@ function generate(count: number) {
   return Array.from({ length: count }, (_, i) => {
     const zone = next(ZONES.length);
     const draw = next(20);
+    // Every fortieth accident has no zone, for a group whose key is null.
+    const located = (i + 1) % 40 !== 0;
     const severity = draw < 14 ? 'minor' : draw < 19 ? 'serious' : 'fatal';
     return {
       OBJECTID: i + 1,
-      zone_code: `Z0${zone + 1}`,
-      zone_name: ZONES[zone] as string,
+      zone_code: located ? `Z0${zone + 1}` : null,
+      zone_name: located ? (ZONES[zone] as string) : null,
       severity,
       injured: severity === 'minor' ? next(2) : 1 + next(4),
       // Quarters of a minute: sums stay exact. One value in ten is missing.
@@ -43,6 +45,8 @@ function generate(count: number) {
 }
 const accidents = generate(240);
 
+// Counts are integers; other statistics are doubles, a sum of integers included, as in Esri's
+// documentation of a map service.
 const integer = (name: string) => ({ name, type: 'esriFieldTypeInteger', alias: name });
 const double = (name: string) => ({ name, type: 'esriFieldTypeDouble', alias: name });
 const text = (name: string, length: number) => ({ name, type: 'esriFieldTypeString', alias: name, length });
@@ -80,12 +84,14 @@ function byZone(): Row[] {
       const { zone_code, zone_name } = rows[0] as Accident;
       return { zone_code, zone_name, accidents: rows.length, injured_sum: injured(rows) };
     })
-    .sort((a, b) => b.accidents - a.accidents || (a.zone_code < b.zone_code ? -1 : 1));
+    .sort(
+      (a, b) => b.accidents - a.accidents || String(a.zone_code).localeCompare(String(b.zone_code), 'en'),
+    );
 }
+// The two forms of a last page: without the property here, with `false` for the fatal accidents.
 function page(number: number) {
   const end = number * PAGE;
   const result = table(fields, accidents.slice(end - PAGE, end), 'zone_name');
-  // The server leaves the property out of the last page.
   return end < accidents.length ? { ...result, exceededTransferLimit: true } : result;
 }
 
@@ -169,7 +175,7 @@ const replies: Record<string, object> = {
   totals: table(
     [
       integer('accidents'),
-      integer('injured_sum'),
+      double('injured_sum'),
       double('response_avg'),
       double('response_lowest'),
       double('response_highest'),
@@ -184,19 +190,38 @@ const replies: Record<string, object> = {
       },
     ],
   ),
-  'by-zone': table([...zoneFields, integer('accidents'), integer('injured_sum')], byZone()),
+  'by-zone': table([...zoneFields, integer('accidents'), double('injured_sum')], byZone()),
   percentiles: table(
-    [double('response_p50'), double('response_p90')],
-    [{ response_p50: percentile(0.5), response_p90: at(Math.ceil(0.9 * responses.length) - 1) }],
+    [double('response_p50'), double('response_p90'), double('response_p90_cont')],
+    [
+      {
+        response_p50: percentile(0.5),
+        response_p90: at(Math.ceil(0.9 * responses.length) - 1),
+        response_p90_cont: percentile(0.9),
+      },
+    ],
   ),
   distinct: table(
     zoneFields,
-    ZONES.map((zone_name, i) => ({ zone_code: `Z0${i + 1}`, zone_name })),
+    // Where the missing value is sorted depends on the database: do not rely on it.
+    [
+      ...ZONES.map((zone_name, i) => ({ zone_code: `Z0${i + 1}`, zone_name })),
+      { zone_code: null, zone_name: null },
+    ],
     'zone_name',
   ),
   'page-1': page(1),
   'page-2': page(2),
   'page-3': page(3),
+  fatal: {
+    ...table(
+      fields,
+      accidents.filter((row) => row.severity === 'fatal'),
+      'zone_name',
+    ),
+    exceededTransferLimit: false,
+  },
+  nothing: table([integer('accidents'), double('injured_sum')], [{ accidents: 0, injured_sum: null }]),
   error: { error: { code: 400, message: 'Failed to execute query.', details: [] } },
   print: {
     results: [
@@ -224,5 +249,5 @@ function toResponse(name = ''): Response {
 export async function recordSynthetic(dir: string, specs: RequestSpec[] = requests): Promise<void> {
   await rm(dir, { recursive: true, force: true });
   const names = specs.map(({ name }) => name);
-  await recordAll(specs, ORIGIN, dir, async () => toResponse(names.shift()));
+  await recordAll(specs, ORIGIN, dir, { upstream: async () => toResponse(names.shift()) });
 }

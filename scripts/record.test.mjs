@@ -11,7 +11,7 @@ import { setTimeout } from 'node:timers/promises';
 const script = resolve(import.meta.dirname, 'record.mjs');
 
 async function run(args, env = {}) {
-  const { RECORD_PORTAL_URL: _, ...base } = process.env;
+  const { RECORD_PORTAL_URL: _, RECORD_HOSTS: _hosts, RECORD_ALLOWED_HOSTS: _allowed, ...base } = process.env;
   const child = spawn(process.execPath, [script, ...args], { env: { ...base, ...env } });
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => (output += data));
@@ -59,6 +59,26 @@ test('records one request at a time, under its own name, without the host', asyn
     assert.doesNotMatch(text, /127\.0\.0\.1/);
     assert.match(text, /portal\.example\/next/);
   }
+});
+test('declares other hosts and allows public ones', async (t) => {
+  const host = await serve(t, (_, response) => response.end('https://maps.real.test/x http://www.w3.org/'));
+  const [list, out] = files([{ name: 'self', path: '/self' }]);
+  const env = { RECORD_PORTAL_URL: `http://${host}`, RECORD_HOSTS: 'maps.real.test=server.example' };
+  const refused = await run([list, out], env);
+  assert.equal(refused.status, 1);
+  assert.match(refused.output, /self: .*undeclared host/);
+  const { status, output } = await run([list, out], { ...env, RECORD_ALLOWED_HOSTS: 'www.w3.org' });
+  assert.equal(status, 0, output);
+  const text = readFileSync(join(out, readdirSync(out)[0]), 'utf8');
+  assert.equal(JSON.parse(text).body, 'https://server.example/x http://www.w3.org/');
+});
+test('refuses a declared host without a replacement, without quoting it', async () => {
+  const [list, out] = files([]);
+  const env = { RECORD_PORTAL_URL: 'https://gis.example.org', RECORD_HOSTS: 'maps.real.test' };
+  const { status, output } = await run([list, out], env);
+  assert.equal(status, 1);
+  assert.match(output, /RECORD_HOSTS/);
+  assert.doesNotMatch(output, /real\.test/);
 });
 test('a failure names the request, not the host', async (t) => {
   const host = await serve(t, (request) => request.socket.destroy());

@@ -14,6 +14,73 @@ const json = async (name: string) => (await fetchNamed(name)).json();
 const rows = async (name: string) =>
   (await json(name)).features.map((feature: { attributes: object }) => feature.attributes);
 
+const statistics = (name: string) => {
+  const { outStatistics = '[]' } = requests.find((request) => request.name === name)?.params ?? {};
+  type Statistic = Record<string, unknown> & { statisticParameters?: { value: number } };
+  return (JSON.parse(outStatistics) as Statistic[]).map((s) =>
+    [s.statisticType, s.statisticParameters?.value, s.onStatisticField, s.outStatisticFieldName].filter(
+      (part) => part !== undefined,
+    ),
+  );
+};
+
+// The replies are looked up by name: the figures only hold for these definitions and filters.
+test('the requests ask for what the replies contain', () => {
+  const count = ['count', 'OBJECTID', 'accidents'];
+  const sum = ['sum', 'injured', 'injured_sum'];
+  expect(statistics('totals')).toEqual([
+    count,
+    sum,
+    ['avg', 'response_min', 'response_avg'],
+    ['min', 'response_min', 'response_lowest'],
+    ['max', 'response_min', 'response_highest'],
+  ]);
+  expect(statistics('by-zone')).toEqual([count, sum]);
+  expect(statistics('nothing')).toEqual([count, sum]);
+  expect(statistics('percentiles')).toEqual([
+    ['PERCENTILE_CONT', 0.5, 'response_min', 'response_p50'],
+    ['PERCENTILE_DISC', 0.9, 'response_min', 'response_p90'],
+    ['PERCENTILE_CONT', 0.9, 'response_min', 'response_p90_cont'],
+  ]);
+  const all = 'OBJECTID,zone_code,zone_name,severity,injured,response_min,accident_date';
+  const page = (where: string, resultOffset: string) => ({
+    f: 'json',
+    where,
+    outFields: all,
+    orderByFields: 'OBJECTID',
+    resultOffset,
+    resultRecordCount: '100',
+    returnGeometry: 'false',
+  });
+  const params = Object.fromEntries(
+    requests.map((request) => {
+      const { outStatistics: _, ...rest } = request.params ?? {};
+      return [request.name, rest];
+    }),
+  );
+  expect(params).toMatchObject({
+    'page-1': page('1=1', '0'),
+    'page-2': page('1=1', '100'),
+    'page-3': page('1=1', '200'),
+    fatal: page("severity = 'fatal'", '0'),
+    distinct: {
+      where: '1=1',
+      outFields: 'zone_code,zone_name',
+      orderByFields: 'zone_code',
+      returnDistinctValues: 'true',
+    },
+  });
+  expect(params.totals).toEqual({ f: 'json', where: '1=1' });
+  expect(params.percentiles).toEqual({ f: 'json', where: '1=1' });
+  expect(params.nothing).toEqual({ f: 'json', where: 'injured > 100' });
+  expect(params['by-zone']).toEqual({
+    f: 'json',
+    where: '1=1',
+    groupByFieldsForStatistics: 'zone_code,zone_name',
+    orderByFields: 'accidents DESC,zone_code',
+  });
+});
+
 // The figures below were computed by a separate Python program, not by the generator.
 test('the totals are the expected ones', async () => {
   expect(await rows('totals')).toEqual([
@@ -25,19 +92,39 @@ test('the totals are the expected ones', async () => {
       response_highest: 21.75,
     },
   ]);
+  const { fields } = await json('totals');
+  expect(fields.slice(0, 2).map((field: { type: string }) => field.type)).toEqual([
+    'esriFieldTypeInteger',
+    'esriFieldTypeDouble',
+  ]);
+});
+test('a sum over no row is null', async () => {
+  expect(await rows('nothing')).toEqual([{ accidents: 0, injured_sum: null }]);
 });
 test('the percentiles are the expected ones', async () => {
-  expect(await rows('percentiles')).toEqual([{ response_p50: 12.5, response_p90: 19.75 }]);
+  const [row] = await rows('percentiles');
+  expect(row).toEqual({
+    response_p50: 12.5,
+    response_p90: 19.75,
+    response_p90_cont: expect.closeTo(19.775, 9),
+  });
 });
-test('the zones are grouped, in descending order', async () => {
+test('the zones are grouped, in descending order, with a group for the missing zone', async () => {
   expect((await rows('by-zone')).map(Object.values)).toEqual([
-    ['Z04', 'Indigo', 52, 49],
-    ['Z02', 'Cobalt', 47, 64],
-    ['Z06', 'Slate', 40, 69],
+    ['Z04', 'Indigo', 51, 48],
+    ['Z02', 'Cobalt', 45, 61],
     ['Z05', 'Ochre', 37, 31],
+    ['Z06', 'Slate', 37, 59],
     ['Z03', 'Émeraude', 35, 37],
     ['Z01', 'Amber', 29, 41],
+    [null, null, 6, 14],
   ]);
+});
+test('a complete answer can say that nothing is left', async () => {
+  const { features, exceededTransferLimit } = await json('fatal');
+  const found = features.map((f: { attributes: { OBJECTID: number } }) => f.attributes.OBJECTID);
+  expect(found).toEqual([16, 17, 18, 31, 49, 63, 72, 102, 120, 132, 134, 136, 143, 187, 195, 200]);
+  expect(exceededTransferLimit).toBe(false);
 });
 test('the pages hold every row once, and only the last one ends the reading', async () => {
   const pages = await Promise.all(['page-1', 'page-2', 'page-3'].map(json));
@@ -49,7 +136,8 @@ test('the pages hold every row once, and only the last one ends the reading', as
 });
 test('the other responses are present', async () => {
   expect((await json('layer')).maxRecordCount).toBe(100);
-  expect(await rows('distinct')).toHaveLength(6);
+  const zones = (await rows('distinct')).map((row: { zone_code: string }) => row.zone_code);
+  expect(zones).toEqual(['Z01', 'Z02', 'Z03', 'Z04', 'Z05', 'Z06', null]);
   const error = await fetchNamed('error');
   expect([error.status, (await error.json()).error.code]).toEqual([200, 400]);
 });
