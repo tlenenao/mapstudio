@@ -1,9 +1,7 @@
 import {
   catalogueContentSchemas,
   type DataRequest,
-  type DataResult,
-  formatNumber,
-  formatRange,
+  describeKpi,
   type Indicator,
   type TimeUnit,
 } from '@mapstudio/core';
@@ -22,11 +20,6 @@ import { type Choice, focusAnswer } from './SchemaForm.tsx';
 export const unitOf = ({ date, updateEvery }: Pick<Indicator, 'date' | 'updateEvery'>): TimeUnit =>
   (['year', 'quarter'] as const).find((unit) => date?.finest === unit || updateEvery === unit) ?? 'month';
 
-export function resultOf({ period, total, totalMasked, decimals, unit }: DataResult): string {
-  const { result, masked, empty } = texts.trial;
-  const value = totalMasked ? masked : total === null ? empty : formatNumber(total, { decimals, unit });
-  return result(period && formatRange(period), value);
-}
 /** The total of the last whole period, with the token of the person. */
 async function tryIndicator({ data, settings }: DataSession, indicator: Indicator, signal: AbortSignal) {
   const request: DataRequest = {
@@ -38,7 +31,8 @@ async function tryIndicator({ data, settings }: DataSession, indicator: Indicato
   const today = todayIn(timeZone).toString();
   const period = { kind: 'last-complete', unit: unitOf(indicator) } as const;
   try {
-    return resultOf(await data.run(indicator, request, { period, entity: null, today, timeZone }, signal));
+    const result = await data.run(indicator, request, { period, entity: null, today, timeZone }, signal);
+    return texts.trial.passed(describeKpi('Total', result));
   } catch (error) {
     throw new Error(messageOf(error));
   }

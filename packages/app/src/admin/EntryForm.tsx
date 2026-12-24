@@ -210,7 +210,7 @@ export function EntryForm<T extends { id: string; name: string }>({
   const run = async () => {
     if (!trial || busy.current || tried?.status === 'running') return;
     const { content, errors: found } = contentOf(draft);
-    if (!content) return refuse(found);
+    if (found) return refuse(found);
     setErrors({});
     tell(null);
     const controller = new AbortController();
@@ -229,7 +229,7 @@ export function EntryForm<T extends { id: string; name: string }>({
   const publish = async () => {
     if (busy.current) return;
     const { content, errors: found } = contentOf(draft);
-    if (!content) return refuse(found);
+    if (found) return refuse(found);
     busy.current = true;
     setIsSending(true);
     setErrors({});

@@ -340,10 +340,7 @@ export const texts = {
     again: 'Essayer de nouveau',
     why: 'Un essai calcule le total de la dernière période complète, avec vos propres droits. Il est demandé avant de publier.',
     running: 'Essai en cours…',
-    result: (period: string | null, value: string) =>
-      `Essai réussi. Total${period ? `, ${period}` : ''} : ${value}. Vérifiez que ce chiffre est plausible.`,
-    empty: 'aucune donnée',
-    masked: 'masqué, car inférieur au seuil',
+    passed: (result: string) => `Essai réussi. ${result} Vérifiez que ce résultat est plausible.`,
     failed: (problem: string) =>
       `L’essai a échoué. ${problem} Corrigez l’indicateur, ou publiez-le quand même.`,
     publishAnyway: 'Publier quand même',

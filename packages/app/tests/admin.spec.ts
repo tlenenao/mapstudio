@@ -206,7 +206,8 @@ test.describe('an indicator', () => {
     await tabTo(page, button(page, 'Essayer l’indicateur'));
     await page.keyboard.press('Enter');
     const result = page.getByText(/^Essai réussi/);
-    await expect(result).toContainText('Total, décembre 2025 : 5,0');
+    await expect(result).toContainText('Total : 5,0');
+    await expect(result).toContainText('décembre 2025');
     await expect(result).toBeFocused();
     await tabTo(page, button(page, 'Publier la version 1'));
     await page.keyboard.press('Enter');

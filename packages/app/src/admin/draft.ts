@@ -1,10 +1,13 @@
 import type { CatalogueKind } from '@mapstudio/core';
+import { createStore, del, entries, get, set, type UseStore } from 'idb-keyval';
 import { savings } from '../persistence/leave.ts';
 import type { Base } from './api.ts';
 import type { Draft } from './fields.ts';
 
 /** What the person fills in. */
 export type Edited = {
+  /** Two tabs may each have theirs: that of the entry, or its own for a new one. */
+  key: string;
   kind: CatalogueKind;
   base: Base;
   draft: Draft;
@@ -13,45 +16,78 @@ export type Edited = {
   /** Typed, and published nowhere. */
   isDirty: boolean;
 };
+type Kept = { username: string; at: number; edited: Edited };
 
-const KEY = 'mapstudio.admin';
-const ask = (event: BeforeUnloadEvent) => event.preventDefault();
-/** In the storage of the tab: a reload, or a new sign-in, gives it back. Only closing the tab loses it. */
-const saving = {
-  id: KEY,
-  close: async () => forgetDraft(),
-  flush: async () => {},
-  // Signing out loses it: `signOut` then asks.
-  getView: () => ({ state: { status: 'saved', pending: 0, unwritten: 1, readOnly: false } as const }),
-};
+/**
+ * What one person typed and did not publish, on this device, beside the drafts of the infographics: it outlives a
+ * reload, a new sign-in, and the tab.
+ */
+export function createKeeper(username: string, store: UseStore = createStore('mapstudio', 'drafts')) {
+  const keyOf = (key: string) => `admin:${username}:${key}`;
+  let writing: Promise<void> = Promise.resolve();
+  let turn = 0;
+  let isWritten = true;
+  // Only what this device could not write would be lost.
+  const ask = (event: BeforeUnloadEvent) => {
+    if (!isWritten) event.preventDefault();
+  };
+  const release = () => {
+    savings.delete(saving);
+    removeEventListener('beforeunload', ask);
+  };
+  // Signing out waits for it, and asks if it would lose something.
+  const saving = {
+    id: 'admin',
+    flush: () => writing,
+    close: async () => {
+      await writing;
+      release();
+    },
+    getView: () => ({
+      state: { status: 'saved', pending: 0, unwritten: isWritten ? 0 : 1, readOnly: false } as const,
+    }),
+  };
 
-export function keepDraft(username: string, edited: Edited): void {
-  savings.add(saving);
-  addEventListener('beforeunload', ask);
-  try {
-    sessionStorage.setItem(KEY, JSON.stringify({ username, edited }));
-  } catch {
-    // Full, or forbidden: the form still has it, and the browser asks before it closes the page.
-  }
+  return {
+    keep(edited: Edited): void {
+      savings.add(saving);
+      addEventListener('beforeunload', ask);
+      const mine = ++turn;
+      isWritten = false;
+      const kept: Kept = { username, at: Date.now(), edited };
+      // `async`: the store may throw at once.
+      writing = (async () => set(keyOf(edited.key), kept, store))().then(
+        () => {
+          if (mine === turn) isWritten = true;
+        },
+        // Full, or forbidden: the form still has it.
+        () => {},
+      );
+    },
+    forget(key: string): void {
+      turn += 1;
+      isWritten = true;
+      release();
+      (async () => del(keyOf(key), store))().catch(() => {});
+    },
+    /** False: closing the page would lose something. */
+    isKept: () => isWritten,
+    read: (key: string): Promise<Edited | null> =>
+      (async () => get<Kept>(keyOf(key), store))().then(
+        (kept) => kept?.edited ?? null,
+        () => null,
+      ),
+    /** The last one, whatever the tab. */
+    latest: (): Promise<Edited | null> =>
+      (async () => entries<IDBValidKey, Partial<Kept>>(store))().then(
+        (all) =>
+          all
+            .filter(
+              ([key, kept]) => kept.edited && kept.username === username && String(key).startsWith('admin:'),
+            )
+            .sort(([, a], [, b]) => (b.at ?? 0) - (a.at ?? 0))[0]?.[1].edited ?? null,
+        () => null,
+      ),
+  };
 }
-export function forgetDraft(): void {
-  savings.delete(saving);
-  letLeave();
-  sessionStorage.removeItem(KEY);
-}
-/** The page goes away and comes back: nothing to ask. */
-export const letLeave = (): void => removeEventListener('beforeunload', ask);
-/** Never that of another person. */
-export function readDraft(username: string): Edited | null {
-  try {
-    const kept = JSON.parse(sessionStorage.getItem(KEY) ?? 'null');
-    if (kept?.username === username) {
-      keepDraft(username, kept.edited);
-      return kept.edited;
-    }
-  } catch {
-    // Not written by this version of the page.
-  }
-  forgetDraft();
-  return null;
-}
+export type Keeper = ReturnType<typeof createKeeper>;

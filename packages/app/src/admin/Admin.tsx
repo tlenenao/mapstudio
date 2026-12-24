@@ -17,7 +17,7 @@ import { texts } from '../texts/admin.ts';
 import { texts as common } from '../texts.ts';
 import styles from './admin.module.css';
 import { createCatalogue, type Entry } from './api.ts';
-import { type Edited, forgetDraft, keepDraft, letLeave, readDraft } from './draft.ts';
+import { createKeeper, type Edited, type Keeper } from './draft.ts';
 import { EntryForm, type FormProps } from './EntryForm.tsx';
 import { EntryList } from './EntryList.tsx';
 import type { Draft } from './fields.ts';
@@ -53,13 +53,12 @@ const HOME = '/';
 const PANEL = 'admin-panel';
 const tabId = (kind: string) => `admin-tab-${kind}`;
 
-function LostSession({ auth }: Pick<Session, 'auth'>): ReactNode {
+function LostSession({ auth, keeper }: Pick<Session, 'auth'> & { keeper: Keeper }): ReactNode {
   const { status } = useSyncExternalStore(auth.subscribe, auth.getState);
   const [failed, setFailed] = useState(false);
   const { session } = common;
   const signIn = () => {
     setFailed(false);
-    letLeave();
     signInAgain(auth, location.pathname).catch(() => setFailed(true));
   };
   return (
@@ -72,77 +71,94 @@ function LostSession({ auth }: Pick<Session, 'auth'>): ReactNode {
           </Button>
         }
       >
-        {session.lost} {session.kept}
+        {session.lost} {keeper.isKept() ? session.kept : session.notKept}
         {failed && ` ${session.failures.unavailable}`}
       </Banner>
     )
   );
 }
 
-function Manager({ session, tabs }: { session: Session; tabs: typeof TABS }): ReactNode {
+function Manager({
+  session,
+  tabs,
+  keeper,
+  restored,
+}: {
+  session: Session;
+  tabs: typeof TABS;
+  keeper: Keeper;
+  restored: Edited | null;
+}): ReactNode {
   const { auth } = session;
   const [, navigate] = useLocation();
   const [api] = useState(() => createCatalogue(createRequest({ auth, fetch, tab: crypto.randomUUID() })));
-  const [username] = useState(() => {
-    const state = auth.getState();
-    return state.status === 'signed-out' ? '' : state.username;
-  });
-  const [restored] = useState(() => {
-    const kept = readDraft(username);
-    return tabs.some(({ kind }) => kind === kept?.kind) ? kept : null;
-  });
   const [edited, setEdited] = useState(restored);
   const [isRestored, setIsRestored] = useState(restored !== null);
-  const [kind, setKind] = useState(restored?.kind ?? tabs[0]?.kind);
+  const [rank, setRank] = useState(() =>
+    Math.max(
+      0,
+      tabs.findIndex(({ kind }) => kind === restored?.kind),
+    ),
+  );
+  // Never empty: without a right, this screen is not shown.
+  const current = tabs[rank] as (typeof TABS)[number];
   const [message, setMessage] = useState<Message | null>(null);
   // After a form, its button is gone: the keyboard goes on from the title of the list.
   const [isBack, setIsBack] = useState(false);
   // What the person asked for, while they are asked whether they lose their work.
   const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
 
-  const open = (next: Edited) => {
-    setIsRestored(false);
+  const open = (next: Edited, isKept = false) => {
+    setIsRestored(isKept);
     setEdited(next);
   };
   const close = (told: Message | null) => {
-    forgetDraft();
+    if (edited) keeper.forget(edited.key);
     setEdited(null);
     setMessage(told);
     setIsBack(true);
   };
   const leave = (go: () => void) => (edited?.isDirty ? setLeaving({ go }) : go());
-  const choose = (next: (typeof TABS)[number]['kind']) => {
-    if (next === kind) return;
+  const choose = (next: number) => {
+    if (next === rank) return;
     leave(() => {
       close(null);
       setIsBack(false);
-      setKind(next);
+      setRank(next);
       // Two frames: after the dialog has given the focus back.
-      requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(tabId(next))?.focus()));
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() =>
+          document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
+        ),
+      );
     });
   };
-  const move = (event: KeyboardEvent, rank: number) => {
+  const move = (event: KeyboardEvent) => {
     const last = tabs.length - 1;
-    const to = {
+    const to: Record<string, number> = {
       ArrowRight: rank === last ? 0 : rank + 1,
       ArrowLeft: rank === 0 ? last : rank - 1,
       Home: 0,
       End: last,
     };
-    const next = Object.hasOwn(to, event.key) && tabs[to[event.key as keyof typeof to]];
-    if (!next) return;
+    const next = Object.hasOwn(to, event.key) ? to[event.key] : undefined;
+    if (next === undefined) return;
     event.preventDefault();
-    choose(next.kind);
+    choose(next);
   };
-  const edit = ({ id, version, content }: Entry) =>
-    open({
-      ...{ base: { id, version }, aside: null, isDirty: false },
-      kind: current.kind,
-      // One that the service cannot read: everything is to be written again, under the same identifier.
-      draft: (content as Draft | null) ?? { id },
-    });
-  const current = tabs.find((tab) => tab.kind === kind) ?? tabs[0];
-  if (!current) return null;
+  const edit = async ({ kind, id, version, content }: Entry) => {
+    const key = `${kind}:${id}`;
+    // Typed in another tab, or before this one was closed.
+    const kept = await keeper.read(key);
+    if (kept) return open(kept, true);
+    // One that the service cannot read: everything is to be written again, under the same identifier.
+    const draft = (content as Draft | null) ?? { id };
+    open({ key, kind, base: { id, version }, draft, aside: null, isDirty: false });
+  };
+  const create = () => {
+    const key = `${current.kind}:new:${crypto.randomUUID()}`;
+    open({ key, kind: current.kind, base: null, draft: {}, aside: null, isDirty: false });
+  };
   const { Form } = current;
   return (
     <>
@@ -153,7 +169,7 @@ function Manager({ session, tabs }: { session: Session; tabs: typeof TABS }): Re
             if (!edited?.isDirty) return;
             event.preventDefault();
             leave(() => {
-              forgetDraft();
+              keeper.forget(edited.key);
               navigate(HOME);
             });
           }}
@@ -164,9 +180,9 @@ function Manager({ session, tabs }: { session: Session; tabs: typeof TABS }): Re
       </header>
       <main className={styles.screen}>
         <h1>{texts.title}</h1>
-        <LostSession auth={auth} />
+        <LostSession auth={auth} keeper={keeper} />
         <div role="tablist" aria-label={texts.tabs} className={styles.tabs}>
-          {tabs.map((tab, rank) => (
+          {tabs.map((tab, i) => (
             <button
               key={tab.kind}
               type="button"
@@ -175,8 +191,8 @@ function Manager({ session, tabs }: { session: Session; tabs: typeof TABS }): Re
               aria-selected={tab.kind === current.kind}
               aria-controls={PANEL}
               tabIndex={tab.kind === current.kind ? 0 : -1}
-              onClick={() => choose(tab.kind)}
-              onKeyDown={(event) => move(event, rank)}
+              onClick={() => choose(i)}
+              onKeyDown={move}
             >
               {texts.sorts[tab.kind].tab}
             </button>
@@ -190,7 +206,7 @@ function Manager({ session, tabs }: { session: Session; tabs: typeof TABS }): Re
               edited={edited}
               isRestored={isRestored}
               onEdit={(next) => {
-                keepDraft(username, next);
+                keeper.keep(next);
                 setEdited(next);
               }}
               onPublished={close}
@@ -203,10 +219,8 @@ function Manager({ session, tabs }: { session: Session; tabs: typeof TABS }): Re
               api={api}
               message={message}
               takesFocus={isBack}
-              onCreate={() =>
-                open({ kind: current.kind, base: null, draft: {}, aside: null, isDirty: false })
-              }
-              onEdit={edit}
+              onCreate={create}
+              onEdit={(entry) => void edit(entry)}
             />
           )}
         </div>
@@ -236,9 +250,21 @@ function Manager({ session, tabs }: { session: Session; tabs: typeof TABS }): Re
   );
 }
 
+function Opening({ session, tabs }: { session: Session; tabs: typeof TABS }): ReactNode {
+  const [keeper] = useState(() => {
+    const state = session.auth.getState();
+    return createKeeper(state.status === 'signed-out' ? '' : state.username);
+  });
+  const kept = useAnswer(keeper.latest);
+  if (kept === 'waiting') return <p role="status">{common.loading}</p>;
+  const value = kept.failed ? null : kept.value;
+  const restored = tabs.some(({ kind }) => kind === value?.kind) ? value : null;
+  return <Manager session={session} tabs={tabs} keeper={keeper} restored={restored} />;
+}
+
 export default function Admin({ session }: { session: Session }): ReactNode {
   const tabs = TABS.filter(({ right }) => session.rights.includes(right));
-  if (tabs.length > 0) return <Manager session={session} tabs={tabs} />;
+  if (tabs.length > 0) return <Opening session={session} tabs={tabs} />;
   return (
     <main className={styles.screen}>
       <h1>{texts.noAccess.title}</h1>
