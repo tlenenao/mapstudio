@@ -1,0 +1,90 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { ComputedDocument } from '@mapstudio/core';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFString } from 'pdf-lib';
+import type { Making } from './browsers.ts';
+import { formatOf } from './export-pdf.ts';
+import { runGhostscript, withTempFolder } from './files.ts';
+import { setPdfMetadata } from './metadata.ts';
+import { blackenPdf } from './printer/black.ts';
+import { type Box, MARKS, pageBoxes } from './printer/boxes.ts';
+import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
+import { everything, verifyPrinterPdf } from './printer/verify.ts';
+
+export type PrinterWarning = 'gradient-rasterized' | 'transparency-shift';
+export type PrinterResult = { pdf: Uint8Array; warnings: PrinterWarning[] };
+
+const name = PDFName.of;
+// Points. Chromium rounds the size of a sheet.
+const ROUNDING = 1.5;
+
+function setBoxes(pdf: PDFDocument, document: ComputedDocument): void {
+  const page = pdf.getPage(0);
+  const sheet = page.getMediaBox();
+  const { media, bleed, trim } = pageBoxes(formatOf(document), document.bleed, MARKS);
+  const [, , width, height] = media;
+  if (Math.abs(sheet.width - width) > ROUNDING || Math.abs(sheet.height - height) > ROUNDING)
+    throw new Error('The sheet has no room for the bleed and the marks, or too much');
+  // From the top, where the page starts.
+  const shift = sheet.y + sheet.height - height;
+  const place = ([x0, y0, x1, y1]: Box) =>
+    [sheet.x + x0, shift + y0, x1 - x0, y1 - y0] as [number, number, number, number];
+  page.setMediaBox(...place(media));
+  page.setBleedBox(...place(bleed));
+  page.setTrimBox(...place(trim));
+}
+
+// The layers of the maps need a name for their settings, and none that a reader changes by itself.
+function nameLayers(pdf: PDFDocument): void {
+  const settings = pdf.catalog.lookupMaybe(name('OCProperties'), PDFDict)?.lookupMaybe(name('D'), PDFDict);
+  settings?.set(name('Name'), PDFString.of('Default'));
+  settings?.delete(name('AS'));
+}
+
+// What changes although the conversion succeeds. Our own drawings hold neither: they come from a map.
+function warningsOf(pdf: PDFDocument): PrinterWarning[] {
+  const warnings = new Set<PrinterWarning>();
+  const plain = [undefined, name('Normal'), name('Compatible')];
+  for (const dict of everything(pdf)) {
+    if (dict instanceof PDFArray) continue;
+    if (dict.has(name('ShadingType'))) warnings.add('gradient-rasterized');
+    const faint = ['ca', 'CA'].some((key) => {
+      const alpha = dict.lookup(name(key));
+      return alpha instanceof PDFNumber && alpha.asNumber() < 1;
+    });
+    const mask = dict.lookup(name('SMask'));
+    if (faint || (mask && mask !== name('None')) || !plain.includes(dict.lookup(name('BM')) as PDFName))
+      warnings.add('transparency-shift');
+  }
+  return [...warnings].sort();
+}
+
+/**
+ * PDF/X-4 in the inks of `profile`, from one sheet printed with its bleed and a band of `MARKS` around it, maps
+ * included. Fails rather than give a file in which something was lost: see `verifyPrinterPdf` for what is checked.
+ */
+export async function toPrinterPdf(
+  { signal }: Pick<Making, 'signal'>,
+  printed: Uint8Array,
+  document: ComputedDocument,
+  profile = DEFAULT_PROFILE,
+): Promise<PrinterResult> {
+  const source = await PDFDocument.load(printed, { updateMetadata: false });
+  if (source.getPageCount() !== 1) throw new Error(`${source.getPageCount()} pages to convert`);
+  const warnings = warningsOf(source);
+  blackenPdf(source);
+  setBoxes(source, document);
+  nameLayers(source);
+  setPdfMetadata(source, document);
+  const before = await source.save();
+  const pdf = await withTempFolder(async (folder) => {
+    const [from, to] = [join(folder, 'page.pdf'), join(folder, 'printer.pdf')];
+    await writeFile(from, before);
+    await runGhostscript(printerOptions(profile, from, to), signal);
+    return readFile(to);
+  });
+  const problems = await verifyPrinterPdf(before, pdf);
+  if (problems.length > 0)
+    throw new Error('The printer PDF is not as expected', { cause: new Error(problems.join('; ')) });
+  return { pdf, warnings };
+}

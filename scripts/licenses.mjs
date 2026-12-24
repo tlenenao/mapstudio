@@ -26,6 +26,8 @@ const embedded = [
   { name: 'cldr-core', version: '49.1.0', license: 'Unicode-3.0' },
   // French patterns inside the npm package `hyphen`, without their notice: packages/core/src/text/hyph-fr.LICENSE.txt.
   { name: 'hyph-fr', version: '2.13', license: 'MIT' },
+  // Default CMYK profile of the printer exports, with its notice beside it: packages/render/assets.
+  { name: 'icc-profiles-basiccolor-printing2009', version: '1.2.0', license: 'Zlib' },
 ];
 
 // Recursive: the root of the workspace has no production dependency.
