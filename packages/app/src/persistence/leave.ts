@@ -15,7 +15,7 @@ type Open = {
 export const savings = new Set<Open>();
 
 const flushAll = (some: Iterable<Open> = savings) => Promise.all([...some].map((saving) => saving.flush()));
-// Nobody waits a minute to sign out. What was not sent stays in the draft.
+// Nobody waits a minute to sign out, or in again. What was not sent stays in the draft.
 const LEAVE_MS = 10_000;
 const atMost = (work: Promise<unknown>) =>
   Promise.race([work, new Promise((resolve) => setTimeout(resolve, LEAVE_MS))]);
@@ -25,8 +25,12 @@ export async function signOut(
   auth: Pick<Auth, 'getState' | 'signOut'>,
   { mayLose = () => confirm(texts.save.signOutAnyway), drafts = createDrafts() } = {},
 ): Promise<boolean> {
-  // Offline, the closing tries once more: enough.
-  await atMost(flushAll([...savings].filter((saving) => saving.getView().state.status !== 'offline')));
+  // Offline, the closing tries once more: enough for what this device keeps.
+  const worth = [...savings].filter((saving) => {
+    const { status, unwritten } = saving.getView().state;
+    return status !== 'offline' || unwritten > 0;
+  });
+  await atMost(flushAll(worth));
   const open = [...savings];
   if (open.some((saving) => saving.getView().state.unwritten > 0) && !mayLose()) return false;
   const closed = Promise.all(open.map((saving) => saving.close()));
@@ -52,7 +56,7 @@ export const forgetEdited = (): void =>
 
 /** The page goes away: what waits is written here first, and taken back on return. `returnTo`: without a hash. */
 export async function signInAgain(auth: Pick<Auth, 'signIn'>, returnTo: string): Promise<void> {
-  await flushAll();
+  await atMost(flushAll());
   // With nothing to take back, another device that has it since is not evicted.
   const isEdited = [...savings].some((saving) => {
     const { readOnly, pending } = saving.getView().state;

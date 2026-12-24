@@ -25,6 +25,9 @@ import { type Insertion, InsertMenu } from './InsertMenu.tsx';
 const DATA = ['kpi', 'chart'] as const;
 const WRITTEN = ['title', 'subtitle', 'body'] as const;
 
+/** Failed data, that another try may bring: a deleted indicator would fail the same way. */
+export const mayWork = ({ kind, detail }: BlockProblem) =>
+  kind === 'error' && detail !== texts.data.unknownIndicator;
 /** A figure on the page without its source. One that is not there yet has nothing to cite. */
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 
@@ -119,9 +122,6 @@ export function SidePanel({
       },
       field && `block-${selected}-${field}`,
     );
-  // A deleted indicator would fail the same way.
-  const mayWork = ({ kind, detail }: BlockProblem) =>
-    kind === 'error' && detail !== texts.data.unknownIndicator;
   // The button goes away once it has worked: the focus must not go with it.
   const solve = (action: () => void) => () => {
     side.current?.focus();

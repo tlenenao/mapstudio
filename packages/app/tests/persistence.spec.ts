@@ -470,7 +470,7 @@ test.describe('the library', () => {
     service.fate = ({ name }) => (name === 'POST /' ? answer.promise : 'served');
     await page.getByRole('combobox', { name: 'Format' }).selectOption('A3 paysage');
     await button(page, 'Nouvelle infographie').dblclick();
-    await expect(page.getByRole('status')).toHaveText('Création en cours…');
+    await expect(page.getByRole('main').getByRole('status')).toHaveText('Création en cours…');
     answer.resolve('served');
     await expect(page).toHaveURL(/\/e\/[0-9a-f-]{36}$/);
     expect(count(service, 'POST /')).toBe(1);
@@ -564,6 +564,22 @@ test.describe('the library', () => {
     answer.resolve('served');
     await expect(dialog).toHaveCount(0);
   });
+  test('a creation under way does not hold the dialog of a removal', async ({ page, service }) => {
+    await signedIn(page);
+    const answer = Promise.withResolvers<'served'>();
+    service.fate = ({ name }) => (name === 'POST /' ? answer.promise : 'served');
+    await press(page, 'Nouvelle infographie');
+    await press(page, 'Supprimer « Bilan »');
+    const dialog = page.getByRole('dialog');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await press(page, 'Supprimer « Bilan »');
+    await dialog.getByRole('button', { name: 'Supprimer' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Bilan' })).toHaveCount(0);
+    answer.resolve('served');
+    await expect(heading(page)).toHaveText('Éditeur');
+  });
   test('a title of spaces still has a name, and a long word stays inside', async ({ page, service }) => {
     service.seed(ID, titled('   '));
     const long = '00000000-0000-4000-8000-000000000002';
@@ -579,7 +595,7 @@ test.describe('the library', () => {
     expect(await isWider('[role=dialog]')).toBe(false);
     await dialog.getByRole('button', { name: 'Supprimer' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole('status')).toContainText('est supprimée');
+    await expect(page.getByRole('main').getByRole('status')).toContainText('est supprimée');
     expect(await isWider('main')).toBe(false);
   });
   test.describe('late in the evening', () => {
@@ -605,7 +621,7 @@ test.describe('the library', () => {
     await page.keyboard.press('Enter');
     await dialog.getByRole('button', { name: 'Supprimer' }).press('Enter');
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole('status')).toHaveText('« Bilan » est supprimée.');
+    await expect(page.getByRole('main').getByRole('status')).toHaveText('« Bilan » est supprimée.');
     await expect(remove).toHaveCount(0);
     await expect(heading(page)).toBeFocused();
     expect(service.definitions.size).toBe(0);
@@ -620,6 +636,8 @@ test.describe('the library', () => {
     await press(page, 'Réessayer');
     await expect(page.getByRole('link', { name: 'Bilan' })).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
+    // Its button is gone.
+    await expect(heading(page)).toBeFocused();
   });
   test('gives the oldest ones on request', async ({ page, service }) => {
     for (let i = 0; i < 60; i++) {
@@ -721,22 +739,36 @@ test.describe('the editor', () => {
     await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(1);
     expect(service.find(ID).layout?.paragraphs[0]?.lines[0]?.runs[0]?.text).toBe(first.text);
   });
-  test('does not save the lines of a page whose data are not there yet', async ({
-    page,
-    portal,
-    service,
-  }) => {
+  for (const missing of ['not there yet', 'failed'])
+    test(`does not save the lines of a page whose data are ${missing}`, async ({ page, portal, service }) => {
+      if (missing === 'failed') portal.down.layers = true;
+      else
+        portal.before = ({ pathname }) => (pathname.endsWith('/query') ? new Promise(() => {}) : undefined);
+      await edit(page);
+      await expect(block(page, 'note')).toBeVisible();
+      await press(page, 'Chiffre clé');
+      // With the block of its source.
+      await expect(page.locator('[data-block]')).toHaveCount(5);
+      if (missing === 'failed') await expect(button(page, 'Réessayer')).toBeVisible();
+      await remove(page, 'note');
+      await online(page);
+      await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(4);
+      // Those of the last whole page.
+      expect(JSON.stringify(service.find(ID).layout)).toContain('À noter.');
+    });
+  test('saves the lines beside an indicator that is gone for good', async ({ page, portal, service }) => {
     portal.before = ({ pathname }) => (pathname.endsWith('/query') ? new Promise(() => {}) : undefined);
     await edit(page);
-    await expect(block(page, 'note')).toBeVisible();
     await press(page, 'Chiffre clé');
-    // With the block of its source.
     await expect(page.locator('[data-block]')).toHaveCount(5);
+    portal.indicators = [];
+    await page.reload();
+    await expect(page.getByText('Cet indicateur n’est plus disponible.').first()).toBeVisible();
     await remove(page, 'note');
     await online(page);
     await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(4);
-    // Those of the last whole page.
-    expect(JSON.stringify(service.find(ID).layout)).toContain('À noter.');
+    expect(JSON.stringify(service.find(ID).layout)).toContain('Fin.');
+    expect(JSON.stringify(service.find(ID).layout)).not.toContain('À noter.');
   });
   test('read only, keeps the focus of the settings beside the page', async ({ context, page, portal }) => {
     // The year of a new block is not recorded.
@@ -811,6 +843,87 @@ test.describe('the editor', () => {
     await remove(page, 'note');
     await expect(page.getByRole('alert')).toContainText('ne sont enregistrées nulle part');
     await expect(page.getByRole('alert')).not.toContainText('Votre travail est conservé');
+  });
+  test('a lost session says the same thing while the person works', async ({ page, portal }) => {
+    await edit(page);
+    portal.oauth.accessTokens.clear();
+    portal.oauth.options.failure = 'refused';
+    await remove(page, 'note');
+    await online(page);
+    await expect(page.getByRole('alert')).toContainText('Votre travail est conservé');
+    await page.evaluate(() => {
+      const said = new Set<string>();
+      const read = () => said.add(document.querySelector('[role=alert]')?.textContent ?? '');
+      new MutationObserver(read).observe(document, { subtree: true, childList: true, characterData: true });
+      Object.assign(window, { said });
+    });
+    await remove(page, 'end');
+    await remove(page, 'intro');
+    await page.waitForTimeout(200);
+    const said = await page.evaluate(() => [...(window as unknown as { said: Set<string> }).said]);
+    expect(said).toEqual([expect.stringContaining('Votre travail est conservé')]);
+  });
+  test('the service is back: the page is replaced, and the focus stays beside it', async ({
+    page,
+    service,
+  }) => {
+    await edit(page);
+    // The page that goes gives its lock back.
+    service.fate = ({ name }) => (name === 'DELETE lock' ? 'served' : 'unreachable');
+    await page.reload();
+    await says(page, /^Lecture seule : MapStudio ne répond pas/);
+    await button(page, 'Se déconnecter').focus();
+    service.fate = () => 'served';
+    await online(page);
+    await expect(page.getByText(/^Enregistré /)).toBeFocused();
+  });
+  test('signing out asks once before it loses a change, whatever is pressed', async ({
+    context,
+    page,
+    service,
+  }) => {
+    await context.addInitScript(() => {
+      IDBObjectStore.prototype.put = () => {
+        throw new DOMException('full', 'QuotaExceededError');
+      };
+    });
+    const asked: string[] = [];
+    let accepts = false;
+    page.on('dialog', (dialog) => {
+      asked.push(dialog.type());
+      return accepts ? dialog.accept() : dialog.dismiss();
+    });
+    await edit(page);
+    const answer = Promise.withResolvers<'unreachable'>();
+    service.fate = ({ name }) => (name === 'PATCH' ? answer.promise : 'served');
+    await remove(page, 'note');
+    await press(page, 'Se déconnecter');
+    await expect(page.getByText('Déconnexion…')).toBeVisible();
+    await press(page, 'Se déconnecter');
+    answer.resolve('unreachable');
+    await expect(page.getByText('Déconnexion…')).toHaveCount(0);
+    await page.waitForTimeout(200);
+    expect(asked).toEqual(['confirm']);
+    await expect(block(page, 'intro')).toBeVisible();
+    accepts = true;
+    await press(page, 'Se déconnecter');
+    await expect(heading(page)).toHaveText('Connexion');
+    expect(asked).toEqual(['confirm', 'confirm']);
+  });
+  test('the library says that it is signing out', async ({ page, service }) => {
+    await edit(page);
+    const answer = Promise.withResolvers<'served'>();
+    service.fate = ({ name }) => (name === 'DELETE lock' ? answer.promise : 'served');
+    await page.evaluate(() => {
+      history.pushState(null, '', '/');
+      dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(heading(page)).toHaveText('Bibliothèque');
+    await press(page, 'Se déconnecter');
+    await says(page, 'Déconnexion…');
+    await expectAccessible(page);
+    answer.resolve('served');
+    await expect(heading(page)).toHaveText('Connexion');
   });
   test('signing out from the library leaves no content', async ({ page }) => {
     await edit(page);

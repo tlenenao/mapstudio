@@ -140,6 +140,18 @@ test('the version saved cannot be read: nothing is given up for it', async () =>
   expect(saving.getView()).toMatchObject({ phase: 'open', state: { status: 'conflict', pending: 1 } });
   expect(await stored()).toMatchObject({ pending: [{}] });
 });
+test('the version saved is read only after the person has left: nothing is given up', async () => {
+  const saving = await inConflict();
+  const answer = Promise.withResolvers<Fate>();
+  service.fate = ({ name }) => (name === 'GET' ? answer.promise : 'served');
+  const reverting = saving.revert();
+  await settle();
+  await saving.close();
+  answer.resolve('served');
+  await reverting;
+  await settle();
+  expect(await stored()).toMatchObject({ pending: [{}] });
+});
 test('deleted elsewhere while a change waits: the only copy left is never given up', async () => {
   const saving = begin();
   await settle();
@@ -355,6 +367,32 @@ test('signing out while the service is silent: one last try, not three', async (
   expect(service.names().slice(before)).toEqual(['PATCH', 'DELETE lock']);
   expect(await stored()).toMatchObject({ pending: [{}] });
 });
+/** Offline, with one change above the 64 KB of a page that goes, written nowhere. The service is back. */
+async function writtenNowhere(): Promise<Saving> {
+  const saving = begin({ ...drafts(), claim: full, write: full });
+  await settle();
+  fail('PATCH', 'unreachable');
+  const big = Array.from({ length: 400 }, () => {
+    return { op: 'replace', path: '/title/text', value: 'x'.repeat(190) } as const;
+  });
+  await saving.add(changeOf(big), newDefinition('page-1'));
+  await settle();
+  expect(saving.getView().state).toMatchObject({ status: 'offline', unwritten: 1 });
+  service.fate = () => 'served';
+  return saving;
+}
+test('closed offline with a change written nowhere: it is sent whole', async () => {
+  const saving = await writtenNowhere();
+  await saving.close();
+  expect(titleOf()).toBe('x'.repeat(190));
+});
+test('signing out offline with a change written nowhere: sent before asking', async () => {
+  await writtenNowhere();
+  const mayLose = vi.fn(() => false);
+  expect(await signOut(authOf(), { mayLose, drafts: drafts() })).toBe(true);
+  expect(mayLose).not.toHaveBeenCalled();
+  expect(titleOf()).toBe('x'.repeat(190));
+});
 test('signing out ends even when no answer comes, and a late one leaves no content', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
@@ -423,6 +461,23 @@ test('signing in again: what waits is written here first', async () => {
   await signing;
   expect(auth.signIn).toHaveBeenCalledWith('/e/x#edited');
   expect(await stored()).toMatchObject({ pending: [{}] });
+});
+test('signing in again does not wait for ever', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const saving = begin();
+    await settle();
+    service.fate = () => new Promise<Fate>(() => {});
+    await write(saving, 'a');
+    const auth = authOf();
+    void signInAgain(auth, '/e/x');
+    await settle();
+    vi.advanceTimersByTime(10_000);
+    await settle();
+    expect(auth.signIn).toHaveBeenCalledWith('/e/x#edited');
+  } finally {
+    vi.useRealTimers();
+  }
 });
 // The session is lost: the lock cannot be given back, and stays with a page that no longer exists.
 test('back from the sign-in: the page takes its own lock again, once, and its changes', async () => {

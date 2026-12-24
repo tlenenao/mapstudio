@@ -10,6 +10,10 @@ const say = texts.save;
 export const isAtRisk = ({ unwritten, warnings }: SyncState): boolean =>
   unwritten > 0 && (warnings.includes('storage') || warnings.includes('draft'));
 
+/** What a page that only reads could not write, it never will. */
+export const isKept = (state: SyncState): boolean =>
+  !isAtRisk(state) && !(state.readOnly && state.unwritten > 0);
+
 /** Once open. Deleted elsewhere: what is shown exists only here. */
 export const isGone = ({ failure, state }: SaveView): boolean =>
   failure === 'not-found' || state.failure === 'not-found';

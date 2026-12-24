@@ -41,6 +41,8 @@ export default function Library({ session: { auth } }: { session: Pick<Session, 
   const title = useRef<HTMLHeadingElement>(null);
   // Before the next render as well: a second press would create a second infographic.
   const busy = useRef(false);
+  // Apart: a creation that takes a minute does not hold the dialog.
+  const removal = useRef(false);
   const isShown = useRef(true);
   useEffect(() => {
     isShown.current = true;
@@ -70,7 +72,9 @@ export default function Library({ session: { auth } }: { session: Pick<Session, 
         setUnread(null);
       } catch (error) {
         if (turn !== reads.current) return;
-        const retry = <Button onPress={() => void read(before)}>{say.retry}</Button>;
+        const retry = (
+          <Button onPress={() => void read(before).then(() => keepFocus(title))}>{say.retry}</Button>
+        );
         setUnread({ ...problemOf(error, say.notLoaded, retry), turn });
       }
     },
@@ -79,11 +83,11 @@ export default function Library({ session: { auth } }: { session: Pick<Session, 
   useEffect(() => void read(), [read]);
 
   /** One at a time. */
-  const act = async (action: () => Promise<void>) => {
-    if (busy.current) return;
-    busy.current = true;
+  const act = async (action: () => Promise<void>, lock = busy) => {
+    if (lock.current) return;
+    lock.current = true;
     await action().finally(() => {
-      busy.current = false;
+      lock.current = false;
     });
   };
   const fail = (error: unknown, textOf: (cause: string) => string) => {
@@ -122,10 +126,10 @@ export default function Library({ session: { auth } }: { session: Pick<Session, 
       setRemoving(null);
       // Its button is gone with it.
       keepFocus(title);
-    });
+    }, removal);
 
   const cancel = () => {
-    if (!busy.current) setRemoving(null);
+    if (!removal.current) setRemoving(null);
   };
   const { text, tone, action, count } = message;
   return (
