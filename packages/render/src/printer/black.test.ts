@@ -51,6 +51,14 @@ test('an inline image in ASCII ends where its data does', () => {
   const image = 'BI /IM true /F [/A85 /Fl] ID abEI\n(0000000000000~> EI';
   expect(blackToK(`${image} Q 0 0 0 rg`, isRgb)).toBe(`${image} Q 0 g`);
 });
+// The most of any real file: 5 open states, 103 operands.
+test('refuses more open states or operands than any drawing has', () => {
+  const many = 10_000;
+  expect(blackToK(`${'q '.repeat(many)}${'Q q '.repeat(many)}Q`, isRgb)).toContain('q');
+  expect(() => blackToK('q '.repeat(many + 1), isRgb)).toThrow('too many');
+  expect(blackToK(`[${'1 '.repeat(many - 2)}] TJ`, isRgb)).toContain('TJ');
+  expect(() => blackToK('1 '.repeat(many + 1), isRgb)).toThrow('too many');
+});
 test('takes a time in proportion to a hostile content', () => {
   for (const part of [
     '(',
@@ -58,6 +66,8 @@ test('takes a time in proportion to a hostile content', () => {
     '<0 ',
     'EI ',
     'EI\x01',
+    // Packed in ASCII, without the end of the data.
+    'BI /A85 ID EI (x) ',
     'BI ID EI (é)',
     'q ',
     '[',
@@ -66,5 +76,9 @@ test('takes a time in proportion to a hostile content', () => {
     '%',
     '/CS0 cs ',
   ])
-    blackToK(`BI ID EI (é) ${part.repeat(300_000)}`, isRgb);
+    try {
+      blackToK(`BI ID EI (é) ${part.repeat(300_000)}`, isRgb);
+    } catch (error) {
+      expect(error).toMatchObject({ statusCode: 422 });
+    }
 }, 10_000);

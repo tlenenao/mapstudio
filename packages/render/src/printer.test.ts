@@ -1,13 +1,16 @@
 import { createHash } from 'node:crypto';
+import { getEventListeners } from 'node:events';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Worker } from 'node:worker_threads';
+import { deflateSync } from 'node:zlib';
 import { convert } from '@mapstudio/core';
 import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { blackenPdf, pageDrawing } from './printer/black.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
-import { toPrinterPdf } from './printer.ts';
+import { prepare, toPrinterPdf } from './printer.ts';
 import { documentOf } from './testing/documents.ts';
 import { printerPdf, sheetPdf } from './testing/printer-pdf.ts';
 
@@ -47,22 +50,28 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   await rm(folder, { recursive: true });
 });
-const received = async () =>
-  PDFDocument.load(await readFile(join(folder, 'received.pdf')), { updateMetadata: false });
+// What Ghostscript gets.
+async function prepared(sheet: PDFDocument) {
+  const { before, warnings } = await prepare(await sheet.save(), document);
+  return { warnings, pdf: await PDFDocument.load(before, { updateMetadata: false }) };
+}
 
 test('gives the converted file, and leaves nothing behind', async () => {
-  const { pdf, warnings } = await toPrinterPdf(making, await (await sheetPdf({ size })).save(), document);
+  const printed = await (await sheetPdf({ size })).save();
+  const copy = Uint8Array.from(printed);
+  const { pdf, warnings } = await toPrinterPdf(making, printed, document);
+  expect(Buffer.from(printed).equals(copy)).toBe(true);
+  expect(
+    Buffer.from(await readFile(join(folder, 'received.pdf'))).equals(
+      (await prepare(printed, document)).before,
+    ),
+  ).toBe(true);
   expect(Buffer.from(pdf).equals(await readFile(join(folder, 'answer.pdf')))).toBe(true);
   expect(warnings).toEqual([]);
   expect(await readdir(join(folder, 'tmp'))).toEqual([]);
 });
 test('Ghostscript gets the boxes counted from the top, the black ink and the metadata', async () => {
-  await toPrinterPdf(
-    making,
-    await (await sheetPdf({ size, form: '0 0 0 rg BT /F1 9 Tf (abc) Tj ET' })).save(),
-    document,
-  );
-  const pdf = await received();
+  const { pdf } = await prepared(await sheetPdf({ size, form: '0 0 0 rg BT /F1 9 Tf (abc) Tj ET' }));
   const page = pdf.getPage(0);
   const [media, bleed, trim] = [page.getMediaBox(), page.getBleedBox(), page.getTrimBox()];
   expect(media.y).toBeCloseTo(0.9, 6);
@@ -78,8 +87,7 @@ test('Ghostscript gets the boxes counted from the top, the black ink and the met
 test('the layers of a map get a name, and no automatic change', async () => {
   const sheet = await sheetPdf({ size });
   sheet.catalog.set(name('OCProperties'), sheet.context.obj({ OCGs: [], D: { AS: [], OFF: [] } }));
-  await toPrinterPdf(making, await sheet.save(), document);
-  const settings = (await received()).catalog
+  const settings = (await prepared(sheet)).pdf.catalog
     .lookup(name('OCProperties'), PDFDict)
     .lookup(name('D'), PDFDict);
   expect(settings.keys().map(String).sort()).toEqual(['/Name', '/OFF']);
@@ -88,8 +96,7 @@ test('a link is left out: with one, Ghostscript gives up PDF/X', async () => {
   const sheet = await sheetPdf({ size });
   const annots = [{ Subtype: 'Link' }, { Subtype: 'Square' }];
   sheet.getPage(0).node.set(name('Annots'), sheet.context.obj(annots));
-  await toPrinterPdf(making, await sheet.save(), document);
-  const left = (await received()).getPage(0).node.Annots();
+  const left = (await prepared(sheet)).pdf.getPage(0).node.Annots();
   expect(left?.asArray().map((_, i) => String(left.lookup(i, PDFDict).get(name('Subtype'))))).toEqual([
     '/Square',
   ]);
@@ -98,7 +105,7 @@ test('warns of a gradient and of transparency, wherever they are', async () => {
   const warningsFor = async (object: LiteralObject) => {
     const sheet = await sheetPdf({ size });
     sheet.context.register(sheet.context.obj(object));
-    return (await toPrinterPdf(making, await sheet.save(), document)).warnings;
+    return (await prepared(sheet)).warnings;
   };
   expect(await warningsFor({ Resources: { Shading: { S: { ShadingType: 2 } } } })).toEqual([
     'gradient-rasterized',
@@ -128,11 +135,94 @@ test('an export given up stops', async () => {
   const printed = await (await sheetPdf({ size })).save();
   await expect(toPrinterPdf({ signal: AbortSignal.abort(reason) }, printed, document)).rejects.toBe(reason);
 });
+// Small files that take all the memory or the time there is, as a map from outside may be.
+const packed = (content: string) => {
+  const stream = deflateSync(content);
+  const head = `%PDF-1.7\n1 0 obj\n<</Type /ObjStm /N 1 /First 4 /Filter /FlateDecode /Length ${stream.length}>>`;
+  return Buffer.concat([
+    Buffer.from(`${head}\nstream\n`),
+    stream,
+    Buffer.from('\nendstream\nendobj\nstartxref\n0\n%%EOF\n'),
+  ]);
+};
+test('a page that takes too much memory is refused, before and after the conversion', async () => {
+  const bomb = packed(`5 0 [${'[]'.repeat(10_000_000)}]`);
+  const refusal = { message: 'The page needs too much memory to convert', statusCode: 422 };
+  await expect(toPrinterPdf(making, bomb, document)).rejects.toMatchObject(refusal);
+  await writeFile(join(folder, 'answer.pdf'), bomb);
+  await expect(toPrinterPdf(making, await (await sheetPdf({ size })).save(), document)).rejects.toMatchObject(
+    refusal,
+  );
+}, 60_000);
+test('a page with more open states than any drawing is refused, from its thread too', async () => {
+  const sheet = await sheetPdf({ size, content: `${'q '.repeat(4_000_000)}${'Q '.repeat(4_000_000)}` });
+  await expect(toPrinterPdf(making, await sheet.save(), document)).rejects.toMatchObject({
+    message: expect.stringContaining('too many'),
+    statusCode: 422,
+  });
+}, 60_000);
+test('stops its thread at the signal', async () => {
+  // Each digit starts a number that is read to the end again: more than 10 s.
+  const printed = await (await sheetPdf({ size })).save();
+  const endless = Buffer.concat([printed, Buffer.alloc(40_000, '1'), Buffer.from('\n%%EOF')]);
+  const started = new Promise<Worker>((resolve) => process.once('worker', resolve));
+  const stop = new AbortController();
+  const late = new Error('too long');
+  setTimeout(() => stop.abort(late), 1000);
+  const start = performance.now();
+  await expect(toPrinterPdf(stop, endless, document)).rejects.toBe(late);
+  expect(performance.now() - start).toBeLessThan(5000);
+  expect((await started).threadId).toBe(-1);
+}, 60_000);
+test('says so when its thread ends by itself', async () => {
+  process.once('worker', (worker) => worker.terminate());
+  const printed = await (await sheetPdf({ size })).save();
+  await expect(toPrinterPdf(making, printed, document)).rejects.toThrow(
+    'The thread of the printer PDF stopped',
+  );
+});
+test('leaves nothing on a signal that goes on', async () => {
+  const { signal } = new AbortController();
+  await toPrinterPdf({ signal }, await (await sheetPdf({ size })).save(), document);
+  await expect(toPrinterPdf({ signal }, new Uint8Array(9), document)).rejects.toThrow();
+  expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+});
 
 const { metadata } = document;
 test('the date and the revision, which Ghostscript drops, are given again', () => {
   const options = printerOptions(DEFAULT_PROFILE, metadata, 'a', 'b').join(' ');
   expect(options).toContain('/CreationDate (D:20250115102030Z) /ModDate (D:20250115102030Z) /Revision (7)');
+});
+test('gives Ghostscript these options and no other', () => {
+  const options = printerOptions(DEFAULT_PROFILE, metadata, 'a', 'b');
+  expect(options.toSpliced(-3, 1)).toEqual([
+    `--permit-file-read=${DEFAULT_PROFILE}`,
+    '-sDEVICE=pdfwrite',
+    '-dPDFX=4',
+    '-dCompatibilityLevel=1.6',
+    '-sColorConversionStrategy=CMYK',
+    '-sProcessColorModel=DeviceCMYK',
+    `-sOutputICCProfile=${DEFAULT_PROFILE}`,
+    `-sPrinterProfile=${DEFAULT_PROFILE}`,
+    '-dAutoRotatePages=/None',
+    '-dDownsampleColorImages=false',
+    '-dDownsampleGrayImages=false',
+    '-dDownsampleMonoImages=false',
+    '-dMaxShadingBitmapSize=125000000',
+    '-o',
+    'b',
+    '-c',
+    '-f',
+    'a',
+  ]);
+  const program = options.at(-3);
+  for (const part of [
+    '/S /GTS_PDFX',
+    '/GTS_PDFXVersion (PDF/X-4)',
+    '/Trapped /False',
+    '/DestOutputProfile {icc}',
+  ])
+    expect(program).toContain(part);
 });
 // Ghostscript paints nothing, without a word, for a gradient of 512 kB or more when it may not choose the filter.
 test('lets Ghostscript choose the filter of the pictures, with our quality', () => {

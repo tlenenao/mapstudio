@@ -59,14 +59,37 @@ test.each<[string, string, Partial<ReturnType<typeof countObjects>>]>([
   ['partly inside', 'q 0 0 9 9 re W n 8 8 9 9 re f -5 5 m 50 5 l S Q', { fills: 1, lines: 1 }],
   ['a thick line beside a clip', '0 0 9 9 re W n 6 w 11 0 m 11 9 l S', { lines: 1 }],
   ['a line without a path', 'S f', {}],
+  ['a point', '9 9 m S 9 9 m f', {}],
+  ['a picture without an area', 'q 9 0 0 0 9 9 cm /Im0 Do Q', {}],
+  ['a text without an area', 'BT /F1 9 Tf 0 0 0 0 9 9 Tm (abc) Tj ET', {}],
+  ['beyond one of two clips', '0 0 9 9 re W n 5 5 90 90 re W n 20 20 9 9 re f', {}],
+  // Turned twice by 90 degrees: from 250 to 300 points.
+  [
+    'in a turned space',
+    '260 260 9 9 re W n 0 1 -1 0 300 300 cm 0 1 -1 0 0 0 cm 0 0 50 50 re f',
+    { fills: 1 },
+  ],
+  ['beyond a turned clip', '0 1 -1 0 300 300 cm 0 0 50 20 re W n 0 30 50 20 re f', {}],
+  ['a line whose width is scaled', '0 0 9 9 re W n 10 0 0 10 0 0 cm 0.6 w 1.1 0 m 1.1 1 l S', { lines: 1 }],
   ['on the next line', "BT /F1 9 Tf 9 TL 0 5 Td (ab) Tj T* (cd) Tj 0 99 TD (e) Tj (f) ' ET", { glyphs: 4 }],
 ])('does not ask for what cannot be seen: %s', async (_label, content, seen) => {
   const pdf = await sheetPdf({ content });
   expect(countObjects(pdf)).toEqual({ fills: 0, lines: 0, pictures: 0, glyphs: 0, ...seen });
 });
-test('counts everything in the result, where Ghostscript may join texts', async () => {
+test('counts every glyph of the result, where Ghostscript may join texts', async () => {
   const pdf = await sheetPdf({ content: 'BT /F1 9 Tf 700 9 Td (abc) Tj ET' });
   expect(countObjects(pdf, true).glyphs).toBe(3);
+});
+test('nothing invisible stands for what was lost', async () => {
+  const sheet = withBoxes(await sheetPdf({ content: '100 100 9 9 re f q 9 0 0 9 100 100 cm /Im0 Do Q' }));
+  const problemsWith = async (content: string) =>
+    verifyPrinterPdf(await sheet.save(), await withBoxes(await printerPdf({ content })).save());
+  // Another picture beside the sheet, and a sheet cut to one point.
+  expect(await problemsWith('100 100 9 9 re f q 9 0 0 9 900 100 cm /Im0 Do Q')).toEqual(['1 pictures lost']);
+  expect(await problemsWith('0 0 1 1 re W n 100 100 9 9 re f q 9 0 0 9 100 100 cm /Im0 Do Q')).toEqual([
+    '1 fills lost',
+    '1 pictures lost',
+  ]);
 });
 test('a form is placed by its matrix and cut by its box', async () => {
   const pdf = await sheetPdf({ content: '/Fm0 Do', form: '0 0 9 9 re f 50 50 9 9 re f' });
@@ -108,6 +131,7 @@ test.each<[string, Options, string]>([
   ['a line in RGB', { color: '1 0 0 RG' }, 'A colour is still RGB'],
   ['a colour in RGB inside a form', { form: '1 0 0 rg BT /F1 9 Tf (abc) Tj ET' }, 'A colour is still RGB'],
   ['a space in RGB', { color: '/DeviceRGB cs' }, 'A colour is still RGB'],
+  ['a space for lines in RGB', { color: '/DeviceRGB CS' }, 'A colour is still RGB'],
   ['an inline picture in RGB', { color: 'BI /W 1 /H 1 /BPC 8 /CS /RGB ID abc EI' }, 'A colour is still RGB'],
 ])('reports %s', async (_label, options, problem) => {
   expect(await problemsOf(nothing, options)).toEqual([problem]);
@@ -167,6 +191,25 @@ test.each<[string, (pdf: PDFDocument) => void, string | string[]]>([
     'A colour space is still RGB',
   ],
   [
+    'two output intents',
+    (pdf) => (pdf.catalog.lookup(name('OutputIntents')) as PDFArray).push(intentOf(pdf)),
+    '2 output intents instead of one',
+  ],
+  [
+    'an intent for something else',
+    (pdf) => intentOf(pdf).set(name('S'), name('GTS_PDFA1')),
+    '0 output intents instead of one',
+  ],
+  ['a turned page', (pdf) => pdf.getPage(0).node.set(name('Rotate'), pdf.context.obj(90)), 'Rotate is set'],
+  [
+    'a page turned by its parent',
+    (pdf) => pdf.getPage(0).node.Parent()?.set(name('Rotate'), pdf.context.obj(90)),
+    'Rotate is set',
+  ],
+  ['another unit', (pdf) => pdf.getPage(0).node.set(name('UserUnit'), pdf.context.obj(2)), 'UserUnit is set'],
+  ['a cut page', (pdf) => pdf.getPage(0).setCropBox(0, 0, 300, 300), 'CropBox is set'],
+  ['a script by its text', (pdf) => pdf.catalog.set(name('AA'), pdf.context.obj({ JS: 'x' })), 'A script'],
+  [
     'a script',
     (pdf) => pdf.catalog.set(name('OpenAction'), pdf.context.obj({ S: 'JavaScript' })),
     'A script',
@@ -174,8 +217,28 @@ test.each<[string, (pdf: PDFDocument) => void, string | string[]]>([
   ['no TrimBox', (pdf) => pdf.getPage(0).node.delete(name('TrimBox')), 'TrimBox is missing'],
   ['no BleedBox', (pdf) => pdf.getPage(0).node.delete(name('BleedBox')), 'BleedBox is missing'],
   [
-    'a TrimBox beyond the bleed',
+    'a TrimBox beyond the bleed on the left',
     (pdf) => pdf.getPage(0).setTrimBox(10, 30, 560, 787),
+    ['TrimBox is outside the box around it', 'TrimBox moved'],
+  ],
+  [
+    'a TrimBox beyond the bleed at the bottom',
+    (pdf) => pdf.getPage(0).setTrimBox(30, 10, 540, 807),
+    ['TrimBox is outside the box around it', 'TrimBox moved'],
+  ],
+  [
+    'a TrimBox beyond the bleed on the right',
+    (pdf) => pdf.getPage(0).setTrimBox(30, 30, 560, 787),
+    ['TrimBox is outside the box around it', 'TrimBox moved'],
+  ],
+  [
+    'a TrimBox beyond the bleed at the top',
+    (pdf) => pdf.getPage(0).setTrimBox(30, 30, 540, 807),
+    ['TrimBox is outside the box around it', 'TrimBox moved'],
+  ],
+  [
+    'a TrimBox without a width',
+    (pdf) => pdf.getPage(0).setTrimBox(30, 30, 0, 787),
     ['TrimBox is outside the box around it', 'TrimBox moved'],
   ],
   // As Ghostscript does with a page that has none.
@@ -192,12 +255,20 @@ test.each<[string, (pdf: PDFDocument) => void, string | string[]]>([
   expect(await problemsOf(spoil)).toEqual([problems].flat());
 });
 test('a sheet moved with its boxes is the same sheet', async () => {
-  const after = withBoxes(await printerPdf());
+  const after = withBoxes(await printerPdf({ color: '1 0 0 1 0 10 cm 0 g' }));
   const page = after.getPage(0);
   page.setMediaBox(0, 10, 600, 847);
   page.setBleedBox(20, 30, 560, 807);
   page.setTrimBox(30, 40, 540, 787);
   expect(await verifyPrinterPdf(await before(), await after.save())).toEqual([]);
+});
+test.each(['FontFile', 'FontFile3'])('a font may be embedded as %s', async (key) => {
+  const problems = await problemsOf((pdf) => {
+    const descriptor = fontOf(pdf).lookup(name('FontDescriptor'), PDFDict);
+    descriptor.set(name(key), descriptor.get(name('FontFile2')) as never);
+    descriptor.delete(name('FontFile2'));
+  });
+  expect(problems).toEqual([]);
 });
 test('reports a colour in RGB inside a character', async () => {
   const problems = await problemsOf((pdf) => {
