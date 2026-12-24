@@ -371,7 +371,7 @@ test('every type of block survives JSON', () => {
         type: 'chart',
         kind: 'bubble',
         title: null,
-        data: { ...typed, label: 0, value: 1, previous: null, with: [1, 1] },
+        data: { ...typed, label: 0, value: 1, previous: null, with: [1, 0] },
         options: {
           highlight: 'Z01',
           annotations: [

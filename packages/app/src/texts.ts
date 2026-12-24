@@ -114,6 +114,9 @@ export const texts = {
     conflictText: 'Cette infographie a été modifiée ailleurs : vos dernières modifications ne partent plus.',
     deletedText: 'Cette infographie a été supprimée ailleurs : vos dernières modifications ne partent plus.',
     deletedEmpty: 'Cette infographie a été supprimée ailleurs. Voici ce que cet appareil a gardé.',
+    // What was done here had been undone.
+    conflictEmpty:
+      'Cette infographie a été modifiée ailleurs depuis votre dernière visite. Voici ce que cet appareil a gardé.',
     rejectedText: 'Le service refuse vos dernières modifications.',
     rejectedEmpty:
       'Le service n’ouvre plus cette infographie, peut-être supprimée. Voici ce que cet appareil a gardé.',
@@ -139,6 +142,8 @@ export const texts = {
     failures: {
       gone: 'Cette infographie n’existe pas, ou plus.',
       recent: 'Cette infographie demande une version plus récente de MapStudio. Rechargez la page.',
+      unreadable:
+        'MapStudio ne sait plus lire cette infographie. Elle est conservée : signalez-la à la personne qui gère MapStudio.',
       other: (cause: string) => `L’infographie n’a pas pu être ouverte : ${cause}.`,
     },
     chooseTitle: 'Quelle version garder ?',
@@ -408,6 +413,7 @@ export const texts = {
       offline:
         'Le fichier n’est pas arrivé : le Portal ou MapStudio n’a pas répondu à temps, ou la connexion a été coupée. Vérifiez votre connexion, puis réessayez.',
       'too-recent': 'Cette infographie demande une version plus récente. Rechargez l’application.',
+      unreadable: 'MapStudio ne sait plus lire cette infographie. Signalez-la à la personne qui le gère.',
     },
   },
   callback: { title: 'Connexion en cours' },

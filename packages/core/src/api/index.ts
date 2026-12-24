@@ -146,6 +146,8 @@ export const apiErrorCodeSchema = z.enum([
   'too-large',
   'quota',
   'unavailable',
+  // What is stored under this identifier can no longer be read: it would fail again.
+  'unreadable',
   // The exports of the day are spent.
   'export-quota',
   // Too many exports at this moment: try again soon.

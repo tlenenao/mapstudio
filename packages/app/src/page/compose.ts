@@ -4,6 +4,7 @@ import {
   type ComputedBlock,
   type ComputedDocument,
   chartProblems,
+  chartRefusal,
   type DataResult,
   type Definition,
   type FontFamily,
@@ -151,7 +152,8 @@ function dataProblem(block: Block, data: BlockData): Pick<BlockProblem, 'kind' |
   if (data.status === 'error') return { kind: 'error', detail: data.message };
   const { result } = data;
   if (block.type === 'chart') {
-    const [problem] = chartProblems(block.kind, inputOf(result, { options: block.options }));
+    const input = inputOf(result, { options: block.options });
+    const problem = chartRefusal(block.kind, input) ?? chartProblems(block.kind, input)[0];
     if (!problem) return null;
     return problem === 'no-data' ? { kind: 'no-data', detail: '' } : { kind: 'chart', detail: problem };
   }

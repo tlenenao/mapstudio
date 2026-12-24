@@ -56,7 +56,8 @@ export function describeKpi(label: string, result: DataResult): string {
 
 export function describeChart(kind: ChartKind, input: ChartInput): string {
   const { result } = input;
-  const form = shapeOf(kind)?.name ?? 'Graphique';
+  const shape = shapeOf(kind);
+  const form = shape?.name ?? 'Graphique';
   const { grouping, additivity } = result;
   const name = clean(result.name);
   const by =
@@ -69,6 +70,7 @@ export function describeChart(kind: ChartKind, input: ChartInput): string {
   // The same sentence as in the drawing.
   const instead = chartMessage(kind, input);
   if (instead) return `${form}. ${join(about, ', ')}. ${instead}.`;
+  if (shape?.describe) return `${form}. ${join(about, ', ')}. ${shape.describe(input)}`;
 
   const marks = marksOf(result);
   const own = marks.filter(({ key }) => key !== NONE && key !== OTHERS);

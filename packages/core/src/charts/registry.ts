@@ -35,16 +35,22 @@ export async function prepareCharts(kinds: Iterable<ChartKind>): Promise<void> {
     [...kinds].flatMap((kind) => (kind in BASIC ? [] : FAMILIES[kind as keyof typeof FAMILIES])),
   );
   // Modules are only read once, whatever the number of calls.
-  await Promise.all([...needed].map(async (load) => Object.assign(loaded, await load())));
+  const answers = await Promise.allSettled(
+    [...needed].map(async (load) => Object.assign(loaded, await load())),
+  );
+  // Once the others are there.
+  for (const answer of answers) if (answer.status === 'rejected') throw answer.reason;
 }
 export const shapeOf = (kind: ChartKind): Shape | undefined => loaded[kind];
+/** Those that can be offered. All of them, once `prepareCharts` has been given every form. */
+export const availableCharts = (): ChartKind[] => chartKindSchema.options.filter(shapeOf);
 
 export const inputOf = (result: DataResult, more: Partial<ChartInput> = {}): ChartInput => ({
   ...{ result, others: [], reference: null, shapes: null, icon: null, options: neutralOptions() },
   ...more,
 });
 
-/** Why this form cannot show these data. The first one takes the place of the drawing. */
+/** What is wrong with these data in this form. See `chartRefusal` for what takes the place of the drawing. */
 export function chartProblems(kind: ChartKind, input: ChartInput): ChartProblem[] {
   const shape = shapeOf(kind);
   if (!shape) return ['unavailable'];
@@ -58,12 +64,18 @@ export function chartProblems(kind: ChartKind, input: ChartInput): ChartProblem[
   return shape.problems(input);
 }
 
+// The drawing stays, without one of its details.
+export const isAdvice = (problem: string): boolean => problem === 'annotation-hidden';
+/** Why this form cannot show these data: what is said in the place of the drawing. */
+export const chartRefusal = (kind: ChartKind, input: ChartInput): ChartProblem | null =>
+  chartProblems(kind, input).find((problem) => !isAdvice(problem)) ?? null;
+
 /** The loaded forms that answer the question with these data, the best first. */
 export function adviseCharts(question: Question, input: ChartInput): ChartKind[] {
   return chartKindSchema.options
     .flatMap((kind) => {
       const shape = shapeOf(kind);
-      const fits = shape?.question === question && chartProblems(kind, input).length === 0;
+      const fits = shape?.question === question && chartRefusal(kind, input) === null;
       return fits ? [{ kind, score: shape.score(input) }] : [];
     })
     .sort((a, b) => b.score - a.score)

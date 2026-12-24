@@ -20,6 +20,9 @@ import { formatIdSchema } from './format.ts';
 import { richTextSchema, textRoleSchema } from './text.ts';
 import { z } from './zod.ts';
 
+// In browsers and in Node alike, but in none of the types that this package may use.
+declare const URL: new (url: string) => { username: string; password: string };
+
 // Any added, changed or removed field raises this number and adds a migration: an older version of the
 // application then answers `too-recent` instead of `invalid`, and leaves the work untouched.
 export const SCHEMA_VERSION = 2;
@@ -100,7 +103,12 @@ export const chartOptionsSchema = z.strictObject({
         }),
         z.strictObject({
           kind: z.literal('band'),
-          at: z.union([z.literal('previous'), z.strictObject({ from: z.number(), to: z.number() })]),
+          at: z.union([
+            z.literal('previous'),
+            z
+              .strictObject({ from: z.number(), to: z.number() })
+              .refine(({ from, to }) => from <= to, { error: 'from the lowest to the highest' }),
+          ]),
           label: z.string().max(80),
         }),
         // Between two periods: a change of method, an opening.
@@ -163,13 +171,18 @@ export const typedTableSchema = z.strictObject({
 });
 export type TypedTable = z.infer<typeof typedTableSchema>;
 
-// Of the whole image, from 0 to 1.
-const cropSchema = z.strictObject({
-  x: z.number().min(0).max(1),
-  y: z.number().min(0).max(1),
-  width: z.number().positive().max(1),
-  height: z.number().positive().max(1),
-});
+// Of the whole image, from 0 to 1. Decimals do not add up exactly.
+const MAX_EDGE = 1 + 1e-9;
+const cropSchema = z
+  .strictObject({
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    width: z.number().positive().max(1),
+    height: z.number().positive().max(1),
+  })
+  .refine(({ x, y, width, height }) => x + width <= MAX_EDGE && y + height <= MAX_EDGE, {
+    error: 'outside the image',
+  });
 
 export const blockSchema = z.discriminatedUnion('type', [
   z.strictObject({
@@ -257,9 +270,15 @@ export const blockSchema = z.discriminatedUnion('type', [
     type: z.literal('qr'),
     // Printed for anyone to scan: never a password, nor anything but a page.
     url: z
-      .url({ protocol: /^https?$/ })
+      .url({ protocol: /^https?$/, abort: true })
       .max(500)
-      .refine((url) => !/^[^/]*\/\/[^/?#]*@/.test(url), { error: 'an address without credentials' }),
+      .refine(
+        (url) => {
+          const { username, password } = new URL(url);
+          return !username && !password;
+        },
+        { error: 'an address without credentials' },
+      ),
   }),
 ]);
 export type Block = z.infer<typeof blockSchema>;
@@ -336,9 +355,10 @@ export const definitionSchema = bounded(
             return;
           }
           for (const [key, ranks] of Object.entries(data))
-            [ranks].flat().forEach((rank, i) => {
-              if (typeof rank === 'number' && rank >= table.columns.length)
-                refuse('unknown column', [...path, 'data', key, ...(Array.isArray(ranks) ? [i] : [])]);
+            [ranks].flat().forEach((rank, i, all) => {
+              const at = [...path, 'data', key, ...(Array.isArray(ranks) ? [i] : [])];
+              if (typeof rank === 'number' && rank >= table.columns.length) refuse('unknown column', at);
+              else if (all.indexOf(rank) < i) refuse('duplicate column', at);
             });
         });
       });

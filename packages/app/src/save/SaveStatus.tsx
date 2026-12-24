@@ -110,6 +110,7 @@ function ChoiceDialog({
 function failureOf(code: FailureCode | null): { text: string; kind: 'retry' | 'reload' | 'home' } {
   if (code === 'not-found') return { text: say.failures.gone, kind: 'home' };
   if (code === 'too-recent') return { text: say.failures.recent, kind: 'reload' };
+  if (code === 'unreadable') return { text: say.failures.unreadable, kind: 'home' };
   return { text: say.failures.other(causeOf(code)), kind: 'retry' };
 }
 
@@ -184,7 +185,7 @@ export function SaveStatus({
     if (choice === 'version') {
       const gone = isGone(view);
       const text = gone ? say.deletedText : status === 'conflict' ? say.conflictText : say.rejectedText;
-      const empty = gone ? say.deletedEmpty : say.rejectedEmpty;
+      const empty = gone ? say.deletedEmpty : status === 'conflict' ? say.conflictEmpty : say.rejectedEmpty;
       const kept = isAtRisk(state) ? say.notKept : say.kept;
       alerts.push(
         <Banner

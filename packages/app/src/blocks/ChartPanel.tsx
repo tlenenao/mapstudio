@@ -1,31 +1,34 @@
 import {
+  availableCharts,
   type BlockOf,
   type ChartKind,
   type ChartOptions,
-  chartProblems,
+  chartKindSchema,
+  chartRefusal,
   type Indicator,
   inputOf,
+  prepareCharts,
 } from '@mapstudio/core';
 import { Select } from '@mapstudio/ui';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import type { BlockData } from '../page/content.ts';
 import { texts } from '../texts.ts';
 import { DataFields, type Edit, WordFields } from './DataFields.tsx';
 
 const { fields, kinds, problems, impossible } = texts.blocks;
-// The task that draws another one adds it here.
-const OFFERED: readonly ChartKind[] = [
-  ...(['bar', 'grouped-bar', 'stacked-bar-100', 'line', 'area', 'donut', 'histogram'] as const),
-];
 
 /** The forms that cannot show these data, by reason. */
-function refusedBy(data: BlockData | null, options: ChartOptions): Map<string, ChartKind[]> {
+function refusedBy(
+  offered: ChartKind[],
+  data: BlockData | null,
+  options: ChartOptions,
+): Map<string, ChartKind[]> {
   // What even bars cannot show is a lack of data, not a matter of form.
   if (data?.status !== 'ready') return new Map();
   const input = inputOf(data.result, { options });
-  if (chartProblems('bar', input).length > 0) return new Map();
-  const refused = OFFERED.flatMap((kind) => {
-    const [problem] = chartProblems(kind, input);
+  if (chartRefusal('bar', input)) return new Map();
+  const refused = offered.flatMap((kind) => {
+    const problem = chartRefusal(kind, input);
     return problem ? [{ kind, reason: problems[problem] }] : [];
   });
   return new Map(
@@ -49,10 +52,20 @@ export function ChartPanel({
   timeZone: string;
   edit: Edit;
 }): ReactNode {
-  const refused = refusedBy(data, block.options);
+  const [offered, setOffered] = useState(availableCharts);
+  useEffect(() => {
+    let mounted = true;
+    const update = () => mounted && setOffered(availableCharts());
+    // Those whose file does not come are not offered.
+    void prepareCharts(chartKindSchema.options).then(update, update);
+    return () => {
+      mounted = false;
+    };
+  }, []);
+  const refused = refusedBy(offered, data, block.options);
   const disabled = [...refused.values()].flat();
   // One that is not offered yet stays named, as long as it is not replaced.
-  const shown = OFFERED.includes(block.kind) ? OFFERED : [block.kind, ...OFFERED];
+  const shown = offered.includes(block.kind) ? offered : [block.kind, ...offered];
   const reasons = [...refused].map(([reason, all]) =>
     impossible(reason, all.map((kind) => kinds[kind]).join(', ')),
   );
@@ -65,7 +78,7 @@ export function ChartPanel({
         options={shown.map((kind) => ({
           value: kind,
           label: kinds[kind],
-          isDisabled: disabled.includes(kind) || !OFFERED.includes(kind),
+          isDisabled: disabled.includes(kind) || !offered.includes(kind),
         }))}
         onChange={(kind) =>
           edit((block) => {
