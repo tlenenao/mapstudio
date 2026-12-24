@@ -731,7 +731,7 @@ test('refuses objects packed to exhaust the memory', async () => {
     await expect(overlay(await inputOf(file(BOMB, type)), NEVER)).rejects.toThrow(/^Map main: .*too large/);
   const arrays = Buffer.concat([Buffer.from('5 0 ['), Buffer.alloc(10_000_000, '[]'), Buffer.from(']')]);
   await expect(
-    overlay(await inputOf(file(deflateSync(arrays), '/Type /ObjStm /N 1 /First 4'))),
+    overlay(await inputOf(file(deflateSync(arrays), '/Type /ObjStm /N 1 /First 4')), NEVER),
   ).rejects.toMatchObject({
     message: expect.stringContaining('memory'),
     statusCode: 422,

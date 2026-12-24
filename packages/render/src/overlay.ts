@@ -536,8 +536,7 @@ export async function overlay(input: OverlayInput, signal: AbortSignal): Promise
     workerData: { overlay: input },
     resourceLimits: { maxOldGenerationSizeMb: MAX_HEAP_MB },
   });
-  const stopped = () => reject(signal.reason);
-  signal.addEventListener('abort', stopped);
+  signal.addEventListener('abort', () => reject(signal.reason), { once: true });
   worker.once('message', resolve);
   worker.once('error', (error: NodeJS.ErrnoException) =>
     reject(error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? failure(422, 'The maps need too much memory') : error),
@@ -545,7 +544,6 @@ export async function overlay(input: OverlayInput, signal: AbortSignal): Promise
   try {
     return await promise;
   } finally {
-    signal.removeEventListener('abort', stopped);
     await worker.terminate();
   }
 }
