@@ -80,7 +80,8 @@ function report(label, buffer, terms) {
   return lines.length > 0;
 }
 
-// Checks the messages and added lines of the commits of a GitHub event, and the pull request text.
+// Checks the messages and added lines of the commits of a GitHub event, and the pull request text
+// and branch name.
 // The event is read from its file because Actions prints step variables in the public log.
 function checkCommits(terms) {
   const path = process.env.GITHUB_EVENT_PATH;
@@ -98,6 +99,7 @@ function checkCommits(terms) {
     failed = report(`${label} message`, git('show', '-s', '--format=%B', sha), terms) || failed;
     failed = report(`${label} patch`, addedLines(sha), terms) || failed;
   }
+  failed = report('pull request branch', Buffer.from(pr?.head.ref ?? ''), terms) || failed;
   failed = report('pull request title', Buffer.from(pr?.title ?? ''), terms) || failed;
   return report('pull request body', Buffer.from(pr?.body ?? ''), terms) || failed;
 }

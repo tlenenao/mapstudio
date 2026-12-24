@@ -38,8 +38,8 @@ function check(cwd, event, terms = 'secretville') {
   assert.doesNotMatch(r.stdout + r.stderr, /secretville/);
   return r;
 }
-const pr = (base, head, title = 'ok', body = null) => ({
-  pull_request: { base: { sha: base }, head: { sha: head }, title, body },
+const pr = (base, head, title = 'ok', body = null, ref = 'topic') => ({
+  pull_request: { base: { sha: base }, head: { sha: head, ref }, title, body },
 });
 const clean = [{ 'a.txt': 'a' }, 'base'];
 
@@ -93,6 +93,12 @@ test('checks the pull request title and body', () => {
   assert.equal(body.status, 1);
   assert.match(body.stderr, /pull request body:2/);
   assert.equal(check(cwd, pr(shas[0], shas[0])).status, 0);
+});
+test('checks the pull request branch name', () => {
+  const { cwd, shas } = history(clean);
+  const r = check(cwd, pr(shas[0], shas[0], 'ok', null, 'fix/secretville'));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /pull request branch:1/);
 });
 test('fails closed without the list of terms', () => {
   assert.equal(check(history(clean).cwd, null, null).status, 2);
