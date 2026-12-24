@@ -176,7 +176,7 @@ async function run(
   return { status, output, written, seen, calls, most };
 }
 
-const comparable = ['layer', 'totals', 'by-zone', 'percentiles', 'distinct', 'page-1', 'fatal', 'error'];
+const comparable = ['layer', 'totals', 'by-zone', 'percentiles', 'distinct', 'page-1', 'failed', 'error'];
 
 test('accepts another server that answers alike, asked politely', async (t) => {
   const { status, output, written, seen, calls, most } = await run(t, {

@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://portal.example/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "params": [
+      {
+        "name": "f",
+        "value": "json"
+      },
+      {
+        "name": "where",
+        "value": "1=1"
+      },
+      {
+        "name": "outStatistics",
+        "value": "[{\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_p50\",\"statisticParameters\":{\"value\":0.5},\"statisticType\":\"PERCENTILE_CONT\"},{\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_p90\",\"statisticParameters\":{\"value\":0.9},\"statisticType\":\"PERCENTILE_DISC\"},{\"onStatisticField\":\"wait_min\",\"outStatisticFieldName\":\"wait_p90_cont\",\"statisticParameters\":{\"value\":0.9},\"statisticType\":\"PERCENTILE_CONT\"}]"
+      }
+    ],
+    "body": ""
+  },
+  "status": 200,
+  "contentType": "application/json; charset=UTF-8",
+  "body": "{\"displayFieldName\":\"\",\"fieldAliases\":{\"wait_p50\":\"wait_p50\",\"wait_p90\":\"wait_p90\",\"wait_p90_cont\":\"wait_p90_cont\"},\"fields\":[{\"name\":\"wait_p50\",\"type\":\"esriFieldTypeDouble\",\"alias\":\"wait_p50\"},{\"name\":\"wait_p90\",\"type\":\"esriFieldTypeDouble\",\"alias\":\"wait_p90\"},{\"name\":\"wait_p90_cont\",\"type\":\"esriFieldTypeDouble\",\"alias\":\"wait_p90_cont\"}],\"features\":[{\"attributes\":{\"wait_p50\":12.5,\"wait_p90\":19.75,\"wait_p90_cont\":19.775}}]}"
+}

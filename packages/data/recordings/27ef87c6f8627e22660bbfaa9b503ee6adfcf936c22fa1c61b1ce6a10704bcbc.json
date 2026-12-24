@@ -17,7 +17,7 @@
       },
       {
         "name": "Web_Map_as_JSON",
-        "value": "{\"exportOptions\":{\"dpi\":96,\"outputSize\":[300,200]},\"mapOptions\":{\"extent\":{\"spatialReference\":{\"wkid\":4326},\"xmax\":3,\"xmin\":0,\"ymax\":2,\"ymin\":0}},\"operationalLayers\":[{\"id\":\"accidents\",\"url\":\"https://portal.example/server/rest/services/Synthetic/Accidents/MapServer\"}]}"
+        "value": "{\"exportOptions\":{\"dpi\":96,\"outputSize\":[300,200]},\"mapOptions\":{\"extent\":{\"spatialReference\":{\"wkid\":4326},\"xmax\":3,\"xmin\":0,\"ymax\":2,\"ymin\":0}},\"operationalLayers\":[{\"id\":\"repairs\",\"url\":\"https://portal.example/server/rest/services/Synthetic/Repairs/MapServer\"}]}"
       }
     ],
     "body": ""
