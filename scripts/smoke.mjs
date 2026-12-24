@@ -175,6 +175,42 @@ await check('text advances scale with the font size, without hinting', () => {
   assert.ok(Math.abs(ratio - 1) < 0.001, `small text is ${ratio} times its expected width`);
 });
 
+await check('Ghostscript converts a page of Chromium to PDF/X-4', () => {
+  const print = `import('/app/packages/render/src/chromium.ts')
+    .then(({ launch }) => launch(() => {}))
+    .then(async ({ browser }) => {
+      const page = await browser.newPage();
+      await page.setContent('<p style="opacity: 0.5">MapStudio</p>');
+      await page.pdf({ path: '/tmp/page.pdf' });
+      done('printed');
+    })
+    .catch(failed);`;
+  assert.equal(probe('render', print, 15_000), 'printed');
+  // Bundled with Ghostscript. Not its default profile, to see that the option is obeyed.
+  const profile = 'ps_cmyk.icc';
+  const intent = `[/_objdef {icc} /type /stream /OBJ pdfmark
+    [{icc} << /N 4 >> /PUT pdfmark
+    [{icc} (%rom%iccprofiles/${profile}) (r) file /PUT pdfmark
+    [{Catalog} << /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX
+      /OutputConditionIdentifier (Custom) /DestOutputProfile {icc} >>] >> /PUT pdfmark
+    [/GTS_PDFXVersion (PDF/X-4) /Title (Smoke test) /Trapped /False /DOCINFO pdfmark`;
+  const gs = (device, ...args) => run('render', 'gs', '-q', `-sDEVICE=${device}`, ...args);
+  // Uncompressed, to be read below.
+  const readable = ['-dCompressStreams=false', '-dCompressPages=false', '-dWriteObjStms=false'];
+  const color = ['-sColorConversionStrategy=CMYK', `-sOutputICCProfile=${profile}`];
+  gs('pdfwrite', '-dPDFX=4', ...color, ...readable, '-o', '/tmp/x4.pdf', '-c', intent, '-f', '/tmp/page.pdf');
+
+  // Ghostscript also exits with 0 after it lost the text or ignored the profile.
+  const pdf = run('render', 'cat', '/tmp/x4.pdf');
+  assert.match(pdf, /pdfxid:GTS_PDFXVersion='PDF\/X-4'/);
+  assert.match(pdf, /\/S\s*\/GTS_PDFX\b/, 'no output intent');
+  assert.match(pdf, /prtrCMYK/, 'no embedded output profile');
+  assert.doesNotMatch(pdf, /\/DeviceRGB/);
+  // Black for this profile: three inks. The default profile adds black ink.
+  assert.match(pdf, /^0\.996 0\.996 0\.996 0 k$/m, 'the output profile was ignored');
+  assert.equal(gs('txtwrite', '-o', '-', '/tmp/x4.pdf'), 'MapStudio');
+});
+
 // Whatever body does, the stack is left running.
 async function whileHalted(halt, service, resume, body) {
   try {
