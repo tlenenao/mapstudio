@@ -1,11 +1,8 @@
 import { applyPatches as applyImmer, enablePatches, type Patch, produceWithPatches } from 'immer';
-import { type Definition, DefinitionError, parseDefinition } from '../schema/index.ts';
+import { type Definition, DefinitionError, MAX_PATCHES, parseDefinition } from '../schema/index.ts';
 import type { JsonPatch } from './patch-schema.ts';
 
 enablePatches();
-
-// The most patches that one change holds, and that the service takes at once.
-export const MAX_PATCHES = 500;
 
 type Json = Extract<JsonPatch, { op: 'add' }>['value'];
 
