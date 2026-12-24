@@ -5,7 +5,7 @@
 - **Décision** :
   - **Deux cartes vivantes au plus** dans l'éditeur. Les autres sont affichées en image. La tâche 3.1 fixe lesquelles sont vivantes.
   - **Aucune pause des cartes pendant un geste.** Elles restent affichées et actives.
-  - **Aucun redessin de carte n'est lancé pendant que la personne agit**, c'est-à-dire tant qu'un pointeur est enfoncé ou qu'une touche a été pressée il y a moins de N ms. N est un réglage, à fixer sur le poste type. Seule exception : la carte dont la personne déplace ou zoome elle-même le contenu.
+  - **Aucun redessin de carte n'est lancé pendant que la personne agit**, c'est-à-dire tant qu'un pointeur est enfoncé, ou qu'une touche ou la molette a servi il y a moins de N ms. N est un réglage, à fixer sur le poste type. Seule exception : la carte dont la personne déplace ou zoome elle-même le contenu.
   - **Un changement de style s'applique d'abord aux blocs, puis aux cartes dès que la règle précédente le permet.** La définition change tout de suite, par un seul patch : seul l'affichage des cartes attend. L'export lit la définition. Cette règle est déduite des mesures. **Elle n'a pas été essayée.**
   - **Redimensionner le cadre d'une carte vivante** : la vue du SDK prend sa nouvelle taille au relâchement. Règle provisoire, non essayée.
   - **Un changement de données ou de filtre suit la même règle de lancement.** Son budget de 300 ms, données en cache, court à partir de la fin du geste. Après une frappe, l'attente N est comprise dans ce budget : N reste donc bien en dessous. Règle provisoire, non mesurée.
