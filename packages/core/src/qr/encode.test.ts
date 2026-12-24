@@ -129,6 +129,43 @@ test('the format, the version and the alignment patterns are those of the standa
       }
   });
 });
+// A reader ignores the padding. In version 1, every module out of the corners and of the lines 6 is data.
+test('the 16 codewords of version 1, padding included, under each of the 8 masks', () => {
+  const masks: ((x: number, y: number) => number)[] = [
+    (x, y) => (x + y) % 2,
+    (_, y) => y % 2,
+    (x) => x % 3,
+    (x, y) => (x + y) % 3,
+    (x, y) => (Math.floor(y / 2) + Math.floor(x / 3)) % 2,
+    (x, y) => (x * y) % 6,
+    (x, y) => (((x * y) % 3) + x * y) % 2,
+    (x, y) => (((x * y) % 3) + x + y) % 2,
+  ];
+  const seen = new Set<number>();
+  for (let n = 0; n < 200; n++) {
+    const text = String(n);
+    const modules = qrOf(text);
+    // The three bits of the mask, under the fixed 101 of the standard.
+    const mask = (dark(modules, 2, 8) * 4 + dark(modules, 3, 8) * 2 + dark(modules, 4, 8)) ^ 0b101;
+    seen.add(mask);
+    let bits = '';
+    [19, 17, 15, 13].forEach((left, pair) => {
+      for (let i = 0; i < 12; i++) {
+        const y = pair % 2 === 0 ? 20 - i : 9 + i;
+        for (const x of [left + 1, left]) bits += dark(modules, x, y) ^ Number(masks[mask]?.(x, y) === 0);
+      }
+    });
+    // The next two columns go up from the bottom, over the horizontal line 6.
+    for (let y = 20; bits.length < 128; y--)
+      for (const x of [12, 11]) if (y !== 6) bits += dark(modules, x, y) ^ Number(masks[mask]?.(x, y) === 0);
+    const content = `0100${text.length.toString(2).padStart(8, '0')}${[...text]
+      .map((c) => c.charCodeAt(0).toString(2).padStart(8, '0'))
+      .join('')}0000`;
+    const padding = '1110110000010001'.repeat(8);
+    expect(bits, text).toBe((content + padding).slice(0, 128));
+  }
+  expect([...seen].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+});
 
 test('draws the modules as one path, inside a margin of 4 modules', () => {
   const modules = qrOf('https://data.example/a');
@@ -155,5 +192,6 @@ test('refuses colours that a phone would not read', () => {
   const modules = qrOf('a');
   expect(() => drawQr(modules, 25, '#8a8a8a', '#ffffff')).toThrow('contrast');
   expect(() => drawQr(modules, 25, '#ffffff', '#000000')).toThrow('contrast');
+  expect(() => drawQr(modules, 25, '#777777', '#ffffff')).toThrow('contrast');
   expect(() => drawQr(modules, 25, '#767676', '#ffffff')).not.toThrow();
 });

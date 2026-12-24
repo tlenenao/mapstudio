@@ -49,3 +49,16 @@ test.each(['lines', 'dots'] as const)('a pattern of %s is one path inside the bo
     }
   }
 });
+test('each pattern, exactly', () => {
+  const pattern = (kind: 'lines' | 'dots') =>
+    paintNodes({ kind: 'pattern', pattern: kind, color: '#b4470f' }, { width: 7, height: 5 });
+  const common = { fill: 'none', stroke: '#b4470f' };
+  expect(pattern('lines')).toEqual([
+    { tag: 'path', attributes: { ...common, d: 'M0 1.5h7M0 3.5h7', 'stroke-width': 0.4 }, children: [] },
+  ]);
+  // Without round caps, a dash that has no length draws nothing.
+  const dots = { 'stroke-width': 1, 'stroke-linecap': 'round', 'stroke-dasharray': '0 3' };
+  expect(pattern('dots')).toEqual([
+    { tag: 'path', attributes: { ...common, ...dots, d: 'M2 2.5h4.5' }, children: [] },
+  ]);
+});
