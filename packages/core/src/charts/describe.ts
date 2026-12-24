@@ -1,0 +1,112 @@
+import type { ChartKind, DataResult } from '../schema/index.ts';
+import { clean } from './draw.ts';
+import { changeOf, formatAmount, formatNumber, formatRange } from './numbers.ts';
+import { chartMessage, marksOf, NONE, noData, OTHERS, PROTECTED } from './points.ts';
+
+const KINDS: Record<ChartKind, string> = {
+  bar: 'Graphique en barres',
+  'grouped-bar': 'Graphique en barres groupées',
+  'stacked-bar-100': 'Barre empilée à 100\u202f%',
+  line: 'Courbe',
+  area: 'Graphique en aires',
+  donut: 'Graphique en anneau',
+  histogram: 'Histogramme',
+};
+const UNITS = { year: 'année', quarter: 'trimestre', month: 'mois' };
+const COMPARED = {
+  none: '',
+  'previous-period': 'par rapport à la période précédente',
+  'previous-year': 'par rapport à la même période de l’année précédente',
+};
+export const comparedTo = ({ compare }: DataResult): string => COMPARED[compare];
+// "Zone" becomes "zone", but an acronym stays as it is.
+const lower = (text: string) =>
+  /^\p{Lu}\p{Lu}/u.test(text) ? text : text.replace(/^./u, (c) => c.toLowerCase());
+const count = (n: number, one: string, many: string) => `${n} ${n < 2 ? one : many}`;
+const join = (parts: (string | false)[], separator: string) => parts.filter(Boolean).join(separator);
+// Short enough for the 2,000 characters of a text alternative, whatever the names.
+const write = (value: number, { decimals, unit }: DataResult) =>
+  formatNumber(value, { decimals, unit: clean(unit, 60) });
+// Null: the indicator has no date.
+const periodOf = (period: DataResult['period'] | null) => period !== null && formatRange(period);
+
+export type Trend = { word: 'hausse' | 'baisse' | 'stable'; amount: string };
+export function trendOf({ total, previousTotal, additivity, unit }: DataResult): Trend | null {
+  if (total === null || previousTotal == null) return null;
+  const change = changeOf(total, previousTotal, additivity, unit);
+  if (!change) return null;
+  const word = change.amount > 0 ? 'hausse' : change.amount < 0 ? 'baisse' : 'stable';
+  return { word, amount: formatAmount({ ...change, amount: Math.abs(change.amount) }) };
+}
+
+export function describeKpi(label: string, result: DataResult): string {
+  const name = clean(label, 200) || clean(result.name, 200);
+  const period = periodOf(result.period);
+  if (result.total === null) {
+    return `${join([name, period], ', ')}. ${result.totalMasked ? PROTECTED : noData(result.period)}.`;
+  }
+  const trend = trendOf(result);
+  const change =
+    trend &&
+    (trend.word === 'stable'
+      ? 'Stable'
+      : `${trend.word === 'hausse' ? 'Hausse' : 'Baisse'} de ${trend.amount}`);
+  return join(
+    [
+      `${name} : ${join([write(result.total, result), period], ', ')}.`,
+      !!change && `${join([change, comparedTo(result)], ' ')}.`,
+    ],
+    ' ',
+  );
+}
+
+export function describeChart(kind: ChartKind, result: DataResult): string {
+  const { grouping, additivity } = result;
+  const name = clean(result.name);
+  const by =
+    grouping.kind === 'time'
+      ? ` par ${UNITS[grouping.unit]}`
+      : grouping.kind === 'dimension' && clean(grouping.name)
+        ? ` par ${lower(clean(grouping.name))}`
+        : '';
+  const about = [name + by, periodOf(result.period), kind === 'grouped-bar' && comparedTo(result)];
+  // The same sentence as in the drawing.
+  const instead = chartMessage(kind, result);
+  if (instead) return `${KINDS[kind]}. ${join(about, ', ')}. ${instead}.`;
+
+  const marks = marksOf(result);
+  const own = marks.filter(({ key }) => key !== NONE && key !== OTHERS);
+  const shown = own.flatMap(({ label, value }) =>
+    value === null ? [] : [{ label: clean(label, 100), value }],
+  );
+  const none = marks.find(({ key }) => key === NONE)?.value ?? null;
+  const others = marks.find(({ key }) => key === OTHERS);
+  const masked = marks.filter((mark) => mark.masked).length;
+  const missing = marks.filter((mark) => mark.value === null && !mark.masked).length;
+  const place = ({ label, value }: (typeof shown)[number]) => {
+    const text = write(value, result);
+    const equal = shown.filter((other) => write(other.value, result) === text).length > 1;
+    return `${label}, ${text}${equal ? ' (à égalité)' : ''}`;
+  };
+  const highest = shown.reduce((a, b) => (b.value > a.value ? b : a), shown[0] as (typeof shown)[number]);
+  const lowest = shown.reduce((a, b) => (b.value < a.value ? b : a), shown[0] as (typeof shown)[number]);
+  // "Maximum" alone would claim something about a masked value, or about the groups inside "Autres".
+  const among = masked > 0 || others ? ' affiché' : '';
+  // One masked value would be the total minus the others.
+  const total = masked === 1 ? null : result.total;
+  return join(
+    [
+      `${KINDS[kind]}.`,
+      `${join([...about, shown.length > 0 && count(shown.length, 'valeur', 'valeurs')], ', ')}.`,
+      shown.length > 0 && `Maximum${among} : ${place(highest)}.`,
+      // The smallest groups are inside "Autres".
+      shown.length > 0 && !others && `Minimum${among} : ${place(lowest)}.`,
+      none !== null && `Non renseigné : ${write(none, result)}.`,
+      others?.value != null && `Autres : ${write(others.value, result)}.`,
+      masked > 0 && `${count(masked, 'valeur protégée', 'valeurs protégées')}.`,
+      missing > 0 && `${count(missing, 'valeur non disponible', 'valeurs non disponibles')}.`,
+      total !== null && `${additivity === 'sum' ? 'Total' : 'Ensemble'} : ${write(total, result)}.`,
+    ],
+    ' ',
+  );
+}
