@@ -104,11 +104,17 @@ test('fifteen indicators: a bounded number of requests', () => {
     ...(CATALOGUE.indicators[i % 7] as Indicator),
     id: `i${i}`,
   }));
-  const many = ['overview', 'change', 'comparison', 'portrait'] as const;
-  const templates = many.map((angle) =>
+  // Each with a question of its own, and as many blocks as it is given.
+  const questions = {
+    overview: 'what-share',
+    change: 'over-time',
+    comparison: 'against',
+    portrait: 'who-leads',
+  } as const;
+  const templates = (['overview', 'change', 'comparison', 'portrait'] as const).map((angle) =>
     templateOf(angle, [
       ...[want('hero', 'figure'), want('side', 'figure', { count: 20 })],
-      ...(['who-leads', 'over-time', 'against'] as const).map((question) =>
+      ...(['how-spread', questions[angle]] as const).map((question) =>
         want('main', 'chart', { question, count: 9 }),
       ),
     ]),
@@ -120,7 +126,7 @@ test('fifteen indicators: a bounded number of requests', () => {
       expect(requestsIn(definition).length).toBeLessThanOrEqual(8);
       expect(indicatorsIn(definition).size).toBeLessThanOrEqual(6);
       // The required ones go before the many optional ones.
-      expect(blocksOf(definition).filter(({ type }) => type === 'chart').length).toBeGreaterThanOrEqual(3);
+      expect(blocksOf(definition).filter(({ type }) => type === 'chart').length).toBeGreaterThanOrEqual(2);
     }
     expect(
       asksFor({ ...CHOICE, entity }, { ...CATALOGUE, indicators, templates }).length,

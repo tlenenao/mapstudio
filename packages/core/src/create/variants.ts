@@ -1,0 +1,322 @@
+import type { ChartInput, Question } from '../charts/index.ts';
+import { marksOf, valuesOf } from '../charts/points.ts';
+import { adviseCharts, availableCharts, shapeOf } from '../charts/registry.ts';
+import type { Angle } from '../facts/index.ts';
+import type { Template, Want } from '../layout/index.ts';
+import {
+  type Block,
+  type ChartKind,
+  type DataBinding,
+  type DataRequest,
+  type Definition,
+  type Entity,
+  type FormatId,
+  type Indicator,
+  neutralOptions,
+  newDefinition,
+  type Period,
+  pageOf,
+  type RichText,
+  type SlotId,
+  type Subject,
+  type TextRole,
+  type Zoning,
+} from '../schema/index.ts';
+import { anglesOf } from './angles.ts';
+import { askFor, isAmongPeers, unitOf, usableOf } from './requests.ts';
+
+export type Choice = { subject: string; entity: Entity | null; period: Period; format: FormatId };
+export type Catalogue = {
+  subjects: readonly Subject[];
+  // Without the retired ones, as the settings give them.
+  indicators: readonly Indicator[];
+  zonings: readonly Zoning[];
+  templates: readonly Template[];
+};
+// What the template wants of a block of data.
+type Role = { question: Question; optional: boolean };
+export type Variant = {
+  angle: Angle;
+  template: string;
+  definition: Definition;
+  // By identifier of block, for `settle`.
+  wants: Readonly<Record<string, Role>>;
+};
+
+const MAX_VARIANTS = 3;
+const MAX_INDICATORS = 6;
+const MAX_REQUESTS = 8;
+// Of the second and the third variant, that the ones before do not ask for: 16 in all.
+const MAX_MORE = 4;
+
+// Its identifier and its rank come last, once the blocks of the slot are known.
+type Made = { slot: SlotId; block: Block; role: Role | null };
+type Draft = { angle: Angle; template: Template; made: Made[]; asked: ReadonlySet<string> };
+
+const base = {
+  id: '',
+  mode: 'auto',
+  alt: null,
+  placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+} as const;
+const textBlock = (role: TextRole, text: RichText = []): Block => ({ ...base, type: 'text', role, text });
+const figure = (data: DataBinding) =>
+  ({ type: 'kpi', kind: 'figure', target: null, data, label: null }) as const;
+/** Before the data are there. The forms that are not loaded are not offered; bars always are. */
+const firstForm = (question: Question): ChartKind =>
+  availableCharts().find((kind) => shapeOf(kind)?.question === question) ?? 'bar';
+
+function dataBlock(
+  type: 'figure' | 'chart' | 'table',
+  question: Question,
+  request: DataRequest,
+  highlight: string | null,
+): Block {
+  const data = { from: 'catalogue', request } as const;
+  if (type === 'figure') return { ...base, ...figure(data) };
+  if (type === 'table') {
+    const decor = { bars: true, arrows: false, heat: false, sparkline: false };
+    return { ...base, type, title: null, data, decor };
+  }
+  const options = { ...neutralOptions(), highlight };
+  return { ...base, type, kind: firstForm(question), data, options, title: null };
+}
+
+/** Without data. Null: there is nothing to show. */
+function plainBlock({ block, optional }: Want, hero: Indicator, subject: Subject): Block | null {
+  switch (block) {
+    case 'title':
+    case 'subtitle':
+    case 'takeaways':
+    case 'sources':
+      return textBlock(block);
+    case 'note': {
+      const text = `${hero.name}\u00a0: ${hero.definition}`;
+      return textBlock(block, [{ kind: 'body', align: 'left', runs: [{ text }] }]);
+    }
+    case 'pictogram': {
+      const { icon, name } = hero.icon === null ? subject : hero;
+      return icon === null ? null : { ...base, type: 'pictogram', icon, tint: 'primary', alt: name };
+    }
+    // Its author chooses it.
+    case 'image': {
+      const crop = { x: 0, y: 0, width: 1, height: 1 };
+      return optional ? null : { ...base, type: 'image', asset: null, crop, tone: 'original' };
+    }
+    default:
+      return null;
+  }
+}
+
+/** Fills the wants of a template. `elsewhere`: what the variants before ask for. */
+function fill(
+  template: Template,
+  indicators: readonly Indicator[],
+  subject: Subject,
+  choice: Omit<Choice, 'format'>,
+  elsewhere: ReadonlySet<string>,
+): { draft: Draft; complete: boolean } {
+  const { entity } = choice;
+  const asked = new Set<string>();
+  const used = new Set<string>();
+  let fresh = elsewhere.size === 0 ? MAX_REQUESTS : MAX_MORE;
+  const slots = template.wants.map((want) => ({ want, made: [] as Made[] }));
+
+  function takeData(
+    type: 'figure' | 'chart' | 'table',
+    question: Question,
+    { slot }: Want,
+    optional: boolean,
+  ) {
+    // One figure stands out, not two.
+    const isHero = ({ made }: (typeof slots)[number]) =>
+      made.some((one) => one.slot === 'hero' && one.block.type === 'kpi');
+    if (type === 'figure' && slot === 'hero' && slots.some(isHero)) return null;
+    for (const indicator of indicators) {
+      const request = askFor(question, indicator, choice);
+      if (!request) continue;
+      const key = JSON.stringify(request);
+      const isNew = !elsewhere.has(key);
+      if (asked.has(key) || asked.size >= MAX_REQUESTS || (isNew && fresh === 0)) continue;
+      if (!used.has(indicator.id) && used.size >= MAX_INDICATORS) continue;
+      if (isNew) fresh--;
+      asked.add(key);
+      used.add(indicator.id);
+      const highlight = isAmongPeers(request, indicator, entity) ? (entity?.code ?? null) : null;
+      const block = dataBlock(type, question, request, highlight);
+      return { slot, block, role: { question, optional } };
+    }
+    return null;
+  }
+  function take(want: Want, optional: boolean): Made | null {
+    const { slot, block, question } = want;
+    const data = (type: 'figure' | 'chart' | 'table', first: Question) =>
+      takeData(type, first, want, optional) ??
+      // A map without zones is sorted bars.
+      (first === 'where' ? takeData(type, 'who-leads', want, optional) : null) ??
+      (optional ? null : takeData('figure', 'how-much', want, optional));
+    switch (block) {
+      case 'figure':
+        return takeData('figure', 'how-much', want, optional);
+      case 'map':
+        return data('chart', 'where');
+      case 'chart':
+      case 'table':
+        return data(block, question ?? 'who-leads');
+      default: {
+        const plain = plainBlock(want, indicators[0] as Indicator, subject);
+        return plain && { slot, block: plain, role: null };
+      }
+    }
+  }
+
+  // The hero takes the first indicator, then each required want has its block before any optional one.
+  const isHero = ({ want }: (typeof slots)[number]) => want.slot === 'hero' && want.block === 'figure';
+  const required = slots.filter(({ want }) => !want.optional);
+  for (const { want, made } of [...slots.filter(isHero), ...required.filter((one) => !isHero(one))])
+    made.push(...[take(want, want.optional) ?? []].flat());
+  for (const { want, made } of slots) {
+    const isData = ['figure', 'chart', 'map', 'table'].includes(want.block);
+    while (made.length < (isData ? want.count : 1)) {
+      const more = take(want, true);
+      if (!more) break;
+      made.push(more);
+    }
+  }
+  return {
+    draft: { angle: template.angle, template, made: slots.flatMap(({ made }) => made), asked },
+    complete: required.every(({ made }) => made.length > 0),
+  };
+}
+
+// What the data blocks show, whatever the number of groups and the comparison.
+const gistOf = ({ made }: Draft) =>
+  JSON.stringify(
+    made
+      .flatMap(({ block }) => {
+        if (!('data' in block) || block.data.from !== 'catalogue') return [];
+        const { indicator, groupBy, splitBy, reference } = block.data.request;
+        const by = [groupBy, splitBy].map((one) => (one?.kind === 'dimension' ? one.dimension : one?.kind));
+        return JSON.stringify([indicator, by, reference]);
+      })
+      .sort(),
+  );
+
+/** The format has no part in it: the data can be asked for before it is chosen. */
+function draftsOf(
+  choice: Omit<Choice, 'format'>,
+  catalogue: Catalogue,
+): { subject: Subject; draft: Draft }[] {
+  const subject = catalogue.subjects.find(({ id }) => id === choice.subject);
+  const indicators = usableOf(choice, catalogue);
+  if (!subject || indicators.length === 0) return [];
+  const drafts: Draft[] = [];
+  const asked = new Set<string>();
+  // Only if no template can be filled.
+  let partial: Draft | null = null;
+  for (const angle of anglesOf(indicators, catalogue.zonings, choice.entity)) {
+    // The last one: the versions before are only kept for the pages that use them.
+    const template = catalogue.templates.findLast((one) => one.angle === angle);
+    if (!template) continue;
+    const { draft, complete } = fill(template, indicators, subject, choice, asked);
+    if (!complete) {
+      partial ??= draft;
+      continue;
+    }
+    if (drafts.some((one) => gistOf(one) === gistOf(draft))) continue;
+    drafts.push(draft);
+    for (const key of draft.asked) asked.add(key);
+    if (drafts.length === MAX_VARIANTS) break;
+  }
+  return (drafts.length > 0 || !partial ? drafts : [partial]).map((draft) => ({ subject, draft }));
+}
+
+function variantOf({ angle, template, made }: Draft, subject: Subject, choice: Choice): Variant {
+  const slots = template.slots(choice.format);
+  const exists = (slot: SlotId) => slots[slot].cols > 0 && slots[slot].rows > 0;
+  const kept = made.filter(({ slot }) => exists(slot));
+  // A page always says where its data come from.
+  if (!kept.some(({ block }) => block.type === 'text' && block.role === 'sources')) {
+    const slot = (['footer', 'side'] as const).find(exists) ?? 'main';
+    kept.push({ slot, block: textBlock('sources'), role: null });
+  }
+  const ranks = new Map<SlotId, number>();
+  const wants: Record<string, Role> = {};
+  const blocks = kept.map(({ slot, block, role }): Block => {
+    const order = ranks.get(slot) ?? 0;
+    ranks.set(slot, order + 1);
+    const id = `${slot}-${order + 1}`;
+    if (role) wants[id] = role;
+    return { ...block, id, placement: { mode: 'grid', slot, order, span: null } };
+  });
+  const definition = newDefinition('page-1', choice.format);
+  const { entity, period } = choice;
+  definition.title.text = subject.name;
+  Object.assign(definition.parameters, {
+    subject: subject.id,
+    entity: entity && { ...entity },
+    period: { ...period },
+  });
+  definition.template.ref = template.ref;
+  pageOf(definition).blocks = blocks;
+  return { angle, template: template.ref, definition, wants };
+}
+
+/** Up to three pages that tell different things, the best first. None: the subject has nothing to show here. */
+export const variantsOf = (choice: Choice, catalogue: Catalogue): Variant[] =>
+  draftsOf(choice, catalogue).map(({ subject, draft }) => variantOf(draft, subject, choice));
+
+/** What the variants ask for in any format, without doubles: the key figures first. */
+export function asksFor(choice: Omit<Choice, 'format'>, catalogue: Catalogue): DataRequest[] {
+  const blocks = draftsOf(choice, catalogue).flatMap(({ draft }) => draft.made.map(({ block }) => block));
+  const requestsOf = (figures: boolean) =>
+    blocks.flatMap((block): [string, DataRequest][] =>
+      'data' in block && block.data.from === 'catalogue' && (block.type === 'kpi') === figures
+        ? [[JSON.stringify(block.data.request), block.data.request]]
+        : [],
+    );
+  return [...new Map([...requestsOf(true), ...requestsOf(false)]).values()];
+}
+
+/** The best form for these data. Null: none, not even bars or a curve. */
+function formOf(question: Question, input: ChartInput): ChartKind | null {
+  const { grouping } = input.result;
+  if (grouping.kind === 'none') return adviseCharts(question, input)[0] ?? null;
+  // A single group says no more than a figure.
+  if (marksOf(input.result).length < 2) return null;
+  const plain = grouping.kind === 'time' ? 'over-time' : 'who-leads';
+  return adviseCharts(question, input)[0] ?? adviseCharts(plain, input)[0] ?? null;
+}
+// The data show the total, but it is that of the only masked group.
+const givesAway = ({ result }: ChartInput) => result.points.filter(({ masked }) => masked).length === 1;
+
+/**
+ * The page once every answer is there, by identifier of block; one that is missing has failed. Await
+ * `prepareCharts` before, with every form: only the loaded ones are chosen. The requests stay the same.
+ */
+export function settle({ definition, wants }: Variant, results: ReadonlyMap<string, ChartInput>): Definition {
+  const settled = (block: Block): Block | null => {
+    const role = Object.hasOwn(wants, block.id) ? wants[block.id] : undefined;
+    if (!role || !('data' in block) || block.data.from !== 'catalogue') return block;
+    // A required block stays: it says itself what is wrong.
+    const asIs = role.optional ? null : block;
+    const input = results.get(block.id);
+    if (!input) return asIs;
+    if (block.type === 'kpi') return input.result.total === null ? asIs : block;
+    if (block.type === 'table' && valuesOf(marksOf(input.result)).length > 0) return block;
+    const kind = block.type === 'chart' ? formOf(role.question, input) : null;
+    if (block.type === 'chart' && kind) return { ...block, kind };
+    if (role.optional || givesAway(input)) return asIs;
+    const { id, mode, alt, placement, data } = block;
+    return { id, mode, alt, placement, ...figure(data) };
+  };
+  const page = pageOf(definition);
+  const blocks = page.blocks.flatMap((block) => settled(block) ?? []);
+  return { ...definition, pages: [{ ...page, blocks }] };
+}
+
+/** `today` is not needed: the last whole period is found again each time the page is opened. */
+export function defaultsFor(subject: string, catalogue: Catalogue, _today: string): Omit<Choice, 'format'> {
+  const date = catalogue.indicators.find((indicator) => indicator.subject === subject)?.date;
+  return { subject, entity: null, period: { kind: 'last-complete', unit: date ? unitOf(date) : 'year' } };
+}
