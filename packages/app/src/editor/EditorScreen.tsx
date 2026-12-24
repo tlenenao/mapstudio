@@ -66,6 +66,7 @@ export function EditorScreen({
   saved,
   account,
   composerRef,
+  onComposed,
   measurer = createMeasurer,
 }: {
   store: EditorStore;
@@ -81,6 +82,8 @@ export function EditorScreen({
   account?: ReactNode;
   // For what works on the page shown: `settled` gives the last document, to save its lines and to export it.
   composerRef?: RefObject<Composer | null>;
+  // Each page shown, once it is. The same one for the life of the screen.
+  onComposed?: (composition: Composition) => void;
   // The same one for the life of the screen.
   measurer?: typeof createMeasurer;
 }): ReactNode {
@@ -96,11 +99,12 @@ export function EditorScreen({
     let mounted = true;
     const publish = (next: Composition) => {
       // At once: `settled` promises that the page shows the last change.
-      if (mounted)
-        flushSync(() => {
-          setComposition(next);
-          setFailed(false);
-        });
+      if (!mounted) return;
+      flushSync(() => {
+        setComposition(next);
+        setFailed(false);
+      });
+      onComposed?.(next);
     };
     measurer(host.current as HTMLDivElement, opened).then(
       (measurer) => mounted && setComposer(createComposer(measurer, publish)),
@@ -109,7 +113,7 @@ export function EditorScreen({
     return () => {
       mounted = false;
     };
-  }, [measurer, opened]);
+  }, [measurer, opened, onComposed]);
 
   const { timeZone } = settings;
   useEffect(() => {

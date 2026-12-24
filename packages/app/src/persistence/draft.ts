@@ -27,6 +27,7 @@ export type DraftStore = {
   /**
    * For signing out, once each `Sync` is closed: of the drafts of that person where nothing waits, only the
    * mark of their tab stays. An open tab writes its own again at its next change. `except`: an infographic.
+   * A full storage loses the marks too: a tab that had lost a draft may then take it back. Accepted.
    */
   strip(username: string, except?: string): Promise<void>;
 };

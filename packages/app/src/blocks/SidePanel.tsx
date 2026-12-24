@@ -13,6 +13,9 @@ import type { Edit } from './DataFields.tsx';
 import { addSources, type DataBlock, dataBlock, hasAutoSources, insertData } from './data-blocks.ts';
 import { InsertMenu } from './InsertMenu.tsx';
 
+/** Failed data, that another try may bring: a deleted indicator would fail the same way. */
+export const mayWork = ({ kind, detail }: BlockProblem) =>
+  kind === 'error' && detail !== texts.data.unknownIndicator;
 /** A figure on the page without its source. One that is not there yet has nothing to cite. */
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 
@@ -65,6 +68,20 @@ export function SidePanel({
     heading.current?.focus();
   });
 
+  // Read only, the settings go away: the focus that was in them, or in a list that they opened, stays beside.
+  const hadFocus = useRef(false);
+  useEffect(
+    () =>
+      store.subscribe((state, before) => {
+        if (state.readOnly && !before.readOnly) hadFocus.current = document.activeElement !== document.body;
+      }),
+    [store],
+  );
+  useEffect(() => {
+    if (readOnly && hadFocus.current && document.activeElement === document.body) side.current?.focus();
+    hadFocus.current = false;
+  }, [readOnly]);
+
   const { actions, announce: says } = texts.editor;
   const { change, select } = store.getState();
   const insert = (type: DataBlock['type']) => {
@@ -86,9 +103,6 @@ export function SidePanel({
       },
       field && `block-${selected}-${field}`,
     );
-  // A deleted indicator would fail the same way.
-  const mayWork = ({ kind, detail }: BlockProblem) =>
-    kind === 'error' && detail !== texts.data.unknownIndicator;
   // The button goes away once it has worked: the focus must not go with it.
   const solve = (action: () => void) => () => {
     side.current?.focus();
