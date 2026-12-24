@@ -43,7 +43,7 @@ test('the infographics of the first phase keep their theme', () => {
     series: ['#1f5a96', '#b4470f', '#1f7a45', '#7a4fa3', '#8a6a00', '#a83268', '#1b7a85', '#5f6872'],
     fonts: { title: 'Source Serif 4', body: 'Source Sans 3' },
     neutrals: DEFAULT_CHARTER.colors.neutrals,
-    palettes: { sequential: expect.any(Array), diverging: expect.any(Array) },
+    palettes: themed('institutional').palettes,
     // What the charts and the titles use today.
     strokes: { hairline: 0.15, line: 0.25, accent: 0.5 },
     radius: 0,

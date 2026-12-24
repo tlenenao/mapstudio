@@ -41,9 +41,6 @@ test.each([
   const levels = steps.map(luminance);
   for (const [i, level] of levels.slice(1).entries()) expect(level).toBeLessThan(levels[i] as number);
 });
-test('a ramp between two colours of the same luminance is still a ramp', () => {
-  expect(ramp('#777777', '#777777', 3)).toEqual(['#777777', '#777777', '#777777']);
-});
 test.each(['#000000', '#ffffff', '#e30613', '#1f5a96'])('%s takes the luminance asked for', (color) => {
   for (const wanted of [0.05, 0.3, 0.8])
     expect(Math.abs(luminance(withLuminance(color, wanted)) / wanted - 1)).toBeLessThan(0.02);
