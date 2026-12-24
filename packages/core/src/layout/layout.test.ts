@@ -230,6 +230,31 @@ test('automatic blocks narrow when the rows run out, not before', () => {
   // Four rows of two are the most: the ninth is named.
   expect(layoutPage(figures(9, 'side'), GRID_TEMPLATE, 'slide', 'auto', () => 0).unplaced).toEqual(['k-8']);
 });
+test('automatic blocks narrow to keep an explicit height below them', () => {
+  // Three rows of blocks would need 1 + 1 + 3 of the 4 rows; two need 1 + 3.
+  const side = page(kpi('a', 0, 'side'), kpi('b', 1, 'side'), kpi('c', 2, 'side', { cols: 4, rows: 3 }));
+  expect(cellsOf(side, 'slide')).toEqual([
+    [8, 3, 2, 1],
+    [10, 3, 2, 1],
+    [8, 4, 4, 3],
+  ]);
+});
+test('automatic blocks narrow to keep an explicit height beside them', () => {
+  // Five times half of 3, rounded up, and 2: exactly the 12 columns.
+  const five = ['a', 'b', 'c', 'd', 'e'].map((id, i) => kpi(id, i));
+  expect(cellsOf(page(...five, kpi('f', 5, 'hero', { cols: 2, rows: 3 })))).toEqual(
+    [0, 2, 4, 6, 8, 10].map((col) => [col, 2, 2, 3]),
+  );
+});
+test('automatic blocks do not narrow for nothing', () => {
+  // Side by side, the charts would still leave 9 rows for 10, and all three blocks are placed either way.
+  const full = page(kpi('a', 0, 'main', { cols: 8, rows: 10 }), chart('b', 1), chart('c', 2));
+  expect(cellsOf(full)).toEqual([
+    [0, 5, 8, 8],
+    [0, 13, 8, 1],
+    [0, 14, 8, 1],
+  ]);
+});
 test('pages without an explicit size that fit keep their layout', () => {
   // Weights 4, 2 and 2 for the 7 rows beyond one each: 3.5, 1.75 and 1.75.
   const text: Block = {

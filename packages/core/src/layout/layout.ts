@@ -82,13 +82,20 @@ function fillSlot(blocks: readonly GridBlock[], area: Cells): Map<string, Cells>
       narrow: fixed ? span.cols : Math.ceil(span.cols / 2),
     };
   });
-  let shelves = shelvesOf(items, area.cols, false);
-  // Narrower blocks rather than missing ones, but only then.
-  if (shelves.length > area.rows) shelves = shelvesOf(items, area.cols, true).slice(0, area.rows);
   const tallest = (shelf: readonly Item[], fixed: boolean) =>
     Math.max(0, ...shelf.filter((item) => item.fixed === fixed).map((item) => item.rows));
+  const floorOf = (shelf: readonly Item[]) => Math.max(1, tallest(shelf, true));
+  const fits = (rows: Item[][]) => rows.reduce((sum, shelf) => sum + floorOf(shelf), 0) <= area.rows;
+  const placed = (rows: Item[][]) => rows.slice(0, area.rows).flat().length;
+  let shelves = shelvesOf(items, area.cols, false);
+  // Narrower blocks rather than missing ones or a reduced explicit height, but only if it helps.
+  if (!fits(shelves)) {
+    const tight = shelvesOf(items, area.cols, true);
+    if (fits(tight) || placed(tight) > placed(shelves)) shelves = tight;
+  }
+  shelves = shelves.slice(0, area.rows);
   const heights = share(
-    shelves.map((shelf) => ({ floor: Math.max(1, tallest(shelf, true)), grow: tallest(shelf, false) })),
+    shelves.map((shelf) => ({ floor: floorOf(shelf), grow: tallest(shelf, false) })),
     area.rows,
   );
   const cells = new Map<string, Cells>();
