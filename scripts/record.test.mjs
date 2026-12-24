@@ -7,12 +7,16 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 
 const script = resolve(import.meta.dirname, 'record.mjs');
+const offline = resolve(import.meta.dirname, 'offline.mjs');
 
 async function run(args, env = {}) {
   const { RECORD_PORTAL_URL: _, RECORD_HOSTS: _hosts, RECORD_ALLOWED_HOSTS: _allowed, ...base } = process.env;
-  const child = spawn(process.execPath, [script, ...args], { env: { ...base, ...env } });
+  const child = spawn(process.execPath, [script, ...args], {
+    env: { ...base, NODE_OPTIONS: `--import=${pathToFileURL(offline)}`, ...env },
+  });
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => (output += data));
   const [status] = await once(child, 'close');
@@ -79,6 +83,52 @@ test('refuses a declared host without a replacement, without quoting it', async 
   assert.equal(status, 1);
   assert.match(output, /RECORD_HOSTS/);
   assert.doesNotMatch(output, /real\.test/);
+});
+test('ignores the spaces around a declaration, and refuses what would declare nothing', async (t) => {
+  const host = await serve(t, (_, response) => response.end('https://maps.real.test/x'));
+  const [list, out] = files([{ name: 'self', path: '/self' }]);
+  const record = (hosts) => run([list, out], { RECORD_PORTAL_URL: `http://${host}`, RECORD_HOSTS: hosts });
+  const accepted = await record(' maps.real.test=server.example , tiles.real.test:6443=tiles.example ');
+  assert.equal(accepted.status, 0, accepted.output);
+  for (const refused of [
+    'https://maps.real.test=server.example',
+    'maps.real.test/x=server.example',
+    'maps.real.test =server.example',
+    'Maps.real.test=server.example',
+    'maps.real.test:443=server.example',
+    'maps real.test=server.example',
+    'maps.real.test=https://server.example',
+    'maps.real.test=server.example,maps.real.test=tiles.example',
+    `${host}=server.example,maps.real.test=server.example`,
+  ]) {
+    const { status, output } = await record(refused);
+    assert.equal(status, 1, refused);
+    assert.match(output, /RECORD_HOSTS/);
+    assert.doesNotMatch(output, /real|127\.0/);
+  }
+});
+test('refuses a malformed request file without quoting it', async () => {
+  const [list, out] = files([]);
+  writeFileSync(list, '[{"name":"hidden",');
+  const { status, output } = await run([list, out], { RECORD_PORTAL_URL: 'https://gis.example.org' });
+  assert.equal(status, 1);
+  assert.match(output, /must be a JSON list/);
+  assert.doesNotMatch(output, /hidden/);
+});
+test('refuses an address that is not http or https', async () => {
+  const [list, out] = files([]);
+  for (const address of ['file:///hidden', 'hidden']) {
+    const { status, output } = await run([list, out], { RECORD_PORTAL_URL: address });
+    assert.equal(status, 1);
+    assert.match(output, /address must be http: or https:/);
+    assert.doesNotMatch(output, /hidden/);
+  }
+});
+test('the script cannot reach the network during the tests', async () => {
+  const [list, out] = files([{ name: 'a', path: '/a' }]);
+  const { status, output } = await run([list, out], { RECORD_PORTAL_URL: 'https://portal.invalid' });
+  assert.equal(status, 1);
+  assert.match(output, /tests must stay offline/);
 });
 test('a failure names the request, not the host', async (t) => {
   const host = await serve(t, (request) => request.socket.destroy());

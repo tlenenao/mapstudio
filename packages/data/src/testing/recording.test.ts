@@ -2,7 +2,15 @@ import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { MissingRecordingError, recordFetch, replayFetch, requestKey } from './recording.ts';
+import {
+  buildRequest,
+  MissingRecordingError,
+  parseRequests,
+  recordAll,
+  recordFetch,
+  replayFetch,
+  requestKey,
+} from './recording.ts';
 
 const dir = () => mkdtemp(join(tmpdir(), 'rec-'));
 const hosts = { 'gis.real.test': 'portal.example' };
@@ -283,4 +291,104 @@ test('a missing recording has its own error, unlike an unreadable directory', as
   await writeFile(join(d, 'file'), '');
   const unreadable = replayFetch(join(d, 'file'))('https://portal.example/q');
   await expect(unreadable).rejects.not.toBeInstanceOf(MissingRecordingError);
+});
+
+test('refuses a short code before sending it: masking it would damage the response', async () => {
+  for (const init of [undefined, form({ code: '1234567' })]) {
+    let sent = false;
+    const upstream = async () => {
+      sent = true;
+      return Response.json({ count: 12, total: 3125 });
+    };
+    const url = `https://gis.real.test/q${init ? '' : '?code=12'}`;
+    await expect(recordFetch(await dir(), hosts, upstream)(url, init)).rejects.toThrow(/8 characters/);
+    expect(sent).toBe(false);
+  }
+});
+test.each([
+  '//machine.internal.test/x',
+  '{"url":"//machine.internal.test"}',
+  '{"url":"\\/\\/machine.internal.test\\/x"}',
+  '<img src=//machine/logo.png>',
+  'url(//machine:6443)',
+  '{"text":"see\\n//machine.internal.test/x"}',
+  '//10.1.2.3/x',
+  '//[fe80::1]/x',
+  '//user@machine/x',
+  'https://gis.real.test/login?next=%2F%2Fmachine.internal.test%2Fx',
+  'ws://machine/x',
+  '{"streamUrls":["wss:\\/\\/machine.internal.test:6143\\/x"]}',
+])('refuses the undeclared host of %s, without quoting it', async (reply) => {
+  const { error, text } = await recorded('/q', undefined, reply);
+  expect(error).toMatch(/undeclared host/);
+  expect(error).not.toMatch(/machine|10\.1/);
+  expect(text).toBe('');
+});
+test.each([
+  '// a comment',
+  '//var x = 1.5 // half',
+  '//1.5 is the limit',
+  '//$feature.name',
+  '1 // 2',
+  'a//b/c and x//y.zone/c',
+  'https://portal.example/rest//services.old/x',
+  'data:image/png;base64,iVBOR//abcd/efg+//hi.jk/',
+  '/*//////////*/',
+  '{"path":"C:\\\\new//x"}',
+  '//portal.example/x wss://portal.example:6143/x',
+])('keeps the legitimate text %s', async (reply) => {
+  const { error, d } = await recorded('/q', undefined, reply);
+  expect(error).toBeUndefined();
+  expect(await (await replayFetch(d)('https://portal.example/q')).text()).toBe(reply);
+});
+test('replaces a declared host in an address without scheme or of a web socket', async () => {
+  expect(await federated('//maps.real.test/x wss://maps.real.test/y')).toBe(
+    '//server.example/x wss://server.example/y',
+  );
+});
+
+test('refuses a query in the path of a GET, which the parameters would replace', () => {
+  const build = (method?: 'POST') =>
+    buildRequest(
+      { name: 'a', path: '/q?where=hidden', params: { f: 'json' }, ...(method && { method }) },
+      'https://a.test',
+    );
+  expect(build).toThrow(/^a query in the path of a GET.*params$/i);
+  expect(build('POST').url).toBe('https://a.test/q?where=hidden');
+});
+test.each(['ftp://hidden.test', 'file:///hidden', 'https://user:hidden@a.test', 'hidden'])(
+  'refuses the address %s without quoting it',
+  async (base) => {
+    const never = async () => new Response('');
+    for (const specs of [[], [{ name: 'a', path: '/a' }]]) {
+      const error = await recordAll(specs, base, await dir(), { upstream: never }).catch((e: Error) => e);
+      expect((error as Error).message).toMatch(/must be http: or https:/);
+      expect((error as Error).message).not.toMatch(/hidden/);
+    }
+  },
+);
+test('names the request whose full address is refused', async () => {
+  const call = recordAll([{ name: 'a', path: 'ftp://hidden.test/x' }], 'https://a.test', await dir());
+  await expect(call).rejects.toThrow(/^a: The address must be http/);
+});
+
+test.each([
+  'hidden',
+  '[{"name":"a","path":"/hidden"',
+  '{"name":"a","path":"/hidden"}',
+  '[null]',
+  '[{"name":"hidden"}]',
+  '[{"path":"/hidden"}]',
+  '[{"name":"a","path":"/hidden","method":"post"}]',
+  '[{"name":"a","path":"/hidden","params":"x=1"}]',
+  '[{"name":"a","path":"/hidden","params":{"x":{"y":1}}}]',
+])('refuses the malformed request list %s with a fixed message', (text) => {
+  expect(() => parseRequests(text)).toThrow(/^The requests must be a JSON list of [^']*$/);
+});
+test('reads a list of requests', () => {
+  const list = [
+    { name: 'a', path: '/a' },
+    { name: 'b', path: '/b', method: 'POST', params: { f: 'json' } },
+  ];
+  expect(parseRequests(JSON.stringify(list))).toEqual(list);
 });
