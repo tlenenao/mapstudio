@@ -18,7 +18,7 @@ export default class Report implements Reporter {
     }
   }
 
-  onEnd(): { status: FullResult['status'] } | undefined {
+  async onEnd(): Promise<Pick<FullResult, 'status'> | undefined> {
     const over: string[] = [];
     const rows = [...Map.groupBy(this.#timings, ({ name }) => name)].map(([name, passes]) => {
       const all = (key: keyof Timing['figures']) => passes.map(({ figures }) => figures[key] ?? 0);

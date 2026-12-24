@@ -218,7 +218,8 @@ for (const [name, type, label, value] of [
     // The figure came from the server, not from a cache.
     expect(portal.queries.length).toBeGreaterThan(0);
     await online(page);
-    await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(3);
+    // With its sources, which come with the first figure.
+    await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(4);
   });
 
 test('6 changes the period of the whole page', async ({ page, service }) => {
@@ -329,9 +330,13 @@ test('12 undoes then redoes 20 times', async ({ page, service }) => {
   const moved = '[data-block="chart-0"]';
   const place = () => block(page, 'chart-0').getAttribute('style');
   const first = await place();
-  // To the end of its slot, then half of the way back.
-  const steps = Array.from({ length: 20 }, (_, i) => (i < 13 ? 'ArrowRight' : 'ArrowLeft'));
-  await longestPress(page, steps, moved);
+  // Each step changes the place or the size, so that a press without effect is seen.
+  await longestPress(
+    page,
+    [...Array(19).keys()].map((i) => (i % 2 ? 'ArrowLeft' : 'ArrowRight')),
+    moved,
+  );
+  await longestPress(page, ['Control+ArrowUp'], moved);
   const last = await place();
   expect(last).not.toBe(first);
   await measure(page, '12 Undo then redo 20 times, longest press', 100, async () => {
@@ -380,6 +385,17 @@ test('14 reopens after a reload during an outage', async ({ page, service }) => 
   expect(service.find(ID).definition.pages[0]?.blocks).toHaveLength(12);
   service.fate = () => 'served';
   await online(page);
+  // The page that was reloaded could not give its lock back: the service holds it for a tab that is gone.
+  console.log(
+    await page.getByRole('main').locator('..').innerText(),
+    await page.locator('[data-block]').count(),
+  );
+  await page.waitForTimeout(1000);
+  console.log(
+    await page.getByRole('main').locator('..').innerText(),
+    await page.locator('[data-block]').count(),
+  );
+  await button(page, 'Reprendre ici').click();
   await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(11);
   await isSaved(page);
   await expect(page.locator('[data-block]')).toHaveCount(11);
