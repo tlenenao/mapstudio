@@ -6,7 +6,8 @@ const MAX_ENTRIES = 200;
 const BOMB_RATIO = 200;
 // One read gives up to 1032 times as much at once, before anything can stop it.
 const STEP = 8192;
-const damaged = () => new ImportError('damaged');
+const damaged = () => new ImportError('damaged', 'archive');
+const badXml = () => new ImportError('damaged', 'xml');
 
 type Entry = { crc: number; packed: number; size: number; method: number; start: number };
 
@@ -21,7 +22,7 @@ function directoryOf(bytes: Uint8Array): Map<string, Entry> {
   while (end >= first && !(u32(end) === 0x06054b50 && end + 22 + u16(end + 20) === bytes.length)) end--;
   if (end < first) throw damaged();
   const count = u16(end + 10);
-  if (count > MAX_ENTRIES) throw new ImportError('too-large');
+  if (count > MAX_ENTRIES) throw new ImportError('too-large', 'entries');
   const entries = new Map<string, Entry>();
   const spans: [number, number][] = [];
   const directory = u32(end + 16);
@@ -67,7 +68,8 @@ export function openZip(bytes: Uint8Array<ArrayBuffer>): (name: string) => Promi
       read += chunk.length;
       total += chunk.length;
       if (read > size) throw damaged();
-      if (total > MAX_BYTES) throw size > packed * BOMB_RATIO ? damaged() : new ImportError('too-large');
+      if (total > MAX_BYTES)
+        throw size > packed * BOMB_RATIO ? damaged() : new ImportError('too-large', 'unpacked');
       texts.push(decoder.decode(chunk, { stream: true }));
     };
     try {
@@ -121,7 +123,7 @@ function tagEnd(text: string, start: number): number {
     if (close === -1) break;
     marks.lastIndex = close + 1;
   }
-  throw damaged();
+  throw badXml();
 }
 /** An element, as written; `inside`: where its content starts, or its length when it has none. */
 type Found = { start: number; xml: string; inside: number };
@@ -140,7 +142,7 @@ function* elementsOf(text: string, name: string): Generator<Found> {
     if (text[open - 2] === '/') end = open;
     else {
       const close = text.indexOf(`</${name}>`, open);
-      if (close === -1) throw damaged();
+      if (close === -1) throw badXml();
       end = close + name.length + 3;
     }
     yield { start, xml: text.slice(start, end), inside: open - start };
@@ -153,7 +155,7 @@ const firstOf = (text: string, name: string): Found | undefined =>
 function openContainer(text: string, container: string) {
   const root = /<(?![?!])/.exec(text)?.index ?? -1;
   // A comment may come first, but nothing in these files needs a document type.
-  if (root === -1 || /<!doctype/i.test(text.slice(0, root))) throw damaged();
+  if (root === -1 || /<!doctype/i.test(text.slice(0, root))) throw badXml();
   const name = /[\w.:-]{1,200}/y;
   name.lastIndex = root + 1;
   const rootName = name.exec(text)?.[0] ?? '';
@@ -161,7 +163,7 @@ function openContainer(text: string, container: string) {
   const found = firstOf(text.slice(root), prefix + container);
   if (!found || found.inside === found.xml.length) return null;
   // The searches would not tell what is inside a comment.
-  if (found.xml.includes('<!--')) throw damaged();
+  if (found.xml.includes('<!--')) throw badXml();
   const inRoot = found.start === 0;
   const tail = `</${prefix}${container}>`;
   return {
@@ -171,24 +173,27 @@ function openContainer(text: string, container: string) {
     tail: inRoot ? tail : `${tail}</${rootName}>`,
   };
 }
-function createSlices(head: string, tail: string) {
+function createSlices(head: string, tail: string, part: 'row' | 'cell') {
   const slices: string[] = [];
   let parts: string[] = [];
   let length = 0;
   let total = 0;
   const flush = () => {
-    if (parts.length) slices.push(head + parts.join('') + tail);
+    if (parts.length === 0) return;
+    slices.push(head + parts.join('') + tail);
+    total += head.length;
+    if (total > MAX_ANSWER) throw new ImportError('too-large', 'sheet');
     parts = [];
     length = 0;
   };
   return {
-    add(part: string) {
-      total += part.length;
-      if (part.length > MAX_SLICE || total > MAX_ANSWER || head.length > MAX_SLICE)
-        throw new ImportError('too-large');
-      if (length + part.length > MAX_SLICE || parts.length === SLICE_ROWS) flush();
-      parts.push(part);
-      length += part.length;
+    add(xml: string) {
+      if (xml.length > MAX_SLICE) throw new ImportError('too-large', part);
+      total += xml.length;
+      if (total > MAX_ANSWER) throw new ImportError('too-large', 'sheet');
+      if (length + xml.length > MAX_SLICE || parts.length === SLICE_ROWS) flush();
+      parts.push(xml);
+      length += xml.length;
     },
     end() {
       flush();
@@ -206,7 +211,7 @@ export function pickElements(
 ): string[] {
   const place = openContainer(text, container);
   if (!place) return [];
-  const slices = createSlices(place.head, place.tail);
+  const slices = createSlices(place.head, place.tail, 'cell');
   let rank = 0;
   let next = 0;
   for (const { xml } of elementsOf(place.body, place.prefix + item)) {
@@ -227,19 +232,22 @@ export function columnOf(reference: string): number | null {
   return [...letters].reduce((rank, letter) => rank * 26 + letter.charCodeAt(0) - 64, 0) - 1;
 }
 
-/** `rows`, `columns`: those that hold something in the whole sheet. */
-export type Rows = { slices: string[]; rows: number; columns: number };
+/** `rows`, `columns`: those that hold something in the whole sheet. `cols`: the descriptions of the columns. */
+export type Rows = { slices: string[]; rows: number; columns: number; cols: string[] };
 /** The rows to keep, without the cells beyond the last column to keep. */
 export function pickRows(text: string): Rows {
+  const cols = pickElements(text, 'cols', 'col');
   const place = openContainer(text, 'sheetData');
-  if (!place) return { slices: [], rows: 0, columns: 0 };
+  if (!place) return { slices: [], rows: 0, columns: 0, cols };
   const { prefix, body, head, tail } = place;
-  const slices = createSlices(head, tail);
+  const slices = createSlices(head, tail, 'row');
   // A value, a text, or a formula that no program has computed.
   const isFilled = (cell: Found) => {
     const content = cell.xml.slice(cell.inside);
     const value = firstOf(content, `${prefix}v`);
-    if (value) return value.inside < value.xml.length && value.xml[value.inside] !== '<';
+    if (value && value.inside < value.xml.length && value.xml[value.inside] !== '<') return true;
+    // A formula computed, whose text is empty.
+    if (value && /\st=["']str["']/.test(cell.xml.slice(0, cell.inside))) return false;
     return !!(firstOf(content, `${prefix}is`) ?? firstOf(content, `${prefix}f`));
   };
   let rows = 0;
@@ -260,5 +268,5 @@ export function pickRows(text: string): Rows {
     columns = Math.max(columns, width);
     if (rows++ < MAX_ROWS) slices.add(stop === -1 ? row.xml : `${row.xml.slice(0, stop)}</${prefix}row>`);
   }
-  return { slices: slices.end(), rows, columns };
+  return { slices: slices.end(), rows, columns, cols };
 }

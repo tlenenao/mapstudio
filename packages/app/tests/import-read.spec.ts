@@ -115,13 +115,13 @@ test('percentages, codes, durations, and what is lost', async ({ page }) => {
   const row = (...values: number[]) =>
     `<row>${values.map((value, style) => `<c s="${style}"><v>${value}</v></c>`).join('')}</row>`;
   const header = `<row>${'<c t="inlineStr"><is><t>a</t></is></c>'.repeat(5)}</row>`;
-  const a = header + row(0.07, 1.5, 1234, 45292.5, 1) + row(0.12, 0.25, 75001, 45293, 12345678901234567890);
+  const a = header + row(0.07, 1.5, 1234, 45292.5, 1) + row(0.12, 0.25, 75001, 45293, 2 ** 64);
   const [sheet] = await sheetsOf(page, { sheets: { a }, styles });
   expect(sheet).toMatchObject({
     rows: [
       ['a', 'a', 'a', 'a', 'a'],
       [7, 1.5, '01234', '2024-01-01', 1],
-      [12, 0.25, '75001', '2024-01-02', 12345678901234567000],
+      [12, 0.25, '75001', '2024-01-02', 2 ** 64],
     ],
     // Its last digits are not those of the file.
     ambiguous: [4],

@@ -21,7 +21,10 @@ function refuseCompound(bytes: Uint8Array): never {
   throw new ImportError(holds('Workbook') || holds('Book') ? 'old-excel' : 'not-a-table');
 }
 async function open(file: File): Promise<ReadResult | null> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const buffer = await file.arrayBuffer().catch(() => {
+    throw new ImportError('unreadable');
+  });
+  const bytes = new Uint8Array(buffer);
   if (COMPOUND.every((byte, i) => bytes[i] === byte)) refuseCompound(bytes);
   // "PK\x03\x04"
   if (![0x50, 0x4b, 3, 4].every((byte, i) => bytes[i] === byte))
@@ -41,6 +44,7 @@ globalThis.onmessage = async ({ data }: MessageEvent<Question>) => {
   try {
     postMessage({ value: await answer(data) });
   } catch (error) {
-    postMessage({ code: error instanceof ImportError ? error.code : 'damaged' });
+    const { code, detail } = error instanceof ImportError ? error : new ImportError('damaged');
+    postMessage({ code, detail });
   }
 };
