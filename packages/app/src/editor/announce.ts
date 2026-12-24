@@ -5,6 +5,9 @@ const { announce, types } = texts.editor;
 const MAX_NAME = 40;
 const millimetres = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 
+// Those that the application writes have no words of their own.
+const kindOf = (block: Block) =>
+  block.type === 'text' && block.role === 'sources' ? texts.blocks.sources : types[block.type];
 const wordsOf = (block: Block): string => {
   if (block.type === 'text') return block.text.flatMap(({ runs }) => runs.map(({ text }) => text)).join(' ');
   if (block.type === 'kpi') return block.label ?? '';
@@ -16,7 +19,7 @@ const wordsOf = (block: Block): string => {
 export function nameOf(block: Block): string {
   const words = wordsOf(block).replace(/\s+/g, ' ').trim();
   const letters = [...words];
-  if (letters.length <= MAX_NAME) return words || types[block.type];
+  if (letters.length <= MAX_NAME) return words || kindOf(block);
   return `${letters
     .slice(0, MAX_NAME)
     .join('')

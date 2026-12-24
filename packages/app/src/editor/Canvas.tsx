@@ -208,7 +208,12 @@ export function Canvas({
       if (!anywhere && store.getState().selection.length === 0) return;
       event.preventDefault();
       if (command.kind === 'zoom') zoomBy(command.to);
-      else run(command, onPage);
+      else {
+        // From the settings too: an undo may take away the block they belong to, or only the field in use.
+        const panel = target.closest<HTMLElement>('[data-panel]');
+        flushSync(() => run(command, onPage || !!panel));
+        if (document.activeElement === document.body) panel?.focus();
+      }
     };
     // React would make it passive.
     view?.addEventListener('wheel', wheel, { passive: false });
