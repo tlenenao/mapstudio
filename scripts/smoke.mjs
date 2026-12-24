@@ -205,7 +205,9 @@ await check('a frozen Chromium is reported, then replaced', async () => {
 await check('a killed Chromium is reported, then replaced', async () => {
   // Until none is left, even one that was being born when the others were listed. The answer comes from the death
   // itself, before the time limit of the health.
-  const all = 'for (let left; (left = chromium()).length > 0; ) send(left); setTimeout(done, 1500, 'late'); answer.then(done, failed);';
+  const all = `for (let left; (left = chromium()).length > 0; ) send(left);
+       setTimeout(done, 1500, 'late');
+       answer.then(done, failed);`;
   assert.equal(signalChromium('SIGKILL', all), '503');
   await waitForHealth(200, healthy, 20);
 });
