@@ -1,5 +1,5 @@
 // Checks the weight of the JavaScript that each screen loads, as sent: in Brotli. 1 KB = 1000 bytes.
-// Usage: node scripts/weights.mjs <dist> [--pending <module>]
+// Usage: node scripts/weights.mjs <dist> [--pending <module>]...
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -13,17 +13,17 @@ const budgets = [
     limit: 350,
     modules: [
       ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/blocks/BlockPanel.tsx'],
-      'src/blocks/TextEditor.tsx',
+      ...['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx'],
     ],
   },
 ];
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { pending: { type: 'string' } },
+  options: { pending: { type: 'string', multiple: true, default: [] } },
 });
 const dist = positionals[0];
-if (!dist) throw new Error('Usage: node scripts/weights.mjs <dist> [--pending <module>]');
+if (!dist) throw new Error('Usage: node scripts/weights.mjs <dist> [--pending <module>]...');
 const manifest = JSON.parse(readFileSync(join(dist, '.vite/manifest.json'), 'utf8'));
 
 // The build writes no Brotli file when it would be larger: the source is then what is sent.
@@ -56,7 +56,7 @@ for (const { screen, limit, modules } of budgets) {
   const files = new Map();
   for (const module of modules) {
     if (Object.hasOwn(manifest, module)) addFiles(module, files);
-    else if (module === values.pending) console.log(`${screen}: ${module} is pending, not counted`);
+    else if (values.pending.includes(module)) console.log(`${screen}: ${module} is pending, not counted`);
     else {
       console.error(`${screen}: ${module} is not in the manifest`);
       process.exitCode = 1;

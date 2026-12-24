@@ -33,11 +33,12 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/routes/Library.tsx': { imports: ['index.html', '_shared.js'] },
     'src/routes/Editor.tsx': {
       imports: ['index.html', '_shared.js'],
-      dynamicImports: ['src/blocks/TextEditor.tsx', 'src/Map.tsx'],
+      dynamicImports: ['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx', 'src/Map.tsx'],
     },
     'src/blocks/TextEditor.tsx': { imports: ['_react.js'] },
     'src/blocks/BlockPanel.tsx': { imports: ['_react.js'] },
     'src/data/open.ts': {},
+    'src/export/ExportDialog.tsx': { imports: ['_react.js'] },
     'src/Map.tsx': {},
     ...changes,
   };
@@ -65,16 +66,21 @@ function weigh(kilobytes, changes = {}, ...args) {
   }
 }
 
-test('counts a shared import once, and the text editor although it loads on demand', () => {
-  const { status, stdout } = weigh({ '_react.js': 60, '_shared.js': 40, 'src/blocks/TextEditor.tsx': 100 });
+test('counts a shared import once, and what loads on demand in the editor', () => {
+  const { status, stdout } = weigh({
+    '_react.js': 60,
+    '_shared.js': 40,
+    'src/blocks/TextEditor.tsx': 100,
+    'src/export/ExportDialog.tsx': 10,
+  });
   assert.equal(status, 0);
   assert.match(stdout, /^library: 102\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 204\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 214\.\d KB of 350$/m);
 });
 test('ignores a dynamic import that is not on the list', () => {
   const { status, stdout } = weigh({ 'src/Map.tsx': 900 });
   assert.equal(status, 0);
-  assert.match(stdout, /^editor: 7\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 8\.\d KB of 350$/m);
 });
 test('counts the script of a Worker, once, with the screens that start it', () => {
   const worker = { assets: ['assets/compute.worker-x.js', 'assets/font.woff2'] };
@@ -87,7 +93,7 @@ test('counts the script of a Worker, once, with the screens that start it', () =
   );
   assert.equal(status, 0);
   assert.match(stdout, /^library: 4\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 107\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 108\.\d KB of 350$/m);
 });
 test('counts a Worker started by a Worker, and what they import', () => {
   const { status, stdout } = weigh(
@@ -102,7 +108,7 @@ test('counts a Worker started by a Worker, and what they import', () => {
   );
   assert.equal(status, 0);
   assert.match(stdout, /^library: 4\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 158\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 159\.\d KB of 350$/m);
 });
 test('fails above a budget, and names the ten largest modules', () => {
   const imports = Array.from({ length: 12 }, (_, i) => `_part${i}.js`);
@@ -131,6 +137,12 @@ test('refuses a module missing from the manifest, unless it is pending', () => {
   const pending = weigh({}, without, '--pending', 'src/blocks/TextEditor.tsx');
   assert.equal(pending.status, 0);
   assert.match(pending.stdout, /src\/blocks\/TextEditor\.tsx.*pending/i);
+  const both = { ...without, 'src/export/ExportDialog.tsx': undefined };
+  const one = weigh({}, both, '--pending', 'src/blocks/TextEditor.tsx');
+  assert.equal(one.status, 1);
+  assert.match(one.stderr, /src\/export\/ExportDialog\.tsx/);
+  const modules = ['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx'];
+  assert.equal(weigh({}, both, ...modules.flatMap((module) => ['--pending', module])).status, 0);
   const other = weigh({}, { 'src/routes/Library.tsx': undefined }, '--pending', 'src/blocks/TextEditor.tsx');
   assert.equal(other.status, 1);
   assert.match(other.stderr, /src\/routes\/Library\.tsx/);
