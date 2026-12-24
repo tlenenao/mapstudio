@@ -90,7 +90,7 @@ export function PageView({
   // In /render: see FrozenText. The renderer paints the sheet, or leaves it transparent.
   printing?: boolean;
   // Only the blocks of this one.
-  layer?: Layer;
+  layer?: Layer | undefined;
 }): ReactNode {
   const layers = layer && layersOf(page).layer;
   const { width, height } = FORMATS[page.format];
