@@ -254,9 +254,9 @@ function labelOf(version: VersionState | undefined, offered: readonly Indicator[
     return version.message === texts.data.unknownIndicator ? fields.gone : fields.unread;
   const { indicator, retired } = version;
   if (retired) return fields.retired(indicator.name, indicator.version);
-  // Not older when it was published after these settings were read.
   const isOlder = offered.some(({ id, version }) => id === indicator.id && version > indicator.version);
-  return isOlder ? fields.older(indicator.name, indicator.version) : indicator.name;
+  // Otherwise it was published after these settings were read: the one offered may have the same name.
+  return (isOlder ? fields.older : fields.numbered)(indicator.name, indicator.version);
 }
 
 /** What a block reads. Only the choices that its indicator allows, and why the others are not there. */

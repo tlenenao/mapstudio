@@ -24,13 +24,13 @@ services:
       - /chemin/indicators.json:/etc/mapstudio/indicators.json:ro
 ```
 
-`DEPLOYMENT_FILE` porte ce que le catalogue ne porte pas : les zonages, les licences proposées et celle par défaut, la projection des petites cartes (son numéro ArcGIS) et la charte. Partir de [`deployment.example.json`](deployment.example.json), qui décrit un atelier fictif. Chaque partie est facultative. Une erreur arrête le service au démarrage et le journal dit où elle est : `DEPLOYMENT_FILE: invalid at zonings.0.parent.zoning: no such zoning`.
+`DEPLOYMENT_FILE` porte ce que le catalogue ne porte pas : les zonages, les licences proposées et celle par défaut, la projection des petites cartes (son numéro ArcGIS) et la charte. Ce fichier n'a pas de versions : quand les infographies utiliseront les dénominateurs d'un zonage, en changer un ici changera aussi celles qui existent. Partir de [`deployment.example.json`](deployment.example.json), qui décrit un atelier fictif. Chaque partie est facultative. Une erreur arrête le service au démarrage et le journal dit où elle est : `DEPLOYMENT_FILE: invalid at zonings.0.parent.zoning: no such zoning`.
 
 ## Catalogue
 
 Les sujets, les indicateurs et les habillages sont dans la base, par versions : publier écrit une nouvelle version et garde les anciennes dans la base. `INDICATORS_FILE` ne sert qu'à remplir un catalogue vide, au démarrage et en une fois. Ensuite, le service ne le lit plus : modifier le fichier ne change rien.
 
-Une infographie lit toujours la version exacte de ses indicateurs, même ancienne ou retirée. Publier une version d'un indicateur ou le retirer ne change donc aucune infographie existante : seuls les nouveaux blocs prennent la dernière version, et retirer un indicateur cesse seulement de le proposer. Un `INDICATORS_FILE` peut contenir plusieurs versions d'un même identifiant.
+Une infographie lit toujours la version exacte de ses indicateurs, même ancienne ou retirée. Publier une version d'un indicateur ou le retirer ne change donc aucune infographie existante : seuls les nouveaux blocs prennent la dernière version, celle que l'application connaissait à l'ouverture de l'onglet, et retirer un indicateur cesse seulement de le proposer. Un `INDICATORS_FILE` peut contenir plusieurs versions d'un même identifiant.
 
 **Changer `disclosureThreshold` ne corrige pas les infographies existantes** : chacune garde le seuil de la version qu'elle lit, jusqu'à ce qu'une personne choisisse la nouvelle version dans les réglages de chaque bloc.
 
@@ -87,7 +87,7 @@ Une ancienne image refuse de démarrer sur une base plus récente (« previously
 
 4. Démarrer l'ancienne image.
 
-Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
+Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
 
 ```sh
 docker compose -f deploy/compose.yaml exec -T database pg_restore --username mapstudio --dbname postgres --clean --if-exists --create < mapstudio.dump

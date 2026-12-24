@@ -94,7 +94,9 @@ async function readVersion(auth: Auth, ref: string, signal: AbortSignal): Promis
       signal: AbortSignal.any([signal, AbortSignal.timeout(VERSION_TIMEOUT_MS)]),
     });
     const { content, retired } = await response.json();
-    return { indicator: catalogueContentSchemas.indicator.parse(content), retired: retired === true };
+    const indicator = catalogueContentSchemas.indicator.parse(content);
+    if (`${indicator.id}@${indicator.version}` !== ref) throw new ApiFailure('unavailable');
+    return { indicator, retired: retired === true };
   } catch (error) {
     // Cut midway, or of another shape: not an answer of the service.
     if (!(error instanceof ApiFailure)) throw new ApiFailure('unavailable');

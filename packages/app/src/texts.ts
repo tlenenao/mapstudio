@@ -276,6 +276,7 @@ export const texts = {
       indicator: 'Indicateur',
       gone: 'Indicateur supprimé',
       unread: 'Indicateur non lu',
+      numbered: (name: string, version: number) => `${name} (version ${version})`,
       older: (name: string, version: number) => `${name} (version ${version}, ancienne)`,
       retired: (name: string, version: number) => `${name} (version ${version}, indicateur retiré)`,
       kind: 'Forme',
