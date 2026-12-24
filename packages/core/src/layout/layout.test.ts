@@ -14,6 +14,7 @@ import {
   type Rect,
   type SlotId,
   slotIdSchema,
+  textRoleSchema,
 } from '../schema/index.ts';
 import {
   blocksOfSlot,
@@ -687,6 +688,19 @@ test('too many blocks for the density is said, and all are placed', () => {
   // The density chosen counts, and the advice does not change it.
   expect(run(5, 'auto')).toMatchObject({ density: 'airy', crowded: true });
   expect(layout(figures(30)).crowded).toBe(false);
+});
+
+test('the title, the subtitle and the sources are not content that crowds a page', () => {
+  const template = later({ maxBlocks: { airy: 1, standard: 1, dense: 1 } });
+  const crowdedWith = (role: Extract<Block, { type: 'text' }>['role']) => {
+    const text = { ...words('t', 0), role } as Block;
+    return layoutPage(page(kpi('a'), text), template, 'a4-portrait', 'dense', () => 0).crowded;
+  };
+  expect(textRoleSchema.options.filter((role) => !crowdedWith(role))).toEqual([
+    'title',
+    'subtitle',
+    'sources',
+  ]);
 });
 
 test('the guide stays the same while the pointer moves along equal rectangles', () => {
