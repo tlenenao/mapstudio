@@ -38,6 +38,14 @@
   align-items: center;
   gap: var(--ms-space-2);
 }
+/* Still a live region when it has nothing to say, without its gap. */
+.account > p {
+  margin: 0;
+
+  &:empty {
+    position: absolute;
+  }
+}
 .header {
   grid-column: 1 / -1;
   justify-content: space-between;

@@ -572,6 +572,22 @@ test.describe('the editor', () => {
     await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(1);
     expect(service.find(ID).layout?.paragraphs[0]?.lines[0]?.runs[0]?.text).toBe(first.text);
   });
+  test('does not save the lines of a page whose data are not there yet', async ({
+    page,
+    portal,
+    service,
+  }) => {
+    portal.before = ({ pathname }) => (pathname.endsWith('/query') ? new Promise(() => {}) : undefined);
+    await edit(page);
+    await expect(block(page, 'note')).toBeVisible();
+    await press(page, 'Chiffre clé');
+    await expect(page.locator('[data-block]')).toHaveCount(4);
+    await remove(page, 'note');
+    await online(page);
+    await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(3);
+    // Those of the last whole page.
+    expect(JSON.stringify(service.find(ID).layout)).toContain('À noter.');
+  });
   test('read only, keeps the focus of the settings beside the page', async ({ context, page, portal }) => {
     // The year of a new block is not recorded.
     portal.before = ({ pathname }) => (pathname.endsWith('/query') ? new Promise(() => {}) : undefined);
