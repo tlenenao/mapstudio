@@ -101,7 +101,10 @@ export function typeColumns(rows: readonly Cell[][]): { rows: Cell[][]; ambiguou
     const commas = readings.some(([comma, point]) => comma !== null && point === null);
     const points = readings.some(([comma, point]) => comma === null && point !== null);
     const unsure = readings.some(([comma, point]) => comma !== null && point !== null && comma !== point);
-    const numbers = texts.filter((_, i) => i > 0 && readings[i]?.some((value) => value !== null));
+    // The first row may be a header, a year above percentages, but a percentage is none.
+    const numbers = texts.filter(
+      (text, i) => (i > 0 || text.endsWith('%')) && readings[i]?.some((value) => value !== null),
+    );
     const percents = numbers.filter((text) => text.endsWith('%')).length;
     if ((commas && points) || (unsure && !commas && !points) || (percents > 0 && percents < numbers.length))
       ambiguous.push(column);
@@ -123,8 +126,9 @@ export function dateOfSerial(serial: number, from1904: boolean): string | null {
   const origin = from1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, day < 60 ? 31 : 30);
   return new Date(origin + day * DAY).toISOString().slice(0, 10);
 }
-/** What a format makes of a number. A number: written with as many digits, zeros first. Null: nothing. */
-export type Format = 'date' | 'duration' | 'percent' | number | null;
+/** What a format makes of a number. A number: written with as many digits, zeros first.
+ * Unsure: it shows something else than the number, which is not worked out. Null: nothing. */
+export type Format = 'date' | 'duration' | 'percent' | 'unsure' | number | null;
 /** `code`: undefined for the formats that every workbook knows without writing them. */
 export function formatOf(id: number, code?: string): Format {
   if (code === undefined) {
@@ -133,14 +137,19 @@ export function formatOf(id: number, code?: string): Format {
     return (id >= 14 && id <= 22) || (id >= 27 && id <= 36) || (id >= 50 && id <= 58) ? 'date' : null;
   }
   if (code.length > 255 || /^(?:general|standard)$/i.test(code)) return null;
-  if (/^00+$/.test(code)) return code.length;
   if (/\[[hms]+\]/i.test(code)) return 'duration';
   // Without the quoted texts, the escaped characters and the conditions.
-  const [marks = ''] = code.replace(/"[^"]*"|\\.|_.|\*.|\[[^\]]*\]/g, '').split(';');
+  const all = code.replace(/"[^"]*"|\\.|_.|\*.|\[[^\]]*\]/g, '');
+  const [marks = ''] = all.split(';');
   if (/[yd]/i.test(marks)) return 'date';
   if (/[hs]/i.test(marks)) return 'duration';
   if (/m/i.test(marks)) return 'date';
-  return marks.includes('%') ? 'percent' : null;
+  const isCode = /^0[0#]/.test(marks);
+  // The section depends on the value.
+  if (/\[[<>=]/.test(code) && (isCode || all.includes('%'))) return 'unsure';
+  if (marks.includes('%')) return 'percent';
+  if (/^00+$/.test(marks)) return marks.length;
+  return isCode ? 'unsure' : null;
 }
 /** 0.07 is 7, as "7 %" in a CSV file, and not 7.000000000000001. */
 export const percentOf = (value: number): number => Number((value * 100).toPrecision(15));

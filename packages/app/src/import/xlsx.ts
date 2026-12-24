@@ -235,8 +235,10 @@ export async function readWorkbook(ask: Ask, pause: Pause): Promise<ReadResult> 
         return `${serial}`.padStart(format, '0');
       if (format === 'duration') lose(column, 'duration');
       if (Number.isInteger(serial) && !Number.isSafeInteger(serial)) ambiguous.add(column);
-      // The first row may be a header: a year above percentages.
-      if (row > 0) (format === 'percent' ? percents : plain).add(column);
+      if (format === 'unsure') ambiguous.add(column);
+      // The first row may be a header, a year above percentages, but a percentage is none.
+      if (format === 'percent') percents.add(column);
+      else if (row > 0) plain.add(column);
       return format === 'percent' ? percentOf(serial) : serial;
     };
     const cells = rows.map((row, i) => row.cells.map((cell, column) => cellOf(cell, column, i)));

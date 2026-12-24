@@ -55,7 +55,10 @@ function sampleOf(text: string, separator: string): (string | null)[][] {
   return rows;
 }
 type Reading = { separator: string; text: string; ambiguous: number[] };
-const isWhole = (cell: string | null) => !cell || cell.split('"').length % 2 === 1;
+/** Not the first half of a quoted text: `x;"y` of `x;"y,z"`. */
+const isWhole = (cell: string | null) => !/[;,|\t]"[^"]*$/.test(cell ?? '');
+/** A comma that no decimal number holds. */
+const hasPlainComma = ([row]: (string | null)[]) => /(?:^|\D),|,(?:\D|$)/.test(row ?? '');
 /** The separator that cuts the most rows into the same number of cells, and the text to cut. */
 function separatorOf(text: string): Reading {
   // The line that Excel reads and does not show.
@@ -64,8 +67,9 @@ function separatorOf(text: string): Reading {
   let best = { separator: '', share: 0 };
   let certain = false;
   for (const separator of SEPARATORS) {
-    // The comma comes last: beside another separator, it is a decimal mark or belongs to a sentence.
-    if (separator === ',' && certain) break;
+    // The comma comes last: beside another separator, it is a decimal mark or belongs to a sentence,
+    // unless every row has one that is not decimal.
+    if (separator === ',' && certain && !sampleOf(text, '').every(hasPlainComma)) break;
     const rows = sampleOf(text, separator);
     // Half of a quotation in a cell: this separator was inside a quoted text.
     const cut = rows.filter((row) => row.length > 1 && row.every(isWhole));
@@ -97,12 +101,16 @@ export function parseCsv(text: string): Cell[][] {
 function tableOf({ separator, text, ambiguous }: Reading, name: string, keepBlanks = false): Sheet {
   const rows: Cell[][] = [];
   const found = { rows: 0, columns: 0 };
+  let count = 0;
   for (const row of rowsOf(text, separator, keepBlanks)) {
-    found.columns = Math.max(found.columns, row.findLastIndex((cell) => cell !== null) + 1);
-    if (found.rows++ < MAX_ROWS) rows.push(row.slice(0, MAX_COLUMNS));
+    if (count++ < MAX_ROWS) rows.push(row.slice(0, MAX_COLUMNS));
+    const width = row.findLastIndex((cell) => cell !== null) + 1;
+    // The blank rows at the end are not part of the table.
+    if (width > 0) found.rows = count;
+    found.columns = Math.max(found.columns, width);
   }
   if (found.columns === 0) throw new ImportError('empty');
-  const sheet = sheetOf(name, rows, found, keepBlanks);
+  const sheet = sheetOf(name, rows.slice(0, found.rows), found, keepBlanks);
   const typed = typeColumns(sheet.rows);
   return { ...sheet, rows: typed.rows, ambiguous: [...new Set([...ambiguous, ...typed.ambiguous])] };
 }
