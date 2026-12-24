@@ -1,6 +1,7 @@
 export { renderChart } from './chart.ts';
 export { describeChart, describeKpi } from './describe.ts';
 export type { DrawContext, DrawingSize, MeasureText, TextFont } from './draw.ts';
+export type { FigureKind } from './figures.ts';
 export { renderKpi } from './kpi.ts';
 export { formatChange, formatNumber, formatPeriodKey } from './numbers.ts';
 export {
@@ -24,4 +25,6 @@ export type {
   ZoneShapes,
 } from './shape.ts';
 export { PROBLEMS } from './shape.ts';
+/** `renderFigure` and `describeFigure`: too heavy for a page that has none of the figures that need them. */
+export const loadFigures = () => import('./figures.ts');
 export { svgToString } from './svg.ts';
