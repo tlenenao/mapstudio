@@ -48,6 +48,7 @@ const MAX_FILE = 32 * 1024 * 1024;
 const MAX_UNPACKED = 128 * 1024 * 1024;
 // Operators, for each drawing: the page, and every object it is made of.
 const MAX_DRAWING = 32 * 1024 * 1024;
+// Without effect if Node is started with an option that sets the size of its heap.
 const MAX_HEAP_MB = 256;
 
 const name = PDFName.of;
@@ -71,6 +72,11 @@ const USED: Record<string, string> = {
 };
 const BUILT_IN = nameSet('DeviceGray', 'DeviceRGB', 'DeviceCMYK', 'Pattern');
 const PAINTS = new Set(['S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'Do', 'sh', 'Tj', 'TJ', "'", '"']);
+// All there are, with the three words of a dictionary. A reader cuts any other word in two: `fQ` holds a Q.
+const OPERATORS = new Set(
+  `b B b* B* BDC BMC BT BX c cm cs CS d d0 d1 Do DP EMC ET EX f F f* g G gs h i j J k K l m M MP n q Q re rg RG ri s S
+  sc SC scn SCN sh T* Tc Td TD Tf Tj TJ TL Tm Tr Ts Tw Tz v w W W* y ' " true false null`.split(/\s+/),
+);
 const [PERCENT, OPEN, CLOSE, BACKSLASH, LESS, MORE, SLASH] = Buffer.from('%()\\<>/');
 const ENDS = new Set(Buffer.from('\0\t\n\f\r ()<>[]{}/%'));
 function paints(bytes: Uint8Array, resources: PDFDict | undefined): boolean {
@@ -93,15 +99,15 @@ function paints(bytes: Uint8Array, resources: PDFDict | undefined): boolean {
     else if (first === LESS) while (at < text.length && text[at++] !== MORE);
     else if (first === SLASH || !ENDS.has(first)) {
       while (at < text.length && !ENDS.has(text[at] as number)) at++;
-      // A number.
-      if (first >= 43 && first <= 57 && first !== SLASH) continue;
       const word = text.toString('latin1', start, at);
       if (first === SLASH) {
         names.push(word.slice(1));
         continue;
       }
+      if (first >= 43 && first <= 57 && /^[-+.\d]+$/.test(word)) continue;
       // ponytail: refused, as its data can hold anything. No map of the trials has one.
       if (word === 'BI') throw new MapError('a picture is written inside its drawing');
+      if (!OPERATORS.has(word)) throw new Error('An operator that is not one');
       if (word === 'q') depth++;
       // It would undo the clip of the frame.
       if (word === 'Q' && --depth < 0) throw new Error('A state closed once too often');
@@ -173,15 +179,27 @@ class Parser extends PDFParser {
       throw this.refuse('compressed in a way that is not supported');
     return this.unpack(stream, limit);
   }
+  // `owner`: holds the resources of the drawing, if it has its own.
+  private checkDrawing(stream: PDFRawStream, owner: PDFDict, resources: PDFDict | undefined): void {
+    const own = owner.lookupMaybe(name('Resources'), PDFDict);
+    paints(this.unpackPlain(stream, MAX_DRAWING), own ?? resources);
+  }
+  // The characters of a Type 3 font are drawings.
+  checkFont(font: PDFDict, resources: PDFDict | undefined): void {
+    const characters = font.lookupMaybe(name('CharProcs'), PDFDict);
+    for (const key of characters?.keys() ?? []) {
+      const stream = characters?.lookup(key);
+      if (!(stream instanceof PDFRawStream)) throw new Error('A character is missing');
+      this.checkDrawing(stream, font, resources);
+    }
+  }
   // Checks a stream that is copied as it is. `resources`: those of the page.
   check(stream: PDFRawStream, resources: PDFDict | undefined): void {
     const { dict, contents } = stream;
     const subtype = dict.lookup(name('Subtype'));
     if (subtype === name('PS')) throw this.refuse('it holds a PostScript program');
-    // ponytail: not the characters of a Type 3 font.
     if (subtype === name('Form') || dict.has(name('PatternType'))) {
-      const own = dict.lookupMaybe(name('Resources'), PDFDict);
-      paints(this.unpackPlain(stream, MAX_DRAWING), own ?? resources);
+      this.checkDrawing(stream, dict, resources);
       return;
     }
     const photograph = this.filterOf(stream) === name('DCTDecode');
@@ -238,7 +256,11 @@ type Sheet = {
 const INHERITED = ['Resources', 'MediaBox', 'CropBox', 'Rotate'];
 function sheetOf(context: PDFContext): Sheet {
   const found: { node: PDFDict; inherited: Map<string, PDFObject> }[] = [];
+  const seen = new Set<PDFDict>();
   const walk = (node: PDFDict, above: Map<string, PDFObject>) => {
+    // Levels that each name the next one twice would take for ever.
+    if (seen.has(node)) throw new Error('A page in two places');
+    seen.add(node);
     const inherited = new Map(above);
     for (const key of INHERITED) {
       const value = node.lookup(name(key));
@@ -349,7 +371,10 @@ function copierOf(parser: Parser, { context: from, get }: Sheet, to: PDFContext)
     }
     if (leftBehind(object)) return PDFNull;
     if (object instanceof PDFRawStream) return copyStream(object);
-    if (object instanceof PDFDict) return copyDict(object, new Set());
+    if (object instanceof PDFDict) {
+      parser.checkFont(object, inherited);
+      return copyDict(object, new Set());
+    }
     if (object instanceof PDFArray) {
       const result = PDFArray.withContext(to);
       for (const item of object.asArray()) result.push(copy(item));
@@ -536,14 +561,18 @@ export async function overlay(input: OverlayInput, signal: AbortSignal): Promise
     workerData: { overlay: input },
     resourceLimits: { maxOldGenerationSizeMb: MAX_HEAP_MB },
   });
-  signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  const stopped = () => reject(signal.reason);
+  signal.addEventListener('abort', stopped);
   worker.once('message', resolve);
   worker.once('error', (error: NodeJS.ErrnoException) =>
     reject(error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? failure(422, 'The maps need too much memory') : error),
   );
+  // Without effect after a result or an error.
+  worker.once('exit', () => reject(new Error('The thread of the maps stopped')));
   try {
     return await promise;
   } finally {
+    signal.removeEventListener('abort', stopped);
     await worker.terminate();
   }
 }

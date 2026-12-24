@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import type { Worker } from 'node:worker_threads';
 import { deflateSync } from 'node:zlib';
 import {
@@ -655,6 +656,31 @@ test.each<[string, string, (pdf: PDFDocument) => unknown]>([
   ],
   // Would close the clip of the frame, and paint the rest of the page.
   ['a state closed once too often', 'damaged', contents('q Q Q 0 0 m 9 9 l S q')],
+  // A reader cuts these words, and finds a Q in each.
+  ...['1Q', '-.5Q', 'QQ', 'qQ', 'fQ', 'T*Q', "'Q"].map(
+    (word): [string, string, (pdf: PDFDocument) => unknown] => [
+      `the word ${word}`,
+      'damaged',
+      contents(`${word} 0 0 m 9 9 l S`),
+    ],
+  ),
+  [
+    'a character that closes the state of the page',
+    'damaged',
+    (pdf) => {
+      const glyph = pdf.context.register(pdf.context.stream('1 0 d0 Q 0 0 m 9 9 l S'));
+      const font = { Type: 'Font', Subtype: 'Type3', CharProcs: { a: glyph } };
+      resourcesOf(pdf).set(PDFName.of('Font'), pdf.context.obj({ T: font, Label: font }));
+    },
+  ],
+  [
+    'a form that lacks what only the page has',
+    'damaged',
+    (pdf) => {
+      extra(form('/P1 gs', { Resources: {} }))(pdf);
+      resourcesOf(pdf).set(PDFName.of('ExtGState'), pdf.context.obj({ P1: { LW: 2 } }));
+    },
+  ],
   ['a state left open', 'damaged', contents('q 0 0 m 9 9 l S')],
   ['a drawing that closes the state of the page', 'damaged', extra(form('Q 0 0 m 9 9 l S'))],
   [
@@ -665,7 +691,7 @@ test.each<[string, string, (pdf: PDFDocument) => unknown]>([
   ['a picture among the operators', 'inside', contents('BI /W 1 /H 1 /BPC 8 /CS /G ID 0 EI')],
   ['a text without an end', 'damaged', contents('(a')],
   ['nothing but comments and states', 'empty', contents('q % 0 0 m 9 9 l S\n Q')],
-  ['nothing but a text that is not shown', 'empty', contents('<F> pop')],
+  ['nothing but a text that is not shown', 'empty', contents('<F> 0 0 m')],
   ['nothing but an end of path', 'empty', contents('0 0 m 9 9 l n')],
   ...['/X Do', '/X 8 Tf', '/X gs', '/X sh', '/X cs', '/X CS', '/X scn', '/X SCN', '/OC /X BDC'].map(
     (use): [string, string, (pdf: PDFDocument) => unknown] => [
@@ -690,7 +716,7 @@ test('reads a content as a reader does', async () => {
   // Texts, comments and names may hold what looks like operators.
   const content = [
     '/Span <</MCID 0 /E (Q \\) (Q) Q)>> BDC % Q Q (',
-    '/DeviceRGB cs 1 0 0 scn <51> pop /Device#52GB CS 1 0 0 SCN /Pattern cs /P#31 gs',
+    '/DeviceRGB cs 1 0 0 scn <51> 1 w /Device#52GB CS 1 0 0 SCN /Pattern cs /P#31 gs',
     // Cut between two words: the space is not written.
     'EMC 0 0 m 9 9 l 0 0 1 RG',
     'S',
@@ -710,6 +736,25 @@ test('refuses pages that hold themselves', async () => {
   expect(pdf).toMatch(kids);
   const looped = pdf.replace(kids, '$1 0 obj\n<<\n/Type /Pages\n/Kids [ $1');
   await expect(withMap(Buffer.from(looped, 'latin1'))).rejects.toThrow('Map main: damaged');
+});
+test.each([
+  ['a page', '<</Type /Page /MediaBox [0 0 9 9]>>'],
+  ['nothing', '<</Type /Pages /Kids []>>'],
+])('refuses at once a tree that doubles at each level, down to %s', async (_, last) => {
+  const levels = Array.from({ length: 40 }, (_, i) => `<</Type /Pages /Kids [${i + 3} 0 R ${i + 3} 0 R]>>`);
+  const objects = ['<</Type /Catalog /Pages 2 0 R>>', ...levels, last];
+  const body = objects.map((object, i) => `${i + 1} 0 obj\n${object}\nendobj\n`).join('');
+  const pdf = Buffer.from(`%PDF-1.7\n${body}trailer\n<</Root 1 0 R>>\nstartxref\n0\n%%EOF\n`);
+  await expect(overlay(await inputOf(pdf), AbortSignal.timeout(5000))).rejects.toThrow('Map main: damaged');
+});
+test('accepts a predictor in the table of a file', async () => {
+  const pdf = await changed(await mapPdf(ONE), ({ context }) => {
+    const table = { Type: 'XRef', Size: 1, W: [1, 2, 1], Filter: 'FlateDecode' };
+    const DecodeParms = { Predictor: 12, Columns: 4 };
+    context.register(context.stream(deflateSync(Buffer.alloc(5)), { ...table, DecodeParms }));
+  });
+  expect(Buffer.from(pdf).includes('/Predictor 12')).toBe(true);
+  expect((await read(await withMap(pdf))).text).toBe(LABEL);
 });
 test('refuses a file cut short at any place, or that is not a PDF', async () => {
   const pdf = await mapPdf({ ...ONE, layers: true });
@@ -750,6 +795,18 @@ test('stops its thread at the signal', async () => {
   expect((await started).threadId).toBe(-1);
   // Already stopped, it starts nothing.
   await expect(overlay(await inputOf(endless), stop.signal)).rejects.toBe(late);
+});
+test('says so when its thread ends by itself', async () => {
+  process.once('worker', (worker) => worker.terminate());
+  await expect(overlay(await inputOf(await mapPdf(ONE)), AbortSignal.timeout(5000))).rejects.toThrow(
+    'The thread of the maps stopped',
+  );
+});
+test('leaves nothing on a signal that goes on', async () => {
+  const { signal } = new AbortController();
+  await overlay(await inputOf(await mapPdf(ONE)), signal);
+  await expect(overlay(await inputOf(new Uint8Array(9)), signal)).rejects.toThrow();
+  expect(getEventListeners(signal, 'abort')).toHaveLength(0);
 });
 test('refuses a file of a size that no map has', async () => {
   await expect(withMap(new Uint8Array(33 * 1024 * 1024))).rejects.toThrow(/^Map main: .*too large/);
