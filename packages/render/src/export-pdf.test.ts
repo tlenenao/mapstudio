@@ -1,29 +1,42 @@
+import type { ComputedBlock } from '@mapstudio/core';
 import { PDFDocument } from 'pdf-lib';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { Page } from 'playwright';
 import { afterEach, expect, test, vi } from 'vitest';
 import { fixApostrophes } from './apostrophe.ts';
 import type { Making } from './browsers.ts';
 import { exportPdf, printPage } from './export-pdf.ts';
-import { documentOf } from './testing/documents.ts';
+import { overlay } from './overlay.ts';
+import { blockOf, documentOf } from './testing/documents.ts';
+import { LABEL, mapPdf } from './testing/map-pdf.ts';
 
 vi.mock('./apostrophe.ts', { spy: true });
-afterEach(() => void vi.unstubAllGlobals());
+vi.mock('./overlay.ts', { spy: true });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
 
 // Stands for Chromium and for the page of the application. The page can only draw after a while, then takes some
 // time to be ready. Chromium rounds the size of a page: the file never has exactly the size asked for.
 function pageOf({ pages = 1, ready = async () => {}, fonts = ['loaded', 'unloaded'] } = {}) {
-  const drawn: unknown[] = [];
-  const prints: { drawn: unknown; background: string; options: Parameters<Page['pdf']>[0] }[] = [];
+  const drawn: { drawn: unknown; layer: unknown }[] = [];
+  const prints: {
+    drawn?: unknown;
+    layer?: unknown;
+    background: string;
+    options: Parameters<Page['pdf']>[0];
+  }[] = [];
   const style = { background: '' };
   const window: Record<string, unknown> = {
     document: { documentElement: { style }, fonts: new Set(fonts.map((status) => ({ status }))) },
   };
   const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
   setTimeout(() => {
-    window.mapstudioRender = (document: unknown) => {
+    window.mapstudioRender = (document: unknown, layer: unknown) => {
       window.mapstudioReady = tick()
         .then(ready)
-        .then(() => drawn.push(document));
+        .then(() => drawn.push({ drawn: document, layer }));
     };
   }, 5);
   vi.stubGlobal('window', window);
@@ -36,7 +49,7 @@ function pageOf({ pages = 1, ready = async () => {}, fonts = ['loaded', 'unloade
     },
     evaluate: async (script: unknown, argument: unknown) => inPage(script, argument),
     pdf: async (options: Parameters<Page['pdf']>[0]) => {
-      prints.push({ drawn: drawn.at(-1), background: style.background, options });
+      prints.push({ ...drawn.at(-1), background: style.background, options });
       const pdf = await PDFDocument.create();
       for (let i = 0; i < pages; i++) pdf.addPage([600, 847]);
       return Buffer.from(await pdf.save());
@@ -73,14 +86,14 @@ test('the files stay out of Chromium: the page draws none, and two of 40 MB woul
   expect(prints).toMatchObject([{ drawn: { ...document, files: [] } }]);
   expect(document.files).toEqual(files);
 });
-test('the same page is printed again, without its background', async () => {
+test('the same page is printed again, above the maps: without its background', async () => {
   const { page, prints } = pageOf();
   const [below, above] = [documentOf([], { title: 'below' }), documentOf([], { title: 'above' })];
   await printPage(page, below);
-  await printPage(page, above, { background: false });
+  await printPage(page, above, 'above');
   expect(prints).toMatchObject([
-    { drawn: below, background: below.theme.colors.background },
-    { drawn: above, background: 'transparent', options: { printBackground: true } },
+    { drawn: below, layer: undefined, background: below.theme.colors.background },
+    { drawn: above, layer: 'above', background: 'transparent', options: { printBackground: true } },
   ]);
 });
 test.each([
@@ -107,6 +120,12 @@ test('gives the page the exact size of its format, counted from the top', async 
   expect(height).toBeCloseTo((297 * 72) / 25.4, 3);
   expect(y + height).toBeCloseTo(847, 3);
 });
+test('cuts every print to another sheet, counted from the top too', async () => {
+  const document = documentOf([mapOf('one', 'a')], { files: [fileOf('a', await mapPdf(MAP))] });
+  const file = await exportPdf(pageOf().making, document, 'standard', [590, 840]);
+  const box = (await PDFDocument.load(file)).getPage(0).getMediaBox();
+  expect(box).toEqual({ x: 0, y: 7, width: 590, height: 840 });
+});
 test('writes the metadata, and gives the same bytes twice', async () => {
   const document = documentOf();
   const first = await exportPdf(pageOf().making, document, 'standard');
@@ -127,4 +146,71 @@ test('does not pass a standard PDF off as an accessible one', async () => {
   const { making, prints } = pageOf();
   await expect(exportPdf(making, documentOf(), 'accessible')).rejects.toMatchObject({ statusCode: 501 });
   expect(prints).toEqual([]);
+});
+
+const MAP = { x: 20, y: 30, width: 90, height: 60 };
+const mapOf = (id: string, pdf: string | null, changes: Partial<ComputedBlock> = {}): ComputedBlock =>
+  blockOf({ kind: 'map', files: { pdf, svg: null }, background: '#dfe7ec' }, { id, rect: MAP, ...changes });
+const fileOf = (id: string, pdf: Uint8Array) => ({
+  ...{ id, type: 'application/pdf' as const },
+  base64: Buffer.from(pdf).toString('base64'),
+});
+async function textIn(data: Uint8Array): Promise<string> {
+  const task = getDocument({ data: data.slice(), verbosity: 0 });
+  const { items } = await (await (await task.promise).getPage(1)).getTextContent();
+  await task.destroy();
+  return items.map((item) => ('str' in item ? item.str : '')).join('');
+}
+
+test('without a file for a map, prints once, and lays nothing', async () => {
+  const { making, prints } = pageOf();
+  await exportPdf(making, documentOf([mapOf('one', null)]), 'standard');
+  expect(prints).toMatchObject([{ layer: undefined }]);
+  expect(overlay).not.toHaveBeenCalled();
+});
+test('lays the maps between two prints of the page, made in one browser', async () => {
+  const { making, prints } = pageOf();
+  const open = vi.fn(making.open);
+  const [first, second] = [await mapPdf(MAP), await mapPdf({ ...MAP, layers: true })];
+  const document = documentOf([mapOf('one', 'b'), mapOf('none', null), mapOf('two', 'a', { rotation: 30 })], {
+    files: [fileOf('a', first), fileOf('b', second)],
+  });
+  const file = await exportPdf({ ...making, open: open as Making['open'] }, document, 'standard');
+  expect(open).toHaveBeenCalledTimes(1);
+  const { background } = document.theme.colors;
+  expect(prints).toMatchObject([
+    { drawn: { ...document, files: [] }, layer: 'below', background },
+    { drawn: { ...document, files: [] }, layer: 'above', background: 'transparent' },
+  ]);
+  expect(overlay).toHaveBeenCalledTimes(1);
+  const [input, signal] = vi.mocked(overlay).mock.calls[0] as Parameters<typeof overlay>;
+  expect(signal).toBe(making.signal);
+  expect(input.offset).toBe(0);
+  const frame = { rect: MAP, rotation: 0, background: '#dfe7ec' };
+  // In their painting order.
+  expect(input.maps.map(({ pdf, ...map }) => ({ ...map, pdf: Buffer.from(pdf) }))).toEqual([
+    { ...frame, id: 'one', pdf: Buffer.from(second) },
+    { ...frame, id: 'two', rotation: 30, pdf: Buffer.from(first) },
+  ]);
+  // As they come out of the thread: nothing reads the maps again.
+  expect(file).toBe(await vi.mocked(overlay).mock.results[0]?.value);
+  expect(await textIn(file)).toBe(LABEL.repeat(2));
+  const read = await PDFDocument.load(file, { updateMetadata: false });
+  expect([read.getPageCount(), read.getTitle(), read.getAuthor()]).toEqual([
+    ...[1, document.title, document.metadata.author],
+  ]);
+});
+test('corrects the apostrophes of both prints, never those of a map', async () => {
+  const document = documentOf([mapOf('one', 'a')], { files: [fileOf('a', await mapPdf(MAP))] });
+  await exportPdf(pageOf().making, document, 'standard');
+  expect(fixApostrophes).toHaveBeenCalledTimes(2);
+  const [last] = vi.mocked(fixApostrophes).mock.invocationCallOrder.slice(-1);
+  expect(last).toBeLessThan(vi.mocked(overlay).mock.invocationCallOrder[0] as number);
+});
+test('a map that is refused gives the identifier of its block', async () => {
+  const files = [fileOf('a', await mapPdf(MAP)), fileOf('b', Buffer.from('%PDF-1.7 nothing'))];
+  const document = documentOf([mapOf('good', 'a'), mapOf('4f', 'b')], { files });
+  await expect(exportPdf(pageOf().making, document, 'standard')).rejects.toMatchObject({
+    ...{ statusCode: 422, block: '4f' },
+  });
 });

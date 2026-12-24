@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
-import { type ExportOutput, exportRequestSchema, MAX_EXPORT_BYTES } from '@mapstudio/core';
+import { type ExportOutput, exportRequestSchema, idSchema, MAX_EXPORT_BYTES } from '@mapstudio/core';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Dependencies } from '../app.ts';
 import { idOf } from '../definitions/routes.ts';
@@ -76,6 +76,13 @@ export const exportRoutes =
       // `fetch` fails when the file has another size.
       const size = Number(headers.get('content-length'));
       if (ok && body && size > 0 && size <= MAX_FILE_BYTES) return { body, size };
+      if (status === 422) {
+        // Of its answer, only an identifier: its words may come from the file.
+        const answer =
+          size > 0 && size <= 1000 ? await response.json().catch(() => null) : await body?.cancel();
+        const block = idSchema.safeParse(answer?.block);
+        throw new ApiFailure('map-refused', block.success ? { block: block.data } : {});
+      }
       await body?.cancel();
       // In a file, which only the renderer reads.
       if (status === 400) throw new ApiFailure('invalid');
@@ -145,10 +152,15 @@ export const exportRoutes =
         raw.once('close', leave);
         const { body, size } = await render(request, stop.signal);
         clearTimeout(timer);
-        timer = setTimeout(() => raw.destroy(), TAKING_MS);
+        timer = setTimeout(() => {
+          // The answer has started: nothing else tells why it stops.
+          request.log.error({ reason: 'FILE_NOT_TAKEN' }, 'request failed');
+          raw.destroy();
+        }, TAKING_MS);
         const file = passOn(body, (sha256) => {
           stop.signal.throwIfAborted();
           // Only now: an export refused, failed or cancelled does not count.
+          // Except one that is cut while a slow database writes this line: it counts, though nobody has the file.
           return database
             .insertInto('exports')
             .values({
