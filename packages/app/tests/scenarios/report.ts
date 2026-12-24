@@ -45,7 +45,7 @@ export default class Report implements Reporter {
       ...rows,
     ];
     const text = [
-      `${cpus().length} × ${cpus()[0]?.model}. ${[...this.#machines].join('; ')}. Processor slowed 4 times.`,
+      [`${cpus().length} × ${cpus()[0]?.model}`, ...this.#machines, 'The page is slowed 4 times.'].join('. '),
       'For the gestures: share of the images of 25 ms or more.',
       '',
       ...table.map((cells) => `| ${cells.join(' | ')} |`),
