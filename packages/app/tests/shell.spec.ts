@@ -98,7 +98,8 @@ test.describe('the guard', () => {
     });
     test('when axe-core finds a violation', async ({ page }) => {
       await page.goto('/');
-      await page.getByRole('main').evaluate((main) => main.append(document.createElement('button')));
+      // Outside the application, which replaces its waiting screen.
+      await page.evaluate(() => document.body.append(document.createElement('button')));
       await expectAccessible(page);
     });
   });
