@@ -26,7 +26,7 @@ Monorepo pnpm, dossiers `packages/<nom>`, importés sous `@mapstudio/<nom>`.
 | `ui` | Jetons de style, composants React Aria | `@arcgis/*`, `@esri/*` |
 | `app` | Écrans : bibliothèque, éditeur, administration, `/render` | `@arcgis/*`, `@esri/*` ; appeler ArcGIS directement |
 | `server` | API Fastify, file de travaux, passerelle vers le modèle | `@arcgis/*`, `@esri/*` ; jeton dans la passerelle |
-| `render` | PDF, PNG et SVG depuis un document calculé | `@arcgis/*`, `@esri/*` ; recevoir un jeton ou des lignes de données |
+| `render` | PDF, PNG et SVG depuis un document calculé ; coupures de ligne sans navigateur ouvert ([ADR-68](docs/adr/0068-line-breaks-without-browser.md)) | `@arcgis/*`, `@esri/*` ; recevoir un jeton ou des lignes de données |
 
 - ArcGIS REST JS (`@esri/*`) : `data` et `auth` seulement. Le lint et `packages/workspace.test.ts` refusent toute violation.
 - La définition JSON est la seule source de vérité ; écran, export et assistant la modifient par patchs.
@@ -38,8 +38,9 @@ Monorepo pnpm, dossiers `packages/<nom>`, importés sous `@mapstudio/<nom>`.
 ## Commandes
 
 ```sh
+# Node et pnpm figés, installés selon le README ; un Node système plus ancien fait échouer des tests
+export PATH="$PWD/.tools/node/bin:$PWD/.tools/node_modules/.bin:$PATH"
 node scripts/setup-hooks.mjs    # une fois par worktree : hooks et gitleaks
-export PATH="$PWD/.tools/node_modules/.bin:$PATH"  # pnpm figé, installé par la commande du README
 pnpm install --frozen-lockfile
 pnpm lint                       # Biome, avertissements compris
 pnpm types                      # tsc, puis core seul, sans DOM ni Node
