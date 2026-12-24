@@ -1,15 +1,15 @@
 import { type ChartKind, type ChartOptions, DEFAULT_THEME, type SvgNode } from '../schema/index.ts';
 import { readable } from '../theme/colors.ts';
 import { ASCENT, clean, type DrawContext, element, fitChart, type Pen, round, wrap } from './draw.ts';
-import { formatPeriodKey } from './numbers.ts';
-import { type Mark, marksOf, NONE, OTHERS } from './points.ts';
+import { formatNumber, formatPeriodKey } from './numbers.ts';
+import { type Mark, marksOf, NONE, OTHERS, PROTECTED } from './points.ts';
 import { chartRefusal, formOf, isTooLarge } from './registry.ts';
 import type { Box, ChartInput, Drawn } from './shape.ts';
 import { readingOf } from './shapes/reading.ts';
 
 // The three are loaded together.
 export { highlighted } from './highlight.ts';
-export { multiples } from './shapes/multiples.ts';
+export { describePanels, multiples } from './shapes/multiples.ts';
 
 // Where only the data can hide an annotation, not the lack of room.
 const LARGE: DrawContext = {
@@ -36,18 +36,27 @@ export function meanOf(marks: readonly Mark[]): number | null {
   );
   return values.length === 0 ? null : values.reduce((sum, value) => sum + value / values.length, 0);
 }
-// Null: nothing to call it.
+const MEAN = 'Moyenne des valeurs affichées';
+// With the decimals that it needs, up to `most`: the figure must be where the line is.
+function exactly(value: number, { decimals, unit }: ChartInput['result'], most: number): string {
+  let used = decimals;
+  while (used < most && Math.abs(Number(value.toFixed(used)) - value) > 1e-9 * Math.abs(value)) used++;
+  return formatNumber(value, { decimals: used, unit: clean(unit, 60) === '%' ? '%' : '' });
+}
+// Empty: nothing to call it.
 function wordsOf(annotation: Annotation, input: ChartInput, mean: number | null): string {
   const label = clean(annotation.label, 120);
+  const { result } = input;
+  const typed = (value: number) => exactly(value, result, 10);
   if (annotation.kind === 'line') {
-    const { format } = readingOf(input.result);
-    if (annotation.at === 'mean') return mean === null ? '' : `${label || 'Moyenne'} : ${format(mean)}`;
-    return label || format(annotation.at);
+    if (annotation.at !== 'mean') return `${label && `${label} : `}${typed(annotation.at)}`;
+    return mean === null ? '' : `${label || MEAN} : ${exactly(mean, result, result.decimals + 1)}`;
   }
-  if (annotation.kind !== 'band' || label) return label;
-  const { format, compared } = readingOf(input.result);
+  if (annotation.kind !== 'band') return label;
   const { at } = annotation;
-  return at === 'previous' ? compared : `De ${format(at.from)} à ${format(at.to)}`;
+  if (at !== 'previous') return label || `De ${typed(at.from)} à ${typed(at.to)}`;
+  const name = label || readingOf(result).compared;
+  return result.points.some(({ previousMasked }) => previousMasked) ? `${name} (${PROTECTED})` : name;
 }
 
 /** Draws a form with its annotations, if it has any: they ask for some room, then for less when the form does not fit. */
@@ -79,6 +88,8 @@ export function annotate(
       [0, head],
       [side, 0],
       [0, 0],
+      // The names of close lines, on three lines each.
+      [0, upright ? 0 : 1.5 * head],
     ] as const) {
       const drawn = margin + top > 0 ? draw({ ...pen, width: pen.width - margin, head: top }) : plain;
       // Narrower, the bars may have turned.
@@ -361,7 +372,9 @@ function place(
     });
     const known = points.filter((point) => point !== null);
     const lost = marks.some(({ previous }, i) => previous !== null && !points[i]);
-    if (!upright || result.grouping.kind !== 'time' || known.length === 0 || lost)
+    // Added up, they would give a masked total away.
+    const hides = result.previousTotalMasked;
+    if (!upright || result.grouping.kind !== 'time' || known.length === 0 || lost || hides)
       return { annotation, room: false };
     const base = Math.min(valueAt(0), bottom);
     const runs: Point[][] = [[]];
@@ -419,7 +432,9 @@ function place(
   // A name and an arrow: above, on the right, below, then on the left.
   const drawCallout = (annotation: Extract<Annotation, { kind: 'callout' }>, text: string): Hidden | null => {
     const point = anchors.get(annotation.key);
-    if (!point) return { annotation, room: false };
+    // Without a value, there is no mark to point at.
+    if (!point || marks.find(({ key }) => key === annotation.key)?.value == null)
+      return { annotation, room: false };
     for (const [ux, uy] of [
       [0, -1],
       [1, 0],
@@ -530,28 +545,36 @@ function around([a, b]: Segment, texts: readonly Box[], margin: number): Segment
   return pieces;
 }
 
-/** See the function of the same name in `registry.ts`, which loads this one. */
-export function hiddenAnnotations(kind: ChartKind, input: ChartInput, context?: DrawContext): Annotation[] {
+function hiddenIn(kind: ChartKind, input: ChartInput, context: DrawContext): Hidden[] {
   if (annotationsOf(kind, input).length === 0 || chartRefusal(kind, input) || isTooLarge(input)) return [];
   const draw = formOf(kind, input) as ReturnType<typeof annotate>;
   let hidden: Hidden[] = [];
-  fitChart(context ?? LARGE, (pen) => {
+  fitChart(context, (pen) => {
     const drawn = draw?.(pen) ?? null;
     hidden = drawn?.hidden ?? [];
     return drawn;
   });
-  return hidden.filter(({ room }) => context !== undefined || !room).map(({ annotation }) => annotation);
+  return hidden;
 }
+/** See the function of the same name in `registry.ts`, which loads this one. */
+export const hiddenAnnotations = (kind: ChartKind, input: ChartInput, context?: DrawContext): Annotation[] =>
+  hiddenIn(kind, input, context ?? LARGE)
+    .filter(({ room }) => context !== undefined || !room)
+    .map(({ annotation }) => annotation);
 
 /** In words, for the text alternative: also those that are not drawn, which are said to be hidden. */
-export function describeAnnotations(kind: ChartKind, input: ChartInput): string {
+export function describeAnnotations(
+  kind: ChartKind,
+  input: ChartInput,
+  context: DrawContext = LARGE,
+): string {
   const annotations = annotationsOf(kind, input);
   if (annotations.length === 0) return '';
-  const hidden = hiddenAnnotations(kind, input);
+  const hidden = hiddenIn(kind, input, context).map(({ annotation }) => annotation);
   const marks = marksOf(input.result);
   const mean = meanOf(marks);
   const say = (annotation: Annotation) => {
-    const text = wordsOf(annotation, input, mean) || clean(annotation.label, 120) || 'Moyenne';
+    const text = wordsOf(annotation, input, mean) || clean(annotation.label, 120) || MEAN;
     if (annotation.kind !== 'event' && annotation.kind !== 'callout') return text;
     const own = marks.find(({ key }) => key === annotation.key)?.label ?? formatPeriodKey(annotation.key);
     return `${clean(own, 60)}, ${text}`;

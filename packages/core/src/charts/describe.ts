@@ -1,9 +1,9 @@
 import type { ChartKind, DataResult } from '../schema/index.ts';
 import { chartMessage } from './chart.ts';
-import { clean } from './draw.ts';
+import { clean, type DrawContext } from './draw.ts';
 import { changeOf, formatAmount, formatNumber, formatRange } from './numbers.ts';
 import { marksOf, NONE, noData, OTHERS, PROTECTED } from './points.ts';
-import { annotationsText, shapeOf } from './registry.ts';
+import { annotationsText, hasPanels, panelsText, shapeOf } from './registry.ts';
 import type { ChartInput } from './shape.ts';
 
 const UNITS = { year: 'année', quarter: 'trimestre', month: 'mois' };
@@ -54,7 +54,8 @@ export function describeKpi(label: string, result: DataResult): string {
   );
 }
 
-export function describeChart(kind: ChartKind, input: ChartInput): string {
+/** With the context of the drawing, also says which annotations find no room in it. */
+export function describeChart(kind: ChartKind, input: ChartInput, context?: DrawContext): string {
   const { result } = input;
   const shape = shapeOf(kind);
   const form = shape?.name ?? 'Graphique';
@@ -70,9 +71,9 @@ export function describeChart(kind: ChartKind, input: ChartInput): string {
   // The same sentence as in the drawing.
   const instead = chartMessage(kind, input);
   if (instead) return `${form}. ${join(about, ', ')}. ${instead}.`;
-  const annotations = annotationsText(kind, input);
-  if (shape?.describe)
-    return join([`${form}. ${join(about, ', ')}. ${shape.describe(input)}`, annotations], ' ');
+  const annotations = annotationsText(kind, input, context);
+  const special = hasPanels(kind, input) ? panelsText(input) : shape?.describe?.(input);
+  if (special !== undefined) return join([`${form}. ${join(about, ', ')}. ${special}`, annotations], ' ');
 
   const marks = marksOf(result);
   const own = marks.filter(({ key }) => key !== NONE && key !== OTHERS);

@@ -98,6 +98,30 @@ export function multiples(kind: ChartKind, input: ChartInput): (pen: Pen) => Dra
   };
 }
 
+const count = (n: number, one: string, many: string) => `${n} ${n < 2 ? one : many}`;
+/** In words: what is drawn, not the sums of the panels, which are not. */
+export function describePanels(result: DataResult): string {
+  const panels = panelsOf(result);
+  const { format, unitName } = readingOf(result);
+  const all = panels.flatMap(({ label, marks }) => marks.map((mark) => ({ ...mark, panel: label })));
+  const shown = all.flatMap((mark) => (mark.value === null ? [] : [{ ...mark, value: mark.value }]));
+  const masked = all.filter((mark) => mark.masked).length;
+  const missing = all.length - shown.length - masked;
+  const say = (word: string, sign: number) => {
+    const [first] = shown.toSorted((a, b) => sign * (b.value - a.value));
+    if (!first) return [];
+    const figure = `${format(first.value)}${unitName && ` ${unitName}`}`;
+    return [`${word} affiché : ${clean(first.panel, 60)}, ${clean(first.label, 60)}, ${figure}.`];
+  };
+  return [
+    `${panels.length} vignettes à la même échelle : ${panels.map(({ label }) => clean(label, 40)).join(', ')}.`,
+    ...say('Maximum', 1),
+    ...say('Minimum', -1),
+    ...(masked > 0 ? [`${count(masked, 'valeur protégée', 'valeurs protégées')}.`] : []),
+    ...(missing > 0 ? [`${count(missing, 'valeur non disponible', 'valeurs non disponibles')}.`] : []),
+  ].join(' ');
+}
+
 const isEmpty = ({ marks }: Panel) => valuesOf(marks).length === 0;
 // In the place of the marks. Null: it does not fit.
 function sentence(pen: Pen, { marks }: Panel, width: number, top: number, height: number): SvgNode[] | null {

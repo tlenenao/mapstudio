@@ -66,7 +66,8 @@ export const inputOf = (result: DataResult, more: Partial<ChartInput> = {}): Cha
 
 /** The forms that can be drawn once for each series. For the others, the option waits for another form. */
 export const PANELS: readonly ChartKind[] = ['bar', 'line', 'area', 'lollipop'];
-const hasPanels = (kind: ChartKind, { options }: ChartInput) => options.multiples && PANELS.includes(kind);
+export const hasPanels = (kind: ChartKind, { options }: ChartInput) =>
+  options.multiples && PANELS.includes(kind);
 
 // Far above any real figure, and low enough for a sum or a difference to stay finite.
 const LIMIT = 1e300;
@@ -94,8 +95,10 @@ export const hiddenAnnotations = (
 ): ChartOptions['annotations'] =>
   extras ? extras.hiddenAnnotations(kind, input, context) : input.options.annotations;
 /** What the annotations say. Empty: there are none. */
-export const annotationsText = (kind: ChartKind, input: ChartInput): string =>
-  extras?.describeAnnotations(kind, input) ?? '';
+export const annotationsText = (kind: ChartKind, input: ChartInput, context?: DrawContext): string =>
+  extras?.describeAnnotations(kind, input, context) ?? '';
+/** What the panels show. Without them, the form is refused before. */
+export const panelsText = ({ result }: ChartInput): string => extras?.describePanels(result) ?? '';
 
 /**
  * What is wrong with these data in this form. See `chartRefusal` for what takes the place of the drawing.

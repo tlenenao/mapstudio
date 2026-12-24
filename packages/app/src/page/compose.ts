@@ -200,23 +200,22 @@ export async function compose(
   const placed = readingOrder(page).filter(({ id }) => Object.hasOwn(layout.rects, id));
 
   const before = new Map(previous?.document.pages[0]?.blocks.map((block) => [block.id, block]));
+  const contextOf = (content: ComputedBlock['content']) =>
+    content.kind === 'drawing'
+      ? { size: content.drawingRect, theme, body: layout.grid.body, measureText: measurer.measureText }
+      : undefined;
   const computed: { block: Block; shown: ComputedBlock }[] = [];
   for (const block of placed) {
     const old = before.get(block.id);
     const rect = layout.rects[block.id] as Rect;
     const data = dataOf(block);
+    const content = await contentOf(block, { rect, grid: layout.grid, theme, data, measurer });
     const next: ComputedBlock = {
       id: block.id,
       rect: { ...rect },
       rotation: block.placement.mode === 'free' ? block.placement.rotation : 0,
-      alt: altOf(block, data),
-      content: await contentOf(block, {
-        rect,
-        grid: layout.grid,
-        theme,
-        data,
-        measurer,
-      }),
+      alt: altOf(block, data, contextOf(content)),
+      content,
     };
     computed.push({ block, shown: old && same(old, next) ? old : next });
   }
@@ -234,10 +233,7 @@ export async function compose(
   for (const { block, shown } of computed) {
     const add = (kind: BlockProblem['kind'], detail = '') => problems.push({ block: block.id, kind, detail });
     const data = dataOf(block);
-    const size = shown.content.kind === 'drawing' ? shown.content.drawingRect : null;
-    const { measureText } = measurer;
-    const context = size ? { size, theme, body: layout.grid.body, measureText } : undefined;
-    const problem = data && dataProblem(block, data, context);
+    const problem = data && dataProblem(block, data, contextOf(shown.content));
     if (problem) add(problem.kind, problem.detail);
     const missing = missingIn(shown.content, theme);
     if (missing) add('missing-glyph', missing);

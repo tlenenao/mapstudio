@@ -14,9 +14,9 @@ const drawing =
     const reading = readingOf(input.result);
     const { highlight, annotations } = input.options;
     const accent = marks.some(({ key, value }) => key === highlight && value !== null) ? highlight : null;
-    const previous = annotations.some(
-      ({ kind, ...band }) => kind === 'band' && 'at' in band && band.at === 'previous',
-    );
+    const previous =
+      !input.result.previousTotalMasked &&
+      annotations.some(({ kind, ...band }) => kind === 'band' && 'at' in band && band.at === 'previous');
     const look: Look = { ordered: isOrdered(input), accent, previous };
     return (pen: Pen) => draw(pen, marks, reading, look);
   };

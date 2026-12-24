@@ -10,12 +10,13 @@ import {
   MIDDLE,
   max,
   message,
+  namesOf,
   type Pen,
   round,
   wrap,
 } from './draw.ts';
 import { changeOf, formatChange, formatNumber } from './numbers.ts';
-import { marksOf, PROTECTED } from './points.ts';
+import { marksOf, OTHERS, PROTECTED } from './points.ts';
 import type { ChartInput } from './shape.ts';
 
 export type TableDecor = BlockOf<'table'>['decor'];
@@ -31,11 +32,15 @@ export type TableView = {
     heat?: 0 | 1 | 2 | 3 | 4;
     // Its cell says it in words.
     spark?: (number | null)[];
+    // Places in `spark` of the protected values.
+    hatched?: number[];
     change?: TableChange;
     masked?: true;
   }[];
   // Rows that are not there.
   cut: number;
+  // Sentences under the rows, without a full stop.
+  notes?: string[];
 };
 const MISSING = 'n.\u00a0d.';
 const UNITS = { year: 'Année', quarter: 'Trimestre', month: 'Mois' };
@@ -67,10 +72,9 @@ export function tableOf(input: ChartInput, decor: TableDecor): TableView {
       : grouping.kind === 'dimension'
         ? clean(grouping.name)
         : '';
-  const beside = others.map((other) => ({
-    other,
-    marks: new Map(marksOf(other).map((mark) => [mark.key, mark])),
-  }));
+  const keys = new Set(marks.map(({ key }) => key));
+  const beside = others.map((other) => besideOf(other, keys));
+  const notes = beside.flatMap(({ note }) => note ?? []);
   return {
     columns: [
       { name: first, align: 'left', kind: 'text' },
@@ -87,8 +91,17 @@ export function tableOf(input: ChartInput, decor: TableDecor): TableView {
       const change = known ? changeOf(value, previous, additivity, unit) : null;
       const word = !change ? null : change.amount > 0 ? 'hausse' : change.amount < 0 ? 'baisse' : 'stable';
       const good = (word === 'hausse') === (direction === 'up-is-good');
-      const spark = lines.map((one) => one.points.find((point) => point.key === key)?.value ?? null);
+      // Added up, the values of a protected row would give it away.
+      const months = masked ? [] : lines.map((one) => one.points.find((point) => point.key === key));
+      const spark = months.map((month) => month?.value ?? null);
+      const hatched = months.flatMap((month, i) => (month?.masked ? [i] : []));
       const ends = spark.filter((one) => one !== null);
+      const trend =
+        ends.length > 0
+          ? `de ${write(ends[0] as number, result)} à ${write(ends.at(-1) as number, result)}${hatched.length > 0 ? ` (${PROTECTED})` : ''}`
+          : hatched.length > 0
+            ? 'protégé'
+            : null;
       return {
         cells: [
           label,
@@ -104,22 +117,12 @@ export function tableOf(input: ChartInput, decor: TableDecor): TableView {
                       : MISSING,
               ]
             : []),
-          ...(lines.length > 0
-            ? [
-                ends.length === 0
-                  ? null
-                  : `de ${write(ends[0] as number, result)} à ${write(ends.at(-1) as number, result)}`,
-              ]
-            : []),
-          ...beside.map(({ other, marks }) => {
-            const mark = marks.get(key);
-            if (mark?.masked || other.totalMasked) return 'protégé';
-            return mark?.value == null ? MISSING : write(mark.value, other);
-          }),
+          ...(lines.length > 0 ? [trend] : []),
+          ...beside.map(({ textOf }) => textOf(key)),
         ],
         ...(decor.bars && value !== null ? { bar: longest === 0 ? 0 : value / longest } : {}),
         ...(decor.heat && value !== null ? { heat: classOf(value, low, high) } : {}),
-        ...(ends.length > 0 ? { spark } : {}),
+        ...(ends.length > 0 ? { spark, ...(hatched.length > 0 ? { hatched } : {}) } : {}),
         ...(decor.arrows && word
           ? {
               change: {
@@ -132,7 +135,33 @@ export function tableOf(input: ChartInput, decor: TableDecor): TableView {
       };
     }),
     cut: 0,
+    ...(notes.length > 0 ? { notes } : {}),
   };
+}
+// Each indicator ranks the groups by its own values: its groups, and what its "Autres" holds, may differ.
+function besideOf(other: DataResult, keys: ReadonlySet<string>) {
+  const marks = new Map(marksOf(other).map((mark) => [mark.key, mark]));
+  const same = marks.size === keys.size && [...keys].every((key) => marks.has(key));
+  const folds = marks.has(OTHERS);
+  const textOf = (key: string): string => {
+    const mark = marks.get(key);
+    if (mark?.masked || other.totalMasked) return 'protégé';
+    if (key === OTHERS && !same) return 'non comparable';
+    if (!mark && folds) return 'non détaillé';
+    return mark?.value == null ? MISSING : write(mark.value, other);
+  };
+  const unseen = [...marks.values()].filter(({ key }) => !keys.has(key) || (key === OTHERS && !same));
+  const names = unseen.map(({ label }) => clean(label, 40));
+  const [listed, more] = names.length > 4 ? [names.slice(0, 3), names.length - 3] : [names, 0];
+  const parts = [
+    ...(names.length > 0
+      ? [`non affichés : ${listed.join(', ')}${more > 0 ? ` et ${more} autres` : ''}`]
+      : []),
+    ...(folds && [...keys].some((key) => key !== OTHERS && !marks.has(key))
+      ? ['« non détaillé » : dans « Autres » ou sans donnée']
+      : []),
+  ];
+  return { textOf, note: parts.length > 0 ? `${clean(other.name, 60)} : ${parts.join(' ; ')}` : null };
 }
 // Five equal steps between the lowest and the highest.
 const classOf = (value: number, low: number, high: number) =>
@@ -164,7 +193,13 @@ type Layout = {
   count: number;
 };
 
-function layOut(pen: Pen, { columns, rows, cut }: TableView): Layout | null {
+// The name of a column and its unit, "" without one.
+function partsOf(head: string): [string, string] {
+  const at = head.endsWith(')') ? head.lastIndexOf(' (') : -1;
+  return at < 0 ? [head, ''] : [head.slice(0, at), head.slice(at + 1)];
+}
+// Last resort before no table at all: `cutHeads`.
+function layOut(pen: Pen, { columns, rows, cut, notes }: TableView, cutHeads: boolean): Layout | null {
   const { em, line, width, height, size } = pen;
   const gap = 1.4 * em;
   const measureHead = (text: string) => pen.measure(text, 700, HEAD * size);
@@ -175,7 +210,9 @@ function layOut(pen: Pen, { columns, rows, cut }: TableView): Layout | null {
     const text = max(rows.map(({ cells }) => (cells[i] == null ? 0 : pen.measure(clean(cells[i], 300)))));
     const missing = rows.some(({ cells }) => cells[i] == null) ? 3 * em : 0;
     // On two lines at least for a long name.
-    const narrow = Math.max(word, 0.55 * head);
+    const whole = Math.max(word, 0.55 * head);
+    const [, unit] = partsOf(heads[i] as string);
+    const narrow = cutHeads ? Math.min(whole, Math.max(6 * em, Math.min(measureHead(unit), 14 * em))) : whole;
     if (kind === 'text')
       return { text, least: Math.min(Math.max(text, word), 6 * em), wish: Math.max(text, head) };
     if (kind === 'spark') return { text: 0, least: 5 * em, wish: Math.max(9 * em, head) };
@@ -191,20 +228,38 @@ function layOut(pen: Pen, { columns, rows, cut }: TableView): Layout | null {
   const wanted = sizes.reduce((sum, one) => sum + one.wish - one.least, 0);
   const share = wanted > 0 ? Math.min(1, (width - least) / wanted) : 0;
   const rest = Math.max(0, width - least - share * wanted) / columns.length;
+  const headIn = (name: string, own: number) => {
+    const whole = wrap(name, own, 2, measureHead);
+    if (whole.join(' ') === name || !cutHeads) return whole;
+    // The unit is kept: without it, the figures have no meaning.
+    return partsOf(name).flatMap((part) => (part ? wrap(part, own, 1, measureHead) : []));
+  };
   let x = 0;
   const laid = columns.map(({ kind, align }, i): Column => {
     const { text, least, wish } = sizes[i] as (typeof sizes)[number];
     const own = least + share * (wish - least) + rest;
-    const column = { kind, align, x, width: own, text, head: wrap(heads[i] as string, own, 2, measureHead) };
+    const column = { kind, align, x, width: own, text, head: headIn(heads[i] as string, own) };
     x += own + gap;
     return column;
   });
+  if (!cutHeads && laid.some((column, i) => column.head.join(' ') !== heads[i])) return null;
   const head = max(laid.map((column) => column.head.length)) * HEAD * line + 0.5 * em;
 
-  const written = rows.map(({ cells }) =>
+  const isNamed = laid[0]?.kind === 'text';
+  const names = isNamed
+    ? namesOf(
+        rows.map(({ cells }) => clean(cells[0] ?? '', 300)),
+        laid[0]?.width ?? 0,
+        2,
+        pen,
+      )
+    : [];
+  if (!names) return null;
+  const written = rows.map(({ cells }, r) =>
     laid.map(({ kind, width }, i) => {
       const cell = cells[i];
       if (cell == null || kind === 'spark') return [];
+      if (i === 0 && isNamed) return names[r] as string[];
       return kind === 'text' ? wrap(clean(cell, 300), width, 2, pen.measure) : [clean(cell, 300)];
     }),
   );
@@ -217,7 +272,7 @@ function layOut(pen: Pen, { columns, rows, cut }: TableView): Layout | null {
       bottom += heights[shown++] as number;
     return shown;
   };
-  const foot = (shown: number) => footOf(pen, rows.slice(0, shown), rows.length - shown + cut);
+  const foot = (shown: number) => footOf(pen, rows.slice(0, shown), rows.length - shown + cut, notes);
   let shown = until(height);
   // The note takes the place of a row, which adds one to what it says.
   for (;;) {
@@ -232,11 +287,18 @@ function layOut(pen: Pen, { columns, rows, cut }: TableView): Layout | null {
   const bottom = head + heights.slice(0, shown).reduce((a, b) => a + b, 0);
   return { columns: laid, head, tops, lines: written, bottom, count: shown };
 }
+const SCALE = 'Tendance : échelle propre à chaque ligne';
 // What the reader must know under the rows. Null: it does not fit.
-function footOf(pen: Pen, rows: TableView['rows'], cut: number) {
+function footOf(pen: Pen, rows: TableView['rows'], cut: number, sentences: readonly string[] = []) {
+  const said = [...(rows.some(({ spark }) => spark) ? [SCALE] : []), ...sentences];
+  const wrapped = said.map((one) => wrap(one, pen.width, 5, pen.measure));
+  if (wrapped.some((lines, i) => lines.join(' ') !== said[i])) return null;
   const notes = legend(pen, [
-    ...(rows.some(({ masked }) => masked) ? [{ mark: 'hatch', label: PROTECTED } as const] : []),
+    ...(rows.some(({ masked, hatched }) => masked || hatched)
+      ? [{ mark: 'hatch', label: PROTECTED } as const]
+      : []),
     ...(cut > 0 ? [{ mark: 'none', label: cutText(cut) } as const] : []),
+    ...wrapped.flat().map((label) => ({ mark: 'none', label }) as const),
   ]);
   // A thinner space than above a drawing: here it is above the notes.
   return notes && { nodes: notes.nodes, height: Math.max(0, notes.height - 0.2 * pen.em) };
@@ -244,10 +306,12 @@ function footOf(pen: Pen, rows: TableView['rows'], cut: number) {
 
 const fitted = (context: DrawContext, view: TableView) => {
   let layout: Layout | null = null;
-  const drawing = fit(context, context.body, (pen) => {
-    layout = layOut(pen, view);
-    return layout && draw(pen, view, layout);
-  });
+  const attempt = (cutMiddle: boolean, cutHeads: boolean) =>
+    fit(context, context.body, (pen) => {
+      layout = layOut({ ...pen, cutMiddle }, view, cutHeads);
+      return layout && draw(pen, view, layout);
+    });
+  const drawing = attempt(false, false) ?? attempt(true, false) ?? attempt(true, true);
   return { drawing, layout: layout as Layout | null };
 };
 /** The table as it is drawn in this frame: whole rows, and the number of those that are left out. */
@@ -326,31 +390,19 @@ function draw(pen: Pen, view: TableView, layout: Layout): SvgNode[] {
         continue;
       }
       if (kind === 'spark') {
-        if (row.spark)
-          nodes.push(
-            ...spark(
-              row.spark,
-              { x, y: middle - 0.5 * em, width: Math.min(width, 12 * em), height: em },
-              color,
-              accent,
-            ),
-          );
-        else nodes.push(pen.write(x, baseline, clean(cell, 300)));
+        if (row.spark) {
+          const box = { x, y: middle - 0.5 * em, width: Math.min(width, 12 * em), height: em };
+          nodes.push(...spark(row.spark, box, color, accent));
+          const step = box.width / row.spark.length;
+          for (const i of row.hatched ?? []) hidden.push({ ...box, x: x + i * step, width: step });
+        } else nodes.push(pen.write(x, baseline, clean(cell, 300)));
         continue;
       }
       if (isHeat) {
         const wide = Math.max(own, 3.5 * em) + 0.8 * em;
-        nodes.push(
-          bar(
-            {
-              x: Math.max(x - 0.4 * em, right + 0.4 * em - wide),
-              y: top + 0.1,
-              width: Math.min(wide, right - x + 0.8 * em),
-              height: height - 0.2,
-            },
-            fill,
-          ),
-        );
+        const from = Math.max(0, x - 0.4 * em, right + 0.4 * em - wide);
+        const to = Math.min(pen.width, right + 0.4 * em);
+        nodes.push(bar({ x: from, y: top + 0.1, width: to - from, height: height - 0.2 }, fill));
       }
       const ink = contrastRatio(text, fill) >= contrastRatio(background, fill) ? text : background;
       const sense = kind === 'change' ? row.change?.sense : undefined;
@@ -382,7 +434,7 @@ function draw(pen: Pen, view: TableView, layout: Layout): SvgNode[] {
     }
   }
   if (hidden.length > 0) nodes.push(hatch(hidden, muted));
-  const notes = footOf(pen, rows, view.rows.length - count + view.cut);
+  const notes = footOf(pen, rows, view.rows.length - count + view.cut, view.notes);
   if (notes && notes.nodes.length > 0)
     nodes.push(element('g', { transform: `translate(0 ${round(bottom + 0.3 * em)})` }, notes.nodes));
   return [...rules, ...nodes];
@@ -397,9 +449,8 @@ function spark(
   const known = values.filter((value) => value !== null);
   const [low, high] = [Math.min(...known), Math.max(...known)];
   const place = (value: number, i: number) => {
-    const across = values.length > 1 ? i / (values.length - 1) : 0.5;
     const up = high > low ? (value - low) / (high - low) : 0.5;
-    return `${round(x + 0.6 + across * (width - 1.2))},${round(y + height - up * height)}`;
+    return `${round(x + ((i + 0.5) / values.length) * width)},${round(y + height - up * height)}`;
   };
   const d = values.map((value, i) => {
     if (value === null) return '';
@@ -431,10 +482,11 @@ function arrow(word: TableChange['word'], x: number, middle: number, em: number)
 // Below the 2,000 characters of a text alternative.
 const LONGEST = 1900;
 /** Give it the table of `fitTable`: it reads the rows that are there. */
-export function describeTable(title: string, { columns, rows, cut }: TableView): string {
+export function describeTable(title: string, { columns, rows, cut, notes = [] }: TableView): string {
   const name = clean(title);
   const names = columns.map((column) => clean(column.name, 60));
   const about = `Tableau${name ? ` « ${name} »` : ''}. ${count(rows.length + cut, 'ligne', 'lignes')}, ${count(columns.length, 'colonne', 'colonnes')}.`;
+  const end = [...(cut > 0 ? [cutText(cut)] : []), ...notes].map((note) => ` ${note}.`).join('');
   let text = about;
   for (const [i, { cells, change, masked }] of rows.entries()) {
     const said = cells.flatMap((cell, c) => {
@@ -444,10 +496,12 @@ export function describeTable(title: string, { columns, rows, cut }: TableView):
       return c === 0 && kind === 'text' ? [] : [`${names[c] ? `${names[c]} ` : ''}${word}${value}`];
     });
     const first = columns[0]?.kind === 'text' ? `${clean(cells[0] ?? '', 100) || '—'} : ` : '';
-    const sentence = ` ${first}${said.join(', ')}.`;
-    if (text.length + sentence.length > LONGEST)
-      return `${text} Et ${count(rows.length - i + cut, 'autre ligne', 'autres lignes')}.`;
+    const sentence = ` ${first}${said.join(', ')}.`.replace(/\.\.$/, '.');
+    if (text.length + sentence.length + end.length > LONGEST) {
+      const rest = ` Et ${count(rows.length - i + cut, 'autre ligne', 'autres lignes')}.`;
+      return `${text}${rest}${notes.map((note) => ` ${note}.`).join('')}`;
+    }
     text += sentence;
   }
-  return cut > 0 ? `${text} ${cutText(cut)}.` : text;
+  return text + end;
 }
