@@ -36,7 +36,7 @@ jobs:
         if: ${{ !cancelled() }}
       - run: PORT=21100 docker compose up --detach --wait
         if: ${{ !cancelled() }}
-      - run: pnpm exec playwright test --project scenarios --workers 1 --repeat-each 5 --grep '^15 ' --reporter list,./packages/app/tests/scenarios/report.ts
+      - run: pnpm exec playwright test --project scenarios --workers 1 --repeat-each 5 --grep '15 Export' --reporter list,./packages/app/tests/scenarios/report.ts
         if: ${{ !cancelled() }}
         env: { SERVICE_URL: "http://127.0.0.1:21100" }
       - run: docker compose logs --timestamps

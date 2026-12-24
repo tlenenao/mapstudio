@@ -132,6 +132,6 @@ export async function untilShown(page: Page, selector: string, action?: () => Pr
   await action?.();
   return page.evaluate(() => (window as unknown as { shown: Promise<number> }).shown);
 }
-/** Nothing left to do from the last gesture. */
+/** Nothing left to do from the last gesture. Chromium sometimes only says so after 30 s. */
 export const calm = (page: Page) =>
-  page.evaluate(() => new Promise<void>((done) => requestIdleCallback(() => done())));
+  page.evaluate(() => new Promise<void>((done) => requestIdleCallback(() => done(), { timeout: 1000 })));
