@@ -700,7 +700,10 @@ describe('two groupings', () => {
     ['the same dimension', REPAIRS, { ...byOutcome, splitBy }, 'split-not-computable'],
     [
       'the same field under two names',
-      { ...REPAIRS, dimensions: [...REPAIRS.dimensions, { id: 'state', name: 'État', field: 'outcome' }] },
+      {
+        ...REPAIRS,
+        dimensions: [...REPAIRS.dimensions, { id: 'state', name: 'État', field: 'outcome', zoning: null }],
+      },
       { ...byOutcome, splitBy: { ...splitBy, dimension: 'state' } },
       'split-not-computable',
     ],
@@ -717,7 +720,10 @@ describe('two groupings', () => {
       'a field that the layer does not have',
       {
         ...REPAIRS,
-        dimensions: [REPAIRS.dimensions[0] as never, { id: 'outcome', name: 'Issue', field: 'gone' }],
+        dimensions: [
+          REPAIRS.dimensions[0] as never,
+          { id: 'outcome', name: 'Issue', field: 'gone', zoning: null },
+        ],
       },
       crossed,
       'unknown-field',

@@ -367,7 +367,10 @@ describe('rows and pages', () => {
     const described = describedAs({ maxRecordCount: 2 }, { supportsPaginationOnAggregatedQueries: true });
     serve(layerOf(make(30), described));
     const request = { ...byZone, splitBy, period: { kind: 'between', from: '2024-04-01', to: '2024-09-30' } };
-    const instants: Indicator = { ...REPAIRS, date: { field: 'repaired_on', precision: 'instant' } };
+    const instants: Indicator = {
+      ...REPAIRS,
+      date: { field: 'repaired_on', precision: 'instant', finest: 'day' },
+    };
     const { points, series } = await run(instants, request as DataRequest);
     expect(points.map(({ value }) => value)).toEqual([10, 10, 10]);
     expect(series?.map((one) => one.points.map(({ value }) => value))).toEqual([
