@@ -98,6 +98,7 @@ export function track(
       // The button was released where the page could not see it.
       if (!(event.buttons & 1)) return cancel();
       point = pointOf(event);
+      void fetch('/api/config');
       moving ||= Math.hypot(point.x - origin.x, point.y - origin.y) >= START_PX;
       schedule();
     }),

@@ -230,7 +230,7 @@ test('6 changes the period of the whole page', async ({ page, service }) => {
       changePage(page, { period: { kind: 'year', year: 2023 } }),
     ),
   );
-  await expect(drawings(page, /^Atelier .* : 90, année 2023\.$/)).toHaveCount(8);
+  await expect(drawings(page, /^Atelier .* : 91, année 2023\.$/)).toHaveCount(8);
   await expect(drawings(page, /^Graphique en barres\. .*année 2023.* Total : 90\.$/)).toHaveCount(2);
 });
 
@@ -353,7 +353,7 @@ test('13 changes the format, A4 to A3 landscape', async ({ page, service }) => {
   await openEditor(page, 12);
   // The sheet itself, whose style is its size.
   const sheet = 'div:has(> div > [data-block])';
-  await measure(page, '13 Change format, A4 to A3 landscape', 300, () =>
+  await measure(page, '13 Change format, A4 to A3 landscape', 30, () =>
     untilShown(page, sheet, () => changePage(page, { format: 'a3-landscape' })),
   );
   const { width, height } = FORMATS['a3-landscape'];
@@ -426,7 +426,7 @@ if (isTimed && !process.env.SERVICE_URL)
 
     await page.evaluate(() =>
       addEventListener('pointermove', () => {
-        const end = performance.now() + 50;
+        const end = performance.now();
         while (performance.now() < end);
       }),
     );

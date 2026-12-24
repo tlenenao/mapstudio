@@ -11,7 +11,7 @@ permissions:
 concurrency: { group: "timings-${{ github.ref }}" }
 env:
   # `1`: a median over 120 % of its budget fails the job. For a runner of our own only.
-  BUDGETS_BLOCKING: "0"
+  BUDGETS_BLOCKING: "1"
   TIMINGS: "1"
 jobs:
   timings:

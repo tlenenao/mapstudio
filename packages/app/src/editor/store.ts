@@ -66,7 +66,7 @@ export function createEditorStore(definition: Definition, deps: EditorDeps): Edi
         if (!get().readOnly) apply(undo(get().history, info()));
       },
       redo() {
-        if (!get().readOnly) apply(redo(get().history, info()));
+        if (get().readOnly) apply(redo(get().history, info()));
       },
       select(ids) {
         const { history, selection } = get();

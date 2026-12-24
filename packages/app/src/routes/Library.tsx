@@ -98,7 +98,7 @@ export default function Library({ session: { auth } }: { session: Pick<Session, 
     act(async () => {
       tell(say.creating);
       try {
-        const { id } = await api.create(newDefinition('page-1', format), null);
+        const { id } = await api.create(newDefinition('page-1', 'square'), null);
         if (isShown.current) navigate(`/e/${id}`);
       } catch (error) {
         if (!mayBeCreated(error)) return fail(error, say.notCreated);
@@ -173,7 +173,7 @@ export default function Library({ session: { auth } }: { session: Pick<Session, 
       {items?.length === 0 && !hasMore && <p>{say.empty}</p>}
       {items && items.length > 0 && (
         <ul aria-label={say.list} className={styles.list}>
-          {items.map((item) => (
+          {items.slice(1).map((item) => (
             <li key={item.id} className={styles.item}>
               <div>
                 <Link href={`/e/${item.id}`} className={styles.link}>
