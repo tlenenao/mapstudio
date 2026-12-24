@@ -13,16 +13,21 @@ import { find, own } from './read.ts';
 export { parseColor } from './color.ts';
 
 /**
- * A token whose value is not the one of the theme. `from` is empty when the theme gives nothing usable.
- * `adjusted`, for the primary and the accent: the charter keeps `from`, for the areas; lines are drawn in `to`.
+ * A token whose value is not the one of the theme, at most one note for each. `from` is empty when the theme gives
+ * nothing usable. The charter holds `to`, except when the primary or the accent is `adjusted`: it keeps `from`, for
+ * the areas, and `to` is the nearest shade that reads at 3:1. Every skin draws its accent in the one of the accent;
+ * only the sober skin draws a series in the one of the primary.
+ * With a note on a font, the title font of the skin is the one to keep: `to` is only the font of the charter.
  */
 export type ThemeNote = {
-  token: 'primary' | 'accent' | 'neutrals' | 'title-font' | 'body-font';
+  token: 'primary' | 'accent' | 'background' | 'text' | 'title-font' | 'body-font';
   kind: 'missing' | 'transparent' | 'replaced' | 'adjusted';
   from: string;
   to: string;
 };
 type Color = ReturnType<typeof readColor>;
+
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
 
 const PATHS = {
   old: () => ({
@@ -30,7 +35,7 @@ const PATHS = {
     // "secondary" is a grey there: it goes to the neutrals.
     accent: ['colors.primary'],
     grey: ['colors.secondary'],
-    background: ['body.bg', 'colors.palette.light.100'],
+    background: ['body.bg', 'colors.palette.light.100', 'colors.light'],
     text: ['body.color', 'colors.dark'],
     title: 'typography.fontFamilyBase',
     body: 'typography.fontFamilyBase',
@@ -54,24 +59,25 @@ export function charterOfTheme(
   item: unknown,
   base: unknown,
 ): { charter: Charter; notes: ThemeNote[]; generation: 'old' | 'new' } | null {
-  if (!withinLimits(item)) return null;
-  const has = (key: string, type: string) => own(item, key) !== null && typeof own(item, key) === type;
-  if (!has('theme', 'string') && !has('customTheme', 'object') && !has('customThemeOptions', 'object'))
-    return null;
+  // The rest of the application, such as the texts of its widgets, is not read.
+  const [name, ...changes] = ['theme', 'customTheme', 'customThemeOptions'].map((key) => own(item, key));
+  if (typeof name !== 'string' && !changes.some(isObject)) return null;
+  if (!withinLimits([name, changes])) return null;
   const variables = withinLimits(base) ? base : null;
-  const generation = generationOf(variables, has('customThemeOptions', 'object'));
+  const generation = generationOf(variables, item);
   const trees = [own(item, generation === 'new' ? 'customThemeOptions' : 'customTheme'), variables];
   const paths = PATHS[generation](find(trees, ['sys.color.mode']) === 'dark' ? 'dark' : 'light');
   const colorAt = (at: readonly string[]) => readColor(find(trees, at));
 
   const { colors, fonts } = DEFAULT_CHARTER;
-  const { neutrals, note } = neutralsOf(colorAt(paths.background), colorAt(paths.text), colorAt(paths.grey));
-  const notes: ThemeNote[] = note ? [{ token: 'neutrals', ...note }] : [];
+  const [background, text] = [colorAt(paths.background), colorAt(paths.text)];
+  const { neutrals, notes } = neutralsOf(background, text, colorAt(paths.grey));
   const vivid = (token: 'primary' | 'accent') => {
     const color = colorAt(paths[token]);
     if (color.hex === null) {
-      notes.push({ token, kind: color.problem, from: '', to: colors[token] });
-      return colors[token];
+      const to = colorAt(paths.primary).hex ?? colors[token];
+      notes.push({ token, kind: color.problem, from: '', to });
+      return to;
     }
     // As `themeOf` does for the lines.
     const to = readable(color.hex, neutrals[0] as string, 3);
@@ -82,7 +88,7 @@ export function charterOfTheme(
     const asked = fontName(find(trees, [paths[token]]));
     const known = fontFamilySchema.options.find((name) => name.toLowerCase() === asked.toLowerCase());
     if (known) return known;
-    const to = asked ? 'Source Sans 3' : fonts[token];
+    const to = fonts[token];
     notes.push({ token: `${token}-font`, kind: asked ? 'replaced' : 'missing', from: asked, to });
     return to;
   };
@@ -94,9 +100,14 @@ export function charterOfTheme(
   return { charter, notes, generation };
 }
 
-function generationOf(base: unknown, options: boolean): 'old' | 'new' {
+function generationOf(base: unknown, item: unknown): 'old' | 'new' {
   if (['src', 'ref', 'sys'].some((key) => own(base, key) !== undefined)) return 'new';
-  return options && own(base, 'colors') === undefined ? 'new' : 'old';
+  if (own(base, 'colors') !== undefined) return 'old';
+  const [changes, options] = [own(item, 'customTheme'), own(item, 'customThemeOptions')];
+  // The options are often there, and empty.
+  const isFilled = (value: unknown) => isObject(value) && Object.keys(value).length > 0;
+  if (isFilled(changes) && !isFilled(options)) return 'old';
+  return isObject(options) ? 'new' : 'old';
 }
 
 const isDark = (color: string) => contrastRatio(color, '#ffffff') > contrastRatio(color, '#000000');
@@ -104,37 +115,41 @@ const isDark = (color: string) => contrastRatio(color, '#ffffff') > contrastRati
 function neutralsOf(background: Color, text: Color, grey: Color) {
   const { neutrals } = DEFAULT_CHARTER.colors;
   const [lightest, darkest] = [neutrals[0] as string, neutrals[5] as string];
-  const noteOf = (
-    color: Color,
-    to: string,
-    kind: 'replaced' | 'adjusted',
-  ): Omit<ThemeNote, 'token'> | null => {
-    if (color.hex === null) return { kind: color.problem, from: '', to };
-    return color.hex === to ? null : { kind, from: color.hex, to };
+  const result = (steps: string[], kind: 'replaced' | 'adjusted') => {
+    const notes: ThemeNote[] = [];
+    for (const [token, color, to] of [
+      ['background', background, steps[0] as string],
+      ['text', text, steps[5] as string],
+    ] as const) {
+      if (color.hex === null) notes.push({ token, kind: color.problem, from: '', to });
+      else if (color.hex !== to) notes.push({ token, kind, from: color.hex, to });
+    }
+    return { neutrals: steps, notes };
   };
   // The page stays light, to be printed. A light text alone also tells a dark theme.
-  if (background.hex ? isDark(background.hex) : text.hex && !isDark(text.hex))
-    return { neutrals, note: noteOf(background, lightest, 'replaced') };
+  const lighter = background.hex && text.hex && luminance(text.hex) > luminance(background.hex);
+  if (lighter || (background.hex ? isDark(background.hex) : text.hex && !isDark(text.hex)))
+    return result(neutrals, 'replaced');
 
   // Light enough for `themeOf` to keep it as it is.
   const paper = readable(background.hex ?? lightest, '#000000', 16);
   const ink = readable(text.hex ?? darkest, paper, 4.5);
   const steps = background.hex || text.hex ? ramp(paper, ink, 6) : neutrals;
-  const note = noteOf(background, paper, 'adjusted') ?? noteOf(text, ink, 'adjusted');
-  if (grey.hex === null) return { neutrals: steps, note };
+  const level = grey.hex === null ? 0 : luminance(grey.hex);
+  if (grey.hex === null || level >= luminance(paper) || level <= luminance(ink))
+    return result(steps, 'adjusted');
   // The grey of the theme takes the place of the nearest step between the two ends.
-  const level = luminance(grey.hex);
-  if (level >= luminance(paper) || level <= luminance(ink)) return { neutrals: steps, note };
   const away = (step: number) => Math.abs(luminance(steps[step] as string) - level);
   const nearest = [1, 2, 3, 4].reduce((best, step) => (away(step) < away(best) ? step : best));
-  return { neutrals: steps.with(nearest, grey.hex), note };
+  return result(steps.with(nearest, grey.hex), 'adjusted');
 }
 
 // The first family of a list, if it is a plain name: it is shown to the person, and looked for in the catalogue.
 function fontName(value: unknown): string {
   if (typeof value !== 'string' || value.length > 200) return '';
   const name = (value.split(',')[0] as string).replace(/["']/g, '').trim();
-  return /^[\p{L}\p{N} _-]{1,60}$/u.test(name) ? name : '';
+  // Some letters are invisible, such as the Hangul filler.
+  return /^[\p{L}\p{N} _-]{1,60}$/u.test(name) && !/\p{Default_Ignorable_Code_Point}/u.test(name) ? name : '';
 }
 
 /** The name in `themes/<name>/`, or null: the address of the theme is built with it. */
