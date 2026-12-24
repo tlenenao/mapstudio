@@ -17,6 +17,12 @@ const OUTPUTS = (['pdf', 'png', 'svg'] satisfies FileOutput[]).map((value) => ({
   label: say.outputs[value],
 }));
 
+// For the causes that another reading does not solve.
+const ADVICE: Partial<Record<string, string>> = {
+  [texts.data.unknownIndicator]: say.problems.unknownIndicator,
+  [texts.data.errors.token]: say.problems.token,
+};
+
 function adviceOf({ kind, detail }: BlockProblem): string {
   switch (kind) {
     case 'too-long':
@@ -26,11 +32,13 @@ function adviceOf({ kind, detail }: BlockProblem): string {
     case 'missing-glyph':
       return say.problems.missingGlyph(texts.editor.missingGlyphs(detail));
     case 'chart':
-      return say.problems.chart(texts.blocks.problems[detail as ChartProblem]);
+      return detail === 'no-comparison'
+        ? say.problems.noComparison
+        : say.problems.chart(texts.blocks.problems[detail as ChartProblem]);
     case 'loading':
       return say.problems.loading;
     case 'error':
-      return say.problems.error(detail);
+      return say.problems.error(detail, ADVICE[detail]);
     case 'missing-source':
       return say.problems.missingSource(detail);
     case 'missing-map':
@@ -43,6 +51,11 @@ function adviceOf({ kind, detail }: BlockProblem): string {
       return say.problems.missingAlt;
   }
 }
+
+// Its button goes with it: without this, the focus would be nowhere.
+const keepFocus = (item: HTMLLIElement | null) => () => {
+  if (item?.contains(document.activeElement)) item.closest('dialog')?.querySelector('h2')?.focus();
+};
 
 function Problems({
   title,
@@ -57,15 +70,17 @@ function Problems({
 }): ReactNode {
   const id = useId();
   if (problems.length === 0) return null;
+  const keys = problems.map(({ block, kind, detail }) => `${block} ${kind} ${detail}`);
   return (
     <>
       <h3 id={id}>{title}</h3>
       <ul className={styles.problems} aria-labelledby={id}>
         {problems.map((problem, i) => {
           const block = blockOf(definition, problem.block);
-          const name = block ? nameOf(block) : problem.block;
+          const name = block ? nameOf(block) : say.unknownBlock;
+          const same = keys.slice(0, i).filter((key) => key === keys[i]).length;
           return (
-            <li key={i}>
+            <li key={`${keys[i]} ${same}`} ref={keepFocus}>
               <span>{texts.editor.problem(name, adviceOf(problem))}</span>
               <Button aria-label={say.selectOne(name)} onPress={() => onSelect(problem.block)}>
                 {say.select}
@@ -104,7 +119,7 @@ export default function ExportDialog({
   /** The page once nothing waits any more: the one that is judged and sent. */
   settled: () => Promise<Composition>;
   /** The last one that the service stored: it refuses a later one. */
-  revision: number;
+  revision: () => number;
   /** False while changes wait to be saved. */
   isSaved: boolean;
   /** `exportFile` of the `ApiClient`, for this infographic. */
@@ -131,6 +146,17 @@ export default function ExportDialog({
     };
   }, []);
   useEffect(() => () => running.current?.abort(), []);
+
+  const { definition } = composition;
+  const shown = useRef(definition);
+  useLayoutEffect(() => {
+    shown.current = definition;
+  }, [definition]);
+  const { blocking, warnings } = preflight(composition, output);
+  const isBlocked = blocking.length > 0;
+  useEffect(() => {
+    if (!isBlocked) setMessage((message) => (message === say.refused ? '' : message));
+  }, [isBlocked]);
 
   /** A file made, a message or a failure. Nothing at all once cancelled: another export may be on its way. */
   function end(stop: AbortController, { said = '', failed = '' }) {
@@ -159,19 +185,17 @@ export default function ExportDialog({
       if (preflight(page, output).blocking.length > 0) return end(stop, { said: say.refused });
       setMessage(say.running);
       const { document } = page;
-      const metadata = { ...document.metadata, revision };
+      const metadata = { ...document.metadata, revision: revision() };
       const file = await send({ output, document: { ...document, metadata } }, stop.signal);
       if (stop.signal.aborted) return;
       const name = fileNameOf(document.title, output);
       download(file, name);
-      end(stop, { said: say.done(name) });
+      end(stop, { said: say.done(name) + (shown.current === page.definition ? '' : ` ${say.changed}`) });
     } catch (error) {
       end(stop, { failed: error instanceof ApiFailure ? FAILURES[error.code] : say.notMade });
     }
   }
 
-  const { blocking, warnings } = preflight(composition, output);
-  const { definition } = composition;
   return (
     <dialog
       open

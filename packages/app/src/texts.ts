@@ -189,9 +189,10 @@ export const texts = {
     start: 'Exporter',
     cancel: 'Annuler l’export',
     close: 'Fermer',
-    running: 'Export en cours…',
+    running: 'Export en cours. Les changements faits à partir de maintenant ne seront pas dans le fichier.',
     elapsed: (seconds: number) => `Temps écoulé : ${seconds} s`,
     done: (file: string) => `Le téléchargement de « ${file} » a commencé.`,
+    changed: 'La page a changé depuis : exportez-la de nouveau pour avoir ces changements.',
     cancelled: 'Export annulé.',
     refused: 'Export non lancé : corrigez d’abord ce qui est signalé.',
     unsaved:
@@ -200,15 +201,21 @@ export const texts = {
     warnings: 'À savoir',
     select: 'Sélectionner',
     selectOne: (name: string) => `Sélectionner le bloc ${name}`,
+    unknownBlock: 'sans nom',
     problems: {
       tooLong: 'le texte est trop long pour son cadre. Raccourcissez-le, ou agrandissez le bloc.',
       unplaced: 'il n’y a pas de place pour lui sur la page. Déplacez-le, ou réduisez les autres blocs.',
       missingGlyph: (problem: string) => `${problem} Remplacez ces caractères.`,
       chart: (problem: string) => `${problem}. Choisissez une autre forme ou un autre regroupement.`,
+      noComparison:
+        'il faut une comparaison. Ajoutez-la dans les données du bloc, ou choisissez une autre forme.',
       loading: 'ses données arrivent. Attendez un instant.',
-      error: (problem: string) => `${problem} Réessayez la lecture, ou retirez le bloc.`,
+      error: (problem: string, advice = 'Réessayez la lecture, ou retirez le bloc.') =>
+        `${problem} ${advice}`,
+      unknownIndicator: 'Choisissez-en un autre, ou retirez le bloc.',
+      token: 'Reconnectez-vous, puis exportez de nouveau.',
       missingSource: (source: string) =>
-        `la source « ${source} » n’est pas citée sur la page. Ajoutez les sources.`,
+        `${source ? `la source « ${source} » n’est pas citée` : 'aucune source n’est citée'} sur la page. Ajoutez les sources.`,
       missingMap: 'la carte ne peut pas être exportée. Retirez le bloc pour l’instant.',
       notDrawn: 'MapStudio ne dessine pas encore ce type de bloc. Retirez-le pour l’instant.',
       noData: 'aucune donnée pour cette période. Vérifiez la période : le bloc sera exporté ainsi.',
@@ -216,7 +223,7 @@ export const texts = {
     },
     notMade: 'La page n’a pas pu être préparée. Rechargez l’application, puis réessayez.',
     failures: {
-      invalid: 'MapStudio a refusé cette page. Rechargez l’application, puis réessayez.',
+      invalid: 'MapStudio a refusé cette page. Rechargez l’application ou retirez des blocs, puis réessayez.',
       unauthenticated: 'Votre session a expiré. Reconnectez-vous, puis exportez de nouveau.',
       'not-found': 'Cette infographie n’existe plus. Revenez à la bibliothèque.',
       conflict: 'Cette infographie a été modifiée ailleurs. Rechargez l’application, puis réessayez.',
@@ -229,7 +236,8 @@ export const texts = {
       'export-timeout':
         'La page est trop longue à dessiner. Retirez des blocs ou choisissez un format plus petit, puis réessayez.',
       unsupported: 'MapStudio ne fait pas ce fichier ici. Choisissez un autre fichier.',
-      offline: 'Le fichier n’est pas arrivé en entier. Vérifiez votre connexion, puis réessayez.',
+      offline:
+        'Le fichier n’est pas arrivé : le Portal ou MapStudio n’a pas répondu à temps, ou la connexion a été coupée. Vérifiez votre connexion, puis réessayez.',
       'too-recent': 'Cette infographie demande une version plus récente. Rechargez l’application.',
     },
   },
