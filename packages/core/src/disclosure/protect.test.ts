@@ -680,6 +680,32 @@ test('a page that takes too long to check is masked whole, and says so', () => {
   expect(results.get('apart')).toBe(page.get('apart')?.result);
 });
 
+test('groups that no block shows neither slow a page down nor mask it', () => {
+  // The failures of each type are in no block, though the page has the failures, and each type.
+  const values = (size: number) =>
+    Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`Z${i}`, size + (i % 90)]));
+  const total = (size: number) => Object.values(values(size)).reduce((sum, value) => sum + value, 0);
+  const quarters = ['01-01/2020-03-31', '04-01/2020-06-30', '07-01/2020-09-30', '10-01/2020-12-31'];
+  const page = quarters.flatMap((quarter, i) => {
+    const [from = '', to = ''] = `2020-${quarter}`.split('/');
+    const list = (id: string, indicator: Indicator, size: number): [string, Shown] => [
+      `${id}${i}`,
+      block(indicator, { period: { from, to }, points: zones(values(size)), total: total(size) }),
+    ];
+    return [
+      list('all', REPAIRS, 900 + i),
+      list('failures', FAILURES, 200 + i),
+      list('x', { ...REPAIRS, where: "kind = 'x'" }, 300 + i),
+      list('y', { ...REPAIRS, where: "kind = 'y'" }, 250 + i),
+    ];
+  });
+  const year = figure(
+    REPAIRS,
+    [900, 901, 902, 903].reduce((sum, size) => sum + total(size), 0),
+  );
+  expect(protect(new Map([...page, ['year', year]]))).toMatchObject({ unchecked: [], added: [] });
+});
+
 test('conditions are compared as texts', () => {
   const where = (text: string): Indicator => ({ ...REPAIRS, where: text });
   const hidden = figure(where("kind = 'x' AND zone_code = 'A'"), null);

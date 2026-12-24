@@ -306,12 +306,12 @@ function solve(equations: readonly Equation[], isUseful: (cell: Cell) => boolean
   const leftOf = ({ terms }: Equation) => terms.filter(({ cell }) => readerOf(cell) === undefined);
   const sumOf = ({ terms }: Equation) =>
     terms.reduce((sum, { cell, by }) => sum - by * (readerOf(cell) ?? 0), 0);
-  let left = equations.map((equation) => ({ equation, unknowns: leftOf(equation) }));
+  let left: Part[] = equations.map((equation) => ({ equation, unknowns: leftOf(equation) }));
   /** One equation at a time, while one of them has a single unknown. */
   function peel(): void {
     for (let more = true; more; ) {
       more = false;
-      const rest: typeof left = [];
+      const rest: Part[] = [];
       for (const { equation } of left) {
         const unknowns = leftOf(equation);
         const [only] = unknowns;
@@ -331,17 +331,18 @@ function solve(equations: readonly Equation[], isUseful: (cell: Cell) => boolean
     }
   }
   peel();
+  const { rows, loose } = withoutEmpty(left, sumOf);
 
   // A total that nothing else limits says nothing of its parts. Nor do several sums of one total, when each of them
   // has a rest of its own: whatever the parts are, the total may be larger, and each rest is what is missing.
-  const uses = new Map<Cell, Set<(typeof left)[number]>>();
-  for (const one of left)
+  const uses = new Map<Cell, Set<Part>>();
+  for (const one of rows)
     for (const { cell } of one.unknowns) uses.set(cell, (uses.get(cell) ?? new Set()).add(one));
   const isFree = (cell: Cell) => !cell.hidden && readerOf(cell) === undefined;
-  const hasRest = ({ equation: { total }, unknowns }: (typeof left)[number]) =>
+  const hasRest = ({ equation: { total }, unknowns }: Part) =>
     unknowns.some(({ cell, by }) => cell !== total && by > 0 && isFree(cell) && uses.get(cell)?.size === 1);
-  const totals = new Set(left.flatMap(({ equation: { total } }) => (total && isFree(total) ? [total] : [])));
-  const dropped = new Set<(typeof left)[number]>();
+  const totals = new Set(rows.flatMap(({ equation: { total } }) => (total && isFree(total) ? [total] : [])));
+  const dropped = new Set<Part>();
   for (let before = -1; before !== dropped.size; ) {
     before = dropped.size;
     for (const total of totals) {
@@ -356,7 +357,7 @@ function solve(equations: readonly Equation[], isUseful: (cell: Cell) => boolean
       totals.delete(total);
     }
   }
-  const useful = left.filter((one) => !dropped.has(one));
+  const useful = rows.filter((one) => !dropped.has(one));
 
   const inside = [...new Set(useful.flatMap(({ unknowns }) => unknowns.map(({ cell }) => cell)))];
   const ranks = new Map(inside.map((cell, rank) => [cell, rank]));
@@ -386,9 +387,12 @@ function solve(equations: readonly Equation[], isUseful: (cell: Cell) => boolean
       value: sumOf(equation),
     })),
     budget,
-    (members) => !members.some((rank) => isUseful(inside[rank] as Cell)),
+    (members) => !members.some((rank) => isUseful(inside[rank] as Cell) && !loose.has(inside[rank] as Cell)),
   );
-  for (const [rank, value] of found) known.set(inside[rank] as Cell, value);
+  for (const [rank, value] of found) {
+    const cell = inside[rank] as Cell;
+    if (!loose.has(cell)) known.set(cell, value);
+  }
   const notChecked = new Set(unchecked.flat().map((rank) => inside[rank]));
   peel();
   return {
@@ -398,4 +402,46 @@ function solve(equations: readonly Equation[], isUseful: (cell: Cell) => boolean
       unknowns.some(({ cell }) => notChecked.has(cell)) ? [equation] : [],
     ),
   };
+}
+
+/** What is left to find in an equation. */
+type Part = { equation: Equation; unknowns: Equation['terms'] };
+/**
+ * Leaves out the groups of rows that no block shows, such as the failures of one type when the page has failures, and
+ * this type: they could all be empty, whatever the rest is. That is so when each equation that has some of them has
+ * nothing else to find and is right with zeros, or has a rest of its own to take their place. The values that the
+ * other cells may have stay the same; those of the rests do not, and are `loose`.
+ */
+function withoutEmpty(left: readonly Part[], sumOf: (equation: Equation) => number) {
+  const uses = new Map<Cell, number>();
+  for (const { unknowns } of left) for (const { cell } of unknowns) uses.set(cell, (uses.get(cell) ?? 0) + 1);
+  const isApart = ({ hidden, places }: Cell) => !hidden && places.length === 0;
+  const empty = new Set([...uses.keys()].filter(isApart));
+  const all = left.map((one) => ({ ...one, value: sumOf(one.equation) }));
+  const restOf = ({ equation: { total, quotient }, unknowns }: Part) =>
+    quotient
+      ? undefined
+      : unknowns.find(({ cell, by }) => cell !== total && by > 0 && uses.get(cell) === 1 && isApart(cell))
+          ?.cell;
+  const isRight = ({ unknowns, value }: (typeof all)[number]) =>
+    value === 0 && unknowns.every(({ cell }) => empty.has(cell));
+  for (let before = -1; before !== empty.size; ) {
+    before = empty.size;
+    for (const one of all) {
+      if (!one.unknowns.some(({ cell }) => empty.has(cell))) continue;
+      if (!one.equation.quotient && isRight(one)) continue;
+      const rest = restOf(one);
+      if (rest) empty.delete(rest);
+      for (const { cell, by } of one.unknowns) if (!rest || by < 0) empty.delete(cell);
+    }
+  }
+  const loose = new Set<Cell>();
+  const rows = all.flatMap((one): Part[] => {
+    const unknowns = one.unknowns.filter(({ cell }) => !empty.has(cell));
+    if (unknowns.length === one.unknowns.length) return [one];
+    const rest = restOf(one);
+    if (rest) loose.add(rest);
+    return unknowns.some(({ cell }) => cell !== rest) ? [{ equation: one.equation, unknowns }] : [];
+  });
+  return { rows, loose };
 }

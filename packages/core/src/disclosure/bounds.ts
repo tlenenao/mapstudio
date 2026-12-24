@@ -154,7 +154,13 @@ function eliminate(table: Table, budget: Budget) {
   const at = (row: number, column: number) => table[row]?.[column] as number;
   const tolerance = EPSILON * Math.max(1, ...table.map((line) => Math.abs(line[width] as number) || 0));
   const basis: number[] = [];
-  for (let column = 0; column < width && basis.length < table.length; column++) {
+  // Those of the fewest rows first: what only one row has costs nothing to the others.
+  const uses = new Uint32Array(width);
+  for (const line of table)
+    for (let j = 0; j < width; j++) if (line[j] !== 0) uses[j] = (uses[j] as number) + 1;
+  const columns = [...uses.keys()].sort((a, b) => (uses[a] as number) - (uses[b] as number) || a - b);
+  for (const column of columns) {
+    if (basis.length === table.length) break;
     const row = basis.length;
     let best = row;
     let size = 0;
