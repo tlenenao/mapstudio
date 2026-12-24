@@ -158,7 +158,7 @@ function besideOf(other: DataResult, keys: ReadonlySet<string>) {
       ? [`non affichés : ${listed.join(', ')}${more > 0 ? ` et ${more} autres` : ''}`]
       : []),
     ...(folds && [...keys].some((key) => key !== OTHERS && !marks.has(key))
-      ? ['« non détaillé » : dans « Autres » ou sans donnée']
+      ? ['«\u00a0non détaillé\u00a0» : dans «\u00a0Autres\u00a0» ou sans donnée']
       : []),
   ];
   return { textOf, note: parts.length > 0 ? `${clean(other.name, 60)} : ${parts.join(' ; ')}` : null };

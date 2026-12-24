@@ -80,7 +80,7 @@ export function annotate(
     const [beside, over] = [are('line', 'band'), are('event', 'callout')];
     const [right, above] = upright ? [beside, over] : [are('callout'), beside];
     const widths = right.map(({ text }) => widthOf(pen, text));
-    const side = right.length > 0 ? Math.max(...widths) + (upright ? 0.6 : 1.7) * pen.em : 0;
+    const side = right.length > 0 ? Math.max(...widths) + (upright ? 0.8 : 1.7) * pen.em : 0;
     const head = above.length > 0 ? 2.4 * pen.line : 0;
     let best: ReturnType<typeof place> | null = null;
     for (const [margin, top] of [

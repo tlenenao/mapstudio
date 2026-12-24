@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import {
   contrastRatio,
   type DataPoint,
+  type DataResult,
   DEFAULT_THEME,
   type PageTheme,
   svgNodeSchema,
@@ -239,7 +240,7 @@ test('an indicator that has other groups: no figure of another group, nothing lo
   const view = tableOf(inputOf(main, { others: [second(named('C', 'A', 'D', '__others__'))] }), NONE);
   expect(view.rows.map(({ cells }) => cells[2])).toEqual(['80', 'non détaillé', 'non comparable']);
   const note =
-    'Délai : non affichés : Zone C, Zone D, Autres ; « non détaillé » : dans « Autres » ou sans donnée';
+    'Délai : non affichés : Zone C, Zone D, Autres ; «\u00a0non détaillé\u00a0» : dans «\u00a0Autres\u00a0» ou sans donnée';
   expect(view.notes).toEqual([note]);
   for (const width of [90, 60]) {
     const drawing = renderTable(view, contextOf(width, 60));
