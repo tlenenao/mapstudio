@@ -10,8 +10,20 @@ import { texts } from '../texts.ts';
 import type { BlockPanelProps } from './BlockPanel.tsx';
 import styles from './blocks.module.css';
 import type { Edit } from './DataFields.tsx';
-import { addSources, type DataBlock, dataBlock, hasAutoSources, insertData } from './data-blocks.ts';
-import { InsertMenu } from './InsertMenu.tsx';
+import {
+  addSources,
+  append,
+  type DataBlock,
+  dataBlock,
+  emptyText,
+  hasAutoSources,
+  insertData,
+  isAutoSources,
+} from './data-blocks.ts';
+import { type Insertion, InsertMenu } from './InsertMenu.tsx';
+
+const DATA = ['kpi', 'chart'] as const;
+const WRITTEN = ['title', 'subtitle', 'body'] as const;
 
 /** A figure on the page without its source. One that is not there yet has nothing to cite. */
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
@@ -80,14 +92,21 @@ export function SidePanel({
   }, [readOnly]);
 
   const { actions, announce: says } = texts.editor;
-  const { change, select } = store.getState();
-  const insert = (type: DataBlock['type']) => {
-    const [indicator] = indicators;
-    if (!indicator) return;
-    const block = dataBlock(type, crypto.randomUUID(), indicator);
-    change(actions.insert, (draft) => insertData(draft, block, crypto.randomUUID()));
-    select([block.id]);
-    inserted.current = true;
+  const { change, select, edit: write } = store.getState();
+  const insert = (type: Insertion) => {
+    const id = crypto.randomUUID();
+    if (type === 'kpi' || type === 'chart') {
+      const [indicator] = indicators;
+      if (!indicator) return;
+      const block = dataBlock(type, id, indicator);
+      change(actions.insert, (draft) => insertData(draft, block, crypto.randomUUID()));
+      inserted.current = true;
+    } else change(actions.insert, (draft) => append(draft, emptyText(type, id)));
+    select([id]);
+    const block = blockOf(store.getState().history.definition, id);
+    if (!block) return;
+    // The next step after a text is to write it.
+    if (block.type === 'text') write(id);
     announce(says.inserted(nameOf(block)));
   };
   const block = selected === undefined ? undefined : blockOf(definition, selected);
@@ -135,8 +154,12 @@ export function SidePanel({
         <p>{says.readOnly}.</p>
       ) : (
         <>
-          <InsertMenu hasIndicators={indicators.length > 0} insert={insert} />
-          {pageOf(definition).blocks.length === 0 && indicators.length > 0 && <p>{texts.blocks.empty}</p>}
+          <InsertMenu types={indicators.length > 0 ? [...DATA, ...WRITTEN] : WRITTEN} insert={insert} />
+          {indicators.length === 0 && <p>{texts.blocks.noIndicator}</p>}
+          {pageOf(definition).blocks.length === 0 && <p>{texts.blocks.empty}</p>}
+          {block?.type === 'text' && (
+            <p>{isAutoSources(block) ? texts.blocks.automatic : texts.blocks.write}</p>
+          )}
         </>
       )}
       {children}

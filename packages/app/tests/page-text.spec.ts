@@ -255,7 +255,7 @@ test('keeps as it is a text that was written automatically, once edited', async 
   // Those that the page composes itself would not show what is typed.
   await frame(page, 'sources').focus();
   await page.keyboard.press('Enter');
-  await expect(status(page)).toHaveText('Les sources s’écrivent automatiquement à partir des données');
+  await expect(status(page)).toHaveText('Les sources s’écrivent automatiquement à partir des données.');
   await expect(box(page)).toHaveCount(0);
 });
 

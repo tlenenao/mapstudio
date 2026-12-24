@@ -49,7 +49,7 @@ node --test scripts/*.test.mjs  # scripts du dépôt
 node scripts/licenses.mjs       # inventaire des licences ; code 1 sur une licence non permise
 # Navigateur complet (back.spec.ts) et sans écran, une fois par version de Playwright ; la variable garde les navigateurs des autres projets dans le cache commun
 PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright install chromium
-pnpm exec vite build packages/app && node scripts/weights.mjs packages/app/dist --pending src/blocks/TextEditor.tsx
+pnpm exec vite build packages/app && node scripts/weights.mjs packages/app/dist
 LANE=0 pnpm exec playwright test  # application construite, en-têtes de production ; port 21000 + 10 × LANE
 ```
 

@@ -125,6 +125,12 @@
 .overlay[data-read-only] .frame {
   cursor: default;
 }
+.typing {
+  position: absolute;
+  /* A text longer than its frame goes over the next ones. */
+  z-index: 2;
+  pointer-events: auto;
+}
 /* Above every frame, half outside its own. */
 .handle {
   position: absolute;

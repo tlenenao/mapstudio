@@ -368,16 +368,18 @@ export default function TextEditor({
       `${shiftOf(ruler, styleOf(role, 'heading', theme, body).style)}px`,
     );
   }, [role, theme, body]);
+  // `autofocus` comes a task later: the keys typed meanwhile would be lost. Below, `before` is read first.
   useLayoutEffect(() => {
     const before = document.activeElement;
     const region = tools.current?.parentElement;
     tools.current?.showPopover();
+    editor.view.focus();
     return () => {
       // Not when the person already went elsewhere.
       const here = document.activeElement;
       if (before instanceof HTMLElement && (here === document.body || region?.contains(here))) before.focus();
     };
-  }, []);
+  }, [editor]);
 
   const active = useEditorState({
     editor,

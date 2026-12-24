@@ -5,11 +5,13 @@ import {
   FORMATS,
   pageOf,
   type Rect,
+  type RichText,
   rectOf,
   snap,
 } from '@mapstudio/core';
 import { Button, Toolbar, Tooltip } from '@mapstudio/ui';
 import {
+  Fragment,
   type PointerEvent,
   type ReactNode,
   useCallback,
@@ -20,6 +22,9 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { useStore } from 'zustand';
+import { isAutoSources } from '../blocks/data-blocks.ts';
+import { writeText } from '../blocks/rich-text.ts';
+import type TextEditorComponent from '../blocks/TextEditor.tsx';
 import type { Composition } from '../page/compose.ts';
 import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
 import { texts } from '../texts.ts';
@@ -47,6 +52,9 @@ type Step = {
   marks: readonly Rect[];
   write: (() => void) | null;
 };
+
+// On demand: it weighs more than the page.
+const loadTextEditor = () => import('../blocks/TextEditor.tsx');
 
 function hide(marks: Element) {
   for (const mark of marks.children) (mark as HTMLElement).style.display = 'none';
@@ -79,6 +87,7 @@ export function Canvas({
   const definition = useStore(store, ({ history }) => history.definition);
   const selection = useStore(store, (state) => state.selection);
   const readOnly = useStore(store, (state) => state.readOnly);
+  const editing = useStore(store, (state) => state.editing);
   const [zoom, setZoom] = useState(1);
   const scroller = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
@@ -163,12 +172,12 @@ export function Canvas({
     return () => cancelAnimationFrame(request);
   }, [zoomBy]);
 
+  const focus = useCallback((id: string | null) => {
+    const frame = id && overlay.current?.querySelector<HTMLElement>(`[data-frame="${id}"]`);
+    (frame || scroller.current)?.focus();
+  }, []);
   const run = useCallback(
     (command: Exclude<Command, { kind: 'zoom' }>, focuses: boolean) => {
-      const focus = (id: string | null) => {
-        const frame = id && overlay.current?.querySelector<HTMLElement>(`[data-frame="${id}"]`);
-        (frame || scroller.current)?.focus();
-      };
       runCommand(command, {
         store,
         shown: shown.current.composition,
@@ -176,7 +185,7 @@ export function Canvas({
         focus: focuses ? focus : () => {},
       });
     },
-    [store, announce],
+    [store, announce, focus],
   );
   useEffect(() => {
     const view = scroller.current;
@@ -207,6 +216,8 @@ export function Canvas({
       // Without a selection, they scroll the page.
       if (!anywhere && store.getState().selection.length === 0) return;
       event.preventDefault();
+      // Meant for the text, whose editor does not have the focus yet.
+      if (onPage && store.getState().editing !== null && !['zoom', 'deselect'].includes(command.kind)) return;
       if (command.kind === 'zoom') zoomBy(command.to);
       else {
         // From the settings too: an undo may take away the block they belong to, or only the field in use.
@@ -235,8 +246,9 @@ export function Canvas({
         if (state.history !== before.history)
           ages.current.of.set(state.history.definition, ++ages.current.last);
         if (state.readOnly || state.history !== before.history) gesture.current?.cancel();
+        if (state.readOnly && before.editing !== null) announce(texts.editor.announce.readOnly);
       }),
-    [store],
+    [store, announce],
   );
   useEffect(() => () => gesture.current?.cancel(), []);
 
@@ -244,6 +256,63 @@ export function Canvas({
     if (store.getState().selection[0] === id) return;
     store.getState().select([id]);
     announce(placeOf(store.getState().history.definition, id));
+  };
+
+  const [TextEditor, setTextEditor] = useState<typeof TextEditorComponent | null>(null);
+  const isWaiting = editing !== null && !TextEditor;
+  const [first] = selection;
+  // From the selection on, so that the editor is there when it is asked for.
+  const mayEdit = !readOnly && first !== undefined && blockOf(definition, first)?.type === 'text';
+  useEffect(() => {
+    if (!mayEdit || TextEditor) return;
+    let isCurrent = true;
+    if (isWaiting) announce(texts.loading);
+    loadTextEditor().then(
+      (loaded) => {
+        setTextEditor(() => loaded.default);
+        if (isCurrent && isWaiting) announce('');
+      },
+      () => {
+        if (!isCurrent || !isWaiting) return;
+        store.getState().edit(null);
+        announce(texts.textEditor.notLoaded);
+      },
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [store, announce, mayEdit, isWaiting, TextEditor]);
+  // Without room on the page, there is no place to write.
+  useEffect(() => {
+    if (editing === null || composition.definition !== store.getState().history.definition) return;
+    if (!page?.blocks.some(({ id }) => id === editing)) store.getState().edit(null);
+  }, [store, editing, composition, page]);
+
+  const open = (id: string) => {
+    const block = blockOf(store.getState().history.definition, id);
+    if (block?.type !== 'text') return;
+    if (store.getState().readOnly) announce(texts.editor.announce.readOnly);
+    else if (isAutoSources(block)) announce(texts.blocks.automatic);
+    else store.getState().edit(id);
+  };
+  // False when nothing was written: read only, or over a limit of the definition.
+  const write = (id: string, text: RichText): boolean => {
+    const { history, change } = store.getState();
+    try {
+      change(
+        texts.editor.actions.edit,
+        (draft) => {
+          const block = blockOf(draft, id);
+          if (block?.type !== 'text') return;
+          block.mode = 'locked';
+          writeText(block.text, text);
+        },
+        `block-${id}-text`,
+      );
+    } catch {
+      // Too large to be stored.
+    }
+    return store.getState().history !== history;
   };
 
   const stepOf = (id: string, kind: 'move' | 'resize', from: Rect, by: Point, point: Point): Step | null => {
@@ -360,24 +429,33 @@ export function Canvas({
     });
   };
 
+  const typed = TextEditor && editing;
   const frameOf = ({ id, rect, rotation }: ComputedBlock) => {
     const block = blockOf(definition, id);
     if (!block) return null;
     const isSelected = selection.includes(id);
-    return (
+    const isTyped = id === typed;
+    const frame = (
       <button
-        key={id}
         type="button"
         data-frame={id}
         className={styles.frame}
         style={placeStyle({ rect, rotation })}
         aria-label={texts.editor.announce.block(nameOf(block))}
         aria-pressed={isSelected}
+        // The editor laid over it takes its place.
+        tabIndex={isTyped ? -1 : undefined}
         onFocus={() => select(id)}
         onClick={() => select(id)}
+        onDoubleClick={() => open(id)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || !isSelected || block.type !== 'text') return;
+          event.preventDefault();
+          open(id);
+        }}
         onPointerDown={(event) => begin(event, id, 'move')}
       >
-        {isSelected && !readOnly && block.placement.mode === 'grid' && (
+        {isSelected && !isTyped && !readOnly && block.placement.mode === 'grid' && (
           <span
             className={styles.handle}
             data-handle
@@ -388,6 +466,29 @@ export function Canvas({
           />
         )}
       </button>
+    );
+    return (
+      <Fragment key={id}>
+        {frame}
+        {isTyped && TextEditor && block.type === 'text' && (
+          <div className={styles.typing} style={placeStyle({ rect, rotation })}>
+            <TextEditor
+              text={block.text}
+              role={block.role}
+              theme={composition.document.theme}
+              body={composition.layout.grid.body}
+              onChange={(text) => write(id, text)}
+              onUndo={() => run({ kind: 'undo' }, true)}
+              onRedo={() => run({ kind: 'redo' }, true)}
+              onClose={() => {
+                focus(id);
+                store.getState().edit(null);
+              }}
+              announce={announce}
+            />
+          </div>
+        )}
+      </Fragment>
     );
   };
 
@@ -437,6 +538,7 @@ export function Canvas({
                 page={page}
                 document={composition.document}
                 edges="trim"
+                typed={typed}
                 overlay={
                   // An application: a screen reader leaves the arrows to the blocks.
                   <div
