@@ -1,0 +1,219 @@
+// Checks a running composition from the outside:
+//   docker compose -f deploy/compose.yaml up --detach && node scripts/smoke.mjs
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { networkInterfaces } from 'node:os';
+import { resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const root = resolve(import.meta.dirname, '..');
+const healthy = { status: 'ok', database: 'ok', render: 'ok' };
+const services = ['server', 'render', 'database'];
+
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
+const compose = (...args) => docker('compose', '-f', resolve(root, 'deploy/compose.yaml'), ...args);
+const run = (service, ...command) => compose('exec', '-T', service, ...command);
+const containers = Object.fromEntries(services.map((name) => [name, compose('ps', '--quiet', name)]));
+const url = `http://${compose('port', 'server', '21000')}/health`;
+const inspect = (service, format) => docker('inspect', '--format', format, containers[service]);
+
+async function check(label, body) {
+  try {
+    await body();
+  } catch (error) {
+    console.log(`not ok - ${label}`);
+    throw error;
+  }
+  console.log(`ok - ${label}`);
+}
+
+async function health() {
+  const start = performance.now();
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+    return { code: response.status, body: await response.json(), ms: performance.now() - start };
+  } catch (error) {
+    return { code: 0, body: String(error.cause ?? error), ms: performance.now() - start };
+  }
+}
+
+async function waitForHealth(code, body, seconds = 60) {
+  const deadline = Date.now() + seconds * 1000;
+  for (;;) {
+    const last = await health();
+    if (last.code === code) {
+      assert.deepEqual(last.body, body);
+      return;
+    }
+    assert.ok(
+      Date.now() < deadline,
+      `no HTTP ${code} within ${seconds} s, last answer: ${JSON.stringify(last)}`,
+    );
+    await sleep(500);
+  }
+}
+
+// Runs in the container, prints one word: the result, or the code of the error.
+function probe(service, script) {
+  const result = run(
+    service,
+    'node',
+    '-e',
+    `const done = (result) => { console.log(result); process.exit(); };
+     const failed = (error) => done(error.code ?? error.name);
+     setTimeout(done, 2000, 'timeout');
+     ${script}`,
+  );
+  console.log(`  ${service}: ${script} -> ${result}`);
+  return result;
+}
+const connect = (service, host, port) =>
+  probe(
+    service,
+    `require('node:net').connect(${port}, '${host}').on('connect', () => done('open')).on('error', failed);`,
+  );
+
+const processes = (service) =>
+  docker('top', containers[service], '-eo', 'pid,uid,userns,args')
+    .split('\n')
+    .slice(1)
+    .map((line) => {
+      const [, uid, userns, ...args] = line.trim().split(/\s+/);
+      return { uid: Number(uid), userns, args: args.join(' ') };
+    });
+function assertNoRoot(list) {
+  assert.notEqual(list.length, 0);
+  for (const { uid, args } of list) assert.ok(uid > 0, `runs as ${uid}: ${args}`);
+}
+
+// Before /health: these must be reported as such even when they also prevent the service from working.
+for (const service of services) {
+  await check(`${service}: no root process, no capability, seccomp, read-only files`, () => {
+    assertNoRoot(processes(service));
+    const status = run(service, 'cat', '/proc/1/status');
+    assert.match(status, /^CapBnd:\s0+$/m);
+    assert.match(status, /^NoNewPrivs:\s1$/m);
+    assert.match(status, /^Seccomp:\s2$/m);
+    assert.match(run(service, 'sh', '-c', 'touch /var/tmp/probe 2>&1 || true'), /Read-only file system/);
+  });
+}
+
+await check('/health answers 200', () => waitForHealth(200, healthy));
+
+await check('the renderer reaches the service', () => {
+  assert.equal(connect('render', 'server', 21000), 'open');
+});
+await check('the renderer has no route to the outside', () => {
+  // Reserved address (RFC 5737): nobody answers, so only the presence of a route is compared.
+  assert.notEqual(connect('server', '192.0.2.1', 443), 'ENETUNREACH');
+  assert.equal(connect('render', '192.0.2.1', 443), 'ENETUNREACH');
+});
+await check('the renderer does not resolve outside names', () => {
+  const lookup = `require('node:dns').lookup('example.com', (error) => (error ? failed(error) : done('resolved')));`;
+  assert.equal(probe('render', lookup), 'EAI_AGAIN');
+});
+await check('the renderer has no route to the database', () => {
+  const address = inspect('database', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}');
+  assert.equal(connect('server', address, 5432), 'open');
+  assert.equal(connect('render', address, 5432), 'ENETUNREACH');
+});
+await check('the renderer has no route to the host', async () => {
+  const listener = createServer().listen(0, '0.0.0.0');
+  await new Promise((ready) => listener.once('listening', ready));
+  const { port } = listener.address();
+  const addresses = Object.values(networkInterfaces())
+    .flat()
+    .filter(({ family, internal }) => family === 'IPv4' && !internal);
+  assert.notEqual(addresses.length, 0);
+  for (const { address } of addresses) {
+    assert.equal(connect('server', address, port), 'open');
+    assert.equal(connect('render', address, port), 'ENETUNREACH');
+  }
+  listener.close();
+});
+
+await check('Chromium runs inside its own sandbox', () => {
+  const list = processes('render');
+  assertNoRoot(list);
+  const main = list.find(({ args }) => args.startsWith('node '));
+  const chromium = list.filter(({ args }) => args.includes('--type='));
+  assert.ok(main && chromium.length > 0, JSON.stringify(list));
+  assert.ok(list.every(({ args }) => !args.includes('--no-sandbox')));
+  assert.ok(
+    chromium.some(({ userns }) => /^\d+$/.test(userns) && userns !== main.userns),
+    `no Chromium process has its own user namespace: ${JSON.stringify(list)}`,
+  );
+});
+await check('both images run the Node version of the repository', () => {
+  const version = `v${readFileSync(resolve(root, '.nvmrc'), 'utf8').trim()}`;
+  for (const service of ['server', 'render']) assert.equal(run(service, 'node', '--version'), version);
+});
+
+async function assertDown(dependency) {
+  const { code, body, ms } = await health();
+  assert.deepEqual([code, body], [503, { ...healthy, status: 'down', [dependency]: 'down' }]);
+  assert.ok(ms < 3000, `answered in ${Math.round(ms)} ms`);
+}
+for (const [halt, resume] of [
+  ['stop', 'start'],
+  ['pause', 'unpause'],
+]) {
+  for (const dependency of ['database', 'render']) {
+    await check(`/health answers 503 after "${halt}" of ${dependency}, 200 after "${resume}"`, async () => {
+      compose(halt, dependency);
+      if (halt === 'stop') assert.equal(inspect(dependency, '{{.State.ExitCode}}'), '0', 'unclean stop');
+      await assertDown(dependency);
+      compose(resume, dependency);
+      await waitForHealth(200, healthy);
+    });
+  }
+}
+
+const signalChromium = (signal) => {
+  const count = run(
+    'render',
+    'node',
+    '-e',
+    `const { readdirSync, readFileSync } = require('node:fs');
+     let count = 0;
+     for (const pid of readdirSync('/proc').filter(Number)) {
+       try {
+         if (!readFileSync('/proc/' + pid + '/cmdline', 'utf8').startsWith('/ms-playwright/')) continue;
+         process.kill(Number(pid), '${signal}');
+         count += 1;
+       } catch {} // Already gone, with its parent.
+     }
+     console.log(count);`,
+  );
+  assert.notEqual(count, '0', 'no Chromium process found');
+};
+await check('a killed Chromium is replaced', async () => {
+  signalChromium('SIGKILL');
+  await waitForHealth(200, healthy, 20);
+});
+await check('a frozen Chromium is reported, then replaced', async () => {
+  signalChromium('SIGSTOP');
+  await assertDown('render');
+  await waitForHealth(200, healthy, 20);
+});
+
+await check('the service stops cleanly', async () => {
+  compose('stop', 'server');
+  assert.equal(inspect('server', '{{.State.ExitCode}}'), '0');
+  compose('start', 'server');
+  await waitForHealth(200, healthy);
+});
+await check('the service stops by itself while the database is frozen', async () => {
+  // The last /health left an idle connection open, which the database can no longer close.
+  compose('pause', 'database');
+  try {
+    compose('stop', 'server');
+    assert.notEqual(inspect('server', '{{.State.ExitCode}}'), '137', 'killed by Docker');
+  } finally {
+    compose('unpause', 'database');
+  }
+  compose('start', 'server');
+  await waitForHealth(200, healthy);
+});

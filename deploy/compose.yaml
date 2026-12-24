@@ -1,0 +1,98 @@
+name: mapstudio
+
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-internal: &internal
+  internal: true
+  # No host address on the bridge either: an internal network alone still reaches the host. Docker 28 or later.
+  driver_opts:
+    com.docker.network.bridge.gateway_mode_ipv4: isolated
+
+# memswap_limit equal to mem_limit: no swap.
+services:
+  server:
+    <<: *hardened
+    image: mapstudio-server
+    build: { context: .., dockerfile: deploy/server.Dockerfile }
+    environment:
+      PORT: "21000"
+      DATABASE_URL: postgres://mapstudio@database:5432/mapstudio
+      # Read by the driver. Outside the URL, any character is allowed.
+      PGPASSWORD: ${DATABASE_PASSWORD:?required}
+      RENDER_URL: http://render:21001
+    ports: ["127.0.0.1:${PORT:-21000}:21000"]
+    networks: [exposed, database, rendering]
+    mem_limit: 300m
+    memswap_limit: 300m
+    healthcheck:
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:21000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 2s
+
+  render:
+    <<: *hardened
+    image: mapstudio-render
+    build: { context: .., dockerfile: deploy/render.Dockerfile }
+    init: true
+    security_opt: ["no-new-privileges:true", "seccomp=chromium-seccomp.json"]
+    environment:
+      PORT: "21001"
+      HOME: /tmp
+    tmpfs: [/tmp]
+    networks: [rendering]
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    # About 70 at rest.
+    pids_limit: 512
+    healthcheck:
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://127.0.0.1:21001/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 2s
+
+  database:
+    <<: *hardened
+    image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+    user: postgres
+    environment:
+      POSTGRES_USER: mapstudio
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?required}
+    # Since PostgreSQL 18 the data lives in a folder per major version under this path.
+    volumes: ["database:/var/lib/postgresql"]
+    tmpfs: [/tmp, /var/run/postgresql]
+    networks: [database]
+    mem_limit: 512m
+    memswap_limit: 512m
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, mapstudio]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 2s
+
+networks:
+  exposed: {}
+  database: *internal
+  rendering: *internal
+
+volumes:
+  database: {}
