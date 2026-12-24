@@ -1,17 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 import { crc32, deflateSync } from 'node:zlib';
 import { assetResponseSchema, MAX_ASSET_BYTES, MAX_DRAWING_BYTES, type SvgNode } from '@mapstudio/core';
+import Fastify from 'fastify';
 import { sql } from 'kysely';
-import { afterAll, describe, expect, test } from 'vitest';
-import { readDrawing, readImage } from './assets/routes.ts';
+import { afterAll, describe, expect, test, vi } from 'vitest';
+import { assetRoutes, readDrawing, readImage } from './assets/routes.ts';
 import { cleanImage, headerOf } from './assets/sniff.ts';
+import { createAssets } from './assets/store.ts';
+import { openDatabase } from './database.ts';
 import type { ApiFailure } from './failure.ts';
+import type { User } from './identity.ts';
+import { createSecurity } from './security.ts';
 import { describeWithDatabase, useDatabase } from './testing/database.ts';
-import { startService } from './testing/service.ts';
+import { config, startService } from './testing/service.ts';
 
 const unsupported = expect.objectContaining({ code: 'unsupported', status: 400 });
 const invalid = expect.objectContaining({ code: 'invalid' });
@@ -26,8 +31,15 @@ function chunk(type: string, data: Buffer = Buffer.alloc(0)): Buffer {
   return Buffer.concat([uint32(data.length), body, uint32(crc32(body))]);
 }
 const SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
-const ihdr = (width: number, height: number) =>
-  chunk('IHDR', Buffer.concat([uint32(width), uint32(height), Buffer.from([8, 2, 0, 0, 0])]));
+const ihdr = (width: number, height: number, ...kind: number[]) =>
+  chunk(
+    'IHDR',
+    Buffer.concat([
+      uint32(width),
+      uint32(height),
+      Buffer.from([8, 2, 0, 0, 0].with(0, kind[0] ?? 8).with(1, kind[1] ?? 2)),
+    ]),
+  );
 const idat = (width: number, height: number, seed = 0) =>
   chunk('IDAT', deflateSync(Buffer.alloc((width * 3 + 1) * height, seed)));
 /** A true picture. `extra`: before its pixels. */
@@ -52,7 +64,9 @@ const frame = (width: number, height: number, marker = 0xc0, components = 3) => 
 // With an escaped 0xFF, a restart and filling bytes, as a true scan may hold.
 const SCAN = Buffer.from([1, 2, 0xff, 0, 3, 0xff, 0xd0, 4, 0xff]);
 const TABLES = segment(0xdb, Buffer.alloc(65));
-const scan = segment(0xda, Buffer.alloc(10));
+const scan = segment(0xda, Buffer.from([3, 1, 0, 2, 0, 3, 0, 0, 63, 0]));
+// One code of one bit.
+const CODES = segment(0xc4, Buffer.from([0, 1, ...Array(15).fill(0), 7]));
 /** The structure of a JPEG: the service decodes nothing. */
 const jpeg = (width = 3, height = 2, ...extra: Buffer[]) =>
   Buffer.concat([SOI, ...extra, TABLES, frame(width, height), scan, SCAN, EOI]);
@@ -86,6 +100,12 @@ describe('the bytes tell what a file is', () => {
     ['a JPEG without a frame', Buffer.concat([SOI, scan, SCAN, EOI])],
     ['a lossless JPEG', Buffer.concat([SOI, frame(3, 2, 0xc3), scan, SCAN, EOI])],
     ['a JPEG for print, in four inks', Buffer.concat([SOI, frame(3, 2, 0xc0, 4), scan, SCAN, EOI])],
+    ['a PNG of 3 bits', Buffer.concat([SIGNATURE, ihdr(3, 2, 3, 0), idat(3, 2), chunk('IEND')])],
+    [
+      'a PNG of 4 bits for each colour',
+      Buffer.concat([SIGNATURE, ihdr(3, 2, 4, 2), idat(3, 2), chunk('IEND')]),
+    ],
+    ['a PNG of an unknown kind', Buffer.concat([SIGNATURE, ihdr(3, 2, 8, 5), idat(3, 2), chunk('IEND')])],
   ])('refuses %s', (_, file) => {
     expect(() => cleanImage(file)).toThrow(unsupported);
   });
@@ -119,8 +139,51 @@ describe('what is kept of a file', () => {
     expect(cleanImage(jpeg(3, 2, segment(0xee, SCRIPT))).bytes).toEqual(jpeg());
   });
   test('a progressive JPEG keeps all its scans', () => {
-    const file = Buffer.concat([SOI, frame(3, 2, 0xc2), scan, SCAN, TABLES, scan, SCAN, EOI]);
+    const file = Buffer.concat([SOI, frame(3, 2, 0xc2), CODES, scan, SCAN, TABLES, scan, SCAN, EOI]);
     expect(cleanImage(Buffer.from(file)).bytes).toEqual(file);
+  });
+  test('filling bytes before a marker', () => {
+    const filling = Buffer.alloc(3, 0xff);
+    const file = Buffer.concat([SOI, filling, GPS, filling, TABLES, filling, frame(3, 2), scan, SCAN, EOI]);
+    expect(cleanImage(file).bytes).toEqual(jpeg());
+  });
+  test('the tables that a picture may have', () => {
+    const wide = segment(0xdb, Buffer.concat([Buffer.from([0x13]), Buffer.alloc(128), Buffer.alloc(65)]));
+    const restarts = segment(0xdd, Buffer.from([0, 8]));
+    const twoCodes = segment(0xc4, Buffer.concat([CODES.subarray(4), Buffer.from([0x11]), Buffer.alloc(16)]));
+    const file = jpeg(3, 2, wide, restarts, twoCodes);
+    expect(cleanImage(Buffer.from(file)).bytes).toEqual(file);
+    const colours = png(3, 2, 0, chunk('PLTE', Buffer.alloc(768)), chunk('tRNS', Buffer.alloc(256)));
+    expect(cleanImage(Buffer.from(colours)).bytes).toEqual(colours);
+  });
+  // Another file, whole, in a part that is kept: a ZIP is read from its end.
+  test.each([
+    ['the end of a PNG', Buffer.concat([png().subarray(0, -12), chunk('IEND', SCRIPT)])],
+    ['a palette too long', png(3, 2, 0, chunk('PLTE', Buffer.alloc(771)))],
+    ['a palette cut in a colour', png(3, 2, 0, chunk('PLTE', SCRIPT.subarray(0, 25)))],
+    ['a second palette', png(3, 2, 0, chunk('PLTE', Buffer.alloc(3)), chunk('PLTE', Buffer.alloc(3)))],
+    ['a transparency too long', png(3, 2, 0, chunk('tRNS', Buffer.alloc(257)))],
+    ['a second transparency', png(3, 2, 0, chunk('tRNS', SCRIPT), chunk('tRNS', SCRIPT))],
+    ['a table of quantities', jpeg(3, 2, segment(0xdb, Buffer.concat([TABLES.subarray(4), SCRIPT])))],
+    ['a table of quantities without a number', jpeg(3, 2, segment(0xdb, SCRIPT))],
+    ['an empty table', jpeg(3, 2, segment(0xdb, Buffer.alloc(0)))],
+    ['a table of codes', jpeg(3, 2, segment(0xc4, Buffer.concat([CODES.subarray(4), SCRIPT])))],
+    [
+      'a table of more than 256 codes',
+      jpeg(3, 2, segment(0xc4, Buffer.from([0, 255, 2, ...Array(271).fill(0)]))),
+    ],
+    ['the interval of restarts', jpeg(3, 2, segment(0xdd, SCRIPT))],
+    [
+      'the end of a frame',
+      Buffer.concat([SOI, segment(0xc0, Buffer.concat([frame(3, 2).subarray(4), SCRIPT])), scan, SCAN, EOI]),
+    ],
+    [
+      'the start of a scan',
+      Buffer.concat([SOI, frame(3, 2), segment(0xda, Buffer.concat([scan.subarray(4), SCRIPT])), SCAN, EOI]),
+    ],
+    ['too many scans', Buffer.concat([SOI, frame(3, 2, 0xc2), ...Array(101).fill(scan), EOI])],
+  ])('no room for a text or a file in %s', (_, file) => {
+    expect(() => cleanImage(file)).toThrow(unsupported);
   });
   test.each([
     ['a script after a PNG', Buffer.concat([png(), SCRIPT])],
@@ -176,8 +239,8 @@ describe('reading a body', () => {
     expect((await read(partsOf(full, 65_536))).bytes).toHaveLength(MAX_ASSET_BYTES);
   });
   test('the person gets the refusal, not a cut connection', async () => {
-    const server = createServer(async (request, response) => {
-      const failure = await readImage(request, request.headers['content-length']).catch((error) => error);
+    const server = createServer(async (incoming, response) => {
+      const failure = await readImage(incoming, incoming.headers['content-length']).catch((error) => error);
       response.writeHead((failure as ApiFailure).status ?? 200, { Connection: 'close' }).end();
     }).listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -216,9 +279,150 @@ describe('reading a body', () => {
   ])('refuses %s in a drawing', async (_, drawing) => {
     await expect(draw(drawing)).rejects.toThrow(invalid);
   });
+  test.each(['0 0 1e300 1', '0 0 1 1e-300', '1e9 0 1 1', '0 -1e9 1 1'])(
+    'refuses the box %s',
+    async (viewBox) => {
+      await expect(draw({ ...DRAWING, attributes: { viewBox } })).rejects.toThrow(invalid);
+    },
+  );
   test('refuses a text, which the page would draw in a font of its own', async () => {
     const text = { tag: 'text', attributes: {}, children: ['A'] };
     await expect(draw({ ...DRAWING, children: [text] })).rejects.toThrow(unsupported);
+  });
+});
+
+describe('places are limited', () => {
+  const MB = 1024 * 1024;
+  const FILE = Buffer.alloc(8 * MB);
+  /** The routes over a store in memory, on a true connection. */
+  async function connected() {
+    const lines: string[] = [];
+    const app = Fastify({ logger: { stream: { write: (line: string) => lines.push(line) } } });
+    app.setErrorHandler(createSecurity(config).answerError);
+    app.decorateRequest('user');
+    app.addHook('onRequest', async (request) => {
+      request.user = { username: String(request.headers['x-user']), rights: [] } as unknown as User;
+    });
+    const added = { id: randomUUID(), width: 3, height: 2 };
+    app.register(
+      assetRoutes({
+        add: async () => added,
+        find: async () => ({ type: 'image/png', size: FILE.length }),
+        async *pieces() {
+          for (let at = 0; at < FILE.length; at += MB) yield FILE.subarray(at, at + MB);
+        },
+      }),
+    );
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const { port } = app.server.address() as AddressInfo;
+    const start = (user: string, path: string, length?: number) => {
+      const headers = {
+        'x-user': user,
+        ...(length ? { 'content-length': length, 'content-type': 'image/png' } : {}),
+      };
+      const method = length ? 'POST' : 'GET';
+      const sent = request({ port, host: '127.0.0.1', path, method, headers, agent: false });
+      const answer = new Promise<IncomingMessage>((done) => sent.on('response', done));
+      sent.on('error', () => {});
+      if (!length) sent.end();
+      return { sent, answer };
+    };
+    /** Paused: nothing takes it, but its first bytes. */
+    const read = async (user: string) =>
+      (await start(user, `/assets/${randomUUID()}`).answer) as IncomingMessage;
+    /** The first bytes, and no more. */
+    const upload = (user: string) => {
+      const { sent, answer } = start(user, '/assets', png().length);
+      sent.write(png().subarray(0, 20));
+      return { answer, finish: () => sent.end(png().subarray(20)), leave: () => sent.destroy() };
+    };
+    const connections = () => new Promise((done) => app.server.getConnections((_, count) => done(count)));
+    return { app, read, upload, connections, log: () => lines.join('') };
+  }
+
+  test('no copy stays on the disk of the browser, where the next person would find it', async () => {
+    const { app, read } = await connected();
+    // Without a word of the route, `security.ts` says `no-store`: with PostgreSQL, below.
+    const response = await read('amber');
+    expect(response.headers['cache-control']).toBeUndefined();
+    response.destroy();
+    await app.close();
+  });
+  test('a page of 20 images opens, but one person does not hold the memory of the service', async () => {
+    const { app, read, connections } = await connected();
+    const page = await Promise.all(Array.from({ length: 30 }, () => read('amber')));
+    const statuses = page.map(({ statusCode }) => statusCode);
+    expect(statuses.filter((status) => status === 200)).toHaveLength(24);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(6);
+    const other = await read('jade');
+    expect(other.statusCode).toBe(200);
+    // Left in the middle, each gives its place back.
+    for (const response of [...page, other]) response.destroy();
+    await vi.waitFor(async () => expect(await connections()).toBe(0));
+    const next = await read('amber');
+    expect(next.statusCode).toBe(200);
+    let size = 0;
+    for await (const part of next) size += part.length;
+    expect(size).toBe(FILE.length);
+    await app.close();
+  });
+  test('an image that nobody takes loses its connection', async () => {
+    const { app, read, connections, log } = await connected();
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const response = await read('amber');
+    const [late] = timers.mock.calls.find(([, delay]) => delay === 60_000) ?? [];
+    timers.mockRestore();
+    response.on('error', () => {});
+    expect(late).toBeDefined();
+    late?.();
+    await vi.waitFor(async () => expect(await connections()).toBe(0));
+    expect(log()).toContain('FILE_NOT_TAKEN');
+    await app.close();
+  });
+  test('one image sent at a time by a person, three by everyone', async () => {
+    const { app, upload, connections } = await connected();
+    const first = upload('amber');
+    await vi.waitFor(async () => expect(await connections()).toBe(1));
+    expect((await upload('amber').answer).statusCode).toBe(429);
+    const others = ['jade', 'lena'].map(upload);
+    await vi.waitFor(async () => expect((await upload('rita').answer).statusCode).toBe(503));
+    others[0]?.leave();
+    await vi.waitFor(async () => {
+      const { answer, finish } = upload('rita');
+      finish();
+      expect((await answer).statusCode).toBe(201);
+    });
+    first.finish();
+    expect((await first.answer).statusCode).toBe(201);
+    others[1]?.leave();
+    await app.close();
+  });
+  test('images on their way take nothing from the 30 MB of the saves', async () => {
+    // Nothing listens there.
+    const { database } = openDatabase('postgres://127.0.0.1:1/x');
+    const own = startService(database);
+    await own.app.listen({ host: '127.0.0.1', port: 0 });
+    const { port } = own.app.server.address() as AddressInfo;
+    const start = (name: string, path: string, length: number) => {
+      const headers = {
+        'x-esri-authorization': `Bearer token-${name}`,
+        'content-type': 'application/json',
+        'content-length': length,
+      };
+      const sent = request({ port, host: '127.0.0.1', path: `/api/${path}`, method: 'POST', headers });
+      const status = new Promise((done) => sent.on('response', (r) => done(r.resume().statusCode)));
+      sent.on('error', () => {}).write('{');
+      return { sent, status };
+    };
+    const images = ['amber', 'jade', 'lena'].map((name) => start(name, 'assets', MAX_ASSET_BYTES));
+    const saves = Array.from({ length: 14 }, (_, i) => start(`p${i}`, 'definitions', 2 * MB));
+    await vi.waitFor(() => expect(own.portal.calls).toHaveLength(17));
+    const last = start('rita', 'definitions', 10);
+    last.sent.end('123456789');
+    expect(await last.status).toBe(400);
+    for (const { sent } of [...images, ...saves]) sent.destroy();
+    await own.app.close();
+    await database.destroy();
   });
 });
 
@@ -262,7 +466,7 @@ describeWithDatabase('the images of a person', () => {
       'content-security-policy': "default-src 'none'; sandbox",
       'cross-origin-resource-policy': 'same-origin',
       'x-content-type-options': 'nosniff',
-      'cache-control': 'private, max-age=31536000, immutable',
+      'cache-control': 'no-store',
     });
     expect(service.log()).not.toContain('GPSLatitude');
   });
@@ -297,7 +501,8 @@ describeWithDatabase('the images of a person', () => {
     expect(await count('rita')).toBe(0);
   });
   test('the same image twice is the same one, for each person', async () => {
-    const ids = await Promise.all([1, 2, 3].map(async () => (await send('lena', png(5, 5))).body.id));
+    const ids = [];
+    for (let i = 0; i < 3; i++) ids.push((await send('lena', png(5, 5))).body.id);
     expect(new Set(ids).size).toBe(1);
     expect(await count('lena')).toBe(1);
     expect((await send('dana', png(5, 5))).body.id).not.toBe(ids[0]);
@@ -320,11 +525,30 @@ describeWithDatabase('the images of a person', () => {
       from generate_series(1, ${images}::int) i`.execute(database);
   const full = { status: 409, body: { error: 'asset-quota' } };
   test('200 images, even sent together', async () => {
-    await fill('bruno', 198, 1);
-    const answers = await Promise.all([1, 2, 3, 4].map((seed) => send('bruno', png(4, 4, seed))));
-    expect(answers.map(({ status }) => status).sort()).toEqual([201, 201, 409, 409]);
+    await fill('bruno', 197, 1);
+    const { body } = await send('bruno', png(4, 4));
+    // By the store itself: the route takes one at a time, but forgets a person who leaves.
+    const assets = createAssets({ database, now: () => new Date(), newId: () => randomUUID() });
+    const answers = await Promise.allSettled(
+      [1, 2, 3, 4].map((seed) =>
+        assets.add({ username: 'bruno' } as User, {
+          type: 'image/png',
+          width: 4,
+          height: 4,
+          bytes: png(4, 4, seed),
+        }),
+      ),
+    );
+    expect(answers.map(({ status }) => status).sort()).toEqual([
+      'fulfilled',
+      'fulfilled',
+      'rejected',
+      'rejected',
+    ]);
     expect(await count('bruno')).toBe(200);
     expect(await send('bruno', png(7, 7))).toEqual(full);
+    // One that is there already takes no place.
+    expect(await send('bruno', png(4, 4))).toEqual({ status: 201, body });
     expect((await send('chloe', png(7, 7))).status).toBe(201);
   });
   test('200 MB', async () => {
