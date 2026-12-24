@@ -1,4 +1,4 @@
-import { PDFArray, PDFDict, type PDFDocument, PDFName } from 'pdf-lib';
+import { PDFArray, PDFDict, type PDFDocument, PDFName, type PDFRawStream } from 'pdf-lib';
 import { expect, test } from 'vitest';
 import { printerPdf, sheetPdf, withBoxes } from '../testing/printer-pdf.ts';
 import { countObjects, verifyPrinterPdf } from './verify.ts';
@@ -24,8 +24,7 @@ test('finds nothing in a good file', async () => {
 });
 test('counts what is painted, as often as it is', async () => {
   const pdf = await sheetPdf({
-    content:
-      '0 0 9 9 re B /Pattern cs /P0 scn f q 0 g f Q f (a) Tj /Fm0 Do /Fm0 Do BI ID \x01\x02 EI Q (é) Tj',
+    content: '0 0 9 9 re B q 0 g 0 0 9 9 re f Q f (a) Tj /Fm0 Do /Fm0 Do BI ID \x01\x02 EI Q (é) Tj',
     form: 'BT /F1 9 Tf [(A\\051\\\\) 3 <41 4> (a\\\r\nb)] TJ ET /Fm1 Do',
   });
   expect(countObjects(pdf)).toEqual({ fills: 2, lines: 1, pictures: 3, glyphs: 16 });
@@ -35,7 +34,7 @@ test('a glyph of a composite font has two bytes', async () => {
   fontOf(pdf).set(name('Subtype'), name('Type0'));
   expect(countObjects(pdf).glyphs).toBe(2);
 });
-test('counts forms nested many times over in no time, and refuses those without end', async () => {
+test('refuses forms nested without end, or so many times that nobody could draw them', async () => {
   const pdf = await sheetPdf({ content: '/Fm1 Do' });
   const objects = resources(pdf).lookup(name('XObject')) as PDFDict;
   for (let i = 1; i <= 60; i++) {
@@ -43,16 +42,68 @@ test('counts forms nested many times over in no time, and refuses those without 
     const stream = pdf.context.stream(`/${next} Do /${next} Do`, { Subtype: 'Form' });
     objects.set(name(`Fm${i}`), pdf.context.register(stream));
   }
-  expect(countObjects(pdf).glyphs).toBe(3 * 2 ** 60);
+  expect(() => countObjects(pdf)).toThrow('without end');
+  objects.set(name('Fm1'), objects.get(name('Fm50')) as never);
+  expect(countObjects(pdf).glyphs).toBe(3 * 2 ** 11);
   objects.set(name('Fm60'), objects.get(name('Fm1')) as never);
   expect(() => countObjects(pdf)).toThrow('without end');
+});
+
+// Ghostscript leaves out what is wholly outside the sheet or its clip: real maps hold such lines.
+test.each<[string, string, Partial<ReturnType<typeof countObjects>>]>([
+  ['beyond the sheet', '700 0 9 9 re f 0 900 m 9 909 l S BT /F1 9 Tf 700 9 Td (abc) Tj ET', {}],
+  ['beyond a clip', 'q 0 0 9 9 re W n 20 20 9 9 re B BT /F1 9 Tf 1 0 0 1 20 20 Tm (abc) Tj ET Q', {}],
+  ['beyond an empty clip', '9 9 m W n 0 0 99 99 re f', {}],
+  ['moved out', 'q 1 0 0 1 600 0 cm 1 0 0 1 200 0 cm 0 0 9 9 re f /Im0 Do /Fm0 Do Q', {}],
+  ['once a clip is left', 'q 0 0 9 9 re W n Q 20 20 9 9 re f', { fills: 1 }],
+  ['partly inside', 'q 0 0 9 9 re W n 8 8 9 9 re f -5 5 m 50 5 l S Q', { fills: 1, lines: 1 }],
+  ['a thick line beside a clip', '0 0 9 9 re W n 6 w 11 0 m 11 9 l S', { lines: 1 }],
+  ['a line without a path', 'S f', {}],
+  ['on the next line', "BT /F1 9 Tf 9 TL 0 5 Td (ab) Tj T* (cd) Tj 0 99 TD (e) Tj (f) ' ET", { glyphs: 4 }],
+])('does not ask for what cannot be seen: %s', async (_label, content, seen) => {
+  const pdf = await sheetPdf({ content });
+  expect(countObjects(pdf)).toEqual({ fills: 0, lines: 0, pictures: 0, glyphs: 0, ...seen });
+});
+test('counts everything in the result, where Ghostscript may join texts', async () => {
+  const pdf = await sheetPdf({ content: 'BT /F1 9 Tf 700 9 Td (abc) Tj ET' });
+  expect(countObjects(pdf, true).glyphs).toBe(3);
+});
+test('a form is placed by its matrix and cut by its box', async () => {
+  const pdf = await sheetPdf({ content: '/Fm0 Do', form: '0 0 9 9 re f 50 50 9 9 re f' });
+  const form = (resources(pdf).lookup(name('XObject')) as PDFDict).lookup(name('Fm0')) as PDFRawStream;
+  expect(countObjects(pdf).fills).toBe(2);
+  form.dict.set(name('BBox'), pdf.context.obj([0, 0, 20, 20]));
+  expect(countObjects(pdf).fills).toBe(1);
+  form.dict.set(name('Matrix'), pdf.context.obj([1, 0, 0, 1, 900, 0]));
+  expect(countObjects(pdf).fills).toBe(0);
+});
+test('a gradient must become a picture, a hatching stay an area', async () => {
+  const gradient = '/Pattern cs /P0 scn 0 0 9 9 re f /Sh0 sh 700 0 9 9 re f';
+  const sheet = withBoxes(await sheetPdf({ content: `${gradient} /P1 scn 0 0 9 9 re f` }));
+  const patterns = {
+    P0: { PatternType: 2 },
+    P1: sheet.context.register(sheet.context.stream('', { PatternType: 1 })),
+  };
+  resources(sheet).set(name('Pattern'), sheet.context.obj(patterns));
+  expect(countObjects(sheet)).toEqual({ fills: 1, lines: 0, pictures: 2, glyphs: 0 });
+  // What Ghostscript 10.08.1 gave for a gradient it could not pack: a frame without a picture.
+  const after = withBoxes(await printerPdf({ content: 'q 0 0 9 9 re W n Q 0 0 9 9 re f' }));
+  expect(await verifyPrinterPdf(await sheet.save(), await after.save())).toEqual(['2 pictures lost']);
+});
+test('a text or a line painted with a gradient is drawn in another way', async () => {
+  const pdf = await sheetPdf({
+    content:
+      '/Pattern cs /P0 scn /Pattern CS /P0 SCN BT /F1 9 Tf (abc) Tj ET 0 0 m 9 9 l S 0 G 0 0 m 9 9 l S',
+  });
+  resources(pdf).set(name('Pattern'), pdf.context.obj({ P0: { PatternType: 2 } }));
+  expect(countObjects(pdf)).toEqual({ fills: 0, lines: 1, pictures: 0, glyphs: 0 });
 });
 
 test.each<[string, Options, string]>([
   ['a lost text', { form: 'BT /F1 9 Tf (A) Tj ET' }, '4 glyphs lost'],
   ['a lost area', { content: '0 0 m 9 9 l S /Fm0 Do /Fm0 Do /Im0 Do' }, '1 fills lost'],
-  ['a lost line', { content: 'f /Fm0 Do /Fm0 Do /Im0 Do' }, '1 lines lost'],
-  ['a lost picture', { content: 'f S /Fm0 Do /Fm0 Do' }, '1 pictures lost'],
+  ['a lost line', { content: '0 0 9 9 re f /Fm0 Do /Fm0 Do /Im0 Do' }, '1 lines lost'],
+  ['a lost picture', { content: '0 0 9 9 re f 0 0 m 9 9 l S /Fm0 Do /Fm0 Do' }, '1 pictures lost'],
   ['a colour in RGB', { color: '1 0 0 rg' }, 'A colour is still RGB'],
   ['a line in RGB', { color: '1 0 0 RG' }, 'A colour is still RGB'],
   ['a colour in RGB inside a form', { form: '1 0 0 rg BT /F1 9 Tf (abc) Tj ET' }, 'A colour is still RGB'],

@@ -9,7 +9,7 @@ const XMP = '<rdf:Description pdfxid:GTS_PDFXVersion="PDF/X-4"/>';
 export async function sheetPdf({
   color = '0 0 0 rg',
   content = '0 0 9 9 re f 0 0 m 9 9 l S /Fm0 Do q /Fm0 Do Q /Im0 Do',
-  form = 'BT /F1 9 Tf (A\\051\\\\) Tj ET',
+  form = 'BT /F1 9 Tf 5 5 Td (A\\051\\\\) Tj ET',
   size = [600, 847] as [number, number],
 } = {}): Promise<PDFDocument> {
   const pdf = await PDFDocument.create({ updateMetadata: false });

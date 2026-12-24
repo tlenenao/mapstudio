@@ -41,6 +41,13 @@ function nameLayers(pdf: PDFDocument): void {
   settings?.delete(name('AS'));
 }
 
+// Chromium writes one for each link. Paper has none, and with any annotation Ghostscript gives up PDF/X.
+function removeLinks(pdf: PDFDocument): void {
+  const annots = pdf.getPage(0).node.Annots();
+  for (let i = (annots?.size() ?? 0) - 1; i >= 0; i--)
+    if (annots?.lookupMaybe(i, PDFDict)?.lookup(name('Subtype')) === name('Link')) annots.remove(i);
+}
+
 // What changes although the conversion succeeds. Our own drawings hold neither: they come from a map.
 function warningsOf(pdf: PDFDocument): PrinterWarning[] {
   const warnings = new Set<PrinterWarning>();
@@ -75,12 +82,13 @@ export async function toPrinterPdf(
   blackenPdf(source);
   setBoxes(source, document);
   nameLayers(source);
+  removeLinks(source);
   setPdfMetadata(source, document);
   const before = await source.save();
   const pdf = await withTempFolder(async (folder) => {
     const [from, to] = [join(folder, 'page.pdf'), join(folder, 'printer.pdf')];
     await writeFile(from, before);
-    await runGhostscript(printerOptions(profile, from, to), signal);
+    await runGhostscript(printerOptions(profile, document.metadata, from, to), signal);
     return readFile(to);
   });
   const problems = await verifyPrinterPdf(before, pdf);

@@ -42,7 +42,7 @@ const KINDS = ['fills', 'lines', 'pictures', 'glyphs'] as const;
 type Counts = Record<(typeof KINDS)[number], number>;
 const FILLS = new Set(['f', 'F', 'f*', 'B', 'B*', 'b', 'b*']);
 const LINES = new Set(['S', 's', 'B', 'B*', 'b', 'b*']);
-const TEXTS = new Set(['Tj', 'TJ', "'", '"']);
+const PAINTS = new Set([...FILLS, ...LINES, 'n']);
 
 // Bytes of a string as it is written. A line cut by a backslash counts for nothing.
 const byteLength = (text: string): number =>
@@ -52,60 +52,212 @@ const byteLength = (text: string): number =>
         .replace(/\\(\r\n|[0-7]{1,3}|[\s\S])/g, (_, escaped) => (/[\r\n]/.test(escaped) ? '' : '.')).length
     : Math.ceil(text.replace(/[^0-9A-Fa-f]/g, '').length / 2);
 
-/** What the page paints, forms included, as often as they are drawn. */
-export function countObjects(pdf: PDFDocument): Counts {
+type Matrix = [number, number, number, number, number, number];
+type Place = { matrix: Matrix; clip: Box };
+const PLAIN: Matrix = [1, 0, 0, 1, 0, 0];
+// First `inner`, then `outer`.
+const compose = (inner: Matrix, outer: Matrix): Matrix => {
+  const [a, b, c, d, e, f] = inner;
+  const [A, B, C, D, E, F] = outer;
+  return [a * A + b * C, a * B + b * D, c * A + d * C, c * B + d * D, e * A + f * C + E, e * B + f * D + F];
+};
+const moved = (matrix: Matrix, x: number, y: number) => compose([1, 0, 0, 1, x, y], matrix);
+
+// The box around some points, in the space of the sheet.
+const NOWHERE: Box = [Infinity, Infinity, -Infinity, -Infinity];
+const around = (box: Box, matrix: Matrix, x: number, y: number): Box => {
+  const [, , , , e, f] = moved(matrix, x, y);
+  return [Math.min(box[0], e), Math.min(box[1], f), Math.max(box[2], e), Math.max(box[3], f)];
+};
+const aroundBox = (box: Box, matrix: Matrix, [x0, y0, x1, y1]: Box): Box =>
+  [x0, x1].reduce((all, x) => around(around(all, matrix, x, y0), matrix, x, y1), box);
+const shared = (a: Box, b: Box): Box => [
+  Math.max(a[0], b[0]),
+  Math.max(a[1], b[1]),
+  Math.min(a[2], b[2]),
+  Math.min(a[3], b[3]),
+];
+// A line that lies flat has no area; a clip needs one. What cannot be compared, for lack of a number, is seen.
+const seen = (box: Box, clip: Box, margin = 0) =>
+  !(clip[0] >= clip[2] || clip[1] >= clip[3]) &&
+  !(box[0] - margin > clip[2] || box[2] + margin < clip[0]) &&
+  !(box[1] - margin > clip[3] || box[3] + margin < clip[1]);
+const numbersOf = <T extends number[]>(list: PDFObject | undefined, size: number): T | null =>
+  list instanceof PDFArray && list.size() === size
+    ? (list.asArray().map((_, i) => list.lookup(i, PDFNumber).asNumber()) as T)
+    : null;
+
+// Characters read, forms again each time they are drawn: hostile forms may be drawn more often than there are atoms.
+const MAX_READ = 500_000_000;
+
+/**
+ * What the page paints, forms included, as often as they are drawn, except what is wholly outside the sheet or its
+ * clip: Ghostscript leaves it out. A gradient counts as the picture it becomes. `everywhere` counts all.
+ * ponytail: a text is known by where it starts, as widths are not read; one that comes in from outside is not counted.
+ */
+export function countObjects(pdf: PDFDocument, everywhere = false): Counts {
   const page = pageDrawing(pdf);
-  // `null`: being counted. A form drawn many times over is counted once.
-  const known = new Map<PDFRawStream, Counts | null>();
-  const add = (total: Counts, more: Counts) => {
-    for (const kind of KINDS) total[kind] += more[kind];
-  };
-  const formOf = (stream: PDFRawStream, depth: number): Counts => {
-    const counted = known.get(stream);
-    if (counted) return counted;
-    if (counted === null || depth > 100) throw new Error('Drawings nested without end');
-    known.set(stream, null);
-    const counts = count(drawingOf(stream, page), depth);
-    known.set(stream, counts);
-    return counts;
-  };
-  const count = ({ source, resources }: Drawing, depth: number): Counts => {
-    const total: Counts = { fills: 0, lines: 0, pictures: 0, glyphs: 0 };
-    // `pattern`: Ghostscript paints a gradient as a picture. `codeSize`: bytes of a glyph.
-    let state = { pattern: false, codeSize: 1 };
+  const total: Counts = { fills: 0, lines: 0, pictures: 0, glyphs: 0 };
+  // Unpacked once.
+  const known = new Map<PDFRawStream, Drawing>();
+  let read = 0;
+
+  const draw = ({ source, resources }: Drawing, place: Place, depth: number): void => {
+    // Each form costs something, even an empty one.
+    read += source.length + 1000;
+    if (read > MAX_READ || depth > 100) throw new Error('Drawings nested without end');
+    // `fill` and `stroke`: the kind of pattern they paint with, 0 for none. `codeSize`: bytes of a glyph.
+    let state = { ...place, width: 1, fill: 0, stroke: 0, codeSize: 1, leading: 0 };
     const stack: (typeof state)[] = [];
+    let path = NOWHERE;
+    let clips = false;
+    let line = PLAIN;
+    const patternOf = (operand: string) => {
+      if (!operand.startsWith('/')) return 0;
+      const kind = dictOf(resource(resources, 'Pattern', operand.slice(1)))?.lookup(name('PatternType'));
+      return kind instanceof PDFNumber ? kind.asNumber() : 0;
+    };
+    const add = (kind: keyof Counts, box: Box, count = 1, margin = 0) => {
+      if (everywhere || seen(box, state.clip, margin)) total[kind] += count;
+    };
+    const newLine = (x: number, y: number) => {
+      line = moved(line, x, y);
+    };
+
     for (const { name: operator, operands } of operators(source)) {
       const last = operands.at(-1)?.text ?? '';
-      if (operator === 'q') stack.push({ ...state });
-      else if (operator === 'Q') state = stack.pop() ?? state;
-      else if (['g', 'rg', 'k', 'cs', 'sc', 'scn'].includes(operator))
-        state.pattern = operator === 'scn' && last.startsWith('/');
-      else if (operator === 'Tf') {
-        const font = dictOf(resource(resources, 'Font', operands[0]?.text.slice(1) ?? ''));
-        // ponytail: every composite font seen has codes of two bytes.
-        state.codeSize = font?.lookup(name('Subtype')) === name('Type0') ? 2 : 1;
-      } else if (TEXTS.has(operator)) {
-        for (const { text } of operands)
-          if (/^[(<]/.test(text)) total.glyphs += Math.floor(byteLength(text) / state.codeSize);
-      } else if (operator === 'ID') total.pictures++;
-      else if (operator === 'Do') {
-        const object = resource(resources, 'XObject', last.slice(1));
-        if (object instanceof PDFRawStream && isDrawing(object)) add(total, formOf(object, depth + 1));
-        else total.pictures++;
+      const number = (i: number) => Number(operands[i]?.text);
+      switch (operator) {
+        case 'q':
+          stack.push({ ...state });
+          break;
+        case 'Q':
+          state = stack.pop() ?? state;
+          break;
+        case 'cm':
+          state.matrix = compose([0, 1, 2, 3, 4, 5].map(number) as Matrix, state.matrix);
+          break;
+        case 'w':
+          state.width = number(0);
+          break;
+        case 'm':
+        case 'l':
+        case 'c':
+        case 'v':
+        case 'y':
+          for (let i = 0; i < operands.length; i += 2)
+            path = around(path, state.matrix, number(i), number(i + 1));
+          break;
+        case 're':
+          path = aroundBox(path, state.matrix, [
+            number(0),
+            number(1),
+            number(0) + number(2),
+            number(1) + number(3),
+          ]);
+          break;
+        case 'W':
+        case 'W*':
+          clips = true;
+          break;
+        case 'g':
+        case 'rg':
+        case 'k':
+        case 'cs':
+        case 'sc':
+        case 'scn':
+          state.fill = patternOf(operator === 'scn' ? last : '');
+          break;
+        case 'G':
+        case 'RG':
+        case 'K':
+        case 'CS':
+        case 'SC':
+        case 'SCN':
+          state.stroke = patternOf(operator === 'SCN' ? last : '');
+          break;
+        case 'BT':
+          line = PLAIN;
+          break;
+        case 'Tm':
+          line = [0, 1, 2, 3, 4, 5].map(number) as Matrix;
+          break;
+        case 'TL':
+          state.leading = number(0);
+          break;
+        case 'TD':
+          state.leading = -number(1);
+          newLine(number(0), number(1));
+          break;
+        case 'Td':
+          newLine(number(0), number(1));
+          break;
+        case 'T*':
+          newLine(0, -state.leading);
+          break;
+        case 'Tf': {
+          const font = dictOf(resource(resources, 'Font', operands[0]?.text.slice(1) ?? ''));
+          // ponytail: every composite font seen has codes of two bytes.
+          state.codeSize = font?.lookup(name('Subtype')) === name('Type0') ? 2 : 1;
+          break;
+        }
+        case "'":
+        case '"':
+        case 'Tj':
+        case 'TJ': {
+          if (operator === "'" || operator === '"') newLine(0, -state.leading);
+          // Ghostscript draws the letters of a gradient in another way.
+          if (state.fill === 2) break;
+          const start = around(NOWHERE, compose(line, state.matrix), 0, 0);
+          for (const { text } of operands)
+            if (/^[(<]/.test(text)) add('glyphs', start, Math.floor(byteLength(text) / state.codeSize));
+          break;
+        }
+        case 'sh':
+          add('pictures', state.clip);
+          break;
+        case 'ID':
+          add('pictures', aroundBox(NOWHERE, state.matrix, [0, 0, 1, 1]));
+          break;
+        case 'Do': {
+          const object = resource(resources, 'XObject', last.slice(1));
+          if (!(object instanceof PDFRawStream && isDrawing(object))) {
+            add('pictures', aroundBox(NOWHERE, state.matrix, [0, 0, 1, 1]));
+            break;
+          }
+          const form = known.get(object) ?? drawingOf(object, page);
+          known.set(object, form);
+          const matrix = compose(
+            numbersOf<Matrix>(object.dict.lookup(name('Matrix')), 6) ?? PLAIN,
+            state.matrix,
+          );
+          const box = numbersOf<Box>(object.dict.lookup(name('BBox')), 4);
+          const clip = box ? shared(state.clip, aroundBox(NOWHERE, matrix, box)) : state.clip;
+          draw(form, { matrix, clip }, depth + 1);
+          break;
+        }
       }
-      if (FILLS.has(operator) && !state.pattern) total.fills++;
-      if (LINES.has(operator)) total.lines++;
+      if (!PAINTS.has(operator)) continue;
+      // Half of the width, in the longest direction.
+      const [a, b, c, d] = state.matrix;
+      const margin = (state.width / 2) * Math.max(Math.hypot(a, b), Math.hypot(c, d));
+      if (path !== NOWHERE) {
+        if (FILLS.has(operator)) add(state.fill === 2 ? 'pictures' : 'fills', path);
+        if (LINES.has(operator) && state.stroke !== 2) add('lines', path, 1, margin);
+      }
+      if (clips) state.clip = shared(state.clip, path);
+      clips = false;
+      path = NOWHERE;
     }
-    return total;
   };
-  return count(page, 0);
+  draw(page, { matrix: PLAIN, clip: boxOf(pdf, 'MediaBox') ?? NOWHERE }, 0);
+  return total;
 }
 
 const boxOf = (pdf: PDFDocument, key: string): Box | null => {
   const { node } = pdf.getPage(0);
-  const box = key === 'MediaBox' ? node.MediaBox() : node.lookup(name(key));
-  if (!(box instanceof PDFArray) || box.size() !== 4) return null;
-  return box.asArray().map((_, i) => box.lookup(i, PDFNumber).asNumber()) as Box;
+  // The only one that a page may take from its parent.
+  return numbersOf<Box>(key === 'MediaBox' ? node.MediaBox() : node.lookup(name(key)), 4);
 };
 // Points: 0.007 mm.
 const NOISE = 0.02;
@@ -220,7 +372,7 @@ export async function verifyPrinterPdf(before: Uint8Array, after: Uint8Array): P
   // Its texts and streams cannot be read.
   if (result.isEncrypted) return ['The file is encrypted'];
   if (result.getPageCount() !== 1) return [`${result.getPageCount()} pages instead of one`];
-  const [had, has] = [countObjects(source), countObjects(result)];
+  const [had, has] = [countObjects(source), countObjects(result, true)];
   return [
     ...KINDS.filter((kind) => has[kind] < had[kind]).map((kind) => `${had[kind] - has[kind]} ${kind} lost`),
     ...boxProblems(source, result),

@@ -84,6 +84,16 @@ test('the layers of a map get a name, and no automatic change', async () => {
     .lookup(name('D'), PDFDict);
   expect(settings.keys().map(String).sort()).toEqual(['/Name', '/OFF']);
 });
+test('a link is left out: with one, Ghostscript gives up PDF/X', async () => {
+  const sheet = await sheetPdf({ size });
+  const annots = [{ Subtype: 'Link' }, { Subtype: 'Square' }];
+  sheet.getPage(0).node.set(name('Annots'), sheet.context.obj(annots));
+  await toPrinterPdf(making, await sheet.save(), document);
+  const left = (await received()).getPage(0).node.Annots();
+  expect(left?.asArray().map((_, i) => String(left.lookup(i, PDFDict).get(name('Subtype'))))).toEqual([
+    '/Square',
+  ]);
+});
 test('warns of a gradient and of transparency, wherever they are', async () => {
   const warningsFor = async (object: LiteralObject) => {
     const sheet = await sheetPdf({ size });
@@ -119,17 +129,28 @@ test('an export given up stops', async () => {
   await expect(toPrinterPdf({ signal: AbortSignal.abort(reason) }, printed, document)).rejects.toBe(reason);
 });
 
+const { metadata } = document;
+test('the date and the revision, which Ghostscript drops, are given again', () => {
+  const options = printerOptions(DEFAULT_PROFILE, metadata, 'a', 'b').join(' ');
+  expect(options).toContain('/CreationDate (D:20250115102030Z) /ModDate (D:20250115102030Z) /Revision (7)');
+});
+// Ghostscript paints nothing, without a word, for a gradient of 512 kB or more when it may not choose the filter.
+test('lets Ghostscript choose the filter of the pictures, with our quality', () => {
+  const options = printerOptions(DEFAULT_PROFILE, metadata, 'a', 'b').join(' ');
+  expect(options).not.toContain('AutoFilter');
+  expect(options).toContain('/ColorACSImageDict << /QFactor 0.15');
+});
 test('the profile is the one of its notice, and the name of its condition goes with it only', async () => {
   const notice = await readFile(DEFAULT_PROFILE.replace('.ICC', '.LICENSE.txt'), 'utf8');
   const sum = createHash('sha256')
     .update(await readFile(DEFAULT_PROFILE))
     .digest('hex');
   expect(notice).toContain(`SHA-256 of the profile: ${sum}`);
-  expect(printerOptions(DEFAULT_PROFILE, 'a', 'b').join(' ')).toContain('(FOGRA39)');
-  const other = printerOptions('/x) (y.icc', 'a', 'b');
+  expect(printerOptions(DEFAULT_PROFILE, metadata, 'a', 'b').join(' ')).toContain('(FOGRA39)');
+  const other = printerOptions('/x) (y.icc', metadata, 'a', 'b');
   expect(other.join(' ')).not.toContain('FOGRA39');
   // Never inside the program.
-  expect(other.filter((option) => option.includes('(y.icc'))).toEqual([
+  expect(other.filter((option) => String(option).includes('(y.icc'))).toEqual([
     '--permit-file-read=/x) (y.icc',
     '-sOutputICCProfile=/x) (y.icc',
     '-sPrinterProfile=/x) (y.icc',
