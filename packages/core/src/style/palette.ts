@@ -42,13 +42,16 @@ const seen = (hex: string) => {
     return times(LAB, times(CONES, light).map(Math.cbrt));
   });
 };
+type Seen = ReturnType<typeof seen>;
+const far = (a: readonly number[], b: readonly number[]) =>
+  Math.hypot(...a.map((c, i) => c - (b[i] as number)));
+const apart = (x: Seen, y: Seen) => Math.min(...x.map((color, i) => far(color, y[i] as number[])));
 /** How far two colours look, for the sight that tells them apart the least. */
-export function difference(a: string, b: string): number {
-  const [x, y] = [seen(a), seen(b)];
-  return Math.min(...x.map((color, i) => Math.hypot(...color.map((c, j) => c - (y[i]?.[j] as number)))));
-}
+export const difference = (a: string, b: string): number => apart(seen(a), seen(b));
 // The steps of a palette of seven classes are at 0.07; the eye hardly sees 0.02 side by side.
 export const DISTINCT = 0.04;
+// Categories are far from each other on a map, and their order says nothing.
+export const CATEGORY = 0.075;
 const closest = (color: string, others: readonly string[]) =>
   Math.min(...others.map((other) => difference(color, other)));
 
@@ -64,27 +67,47 @@ const spread = (colors: readonly string[], count: number, last = colors.length -
     along(colors, count === 1 ? Math.floor(last / 2) : (i * last) / (count - 1)),
   );
 
-// The colours, then others of the theme, each time the most different from those that are there.
+// The colours, then others: those of the series, the other hues of the theme, their shades, and greys at last.
 function completed(first: readonly string[], count: number, theme: PageTheme): string[] {
-  const colors = first.slice(0, count);
-  if (colors.length === count) return colors;
-  const { accent, primary, good, bad, text } = theme.colors;
-  const own = [...theme.series, accent, primary, good, bad, ...theme.palettes.diverging];
-  const candidates = [...own, text]
-    .flatMap((color) => [color, mix(color, '#000000', 0.45), mix(color, '#ffffff', 0.4)])
-    .map((color) => readable(color, theme.colors.background, 3));
+  const { accent, primary, good, bad, text, background } = theme.colors;
+  const own = [...theme.series, accent, primary, good, bad];
+  const shades = [...own, ...theme.palettes.diverging].flatMap((color) => [
+    color,
+    ...[0.25, 0.5].flatMap((share) => [mix(color, '#000000', share), mix(color, '#ffffff', share * 0.9)]),
+  ]);
+  const legible = (all: readonly string[]) => [
+    ...new Set(all.map((color) => readable(color, background, 3))),
+  ];
+  const candidates = legible([...own, ...shades, text]).map((color) => {
+    const sights = seen(color);
+    const [, a, b] = sights[0] as [number, number, number];
+    return { color, sights, grey: Math.hypot(a, b) < 0.04, distance: 1, eye: 1 };
+  });
+  const colors: string[] = [];
+  const add = (color: string) => {
+    colors.push(color);
+    const sights = seen(color);
+    for (const other of candidates) {
+      other.distance = Math.min(other.distance, apart(other.sights, sights));
+      // The first sight is the ordinary one.
+      other.eye = Math.min(other.eye, far(other.sights[0] as number[], sights[0] as number[]));
+    }
+  };
+  for (const color of first.slice(0, count)) add(color);
+  // In their order.
+  for (const mine of candidates.slice(0, legible(own).length))
+    if (colors.length < count && !mine.grey && mine.distance >= CATEGORY) add(mine.color);
   while (colors.length < count) {
-    const far = candidates.map((color) => closest(color, colors));
-    colors.push(candidates[far.indexOf(Math.max(...far))] as string);
+    const clear = candidates.filter(({ distance }) => distance >= CATEGORY);
+    const hues = clear.filter(({ grey }) => !grey);
+    // Among those that nobody confuses, the most different for most people. Without any, the least confused.
+    const best =
+      clear.length > 0
+        ? (hues.length > 0 ? hues : clear).reduce((a, b) => (b.eye > a.eye ? b : a))
+        : candidates.reduce((a, b) => (b.distance > a.distance ? b : a));
+    add(best.color);
   }
   return colors;
-}
-
-// Those of the series that look like none before them: some themes have several greys.
-function seriesOf({ series }: PageTheme): string[] {
-  const kept: string[] = [];
-  for (const color of series) if (closest(color, kept) >= DISTINCT) kept.push(color);
-  return kept;
 }
 
 /** The colours of ordered classes. Around a centre, `below` of them are under it. */
@@ -108,7 +131,7 @@ export function classColors(palette: Palette, below: number, above: number, them
 
 /** Colours that differ, from the lowest value to the highest, or from the first category to the last. */
 export function colorsOf(palette: Palette, count: number, theme: PageTheme): string[] {
-  if (palette.kind === 'series') return completed(seriesOf(theme), count, theme);
+  if (palette.kind === 'series') return completed(theme.series.slice(0, 1), count, theme);
   if (palette.kind === 'sequential') {
     const { sequential } = theme.palettes;
     return spread(palette.reversed ? sequential.toReversed() : sequential, count);
@@ -138,7 +161,7 @@ export function neutralOf(colors: readonly string[], theme: PageTheme, line: boo
   const greys = [...theme.neutrals, '#ffffff', '#808080', '#000000'].map((grey) =>
     line ? readable(grey, theme.colors.background, 3) : grey,
   );
-  const far = greys.map((grey) => (colors.length ? closest(grey, colors) : 1));
-  const first = far.findIndex((distance) => distance >= DISTINCT);
-  return greys[first < 0 ? far.indexOf(Math.max(...far)) : first] as string;
+  const distances = greys.map((grey) => (colors.length ? closest(grey, colors) : 1));
+  const first = distances.findIndex((distance) => distance >= DISTINCT);
+  return greys[first < 0 ? distances.indexOf(Math.max(...distances)) : first] as string;
 }

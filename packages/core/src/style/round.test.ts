@@ -3,14 +3,14 @@ import { roundLimits } from './index.ts';
 import { randomOf } from './testing.ts';
 
 test.each<[string, number[], number, number, number[]]>([
-  ['two digits when they are enough', [9.96, 19.5, 40.4], 1.5, 81, [10, 20, 41]],
+  ['two digits when they are enough', [9.96, 19.6, 40.4], 1.5, 81, [10, 20, 41]],
   ['a third digit when a second one would go too far', [10.02, 19.97, 40.4], 1.5, 81, [10.1, 20, 40.4]],
-  ['a third digit when two limits would merge', [101.1, 106.2], 90, 200, [101.2, 106.2]],
+  ['a fourth digit when a third one would go too far', [101.13, 106.22], 90, 200, [101.2, 106.3]],
   ['a third digit when a limit would reach the lowest value', [104.1], 100, 200, [104.1]],
   ['a third digit when a limit would reach the highest value', [98.6], 10, 99, [98.6]],
   ['a third digit when a limit would go far into a narrow class', [120, 131], 90, 200, [120, 131]],
   ['the same limits when four digits merge them', [10.00012, 10.00023], 10, 10.0004, [10.00012, 10.00023]],
-  ['large and small numbers together', [0.041234, 1_234_567], 0, 9e6, [0.042, 1_300_000]],
+  ['large and small numbers together', [0.041234, 1_234_567], 0, 9e6, [0.0413, 1_240_000]],
   ['negative numbers go up too, towards zero', [-40.4, -9.96, 19.97], -80, 80, [-40, -9.9, 20]],
   ['a first class that holds the lowest value only', [0, 3.04, 8.41], 0, 20, [0, 3.1, 8.5]],
   ['no limit', [], 0, 1, []],

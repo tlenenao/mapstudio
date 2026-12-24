@@ -24,7 +24,7 @@ export type Statistics =
   | { kind: 'classes'; limits: readonly number[]; min: number; max: number }
   | { kind: 'range'; min: number; max: number }
   | { kind: 'two-ranges'; size: { min: number; max: number }; color: { min: number; max: number } }
-  // Those that are not missing.
+  // The missing ones may be there, as a server writes them: nothing, spaces, `<Null>` or `null`.
   | { kind: 'values'; values: readonly { value: string | number; count: number }[] }
   | { kind: 'dots'; perDot: number }
   | { kind: 'heat'; radius: number; maxDensity: number };
@@ -139,8 +139,9 @@ function classLimits(spec: StyleSpec, read: readonly number[], min: number, max:
   if (spec.palette.kind !== 'diverging') return { limits, below: limits.length + 1 };
   const center = tidy(spec.palette.center);
   if (!limits.includes(center)) {
-    if (center <= low) return { limits, below: 0 };
+    // A value on a limit is below it: the only value, on the centre, too.
     if (center >= high) return { limits, below: limits.length + 1 };
+    if (center <= low) return { limits, below: 0 };
     // It takes the place of the nearest limit, for as many classes. Those written by hand stay, if there is room.
     if (!manual || limits.length === MAX_CLASSES - 1) {
       const far = limits.map((limit) => Math.abs(limit - center));
@@ -199,8 +200,8 @@ function colorStops(pen: Pen, { min, max }: Range): Variable<'colorInfo'>['stops
   return between(center - far, center + far, colorsOf(palette, 7, pen.theme));
 }
 // Shares of the largest size. Between two of them the SDK draws a straight line: the width is then 4.1 % too small
-// at most, above 1 % of the highest value. Its documentation allows six stops.
-const SIZES = [0, 0.1, 0.178, 0.316, 0.562, 1];
+// at most, above 0.1 % of the highest value. It keeps eight stops, and no more.
+const SIZES = [0, 0.0316, 0.0562, 0.1, 0.178, 0.316, 0.562, 1];
 function sizeStops({ spec, geometry }: Pen, { min, max }: Range): Variable<'sizeInfo'>['stops'] {
   if (min < 0) throw new StyleRefusal('negative');
   const highest = max || 1;
@@ -254,14 +255,16 @@ function colorOfOne(palette: Palette, value: number, theme: PageTheme): string {
   return classColors(orderedPalette(palette), below, 1 - below, theme)[0] as string;
 }
 
+const NO_VALUE = /^(<null>|null|)$/i;
 const alphabet = new Intl.Collator('fr');
 function drawCategories(pen: Pen, field: string, statistics: Statistics): Renderer {
   if (statistics.kind !== 'values' && statistics.kind !== 'none') throw new StyleRefusal('statistics');
   const counts = new Map<string, number>();
+  let some = false;
   for (const { value, count } of statistics.kind === 'none' ? [] : statistics.values) {
     const text = String(value);
-    // A text of nothing but spaces is a missing value.
-    if (text.trim() !== '' && !Number.isNaN(value)) counts.set(text, (counts.get(text) ?? 0) + count);
+    if (Number.isNaN(value) || NO_VALUE.test(text.trim())) some ||= count > 0;
+    else counts.set(text, (counts.get(text) ?? 0) + count);
   }
   const all = [...counts].sort(
     ([a, many], [b, less]) => less - many || alphabet.compare(a, b) || (a < b ? -1 : 1),
@@ -279,7 +282,10 @@ function drawCategories(pen: Pen, field: string, statistics: Statistics): Render
     })),
     ...missing(pen, colors),
     // A value that appears later takes this symbol too.
-    ...(all.length > 0 && { defaultLabel: kept.length < all.length ? OTHERS : 'Autre ou non disponible' }),
+    ...(all.length > 0 && {
+      defaultLabel:
+        kept.length === all.length ? 'Autre ou non disponible' : some ? 'Autres ou non disponible' : OTHERS,
+    }),
   };
 }
 
@@ -318,7 +324,11 @@ function drawHeat(pen: Pen, statistics: Statistics): Renderer {
   };
 }
 
-/** The drawing of this style. The same input always gives the same one. Throws a `StyleRefusal`. */
+/**
+ * The drawing of this style. The same input always gives the same one. Throws a `StyleRefusal`.
+ * It never sees the features: a centre, or limits by hand, can leave a class without any. Who has them counts them,
+ * with the limits of the drawing and not those of the statistics.
+ */
 export function resolve(
   spec: StyleSpec,
   statistics: Statistics,

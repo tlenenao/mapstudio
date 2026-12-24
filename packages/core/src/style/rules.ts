@@ -50,7 +50,7 @@ function find(spec: StyleSpec, layer: LayerFacts, context: StyleContext): StyleF
     ['too-many-classes', spec.type === 'classes' && spec.classes > MAX_CLASSES],
     ['too-many-categories', spec.type === 'categories' && (context.categories ?? 0) >= MAX_CATEGORIES],
     ['weak-outline', hasWeakOutline(spec, layer, context.theme)],
-    ['weak-steps', hasWeakSteps(spec, context.theme)],
+    ['weak-steps', hasWeakSteps(spec, context)],
     ['colour-not-allowed', !context.freeColors && hasOtherColors(spec, context.theme)],
   ];
   return found.filter(([, is]) => is).map(([kind]) => kind);
@@ -60,8 +60,9 @@ function fixesOf(
   kind: StyleFinding['kind'],
   spec: StyleSpec,
   layer: LayerFacts,
-  { theme, isRatio }: StyleContext,
+  context: StyleContext,
 ): Fix[] {
+  const { isRatio } = context;
   const { palette, outline } = spec;
   const charter: Fix = {
     label: 'charter',
@@ -97,6 +98,14 @@ function fixesOf(
       // `resolve` groups them: the author can only choose another field.
       return [];
     case 'weak-outline':
+      // A line has none: its width says the value, in one colour that is seen.
+      if (layer.geometry === 'line')
+        return [
+          ...(spec.type === 'classes' || spec.type === 'gradient'
+            ? [{ label: 'use-sizes', spec: { ...computed, type: 'size' } } as const]
+            : []),
+          charter,
+        ];
       return [
         { label: 'outline', spec: { ...spec, outline: { color: null, width: outline?.width ?? 0.5 } } },
       ];
@@ -104,7 +113,7 @@ function fixesOf(
       const fewer = [6, 5, 4, 3, 2]
         .filter((classes) => spec.type === 'classes' && classes < spec.classes)
         .map((classes) => ({ ...computed, classes }))
-        .find((candidate) => !hasWeakSteps(candidate, theme));
+        .find((candidate) => !hasWeakSteps(candidate, context));
       return [...(fewer ? [{ label: 'reduce', spec: fewer } as const] : []), charter];
     }
     case 'colour-not-allowed':
@@ -145,17 +154,24 @@ function denominatorOf(
   field: string | null,
   isRatio: StyleContext['isRatio'],
 ): string | null {
+  const known = fields.find(({ name }) => name === field);
+  const own = known ? Math.max(rankOf(known.name), rankOf(known.alias)) : -1;
   const names = fields
     .filter(({ name, kind }) => kind === 'number' && name !== field && fieldSchema.safeParse(name).success)
     .filter(({ name }) => isRatio(name) !== true)
     .map(({ name, alias }) => ({ name, rank: Math.max(rankOf(name), rankOf(alias)) }))
-    .filter(({ rank }) => rank >= 0)
+    // People for each person, or for each household, say nothing of a place.
+    .filter(({ rank }) => rank >= 0 && rank !== own)
     .sort((a, b) => a.rank - b.rank);
   return names[0]?.name ?? null;
 }
 
 // Every colour that the style may draw. Around a centre, the two sides as even as they can be.
-function colorsIn({ type, palette, classes }: StyleSpec, theme: PageTheme): string[] {
+function colorsIn(
+  { type, palette, classes }: StyleSpec,
+  theme: PageTheme,
+  values = MAX_CATEGORIES,
+): string[] {
   const ordered = orderedPalette(palette);
   switch (type) {
     case 'classes': {
@@ -166,7 +182,9 @@ function colorsIn({ type, palette, classes }: StyleSpec, theme: PageTheme): stri
     case 'color-size':
       return colorsOf(ordered, ordered.kind === 'custom' ? Math.max(ordered.colors.length, 2) : 5, theme);
     case 'categories':
-      return palette.kind === 'custom' ? palette.colors : categoryColors(palette, MAX_CATEGORIES - 1, theme);
+      return palette.kind === 'custom'
+        ? palette.colors
+        : categoryColors(palette, Math.min(values, MAX_CATEGORIES - 1), theme);
     case 'heatmap':
       return heatColors(palette, theme);
     default:
@@ -174,17 +192,20 @@ function colorsIn({ type, palette, classes }: StyleSpec, theme: PageTheme): stri
   }
 }
 
-function hasWeakSteps(spec: StyleSpec, theme: PageTheme): boolean {
-  const colors = colorsIn(spec, theme);
+// As they are seen: through the opacity, on the page.
+const shown = (color: string, { opacity }: StyleSpec, { colors }: PageTheme) =>
+  mix(colors.background, color, opacity);
+function hasWeakSteps(spec: StyleSpec, { theme, categories }: StyleContext): boolean {
+  const colors = colorsIn(spec, theme, categories).map((color) => shown(color, spec, theme));
   return colors.some((color, i) => colors.slice(0, i).some((other) => difference(color, other) < DISTINCT));
 }
 
-// Neither a line nor a heat map has an outline.
+// A heat map has no outline. Nor does a line: it is seen by its own colour.
 function hasWeakOutline(spec: StyleSpec, { geometry }: LayerFacts, theme: PageTheme): boolean {
-  if (geometry === 'line' || spec.type === 'heatmap') return false;
+  if (spec.type === 'heatmap') return false;
   const { background } = theme.colors;
-  const seen = (color: string) => mix(background, color, spec.opacity);
-  const line = spec.outline && seen(outlineColor(spec, theme));
+  const seen = (color: string) => shown(color, spec, theme);
+  const line = geometry !== 'line' && spec.outline ? seen(outlineColor(spec, theme)) : null;
   if (line && contrastRatio(line, background) >= 3) return false;
   // Without an outline, an area is seen by its own colour.
   return colorsIn(spec, theme).some((color) => contrastRatio(seen(color), line ?? background) < 3);
