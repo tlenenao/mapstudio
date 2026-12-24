@@ -1,0 +1,469 @@
+import { type Block, type ExportRequest, newDefinition } from '@mapstudio/core';
+import type { Page, Request, Route } from '@playwright/test';
+import type { FakeService } from '../src/persistence/testing/service.ts';
+import { test as served } from './definitions.ts';
+import { expect, expectAccessible } from './fixtures.ts';
+import { signIn } from './portal.ts';
+
+const ID = '00000000-0000-4000-8000-000000000001';
+const ROUTE = '**/api/definitions/*/exports';
+const MODULE = /\/assets\/ExportDialog-.*\.js$/;
+const LONG = 'Les ateliers ont rendu les objets réparés dans la semaine, sauf ceux qui attendaient. ';
+const text = (id: string, order: number, words: string): Block => ({
+  ...{ id, type: 'text', role: 'body', mode: 'locked', alt: null },
+  text: [{ kind: 'body', align: 'left', runs: [{ text: words }] }],
+  placement: { mode: 'grid', slot: 'main', order, span: null },
+});
+const seed = (service: FakeService, blocks: Block[]) =>
+  service.seed(ID, {
+    ...newDefinition('page-1'),
+    title: { mode: 'auto', text: 'Bilan' },
+    pages: [{ id: 'page-1', blocks }],
+  });
+const test = served.extend<{ ready: undefined }>({
+  ready: [
+    async ({ service }, use) => {
+      seed(service, [text('intro', 0, 'Les ateliers'), text('note', 1, 'À noter')]);
+      await use(undefined);
+    },
+    { auto: true },
+  ],
+});
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const opener = (page: Page) => button(page, 'Exporter…');
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'Exporter la page' });
+const inside = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true });
+const said = (page: Page) => dialog(page).getByRole('status');
+const alert = (page: Page) => dialog(page).getByRole('alert');
+const announced = (page: Page) => page.getByRole('main').getByRole('status').nth(1);
+const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
+const block = (page: Page, id: string) => page.locator(`[data-block="${id}"]`);
+const typing = (page: Page) => page.getByRole('textbox', { name: 'Texte', exact: true });
+const write = async (page: Page, id: string, words: string) => {
+  await frame(page, id).dblclick();
+  await expect(typing(page)).toBeFocused();
+  await page.keyboard.type(words);
+};
+const online = (page: Page) => page.evaluate(() => void dispatchEvent(new Event('online')));
+
+async function enter(page: Page) {
+  await page.goto(`/e/${ID}`);
+  await expect(block(page, 'intro')).toBeVisible();
+}
+async function open(page: Page) {
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  await expect(block(page, 'intro')).toBeVisible();
+}
+async function openDialog(page: Page) {
+  await opener(page).click();
+  await expect(dialog(page)).toBeVisible();
+}
+const give = (route: Route) => route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' });
+/** The exports asked for, answered when the test says so, and the files that the page gives. */
+async function exportsOf(page: Page) {
+  const routes: Route[] = [];
+  const files: string[] = [];
+  const stopped: Request[] = [];
+  page.on('download', (download) => files.push(download.suggestedFilename()));
+  page.on('requestfailed', (request) => {
+    if (request.url().endsWith('/exports')) stopped.push(request);
+  });
+  await page.route(ROUTE, (route) => {
+    routes.push(route);
+  });
+  return { routes, files, stopped };
+}
+const bodyOf = (route: Route | undefined) => route?.request().postDataJSON() as ExportRequest;
+const wordsIn = (route: Route | undefined) =>
+  (bodyOf(route).document.pages[0]?.blocks ?? []).map(({ content }) =>
+    content.kind === 'text'
+      ? content.paragraphs
+          .flatMap(({ lines }) => lines.flatMap(({ runs }) => runs.map((run) => run.text)))
+          .join('')
+      : '',
+  );
+const wordsSaved = (service: FakeService) =>
+  (service.find(ID).definition.pages[0]?.blocks ?? []).map((one) =>
+    one.type === 'text' ? one.text.flatMap(({ runs }) => runs.map((run) => run.text)).join('') : '',
+  );
+
+test.describe('the file asked for', () => {
+  test('is the page with the last letters typed, saved, at the revision of the service', async ({
+    page,
+    service,
+  }) => {
+    await open(page);
+    const { routes, files } = await exportsOf(page);
+    await write(page, 'intro', ' réunis');
+    await openDialog(page);
+    await expect(dialog(page)).toContainText('pas encore enregistrées');
+    expect(service.find(ID).revision).toBe(1);
+    await inside(page, 'Exporter').click();
+    await expect.poll(() => routes.length).toBe(1);
+    expect(wordsIn(routes[0])).toEqual(['Les ateliers réunis', 'À noter']);
+    expect(wordsSaved(service)).toEqual(['Les ateliers réunis', 'À noter']);
+    expect(service.find(ID).revision).toBe(2);
+    expect(bodyOf(routes[0]).document.metadata).toMatchObject({ author: 'demo', revision: 2 });
+    await expect(dialog(page)).not.toContainText('pas encore enregistrées');
+    await give(routes[0] as Route);
+    await expect(said(page)).toHaveText('Le téléchargement de « Bilan.pdf » a commencé.');
+    expect(files).toEqual(['Bilan.pdf']);
+  });
+  test('holds what was typed while the dialog is open, a composition included', async ({ page, service }) => {
+    await open(page);
+    const { routes } = await exportsOf(page);
+    await openDialog(page);
+    await write(page, 'note', ' ');
+    const input = await page.context().newCDPSession(page);
+    await input.send('Input.imeSetComposition', { text: 'ka', selectionStart: 2, selectionEnd: 2 });
+    await inside(page, 'Exporter').click();
+    await expect.poll(() => routes.length).toBe(1);
+    expect(wordsIn(routes[0])[1]).toMatch(/^À\snoter\ska$/);
+    expect(wordsSaved(service)[1]).toBe('À noter ka');
+  });
+  test('holds what changes while the page is being saved, at its revision', async ({ page, service }) => {
+    await open(page);
+    const { routes } = await exportsOf(page);
+    await frame(page, 'note').press('Delete');
+    const answer = Promise.withResolvers<'served'>();
+    service.fate = ({ name }) => (name === 'PATCH' ? answer.promise : 'served');
+    await openDialog(page);
+    await inside(page, 'Exporter').click();
+    await expect(said(page)).toHaveText(/^Enregistrement de vos dernières modifications/);
+    await write(page, 'intro', ' réunis');
+    expect(routes).toEqual([]);
+    answer.resolve('served');
+    await expect.poll(() => routes.length).toBe(1);
+    expect(wordsIn(routes[0])).toEqual(['Les ateliers réunis']);
+    expect(wordsSaved(service)).toEqual(['Les ateliers réunis']);
+    expect(bodyOf(routes[0]).document.metadata.revision).toBe(service.find(ID).revision);
+  });
+  test('does not hold what changes afterwards, and the dialog says so', async ({ page }) => {
+    await open(page);
+    const { routes } = await exportsOf(page);
+    await openDialog(page);
+    await inside(page, 'Exporter').click();
+    await expect.poll(() => routes.length).toBe(1);
+    await write(page, 'intro', ' réunis');
+    await give(routes[0] as Route);
+    await expect(said(page)).toHaveText(/a commencé\. La page a changé depuis/);
+    expect(wordsIn(routes[0])[0]).toBe('Les ateliers');
+    await inside(page, 'Exporter').click();
+    await expect.poll(() => routes.length).toBe(2);
+    expect(wordsIn(routes[1])[0]).toBe('Les ateliers réunis');
+  });
+  test('tells its own date, not that of the opening', async ({ page }) => {
+    await open(page);
+    const { routes } = await exportsOf(page);
+    await openDialog(page);
+    for (const date of ['2026-01-15T11:00:00.000Z', '2026-01-16T08:30:00.000Z']) {
+      await page.clock.setFixedTime(date);
+      await inside(page, 'Exporter').click();
+      await expect.poll(() => routes.length).toBeGreaterThan(0);
+      const route = routes.pop() as Route;
+      expect(bodyOf(route).document.metadata.date).toBe(date);
+      await give(route);
+      await expect(said(page)).toHaveText(/a commencé/);
+    }
+  });
+  test('is asked for once, whatever is pressed twice', async ({ page }) => {
+    await open(page);
+    const { routes } = await exportsOf(page);
+    await opener(page).dblclick();
+    await expect(dialog(page)).toHaveCount(1);
+    await expect.poll(() => dialog(page).evaluate((e) => e.contains(document.activeElement))).toBe(true);
+    await inside(page, 'Exporter').dblclick();
+    await expect.poll(() => routes.length).toBe(1);
+    await page.waitForTimeout(200);
+    expect(routes).toHaveLength(1);
+  });
+});
+
+test.describe('a page that is not saved is not exported, and the dialog says why', () => {
+  test('the service is silent, then back', async ({ page, service }) => {
+    await open(page);
+    const { routes } = await exportsOf(page);
+    await frame(page, 'note').press('Delete');
+    service.fate = ({ name }) => (name === 'PATCH' ? 'unreachable' : 'served');
+    await openDialog(page);
+    await inside(page, 'Exporter').click();
+    await expect(alert(page)).toHaveText(
+      /^Export non lancé : vos dernières modifications ne sont pas enregistrées\. MapStudio ne répond pas\./,
+    );
+    await expect(said(page)).toHaveText('');
+    await expectAccessible(page);
+    expect(routes).toEqual([]);
+    service.fate = () => 'served';
+    await inside(page, 'Exporter').click();
+    await expect.poll(() => routes.length).toBe(1);
+    await expect(alert(page)).toHaveCount(0);
+    expect(wordsIn(routes[0])).toEqual(['Les ateliers']);
+  });
+  test('the session has ended', async ({ page, portal }) => {
+    await open(page);
+    const { routes } = await exportsOf(page);
+    await frame(page, 'note').press('Delete');
+    portal.oauth.accessTokens.clear();
+    portal.oauth.options.failure = 'refused';
+    await openDialog(page);
+    await inside(page, 'Exporter').click();
+    await expect(alert(page)).toHaveText(
+      /^Export non lancé : .* Votre session a expiré\. Reconnectez-vous, puis exportez de nouveau\.$/,
+    );
+    expect(routes).toEqual([]);
+  });
+  test('another device has taken over', async ({ page, service }) => {
+    await open(page);
+    const { routes } = await exportsOf(page);
+    await frame(page, 'note').press('Delete');
+    service.find(ID).lock = { tab: 'another device', expires: Date.parse('2030-01-01') };
+    await openDialog(page);
+    await inside(page, 'Exporter').click();
+    await expect(alert(page)).toHaveText(/^Export non lancé : .* est ouverte ailleurs\. Reprenez-la ici/);
+    expect(routes).toEqual([]);
+  });
+  test('a conflict: the choice covers the dialog, which goes with the page', async ({ page, service }) => {
+    await open(page);
+    service.fate = ({ name }) => (name === 'PATCH' ? 'unreachable' : 'served');
+    await frame(page, 'note').press('Delete');
+    await expect(page.getByText(/^Enregistré sur cet appareil/).first()).toBeVisible();
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bibliothèque');
+    service.fate = () => 'served';
+    service.elsewhere(ID, [{ op: 'replace', path: '/title/text', value: 'Changé ailleurs' }]);
+    await enter(page);
+    const { routes } = await exportsOf(page);
+    await openDialog(page);
+    await inside(page, 'Exporter').click();
+    await expect(alert(page)).toHaveText(/^Export non lancé : .* Choisissez d’abord la version à garder/);
+    await button(page, 'Choisir la version à garder').click();
+    await expect(page.getByRole('dialog', { name: 'Quelle version garder ?' })).toBeVisible();
+    // Behind the choice, or it could still be pressed.
+    const isCovered = await page.locator('dialog').evaluate((dialog) => {
+      const { x, y, width, height } = dialog.getBoundingClientRect();
+      return !document.elementFromPoint(x + width / 2, y + height / 2)?.closest('dialog');
+    });
+    expect(isCovered).toBe(true);
+    await button(page, 'Reprendre la version enregistrée').click();
+    await expect(block(page, 'note')).toBeVisible();
+    await expect(page.locator('dialog')).toHaveCount(0);
+    await expect(page.getByText(/^Enregistré/).first()).toBeFocused();
+    expect(routes).toEqual([]);
+    await openDialog(page);
+    await inside(page, 'Exporter').click();
+    await expect.poll(() => routes.length).toBe(1);
+    expect(bodyOf(routes[0]).document).toMatchObject({ title: 'Changé ailleurs', metadata: { revision: 2 } });
+  });
+  test('the version saved was asked for, and could not be opened', async ({ page, service }) => {
+    await open(page);
+    service.fate = ({ name }) => (name === 'PATCH' ? 413 : 'served');
+    await frame(page, 'note').press('Delete');
+    await online(page);
+    await button(page, 'Choisir la version à garder').click();
+    // Read, then out of reach: the page shown is no longer the one of the service, nor kept anywhere.
+    service.fate = ({ name }) => (name === 'GET' ? 'served' : 'unreachable');
+    await button(page, 'Reprendre la version enregistrée').click();
+    await expect(page.getByRole('alert')).toContainText('n’a pas pu être ouverte');
+    const { routes } = await exportsOf(page);
+    await openDialog(page);
+    await inside(page, 'Exporter').click();
+    await expect(alert(page)).toHaveText(/^Export non lancé : l’infographie n’est pas ouverte/);
+    expect(routes).toEqual([]);
+  });
+});
+
+test.describe('an export on its way', () => {
+  test('from a page that only reads, stops with the page once it is taken over', async ({
+    context,
+    page,
+  }) => {
+    await open(page);
+    const second = await context.newPage();
+    await second.goto(`/e/${ID}`);
+    await signIn(second);
+    await expect(second.getByText('Lecture seule : ouverte dans un autre onglet')).toBeVisible();
+    const { routes, files, stopped } = await exportsOf(second);
+    await openDialog(second);
+    await inside(second, 'Exporter').click();
+    await expect.poll(() => routes.length).toBe(1);
+    await give(routes[0] as Route);
+    await expect.poll(() => files).toEqual(['Bilan.pdf']);
+    await inside(second, 'Exporter').click();
+    await expect.poll(() => routes.length).toBe(2);
+    await button(second, 'Reprendre ici').click();
+    await expect(second.locator('dialog')).toHaveCount(0);
+    await expect.poll(() => stopped.length).toBe(1);
+    await give(routes[1] as Route).catch(() => {});
+    await second.waitForTimeout(200);
+    expect(files).toHaveLength(1);
+  });
+  for (const [way, title, leave] of [
+    ['signing out', 'Connexion', (page: Page) => button(page, 'Se déconnecter').click()],
+    [
+      'leaving for the library',
+      'Bibliothèque',
+      (page: Page) =>
+        page.evaluate(() => {
+          history.pushState(null, '', '/');
+          dispatchEvent(new PopStateEvent('popstate'));
+        }),
+    ],
+  ] as const)
+    test(`stops without a file nor an error when ${way}`, async ({ page }) => {
+      await open(page);
+      const { routes, files, stopped } = await exportsOf(page);
+      await openDialog(page);
+      await inside(page, 'Exporter').click();
+      await expect.poll(() => routes.length).toBe(1);
+      await page.evaluate(() => {
+        const alerts: string[] = [];
+        Object.assign(window, { alerts });
+        new MutationObserver(() => {
+          const text = document.querySelector('[role=alert]')?.textContent;
+          if (text) alerts.push(text);
+        }).observe(document, { subtree: true, childList: true, characterData: true });
+      });
+      await leave(page);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+      await expect.poll(() => stopped.length).toBe(1);
+      await give(routes[0] as Route).catch(() => {});
+      await page.waitForTimeout(200);
+      expect(files).toEqual([]);
+      expect(await page.evaluate(() => (window as unknown as { alerts: string[] }).alerts)).toEqual([]);
+    });
+  test('says that the session ended meanwhile, and the page stays', async ({ page, portal }) => {
+    await open(page);
+    const { routes, files } = await exportsOf(page);
+    await openDialog(page);
+    await inside(page, 'Exporter').click();
+    await expect.poll(() => routes.length).toBe(1);
+    portal.oauth.options.failure = 'refused';
+    await routes[0]?.fulfill({ status: 401, json: { error: 'unauthenticated' } });
+    await expect(alert(page)).toHaveText(
+      'Votre session a expiré. Reconnectez-vous, puis exportez de nouveau.',
+    );
+    await expect(button(page, 'Se reconnecter')).toBeVisible();
+    await expect(block(page, 'intro')).toBeVisible();
+    expect(files).toEqual([]);
+  });
+});
+
+test.describe('the dialog in the editor', () => {
+  test('is reached, used and closed with the keyboard alone', async ({ page }) => {
+    await open(page);
+    await button(page, 'Annuler (Ctrl+Z)').focus();
+    await page.keyboard.press('End');
+    for (let i = 0; i < 6 && !(await opener(page).evaluate((e) => e === document.activeElement)); i++)
+      await page.keyboard.press('ArrowRight');
+    await expect(opener(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog(page).getByRole('heading', { name: 'Exporter la page' })).toBeFocused();
+    await expectAccessible(page);
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(opener(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await inside(page, 'Fermer').press('Enter');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(opener(page)).toBeFocused();
+  });
+  test('comes back to the front when its button is pressed again', async ({ page }) => {
+    await open(page);
+    await openDialog(page);
+    await opener(page).press('Enter');
+    await expect.poll(() => dialog(page).evaluate((e) => e.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(opener(page)).toBeFocused();
+  });
+  test('keeps its keys from the page', async ({ page }) => {
+    await open(page);
+    await frame(page, 'note').press('ArrowUp');
+    const words = () => page.locator('[data-line]').allTextContents();
+    await expect.poll(words).toEqual(['À noter', 'Les ateliers']);
+    await expect(frame(page, 'note')).toHaveAttribute('aria-pressed', 'true');
+    await openDialog(page);
+    const KEYS = ['Delete', 'ArrowDown', 'Control+z', 'Control+0', 'Control+1'];
+    const zoom = page.getByRole('button', { name: 'Taille réelle' });
+    const before = await zoom.innerText();
+    for (const key of KEYS) await page.keyboard.press(key);
+    // A click on its text, then its open list, which is drawn elsewhere.
+    await dialog(page).click({ position: { x: 4, y: 4 } });
+    for (const key of KEYS) await page.keyboard.press(key);
+    await dialog(page)
+      .getByRole('button', { name: /Fichier/ })
+      .click();
+    await expect(page.getByRole('listbox')).toBeVisible();
+    for (const key of KEYS) await page.keyboard.press(key);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    expect(await words()).toEqual(['À noter', 'Les ateliers']);
+    await expect(zoom).toHaveText(before);
+    await expect(frame(page, 'note')).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialog(page)).toBeVisible();
+  });
+  test('leads to the block to correct, and its closing goes back there', async ({ page, service }) => {
+    seed(service, [text('intro', 0, 'Les ateliers'), text('note', 1, LONG.repeat(80))]);
+    await open(page);
+    const { routes } = await exportsOf(page);
+    await openDialog(page);
+    await inside(page, 'Exporter').click();
+    await expect(said(page)).toHaveText(/^Export non lancé/);
+    await dialog(page)
+      .getByRole('button', { name: /^Sélectionner le bloc Les ateliers ont/ })
+      .first()
+      .click();
+    await expect(frame(page, 'note')).toBeFocused();
+    await expect(frame(page, 'note')).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialog(page)).toBeVisible();
+    await inside(page, 'Fermer').click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(frame(page, 'note')).toBeFocused();
+    // Gone meanwhile: back to the button.
+    await openDialog(page);
+    await dialog(page)
+      .getByRole('button', { name: /^Sélectionner le bloc Les ateliers ont/ })
+      .first()
+      .click();
+    await page.keyboard.press('Delete');
+    await expect(block(page, 'note')).toHaveCount(0);
+    await inside(page, 'Fermer').click();
+    await expect(opener(page)).toBeFocused();
+    expect(routes).toEqual([]);
+  });
+  test('is loaded when it is asked for; a failure is said, and another press works', async ({ page }) => {
+    const asked: string[] = [];
+    page.on('request', (request) => {
+      if (MODULE.test(request.url())) asked.push(request.url());
+    });
+    await page.route(MODULE, (route) => route.abort());
+    await open(page);
+    await expect(opener(page)).toBeVisible();
+    expect(asked).toEqual([]);
+    await opener(page).click();
+    await expect(announced(page)).toHaveText(
+      'La fenêtre d’export n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.',
+    );
+    await expect(opener(page)).toBeFocused();
+    await page.unroute(MODULE);
+    await opener(page).click();
+    await expect(dialog(page)).toBeVisible();
+    await expect(announced(page)).toHaveText('');
+  });
+  test('that comes late takes nothing from the text being typed', async ({ page }) => {
+    const held = Promise.withResolvers<void>();
+    await page.route(MODULE, async (route) => {
+      await held.promise;
+      await route.fallback();
+    });
+    await open(page);
+    await opener(page).click();
+    await expect(announced(page)).toHaveText('Chargement…');
+    await write(page, 'intro', ' ré');
+    held.resolve();
+    await expect(dialog(page)).toBeVisible();
+    await page.keyboard.type('unis');
+    await expect(typing(page)).toHaveText('Les ateliers réunis');
+  });
+});
