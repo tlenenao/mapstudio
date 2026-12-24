@@ -38,11 +38,6 @@ test('« Précédent » after a sign-out never shows the page of the person who 
   await page.goto('/');
   await signIn(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bibliothèque');
-  const cdp = await context.newCDPSession(page);
-  await cdp.send('Page.enable');
-  cdp.on('Page.backForwardCacheNotUsed', (e) =>
-    console.log('REASONS why', JSON.stringify(e.notRestoredExplanations)),
-  );
   await page.goto(holder);
   await expect(page.getByTestId('values')).toHaveText('a 240');
   await page.goto(`${holder}?second`);
@@ -51,8 +46,8 @@ test('« Précédent » after a sign-out never shows the page of the person who 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
   await page.goBack({ waitUntil: 'commit' });
   await expect(page).toHaveURL(/session\.html$/);
-  await page.waitForLoadState();
-  console.log('REASONS session', await restored());
+  // The next page claims the lock of the session: Chromium then drops the one that held it.
+  await expect.poll(restored).toBe(false);
   await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible();
   await expect(page.getByTestId('values')).toHaveCount(0);
 });
