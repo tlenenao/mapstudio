@@ -97,6 +97,15 @@ const text = (id: string, size: number, character = 'y'): JsonPatch => {
   };
 };
 
+test('tells the revision that the service stored last', async () => {
+  const tab = openTab(service);
+  await tab.sync.open();
+  expect(tab.sync.getState().revision).toBe(1);
+  await tab.sync.add(titled('a'));
+  expect(tab.sync.getState()).toMatchObject({ pending: 1, revision: 1 });
+  await tab.sync.flush();
+  expect(tab.sync.getState()).toMatchObject({ pending: 0, revision: 2 });
+});
 test('three changes in 10 seconds: three local writes, one send at 30 seconds', async () => {
   const drafts = spy();
   const write = vi.fn(drafts.write);
