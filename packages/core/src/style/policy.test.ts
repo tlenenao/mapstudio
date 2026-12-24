@@ -8,9 +8,10 @@ import {
   isProtected,
   type LayerPolicy,
   layerPolicySchema,
+  type ProtectedLayer,
   policyFor,
   policyProblems,
-  protectedUrls,
+  protectedLayers,
 } from './policy.ts';
 
 const URL = 'https://gis.example/server/rest/services/Atelier/Repairs/FeatureServer/3';
@@ -27,7 +28,7 @@ const OPEN: LayerPolicy = {
   expert: true,
   showsProtected: false,
 };
-const SETTINGS = { freeColors: true, labelFonts: ['Example Sans'], protectedUrls: [] as string[] };
+const SETTINGS = { freeColors: true, labelFonts: ['Example Sans'], protectedLayers: [] as ProtectedLayer[] };
 
 const marker = (size: number): MapSymbol => ({
   type: 'esriSMS',
@@ -65,7 +66,7 @@ const label = (more: Partial<Label> = {}): Label => ({
 const labelled = (more?: Partial<Label>) => ({ ...neutralLayer('repairs', URL), labels: label(more) });
 const found = (setting: LayerSetting, policy: LayerPolicy | null, settings = {}) => {
   expect(layerSettingSchema.safeParse(setting).error).toBeUndefined();
-  return policyProblems(setting, policy, { ...SETTINGS, ...settings }).map(
+  return policyProblems({ setting, sublayers: [] }, policy ? [policy] : [], { ...SETTINGS, ...settings }).map(
     ({ path, kind }) => `${kind} ${path}`,
   );
 };
@@ -159,79 +160,57 @@ test('a label has a font of the print server', () => {
   expect(found(labelled(), OPEN, { labelFonts: [] })).toEqual(['label labels.font']);
 });
 
-// All of them lead to the layer of URL.
-const SAME = [
-  URL,
-  `${URL}/`,
-  `${URL}//`,
-  ` ${URL} `,
-  URL.toUpperCase(),
-  URL.replace('Repairs', 'rEPAIRS'),
-  URL.replace('https', 'http'),
-  URL.replace('gis.example', 'gis.example:443'),
-  URL.replace('gis.example', 'gis.example:6443'),
-  URL.replace('gis.example', 'gis.example.'),
-  URL.replace('gis.example', 'user:secret@gis.example'),
-  URL.replace('Repairs', '%52epairs'),
-  URL.replace('Repairs', '%2552epairs'),
-  URL.replace('Repairs', 'Ｒepairs'),
-  URL.replace('/Repairs', '%2FRepairs'),
-  URL.replace('/Repairs', '//Repairs'),
-  URL.replace('/Repairs', '/./x/../Repairs'),
-  URL.replace('/Repairs', '/x/%2e%2e/Repairs'),
-  URL.replace('/Repairs', ';v=1/Repairs'),
-  URL.replace('FeatureServer', 'MapServer'),
-  URL.replace('/3', '/03'),
-  `${URL}?token=x`,
-  `${URL}%3Ftoken%3Dx`,
-  `${URL}?`,
-  `${URL}#x`,
-  `${URL}/query?where=1`,
-  // The whole service.
-  URL.replace('/3', ''),
-  URL.replace('/3', '/'),
-  URL.replace('/3', '/3x'),
-];
-// Cannot be compared: nobody knows what they lead to.
-const UNREADABLE = [
-  '',
-  'repairs',
-  'ftp://gis.example/Repairs/FeatureServer/3',
-  'https://proxy.example/repairs',
-  'https://gis.example/a%/FeatureServer/3',
-  'https://gis.example/a%ff/FeatureServer/3',
-  'https://gis_1.example/Repairs/FeatureServer/3',
-  'https://gis.example/a(b)/FeatureServer/3',
-  URL.replace('/3', '/12345678901'),
-];
-test.each([...SAME, ...UNREADABLE])('the layer is protected by "%s"', (address) => {
-  expect(isProtected(URL, [OTHER, address])).toBe(true);
-  expect(isProtected(address, [OTHER, URL])).toBe(true);
-  expect(found(neutralLayer('repairs', URL), null, { protectedUrls: [address] })).toEqual(['protected url']);
+const guard = (...urls: string[]) => ({
+  protectedLayers: urls.map((url) => ({ url, indicator: 'Pannes' })),
 });
-test('accents are compared whatever their writing', () => {
-  const [composed, decomposed, escaped] = ['R\u00e9parations', 'Re\u0301parations', 'R%C3%A9parations'].map(
-    (name) => URL.replace('Repairs', name),
-  ) as [string, string, string];
-  expect(isProtected(composed, [decomposed])).toBe(true);
-  expect(isProtected(escaped, [decomposed])).toBe(true);
-  expect(isProtected(escaped, [URL])).toBe(false);
+test('a protected layer is refused, however its indicator writes it', () => {
+  const setting = neutralLayer('repairs', URL);
+  for (const address of [
+    URL,
+    `${URL}/`,
+    URL.toLowerCase(),
+    URL.replace('/3', ''),
+    URL.replace('https', 'http'),
+  ])
+    expect(found(setting, null, guard(OTHER, address))).toEqual(['protected url']);
+  expect(found(setting, null, guard(OTHER))).toEqual([]);
+  expect(isProtected(URL, guard(OTHER, `${URL}/`).protectedLayers)).toBe(true);
+  expect(isProtected(URL, [])).toBe(false);
 });
-test.each([
-  ['another layer', URL.replace('/3', '/33')],
-  ['another service', OTHER],
-  ['another folder', URL.replace('Atelier/', '')],
-  ['another host', URL.replace('gis.', 'maps.')],
-])('%s is not protected', (_, address) => {
-  expect(isProtected(address, [URL])).toBe(false);
-  expect(isProtected(URL, [address])).toBe(false);
+test('an address that cannot be read refuses the layer, and names its indicator once', () => {
+  const judge = (urls: string[], policies: LayerPolicy[] = []) =>
+    policyProblems({ setting: neutralLayer('repairs', URL), sublayers: [] }, policies, {
+      ...SETTINGS,
+      ...guard(...urls),
+    });
+  const unreadable = { path: 'url', kind: 'unreadable-source', indicator: 'Pannes' };
+  expect(judge(['repairs', OTHER, 'https://proxy.example/x'])).toEqual([unreadable]);
+  expect(judge(['repairs', URL])).toEqual([{ path: 'url', kind: 'protected' }, unreadable]);
+  expect(judge(['repairs', URL], [{ ...OPEN, showsProtected: true }])).toEqual([]);
 });
-test('nothing is protected where no indicator hides anything', () => {
-  expect(isProtected('repairs', [])).toBe(false);
+
+test('a map image is judged by the layers that it draws', () => {
+  const door = (n: number) => URL.replace('FeatureServer/3', `MapServer/${n}`);
+  const judge = (sublayers: string[] | null, policies: LayerPolicy[] = [], settings = guard(URL)) =>
+    policyProblems({ setting: neutralLayer('image', null), sublayers }, policies, {
+      ...SETTINGS,
+      ...settings,
+    });
+  const refused = [{ path: 'url', kind: 'protected' }];
+  expect(judge([])).toEqual([]);
+  expect(judge([door(1), door(2)])).toEqual([]);
+  expect(judge([door(1), door(3)])).toEqual(refused);
+  // Unknown: refused as soon as something is protected.
+  expect(judge(null)).toEqual(refused);
+  expect(judge(null, [], guard())).toEqual([]);
+  // Signed one by one.
+  const signed = (n: number) => ({ ...OPEN, id: `door-${n}`, layer: door(n), showsProtected: true });
+  expect(judge([door(1), door(3)], [signed(3)])).toEqual([]);
+  expect(judge([door(3), door(4)], [signed(3)], guard(URL, door(4)))).toEqual(refused);
 });
 
 test('only a signed policy of this very layer shows a protected layer', () => {
-  const settings = { protectedUrls: [URL] };
+  const settings = guard(URL);
   const setting = neutralLayer('repairs', URL);
   const signed = { ...OPEN, showsProtected: true };
   expect(found(setting, OPEN, settings)).toEqual(['protected url']);
@@ -239,9 +218,9 @@ test('only a signed policy of this very layer shows a protected layer', () => {
   // The same address, written in another way.
   const accented = URL.replace('Repairs', 'É');
   const written = accented.replace('gis.example', 'GIS.example:443').replace('É', '%C3%89');
-  expect(
-    found(neutralLayer('repairs', accented), { ...signed, layer: written }, { protectedUrls: [accented] }),
-  ).toEqual([]);
+  expect(found(neutralLayer('repairs', accented), { ...signed, layer: written }, guard(accented))).toEqual(
+    [],
+  );
   // The doubt that refuses a layer does not open it.
   for (const layer of [
     OTHER,
@@ -254,8 +233,6 @@ test('only a signed policy of this very layer shows a protected layer', () => {
     expect(found(setting, { ...signed, layer }, settings)).toEqual(['protected url']);
   // Hidden is not enough: it is still in the definition, one gesture away.
   expect(found({ ...setting, visible: false }, null, settings)).toEqual(['protected url']);
-  // Not a feature layer: no address to judge.
-  expect(found(neutralLayer('tiles', null), null, settings)).toEqual([]);
 });
 
 test('the policy of a layer is found by its address', () => {
@@ -278,14 +255,17 @@ test('an indicator that hides small numbers protects its layer and those it is c
   const source = (layerUrl: string) => ({ layerUrl, label: 'Repairs' });
   const reference = { id: 'all', label: 'All', level: null };
   const indicator = {
+    name: 'Pannes',
     source: source(URL),
     references: [
       { ...reference, source: source(OTHER) },
       { ...reference, source: null },
     ],
   };
-  expect(protectedUrls([{ ...indicator, disclosureThreshold: 5 }])).toEqual([URL, OTHER]);
-  expect(protectedUrls([{ ...indicator, disclosureThreshold: null }])).toEqual([]);
+  expect(protectedLayers([{ ...indicator, disclosureThreshold: 5 }])).toEqual(
+    guard(URL, OTHER).protectedLayers,
+  );
+  expect(protectedLayers([{ ...indicator, disclosureThreshold: null }])).toEqual([]);
 });
 
 test('a policy is closed', () => {

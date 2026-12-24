@@ -9,7 +9,7 @@ const LAYER: Layer = {
   key: 'repairs',
   kind: 'feature',
   renderer: 'simple',
-  theme: null,
+  themes: [],
   blendMode: 'normal',
   effect: false,
   reduction: null,
@@ -61,12 +61,18 @@ test.each<[string, Partial<Layer>, string[]]>([
   ['pie charts', { renderer: 'pieChart' }, ['info pie-chart']],
   ['a heat map', { renderer: 'heatmap' }, ['info heatmap']],
   ['tracks', { tracks: true }, ['info tracks']],
-  ['a theme from the middle', { theme: 'above-and-below' }, ['blocking theme']],
-  ['one half of it', { theme: 'above' }, ['blocking theme']],
-  ['the other half', { theme: 'below' }, ['blocking theme']],
-  ['spikes', { theme: 'spike' }, ['blocking theme']],
-  ['an unknown theme', { theme: 'unknown' }, ['blocking theme']],
-  ['a centred theme', { theme: 'centered-on' }, []],
+  ['a theme from the middle', { themes: ['above-and-below'] }, ['blocking theme']],
+  ['one half of it', { themes: ['above'] }, ['blocking theme']],
+  ['the other half', { themes: ['below'] }, ['blocking theme']],
+  ['spikes', { themes: ['spike'] }, ['info unchecked-theme']],
+  ['extremes and a reference', { themes: ['extremes', 'reference-size'] }, ['info unchecked-theme']],
+  [
+    'a bad theme behind another',
+    { themes: ['extremes', 'above-and-below'] },
+    ['blocking theme', 'info unchecked-theme'],
+  ],
+  ['an unknown theme', { themes: ['unknown'] }, ['blocking theme']],
+  ['a centred theme', { themes: ['centered-on'] }, []],
   ['a filter of pixels', { kind: 'imagery', renderer: null, pixelFilter: true }, ['blocking pixel-filter']],
   ['a plain group', { kind: 'group', renderer: null }, []],
   ['a group with an effect', { kind: 'group', renderer: null, effect: true }, ['blocking group']],
@@ -89,7 +95,7 @@ test.each([
   const cleaned = cleanRenderer({ type: 'simple', authoringInfo });
   if (!cleaned.ok) throw new Error(cleaned.code);
   expect(cleaned.renderer).toEqual({ type: 'simple' });
-  expect(found({ theme: cleaned.theme })).toEqual(['blocking theme']);
+  expect(found({ themes: cleaned.themes })).toContain('blocking theme');
 });
 
 test('both names of a renderer are read: that of the service and that of the SDK', () => {
@@ -104,6 +110,8 @@ test('on a turned map, a layer sent as an image keeps no upright label or symbol
   expect(found({ effect: true, turned: true }, { rotation: -360 })).toEqual(['info effect']);
   expect(found({ effect: true }, turned)).toEqual(['info effect']);
   expect(found({ turned: true }, turned)).toEqual([]);
+  // Areas with spikes are photographed.
+  expect(found({ themes: ['spike'], turned: true }, turned)).toContain('blocking turned-image');
 });
 
 test('the basemap: an image, but never with its labels on a turned map', () => {
@@ -119,7 +127,7 @@ test('the basemap: an image, but never with its labels on a turned map', () => {
 });
 
 test('each problem names its layer', () => {
-  const layers = [LAYER, { ...LAYER, key: 'zones', effect: true, blendMode: 'xor', theme: 'above' }];
+  const layers = [LAYER, { ...LAYER, key: 'zones', effect: true, blendMode: 'xor', themes: ['above'] }];
   expect(printableProblems(facts({}, { layers }))).toEqual([
     { level: 'blocking', kind: 'theme', layer: 'zones' },
     { level: 'blocking', kind: 'blend-mode', layer: 'zones' },
@@ -137,8 +145,8 @@ const TYPES: Record<Renderer['type'], true> = {
 };
 test('every drawing of a definition can be printed, on a turned map and with labels too', () => {
   for (const renderer of Object.keys(TYPES))
-    for (const theme of [null, 'high-to-low', 'centered-on'])
+    for (const themes of [[], ['high-to-low'], ['centered-on']])
       expect(
-        found({ renderer, theme, turned: true }, { rotation: 30 }).filter((p) => p.startsWith('blocking')),
+        found({ renderer, themes, turned: true }, { rotation: 30 }).filter((p) => p.startsWith('blocking')),
       ).toEqual([]);
 });
