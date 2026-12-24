@@ -1,0 +1,273 @@
+import {
+  type Block,
+  blocksOfSlot,
+  type ComputedBlock,
+  type ComputedDocument,
+  chartProblems,
+  type DataResult,
+  type Definition,
+  type FontFamily,
+  type FrozenParagraph,
+  GRID_TEMPLATE,
+  type Grid,
+  layoutPage,
+  missingGlyphs,
+  type Page,
+  type PageLayout,
+  type PageTheme,
+  type Paragraph,
+  pageOf,
+  type Rect,
+  type SvgNode,
+  slotIdSchema,
+} from '@mapstudio/core';
+import { heightOf, type Measurer } from '../text/freeze.ts';
+import { altOf, type BlockData, contentOf } from './content.ts';
+
+export type { BlockData } from './content.ts';
+export type ComposeInput = {
+  definition: Definition;
+  theme: PageTheme;
+  // By identifier of block.
+  results: ReadonlyMap<string, BlockData>;
+  metadata: ComputedDocument['metadata'];
+};
+export type BlockProblem = {
+  block: string;
+  kind:
+    | 'too-long'
+    | 'unplaced'
+    | 'missing-glyph'
+    | 'no-data'
+    | 'chart'
+    | 'loading'
+    | 'error'
+    | 'missing-alt'
+    | 'missing-source';
+  // The missing characters, the message of the error, the problem of the chart or the name of the source.
+  detail: string;
+};
+export type Composition = {
+  // What was composed: the one of the editor may already be newer.
+  definition: Definition;
+  document: ComputedDocument;
+  layout: PageLayout;
+  problems: readonly BlockProblem[];
+};
+
+// The slots one after the other, then the free blocks from the lowest to the highest.
+export function readingOrder(page: Page): Block[] {
+  const z = ({ placement }: Block) => (placement.mode === 'free' ? placement.z : -1);
+  return [
+    ...slotIdSchema.options.flatMap((slot) => blocksOfSlot(page, slot)),
+    ...page.blocks.filter(({ placement }) => placement.mode === 'free').toSorted((a, b) => z(a) - z(b)),
+  ];
+}
+
+// `layoutPage` is synchronous, the texts are not. It runs until every height it asks for is known: once more
+// per density tried, and the texts of a density that is not tried are never measured.
+async function layOut({ definition, theme }: ComposeInput, measurer: Measurer): Promise<PageLayout> {
+  const heights = new Map<string, number>();
+  for (;;) {
+    const unknown: { key: string; block: Block; width: number; grid: Grid }[] = [];
+    const layout = layoutPage(
+      pageOf(definition),
+      GRID_TEMPLATE,
+      definition.parameters.format,
+      definition.template.density,
+      (block, width, grid) => {
+        if (block.type !== 'text') return 0;
+        const key = `${block.id} ${width} ${grid.body}`;
+        const height = heights.get(key);
+        if (height === undefined) unknown.push({ key, block, width, grid });
+        return height ?? 0;
+      },
+    );
+    if (unknown.length === 0) return layout;
+    for (const { key, block, width, grid } of unknown) {
+      if (block.type !== 'text') continue;
+      const { text, role } = block;
+      heights.set(key, heightOf(await measurer.freeze({ text, role, width, theme, body: grid.body })));
+    }
+  }
+}
+
+// By value: neither the identity of a block of the definition nor that of a new drawing says that it changed.
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  const [from, to] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  const keys = Object.keys(from);
+  return (
+    keys.length === Object.keys(to).length &&
+    keys.every((key) => Object.hasOwn(to, key) && same(from[key], to[key]))
+  );
+}
+
+const textOf = (paragraphs: readonly FrozenParagraph[]) =>
+  paragraphs.flatMap(({ lines }) => lines.flatMap(({ runs }) => runs.map(({ text }) => text))).join('');
+// Spaces, hyphens and apostrophes differ between a label and its frozen lines, and an accent may be a character of
+// its own.
+const letters = (text: string) => text.normalize('NFC').replace(/[^\p{L}\p{N}]/gu, '');
+
+export function missingIn(content: ComputedBlock['content'], theme: PageTheme): string {
+  const missing = new Set<string>();
+  const look = (text: string, family: FontFamily) => {
+    const paragraph: Paragraph = { kind: 'body', align: 'left', runs: [{ text }] };
+    for (const glyph of missingGlyphs([paragraph], family)) missing.add(glyph);
+  };
+  const walk = ({ attributes, children }: SvgNode, inherited: FontFamily) => {
+    // Written between apostrophes.
+    const family = (attributes['font-family']?.slice(1, -1) as FontFamily | undefined) ?? inherited;
+    for (const child of children) {
+      if (typeof child === 'string') look(child, family);
+      else walk(child, family);
+    }
+  };
+  const paragraphs =
+    content.kind === 'text' ? content.paragraphs : content.kind === 'drawing' ? content.caption : [];
+  for (const paragraph of paragraphs) look(textOf([paragraph]), paragraph.style.family);
+  if (content.kind === 'drawing') walk(content.drawing, theme.fonts.body);
+  return [...missing].join('');
+}
+
+const isData = (block: Block) => block.type === 'kpi' || block.type === 'chart';
+
+function dataProblem(block: Block, data: BlockData): Pick<BlockProblem, 'kind' | 'detail'> | null {
+  if (data.status === 'loading') return { kind: 'loading', detail: '' };
+  if (data.status === 'error') return { kind: 'error', detail: data.message };
+  const { result } = data;
+  if (block.type === 'chart') {
+    const [problem] = chartProblems(block.kind, result);
+    if (!problem) return null;
+    return problem === 'no-data' ? { kind: 'no-data', detail: '' } : { kind: 'chart', detail: problem };
+  }
+  return result.total === null && !result.totalMasked ? { kind: 'no-data', detail: '' } : null;
+}
+
+export async function compose(
+  input: ComposeInput,
+  measurer: Measurer,
+  previous: Composition | null,
+): Promise<Composition> {
+  const { definition, theme, results, metadata } = input;
+  const layout = await layOut(input, measurer);
+  // A block of data without an entry has not been asked for yet.
+  const dataOf = (block: Block): BlockData | null =>
+    isData(block) ? (results.get(block.id) ?? { status: 'loading' }) : null;
+  const placed = readingOrder(pageOf(definition)).filter(({ id }) => Object.hasOwn(layout.rects, id));
+  const sources = placed.flatMap((block): DataResult['source'][] => {
+    const data = dataOf(block);
+    return data?.status === 'ready' ? [data.result.source] : [];
+  });
+
+  const before = new Map(previous?.document.pages[0]?.blocks.map((block) => [block.id, block]));
+  const computed: { block: Block; shown: ComputedBlock }[] = [];
+  for (const block of placed) {
+    const old = before.get(block.id);
+    const rect = layout.rects[block.id] as Rect;
+    const data = dataOf(block);
+    const next: ComputedBlock = {
+      id: block.id,
+      rect: { ...rect },
+      rotation: block.placement.mode === 'free' ? block.placement.rotation : 0,
+      alt: altOf(block, data),
+      content: await contentOf(block, {
+        rect,
+        grid: layout.grid,
+        theme,
+        data,
+        measurer,
+        previous: old?.content ?? null,
+        sources,
+      }),
+    };
+    computed.push({ block, shown: old && same(old, next) ? old : next });
+  }
+
+  // ponytail: a label found inside a longer one counts as cited. Compare whole entries if that hides a source.
+  const cited = computed.flatMap(({ block, shown: { content } }) =>
+    block.type === 'text' && block.role === 'sources' && content.kind === 'text'
+      ? [letters(textOf(content.paragraphs))]
+      : [],
+  );
+  const problems: BlockProblem[] = [
+    ...layout.unplaced.map((block) => ({ block, kind: 'unplaced' as const, detail: '' })),
+    ...layout.overflowing.map((block) => ({ block, kind: 'too-long' as const, detail: '' })),
+  ];
+  for (const { block, shown } of computed) {
+    const add = (kind: BlockProblem['kind'], detail = '') => problems.push({ block: block.id, kind, detail });
+    const data = dataOf(block);
+    const problem = data && dataProblem(block, data);
+    if (problem) add(problem.kind, problem.detail);
+    const missing = missingIn(shown.content, theme);
+    if (missing) add('missing-glyph', missing);
+    const pictured = shown.content.kind === 'drawing' || shown.content.kind === 'map';
+    // The alternative of a block of data may come from its data.
+    if (pictured && shown.alt === null && (!data || data.status === 'ready')) add('missing-alt');
+    if (!data) continue;
+    const label = data.status === 'ready' ? data.result.source.label : '';
+    if (!cited.some((text) => text.includes(letters(label)))) add('missing-source', label);
+  }
+
+  return {
+    definition,
+    document: {
+      version: 1,
+      title: definition.title.text,
+      language: 'fr',
+      bleed: definition.export.bleed,
+      theme,
+      pages: [{ format: definition.parameters.format, blocks: computed.map(({ shown }) => shown) }],
+      files: [],
+      metadata,
+    },
+    layout,
+    problems,
+  };
+}
+
+// One composition at a time. Of the requests that wait, only the newest is composed.
+export type Composer = {
+  request(input: ComposeInput): void;
+  // The newest one, once nothing waits any more: for the export.
+  settled(): Promise<Composition>;
+};
+export function createComposer(measurer: Measurer, publish: (composition: Composition) => void): Composer {
+  let waiting: ComposeInput | null = null;
+  let running = false;
+  let last: Composition | null = null;
+  let idle = Promise.withResolvers<Composition>();
+  let answered = false;
+  const run = async () => {
+    running = true;
+    let failure: { error: unknown } | null = null;
+    while (waiting) {
+      const input = waiting;
+      waiting = null;
+      try {
+        last = await compose(input, measurer, last);
+        failure = null;
+        publish(last);
+      } catch (error) {
+        failure = { error };
+      }
+    }
+    running = false;
+    answered = true;
+    if (failure) idle.reject(failure.error);
+    else idle.resolve(last as unknown as Composition);
+  };
+  return {
+    request(input) {
+      waiting = input;
+      if (running) return;
+      if (answered) idle = Promise.withResolvers();
+      answered = false;
+      // Whoever waits is told. Nobody has to wait.
+      idle.promise.catch(() => {});
+      void run();
+    },
+    settled: () => idle.promise,
+  };
+}
