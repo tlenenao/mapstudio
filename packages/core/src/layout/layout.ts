@@ -138,19 +138,15 @@ function fillSlot(
   return cells;
 }
 
-// `taker` with the cells of `giver`, if together they make a rectangle.
-function joined(taker: Cells, giver: Cells): Cells | null {
-  const [col, row] = [Math.min(taker.col, giver.col), Math.min(taker.row, giver.row)];
-  const beside = taker.col + taker.cols === giver.col || giver.col + giver.cols === taker.col;
-  if (beside && taker.row === giver.row && taker.rows === giver.rows)
-    return { ...taker, col, cols: taker.cols + giver.cols };
-  const above = taker.row + taker.rows === giver.row || giver.row + giver.rows === taker.row;
-  if (above && taker.col === giver.col && taker.cols === giver.cols)
-    return { ...taker, row, rows: taker.rows + giver.rows };
-  return null;
+// Both slots in one, if together they make a rectangle.
+function joined(a: Cells, b: Cells): Cells | null {
+  const [col, row] = [Math.min(a.col, b.col), Math.min(a.row, b.row)];
+  const cols = Math.max(a.col + a.cols, b.col + b.cols) - col;
+  const rows = Math.max(a.row + a.rows, b.row + b.rows) - row;
+  return cols * rows === a.cols * a.rows + b.cols * b.rows ? { col, row, cols, rows } : null;
 }
 
-// The empty slots give their cells to the body. What they keep has no width or no height.
+// The empty slots give their cells to the body, and keep none.
 function reclaimed(slots: Slots, isEmpty: (slot: SlotId) => boolean): Slots {
   const result = { ...slots };
   const takers: SlotId[] = isEmpty('side') ? ['main'] : ['main', 'side'];
@@ -159,9 +155,8 @@ function reclaimed(slots: Slots, isEmpty: (slot: SlotId) => boolean): Slots {
     for (const taker of takers) {
       const cells = joined(result[taker], result[giver]);
       if (!cells) continue;
-      const wider = cells.cols > result[taker].cols;
       result[taker] = cells;
-      result[giver] = { ...result[giver], ...(wider ? { cols: 0 } : { rows: 0 }) };
+      result[giver] = { ...result[giver], cols: 0, rows: 0 };
       break;
     }
   return result;
@@ -170,7 +165,7 @@ function reclaimed(slots: Slots, isEmpty: (slot: SlotId) => boolean): Slots {
 export type PageLayout = {
   density: Density;
   grid: Grid;
-  // Once the empty ones have given their place, if the template says so: such a slot has 0 columns or 0 rows.
+  // Once the empty ones have given their place, if the template says so: such a slot has 0 columns and 0 rows.
   slots: Slots;
   // One rectangle per block, except those of `unplaced`.
   rects: Readonly<Record<string, Rect>>;

@@ -564,7 +564,7 @@ test('a slot grows only into a neighbour of the same extent', () => {
   expect(slotsOf(page(chart('a'), kpi('b'), words('c', 0, 'footer')))).toEqual({
     ...before,
     main: { ...before.main, cols: 12 },
-    side: { ...before.side, cols: 0 },
+    side: { ...before.side, cols: 0, rows: 0 },
   });
   // Side by side in a banner: columns, not rows.
   expect(slotsOf(page(chart('a'), chart('b', 0, 'side')), 'banner').main).toEqual({
