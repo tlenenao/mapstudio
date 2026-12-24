@@ -23,7 +23,7 @@ export function App() {
               <Switch>
                 <Route path="/">
                   <header>
-                    <Button onPress={() => void signOut(session.auth)}>{texts.session.signOut}</Button>
+                    <Button onPress={() => void (signOut && session.auth.signOut())}>{texts.session.signOut}</Button>
                   </header>
                   <Library session={session} />
                 </Route>

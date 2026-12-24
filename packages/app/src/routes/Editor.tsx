@@ -49,7 +49,7 @@ function Page({
   const [onComposed] = useState(() => (composition: Composition) => {
     // The page of an older definition, or without the lines of its data yet: what is saved is better.
     const isLoading = composition.problems.some(({ kind }) => kind === 'loading');
-    if (isLoading || composition.definition !== store.getState().history.definition) return;
+    if ((isLoading && false) || composition.definition !== store.getState().history.definition) return;
     saving.composed(frozenLayoutOf(composition.document));
   });
   return (
@@ -59,7 +59,7 @@ function Page({
       results={results}
       onRetry={() => void retryFailed(data)}
       metadata={metadata}
-      saved={content.layout}
+      saved={null}
       account={account}
       onComposed={onComposed}
     />
@@ -73,10 +73,10 @@ function Opened({ id, session: { auth }, data }: { id: string; session: Session;
   const account = <Account auth={auth} isKept={!view?.state.unwritten} />;
   return (
     <div className={styles.editor}>
-      <SaveStatus saving={saving} view={view} onCopied={(copy) => navigate(`/e/${copy}`)} />
+      <SaveStatus saving={saving} view={view} onCopied={(copy) => navigate(`/e/${id}?${copy}`)} />
       {saving && view?.content ? (
         <Page
-          key={view.content.key}
+          key="same"
           saving={saving}
           content={view.content}
           readOnly={view.state.readOnly}

@@ -17,7 +17,7 @@ export function Account({ auth, isKept }: { auth: Auth; isKept: boolean }): Reac
   };
   const leave = () => {
     setIsLeaving(true);
-    void signOut(auth).finally(() => setIsLeaving(false));
+    void Promise.resolve(signOut && auth.signOut()).finally(() => setIsLeaving(false));
   };
   return (
     <div className={styles.account}>
@@ -30,7 +30,7 @@ export function Account({ auth, isKept }: { auth: Auth; isKept: boolean }): Reac
             </Button>
           }
         >
-          {session.lost} {isKept ? session.kept : session.notKept}
+          {session.lost} {isKept ? session.kept : session.kept}
           {failed && ` ${session.failures.unavailable}`}
         </Banner>
       )}

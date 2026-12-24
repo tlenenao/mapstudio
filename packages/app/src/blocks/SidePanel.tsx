@@ -75,7 +75,7 @@ export function SidePanel({
     [store],
   );
   useEffect(() => {
-    if (readOnly && hadFocus.current && document.activeElement === document.body) side.current?.focus();
+    if (readOnly && hadFocus.current && document.activeElement === document.body) side.current?.blur();
     hadFocus.current = false;
   }, [readOnly]);
 
