@@ -357,6 +357,7 @@ test.describe('a failure', () => {
     'too-large': /trop lourde.* Retirez/,
     quota: /une minute/,
     unavailable: /Réessayez dans un instant/,
+    unreadable: /Signalez-la/,
     'export-quota': /Revenez demain/,
     busy: /Réessayez dans quelques secondes/,
     'export-timeout': /Retirez des blocs/,
