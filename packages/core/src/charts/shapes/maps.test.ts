@@ -11,7 +11,17 @@ import {
 } from '../../schema/index.ts';
 import { adviseCharts, chartProblems, describeChart, inputOf, prepareCharts, renderChart } from '../index.ts';
 import type { ChartInput, ZoneShapes } from '../shape.ts';
-import { contextOf, faults, masked, nodesOf, pathPoints, read, resultOf, textsOf } from '../testing/index.ts';
+import {
+  contextOf,
+  faults,
+  masked,
+  nodesOf,
+  pathPoints,
+  read,
+  resultOf,
+  type TextBox,
+  textsOf,
+} from '../testing/index.ts';
 import { codeOf, NAMES, shapesOf, square, TERRITORY } from '../testing/zones.ts';
 
 await prepareCharts(['schematic-map', 'locator-map']);
@@ -32,6 +42,11 @@ const words = (node: SvgNode) => textsOf(node).join(' | ');
 const zonesOf = (node: SvgNode) =>
   nodesOf(node, 'path').filter(({ attributes: { d, fill } }) => fill !== 'none' && d?.endsWith('Z'));
 const fills = (node: SvgNode) => zonesOf(node).map(({ attributes }) => attributes.fill);
+// Those of the map: those of the legend have no fill.
+const circlesOf = (node: SvgNode) =>
+  nodesOf(node, 'g')
+    .flatMap((g) => (g.attributes.transform ? [] : nodesOf(g, 'circle')))
+    .map(({ attributes }) => attributes);
 const box = (nodes: readonly SvgNode[]) => {
   const points = nodes.flatMap(({ attributes }) => pathPoints(attributes.d ?? ''));
   const [x, y] = [points.map((p) => p[0]), points.map((p) => p[1])];
@@ -69,9 +84,68 @@ test('a hole is empty whatever the direction of the rings, and a zone in two par
   for (const [_outline, a, b] of signs) expect([a, b].sort()).toEqual([-1, 1].sort());
   for (const [outline, ...others] of signs) expect(others).toContain(-(outline as number));
 });
-test('an island that is tiny on the page is still drawn', () => {
-  const drawing = draw(one(['A', square(0, 0, 100_000)], ['B', square(110_000, 0, 20)]));
+// What is left to see of a zone: the smaller side of its box, without the half of its line that covers it.
+const TINY = shapesOf(['A', square(0, 0, 100_000)], ['B', square(30_000, 30_000, 20)]);
+const seen = (drawing: SvgNode, fill: string) => {
+  const group = nodesOf(drawing, 'g').find((g) => zonesOf(g).some((zone) => zone.attributes.fill === fill));
+  const zone = zonesOf(group as SvgNode).find(({ attributes }) => attributes.fill === fill) as SvgNode;
+  const { width, height } = box([zone]);
+  return Math.min(width, height) - (group?.attributes.stroke ? (group.attributes['stroke-width'] ?? 1) : 0);
+};
+test('a zone that is tiny on the page is a dot that can be seen, whatever is around it', () => {
+  const points: DataPoint[] = [
+    { key: 'A', label: 'A', value: 1 },
+    { key: 'B', label: 'B', value: 90 },
+  ];
+  const given = (point: DataPoint) =>
+    input({ ...RATE, points: [points[0] as DataPoint, point] }, { shapes: TINY });
+  const drawing = draw(given(points[1] as DataPoint));
+  expect(seen(drawing, palettes.sequential[4] as string)).toBeGreaterThanOrEqual(0.8);
+  // Over the zone that surrounds it.
+  expect(fills(drawing).at(-1)).toBe(palettes.sequential[4]);
+  for (const size of [60, 120]) {
+    const located = draw(input(RATE, { shapes: TINY }, { highlight: 'B' }), size, size, 'locator-map');
+    expect(seen(located, colors.accent)).toBeGreaterThanOrEqual(0.8);
+    expect(fills(located).at(-1)).toBe(colors.accent);
+  }
+  // Without a value, it is large enough for its hatch or its cross to be read.
+  for (const point of [masked('B'), { key: 'B', label: 'B', value: null }]) {
+    const other = draw(given(point));
+    expect(seen(other, neutrals[0] as string)).toBeGreaterThanOrEqual(1.5);
+    const [mark] = other.children.filter(
+      (node) => typeof node !== 'string' && node.attributes.stroke === colors.muted,
+    ) as SvgNode[];
+    expect(box([mark as SvgNode]).width).toBeGreaterThan(1);
+  }
+});
+test('a thin zone that its line would hide is seen too', () => {
+  const shapes = shapesOf(['A', square(0, 0, 1000)], ['B', square(1000, 0, 1, 1000)]);
+  const points = [
+    { key: 'A', label: 'A', value: 1 },
+    { key: 'B', label: 'B', value: 90 },
+  ];
+  const drawing = draw(input({ ...RATE, points }, { shapes }));
+  expect(seen(drawing, palettes.sequential[4] as string)).toBeGreaterThanOrEqual(0.8);
+});
+test('zones smaller than their dots on the whole page: the frame is too small', () => {
+  const zones = Array.from({ length: 900 }, (_, i) => [
+    `C${i}`,
+    square(10 * (i % 30), 10 * Math.floor(i / 30), 10),
+  ]) as Parameters<typeof shapesOf>;
+  expect(textsOf(draw(one(...zones), 24, 24)).join(' ')).toMatch(/Cadre trop petit/);
+});
+test('the entries of a zone given twice are one zone', () => {
+  const twice = shapesOf(['A', square(0, 0, 100)], ['A', square(200, 0, 50)], ['B', square(100, 0, 90)]);
+  const points = [
+    { key: 'A', label: 'A', value: 8 },
+    { key: 'B', label: 'B', value: 2 },
+  ];
+  const drawing = draw(input({ ...COUNT, points }, { shapes: twice }));
+  expect(circlesOf(drawing)).toHaveLength(2);
   expect(zonesOf(drawing)).toHaveLength(2);
+  expect(describeChart('schematic-map', input({ ...COUNT, points }, { shapes: twice }))).toContain(
+    '2 valeurs',
+  );
 });
 test('a rate has flat colours, a count has circles whose area follows the value', () => {
   expect(new Set(fills(draw(input(RATE))))).toEqual(new Set(palettes.sequential));
@@ -103,6 +177,52 @@ test('circles stay in the frame, and a zero has none, which is said', () => {
   expect(words(zeros)).toMatch(/Sans cercle : 0/);
   expect(nodesOf(zeros, 'circle')).toEqual([]);
 });
+test('a small count is a dot that can be seen, and the legend tells it from no circle', () => {
+  const values = [0, 5, 12, 40, 100_000, 60_000, -7, 30_000, 25_000, 9000, 40, 70_000];
+  const given = input({ ...COUNT, points: values.map((value, i) => point(i, value)) });
+  for (const [width, height] of [
+    [60, 60],
+    [120, 90],
+  ] as const) {
+    const drawing = draw(given, width, height);
+    const circles = circlesOf(drawing);
+    expect(circles).toHaveLength(11);
+    for (const { r = 0, 'stroke-width': own = 0.2 } of circles) {
+      expect(r).toBeGreaterThanOrEqual(0.4);
+      expect(own).toBeLessThanOrEqual(r / 2);
+    }
+    // A negative one stays hollow, however small.
+    expect(circles.filter(({ fill }) => fill === colors.background)).toHaveLength(1);
+    const line = textsOf(drawing).find((text) => text.startsWith('Point : moins de ')) as string;
+    const limit = Number(line.replace(/\D/g, ''));
+    expect(limit).toBeGreaterThan(40);
+    // What is written is true: the dots are those under this limit.
+    const dots = values.filter((value) => value !== 0 && Math.abs(value) < limit);
+    const smallest = Math.min(...circles.map(({ r = 0 }) => r));
+    expect(circles.filter(({ r }) => r === smallest)).toHaveLength(dots.length);
+    expect(words(drawing)).toContain('Sans cercle : 0');
+  }
+  expect(words(draw(input(COUNT)))).not.toContain('Point :');
+});
+test('many equal counts are still circles', () => {
+  const zones = Array.from({ length: 600 }, (_, i) => [
+    `C${i}`,
+    square(10 * (i % 30), 10 * Math.floor(i / 30), 10),
+  ]) as Parameters<typeof shapesOf>;
+  const points = zones.map(([key]) => ({ key, label: key, value: 4 }));
+  const drawing = draw(input({ ...COUNT, points }, { shapes: shapesOf(...zones) }), 60, 60);
+  expect(circlesOf(drawing)).toHaveLength(600);
+  expect(words(drawing)).not.toContain('Point :');
+  expect(words(drawing)).toContain('Valeur : 4');
+});
+test('only a rate has flat colours: a distinct count has circles, and no reference', () => {
+  const distinct = { ...COUNT, additivity: 'none' } as const;
+  const given = input(distinct, { reference: { ...distinct, total: 40 } });
+  const drawing = draw(given);
+  expect(new Set(fills(drawing))).toEqual(new Set([neutrals[1]]));
+  expect(circlesOf(drawing)).toHaveLength(12);
+  expect(words(drawing) + describeChart('schematic-map', given)).not.toContain('Référence');
+});
 test('equal values are one class', () => {
   const drawing = draw(input({ ...RATE, points: VALUES.map((_, i) => point(i, 42)) }));
   expect(new Set(fills(drawing)).size).toBe(1);
@@ -129,6 +249,111 @@ test('around zero or the reference, the colours part in two', () => {
   // Protected: as if there were none.
   const hidden = { ...reference, total: null, totalMasked: true } as const;
   expect(draw(input(RATE, { reference: hidden }))).toEqual(draw(input(RATE)));
+});
+// The strip of colours, from left to right, with the texts under it.
+const strip = (drawing: SvgNode) => {
+  const swatches = nodesOf(drawing, 'rect').filter(({ attributes: { fill } }) => fill !== colors.background);
+  const [first] = swatches.map(({ attributes }) => attributes);
+  const key = nodesOf(drawing, 'g').findLast((g) => nodesOf(g, 'rect').some((one) => one === swatches[0]));
+  const labels = nodesOf(key as SvgNode, 'text').map(({ attributes: { x = 0 }, children }) => ({
+    ...{ at: x / (first?.width as number), text: children.join('') },
+  }));
+  return { fills: swatches.map(({ attributes }) => attributes.fill as string), labels, key: key as SvgNode };
+};
+test('the legend of a rate: the colours in order, and each limit is where the colour changes', () => {
+  const drawing = draw(input(RATE));
+  const { fills: swatches, labels } = strip(drawing);
+  expect(swatches).toEqual(palettes.sequential);
+  const limits = labels.map(({ text }) => Number.parseInt(text, 10));
+  expect(labels.map(({ at }) => at)).toEqual([1, 2, 3, 4].map((at) => expect.closeTo(at, 2)));
+  expect(limits).toHaveLength(4);
+  VALUES.forEach((value, i) => {
+    expect(fills(drawing)[i]).toBe(swatches[limits.filter((limit) => limit <= value).length]);
+  });
+  expect(words(drawing)).toContain('De 12\u202f% à 64\u202f%');
+  // Around the reference too.
+  const compared = draw(input(RATE, { reference: { ...RATE, total: 40 } }));
+  const both = strip(compared);
+  expect(both.fills).toEqual([0, 2, 4, 6].map((i) => palettes.diverging[i]));
+  const [low, middle, high] = both.labels.map(({ text }) => Number.parseInt(text, 10)) as [
+    number,
+    number,
+    number,
+  ];
+  expect(middle).toBe(40);
+  VALUES.forEach((value, i) => {
+    const place = value <= low ? 0 : value < middle ? 1 : value < high ? 2 : 3;
+    expect(fills(compared)[i], `${value}`).toBe(both.fills[place]);
+  });
+});
+test('the legend of a count: the area of its circles follows what is written beside them', () => {
+  const values = VALUES.map((value, i) => (i % 2 ? -value : value));
+  const drawing = draw(input({ ...COUNT, points: values.map((value, i) => point(i, value)) }));
+  const circles = circlesOf(drawing);
+  const sorted = values.toSorted((a, b) => Math.abs(b) - Math.abs(a));
+  const area = (circles[0]?.r as number) ** 2 / 64;
+  circles.forEach(({ r = 0, fill }, i) => {
+    expect(r ** 2 / Math.abs(sorted[i] as number)).toBeCloseTo(area, 2);
+    expect(fill).toBe((sorted[i] as number) < 0 ? colors.background : series[0]);
+  });
+  const key = nodesOf(drawing, 'circle').filter(({ attributes }) => attributes.fill === 'none');
+  expect(key).toHaveLength(2);
+  for (const [i, value] of [60, 10].entries()) {
+    expect((key[i]?.attributes.r as number) ** 2 / value).toBeCloseTo(area, 2);
+    expect(textsOf(drawing)).toContain(`${value}`);
+  }
+  expect(words(drawing)).toContain('De \u221264 à 37');
+});
+test('the legend says the lowest and the highest value shown, never a protected one or one outside', () => {
+  for (const result of [RATE, COUNT]) {
+    const hidden = [masked('Z01'), ...POINTS.slice(1, 7), masked('Z08'), ...POINTS.slice(8)];
+    const points = [...hidden, { key: 'Z99', label: 'Ailleurs', value: 99 }];
+    const text = words(draw(input({ ...result, points })));
+    expect(text).toMatch(/De 18(\u202f%)? à 57/);
+    expect(text).not.toMatch(/\b(12|64|99)\b/);
+  }
+});
+test('values all on one side of the reference: the legend says which side', () => {
+  const text = (values: number[], total: number) => {
+    const points = values.map((value, i) => point(i, value));
+    return strip(draw(input({ ...RATE, points }, { reference: { ...RATE, total } })));
+  };
+  expect(text([50, 50], 38).labels.map((one) => one.text)).toEqual(['plus de 38\u202f%']);
+  expect(text([20, 20], 38).labels.map((one) => one.text)).toEqual(['moins de 38\u202f%']);
+  expect(text([38, 50], 38).labels.map((one) => one.text)).toEqual(['38\u202f%', 'plus de 38\u202f%']);
+  expect(text([50, 60, 70, 80], 38).fills).toEqual([palettes.diverging[4], palettes.diverging[6]]);
+});
+test('printed in grey, a minus tells the zones under the reference, and their colours in the legend', () => {
+  // Of a known colour: those of the text.
+  const minuses = (node: SvgNode) =>
+    nodesOf(node, 'path')
+      .filter(({ attributes: a }) => a.stroke === colors.text || a.stroke === colors.background)
+      .flatMap(({ attributes }) => [...(attributes.d ?? '').matchAll(/M([\d.]+),([\d.]+)H([\d.]+)/g)])
+      .map(([, from, y, to]) => [(Number(from) + Number(to)) / 2, Number(y)] as const);
+  const given = input(RATE, { reference: { ...RATE, total: 40 } });
+  const drawing = draw(given, 180, 120);
+  const { key } = strip(drawing);
+  expect(minuses(key)).toHaveLength(2);
+  const inMap = minuses({
+    ...drawing,
+    children: drawing.children.filter(
+      (child) => typeof child !== 'string' && !nodesOf(child, 'g').includes(key),
+    ),
+  });
+  const below = VALUES.flatMap((value, i) => (value < 40 ? [box([zonesOf(drawing)[i] as SvgNode])] : []));
+  expect(inMap).toHaveLength(below.length);
+  for (const zone of below)
+    expect(
+      inMap.filter(([x, y]) => x > zone.left && x < zone.right && y > zone.top && y < zone.bottom).length,
+    ).toBeGreaterThan(0);
+  expect(minuses(draw(input(RATE)))).toEqual([]);
+  // On each small map too, where no name is written.
+  const small = draw(
+    input(quarters(RATE), { reference: { ...RATE, total: 40 } }, { multiples: true }),
+    180,
+    120,
+  );
+  expect(minuses(small).length).toBeGreaterThan(10);
 });
 test('a masked zone is hatched, one without data is crossed, and both are named', () => {
   for (const result of [RATE, COUNT]) {
@@ -176,14 +401,23 @@ test('what has no contour is counted, and a contour without data is not availabl
     { key: '__none__', label: 'Non renseigné', value: 2 },
   ];
   const drawing = draw(input({ ...RATE, points }));
-  expect(words(drawing)).toContain('2 valeurs hors de la carte');
+  expect(words(drawing)).toContain('2 données hors de la carte');
   expect(words(drawing)).toContain('Non disponible');
   const said = describeChart('schematic-map', input({ ...RATE, points }));
-  expect(said).toContain('2 valeurs hors de la carte');
+  expect(said).toContain('2 données hors de la carte');
   expect(said).toContain('2 zones non disponibles');
   // Their data may be there, among the others.
   const others = [...POINTS.slice(0, 10), { key: '__others__', label: 'Autres', value: 9 }];
   expect(words(draw(input({ ...COUNT, points: others })))).toContain('Non disponible ou dans « Autres »');
+});
+test('a contour that cannot be read is said, and its value is not counted as outside', () => {
+  const broken = { code: 'Z01', name: 'Amber', rings: [[[0, 0] as const, [1, 1] as const]] };
+  const shapes = { ...TERRITORY, zones: [broken, ...TERRITORY.zones.slice(1)] };
+  const given = input(RATE, { shapes });
+  for (const text of [words(draw(given)), describeChart('schematic-map', given)]) {
+    expect(text).toContain('1 contour illisible');
+    expect(text).not.toContain('hors de la carte');
+  }
 });
 test('without contours, or without any that suits the data, it says so', () => {
   const shapes: (ZoneShapes | null)[] = [
@@ -237,6 +471,45 @@ test('a name never leaves its zone, except that of the zone put forward, always 
     );
   expect(names(null)).toEqual(['Zone A']);
   expect(names('B')).toContain('Zone B');
+});
+test('the name of a zone too small for it is outside every zone, or joined to its own', () => {
+  const inside = (ring: [number, number][], x: number, y: number) =>
+    ring.filter(([ax, ay], i) => {
+      const [bx, by] = ring[(i + 1) % ring.length] as [number, number];
+      return ay <= y !== by <= y && ax + ((y - ay) / (by - ay)) * (bx - ax) > x;
+    }).length %
+      2 ===
+    1;
+  const place = (drawing: SvgNode, name: string, own = '') => {
+    const { left, right, top, bottom } = read(drawing).texts.find(({ text }) => text === name) as TextBox;
+    const spots = [left, (left + right) / 2, right].flatMap((x) => [top, bottom].map((y) => [x, y] as const));
+    const others = zonesOf(drawing).filter((_, i) => i !== Number(own.slice(1)) - 1);
+    const covered = others
+      .flatMap(({ attributes }) => (attributes.d ?? '').split('Z').filter(Boolean).map(pathPoints))
+      .some((ring) => spots.some(([x, y]) => inside(ring, x, y)));
+    // A line from the zone to the name.
+    const joined = nodesOf(drawing, 'path').some(
+      ({ attributes: { d = '', stroke } }) => stroke === colors.text && /^M\S+L\S+$/.test(d),
+    );
+    return { covered, joined };
+  };
+  // On the edge, with free room beside it.
+  const shapes = shapesOf(['A', square(0, 0, 1000)], ['B', square(1000, 400, 30)]);
+  const beside = draw(input(RATE, { shapes }, { highlight: 'B' }), 90, 60, 'locator-map');
+  expect(place(beside, 'Zone B').covered).toBe(false);
+  // In the middle of another one.
+  const inner = draw(input(RATE, { shapes: TINY }, { highlight: 'B' }), 90, 60, 'locator-map');
+  expect(place(inner, 'Zone B').joined).toBe(true);
+  for (const [kind, highlight] of [
+    ['schematic-map', 'Z12'],
+    ['schematic-map', 'Z08'],
+    ['locator-map', 'Z12'],
+  ] as const) {
+    const drawing = draw(input(COUNT, {}, { highlight }), 60, 60, kind);
+    const { covered, joined } = place(drawing, NAMES[Number(highlight.slice(1)) - 1] as string, highlight);
+    expect(!covered || joined, `${kind} ${highlight}`).toBe(true);
+    expect(faults(drawing, 60, 60)).toEqual([]);
+  }
 });
 test('the locator shows where the entity is, and no data', () => {
   const given = input(RATE, {}, { highlight: 'Z08' });
@@ -359,7 +632,37 @@ test('many detailed zones stay light and quick', () => {
     { shapes: { zoning: 'areas', zones } },
     { multiples: true },
   );
-  expect(chartProblems('schematic-map', many)).toEqual(['too-many-points']);
+  expect(chartProblems('schematic-map', many)).toEqual(['too-many-maps']);
+  expect(words(draw(many))).toMatch(/Il faut moins de petites cartes/);
+  const crowd = Array.from({ length: 3001 }, (_, i) => ({
+    ...(zones[i % 1200] as (typeof zones)[0]),
+    code: `C${i}`,
+  }));
+  const all = input({ ...RATE, points }, { shapes: { zoning: 'areas', zones: crowd } }, { highlight: 'C1' });
+  for (const kind of ['schematic-map', 'locator-map'] as const)
+    expect(chartProblems(kind, all)).toEqual(['too-many-zones']);
+});
+test('too long to be written, a contour loses its smallest islands first', () => {
+  const round = (cx: number, r: number, count: number) =>
+    Array.from({ length: count }, (_, i) => {
+      const at = (2 * Math.PI * i) / count;
+      return [cx + r * Math.cos(at), r * Math.sin(at)] as const;
+    });
+  const main = round(0, 1000, 9000);
+  const islands = Array.from({ length: 6000 }, (_, i) =>
+    square(1100 + 3 * (i % 100), 3 * Math.floor(i / 100), 1 + (i % 7) / 10),
+  );
+  const drawing = draw(one(['A', main, ...islands]), 400, 400);
+  const d = zonesOf(drawing)[0]?.attributes.d ?? '';
+  expect(d.length).toBeLessThanOrEqual(200_000);
+  const rings = d.split('Z').filter(Boolean).map(pathPoints);
+  // The main one keeps its points.
+  expect(rings[0]?.length).toBeGreaterThan(8900);
+  expect(rings.length).toBeGreaterThan(500);
+  const areas = rings
+    .slice(1)
+    .map((ring) => box([{ tag: 'path', attributes: { d: `M${ring.join('L')}` }, children: [] }]).width);
+  expect(Math.min(...areas)).toBeGreaterThan(0.2);
 });
 test('a contour of a hundred thousand points is thinned until it is accepted', () => {
   const count = 100_000;

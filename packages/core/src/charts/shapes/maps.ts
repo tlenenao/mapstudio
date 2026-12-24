@@ -68,7 +68,16 @@ function surface(ring: Ring): number {
   }, 0);
 }
 
-type Zone = { code: string; name: string; rings: Ring[]; edges: Edges; area: number; center: Point };
+type Zone = {
+  code: string;
+  name: string;
+  rings: Ring[];
+  edges: Edges;
+  area: number;
+  center: Point;
+  // On the page, and one of the rings: what shows where a zone is, when its own shape is too small for that.
+  dot?: Ring;
+};
 // Far above any projection, and low enough for every product to stay finite.
 const FARTHEST = 1e12;
 function zoneOf({ code, name, rings }: ZoneShapes['zones'][number]): Zone[] {
@@ -124,13 +133,24 @@ function zoneOf({ code, name, rings }: ZoneShapes['zones'][number]): Zone[] {
   ];
 }
 // Contours are never changed in place.
-const known = new WeakMap<ZoneShapes, Zone[]>();
-function zonesOf({ shapes }: ChartInput): Zone[] {
-  if (!shapes) return [];
-  const zones = known.get(shapes) ?? shapes.zones.flatMap(zoneOf);
-  known.set(shapes, zones);
-  return zones;
+type Contours = { zones: Zone[]; unreadable: Set<string> };
+const known = new WeakMap<ZoneShapes, Contours>();
+function contoursOf({ shapes }: ChartInput): Contours {
+  if (!shapes) return { zones: [], unreadable: new Set() };
+  const before = known.get(shapes);
+  if (before) return before;
+  // A zone may come in several entries: it has one value.
+  const entries = new Map<string, ZoneShapes['zones'][number]>();
+  for (const zone of shapes.zones) {
+    const first = entries.get(zone.code);
+    entries.set(zone.code, first ? { ...first, rings: [...first.rings, ...zone.rings] } : zone);
+  }
+  const zones = [...entries.values()].flatMap(zoneOf);
+  const unreadable = new Set(entries.keys()).difference(new Set(zones.map(({ code }) => code)));
+  known.set(shapes, { zones, unreadable });
+  return { zones, unreadable };
 }
+const zonesOf = (input: ChartInput) => contoursOf(input).zones;
 
 // From the coordinates of the contours to the page: the same scale both ways.
 type Place = { scale: number; dx: number; dy: number };
@@ -142,12 +162,23 @@ function placeIn({ left, right, top, bottom }: Edges, box: Box): Place {
     dy: box.y + (box.height - (top + bottom) * scale) / 2,
   };
 }
-// The larger rings stay, but for the points that could not be told from the one before.
+// The radius of the smallest dot that is seen, for a value as for a zone, and of one that has something to show.
+const DOT = 0.45;
+const READABLE = 0.95;
+// From the edges of the frame to the centre of any zone, at least.
+const INSET = 0.6;
+function dotAt(x: number, y: number, r: number): Point[] {
+  return Array.from({ length: 16 }, (_, i) => {
+    const at = (Math.PI * i) / 8;
+    return [x + r * Math.cos(at), y + r * Math.sin(at)];
+  });
+}
+// The points that could not be told from the one before are left out.
 const CLOSE = 0.03;
-const LONGEST = 200_000;
-function onPage(zone: Zone, { scale, dx, dy }: Place): Zone {
+// `line`: the width of what is drawn over the borders. `radius`: of its dot, if it needs one.
+function onPage(zone: Zone, { scale, dx, dy }: Place, box: Box, line: number, radius: number): Zone {
   const at = ([x, y]: Point): Point => [x * scale + dx, y * scale + dy];
-  const rings = zone.rings.flatMap((ring, i) => {
+  const rings = zone.rings.flatMap((ring) => {
     const moved = ring.map(at);
     let last = moved[0] as Point;
     const kept = moved.filter((point, n) => {
@@ -155,47 +186,50 @@ function onPage(zone: Zone, { scale, dx, dy }: Place): Zone {
       if (far) last = point;
       return far;
     });
-    if (kept.length > 2) return [kept];
-    // A zone too small to have a shape at this scale is a dot, as it would otherwise be missing.
-    const [x, y] = moved[0] as Point;
-    const [a, b] = [x + 0.1, y + 0.1];
-    return i === 0
-      ? [
-          [
-            [x, y],
-            [a, y],
-            [a, b],
-            [x, b],
-          ] as Point[],
-        ]
-      : [];
+    return kept.length > 2 ? [kept] : [];
   });
-  return {
-    ...zone,
-    rings,
-    edges: edgesOf(rings.flat()),
-    area: zone.area * scale ** 2,
-    center: at(zone.center),
-  };
+  const [largest] = rings;
+  const around = largest?.reduce((sum, [x, y], i) => {
+    const [nx, ny] = largest[(i + 1) % largest.length] as Point;
+    return sum + Math.hypot(nx - x, ny - y);
+  }, 0);
+  const visible = largest ? surface(largest) - ((around ?? 0) * line) / 2 : 0;
+  let center = at(zone.center);
+  let dot: Point[] | undefined;
+  if (visible < Math.PI * radius ** 2) {
+    const keep = (value: number, from: number, length: number) =>
+      Math.min(Math.max(value, from + radius + 0.3), from + length - radius - 0.3);
+    center = [keep(center[0], box.x, box.width), keep(center[1], box.y, box.height)];
+    dot = dotAt(...center, radius);
+    rings.unshift(dot);
+  }
+  const area = zone.area * scale ** 2;
+  return { ...zone, rings, edges: edgesOf(rings.flat()), area, center, ...(dot ? { dot } : {}) };
 }
 const hundredths = (value: number) => Math.round(value * 100) / 100 + 0;
+const LONGEST = 200_000;
+// The largest ring comes first. Beyond what a document accepts, the smallest go first, up to a square millimetre,
+// then one point in two of the others.
 function pathOf(rings: readonly Ring[]): string {
-  let d = '';
-  for (const ring of rings) {
-    let command = 'M';
-    for (const [x, y] of ring) {
-      d += `${command}${hundredths(x)},${hundredths(y)}`;
-      command = 'L';
+  let kept = [...rings];
+  for (;;) {
+    const parts = kept.map((ring) => {
+      let d = '';
+      for (const [x, y] of ring) d += `${d ? 'L' : 'M'}${hundredths(x)},${hundredths(y)}`;
+      return `${d}Z`;
+    });
+    let length = parts.reduce((sum, part) => sum + part.length, 0);
+    const smallest = () => Math.abs(surface(kept.at(-1) as Ring));
+    while (length > LONGEST && kept.length > 1 && smallest() < 1) {
+      length -= (parts.pop() as string).length;
+      kept.pop();
     }
-    d += 'Z';
+    if (length <= LONGEST) return parts.join('');
+    const long = kept.some((ring) => ring.length > 5);
+    kept = long
+      ? kept.map((ring) => (ring.length > 5 ? ring.filter((_, n) => n % 2 === 0) : ring))
+      : kept.slice(0, -1);
   }
-  if (d.length <= LONGEST) return d;
-  // One point in two; what is no longer a surface goes, except the largest ring, which comes first.
-  const half = rings.flatMap((ring, i) => {
-    const thin = ring.length > 5 ? ring.filter((_, n) => n % 2 === 0) : ring;
-    return thin === ring && i > 0 ? [] : [thin];
-  });
-  return pathOf(half);
 }
 
 // ---- Data
@@ -203,10 +237,16 @@ function pathOf(rings: readonly Ring[]): string {
 type Panel = { title: string; marks: ReadonlyMap<string, Mark> };
 const MISSING = 'Non disponible';
 const count = (n: number, one: string, many: string) => `${n} ${n < 2 ? one : many}`;
-const outsideOf = (panel: Panel, zones: readonly Zone[]) => {
-  const drawn = new Set(zones.map(({ code }) => code));
-  return [...panel.marks.keys()].filter((key) => !drawn.has(key)).length;
-};
+// What is not on the map, in words.
+function absentOf(input: ChartInput, panel: Panel): string[] {
+  const { zones, unreadable } = contoursOf(input);
+  const drawn = new Set(zones.map(({ code }) => code)).union(unreadable);
+  const outside = [...panel.marks.keys()].filter((key) => !drawn.has(key)).length;
+  return [
+    ...(outside > 0 ? [count(outside, 'donnée hors de la carte', 'données hors de la carte')] : []),
+    ...(unreadable.size > 0 ? [count(unreadable.size, 'contour illisible', 'contours illisibles')] : []),
+  ];
+}
 const isSplit = ({ options, result }: ChartInput) => options.multiples && (result.series?.length ?? 0) > 1;
 function panelsOf(input: ChartInput): Panel[] {
   const { result } = input;
@@ -230,31 +270,44 @@ function panelsOf(input: ChartInput): Panel[] {
 }
 const written = (value: number, decimals: number) =>
   (Math.sign(value) * Math.round(Math.abs(value) * 10 ** decimals)) / 10 ** decimals + 0;
+const highestOf = (values: readonly number[]) => values.reduce((a, b) => Math.max(a, b), -Infinity);
 const shownIn = (panels: readonly Panel[], zones: readonly Zone[]): number[] =>
   panels.flatMap(({ marks }) => zones.flatMap(({ code }) => marks.get(code)?.value ?? []));
+// Any other value, on a flat colour, would first say how large the zones are.
+const isRate = ({ result }: ChartInput) => result.additivity === 'ratio';
 // A count against the count of a larger territory would say nothing.
-const referenceOf = ({ result, reference }: ChartInput): number | null =>
-  result.additivity === 'sum' || reference?.total == null ? null : written(reference.total, result.decimals);
+const referenceOf = (input: ChartInput): number | null =>
+  !isRate(input) || input.reference?.total == null
+    ? null
+    : written(input.reference.total, input.result.decimals);
 
 // ---- Legend
 
 type Block = { width: number; height: number; nodes: SvgNode[] };
 // `edges`: what is written under the limits of the classes, both ends included. `middle`: under a class.
-type Colors = { of(value: number): string; fills: string[]; edges: string[]; middle: string[] };
+// `below`: the classes under the reference, or under zero.
+type Colors = {
+  of(value: number): string;
+  fills: string[];
+  edges: string[];
+  middle: string[];
+  below: boolean[];
+};
 function colorsOf(values: readonly number[], pivot: number | null, pen: Pen, reading: Reading): Colors {
   // Fewer, when nothing else makes their limits fit.
   const most = pen.cutMiddle ? 3 : 5;
   const { sequential, diverging } = pen.theme.palettes;
-  // Up to a figure that can be written: no value is between the two.
-  const limit = (value: number) => reading.format(Math.ceil(value / reading.unit - 1e-9) * reading.unit);
+  // Up to a figure that can be written: no value is between the two. Down, under the reference.
+  const limit = (value: number, side: 1 | -1 = 1) =>
+    reading.format(side * Math.ceil((side * value) / reading.unit - 1e-9) * reading.unit);
   if (pivot === null) {
     const { limits, classOf } = classesFor(values, most);
     const fills = [...limits, 0].map(
       (_, i) => sequential[limits.length === 0 ? 2 : Math.round((4 * i) / limits.length)] as string,
     );
     return {
-      ...{ of: (value) => fills[classOf(value)] as string, fills },
-      edges: ['', ...limits.map(limit), ''],
+      ...{ of: (value) => fills[classOf(value)] as string, fills, below: fills.map(() => false) },
+      edges: ['', ...limits.map((value) => limit(value)), ''],
       middle: limits.length === 0 ? [reading.format(values[0] ?? 0)] : [],
     };
   }
@@ -275,23 +328,47 @@ function colorsOf(values: readonly number[], pivot: number | null, pen: Pen, rea
   );
   const far = limits[0] ?? 0;
   const equal = used.includes(0);
+  // Alone on its side of the reference, whose figure would be read as the value.
+  const alone = used.filter((side) => side !== 0).length === 1;
+  const middleOf = (side: number) => {
+    if (side === 0) return reading.format(pivot);
+    return alone ? `${side < 0 ? 'moins' : 'plus'} de ${reading.format(pivot)}` : '';
+  };
   // What is written on the left of a class.
   const before: Record<number, string> = {
-    [-1]: limit(pivot - far),
+    [-1]: limit(pivot - far, -1),
     1: equal ? '' : reading.format(pivot),
     2: limit(pivot + far),
   };
   return {
     of: (value) => fillOf(sideOf(value)),
     fills: used.map(fillOf),
-    edges: [
-      ...used.map((side, i) => (i > 0 || side === 1 ? (before[side] ?? '') : '')),
-      used.at(-1) === -1 ? reading.format(pivot) : '',
-    ],
-    middle: used.map((side) => (side === 0 ? reading.format(pivot) : '')),
+    below: used.map((side) => side < 0),
+    edges: alone
+      ? ['', ...used.map(() => '')]
+      : [
+          ...used.map((side, i) => (i > 0 || side === 1 ? (before[side] ?? '') : '')),
+          used.at(-1) === -1 ? reading.format(pivot) : '',
+        ],
+    middle: used.map(middleOf),
   };
 }
-function colorKey(pen: Pen, { fills, edges, middle }: Colors, width: number): Block | null {
+// What can be read on this colour.
+const over = ({ theme: { colors } }: Pen, fill: string) =>
+  contrastRatio(colors.background, fill) > contrastRatio(colors.text, fill) ? colors.background : colors.text;
+// Printed in grey, the two sides of the reference look alike: this tells the lower one.
+type Minus = { x: number; y: number; length: number; fill: string };
+function minuses(pen: Pen, signs: readonly Minus[]): SvgNode[] {
+  return [...Map.groupBy(signs, ({ fill }) => over(pen, fill))].map(([stroke, some]) =>
+    element('path', {
+      d: some
+        .map(({ x, y, length }) => `M${round(x - length / 2)},${round(y)}H${round(x + length / 2)}`)
+        .join(''),
+      ...{ fill: 'none', stroke, 'stroke-width': round(0.1 * pen.em) },
+    }),
+  );
+}
+function colorKey(pen: Pen, { fills, edges, middle, below }: Colors, width: number): Block | null {
   const { em, line, theme } = pen;
   const widest = (texts: readonly string[]) => max(texts.map((text) => pen.measure(text)));
   const ends = [edges[0] as string, edges.at(-1) as string];
@@ -310,24 +387,42 @@ function colorKey(pen: Pen, { fills, edges, middle }: Colors, width: number): Bl
     height: 0.9 * em + 1.3 * line,
     nodes: [
       ...fills.map((fill, i) => bar({ x: i * side, y: 0, width: side, height: 0.8 * em }, fill)),
+      ...minuses(
+        pen,
+        fills.flatMap((fill, i) =>
+          below[i] ? [{ x: (i + 0.5) * side, y: 0.4 * em, length: 0.5 * em, fill }] : [],
+        ),
+      ),
       ...edges.flatMap((text, i) => place(text, i * side)),
       ...middle.flatMap((text, i) => place(text, (i + 0.5) * side)),
     ],
   };
 }
-// Two circles of round values. `room`: the radius for which there must be room, `largest` that of `highest`.
-function circleKey(pen: Pen, highest: number, largest: number, room: number, reading: Reading): Block {
+// The radius of a value, from that of the highest one. Under `dots`, all have the smallest that can be seen.
+type Sizes = { dots: number; of(value: number): number };
+function sizesOf(highest: number, largest: number, { unit }: Reading): Sizes {
+  const least = highest * (DOT / largest) ** 2;
+  // Up to two significant digits that can be written.
+  const step = Math.max(10 ** (Math.floor(Math.log10(least)) - 1), unit);
+  const dots = Number((Math.ceil(least / step - 1e-9) * step).toPrecision(12));
+  const of = (value: number) =>
+    Math.abs(value) < dots ? DOT : largest * Math.sqrt(Math.abs(value) / highest);
+  return { dots, of: (value) => (value === 0 ? 0 : of(value)) };
+}
+// One or two circles of round values. `room`: the radius for which there must be room.
+function circleKey(pen: Pen, highest: number, sizes: Sizes, room: number, reading: Reading): Block {
   const { em, theme } = pen;
   const rounded = (value: number) => {
     const power = 10 ** Math.floor(Math.log10(value));
     return Number((Math.floor(value / power + 1e-9) * power).toPrecision(1));
   };
   const big = rounded(highest);
-  const values = [big, rounded(big / 4)].filter((value) => value >= reading.unit);
+  const figures = [big, rounded(big / 4)].filter((value) => value >= Math.max(reading.unit, sizes.dots));
+  const values = figures.length > 0 ? figures : [highest];
   const height = Math.max(2 * room, pen.line);
   let x = 0;
   const nodes = values.flatMap((value) => {
-    const r = largest * Math.sqrt(value / highest);
+    const r = sizes.of(value);
     const cx = x + r;
     x = cx + r + 0.4 * em;
     const label = reading.format(value);
@@ -349,19 +444,33 @@ function stack(blocks: readonly Block[]): Block {
 }
 const moved = (x: number, y: number, nodes: SvgNode[]) =>
   element('g', { transform: `translate(${round(x)} ${round(y)})` }, nodes);
-function itemsOf(input: ChartInput, panels: readonly Panel[], zones: readonly Zone[], reading: Reading) {
-  const { result } = input;
+// `dots`: under this value, circles all have the same size.
+function itemsOf(
+  input: ChartInput,
+  panels: readonly Panel[],
+  values: readonly number[],
+  reading: Reading,
+  dots: number,
+): LegendItem[] {
+  const { zones } = contoursOf(input);
   const found = panels.flatMap(({ marks }) => zones.map(({ code }) => marks.get(code)));
-  const values = shownIn(panels, zones);
   const reference = referenceOf(input);
-  const outside = outsideOf(panels[0] as Panel, zones);
+  const texts: string[] = [];
   const items: LegendItem[] = [];
-  if (reading.unitName) items.push({ mark: 'none', label: `Unité : ${reading.unitName}` });
-  if (reference !== null) items.push({ mark: 'none', label: `Référence : ${reading.format(reference)}` });
-  if (result.additivity === 'sum') {
+  if (reading.unitName) texts.push(`Unité : ${reading.unitName}`);
+  const [low, high] = [-highestOf(values.map((value) => -value)), highestOf(values)].map((value) =>
+    reading.format(value + 0),
+  );
+  if (low !== high) texts.push(`De ${low} à ${high}`);
+  // The only colour already says it.
+  else if (!isRate(input)) texts.push(`Valeur : ${low}`);
+  if (reference !== null) texts.push(`Référence : ${reading.format(reference)}`);
+  if (!isRate(input)) {
+    if (values.some((value) => value !== 0 && Math.abs(value) < dots))
+      texts.push(`Point : moins de ${reading.format(dots)}`);
+    if (values.includes(0)) texts.push('Sans cercle : 0');
     if (values.some((value) => value < 0))
       items.push({ mark: 'solid', label: 'Valeur positive' }, { mark: 'hollow', label: 'Valeur négative' });
-    if (values.includes(0)) items.push({ mark: 'none', label: 'Sans cercle : 0' });
   }
   if (found.some((mark) => mark?.masked)) items.push({ mark: 'hatch', label: PROTECTED });
   // The smallest groups are inside "Autres": their zones have data, that are not known one by one.
@@ -369,10 +478,9 @@ function itemsOf(input: ChartInput, panels: readonly Panel[], zones: readonly Zo
     const among = panels.some(({ marks }) => marks.has(OTHERS));
     items.push({ mark: 'cross', label: among ? `${MISSING} ou dans « Autres »` : MISSING });
   }
-  if (outside > 0) items.push({ mark: 'none', label: outsideText(outside) });
-  return items;
+  const plain = (label: string): LegendItem => ({ mark: 'none', label });
+  return [...texts.map(plain), ...items, ...absentOf(input, panels[0] as Panel).map(plain)];
 }
-const outsideText = (n: number) => count(n, 'valeur hors de la carte', 'valeurs hors de la carte');
 
 // ---- Page
 
@@ -418,7 +526,9 @@ type Layout = {
   grid: Grid;
   x: number;
   y: number;
-  key: { x: number; y: number; width: number };
+  key: Box;
+  // Where a name may go, around the maps.
+  free: Box;
   mention: { x: number; y: number };
 };
 const MENTION = 'Carte schématique';
@@ -436,7 +546,9 @@ function layoutOf(pen: Pen, titles: readonly string[], edges: Edges, keyIn: (wid
       const y = (height - foot - under.height - space - grid.height) / 2;
       const top = y + grid.height + space;
       const mention = { x: 0, y: top + under.height };
-      candidates.push({ grid, x: (width - grid.width) / 2, y, key: { x: 0, y: top, width }, mention });
+      const key = { x: 0, y: top, width, height: under.height };
+      const free = { x: 0, y: 0, width, height: top };
+      candidates.push({ grid, x: (width - grid.width) / 2, y, key, free, mention });
     }
   }
   // As narrow as its longest line.
@@ -448,10 +560,11 @@ function layoutOf(pen: Pen, titles: readonly string[], edges: Edges, keyIn: (wid
     if (grid) {
       const [x, y] = [(width - space - grid.width) / 2, (height - foot - grid.height) / 2];
       const key = { x: x + grid.width + 1.5 * em, y: (height - beside.height) / 2, width: narrow };
+      const free = { x: 0, y: 0, width: key.x - 0.5 * em, height: y + grid.height };
       // Under the maps, unless they are too narrow for it.
       const mention = { x: Math.min(x, width - pen.measure(MENTION)), y: y + grid.height };
       const apart = key.x >= mention.x + pen.measure(MENTION) || key.y + beside.height <= mention.y;
-      if (apart) candidates.push({ grid, x, y, key, mention });
+      if (apart) candidates.push({ grid, x, y, key: { ...key, height: beside.height }, free, mention });
     }
   }
   const [best] = candidates.sort((a, b) => b.grid.scale - a.grid.scale);
@@ -462,7 +575,6 @@ function layoutOf(pen: Pen, titles: readonly string[], edges: Edges, keyIn: (wid
   return pen.cutMiddle || best.grid.scale >= 0.5 * (whole?.scale ?? 0) ? best : null;
 }
 
-const INSET = 0.4;
 const inside = ({ x, y, width, height }: Box, by: number): Box => ({
   ...{ x: x + by, y: y + by },
   ...{ width: Math.max(0.1, width - 2 * by), height: Math.max(0.1, height - 2 * by) },
@@ -478,17 +590,27 @@ const outlined = (zone: Zone, stroke: string, width: number) =>
     'stroke-linejoin': 'round',
   });
 // The line of the background between two zones, thinner among small ones, which it would hide.
-const separation = (pen: Pen, zones: readonly Zone[]) => {
-  const side = Math.sqrt(zones.reduce((sum, { area }) => sum + area, 0) / zones.length);
+const separation = (pen: Pen, zones: readonly Zone[], scale: number) => {
+  const side = Math.sqrt(landOf(zones) / zones.length) * scale;
   return round(Math.max(0.05, Math.min(pen.theme.strokes.line, 0.03 * side)));
 };
-const surfaces = (stroke: string, width: number, zones: readonly Zone[], fillOf: (zone: Zone) => string) =>
+const landOf = (zones: readonly Zone[]) => zones.reduce((sum, { area }) => sum + area, 0);
+// Dots over most of the map would hide one another.
+const isCrowded = (zones: readonly Zone[], scale: number) =>
+  landOf(zones) * scale ** 2 < zones.length * Math.PI * DOT ** 2;
+// Without a line when `stroke` is null: it would cover a dot.
+const surfaces = (
+  stroke: string | null,
+  width: number,
+  zones: readonly Zone[],
+  fillOf: (zone: Zone) => string,
+) =>
   zones.length === 0
     ? []
     : [
         element(
           'g',
-          { stroke, 'stroke-width': width, 'stroke-linejoin': 'round' },
+          stroke === null ? {} : { stroke, 'stroke-width': width, 'stroke-linejoin': 'round' },
           zones.map((zone) => element('path', { d: pathOf(zone.rings), fill: fillOf(zone) })),
         ),
       ];
@@ -497,8 +619,8 @@ const surfaces = (stroke: string, width: number, zones: readonly Zone[], fillOf:
 function hatched(zones: readonly Zone[], color: string, wider = 1): SvgNode[] {
   if (zones.length === 0) return [];
   // Once turned by an eighth, each of these lines is horizontal.
-  const turned = zones.map(({ rings, center: [x, y] }) => ({
-    rings: rings.map((ring) => ring.map(([x, y]): Point => [x - y, x + y])),
+  const turned = zones.map(({ rings, dot, center: [x, y] }) => ({
+    rings: (dot ? [dot] : rings).map((ring) => ring.map(([x, y]): Point => [x - y, x + y])),
     middle: x + y,
   }));
   const ranges = turned.map(({ rings }) => edgesOf(rings.flat()));
@@ -530,97 +652,168 @@ function hatched(zones: readonly Zone[], color: string, wider = 1): SvgNode[] {
   return [element('path', { d: all, fill: 'none', stroke: color, 'stroke-width': 0.15 })];
 }
 
-type Label = { zone: Zone; fill: string | null };
 type Disc = { x: number; y: number; r: number };
+// `fill`: what is under the name, null when nothing can be read there. `below`: under the reference.
+type Label = { zone: Zone; fill: string | null; below?: boolean };
+const around = (x: number, y: number, w: number, h: number): Edges => ({
+  ...{ left: x - w, right: x + w, top: y - h, bottom: y + h },
+});
+const isIn = ({ rings, edges }: Zone, area: Edges) =>
+  touches(edges, area) &&
+  (rings.some((ring) =>
+    ring.some(([x, y]) => x > area.left && x < area.right && y > area.top && y < area.bottom),
+  ) ||
+    [area.top, middleOf(area), area.bottom].some((y) =>
+      spans(rings, y).some(([from, to]) => from < area.right && to > area.left),
+    ));
+// The middle of a place of this size inside the zone, as near as possible to its centre.
+function roomIn({ edges, rings, center }: Zone, w: number, h: number, taken: readonly Edges[]) {
+  if (edges.right - edges.left <= 2 * w || edges.bottom - edges.top <= 2 * h) return undefined;
+  // A little higher or lower each time.
+  for (let i = 0; i < 33; i++) {
+    const y = center[1] + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.33 * h;
+    // Where the zone is wide enough on the whole height of it.
+    const room = [y, y - 0.8 * h, y + 0.8 * h].reduce<Point | undefined>(
+      ([from, to] = [0, 0], line) =>
+        widest(spans(rings, line).map(([a, b]) => [Math.max(a, from), Math.min(b, to)])),
+      [edges.left, edges.right],
+    );
+    if (!room || room[1] - room[0] < 2 * w) continue;
+    const x = (room[0] + room[1]) / 2;
+    if (!taken.some((one) => touches(one, around(x, y, w, h)))) return [x, y] as const;
+  }
+  return undefined;
+}
+// Beside its zone: outside every zone if there is room nearby, or else over others.
+function roomBeside(
+  { zone, em, w, h }: { zone: Zone; em: number; w: number; h: number },
+  zones: readonly Zone[],
+  taken: readonly Edges[],
+  box: Box,
+): { at: Point; gap: number } {
+  const { edges, center } = zone;
+  const gapOf = ([x, y]: Point) =>
+    Math.hypot(
+      Math.max(0, edges.left - x - w, x - w - edges.right),
+      Math.max(0, edges.top - y - h, y - h - edges.bottom),
+    );
+  const steps = (from: number, length: number, half: number, own: readonly number[]) => {
+    const [first, last] = [from + half, from + length - half];
+    const count = Math.min(80, Math.ceil((last - first) / em));
+    return [
+      ...own.map((value) => Math.min(Math.max(value, first), last)),
+      ...Array.from({ length: Math.max(0, count) }, (_, i) => first + ((last - first) * i) / count),
+    ];
+  };
+  const near = 0.3 * em;
+  const xs = steps(box.x, box.width, w, [center[0], edges.right + w + near, edges.left - w - near]);
+  const ys = steps(box.y, box.height, h, [center[1], edges.top - h - near, edges.bottom + h + near]);
+  const places = xs
+    .flatMap((x) => ys.map((y): Point => [x, y]))
+    .map((at) => ({ at, gap: gapOf(at), far: Math.hypot(at[0] - center[0], at[1] - center[1]) }))
+    .sort((a, b) => a.gap + 0.1 * a.far - b.gap - 0.1 * b.far);
+  const areaOf = ({ at }: { at: Point }) => around(...at, w, h);
+  const open = places.filter((place) => !taken.some((one) => touches(one, areaOf(place))));
+  const nearby = open.filter(({ gap }) => gap <= 5 * em);
+  const hiddenBy = (place: { at: Point }) => zones.filter((one) => isIn(one, areaOf(place))).length;
+  const free = nearby.find((place) => hiddenBy(place) === 0);
+  if (free) return free;
+  // The nearest of those that cover the fewest zones, but not its own.
+  const [best] = nearby
+    .filter((place) => !isIn(zone, areaOf(place)))
+    .slice(0, 100)
+    .map((place) => ({ place, hidden: hiddenBy(place) }))
+    .sort((a, b) => a.hidden - b.hidden);
+  return best?.place ?? open[0] ?? (places[0] as (typeof places)[number]);
+}
 // Names inside their zones, the largest first; that of the zone put forward is always written, beside it if needed.
-// `fill`: what is under the name, null when nothing can be read there.
+// None on the small maps, which are compared, not read one by one: `free` is null.
 function namesIn(
   pen: Pen,
   labels: readonly Label[],
+  zones: readonly Zone[],
   discs: readonly Disc[],
   highlight: string | null,
-  box: Box,
+  free: Box | null,
 ) {
   const { em, theme } = pen;
   const { background, text } = theme.colors;
-  const taken: Edges[] = discs.map(({ x, y, r }) => ({
-    left: x - r,
-    right: x + r,
-    top: y - r,
-    bottom: y + r,
-  }));
+  const dots = zones.flatMap(({ dot }) => (dot ? [edgesOf(dot)] : []));
+  const taken: Edges[] = [...discs.map(({ x, y, r }) => around(x, y, r, r)), ...dots];
   const nodes: SvgNode[] = [];
-  const add = (name: string, x: number, y: number, fill: string | null, weight: 400 | 700) => {
+  const signs: Minus[] = [];
+  const add = (name: string, [x, y]: Point, fill: string | null, weight: 400 | 700) => {
     const [half, tall] = [pen.measure(name, weight) / 2, 0.6 * em];
-    taken.push({ left: x - half, right: x + half, top: y - tall, bottom: y + tall });
-    if (fill === null)
-      nodes.push(
-        bar(
-          { x: x - half - 0.2 * em, y: y - tall, width: 2 * half + 0.4 * em, height: 2 * tall },
-          background,
-        ),
+    const back = { x: x - half - 0.2 * em, y: y - tall, width: 2 * half + 0.4 * em, height: 2 * tall };
+    if (fill === null) nodes.push(bar(back, background));
+    const color = fill === null ? text : over(pen, fill);
+    const options = { ...(weight === 700 ? { weight } : {}), ...(color === text ? {} : { fill: color }) };
+    nodes.push(pen.write(x, y + MIDDLE * em, name, { anchor: 'middle', ...options }));
+  };
+  const beside = (zone: Zone, box: Box) => {
+    const name = shorten(zone.name, box.width - em, (one) => pen.measure(one, 700));
+    if (!name) return;
+    const [w, h] = [pen.measure(name, 700) / 2 + 0.3 * em, 0.6 * em];
+    const { at, gap } = roomBeside({ zone, em, w, h }, zones, taken, box);
+    const area = around(...at, w, h);
+    taken.push(area);
+    if (gap > 0.5 * em || zones.some((one) => isIn(one, area))) {
+      // From the edge of what is in the middle of the zone, up to the name.
+      const [x, y] = zone.center;
+      const end = [
+        Math.min(Math.max(x, area.left), area.right),
+        Math.min(Math.max(y, area.top), area.bottom),
+      ] as const;
+      const length = Math.hypot(end[0] - x, end[1] - y);
+      const own = Math.max(
+        discs.find((disc) => disc.x === x && disc.y === y)?.r ?? 0,
+        zone.dot ? READABLE : 0,
       );
-    const light = fill !== null && contrastRatio(background, fill) > contrastRatio(text, fill);
-    nodes.push(
-      pen.write(x, y + MIDDLE * em, name, {
-        ...{
-          anchor: 'middle',
-          ...(weight === 700 ? { weight } : {}),
-          ...(light ? { fill: background } : {}),
-        },
-      }),
-    );
+      const from = Math.min(1, own / (length || 1));
+      const pointAt = (t: number): Point => [x + (end[0] - x) * t, y + (end[1] - y) * t];
+      const d = [pointAt(from), end].map((point, i) => `${'ML'[i]}${point.map(round)}`).join('');
+      for (const [stroke, width] of [
+        [background, 0.6],
+        [text, 0.2],
+      ] as const)
+        nodes.push(element('path', { d, fill: 'none', stroke, 'stroke-width': width }));
+      for (let t = from; t <= 1; t += em / (2 * length + em)) taken.push(around(...pointAt(t), 0.3, 0.3));
+    }
+    add(name, at, null, 700);
   };
   const forward = ({ zone }: Label) => Number(zone.code === highlight);
   const sorted = labels.toSorted((a, b) => forward(b) - forward(a) || b.zone.area - a.zone.area);
   for (const label of sorted) {
-    const { zone, fill } = label;
-    const { edges, rings } = zone;
+    const { zone, fill, below } = label;
     const weight = forward(label) ? 700 : 400;
-    const half = pen.measure(zone.name, weight) / 2;
-    const [w, h] = [half + 0.3 * em, 0.6 * em];
-    const middle = zone.center[1];
-    const fits = edges.right - edges.left > 2 * w && edges.bottom - edges.top > 2 * h;
-    let found: Point | undefined;
-    // From the middle of the zone, a little higher or lower each time.
-    for (let i = 0; fits && !found && i < 33; i++) {
-      const y = middle + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.2 * em;
-      // Where the zone is as wide as the name on the whole height of it.
-      const room = [y, y - 0.5 * em, y + 0.5 * em].reduce<Point | undefined>(
-        ([from, to] = [0, 0], line) =>
-          widest(spans(rings, line).map(([a, b]) => [Math.max(a, from), Math.min(b, to)])),
-        [edges.left, edges.right],
-      );
-      if (!room || room[1] - room[0] < 2 * w) continue;
-      const x = (room[0] + room[1]) / 2;
-      const area = { left: x - w, right: x + w, top: y - h, bottom: y + h };
-      if (!taken.some((one) => touches(one, area))) found = [x, y];
-    }
-    if (found) add(zone.name, ...found, fill, weight);
-    else if (weight === 700) {
-      const name = shorten(zone.name, box.width - em, (one) => pen.measure(one, 700));
-      const w = pen.measure(name, 700) / 2 + 0.3 * em;
-      const keep = (x: number) => Math.min(Math.max(x, box.x + w), box.x + box.width - w);
-      const places: Point[] = [edges.top - 0.8 * em, edges.bottom + 0.8 * em].map((y) => [
-        keep(zone.center[0]),
-        y,
-      ]);
-      const sides: Point[] = [edges.right + w, edges.left - w].map((x) => [keep(x), middle]);
-      const hidden = ([x, y]: Point) => {
-        const area = { left: x - w, right: x + w, top: y - 0.6 * em, bottom: y + 0.6 * em };
-        const out = area.top < box.y || area.bottom > box.y + box.height;
-        return (
-          (out ? 1000 : 0) +
-          taken.filter((one) => touches(one, area)).length +
-          (touches(edges, area) ? 0.5 : 0)
-        );
+    const [w, h] = [pen.measure(zone.name, weight) / 2 + 0.3 * em, 0.6 * em];
+    let found = free && roomIn(zone, w, h, taken);
+    if (below && fill !== null) {
+      const minus = (others: readonly Edges[]) => {
+        for (const length of [0.5 * em, 0.3 * em]) {
+          const at = roomIn(zone, 0.7 * length, 0.4 * length, others);
+          if (at) return { x: at[0], y: at[1], length, fill };
+        }
+        return undefined;
       };
-      const [best] = [...places, ...sides].sort((a, b) => hidden(a) - hidden(b));
-      const y = Math.min(Math.max((best as Point)[1], box.y + 0.6 * em), box.y + box.height - 0.6 * em);
-      if (name) add(name, (best as Point)[0], y, null, 700);
+      const both = found ? [...taken, around(...found, w, h)] : taken;
+      // The side of the reference is worth more than a name.
+      let sign = minus(both);
+      if (!sign && found && weight === 400) {
+        sign = minus(taken);
+        if (sign) found = undefined;
+      }
+      if (sign) {
+        signs.push(sign);
+        taken.push(around(sign.x, sign.y, 0.7 * sign.length, 0.4 * sign.length));
+      }
     }
+    if (found) {
+      add(zone.name, found, fill, weight);
+      taken.push(around(...found, w, h));
+    } else if (free && weight === 700) beside(zone, free);
   }
-  return nodes;
+  return [...minuses(pen, signs), ...nodes];
 }
 
 function drawMaps(input: ChartInput) {
@@ -629,133 +822,179 @@ function drawMaps(input: ChartInput) {
   const panels = panelsOf(input);
   const reading = readingOf(result);
   const values = shownIn(panels, zones);
-  const flat = result.additivity !== 'sum';
+  const flat = isRate(input);
   const reference = referenceOf(input);
   const pivot = reference ?? (values.some((value) => value < 0) ? 0 : null);
-  const items = itemsOf(input, panels, zones, reading);
   const edges = edgesOf(zones.flatMap(({ edges }) => corners(edges)));
-  const land = zones.reduce((sum, { area }) => sum + area, 0);
+  const land = landOf(zones);
   const highest = max(values.map(Math.abs));
   // Together, the circles of a map cover a fifth of it at most.
   const sums = panels.map((panel) =>
     max([shownIn([panel], zones).reduce((sum, v) => sum + Math.abs(v) / highest, 0), 1]),
   );
+  // Unless they are so many that the highest would be no more than a dot.
   const radiusAt = (scale: number) =>
-    Math.min(
-      Math.sqrt((0.2 * land) / (Math.PI * max(sums))) * scale,
-      0.11 * Math.min(edges.right - edges.left, edges.bottom - edges.top) * scale,
+    Math.max(
+      2 * DOT,
+      Math.min(
+        Math.sqrt((0.2 * land) / (Math.PI * max(sums))) * scale,
+        0.11 * Math.min(edges.right - edges.left, edges.bottom - edges.top) * scale,
+      ),
     );
+  const valueIn = (panel: Panel, { code }: Zone) => panel.marks.get(code)?.value ?? null;
   return (pen: Pen): Drawn | null => {
     const { em, theme } = pen;
     const { background, muted, line, accent } = theme.colors;
     const [none, some] = theme.neutrals as [string, string];
     const titles = panels.map(({ title }) => title);
     const whole = gridOf(pen, titles, edges, pen.width, pen.height);
-    if (!whole) return null;
+    if (!whole || isCrowded(zones, whole.scale)) return null;
     const colors = flat ? colorsOf(values, pivot, pen, reading) : null;
+    const circled = !colors && highest > 0;
     const room = radiusAt(whole.scale);
-    const keyIn =
-      (radius: number) =>
-      (width: number): Block | null => {
-        const notes = legend({ ...pen, width }, items);
-        if (!notes) return null;
-        const first = colors
-          ? colorKey(pen, colors, width)
-          : highest > 0
-            ? circleKey(pen, highest, radius, room, reading)
-            : null;
-        if ((colors && !first) || (first && first.width > width)) return null;
-        const natural = Math.min(
-          width,
-          max(items.map(({ mark, label }) => pen.measure(label) + (mark === 'none' ? 0 : 1.1 * em))),
-        );
-        return stack([
-          ...(first ? [first] : []),
-          { width: natural, height: notes.height, nodes: notes.nodes },
-        ]);
-      };
-    const layout = layoutOf(pen, titles, edges, keyIn(room));
-    if (!layout) return null;
-    const { grid } = layout;
-    const boxes = grid.cells.map((cell) => ({ ...cell, x: cell.x + layout.x, y: cell.y + layout.y }));
-
-    const valueIn = (panel: Panel, zone: Zone) => panel.marks.get(zone.code)?.value ?? null;
-    const placeAt = (by: number) => boxes.map((box) => placeIn(edges, inside(box, by)));
-    let radius = colors ? 0 : radiusAt(grid.scale);
-    const radiusOf = (value: number | null) =>
-      value === null || highest === 0 ? 0 : radius * Math.sqrt(Math.abs(value) / highest);
-    let maps = placeAt(INSET).map((place) => zones.map((zone) => onPage(zone, place)));
-    if (radius > 0) {
-      // Room for the circles that go over the edge of the map.
-      const beyond = (check: (distance: number, r: number) => number) =>
-        maps.flatMap((drawn, p) =>
-          drawn.map((zone) => {
-            const box = boxes[p] as Box;
-            const [x, y] = zone.center;
-            const distance = Math.min(x - box.x, y - box.y, box.x + box.width - x, box.y + box.height - y);
-            return check(distance - 0.1, radiusOf(valueIn(panels[p] as Panel, zone)));
-          }),
-        );
-      const over = max(beyond((distance, r) => r - distance));
-      if (over > 0) maps = placeAt(INSET + over).map((place) => zones.map((zone) => onPage(zone, place)));
-      radius *= Math.min(1, ...beyond((distance, r) => (r > 0 ? Math.max(0, distance) / r : 1)));
+    const keyOf = (radius: number, width: number): Block | null => {
+      const sizes = circled ? sizesOf(highest, radius, reading) : null;
+      const items = itemsOf(input, panels, values, reading, sizes?.dots ?? 0);
+      const notes = legend({ ...pen, width }, items);
+      if (!notes) return null;
+      const first = colors
+        ? colorKey(pen, colors, width)
+        : sizes && circleKey(pen, highest, sizes, room, reading);
+      if ((colors && !first) || (first && first.width > width)) return null;
+      const natural = Math.min(
+        width,
+        max(items.map(({ mark, label }) => pen.measure(label) + (mark === 'none' ? 0 : 1.1 * em))),
+      );
+      return stack([...(first ? [first] : []), { width: natural, height: notes.height, nodes: notes.nodes }]);
+    };
+    // With room for a legend where the highest value has the radius `guess`.
+    const place = (guess: number) => {
+      const layout = layoutOf(pen, titles, edges, (width) => keyOf(guess, width));
+      if (!layout) return null;
+      const { grid } = layout;
+      const boxes = grid.cells.map((cell) => ({ ...cell, x: cell.x + layout.x, y: cell.y + layout.y }));
+      let border = 0;
+      const mapsAt = (by: number) =>
+        boxes.map((box, p) => {
+          const place = placeIn(edges, inside(box, by));
+          border = separation(pen, zones, place.scale);
+          return zones.map((zone) => {
+            const plain = valueIn(panels[p] as Panel, zone) !== null && zone.code !== options.highlight;
+            return onPage(zone, place, box, border, plain ? DOT : READABLE);
+          });
+        });
+      let radius = circled ? radiusAt(grid.scale) : 0;
+      let maps = mapsAt(INSET);
+      if (circled) {
+        // Room for the circles that go over the edge of the map.
+        const beyond = (check: (distance: number, r: number) => number) => {
+          const sizes = sizesOf(highest, radius, reading);
+          return maps.flatMap((drawn, p) =>
+            drawn.map((zone) => {
+              const box = boxes[p] as Box;
+              const [x, y] = zone.center;
+              const distance = Math.min(x - box.x, y - box.y, box.x + box.width - x, box.y + box.height - y);
+              return check(distance - 0.1, sizes.of(valueIn(panels[p] as Panel, zone) ?? 0));
+            }),
+          );
+        };
+        const over = max(beyond((distance, r) => r - distance));
+        if (over > 0) maps = mapsAt(INSET + over);
+        radius *= Math.min(1, ...beyond((distance, r) => (r > DOT ? Math.max(0, distance) / r : 1)));
+        // Nothing but dots would say nothing.
+        if (radius <= DOT) return null;
+      }
+      const key = keyOf(radius, layout.key.width);
+      return { layout, boxes, border, radius, maps, key };
+    };
+    let placed = place(room);
+    // Smaller circles may need one more line in the legend.
+    for (let i = 0; placed && (placed.key?.height ?? Infinity) > placed.layout.key.height + 1e-6; i++) {
+      if (i === 3) return null;
+      placed = place(placed.radius);
     }
+    if (!placed) return null;
+    const { layout, boxes, border, radius, maps } = placed;
+    const key = placed.key as Block;
+    const sizes = circled ? sizesOf(highest, radius, reading) : null;
 
     const anchors = new Map<string, { x: number; y: number }>();
     const nodes = maps.flatMap((drawn, p): SvgNode[] => {
       const [panel, box] = [panels[p] as Panel, boxes[p] as Box];
       const isMasked = ({ code }: Zone) => panel.marks.get(code)?.masked === true;
-      const known = drawn.filter((zone) => valueIn(panel, zone) !== null);
-      const masked = drawn.filter(isMasked);
-      const missing = drawn.filter((zone) => valueIn(panel, zone) === null && !isMasked(zone));
+      const isKnown = (zone: Zone) => valueIn(panel, zone) !== null;
+      const isMissing = (zone: Zone) => !isKnown(zone) && !isMasked(zone);
       const fillOf = (zone: Zone) => (colors ? colors.of(valueIn(panel, zone) as number) : some);
-      const border = separation(pen, drawn);
       const accented = Math.min(theme.strokes.accent, 0.15 * em);
-      const discs = known
-        .map((zone) => ({ x: zone.center[0], y: zone.center[1], value: valueIn(panel, zone) as number }))
-        .map((disc) => ({ ...disc, r: radiusOf(disc.value) }))
+      const discs = drawn
+        .map((zone) => ({ x: zone.center[0], y: zone.center[1], value: valueIn(panel, zone) ?? 0 }))
+        .map((disc) => ({ ...disc, r: sizes?.of(disc.value) ?? 0 }))
         .filter(({ r }) => r > 0)
         .sort((a, b) => b.r - a.r);
-      const crossed = missing.map(({ center: [x, y], edges }) => {
-        const size = Math.min(em, 2 * (edges.right - edges.left), 2 * (edges.bottom - edges.top));
-        return { x, y, r: 0.2 * size };
-      });
+      const crossOf = ({ center: [x, y], edges, dot }: Zone) => {
+        const side = Math.min(edges.right - edges.left, edges.bottom - edges.top);
+        return { x, y, r: dot ? 0.6 * READABLE : 0.2 * Math.min(em, 2 * side) };
+      };
+      const layer = (own: readonly Zone[], stroke: string | null) => {
+        const crossed = own.filter(isMissing).map(crossOf);
+        return [
+          ...surfaces(stroke, border, own.filter(isKnown), fillOf),
+          // Pale: only their outline stands out.
+          ...surfaces(
+            line,
+            border,
+            own.filter((zone) => !isKnown(zone)),
+            () => none,
+          ),
+          ...hatched(own.filter(isMasked), muted),
+          ...(crossed.length > 0
+            ? [crosses(crossed.map(({ x, y, r }) => cross(x, y, 5 * r)).join(''), muted)]
+            : []),
+        ];
+      };
       const forward = drawn.find(({ code }) => code === options.highlight);
-      const labels = [
-        ...known.map((zone) => ({ zone, fill: fillOf(zone) })),
-        ...missing.map((zone) => ({ zone, fill: none })),
-        ...masked.map((zone) => ({ zone, fill: null })),
-      ];
-      if (panels.length === 1)
-        for (const { code, center } of drawn) anchors.set(code, { x: center[0], y: center[1] });
-      const title = grid.titles[p] as string;
+      const labels = drawn.map((zone): Label => {
+        if (!isKnown(zone)) return { zone, fill: isMasked(zone) ? null : none };
+        const below = flat && pivot !== null && (valueIn(panel, zone) as number) < pivot;
+        return { zone, fill: fillOf(zone), below };
+      });
+      const single = panels.length === 1;
+      if (single) for (const { code, center } of drawn) anchors.set(code, { x: center[0], y: center[1] });
+      const title = layout.grid.titles[p] as string;
       return [
         ...(title ? [pen.write(box.x, box.y - 0.5 * em, title)] : []),
-        ...surfaces(background, border, known, fillOf),
-        // Pale: only their outline stands out.
-        ...surfaces(line, border, [...missing, ...masked], () => none),
-        ...hatched(masked, muted),
-        ...(crossed.length > 0
-          ? [crosses(crossed.map(({ x, y, r }) => cross(x, y, 5 * r)).join(''), muted)]
-          : []),
+        ...layer(
+          drawn.filter(({ dot }) => !dot),
+          background,
+        ),
         // Between two lines of the background, to stand out from a dark colour.
         ...(forward
           ? [outlined(forward, background, 3 * accented), outlined(forward, accent, accented)]
           : []),
+        // Over their neighbours, and over the inner half of the outline.
+        ...layer(
+          drawn.filter(({ dot }) => dot),
+          null,
+        ),
         ...(discs.length > 0
           ? [
               element(
                 'g',
-                { 'stroke-width': 0.2 },
+                { 'stroke-width': LINE },
                 discs.map((disc) => circle(disc, theme.series[0] as string, background)),
               ),
             ]
           : []),
-        // Small maps side by side are compared, not read one by one.
-        ...(panels.length > 1 ? [] : namesIn(pen, labels, [...discs, ...crossed], options.highlight, box)),
+        ...namesIn(
+          pen,
+          labels,
+          drawn,
+          [...discs, ...drawn.filter(isMissing).map(crossOf)],
+          options.highlight,
+          single ? layout.free : null,
+        ),
       ];
     });
-    const key = keyIn(radius)(layout.key.width) as Block;
     return {
       nodes: [
         ...nodes,
@@ -766,10 +1005,13 @@ function drawMaps(input: ChartInput) {
     };
   };
 }
+const LINE = 0.2;
 const circle = ({ x, y, r, value }: Disc & { value: number }, color: string, background: string) =>
   element('circle', {
     ...{ cx: round(x), cy: round(y), r: round(r) },
     ...(value < 0 ? { fill: background, stroke: color } : { fill: color, stroke: background }),
+    // Thinner around a small one, which it would cover.
+    ...(r < 3 * LINE ? { 'stroke-width': round(r / 3) } : {}),
   });
 const mention = (pen: Pen, { x, y }: { x: number; y: number }) =>
   pen.write(x, y + ASCENT * pen.em + 0.2 * pen.line, MENTION, { fill: pen.theme.colors.muted });
@@ -788,9 +1030,9 @@ function describeMaps(input: ChartInput): string {
   );
   const masked = panels.flatMap((panel) => [...panel.marks.values()]).filter((mark) => mark.masked).length;
   const missing = marks.filter(({ mark }) => !mark?.masked && mark?.value == null).length;
-  const outside = outsideOf(first, zones);
+  const absent = absentOf(input, first);
   // The highest of all may be a protected value, or be outside of the map.
-  const among = masked + outside > 0 ? ' affiché' : '';
+  const among = masked + absent.length > 0 ? ' affiché' : '';
   const extreme = (word: string, sign: 1 | -1) => {
     const value = sign * shown.reduce((best, one) => Math.max(best, sign * one.value), -Infinity) + 0;
     const [one, ...others] = shown.filter((other) => other.value === value);
@@ -813,7 +1055,7 @@ function describeMaps(input: ChartInput): string {
     none != null && `Non renseigné : ${write(none)}.`,
     masked > 0 && `${count(masked, 'valeur protégée', 'valeurs protégées')}.`,
     missing > 0 && `${count(missing, 'zone non disponible', 'zones non disponibles')}.`,
-    outside > 0 && `${outsideText(outside)}.`,
+    ...absent.map((text) => `${text}.`),
     // One protected value would be the total minus the others.
     masked === 0 &&
       result.total !== null &&
@@ -840,15 +1082,25 @@ const drawLocator = (input: ChartInput) => {
     const { accent, background } = pen.theme.colors;
     const box = { ...(layout.grid.cells[0] as Box), x: layout.x, y: layout.y };
     const place = placeIn(edges, inside(box, INSET));
-    const drawn = zones.map((zone) => onPage(zone, place));
+    if (isCrowded(zones, place.scale)) return null;
+    const border = separation(pen, zones, place.scale);
+    const drawn = zones.map((zone) =>
+      onPage(zone, place, box, border, zone.code === entity.code ? READABLE : DOT),
+    );
     const forward = drawn.find(({ code }) => code === entity.code) as Zone;
     const fillOf = ({ code }: Zone) => (code === entity.code ? accent : (pen.theme.neutrals[1] as string));
-    // The name may go beyond the map, up to the edges of the frame.
-    const frame = { x: 0, y: 0, width: pen.width, height: layout.mention.y };
+    const dots = drawn.filter(({ dot }) => dot);
+    const small = [...dots.filter((zone) => zone !== forward), ...dots.filter((zone) => zone === forward)];
     return {
       nodes: [
-        ...surfaces(background, separation(pen, drawn), drawn, fillOf),
-        ...namesIn(pen, [{ zone: forward, fill: accent }], [], entity.code, frame),
+        ...surfaces(
+          background,
+          border,
+          drawn.filter(({ dot }) => !dot),
+          fillOf,
+        ),
+        ...surfaces(null, 0, small, fillOf),
+        ...namesIn(pen, [{ zone: forward, fill: accent }], drawn, [], entity.code, layout.free),
         mention(pen, layout.mention),
       ],
       ...{ plot: box, anchors: new Map([[entity.code, { x: forward.center[0], y: forward.center[1] }]]) },
@@ -861,7 +1113,8 @@ const MOST = 3000;
 const contourProblems = (input: ChartInput, maps: number): ChartProblem[] => {
   const zones = zonesOf(input);
   if (zones.length === 0) return ['needs-zones'];
-  return zones.length * maps > MOST ? ['too-many-points'] : [];
+  if (zones.length > MOST) return ['too-many-zones'];
+  return zones.length * maps > MOST ? ['too-many-maps'] : [];
 };
 export const MAPS: Family = {
   'schematic-map': {
@@ -871,7 +1124,7 @@ export const MAPS: Family = {
       if (problems.length > 0) return problems;
       return shownIn(panelsOf(input), zonesOf(input)).length === 0 ? ['needs-zones'] : [];
     },
-    score: ({ result }) => (result.additivity === 'sum' ? 0.8 : 1),
+    score: (input) => (isRate(input) ? 1 : 0.8),
     draw: drawMaps,
     describe: describeMaps,
   },

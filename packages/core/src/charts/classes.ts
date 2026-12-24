@@ -6,11 +6,11 @@ export type Classes = {
   classOf(value: number): number;
 };
 /**
- * At most `count` classes with about as many values in each, and none empty. Their limits have two significant
- * digits, or more when two would put different values in a single class.
+ * At most `count` classes with about as many different values in each, and none empty: a value that comes back often,
+ * like zero, does not take them all. Their limits have two significant digits, or more when two would put different values in a single class.
  */
 export function classesFor(values: readonly number[], count: number): Classes {
-  const sorted = values.toSorted((a, b) => a - b);
+  const sorted = [...new Set(values)].sort((a, b) => a - b);
   // Halves: the difference of two huge values would not be finite.
   const quantiles = Array.from(
     { length: count - 1 },

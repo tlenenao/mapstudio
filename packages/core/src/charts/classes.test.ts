@@ -38,6 +38,14 @@ test('fewer classes when limits meet, and never an empty one', () => {
       expect(sizes(values, count), `${values}`).not.toContain(0);
     }
 });
+test('a value that comes back often does not take all the classes', () => {
+  const others = Array.from({ length: 15 }, (_, i) => 3 * (i + 1));
+  const values = [...Array(85).fill(0), ...others];
+  expect(classesFor(values, 5).limits).toHaveLength(4);
+  // The zeros, and those just above, then as many different values in each.
+  expect(sizes([...new Set(values)])).toEqual(expect.arrayContaining([3, 3, 3]));
+  expect(classesFor([1, 1, 1, 2, 3, 4], 2).limits).toEqual(classesFor([1, 2, 3, 4], 2).limits);
+});
 test('close values take more digits rather than one class', () => {
   const { limits, classOf } = classesFor([1012, 1014, 1016, 1018], 2);
   expect(limits).toHaveLength(1);
