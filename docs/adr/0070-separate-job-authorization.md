@@ -1,0 +1,25 @@
+# ADR-70 · Autorisation propre à chaque travail long (amende ADR-60)
+
+- **Statut** : acceptée, issue du spike S8, simulé ; amende [ADR-60](0060-delegated-token-jobs.md).
+- **Contexte** : ADR-60 fait transmettre au service le jeton de rafraîchissement du navigateur. En simulation, ce partage échoue si le portail renouvelle ses jetons et refuse les anciens, ou si l'auteur se déconnecte. Une autorisation séparée aboutit dans tous les comportements simulés. **Aucun Portal réel n'a été contacté.**
+- **Décision** :
+  - Chaque travail long reçoit sa propre autorisation PKCE. Au clic de l'auteur, le service crée le `state` et le vérificateur, qu'il garde. Une fenêtre passe par le Portal et revient au service, qui échange le code et obtient ses propres jetons, sans secret d'application.
+  - **Le jeton de rafraîchissement du navigateur n'est jamais transmis.** Les jetons du travail ne passent jamais par le navigateur.
+  - L'autorisation est demandée pour 130 minutes environ : les 2 h au plus d'ADR-60 et une marge.
+  - Au lancement, le service vérifie que la personne qui autorise est celle qui a demandé le travail, et que la durée accordée au jeton suffit. Sinon, il refuse le travail, détruit le jeton et dit pourquoi.
+  - **« Jamais révoqué » reste en vigueur**, dans tous les cas de fin ou de refus, tant qu'un Portal réel n'a pas montré que révoquer le jeton du travail laisse vivre la session du navigateur. La copie locale est détruite comme avant.
+  - Quand l'auteur se déconnecte, l'écran propose d'annuler le travail en cours. Sans annulation, le travail continue, dans sa limite.
+  - Le reste d'ADR-60 est inchangé : accord explicite, un travail à la fois, chiffrement, aucun jeton dans un journal ni dans le service de rendu.
+- **Conséquences** :
+  - Une seconde URI de redirection est à enregistrer ([ADR-16](0016-dedicated-origin.md)).
+  - Le retour au service est lié au navigateur qui a lancé la demande, et le `state` ne sert qu'une fois. La fenêtre s'ouvre avec `noopener` ([ADR-15](0015-token-storage.md)) : l'écran apprend donc le résultat par le service.
+  - Faute de révocation, un jeton volé avant sa destruction reste utilisable jusqu'à son expiration. D'où la durée courte. Selon la documentation, un jeton d'accès vit 30 minutes : le dernier obtenu peut donc rester valable jusqu'à 30 minutes de plus.
+  - PostgreSQL garde les lignes supprimées jusqu'au nettoyage (`VACUUM`), et plus longtemps dans ses journaux de transactions et ses sauvegardes. Détruire la ligne ne suffit donc pas : c'est le chiffrement, avec une clé gardée hors de la base et de ses sauvegardes, qui protège ces copies.
+- **Cas d'échec connu** : si le service est tué pendant un rafraîchissement et que le portail refuse l'ancien jeton, le nouveau est perdu. **Le travail est perdu lui aussi** ; il est déclaré en échec et signalé à l'auteur, qui le relance. En simulation, il s'arrête à 26 étapes ; sans renouvellement du jeton, il reprend et se termine.
+- **À vérifier sur le Portal réel** :
+  - Révoquer le jeton du travail laisse-t-il vivre la session du navigateur ? En simulation, oui, sauf si le portail révoque toutes les autorisations de l'application : la session tombe alors. Ce résultat découle des hypothèses du simulateur, et la documentation ne tranche pas.
+  - À l'inverse, le travail survit-il à la déconnexion de l'auteur ? Oui en simulation, là aussi par hypothèse.
+  - Le Portal accepte-t-il plusieurs autorisations simultanées pour une même personne et une même application, et redemande-t-il le mot de passe ?
+  - Accorde-t-il 130 minutes, sans que cette durée reparte à chaque rafraîchissement ? Un plafond de l'organisation peut interdire les travaux longs : en simulation, avec un plafond de 60 minutes, le travail est refusé dès le lancement.
+- **Non essayé** : la fenêtre ouverte depuis l'écran, avec les règles de blocage du navigateur ; PostgreSQL.
+- **Écartées** : jeton de rafraîchissement du navigateur, pour les raisons ci-dessus ; jeton d'accès seul, qui échoue après 31 étapes d'une minute en simulation ; échange du jeton par le service, qui perd la session du navigateur si l'ancien jeton est invalidé et échoue si l'auteur se déconnecte.
