@@ -1,4 +1,4 @@
-import { crc32, deflateRawSync } from 'node:zlib';
+import { constants, crc32, deflateRawSync } from 'node:zlib';
 
 export type Entry = {
   name: string;
@@ -46,6 +46,12 @@ export function zip(entries: readonly Entry[], claimedCount = entries.length): B
   end.writeUInt32LE(listed.length, 12);
   end.writeUInt32LE(position, 16);
   return Buffer.concat([...files, listed, end]);
+}
+
+/** The compressed bytes of so many megabytes of spaces: more than 1000 to 1, the most that Deflate allows. */
+export function bomb(megabytes: number): Buffer {
+  const segment = deflateRawSync(Buffer.alloc(1_000_000, ' '), { finishFlush: constants.Z_FULL_FLUSH });
+  return Buffer.concat([...Array.from({ length: megabytes }, () => segment), Buffer.from([3, 0])]);
 }
 
 const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';

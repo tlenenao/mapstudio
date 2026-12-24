@@ -1,14 +1,10 @@
-import { constants, deflateRawSync } from 'node:zlib';
+import { deflateRawSync } from 'node:zlib';
 import { expect, test } from 'vitest';
-import { type Entry, workbook, zip } from '../../tests/files/zip.ts';
+import { bomb, type Entry, workbook, zip } from '../../tests/files/zip.ts';
 import { openZip, pickElements, pickRows } from './zip.ts';
 
 const failure = (code: string) => expect.objectContaining({ name: 'ImportError', code });
 const one = (entry: Partial<Entry>) => zip([{ name: 'a.xml', data: '<a>é</a>', ...entry }]);
-// 1 MB of spaces in 1 KB, which can be repeated: more than 1000 to 1, the most that Deflate allows.
-const segment = deflateRawSync(Buffer.alloc(1_000_000, ' '), { finishFlush: constants.Z_FULL_FLUSH });
-const bomb = (megabytes: number) =>
-  Buffer.concat([...Array.from({ length: megabytes }, () => segment), Buffer.from([3, 0])]);
 
 test('reads compressed and stored entries, whatever the case of their name', async () => {
   const text = 'é'.repeat(100_000);

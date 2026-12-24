@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { Sheet } from '../src/import/cells.ts';
-import { type Parts, workbook, zip } from './files/zip.ts';
+import { bomb, type Parts, workbook, zip } from './files/zip.ts';
 import { expect, test } from './fixtures.ts';
 import type { Kit } from './pages/import.ts';
 
@@ -162,37 +162,79 @@ test('a huge text repeated in every cell is refused, deep elements too', async (
 
 test.describe('with the real clock', () => {
   test.use({ fixedClock: false });
-  test('500 × 20 cells never hold the page for more than 50 ms', async ({ page }) => {
-    const text = (i: number) => `<c t="s"><v>${i}</v></c>`;
-    const cells = Array.from({ length: 500 }, (_, row) =>
-      '<row>'.concat(
-        ...Array.from({ length: 20 }, (_, i) => (i % 2 ? text(row * 20 + i) : `<c><v>${row}.5</v></c>`)),
-        '</row>',
-      ),
-    );
-    const strings = Array.from({ length: 10_000 }, (_, i) => `<si><t>Réparation ${i}</t></si>`).join('');
-    await give(page, zip(workbook({ sheets: { a: cells.join('') }, strings })));
-    // A task made long by the reading is long each time, one made long by a busy machine is not: the best of five.
-    const longest = await page.evaluate(async () => {
+  /** The longest task of the page during each of five readings, and how each one ended. 0: none above 50 ms. */
+  const measure = (page: Page) =>
+    page.evaluate(async () => {
       const file = document.querySelector('input')?.files?.[0] as File;
-      const best: number[] = [];
-      for (let i = 0; i < 5; i++) {
-        const tasks: number[] = [];
+      const wait = () => new Promise((resolve) => setTimeout(resolve, 100));
+      const longestDuring = async (work: () => unknown) => {
+        const tasks = [0];
         const observer = new PerformanceObserver((list) => {
           for (const { duration } of list.getEntries()) tasks.push(duration);
         });
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await wait();
         observer.observe({ type: 'longtask' });
-        const { sheets } = await kit.readFile(file, new AbortController().signal);
-        if (sheets[0]?.rows.length !== 500 || sheets[0].rows[499]?.[19] !== 'Réparation 9999')
-          throw new Error('wrong');
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await work();
+        await wait();
         observer.disconnect();
-        best.push(Math.max(0, ...tasks));
-      }
-      return best;
+        return Math.max(...tasks);
+      };
+      const control = await longestDuring(() => {
+        const start = performance.now();
+        while (performance.now() - start < 80);
+      });
+      const longest: number[] = [];
+      const lasted: number[] = [];
+      const ends: unknown[] = [];
+      for (let i = 0; i < 5; i++)
+        longest.push(
+          await longestDuring(async () => {
+            const start = performance.now();
+            ends.push(
+              await kit.readFile(file, new AbortController().signal).then(
+                ({ sheets }) => [sheets[0]?.rows.length, sheets[0]?.rows.at(-1)?.at(-1)],
+                (error) => error.code,
+              ),
+            );
+            lasted.push(performance.now() - start);
+          }),
+        );
+      return { control, longest, lasted, ends };
     });
-    console.log(`longest tasks above 50 ms: ${longest.join(', ')}`);
+
+  // A task made long by the reading is long each time, one made long by a busy machine is not: the best of five.
+  test('500 × 20 cells never hold the page for more than 50 ms', async ({ page }) => {
+    const text = (i: number) => `<c t="s"><v>${i}</v></c>`;
+    const cells = Array.from(
+      { length: 500 },
+      (_, row) =>
+        `<row>${Array.from({ length: 20 }, (_, i) => (i % 2 ? text(row * 20 + i) : `<c><v>${row}.5</v></c>`)).join('')}</row>`,
+    );
+    const strings = Array.from({ length: 10_000 }, (_, i) => `<si><t>Réparation ${i}</t></si>`).join('');
+    await give(page, zip(workbook({ sheets: { a: cells.join('') }, strings })));
+    const { control, longest, ends } = await measure(page);
+    expect(control).toBeGreaterThan(50);
+    expect(ends).toEqual(Array(5).fill([500, 'Réparation 9999']));
+    expect(Math.min(...longest)).toBe(0);
+  });
+  test('nor do the heaviest rows accepted', async ({ page }) => {
+    // Many empty elements: what costs the parser the most for its length.
+    const row = `<row><c t="inlineStr"><is><t>a</t>${'<r/>'.repeat(48_000)}</is></c></row>`;
+    await give(page, zip(workbook({ sheets: { a: row.repeat(40) } })));
+    const { longest, ends } = await measure(page);
+    console.log(`longest tasks with heavy rows, 0 under 50 ms: ${longest.join(', ')}`);
+    expect(ends).toEqual(Array(5).fill([40, 'a']));
+    expect(Math.min(...longest)).toBe(0);
+  });
+  test('a bomb of 1 GB is refused within 2 s', async ({ page }) => {
+    const entries = workbook({ sheets: { a: '' } }).map((entry) =>
+      entry.name.includes('sheet1') ? { ...entry, packed: bomb(1000), size: 1_000_000_000 } : entry,
+    );
+    await give(page, zip(entries));
+    const { longest, lasted, ends } = await measure(page);
+    console.log(`a bomb, in ms: ${lasted.map(Math.round).join(', ')}`);
+    expect(ends).toEqual(Array(5).fill('damaged'));
+    expect(Math.min(...lasted)).toBeLessThan(2000);
     expect(Math.min(...longest)).toBe(0);
   });
 });
