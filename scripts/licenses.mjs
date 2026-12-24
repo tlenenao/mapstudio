@@ -7,6 +7,7 @@ const allowed = new Set([
   'Apache-2.0',
   'BSD-3-Clause',
   'BlueOak-1.0.0',
+  'CC0-1.0',
   'ISC',
   'MIT',
   'OFL-1.1',
@@ -24,6 +25,8 @@ const isAllowed = (license) =>
 const embedded = [
   // windowsZones, in packages/data/src/planner/windows-zones.json, with its notice beside it.
   { name: 'cldr-core', version: '49.1.0', license: 'Unicode-3.0' },
+  // sRGB profile of the accessible PDF, with its notice beside it: packages/render/assets. Its project has no versions.
+  { name: 'compact-icc-profiles', version: 'bdd8466', license: 'CC0-1.0' },
   // French patterns inside the npm package `hyphen`, without their notice: packages/core/src/text/hyph-fr.LICENSE.txt.
   { name: 'hyph-fr', version: '2.13', license: 'MIT' },
   // Default CMYK profile of the printer exports, with its notice beside it: packages/render/assets.
