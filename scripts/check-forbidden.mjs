@@ -10,6 +10,13 @@ export function findForbidden(text, terms) {
   return text.split('\n').flatMap((line, i) => (re.test(fold(line)) ? [i + 1] : []));
 }
 
+function scan(buffer, terms) {
+  const text = buffer.toString();
+  const lines = findForbidden(text, terms);
+  if (!text.includes('\uFFFD')) return lines;
+  return [...new Set([...lines, ...findForbidden(buffer.toString('latin1'), terms)])];
+}
+
 function loadTerms() {
   const { FORBIDDEN_TERMS, FORBIDDEN_TERMS_FILE } = process.env;
   const raw = FORBIDDEN_TERMS ?? (existsSync(FORBIDDEN_TERMS_FILE ?? '') ? readFileSync(FORBIDDEN_TERMS_FILE, 'utf8') : '');
@@ -43,7 +50,7 @@ function main() {
     failed ||= badName;
     if (mode === '160000') continue; // submodule: no content in this repository
     try {
-      for (const n of findForbidden(git('cat-file', 'blob', sha).toString(), terms)) {
+      for (const n of scan(git('cat-file', 'blob', sha), terms)) {
         console.error(`Forbidden term: ${badName ? `file #${i + 1}` : file}:${n}`);
         failed = true;
       }

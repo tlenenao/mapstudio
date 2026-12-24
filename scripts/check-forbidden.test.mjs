@@ -108,3 +108,9 @@ test('still checks on a Node version without import.meta.main', () => {
   const env = { ...process.env, FORBIDDEN_TERMS: 'secretville' };
   assert.equal(spawnSync('node', [old], { cwd, env }).status, 1);
 });
+test('finds accented terms in Latin-1 content', () => {
+  const cwd = repo({ 'a.txt': Buffer.from('ok\nVille-Étoile\n', 'latin1') });
+  const r = run(cwd, { FORBIDDEN_TERMS: 'ville-étoile' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /a\.txt:2/);
+});
