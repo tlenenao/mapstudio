@@ -10,6 +10,8 @@ COPY packages/render/package.json packages/render/
 RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod --filter @mapstudio/render
 
 FROM mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+# Wildcards: Ubuntu removes a revision from its archive when a security fix replaces it, so an exact
+# version would break the build. The upstream version stays pinned.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ghostscript=10.02.1~dfsg1-0ubuntu7.* libatomic1=14.* \
   && rm -rf /var/lib/apt/lists/*
