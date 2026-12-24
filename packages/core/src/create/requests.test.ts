@@ -161,9 +161,17 @@ test('a table by period has twelve of them at most', () => {
     askFor('related', { ...FULL, dimensions: [dimensionOf('kind')] }, { period, entity: null });
   expect(related({ kind: 'last-months', count: 12 })).not.toBeNull();
   expect(related({ kind: 'last-months', count: 13 })).toBeNull();
-  // Twelve months long, over thirteen of them.
-  expect(related({ kind: 'between', from: '2024-01-15', to: '2025-01-14' })).toBeNull();
+  expect(related({ kind: 'between', from: '2024-01-01', to: '2024-12-31' })).not.toBeNull();
+  expect(related({ kind: 'between', from: '2024-01-01', to: '2025-01-31' })).toBeNull();
   expect(
     askFor('over-time', FULL, { period: { kind: 'last-months', count: 13 }, entity: null }),
   ).not.toBeNull();
+});
+
+test('a curve by month is not cut either', () => {
+  const over = (from: string, to: string) =>
+    askFor('over-time', FULL, { period: { kind: 'between', from, to }, entity: null });
+  expect(over('2024-01-01', '2024-06-30')).not.toBeNull();
+  expect(over('2024-01-15', '2024-06-30')).toBeNull();
+  expect(over('2024-01-01', '2024-06-10')).toBeNull();
 });

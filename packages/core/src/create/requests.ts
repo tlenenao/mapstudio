@@ -1,6 +1,5 @@
 import type { Question } from '../charts/index.ts';
 import {
-  bucketsOf,
   type ChartKind,
   type DataRequest,
   type Definition,
@@ -159,11 +158,9 @@ const MAX_SERIES = 12;
 const CURVE = { months: 12, years: 5 };
 /** The period of a curve when that of the page holds a single point. Null: no period can say it. */
 function periodOf(unit: TimeUnit, period: Period): { period?: Period } | null {
-  // A quarter or a year that is cut would look like a fall.
-  if (unit !== 'month') {
-    if (period.kind === 'last-months') return null;
-    if (period.kind === 'between' && !isAligned(unit, period)) return null;
-  }
+  // Its first or its last point, if cut, would look like a fall.
+  if (period.kind === 'last-months' && unit !== 'month') return null;
+  if (period.kind === 'between' && !isAligned(unit, period)) return null;
   if (monthsOf(period) >= 2 * MONTHS[unit]) return {};
   if (period.kind === 'year') {
     const from = Math.max(1900, period.year - CURVE.years + 1);
@@ -179,9 +176,6 @@ function isAligned(unit: TimeUnit, { from, to }: { from: string; to: string }): 
     ({ day, month }) => day === 1 && (month - 1) % MONTHS[unit] === 0,
   );
 }
-const countOf = (unit: TimeUnit, period: Period) =>
-  period.kind === 'between' ? bucketsOf(period, unit).length : monthsOf(period) / MONTHS[unit];
-
 /** The entity of the page is shown among the others of its level. */
 export const isAmongPeers = (
   { groupBy }: DataRequest,
@@ -208,7 +202,8 @@ export function askFor(
   const time = [groupBy, splitBy].find((by) => by?.kind === 'time');
   const own = time?.kind === 'time' ? periodOf(time.unit, period) : {};
   if (!own) return null;
-  if (splitBy?.kind === 'time' && countOf(splitBy.unit, own.period ?? period) > MAX_SERIES) return null;
+  if (splitBy?.kind === 'time' && monthsOf(own.period ?? period) > MAX_SERIES * MONTHS[splitBy.unit])
+    return null;
   return { ...request, ...own, ...(isPeers ? { entity: null } : {}) };
 }
 
