@@ -42,7 +42,7 @@ export type CheckInput = {
   images: ReadonlyMap<string, { width: number; height: number }>;
 };
 
-const LEVELS: readonly Finding['level'][] = ['blocking', 'warning', 'info'];
+export const LEVELS: readonly Finding['level'][] = ['blocking', 'warning', 'info'];
 
 /** What stops the export first, then in reading order; what concerns the whole page comes last in its level. */
 export function checkPage(input: CheckInput): Finding[] {

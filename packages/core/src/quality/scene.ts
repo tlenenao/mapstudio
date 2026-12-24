@@ -51,8 +51,14 @@ export type Item = {
   isFree: boolean;
   drawn: Drawn;
   toPage: Matrix;
+  // Back from the page.
+  toBlock: Matrix;
+  // Its corners on the page, and the box around them.
+  frame: Point[];
+  frameBox: Rect;
   // On the page: around each line and each label, then convex outlines of what is seen.
   words: Point[][];
+  wordBoxes: Rect[];
   outlines: Point[][];
   // Around them.
   box: Rect;
@@ -202,16 +208,21 @@ export function sceneOf(input: CheckInput): Scene {
     const { x, y, width, height } = shown.rect;
     const isJudged = !needsData(block) || results.has(block.id);
     const drawn = drawnBy(shown, block, isJudged);
-    const toPage = transformed(
-      rotation(shown.rotation, [x + width / 2, y + height / 2]),
-      `translate(${x} ${y})`,
-    );
+    const middle: Point = [x + width / 2, y + height / 2];
+    const toPage = transformed(rotation(shown.rotation, middle), `translate(${x} ${y})`);
+    const toBlock = transformed([1, 0, 0, 1, -x, -y], `rotate(${-shown.rotation} ${middle})`);
     const onPage = (corners: readonly Point[]) => corners.map((point) => apply(toPage, point));
     const words = drawn.marks.flatMap((mark) => (mark.kind === 'words' ? [onPage(mark.corners)] : []));
     // The frame of a text is often much larger than its lines.
     const outlines = shown.content.kind === 'text' ? words : [onPage(cornersOf(frameOf(shown)))];
     const isFree = block.placement.mode === 'free';
-    return [{ block, shown, isFree, drawn, toPage, words, outlines, box: boxOf(outlines.flat()) }];
+    const frame = onPage(cornersOf({ x: 0, y: 0, width, height }));
+    return [
+      {
+        ...{ block, shown, isFree, drawn, toPage, toBlock, frame, frameBox: boxOf(frame) },
+        ...{ words, wordBoxes: words.map(boxOf), outlines, box: boxOf(outlines.flat()) },
+      },
+    ];
   });
   return {
     input,
@@ -232,11 +243,11 @@ const isUnknown = (block: Block) =>
 /** What is painted at this point of the page before the mark of rank `before` of the block of rank `rank`. */
 export function behind({ items, theme }: Scene, rank: number, before: number, point: Point): Behind {
   for (let i = rank; i >= 0; i--) {
-    const { block, shown, drawn } = items[i] as Item;
-    const { x, y, width, height } = shown.rect;
-    const [px, py] = apply(rotation(-shown.rotation, [x + width / 2, y + height / 2]), point);
-    const local: Point = [px - x, py - y];
+    const { block, shown, drawn, toBlock, frameBox } = items[i] as Item;
     // Nothing is painted out of its frame.
+    if (i < rank && !within(frameBox, point)) continue;
+    const local = apply(toBlock, point);
+    const { width, height } = shown.rect;
     if (i < rank && !within({ x: 0, y: 0, width, height }, local)) continue;
     if (i < rank && isUnknown(block)) return { unknown: block.type, block: block.id };
     for (let m = i === rank ? before - 1 : drawn.marks.length - 1; m >= 0; m--) {

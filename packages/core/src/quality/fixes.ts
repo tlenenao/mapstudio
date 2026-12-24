@@ -3,6 +3,7 @@ import { blocksOfSlot, COLUMNS, layoutPage } from '../layout/index.ts';
 import {
   type Block,
   type ComputedBlock,
+  convert,
   type Definition,
   densitySchema,
   type Page,
@@ -11,9 +12,10 @@ import {
   type SlotId,
   slotIdSchema,
 } from '../schema/index.ts';
-import { type CheckInput, checkPage, type Finding, type RuleId } from './check.ts';
+import { type CheckInput, checkPage, type Finding, LEVELS, type RuleId } from './check.ts';
 import { closestIn, recolor } from './colors.ts';
-import { boxOf } from './geometry.ts';
+import { boxOf, distanceOf, type Point } from './geometry.ts';
+import { covers, marginOf, OUTSIDE } from './rules.ts';
 import { type Item, type Scene, sceneOf } from './scene.ts';
 
 type Fix = (draft: Definition) => void;
@@ -58,9 +60,10 @@ function expected(input: CheckInput, fix: Fix): CheckInput | null {
   const page = pageOf(definition);
   const { density: asked } = definition.template;
   const density = asked === 'auto' ? layout.density : asked;
+  const before = new Map(document.pages[0]?.blocks.map((block) => [block.id, block]));
+  // Heights only tell what overflows.
   const next = layoutPage(page, template, definition.parameters.format, density, () => 0);
   if (next.unplaced.some((id) => !layout.unplaced.includes(id))) return null;
-  const before = new Map(document.pages[0]?.blocks.map((block) => [block.id, block]));
   const blocks: ComputedBlock[] = [];
   for (const block of ordered(page)) {
     const [shown, rect] = [before.get(block.id), next.rects[block.id]];
@@ -132,7 +135,12 @@ const ofBlock: Partial<Record<RuleId, Ways>> = {
     },
   ],
   'small-text': (item, scene, { detail }) => {
-    const { width, height } = item.shown.rect;
+    const { rect, content } = item.shown;
+    const { width, height } = rect;
+    // However large its frame, a drawing never writes larger than the body of the page.
+    const own = content.kind === 'drawing' ? content.drawing.attributes['font-size'] : undefined;
+    const most = (Number(detail.size) * scene.input.layout.grid.body) / convert(own ?? 0, 'mm', 'pt');
+    if (most < Number(detail.least)) return [];
     const scale = Number(detail.least) / (Number(detail.size) * STEP);
     return [resize(item, scene, width * scale, height * scale, 'ceil')];
   },
@@ -141,7 +149,8 @@ const ofBlock: Partial<Record<RuleId, Ways>> = {
     return text ? [resize(item, scene, item.shown.rect.width, text.y + text.height, 'ceil')] : [];
   },
   overlap: ({ block, isFree, shown: { rect } }, { input }) => {
-    if (!isFree) return [];
+    // A panel of colour is its place and its size.
+    if (!isFree || block.type === 'shape') return [];
     const { grid, slots } = input.layout;
     const [x, y] = [rect.x + rect.width / 2, rect.y + rect.height / 2];
     const col = (x - grid.margin) / (grid.cellWidth + grid.gutter);
@@ -190,6 +199,23 @@ const ofBlock: Partial<Record<RuleId, Ways>> = {
   'two-heroes': ({ block }) => [toSlot(block.id, 'main')],
 };
 
+// Whether a block that the fix moves or resizes leaves the page, or covers one that it did not cover.
+function damages(before: Scene, after: Scene): boolean {
+  const old = new Map(before.items.map((item) => [item.block.id, item]));
+  const isMoved = ({ block, frame }: Item) =>
+    old.get(block.id)?.frame.some((corner, i) => distanceOf([corner], [frame[i] as Point]) > 0.01);
+  const meet = (a?: Item, b?: Item) => a && b && covers([a.frame], [b.frame]);
+  return after.items
+    .filter(isMoved)
+    .some(
+      (item) =>
+        marginOf(item.frameBox, after.format) < -OUTSIDE ||
+        after.items.some(
+          (other) =>
+            other !== item && meet(item, other) && !meet(old.get(item.block.id), old.get(other.block.id)),
+        ),
+    );
+}
 const same = (a: Finding, b: Finding) => a.rule === b.rule && a.block === b.block;
 
 /**
@@ -216,7 +242,11 @@ export function fixOf(finding: Finding, input: CheckInput): ((draft: Definition)
   const before = checkPage(input).filter((other) => !same(other, finding));
   const works = (way: Fix) => {
     const after = expected(input, way);
-    return after !== null && checkPage(after).every((one) => before.some((other) => same(one, other)));
+    if (after === null || damages(scene, sceneOf(after))) return false;
+    // Neither another finding, nor the same one at a worse level.
+    return checkPage(after).every((one) =>
+      before.some((other) => same(one, other) && LEVELS.indexOf(one.level) >= LEVELS.indexOf(other.level)),
+    );
   };
   return ways.find(works) ?? null;
 }

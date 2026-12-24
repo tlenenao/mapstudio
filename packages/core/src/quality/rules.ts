@@ -9,7 +9,7 @@ import {
 } from '../schema/index.ts';
 import type { Finding, RuleId } from './check.ts';
 import { chosenIn, huesIn, paletteOf } from './colors.ts';
-import { apply, boxOf, cornersOf, distanceOf, gapOf, isNear, type Point } from './geometry.ts';
+import { apply, boxOf, cornersOf, distanceOf, gapOf, isNear, type Point, within } from './geometry.ts';
 import { type Behind, behind, type Item, type Scene, type Words } from './scene.ts';
 
 export type Rule = (scene: Scene) => Finding[];
@@ -20,6 +20,7 @@ const warn = (
   detail: Detail = {},
   others: string[] = [],
 ): Finding => ({ rule, level: 'warning', block: block.id, others, detail });
+const inform = (...of: Parameters<typeof warn>): Finding => ({ ...warn(...of), level: 'info' });
 const tenth = (value: number) => Math.round(value * 10) / 10 + 0;
 const wordsOf = ({ drawn }: Item) => drawn.marks.filter((mark) => mark.kind === 'words');
 
@@ -27,13 +28,14 @@ const wordsOf = ({ drawn }: Item) => drawn.marks.filter((mark) => mark.kind === 
 const TEXT = 4.5;
 const LARGE = 3;
 const neededBy = ({ size, bold }: Words) => (size >= (bold ? 14 : 18) - 0.01 ? LARGE : TEXT);
-// Its two ends and its middle.
+// Along the line, one per two letters or so: what is behind may change under any of them.
 const samplesOf = (corners: readonly Point[]): Point[] => {
   const [[x1, y1], [x2, y2], [x3, y3], [x4, y4]] = corners as [Point, Point, Point, Point];
-  return [0.05, 0.5, 0.95].map((at) => [
-    ((x1 + x4) * (1 - at) + (x2 + x3) * at) / 2,
-    ((y1 + y4) * (1 - at) + (y2 + y3) * at) / 2,
-  ]);
+  const count = Math.max(3, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / (2 * Math.hypot(x4 - x1, y4 - y1))));
+  return Array.from({ length: count }, (_, i) => {
+    const at = 0.05 + (0.9 * i) / (count - 1);
+    return [((x1 + x4) * (1 - at) + (x2 + x3) * at) / 2, ((y1 + y4) * (1 - at) + (y2 + y3) * at) / 2];
+  });
 };
 // The colour of a line that a person placed, and where it runs. A line of the theme is a decoration.
 function strokeOf({ block, shown }: Item, theme: PageTheme): { color: string; points: Point[] } | null {
@@ -91,8 +93,11 @@ const SMALLEST = { print: 7, screen: 9 };
 // On a narrow banner, it is less than 12 pixels.
 const OWN_SHARE = 0.8;
 const smallText: Rule = ({ items, format, input }) => {
-  const least = Math.min(SMALLEST[format.medium], OWN_SHARE * input.layout.grid.body);
+  const own = Math.min(SMALLEST[format.medium], OWN_SHARE * input.layout.grid.body);
   return items.flatMap((item) => {
+    const { block } = item;
+    const isOwn = block.type === 'text' && (block.role === 'sources' || block.role === 'note');
+    const least = isOwn ? own : SMALLEST[format.medium];
     const size = Math.min(...wordsOf(item).map((words) => words.size));
     // The sizes of a drawing are rounded.
     return size < least - 0.02
@@ -136,11 +141,28 @@ const textOutside: Rule = ({ items }) =>
 
 // Millimetres. Snapped blocks share an edge without covering each other.
 const TOUCHING = 0.01;
-const covers = (a: readonly Point[][], b: readonly Point[][]) =>
+export const covers = (a: readonly Point[][], b: readonly Point[][]) =>
   a.some((one) => b.some((other) => gapOf(one, other) < -TOUCHING));
 // The middle of a frame is empty, and an arrow leaves most of its box.
 const isHollow = ({ type, ...block }: Block) =>
   type === 'shape' && 'shape' in block && (block.shape === 'frame' || block.shape === 'arrow');
+// Whether `item` hides more than half of the frame of `other`, point by point: both may be turned.
+const SIDE = 10;
+function hides(item: Item, other: Item): boolean {
+  if (!isNear(item.frameBox, other.frameBox, 0)) return false;
+  const { width, height } = other.shown.rect;
+  const frame = { ...item.shown.rect, x: 0, y: 0 };
+  let hidden = 0;
+  for (let i = 0; i < SIDE * SIDE; i++) {
+    const point: Point = [
+      (((i % SIDE) + 0.5) * width) / SIDE,
+      ((Math.floor(i / SIDE) + 0.5) * height) / SIDE,
+    ];
+    if (within(frame, apply(item.toBlock, apply(other.toPage, point)))) hidden++;
+  }
+  return hidden > (SIDE * SIDE) / 2;
+}
+const isPhoto = ({ block }: Item) => block.type === 'image' && block.asset !== null;
 const overlap: Rule = ({ items }) =>
   items.flatMap((item, rank): Finding[] => {
     const under = items.slice(0, rank);
@@ -151,13 +173,15 @@ const overlap: Rule = ({ items }) =>
       return others.length === 0 ? [] : [{ ...warn('overlap', item, {}, idsOf(others)), level: 'blocking' }];
     }
     if (isHollow(item.block)) return [];
-    const others = under.filter(({ words }) =>
+    const others = under.filter(({ words, wordBoxes }) =>
       covers(
         item.outlines,
-        words.filter((corners) => isNear(item.box, boxOf(corners), 0)),
+        words.filter((_, i) => isNear(item.box, wordBoxes[i] as Rect, 0)),
       ),
     );
-    return others.length === 0 ? [] : [warn('overlap', item, {}, idsOf(others))];
+    if (others.length > 0) return [warn('overlap', item, {}, idsOf(others))];
+    const photos = isPhoto(item) ? under.filter((other) => isPhoto(other) && hides(item, other)) : [];
+    return photos.length === 0 ? [] : [inform('overlap', item, {}, idsOf(photos))];
   });
 const idsOf = (items: readonly Item[]) => items.map(({ block }) => block.id);
 
@@ -210,10 +234,6 @@ const offPalette: Rule = ({ items, theme }) => {
 };
 
 const pointsOf = ({ points, series = [] }: DataResult) => [...points, ...series.flatMap((one) => one.points)];
-const inform = (rule: RuleId, item: Item, detail: Detail = {}): Finding => ({
-  ...warn(rule, item, detail),
-  level: 'info',
-});
 const masked: Rule = ({ items, input }) =>
   items.flatMap((item) => {
     const result = input.results.get(item.block.id);
@@ -228,14 +248,19 @@ const provisional: Rule = ({ items, input }) =>
     input.results.get(item.block.id)?.provisional ? [inform('provisional', item)] : [],
   );
 
-// A rule under a title is meant to be close to it.
+// A caption is meant to be close to its picture.
+const isCaptioned = (...blocks: Block[]) =>
+  blocks.some(({ type }) => type === 'text') &&
+  blocks.some(({ type }) => type === 'image' || type === 'chart' || type === 'map');
+// So is a rule under a title.
 const tooClose: Rule = ({ items, input }) => {
   const free = items.filter(({ isFree, block }) => isFree && block.type !== 'shape');
   const least = input.layout.grid.gutter;
   return free.flatMap((item, rank) => {
     let nearest = least - TOUCHING;
     const others = free.slice(0, rank).filter((other) => {
-      if (!isNear(item.box, other.box, least) || covers(item.outlines, other.outlines)) return false;
+      if (isCaptioned(item.block, other.block) || !isNear(item.box, other.box, least)) return false;
+      if (covers(item.outlines, other.outlines)) return false;
       const gap = Math.min(
         ...item.outlines.flatMap((one) => other.outlines.map((two) => distanceOf(one, two))),
       );
@@ -250,14 +275,20 @@ const tooClose: Rule = ({ items, input }) => {
 
 // Millimetres, that a printer may cut.
 const SAFE = 5;
-const safeZone: Rule = ({ items, format }) =>
+/** The least distance to an edge of the page. Negative: beyond it. */
+export const marginOf = ({ x, y, width, height }: Rect, format: Scene['format']): number =>
+  Math.min(x, y, format.width - x - width, format.height - y - height);
+const safeZone: Rule = ({ items, format, input }) =>
   items.flatMap((item): Finding[] => {
-    if (item.words.length === 0) return [];
-    const { x, y, width, height } = boxOf(item.words.flat());
-    const margin = Math.min(x, y, format.width - x - width, format.height - y - height);
-    const detail = { margin: tenth(margin), least: SAFE };
-    if (margin < -OUTSIDE) return [{ ...warn('safe-zone', item, detail), level: 'blocking' }];
-    return format.medium === 'print' && margin < SAFE - TOUCHING ? [warn('safe-zone', item, detail)] : [];
+    // A picture is cut on purpose up to the end of the bleed, not further.
+    const isPicture = isPhoto(item) || item.block.type === 'map';
+    if (!isPicture && item.words.length === 0) return [];
+    const margin = marginOf(isPicture ? item.frameBox : boxOf(item.words.flat()), format);
+    const least = isPicture ? 0 - input.document.bleed : SAFE;
+    const isLost = !isPicture && margin < -OUTSIDE;
+    if (!isLost && (format.medium !== 'print' || margin >= least - TOUCHING)) return [];
+    const found = warn('safe-zone', item, { margin: tenth(margin), least });
+    return [isLost ? { ...found, level: 'blocking' } : found];
   });
 
 const twoHeroes: Rule = ({ items, input: { template } }) => {
