@@ -275,6 +275,11 @@ test('a masked value is never given', () => {
   expect(messages(dataPointSchema.safeParse({ ...point, value: 2 }))).toEqual([
     'a masked value must be null',
   ]);
+  // The comparison would give the hidden value away.
+  expect(messages(dataPointSchema.safeParse({ ...point, previous: null }))).toEqual([]);
+  expect(messages(dataPointSchema.safeParse({ ...point, previous: 2 }))).toEqual([
+    'a masked value must be null',
+  ]);
   const result = {
     indicator: 'repairs@1',
     name: 'Réparations',

@@ -50,10 +50,12 @@ export const dataPointSchema = z
     label: z.string(),
     value: z.number().nullable(),
     previous: z.number().nullable().optional(),
-    // Hidden by the disclosure threshold of the indicator. `value` is then null.
+    // Hidden by the disclosure threshold of the indicator. `value` and `previous` are then null.
     masked: z.literal(true).optional(),
   })
-  .refine((point) => !point.masked || point.value === null, { error: 'a masked value must be null' });
+  .refine((point) => !point.masked || (point.value === null && point.previous == null), {
+    error: 'a masked value must be null',
+  });
 export type DataPoint = z.infer<typeof dataPointSchema>;
 
 // Aggregated values only, never a row of a layer.

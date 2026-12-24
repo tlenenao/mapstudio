@@ -64,7 +64,7 @@ Détail : `2026-12-24-phase-1.md`. **Sortie :** une page A4 réelle créée et e
 | Id | Tâche | Dépend de | Zone |
 | --- | --- | --- | --- |
 | 2.1 | Système de design complet, trois habillages | phase 1 | ui |
-| 2.2 | Catalogue d'indicateurs versionné, écran de gestion à onglets | phase 1 | server, app/admin |
+| 2.2 | Catalogue d'indicateurs versionné, écran de gestion à onglets ; ce qu'il reçoit passe par `bounded` (1.1) | phase 1 | server, app/admin |
 | 2.3 | Zonages déclarés par configuration, couches de référence | 2.2 | data/zoning |
 | 2.4 | Moteur de faits et notation | 2.2 | core/facts |
 | 2.5 | Textes types à trous | 2.4 | core/text |
