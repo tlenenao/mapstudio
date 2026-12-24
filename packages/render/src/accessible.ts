@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
-import { type ComputedDocument, svgToString } from '@mapstudio/core';
+import { type ComputedDocument, type FrozenParagraph, isCut, svgToString } from '@mapstudio/core';
 import {
   decodePDFRawStream,
   PDFArray,
@@ -17,6 +17,7 @@ import {
   PDFString,
 } from 'pdf-lib';
 import { element, setPdfMetadata } from './metadata.ts';
+import { OPERATORS } from './overlay.ts';
 
 const name = PDFName.of;
 
@@ -71,8 +72,10 @@ const PAINTS = new Set(['S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'sh', 'D
 export function markArtifacts(
   source: string,
   holdsTags: (drawing: string) => boolean,
-): { content: string; tagged: boolean } {
+): { content: string; tagged: boolean; pieces: string[] } {
   let [content, copied, path, tagged] = ['', 0, -1, false];
+  // The numbers by which the tags name what they hold.
+  const pieces: string[] = [];
   // For each open mark: is what it holds told to readers, or an artifact? Chromium also marks the characters of a
   // ligature or of a special space, inside a tag or not.
   const marks: boolean[] = [];
@@ -82,7 +85,9 @@ export function markArtifacts(
       throw new Error('Content of the page: a mark inside a path');
     if (marking) {
       if (operands[1]?.startsWith('/')) throw new Error('Content of the page: a mark described elsewhere');
-      const tag = operands.includes('/MCID');
+      const number = operands.indexOf('/MCID') + 1;
+      const tag = number > 0;
+      if (tag) pieces.push(operands[number] ?? '');
       tagged ||= tag;
       marks.push(tag || operands[0] === '/Artifact' || marks.at(-1) === true);
     } else if (name === 'EMC') {
@@ -90,6 +95,9 @@ export function markArtifacts(
     } else if (name === 'BI') {
       // Its data can hold anything. Chromium never writes one.
       throw new Error('Content of the page: a picture written inside it');
+    } else if (!OPERATORS.has(name)) {
+      // Readers cut it in two, each in its own way.
+      throw new Error('Content of the page: an unknown operator');
     } else if (PATHS.has(name)) {
       if (path < 0) path = start;
     } else if (name === 'n') path = -1;
@@ -106,29 +114,44 @@ export function markArtifacts(
     }
   }
   if (marks.length > 0) throw new Error('Content of the page: a mark left open');
-  return { content: content + source.slice(copied), tagged };
+  return { content: content + source.slice(copied), tagged, pieces };
 }
-// The page or a drawing, with those it draws. Without tags, a drawing is an artifact as a whole: it stays as it is.
-function markStream(ref: PDFObject | undefined, dict: PDFDict, isPage: boolean): boolean {
-  const { context } = dict;
-  const stream = context.lookup(ref);
-  if (!(ref instanceof PDFRef && stream instanceof PDFRawStream)) throw new Error('The page has no content');
-  const source = Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1');
-  const { content, tagged } = markArtifacts(source, (key) => {
-    const drawings = dict.lookup(name('Resources'), PDFDict).lookup(name('XObject'), PDFDict);
-    const drawing = drawings.lookup(name(key));
-    if (!(drawing instanceof PDFRawStream)) throw new Error(`Drawing ${key} is missing`);
-    return (
-      drawing.dict.get(name('Subtype')) === name('Form') &&
-      markStream(drawings.get(name(key)), drawing.dict, false)
-    );
-  });
-  if (tagged || isPage) {
-    stream.dict.set(name('Filter'), name('FlateDecode'));
-    stream.dict.delete(name('DecodeParms'));
-    context.assign(ref, PDFRawStream.of(stream.dict, deflateSync(Buffer.from(content, 'latin1'))));
-  }
-  return tagged;
+// The page, and the drawings it is made of. Without tags, a drawing is an artifact as a whole: it stays as it is.
+// Gives the pieces that the tags can name, with the stream that holds each.
+function markPage(page: PDFDict): Set<string> {
+  const { context } = page;
+  const pieces = new Set<string>();
+  // Whether each one holds tags. Null: its reading is not over.
+  const read = new Map<PDFRef, boolean | null>();
+  const mark = (ref: PDFObject | undefined, dict: PDFDict): boolean => {
+    const stream = context.lookup(ref);
+    if (stream instanceof PDFArray) throw new Error('The content of the page is in several pieces');
+    if (!(ref instanceof PDFRef && stream instanceof PDFRawStream))
+      throw new Error('The page has no content');
+    const known = read.get(ref);
+    if (known === null) throw new Error('A drawing that draws itself');
+    if (known !== undefined) return known;
+    read.set(ref, null);
+    const source = Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1');
+    const { content, tagged, ...marked } = markArtifacts(source, (key) => {
+      const drawings = dict.lookup(name('Resources'), PDFDict).lookup(name('XObject'), PDFDict);
+      const drawing = drawings.lookup(name(key));
+      if (!(drawing instanceof PDFRawStream)) throw new Error(`Drawing ${key} is missing`);
+      return (
+        drawing.dict.get(name('Subtype')) === name('Form') && mark(drawings.get(name(key)), drawing.dict)
+      );
+    });
+    for (const piece of marked.pieces) pieces.add(`${ref} ${piece}`);
+    if (tagged || dict === page) {
+      stream.dict.set(name('Filter'), name('FlateDecode'));
+      stream.dict.delete(name('DecodeParms'));
+      context.assign(ref, PDFRawStream.of(stream.dict, deflateSync(Buffer.from(content, 'latin1'))));
+    }
+    read.set(ref, tagged);
+    return tagged;
+  };
+  mark(page.get(name('Contents')), page);
+  return pieces;
 }
 
 const kidsOf = (tag: PDFDict): PDFObject[] => {
@@ -165,6 +188,53 @@ function wrapBody(item: PDFDict): void {
   const ref = context.register(body);
   for (const line of lines) tagOf(line, item)?.set(name('P'), ref);
   item.set(name('K'), context.obj([...kidsOf(item).filter((kid) => !lines.includes(kid)), ref]));
+}
+
+// Each tag must hold what it names: Chromium says nothing of what it drops.
+function checkPieces(tags: PDFDict[], pieces: Set<string>, page: PDFDict): void {
+  for (const tag of tags)
+    for (const kid of kidsOf(tag)) {
+      if (tagOf(kid, tag)) continue;
+      const piece = tag.context.lookup(kid);
+      const [holder, number] =
+        piece instanceof PDFDict
+          ? [piece.get(name('Stm')) ?? page.get(name('Contents')), piece.get(name('MCID'))]
+          : [page.get(name('Contents')), piece];
+      if (!pieces.has(`${holder} ${number}`)) throw new Error('A tag without its content');
+    }
+}
+// The texts of the document against the tags. Also makes whole, for a reader, the words cut at the end of a line.
+function readTexts(tags: PDFDict[], document: ComputedDocument): void {
+  const found = tags.filter((tag) => /^(H\d|P|LI)$/.test(typeOf(tag)));
+  const paragraphs = document.pages
+    .flatMap(({ blocks }) => blocks)
+    .flatMap(({ content }): readonly FrozenParagraph[] =>
+      content.kind === 'text' ? content.paragraphs : content.kind === 'drawing' ? content.caption : [],
+    );
+  const holds = (pattern: RegExp) =>
+    paragraphs.filter(({ lines }) => lines.some(({ runs }) => runs.some(({ text }) => pattern.test(text))));
+  // Chromium makes a tag of a text made of spaces, but not of an empty one, nor of a line break.
+  // ponytail: lines lost inside a text that has its tag are not seen. scripts/pdf-checks/tags.mjs compares the words.
+  const needed = holds(/\S/).length;
+  if (found.length < needed)
+    throw new Error(`The page only has the tags of ${found.length} of the ${needed} texts`);
+  const written = holds(/[^\n]/);
+  if (found.length !== written.length) return;
+  written.forEach(({ tag, lines }, i) => {
+    const text = found[i] as PDFDict;
+    if (typeOf(text) !== tag.toUpperCase()) return;
+    // Chromium gives a tag of its own to each run.
+    const pieces = tagsIn(text).filter((piece) => kidsOf(piece).every((kid) => !tagOf(kid, piece)));
+    const runs = lines.flatMap(({ runs }, j) =>
+      runs.map((_run, k) => k === runs.length - 1 && isCut(runs, lines[j + 1])),
+    );
+    if (pieces.length !== runs.length) return;
+    pieces.forEach((piece, j) => {
+      if (!runs[j]) return;
+      piece.set(name('S'), name('Span'));
+      piece.set(name('ActualText'), PDFHexString.fromText('\u00ad'));
+    });
+  });
 }
 
 const words = (text: string | undefined) => text?.replace(/\s+/g, ' ').trim();
@@ -253,12 +323,15 @@ export async function makeAccessible(pdf: Uint8Array, document: ComputedDocument
 
   const tags = tagsIn(root);
   checkFigures(tags, document);
+  readTexts(tags, document);
+  checkPieces(tags, markPage(node), node);
   for (const tag of tags) if (typeOf(tag) === 'LI') wrapBody(tag);
-  // The first title must be of the first level, and the blocks can be in any order.
-  const titles = tags.filter((tag) => /^H\d$/.test(typeOf(tag)));
-  if (titles[0] && typeOf(titles[0]) === 'H2') for (const title of titles) title.set(name('S'), name('H1'));
+  // The first title must be of the first level, and the blocks can be in any order: raises those before the main one.
+  for (const title of tags.filter((tag) => /^H\d$/.test(typeOf(tag)))) {
+    if (typeOf(title) === 'H1') break;
+    title.set(name('S'), name('H1'));
+  }
   root.set(name('RoleMap'), context.obj({ Strong: 'Span', Em: 'Span' }));
-  markStream(node.get(name('Contents')), node, true);
 
   setPdfMetadata(file, document);
   const xmp = context.stream(Buffer.from(xmpOf(document)), { Type: 'Metadata', Subtype: 'XML' });

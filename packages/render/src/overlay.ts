@@ -73,7 +73,7 @@ const USED: Record<string, string> = {
 const BUILT_IN = nameSet('DeviceGray', 'DeviceRGB', 'DeviceCMYK', 'Pattern');
 const PAINTS = new Set(['S', 's', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'Do', 'sh', 'Tj', 'TJ', "'", '"']);
 // All there are, with the three words of a dictionary. A reader cuts any other word in two: `fQ` holds a Q.
-const OPERATORS = new Set(
+export const OPERATORS = new Set(
   `b B b* B* BDC BMC BT BX c cm cs CS d d0 d1 Do DP EMC ET EX f F f* g G gs h i j J k K l m M MP n q Q re rg RG ri s S
   sc SC scn SCN sh T* Tc Td TD Tf Tj TJ TL Tm Tr Ts Tw Tz v w W W* y ' " true false null`.split(/\s+/),
 );

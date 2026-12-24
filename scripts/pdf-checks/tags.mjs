@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { BULLET, readableText } from '../../packages/core/src/index.ts';
 
 // A dependency of the renderer, for its tests.
 const { resolve } = createRequire(new URL('../../packages/render/package.json', import.meta.url));
@@ -14,9 +15,14 @@ const { getDocument, VerbosityLevel } = await import(resolve('pdfjs-dist/legacy/
 const clean = (text) => text.replace(/\s+/g, ' ').trim();
 // Tags without a meaning of their own.
 const NEUTRAL = ['Root', 'Document', 'NonStruct', 'Span'];
+// Not a tag: the words that no tag holds, such as those of a decoration.
+const OUTSIDE = '(no tag)';
 const GENERIC =
   /^(image|photo|picture|figure|carte|map|graphique|chart|dessin|logo|sans titre|untitled)?[\s\d.]*$/i;
 const FILE_NAME = /\.(svg|png|jpe?g|gif|webp|pdf)$/i;
+
+// A cut at the end of a line, and the space that PDF.js puts between two lines.
+const whole = (text) => text.replace(/\u00ad\s*/g, '');
 
 /** One line for each tag, in reading order and indented as they nest: its type, then its words. */
 export async function readTags(data) {
@@ -32,6 +38,11 @@ export async function readTags(data) {
   }
   const lines = [];
   const read = ({ role, alt, children }, depth, line) => {
+    // PDF.js also calls `alt` the text to read in place of the one that is drawn.
+    if (alt !== undefined && NEUTRAL.includes(role)) {
+      line.text += alt;
+      return;
+    }
     const own = NEUTRAL.includes(role) ? line : { depth, role, alt, text: '' };
     if (own !== line) lines.push(own);
     for (const child of children) {
@@ -39,16 +50,36 @@ export async function readTags(data) {
       else read(child, own === line ? depth : depth + 1, own);
     }
   };
-  const outside = { text: '' };
+  const outside = { text: words.get(undefined) ?? '' };
   read((await page.getStructTree()) ?? { role: 'Root', children: [] }, 0, outside);
   await pdf.loadingTask.destroy();
-  if (clean(outside.text)) lines.push({ depth: 0, role: '(no tag)', text: outside.text });
-  return lines.map(({ text, alt, ...line }) => ({ ...line, alt, text: clean(alt ?? text) }));
+  if (clean(outside.text)) lines.push({ depth: 0, role: OUTSIDE, text: outside.text });
+  return lines.map(({ text, alt, ...line }) => ({ ...line, alt, text: clean(alt ?? whole(text)) }));
 }
 export const outlineOf = (tags) =>
   tags.map(({ depth, role, text }) => `${'  '.repeat(depth)}${role} ${text}`.trimEnd()).join('\n');
 
+// What a person reads, whatever the spaces: PDF.js also puts some around the indices.
+const letters = (text) => text.replace(/\s/g, '');
+const textsOf = ({ pages }) =>
+  pages
+    .flatMap(({ blocks }) => blocks)
+    .flatMap(({ content }) => content.paragraphs ?? content.caption ?? [])
+    .map((paragraph) => letters((paragraph.tag === 'li' ? BULLET : '') + readableText(paragraph)));
+
 export function checkTags(tags, document, expected) {
+  assert.ok(
+    tags.some(({ role }) => role !== OUTSIDE),
+    'no tags',
+  );
+  assert.deepEqual(
+    tags
+      .filter(({ role }) => role !== 'Figure' && role !== OUTSIDE)
+      .map(({ text }) => letters(text))
+      .filter(Boolean),
+    textsOf(document).filter(Boolean),
+    'the words of the tags are not those of the document',
+  );
   assert.equal(outlineOf(tags), expected.trimEnd());
   let last = 0;
   for (const { role } of tags) {
