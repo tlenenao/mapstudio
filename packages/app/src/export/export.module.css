@@ -1,14 +1,16 @@
-/* Beside the settings: they correct what it tells. It hides a corner of the page, which still scrolls. */
+/* Under its button, over a corner of the page, and beside the settings: they correct what it tells. */
 .dialog {
-  position: fixed;
+  position: absolute;
   z-index: 4;
-  inset: auto auto var(--ms-space-3) var(--ms-space-3);
+  /* The cell of the page, in the grid of the editor. */
+  grid-area: 3 / 1 / 4 / 2;
+  inset: 0 0 auto auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--ms-space-3);
   box-sizing: border-box;
-  width: min(24rem, 100vw - 2 * var(--ms-space-3));
-  max-height: calc(100vh - 2 * var(--ms-space-3));
+  width: min(24rem, 100%);
+  max-height: 100%;
   overflow: auto;
   margin: 0;
   padding: var(--ms-space-4);
@@ -17,6 +19,14 @@
   background: var(--ms-color-surface);
   color: var(--ms-color-text);
 
+  @media (max-width: 45rem) {
+    /* The whole screen scrolls: it takes its own room after the bar, and follows. */
+    position: sticky;
+    inset: var(--ms-space-3) auto;
+    flex: none;
+    align-self: flex-end;
+    max-height: calc(100vh - 6rem);
+  }
   & p,
   & h2,
   & h3,

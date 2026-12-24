@@ -25,6 +25,7 @@ const Page = memo(function Page({
   username,
   data,
   account,
+  onExportLost,
 }: {
   saving: Saving;
   content: NonNullable<SaveView['content']>;
@@ -32,6 +33,7 @@ const Page = memo(function Page({
   username: string;
   data: DataSession;
   account: ReactNode;
+  onExportLost: (isLost: boolean) => void;
 }) {
   const [store] = useState(() => {
     const created = createEditorStore(content.definition, {
@@ -65,6 +67,8 @@ const Page = memo(function Page({
       metadata={metadata}
       saved={content.layout}
       account={account}
+      saving={saving}
+      onExportLost={onExportLost}
       onComposed={onComposed}
     />
   );
@@ -76,9 +80,17 @@ function Opened({ id, session: { auth }, data }: { id: string; session: Session;
   const state = auth.getState();
   const kept = !view || isKept(view.state);
   const account = useMemo(() => <Account auth={auth} isKept={kept} />, [auth, kept]);
+  // Said here: this outlives the page, and the dialog that went with it.
+  const [isExportLost, setExportLost] = useState(false);
   return (
     <div className={styles.editor}>
-      <SaveStatus saving={saving} view={view} onCopied={(copy) => navigate(`/e/${copy}`)} />
+      <SaveStatus
+        saving={saving}
+        view={view}
+        onCopied={(copy) => navigate(`/e/${copy}`)}
+        message={isExportLost ? texts.export.lost : ''}
+        onMessageClosed={() => setExportLost(false)}
+      />
       {saving && view?.content ? (
         <Page
           key={view.content.key}
@@ -88,6 +100,7 @@ function Opened({ id, session: { auth }, data }: { id: string; session: Session;
           username={state.status === 'signed-out' ? '' : state.username}
           data={data}
           account={account}
+          onExportLost={setExportLost}
         />
       ) : (
         <main className={styles.screen}>
