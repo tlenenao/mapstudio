@@ -151,6 +151,25 @@ await check('both images run the Node version of the repository', () => {
   for (const service of ['server', 'render']) assert.equal(run(service, 'node', '--version'), version);
 });
 
+await check('text advances scale with the font size, without hinting', () => {
+  // Hinting rounds the advances at small sizes only: line ends then differ from the browsers of users.
+  const script = `import('/app/packages/render/src/chromium.ts')
+    .then(({ launch }) => launch(() => {}))
+    .then(async ({ browser }) => {
+      const page = await browser.newPage();
+      await page.setContent('<span style="font-family: Liberation Sans; white-space: nowrap">Hamburgefonstiv, 0123456789 to the end of the line</span>');
+      const [small, large] = await page.evaluate(() => [11, 1100].map((size) => {
+        const span = document.querySelector('span');
+        span.style.fontSize = size + 'px';
+        return span.getBoundingClientRect().width / size;
+      }));
+      done((small / large).toFixed(4));
+    })
+    .catch(failed);`;
+  const ratio = Number(probe('render', script, 15_000));
+  assert.ok(Math.abs(ratio - 1) < 0.001, `small text is ${ratio} times its expected width`);
+});
+
 // Whatever body does, the stack is left running.
 async function whileHalted(halt, service, resume, body) {
   try {
