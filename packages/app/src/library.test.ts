@@ -25,6 +25,8 @@ test('the library loads neither the data client nor its cache', () => {
   const library = loadedBy(['main.tsx', 'routes/Library.tsx']);
   expect(library).toContain(resolve(import.meta.dirname, 'session.ts'));
   expect(heavy(['main.tsx', 'routes/Library.tsx'])).toEqual([]);
+  expect(library).toContain(resolve(import.meta.dirname, 'persistence/api.ts'));
+  expect(library).not.toContain(resolve(import.meta.dirname, 'persistence/sync.ts'));
 });
 // `loadedBy` does not enter the packages: this only looks at the part of core made for the service. If the
 // library takes Immer another way, only its weight says so (scripts/weights.mjs).

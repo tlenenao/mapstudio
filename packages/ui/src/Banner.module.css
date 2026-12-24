@@ -7,6 +7,7 @@
   padding: var(--ms-space-2) var(--ms-space-3);
   border-inline-start: 0.25rem solid currentColor;
   border-radius: var(--ms-radius);
+  overflow-wrap: anywhere;
 }
 
 .info {

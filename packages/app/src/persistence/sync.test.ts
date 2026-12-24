@@ -554,6 +554,28 @@ test('closing while a send is on its way: no second one', async () => {
   await closed;
   expect(sent()).toHaveLength(1);
 });
+// Signing out empties the drafts next: a late answer would write the content of the page there again.
+test('closing while a send is on its way: settles once its answer is written', async () => {
+  const answer = held<void>();
+  const { fetch } = service;
+  // Served at once: only the answer is late.
+  service.fetch = async (input, init) => {
+    const response = await fetch(input, init);
+    if (init?.method === 'PATCH') await answer.promise;
+    return response;
+  };
+  const tab = await edited('a');
+  void tab.sync.flush();
+  await settle();
+  const signingOut = tab.sync.close().then(() => spy().strip('demo'));
+  await settle();
+  expect(service.names().slice(-2)).toEqual(['PATCH', 'DELETE lock']);
+  answer.release();
+  await signingOut;
+  await settle();
+  expect(title()).toBe('a');
+  expect(await stored()).toEqual({ tab: tab.id });
+});
 // Otherwise the lock stays with a tab that no longer exists, for 15 minutes.
 test('closing during the opening: the lock is given back', async () => {
   const answer = held<Fate>();
