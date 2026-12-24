@@ -52,16 +52,44 @@ test('waits for a slow Portal', async ({ page, portal }) => {
   answer.resolve();
   await expect(title(page)).toHaveText('Bibliothèque');
 });
-test('says that the Portal refused, and signs in again', async ({ page, portal, baseURL }) => {
+for (const failure of ['refused', 'denied'] as const)
+  test(`says that the sign-in was refused (${failure}), then returns to the page asked for`, async ({
+    page,
+    portal,
+    baseURL,
+  }) => {
+    await page.goto('/e/some-id');
+    portal.oauth.options.failure = failure;
+    await signIn(page);
+    await expect(page.getByRole('alert')).toHaveText('Le Portal a refusé la connexion.');
+    await expect(page).toHaveURL(`${baseURL}/auth/callback`);
+    await expect(title(page)).toBeFocused();
+    await expectAccessible(page);
+    portal.oauth.options.failure = 'none';
+    await signIn(page);
+    await expect(title(page)).toHaveText('Éditeur');
+  });
+test('says it again when the sign-in cannot start twice', async ({ page, portal }) => {
   await page.goto('/');
-  portal.oauth.options.failure = 'refused';
+  await expect(title(page)).toBeFocused();
+  await page.evaluate(() => {
+    crypto.subtle.digest = () => Promise.reject(new Error('no digest'));
+  });
   await signIn(page);
-  await expect(page.getByRole('alert')).toHaveText('Le Portal a refusé la connexion.');
-  await expect(page).toHaveURL(`${baseURL}/auth/callback`);
-  await expectAccessible(page);
-  portal.oauth.options.failure = 'none';
+  const alert = page.getByRole('alert');
+  await expect(alert).toHaveText(/ne répond pas/);
+  // A new element: a screen reader does not repeat one that stays the same.
+  await alert.evaluate((element) => element.setAttribute('data-first', ''));
   await signIn(page);
-  await expect(title(page)).toHaveText('Bibliothèque');
+  await expect(page.locator('[data-first]')).toHaveCount(0);
+  await expect(alert).toHaveText(/ne répond pas/);
+  await expectNoLeak(page, portal);
+});
+test('an address close to that of the return does not wait for ever', async ({ page, portal, baseURL }) => {
+  await page.goto('/Auth/callback/?code=x&state=y');
+  await expect(title(page)).toHaveText('Connexion');
+  await expect(page).toHaveURL(`${baseURL}/`);
+  await expectNoLeak(page, portal);
 });
 test('says that the service is silent, and goes on once it answers', async ({ page, portal }) => {
   portal.down.service = true;
@@ -83,6 +111,29 @@ test('a reload, or another address, keeps the session', async ({ page, portal })
   await page.goto('/e/some-id');
   await expect(title(page)).toHaveText('Éditeur');
   await expectNoLeak(page, portal);
+});
+test('a Portal that is silent on a reload is named', async ({ page, portal }) => {
+  await page.goto('/');
+  await signIn(page);
+  await expect(title(page)).toHaveText('Bibliothèque');
+  portal.oauth.options.failure = 'http-500';
+  await page.reload();
+  // After the attempts of the renewal, 4 seconds.
+  await expect(page.getByRole('alert')).toHaveText(/^Le Portal ne répond pas/, { timeout: 10_000 });
+  portal.oauth.options.failure = 'none';
+  await press(page, 'Réessayer');
+  await expect(title(page)).toHaveText('Bibliothèque');
+});
+test('a session that the Portal ends leaves the page and its work', async ({ page, portal, baseURL }) => {
+  await open(page);
+  await expect(values(page)).toHaveText('a 240');
+  await press(page, 'Ajouter');
+  portal.oauth.options.failure = 'refused';
+  await press(page, 'Renouveler');
+  await expect(page.getByTestId('session')).toHaveText('perdue');
+  await expect(title(page)).toHaveText('Session');
+  await expect(values(page)).toHaveText('a 240 | b 240');
+  await expect(page).toHaveURL(`${baseURL}${HOLDER}`);
 });
 test('a duplicated tab signs in on its own, and the first one keeps its session', async ({
   page,

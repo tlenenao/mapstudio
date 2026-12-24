@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import type { DataSession } from '../../src/data/open.ts';
 import { type BlockData, retryFailed, useBlockData } from '../../src/data/useBlockData.ts';
 import { SignedIn, useAnswer } from '../../src/SignedIn.tsx';
-import { type Session, signOut } from '../../src/session.ts';
+import type { Session } from '../../src/session.ts';
 import '../../../ui/src/tokens.css';
 
 // A session and the data of a page, without the editor.
@@ -64,7 +64,7 @@ function Data({ session, opened }: { session: Session; opened: DataSession }) {
       <Button onPress={render}>Dessiner</Button>
       <Button onPress={() => void retryFailed(opened)}>Réessayer</Button>
       <Button onPress={() => void renew()}>Renouveler</Button>
-      <Button onPress={() => void signOut(session)}>Se déconnecter</Button>
+      <Button onPress={() => void session.auth.signOut()}>Se déconnecter</Button>
     </main>
   );
 }

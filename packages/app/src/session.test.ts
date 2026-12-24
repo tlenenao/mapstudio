@@ -1,5 +1,6 @@
 import { createOAuthServer, PORTAL } from '@mapstudio/auth/testing';
 import { REPAIRS } from '@mapstudio/data/testing';
+import { onlineManager } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 const ORIGIN = 'https://app.example';
@@ -10,7 +11,7 @@ let page: URL;
 let replaced: string[];
 let left: string[];
 let service: Record<string, Answer>;
-let asked: { path: string; token: string | null }[];
+let asked: { path: string; token: string | null; init: RequestInit }[];
 
 beforeEach(() => {
   vi.resetModules();
@@ -59,7 +60,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
     const answer = service[input];
     if (!answer) return server.fetch(input, init);
-    asked.push({ path: input, token: new Headers(init.headers).get('x-esri-authorization') });
+    asked.push({ path: input, token: new Headers(init.headers).get('x-esri-authorization'), init });
     return answer();
   });
 });
@@ -82,7 +83,7 @@ test('a sign-in returns to the page that asked for it, once for all who ask', as
   expect(page.search).toContain('code=');
   const [first, second] = await Promise.all([startAuth(), startAuth()]);
   expect(second).toBe(first);
-  expect(first).toMatchObject({ returnTo: '/e/abc?x=1#y', failure: null });
+  expect(first.failure).toBeNull();
   expect(first.auth.getState()).toEqual({ status: 'signed-in', username: 'demo' });
   expect(replaced).toEqual([`${ORIGIN}/e/abc?x=1#y`]);
 });
@@ -103,6 +104,7 @@ test.each([
   'https://other.example/',
   '/\t/other.example',
   '/auth/callback',
+  '/Auth/callback/',
 ])('a return to %j leads to the library', async (returnTo) => {
   const { startAuth } = await returnFrom(returnTo);
   expect((await startAuth()).failure).toBeNull();
@@ -112,7 +114,7 @@ test('a refused sign-in leaves no code in the address, and another one can start
   const { startAuth } = await returnFrom('/e/abc');
   server.options.failure = 'refused';
   const { auth, failure } = await startAuth();
-  expect(failure).toBe('refused');
+  expect(failure).toMatchObject({ code: 'refused', returnTo: '/e/abc' });
   expect(page.href).toBe(`${ORIGIN}/auth/callback`);
   await auth.signIn('/');
   expect(left).toHaveLength(2);
@@ -126,12 +128,28 @@ test('a silent service rejects, keeps the answer of the Portal, and can be asked
   await expect(startAuth()).rejects.toThrow();
   expect(page.search).toContain('code=');
   service['/api/config'] = config;
-  expect((await startAuth()).returnTo).toBe('/e/abc');
+  await startAuth();
+  expect(page.href).toBe(`${ORIGIN}/e/abc`);
 });
 test('an ordinary address stays as it is', async () => {
   const { startAuth } = await load('/e/abc?code=1&state=2');
-  expect(await startAuth()).toMatchObject({ returnTo: null, failure: null });
+  expect((await startAuth()).failure).toBeNull();
   expect(replaced).toEqual([]);
+});
+test.each(['/auth/callback/?code=1&state=2', '/Auth/callback?code=1'])(
+  'the code leaves %s, which the router also takes for the return',
+  async (address) => {
+    const { startAuth, CALLBACK } = await load(address);
+    expect(page.pathname).toMatch(CALLBACK);
+    await startAuth();
+    expect(page.href).toBe(`${ORIGIN}/`);
+  },
+);
+test('an unexpected failure rejects, and leaves no code either', async () => {
+  const { startAuth } = await returnFrom('/e/abc');
+  vi.stubGlobal('navigator', {});
+  await expect(startAuth()).rejects.toThrow(TypeError);
+  expect(page.href).toBe(`${ORIGIN}/auth/callback`);
 });
 
 async function opened() {
@@ -140,13 +158,20 @@ async function opened() {
   return { ...session, started };
 }
 test('the settings are asked with the token, renewed once when the service refuses it', async () => {
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
   const { openSession, started } = await opened();
   const settings = service['/api/settings'] as Answer;
   let refusals = 1;
   service['/api/settings'] = () =>
     refusals-- > 0 ? Response.json({ error: 'unauthenticated' }, { status: 401 }) : settings();
   const session = await openSession(started);
-  expect(session.settings.timeZone).toBe('Etc/UTC');
+  expect((await session.openData()).settings.timeZone).toBe('Etc/UTC');
+  // A page elsewhere never receives the token, and a silent service does not hold the screen.
+  expect(asked.map(({ init }) => init.redirect)).toEqual(asked.map(() => 'error'));
+  expect(timeout.mock.calls).toContainEqual([10_000]);
+  expect(asked.map(({ init }) => init.signal)).toEqual(
+    asked.map(() => expect.toBeOneOf(timeout.mock.results.map(({ value }) => value))),
+  );
   const tokens = asked.filter(({ path }) => path === '/api/settings').map(({ token }) => token);
   expect(tokens).toEqual([
     expect.stringMatching(/^Bearer access-/),
@@ -177,7 +202,7 @@ test('a layer behind the address of the Portal gets the token too, another serve
   expect(bodies.map((body) => body.includes('token=access-'))).toEqual([true, true, false]);
 });
 test('signing out stops what is on its way and forgets every result, without waiting for the Portal', async () => {
-  const { openSession, signOut, started } = await opened();
+  const { openSession, started } = await opened();
   const session = await openSession(started);
   const { cache } = await session.openData();
   cache.setQueryData(['data', 'kept'], 240);
@@ -198,7 +223,7 @@ test('signing out stops what is on its way and forgets every result, without wai
     await revoked.promise;
     return answer(...args);
   });
-  const told = signOut(session);
+  const told = session.auth.signOut();
   expect(session.auth.getState()).toEqual({ status: 'signed-out' });
   expect(signal?.aborted).toBe(true);
   expect(cache.getQueryCache().getAll()).toEqual([]);
@@ -209,15 +234,45 @@ test('signing out stops what is on its way and forgets every result, without wai
   await told;
 });
 test('signing out while the data client is still loading leaves none behind', async () => {
-  const { openSession, signOut, started } = await opened();
+  const { openSession, started } = await opened();
   const session = await openSession(started);
   const opening = session.openData();
   expect(session.openData()).toBe(opening);
-  const told = signOut(session);
+  const told = session.auth.signOut();
   await expect(opening).rejects.toThrow('signed out');
   await expect(session.openData()).rejects.toThrow('signed out');
   await told;
 });
+test('a data client that did not load can be asked again', async () => {
+  const { openSession, started } = await opened();
+  const session = await openSession(started);
+  vi.doMock('./data/open.ts', () => {
+    throw new Error('offline');
+  });
+  await expect(session.openData()).rejects.toThrow();
+  vi.doUnmock('./data/open.ts');
+  expect((await session.openData()).settings.timeZone).toBe('Etc/UTC');
+});
+test('a lost session keeps its results: the page and its work stay', async () => {
+  const { openSession, started } = await opened();
+  const { auth, openData } = await openSession(started);
+  const { cache } = await openData();
+  cache.setQueryData(['data', 'kept'], 240);
+  server.options.failure = 'refused';
+  await expect(auth.refresh()).rejects.toThrow('session-lost');
+  expect(auth.getState().status).toBe('lost');
+  expect(cache.getQueryData(['data', 'kept'])).toBe(240);
+});
+test('offline, a request is sent and fails instead of waiting', async () => {
+  const { openSession, started } = await opened();
+  const { cache } = await (await openSession(started)).openData();
+  onlineManager.setOnline(false);
+  try {
+    expect(await cache.fetchQuery({ queryKey: ['data'], queryFn: async () => 1 })).toBe(1);
+  } finally {
+    onlineManager.setOnline(true);
+  }
+}, 1000);
 test('only a passing failure is asked again, once', async () => {
   const { openSession, started } = await opened();
   const { DataError } = await import('@mapstudio/data');
