@@ -5,26 +5,16 @@ import {
   type Indicator,
   type TimeUnit,
 } from '@mapstudio/core';
-import { DataError, type LayerCapabilities } from '@mapstudio/data';
+import type { LayerCapabilities } from '@mapstudio/data';
 import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import type { DataSession } from '../data/open.ts';
+import { messageOf, todayIn } from '../data/useBlockData.ts';
 import { texts } from '../texts/admin.ts';
-import { texts as common } from '../texts.ts';
 import type { Entry } from './api.ts';
 import { EntryForm, type FormProps } from './EntryForm.tsx';
 import { own } from './fields.ts';
 import { type Choice, focusAnswer } from './SchemaForm.tsx';
-
-// As in data/useBlockData.ts. Importing it from here cuts the files of the editor, which then goes over its budget.
-/** Never the message of the server: only what the code says. */
-function messageOf(error: unknown): string {
-  const { errors, refusals } = common.data;
-  if (!(error instanceof DataError)) return errors.unexpected;
-  return error.reason ? refusals[error.reason] : errors[error.code];
-}
-const todayIn = (timeZone: string) =>
-  Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO(timeZone).toPlainDate();
 
 /** The shortest whole period for which the data mean something. */
 export const unitOf = ({ date, updateEvery }: Pick<Indicator, 'date' | 'updateEvery'>): TimeUnit =>
