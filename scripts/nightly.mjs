@@ -4,12 +4,22 @@
 //   NIGHTLY_REQUESTS: a list like packages/data/requests.json, on one line. `name` is the name, in that
 //     file, of the request whose recording the answer must resemble. GET only, layers of map services only:
 //     [{"name":"layer","path":"/server/rest/services/Example/MapServer/0","params":{"f":"json"}}]
+// A query needs resultRecordCount or outStatistics, to stay small. No token: the check is anonymous.
+// Three choices would fail every night, because the recordings differ:
+//   - `distinct` with a numeric column: ours are all texts, whose descriptor has a length;
+//   - a layer whose spatial reference is a WKT: ours is a number, `wkid`;
+//   - a table, which has neither geometry nor extent.
 //
 // Logs, summaries and issues are public. They only get the names of our recordings, paths and types found
 // in our recordings, and status codes: never a text of the server, nor the message of an error, which can
 // quote its host.
 import { appendFileSync } from 'node:fs';
-import { buildRequest, parseRequests, replayFetch } from '../packages/data/src/testing/recording.ts';
+import {
+  buildRequest,
+  isSecretParam,
+  parseRequests,
+  replayFetch,
+} from '../packages/data/src/testing/recording.ts';
 import { RECORDINGS, requests } from '../packages/data/src/testing/synthetic.ts';
 
 const kind = (value) => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value);
@@ -27,12 +37,13 @@ function common(values) {
 
 /**
  * The paths of `recorded` that are missing from `live` or have another type there. Not compared: values,
- * additional properties, the type of what was recorded as null, and the items of an empty list.
+ * additional properties, the type of what was recorded as null, and the items of a list recorded empty.
  */
 export function compareShape(recorded, live, path = '') {
   if (recorded === null) return [];
   if (kind(recorded) !== kind(live)) return [path || '(root)'];
   if (Array.isArray(recorded)) {
+    if (recorded.length > 0 && live.length === 0) return [`${path}[]`];
     const item = common(recorded);
     return [...new Set(live.flatMap((value) => compareShape(item, value, `${path}[]`)))];
   }
@@ -85,6 +96,11 @@ function plan(base, text) {
     if (!model || ![model, spec].every(({ path }) => READ_ONLY.test(path)) || spec.method === 'POST') {
       throw new Error('not a known, read-only request');
     }
+    const params = spec.params ?? {};
+    if (Object.keys(params).some((name) => isSecretParam({ name }))) throw new Error('not anonymous');
+    if (spec.path.endsWith('/query') && !params.resultRecordCount && !params.outStatistics) {
+      throw new Error('a query without a limit');
+    }
     return { model, request: buildRequest(spec, base) };
   });
 }
@@ -92,12 +108,12 @@ function plan(base, text) {
 const changed = (details) => ({ state: 'changed', details });
 const unavailable = (details) => ({ state: 'unavailable', details });
 
-async function check({ model, request }) {
-  const recorded = await (
-    await replayFetch(RECORDINGS)(buildRequest(model, 'https://portal.example'))
-  ).json();
+const MAX_BYTES = 5 << 20;
+
+/** The JSON of an answer as `live`, or what prevented reading it. */
+async function ask(request) {
   let status;
-  let text;
+  const chunks = [];
   try {
     const response = await fetch(request, {
       headers: { 'user-agent': 'mapstudio-nightly' },
@@ -105,23 +121,39 @@ async function check({ model, request }) {
       signal: AbortSignal.timeout(15_000),
     });
     status = response.status;
-    text = await response.text();
+    let size = 0;
+    for await (const chunk of response.body ?? []) {
+      size += chunk.length;
+      if (size > MAX_BYTES) return changed('too large');
+      chunks.push(chunk);
+    }
   } catch {
     return unavailable('no answer');
   }
   if (status !== 200) return (status >= 500 || status === 429 ? unavailable : changed)(`HTTP ${status}`);
-  let live;
   try {
-    live = JSON.parse(text);
+    return { live: JSON.parse(new TextDecoder().decode(Buffer.concat(chunks))) };
   } catch {
     return changed('not JSON');
   }
-  if (live?.error && !recorded.error) {
-    const { code } = live.error;
-    if (!Number.isInteger(code)) return changed('ArcGIS error');
-    return (code >= 500 ? unavailable : changed)(`ArcGIS error ${code}`);
+}
+
+async function check({ model, request }) {
+  const recorded = await (
+    await replayFetch(RECORDINGS)(buildRequest(model, 'https://portal.example'))
+  ).json();
+  const isUnexpected = ({ live }) =>
+    live?.error && (!recorded.error || live.error.code !== recorded.error.code);
+  let answer = await ask(request);
+  if (isUnexpected(answer)) answer = await ask(request); // it can be passing
+  if (answer.state) return answer;
+  if (isUnexpected(answer)) {
+    // The server answered, so this is a change, even with a code such as 500: a missing service has it too.
+    const { code } = answer.live.error;
+    const isUsual = Number.isInteger(code) && code >= 0 && code <= 999;
+    return changed(`ArcGIS error${isUsual ? ` ${code}` : ', unusual code'}`);
   }
-  const paths = compareTable(recorded, live);
+  const paths = compareTable(recorded, answer.live);
   return paths.length > 0 ? changed(paths.join(', ')) : { state: 'same shape' };
 }
 
@@ -177,6 +209,11 @@ async function main({ NIGHTLY_PORTAL_URL: base, NIGHTLY_REQUESTS: list }) {
     ({ name, state, details }, i) => `${i + 1}. ${name}: ${state}${details ? `: ${details}` : ''}`,
   );
   report(lines);
+  if (results.every(({ state }) => state === 'unavailable')) {
+    // Red, without an issue: otherwise nobody would notice a check that no longer checks anything.
+    console.log('::error::The server of the nightly check did not answer any request.');
+    return 1;
+  }
   if (results.some(({ state }) => state === 'unavailable')) {
     console.log('::warning::The server of the nightly check did not answer every request.');
   }

@@ -42,7 +42,12 @@ test('every item needs what all the recorded items have, and each path is given 
   ];
   assert.deepEqual(compareShape(recorded, live), ['[].name', '[].domain.type', '[].tags[]']);
   assert.deepEqual(compareShape([1, 'x'], [true]), [], 'mixed items are not compared');
-  assert.deepEqual(compareShape(recorded, []), [], 'nothing to compare');
+});
+test('an empty list does not pass for one that was recorded with items', () => {
+  assert.deepEqual(compareShape({ a: [1] }, { a: [] }), ['a[]']);
+  assert.deepEqual(compareShape({ a: [] }, { a: [] }), []);
+  const recorded = table([['a', 'String']], { a: 'x' });
+  assert.deepEqual(compareTable(recorded, { ...recorded, features: [] }), ['features[]']);
 });
 
 const table = (columns, ...rows) => ({
@@ -90,7 +95,7 @@ const layerPath = '/hidden/rest/services/hidden/MapServer/7';
 const live = (name, more) => {
   const { params } = requests.find((request) => request.name === name);
   const path = name === 'layer' ? layerPath : `${layerPath}/query`;
-  return { name, path, params: { ...params, marker: `hidden-${name}` }, ...more };
+  return { name, path, params: { resultRecordCount: '100', ...params, marker: `hidden-${name}` }, ...more };
 };
 /** The recorded answer, as another server would give it: other columns, texts and extra properties. */
 async function answer(name) {
@@ -247,7 +252,10 @@ for (const [name, reply, expected] of [
   ['a redirection, not followed', failure(302), /changed: HTTP 302/],
   ['an answer that is not JSON', () => '<html>hidden</html>', /changed: not JSON/],
   ['an ArcGIS refusal', arcgisError(499), /changed: ArcGIS error 499/],
-  ['an ArcGIS error with a strange code', arcgisError('hidden'), /changed: ArcGIS error$/m],
+  ['an ArcGIS failure', arcgisError(500), /changed: ArcGIS error 500/],
+  ['an ArcGIS error with a text as code', arcgisError('hidden'), /changed: ArcGIS error, unusual code$/m],
+  ['an ArcGIS error with a large code', arcgisError(1234567), /changed: ArcGIS error, unusual code$/m],
+  ['a huge answer', () => ' '.repeat(6 << 20), /changed: too large/],
 ]) {
   test(`${name} opens an issue`, async (t) => {
     const { status, output, calls } = await run(t, { portal: { layer: reply } });
@@ -261,17 +269,37 @@ for (const [name, reply, expected, preload] of [
   ['a silent server', () => undefined, /unavailable: no answer/, [hastened]],
   ['a server failure', failure(503), /unavailable: HTTP 503/],
   ['a request limit', failure(429), /unavailable: HTTP 429/],
-  ['an ArcGIS failure', arcgisError(500), /unavailable: ArcGIS error 500/],
 ]) {
-  test(`${name} only gives a warning`, async (t) => {
-    const { status, output, written, calls } = await run(t, { portal: { layer: reply }, preload });
-    assert.equal(status, 0, output);
-    assert.match(output, expected);
-    assert.match(output, /^::warning::/m);
-    assert.match(written, expected);
-    assert.equal(calls.length, 0);
+  test(`${name} only gives a warning, unless nothing else answers`, async (t) => {
+    const portal = { layer: reply };
+    const some = await run(t, { specs: [live('layer'), live('error')], portal, preload });
+    assert.equal(some.status, 0, some.output);
+    assert.match(some.output, /^::warning::/m);
+    const none = await run(t, { specs: [live('layer'), live('layer')], portal, preload });
+    assert.equal(none.status, 1);
+    assert.match(none.output, /^::error::/m);
+    for (const { output, written, calls } of [some, none]) {
+      assert.match(output, expected);
+      assert.match(written, expected);
+      assert.equal(calls.length, 0);
+    }
   });
 }
+test('asks once more after an ArcGIS error, which can be passing', async (t) => {
+  const replies = [arcgisError(500), () => answer('layer')];
+  const { status, output, seen } = await run(t, { portal: { layer: () => replies.shift()() } });
+  assert.equal(status, 0, output);
+  assert.equal(seen.length, 2);
+});
+test('the recorded error is only matched by the same code', async (t) => {
+  const { status, output, seen } = await run(t, {
+    specs: [live('error')],
+    portal: { error: arcgisError(500) },
+  });
+  assert.equal(status, 1);
+  assert.match(output, /1\. error: changed: ArcGIS error 500/);
+  assert.equal(seen.length, 2);
+});
 
 test('without its secrets, says so and succeeds', async (t) => {
   for (const missing of ['NIGHTLY_PORTAL_URL', 'NIGHTLY_REQUESTS']) {
@@ -283,6 +311,7 @@ test('without its secrets, says so and succeeds', async (t) => {
 });
 test('refuses unusable secrets without quoting them, before any request', async (t) => {
   const valid = live('layer');
+  const query = live('page-1');
   for (const [why, options] of [
     ['malformed', { env: { NIGHTLY_REQUESTS: '[{"name":"hidden",' } }],
     ['empty', { specs: [] }],
@@ -295,6 +324,10 @@ test('refuses unusable secrets without quoting them, before any request', async 
     ['another service', { specs: [{ ...valid, path: '/rest/services/hidden/GPServer/hidden/execute' }] }],
     ['another host', { specs: [{ ...valid, path: `http://hidden.invalid${layerPath}` }] }],
     ['another host without scheme', { specs: [{ ...valid, path: `/${layerPath}` }] }],
+    ['a token', { specs: [{ ...valid, params: { f: 'json', Token: 'hidden' } }] }],
+    ['a code', { specs: [{ ...valid, params: { f: 'json', code: 'hidden-1' } }] }],
+    ['a query for every row', { specs: [{ ...query, params: { f: 'json', where: '1=1' } }] }],
+    ['a query without parameters', { specs: [{ ...query, params: undefined }] }],
     ['not an address', { env: { NIGHTLY_PORTAL_URL: 'hidden' } }],
     ['another protocol', { env: { NIGHTLY_PORTAL_URL: 'ftp://hidden.invalid' } }],
     ['credentials', { env: { NIGHTLY_PORTAL_URL: 'https://hidden:hidden@hidden.invalid' } }],
