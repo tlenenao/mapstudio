@@ -1,4 +1,4 @@
-import type { DataResult, Entity, Zoning } from '@mapstudio/core/schema';
+import type { DataResult, Entity, Indicator, Zoning } from '@mapstudio/core/schema';
 
 export type EntityRow = {
   code: string;
@@ -49,13 +49,63 @@ export function inside(code: string, path: readonly Zoning[], rows: ZoningRows):
   return found;
 }
 
+/** `own`: the entity, as its block shows it. `rest`: the wider entity without it. */
+export type Beside = {
+  own: DataResult;
+  rest: DataResult;
+  // The reference again, judged with the threshold of `closeTo`.
+  near: DataResult;
+  // Of a rate of counts: the rows of its denominator, in the wider entity and in the rest. Null: another measure.
+  all: Rows | null;
+  others: Rows | null;
+};
+type Name = 'total' | 'previousTotal';
+export type Rows = Record<Name, number>;
+
 /**
- * The reference is shown beside the entity, and their difference is what the rest of the wider entity holds:
- * 100 minus 97 gives the 3 of the others. `rest`: the same request without the entity, judged like any other.
+ * Under this, a reference leaves too few cases for what the block masks. With one group of 1 to 4 and at least 5
+ * elsewhere, all the cases are possible from 9. A total masked with its groups can be greater: they may all be 4.
+ * `groups`: how many the data have, since a block may not show them all.
+ */
+export function closeTo(threshold: number, own: DataResult, groups: number): number {
+  const masked = own.points.filter((point) => point.masked || point.previousMasked).length;
+  const most = Math.max(1, groups > own.points.length ? groups : masked);
+  return most * (threshold - 1) + threshold;
+}
+
+/**
+ * Masks the reference when it tells, beside the entity:
+ * - what the others hold: 100 minus 97 is 3;
+ * - what the block masks, because nobody else is there;
+ * - or because few cases are left: 6 is only 1 and 5, since a rest under the threshold would be masked.
  * It cannot see other blocks: with 40 and 57 shown elsewhere on the page, 100 gives the same 3.
  */
-export const maskedLike = (reference: DataResult, rest: DataResult): DataResult => ({
-  ...reference,
-  ...(rest.totalMasked ? { total: null, totalMasked: true } : {}),
-  ...(rest.previousTotalMasked ? { previousTotal: null, previousTotalMasked: true } : {}),
-});
+export function maskedLike(
+  reference: DataResult,
+  { own, rest, near, all, others }: Beside,
+  { measure, disclosureThreshold }: Pick<Indicator, 'measure' | 'disclosureThreshold'>,
+): DataResult {
+  /** The reference is then that of the entity. */
+  const isAlone = (left: number | null | undefined) =>
+    left == null || left === 0 || (measure.kind === 'rate' && left === measure.per);
+  /** The rest is too small for the numerator, and for what is left of it: only one case fits. */
+  const isTight = (name: Name) => {
+    const rate = reference[name];
+    if (measure.kind !== 'rate' || !all || !others || rate == null) return false;
+    const some = Math.round((rate / measure.per) * all[name]);
+    const most = others[name] - (disclosureThreshold ?? 0) + 1;
+    return some > most && all[name] - some > most;
+  };
+  const hides = (name: Name) => {
+    const masked = `${name}Masked` as const;
+    if (rest[masked] || !own[masked]) return rest[masked];
+    // A sum of 0 would say that each part is 0, and so would hiding only that one: they are all hidden.
+    if (measure.kind === 'sum' || measure.kind === 'mean') return true;
+    return near[masked] || isAlone(rest[name]) || isTight(name);
+  };
+  return {
+    ...reference,
+    ...(hides('total') ? { total: null, totalMasked: true } : {}),
+    ...(hides('previousTotal') ? { previousTotal: null, previousTotalMasked: true } : {}),
+  };
+}

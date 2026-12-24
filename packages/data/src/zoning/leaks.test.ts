@@ -6,7 +6,7 @@ import { planRequest } from '../planner/plan.ts';
 import { compute, type Table } from '../runtime/compute.ts';
 import { FAILURE_RATE, PARTS, REPAIRS, WAIT_TIME } from '../testing/indicators.ts';
 import { layerAnswer, repairsIn } from '../testing/zonings.ts';
-import { maskedLike } from './reference.ts';
+import { closeTo, maskedLike } from './reference.ts';
 
 const scope = {
   period: { kind: 'year', year: 2024 },
@@ -41,6 +41,35 @@ function totals(
     known.set(key, found);
     return found;
   };
+}
+const rowsIn = (tables: readonly Table[]) => {
+  const total = Number(tables[1]?.[0]?.n);
+  return tables.length === 2 ? { total, previousTotal: 0 } : null;
+};
+const known = new Map<string, ReturnType<typeof totals>>();
+/** The reference as the client gives it. */
+function refer(
+  indicator: Indicator,
+  threshold: number,
+  own: DataResult,
+  wide: Table[],
+  rest: Table[],
+  groups = 0,
+) {
+  const judge = (limit: number) => {
+    const key = `${indicator.id} ${limit}`;
+    const found = known.get(key) ?? totals(indicator, limit);
+    known.set(key, found);
+    return found;
+  };
+  const beside = {
+    own,
+    rest: judge(threshold)(...rest),
+    near: judge(closeTo(threshold, own, groups))(...wide),
+    all: rowsIn(wide),
+    others: rowsIn(rest),
+  };
+  return maskedLike(judge(threshold)(...wide), beside, { ...indicator, disclosureThreshold: threshold });
 }
 type Case = {
   // What the reader has without the reference, then what the reference adds.
@@ -78,12 +107,12 @@ const isSmall = (count: number, threshold: number) => count > 0 && count < thres
 
 describe('a count', () => {
   test.each([3, 5, 10])('threshold %d', (threshold) => {
-    const [total, near] = [totals(REPAIRS, threshold), totals(REPAIRS, 2 * threshold - 1)];
+    const total = totals(REPAIRS, threshold);
     const cases = upTo(59).flatMap((own) =>
       upTo(199).map((rest): Case => {
         const wide: Table = [{ n: own + rest }];
         const mine = total([{ n: own }]);
-        const shown = maskedLike(total(wide), { own: mine, rest: total([{ n: rest }]), near: near(wide) });
+        const shown = refer(REPAIRS, threshold, mine, [wide], [[{ n: rest }]]);
         return {
           before: shownIn(mine),
           after: shownIn(shown),
@@ -100,7 +129,6 @@ describe('a count', () => {
     expect(cases.filter(({ after }) => after === '?').length / cases.length).toBeLessThan(0.1);
   });
   test.each([3, 5])('in two groups, threshold %d', (threshold) => {
-    const [total, near] = [totals(REPAIRS, threshold), totals(REPAIRS, 2 * threshold - 1)];
     const grouped = totals(REPAIRS, threshold, { kind: 'dimension', dimension: 'zone', limit: 5 });
     const sizes = upTo(2 * threshold + 2);
     const most = 40;
@@ -111,7 +139,7 @@ describe('a count', () => {
             counts.flatMap((n, i) => (n > 0 ? [{ zone_code: 'AB'[i] as string, zone_name: 'x', n }] : []));
           const mine = grouped(table([a, b]));
           const wide: Table = [{ n: a + b + rest }];
-          const shown = maskedLike(total(wide), { own: mine, rest: total([{ n: rest }]), near: near(wide) });
+          const shown = refer(REPAIRS, threshold, mine, [wide], [[{ n: rest }]], (a && 1) + (b && 1));
           const inside = a + b + rest <= most;
           return {
             before: JSON.stringify([mine.points, shownIn(mine)]),
@@ -136,7 +164,7 @@ test.each([
   [3, 14],
   [5, 18],
 ])('a rate, threshold %d', (threshold, most) => {
-  const [total, near] = [totals(FAILURE_RATE, threshold), totals(FAILURE_RATE, 2 * threshold - 1)];
+  const total = totals(FAILURE_RATE, threshold);
   const tables = (some: number, all: number): [Table, Table] => [[{ n: some }], [{ n: all }]];
   const cases: Case[] = [];
   for (const all of upTo(most))
@@ -145,8 +173,7 @@ test.each([
         for (const elsewhere of upTo(others)) {
           const mine = total(...tables(some, all));
           const wide = tables(some + elsewhere, all + others);
-          const rest = total(...tables(elsewhere, others));
-          const shown = maskedLike(total(...wide), { own: mine, rest, near: near(...wide) });
+          const shown = refer(FAILURE_RATE, threshold, mine, wide, tables(elsewhere, others));
           const small = (count: number, of: number) =>
             isSmall(count, threshold) || isSmall(of - count, threshold);
           cases.push({
@@ -166,7 +193,7 @@ test.each([
   ['a sum', PARTS],
   ['a mean', WAIT_TIME],
 ])('%s, threshold 3', (_, indicator) => {
-  const [total, near] = [totals(indicator, 3), totals(indicator, 5)];
+  const total = totals(indicator, 3);
   const table = (c: number, s: number): Table => [{ n: c, c, s: c === 0 ? null : s }];
   const cases: Case[] = [];
   for (const c of upTo(6))
@@ -175,8 +202,7 @@ test.each([
         for (const elsewhere of upTo(4 * others)) {
           const mine = total(table(c, s));
           const wide = table(c + others, s + elsewhere);
-          const rest = total(table(others, elsewhere));
-          const shown = maskedLike(total(wide), { own: mine, rest, near: near(wide) });
+          const shown = refer(indicator, 3, mine, [wide], [table(others, elsewhere)]);
           cases.push({
             before: `${c} ${others} ${shownIn(mine)}`,
             after: shownIn(shown),

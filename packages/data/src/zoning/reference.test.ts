@@ -355,6 +355,28 @@ describe('under a threshold', () => {
     serve(number([...inMonths('Z01', [4, 4]), ...inMonths('Z02', [30])]));
     expect((await refer(guarded(), { groupBy }, Z('Z01')))?.total).toBe(38);
   });
+  test('few cases left: two groups of 1, a rate, a sum', async () => {
+    const rowsOf = (code: string, failed: number, fixed: number, month = 0) =>
+      repairsIn([[code, failed + fixed]]).map((one, i) => ({
+        ...one,
+        outcome: i < failed ? 'failed' : 'fixed',
+        repaired_on: Date.UTC(2024, month, 1),
+      }));
+    const show = async (measure: Indicator['measure'], rows: LayerRow[], more: Partial<DataRequest> = {}) => {
+      serve(rows.map((one, i) => ({ ...one, OBJECTID: i })));
+      return (await refer({ ...guarded(measure), disclosureThreshold: 3 }, more, Z('Z01')))?.total;
+    };
+    const months = [...rowsOf('Z01', 0, 1), ...rowsOf('Z01', 0, 1, 1)];
+    const groupBy = { kind: 'time', unit: 'month' } as const;
+    // 6 could not be 2 and 2, and 2 elsewhere.
+    expect(await show(REPAIRS.measure, [...months, ...rowsOf('Z02', 0, 4)], { groupBy })).toBe(null);
+    expect(await show(REPAIRS.measure, [...months, ...rowsOf('Z02', 0, 5)], { groupBy })).toBe(7);
+    // 5 out of 10 could only be 2 out of 4, and 3 out of 6.
+    expect(await show(FAILURE_RATE.measure, [...rowsOf('Z01', 2, 2), ...rowsOf('Z02', 3, 3)])).toBe(null);
+    expect(await show(FAILURE_RATE.measure, [...rowsOf('Z01', 2, 2), ...rowsOf('Z02', 3, 13)])).toBe(25);
+    expect(await show(PARTS.measure, [...rowsOf('Z01', 0, 2), ...rowsOf('Z02', 0, 60)])).toBe(null);
+    expect(await show(PARTS.measure, [...rowsOf('Z01', 0, 3), ...rowsOf('Z02', 0, 3)])).toBe(6);
+  });
   test('the comparison is judged on its own', async () => {
     const before = repairsIn([
       ['Z01', 2],

@@ -4,6 +4,7 @@ export {
   type DataClient,
   type DataClientDeps,
   queryKey,
+  referenceKey,
 } from './client.ts';
 export { type ComputeInput, compute, type Table } from './compute.ts';
 export type { TokenSource } from './token.ts';
