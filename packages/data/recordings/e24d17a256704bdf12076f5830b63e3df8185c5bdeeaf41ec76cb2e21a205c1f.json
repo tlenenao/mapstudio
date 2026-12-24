@@ -1,0 +1,16 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://portal.example/server/rest/services/Synthetic/Accidents/MapServer/0",
+    "params": [
+      {
+        "name": "f",
+        "value": "json"
+      }
+    ],
+    "body": ""
+  },
+  "status": 200,
+  "contentType": "application/json; charset=UTF-8",
+  "body": "{\"currentVersion\":11.5,\"id\":0,\"name\":\"Accidents\",\"type\":\"Feature Layer\",\"description\":\"Synthetic data\",\"geometryType\":\"esriGeometryPoint\",\"sourceSpatialReference\":{\"wkid\":4326,\"latestWkid\":4326},\"copyrightText\":\"\",\"parentLayer\":null,\"subLayers\":[],\"minScale\":0,\"maxScale\":0,\"defaultVisibility\":true,\"extent\":{\"xmin\":0,\"ymin\":0,\"xmax\":3,\"ymax\":2,\"spatialReference\":{\"wkid\":4326,\"latestWkid\":4326}},\"hasAttachments\":false,\"displayField\":\"zone_name\",\"typeIdField\":null,\"fields\":[{\"name\":\"OBJECTID\",\"type\":\"esriFieldTypeOID\",\"alias\":\"OBJECTID\",\"domain\":null},{\"name\":\"zone_code\",\"type\":\"esriFieldTypeString\",\"alias\":\"zone_code\",\"length\":3,\"domain\":null},{\"name\":\"zone_name\",\"type\":\"esriFieldTypeString\",\"alias\":\"zone_name\",\"length\":50,\"domain\":null},{\"name\":\"severity\",\"type\":\"esriFieldTypeString\",\"alias\":\"severity\",\"length\":10,\"domain\":null},{\"name\":\"injured\",\"type\":\"esriFieldTypeInteger\",\"alias\":\"injured\",\"domain\":null},{\"name\":\"response_min\",\"type\":\"esriFieldTypeDouble\",\"alias\":\"response_min\",\"domain\":null},{\"name\":\"accident_date\",\"type\":\"esriFieldTypeDate\",\"alias\":\"accident_date\",\"length\":8,\"domain\":null},{\"name\":\"SHAPE\",\"type\":\"esriFieldTypeGeometry\",\"alias\":\"SHAPE\",\"domain\":null}],\"geometryField\":{\"name\":\"SHAPE\",\"type\":\"esriFieldTypeGeometry\",\"alias\":\"SHAPE\"},\"relationships\":[],\"capabilities\":\"Map,Query,Data\",\"maxRecordCount\":100,\"supportsStatistics\":true,\"supportsAdvancedQueries\":true,\"supportedQueryFormats\":\"JSON, geoJSON, PBF\",\"useStandardizedQueries\":true,\"advancedQueryCapabilities\":{\"useStandardizedQueries\":true,\"supportsStatistics\":true,\"supportsPercentileStatistics\":true,\"supportsHavingClause\":true,\"supportsOrderBy\":true,\"supportsDistinct\":true,\"supportsCountDistinct\":true,\"supportsPagination\":true,\"supportsReturningQueryExtent\":true,\"supportsQueryWithDistance\":true,\"supportsSqlExpression\":true},\"dateFieldsTimeReference\":null,\"datesInUnknownTimezone\":false}"
+}

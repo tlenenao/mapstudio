@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://portal.example/server/rest/services/Synthetic/Accidents/MapServer/0/query",
+    "params": [
+      {
+        "name": "f",
+        "value": "json"
+      },
+      {
+        "name": "where",
+        "value": "1=1"
+      },
+      {
+        "name": "outStatistics",
+        "value": "[{\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"accidents\",\"statisticType\":\"count\"},{\"onStatisticField\":\"injured\",\"outStatisticFieldName\":\"injured_sum\",\"statisticType\":\"sum\"},{\"onStatisticField\":\"response_min\",\"outStatisticFieldName\":\"response_avg\",\"statisticType\":\"avg\"},{\"onStatisticField\":\"response_min\",\"outStatisticFieldName\":\"response_lowest\",\"statisticType\":\"min\"},{\"onStatisticField\":\"response_min\",\"outStatisticFieldName\":\"response_highest\",\"statisticType\":\"max\"}]"
+      }
+    ],
+    "body": ""
+  },
+  "status": 200,
+  "contentType": "application/json; charset=UTF-8",
+  "body": "{\"displayFieldName\":\"\",\"fieldAliases\":{\"accidents\":\"accidents\",\"injured_sum\":\"injured_sum\",\"response_avg\":\"response_avg\",\"response_lowest\":\"response_lowest\",\"response_highest\":\"response_highest\"},\"fields\":[{\"name\":\"accidents\",\"type\":\"esriFieldTypeInteger\",\"alias\":\"accidents\"},{\"name\":\"injured_sum\",\"type\":\"esriFieldTypeDouble\",\"alias\":\"injured_sum\"},{\"name\":\"response_avg\",\"type\":\"esriFieldTypeDouble\",\"alias\":\"response_avg\"},{\"name\":\"response_lowest\",\"type\":\"esriFieldTypeDouble\",\"alias\":\"response_lowest\"},{\"name\":\"response_highest\",\"type\":\"esriFieldTypeDouble\",\"alias\":\"response_highest\"}],\"features\":[{\"attributes\":{\"accidents\":240,\"injured_sum\":291,\"response_avg\":12.122727272727273,\"response_lowest\":2,\"response_highest\":21.75}}]}"
+}
