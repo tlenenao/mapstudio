@@ -1,11 +1,9 @@
-import { disclose } from './disclosure.ts';
-
 type Table = readonly (readonly number[])[];
 type Cell = readonly [row: number, column: number];
 export type Margins = { rows: ReadonlySet<number>; columns: ReadonlySet<number>; total: boolean };
 export type CrossOptions = {
-  // The hidden totals, if they were judged elsewhere.
-  margins?: Margins;
+  // The totals that each grouping alone hides.
+  margins: Margins;
   // The rows that each count is a part of, when a reader may know them: the denominators of a rate. What is left
   // of them is then judged as the counts are.
   of?: Table;
@@ -26,7 +24,7 @@ const at = (table: Table, row: number, column: number) => table[row]?.[column] a
 
 /**
  * Which cells of a table of counts to hide (ADR-73), as `row:column`, when a reader also knows the total of every
- * row and of every column that `disclose` leaves visible.
+ * row and of every column that `margins` leaves visible.
  *
  * Two hidden cells in each line are not enough: lines can be combined. So a hidden cell must be part of a loop of
  * hidden cells, taken in turn along a row and along a column, that one can add to and one subtract from without
@@ -39,8 +37,8 @@ const at = (table: Table, row: number, column: number) => table[row]?.[column] a
 export function crossDisclose(
   counts: Table,
   threshold: number,
-  { margins: given, of, amounts }: CrossOptions = {},
-): Margins & { hidden: ReadonlySet<string> } {
+  { margins, of, amounts }: CrossOptions,
+): ReadonlySet<string> {
   const height = counts.length;
   const width = counts[0]?.length ?? 0;
   const known = withTotals(of ?? counts);
@@ -51,25 +49,6 @@ export function crossDisclose(
   const rows = counts.map((_, row) => row);
   const columns = (counts[0] ?? []).map((_, column) => column);
   const some = (test: (table: Table) => boolean) => tables.some(test);
-
-  const judge = (): Margins => {
-    const found = tables.map((table) => [
-      disclose(
-        rows.map((row) => at(table, row, width)),
-        threshold,
-      ),
-      disclose(
-        columns.map((column) => at(table, height, column)),
-        threshold,
-      ),
-    ]);
-    return {
-      rows: new Set(found.flatMap(([ofRows]) => [...(ofRows?.hidden ?? [])])),
-      columns: new Set(found.flatMap(([, ofColumns]) => [...(ofColumns?.hidden ?? [])])),
-      total: found.flat().some(({ total }) => total),
-    };
-  };
-  const margins = given ?? judge();
 
   // The cells of a line whose visible total is 0 are known to be 0.
   const isEmptyRow = (row: number) => !margins.rows.has(row) && some((table) => at(table, row, width) === 0);
@@ -179,7 +158,12 @@ export function crossDisclose(
       }
       return [];
     }
-    if (best === Infinity) return [];
+    // Without any loop, nothing less than the whole table protects a small one, unless its line is shown at 0 or
+    // 100 %, which gives it anyway.
+    if (best === Infinity)
+      return isSmall(row, column) && !isKnown(row, column)
+        ? cells.filter((other) => costOf(...other) > 0 && costOf(...other) < Infinity)
+        : [];
     const { costs } = costsFrom(way[0], -1, cell, false);
     const { costs: rest } = costsFrom(way[1], -1, cell, true);
     return cells.filter(([i, j]) => {
@@ -212,5 +196,5 @@ export function crossDisclose(
     for (const [row, column] of more) (hidden[row] as boolean[])[column] = true;
   }
   const found = cells.filter(([row, column]) => row < height && column < width && isHidden(row, column));
-  return { hidden: new Set(found.map(([row, column]) => `${row}:${column}`)), ...margins };
+  return new Set(found.map(([row, column]) => `${row}:${column}`));
 }

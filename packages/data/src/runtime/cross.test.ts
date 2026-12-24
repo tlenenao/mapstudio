@@ -18,16 +18,18 @@ const shownOf = (counts: Counts, hidden: ReadonlySet<string>) =>
   counts.map((row, i) => row.map((count, j) => (hidden.has(`${i}:${j}`) ? '#' : count)));
 
 /** With the totals of both groupings, as `compute` judges them. */
-const crossed = (
+function crossed(
   counts: Counts,
   threshold: number,
-  { of, ...options }: Partial<CrossOptions> & { of?: Counts } = {},
-) =>
-  crossDisclose(counts, threshold, {
-    margins: marginsOf(counts, threshold, of),
-    ...(of ? { of } : {}),
-    ...options,
-  });
+  {
+    of,
+    margins = marginsOf(counts, threshold, of),
+    ...amounts
+  }: Partial<CrossOptions> & { of?: Counts } = {},
+) {
+  const hidden = crossDisclose(counts, threshold, { margins, ...(of ? { of } : {}), ...amounts });
+  return { hidden, ...margins };
+}
 
 const nothingHidden = { rows: new Set<number>(), columns: new Set<number>(), total: false };
 
@@ -410,20 +412,34 @@ describe('every table up to a total', () => {
     });
     expect(found).toEqual([]);
   });
+  /** The first two columns are the numerator, the last two what is left of the denominator. */
+  function shownRate(both: Counts) {
+    const some = both.map((row) => row.slice(0, 2));
+    const of = both.map((row) => [0, 1].map((j) => (row[j] as number) + (row[j + 2] as number)));
+    const { hidden, rows, columns, total } = crossed(some, 3, { of });
+    const totals = [
+      masked(some.map(sumOf), rows),
+      masked(transposed(some).map(sumOf), columns),
+      total ? '#' : sumOf(some.flat()),
+      of,
+    ];
+    return { totals, cells: shownOf(some, hidden) };
+  }
   test('rates of known denominators, 2 × 2 up to 10, threshold 3', () => {
-    // The first two columns are the numerator, the last two what is left of the denominator.
-    const found = givenAway(tablesUpTo(2, 4, 10), 3, (both) => {
-      const some = both.map((row) => row.slice(0, 2));
-      const of = both.map((row) => [0, 1].map((j) => (row[j] as number) + (row[j + 2] as number)));
-      const { hidden, rows, columns, total } = crossed(some, 3, { of });
-      const totals = [
-        masked(some.map(sumOf), rows),
-        masked(transposed(some).map(sumOf), columns),
-        total ? '#' : sumOf(some.flat()),
-        of,
-      ];
-      return { totals, cells: shownOf(some, hidden) };
-    });
-    expect(found).toEqual([]);
+    expect(givenAway(tablesUpTo(2, 4, 10), 3, shownRate)).toEqual([]);
+  });
+  test('rates of 11 and 9, 13 and 9, threshold 3', () => {
+    const upTo = (most: number) => Array.from({ length: most + 1 }, (_, count) => count);
+    const tables = upTo(11).flatMap((a) =>
+      upTo(9).flatMap((b) =>
+        upTo(13).flatMap((c) =>
+          upTo(9).map((d) => [
+            [a, b, 11 - a, 9 - b],
+            [c, d, 13 - c, 9 - d],
+          ]),
+        ),
+      ),
+    );
+    expect(givenAway(tables, 3, shownRate)).toEqual([]);
   });
 });

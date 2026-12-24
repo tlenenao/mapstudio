@@ -187,7 +187,7 @@ export function planRequest(
 
   if (
     request.spread &&
-    (['count', 'distinct', 'rate'].includes(indicator.measure.kind) || groupBy.kind === 'none')
+    (splitBy || groupBy.kind === 'none' || ['count', 'distinct', 'rate'].includes(indicator.measure.kind))
   )
     return refuse('spread-not-computable');
 

@@ -491,9 +491,12 @@ export function compute({
         const options = {
           margins,
           ...(term === 'numerator' && isShare(measure) ? { of: cellsOf('denominator', ({ n }) => n) } : {}),
-          ...(simple.kind === 'sum' ? { amounts: cellsOf(term, ({ s }) => s) } : {}),
+          // The rows of a mean may be known: it then gives its sum.
+          ...(simple.kind === 'sum' || simple.kind === 'mean'
+            ? { amounts: cellsOf(term, ({ s }) => s) }
+            : {}),
         };
-        return [...crossDisclose(counts, threshold, options).hidden];
+        return [...crossDisclose(counts, threshold, options)];
       }),
     );
     return new Set(found);
