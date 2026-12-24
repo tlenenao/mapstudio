@@ -272,19 +272,49 @@ const countsOf = (marks: readonly Mark[]): string[] => {
   ];
 };
 
-// "5" of "5–9 ans", "10000" of "10 000 et plus", "-5" of "de -5 à 0". "Moins de 5" is before "5–9".
-function rankOf(label: string): number | null {
-  const [, sign, digits] = /(?:(?<![\p{L}\d])([-−]))?(\d+(?:\s\d{3})*(?:[.,]\d+)?)/u.exec(label) ?? [];
-  if (digits === undefined) return null;
-  const value = Number(digits.replace(/\s/g, '').replace(',', '.')) * (sign ? -1 : 1);
-  return /^\s*(?:moins|avant|<)/i.test(label) ? value - 1e-6 : value;
+// "5–9 ans", "De 5 à 9", "Moins de 5 ans", "65 et plus", "12 ans": a range and its units. Null: anything else.
+const NUMBER = String.raw`([-−]?\d+(?:\s\d{3})*(?:[.,]\d+)?)\s*([\p{L}%€]*?)`;
+const RANGE = new RegExp(
+  String.raw`^\s*(?:(moins de|avant|<)|(plus de|après|>)|(à partir de|≥)|de|entre)?\s*${NUMBER}(?:\s*(?:[-–—]|à|et)\s*${NUMBER})?\s*(?:(\+|(?:et|ou) (?:plus|\+)|et au-delà)|((?:et|ou) moins))?\s*$`,
+  'iu',
+);
+function rangeOf(label: string): { low: number; high: number; units: string[] } | null {
+  const found = RANGE.exec(label.replace(/\s/g, ' '));
+  if (!found) return null;
+  const [, under, over, since, first = '', unit = '', second = first, other = '', more, less] = found;
+  const [from, to] = [first, second].map((one) =>
+    Number(one.replaceAll(' ', '').replace('−', '-').replace(',', '.')),
+  ) as [number, number];
+  if (to < from) return null;
+  const units = [unit, other].flatMap((one) => one.toLowerCase().replace(/s$/, '') || []);
+  // Both ends are included, except those of "moins de" and "plus de".
+  const low = under || less ? Number.NEGATIVE_INFINITY : over ? from + 1 : from;
+  const high = over || since || more ? Number.POSITIVE_INFINITY : under ? to - 1 : to;
+  return { low, high, units };
 }
-function slicesOf(rows: readonly Line[]): Line[] | null {
-  const ranked = rows
-    .filter(({ key }) => key !== NONE)
-    .map((row) => ({ row, rank: row.key === OTHERS ? null : rankOf(row.label) }));
-  if (ranked.length === 0 || ranked.some(({ rank }) => rank === null)) return null;
-  return ranked.sort((a, b) => (a.rank as number) - (b.rank as number)).map(({ row }) => row);
+type Slice = Line & { low: number; high: number };
+function slicesOf(rows: readonly Line[]): Slice[] | null {
+  const named = rows.filter(({ key }) => key !== NONE);
+  const units = new Set<string>();
+  const slices = named.flatMap((row) => {
+    const range = row.key === OTHERS ? null : rangeOf(row.label);
+    for (const unit of range?.units ?? []) units.add(unit);
+    return range ? [{ ...row, low: range.low, high: range.high }] : [];
+  });
+  if (slices.length === 0 || slices.length < named.length || units.size > 1) return null;
+  // Not a number between two open ends, which their other ends then order.
+  return slices.sort((a, b) => a.low - b.low || a.high - b.high);
+}
+// The length of a bar says nothing of the extent of its slice, nor of those that are not there.
+function unevenOf(slices: readonly Slice[]): string[] {
+  const extents = slices.map(({ low, high }) => high - low).filter(Number.isFinite);
+  const missing = slices.some(({ low }, i) => i > 0 && low > (slices[i - 1]?.high ?? low) + 1);
+  return [
+    ...(extents.some((extent) => Math.abs(extent - (extents[0] ?? 0)) > 1e-6)
+      ? ['Tranches d’étendues différentes']
+      : []),
+    ...(missing ? ['Tranches manquantes'] : []),
+  ];
 }
 const unnamed = (rows: readonly Line[], columns: readonly Mark[], result: DataResult): string | null => {
   const row = rows.find(({ key }) => key === NONE);
@@ -306,7 +336,7 @@ const solid = (boxes: readonly Box[], fill: string): SvgNode[] => {
 function pyramid({ result, options: { highlight } }: ChartInput) {
   const { rows, columns } = gridOf(result);
   // Not null: `problems` has seen to it.
-  const slices = slicesOf(rows) as Line[];
+  const slices = slicesOf(rows) as Slice[];
   const cells = cellsOf(slices);
   const reading = readingOf(result);
   const values = valuesOf(cells);
@@ -316,7 +346,7 @@ function pyramid({ result, options: { highlight } }: ChartInput) {
   return (pen: Pen): Drawn | null => {
     const { em, line, width, theme } = pen;
     const { muted, line: grid } = theme.colors;
-    const notes = legend(pen, notesOf(cells, reading, false));
+    const notes = legend(pen, [...notesOf(cells, reading, false), ...unevenOf(slices).map(note)]);
     if (!notes || (none !== null && pen.measure(none) > width)) return null;
     const names = namesOf(
       slices.map(({ label }) => label),
@@ -334,6 +364,8 @@ function pyramid({ result, options: { highlight } }: ChartInput) {
     const direct = rowIn(end) >= line && half - beside >= 0.12 * width;
     const row = rowIn(direct ? end : end - 1.4 * line);
     if (!heads || row < 0.5) return null;
+    // Smaller text rather than some of the names only, when there are few.
+    if (row < line && slices.length <= 20 && !pen.cutMiddle) return null;
     // The last figure of the axis is centered on the end of the bars.
     const domain = domainOf(values, reading.unit);
     const axis = direct
@@ -445,7 +477,7 @@ function describePyramid({ result }: ChartInput): string {
       const among = slices.some(({ cells }) => cells[side]?.masked) ? ' affiché' : '';
       return [`${short(label)} : maximum${among} ${write(value, result)} (${short(slice)}).`];
     }),
-    ...(none === null ? [] : [`${none}.`]),
+    ...[...unevenOf(slices), ...(none === null ? [] : [none])].map((one) => `${one}.`),
     ...countsOf(cellsOf(slices)),
   ].join(' ');
 }
@@ -458,18 +490,57 @@ function matrixOf(result: DataResult): { rows: Line[]; columns: Mark[]; turned: 
   const turned = columns.map((column, i) => ({ ...column, cells: rows.map(({ cells }) => cells[i]) }));
   return { rows: turned, columns: rows, turned: true };
 }
-// Limits between up to five classes of the same number of values, rounded to two figures. No class is empty.
-function limitsOf(values: readonly number[], unit: number): number[] {
+// Limits between up to five classes of about the same number of values, each the lowest value of its class. They
+// are rounded to two figures, of their own or of the range when values are close. No class is empty.
+function limitsOf(values: readonly number[], unit: number, asRead: (value: number) => number): number[] {
   const limits: number[] = [];
+  const range = Math.max(...values) - Math.min(...values);
   for (const share of [0.2, 0.4, 0.6, 0.8]) {
     const exact = quantile(values, share) ?? 0;
-    const step = Math.max(unit, 10 ** (Math.floor(Math.log10(Math.abs(exact) || 1)) - 1));
-    const limit = Math.round(exact / step) * step;
+    const figures = Math.floor(Math.log10(Math.min(Math.abs(exact) || range, range) || 1)) - 1;
+    const step = Math.max(unit, 10 ** figures);
+    const limit = asRead(Math.round(exact / step) * step);
     const last = limits.at(-1) ?? Number.NEGATIVE_INFINITY;
     if (values.some((value) => value >= last && value < limit) && values.some((value) => value >= limit))
       limits.push(limit);
   }
   return limits;
+}
+const VOWEL = 'aeiouyà-æè-öù-ÿœ';
+// Between two syllables: "Ir|ré|pa|rable".
+const SYLLABLE = new RegExp(
+  String.raw`(?<=\p{L}{2})(?<![bcdfgptv](?=[lrhn]))(?=[^\P{L}${VOWEL}][${VOWEL}]\p{L})`,
+  'iu',
+);
+// A name in a narrow column, with words split by a hyphen. Null: more than three lines.
+function hyphenated(name: string, width: number, { measure }: Pen): string[] | null {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of name.split(' '))
+    for (const [i, part] of word.split(SYLLABLE).entries()) {
+      const end = i === word.split(SYLLABLE).length - 1 ? '' : '-';
+      const longer = line + (i === 0 && line ? ' ' : '') + part;
+      if (measure(longer + end) <= width) line = longer;
+      else {
+        if (line) lines.push(i === 0 ? line : `${line}-`);
+        if (measure(part + end) > width || lines.length > 2) return null;
+        line = part;
+      }
+    }
+  return [...lines, line];
+}
+// Names of columns, whole when possible. Null: they would say too little, smaller text may do better.
+function columnNames(names: readonly string[], width: number, pen: Pen): string[][] | null {
+  const plain = namesOf(names, width, 2, pen);
+  const isCut = (lines: readonly string[], i: number) => lines.join(' ') !== names[i];
+  if (plain && !plain.some(isCut)) return plain;
+  const split = names.map((name, i) => {
+    const lines = plain?.[i];
+    return lines && !isCut(lines, i) ? lines : hyphenated(name, width, pen);
+  });
+  if (split.every((lines) => lines !== null)) return split;
+  const poor = plain?.some((lines, i) => isCut(lines, i) && lines.join(' ').length < 10);
+  return poor && !pen.cutMiddle ? null : plain;
 }
 function heatmap({ result, options: { highlight } }: ChartInput) {
   const { rows, columns, turned } = matrixOf(result);
@@ -478,8 +549,8 @@ function heatmap({ result, options: { highlight } }: ChartInput) {
   // Two values that read the same must have the same class.
   const asRead = (value: number) => Number(value.toFixed(result.decimals));
   const values = valuesOf(cells).map(asRead);
-  const limits = limitsOf(values, reading.unit);
-  const ends = [Math.min(...values), ...limits, Math.max(...values)];
+  const allLimits = limitsOf(values, reading.unit, asRead);
+  const [low, high] = [Math.min(...values), Math.max(...values)];
   const ordered =
     columns.every(({ key }) => /^\d{4}(-|$)/.test(key)) && (turned || result.split?.kind === 'time');
   const widest = (pen: Pen) => max(values.map((value) => pen.measure(reading.format(value))));
@@ -489,27 +560,47 @@ function heatmap({ result, options: { highlight } }: ChartInput) {
     const { sequential } = theme.palettes;
     const colorOf = (rank: number) =>
       sequential[limits.length === 0 ? 1 : Math.round((rank * 4) / limits.length)] as string;
-    const notes = legend(pen, notesOf(cells, reading, false));
+    // Fewer classes, as a last resort: their key is shorter.
+    const limits = pen.cutMiddle
+      ? allLimits.filter((_, i) => i % 2 === 1 || allLimits.length === 1)
+      : allLimits;
+    const ends = [low, ...limits, high].map(reading.format);
+    // "21 à 30": only whole values have a last one before the next limit. Beyond 1e15, one no longer counts.
+    const spans =
+      result.decimals > 0 || Math.max(-low, high) >= 1e15
+        ? null
+        : [low, ...limits].map((from, i) => {
+            const to = i < limits.length ? (limits[i] as number) - 1 : high;
+            const start = formatNumber(from, { decimals: 0, unit: '' });
+            return from === to ? reading.format(from) : `${start} à ${reading.format(to)}`;
+          });
+    // The key: a single value; or the classes side by side, with their values under them, or their limits.
+    const one = low === high;
+    const widthOf = (texts: readonly string[]) => max(texts.map((text) => pen.measure(text))) + 0.8 * em;
+    const named = spans !== null && spans.length * widthOf(spans) <= width ? spans : null;
+    const [side, step] = [0.7 * em, widthOf(named ?? ends)];
+    if (!named && (one ? 0.3 * em + step : (limits.length + 2) * step) > width) return null;
+    const notes = legend(pen, [
+      ...notesOf(cells, reading, false),
+      ...(named || limits.length === 0 ? [] : [note('Borne basse incluse')]),
+    ]);
     if (!notes) return null;
-    // The key: the classes side by side, with their limits under them; or a single value.
-    const figures = (limits.length === 0 ? ends.slice(0, 1) : ends).map(reading.format);
-    const figure = max(figures.map((one) => pen.measure(one)));
-    const [side, step] = [0.7 * em, figure + 0.8 * em];
-    const one = limits.length === 0;
-    if ((one ? 1.1 * em + figure : (limits.length + 2) * step) > width) return null;
     const key = notes.height;
-    const from = one ? 0 : pen.measure(figures[0] as string) / 2;
+    const from = one || named ? 0 : pen.measure(ends[0] as string) / 2;
     const classes = Array.from({ length: limits.length + 1 }, (_, i) =>
       bar({ x: from + i * step, y: key + 0.22 * em, width: one ? side : step, height: side }, colorOf(i)),
     );
-    const labels = figures.map((label, i) =>
-      one
-        ? pen.write(1.1 * em, key + ASCENT * em, label, { fill: muted })
-        : pen.write(from + i * step, key + side + (0.3 + ASCENT) * em, label, {
-            anchor: 'middle',
-            fill: muted,
-          }),
-    );
+    const labels = one
+      ? [pen.write(1.1 * em, key + ASCENT * em, ends[0] as string, { fill: muted })]
+      : (named ?? ends).flatMap((label, i, all) =>
+          // The last class may hold a single value, its limit.
+          label === all[i - 1]
+            ? []
+            : pen.write(from + (named ? i + 0.5 : i) * step, key + side + (0.3 + ASCENT) * em, label, {
+                anchor: 'middle',
+                fill: muted,
+              }),
+        );
     const head = key + (one ? 0 : side + 0.3 * em) + 1.5 * line;
 
     const left = rowNames(pen, rows, 0.34, 2 * line, turned ? null : highlight)?.width;
@@ -519,10 +610,10 @@ function heatmap({ result, options: { highlight } }: ChartInput) {
     const middleOf = (column: number) => start + (column + 0.5) * across;
     const titles = ordered
       ? []
-      : namesOf(
+      : columnNames(
           columns.map(({ label }) => label),
           across - 0.4 * em,
-          ...([2, pen] as const),
+          pen,
         );
     if (!titles) return null;
     const lines = ordered ? labelRows(columns) : max(titles.map(({ length }) => length));
@@ -642,13 +733,11 @@ function join({ result, others }: ChartInput, sized: boolean): Joined {
       else dots.push({ key, label: marks[0]?.label ?? key, values });
     }
   }
-  const under = dots.length - new Set(dots.map(({ values }) => `${values[0]} ${values[1]}`)).size;
   const notes = [
     ...(masked ? [count(masked, 'groupe protégé', 'groupes protégés')] : []),
     ...(missing ? [count(missing, 'groupe sans donnée', 'groupes sans donnée')] : []),
     ...(flat ? [`${count(flat, 'groupe', 'groupes')} de taille nulle ou négative`] : []),
     ...(rest ? ['Groupes de « Autres » non placés'] : []),
-    ...(under ? [count(under, 'point caché par un autre', 'points cachés par d’autres')] : []),
   ];
   return { dots, masked, notes };
 }
@@ -684,6 +773,17 @@ function sizesOf(high: number, unit: number): number[] {
 
 type Dot = { key: string; label: string; x: number; y: number; r: number };
 type Area = { left: number; right: number; top: number; bottom: number };
+// Two circles that are closer than this, in mm, all around, read as one.
+const APART = 0.3;
+function hiddenIn(dots: readonly Dot[]): number {
+  const seen: Dot[] = [];
+  for (const dot of dots)
+    if (!seen.some(({ x, y, r }) => Math.hypot(x - dot.x, y - dot.y) + Math.abs(r - dot.r) < APART))
+      seen.push(dot);
+  return dots.length - seen.length;
+}
+const hiddenNote = (n: number) => count(n, 'point caché par un autre', 'points cachés par d’autres');
+const namelessNote = (n: number) => count(n, 'point sans nom', 'points sans nom');
 const MAX_NAMES = 12;
 // The highlighted one, then from the farthest to the middle, as long as a name touches nothing.
 function nameDots(
@@ -710,7 +810,8 @@ function nameDots(
     !dots.some(
       ({ x, y, r, key }) =>
         key !== own.key &&
-        Math.hypot(x - Math.min(Math.max(x, left), right), y - Math.min(Math.max(y, top), bottom)) < r,
+        Math.hypot(x - Math.min(Math.max(x, left), right), y - Math.min(Math.max(y, top), bottom)) <
+          r + (own.key === highlight ? 0 : 0.3 * em),
     );
   const nodes: SvgNode[] = [];
   for (const dot of dots.toSorted((a, b) => far(b) - far(a)).slice(0, 4 * MAX_NAMES)) {
@@ -788,7 +889,7 @@ const relation = (sized: boolean) => (input: ChartInput) => {
     if (!names || keyWidth > width) return null;
     const [nameX, nameY, nameSize] = names as [string[], string[], string[] | undefined];
 
-    const layout = (reserved: string[]): { said: string[]; drawn: Drawn } | null => {
+    const layout = (reserved: readonly string[]): { fits: boolean; drawn: Drawn } | null => {
       const items = notes.map(note);
       const kept = legend(pen, [...items, ...reserved.map(note)]);
       if (!kept) return null;
@@ -808,11 +909,25 @@ const relation = (sized: boolean) => (input: ChartInput) => {
       const y = (value: number) => bottom - pad - ((value - axisY.low) / (axisY.high - axisY.low)) * span;
 
       const [cropX, cropY] = [isCropped(x.axis), isCropped(axisY)];
-      const said = cropX || cropY ? [NOT_FROM_ZERO[cropX && cropY ? 'both' : cropX ? 'x' : 'y']] : [];
       const placed = dots.map(({ key, label, values }): Dot => {
         const r = sized ? radiusOf(values[2] as number) : key === highlight ? 1.5 * radius : radius;
         return { key, label, x: x.at(values[0] as number), y: y(values[1] as number), r };
       });
+      const texts = nameDots(
+        pen,
+        placed,
+        { left, right: width, top, bottom, grid: axisY.ticks.map(({ value }) => y(value)) },
+        highlight,
+      );
+      const [nameless, hidden] = [dots.length - texts.length, hiddenIn(placed)];
+      // As a last resort, the drawing without the count of names rather than no drawing.
+      const said = legend(pen, [
+        ...items,
+        ...(nameless && !pen.cutMiddle ? [note(namelessNote(nameless))] : []),
+        ...(cropX || cropY ? [note(NOT_FROM_ZERO[cropX && cropY ? 'both' : cropX ? 'x' : 'y'])] : []),
+        ...(hidden ? [note(hiddenNote(hidden))] : []),
+      ]);
+      if (!said) return null;
       // One path: the outlines stay visible where the marks overlap, and a document holds few values.
       const draw = (some: readonly Omit<Dot, 'key' | 'label'>[], color: string, outline: number) =>
         element('path', {
@@ -821,6 +936,7 @@ const relation = (sized: boolean) => (input: ChartInput) => {
             ? { fill: tint(color, background), stroke: color, 'stroke-width': outline }
             : { fill: color, stroke: background, 'stroke-width': 0.15 }),
         });
+      // Its fill is under the others and its outline over them: it hides none, and none hides it.
       const lit = placed.filter(({ key }) => key === highlight);
       const rest = placed.filter(({ key }) => key !== highlight);
       const { line: thin, accent: thick } = theme.strokes;
@@ -829,10 +945,10 @@ const relation = (sized: boolean) => (input: ChartInput) => {
       const keyLeft = beside ? width - keyWidth : 0;
       const middle = keyTop + keyHeight / 2;
       return {
-        said,
+        fits: said.height <= kept.height,
         drawn: {
           nodes: [
-            ...(legend(pen, [...items, ...said.map(note)])?.nodes ?? []),
+            ...said.nodes,
             ...write(nameSize ?? [], sizeTop),
             ...(sized
               ? [
@@ -855,16 +971,12 @@ const relation = (sized: boolean) => (input: ChartInput) => {
                 fill: muted,
               }),
             ),
+            ...(lit.length > 0 ? [draw(lit, accent, thin)] : []),
             ...(rest.length > 0
               ? [draw(rest, lit.length > 0 ? quiet(pen) : (theme.series[0] as string), thin)]
               : []),
-            ...(lit.length > 0 ? [draw(lit, accent, thick)] : []),
-            ...nameDots(
-              pen,
-              placed,
-              { left, right: width, top, bottom, grid: axisY.ticks.map(({ value }) => y(value)) },
-              highlight,
-            ),
+            ...lit.map(({ x, y, r }) => lineOf(disc(x, y, r), accent, sized ? thick : thin)),
+            ...texts,
           ],
           plot: { x: left, y: top, width: width - left, height: bottom - top },
           anchors: new Map(placed.map(({ key, x, y }) => [key, { x, y }])),
@@ -872,9 +984,15 @@ const relation = (sized: boolean) => (input: ChartInput) => {
         },
       };
     };
-    const bare = layout([]);
-    // Room for the longest note, as the other height may change which one is true.
-    return (bare?.said.length ? layout([NOT_FROM_ZERO.x]) : bare)?.drawn ?? null;
+    // What is said depends on the layout, and takes some of its room: the longest notes always leave enough.
+    const [crop, all] = [NOT_FROM_ZERO.x, dots.length];
+    const rooms = [[], [crop], [namelessNote(all), crop], [namelessNote(all), crop, hiddenNote(all)]];
+    let found: ReturnType<typeof layout> = null;
+    for (const room of rooms) {
+      found = layout(room);
+      if (!found || found.fits) break;
+    }
+    return found?.drawn ?? null;
   };
 };
 const describeRelation = (sized: boolean) => (input: ChartInput) => {
