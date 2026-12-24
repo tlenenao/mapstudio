@@ -127,6 +127,55 @@ test('a thin zone that its line would hide is seen too', () => {
   const drawing = draw(input({ ...RATE, points }, { shapes }));
   expect(seen(drawing, palettes.sequential[4] as string)).toBeGreaterThanOrEqual(0.8);
 });
+// Zones of 600 m, side by side, in a territory of 200 km.
+const NEAR = (['B', 'C', 'D', 'E'] as const).map((code, i): [string, [number, number][]] => [
+  code,
+  square(90_000 + 600 * i, 90_000, 600),
+]);
+test('zones whose dots cover one another are counted, in the legend and in the text', () => {
+  const shapes = shapesOf(['A', square(0, 0, 200_000)], ...NEAR);
+  const value = (key: string, value: number | null): DataPoint => ({ key, label: key, value });
+  const points = [value('A', 50), value('B', 20), masked('C'), value('D', null), value('E', 90)];
+  // The circles are told by their edges: only the two zones without a value are lost under them.
+  for (const [result, lost] of [
+    [RATE, 3],
+    [COUNT, 2],
+  ] as const)
+    for (const [width, height] of [
+      [60, 60],
+      [120, 90],
+    ] as const) {
+      const given = input({ ...result, points }, { shapes });
+      const drawing = draw(given, width, height);
+      expect(words(drawing)).toContain(`${lost} zones trop proches pour être distinguées`);
+      expect(faults(drawing, width, height)).toEqual([]);
+      expect(describeChart('schematic-map', given)).toContain(
+        `Au moins ${lost} zones trop proches pour être distinguées`,
+      );
+    }
+  // Two, one of them put forward: it is over the other.
+  const two = shapesOf(['A', square(0, 0, 200_000)], ...NEAR.slice(0, 2));
+  const both = input({ ...RATE, points: points.slice(0, 2) }, { shapes: two }, { highlight: 'B' });
+  expect(words(draw(both))).toContain('1 zone trop proche d’une autre pour être distinguée');
+  expect(fills(draw(both)).at(-1)).toBe(
+    fills(draw(both)).find((fill) => fill !== neutrals[0] && fill !== fills(draw(both))[0]),
+  );
+  // Far enough from one another.
+  for (const given of [input(RATE), input(COUNT), input(RATE, { shapes: TINY })])
+    expect(words(draw(given)) + describeChart('schematic-map', given)).not.toContain('trop proche');
+});
+test('a dot in the middle of a large zone without data does not hide its cross', () => {
+  const shapes = shapesOf(['A', square(0, 0, 100_000)], ['B', square(50_000, 50_000, 20)]);
+  const points = [
+    { key: 'A', label: 'A', value: null },
+    { key: 'B', label: 'B', value: 90 },
+  ];
+  const drawing = draw(input({ ...RATE, points }, { shapes }));
+  const dot = box([zonesOf(drawing).at(-1) as SvgNode]);
+  const mark = nodesOf(drawing, 'path').find(({ attributes: a }) => a.stroke === colors.muted) as SvgNode;
+  const crossed = box([mark]);
+  expect(crossed.top > dot.bottom || crossed.bottom < dot.top).toBe(true);
+});
 test('zones smaller than their dots on the whole page: the frame is too small', () => {
   const zones = Array.from({ length: 900 }, (_, i) => [
     `C${i}`,
@@ -312,6 +361,40 @@ test('the legend says the lowest and the highest value shown, never a protected 
     expect(text).toMatch(/De 18(\u202f%)? à 57/);
     expect(text).not.toMatch(/\b(12|64|99)\b/);
   }
+});
+test('a value on a limit is in the class that the legend says, whatever the decimals', () => {
+  // The next number, the same in every run.
+  let seed = 7;
+  const random = (below: number) => {
+    seed = (seed * 48_271) % 2_147_483_647;
+    return seed % below;
+  };
+  const check = (tenths: number[], pivot: number, decimals: number) => {
+    const by = 10 ** decimals;
+    const points = tenths.map((n, i) => point(i, n / by));
+    const reference = { ...RATE, decimals, total: pivot / by };
+    const drawing = draw(input({ ...RATE, decimals, points }, { reference }));
+    const written = strip(drawing).labels.map(({ text }) =>
+      Math.round(Number.parseFloat(text.replace('\u2212', '-').replace(',', '.')) * by),
+    );
+    // A value on a limit is in the class farther from the reference, on both sides.
+    const above = written.find((limit) => limit > pivot);
+    const below = written.find((limit) => limit < pivot);
+    tenths.forEach((n, i) => {
+      const strength = palettes.diverging.indexOf(fills(drawing)[i] as string) - 3;
+      expect(Math.sign(strength)).toBe(Math.sign(n - pivot));
+      const what = `${n} against ${pivot} in ${tenths}`;
+      if (n > pivot && above !== undefined) expect(strength === 3, what).toBe(n >= above);
+      if (n < pivot && below !== undefined) expect(strength === -3, what).toBe(n <= below);
+    });
+  };
+  check([6, 3, 1, 0, 8, 4], 2, 1);
+  for (let i = 0; i < 1500; i++)
+    check(
+      Array.from({ length: 12 }, () => random(60)),
+      random(60),
+      1 + (i % 2),
+    );
 });
 test('values all on one side of the reference: the legend says which side', () => {
   const text = (values: number[], total: number) => {
