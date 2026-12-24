@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { crc32 } from 'node:zlib';
@@ -16,6 +16,7 @@ import { readReferences } from './fixtures.mjs';
 import {
   crossesOf,
   gapsOf,
+  gradientMap,
   heavyMap,
   heavySvg,
   isMap,
@@ -71,19 +72,20 @@ async function post(who, path, body, type = 'application/json') {
   const response = await fetch(`${origin}/api${path}`, { method: 'POST', headers, body, signal });
   const file = Buffer.from(await response.arrayBuffer());
   assert.ok(response.ok, `HTTP ${response.status}: ${file.toString('utf8', 0, 300)}`);
-  return { file, seconds: (performance.now() - start) / 1000 };
+  const warnings = response.headers.get('x-export-warnings');
+  return { file, warnings, seconds: (performance.now() - start) / 1000 };
 }
 // One export at a time for each person: two at once are those of two people.
 // The others share the rest: 30 exports a day are for one person.
 const ids = {};
-for (const who of ['first', 'second', 'third', 'fourth']) {
+for (const who of ['first', 'second', 'third', 'fourth', 'fifth', 'sixth']) {
   const definition = JSON.stringify({ definition: newDefinition('page-1'), layout: null });
   ids[who] = JSON.parse((await post(who, '/definitions', definition)).file).id;
 }
 const exportOf = (document, output, who = 'first') =>
   post(who, `/definitions/${ids[who]}/exports`, JSON.stringify({ output, document }));
-const twoAtOnce = (document, output) =>
-  Promise.all(['first', 'second'].map((who) => exportOf(document, output, who)));
+const twoAtOnce = (document, output, people = ['first', 'second']) =>
+  Promise.all(people.map((who) => exportOf(document, output, who)));
 
 const valuesOf = (value) =>
   typeof value === 'object' && value !== null
@@ -241,18 +243,29 @@ try {
     return `${count} refused`;
   });
 
-  await check('maps: distance of the crosses, at 1200 dpi by Ghostscript', '0.1 mm', async () => {
+  /** In a picture drawn by Ghostscript, at 1200 dpi. `margin`: millimetres around the format, in inks. */
+  async function checkCrosses(file, margin) {
     const dpi = 1200;
     // Without smoothing. In a file: Ghostscript goes back and forth in a PDF.
     const command = `cat > /tmp/maps.pdf && gs -q -dSAFER -dBATCH -dNOPAUSE -sDEVICE=png16m -r${dpi} \
       -sOutputFile=- /tmp/maps.pdf; rm /tmp/maps.pdf`;
     const container = compose('ps', '--quiet', 'render');
     const picture = execFileSync('docker', ['exec', '-i', container, 'sh', '-c', command], {
-      input: files.maps.pdf,
+      input: file,
       maxBuffer: 256 * MB,
     });
-    const crosses = crossesOf(references.maps).filter(({ forbidden }) => !forbidden);
     const pixels = (questions) => pixelsOf(picture, questions);
+    let crosses = crossesOf(references.maps).filter(({ forbidden }) => !forbidden);
+    if (margin > 0) {
+      crosses = crosses.map((cross) => ({ ...cross, x: cross.x + margin, y: cross.y + margin }));
+      // Inks do not give the same colour back: the one in the middle of each cross, which must then have its shape.
+      const middles = crosses.map(({ x, y }) => [...[x, y].map((mm) => Math.floor((mm * dpi) / 25.4)), 1, 1]);
+      const { answers } = await pixels(middles);
+      crosses = crosses.map((cross, i) => ({
+        ...cross,
+        colour: `#${Buffer.from(answers[i].slice(0, 3)).toString('hex')}`,
+      }));
+    }
     const worst = Math.max(...(await gapsOf(crosses, dpi, pixels)));
     assert.ok(worst <= 0.1, `${worst} mm`);
     // The measure sees a shift of 0.2 mm.
@@ -260,7 +273,10 @@ try {
     const least = Math.min(...(await gapsOf(moved, dpi, pixels)));
     assert.ok(least > 0.1, `${least} mm for a shift of 0.2 mm`);
     return `${worst.toFixed(3)} mm at most for ${crosses.length} crosses; ${least.toFixed(3)} seen for 0.2`;
-  });
+  }
+  await check('maps: distance of the crosses, at 1200 dpi by Ghostscript', '0.1 mm', () =>
+    checkCrosses(files.maps.pdf, 0),
+  );
   await check('maps: the operators of each map', 'all there, in their order, and no picture', async () => {
     const page = await operatorsOf(files.maps.pdf);
     const counts = [];
@@ -316,6 +332,65 @@ try {
       .join(', ');
     assert.ok(lines.length > 0 && drawn.every((thickness) => thickness > 0.2), figures);
     return `${figures} mm`;
+  });
+
+  // For a printer: the bleed, then the band of the crop marks, around the format.
+  const [BLEED, MARGIN] = [3, 10];
+  const forPrinter = resolve(folder, 'printer');
+  mkdirSync(forPrinter, { recursive: true });
+  // printer.mjs writes there, as the user of the image.
+  chmodSync(forPrinter, 0o777);
+  for (const name of names) {
+    const document = { ...references[name], bleed: BLEED };
+    const { width, height, id } = FORMATS[document.pages[0].format];
+    const limit = id.startsWith('a3') ? 60 : 15;
+    await check(`${name}: the PDF for a printer`, `the same lines; no warning; ${limit} s`, async () => {
+      const { file, warnings, seconds } = await exportOf(document, 'pdf-printer', 'fifth');
+      writeFileSync(resolve(forPrinter, `${name}.pdf`), file);
+      writeFileSync(resolve(forPrinter, `${name}-standard.pdf`), files[name].pdf);
+      const pdf = await readPdf(file);
+      const size = `${pdf.pages} page, ${pdf.width.toFixed(2)} x ${pdf.height.toFixed(2)} mm`;
+      assert.equal(pdf.pages, 1);
+      for (const [seen, format] of [
+        [pdf.width, width],
+        [pdf.height, height],
+      ])
+        assert.ok(Math.abs(seen - format - 2 * MARGIN) < 0.05, size);
+      const parts = pdf.parts.map(({ text, start, end, baseline }) => ({
+        ...{ text, start: start - MARGIN, end: end - MARGIN, baseline: baseline - MARGIN },
+      }));
+      const { different, worst } = compare(document, parts);
+      assert.deepEqual(different, []);
+      assert.ok(
+        Object.values(worst).every((value) => value < 0.5),
+        JSON.stringify(worst),
+      );
+      // Our own drawings hold neither a gradient nor a transparency, and nothing became a picture.
+      assert.equal(warnings, null);
+      const pictures = (await operatorsOf(file)).filter((operator) =>
+        /^(?:paint(?!FormXObject)|shadingFill)/.test(operator),
+      );
+      assert.deepEqual(pictures, []);
+      assert.ok(seconds < limit, `${seconds} s`);
+      return `${size}, ${seconds.toFixed(2)} s, ${Math.round(file.length / 1024)} KB`;
+    });
+  }
+  await check('maps: distance of the crosses in the PDF for a printer', '0.1 mm', () =>
+    checkCrosses(readFileSync(resolve(forPrinter, 'maps.pdf')), MARGIN),
+  );
+  // Where the real engine and the sources of the renderer are.
+  await check('the inks, the boxes and the marks, by printer.mjs', 'all its checks', () => {
+    const program = ['node', '/app/scripts/pdf-checks/printer.mjs', '/files', ...names];
+    const volumes = [`${import.meta.dirname}:/app/scripts/pdf-checks:ro`, `${forPrinter}:/files`];
+    const options = volumes.flatMap((volume) => ['--volume', volume]);
+    try {
+      const said = compose('run', '--rm', '--no-deps', '-T', ...options, 'render', ...program);
+      console.log(said);
+      return `${said.match(/^ok/gm).length} checks`;
+    } catch (error) {
+      console.log(error.stdout, error.stderr);
+      throw new Error(error.stdout?.match(/^not ok.*/gm)?.join('; ') || error.message);
+    }
   });
 
   // Then read by tags.mjs and by verapdf.mjs.
@@ -386,6 +461,24 @@ try {
     assert.ok(peak < 1536, `${Math.round(peak)} MB`);
     return `${Math.round(peak)} MB`;
   });
+  // Ghostscript has no limit of its own.
+  const printing = async (document, warnings) => {
+    const answers = await twoAtOnce({ ...document, bleed: BLEED }, 'pdf-printer', ['fifth', 'sixth']);
+    assert.deepEqual(
+      answers.map((answer) => answer.warnings),
+      [warnings, warnings],
+    );
+    const [server, render] = ['server', 'render'].map((service) => Math.round(peakOf(service)));
+    const seconds = Math.max(...answers.map((answer) => answer.seconds));
+    const figures = `service ${server} MB, renderer ${render} MB, ${seconds.toFixed(1)} s`;
+    assert.ok(server < 300 && render < 1536 && seconds < 60, figures);
+    return figures;
+  };
+  const PRINTER_LIMITS = '300 and 1536 MB, 60 s';
+  await check('memory, two A3 for a printer at once', PRINTER_LIMITS, () => printing(references.a3, null));
+  await check('memory, two A3 for a printer with gradients at once', PRINTER_LIMITS, async () =>
+    printing(await withMaps(heavy, ({ rect }) => gradientMap(rect)), 'gradient-rasterized'),
+  );
   // Before the maps laid over the page, which weigh more: the peaks only rise.
   for (const [label, document] of [
     ['two A3', references.a3],
@@ -527,6 +620,13 @@ try {
         return figures;
       });
 
+  for (const [label, points, noise] of [
+    ['40 MB of maps', 5e6, true],
+    ['maps that unpack to 240 MB', 40e6, false],
+  ])
+    await check(`memory, two A3 for a printer with ${label} at once`, PRINTER_LIMITS, async () =>
+      printing(await withMaps(heavy, ({ rect }) => heavyMap(rect, points, noise)), null),
+    );
   // Drawn by Ghostscript for longer than a page of this size may take.
   await check('maps too long to draw, two A4 png at once', '422, 300 and 1536 MB', async () => {
     const document = await manyMaps(references.a4);
