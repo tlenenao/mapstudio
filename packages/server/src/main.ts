@@ -43,6 +43,7 @@ process.once('SIGTERM', async () => {
   // Docker kills the container after 10 s. The pool waits for PostgreSQL to close idle connections, for ever if it is frozen.
   setTimeout(() => process.exit(1), STOP_TIMEOUT_MS).unref();
   await app.close();
-  await database.destroy();
+  // Not `database.destroy()`, which leaves the pool open when no request has used the database yet.
+  await pool.end();
 });
 await app.listen({ host: '0.0.0.0', port: config.port });

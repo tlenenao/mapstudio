@@ -12,7 +12,7 @@ export async function migrate(
 ): Promise<void> {
   // Its own connection, without the time limits of a request: a migration may be long, or wait for that of
   // another service that starts.
-  const { pool, database } = openDatabase(databaseUrl, { max: 1, connectionTimeoutMillis: 2000 });
+  const { pool, database } = openDatabase(databaseUrl, { max: 1, connectionTimeoutMillis: 10_000 });
   let lost: Error | undefined;
   pool.on('error', (error) => {
     lost = error;
