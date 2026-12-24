@@ -485,6 +485,8 @@ export const texts = {
       'others-not-computable': 'Le groupe « Autres » ne peut pas être calculé. Augmentez la limite.',
       'split-not-computable': 'Ce croisement ne peut pas être calculé. Choisissez une autre répartition.',
       'spread-not-computable': 'La dispersion ne peut pas être calculée ici. Retirez-la de la demande.',
+      'not-normalisable':
+        'Cette valeur ne peut pas être rapportée à ce dénominateur. Choisissez une entité, ou un regroupement par entité.',
     },
   },
   sources: {

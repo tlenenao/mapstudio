@@ -741,7 +741,8 @@ describe('where the computation runs', () => {
     vi.spyOn(FakeWorker.prototype, 'postMessage').mockImplementation(function (this: FakeWorker, message) {
       between.push(turns);
       if ('rows' in message) this.slices.push(message);
-      else this.onmessage?.({ data: { result: compute({ ...message.input, tables: this.tables() }) } });
+      else if ('input' in message)
+        this.onmessage?.({ data: { result: compute({ ...message.input, tables: this.tables() }) } });
     });
     serve(layerOf(make(50_000), { ...ROWS_ONLY, maxRecordCount: 50_000 }));
     expect((await run(REPAIRS)).total).toBe(50_000);

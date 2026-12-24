@@ -1,9 +1,10 @@
 import { type DataRequest, neutralRequest, type Zoning } from '@mapstudio/core';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DataError, DataScope } from '../planner/plan.ts';
 import { createDataClient } from '../runtime/client.ts';
 import type { LayerRow } from '../testing/layer.ts';
 import { LOCATED, layerAnswer, repairsIn, ZONE_ROWS, ZONES } from '../testing/zonings.ts';
+import { entitiesOf } from './entities.ts';
 
 type Call = { url: string; init: RequestInit; params: Record<string, string> };
 let calls: Call[];
@@ -164,6 +165,63 @@ test('a cancelled reading ends at once; its requests stop with the last one who 
   expect(calls).toEqual([]);
   serve(ZONE_ROWS);
   expect(await session.entities(ZONES, never)).toHaveLength(7);
+});
+
+describe('beyond 2,000 entities, in the Worker', () => {
+  const made: { terminated: boolean }[] = [];
+  /** The real code of the Worker, in this page. */
+  class LocalWorker {
+    terminated = false;
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    constructor() {
+      made.push(this);
+      vi.stubGlobal('postMessage', (data: unknown) =>
+        queueMicrotask(() => this.onmessage?.({ data: structuredClone(data) })),
+      );
+    }
+    postMessage(data: unknown) {
+      (globalThis as unknown as { onmessage: (event: object) => void }).onmessage({
+        data: structuredClone(data),
+      });
+    }
+    terminate() {
+      this.terminated = true;
+    }
+  }
+  beforeEach(async () => {
+    made.length = 0;
+    vi.resetModules();
+    vi.stubGlobal('onmessage', null);
+    await import('../runtime/compute.worker.ts');
+    vi.stubGlobal('Worker', LocalWorker);
+  });
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      OBJECTID: i + 1,
+      code: `C${i}`,
+      name: `Zone ${(i * 7919) % count}`,
+      sector_code: 'S1',
+      residents: i,
+    }));
+  test('the same list, in several slices', async () => {
+    serve(many(2000), { maxRecordCount: 5000 });
+    expect(await read()).toHaveLength(2000);
+    expect(made).toEqual([]);
+    const rows = many(12_000);
+    serve(rows, { maxRecordCount: 5000 });
+    expect(await read()).toEqual(
+      entitiesOf(
+        ZONES,
+        rows.map(({ OBJECTID: _, ...row }) => row),
+      ),
+    );
+    expect(made).toMatchObject([{ terminated: true }]);
+  });
+  test('a code given twice is refused there too', async () => {
+    serve([...many(2500), { ...many(1)[0], OBJECTID: 9999 } as LayerRow], { maxRecordCount: 5000 });
+    expect(await errorOf(read())).toBe('unexpected');
+    expect(made).toMatchObject([{ terminated: true }]);
+  });
 });
 
 test('a request that asks for a denominator is normalised, or refused before any query', async () => {

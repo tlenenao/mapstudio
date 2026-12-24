@@ -26,8 +26,8 @@ export type ComputeInput = {
   queriedAt: string;
 };
 
-const NONE = '__none__';
-const OTHERS = '__others__';
+export const NONE = '__none__';
+export const OTHERS = '__others__';
 // The most a DataResult can hold.
 const MAX_POINTS = 1000;
 // Five percentiles and a mean give every value of six rows or fewer.
@@ -47,7 +47,7 @@ export function columnsOf({ shape, measure, groupFields, spread }: PlannedQuery)
   return [...new Set([...fields, ...names])];
 }
 
-function cellOf(row: Table[number], column: string): Cell {
+export function cellOf(row: Table[number], column: string): Cell {
   const cell = Object.hasOwn(row, column) ? row[column] : undefined;
   if (typeof cell === 'string' || cell === null) return cell;
   // Beyond this, a double no longer tells two whole numbers apart: two codes would become one.
@@ -55,7 +55,7 @@ function cellOf(row: Table[number], column: string): Cell {
   return cell;
 }
 // Some databases write their big integers as texts.
-function numberOf(row: Table[number], column: string): number | null {
+export function numberOf(row: Table[number], column: string): number | null {
   const cell = cellOf(row, column);
   if (typeof cell !== 'string') return cell;
   const value = /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(cell) ? Number(cell) : Number.NaN;

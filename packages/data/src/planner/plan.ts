@@ -36,7 +36,8 @@ export type RefusalReason =
   | 'too-many-rows'
   | 'others-not-computable'
   | 'split-not-computable'
-  | 'spread-not-computable';
+  | 'spread-not-computable'
+  | 'not-normalisable';
 
 export type Term = 'value' | 'numerator' | 'denominator';
 export type PlannedQuery = {
@@ -93,10 +94,13 @@ function termsOf(measure: Measure): { term: Term; measure: SimpleMeasure }[] {
 }
 const measured = (measure: SimpleMeasure) => (measure.kind === 'count' ? [] : [measure.field]);
 
-/** The code comes from a definition: it is not trusted. Null: it cannot be a value of the field. */
+/**
+ * The code comes from a definition: it is not trusted. Null: it cannot be a value of the field. Codes are compared
+ * as texts, so "01" is not the number 1.
+ */
 function entityCondition(field: string, type: string | undefined, code: string): string | null {
   if (isOneOf(TEXT_TYPES, type)) return `${field} = '${code.replaceAll("'", "''")}'`;
-  if (isOneOf(NUMBER_TYPES, type) && /^-?\d+$/.test(code)) return `${field} = ${code}`;
+  if (isOneOf(NUMBER_TYPES, type) && /^(0|-?[1-9]\d*)$/.test(code)) return `${field} = ${code}`;
   return null;
 }
 
@@ -158,16 +162,21 @@ function previousToDate(
   return { from, to: days === 0 ? addDays(reached.toString(), -1) : reached.with({ day: days }).toString() };
 }
 
-/** Plans the queries that give an indicator, without sending any. */
+/** The entity that a request is about. In a request, null means none, and nothing means that of the page. */
+export const entityOf = (request: DataRequest, scope: DataScope): Entity | null =>
+  request.entity === undefined ? scope.entity : request.entity;
+
+/** Plans the queries that give an indicator, without sending any. `except`: everything but this entity. */
 export function planRequest(
   indicator: Indicator,
   request: DataRequest,
   layer: LayerCapabilities,
   scope: DataScope,
+  except: Entity | null = null,
 ): Plan {
   const { groupBy, splitBy, compare } = request;
   const { date } = indicator;
-  const entity = request.entity === undefined ? scope.entity : request.entity;
+  const entity = entityOf(request, scope);
 
   const dimensionOf = (by: GroupBy | SplitBy | null) =>
     by?.kind === 'dimension' ? indicator.dimensions.find(({ id }) => id === by.dimension) : null;
@@ -176,11 +185,11 @@ export function planRequest(
   if (splitBy && (groupBy.kind === 'none' || (groupBy.kind === 'time' && splitBy.kind === 'time')))
     return refuse('split-not-computable');
   if (dimension && dimension.field === split?.field) return refuse('split-not-computable');
-  const entityField =
-    entity && Object.hasOwn(indicator.entityFields, entity.level)
-      ? indicator.entityFields[entity.level]
-      : undefined;
-  if (entity && entityField === undefined) return refuse('unknown-zoning');
+  const fieldOf = (one: Entity | null) =>
+    one && Object.hasOwn(indicator.entityFields, one.level) ? indicator.entityFields[one.level] : undefined;
+  const [entityField, exceptField] = [fieldOf(entity), fieldOf(except)];
+  if ((entity && entityField === undefined) || (except && exceptField === undefined))
+    return refuse('unknown-zoning');
   // Without a date, both series of a comparison would be the same: "stable" would be false.
   if (!date && (groupBy.kind === 'time' || splitBy?.kind === 'time' || compare !== 'none'))
     return refuse('no-date-field');
@@ -194,17 +203,21 @@ export function planRequest(
   const terms = termsOf(indicator.measure);
   const used = [
     ...terms.flatMap(({ measure }) => measured(measure)),
-    ...[date?.field, entityField, ...[dimension, split].flatMap((by) => [by?.field, by?.labelField])].filter(
-      (field) => field !== undefined,
-    ),
+    ...[
+      date?.field,
+      entityField,
+      exceptField,
+      ...[dimension, split].flatMap((by) => [by?.field, by?.labelField]),
+    ].filter((field) => field !== undefined),
   ];
   if (!used.every((field) => layer.fields.has(field))) return refuse('unknown-field');
 
-  const ofEntity =
-    entity && entityField !== undefined
-      ? entityCondition(entityField, layer.fields.get(entityField), entity.code)
-      : '';
-  if (ofEntity === null) return refuse('unknown-zoning');
+  const conditionOn = (one: Entity | null, field: string | undefined) =>
+    one && field !== undefined ? entityCondition(field, layer.fields.get(field), one.code) : '';
+  const [ofEntity, ofExcept] = [conditionOn(entity, entityField), conditionOn(except, exceptField)];
+  if (ofEntity === null || ofExcept === null) return refuse('unknown-zoning');
+  // Without the first part, the rows without a code would be left out too.
+  const elsewhere = ofExcept && `${exceptField} IS NULL OR ${ofExcept.replace(' = ', ' <> ')}`;
 
   const dateType = date ? layer.fields.get(date.field) : undefined;
   // A field of days has no time zone, whatever the precision declared by the indicator.
@@ -224,7 +237,7 @@ export function planRequest(
   const during = ({ from, to }: DayRange) =>
     date ? `${date.field} >= ${bound(from)} AND ${date.field} < ${bound(addDays(to, 1))}` : '';
   const whereOf = (measure: SimpleMeasure, range: DayRange) =>
-    [indicator.where, measure.where, ofEntity, during(range)]
+    [indicator.where, measure.where, ofEntity, elsewhere, during(range)]
       .filter(Boolean)
       .map((condition) => `(${condition})`)
       .join(' AND ') || '1=1';
