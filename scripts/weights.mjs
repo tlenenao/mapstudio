@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 
-// The modules of each screen, with their static imports. A module loaded on demand counts only if named here.
+// The modules of each screen, with their static imports and the Workers they start. A module loaded on demand counts only if named here.
 const budgets = [
   { screen: 'library', limit: 150, modules: ['index.html', 'src/routes/Library.tsx'] },
   {
@@ -22,7 +22,7 @@ const { positionals, values } = parseArgs({
 const dist = positionals[0];
 if (!dist) throw new Error('Usage: node scripts/weights.mjs <dist> [--pending <module>]');
 const manifest = JSON.parse(readFileSync(join(dist, '.vite/manifest.json'), 'utf8'));
-const kilobytes = (module) => gzipSync(readFileSync(join(dist, manifest[module].file))).length / 1000;
+const kilobytes = (file) => gzipSync(readFileSync(join(dist, file))).length / 1000;
 
 function withImports(module, found = new Set()) {
   if (found.has(module)) return found;
@@ -41,7 +41,14 @@ for (const { screen, limit, modules } of budgets) {
       process.exitCode = 1;
     }
   }
-  const weights = [...found].map((module) => ({ module, weight: kilobytes(module) }));
+  // By file: several modules may start the same Worker, whose script is an asset of each.
+  const files = new Map();
+  for (const module of found) {
+    const { file, assets = [] } = manifest[module];
+    files.set(file, module);
+    for (const asset of assets) if (asset.endsWith('.js')) files.set(asset, asset);
+  }
+  const weights = [...files].map(([file, module]) => ({ module, weight: kilobytes(file) }));
   const total = weights.reduce((sum, { weight }) => sum + weight, 0);
   const summary = `${screen}: ${total.toFixed(1)} KB of ${limit}`;
   if (total <= limit) {

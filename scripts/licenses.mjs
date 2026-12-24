@@ -2,9 +2,21 @@
 import { execFileSync } from 'node:child_process';
 
 // Licences that allow redistribution without conditions on the code of the project.
-const allowed = new Set(['0BSD', 'Apache-2.0', 'BSD-3-Clause', 'ISC', 'MIT', 'OFL-1.1', 'Unlicense']);
+const allowed = new Set([
+  '0BSD',
+  'Apache-2.0',
+  'BSD-3-Clause',
+  'ISC',
+  'MIT',
+  'OFL-1.1',
+  'Unicode-3.0',
+  'Unlicense',
+]);
 // What is distributed without being an npm dependency: { name, version, license }. The fonts are dependencies.
-const embedded = [];
+const embedded = [
+  // windowsZones, in packages/data/src/planner/windows-zones.json, with its notice beside it.
+  { name: 'cldr-core', version: '49.1.0', license: 'Unicode-3.0' },
+];
 
 // Recursive: the root of the workspace has no production dependency.
 const answer = execFileSync('pnpm', ['licenses', 'list', '--recursive', '--prod', '--json'], {

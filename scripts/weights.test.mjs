@@ -35,10 +35,13 @@ function weigh(kilobytes, changes = {}, ...args) {
   const dist = mkdtempSync(join(tmpdir(), 'weights-'));
   try {
     mkdirSync(join(dist, '.vite'));
+    mkdirSync(join(dist, 'assets'));
     for (const [module, chunk] of Object.entries(manifest)) {
       if (!chunk) continue;
       chunk.file = `${module.replaceAll('/', '-')}.js`;
       writeFileSync(join(dist, chunk.file), noise(module, kilobytes[module] ?? 1));
+      for (const asset of chunk.assets ?? [])
+        writeFileSync(join(dist, asset), noise(asset, kilobytes[asset]));
     }
     writeFileSync(join(dist, '.vite/manifest.json'), JSON.stringify(manifest));
     const script = join(import.meta.dirname, 'weights.mjs');
@@ -61,6 +64,19 @@ test('ignores a dynamic import that is not on the list', () => {
   const { status, stdout } = weigh({ 'src/Map.tsx': 900 });
   assert.equal(status, 0);
   assert.match(stdout, /^editor: 5\.\d KB of 350$/m);
+});
+test('counts the script of a Worker, once, with the screens that start it', () => {
+  const worker = { assets: ['assets/compute.worker-x.js', 'assets/font.woff2'] };
+  const { status, stdout } = weigh(
+    { 'assets/compute.worker-x.js': 100, 'assets/font.woff2': 900 },
+    {
+      'src/routes/Editor.tsx': { imports: ['index.html', '_shared.js'], ...worker },
+      'src/blocks/TextEditor.tsx': worker,
+    },
+  );
+  assert.equal(status, 0);
+  assert.match(stdout, /^library: 4\.\d KB of 150$/m);
+  assert.match(stdout, /^editor: 105\.\d KB of 350$/m);
 });
 test('fails above a budget, and names the ten largest modules', () => {
   const imports = Array.from({ length: 12 }, (_, i) => `_part${i}.js`);

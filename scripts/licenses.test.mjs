@@ -29,7 +29,10 @@ const mit = { name: 'kind', versions: ['1.0.0', '2.0.0'] };
 test('writes the inventory of allowed licences', () => {
   const { status, stdout } = check({ MIT: [mit], 'OFL-1.1': [{ name: 'a-font', versions: ['5.3.2'] }] });
   assert.equal(status, 0);
-  assert.match(stdout, /^a-font 5\.3\.2 OFL-1\.1\nkind 1\.0\.0, 2\.0\.0 MIT\n/);
+  assert.match(
+    stdout,
+    /^a-font 5\.3\.2 OFL-1\.1\ncldr-core 49\.1\.0 Unicode-3\.0\nkind 1\.0\.0, 2\.0\.0 MIT\n/,
+  );
 });
 for (const license of ['AGPL-3.0-only', 'Unknown', '(MIT AND GPL-3.0-only)', 'constructor']) {
   test(`refuses ${license}`, () => {
