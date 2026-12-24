@@ -8,7 +8,9 @@ const sum = (value: number, ...unknowns: number[]): Row => ({
   value,
 });
 const found = (unknowns: Unknown[], ...rows: Row[]) =>
-  [...pinned(unknowns, rows)].map(([unknown, value]) => [unknown, value || 0]).sort();
+  [...pinned(unknowns, rows, { left: 1e6, answers: new Map() }).found]
+    .map(([unknown, value]) => [unknown, value || 0])
+    .sort();
 
 test('unknowns that can take several values stay unknown', () => {
   expect(found([count(), count()])).toEqual([]);
@@ -75,4 +77,30 @@ test('equations without any possible answer still say what is determined', () =>
   expect(found([count(), count()], sum(Number.NaN, 0, 1), sum(4, 0)).map(([unknown]) => unknown)).toEqual([
     0, 1,
   ]);
+});
+
+test('a value that nobody computed does not free the others of their bounds', () => {
+  expect(found([count(1), count(1), count()], sum(2, 0, 1), sum(Number.NaN, 1, 2))).toEqual(
+    expect.arrayContaining([
+      [0, 1],
+      [1, 1],
+    ]),
+  );
+});
+
+test('what is too large or too long to check is told', () => {
+  const answers = () => new Map();
+  const rows = [sum(9, 0, 1), sum(8, 1, 2)];
+  const some = [count(), count(), count(), count(), count()];
+  const all = [...rows, sum(0, 3, 4)];
+  expect(pinned(some, all, { left: 30, answers: answers() })).toEqual({
+    found: new Map([
+      [3, 0],
+      [4, 0],
+    ]),
+    unchecked: [[0, 1, 2]],
+  });
+  const large = [sum(60_000_000, 0, 1)];
+  expect(pinned([count(), count()], large, { left: 1e6, answers: answers() }).unchecked).toEqual([[0, 1]]);
+  expect(pinned([any, any], large, { left: 1e6, answers: answers() }).unchecked).toEqual([]);
 });

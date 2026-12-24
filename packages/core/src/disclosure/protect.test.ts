@@ -7,7 +7,7 @@ import {
   type Entity,
   type Indicator,
 } from '../schema/index.ts';
-import { protect, type Shown } from './protect.ts';
+import { protect, type Shown, type Zones } from './protect.ts';
 import { FAILURE_RATE, FAILURES, REPAIRS } from './testing/index.ts';
 
 const free = (indicator: Indicator): Indicator => ({ ...indicator, disclosureThreshold: null });
@@ -35,9 +35,9 @@ const zones = (values: Record<string, number | null>, others?: number): DataPoin
   ...(others === undefined ? [] : [{ key: '__others__', label: 'Autres', value: others }]),
 ];
 /** What was masked, by block, as `added` tells it. The results must agree with it, and with the schema. */
-function maskedIn(page: Record<string, Shown>) {
+function maskedIn(page: Record<string, Shown>, zonings: readonly Zones[] = []) {
   const shown = new Map(Object.entries(page));
-  const { results, added } = protect(shown);
+  const { results, added } = protect(shown, zonings);
   expect([...results.keys()]).toEqual([...shown.keys()]);
   const found = Object.fromEntries(added.map(({ block, keys }) => [block, keys]));
   for (const [id, { result }] of shown) {
@@ -49,8 +49,8 @@ function maskedIn(page: Record<string, Shown>) {
   const again = new Map(
     [...shown].map(([id, one]) => [id, { ...one, result: results.get(id) as DataResult }]),
   );
-  expect(protect(again)).toEqual({ results, added: [] });
-  const reversed = protect(new Map([...shown].reverse()));
+  expect(protect(again, zonings)).toEqual({ results, added: [], unchecked: [] });
+  const reversed = protect(new Map([...shown].reverse()), zonings);
   expect(new Map([...reversed.results].reverse())).toEqual(results);
   return found;
 }
@@ -172,6 +172,7 @@ describe('the strictest threshold of the page', () => {
     // A sum and its mean give the number of values.
     expect(maskedIn({ other: figure(FAILURES, 50), mean: page.mean, sum: page.sum })).toEqual({
       mean: ['*'],
+      sum: ['*'],
     });
     const many = figure(sum, 4000);
     expect(maskedIn({ other: figure(FAILURES, 50), mean: page.mean, sum: many })).toEqual({});
@@ -223,8 +224,8 @@ describe('groups and periods', () => {
       totalMasked: true,
     });
     const cut = block(REPAIRS, { points: zones({ A: 50, B: 40, C: 16 }, 9), total: 115 });
-    const found = maskedIn({ hidden, cut });
-    expect(found.cut).toEqual(expect.arrayContaining(['C', '__others__']));
+    // Without its total, the first list may lack a zone: what is left is not D alone.
+    expect(maskedIn({ hidden, cut })).toEqual({ cut: ['*', 'C'] });
   });
 
   test('two equations together', () => {
@@ -466,19 +467,217 @@ test('blocks computed at different moments may contradict each other', () => {
   expect(maskedIn({ one })).toEqual({ one: ['D'] });
 });
 
-test('a period under way is compared up to the day of the question', () => {
-  const source = { label: 'Atelier', updatedAt: null, queriedAt: '2020-05-15T10:00:00Z' };
-  for (const [compare, from] of [
-    ['previous-year', '2019-01-01'],
-    ['previous-period', '2019-01-01'],
-  ] as const) {
-    const now = figure(free(REPAIRS), 90, { compare, previousTotal: 60, provisional: true, source });
-    // January to March of the year before is a part of what is compared.
-    const before = figure(REPAIRS, 58, { period: { from, to: '2019-03-31' } });
-    expect(maskedIn({ now, before })).toEqual({ before: ['*'] });
-    const whole = figure(REPAIRS, null, { period: { from, to: '2019-12-31' } });
-    expect(maskedIn({ now, whole })).toEqual({});
+test('a period under way is compared with the days that the result tells', () => {
+  // As the planner cuts them: the quarter until today, and as many days of the one before.
+  const now = figure(free(REPAIRS), 14, {
+    period: { from: '2026-07-01', to: '2026-07-15' },
+    compare: 'previous-period',
+    previousPeriod: { from: '2026-04-01', to: '2026-04-15' },
+    previousTotal: 25,
+    provisional: true,
+  });
+  const april = figure(REPAIRS, 28, { period: { from: '2026-04-01', to: '2026-04-30' } });
+  // The end of April is 3.
+  expect(maskedIn({ now, april })).toEqual({ now: ['previous:*'] });
+  const other = figure(REPAIRS, 28, { period: { from: '2026-06-16', to: '2026-06-30' } });
+  expect(maskedIn({ now, other })).toEqual({});
+});
+
+describe('zones and what holds them', () => {
+  const tables: Zones[] = [
+    {
+      id: 'zone',
+      parent: 'region',
+      entities: Object.entries({ A: 'R1', B: 'R1', C: 'R1', D: 'R2', E: 'R2' }).map(([code, parent]) => ({
+        code,
+        parent,
+      })),
+    },
+    {
+      id: 'region',
+      parent: 'country',
+      entities: [
+        { code: 'R1', parent: 'all' },
+        { code: 'R2', parent: 'all' },
+      ],
+    },
+    { id: 'country', parent: null, entities: [{ code: 'all', parent: null }] },
+  ];
+  const at = (level: string, code: string, total: number | null) => ({
+    ...figure(REPAIRS, total),
+    entity: { level, code },
+  });
+
+  test('a region gives the zone that a list hides', () => {
+    const list = block(REPAIRS, { points: zones({ A: 40, B: 30, C: null, D: null }), total: 82 });
+    const region = at('region', 'R1', 73);
+    expect(maskedIn({ list, region }, tables)).not.toEqual({});
+    expect(maskedIn({ list, region })).toEqual({});
+    // Nothing is found of a zone in a region that holds others too.
+    const other = at('region', 'R2', 12);
+    expect(
+      maskedIn(
+        { list: block(REPAIRS, { points: zones({ A: 40, D: null, E: null }, 30), total: 82 }), other },
+        tables,
+      ),
+    ).toEqual({});
+  });
+
+  test('a region gives what its zones shown apart leave', () => {
+    const page = { a: at('zone', 'A', 40), b: at('zone', 'B', 57), region: at('region', 'R1', 100) };
+    expect(maskedIn(page, tables)).toEqual({ a: ['*'] });
+    expect(maskedIn({ ...page, region: at('region', 'R1', 120) }, tables)).toEqual({});
+    // Without the list of its zones, no one knows that the region holds more.
+    expect(maskedIn(page)).toEqual({});
+  });
+
+  test('two references of one zone: the region from everything leaves the other region', () => {
+    const page = {
+      zone: at('zone', 'A', 40),
+      region: at('region', 'R1', 97),
+      everything: figure(REPAIRS, 100),
+    };
+    expect(maskedIn(page, tables)).toEqual({ region: ['*'] });
+    expect(maskedIn({ ...page, everything: at('country', 'all', 100) }, tables)).toEqual({ region: ['*'] });
+    expect(maskedIn({ ...page, everything: figure(REPAIRS, 110) }, tables)).toEqual({});
+  });
+
+  test('a circle of zonings ends', () => {
+    const circle = tables.map((one) => (one.id === 'country' ? { ...one, parent: 'zone' } : one));
+    expect(maskedIn({ a: at('zone', 'A', 40), region: at('region', 'R1', 90) }, circle)).toEqual({});
+  });
+});
+
+describe('means', () => {
+  const mean: Indicator = {
+    ...REPAIRS,
+    measure: { kind: 'mean', field: 'minutes' },
+    additivity: 'ratio',
+  };
+  const sum: Indicator = { ...REPAIRS, measure: { kind: 'sum', field: 'minutes' } };
+
+  test('the sums of three months give back the mean of one that is hidden', () => {
+    const month = (one: Indicator, total: number | null, to: string) =>
+      figure(one, total, { period: { from: `${to.slice(0, 8)}01`, to } });
+    const page = {
+      january: month(sum, 1180, '2020-01-31'),
+      february: month(sum, null, '2020-02-29'),
+      march: month(sum, 735, '2020-03-31'),
+      mean: figure(mean, 1948 / 73, { period: QUARTER_1 }),
+      count: figure(REPAIRS, 73, { period: QUARTER_1 }),
+    };
+    expect(maskedIn(page)).not.toEqual({});
+  });
+
+  test('one mean is no limit to the values of other blocks', () => {
+    expect(maskedIn({ mean: figure(mean, -12.5), count: figure(REPAIRS, 40) })).toEqual({});
+    expect(maskedIn({ mean: figure(mean, 0), count: figure(REPAIRS, 40) })).toEqual({});
+  });
+});
+
+test('a value that only readers know does not hide the bounds of the others', () => {
+  // C and D are 5 together, at least 1 each; the rate per inhabitant of the year is not a count for us.
+  const list = block(REPAIRS, { points: zones({ A: 40, B: null, C: null }), total: 42 });
+  const perHead = figure(REPAIRS, 7.5, { additivity: 'ratio', unit: 'pour 1 000', period: QUARTER_1 });
+  const rest = figure(REPAIRS, 38, { period: { from: '2020-04-01', to: '2020-12-31' } });
+  expect(maskedIn({ list, perHead, rest }).list).toContain('A');
+});
+
+test('a hidden value for 1 000 inhabitants hides its count, and a 0 stays 0', () => {
+  const perHead = (value: number | null) =>
+    figure(REPAIRS, value, { additivity: 'ratio', unit: 'pour 1 000' });
+  expect(maskedIn({ perHead: perHead(null), count: figure(REPAIRS, 40) })).toEqual({ count: ['*'] });
+  const half = (total: number | null, from: string, to: string) =>
+    figure(REPAIRS, total, { period: { from, to } });
+  const first = figure(REPAIRS, 0, {
+    additivity: 'ratio',
+    unit: 'pour 1 000',
+    period: { from: '2020-01-01', to: '2020-06-30' },
+  });
+  const page = {
+    first,
+    second: half(null, '2020-07-01', '2020-12-31'),
+    year: half(40, '2020-01-01', '2020-12-31'),
+  };
+  expect(maskedIn(page)).toEqual({ year: ['*'] });
+});
+
+describe('thresholds', () => {
+  const count = (layer: string, threshold: number | null): Indicator => ({
+    ...REPAIRS,
+    source: { ...REPAIRS.source, layerUrl: `https://portal.example/${layer}/0` },
+    disclosureThreshold: threshold,
+  });
+
+  test('that of a layer says nothing of another one', () => {
+    const page = {
+      a: figure(count('a', 11), 40),
+      b: figure(count('b', null), 3),
+      c: figure(count('c', 5), 7),
+    };
+    expect(maskedIn(page)).toEqual({});
+  });
+
+  test('the strictest of a layer holds for all its indicators', () => {
+    const page = { a: figure(count('a', 11), 40), b: figure({ ...count('a', 5), where: "kind = 'x'" }, 7) };
+    expect(maskedIn(page)).toEqual({ b: ['*'] });
+  });
+});
+
+describe('rates of the same rows', () => {
+  const urgent: Indicator = {
+    ...FAILURE_RATE,
+    measure: {
+      ...FAILURE_RATE.measure,
+      numerator: { kind: 'count', where: 'urgent = 1' },
+    } as Indicator['measure'],
+  };
+
+  test('a rate that a list hides is not shown by a figure', () => {
+    const rates = block(FAILURE_RATE, { points: zones({ A: 40, B: null }), total: null, totalMasked: true });
+    expect(maskedIn({ rates, total: figure(FAILURE_RATE, 30) })).toEqual({ total: ['*'] });
+  });
+
+  test('two rates give the number that both divide', () => {
+    // 7, 14, 21… for one and 9, 18… for the other: 63 below 100. The masked count is what is left of 66.
+    const page = {
+      one: figure(FAILURE_RATE, 100 / 7, { period: QUARTER_1 }),
+      other: figure(urgent, 200 / 9, { period: QUARTER_1 }),
+      rest: figure(REPAIRS, null, { period: { from: '2020-04-01', to: '2020-12-31' } }),
+      year: figure(REPAIRS, 66),
+    };
+    expect(maskedIn(page)).not.toEqual({});
+    const { other: _, ...alone } = page;
+    expect(maskedIn(alone)).toEqual({});
+  });
+});
+
+test('a page that takes too long to check is masked whole, and says so', () => {
+  const day = (month: number) => `2020-${String(month).padStart(2, '0')}`;
+  // Each zone in periods that overlap, with many small numbers.
+  const page = new Map(
+    Array.from({ length: 12 }, (_, i): [string, Shown] => {
+      const points = Array.from({ length: 300 }, (_, zone) => {
+        const value = ((zone * 7 + 3) % 9) * (i + 1) + ((zone * i) % 3);
+        const key = `Z${zone}`;
+        return value > 0 && value < 5 ? masked(key) : { key, label: key, value };
+      });
+      const period = { from: `${day(1 + (i % 6))}-01`, to: `${day(7 + ((i * 5) % 6))}-28` };
+      return [`b${i}`, block(REPAIRS, { points, total: 5000 + i * 977, period })];
+    }),
+  );
+  const apart: Indicator = {
+    ...REPAIRS,
+    source: { ...REPAIRS.source, layerUrl: 'https://portal.example/1' },
+  };
+  page.set('apart', figure(apart, 40));
+  const { results, unchecked } = protect(page);
+  expect(unchecked).toEqual([...page.keys()].filter((id) => id !== 'apart'));
+  for (const id of unchecked) {
+    const { points, totalMasked } = results.get(id) as DataResult;
+    expect(totalMasked && points.every((point) => point.masked)).toBe(true);
   }
+  expect(results.get('apart')).toBe(page.get('apart')?.result);
 });
 
 test('conditions are compared as texts', () => {

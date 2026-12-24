@@ -1492,6 +1492,8 @@ describe('a period under way', () => {
     const request = byZone(3, { compare: 'previous-year', period: { kind: 'year', year: 2025 } });
     const result = resultOf(REPAIRS, request, { rows, scope: { ...scope, today: '2025-03-14' } });
     expect(result).toMatchObject({ provisional: true, period: { from: '2025-01-01', to: '2025-03-14' } });
+    // What it is compared with is as short, and the result says so.
+    expect(result.previousPeriod).toEqual({ from: '2024-01-01', to: '2024-03-14' });
     expect(result.points).toEqual([{ key: 'A', label: 'A', value: 3, previous: 2 }]);
   });
   test('the last complete year is not provisional', () => {
