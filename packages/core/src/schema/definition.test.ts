@@ -125,7 +125,7 @@ test('every object of every schema refuses unknown properties', () => {
     Object.values(node).forEach(visit);
   };
   // As input: the output form closes every object, even one that drops unknown properties silently.
-  for (const schema of [definitionSchema, indicatorSchema, computedDocumentSchema, dataResultSchema])
+  for (const schema of [definitionSchema.out, indicatorSchema, computedDocumentSchema.out, dataResultSchema])
     visit(z.toJSONSchema(schema, { io: 'input' }));
   expect(objects).toBeGreaterThan(50);
   expect(open).toEqual([]);

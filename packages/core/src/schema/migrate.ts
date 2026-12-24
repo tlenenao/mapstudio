@@ -1,3 +1,4 @@
+import { LIMITS_MESSAGE, withinLimits } from './common.ts';
 import { type Definition, definitionSchema, SCHEMA_VERSION } from './definition.ts';
 
 type Json = Record<string, unknown>;
@@ -28,6 +29,8 @@ export function migrate(
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1)
     throw new DefinitionError('invalid');
   if (version > target) throw new DefinitionError('too-recent');
+  // After the version: a more recent application may allow more than this one.
+  if (!withinLimits(input)) throw new DefinitionError('invalid', [{ path: '/', message: LIMITS_MESSAGE }]);
   for (; version < target; version++) {
     const step = steps[version];
     if (!step) throw new DefinitionError('invalid');

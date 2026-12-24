@@ -1,4 +1,5 @@
-// Largest remainder: whole shares that always add up to `total`, in proportion to the weights.
+// Largest remainder: whole shares in proportion to the weights, that add up to `total`.
+// Without any weight above zero there is no proportion: every share is `minimum`, whatever the total.
 export function apportion(weights: readonly number[], total: number, minimum = 0): number[] {
   const sum = weights.reduce((a, b) => a + b, 0);
   const free = total - minimum * weights.length;

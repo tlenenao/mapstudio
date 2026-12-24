@@ -33,7 +33,11 @@ export const indicatorSchema = z.strictObject({
   name: z.string().min(1).max(120),
   definition: z.string().min(1).max(2000),
   source: z.strictObject({
-    layerUrl: z.url({ protocol: /^https?$/ }),
+    // Neither credentials nor a query: a token could hide there.
+    layerUrl: z
+      .url({ protocol: /^https?$/ })
+      .max(2000)
+      .regex(/^[^\s?#@\\]+$/),
     label: z.string().min(1).max(200),
   }),
   measure: z.discriminatedUnion('kind', [...simpleMeasureSchema.options, rateMeasureSchema]),
@@ -47,14 +51,18 @@ export const indicatorSchema = z.strictObject({
     .nullable(),
   // Level of a zoning, then the field that holds the code of the entity.
   entityFields: z.record(idSchema, fieldSchema),
-  dimensions: z.array(
-    z.strictObject({
-      id: idSchema,
-      name: z.string().min(1).max(120),
-      field: fieldSchema,
-      labelField: fieldSchema.optional(),
+  dimensions: z
+    .array(
+      z.strictObject({
+        id: idSchema,
+        name: z.string().min(1).max(120),
+        field: fieldSchema,
+        labelField: fieldSchema.optional(),
+      }),
+    )
+    .refine((dimensions) => new Set(dimensions.map(({ id }) => id)).size === dimensions.length, {
+      error: 'duplicate dimension id',
     }),
-  ),
   unit: z.string().max(40),
   decimals: z.int().min(0).max(6),
   additivity: z.enum(['sum', 'ratio', 'none']),

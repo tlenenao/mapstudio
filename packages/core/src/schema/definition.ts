@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { hexColorSchema, idSchema, isoDateSchema, rectSchema, refSchema } from './common.ts';
+import {
+  bounded,
+  hexColorSchema,
+  idSchema,
+  isoDateSchema,
+  rectSchema,
+  refSchema,
+  rotationSchema,
+} from './common.ts';
 import { dataRequestSchema, entitySchema, periodSchema } from './data.ts';
 import { formatIdSchema } from './format.ts';
 import { richTextSchema } from './text.ts';
@@ -26,8 +34,7 @@ export const placementSchema = z.discriminatedUnion('mode', [
   z.strictObject({
     mode: z.literal('free'),
     rect: rectSchema,
-    // Degrees, clockwise.
-    rotation: z.number().min(-180).max(180),
+    rotation: rotationSchema,
     z: z.int().min(0).max(999),
   }),
 ]);
@@ -54,6 +61,7 @@ export const chartKindSchema = z.enum([
 export type ChartKind = z.infer<typeof chartKindSchema>;
 
 export const MAX_TABLE_ROWS = 500;
+export const MAX_TABLE_COLUMNS = 20;
 
 export const blockSchema = z.discriminatedUnion('type', [
   z.strictObject({
@@ -102,8 +110,10 @@ export const blockSchema = z.discriminatedUnion('type', [
     columns: z
       .array(z.strictObject({ name: z.string().min(1).max(80), kind: z.enum(['text', 'number']) }))
       .min(1)
-      .max(20),
-    rows: z.array(z.array(z.union([z.string().max(500), z.number(), z.null()]))).max(MAX_TABLE_ROWS),
+      .max(MAX_TABLE_COLUMNS),
+    rows: z
+      .array(z.array(z.union([z.string().max(500), z.number(), z.null()])).max(MAX_TABLE_COLUMNS))
+      .max(MAX_TABLE_ROWS),
     source: z.string().min(1).max(500),
     date: isoDateSchema,
   }),
@@ -123,57 +133,61 @@ export type BlockOf<T extends BlockType> = Extract<Block, { type: T }>;
 export const pageSchema = z.strictObject({ id: idSchema, blocks: z.array(blockSchema).max(200) });
 export type Page = z.infer<typeof pageSchema>;
 
-export const definitionSchema = z
-  .strictObject({
-    schemaVersion: z.literal(SCHEMA_VERSION),
-    title: z.strictObject({ mode: z.enum(['auto', 'locked']), text: z.string().min(1).max(200) }),
-    parameters: z.strictObject({
-      // How the page looks. `subject` is what it is about, chosen in the catalogue of indicators (2.2).
-      theme: refSchema,
-      subject: idSchema.nullable(),
-      entity: entitySchema.nullable(),
-      period: periodSchema,
-      format: formatIdSchema,
-    }),
-    template: z.strictObject({ ref: refSchema, density: z.union([z.literal('auto'), densitySchema]) }),
-    // Exactly one page until multi-page documents exist.
-    pages: z.array(pageSchema).length(1),
-    refresh: z.strictObject({ every: z.enum(['month', 'quarter', 'half-year', 'year']).nullable() }),
-    export: z.strictObject({
-      formats: z
-        .array(z.enum(['pdf', 'png', 'svg']))
-        .min(1)
-        .max(3),
-      profile: z.enum(['standard', 'printer']),
-      bleed: z.number().min(0).max(10),
-    }),
-  })
-  .superRefine((definition, context) => {
-    const seen = new Set<string>();
-    definition.pages.forEach((page, p) => {
-      page.blocks.forEach((block, b) => {
-        const path = ['pages', p, 'blocks', b];
-        if (seen.has(block.id))
-          context.addIssue({ code: 'custom', message: 'duplicate block id', path: [...path, 'id'] });
-        seen.add(block.id);
-        if (block.type !== 'table') return;
-        block.rows.forEach((row, r) => {
-          const valid =
-            row.length === block.columns.length &&
-            row.every(
-              (cell, c) =>
-                cell === null || typeof cell === (block.columns[c]?.kind === 'number' ? 'number' : 'string'),
-            );
-          if (!valid)
-            context.addIssue({
-              code: 'custom',
-              message: 'row does not match the columns',
-              path: [...path, 'rows', r],
-            });
+export const definitionSchema = bounded(
+  z
+    .strictObject({
+      schemaVersion: z.literal(SCHEMA_VERSION),
+      title: z.strictObject({ mode: z.enum(['auto', 'locked']), text: z.string().min(1).max(200) }),
+      parameters: z.strictObject({
+        // How the page looks. `subject` is what it is about, chosen in the catalogue of indicators (2.2).
+        theme: refSchema,
+        subject: idSchema.nullable(),
+        entity: entitySchema.nullable(),
+        period: periodSchema,
+        format: formatIdSchema,
+      }),
+      template: z.strictObject({ ref: refSchema, density: z.union([z.literal('auto'), densitySchema]) }),
+      // Exactly one page until multi-page documents exist.
+      pages: z.array(pageSchema).length(1),
+      refresh: z.strictObject({ every: z.enum(['month', 'quarter', 'half-year', 'year']).nullable() }),
+      export: z.strictObject({
+        formats: z
+          .array(z.enum(['pdf', 'png', 'svg']))
+          .min(1)
+          .max(3)
+          .refine((formats) => new Set(formats).size === formats.length, { error: 'duplicate format' }),
+        profile: z.enum(['standard', 'printer']),
+        bleed: z.number().min(0).max(10),
+      }),
+    })
+    .superRefine((definition, context) => {
+      const seen = new Set<string>();
+      definition.pages.forEach((page, p) => {
+        page.blocks.forEach((block, b) => {
+          const path = ['pages', p, 'blocks', b];
+          if (seen.has(block.id))
+            context.addIssue({ code: 'custom', message: 'duplicate block id', path: [...path, 'id'] });
+          seen.add(block.id);
+          if (block.type !== 'table') return;
+          block.rows.forEach((row, r) => {
+            const valid =
+              row.length === block.columns.length &&
+              row.every(
+                (cell, c) =>
+                  cell === null ||
+                  typeof cell === (block.columns[c]?.kind === 'number' ? 'number' : 'string'),
+              );
+            if (!valid)
+              context.addIssue({
+                code: 'custom',
+                message: 'row does not match the columns',
+                path: [...path, 'rows', r],
+              });
+          });
         });
       });
-    });
-  });
+    }),
+);
 export type Definition = z.infer<typeof definitionSchema>;
 
 export const pageOf = (definition: Definition): Page => definition.pages[0] as Page;
