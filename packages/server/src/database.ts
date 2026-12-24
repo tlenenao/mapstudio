@@ -1,4 +1,11 @@
-import type { Definition, ExportOutput, FormatId, FrozenLayout, JsonPatch } from '@mapstudio/core';
+import type {
+  CatalogueKind,
+  Definition,
+  ExportOutput,
+  FormatId,
+  FrozenLayout,
+  JsonPatch,
+} from '@mapstudio/core';
 import { type ColumnType, Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 
@@ -47,6 +54,19 @@ export type Database = {
     revision: number;
     /** Of the file, in hexadecimal. */
     sha256: string;
+    created_at: Date;
+  };
+  /** One row for each version. Only `retired` ever changes. */
+  catalogue_entries: {
+    kind: CatalogueKind;
+    id: string;
+    version: number;
+    content: Json<unknown>;
+    retired: boolean;
+    /** Null: the organisation. */
+    owner: ColumnType<string | null, string | null | undefined>;
+    /** Null: the file of the first start. */
+    created_by: ColumnType<string | null, string | null | undefined>;
     created_at: Date;
   };
   edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date };

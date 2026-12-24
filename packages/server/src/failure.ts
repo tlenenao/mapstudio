@@ -4,6 +4,7 @@ import type { z } from 'zod';
 const STATUS: Record<ApiErrorCode, number> = {
   invalid: 400,
   unauthenticated: 401,
+  forbidden: 403,
   'not-found': 404,
   conflict: 409,
   'too-large': 413,
@@ -23,11 +24,14 @@ export class ApiFailure extends Error {
   readonly body: ApiError;
   /** For the log only. */
   readonly reason: string;
-  constructor(code: ApiErrorCode, { revision, reason = code }: { revision?: number; reason?: string } = {}) {
+  constructor(
+    code: ApiErrorCode,
+    { reason = code, ...details }: Omit<ApiError, 'error'> & { reason?: string } = {},
+  ) {
     super(code);
     this.code = code;
     this.reason = reason;
-    this.body = revision === undefined ? { error: code } : { error: code, revision };
+    this.body = { error: code, ...details };
   }
   get status(): number {
     return STATUS[this.code];

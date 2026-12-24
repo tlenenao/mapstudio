@@ -52,6 +52,8 @@ export class ApiFailure extends Error {
   }
 }
 
+export const codeOf = (error: unknown): FailureCode => (error instanceof ApiFailure ? error.code : 'offline');
+
 // Without a limit, one answer that never comes would stop every later send. 1.5 MB take 12 s at 1 Mbit/s.
 const TIMEOUT_MS = 60_000;
 // The service gives itself 75 s to make the file, then 60 s to send it. The rest is for the document to leave.
@@ -64,6 +66,16 @@ async function failureOf(response: Response): Promise<ApiFailure> {
   return new ApiFailure(response.status === 413 ? 'too-large' : 'unavailable');
 }
 
+// The service may have made it, and its answer was lost or unreadable. There is no way to ask again without
+// the risk of a double: only the person can look.
+const UNSURE = new Set<FailureCode>(['offline', 'unavailable', 'too-recent']);
+/** After a failed `create`. */
+export const mayBeCreated = (error: unknown) => !(error instanceof ApiFailure) || UNSURE.has(error.code);
+
+/**
+ * Of one signed-in session, never kept for the next person: it holds their last token. Every `Sync` that uses
+ * it is closed before `signOut()`, after which its calls could only fail.
+ */
 export function createApiClient(deps: {
   auth: Pick<Auth, 'freshToken' | 'refresh'>;
   fetch: typeof fetch;
