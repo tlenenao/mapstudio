@@ -39,6 +39,7 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/blocks/BlockPanel.tsx': { imports: ['_react.js'] },
     'src/data/open.ts': {},
     'src/export/ExportDialog.tsx': { imports: ['_react.js'] },
+    'src/panel/PagePanel.tsx': {},
     'src/Map.tsx': {},
     'src/icons/data.json': {},
     ...changes,
@@ -76,12 +77,12 @@ test('counts a shared import once, and what loads on demand in the editor', () =
   });
   assert.equal(status, 0);
   assert.match(stdout, /^library: 102\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 214\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 215\.\d KB of 350$/m);
 });
 test('ignores a dynamic import that is not on the list', () => {
   const { status, stdout } = weigh({ 'src/Map.tsx': 900 });
   assert.equal(status, 0);
-  assert.match(stdout, /^editor: 8\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 9\.\d KB of 350$/m);
 });
 test('counts the script of a Worker, once, with the screens that start it', () => {
   const worker = { assets: ['assets/compute.worker-x.js', 'assets/font.woff2'] };
@@ -94,7 +95,7 @@ test('counts the script of a Worker, once, with the screens that start it', () =
   );
   assert.equal(status, 0);
   assert.match(stdout, /^library: 4\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 108\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 109\.\d KB of 350$/m);
 });
 test('counts a Worker started by a Worker, and what they import', () => {
   const { status, stdout } = weigh(
@@ -109,7 +110,7 @@ test('counts a Worker started by a Worker, and what they import', () => {
   );
   assert.equal(status, 0);
   assert.match(stdout, /^library: 4\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 159\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 160\.\d KB of 350$/m);
 });
 test('fails above a budget, and names the ten largest modules', () => {
   const imports = Array.from({ length: 12 }, (_, i) => `_part${i}.js`);
@@ -134,7 +135,7 @@ test('weighs the pictograms alone', () => {
   const { status, stdout } = weigh({ 'src/icons/data.json': 40 });
   assert.equal(status, 0);
   assert.match(stdout, /^pictograms: 40\.\d KB of 45$/m);
-  assert.match(stdout, /^editor: 8\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 9\.\d KB of 350$/m);
   const heavy = weigh({ 'src/icons/data.json': 46 });
   assert.equal(heavy.status, 1);
   assert.match(heavy.stderr, /^pictograms: 46\.\d KB of 45, over budget/m);
