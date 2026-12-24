@@ -1,6 +1,7 @@
 import { type ComputedDocument, convert, FORMATS, type Format } from '@mapstudio/core';
 import { PDFDocument } from 'pdf-lib';
 import type { Page } from 'playwright';
+import { fixApostrophes } from './apostrophe.ts';
 import type { Making } from './browsers.ts';
 import { failure } from './failure.ts';
 import { setPdfMetadata } from './metadata.ts';
@@ -67,6 +68,7 @@ export async function exportPdf(
 ): Promise<Uint8Array> {
   if (profile === 'accessible') throw failure(501, 'The accessible profile does not exist yet');
   const pdf = await open((page) => printPage(page, document));
+  fixApostrophes(pdf);
   setPdfMetadata(pdf, document);
   return pdf.save();
 }

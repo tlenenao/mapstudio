@@ -1,10 +1,12 @@
 import { PDFDocument } from 'pdf-lib';
 import type { Page } from 'playwright';
 import { afterEach, expect, test, vi } from 'vitest';
+import { fixApostrophes } from './apostrophe.ts';
 import type { Making } from './browsers.ts';
 import { exportPdf, printPage } from './export-pdf.ts';
 import { documentOf } from './testing/documents.ts';
 
+vi.mock('./apostrophe.ts', { spy: true });
 afterEach(() => void vi.unstubAllGlobals());
 
 // Stands for Chromium and for the page of the application. The page can only draw after a while, then takes some
@@ -104,6 +106,11 @@ test('writes the metadata, and gives the same bytes twice', async () => {
   expect([read.getTitle(), read.getAuthor()]).toEqual([document.title, document.metadata.author]);
   const second = await exportPdf(pageOf().making, document, 'standard');
   expect(Buffer.from(second).equals(first)).toBe(true);
+});
+test('corrects the apostrophes of the file it gives', async () => {
+  vi.mocked(fixApostrophes).mockImplementationOnce((pdf) => pdf.setSubject('corrected'));
+  const file = await exportPdf(pageOf().making, documentOf(), 'standard');
+  expect((await PDFDocument.load(file)).getSubject()).toBe('corrected');
 });
 test('refuses a page that spills over a second sheet', async () => {
   await expect(exportPdf(pageOf({ pages: 2 }).making, documentOf(), 'standard')).rejects.toThrow('2 pages');

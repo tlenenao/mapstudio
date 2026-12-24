@@ -1,12 +1,36 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { buildRender } from './app.ts';
+import type { Browsers } from './browsers.ts';
+import { exportFile } from './export.ts';
+import { failure } from './failure.ts';
+import { documentOf } from './testing/documents.ts';
 
+vi.mock('./export.ts', () => ({ exportFile: vi.fn() }));
+beforeEach(() => void vi.mocked(exportFile).mockReset().mockResolvedValue(Buffer.from('file')));
 afterEach(() => {
   vi.useRealTimers();
 });
 
+const appDir = mkdtempSync(join(tmpdir(), 'mapstudio-app-'));
+mkdirSync(join(appDir, 'assets'));
+writeFileSync(join(appDir, 'index.html'), '<script src="/assets/main.js"></script>');
+writeFileSync(join(appDir, 'assets/main.js'), 'window.x = 1;');
+afterAll(() => rmSync(appDir, { recursive: true }));
+
+const browsersOf = (probe: Browsers['probe'] = async () => true): Browsers => ({
+  probe,
+  make: async () => Promise.reject(new Error('unused')),
+  close: async () => {},
+});
+const appOf = (probe?: Browsers['probe'], logger?: object) => buildRender(browsersOf(probe), appDir, logger);
+
 test('is healthy when the probe succeeds', async () => {
-  const r = await buildRender({ probe: async () => true }).inject('/health');
+  const r = await appOf().inject('/health');
   expect(r.statusCode).toBe(200);
 });
 test.each([
@@ -18,18 +42,16 @@ test.each([
     },
   ],
 ])('is unhealthy when the probe %s', async (_label, probe) => {
-  const r = await buildRender({ probe }).inject('/health');
+  const r = await appOf(probe).inject('/health');
   expect(r.statusCode).toBe(503);
   expect(r.body).not.toContain('crash');
 });
 test('concurrent checks share one probe', async () => {
   let probes = 0;
-  const app = buildRender({
-    probe: async () => {
-      probes += 1;
-      await new Promise((resolve) => setImmediate(resolve));
-      return true;
-    },
+  const app = appOf(async () => {
+    probes += 1;
+    await new Promise((resolve) => setImmediate(resolve));
+    return true;
   });
   await app.ready();
   const responses = await Promise.all([app.inject('/health'), app.inject('/health')]);
@@ -37,7 +59,7 @@ test('concurrent checks share one probe', async () => {
   expect(probes).toBe(1);
 });
 test('answers even when the probe hangs', async () => {
-  const app = buildRender({ probe: () => new Promise(() => {}) });
+  const app = appOf(() => new Promise(() => {}));
   await app.ready();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const response = app.inject('/health');
@@ -48,7 +70,7 @@ test('answers even when the probe hangs', async () => {
 test('a good answer serves for three seconds, a bad one never', async () => {
   vi.useFakeTimers({ toFake: ['performance'] });
   const probe = vi.fn(async () => true);
-  const app = buildRender({ probe });
+  const app = appOf(probe);
   const ask = async () => (await app.inject('/health')).statusCode;
   expect([await ask(), await ask()]).toEqual([200, 200]);
   vi.advanceTimersByTime(2999);
@@ -58,4 +80,100 @@ test('a good answer serves for three seconds, a bad one never', async () => {
   probe.mockResolvedValue(false);
   expect([await ask(), await ask()]).toEqual([503, 503]);
   expect(probe).toHaveBeenCalledTimes(3);
+});
+
+test('serves the page to print and its files, under the policy of the application', async () => {
+  const app = appOf();
+  const page = await app.inject('/render');
+  expect([page.statusCode, page.body]).toEqual([200, '<script src="/assets/main.js"></script>']);
+  expect(page.headers).toMatchObject({
+    'content-type': expect.stringContaining('text/html'),
+    'content-security-policy': expect.stringContaining("connect-src 'self';"),
+  });
+  const script = await app.inject('/assets/main.js');
+  expect([script.statusCode, script.headers['x-content-type-options']]).toEqual([200, 'nosniff']);
+  expect((await app.inject('/assets/other.js')).statusCode).toBe(404);
+});
+
+const send = (app: ReturnType<typeof appOf>, payload: string | object) =>
+  app.inject({ method: 'POST', url: '/render', headers: { 'content-type': 'application/json' }, payload });
+const logged = () => {
+  const lines: string[] = [];
+  return { logger: { stream: { write: (line: string) => lines.push(line) } }, log: () => lines.join('') };
+};
+
+test.each(['pdf', 'png'] as const)('gives the %s of a document', async (output) => {
+  const document = documentOf();
+  const response = await send(appOf(), { output, document });
+  expect([response.statusCode, response.body]).toEqual([200, 'file']);
+  expect(exportFile).toHaveBeenCalledWith(expect.anything(), document, output, expect.any(AbortSignal));
+});
+test('writes an SVG without a browser', async () => {
+  const response = await send(appOf(), { output: 'svg', document: documentOf() });
+  expect([response.statusCode, response.body.slice(0, 4)]).toEqual([200, '<svg']);
+  expect(exportFile).not.toHaveBeenCalled();
+});
+test.each(['pdf-accessible', 'pdf-printer'])('does not make a %s yet', async (output) => {
+  expect((await send(appOf(), { output, document: documentOf() })).statusCode).toBe(501);
+  expect(exportFile).not.toHaveBeenCalled();
+});
+test('refuses what is not a document, without repeating it', async () => {
+  const { logger, log } = logged();
+  const app = appOf(undefined, logger);
+  for (const payload of [
+    '{"title": "Zoé"',
+    { output: 'pdf', document: { ...documentOf(), version: 'Zoé' } },
+    { output: 'pdf', document: documentOf(), token: 'Zoé' },
+  ]) {
+    const response = await send(app, payload);
+    expect(response.statusCode).toBe(400);
+    expect(response.body).not.toContain('Zoé');
+  }
+  expect(exportFile).not.toHaveBeenCalled();
+  expect(log()).toContain('/render');
+  expect(log()).not.toContain('Zoé');
+});
+test('takes 40 MB, and no more', async () => {
+  const file = (bytes: number) => ({
+    output: 'pdf',
+    document: { ...documentOf(), files: [{ id: 'map', type: 'application/pdf', base64: 'A'.repeat(bytes) }] },
+  });
+  const MB = 1024 * 1024;
+  expect((await send(appOf(), file(39 * MB))).statusCode).toBe(200);
+  expect((await send(appOf(), file(41 * MB))).statusCode).toBe(413);
+});
+test.each([
+  ['a full queue', failure(503, 'Too many exports: secret'), 503],
+  ['an export that is too long', failure(504, 'The export took too long: secret'), 504],
+  ['a fault of Chromium', new Error('page.evaluate: secret'), 500],
+])('%s is told by its status, and explained in the log only', async (_label, error, status) => {
+  vi.mocked(exportFile).mockRejectedValue(error);
+  const { logger, log } = logged();
+  const response = await send(appOf(undefined, logger), { output: 'pdf', document: documentOf() });
+  expect(response.statusCode).toBe(status);
+  expect(response.body).not.toContain('secret');
+  expect(log()).toContain('secret');
+});
+test('a client that leaves stops the export, which is no failure', async () => {
+  const { logger, log } = logged();
+  const app = appOf(undefined, logger);
+  const started = Promise.withResolvers<AbortSignal>();
+  vi.mocked(exportFile).mockImplementation((_browsers, _document, _output, signal) => {
+    started.resolve(signal as AbortSignal);
+    return new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+  });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = app.server.address() as AddressInfo;
+  const leaving = request({
+    ...{ host: '127.0.0.1', port, path: '/render', method: 'POST' },
+    headers: { 'content-type': 'application/json' },
+  });
+  leaving.on('error', () => {});
+  leaving.end(JSON.stringify({ output: 'pdf', document: documentOf() }));
+  const signal = await started.promise;
+  expect(signal.aborted).toBe(false);
+  leaving.destroy();
+  await vi.waitFor(() => expect(signal.aborted).toBe(true));
+  await app.close();
+  expect(log()).not.toContain('"level":50');
 });

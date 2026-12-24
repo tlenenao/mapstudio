@@ -1,19 +1,35 @@
+import fastifyStatic from '@fastify/static';
+import { exportRequestSchema, MAX_EXPORT_BYTES, securityHeaders } from '@mapstudio/core';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Browsers } from './browsers.ts';
+import { exportFile } from './export.ts';
+import { failure } from './failure.ts';
+import { readFonts } from './files.ts';
+import { documentToSvg } from './svg.ts';
 
 const TIMEOUT_MS = 2000;
 // Each check prints. A good answer serves for this time, so that callers cannot keep Chromium busy.
 const REUSE_MS = 3000;
 
+/** `appDir`: the build of the application, whose page `/render` is opened by Chromium. */
 export function buildRender(
-  { probe }: Pick<Browsers, 'probe'>,
+  browsers: Browsers,
+  appDir: string,
   logger: FastifyServerOptions['logger'] = false,
 ): FastifyInstance {
   const app = Fastify({ logger });
+  const headers = securityHeaders([]);
+  app.addHook('onRequest', async (_request, reply) => void reply.headers(headers));
+  // The status is the whole answer: a message can hold the words of Playwright, of Ghostscript or of the document.
+  app.setErrorHandler((error, request, reply) => {
+    const { statusCode = 500 } = error as { statusCode?: number };
+    if (statusCode >= 500) request.log.error({ err: error }, 'request failed');
+    return reply.code(statusCode).send({ statusCode });
+  });
 
   async function check(): Promise<boolean> {
     try {
-      if (await probe()) return true;
+      if (await browsers.probe()) return true;
       app.log.warn('Chromium did not print a PDF, or two exports in a row expired lately');
     } catch (error) {
       app.log.warn({ err: error }, 'Chromium failed to print');
@@ -40,6 +56,23 @@ export function buildRender(
     clearTimeout(timer);
     if (healthy) goodUntil = performance.now() + REUSE_MS;
     return reply.code(healthy ? 200 : 503).send({ status: healthy ? 'ok' : 'down' });
+  });
+
+  app.register(fastifyStatic, { root: appDir, wildcard: false, index: false });
+  app.get('/render', async (_request, reply) => reply.sendFile('index.html'));
+  // The service has checked the person, and says what the file is.
+  app.post('/render', { bodyLimit: MAX_EXPORT_BYTES }, async (request, reply) => {
+    const { success, data } = exportRequestSchema.safeParse(request.body);
+    if (!success) throw failure(400, 'Not a document');
+    const { output, document } = data;
+    if (output === 'svg') return documentToSvg(document, await readFonts());
+    if (output !== 'pdf' && output !== 'png') throw failure(501, 'This kind of file does not exist yet');
+    const left = new AbortController();
+    // 499, as nginx: nobody reads it, and it is no failure of the renderer.
+    reply.raw.once('close', () => left.abort(failure(499, 'The client left')));
+    return reply
+      .type('application/octet-stream')
+      .send(await exportFile(browsers, document, output, left.signal));
   });
   return app;
 }

@@ -85,7 +85,7 @@ export function PageView({
   document: ComputedDocument;
   edges: 'trim' | 'bleed';
   overlay?: ReactNode;
-  // In /render: see FrozenText.
+  // In /render: see FrozenText. The renderer paints the sheet, or leaves it transparent.
   printing?: boolean;
 }): ReactNode {
   const { width, height } = FORMATS[page.format];
@@ -97,7 +97,7 @@ export function PageView({
       style={{
         width: px(width + 2 * bleed),
         height: px(height + 2 * bleed),
-        background: document.theme.colors.background,
+        background: printing ? undefined : document.theme.colors.background,
         color: document.theme.colors.text,
       }}
     >
