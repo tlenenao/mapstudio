@@ -23,7 +23,10 @@ vi.mock('../../../core/src/charts/shapes/amounts.ts', () => {
 
 const chart = (kind: 'waffle' | 'lollipop', order: number): BlockOf<'chart'> => ({
   ...{ id: kind, type: 'chart', kind, mode: 'locked', alt: null, title: null },
-  data: { from: 'catalogue', request: { ...neutralRequest(), indicator: 'repairs@1' } },
+  data: {
+    from: 'catalogue',
+    request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+  },
   options: { ...neutralOptions(), highlight: 'amber' },
   placement: { mode: 'grid', slot: 'main', order, span: null },
 });

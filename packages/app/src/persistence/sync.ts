@@ -527,23 +527,23 @@ export function createSync(
       };
     };
 
-    if (known?.found.batch) {
+    const sent = known?.found.batch;
+    if (known && sent) {
       // As it was sent, form included: the service knows an identifier again before it looks at anything else.
       const { draft, found } = known;
-      const { batch } = found;
       start({ ...found, ...mine, status: 'saving', readOnly: true, hold: 'kept' });
       notify();
       try {
         // Before revisions are compared: this batch may be what made the difference.
-        const { revision } = await api.change(id, requestOf(batch, found.base));
+        const { revision } = await api.change(id, requestOf(sent, found.base));
         check();
-        waiting -= batch.count;
+        waiting -= sent.count;
         if (isOld(found)) {
-          known = upgrade(found, batch.count, revision);
+          known = upgrade(found, sent.count, revision);
           rest = known.draft.pending;
         } else {
-          draft.base = storedAs(draft.base, rest.slice(0, batch.count), revision);
-          rest = rest.slice(batch.count);
+          draft.base = storedAs(draft.base, rest.slice(0, sent.count), revision);
+          rest = rest.slice(sent.count);
         }
       } catch (error) {
         check();

@@ -459,9 +459,11 @@ describeWithDatabase('definitions', () => {
       expect(answer).toMatchObject({ status: 503, body: { error: 'unavailable' } });
   });
   test('a stored definition that nobody can read is named in the log, and told apart from a silent service', async () => {
-    const url = await open(amber);
+    // Another person: `amber` is close to the requests of one minute.
+    const coral = service.as('coral');
+    const url = await open(coral);
     const id = url.split('/').at(-1);
-    const { body: version } = await amber('POST', `${url}/versions`, { name: 'Secret' });
+    const { body: version } = await coral('POST', `${url}/versions`, { name: 'Secret' });
     await sql`update definitions set definition = '{"schemaVersion":1,"title":{"text":"Secret"}}' where id = ${id}::uuid`.execute(
       database,
     );
@@ -474,11 +476,11 @@ describeWithDatabase('definitions', () => {
         .split('\n')
         .filter((line) => line.includes(`"reason":"unreadable definition ${id}"`)).length;
     const unreadable = { status: 500, body: { error: 'unreadable' } };
-    expect(await amber('GET', url)).toMatchObject(unreadable);
+    expect(await coral('GET', url)).toMatchObject(unreadable);
     expect(lines()).toBe(1);
-    expect(await amber('PATCH', url, retitle('Deux', 1))).toMatchObject(unreadable);
-    expect(await amber('GET', `${url}/versions/${version.id}`)).toMatchObject(unreadable);
-    expect(await amber('POST', `${url}/versions/${version.id}/restore`)).toMatchObject(unreadable);
+    expect(await coral('PATCH', url, retitle('Deux', 1))).toMatchObject(unreadable);
+    expect(await coral('GET', `${url}/versions/${version.id}`)).toMatchObject(unreadable);
+    expect(await coral('POST', `${url}/versions/${version.id}/restore`)).toMatchObject(unreadable);
     expect(service.log()).not.toContain('Secret');
   });
   describeWithDatabase('written by the first application', () => {

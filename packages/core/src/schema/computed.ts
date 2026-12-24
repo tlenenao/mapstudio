@@ -1,7 +1,8 @@
 import { bounded, hexColorSchema, idSchema, rectSchema, rotationSchema } from './common.ts';
 import { formatIdSchema } from './format.ts';
 import { abort, coordinate, frozenParagraphSchema, size } from './frozen.ts';
-import { fontFamilySchema, pageThemeSchema } from './theme.ts';
+import { pageThemeSchema } from './page-theme.ts';
+import { fontFamilySchema } from './theme.ts';
 import { z } from './zod.ts';
 
 // A drawing: closed list of elements and attributes, so that a document can never carry a script.
