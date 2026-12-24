@@ -5,22 +5,16 @@ import { expect, expectAccessible } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
-const test = served.extend({
-  portal: [
-    async ({ portal }, use) => {
+const test = served.extend<{ ready: undefined }>({
+  ready: [
+    async ({ portal, service }, use) => {
+      service.seed(ID, newDefinition('page-1'));
       // Only 2024 is recorded, and a new block shows the last whole year, 2025.
       portal.before = ({ pathname }, { where }) =>
         pathname.endsWith('/query') && !['', '2024'].includes(yearOf(where))
           ? new Promise(() => {})
           : undefined;
-      await use(portal);
-    },
-    { auto: true },
-  ],
-  service: [
-    async ({ service }, use) => {
-      service.seed(ID, newDefinition('page-1'));
-      await use(service);
+      await use(undefined);
     },
     { auto: true },
   ],
