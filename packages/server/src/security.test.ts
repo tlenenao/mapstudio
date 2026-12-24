@@ -195,6 +195,19 @@ test('10 writes at once for each person: their bodies share the memory of the se
   };
   await vi.waitFor(async () => expect(await status()).toBe(400));
   for (let i = 0; i < 12; i++) expect(await status()).toBe(400);
+  // Also when the client left while the Portal was thinking: no other event will come.
+  own.clock.now += 10 * 60_000;
+  let answer = (_: Response) => {};
+  own.portal.answer = () => new Promise((resolve) => (answer = resolve));
+  const before = own.lines.length;
+  const impatient = Array.from({ length: 10 }, () => start('amber'));
+  await vi.waitFor(() => expect(own.lines.length).toBeGreaterThanOrEqual(before + 10));
+  for (const { sent } of impatient) sent.destroy();
+  await vi.waitFor(async () =>
+    expect(await new Promise((done) => own.app.server.getConnections((_, count) => done(count)))).toBe(0),
+  );
+  answer(json({ username: 'amber' }));
+  expect(await status()).toBe(400);
   await own.app.close();
 });
 

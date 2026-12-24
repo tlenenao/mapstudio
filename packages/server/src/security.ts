@@ -56,6 +56,8 @@ function createLimit(now: () => Date) {
 function createWriteLimit() {
   const writes = new Map<string, number>();
   return ({ username }: User, { raw }: FastifyReply) => {
+    // The client left while the Portal answered: no event will give the place back.
+    if (raw.closed) return;
     const count = writes.get(username) ?? 0;
     if (count >= WRITES_AT_ONCE) throw new ApiFailure('quota');
     writes.set(username, count + 1);
