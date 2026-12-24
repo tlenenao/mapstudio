@@ -54,6 +54,10 @@ async function failureOf(response: Response): Promise<ApiFailure> {
   return new ApiFailure(response.status === 413 ? 'too-large' : 'unavailable');
 }
 
+/**
+ * One for each signed-in session, never kept for the next person: it holds the last token. Every `Sync` that
+ * uses it is closed before `signOut()`, after which its calls could only fail.
+ */
 export function createApiClient(deps: {
   auth: Pick<Auth, 'freshToken' | 'refresh'>;
   fetch: typeof fetch;

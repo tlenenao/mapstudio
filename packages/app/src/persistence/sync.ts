@@ -47,6 +47,7 @@ export type Sync = {
    * Again after `locked`, `conflict` or `rejected`: this tab then forgets its `unwritten` changes.
    * Read only until it settles: no change is ever taken on the definition shown before.
    * Rejects when neither the service nor this device has anything to show: still read only, until the next.
+   * The status then means nothing: it may say `saved`.
    */
   open(options?: { takeOver?: boolean }): Promise<Opened>;
   /** Settles once the change is written here, or known not to be. */
@@ -60,7 +61,10 @@ export type Sync = {
   discard(): Promise<void>;
   /** After the warning `draft`: gives up the unreadable draft, and nothing else. Changes are written again. */
   dropUnreadable(): Promise<void>;
-  /** On `pagehide`: both calls leave without waiting for anything. */
+  /**
+   * On `pagehide`: both calls leave without waiting for anything. Settles once nothing more will be written
+   * here, a send already on its way included.
+   */
   close(): Promise<void>;
   getState(): SyncState;
   subscribe(listener: () => void): () => void;
@@ -674,6 +678,8 @@ export function createSync(
           );
       }
       calls.push(api.unlock(id).catch(() => {}));
+      // Its answer writes the draft again: whoever empties the drafts next must come after.
+      if (running) calls.push(running);
       await Promise.all(calls);
       await writes;
     },
