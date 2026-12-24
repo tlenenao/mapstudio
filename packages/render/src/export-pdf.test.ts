@@ -65,6 +65,14 @@ test('prints the document once it is drawn, on a sheet painted whole, with its t
     },
   ]);
 });
+test('the files stay out of Chromium: the page draws none, and two of 40 MB would stop the service', async () => {
+  const { page, prints } = pageOf();
+  const files = [{ id: 'map', type: 'application/pdf' as const, base64: 'AAAA' }];
+  const document = documentOf([], { files });
+  await printPage(page, document);
+  expect(prints).toMatchObject([{ drawn: { ...document, files: [] } }]);
+  expect(document.files).toEqual(files);
+});
 test('the same page is printed again, without its background', async () => {
   const { page, prints } = pageOf();
   const [below, above] = [documentOf([], { title: 'below' }), documentOf([], { title: 'above' })];

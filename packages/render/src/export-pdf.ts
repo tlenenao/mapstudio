@@ -41,7 +41,11 @@ export async function printPage(
       if ([...window.document.fonts].some(({ status }) => status === 'error'))
         throw new Error('A font is missing');
     },
-    { document, paint: background ? document.theme.colors.background : 'transparent' },
+    // Without the files, which the page does not draw: Playwright copies them several times on their way to Chromium.
+    {
+      document: { ...document, files: [] },
+      paint: background ? document.theme.colors.background : 'transparent',
+    },
   );
   const { width, height } = formatOf(document);
   const printed = await page.pdf({
