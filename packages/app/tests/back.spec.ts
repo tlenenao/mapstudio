@@ -5,12 +5,14 @@ import { signIn, simulatePortal } from './portal.ts';
 // default headless browser cannot do it: hence the channel.
 const test = guarded.extend<{ restored: () => Promise<boolean> }>({
   restored: async ({ page }, use) => {
+    // In the storage of the tab, which outlives the reload.
     await page.addInitScript(() => {
       addEventListener('pageshow', ({ persisted }) => {
-        Object.assign(window, { persisted });
+        if (persisted) sessionStorage.setItem('restored', 'yes');
       });
     });
-    await use(() => page.evaluate(() => (window as unknown as { persisted: boolean }).persisted));
+    // The reload may interrupt the question: the test asks again.
+    await use(() => page.evaluate(() => sessionStorage.getItem('restored') === 'yes').catch(() => false));
   },
 });
 test.use({
@@ -21,33 +23,27 @@ test.use({
   },
 });
 
-test('the browser of these tests does restore a page', async ({ page, restored }) => {
-  await page.goto('/tests/pages/schema.html');
-  await expect(page.getByRole('main')).toHaveText(/^valid/);
-  await page.goto('/render');
-  await page.goBack({ waitUntil: 'commit' });
-  await expect.poll(restored).toBe(true);
-});
-test('« Précédent » after a sign-out never shows the page of the person who left', async ({
-  page,
-  context,
-  restored,
-}) => {
+// /render claims no session. A page that claims the same one would make Chromium drop the first by itself.
+// `restored` is asked for here so that it listens from the first page.
+test.beforeEach(async ({ page, context, restored: _ }) => {
   await simulatePortal(context);
-  const holder = '/tests/pages/session.html';
   await page.goto('/');
   await signIn(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bibliothèque');
-  await page.goto(holder);
-  await expect(page.getByTestId('values')).toHaveText('a 240');
-  await page.goto(`${holder}?second`);
-  await expect(page.getByTestId('values')).toHaveText('a 240');
-  await page.getByRole('button', { name: 'Se déconnecter' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
+  await page.goto('/render');
+});
+test('the browser of these tests does restore a signed-in page, which keeps its session', async ({
+  page,
+  restored,
+}) => {
   await page.goBack({ waitUntil: 'commit' });
-  await expect(page).toHaveURL(/session\.html$/);
-  // The next page claims the lock of the session: Chromium then drops the one that held it.
-  await expect.poll(restored).toBe(false);
-  await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible();
-  await expect(page.getByTestId('values')).toHaveCount(0);
+  await expect.poll(restored).toBe(true);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bibliothèque');
+});
+test('« Précédent » never shows the page of a person whose session has ended', async ({ page, restored }) => {
+  // What a session that is lost, or signed out, leaves in the tab.
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goBack({ waitUntil: 'commit' });
+  await expect.poll(restored).toBe(true);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
 });

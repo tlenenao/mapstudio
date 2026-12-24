@@ -161,6 +161,49 @@ describe('in a page', async () => {
     await tab.expectShown(total(241));
     expect([tab.fingerprint.mock.calls.length, tab.run.mock.calls.length]).toEqual([2, 2]);
   });
+  test('a renewal that failed, whatever the reason, is tried again on the next return', async () => {
+    tab.show(page(REPAIRS, 2024));
+    await tab.expectShown(total(240));
+    tab.fingerprint.mockRejectedValueOnce(new DataError('token')).mockResolvedValue('f2');
+    vi.setSystemTime(Date.now() + 61_000);
+    see('hidden');
+    see('visible');
+    await settle();
+    expect(tab.fingerprint).toHaveBeenCalledTimes(2);
+    tab.run.mockResolvedValue({ total: 241 } as DataResult);
+    see('hidden');
+    see('visible');
+    await tab.expectShown(total(241));
+  });
+  test('on a tab that stays visible, a new period renews a fingerprint of over 60 seconds, once', async () => {
+    tab.show(page(REPAIRS, 2024));
+    await tab.expectShown(total(240));
+    tab.fingerprint.mockResolvedValue('f2');
+    tab.show(page(REPAIRS, 2023));
+    await vi.waitFor(() => expect(tab.run).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(tab.fingerprint).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 61_000);
+    // Drawn again with the same questions: nothing is asked.
+    tab.show(page(REPAIRS, 2023));
+    await settle();
+    expect(tab.fingerprint).toHaveBeenCalledTimes(1);
+    tab.run.mockResolvedValue({ total: 241 } as DataResult);
+    tab.show(page(REPAIRS, 2022));
+    await vi.waitFor(() => expect(tab.fingerprint).toHaveBeenCalledTimes(2));
+    await tab.expectShown(total(241));
+    await settle();
+    // 2022 under each fingerprint.
+    expect([tab.fingerprint.mock.calls.length, tab.run.mock.calls.length]).toEqual([2, 4]);
+  });
+  test('a new period does not ask again for a fingerprint that was denied', async () => {
+    tab.fingerprint.mockRejectedValue(new DataError('denied'));
+    tab.show(page(REPAIRS, 2024));
+    await tab.expectShown({ status: 'error', message: texts.data.errors.denied });
+    tab.show(page(REPAIRS, 2023));
+    await settle();
+    expect(tab.fingerprint).toHaveBeenCalledTimes(1);
+  });
   test('a second attempt due in a hidden tab is made on return', async () => {
     tab.run.mockRejectedValueOnce(new DataError('unreachable'));
     tab.show(page(REPAIRS, 2024));

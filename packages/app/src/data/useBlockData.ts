@@ -1,7 +1,7 @@
 import { type DataRequest, type DataResult, type Definition, type Indicator, pageOf } from '@mapstudio/core';
 import { DataError, type DataScope, queryKey } from '@mapstudio/data';
 import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { texts } from '../texts.ts';
 import type { DataSession } from './open.ts';
 
@@ -115,6 +115,22 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
       };
     }),
   );
+
+  // A tab that stays visible: one screen must not show two states of a layer. What is asked is the key, not the
+  // definition, which changes at each edit. One renewal on its way serves the next questions too.
+  const question = hashKey([asked.map(({ request }) => request), period, entity]);
+  useEffect(() => {
+    void session.cache.refetchQueries(
+      {
+        queryKey: ['fingerprint'],
+        type: 'active',
+        stale: true,
+        // A first request that failed is for « Réessayer ».
+        predicate: ({ state }) => state.data !== undefined,
+      },
+      { cancelRefetch: false },
+    );
+  }, [session, question]);
 
   const now = asked.map(({ id, request, indicator }, i): [string, BlockData, string] => {
     const entry = (data: BlockData): [string, BlockData, string] => [id, data, request.indicator];

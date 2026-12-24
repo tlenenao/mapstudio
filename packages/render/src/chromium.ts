@@ -1,13 +1,13 @@
-import { type Browser, type BrowserServer, chromium } from 'playwright';
+import { type Browser, chromium } from 'playwright';
 
 const LAUNCH_TIMEOUT_MS = 10_000;
 
-export type Chromium = { server: BrowserServer; browser: Browser };
+export type Chromium = { browser: Browser; kill: () => Promise<void> };
 
-// A browser server, because only it has kill(): close() waits 30 s for a hung browser.
-export async function launch(onDisconnected: () => void): Promise<Chromium> {
-  const server = await chromium.launchServer({
-    host: '127.0.0.1',
+// Over a pipe, not a browser server: through its WebSocket, a PDF of 20 MB takes 1.2 s more. Only the server has
+// kill(), and close() waits 30 s for a hung browser: the process is killed here.
+export async function launch(): Promise<Chromium> {
+  const browser = await chromium.launch({
     // Chromium then refuses to start rather than run without its sandbox.
     chromiumSandbox: true,
     // By default the headless build rounds the advances of web fonts: lines end elsewhere than for users.
@@ -16,15 +16,41 @@ export async function launch(onDisconnected: () => void): Promise<Chromium> {
     timeout: LAUNCH_TIMEOUT_MS,
   });
   try {
-    const browser = await chromium.connect(server.wsEndpoint(), { timeout: LAUNCH_TIMEOUT_MS });
-    browser.on('disconnected', () => {
-      onDisconnected();
-      // Only the connection may be lost. Without effect on a Chromium that already exited.
-      void server.kill();
-    });
-    return { server, browser };
+    const pid = await processOf(browser);
+    return {
+      browser,
+      async kill() {
+        // With its children: Playwright gives each browser a process group. Not once gone: the number may be reused.
+        try {
+          if (browser.isConnected()) process.kill(-pid, 'SIGKILL');
+        } catch {
+          // It has just died: Playwright does not know yet.
+        }
+        // Waits for the end of the process and the removal of its profile.
+        await browser.close();
+      },
+    };
   } catch (error) {
-    await server.kill();
+    void browser.close();
     throw error;
+  }
+}
+
+async function processOf(browser: Browser): Promise<number> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Chromium does not answer')), LAUNCH_TIMEOUT_MS);
+  });
+  const ask = async () => {
+    const session = await browser.newBrowserCDPSession();
+    const { processInfo } = await session.send('SystemInfo.getProcessInfo');
+    const main = processInfo.find(({ type }) => type === 'browser');
+    if (!main) throw new Error('Chromium does not tell its process');
+    return main.id;
+  };
+  try {
+    return await Promise.race([ask(), late]);
+  } finally {
+    clearTimeout(timer);
   }
 }
