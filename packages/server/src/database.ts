@@ -1,0 +1,60 @@
+import type { Definition, FormatId, FrozenLayout, JsonPatch } from '@mapstudio/core';
+import { type ColumnType, Kysely, PostgresDialect } from 'kysely';
+import pg from 'pg';
+
+// Read as it was stored, perhaps by another version of the service: to be parsed before use.
+// Written as text: the driver would turn a list into an array of PostgreSQL.
+type Json<T> = ColumnType<T, string, string>;
+
+export type Database = {
+  definitions: {
+    id: string;
+    owner: string;
+    revision: number;
+    title: string;
+    format: FormatId;
+    definition: Json<unknown>;
+    layout: ColumnType<FrozenLayout | null, string | null, string | null>;
+    created_at: Date;
+    updated_at: Date;
+    deleted_at: Date | null;
+  };
+  definition_changes: {
+    definition_id: string;
+    revision: number;
+    change_id: string;
+    author: string;
+    label: string;
+    patches: Json<JsonPatch[]>;
+    created_at: Date;
+  };
+  definition_versions: {
+    id: string;
+    definition_id: string;
+    revision: number;
+    name: string;
+    author: string;
+    definition: Json<Definition>;
+    layout: ColumnType<FrozenLayout | null, string | null, string | null>;
+    created_at: Date;
+  };
+  edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date };
+};
+
+// Each limit is under the next one, so that PostgreSQL gives up before the driver, and the connection stays usable.
+const REQUEST_LIMITS: pg.PoolConfig = {
+  connectionTimeoutMillis: 2000,
+  lock_timeout: 2000,
+  statement_timeout: 4000,
+  query_timeout: 5000,
+  // Frees the rows held by a service that froze in the middle of a transaction.
+  idle_in_transaction_session_timeout: 10_000,
+};
+
+export function openDatabase(connectionString: string, options: pg.PoolConfig = REQUEST_LIMITS) {
+  const pool = new pg.Pool({ connectionString, ...options });
+  // The pool only listens to idle connections. Without this, one cut in the middle of a transaction stops the
+  // whole process. Nothing to do here: the query in progress fails, and the pool drops the connection.
+  pool.on('connect', (client) => client.on('error', () => {}));
+  return { pool, database: new Kysely<Database>({ dialect: new PostgresDialect({ pool }) }) };
+}

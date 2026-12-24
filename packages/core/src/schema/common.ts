@@ -8,27 +8,32 @@ const MAX_DETAILED = 2_000;
 // PostgreSQL refuses NUL and lone surrogates; XML also refuses most control characters, U+FFFE and U+FFFF.
 const UNREADABLE = /[^\P{Cc}\t\n\r]|[\uFFFE\uFFFF]/u;
 const readable = (text: string) => text.isWellFormed() && !UNREADABLE.test(text);
-export const LIMITS_MESSAGE = 'too deep, too large or unreadable text';
+export const LIMITS_MESSAGE = 'too deep, too large, or a text or number that cannot be stored';
+
+// `jsonb` writes a number out in full: beyond these, three characters become more than 300.
+// The noise of a computation in millimetres stays far above the smallest one.
+const storable = (value: number) => value === 0 || (Math.abs(value) >= 1e-30 && Math.abs(value) <= 1e30);
 
 // Number of values, or null beyond the limits. Iterative: the recursion of Zod overflows the stack.
 // Keys are read too: the schemas refuse unknown ones, but the value of a patch is stored whatever its keys.
-function countValues(input: unknown): number | null {
+function countValues(input: unknown, max = MAX_VALUES): number | null {
   const stack: [unknown, number][] = [[input, 0]];
   let values = 0;
   for (let item = stack.pop(); item; item = stack.pop()) {
     const [value, depth] = item;
     if (typeof value === 'string' && !readable(value)) return null;
+    if (typeof value === 'number' && !storable(value)) return null;
     if (typeof value !== 'object' || value === null) continue;
     // An array as is: `Object.values` would copy it, and skip its holes.
     const children: unknown[] = Array.isArray(value) ? value : Object.values(value);
     values += children.length;
-    if (depth >= MAX_DEPTH || values > MAX_VALUES) return null;
+    if (depth >= MAX_DEPTH || values > max) return null;
     if (!Array.isArray(value) && !Object.keys(value).every(readable)) return null;
     for (const child of children) stack.push([child, depth + 1]);
   }
   return values;
 }
-export const withinLimits = (input: unknown): boolean => countValues(input) !== null;
+export const withinLimits = (input: unknown, max?: number): boolean => countValues(input, max) !== null;
 
 // For whatever comes from outside. `validate` stops at the first error, so a large input is read twice when valid.
 export const bounded = <T extends z.ZodType>(schema: T) =>

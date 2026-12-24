@@ -73,3 +73,9 @@ test('core does not load other types with a reference directive', () => {
   expect(core).not.toEqual([]);
   expect(core.filter((file) => /\/\/\/\s*<reference/.test(read(file)))).toEqual([]);
 });
+
+test('the tests run on the very PostgreSQL that is deployed', () => {
+  const image = (file: string) => /image: (postgres:\S+@sha256:\S+)/.exec(read(file))?.[1];
+  expect(image('deploy/compose.yaml')).toBeDefined();
+  expect(image('.github/workflows/ci.yml')).toBe(image('deploy/compose.yaml'));
+});

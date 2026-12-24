@@ -4,8 +4,12 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "@fastify/static": "11.0.0",
+    "@mapstudio/core": "workspace:*",
     "fastify": "5.12.10",
-    "pg": "8.23.1"
+    "kysely": "0.29.10",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/pg": "8.23.1"

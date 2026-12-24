@@ -11,6 +11,11 @@ concurrency:
 env:
   # For the composition. Any password: the database lives as long as the job.
   DATABASE_PASSWORD: smoke/@:#?
+  # Fictitious: nothing asks them.
+  PORTAL_URL: https://portal.example/portal
+  OAUTH_CLIENT_ID: smoke
+  TRUSTED_URLS: https://server.example:6443/arcgis
+  TIME_ZONE: Etc/UTC
   COMPOSE_FILE: deploy/compose.yaml
 jobs:
   lint:
@@ -33,6 +38,15 @@ jobs:
   unit:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
+    services:
+      database:
+        # The same as in deploy/compose.yaml: packages/workspace.test.ts compares them.
+        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+        env: { POSTGRES_HOST_AUTH_METHOD: trust }
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd "pg_isready --host 127.0.0.1" --health-interval 1s --health-retries 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }

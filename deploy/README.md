@@ -3,12 +3,28 @@
 Trois conteneurs : le service, le rendu et PostgreSQL. Il faut Docker 28 ou plus récent.
 
 ```sh
-cp deploy/.env.example deploy/.env    # puis choisir DATABASE_PASSWORD
+cp deploy/.env.example deploy/.env    # puis renseigner chaque variable
 docker compose -f deploy/compose.yaml up --build --detach
 node scripts/smoke.mjs                # contrôle de bout en bout ; arrête et fige un instant chaque conteneur
 ```
 
-Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TLS, le publie.
+Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TLS, le publie. Le régler pour qu'il reçoive chaque corps en entier avant de le transmettre (`proxy_request_buffering on` pour nginx, sa valeur par défaut) : des clients lents ne retiennent alors pas les 30 Mo de corps que le service accepte à la fois.
+
+## Réglages
+
+`deploy/.env.example` décrit chaque variable. Une valeur refusée arrête le service au démarrage : `docker compose -f deploy/compose.yaml logs server` nomme la variable, jamais sa valeur. `PORTAL_URL` et `TRUSTED_URLS` commencent par `http://` ou `https://` en minuscules, puis un nom d'hôte ou une adresse IPv4 : la politique de sécurité ne sait pas écrire une adresse IPv6.
+
+`INDICATORS_FILE` est un chemin **dans** le conteneur. Monter le fichier par un second fichier de composition, passé après le premier avec `-f` :
+
+```yaml
+services:
+  server:
+    volumes: ["/chemin/indicators.json:/etc/mapstudio/indicators.json:ro"]
+```
+
+## Accès
+
+Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes. Un jeton révoqué ou un compte désactivé ouvre donc encore ses infographies pendant 5 minutes au plus ; redémarrer le service l'arrête aussitôt. Les données ArcGIS ne sont pas concernées : ArcGIS contrôle le jeton à chaque requête. Le nom d'utilisateur est comparé tel que le Portal le donne : un compte renommé, même pour une majuscule, est une autre personne.
 
 ## Isolation
 
@@ -23,6 +39,32 @@ L'image de rendu contient le binaire officiel de [Ghostscript 10.08.1](https://g
 ## Données
 
 Depuis PostgreSQL 18, les données sont dans un dossier par version majeure : le volume se monte sur `/var/lib/postgresql`, pas sur `/var/lib/postgresql/data`. `DATABASE_PASSWORD` n'est lu qu'à la création du volume ; ensuite, changer aussi le mot de passe dans PostgreSQL.
+
+## Montée de version et retour arrière
+
+Le service met la base à jour à son démarrage : tout ou rien, et un seul service à la fois. Avant chaque montée de version, sauvegarder :
+
+```sh
+docker compose -f deploy/compose.yaml exec -T database pg_dump --username mapstudio --format custom mapstudio > mapstudio.dump
+```
+
+Une ancienne image refuse de démarrer sur une base plus récente (« previously executed migration … is missing »). Pour revenir en arrière, dans cet ordre :
+
+1. Arrêter le service : `docker compose -f deploy/compose.yaml stop server`.
+2. Sauvegarder, comme ci-dessus : `down` perd ce que contenaient les colonnes et les tables qu'il retire.
+3. Avec la **nouvelle** image, une fois par migration ajoutée depuis l'ancienne version :
+
+   ```sh
+   docker compose -f deploy/compose.yaml run --rm server node src/migrate.ts down
+   ```
+
+4. Démarrer l'ancienne image.
+
+**Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
+
+```sh
+docker compose -f deploy/compose.yaml exec -T database pg_restore --username mapstudio --dbname postgres --clean --if-exists --create < mapstudio.dump
+```
 
 ## Images publiées
 
