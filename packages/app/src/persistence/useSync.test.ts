@@ -462,6 +462,23 @@ test('signing in again: what waits is written here first', async () => {
   expect(auth.signIn).toHaveBeenCalledWith('/e/x#edited');
   expect(await stored()).toMatchObject({ pending: [{}] });
 });
+test('signing in again does not wait for ever', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const saving = begin();
+    await settle();
+    service.fate = () => new Promise<Fate>(() => {});
+    await write(saving, 'a');
+    const auth = authOf();
+    void signInAgain(auth, '/e/x');
+    await settle();
+    vi.advanceTimersByTime(10_000);
+    await settle();
+    expect(auth.signIn).toHaveBeenCalledWith('/e/x#edited');
+  } finally {
+    vi.useRealTimers();
+  }
+});
 // The session is lost: the lock cannot be given back, and stays with a page that no longer exists.
 test('back from the sign-in: the page takes its own lock again, once, and its changes', async () => {
   const first = begin();

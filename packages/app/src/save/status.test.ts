@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { SyncState } from '../persistence/sync.ts';
 import type { SaveView } from '../persistence/useSync.ts';
 import { momentOf } from './moment.ts';
-import { announcementOf, stateText } from './status.ts';
+import { announcementOf, isKept, stateText } from './status.ts';
 
 const zone = process.env.TZ;
 beforeEach(() => {
@@ -137,4 +137,12 @@ test('a failure is no longer said once it is over, and nothing is said while not
   expect(announcementOf(failed, viewOf({ status: 'conflict', pending: 1 }))).toBe('');
   expect(announcementOf(failed, viewOf({ status: 'saving', pending: 1 }))).toBe(failed);
   expect(announcementOf(failed, viewOf({}, { phase: 'opening' }))).toBe(failed);
+});
+test('kept: during a write too, but not what a page that only reads never wrote', () => {
+  const keptIn = (state: Partial<SyncState>) => isKept(viewOf(state).state);
+  expect(keptIn({ pending: 1 })).toBe(true);
+  expect(keptIn({ pending: 1, unwritten: 1 })).toBe(true);
+  expect(keptIn({ pending: 1, unwritten: 1, warnings: ['storage'] })).toBe(false);
+  expect(keptIn({ pending: 1, unwritten: 1, readOnly: true, status: 'locked' })).toBe(false);
+  expect(keptIn({ pending: 1, readOnly: true, status: 'locked' })).toBe(true);
 });
