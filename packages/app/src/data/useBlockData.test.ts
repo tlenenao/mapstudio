@@ -1,0 +1,225 @@
+import type { Auth } from '@mapstudio/auth';
+import { type DataResult, type Definition, type Indicator, newDefinition, pageOf } from '@mapstudio/core';
+import { type DataClient, DataError, type DataScope } from '@mapstudio/data';
+import { REPAIRS, WAIT_TIME } from '@mapstudio/data/testing';
+import { createElement } from 'react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { texts } from '../texts.ts';
+import { openData } from './open.ts';
+import { type BlockData, follow, messageOf, useBlockData } from './useBlockData.ts';
+
+const result = (total: number) => ({ total, period: null }) as DataResult;
+const ready = (value: DataResult): BlockData => ({ status: 'ready', result: value });
+const loading: BlockData = { status: 'loading' };
+
+test('nothing changed: the same Map, and the same entries', () => {
+  const [a, b] = [result(1), result(2)];
+  const before = follow(new Map(), [
+    ['a', ready(a), 'x@1'],
+    ['b', ready(b), 'x@1'],
+    ['c', { status: 'error', message: 'x' }, 'x@1'],
+    ['d', loading, 'x@1'],
+  ]);
+  const again = follow(before, [
+    ['a', ready(a), 'x@1'],
+    ['b', ready(b), 'x@1'],
+    ['c', { status: 'error', message: 'x' }, 'x@1'],
+    ['d', { status: 'loading' }, 'x@1'],
+  ]);
+  expect(again).toBe(before);
+  const changed = follow(before, [
+    ['a', ready(a), 'x@1'],
+    ['b', ready(result(3)), 'x@1'],
+    ['c', { status: 'error', message: 'y' }, 'x@1'],
+    ['d', loading, 'x@1'],
+  ]);
+  expect(changed).not.toBe(before);
+  expect(changed.get('a')).toBe(before.get('a'));
+  expect(changed.get('c')).toEqual({ status: 'error', message: 'y' });
+});
+test('a block that leaves the page leaves the Map', () => {
+  const before = follow(new Map(), [
+    ['a', loading, 'x@1'],
+    ['b', loading, 'x@1'],
+  ]);
+  expect([...follow(before, [['b', loading, 'x@1']]).keys()]).toEqual(['b']);
+});
+test('the last value stays while the next one loads, however many times the request changes', () => {
+  const value = result(240);
+  const first = follow(new Map(), [['a', ready(value), 'x@1']]);
+  const second = follow(first, [['a', loading, 'x@1']]);
+  expect(second.get('a')).toEqual({ status: 'loading', previous: value });
+  expect(follow(second, [['a', loading, 'x@1']])).toBe(second);
+  const failed = follow(second, [['a', { status: 'error', message: 'x' }, 'x@1']]);
+  expect(follow(failed, [['a', loading, 'x@1']]).get('a')).toEqual({ status: 'loading' });
+});
+test('every failure has its sentence, which quotes nobody', () => {
+  expect(messageOf(new DataError('changed'))).toBe('Les données ont changé pendant la lecture.');
+  expect(messageOf(new DataError('refused', 'period-not-started'))).toBe(
+    'Cette période n’a pas encore commencé.',
+  );
+  expect(messageOf(new DataError('refused'))).toBe(texts.data.errors.refused);
+  expect(messageOf(new Error('select * from secret'))).toBe(texts.data.errors.unexpected);
+});
+
+/** The real hook and cache, in just enough of a page for a component that draws nothing. */
+describe('in a page', async () => {
+  const node = (type: number, more: object) =>
+    Object.assign(new EventTarget(), { nodeType: type, nodeName: 'DIV', tagName: 'DIV', ...more });
+  const win = Object.assign(new EventTarget(), { HTMLIFrameElement: class {}, event: undefined });
+  const doc = node(9, { defaultView: win, visibilityState: 'visible' }) as EventTarget & {
+    visibilityState: string;
+  };
+  vi.stubGlobal('window', Object.assign(win, { document: doc }));
+  vi.stubGlobal('document', doc);
+  const { createRoot } = await import('react-dom/client');
+
+  const page = (indicator: Indicator, year: number, own = {}): Definition => {
+    const definition = newDefinition('p');
+    const block: Definition['pages'][number]['blocks'][number] = {
+      id: 'a',
+      type: 'kpi',
+      mode: 'auto',
+      placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+      alt: null,
+      label: null,
+      data: {
+        indicator: `${indicator.id}@${indicator.version}`,
+        groupBy: { kind: 'none' },
+        compare: 'none',
+        ...own,
+      },
+    };
+    return {
+      ...definition,
+      parameters: { ...definition.parameters, period: { kind: 'year', year } },
+      pages: [{ ...pageOf(definition), blocks: [block] }],
+    };
+  };
+  const auth = { subscribe: () => () => {}, getState: () => ({ status: 'signed-in' }) } as unknown as Auth;
+  const never = () => new Promise<never>(() => {});
+  function open() {
+    const settings = { trustedUrls: [], timeZone: 'Europe/Berlin', indicators: [REPAIRS, WAIT_TIME] };
+    const fingerprint = vi.fn<DataClient['fingerprint']>(async () => 'f1');
+    const run = vi.fn(
+      async (indicator: Indicator, _request: unknown, _scope: DataScope) =>
+        ({ indicator: `${indicator.id}@${indicator.version}`, total: 240 }) as DataResult,
+    );
+    const session = {
+      ...openData(auth, { portalUrl: 'https://portal.example/portal', clientId: 'x' }, settings),
+      data: { fingerprint, run } as unknown as DataClient,
+    };
+    const root = createRoot(node(1, { ownerDocument: doc }) as unknown as Element);
+    let shown: BlockData | undefined;
+    const Shown = ({ definition }: { definition: Definition }) => {
+      shown = useBlockData(session, definition).get('a');
+      return null;
+    };
+    return {
+      fingerprint,
+      run,
+      show: (definition: Definition) => root.render(createElement(Shown, { definition })),
+      expectShown: (expected: unknown) =>
+        vi.waitFor(() => expect(shown).toMatchObject(expected as object), 3000),
+      last: () => shown,
+      close: () => {
+        root.unmount();
+        session.cache.unmount();
+        session.cache.clear();
+      },
+    };
+  }
+  const see = (visibilityState: string) => {
+    doc.visibilityState = visibilityState;
+    for (const target of [doc, win]) target.dispatchEvent(new Event('visibilitychange'));
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const total = (value: number) => ({ status: 'ready', result: { total: value } });
+
+  let tab: ReturnType<typeof open>;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-01-15T22:58:00Z') });
+    tab = open();
+  });
+  afterEach(() => {
+    tab.close();
+    see('visible');
+    vi.useRealTimers();
+  });
+
+  test('on return to the tab, a layer that changed is read again, after 60 seconds only', async () => {
+    tab.show(page(REPAIRS, 2024));
+    await tab.expectShown(total(240));
+    tab.fingerprint.mockResolvedValue('f2');
+    tab.run.mockResolvedValue({ total: 241 } as DataResult);
+    vi.setSystemTime(Date.now() + 59_000);
+    see('hidden');
+    see('visible');
+    await settle();
+    expect(tab.fingerprint).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 2_000);
+    see('hidden');
+    see('visible');
+    await tab.expectShown(total(241));
+    expect([tab.fingerprint.mock.calls.length, tab.run.mock.calls.length]).toEqual([2, 2]);
+  });
+  test('a second attempt due in a hidden tab is made on return', async () => {
+    tab.run.mockRejectedValueOnce(new DataError('unreachable'));
+    tab.show(page(REPAIRS, 2024));
+    await vi.waitFor(() => expect(tab.run).toHaveBeenCalledTimes(1));
+    see('hidden');
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(tab.run).toHaveBeenCalledTimes(1);
+    see('visible');
+    await tab.expectShown(total(240));
+  });
+  test.each([
+    ['unreachable', 3],
+    ['timeout', 3],
+    ['denied', 1],
+    ['refused', 1],
+  ] as const)('on return to the tab, after %s: %i requests in all', async (code, requests) => {
+    tab.run.mockRejectedValue(new DataError(code));
+    tab.show(page(REPAIRS, 2024));
+    // The failure of the result, although the fingerprint is known.
+    await tab.expectShown({ status: 'error', message: texts.data.errors[code] });
+    see('hidden');
+    see('visible');
+    await settle();
+    expect(tab.run).toHaveBeenCalledTimes(requests);
+  });
+  test('the failure of the fingerprint is that of the block', async () => {
+    tab.fingerprint.mockRejectedValue(new DataError('denied'));
+    tab.show(page(REPAIRS, 2024));
+    await tab.expectShown({ status: 'error', message: texts.data.errors.denied });
+    expect(tab.run).not.toHaveBeenCalled();
+  });
+  test('the figure of an indicator never waits under the name of another', async () => {
+    tab.show(page(REPAIRS, 2024));
+    await tab.expectShown(total(240));
+    tab.run.mockImplementation(never);
+    tab.show(page(REPAIRS, 2023));
+    await tab.expectShown({ status: 'loading', previous: { total: 240 } });
+    tab.show(page(WAIT_TIME, 2023));
+    await vi.waitFor(() => expect(tab.run).toHaveBeenCalledTimes(3));
+    expect(tab.last()).toEqual({ status: 'loading' });
+  });
+  test('a block with its own period and entity ignores those of the page', async () => {
+    const own = { period: { kind: 'year', year: 2020 }, entity: null };
+    tab.show(page(REPAIRS, 2024, own));
+    await tab.expectShown(total(240));
+    const other = page(REPAIRS, 2023, own);
+    tab.show({ ...other, parameters: { ...other.parameters, entity: { level: 'zone', code: '1' } } });
+    await settle();
+    expect(tab.run).toHaveBeenCalledTimes(1);
+  });
+  test('the day is that of the configured time zone, and follows midnight on return to the tab', async () => {
+    tab.show(page(REPAIRS, 2024));
+    await tab.expectShown(total(240));
+    vi.setSystemTime(Date.parse('2026-01-15T23:01:00Z'));
+    see('hidden');
+    see('visible');
+    await vi.waitFor(() => expect(tab.run).toHaveBeenCalledTimes(2));
+    expect(tab.run.mock.calls.map(([, , { today }]) => today)).toEqual(['2026-01-15', '2026-01-16']);
+  });
+});
