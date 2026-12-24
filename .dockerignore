@@ -1,0 +1,9 @@
+# Allow list: a new file reaches the images only when it is named here.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!packages/server
+!packages/render
+**/node_modules
+**/*.test.ts
