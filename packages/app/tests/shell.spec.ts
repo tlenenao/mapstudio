@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, expectAccessible, test } from './fixtures.ts';
+import { signIn, simulatePortal } from './portal.ts';
 
 const outside = 'https://portal.example/';
 
@@ -97,7 +98,8 @@ test.describe('the guard', () => {
     });
     test('when axe-core finds a violation', async ({ page }) => {
       await page.goto('/');
-      await page.getByRole('main').evaluate((main) => main.append(document.createElement('button')));
+      // Outside the application, which replaces its waiting screen.
+      await page.evaluate(() => document.body.append(document.createElement('button')));
       await expectAccessible(page);
     });
   });
@@ -128,10 +130,17 @@ test('reads a definition without breaking the policy', async ({ page }) => {
 });
 
 test.describe('the routes', () => {
+  test.beforeEach(async ({ context, page }) => {
+    await simulatePortal(context);
+    await page.goto('/');
+    await signIn(page);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bibliothèque');
+  });
   for (const [path, title] of [
     ['/', 'Bibliothèque'],
     ['/e/some-id', 'Éditeur'],
-    ['/auth/callback', 'Connexion en cours'],
+    // Without an answer of the Portal, it leads to the library.
+    ['/auth/callback', 'Bibliothèque'],
   ] as const) {
     test(`${path} is accessible`, async ({ page }) => {
       await page.goto(path);

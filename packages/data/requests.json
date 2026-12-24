@@ -183,6 +183,17 @@
     }
   },
   {
+    "name": "planned-fingerprint",
+    "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "method": "POST",
+    "params": {
+      "f": "json",
+      "returnGeometry": "false",
+      "where": "1=1",
+      "outStatistics": "[{\"statisticType\":\"count\",\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"n\"},{\"statisticType\":\"max\",\"onStatisticField\":\"repaired_on\",\"outStatisticFieldName\":\"latest\"}]"
+    }
+  },
+  {
     "name": "planned-repairs",
     "path": "/server/rest/services/Synthetic/Repairs/MapServer/0/query",
     "method": "POST",
