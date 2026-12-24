@@ -246,6 +246,17 @@ test('the toolbar works with the mouse and with the keyboard', async ({ page }) 
   await expect(tool(page, 'Modifier')).toBeFocused();
 });
 
+test('no click and no key acts on the blocks of the page', async ({ page }) => {
+  await start(page, [one('un')]);
+  await open(page);
+  await box(page).click();
+  await tool(page, 'Gras').click();
+  await tool(page, 'Gras').focus();
+  for (const key of ['Delete', 'ArrowDown', 'ArrowRight', 'Control+d', 'Escape']) await page.keyboard.press(key);
+  await expect(box(page)).toBeHidden();
+  expect(await page.evaluate(() => kit.reached)).toEqual([]);
+});
+
 test('shows its toolbar whole on a page that is scaled and cut', async ({ page }) => {
   await start(page, [one('Bilan')], 'title', 0.5);
   await open(page);

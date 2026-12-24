@@ -82,7 +82,7 @@ function App(): ReactNode {
       </button>
       <div style={{ overflow: 'hidden', width: '100mm', height: '150mm', background: '#ffffff' }}>
         <div style={{ transform: `scale(${zoom})`, transformOrigin: '0 0' }}>
-          <div data-frame="" style={{ width: `${WIDTH}mm`, height: `${heightOf(frozen)}mm` }}>
+          <div data-place="" style={{ width: `${WIDTH}mm`, height: `${heightOf(frozen)}mm` }}>
             {editing ? (
               <Suspense fallback={drawn}>
                 <TextEditor
@@ -115,7 +115,17 @@ function App(): ReactNode {
 }
 const draw = () => root.render(<App />);
 
+// As the canvas does: a click beside the frames, or a key that nobody took, acts on the blocks.
+const reached: string[] = [];
+rootElement.addEventListener('click', ({ target }) => {
+  if (!(target as Element).closest('[data-frame], main > button')) reached.push('click');
+});
+addEventListener('keydown', ({ key, target, defaultPrevented }) => {
+  if (!defaultPrevented && !(target as Element).closest('[contenteditable="true"]')) reached.push(key);
+});
+
 const kit = {
+  reached,
   changes,
   async start(text: RichText, role: TextRole = 'body', scale = 1) {
     const definition = newDefinition('page');
@@ -140,7 +150,7 @@ const kit = {
   },
   // Every visible character with its place, in millimetres from the frame.
   letters() {
-    const frame = document.querySelector('[data-frame]') as Element;
+    const frame = document.querySelector('[data-place]') as Element;
     const from = frame.getBoundingClientRect();
     const walker = document.createTreeWalker(frame, NodeFilter.SHOW_TEXT);
     const range = document.createRange();

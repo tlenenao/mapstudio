@@ -283,6 +283,8 @@ export default function TextEditor({
 
   const keydown = (event: KeyboardEvent) => {
     const { key, ctrlKey, metaKey, altKey, shiftKey } = event;
+    // From the toolbar, Delete or an arrow would act on the block.
+    event.stopPropagation();
     if (event.nativeEvent.isComposing) return;
     const letter = (ctrlKey || metaKey) && !altKey ? key.toLowerCase() : '';
     if (key === 'Escape') onClose();
@@ -322,7 +324,8 @@ export default function TextEditor({
     '--heading-leading': heading.lineHeight,
   } as CSSProperties;
   return (
-    <section className={styles.region} aria-label={labels.region} onKeyDown={keydown}>
+    // `data-frame`: for the canvas, a click here is not beside the block.
+    <section className={styles.region} aria-label={labels.region} data-frame="" onKeyDown={keydown}>
       {/* Above everything: a page cuts what goes out of it, and is scaled. */}
       <div ref={tools} popover="manual" className={styles.tools}>
         <Toolbar label={labels.tools}>
