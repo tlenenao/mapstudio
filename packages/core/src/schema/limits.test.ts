@@ -300,6 +300,8 @@ test('a masked value is never given', () => {
     source: { label: 'Suivi', updatedAt: null, queriedAt: '2026-01-15T10:00:00Z' },
   };
   expect(messages(dataResultSchema.safeParse(result))).toEqual([]);
+  // An indicator without a date: no period filtered anything, so none may be named.
+  expect(messages(dataResultSchema.safeParse({ ...result, period: null }))).toEqual([]);
   expect(messages(dataResultSchema.safeParse({ ...result, total: 2 }))).toEqual([
     'a masked total must be null',
   ]);

@@ -67,8 +67,8 @@ export const dataResultSchema = z
     decimals: z.int().min(0).max(6),
     additivity: z.enum(['sum', 'ratio', 'none']),
     direction: z.enum(['up-is-good', 'down-is-good', 'neutral']),
-    // Days, both included, in the configured time zone.
-    period: z.strictObject({ from: isoDateSchema, to: isoDateSchema }),
+    // Days, both included, in the configured time zone. Null: the indicator has no date.
+    period: z.strictObject({ from: isoDateSchema, to: isoDateSchema }).nullable(),
     // What the points are, for descriptions: nothing, consecutive periods in order, or the values of a dimension.
     grouping: z.discriminatedUnion('kind', [
       z.strictObject({ kind: z.literal('none') }),

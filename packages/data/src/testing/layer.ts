@@ -1,0 +1,105 @@
+/**
+ * Answers the planned queries from rows in memory, as Esri documents it. It reads the few forms of `where` that
+ * the planner and the invented indicators write, and refuses any other: a filter is never silently ignored.
+ */
+export type LayerRow = Record<string, string | number | null>;
+type Statistic = {
+  statisticType: string;
+  onStatisticField: string;
+  outStatisticFieldName: string;
+  statisticParameters?: { value: number };
+};
+export type LayerOptions = {
+  objectIdField?: string;
+  maxRecordCount: number;
+  // Of the dates written in `where`. The rows hold moments in milliseconds.
+  timeZone?: string;
+};
+
+const DATE = "(TIMESTAMP|DATE) '([^']+)'";
+const DURING = new RegExp(`^(\\w+) >= ${DATE} AND \\1 < ${DATE}$`);
+
+function conditionOf(text: string, zone: string): (row: LayerRow) => boolean {
+  if (text === '1=1') return () => true;
+  const during = DURING.exec(text);
+  if (during) {
+    const [, field = '', kind, from = '', , to = ''] = during;
+    const read = (value: string) =>
+      kind === 'DATE'
+        ? value
+        : Temporal.PlainDateTime.from(value.replace(' ', 'T')).toZonedDateTime(zone).epochMilliseconds;
+    const [low, high] = [read(from), read(to)];
+    return (row) => row[field] != null && (row[field] as string) >= low && (row[field] as string) < high;
+  }
+  const equal = /^(\w+) = (?:'((?:[^']|'')*)'|(-?\d+))$/.exec(text);
+  if (!equal) throw new Error(`The synthetic layer does not read this condition: ${text}`);
+  const [, field = '', quoted, number] = equal;
+  const expected = quoted === undefined ? Number(number) : quoted.replaceAll("''", "'");
+  return (row) => row[field] === expected;
+}
+
+/** Interpolated, like PERCENTILE_CONT. */
+export function percentileOf(values: readonly number[], p: number): number | null {
+  const sorted = values.toSorted((a, b) => a - b);
+  const position = p * (sorted.length - 1);
+  const low = sorted[Math.floor(position)];
+  const high = sorted[Math.ceil(position)];
+  return low === undefined || high === undefined
+    ? null
+    : low + (high - low) * (position - Math.floor(position));
+}
+
+function statistic({ statisticType, onStatisticField, statisticParameters }: Statistic, rows: LayerRow[]) {
+  const values = rows.flatMap((row) => row[onStatisticField] ?? []);
+  if (statisticType === 'count') return values.length;
+  if (values.length === 0) return null;
+  const numbers = values as number[];
+  if (statisticType === 'sum') return numbers.reduce((total, value) => total + value, 0);
+  if (statisticType === 'max') return values.reduce((a, b) => (compare(a, b) > 0 ? a : b));
+  if (statisticType === 'PERCENTILE_CONT') return percentileOf(numbers, statisticParameters?.value ?? 0);
+  throw new Error(`The synthetic layer does not compute this statistic: ${statisticType}`);
+}
+
+const compare = (a: string | number | null, b: string | number | null) =>
+  a === b ? 0 : a === null ? 1 : b === null || a < b ? -1 : 1;
+
+/** The body of the answer to a query, without the description of the fields. */
+export function answerQuery(
+  rows: readonly LayerRow[],
+  params: Readonly<Record<string, string>>,
+  { objectIdField = 'OBJECTID', maxRecordCount, timeZone = 'UTC' }: LayerOptions,
+): { count: number } | { features: { attributes: LayerRow }[]; exceededTransferLimit?: true } {
+  const { where = '', outStatistics, groupByFieldsForStatistics, orderByFields, outFields } = params;
+  const conditions = where === '1=1' ? [] : where.slice(1, -1).split(') AND (');
+  const tests = conditions.map((condition) => conditionOf(condition, timeZone));
+  const found = rows.filter((row) => tests.every((test) => test(row)));
+  if (params.returnCountOnly === 'true') return { count: found.length };
+
+  let table: LayerRow[] = found;
+  if (outStatistics) {
+    const statistics: Statistic[] = JSON.parse(outStatistics);
+    const fields = groupByFieldsForStatistics?.split(',') ?? [];
+    const groups = Map.groupBy(found, (row) => JSON.stringify(fields.map((field) => row[field])));
+    // Without groups there is one row, even over nothing.
+    table = (fields.length > 0 ? [...groups.values()] : [found]).map((group) =>
+      Object.fromEntries([
+        ...fields.map((field) => [field, group[0]?.[field] ?? null]),
+        ...statistics.map((s) => [s.outStatisticFieldName, statistic(s, group)]),
+      ]),
+    );
+  }
+  for (const order of (orderByFields ?? '').split(',').filter(Boolean).reverse()) {
+    const [field = '', direction] = order.split(' ');
+    const sign = direction === 'DESC' ? -1 : 1;
+    table = table.toSorted((a, b) => sign * compare(a[field] ?? null, b[field] ?? null));
+  }
+  const start = Number(params.resultOffset ?? 0);
+  const page = table.slice(start, start + maxRecordCount);
+  const columns = outStatistics ? null : (outFields ?? objectIdField).split(',');
+  return {
+    features: page.map((row) => ({
+      attributes: columns ? Object.fromEntries(columns.map((field) => [field, row[field] ?? null])) : row,
+    })),
+    ...(start + maxRecordCount < table.length ? { exceededTransferLimit: true as const } : {}),
+  };
+}
