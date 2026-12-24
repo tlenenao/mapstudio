@@ -1,6 +1,7 @@
 import { type ComputedDocument, convert, FORMATS, type Format } from '@mapstudio/core';
 import { PDFDocument } from 'pdf-lib';
 import type { Page } from 'playwright';
+import { fixApostrophes } from './apostrophe.ts';
 import type { Making } from './browsers.ts';
 import { failure } from './failure.ts';
 import { setPdfMetadata } from './metadata.ts';
@@ -40,7 +41,11 @@ export async function printPage(
       if ([...window.document.fonts].some(({ status }) => status === 'error'))
         throw new Error('A font is missing');
     },
-    { document, paint: background ? document.theme.colors.background : 'transparent' },
+    // Without the files, which the page does not draw: Playwright copies them several times on their way to Chromium.
+    {
+      document: { ...document, files: [] },
+      paint: background ? document.theme.colors.background : 'transparent',
+    },
   );
   const { width, height } = formatOf(document);
   const printed = await page.pdf({
@@ -67,6 +72,7 @@ export async function exportPdf(
 ): Promise<Uint8Array> {
   if (profile === 'accessible') throw failure(501, 'The accessible profile does not exist yet');
   const pdf = await open((page) => printPage(page, document));
+  fixApostrophes(pdf);
   setPdfMetadata(pdf, document);
   return pdf.save();
 }

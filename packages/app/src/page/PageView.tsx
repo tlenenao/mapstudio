@@ -9,6 +9,7 @@ import {
 import { type CSSProperties, memo, type ReactNode } from 'react';
 import { Drawing } from './Drawing.tsx';
 import { FrozenText } from './FrozenText.tsx';
+import { lineSize } from './layers.ts';
 import styles from './page.module.css';
 
 const px = (millimetres: number) => `${convert(millimetres, 'mm', 'px')}px`;
@@ -24,16 +25,10 @@ export const placeStyle = ({ rect, rotation }: Pick<ComputedBlock, 'rect' | 'rot
   transform: rotation === 0 ? '' : `rotate(${rotation}deg)`,
 });
 
-// Points: the thickness of a line, along the longer side of its block.
-const LINE = 1;
-function shapeStyle({ width, height }: Rect, shape: 'rectangle' | 'line'): CSSProperties {
+function shapeStyle(rect: Rect, shape: 'rectangle' | 'line'): CSSProperties {
   if (shape === 'rectangle') return { inset: 0 };
-  const thickness = convert(LINE, 'pt', 'mm');
-  return boxOf(
-    width >= height
-      ? { x: 0, y: (height - thickness) / 2, width, height: thickness }
-      : { x: (width - thickness) / 2, y: 0, width: thickness, height },
-  );
+  const [width, height] = lineSize(rect);
+  return boxOf({ x: (rect.width - width) / 2, y: (rect.height - height) / 2, width, height });
 }
 
 function Content({ block, printing }: { block: ComputedBlock; printing: boolean }): ReactNode {
@@ -65,9 +60,15 @@ function Content({ block, printing }: { block: ComputedBlock; printing: boolean 
   }
 }
 
+const isLine = ({ content }: ComputedBlock) => content.kind === 'shape' && content.shape === 'line';
 const BlockView = memo(function BlockView({ block, printing }: { block: ComputedBlock; printing: boolean }) {
   return (
-    <div data-block={block.id} className={styles.block} style={placeStyle(block)}>
+    <div
+      data-block={block.id}
+      data-line-shape={isLine(block) || undefined}
+      className={styles.block}
+      style={placeStyle(block)}
+    >
       <Content block={block} printing={printing} />
     </div>
   );
@@ -85,7 +86,7 @@ export function PageView({
   document: ComputedDocument;
   edges: 'trim' | 'bleed';
   overlay?: ReactNode;
-  // In /render: see FrozenText.
+  // In /render: see FrozenText. The renderer paints the sheet, or leaves it transparent.
   printing?: boolean;
 }): ReactNode {
   const { width, height } = FORMATS[page.format];
@@ -97,7 +98,7 @@ export function PageView({
       style={{
         width: px(width + 2 * bleed),
         height: px(height + 2 * bleed),
-        background: document.theme.colors.background,
+        background: printing ? undefined : document.theme.colors.background,
         color: document.theme.colors.text,
       }}
     >

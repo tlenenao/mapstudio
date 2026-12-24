@@ -1,6 +1,7 @@
 import { MAX_PATCHES, patchSchema } from '../history/patch-schema.ts';
 import {
   bounded,
+  computedDocumentSchema,
   type Definition,
   DefinitionError,
   formatIdSchema,
@@ -119,6 +120,15 @@ export const lockResponseSchema = z.strictObject({
 });
 export type LockResponse = z.infer<typeof lockResponseSchema>;
 
+// A page with its maps does not fit in the 2 MB of the other requests. For the service and the renderer alike.
+export const MAX_EXPORT_BYTES = 40 * 1024 * 1024;
+export const exportOutputSchema = z.enum(['pdf', 'png', 'svg', 'pdf-accessible', 'pdf-printer']);
+export type ExportOutput = z.infer<typeof exportOutputSchema>;
+export const exportRequestSchema = request(
+  z.strictObject({ output: exportOutputSchema, document: computedDocumentSchema }),
+);
+export type ExportRequest = z.infer<typeof exportRequestSchema>;
+
 export const apiErrorCodeSchema = z.enum([
   'invalid',
   'unauthenticated',
@@ -128,6 +138,14 @@ export const apiErrorCodeSchema = z.enum([
   'too-large',
   'quota',
   'unavailable',
+  // The exports of the day are spent.
+  'export-quota',
+  // Too many exports at this moment: try again soon.
+  'busy',
+  // The page took too long to make: it would again.
+  'export-timeout',
+  // A kind of file that this version of the service cannot make.
+  'unsupported',
 ]);
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
 // `revision`: the current one, with `conflict` only.

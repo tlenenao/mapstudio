@@ -8,3 +8,6 @@ coverage/
 !.env.example
 test-results/
 playwright-report/
+pdf-checks/
+!scripts/pdf-checks/
+*.tsbuildinfo
