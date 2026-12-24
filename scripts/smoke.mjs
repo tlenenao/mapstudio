@@ -194,18 +194,22 @@ await check('Ghostscript converts a page of Chromium to PDF/X-4', () => {
     [{Catalog} << /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX
       /OutputConditionIdentifier (Custom) /DestOutputProfile {icc} >>] >> /PUT pdfmark
     [/GTS_PDFXVersion (PDF/X-4) /Title (Smoke test) /Trapped /False /DOCINFO pdfmark`;
-  const gs = (device, ...args) => run('render', 'gs', '-q', `-sDEVICE=${device}`, ...args);
+  const gs = (device, ...args) =>
+    run('render', 'sh', '-c', 'gs -q "$@" 2>&1', 'gs', `-sDEVICE=${device}`, ...args);
   // Uncompressed, to be read below.
   const readable = ['-dCompressStreams=false', '-dCompressPages=false', '-dWriteObjStms=false'];
   const color = ['-sColorConversionStrategy=CMYK', `-sOutputICCProfile=${profile}`];
-  gs('pdfwrite', '-dPDFX=4', ...color, ...readable, '-o', '/tmp/x4.pdf', '-c', intent, '-f', '/tmp/page.pdf');
+  const output = ['-o', '/tmp/x4.pdf', '-c', intent, '-f', '/tmp/page.pdf'];
+  // Ghostscript also exits with 0 after an error, a lost text or an ignored profile.
+  assert.equal(gs('pdfwrite', '-dPDFX=4', ...color, ...readable, ...output), '');
 
-  // Ghostscript also exits with 0 after it lost the text or ignored the profile.
   const pdf = run('render', 'cat', '/tmp/x4.pdf');
   assert.match(pdf, /pdfxid:GTS_PDFXVersion='PDF\/X-4'/);
   assert.match(pdf, /\/S\s*\/GTS_PDFX\b/, 'no output intent');
+  assert.match(pdf, /\/DestOutputProfile\s+\d+ 0 R/, 'the output intent has no profile');
   assert.match(pdf, /prtrCMYK/, 'no embedded output profile');
   assert.doesNotMatch(pdf, /\/DeviceRGB/);
+  assert.match(pdf, /\/ca 0?\.5\b/, 'the transparency was lost');
   // Black for this profile: three inks. The default profile adds black ink.
   assert.match(pdf, /^0\.996 0\.996 0\.996 0 k$/m, 'the output profile was ignored');
   assert.equal(gs('txtwrite', '-o', '-', '/tmp/x4.pdf'), 'MapStudio');
