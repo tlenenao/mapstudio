@@ -101,7 +101,6 @@ describe('refuses, with the reason', () => {
     ['a part for some languages', 'too-complex', [path({ systemLanguage: 'fr' })]],
     ['a background', 'too-complex', [path({ style: 'background:red' })]],
     ['a background image', 'too-complex', [path({ style: 'background-image:url(#a)' })]],
-    ['holes in a polygon', 'too-complex', [raw('polygon', { points: '0 0 1 1', 'fill-rule': 'evenodd' })]],
     [
       'an opacity inherited by a painted shape',
       'opacity',
@@ -118,8 +117,14 @@ describe('refuses, with the reason', () => {
     ['a colour of the system', 'too-complex', [path({ fill: 'ButtonText' })]],
     ['a percentage', 'too-complex', [raw('rect', { width: '100%', height: '1' })]],
     ['a relative unit', 'too-complex', [raw('rect', { width: '1em', height: '1' })]],
-    ['holes that the output cannot say', 'too-complex', [path({ 'fill-rule': 'evenodd' })]],
-    ['sharp corners', 'too-complex', [path({ stroke: 'red', 'stroke-miterlimit': '10' })]],
+    ['an unknown rule for holes', 'not-svg', [path({ 'fill-rule': 'odd' })]],
+    ['corners without a limit', 'not-svg', [path({ stroke: 'red', 'stroke-miterlimit': 'a' })]],
+    ['a limit of corners under 1', 'not-svg', [path({ stroke: 'red', 'stroke-miterlimit': '0.5' })]],
+    [
+      'a limit of corners beyond the schema',
+      'too-complex',
+      [path({ stroke: 'red', 'stroke-miterlimit': '101' })],
+    ],
     [
       'shifted dashes',
       'too-complex',
@@ -391,6 +396,39 @@ describe('styles', () => {
     expect(first(dashed)).toMatchObject({
       attributes: { 'stroke-dasharray': '1 2' },
       children: [{ attributes: { 'stroke-dasharray': '0' } }],
+    });
+  });
+  test('holes and sharp corners are written on the shape that shows them', () => {
+    const holes = { 'fill-rule': 'evenodd' };
+    const corners = { stroke: '#ff0000', 'stroke-miterlimit': '10' };
+    expect(first(path(holes)).attributes).toEqual({ d: 'M0 0h1', 'fill-rule': 'evenodd' });
+    expect(first(raw('polygon', { points: '0 0 1 1', ...holes })).attributes['fill-rule']).toBe('evenodd');
+    expect(first(path(corners)).attributes).toEqual({
+      ...{ d: 'M0 0h1', stroke: '#ff0000', 'stroke-miterlimit': 10 },
+    });
+    // Inherited: written once, by the shape.
+    expect(first(raw('g', { ...holes, ...corners }, [path()]))).toEqual({
+      tag: 'g',
+      attributes: { stroke: '#ff0000' },
+      children: [
+        {
+          tag: 'path',
+          attributes: { d: 'M0 0h1', 'fill-rule': 'evenodd', 'stroke-miterlimit': 10 },
+          children: [],
+        },
+      ],
+    });
+    // Without effect, not written.
+    expect(first(path({ ...holes, fill: 'none' })).attributes).toEqual({ d: 'M0 0h1', fill: 'none' });
+    expect(first(path({ 'stroke-miterlimit': '10' })).attributes).toEqual({ d: 'M0 0h1' });
+    expect(first(path({ ...corners, 'stroke-miterlimit': '4' })).attributes).toEqual({
+      ...{ d: 'M0 0h1', stroke: '#ff0000' },
+    });
+    // A rectangle cut at its corners.
+    expect(
+      first(raw('rect', { width: '1', height: '1', ...corners, 'stroke-miterlimit': '1' })),
+    ).toMatchObject({
+      attributes: { 'stroke-miterlimit': 1 },
     });
   });
   test('what cannot be seen does not refuse a drawing', () => {

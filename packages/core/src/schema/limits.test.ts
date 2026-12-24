@@ -241,6 +241,24 @@ const cases: [string, { safeParse(input: unknown): { success: boolean } }, unkno
   ['500 rows', definitionSchema, rows(500), rows(501)],
   ['20 columns', definitionSchema, columns(20), columns(21)],
   ['bleed from 0', definitionSchema, bleed(0), bleed(-0.1)],
+  [
+    'rule of the holes',
+    computedDocumentSchema,
+    svgWith({ 'fill-rule': 'evenodd' }),
+    svgWith({ 'fill-rule': 'inherit' }),
+  ],
+  [
+    'corners from 1',
+    computedDocumentSchema,
+    svgWith({ 'stroke-miterlimit': 1 }),
+    svgWith({ 'stroke-miterlimit': 0.9 }),
+  ],
+  [
+    'corners to 100',
+    computedDocumentSchema,
+    svgWith({ 'stroke-miterlimit': 100 }),
+    svgWith({ 'stroke-miterlimit': 101 }),
+  ],
   ['bleed to 10', definitionSchema, bleed(10), bleed(10.1)],
   [
     'bleed of a document',
