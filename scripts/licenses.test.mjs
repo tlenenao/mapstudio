@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
@@ -31,8 +31,13 @@ test('writes the inventory of allowed licences', () => {
   assert.equal(status, 0);
   assert.match(
     stdout,
-    /^a-font 5\.3\.2 OFL-1\.1\ncldr-core 49\.1\.0 Unicode-3\.0\ncompact-icc-profiles bdd8466 CC0-1\.0\nhyph-fr 2\.13 MIT\nkind 1\.0\.0, 2\.0\.0 MIT\n/,
+    /^a-font 5\.3\.2 OFL-1\.1\ncldr-core 49\.1\.0 Unicode-3\.0\ncompact-icc-profiles bdd8466 CC0-1\.0\nghostscript 10\.08\.1 AGPL-3\.0-only\nhyph-fr 2\.13 MIT\nicc-profiles-basiccolor-printing2009 1\.2\.0 Zlib\nkind 1\.0\.0, 2\.0\.0 MIT\n/,
   );
+});
+test('takes the version of Ghostscript that the image holds', () => {
+  const dockerfile = readFileSync(join(import.meta.dirname, '../deploy/render.Dockerfile'), 'utf8');
+  const [, version] = /ghostscript-([\d.]+)\.tar/.exec(dockerfile);
+  assert.ok(check({ MIT: [mit] }).stdout.includes(`\nghostscript ${version} `));
 });
 test('accepts several licences together when each one is allowed', () => {
   const { status, stdout } = check({ '(MIT AND Zlib)': [mit] });

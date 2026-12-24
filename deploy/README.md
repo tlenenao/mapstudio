@@ -8,7 +8,7 @@ docker compose -f deploy/compose.yaml up --build --detach
 node scripts/smoke.mjs                # contrôle de bout en bout ; arrête et fige un instant chaque conteneur
 ```
 
-Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TLS, le publie. Le régler pour qu'il reçoive chaque corps en entier avant de le transmettre (`proxy_request_buffering on` pour nginx, sa valeur par défaut) : des clients lents ne retiennent alors pas les 30 Mo de corps que le service accepte à la fois. Le proxy doit aussi laisser passer `Accept-Encoding` vers le service et `Content-Encoding` vers le navigateur : le service envoie des fichiers déjà compressés.
+Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TLS, le publie. Le régler pour qu'il reçoive chaque corps en entier avant de le transmettre (`proxy_request_buffering on` pour nginx, sa valeur par défaut) : des clients lents ne retiennent alors ni les 30 Mo de corps que le service accepte à la fois, ni les deux places d'export, dont le corps va jusqu'à 40 Mo chacun. Il faut donc laisser passer des corps de 40 Mo (`client_max_body_size 40m`) et attendre la réponse d'un export plus de 75 s (`proxy_read_timeout 90s`). Il doit aussi prendre la réponse sans attendre le navigateur (`proxy_buffering on`, la valeur par défaut de nginx) : un fichier d'export qui n'est pas pris en 60 s perd sa connexion. Le proxy doit aussi laisser passer `Accept-Encoding` vers le service et `Content-Encoding` vers le navigateur : le service envoie des fichiers déjà compressés.
 
 ## Réglages
 
@@ -34,7 +34,9 @@ Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes
 
 ## Ghostscript
 
-L'image de rendu contient le binaire officiel de [Ghostscript 10.08.1](https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/tag/gs10081), non modifié, sous licence [AGPL v3](https://www.gnu.org/licenses/agpl-3.0.html). Seule l'architecture amd64 est publiée, et l'éditeur qualifie cette version Linux d'expérimentale. Elle utilise libXt, libX11, libcups, libstdc++, libgcc et glibc (2.38 ou plus récente) de l'image Playwright : après tout changement de cette image, le contrôle de bout en bout doit passer. Qui transmet l'image transmet ce binaire : la licence demande d'y joindre son texte (section 4) et d'indiquer où trouver le code source (section 6). Les deux sont dans l'image, sous `/usr/local/share/doc/ghostscript/10.08.1/`. À chaque montée de version, changer ensemble l'archive, sa somme SHA-512 et l'adresse du code source.
+L'image de rendu contient le binaire officiel de [Ghostscript 10.08.1](https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/tag/gs10081), non modifié, sous licence [AGPL v3](https://www.gnu.org/licenses/agpl-3.0.html). Seule l'architecture amd64 est publiée, et l'éditeur qualifie cette version Linux d'expérimentale. Elle utilise libXt, libX11, libcups, libstdc++, libgcc et glibc (2.38 ou plus récente) de l'image Playwright : après tout changement de cette image, le contrôle de bout en bout doit passer. Qui transmet l'image transmet ce binaire : la licence demande d'y joindre son texte (section 4) et d'indiquer où trouver le code source (section 6). Les deux sont dans l'image, sous `/usr/local/share/doc/ghostscript/10.08.1/`. À chaque montée de version, changer ensemble l'archive, sa somme SHA-512, l'adresse du code source et `scripts/licenses.mjs`.
+
+L'inventaire de ce que le projet ajoute (paquets npm, polices, données et Ghostscript), avec les licences, est dans les deux images. Il ne couvre pas les images de base : le système, Node et Chromium gardent leurs propres notices. Fichier : `/usr/share/doc/mapstudio/licenses.txt`.
 
 ## Données
 
@@ -60,7 +62,7 @@ Une ancienne image refuse de démarrer sur une base plus récente (« previously
 
 4. Démarrer l'ancienne image.
 
-**Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
+Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
 
 ```sh
 docker compose -f deploy/compose.yaml exec -T database pg_restore --username mapstudio --dbname postgres --clean --if-exists --create < mapstudio.dump

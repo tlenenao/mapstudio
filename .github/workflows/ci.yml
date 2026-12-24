@@ -83,6 +83,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: ./.github/actions/smoke
+  # The real page and the real engine, from the request of a person to the file.
+  pdf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # This machine, seen from the containers: run.mjs answers there in place of the Portal.
+      PORTAL_URL: http://172.17.0.1:21069/portal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: docker compose build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: docker compose up --detach --wait
+      - run: node scripts/pdf-checks/run.mjs pdf-checks
+      - run: cat pdf-checks/summary.md >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+      # Invented data only: anyone can download them.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: pdf-checks, path: pdf-checks, retention-days: 14 }
+      - run: docker compose logs --timestamps
+        if: failure()
   # On main, the same check, then the publication of the very images it tested. One job, because an artifact
   # or a cache of a public repository would let anyone download them. Not the job above, because permissions
   # cannot depend on the event, and pull requests must never hold the write permission.
