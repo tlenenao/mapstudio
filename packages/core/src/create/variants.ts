@@ -190,17 +190,20 @@ function fill(
 }
 
 // What the data blocks show, whatever the number of groups and the comparison.
-const gistOf = ({ made }: Draft) =>
-  JSON.stringify(
-    made
-      .flatMap(({ block }) => {
-        if (!('data' in block) || block.data.from !== 'catalogue') return [];
-        const { indicator, groupBy, splitBy, reference } = block.data.request;
-        const by = [groupBy, splitBy].map((one) => (one?.kind === 'dimension' ? one.dimension : one?.kind));
-        return JSON.stringify([indicator, by, reference]);
-      })
-      .sort(),
+const gistOf = ({ made }: Draft): ReadonlySet<string> =>
+  new Set(
+    made.flatMap(({ block }) => {
+      if (!('data' in block) || block.data.from !== 'catalogue') return [];
+      const { indicator, groupBy, splitBy, reference } = block.data.request;
+      const by = [groupBy, splitBy].map((one) => (one?.kind === 'dimension' ? one.dimension : one?.kind));
+      return JSON.stringify([indicator, by, reference]);
+    }),
   );
+/** Its data are all on the other page. A single figure is another way to tell, unless the other is one too. */
+function isWithin(draft: Draft, other: Draft): boolean {
+  const [own, all] = [gistOf(draft), gistOf(other)];
+  return own.isSubsetOf(all) && (draft.angle !== 'figure' || own.size === all.size);
+}
 
 /** The format has no part in it: the data can be asked for before it is chosen. */
 function draftsOf(
@@ -223,7 +226,7 @@ function draftsOf(
       partial ??= draft;
       continue;
     }
-    if (drafts.some((one) => gistOf(one) === gistOf(draft))) continue;
+    if (drafts.some((one) => isWithin(draft, one))) continue;
     drafts.push(draft);
     for (const key of draft.asked) asked.add(key);
     if (drafts.length === MAX_VARIANTS) break;
@@ -281,9 +284,12 @@ export function asksFor(choice: Omit<Choice, 'format'>, catalogue: Catalogue): D
 /** The best form for these data. Null: none, not even bars or a curve. */
 function formOf(question: Question, input: ChartInput): ChartKind | null {
   const { grouping } = input.result;
+  const marks = marksOf(input.result);
+  // Some forms only show where a place is, whatever the values.
+  if (valuesOf(marks).length === 0) return null;
   if (grouping.kind === 'none') return adviseCharts(question, input)[0] ?? null;
   // A single group says no more than a figure.
-  if (marksOf(input.result).length < 2) return null;
+  if (marks.length < 2) return null;
   const plain = grouping.kind === 'time' ? 'over-time' : 'who-leads';
   return adviseCharts(question, input)[0] ?? adviseCharts(plain, input)[0] ?? null;
 }
@@ -297,7 +303,8 @@ const givesAway = ({ result }: ChartInput) => result.points.filter(({ masked }) 
 export function settle({ definition, wants }: Variant, results: ReadonlyMap<string, ChartInput>): Definition {
   const settled = (block: Block): Block | null => {
     const role = Object.hasOwn(wants, block.id) ? wants[block.id] : undefined;
-    if (!role || !('data' in block) || block.data.from !== 'catalogue') return block;
+    if (!role || block.mode === 'locked' || !('data' in block) || block.data.from !== 'catalogue')
+      return block;
     // A required block stays: it says itself what is wrong.
     const asIs = role.optional ? null : block;
     const input = results.get(block.id);
@@ -306,7 +313,10 @@ export function settle({ definition, wants }: Variant, results: ReadonlyMap<stri
     if (block.type === 'table' && valuesOf(marksOf(input.result)).length > 0) return block;
     const kind = block.type === 'chart' ? formOf(role.question, input) : null;
     if (block.type === 'chart' && kind) return { ...block, kind };
-    if (role.optional || givesAway(input)) return asIs;
+    // A figure does not say that it is that of every place, or of a longer period, as a chart does.
+    const { entity, period } = block.data.request;
+    const isOther = entity !== undefined || period !== undefined;
+    if (role.optional || givesAway(input) || isOther) return asIs;
     const { id, mode, alt, placement, data } = block;
     return { id, mode, alt, placement, ...figure(data) };
   };

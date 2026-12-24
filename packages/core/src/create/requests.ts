@@ -1,5 +1,6 @@
 import type { Question } from '../charts/index.ts';
 import {
+  bucketsOf,
   type ChartKind,
   type DataRequest,
   type Definition,
@@ -152,19 +153,34 @@ export function requestFor(
   }
 }
 
+// The most that a result holds.
+const MAX_SERIES = 12;
 // Of the months, enough to compare two seasons; of the years, enough to see a trend.
 const CURVE = { months: 12, years: 5 };
 /** The period of a curve when that of the page holds a single point. Null: no period can say it. */
 function periodOf(unit: TimeUnit, period: Period): { period?: Period } | null {
+  // A quarter or a year that is cut would look like a fall.
+  if (unit !== 'month') {
+    if (period.kind === 'last-months') return null;
+    if (period.kind === 'between' && !isAligned(unit, period)) return null;
+  }
   if (monthsOf(period) >= 2 * MONTHS[unit]) return {};
   if (period.kind === 'year') {
     const from = Math.max(1900, period.year - CURVE.years + 1);
     return { period: { kind: 'between', from: `${from}-01-01`, to: `${period.year}-12-31` } };
   }
-  // It would cut the first and the last of the quarters or of the years: their values would be false.
   if (unit !== 'month' || period.kind === 'between') return null;
   return { period: { kind: 'last-months', count: CURVE.months } };
 }
+// From the first day of a unit to the last day of one.
+function isAligned(unit: TimeUnit, { from, to }: { from: string; to: string }): boolean {
+  const next = Temporal.PlainDate.from(to).add({ days: 1 });
+  return [Temporal.PlainDate.from(from), next].every(
+    ({ day, month }) => day === 1 && (month - 1) % MONTHS[unit] === 0,
+  );
+}
+const countOf = (unit: TimeUnit, period: Period) =>
+  period.kind === 'between' ? bucketsOf(period, unit).length : monthsOf(period) / MONTHS[unit];
 
 /** The entity of the page is shown among the others of its level. */
 export const isAmongPeers = (
@@ -182,11 +198,18 @@ export function askFor(
   indicator: Indicator,
   { period, entity }: Pick<Choice, 'period' | 'entity'>,
 ): DataRequest | null {
-  const request = requestFor(question, null, indicator);
+  const first = requestFor(question, null, indicator);
+  const isPeers = first !== null && isAmongPeers(first, indicator, entity);
+  // Peers are in several entities of the levels above: only everything is above them all.
+  const references = indicator.references.filter(({ level }) => level === null);
+  const request = isPeers ? requestFor(question, null, { ...indicator, references }) : first;
   if (!request) return null;
-  const time = [request.groupBy, request.splitBy].find((by) => by?.kind === 'time');
+  const { groupBy, splitBy } = request;
+  const time = [groupBy, splitBy].find((by) => by?.kind === 'time');
   const own = time?.kind === 'time' ? periodOf(time.unit, period) : {};
-  return own && { ...request, ...own, ...(isAmongPeers(request, indicator, entity) ? { entity: null } : {}) };
+  if (!own) return null;
+  if (splitBy?.kind === 'time' && countOf(splitBy.unit, own.period ?? period) > MAX_SERIES) return null;
+  return { ...request, ...own, ...(isPeers ? { entity: null } : {}) };
 }
 
 /** Those of the blocks of the page, in their order. */

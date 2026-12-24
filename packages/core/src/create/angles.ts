@@ -17,7 +17,8 @@ export function anglesOf(
     { angle: 'overview', note: 0.7, passes: (_, all) => all.length > 1, possible: () => true },
     { angle: 'change', note: 0.9, passes: ({ date }) => date !== null },
     { angle: 'comparison', note: 0.8, passes: ({ references }) => references.length > 0 },
-    { angle: 'ranking', note: 0.6, passes: isZoned },
+    // It ranks the first indicator, so by its own places.
+    { angle: 'ranking', note: 0.6, passes: (one, all) => one === all[0] && isZoned(one, all) },
     {
       ...{ angle: 'place', note: 0.6, possible: isZoned },
       // Without contours, its map is replaced by bars.

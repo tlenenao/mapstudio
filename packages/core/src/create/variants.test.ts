@@ -302,7 +302,8 @@ test('figures, tables and curves', () => {
   const all = (input: ChartInput) => new Map([1, 2, 3, 4, 5].map((i) => [`main-${i}`, input]));
   const typesOf = (input: ChartInput) =>
     dataOf(settle(variant, all(input))).map(({ id, type }) => `${id} ${type}`);
-  expect(typesOf(empty)).toEqual(['main-1 kpi', 'main-3 kpi', 'main-5 kpi']);
+  // The curve has a period of its own.
+  expect(typesOf(empty)).toEqual(['main-1 kpi', 'main-3 kpi', 'main-5 chart']);
   expect(typesOf(full)).toEqual(['main-1 kpi', 'main-2 kpi', 'main-3 table', 'main-4 table', 'main-5 chart']);
   const curve = dataOf(settle(variant, all(inputOf(byMonth([3, 4, 5]))))).at(-1);
   expect(curve).toMatchObject({ kind: 'line' });
@@ -317,8 +318,14 @@ test('settling changes neither the variant nor its requests, and the page stays 
         const definition = settle(variant, results);
         expect(definitionSchema.safeParse(definition).success).toBe(true);
         for (const request of requestsIn(definition)) expect(asked).toContain(JSON.stringify(request));
-        for (const block of blocksOf(definition))
-          if (block.type === 'chart') expect(chartRefusal(block.kind, inputOf(result))).toBeNull();
+        for (const block of blocksOf(definition)) {
+          if (block.type !== 'chart' || block.data.from !== 'catalogue') continue;
+          if (chartRefusal(block.kind, inputOf(result)) === null) continue;
+          // Only a required one, whose total would be that of another place or period.
+          const { entity, period } = block.data.request;
+          expect(variant.wants[block.id]?.optional).toBe(false);
+          expect(entity === null || period !== undefined).toBe(true);
+        }
       }
       expect(JSON.stringify(variant)).toBe(before);
     }
