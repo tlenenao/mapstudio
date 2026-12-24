@@ -4,7 +4,7 @@ import { type AnyExtension, type Editor, Extension } from '@tiptap/core';
 import { Subscript } from '@tiptap/extension-subscript';
 import { Superscript } from '@tiptap/extension-superscript';
 import { TextAlign } from '@tiptap/extension-text-align';
-import { type Node, Slice } from '@tiptap/pm/model';
+import { DOMParser, type Node, Slice } from '@tiptap/pm/model';
 import { type EditorState, Plugin, TextSelection } from '@tiptap/pm/state';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { StarterKit } from '@tiptap/starter-kit';
@@ -47,13 +47,7 @@ export function cleanPaste(slice: Slice, { selection, schema, tr }: EditorState)
 
 const own: Record<string, (extension: AnyExtension) => AnyExtension> = {
   // One level and one paragraph per item, as in the schema. Without Tab: Shift+Tab must reach the toolbar.
-  listItem: (extension) =>
-    extension.extend({
-      content: 'paragraph',
-      addKeyboardShortcuts() {
-        return { Enter: () => this.editor.commands.splitListItem('listItem') };
-      },
-    }),
+  listItem: (extension) => extension.extend({ content: 'paragraph', addKeyboardShortcuts: () => ({}) }),
   // The feed as it was written.
   hardBreak: (extension) =>
     extension.extend({ addAttributes: () => ({ text: { default: '\n', rendered: false } }) }),
@@ -66,15 +60,39 @@ const Kit = StarterKit.extend({
     return (this.parent?.() ?? []).map((extension) => own[extension.name]?.(extension) ?? extension);
   },
 });
+
+// The security policy blocks the `style` attributes and the <style> elements of what is pasted, bold and italic with
+// them. Under another name they are only data; written again by the CSSOM, the usual rules read them.
+const inert = (html: string) =>
+  html
+    .replace(/<(\/?)style\b/gi, '<$1template')
+    .replace(/<[a-z][^>]*>/gi, (tag) => tag.replace(/([\s"'])style(?=\s*=)/gi, '$1data-style'));
+class PastedParser extends DOMParser {
+  override parseSlice(...[dom, options]: Parameters<DOMParser['parseSlice']>): Slice {
+    for (const element of (dom as Element).querySelectorAll<HTMLElement>('[data-style]'))
+      element.style.cssText = element.dataset.style ?? '';
+    return super.parseSlice(dom, options);
+  }
+}
 const Guard = Extension.create({
   name: 'guard',
-  addProseMirrorPlugins: () => [
-    new Plugin({
-      // Refused rather than cut: a new line in the middle must not drop the last paragraph.
-      filterTransaction: (change) => !change.docChanged || fits(change.doc.toJSON()),
-      props: { transformPasted: (slice, { state }) => cleanPaste(slice, state) },
-    }),
-  ],
+  addKeyboardShortcuts() {
+    return { Enter: () => this.editor.commands.splitListItem('listItem') };
+  },
+  addProseMirrorPlugins() {
+    const { schema } = this.editor;
+    return [
+      new Plugin({
+        // Refused rather than cut: a new line in the middle must not drop the last paragraph.
+        filterTransaction: (change) => !change.docChanged || fits(change.doc.toJSON()),
+        props: {
+          transformPastedHTML: inert,
+          clipboardParser: new PastedParser(schema, DOMParser.schemaRules(schema)),
+          transformPasted: (slice, { state }) => cleanPaste(slice, state),
+        },
+      }),
+    ];
+  },
 });
 const classed = (run: Parameters<typeof runClass>[0]) => ({ HTMLAttributes: { class: runClass(run) } });
 

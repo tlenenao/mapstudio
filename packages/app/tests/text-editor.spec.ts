@@ -19,9 +19,14 @@ const start = async (page: Page, text: RichText, role: TextRole = 'body', zoom =
   await page.waitForFunction(() => 'kit' in window);
   await page.evaluate(([t, r, z]) => kit.start(t, r, z), [text, role, zoom] as const);
 };
+const focused = async (page: Page) => {
+  await expect(box(page)).toBeFocused();
+  // ProseMirror puts the cursor back 20 ms after the focus: no person types that fast, but a test does.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 40)));
+};
 const open = async (page: Page) => {
   await tool(page, 'Modifier').click();
-  await expect(box(page)).toBeFocused();
+  await focused(page);
 };
 const leave = async (page: Page) => {
   await page.keyboard.press('Escape');
@@ -118,7 +123,8 @@ function expectSame(frozen: Letters, typed: Letters) {
     Math.max(...frozen.map((letter, i) => Math.abs(letter[key] - (typed[i]?.[key] ?? Number.NaN))));
   const gaps = { x: gap('x'), y: gap('y'), height: gap('height') };
   console.log(`largest gaps in mm: ${JSON.stringify(gaps)}`);
-  expect(Math.max(...Object.values(gaps))).toBeLessThanOrEqual(0.3);
+  // The threshold of ADR-32. The browser rounds the height of a font to a pixel, the frozen text does not.
+  expect(Math.max(...Object.values(gaps))).toBeLessThanOrEqual(0.5);
 }
 for (const role of ['title', 'subtitle', 'body', 'sources'] as const) {
   test(`the text being typed looks like the frozen text: ${role}`, async ({ page }) => {
@@ -185,10 +191,11 @@ test('makes and leaves a list, and the Tab key is not held', async ({ page }) =>
   await page.keyboard.press('Shift+Tab');
   await expect(page.getByRole('toolbar', { name: 'Mise en forme du texte' }).locator(':focus')).toBeVisible();
   await page.keyboard.press('Tab');
-  await expect(box(page)).toBeFocused();
+  await focused(page);
   await page.keyboard.press('Tab');
   await expect(tool(page, 'Après')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
+  await focused(page);
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   await page.keyboard.type('trois');
@@ -286,6 +293,18 @@ test('pastes a text without what a definition refuses', async ({ page }) => {
   await expect(box(page)).toHaveText('abcdfin');
   await paste(page, { 'text/html': '<b>e&#8;f&#xffff;g</b>' });
   expect((await textOf(page))[1]?.runs).toEqual([{ text: 'fin' }, { text: 'efg', bold: true }]);
+});
+
+test('pastes what other applications write', async ({ page }) => {
+  await start(page, [one('')]);
+  await open(page);
+  // A normal weight on <b> around everything, and a text that speaks of styles.
+  await paste(page, {
+    'text/html': `<b id="x" style="font-weight:normal"><p><span style='font-style:italic'>un</span> deux &lt;p style="x"&gt;</p></b>`,
+  });
+  expect(await textOf(page)).toEqual([
+    one('', { runs: [{ text: 'un', italic: true }, { text: ' deux <p style="x">' }] }),
+  ]);
 });
 
 test('is accessible while a text is edited', async ({ page }) => {
