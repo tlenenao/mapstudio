@@ -19,10 +19,21 @@ test.use({
   },
 });
 
-const reasons = (page: import('@playwright/test').Page) =>
-  page.evaluate(() =>
-    JSON.stringify(performance.getEntriesByType('navigation').map((e) => e.toJSON().notRestoredReasons)),
+const reasons = async (page: import('@playwright/test').Page) => {
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  return page.evaluate(() =>
+    JSON.stringify({
+      persisted: (window as unknown as { persisted: boolean }).persisted,
+      type: performance.getEntriesByType('navigation').map((entry) => {
+        const { type, notRestoredReasons } = entry as unknown as {
+          type: string;
+          notRestoredReasons: unknown;
+        };
+        return { type, notRestoredReasons };
+      }),
+    }),
   );
+};
 test('the browser of these tests does restore a page', async ({ page, restored }) => {
   await page.goto('/tests/pages/schema.html');
   await expect(page.getByRole('main')).toHaveText(/^valid/);

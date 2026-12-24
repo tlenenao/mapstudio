@@ -1,25 +1,10 @@
 import { applyPatches as applyImmer, enablePatches, type Patch, produceWithPatches } from 'immer';
-import { bounded, type Definition, DefinitionError, parseDefinition, withinLimits } from '../schema/index.ts';
-import { z } from '../schema/zod.ts';
+import { type Definition, DefinitionError, parseDefinition } from '../schema/index.ts';
+import { type JsonPatch, MAX_PATCHES } from './patch-schema.ts';
 
-// The most patches that one change holds, and that the service takes at once.
-export const MAX_PATCHES = 500;
+enablePatches();
 
-const pointerSchema = z
-  .string()
-  // `abort`: the expression below overflows the stack on a path of several megabytes.
-  .max(500, { abort: true })
-  .regex(/^(\/([^~/]|~[01])*)+$/)
-  .refine(withinLimits);
-const valueSchema = bounded(z.json());
-// The three operations of RFC 6902 that the application writes. `move`, `copy` and `test` are refused.
-export const patchSchema = z.discriminatedUnion('op', [
-  z.strictObject({ op: z.literal('add'), path: pointerSchema, value: valueSchema }),
-  z.strictObject({ op: z.literal('replace'), path: pointerSchema, value: valueSchema }),
-  z.strictObject({ op: z.literal('remove'), path: pointerSchema }),
-]);
-export type JsonPatch = z.infer<typeof patchSchema>;
-type Json = z.infer<typeof valueSchema>;
+type Json = Extract<JsonPatch, { op: 'add' }>['value'];
 
 const encode = (path: Patch['path']) =>
   path.map((key) => `/${String(key).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
@@ -46,8 +31,6 @@ const replaceParts = (from: Definition, to: Definition): JsonPatch[] =>
 export type Edited = { next: Definition; patches: JsonPatch[]; inverse: JsonPatch[] };
 
 export function edit(base: Definition, recipe: (draft: Definition) => void): Edited {
-  // Here, not when the module loads: a screen that only reads the schema of a patch does without Immer.
-  enablePatches();
   const [next, ...both] = produceWithPatches(base, (draft) => {
     recipe(draft as Definition);
   });
@@ -62,7 +45,6 @@ export function edit(base: Definition, recipe: (draft: Definition) => void): Edi
 
 // For patches made by this module: the blocks they do not touch keep their identity, so React skips them.
 export function replay(base: Definition, patches: readonly JsonPatch[]): Definition {
-  enablePatches();
   return applyImmer(
     base,
     patches.map((patch) => ({ ...patch, path: decode(patch.path) })),
