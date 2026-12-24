@@ -6,6 +6,7 @@ import {
   DefinitionError,
   formatIdSchema,
   frozenLayoutSchema,
+  idSchema,
   indicatorSchema,
   LIMITS_MESSAGE,
   parseDefinition,
@@ -146,11 +147,14 @@ export const apiErrorCodeSchema = z.enum([
   'export-timeout',
   // A kind of file that this version of the service cannot make.
   'unsupported',
+  // The file of a map cannot be laid on the page: it would fail again.
+  'map-refused',
 ]);
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
-// `revision`: the current one, with `conflict` only.
+// `revision`: the current one, with `conflict` only. `block`: that of the map, with `map-refused` only, if it is known.
 export const apiErrorSchema = z.strictObject({
   error: apiErrorCodeSchema,
   revision: revisionSchema.optional(),
+  block: idSchema.optional(),
 });
 export type ApiError = z.infer<typeof apiErrorSchema>;

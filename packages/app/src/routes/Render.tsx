@@ -2,6 +2,7 @@ import type { ComputedDocument, ComputedPage } from '@mapstudio/core';
 import { useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import type { Layer } from '../page/layers.ts';
 import { PageView } from '../page/PageView.tsx';
 
 // Only opened by the renderer, whose `printPage` says what `window` holds and paints the sheet.
@@ -18,17 +19,19 @@ export default function Render() {
         failure = { error };
       },
     });
-    const draw = async (computed: ComputedDocument) => {
+    const draw = async (computed: ComputedDocument, layer?: Layer) => {
       failure = null;
       const page = computed.pages[0] as ComputedPage;
-      flushSync(() => root.render(<PageView page={page} document={computed} edges="trim" printing />));
+      flushSync(() =>
+        root.render(<PageView page={page} document={computed} edges="trim" printing layer={layer} />),
+      );
       if (failure) throw (failure as { error: unknown }).error;
       // The layout asks for the fonts: before it, none is awaited.
       main.current?.getBoundingClientRect();
       await document.fonts.ready;
     };
-    window.mapstudioRender = (computed) => {
-      window.mapstudioReady = draw(computed);
+    window.mapstudioRender = (computed, layer) => {
+      window.mapstudioReady = draw(computed, layer);
     };
   }, []);
   return <main ref={main} />;

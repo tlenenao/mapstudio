@@ -178,6 +178,15 @@ export const texts = {
       order: 'Le dernier jour doit suivre le premier.',
     },
   },
+  export: {
+    problems: {
+      mapOverlap: 'Il est sur une carte et sous une autre. Déplacez-le ou changez l’ordre des blocs.',
+    },
+    failures: {
+      'map-refused':
+        'Une carte ne peut pas être mise dans le fichier : elle est endommagée, trop lourde ou d’une autre taille que son cadre. Simplifiez-la ou retirez-la, puis réessayez.',
+    },
+  },
   callback: { title: 'Connexion en cours' },
   session: {
     title: 'Connexion',
