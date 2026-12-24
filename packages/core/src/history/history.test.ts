@@ -1,5 +1,12 @@
 import { expect, test } from 'vitest';
-import { type Block, type BlockOf, type Definition, neutralRequest, newDefinition } from '../schema/index.ts';
+import {
+  type Block,
+  type BlockOf,
+  type Definition,
+  MAX_PATCHES,
+  neutralRequest,
+  newDefinition,
+} from '../schema/index.ts';
 import {
   applyPatches,
   type ChangeInfo,
@@ -8,7 +15,6 @@ import {
   edit,
   type History,
   type JsonPatch,
-  MAX_PATCHES,
   patchSchema,
   redo,
   undo,
