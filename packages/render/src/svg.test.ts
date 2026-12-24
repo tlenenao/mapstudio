@@ -196,6 +196,10 @@ test('a drawing keeps its own scale, its colours and its fonts, below its captio
   ]);
   expect(svg.attributes['font-family']).toBe("'Source Sans 3'");
 });
+test('a text of a drawing that has its own weight brings the font of that weight', () => {
+  const drawing: SvgNode = { tag: 'svg', attributes: {}, children: [text({ 'font-weight': 700 }, 'a')] };
+  expect(facesOf(svgOf([drawingOf(drawing)]))).toEqual(['Source Sans 3 700 normal']);
+});
 test('a rectangle fills its block, a line is a bar one point thick in the middle of the longer side', () => {
   const shape = (kind: 'rectangle' | 'line', width: number, height: number, id: string) =>
     blockOf({ kind: 'shape', shape: kind, fill: '#c3cad1' }, { id, rect: { x: 0, y: 0, width, height } });

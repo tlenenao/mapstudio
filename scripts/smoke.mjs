@@ -84,7 +84,8 @@ const connect = (service, host, port, timeout) =>
   );
 
 // At rest no Chromium runs: this asks the renderer for its health, which prints, and gives the signal to every process
-// of Chromium as soon as the page has its own. `then` follows, with `answer`, the promise of the health.
+// of Chromium as soon as the page has its own. A good answer serves for a few seconds without printing: asks again
+// until a Chromium starts. `then` follows, with `answer`, the promise of the health.
 const CHROMIUM = `const { readdirSync, readFileSync } = require('node:fs');
   const chromium = () => readdirSync('/proc').filter(Number).flatMap((pid) => {
     try {
@@ -96,10 +97,17 @@ const signalChromium = (signal, then) =>
   probe(
     'render',
     `${CHROMIUM}
-     const answer = fetch('http://127.0.0.1:21001/health').then(({ status }) => status);
+     let answer;
+     let found = false;
+     const ask = () => {
+       answer = fetch('http://127.0.0.1:21001/health').then(({ status }) => status);
+       answer.then(() => found || setTimeout(ask, 50), failed);
+     };
+     ask();
      const watch = () => {
        const list = chromium();
        if (!list.some(({ args }) => args.includes('--type=renderer'))) return setImmediate(watch);
+       found = true;
        const send = (list) => {
          for (const { pid } of list) try { process.kill(pid, '${signal}'); } catch {} // Gone with its parent.
        };
@@ -211,8 +219,7 @@ await check('a killed Chromium is reported, then replaced', async () => {
   assert.equal(signalChromium('SIGKILL', all), '503');
   await waitForHealth(200, healthy, 20);
 });
-await check('Chromium is killed when only its connection is lost', () => {
-  // Started by the code of the renderer, in a process that is killed: it can only drop the connection.
+await check('Chromium ends with the process that started it, even one that is killed', () => {
   const script = `${CHROMIUM}
     const start = "import('/app/packages/render/src/chromium.ts').then(({ launch }) => launch()).then(() => console.log('ready'))";
     const parent = require('node:child_process').spawn(process.execPath, ['-e', start], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -254,11 +261,36 @@ await check('text advances scale with the font size, without hinting', () => {
   assert.ok(Math.abs(ratio - 1) < 0.001, `small text is ${ratio} times its expected width`);
 });
 
-await check('the export engine loads, with its fonts', () => {
-  const script = `Promise.all(['export-pdf', 'png', 'svg', 'files'].map((name) => import('/app/packages/render/src/' + name + '.ts')))
-    .then(async ([, , , { readFonts }]) => done((await readFonts()).length))
-    .catch(failed);`;
-  assert.equal(probe('render', script, 15_000), '16');
+await check('the export engine makes a PDF and a PNG from a test page, and finds its 16 font files', () => {
+  // The contract of the page of the application, which draws nothing yet.
+  const page = `<body style="margin: 0"><script>
+    window.mapstudioRender = ({ title }) => {
+      document.body.textContent = title;
+      window.mapstudioReady = document.fonts.ready;
+    };
+  </script>`;
+  const script = `(async () => {
+    const load = (path) => import('/app/packages/' + path + '.ts');
+    const names = ['chromium', 'browsers', 'export', 'svg', 'files'];
+    const [{ launch }, { createBrowsers }, { exportFile }, { documentToSvg }, { readFonts }] =
+      await Promise.all(names.map((name) => load('render/src/' + name)));
+    const { computedDocumentSchema, DEFAULT_THEME } = await load('core/src/index');
+    const document = computedDocumentSchema.parse({
+      version: 1, title: 'MapStudio', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [],
+      pages: [{ format: 'square', blocks: [] }],
+      metadata: { author: '', date: '2025-01-15T10:20:30.000Z', revision: 1 },
+    });
+    const server = require('node:http').createServer((request, response) =>
+      response.setHeader('content-type', 'text/html').end(${JSON.stringify(page)}));
+    await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+    const browsers = createBrowsers({ launch, appUrl: 'http://127.0.0.1:' + server.address().port });
+    const [pdf, png] = await Promise.all(['pdf', 'png'].map((output) => exportFile(browsers, document, output)));
+    const fonts = await readFonts();
+    if (!documentToSvg(document, fonts).startsWith('<svg')) throw new Error('no SVG');
+    const size = [16, 20].map((at) => Buffer.from(png).readUInt32BE(at));
+    done([Buffer.from(pdf).toString('latin1', 0, 5), Buffer.from(png).toString('latin1', 1, 4), ...size, fonts.length].join(' '));
+  })().catch((error) => done(String(error)));`;
+  assert.equal(probe('render', script, 20_000), '%PDF- PNG 2160 2160 16');
 });
 
 await check('Ghostscript converts a page of Chromium to PDF/X-4', () => {

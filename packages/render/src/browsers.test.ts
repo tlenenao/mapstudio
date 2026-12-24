@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createBrowsers } from './browsers.ts';
+import { createBrowsers, type Making } from './browsers.ts';
 import type { Chromium } from './chromium.ts';
 
 const APP = 'http://127.0.0.1:21001/render';
@@ -9,13 +9,22 @@ const never = () => new Promise<never>(() => {});
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
+type Use<T> = (page: Parameters<Parameters<Making['open']>[0]>[0]) => Promise<T>;
 // Like Playwright: whatever a page is doing fails when its browser is killed.
-function launcher({ print = async (): Promise<Buffer> => PDF, status = 200, startup = 0 } = {}) {
+function launcher({
+  print = async (): Promise<Buffer> => PDF,
+  status = 200,
+  startup = 0,
+  dying = 0,
+  connected = true,
+} = {}) {
   const launched: {
     killed: boolean;
     printed: boolean;
     url: string | undefined;
     route: Route | undefined;
+    options: unknown;
+    waitLimit: number | undefined;
     crash: () => void;
   }[] = [];
   type Route = (route: unknown) => void;
@@ -26,6 +35,8 @@ function launcher({ print = async (): Promise<Buffer> => PDF, status = 200, star
       printed: false,
       url: undefined,
       route: undefined,
+      options: undefined,
+      waitLimit: undefined,
       crash: () => {},
     };
     launched.push(state);
@@ -45,28 +56,39 @@ function launcher({ print = async (): Promise<Buffer> => PDF, status = 200, star
         Promise.race([new Promise((resolve) => setTimeout(resolve, ms, 'done')), death.promise]),
     };
     const context = {
+      setDefaultTimeout: (ms: number) => {
+        state.waitLimit = ms;
+      },
       route: async (_pattern: string, route: Route) => {
         state.route = route;
       },
       newPage: async () => page,
     };
     const kill = async () => {
+      if (dying > 0) await new Promise((resolve) => setTimeout(resolve, dying));
       state.killed = true;
       death.reject(new Error('Target closed'));
     };
     const on = (_event: 'disconnected', listener: () => void) => {
       state.crash = listener;
     };
-    return { kill, browser: { newContext: async () => context, on } } as unknown as Chromium;
+    const newContext = async (options: unknown) => {
+      state.options = options;
+      return context;
+    };
+    return { kill, browser: { newContext, on, isConnected: () => connected } } as unknown as Chromium;
   });
-  return { launch, launched, browsers: createBrowsers({ launch, appUrl: APP }) };
+  const browsers = createBrowsers({ launch, appUrl: APP });
+  const exportPage = <T>(use: Use<T>, timeoutMs: number, signal?: AbortSignal) =>
+    browsers.make(({ open }) => open(use), { timeoutMs, signal });
+  return { launch, launched, browsers, exportPage };
 }
 const work = (ms: number) => (page: unknown) => (page as { work(ms: number): Promise<string> }).work(ms);
 const settle = <T>(promise: Promise<T>) => promise.catch((error: Error) => error);
 
 test('an export has a browser of its own, open on the page, and killed afterwards', async () => {
-  const { browsers, launched } = launcher();
-  const exports = [browsers.exportPage(work(10), 100), browsers.exportPage(work(20), 100)];
+  const { launched, exportPage } = launcher();
+  const exports = [exportPage(work(10), 100), exportPage(work(20), 100)];
   await vi.advanceTimersByTimeAsync(10);
   expect(launched).toMatchObject([
     { url: APP, killed: true },
@@ -78,8 +100,8 @@ test('an export has a browser of its own, open on the page, and killed afterward
 });
 // Playwright may leave the opening of a page without an answer when Chromium dies during it.
 test('a browser that dies ends its export at once, whatever the page waits for', async () => {
-  const { browsers, launched } = launcher();
-  const ended = settle(browsers.exportPage(never, 60_000));
+  const { launched, exportPage } = launcher();
+  const ended = settle(exportPage(never, 60_000));
   await vi.advanceTimersByTimeAsync(10);
   launched[0]?.crash();
   await vi.advanceTimersByTimeAsync(0);
@@ -88,8 +110,8 @@ test('a browser that dies ends its export at once, whatever the page waits for',
   expect(await ended).toEqual(new Error('Chromium stopped'));
 });
 test('a failed export gives its error, and its browser is killed', async () => {
-  const { browsers, launched } = launcher();
-  const failing = browsers.exportPage(async () => {
+  const { launched, exportPage } = launcher();
+  const failing = exportPage(async () => {
     throw new Error('two pages');
   }, 100);
   await expect(failing).rejects.toThrow('two pages');
@@ -97,12 +119,12 @@ test('a failed export gives its error, and its browser is killed', async () => {
 });
 test('a page that is not served fails at once', async () => {
   const use = vi.fn(async () => {});
-  await expect(launcher({ status: 404 }).browsers.exportPage(use, 100)).rejects.toThrow('404');
+  await expect(launcher({ status: 404 }).exportPage(use, 100)).rejects.toThrow('404');
   expect(use).not.toHaveBeenCalled();
 });
 test('the page only reaches its own origin', async () => {
-  const { browsers, launched } = launcher();
-  await browsers.exportPage(async () => {}, 100);
+  const { launched, exportPage } = launcher();
+  await exportPage(async () => {}, 100);
   const answer = (url: string) => {
     const route = { request: () => ({ url: () => url }), continue: () => 'continue', abort: () => 'abort' };
     return launched[0]?.route?.(route);
@@ -117,19 +139,19 @@ test('the page only reaches its own origin', async () => {
     expect([url, answer(url)]).toEqual([url, 'abort']);
 });
 test('a browser that does not start leaves its place to the next export', async () => {
-  const { browsers, launch } = launcher();
+  const { launch, exportPage } = launcher();
   for (let i = 0; i < 3; i++) {
     launch.mockRejectedValueOnce(new Error('no sandbox'));
-    await expect(browsers.exportPage(work(1), 100)).rejects.toThrow('no sandbox');
+    await expect(exportPage(work(1), 100)).rejects.toThrow('no sandbox');
   }
-  const next = browsers.exportPage(work(1), 100);
+  const next = exportPage(work(1), 100);
   await vi.advanceTimersByTimeAsync(1);
   expect(await next).toBe('done');
 });
 
 test('a slow export survives the health checks, which print nothing meanwhile', async () => {
-  const { browsers, launched } = launcher();
-  const slow = browsers.exportPage(work(6000), 15_000);
+  const { browsers, launched, exportPage } = launcher();
+  const slow = exportPage(work(6000), 15_000);
   for (let i = 0; i < 3; i++) {
     await vi.advanceTimersByTimeAsync(1900);
     expect(await browsers.probe()).toBe(true);
@@ -139,9 +161,9 @@ test('a slow export survives the health checks, which print nothing meanwhile', 
   expect(launched).toMatchObject([{ printed: false }]);
 });
 test('an expired export is killed, its neighbour goes on', async () => {
-  const { browsers, launched } = launcher();
-  const expired = settle(browsers.exportPage(never, 1000));
-  const neighbour = browsers.exportPage(work(5000), 15_000);
+  const { launched, exportPage } = launcher();
+  const expired = settle(exportPage(never, 1000));
+  const neighbour = exportPage(work(5000), 15_000);
   await vi.advanceTimersByTimeAsync(1000);
   expect(await expired).toMatchObject({ statusCode: 504 });
   expect(launched.map(({ killed }) => killed)).toEqual([true, false]);
@@ -168,9 +190,9 @@ test('the health check fails when Chromium prints something else, crashes or han
   expect(launched[0]?.killed).toBe(true);
 });
 test('two exports in a row that expire make the health check fail', async () => {
-  const { browsers } = launcher();
-  const run = async (use: Parameters<typeof browsers.exportPage>[0]) => {
-    const done = settle(browsers.exportPage(use, 1000));
+  const { browsers, exportPage } = launcher();
+  const run = async (use: Use<unknown>) => {
+    const done = settle(exportPage(use, 1000));
     await vi.advanceTimersByTimeAsync(1000);
     await done;
   };
@@ -181,30 +203,192 @@ test('two exports in a row that expire make the health check fail', async () => 
   expect(await browsers.probe()).toBe(true);
   await run(never);
   // Another one in flight does not hide them.
-  const next = browsers.exportPage(work(10), 1000);
+  const next = exportPage(work(10), 1000);
   expect(await browsers.probe()).toBe(false);
   await vi.advanceTimersByTimeAsync(10);
   await next;
   expect(await browsers.probe()).toBe(true);
 });
-test('after two expired exports, a print that works makes the service healthy again without any export', async () => {
-  const { browsers } = launcher();
+test('two expired exports are reported for two minutes, whatever Chromium prints meanwhile, then forgotten', async () => {
+  const { browsers, launched, exportPage } = launcher();
   for (let i = 0; i < 2; i++) {
-    const expired = settle(browsers.exportPage(never, 1000));
+    const expired = settle(exportPage(never, 1000));
     await vi.advanceTimersByTimeAsync(1000);
     await expired;
   }
-  expect(await browsers.probe()).toBe(false);
+  for (let i = 0; i < 4; i++) {
+    expect(await browsers.probe()).toBe(false);
+    await vi.advanceTimersByTimeAsync(29_999);
+  }
+  expect(launched).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(4);
+  // No export may come to prove that Chromium works.
   expect(await browsers.probe()).toBe(true);
+  expect(launched).toMatchObject([{}, {}, { printed: true }]);
+});
+test('an export past its time is no proof of life, even when its browser takes long to die', async () => {
+  const { browsers, exportPage } = launcher({ dying: 500 });
+  const expired = settle(exportPage(never, 1000));
+  await vi.advanceTimersByTimeAsync(999);
+  expect(await browsers.probe()).toBe(true);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await browsers.probe()).toBe(false);
+  await vi.advanceTimersByTimeAsync(500);
+  await expired;
+});
+
+// Stands for Ghostscript: obeys the signal, and takes some time to end.
+const ghostscript = (state: { running: number; most: number }) => async (signal: AbortSignal) => {
+  state.most = Math.max(state.most, ++state.running);
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, 1000);
+    signal.addEventListener('abort', () => {
+      clearTimeout(timer);
+      setTimeout(resolve, 20);
+    });
+  });
+  state.running -= 1;
+  signal.throwIfAborted();
+  return 'done';
+};
+test('the limit of two covers what follows the browser, and closing ends it', async () => {
+  const { browsers, launched } = launcher();
+  const state = { running: 0, most: 0 };
+  const convert = ghostscript(state);
+  const make = () =>
+    browsers.make(
+      async ({ open, signal }) => {
+        await open(work(10));
+        return convert(signal);
+      },
+      { timeoutMs: 15_000 },
+    );
+  const all = Array.from({ length: 12 }, () => settle(make()));
+  await vi.advanceTimersByTimeAsync(1500);
+  // The first two are done, the next two run.
+  expect([launched.length, state]).toEqual([4, { running: 2, most: 2 }]);
+  const ended = vi.fn();
+  void browsers.close().then(ended);
+  await vi.advanceTimersByTimeAsync(19);
+  expect(ended).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(ended).toHaveBeenCalled();
+  expect(state).toEqual({ running: 0, most: 2 });
+  const results = await Promise.all(all);
+  expect(results.slice(0, 2)).toEqual(['done', 'done']);
+  for (const error of results.slice(2)) expect(error).toMatchObject({ statusCode: 503 });
+  expect(launched).toHaveLength(4);
+});
+test('one timeout covers the browser and what follows it', async () => {
+  const { browsers } = launcher();
+  const state = { running: 0, most: 0 };
+  const late = settle(
+    browsers.make(
+      async ({ open, signal }) => {
+        await open(work(900));
+        return ghostscript(state)(signal);
+      },
+      { timeoutMs: 1000 },
+    ),
+  );
+  await vi.advanceTimersByTimeAsync(1020);
+  expect(await late).toMatchObject({ statusCode: 504 });
+  expect(state.running).toBe(0);
+});
+test('a cancelled export is killed, or leaves its rank in the queue', async () => {
+  const { browsers, launched, exportPage } = launcher();
+  const cancel = Array.from({ length: 5 }, () => new AbortController());
+  const reason = new Error('cancelled');
+  const order: number[] = [];
+  const all = cancel.map(({ signal }, i) =>
+    settle(exportPage(work(1000), 15_000, signal).then(() => order.push(i))),
+  );
+  // Cancelled before it was asked for: it does not even wait.
+  expect(await settle(exportPage(work(1), 100, AbortSignal.abort(reason)))).toBe(reason);
+  await vi.advanceTimersByTimeAsync(100);
+  cancel[2]?.abort(reason);
+  expect(await all[2]).toBe(reason);
+  expect(launched).toHaveLength(2);
+  cancel[0]?.abort(reason);
+  expect(await all[0]).toBe(reason);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(launched).toMatchObject([{ killed: true }, { killed: false }, {}]);
+  await vi.advanceTimersByTimeAsync(3000);
+  await Promise.all(all);
+  expect(order).toEqual([1, 3, 4]);
+  expect(launched).toHaveLength(4);
+  expect(await browsers.probe()).toBe(true);
+});
+test('a cancelled rank frees its place in a full queue', async () => {
+  const { exportPage } = launcher();
+  const cancel = new AbortController();
+  const all = Array.from({ length: 12 }, (_, i) =>
+    settle(exportPage(work(1), 1000, i === 11 ? cancel.signal : undefined)),
+  );
+  cancel.abort();
+  await vi.advanceTimersByTimeAsync(0);
+  all.push(settle(exportPage(work(1), 1000)));
+  await vi.advanceTimersByTimeAsync(20);
+  expect((await Promise.all(all)).filter((result) => result === 'done')).toHaveLength(12);
+});
+// At the very moment when the place is given.
+test('an export cancelled as its turn comes gives its place back', async () => {
+  const { launched, exportPage } = launcher();
+  const cancel = new AbortController();
+  const first = [1, 2].map(() => exportPage(async () => cancel.abort(), 1000));
+  const cancelled = settle(exportPage(work(1), 1000, cancel.signal));
+  const others = Array.from({ length: 4 }, () => exportPage(work(1), 1000));
+  await vi.advanceTimersByTimeAsync(20);
+  await Promise.all([...first, ...others]);
+  expect(await cancelled).toMatchObject({ name: 'AbortError' });
+  expect(launched).toHaveLength(6);
+});
+test('cancelling says nothing of Chromium', async () => {
+  const { browsers, exportPage } = launcher();
+  const expire = async () => {
+    const expired = settle(exportPage(never, 1000));
+    await vi.advanceTimersByTimeAsync(1000);
+    await expired;
+  };
+  await expire();
+  const cancel = new AbortController();
+  const cancelled = settle(exportPage(never, 1000, cancel.signal));
+  await vi.advanceTimersByTimeAsync(10);
+  cancel.abort(Object.assign(new Error('gone'), { statusCode: 504 }));
+  await cancelled;
+  expect(await browsers.probe()).toBe(true);
+  await expire();
+  expect(await browsers.probe()).toBe(false);
+});
+test('nothing but the timeout of the export ends a wait, and the page has no worker of its own', async () => {
+  const { launched, exportPage } = launcher();
+  await exportPage(async () => {}, 60_000);
+  expect(launched).toMatchObject([{ waitLimit: 0, options: { serviceWorkers: 'block' } }]);
+  expect(vi.getTimerCount()).toBe(0);
+});
+test('an export ends once its browser is dead', async () => {
+  const { launched, exportPage } = launcher({ dying: 50 });
+  const done = exportPage(work(1), 1000);
+  const ended = vi.fn();
+  void done.then(ended);
+  await vi.advanceTimersByTimeAsync(50);
+  expect(ended).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(ended).toHaveBeenCalled();
+  expect(launched).toMatchObject([{ killed: true }]);
+});
+test('a browser already dead when it is given ends its export at once', async () => {
+  const { exportPage } = launcher({ connected: false });
+  expect(await settle(exportPage(never, 1000))).toEqual(new Error('Chromium stopped'));
 });
 
 test('two exports at once, ten that wait in order, and the next one is refused', async () => {
-  const { browsers, launched } = launcher();
+  const { launched, exportPage } = launcher();
   const order: number[] = [];
   const accepted = Array.from({ length: 12 }, (_, i) =>
-    browsers.exportPage(work(100), 1000).then(() => order.push(i)),
+    exportPage(work(100), 1000).then(() => order.push(i)),
   );
-  await expect(browsers.exportPage(work(100), 1000)).rejects.toMatchObject({ statusCode: 503 });
+  await expect(exportPage(work(100), 1000)).rejects.toMatchObject({ statusCode: 503 });
   await vi.advanceTimersByTimeAsync(99);
   expect(launched).toHaveLength(2);
   await vi.advanceTimersByTimeAsync(1);
@@ -215,21 +399,21 @@ test('two exports at once, ten that wait in order, and the next one is refused',
   expect(order).toEqual(Array.from({ length: 12 }, (_, i) => i));
 });
 test('closing kills every browser and refuses the exports that wait', async () => {
-  const { browsers, launched } = launcher();
-  const running = [1, 2].map(() => settle(browsers.exportPage(never, 60_000)));
-  const waiting = settle(browsers.exportPage(work(1), 1000));
+  const { browsers, launched, exportPage } = launcher();
+  const running = [1, 2].map(() => settle(exportPage(never, 60_000)));
+  const waiting = settle(exportPage(work(1), 1000));
   await vi.advanceTimersByTimeAsync(0);
   await browsers.close();
   for (const error of await Promise.all([...running, waiting]))
     expect(error).toMatchObject({ statusCode: 503 });
   expect(launched).toMatchObject([{ killed: true }, { killed: true }]);
-  await expect(browsers.exportPage(work(1), 1000)).rejects.toMatchObject({ statusCode: 503 });
+  await expect(exportPage(work(1), 1000)).rejects.toMatchObject({ statusCode: 503 });
   await expect(browsers.probe()).rejects.toMatchObject({ statusCode: 503 });
   expect(launched).toHaveLength(2);
 });
 test.each(['close', 'expire'])('a browser that is still starting is killed too: %s', async (end) => {
-  const { browsers, launched } = launcher({ startup: 500 });
-  const starting = settle(browsers.exportPage(never, 100));
+  const { browsers, launched, exportPage } = launcher({ startup: 500 });
+  const starting = settle(exportPage(never, 100));
   await vi.advanceTimersByTimeAsync(50);
   const closed = end === 'close' ? browsers.close() : undefined;
   await vi.advanceTimersByTimeAsync(500);

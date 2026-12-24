@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { FontFamily } from '@mapstudio/core';
-import { failure } from './failure.ts';
 
 // Lives in memory in the container: nothing may stay in it.
 export async function withTempFolder<T>(use: (folder: string) => Promise<T>): Promise<T> {
@@ -19,22 +18,25 @@ export async function withTempFolder<T>(use: (folder: string) => Promise<T>): Pr
 
 const run = promisify(execFile);
 // Without a shell. Ghostscript also exits with 0 after an error, a lost text or an ignored option: any message is
-// a failure. Never give it a value of a document.
-export async function runGhostscript(args: readonly string[], timeoutMs: number): Promise<{ log: string }> {
+// a failure. Never give it a value of a document. What it says stays in `cause`, for the log of the service only.
+export async function runGhostscript(args: readonly string[], signal: AbortSignal): Promise<void> {
   // Its own temporary files stay behind when it is killed.
-  return withTempFolder(async (folder) => {
-    const { stdout, stderr, error } = await run('gs', ['-q', '-dSAFER', '-dBATCH', '-dNOPAUSE', ...args], {
-      timeout: timeoutMs,
+  await withTempFolder(async (folder) => {
+    signal.throwIfAborted();
+    const running = run('gs', ['-q', '-dSAFER', '-dBATCH', '-dNOPAUSE', ...args], {
       killSignal: 'SIGKILL',
       env: { PATH: process.env.PATH, TMPDIR: folder },
-    }).then(
+    });
+    // The `signal` option of Node would only ask politely, and would not wait for the end of the process.
+    signal.addEventListener('abort', () => running.child.kill('SIGKILL'));
+    const { stdout, stderr, error } = await running.then(
       (output) => ({ ...output, error: undefined }),
       (error) => ({ stdout: '', stderr: '', ...error, error }),
     );
-    if (error?.killed) throw failure(504, 'Ghostscript took too long');
+    signal.throwIfAborted();
     const log = `${stdout}${stderr}`.trim();
-    if (error || log !== '') throw new Error(`Ghostscript failed: ${(log || error.message).slice(0, 2000)}`);
-    return { log };
+    if (error || log !== '')
+      throw new Error('Ghostscript failed', { cause: new Error((log || error.message).slice(0, 2000)) });
   });
 }
 

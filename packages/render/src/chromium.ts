@@ -21,7 +21,11 @@ export async function launch(): Promise<Chromium> {
       browser,
       async kill() {
         // With its children: Playwright gives each browser a process group. Not once gone: the number may be reused.
-        if (browser.isConnected()) process.kill(-pid, 'SIGKILL');
+        try {
+          if (browser.isConnected()) process.kill(-pid, 'SIGKILL');
+        } catch {
+          // It has just died: Playwright does not know yet.
+        }
         // Waits for the end of the process and the removal of its profile.
         await browser.close();
       },

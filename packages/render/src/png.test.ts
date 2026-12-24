@@ -9,6 +9,7 @@ import { documentOf } from './testing/documents.ts';
 // Stands for Ghostscript: keeps its arguments and its input, and writes the smallest picture.
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==';
 let folder: string;
+const { signal } = new AbortController();
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), 'render-test-'));
   const script = `#!/bin/sh
@@ -46,7 +47,7 @@ test.each([
   ['a4-portrait', 595.2756, 841.8898, '-r300', '-g2480x3508'],
   ['a3-landscape', 1190.5512, 841.8898, '-r300', '-g4961x3508'],
 ] as const)('a page of format %s has its exact size in pixels', async (format, width, height, dpi, size) => {
-  const png = await pdfToPng(await pdfOf(width, height), documentOf([], { format }));
+  const png = await pdfToPng(await pdfOf(width, height), documentOf([], { format }), signal);
   const { args, box } = await read();
   expect(args).toEqual(
     expect.arrayContaining([
@@ -66,6 +67,19 @@ test.each([
   expect(Buffer.from(png).includes('Creation Time')).toBe(true);
 });
 test('nothing of the document reaches the arguments', async () => {
-  await pdfToPng(await pdfOf(810, 810), documentOf([], { format: 'square', title: '-sDEVICE=pdfwrite' }));
+  await pdfToPng(
+    await pdfOf(810, 810),
+    documentOf([], { format: 'square', title: '-sDEVICE=pdfwrite' }),
+    signal,
+  );
   expect((await read()).args.join(' ')).not.toContain('pdfwrite');
+});
+test('a document without a page is refused, not taken for an A4', async () => {
+  const document = { ...documentOf(), pages: [] } as unknown as ReturnType<typeof documentOf>;
+  await expect(pdfToPng(await pdfOf(595, 842), document, signal)).rejects.toThrow();
+});
+test('a picture given up is not made', async () => {
+  const reason = new Error('given up');
+  const png = pdfToPng(await pdfOf(595, 842), documentOf(), AbortSignal.abort(reason));
+  await expect(png).rejects.toBe(reason);
 });
