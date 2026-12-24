@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+// Text that gzip cannot shrink below the given size, and hardly makes larger.
+const noise = (name, kilobytes) =>
+  Buffer.concat(
+    Array.from({ length: (kilobytes * 1000) / 32 }, (_, i) =>
+      createHash('sha256').update(`${name}${i}`).digest(),
+    ),
+  );
+
+// The chunks of an application: its weights in KB, and what differs from the usual manifest.
+function weigh(kilobytes, changes = {}, ...args) {
+  const manifest = {
+    'index.html': {
+      imports: ['_react.js'],
+      dynamicImports: ['src/routes/Library.tsx', 'src/routes/Editor.tsx'],
+    },
+    '_react.js': {},
+    '_shared.js': { imports: ['_react.js'] },
+    'src/routes/Library.tsx': { imports: ['index.html', '_shared.js'] },
+    'src/routes/Editor.tsx': {
+      imports: ['index.html', '_shared.js'],
+      dynamicImports: ['src/blocks/TextEditor.tsx', 'src/Map.tsx'],
+    },
+    'src/blocks/TextEditor.tsx': { imports: ['_react.js'] },
+    'src/Map.tsx': {},
+    ...changes,
+  };
+  const dist = mkdtempSync(join(tmpdir(), 'weights-'));
+  try {
+    mkdirSync(join(dist, '.vite'));
+    for (const [module, chunk] of Object.entries(manifest)) {
+      if (!chunk) continue;
+      chunk.file = `${module.replaceAll('/', '-')}.js`;
+      writeFileSync(join(dist, chunk.file), noise(module, kilobytes[module] ?? 1));
+    }
+    writeFileSync(join(dist, '.vite/manifest.json'), JSON.stringify(manifest));
+    const script = join(import.meta.dirname, 'weights.mjs');
+    const { status, stdout, stderr } = spawnSync(process.execPath, [script, dist, ...args], {
+      encoding: 'utf8',
+    });
+    return { status, stdout, stderr };
+  } finally {
+    rmSync(dist, { recursive: true });
+  }
+}
+
+test('counts a shared import once, and the text editor although it loads on demand', () => {
+  const { status, stdout } = weigh({ '_react.js': 60, '_shared.js': 40, 'src/blocks/TextEditor.tsx': 100 });
+  assert.equal(status, 0);
+  assert.match(stdout, /^library: 102\.\d KB of 150$/m);
+  assert.match(stdout, /^editor: 202\.\d KB of 350$/m);
+});
+test('ignores a dynamic import that is not on the list', () => {
+  const { status, stdout } = weigh({ 'src/Map.tsx': 900 });
+  assert.equal(status, 0);
+  assert.match(stdout, /^editor: 5\.\d KB of 350$/m);
+});
+test('fails above a budget, and names the ten largest modules', () => {
+  const imports = Array.from({ length: 12 }, (_, i) => `_part${i}.js`);
+  const parts = Object.fromEntries(imports.map((name) => [name, {}]));
+  const sizes = Object.fromEntries(imports.map((name, i) => [name, 10 + i]));
+  const { status, stderr } = weigh(sizes, { ...parts, 'src/routes/Library.tsx': { imports } });
+  assert.equal(status, 1);
+  assert.match(stderr, /library/);
+  assert.doesNotMatch(stderr, /editor/);
+  assert.deepEqual(
+    [...stderr.matchAll(/_part\d+\.js/g)].map(([name]) => name),
+    imports.slice(2).reverse(),
+  );
+});
+test('fails above the budget of the editor alone', () => {
+  const { status, stderr } = weigh({ 'src/blocks/TextEditor.tsx': 351 });
+  assert.equal(status, 1);
+  assert.match(stderr, /editor/);
+  assert.doesNotMatch(stderr, /library/);
+});
+test('refuses a module missing from the manifest, unless it is pending', () => {
+  const without = { 'src/blocks/TextEditor.tsx': undefined };
+  const missing = weigh({}, without);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /src\/blocks\/TextEditor\.tsx/);
+  const pending = weigh({}, without, '--pending', 'src/blocks/TextEditor.tsx');
+  assert.equal(pending.status, 0);
+  assert.match(pending.stdout, /src\/blocks\/TextEditor\.tsx.*pending/i);
+  const other = weigh({}, { 'src/routes/Library.tsx': undefined }, '--pending', 'src/blocks/TextEditor.tsx');
+  assert.equal(other.status, 1);
+  assert.match(other.stderr, /src\/routes\/Library\.tsx/);
+});

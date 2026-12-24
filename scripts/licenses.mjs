@@ -1,0 +1,24 @@
+// Writes the inventory of everything third-party that is distributed, and refuses a licence that is not allowed.
+import { execFileSync } from 'node:child_process';
+
+// Licences that allow redistribution without conditions on the code of the project.
+const allowed = new Set(['0BSD', 'Apache-2.0', 'BSD-3-Clause', 'ISC', 'MIT', 'OFL-1.1', 'Unlicense']);
+// What is distributed without being an npm dependency: { name, version, license }. The fonts are dependencies.
+const embedded = [];
+
+// Recursive: the root of the workspace has no production dependency.
+const answer = execFileSync('pnpm', ['licenses', 'list', '--recursive', '--prod', '--json'], {
+  encoding: 'utf8',
+});
+const dependencies = Object.entries(JSON.parse(answer)).flatMap(([license, packages]) =>
+  packages.map(({ name, versions }) => ({ name, version: versions.join(', '), license })),
+);
+if (dependencies.length === 0) throw new Error('pnpm lists no dependency: is everything installed?');
+
+const inventory = [...dependencies, ...embedded].sort((a, b) => (a.name < b.name ? -1 : 1));
+for (const { name, version, license } of inventory) console.log(`${name} ${version} ${license}`);
+const refused = inventory.filter(({ license }) => !allowed.has(license));
+for (const { name, version, license } of refused) {
+  console.error(`Licence not allowed: ${name} ${version} (${license})`);
+}
+if (refused.length > 0) process.exitCode = 1;
