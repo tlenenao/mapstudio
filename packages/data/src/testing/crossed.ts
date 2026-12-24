@@ -16,11 +16,13 @@ export const sumOf = (values: readonly number[]) => values.reduce((total, value)
 export const transposed = (counts: Counts): Counts =>
   (counts[0] ?? []).map((_, column) => counts.map((row) => row[column] as number));
 
-/** The totals hidden by both groupings taken alone. Those of a rate are also judged on what is left of it. */
+/** The totals hidden by both groupings taken alone. Those of a rate are judged with its denominators. */
 export function marginsOf(counts: Counts, threshold: number, of?: Counts) {
-  const left = of?.map((row, i) => row.map((all, j) => all - (counts[i]?.[j] as number)));
-  const judged = [counts, ...(left ? [left] : [])].map((table) =>
-    [table, transposed(table)].map((lines) => disclose(lines.map(sumOf), threshold)),
+  const judged = [counts, ...(of ? [of] : [])].map((table) =>
+    [table, transposed(table)].map((lines, side) => {
+      const known = of && table !== of && (side === 0 ? of : transposed(of)).map(sumOf);
+      return disclose(lines.map(sumOf), threshold, known || undefined);
+    }),
   );
   const hidden = (side: number) => new Set(judged.flatMap((both) => [...(both[side]?.hidden ?? [])]));
   return { rows: hidden(0), columns: hidden(1), total: judged.flat().some(({ total }) => total) };

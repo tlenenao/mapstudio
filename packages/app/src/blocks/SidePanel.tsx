@@ -1,7 +1,8 @@
-import { type AppSettings, chartKindSchema, pageOf, prepareCharts } from '@mapstudio/core';
+import { type AppSettings, availableCharts, chartKindSchema, pageOf, prepareCharts } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import type { VersionState } from '../data/useBlockData.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import type { EditorStore } from '../editor/store.ts';
 import type { BlockData, BlockProblem } from '../page/compose.ts';
@@ -32,15 +33,16 @@ export const mayWork = ({ kind, detail }: BlockProblem) => kind === 'error' && !
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 
 // On demand: the lists and the fields weigh more than the page, which is shown first.
+const loadPanel = () => import('./BlockPanel.tsx');
 // With every form of chart, or the panel would change once shown. One whose file does not come is not offered.
-const loadPanel = async () => {
+const loadChartPanel = async () => {
   const forms = prepareCharts(chartKindSchema.options).catch(() => {});
-  const panel = await import('./BlockPanel.tsx');
+  const panel = await loadPanel();
   await forms;
   return panel;
 };
 function Panel({ retry, ...shown }: BlockPanelProps & { retry: () => void }) {
-  const loaded = useAnswer(loadPanel);
+  const loaded = useAnswer(shown.block.type === 'chart' ? loadChartPanel : loadPanel);
   if (loaded === 'waiting') return <p role="status">{texts.loading}</p>;
   if (!loaded.failed) return <loaded.value.BlockPanel {...shown} />;
   return (
@@ -55,6 +57,7 @@ function Panel({ retry, ...shown }: BlockPanelProps & { retry: () => void }) {
 export function SidePanel({
   store,
   settings: { indicators, timeZone },
+  versions,
   results,
   problems,
   onRetry,
@@ -63,6 +66,7 @@ export function SidePanel({
 }: {
   store: EditorStore;
   settings: Pick<AppSettings, 'indicators' | 'timeZone'>;
+  versions: ReadonlyMap<string, VersionState>;
   results: ReadonlyMap<string, BlockData>;
   problems: readonly BlockProblem[];
   onRetry: () => void;
@@ -78,7 +82,7 @@ export function SidePanel({
   const heading = useRef<HTMLHeadingElement>(null);
   const inserted = useRef(false);
   // Ready before the first block is selected, or the Tab key would find nothing after its heading. A failure is told then.
-  useEffect(() => void loadPanel().catch(() => {}), []);
+  useEffect(() => void loadChartPanel().catch(() => {}), []);
   const [tries, setTries] = useState(0);
   // The next step after an insertion is the first field of the new block.
   useEffect(() => {
@@ -103,40 +107,51 @@ export function SidePanel({
 
   const { actions, announce: says } = texts.editor;
   const { change, select, edit: write } = store.getState();
-  const insert = (type: Insertion) => {
-    const id = crypto.randomUUID();
-    const [indicator] = indicators;
-    try {
-      change(actions.insert, (draft) => {
-        if (type !== 'kpi' && type !== 'chart') append(draft, emptyText(type, id));
-        else if (indicator) insertData(draft, dataBlock(type, id, indicator), crypto.randomUUID());
-      });
-    } catch {
-      // Over a limit of the definition.
-      announce(texts.blocks.notInserted);
-      return;
-    }
-    select([id]);
-    const block = blockOf(store.getState().history.definition, id);
-    if (!block) return;
-    // The next step after a text is to write it.
-    if (block.type === 'text') {
-      // Until the page is there to take it: on the button, a space would insert again.
-      side.current?.focus();
-      write(id);
-    } else inserted.current = true;
-    announce(says.inserted(nameOf(block)));
-  };
+  const insert = useCallback(
+    (type: Insertion) => {
+      const id = crypto.randomUUID();
+      const [indicator] = indicators;
+      try {
+        change(actions.insert, (draft) => {
+          if (type !== 'kpi' && type !== 'chart') append(draft, emptyText(type, id));
+          else if (indicator) insertData(draft, dataBlock(type, id, indicator), crypto.randomUUID());
+        });
+      } catch {
+        // Over a limit of the definition.
+        announce(texts.blocks.notInserted);
+        return;
+      }
+      select([id]);
+      const block = blockOf(store.getState().history.definition, id);
+      if (!block) return;
+      // The next step after a text is to write it.
+      if (block.type === 'text') {
+        // Until the page is there to take it: on the button, a space would insert again.
+        side.current?.focus();
+        write(id);
+      } else inserted.current = true;
+      announce(says.inserted(nameOf(block)));
+    },
+    [store, indicators, announce],
+  );
+  // Slow to render, and the same at each press of a key on the page.
+  const menu = useMemo(
+    () => <InsertMenu types={indicators.length > 0 ? [...DATA, ...WRITTEN] : WRITTEN} insert={insert} />,
+    [indicators, insert],
+  );
   const block = selected === undefined ? undefined : blockOf(definition, selected);
-  const edit: Edit = (recipe, field) =>
-    change(
-      actions.edit,
-      (draft) => {
-        const target = blockOf(draft, selected ?? '');
-        if (target?.type === 'kpi' || target?.type === 'chart') recipe(target);
-      },
-      field && `block-${selected}-${field}`,
-    );
+  const edit: Edit = useCallback(
+    (recipe, field) =>
+      change(
+        actions.edit,
+        (draft) => {
+          const target = blockOf(draft, selected ?? '');
+          if (target?.type === 'kpi' || target?.type === 'chart') recipe(target);
+        },
+        field && `block-${selected}-${field}`,
+      ),
+    [store, selected],
+  );
   // The button goes away once it has worked: the focus must not go with it.
   const solve = (action: () => void) => () => {
     side.current?.focus();
@@ -153,8 +168,10 @@ export function SidePanel({
           block={block}
           data={results.get(block.id) ?? null}
           indicators={indicators}
+          versions={versions}
           timeZone={timeZone}
           edit={edit}
+          forms={availableCharts().length}
           retry={() => {
             heading.current?.focus();
             setTries(tries + 1);
@@ -169,7 +186,7 @@ export function SidePanel({
         <p>{says.readOnly}.</p>
       ) : (
         <>
-          <InsertMenu types={indicators.length > 0 ? [...DATA, ...WRITTEN] : WRITTEN} insert={insert} />
+          {menu}
           {indicators.length === 0 && <p>{texts.blocks.noIndicator}</p>}
           {pageOf(definition).blocks.length === 0 && <p>{texts.blocks.empty}</p>}
           {block?.type === 'text' && editing !== block.id && (

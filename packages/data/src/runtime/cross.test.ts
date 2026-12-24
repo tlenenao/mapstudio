@@ -259,7 +259,7 @@ test('a sum of 2 rows is not known when there is no loop', () => {
   for (const { low, high } of intervalsOf({ ...shown, counts: amounts }))
     expect(high - low).toBeGreaterThan(0.999);
 });
-test('a row shown at 100 % gives its cells: hiding the other row would not help', () => {
+test('a row at 100 % may not be shown beside the table, which protects itself', () => {
   const [counts, of] = [
     [
       [0, 12, 0],
@@ -270,7 +270,24 @@ test('a row shown at 100 % gives its cells: hiding the other row would not help'
       [8, 2, 11],
     ],
   ];
-  expect(crossed(counts, 3, { of }).hidden).toEqual(new Set(['1:1']));
+  expect(shownOf(counts, crossed(counts, 3, { of }).hidden).flat()).toEqual(new Array(6).fill('#'));
+});
+// Found by the review: the second column is at 100 %, so 2 of 60 was the only hidden cell of its row.
+test('a line at 0 or 100 % never leaves a single hidden cell across it', () => {
+  const [counts, of] = [
+    [
+      [40, 2],
+      [30, 25],
+      [20, 18],
+    ],
+    [
+      [40, 60],
+      [30, 50],
+      [20, 40],
+    ],
+  ];
+  const { hidden } = crossed(counts, 5, { of });
+  expect([hidden.has('0:0'), hidden.has('0:1')]).toEqual([true, true]);
 });
 
 describe('1,000 drawn tables', () => {

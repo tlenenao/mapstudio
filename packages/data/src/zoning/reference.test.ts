@@ -355,6 +355,31 @@ describe('under a threshold', () => {
     serve(number([...inMonths('Z01', [4, 4]), ...inMonths('Z02', [30])]));
     expect((await refer(guarded(), { groupBy }, Z('Z01')))?.total).toBe(38);
   });
+  test('crossed, or with another indicator: the same total as the block, so the same reference', async () => {
+    const inMonths = (code: string, months: number[]) =>
+      months.flatMap((count, month) =>
+        repairsIn([[code, count]]).map((one, i) => ({
+          ...one,
+          outcome: i % 2 ? 'failed' : 'fixed',
+          repaired_on: Date.UTC(2024, month, 1),
+        })),
+      );
+    const groupBy = { kind: 'time', unit: 'month' } as const;
+    const splitBy = { kind: 'dimension', dimension: 'outcome', limit: 5 } as const;
+    // Alone in its sector: 4 and 4 are masked with their total, 5 and 6 are not, though the crossed cells are.
+    for (const [months, total] of [
+      [[4, 4], null],
+      [[5, 6], 11],
+    ] as const) {
+      serve(inMonths('Z01', [...months]).map((one, i) => ({ ...one, OBJECTID: i })));
+      for (const more of [{ splitBy }, { with: ['parts@1'] }]) {
+        const asked = { ...request, groupBy, ...more };
+        const block = await client().run(guarded(), asked, scope(Z('Z01')), never);
+        expect(block.total).toBe(total);
+        expect((await refer(guarded(), { groupBy, ...more }, Z('Z01')))?.total).toBe(total);
+      }
+    }
+  });
   test('few cases left: two groups of 1, a rate, a sum', async () => {
     const rowsOf = (code: string, failed: number, fixed: number, month = 0) =>
       repairsIn([[code, failed + fixed]]).map((one, i) => ({

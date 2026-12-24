@@ -11,7 +11,7 @@ const exportTimeout = (document: ComputedDocument): number =>
 export function exportFile(
   browsers: Browsers,
   document: ComputedDocument,
-  output: 'pdf' | 'png',
+  output: 'pdf' | 'pdf-accessible' | 'png',
   signal?: AbortSignal,
 ): Promise<Uint8Array> {
   const timeoutMs = exportTimeout(document);
@@ -28,6 +28,7 @@ export function exportFile(
       };
       try {
         if (output === 'pdf') return await exportPdf(making, document, 'standard');
+        if (output === 'pdf-accessible') return await exportPdf(making, document, 'accessible');
         const pdf = await exportPdf(making, document, 'standard', pngSheet(document));
         return await pdfToPng(pdf, document, signal);
       } catch (error) {

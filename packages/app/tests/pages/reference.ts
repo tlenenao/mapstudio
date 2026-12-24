@@ -5,6 +5,8 @@ import {
   computedDocumentSchema,
   type DataResult,
   DEFAULT_THEME,
+  describeChart,
+  describeKpi,
   FORMATS,
   inputOf,
   type PageTheme,
@@ -57,7 +59,14 @@ const TEXT = [
   par('body', 'right', 'Aligné à droite : 12 345,6 km²'),
   par('body', 'center', 'Centré, Ł ő ž … € − × ½'),
 ];
-const MONTHS = byMonth([3, 5, 4, 8, 9, 7, 11, 12, 10, 14, 13, 16]);
+const MONTHS = byMonth([3, 5, 4, 8, 9, 7, 11, 12, 10, 14, 13, 16], {
+  ...{ period: { from: '2020-01-01', to: '2020-12-31' }, total: 112 },
+});
+// One of the zones is protected.
+const MASKED = resultOf({
+  points: ZONES.map((point) => (point.key === 'Z03' ? { ...point, value: null, masked: true } : point)),
+});
+const REPAIRS = resultOf({ total: 1_234_567 });
 
 type Rect = ComputedBlock['rect'];
 const at = (x: number, y: number, width: number, height: number): Rect => ({ x, y, width, height });
@@ -69,8 +78,8 @@ const shape = (
   rotation = 0,
 ): ComputedBlock => ({ id, rect, rotation, alt: null, content: { kind: 'shape', shape, fill } });
 // The job gives a file to each map: scripts/pdf-checks/overlay.mjs.
-const map = (id: string, rect: Rect, rotation = 0): ComputedBlock => ({
-  ...{ id, rect, rotation, alt: 'Carte' },
+const map = (id: string, rect: Rect, alt: string, rotation = 0): ComputedBlock => ({
+  ...{ id, rect, rotation, alt },
   content: { kind: 'map', files: { pdf: null, svg: null }, background: '#dfe7ec' },
 });
 
@@ -103,13 +112,19 @@ function draughtsman(theme: PageTheme, body: number) {
         drawing,
         drawingRect: at(0, 7, width, height - 7),
       };
-      return { id, rect, rotation: 0, alt: title, content } satisfies ComputedBlock;
+      return {
+        id,
+        rect,
+        rotation: 0,
+        alt: describeChart(kind, inputOf(result)),
+        content,
+      } satisfies ComputedBlock;
     },
     kpi: (id: string, rect: Rect): ComputedBlock => ({
-      ...{ id, rect, rotation: 0, alt: 'Réparations : 1 234 567' },
+      ...{ id, rect, rotation: 0, alt: describeKpi('Réparations', REPAIRS) },
       content: {
         ...{ kind: 'drawing', caption: [], drawingRect: at(0, 0, rect.width, rect.height) },
-        drawing: renderKpi('Réparations', resultOf({ total: 1_234_567 }), context(rect.width, rect.height)),
+        drawing: renderKpi('Réparations', REPAIRS, context(rect.width, rect.height)),
       },
     }),
   };
@@ -143,7 +158,7 @@ async function portrait() {
       'Part de chaque zone',
       resultOf({ points: ZONES.slice(0, 4), total: 170 }),
     ),
-    map('map', at(111, 200, 87, 60)),
+    map('map', at(111, 200, 87, 60), 'Ateliers ouverts cette année'),
     shape('turned', at(188, 12, 8, 8), 'rectangle', '#7a4fa3', 30),
     // Thinner than the point of a line. The first one is where a line cut by its block was lost.
     shape('thin-1', at(12, 274.5069, 186, 0.1), 'line', '#000000'),
@@ -158,7 +173,7 @@ async function landscape() {
     await text('left', at(15, 40, 120, 240), 'body', TEXT),
     await text('right', at(285, 40, 120, 240), 'body', TEXT),
     kpi('kpi', at(145, 40, 130, 40)),
-    await chart('bars', at(145, 90, 130, 90), 'bar', 'Par zone, en 2024', resultOf()),
+    await chart('bars', at(145, 90, 130, 90), 'bar', 'Par zone, en 2024', MASKED),
     await chart('line', at(145, 190, 130, 90), 'line', 'Par mois', MONTHS),
   ]);
 }
@@ -186,16 +201,19 @@ async function maps() {
   return documentOf('a4-portrait', [
     await text('title', at(12, 10, 186, 16), 'title', [par('body', 'left', 'Deux cartes de l’atelier')]),
     shape('under', at(10, 85, 20, 15), 'rectangle', '#7a4fa3'),
-    map('plain', at(20, 30, 90, 60)),
+    map('plain', at(20, 30, 90, 60), 'Ateliers du centre'),
     shape('over', at(33, 43, 30, 10), 'rectangle', '#ffd966'),
     await text('note', at(35, 45, 27, 6), 'body', [par('body', 'left', 'L’été, ici')]),
-    map('turned', at(100, 150, 80, 110), 30),
+    map('turned', at(100, 150, 80, 110), 'Ateliers des quartiers', 30),
     await text('text', at(12, 110, 60, 80), 'body', TEXT.slice(1, 2)),
   ]);
 }
 // The heaviest page: what its maps weigh is up to the job.
 const heavy = () =>
-  documentOf('a3-landscape', [map('one', at(15, 15, 190, 267)), map('two', at(215, 15, 190, 267))]);
+  documentOf('a3-landscape', [
+    map('one', at(15, 15, 190, 267), 'Pièces livrées'),
+    map('two', at(215, 15, 190, 267), 'Pièces posées'),
+  ]);
 
 const references = {
   ...{ a4: await portrait(), a3: await landscape(), square: await square(), maps: await maps() },

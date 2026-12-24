@@ -17,6 +17,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -469,7 +470,7 @@ export function Canvas({
     },
     [onExportLost],
   );
-  const openExport = () => {
+  const openExport = useCallback(() => {
     exporting.current = true;
     onExportLost?.(false);
     // Its toolbar would cover the dialog.
@@ -486,7 +487,7 @@ export function Canvas({
         announce(texts.export.notLoaded);
       },
     );
-  };
+  }, [store, announce, onExportLost, ExportDialog]);
 
   const typed = TextEditor && editing;
   const frameOf = ({ id, rect, rotation }: ComputedBlock) => {
@@ -551,24 +552,28 @@ export function Canvas({
     );
   };
 
-  const { zoom: labels, tools } = texts.editor;
-  // Never disabled: a button that goes out under the focus loses it.
-  const historyButton = (kind: 'undo' | 'redo', shortcut: string) => (
-    <Tooltip text={texts.editor[kind]} shortcut={shortcut}>
-      <Button aria-label={`${texts.editor[kind]} (${shortcut})`} onPress={() => run({ kind }, false)}>
-        {texts.editor[kind]}
-      </Button>
-    </Tooltip>
-  );
-  const zoomButton = (to: ZoomTo, shortcut: string, face: string) => (
-    <Tooltip text={labels[to]} shortcut={shortcut}>
-      <Button aria-label={to === 'actual' ? `${labels[to]}, ${face}` : labels[to]} onPress={() => zoomBy(to)}>
-        {face}
-      </Button>
-    </Tooltip>
-  );
-  return (
-    <>
+  // Slow to render, and the same at each press of a key on the page.
+  const toolbar = useMemo(() => {
+    const { zoom: labels, tools } = texts.editor;
+    // Never disabled: a button that goes out under the focus loses it.
+    const historyButton = (kind: 'undo' | 'redo', shortcut: string) => (
+      <Tooltip text={texts.editor[kind]} shortcut={shortcut}>
+        <Button aria-label={`${texts.editor[kind]} (${shortcut})`} onPress={() => run({ kind }, false)}>
+          {texts.editor[kind]}
+        </Button>
+      </Tooltip>
+    );
+    const zoomButton = (to: ZoomTo, shortcut: string, face: string) => (
+      <Tooltip text={labels[to]} shortcut={shortcut}>
+        <Button
+          aria-label={to === 'actual' ? `${labels[to]}, ${face}` : labels[to]}
+          onPress={() => zoomBy(to)}
+        >
+          {face}
+        </Button>
+      </Tooltip>
+    );
+    return (
       <Toolbar label={tools}>
         {historyButton('undo', 'Ctrl+Z')}
         {historyButton('redo', 'Ctrl+Maj+Z')}
@@ -584,6 +589,11 @@ export function Canvas({
           </div>
         )}
       </Toolbar>
+    );
+  }, [run, zoomBy, zoom, saving, openExport]);
+  return (
+    <>
+      {toolbar}
       {ExportDialog && saving && (
         <ExportDialog
           composition={composition}
