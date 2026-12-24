@@ -9,6 +9,10 @@
 .fill {
   position: absolute;
 }
+/* A line may be wider than its column. */
+.block {
+  overflow: clip;
+}
 .drawing svg {
   display: block;
   width: 100%;

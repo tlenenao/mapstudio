@@ -39,6 +39,33 @@ const blocks: ComputedBlock[] = [
   { id: 'flat', rect: rect(60, 60, 40, 10), rotation: 0, alt: null, content: shape('line') },
   { id: 'upright', rect: rect(110, 60, 10, 40), rotation: 0, alt: null, content: shape('line') },
   {
+    id: 'wide',
+    rect: rect(120, 110, 20, 10),
+    rotation: 0,
+    alt: null,
+    content: {
+      kind: 'text',
+      paragraphs: [
+        {
+          tag: 'p',
+          style: { family: 'Source Sans 3', size: 12, lineHeight: 1.4, weight: 400, color: '#1b232b' },
+          y: 0,
+          height: 6,
+          lines: [
+            {
+              runs: [{ text: 'Mot-plus-large-que-sa-colonne' }],
+              x: 0,
+              width: 55,
+              baseline: 4,
+              wordSpacing: 0,
+            },
+          ],
+          key: 'wide',
+        },
+      ],
+    },
+  },
+  {
     id: 'map',
     rect: rect(10, 110, 60, 40),
     rotation: 0,

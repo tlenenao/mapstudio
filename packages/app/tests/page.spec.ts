@@ -55,6 +55,21 @@ test('a line runs along the longer side of its block', async ({ page }) => {
   await expect(flat).toHaveCSS('background-color', 'rgb(180, 71, 15)');
 });
 
+test('a line wider than its column is cut at the edge of its block', async ({ page }) => {
+  await open(page, 'trim');
+  const line = await boxOf(block(page, 'wide').locator('[data-line]'));
+  expect(line[2]).toBeGreaterThan(30);
+  // What the author can see and touch, 5 mm inside the edge of the block and 5 mm outside.
+  const y = ((line[1] ?? 0) + (line[3] ?? 0) / 2) * MM;
+  const seen = (x: number) =>
+    page.evaluate(
+      ([left, top]) => !!document.elementFromPoint(left ?? 0, top ?? 0)?.closest('[data-block="wide"]'),
+      [x * MM, y],
+    );
+  expect(await seen(135)).toBe(true);
+  expect(await seen(145)).toBe(false);
+});
+
 test('a map is a named frame painted with its background', async ({ page }) => {
   await open(page, 'trim');
   const map = block(page, 'map').getByRole('img', { name: 'Carte des zones', exact: true });
