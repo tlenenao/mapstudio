@@ -49,7 +49,7 @@ test.each([
   expect(r.headers['content-encoding']).toBe(encoding);
   expect(r.headers).toMatchObject({
     'content-type': expect.stringMatching(/^(text|application)\/javascript; charset=utf-8$/),
-    'content-length': files[file].length,
+    'content-length': String(files[file].length),
     'cache-control': 'public, max-age=0',
     vary: 'accept-encoding',
   });
