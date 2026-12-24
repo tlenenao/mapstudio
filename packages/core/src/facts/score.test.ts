@@ -43,11 +43,13 @@ test.each<[Angle, string]>([
   ['ranking', 'rank'],
   ['comparison', 'gap'],
 ])('%s puts %s first', (angle, kind) => {
+  // With an entity, the total is that of its peers: neither change nor gap.
+  const self = kind === 'rank' ? 'G0' : null;
   const input = inputOf({
     additivity: 'ratio',
     unit: 'j',
     points: groups(90, 60, 50, 40, 30),
-    self: 'G0',
+    self,
     total: 60,
     previousTotal: 40,
     reference: { label: 'Ensemble', result: inputOf({ additivity: 'ratio', unit: 'j', total: 40 }).result },
@@ -61,13 +63,12 @@ test('a fact with a note under 0.25 is not given', () => {
   expect(still(true)).toEqual([]);
 });
 
-// Six kinds for one indicator, all of them strong.
+// Five kinds for one indicator, all of them strong.
 const strong = (indicator: string) =>
   inputOf({
     indicator,
     points: groups(900, 100, 90, 80, 70, 60),
     total: 1300,
-    previousTotal: 800,
     self: 'G0',
     trend: months([100, 200, 300, 400, 500], { indicator }),
   });
@@ -78,7 +79,7 @@ test('at most two facts of an indicator among the first five', () => {
   for (const indicator of ['repairs@1', 'delays@1', 'visits@1'])
     expect(three.slice(0, 5).filter((fact) => fact.indicator === indicator).length).toBeLessThanOrEqual(2);
   // The others come after, the best first.
-  expect(three).toHaveLength(18);
+  expect(three).toHaveLength(15);
   const rest = three.slice(5).map(({ score }) => score);
   expect(rest).toEqual(rest.toSorted((a, b) => b - a));
 });
@@ -108,25 +109,30 @@ test('two blocks with the same trend say it once, whatever their own periods', (
 });
 test('two blocks with the same data say it once, and identifiers are unique', () => {
   expect(factsOf([change(125), change(125)], 'change')).toHaveLength(1);
-  // Two entities: nothing in a fact tells them apart, so only one is said.
-  expect(factsOf([change(125), change(60)], 'change')).toHaveLength(1);
+  const entities = [change(125, { entity: 'A' }), change(125, { entity: 'B' })];
+  expect(factsOf(entities, 'change')).toHaveLength(2);
   // The best of the two, at its place.
   const between = change(110, { indicator: 'delays@1' });
   const facts = factsOf([change(101), between, change(125)], 'change');
   expect(facts.map(({ indicator }) => indicator)).toEqual(['repairs@1', 'delays@1']);
   const periods = [change(125), change(125, { compare: 'previous-period' })];
   expect(factsOf(periods, 'change')).toHaveLength(2);
+  const before = { from: '2023-01-01', to: '2023-12-31' };
+  expect(factsOf([change(125), change(125, { period: before })], 'change')).toHaveLength(2);
+  const by = (dimension: string) =>
+    inputOf({ points: groups(200, 40), grouping: { kind: 'dimension', dimension, name: '' } });
+  expect(factsOf([by('zone'), by('outcome')], 'ranking')).toHaveLength(2);
 });
 
 test('the order of the inputs does not count', () => {
-  // The last two have the same identifiers and notes, but not the same values.
+  // The last two have the same notes, but not the same values.
   const inputs = [
     ...Array.from({ length: 12 }, (_, i) => {
       const input = randomInput(i + 1);
       return { ...input, result: { ...input.result, indicator: `repairs-${i % 4}@1` } };
     }),
-    change(200),
-    change(300),
+    change(200, { entity: 'A' }),
+    change(300, { entity: 'B' }),
   ];
   const expected = factsOf(inputs, 'overview');
   expect(expected.length).toBeGreaterThan(5);

@@ -7,6 +7,7 @@ export const inputOf = ({
   sentence = null,
   trend = null,
   self = null,
+  entity = null,
   reference = null,
   provisional = false,
   ...changes
@@ -15,6 +16,7 @@ export const inputOf = ({
   sentence,
   trend,
   self,
+  entity,
   reference,
   provisional,
 });
@@ -38,10 +40,10 @@ export function random(seed: number) {
 
 export function randomInput(seed: number): FactInput {
   const { next, pick } = random(seed);
-  const additivity = pick(['sum', 'sum', 'ratio'] as const);
+  const additivity = pick(['sum', 'sum', 'ratio', 'ratio', 'none'] as const);
   const unit = additivity === 'sum' ? '' : pick(['%', 'j']);
   const direction = pick(['up-is-good', 'down-is-good', 'neutral'] as const);
-  const common = { additivity, unit, direction, decimals: 1 };
+  const common = { additivity, unit, direction, decimals: pick([0, 1]) };
   const scale = pick([10, 60, 3000]);
   const hole = (point: DataPoint, odds: number): DataPoint => {
     const drawn = next(odds);
@@ -50,7 +52,7 @@ export function randomInput(seed: number): FactInput {
 
   const heavy = next(3);
   const drawn = Array.from({ length: pick([3, 5, 6, 8, 12]) }, (_, i): DataPoint => {
-    return { key: `G${i}`, label: `Zone ${i}`, value: next(scale) * (i < heavy ? 8 : 1) };
+    return { key: `G${i}`, label: `Zone ${i}`, value: next(scale) * (i < heavy ? 8 : 1) + next(4) / 10 };
   });
   if (next(3) === 0) drawn.push({ key: '__none__', label: 'Non renseigné', value: next(scale) });
   if (next(3) === 0) drawn.push({ key: '__others__', label: 'Autres', value: next(scale * 3) });
@@ -61,7 +63,7 @@ export function randomInput(seed: number): FactInput {
 
   const [start, drift, noise] = [next(scale), next(9) - 3, pick([1, 4, 30])];
   const walk = Array.from({ length: pick([2, 4, 6, 10, 14]) }, (_, i) =>
-    Math.max(0, start + drift * i + next(noise)),
+    Math.max(0, start + drift * i + next(noise) + next(4) / 10),
   );
   const whole = months(walk, common);
   const last = Temporal.PlainDate.from(`2020-01-15`).add({ months: walk.length - 1 });
@@ -80,13 +82,18 @@ export function randomInput(seed: number): FactInput {
     compare: 'previous-year',
     previousTotal: pick([null, 0, total, next(scale) + 1, total * 1.1]),
     trend: next(5) === 0 ? null : trend,
-    self: pick([null, 'G0', 'G1', 'G2', '__others__']),
+    self: pick([null, null, null, 'G0', 'G1', 'G2', '__others__']),
     reference:
       next(4) === 0
         ? null
         : {
             label: 'Ensemble',
-            result: resultOf({ ...common, total: next(scale), unit: pick([unit, unit, 'h']) }),
+            result: resultOf({
+              ...common,
+              total: next(scale),
+              unit: pick([unit, unit, unit, 'h']),
+              ...pick([{}, {}, {}, { indicator: 'delays@1' }, { period: null }]),
+            }),
           },
     provisional: next(4) === 0,
   });
@@ -109,6 +116,7 @@ export const plainOf = ({ word, values }: Pick<Fact, 'word' | 'values'>): Plain 
 });
 
 type Expected = Partial<Record<FactKind, Plain>>;
+const written = (value: number, { decimals }: DataResult) => Number(value.toFixed(decimals));
 export function expectedOf({ result, trend, self, reference }: FactInput): Expected {
   const found: Expected = {};
   const add = (kind: FactKind, word: Fact['word'], values: Plain['values']) => {
@@ -123,13 +131,14 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
     };
   };
   const hidden = result.points.filter((point) => point.masked).length;
-  const total = hidden === 1 ? null : result.total;
+  const covered = trend?.totalMasked || trend?.points.some((point) => point.masked);
+  const total = hidden === 1 || covered ? null : result.total;
   const inPoints = result.unit === '%' && result.additivity !== 'sum';
   const between = (value: number, base: number) => (inPoints ? value - base : (100 * value) / base - 100);
   const worded = <T>(amount: number, more: T, less: T) =>
     Math.abs(amount) < 0.05 ? 'stable' : amount > 0 ? more : less;
 
-  if (total !== null && result.previousTotal) {
+  if (total !== null && result.previousTotal && self === null) {
     const amount = between(total, result.previousTotal);
     add('change', worded(amount, 'up' as const, 'down' as const), {
       change: amount,
@@ -137,8 +146,11 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
     });
   }
   const base = reference?.result.total ?? null;
-  if (reference && total !== null && base !== null && result.additivity !== 'sum') {
-    if (reference.result.unit === result.unit && (inPoints || base > 0)) {
+  if (reference && total !== null && base !== null && result.additivity === 'ratio' && self === null) {
+    const same = (['unit', 'indicator', 'period'] as const).every(
+      (field) => JSON.stringify(reference.result[field]) === JSON.stringify(result[field]),
+    );
+    if (same && (inPoints || base > 0)) {
       const amount = between(total, base);
       add('gap', worded(amount, 'above' as const, 'below' as const), {
         gap: amount,
@@ -152,7 +164,9 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
   const sizes = named.map(({ value }) => value ?? 0).sort((a, b) => b - a);
   const own = named.find(({ key }) => key === self);
   if (own && known && named.length >= 5 && !result.points.some(({ key }) => key === '__others__')) {
-    const [first, last] = [sizes.indexOf(own.value ?? 0), sizes.lastIndexOf(own.value ?? 0)];
+    const texts = sizes.map((value) => written(value, result));
+    const text = written(own.value ?? 0, result);
+    const [first, last] = [texts.indexOf(text), texts.lastIndexOf(text)];
     if (last - first < 2)
       add('rank', first === 0 ? 'highest' : last === sizes.length - 1 ? 'lowest' : null, {
         rank: first + 1,
@@ -161,13 +175,18 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
         entity: own.label,
       });
   }
-  if (known && result.additivity === 'sum' && result.total) {
-    const whole = result.total;
-    const [largest = 0, second] = sizes;
-    if (largest > 0 && largest !== second)
+  if (known && result.additivity === 'sum' && total) {
+    const whole = total;
+    const [largest = 0, second = 0] = sizes;
+    const others = result.points.find(({ key }) => key === '__others__')?.value ?? null;
+    const filled = result.points.filter(({ value }) => written(value ?? 0, result) > 0);
+    if (written(largest, result) > written(second, result) && filled.length >= 2)
       add('share', null, {
         category: named.find(({ value }) => value === largest)?.label ?? '',
         share: (100 * largest) / whole,
+        ...(others !== null && written(others, result) >= written(largest, result)
+          ? { shown: sizes.length }
+          : {}),
       });
     // Every group of one, two or three categories.
     const best = [1, 2, 3].map((size) => {
@@ -182,7 +201,8 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
       add('concentration', null, { categories: count, share: (100 * (best[count - 1] ?? 0)) / whole });
   }
 
-  if (trend?.period) {
+  const secret = result.totalMasked || hidden === 1 || result.previousTotal === null;
+  if (trend?.period && !secret) {
     const { to } = trend.period;
     const past = trend.points.filter(({ key }) => {
       const end = Temporal.PlainDate.from(`${key}-01`).add({ months: 1 }).subtract({ days: 1 }).toString();
@@ -199,7 +219,7 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
       const slope = (n * sumXY - sumX * all) / (n * sumXX - sumX * sumX);
       const pace = (100 * slope * n) / all;
       const steps = y.slice(1).map((value, i) => value - (y[i] ?? 0));
-      const against = steps.filter((step) => (slope === 0 ? step !== 0 : step * slope <= 0));
+      const against = steps.filter((step) => step !== 0 && step * slope <= 0);
       const largest = Math.max(...steps.map(Math.abs));
       if (against.length === 0 || (against.length === 1 && 2 * Math.abs(against[0] ?? 0) < largest))
         add('trend', Math.abs(pace) < 2 ? 'stable' : pace > 0 ? 'up' : 'down', {
@@ -212,7 +232,11 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
     const top = past.at(-1);
     if (top && top.value !== null) {
       const { value } = top;
-      const stop = past.findLastIndex((point, i) => i < past.length - 1 && !((point.value ?? value) < value));
+      const stop = past.findLastIndex(
+        (point, i) =>
+          i < past.length - 1 &&
+          (point.value === null || written(point.value, trend) >= written(value, trend)),
+      );
       const count = past.length - 2 - stop;
       if (count >= 3 && past[stop]?.value !== null)
         add('record', 'highest', { value, period: top.key, periods: count });

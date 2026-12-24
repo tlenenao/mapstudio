@@ -43,6 +43,20 @@ test.each<[string, Partial<DataResult>]>([
 ])('no change when %s', (_, changes) => {
   expect(found('change', inputOf(changes))).toBeUndefined();
 });
+test('no change and no gap when the result is about all the peers of an entity', () => {
+  // The total is that of all of them, not that of the entity.
+  const average = {
+    ...rate,
+    points: groups(50, 40, 30),
+    previousTotal: 20,
+    total: 24,
+    reference: against(20),
+  };
+  const kinds = (self: string | null) =>
+    kindsOf(candidatesOf(inputOf({ ...average, self })).map(({ fact }) => fact));
+  expect(kinds(null)).toEqual(['change', 'gap']);
+  expect(kinds('G1')).toEqual([]);
+});
 test('the word is "stable" when the change is written 0', () => {
   const rate = { unit: '%', additivity: 'ratio', decimals: 1 } as const;
   const still = found('change', inputOf({ ...rate, total: 12.01, previousTotal: 12.04 }));
@@ -90,6 +104,8 @@ test('no trend when a period or the total is masked', () => {
 test('below 2 % for each period, the trend is stable', () => {
   expect(trendOf([100, 101, 102, 103])).toMatchObject({ word: 'stable', sense: 'neutral' });
   expect(trendOf([100, 103, 106, 109])?.word).toBe('up');
+  // A step of 0 is not a step back.
+  expect(trendOf([100, 100, 100, 100, 101])?.word).toBe('stable');
   // A sum of these would not be exactly 0.
   expect(trendOf([0.1, 0.1, 0.1, 0.1, 0.1])?.word).toBe('stable');
 });
@@ -110,6 +126,7 @@ test('the highest value for some periods', () => {
 test.each<[string, (number | null)[]]>([
   ['only two periods are lower', [50, 10, 30, 40]],
   ['an equal value is near', [10, 10, 40, 20, 40]],
+  ['the values are written the same', [39.9, 39.8, 40.01, 40.04, 40.1]],
   ['three periods are known', [10, 20, 30]],
   ['the last one is missing', [10, 20, 30, 40, null]],
   // "For at least three periods" would be a careful fact.
@@ -123,6 +140,71 @@ test('no record when a masked period ends the run, or when the total is masked',
   expect(found('record', inputOf({ trend: series }))).toBeDefined();
   expect(found('record', inputOf({ trend: { ...series, points } }))).toBeUndefined();
   expect(recordOf([10, 20, 30, 40], { total: null, totalMasked: true })).toBeUndefined();
+});
+
+// What the queries of `packages/data` give for repairs of invented zones, with a threshold of 5.
+const years = (values: (number | null)[], total: number | null, changes: Partial<DataResult> = {}) =>
+  resultOf({
+    grouping: { kind: 'time', unit: 'year' },
+    period: { from: '2021-01-01', to: '2024-12-31' },
+    points: values.map((value, i) => {
+      const key = `${2021 + i}`;
+      return value === null ? { ...masked(key), label: key } : { key, label: key, value };
+    }),
+    total,
+    ...changes,
+  });
+const kindsIn = (input: FactInput) => kindsOf(candidatesOf(input).map(({ fact }) => fact));
+test('the periods do not give a masked total', () => {
+  // Two zones of 4 repairs in 2024: "the highest, 8" would give both.
+  const trend = years([5, 6, 7, 8], 26);
+  const points = [masked('A'), masked('B')];
+  expect(kindsIn(inputOf({ points, total: null, totalMasked: true, trend }))).toEqual([]);
+  expect(kindsIn(inputOf({ points: [...groups(9, 9), masked('A')], total: 22, trend }))).toEqual([]);
+  expect(kindsIn(inputOf({ points: [], total: 8, trend }))).toEqual(['trend', 'record']);
+});
+test('the periods do not give a masked comparison', () => {
+  // Two zones of 4 repairs in 2023: the pace over three years, whose other two are known, would give 8.
+  const points = groups(60, 60).map((point) => ({ ...point, previous: null }));
+  const changes = {
+    points,
+    total: 120,
+    compare: 'previous-year',
+    trend: years([4, 6, 8, 120], 138),
+  } as const;
+  expect(kindsIn(inputOf({ ...changes, previousTotal: null }))).toEqual([]);
+  expect(kindsIn(inputOf({ ...changes, previousTotal: 8 }))).toEqual(['change', 'trend', 'record']);
+});
+test('a total does not give a masked period', () => {
+  const period = { from: '2023-01-01', to: '2023-12-31' };
+  const compared = { points: [], period, total: 50, previousTotal: 40, compare: 'previous-year' } as const;
+  // 3 repairs in 2021, 40 in 2022: 153 - 60 - 50, and "+25 %", would give the 3.
+  expect(kindsIn(inputOf({ ...compared, trend: years([null, null, 50, 60], 153) }))).toEqual([]);
+  const hidden = years([9, 40, 50, 60], null, { totalMasked: true });
+  expect(kindsIn(inputOf({ ...compared, trend: hidden }))).toEqual([]);
+  expect(kindsIn(inputOf({ ...compared, trend: years([9, 40, 50, 60], 159) }))).toContain('change');
+});
+test('neither a gap nor a share gives the total of a masked period', () => {
+  const period = { from: '2022-01-01', to: '2022-12-31' };
+  const wait = { additivity: 'ratio', unit: 'min', decimals: 1, period } as const;
+  const reference = { label: 'Ensemble', result: resultOf({ ...wait, points: [], total: 4 }) };
+  const waits = (first: number | null) =>
+    years([first, first, 5, 5], 5, { additivity: 'ratio', unit: 'min' });
+  const gap = (first: number | null) =>
+    kindsIn(inputOf({ ...wait, points: [], total: 5, reference, trend: waits(first) }));
+  expect(gap(null)).toEqual([]);
+  expect(gap(5)).toContain('gap');
+  const parts = (first: number | null) =>
+    kindsIn(
+      inputOf({
+        period,
+        points: groups(20, 9, 5, 2, 2, 2),
+        total: 40,
+        trend: years([first, first, 50, 60], 153),
+      }),
+    );
+  expect(parts(null)).toEqual([]);
+  expect(parts(40)).toEqual(expect.arrayContaining(['share', 'concentration']));
 });
 
 test.each<[string, Partial<DataResult>]>([
@@ -176,6 +258,17 @@ test('the rank of an entity among its peers', () => {
   expect(rank('G0')).toMatchObject({ word: 'highest', sense: 'good' });
   expect(rank('G4')).toMatchObject({ word: 'lowest', sense: 'bad' });
 });
+test('peers are equal when their values are written the same', () => {
+  const rank = (points: DataResult['points'], decimals: number) =>
+    found('rank', inputOf({ points, self: 'G1', decimals }))?.values;
+  const close = groups(84.4, 84.1, 20, 10, 5);
+  expect(rank(close, 0)).toMatchObject({ rank: { value: 1 }, tied: { value: 2 } });
+  expect(rank(close, 1)).toMatchObject({ rank: { value: 2 }, tied: { value: 1 } });
+  expect(rank(groups(0.1 + 0.2, 0.3, 0.2, 0.1, 0), 1)).toMatchObject({
+    rank: { value: 1 },
+    tied: { value: 2 },
+  });
+});
 test('a masked peer gives no rank', () => {
   const points = [...groups(50, 40, 30, 20, 10), masked('9')];
   expect(kindsOf(factsOf([inputOf({ points, self: 'G1' })], 'ranking'))).not.toContain('rank');
@@ -224,6 +317,7 @@ test.each<[string, Partial<DataResult>]>([
   ['the values are more than the total', { points: groups(90, 80, 5, 5, 5, 5), total: 100 }],
   ['the points are periods', months([90, 80, 5, 5, 5, 5], { total: 190 })],
   ['no category is named', { points: [other('__none__', 240)] }],
+  ['one category holds everything', { points: groups(240, 0, 0, 0, 0, 0) }],
 ])('neither share nor concentration when %s', (_, changes) => {
   const kinds = kindsOf(candidatesOf(inputOf(changes)).map(({ fact }) => fact));
   expect(kinds).not.toContain('share');
@@ -234,7 +328,20 @@ test('a sum of decimal numbers may be above the total by a hair', () => {
   expect(share).toMatchObject({ value: expect.closeTo(50, 9) });
 });
 test('two equal categories: none is the largest', () => {
-  expect(found('share', inputOf({ points: groups(60, 60, 20), total: 140 }))).toBeUndefined();
+  const share = (points: DataResult['points'], decimals: number, total = 240) =>
+    found('share', inputOf({ points, decimals, total }));
+  expect(share(groups(60, 60, 20), 0)).toBeUndefined();
+  expect(share(groups(84.4, 84.1, 20), 0)).toBeUndefined();
+  expect(share(groups(84.4, 84.1, 20), 1)?.values.category).toEqual({ kind: 'name', text: 'Zone 0' });
+  expect(share(groups(0.1 + 0.2, 0.3), 1, 0.6)).toBeUndefined();
+});
+test('when the others may hold a larger category, the share says how many are shown', () => {
+  const shown = (value: number) =>
+    found('share', inputOf({ points: [...groups(30, 60), other('__others__', value)] }))?.values.shown;
+  expect(shown(90)).toEqual({ kind: 'count', value: 2 });
+  expect(shown(60)).toEqual({ kind: 'count', value: 2 });
+  expect(shown(59)).toBeUndefined();
+  expect(found('share', inputOf({ points: groups(30, 60) }))?.values.shown).toBeUndefined();
 });
 
 test('a few categories hold half of the total', () => {
@@ -283,6 +390,15 @@ test.each<[string, Partial<DataResult>, ReturnType<typeof against> | null]>([
   ['the values add up', { ...rate, additivity: 'sum' }, against(20)],
   ['the values of the reference add up', rate, against(20, { additivity: 'sum' })],
   ['the total is null', { ...rate, total: null }, against(20)],
+  ['the reference is another indicator', rate, against(20, { indicator: 'delays@1' })],
+  [
+    'the reference is about another period',
+    rate,
+    against(20, { period: { from: '2023-01-01', to: '2023-12-31' } }),
+  ],
+  ['the reference has no period', rate, against(20, { period: null })],
+  // The distinct values of one entity are fewer than those of all.
+  ['the values are distinct counts', { ...rate, additivity: 'none' }, against(20, { additivity: 'none' })],
   ['the reference is 0', { ...rate, unit: 'j' }, against(0, { unit: 'j' })],
 ])('no gap when %s', (_, changes, reference) => {
   expect(found('gap', inputOf({ total: 24, ...changes, reference }))).toBeUndefined();
