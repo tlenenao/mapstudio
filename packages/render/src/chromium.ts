@@ -17,6 +17,8 @@ export async function launch(onDisconnected: () => void): Promise<Chromium> {
     const browser = await chromium.connect(server.wsEndpoint(), { timeout: LAUNCH_TIMEOUT_MS });
     browser.on('disconnected', () => {
       onDisconnected();
+      // Only the connection may be lost. Without effect on a Chromium that already exited.
+      void server.kill();
     });
     return { server, browser };
   } catch (error) {
