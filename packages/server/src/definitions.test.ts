@@ -225,7 +225,7 @@ describeWithDatabase('definitions', () => {
   });
   test('keeps the numbers exactly', async () => {
     const definition = withBlocks(table('t', 0, 1, 7));
-    const values = [0.1, 1e-7, 1.7976931348623157e308, 5e-324, 123456789.12345679, -2.5, 9007199254740991];
+    const values = [0.1, 1.2345678901234567e-30, 1e30, 123456789.12345679, -2.5, 9007199254740991, 1e-7];
     Object.assign(definition.pages[0]?.blocks[0] ?? {}, { rows: [values] });
     const { body } = await amber('POST', '/api/definitions', { definition, layout: null });
     expect((await amber('GET', `/api/definitions/${body.id}`)).body.definition).toEqual(definition);

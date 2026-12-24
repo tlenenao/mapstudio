@@ -129,7 +129,7 @@ test('an unknown address of the API is not the application', async () => {
   expect([method.statusCode, method.json()]).toEqual([404, { error: 'not-found' }]);
 });
 test('serves the application on its own routes, but not the page to print', async () => {
-  for (const url of ['/', '/e/some-id', '/unknown?x=1']) {
+  for (const url of ['/', '/e/some-id', '/unknown?x=1', '/renderer', '/x?y=%zz&z=/render']) {
     const r = await app.inject(url);
     expect([r.headers['content-type'], r.body]).toEqual([
       'text/html; charset=utf-8',
@@ -137,7 +137,15 @@ test('serves the application on its own routes, but not the page to print', asyn
     ]);
   }
   expect((await app.inject('/assets/main.js')).headers['content-type']).toContain('javascript');
-  for (const url of ['/render', '/render/', '/render?x=1', '/%72ender'])
+  for (const url of [
+    '/render',
+    '/render/',
+    '/render/x',
+    '/render?x=1',
+    '/%72ender',
+    '/Render',
+    '/%52ENDER/x',
+  ])
     expect([url, (await app.inject(url)).statusCode]).toEqual([url, 404]);
   for (const url of ['/../package.json', '/..%2f..%2fapp.ts', '/assets/..%2f..%2f..%2fapp.ts'])
     expect((await app.inject(url)).body).not.toContain('import ');
@@ -163,9 +171,10 @@ test('10 writes at once for each person: their bodies share the memory of the se
   const own = startService(database);
   await own.app.listen({ host: '127.0.0.1', port: 0 });
   const { port } = own.app.server.address() as AddressInfo;
-  const start = (name: string) => {
-    const sent = request(`http://127.0.0.1:${port}/api/definitions`, {
-      method: 'POST',
+  const start = (name: string, method = 'POST') => {
+    const path = method === 'POST' ? '' : `/${randomUUID()}`;
+    const sent = request(`http://127.0.0.1:${port}/api/definitions${path}`, {
+      method,
       headers: {
         'x-esri-authorization': `Bearer token-${name}`,
         'content-type': 'application/json',
@@ -180,6 +189,11 @@ test('10 writes at once for each person: their bodies share the memory of the se
   await vi.waitFor(() => expect(own.log().match(/incoming request/g)).toHaveLength(10));
   const refused = start('amber');
   expect(await refused.status).toBe(429);
+  for (const method of ['PATCH', 'PUT', 'DELETE']) {
+    const { sent, status } = start('amber', method);
+    expect([method, await status]).toEqual([method, 429]);
+    sent.destroy();
+  }
   const read = await own.app.inject({ url: '/api/settings', headers: token });
   expect(read.statusCode).toBe(200);
   // Another person is not held back: refused for its content only.
@@ -208,6 +222,84 @@ test('10 writes at once for each person: their bodies share the memory of the se
   );
   answer(json({ username: 'amber' }));
   expect(await status()).toBe(400);
+  await own.app.close();
+});
+
+test('30 MB of bodies at once for everyone, and no more', async () => {
+  const own = startService(database);
+  await own.app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = own.app.server.address() as AddressInfo;
+  let person = 0;
+  const MB = 1024 * 1024;
+  // Another person each time. Without a length, the body counts for 2 MB.
+  const start = (length: number | null) => {
+    const headers = {
+      'x-esri-authorization': `Bearer token-p${person++}`,
+      'content-type': 'application/json',
+      ...(length === null ? {} : { 'content-length': length }),
+    };
+    const sent = request(`http://127.0.0.1:${port}/api/definitions`, { method: 'POST', headers });
+    sent.on('error', () => {}).write('{');
+    const status = new Promise((done) => sent.on('response', (r) => done(r.resume().statusCode)));
+    return { sent, status };
+  };
+  const reading = (count: number) =>
+    vi.waitFor(() => expect(own.portal.calls.length).toBeGreaterThanOrEqual(count));
+  const connections = () => new Promise((done) => own.app.server.getConnections((_, count) => done(count)));
+  for (const length of [2 * MB, null]) {
+    const before = own.portal.calls.length;
+    const pending = Array.from({ length: 15 }, () => start(length));
+    await reading(before + 15);
+    const refused = start(100);
+    expect(await refused.status).toBe(503);
+    // Refused for good, not for now: never to be sent again.
+    for (const { sent } of [...pending.slice(1), refused]) sent.destroy();
+    await vi.waitFor(async () => expect(await connections()).toBeLessThanOrEqual(1));
+    const huge = start(40 * MB);
+    expect(await huge.status).toBe(413);
+    huge.sent.destroy();
+    pending[0]?.sent.destroy();
+    await vi.waitFor(async () => expect(await connections()).toBe(0));
+  }
+  // Whatever way they ended, all of them gave their place back: 15 fit again.
+  const before = own.portal.calls.length;
+  const again = Array.from({ length: 14 }, () => start(2 * MB));
+  await reading(before + 14);
+  const last = start(10);
+  last.sent.end('123456789');
+  expect(await last.status).toBe(400);
+  for (const { sent } of again) sent.destroy();
+  await own.app.close();
+});
+test('a request too slow or malformed gets the same answer as the others', async () => {
+  const own = startService(database);
+  // Checked by Node every 30 seconds, so it can last 90.
+  expect(own.app.server.requestTimeout).toBe(60_000);
+  await own.app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = own.app.server.address() as AddressInfo;
+  const answerTo = (text: string, act: () => void = () => {}) =>
+    new Promise<string>((done) => {
+      let got = '';
+      const socket = connect(port, '127.0.0.1', () => socket.write(text, act));
+      socket.on('data', (data) => (got += data)).on('close', () => done(got));
+    });
+  const malformed = await answerTo('secret-token\r\n\r\n');
+  const slow = answerTo('POST /api/definitions HTTP/1.1\r\nhost: x\r\ncontent-length: 9\r\n\r\n{');
+  own.app.server.once('connection', (socket) => {
+    const late = Object.assign(new Error('secret-token'), { code: 'ERR_HTTP_REQUEST_TIMEOUT' });
+    own.app.server.emit('clientError', late, socket);
+  });
+  for (const [answer, status, error] of [
+    [malformed, '400 Bad Request', 'invalid'],
+    [await slow, '408 Request Timeout', 'unavailable'],
+  ] as const) {
+    const [head = '', body = ''] = answer.split('\r\n\r\n');
+    expect(head).toContain(`HTTP/1.1 ${status}`);
+    expect(JSON.parse(body)).toEqual({ error });
+    expect(head.toLowerCase()).toContain('content-security-policy: ');
+    expect(head.toLowerCase()).toContain('cache-control: no-store');
+  }
+  expect(own.log()).not.toContain('secret-token');
   await own.app.close();
 });
 

@@ -67,6 +67,8 @@ describeWithDatabase('the edit lock', () => {
     const { body: version } = await tab('POST', `${url}/versions`, { name: 'V' });
     const restore = `${url}/versions/${version.id}/restore`;
     expect(await tab('PATCH', url, retitle('Deux', 1))).toMatchObject(locked);
+    // The tab has to take the lock before it hears of a conflict.
+    expect(await tab('PATCH', url, retitle('Deux', 7))).toMatchObject(locked);
     expect(await tab('POST', restore)).toMatchObject(locked);
     await tab('PUT', `${url}/lock`, {});
     expect(await tab('POST', restore)).toMatchObject({ status: 200, body: { revision: 2 } });

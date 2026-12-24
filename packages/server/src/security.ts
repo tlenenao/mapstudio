@@ -1,3 +1,5 @@
+import { STATUS_CODES } from 'node:http';
+import type { Socket } from 'node:net';
 import { securityHeaders } from '@mapstudio/core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Config } from './config.ts';
@@ -17,6 +19,7 @@ declare module 'fastify' {
 const TOKEN_HEADER = 'x-esri-authorization';
 const REQUESTS_PER_MINUTE = 300;
 const WRITES_AT_ONCE = 10;
+const BYTES_AT_ONCE = 30 * 1024 * 1024;
 
 // In place of those of Fastify, which log the query, and the message and the bytes of an error.
 export const serializers = {
@@ -52,17 +55,24 @@ function createLimit(now: () => Date) {
   };
 }
 
-/** 100 bodies of 2 MB at once stop a service of 300 MB, for everyone. */
+/** 100 bodies of 2 MB of one person, or 30 of several, stop a service of 300 MB, for everyone. */
 function createWriteLimit() {
   const writes = new Map<string, number>();
-  return ({ username }: User, { raw }: FastifyReply) => {
+  let bytes = 0;
+  return ({ username }: User, request: FastifyRequest, { raw }: FastifyReply) => {
     // The client left while the Portal answered: no event will give the place back.
     if (raw.closed) return;
     const count = writes.get(username) ?? 0;
     if (count >= WRITES_AT_ONCE) throw new ApiFailure('quota');
+    // No more than what is read: a body too large is refused for good, with 413, not for now.
+    const limit = request.routeOptions.bodyLimit ?? BYTES_AT_ONCE;
+    const size = Math.min(Number(request.headers['content-length'] ?? limit), limit);
+    if (bytes + size > BYTES_AT_ONCE) throw new ApiFailure('unavailable', { reason: 'BUSY' });
+    bytes += size;
     writes.set(username, count + 1);
     // Also when the client leaves.
     raw.once('close', () => {
+      bytes -= size;
       const left = (writes.get(username) ?? 1) - 1;
       if (left > 0) writes.set(username, left);
       else writes.delete(username);
@@ -87,9 +97,27 @@ export function createSecurity(config: Config) {
     // The headers also here: an address that cannot be decoded reaches no hook.
     return reply.headers(headers).header('Cache-Control', 'no-store').code(failure.status).send(failure.body);
   }
+  /** For what Node refuses before any route: a request too slow, or that it cannot read. */
+  function answerClientError(error: NodeJS.ErrnoException, socket: Socket): void {
+    if (error.code !== 'ECONNRESET' && socket.writable) {
+      const [status, code] =
+        error.code === 'ERR_HTTP_REQUEST_TIMEOUT' ? [408, 'unavailable'] : [400, 'invalid'];
+      const body = JSON.stringify({ error: code });
+      const lines = Object.entries({
+        ...headers,
+        'Cache-Control': 'no-store',
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': body.length,
+        Connection: 'close',
+      }).map(([name, value]) => `${name}: ${value}\r\n`);
+      socket.write(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\n${lines.join('')}\r\n${body}`);
+    }
+    socket.destroy(error);
+  }
   const tokens = new WeakMap<FastifyRequest, string>();
   return {
     answerError,
+    answerClientError,
     /** For every route, those of the application included. */
     protect(app: FastifyInstance): void {
       app.setErrorHandler(answerError);
@@ -116,7 +144,7 @@ export function createSecurity(config: Config) {
         const user = token ? await identify(token) : null;
         if (!user) throw new ApiFailure('unauthenticated');
         limit(user);
-        if (request.method !== 'GET' && request.method !== 'HEAD') limitWrites(user, reply);
+        if (request.method !== 'GET' && request.method !== 'HEAD') limitWrites(user, request, reply);
         request.user = user;
       });
     },

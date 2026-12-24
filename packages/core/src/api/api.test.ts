@@ -46,6 +46,34 @@ test.each(['\u0000', '\ud800', '\udc00', '\uffff'])('refuses %j in every text of
   const definition = { ...newDefinition('page-1'), title: { mode: 'auto', text } };
   expect(createRequestSchema.safeParse({ definition, layout: null }).success).toBe(false);
 });
+// One body of 2 MB can hold 500 patches, each just under the limit of one value.
+test('the limit is that of the whole request, whatever its shape', () => {
+  const values = (count: number) => Array.from({ length: count }, () => 1);
+  const patches = (count: number, size: number) =>
+    Array.from({ length: count }, () => ({ op: 'add', path: '/x', value: values(size) }));
+  expect(accepts({ patches: patches(1, 49_000) })).toBe(true);
+  expect(accepts({ patches: patches(3, 40_000) })).toBe(false);
+  let deep: unknown = 1;
+  for (let i = 0; i < 60; i++) deep = [deep];
+  const hostile = [values(200_000), deep];
+  for (const unknown of hostile) {
+    for (const schema of [changeRequestSchema, createRequestSchema, versionRequestSchema, lockRequestSchema])
+      expect(schema.safeParse({ unknown }).error?.issues).toHaveLength(1);
+  }
+});
+test('the largest change fits with the largest layout, and one patch for each part', () => {
+  const rows = Array.from({ length: 500 }, () => Array.from({ length: 20 }, () => 'a'));
+  const replace = (id: string): JsonPatch => ({
+    op: 'replace',
+    path: `/pages/0/blocks/${id}/rows`,
+    value: rows,
+  });
+  const runs = Array.from({ length: 24_900 }, () => ({ text: 'a' }));
+  const line = { runs, x: 0, width: 9, baseline: 4, wordSpacing: 0 };
+  const layout = { version: 1, paragraphs: [{ key: 'k', height: 5, lines: [line] }] };
+  const small = Array.from({ length: MAX_PATCHES - 4 }, () => patch);
+  expect(accepts({ patches: [...['0', '1', '2', '3'].map(replace), ...small], layout })).toBe(true);
+});
 test.each([
   { changeId: 'x' },
   { baseRevision: 0 },

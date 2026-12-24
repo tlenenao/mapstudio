@@ -46,8 +46,10 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
     logger: logger && ({ ...logger, serializers } as FastifyServerOptions['logger'] & object),
     bodyLimit: MAX_BYTES,
     // Fastify removes the limit of Node on the time to receive a request.
+    // 90 seconds in fact: Node only looks every 30.
     requestTimeout: 60_000,
     frameworkErrors: security.answerError,
+    clientErrorHandler: security.answerClientError,
   });
   security.protect(app);
 
@@ -95,11 +97,11 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
   const notFound = async () => {
     throw new ApiFailure('not-found');
   };
-  // The page to print belongs to the renderer.
-  app.get('/render', notFound);
-  app.get('/render/*', notFound);
   app.setNotFoundHandler(async (request, reply) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') return notFound();
+    // The page to print belongs to the renderer. Whatever its case: the router of the page may ignore it.
+    const [path = ''] = request.url.split('?');
+    if (/^\/render(\/|$)/i.test(decodeURI(path))) return notFound();
     return reply.sendFile('index.html');
   });
   return app;

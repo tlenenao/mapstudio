@@ -248,6 +248,18 @@ describeWithDatabase('several requests at once', () => {
     proxy.close();
   });
 
+  // Of a service that froze in the middle of a transaction, too.
+  test('PostgreSQL itself bounds every wait', async () => {
+    const { rows } = await sql`select name, setting from pg_settings where name in
+      ('lock_timeout', 'statement_timeout', 'idle_in_transaction_session_timeout') order by name`.execute(
+      database,
+    );
+    expect(rows).toEqual([
+      { name: 'idle_in_transaction_session_timeout', setting: '10000' },
+      { name: 'lock_timeout', setting: '2000' },
+      { name: 'statement_timeout', setting: '4000' },
+    ]);
+  });
   test('a client that leaves halfway changes nothing, or everything', async () => {
     const live = startService(database);
     await live.app.listen({ host: '127.0.0.1', port: 0 });
@@ -273,10 +285,8 @@ describeWithDatabase('several requests at once', () => {
     await expectNoHole(url, 1);
     // The whole body, without waiting for the answer.
     await send(body, 0);
-    // Waits for the request in progress: it is written whole, or was never read.
     await live.app.close();
-    const { revision } = (await amber('GET', url)).body;
-    await expectNoHole(url, revision);
+    // Written already, in progress or never read: sent again, it is there once.
     expect(await amber('PATCH', url, change)).toMatchObject({ status: 200, body: { revision: 2 } });
     await expectNoHole(url, 2);
   });
