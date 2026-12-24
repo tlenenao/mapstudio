@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import {
   type Block,
@@ -396,6 +397,52 @@ const randomPage = (seed: number): Page => {
     })),
   });
 };
+test('a page of the first template keeps its rectangles', () => {
+  const recorded = formatIdSchema.options.flatMap((format) =>
+    densitySchema.options.map((density) => {
+      const hash = createHash('sha256');
+      for (let seed = 0; seed < 200; seed++) {
+        const { slots, rects, unplaced } = layoutPage(
+          randomPage(seed),
+          GRID_TEMPLATE,
+          format,
+          density,
+          () => 0,
+        );
+        hash.update(JSON.stringify([slots, rects, unplaced]));
+      }
+      return `${format} ${density} ${hash.digest('hex').slice(0, 16)}`;
+    }),
+  );
+  expect(recorded).toMatchInlineSnapshot(`
+    [
+      "a4-portrait airy b819de759462f6f1",
+      "a4-portrait standard d1be6a921f397598",
+      "a4-portrait dense d57714ed80945261",
+      "a4-landscape airy 1b6b3fa2350ee878",
+      "a4-landscape standard c125db270395a3b3",
+      "a4-landscape dense e396d5de76a083ab",
+      "a3-portrait airy 0cd80ff28cc4745e",
+      "a3-portrait standard ae64dd7d0f617b78",
+      "a3-portrait dense a798b949d133a3ce",
+      "a3-landscape airy 82568182c2015808",
+      "a3-landscape standard eaff426fedd8eace",
+      "a3-landscape dense 73fee8c173b41137",
+      "square airy 051e1775b8ec1515",
+      "square standard c5666c547c92f003",
+      "square dense 6592e0a87aafdfe4",
+      "story airy 376887adfbc20663",
+      "story standard e09aa0ac7822883b",
+      "story dense f28280cdd41adf8e",
+      "slide airy 93d95bee8624aea9",
+      "slide standard efe9a8480295137a",
+      "slide dense 3383d97416871053",
+      "banner airy 33a351968986425d",
+      "banner standard 29b1bbe69077c5e9",
+      "banner dense 2bba46b585b6037d",
+    ]
+  `);
+});
 test('any page: every block is placed once, in its slot, without overlap, or named', () => {
   for (let seed = 0; seed < 200; seed++) {
     const p = randomPage(seed);
