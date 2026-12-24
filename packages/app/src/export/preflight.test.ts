@@ -69,7 +69,7 @@ const map: Block = {
 const drawnMap = (pdf: string | null, svg: string | null) =>
   computed('map', { kind: 'map', files: { pdf, svg }, background: '#eeeeee' });
 test('a map whose file is not there would leave an empty frame, without a word', () => {
-  const missing: BlockProblem = { block: 'map', kind: 'loading', detail: '' };
+  const missing: BlockProblem = { block: 'map', kind: 'missing-map', detail: '' };
   const stopped = (drawn: ComputedBlock, problems: BlockProblem[] = []) =>
     OUTPUTS.filter((output) => {
       const { blocking } = preflight(compositionOf(problems, { blocks: [map], drawn: [drawn] }), output);

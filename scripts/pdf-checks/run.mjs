@@ -8,8 +8,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { chromium } from '@playwright/test';
-import { newDefinition } from '../../packages/core/src/index.ts';
-import { compare, readPdf } from './fidelity.mjs';
+import { FORMATS, newDefinition } from '../../packages/core/src/index.ts';
+import { coloursOf, compare, drawPdf, readPdf } from './fidelity.mjs';
 import { readReferences } from './fixtures.mjs';
 
 const MB = 1024 * 1024;
@@ -40,28 +40,37 @@ async function check(label, limit, body) {
   console.log(`${ok ? 'ok' : 'not ok'} - ${label} (${limit}): ${figures}`);
 }
 
-// Another person at each run: the exports of a day are counted.
-const username = `reference-${Date.now()}`;
-const headers = { 'x-esri-authorization': 'Bearer reference', 'content-type': 'application/json' };
-const portal = createServer((_request, response) =>
-  response.setHeader('content-type', 'application/json').end(JSON.stringify({ username })),
+// The token says who it is. Other people at each run: the exports of a day are counted.
+const run = Date.now();
+const portal = createServer(({ headers }, response) =>
+  response
+    .setHeader('content-type', 'application/json')
+    .end(JSON.stringify({ username: `${headers['x-esri-authorization'].slice('Bearer '.length)}-${run}` })),
 );
 const { hostname, port } = new URL(process.env.PORTAL_URL);
 await new Promise((ready, reject) => portal.on('error', reject).listen(Number(port), hostname, ready));
 const browser = await chromium.launch();
 
-async function post(path, body) {
+async function post(who, path, body) {
+  const headers = { 'x-esri-authorization': `Bearer ${who}`, 'content-type': 'application/json' };
   const start = performance.now();
-  const response = await fetch(`${origin}/api${path}`, { method: 'POST', headers, body });
+  // More than the service gives an export: it answers first.
+  const signal = AbortSignal.timeout(120_000);
+  const response = await fetch(`${origin}/api${path}`, { method: 'POST', headers, body, signal });
   const file = Buffer.from(await response.arrayBuffer());
   assert.ok(response.ok, `HTTP ${response.status}: ${file.toString('utf8', 0, 300)}`);
   return { file, seconds: (performance.now() - start) / 1000 };
 }
-const { id } = JSON.parse(
-  (await post('/definitions', JSON.stringify({ definition: newDefinition('page-1'), layout: null }))).file,
-);
-const exportOf = (document, output) =>
-  post(`/definitions/${id}/exports`, JSON.stringify({ output, document }));
+// One export at a time for each person: two at once are those of two people.
+const ids = {};
+for (const who of ['first', 'second']) {
+  const definition = JSON.stringify({ definition: newDefinition('page-1'), layout: null });
+  ids[who] = JSON.parse((await post(who, '/definitions', definition)).file).id;
+}
+const exportOf = (document, output, who = 'first') =>
+  post(who, `/definitions/${ids[who]}/exports`, JSON.stringify({ output, document }));
+const twoAtOnce = (document, output) =>
+  Promise.all(['first', 'second'].map((who) => exportOf(document, output, who)));
 
 const valuesOf = (value) =>
   typeof value === 'object' && value !== null
@@ -99,6 +108,13 @@ try {
   for (const name of names) {
     const document = references[name];
     const pdf = await readPdf(files[name].pdf);
+    await check(`${name}: size of the PDF`, 'one page, its format within 0.05 mm', () => {
+      const { width, height } = FORMATS[document.pages[0].format];
+      const figures = `${pdf.pages} page, ${pdf.width.toFixed(2)} x ${pdf.height.toFixed(2)} mm`;
+      assert.equal(pdf.pages, 1, figures);
+      assert.ok(Math.abs(pdf.width - width) < 0.05 && Math.abs(pdf.height - height) < 0.05, figures);
+      return figures;
+    });
     await check(`${name}: text, start, end and baseline of each line`, '0 different, < 0.5 mm', () => {
       const { count, different, worst } = compare(document, pdf.parts);
       assert.deepEqual(different, []);
@@ -154,8 +170,32 @@ try {
     assert.ok(at >= 0 && !seen(but(() => ({}))));
     assert.ok(seen(but(({ text }) => ({ text: text.replace('’', 'ʼ') }))));
     assert.ok(seen(but(({ start, end }) => ({ start: start + 0.9, end: end + 0.9 }))));
+    assert.ok(seen([...parts, { text: 'x', start: 10, end: 12, baseline: 290 }]));
     return 'seen';
   });
+
+  const DPI = 300;
+  for (const [label, picture] of [
+    ['PNG', async () => files.a4.png],
+    ['PDF', () => drawPdf(files.a4.pdf, DPI)],
+  ])
+    await check(`a4: colours in the ${label}`, 'the bar, the turned shape, the map, the rule', async () => {
+      const points = coloursOf(references.a4);
+      const questions = points.map(({ x, y }) => [
+        ...[x, y].map((value) => Math.floor((value * DPI) / 25.4)),
+        ...[1, 1],
+      ]);
+      const { answers } = await pixelsOf(await picture(), questions);
+      const wrong = points.flatMap(({ name, colour }, i) => {
+        const wanted = [1, 3, 5].map((at) => Number.parseInt(colour.slice(at, at + 2), 16));
+        const found = answers[i].slice(0, 3);
+        return found.every((value, channel) => Math.abs(value - wanted[channel]) <= 2)
+          ? []
+          : [`${name}: ${found} instead of ${wanted}`];
+      });
+      assert.deepEqual(wrong, []);
+      return `${points.length} points`;
+    });
 
   await check('square: size and edges of the PNG', '2160 x 2160, only the background', async () => {
     const last = 2159;
@@ -218,7 +258,7 @@ try {
     return Number(cgroup(service, 'memory.peak')) / MB;
   };
   await check('memory of the renderer, two A3 at once', '1536 MB', async () => {
-    await Promise.all([exportOf(references.a3, 'png'), exportOf(references.a3, 'png')]);
+    await twoAtOnce(references.a3, 'png');
     const peak = peakOf('render');
     assert.ok(peak < 1536, `${Math.round(peak)} MB`);
     return `${Math.round(peak)} MB`;
@@ -229,10 +269,30 @@ try {
       ...references.a4,
       files: [{ id: 'large', type: 'application/pdf', base64: 'A'.repeat(4 * Math.floor(9.9 * MB)) }],
     };
-    await Promise.all([exportOf(document, 'pdf'), exportOf(document, 'pdf')]);
+    await twoAtOnce(document, 'pdf');
     const peak = peakOf('server');
     assert.ok(peak < 300, `${Math.round(peak)} MB`);
     return `${Math.round(peak)} MB (${before} before), renderer ${Math.round(peakOf('render'))} MB`;
+  });
+
+  // What comes back is as large as what was sent.
+  await check('memory of the service, two SVG of 40 MB at once', '300 MB, no restart', async () => {
+    const files = [{ id: 'large', type: 'image/svg+xml', base64: 'A'.repeat(4 * Math.floor(9.9 * MB)) }];
+    const [page] = references.a4.pages;
+    const blocks = page.blocks.map((block) =>
+      block.id === 'map'
+        ? { ...block, content: { ...block.content, files: { pdf: null, svg: 'large' } } }
+        : block,
+    );
+    const answers = await twoAtOnce({ ...references.a4, pages: [{ ...page, blocks }], files }, 'svg');
+    const sizes = answers.map(({ file }) => Math.round(file.length / MB));
+    assert.ok(
+      sizes.every((size) => size >= 39),
+      `${sizes} MB received`,
+    );
+    const peak = peakOf('server');
+    assert.ok(peak < 300, `${Math.round(peak)} MB`);
+    return `${Math.round(peak)} MB, renderer ${Math.round(peakOf('render'))} MB, ${sizes.join(' and ')} MB received`;
   });
 
   await check('inventory of the licences in both images', 'the same, with Ghostscript', () => {
