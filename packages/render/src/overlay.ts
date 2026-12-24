@@ -344,7 +344,8 @@ async function named<T>(label: string, bytes: Uint8Array, action: () => T | Prom
   }
 }
 
-async function compose({ below, above, maps, offset }: OverlayInput): Promise<Uint8Array> {
+// Without limits on time and memory: only for `overlay` and for its tests, which it makes ten times faster.
+export async function compose({ below, above, maps, offset }: OverlayInput): Promise<Uint8Array> {
   const pdf = await PDFDocument.load(below, { updateMetadata: false });
   const { context } = pdf;
   const page = await named('Page', below, () => {

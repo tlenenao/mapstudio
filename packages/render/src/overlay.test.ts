@@ -11,7 +11,7 @@ import {
 } from 'pdf-lib';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { expect, test } from 'vitest';
-import { type MapFrame, overlay } from './overlay.ts';
+import { compose, type MapFrame, overlay } from './overlay.ts';
 import { CROSSES, HIDDEN, INSET, LABEL, mapPdf, SHOWN } from './testing/map-pdf.ts';
 
 const MM = 72 / 25.4;
@@ -162,7 +162,7 @@ const NOTHING = { above: null, offset: 0 };
 
 test('puts two maps in their frames on an A4 page', async () => {
   const maps = [frame(await mapPdf(ONE), ONE), frame(await mapPdf(TWO), TWO)];
-  const result = await read(await overlay({ ...NOTHING, below: await sheet(BELOW), maps }));
+  const result = await read(await compose({ ...NOTHING, below: await sheet(BELOW), maps }));
   const places = maps.map((map) => expected(map));
   expect(gap(result, places)).toBeLessThan(0.001);
   expect([result.width, result.height]).toEqual([expect.closeTo(210, 3), expect.closeTo(297, 3)]);
@@ -175,7 +175,7 @@ test('puts two maps in their frames on an A4 page', async () => {
       ...map,
       rect: { ...map.rect, x: map.rect.x + x, y: map.rect.y + y },
     }));
-    const shifted = await read(await overlay({ ...NOTHING, below: await sheet(BELOW), maps: moved }));
+    const shifted = await read(await compose({ ...NOTHING, below: await sheet(BELOW), maps: moved }));
     expect(gap(shifted, places)).toBeGreaterThan(LIMIT);
     expect(gap(shifted, places)).toBeCloseTo(0.2, 3);
   }
@@ -187,7 +187,7 @@ test.each([
 ])('counts from the top of the page really printed: %s', async (_, options) => {
   const maps = [frame(await mapPdf(ONE), ONE)];
   const [below, above] = [await sheet(BELOW, options), await sheet(ABOVE, options)];
-  const result = await read(await overlay({ below, above, maps, offset: 0 }));
+  const result = await read(await compose({ below, above, maps, offset: 0 }));
   expect(
     gap(
       result,
@@ -201,7 +201,7 @@ test.each([
 test('counts the offset of the bleed', async () => {
   const maps = [frame(await mapPdf(ONE), ONE)];
   const below = await sheet(BELOW, { width: 216 * MM, height: 303 * MM });
-  const result = await read(await overlay({ below, above: null, maps, offset: 3 }));
+  const result = await read(await compose({ below, above: null, maps, offset: 3 }));
   expect(
     gap(
       result,
@@ -220,7 +220,7 @@ test.each<[string, Omit<Parameters<typeof mapPdf>[0], 'width' | 'height'>]>([
     frame(await mapPdf({ ...ONE, ...options }), ONE),
     frame(await mapPdf({ ...TWO, ...options }), TWO),
   ];
-  const result = await read(await overlay({ ...NOTHING, below: await sheet(BELOW), maps }));
+  const result = await read(await compose({ ...NOTHING, below: await sheet(BELOW), maps }));
   expect(
     gap(
       result,
@@ -230,7 +230,7 @@ test.each<[string, Omit<Parameters<typeof mapPdf>[0], 'width' | 'height'>]>([
 });
 test('turns a map with its frame', async () => {
   const maps = [frame(await mapPdf({ ...ONE, rotate: 90 }), ONE, { rotation: 30 })];
-  const result = await read(await overlay({ ...NOTHING, below: await sheet(BELOW), maps }));
+  const result = await read(await compose({ ...NOTHING, below: await sheet(BELOW), maps }));
   expect(
     gap(
       result,
@@ -243,7 +243,7 @@ test('centres a map that is not quite the size of its frame, and never scales it
   for (const change of [-0.3, 0.3]) {
     const size = { ...ONE, width: ONE.width + change, height: ONE.height - change };
     const maps = [frame(await mapPdf(size), ONE)];
-    const result = await read(await overlay({ ...NOTHING, below: await sheet(BELOW), maps }));
+    const result = await read(await compose({ ...NOTHING, below: await sheet(BELOW), maps }));
     expect(gap(result, [expected(maps[0] as MapFrame, size)])).toBeLessThan(0.001);
   }
 });
@@ -255,11 +255,11 @@ test.each([
   const good = await mapPdf(ONE);
   const wrong = await mapPdf({ width: TWO.width + width, height: TWO.height + height });
   const maps = [frame(good, ONE), frame(wrong, TWO)];
-  await expect(overlay({ ...NOTHING, below: await sheet(BELOW), maps })).rejects.toThrow(/^Map 2: .* mm/);
+  await expect(compose({ ...NOTHING, below: await sheet(BELOW), maps })).rejects.toThrow(/^Map 2: .* mm/);
 });
 test('clips a map to its frame, over the background of the frame', async () => {
   const map = frame(await mapPdf({ ...ONE, width: 90.4 }), ONE, { rotation: 90, background: '#abcdef' });
-  const { clips, fills } = await read(await overlay({ ...NOTHING, below: await sheet(BELOW), maps: [map] }));
+  const { clips, fills } = await read(await compose({ ...NOTHING, below: await sheet(BELOW), maps: [map] }));
   // 90 × 60 mm around its middle, once turned.
   const corners = [
     [95, 15],
@@ -276,7 +276,7 @@ test('clips a map to its frame, over the background of the frame', async () => {
 test('paints the page, the maps in their order, then what covers them', async () => {
   const maps = [frame(await mapPdf(ONE), ONE), frame(await mapPdf({ ...TWO, layers: true }), TWO)];
   const [below, above] = [await sheet(BELOW), await sheet(ABOVE)];
-  const { strokes } = await read(await overlay({ below, above, maps, offset: 0 }));
+  const { strokes } = await read(await compose({ below, above, maps, offset: 0 }));
   expect(
     strokes
       .map(({ color }) => color)
@@ -285,9 +285,9 @@ test('paints the page, the maps in their order, then what covers them', async ()
 });
 test('refuses pages that do not match', async () => {
   const [below, above] = [await sheet(BELOW), await sheet(ABOVE, { height: 841 })];
-  await expect(overlay({ below, above, maps: [], offset: 0 })).rejects.toThrow('not the same size');
+  await expect(compose({ below, above, maps: [], offset: 0 })).rejects.toThrow('not the same size');
   const two = await sheet(BELOW, { pages: 2 });
-  await expect(overlay({ below: two, above: null, maps: [], offset: 0 })).rejects.toThrow('2 pages');
+  await expect(compose({ below: two, above: null, maps: [], offset: 0 })).rejects.toThrow('2 pages');
 });
 
 test('keeps the layers of each map, those hidden stay hidden', async () => {
@@ -295,7 +295,7 @@ test('keeps the layers of each map, those hidden stay hidden', async () => {
   // The same names and even the same file twice, and a map without layers between them.
   const maps = [frame(pdf, ONE), frame(await mapPdf(TWO), TWO), frame(pdf, { ...ONE, y: 100 })];
   const { groups, strokes, order } = await read(
-    await overlay({ ...NOTHING, below: await sheet(BELOW), maps }),
+    await compose({ ...NOTHING, below: await sheet(BELOW), maps }),
   );
   const both = [
     { name: 'Roads', visible: true },
@@ -315,7 +315,7 @@ test('keeps hidden the layers of a map that hides all but some', async () => {
     layers.set(PDFName.of('D'), pdf.context.obj({ BaseState: 'OFF', ON: [shown] }));
   });
   const maps = [frame(plain, ONE), frame(inverted, { ...ONE, y: 100 })];
-  const { groups } = await read(await overlay({ ...NOTHING, below: await sheet(BELOW), maps }));
+  const { groups } = await read(await compose({ ...NOTHING, below: await sheet(BELOW), maps }));
   expect(groups.map(({ visible }) => visible)).toEqual([true, false, true, false]);
 });
 
@@ -323,7 +323,7 @@ test('keeps vectors, texts and fonts as they are', async () => {
   const pdf = await mapPdf(ONE);
   const alone = await read(pdf);
   const result = await read(
-    await overlay({ ...NOTHING, below: await sheet(BELOW), maps: [frame(pdf, ONE)] }),
+    await compose({ ...NOTHING, below: await sheet(BELOW), maps: [frame(pdf, ONE)] }),
   );
   const count = (operators: string[], name: string) =>
     operators.filter((operator) => operator === name).length;
@@ -337,7 +337,7 @@ test('keeps the transparency group of a map to itself', async () => {
   const pdf = await changed(await mapPdf(ONE), (pdf) =>
     pdf.getPage(0).node.set(PDFName.of('Group'), pdf.context.obj({ S: 'Transparency', CS: 'DeviceRGB' })),
   );
-  const result = await overlay({ ...NOTHING, below: await sheet(BELOW), maps: [frame(pdf, ONE)] });
+  const result = await compose({ ...NOTHING, below: await sheet(BELOW), maps: [frame(pdf, ONE)] });
   expect((await read(result)).operators).toContain('beginGroup');
   expect(await written(result)).toMatch(/\/I true/);
 });
@@ -348,9 +348,9 @@ test('gives the same bytes twice, and keeps the metadata of the page', async () 
     maps: [frame(await mapPdf({ ...ONE, layers: true }), ONE)],
     offset: 0,
   };
-  const first = await overlay(input);
+  const first = await compose(input);
   await new Promise((resolve) => setTimeout(resolve, 1100));
-  expect(Buffer.from(await overlay(input)).equals(first)).toBe(true);
+  expect(Buffer.from(await compose(input)).equals(first)).toBe(true);
   const pdf = await PDFDocument.load(first, { updateMetadata: false });
   expect([pdf.getTitle(), pdf.getCreationDate(), pdf.getModificationDate()]).toEqual([
     'Sheet',
@@ -372,8 +372,12 @@ async function written(pdf: Uint8Array): Promise<string> {
     .join('\n');
 }
 const resourcesOf = (pdf: PDFDocument) => pdf.getPage(0).node.Resources() as PDFDict;
-const withMap = async (pdf: Uint8Array, timeout?: number) =>
-  overlay({ ...NOTHING, below: await sheet(BELOW), maps: [frame(pdf, ONE)] }, timeout);
+const inputOf = async (pdf: Uint8Array) => ({
+  ...NOTHING,
+  below: await sheet(BELOW),
+  maps: [frame(pdf, ONE)],
+});
+const withMap = async (pdf: Uint8Array) => compose(await inputOf(pdf));
 
 test('leaves behind everything active in a map', async () => {
   const pdf = await changed(await mapPdf(ONE), async (pdf) => {
@@ -504,17 +508,27 @@ test('refuses objects packed to exhaust the memory', async () => {
       Buffer.from('\nendstream\nendobj\nstartxref\n0\n%%EOF\n'),
     ]);
   };
-  await expect(withMap(packed(BOMB, '/N 1 /First 4'))).rejects.toThrow(/^Map 1: .*too large/);
+  await expect(overlay(await inputOf(packed(BOMB, '/N 1 /First 4')))).rejects.toThrow(/^Map 1: .*too large/);
   const arrays = Buffer.concat([Buffer.from('5 0 ['), Buffer.alloc(10_000_000, '[]'), Buffer.from(']')]);
-  await expect(withMap(packed(deflateSync(arrays), '/N 1 /First 4'))).rejects.toThrow(/memory/);
+  await expect(overlay(await inputOf(packed(deflateSync(arrays), '/N 1 /First 4')))).rejects.toThrow(
+    /memory/,
+  );
 });
 test('gives up after its time', async () => {
   // Each digit starts a number that is read to the end again.
   const endless = Buffer.concat([await mapPdf(ONE), Buffer.alloc(5_000_000, '1')]);
   const start = performance.now();
-  await expect(withMap(Buffer.concat([endless, Buffer.from('\n%%EOF')]), 1000)).rejects.toThrow('too long');
+  await expect(
+    overlay(await inputOf(Buffer.concat([endless, Buffer.from('\n%%EOF')])), 1000),
+  ).rejects.toThrow('too long');
   expect(performance.now() - start).toBeLessThan(5000);
 });
 test('refuses a file of a size that no map has', async () => {
   await expect(withMap(new Uint8Array(33 * 1024 * 1024))).rejects.toThrow(/^Map 1: .*too large/);
+});
+test('gives the same result from its own thread, which leaves the input as it was', async () => {
+  const input = { ...(await inputOf(await mapPdf(ONE))), above: await sheet(ABOVE) };
+  const before = structuredClone(input);
+  expect(Buffer.from(await overlay(input)).equals(await compose(input))).toBe(true);
+  expect(input).toEqual(before);
 });
