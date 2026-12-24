@@ -4,6 +4,7 @@ import { createDataClient, type DataClient, DataError } from '@mapstudio/data';
 import { QueryClient } from '@tanstack/react-query';
 
 export type DataSession = {
+  auth: Auth;
   settings: AppSettings;
   data: DataClient;
   // In memory only.
@@ -43,5 +44,5 @@ export function openData(auth: Auth, config: AppConfig, settings: AppSettings): 
     trustedUrls: [config.portalUrl, ...settings.trustedUrls],
     now: Date.now,
   });
-  return { settings, data, cache };
+  return { auth, settings, data, cache };
 }

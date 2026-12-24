@@ -17,6 +17,7 @@ const budgets = [
       ...['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx'],
     ],
   },
+  { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];
 

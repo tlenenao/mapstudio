@@ -49,6 +49,7 @@ export const texts = {
     formats,
     create: 'Nouvelle infographie',
     creating: 'Création en cours…',
+    manage: 'Gérer les sujets et les indicateurs',
     empty: 'Aucune infographie pour l’instant. Choisissez un format, puis créez la première.',
     list: 'Vos infographies',
     changed: (at: string) => `modifiée ${at}`,
@@ -275,6 +276,10 @@ export const texts = {
     fields: {
       indicator: 'Indicateur',
       gone: 'Indicateur supprimé',
+      unread: 'Indicateur non lu',
+      numbered: (name: string, version: number) => `${name} (version ${version})`,
+      older: (name: string, version: number) => `${name} (version ${version}, ancienne)`,
+      retired: (name: string, version: number) => `${name} (version ${version}, indicateur retiré)`,
       kind: 'Forme',
       groupBy: 'Regroupement',
       goneGroup: 'Dimension supprimée',
@@ -440,6 +445,7 @@ export const texts = {
       quota: 'Trop de demandes à la suite. Attendez une minute, puis réessayez.',
       unavailable: 'MapStudio n’a pas pu faire le fichier. Réessayez dans un instant.',
       'export-quota': 'Vous avez fait tous les exports permis aujourd’hui. Revenez demain.',
+      'asset-quota': 'Vous avez déposé toutes les images permises. Prévenez la personne qui gère MapStudio.',
       busy: 'Un autre export est en cours, le vôtre ou celui d’une autre personne. Réessayez dans quelques secondes.',
       'export-timeout':
         'La page est trop longue à dessiner. Retirez des blocs ou choisissez un format plus petit, puis réessayez.',
@@ -476,6 +482,7 @@ export const texts = {
   },
   data: {
     unknownIndicator: 'Cet indicateur n’est plus disponible.',
+    unread: 'MapStudio n’a pas pu lire la définition de cet indicateur.',
     typedTable: 'Ce tableau ne peut pas encore être affiché.',
     errors: {
       aborted: 'La lecture des données a été interrompue.',
