@@ -1,0 +1,458 @@
+import {
+  type ComputedBlock,
+  convert,
+  type Definition,
+  FORMATS,
+  pageOf,
+  type Rect,
+  rectOf,
+  snap,
+} from '@mapstudio/core';
+import { Button, Toolbar, Tooltip } from '@mapstudio/ui';
+import {
+  type PointerEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { flushSync } from 'react-dom';
+import { useStore } from 'zustand';
+import type { Composition } from '../page/compose.ts';
+import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
+import { texts } from '../texts.ts';
+import { blockOf, nameOf, placeOf } from './announce.ts';
+import styles from './editor.module.css';
+import { dropTarget, type Point, type Tracking, track } from './gesture.ts';
+import { type Command, commandOf, runCommand, type ZoomTo } from './keyboard.ts';
+import { clampFree, clampSpan, moveBlock, moveFreeBlock, resizeBlock, spanOf } from './placement.ts';
+import type { EditorStore } from './store.ts';
+
+const PX_PER_MM = convert(1, 'mm', 'px');
+const SNAP_PX = 2;
+const ZOOMS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+const [MIN_ZOOM, MAX_ZOOM] = [Math.min(...ZOOMS), Math.max(...ZOOMS)];
+const clampZoom = (zoom: number) => Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM);
+const percent = new Intl.NumberFormat('fr-FR', { style: 'percent' });
+// A field keeps its own keys, and an open dialog hides the page.
+const KEEPS_KEYS =
+  'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="alertdialog"]';
+
+// What a gesture shows at one position of the pointer, and what its release writes. Null: nothing would change.
+type Step = {
+  // The place of the block, in millimetres.
+  at: Rect;
+  marks: readonly Rect[];
+  write: (() => void) | null;
+};
+
+function hide(marks: Element) {
+  for (const mark of marks.children) (mark as HTMLElement).style.display = 'none';
+}
+function show(marks: Element, rects: readonly Rect[]) {
+  [...marks.children].forEach((mark, i) => {
+    const { style } = mark as HTMLElement;
+    const rect = rects[i];
+    if (!rect) {
+      style.display = 'none';
+      return;
+    }
+    const { left, top, width, height } = boxOf(rect);
+    Object.assign(style, { display: 'block', width, height, transform: `translate(${left}, ${top})` });
+  });
+}
+
+export function Canvas({
+  store,
+  composition,
+  settled,
+  announce,
+}: {
+  store: EditorStore;
+  composition: Composition;
+  // Resolved once the page shows the last change.
+  settled: () => Promise<unknown>;
+  announce: (text: string) => void;
+}): ReactNode {
+  const definition = useStore(store, ({ history }) => history.definition);
+  const selection = useStore(store, (state) => state.selection);
+  const readOnly = useStore(store, (state) => state.readOnly);
+  const [zoom, setZoom] = useState(1);
+  const scroller = useRef<HTMLDivElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
+  const marks = useRef<HTMLDivElement>(null);
+  const gesture = useRef<Tracking | null>(null);
+  // The blocks dropped since the page shown was asked for. They stay where they were dropped until a page that knows
+  // the drop arrives, or they would jump back meanwhile.
+  const dropped = useRef(new Map<string, { at: Rect; age: number }>());
+  // The definitions in the order of their arrival: a page in progress may be older than a drop.
+  const ages = useRef({ last: 0, of: new WeakMap<Definition, number>() });
+  // For what runs outside React.
+  const shown = useRef({ composition, zoom });
+  shown.current = { composition, zoom };
+  const [page] = composition.document.pages;
+  const { width, height } = FORMATS[page?.format ?? 'a4-portrait'];
+
+  // Shows a block elsewhere than on the page, or back on it. The only styles that a gesture writes.
+  const put = useCallback((id: string, at: Rect | null) => {
+    const block = shown.current.composition.document.pages[0]?.blocks.find((other) => other.id === id);
+    if (!block) return;
+    const base = placeStyle(block);
+    const style = at
+      ? {
+          transform: `translate(${(at.x - block.rect.x) * PX_PER_MM}px, ${(at.y - block.rect.y) * PX_PER_MM}px) ${base.transform}`,
+          width: boxOf(at).width,
+          height: boxOf(at).height,
+          willChange: 'transform',
+          zIndex: '1',
+        }
+      : { ...base, willChange: '', zIndex: '' };
+    const both = `[data-block="${id}"], [data-frame="${id}"]`;
+    for (const element of scroller.current?.querySelectorAll<HTMLElement>(both) ?? [])
+      Object.assign(element.style, style);
+  }, []);
+  // Before the new page is painted.
+  useLayoutEffect(() => {
+    const age = ages.current.of.get(composition.definition) ?? 0;
+    for (const [id, drop] of dropped.current) {
+      if (drop.age <= age) dropped.current.delete(id);
+      put(id, dropped.current.get(id)?.at ?? null);
+    }
+    gesture.current?.refresh();
+  }, [composition, put]);
+
+  // `at` stays under the same point of the page: the pointer, or the middle of the view.
+  const zoomTo = useCallback((next: number, at?: Point) => {
+    const view = scroller.current;
+    const sheet = overlay.current;
+    if (!view || !sheet) return;
+    gesture.current?.cancel();
+    const area = view.getBoundingClientRect();
+    const { x, y } = at ?? { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+    const before = sheet.getBoundingClientRect();
+    const ratio = clampZoom(next) / shown.current.zoom;
+    flushSync(() => setZoom(clampZoom(next)));
+    const after = sheet.getBoundingClientRect();
+    view.scrollBy(after.x + (x - before.x) * ratio - x, after.y + (y - before.y) * ratio - y);
+  }, []);
+  const zoomBy = useCallback(
+    (to: ZoomTo) => {
+      const now = shown.current.zoom;
+      const view = scroller.current;
+      if (to === 'in') zoomTo(ZOOMS.find((step) => step > now + 0.001) ?? MAX_ZOOM);
+      else if (to === 'out') zoomTo(ZOOMS.findLast((step) => step < now - 0.001) ?? MIN_ZOOM);
+      else if (to === 'actual') zoomTo(1);
+      else if (view) {
+        // Without the horizontal scrollbar, which goes away; the room of the other one is always kept.
+        const { paddingLeft, paddingTop } = getComputedStyle(view);
+        const [w, h] = [
+          view.clientWidth - 2 * Number.parseFloat(paddingLeft),
+          view.offsetHeight - 2 * (view.clientTop + Number.parseFloat(paddingTop)),
+        ];
+        zoomTo(Math.min(w / (width * PX_PER_MM), h / (height * PX_PER_MM)));
+      }
+    },
+    [zoomTo, width, height],
+  );
+  // The whole page at first, and when its format changes.
+  useEffect(() => {
+    // Not in the effect itself, where React cannot render at once.
+    const request = requestAnimationFrame(() => zoomBy('fit'));
+    return () => cancelAnimationFrame(request);
+  }, [zoomBy]);
+
+  const run = useCallback(
+    (command: Exclude<Command, { kind: 'zoom' }>, focuses: boolean) => {
+      const focus = (id: string | null) => {
+        const frame = id && overlay.current?.querySelector<HTMLElement>(`[data-frame="${id}"]`);
+        (frame || scroller.current)?.focus();
+      };
+      runCommand(command, {
+        store,
+        shown: shown.current.composition,
+        announce,
+        focus: focuses ? focus : () => {},
+      });
+    },
+    [store, announce],
+  );
+  useEffect(() => {
+    const view = scroller.current;
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      const step = Math.min(Math.max(event.deltaY, -100), 100);
+      zoomTo(shown.current.zoom * Math.exp(-step / 400), { x: event.clientX, y: event.clientY });
+    };
+    // A drag that ends beside the page is no click there.
+    let beside = false;
+    const isBeside = ({ target }: Event) => !(target as Element).closest('[data-frame]');
+    const pointerdown = (event: Event) => {
+      beside = isBeside(event);
+    };
+    const click = (event: Event) => {
+      if (beside && isBeside(event)) run({ kind: 'deselect' }, false);
+    };
+    const keydown = (event: KeyboardEvent) => {
+      const target = event.target as Element;
+      if (event.defaultPrevented || target.closest(KEEPS_KEYS)) return;
+      const command = commandOf(event);
+      if (!command) return;
+      const anywhere = command.kind === 'zoom' || command.kind === 'undo' || command.kind === 'redo';
+      // Elsewhere, the arrows belong to the toolbars, and the focus stays.
+      const onPage = target === document.body || !!view?.contains(target);
+      if (!anywhere && !onPage) return;
+      // Without a selection, they scroll the page.
+      if (!anywhere && store.getState().selection.length === 0) return;
+      event.preventDefault();
+      if (command.kind === 'zoom') zoomBy(command.to);
+      else run(command, onPage);
+    };
+    // React would make it passive.
+    view?.addEventListener('wheel', wheel, { passive: false });
+    view?.addEventListener('pointerdown', pointerdown);
+    view?.addEventListener('click', click);
+    addEventListener('keydown', keydown);
+    return () => {
+      view?.removeEventListener('wheel', wheel);
+      view?.removeEventListener('pointerdown', pointerdown);
+      view?.removeEventListener('click', click);
+      removeEventListener('keydown', keydown);
+    };
+  }, [store, run, zoomTo, zoomBy]);
+
+  // The positions of a gesture belong to one page: any change of it, from here or elsewhere, ends the gesture.
+  useEffect(
+    () =>
+      store.subscribe((state, before) => {
+        if (state.history !== before.history)
+          ages.current.of.set(state.history.definition, ++ages.current.last);
+        if (state.readOnly || state.history !== before.history) gesture.current?.cancel();
+      }),
+    [store],
+  );
+  useEffect(() => () => gesture.current?.cancel(), []);
+
+  const select = (id: string) => {
+    if (store.getState().selection[0] === id) return;
+    store.getState().select([id]);
+    announce(placeOf(store.getState().history.definition, id));
+  };
+
+  const stepOf = (id: string, kind: 'move' | 'resize', from: Rect, by: Point, point: Point): Step | null => {
+    const { layout } = shown.current.composition;
+    const { history, change } = store.getState();
+    const { definition } = history;
+    const block = blockOf(definition, id);
+    if (!block || !Object.hasOwn(layout.rects, id)) return null;
+    const { actions } = texts.editor;
+    if (kind === 'resize' && block.placement.mode === 'grid') {
+      const at = {
+        ...from,
+        width: Math.max(from.width + by.x, layout.grid.cellWidth),
+        height: Math.max(from.height + by.y, layout.grid.cellHeight),
+      };
+      const now = spanOf(layout.grid, from);
+      const span = clampSpan(definition, block.placement.slot, spanOf(layout.grid, at));
+      const { width, height } = rectOf(layout.grid, { col: 0, row: 0, ...span });
+      return {
+        at,
+        marks: [{ ...from, width, height }],
+        write:
+          span.cols === now.cols && span.rows === now.rows
+            ? null
+            : () => {
+                change(actions.resize, (draft) => resizeBlock(draft, id, span));
+                announce(texts.editor.announce.size(nameOf(block), span));
+              },
+      };
+    }
+    const says = () => announce(placeOf(store.getState().history.definition, id));
+    const near = { ...from, x: from.x + by.x, y: from.y + by.y };
+    if (block.placement.mode === 'grid') {
+      const { slot, index, marker } = dropTarget(pageOf(definition), layout, id, point);
+      return {
+        at: near,
+        marks: [marker],
+        write: () => {
+          change(actions.move, (draft) => moveBlock(draft, id, slot, index));
+          says();
+        },
+      };
+    }
+    const line = 1 / (shown.current.zoom * PX_PER_MM);
+    const others = Object.entries(layout.rects).flatMap(([other, box]) => (other === id ? [] : [box]));
+    const kept = clampFree(definition, near);
+    const aligned = snap(kept, [{ x: 0, y: 0, width, height }, ...others], SNAP_PX * line);
+    const at = clampFree(definition, { ...kept, x: kept.x + aligned.dx, y: kept.y + aligned.dy });
+    return {
+      at,
+      marks: aligned.guides.map(({ axis, position }) =>
+        axis === 'x'
+          ? { x: position - line / 2, y: 0, width: line, height }
+          : { x: 0, y: position - line / 2, width, height: line },
+      ),
+      write: () => {
+        change(actions.move, (draft) => moveFreeBlock(draft, id, at.x, at.y));
+        says();
+      },
+    };
+  };
+
+  const begin = (event: PointerEvent<HTMLElement>, id: string, kind: 'move' | 'resize') => {
+    if (!event.isPrimary || event.button !== 0) return;
+    select(id);
+    const sheet = overlay.current;
+    const frame = sheet?.querySelector<HTMLElement>(`[data-frame="${id}"]`);
+    const spots = marks.current;
+    if (!sheet || !frame || !spots) return;
+    if (store.getState().readOnly) {
+      const end = (at: Point | null) => at && announce(texts.editor.announce.readOnly);
+      gesture.current = track(event.nativeEvent, frame, { frame() {}, end });
+      return;
+    }
+    const onPage = ({ x, y }: Point) => {
+      const box = sheet.getBoundingClientRect();
+      const scale = shown.current.zoom * PX_PER_MM;
+      return { x: (x - box.x) / scale, y: (y - box.y) / scale };
+    };
+    const start = onPage({ x: event.clientX, y: event.clientY });
+    // Where the block was seen when it began to move. The page may change under it since.
+    let from: Rect | undefined;
+    const stepAt = (pointer: Point) => {
+      const { rects } = shown.current.composition.layout;
+      from ??= dropped.current.get(id)?.at ?? (Object.hasOwn(rects, id) ? rects[id] : undefined);
+      const point = onPage(pointer);
+      return from ? stepOf(id, kind, from, { x: point.x - start.x, y: point.y - start.y }, point) : null;
+    };
+    gesture.current = track(event.nativeEvent, frame, {
+      frame(pointer) {
+        const step = stepAt(pointer);
+        if (!step) return;
+        put(id, step.at);
+        show(spots, step.marks);
+      },
+      end(pointer) {
+        hide(spots);
+        const { history } = store.getState();
+        const step = pointer && stepAt(pointer);
+        step?.write?.();
+        const { definition } = store.getState().history;
+        if (step && store.getState().history !== history) {
+          const drop = { at: step.at, age: ages.current.of.get(definition) ?? 0 };
+          dropped.current.set(id, drop);
+          // No page will come: back to its place on the last one.
+          settled().catch(() => {
+            if (dropped.current.get(id) !== drop) return;
+            dropped.current.delete(id);
+            put(id, null);
+          });
+        }
+        put(id, dropped.current.get(id)?.at ?? null);
+      },
+    });
+  };
+
+  const frameOf = ({ id, rect, rotation }: ComputedBlock) => {
+    const block = blockOf(definition, id);
+    if (!block) return null;
+    const isSelected = selection.includes(id);
+    return (
+      <button
+        key={id}
+        type="button"
+        data-frame={id}
+        className={styles.frame}
+        style={placeStyle({ rect, rotation })}
+        aria-label={texts.editor.announce.block(nameOf(block))}
+        aria-pressed={isSelected}
+        onFocus={() => select(id)}
+        onClick={() => select(id)}
+        onPointerDown={(event) => begin(event, id, 'move')}
+      >
+        {isSelected && !readOnly && block.placement.mode === 'grid' && (
+          <span
+            className={styles.handle}
+            data-handle
+            onPointerDown={(event) => {
+              event.stopPropagation();
+              begin(event, id, 'resize');
+            }}
+          />
+        )}
+      </button>
+    );
+  };
+
+  const { zoom: labels, tools } = texts.editor;
+  // Never disabled: a button that goes out under the focus loses it.
+  const historyButton = (kind: 'undo' | 'redo', shortcut: string) => (
+    <Tooltip text={texts.editor[kind]} shortcut={shortcut}>
+      <Button aria-label={`${texts.editor[kind]} (${shortcut})`} onPress={() => run({ kind }, false)}>
+        {texts.editor[kind]}
+      </Button>
+    </Tooltip>
+  );
+  const zoomButton = (to: ZoomTo, shortcut: string, face: string) => (
+    <Tooltip text={labels[to]} shortcut={shortcut}>
+      <Button aria-label={to === 'actual' ? `${labels[to]}, ${face}` : labels[to]} onPress={() => zoomBy(to)}>
+        {face}
+      </Button>
+    </Tooltip>
+  );
+  return (
+    <>
+      <Toolbar label={tools}>
+        {historyButton('undo', 'Ctrl+Z')}
+        {historyButton('redo', 'Ctrl+Maj+Z')}
+        {zoomButton('out', 'Ctrl+−', '−')}
+        {zoomButton('actual', 'Ctrl+1', percent.format(zoom))}
+        {zoomButton('in', 'Ctrl++', '+')}
+        {zoomButton('fit', 'Ctrl+0', '⤢')}
+      </Toolbar>
+      {/* It takes the focus when its last block is removed. Tab stops on it when there is no block to stop on. */}
+      <section
+        ref={scroller}
+        className={styles.canvas}
+        aria-label={texts.editor.page}
+        tabIndex={page?.blocks.length ? -1 : 0}
+      >
+        <div
+          className={styles.sheet}
+          style={{ width: width * PX_PER_MM * zoom, height: height * PX_PER_MM * zoom }}
+        >
+          <div
+            className={styles.scaled}
+            style={{ transform: `scale(${zoom})`, ['--ms-zoom' as string]: zoom }}
+          >
+            {page && (
+              <PageView
+                page={page}
+                document={composition.document}
+                edges="trim"
+                overlay={
+                  // An application: a screen reader leaves the arrows to the blocks.
+                  <div
+                    ref={overlay}
+                    className={styles.overlay}
+                    role="application"
+                    data-read-only={readOnly || undefined}
+                    aria-label={texts.editor.blocks}
+                  >
+                    {page.blocks.map(frameOf)}
+                    <div ref={marks} aria-hidden="true">
+                      <div className={styles.mark} data-marker />
+                      <div className={styles.mark} data-marker />
+                    </div>
+                  </div>
+                }
+              />
+            )}
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}

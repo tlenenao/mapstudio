@@ -1,0 +1,116 @@
+.screen {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: var(--ms-space-2);
+  box-sizing: border-box;
+  height: 100vh;
+  padding: var(--ms-space-3);
+}
+.title {
+  margin: 0;
+  font-size: var(--ms-text-title);
+}
+.canvas {
+  overflow: auto;
+  scrollbar-gutter: stable;
+  box-sizing: border-box;
+  min-height: 0;
+  padding: var(--ms-space-5);
+  border: 1px solid var(--ms-color-line);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-hover);
+}
+.sheet {
+  margin: 0 auto;
+  box-shadow: 0 0 0 1px var(--ms-color-line);
+}
+.scaled {
+  transform-origin: 0 0;
+}
+/* Its children are drawn at the scale of the page: `--ms-zoom` gives them back their size on the screen. */
+.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.frame {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: move;
+  pointer-events: auto;
+  user-select: none;
+}
+.frame:hover {
+  outline: calc(1px / var(--ms-zoom)) solid var(--ms-color-control);
+}
+.frame[aria-pressed="true"] {
+  outline: calc(2px / var(--ms-zoom)) solid var(--ms-color-primary);
+  /* On an unselected block, a finger scrolls the page. */
+  touch-action: none;
+}
+.frame:focus-visible {
+  outline: calc(2px / var(--ms-zoom)) solid var(--ms-color-focus);
+  outline-offset: calc(2px / var(--ms-zoom));
+}
+.overlay[data-read-only] .frame {
+  cursor: default;
+}
+/* Above every frame, half outside its own. */
+.handle {
+  position: absolute;
+  z-index: 1;
+  right: calc(-12px / var(--ms-zoom));
+  bottom: calc(-12px / var(--ms-zoom));
+  width: calc(24px / var(--ms-zoom));
+  height: calc(24px / var(--ms-zoom));
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.handle::after {
+  content: "";
+  position: absolute;
+  inset: calc(7px / var(--ms-zoom));
+  border: calc(2px / var(--ms-zoom)) solid var(--ms-color-primary);
+  background: var(--ms-color-surface);
+}
+.mark {
+  position: absolute;
+  z-index: 2;
+  display: none;
+  top: 0;
+  left: 0;
+  background: var(--ms-color-focus);
+  opacity: 0.6;
+}
+.host {
+  position: absolute;
+  visibility: hidden;
+  contain: strict;
+}
+/* Room for one line each, side by side: the page must not move under the pointer. More lines go over the view. */
+.messages {
+  position: relative;
+  height: 2.5rem;
+  pointer-events: none;
+}
+.message {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: calc(50% - var(--ms-space-1));
+}
+.message + .message,
+.empty + .message {
+  right: 0;
+  left: auto;
+}
+.empty {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
