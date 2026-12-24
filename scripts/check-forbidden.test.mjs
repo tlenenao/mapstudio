@@ -114,3 +114,25 @@ test('finds accented terms in Latin-1 content', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /a\.txt:2/);
 });
+// Fixed bytes standing for a binary file: the invented short term is there by chance.
+const noise = Buffer.from([0x89, 0x01, 0x20, ...Buffer.from('zyx'), 0x00, 0xff, 0x0a]);
+
+test('ignores short terms on lines with control characters', () => {
+  assert.deepEqual(findForbidden('\0 zyx \0\nzyx\n', ['zyx']), [2]);
+  assert.equal(run(repo({ 'a.bin': noise }), { FORBIDDEN_TERMS: 'zyx' }).status, 0);
+});
+test('still finds other terms on lines with control characters', () => {
+  assert.deepEqual(findForbidden('\0 secretville zyx \0', ['zyx', 'secretville']), [1]);
+});
+test('tab and carriage return do not make a line binary', () => {
+  assert.deepEqual(findForbidden('\tzyx\r\n', ['zyx']), [1]);
+});
+test('reads as Latin-1 only the lines that are not valid UTF-8', () => {
+  // Valid UTF-8 for U+0144 z y x: as Latin-1, its last byte would look like a word boundary.
+  const valid = Buffer.from('\u0144zyx\n');
+  assert.equal(run(repo({ 'a.txt': valid }), { FORBIDDEN_TERMS: 'zyx' }).status, 0);
+  const mixed = Buffer.concat([valid, Buffer.from('Z\xffx\n', 'latin1')]);
+  const r = run(repo({ 'a.txt': mixed }), { FORBIDDEN_TERMS: 'z\xffx' });
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, 'Forbidden term: a.txt:2\n');
+});

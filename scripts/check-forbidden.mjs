@@ -4,17 +4,34 @@ import { existsSync, readFileSync } from 'node:fs';
 const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// Below this length, a term can appear by chance in the random bytes of a binary file.
+const MIN_BINARY_LENGTH = 5;
+// Bytes 0x80 to 0x9F are left out: they are punctuation in Windows-1252 text.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: detecting them is the purpose
+const CONTROL = /[\0-\x08\x0B\x0C\x0E-\x1F\x7F]/;
+
+function matcher(words) {
+  if (words.length === 0) return /(?!)/; // matches nothing
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.map(escape).join('|')})(?![\\p{L}\\p{N}])`, 'u');
+}
+
 export function findForbidden(text, terms) {
-  const words = terms.map((t) => escape(fold(t))).join('|');
-  const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'u');
-  return text.split('\n').flatMap((line, i) => (re.test(fold(line)) ? [i + 1] : []));
+  const words = terms.map(fold);
+  const all = matcher(words);
+  const long = matcher(words.filter((w) => [...w].length >= MIN_BINARY_LENGTH));
+  return text
+    .split('\n')
+    .flatMap((line, i) => ((CONTROL.test(line) ? long : all).test(fold(line)) ? [i + 1] : []));
 }
 
 function scan(buffer, terms) {
   const text = buffer.toString();
   const lines = findForbidden(text, terms);
   if (!text.includes('\uFFFD')) return lines;
-  return [...new Set([...lines, ...findForbidden(buffer.toString('latin1'), terms)])];
+  // Both decodings keep the same line breaks. Other lines are blanked to keep the numbers.
+  const valid = text.split('\n').map((line) => !line.includes('\uFFFD'));
+  const latin1 = buffer.toString('latin1').split('\n').map((line, i) => (valid[i] ? '' : line));
+  return [...new Set([...lines, ...findForbidden(latin1.join('\n'), terms)])];
 }
 
 function loadTerms() {
