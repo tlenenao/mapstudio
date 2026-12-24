@@ -19,8 +19,8 @@ import {
   shorten,
   wrap,
 } from '../draw.ts';
-import { formatTarget, HALO, onPage } from '../figures.ts';
-import { formatNumber } from '../numbers.ts';
+import { formatTarget, HALO, isTooLarge, onPage } from '../figures.ts';
+import { formatNumber, formatRange } from '../numbers.ts';
 import { type Mark, marksOf, NONE, OTHERS, PROTECTED, valuesOf } from '../points.ts';
 import { domainOf } from '../scales.ts';
 import type { Box, ChartInput, ChartProblem, Drawn, Family } from '../shape.ts';
@@ -180,29 +180,59 @@ function lollipop(pen: Pen, input: ChartInput, marks: readonly Mark[], reading: 
 
 // `previous`: the second value of each group, wherever it comes from.
 type Pair = {
-  marks: (Mark & { previousMasked: boolean })[];
+  // `folded`: its second value is somewhere inside « Autres ».
+  marks: (Mark & { previousMasked: boolean; folded: boolean })[];
   names: [string, string];
+  // « Autres » is left out: in two indicators, it is not made of the same groups.
+  without: boolean;
   format(value: number): string;
 };
 const sameUnit = (a: DataResult, b: DataResult | null | undefined): b is DataResult => b?.unit === a.unit;
+const groupedBy = ({ grouping }: DataResult) =>
+  grouping.kind === 'dimension' ? grouping.dimension : grouping.kind === 'time' ? grouping.unit : '';
+// By their periods, or else by a number. Cut before what tells them apart.
+function namesOfPair(first: DataResult, second: DataResult): Pair['names'] {
+  const [a, b] = [clean(first.name, 80) || 'Premier', clean(second.name, 80) || 'Second'];
+  if (a !== b) return [a, b];
+  const [from, to] = [first, second].map(({ period }) => period && formatRange(period));
+  return from && to && from !== to ? [`${a}, ${from}`, `${b}, ${to}`] : [`${a} (1)`, `${b} (2)`];
+}
 function pairOf({ result, others }: ChartInput): Pair | ChartProblem {
   const [marks, reading] = [marksOf(result), readingOf(result)];
   const hidden = new Set(result.points.flatMap(({ key, previousMasked }) => (previousMasked ? key : [])));
-  const compared = marks.map((mark) => ({ ...mark, previousMasked: hidden.has(mark.key) }));
+  const compared = marks.map((mark) => ({
+    ...mark,
+    previousMasked: hidden.has(mark.key),
+    folded: false,
+  }));
   if (result.compare !== 'none' && compared.some(({ previous }) => previous !== null))
-    return { marks: compared, names: ['Période affichée', reading.compared], format: reading.format };
+    return {
+      ...{ marks: compared, names: ['Période affichée', reading.compared] },
+      ...{ format: reading.format, without: false },
+    };
   const [second] = others;
   if (!sameUnit(result, second)) return hidden.size > 0 ? 'masked-values' : 'needs-two-measures';
+  if (second.grouping.kind !== result.grouping.kind || groupedBy(second) !== groupedBy(result))
+    return 'needs-two-measures';
   if (second.totalMasked) return 'masked-values';
   const found = new Map(marksOf(second).map((mark) => [mark.key, mark]));
-  const paired = marks.map((mark) => {
-    const other = found.get(mark.key);
-    return { ...mark, previous: other?.value ?? null, previousMasked: other?.masked ?? false };
-  });
+  const isFolding = found.has(OTHERS);
+  const paired = marks
+    .filter(({ key }) => key !== OTHERS)
+    .map((mark) => {
+      const other = found.get(mark.key);
+      return {
+        ...{ ...mark, previous: other?.value ?? null, previousMasked: other?.masked ?? false },
+        folded: isFolding && !other,
+      };
+    });
   if (paired.every(({ previous }) => previous === null))
     return paired.some(({ previousMasked }) => previousMasked) ? 'masked-values' : 'needs-two-measures';
-  const names: Pair['names'] = [clean(result.name) || 'Premier', clean(second.name) || 'Second'];
-  return { marks: paired, names, format: readingOf(second).format };
+  if (paired.some(({ previous }) => isTooLarge(previous))) return 'too-large';
+  return {
+    ...{ marks: paired, names: namesOfPair(result, second), format: readingOf(second).format },
+    without: isFolding || paired.length < marks.length,
+  };
 }
 function dumbbell(pen: Pen, input: ChartInput, pair: Pair, reading: Reading): Drawn | null {
   const { em, line, theme } = pen;
@@ -215,11 +245,16 @@ function dumbbell(pen: Pen, input: ChartInput, pair: Pair, reading: Reading): Dr
   const noted = marks.map((mark) => ({
     ...mark,
     masked: mark.masked || mark.previousMasked,
-    value: mark.previous === null ? null : mark.value,
+    value: mark.previous === null && !mark.folded ? null : mark.value,
   }));
   const notes = notesOf(noted, reading, false);
   const two = names.map(([label = ''], i): LegendItem => ({ mark: i === 0 ? 'solid' : 'hollow', label }));
   notes.splice(reading.unitName ? 1 : 0, 0, ...two);
+  if (pair.without) {
+    const isFolded = marks.some(({ folded, value }) => folded && value !== null);
+    const label = isFolded ? 'Sans cercle : dans « Autres »' : '« Autres » : non comparé';
+    notes.push({ mark: 'none', label });
+  }
   const key = legend({ ...pen, theme: { ...theme, series: [look.plain] } }, notes);
   if (!key) return null;
   const texts = marks.map(({ value, previous }) => [
@@ -229,24 +264,35 @@ function dumbbell(pen: Pen, input: ChartInput, pair: Pair, reading: Reading): Dr
   const radius = 1.2 * radiusIn(Math.min((pen.height - key.height) / marks.length, 2.4 * line), em);
   const room = widest(pen, texts.flat()) + radius + 0.4 * em;
   const lone = ({ value, previous }: Mark) => value === null && previous === null;
+  // What stands for a value that is not there: at the end of the row, as on the scale it would have a value.
+  const isMissing = ({ value, previous, masked, previousMasked, folded }: Pair['marks'][number]) =>
+    (value === null && !masked) || (previous === null && !masked && !previousMasked && !folded);
+  const isHidden = (mark: Pair['marks'][number]) => !lone(mark) && (mark.masked || mark.previousMasked);
+  const aside = marks.some((mark) => isMissing(mark) || isHidden(mark)) ? 1.4 * em : 0;
   const rows = rowsOf(pen, marks, look, {
-    ...{ top: key.height, unit: reading.unit, thickness: () => 2 * radius, left: room, right: room },
+    ...{ top: key.height, unit: reading.unit, thickness: () => 2 * radius, left: room, right: room + aside },
     values: marks.flatMap(({ value, previous }) => [value ?? [], previous ?? []].flat()),
     masked: (i) => {
       const mark = marks[i] as Pair['marks'][number];
       return lone(mark) && (mark.masked || mark.previousMasked);
     },
-    missing: (i) => lone(marks[i] as Mark),
+    missing: () => false,
   });
   if (!rows) return null;
-  const { plot } = rows;
   const nodes = marks.flatMap((mark, i): SvgNode[] => {
     const { value, previous } = mark;
-    if (lone(mark)) return [];
     const [y, color] = [rows.y(i), look.colorOf(mark.key)];
+    const side = 0.8 * em;
+    const box = { x: pen.width - side, y: y - side / 2, width: side, height: side };
+    const instead = isHidden(mark)
+      ? [hatch([box], muted)]
+      : isMissing(mark)
+        ? [crosses(cross(pen.width - side / 2, y, em), muted)]
+        : [];
+    if (lone(mark)) return instead;
     const [now, before] = [value, previous].map((one) => (one === null ? null : rows.x(one)));
     const [text = '', old = ''] = texts[i] ?? [];
-    const drawn: SvgNode[] = [];
+    const drawn: SvgNode[] = instead;
     const known = [now, before].filter((x) => x != null);
     if (known.length === 2) {
       const d = `M${round(Math.min(...known))},${round(y)}H${round(Math.max(...known))}`;
@@ -281,23 +327,7 @@ function dumbbell(pen: Pen, input: ChartInput, pair: Pair, reading: Reading): Dr
       ];
     }
     const x = known[0] as number;
-    drawn.push(write(x, 'right', now != null));
-    if (!(now == null ? mark.masked : mark.previousMasked)) {
-      const beside = x - radius - 0.7 * em;
-      // Not on the line of zero, but before it.
-      const at = Math.abs(beside - rows.x(0)) < 0.5 * em ? rows.x(0) - 0.6 * em : beside;
-      return [...drawn, crosses(cross(at, y, em), muted)];
-    }
-    // Hatched as far as the frame, but not under what is known.
-    const gap = 0.4 * em;
-    const end = x + radius + 2 * gap + pen.measure(now == null ? old : text, 700);
-    const boxes = [
-      { from: plot.x, to: x - radius - gap },
-      { from: end, to: plot.x + plot.width },
-    ]
-      .filter(({ from, to }) => to - from > gap)
-      .map(({ from, to }) => ({ x: from, y: y - radius, width: to - from, height: 2 * radius }));
-    return boxes.length > 0 ? [hatch(boxes, muted), ...drawn] : drawn;
+    return [...drawn, write(x, 'right', now != null)];
   });
   return drawnOf(rows, marks, [...key.nodes, ...rows.nodes, ...nodes]);
 }
@@ -317,10 +347,15 @@ function ranksOf(marks: readonly Mark[], { format }: Reading): Ranked[] {
     ...marks.filter((mark) => !isRanked(mark)).map((mark) => ({ mark, rank: null, tied: false })),
   ];
 }
+// The place of a protected value is not known, so that of the others is not among all.
+const AMONG = 'Rangs parmi les valeurs affichées';
+const isPartial = (marks: readonly Mark[]) => marks.some(({ masked }) => masked);
 function ranking(pen: Pen, input: ChartInput, ranked: readonly Ranked[], reading: Reading): Drawn | null {
   const { em, theme } = pen;
   const marks = ranked.map(({ mark }) => mark);
-  const notes = legend(pen, notesOf(marks, reading, false));
+  const items = notesOf(marks, reading, false);
+  if (isPartial(marks)) items.push({ mark: 'none', label: AMONG });
+  const notes = legend(pen, items);
   if (!notes) return null;
   const look = lookOf(pen, input, marks);
   const values = valuesOf(marks);
@@ -382,6 +417,7 @@ function referenceOf({ result, reference }: ChartInput): Level | ChartProblem {
   if (!sameUnit(result, reference)) return 'needs-reference';
   if (reference.totalMasked) return 'masked-values';
   if (reference.total === null) return 'needs-reference';
+  if (isTooLarge(reference.total)) return 'too-large';
   const own = clean(reference.name, 80);
   return {
     name: own && own !== clean(result.name, 80) ? own : 'Référence',
@@ -389,8 +425,18 @@ function referenceOf({ result, reference }: ChartInput): Level | ChartProblem {
     text: readingOf(reference).format(reference.total),
   };
 }
+// A sum beside its parts: the only one that is protected is what is left, and several are nothing when nothing is.
+function isGivenAway({ result, reference }: ChartInput): boolean {
+  if (result.additivity !== 'sum' || reference?.total == null) return false;
+  const marks = marksOf(result);
+  const hidden = marks.filter(({ masked }) => masked).length;
+  const sum = valuesOf(marks).reduce((a, b) => a + b, 0);
+  // Any reference may be the whole: nothing here says which one is.
+  return hidden === 1 || (hidden > 1 && Math.abs(reference.total - sum) <= 1e-9 * Math.abs(sum));
+}
 function levelOf(input: ChartInput): Level | ChartProblem {
   const { target } = input.options;
+  if (isTooLarge(input.result.total) || isTooLarge(target?.value)) return 'too-large';
   if (!target) return referenceOf(input);
   const text = formatTarget(target.value, input.result);
   return { name: clean(target.label) || 'Objectif', value: target.value, text };
@@ -522,10 +568,10 @@ function bullet(pen: Pen, input: ChartInput, level: Level): Drawn | null {
 // In a sentence: beyond, a list would be longer than what a text alternative holds.
 const MANY = 10;
 const count = (n: number, one: string, many: string) => `${n} ${n < 2 ? one : many}`;
-function listed(items: readonly string[]): string {
-  const rest = items.length - MANY;
+function listed(items: readonly string[], most = MANY): string {
+  const rest = items.length - most;
   const more = rest > 0 ? ` ; et ${count(rest, 'autre', 'autres')}` : '';
-  return `${items.slice(0, MANY).join(' ; ')}${more}`;
+  return `${items.slice(0, most).join(' ; ')}${more}`;
 }
 const nameOf = ({ label }: Mark) => clean(label, 60);
 // What is not a group with a value: always said apart.
@@ -543,19 +589,21 @@ function restOf(marks: readonly Mark[], { format }: Reading): string[] {
 const unitOf = ({ unitName }: Reading) => (unitName ? [`Unité : ${unitName}.`] : []);
 
 function describePair(input: ChartInput): string {
-  const { marks, names, format } = pairOf(input) as Pair;
+  const { marks, names, format, without } = pairOf(input) as Pair;
   const reading = readingOf(input.result);
   const say = (value: number | null, masked: boolean, write: Reading['format']) =>
     value !== null ? write(value) : masked ? PROTECTED.toLowerCase() : 'valeur non disponible';
   const items = marks.map((mark) => {
     const { value, previous, masked, previousMasked } = mark;
-    const both = `${say(value, masked, reading.format)} et ${say(previous, previousMasked, format)}`;
+    const second = mark.folded ? 'compris dans « Autres »' : say(previous, previousMasked, format);
+    const both = `${say(value, masked, reading.format)} et ${second}`;
     // Nothing is known of the second value of a group that is protected.
     return `${nameOf(mark)}, ${masked && previous === null ? PROTECTED.toLowerCase() : both}`;
   });
   const masked = marks.filter((mark) => mark.masked || mark.previousMasked).length;
   return [
-    `${names.map((name) => clean(name, 100)).join(', puis ')} : ${listed(items)}.`,
+    `${names.join(', puis ')} : ${listed(items)}.`,
+    ...(without ? ['« Autres » n’est pas comparé.'] : []),
     ...(masked > 0 ? [`${count(masked, 'valeur protégée', 'valeurs protégées')}.`] : []),
     ...unitOf(reading),
   ].join(' ');
@@ -569,23 +617,41 @@ function describeRanking({ result }: ChartInput): string {
           `${rank === 1 ? '1er' : `${rank}e`}${tied ? ' à égalité' : ''} : ${nameOf(mark)}, ${reading.format(mark.value)}`,
         ],
   );
-  const ranks = items.length > 0 ? [`${listed(items)}.`] : [];
+  const ranks = items.length > 0 ? [...(isPartial(marks) ? [`${AMONG}.`] : []), `${listed(items)}.`] : [];
   return [...ranks, ...restOf(marks, reading), ...unitOf(reading)].join(' ');
 }
 function describeReference(input: ChartInput): string {
   const [marks, reading] = [marksOf(input.result), readingOf(input.result)];
   const level = referenceOf(input) as Level;
-  const those = (word: string, sign: number) => {
-    const found = marks.flatMap((mark) =>
-      isOwn(mark) && mark.value !== null && Math.sign(mark.value - level.value) === sign
+  // As they are written: 40,4 and 39,6 both read 40.
+  const written = (value: number, { decimals }: DataResult) =>
+    Number(value.toLocaleString('en', { maximumFractionDigits: decimals, useGrouping: false }));
+  const limit = written(level.value, input.reference as DataResult);
+  const lists = [
+    { word: 'Au-dessus', sign: 1 },
+    { word: 'Au même niveau', sign: 0 },
+    { word: 'En dessous', sign: -1 },
+  ].map(({ word, sign }) => ({
+    word,
+    items: marks.flatMap((mark) =>
+      isOwn(mark) && mark.value !== null && Math.sign(written(mark.value, input.result) - limit) === sign
         ? [`${nameOf(mark)}, ${reading.format(mark.value)}`]
         : [],
-    );
-    return found.length > 0 ? [`${word} : ${listed(found)}.`] : [];
-  };
+    ),
+    most: 0,
+  }));
+  // One name to each list in turn, as long as there are some.
+  for (let left = MANY; left > 0; ) {
+    const open = lists.filter(({ items, most }) => most < items.length).slice(0, left);
+    if (open.length === 0) break;
+    for (const list of open) list.most++;
+    left -= open.length;
+  }
   return [
     `${level.name} : ${level.text}.`,
-    ...[...those('Au-dessus', 1), ...those('Au même niveau', 0), ...those('En dessous', -1)],
+    ...lists.flatMap(({ word, items, most }) =>
+      items.length > 0 ? [`${word} : ${listed(items, most)}.`] : [],
+    ),
     ...[...restOf(marks, reading), ...unitOf(reading)],
   ].join(' ');
 }
@@ -622,7 +688,9 @@ export const AMOUNTS: Family = {
     },
   },
   ranking: {
-    ...{ name: 'Classement', question: 'who-leads', problems: () => [], describe: describeRanking },
+    ...{ name: 'Classement', question: 'who-leads', describe: describeRanking },
+    // More rows than a page can hold at a size that is read.
+    problems: ({ result }) => (result.points.length > 30 ? ['too-many-groups'] : []),
     score: between(0.8, 3, 10),
     draw: (input) => {
       const reading = readingOf(input.result);
@@ -632,7 +700,10 @@ export const AMOUNTS: Family = {
   },
   'reference-bar': {
     ...{ name: 'Barres avec référence', question: 'against', describe: describeReference },
-    problems: (input) => problemOf(referenceOf(input)),
+    problems: (input) => {
+      const level = referenceOf(input);
+      return typeof level !== 'string' && isGivenAway(input) ? ['masked-values'] : problemOf(level);
+    },
     // Beside the sum of a whole, that of its parts is always small.
     score: (input) =>
       between(input.result.additivity === 'sum' ? 0.4 : 0.95, 1, Number.POSITIVE_INFINITY)(input),

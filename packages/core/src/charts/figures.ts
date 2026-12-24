@@ -6,10 +6,13 @@ import {
   ASCENT,
   bar,
   clean,
+  cross,
+  crosses,
   type DrawContext,
   element,
   hatch,
   hollowBar,
+  legend,
   message,
   type Pen,
   round,
@@ -18,17 +21,23 @@ import {
 } from './draw.ts';
 import { type Above, LARGEST, renderKpi, renderWith } from './kpi.ts';
 import { formatAmount, formatNumber } from './numbers.ts';
-import { marksOf } from './points.ts';
+import { marksOf, valuesOf } from './points.ts';
 import { axisOf, domainOf } from './scales.ts';
 import { type ChartInput, PROBLEMS } from './shape.ts';
 import { tint } from './shapes/line.ts';
+import { notesOf, readingOf } from './shapes/reading.ts';
 
 export type FigureKind = 'figure' | 'sparkline' | 'gauge' | 'progress';
 const capital = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
 
+// As for the values of a chart: beyond, a difference or a margin would not be a number.
+export const isTooLarge = (value: number | null | undefined) => Math.abs(value ?? 0) > 1e300;
+
 /** Why this figure cannot be drawn, in a sentence without its end. A total that is not there is said by the figure. */
 function refusalOf(kind: FigureKind, { result, options: { target } }: ChartInput): string | null {
-  if (result.total === null) return null;
+  if (result.total === null || kind === 'figure') return null;
+  const drawn = kind === 'sparkline' ? valuesOf(marksOf(result)) : [target?.value];
+  if ([result.total, ...drawn].some(isTooLarge)) return capital(PROBLEMS['too-large']);
   const known = () => marksOf(result).filter(({ value }) => value !== null).length;
   if (kind === 'sparkline' && (result.grouping.kind !== 'time' || known() < 3))
     return capital(PROBLEMS['not-enough-points']);
@@ -62,12 +71,15 @@ function sparkline(pen: Pen, { result }: ChartInput, above: Above): SvgNode[] | 
   const { em, width, height, theme } = pen;
   const gap = 0.5 * em;
   const least = Math.max(1.8 * em, 0.3 * height);
-  const written = above(least + gap);
+  const marks = marksOf(result);
+  // The unit is already beside the figure.
+  const notes = legend(pen, notesOf(marks, { ...readingOf(result), unitName: '' }, false));
+  const written = notes && above(least + gap + notes.height);
   if (!written) return null;
+  const floor = height - notes.height;
   const radius = Math.min(0.3 * em, 1.2);
   // Not a wall: a wide frame keeps a low curve.
-  const [top, bottom] = [Math.max(written.bottom + gap, height - 0.45 * width) + radius, height - radius];
-  const marks = marksOf(result);
+  const [top, bottom] = [Math.max(written.bottom + gap, floor - 0.45 * width) + radius, floor - radius];
   const { low, high } = domainOf(
     marks.flatMap(({ value }) => value ?? []),
     10 ** -result.decimals,
@@ -95,6 +107,17 @@ function sparkline(pen: Pen, { result }: ChartInput, above: Above): SvgNode[] | 
     const [from, to] = [Math.max(x(i - 0.5), 0), Math.min(x(i + 0.5), width)];
     return [{ x: from, y: top, width: to - from, height: bottom - top }];
   });
+  const gaps = marks.flatMap(({ value, masked }, i) =>
+    value === null && !masked
+      ? [
+          cross(
+            Math.min(Math.max(x(i), 0.2 * em), width - 0.2 * em),
+            bottom - 0.5 * em,
+            Math.min(em, 2 * step),
+          ),
+        ]
+      : [],
+  );
   const color = theme.series[0] as string;
   const { muted, background } = theme.colors;
   const last = points.findLast(isThere) as NonNullable<Point>;
@@ -103,11 +126,15 @@ function sparkline(pen: Pen, { result }: ChartInput, above: Above): SvgNode[] | 
     ...written.nodes,
     element('path', { d: surface(points) ?? '', fill: tint(color, background) }),
     ...(bands.length > 0 ? [hatch(bands, muted)] : []),
+    ...(gaps.length > 0 ? [crosses(gaps.join(''), muted)] : []),
     element('path', {
       ...{ d: curve(points) ?? '', fill: 'none', stroke: color },
       ...{ 'stroke-width': theme.strokes.accent, ...rounded },
     }),
     element('circle', { cx: round(last.x), cy: round(last.y), r: round(radius), fill: color }),
+    ...(notes.nodes.length > 0
+      ? [element('g', { transform: `translate(0 ${round(floor + 0.5 * em)})` }, notes.nodes)]
+      : []),
   ];
 }
 
@@ -273,6 +300,9 @@ export function describeFigure(kind: FigureKind, label: string, input: ChartInpu
     const text = formatNumber(value as number, { decimals: result.decimals, unit: clean(result.unit, 60) });
     said.push(`Courbe de ${known.length} valeurs, la dernière en ${clean(when, 100)} : ${text}.`);
     if (masked > 0) said.push(`${masked} ${masked > 1 ? 'valeurs protégées' : 'valeur protégée'}.`);
+    const missing = marks.length - known.length - masked;
+    if (missing > 0)
+      said.push(`${missing} ${missing > 1 ? 'valeurs non disponibles' : 'valeur non disponible'}.`);
     return said.join(' ');
   }
   const { target } = options;

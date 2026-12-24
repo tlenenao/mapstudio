@@ -120,7 +120,8 @@ test('sparkline: a protected period is hatched, and gives nothing', () => {
   };
   const hatched = (total: number) =>
     nodesOf(draw('sparkline', at(total)), 'path').filter(({ attributes: a }) => a['stroke-width'] === 0.15);
-  expect(hatched(112)).toHaveLength(1);
+  // The period, and the legend.
+  expect(hatched(112)).toHaveLength(2);
   expect(hatched(112)).toEqual(hatched(118));
   expect(describeFigure('sparkline', '', at(112))).toContain('1 valeur protégée.');
 });
@@ -178,7 +179,7 @@ test('sparkline: the area goes down to zero, not to the lowest value', () => {
     );
     return pathPoints(area?.attributes.d ?? '').map(([, y]) => y);
   };
-  const ys = surfaceOf([20, 10, 15]);
+  const ys = surfaceOf([20, 10, 16]);
   const [top, floor] = [Math.min(...ys), Math.max(...ys)];
   expect((floor - Math.max(...ys.filter((y) => y < floor))) / (floor - top)).toBeCloseTo(0.5, 2);
 });

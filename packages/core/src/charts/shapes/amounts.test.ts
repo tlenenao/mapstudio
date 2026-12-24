@@ -450,7 +450,7 @@ test.each(KINDS)('%s: a text alternative is never longer than an export accepts'
   if (kind === 'reference-bar') {
     for (const word of ['Au-dessus', 'Au même niveau', 'En dessous']) expect(text).toContain(`${word} : `);
     // Ten names for the three lists.
-    expect(text.match(/Atelier de/g)?.length).toBeLessThanOrEqual(10 + 4);
+    expect(text.match(/\d Atelier/g)).toHaveLength(10);
     expect(text.match(/et \d+ autres/g)).toHaveLength(3);
   }
 });
