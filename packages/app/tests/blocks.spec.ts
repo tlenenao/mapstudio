@@ -1,0 +1,411 @@
+import type { Page } from '@playwright/test';
+import { expect, expectAccessible, test as guarded } from './fixtures.ts';
+import { expectNoLeak, type Portal, signIn, simulatePortal } from './portal.ts';
+
+const test = guarded.extend<{ portal: Portal }>({
+  portal: [
+    async ({ context, problems }, use) => {
+      // After the guard: its routes come first.
+      expect(problems).toEqual([]);
+      const portal = await simulatePortal(context);
+      // Only 2024 is recorded, and a new block shows the last whole year, 2025.
+      portal.before = ({ pathname }, { where }) =>
+        pathname.endsWith('/query') && !['', '2024'].includes(yearOf(where))
+          ? new Promise(() => {})
+          : undefined;
+      await use(portal);
+    },
+    { auto: true },
+  ],
+});
+/** The year that a query asks for: it also names the first day of the next one. */
+const yearOf = (where = '') => /\d{4}(?=-01-01)/.exec(where)?.[0] ?? '';
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true });
+const settings = (page: Page) => page.getByRole('complementary', { name: 'Réglages' });
+const announced = (page: Page) => page.getByRole('status').first();
+const warnings = (page: Page) => page.getByRole('status').nth(1);
+const sheet = (page: Page) => page.getByRole('region', { name: 'Page' });
+const drawing = (page: Page, name: RegExp | string) => sheet(page).getByRole('img', { name });
+const blocks = (page: Page) => page.locator('[data-block]');
+
+async function open(page: Page) {
+  await page.goto('/e/some-id');
+  await signIn(page);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Éditeur');
+  await expect(button(page, 'Chiffre clé')).toBeVisible();
+}
+async function choose(page: Page, label: string, option: string) {
+  await page.getByRole('button', { name: label }).click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+}
+/** A new block, on the recorded year. */
+async function insert(page: Page, type: 'Chiffre clé' | 'Graphique') {
+  await button(page, type).click();
+  await expect(page.getByRole('heading', { level: 2, name: type })).toBeFocused();
+  await choose(page, 'Période', 'Une année');
+  await field(page, 'Année').fill('2024');
+}
+const FIGURE = 'Réparations : 240, année 2024.';
+
+test('an empty page leads to the insertion, and a figure shows its real value', async ({ page, portal }) => {
+  await open(page);
+  await expect(settings(page)).toContainText('La page est vide.');
+  await expectAccessible(page);
+  await insert(page, 'Chiffre clé');
+  await expect(settings(page)).not.toContainText('La page est vide.');
+  await expect(drawing(page, FIGURE)).toBeVisible();
+  await expect(drawing(page, FIGURE).locator('text').first()).toHaveText('240');
+  await expect(warnings(page)).toHaveText('');
+  await expectAccessible(page);
+  await expectNoLeak(page, portal);
+  // No figure either in what outlives the page.
+  expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toMatch(
+    /240|Indigo/,
+  );
+});
+test('a chart by zone keeps four groups, and refuses the forms that cannot show them', async ({ page }) => {
+  await open(page);
+  await insert(page, 'Graphique');
+  await field(page, 'Nombre de groupes, « Autres » compris').fill('4');
+  const chart = drawing(page, /^Graphique en barres\. Réparations par zone/);
+  for (const text of ['Indigo', '51', 'Cobalt', '45', 'Ochre', '37', 'Autres', '107'])
+    await expect(chart.getByText(text, { exact: true })).toHaveCount(1);
+  await expect(sheet(page).getByRole('heading', { name: 'Réparations par zone' })).toBeVisible();
+  const form = page.getByRole('button', { name: 'Forme' });
+  await expect(form).toHaveAccessibleDescription(/il faut une comparaison : Barres groupées\./);
+  await form.click();
+  await expect(page.getByRole('option', { name: 'Courbe' })).toHaveAttribute('aria-disabled', 'true');
+  await expectAccessible(page);
+  await page.getByRole('option', { name: 'Anneau' }).click();
+  await expect(drawing(page, /^Graphique en anneau/)).toBeVisible();
+});
+test('the sources come with the first figure, once, and can be added again', async ({ page }) => {
+  await open(page);
+  for (let i = 0; i < 3; i++) await insert(page, 'Chiffre clé');
+  await expect(drawing(page, FIGURE)).toHaveCount(3);
+  await expect(blocks(page)).toHaveCount(4);
+  const cited = blocks(page).filter({
+    hasText: /Source\s:\sSuivi\sdes\sréparations\s\(données\s.*\s\d{4}\)\./,
+  });
+  await expect(cited).toHaveCount(1);
+  await page.getByRole('button', { name: 'Bloc sources' }).click();
+  await page.keyboard.press('Delete');
+  await expect(blocks(page)).toHaveCount(3);
+  await expect(warnings(page)).toHaveText('Des données de la page sont affichées sans leur source.');
+  await button(page, 'Ajouter les sources').click();
+  await expect(cited).toHaveCount(1);
+  await expect(warnings(page)).toHaveText('');
+  await expect(settings(page)).toBeFocused();
+});
+test('two blocks that ask the same thing send one request', async ({ page, portal }) => {
+  await open(page);
+  await insert(page, 'Chiffre clé');
+  await expect(drawing(page, FIGURE)).toHaveCount(1);
+  const recorded = () => portal.queries.filter(({ where }) => yearOf(where) === '2024').length;
+  const before = recorded();
+  expect(before).toBeGreaterThan(0);
+  await insert(page, 'Chiffre clé');
+  await expect(drawing(page, FIGURE)).toHaveCount(2);
+  expect(recorded()).toBe(before);
+});
+test('three quick changes of the period: two are aborted, and the last value stays meanwhile', async ({
+  page,
+}) => {
+  await open(page);
+  await insert(page, 'Chiffre clé');
+  await expect(drawing(page, FIGURE)).toBeVisible();
+  const aborted: string[] = [];
+  page.on('requestfailed', (request) => {
+    aborted.push(new URLSearchParams(request.postData() ?? '').get('where') ?? '');
+  });
+  for (const year of ['2022', '2023']) {
+    const sent = page.waitForRequest((request) => !!request.postData()?.includes(`${year}-01-01`));
+    await field(page, 'Année').fill(year);
+    await sent;
+  }
+  const waiting = drawing(page, `Mise à jour en cours. Dernière valeur : ${FIGURE}`);
+  await expect(waiting.locator('text').first()).toHaveText('240');
+  await expect(waiting).toHaveAttribute('fill', '#8c8c8c');
+  await field(page, 'Année').fill('2024');
+  await expect(drawing(page, new RegExp(`^${FIGURE}`))).toHaveAttribute('fill', '#000000');
+  await expect.poll(() => aborted.map(yearOf)).toEqual(['2022', '2023']);
+});
+test('says what failed in the block, and tries again', async ({ page, portal }) => {
+  await open(page);
+  portal.down.layers = true;
+  await insert(page, 'Chiffre clé');
+  const message = 'Le serveur de données ne répond pas.';
+  await expect(sheet(page).getByText(message).last()).toBeVisible();
+  await expect(warnings(page)).toContainText(`Bloc chiffre clé : ${message}`);
+  await expectAccessible(page);
+  portal.down.layers = false;
+  await button(page, 'Réessayer').click();
+  await expect(settings(page)).toBeFocused();
+  await expect(drawing(page, FIGURE)).toBeVisible();
+  await expect(warnings(page)).toHaveText('');
+});
+test('composes nothing at rest', async ({ page }) => {
+  // Every composition with data compares the labels of the sources, which calls this.
+  await page.addInitScript(() => {
+    const { normalize } = String.prototype;
+    Object.assign(window, { composed: 0 });
+    String.prototype.normalize = function (...form) {
+      (window as unknown as { composed: number }).composed++;
+      return normalize.apply(this, form);
+    };
+  });
+  const composed = () => page.evaluate(() => (window as unknown as { composed: number }).composed);
+  await open(page);
+  await insert(page, 'Chiffre clé');
+  await expect(drawing(page, FIGURE)).toBeVisible();
+  await page.waitForTimeout(300);
+  const before = await composed();
+  expect(before).toBeGreaterThan(0);
+  await page.waitForTimeout(700);
+  expect(await composed()).toBe(before);
+  await field(page, 'Libellé').fill('Vélos');
+  await expect.poll(composed).toBeGreaterThan(before);
+});
+
+test.describe('the settings', () => {
+  test('write one step for a field typed in one go, and give the automatic text back', async ({ page }) => {
+    await open(page);
+    await insert(page, 'Chiffre clé');
+    await expect(drawing(page, FIGURE)).toBeVisible();
+    await field(page, 'Libellé').pressSequentially('Vélos');
+    await expect(drawing(page, 'Vélos : 240, année 2024.')).toBeVisible();
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect(drawing(page, FIGURE)).toBeVisible();
+    await expect(field(page, 'Libellé')).toHaveValue('');
+    const alt = field(page, 'Texte alternatif');
+    await expect(alt).toHaveAccessibleDescription(`Automatique si vide : ${FIGURE}`);
+    await alt.fill('Deux cent quarante');
+    await expect(drawing(page, 'Deux cent quarante')).toBeVisible();
+    await button(page, 'Rétablir le texte automatique').click();
+    await expect(drawing(page, FIGURE)).toBeVisible();
+    await expect(alt).toHaveValue('');
+    const label = field(page, 'Libellé');
+    await label.fill('x'.repeat(201));
+    await expect(label).toHaveAttribute('aria-invalid', 'true');
+    await button(page, 'Rétablir le texte automatique').click();
+    await expect(label).toHaveValue('');
+    await expect(label).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(button(page, 'Rétablir le texte automatique')).toBeFocused();
+  });
+  test('tie an error to its field, and write nothing wrong', async ({ page }) => {
+    await open(page);
+    await insert(page, 'Chiffre clé');
+    await expect(drawing(page, FIGURE)).toBeVisible();
+    const year = field(page, 'Année');
+    await year.fill('20');
+    await expect(year).toHaveAccessibleDescription('Un nombre entier de 1900 à 2200.');
+    await expect(year).toHaveAttribute('aria-invalid', 'true');
+    await field(page, 'Libellé').fill('x'.repeat(201));
+    await expect(field(page, 'Libellé')).toHaveAccessibleDescription('200 caractères au plus.');
+    await field(page, 'Libellé').fill('Ici\u0001');
+    await expect(field(page, 'Libellé')).toHaveAccessibleDescription(/ne peut pas être enregistré/);
+    await expect(drawing(page, FIGURE)).toBeVisible();
+    await expectAccessible(page);
+  });
+  test('take two days in any order of typing', async ({ page }) => {
+    await open(page);
+    await insert(page, 'Chiffre clé');
+    await choose(page, 'Période', 'Entre deux jours');
+    const [from, to] = [page.getByLabel('Premier jour'), page.getByLabel('Dernier jour')];
+    await to.fill('2024-12-31');
+    await expect(to).toHaveAccessibleDescription('Le dernier jour doit suivre le premier.');
+    await from.fill('2024-01-01');
+    await expect(to).toHaveAccessibleDescription('');
+    await expect(drawing(page, /^Réparations : 240/)).toBeVisible();
+  });
+  test('only offer what the indicator allows, and say why', async ({ page, portal }) => {
+    const [repairs] = portal.indicators;
+    if (!repairs) throw new Error('no indicator');
+    portal.indicators = [repairs, { ...repairs, id: 'stock', name: 'Stock', date: null }];
+    await open(page);
+    await button(page, 'Graphique').click();
+    portal.before = ({ pathname }) => (pathname.endsWith('/query') ? new Promise(() => {}) : undefined);
+    await choose(page, 'Regroupement', 'mois');
+    await choose(page, 'Indicateur', 'Stock');
+    await expect(settings(page)).toContainText('Cet indicateur n’a pas de date');
+    await expect(page.getByRole('button', { name: 'Période' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Regroupement' }).click();
+    await expect(page.getByRole('option')).toHaveText(['Aucun, le total seul', 'Zone', 'Issue']);
+  });
+  test('keep the block selected, and the focus when an undo takes it away', async ({ page }) => {
+    await open(page);
+    await button(page, 'Chiffre clé').click();
+    await expect(announced(page)).toHaveText('Bloc chiffre clé inséré');
+    await page.getByRole('heading', { level: 2 }).click();
+    await expect(page.locator('[data-frame][aria-pressed="true"]')).toHaveCount(1);
+    await page.keyboard.press('Control+z');
+    await expect(blocks(page)).toHaveCount(0);
+    await expect(sheet(page)).toBeFocused();
+  });
+  test('take the focus when an undo removes the field that had it', async ({ page, portal }) => {
+    const [repairs] = portal.indicators;
+    if (!repairs) throw new Error('no indicator');
+    portal.indicators = [{ ...repairs, id: 'stock', name: 'Stock', date: null }, repairs];
+    // The values do not matter here.
+    portal.before = ({ pathname }) => (pathname.endsWith('/query') ? new Promise(() => {}) : undefined);
+    await open(page);
+    await button(page, 'Chiffre clé').click();
+    await choose(page, 'Indicateur', 'Réparations');
+    const period = page.getByRole('button', { name: 'Période' });
+    await period.focus();
+    await page.keyboard.press('Control+z');
+    await expect(period).toHaveCount(0);
+    await expect(settings(page)).toBeFocused();
+  });
+  test('are reached and used with the keyboard alone', async ({ page }) => {
+    await open(page);
+    await page.getByRole('button', { name: 'Taille réelle' }).focus();
+    // The empty page, then the insertion.
+    for (let i = 0; i < 2; i++) await page.keyboard.press('Tab');
+    await expect(button(page, 'Chiffre clé')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { level: 2 })).toBeFocused();
+    // The settings may still be loading.
+    await expect(page.getByRole('button', { name: 'Indicateur' })).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Indicateur' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Période' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('End');
+    await expect(page.getByRole('option', { name: 'Entre deux jours' })).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    // The list gives the focus back once it is closed.
+    await expect(page.getByRole('button', { name: 'Période' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(field(page, 'Année')).toBeFocused();
+    await page.keyboard.type('2024');
+    await expect(drawing(page, FIGURE)).toBeVisible();
+  });
+});
+
+test.describe('the settings, from another time zone', () => {
+  test.use({ timezoneId: 'Etc/UTC' });
+  test('start from the last year of the configured time zone', async ({ page }) => {
+    // Already 2026 in the time zone of the service.
+    await page.clock.setFixedTime('2025-12-31T23:30:00Z');
+    await open(page);
+    await button(page, 'Chiffre clé').click();
+    await choose(page, 'Période', 'Une année');
+    await expect(field(page, 'Année')).toHaveValue('2025');
+  });
+});
+
+test.describe('the session', () => {
+  test('lost, stays in view on a narrow screen, and never hides the field in use', async ({
+    page,
+    portal,
+  }) => {
+    await open(page);
+    await insert(page, 'Chiffre clé');
+    await expect(drawing(page, FIGURE)).toBeVisible();
+    portal.oauth.accessTokens.clear();
+    portal.oauth.options.failure = 'refused';
+    portal.before = () => undefined;
+    await field(page, 'Année').fill('2022');
+    await expect(page.getByRole('alert')).toBeAttached();
+    // A telephone, then 1280 × 720 enlarged to 200 %.
+    for (const [width, height] of [
+      [380, 700],
+      [640, 360],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      // Shift+Tab below ends on another block.
+      await page.getByRole('button', { name: 'Bloc chiffre clé' }).focus();
+      await button(page, 'Rétablir le texte automatique').focus();
+      let fields = 0;
+      for (; await settings(page).evaluate((e) => e.contains(document.activeElement)); fields++) {
+        await expect(button(page, 'Se reconnecter')).toBeInViewport({ ratio: 1 });
+        const room = await page.evaluate(() => {
+          const banner = document.querySelector('[role="alert"]')?.getBoundingClientRect().bottom ?? 0;
+          return (document.activeElement?.getBoundingClientRect().top ?? 0) - banner;
+        });
+        expect(room, `field ${fields} from the end, ${width} px wide`).toBeGreaterThanOrEqual(0);
+        await page.keyboard.press('Shift+Tab');
+      }
+      expect(fields).toBeGreaterThan(6);
+    }
+  });
+  test('lost, keeps the page and its work, and warns before leaving it', async ({
+    page,
+    portal,
+    baseURL,
+  }) => {
+    await open(page);
+    await insert(page, 'Chiffre clé');
+    await expect(drawing(page, FIGURE)).toBeVisible();
+    // The token is refused, then its renewal.
+    portal.oauth.accessTokens.clear();
+    portal.oauth.options.failure = 'refused';
+    await field(page, 'Année').fill('2023');
+    portal.before = () => undefined;
+    await field(page, 'Année').fill('2022');
+    await expect(page.getByRole('alert')).toContainText(
+      'Votre session a expiré. Votre travail est conservé.',
+    );
+    await expect(page).toHaveURL(`${baseURL}/e/some-id`);
+    await expect(blocks(page)).toHaveCount(2);
+    await expectAccessible(page);
+    const asked: string[] = [];
+    page.once('dialog', (dialog) => {
+      asked.push(dialog.message());
+      void dialog.dismiss();
+    });
+    await button(page, 'Se reconnecter').click();
+    expect(asked).toEqual([expect.stringContaining('vos modifications seront perdues')]);
+    await expect(button(page, 'Se reconnecter')).toBeFocused();
+    await expect(blocks(page)).toHaveCount(2);
+    portal.oauth.options.failure = 'none';
+    page.once('dialog', (dialog) => void dialog.accept());
+    await button(page, 'Se reconnecter').click();
+    await expect(settings(page)).toContainText('La page est vide.');
+    await expect(page).toHaveURL(`${baseURL}/e/some-id`);
+    await expectNoLeak(page, portal);
+  });
+  test('ends with a button, at once when there is nothing to lose', async ({ page, portal }) => {
+    await open(page);
+    await button(page, 'Se déconnecter').click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
+    await signIn(page);
+    await insert(page, 'Chiffre clé');
+    page.once('dialog', (dialog) => void dialog.accept());
+    await button(page, 'Se déconnecter').click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
+    await expectNoLeak(page, portal);
+  });
+  test('ends from the library too', async ({ page }) => {
+    await page.goto('/');
+    await signIn(page);
+    await page.getByRole('banner').getByRole('button', { name: 'Se déconnecter' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
+  });
+});
+test('says that the data client did not load, and tries again', async ({ page, portal }) => {
+  expect(portal.queries).toEqual([]);
+  await page.route(/\/assets\/open-.*\.js/, (route) => route.abort());
+  await page.goto('/e/some-id');
+  await signIn(page);
+  await expect(page.getByRole('alert')).toHaveText(/ne répond pas/);
+  await page.unroute(/\/assets\/open-.*\.js/);
+  await button(page, 'Réessayer').click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Éditeur');
+});
+test('keeps the page when the settings did not load, and tries again', async ({ page }) => {
+  await page.route(/\/assets\/BlockPanel-.*\.js/, (route) => route.abort());
+  await open(page);
+  await button(page, 'Chiffre clé').click();
+  await expect(page.getByRole('alert')).toHaveText('Les réglages n’ont pas pu être chargés.');
+  await expect(blocks(page)).toHaveCount(2);
+  await page.unroute(/\/assets\/BlockPanel-.*\.js/);
+  await button(page, 'Réessayer').click();
+  await expect(field(page, 'Libellé')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2 })).toBeFocused();
+});

@@ -44,10 +44,18 @@ const storedDefinitionSchema = z.unknown().transform((input, context): Definitio
 export const appConfigSchema = z.strictObject({ portalUrl: z.string(), clientId: z.string() });
 export type AppConfig = z.infer<typeof appConfigSchema>;
 
+const isTimeZone = (timeZone: string) => {
+  try {
+    return !!new Intl.DateTimeFormat('en', { timeZone });
+  } catch {
+    return false;
+  }
+};
 // Once signed in: addresses of layers, filters and thresholds need not be public.
 export const appSettingsSchema = z.strictObject({
   trustedUrls: z.array(z.string()),
-  timeZone: z.string(),
+  // An unknown one throws at each use.
+  timeZone: z.string().refine(isTimeZone),
   indicators: bounded(z.array(indicatorSchema)),
 });
 export type AppSettings = z.infer<typeof appSettingsSchema>;

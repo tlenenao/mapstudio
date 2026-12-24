@@ -1,6 +1,6 @@
 import type { Change, ComputedBlock, Definition, frozenLayoutOf } from '@mapstudio/core';
 import type { Locator, Page } from '@playwright/test';
-import type { Composition } from '../src/page/compose.ts';
+import type { BlockData, Composer, Composition } from '../src/page/compose.ts';
 import { expect, expectAccessible, test } from './fixtures.ts';
 import { recordFrames } from './frames.ts';
 
@@ -19,6 +19,8 @@ type Demo = {
     measure: { delay: number; fails: boolean };
     composeNow: (previous: Composition | null) => Promise<Composition>;
     frozenLayoutOf: typeof frozenLayoutOf;
+    composer: { current: Composer | null };
+    results: Map<string, BlockData>;
   };
 };
 const URL = '/tests/pages/editor.html';
@@ -730,6 +732,19 @@ test('opens with the lines saved with the page', async ({ page }) => {
   expect(reopened.join('')).toBe(measured.join(''));
 });
 
+test('gives the page shown to who saves or exports it', async ({ page }) => {
+  await open(page);
+  const [title, count] = await page.evaluate(async () => {
+    const { store, composer } = (window as unknown as Demo).editor;
+    store.getState().change('renommer', (draft) => {
+      draft.title = { mode: 'locked', text: 'Bilan' };
+    });
+    const { document } = (await composer.current?.settled()) ?? {};
+    return [document?.title, document?.pages[0]?.blocks.length];
+  });
+  expect([title, count]).toEqual(['Bilan', 12]);
+});
+
 test('says that the page cannot be shown without its fonts', async ({ page }) => {
   await page.route(/source-serif-4-latin-700-normal.*woff/, (route) => route.abort());
   await page.goto(URL);
@@ -738,7 +753,7 @@ test('says that the page cannot be shown without its fonts', async ({ page }) =>
   await expect(page.locator('[data-block]')).toHaveCount(0);
 });
 
-test('names three warnings, and counts the others', async ({ page }) => {
+test('names three warnings, and counts the others, beside the page', async ({ page }) => {
   await open(page);
   await page.evaluate(() =>
     (window as unknown as Demo).editor.store.getState().change('agrandir', (draft) => {
@@ -748,6 +763,12 @@ test('names three warnings, and counts the others', async ({ page }) => {
   );
   await expect(warning(page).locator('div > div')).toHaveCount(4);
   await expect(warning(page)).toHaveText(/Et \d autres\.$/);
+  // Over the page, they would hide what they speak of, and nothing could be pressed there.
+  const [view, warned] = [
+    await page.getByRole('region', { name: 'Page' }).boundingBox(),
+    await warning(page).boundingBox(),
+  ];
+  expect(warned?.x).toBeGreaterThanOrEqual((view?.x ?? 0) + (view?.width ?? Number.NaN));
 });
 
 test('undoes and redoes with buttons, which keep the focus', async ({ page }) => {
@@ -853,6 +874,40 @@ test('is accessible, with a block selected and with a dialog open', async ({ pag
 test('refuses to measure the images of a replaced clock', async ({ page }) => {
   await page.goto('/tests/pages/blank.html');
   await expect(recordFrames(page, () => page.waitForTimeout(50))).rejects.toThrow('fixedClock');
+});
+
+test('names a dimension that the indicator lost', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const { store } = (window as unknown as Demo).editor;
+    store.getState().change('regrouper', (draft) => {
+      for (const block of draft.pages[0]?.blocks ?? [])
+        if (block.type === 'chart') block.data.groupBy = { kind: 'dimension', dimension: 'old', limit: 5 };
+    });
+  });
+  await frame(page, 'repairs').click();
+  const group = page.getByRole('button', { name: 'Regroupement' });
+  await expect(group).toContainText('Dimension supprimée');
+  await group.click();
+  await expect(page.getByRole('option', { name: 'Dimension supprimée' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+});
+test('only offers to try again what can work', async ({ page }) => {
+  await open(page);
+  const fail = (message: string) =>
+    page.evaluate((message) => {
+      const { store, results } = (window as unknown as Demo).editor;
+      results.set('visits', { status: 'error', message });
+      store.getState().change(message, (draft) => void draft.pages[0]?.blocks.pop());
+    }, message);
+  const retry = page.getByRole('button', { name: 'Réessayer' });
+  await fail('Le serveur de données ne répond pas.');
+  await expect(retry).toBeVisible();
+  await fail('Cet indicateur n’est plus disponible.');
+  await expect(warning(page)).toContainText('Cet indicateur n’est plus disponible.');
+  await expect(retry).toHaveCount(0);
 });
 
 test.describe('the images during a gesture', () => {
