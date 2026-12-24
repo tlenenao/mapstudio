@@ -214,6 +214,13 @@ describeWithDatabase('the exports', () => {
     expect(service.log()).not.toContain('secret detail');
     expect(await rows(username)).toEqual([]);
   });
+  test('a file that the renderer cannot read is a fault of the request', async () => {
+    const { username, url } = await person();
+    renderer.answer = async () => new Response(null, { status: 400 });
+    const response = await send(username, url);
+    expect([response.statusCode, response.json()]).toEqual([400, { error: 'invalid' }]);
+    expect(await rows(username)).toEqual([]);
+  });
   test('a silent renderer gives 503', async () => {
     const { username, url } = await person();
     const late = new AbortController();

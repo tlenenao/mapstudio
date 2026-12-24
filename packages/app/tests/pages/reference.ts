@@ -142,9 +142,9 @@ async function portrait() {
       content: { kind: 'map', files: { pdf: null, svg: null }, background: '#dfe7ec' },
     },
     shape('turned', at(188, 12, 8, 8), 'rectangle', '#7a4fa3', 30),
-    // Thinner than the point of a line, which they cut. Anywhere between two pixels of the browser.
-    shape('thin-1', at(12, 270.03, 186, 0.1), 'line', '#000000'),
-    shape('thin-2', at(12, 275.17, 186, 0.2), 'line', '#000000'),
+    // Thinner than the point of a line. The first one is where a line cut by its block was lost.
+    shape('thin-1', at(12, 274.5069, 186, 0.1), 'line', '#000000'),
+    shape('thin-2', at(12, 269.17, 186, 0.2), 'line', '#000000'),
     shape('thin-3', at(105.11, 34, 0.1, 226), 'line', '#000000'),
   ]);
 }

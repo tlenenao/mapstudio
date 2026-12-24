@@ -148,7 +148,8 @@ try {
       const { different, worst } = compare(references.a4, change);
       return different.length > 0 || Object.values(worst).some((value) => value >= 0.5);
     };
-    const at = parts.findIndex(({ text }) => text.includes('’'));
+    // It starts its line.
+    const at = parts.findIndex(({ text }) => /^Les .*’/.test(text));
     const but = (changes) => parts.map((part, i) => (i === at ? { ...part, ...changes(part) } : part));
     assert.ok(at >= 0 && !seen(but(() => ({}))));
     assert.ok(seen(but(({ text }) => ({ text: text.replace('’', 'ʼ') }))));
@@ -175,7 +176,7 @@ try {
     return `${width} x ${height}, 0 pixel of another colour`;
   });
 
-  await check('a4: the thinnest lines are drawn', 'all of them', async () => {
+  await check('a4: the thinnest lines are drawn', 'more than 0.2 mm', async () => {
     const perMm = 300 / 25.4;
     const lines = references.a4.pages[0].blocks.filter(({ id }) => id.startsWith('thin'));
     const questions = lines.map(({ rect: { x, y, width, height } }) => {
@@ -194,7 +195,7 @@ try {
     const figures = lines
       .map(({ rect }, i) => `${Math.min(rect.width, rect.height)} -> ${drawn[i].toFixed(2)}`)
       .join(', ');
-    assert.ok(lines.length > 0 && drawn.every((thickness) => thickness > 0.05), figures);
+    assert.ok(lines.length > 0 && drawn.every((thickness) => thickness > 0.2), figures);
     return `${figures} mm`;
   });
 

@@ -65,9 +65,15 @@ function Content({ block, printing }: { block: ComputedBlock; printing: boolean 
   }
 }
 
+const isLine = ({ content }: ComputedBlock) => content.kind === 'shape' && content.shape === 'line';
 const BlockView = memo(function BlockView({ block, printing }: { block: ComputedBlock; printing: boolean }) {
   return (
-    <div data-block={block.id} className={styles.block} style={placeStyle(block)}>
+    <div
+      data-block={block.id}
+      data-line-shape={isLine(block) || undefined}
+      className={styles.block}
+      style={placeStyle(block)}
+    >
       <Content block={block} printing={printing} />
     </div>
   );

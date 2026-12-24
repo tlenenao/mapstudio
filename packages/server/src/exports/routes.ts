@@ -1,19 +1,18 @@
 import { createHash } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
 import { type ExportOutput, exportRequestSchema, MAX_EXPORT_BYTES } from '@mapstudio/core';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Dependencies } from '../app.ts';
 import { idOf } from '../definitions/routes.ts';
 import type { createStore } from '../definitions/store.ts';
 import { ApiFailure, parse } from '../failure.ts';
+import { outline, readOnce } from './body.ts';
 
 const EXPORTS_PER_DAY = 30;
 // The memory of the service holds no more: scripts/pdf-checks/run.mjs measures it.
 const EXPORTS_AT_ONCE = 2;
 // The renderer gives itself 60 seconds for an A3 page. It answers before this.
 const TIMEOUT_MS = 75_000;
-// Far above a document of 50,000 values, commas of its texts and drawings included.
-const MAX_MARKS = 1_000_000;
-
 // Those that the renderer can make.
 const TYPES: Partial<Record<ExportOutput, string>> = {
   pdf: 'application/pdf',
@@ -21,25 +20,10 @@ const TYPES: Partial<Record<ExportOutput, string>> = {
   svg: 'image/svg+xml',
 };
 
-/** Refuses what would fill the memory once read: 40 MB can hold 13 million empty objects. */
 function read(body: unknown) {
   if (!Buffer.isBuffer(body)) throw new ApiFailure('invalid');
-  let marks = 0;
-  for (let i = 0; i < body.length; i++) {
-    const byte = body[i];
-    // , [ {
-    if (byte === 0x2c || byte === 0x5b || byte === 0x7b) marks++;
-  }
-  if (marks > MAX_MARKS) throw new ApiFailure('invalid');
-  let input: unknown;
-  try {
-    input = JSON.parse(body.toString());
-  } catch {
-    // Its message repeats the text.
-    throw new ApiFailure('invalid');
-  }
-  const { output, document } = parse(exportRequestSchema, input);
-  // Not the document: it can be as large as the body, and the work that follows is long.
+  const { output, document } = parse(exportRequestSchema, outline(body));
+  // Not the document: the work that follows is long.
   return { output, revision: document.metadata.revision };
 }
 
@@ -83,6 +67,8 @@ export const exportRoutes =
       } as RequestInit);
       if (!response.ok) {
         await response.body?.cancel();
+        // In a file, which only the renderer reads.
+        if (response.status === 400) throw new ApiFailure('invalid');
         throw new ApiFailure('unavailable', { reason: `RENDER_HTTP_${response.status}` });
       }
       return Buffer.from(await response.arrayBuffer());
@@ -90,10 +76,8 @@ export const exportRoutes =
 
     // As received: the renderer reads the very same bytes, and nothing is written again.
     app.removeContentTypeParser('application/json');
-    app.addContentTypeParser(
-      'application/json',
-      { parseAs: 'buffer' },
-      async (_request: unknown, body: Buffer) => body,
+    app.addContentTypeParser('application/json', (request: FastifyRequest, stream: IncomingMessage) =>
+      readOnce(stream, request.headers['content-length'], MAX_EXPORT_BYTES),
     );
     app.post(
       '/definitions/:id/exports',
