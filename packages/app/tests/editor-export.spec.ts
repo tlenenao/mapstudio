@@ -465,5 +465,181 @@ test.describe('the dialog in the editor', () => {
     await expect(dialog(page)).toBeVisible();
     await page.keyboard.type('unis');
     await expect(typing(page)).toHaveText('Les ateliers réunis');
+    // The text that had the focus is gone by then.
+    await inside(page, 'Fermer').click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(opener(page)).toBeFocused();
   });
+});
+
+test.describe('an export asked for never ends without a word', () => {
+  /** With a change that waits on this device, and a service that no longer answers. */
+  async function reopenInSilence(page: Page, service: FakeService) {
+    await open(page);
+    service.fate = ({ name }) => (name === 'PATCH' ? 'unreachable' : 'served');
+    await frame(page, 'note').press('Delete');
+    await expect(page.getByText(/^Enregistré sur cet appareil/).first()).toBeVisible();
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bibliothèque');
+    let tries = 0;
+    service.fate = ({ name }) => {
+      if (name === 'PUT lock') tries++;
+      return 'unreachable';
+    };
+    await enter(page);
+    await openDialog(page);
+    // The wait doubles after each try: the next one is 4 s away.
+    await expect.poll(() => tries, { timeout: 10_000 }).toBe(3);
+    service.fate = () => 'served';
+  }
+  test('before the page is open again: the dialog says to wait, and stays', async ({ page, service }) => {
+    await reopenInSilence(page, service);
+    const { routes } = await exportsOf(page);
+    await inside(page, 'Exporter').click();
+    await expect(alert(page)).toHaveText(
+      'Export non lancé : l’infographie n’est pas encore ouverte. MapStudio essaie de l’ouvrir : exportez dès qu’elle le sera.',
+    );
+    await expect(dialog(page)).toBeVisible();
+    expect(routes).toEqual([]);
+  });
+  test('when the page opens again by itself, which closes the dialog', async ({ page, service }) => {
+    await reopenInSilence(page, service);
+    const { routes } = await exportsOf(page);
+    const lost = page.getByRole('status').filter({ hasText: 'La fenêtre d’export s’est fermée' });
+    await expect(lost).toHaveCount(0);
+    await online(page);
+    await expect(lost).toBeVisible();
+    await expect(dialog(page)).toHaveCount(0);
+    await expectAccessible(page);
+    await openDialog(page);
+    await expect(lost).toHaveCount(0);
+    await inside(page, 'Exporter').click();
+    await expect.poll(() => routes.length).toBe(1);
+    expect(wordsIn(routes[0])).toEqual(['Les ateliers']);
+    // Closed by the person: nothing to say.
+    await inside(page, 'Annuler l’export').click();
+    await inside(page, 'Fermer').click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(lost).toHaveCount(0);
+  });
+  test('when a newer application has saved the page: the dialog says to reload', async ({
+    page,
+    service,
+  }) => {
+    await reopenInSilence(page, service);
+    service.fate = ({ name }) => {
+      if (name === 'GET') Object.assign(service.find(ID).definition, { schemaVersion: 999 });
+      return 'served';
+    };
+    await online(page);
+    await expect(page.getByText('Lecture seule : MapStudio doit être rechargé')).toBeVisible();
+    await expect(dialog(page)).toHaveCount(0);
+    await openDialog(page);
+    await inside(page, 'Exporter').click();
+    await expect(alert(page)).toHaveText(/^Export non lancé : .* Rechargez l’application\.$/);
+  });
+  test('when the page was deleted elsewhere: the dialog names the only choice', async ({ page, service }) => {
+    await open(page);
+    const { routes } = await exportsOf(page);
+    await frame(page, 'note').press('Delete');
+    service.definitions.clear();
+    await openDialog(page);
+    await inside(page, 'Exporter').click();
+    await expect(alert(page)).toHaveText(
+      /^Export non lancé : .* supprimée ailleurs\. Choisissez « Garder ma version » en haut de la page/,
+    );
+    await expect(button(page, 'Garder ma version')).toBeVisible();
+    expect(routes).toEqual([]);
+  });
+  test('its failure goes away once the page is saved', async ({ page, service }) => {
+    await open(page);
+    await frame(page, 'note').press('Delete');
+    service.fate = ({ name }) => (name === 'PATCH' ? 'unreachable' : 'served');
+    await openDialog(page);
+    await inside(page, 'Exporter').click();
+    await expect(alert(page)).toHaveText(/MapStudio ne répond pas/);
+    service.fate = () => 'served';
+    await online(page);
+    await expect(page.getByText(/^Enregistré à/).first()).toBeVisible();
+    await expect(alert(page)).toHaveCount(0);
+    await expect(dialog(page)).toBeVisible();
+  });
+});
+
+test.describe('while the page is being saved', () => {
+  /** The export waits for the answer returned. */
+  async function saving(page: Page, service: FakeService) {
+    await open(page);
+    const { routes } = await exportsOf(page);
+    await frame(page, 'note').press('Delete');
+    const answer = Promise.withResolvers<'served'>();
+    service.fate = ({ name }) => (name === 'PATCH' ? answer.promise : 'served');
+    await openDialog(page);
+    await inside(page, 'Exporter').click();
+    await expect(said(page)).toHaveText(/^Enregistrement de vos dernières modifications/);
+    return { routes, answer };
+  }
+  for (const way of ['cancelled', 'closed'] as const)
+    test(`an export ${way} is not sent, and the page is saved`, async ({ page, service }) => {
+      const { routes, answer } = await saving(page, service);
+      await inside(page, 'Annuler l’export').click();
+      await expect(said(page)).toHaveText('Export annulé.');
+      if (way === 'closed') await page.keyboard.press('Escape');
+      answer.resolve('served');
+      await expect(page.getByText(/^Enregistré à/).first()).toBeVisible();
+      await page.waitForTimeout(200);
+      expect(routes).toEqual([]);
+      expect(wordsSaved(service)).toEqual(['Les ateliers']);
+      if (way === 'closed') await expect(opener(page)).toBeFocused();
+      else await expect(said(page)).toHaveText('Export annulé.');
+    });
+  test('a conflict stops the export, and the dialog says what to choose', async ({ page, service }) => {
+    const { routes, answer } = await saving(page, service);
+    // Saved meanwhile by another device, which has left.
+    service.find(ID).revision++;
+    answer.resolve('served');
+    await expect(alert(page)).toHaveText(/^Export non lancé : .* Choisissez d’abord la version à garder/);
+    await expect(button(page, 'Choisir la version à garder')).toBeVisible();
+    expect(routes).toEqual([]);
+  });
+});
+
+for (const [width, height] of [
+  [1280, 720],
+  // The same window at 200 %.
+  [640, 360],
+] as const)
+  test(`the dialog opens under its button, inside a window of ${width} × ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page);
+    await openDialog(page);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    const boxOf = async (locator: ReturnType<Page['locator']>) => {
+      const { x, y, width, height } = (await locator.boundingBox()) as NonNullable<
+        Awaited<ReturnType<typeof locator.boundingBox>>
+      >;
+      return { left: x, top: y, right: x + width, bottom: y + height };
+    };
+    const [shown, press, bar] = [
+      await boxOf(dialog(page)),
+      await boxOf(opener(page)),
+      await boxOf(page.getByRole('toolbar', { name: 'Outils de la page' })),
+    ];
+    expect(shown.top).toBeGreaterThanOrEqual(bar.bottom);
+    expect(shown.top - bar.bottom).toBeLessThan(24);
+    expect(shown.left).toBeLessThan(press.right);
+    expect(shown.right).toBeGreaterThan(press.left);
+    expect(shown.left).toBeGreaterThanOrEqual(0);
+    expect(shown.right).toBeLessThanOrEqual(width);
+    expect(shown.bottom).toBeLessThanOrEqual(height);
+  });
+
+test('the panel of a text says how to open it, and no longer once it is open', async ({ page }) => {
+  await open(page);
+  const hint = page.getByText('double-cliquez dessus');
+  await frame(page, 'intro').press('Enter');
+  await expect(typing(page)).toBeFocused();
+  await expect(hint).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(hint).toBeVisible();
 });
