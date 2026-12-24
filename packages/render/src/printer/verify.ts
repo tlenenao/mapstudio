@@ -88,7 +88,8 @@ const numbersOf = <T extends number[]>(list: PDFObject | undefined, size: number
     : null;
 
 // Characters read, forms again each time they are drawn: hostile forms may be drawn more often than there are atoms.
-const MAX_READ = 500_000_000;
+// The overlay lets 128 MB through for a map. ponytail: about 10 s of the main thread at worst: a worker would free it.
+const MAX_READ = 150_000_000;
 
 /**
  * What the page paints, forms included, as often as they are drawn, except what is wholly outside the sheet or its
