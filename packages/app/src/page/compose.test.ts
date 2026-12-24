@@ -11,7 +11,7 @@ import {
   type SlotId,
   type SvgNode,
 } from '@mapstudio/core';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { moveBlock, removeBlocks } from '../editor/placement.ts';
 import { createEditorStore } from '../editor/store.ts';
@@ -24,7 +24,11 @@ import {
   createComposer,
   missingIn,
 } from './compose.ts';
+import { contentOf } from './content.ts';
 import { fakeMeasurer } from './testing.ts';
+
+vi.mock('./content.ts', { spy: true });
+afterEach(() => void vi.mocked(contentOf).mockReset());
 
 const result: DataResult = {
   indicator: 'repairs@1',
@@ -261,6 +265,28 @@ describe('compose', () => {
         ['k', 'loading', ''],
         ['k', 'missing-source', ''],
       ]);
+    });
+    it('map-overlap: a block over a map and under a later one, once the maps have their files', async () => {
+      const { contentOf: real } = await vi.importActual<typeof import('./content.ts')>('./content.ts');
+      const page = definitionOf(
+        freeBlock('m1', 0, 0, 1),
+        freeBlock('between', 30, 5, 2),
+        freeBlock('m2', 60, 0, 3),
+        freeBlock('over', 65, 5, 4),
+      );
+      const withFiles = (pdf: string | null) =>
+        vi
+          .mocked(contentOf)
+          .mockImplementation(async (block, context) =>
+            block.id.startsWith('m')
+              ? { kind: 'map', files: { pdf, svg: null }, background: '#eeeeee' }
+              : real(block, context),
+          );
+      const overlaps = async () => kinds(await composed(page)).filter(([, kind]) => kind !== 'missing-alt');
+      withFiles('file');
+      expect(await overlaps()).toEqual([['between', 'map-overlap', '']]);
+      withFiles(null);
+      expect(await overlaps()).toEqual([]);
     });
     it('finds a source whose accents are written in two characters, not one in capitals', async () => {
       const cite = async (text: string) =>

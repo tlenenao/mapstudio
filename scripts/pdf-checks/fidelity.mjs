@@ -1,11 +1,13 @@
 // Where the text of a PDF is, against the document it was made from. In millimetres, from the top left corner.
 import { createRequire } from 'node:module';
 import { convert } from '../../packages/core/src/index.ts';
+import { LABEL } from '../../packages/render/src/testing/map-pdf.ts';
+import { crossesOf } from './overlay.mjs';
 
 // A dependency of the renderer, for its tests.
 const { resolve } = createRequire(new URL('../../packages/render/package.json', import.meta.url));
 const reader = resolve('pdfjs-dist/legacy/build/pdf.mjs');
-const { getDocument, VerbosityLevel } = await import(reader);
+const { getDocument, OPS, VerbosityLevel } = await import(reader);
 const { createCanvas } = createRequire(reader)('@napi-rs/canvas');
 
 const mm = (points) => convert(points, 'pt', 'mm');
@@ -39,22 +41,29 @@ function* labelsOf(node, x, y, inherited = {}) {
       if (typeof child !== 'string') yield* labelsOf(child, left, top, { 'text-anchor': own['text-anchor'] });
 }
 
-export async function readPdf(data) {
+export async function openPdf(data) {
   const pdf = await getDocument({
     data: new Uint8Array(data),
     verbosity: VerbosityLevel.ERRORS,
     // The names of the fonts.
     fontExtraProperties: true,
   }).promise;
-  const page = await pdf.getPage(1);
+  return { pdf, page: await pdf.getPage(1), OPS, close: () => pdf.loadingTask.destroy() };
+}
+/** `labels`: the fonts of the texts of the maps, which are not in the document. */
+export async function readPdf(data) {
+  const { pdf, page, close } = await openPdf(data);
   const [left, bottom, right, top] = page.view;
-  const { items } = await page.getTextContent();
+  const { items: all } = await page.getTextContent();
+  const items = all.filter(({ str }) => str !== LABEL);
   // Fonts are known once the page is read.
   await page.getOperatorList();
-  const fonts = [...new Set(items.map(({ fontName }) => fontName))].map((name) => {
+  const fontOf = (name) => {
     const { name: family, missingFile } = page.commonObjs.get(name);
     return { family: family.replace(/^[A-Z]{6}\+/, ''), embedded: !missingFile };
-  });
+  };
+  const fonts = [...new Set(items.map(({ fontName }) => fontName))].map(fontOf);
+  const labels = all.filter(({ str }) => str === LABEL).map(({ fontName }) => fontOf(fontName).family);
   const parts = items
     .filter(({ str }) => str.trim() !== '')
     .map(({ str, width, transform: [, , , , x, y] }) => ({
@@ -62,26 +71,56 @@ export async function readPdf(data) {
     }));
   const { info } = await pdf.getMetadata();
   const [width, height] = [mm(right - left), mm(top - bottom)];
-  const result = { pages: pdf.numPages, width, height, fonts, parts, info };
-  await pdf.loadingTask.destroy();
+  const result = { pages: pdf.numPages, width, height, fonts, labels, parts, info };
+  await close();
   return result;
+}
+
+const EXACT = new Set(['constructPath', 'setStrokeRGBColor', 'setFillRGBColor', 'setLineWidth']);
+/** What a reader draws, in its order. A number that differs between two files, as the name of a font, is left out. */
+export async function operatorsOf(data) {
+  const { page, OPS, close } = await openPdf(data);
+  const names = new Map(Object.entries(OPS).map(([name, code]) => [code, name]));
+  const { fnArray, argsArray } = await page.getOperatorList();
+  const list = fnArray.flatMap((code, i) => {
+    const name = names.get(code);
+    // Only says that something else must be loaded first.
+    if (name === 'dependency') return [];
+    return [EXACT.has(name) ? `${name} ${JSON.stringify(argsArray[i])}` : name];
+  });
+  await close();
+  return list;
 }
 
 /** The first page as a PNG, drawn by another program than the one that made it. */
 export async function drawPdf(data, dpi) {
-  const pdf = await getDocument({ data: new Uint8Array(data), verbosity: VerbosityLevel.ERRORS }).promise;
-  const page = await pdf.getPage(1);
+  const { page, close } = await openPdf(data);
   const viewport = page.getViewport({ scale: dpi / 72 });
   const canvas = createCanvas(Math.round(viewport.width), Math.round(viewport.height));
   await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport }).promise;
-  await pdf.loadingTask.destroy();
+  await close();
   return canvas.toBuffer('image/png');
 }
 
-/** Points of the A4 reference, in millimetres, and the colour that must be there. */
-export function coloursOf({ theme, pages }) {
+// Thin crosses: one of the pixels around the middle is wholly covered.
+const colouredCrosses = (document) =>
+  crossesOf(document).map(({ x, y, ...cross }) => ({
+    ...cross,
+    x: x - 0.2,
+    y: y - 0.2,
+    width: 0.4,
+    height: 0.4,
+  }));
+/**
+ * Points of the A4 reference, in millimetres, and the colour that must be there. With a width and a height, somewhere
+ * in this rectangle; `forbidden`, nowhere in it.
+ */
+export function coloursOf(document) {
+  const { theme, pages } = document;
   const { background } = theme.colors;
-  const [bars, map, turned, rule] = ['bars', 'map', 'turned', 'rule'].map((id) => {
+  const [bars, map, turned, rule, line, donut, kpi] = [
+    ...['bars', 'map', 'turned', 'rule', 'line', 'donut', 'kpi'],
+  ].map((id) => {
     const block = pages[0].blocks.find((other) => other.id === id);
     if (!block) throw new Error(`no block ${id}`);
     return block;
@@ -93,7 +132,36 @@ export function coloursOf({ theme, pages }) {
   const middleOf = ({ rect: { x, y, width, height } }) => [x + width / 2, y + height / 2];
   const [x, y] = middleOf(turned);
   const frame = map.rect;
+  const cornerOf = ({ rect, content: { drawingRect } }) => [rect.x + drawingRect.x, rect.y + drawingRect.y];
+  const nodesOf = ({ content }) => content.drawing.children;
+  // Its second month, which is a corner of the curve.
+  const curve = nodesOf(line).find(
+    ({ tag, attributes }) => tag === 'path' && attributes['stroke-width'] === 0.5,
+  );
+  const [, curveX, curveY] = /^M[^L]+L([\d.]+),([\d.]+)/.exec(curve.attributes.d).map(Number);
+  const [lineX, lineY] = cornerOf(line);
+  // The first part starts at the top, and turns to the right for more than a quarter: 20 degrees are clear of its number.
+  const ring = nodesOf(donut).find(({ tag }) => tag === 'g');
+  const [, cx, cy] = /^translate\((\S+) (\S+)\)$/.exec(ring.attributes.transform).map(Number);
+  const part = ring.children[0].attributes;
+  const radius = 0.8 * Number(/^M[^,]+,-([\d.]+)/.exec(part.d)[1]);
+  const [donutX, donutY] = cornerOf(donut);
+  const angle = (20 * Math.PI) / 180;
+  // Its first figures: nothing else is written there.
+  const [figure] = nodesOf(kpi);
+  const [kpiX, kpiY] = cornerOf(kpi);
+  const high = 0.6 * figure.attributes['font-size'];
   return [
+    { name: 'line', x: lineX + curveX, y: lineY + curveY, colour: curve.attributes.stroke },
+    {
+      ...{ name: 'donut, first part', colour: part.fill },
+      ...{ x: donutX + cx + radius * Math.sin(angle), y: donutY + cy - radius * Math.cos(angle) },
+    },
+    {
+      ...{ name: 'key figure', colour: figure.attributes.fill ?? kpi.content.drawing.attributes.fill },
+      ...{ x: kpiX + figure.attributes.x, y: kpiY + figure.attributes.y - high, width: 10, height: high },
+    },
+    ...colouredCrosses(document),
     { name: 'bar, start', x: left + 1, y: top + 1, colour: bar.fill },
     { name: 'bar, end', x: left + bar.width - 1, y: top + bar.height - 1, colour: bar.fill },
     { name: 'after the bar', x: left + bar.width + 0.5, y: top + 0.5, colour: background },
@@ -107,6 +175,22 @@ export function coloursOf({ theme, pages }) {
     },
     { name: 'beside the map', x: frame.x - 1, y: frame.y + 1, colour: background },
     { name: 'rule', x: middleOf(rule)[0], y: middleOf(rule)[1], colour: rule.content.fill },
+  ];
+}
+
+/** The same, for the page of maps: what is over a map, and what is under it. */
+export function mapColoursOf(document) {
+  const blockOf = (id) => document.pages[0].blocks.find((block) => block.id === id);
+  const at = (id, x, y, colour) => {
+    const { rect } = blockOf(id);
+    return { name: id, x: rect.x + x, y: rect.y + y, colour };
+  };
+  const [under, over] = [blockOf('under').content.fill, blockOf('over').content.fill];
+  return [
+    at('under', 5, 10, under),
+    { ...at('under', 15, 2, blockOf('plain').content.background), name: 'under, covered' },
+    at('over', 1, 1, over),
+    ...colouredCrosses(document),
   ];
 }
 

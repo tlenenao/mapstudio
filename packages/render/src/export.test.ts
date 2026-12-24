@@ -1,9 +1,11 @@
-import { expect, test, vi } from 'vitest';
+import type { Page } from 'playwright';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import type { Browsers, Limits } from './browsers.ts';
 import { exportFile } from './export.ts';
 import { exportPdf } from './export-pdf.ts';
-import { pdfToPng } from './png.ts';
-import { documentOf } from './testing/documents.ts';
+import { failure } from './failure.ts';
+import { pdfToPng, pngSheet } from './png.ts';
+import { blockOf, documentOf } from './testing/documents.ts';
 
 vi.mock('./export-pdf.ts', { spy: true });
 vi.mock('./png.ts', { spy: true });
@@ -13,7 +15,7 @@ function browsersOf() {
   const asked: Limits[] = [];
   const making = {
     signal: new AbortController().signal,
-    open: async () => Promise.reject(new Error('unused')),
+    open: async <T>(use: (page: Page) => Promise<T>) => use({} as Page),
   };
   const browsers: Browsers = {
     make: (file, limits) => {
@@ -35,7 +37,10 @@ test('one place covers the PDF, then the PNG made from it, with one signal', asy
   expect(await exportFile(browsers, document, 'pdf', signal)).toBe(PDF);
   expect(pdfToPng).not.toHaveBeenCalled();
   expect(await exportFile(browsers, document, 'png', signal)).toBe(PNG);
-  expect(exportPdf).toHaveBeenLastCalledWith(making, document, 'standard');
+  const [used, ...others] = vi.mocked(exportPdf).mock.lastCall ?? [];
+  expect(used?.signal).toBe(making.signal);
+  // In whole pixels from the start: the maps are not read again to cut the sheet.
+  expect(others).toEqual([document, 'standard', pngSheet(document)]);
   expect(pdfToPng).toHaveBeenCalledWith(PDF, document, making.signal);
   expect(asked.map(({ signal }) => signal)).toEqual([signal, signal]);
 });
@@ -47,4 +52,61 @@ test('leaves more time to an A3 page', async () => {
     await exportFile(browsers, documentOf([], { format: format as keyof typeof formats }), 'pdf');
     expect(asked).toMatchObject([{ timeoutMs }]);
   }
+});
+
+test('too late: the maps are to blame only if they took more than half of the time', async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const map = blockOf({ kind: 'map', files: { pdf: 'file', svg: null }, background: '#dfe7ec' });
+  const files = [{ id: 'file', type: 'application/pdf' as const, base64: 'AAAA' }];
+  const [plain, withMap] = [documentOf(), documentOf([map], { files })];
+  const late = failure(504, 'The export took too long');
+  const refused = { statusCode: 422, message: 'The maps take too long' };
+  const exported = (document: typeof plain, output: 'pdf' | 'png') =>
+    exportFile(browsersOf().browsers, document, output).catch((error) => error);
+  // The page takes `page` ms, then the maps the rest of the 15 s.
+  const printIn = (page: number): typeof exportPdf => {
+    return async ({ open }) =>
+      open(async () => {
+        vi.advanceTimersByTime(page);
+        return PDF;
+      });
+  };
+  const expire = (page: number) => async () => {
+    vi.advanceTimersByTime(15_000 - page);
+    throw late;
+  };
+  const pdfIn = (page: number) =>
+    vi.mocked(exportPdf).mockImplementation(async (...args) => {
+      await printIn(page)(...args);
+      return expire(page)();
+    });
+  // A quick page and an endless map.
+  pdfIn(1000);
+  expect(await exported(withMap, 'pdf')).toMatchObject(refused);
+  expect(await exported(plain, 'pdf')).toBe(late);
+  // A slow page and a small map: without the map, it would be late all the same.
+  pdfIn(14_900);
+  expect(await exported(withMap, 'pdf')).toBe(late);
+  pdfIn(7500);
+  expect(await exported(withMap, 'pdf')).toBe(late);
+  pdfIn(7499);
+  expect(await exported(withMap, 'pdf')).toMatchObject(refused);
+  // Ghostscript draws them.
+  for (const [page, answer] of [
+    [1000, refused],
+    [14_900, late],
+  ] as const) {
+    vi.mocked(exportPdf).mockImplementation(printIn(page));
+    vi.mocked(pdfToPng).mockImplementation(expire(page));
+    expect(await exported(withMap, 'png')).toMatchObject(answer);
+  }
+  // The page is not even printed.
+  vi.mocked(exportPdf).mockImplementation(expire(0));
+  expect(await exported(withMap, 'pdf')).toBe(late);
+  // Any other error stays what it is.
+  const other = new Error('Ghostscript failed');
+  vi.mocked(exportPdf).mockResolvedValue(PDF);
+  vi.mocked(pdfToPng).mockRejectedValue(other);
+  expect(await exported(withMap, 'png')).toBe(other);
 });
