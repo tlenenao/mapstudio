@@ -1,0 +1,33 @@
+{
+  "item": {
+    "theme": "themes/foundry/",
+    "customTheme": {},
+    "customThemeOptions": {
+      "src": { "primary": { "color": "#4b3d8f" } },
+      "sys": {
+        "color": {
+          "mode": "dark",
+          "light": {
+            "primary": { "main": "#3d5a2a" },
+            "surface": { "background": "#fbf7f1", "backgroundText": "#33261d" }
+          },
+          "dark": {
+            "primary": { "main": "#9c4a21" },
+            "secondary": { "main": "ref.palette.teal" },
+            "surface": { "background": "#14202b", "backgroundText": "#e9eef2" }
+          }
+        }
+      }
+    }
+  },
+  "base": {
+    "src": { "primary": { "color": "#5d6b2f" }, "secondary": { "color": "#7b3f6e" } },
+    "ref": { "palette": { "teal": "#2f7f79" } },
+    "sys": {
+      "typography": {
+        "body": { "fontFamily": "Source Sans 3" },
+        "h1": { "fontFamily": "\"Source Serif 4\", serif" }
+      }
+    }
+  }
+}

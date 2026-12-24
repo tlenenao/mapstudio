@@ -326,7 +326,7 @@ describe('reading of the answers', () => {
   });
   test('a field named like a statistic cannot be told from it', () => {
     const named = { ...layer, fields: new Map(layer.fields).set('N', 'esriFieldTypeInteger') };
-    const dimensions = [{ id: 'zone', name: 'Zone', field: 'N' }];
+    const dimensions = [{ id: 'zone', name: 'Zone', field: 'N', zoning: null }];
     const tables = [[{ N: 7, n: 7 }]];
     expect(errorOf(() => resultOf({ ...REPAIRS, dimensions }, byZone(4), { layer: named, tables }))).toBe(
       'unexpected',
@@ -918,7 +918,11 @@ describe('against an independent computation', () => {
       random(4) === 0
         ? { kind: 'rate', numerator: simple(random), denominator: simple(random), per: 100 }
         : simple(random);
-    const indicator: Indicator = { ...REPAIRS, measure, date: { field: 'repaired_on', precision } };
+    const indicator: Indicator = {
+      ...REPAIRS,
+      measure,
+      date: { field: 'repaired_on', precision, finest: 'day' },
+    };
     const compare = pick(random, ['none', 'previous-period', 'previous-year'] as const);
     const limit = 2 + random(5);
     const request = pick(random, [

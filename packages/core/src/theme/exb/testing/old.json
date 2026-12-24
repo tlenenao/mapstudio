@@ -1,0 +1,17 @@
+{
+  "item": {
+    "theme": "themes/workshop/",
+    "customTheme": { "colors": { "primary": "#8a2f4d" } },
+    "widgets": { "widget_1": { "uri": "widgets/common/text/", "config": { "text": "Repairs" } } }
+  },
+  "base": {
+    "colors": {
+      "primary": "#2e6f57",
+      "secondary": "#b7bdb2",
+      "dark": "#23281f",
+      "palette": { "light": { "100": "#f6f8f3" } }
+    },
+    "body": { "bg": "var(--light-100)" },
+    "typography": { "fontFamilyBase": "'source sans 3', sans-serif" }
+  }
+}

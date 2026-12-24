@@ -56,6 +56,51 @@ test('the forms of phase 1 need no loading, and every other form has a family', 
   await charts.prepareCharts(chartKindSchema.options);
   expect(loads.sort()).toEqual(['AMOUNTS', 'MAPS', 'RELATIONS', 'TIME']);
 });
+test('a family that fails says so, and hides none of the others', async () => {
+  vi.doMock('./shapes/amounts.ts', () => {
+    throw new Error('offline');
+  });
+  vi.doMock('./shapes/time.ts', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return family('TIME', { waffle: shape('Gaufre') });
+  });
+  await expect(charts.prepareCharts(['lollipop', 'waffle', 'scatter'])).rejects.toThrow();
+  expect(charts.chartProblems('lollipop', input())).toEqual(['unavailable']);
+  for (const kind of ['waffle', 'scatter'] as const) expect(charts.chartProblems(kind, input())).toEqual([]);
+});
+test('the forms to offer are those that are there', async () => {
+  const basic = chartKindSchema.options.slice(0, 7);
+  expect(charts.availableCharts()).toEqual(basic);
+  await charts.prepareCharts(chartKindSchema.options);
+  expect(charts.availableCharts()).toEqual([...basic, 'lollipop', 'slope', 'waffle', 'scatter']);
+});
+test('an advice does not take the place of the drawing', async () => {
+  vi.doMock('./shapes/time.ts', () =>
+    family('TIME', {
+      waffle: shape('Gaufre', { problems: () => ['annotation-hidden'] }),
+      slope: shape('Pente', { problems: () => ['annotation-hidden', 'not-two-periods'] }),
+    }),
+  );
+  await charts.prepareCharts(['waffle']);
+  expect(charts.chartProblems('waffle', input())).toEqual(['annotation-hidden']);
+  expect(charts.chartRefusal('waffle', input())).toBeNull();
+  expect(textsOf(charts.renderChart('waffle', input(), contextOf(90, 60)))).toEqual([]);
+  expect(charts.describeChart('waffle', input())).toMatch(/^Gaufre\. .*Maximum/);
+  expect(charts.adviseCharts('what-share', input())).toContain('waffle');
+  // Whatever its rank among the problems.
+  expect(charts.chartRefusal('slope', input())).toBe('not-two-periods');
+  expect(charts.describeChart('slope', input())).toMatch(/Il faut deux périodes\.$/);
+  expect(charts.adviseCharts('what-share', input())).not.toContain('slope');
+});
+test('a form may describe itself, but never what it cannot show', async () => {
+  const describe = ({ result }: ChartInput) => `${result.points.length} parts.`;
+  vi.doMock('./shapes/time.ts', () => family('TIME', { waffle: shape('Gaufre', { describe }) }));
+  await charts.prepareCharts(['waffle']);
+  expect(charts.describeChart('waffle', input(five))).toBe(
+    'Gaufre. Réparations par zone, année 2024. 5 parts.',
+  );
+  expect(charts.describeChart('waffle', input({ total: null, totalMasked: true }))).not.toContain('parts');
+});
 test('no form shows what is protected, nor draws nothing', async () => {
   await charts.prepareCharts(['waffle']);
   expect(charts.chartProblems('waffle', input({ total: null, totalMasked: true }))).toEqual(['all-masked']);

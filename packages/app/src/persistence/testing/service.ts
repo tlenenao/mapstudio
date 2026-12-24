@@ -32,6 +32,7 @@ const CODES: Record<number, ApiError['error']> = {
   408: 'unavailable',
   413: 'too-large',
   429: 'quota',
+  500: 'unreadable',
   503: 'unavailable',
 };
 class Refusal extends Error {

@@ -8,7 +8,7 @@ import {
   pageOf,
 } from '@mapstudio/core';
 import { type DataClient, DataError, type DataScope } from '@mapstudio/data';
-import { REPAIRS, WAIT_TIME } from '@mapstudio/data/testing';
+import { REPAIRS, SETTINGS, WAIT_TIME } from '@mapstudio/data/testing';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { texts } from '../texts.ts';
@@ -108,7 +108,7 @@ describe('in a page', async () => {
   const auth = { subscribe: () => () => {}, getState: () => ({ status: 'signed-in' }) } as unknown as Auth;
   const never = () => new Promise<never>(() => {});
   function open() {
-    const settings = { trustedUrls: [], timeZone: 'Europe/Berlin', indicators: [REPAIRS, WAIT_TIME] };
+    const settings = { ...SETTINGS, indicators: [REPAIRS, WAIT_TIME] };
     const fingerprint = vi.fn<DataClient['fingerprint']>(async () => 'f1');
     const run = vi.fn(
       async (indicator: Indicator, _request: unknown, _scope: DataScope) =>

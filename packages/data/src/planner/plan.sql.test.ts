@@ -134,7 +134,10 @@ test.each(['UTC', 'Europe/Berlin', 'America/New_York', 'Asia/Tokyo'])(
   'moments of a layer in %s, cut into the months of the configured zone',
   (zone) => {
     const run = serverOf(moments, zone);
-    const indicator: Indicator = { ...REPAIRS, date: { field: 'repaired_on', precision: 'instant' } };
+    const indicator: Indicator = {
+      ...REPAIRS,
+      date: { field: 'repaired_on', precision: 'instant', finest: 'day' },
+    };
     const { queries, period } = planned(indicator, ask(byMonth), layerIn(zone), scope);
     const counts = queries.map((query) => run(query)[0]?.n);
     expect(counts).toEqual(
