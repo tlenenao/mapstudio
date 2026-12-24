@@ -1,1 +1,1 @@
-export { type Protected, protect, type Shown } from './protect.ts';
+export { type Protected, protect, type Shown, type Zones } from './protect.ts';

@@ -1,49 +1,90 @@
 import type { DataPoint, DataResult } from '../schema/index.ts';
-import { pinned } from './bounds.ts';
-import { type Cell, type Equation, type Model, modelOf, type Place, type Shown } from './cells.ts';
+import { type Budget, pinned } from './bounds.ts';
+import {
+  type Cell,
+  type Equation,
+  hide,
+  type Model,
+  modelOf,
+  type Place,
+  type Shown,
+  type Zones,
+} from './cells.ts';
 
-export type { Shown } from './cells.ts';
+export type { Shown, Zones } from './cells.ts';
 export type Protected = {
   // The same objects where nothing changes.
   results: ReadonlyMap<string, DataResult>;
   // What was masked here, by block. Key of a point; `series/point` in a series; `*` for the total; the same after
   // `previous:` when only the comparison is masked.
   added: readonly { block: string; keys: readonly string[] }[];
+  // Blocks masked whole, because they are too many or too large together to be checked.
+  unchecked: readonly string[];
 };
+type At = Pick<Place, 'block' | 'series' | 'point' | 'previous'>;
+// ponytail: about 300 ms. A page that needs more is masked too much, not too little; a worker could spend more.
+const WORK = 30_000_000;
 
 /**
  * Masks what the blocks of a page would give away together, before anything reads them. Each result comes already
  * masked alone.
  *
- * The strictest threshold of the page holds for all of it. Then a reader is supposed to solve every equation that
- * the page contains: groups and their total, periods, rates and their terms, all of them together, knowing that no
- * count is negative. While this gives a masked value, or a count too small to be shown, one more number is masked.
+ * The strictest threshold of a layer holds for all its indicators. Then a reader is supposed to solve every equation
+ * that the page contains: groups and their total, periods, rates and means and their terms, zones and what holds
+ * them, all of them together, knowing that no count is negative. While this gives a masked value, or a count too
+ * small to be shown, one more number is masked. What cannot be checked is masked whole: see `unchecked`.
+ *
+ * `zonings`: the zones that the page may name, with what holds each of them; all of a zoning, or not this zoning.
+ * A reference shown beside a figure, such as its region or everything, is a block too, about its own entity.
  *
  * What it does not see:
  * - another page, and what a reader knows from elsewhere;
- * - groups that the page does not say to be all of them, such as one figure for each zone;
+ * - groups that neither the page nor `zonings` says to be all of them, such as one figure for each type;
  * - two groupings of one rate, when no block gives its denominator by both: a reader who knows that a group of
  *   both is empty may find a small numerator. With this count among the blocks, even if it is not drawn, it is seen;
  * - what a group of two blocks at once would hold, when no block shows this group;
  * - conditions that are the same but written otherwise, and those after the third;
  * - the order of the points;
  * - a reader who knows this rule and tries every table that it could have masked so;
- * - whole numbers, beyond a single multiple left between two bounds;
+ * - whole numbers, beyond a single multiple left between two bounds: several fractions together may leave one answer;
+ * - a mean of values some of which are missing: it is supposed to count every row;
  * - the bounds, when two blocks contradict each other because the data changed between them.
  */
-export function protect(shown: ReadonlyMap<string, Shown>): Protected {
+export function protect(shown: ReadonlyMap<string, Shown>, zonings: readonly Zones[] = []): Protected {
   const results = new Map([...shown].map(([id, { result }]) => [id, result]));
+  // By layer: rows are only compared with those of the same one.
+  const thresholds = new Map<string, number>();
+  for (const { indicator } of shown.values()) {
+    const { disclosureThreshold: threshold, source } = indicator;
+    if (threshold !== null)
+      thresholds.set(source.layerUrl, Math.max(threshold, thresholds.get(source.layerUrl) ?? 0));
+  }
   // A typed table belongs to its author.
-  const blocks = [...shown].filter(([, { result }]) => !result.typed).sort(([a], [b]) => (a < b ? -1 : 1));
-  const thresholds = blocks.flatMap(([, { indicator }]) => indicator.disclosureThreshold ?? []);
-  if (thresholds.length === 0) return { results, added: [] };
-  const threshold = Math.max(...thresholds);
+  const blocks = [...shown]
+    .filter(([, { result, indicator }]) => !result.typed && thresholds.has(indicator.source.layerUrl))
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+  const budget: Budget = { left: WORK, answers: new Map() };
+  const unchecked = new Set<string>();
 
   const keys = new Map<string, Set<string>>();
   for (;;) {
     // From the results each time: applied to its own answer, this function starts where it stopped.
-    const model = modelOf(blocks.map(([id, one]) => [id, { ...one, result: results.get(id) as DataResult }]));
-    const found = toMask(model, threshold);
+    let model = modelOf(
+      blocks.map(([id, one]) => [id, { ...one, result: results.get(id) as DataResult }]),
+      zonings,
+    );
+    const found = new Set<At>();
+    // Until nothing more is found; then once more from the results.
+    for (let more = true; more; ) {
+      const next = toMask(model, thresholds, budget);
+      for (const place of next.found) found.add(place);
+      for (const block of next.whole) {
+        unchecked.add(block);
+        for (const place of placesOf(block, results.get(block) as DataResult)) found.add(place);
+      }
+      more = next.found.size > 0 && next.whole.size === 0;
+      model = hide(model, next.found);
+    }
     if (found.size === 0) break;
     const byBlock = Map.groupBy(found, ({ block }) => block);
     for (const [block, places] of byBlock) {
@@ -58,16 +99,28 @@ export function protect(shown: ReadonlyMap<string, Shown>): Protected {
     const names = keys.get(block);
     return names ? [{ block, keys: [...names].sort() }] : [];
   });
-  return { results, added };
+  return { results, added, unchecked: [...shown.keys()].filter((block) => unchecked.has(block)) };
 }
 
-function nameOf({ points, series }: DataResult, place: Place): string {
+/** All that a result still shows. */
+function placesOf(block: string, result: DataResult): At[] {
+  const at = { block, series: null, point: null, previous: false };
+  const inside = (points: readonly DataPoint[], series: number | null) =>
+    points.flatMap(({ masked }, point) => (masked ? [] : [{ ...at, series, point }]));
+  return [
+    ...(result.totalMasked ? [] : [at]),
+    ...inside(result.points, null),
+    ...(result.series ?? []).flatMap(({ points }, series) => inside(points, series)),
+  ];
+}
+
+function nameOf({ points, series }: DataResult, place: At): string {
   const point = place.point === null ? '*' : (points[place.point]?.key as string);
   const name = place.series === null ? point : `${series?.[place.series]?.key}/${point}`;
   return place.previous ? `previous:${name}` : name;
 }
 
-function mask(result: DataResult, places: readonly Place[]): DataResult {
+function mask(result: DataResult, places: readonly At[]): DataResult {
   const changed = { ...result };
   const maskIn = (points: readonly DataPoint[], series: number | null) => {
     const kept = [...points];
@@ -116,27 +169,41 @@ function maskedLast<T extends { key: string }>(all: readonly T[], isMasked: (one
 }
 
 /** What to mask next. Everything found at once is masked at once: no order matters. */
-function toMask({ cells, equations }: Model, threshold: number): Set<Place> {
+function toMask(
+  { cells, equations }: Model,
+  thresholds: ReadonlyMap<string, number>,
+  budget: Budget,
+): { found: Set<Place>; whole: ReadonlySet<string> } {
   const found = new Set<Place>();
   const visible = ({ places }: Cell) => places.filter(({ masked }) => !masked);
   const maskAll = (cell: Cell) => {
     for (const place of visible(cell)) found.add(place);
   };
   const isCount = ({ kind }: Cell) => kind === 'count' || kind === 'distinct';
-  const isSmall = (value: number) => value > 0.5 && value < threshold - 0.5;
+  const isSmall = (value: number, { layer }: Cell) =>
+    value > 0.5 && value < (thresholds.get(layer) ?? 0) - 0.5;
 
   for (const cell of cells) {
-    const small = isCount(cell) && cell.value !== undefined && isSmall(cell.value);
+    const small = isCount(cell) && cell.value !== undefined && isSmall(cell.value, cell);
     if (cell.hidden || small) maskAll(cell);
   }
-  if (found.size > 0) return found;
+  if (found.size > 0) return { found, whole: new Set() };
 
-  const { known, via } = solve(equations);
+  budget.left -= equations.reduce((work, { terms }) => work + terms.length, 0);
+  const isUseful = usefulOf(cells);
+  const { known, via, unchecked } = solve(equations, isUseful, budget);
+  const whole = new Set(
+    unchecked.flatMap(({ terms, quotient }) =>
+      [...terms.map(({ cell }) => cell), ...(quotient ? [quotient] : [])].flatMap(({ places }) =>
+        places.map(({ block }) => block),
+      ),
+    ),
+  );
   const readerOf = (cell: Cell) => cell.value ?? known.get(cell);
   // Found by readers, though not to be shown. A zero is not a small count.
   const exposed = new Set<Cell>();
   for (const [cell, value] of known)
-    if ((cell.hidden && value !== 0) || (isCount(cell) && isSmall(value))) exposed.add(cell);
+    if ((cell.hidden && value !== 0) || (isCount(cell) && isSmall(value, cell))) exposed.add(cell);
   for (const cell of cells) {
     if (!cell.parts) continue;
     const { top, below, rest } = cell.parts;
@@ -148,12 +215,12 @@ function toMask({ cells, equations }: Model, threshold: number): Set<Place> {
       else if (rest && readerOf(rest) === 0) exposed.add(rest);
     } else if (top.kind === 'sum' && below.kind === 'count' && some && cell.value) {
       // Some values of the field may be missing: a mean gives their number, not that of the rows.
-      if (isSmall(Math.round(some / cell.value))) maskAll(cell);
+      if (isSmall(Math.round(some / cell.value), cell)) maskAll(cell);
     }
   }
   // Shown, or beside something that gives it.
   for (const cell of exposed) maskAll(cell);
-  if (found.size > 0) return found;
+  if (found.size > 0) return { found, whole };
 
   const equationsOf = new Map<Cell, Equation[]>();
   for (const equation of equations)
@@ -219,13 +286,20 @@ function toMask({ cells, equations }: Model, threshold: number): Set<Place> {
     const unknowns = terms.filter(({ cell }) => isUnknown(cell));
     if (unknowns.length < 2 || isUnknown(total)) continue;
     const left = terms.reduce((sum, { cell, by }) => sum - by * (readerOf(cell) ?? 0), 0);
-    if (isSmall(left)) maskNear([equation]);
+    if (isSmall(left, total)) maskNear([equation]);
   }
-  return found;
+  return { found, whole };
 }
 
+/** Whether anything depends on the value of a cell. */
+function usefulOf(cells: readonly Cell[]): (cell: Cell) => boolean {
+  const parts = new Set(cells.flatMap(({ parts }) => (parts ? [parts.top, parts.below] : [])));
+  return (cell) => cell.hidden || cell.kind === 'count' || cell.kind === 'distinct' || parts.has(cell);
+}
+
+const divisorOf = (a: number, b: number): number => (b === 0 ? a : divisorOf(b, a % b));
 /** What a reader finds. `via`: the equation that gives a value, when all the rest of it is known. */
-function solve(equations: readonly Equation[]) {
+function solve(equations: readonly Equation[], isUseful: (cell: Cell) => boolean, budget: Budget) {
   const known = new Map<Cell, number>();
   const via = new Map<Cell, Equation>();
   const readerOf = (cell: Cell) => cell.value ?? known.get(cell);
@@ -258,42 +332,70 @@ function solve(equations: readonly Equation[]) {
   }
   peel();
 
-  // A total that nothing else limits says nothing of its parts.
-  const uses = new Map<Cell, number>();
-  for (const { unknowns } of left) for (const { cell } of unknowns) uses.set(cell, (uses.get(cell) ?? 0) + 1);
-  let useful = left;
-  for (let before = -1; before !== useful.length; ) {
-    before = useful.length;
-    useful = useful.filter(({ equation: { total }, unknowns }) => {
-      if (!total || total.hidden || readerOf(total) !== undefined || uses.get(total) !== 1) return true;
-      for (const { cell } of unknowns) uses.set(cell, (uses.get(cell) as number) - 1);
-      return false;
-    });
+  // A total that nothing else limits says nothing of its parts. Nor do several sums of one total, when each of them
+  // has a rest of its own: whatever the parts are, the total may be larger, and each rest is what is missing.
+  const uses = new Map<Cell, Set<(typeof left)[number]>>();
+  for (const one of left)
+    for (const { cell } of one.unknowns) uses.set(cell, (uses.get(cell) ?? new Set()).add(one));
+  const isFree = (cell: Cell) => !cell.hidden && readerOf(cell) === undefined;
+  const hasRest = ({ equation: { total }, unknowns }: (typeof left)[number]) =>
+    unknowns.some(({ cell, by }) => cell !== total && by > 0 && isFree(cell) && uses.get(cell)?.size === 1);
+  const totals = new Set(left.flatMap(({ equation: { total } }) => (total && isFree(total) ? [total] : [])));
+  const dropped = new Set<(typeof left)[number]>();
+  for (let before = -1; before !== dropped.size; ) {
+    before = dropped.size;
+    for (const total of totals) {
+      const sums = [...(uses.get(total) ?? [])];
+      const isLimited =
+        sums.some(({ equation }) => equation.total !== total) || (sums.length > 1 && !sums.every(hasRest));
+      if (isLimited) continue;
+      for (const sum of sums) {
+        dropped.add(sum);
+        for (const { cell } of sum.unknowns) uses.get(cell)?.delete(sum);
+      }
+      totals.delete(total);
+    }
   }
+  const useful = left.filter((one) => !dropped.has(one));
 
   const inside = [...new Set(useful.flatMap(({ unknowns }) => unknowns.map(({ cell }) => cell)))];
   const ranks = new Map(inside.map((cell, rank) => [cell, rank]));
-  // A rate of 1/7 has a denominator of 7, 14, 21…
+  // A rate of 1/7 has a denominator of 7, 14, 21… and with another one of 2/9 on the same rows, 63, 126…
   const steps = new Map<Cell, number>();
+  // Nothing is divided by 0, and a rate that is not 0 has a numerator.
+  const leasts = new Map<Cell, number>();
   for (const { equation, unknowns } of useful)
     if (equation.quotient && unknowns.length === 2)
       unknowns.forEach(({ cell }, i) => {
         const step = Math.abs(unknowns[1 - i]?.by as number);
-        if (cell.kind === 'count' && Number.isInteger(step))
-          steps.set(cell, Math.max(step, steps.get(cell) ?? 1));
+        if (cell.kind !== 'count' || !Number.isInteger(step)) return;
+        const other = steps.get(cell) ?? 1;
+        const both = (step / divisorOf(step, other)) * other;
+        steps.set(cell, both > 1e9 ? Math.max(step, other) : both);
+        // The values of a mean may not be whole.
+        leasts.set(cell, equation.quotient?.parts?.top.kind === 'count' ? (steps.get(cell) as number) : 1);
       });
-  const answers = pinned(
+  const { found, unchecked } = pinned(
     inside.map((cell) => ({
       // Zeros are shown, except in a table of two groupings.
-      low: cell.kind === 'count' && cell.hidden && !cell.crossed ? 1 : 0,
+      low: leasts.get(cell) ?? (cell.kind === 'count' && cell.hidden && !cell.crossed ? 1 : 0),
       step: cell.kind === 'count' ? (steps.get(cell) ?? 1) : 0,
     })),
     useful.map(({ equation, unknowns }) => ({
       terms: unknowns.map(({ cell, by }) => [ranks.get(cell) as number, by] as const),
       value: sumOf(equation),
     })),
+    budget,
+    (members) => !members.some((rank) => isUseful(inside[rank] as Cell)),
   );
-  for (const [rank, value] of answers) known.set(inside[rank] as Cell, value);
+  for (const [rank, value] of found) known.set(inside[rank] as Cell, value);
+  const notChecked = new Set(unchecked.flat().map((rank) => inside[rank]));
   peel();
-  return { known, via };
+  return {
+    known,
+    via,
+    unchecked: useful.flatMap(({ equation, unknowns }) =>
+      unknowns.some(({ cell }) => notChecked.has(cell)) ? [equation] : [],
+    ),
+  };
 }

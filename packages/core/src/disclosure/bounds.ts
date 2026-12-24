@@ -10,16 +10,32 @@ export type Unknown = {
 export type Row = { terms: readonly (readonly [unknown: number, by: number])[]; value: number };
 
 const EPSILON = 1e-9;
-// Far beyond any real page. The unknowns not decided by then are said to be known: more is hidden.
-const MAX_PIVOTS = 20_000;
 const QUICK_PIVOTS = 1000;
+// Beyond, a rounding error may be larger than what tells two numbers apart.
+const MAX_SIZE = 1e7;
 
-/** The unknowns that have a single possible value, with this value. */
-export function pinned(unknowns: readonly Unknown[], rows: readonly Row[]): Map<number, number> {
+/** What may still be computed, in numbers read or written: the same on every machine, unlike a time. */
+export type Budget = { left: number; answers: Map<string, ReadonlyMap<number, number> | null> };
+export type Pinned = {
+  // The unknowns that have a single possible value, with this value.
+  found: Map<number, number>;
+  // Groups of unknowns that nobody could check: the budget is spent, or the numbers are too large.
+  unchecked: number[][];
+};
+
+/** `isIdle`: nothing depends on what is found of these unknowns. */
+export function pinned(
+  unknowns: readonly Unknown[],
+  rows: readonly Row[],
+  budget: Budget,
+  isIdle: (members: readonly number[]) => boolean = () => false,
+): Pinned {
   const found = new Map<number, number>();
+  const unchecked: number[][] = [];
   const rowsOf: Row[][] = unknowns.map(() => []);
   for (const row of rows) for (const [unknown] of row.terms) rowsOf[unknown]?.push(row);
   const seen = new Set<number>();
+  const groups: { members: number[]; linked: Set<Row> }[] = [];
   for (const start of unknowns.keys()) {
     if (seen.has(start)) continue;
     // Unknowns that no equation relates are apart: small tables are much faster than a large one.
@@ -36,48 +52,104 @@ export function pinned(unknowns: readonly Unknown[], rows: readonly Row[]): Map<
           members.push(other);
         }
       }
-    if (linked.size === 0) continue;
-    const ranks = new Map(members.map((member, rank) => [member, rank]));
-    const tableOf = (some: readonly Unknown[]) =>
-      [...linked].map(({ terms, value }) => {
-        const line = new Float64Array(members.length + 1);
-        line[members.length] = value;
-        for (const [unknown, by] of terms) {
-          const rank = ranks.get(unknown) as number;
-          line[rank] = (line[rank] as number) + by;
-          line[members.length] = (line[members.length] as number) - by * (some[rank] as Unknown).low;
-        }
-        return line;
-      });
-    const some = members.map((member) => unknowns[member] as Unknown);
-    const zeros = some.map(({ step }) => ({ low: 0, step }));
-    // When the least values cannot all be right, some of them are 0.
-    const answer = pinnedTogether(some, tableOf(some)) ?? pinnedTogether(zeros, tableOf(zeros));
-    for (const [rank, value] of answer ?? determined(tableOf(zeros)))
-      found.set(members[rank] as number, value);
+    if (linked.size > 0 && !isIdle(members)) groups.push({ members, linked });
   }
-  return found;
+  // The small ones first: a large one may take all that is left.
+  for (const { members, linked } of groups.sort((a, b) => a.members.length - b.members.length)) {
+    const ranks = new Map(members.map((member, rank) => [member, rank]));
+    const some = members.map((member) => unknowns[member] as Unknown);
+    const own = [...linked].map(({ terms, value }) => ({
+      value,
+      terms: terms.map(([unknown, by]) => [ranks.get(unknown) as number, by] as const),
+    }));
+    // Most groups are the same from one round of masks to the next.
+    const id = JSON.stringify([some, own.map(({ value, terms }) => [String(value), terms])]);
+    const known = budget.answers.get(id);
+    const answer = known === undefined ? answerOf(some, own, budget) : known;
+    budget.answers.set(id, answer);
+    if (!answer) unchecked.push(members);
+    else for (const [rank, value] of answer) found.set(members[rank] as number, value + 0);
+  }
+  return { found, unchecked };
+}
+
+/** Null: not checked. */
+function answerOf(
+  some: readonly Unknown[],
+  rows: readonly Row[],
+  budget: Budget,
+): Map<number, number> | null {
+  const width = some.length;
+  // Sums are only compared with one another, but a count must be told from the next one.
+  const isLarge = some.some(({ step }) => step > 0) && rows.some(({ value }) => Math.abs(value) > MAX_SIZE);
+  const tableOf = (unknowns: readonly Unknown[], of: readonly Row[]): Table =>
+    of.map(({ terms, value }) => {
+      const line = new Float64Array(width + 1);
+      line[width] = value;
+      for (const [rank, by] of terms) {
+        line[rank] = (line[rank] as number) + by;
+        line[width] = (line[width] as number) - by * (unknowns[rank] as Unknown).low;
+      }
+      return line;
+    });
+  try {
+    if (isLarge) return null;
+    spend(budget, rows.length * width);
+    const zeros = some.map(({ step }) => ({ low: 0, step }));
+    // A value that only readers know has no bounds for us, and must not hide those of the others.
+    const bounded = rows.filter(({ value }) => !Number.isNaN(value));
+    // When the least values cannot all be right, some of them are 0.
+    const answer =
+      pinnedTogether(some, tableOf(some, bounded), budget) ??
+      pinnedTogether(zeros, tableOf(zeros, bounded), budget);
+    const isExact = answer !== null && bounded.length === rows.length;
+    return new Map([...(isExact ? [] : determined(tableOf(zeros, rows), budget)), ...(answer ?? [])]);
+  } catch (error) {
+    if (error !== SPENT) throw error;
+    return null;
+  }
+}
+const SPENT = new Error('the budget is spent');
+function spend(budget: Budget, work: number): void {
+  budget.left -= work;
+  if (budget.left < 0) throw SPENT;
 }
 
 // Unknowns counted from their least value; the last column is the value of each row.
 type Table = Float64Array[];
-function pivot(table: Table, basis: number[], row: number, column: number, tolerance: number): void {
+function pivot(
+  table: Table,
+  basis: number[],
+  row: number,
+  column: number,
+  tolerance: number,
+  budget: Budget,
+): void {
   const line = table[row] as Float64Array;
   const width = line.length - 1;
   const by = line[column] as number;
-  for (let j = 0; j <= width; j++) line[j] = (line[j] as number) / by;
+  // Nearly all of them are 0.
+  const used: number[] = [];
+  for (let j = 0; j <= width; j++) {
+    if (line[j] === 0) continue;
+    line[j] = (line[j] as number) / by;
+    used.push(j);
+  }
+  let work = 4 * table.length + width;
   for (const other of table) {
     const times = other[column] as number;
     if (other === line || times === 0) continue;
-    for (let j = 0; j <= width; j++) {
+    work += used.length;
+    for (const j of used) {
       const left = (other[j] as number) - times * (line[j] as number);
       other[j] = Math.abs(left) < (j === width ? tolerance * 1e-3 : EPSILON) ? 0 : left;
     }
   }
   basis[row] = column;
+  spend(budget, work);
 }
 /** Leaves one row for each unknown of `basis`: the one that gives it, when the unknowns out of it are 0. */
-function eliminate(table: Table) {
+function eliminate(table: Table, budget: Budget) {
   const width = (table[0]?.length ?? 1) - 1;
   const at = (row: number, column: number) => table[row]?.[column] as number;
   const tolerance = EPSILON * Math.max(1, ...table.map((line) => Math.abs(line[width] as number) || 0));
@@ -85,11 +157,15 @@ function eliminate(table: Table) {
   for (let column = 0; column < width && basis.length < table.length; column++) {
     const row = basis.length;
     let best = row;
-    for (let i = row; i < table.length; i++)
-      if (Math.abs(at(i, column)) > Math.abs(at(best, column))) best = i;
-    if (Math.abs(at(best, column)) <= EPSILON) continue;
+    let size = 0;
+    for (let i = row; i < table.length; i++) {
+      const by = Math.abs((table[i] as Float64Array)[column] as number);
+      if (by > size) [best, size] = [i, by];
+    }
+    spend(budget, table.length - row);
+    if (size <= EPSILON) continue;
     [table[row], table[best]] = [table[best] as Float64Array, table[row] as Float64Array];
-    pivot(table, basis, row, column, tolerance);
+    pivot(table, basis, row, column, tolerance, budget);
   }
   // The equations left say nothing, or contradict the others: the data changed between two blocks.
   const left = table.splice(basis.length);
@@ -100,21 +176,25 @@ function eliminate(table: Table) {
 }
 
 /** What the equations determine whatever the least values are. */
-function determined(table: Table): Map<number, number> {
-  const { width, at, basis } = eliminate(table);
+function determined(table: Table, budget: Budget): Map<number, number> {
+  const { width, at, basis } = eliminate(table, budget);
   const isAlone = (row: number) =>
     (table[row] as Float64Array).every((by, j) => j === width || j === basis[row] || by === 0);
   return new Map(basis.flatMap((column, row) => (isAlone(row) ? [[column, at(row, width)] as const] : [])));
 }
 
 /** The simplex method, with the rule of Bland, which never turns in circles. Null: no values are possible. */
-function pinnedTogether(unknowns: readonly Unknown[], table: Table): Map<number, number> | null {
-  const { width, at, basis, tolerance, possible } = eliminate(table);
+function pinnedTogether(
+  unknowns: readonly Unknown[],
+  table: Table,
+  budget: Budget,
+): Map<number, number> | null {
+  const { width, at, basis, tolerance, possible } = eliminate(table, budget);
   if (!possible) return null;
   let pivots = 0;
   const turn = (row: number, column: number) => {
     pivots++;
-    pivot(table, basis, row, column, tolerance);
+    pivot(table, basis, row, column, tolerance, budget);
   };
 
   const isFree = (column: number) => !basis.includes(column);
@@ -135,7 +215,7 @@ function pinnedTogether(unknowns: readonly Unknown[], table: Table): Map<number,
     }
     if (row < 0) break;
     let column = entering(row, -1);
-    if (column < 0 || pivots > MAX_PIVOTS) return null;
+    if (column < 0) return null;
     for (let j = column; isQuick && j < width; j++) if (at(row, j) < at(row, column)) column = j;
     turn(row, column);
   }
@@ -148,12 +228,16 @@ function pinnedTogether(unknowns: readonly Unknown[], table: Table): Map<number,
     least[column] = Math.min(least[column] as number, value);
     most[column] = Math.max(most[column] as number, value);
   };
+  const values = new Float64Array(width);
   const meetAll = () => {
-    const values = new Float64Array(width);
-    for (const [row, column] of basis.entries()) values[column] = at(row, width);
-    values.forEach((value, column) => {
-      meet(column, value);
-    });
+    values.fill(0);
+    for (let row = 0; row < basis.length; row++) values[basis[row] as number] = at(row, width);
+    for (let column = 0; column < width; column++) {
+      const value = values[column] as number;
+      if (value < (least[column] as number)) least[column] = value;
+      if (value > (most[column] as number)) most[column] = value;
+    }
+    spend(budget, width);
   };
   /** Its first possible value, or null if it has several. */
   function onlyValue(column: number): number | null {
@@ -167,7 +251,7 @@ function pinnedTogether(unknowns: readonly Unknown[], table: Table): Map<number,
   meetAll();
   for (let target = 0; target < width; target++) {
     for (const up of [true, false]) {
-      while (onlyValue(target) !== null && pivots <= MAX_PIVOTS) {
+      while (onlyValue(target) !== null) {
         const row = basis.indexOf(target);
         // Not in the basis, it is at its least.
         if (row < 0 && !up) break;
@@ -175,10 +259,12 @@ function pinnedTogether(unknowns: readonly Unknown[], table: Table): Map<number,
         if (column < 0) break;
         let leaving = -1;
         let limit = Infinity;
+        spend(budget, table.length);
         for (let i = 0; i < table.length; i++) {
-          const by = at(i, column);
+          const line = table[i] as Float64Array;
+          const by = line[column] as number;
           if (by <= EPSILON) continue;
-          const ratio = Math.max(0, at(i, width)) / by;
+          const ratio = Math.max(0, line[width] as number) / by;
           const isFirst = leaving < 0 || (basis[i] as number) < (basis[leaving] as number);
           if (ratio < limit - EPSILON || (ratio <= limit + EPSILON && isFirst)) {
             limit = Math.min(limit, ratio);

@@ -576,6 +576,7 @@ export function compute({
     period: indicator.date ? plan.period : null,
     grouping: groupingOf(groupBy),
     compare,
+    ...(indicator.date && plan.previous ? { previousPeriod: plan.previous } : {}),
     points,
     total: total ?? null,
     ...(total === undefined ? { totalMasked: true as const } : {}),
