@@ -417,6 +417,7 @@ test.describe('a failure', () => {
     unavailable: /Réessayez dans un instant/,
     unreadable: /Signalez-la/,
     'export-quota': /Revenez demain/,
+    'asset-quota': /Prévenez la personne/,
     busy: /Réessayez dans quelques secondes/,
     'export-timeout': /Retirez des blocs/,
     unsupported: /Choisissez un autre/,

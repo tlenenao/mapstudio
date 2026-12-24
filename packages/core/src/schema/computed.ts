@@ -8,8 +8,24 @@ import { z } from './zod.ts';
 // A drawing: closed list of elements and attributes, so that a document can never carry a script.
 const svgTagSchema = z.enum(['svg', 'g', 'path', 'rect', 'circle', 'line', 'text', 'tspan']);
 const paint = z.union([hexColorSchema, z.literal('none')]);
-const text = (pattern: RegExp) => z.string().max(200_000, { abort }).regex(pattern, { abort });
+// A browser holds these numbers in 32 bits.
+const holds = (value: string) =>
+  (value.match(/(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) ?? []).every(
+    (number) => Math.fround(Number(number)) < Number.POSITIVE_INFINITY,
+  );
+const text = (pattern: RegExp) => z.string().max(200_000, { abort }).regex(pattern, { abort }).refine(holds);
 const numbers = text(/^[-+\d.eE, ]+$/);
+/** Four numbers, with two sides that a page can lay out. */
+const isBox = (value: string) => {
+  const box = value.split(' ').map(Number);
+  const [, , width = 0, height = 0] = box;
+  return (
+    box.length === 4 &&
+    box.every((number) => Math.abs(number) <= 100_000) &&
+    width >= 0.001 &&
+    height >= 0.001
+  );
+};
 // Every value has a known shape. Filtering `url(` instead would miss its CSS escapes.
 const svgAttributesSchema = z
   .strictObject({
@@ -25,13 +41,15 @@ const svgAttributesSchema = z
     width: size,
     height: size,
     d: text(/^[MmLlHhVvCcSsQqTtAaZz\d.eE+\-, ]*$/),
-    viewBox: numbers,
+    viewBox: numbers.refine(isBox),
     transform: text(/^(?:(?:translate|rotate|scale|matrix)\([-+\d.eE, ]+\) ?)+$/),
     fill: paint,
     stroke: paint,
+    'fill-rule': z.enum(['nonzero', 'evenodd']),
     'stroke-width': size,
     'stroke-dasharray': numbers,
     'stroke-linejoin': z.enum(['miter', 'round', 'bevel']),
+    'stroke-miterlimit': z.number().min(1).max(100),
     'stroke-linecap': z.enum(['butt', 'round', 'square']),
     // Quoted: without quotes, a name with a number is not valid CSS, and the browser ignores it.
     'font-family': z.templateLiteral(["'", fontFamilySchema, "'"]),

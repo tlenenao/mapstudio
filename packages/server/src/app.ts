@@ -2,6 +2,8 @@ import fastifyStatic from '@fastify/static';
 import type { AppConfig, AppSettings } from '@mapstudio/core';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Kysely } from 'kysely';
+import { assetRoutes } from './assets/routes.ts';
+import { createAssets } from './assets/store.ts';
 import { catalogueRoutes } from './catalogue/routes.ts';
 import { createCatalogue } from './catalogue/store.ts';
 import type { Config } from './config.ts';
@@ -93,6 +95,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const store = createStore(dependencies);
       definitionRoutes(api, store);
       api.register(exportRoutes(store, dependencies));
+      api.register(assetRoutes(createAssets(dependencies)));
     },
     { prefix: '/api' },
   );
