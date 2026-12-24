@@ -71,3 +71,15 @@ test('asks for its folder', () => {
   assert.equal(status, 1);
   assert.match(stderr, /Usage/);
 });
+test('serves the licence of amCharts beside its code, from the installed packages', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'sdk-assets-'));
+  try {
+    const target = join(folder, 'sdk');
+    const script = join(import.meta.dirname, 'sdk-assets.mjs');
+    assert.equal(spawnSync(process.execPath, [script, target]).status, 0);
+    assert.match(readFileSync(join(target, 'amcharts5/LICENSE'), 'utf8'), /Free amCharts license/);
+    assert.ok(existsSync(join(target, 'amcharts5/LICENSE-3RD-PARTY.md')));
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
