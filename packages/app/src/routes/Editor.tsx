@@ -49,7 +49,7 @@ function Page({
   const [onComposed] = useState(() => (composition: Composition) => {
     // The page of an older definition, or without the lines of its data yet: what is saved is better.
     const isLoading = composition.problems.some(({ kind }) => kind === 'loading');
-    if ((isLoading && false) || composition.definition !== store.getState().history.definition) return;
+    if (isLoading || composition.definition !== store.getState().history.definition) return;
     saving.composed(frozenLayoutOf(composition.document));
   });
   return (
