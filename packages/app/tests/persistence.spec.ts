@@ -564,6 +564,22 @@ test.describe('the library', () => {
     answer.resolve('served');
     await expect(dialog).toHaveCount(0);
   });
+  test('a creation under way does not hold the dialog of a removal', async ({ page, service }) => {
+    await signedIn(page);
+    const answer = Promise.withResolvers<'served'>();
+    service.fate = ({ name }) => (name === 'POST /' ? answer.promise : 'served');
+    await press(page, 'Nouvelle infographie');
+    await press(page, 'Supprimer « Bilan »');
+    const dialog = page.getByRole('dialog');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await press(page, 'Supprimer « Bilan »');
+    await dialog.getByRole('button', { name: 'Supprimer' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Bilan' })).toHaveCount(0);
+    answer.resolve('served');
+    await expect(heading(page)).toHaveText('Éditeur');
+  });
   test('a title of spaces still has a name, and a long word stays inside', async ({ page, service }) => {
     service.seed(ID, titled('   '));
     const long = '00000000-0000-4000-8000-000000000002';
@@ -620,6 +636,8 @@ test.describe('the library', () => {
     await press(page, 'Réessayer');
     await expect(page.getByRole('link', { name: 'Bilan' })).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
+    // Its button is gone.
+    await expect(heading(page)).toBeFocused();
   });
   test('gives the oldest ones on request', async ({ page, service }) => {
     for (let i = 0; i < 60; i++) {
