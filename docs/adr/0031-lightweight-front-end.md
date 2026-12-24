@@ -34,5 +34,3 @@ Les plafonds de 150 et 350 Ko portent sur le **Brotli** (qualité 11), en millie
 | Éditeur, sans l'éditeur de texte | 497,4 Ko | 159,9 Ko | 139,2 Ko | 350 Ko |
 
 Le Brotli pèse 13 % de moins que le gzip : l'écart avec l'ancienne mesure est un changement d'unité, pas un allègement.
-
-La construction ne garde des messages de React Aria que le français, et l'anglais, son repli : sans lui, une page qui contient une liste reste vide dans un navigateur réglé sur une autre langue. Le gain est nul sur les écrans actuels, qui n'emploient encore aucun composant à messages ; il est de 3,5 Ko sur l'ensemble des pages d'essai, qui les emploient.

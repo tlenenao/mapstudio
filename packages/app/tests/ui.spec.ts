@@ -178,28 +178,6 @@ test.describe('Select', () => {
   });
 });
 
-test.describe('the messages of React Aria', () => {
-  test('are in French, and the build holds no German ones', async ({ page }) => {
-    await page.getByRole('button', { name: 'Période' }).click();
-    await expect(button(page, 'Rejeter').first()).toBeAttached();
-    const scripts = await page.evaluate(async () => {
-      const files = document.querySelectorAll<HTMLElement>('script[src], link[rel=modulepreload]');
-      const urls = [...files].map((file) => file.getAttribute('src') ?? file.getAttribute('href') ?? '');
-      return (await Promise.all(urls.map(async (url) => (await fetch(url)).text()))).join();
-    });
-    expect(scripts).toContain('Rejeter');
-    expect(scripts).not.toContain('Schließen');
-  });
-  // React Aria follows the browser, not the page, and stops with an error when it finds no message.
-  test.describe('in a browser of another language', () => {
-    test.use({ locale: 'de-DE' });
-    test('do not prevent a list from opening', async ({ page }) => {
-      await page.getByRole('button', { name: 'Période' }).click();
-      await expect(page.getByRole('listbox')).toBeVisible();
-    });
-  });
-});
-
 test.describe('Dialog', () => {
   test('keeps the focus, closes with Escape and gives the focus back', async ({ page }) => {
     await button(page, 'Ouvrir').press('Enter');
