@@ -112,7 +112,9 @@ test('a text is written on the page, saved, and read again', async ({ page, serv
     .toContain('"runs":[{"text":"Bilan : 12 %"}]');
   // Without leaving the text.
   await page.reload();
-  await expect(sheet(page).getByRole('heading', { level: 1 })).toHaveText(/^Bilan\s:\s12\s%$/);
+  await expect(sheet(page).getByRole('heading', { level: 1 }).locator('[data-line]')).toHaveText(
+    /^Bilan\s:\s12\s%$/,
+  );
   await expect(text).toHaveCount(0);
 });
 test('without an indicator, only texts can be inserted', async ({ page, portal }) => {

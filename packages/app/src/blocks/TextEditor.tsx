@@ -240,21 +240,27 @@ const LINES = {
   right: [2, 14, 7, 14],
   justify: [2, 14, 2, 14],
 };
-function AlignIcon({ align }: { align: (typeof ALIGNMENTS)[number] }) {
+const alignPath = (align: (typeof ALIGNMENTS)[number]) => {
   const [x1, x2, x3, x4] = LINES[align];
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      width="16"
-      height="16"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      aria-hidden="true"
-    >
-      <path d={`M${x1} 3.5H${x2}M${x3} 8H${x4}M${x1} 12.5H${x2}`} />
-    </svg>
-  );
-}
+  return `M${x1} 3.5H${x2}M${x3} 8H${x4}M${x1} 12.5H${x2}`;
+};
+// Drawn, not written: a text on a button must be part of its name.
+const SUPERSCRIPT = 'M2 5.5L8 13M8 5.5L2 13M10.5 3.2C10.8 1.4 14 1.5 13.8 3.6C13.6 4.9 10.6 6 10.5 7.2H14.3';
+const SUBSCRIPT =
+  'M2 3L8 10.5M8 3L2 10.5M10.5 9.7C10.8 7.9 14 8 13.8 10.1C13.6 11.4 10.6 12.5 10.5 13.7H14.3';
+const Icon = ({ path }: { path: string }) => (
+  <svg
+    viewBox="0 0 16 16"
+    width="16"
+    height="16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    aria-hidden="true"
+  >
+    <path d={path} />
+  </svg>
+);
 
 // ProseMirror cleans what is dropped without saying where it lands: it would take the look of another paragraph.
 function refuse(_: unknown, event: DragEvent): boolean {
@@ -446,10 +452,16 @@ export default function TextEditor({
             labels.superscript,
             active.superscript,
             () => editor.commands.toggleSuperscript(),
-            'x²',
+            <Icon path={SUPERSCRIPT} />,
             '.',
           )}
-          {button(labels.subscript, active.subscript, () => editor.commands.toggleSubscript(), 'x₂', ',')}
+          {button(
+            labels.subscript,
+            active.subscript,
+            () => editor.commands.toggleSubscript(),
+            <Icon path={SUBSCRIPT} />,
+            ',',
+          )}
           {/* Elsewhere, a heading looks like the rest. */}
           {role === 'body' &&
             button(labels.heading, active.heading, () => toggleKind(editor, 'heading'), labels.heading)}
@@ -460,7 +472,7 @@ export default function TextEditor({
                 labels.align[align],
                 active.align === align,
                 () => editor.commands.setTextAlign(align),
-                <AlignIcon align={align} />,
+                <Icon path={alignPath(align)} />,
               )}
             </span>
           ))}

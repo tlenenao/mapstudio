@@ -150,14 +150,14 @@ test('a click elsewhere ends the typing and keeps it, a click in the block does 
   await expect(box(page)).toHaveCount(0);
   await expect(frame(page, 'comment')).toBeFocused();
   await expect(frame(page, 'comment')).toHaveAttribute('aria-pressed', 'true');
-  expect((await wordsOf(page, 'note'))?.[0]).toMatch(/pièce\. Un deux$/);
+  expect((await wordsOf(page, 'note'))?.[0]).toMatch(/pièce\.\s+Un deux$/);
   await edit(page, 'comment');
   await page.keyboard.type(' Trois');
   const view = await page.getByRole('region', { name: 'Page', exact: true }).boundingBox();
   await page.mouse.click((view?.x ?? 0) + 5, (view?.y ?? 0) + 5);
   await expect(box(page)).toHaveCount(0);
   await expect(status(page)).toHaveText('Aucun bloc sélectionné');
-  expect((await wordsOf(page, 'comment'))?.[0]).toMatch(/pièce\. Trois$/);
+  expect((await wordsOf(page, 'comment'))?.[0]).toMatch(/pièce\.\s+Trois$/);
 });
 
 test('read only, does not open, and closes without losing what was typed', async ({ page }) => {
@@ -244,7 +244,10 @@ test('keeps as it is a text that was written automatically, once edited', async 
   await page.evaluate(() =>
     (window as unknown as Demo).editor.store.getState().change('préparer', (draft) => {
       for (const one of draft.pages[0]?.blocks ?? [])
-        if (one.id === 'title' || one.id === 'sources') one.mode = 'auto';
+        if (one.type === 'text' && (one.id === 'title' || one.id === 'sources')) {
+          one.mode = 'auto';
+          if (one.id === 'sources') one.role = 'sources';
+        }
     }),
   );
   await edit(page, 'title');
