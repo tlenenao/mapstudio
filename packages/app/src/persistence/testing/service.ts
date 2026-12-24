@@ -22,6 +22,7 @@ export type Call = { name: string; tab: string; body: unknown; init: RequestInit
 /** What happens to a call. `lost`: the answer only. A number: that status, without any effect. */
 export type Fate = 'served' | 'unreachable' | 'lost' | number;
 
+const PAGE = 50;
 const LOCK_MS = 15 * 60_000;
 const MAX_BYTES = 2 * 1024 * 1024;
 const CODES: Record<number, ApiError['error']> = {
@@ -91,8 +92,25 @@ export function createFakeService() {
     stored.lock = { tab, expires: Date.now() + LOCK_MS };
     return { holder: 'you', expiresAt: new Date(stored.lock.expires).toISOString() };
   }
-  function serve(name: string, id: string, tab: string, body: unknown): [number, unknown] {
-    if (name === 'GET /') return [200, { items: [] }];
+  /** Those of the same moment as the last one come with it. */
+  function list(before: string | null) {
+    const all = [...definitions]
+      .map(([id, { revision, updatedAt, definition }]) => ({
+        ...{ id, revision, updatedAt },
+        ...{ title: definition.title.text, format: definition.parameters.format },
+      }))
+      .filter(({ updatedAt }) => before === null || updatedAt < before)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return all.filter(({ updatedAt }, index) => index < PAGE || updatedAt === all[PAGE - 1]?.updatedAt);
+  }
+  function serve(
+    name: string,
+    id: string,
+    tab: string,
+    body: unknown,
+    before: string | null,
+  ): [number, unknown] {
+    if (name === 'GET /') return [200, { items: list(before) }];
     if (name === 'POST /') {
       const request = createRequestSchema.safeParse(body);
       if (!request.success) throw new Refusal(400, { error: 'invalid' });
@@ -151,6 +169,7 @@ export function createFakeService() {
     names: () => calls.map(({ name }) => name),
     fetch: (async (input: string, init: RequestInit = {}) => {
       const [, id = '', part] = /^\/api\/definitions(?:\/([^/?]+))?(?:\/(lock))?/.exec(input) ?? [];
+      const before = new URL(input, 'http://service.example').searchParams.get('before');
       const headers = new Headers(init.headers);
       const name = [init.method, id ? part : '/'].filter(Boolean).join(' ');
       const body = typeof init.body === 'string' ? JSON.parse(init.body) : null;
@@ -163,7 +182,7 @@ export function createFakeService() {
       try {
         // Fastify refuses an empty body that says it is JSON.
         if (body === null && headers.has('content-type')) throw new Refusal(400, { error: 'invalid' });
-        const [status, content] = serve(name, id, call.tab, body);
+        const [status, content] = serve(name, id, call.tab, body, before);
         answer = status === 204 ? new Response(null, { status }) : Response.json(content, { status });
       } catch (error) {
         if (!(error instanceof Refusal)) throw error;

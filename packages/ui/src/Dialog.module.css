@@ -20,6 +20,7 @@
   display: grid;
   gap: var(--ms-space-4);
   padding: var(--ms-space-5);
+  overflow-wrap: anywhere;
   outline: none;
 }
 

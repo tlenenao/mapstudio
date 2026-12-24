@@ -67,7 +67,7 @@ test('a fact with a note under 0.25 is not given', () => {
 const strong = (indicator: string) =>
   inputOf({
     indicator,
-    points: groups(900, 100, 90, 80, 70, 60),
+    points: groups(500, 450, 100, 90, 80, 80),
     total: 1300,
     self: 'G0',
     trend: months([100, 200, 300, 400, 500], { indicator }),

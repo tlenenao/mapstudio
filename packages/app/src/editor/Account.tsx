@@ -1,20 +1,19 @@
 import type { Auth } from '@mapstudio/auth';
 import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useState, useSyncExternalStore } from 'react';
+import { signInAgain } from '../persistence/leave.ts';
+import { SignOut } from '../SignOut.tsx';
 import { texts } from '../texts.ts';
 import styles from './editor.module.css';
 
-/** The session, from the page of the author. Leaving it loses what is not saved: until 1.13, everything. */
-export function Account({ auth, isChanged }: { auth: Auth; isChanged: () => boolean }): ReactNode {
+/** The session, from the page of the author. `isKept`: every change is written somewhere. */
+export function Account({ auth, isKept }: { auth: Auth; isKept: boolean }): ReactNode {
   const { status } = useSyncExternalStore(auth.subscribe, auth.getState);
   const [failed, setFailed] = useState(false);
   const { session } = texts;
-  // ponytail: the question of the browser, which weighs nothing. 1.13 saves the page, and removes it.
-  const mayLeave = () => !isChanged() || confirm(session.leaving);
   const signIn = () => {
-    if (!mayLeave()) return;
     setFailed(false);
-    auth.signIn(location.pathname + location.search + location.hash).catch(() => setFailed(true));
+    signInAgain(auth, location.pathname + location.search).catch(() => setFailed(true));
   };
   return (
     <div className={styles.account}>
@@ -27,11 +26,11 @@ export function Account({ auth, isChanged }: { auth: Auth; isChanged: () => bool
             </Button>
           }
         >
-          {session.lost}
+          {session.lost} {isKept ? session.kept : session.notKept}
           {failed && ` ${session.failures.unavailable}`}
         </Banner>
       )}
-      <Button onPress={() => mayLeave() && void auth.signOut()}>{session.signOut}</Button>
+      <SignOut auth={auth} />
     </div>
   );
 }

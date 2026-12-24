@@ -1,19 +1,20 @@
+import { newDefinition } from '@mapstudio/core';
 import type { Page } from '@playwright/test';
-import { expect, expectAccessible, test as guarded } from './fixtures.ts';
-import { expectNoLeak, type Portal, signIn, simulatePortal } from './portal.ts';
+import { test as served } from './definitions.ts';
+import { expect, expectAccessible } from './fixtures.ts';
+import { expectNoLeak, signIn } from './portal.ts';
 
-const test = guarded.extend<{ portal: Portal }>({
-  portal: [
-    async ({ context, problems }, use) => {
-      // After the guard: its routes come first.
-      expect(problems).toEqual([]);
-      const portal = await simulatePortal(context);
+const ID = '00000000-0000-4000-8000-000000000001';
+const test = served.extend<{ ready: undefined }>({
+  ready: [
+    async ({ portal, service }, use) => {
+      service.seed(ID, newDefinition('page-1'));
       // Only 2024 is recorded, and a new block shows the last whole year, 2025.
       portal.before = ({ pathname }, { where }) =>
         pathname.endsWith('/query') && !['', '2024'].includes(yearOf(where))
           ? new Promise(() => {})
           : undefined;
-      await use(portal);
+      await use(undefined);
     },
     { auto: true },
   ],
@@ -24,14 +25,15 @@ const yearOf = (where = '') => /\d{4}(?=-01-01)/.exec(where)?.[0] ?? '';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true });
 const settings = (page: Page) => page.getByRole('complementary', { name: 'Réglages' });
-const announced = (page: Page) => page.getByRole('status').first();
-const warnings = (page: Page) => page.getByRole('status').nth(1);
+// After the one of the session.
+const announced = (page: Page) => page.getByRole('main').getByRole('status').nth(1);
+const warnings = (page: Page) => settings(page).getByRole('status').first();
 const sheet = (page: Page) => page.getByRole('region', { name: 'Page' });
 const drawing = (page: Page, name: RegExp | string) => sheet(page).getByRole('img', { name });
 const blocks = (page: Page) => page.locator('[data-block]');
 
 async function open(page: Page) {
-  await page.goto('/e/some-id');
+  await page.goto(`/e/${ID}`);
   await signIn(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Éditeur');
   await expect(button(page, 'Chiffre clé')).toBeVisible();
@@ -334,9 +336,10 @@ test.describe('the session', () => {
       expect(fields).toBeGreaterThan(6);
     }
   });
-  test('lost, keeps the page and its work, and warns before leaving it', async ({
+  test('lost, keeps the page and its work, and finds them again', async ({
     page,
     portal,
+    service,
     baseURL,
   }) => {
     await open(page);
@@ -346,40 +349,38 @@ test.describe('the session', () => {
     portal.oauth.accessTokens.clear();
     portal.oauth.options.failure = 'refused';
     await field(page, 'Année').fill('2023');
+    const { before } = portal;
     portal.before = () => undefined;
     await field(page, 'Année').fill('2022');
     await expect(page.getByRole('alert')).toContainText(
       'Votre session a expiré. Votre travail est conservé.',
     );
-    await expect(page).toHaveURL(`${baseURL}/e/some-id`);
+    await expect(page).toHaveURL(`${baseURL}/e/${ID}`);
     await expect(blocks(page)).toHaveCount(2);
     await expectAccessible(page);
-    const asked: string[] = [];
-    page.once('dialog', (dialog) => {
-      asked.push(dialog.message());
-      void dialog.dismiss();
-    });
-    await button(page, 'Se reconnecter').click();
-    expect(asked).toEqual([expect.stringContaining('vos modifications seront perdues')]);
-    await expect(button(page, 'Se reconnecter')).toBeFocused();
-    await expect(blocks(page)).toHaveCount(2);
+    expect(service.log).toEqual([]);
     portal.oauth.options.failure = 'none';
-    page.once('dialog', (dialog) => void dialog.accept());
+    // 2022 is not recorded.
+    portal.before = before;
     await button(page, 'Se reconnecter').click();
-    await expect(settings(page)).toContainText('La page est vide.');
-    await expect(page).toHaveURL(`${baseURL}/e/some-id`);
+    await expect(page.getByText(/modifications de votre dernière visite/)).toBeVisible();
+    await expect(blocks(page)).toHaveCount(2);
+    // Still its own: neither read only, nor « ouverte dans un autre onglet ».
+    await expect(button(page, 'Chiffre clé')).toBeVisible();
+    await expect(page).toHaveURL(`${baseURL}/e/${ID}`);
+    await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(2);
     await expectNoLeak(page, portal);
   });
-  test('ends with a button, at once when there is nothing to lose', async ({ page, portal }) => {
+  test('ends with a button, once the page is saved', async ({ page, portal, service }) => {
     await open(page);
-    await button(page, 'Se déconnecter').click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
-    await signIn(page);
     await insert(page, 'Chiffre clé');
-    page.once('dialog', (dialog) => void dialog.accept());
     await button(page, 'Se déconnecter').click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion');
+    expect(service.find(ID).definition.pages[0]?.blocks).toHaveLength(2);
+    expect(service.find(ID).lock).toBeNull();
     await expectNoLeak(page, portal);
+    await signIn(page);
+    await expect(blocks(page)).toHaveCount(2);
   });
   test('ends from the library too', async ({ page }) => {
     await page.goto('/');
@@ -391,7 +392,7 @@ test.describe('the session', () => {
 test('says that the data client did not load, and tries again', async ({ page, portal }) => {
   expect(portal.queries).toEqual([]);
   await page.route(/\/assets\/open-.*\.js/, (route) => route.abort());
-  await page.goto('/e/some-id');
+  await page.goto(`/e/${ID}`);
   await signIn(page);
   await expect(page.getByRole('alert')).toHaveText(/ne répond pas/);
   await page.unroute(/\/assets\/open-.*\.js/);
