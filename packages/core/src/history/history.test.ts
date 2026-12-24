@@ -76,6 +76,16 @@ test('typing makes one step to undo, but every change is emitted', () => {
   expect(title(ab.history, 'ABC', info('c4', 6500, 'title')).history.past.length).toBe(3);
   expect(title(ab.history, 'ABC', info('c5', 5700, 'other')).history.past.length).toBe(3);
 });
+test('a letter typed then erased leaves no step, but both are sent', () => {
+  const a = title(three, 'A', info('c1', 5000, 'title')).history;
+  const start = three.definition.title.text;
+  const back = title(a, start, info('c2', 5500, 'title'));
+  expect(back.emitted?.patches).toEqual([{ op: 'replace', path: '/title/text', value: start }]);
+  expect(back.history.definition).toEqual(three.definition);
+  expect(back.history.past).toEqual(three.past);
+  // Not merged: a step like any other.
+  expect(title(a, start, info('c3', 6500, 'title')).history.past.length).toBe(3);
+});
 test('undoing a long run of typing stays small enough to be saved', () => {
   let history = three;
   for (let i = 1; i <= 1000; i++)
