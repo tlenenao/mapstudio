@@ -13,6 +13,7 @@ import {
   pageOf,
   parseDefinition,
   type SvgNode,
+  type TextRole,
 } from '../schema/index.ts';
 import { VERSION_1 } from '../schema/testing/version-1.ts';
 import { SKINS, themeOf } from '../theme/index.ts';
@@ -177,6 +178,12 @@ describe('contrast', () => {
     expect(found(page(enough), 'contrast')).toEqual([]);
     expect(found(page(less), 'contrast')).toHaveLength(1);
   });
+  test('of a long line, over its whole length', () => {
+    const line = textBlock('text', freely(20, 20, 170, 20, 0, 1), LONG.slice(0, 85));
+    const page = (x: number) => input([shapeBlock('band', freely(x, 15, 25, 30), '#000000'), line]);
+    for (const x of [50, 75, 120])
+      expect(found(page(x), 'contrast')).toMatchObject([{ others: ['band'], detail: { ratio: 1 } }]);
+  });
   test('a line needs 3:1 once its colour is chosen', () => {
     const page = (color: string | null, shape: 'line' | 'frame' = 'line') =>
       input([shapeBlock('rule', freely(20, 20, 100, 4), color, shape)]);
@@ -248,6 +255,15 @@ describe('text', () => {
       { level: 'warning', block: 'text', detail: { size: less, least: enough } },
     ]);
   });
+  test('only the sources and the notes may be as small as the engine makes them on a banner', () => {
+    const page = (role: TextRole) =>
+      produce(withFormat([textBlock('text', inSlot('main'), 'Bilan', role)], 'banner'), ({ document }) => {
+        const content = document.pages[0]?.blocks[0]?.content;
+        if (content?.kind === 'text') for (const { style } of content.paragraphs) style.size = 7.2;
+      });
+    expect([page('sources'), page('note')].flatMap(checkPage)).toEqual([]);
+    expect(found(page('body'), 'small-text')).toMatchObject([{ detail: { size: 7.2, least: 9 } }]);
+  });
   test('out of its frame', () => {
     // A single line. An automatic density would take a smaller text.
     const page = (height: number) =>
@@ -309,6 +325,29 @@ describe('places', () => {
     const frame = shapeBlock('frame', freely(20, 20, 80, 40, 0, 3), null, 'frame');
     expect(found(input([behind, frame]), 'overlap')).toEqual([]);
   });
+  test('a photograph that hides most of another one is only told', () => {
+    const page = (x: number, rotation = 0) =>
+      input([
+        imageBlock('under', freely(20, 20, 40, 30)),
+        imageBlock('over', freely(x, 20, 40, 30, rotation, 1)),
+      ]);
+    expect(checkPage(page(35))).toEqual([
+      { rule: 'overlap', level: 'info', block: 'over', others: ['under'], detail: {} },
+    ]);
+    expect(checkPage(page(20, 90))).toHaveLength(1);
+    expect(checkPage(page(45))).toEqual([]);
+  });
+  test('a photograph or a map cut by the edge of the paper, beyond the bleed', () => {
+    const page = (block: Block, format: FormatId = 'a4-portrait') =>
+      found(withFormat([block], format), 'safe-zone');
+    // The bleed is 3 mm.
+    expect(page(imageBlock('photo', freely(-3, -3, 216, 100)))).toEqual([]);
+    expect(page(imageBlock('photo', freely(-4, 20, 60, 40)))).toEqual([
+      { rule: 'safe-zone', level: 'warning', block: 'photo', others: [], detail: { margin: -4, least: -3 } },
+    ]);
+    expect(page(mapBlock('map', freely(180, 20, 60, 40)))).toHaveLength(1);
+    expect(page(imageBlock('photo', freely(-4, 20, 60, 40)), 'slide')).toEqual([]);
+  });
   test('two blocks of the grid', () => {
     const page = (shift: number) =>
       produce(input([chartBlock('a', inSlot('main')), chartBlock('b', inSlot('side'))]), ({ document }) => {
@@ -333,6 +372,15 @@ describe('places', () => {
     // Turned by 45°, its box is wider than itself is near: only its real outline counts.
     const corner = input([at('a', 20, 20), chartBlock('b', freely(62, 52, 30, 30, 45, 2))]);
     expect(found(corner, 'too-close')).toEqual([]);
+    // A caption is meant to be close to its picture; two texts are not.
+    const caption = textBlock('caption', freely(20, 53, 40, 8, 0, 2));
+    for (const above of [
+      at('a', 20, 20),
+      imageBlock('a', freely(20, 20, 40, 30)),
+      mapBlock('a', freely(20, 20, 40, 30)),
+    ])
+      expect(found(input([above, caption]), 'too-close')).toEqual([]);
+    expect(found(input([textBlock('a', freely(20, 49, 40, 8)), caption]), 'too-close')).toHaveLength(1);
     // A line under a title is meant to be there.
     const rule = shapeBlock('rule', freely(20, 51, 40, 1, 0, 2), null, 'line');
     expect(found(input([at('a', 20, 20), rule]), 'too-close')).toEqual([]);
@@ -498,6 +546,8 @@ test('what stops the export comes first, then the reading order', () => {
 
 const small = { width: 600, height: 450 };
 const photo = new Map([['photo', small]]);
+// Charts that `main` can hold on this page.
+const FULL = 21;
 const LIMITED: Template = { ...GRID_TEMPLATE, maxBlocks: { airy: 1, standard: 1, dense: 3 } };
 const free = (id: string, place: Placement) => chartBlock(id, place);
 const FIXABLE: [string, CheckInput][] = [
@@ -547,7 +597,10 @@ const FIXABLE: [string, CheckInput][] = [
     ]),
   ],
   ['too-close', input([free('a', freely(20, 20, 50, 40)), free('b', freely(72, 20, 50, 40, 0, 1))])],
+  // The closest place would cover the first one.
+  ['too-close', input([kpiBlock('a', freely(20, 20, 60, 40)), kpiBlock('b', freely(84, 20, 60, 40, 0, 1))])],
   ['safe-zone', input([textBlock('text', freely(1, 20, 60, 20))])],
+  ['safe-zone', input([imageBlock('image', freely(-20, 20, 60, 40))])],
   ['safe-zone', input([textBlock('text', freely(180, 290, 60, 20, 20), LONG)])],
   ['two-heroes', input([kpiBlock('a', inSlot('hero')), kpiBlock('b', inSlot('hero', 1))])],
 ];
@@ -590,6 +643,42 @@ test('no fix is proposed when it would not help, or would cost something else', 
   ]);
 });
 
+test('no fix is proposed when it would damage the rest of the page', () => {
+  const fixed = (rule: RuleId, page: CheckInput) => {
+    const [finding] = found(page, rule);
+    expect(finding).toBeDefined();
+    return fixOf(finding as Finding, page) !== null;
+  };
+  const slide = (x: number, ...others: Block[]) =>
+    withFormat([free('chart', freely(x, 20, 60, 40)), ...others], 'slide');
+  expect(fixed('small-text', slide(20))).toBe(true);
+  // Larger, the chart would cover the photograph, or leave the page.
+  expect(fixed('small-text', slide(20, imageBlock('photo', freely(84, 20, 60, 40, 0, 1))))).toBe(false);
+  expect(fixed('small-text', slide(444))).toBe(false);
+  // In the margin, the chart would be too close to the next one.
+  const edge = free('edge', freely(1, 20, 60, 40, 0, 1));
+  expect(fixed('safe-zone', input([edge]))).toBe(true);
+  expect(fixed('safe-zone', input([edge, free('next', freely(78, 20, 60, 40))]))).toBe(false);
+  // What was only told would become a warning: further to the right, the photograph also hides the words.
+  const images = (...turned: Block[]) =>
+    input([
+      ...turned,
+      imageBlock('left', freely(15, 60, 60, 100, 0, 1)),
+      imageBlock('under', freely(95, 85, 30, 30, 0, 2)),
+      imageBlock('over', freely(79, 85, 60, 40, 0, 3)),
+    ]);
+  expect(fixed('too-close', images())).toBe(true);
+  expect(fixed('too-close', images(textBlock('text', freely(100, 104, 50, 8, 180))))).toBe(false);
+  // The slot is full: the figure would disappear.
+  const full = Array.from({ length: FULL }, (_, i) => chartBlock(`c${i}`, inSlot('main', i)));
+  const heroes = [kpiBlock('a', inSlot('hero')), kpiBlock('b', inSlot('hero', 1))];
+  expect(fixed('two-heroes', input(heroes))).toBe(true);
+  expect(fixed('two-heroes', input([...heroes, ...full]))).toBe(false);
+  // A coloured panel would lose its place and its size.
+  const panel = shapeBlock('panel', freely(20, 100, 100, 100), '#1f5a96');
+  expect(fixed('overlap', input([textBlock('text', inSlot('main'), LONG), panel]))).toBe(false);
+});
+
 test('a large page is checked fast enough for an idle moment', () => {
   const blocks = Array.from({ length: 200 }, (_, i) =>
     i % 2 === 0
@@ -598,9 +687,12 @@ test('a large page is checked fast enough for an idle moment', () => {
   );
   const page = input(blocks);
   checkPage(page);
-  const start = performance.now();
-  checkPage(page);
-  // 50 ms are meant; a shared machine takes longer.
-  expect(performance.now() - start).toBeLessThan(500);
+  // The best of five: a shared machine stops now and then.
+  const times = Array.from({ length: 5 }, () => {
+    const start = performance.now();
+    checkPage(page);
+    return performance.now() - start;
+  });
+  expect(Math.min(...times)).toBeLessThan(50);
   expect(pageOf(page.definition).blocks).toHaveLength(200);
 });
