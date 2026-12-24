@@ -79,6 +79,13 @@ test.each<[string, string, Partial<ReturnType<typeof countObjects>>]>([
 test('counts every glyph of the result, where Ghostscript may join texts', async () => {
   const pdf = await sheetPdf({ content: 'BT /F1 9 Tf 700 9 Td (abc) Tj ET' });
   expect(countObjects(pdf, true).glyphs).toBe(3);
+  const [before, after] = await Promise.all(
+    [
+      sheetPdf({ content: 'BT /F1 9 Tf 9 9 Td (abc) Tj ET' }),
+      printerPdf({ content: 'BT /F1 9 Tf 700 9 Td (abc) Tj ET' }),
+    ].map(async (sheet) => withBoxes(await sheet).save()),
+  );
+  expect(await verifyPrinterPdf(before as Uint8Array, after as Uint8Array)).toEqual([]);
 });
 test('nothing invisible stands for what was lost', async () => {
   const sheet = withBoxes(await sheetPdf({ content: '100 100 9 9 re f q 9 0 0 9 100 100 cm /Im0 Do Q' }));
