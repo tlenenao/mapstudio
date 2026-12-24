@@ -1,0 +1,34 @@
+ISOcoated_v2_bas.ICC: ISO Coated v2 (basICColor), a CMYK output profile made from the FOGRA39 characterization data.
+Source: icc-profiles-basiccolor-printing2009 1.2.0, default_profiles/printing/ISOcoated_v2_bas.ICC, unmodified.
+https://sourceforge.net/projects/openicc/files/basICColor-Profiles/
+SHA-256 of the archive (tar.gz): 9dfe89f08c934ad4b5ec9d3eda1f1cccb959168ba1ca873a9790deb5236d61d4
+SHA-256 of the profile: 7cdd1a643a1703fe62c30cd0cd2aba0fb01ae8d5a1ac985c8f8964ff73e4fae0
+The text below is the file COPYING of that archive. The profile itself carries an older notice, its `cprt` tag:
+"basICColor CMYKick v1.2 - Copyright (c) 2006-2007 Color Solutions, All Rights Reserved."
+The Debian package icc-profiles-free holds the same folder. Its copyright file gives the zlib licence too, but names
+another holder for it: "2005-2011  Kai-Uwe Behrmann <www.behrmann.name>".
+
+Open Source Initiative OSI - The zlib/libpng License:Licensing
+[OSI Approved License]
+The zlib/libpng License
+
+Copyright (c) 2007-2010, basICColor GmbH
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+claim that you wrote the original software. If you use this software
+in a product, an acknowledgment in the product documentation would be
+appreciated but is not required.
+
+2. Altered source versions must be plainly marked as such, and must not be
+misrepresented as being the original software.
+
+3. This notice may not be removed or altered from any source distribution.
+

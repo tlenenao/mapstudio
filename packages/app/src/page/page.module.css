@@ -12,8 +12,9 @@
 .fill {
   position: absolute;
 }
-/* A line may be wider than its column. */
-.block {
+/* The line of a text may be wider than its column. The line of a shape is never cut: in a block thinner than a pixel,
+   nothing would be left of it. */
+.block:not([data-line-shape]) {
   overflow: clip;
 }
 .drawing svg {

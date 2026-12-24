@@ -4,6 +4,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "@fastify/static": "11.0.0",
     "@fontsource/source-sans-3": "5.3.2",
     "@fontsource/source-serif-4": "5.3.2",
     "@mapstudio/core": "workspace:*",

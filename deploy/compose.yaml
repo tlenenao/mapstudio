@@ -59,11 +59,12 @@ services:
     environment:
       PORT: "21001"
       HOME: /tmp
-    tmpfs: [/tmp]
+    # Counted in the memory below. An A3 page takes a small part of it: a fault stops here, not with the whole service.
+    tmpfs: ["/tmp:size=512m"]
     networks: [rendering]
     mem_limit: 1536m
     memswap_limit: 1536m
-    # About 70 at rest.
+    # Two exports at once, each with its own Chromium. At rest, no Chromium runs.
     pids_limit: 512
     healthcheck:
       test:
