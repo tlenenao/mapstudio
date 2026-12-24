@@ -29,9 +29,11 @@ const svgAttributesSchema = z
     transform: text(/^(?:(?:translate|rotate|scale|matrix)\([-+\d.eE, ]+\) ?)+$/),
     fill: paint,
     stroke: paint,
+    'fill-rule': z.enum(['nonzero', 'evenodd']),
     'stroke-width': size,
     'stroke-dasharray': numbers,
     'stroke-linejoin': z.enum(['miter', 'round', 'bevel']),
+    'stroke-miterlimit': z.number().min(1).max(100),
     'stroke-linecap': z.enum(['butt', 'round', 'square']),
     // Quoted: without quotes, a name with a number is not valid CSS, and the browser ignores it.
     'font-family': z.templateLiteral(["'", fontFamilySchema, "'"]),

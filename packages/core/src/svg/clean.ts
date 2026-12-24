@@ -22,6 +22,8 @@ const MAX_TEXT = 1_000_000;
 const MAX_PATH = 200_000;
 const MAX_USES = 3;
 const MAX_COPIES = 1_000;
+// That of the schema.
+const MAX_MITER_LIMIT = 100;
 
 class Refusal extends Error {}
 const refuse = (problem: SvgProblem): never => {
@@ -461,7 +463,9 @@ function clean(root: RawNode): { drawing: SvgNode; ignored: SvgProblem[] } {
     // Path, polyline or polygon: the only ones with holes and sharp corners.
     const isFree = tag.startsWith('p');
     if (fill !== 'none') opaque(state['fill-opacity']);
-    if (isFree && fill !== 'none' && state['fill-rule'] !== 'nonzero') refuse('too-complex');
+    // Written here only, where they show. From the file: the schema checks them.
+    if (isFree && fill !== 'none' && state['fill-rule'] !== 'nonzero')
+      Object.assign(result.attributes, { 'fill-rule': state['fill-rule'] });
     if (stroke === 'none') return result;
     opaque(state['stroke-opacity']);
     if (fill !== 'none' && state['paint-order'] !== 'normal') refuse('too-complex');
@@ -473,7 +477,9 @@ function clean(root: RawNode): { drawing: SvgNode; ignored: SvgProblem[] } {
     // The corners of a rectangle never reach a limit above 1.42.
     const limit = Number(state['stroke-miterlimit']);
     if ((isFree || !(limit > 1.42)) && state['stroke-linejoin'] === 'miter' && limit !== 4)
-      refuse('too-complex');
+      Object.assign(result.attributes, {
+        'stroke-miterlimit': limit > MAX_MITER_LIMIT ? refuse('too-complex') : limit,
+      });
     return result;
   }
 

@@ -79,6 +79,7 @@ const UNSURE = new Set<FailureCode>(['offline', 'unavailable', 'too-recent']);
 export const mayBeCreated = (error: unknown) => !(error instanceof ApiFailure) || UNSURE.has(error.code);
 
 type RequestDeps = { auth: Pick<Auth, 'freshToken' | 'refresh'>; fetch: typeof fetch; tab: string };
+/** `body`: a `Blob` leaves as it is, under its own type. Anything else is written in JSON. */
 export type RequestOptions = { body?: unknown; keepalive?: boolean; signal?: AbortSignal };
 /** Resolves with an accepted answer only. Rejects with an `ApiFailure`. `path`: from the root, `/api/…`. */
 export type SignedRequest = (method: string, path: string, options?: RequestOptions) => Promise<Response>;
@@ -97,6 +98,8 @@ export function createRequest(deps: RequestDeps): SignedRequest {
 
   return async (method, path, options = {}) => {
     const { body, keepalive = false, signal } = options;
+    const isFile = body instanceof Blob;
+    const content = isFile ? body : JSON.stringify(body);
     const send = async (fresh: Promise<{ token: string }>) => {
       const { token } = await fresh.catch((error: AuthError) => {
         throw new ApiFailure(error.code === 'session-lost' ? 'unauthenticated' : 'offline');
@@ -107,9 +110,9 @@ export function createRequest(deps: RequestDeps): SignedRequest {
           'X-Esri-Authorization': `Bearer ${token}`,
           'X-Tab': tab,
           // Only with a body: the service refuses an empty one that says it is JSON.
-          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(body === undefined ? {} : { 'Content-Type': isFile ? body.type : 'application/json' }),
         },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(body === undefined ? {} : { body: content }),
         signal: signal ?? AbortSignal.timeout(TIMEOUT_MS),
         redirect: 'error',
         keepalive,
