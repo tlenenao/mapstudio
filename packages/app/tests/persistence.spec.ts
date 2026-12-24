@@ -584,8 +584,9 @@ test.describe('the library', () => {
   test.describe('late in the evening', () => {
     test.use({ fixedClock: false });
     test('gives the day once midnight has passed', async ({ page }) => {
-      await page.clock.install({ time: '2026-01-15T23:59:00+01:00' });
       await signedIn(page);
+      await page.clock.install({ time: '2026-01-15T23:59:00+01:00' });
+      await page.reload();
       await says(page, /modifiée à 08:42/);
       await page.clock.runFor(70_000);
       await says(page, /modifiée le 15 janvier 2026 à 08:42/);

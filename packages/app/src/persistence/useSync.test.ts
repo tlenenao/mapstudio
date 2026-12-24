@@ -172,6 +172,10 @@ test('another device takes over while a change waits here: it is counted, and ke
   await saving.flush();
   expect(saving.getView().state).toMatchObject({ status: 'locked', pending: 1, unwritten: 0 });
   expect(await stored()).toMatchObject({ pending: [{}] });
+  // Signed in again, it asks before evicting the other.
+  const auth = authOf();
+  await signInAgain(auth, '/e/x');
+  expect(auth.signIn).toHaveBeenCalledWith('/e/x');
 });
 test('says why the last call failed, until one succeeds', async () => {
   const saving = begin();
@@ -184,6 +188,33 @@ test('says why the last call failed, until one succeeds', async () => {
   service.fate = () => 'served';
   await saving.flush();
   expect(saving.getView().state).toMatchObject({ status: 'saved', failure: null });
+});
+test('says why the opening shows only what this device has', async () => {
+  const first = begin();
+  await settle();
+  fail('PATCH', 'unreachable');
+  await write(first, 'mine');
+  await first.close();
+  const reopened = async (fate: Fate, name?: string) => {
+    service.fate = (call) => (!name || call.name === name ? fate : 'served');
+    const saving = begin();
+    await settle();
+    return saving;
+  };
+  const refused = await reopened(413, 'PATCH');
+  expect(refused.getView().state).toMatchObject({ status: 'rejected', failure: 'too-large' });
+  service.fate = () => 'served';
+  await refused.close();
+  const silent = await reopened('unreachable');
+  expect(silent.getView().state).toMatchObject({ status: 'offline', failure: 'offline' });
+  service.fate = () => 401;
+  await silent.flush();
+  expect(silent.getView().state).toMatchObject({ status: 'offline', failure: 'unauthenticated' });
+  service.fate = () => 'served';
+  service.definitions.clear();
+  await silent.close();
+  const deleted = await reopened('served');
+  expect(deleted.getView().state).toMatchObject({ status: 'rejected', failure: 'not-found', pending: 1 });
 });
 test('opened twice at once: the first is not a failure', async () => {
   const saving = begin();
@@ -355,9 +386,12 @@ test('read only as soon as the person leaves: a change would be written nowhere'
   await settle();
   const answer = Promise.withResolvers<Fate>();
   service.fate = ({ name }) => (name === 'DELETE lock' ? answer.promise : 'served');
-  const leaving = signOut(authOf(), { mayLose: () => false, drafts: drafts() });
+  const auth = authOf();
+  const leaving = signOut(auth, { mayLose: () => false, drafts: drafts() });
   await settle();
   expect(saving.getView().state.readOnly).toBe(true);
+  // Its token still gives the lock back.
+  expect(auth.signOut).not.toHaveBeenCalled();
   answer.resolve('served');
   expect(await leaving).toBe(true);
 });

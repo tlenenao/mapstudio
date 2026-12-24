@@ -28,6 +28,7 @@ const formats: Record<FormatId, string> = {
   banner: 'Bandeau, 1500 × 500',
 };
 const changes = (count: number) => (count > 1 ? `${count} modifications` : 'Une modification');
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const size = ({ cols, rows }: { cols: number; rows: number }) =>
   `${cols} colonne${cols > 1 ? 's' : ''} sur ${rows} rangée${rows > 1 ? 's' : ''}`;
 
@@ -51,9 +52,11 @@ export const texts = {
     removed: (title: string) => `« ${title} » est supprimée.`,
     cancel: 'Annuler',
     retry: 'Réessayer',
-    notLoaded: 'La bibliothèque n’a pas pu être lue : MapStudio ne répond pas.',
-    notRemoved: 'La suppression n’a pas été confirmée : MapStudio ne répond pas.',
-    notCreated: 'L’infographie n’a pas été créée : MapStudio a refusé la demande.',
+    removing: 'Suppression en cours…',
+    untitled: 'Sans titre',
+    notLoaded: (cause: string) => `La bibliothèque n’a pas pu être lue : ${cause}.`,
+    notRemoved: (cause: string) => `La suppression n’a pas été confirmée : ${cause}.`,
+    notCreated: (cause: string) => `L’infographie n’a pas été créée : ${cause}.`,
     perhapsCreated:
       'MapStudio n’a pas confirmé la création : l’infographie existe peut-être déjà. Regardez la liste avant de recommencer.',
   },
@@ -65,12 +68,24 @@ export const texts = {
     saved: (at: string) => `Enregistré ${at}`,
     saving: 'Enregistrement…',
     local: 'Enregistré sur cet appareil',
-    offline: 'Enregistré sur cet appareil. MapStudio ne répond pas, nouvel essai automatique.',
-    offlineUnwritten: 'Non enregistré. MapStudio ne répond pas : gardez cette page ouverte.',
-    offlineReading: 'Lecture seule : MapStudio ne répond pas. Voici ce que cet appareil a gardé.',
+    // After a colon, or at the beginning of a sentence.
+    causes: {
+      silent: 'MapStudio ne répond pas',
+      session: 'votre session a expiré',
+      quota: 'MapStudio reçoit trop de demandes',
+      recent: 'MapStudio doit être rechargé',
+      refused: 'MapStudio a refusé la demande',
+    },
+    offline: (cause: string) => `Enregistré sur cet appareil. ${sentence(cause)}, nouvel essai automatique.`,
+    sessionLost: 'Enregistré sur cet appareil. Votre session a expiré.',
+    offlineUnwritten: (cause: string) => `Non enregistré. ${sentence(cause)} : gardez cette page ouverte.`,
+    offlineReading: (cause: string) => `Lecture seule : ${cause}. Voici ce que cet appareil a gardé.`,
+    deleted: 'Non enregistré : supprimée ailleurs',
     conflict: 'Non enregistré : modifiée ailleurs',
     rejected: 'Non enregistré : refusé par MapStudio',
     locked: 'Lecture seule : ouverte dans un autre onglet',
+    lockedPending: (count: number) =>
+      `Lecture seule : ouverte ailleurs, ${changes(count).toLowerCase()} pas encore ${count > 1 ? 'enregistrées' : 'enregistrée'}`,
     outdated: 'Lecture seule : MapStudio doit être rechargé',
     backOnline: 'MapStudio répond de nouveau, tout est enregistré.',
     recovered: (count: number) =>
@@ -89,12 +104,19 @@ export const texts = {
     dropDraft: 'Supprimer ces anciennes modifications',
     home: 'Revenir à la bibliothèque',
     conflictText: 'Cette infographie a été modifiée ailleurs : vos dernières modifications ne partent plus.',
+    deletedText: 'Cette infographie a été supprimée ailleurs : vos dernières modifications ne partent plus.',
+    deletedEmpty: 'Cette infographie a été supprimée ailleurs. Voici ce que cet appareil a gardé.',
     rejectedText: 'Le service refuse vos dernières modifications.',
     rejectedEmpty:
       'Le service n’ouvre plus cette infographie, peut-être supprimée. Voici ce que cet appareil a gardé.',
     kept: 'Elles sont conservées sur cet appareil.',
     notKept: 'Cet appareil n’a pas pu les conserver : ne fermez pas cette page.',
     lockedText: 'Ouverte dans un autre onglet ou sur un autre appareil.',
+    // Another tab of this device may have sent them since.
+    lockedKept: (count: number) =>
+      count > 1
+        ? `Vos ${count} dernières modifications n’étaient pas encore enregistrées par MapStudio : elles sont gardées sur cet appareil. Reprenez ici pour les retrouver.`
+        : 'Votre dernière modification n’était pas encore enregistrée par MapStudio : elle est gardée sur cet appareil. Reprenez ici pour la retrouver.',
     lockedUnwritten: 'Vos dernières modifications dans cet onglet ne sont écrites nulle part.',
     outdatedText:
       'Cette infographie a été enregistrée par une version plus récente de MapStudio. Rechargez la page pour la modifier.',
@@ -109,11 +131,17 @@ export const texts = {
     failures: {
       gone: 'Cette infographie n’existe pas, ou plus.',
       recent: 'Cette infographie demande une version plus récente de MapStudio. Rechargez la page.',
-      session: 'L’infographie n’a pas pu être ouverte : votre session a expiré.',
-      silent: 'L’infographie n’a pas pu être ouverte : MapStudio ne répond pas.',
+      other: (cause: string) => `L’infographie n’a pas pu être ouverte : ${cause}.`,
     },
     chooseTitle: 'Quelle version garder ?',
+    keepTitle: 'Garder votre version ?',
+    keep: 'Garder ma version',
     copyMeans: 'La copie contient tout ce que vous voyez. La version enregistrée ne change pas.',
+    onlyCopy:
+      'Cette infographie a été supprimée ailleurs : votre version est la seule qui reste. La copie contient tout ce que vous voyez.',
+    reading: 'Lecture de la version enregistrée…',
+    notReverted: (cause: string) =>
+      `La version enregistrée n’a pas pu être lue : ${cause}. Votre version reste ici.`,
     revertMeans: (count: number) =>
       count > 1
         ? `Reprendre la version enregistrée abandonne vos ${count} dernières modifications.`
@@ -123,7 +151,7 @@ export const texts = {
       count > 1
         ? `${count} modifications de cet onglet ne sont écrites nulle part. Reprendre ici les abandonne, sauf dans une copie.`
         : 'Une modification de cet onglet n’est écrite nulle part. Reprendre ici l’abandonne, sauf dans une copie.',
-    notCopied: 'La copie n’a pas été créée : MapStudio a refusé la demande. Rien n’est perdu.',
+    notCopied: (cause: string) => `La copie n’a pas été créée : ${cause}. Rien n’est perdu.`,
     perhapsCopied:
       'MapStudio n’a pas confirmé la copie : elle existe peut-être déjà. Regardez dans la bibliothèque avant de recommencer. Votre version reste ici.',
     signOutAnyway:

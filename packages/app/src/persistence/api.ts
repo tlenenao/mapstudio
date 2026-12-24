@@ -44,6 +44,8 @@ export class ApiFailure extends Error {
   }
 }
 
+export const codeOf = (error: unknown): FailureCode => (error instanceof ApiFailure ? error.code : 'offline');
+
 // Without a limit, one answer that never comes would stop every later send. 1.5 MB take 12 s at 1 Mbit/s.
 const TIMEOUT_MS = 60_000;
 
