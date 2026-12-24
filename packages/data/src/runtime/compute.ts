@@ -540,10 +540,10 @@ export function compute({
     if (!request.spread || point.masked || key === OTHERS) return point;
     return { ...point, ...spreadOf(groupsOf('current', 'value').rows.get(key) ?? nothing, threshold) };
   });
-  function seriesOf(axis: Axis, arranged: typeof rows): Pick<DataResult, 'split' | 'series'> {
+  function seriesOf(by: SplitBy, axis: Axis, arranged: typeof rows): Pick<DataResult, 'split' | 'series'> {
     const [cells, compared] = [cellValues('current'), cellValues('previous')];
     return {
-      split: groupingOf(axis.by),
+      split: groupingOf(by),
       series: orderOf(arranged, axis).map(({ key, rank }) => ({
         key,
         label: labelOf(key, axis.labels.get(key)),
@@ -579,7 +579,7 @@ export function compute({
     ...(compare === 'none' ? {} : { previousTotal: previousTotal ?? null }),
     ...(previousTotal === undefined ? { previousTotalMasked: true as const } : {}),
     ...(plan.provisional ? { provisional: true as const } : {}),
-    ...(columnAxis && columns ? seriesOf(columnAxis, columns) : {}),
+    ...(splitBy && columnAxis && columns ? seriesOf(splitBy, columnAxis, columns) : {}),
     source: { label: indicator.source.label, updatedAt, queriedAt },
   };
 }
