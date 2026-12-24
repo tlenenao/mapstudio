@@ -1,0 +1,417 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { request as httpRequest, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { DEFAULT_THEME, type ExportOutput } from '@mapstudio/core';
+import { afterEach, expect, test, vi } from 'vitest';
+import { describeWithDatabase, useDatabase } from '../testing/database.ts';
+import { fakePortal, open, startService, titled } from '../testing/service.ts';
+
+const MB = 1024 * 1024;
+const FILE = Buffer.from('%PDF-file');
+const HOUR = 3_600_000;
+
+const documentOf = (changes: object = {}) => ({
+  version: 1,
+  title: 'Titre',
+  language: 'fr',
+  bleed: 0,
+  theme: DEFAULT_THEME,
+  pages: [{ format: 'square', blocks: [] }],
+  files: [],
+  metadata: { author: 'Zoé Exemple', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+  ...changes,
+});
+// A document as heavy as asked.
+const heavy = (bytes: number) => ({
+  files: [{ id: 'map', type: 'application/pdf', base64: 'A'.repeat(Math.ceil(bytes / 4) * 4) }],
+});
+const requestOf = (changes: object = {}, output: ExportOutput | 'jpeg' = 'pdf') =>
+  JSON.stringify({ output, document: documentOf(changes) });
+
+// As the renderer sends it: with its size.
+const fileOf = (body: Buffer | ReadableStream<Buffer>, size = Buffer.isBuffer(body) ? body.length : 0) =>
+  new Response(body as BodyInit, { headers: { 'content-length': String(size) } });
+/** The end of an answer: whole or cut. */
+async function received(response: IncomingMessage) {
+  let size = 0;
+  response.on('data', (part: Buffer) => {
+    size += part.length;
+  });
+  // A cut answer is an error first: `once` would reject.
+  response.on('error', () => {});
+  await new Promise((closed) => response.on('close', closed));
+  return { complete: response.complete, size };
+}
+
+type Asked = { url: string; headers: Headers; body: string; signal: AbortSignal };
+
+afterEach(() => void vi.restoreAllMocks());
+
+describeWithDatabase('the exports', () => {
+  const context = useDatabase();
+  const { database } = context.open();
+  const portal = fakePortal();
+  const asked: Asked[] = [];
+  const make = async (_: Asked): Promise<Response> => fileOf(FILE);
+  const renderer = { answer: make };
+  const fetch = async (url: URL | string, init: RequestInit) => {
+    if (!String(url).startsWith('http://render.example')) return portal.fetch(url, init);
+    const { signal, headers, body } = init;
+    const request = {
+      url: String(url),
+      headers: new Headers(headers),
+      body: await new Response(body ?? null).text(),
+      signal: signal as AbortSignal,
+    };
+    asked.push(request);
+    return renderer.answer(request);
+  };
+  const service = startService(database, { fetch });
+  afterEach(() => {
+    renderer.answer = make;
+    asked.length = 0;
+  });
+  // Never answers, until the request is given up.
+  const silent = ({ signal }: Asked) =>
+    new Promise<Response>((_resolve, reject) => {
+      const stop = () => reject(signal.reason);
+      if (signal.aborted) stop();
+      else signal.addEventListener('abort', stop);
+    });
+
+  const headersOf = (username: string) => ({
+    'x-esri-authorization': `Bearer token-${username}`,
+    'content-type': 'application/json',
+  });
+  const send = (username: string, url: string, payload: string | Buffer = requestOf()) =>
+    service.app.inject({ method: 'POST', url: `${url}/exports`, headers: headersOf(username), payload });
+  // A real connection, for what `inject` does not show.
+  const connected = async () => {
+    const { app, log } = startService(database, { fetch });
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const { port } = app.server.address() as AddressInfo;
+    // Without a payload, only the headers leave.
+    const start = (
+      username: string,
+      url: string,
+      payload: string | null = requestOf(),
+      more: object = {},
+    ) => {
+      const headers = { ...headersOf(username), ...more };
+      const options = { host: '127.0.0.1', port, path: `${url}/exports`, method: 'POST', headers };
+      const sent = httpRequest({ ...options, agent: false }).on('error', () => {});
+      if (payload === null) sent.flushHeaders();
+      else sent.end(payload);
+      return sent;
+    };
+    return { app, start, log };
+  };
+  const rows = (username: string) =>
+    database.selectFrom('exports').selectAll().where('author', '=', username).execute();
+  // Each test has its own person: the count of the day is theirs.
+  const person = async () => {
+    const username = `person-${randomUUID()}`;
+    return { username, url: await open(service.as(username)) };
+  };
+  const spend = async (username: string, url: string, count: number, at = service.clock.now) => {
+    await database
+      .insertInto('exports')
+      .values(
+        Array.from({ length: count }, () => ({
+          id: randomUUID(),
+          definition_id: url.split('/').at(-1) as string,
+          output: 'pdf' as const,
+          author: username,
+          revision: 1,
+          sha256: '',
+          created_at: new Date(at),
+        })),
+      )
+      .execute();
+  };
+
+  test.each([
+    ['pdf', 'application/pdf'],
+    ['png', 'image/png'],
+    ['svg', 'image/svg+xml'],
+  ] as const)('gives the %s back, and keeps its fingerprint', async (output, type) => {
+    const { username, url } = await person();
+    const response = await send(username, url, requestOf({}, output));
+    expect(response.statusCode).toBe(200);
+    expect(response.headers).toMatchObject({
+      'content-type': type,
+      'content-disposition': 'attachment',
+      'cache-control': 'no-store',
+    });
+    expect(response.rawPayload.equals(FILE)).toBe(true);
+    expect(await rows(username)).toEqual([
+      {
+        id: expect.any(String),
+        definition_id: url.split('/').at(-1),
+        output,
+        author: username,
+        revision: 1,
+        sha256: createHash('sha256').update(FILE).digest('hex'),
+        created_at: new Date(service.clock.now),
+      },
+    ]);
+  });
+  test('the renderer receives the document, and nothing of the person but it', async () => {
+    const { username, url } = await person();
+    await send(username, url);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.url).toBe('http://render.example/render');
+    expect(asked[0]?.body).toBe(requestOf());
+    expect([...(asked[0]?.headers.entries() ?? [])]).toEqual([['content-type', 'application/json']]);
+    expect(service.log()).not.toContain('Zoé');
+    expect(service.log()).not.toContain(username);
+  });
+  test.each([
+    ['is not JSON', '{"output"'],
+    ['is empty', ''],
+    ['has no page', requestOf({ pages: [] })],
+    ['asks for an unknown kind of file', requestOf({}, 'jpeg')],
+    // Neither the file nor the trace may tell a revision that does not exist.
+    ['is of a later revision', requestOf({ metadata: { ...documentOf().metadata, revision: 2 } })],
+  ])('refuses a request that %s', async (_label, payload) => {
+    const { username, url } = await person();
+    const response = await send(username, url, payload);
+    expect([response.statusCode, response.json()]).toEqual([400, { error: 'invalid' }]);
+    expect(asked).toEqual([]);
+  });
+  test('refuses millions of values before it reads them: they would not fit in the memory', async () => {
+    const { username, url } = await person();
+    const parse = vi.spyOn(JSON, 'parse');
+    const response = await send(username, url, `[${'{},'.repeat(5_000_000)}{}]`);
+    expect(response.statusCode).toBe(400);
+    expect(parse.mock.calls.filter(([text]) => String(text).length > MB)).toEqual([]);
+  });
+  test('the infographic of another person does not exist, nor does a deleted one', async () => {
+    const { username, url } = await person();
+    const other = await person();
+    const answer = async (address: string) => (await send(username, address)).statusCode;
+    expect(await answer(other.url)).toBe(404);
+    expect(await answer('/api/definitions/unknown')).toBe(404);
+    await service.as(username)('DELETE', url);
+    expect(await answer(url)).toBe(404);
+    expect(asked).toEqual([]);
+  });
+  test.each(['pdf-accessible', 'pdf-printer'] as const)('does not make a %s yet', async (output) => {
+    const { username, url } = await person();
+    const response = await send(username, url, requestOf({}, output));
+    expect([response.statusCode, response.json()]).toEqual([501, { error: 'unsupported' }]);
+    expect(await rows(username)).toEqual([]);
+  });
+
+  test('30 exports a day for each person', async () => {
+    const { username, url } = await person();
+    await spend(username, url, 29);
+    expect((await send(username, url)).statusCode).toBe(200);
+    const refused = await send(username, url);
+    expect([refused.statusCode, refused.json()]).toEqual([429, { error: 'export-quota' }]);
+    expect(await rows(username)).toHaveLength(30);
+    const other = await person();
+    expect((await send(other.username, other.url)).statusCode).toBe(200);
+  });
+  test('a new day starts at midnight', async () => {
+    const { username, url } = await person();
+    // 10:00 in the service.
+    await spend(username, url, 30, service.clock.now - 10 * HOUR - 1);
+    expect((await send(username, url)).statusCode).toBe(200);
+    await spend(username, url, 29, service.clock.now - 10 * HOUR);
+    expect((await send(username, url)).statusCode).toBe(429);
+  });
+  test('one at a time for each person, so that two do not both pass for the last one of the day', async () => {
+    const { username, url } = await person();
+    await spend(username, url, 29);
+    const release = Promise.withResolvers<Response>();
+    renderer.answer = () => release.promise;
+    const first = send(username, url);
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    const second = await send(username, url);
+    expect([second.statusCode, second.json()]).toEqual([503, { error: 'busy' }]);
+    release.resolve(fileOf(FILE));
+    expect((await first).statusCode).toBe(200);
+    expect((await send(username, url)).statusCode).toBe(429);
+  });
+  test.each<[string, number, string, () => Promise<Response>]>([
+    ['is full', 503, 'busy', async () => Response.json({ message: 'secret detail' }, { status: 503 })],
+    // The same page would take as long the next time.
+    ['takes too long', 504, 'export-timeout', async () => new Response(null, { status: 504 })],
+    ['fails', 503, 'unavailable', async () => new Response(null, { status: 500 })],
+    ['gives too large a file', 503, 'unavailable', async () => fileOf(FILE, 65 * MB)],
+    ['does not tell the size of its file', 503, 'unavailable', async () => new Response(FILE)],
+    [
+      'dies before the first bytes',
+      503,
+      'unavailable',
+      async () =>
+        fileOf(new ReadableStream({ start: (body) => body.error(new TypeError('secret detail')) }), 9),
+    ],
+    [
+      'cannot be reached',
+      503,
+      'unavailable',
+      async () => {
+        throw new TypeError('secret detail');
+      },
+    ],
+  ])(
+    'a renderer that %s gives %i %s, and the export does not count',
+    async (_label, status, error, answer) => {
+      const { username, url } = await person();
+      renderer.answer = answer;
+      const response = await send(username, url);
+      expect([response.statusCode, response.json()]).toEqual([status, { error }]);
+      expect(service.log()).not.toContain('secret detail');
+      expect(await rows(username)).toEqual([]);
+    },
+  );
+  test('a file that the renderer cannot read is a fault of the request', async () => {
+    const { username, url } = await person();
+    renderer.answer = async () => new Response(null, { status: 400 });
+    const response = await send(username, url);
+    expect([response.statusCode, response.json()]).toEqual([400, { error: 'invalid' }]);
+    expect(await rows(username)).toEqual([]);
+  });
+  test('a silent renderer gives 503', async () => {
+    const { username, url } = await person();
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    renderer.answer = silent;
+    const sent = send(username, url);
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    // Longer than the renderer gives itself for an A3 page.
+    const [late] = timers.mock.calls.find(([, delay]) => Number(delay) > 60_000) ?? [];
+    expect(late).toBeDefined();
+    late?.();
+    const response = await sent;
+    expect([response.statusCode, response.json()]).toEqual([503, { error: 'unavailable' }]);
+  });
+
+  test('takes a body of 3 MB, which no other route takes, and none above 40 MB', async () => {
+    const { username, url } = await person();
+    const payload = requestOf(heavy(3 * MB));
+    expect((await send(username, url, payload)).statusCode).toBe(200);
+    expect(asked[0]?.body.length).toBe(payload.length);
+    for (const [method, address] of [
+      ['POST', '/api/definitions'],
+      ['PATCH', url],
+      ['POST', `${url}/versions`],
+    ] as const) {
+      const { statusCode } = await service.app.inject({
+        method,
+        url: address,
+        headers: headersOf(username),
+        payload,
+      });
+      expect(statusCode).toBe(413);
+    }
+    const large = await send(username, url, Buffer.alloc(41 * MB, ' '));
+    expect([large.statusCode, large.json()]).toEqual([413, { error: 'too-large' }]);
+  });
+  test('two at once, for everyone, beside the other writes', async () => {
+    const [first, second, third] = [await person(), await person(), await person()];
+    const release = Promise.withResolvers<void>();
+    renderer.answer = async () => {
+      await release.promise;
+      return fileOf(FILE);
+    };
+    // More than the 30 MB of the other writes.
+    const running = [first, second].map(({ username, url }) =>
+      send(username, url, requestOf(heavy(20 * MB))),
+    );
+    await vi.waitFor(() => expect(asked).toHaveLength(2), { timeout: 10_000 });
+    expect((await send(third.username, third.url)).json()).toEqual({ error: 'busy' });
+    const write = await service.as(third.username)('POST', '/api/definitions', {
+      definition: titled('Deux'),
+      layout: null,
+    });
+    expect(write.status).toBe(201);
+    release.resolve();
+    expect((await Promise.all(running)).map(({ statusCode }) => statusCode)).toEqual([200, 200]);
+    expect((await send(third.username, third.url)).statusCode).toBe(200);
+  });
+  test('a client that leaves stops the renderer, frees its place, and is not counted', async () => {
+    const { app, start } = await connected();
+    const { username, url } = await person();
+    renderer.answer = silent;
+    // One more than there are places.
+    for (let i = 1; i <= 3; i++) {
+      const leaving = start(username, url);
+      await vi.waitFor(() => expect(asked).toHaveLength(i));
+      leaving.destroy();
+      await vi.waitFor(() => expect(asked.at(-1)?.signal.aborted).toBe(true));
+    }
+    await app.close();
+    expect(await rows(username)).toEqual([]);
+  });
+
+  test('refuses a body that is not JSON without reading it', async () => {
+    const { app, start } = await connected();
+    const { username, url } = await person();
+    // Announced, and never sent: a service that wanted it would wait.
+    const headers = { 'content-type': 'text/plain', 'content-length': 40 * MB };
+    const refused = start(username, url, null, headers);
+    const [response] = (await once(refused, 'response')) as [IncomingMessage];
+    expect(response.statusCode).toBe(400);
+    refused.destroy();
+    await app.close();
+  });
+  test('passes the file on as it comes, and cuts it when the renderer dies midway', async () => {
+    const { app, start, log } = await connected();
+    const { username, url } = await person();
+    const part = Buffer.alloc(100_000, 'a');
+    let renders: ReadableStreamDefaultController<Buffer> | undefined;
+    const body = new ReadableStream<Buffer>({
+      start: (controller) => {
+        renders = controller;
+        controller.enqueue(part);
+        controller.enqueue(part);
+      },
+    });
+    renderer.answer = async () => fileOf(body, 3 * part.length);
+    const [response] = (await once(start(username, url), 'response')) as [IncomingMessage];
+    // Before the end of the file.
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-length']).toBe(String(3 * part.length));
+    renders?.error(new TypeError('secret detail'));
+    const { complete, size } = await received(response);
+    expect(complete).toBe(false);
+    expect(size).toBeLessThan(3 * part.length);
+    expect(await rows(username)).toEqual([]);
+    expect(log()).not.toContain('secret detail');
+    // The place is free.
+    renderer.answer = make;
+    const [next] = (await once(start(username, url), 'response')) as [IncomingMessage];
+    expect(await received(next)).toEqual({ complete: true, size: FILE.length });
+    await app.close();
+  });
+  test('an answer that nobody takes loses its connection, and is not counted', async () => {
+    const { app, start } = await connected();
+    const { username, url } = await person();
+    // By pieces of 64 KB, as from a socket.
+    const [piece, count] = [Buffer.alloc(65_536), 640];
+    let given = 0;
+    const body = new ReadableStream<Buffer>({
+      pull: (controller) => (given++ < count ? controller.enqueue(piece) : controller.close()),
+    });
+    renderer.answer = async () => fileOf(body, count * piece.length);
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    // Paused: nothing reads it.
+    const [response] = (await once(start(username, url), 'response')) as [IncomingMessage];
+    const [late] = timers.mock.calls.find(([, delay]) => delay === 60_000) ?? [];
+    expect(late).toBeDefined();
+    late?.();
+    const { complete, size } = await received(response);
+    expect(complete).toBe(false);
+    expect(size).toBeLessThan(count * piece.length);
+    // Nor was the whole file held here.
+    expect(given).toBeLessThan(count);
+    expect(await rows(username)).toEqual([]);
+    renderer.answer = make;
+    const [next] = (await once(start(username, url), 'response')) as [IncomingMessage];
+    expect((await received(next)).complete).toBe(true);
+    await app.close();
+  });
+});

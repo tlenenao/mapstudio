@@ -32,6 +32,9 @@ const embedded = [
   // Default CMYK profile of the printer exports, with its notice beside it: packages/render/assets.
   { name: 'icc-profiles-basiccolor-printing2009', version: '1.2.0', license: 'Zlib' },
 ];
+// A program of its own, unmodified, that the renderer starts as a separate process: its licence does not reach the
+// code of the project. Its text and the address of its source are beside it in the image (deploy/render.Dockerfile).
+const separate = [{ name: 'ghostscript', version: '10.08.1', license: 'AGPL-3.0-only' }];
 
 // Recursive: the root of the workspace has no production dependency.
 const answer = execFileSync('pnpm', ['licenses', 'list', '--recursive', '--prod', '--json'], {
@@ -42,9 +45,9 @@ const dependencies = Object.entries(JSON.parse(answer)).flatMap(([license, packa
 );
 if (dependencies.length === 0) throw new Error('pnpm lists no dependency: is everything installed?');
 
-const inventory = [...dependencies, ...embedded].sort((a, b) => (a.name < b.name ? -1 : 1));
+const inventory = [...dependencies, ...embedded, ...separate].sort((a, b) => (a.name < b.name ? -1 : 1));
 for (const { name, version, license } of inventory) console.log(`${name} ${version} ${license}`);
-const refused = inventory.filter(({ license }) => !isAllowed(license));
+const refused = [...dependencies, ...embedded].filter(({ license }) => !isAllowed(license));
 for (const { name, version, license } of refused) {
   console.error(`Licence not allowed: ${name} ${version} (${license})`);
 }

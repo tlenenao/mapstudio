@@ -10,6 +10,7 @@
 !packages/render
 !packages/server
 !packages/ui
+!scripts/licenses.mjs
 **/node_modules
 **/*.test.ts
 **/dist
