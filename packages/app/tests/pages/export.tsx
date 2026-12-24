@@ -4,7 +4,8 @@ import { lazy, StrictMode, Suspense, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { BlockProblem, Composition } from '../../src/page/compose.ts';
-import { createApiClient } from '../../src/persistence/api.ts';
+import { createApiClient, type FileRequest } from '../../src/persistence/api.ts';
+import type { SaveView } from '../../src/persistence/useSync.ts';
 import '../../../ui/src/tokens.css';
 import '../../src/fonts.css';
 
@@ -51,6 +52,25 @@ const state = {
   revision: 7,
   isSaved: true,
 };
+const viewOf = (): SaveView => ({
+  ...{ phase: 'open', failure: null, content: null },
+  state: {
+    ...{ status: state.isSaved ? 'saved' : 'saving', failure: null, savedAt: null, revision: state.revision },
+    ...{ pending: state.isSaved ? 0 : 1, unwritten: 0, readOnly: false, warnings: [] },
+  },
+});
+let view = viewOf();
+const listeners = new Set<() => void>();
+const saving = {
+  getView: () => view,
+  subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  flush: async () => {},
+  exportFile: (request: FileRequest, signal: AbortSignal) =>
+    api.exportFile('00000000-0000-4000-8000-000000000001', request, signal),
+};
 const selected: string[] = [];
 let redraw = () => {};
 let close = () => {};
@@ -58,7 +78,11 @@ const kit = {
   selected,
   set(changes: Partial<typeof state>) {
     Object.assign(state, changes);
-    flushSync(redraw);
+    view = viewOf();
+    flushSync(() => {
+      redraw();
+      for (const listener of listeners) listener();
+    });
   },
   edit() {
     definition = { ...definition };
@@ -89,11 +113,7 @@ function Demo() {
               if (state.fails) throw new Error('no font');
               return compositionOf(state.title, state.settled ?? state.problems);
             }}
-            revision={() => state.revision}
-            isSaved={state.isSaved}
-            send={(request, signal) =>
-              api.exportFile('00000000-0000-4000-8000-000000000001', request, signal)
-            }
+            saving={saving}
             onSelect={(block) => selected.push(block)}
             onClose={() => setIsOpen(false)}
           />

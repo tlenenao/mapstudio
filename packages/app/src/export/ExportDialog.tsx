@@ -1,9 +1,19 @@
 import type { ChartProblem } from '@mapstudio/core';
 import { Banner, Button, Select } from '@mapstudio/ui';
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import type { BlockProblem, Composition } from '../page/compose.ts';
-import { ApiFailure, type FailureCode, type FileOutput, type FileRequest } from '../persistence/api.ts';
+import { ApiFailure, type FailureCode, type FileOutput } from '../persistence/api.ts';
+import type { SaveView, Saving } from '../persistence/useSync.ts';
+import { causeOf } from '../save/cause.ts';
 import { texts } from '../texts.ts';
 import styles from './export.module.css';
 import { download, fileNameOf } from './file.ts';
@@ -52,6 +62,16 @@ function adviceOf({ kind, detail }: BlockProblem): string {
     case 'missing-alt':
       return say.problems.missingAlt;
   }
+}
+
+// The state means nothing until the page is open: `saved`, perhaps, of a version that was given up.
+const isSaved = ({ phase, state }: SaveView) => phase === 'open' && state.pending === 0;
+function whyNotSaved({ phase, state: { status, failure } }: SaveView): string {
+  if (phase !== 'open') return say.notOpen;
+  if (status === 'conflict' || status === 'rejected') return say.notSaved(say.choose);
+  if (status === 'locked') return say.notSaved(FAILURES.locked);
+  if (failure === 'unauthenticated') return say.notSaved(FAILURES.unauthenticated);
+  return say.notSaved(say.retry(causeOf(failure)));
 }
 
 function nameIn(definition: Composition['definition'], id: string): string {
@@ -114,9 +134,7 @@ function Elapsed(): ReactNode {
 export default function ExportDialog({
   composition,
   settled,
-  revision,
-  isSaved,
-  send,
+  saving,
   onSelect,
   onClose,
 }: {
@@ -124,12 +142,9 @@ export default function ExportDialog({
   composition: Composition;
   /** The page once nothing waits any more: the one that is judged and sent. */
   settled: () => Promise<Composition>;
-  /** The last one that the service stored: it refuses a later one. */
-  revision: () => number;
-  /** False while changes wait to be saved. */
-  isSaved: boolean;
-  /** `exportFile` of the `ApiClient`, for this infographic. */
-  send: (request: FileRequest, signal: AbortSignal) => Promise<Blob>;
+  /** The page is saved first: the service refuses a revision that it does not have. */
+  saving: Pick<Saving, 'getView' | 'subscribe' | 'flush' | 'exportFile'>;
+  /** Shows the block, and may take the focus there. */
   onSelect: (block: string) => void;
   onClose: () => void;
 }): ReactNode {
@@ -144,17 +159,30 @@ export default function ExportDialog({
   // The map to blame for this failure.
   const [refused, setRefused] = useState<string | null>(null);
 
+  // The block selected from here last: the closing goes back to it.
+  const selected = useRef<Element | null>(null);
   // Before anything is taken off the page: the focus would already be lost.
   useLayoutEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     const dialog = heading.current?.parentElement;
-    heading.current?.focus();
+    // Loaded late: the person may already be typing elsewhere.
+    if (!before?.matches('input, [contenteditable="true"]')) heading.current?.focus();
     return () => {
-      if (dialog?.contains(document.activeElement)) before?.focus();
+      if (!dialog?.contains(document.activeElement)) return;
+      const back = selected.current?.isConnected ? (selected.current as HTMLElement) : before;
+      back?.focus();
     };
   }, []);
+  const select = (block: string) => {
+    onSelect(block);
+    const here = document.activeElement;
+    if (!heading.current?.parentElement?.contains(here)) selected.current = here;
+  };
   useEffect(() => () => running.current?.abort(), []);
 
+  const { state } = useSyncExternalStore(saving.subscribe, saving.getView);
+  // Otherwise they cannot be sent: the export says why.
+  const waits = !state.readOnly && state.pending > 0 && ['saving', 'offline'].includes(state.status);
   const { definition } = composition;
   const shown = useRef(definition);
   useLayoutEffect(() => {
@@ -192,13 +220,27 @@ export default function ExportDialog({
     setMessage('');
     setFailure('');
     try {
-      const page = await settled();
-      if (stop.signal.aborted) return;
-      if (preflight(page, output).blocking.length > 0) return end(stop, { said: say.refused });
+      let page: Composition;
+      // Again when it has changed meanwhile: the file and its revision are those of one page.
+      for (;;) {
+        page = await settled();
+        if (stop.signal.aborted) return;
+        if (preflight(page, output).blocking.length > 0) return end(stop, { said: say.refused });
+        const view = saving.getView();
+        if (isSaved(view)) break;
+        setMessage(say.saving);
+        await saving.flush();
+        if (stop.signal.aborted) return;
+        const now = saving.getView();
+        // Nothing was stored: another turn would not help.
+        if (!isSaved(now) && now.state.revision === view.state.revision)
+          return end(stop, { failed: whyNotSaved(now) });
+      }
       setMessage(say.running);
       const { document } = page;
-      const metadata = { ...document.metadata, revision: revision() };
-      const file = await send({ output, document: { ...document, metadata } }, stop.signal);
+      const { revision } = saving.getView().state;
+      const metadata = { ...document.metadata, date: new Date().toISOString(), revision };
+      const file = await saving.exportFile({ output, document: { ...document, metadata } }, stop.signal);
       if (stop.signal.aborted) return;
       const name = fileNameOf(document.title, output);
       download(file, name);
@@ -213,6 +255,8 @@ export default function ExportDialog({
   return (
     <dialog
       open
+      // A click on its text keeps the focus here, and the keys with it.
+      tabIndex={-1}
       aria-labelledby={title}
       className={styles.dialog}
       onKeyDown={(event) => {
@@ -223,9 +267,9 @@ export default function ExportDialog({
         {say.title}
       </h2>
       <Select label={say.output} value={output} options={OUTPUTS} onChange={setOutput} />
-      <Problems {...{ definition, onSelect }} title={say.blocking} problems={blocking} />
-      <Problems {...{ definition, onSelect }} title={say.warnings} problems={warnings} />
-      {!isSaved && <p>{say.unsaved}</p>}
+      <Problems definition={definition} onSelect={select} title={say.blocking} problems={blocking} />
+      <Problems definition={definition} onSelect={select} title={say.warnings} problems={warnings} />
+      {waits && <p>{say.unsaved}</p>}
       {/* Always there: a region added with its text may not be announced. */}
       <p role="status">{message}</p>
       {isRunning && <Elapsed />}
@@ -234,10 +278,7 @@ export default function ExportDialog({
           tone="error"
           action={
             refused !== null && (
-              <Button
-                aria-label={say.selectOne(nameIn(definition, refused))}
-                onPress={() => onSelect(refused)}
-              >
+              <Button aria-label={say.selectOne(nameIn(definition, refused))} onPress={() => select(refused)}>
                 {say.select}
               </Button>
             )

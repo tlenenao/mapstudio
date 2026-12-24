@@ -63,6 +63,7 @@ const Page = memo(function Page({
       metadata={metadata}
       saved={content.layout}
       account={account}
+      saving={saving}
       onComposed={onComposed}
     />
   );

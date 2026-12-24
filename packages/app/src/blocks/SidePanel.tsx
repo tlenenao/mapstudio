@@ -106,7 +106,7 @@ export function SidePanel({
       });
     } catch {
       // Over a limit of the definition.
-      announce(texts.textEditor.refused);
+      announce(texts.blocks.notInserted);
       return;
     }
     select([id]);

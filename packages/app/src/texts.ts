@@ -254,6 +254,8 @@ export const texts = {
     addSources: 'Ajouter les sources',
     retry: 'Réessayer',
     notLoaded: 'Les réglages n’ont pas pu être chargés.',
+    notInserted:
+      'Le bloc n’a pas pu être inséré : l’infographie est trop lourde. Supprimez un bloc ou raccourcissez un texte, puis réessayez.',
     updating: (alt: string) => `Mise à jour en cours. Dernière valeur : ${alt}`,
     by: (name: string, group: string) => `${name} par ${group}`,
     units: { year: 'année', quarter: 'trimestre', month: 'mois' },
@@ -319,6 +321,8 @@ export const texts = {
     },
   },
   export: {
+    open: 'Exporter…',
+    notLoaded: 'La fenêtre d’export n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.',
     title: 'Exporter la page',
     output: 'Fichier',
     outputs: {
@@ -335,8 +339,14 @@ export const texts = {
     changed: 'La page a changé depuis : exportez-la de nouveau pour avoir ces changements.',
     cancelled: 'Export annulé.',
     refused: 'Export non lancé : corrigez d’abord ce qui est signalé.',
-    unsaved:
-      'Vos dernières modifications ne sont pas encore enregistrées. Le fichier les contiendra, avec le numéro de la dernière révision enregistrée.',
+    unsaved: 'Vos dernières modifications ne sont pas encore enregistrées. Elles le seront avant l’export.',
+    saving: 'Enregistrement de vos dernières modifications, puis export…',
+    notOpen:
+      'Export non lancé : l’infographie n’est pas ouverte. Suivez ce que dit le haut de la page, puis exportez de nouveau.',
+    notSaved: (reason: string) =>
+      `Export non lancé : vos dernières modifications ne sont pas enregistrées. ${reason}`,
+    choose: 'Choisissez d’abord la version à garder, en haut de la page, puis exportez de nouveau.',
+    retry: (cause: string) => `${sentence(cause)}. Attendez un instant, puis exportez de nouveau.`,
     blocking: 'À corriger avant l’export',
     warnings: 'À savoir',
     select: 'Sélectionner',

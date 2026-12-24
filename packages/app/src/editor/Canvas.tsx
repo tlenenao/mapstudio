@@ -25,8 +25,10 @@ import { useStore } from 'zustand';
 import { isAutoSources } from '../blocks/data-blocks.ts';
 import { writeText } from '../blocks/rich-text.ts';
 import type TextEditorComponent from '../blocks/TextEditor.tsx';
+import type ExportDialogComponent from '../export/ExportDialog.tsx';
 import type { Composition } from '../page/compose.ts';
 import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
+import type { Saving } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';
 import { blockOf, nameOf, placeOf } from './announce.ts';
 import styles from './editor.module.css';
@@ -41,9 +43,9 @@ const ZOOMS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 const [MIN_ZOOM, MAX_ZOOM] = [Math.min(...ZOOMS), Math.max(...ZOOMS)];
 const clampZoom = (zoom: number) => Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM);
 const percent = new Intl.NumberFormat('fr-FR', { style: 'percent' });
-// A field keeps its own keys, and an open dialog hides the page.
+// A field keeps its own keys, and so does a dialog, with the lists that it opens elsewhere.
 const KEEPS_KEYS =
-  'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="alertdialog"]';
+  'input, textarea, select, [contenteditable=""], [contenteditable="true"], dialog, [role="dialog"], [role="alertdialog"], [role="listbox"]';
 
 // What a gesture shows at one position of the pointer, and what its release writes. Null: nothing would change.
 type Step = {
@@ -55,6 +57,7 @@ type Step = {
 
 // On demand: it weighs more than the page.
 const loadTextEditor = () => import('../blocks/TextEditor.tsx');
+const loadExportDialog = () => import('../export/ExportDialog.tsx');
 
 function hide(marks: Element) {
   for (const mark of marks.children) (mark as HTMLElement).style.display = 'none';
@@ -76,12 +79,15 @@ export function Canvas({
   store,
   composition,
   settled,
+  saving,
   announce,
 }: {
   store: EditorStore;
   composition: Composition;
   // Resolved once the page shows the last change.
-  settled: () => Promise<unknown>;
+  settled: () => Promise<Composition>;
+  // For the export.
+  saving: Saving | undefined;
   announce: (text: string) => void;
 }): ReactNode {
   const definition = useStore(store, ({ history }) => history.definition);
@@ -446,6 +452,22 @@ export function Canvas({
     });
   };
 
+  // While it is open.
+  const [ExportDialog, setExportDialog] = useState<typeof ExportDialogComponent | null>(null);
+  const openExport = () => {
+    // Its toolbar would cover the dialog.
+    store.getState().edit(null);
+    if (ExportDialog) return document.querySelector('dialog')?.focus();
+    announce(texts.loading);
+    loadExportDialog().then(
+      (loaded) => {
+        setExportDialog(() => loaded.default);
+        announce('');
+      },
+      () => announce(texts.export.notLoaded),
+    );
+  };
+
   const typed = TextEditor && editing;
   const frameOf = ({ id, rect, rotation }: ComputedBlock) => {
     const block = blockOf(definition, id);
@@ -534,7 +556,20 @@ export function Canvas({
         {zoomButton('actual', 'Ctrl+1', percent.format(zoom))}
         {zoomButton('in', 'Ctrl++', '+')}
         {zoomButton('fit', 'Ctrl+0', '⤢')}
+        {saving && <Button onPress={openExport}>{texts.export.open}</Button>}
       </Toolbar>
+      {ExportDialog && saving && (
+        <ExportDialog
+          composition={composition}
+          settled={settled}
+          saving={saving}
+          onSelect={(id) => {
+            select(id);
+            focus(id);
+          }}
+          onClose={() => setExportDialog(null)}
+        />
+      )}
       {/* It takes the focus when its last block is removed. Tab stops on it when there is no block to stop on. */}
       <section
         ref={scroller}
