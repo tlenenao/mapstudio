@@ -1,6 +1,5 @@
-import { MAX_PATCHES } from '../history/patch.ts';
 import { patchSchema } from '../history/patch-schema.ts';
-import { frozenLayoutSchema, withinLimits } from '../schema/index.ts';
+import { frozenLayoutSchema, MAX_PATCHES, withinLimits } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { request, revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.ts';
 
