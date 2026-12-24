@@ -1,7 +1,10 @@
 .page {
   position: relative;
   overflow: hidden;
-  text-rendering: geometricprecision;
+}
+/* Nothing of the page around, as for the texts: the labels have the width that was measured. */
+.drawing {
+  composes: type from "./frozen-text.module.css";
 }
 .trim,
 .block,
