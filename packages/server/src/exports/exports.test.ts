@@ -38,8 +38,9 @@ async function received(response: IncomingMessage) {
   response.on('data', (part: Buffer) => {
     size += part.length;
   });
+  // A cut answer is an error first: `once` would reject.
   response.on('error', () => {});
-  await once(response, 'close');
+  await new Promise((closed) => response.on('close', closed));
   return { complete: response.complete, size };
 }
 

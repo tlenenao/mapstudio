@@ -102,7 +102,15 @@ export function createSecurity(config: Config) {
     if (failure.status === 503 || failure.status === 504)
       request.log.error({ reason: failure.reason }, 'request failed');
     // The headers also here: an address that cannot be decoded reaches no hook.
-    return reply.headers(headers).header('Cache-Control', 'no-store').code(failure.status).send(failure.body);
+    return (
+      reply
+        .headers(headers)
+        .header('Cache-Control', 'no-store')
+        // A file that fails before its first bytes has left its own type.
+        .type('application/json; charset=utf-8')
+        .code(failure.status)
+        .send(failure.body)
+    );
   }
   /** For what Node refuses before any route: a request too slow, or that it cannot read. */
   function answerClientError(error: NodeJS.ErrnoException, socket: Socket): void {
