@@ -163,9 +163,8 @@ function drawClasses(pen: Pen, field: string, statistics: Statistics): Renderer 
     range.max,
   );
   const colors = classColors(orderedPalette(spec.palette), below, limits.length + 1 - below, theme);
-  // Beyond the values that were read: those of another edition, or a ratio that the server rounds otherwise.
-  const open = spec.breaks === 'fixed' || spec.normalise !== null;
-  const ends = [...limits, open ? Math.max(OPEN, range.max) : range.max];
+  // Open on both sides: a feature that comes after the statistics has a value, and is not drawn as missing.
+  const ends = [...limits, Math.max(OPEN, range.max)];
   return {
     ...{ type: 'classBreaks', field, ...ratio(spec), minValue: Math.min(-OPEN, range.min) },
     classBreakInfos: ends.map((classMaxValue, i) => ({
