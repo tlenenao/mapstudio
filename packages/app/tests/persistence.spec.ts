@@ -281,7 +281,11 @@ test.describe('a conflict', () => {
   test('two presses make one copy', async ({ page, service }) => {
     await openInConflict(page, service);
     await press(page, 'Choisir la version à garder');
+    const answer = Promise.withResolvers<'served'>();
+    service.fate = ({ name }) => (name === 'POST /' ? answer.promise : 'served');
     await button(page, 'Garder ma version dans une copie').dblclick();
+    await says(page, 'Copie en cours…');
+    answer.resolve('served');
     await says(page, /Vous travaillez maintenant dans la copie/);
     expect(count(service, 'POST /')).toBe(1);
   });
