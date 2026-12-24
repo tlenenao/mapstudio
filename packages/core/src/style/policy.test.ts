@@ -216,7 +216,7 @@ test('what the web map draws is judged, not only what the setting says', () => {
   expect(judge(OTHER, drawn(OTHER.replace('gis.example', 'GIS.example:443')))).toEqual([]);
   // Not a feature layer: its address is not one that a setting holds.
   const service = OTHER.replace('FeatureServer/3', 'MapServer');
-  expect(judge(null, drawn(service))).toEqual([]);
+  expect(judge(null, drawn(service, [OTHER]))).toEqual([]);
   // The service has not seen the map.
   expect(judge(URL, null)).toEqual(['protected']);
   expect(judge(null, null)).toEqual([]);
@@ -253,6 +253,26 @@ test('a source that cannot be read is refused only on the host of a protected la
   expect(judge(null, drawn(null, null))).toEqual(['unknown-source']);
   // No address at all: drawings of the web map itself.
   expect(judge(null, drawn(null))).toEqual([]);
+});
+
+test('on the host of a protected layer, vector tiles pass and images need their leaves', () => {
+  const services = 'https://gis.example/server/rest/services';
+  const tiles = `${services}/Fond/VectorTileServer`;
+  for (const address of [tiles, `${tiles}/resources/styles/root.json`])
+    expect(judge(null, drawn(address))).toEqual([]);
+  for (const address of [
+    `${services}/Fond/MapServer`,
+    `${services}/Fond/ImageServer`,
+    'https://gis.example/wms',
+    'https://gis.example/wms?map=/rest/services/Fond/VectorTileServer',
+    'https://gis.example/wms/VectorTileServer',
+    `${tiles}/../../wms`,
+  ])
+    expect(judge(null, drawn(address))).toEqual(['unknown-source']);
+  for (const address of [`${services}/Fond/MapServer`, 'https://gis.example/wms']) {
+    expect(judge(null, drawn(address, [OTHER]))).toEqual([]);
+    expect(judge(null, drawn(address, [URL]))).toEqual(['protected']);
+  }
 });
 
 test('only a signature for this very layer shows it', () => {

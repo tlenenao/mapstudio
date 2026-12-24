@@ -10,7 +10,7 @@ export type LayerFacts = {
   nameField: string | null;
   // Addresses of the layers that a map image draws: the leaves, never a group, whose number says nothing of what it
   // holds. Null if one of them is not known for sure: the whole service is then judged.
-  // Empty for a layer that draws no other: features, tiles.
+  // Empty for a layer that draws no other: features, vector tiles. For an image, tiled or not, empty is not known.
   sublayers: readonly string[] | null;
   // Why it could not be read.
   problem: 'forbidden' | 'missing' | 'unreachable' | null;
