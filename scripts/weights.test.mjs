@@ -39,9 +39,12 @@ function weigh(kilobytes, changes = {}, ...args) {
     for (const [module, chunk] of Object.entries(manifest)) {
       if (!chunk) continue;
       chunk.file = `${module.replaceAll('/', '-')}.js`;
-      writeFileSync(join(dist, chunk.file), noise(module, kilobytes[module] ?? 1));
       for (const asset of chunk.assets ?? [])
-        writeFileSync(join(dist, asset), noise(asset, kilobytes[asset]));
+        writeFileSync(join(dist, asset), noise(asset, kilobytes[asset] ?? 1));
+    }
+    // After the assets: a Worker is both an asset and a module.
+    for (const [module, chunk] of Object.entries(manifest)) {
+      if (chunk) writeFileSync(join(dist, chunk.file), noise(module, kilobytes[module] ?? 1));
     }
     writeFileSync(join(dist, '.vite/manifest.json'), JSON.stringify(manifest));
     const script = join(import.meta.dirname, 'weights.mjs');
@@ -77,6 +80,21 @@ test('counts the script of a Worker, once, with the screens that start it', () =
   assert.equal(status, 0);
   assert.match(stdout, /^library: 4\.\d KB of 150$/m);
   assert.match(stdout, /^editor: 105\.\d KB of 350$/m);
+});
+test('counts a Worker started by a Worker, and what they import', () => {
+  const { status, stdout } = weigh(
+    { '_inner.js': 100, '_common.js': 50 },
+    {
+      'src/routes/Editor.tsx': { imports: ['index.html', '_shared.js'], assets: ['_outer.js.js'] },
+      '_outer.js': { assets: ['_inner.js.js'], imports: ['_common.js'] },
+      // One that starts itself again must not loop.
+      '_inner.js': { assets: ['_outer.js.js'], imports: ['_common.js'] },
+      '_common.js': {},
+    },
+  );
+  assert.equal(status, 0);
+  assert.match(stdout, /^library: 4\.\d KB of 150$/m);
+  assert.match(stdout, /^editor: 156\.\d KB of 350$/m);
 });
 test('fails above a budget, and names the ten largest modules', () => {
   const imports = Array.from({ length: 12 }, (_, i) => `_part${i}.js`);

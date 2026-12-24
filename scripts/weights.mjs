@@ -24,29 +24,29 @@ if (!dist) throw new Error('Usage: node scripts/weights.mjs <dist> [--pending <m
 const manifest = JSON.parse(readFileSync(join(dist, '.vite/manifest.json'), 'utf8'));
 const kilobytes = (file) => gzipSync(readFileSync(join(dist, file))).length / 1000;
 
-function withImports(module, found = new Set()) {
-  if (found.has(module)) return found;
-  found.add(module);
-  for (const imported of manifest[module].imports ?? []) withImports(imported, found);
-  return found;
+const moduleOf = new Map(Object.entries(manifest).map(([module, { file }]) => [file, module]));
+
+// Adds the files of a module: its own, those it imports, and those of the Workers it starts, which are assets.
+function addFiles(module, files) {
+  const { file, imports = [], assets = [] } = manifest[module];
+  if (files.has(file)) return;
+  files.set(file, module);
+  for (const imported of imports) addFiles(imported, files);
+  for (const asset of assets.filter((name) => name.endsWith('.js'))) {
+    if (moduleOf.has(asset)) addFiles(moduleOf.get(asset), files);
+    else files.set(asset, asset);
+  }
 }
 
 for (const { screen, limit, modules } of budgets) {
-  const found = new Set();
+  const files = new Map();
   for (const module of modules) {
-    if (Object.hasOwn(manifest, module)) withImports(module, found);
+    if (Object.hasOwn(manifest, module)) addFiles(module, files);
     else if (module === values.pending) console.log(`${screen}: ${module} is pending, not counted`);
     else {
       console.error(`${screen}: ${module} is not in the manifest`);
       process.exitCode = 1;
     }
-  }
-  // By file: several modules may start the same Worker, whose script is an asset of each.
-  const files = new Map();
-  for (const module of found) {
-    const { file, assets = [] } = manifest[module];
-    files.set(file, module);
-    for (const asset of assets) if (asset.endsWith('.js')) files.set(asset, asset);
   }
   const weights = [...files].map(([file, module]) => ({ module, weight: kilobytes(file) }));
   const total = weights.reduce((sum, { weight }) => sum + weight, 0);
