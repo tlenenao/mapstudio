@@ -2,7 +2,9 @@
   "name": "@mapstudio/core",
   "private": true,
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/schema/zod.ts"
+  ],
   "exports": "./src/index.ts",
   "dependencies": {
     "zod": "4.6.7"

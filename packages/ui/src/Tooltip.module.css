@@ -1,0 +1,14 @@
+.tooltip {
+  max-width: 20rem;
+  padding: var(--ms-space-1) var(--ms-space-2);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-inverse);
+  color: var(--ms-color-on-inverse);
+  font-size: var(--ms-text-small);
+}
+
+.shortcut {
+  margin-inline-start: var(--ms-space-1);
+  font: inherit;
+  font-weight: 700;
+}

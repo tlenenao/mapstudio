@@ -65,6 +65,34 @@
           }
         }
       }
+    },
+    {
+      "includes": ["packages/core/src/**", "!packages/core/src/schema/zod.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@arcgis/**", "**/@arcgis/**"],
+                    "message": "Only packages/map may import the ArcGIS Maps SDK."
+                  },
+                  {
+                    "group": ["@esri/**", "**/@esri/**"],
+                    "message": "Only packages/data and packages/auth may import ArcGIS REST JS."
+                  },
+                  {
+                    "group": ["zod", "zod/**"],
+                    "message": "Import z from schema/zod.ts, which adapts Zod to the security policy."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

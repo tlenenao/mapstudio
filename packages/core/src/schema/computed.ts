@@ -1,8 +1,8 @@
-import { z } from 'zod';
 import { bounded, hexColorSchema, idSchema, rectSchema, rotationSchema } from './common.ts';
 import { formatIdSchema } from './format.ts';
 import { textRunSchema } from './text.ts';
 import { fontFamilySchema, pageThemeSchema } from './theme.ts';
+import { z } from './zod.ts';
 
 // Wide enough for a long text in a narrow column, far from the values that break a renderer.
 // `abort`: a drawing holds thousands of them, and `validate` must stop at the first bad one.

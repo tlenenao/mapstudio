@@ -1,0 +1,36 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--ms-space-4);
+  background: var(--ms-color-scrim);
+}
+
+.modal {
+  box-sizing: border-box;
+  width: min(100%, 30rem);
+  max-height: 100%;
+  overflow: auto;
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-surface);
+}
+
+.dialog {
+  display: grid;
+  gap: var(--ms-space-4);
+  padding: var(--ms-space-5);
+  outline: none;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--ms-text-title);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--ms-space-2);
+}

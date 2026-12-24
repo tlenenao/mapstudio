@@ -1,0 +1,25 @@
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ms-space-2) var(--ms-space-4);
+  padding: var(--ms-space-2) var(--ms-space-3);
+  border-inline-start: 0.25rem solid currentColor;
+  border-radius: var(--ms-radius);
+}
+
+.info {
+  background: var(--ms-color-info);
+  color: var(--ms-color-on-info);
+}
+
+.warning {
+  background: var(--ms-color-warning);
+  color: var(--ms-color-on-warning);
+}
+
+.error {
+  background: var(--ms-color-error);
+  color: var(--ms-color-on-error);
+}

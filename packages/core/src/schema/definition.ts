@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import {
   bounded,
   hexColorSchema,
@@ -11,6 +10,7 @@ import {
 import { dataRequestSchema, entitySchema, periodSchema } from './data.ts';
 import { formatIdSchema } from './format.ts';
 import { richTextSchema } from './text.ts';
+import { z } from './zod.ts';
 
 // Any added, changed or removed field raises this number and adds a migration: an older version of the
 // application then answers `too-recent` instead of `invalid`, and leaves the work untouched.
