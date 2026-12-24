@@ -40,15 +40,25 @@ export async function publish({ services, registry, packagesApi, user, token, ta
   }
 
   const lines = [];
+  const attempted = [];
   let failed = false;
   try {
     // No logout: the token expires with the job.
     docker(['login', registry.split('/')[0], '--username', user, '--password-stdin'], token);
     for (const [index, service] of services.entries()) {
-      const image = `${registry}/${names[index]}:${tag}`;
+      const name = names[index];
+      const image = `${registry}/${name}:${tag}`;
       // The image of the tested container, not whatever a local tag points to.
       const container = docker(['compose', 'ps', '--quiet', service]);
       docker(['tag', docker(['inspect', '--format', '{{.Image}}', container]), image]);
+      const state = await visibility(name);
+      if (state !== 'private') {
+        lines.push(`- ${name} was not pushed, no longer confirmed private: ${state}. See deploy/README.md.`);
+        // An incomplete pair is a failure; nothing published is not.
+        failed = attempted.length > 0;
+        break;
+      }
+      attempted.push(name);
       docker(['push', image]);
       lines.push(`- Published ${image}`);
     }
@@ -56,7 +66,7 @@ export async function publish({ services, registry, packagesApi, user, token, ta
     failed = true;
     lines.push(`- Push failed: ${error.message}`);
   }
-  for (const name of names) {
+  for (const name of attempted) {
     const state = await visibility(name);
     if (state === 'private') continue;
     failed = true;
@@ -79,7 +89,14 @@ if (import.meta.main) {
     tag: setting('IMAGE_TAG'),
     fetch,
     docker: (args, input) =>
-      execFileSync('docker', args, { encoding: 'utf8', input, stdio: ['pipe', 'pipe', 'inherit'] }).trim(),
+      execFileSync('docker', args, {
+        encoding: 'utf8',
+        input,
+        stdio: ['pipe', 'pipe', 'inherit'],
+        // A push that hangs must still leave time for the second check and the summary.
+        timeout: 5 * 60_000,
+        killSignal: 'SIGKILL',
+      }).trim(),
   });
   const report = ['## Images', '', ...lines, ''].join('\n');
   console.log(report);

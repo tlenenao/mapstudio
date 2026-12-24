@@ -53,7 +53,7 @@ test('pushes the images of the tested containers, under the commit only, when ev
   assert.deepEqual(pushes, real);
   assert.ok(calls.includes(`tag sha256:container-server registry.example/owner/mapstudio-server:${tag}`));
   assert.ok(calls.includes(`tag sha256:container-render registry.example/owner/mapstudio-render:${tag}`));
-  assert.equal(requests.length, 4, 'each package is checked before and after');
+  assert.equal(requests.length, 6, 'each package is checked first, just before its push, and after');
   assert.equal(requests[0].url, 'https://api.example/packages/mapstudio-server');
   assert.equal(requests[0].headers.authorization, 'Bearer not-a-real-token');
   assert.match(lines.join('\n'), /Published/);
@@ -93,14 +93,28 @@ test('accepts a private package linked to a private repository', async () => {
 test('fails when a push to a confirmed private package fails, and still checks visibility', async () => {
   const result = await run({ failing: (call) => call === real[1] });
   assert.equal(result.failed, true);
-  assert.equal(result.requests.length, 4);
+  assert.equal(result.requests.length, 6);
 });
 
 test('fails when a package is no longer confirmed private after the push', async () => {
   for (const after of [answers('public'), status(500)]) {
-    const result = await run({ render: [isPrivate, after] });
+    const result = await run({ render: [isPrivate, isPrivate, after] });
     assert.equal(result.failed, true);
     assert.match(result.lines.join('\n'), /mapstudio-render.*after the push/);
+  }
+});
+
+test('does not push to a package that stopped being confirmed private just before its push', async () => {
+  for (const after of [answers('public'), status(500)]) {
+    const first = await run({ server: [isPrivate, after] });
+    assert.deepEqual(first.pushes, []);
+    assert.equal(first.failed, false, 'nothing was published');
+    assert.match(first.lines.join('\n'), /mapstudio-server was not pushed/);
+
+    const second = await run({ render: [isPrivate, after] });
+    assert.deepEqual(second.pushes, [real[0]]);
+    assert.equal(second.failed, true, 'only one of the two images was published');
+    assert.match(second.lines.join('\n'), /mapstudio-render was not pushed/);
   }
 });
 
