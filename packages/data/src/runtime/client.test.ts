@@ -229,6 +229,17 @@ describe('fingerprint', () => {
     expect((await run(REPAIRS, alone, never, client)).source.updatedAt).toBe('2025-01-02T09:30:00.000Z');
     expect(calls.filter((call) => !isQuery(call))).toHaveLength(2);
   });
+  test('simultaneous requests read the layer once; one that leaves does not stop the other', async () => {
+    serve(layerOf(make(5)));
+    const client = setup();
+    const leaving = new AbortController();
+    const first = errorOf(run(REPAIRS, alone, leaving.signal, client));
+    const others = [run(REPAIRS, alone, never, client), run(PARTS, alone, never, client)];
+    leaving.abort();
+    expect(await first).toBe('aborted');
+    expect((await Promise.all(others)).map(({ total }) => total)).toEqual([5, 5]);
+    expect(calls.filter((call) => !isQuery(call))).toHaveLength(1);
+  });
   test('a feature service whose time zone is unknown is told that it is understood', async () => {
     const indicator = {
       ...REPAIRS,
@@ -354,6 +365,29 @@ describe('rows and pages', () => {
     }));
     serve((call) => (isQuery(call) ? { features } : description));
     expect(await errorOf(run(REPAIRS, byZone))).toBe('refused: too-many-rows');
+  });
+  test('100,001 rows for two groupings: refused after the count, and no value comes out', async () => {
+    const splitBy = { kind: 'dimension', dimension: 'outcome', limit: 3 } as const;
+    serve(paged(100_001, [rowsPage([1])]));
+    const failure = run(REPAIRS, { ...byZone, splitBy });
+    await expect(failure).rejects.toMatchObject({ code: 'refused', reason: 'too-many-rows' });
+    expect(queriesSent()).toHaveLength(1);
+  });
+  test('two groupings, page by page', async () => {
+    const splitBy = { kind: 'time', unit: 'quarter' } as const;
+    const described = describedAs({ maxRecordCount: 2 }, { supportsPaginationOnAggregatedQueries: true });
+    serve(layerOf(make(30), described));
+    const request = { ...byZone, splitBy, period: { kind: 'between', from: '2024-04-01', to: '2024-09-30' } };
+    const instants: Indicator = {
+      ...REPAIRS,
+      date: { field: 'repaired_on', precision: 'instant', finest: 'day' },
+    };
+    const { points, series } = await run(instants, request as DataRequest);
+    expect(points.map(({ value }) => value)).toEqual([10, 10, 10]);
+    expect(series?.map((one) => one.points.map(({ value }) => value))).toEqual([
+      [10, 10, 10],
+      [0, 0, 0],
+    ]);
   });
   test('groups that never end', async () => {
     let next = 0;
@@ -682,6 +716,19 @@ describe('where the computation runs', () => {
     expect(FakeWorker.made).toMatchObject([{ options: { type: 'module' }, terminated: 1 }]);
     expect(FakeWorker.made[0]?.address).toMatch(/\/compute\.worker\.ts$/);
   });
+  test('two groupings take longer to mask: in a Worker beyond 500 rows', async () => {
+    FakeWorker.act = (worker, input) => worker.onmessage?.({ data: { result: compute(input) } });
+    const request: DataRequest = {
+      ...byZone,
+      splitBy: { kind: 'dimension', dimension: 'outcome', limit: 3 },
+    };
+    serve(layerOf(make(500), described));
+    expect((await run(REPAIRS, request)).total).toBe(500);
+    expect(FakeWorker.made).toEqual([]);
+    serve(layerOf(make(501), described));
+    expect((await run(REPAIRS, request)).total).toBe(501);
+    expect(FakeWorker.made).toHaveLength(1);
+  });
   test.each<[string, (worker: FakeWorker) => void, string]>([
     [
       'a refusal',
@@ -718,7 +765,8 @@ describe('where the computation runs', () => {
     vi.spyOn(FakeWorker.prototype, 'postMessage').mockImplementation(function (this: FakeWorker, message) {
       between.push(turns);
       if ('rows' in message) this.slices.push(message);
-      else this.onmessage?.({ data: { result: compute({ ...message.input, tables: this.tables() }) } });
+      else if ('input' in message)
+        this.onmessage?.({ data: { result: compute({ ...message.input, tables: this.tables() }) } });
     });
     serve(layerOf(make(50_000), { ...ROWS_ONLY, maxRecordCount: 50_000 }));
     expect((await run(REPAIRS)).total).toBe(50_000);
