@@ -286,7 +286,17 @@ export function planRequest(
 
 export class DataError extends Error {
   override name = 'DataError';
-  code: 'aborted' | 'unreachable' | 'timeout' | 'token' | 'denied' | 'query' | 'unexpected' | 'refused';
+  // `changed`: the layer was edited during the reading, twice in a row.
+  code:
+    | 'aborted'
+    | 'unreachable'
+    | 'timeout'
+    | 'token'
+    | 'denied'
+    | 'query'
+    | 'unexpected'
+    | 'changed'
+    | 'refused';
   reason: RefusalReason | null;
   constructor(code: DataError['code'], reason: RefusalReason | null = null) {
     super(reason ? `${code}: ${reason}` : code);

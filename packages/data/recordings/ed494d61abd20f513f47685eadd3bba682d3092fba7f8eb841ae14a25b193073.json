@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "https://portal.example/server/rest/services/Synthetic/Repairs/MapServer/0/query",
+    "params": [
+      {
+        "name": "f",
+        "value": "json"
+      },
+      {
+        "name": "returnGeometry",
+        "value": "false"
+      },
+      {
+        "name": "where",
+        "value": "(repaired_on >= TIMESTAMP '2024-07-19 00:00:00' AND repaired_on < TIMESTAMP '2024-10-27 00:00:00')"
+      },
+      {
+        "name": "outStatistics",
+        "value": "[{\"onStatisticField\":\"OBJECTID\",\"outStatisticFieldName\":\"n\",\"statisticType\":\"count\"}]"
+      },
+      {
+        "name": "groupByFieldsForStatistics",
+        "value": "repaired_on"
+      },
+      {
+        "name": "orderByFields",
+        "value": "repaired_on"
+      }
+    ],
+    "body": ""
+  },
+  "status": 200,
+  "contentType": "application/json; charset=UTF-8",
+  "body": "{\"displayFieldName\":\"\",\"fieldAliases\":{\"repaired_on\":\"repaired_on\",\"n\":\"n\"},\"fields\":[{\"name\":\"repaired_on\",\"type\":\"esriFieldTypeDate\",\"alias\":\"repaired_on\",\"length\":8},{\"name\":\"n\",\"type\":\"esriFieldTypeBigInteger\",\"alias\":\"n\"}],\"features\":[{\"attributes\":{\"repaired_on\":1721347200000,\"n\":1}},{\"attributes\":{\"repaired_on\":1721606400000,\"n\":1}},{\"attributes\":{\"repaired_on\":1721692800000,\"n\":1}},{\"attributes\":{\"repaired_on\":1721779200000,\"n\":1}},{\"attributes\":{\"repaired_on\":1721952000000,\"n\":1}},{\"attributes\":{\"repaired_on\":1722038400000,\"n\":1}},{\"attributes\":{\"repaired_on\":1722211200000,\"n\":1}},{\"attributes\":{\"repaired_on\":1722384000000,\"n\":1}},{\"attributes\":{\"repaired_on\":1722470400000,\"n\":1}},{\"attributes\":{\"repaired_on\":1722729600000,\"n\":1}},{\"attributes\":{\"repaired_on\":1722816000000,\"n\":3}},{\"attributes\":{\"repaired_on\":1722902400000,\"n\":3}},{\"attributes\":{\"repaired_on\":1723334400000,\"n\":2}},{\"attributes\":{\"repaired_on\":1723507200000,\"n\":1}},{\"attributes\":{\"repaired_on\":1723766400000,\"n\":2}},{\"attributes\":{\"repaired_on\":1723852800000,\"n\":2}},{\"attributes\":{\"repaired_on\":1723939200000,\"n\":3}},{\"attributes\":{\"repaired_on\":1724025600000,\"n\":1}},{\"attributes\":{\"repaired_on\":1724198400000,\"n\":1}},{\"attributes\":{\"repaired_on\":1724284800000,\"n\":1}},{\"attributes\":{\"repaired_on\":1724371200000,\"n\":1}},{\"attributes\":{\"repaired_on\":1724457600000,\"n\":2}},{\"attributes\":{\"repaired_on\":1724630400000,\"n\":1}},{\"attributes\":{\"repaired_on\":1724716800000,\"n\":1}},{\"attributes\":{\"repaired_on\":1724889600000,\"n\":1}},{\"attributes\":{\"repaired_on\":1724976000000,\"n\":2}},{\"attributes\":{\"repaired_on\":1725062400000,\"n\":3}},{\"attributes\":{\"repaired_on\":1725235200000,\"n\":2}},{\"attributes\":{\"repaired_on\":1725321600000,\"n\":1}},{\"attributes\":{\"repaired_on\":1725408000000,\"n\":1}},{\"attributes\":{\"repaired_on\":1725494400000,\"n\":1}},{\"attributes\":{\"repaired_on\":1725667200000,\"n\":1}},{\"attributes\":{\"repaired_on\":1725753600000,\"n\":1}},{\"attributes\":{\"repaired_on\":1726012800000,\"n\":1}},{\"attributes\":{\"repaired_on\":1726185600000,\"n\":2}},{\"attributes\":{\"repaired_on\":1726272000000,\"n\":1}},{\"attributes\":{\"repaired_on\":1726358400000,\"n\":1}},{\"attributes\":{\"repaired_on\":1726531200000,\"n\":1}},{\"attributes\":{\"repaired_on\":1726876800000,\"n\":1}},{\"attributes\":{\"repaired_on\":1726963200000,\"n\":1}},{\"attributes\":{\"repaired_on\":1727308800000,\"n\":1}},{\"attributes\":{\"repaired_on\":1727481600000,\"n\":2}},{\"attributes\":{\"repaired_on\":1727827200000,\"n\":1}},{\"attributes\":{\"repaired_on\":1727913600000,\"n\":1}},{\"attributes\":{\"repaired_on\":1728259200000,\"n\":1}},{\"attributes\":{\"repaired_on\":1728432000000,\"n\":1}},{\"attributes\":{\"repaired_on\":1728518400000,\"n\":2}},{\"attributes\":{\"repaired_on\":1728604800000,\"n\":2}},{\"attributes\":{\"repaired_on\":1728777600000,\"n\":1}},{\"attributes\":{\"repaired_on\":1728864000000,\"n\":1}},{\"attributes\":{\"repaired_on\":1728950400000,\"n\":1}},{\"attributes\":{\"repaired_on\":1729036800000,\"n\":1}},{\"attributes\":{\"repaired_on\":1729123200000,\"n\":1}},{\"attributes\":{\"repaired_on\":1729209600000,\"n\":1}},{\"attributes\":{\"repaired_on\":1729468800000,\"n\":1}},{\"attributes\":{\"repaired_on\":1729555200000,\"n\":1}},{\"attributes\":{\"repaired_on\":1729641600000,\"n\":1}},{\"attributes\":{\"repaired_on\":1729728000000,\"n\":1}},{\"attributes\":{\"repaired_on\":1729814400000,\"n\":2}},{\"attributes\":{\"repaired_on\":1729900800000,\"n\":1}}]}"
+}
