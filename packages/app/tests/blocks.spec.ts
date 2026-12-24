@@ -117,7 +117,8 @@ test('a text is written on the page, saved, and read again', async ({ page, serv
   );
   await expect(text).toHaveCount(0);
 });
-test('a text inserted before the page is shown is written there as soon as it is', async ({ page }) => {
+/** Holds the page back, with the settings already there, until the returned function is called. */
+async function openEarly(page: Page) {
   let show = () => {};
   const isShown = new Promise<void>((resolve) => {
     show = resolve;
@@ -127,7 +128,13 @@ test('a text inserted before the page is shown is written there as soon as it is
     await route.continue();
   });
   await open(page);
+  return show;
+}
+test('a text inserted before the page is shown is written there as soon as it is', async ({ page }) => {
+  const show = await openEarly(page);
   await button(page, 'Titre').click();
+  // On the button, the space would insert again.
+  await page.keyboard.type('Mon titre');
   await expect(sheet(page)).toHaveCount(0);
   show();
   await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toBeFocused();
@@ -135,6 +142,17 @@ test('a text inserted before the page is shown is written there as soon as it is
   await page.keyboard.press('Escape');
   await expect(sheet(page).getByRole('heading', { level: 1 }).locator('[data-line]')).toHaveText('Bilan');
   await expect(blocks(page)).toHaveCount(1);
+});
+test('a text inserted before the page is shown does not call back who went elsewhere', async ({ page }) => {
+  const show = await openEarly(page);
+  await button(page, 'Titre').click();
+  await button(page, 'Se déconnecter').focus();
+  await expect(sheet(page)).toHaveCount(0);
+  show();
+  await expect(blocks(page)).toHaveCount(1);
+  await page.waitForLoadState('networkidle');
+  await expect(button(page, 'Se déconnecter')).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toHaveCount(0);
 });
 test('the last letters typed are found again when the page is left at once', async ({ page }) => {
   await open(page);

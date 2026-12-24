@@ -248,8 +248,10 @@ export function Canvas({
       // Until the text has it: on the button of an insertion, a space would insert again.
       if (!scroller.current?.contains(document.activeElement)) scroller.current?.focus();
     };
-    // Inserted from the settings, which are there before the page.
-    if (store.getState().editing !== null) startTyping();
+    // Inserted from the settings, which are there before the page. Who went on elsewhere since is not called back.
+    const here = document.activeElement;
+    if (store.getState().editing !== null && (here === document.body || here?.closest('[data-panel]')))
+      startTyping();
     return store.subscribe((state, before) => {
       if (state.history !== before.history)
         ages.current.of.set(state.history.definition, ++ages.current.last);
