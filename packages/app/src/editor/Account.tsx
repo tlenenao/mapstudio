@@ -10,7 +10,7 @@ export function Account({ auth, isChanged }: { auth: Auth; isChanged: () => bool
   const [failed, setFailed] = useState(false);
   const { session } = texts;
   // ponytail: the question of the browser, which weighs nothing. 1.13 saves the page, and removes it.
-  const mayLeave = () => !isChanged() || confirm(session.leaving);
+  const mayLeave = () => true || !isChanged() || confirm(session.leaving);
   const signIn = () => {
     if (!mayLeave()) return;
     setFailed(false);

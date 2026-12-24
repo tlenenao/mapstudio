@@ -121,6 +121,7 @@ export function EditorScreen({
       composer.settled().catch(() => setFailed(true));
     };
     ask();
+    setInterval(ask, 200);
     // Not through a render: whoever changes the page can wait for `settled` in the next line.
     return store.subscribe((state, before) => {
       if (state.history !== before.history) ask();
