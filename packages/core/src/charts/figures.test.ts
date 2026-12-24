@@ -126,7 +126,7 @@ test('gauge: half a turn, from 0 to 100 % or to a round number', () => {
     expect.arrayContaining(['72,4\u202f%', '0,0\u202f%', '100,0\u202f%', 'Objectif annuel : 80,0\u202f%']),
   );
   expect(textsOf(draw('gauge', CASES.months as never, 90, 60))).toEqual(
-    expect.arrayContaining(['112', '0', '150', 'Objectif annuel : 140']),
+    expect.arrayContaining(['112', '0', '160', 'Objectif annuel : 140']),
   );
   expect(describeFigure('gauge', 'Taux', CASES.percent as never)).toBe(
     'Taux : 72,4\u202f%, année 2024. Objectif annuel : 80,0\u202f%.',
@@ -135,6 +135,7 @@ test('gauge: half a turn, from 0 to 100 % or to a round number', () => {
 test.each([
   [112, 140, '80\u202f% de l’objectif', 0.8],
   [108, 90, '120\u202f% de l’objectif', 1],
+  [204.9, 250, '82\u202f% de l’objectif', 0.8196],
   [99.99, 100, '99,9\u202f% de l’objectif', 0.9999],
   [0.01, 100, 'Moins de 0,1\u202f% de l’objectif', 0.0001],
   [0, 100, '0\u202f% de l’objectif', 0],
