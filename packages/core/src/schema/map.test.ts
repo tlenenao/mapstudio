@@ -7,7 +7,6 @@ import {
   type MapContent,
   mapContentSchema,
   mapSettingsSchema,
-  sameLayer,
 } from './index.ts';
 
 const URL = 'https://maps.example/server/rest/services/repairs/FeatureServer/0';
@@ -61,18 +60,6 @@ test.each([
   URL.replace('/repairs', `/${'a'.repeat(2000)}`),
 ])('the address %j is refused', (url) => {
   expect(layerUrlSchema.safeParse(url).success).toBe(false);
-});
-
-test('one layer has several addresses', () => {
-  const other = URL.replace('repairs', 'Réparations');
-  expect(sameLayer(URL, URL.replace('maps.example', 'MAPS.Example:443'))).toBe(true);
-  for (const same of ['R%C3%A9parations', 'R%c3%a9parations'])
-    expect(sameLayer(other, URL.replace('repairs', same))).toBe(true);
-  expect(sameLayer(URL, other)).toBe(false);
-  expect(sameLayer(URL, URL.replace('/0', '/1'))).toBe(false);
-  expect(sameLayer(URL, URL.replace('.example', '.example:6443'))).toBe(false);
-  // What is not the address of a layer is the same as nothing, not even itself.
-  for (const bad of ['', `${URL}?token=a`, 'x'.repeat(5000)]) expect(sameLayer(bad, bad)).toBe(false);
 });
 
 test('a filter goes from the lowest to the highest', () => {

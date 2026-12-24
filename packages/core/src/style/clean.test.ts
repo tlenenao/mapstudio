@@ -34,7 +34,7 @@ const SIMPLE = { type: 'simple', symbol: MARKER };
 const withGroups = (...uniqueValueGroups: unknown[]) => ({ ...BOTH, uniqueValueGroups });
 
 test('groups that say the same as the list go away', () => {
-  expect(cleanRenderer(BOTH)).toEqual({ ok: true, renderer: ALONE, theme: null });
+  expect(cleanRenderer(BOTH)).toEqual({ ok: true, renderer: ALONE, themes: [] });
   expect(rendererSchema.parse(ALONE)).toEqual(ALONE);
   // One class for two values, in two groups, the keys in another order.
   const one = {
@@ -51,7 +51,7 @@ test('groups that say the same as the list go away', () => {
   expect(cleanRenderer({ ...ALONE, uniqueValueGroups: null })).toEqual({
     ok: true,
     renderer: ALONE,
-    theme: null,
+    themes: [],
   });
 });
 
@@ -71,27 +71,60 @@ test('the notes of the authoring tool go away, whatever they hold', () => {
   const authoringInfo = {
     colorRamp: { type: 'algorithmic', fromColor: [1, 1, 1, 255] },
     univariateTheme: 'high-to-low',
-    visualVariables: [{ type: 'colorInfo', theme: 'centered-on' }, null],
+    visualVariables: [{ type: 'colorInfo', theme: 'centered-on' }],
   };
-  expect(cleanRenderer({ ...SIMPLE, authoringInfo })).toEqual({ ok: true, renderer: SIMPLE, theme: null });
-  expect(cleanRenderer({ ...SIMPLE, authoringInfo: 3 })).toEqual({ ok: true, renderer: SIMPLE, theme: null });
+  expect(cleanRenderer({ ...SIMPLE, authoringInfo })).toEqual({
+    ok: true,
+    renderer: SIMPLE,
+    themes: ['high-to-low', 'centered-on'],
+  });
+  expect(cleanRenderer({ ...SIMPLE, authoringInfo: null })).toEqual({
+    ok: true,
+    renderer: SIMPLE,
+    themes: [],
+  });
+  expect(cleanRenderer({ ...SIMPLE, authoringInfo: {} })).toEqual({ ok: true, renderer: SIMPLE, themes: [] });
   // Not cleaned: refused, never lost in silence.
   expect(rendererSchema.safeParse({ ...SIMPLE, authoringInfo }).success).toBe(false);
 });
-test.each<[object, string]>([
-  [{ univariateTheme: 'above-and-below' }, 'above-and-below'],
-  [{ visualVariables: [{ theme: 'high-to-low' }, { theme: 'spike' }] }, 'spike'],
-  [{ univariateTheme: { a: 1 } }, 'unknown'],
-  [{ univariateTheme: 'x'.repeat(5000) }, 'unknown'],
-])('a theme that a print loses is reported: %j', (authoringInfo, theme) => {
-  expect(cleanRenderer({ ...SIMPLE, authoringInfo })).toEqual({ ok: true, renderer: SIMPLE, theme });
+test.each<[unknown, string[]]>([
+  // Nobody can say what notes of another shape mean.
+  [3, ['unknown']],
+  [[], ['unknown']],
+  [{ univariateTheme: '' }, ['unknown']],
+  [{ visualVariables: { theme: 'above-and-below' } }, ['unknown']],
+  [{ visualVariables: [{ theme: 'extremes' }, null, 'x'] }, ['extremes', 'unknown']],
+  [{ univariateTheme: 'above-and-below' }, ['above-and-below']],
+  [
+    { visualVariables: [{ theme: 'extremes' }, { theme: 'above-and-below' }] },
+    ['extremes', 'above-and-below'],
+  ],
+  [{ univariateTheme: 'spike', visualVariables: [{ theme: 'spike' }, {}] }, ['spike']],
+  [{ univariateTheme: { a: 1 } }, ['unknown']],
+  [{ univariateTheme: 'x'.repeat(5000) }, ['unknown']],
+])('every theme that the drawing was made for is reported: %j', (authoringInfo, themes) => {
+  expect(cleanRenderer({ ...SIMPLE, authoringInfo })).toEqual({ ok: true, renderer: SIMPLE, themes });
+});
+
+test('groups that would take too much, or that are not texts, are refused without a throw', () => {
+  const values = [Array(20_000).fill('a')];
+  const long = {
+    ...BOTH,
+    fieldDelimiter: 'x'.repeat(100_000),
+    uniqueValueGroups: [{ classes: [{ values }] }],
+  };
+  const objects = withGroups({ classes: [{ values: [[JSON.parse('{"toString":1}')]] }] });
+  const eleven = { ...BOTH, fieldDelimiter: 'x'.repeat(11), uniqueValueGroups: [], uniqueValueInfos: [] };
+  for (const renderer of [long, objects, eleven])
+    expect(cleanRenderer(renderer)).toMatchObject({ ok: false, code: 'groups-differ' });
+  expect(cleanRenderer({ ...eleven, fieldDelimiter: 'x'.repeat(10) })).toMatchObject({ ok: true });
 });
 
 test('null means absent, but for a colour', () => {
   const symbol = { ...MARKER, color: null };
   const renderer = { ...SIMPLE, label: null, visualVariables: null, symbol: { ...symbol, outline: null } };
   const cleaned = cleanRenderer(renderer);
-  expect(cleaned).toEqual({ ok: true, renderer: { type: 'simple', symbol }, theme: null });
+  expect(cleaned).toEqual({ ok: true, renderer: { type: 'simple', symbol }, themes: [] });
   expect(renderer.label).toBeNull();
 });
 
