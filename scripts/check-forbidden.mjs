@@ -8,25 +8,30 @@ const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const MIN_BINARY_LENGTH = 5;
 // Bytes 0x80 to 0x9F are left out: they are punctuation in Windows-1252 text.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: detecting them is the purpose
-const CONTROL = /[\0-\x08\x0B\x0C\x0E-\x1F\x7F]/;
+const CONTROL = /[\0-\x08\x0B\x0E-\x1F\x7F]/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the final letter of a colour code hides a term
+const ANSI = /\x1B\[[0-?]*[ -/]*[@-~]/g;
 
 function matcher(words) {
   if (words.length === 0) return /(?!)/; // matches nothing
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}])`, 'u');
 }
 
-export function findForbidden(text, terms) {
+// Content of files and patches can be binary; messages, titles and names cannot.
+export function findForbidden(text, terms, content = false) {
   const words = terms.map(fold);
   const all = matcher(words);
   const long = matcher(words.filter((w) => [...w].length >= MIN_BINARY_LENGTH));
-  return text
-    .split('\n')
-    .flatMap((line, i) => ((CONTROL.test(line) ? long : all).test(fold(line)) ? [i + 1] : []));
+  return text.split('\n').flatMap((line, i) => {
+    const plain = line.replace(ANSI, '');
+    const re = content && CONTROL.test(plain) ? long : all;
+    return re.test(fold(plain)) || re.test(fold(line)) ? [i + 1] : [];
+  });
 }
 
-function scan(buffer, terms) {
+function scan(buffer, terms, content) {
   const text = buffer.toString();
-  const lines = findForbidden(text, terms);
+  const lines = findForbidden(text, terms, content);
   if (!text.includes('\uFFFD')) return lines;
   // Both decodings keep the same line breaks. Other lines are blanked to keep the numbers.
   const valid = text.split('\n').map((line) => !line.includes('\uFFFD'));
@@ -34,7 +39,7 @@ function scan(buffer, terms) {
     .toString('latin1')
     .split('\n')
     .map((line, i) => (valid[i] ? '' : line));
-  return [...new Set([...lines, ...findForbidden(latin1.join('\n'), terms)])];
+  return [...new Set([...lines, ...findForbidden(latin1.join('\n'), terms, content)])];
 }
 
 function loadTerms() {
@@ -77,7 +82,7 @@ function checkFiles(terms, staged) {
     if (mode === '160000') continue; // submodule: no content in this repository
     try {
       const label = badName ? `file #${i + 1}` : file;
-      failed = report(label, git('cat-file', 'blob', sha), terms) || failed;
+      failed = report(label, git('cat-file', 'blob', sha), terms, true) || failed;
     } catch {
       console.error(`Cannot read file #${i + 1}`);
       failed = true;
@@ -86,8 +91,8 @@ function checkFiles(terms, staged) {
   return failed;
 }
 
-function report(label, buffer, terms) {
-  const lines = scan(buffer, terms);
+function report(label, buffer, terms, content = false) {
+  const lines = scan(buffer, terms, content);
   for (const n of lines) console.error(`Forbidden term: ${label}:${n}`);
   return lines.length > 0;
 }
@@ -112,7 +117,7 @@ function checkCommits(terms) {
     .filter(Boolean)) {
     const label = sha.slice(0, 10);
     failed = report(`${label} message`, git('show', '-s', '--format=%B', sha), terms) || failed;
-    failed = report(`${label} patch`, addedLines(sha), terms) || failed;
+    failed = report(`${label} patch`, addedLines(sha), terms, true) || failed;
   }
   failed = report('pull request branch', Buffer.from(pr?.head.ref ?? ''), terms) || failed;
   failed = report('pull request title', Buffer.from(pr?.title ?? ''), terms) || failed;

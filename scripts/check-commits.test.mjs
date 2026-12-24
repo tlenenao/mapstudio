@@ -100,6 +100,19 @@ test('checks the pull request branch name', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /pull request branch:1/);
 });
+test('finds short terms next to control characters in messages and pull request text', () => {
+  const clear = history(clean);
+  const [sha] = clear.shas;
+  const texts = [
+    ['\x01 zyx', null],
+    ['ok', '\x01 zyx'],
+    ['ok', null, '\x01zyx'],
+  ];
+  for (const text of texts) assert.equal(check(clear.cwd, pr(sha, sha, ...text), 'zyx').status, 1);
+  const { cwd, shas } = history(clean, [{ 'b.bin': '\x01 zyx' }, 'ok'], [{ 'b.txt': 'b' }, 'x\n\n\x01 zyx']);
+  assert.equal(check(cwd, pr(shas[0], shas[1]), 'zyx').status, 0);
+  assert.match(check(cwd, pr(shas[1], shas[2]), 'zyx').stderr, /message:3/);
+});
 test('fails closed without the list of terms', () => {
   assert.equal(check(history(clean).cwd, null, null).status, 2);
 });
