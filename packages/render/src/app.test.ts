@@ -102,7 +102,7 @@ const logged = () => {
   return { logger: { stream: { write: (line: string) => lines.push(line) } }, log: () => lines.join('') };
 };
 
-test.each(['pdf', 'png'] as const)('gives the %s of a document', async (output) => {
+test.each(['pdf', 'png', 'pdf-accessible'] as const)('gives the %s of a document', async (output) => {
   const document = documentOf();
   const response = await send(appOf(), { output, document });
   expect([response.statusCode, response.body]).toEqual([200, 'file']);
@@ -113,8 +113,8 @@ test('writes an SVG without a browser', async () => {
   expect([response.statusCode, response.body.slice(0, 4)]).toEqual([200, '<svg']);
   expect(exportFile).not.toHaveBeenCalled();
 });
-test.each(['pdf-accessible', 'pdf-printer'])('does not make a %s yet', async (output) => {
-  expect((await send(appOf(), { output, document: documentOf() })).statusCode).toBe(501);
+test('does not make a PDF for a printer yet', async () => {
+  expect((await send(appOf(), { output: 'pdf-printer', document: documentOf() })).statusCode).toBe(501);
   expect(exportFile).not.toHaveBeenCalled();
 });
 test('refuses what is not a document, without repeating it', async () => {

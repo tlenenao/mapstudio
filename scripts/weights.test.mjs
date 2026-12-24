@@ -38,6 +38,7 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/blocks/TextEditor.tsx': { imports: ['_react.js'] },
     'src/blocks/BlockPanel.tsx': { imports: ['_react.js'] },
     'src/data/open.ts': {},
+    'src/admin/Admin.tsx': { imports: ['index.html'] },
     'src/export/ExportDialog.tsx': { imports: ['_react.js'] },
     'src/Map.tsx': {},
     'src/icons/data.json': {},
@@ -125,6 +126,12 @@ test('fails above a budget, and names the ten largest modules', () => {
     [...stderr.matchAll(/_part\d+\.js/g)].map(([name]) => name),
     imports.slice(2).reverse(),
   );
+});
+test('fails above the budget of the management screen alone', () => {
+  const { status, stderr } = weigh({ 'src/admin/Admin.tsx': 201 });
+  assert.equal(status, 1);
+  assert.match(stderr, /^admin: 20\d\.\d KB of 200/m);
+  assert.doesNotMatch(stderr, /library|editor/);
 });
 test('fails above the budget of the editor alone', () => {
   const { status, stderr } = weigh({ 'src/blocks/TextEditor.tsx': 351 });

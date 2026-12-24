@@ -286,7 +286,7 @@ await check('the export engine makes a PDF and a PNG from a test page, and finds
   const page = `<body style="margin: 0"><script>
     window.mapstudioRender = ({ title }) => {
       document.body.textContent = title;
-      window.mapstudioReady = document.fonts.ready;
+      window.mapstudioReady = document.fonts.ready.then(() => undefined);
     };
   </script>`;
   const script = `(async () => {
