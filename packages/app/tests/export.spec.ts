@@ -350,6 +350,7 @@ test.describe('a failure', () => {
   const NEXT: Record<string, RegExp> = {
     invalid: /Rechargez.*retirez des blocs/,
     unauthenticated: /session a expiré\. Reconnectez-vous/,
+    forbidden: /Demandez-le/,
     'not-found': /n’existe plus/,
     conflict: /Rechargez/,
     locked: /Reprenez/,

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { bounded, type Indicator, indicatorSchema, securityHeaders } from '@mapstudio/core';
 import { z } from 'zod';
+import { type Deployment, deploymentSchema } from './deployment.ts';
 
 export type Config = {
   databaseUrl: string;
@@ -11,10 +12,13 @@ export type Config = {
   clientId: string;
   trustedUrls: string[];
   timeZone: string;
-  indicators: Indicator[];
+  adminGroupId: string | null;
+  dataGroupId: string | null;
+  deployment: Deployment;
   appDir: string;
 };
 
+export class ConfigurationError extends Error {}
 // The messages below never repeat a value: an address may hold a password.
 const passes = (check: () => unknown) => {
   try {
@@ -37,23 +41,32 @@ const isAddress = (value: string) =>
   !/[?#]/.test(value) && URL.canParse(value) && passes(() => securityHeaders([value]));
 const withoutEnd = (address: string) => address.replace(/\/+$/, '');
 
-const indicatorsSchema = z.string().transform((file, context): Indicator[] => {
-  const fail = (message: string) => {
-    context.addIssue({ code: 'custom', message });
-    return z.NEVER;
-  };
-  let input: unknown;
-  try {
-    input = JSON.parse(readFileSync(file, 'utf8'));
-  } catch (error) {
-    // The message of either error holds the path or the content.
-    return fail(error instanceof SyntaxError ? 'is not JSON' : 'cannot be read');
-  }
-  const result = bounded(z.array(indicatorSchema)).safeParse(input);
-  return result.success
-    ? result.data
-    : fail(`invalid at ${result.error.issues[0]?.path.join('.') || 'the root'}`);
-});
+const jsonFile = <T extends z.ZodType>(schema: T) =>
+  z.string().transform((file, context): z.output<T> => {
+    const fail = (message: string) => {
+      context.addIssue({ code: 'custom', message });
+      return z.NEVER;
+    };
+    let input: unknown;
+    try {
+      input = JSON.parse(readFileSync(file, 'utf8'));
+    } catch (error) {
+      // The message of either error holds the path or the content.
+      return fail(error instanceof SyntaxError ? 'is not JSON' : 'cannot be read');
+    }
+    const result = schema.safeParse(input);
+    if (result.success) return result.data;
+    const [issue] = result.error.issues;
+    // The messages written here hold no value, unlike those of Zod.
+    const why = issue?.code === 'custom' ? `: ${issue.message}` : '';
+    return fail(`invalid at ${issue?.path.join('.') || 'the root'}${why}`);
+  });
+
+const groupSchema = z
+  .string()
+  .regex(/^[\w-]{1,64}$/, { error: 'must be the identifier of a group, not its name or its address' })
+  .nullable()
+  .default(null);
 
 const envSchema = z.object({
   DATABASE_URL: databaseUrlSchema,
@@ -77,7 +90,9 @@ const envSchema = z.object({
   TIME_ZONE: required.refine((value) => passes(() => new Intl.DateTimeFormat('en', { timeZone: value })), {
     error: 'must be an IANA time zone, such as Etc/UTC',
   }),
-  INDICATORS_FILE: indicatorsSchema.optional(),
+  ADMIN_GROUP_ID: groupSchema,
+  DATA_GROUP_ID: groupSchema,
+  DEPLOYMENT_FILE: jsonFile(deploymentSchema).optional(),
   APP_DIR: required.refine((value) => existsSync(resolve(value, 'index.html')), {
     error: 'must be the folder of the built application',
   }),
@@ -88,12 +103,19 @@ function read<T extends z.ZodType>(schema: T, env: NodeJS.ProcessEnv): z.output<
   const result = schema.safeParse(Object.fromEntries(Object.entries(env).filter(([, value]) => value)));
   if (result.success) return result.data;
   const lines = result.error.issues.map(({ path, message }) => `${String(path[0])}: ${message}`);
-  throw new Error(`Configuration refused\n${lines.join('\n')}`);
+  throw new ConfigurationError(`Configuration refused\n${lines.join('\n')}`);
 }
 
 /** Alone, for the migrations: they need nothing else. */
 export const loadDatabaseUrl = (env: NodeJS.ProcessEnv): string =>
   read(envSchema.pick({ DATABASE_URL: true }), env).DATABASE_URL;
+
+const indicatorsSchema = z.object({
+  INDICATORS_FILE: jsonFile(bounded(z.array(indicatorSchema))).default([]),
+});
+/** Apart: only read to fill an empty catalogue. */
+export const loadIndicators = (env: NodeJS.ProcessEnv): Indicator[] =>
+  read(indicatorsSchema, env).INDICATORS_FILE;
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const values = read(envSchema, env);
@@ -105,7 +127,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     clientId: values.OAUTH_CLIENT_ID,
     trustedUrls: values.TRUSTED_URLS,
     timeZone: values.TIME_ZONE,
-    indicators: values.INDICATORS_FILE ?? [],
+    adminGroupId: values.ADMIN_GROUP_ID,
+    dataGroupId: values.DATA_GROUP_ID,
+    deployment: values.DEPLOYMENT_FILE ?? deploymentSchema.parse({}),
     appDir: resolve(values.APP_DIR),
   };
 }

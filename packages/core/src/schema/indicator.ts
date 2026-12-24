@@ -1,7 +1,7 @@
 import { idSchema } from './common.ts';
 import { z } from './zod.ts';
 
-const fieldSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_.]{0,127}$/);
+export const fieldSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_.]{0,127}$/);
 // Written by the person in charge of the data, never by an author or an assistant.
 const whereSchema = z.string().min(1).max(2000);
 
@@ -27,19 +27,28 @@ const rateMeasureSchema = z.strictObject({
   per: z.number().positive(),
 });
 
+export const layerSourceSchema = z.strictObject({
+  // Neither credentials nor a query: a token could hide there.
+  layerUrl: z
+    .url({ protocol: /^https?$/ })
+    .max(2000)
+    .regex(/^[^\s?#@\\]+$/),
+  label: z.string().min(1).max(200),
+});
+
+// The defaults are for the indicators written before these fields.
 export const indicatorSchema = z.strictObject({
   id: idSchema,
   version: z.int().min(1).max(999_999),
   name: z.string().min(1).max(120),
   definition: z.string().min(1).max(2000),
-  source: z.strictObject({
-    // Neither credentials nor a query: a token could hide there.
-    layerUrl: z
-      .url({ protocol: /^https?$/ })
-      .max(2000)
-      .regex(/^[^\s?#@\\]+$/),
-    label: z.string().min(1).max(200),
-  }),
+  // Null cannot be published.
+  subject: idSchema.nullable().default(null),
+  // Other words to find it by.
+  keywords: z.array(z.string().min(1).max(60)).max(50).default([]),
+  icon: idSchema.nullable().default(null),
+  updateEvery: z.enum(['day', 'week', 'month', 'quarter', 'year']).nullable().default(null),
+  source: layerSourceSchema,
   measure: z.discriminatedUnion('kind', [...simpleMeasureSchema.options, rateMeasureSchema]),
   where: whereSchema.optional(),
   date: z
@@ -47,10 +56,14 @@ export const indicatorSchema = z.strictObject({
       field: fieldSchema,
       // day: the field holds days, stored at midnight in the time zone of the layer. instant: it holds moments, cut in the configured time zone.
       precision: z.enum(['day', 'instant']),
+      // The shortest period for which the data mean something.
+      finest: z.enum(['day', 'month', 'quarter', 'year']).default('day'),
     })
     .nullable(),
   // Level of a zoning, then the field that holds the code of the entity.
-  entityFields: z.record(idSchema, fieldSchema),
+  entityFields: z.record(idSchema, fieldSchema).refine((fields) => Object.keys(fields).length <= 100, {
+    error: 'too many fields of entities',
+  }),
   dimensions: z
     .array(
       z.strictObject({
@@ -58,11 +71,35 @@ export const indicatorSchema = z.strictObject({
         name: z.string().min(1).max(120),
         field: fieldSchema,
         labelField: fieldSchema.optional(),
+        // When its values are the entities of a zoning.
+        zoning: idSchema.nullable().default(null),
       }),
     )
+    .max(100)
     .refine((dimensions) => new Set(dimensions.map(({ id }) => id)).size === dimensions.length, {
       error: 'duplicate dimension id',
     }),
+  // What a value may be compared to. `level`: that of a zoning, or null for everything.
+  // `source`: null for the layer of the indicator.
+  references: z
+    .array(
+      z.strictObject({
+        id: idSchema,
+        label: z.string().min(1).max(120),
+        level: idSchema.nullable(),
+        source: layerSourceSchema.nullable(),
+      }),
+    )
+    .max(20)
+    .refine((references) => new Set(references.map(({ id }) => id)).size === references.length, {
+      error: 'duplicate reference id',
+    })
+    .default([]),
+  // How a sentence names it: "les réparations", and whether the verb is plural.
+  sentence: z
+    .strictObject({ subject: z.string().min(1).max(120), plural: z.boolean() })
+    .nullable()
+    .default(null),
   unit: z.string().max(40),
   decimals: z.int().min(0).max(6),
   additivity: z.enum(['sum', 'ratio', 'none']),

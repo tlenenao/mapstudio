@@ -4,6 +4,7 @@ import type { z } from 'zod';
 const STATUS: Record<ApiErrorCode, number> = {
   invalid: 400,
   unauthenticated: 401,
+  forbidden: 403,
   'not-found': 404,
   conflict: 409,
   'too-large': 413,
