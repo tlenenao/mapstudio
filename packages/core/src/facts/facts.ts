@@ -1,5 +1,5 @@
 import { changeOf, formatNumber } from '../charts/numbers.ts';
-import { marksOf, NONE, OTHERS } from '../charts/points.ts';
+import { partsOf as chartPartsOf, chartProblems, marksOf, NONE, OTHERS } from '../charts/points.ts';
 import type { DataResult } from '../schema/index.ts';
 import { type Angle, MIN_SCORE, scoreOf } from './score.ts';
 
@@ -10,8 +10,7 @@ export type FactValue =
   | { kind: 'number'; value: number; unit: string; decimals: number }
   | { kind: 'name'; text: string }
   | { kind: 'count'; value: number }
-  | { kind: 'period'; key: string }
-  | { kind: 'fraction'; one: number; of: number };
+  | { kind: 'period'; key: string };
 export type Sentence = { subject: string; plural: boolean };
 export type Fact = {
   // Unique among the facts given together; it does not depend on the values.
@@ -21,12 +20,12 @@ export type Fact = {
   subject: { name: string; sentence: Sentence | null };
   word: 'up' | 'down' | 'stable' | 'above' | 'below' | 'highest' | 'lowest' | null;
   sense: 'good' | 'bad' | 'neutral';
-  // Raw: the reader of a fact rounds and writes. By kind:
+  // Raw, but a share that a donut rounds: the reader of a fact rounds and writes. By kind:
   // change: change, compared (the `compare` of the result); trend: pace (for each period), periods, from, to;
-  // rank: rank, of, tied (how many have this rank), entity; gap: gap, reference; share: category, share, and shown
-  // (how many categories are named) when "Autres" may hold a larger one: say "among the categories shown";
-  // record: value, period, periods (how many before it are lower); concentration: categories, share. Never write
-  // it as "the fewest": "Autres" may hold larger ones.
+  // rank: rank, of, tied (how many have this rank), entity; gap: gap, reference; share: category, share, breakdown (the
+  // name of the dimension), and shown (how many categories are named) when "Autres" may hold a larger one: say
+  // "among the categories shown"; record: value, period, periods (how many before it are lower);
+  // concentration: categories, share, breakdown. Never write it as "the fewest": "Autres" may hold larger ones.
   values: Readonly<Record<string, FactValue>>;
   provisional: boolean;
   score: number;
@@ -174,9 +173,12 @@ function trendFrom(input: FactInput): Found | null {
   const largest = Math.max(...steps.map(Math.abs));
   if (more.length > 0 || (against !== 0 && Math.abs(against) >= largest / 2)) return null;
   const pace = slope / mean;
+  const stable = Math.abs(pace) < 0.02;
+  // "Stable" would be read as false beside the last value, or beside a record.
+  if (stable && (Math.max(...values) - Math.min(...values)) / mean >= 0.05) return null;
   return {
     about: last.key,
-    word: Math.abs(pace) < 0.02 ? 'stable' : pace > 0 ? 'up' : 'down',
+    word: stable ? 'stable' : pace > 0 ? 'up' : 'down',
     values: {
       pace: percent(slope, mean),
       periods: count(values.length),
@@ -216,13 +218,13 @@ function recordFrom(input: FactInput): Found | null {
 }
 
 // The groups of a dimension, the largest first. Null: one of them is masked or missing.
-function categoriesOf(result: DataResult): { all: Known[]; named: Known[] } | null {
+function categoriesOf(result: DataResult): { all: Known[]; named: Known[]; breakdown: FactValue } | null {
   if (result.grouping.kind !== 'dimension' || result.totalMasked) return null;
   const marks = marksOf(result);
   const all = marks.flatMap(({ key, label, value }) => (value === null ? [] : [{ key, label, value }]));
   if (all.length < marks.length) return null;
   const named = all.filter(({ key }) => key !== NONE && key !== OTHERS).sort((a, b) => b.value - a.value);
-  return { all, named };
+  return { all, named, breakdown: name(result.grouping.name) };
 }
 
 function rankFrom({ result, self }: FactInput): Found | null {
@@ -257,23 +259,39 @@ function partsOf(input: FactInput) {
   const same = sameIn(result);
   if (values.filter((value) => !same(value, 0)).length < 2) return null;
   const others = categories.all.find(({ key }) => key === OTHERS)?.value;
-  return { named: categories.named, others, total, values, same };
+  const unknown = categories.all.find(({ key }) => key === NONE)?.value;
+  const { named, breakdown } = categories;
+  return { named, breakdown, others, unknown, total, values, same };
 }
 
+// A donut rounds its parts so that they add up to 100: where one can be drawn, the same figure as it writes.
+function shareOf({ key, value }: Known, result: DataResult, total: number): FactValue {
+  const marks = marksOf(result);
+  const whole = total - sum(marks.map((mark) => mark.value ?? 0)) <= total * 1e-9;
+  const drawn = whole && chartProblems('stacked-bar-100', result).length === 0;
+  const parts = drawn ? chartPartsOf(marks, total) : null;
+  const tenths = parts?.[marks.findIndex((mark) => mark.key === key)]?.tenths ?? 0;
+  // 0 or 100 would be said of a share that is only near.
+  return tenths > 0 && tenths < 1000 ? number(tenths / 10, '%', 1) : percent(value, total);
+}
 function shareFrom(input: FactInput): Found | null {
   const parts = partsOf(input);
   const [largest, second] = parts?.named ?? [];
   // Of two equal categories, none is the largest.
   if (!parts || !largest || parts.same(largest.value, second?.value ?? 0)) return null;
-  const { others, same } = parts;
-  const hidden = others !== undefined && (others > largest.value || same(others, largest.value));
+  const { others, unknown, same } = parts;
+  const asLarge = (value: number | undefined) =>
+    value !== undefined && (value > largest.value || same(value, largest.value));
+  // What is not known may be of any category. It is never masked here: nothing is said then.
+  if (asLarge(unknown)) return null;
   return {
     about: '',
     word: null,
     values: {
       category: name(largest.label),
-      share: percent(largest.value, parts.total),
-      ...(hidden ? { shown: count(parts.named.length) } : {}),
+      share: shareOf(largest, input.result, parts.total),
+      breakdown: parts.breakdown,
+      ...(asLarge(others) ? { shown: count(parts.named.length) } : {}),
     },
     size: largest.value / parts.total,
     figures: parts.values,
@@ -289,11 +307,17 @@ function concentrationFrom(input: FactInput): Found | null {
     reached += value;
     categories++;
   }
-  if (reached < parts.total / 2 || categories > Math.min(3, parts.named.length / 3)) return null;
+  // One category: the share says it.
+  if (categories < 2 || reached < parts.total / 2 || categories > Math.min(3, parts.named.length / 3))
+    return null;
   return {
     about: '',
     word: null,
-    values: { categories: count(categories), share: percent(reached, parts.total) },
+    values: {
+      categories: count(categories),
+      share: percent(reached, parts.total),
+      breakdown: parts.breakdown,
+    },
     size: 1 - categories / parts.named.length,
     figures: parts.values,
   };
