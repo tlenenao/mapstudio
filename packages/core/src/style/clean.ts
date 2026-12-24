@@ -50,11 +50,14 @@ function groupsSayTheList({ uniqueValueGroups, uniqueValueInfos, fieldDelimiter 
   return same(infos, uniqueValueInfos);
 }
 
+// `unknown` for notes of another shape: nobody can say what they mean.
 function themesOf(authoringInfo: unknown): string[] {
-  if (!isObject(authoringInfo)) return [];
-  const { univariateTheme, visualVariables } = authoringInfo;
-  const all = [univariateTheme, ...listOf(visualVariables).map((one) => isObject(one) && one.theme)]
-    .filter(Boolean)
+  if (authoringInfo === undefined) return [];
+  if (!isObject(authoringInfo)) return ['unknown'];
+  const { univariateTheme, visualVariables = [] } = authoringInfo;
+  const variables = Array.isArray(visualVariables) ? visualVariables : [null];
+  const all = [univariateTheme, ...variables.map((one) => (isObject(one) ? one.theme : null))]
+    .filter((theme) => theme !== undefined)
     .map((theme) => (typeof theme === 'string' && /^[a-z-]{1,40}$/.test(theme) ? theme : 'unknown'));
   return [...new Set(all)];
 }
