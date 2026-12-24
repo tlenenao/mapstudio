@@ -60,6 +60,11 @@ export const canReadAddress = (address: string): boolean => target(address) !== 
 /** Whether it is a service, or a door that shows all its layers. */
 export const isWholeService = (address: string): boolean => target(address)?.layer === null;
 
+/** Whether it is a service of vector tiles, or its style, written plainly. */
+export const isVectorTiles = (address: string): boolean =>
+  isPlainAddress(address) &&
+  /\/rest\/services\/(?:[^/]+\/)+VectorTileServer(?:\/resources\/styles(?:\/root\.json)?)?$/i.test(address);
+
 function hostOf(address: string): string | null {
   try {
     const { protocol, hostname } = new URL(address);

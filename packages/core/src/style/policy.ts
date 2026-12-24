@@ -2,6 +2,7 @@ import type { LayerFacts } from '../map/layer.ts';
 import {
   canReadAddress,
   isLayerAddress,
+  isVectorTiles,
   isWholeService,
   maybeSameHost,
   sameExactAddress,
@@ -129,8 +130,12 @@ function sourceProblems(
   layers: readonly ProtectedLayer[],
 ): PolicyProblem[] {
   const list = facts?.sublayers ?? [];
-  // The layers of a service, when they are known, rather than the whole of it.
-  const seen = facts?.url != null && !(list.length > 0 && isWholeService(facts.url)) ? [facts.url] : [];
+  // An image, tiled or not, or a source that cannot be read: judged by its leaves when they are known.
+  const image = facts?.url != null && (isWholeService(facts.url) || !canReadAddress(facts.url));
+  // Vector tiles are prepared ones, not the rows of a layer: an internal basemap is often on the same host.
+  const tiles = facts?.url != null && isVectorTiles(facts.url) && !canReadAddress(facts.url);
+  const noLeaves = facts?.sublayers === null || (image && !tiles && list.length === 0);
+  const seen = facts?.url != null && !tiles && !(image && list.length > 0) ? [facts.url] : [];
   const addresses = [...(url === null ? [] : [url]), ...seen, ...list];
   let met = false;
   let unknown = false;
@@ -144,7 +149,7 @@ function sourceProblems(
         else unreadable.set(indicator, { path: 'url', kind: 'unreadable-source', indicator, name });
       }
     }
-    if (facts?.sublayers === null) unknown ||= facts.url === null || maybeSameHost(facts.url, one.url);
+    if (facts && noLeaves) unknown ||= facts.url === null || maybeSameHost(facts.url, one.url);
   }
   const problems: PolicyProblem[] = [];
   if (met) problems.push({ path: 'url', kind: 'protected' });
@@ -169,7 +174,8 @@ function sourceProblems(
  * see the map: it judges the address of the setting, and leaves the rest to the browser.
  *
  * What cannot be seen from here: a protected layer behind another name of its host, a proxy or another service on
- * the same data. A source that cannot be read, such as a WMS, is refused on the host of a protected layer only.
+ * the same data. A WMS, a tiled map or any other image is refused on the host of a protected layer only, unless its
+ * leaves are known. `VectorTileServer` is allowed there by name: tiles made from a protected layer would pass.
  */
 export function policyProblems(
   { setting, facts }: { setting: LayerSetting; facts: Seen | null },
