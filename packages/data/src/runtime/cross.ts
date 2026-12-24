@@ -107,9 +107,11 @@ export function crossDisclose(
     return some((table) => at(table, row, column) === 0) ? at(known, height, width) ** 2 + cost : cost;
   }
 
-  // A hidden cell is known not to be 0, except in a whole line.
+  // A hidden cell is known not to be 0, except in a whole line, or when what is left of `of` would be small then.
+  const canBeZero = (row: number, column: number) =>
+    whole[row]?.[column] === true || (of !== undefined && at(known, row, column) < threshold);
   const canShrink = (table: Table, row: number, column: number) =>
-    at(table, row, column) >= (whole[row]?.[column] ? 1 : 2);
+    at(table, row, column) >= (canBeZero(row, column) ? 1 : 2);
   // Rows are the first nodes, columns the next ones. An edge goes from its row to its column when the cell grows,
   // the other way when it shrinks; a total does the opposite of the cells that it adds up.
   const nodes = height + width + 2;
