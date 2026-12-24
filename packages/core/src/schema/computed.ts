@@ -79,7 +79,8 @@ const svgAttributesSchema = z
     'stroke-dasharray': numbers,
     'stroke-linejoin': z.enum(['miter', 'round', 'bevel']),
     'stroke-linecap': z.enum(['butt', 'round', 'square']),
-    'font-family': fontFamilySchema,
+    // Quoted: without quotes, a name with a number is not valid CSS, and the browser ignores it.
+    'font-family': z.templateLiteral(["'", fontFamilySchema, "'"]),
     'font-size': size,
     'font-weight': z.union([z.literal(400), z.literal(700)]),
     'text-anchor': z.enum(['start', 'middle', 'end']),
