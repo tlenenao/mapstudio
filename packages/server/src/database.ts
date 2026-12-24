@@ -1,4 +1,4 @@
-import type { Definition, FormatId, FrozenLayout, JsonPatch } from '@mapstudio/core';
+import type { Definition, ExportOutput, FormatId, FrozenLayout, JsonPatch } from '@mapstudio/core';
 import { type ColumnType, Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 
@@ -36,6 +36,17 @@ export type Database = {
     author: string;
     definition: Json<Definition>;
     layout: ColumnType<FrozenLayout | null, string | null, string | null>;
+    created_at: Date;
+  };
+  /** One row for each file given: its trace, and the count of the day. */
+  exports: {
+    id: string;
+    definition_id: string;
+    output: ExportOutput;
+    author: string;
+    revision: number;
+    /** Of the file, in hexadecimal. */
+    sha256: string;
     created_at: Date;
   };
   edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date };

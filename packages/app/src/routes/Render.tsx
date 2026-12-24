@@ -1,4 +1,35 @@
+import type { ComputedDocument, ComputedPage } from '@mapstudio/core';
+import { useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
+import { PageView } from '../page/PageView.tsx';
+
+// Only opened by the renderer, whose `printPage` says what `window` holds and paints the sheet.
 // No text of the interface here: this page is printed.
 export default function Render() {
-  return <main />;
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // That of the interface would cover the sheet.
+    document.body.style.background = 'none';
+    let failure: { error: unknown } | null = null;
+    // Its own root, to be told of a failure: React would leave an empty page, and the export would print it.
+    const root = createRoot(main.current as HTMLElement, {
+      onUncaughtError: (error) => {
+        failure = { error };
+      },
+    });
+    const draw = async (computed: ComputedDocument) => {
+      failure = null;
+      const page = computed.pages[0] as ComputedPage;
+      flushSync(() => root.render(<PageView page={page} document={computed} edges="trim" printing />));
+      if (failure) throw (failure as { error: unknown }).error;
+      // The layout asks for the fonts: before it, none is awaited.
+      main.current?.getBoundingClientRect();
+      await document.fonts.ready;
+    };
+    window.mapstudioRender = (computed) => {
+      window.mapstudioReady = draw(computed);
+    };
+  }, []);
+  return <main ref={main} />;
 }

@@ -13,6 +13,8 @@ declare module 'fastify' {
   }
   interface FastifyContextConfig {
     public?: boolean;
+    /** The route limits its bodies itself: they do not fit in the total of the others. */
+    ownLimit?: boolean;
   }
 }
 
@@ -97,9 +99,18 @@ export function createSecurity(config: Config) {
   // The body is that of ApiError, never a message of PostgreSQL, Zod or Fastify.
   function answerError(error: unknown, request: FastifyRequest, reply: FastifyReply) {
     const failure = failureOf(error);
-    if (failure.code === 'unavailable') request.log.error({ reason: failure.reason }, 'request failed');
+    if (failure.status === 503 || failure.status === 504)
+      request.log.error({ reason: failure.reason }, 'request failed');
     // The headers also here: an address that cannot be decoded reaches no hook.
-    return reply.headers(headers).header('Cache-Control', 'no-store').code(failure.status).send(failure.body);
+    return (
+      reply
+        .headers(headers)
+        .header('Cache-Control', 'no-store')
+        // A file that fails before its first bytes has left its own type.
+        .type('application/json; charset=utf-8')
+        .code(failure.status)
+        .send(failure.body)
+    );
   }
   /** For what Node refuses before any route: a request too slow, or that it cannot read. */
   function answerClientError(error: NodeJS.ErrnoException, socket: Socket): void {
@@ -150,7 +161,9 @@ export function createSecurity(config: Config) {
         const user = token ? await identify(token) : null;
         if (!user) throw new ApiFailure('unauthenticated');
         limit(user);
-        if (request.method !== 'GET' && request.method !== 'HEAD') limitWrites(user, request, reply);
+        const { ownLimit } = request.routeOptions.config;
+        if (request.method !== 'GET' && request.method !== 'HEAD' && !ownLimit)
+          limitWrites(user, request, reply);
         request.user = user;
       });
     },

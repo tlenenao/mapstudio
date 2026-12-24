@@ -70,8 +70,9 @@ test('a line is as thick as it is painted, whatever its block', () => {
   expect(above(M1, block('t', 'line', [10, 55, 60, 12]))).toEqual({ above: [], conflicts: [] });
   expect(above(M1, block('t', 'line', [55, 10, 12, 60]))).toEqual({ above: [], conflicts: [] });
   expect(above(M1, block('t', 'line', [10, 53.7, 60, 12]))).toEqual({ above: ['t'], conflicts: [] });
-  // Cut by a block that is thinner.
-  expect(above(M1, block('t', 'line', [10, 60, 60, 0.1]))).toEqual({ above: [], conflicts: [] });
+  // Also in a block that is thinner: it is not cut.
+  expect(above(M1, block('t', 'line', [10, 60, 60, 0.1]))).toEqual({ above: ['t'], conflicts: [] });
+  expect(above(M1, block('t', 'line', [10, 60.2, 60, 0.1]))).toEqual({ above: [], conflicts: [] });
   expect(above(M1, block('t', 'line', [59.9, 10, 0.3, 60]))).toEqual({ above: ['t'], conflicts: [] });
 });
 test('a turned block is compared as it is painted', () => {
@@ -99,8 +100,7 @@ function randomOf(seed: number) {
 type Point = [x: number, y: number];
 // 1 pt.
 const lineIn = ({ x, y, width, height }: Rect): Rect => {
-  const [w, h] =
-    width >= height ? [width, Math.min(height, 25.4 / 72)] : [Math.min(width, 25.4 / 72), height];
+  const [w, h] = width >= height ? [width, 25.4 / 72] : [25.4 / 72, height];
   return { x: x + (width - w) / 2, y: y + (height - h) / 2, width: w, height: h };
 };
 // The model: is this point of the page painted by this block?
