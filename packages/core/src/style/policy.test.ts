@@ -93,6 +93,30 @@ test.each<[string, LayerSetting, Partial<LayerPolicy>, string[]]>([
     ['size style.renderer'],
   ],
   ['a symbol', styled(spec('single'), simple(40)), { size: { min: 5, max: 20 } }, ['size style.renderer']],
+  [
+    'the symbol of a class',
+    styled(spec('classes'), {
+      type: 'classBreaks',
+      field: 'cost',
+      classBreakInfos: [
+        { classMaxValue: 1, symbol: marker(8) },
+        { classMaxValue: 2, symbol: marker(40) },
+      ],
+    }),
+    { size: { min: 5, max: 20 } },
+    ['size style.renderer'],
+  ],
+  [
+    'the symbol of the other values',
+    styled(spec('categories'), {
+      type: 'uniqueValue',
+      field1: 'kind',
+      uniqueValueInfos: [],
+      defaultSymbol: marker(40),
+    }),
+    { size: { min: 5, max: 20 } },
+    ['size style.renderer'],
+  ],
   ['the size of an expert', styled(null, simple(40)), { size: { min: 5, max: 20 } }, ['size style.renderer']],
   ['an expert', styled(null), { expert: false }, ['expert style.renderer']],
   ['a field of labels', labelled(), { labelFields: ['zone'] }, ['label labels.text.field']],
@@ -176,6 +200,9 @@ const UNREADABLE = [
   'https://proxy.example/repairs',
   'https://gis.example/a%/FeatureServer/3',
   'https://gis.example/a%ff/FeatureServer/3',
+  'https://gis_1.example/Repairs/FeatureServer/3',
+  'https://gis.example/a(b)/FeatureServer/3',
+  URL.replace('/3', '/12345678901'),
 ];
 test.each([...SAME, ...UNREADABLE])('the layer is protected by "%s"', (address) => {
   expect(isProtected(URL, [OTHER, address])).toBe(true);
@@ -209,13 +236,19 @@ test('only a signed policy of this very layer shows a protected layer', () => {
   const signed = { ...OPEN, showsProtected: true };
   expect(found(setting, OPEN, settings)).toEqual(['protected url']);
   expect(found(setting, signed, settings)).toEqual([]);
-  expect(found(setting, { ...signed, layer: `${URL.toLowerCase()}/` }, settings)).toEqual([]);
+  // The same address, written in another way.
+  const accented = URL.replace('Repairs', 'É');
+  const written = accented.replace('gis.example', 'GIS.example:443').replace('É', '%C3%89');
+  expect(
+    found(neutralLayer('repairs', accented), { ...signed, layer: written }, { protectedUrls: [accented] }),
+  ).toEqual([]);
   // The doubt that refuses a layer does not open it.
   for (const layer of [
     OTHER,
     URL.replace('/3', ''),
     URL.replace('gis.example', 'gis.example:6443'),
     URL.replace('FeatureServer', 'MapServer'),
+    URL.replace('Repairs', 'repairs'),
     'repairs',
   ])
     expect(found(setting, { ...signed, layer }, settings)).toEqual(['protected url']);

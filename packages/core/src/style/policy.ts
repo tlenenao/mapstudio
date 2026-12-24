@@ -1,3 +1,4 @@
+import { isLayerAddress, sameLayer } from '../schema/address.ts';
 import { idSchema } from '../schema/common.ts';
 import { fieldSchema, type Indicator } from '../schema/indicator.ts';
 import { type LayerSetting, layerUrlSchema } from '../schema/map.ts';
@@ -28,60 +29,54 @@ export const layerPolicySchema = z.strictObject({
 });
 export type LayerPolicy = z.infer<typeof layerPolicySchema>;
 
-type Address = { host: string; port: string; service: string; server: string; layer: number | null };
+// In browsers and in Node alike, but in none of the types that this package may use.
+declare const URL: new (url: string) => { protocol: string; hostname: string; pathname: string };
 
-// The service and the layer that an address leads to, or null when nobody can say.
-// Letters are compared without their case: ArcGIS does not tell `Repairs` from `repairs`.
-function readAddress(address: string): Address | null {
+// What an address leads to, or null when nobody can say. An indicator may have been written with `http`, a final
+// slash, the address of a whole service or of a query: `sameLayer` alone would call all of these another layer.
+function readAddress(address: string): { service: string; layer: string | null } | null {
   try {
     let text = address;
     // Escapes may hide others. A broken one throws.
     for (let next = decodeURIComponent(text); next !== text; next = decodeURIComponent(text)) text = next;
-    // The parser drops the user, the query and the default port, and follows the `..`.
-    const url = new URL(text.normalize('NFKC'));
-    if (!/^https?:$/.test(url.protocol)) return null;
-    const path = decodeURIComponent(url.pathname)
+    // The parser drops the user, the port and the query, and follows the `..`.
+    const { protocol, hostname, pathname } = new URL(text.normalize('NFKC'));
+    if (!/^https?:$/.test(protocol)) return null;
+    // Without the case: ArcGIS does not tell `Repairs` from `repairs`.
+    const path = decodeURIComponent(pathname)
       .normalize('NFKC')
       .replace(/;[^/]*/g, '')
       .replace(/\/+/g, '/')
       .toUpperCase();
-    const found = /^(.*)\/(FEATURESERVER|MAPSERVER)(?:\/(\d+)(?=\/|$)|(?=\/|$))/.exec(path);
+    const found = /^(.*)\/(?:FEATURESERVER|MAPSERVER)(?:\/(\d+)(?=\/|$)|(?=\/|$))/.exec(path);
     if (!found) return null;
-    const [, service = '', server = '', layer] = found;
+    const [, folders = '', layer] = found;
     return {
-      host: url.hostname.replace(/\.+$/, ''),
-      port: url.port,
-      service,
-      server,
+      service: `https://${hostname.replace(/\.+$/, '')}${folders}/FeatureServer`,
       // Null: the whole service.
-      layer: layer === undefined ? null : Number(layer),
+      layer: layer === undefined ? null : `${Number(layer)}`,
     };
   } catch {
     return null;
   }
 }
 
-const sameLayer = (a: Address, b: Address) =>
-  a.host === b.host && a.service === b.service && a.layer === b.layer;
-// By the same door too: port, and `MapServer` or `FeatureServer`.
-const sameDoor = (a: Address, b: Address) => sameLayer(a, b) && a.port === b.port && a.server === b.server;
+// By any door: port, `MapServer` or `FeatureServer`. Null: nobody can say.
+function maybeSame(a: string, b: string): boolean | null {
+  const [one, two] = [readAddress(a), readAddress(b)];
+  if (!one || !two) return null;
+  const first = `${one.service}/${one.layer ?? two.layer ?? 0}`;
+  const second = `${two.service}/${two.layer ?? one.layer ?? 0}`;
+  return isLayerAddress(first) && isLayerAddress(second) ? sameLayer(first, second) : null;
+}
 
 /**
  * Whether this address may lead to one of the protected layers. In doubt, yes: another port, the other kind of
  * server, a whole service, an address that cannot be read.
  * A second name of the same host, or a second service on the same data, cannot be seen from here.
  */
-export function isProtected(address: string, protectedUrls: readonly string[]): boolean {
-  const asked = readAddress(address);
-  return protectedUrls.some((url) => {
-    const hidden = readAddress(url);
-    if (!asked || !hidden) return true;
-    return sameLayer(
-      asked,
-      asked.layer === null || hidden.layer === null ? { ...hidden, layer: asked.layer } : hidden,
-    );
-  });
-}
+export const isProtected = (address: string, protectedUrls: readonly string[]): boolean =>
+  protectedUrls.some((url) => maybeSame(address, url) !== false);
 
 /** The layers whose rows an indicator reads while it hides its small numbers. */
 export const protectedUrls = (
@@ -94,16 +89,12 @@ export const protectedUrls = (
 
 /** The policy of the layer at this address: its own, or that of its other door. Of two, the one that shows less. */
 export function policyFor(address: string, policies: readonly LayerPolicy[]): LayerPolicy | null {
-  const asked = readAddress(address);
-  if (!asked) return null;
-  const by = (same: typeof sameLayer) => {
-    const all = policies.filter(({ layer }) => {
-      const read = readAddress(layer);
-      return read !== null && same(asked, read);
-    });
-    return all.find(({ showsProtected }) => !showsProtected) ?? all[0];
-  };
-  return by(sameDoor) ?? by(sameLayer) ?? null;
+  const ordered = [...policies].sort((a, b) => Number(a.showsProtected) - Number(b.showsProtected));
+  return (
+    ordered.find(({ layer }) => sameLayer(address, layer)) ??
+    ordered.find(({ layer }) => maybeSame(address, layer)) ??
+    null
+  );
 }
 
 // Points. A variable replaces the size of the symbols.
@@ -145,11 +136,9 @@ export function policyProblems(
   const problems: PolicyProblem[] = [];
   const refuse = (kind: PolicyProblem['kind'], path: string) => problems.push({ path, kind });
 
-  // The SDK draws the raw rows: whatever the style, hidden or not.
-  if (url !== null && isProtected(url, settings.protectedUrls)) {
-    const [asked, signed] = [readAddress(url), policy?.showsProtected ? readAddress(policy.layer) : null];
-    if (!asked || !signed || !sameDoor(asked, signed)) refuse('protected', 'url');
-  }
+  // The SDK draws the raw rows: whatever the style, hidden or not. A signature is for one exact address.
+  if (url !== null && isProtected(url, settings.protectedUrls))
+    if (!policy?.showsProtected || !sameLayer(url, policy.layer)) refuse('protected', 'url');
 
   if (style) {
     const { spec, renderer } = style;

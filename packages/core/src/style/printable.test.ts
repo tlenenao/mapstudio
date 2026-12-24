@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import type { Renderer } from '../schema/renderer.ts';
+import { cleanRenderer } from './clean.ts';
 import { PRINT_LIMITS_VERSION, type PrintFacts, printableProblems } from './printable.ts';
 
 type Layer = PrintFacts['layers'][number];
@@ -60,11 +61,11 @@ test.each<[string, Partial<Layer>, string[]]>([
   ['pie charts', { renderer: 'pieChart' }, ['info pie-chart']],
   ['a heat map', { renderer: 'heatmap' }, ['info heatmap']],
   ['tracks', { tracks: true }, ['info tracks']],
-  ['spikes', { theme: 'spike' }, ['info spike']],
   ['a theme from the middle', { theme: 'above-and-below' }, ['blocking theme']],
   ['one half of it', { theme: 'above' }, ['blocking theme']],
   ['the other half', { theme: 'below' }, ['blocking theme']],
-  ['an unknown theme', { theme: 'sideways' }, ['blocking theme']],
+  ['spikes', { theme: 'spike' }, ['blocking theme']],
+  ['an unknown theme', { theme: 'unknown' }, ['blocking theme']],
   ['a centred theme', { theme: 'centered-on' }, []],
   ['a filter of pixels', { kind: 'imagery', renderer: null, pixelFilter: true }, ['blocking pixel-filter']],
   ['a plain group', { kind: 'group', renderer: null }, []],
@@ -77,6 +78,18 @@ test.each<[string, Partial<Layer>, string[]]>([
   ['tiles', { kind: 'vector-tile', renderer: null }, []],
 ])('%s', (_, layer, expected) => {
   expect(found(layer)).toEqual(expected);
+});
+
+test.each([
+  { univariateTheme: 'above-and-below' },
+  { visualVariables: [{ type: 'colorInfo', theme: 'above-and-below' }] },
+  { visualVariables: [{ theme: 'high-to-low' }, { type: 'sizeInfo', theme: 'above-and-below' }] },
+  { visualVariables: [{ theme: 'extremes' }, { theme: 'above-and-below' }] },
+])('the theme is that of the original drawing, which the cleaned one no longer says: %j', (authoringInfo) => {
+  const cleaned = cleanRenderer({ type: 'simple', authoringInfo });
+  if (!cleaned.ok) throw new Error(cleaned.code);
+  expect(cleaned.renderer).toEqual({ type: 'simple' });
+  expect(found({ theme: cleaned.theme })).toEqual(['blocking theme']);
 });
 
 test('both names of a renderer are read: that of the service and that of the SDK', () => {

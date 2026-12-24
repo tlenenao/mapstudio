@@ -20,7 +20,6 @@ export type PrintProblemKind =
   | 'pie-chart'
   | 'heatmap'
   | 'tracks'
-  | 'spike'
   | 'raster-basemap'
   | 'grey-basemap';
 export type PrintProblem = {
@@ -39,7 +38,8 @@ export type PrintFacts = {
     kind: string;
     // Type of its renderer, as the service or the SDK writes it. Null: a layer that has none, such as tiles.
     renderer: string | null;
-    // Of any visual variable, or of the renderer for `univariate-color-size`: the least printable one.
+    // `theme` that `cleanRenderer` reports of the original drawing: the cleaned one no longer says it.
+    // `unknown` when that drawing could not be read.
     theme: string | null;
     blendMode: string;
     // On the layer or on some of its features.
@@ -96,9 +96,9 @@ const RENDERERS = new Set([
   'rasterStretch',
   'vectorField',
 ]);
-// The page refuses `above-and-below`. Not documented: `above` and `below`, its halves, refused too.
-// Not documented either: `extremes` and `reference-size`, on which the page puts no limit.
-const THEMES = new Set(['high-to-low', 'centered-on', 'extremes', 'reference-size', 'spike']);
+// The page refuses `above-and-below`. Not documented: `above`, `below`, `extremes`, `reference-size`, `spike`.
+// Refused too: `cleanRenderer` reports one theme, which may stand before the worst one.
+const THEMES = new Set(['high-to-low', 'centered-on']);
 // The page also lists the fifteen others, as not supported.
 const BLEND_MODES = new Set([
   'color',
@@ -153,8 +153,6 @@ export function printableProblems({ rotation, layers, basemap }: PrintFacts): Pr
     if (layer.reduction) images.push(layer.reduction);
     if (renderer === 'pieChart') images.push('pie-chart');
     if (layer.tracks) images.push('tracks');
-    // Not documented, except that the legend loses them: `rest/print.js` photographs areas drawn with spikes.
-    if (layer.theme === 'spike') images.push('spike');
     for (const kind of images) add('info', kind);
     // Not documented, and `rest/print.js` sends it as features: the server makes the image. So it can be turned.
     if (renderer === 'heatmap') add('info', 'heatmap');
