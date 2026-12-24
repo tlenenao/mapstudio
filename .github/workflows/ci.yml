@@ -47,6 +47,7 @@ jobs:
       - run: docker run --rm --volume "$PWD/deploy:/deploy:ro" "$HADOLINT" hadolint /deploy/server.Dockerfile /deploy/render.Dockerfile
         env:
           HADOLINT: hadolint/hadolint:v2.17.0@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569
+  # Required check. GitHub counts a skipped job as passing: this condition must stay true on every pull request.
   smoke:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -61,7 +62,8 @@ jobs:
   smoke-and-publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The smoke test, then two pushes of 5 minutes at most.
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
@@ -69,7 +71,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: ./.github/actions/smoke
-      # The only step that is given the token.
+      # The only `run` step given the token. The checkout and setup-node actions receive it by default.
       - run: node scripts/publish-images.mjs
         env:
           REGISTRY: ghcr.io/${{ github.repository_owner }}
