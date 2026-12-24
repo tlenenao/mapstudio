@@ -14,14 +14,15 @@ export function exportFile(
   output: 'pdf' | 'png',
   signal?: AbortSignal,
 ): Promise<Uint8Array> {
+  const timeoutMs = exportTimeout(document);
   return browsers.make(
     async ({ open, signal }) => {
-      let printed = false;
+      let printedAt = Number.POSITIVE_INFINITY;
       const making: Making = {
         signal,
         open: async (use) => {
           const result = await open(use);
-          printed = true;
+          printedAt = performance.now();
           return result;
         },
       };
@@ -30,13 +31,15 @@ export function exportFile(
         const pdf = await exportPdf(making, document, 'standard', pngSheet(document));
         return await pdfToPng(pdf, document, signal);
       } catch (error) {
-        // The page itself was quick: the person must hear of the maps.
-        const late = printed && (error as { statusCode?: number }).statusCode === 504;
-        if (late && document.files.some(({ type }) => type === 'application/pdf'))
+        // More than half of the time went after the prints of the page: the person must hear of the maps.
+        // Otherwise the page itself is slow, and to remove a map would not help.
+        const late = (error as { statusCode?: number }).statusCode === 504;
+        const slowMaps = performance.now() - printedAt > timeoutMs / 2;
+        if (late && slowMaps && document.files.some(({ type }) => type === 'application/pdf'))
           throw failure(422, 'The maps take too long');
         throw error;
       }
     },
-    { timeoutMs: exportTimeout(document), signal },
+    { timeoutMs, signal },
   );
 }
