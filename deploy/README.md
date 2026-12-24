@@ -22,19 +22,27 @@ Depuis PostgreSQL 18, les données sont dans un dossier par version majeure : le
 
 ## Images publiées
 
-Après chaque fusion sur `main`, la CI publie les images qu'elle vient de tester, étiquetées par le SHA complet du commit : `mapstudio-server` et `mapstudio-render`. Elle ne publie rien tant que l'API ne confirme pas que les deux paquets sont privés ; le résumé de l'exécution dit pourquoi.
+Après chaque fusion sur `main`, la CI publie les images qu'elle vient de tester, étiquetées par le SHA complet du commit : `mapstudio-server` et `mapstudio-render`. Elle ne crée jamais de paquet et ne publie rien tant que l'API ne confirme pas que les deux existent et sont privés ; le résumé de l'exécution dit pourquoi.
 
-**Préparer les paquets, une fois.** Selon la documentation de GitHub, un paquet créé par un workflow hérite de la visibilité du dépôt, et un paquet public ne peut plus redevenir privé. Le propriétaire les crée donc lui-même, vides, avec un jeton classique `write:packages` :
+**Avant la première publication**, le propriétaire crée les deux paquets à la main. Un paquet créé par un workflow [hérite de la visibilité du dépôt](https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions#default-permissions-and-access-settings-for-packages-modified-through-workflows), et un paquet public [ne redevient jamais privé](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#configuring-visibility-of-packages-for-your-personal-account).
 
-```sh
-docker login ghcr.io --username <compte>    # le jeton est demandé
-for name in mapstudio-server mapstudio-render; do
-  tar --create --files-from /dev/null | docker import - "ghcr.io/<compte>/$name:probe"
-  docker push "ghcr.io/<compte>/$name:probe"
-done
-```
+1. Créer un jeton classique limité à `write:packages`, à expiration courte.
+2. Envoyer une image vide dans chaque paquet :
 
-Puis, dans les réglages de chaque paquet : vérifier qu'il est privé et ajouter ce dépôt sous « Manage Actions access », rôle « Write ». Ne pas relier le paquet au dépôt : il hériterait de ses lecteurs, et la CI ne publierait rien. Si un paquet public existe déjà, le supprimer d'abord.
+   ```sh
+   docker login ghcr.io --username <compte>    # le jeton est demandé
+   for name in mapstudio-server mapstudio-render; do
+     tar --create --files-from /dev/null | docker import - "ghcr.io/<compte>/$name:empty"
+     docker push "ghcr.io/<compte>/$name:empty"
+   done
+   docker logout ghcr.io
+   ```
+
+3. Dans « Package settings » de chaque paquet, vérifier qu'il est privé, puis ajouter ce dépôt sous « Manage Actions access » avec le rôle « Write ».
+4. Ne pas relier le paquet au dépôt : [il hériterait de ses lecteurs](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#about-inheritance-of-access-permissions), et la CI ne publierait rien.
+5. Révoquer le jeton.
+
+**Avant que le SDK ArcGIS n'entre dans les images**, rendre le dépôt privé, ou laisser la publication coupée en retirant l'accès du dépôt aux paquets : un dépôt public qui a accès à un paquet privé [peut l'ouvrir à ses forks](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#ensuring-workflow-access-to-your-package).
 
 **Tirer une image sur un serveur.** Créer un jeton classique limité à `read:packages`, avec une date d'expiration, pour un compte qui peut lire les paquets :
 

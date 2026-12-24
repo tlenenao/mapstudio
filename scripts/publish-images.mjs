@@ -1,16 +1,11 @@
 // Publishes the images of the running, tested composition, only to packages confirmed private.
-// Run by the CI after a push to main. See deploy/README.md.
+// Never creates a package: it could be public for good. Run by the CI after a push to main. See deploy/README.md.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 
-// A tar archive without any file.
-const EMPTY_TAR = Buffer.alloc(1024);
-
 export async function publish({ services, registry, packagesApi, user, token, tag, fetch, docker }) {
   if (!/^[0-9a-f]{40}$/.test(tag)) throw new Error('the tag must be a full commit SHA');
-  const host = registry.split('/')[0];
   const names = services.map((service) => `mapstudio-${service}`);
-  const login = () => docker(['login', host, '--username', user, '--password-stdin'], token);
 
   // 'private' is the only answer that allows a push.
   async function visibility(name) {
@@ -19,7 +14,7 @@ export async function publish({ services, registry, packagesApi, user, token, ta
         headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
         signal: AbortSignal.timeout(10_000),
       });
-      if (response.status === 404) return 'not found';
+      if (response.status === 404) return 'not found, or hidden from this token';
       if (response.status !== 200) return `unknown (HTTP ${response.status})`;
       const found = await response.json();
       if (found.name !== name || typeof found.visibility !== 'string') return 'unknown (unexpected answer)';
@@ -32,76 +27,42 @@ export async function publish({ services, registry, packagesApi, user, token, ta
     }
   }
 
-  function create(name) {
-    const probe = `${registry}/${name}:probe`;
-    try {
-      login();
-      docker(['import', '-', probe], EMPTY_TAR);
-      docker(['push', probe]);
-    } catch {
-      // The visibility, read next, decides.
-    }
+  const before = [];
+  for (const name of names) before.push({ name, state: await visibility(name) });
+  if (before.some(({ state }) => state !== 'private')) {
+    return {
+      failed: false,
+      lines: [
+        'Nothing was published: every package must be confirmed private first. See deploy/README.md.',
+        ...before.map(({ name, state }) => `- ${name}: ${state}`),
+      ],
+    };
   }
 
-  async function run() {
-    const before = [];
-    for (const name of names) {
-      let state = await visibility(name);
-      if (state === 'not found') {
-        create(name);
-        state = await visibility(name);
-      }
-      before.push({ name, state });
-    }
-    if (before.some(({ state }) => state !== 'private')) {
-      return {
-        failed: false,
-        lines: [
-          'Nothing was published: every package must be confirmed private first. See deploy/README.md.',
-          ...before.map(({ name, state }) => `- ${name}: ${state}`),
-        ],
-      };
-    }
-
-    const lines = [];
-    let failed = false;
-    try {
-      login();
-      for (const [index, service] of services.entries()) {
-        const image = `${registry}/${names[index]}:${tag}`;
-        // The image of the tested container, not whatever a local tag points to.
-        const id = docker([
-          'inspect',
-          '--format',
-          '{{.Image}}',
-          docker(['compose', 'ps', '--quiet', service]),
-        ]);
-        docker(['tag', id, image]);
-        docker(['push', image]);
-        lines.push(`- Published ${image}`);
-      }
-    } catch (error) {
-      failed = true;
-      lines.push(`- Push failed: ${error.message}`);
-    }
-    for (const name of names) {
-      const state = await visibility(name);
-      if (state === 'private') continue;
-      failed = true;
-      lines.push(`- ${name} is no longer confirmed private after the push: ${state}. Check it now.`);
-    }
-    return { failed, lines };
-  }
-
+  const lines = [];
+  let failed = false;
   try {
-    return await run();
-  } finally {
-    try {
-      docker(['logout', host]);
-    } catch {
-      // Nothing to protect: the login never happened.
+    // No logout: the token expires with the job.
+    docker(['login', registry.split('/')[0], '--username', user, '--password-stdin'], token);
+    for (const [index, service] of services.entries()) {
+      const image = `${registry}/${names[index]}:${tag}`;
+      // The image of the tested container, not whatever a local tag points to.
+      const container = docker(['compose', 'ps', '--quiet', service]);
+      docker(['tag', docker(['inspect', '--format', '{{.Image}}', container]), image]);
+      docker(['push', image]);
+      lines.push(`- Published ${image}`);
     }
+  } catch (error) {
+    failed = true;
+    lines.push(`- Push failed: ${error.message}`);
   }
+  for (const name of names) {
+    const state = await visibility(name);
+    if (state === 'private') continue;
+    failed = true;
+    lines.push(`- ${name} is no longer confirmed private after the push: ${state}. Check it now.`);
+  }
+  return { failed, lines };
 }
 
 if (import.meta.main) {

@@ -40,7 +40,7 @@ async function run({ server = [isPrivate], render = [isPrivate], failing = () =>
     ...options,
   });
   const pushes = calls.filter((call) => call.startsWith('push '));
-  return { ...result, calls, requests, pushes, real: pushes.filter((call) => !call.endsWith(':probe')) };
+  return { ...result, calls, requests, pushes };
 }
 const real = [
   `push registry.example/owner/mapstudio-server:${tag}`,
@@ -60,6 +60,7 @@ test('pushes the images of the tested containers, under the commit only, when ev
 });
 
 const closed = {
+  missing: status(404),
   public: answers('public'),
   internal: answers('internal'),
   'without visibility': answers(undefined),
@@ -76,42 +77,17 @@ const closed = {
   },
 };
 for (const [label, answer] of Object.entries(closed)) {
-  test(`pushes nothing and stays green when one package is ${label}`, async () => {
-    const { pushes, failed, lines } = await run({ render: [answer] });
-    assert.deepEqual(pushes, []);
+  test(`touches no registry and stays green when one package is ${label}`, async () => {
+    const { calls, failed, lines } = await run({ render: [answer] });
+    assert.deepEqual(calls, []);
     assert.equal(failed, false);
-    assert.match(lines.join('\n'), /Nothing was published/);
+    assert.match(lines.join('\n'), /Nothing was published.*deploy\/README\.md/);
     assert.match(lines.join('\n'), /mapstudio-render/);
   });
 }
 
 test('accepts a private package linked to a private repository', async () => {
   assert.deepEqual((await run({ render: [linkedTo({ private: true })] })).pushes, real);
-});
-
-test('creates a missing package with an empty probe, then checks it', async () => {
-  const { calls, pushes, failed } = await run({ server: [status(404), isPrivate] });
-  const probe = 'registry.example/owner/mapstudio-server:probe';
-  assert.ok(calls.includes(`import - ${probe}`));
-  assert.deepEqual(pushes, [`push ${probe}`, ...real]);
-  assert.equal(failed, false);
-});
-
-test('pushes no real image when the created package is public, or still not found', async () => {
-  for (const after of [answers('public'), status(404)]) {
-    const result = await run({ server: [status(404), after] });
-    assert.equal(result.pushes.length, 1);
-    assert.deepEqual(result.real, []);
-    assert.equal(result.failed, false);
-  }
-});
-
-test('stays green when the package cannot be created', async () => {
-  for (const command of ['login', 'import', 'push']) {
-    const result = await run({ server: [status(404)], failing: (call) => call.startsWith(command) });
-    assert.deepEqual(result.real, []);
-    assert.equal(result.failed, false);
-  }
 });
 
 test('fails when a push to a confirmed private package fails, and still checks visibility', async () => {
@@ -130,9 +106,4 @@ test('fails when a package is no longer confirmed private after the push', async
 
 test('refuses a tag that is not a full commit SHA', async () => {
   for (const bad of ['latest', 'abc1234', undefined]) await assert.rejects(run({ tag: bad }), /commit SHA/);
-});
-
-test('logs out, whatever happened', async () => {
-  assert.equal((await run()).calls.at(-1), 'logout registry.example');
-  assert.equal((await run({ failing: (call) => call === real[0] })).calls.at(-1), 'logout registry.example');
 });
