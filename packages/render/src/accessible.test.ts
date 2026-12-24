@@ -341,13 +341,13 @@ test.each([
 ])('refuses a page that lost %s', async (_label, block) => {
   await expect(process({}, documentOf([block]))).rejects.toThrow('1 of the 2 texts');
 });
-test('does not ask for the tag of a text that has no words', async () => {
+test('asks for the tag of a text made of spaces, as Chromium makes one, not of an empty one', async () => {
   const blank = [paragraph('p'), paragraph('p', ['\n']), paragraph('h2', ['\u00a0 '])];
   const document = documentOf([blockOf(textOf(paragraph('h1', ['Titre']), ...blank))]);
-  expect(tagsOf(await process({}, document))).toEqual([text('H1', 0)]);
-  // Chromium makes a tag of the last one.
   const tags = [text('H1', 0), text('H2', 1)];
   expect(tagsOf(await process({ tags }, document))).toEqual(tags);
+  // Otherwise the tag of the spaces could stand for that of lost words.
+  await expect(process({}, document)).rejects.toThrow('1 of the 2 texts');
 });
 test('refuses a tag whose words are not on the page', async () => {
   const tags = [text('H1', 0), text('P', 1)];
@@ -394,8 +394,22 @@ test('says that a word cut at the end of a line is one word', async () => {
     tag('L', tag('LI', tag('LBody', ...item.map((leaf, i) => (i === 2 ? softened(leaf) : leaf))))),
   ]);
 });
+test('does not ask for the piece of a line break, and still finds the words that are cut', async () => {
+  const lines = [['Une au', '-'], ['tre', '\n'], ['\n'], ['fin']];
+  const document = documentOf([blockOf(textOf(paragraph('h1', ['Titre']), paragraph('p', ...lines)))]);
+  const words = leaves(1, 4);
+  const pdf = await process({ tags: [text('H1', 0), tag('P', ...words)] }, document);
+  expect(tagsOf(pdf)[1]).toEqual(tag('P', ...words.map((leaf, i) => (i === 1 ? softened(leaf) : leaf))));
+});
+test('refuses a text that lost some of its pieces', async () => {
+  const lines = [paragraph('h1', ['Titre']), paragraph('p', ...cutLines)];
+  const tags = [text('H1', 0), tag('P', ...leaves(1, 7))];
+  await expect(process({ tags }, documentOf([blockOf(textOf(...lines))]))).rejects.toThrow(
+    'only has 7 of its 8 pieces',
+  );
+});
 test.each([
-  ['the pieces of a paragraph', [tag('P', ...leaves(1, 7))]],
+  ['the pieces of a paragraph', [tag('P', ...leaves(1, 9))]],
   ['the paragraphs', [tag('P', ...leaves(1, 8)), text('P', 9)]],
   ['the types', [tag('H2', ...leaves(1, 8))]],
 ])('leaves the cut words when %s do not match', async (_label, rest) => {

@@ -9,14 +9,30 @@ const computed = (id: string, content: ComputedBlock['content']): ComputedBlock 
   ...{ id, rotation: 0, alt: 'Carte', content },
   rect: { x: 0, y: 0, width: 10, height: 10 },
 });
+type Written = [tag: 'h1' | 'h2' | 'p' | 'li', ...lines: string[]];
+// Lines of 30 mm, one every 5 mm.
+const textBlock = (id: string, ...paragraphs: Written[]): ComputedBlock => ({
+  ...computed(id, {
+    kind: 'text',
+    paragraphs: paragraphs.map(([tag, ...lines], i) => ({
+      ...{ tag, y: 5 * i, height: 5 * lines.length, key: 'k' },
+      style: { family: 'Source Sans 3', size: 10, lineHeight: 1.4, weight: 400, color: '#112233' },
+      lines: lines.map((text, j) => ({
+        ...{ runs: [{ text }], x: 0, width: 30, baseline: 4 + 5 * j, wordSpacing: 0 },
+      })),
+    })),
+  }),
+  ...{ rect: { x: 10, y: 10, width: 40, height: 20 }, alt: null },
+});
 const compositionOf = (
   problems: BlockProblem[],
-  { blocks = [], drawn = [] }: { blocks?: Block[]; drawn?: ComputedBlock[] } = {},
+  { blocks = [], drawn }: { blocks?: Block[]; drawn?: ComputedBlock[] } = {},
 ): Composition => ({
   definition: definitionOf(...blocks),
   document: {
     ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
-    pages: [{ format: 'a4-portrait', blocks: drawn }],
+    // Without a word, there is no accessible PDF.
+    pages: [{ format: 'a4-portrait', blocks: drawn ?? [textBlock('title', ['h1', 'Titre'])] }],
     metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1 },
   },
   layout: {} as Composition['layout'],
@@ -123,4 +139,111 @@ test.each<[string, Block]>([
     const unplaced = problem('unplaced');
     expect(preflight(compositionOf([unplaced], { blocks: [block] }), output).blocking).toEqual([unplaced]);
   }
+});
+
+const title = textBlock('title', ['h1', 'Titre']);
+const drawing = (
+  id: string,
+  children: Extract<ComputedBlock['content'], { kind: 'drawing' }>['drawing']['children'] = [
+    { tag: 'g', attributes: {}, children: [{ tag: 'path', attributes: { d: 'M0 0h9' }, children: [] }] },
+  ],
+): ComputedBlock =>
+  computed(id, {
+    ...{ kind: 'drawing', caption: [], drawingRect: { x: 0, y: 0, width: 10, height: 10 } },
+    drawing: { tag: 'svg', attributes: {}, children },
+  });
+const shape = (id: string, changes: Partial<ComputedBlock> = {}): ComputedBlock => ({
+  ...computed(id, { kind: 'shape', shape: 'rectangle', fill: '#eeeeee' }),
+  ...changes,
+});
+/** What stops the accessible PDF. Nothing of it stops the others. */
+function found(...drawn: ComputedBlock[]) {
+  const composition = compositionOf([], { drawn });
+  for (const output of OUTPUTS.filter((output) => output !== 'pdf-accessible'))
+    expect(preflight(composition, output)).toEqual({ blocking: [], warnings: [] });
+  const { blocking, warnings } = preflight(composition, 'pdf-accessible');
+  expect(warnings).toEqual([]);
+  return blocking.map(({ block, kind, detail }) => [block, kind, ...(detail ? [detail] : [])]);
+}
+test('an accessible PDF with nothing to read is stopped, and no block is to blame', () => {
+  const decor = shape('decor', { alt: null });
+  expect(found()).toEqual([['', 'nothing-to-read']]);
+  expect(found(decor, textBlock('blank', ['p', '\u00a0', '\n']))).toEqual([['', 'nothing-to-read']]);
+  expect(found(decor, textBlock('text', ['p', 'Un']))).toEqual([]);
+  expect(found(decor, drawing('chart'))).toEqual([]);
+});
+test('an alternative made of spaces is missing', () => {
+  expect(found(title, shape('one', { alt: ' \u00a0' }))).toEqual([['one', 'missing-alt']]);
+});
+test('a described drawing that paints nothing would be left out, without a word', () => {
+  const nothing: Parameters<typeof drawing>[1] = [{ tag: 'text', attributes: {}, children: [' '] }];
+  expect(found(title, drawing('one', []), drawing('two', nothing))).toEqual([
+    ['one', 'empty-drawing'],
+    ['two', 'empty-drawing'],
+  ]);
+  expect(found(title, { ...drawing('one', []), alt: null })).toEqual([]);
+  expect(found(title, drawing('one', [{ tag: 'text', attributes: {}, children: ['12'] }]))).toEqual([]);
+});
+test.each<[string, Partial<ComputedBlock>, boolean]>([
+  ['inside', { rect: { x: 100, y: 100, width: 20, height: 20 } }, false],
+  ['partly outside', { rect: { x: 200, y: 100, width: 20, height: 20 } }, false],
+  ['on the right', { rect: { x: 211, y: 100, width: 20, height: 20 } }, true],
+  ['above', { rect: { x: 100, y: -20, width: 20, height: 20 } }, true],
+  // Its corner comes back on the sheet, or leaves it.
+  ['turned towards the sheet', { rect: { x: 212, y: 100, width: 20, height: 20 }, rotation: 45 }, false],
+  ['turned away', { rect: { x: 170, y: 298, width: 40, height: 4 }, rotation: 0 }, true],
+  ['turned back', { rect: { x: 170, y: 298, width: 40, height: 4 }, rotation: 90 }, false],
+])('a described shape or map %s of the sheet: only wholly outside is it lost', (_label, place, lost) => {
+  const map = drawnMap('p', 's');
+  for (const block of [shape('one', place), { ...map, id: 'one', ...place }])
+    expect(found(title, block)).toEqual(lost ? [['one', 'off-sheet']] : []);
+  expect(found(title, shape('one', { ...place, alt: null }))).toEqual([]);
+});
+test('a drawing holds words: no part of it can be outside the sheet', () => {
+  const at = (x: number) => ({ ...drawing('one'), rect: { x, y: 100, width: 10, height: 10 } });
+  expect(found(title, at(200))).toEqual([]);
+  expect(found(title, at(201))).toEqual([['one', 'off-sheet']]);
+});
+test.each<[string, Partial<ComputedBlock>, boolean]>([
+  ['at the edges', { rect: { x: 180, y: 292, width: 30, height: 5 } }, false],
+  ['too far to the right', { rect: { x: 181, y: 100, width: 30, height: 5 } }, true],
+  ['too far to the left', { rect: { x: -1, y: 100, width: 30, height: 5 } }, true],
+  ['too low', { rect: { x: 10, y: 294, width: 30, height: 5 } }, true],
+  ['too high', { rect: { x: 10, y: -3, width: 30, height: 5 } }, true],
+  ['wholly outside', { rect: { x: 10, y: 320, width: 30, height: 5 } }, true],
+  // A turn of the block, around its middle.
+  ['turned out of the sheet', { rect: { x: 100, y: 290, width: 30, height: 5 }, rotation: 90 }, true],
+  ['turned, inside', { rect: { x: 100, y: 200, width: 30, height: 5 }, rotation: 90 }, false],
+])('a text %s: a part of it would not be read', (_label, place, lost) => {
+  const text = { ...textBlock('one', ['p', 'Un']), ...place };
+  expect(found(title, text)).toEqual(lost ? [['one', 'off-sheet', 'text']] : []);
+});
+test('one line outside is enough, unless it is empty; the words over a drawing count too', () => {
+  const at = { rect: { x: 10, y: 285, width: 30, height: 40 } };
+  expect(found(title, { ...textBlock('one', ['p', 'Un', 'Deux', 'Trois']), ...at })).toEqual([
+    ['one', 'off-sheet', 'text'],
+  ]);
+  expect(found(title, { ...textBlock('one', ['p', 'Un', 'Deux', '\u00a0', ' ']), ...at })).toEqual([]);
+  const written = textBlock('one', ['p', 'Un']).content;
+  const chart = drawing('chart');
+  if (written.kind !== 'text' || chart.content.kind !== 'drawing') throw new Error('not these');
+  const caption = { ...chart.content, caption: written.paragraphs };
+  expect(
+    found(title, { ...chart, rect: { x: 190, y: 10, width: 10, height: 10 }, content: caption }),
+  ).toEqual([['chart', 'off-sheet', 'text']]);
+});
+test('the main title comes first in what is read', () => {
+  const [section, other] = [textBlock('section', ['h2', 'Partie']), textBlock('other', ['h2', 'Fin'])];
+  expect(found(title, section, other)).toEqual([]);
+  expect(found(textBlock('text', ['p', 'Un']), title, section)).toEqual([]);
+  expect(found(section, title, other)).toEqual([['section', 'title-order']]);
+  expect(found(textBlock('all', ['h2', 'Partie'], ['h1', 'Titre']))).toEqual([['all', 'title-order']]);
+  // Without a main title, the renderer makes one of each.
+  expect(found(section, other)).toEqual([]);
+});
+test('a title made of spaces would be read as a title without a name', () => {
+  expect(found(title, textBlock('one', ['h2', '\u00a0 '], ['p', 'Un']))).toEqual([['one', 'blank-title']]);
+  expect(found(title, textBlock('one', ['h2', '\n'], ['h2'], ['p', ' ']))).toEqual([]);
+  // Not a title for the order.
+  expect(found(textBlock('one', ['h2', ' ']), title)).toEqual([['one', 'blank-title']]);
 });

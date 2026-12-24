@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { apiErrorCodeSchema, exportRequestSchema } from '@mapstudio/core';
 import type { Page, Request, Route } from '@playwright/test';
+import { blockOf, lineOf, paragraphOf, textOf } from '../../render/src/testing/documents.ts';
 import { texts } from '../src/texts.ts';
 import { expect, expectAccessible, test } from './fixtures.ts';
 import type { Kit } from './pages/export.tsx';
@@ -15,7 +16,12 @@ const edit = (page: Page) => page.evaluate(() => (window as unknown as { kit: Ki
 const problem = (kind: string, detail = '', block = 'repairs') =>
   ({ block, kind, detail }) as NonNullable<Parameters<Kit['set']>[0]['problems']>[number];
 
-const TYPES = { pdf: 'application/pdf', png: 'image/png', svg: 'image/svg+xml' };
+const TYPES = {
+  pdf: 'application/pdf',
+  'pdf-accessible': 'application/pdf',
+  png: 'image/png',
+  svg: 'image/svg+xml',
+};
 const give = (route: Route, body = '%PDF-1.7') => {
   const { output } = route.request().postDataJSON() as { output: keyof typeof TYPES };
   return route.fulfill({ contentType: TYPES[output], body });
@@ -83,13 +89,13 @@ test.describe('the file', () => {
     expect(files).toHaveLength(1);
     await expect.poll(() => openAddresses(page)).toBe(0);
   });
-  test('is one of the three that the service makes', async ({ page }) => {
+  test('is one of the four that the service makes', async ({ page }) => {
     const files = await watchFiles(page);
     await page.route(ROUTE, (route) => give(route));
     await dialog(page)
       .getByRole('button', { name: /Fichier/ })
       .click();
-    await expect(page.getByRole('option')).toHaveText([/^PDF/, /^PNG/, /^SVG/]);
+    await expect(page.getByRole('option')).toHaveText([/^PDF, pour/, /^PDF accessible/, /^PNG/, /^SVG/]);
     await page.getByRole('option', { name: /^PNG/ }).click();
     await button(page, 'Exporter').click();
     await expect.poll(() => files).toEqual(['Bilan ateliers 2025.png']);
@@ -233,6 +239,55 @@ test.describe('a page that is not ready', () => {
     await expect(text).toBeHidden();
     await set(page, { isSaved: false });
     await expect(text).toBeVisible();
+  });
+  test('is told of what the ear would miss, for the accessible PDF only', async ({ page }) => {
+    const files = await watchFiles(page);
+    const routes = await holding(page);
+    const promise = dialog(page).getByText(
+      'Contrôlé automatiquement. Cela ne remplace pas un essai avec un lecteur d’écran.',
+    );
+    const stops = dialog(page).getByRole('listitem');
+    await expect(promise).toBeHidden();
+    await choose(page, /^PDF accessible/);
+    await expect(promise).toBeVisible();
+    // Of the page, not of a block: there is none to select.
+    await expect(stops).toHaveText([/^La page n’a rien à lire.* Ajoutez un titre/]);
+    await expect(stops.getByRole('button')).toHaveCount(0);
+    await button(page, 'Exporter').click();
+    await expect(said(page)).toHaveText(/^Export non lancé/);
+    expect(routes).toEqual([]);
+
+    const at = (id: string, y: number) =>
+      blockOf(textOf(paragraphOf({ tag: 'h2' })), { id, rect: { x: 10, y, width: 100, height: 50 } });
+    const blank = lineOf({ runs: [{ text: ' ' }] });
+    const visits = blockOf(textOf(paragraphOf({ tag: 'h1' }), paragraphOf({ tag: 'h2', lines: [blank] })));
+    const svg = { tag: 'svg' as const, attributes: {}, children: [] };
+    const drawingRect = { x: 0, y: 0, width: 100, height: 50 };
+    const empty = blockOf(
+      { kind: 'drawing', caption: [], drawing: svg, drawingRect },
+      { id: 'visits', alt: 'Visites' },
+    );
+    const lost = blockOf({ kind: 'shape', shape: 'rectangle', fill: '#112233' }, { alt: 'Cadre' });
+    const away = { ...lost, id: 'visits', rect: { ...lost.rect, x: 300 } };
+    await set(page, { blocks: [at('repairs', 296), { ...visits, id: 'visits' }, empty, away] });
+    await expect(stops).toHaveText([
+      /^Bloc Réparations : son texte est en tout ou partie hors de la feuille\. Déplacez/,
+      /^Bloc Réparations : .*avant le titre principal.* Déplacez/,
+      /^Bloc Visites : .*titre.*espaces.* Écrivez/,
+      /^Bloc Visites : .*vide.* Retirez/,
+      /^Bloc Visites : il est hors de la feuille\. Déplacez/,
+    ]);
+    await expectAccessible(page);
+    await choose(page, /^PNG/);
+    await expect(stops).toHaveCount(0);
+    await expect(promise).toBeHidden();
+
+    await choose(page, /^PDF accessible/);
+    await set(page, { blocks: [at('repairs', 20)] });
+    await button(page, 'Exporter').click();
+    await expect.poll(() => routes.length).toBe(1);
+    await give(routes[0] as Route);
+    await expect.poll(() => files).toEqual(['Bilan ateliers 2025.pdf']);
   });
   test('that could not be composed gives no file', async ({ page }) => {
     const routes = await holding(page);

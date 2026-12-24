@@ -5,6 +5,7 @@ import { withMaps } from './overlay.mjs';
 
 const configFile = resolve(import.meta.dirname, '../../packages/app/vite.config.ts');
 
+/** `raw`: what Chromium prints of the first one, before anything is corrected. */
 export async function readReferences(browser, port) {
   const config = { configFile, mode: 'test', logLevel: 'warn' };
   await build(config);
@@ -16,7 +17,15 @@ export async function readReferences(browser, port) {
     await page.waitForFunction(() => window.references !== undefined);
     const references = await page.evaluate(() => window.references);
     for (const name of Object.keys(references)) references[name] = await withMaps(references[name]);
-    return references;
+    await page.goto(`http://127.0.0.1:${port}/render`);
+    await page.waitForFunction(() => window.mapstudioRender !== undefined);
+    await page.evaluate(async (document) => {
+      window.mapstudioRender(document);
+      await window.mapstudioReady;
+    }, references.a4);
+    const sheet = { width: '210mm', height: '297mm' };
+    const raw = await page.pdf({ ...sheet, printBackground: true, tagged: true, outline: true });
+    return { references, raw };
   } finally {
     await server.close();
   }

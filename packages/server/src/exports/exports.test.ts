@@ -133,6 +133,7 @@ describeWithDatabase('the exports', () => {
 
   test.each([
     ['pdf', 'application/pdf'],
+    ['pdf-accessible', 'application/pdf'],
     ['png', 'image/png'],
     ['svg', 'image/svg+xml'],
   ] as const)('gives the %s back, and keeps its fingerprint', async (output, type) => {
@@ -197,9 +198,9 @@ describeWithDatabase('the exports', () => {
     expect(await answer(url)).toBe(404);
     expect(asked).toEqual([]);
   });
-  test.each(['pdf-accessible', 'pdf-printer'] as const)('does not make a %s yet', async (output) => {
+  test('does not make a PDF for a printer yet', async () => {
     const { username, url } = await person();
-    const response = await send(username, url, requestOf({}, output));
+    const response = await send(username, url, requestOf({}, 'pdf-printer'));
     expect([response.statusCode, response.json()]).toEqual([501, { error: 'unsupported' }]);
     expect(await rows(username)).toEqual([]);
   });

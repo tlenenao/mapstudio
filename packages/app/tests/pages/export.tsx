@@ -1,4 +1,4 @@
-import { type Block, DEFAULT_THEME, newDefinition } from '@mapstudio/core';
+import { type Block, type ComputedBlock, DEFAULT_THEME, newDefinition } from '@mapstudio/core';
 import { Button, TextField } from '@mapstudio/ui';
 import { lazy, StrictMode, Suspense, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -25,7 +25,7 @@ const compositionOf = (title: string, problems: readonly BlockProblem[]): Compos
   definition,
   document: {
     ...{ version: 1, title, language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
-    pages: [{ format: 'a4-portrait', blocks: [] }],
+    pages: [{ format: 'a4-portrait', blocks: state.blocks }],
     metadata: { author: 'demo', date: '2026-01-15T09:00:00.000Z', revision: 1 },
   },
   layout: {} as Composition['layout'],
@@ -43,6 +43,7 @@ const api = createApiClient({ auth, fetch, tab: '00000000-0000-4000-8000-0000000
 const state = {
   title: 'Bilan : ateliers / 2025',
   problems: [] as BlockProblem[],
+  blocks: [] as ComputedBlock[],
   // Those of the page once it is settled, when it differs from the page shown.
   settled: null as BlockProblem[] | null,
   fails: false,

@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { deflateSync } from 'node:zlib';
 import { CROSSES, HIDDEN, INSET, mapPdf, SHOWN } from '../../packages/render/src/testing/map-pdf.ts';
+import { mapSvg } from '../../packages/render/src/testing/map-svg.ts';
 
 // A dependency of the renderer.
 const { PDFDocument, PDFName } = createRequire(
@@ -28,6 +29,26 @@ export async function withMaps(document, make = ({ id, rect }) => mapPdf({ ...re
     blocks.push({ ...block, content: { ...block.content, files: { pdf: id, svg: null } } });
   }
   return { ...document, files, pages: [{ ...document.pages[0], blocks }] };
+}
+
+/** The document, with a drawing for each of its maps, beside the files that it has. */
+export function withDrawings(document, make = ({ rect }) => mapSvg(rect)) {
+  const files = [...document.files];
+  const blocks = document.pages[0].blocks.map((block) => {
+    if (block.content.kind !== 'map') return block;
+    const svg = `${block.id}-svg`;
+    files.push({ id: svg, type: 'image/svg+xml', base64: Buffer.from(make(block)).toString('base64') });
+    return { ...block, content: { ...block.content, files: { ...block.content.files, svg } } };
+  });
+  return { ...document, files, pages: [{ ...document.pages[0], blocks }] };
+}
+/** A map of so many bytes, all in small elements: what weighs the most in a browser. */
+export function heavySvg(rect, bytes) {
+  const [start, end] = mapSvg(rect).split('<g ');
+  const lines = Array.from({ length: Math.ceil(bytes / 40) }, (_, i) =>
+    `<path stroke="#000" d="M${i % 190} ${i % 267}h.1"/>`.padEnd(40),
+  );
+  return `${start}${lines.join('')}<g ${end}`;
 }
 
 /** A map with a picture of so many points, each of three bytes: noise, which nothing packs, or a single colour. */

@@ -196,6 +196,7 @@ function exporting(...responses: (() => Response | Promise<Response>)[]) {
 
 test.each([
   ['pdf', 'application/pdf'],
+  ['pdf-accessible', 'application/pdf'],
   ['png', 'image/png'],
   ['svg', 'image/svg+xml; charset=utf-8'],
 ] as const)('an export sends the document, and gives the file: %s', async (output, type) => {
