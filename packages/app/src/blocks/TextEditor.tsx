@@ -87,7 +87,7 @@ const Guard = Extension.create({
         filterTransaction: (change) => !change.docChanged || fits(change.doc.toJSON()),
         props: {
           transformPastedHTML: inert,
-          clipboardParser: new PastedParser(schema, DOMParser.schemaRules(schema)),
+          clipboardParser: new PastedParser(schema, DOMParser.fromSchema(schema).rules),
           transformPasted: (slice, { state }) => cleanPaste(slice, state),
         },
       }),

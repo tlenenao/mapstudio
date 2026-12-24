@@ -45,7 +45,8 @@ function block() {
 }
 const info = () => ({
   id: `c${changes.length}`,
-  at: new Date().toISOString(),
+  // The same for all: what is typed is one step.
+  at: '2026-01-15T10:00:00.000Z',
   author: { kind: 'person' as const, name: 'A' },
 });
 function apply(step: Step) {

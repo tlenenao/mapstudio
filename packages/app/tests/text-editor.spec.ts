@@ -15,14 +15,17 @@ const one = (text: string, change: Partial<Paragraph> = {}): Paragraph => ({
 const box = (page: Page) => page.getByRole('textbox', { name: 'Texte' });
 const tool = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const start = async (page: Page, text: RichText, role: TextRole = 'body', zoom = 1) => {
+  // A clock that runs: ProseMirror takes a cursor sent to the start within 200 ms of the focus for an error of the
+  // browser, and puts it back.
+  await page.clock.install({ time: '2026-01-15T10:00:00+01:00' });
   await page.goto('/tests/pages/text-editor.html');
   await page.waitForFunction(() => 'kit' in window);
   await page.evaluate(([t, r, z]) => kit.start(t, r, z), [text, role, zoom] as const);
 };
 const focused = async (page: Page) => {
   await expect(box(page)).toBeFocused();
-  // ProseMirror puts the cursor back 20 ms after the focus: no person types that fast, but a test does.
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 40)));
+  // No person types that fast after the focus, but a test does.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 250)));
 };
 const open = async (page: Page) => {
   await tool(page, 'Modifier').click();
@@ -204,13 +207,18 @@ test('makes and leaves a list, and the Tab key is not held', async ({ page }) =>
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Home');
   await page.keyboard.press('Backspace');
-  expect((await textOf(page)).map(({ kind }) => kind)).toEqual(['bullet', 'body', 'body']);
+  // As anywhere else, joins what comes before.
+  expect(await textOf(page)).toEqual([
+    one('undeux', { kind: 'bullet', align: 'center' }),
+    one('trois', { align: 'center' }),
+  ]);
 });
 
 test('the toolbar works with the mouse and with the keyboard', async ({ page }) => {
   await start(page, [one('un deux')]);
   await open(page);
   await page.keyboard.press('Control+Shift+ArrowLeft');
+  expect(await page.evaluate(() => String(getSelection()))).toBe('deux');
   await tool(page, 'Gras').click();
   await expect(tool(page, 'Gras')).toHaveAttribute('aria-pressed', 'true');
   await expect(box(page)).toBeFocused();
