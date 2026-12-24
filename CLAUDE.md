@@ -77,7 +77,7 @@ Versions exactes, jamais de `^` ni de `~`. Node : `.nvmrc`. Scripts du dépôt e
 | Changement de données en cache ; nouvelle requête | 300 ms ; 1,5 s |
 | Ouverture ; première carte | 2 s ; 4 s |
 | PDF A4 ; A3 à 300 dpi | 15 s ; 60 s |
-| JavaScript compressé : bibliothèque ; éditeur sans SDK | 150 Ko ; 350 Ko |
+| JavaScript envoyé, en Brotli : bibliothèque ; éditeur sans SDK | 150 Ko ; 350 Ko |
 | Mémoire : service ; rendu ; PostgreSQL | 300 Mo ; 1,5 Go ; 512 Mo |
 
 Fil principal : jamais bloqué plus de 50 ms. Deux cartes vivantes au plus. SDK chargé au premier cadre carte.
