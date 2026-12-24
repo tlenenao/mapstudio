@@ -723,7 +723,7 @@ test('charts alone in a slot leave no hole that they could fill', () => {
       );
       const bottom = Math.max(...charts.map(({ id }) => (rects[id]?.y ?? 0) + (rects[id]?.height ?? 0)));
       const main = rectOf(grid, slots.main);
-      return Math.round((100 * (main.y + main.height - bottom)) / FORMATS[format].height);
+      return Math.abs(Math.round((100 * (main.y + main.height - bottom)) / FORMATS[format].height));
     });
   expect([2, 3, 4, 5, 6].map(holes)).toEqual([2, 3, 4, 5, 6].map(() => [0, 0, 0, 0]));
 });
