@@ -470,7 +470,7 @@ test.describe('the library', () => {
     service.fate = ({ name }) => (name === 'POST /' ? answer.promise : 'served');
     await page.getByRole('combobox', { name: 'Format' }).selectOption('A3 paysage');
     await button(page, 'Nouvelle infographie').dblclick();
-    await expect(page.getByRole('status')).toHaveText('Création en cours…');
+    await expect(page.getByRole('main').getByRole('status')).toHaveText('Création en cours…');
     answer.resolve('served');
     await expect(page).toHaveURL(/\/e\/[0-9a-f-]{36}$/);
     expect(count(service, 'POST /')).toBe(1);
@@ -595,7 +595,7 @@ test.describe('the library', () => {
     expect(await isWider('[role=dialog]')).toBe(false);
     await dialog.getByRole('button', { name: 'Supprimer' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole('status')).toContainText('est supprimée');
+    await expect(page.getByRole('main').getByRole('status')).toContainText('est supprimée');
     expect(await isWider('main')).toBe(false);
   });
   test.describe('late in the evening', () => {
@@ -621,7 +621,7 @@ test.describe('the library', () => {
     await page.keyboard.press('Enter');
     await dialog.getByRole('button', { name: 'Supprimer' }).press('Enter');
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole('status')).toHaveText('« Bilan » est supprimée.');
+    await expect(page.getByRole('main').getByRole('status')).toHaveText('« Bilan » est supprimée.');
     await expect(remove).toHaveCount(0);
     await expect(heading(page)).toBeFocused();
     expect(service.definitions.size).toBe(0);
@@ -868,7 +868,8 @@ test.describe('the editor', () => {
     service,
   }) => {
     await edit(page);
-    service.fate = () => 'unreachable';
+    // The page that goes gives its lock back.
+    service.fate = ({ name }) => (name === 'DELETE lock' ? 'served' : 'unreachable');
     await page.reload();
     await says(page, /^Lecture seule : MapStudio ne répond pas/);
     await button(page, 'Se déconnecter').focus();
