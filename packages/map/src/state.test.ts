@@ -29,17 +29,22 @@ test('a new colour changes the renderer only', () => {
 test('the same state changes nothing', () => {
   expect(differences(STATE, structuredClone(STATE))).toEqual([]);
 });
-test('a style that is removed gives back the original drawing', () => {
+// The range of scales of a style replaces that of the web map, even when it has no limit.
+test('a style that is removed gives back the original drawing, and its scales', () => {
   const after = withLayer(STATE, 'zones', (layer) => {
     layer.style = null;
   });
-  expect(differences(STATE, after)).toEqual([{ kind: 'renderer', key: 'zones', renderer: null }]);
+  expect(differences(STATE, after)).toEqual([
+    { kind: 'renderer', key: 'zones', renderer: null },
+    { kind: 'layer', key: 'zones' },
+  ]);
 });
 test('a layer that is no longer in the settings is as in the web map again', () => {
   const after = { ...STATE, layers: STATE.layers.slice(1) };
   expect(differences(STATE, after)).toEqual([
     { kind: 'layers' },
     { kind: 'renderer', key: 'zones', renderer: null },
+    { kind: 'layer', key: 'zones' },
   ]);
 });
 test('a filter, a visibility, an opacity and a range of scales change the layer, not its drawing', () => {
@@ -64,6 +69,7 @@ test('the order and the added layers', () => {
   expect(differences(STATE, { ...STATE, layers: [...STATE.layers, added] })).toEqual([
     { kind: 'layers' },
     { kind: 'renderer', key: 'new', renderer: RED },
+    { kind: 'layer', key: 'new' },
   ]);
 });
 test('another address for the same key takes everything again', () => {

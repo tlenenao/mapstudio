@@ -470,7 +470,7 @@ function readRenderer(json: unknown): Renderer | undefined {
  * What the drawing of a layer says, read in its renderer and never in its specification: that of an expert or of
  * the web map too. Null: nothing is drawn. `original`: `drawingInfo.renderer` of the layer.
  * `visible` and `opacity` null count as shown and opaque: the caller puts there those of the web map.
- * `scale`: nominal, for the style that has a range of scales, and the dots whose value follows it.
+ * `scale`: nominal, for the style or the layer that has a range of scales, and the dots whose value follows it.
  */
 export function legendOf(
   { setting, facts, original }: { setting: LayerSetting; facts: LayerFacts; original: unknown },
@@ -480,7 +480,7 @@ export function legendOf(
   const { style, visible, opacity } = setting;
   if (visible === false || opacity === 0 || facts.problem) return null;
   const spec = style?.spec ?? null;
-  const { min, max } = spec?.scales ?? { min: null, max: null };
+  const { min, max } = spec?.scales ?? facts.scales ?? { min: null, max: null };
   if (scale !== null && (scale < (min ?? 0) || scale > (max ?? Number.POSITIVE_INFINITY))) return null;
   const layer = clean(facts.title) || clean(facts.key);
   const renderer = style?.renderer ?? readRenderer(original);
