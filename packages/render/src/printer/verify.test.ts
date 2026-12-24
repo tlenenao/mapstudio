@@ -43,11 +43,11 @@ test('refuses forms nested without end, or so many times that nobody could draw 
     const stream = pdf.context.stream(`/${next} Do /${next} Do`, { Subtype: 'Form' });
     objects.set(name(`Fm${i}`), pdf.context.register(stream));
   }
-  expect(() => countObjects(pdf)).toThrow('without end');
+  expect(() => countObjects(pdf)).toThrow('20 million');
   objects.set(name('Fm1'), objects.get(name('Fm50')) as never);
   expect(countObjects(pdf).glyphs).toBe(3 * 2 ** 11);
   objects.set(name('Fm60'), objects.get(name('Fm1')) as never);
-  expect(() => countObjects(pdf)).toThrow('20 million');
+  expect(() => countObjects(pdf)).toThrow('without end');
 });
 
 // Ghostscript leaves out what is wholly outside the sheet or its clip: real maps hold such lines.

@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import type { ComputedDocument } from '@mapstudio/core';
@@ -11,7 +11,7 @@ import { setPdfMetadata } from './metadata.ts';
 import { blackenPdf } from './printer/black.ts';
 import { type Box, MARKS, pageBoxes } from './printer/boxes.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
-import { everything, verifyPrinterPdf } from './printer/verify.ts';
+import { countObjects, everything, resultTooLong, verifyPrinterPdf } from './printer/verify.ts';
 
 export type PrinterWarning = 'gradient-rasterized' | 'transparency-shift';
 export type PrinterResult = { pdf: Uint8Array; warnings: PrinterWarning[] };
@@ -68,6 +68,8 @@ function warningsOf(pdf: PDFDocument): PrinterWarning[] {
   return [...warnings].sort();
 }
 
+// Bytes. Outside the heap of the thread too. An A3 sheet covered by a photograph takes 20 MB.
+const MAX_RESULT = 128 * 1024 * 1024;
 // 32 is enough for every real page of the trials, 256 for the longest drawing that is read.
 const MAX_HEAP_MB = 256;
 
@@ -81,7 +83,10 @@ export async function prepare(printed: Uint8Array, document: ComputedDocument) {
   nameLayers(source);
   removeLinks(source);
   setPdfMetadata(source, document);
-  return { before: await source.save(), warnings };
+  const before = await source.save();
+  // What is too long to check is refused now, not after Ghostscript.
+  countObjects(await PDFDocument.load(before, { updateMetadata: false }));
+  return { before, warnings };
 }
 
 // The maps come from outside: their files are read in a thread of their own, with a limit on its memory. `signal` is
@@ -135,6 +140,7 @@ export async function toPrinterPdf(
     const [from, to] = [join(folder, 'page.pdf'), join(folder, 'printer.pdf')];
     await writeFile(from, before);
     await runGhostscript(printerOptions(profile, document.metadata, from, to), signal);
+    if ((await stat(to)).size > MAX_RESULT) throw resultTooLong();
     return readFile(to);
   });
   const problems = await inThread(signal, 'verify', before, pdf);

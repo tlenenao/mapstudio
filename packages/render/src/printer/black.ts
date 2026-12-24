@@ -1,6 +1,7 @@
+import { inflateSync } from 'node:zlib';
 import {
-  decodePDFRawStream,
   PDFArray,
+  type PDFContext,
   PDFDict,
   type PDFDocument,
   PDFName,
@@ -9,6 +10,14 @@ import {
   PDFRawStream,
 } from 'pdf-lib';
 import { failure } from '../failure.ts';
+
+// Characters, for all the drawings of a file. The largest real page holds 1.9 million.
+export const MAX_READ = 20_000_000;
+export const tooLong = () =>
+  failure(
+    422,
+    'The page and its maps hold more than 20 million characters of drawing in all: show fewer objects or layers',
+  );
 
 export type Operator = { name: string; operands: { text: string; at: number }[]; start: number; end: number };
 
@@ -96,6 +105,7 @@ export function blackToK(
   const stack: State[] = [];
   const replace = (from: number, to: number, text: string) => {
     out += source.slice(copied, from) + text;
+    if (out.length > MAX_READ) throw tooLong();
     copied = to;
   };
   for (const { name: operator, operands, start, end } of operators(source)) {
@@ -174,9 +184,34 @@ export function isRgbSpace(space: PDFObject | undefined): boolean {
   return components instanceof PDFNumber && components.asNumber() === 3;
 }
 
+// Unpacked data is outside the heap, whose limit does not hold it: each stream is unpacked once, and never beyond
+// what is left for its file.
+const texts = new WeakMap<PDFRawStream, string>();
+const used = new WeakMap<PDFContext, number>();
 const read = (stream: PDFObject | undefined): string => {
   if (!(stream instanceof PDFRawStream)) throw new Error('A drawing is missing');
-  return Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1');
+  const known = texts.get(stream);
+  if (known !== undefined) return known;
+  const { dict, contents } = stream;
+  const [filter, parms] = ['Filter', 'DecodeParms'].map((key) => {
+    const value = dict.lookup(name(key));
+    return value instanceof PDFArray && value.size() < 2 ? value.asArray()[0] && value.lookup(0) : value;
+  });
+  // What Chromium, `overlay` and Ghostscript write.
+  if ((filter && filter !== name('FlateDecode')) || dictOf(parms)?.has(name('Predictor')))
+    throw failure(422, 'A drawing is compressed in a way that is not supported');
+  const left = MAX_READ - (used.get(dict.context) ?? 0);
+  let data = contents;
+  try {
+    if (filter) data = inflateSync(contents, { maxOutputLength: Math.max(left, 1) });
+  } catch (error) {
+    throw (error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE' ? tooLong() : error;
+  }
+  if (data.length > left) throw tooLong();
+  used.set(dict.context, MAX_READ - left + data.length);
+  const text = Buffer.from(data).toString('latin1');
+  texts.set(stream, text);
+  return text;
 };
 export type Drawing = { source: string; resources: PDFDict | undefined };
 /** The only page. Its parts are read as if a space was between them. */

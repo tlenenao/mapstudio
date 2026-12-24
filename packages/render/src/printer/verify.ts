@@ -14,9 +14,11 @@ import {
   drawingOf,
   isDrawing,
   isRgbSpace,
+  MAX_READ,
   operators,
   pageDrawing,
   resource,
+  tooLong,
 } from './black.ts';
 import type { Box } from './boxes.ts';
 
@@ -90,10 +92,6 @@ const numbersOf = <T extends number[]>(list: PDFObject | undefined, size: number
     ? (list.asArray().map((_, i) => list.lookup(i, PDFNumber).asNumber()) as T)
     : null;
 
-// Characters read, forms again each time they are drawn: hostile forms may be drawn more often than there are atoms.
-// The largest real drawing holds 1.9 million.
-const MAX_READ = 20_000_000;
-
 /**
  * What the page paints, forms included, as often as they are drawn, except what is wholly outside the sheet or its
  * clip: Ghostscript leaves it out. A gradient counts as the picture it becomes. `allGlyphs` counts the hidden ones too:
@@ -103,14 +101,14 @@ const MAX_READ = 20_000_000;
 export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
   const page = pageDrawing(pdf);
   const total: Counts = { fills: 0, lines: 0, pictures: 0, glyphs: 0 };
-  // Unpacked once.
-  const known = new Map<PDFRawStream, Drawing>();
   let read = 0;
 
   const draw = ({ source, resources }: Drawing, place: Place, depth: number): void => {
-    // Each form costs something, even an empty one.
+    // Forms count each time they are drawn: hostile ones may be drawn more often than there are atoms. Each costs
+    // something, even an empty one.
     read += source.length + 1000;
-    if (read > MAX_READ || depth > 100) throw failure(422, 'Drawings too long, or nested without end');
+    if (read > MAX_READ) throw tooLong();
+    if (depth > 100) throw failure(422, 'Drawings nested without end');
     // `fill` and `stroke`: the kind of pattern they paint with, 0 for none. `codeSize`: bytes of a glyph.
     let state = { ...place, width: 1, fill: 0, stroke: 0, codeSize: 1, leading: 0 };
     const stack: (typeof state)[] = [];
@@ -241,15 +239,13 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
             addPicture();
             break;
           }
-          const form = known.get(object) ?? drawingOf(object, page);
-          known.set(object, form);
           const matrix = compose(
             numbersOf<Matrix>(object.dict.lookup(name('Matrix')), 6) ?? PLAIN,
             state.matrix,
           );
           const box = numbersOf<Box>(object.dict.lookup(name('BBox')), 4);
           const clip = box ? shared(state.clip, aroundBox(NOWHERE, matrix, box)) : state.clip;
-          draw(form, { matrix, clip }, depth + 1);
+          draw(drawingOf(object, page), { matrix, clip }, depth + 1);
           break;
         }
       }
@@ -384,20 +380,36 @@ function contentProblems(pdf: PDFDocument): string[] {
   return [...problems];
 }
 
+/** The result alone went over a limit: the page did not. */
+export const resultTooLong = () =>
+  failure(
+    422,
+    'Once converted for a printer, the page is too long to check: remove the gradients along the lines of the maps, or show fewer objects',
+  );
+
 /**
  * What went wrong in a conversion, in words for the log; empty when nothing was found.
  * This is not a validation of PDF/X-4: only what is read here is known.
  */
 export async function verifyPrinterPdf(before: Uint8Array, after: Uint8Array): Promise<string[]> {
-  const [source, result] = await Promise.all([PDFDocument.load(before, LOAD), PDFDocument.load(after, LOAD)]);
+  const source = await PDFDocument.load(before, LOAD);
+  const had = countObjects(source);
+  const result = await PDFDocument.load(after, LOAD);
   // Its texts and streams cannot be read.
   if (result.isEncrypted) return ['The file is encrypted'];
   if (result.getPageCount() !== 1) return [`${result.getPageCount()} pages instead of one`];
-  const [had, has] = [countObjects(source), countObjects(result, true)];
-  return [
-    ...KINDS.filter((kind) => has[kind] < had[kind]).map((kind) => `${had[kind] - has[kind]} ${kind} lost`),
-    ...boxProblems(source, result),
-    ...intentProblems(result),
-    ...contentProblems(result),
-  ];
+  try {
+    const has = countObjects(result, true);
+    return [
+      ...KINDS.filter((kind) => has[kind] < had[kind]).map((kind) => `${had[kind] - has[kind]} ${kind} lost`),
+      ...boxProblems(source, result),
+      ...intentProblems(result),
+      ...contentProblems(result),
+    ];
+  } catch (error) {
+    // Any limit of what is read.
+    throw (error as { statusCode?: number }).statusCode === 422
+      ? Object.assign(resultTooLong(), { cause: error })
+      : error;
+  }
 }
