@@ -14,11 +14,11 @@ import {
 } from 'pdf-lib';
 import { expect, test } from 'vitest';
 import { makeAccessible, markArtifacts } from './accessible.ts';
-import { blockOf, documentOf, paragraphOf, textOf } from './testing/documents.ts';
+import { blockOf, documentOf, lineOf, paragraphOf, textOf } from './testing/documents.ts';
 
 const name = PDFName.of;
 // As Chromium writes them: a tag holds others, or the number of a piece of the page.
-type Tag = { type: string; alt?: string; kids: (Tag | number)[] };
+type Tag = { type: string; alt?: string; actual?: string; kids: (Tag | number)[] };
 const tag = (type: string, ...kids: Tag['kids']): Tag => ({ type, kids });
 const text = (type: string, id: number) => tag(type, tag('NonStruct', id));
 const figure = (alt: string, id: number): Tag => ({ type: 'Figure', alt, kids: [id] });
@@ -34,6 +34,8 @@ ET
 Q
 EMC
 `;
+const idsIn = ({ kids }: Tag): number[] =>
+  kids.flatMap((kid) => (typeof kid === 'number' ? [kid] : idsIn(kid)));
 type Printed = {
   content?: string;
   tags?: Tag[] | null;
@@ -53,8 +55,13 @@ function resourcesOf(context: PDFContext, forms: Printed['forms'] = {}): PDFDict
   return context.obj({ XObject: { ...Object.fromEntries(drawn), Picture: image } });
 }
 async function printed({
-  content = PAGE,
   tags = [text('H1', 0)],
+  // All the pieces that the tags name.
+  content = `${PAGE}${(tags ?? [])
+    .flatMap(idsIn)
+    .filter((id) => id > 0)
+    .map((id) => `/P <</MCID ${id}>>BDC (a) Tj EMC\n`)
+    .join('')}`,
   forms,
   pages = 1,
   change,
@@ -109,10 +116,12 @@ function tagsOf(pdf: PDFDocument): Tag[] {
     const kids = node.get(name('K'));
     const list = kids instanceof PDFArray ? kids.asArray() : [kids];
     const alt = node.lookupMaybe(name('Alt'), PDFHexString);
+    const actual = node.lookupMaybe(name('ActualText'), PDFHexString);
     const self = [...pdf.context.enumerateIndirectObjects()].find(([, object]) => object === node)?.[0];
     return {
       type: node.lookup(name('S'), PDFName).decodeText(),
       ...(alt && { alt: alt.decodeText() }),
+      ...(actual && { actual: actual.decodeText() }),
       kids: list.map((kid) => {
         const child = pdf.context.lookup(kid);
         return child instanceof PDFDict ? read(child, self) : Number(String(child));
@@ -164,7 +173,7 @@ test('tells whether a drawing holds tags, itself or in what it draws', () => {
   expect(markArtifacts('0 0 9 9 re f', none).tagged).toBe(false);
   expect(markArtifacts('/P <</MCID 0>>BDC EMC', none).tagged).toBe(true);
   // The tags are inside: an artifact around them would hide them.
-  expect(markArtifacts('/X7 Do /X8 Do', (key) => key === 'X8')).toEqual({
+  expect(markArtifacts('/X7 Do /X8 Do', (key) => key === 'X8')).toMatchObject({
     content: `${artifact('/X7 Do')} /X8 Do`,
     tagged: true,
   });
@@ -177,6 +186,7 @@ test.each([
   ['a tag described elsewhere', '/P /MC0 BDC (a) Tj EMC', 'described elsewhere'],
   ['a string without an end', '(a (b) Tj', 'string'],
   ['a stray character', '0 0 9 9 re } f', 'unreadable'],
+  ['two operators in one word', 'q 0 0 9 9 re fQ', 'unknown operator'],
   ['a drawing that was cut', 'q 0 0 9', 'end is missing'],
 ])('refuses %s', (_label, source, message) => {
   expect(() => marked(source)).toThrow(message);
@@ -283,7 +293,7 @@ test('refuses an item that holds both lines and words of its own', async () => {
 test.each([
   ['keeps titles that start with the first level', ['H1', 'H2', 'H1', 'H2'], ['H1', 'H2', 'H1', 'H2']],
   ['starts with the first level', ['P', 'H2', 'H2'], ['P', 'H1', 'H1']],
-  ['keeps the titles of one level together', ['H2', 'H1', 'H2'], ['H1', 'H1', 'H1']],
+  ['only raises the titles before the main one', ['H2', 'H2', 'H1', 'H2'], ['H1', 'H1', 'H1', 'H2']],
 ])('%s', async (_label, before, after) => {
   const pdf = await process({ tags: before.map((type, id) => tag('NonStruct', text(type, id))) });
   expect(tagsOf(pdf)).toEqual(after.map((type, id) => tag('NonStruct', text(type, id))));
@@ -299,7 +309,10 @@ test('accepts the figures of the document, whatever their spaces', async () => {
     words,
     map('last', 'Fin'),
   ];
-  const tags = [text('H1', 0), figure('Carte : «\u00a0nord\u00a0»', 1), tag('NonStruct', figure('Fin', 2))];
+  const tags = [
+    ...[text('H1', 0), figure('Carte : «\u00a0nord\u00a0»', 1), text('P', 3)],
+    tag('NonStruct', figure('Fin', 2)),
+  ];
   expect(tagsOf(await process({ tags }, documentOf(blocks)))).toEqual(tags);
 });
 test.each([
@@ -311,6 +324,97 @@ test.each([
 ])('refuses a figure %s', async (_label, tags, message) => {
   const document = documentOf([map('first', 'Carte'), map('last', 'Fin')]);
   await expect(process({ tags: [text('H1', 0), ...tags] }, document)).rejects.toThrow(message);
+});
+
+const paragraph = (tag: 'h1' | 'h2' | 'p' | 'li', ...lines: string[][]) =>
+  paragraphOf({ tag, lines: lines.map((runs) => lineOf({ runs: runs.map((text) => ({ text })) })) });
+const caption = (...paragraphs: ReturnType<typeof paragraphOf>[]): ComputedBlock['content'] => ({
+  kind: 'drawing',
+  caption: paragraphs,
+  drawing: { tag: 'svg', attributes: {}, children: [] },
+  drawingRect: { x: 0, y: 0, width: 9, height: 9 },
+});
+test.each([
+  ['a paragraph', blockOf(textOf(paragraph('h1', ['Titre']), paragraph('p', ['Perdu'])))],
+  ['the words under a drawing', blockOf(caption(paragraph('p', ['Un']), paragraph('p', ['Deux'])))],
+  ['the point of a list', blockOf(textOf(paragraph('li', ['•'], ['Un']), paragraph('li', ['•'], ['Deux'])))],
+])('refuses a page that lost %s', async (_label, block) => {
+  await expect(process({}, documentOf([block]))).rejects.toThrow('1 of the 2 texts');
+});
+test('does not ask for the tag of a text that has no words', async () => {
+  const blank = [paragraph('p'), paragraph('p', ['\n']), paragraph('h2', ['\u00a0 '])];
+  const document = documentOf([blockOf(textOf(paragraph('h1', ['Titre']), ...blank))]);
+  expect(tagsOf(await process({}, document))).toEqual([text('H1', 0)]);
+  // Chromium makes a tag of the last one.
+  const tags = [text('H1', 0), text('H2', 1)];
+  expect(tagsOf(await process({ tags }, document))).toEqual(tags);
+});
+test('refuses a tag whose words are not on the page', async () => {
+  const tags = [text('H1', 0), text('P', 1)];
+  await expect(process({ tags, content: PAGE })).rejects.toThrow('A tag without its content');
+});
+const drawingsOf = (pdf: PDFDocument) =>
+  pdf.getPage(0).node.lookup(name('Resources'), PDFDict).lookup(name('XObject'), PDFDict);
+test('finds the words of a tag in what is drawn apart', async () => {
+  // A piece of a drawing is named with it. The page has a piece of the same number.
+  const change = (pdf: PDFDocument) => {
+    for (const [, object] of pdf.context.enumerateIndirectObjects())
+      if (object instanceof PDFDict && object.get(name('K'))?.toString() === '5')
+        object.set(
+          name('K'),
+          pdf.context.obj({ Type: 'MCR', MCID: 5, Stm: drawingsOf(pdf).get(name('Half')) as PDFRef }),
+        );
+  };
+  const tags = [text('H1', 0), text('P', 5)];
+  const forms = { Half: { content: '/P <</MCID 5>>BDC (a) Tj EMC' } };
+  await expect(process({ tags, forms, change, content: `${PAGE}/Half Do` })).resolves.toBeDefined();
+  const lost = { Half: { content: '/P <</MCID 6>>BDC (a) Tj EMC' } };
+  await expect(process({ tags, forms: lost, change, content: `${PAGE}/Half Do` })).rejects.toThrow(
+    'A tag without its content',
+  );
+});
+
+const cutLines = [['cette aug', '-'], ['mentation ', 'forte', ' et rendez-'], ['vous, ', '-'], ['5']];
+const leaves = (from: number, count: number) =>
+  Array.from({ length: count }, (_leaf, i) => tag('NonStruct', from + i));
+const softened = ({ kids }: Tag): Tag => ({ type: 'Span', actual: '\u00ad', kids });
+test('says that a word cut at the end of a line is one word', async () => {
+  const document = documentOf([
+    blockOf(textOf(paragraph('h1', ['Titre']), paragraph('p'), paragraph('p', ...cutLines))),
+    blockOf(caption(paragraph('li', ['•'], ['au', '-'], ['tre'])), { id: 'two' }),
+  ]);
+  const [words, item] = [leaves(1, 8), leaves(9, 4)];
+  const pdf = await process(
+    { tags: [text('H1', 0), tag('P', ...words), tag('L', tag('LI', ...item))] },
+    document,
+  );
+  expect(tagsOf(pdf)).toEqual([
+    text('H1', 0),
+    tag('P', ...words.map((leaf, i) => (i === 1 ? softened(leaf) : leaf))),
+    tag('L', tag('LI', tag('LBody', ...item.map((leaf, i) => (i === 2 ? softened(leaf) : leaf))))),
+  ]);
+});
+test.each([
+  ['the pieces of a paragraph', [tag('P', ...leaves(1, 7))]],
+  ['the paragraphs', [tag('P', ...leaves(1, 8)), text('P', 9)]],
+  ['the types', [tag('H2', ...leaves(1, 8))]],
+])('leaves the cut words when %s do not match', async (_label, rest) => {
+  const tags = [text('H1', 0), ...rest];
+  const lines = [paragraph('h1', ['Titre']), paragraph('p', ...cutLines)];
+  const pdf = await process({ tags }, documentOf([blockOf(textOf(...lines))]));
+  expect(tagsOf(pdf)).toEqual(tags);
+});
+test('reads each drawing once, however many times it is drawn', { timeout: 2000 }, async () => {
+  const change = (pdf: PDFDocument) => {
+    let next = drawingsOf(pdf).get(name('Decor')) as PDFRef;
+    for (let i = 0; i < 21; i++) {
+      const dict = { Type: 'XObject', Subtype: 'Form', Resources: { XObject: { Next: next } } };
+      next = pdf.context.register(pdf.context.flateStream('/Next Do /Next Do', dict));
+    }
+    drawingsOf(pdf).set(name('Decor'), next);
+  };
+  const forms = { Decor: { content: '0 0 2 2 re f' } };
+  await process({ content: `${PAGE}/Decor Do`, forms, change });
 });
 
 test.each<[string, Printed, string]>([
@@ -329,6 +433,28 @@ test.each<[string, Printed, string]>([
     'with links',
     { change: (pdf) => pdf.getPage(0).node.set(name('Annots'), pdf.context.obj([{ Subtype: 'Link' }])) },
     'links',
+  ],
+  [
+    'whose content is in pieces',
+    {
+      change: (pdf) => {
+        const { node } = pdf.getPage(0);
+        node.set(name('Contents'), pdf.context.obj([node.get(name('Contents')) as PDFRef]));
+      },
+    },
+    'several pieces',
+  ],
+  [
+    'with a drawing that draws itself',
+    {
+      content: `${PAGE}/Decor Do`,
+      forms: { Decor: { content: '/Decor Do' } },
+      change: (pdf) => {
+        const itself = drawingsOf(pdf).get(name('Decor')) as PDFRef;
+        formOf(pdf, 'Decor').dict.set(name('Resources'), pdf.context.obj({ XObject: { Decor: itself } }));
+      },
+    },
+    'draws itself',
   ],
   ['with a picture inside its content', { content: `${PAGE}BI /W 1 /H 1 ID \0 EI` }, 'picture'],
 ])('refuses a file %s', async (_label, options, message) => {
