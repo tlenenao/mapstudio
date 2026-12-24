@@ -1,0 +1,57 @@
+/* Beside the settings: they correct what it tells. It hides a corner of the page, which still scrolls. */
+.dialog {
+  position: fixed;
+  z-index: 4;
+  inset: auto auto var(--ms-space-3) var(--ms-space-3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ms-space-3);
+  box-sizing: border-box;
+  width: min(24rem, 100vw - 2 * var(--ms-space-3));
+  max-height: calc(100vh - 2 * var(--ms-space-3));
+  overflow: auto;
+  margin: 0;
+  padding: var(--ms-space-4);
+  border: 1px solid var(--ms-color-control);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-surface);
+  color: var(--ms-color-text);
+
+  & p,
+  & h2,
+  & h3,
+  & ul {
+    margin: 0;
+  }
+  & h2 {
+    outline: none;
+    font-size: var(--ms-text-title);
+  }
+  & h3 {
+    font-size: var(--ms-text-body);
+  }
+}
+.problems {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ms-space-2);
+  padding: 0;
+  list-style: none;
+
+  & li {
+    display: grid;
+    /* Not flex: a button may shrink to its smallest width, less than its word. */
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--ms-space-2);
+  }
+  & span {
+    overflow-wrap: anywhere;
+  }
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--ms-space-2);
+}
