@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { getEventListeners } from 'node:events';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Worker } from 'node:worker_threads';
@@ -160,6 +160,32 @@ test('a page with more open states than any drawing is refused, from its thread 
     message: expect.stringContaining('too many'),
     statusCode: 422,
   });
+}, 60_000);
+test('a form drawn too often is refused before Ghostscript, with what to reduce', async () => {
+  const sheet = await sheetPdf({
+    size,
+    content: '/Fm0 Do '.repeat(400),
+    form: '0 0 9 9 re f\n'.repeat(66_000),
+  });
+  await expect(toPrinterPdf(making, await sheet.save(), document)).rejects.toMatchObject({
+    message:
+      'The page and its maps hold more than 20 million characters of drawing in all: show fewer objects or layers',
+    statusCode: 422,
+  });
+  expect(await readdir(folder)).not.toContain('args');
+});
+test('a result that Ghostscript made too long is refused, packed or by its size, with its own message', async () => {
+  const refusal = {
+    message:
+      'Once converted for a printer, the page is too long to check: remove the gradients along the lines of the maps, or show fewer objects',
+    statusCode: 422,
+  };
+  const printed = await (await sheetPdf({ size })).save();
+  await answer(await printerPdf({ content: ' '.repeat(100_000_000) }));
+  await expect(toPrinterPdf(making, printed, document)).rejects.toMatchObject(refusal);
+  await truncate(join(folder, 'answer.pdf'), 129 * 1024 * 1024);
+  await expect(toPrinterPdf(making, printed, document)).rejects.toMatchObject(refusal);
+  expect(await readdir(join(folder, 'tmp'))).toEqual([]);
 }, 60_000);
 test('stops its thread at the signal', async () => {
   // Each digit starts a number that is read to the end again: more than 10 s.

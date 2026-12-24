@@ -1,4 +1,5 @@
-import { PDFArray, PDFDict, type PDFDocument, PDFName, type PDFRawStream } from 'pdf-lib';
+import { deflateSync } from 'node:zlib';
+import { PDFArray, type PDFContext, PDFDict, type PDFDocument, PDFName, type PDFRawStream } from 'pdf-lib';
 import { expect, test } from 'vitest';
 import { printerPdf, sheetPdf, withBoxes } from '../testing/printer-pdf.ts';
 import { countObjects, verifyPrinterPdf } from './verify.ts';
@@ -46,7 +47,7 @@ test('refuses forms nested without end, or so many times that nobody could draw 
   objects.set(name('Fm1'), objects.get(name('Fm50')) as never);
   expect(countObjects(pdf).glyphs).toBe(3 * 2 ** 11);
   objects.set(name('Fm60'), objects.get(name('Fm1')) as never);
-  expect(() => countObjects(pdf)).toThrow('without end');
+  expect(() => countObjects(pdf)).toThrow('20 million');
 });
 
 // Ghostscript leaves out what is wholly outside the sheet or its clip: real maps hold such lines.
@@ -86,6 +87,59 @@ test('counts every glyph of the result, where Ghostscript may join texts', async
     ].map(async (sheet) => withBoxes(await sheet).save()),
   );
   expect(await verifyPrinterPdf(before as Uint8Array, after as Uint8Array)).toEqual([]);
+});
+// Small once packed: refused before all of it is in memory, even if nothing draws it.
+const blanks = (millions: number) => ' '.repeat(millions * 1_000_000);
+const twice = (data: string) => deflateSync(deflateSync(data));
+test.each<[string, (context: PDFContext) => PDFRawStream[], boolean]>([
+  ['less than the limit', (context) => [context.flateStream(blanks(19), { Subtype: 'Form' })], true],
+  ['one that is too long', (context) => [context.flateStream(blanks(21), { Subtype: 'Form' })], false],
+  [
+    'several, too long together',
+    (context) => [1, 2, 3].map(() => context.flateStream(blanks(8), { Subtype: 'Form' })),
+    false,
+  ],
+  ['one that is not packed', (context) => [context.stream(blanks(21), { Subtype: 'Form' })], false],
+  [
+    'its filter in a list',
+    (context) => [context.stream(deflateSync('n'), { Subtype: 'Form', Filter: ['FlateDecode'] })],
+    true,
+  ],
+  [
+    'one packed twice',
+    (context) => [context.stream(twice('n'), { Subtype: 'Form', Filter: ['FlateDecode', 'FlateDecode'] })],
+    false,
+  ],
+  [
+    'another filter',
+    (context) => [context.stream('6E>', { Subtype: 'Form', Filter: 'ASCIIHexDecode' })],
+    false,
+  ],
+  [
+    'a predictor',
+    (context) => [context.flateStream('n', { Subtype: 'Form', DecodeParms: { Predictor: 12 } })],
+    false,
+  ],
+])('the drawings of a result: %s', async (_label, make, accepted) => {
+  const problems = problemsOf((pdf) => {
+    for (const stream of make(pdf.context)) pdf.context.register(stream);
+  });
+  if (accepted) await expect(problems).resolves.toEqual([]);
+  else
+    await expect(problems).rejects.toMatchObject({
+      message: expect.stringMatching(/^Once converted/),
+      statusCode: 422,
+    });
+});
+test('a profile or metadata too long to read is refused too', async () => {
+  const long = (pdf: PDFDocument) => pdf.context.register(pdf.context.flateStream(blanks(21)));
+  const refusal = { message: expect.stringMatching(/^Once converted/), statusCode: 422 };
+  await expect(
+    problemsOf((pdf) => intentOf(pdf).set(name('DestOutputProfile'), long(pdf))),
+  ).rejects.toMatchObject(refusal);
+  await expect(problemsOf((pdf) => pdf.catalog.set(name('Metadata'), long(pdf)))).rejects.toMatchObject(
+    refusal,
+  );
 });
 test('nothing invisible stands for what was lost', async () => {
   const sheet = withBoxes(await sheetPdf({ content: '100 100 9 9 re f q 9 0 0 9 100 100 cm /Im0 Do Q' }));

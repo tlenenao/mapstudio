@@ -59,6 +59,11 @@ test('refuses more open states or operands than any drawing has', () => {
   expect(blackToK(`[${'1 '.repeat(many - 2)}] TJ`, isRgb)).toContain('TJ');
   expect(() => blackToK('1 '.repeat(many + 1), isRgb)).toThrow('too many');
 });
+test('refuses a drawing that our own changes would make too long', () => {
+  // The space is written again for each form.
+  const source = `/${'S'.repeat(9000)} cs 0 0 0 scn ${'/F Do '.repeat(100_000)}`;
+  expect(() => blackToK(source, () => true)).toThrow('20 million');
+});
 test('takes a time in proportion to a hostile content', () => {
   for (const part of [
     '(',
