@@ -43,6 +43,10 @@ const CASES: Record<string, ReturnType<typeof inputWith>> = {
   zero: inputWith(byMonth([0, 0, 0], { total: 0 }), 10),
   negative: inputWith(byMonth([4, -3, -8], { total: -7 }), 10),
   huge: inputWith(byMonth([1e15, 2e15, 3e15], { total: 6e15 }), 5e15),
+  'gap and protected': inputWith(
+    { ...byMonth([4, null, 5, 7, 2]), points: [...byMonth([4, null, 5, 7]).points, masked('2020-05')] },
+    20,
+  ),
   gaps: inputWith(byMonth([4, null, 5, 7, null], { total: 16 }), 20),
   'long unit': inputWith(months({ unit: 'interventions réalisées par personne et par an' }), 140),
 };
@@ -148,4 +152,47 @@ test.each([
   expect((track?.width ?? 0) + (track?.['stroke-width'] ?? 0)).toBeCloseTo(60, 2);
   expect(bar?.width).toBeCloseTo(60 * share, 2);
   expect(describeFigure('progress', '', input)).toContain(words);
+});
+
+test('sparkline: what the hatching and the gaps mean is written under the curve', () => {
+  const points = months().points.map(
+    (point, i): DataPoint =>
+      i === 4 ? masked(point.key) : i === 6 || i === 7 ? { ...point, value: null } : point,
+  );
+  const input = inputWith({ ...months(), points });
+  const drawing = draw('sparkline', input);
+  expect(textsOf(drawing).slice(-2)).toEqual(['Donnée protégée', 'Non disponible']);
+  // A cross for each gap, and one in the legend.
+  const crosses = nodesOf(drawing, 'path').filter(({ attributes: a }) => a['stroke-width'] === 0.25);
+  expect(crosses.map(({ attributes: a }) => a.d?.match(/M/g)?.length)).toEqual([4, 2]);
+  expect(describeFigure('sparkline', '', input)).toContain('1 valeur protégée. 2 valeurs non disponibles.');
+  // The unit is with the figure.
+  expect(said(draw('sparkline', inputWith(months({ unit: 'vélos' }))))).not.toContain('Unité');
+  expect(textsOf(draw('sparkline', CASES.months as never))).not.toContain('Non disponible');
+});
+test('sparkline: the area goes down to zero, not to the lowest value', () => {
+  const surfaceOf = (values: number[]) => {
+    const drawing = draw('sparkline', inputWith(byMonth(values, { total: 9 })));
+    const area = nodesOf(drawing, 'path').find(
+      ({ attributes: a }) => a.fill !== 'none' && a.d?.endsWith('Z'),
+    );
+    return pathPoints(area?.attributes.d ?? '').map(([, y]) => y);
+  };
+  const ys = surfaceOf([20, 10, 15]);
+  const [top, floor] = [Math.min(...ys), Math.max(...ys)];
+  expect((floor - Math.max(...ys.filter((y) => y < floor))) / (floor - top)).toBeCloseTo(0.5, 2);
+});
+test.each(['sparkline', 'gauge', 'progress'] as const)('%s: a value too large is not drawn', (kind) => {
+  const text = 'Valeur trop grande pour être dessinée';
+  for (const input of [
+    inputWith(months({ total: 1.7e308 }), 4),
+    ...(kind === 'sparkline'
+      ? [inputWith(byMonth([1.7e308, -1.7e308, 3], { total: 3 }))]
+      : [inputWith(months(), 1.7e308)]),
+  ]) {
+    const drawing = draw(kind, input);
+    expect(faults(drawing, 60, 45)).toEqual([]);
+    expect(said(drawing)).toBe(text);
+    expect(describeFigure(kind, '', input)).toContain(`${text}.`);
+  }
 });

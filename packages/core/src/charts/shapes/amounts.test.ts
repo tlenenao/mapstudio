@@ -113,9 +113,14 @@ test.each(KINDS)('%s: a frame too small says so', (kind) => {
   expect(said(draw(kind, CASES.zones as ChartInput, 20, 10))).toBe('Cadre trop petit pour ce graphique');
 });
 test.each(KINDS)('%s: what is hidden changes nothing', (kind) => {
-  const input = (total: number) => whole([...ZONES.slice(0, 6), masked('Z9')], { total });
+  // The reference is the whole: a sum would give the only hidden value away.
+  const input = (total: number) => whole([...ZONES.slice(0, 6), masked('Z9')], { total }, total);
   const [one, two] = [input(234 + 5), input(234 + 90)];
-  if (kind !== 'bullet') {
+  if (kind === 'reference-bar') {
+    expect(draw(kind, one)).toEqual(draw(kind, two));
+    expect(describeChart(kind, one)).toEqual(describeChart(kind, two));
+    expect(said(draw(kind, one))).toBe('Des valeurs protégées empêchent ce graphique');
+  } else if (kind !== 'bullet') {
     expect(draw(kind, one)).toEqual(draw(kind, two));
     expect(describeChart(kind, one)).toEqual(describeChart(kind, two));
     expect(textsOf(draw(kind, one))).toContain('Donnée protégée');
@@ -125,7 +130,7 @@ test.each(KINDS)('%s: what is hidden changes nothing', (kind) => {
   expect(said(draw(kind, hidden))).toBe('Donnée protégée');
 });
 test.each(ROWS)('%s: a masked row is hatched on the whole width of the marks', (kind) => {
-  const input = whole([...groups(50, 10), masked('G9')]);
+  const input = whole([...groups(50, 10), masked('G9')], { additivity: 'ratio' });
   const drawing = draw(kind, input);
   // Drawn at the largest size that is tried.
   const plot = shapeOf(kind)?.draw(input)(penOf(90, 60, 9))?.plot;
@@ -244,7 +249,7 @@ test('ranking: numbers for those that have a rank, ties included', () => {
   // The "6" of Amber, then the value of "Non renseigné".
   expect(textsOf(drawing).filter((text) => text === '6')).toHaveLength(2);
   expect(describeChart('ranking', whole(points))).toBe(
-    'Classement. Réparations par zone, année 2024. 1er : Indigo, 51 ; 2e : Cobalt, 45 ; 3e à égalité : Émeraude, 37 ; 3e à égalité : Ochre, 37 ; 5e : Slate, 35 ; 6e : Amber, 29. Non renseigné : 6. Autres : 80. 1 valeur protégée.',
+    'Classement. Réparations par zone, année 2024. Rangs parmi les valeurs affichées. 1er : Indigo, 51 ; 2e : Cobalt, 45 ; 3e à égalité : Émeraude, 37 ; 3e à égalité : Ochre, 37 ; 5e : Slate, 35 ; 6e : Amber, 29. Non renseigné : 6. Autres : 80. 1 valeur protégée.',
   );
 });
 test('ranking: sorted, whatever the order of the groups', () => {
@@ -410,4 +415,146 @@ test('what is drawn stands out in every skin, with any charter', () => {
           );
         expect(bands).toHaveLength(kind === 'bullet' ? 3 : 0);
       }
+});
+
+// Reviewed: what follows was wrong once.
+test('reference: a sum with its whole never gives a hidden value away', () => {
+  const problems = (points: DataPoint[], total: number, changes: Partial<DataResult> = {}) =>
+    chartProblems('reference-bar', whole(points, changes, total));
+  expect(problems([...groups(50, 40, 30), masked('G9')], 123)).toEqual(['masked-values']);
+  // Two of them: only their sum is known, unless it is nothing.
+  expect(problems([...groups(50, 40, 30), masked('G8'), masked('G9')], 130)).toEqual([]);
+  expect(problems([...groups(50, 40, 30), masked('G8'), masked('G9')], 120)).toEqual(['masked-values']);
+  expect(problems([...groups(50, 40, 30), masked('G9')], 41, { additivity: 'ratio' })).toEqual([]);
+});
+test('reference: above, equal and below agree with what is written', () => {
+  const says = (value: number, reference: DataResult) =>
+    describeChart('reference-bar', inputOf(resultOf({ points: groups(value) }), { reference }));
+  expect(says(40.4, alone(39.6))).toContain('Au même niveau : Zone 0, 40.');
+  expect(says(41, alone(39.6))).toContain('Au-dessus : Zone 0, 41.');
+  // Written with other decimals: 40 is under 40,2.
+  expect(says(40.3, alone(40.2, { decimals: 1 }))).toContain('En dessous : Zone 0, 40.');
+  expect(says(40.3, alone(40, { decimals: 1 }))).toContain('Au même niveau : Zone 0, 40.');
+});
+test.each(KINDS)('%s: a text alternative is never longer than an export accepts', (kind) => {
+  const many = Array.from({ length: 30 }, (_, i): DataPoint => {
+    const value = (i < 10 ? 9e14 : i < 20 ? 5e14 : 1e14) + 0.123456;
+    return { key: `K${i}`, label: `${i} ${LONG}`, value, previous: value };
+  });
+  const more = { name: LONG, unit: LONG, decimals: 6, additivity: 'ratio' as const };
+  const input = inputOf(resultOf({ ...more, points: many, total: 5e14, compare: 'previous-year' }), {
+    reference: alone(5e14 + 0.123456, { ...more, name: `Ensemble ${LONG}` }),
+  });
+  const text = describeChart(kind, input);
+  expect(text.length).toBeLessThanOrEqual(2000);
+  if (kind === 'reference-bar') {
+    for (const word of ['Au-dessus', 'Au même niveau', 'En dessous']) expect(text).toContain(`${word} : `);
+    // Ten names for the three lists.
+    expect(text.match(/Atelier de/g)?.length).toBeLessThanOrEqual(10 + 4);
+    expect(text.match(/et \d+ autres/g)).toHaveLength(3);
+  }
+});
+test('ranking: with a protected value, the ranks are those of the values that are shown', () => {
+  const note = 'Rangs parmi les valeurs affichées';
+  const some = inputOf(resultOf({ points: [...groups(9, 5), masked('G9')] }));
+  expect(textsOf(draw('ranking', some, 60, 40))).toContain(note);
+  expect(describeChart('ranking', some)).toContain(`${note}. 1er : Zone 0, 9`);
+  const all = inputOf(resultOf({ points: groups(9, 5) }));
+  expect(textsOf(draw('ranking', all))).not.toContain(note);
+  expect(describeChart('ranking', all)).not.toContain(note);
+});
+test('ranking: too many groups, said as such', () => {
+  const of = (count: number) =>
+    inputOf(resultOf({ points: groups(...Array.from({ length: count }, (_, i) => 100 - i)) }));
+  expect(said(draw('ranking', of(40)))).toBe('Trop de groupes pour cette forme de graphique');
+  expect(chartProblems('ranking', of(30))).toEqual([]);
+});
+test.each<[string, Kind, ChartInput]>([
+  ['target', 'bullet', inputOf(resultOf(), { options: target(1.7e308) })],
+  ['total', 'bullet', inputOf(resultOf({ total: -1.7e308 }), { options: target(4) })],
+  ['reference', 'bullet', whole(ZONES, {}, -1.7e308)],
+  ['reference', 'reference-bar', whole(ZONES, {}, 1.7e308)],
+  [
+    'second indicator',
+    'dumbbell',
+    inputOf(resultOf({ points: groups(4, 5) }), {
+      others: [resultOf({ points: groups(1.5e308, -1.5e308) })],
+    }),
+  ],
+])('a %s that is too large, in %s', (_, kind, input) => {
+  const drawing = draw(kind, input);
+  check(drawing, 90, 60, kind);
+  expect(said(drawing)).toBe('Valeur trop grande pour être dessinée');
+  expect(describeChart(kind, input)).toContain('Valeur trop grande pour être dessinée.');
+});
+
+const paired = (first: Partial<DataResult>, second: Partial<DataResult>) =>
+  inputOf(resultOf(first), { others: [resultOf({ name: 'Diagnostics', ...second })] });
+test('dumbbell: « Autres » is not the same groups in two indicators', () => {
+  const input = paired(
+    { points: [...groups(40, 20, 7), others(80)] },
+    { points: [...groups(8, 9), others(33)] },
+  );
+  const texts = textsOf(draw('dumbbell', input));
+  for (const text of ['80', '33', 'Autres', 'Non disponible']) expect(texts).not.toContain(text);
+  expect(texts).toContain('Sans cercle : dans « Autres »');
+  expect(texts).toContain('7');
+  const text = describeChart('dumbbell', input);
+  expect(text).toContain('Zone 2, 7 et compris dans « Autres ».');
+  expect(text).toContain('« Autres » n’est pas comparé.');
+  expect(text).not.toContain('non disponible');
+  // In the first one only.
+  const one = paired({ points: [...groups(40, 20), others(80)] }, { points: groups(8, 9) });
+  expect(textsOf(draw('dumbbell', one))).toContain('« Autres » : non comparé');
+  expect(textsOf(draw('dumbbell', one))).not.toContain('80');
+  // Between two periods, they are the groups of one result.
+  expect(textsOf(draw('dumbbell', whole([...groups(40, 20), others(80)])))).toContain('Autres');
+});
+test('dumbbell: the groups of another dimension are not the same, even with the same keys', () => {
+  const grouping = { kind: 'dimension', dimension: 'team', name: 'Équipe' } as const;
+  expect(
+    chartProblems('dumbbell', paired({ points: groups(4, 5) }, { points: groups(1, 2), grouping })),
+  ).toEqual(['needs-two-measures']);
+});
+test('dumbbell: two results of the same name are told apart', () => {
+  const points = groups(4, 5);
+  const names = (second: Partial<DataResult>, name = 'Réparations') =>
+    textsOf(draw('dumbbell', paired({ points, name }, { points, name, ...second }), 180));
+  const period = { from: '2023-01-01', to: '2023-12-31' };
+  expect(names({ period })).toEqual(
+    expect.arrayContaining(['Réparations, année 2024', 'Réparations, année 2023']),
+  );
+  expect(names({})).toEqual(expect.arrayContaining(['Réparations (1)', 'Réparations (2)']));
+  // Whatever the length of the name.
+  const long = paired({ points, name: LONG }, { points, name: LONG });
+  expect(said(draw('dumbbell', long, 180))).toMatch(/\(1\).*\(2\)/);
+  expect(describeChart('dumbbell', long)).toMatch(/\(1\), puis .*\(2\) :/);
+});
+test('dumbbell: what stands for no value is in a place of its own, never on the scale', () => {
+  const missing = 0.25;
+  const hatched = 0.15;
+  const points = [
+    { key: 'A', label: 'A', value: 50, previous: 40 },
+    { key: 'B', label: 'B', value: 2, previous: null },
+    { key: 'C', label: 'C', value: 30, previousMasked: true as const },
+    { key: 'D', label: 'D', value: null },
+  ];
+  const input = inputOf(resultOf({ compare: 'previous-year', points }));
+  const drawn = shapeOf('dumbbell')?.draw(input)(penOf(90, 60, 9));
+  const { x = 0, width = 0, y = 0 } = drawn?.plot ?? {};
+  const signs = (thickness: number) =>
+    (drawn?.nodes ?? [])
+      .filter(({ attributes: a }) => a['stroke-width'] === thickness && !a.d?.includes('V'))
+      .flatMap(({ attributes: a }) => [...(a.d ?? '').matchAll(/[ML]([-\d.]+),([-\d.]+)/g)])
+      .map(([, px, py]) => [Number(px), Number(py)] as const)
+      // Under the legend.
+      .filter(([, py]) => py > y);
+  for (const thickness of [missing, hatched]) {
+    expect(signs(thickness).length, `${thickness}`).toBeGreaterThan(0);
+    for (const [px] of signs(thickness)) expect(px).toBeGreaterThan(x + width);
+  }
+  // Two rows without a value, one with a protected one: each at its height.
+  const row = (at: number) => drawn?.anchors?.get(at === 1 ? 'B' : 'C')?.y ?? 0;
+  expect(signs(missing).some(([, py]) => Math.abs(py - row(1)) < 1)).toBe(true);
+  expect(signs(hatched).every(([, py]) => Math.abs(py - row(2)) < 2)).toBe(true);
 });
