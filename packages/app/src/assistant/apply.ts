@@ -30,13 +30,17 @@ import { blockOf, nameOf } from '../editor/announce.ts';
 import { clampSpan, moveBlock, removeBlocks, resizeBlock } from '../editor/placement.ts';
 import { labels } from '../texts/assistant.ts';
 
-export type Tools = {
-  settings: Pick<AppSettings, 'indicators' | 'subjects' | 'zonings' | 'skins' | 'timeZone'>;
+/** What tells the name of a block. */
+export type Names = {
+  settings: Pick<AppSettings, 'indicators'>;
+  // The indicators that the blocks name and that are no longer offered, as for the panels.
+  versions?: ReadonlyMap<string, VersionState>;
+};
+export type Tools = Names & {
+  settings: Pick<AppSettings, 'subjects' | 'zonings' | 'skins' | 'timeZone'>;
   // What the short keys of the context stand for.
   entities: ReadonlyMap<string, Entity>;
   facts: ReadonlyMap<string, Fact>;
-  // The indicators that the blocks name and that are no longer offered, as for the panels.
-  versions?: ReadonlyMap<string, VersionState>;
   newId: () => string;
 };
 export type Applied = { label: string; blocks: readonly string[]; recipe: (draft: Definition) => void };
@@ -46,8 +50,8 @@ type Named<N extends ActionName> = Extract<Action, { do: N }>;
 // Null: impossible. The blocks that the action names are there.
 type Applier<A extends Action> = (action: A, definition: Definition, tools: Tools) => Applied | null;
 
-const offered = (ref: string, { settings }: Tools) => settings.indicators.find((one) => refOf(one) === ref);
-function indicatorOf(ref: string, tools: Tools): Indicator | undefined {
+const offered = (ref: string, { settings }: Names) => settings.indicators.find((one) => refOf(one) === ref);
+function indicatorOf(ref: string, tools: Names): Indicator | undefined {
   const version = tools.versions?.get(ref);
   return offered(ref, tools) ?? (version?.status === 'ready' ? version.indicator : undefined);
 }
@@ -55,7 +59,7 @@ function indicatorOf(ref: string, tools: Tools): Indicator | undefined {
 const formOf = (kind: string) => availableCharts().find((one) => one === kind);
 const clean = (text: string) => withoutInvisible(text).replace(/\s+/g, ' ').trim();
 // Without words that can be seen, a block of data is called by its indicator.
-function named(block: Block, tools: Tools): string {
+export function named(block: Block, tools: Names): string {
   const bare: Block = JSON.parse(
     JSON.stringify(block, (_, value) => (typeof value === 'string' ? clean(value) : value)),
   );

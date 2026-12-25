@@ -7,7 +7,7 @@ import { size, slots, texts } from '../texts.ts';
 const { kinds, units, periods } = texts.blocks;
 const long = new Intl.DateTimeFormat('fr', { dateStyle: 'long', timeZone: 'UTC' });
 const dayOf = (day: string) => long.format(Date.parse(day)).replace(/^1 /, '1er ');
-const into = (kind: ChartKind) => `en ${kinds[kind].toLowerCase()}`;
+export const into = (kind: ChartKind) => `en ${kinds[kind].toLowerCase()}`;
 const written: Record<WrittenRole, string> = {
   title: 'titre',
   subtitle: 'sous-titre',
