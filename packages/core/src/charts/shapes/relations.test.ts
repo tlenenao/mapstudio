@@ -483,7 +483,8 @@ const sliced = (...labels: string[]) =>
   );
 test.each([
   ['names with a number', ['Atelier 1', 'Atelier 2', 'Atelier 3'], 'unread-slices'],
-  ['a name that is not a slice', ['[0;5[', '[5;10['], 'unread-slices'],
+  ['brackets without a range', ['[5]', '[;]', '[abc;5['], 'unread-slices'],
+  ['a number that is only in the name', ['Classe 1 (0-4)', 'Classe 2 (5-9)'], 'unread-slices'],
   ['two units', ['6–11 mois', '1–4 ans', '5–9 ans'], 'mixed-slices'],
   ['two units in one label', ['6 mois–2 ans', '3–4 ans'], 'mixed-slices'],
   ['an address', ['5 rue haute', '6 rue haute'], 'unread-slices'],
@@ -513,6 +514,16 @@ test.each([
   ['0,0–0,4', '0,5–0,9', '1,0–1,4'],
   ['Moins de 0,5', 'De 0,5 à moins de 1', 'De 1 à moins de 1,5', '1,5 et plus'],
   ['0 à 1 h', '1 h à 2 h', '2 h à 3 h'],
+  ['Moins d’un an', '1–4 ans', '5–8 ans', '9 ans et plus'],
+  ['Moins de 5 ans', '5–39 ans', '40–74 ans', '75 ans et plus'],
+  ["Moins d'un an", 'Un an', '2 ans', 'Plus de 2 ans'],
+  ["Moins d'1 an", 'De 1 à moins de 5 ans', '5 ans et +'],
+  ['[0;5[', '[5;10[', '[10;15['],
+  ['[0 ; 5[ ans', '[5 ; 10[ ans', '[10 ; +∞[ ans'],
+  [']−∞ ; 0]', ']0 ; 5]', ']5 ; 10]', ']10 ; +∞['],
+  ['[0,5[', '[5,10[', '[10,15['],
+  ['[0;0,5[', '[0,5;1[', '[1;1,5['],
+  ['[0;4]', '[5;9]', '[10;['],
 ])('ranges that follow each other need no note: %s, %s…', (...labels) => {
   const input = sliced(...labels.toReversed());
   expect(chartProblems('pyramid', input)).toEqual([]);
@@ -530,6 +541,8 @@ test.each([
   ['Tranches manquantes', ['Moins de 5 ans', 'Plus de 5 ans']],
   ['Tranches manquantes', ['De 0 à moins de 5 ans', 'De 6 à moins de 11 ans']],
   ['Tranches qui se chevauchent', ['0–10 ans', '5–15 ans']],
+  ['Tranches qui se chevauchent', ['[0;10[', '[5;15[']],
+  ['Tranches manquantes', ['[0;5[', ']5;11[']],
   ['Tranches qui se chevauchent', ['Moins de 5 ans', '4–8 ans']],
   ['Tranches qui se chevauchent', ['0,0–0,5', '0,4–0,9']],
   ['Tranches qui se chevauchent', ['65 ans et plus', '70–74 ans']],

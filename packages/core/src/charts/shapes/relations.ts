@@ -281,24 +281,46 @@ const RANGE = new RegExp(
   String.raw`^\s*(?:(moins de|avant|<)|(plus de|après|>)|(à partir de|≥)|de|entre)?\s*${NUMBER}(?:\s*(?:[-–—]|à|et)\s*(moins de|<)?\s*${NUMBER})?(?:\s*(?:inclus(?:es?)?|révolue?s?))?\s*(?:(\+|(?:et|ou) (?:plus|\+)|et au-delà)|((?:et|ou) moins))?\s*$`,
   'iu',
 );
+// "[0;5[ ans", as statistics write it: a bracket that turns its back leaves its end out. "[75;+∞[" has only one.
+const END = String.raw`\s*(?:${NUMBER}|[-−+]?\s*∞)?\s*`;
+const INTERVAL = new RegExp(String.raw`^\s*([[\](])${END}[;,]${END}([[\])])\s*(\p{L}*)\s*$`, 'iu');
 // Both ends are included, except those of "moins de" and "plus de". `step`: between two numbers written like these.
 type Range = { low: number; high: number; without: { low: boolean; high: boolean }; step: number };
 function rangeOf(label: string): (Range & { units: string[] }) | null {
-  const found = RANGE.exec(label.replace(/\s/g, ' '));
+  const text = label
+    .replace(/\s/g, ' ')
+    .replace(/d['’](une? |(?=\d))/i, (_, one) => (one ? 'de 1 ' : 'de '))
+    .replace(/^ *une? /i, '1 ');
+  const [, open, start, unit1, end, unit2, close, unit3] = INTERVAL.exec(text) ?? [];
+  const interval = (start || end) && {
+    ...{ first: start || end, second: end || start, units: [unit1, unit2, unit3] },
+    ...{ noLow: !start, noHigh: !end, without: { low: open !== '[', high: close !== ']' } },
+  };
+  const found = interval || wordsOf(text);
   if (!found) return null;
-  const [, under, over, since, first = '', unit = '', below, second = first, other = '', more, less] = found;
+  const { first = '', second = '', noLow, noHigh, without } = found;
   const [from, to] = [first, second].map((one) =>
     Number(one.replaceAll(' ', '').replace('−', '-').replace(',', '.')),
   ) as [number, number];
-  const units = [unit, other].flatMap((one) => one.toLowerCase().replace(/s$/, '') || []);
+  const units = found.units.flatMap((one) => one?.toLowerCase().replace(/s$/, '') || []);
+  const isEmpty = !noLow && !noHigh && (to < from || (to === from && (without.low || without.high)));
   // "6 mois–2 ans" is read, for its units to be told.
-  if ((to < from || (below && to === from)) && new Set(units).size < 2) return null;
+  if (isEmpty && new Set(units).size < 2) return null;
   const decimals = [first, second].map((one) => one.split(/[.,]/)[1]?.length ?? 0);
   return {
-    low: under || less ? Number.NEGATIVE_INFINITY : from,
-    high: over || since || more ? Number.POSITIVE_INFINITY : to,
+    low: noLow ? Number.NEGATIVE_INFINITY : from,
+    high: noHigh ? Number.POSITIVE_INFINITY : to,
+    ...{ without, step: 10 ** -Math.max(...decimals), units },
+  };
+}
+function wordsOf(text: string) {
+  const found = RANGE.exec(text);
+  if (!found) return null;
+  const [, under, over, since, first, unit, below, second = first, other, more, less] = found;
+  return {
+    ...{ first, second, units: [unit, other] },
+    ...{ noLow: Boolean(under || less), noHigh: Boolean(over || since || more) },
     without: { low: Boolean(over), high: Boolean(under || below) },
-    ...{ step: 10 ** -Math.max(...decimals), units },
   };
 }
 type Slice = Line & Range;
@@ -319,7 +341,7 @@ function slicesOf(rows: readonly Line[]): Slice[] | 'unread-slices' | 'mixed-sli
 function unevenOf(slices: readonly Slice[]): string[] {
   const finest = Math.min(...slices.map(({ step }) => step));
   const extents = slices
-    .map(({ low, high, without }) => high - low - (without.high ? finest : 0))
+    .map(({ low, high, without }) => high - low - (Number(without.low) + Number(without.high)) * finest)
     .filter(Number.isFinite);
   let [missing, twice] = [false, false];
   // The one that goes the highest so far.
