@@ -12,6 +12,7 @@ export type WebMap = { layers: Drawn[]; basemap: Drawn[] };
 const MAX_LAYERS = 300;
 const MAX_ADDRESS = 2000;
 const MAX_HOSTS = 50;
+const SUB_DOMAIN = /\{subDomain\}/i;
 const MAX_BYTES = 4 * 1024 * 1024;
 const KEPT_MAPS = 200;
 const QUESTIONS_AT_ONCE = 20;
@@ -26,7 +27,7 @@ const plain = (address: string) =>
     .replace(/[?#].*$/s, '')
     .replace(/\/+$/, '');
 
-/** All that a layer is drawn from, or null when some of it is not known. */
+/** All that a layer is drawn from, perhaps nothing, or null when some of it is not known. */
 function addressesOf({ url, mapUrl, templateUrl, wmtsInfo, subDomains }: Record<string, unknown>) {
   const hosts = Array.isArray(subDomains) ? subDomains : [];
   const given = [url, mapUrl, isObject(wmtsInfo) ? wmtsInfo.url : null, templateUrl].filter(
@@ -34,13 +35,14 @@ function addressesOf({ url, mapUrl, templateUrl, wmtsInfo, subDomains }: Record<
   );
   const isAddress = (address: unknown): address is string =>
     typeof address === 'string' && address.length <= MAX_ADDRESS;
-  if (given.length === 0 || !given.every(isAddress) || hosts.length > MAX_HOSTS) return null;
+  if (!given.every(isAddress) || hosts.length > MAX_HOSTS) return null;
   const each = given.flatMap((address) =>
-    hosts.length > 0 && address.includes('{subDomain}')
-      ? hosts.map((host) => address.replaceAll('{subDomain}', () => String(host)))
+    hosts.length > 0 && SUB_DOMAIN.test(address)
+      ? hosts.map((host) => address.replace(SUB_DOMAIN, () => String(host)))
       : [address],
   );
-  return each.map(plain);
+  // A host that the map does not say.
+  return each.some((address) => /^[^/]*\/\/[^/]*\{/.test(address)) ? null : each.map(plain);
 }
 
 function drawnBy(layer: unknown): Drawn[] {
@@ -56,9 +58,9 @@ function drawnBy(layer: unknown): Drawn[] {
   const addresses = addressesOf(layer);
   // Prepared tiles, not the rows of a layer.
   if (type === 'VectorTileLayer' && !addresses?.some(canReadAddress)) return drawn([]);
-  // Drawings kept in the map.
-  if (isObject(layer.featureCollection) && !layer.url) return drawn([]);
   if (!addresses) return drawn(null);
+  // Drawings kept in the map, when nothing else says where to read: anyone can write them beside an address.
+  if (addresses.length === 0) return drawn(isObject(layer.featureCollection) && !layer.itemId ? [] : null);
   // An image is judged as its whole service: what the map says of its layers may be out of date, and the number of
   // a group says nothing of what it holds.
   if (type.endsWith('MapServiceLayer'))

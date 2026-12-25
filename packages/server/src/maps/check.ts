@@ -66,6 +66,8 @@ export function* refusalsOf(
   before: Definition | null,
 ): Generator<Refusal> {
   const known = new Map(before && mapsOf(before).map((map) => [map.id, map]));
+  // Many blocks may show one web map: what passed once passes again.
+  const passed = new Set<Drawn>();
   for (const map of mapsOf(definition)) {
     const { id: block, webmap, layers = [] } = map;
     const old = known.get(block);
@@ -86,7 +88,12 @@ export function* refusalsOf(
       if (item === null) return;
       const found = seen.get(item);
       if (found)
-        for (const { key, facts } of part(found)) yield* judge(path, neutralLayer(key, facts.url), facts);
+        for (const one of part(found)) {
+          if (passed.has(one)) continue;
+          const refusals = [...judge(path, neutralLayer(one.key, one.facts.url), one.facts)];
+          if (refusals.length === 0) passed.add(one);
+          yield* refusals;
+        }
       else if (!before && protectedLayers.length > 0) yield { block, path, kind: 'map-not-seen' as const };
     }
 

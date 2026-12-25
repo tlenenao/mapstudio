@@ -120,20 +120,32 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       return entry;
     },
 
-    /** Exact versions, `repairs@3`, retired or not. Those that are missing or unreadable are left out. */
-    async indicatorsAt(refs: readonly string[], log: FastifyBaseLogger): Promise<Indicator[]> {
-      if (refs.length === 0) return [];
+    /**
+     * What decides the layers that a map may draw. `indicators`: those offered, and these exact versions, `repairs@3`,
+     * retired or not. `isWhole`: false when one of them cannot be read, for nobody can say what it protects. An
+     * unreadable policy signs nothing: its layer is closed.
+     */
+    async protection(refs: readonly string[], log: FastifyBaseLogger) {
       const pairs = refs.map((ref) => ref.split('@'));
-      const rows = await database
-        .selectFrom('catalogue_entries')
-        .select(COLUMNS)
-        .where('kind', '=', 'indicator')
-        .where(
-          sql<boolean>`(id, version) in (select * from unnest(
-            ${pairs.map(([id]) => id)}::text[], ${pairs.map(([, version]) => Number(version))}::int[]))`,
-        )
-        .execute();
-      return rows.flatMap((row) => entryOf('indicator', row, log).content ?? []);
+      const [rows, used] = await Promise.all([
+        latest(),
+        database
+          .selectFrom('catalogue_entries')
+          .select(COLUMNS)
+          .where('kind', '=', 'indicator')
+          .where(
+            sql<boolean>`(id, version) in (select * from unnest(
+              ${pairs.map(([id]) => id)}::text[], ${pairs.map(([, version]) => Number(version))}::int[]))`,
+          )
+          .execute(),
+      ]);
+      const offered = rows.filter(({ retired }) => !retired);
+      const all = [...offered.filter(({ kind }) => kind === 'indicator'), ...used];
+      const indicators = all.flatMap((row) => entryOf('indicator', row, log).content ?? []);
+      const policies = offered
+        .filter(({ kind }) => kind === 'layer-policy')
+        .flatMap((row) => entryOf('layer-policy', row, log).content ?? []);
+      return { indicators, policies, isWhole: indicators.length === all.length };
     },
 
     /** Whether the entry is retired: publishing does not bring it back. */

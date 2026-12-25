@@ -190,6 +190,23 @@ test('a save is judged by what it changes', () => {
     { path: '/basemap' },
   ]);
 });
+// The service does nothing else meanwhile: without memory, more than 5 minutes.
+test('many maps, layers and indicators are judged at once', () => {
+  const address = (name: string, i: number) => `${HOST}/${name}${i}/FeatureServer/0`;
+  const layers = Array.from({ length: 300 }, (_, i) => feature(`k${i}`, address('Layer', i)));
+  const protectedLayers = Array.from({ length: 300 }, (_, i) => ({
+    ...{ url: address('Protected', i), indicator: `i${i}`, name: 'Pannes', threshold: 5 },
+  }));
+  const definition = page(...Array.from({ length: 200 }, () => ({})));
+  const seen = new Map([[MAP, webMap(layers)]]);
+  expect(atExport(definition, { seen, protectedLayers })).toEqual([]);
+  // What is refused is named in each block.
+  seen.set(MAP, SEEN);
+  expect(atExport(page({}, {}), { seen, protectedLayers: PROTECTED }).map(({ block }) => block)).toEqual([
+    'map-1',
+    'map-2',
+  ]);
+});
 test('a key is given back within the limits of an answer', () => {
   const long = new Map([[MAP, webMap([feature('é/~'.repeat(100), REPAIRS)])]]);
   const [refusal] = atExport(page({}), { seen: long, protectedLayers: PROTECTED });

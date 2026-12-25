@@ -78,6 +78,32 @@ test.each<[string, object, unknown]>([
     [feature(`${HOST}/Repairs/FeatureServer/0`)],
   ],
   ['drawings kept in the map', { featureCollection: { layers: [] } }, image()],
+  // Whoever writes a web map writes both: the SDK reads the address, or the item.
+  [
+    'drawings beside the address of a WMS',
+    { layerType: 'WMS', featureCollection: {}, mapUrl: 'https://b.example/wms' },
+    image('https://b.example/wms'),
+  ],
+  [
+    'drawings beside the address of tiles',
+    {
+      layerType: 'WebTiledLayer',
+      featureCollection: {},
+      templateUrl: `${HOST}/Repairs/MapServer/tile/{level}`,
+    },
+    image(`${HOST}/Repairs/MapServer/tile/{level}`),
+  ],
+  ['drawings beside an item', { featureCollection: { layers: [] }, itemId: 'b'.repeat(32) }, UNKNOWN],
+  [
+    'tiles whose host is written in capitals',
+    { layerType: 'WebTiledLayer', subDomains: ['a'], templateUrl: 'https://{SUBDOMAIN}.tiles.example/1' },
+    image('https://a.tiles.example/1'),
+  ],
+  [
+    'tiles whose host is not said',
+    { layerType: 'WebTiledLayer', templateUrl: 'https://{subDomain}.tiles.example/{level}' },
+    UNKNOWN,
+  ],
   ['a public background', { layerType: 'OpenStreetMap' }, image()],
   ['a layer known by its item only', { layerType: 'ArcGISFeatureLayer', itemId: 'b'.repeat(32) }, UNKNOWN],
   ['an address that is no text', { url: { a: 1 } }, UNKNOWN],

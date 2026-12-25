@@ -207,6 +207,17 @@ describeWithDatabase('the policies of the layers', () => {
       refused({ kind: 'protected', layer: 'one' }),
     );
   });
+  test('an indicator that cannot be read may protect any layer: no export of a map, and no work is lost', async () => {
+    await publish(dana, indicator(), 'indicator');
+    await sql`update catalogue_entries set content = content || '{"later": 1}'::jsonb`.execute(database);
+    const url = await open(reader);
+    // Without a map, nothing is to protect.
+    expect((await exported(reader, url)).status).toBe(200);
+    expect((await reader('PATCH', url, addMap(PLAIN_MAP, 1))).body).toEqual({ revision: 2 });
+    expect(await exported(reader, url, 2)).toEqual({ status: 503, body: { error: 'unavailable' } });
+    await dana('POST', '/api/catalogue/indicator/repairs/retire', { base: 1, retired: true });
+    expect((await exported(reader, url, 2)).status).toBe(200);
+  });
   test('the export of a named version is judged by that version', async () => {
     await publish(dana, indicator(), 'indicator');
     const { body } = await reader('POST', '/api/definitions', {

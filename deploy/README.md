@@ -81,13 +81,13 @@ Un réglage vide ne donne ce droit à personne. Choisir des groupes où l'on ent
 
 ## Cartes
 
-Une règle de couche dit ce qui est permis pour une couche : types de style, palettes, tailles, champs. Elle signe aussi les indicateurs dont cette couche peut montrer les lignes, alors qu'ils cachent leurs petits nombres (`disclosureThreshold`). **Sans signature, une couche lue par un tel indicateur ne peut être ni ajoutée à une infographie, ni exportée.** Une seule règle proposée par adresse ; `MapServer` et `FeatureServer` ont chacun la leur.
+Une règle de couche dit ce qui est permis pour une couche : types de style, palettes, tailles, champs. Elle signe aussi les indicateurs dont cette couche peut montrer les lignes, alors qu'ils cachent leurs petits nombres (`disclosureThreshold`). **Sans signature, une couche lue par un tel indicateur ne peut être ni ajoutée à une infographie existante, ni exportée.** Créer, copier ou restaurer une infographie qui la contient reste possible, pour ne perdre aucun travail : c’est son export qui est refusé. Une seule règle proposée par adresse ; `MapServer` et `FeatureServer` ont chacun la leur.
 
-Le service lit les cartes web avec le jeton de la personne, et garde ce qu'il a vu 5 minutes. À l'enregistrement, il ne juge que ce qui change dans une carte ; à l'export, toutes les couches et le fond, une image de carte étant jugée comme son service entier. Une règle durcie laisse donc écrire, et arrête l'export suivant. Si le Portal ne montre pas la carte, l'enregistrement passe ; l'export n'est refusé que si un indicateur protège une couche.
+Le service lit les cartes web avec le jeton de la personne, et garde ce qu'il a vu 5 minutes. À l'enregistrement, il ne juge que ce qui change dans une carte ; à l'export, toutes les couches et le fond, une image de carte étant jugée comme son service entier. Une règle durcie laisse donc écrire, et arrête l'export suivant. Si le Portal ne montre pas la carte, l'enregistrement passe ; l'export n'est refusé que si un indicateur protège une couche. Si le catalogue contient un indicateur proposé que le service ne sait plus lire, aucune carte n'est exportée : le journal nomme l'entrée, à corriger ou à retirer.
 
 Quand le seuil ou la source d'un indicateur change, `GET /api/signatures` donne à un membre d'`ADMIN_GROUP_ID` les signatures à revoir.
 
-**Ce que le service ne voit pas** : une couche protégée publiée sous un autre nom de serveur ou par un autre service, et des tuiles vectorielles (`VectorTileServer`) préparées à partir d'elle. Ne pas en publier.
+**Ce que le service ne voit pas** : une couche protégée publiée sous un autre nom de serveur, par un autre service ou par un relais du Portal, et des tuiles vectorielles (`VectorTileServer`) préparées à partir d'elle. Ne pas en publier.
 
 Un style enregistré pour une couche n'est vu que de son auteur, et des membres des groupes du Portal avec qui il le partage. Une infographie garde sa propre copie : retirer un style ne change aucune infographie.
 

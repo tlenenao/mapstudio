@@ -12,22 +12,35 @@ const PLAIN =
   /^https:\/\/[A-Za-z\d](?:[A-Za-z\d.-]*[A-Za-z\d])?(?::\d{1,5})?(?:\/(?!\.{1,2}(?:\/|$))(?:[\p{L}\p{N}_.~-]|%20|%[89A-Fa-f][\dA-Fa-f])+)*$/u;
 const LAYER = /\/(?:FeatureServer|MapServer)\/(?:0|[1-9]\d{0,8})$/;
 
+// The same few addresses are compared again and again: 300 layers with 300 protected ones took 2 seconds.
+function remember<T>(read: (address: string) => T): (address: string) => T {
+  const known = new Map<string, T>();
+  return (address) => {
+    const found = known.get(address);
+    if (found !== undefined) return found;
+    const value = read(address);
+    if (known.size >= 2000) known.clear();
+    if (address.length <= MAX_LENGTH) known.set(address, value);
+    return value;
+  };
+}
+
 // One form for all the ways to write an address, or null if it is not a plain one.
-function canonical(address: string): string | null {
+const canonical = remember((address: string): string | null => {
   if (address.length > MAX_LENGTH || !PLAIN.test(address)) return null;
   try {
     return decodeURIComponent(new URL(address).href);
   } catch {
     return null;
   }
-}
+});
 
 /** An https address without user, query, fragment, nor anything that hides one. */
 export const isPlainAddress = (address: string): boolean => canonical(address) !== null;
 export const isLayerAddress = (address: string): boolean => LAYER.test(address) && isPlainAddress(address);
 
 // What an address leads to, or null when nobody can say.
-function target(address: string): { service: string; layer: string | null } | null {
+const target = remember((address: string): { service: string; layer: string | null } | null => {
   if (address.length > MAX_LENGTH) return null;
   try {
     let text = address;
@@ -52,7 +65,7 @@ function target(address: string): { service: string; layer: string | null } | nu
   } catch {
     return null;
   }
-}
+});
 
 /** Whether `sameLayer` knows what this address leads to: a service of maps or of features, or one of its layers. */
 export const canReadAddress = (address: string): boolean => target(address) !== null;
@@ -75,14 +88,14 @@ export const isVectorTiles = (address: string): boolean =>
   isPlainAddress(address) &&
   /\/rest\/services\/(?:[^/]+\/)+VectorTileServer(?:\/resources\/styles(?:\/root\.json)?)?$/i.test(address);
 
-function hostOf(address: string): string | null {
+const hostOf = remember((address: string): string | null => {
   try {
     const { protocol, hostname } = new URL(address);
     return /^https?:$/.test(protocol) ? hostname.replace(/\.+$/, '') : null;
   } catch {
     return null;
   }
-}
+});
 /** Whether two addresses, readable or not, may be on one host. In doubt, true. The port makes no difference. */
 export function maybeSameHost(a: string, b: string): boolean {
   const [one, two] = [hostOf(a), hostOf(b)];
