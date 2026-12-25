@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { comparePictures, crossCheck } from './pdf-checks/cross.mjs';
 import { checkTags, outlineOf, readTags } from './pdf-checks/tags.mjs';
 
 const { PDFDocument, PDFHexString, PDFName } = createRequire(
@@ -105,4 +106,56 @@ test('veraPDF: asks for a file to accept and one to refuse, all there and all di
   } finally {
     rmSync(folder, { recursive: true });
   }
+});
+
+test('compares the lines of three files of one page: with the document, then with each other', () => {
+  const Xs = { style: { size: 10, color: '#112233' }, y: 0 };
+  const row = (text, baseline) => ({ runs: [{ text }], x: 0, width: 40, baseline, wordSpacing: 0 });
+  const paragraphs = [{ ...Xs, lines: [row('Un total', 5), row('de 1 234', 15)] }];
+  const document = {
+    pages: [{ blocks: [{ rect: { x: 10, y: 10 }, content: { kind: 'text', paragraphs } }] }],
+  };
+  const parts = (x = 0, last = 'de 1 234') =>
+    [
+      ['Un total', 15],
+      [last, 25],
+    ].map(([text, baseline]) => ({ text, start: 10 + x, end: 50 + x, baseline }));
+  const read = (parts, ...inks) => ({ parts, inks: new Set(inks) });
+  const files = (printer, ink = '#112233') => ({
+    ...{ standard: read(parts(0.1), '#112233'), accessible: read(parts(0.1), ink) },
+    printer: read(printer, '#000000'),
+  });
+  assert.equal(crossCheck(document, files(parts(0.15))).lines, 2);
+  // Each one is near enough to the document, but not to the other.
+  assert.throws(() => crossCheck(document, files(parts(-0.1))), /printer: 0\.200 mm from the standard/);
+  assert.throws(() => crossCheck(document, files(parts(0.6))), /printer: .*from the document/);
+  assert.throws(() => crossCheck(document, files(parts(0.1, 'de 1 235'))), /printer: .*1 235/);
+  assert.throws(() => crossCheck(document, files(parts(0.1), '#112234')), /accessible: colours of the texts/);
+});
+
+test('compares the drawings of three files of one page', () => {
+  // 20 mm by 10, with a square of 6 mm.
+  const picture = (colour = [30, 90, 150], left = 4) => {
+    const [width, height] = [100, 50];
+    const data = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (let y = 10; y < 40; y++)
+      for (let x = left * 5; x < left * 5 + 30; x++) data.set(colour, (y * width + x) * 4);
+    return { width, height, data };
+  };
+  const compare = (accessible, printer) => comparePictures({ standard: picture(), accessible, printer });
+  // Inks give another blue.
+  const inks = [55, 100, 140];
+  compare(picture(), picture(inks));
+  const none = [255, 255, 255];
+  assert.throws(
+    () => compare(picture(none), picture(inks)),
+    /accessible: 9 squares .* 4, 2 mm: 255 255 255, not/,
+  );
+  assert.throws(() => compare(picture(), picture(none)), /printer: 9 squares/);
+  // A pixel is 0.2 mm.
+  compare(picture(undefined, 4.2), picture(inks));
+  assert.throws(() => compare(picture(undefined, 5), picture(inks)), /accessible: 6 squares/);
+  assert.throws(() => compare(picture(inks), picture(inks)), /accessible: 1 squares .* 6, 4 mm/);
+  assert.throws(() => compare(picture(), picture([30, 150, 90])), /printer: 9 squares/);
+  assert.throws(() => compare(picture(), picture(inks, 5)), /printer: 6 squares/);
 });

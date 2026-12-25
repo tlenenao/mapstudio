@@ -218,6 +218,7 @@ export default function ExportDialog({
       heading.current?.focus();
       // Both in view, when the whole screen scrolls.
       button?.scrollIntoView();
+      dialog?.scrollIntoView({ block: 'nearest' });
     }
     return () => {
       if (!dialog?.contains(document.activeElement)) return;
@@ -225,6 +226,37 @@ export default function ExportDialog({
       back?.focus();
     };
   }, [opener]);
+  // In a small window, it scrolls with the page, and inside. What was in view before it says something more stays there:
+  // the dialog, and what has the focus in it. The person may have scrolled away: nothing pulls them back.
+  const inView = useRef<Element[]>([]);
+  useLayoutEffect(() => {
+    const dialog = heading.current?.parentElement;
+    const look = () => {
+      const focused = document.activeElement;
+      inView.current = [];
+      if (!focused || !dialog?.contains(focused)) return;
+      const { top, bottom } = dialog.getBoundingClientRect();
+      const [first, last] = [Math.max(top, 0), Math.min(bottom, innerHeight)];
+      const isWhole = (element: Element) => {
+        const box = element.getBoundingClientRect();
+        return box.top >= first - 1 && box.bottom <= last + 1;
+      };
+      inView.current = [dialog, focused].filter(isWhole);
+    };
+    const keep = () => {
+      for (const element of inView.current) element.scrollIntoView({ block: 'nearest' });
+      look();
+    };
+    keep();
+    const events = ['scroll', 'focusin'];
+    for (const event of events) addEventListener(event, look, true);
+    // Also when the person enlarges the page.
+    addEventListener('resize', keep);
+    return () => {
+      for (const event of events) removeEventListener(event, look, true);
+      removeEventListener('resize', keep);
+    };
+  });
   const select = (block: string) => {
     onSelect(block);
     const here = document.activeElement as HTMLElement | null;

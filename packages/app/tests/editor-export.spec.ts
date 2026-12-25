@@ -636,6 +636,109 @@ for (const [width, height] of [
     expect(shown.bottom).toBeLessThanOrEqual(height);
   });
 
+// A window of 1280 × 800 at 200 %, then at 400 %.
+for (const [width, height] of [
+  [640, 400],
+  [320, 200],
+] as const)
+  test.describe(`the dialog in a window of ${width} × ${height}`, () => {
+    test.beforeEach(async ({ page, service }) => {
+      seed(
+        service,
+        ['intro', 'one', 'two', 'three', 'four'].map((id, order) => text(id, order, LONG, 4)),
+      );
+      await page.setViewportSize({ width, height });
+      await open(page);
+      await openDialog(page);
+      await expect(dialog(page).getByRole('heading', { level: 2 })).toBeInViewport();
+    });
+    test('hides no block that the Tab key reaches', async ({ page }) => {
+      const seen: string[] = [];
+      for (let i = 0; i < 60 && seen.length < 5; i++) {
+        await page.keyboard.press('Tab');
+        const stop = await page.evaluate(() => {
+          const focused = document.activeElement as HTMLElement;
+          if (focused.dataset.frame === undefined) return null;
+          const { left, right, top, bottom } = focused.getBoundingClientRect();
+          // Every part of it in the window: a dialog over a corner hides it too.
+          const [first, last] = [Math.max(top, 0), Math.min(bottom, innerHeight)];
+          const points = [left + 3, (left + right) / 2, right - 3].flatMap((x) =>
+            [first + 3, (first + last) / 2, last - 3].map((y) => [x, y] as const),
+          );
+          const covers = points
+            .map(([x, y]) => document.elementFromPoint(x, y)?.closest('dialog, [role="dialog"]'))
+            .filter(Boolean);
+          return { id: focused.dataset.frame, isShown: last > first, hidden: covers.length };
+        });
+        if (!stop) continue;
+        expect(stop).toMatchObject({ isShown: true, hidden: 0 });
+        seen.push(stop.id);
+      }
+      expect(seen).toEqual(['intro', 'one', 'two', 'three', 'four']);
+    });
+    test('goes away with the wheel, and comes back whole', async ({ page }) => {
+      const shown = () =>
+        dialog(page).evaluate((element) => {
+          const { top, bottom } = element.getBoundingClientRect();
+          return Math.max(0, Math.min(bottom, innerHeight) - Math.max(top, 0));
+        });
+      const wheel = async (step: number, isDone: () => Promise<boolean>) => {
+        // Over the dialog too, which scrolls first.
+        await page.mouse.move(width / 2, height / 2);
+        await expect(async () => {
+          await page.mouse.wheel(0, step);
+          expect(await isDone()).toBe(true);
+        }).toPass({ timeout: 5000, intervals: [50] });
+      };
+      await wheel(60, async () => (await shown()) === 0);
+      const isAt = (name: string) =>
+        inside(page, name).evaluate((element) => {
+          const { left, right, top, bottom } = element.getBoundingClientRect();
+          const there = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+          return top >= 0 && bottom <= innerHeight && element.contains(there);
+        });
+      await wheel(-30, () => isAt('Exporter'));
+      await wheel(-30, () =>
+        dialog(page)
+          .getByRole('heading', { level: 2 })
+          .evaluate((element) => element.getBoundingClientRect().top >= 0),
+      );
+      // Forward again: its last buttons are not cut.
+      await wheel(30, () => isAt('Exporter'));
+      await wheel(30, () => isAt('Fermer'));
+    });
+    test('keeps in view the button that was pressed', async ({ page }) => {
+      const { routes } = await exportsOf(page);
+      await inside(page, 'Exporter').focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => routes.length).toBe(1);
+      // Its seconds and its message are there: the button is lower.
+      await expect(dialog(page).getByText('Temps écoulé')).toBeVisible();
+      await expect(inside(page, 'Exporter')).toBeInViewport({ ratio: 1 });
+      // The end takes them away, or puts others: nobody has scrolled, the button stays.
+      await give(routes[0] as Route);
+      await expect(said(page)).toContainText('a commencé');
+      await expect(inside(page, 'Exporter')).toBeInViewport({ ratio: 1 });
+    });
+    test('leaves alone who has scrolled away during the export', async ({ page }) => {
+      const { routes } = await exportsOf(page);
+      await inside(page, 'Exporter').focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => routes.length).toBe(1);
+      await expect(dialog(page).getByText('Temps écoulé')).toBeVisible();
+      const button = async () => Math.round((await inside(page, 'Exporter').boundingBox())?.y ?? 0);
+      // Its top is cut, the rest of the dialog is still there.
+      await page.mouse.move(5, height - 5);
+      await page.mouse.wheel(0, (await button()) + 12);
+      await expect.poll(button).toBe(-12);
+      await expect(dialog(page)).toBeInViewport();
+      await give(routes[0] as Route);
+      await expect(said(page)).toContainText('a commencé');
+      // The browser makes up for what goes away above.
+      expect(Math.abs((await button()) + 12)).toBeLessThanOrEqual(2);
+    });
+  });
+
 test('the panel of a text says how to open it, and no longer once it is open', async ({ page }) => {
   await open(page);
   const hint = page.getByText('double-cliquez dessus');

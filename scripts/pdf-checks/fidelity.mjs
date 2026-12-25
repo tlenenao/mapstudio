@@ -50,14 +50,26 @@ export async function openPdf(data) {
   }).promise;
   return { pdf, page: await pdf.getPage(1), OPS, close: () => pdf.loadingTask.destroy() };
 }
-/** `labels`: the fonts of the texts of the maps, which are not in the document. */
+// The colour of each text drawn. Black until another one is set.
+function textColoursOf({ fnArray, argsArray }) {
+  const [seen, stack] = [new Set(), []];
+  let colour = '#000000';
+  for (const [i, code] of fnArray.entries()) {
+    if (code === OPS.save) stack.push(colour);
+    else if (code === OPS.restore) colour = stack.pop() ?? colour;
+    else if (code === OPS.setFillRGBColor) [colour] = argsArray[i];
+    else if (code === OPS.showText) seen.add(colour);
+  }
+  return seen;
+}
+/** `labels`: the fonts of the texts of the maps, which are not in the document. `inks`: the colours of all the texts. */
 export async function readPdf(data) {
   const { pdf, page, close } = await openPdf(data);
   const [left, bottom, right, top] = page.view;
   const { items: all } = await page.getTextContent();
   const items = all.filter(({ str }) => str !== LABEL);
   // Fonts are known once the page is read.
-  await page.getOperatorList();
+  const inks = textColoursOf(await page.getOperatorList());
   const fontOf = (name) => {
     const { name: family, missingFile } = page.commonObjs.get(name);
     return { family: family.replace(/^[A-Z]{6}\+/, ''), embedded: !missingFile };
@@ -71,7 +83,7 @@ export async function readPdf(data) {
     }));
   const { info } = await pdf.getMetadata();
   const [width, height] = [mm(right - left), mm(top - bottom)];
-  const result = { pages: pdf.numPages, width, height, fonts, labels, parts, info };
+  const result = { pages: pdf.numPages, width, height, fonts, labels, parts, inks, info };
   await close();
   return result;
 }
@@ -95,11 +107,40 @@ export async function operatorsOf(data) {
 /** The first page as a PNG, drawn by another program than the one that made it. */
 export async function drawPdf(data, dpi) {
   const { page, close } = await openPdf(data);
-  const viewport = page.getViewport({ scale: dpi / 72 });
-  const canvas = createCanvas(Math.round(viewport.width), Math.round(viewport.height));
-  await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport }).promise;
+  const canvas = await draw(page, dpi);
   await close();
   return canvas.toBuffer('image/png');
+}
+async function draw(page, dpi, operationsFilter = null) {
+  const viewport = page.getViewport({ scale: dpi / 72 });
+  const canvas = createCanvas(Math.round(viewport.width), Math.round(viewport.height));
+  const canvasContext = canvas.getContext('2d');
+  await page.render({ canvas, canvasContext, viewport, operationsFilter }).promise;
+  return canvas;
+}
+export const SCALE = 5;
+/**
+ * The pixels of the format, `SCALE` in a millimetre, for `crossCheck`. `margin`: millimetres around it. Without the
+ * text of the maps: it has not the same place in the two files of a map.
+ */
+export async function pictureOf(data, margin = 0) {
+  const { page, close } = await openPdf(data);
+  const { fnArray, argsArray } = await page.getOperatorList();
+  // The operator of each character: one can draw a word, or a letter.
+  const owners = [];
+  let text = '';
+  for (const [i, code] of fnArray.entries()) {
+    if (code !== OPS.showText) continue;
+    for (const { unicode = '' } of argsArray[i][0]) text += unicode;
+    while (owners.length < text.length) owners.push(i);
+  }
+  const left = new Set();
+  for (let at = text.indexOf(LABEL); at >= 0; at = text.indexOf(LABEL, at + 1))
+    for (const i of owners.slice(at, at + LABEL.length)) left.add(i);
+  const canvas = await draw(page, SCALE * 25.4, (i) => !left.has(i));
+  await close();
+  const edge = SCALE * margin;
+  return canvas.getContext('2d').getImageData(edge, edge, canvas.width - 2 * edge, canvas.height - 2 * edge);
 }
 
 // Thin crosses: one of the pixels around the middle is wholly covered.
@@ -178,6 +219,26 @@ export function coloursOf(document) {
   ];
 }
 
+const fillsOf = ({ attributes, children }) => [
+  attributes.fill,
+  ...children.flatMap((child) => (typeof child === 'string' ? [] : fillsOf(child))),
+];
+/** Colours of texts that are missing from a file, or foreign to the document. The black of the maps is theirs. */
+export function wrongInks(document, inks) {
+  const { blocks } = document.pages[0];
+  const written = blocks.flatMap(({ content }) =>
+    (content.kind === 'text' ? content.paragraphs : (content.caption ?? []))
+      .filter(({ lines }) => lines.length > 0)
+      .map(({ style }) => style.color),
+  );
+  const drawn = blocks.flatMap(({ content }) => (content.kind === 'drawing' ? fillsOf(content.drawing) : []));
+  const known = new Set([...written, ...drawn, '#000000']);
+  return [
+    ...[...new Set(written)].filter((colour) => !inks.has(colour)),
+    ...[...inks].filter((colour) => !known.has(colour)),
+  ];
+}
+
 /** The same, for the page of maps: what is over a map, and what is under it. */
 export function mapColoursOf(document) {
   const blockOf = (id) => document.pages[0].blocks.find((block) => block.id === id);
@@ -194,11 +255,19 @@ export function mapColoursOf(document) {
   ];
 }
 
-/** Lines that are missing, different or foreign to the document, and the largest distances of the others. */
+/** Lines that are missing, different or foreign to the document, the largest distances of the others and their places. */
 export function compare(document, parts) {
   const different = [];
   const used = new Set();
   const worst = { start: 0, end: 0, baseline: 0, label: 0 };
+  const places = [];
+  const place = (text, found) =>
+    places.push({
+      text,
+      start: found[0].start,
+      end: Math.max(...found.map(({ end }) => end)),
+      baseline: found[0].baseline,
+    });
   const note = (key, distance) => {
     worst[key] = Math.max(worst[key], Math.abs(distance));
   };
@@ -217,8 +286,9 @@ export function compare(document, parts) {
         different.push(`${line.text} | ${text}`);
         continue;
       }
+      place(line.text, found);
       note('start', found[0].start - line.start);
-      note('end', Math.max(...found.map(({ end }) => end)) - line.end);
+      note('end', places.at(-1).end - line.end);
       // The first part is never raised nor lowered in the references.
       note('baseline', found[0].baseline - line.baseline);
     }
@@ -243,11 +313,12 @@ export function compare(document, parts) {
         different.push(`label ${label.text}`);
         continue;
       }
+      place(label.text, nearest.found);
       for (const part of nearest.found) used.add(part);
       note('label', nearest.distance);
     }
   }
   // Nothing else is written on the page.
   different.push(...parts.filter((part) => !used.has(part)).map(({ text }) => `| ${text}`));
-  return { count, different, worst };
+  return { count, different, worst, places };
 }

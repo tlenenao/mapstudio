@@ -39,3 +39,15 @@ Une carte PDF incrustée ([ADR-11](0011-pdf-map-overlay.md)) peut aussi être ba
 - Les textes d'une carte utilisent les polices du système du rendu, une police à empattements dans les fichiers de la CI. Un caractère absent d'une vraie carte ne serait pas signalé.
 
 **Non vérifié** : audit humain ; autre validateur ; vraie carte SVG d'un service ArcGIS, celle de l'essai étant dessinée à la main ; plusieurs pages ; autres polices ; balisage de Chromium après une mise à jour, car il n'est pas garanti ; lignes figées d'[ADR-32](0032-frozen-line-breaks.md), qui changent la structure du texte.
+
+## Contrôle croisé (tâche 1.18)
+
+Avec les lignes figées, le PDF accessible porte les mêmes textes aux mêmes places que le PDF standard, et reste conforme selon veraPDF sur les quatre pages de référence et douze pages variées. Les croix d'essai des cartes SVG sont à 0,017 mm au plus de leur place, pour un seuil de 0,1 mm : Chromium cale les bords d'une image sur un pixel entier, donc la carte est dessinée seize fois plus grande, puis réduite par une transformation.
+
+Les pages sont aussi comparées en image, par carrés de 2 mm : 3 niveaux d'écart sur 255 au plus, davantage au bord d'un aplat, que Chromium cale à un pixel près (0,26 mm).
+
+Une ligne dont les espaces de fin ont un style à eux faisait échouer l'export : Chromium ne leur donne pas de balise s'ils tombent hors du cadre. Ces espaces sont maintenant dessinés avec les lettres qui les précèdent.
+
+L'arbre des balises n'est comparé à une liste écrite par une personne que pour les pages de référence.
+
+**Toujours non vérifié** : audit humain avec un lecteur d'écran, lecture dans Acrobat, poste Windows 11.
