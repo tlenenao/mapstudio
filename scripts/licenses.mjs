@@ -23,14 +23,26 @@ const isAllowed = (license) =>
     .replace(/^\((.*)\)$/, '$1')
     .split(/ AND | OR /)
     .every((part) => allowed.has(part));
-// What is distributed without being an npm dependency: { name, version, license }. The fonts are dependencies.
+// What is distributed without being an npm dependency: { name, version, license, notice }. The fonts are dependencies.
+// `notice`: a file of `packages`, that follows the inventory.
 const embedded = [
   // windowsZones, in packages/data/src/planner/windows-zones.json, with its notice beside it.
   { name: 'cldr-core', version: '49.1.0', license: 'Unicode-3.0' },
   // sRGB profile of the accessible PDF, with its notice beside it: packages/render/assets. Its project has no versions.
   { name: 'compact-icc-profiles', version: 'bdd8466', license: 'CC0-1.0' },
-  // French patterns inside the npm package `hyphen`, without their notice: packages/core/src/text/hyph-fr.LICENSE.txt.
-  { name: 'hyph-fr', version: '2.13', license: 'MIT' },
+  // French patterns inside the npm package `hyphen`, without their notice.
+  { name: 'hyph-fr', version: '2.13', license: 'MIT', notice: 'core/src/text/hyph-fr.LICENSE.txt' },
+  // The steps of the axes and the paths of the charts: packages/core/src/charts/steps.ts and paths.ts.
+  { name: 'd3-array', version: '3.2.5', license: 'ISC', notice: 'core/src/charts/d3-array.LICENSE.txt' },
+  { name: 'd3-path', version: '3.1.1', license: 'ISC', notice: 'core/src/charts/d3-path.LICENSE.txt' },
+  { name: 'd3-shape', version: '3.2.1', license: 'ISC', notice: 'core/src/charts/d3-shape.LICENSE.txt' },
+  // What a text holds in its editor: packages/app/src/blocks/text-extensions.ts. All these packages have one notice.
+  {
+    name: '@tiptap/extension-*',
+    version: '3.35.3',
+    license: 'MIT',
+    notice: 'app/src/blocks/tiptap.LICENSE.txt',
+  },
   // Default CMYK profile of the printer exports, with its notice beside it: packages/render/assets.
   { name: 'icc-profiles-basiccolor-printing2009', version: '1.2.0', license: 'Zlib' },
   // Drawings of the pictograms, with both notices in the same file: packages/app/src/icons/data.json. Some come from
@@ -80,6 +92,11 @@ for (const { name, version, license } of refused) {
   console.error(`Licence not allowed: ${name} ${version} (${license})`);
 }
 if (refused.length > 0) process.exitCode = 1;
+
+for (const { name, version, notice } of embedded.filter(({ notice }) => notice)) {
+  const text = readFileSync(new URL(`../packages/${notice}`, import.meta.url), 'utf8');
+  console.log(`\n===== ${name} ${version}\n\n${text.trim()}`);
+}
 
 for (const { name, version, folder } of dependencies.filter(({ folder }) => folder)) {
   const notices = readdirSync(folder, { withFileTypes: true }).filter(

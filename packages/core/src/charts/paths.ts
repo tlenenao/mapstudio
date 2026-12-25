@@ -1,6 +1,7 @@
 import { round } from './draw.ts';
 
-// Instead of d3-shape: these three are all that is drawn, and its file holds many more.
+// After d3-shape 3.2.1 and d3-path 3.1.1, by Mike Bostock, under the licences in d3-shape.LICENSE.txt and
+// d3-path.LICENSE.txt: these three are all that is drawn, and their files hold many more.
 type Point = { x: number; y: number };
 type Points = readonly (Point | null)[];
 

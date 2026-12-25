@@ -8,6 +8,7 @@ import { isUncited, SidePanel } from '../blocks/SidePanel.tsx';
 import type { VersionState } from '../data/useBlockData.ts';
 import type { BlockData, Composer, Composition } from '../page/compose.ts';
 import { createComposer } from '../page/compose.ts';
+import { spaceOf } from '../page/content.ts';
 import type { Saving } from '../persistence/useSync.ts';
 import { createMeasurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
@@ -31,6 +32,7 @@ function warningsOf({ definition, layout, problems }: Composition): string[] {
       switch (kind) {
         case 'error':
         case 'partial':
+        case 'annotation':
           return say(detail);
         case 'no-data':
           return say(`${texts.blocks.problems['no-data']}.`);
@@ -132,6 +134,15 @@ export function EditorScreen({
     };
   }, [measurer, opened, onComposed]);
 
+  const blockSpace = useCallback(
+    async (id: string) => {
+      const { document } = (await composer?.settled()) ?? {};
+      const content = document?.pages[0]?.blocks.find((block) => block.id === id)?.content;
+      return content?.kind === 'drawing' ? spaceOf(content.drawing) : undefined;
+    },
+    [composer],
+  );
+
   const { timeZone } = settings;
   // Another try composes the page again, which asks again for the forms that did not load.
   const [tries, setTries] = useState(0);
@@ -187,6 +198,7 @@ export function EditorScreen({
           onRetry();
           setTries(tries + 1);
         }}
+        spaceOf={blockSpace}
         announce={announce}
       >
         {/* Always mounted, as the other region: one added with its text may not be announced. */}

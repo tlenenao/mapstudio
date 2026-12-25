@@ -37,7 +37,7 @@ const formats: Record<FormatId, string> = {
   banner: 'Bandeau, 1500 × 500',
 };
 const changes = (count: number) => (count > 1 ? `${count} modifications` : 'Une modification');
-const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const size = ({ cols, rows }: { cols: number; rows: number }) =>
   `${cols} colonne${cols > 1 ? 's' : ''} sur ${rows} rangée${rows > 1 ? 's' : ''}`;
 
@@ -257,6 +257,7 @@ export const texts = {
     insert: 'Insérer',
     kpi: 'Chiffre clé',
     chart: 'Graphique',
+    table: 'Tableau',
     title: 'Titre',
     subtitle: 'Sous-titre',
     body: 'Texte',
@@ -285,14 +286,18 @@ export const texts = {
       indicator: 'Indicateur',
       others: ['Deuxième indicateur', 'Troisième indicateur'],
       noOther: 'Aucun',
-      othersDrawnBy: 'Dessiné par les formes « Haltères », « Nuage de points » et « Bulles ».',
+      othersDrawnBy:
+        'Dessiné par «\u00a0Haltères\u00a0», «\u00a0Nuage de points\u00a0», «\u00a0Bulles\u00a0» et les tableaux.',
+      wholeFirst:
+        'Mettez l’effectif total en premier : avec un petit effectif en premier, tout le bloc est souvent masqué.',
       newer: 'Une version plus récente existe.',
       update: 'Mettre à jour',
       reference: 'Comparer à une référence',
       noReference: 'Aucune',
       goneReference: 'Référence supprimée',
       needsEntity: 'Choisissez un territoire : la référence est plus large que lui.',
-      drawnBy: 'Dessinée par les formes « Barres avec référence » et « Barres avec objectif ».',
+      drawnBy:
+        'Dessinée par les formes «\u00a0Barres avec référence\u00a0» et «\u00a0Barres avec objectif\u00a0».',
       gone: 'Indicateur supprimé',
       unread: 'Indicateur non lu',
       numbered: (name: string, version: number) => `${name} (version ${version})`,
@@ -318,7 +323,7 @@ export const texts = {
     kinds: {
       bar: 'Barres',
       'grouped-bar': 'Barres groupées',
-      'stacked-bar-100': 'Barre empilée à 100 %',
+      'stacked-bar-100': 'Barre empilée à 100\u00a0%',
       line: 'Courbe',
       area: 'Aires',
       donut: 'Anneau',
@@ -365,8 +370,23 @@ export const texts = {
       'not-ordered': 'ces groupes ne se suivent pas dans un ordre',
       ...PROBLEMS,
     } satisfies Record<ChartProblem, string>,
-    impossible: 'Formes impossibles avec ces données :',
-    impossibleOne: (kind: string, reason: string) => `${kind} : ${reason}.`,
+    /** The annotations of a chart. */
+    marks: {
+      mean: 'Moyenne',
+      value: 'Ligne',
+      band: 'Zone',
+      previous: 'Période précédente',
+      event: 'Événement',
+      callout: 'Commentaire',
+    },
+    hiddenMarks: (names: readonly string[], fix: 'room' | 'panels' | 'form') =>
+      `${names.length > 1 ? 'des repères ne sont pas affichés' : 'un repère n’est pas affiché'} (${names.join(', ')}). ${
+        {
+          room: 'Agrandissez le bloc, ou raccourcissez le texte du repère.',
+          panels: 'Décochez « Un petit graphique par série » dans les réglages du bloc.',
+          form: 'Changez de forme, ou corrigez le repère dans les réglages du bloc.',
+        }[fix]
+      }`,
     errors: {
       number: (min: number, max: number) => `Un nombre entier de ${min} à ${max}.`,
       tooLong: (max: number) => `${max} caractères au plus.`,

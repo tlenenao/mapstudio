@@ -44,10 +44,23 @@ async function choose(page: Page, label: string, option: string) {
   await page.getByRole('button', { name: new RegExp(`${label}$`) }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
 }
+/** What a new chart starts with. Its settings are there after it. */
+async function ask(page: Page, question: string) {
+  await button(page, question).click();
+  await expect(form(page, 'Barres')).toHaveAttribute('aria-pressed', 'true');
+}
+const form = (page: Page, name: string) =>
+  settings(page).getByRole('listitem').getByRole('button', { name, exact: true });
+/** Every form that is not advised, even those that these data cannot draw. */
+async function allForms(page: Page) {
+  await settings(page).getByText('Autres formes', { exact: true }).click();
+  await settings(page).getByText('Formes impossibles avec ces données', { exact: true }).click();
+}
 /** A new block, on the recorded year. */
 async function insert(page: Page, type: 'Chiffre clé' | 'Graphique') {
   await button(page, type).click();
   await expect(page.getByRole('heading', { level: 2, name: type })).toBeFocused();
+  if (type === 'Graphique') await ask(page, 'Qui est devant ?');
   await choose(page, 'Période', 'Une année');
   await field(page, 'Année').fill('2024');
 }
@@ -77,12 +90,13 @@ test('a chart by zone keeps four groups, and refuses the forms that cannot show 
   for (const text of ['Indigo', '51', 'Cobalt', '45', 'Ochre', '37', 'Autres', '107'])
     await expect(chart.getByText(text, { exact: true })).toHaveCount(1);
   await expect(sheet(page).getByRole('heading', { name: 'Réparations par zone' })).toBeVisible();
-  const form = page.getByRole('button', { name: 'Forme' });
-  await expect(form).toHaveAccessibleDescription(/Barres groupées : il faut une comparaison\./);
-  await form.click();
-  await expect(page.getByRole('option', { name: 'Courbe' })).toHaveAttribute('aria-disabled', 'true');
+  await allForms(page);
+  await expect(form(page, 'Barres groupées')).toHaveAccessibleDescription(
+    'Il faut une comparaison. Choisissez une « Comparaison ».',
+  );
+  await expect(form(page, 'Courbe')).toHaveAttribute('aria-disabled', 'true');
   await expectAccessible(page);
-  await page.getByRole('option', { name: 'Anneau' }).click();
+  await form(page, 'Anneau').click();
   await expect(drawing(page, /^Graphique en anneau/)).toBeVisible();
 });
 test('the sources come with the first figure, once, and can be added again', async ({ page }) => {
@@ -310,12 +324,13 @@ test.describe('the settings', () => {
     portal.indicators = [repairs, { ...repairs, id: 'stock', name: 'Stock', date: null }];
     await open(page);
     await button(page, 'Graphique').click();
+    await ask(page, 'Qui est devant ?');
     portal.before = ({ pathname }) => (pathname.endsWith('/query') ? new Promise(() => {}) : undefined);
     await choose(page, 'Regroupement', 'mois');
     await choose(page, 'Indicateur', 'Stock');
     await expect(settings(page)).toContainText('Cet indicateur n’a pas de date');
     await expect(page.getByRole('button', { name: 'Période' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Regroupement' }).click();
+    await page.getByRole('button', { name: /Regroupement$/ }).click();
     await expect(page.getByRole('option')).toHaveText(['Aucun, le total seul', 'Zone', 'Issue']);
   });
   test('keep the block selected, and the focus when an undo takes it away', async ({ page }) => {
@@ -521,8 +536,8 @@ test('a form whose file comes late is offered as soon as the page draws it', asy
   await expect(alt).toHaveAccessibleDescription(
     `Automatique si vide : ${await drawn.getAttribute('aria-label')}`,
   );
-  await page.getByRole('button', { name: 'Forme' }).click();
-  await expect(page.getByRole('option', { name: 'Sucettes' })).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(form(page, 'Sucettes')).toBeVisible();
+  await expect(form(page, 'Sucettes')).not.toHaveAttribute('aria-disabled', 'true');
 });
 test('a chart whose file did not come says so, here and to the export, and another try draws it', async ({
   page,
@@ -563,8 +578,7 @@ test('the forms whose file did not come are said, and asked for again', async ({
   await button(page, 'Recharger les formes').click();
   await expect(page.getByRole('heading', { level: 2, name: 'Graphique' })).toBeFocused();
   await expect(button(page, 'Recharger les formes')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Forme' }).click();
-  await expect(page.getByRole('option', { name: 'Sucettes' })).toBeVisible();
+  await expect(form(page, 'Sucettes')).toBeVisible();
 });
 test('a page asks only for the forms that it draws, until a chart is selected', async ({ page, service }) => {
   const asked: string[] = [];
@@ -582,7 +596,7 @@ test('a page asks only for the forms that it draws, until a chart is selected', 
   await page.waitForLoadState('networkidle');
   expect(asked).toEqual(['basic']);
   await page.locator('[data-frame="chart"]').click();
-  await expect(page.getByRole('button', { name: 'Forme' })).toBeVisible();
+  await expect(form(page, 'Barres')).toBeVisible();
   expect(asked.sort()).toEqual(['amounts', 'basic', 'maps', 'relations', 'time']);
 });
 // Their renders were half of the time of a press.
@@ -596,9 +610,10 @@ test('ten new sizes of a block render neither the toolbars nor its settings agai
   await expect(field(page, 'Titre')).toBeVisible();
   await expect(drawing(page, /Total : 240\./)).toBeVisible();
   // React gives an element a new object of properties at each render of what holds it.
-  const buttons = ['Annuler (Ctrl+Z)', 'Chiffre clé', 'Forme'].map((name) =>
-    page.getByRole('button', { name }),
-  );
+  const buttons = [
+    ...['Annuler (Ctrl+Z)', 'Chiffre clé', 'Question'].map((name) => page.getByRole('button', { name })),
+    form(page, 'Barres'),
+  ];
   const propertiesOf = (one: Locator) =>
     one.evaluateHandle((element) => {
       const key = Object.keys(element).find((name) => name.startsWith('__reactProps$'));
@@ -645,8 +660,9 @@ test('only the settings of a chart wait for the other forms of chart', async ({ 
   await expect(field(page, 'Libellé')).toBeVisible();
   expect(held).toBe(0);
   await button(page, 'Graphique').click();
+  await button(page, 'Qui est devant ?').click();
   await expect(settings(page).getByText('Chargement…')).toBeVisible();
   await expect.poll(() => held).toBe(4);
   come();
-  await expect(page.getByRole('button', { name: 'Forme' })).toBeVisible();
+  await expect(form(page, 'Barres')).toBeVisible();
 });

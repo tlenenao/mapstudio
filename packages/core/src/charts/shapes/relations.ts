@@ -1,4 +1,3 @@
-import { quantile } from 'd3-array';
 import { contrastRatio, type DataPoint, type DataResult, type SvgNode } from '../../schema/index.ts';
 import { tint } from '../../theme/colors.ts';
 import {
@@ -20,6 +19,7 @@ import { formatNumber } from '../numbers.ts';
 import { type Mark, marksOf, NONE, OTHERS, valuesOf } from '../points.ts';
 import { axisOf, domainOf, drawLabels, labelRows } from '../scales.ts';
 import type { Box, ChartInput, ChartProblem, Drawn, Family } from '../shape.ts';
+import { quantile } from '../steps.ts';
 import { axisUnder, byKey, count, GRID, isCropped, lineOf, note, quiet, safe, short, write } from './axes.ts';
 import { notesOf, readingOf } from './reading.ts';
 
@@ -486,7 +486,7 @@ function limitsOf(values: readonly number[], unit: number, asRead: (value: numbe
   const limits: number[] = [];
   const range = Math.max(...values) - Math.min(...values);
   for (const share of [0.2, 0.4, 0.6, 0.8]) {
-    const exact = quantile(values, share) ?? 0;
+    const exact = quantile(values, share);
     const figures = Math.floor(Math.log10(Math.min(Math.abs(exact) || range, range) || 1)) - 1;
     const step = Math.max(unit, 10 ** figures);
     const limit = asRead(Math.round(exact / step) * step);
@@ -709,17 +709,19 @@ export const RELATIONS: Family = {
   pyramid: {
     ...{ name: 'Pyramide', question: 'how-spread', score: () => 0.9 },
     problems: ({ result }) => {
-      if (result.series?.length !== 2) return ['needs-series'];
-      if (result.grouping.kind !== 'dimension') return ['unread-slices'];
-      const slices = slicesOf(gridOf(result).rows);
+      const { grouping, series } = result;
+      // Nothing came of the second grouping, or there is no group at all.
+      if (series?.length === 0 || grouping.kind === 'none') return ['needs-series'];
+      const slices = grouping.kind === 'dimension' ? slicesOf(gridOf(result).rows) : 'unread-slices';
       if (typeof slices === 'string') return [slices];
+      if (series?.length !== 2) return ['needs-series'];
       const cells = cellsOf(slices);
       return valuesOf(cells).some((value) => value < 0) ? ['negative-values'] : lacking(cells);
     },
     ...{ draw: pyramid, describe: describePyramid },
   },
   heatmap: {
-    ...{ name: 'Matrice', question: 'related' },
+    ...{ name: 'Carte de chaleur', question: 'related' },
     score: ({ result: { grouping, split } }) =>
       grouping.kind === 'time' || split?.kind === 'time' ? 0.75 : 0.5,
     problems: ({ result }) => {
