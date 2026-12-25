@@ -11,7 +11,7 @@ import {
   PDFString,
 } from 'pdf-lib';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { failure } from './failure.ts';
 import { compose, type MapFrame, overlay } from './overlay.ts';
 import { nextChild } from './testing/child.ts';
@@ -798,15 +798,19 @@ test.each(['/Type /ObjStm /N 1 /First 4', '/Type /XRef /Size 1 /W [1 2 1]'])(
     );
   },
 );
-test('refuses small objects that exhaust the memory once read', async () => {
+describe('small objects that exhaust the memory once read', () => {
   const arrays = Buffer.concat([Buffer.from('5 0 ['), Buffer.alloc(10_000_000, '[]'), Buffer.from(']')]);
-  const input = await inputOf(oneStream(deflateSync(arrays), '/Type /ObjStm /N 1 /First 4'));
+  const file = oneStream(deflateSync(arrays), '/Type /ObjStm /N 1 /First 4');
   const refusal = { message: expect.stringContaining('memory'), statusCode: 422 };
-  await expect(overlay(input, NEVER)).rejects.toMatchObject({ ...refusal, block: 'main' });
-  // One of them, but which?
-  const [map] = input.maps as [MapFrame];
-  const two = { ...input, maps: [map, { ...map, id: 'inset' }] };
-  await expect(overlay(two, NEVER)).rejects.toMatchObject({ ...refusal, block: undefined });
+  test('are refused, with their block', async () => {
+    await expect(overlay(await inputOf(file), NEVER)).rejects.toMatchObject({ ...refusal, block: 'main' });
+  });
+  test('are refused when one of two maps holds them, but which?', async () => {
+    const input = await inputOf(file);
+    const [map] = input.maps as [MapFrame];
+    const two = { ...input, maps: [map, { ...map, id: 'inset' }] };
+    await expect(overlay(two, NEVER)).rejects.toMatchObject({ ...refusal, block: undefined });
+  });
 });
 test.each([1e20, -1e20])(
   'refuses a number that readers cannot hold, without a word in the log: %d',
