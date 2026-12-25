@@ -20,6 +20,8 @@ export const texts = {
   title: 'Gestion du catalogue',
   home: 'Revenir à la bibliothèque',
   tabs: 'Parties du catalogue',
+  noProjection:
+    'Aucune projection n’est choisie pour les cartes schématiques : chacune garde celle de sa couche. La personne qui installe MapStudio peut en choisir une dans les réglages du déploiement.',
   noAccess: {
     title: 'Vous n’avez pas accès à cet écran',
     text: 'Il sert à publier les sujets et les indicateurs. Demandez ce droit à la personne qui gère MapStudio.',
