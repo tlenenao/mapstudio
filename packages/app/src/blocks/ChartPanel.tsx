@@ -9,8 +9,6 @@ import type { SpaceOf } from './FormFields.tsx';
 export type ChartSettings = {
   // On demand, and there before this panel is shown.
   choices: typeof import('./choices.ts');
-  /** For a table only. */
-  others: typeof import('./others.ts') | null;
   page: OfPage;
   /** What changes the colours of the page. */
   look: string;
@@ -26,7 +24,7 @@ export function ChartPanel({
   spaceOf,
   ...settings
 }: SettingsProps &
-  Omit<ChartSettings, 'others'> & {
+  ChartSettings & {
     block: BlockOf<'chart'>;
     data: BlockData | null;
   }): ReactNode {

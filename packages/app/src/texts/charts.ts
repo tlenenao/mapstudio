@@ -1,3 +1,4 @@
+import type { BlockOf } from '@mapstudio/core';
 import type { Asked, Obstacle } from '../blocks/advice.ts';
 
 /** The choice of a chart from a question, its forms and its options: loaded on demand, with them. */
@@ -126,4 +127,23 @@ export const chartTexts = {
   noTarget: 'Laissez vide pour ne pas en avoir.',
   giveTarget: 'Donner un objectif',
   targetName: 'Nom de l’objectif',
+  show: 'Présentation',
+  figures: {
+    figure: 'Le chiffre seul',
+    sparkline: 'Avec une petite courbe',
+    gauge: 'Jauge',
+    progress: 'Barre de progression',
+  } satisfies Record<BlockOf<'kpi'>['kind'], string>,
+  decor: 'Dans les cellules',
+  decors: {
+    bars: 'Barres',
+    arrows: 'Flèches d’évolution',
+    heat: 'Fond coloré selon la valeur',
+    sparkline: 'Petites courbes',
+  } satisfies Record<keyof BlockOf<'table'>['decor'], string>,
+  decorNeeds: {
+    arrows: 'Les flèches demandent une comparaison.',
+    sparkline: 'Les petites courbes demandent un second regroupement par date.',
+  },
+  needsTarget: 'Donnez un objectif.',
 };

@@ -327,6 +327,24 @@ describe('compose', () => {
       // No frame would show it: another form, or another place.
       const [found] = (await composed(definitionOf(named('gone'), cited), results)).problems;
       expect(found?.detail).toContain('Changez de forme, ou corrigez le repère');
+      // Small charts show no line: a single one would.
+      const split: Block = {
+        ...{ ...donut, kind: 'bar' },
+        options: {
+          ...neutralOptions(),
+          multiples: true,
+          annotations: [{ kind: 'line', at: 5, label: 'Seuil' }],
+        },
+      };
+      const series = ['x', 'y'].map((key) => ({ key, label: key, points }));
+      const cut = ready({
+        ...{ grouping: { kind: 'dimension', dimension: 'z', name: 'Zone' }, points, series },
+        split: { kind: 'dimension', dimension: 'o', name: 'Issue' },
+      });
+      const [small] = (await composed(definitionOf(split, cited), { d: cut })).problems;
+      expect(small?.detail).toBe(
+        'un repère n’est pas affiché (Seuil). Décochez « Un petit graphique par série » dans les réglages du bloc.',
+      );
     });
     it('a form without what it needs, which stops neither the page nor its other blocks', async () => {
       const map: Block = { ...donut, kind: 'locator-map' };

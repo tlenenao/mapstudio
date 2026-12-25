@@ -5,7 +5,7 @@ import type { BlockData } from '../page/content.ts';
 import { texts } from '../texts.ts';
 import { DataFields, type SettingsProps, WordFields } from './DataFields.tsx';
 
-const loadOthers = () => import('./others.ts');
+const loadChoices = () => import('./choices.ts');
 
 export function KpiPanel({
   block,
@@ -20,7 +20,7 @@ export function KpiPanel({
       <DataFields data={block.data} {...settings} grouped={false} />
       <WordFields block={block} data={data} edit={settings.edit} />
       {/* Last: the fields above can be used while it comes, and do not move. */}
-      <OnDemand load={loadOthers} notLoaded={texts.blocks.notLoaded}>
+      <OnDemand load={loadChoices} notLoaded={texts.blocks.notLoaded}>
         {({ FigureFields }) => <FigureFields {...{ block, data, ...settings }} />}
       </OnDemand>
     </>

@@ -45,15 +45,8 @@ export const mayWork = ({ kind, detail, isLasting }: BlockProblem) =>
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 
 // On demand: the lists and the fields weigh more than the page, which is shown first.
-type Panel = typeof import('./BlockPanel.tsx') & {
-  choices: typeof import('./choices.ts') | null;
-  others: typeof import('./others.ts') | null;
-};
-const loadPanel = async (): Promise<Panel> => ({
-  ...(await import('./BlockPanel.tsx')),
-  choices: null,
-  others: null,
-});
+type Panel = typeof import('./BlockPanel.tsx') & { choices: typeof import('./choices.ts') | null };
+const loadPanel = async (): Promise<Panel> => ({ ...(await import('./BlockPanel.tsx')), choices: null });
 const loadChoices = () => import('./choices.ts');
 // With every form of chart, or the panel would change once shown. When a file does not come, the panel says so.
 const loadChartPanel = async (): Promise<Panel> => {
@@ -62,11 +55,6 @@ const loadChartPanel = async (): Promise<Panel> => {
   await forms;
   return { ...panel, choices };
 };
-const loadTablePanel = async (): Promise<Panel> => {
-  const [panel, others] = await Promise.all([loadChartPanel(), import('./others.ts')]);
-  return { ...panel, others };
-};
-const PANEL = { kpi: loadPanel, chart: loadChartPanel, table: loadTablePanel };
 const loadPagePanel = () => import('../panel/PagePanel.tsx');
 
 /** Beside the page, never over it: what to insert, the settings of the selected block, and what is wrong. */
@@ -216,8 +204,12 @@ export function SidePanel({
     section(
       block.id,
       texts.blocks[block.type],
-      <OnDemand key={tries} load={PANEL[block.type]} notLoaded={texts.blocks.notLoaded}>
-        {({ BlockPanel, choices, others }) => (
+      <OnDemand
+        key={tries}
+        load={block.type === 'kpi' ? loadPanel : loadChartPanel}
+        notLoaded={texts.blocks.notLoaded}
+      >
+        {({ BlockPanel, choices }) => (
           <>
             {block.type === 'chart' && missingCharts().length > 0 && (
               <>
@@ -243,9 +235,7 @@ export function SidePanel({
               entities={entities}
               pageEntity={definition.parameters.entity}
               edit={edit}
-              chart={
-                choices && { choices, others, page: definition.parameters, look: lookOf(block), spaceOf }
-              }
+              chart={choices && { choices, page: definition.parameters, look: lookOf(block), spaceOf }}
               forms={
                 availableCharts().length + Number(tableProblem() === null) + Number(loadedFigures() !== null)
               }

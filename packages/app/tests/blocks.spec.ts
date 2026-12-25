@@ -91,7 +91,9 @@ test('a chart by zone keeps four groups, and refuses the forms that cannot show 
     await expect(chart.getByText(text, { exact: true })).toHaveCount(1);
   await expect(sheet(page).getByRole('heading', { name: 'Réparations par zone' })).toBeVisible();
   await allForms(page);
-  await expect(form(page, 'Barres groupées')).toHaveAccessibleDescription('Choisissez une comparaison.');
+  await expect(form(page, 'Barres groupées')).toHaveAccessibleDescription(
+    'Il faut une comparaison. Choisissez une « Comparaison ».',
+  );
   await expect(form(page, 'Courbe')).toHaveAttribute('aria-disabled', 'true');
   await expectAccessible(page);
   await form(page, 'Anneau').click();

@@ -189,7 +189,15 @@ function annotationProblem(
   const hidden = never.length > 0 ? never : hiddenAnnotations(kind, input, context);
   if (hidden.length === 0) return null;
   const names = hidden.map((one) => one.label.trim() || texts.blocks.marks[markOf(one)]);
-  return { kind: 'annotation', detail: texts.blocks.hiddenMarks(names, never.length === 0) };
+  // Small charts have no room for any.
+  const inOne = { ...input, options: { ...options, multiples: false } };
+  const fix =
+    never.length === 0
+      ? 'room'
+      : options.multiples && hiddenAnnotations(kind, inOne).length < never.length
+        ? 'panels'
+        : 'form';
+  return { kind: 'annotation', detail: texts.blocks.hiddenMarks(names, fix) };
 }
 
 function dataProblem(

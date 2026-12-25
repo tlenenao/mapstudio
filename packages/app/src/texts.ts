@@ -323,7 +323,7 @@ export const texts = {
     kinds: {
       bar: 'Barres',
       'grouped-bar': 'Barres groupées',
-      'stacked-bar-100': 'Barre empilée à 100 %',
+      'stacked-bar-100': 'Barre empilée à 100\u00a0%',
       line: 'Courbe',
       area: 'Aires',
       donut: 'Anneau',
@@ -379,11 +379,13 @@ export const texts = {
       event: 'Événement',
       callout: 'Commentaire',
     },
-    hiddenMarks: (names: readonly string[], isRoom: boolean) =>
+    hiddenMarks: (names: readonly string[], fix: 'room' | 'panels' | 'form') =>
       `${names.length > 1 ? 'des repères ne sont pas affichés' : 'un repère n’est pas affiché'} (${names.join(', ')}). ${
-        isRoom
-          ? 'Agrandissez le bloc, ou raccourcissez le texte du repère.'
-          : 'Changez de forme, ou corrigez le repère dans les réglages du bloc.'
+        {
+          room: 'Agrandissez le bloc, ou raccourcissez le texte du repère.',
+          panels: 'Décochez « Un petit graphique par série » dans les réglages du bloc.',
+          form: 'Changez de forme, ou corrigez le repère dans les réglages du bloc.',
+        }[fix]
       }`,
     errors: {
       number: (min: number, max: number) => `Un nombre entier de ${min} à ${max}.`,

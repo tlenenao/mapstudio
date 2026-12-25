@@ -3,7 +3,6 @@ import { Select } from '@mapstudio/ui';
 import type { ReactNode } from 'react';
 import { type BlockData, inputIn, shownIn } from '../data/bindings.ts';
 import { chartTexts as say } from '../texts/charts.ts';
-import { otherTexts as own } from '../texts/others.ts';
 import { sentence, texts } from '../texts.ts';
 import { TargetFields } from './ChartOptionsFields.tsx';
 import type { SettingsProps } from './DataFields.tsx';
@@ -37,9 +36,9 @@ export function FigureFields({
   return (
     <>
       <Select<Figure>
-        label={own.show}
+        label={say.show}
         value={kind}
-        options={(Object.entries(own.figures) as [Figure, string][]).map(([value, label]) => ({
+        options={(Object.entries(say.figures) as [Figure, string][]).map(([value, label]) => ({
           ...{ value, label },
           isDisabled: value === 'sparkline' && !time && kind !== 'sparkline',
         }))}
@@ -52,9 +51,9 @@ export function FigureFields({
           })
         }
         description={[
-          time || !indicator ? '' : say.impossible(`${own.figures.sparkline} :`, say.obstacles['no-date']),
+          time || !indicator ? '' : say.impossible(`${say.figures.sparkline} :`, say.obstacles['no-date']),
           problem === 'needs-target'
-            ? own.needsTarget
+            ? say.needsTarget
             : problem && `${sentence(texts.blocks.problems[problem])}.`,
           problem === 'not-enough-points' && say.fixes.longer,
         ]

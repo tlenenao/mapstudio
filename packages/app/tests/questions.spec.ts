@@ -441,7 +441,7 @@ test.describe('speed', () => {
       Object.assign(window, { long });
     });
     await settings(page).getByText('Autres formes', { exact: true }).click();
-    await expect.poll(() => settings(page).locator('details svg').count()).toBe(4);
+    await expect.poll(() => settings(page).locator('details svg').count()).toBe(5);
     const longest = await page.evaluate(async () => {
       const { long } = window as unknown as { long: number[] };
       const wait = () => new Promise((done) => setTimeout(done, 500));
