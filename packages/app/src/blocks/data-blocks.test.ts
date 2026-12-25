@@ -17,6 +17,7 @@ import {
   addSources,
   append,
   canSplit,
+  changeGrouping,
   changeIndicator,
   dataBlock,
   emptyText,
@@ -66,6 +67,21 @@ describe('what the client can answer', () => {
     const mean = request({ normaliseBy: 'residents' });
     tidy(mean, { ...REPAIRS, measure: { kind: 'mean', field: 'wait_min' } });
     expect(mean.normaliseBy).toBeNull();
+  });
+  it('other groups keep what goes with them only', () => {
+    const own = { ...outcome };
+    const data = request({ groupBy: zone, splitBy: outcome, normaliseBy: 'residents' });
+    changeGrouping(data, own, REPAIRS);
+    expect(data).toEqual(request({ groupBy: outcome }));
+    // Copied: what enters a definition is frozen.
+    expect(data.groupBy).not.toBe(own);
+    const same = request({ splitBy: outcome, normaliseBy: 'residents' });
+    changeGrouping(same, { ...zone, limit: 3 }, REPAIRS);
+    expect(same).toEqual(
+      request({ groupBy: { ...zone, limit: 3 }, splitBy: outcome, normaliseBy: 'residents' }),
+    );
+    changeGrouping(same, { kind: 'none' }, REPAIRS);
+    expect(same.splitBy).toBeNull();
   });
   it('a new table is one that the definition accepts', () => {
     expect(blockSchema.parse(dataBlock('table', 't', plain))).toMatchObject({

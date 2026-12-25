@@ -1,0 +1,61 @@
+import { randomUUID } from 'node:crypto';
+import { noticeListSchema } from '@mapstudio/core';
+import { expect, test } from 'vitest';
+import { describeWithDatabase, useDatabase } from '../testing/database.ts';
+import { startService } from '../testing/service.ts';
+import { notify } from './store.ts';
+
+describeWithDatabase('the notifications', () => {
+  const { database } = useDatabase().open();
+  const service = startService(database);
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 15, 10, minute));
+  const give = async (person: string, minute = 0) => {
+    const id = randomUUID();
+    await notify(database, { id, person, kind: 'job-done', target: null, at: at(minute) });
+    return id;
+  };
+  const listOf = async (person: string) =>
+    noticeListSchema.parse((await service.as(person)('GET', '/api/notifications')).body).items;
+  const read = (person: string, ids: unknown) =>
+    service.as(person)('POST', '/api/notifications/read', { ids });
+
+  test('each person has their own, the most recent first', async () => {
+    const [first, second, target] = [await give('amber', 1), randomUUID(), randomUUID()];
+    await give('jade');
+    const detail = { failure: 'too-many-rows' };
+    await notify(database, { id: second, person: 'amber', kind: 'job-failed', target, detail, at: at(2) });
+    expect(await listOf('amber')).toEqual([
+      { id: second, kind: 'job-failed', target, detail, createdAt: at(2).toISOString(), read: false },
+      { id: first, kind: 'job-done', target: null, detail: {}, createdAt: at(1).toISOString(), read: false },
+    ]);
+  });
+  test('is read once: its date does not move', async () => {
+    const id = await give('lena');
+    expect(await read('lena', [id])).toMatchObject({ status: 204, body: null });
+    expect(await listOf('lena')).toMatchObject([{ id, read: true }]);
+    const date = () =>
+      database.selectFrom('notifications').select('read_at').where('id', '=', id).executeTakeFirst();
+    const before = await date();
+    service.clock.now += 60_000;
+    expect((await read('lena', [id])).status).toBe(204);
+    expect(await date()).toEqual(before);
+  });
+  test('that of another person does not change, and nothing tells it', async () => {
+    const id = await give('rita');
+    const [other, unknown] = [await read('dana', [id]), await read('dana', [randomUUID()])];
+    expect([other.status, other.body]).toEqual([unknown.status, unknown.body]);
+    expect(other.status).toBe(204);
+    expect(await listOf('rita')).toMatchObject([{ id, read: false }]);
+  });
+  test.each([[[]], [['x']], ['x'], [Array.from({ length: 101 }, () => randomUUID())]])(
+    'refuses the identifiers %#',
+    async (ids) => expect((await read('amber', ids)).status).toBe(400),
+  );
+  test('100 at most, and a detail that its schema knows', async () => {
+    for (let i = 0; i < 101; i++) await give('emile', i);
+    const items = await listOf('emile');
+    expect([items.length, items[0]?.createdAt]).toEqual([100, at(100).toISOString()]);
+    const wrong = { id: randomUUID(), person: 'emile', kind: 'job-done', target: null, at: at(0) } as const;
+    await expect(notify(database, { ...wrong, detail: { title: 'Titre' } as never })).rejects.toThrow();
+  });
+});

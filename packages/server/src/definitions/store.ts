@@ -23,7 +23,7 @@ const LOCK_MS = 15 * 60_000;
 /** Of a request, and of a definition once stored. */
 export const MAX_BYTES = 2 * 1024 * 1024;
 
-type Change = { id: string; label: string; patches: JsonPatch[] };
+type Change = { id: string; label: string; patches: JsonPatch[]; assistant: boolean };
 /** Throws when a change may not be written. */
 type Check = (before: Definition, now: Definition) => Promise<void>;
 type Row = { id: string; revision: number; definition: unknown; layout: FrozenLayout | null };
@@ -122,6 +122,7 @@ export function createStore({
         revision,
         change_id: change.id,
         author: user.username,
+        assistant: change.assistant,
         label: change.label,
         patches: JSON.stringify(change.patches),
         created_at: at,
@@ -167,12 +168,15 @@ export function createStore({
       }
       if (check) await check(base, next);
       else if (drawsOther(base, next)) return { next };
-      const change = { id: request.changeId, label: request.label, patches: request.patches };
+      const { changeId, label, patches, assistant } = request;
+      const change = { id: changeId, label, patches, assistant };
       await writeRevision(trx, user, id, revision + 1, change, next, request.layout ?? undefined);
       return revision + 1;
     });
 
   return {
+    revisionOf,
+
     async list(
       user: User,
       { limit, before }: { limit: number; before?: Date | undefined },
@@ -231,10 +235,11 @@ export function createStore({
       return written;
     },
 
-    // Marked only: the bin is task 4.9.
+    // Marked only: see bin/purge.ts. Never dated before the last purge: a clock in the past would shorten its days.
     remove: (user: User, id: string): Promise<void> =>
       writing(user, id, async (trx) => {
-        await trx.updateTable('definitions').set({ deleted_at: now() }).where('id', '=', id).execute();
+        const deleted_at = sql<Date>`greatest(${now()}::timestamptz, (select trusted_at from purge_clock))`;
+        await trx.updateTable('definitions').set({ deleted_at }).where('id', '=', id).execute();
       }),
 
     async versions(user: User, id: string): Promise<VersionSummary[]> {
@@ -287,7 +292,7 @@ export function createStore({
         const patches = Object.entries(parts).map(
           ([key, value]) => ({ op: 'replace', path: `/${key}`, value }) as JsonPatch,
         );
-        const change = { id: newId(), label: version.name, patches };
+        const change = { id: newId(), label: version.name, patches, assistant: false };
         const revision = current + 1;
         const at = await writeRevision(trx, user, id, revision, change, definition, version.layout);
         return { id, revision, updatedAt: at.toISOString(), definition, layout: version.layout };

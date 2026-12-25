@@ -83,3 +83,4 @@ Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en fra
 | 72 | [Définition en version 2, et brouillons d'une version antérieure](0072-definition-version-2.md) | acceptée |
 | 73 | [Masquage des petits effectifs dans un tableau croisé](0073-masking-over-two-groupings.md) | acceptée, précise [ADR-53](0053-disclosure-threshold.md) ; complément d'un taux et minimum d'une étendue provisoires |
 | 74 | [Redistribution du SDK des cartes](0074-map-sdk-redistribution.md) | proposée ; attend la réponse du propriétaire, publication du SDK non autorisée |
+| 75 | [Appliquer un style sans gêner](0075-style-without-disturbing.md) | acceptée, précise [ADR-71](0071-live-maps-in-editor.md) ; poste type non mesuré |
