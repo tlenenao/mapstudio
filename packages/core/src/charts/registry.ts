@@ -1,14 +1,21 @@
 import { type ChartKind, chartKindSchema, type DataResult, neutralOptions } from '../schema/index.ts';
 import { marksOf, valuesOf } from './points.ts';
 import type { ChartInput, ChartProblem, Family, Question, Shape } from './shape.ts';
-import { BASIC } from './shapes/basic.ts';
 
+const basic = () => import('./shapes/basic.ts').then(({ BASIC }): Family => BASIC);
 const amounts = () => import('./shapes/amounts.ts').then(({ AMOUNTS }): Family => AMOUNTS);
 const time = () => import('./shapes/time.ts').then(({ TIME }): Family => TIME);
 const relations = () => import('./shapes/relations.ts').then(({ RELATIONS }): Family => RELATIONS);
 const maps = () => import('./shapes/maps.ts').then(({ MAPS }): Family => MAPS);
-// The file of each form that is not in `basic.ts`: loaded on demand.
-const FAMILIES: Record<Exclude<ChartKind, keyof typeof BASIC>, () => Promise<Family>> = {
+// The file of each form: loaded on demand.
+const FAMILIES: Record<ChartKind, () => Promise<Family>> = {
+  bar: basic,
+  'grouped-bar': basic,
+  'stacked-bar-100': basic,
+  line: basic,
+  area: basic,
+  donut: basic,
+  histogram: basic,
   lollipop: amounts,
   dumbbell: amounts,
   ranking: amounts,
@@ -28,12 +35,10 @@ const FAMILIES: Record<Exclude<ChartKind, keyof typeof BASIC>, () => Promise<Fam
   'locator-map': maps,
 };
 
-const loaded: Family = { ...BASIC };
+const loaded: Family = {};
 /** Before drawing, checking or describing these forms, which is synchronous. Without it, they are `unavailable`. */
 export async function prepareCharts(kinds: Iterable<ChartKind>): Promise<void> {
-  const needed = new Set(
-    [...kinds].flatMap((kind) => (kind in BASIC ? [] : FAMILIES[kind as keyof typeof FAMILIES])),
-  );
+  const needed = new Set(Array.from(kinds, (kind) => FAMILIES[kind]));
   // Modules are only read once, whatever the number of calls.
   const answers = await Promise.allSettled(
     [...needed].map(async (load) => Object.assign(loaded, await load())),

@@ -9,13 +9,16 @@ import {
   inputOf,
   neutralOptions,
   neutralRequest,
+  prepareCharts,
   type Rect,
 } from '@mapstudio/core';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { masked, resultOf, textsOf, ZONES } from '../../../core/src/charts/testing/index.ts';
 import { texts } from '../texts.ts';
 import { altOf, type BlockData, contentOf } from './content.ts';
 import { fakeMeasurer } from './testing.ts';
+
+beforeAll(() => prepareCharts(['bar']));
 
 const common = {
   mode: 'auto',

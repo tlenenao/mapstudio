@@ -39,7 +39,7 @@ test('a form that is not there yet says so, in the drawing and in its descriptio
   );
 });
 test('a family is loaded once, and only for the forms asked', async () => {
-  await charts.prepareCharts(['bar', 'waffle', 'waffle']);
+  await charts.prepareCharts(['waffle', 'waffle']);
   await charts.prepareCharts(['slope', 'waffle']);
   expect(loads).toEqual(['TIME']);
   expect(charts.chartProblems('waffle', input())).toEqual([]);
@@ -48,9 +48,10 @@ test('a family is loaded once, and only for the forms asked', async () => {
   // The family is there, not the form.
   expect(charts.chartProblems('timeline', input())).toEqual(['unavailable']);
 });
-test('the forms of phase 1 need no loading, and every other form has a family', async () => {
+test('every form has a family, none is there before it is asked for', async () => {
   const basic = chartKindSchema.options.slice(0, 7);
-  await charts.prepareCharts(basic);
+  for (const kind of basic) expect(charts.chartProblems(kind, input())).toEqual(['unavailable']);
+  await charts.prepareCharts(['bar']);
   expect(loads).toEqual([]);
   for (const kind of basic) expect(charts.chartProblems(kind, input())).not.toContain('unavailable');
   await charts.prepareCharts(chartKindSchema.options);
@@ -70,6 +71,8 @@ test('a family that fails says so, and hides none of the others', async () => {
 });
 test('the forms to offer are those that are there', async () => {
   const basic = chartKindSchema.options.slice(0, 7);
+  expect(charts.availableCharts()).toEqual([]);
+  await charts.prepareCharts(['donut']);
   expect(charts.availableCharts()).toEqual(basic);
   await charts.prepareCharts(chartKindSchema.options);
   expect(charts.availableCharts()).toEqual([...basic, 'lollipop', 'slope', 'waffle', 'scatter']);
@@ -107,6 +110,7 @@ test('no form shows what is protected, nor draws nothing', async () => {
   expect(charts.chartProblems('waffle', input({ points: [], total: null }))).toEqual(['no-data']);
 });
 test('advises the forms that answer the question, the best first', async () => {
+  await charts.prepareCharts(['bar']);
   expect(charts.adviseCharts('what-share', input(five))).toEqual(['donut', 'stacked-bar-100']);
   await charts.prepareCharts(['waffle']);
   // Its problems keep a form out: too many slices for the ring, and a mean has no share.
