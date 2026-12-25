@@ -1,6 +1,7 @@
 import { idSchema, isoDateSchema, refSchema } from './common.ts';
 import { compareSchema, timeUnitSchema } from './data.ts';
 import { z } from './zod.ts';
+import { MAX_ZONES } from './zones.ts';
 
 // Only its types reach the application: in a file of its own, the schema weighs nothing there.
 export const dataPointSchema = z
@@ -34,6 +35,9 @@ export const dataPointSchema = z
   });
 export type DataPoint = z.infer<typeof dataPointSchema>;
 
+// Every zone of a map, and the rows without a zone.
+const pointsSchema = z.array(dataPointSchema).max(MAX_ZONES + 1);
+
 // Aggregated values only, never a row of a layer.
 export const dataResultSchema = z
   .strictObject({
@@ -52,7 +56,7 @@ export const dataResultSchema = z
       z.strictObject({ kind: z.literal('dimension'), dimension: idSchema, name: z.string() }),
     ]),
     compare: compareSchema,
-    points: z.array(dataPointSchema).max(1000),
+    points: pointsSchema,
     total: z.number().nullable(),
     // As for a point: `total` is then null.
     totalMasked: z.literal(true).optional(),
@@ -70,11 +74,11 @@ export const dataResultSchema = z
       .optional(),
     // Each with the same keys as `points`, in the same order.
     series: z
-      .array(
-        z.strictObject({ key: z.string(), label: z.string(), points: z.array(dataPointSchema).max(1000) }),
-      )
+      .array(z.strictObject({ key: z.string(), label: z.string(), points: pointsSchema }))
       .max(12)
       .optional(),
+    // All of it protected: `series` is then empty, as it is when there is no row at all.
+    seriesMasked: z.literal(true).optional(),
     source: z.strictObject({
       label: z.string(),
       updatedAt: z.iso.datetime().nullable(),
@@ -84,6 +88,9 @@ export const dataResultSchema = z
   .refine((result) => !result.totalMasked || result.total === null, { error: 'a masked total must be null' })
   .refine((result) => !result.previousTotalMasked || result.previousTotal == null, {
     error: 'a masked total must be null',
+  })
+  .refine((result) => !result.seriesMasked || result.series?.length === 0, {
+    error: 'masked series must be empty',
   })
   .refine(
     ({ points, series }) =>

@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Worker } from 'node:worker_threads';
 import { deflateSync } from 'node:zlib';
-import { convert } from '@mapstudio/core';
-import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
+import { convert, MAX_FILE_BYTES } from '@mapstudio/core';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, type PDFRef, PDFString } from 'pdf-lib';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { blackenPdf, pageDrawing } from './printer/black.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
@@ -114,6 +114,117 @@ test('warns of a gradient and of transparency, wherever they are', async () => {
     expect(await warningsFor({ G: state })).toEqual(['transparency-shift']);
   expect(await warningsFor({ G: { ca: 1, CA: 1, BM: 'Normal', SMask: 'None' } })).toEqual([]);
 });
+test.each([
+  ['a text that is not painted', 'BT /F1 9 Tf 3 Tr (A) Tj ET', ['hidden-content']],
+  ['a text that only cuts', 'BT /F1 9 Tf 7 Tr (A) Tj ET', ['hidden-content']],
+  ['a text painted again', 'BT /F1 9 Tf 3 Tr 0 Tr (A) Tj ET', []],
+  ['a text painted after a state', 'q 3 Tr Q BT /F1 9 Tf (A) Tj ET', []],
+  // Letters filled with a gradient or a picture: the text is the clip of what comes next.
+  ['a text that cuts an area', 'q BT /F1 9 Tf 7 Tr (A) Tj ET 0 0 9 9 re f Q', []],
+  ['a text that cuts a picture, in another state', 'q BT /F1 9 Tf 7 Tr (A) Tj ET q /Im0 Do Q Q', []],
+  [
+    'a text that cuts nothing before it is over',
+    'q BT /F1 9 Tf 7 Tr (A) Tj ET Q 0 0 9 9 re f',
+    ['hidden-content'],
+  ],
+  [
+    'a text that cuts nothing but what is elsewhere',
+    'q BT /F1 9 Tf 7 Tr (A) Tj ET 50 50 9 9 re f Q',
+    ['hidden-content'],
+  ],
+  ['a text cut in its last letter', 'q BT /F1 9 Tf 7 Tr (AAA) Tj [(A) -900 (A)] TJ ET 35 0 5 9 re f Q', []],
+  ['a text cut on its second line', 'q BT /F1 9 Tf 7 Tr (A) Tj 0 -40 Td (A) Tj ET 0 -40 9 9 re f Q', []],
+  ['a space', 'BT /F1 9 Tf 3 Tr ( ) Tj [(\\040) 9 <20 A0>] TJ ET', []],
+  ['a space beside a letter', 'BT /F1 9 Tf 3 Tr [( ) (A)] TJ ET', ['hidden-content']],
+  ['a space of two bytes', 'BT /F2 9 Tf 3 Tr <00200003> Tj ET', []],
+  ['two bytes', 'BT /F2 9 Tf 3 Tr <0020> Tj <2041> Tj ET', ['hidden-content']],
+  ['an empty text', 'BT /F1 9 Tf 3 Tr () Tj ET', []],
+])('tells of what the printer would get and nobody sees: %s', async (_label, form, expected) => {
+  const sheet = await sheetPdf({ size, form });
+  // As Chromium and most programs write their fonts.
+  const { context } = sheet;
+  for (const [, object] of context.enumerateIndirectObjects())
+    if (object instanceof PDFRawStream && object.dict.lookup(name('Subtype')) === name('Form')) {
+      const own = object.dict.lookup(name('Resources'), PDFDict);
+      own.lookup(name('Font'), PDFDict).set(name('F2'), context.obj({ Type: 'Font', Subtype: 'Type0' }));
+      own.set(name('XObject'), sheet.getPage(0).node.Resources()?.lookup(name('XObject')) as PDFDict);
+    }
+  expect((await prepared(sheet)).warnings).toEqual(expected);
+});
+// `Off` is not shown, `On` is. `Both` and `None` are shown with one of their layers.
+const layered = async (content: string, off = true) => {
+  const sheet = await sheetPdf({ size, content });
+  const { context } = sheet;
+  const [Off, On] = ['Notes', 'Roads'].map((label) =>
+    context.register(context.obj({ Type: 'OCG', Name: PDFString.of(label) })),
+  ) as [PDFRef, PDFRef];
+  const Both = { Type: 'OCMD', OCGs: [Off, On] };
+  const None = { Type: 'OCMD', OCGs: Off };
+  const own = sheet.getPage(0).node.Resources() as PDFDict;
+  own.set(name('Properties'), context.obj({ Off, On, Both, None }));
+  const drawings = own.lookup(name('XObject'), PDFDict);
+  const stream = context.stream('0 0 9 9 re f', { Type: 'XObject', Subtype: 'Form', OC: Off });
+  drawings.set(name('Fm1'), context.register(stream));
+  drawings.set(
+    name('Im1'),
+    context.register(context.stream('', { Type: 'XObject', Subtype: 'Image', OC: Off })),
+  );
+  sheet.catalog.set(name('OCProperties'), context.obj({ OCGs: [Off, On], D: { OFF: off ? [Off] : [] } }));
+  return (await prepared(sheet)).warnings;
+};
+test.each([
+  ['an area', '/OC /Off BDC 0 0 9 9 re f EMC', true],
+  ['a line', '/OC /Off BDC 0 0 m 9 9 l S EMC', true],
+  ['a picture', '/OC /Off BDC /Im0 Do EMC', true],
+  ['a text in a form', '/OC /Off BDC /Fm0 Do EMC', true],
+  ['what is inside a layer that is shown', '/OC /Off BDC /OC /On BDC 0 0 9 9 re f EMC EMC', true],
+  ['a form that is in the layer', '/Fm1 Do', true],
+  ['a picture that is in the layer', '/Im1 Do', true],
+  ['a group whose layers are all off', '/OC /None BDC 0 0 9 9 re f EMC', true],
+  ['a group with a layer that is shown', '/OC /Both BDC 0 0 9 9 re f EMC', false],
+  // As exports write the layers that they leave out.
+  ['nothing', '/OC /Off BDC q 0 0 9 9 re W n Q EMC 0 0 9 9 re f', false],
+  ['nothing, after a tag', '/P BMC EMC /OC /On BDC 0 0 9 9 re f EMC', false],
+])('a layer that is off is told when it holds something: %s', async (_label, content, isTold) => {
+  expect(await layered(content)).toEqual(isTold ? ['hidden-content'] : []);
+  expect(await layered(content, false)).toEqual([]);
+});
+test('a text drawn in a form takes the way to paint of what draws it', async () => {
+  const sheet = await sheetPdf({ size, content: '3 Tr /Fm0 Do' });
+  expect((await prepared(sheet)).warnings).toEqual(['hidden-content']);
+});
+test('a spot colour becomes the four inks: only a list of inks is converted', async () => {
+  const sheet = await sheetPdf({ size });
+  const { context } = sheet;
+  const tint = { FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: [0, 0.6, 1, 0], N: 1 };
+  const refs = [
+    ['Separation', 'Orange', 'DeviceCMYK', tint],
+    ['Separation', 'All', 'DeviceCMYK', tint],
+    // Already one of the four inks, or nothing.
+    ['Separation', 'Black', 'DeviceCMYK', tint],
+    ['Separation', 'None', 'DeviceCMYK', tint],
+    // Ghostscript 10.08.1 prints this black as cyan.
+    ['DeviceN', ['Black', 'Orange', 'None'], 'DeviceCMYK', tint],
+    // The same as the ink alone, which stays black.
+    ['DeviceN', ['Black'], 'DeviceCMYK', tint],
+    ['Separation', 'Text', 'DeviceCMYK', { ...tint, C1: [0, 0, 0, 1] }],
+    // Lighter at its most than the black ink.
+    ['Separation', 'Text', 'DeviceCMYK', { ...tint, C1: [0, 0, 0, 0.5] }],
+    ['Pattern', ['Separation', 'Orange', 'DeviceRGB', tint]],
+  ].map((space) => context.register(context.obj(space as never)));
+  const { pdf } = await prepared(sheet);
+  expect(refs.map((ref) => String(pdf.context.lookup(ref, PDFArray)).split(' <<')[0])).toEqual([
+    '[ /DeviceN [ /Ink0 ] /DeviceCMYK',
+    '[ /DeviceN [ /Ink0 ] /DeviceCMYK',
+    '[ /Separation /Black /DeviceCMYK',
+    '[ /Separation /None /DeviceCMYK',
+    '[ /DeviceN [ /Ink0 /Ink1 /None ] /DeviceCMYK',
+    '[ /Separation /Black /DeviceCMYK',
+    '[ /Separation /Black /DeviceCMYK',
+    '[ /DeviceN [ /Ink0 ] /DeviceCMYK',
+    '[ /Pattern [ /DeviceN [ /Ink0 ] /DeviceRGB',
+  ]);
+});
 test('a file in which something was lost is not given', async () => {
   await answer(await printerPdf({ form: 'BT /F1 9 Tf (A) Tj ET' }));
   const error = await toPrinterPdf(making, await (await sheetPdf({ size })).save(), document).catch(
@@ -192,7 +303,7 @@ test('a form drawn too often is refused before Ghostscript, with what to reduce'
   });
   expect(await readdir(folder)).not.toContain('args');
 });
-test('a result that Ghostscript made too long is refused, packed or by its size, with its own message', async () => {
+test('a result that Ghostscript made too long is refused, packed or by its size', async () => {
   const refusal = {
     message:
       'Once converted for a printer, the page is too long to check: remove the gradients along the lines of the maps, or show fewer objects',
@@ -201,8 +312,9 @@ test('a result that Ghostscript made too long is refused, packed or by its size,
   const printed = await (await sheetPdf({ size })).save();
   await answer(await printerPdf({ content: ' '.repeat(100_000_000) }));
   await expect(toPrinterPdf(making, printed, document)).rejects.toMatchObject(refusal);
-  await truncate(join(folder, 'answer.pdf'), 129 * 1024 * 1024);
-  await expect(toPrinterPdf(making, printed, document)).rejects.toMatchObject(refusal);
+  // The same limit as that of the service.
+  await truncate(join(folder, 'answer.pdf'), MAX_FILE_BYTES + 1);
+  await expect(toPrinterPdf(making, printed, document)).rejects.toMatchObject({ statusCode: 413 });
   expect(await readdir(join(folder, 'tmp'))).toEqual([]);
 }, 60_000);
 test('stops its thread at the signal', async () => {

@@ -1,17 +1,18 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
-import type { ComputedDocument, ExportWarning } from '@mapstudio/core';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFString } from 'pdf-lib';
+import { type ComputedDocument, type ExportWarning, MAX_FILE_BYTES } from '@mapstudio/core';
+import { PDFArray, PDFDict, type PDFDocument, PDFName, PDFNumber, PDFString } from 'pdf-lib';
 import type { Making } from './browsers.ts';
 import { formatOf } from './export-pdf.ts';
-import { failure } from './failure.ts';
+import { failure, tooLarge } from './failure.ts';
 import { runGhostscript, withTempFolder } from './files.ts';
 import { setPdfMetadata } from './metadata.ts';
+import { loadPdf } from './pdf.ts';
 import { blackenPdf } from './printer/black.ts';
 import { type Box, MARKS, pageBoxes } from './printer/boxes.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
-import { countObjects, everything, resultTooLong, verifyPrinterPdf } from './printer/verify.ts';
+import { countObjects, everything, INKS, verifyPrinterPdf } from './printer/verify.ts';
 import { runThread } from './thread.ts';
 
 export type PrinterResult = { pdf: Uint8Array; warnings: ExportWarning[] };
@@ -50,6 +51,32 @@ function removeLinks(pdf: PDFDocument): void {
     if (annots?.lookupMaybe(i, PDFDict)?.lookup(name('Subtype')) === name('Link')) annots.remove(i);
 }
 
+// Whether the four inks that replace a spot colour are the black one alone, as strong as it. Its greys then stay in it.
+function isBlackInk(space: PDFArray): boolean {
+  const tint = space.lookup(3);
+  if (space.lookup(2) !== name('DeviceCMYK') || !(tint instanceof PDFDict)) return false;
+  const is = (key: string, value: string) => String(tint.lookup(name(key))) === value;
+  return is('FunctionType', '2') && is('N', '1') && is('C0', '[ 0 0 0 0 ]') && is('C1', '[ 0 0 0 1 ]');
+}
+// A spot colour would ask for a fifth ink. Ghostscript converts a list of inks (DeviceN), and leaves a single one
+// (Separation) as it is. It takes a list with one of the four for something else, black for cyan: all get other names.
+// ponytail: under a palette, it converts neither. `verifyPrinterPdf` then refuses the file.
+function mixSpotColours(pdf: PDFDocument): void {
+  for (const space of everything(pdf)) {
+    if (!(space instanceof PDFArray) || space.size() < 4) continue;
+    const [family, inks] = [space.lookup(0), space.lookup(1)];
+    if (family !== name('Separation') && family !== name('DeviceN')) continue;
+    const names = inks instanceof PDFArray ? inks.asArray().map((_, i) => inks.lookup(i)) : [inks];
+    const [first] = names;
+    const isOurs = names.length === 1 && (INKS.has(first) || isBlackInk(space));
+    space.set(0, name(isOurs ? 'Separation' : 'DeviceN'));
+    const renamed = names.map((ink, i) => (ink === name('None') ? 'None' : `Ink${i}`));
+    space.set(1, isOurs ? (INKS.has(first) ? (first as PDFName) : name('Black')) : pdf.context.obj(renamed));
+    // What it says of each ink, by its name.
+    if (space.size() > 4) space.remove(4);
+  }
+}
+
 // What changes although the conversion succeeds. Our own drawings hold neither: they come from a map.
 function warningsOf(pdf: PDFDocument): ExportWarning[] {
   const warnings = new Set<ExportWarning>();
@@ -68,14 +95,12 @@ function warningsOf(pdf: PDFDocument): ExportWarning[] {
   return [...warnings].sort();
 }
 
-// Bytes. Outside the heap of the thread too. An A3 sheet covered by a photograph takes 20 MB.
-const MAX_RESULT = 128 * 1024 * 1024;
-
 /** What Ghostscript gets, from a sheet as printed. */
 export async function prepare(printed: Uint8Array, document: ComputedDocument) {
-  const source = await PDFDocument.load(printed, { updateMetadata: false });
+  const source = await loadPdf(printed);
   if (source.getPageCount() !== 1) throw new Error(`${source.getPageCount()} pages to convert`);
   const warnings = warningsOf(source);
+  mixSpotColours(source);
   blackenPdf(source);
   setBoxes(source, document);
   nameLayers(source);
@@ -83,8 +108,9 @@ export async function prepare(printed: Uint8Array, document: ComputedDocument) {
   setPdfMetadata(source, document);
   const before = await source.save();
   // What is too long to check is refused now, not after Ghostscript.
-  countObjects(await PDFDocument.load(before, { updateMetadata: false }));
-  return { before, warnings };
+  const { isHidden } = countObjects(await loadPdf(before));
+  if (isHidden) warnings.push('hidden-content');
+  return { before, warnings: warnings.sort() };
 }
 
 // The maps come from outside: their files are read in a thread of their own, with a limit on its memory. `signal` is
@@ -132,7 +158,7 @@ export async function toPrinterPdf(
     const [from, to] = [join(folder, 'page.pdf'), join(folder, 'printer.pdf')];
     await writeFile(from, before);
     await runGhostscript(printerOptions(profile, document.metadata, from, to), signal);
-    if ((await stat(to)).size > MAX_RESULT) throw resultTooLong();
+    if ((await stat(to)).size > MAX_FILE_BYTES) throw tooLarge();
     return readFile(to);
   });
   const problems = await inThread(signal, 'verify', before, pdf);

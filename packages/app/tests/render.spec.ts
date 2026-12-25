@@ -108,6 +108,39 @@ test('for a printer, paints the bleed and black marks around it, and nothing in 
   const above = await page.locator('main > div').evaluate((sheet) => sheet.getBoundingClientRect().width);
   expect((above * 25.4) / 96).toBeCloseTo(230, 1);
 });
+test('for a printer, a plain block that touches the edge goes on in the bleed, under the blocks after it', async ({
+  page,
+}) => {
+  const shape = (id: string, fill: string, x: number, y: number) =>
+    blockOf({ kind: 'shape', shape: 'rectangle', fill }, { id, rect: { x, y, width: 40, height: 20 } });
+  // The second one covers a part of the first one, up to the edge.
+  const shapes = [
+    shape('one', '#ff0000', 0, 40),
+    shape('two', '#0000ff', 0, 50),
+    shape('up', '#00ff00', 90, 0),
+  ];
+  const document = documentOf(shapes, { bleed: 3 });
+  // The colour painted at a place of the trimmed page, in millimetres.
+  const at = (margin: number, x: number, y: number) =>
+    page.evaluate(
+      ([x, y]) => {
+        const element = globalThis.document.elementFromPoint((x * 96) / 25.4, (y * 96) / 25.4) as Element;
+        const { backgroundColor } = getComputedStyle(element);
+        return backgroundColor === 'rgba(0, 0, 0, 0)' ? null : backgroundColor;
+      },
+      [margin + x, margin + y] as const,
+    );
+  await draw(page, document, undefined, 7);
+  const [red, green, blue] = ['rgb(255, 0, 0)', 'rgb(0, 255, 0)', 'rgb(0, 0, 255)'];
+  expect(await at(10, -2.5, 45)).toBe(red);
+  expect(await at(10, -2.5, 55)).toBe(blue);
+  expect(await at(10, 100, -2.5)).toBe(green);
+  expect(await at(10, -3.5, 45)).toBeNull();
+  // Neither beside, nor in the file that is not for a printer.
+  expect(await at(10, -2.5, 38)).toBeNull();
+  await draw(page, document);
+  await expect(page.locator('main > div > div > *')).toHaveCount(shapes.length);
+});
 test('draws one layer at a time, each block in one of them, and paints nothing else above', async ({
   page,
 }) => {

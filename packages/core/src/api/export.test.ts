@@ -66,6 +66,7 @@ test('the warnings of a file are read from its header, and no other word', () =>
     'gradient-rasterized',
     'transparency-shift',
   ]);
+  expect(exportWarningsOf('hidden-content')).toEqual(['hidden-content']);
   expect(exportWarningsOf('secret detail, transparency-shift')).toEqual(['transparency-shift']);
 });
 // From outside, and as heavy as it can be: read in one pass.

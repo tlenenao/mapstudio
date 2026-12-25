@@ -352,7 +352,10 @@ try {
     const document = documents[name];
     const { width, height, id } = FORMATS[document.pages[0].format];
     const limit = id.startsWith('a3') ? 60 : 15;
-    await check(`${name}: the PDF for a printer`, `its size; no warning; ${limit} s`, async () => {
+    // The map `turned` holds a cross in a layer that is off. That of `a4` holds nothing of the kind.
+    const told = name === 'maps' ? 'hidden-content' : null;
+    const rule = `its size; ${told ?? 'no warning'}; ${limit} s`;
+    await check(`${name}: the PDF for a printer`, rule, async () => {
       const { file, warnings, seconds } = await exportOf(document, 'pdf-printer', 'fifth');
       writeFileSync(resolve(forPrinter, `${name}.pdf`), file);
       writeFileSync(resolve(forPrinter, `${name}-standard.pdf`), files[name].pdf);
@@ -369,7 +372,7 @@ try {
         ...{ text, start: start - MARGIN, end: end - MARGIN, baseline: baseline - MARGIN },
       }));
       // Our own drawings hold neither a gradient nor a transparency, and nothing became a picture.
-      assert.equal(warnings, null);
+      assert.equal(warnings, told);
       const pictures = (await operatorsOf(file)).filter((operator) =>
         /^(?:paint(?!FormXObject)|shadingFill)/.test(operator),
       );

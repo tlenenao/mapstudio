@@ -24,8 +24,9 @@ export async function exportPrinterPdf(
   try {
     return await convertWith(maps);
   } catch (error) {
-    const { block: named, message } = error as Error & { block?: string };
-    if (signal.aborted || maps.length === 0 || named !== undefined) throw error;
+    const { block: named, message, statusCode } = error as Error & { block?: string; statusCode?: number };
+    // Too large a file is made of everything on the page.
+    if (signal.aborted || maps.length === 0 || named !== undefined || statusCode === 413) throw error;
     const fails = (some: readonly MapFrame[]) =>
       convertWith(some).then(
         () => false,

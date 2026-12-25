@@ -1,5 +1,5 @@
-export { renderChart } from './chart.ts';
-export { describeChart, describeKpi } from './describe.ts';
+export { pictureOf, renderChart, renderFigure, renderTable } from './chart.ts';
+export { describeChart, describeFigure, describeKpi, describeTable } from './describe.ts';
 export type { DrawContext, DrawingSize, MeasureText, TextFont } from './draw.ts';
 export type { FigureKind } from './figures.ts';
 export { renderKpi } from './kpi.ts';
@@ -9,9 +9,20 @@ export {
   availableCharts,
   chartProblems,
   chartRefusal,
+  figureProblem,
+  hiddenAnnotations,
   inputOf,
   isAdvice,
+  loadedFigures,
+  loadFigures,
+  loadTable,
+  markAt,
+  missingCharts,
+  PANELS,
+  prepareBlocks,
   prepareCharts,
+  questionOf,
+  tableProblem,
 } from './registry.ts';
 export type {
   Box,
@@ -25,6 +36,5 @@ export type {
   ZoneShapes,
 } from './shape.ts';
 export { PROBLEMS } from './shape.ts';
-/** `renderFigure` and `describeFigure`: too heavy for a page that has none of the figures that need them. */
-export const loadFigures = () => import('./figures.ts');
 export { svgToString } from './svg.ts';
+export type { TableChange, TableDecor, TableView } from './table.ts';

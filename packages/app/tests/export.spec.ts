@@ -113,11 +113,11 @@ test.describe('the file', () => {
     await expect(note).toBeVisible();
     // The checks are partial.
     await expect(dialog(page)).not.toContainText(/conforme|PDF\/X/);
-    let warnings = 'gradient-rasterized,transparency-shift';
+    let warnings = 'gradient-rasterized,transparency-shift,hidden-content';
     await page.route(ROUTE, (route) => give(route, '%PDF-1.7', { 'x-export-warnings': warnings }));
     await button(page, 'Exporter').click();
     await expect(said(page)).toHaveText(
-      /« Bilan ateliers 2025\.pdf » a commencé\. .*dégradé.*image.* .*transparence.*couleurs.*noir.*plusieurs encres/,
+      /« Bilan ateliers 2025\.pdf » a commencé\. .*dégradé.*image.* .*transparence.*couleurs.*noir.*plusieurs encres.* .*calques masqués.*texte invisible.*Retirez-les/,
     );
     await expectAccessible(page);
     await page.screenshot({ path: test.info().outputPath('dialog.png') });
@@ -198,6 +198,10 @@ test.describe('a page that is not ready', () => {
         problem('chart', 'no-comparison'),
         problem('error', texts.data.unknownIndicator),
         problem('error', texts.data.errors.token),
+        problem('error', texts.data.refusals['unknown-entity']),
+        { ...problem('error', texts.data.refusals['no-date-field']), isLasting: true },
+        problem('partial', 'L’indicateur « A » n’est pas affiché.'),
+        { ...problem('partial', 'L’indicateur « A » n’est pas affiché.'), isLasting: true },
         problem('too-long', '', 'gone'),
       ],
     });
@@ -206,6 +210,10 @@ test.describe('a page that is not ready', () => {
       /^Bloc Réparations : il faut une comparaison\. Ajoutez/,
       /^Bloc Réparations : Cet indicateur n’est plus disponible\. Choisissez-en un autre/,
       /^Bloc Réparations : Votre session ne permet plus de lire ces données\. Reconnectez-vous/,
+      /territoire est introuvable.* Choisissez un autre territoire, ou retirez le bloc\./,
+      /ni comparaison\. Changez les réglages du bloc, ou retirez-le\./,
+      /n’est pas affiché\. Réessayez, ou changez les réglages du bloc\./,
+      /n’est pas affiché\. Changez les réglages du bloc\./,
       // Never the identifier of a block, even of one that is not on the page.
       /^Bloc sans nom : le texte est trop long/,
     ]);
@@ -434,7 +442,8 @@ test.describe('a failure', () => {
     'not-found': /n’existe plus/,
     conflict: /Rechargez/,
     locked: /Reprenez/,
-    'too-large': /trop lourde.* Retirez/,
+    // Another try would give the same file.
+    'too-large': /^(?!.*[Rr]éessayez).*fichier est trop lourd.* Retirez/,
     quota: /une minute/,
     unavailable: /Réessayez dans un instant/,
     unreadable: /Signalez-la/,
@@ -487,7 +496,7 @@ test.describe('a failure', () => {
     await page.route(ROUTE, (route) => route.fulfill(answer));
     const alert = dialog(page).getByRole('alert');
     for (const [next, text] of [
-      [answer, /^Bloc Visites : la carte .*dégradés.*lignes.*transparences.*couches/],
+      [answer, /^Bloc Visites : la carte .*dégradés.*lignes.*transparences.*tons directs.*couches/],
       [{ status: 422, json: { error: 'map-refused' } }, /^Les cartes .*dégradés.*retirez-en une/],
       [{ status: 503, json: { error: 'unavailable' } }, /Réessayez.*« PDF, pour imprimer et partager »/],
     ] as const) {

@@ -100,7 +100,8 @@ function addText(drawn: Drawn, paragraphs: readonly FrozenParagraph[]): void {
 }
 
 const SIDES = 16;
-function ringsIn({ tag, attributes: a }: SvgNode): Point[][] {
+/** The outlines of a shape, without those of its children. */
+export function ringsIn({ tag, attributes: a }: SvgNode): Point[][] {
   const { x = 0, y = 0, width = 0, height = 0, cx = 0, cy = 0, r = 0 } = a;
   if (tag === 'rect') return [cornersOf({ x, y, width, height })];
   if (tag === 'path') return ringsOf(a.d ?? '');
@@ -183,8 +184,9 @@ function drawnBy(shown: ComputedBlock, { type }: Block, isJudged: boolean): Draw
   const { content } = shown;
   if (content.kind === 'text') addText(drawn, content.paragraphs);
   if (content.kind === 'drawing' && isJudged) {
-    addText(drawn, content.caption);
+    // The band of a panel is behind its title.
     addDrawing(drawn, content.drawing, content.drawingRect, !WORDLESS.includes(type));
+    addText(drawn, content.caption);
   }
   if (content.kind === 'shape' || content.kind === 'map') {
     const color = content.kind === 'map' ? content.background : content.fill;

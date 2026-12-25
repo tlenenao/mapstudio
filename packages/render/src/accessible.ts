@@ -15,7 +15,6 @@ import {
   decodePDFRawStream,
   PDFArray,
   PDFDict,
-  PDFDocument,
   PDFHexString,
   PDFName,
   type PDFObject,
@@ -26,6 +25,7 @@ import {
 import { failure } from './failure.ts';
 import { element, setPdfMetadata } from './metadata.ts';
 import { OPERATORS } from './overlay.ts';
+import { loadPdf } from './pdf.ts';
 import { runThread } from './thread.ts';
 
 const name = PDFName.of;
@@ -332,7 +332,7 @@ function xmpOf({ title, language, metadata }: ComputedDocument): string {
  * Refuses what it does not expect, rather than give a file that would not pass the checks.
  */
 export async function makeAccessible(pdf: Uint8Array, document: ComputedDocument): Promise<Uint8Array> {
-  const file = await PDFDocument.load(pdf, { updateMetadata: false, throwOnInvalidObject: true });
+  const file = await loadPdf(pdf, { throwOnInvalidObject: true });
   const { catalog, context } = file;
   if (file.getPageCount() !== 1) throw new Error(`${file.getPageCount()} pages instead of one`);
   const root = catalog.lookup(name('StructTreeRoot'));

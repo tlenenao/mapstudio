@@ -30,7 +30,7 @@ import {
 const ROWS = ['lollipop', 'dumbbell', 'ranking', 'reference-bar'] as const;
 const KINDS = [...ROWS, 'bullet'] as const;
 type Kind = (typeof KINDS)[number];
-beforeAll(() => prepareCharts(KINDS));
+beforeAll(() => prepareCharts([...KINDS, 'bar']));
 
 const FRAMES = [
   [60, 40],

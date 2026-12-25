@@ -11,6 +11,7 @@ import {
   inputOf,
   type PageTheme,
   type Paragraph,
+  prepareCharts,
   renderChart,
   renderKpi,
 } from '@mapstudio/core';
@@ -83,6 +84,7 @@ const map = (id: string, rect: Rect, alt: string, rotation = 0): ComputedBlock =
   content: { kind: 'map', files: { pdf: null, svg: null }, background: '#dfe7ec' },
 });
 
+await prepareCharts(['bar', 'line', 'donut']);
 const measurer = await createMeasurer(document.body, null);
 function draughtsman(theme: PageTheme, body: number) {
   const freeze = async (text: Paragraph[], role: TextInput['role'], width: number) => [

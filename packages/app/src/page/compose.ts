@@ -1,17 +1,20 @@
 import {
   type Block,
+  type BlockOf,
   blocksOfSlot,
+  type ChartInput,
   type ComputedBlock,
   type ComputedDocument,
-  chartProblems,
   chartRefusal,
   type DataResult,
   type Definition,
+  type DrawContext,
   type FontFamily,
   type FrozenParagraph,
+  figureProblem,
   GRID_TEMPLATE,
   type Grid,
-  inputOf,
+  hiddenAnnotations,
   layoutPage,
   missingGlyphs,
   type Page,
@@ -19,15 +22,18 @@ import {
   type PageTheme,
   type Paragraph,
   pageOf,
-  prepareCharts,
+  prepareBlocks,
   type Rect,
   readableText,
   type SvgNode,
   slotIdSchema,
+  tableProblem,
 } from '@mapstudio/core';
 import { sourcesText } from '../blocks/sources.ts';
+import { inputIn, isData, markOf, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
-import { altOf, type BlockData, contentOf, shownResult } from './content.ts';
+import { texts } from '../texts.ts';
+import { altOf, type BlockData, contentOf, spaceOf } from './content.ts';
 import { layersOf } from './layers.ts';
 
 export type { BlockData } from './content.ts';
@@ -48,8 +54,12 @@ export type BlockProblem = {
     | 'missing-glyph'
     | 'no-data'
     | 'chart'
+    // The chart is there, without some of its annotations. `detail` says which ones, and what to do.
+    | 'annotation'
     | 'loading'
     | 'error'
+    // Shown without its reference, or without another of its indicators.
+    | 'partial'
     | 'missing-alt'
     | 'missing-source'
     // A map placed without its file: open it, and wait until it is drawn.
@@ -58,6 +68,8 @@ export type BlockProblem = {
     | 'map-overlap'
     // A type that MapStudio cannot draw yet: remove the block.
     | 'not-drawn'
+    // Only for the PDF for a printer, from `preflight`: it touches the edge of the page and cannot go on in the bleed.
+    | 'no-bleed'
     // Only for the accessible PDF, from `preflight`. The first two are of the page: their block is ''.
     | 'nothing-to-read'
     | 'no-title'
@@ -67,9 +79,11 @@ export type BlockProblem = {
     | 'remote-picture'
     | 'title-order'
     | 'blank-title';
-  // The missing characters, the message of the error, the problem of the chart, the name of the source, or `text` for
+  // The missing characters, the message of the error or of what is missing, the problem of the chart, the name of the source, or `text` for
   // words that are off the sheet.
   detail: string;
+  // Of `error` and `partial`: another try would fail the same way.
+  isLasting?: true;
 };
 export type Composition = {
   // What was composed: the one of the editor may already be newer.
@@ -159,17 +173,63 @@ export function missingIn(content: ComputedBlock['content'], theme: PageTheme): 
   return [...missing].join('');
 }
 
-const isData = (block: Block) => block.type === 'kpi' || block.type === 'chart';
+/** Of all that a block shows: its other indicators and its reference may come from elsewhere. */
+function sourcesOf(data: BlockData | null): DataResult['source'][] {
+  const { result, others = [], reference } = shownIn(data) ?? {};
+  return [result, ...others, reference].flatMap((one) => (one ? [one.source] : []));
+}
 
-function dataProblem(block: Block, data: BlockData): Pick<BlockProblem, 'kind' | 'detail'> | null {
+// The names of the annotations that are not drawn. A larger frame would only show some of them.
+function annotationProblem(
+  { kind, options }: BlockOf<'chart'>,
+  input: ChartInput,
+  context: DrawContext | undefined,
+): Omit<BlockProblem, 'block'> | null {
+  // The usual case: nothing to draw again.
+  if (options.annotations.length === 0) return null;
+  const never = hiddenAnnotations(kind, input);
+  const hidden = never.length > 0 ? never : hiddenAnnotations(kind, input, context);
+  if (hidden.length === 0) return null;
+  const names = hidden.map((one) => one.label.trim() || texts.blocks.marks[markOf(one)]);
+  // Small charts have no room for any.
+  const inOne = { ...input, options: { ...options, multiples: false } };
+  const fix =
+    never.length === 0
+      ? 'room'
+      : options.multiples && hiddenAnnotations(kind, inOne).length < never.length
+        ? 'panels'
+        : 'form';
+  return { kind: 'annotation', detail: texts.blocks.hiddenMarks(names, fix) };
+}
+
+function dataProblem(
+  block: Block,
+  data: BlockData,
+  // Of the drawing: an annotation may find no room in it.
+  context: DrawContext | undefined,
+): Omit<BlockProblem, 'block'> | null {
   if (data.status === 'loading') return { kind: 'loading', detail: '' };
-  if (data.status === 'error') return { kind: 'error', detail: data.message };
-  const { result } = data;
+  const lasting = data.isLasting && { isLasting: data.isLasting };
+  if (data.status === 'error') return { kind: 'error', detail: data.message, ...lasting };
+  const { loaded, failed } = data;
+  const { result } = loaded;
+  // Before the form of a chart, which would only say that it lacks what failed.
+  if (failed) return { kind: 'partial', detail: failed.join(' '), ...lasting };
   if (block.type === 'chart') {
-    const input = inputOf(result, { options: block.options });
-    const problem = chartRefusal(block.kind, input) ?? chartProblems(block.kind, input)[0];
-    if (!problem) return null;
+    const input = inputIn(block, loaded);
+    const problem = chartRefusal(block.kind, input);
+    if (!problem) return annotationProblem(block, input, context);
     return problem === 'no-data' ? { kind: 'no-data', detail: '' } : { kind: 'chart', detail: problem };
+  }
+  if (block.type === 'kpi') {
+    const problem = figureProblem(block.kind, inputIn(block, loaded));
+    if (problem) return { kind: 'chart', detail: problem };
+  }
+  if (block.type === 'table') {
+    const problem = tableProblem();
+    if (problem) return { kind: 'chart', detail: problem };
+    // Its rows are there, even without a total.
+    if (result.points.length > 0) return null;
   }
   return result.total === null && !result.totalMasked ? { kind: 'no-data', detail: '' } : null;
 }
@@ -201,10 +261,7 @@ export async function compose(
   const dataOf = (block: Block): BlockData | null =>
     isData(block) ? (results.get(block.id) ?? { status: 'loading' }) : null;
   const written = pageOf(definition);
-  const sources = readingOrder(written).flatMap((block): DataResult['source'][] => {
-    const result = shownResult(dataOf(block));
-    return result ? [result.source] : [];
-  });
+  const sources = readingOrder(written).flatMap((block) => sourcesOf(dataOf(block)));
   // The definition does not hold the text of the automatic sources: it comes with the data.
   const page: Page = {
     ...written,
@@ -214,31 +271,26 @@ export async function compose(
         : block,
     ),
   };
-  // Without its file, a form says that it is not available: the rest of the page is still there.
-  await prepareCharts(page.blocks.flatMap((block) => (block.type === 'chart' ? [block.kind] : []))).catch(
-    () => {},
-  );
+  // Without its file, a form says that it is not loaded: the rest of the page is still there.
+  await prepareBlocks(page.blocks).catch(() => {});
   const layout = await layOut(page, input, measurer);
   const placed = readingOrder(page).filter(({ id }) => Object.hasOwn(layout.rects, id));
 
   const before = new Map(previous?.document.pages[0]?.blocks.map((block) => [block.id, block]));
+  const contextOf = (content: ComputedBlock['content']) =>
+    content.kind === 'drawing' ? spaceOf(content.drawing)?.context : undefined;
   const computed: { block: Block; shown: ComputedBlock }[] = [];
   for (const block of placed) {
     const old = before.get(block.id);
     const rect = layout.rects[block.id] as Rect;
     const data = dataOf(block);
+    const content = await contentOf(block, { rect, grid: layout.grid, theme, data, measurer });
     const next: ComputedBlock = {
       id: block.id,
       rect: { ...rect },
       rotation: block.placement.mode === 'free' ? block.placement.rotation : 0,
-      alt: altOf(block, data),
-      content: await contentOf(block, {
-        rect,
-        grid: layout.grid,
-        theme,
-        data,
-        measurer,
-      }),
+      alt: altOf(block, data, contextOf(content)),
+      content,
     };
     computed.push({ block, shown: old && same(old, next) ? old : next });
   }
@@ -256,16 +308,18 @@ export async function compose(
   for (const { block, shown } of computed) {
     const add = (kind: BlockProblem['kind'], detail = '') => problems.push({ block: block.id, kind, detail });
     const data = dataOf(block);
-    const problem = data && dataProblem(block, data);
-    if (problem) add(problem.kind, problem.detail);
+    const problem = data && dataProblem(block, data, contextOf(shown.content));
+    if (problem) problems.push({ block: block.id, ...problem });
     const missing = missingIn(shown.content, theme);
     if (missing) add('missing-glyph', missing);
     const pictured = shown.content.kind === 'drawing' || shown.content.kind === 'map';
     // A block of data describes itself, once they are there.
     if (pictured && shown.alt === null && !data) add('missing-alt');
     if (!data) continue;
-    const label = shownResult(data)?.source.label ?? '';
-    if (!cited.some((text) => text.includes(letters(label)))) add('missing-source', label);
+    // Without data yet: a source that nobody can name.
+    const labels = new Set(sourcesOf(data).map(({ label }) => label));
+    for (const label of labels.size > 0 ? labels : [''])
+      if (!cited.some((text) => text.includes(letters(label)))) add('missing-source', label);
   }
   const drawn = { format: definition.parameters.format, blocks: computed.map(({ shown }) => shown) };
   for (const block of layersOf(drawn).conflicts) problems.push({ block, kind: 'map-overlap', detail: '' });

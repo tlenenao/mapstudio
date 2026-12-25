@@ -1,21 +1,31 @@
 import {
   type BlockOf,
   computedBlockSchema,
+  contrastRatio,
   type DataResult,
   DEFAULT_THEME,
   describeChart,
   describeKpi,
   gridOf,
   inputOf,
+  loadFigures,
+  loadTable,
   neutralOptions,
   neutralRequest,
+  type PageTheme,
+  prepareCharts,
   type Rect,
+  SKINS,
+  type SvgNode,
+  themeOf,
 } from '@mapstudio/core';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { masked, resultOf, textsOf, ZONES } from '../../../core/src/charts/testing/index.ts';
 import { texts } from '../texts.ts';
 import { altOf, type BlockData, contentOf } from './content.ts';
-import { fakeMeasurer } from './testing.ts';
+import { fakeMeasurer, ready } from './testing.ts';
+
+beforeAll(() => prepareCharts(['bar']));
 
 const common = {
   mode: 'auto',
@@ -36,15 +46,19 @@ const chart: BlockOf<'chart'> = {
   options: neutralOptions(),
 };
 const single = resultOf({ grouping: { kind: 'none' }, points: [] });
-const ready = (result: DataResult): BlockData => ({ status: 'ready', result });
 const RECT = { x: 10, y: 20, width: 80, height: 50 };
 
 /** Always one that the schema of the document accepts. */
-async function drawn(block: BlockOf<'kpi' | 'chart'>, data: BlockData, rect: Rect = RECT) {
+async function drawn(
+  block: BlockOf<'kpi' | 'chart' | 'table'>,
+  data: BlockData,
+  rect: Rect = RECT,
+  theme: PageTheme = DEFAULT_THEME,
+) {
   const content = await contentOf(block, {
     rect,
     grid: gridOf('a4-portrait', 'standard'),
-    theme: DEFAULT_THEME,
+    theme,
     data,
     measurer: fakeMeasurer().measurer,
   });
@@ -68,6 +82,36 @@ describe('a key figure', () => {
     const named = { ...kpi, label: 'Vélos réparés' };
     expect((await drawn(named, ready(single))).labels).toContain('Vélos réparés');
     expect(altOf(named, ready(single))).toMatch(/^Vélos réparés : 240/);
+  });
+});
+
+// Before the others: what is not loaded yet is only seen once.
+describe('a table and a key figure with its drawing', () => {
+  const table: BlockOf<'table'> = {
+    ...common,
+    ...{ id: 't', type: 'table', title: null },
+    decor: { bars: true, arrows: false, heat: false, sparkline: false },
+  };
+  const progress: BlockOf<'kpi'> = { ...kpi, kind: 'progress', target: { value: 300, label: 'Objectif' } };
+  it('say that their file did not come, then draw', async () => {
+    expect((await drawn(table, ready(resultOf()))).labels.join(' ')).toContain('n’a pas pu être chargé');
+    expect(altOf(table, ready(resultOf()))).toContain('n’a pas pu être chargé');
+    expect((await drawn(progress, ready(single))).labels.join(' ')).toContain('n’a pas pu être chargé');
+    await Promise.all([loadTable(), loadFigures()]);
+    const { labels, words } = await drawn(table, ready(resultOf()));
+    expect(words).toBe('Réparations par zone');
+    expect(labels).toEqual(expect.arrayContaining(['Indigo', '51']));
+    expect(altOf(table, ready(resultOf()))).toMatch(/^Tableau « Réparations par zone ».*Indigo/);
+    expect((await drawn(progress, ready(single))).labels.join(' ')).toMatch(/240.*Objectif/);
+    expect(altOf(progress, ready(single))).toMatch(/^Réparations : 240.*Objectif/);
+  });
+  it('a protected group is said, and its value cannot be found', async () => {
+    const [first, ...others] = ZONES;
+    const result = resultOf({ points: [...others, masked(first?.key ?? '')] });
+    const { labels } = await drawn(table, ready(result));
+    const said = `${labels.join(' ')} ${altOf(table, ready(result))}`;
+    expect(said).toContain('protégé');
+    expect(said).not.toMatch(/\b(51|240)\b/);
   });
 });
 
@@ -97,6 +141,42 @@ describe('a chart', () => {
     const alt = altOf(chart, ready(result));
     expect(alt).toBe(describeChart('bar', inputOf(result)));
     expect(alt).not.toMatch(/240|51/);
+  });
+});
+
+describe('beside a value', () => {
+  const sector = resultOf({ grouping: { kind: 'none' }, points: [], name: 'Son secteur', total: 1200 });
+  it('a key figure names its reference and gives it, under its title', async () => {
+    const { words, drawingRect } = await drawn(kpi, ready(single, { reference: sector }));
+    expect(words).toBe('Son secteur : 1\u202f200');
+    expect(drawingRect.y).toBeGreaterThan(words.length);
+    expect(drawingRect.y + drawingRect.height).toBeCloseTo(50);
+  });
+  it('a chart does not write the value of its reference, which could give a hidden group away', async () => {
+    const { words } = await drawn(chart, ready(resultOf(), { reference: sector }));
+    expect(words).toBe('Par zone');
+  });
+  it('a masked reference is said to be, without its value', async () => {
+    const reference: DataResult = { ...sector, total: null, totalMasked: true };
+    for (const block of [kpi, chart])
+      expect((await drawn(block, ready(single, { reference }))).words).toMatch(/Référence masquée$/);
+  });
+  it('says once that some of the data are provisional, whichever they are', async () => {
+    const provisional: DataResult = { ...sector, provisional: true };
+    for (const more of [{ others: [provisional] }, { reference: provisional }, {}]) {
+      const main: DataResult = Object.keys(more).length === 0 ? { ...single, provisional: true } : single;
+      const { words } = await drawn(chart, ready(main, more));
+      expect(words).toBe('Par zoneDonnées provisoires');
+    }
+  });
+  it('a chart that compares draws the reference', async () => {
+    await prepareCharts(['reference-bar']);
+    const bars: BlockOf<'chart'> = { ...chart, kind: 'reference-bar' };
+    const { labels } = await drawn(
+      bars,
+      ready(resultOf({ additivity: 'none' }), { reference: { ...sector, total: 40 } }),
+    );
+    expect(labels.join(' ')).toContain('Son secteur');
   });
 });
 
@@ -154,7 +234,10 @@ describe('without a value', () => {
   });
   it('shows the last one paler, and says that it is being read again', async () => {
     const before = await drawn(kpi, ready(single));
-    const loading: BlockData = { status: 'loading', previous: single };
+    const loading: BlockData = {
+      status: 'loading',
+      previous: { result: single, others: [], reference: null },
+    };
     const now = await drawn(kpi, loading);
     expect(now.labels).toEqual(before.labels);
     expect(before.drawing.attributes.fill).toBe('#000000');
@@ -163,5 +246,126 @@ describe('without a value', () => {
     expect(altOf(kpi, loading)).toBe(alt);
     // Neither does the text of the author claim that it is current.
     expect(altOf({ ...kpi, alt: 'Deux cent quarante' }, loading)).toMatch(/^Mise à jour en cours\./);
+  });
+});
+
+describe('a skin', () => {
+  const themes = SKINS.map(({ id }) => themeOf(`${id}@1`, SKINS) as PageTheme);
+  const themed = (id: string) => themes.find(({ ref }) => ref === `${id}@1`) as PageTheme;
+  const all = (node: SvgNode): SvgNode[] => [
+    node,
+    ...node.children.flatMap((child) => (typeof child === 'string' ? [] : all(child))),
+  ];
+  const paintsOf = (node: SvgNode) => new Set(all(node).flatMap(({ attributes: a }) => [a.fill, a.stroke]));
+  const at = (id: string, block: BlockOf<'kpi' | 'chart'>, data: BlockData, rect = RECT) =>
+    drawn(block, data, rect, themed(id));
+
+  it('puts a panel behind the figures, or a line above them', async () => {
+    for (const block of [kpi, chart]) {
+      const data = ready(block === kpi ? single : resultOf());
+      const [editorial, institutional, sober] = await Promise.all(
+        ['editorial', 'institutional', 'sober'].map((id) => at(id, block, data)),
+      );
+      expect(paintsOf(editorial?.drawing as SvgNode)).not.toContain(themed('editorial').colors.surface);
+      for (const [id, shown] of [
+        ['institutional', institutional],
+        ['sober', sober],
+      ] as const)
+        expect(shown?.drawing.children[0]).toMatchObject({
+          attributes: { fill: themed(id).colors.surface },
+        });
+      expect(paintsOf(institutional?.drawing as SvgNode)).toContain(themed('institutional').colors.primary);
+    }
+  });
+  it('writes a title that is read on its band', async () => {
+    const { caption, drawingRect } = await at('institutional', chart, ready(resultOf()));
+    const { primary, onPrimary } = themed('institutional').colors;
+    expect(caption[0]?.style.color).toBe(onPrimary);
+    expect(contrastRatio(onPrimary, primary)).toBeGreaterThanOrEqual(4.5);
+    // Inside its panel, on both sides.
+    const [line] = caption[0]?.lines ?? [];
+    expect(line?.x).toBeGreaterThan(1);
+    expect((line?.x ?? 0) + (line?.width ?? 0)).toBeLessThan(RECT.width - 1);
+    expect(drawingRect).toEqual({ x: 0, y: 0, width: RECT.width, height: RECT.height });
+  });
+  it('gives an indicator its colour, by its rank on the page', async () => {
+    for (const { ref, series } of themes) {
+      const [id = ''] = ref.split('@');
+      for (const rank of [0, 1, 8]) {
+        const { drawing } = await at(id, chart, { ...ready(resultOf()), rank });
+        const own = series[rank % 8] as string;
+        // Without its panel, which has the colour of the page.
+        const paints = paintsOf(drawing.children.at(-1) as SvgNode);
+        expect(paints).toContain(own);
+        for (const other of series.filter((color) => color !== own)) expect(paints).not.toContain(other);
+      }
+    }
+  });
+  it('writes a figure in the colour of its indicator, still read when it is pale', async () => {
+    for (const { ref, titleWeight, panel, colors } of themes)
+      for (const data of [
+        ready(single),
+        { status: 'loading', previous: { result: single, others: [], reference: null } } as const,
+      ]) {
+        const { drawing } = await at(ref.split('@')[0] as string, kpi, { ...data, rank: 1 });
+        const figure = all(drawing).find(({ children }) => children[0] === '240');
+        expect(figure?.attributes['font-weight']).toBe(titleWeight);
+        // What is really behind it: its panel, or the page.
+        const behind = panel === 'none' ? colors.background : colors.surface;
+        if (panel !== 'none') expect(paintsOf(drawing)).toContain(behind);
+        expect(contrastRatio(figure?.attributes.fill ?? '', behind)).toBeGreaterThanOrEqual(4.5);
+      }
+  });
+  it('writes only the figure in the font of the titles, and measures it so', async () => {
+    const { title, body } = themed('editorial').fonts;
+    expect(title).not.toBe(body);
+    const compared = resultOf({
+      grouping: { kind: 'none' },
+      points: [],
+      compare: 'previous-year',
+      previousTotal: 200,
+    });
+    const { measurer } = fakeMeasurer();
+    const measured = new Map<string, string>();
+    const content = await contentOf(kpi, {
+      ...{ rect: RECT, grid: gridOf('a4-portrait', 'standard'), theme: themed('editorial') },
+      data: ready(compared),
+      measurer: {
+        ...measurer,
+        measureText: (text, font) => {
+          measured.set(text, font.family);
+          return measurer.measureText(text, font);
+        },
+      },
+    });
+    if (content.kind !== 'drawing') throw new Error(content.kind);
+    expect(content.drawing.attributes['font-family']).toBe(`'${body}'`);
+    const written = all(content.drawing).filter(({ tag }) => tag === 'text');
+    // The figure, its label and its change.
+    expect(written.length).toBeGreaterThan(2);
+    for (const { attributes, children } of written) {
+      const text = String(children[0]);
+      expect(attributes['font-family']).toBe(text === '240' ? `'${title}'` : undefined);
+      expect(measured.get(text)).toBe(text === '240' ? title : body);
+    }
+  });
+  it('stays valid in any frame', async () => {
+    for (const { ref } of themes)
+      for (const [width, height] of [
+        [80, 5],
+        [4, 60],
+        [1, 1],
+      ] as const)
+        for (const block of [kpi, chart])
+          for (const data of [ready(single), { status: 'loading' }, { status: 'error', message: 'Refusé' }])
+            await at(ref.split('@')[0] as string, block, data as BlockData, { ...RECT, width, height });
+  });
+  it('pales every colour of a drawing that is being read again, but not its panel', async () => {
+    const now = await at('sober', kpi, {
+      status: 'loading',
+      previous: { result: single, others: [], reference: null },
+    });
+    expect(now.drawing.children[0]).toMatchObject({ attributes: { fill: themed('sober').colors.surface } });
+    expect(now.drawing.attributes.fill).not.toBe('#000000');
   });
 });

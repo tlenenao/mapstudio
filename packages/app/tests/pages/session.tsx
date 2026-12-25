@@ -32,9 +32,9 @@ const during = (definition: Definition, year: number): Definition => ({
   parameters: { ...definition.parameters, period: { kind: 'year', year } },
 });
 function write(data: BlockData): string {
-  if (data.status === 'ready') return `${data.result.total}`;
+  if (data.status === 'ready') return `${data.loaded.result.total}`;
   if (data.status === 'error') return data.message;
-  return data.previous ? `(${data.previous.total})` : '…';
+  return data.previous ? `(${data.previous.result.total})` : '…';
 }
 
 let maps = 0;

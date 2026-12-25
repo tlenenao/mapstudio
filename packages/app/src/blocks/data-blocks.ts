@@ -10,10 +10,11 @@ import {
   neutralRequest,
   pageOf,
   type SlotId,
+  type SplitBy,
 } from '@mapstudio/core';
+import { type DataBlock, isData } from '../data/bindings.ts';
 import { insertBlock } from '../editor/placement.ts';
 
-export type DataBlock = BlockOf<'kpi' | 'chart'>;
 export type WrittenRole = Extract<BlockOf<'text'>['role'], 'title' | 'subtitle' | 'body'>;
 export const refOf = ({ id, version }: Indicator) => `${id}@${version}`;
 
@@ -24,12 +25,18 @@ function groupFor({ dimensions: [dimension], date }: Indicator): GroupBy {
 
 export function dataBlock(type: DataBlock['type'], id: string, indicator: Indicator): DataBlock {
   const common = { id, mode: 'auto', alt: null } as const;
-  const bound = (groupBy: GroupBy): DataBlock['data'] => ({
-    from: 'catalogue',
-    request: { indicator: refOf(indicator), groupBy, compare: 'none', ...neutralRequest() },
+  const bound = (groupBy: GroupBy) => ({
+    from: 'catalogue' as const,
+    request: { indicator: refOf(indicator), groupBy, compare: 'none' as const, ...neutralRequest() },
   });
   // The rank is given on insertion.
   const placed = (slot: SlotId) => ({ placement: { mode: 'grid' as const, slot, order: 0, span: null } });
+  if (type === 'table')
+    return {
+      ...{ ...common, ...placed('main'), type, title: null },
+      decor: { bars: true, arrows: false, heat: false, sparkline: false },
+      data: bound(groupFor(indicator)),
+    };
   return type === 'kpi'
     ? {
         ...{ ...common, ...placed('hero'), type, kind: 'figure', target: null, label: null },
@@ -74,21 +81,61 @@ export const hasAutoSources = (definition: Definition): boolean =>
 /** With the sources, when it is the first one: the author may have removed them since. */
 export function insertData(draft: Definition, block: DataBlock, sourcesId: string): void {
   const alone = !pageOf(draft).blocks.some(
-    (other) =>
-      other.type === 'kpi' || other.type === 'chart' || (other.type === 'text' && other.role === 'sources'),
+    (other) => isData(other) || (other.type === 'text' && other.role === 'sources'),
   );
   append(draft, block);
   if (alone) addSources(draft, sourcesId);
 }
 
+const idOf = (ref: string) => ref.slice(0, ref.lastIndexOf('@'));
+/** The version offered, when it was published after this one. */
+export const newerOf = (ref: string, offered: readonly Indicator[]): Indicator | undefined =>
+  offered.find(({ id, version }) => id === idOf(ref) && version > Number(ref.slice(id.length + 1)));
+/** Everything that a block names, at once: one step to undo. */
+export function updateIndicators(data: DataRequest, offered: readonly Indicator[]): void {
+  const main = newerOf(data.indicator, offered);
+  if (main) changeIndicator(data, main);
+  data.with = data.with.map((ref) => {
+    const newer = newerOf(ref, offered);
+    return newer ? refOf(newer) : ref;
+  });
+}
+
+/** Whether it can be cut that way. */
+export const knows = ({ date, dimensions }: Indicator, by: GroupBy | SplitBy): boolean =>
+  by.kind === 'none' ||
+  (by.kind === 'time' ? date !== null : dimensions.some(({ id }) => id === by.dimension));
+
+// Two groupings must not share it.
+const fieldOf = ({ dimensions }: Indicator, by: GroupBy | SplitBy) =>
+  by.kind === 'dimension' ? dimensions.find(({ id }) => id === by.dimension)?.field : by.kind;
+/** Whether the groups can be cut again that way. */
+export const canSplit = (indicator: Indicator, groupBy: GroupBy, by: SplitBy): boolean =>
+  groupBy.kind !== 'none' && knows(indicator, by) && fieldOf(indicator, by) !== fieldOf(indicator, groupBy);
+
+/** Without what the client would refuse for these groups. */
+export function tidy(data: DataRequest, indicator: Indicator): void {
+  const { groupBy, splitBy } = data;
+  const { kind } = indicator.measure;
+  if (splitBy && !canSplit(indicator, groupBy, splitBy)) data.splitBy = null;
+  if (!['count', 'sum'].includes(kind)) data.normaliseBy = null;
+  if (groupBy.kind === 'none' || ['count', 'distinct', 'rate'].includes(kind)) data.spread = false;
+}
+
+/** Keeps what the new indicator can still answer. */
 export function changeIndicator(data: DataRequest, indicator: Indicator): void {
-  const { groupBy } = data;
   data.indicator = refOf(indicator);
-  const known =
-    groupBy.kind === 'none' ||
-    (groupBy.kind === 'time'
-      ? indicator.date !== null
-      : indicator.dimensions.some(({ id }) => id === groupBy.dimension));
-  if (!known) data.groupBy = groupFor(indicator);
-  if (!indicator.date) data.compare = 'none';
+  data.with = data.with.filter((ref) => idOf(ref) !== indicator.id);
+  if (!knows(indicator, data.groupBy)) {
+    data.groupBy = groupFor(indicator);
+    // They were chosen for the groups of before: nothing says that they have the new ones.
+    data.with = [];
+  }
+  const { date, references, entityFields } = indicator;
+  const { entity, reference } = data;
+  tidy(data, indicator);
+  if (!date) data.compare = 'none';
+  // Those of the page stay: the block says that it cannot follow them.
+  if (entity && !Object.hasOwn(entityFields, entity.level)) delete data.entity;
+  if (!references.some(({ id }) => id === reference)) data.reference = null;
 }

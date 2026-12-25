@@ -6,6 +6,8 @@ import { request } from './envelope.ts';
 
 // A page with its maps does not fit in the 2 MB of the other requests. For the service and the renderer alike.
 export const MAX_EXPORT_BYTES = 40 * 1024 * 1024;
+// Of the file made, for both too. An A3 page of noise at 300 dpi is a PNG of 52 MB.
+export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 export const exportOutputSchema = z.enum(['pdf', 'png', 'svg', 'pdf-accessible', 'pdf-printer']);
 export type ExportOutput = z.infer<typeof exportOutputSchema>;
 export const exportRequestSchema = request(
@@ -14,7 +16,7 @@ export const exportRequestSchema = request(
 export type ExportRequest = z.infer<typeof exportRequestSchema>;
 
 // What changed in the PDF for a printer although it was made. Without a schema: the application reads them.
-export const EXPORT_WARNINGS = ['gradient-rasterized', 'transparency-shift'] as const;
+export const EXPORT_WARNINGS = ['gradient-rasterized', 'transparency-shift', 'hidden-content'] as const;
 export type ExportWarning = (typeof EXPORT_WARNINGS)[number];
 export const EXPORT_WARNINGS_HEADER = 'X-Export-Warnings';
 /** From the value of this header. Any other word is left out. */

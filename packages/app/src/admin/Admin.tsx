@@ -1,9 +1,10 @@
-import { type CatalogueKind, catalogueContentSchemas, type Right } from '@mapstudio/core';
-import { Banner, Button, Dialog } from '@mapstudio/ui';
+import type { CatalogueKind, Right } from '@mapstudio/core';
+import { Banner, Button } from '@mapstudio/ui';
 import {
-  type ComponentType,
   type KeyboardEvent,
   type ReactNode,
+  useCallback,
+  useEffect,
   useState,
   useSyncExternalStore,
 } from 'react';
@@ -18,41 +19,32 @@ import { texts as common } from '../texts.ts';
 import styles from './admin.module.css';
 import { createCatalogue, type Entry } from './api.ts';
 import { createKeeper, type Edited, type Keeper } from './draft.ts';
-import { EntryForm, type FormProps } from './EntryForm.tsx';
 import { EntryList } from './EntryList.tsx';
 import type { Draft } from './fields.ts';
-import { IndicatorForm } from './IndicatorCheck.tsx';
 import { type Message, reloading } from './Notice.tsx';
 
-const SubjectForm = (props: FormProps) => (
-  <EntryForm {...props} schema={catalogueContentSchemas.subject} labels={texts.labels.subject} />
-);
-/** The data client is only for the trial and the fields of the layers. */
-function IndicatorPanel(props: FormProps): ReactNode {
-  const data = useAnswer(props.session.openData);
-  if (data === 'waiting') return <p role="status">{common.loading}</p>;
-  if (!data.failed) return <IndicatorForm {...props} data={data.value} />;
-  return (
-    <Banner tone="error" action={reloading}>
-      {common.session.unavailable}
-    </Banner>
-  );
-}
+// On demand: the lists are shown first.
+const loadForms = () => import('./forms.tsx');
+type Forms = Awaited<ReturnType<typeof loadForms>>;
 
-/** Each part of the catalogue that a person can manage: the right it asks for, and its form. */
+/** Each part of the catalogue that a person can manage: and the right it asks for. */
 export const TABS: readonly {
   kind: CatalogueKind & keyof typeof texts.sorts;
   right: Right;
-  Form: ComponentType<FormProps>;
 }[] = [
-  { kind: 'subject', right: 'indicators', Form: SubjectForm },
-  { kind: 'indicator', right: 'indicators', Form: IndicatorPanel },
+  { kind: 'subject', right: 'indicators' },
+  { kind: 'indicator', right: 'indicators' },
 ];
 
 const UNTOUCHED = { aside: [], isTyped: false, isDirty: false, unsure: null };
 const HOME = '/';
 const PANEL = 'admin-panel';
 const tabId = (kind: string) => `admin-tab-${kind}`;
+
+// Always the same one, or each render would take the focus back.
+const takeFocus = (element: HTMLElement | null) => {
+  if (document.activeElement === document.body) element?.focus();
+};
 
 function LostSession({ auth, keeper }: Pick<Session, 'auth'> & { keeper: Keeper }): ReactNode {
   const { status } = useSyncExternalStore(auth.subscribe, auth.getState);
@@ -111,7 +103,25 @@ function Manager({
   // What the person asked for, while they are asked whether they lose their work.
   const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
 
+  // Asked for once the list is there: ready before the first press on a button. A failure is told then.
+  const [forms, setForms] = useState<Forms | 'failed' | null>(null);
+  const load = useCallback(
+    () =>
+      void loadForms().then(
+        (loaded) => setForms(loaded),
+        () => setForms('failed'),
+      ),
+    [],
+  );
+  useEffect(load, []);
+  const isLoaded = forms !== null && forms !== 'failed';
+  const isWaiting = edited !== null && forms === null;
+
   const open = (next: Edited, isKept = false) => {
+    if (forms === 'failed') {
+      setForms(null);
+      load();
+    }
     setIsRestored(isKept);
     setEdited(next);
   };
@@ -125,11 +135,17 @@ function Manager({
   const leave = (go: () => void) => {
     // What is on its way would be published anyway.
     if (isSending) return;
-    if (edited?.isDirty) setLeaving({ go });
-    else go();
+    if (!edited?.isDirty) go();
+    else if (isLoaded) setLeaving({ go });
+    // Taken back, but its form did not load.
+    else if (confirm(texts.leave.text)) go();
   };
   const choose = (next: number) => {
-    if (next === rank) return;
+    if (next === rank) {
+      // From a form, or from what says that it did not load, its own tab leads back to the list.
+      if (edited) leave(() => close(null));
+      return;
+    }
     leave(() => {
       close(null);
       setIsBack(false);
@@ -153,6 +169,7 @@ function Manager({
     const next = Object.hasOwn(to, event.key) ? to[event.key] : undefined;
     if (next === undefined) return;
     event.preventDefault();
+    if (next === rank) return;
     choose(next);
   };
   const edit = async ({ kind, id, version, content }: Entry) => {
@@ -168,7 +185,7 @@ function Manager({
     const key = `${current.kind}:new:${crypto.randomUUID()}`;
     open({ key, kind: current.kind, base: null, draft: {}, ...UNTOUCHED });
   };
-  const { Form } = current;
+  const Form = isLoaded ? forms.FORMS[current.kind] : undefined;
   return (
     <>
       <header className={styles.actions}>
@@ -191,6 +208,7 @@ function Manager({
       <main className={styles.screen}>
         <h1>{texts.title}</h1>
         <LostSession auth={auth} keeper={keeper} />
+        {session.lacksProjection && <Banner tone="info">{texts.noProjection}</Banner>}
         <div role="tablist" aria-label={texts.tabs} className={styles.tabs}>
           {tabs.map((tab, i) => (
             <button
@@ -210,7 +228,19 @@ function Manager({
           ))}
         </div>
         <div role="tabpanel" id={PANEL} aria-labelledby={tabId(current.kind)} className={styles.panel}>
-          {edited ? (
+          {edited && forms === 'failed' && (
+            // The button that asked for the form is gone.
+            <div ref={takeFocus} tabIndex={-1}>
+              <Banner tone="error" action={reloading}>
+                {texts.form.notLoaded}
+              </Banner>
+            </div>
+          )}
+          {/* Always there: a region added with its text may not be announced. */}
+          <p role="status" className={isWaiting ? '' : styles.hidden}>
+            {isWaiting && common.loading}
+          </p>
+          {edited && Form && (
             <Form
               session={session}
               api={api}
@@ -225,7 +255,8 @@ function Manager({
               onPublished={close}
               onClose={() => leave(() => close(null))}
             />
-          ) : (
+          )}
+          {!edited && (
             <EntryList
               key={current.kind}
               kind={current.kind}
@@ -238,27 +269,16 @@ function Manager({
           )}
         </div>
       </main>
-      <Dialog
-        title={texts.leave.title}
-        isOpen={leaving !== null}
-        onClose={() => setLeaving(null)}
-        actions={
-          <>
-            <Button onPress={() => setLeaving(null)}>{texts.leave.stay}</Button>
-            <Button
-              variant="danger"
-              onPress={() => {
-                setLeaving(null);
-                leaving?.go();
-              }}
-            >
-              {texts.leave.leave}
-            </Button>
-          </>
-        }
-      >
-        {texts.leave.text}
-      </Dialog>
+      {isLoaded && (
+        <forms.LeaveDialog
+          isOpen={leaving !== null}
+          onStay={() => setLeaving(null)}
+          onLeave={() => {
+            setLeaving(null);
+            leaving?.go();
+          }}
+        />
+      )}
     </>
   );
 }

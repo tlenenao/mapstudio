@@ -43,6 +43,8 @@
 .description {
   color: var(--ms-color-muted);
   font-size: var(--ms-text-small);
+  /* One reason per line. */
+  white-space: pre-line;
 
   &:empty {
     display: none;

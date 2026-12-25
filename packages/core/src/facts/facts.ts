@@ -1,6 +1,5 @@
 import { changeOf, formatNumber } from '../charts/numbers.ts';
-import { partsOf as chartPartsOf, marksOf, NONE, OTHERS } from '../charts/points.ts';
-import { chartProblems, inputOf } from '../charts/registry.ts';
+import { partsOf as chartPartsOf, MAX_PARTS, marksOf, NONE, OTHERS, share } from '../charts/points.ts';
 import type { DataResult } from '../schema/index.ts';
 import { type Angle, MIN_SCORE, scoreOf } from './score.ts';
 
@@ -269,7 +268,7 @@ function partsOf(input: FactInput) {
 function shareOf({ key, value }: Known, result: DataResult, total: number): FactValue {
   const marks = marksOf(result);
   const whole = total - sum(marks.map((mark) => mark.value ?? 0)) <= total * 1e-9;
-  const drawn = whole && chartProblems('stacked-bar-100', inputOf(result)).length === 0;
+  const drawn = whole && share(MAX_PARTS)({ result }).length === 0;
   const parts = drawn ? chartPartsOf(marks, total) : null;
   const tenths = parts?.[marks.findIndex((mark) => mark.key === key)]?.tenths ?? 0;
   // 0 or 100 would be said of a share that is only near.

@@ -7,16 +7,15 @@ import {
   PDFArray,
   type PDFContext,
   PDFDict,
-  PDFDocument,
   PDFName,
   PDFNull,
   PDFNumber,
   type PDFObject,
-  PDFParser,
   PDFRawStream,
   PDFRef,
 } from 'pdf-lib';
 import { failure } from './failure.ts';
+import { loadPdf, WholeParser } from './pdf.ts';
 import { runThread } from './thread.ts';
 
 export type MapFrame = {
@@ -133,7 +132,7 @@ const DRAWN = nameSet('Form', 'Image');
 const dictOf = (object: PDFObject | undefined) =>
   object instanceof PDFRawStream ? object.dict : object instanceof PDFDict ? object : null;
 
-class Parser extends PDFParser {
+class Parser extends WholeParser {
   private left = MAX_UNPACKED;
   private refusal: MapError | null = null;
 
@@ -499,7 +498,7 @@ async function named<T>(
 
 // Without limits on time and heap: exported for the tests only. Everything else calls `overlay`.
 export async function compose({ below, above, maps, offset, band = 0 }: OverlayInput): Promise<Uint8Array> {
-  const pdf = await PDFDocument.load(below, { updateMetadata: false });
+  const pdf = await loadPdf(below);
   const { context } = pdf;
   const page = await named(500, 'Page', below, () => {
     const sheet = sheetOf(context);

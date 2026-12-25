@@ -8,6 +8,7 @@ import {
   exportWarningsOf,
   idSchema,
   MAX_EXPORT_BYTES,
+  MAX_FILE_BYTES,
 } from '@mapstudio/core';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Dependencies } from '../app.ts';
@@ -23,8 +24,6 @@ const EXPORTS_AT_ONCE = 2;
 const TIMEOUT_MS = 75_000;
 // To take the file. A proxy takes it at once; without a limit, one person would keep both places.
 const TAKING_MS = 60_000;
-// An A3 page of noise at 300 dpi is a PNG of 52 MB. Nothing holds the whole file.
-const MAX_FILE_BYTES = 64 * 1024 * 1024;
 const TYPES: Record<ExportOutput, string> = {
   pdf: 'application/pdf',
   'pdf-accessible': 'application/pdf',
@@ -93,6 +92,8 @@ export const exportRoutes =
         throw new ApiFailure('map-refused', block.success ? { block: block.data } : {});
       }
       await body?.cancel();
+      // The same page would weigh as much the next time.
+      if (status === 413 || (ok && size > MAX_FILE_BYTES)) throw new ApiFailure('too-large');
       // In a file, which only the renderer reads.
       if (status === 400) throw new ApiFailure('invalid');
       if (status === 503) throw new ApiFailure('busy', { reason: 'RENDER_BUSY' });

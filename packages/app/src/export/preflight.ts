@@ -6,7 +6,6 @@ import {
   type ExportOutput,
   FORMATS,
   type FrozenParagraph,
-  isAdvice,
   pageOf,
   type Rect,
   remotePictureMap,
@@ -14,17 +13,18 @@ import {
   tooHeavyMap,
 } from '@mapstudio/core';
 import type { BlockProblem, Composition } from '../page/compose.ts';
+import { stopsAtEdge } from '../page/edges.ts';
 import { covers, shapeOf } from '../page/layers.ts';
 
 // The others stop the export: something is missing on the page, or it would tell something false.
-const WARNINGS: readonly BlockProblem['kind'][] = ['no-data', 'missing-alt'];
+const WARNINGS: readonly BlockProblem['kind'][] = ['no-data', 'annotation', 'missing-alt', 'no-bleed'];
 // The page only shows a frame with their name: `contentOf`. The task that draws one changes its line.
 const NOT_DRAWN: Record<BlockType, boolean> = {
   text: false,
   kpi: false,
   chart: false,
   map: false,
-  table: true,
+  table: false,
   pictogram: true,
   image: true,
   shape: false,
@@ -135,10 +135,12 @@ export function preflight(
   const problems = found.filter(({ kind }) => file === 'pdf' || kind !== 'map-overlap');
   const drawn = new Map(document.pages[0]?.blocks.map(({ id, content }) => [id, content]));
   const told = new Set(problems.filter(({ kind }) => !WARNINGS.includes(kind)).map(({ block }) => block));
-  const undrawn = pageOf(definition).blocks.flatMap(({ id, type }): BlockProblem[] => {
+  const undrawn = pageOf(definition).blocks.flatMap((block): BlockProblem[] => {
+    const { id, type } = block;
     const content = drawn.get(id);
     if (!content || told.has(id)) return [];
-    if (NOT_DRAWN[type] || (type === 'shape' && content.kind === 'drawing'))
+    const isTyped = block.type === 'table' && block.data.from === 'table';
+    if (NOT_DRAWN[type] || isTyped || (type === 'shape' && content.kind === 'drawing'))
       return [{ block: id, kind: 'not-drawn', detail: '' }];
     if (type !== 'map') return [];
     return content.kind === 'map' && content.files[file] !== null
@@ -149,6 +151,10 @@ export function preflight(
   const isAccessible = output === 'pdf-accessible';
   const heavy = isAccessible ? tooHeavyMap(document) : null;
   const remote = isAccessible && !heavy ? remotePictureMap(document) : null;
+  const atEdge =
+    page && output === 'pdf-printer'
+      ? page.blocks.filter((block) => stopsAtEdge(block, page.format, document.bleed))
+      : [];
   // Otherwise, the file is called by its main title.
   const needsTitle = definition.title.mode === 'auto';
   const isTold = ({ block, kind }: BlockProblem) =>
@@ -161,11 +167,10 @@ export function preflight(
     ...undrawn,
     ...(heavy ? [{ block: heavy, kind: 'heavy-map', detail: '' } as const] : []),
     ...(remote ? [{ block: remote, kind: 'remote-picture', detail: '' } as const] : []),
+    ...atEdge.map(({ id }) => ({ block: id, kind: 'no-bleed', detail: '' }) as const),
     ...(isAccessible && page ? unheard(page, needsTitle).filter((problem) => !isTold(problem)) : []),
   ];
-  const isWarning = ({ kind, detail }: BlockProblem) =>
-    kind === 'chart'
-      ? isAdvice(detail)
-      : WARNINGS.includes(kind) && !(kind === 'missing-alt' && isAccessible);
+  const isWarning = ({ kind }: BlockProblem) =>
+    WARNINGS.includes(kind) && !(kind === 'missing-alt' && isAccessible);
   return { blocking: all.filter((problem) => !isWarning(problem)), warnings: all.filter(isWarning) };
 }
