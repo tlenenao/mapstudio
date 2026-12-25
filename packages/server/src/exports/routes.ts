@@ -127,7 +127,8 @@ export const exportRoutes =
       // `fetch` fails when the file has another size.
       const size = Number(headers.get('content-length'));
       if (ok && file && size > 0 && size <= MAX_FILE_BYTES)
-        return { file, size, warnings: exportWarningsOf(headers.get(EXPORT_WARNINGS_HEADER)) };
+        // Read from now on: `fetch` empties the body, without an error, of an answer that nobody holds any more.
+        return { file: file.values(), size, warnings: exportWarningsOf(headers.get(EXPORT_WARNINGS_HEADER)) };
       if (status === 422) {
         // Of its answer, only an identifier: its words may come from the file.
         const answer =
@@ -159,6 +160,8 @@ export const exportRoutes =
           if (last) yield last;
           last = part;
         }
+        // Before the trace: nobody gets this one.
+        if (!last) throw new ApiFailure('unavailable', { reason: 'FILE_EMPTY' });
         await keep(hash.digest('hex'));
       } catch (error) {
         // Fastify writes it in the log.
