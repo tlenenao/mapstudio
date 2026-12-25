@@ -7,7 +7,7 @@ import { flushSync } from 'react-dom';
 import { useStore } from 'zustand';
 import { isUncited, SidePanel } from '../blocks/SidePanel.tsx';
 import { questionOf } from '../data/bindings.ts';
-import type { VersionState } from '../data/useBlockData.ts';
+import { todayIn, type VersionState } from '../data/useBlockData.ts';
 import type { MapSession } from '../map/open.ts';
 import { useMaps } from '../map/useMaps.ts';
 import type { BlockData, Composer, Composition } from '../page/compose.ts';
@@ -37,6 +37,7 @@ function warningsOf({ definition, layout, problems }: Composition, ofMaps: strin
         case 'error':
         case 'partial':
         case 'annotation':
+        case 'map-legend':
           return say(detail);
         case 'no-data':
           return say(`${texts.blocks.problems['no-data']}.`);
@@ -180,6 +181,11 @@ export function EditorScreen({
     // With new results, a list that failed may be there.
   }, [entity, entities, zonings, results]);
 
+  const hasMap = useStore(store, ({ history }) =>
+    pageOf(history.definition).blocks.some(({ type }) => type === 'map'),
+  );
+  const { maps, shown, seen, place, ...ofMaps } = useMaps(session, hasMap, entity);
+  const ofPage = maps ? seen : undefined;
   // Another try composes the page again, which asks again for the forms that did not load.
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -195,6 +201,9 @@ export function EditorScreen({
         metadata,
         timeZone: settings.timeZone,
         about: { ...settings, versions, entityName, isBehind: questionOf(definition) !== question },
+        today: todayIn(settings.timeZone).toString(),
+        maps: ofPage,
+        place,
       });
       composer.settled().catch(() => setFailed(true));
     };
@@ -203,12 +212,21 @@ export function EditorScreen({
     return store.subscribe((state, before) => {
       if (state.history !== before.history) ask();
     });
-  }, [composer, composerRef, store, results, metadata, settings, versions, tries, entityName, question]);
+  }, [
+    composer,
+    composerRef,
+    store,
+    results,
+    metadata,
+    settings,
+    versions,
+    tries,
+    entityName,
+    question,
+    ofPage,
+    place,
+  ]);
 
-  const hasMap = useStore(store, ({ history }) =>
-    pageOf(history.definition).blocks.some(({ type }) => type === 'map'),
-  );
-  const { maps, shown, ...ofMaps } = useMaps(session, hasMap);
   const warnings = [
     ...(ofMaps.failed ? [texts.blocks.mapsNotLoaded] : []),
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
@@ -253,7 +271,7 @@ export function EditorScreen({
         reopenable={maps ? [...shown.values()].filter(maps.mayReopen).length : 0}
         mayRetry={ofMaps.failed}
         onRetry={() => {
-          if (ofMaps.failed) ofMaps.retry();
+          ofMaps.retry();
           onRetry();
           setTries(tries + 1);
         }}

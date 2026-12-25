@@ -15,6 +15,7 @@ import type { SvgAttributes, SvgNode } from '../schema/computed.ts';
 import type { MapContent, MapExtent } from '../schema/map.ts';
 import type { PageTheme } from '../schema/page-theme.ts';
 import type { MapSymbol } from '../schema/renderer.ts';
+import { contrastRatio } from '../schema/theme.ts';
 import { convert } from '../schema/units.ts';
 import { groundFactor } from './ground.ts';
 import { hexOf, type Legend, type LegendEntry, titlesOf } from './legend.ts';
@@ -174,17 +175,20 @@ function drawSymbol(symbol: MapSymbol, cx: number, cy: number, em: number, theme
     return line ? [element('path', { d: pathOf(ends), fill: 'none', ...line })] : [];
   }
   if (symbol.type === 'esriSFS') {
-    // Without an edge, an area as light as the page would not be seen: a hairline closes it.
-    const line = lineOf(symbol.outline, 2 * width) ?? {
-      ...{ stroke: theme.colors.line, 'stroke-width': round(mm(THINNEST)) },
-    };
+    const color = symbol.color && symbol.style !== 'esriSFSNull' ? hexOf(symbol.color) : 'none';
+    const own = lineOf(symbol.outline, 2 * width);
+    // An area as light as the page would not be seen without an edge, or with a white one: a hairline closes it.
+    const isSeen = own && contrastRatio(String(own.stroke), theme.colors.background) >= 3;
+    const line =
+      own && (isSeen || color === 'none')
+        ? own
+        : { stroke: theme.colors.muted, 'stroke-width': round(mm(THINNEST)) };
     // A thicker one would hide the area.
     const edge = Math.min(line['stroke-width'] as number, height / 3);
     const box = {
       ...{ x: round(cx - (width - edge) / 2), y: round(cy - (height - edge) / 2) },
       ...{ width: round(width - edge), height: round(height - edge) },
     };
-    const color = symbol.color && symbol.style !== 'esriSFSNull' ? hexOf(symbol.color) : 'none';
     const hatch = HATCHES[symbol.style];
     const border = { ...line, 'stroke-width': round(edge) };
     if (!hatch || color === 'none') return [element('rect', { ...box, fill: color, ...border })];

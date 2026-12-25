@@ -1,7 +1,17 @@
 // The maps of the editor, against the fake services: live or a picture, moved, chosen, and what is said when one fails.
-import { type Block, newDefinition, type SlotId } from '@mapstudio/core';
+import {
+  type Block,
+  type BlockOf,
+  type Definition,
+  neutralLayer,
+  neutralSpec,
+  newDefinition,
+  newMapBlock,
+  type Renderer,
+  type SlotId,
+} from '@mapstudio/core';
 import type { Page } from '@playwright/test';
-import { type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
+import { ADDRESSES, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
@@ -40,8 +50,8 @@ test.afterEach(async ({ page, portal, maps }) => {
 });
 
 const map = (name: string, webmap: string | null, order: number, slot: SlotId = 'main'): Block => ({
-  ...{ id: name.toLowerCase(), type: 'map', mode: 'locked', alt: name, webmap, style: null, extent: 'auto' },
-  placement: { mode: 'grid', slot, order, span: null },
+  ...newMapBlock(name.toLowerCase(), { mode: 'grid', slot, order, span: null }, webmap),
+  alt: name,
 });
 const NOTE: Block = {
   ...{ id: 'note', type: 'text', role: 'body', mode: 'locked', alt: null },
@@ -141,6 +151,63 @@ test('four maps become pictures one after the other, and the two chosen last are
   await expect.poll(sizeOf).toBeGreaterThan(before + 20);
 });
 
+test('a map stored by version 2 is drawn as before, and one of version 3 with its own drawing', async ({
+  page,
+  service,
+}) => {
+  const own = map('Style', WEBMAPS.simple, 0) as BlockOf<'map'>;
+  const renderer: Renderer = {
+    type: 'simple',
+    symbol: { type: 'esriSFS', style: 'esriSFSSolid', color: [214, 40, 40, 255] },
+  };
+  own.basemap.source = { from: 'none' };
+  own.layers = [
+    {
+      ...neutralLayer('zones', ADDRESSES.zones),
+      style: { from: null, spec: neutralSpec('single'), renderer, edited: false },
+    },
+  ];
+  // As the first application with maps wrote it.
+  const { id, type, mode, alt, webmap, extent, placement } = own;
+  const old = { ...{ id, type, mode, alt, webmap, extent, placement }, style: null } as unknown as Block;
+  /** The share of the picture that is in the red of the style, and its mean colour. */
+  const look = async (name: string) => {
+    const picture = mapIn(page, name).locator('img');
+    await expect(picture).toBeVisible({ timeout: 60_000 });
+    return picture.evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
+      const context = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      const sum = [0, 0, 0];
+      let red = 0;
+      for (let at = 0; at < data.length; at += 4) {
+        const [r = 0, g = 0, b = 0] = data.subarray(at, at + 3);
+        for (const [i, one] of [r, g, b].entries()) sum[i] = (sum[i] ?? 0) + one;
+        if (Math.abs(r - 214) + Math.abs(g - 40) + Math.abs(b - 40) < 30) red++;
+      }
+      const pixels = data.length / 4;
+      return { red: red / pixels, mean: sum.map((one) => Math.round(one / pixels)) };
+    });
+  };
+  const looks = [];
+  for (const definition of [
+    pageOf(map('Style', WEBMAPS.simple, 0)),
+    { ...pageOf(old), schemaVersion: 2 } as unknown as Definition,
+    pageOf(own),
+  ]) {
+    service.seed(ID, definition);
+    if (looks.length === 0) await open(page);
+    else await page.reload();
+    looks.push(await look('Style'));
+  }
+  const [now, before, styled] = looks;
+  expect(before).toEqual(now);
+  expect(before?.red).toBe(0);
+  expect(styled?.red).toBeGreaterThan(0.1);
+});
+
 test('a map is chosen, moved with the keyboard, and undone in one step', async ({
   page,
   service,
@@ -193,6 +260,23 @@ test('a map is chosen, moved with the keyboard, and undone in one step', async (
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-moving]')).toHaveCount(0);
   await expect(frame(page, 'Synthetic map: simple')).toBeFocused();
+});
+
+test('an undo that brings back a map while another one is chosen: never five', async ({ page, service }) => {
+  service.seed(
+    ID,
+    pageOf(map('Un', null, 0), map('Deux', null, 1), map('Trois', null, 2), map('Quatre', null, 3)),
+  );
+  await open(page);
+  await frame(page, 'Quatre').click();
+  await page.keyboard.press('Delete');
+  await button(page, 'Carte').click();
+  await expect(button(page, 'Synthetic map: simple')).toBeVisible();
+  await button(page, /^Annuler/).click();
+  await expect(page.locator('[data-map]')).toHaveCount(4);
+  await button(page, 'Synthetic map: simple').click();
+  await expect(announced(page)).toContainText('Quatre cartes au plus');
+  await expect(page.locator('[data-map]')).toHaveCount(4);
 });
 
 test('a map that fails says why, keeps the page usable, and opens again', async ({ page, service, maps }) => {

@@ -25,6 +25,7 @@ import {
   slotIdSchema,
   type TextRole,
 } from '../../schema/index.ts';
+import { newMapBlock } from '../../style/neutral.ts';
 import { styleOf } from '../../text/index.ts';
 import type { CheckInput } from '../index.ts';
 
@@ -216,8 +217,8 @@ export const imageBlock = (
   ...{ ...common, id, type: 'image', placement, asset: 'photo', crop, tone: 'original', alt: 'Un atelier' },
 });
 export const mapBlock = (id: string, placement: Placement): BlockOf<'map'> => ({
-  ...{ ...common, id, type: 'map', placement, webmap: '0'.repeat(32), style: null, extent: 'auto' },
-  alt: 'Carte',
+  ...newMapBlock(id, placement, '0'.repeat(32)),
+  ...{ ...common, alt: 'Carte' },
 });
 
 export const pageWith = (

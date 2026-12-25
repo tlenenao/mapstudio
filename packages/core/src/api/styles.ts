@@ -24,7 +24,7 @@ export const mapStyleSchema = bounded(
     // A layer must be able to take it.
     .refine(
       ({ spec, renderer }) =>
-        layerSettingSchema.shape.style.safeParse({ from: null, spec, renderer }).success,
+        layerSettingSchema.shape.style.safeParse({ from: null, spec, renderer, edited: false }).success,
       { error: 'too many classes or categories', path: ['renderer'] },
     ),
 );

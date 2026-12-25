@@ -5,6 +5,7 @@ import {
   type ExportOutput,
   MAX_DRAWINGS_BYTES,
   neutralRequest,
+  newMapBlock,
 } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { definitionOf, freeBlock } from '../editor/testing.ts';
@@ -48,6 +49,7 @@ const compositionOf = (
   facts: [],
   written: new Map(),
   isWaiting: false,
+  ...{ extents: new Map(), wheres: new Map() },
 });
 const problem = (kind: BlockProblem['kind'], detail = ''): BlockProblem => ({ block: 'one', kind, detail });
 
@@ -96,8 +98,8 @@ test('keeps every problem, in the order of the page', () => {
 
 const { mode, placement } = freeBlock('map', 0, 0);
 const map: Block = {
-  ...{ id: 'map', type: 'map', mode, placement, alt: 'Carte' },
-  ...{ webmap: null, style: null, extent: 'auto' },
+  ...newMapBlock('map', placement),
+  ...{ mode, alt: 'Carte' },
 };
 const drawnMap = (pdf: string | null, svg: string | null) =>
   computed('map', { kind: 'map', files: { pdf, svg }, background: '#eeeeee' });
@@ -382,4 +384,16 @@ test('what stops at the edge of the page is told for a printer only, before the 
   });
   for (const output of ['pdf', 'png'] as const)
     expect(preflight(page, output)).toEqual({ blocking: [], warnings: [] });
+});
+test('what is wrong around a map is told of the map, once', () => {
+  const rect = { x: 10, y: 10, width: 40, height: 20 };
+  const map: Block = { ...newMapBlock('one', { mode: 'free', rect, rotation: 0, z: 1 }, null), alt: 'Carte' };
+  const out = { rect: { x: 900, y: 10, width: 40, height: 20 } };
+  const drawn = [
+    textBlock('title', ['h1', 'Titre']),
+    { ...textBlock('one', ['p', 'Carte']), ...out },
+    { ...textBlock('one-decor', ['p', 'Légende']), ...out },
+  ];
+  const { blocking } = preflight(compositionOf([], { blocks: [map], drawn }), 'pdf-accessible');
+  expect(blocking.filter(({ kind }) => kind === 'off-sheet')).toEqual([problem('off-sheet', 'text')]);
 });

@@ -12,12 +12,18 @@ import {
   type SvgNode,
   tooHeavyMap,
 } from '@mapstudio/core';
-import type { BlockProblem, Composition } from '../page/compose.ts';
+import { type BlockProblem, type Composition, decorIdOf } from '../page/compose.ts';
 import { stopsAtEdge } from '../page/edges.ts';
 import { covers, shapeOf } from '../page/layers.ts';
 
 // The others stop the export: something is missing on the page, or it would tell something false.
-const WARNINGS: readonly BlockProblem['kind'][] = ['no-data', 'annotation', 'missing-alt', 'no-bleed'];
+const WARNINGS: readonly BlockProblem['kind'][] = [
+  'no-data',
+  'annotation',
+  'map-legend',
+  'missing-alt',
+  'no-bleed',
+];
 // The page only shows a frame with their name: `contentOf`. The task that draws one changes its line.
 const NOT_DRAWN: Record<BlockType, boolean> = {
   text: false,
@@ -162,13 +168,20 @@ export function preflight(
     [...problems, ...undrawn].some(
       (other) => other.block === block && [kind, 'not-drawn'].includes(other.kind),
     );
+  // What is around a map belongs to it, and is told once with it.
+  const owners = new Map(pageOf(definition).blocks.map(({ id }) => [decorIdOf(id), id]));
+  const ofSheet = [
+    ...atEdge.map(({ id }): BlockProblem => ({ block: id, kind: 'no-bleed', detail: '' })),
+    ...(isAccessible && page ? unheard(page, needsTitle) : []),
+  ].map((problem) => ({ ...problem, block: owners.get(problem.block) ?? problem.block }));
+  const isFirst = ({ block, kind, detail }: BlockProblem, i: number) =>
+    i === ofSheet.findIndex((o) => o.block === block && o.kind === kind && o.detail === detail);
   const all = [
     ...problems,
     ...undrawn,
     ...(heavy ? [{ block: heavy, kind: 'heavy-map', detail: '' } as const] : []),
     ...(remote ? [{ block: remote, kind: 'remote-picture', detail: '' } as const] : []),
-    ...atEdge.map(({ id }) => ({ block: id, kind: 'no-bleed', detail: '' }) as const),
-    ...(isAccessible && page ? unheard(page, needsTitle).filter((problem) => !isTold(problem)) : []),
+    ...ofSheet.filter((problem, i) => isFirst(problem, i) && !isTold(problem)),
   ];
   const isWarning = ({ kind }: BlockProblem) =>
     WARNINGS.includes(kind) && !(kind === 'missing-alt' && isAccessible);

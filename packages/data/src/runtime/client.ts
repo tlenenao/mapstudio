@@ -10,6 +10,7 @@ import {
   planRequest,
 } from '../planner/plan.ts';
 import { entitiesOf, entityQuery, MAX_ENTITIES } from '../zoning/entities.ts';
+import type { ZoneExtent } from '../zoning/extent.ts';
 import { type Basis, basisOf, normalise } from '../zoning/normalise.ts';
 import { broader, closeTo, type EntityRow, inside, maskedLike, pathTo } from '../zoning/reference.ts';
 import {
@@ -71,6 +72,8 @@ export type DataClient = {
     signal: AbortSignal,
     around?: boolean,
   ): Promise<ZoneShapes>;
+  /** Where an entity is, in this projection. Read once for the session. */
+  extent(zoning: Zoning, entity: Entity, wkid: number, signal: AbortSignal): Promise<ZoneExtent>;
   /**
    * The total of the same indicator over the wider entity that `request.reference` names, under its label. Null:
    * no reference is asked, the request is about no entity, or this one has nothing wider at that level.
@@ -248,6 +251,7 @@ export function createDataClient({
   const shareRows = createShare<ComputeInput>(false);
   const shareEntities = createShare<readonly EntityRow[]>(true);
   const shareShapes = createShare<ZoneShapes>(false);
+  const shareExtents = createShare<ZoneExtent>(true);
 
   const trimmed = (layerUrl: string) => layerUrl.replace(/\/+$/, '');
   const addressOf = ({ source }: Pick<Indicator, 'source'>) => trimmed(source.layerUrl);
@@ -480,6 +484,20 @@ export function createDataClient({
           return reading(url, inner, (layer, own) =>
             readShapes({ zoning, aim, projection }, layer, everyRow(layer), (params, room) =>
               send(`${url}/query`, params, own, room),
+            ),
+          );
+        }),
+      ),
+    extent: (zoning, { code, level }, wkid, signal) =>
+      shareExtents(JSON.stringify([zoning, code, wkid]), signal, (stop) =>
+        guarded(stop, async (inner) => {
+          const { readExtent } = await import('../zoning/extent.ts').catch(() => {
+            throw new DataError('unreachable');
+          });
+          const url = addressOf(zoning);
+          return reading(url, inner, (layer, own) =>
+            readExtent({ zoning, entity: { code, level }, wkid }, layer, everyRow(layer), (params) =>
+              send(`${url}/query`, params, own),
             ),
           );
         }),
