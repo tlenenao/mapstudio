@@ -191,7 +191,8 @@ export function titleFrom(
     const title = assemble('heading', facts.slice(0, 1), '', wording);
     if (title.text.length > 0 && plainText(title.text).length <= MAX_TITLE) return title;
   }
-  const text = aboutOf([subject, entity], period, MAX_TITLE);
+  // Alone, the name of an entity is never cut: two of them may begin with the same words.
+  const text = aboutOf([subject, entity], period, subject ? MAX_TITLE : undefined);
   return {
     text: text ? [{ kind: 'heading', align: 'left', runs: [{ text }] }] : [],
     facts: [],

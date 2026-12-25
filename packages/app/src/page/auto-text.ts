@@ -42,7 +42,19 @@ export type AutoTexts = {
   said: ReadonlyMap<string, string>;
 };
 
-/** How much the frames have room for. The title: 2, a fact; 1, the names of the data; 0, without them. */
+/**
+ * As whole words. What only holds the name may be another place: "Zone 10", "Zone 1-bis", "Val-d'Ocre".
+ * ponytail: "Val de Ocre" is not told apart from "Ocre"; it would take the names of all the entities.
+ */
+const namesIn = (text: string, name: string) => {
+  const clean = (one: string) => one.normalize('NFC').replace(/\s+/g, ' ').trim();
+  const joined = "[\\p{L}\\p{M}\\p{N}\\p{Pd}_'’]";
+  const whole = `(?<!${joined}|\\p{N}[.,/])${RegExp.escape(clean(name))}(?!${joined}|[.,/]\\p{N})`;
+  return new RegExp(whole, 'u').test(clean(text));
+};
+
+/** How much the frames have room for. The title: 2, a fact; 1, the names of the data; 0, without them;
+ * -1, nor the entity, which the takeaways name. */
 type Room = { title: number; takeaways: number };
 const ROOM: Room = { title: 2, takeaways: 3 };
 const MAX_TITLE = 90;
@@ -53,7 +65,7 @@ function lessRoom(blocks: readonly Block[], overflowing: readonly string[], room
       (block) => block.type === 'text' && roles.includes(block.role) && overflowing.includes(block.id),
     );
   // The title and the subtitle share the banner.
-  if (room.title > 0 && isCut('title', 'subtitle')) return { ...room, title: room.title - 1 };
+  if (room.title > -1 && isCut('title', 'subtitle')) return { ...room, title: room.title - 1 };
   if (room.takeaways > 1 && isCut('takeaways')) return { ...room, takeaways: room.takeaways - 1 };
   return null;
 }
@@ -199,7 +211,9 @@ export function autoTexts(
     block.type === 'text' && block.mode === 'auto' && !lost.has(block.id) ? [block] : [],
   );
   const isThere = (role: string) => blocks.some((block) => block.role === role);
-  const names = new Set(isEmpty ? failed : all.map(({ loaded: { result } }) => result.name));
+  // The title is read with the period: what has no date is not named beside what has one.
+  const told = range ? all.filter(({ loaded: { result } }) => result.period) : all;
+  const names = new Set(isEmpty ? failed : told.map(({ loaded: { result } }) => result.name));
   const subject = about.subjects.find(({ id }) => id === parameters.subject)?.name ?? listOf(names);
   const period = range ? formatRange(range) : '';
   const entity = about.entityName ?? null;
@@ -217,19 +231,22 @@ export function autoTexts(
         ['title', 'subtitle'].includes(block.role) &&
         block.mode !== 'auto' &&
         !lost.has(block.id) &&
-        plainText(block.text).includes(entity),
+        namesIn(plainText(block.text), entity),
     );
-  const rest = { entity: isNamed ? null : entity, period: isThere('subtitle') ? '' : period };
+  const isBelow = room.title < 0 && !isNamed && isThere('takeaways') && facts.length > 0;
+  const inTitle = isBelow ? null : entity;
+  const rest = { entity: isNamed ? null : inTitle, period: isThere('subtitle') ? '' : period };
   // Rather left out than cut, when there is something else to say.
   const isLong =
-    room.title === 0 || [subject, rest.entity, rest.period].filter(Boolean).join(', ').length > MAX_TITLE;
+    (room.title < 1 && !isBelow) ||
+    [subject, rest.entity, rest.period].filter(Boolean).join(', ').length > MAX_TITLE;
   // Once on the page: a fact alone is for the takeaways, and the title says what the page is about.
   const hasFact =
     room.title === 2 && isNamed && isThere('title') && !(isThere('takeaways') && facts.length < 2);
   const title = titleFrom(
     hasFact ? facts : [],
-    isLong && (entity || period)
-      ? { subject: '', entity, period: entity ? rest.period : period }
+    isLong && (inTitle || period)
+      ? { subject: '', entity: inTitle, period: entity ? rest.period : period }
       : { subject, ...rest },
   );
   const next = takeaways(
@@ -237,7 +254,7 @@ export function autoTexts(
     room.takeaways,
   );
   const heading =
-    isNamed || isThere('title') || !entity
+    isNamed || (isThere('title') && !isBelow) || !entity
       ? texts.blocks.takeaways
       : `${texts.blocks.takeaways}\u00a0: ${entity}`;
   const below = heading.length + 1;

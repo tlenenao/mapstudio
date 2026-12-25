@@ -634,6 +634,16 @@ describe('the automatic texts', () => {
     expect(wordsOf(composition, 'takeaways')).toHaveLength(2);
     expect(composition.layout.overflowing).toEqual([]);
   });
+  it('name the entity above the takeaways when the title has no room for it', async () => {
+    const one = structuredClone(page);
+    one.parameters.entity = { level: 'zone', code: 'Z01' };
+    const entityName = 'Territoire '.repeat(11).trim();
+    const input = inputOf(one, { k: ready(compared(200)) });
+    const composition = await compose({ ...input, about: { ...ABOUT, entityName } }, measurer, null);
+    expect(wordsOf(composition, 'title')).toEqual(['Réparations']);
+    expect(wordsOf(composition, 'takeaways')?.[0]).toBe(`À retenir\u00a0: ${entityName}`);
+    expect(composition.layout.overflowing).not.toContain('title');
+  });
   it('are not computed on a page that has none', async () => {
     const { facts } = await composedAfter(ready(compared(200)), null, definitionOf(kpi('k')));
     expect(facts).toEqual([]);

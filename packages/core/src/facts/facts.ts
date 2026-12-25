@@ -386,6 +386,8 @@ const byText = (a: string, b: string) => (a < b ? -1 : Number(a > b));
 export function factsOf(inputs: readonly FactInput[], angle: Angle): Fact[] {
   const sorted = inputs
     .flatMap(knownOf)
+    // From 1 to 0 is no trend: a count this small moves by chance.
+    .filter(({ fact, few }) => fact.kind !== 'trend' || !few)
     .map(({ fact, size, few }): Fact => ({ ...fact, score: scoreOf(fact, size, few, angle) }))
     .filter(({ score }) => score >= MIN_SCORE)
     .sort((a, b) => b.score - a.score || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || byText(a.id, b.id));

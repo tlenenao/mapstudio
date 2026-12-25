@@ -193,6 +193,12 @@ test('name the entity of the page, and are never written from older data', async
   await open(page);
   const lines = block(page, 'takeaways').locator('[data-line]');
   await expect(lines).not.toHaveCount(0);
+  // Once its code is there, the editor of texts opens at once.
+  await frame(page, 'takeaways').dblclick();
+  await expect(typing(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(typing(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
   const held = Promise.withResolvers<void>();
   portal.before = (_, { where = '' }) => (where.includes('repaired_on') ? held.promise : undefined);
   await territory(page, 'Slate');

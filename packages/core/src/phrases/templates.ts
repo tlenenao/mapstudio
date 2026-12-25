@@ -80,12 +80,12 @@ export const TEMPLATES = {
     ],
   },
   share: within(
-    'la plus grande catégorie est « {category} », avec {share} {total}',
-    '« {category} » est la plus grande catégorie, avec {share} {total}',
+    '« {category} » arrive en tête, avec {share} {total}',
+    '« {category} » est en tête, avec {share} {total}',
   ),
   shareAmong: within(
-    'parmi les {shown}\u00a0catégories affichées, la plus grande est « {category} », avec {share} {total}',
-    '« {category} » est la plus grande des {shown}\u00a0catégories affichées, avec {share} {total}',
+    'parmi les {shown}\u00a0catégories affichées, « {category} » arrive en tête, avec {share} {total}',
+    '« {category} » arrive en tête parmi les {shown}\u00a0catégories affichées, avec {share} {total}',
   ),
   shareAlone: within(
     'la seule catégorie affichée, « {category} », représente {share} {total}',

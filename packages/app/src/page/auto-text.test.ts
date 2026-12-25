@@ -42,6 +42,7 @@ const figure = resultOf({
   ...{ grouping: { kind: 'none' }, points: [], compare: 'previous-year', previousTotal: 200 },
 });
 const zones = resultOf({ points: groups(60, 20, 10, 5, 3, 1, 1), total: 100 });
+const heading = (text: string): RichText[number] => ({ kind: 'heading', align: 'left', runs: [{ text }] });
 const plain = (text: RichText = []) =>
   text.map(({ runs }) => runs.map((run) => run.text).join('')).join('\n');
 
@@ -50,9 +51,13 @@ function write(
   more: Partial<Definition['parameters']> = {},
   indicator: Partial<Indicator> = {},
   roles: ('title' | 'subtitle' | 'takeaways')[] = ['title', 'subtitle', 'takeaways'],
+  { entityName = 'Zone 1', own = '' } = {},
 ) {
   const blocks = data.map(([block]) => block);
-  const definition = definitionOf(...roles.map(auto), ...blocks);
+  const definition = definitionOf(
+    ...(own ? [{ ...auto('title'), id: 'own', mode: 'locked' as const, text: [heading(own)] }] : []),
+    ...[...roles.map(auto), ...blocks],
+  );
   Object.assign(definition.parameters, more);
   const results = new Map(data.map(([{ id }, result, more]) => [id, ready(result, more)]));
   const one = {
@@ -62,7 +67,7 @@ function write(
   } as unknown as Indicator;
   const versions = new Map([['repairs@1', { status: 'ready' as const, indicator: one, retired: false }]]);
   const { texts, facts, said } = autoTexts(definition, blocks, results, {
-    ...{ versions, subjects: [], entityName: definition.parameters.entity && 'Zone 1' },
+    ...{ versions, subjects: [], entityName: definition.parameters.entity && entityName },
   });
   const of = (id: string) => plain(texts.get(id)?.text);
   return { title: of('title'), subtitle: of('subtitle'), takeaways: of('takeaways'), facts, said, texts };
@@ -143,6 +148,36 @@ test('the entity is named, whatever the blocks of the page', () => {
   expect(on('title').title).toBe('Réparations, Zone 1, année 2024');
   expect(on('takeaways').takeaways).toMatch(/^À retenir\u00a0: Zone 1\n/);
 });
+test.each([
+  ['Bilan de la Zone 1', 'Zone 1', true],
+  ['Zone 1, bilan (2024)', 'Zone 1', true],
+  ['Bilan\u00a0: «\u00a0E\u0301meraude\u00a0»', 'Émeraude', true],
+  ['Bilan de la Zone 10', 'Zone 1', false],
+  ['Bilan de la Zone 1-bis', 'Zone 1', false],
+  ['Bilan de la Zone 1.2', 'Zone 1', false],
+  ['Bilan de Sainte-Ocre', 'Ocre', false],
+  ['Bilan du Val d’Ocre', 'Ocre', false],
+  ['Bilan des Ocrés', 'Ocr', false],
+  ['Bilan des Ocre\u0301s', 'Ocre', false],
+  ['Bilan', 'Zone (1', false],
+])('a title of the author, "%s", names %s: %s', (own, entityName, isNamed) => {
+  const { takeaways } = write([[kpi('k'), figure]], { entity: CODE }, {}, ['takeaways'], { own, entityName });
+  expect(takeaways.split('\n')[0]).toBe(isNamed ? 'À retenir' : `À retenir\u00a0: ${entityName}`);
+});
+test('the title names no indicator without a date beside those of a period', () => {
+  const undated = resultOf({
+    ...{ grouping: { kind: 'none' }, points: [], total: 5 },
+    period: null,
+    name: 'Solde',
+  });
+  const both = write([
+    [kpi('k'), figure],
+    [kpi('l'), undated],
+  ]);
+  expect([both.title, both.subtitle]).toEqual(['Réparations', 'Année 2024']);
+  const alone = write([[kpi('l'), undated]]);
+  expect([alone.title, alone.subtitle]).toEqual(['Solde', '']);
+});
 test('data without a date are not told under the period of the others', () => {
   const page = write([
     [kpi('k'), resultOf({ grouping: { kind: 'none' }, points: [], total: 5 })],
@@ -163,6 +198,10 @@ test('a name that is too long for a title is left out, never cut', () => {
   const long = { ...figure, name: `Réparations ${'de matériel '.repeat(7)}` };
   expect(write([[kpi('k'), long]]).title).toBe('Année 2024');
   expect(write([[kpi('k'), long]], { entity: CODE }).title).toBe('Zone 1');
+  // Nor is the entity, that nothing else names.
+  const entityName = 'Territoire '.repeat(11).trim();
+  const page = write([[kpi('k'), figure]], { entity: CODE }, {}, ['title', 'takeaways'], { entityName });
+  expect(page.title).toBe(`${entityName}, année 2024`);
 });
 test('several names make one sentence', () => {
   const page = write([
