@@ -1,5 +1,12 @@
-import type { FrozenParagraph } from '@mapstudio/core';
+import type { DataResult, FrozenParagraph } from '@mapstudio/core';
+import type { BlockData, Loaded } from '../data/bindings.ts';
 import type { Measurer } from '../text/freeze.ts';
+
+/** A value, and what is beside it. */
+export const ready = (result: DataResult, more: Partial<Loaded> = {}): BlockData => ({
+  status: 'ready',
+  loaded: { result, others: [], reference: null, ...more },
+});
 
 // A paragraph is as many millimetres high as it has characters. Nothing is cached: every object is new.
 export function fakeMeasurer() {

@@ -21,7 +21,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { masked, resultOf, textsOf, ZONES } from '../../../core/src/charts/testing/index.ts';
 import { texts } from '../texts.ts';
 import { altOf, type BlockData, contentOf } from './content.ts';
-import { fakeMeasurer } from './testing.ts';
+import { fakeMeasurer, ready } from './testing.ts';
 
 beforeAll(() => prepareCharts(['bar']));
 
@@ -44,7 +44,6 @@ const chart: BlockOf<'chart'> = {
   options: neutralOptions(),
 };
 const single = resultOf({ grouping: { kind: 'none' }, points: [] });
-const ready = (result: DataResult): BlockData => ({ status: 'ready', result });
 const RECT = { x: 10, y: 20, width: 80, height: 50 };
 
 /** Always one that the schema of the document accepts. */
@@ -113,6 +112,42 @@ describe('a chart', () => {
   });
 });
 
+describe('beside a value', () => {
+  const sector = resultOf({ grouping: { kind: 'none' }, points: [], name: 'Son secteur', total: 1200 });
+  it('a key figure names its reference and gives it, under its title', async () => {
+    const { words, drawingRect } = await drawn(kpi, ready(single, { reference: sector }));
+    expect(words).toBe('Son secteur : 1\u202f200');
+    expect(drawingRect.y).toBeGreaterThan(words.length);
+    expect(drawingRect.y + drawingRect.height).toBeCloseTo(50);
+  });
+  it('a chart does not write the value of its reference, which could give a hidden group away', async () => {
+    const { words } = await drawn(chart, ready(resultOf(), { reference: sector }));
+    expect(words).toBe('Par zone');
+  });
+  it('a masked reference is said to be, without its value', async () => {
+    const reference: DataResult = { ...sector, total: null, totalMasked: true };
+    for (const block of [kpi, chart])
+      expect((await drawn(block, ready(single, { reference }))).words).toMatch(/Référence masquée$/);
+  });
+  it('says once that some of the data are provisional, whichever they are', async () => {
+    const provisional: DataResult = { ...sector, provisional: true };
+    for (const more of [{ others: [provisional] }, { reference: provisional }, {}]) {
+      const main: DataResult = Object.keys(more).length === 0 ? { ...single, provisional: true } : single;
+      const { words } = await drawn(chart, ready(main, more));
+      expect(words).toBe('Par zoneDonnées provisoires');
+    }
+  });
+  it('a chart that compares draws the reference', async () => {
+    await prepareCharts(['reference-bar']);
+    const bars: BlockOf<'chart'> = { ...chart, kind: 'reference-bar' };
+    const { labels } = await drawn(
+      bars,
+      ready(resultOf({ additivity: 'none' }), { reference: { ...sector, total: 40 } }),
+    );
+    expect(labels.join(' ')).toContain('Son secteur');
+  });
+});
+
 describe('the alternative text', () => {
   it('is the one of the author if there is one', () => {
     expect(altOf({ ...kpi, alt: 'Deux cent quarante' }, ready(single))).toBe('Deux cent quarante');
@@ -167,7 +202,10 @@ describe('without a value', () => {
   });
   it('shows the last one paler, and says that it is being read again', async () => {
     const before = await drawn(kpi, ready(single));
-    const loading: BlockData = { status: 'loading', previous: single };
+    const loading: BlockData = {
+      status: 'loading',
+      previous: { result: single, others: [], reference: null },
+    };
     const now = await drawn(kpi, loading);
     expect(now.labels).toEqual(before.labels);
     expect(before.drawing.attributes.fill).toBe('#000000');
@@ -233,7 +271,10 @@ describe('a skin', () => {
   });
   it('writes a figure in the colour of its indicator, still read when it is pale', async () => {
     for (const { ref, titleWeight, panel, colors } of themes)
-      for (const data of [ready(single), { status: 'loading', previous: single } as const]) {
+      for (const data of [
+        ready(single),
+        { status: 'loading', previous: { result: single, others: [], reference: null } } as const,
+      ]) {
         const { drawing } = await at(ref.split('@')[0] as string, kpi, { ...data, rank: 1 });
         const figure = all(drawing).find(({ children }) => children[0] === '240');
         expect(figure?.attributes['font-weight']).toBe(titleWeight);
@@ -288,7 +329,10 @@ describe('a skin', () => {
             await at(ref.split('@')[0] as string, block, data as BlockData, { ...RECT, width, height });
   });
   it('pales every colour of a drawing that is being read again, but not its panel', async () => {
-    const now = await at('sober', kpi, { status: 'loading', previous: single });
+    const now = await at('sober', kpi, {
+      status: 'loading',
+      previous: { result: single, others: [], reference: null },
+    });
     expect(now.drawing.children[0]).toMatchObject({ attributes: { fill: themed('sober').colors.surface } });
     expect(now.drawing.attributes.fill).not.toBe('#000000');
   });

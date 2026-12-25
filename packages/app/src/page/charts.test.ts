@@ -3,8 +3,8 @@ import { expect, test, vi } from 'vitest';
 import type { Shape } from '../../../core/src/charts/shape.ts';
 import { resultOf, textsOf } from '../../../core/src/charts/testing/index.ts';
 import { definitionOf } from '../editor/testing.ts';
-import { type BlockData, compose } from './compose.ts';
-import { fakeMeasurer } from './testing.ts';
+import { compose } from './compose.ts';
+import { fakeMeasurer, ready } from './testing.ts';
 
 // It writes the key to highlight, which is one of its options.
 const WAFFLE: Shape = {
@@ -32,13 +32,13 @@ const chart = (kind: 'waffle' | 'lollipop', order: number): BlockOf<'chart'> => 
 });
 
 test('waits for the forms of the page, passes them their options, and does without one that fails', async () => {
-  const ready: BlockData = { status: 'ready', result: resultOf() };
+  const shown = ready(resultOf());
   const { document, problems } = await compose(
     {
       ...{ definition: definitionOf(chart('waffle', 0), chart('lollipop', 1)), theme: DEFAULT_THEME },
       results: new Map([
-        ['waffle', ready],
-        ['lollipop', ready],
+        ['waffle', shown],
+        ['lollipop', shown],
       ]),
       metadata: { author: '', date: '2026-01-15T09:00:00.000Z', revision: 1 },
       timeZone: 'Europe/Berlin',

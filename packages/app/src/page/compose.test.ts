@@ -28,7 +28,7 @@ import {
   missingIn,
 } from './compose.ts';
 import { contentOf } from './content.ts';
-import { fakeMeasurer } from './testing.ts';
+import { fakeMeasurer, ready as readyWith } from './testing.ts';
 
 vi.mock('./content.ts', { spy: true });
 afterEach(() => void vi.mocked(contentOf).mockReset());
@@ -47,10 +47,7 @@ const result: DataResult = {
   total: 240,
   source: { label: 'Atelier d’exemple', updatedAt: null, queriedAt: '2026-01-15T09:00:00Z' },
 };
-const ready = (changes: Partial<DataResult> = {}): BlockData => ({
-  status: 'ready',
-  result: { ...result, ...changes },
-});
+const ready = (changes: Partial<DataResult> = {}, more = {}) => readyWith({ ...result, ...changes }, more);
 const request = {
   from: 'catalogue',
   request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
@@ -286,6 +283,31 @@ describe('compose', () => {
         ['d', 'chart', 'not-additive'],
       ]);
     });
+    it('partial: what is missing beside a value, before the form that lacks it', async () => {
+      const bars: Block = { ...donut, kind: 'reference-bar' };
+      const [k, d] = [ready(), ready()].map((data) => ({
+        ...data,
+        failed: ['Sans référence.', 'Ni autre.'],
+      }));
+      expect(kinds(await composed(definitionOf(kpi('k'), bars, cited), { k, d } as never))).toEqual([
+        ['k', 'partial', 'Sans référence. Ni autre.'],
+        ['d', 'partial', 'Sans référence. Ni autre.'],
+      ]);
+    });
+    it('one that another try cannot change', async () => {
+      const [lasting, passing] = [
+        { status: 'error', message: 'x', isLasting: true },
+        { status: 'error', message: 'x' },
+      ];
+      const { problems } = await composed(definitionOf(kpi('k'), donut, cited), {
+        k: lasting,
+        d: passing,
+      } as never);
+      expect(problems).toEqual([
+        { block: 'k', kind: 'error', detail: 'x', isLasting: true },
+        { block: 'd', kind: 'error', detail: 'x' },
+      ]);
+    });
     it('an annotation without room in this frame, which would be shown in a larger one', async () => {
       const points = ['a', 'b', 'c'].map((key, i) => ({ key, label: key, value: 9 - 4 * i }));
       const named = (key: string): Block => ({
@@ -393,12 +415,25 @@ describe('an automatic block of sources', () => {
     expect(wordsOf(first).join('')).toMatch(/^Sources : A .* ; B /);
     const { source } = { ...result, ...from('A') };
     const results = {
-      k: { status: 'loading', previous: { ...result, source } },
+      k: { status: 'loading', previous: { result: { ...result, source }, others: [], reference: null } },
       l: ready(from('C')),
     } as const;
     const second = await compose(inputOf(page, results), measurer, first);
     expect(wordsOf(second).join('')).toMatch(/^Sources : A .* ; C /);
     expect(dataKinds(second)).toEqual([['k', 'loading', '']]);
+  });
+  it('cites also the other indicators and the reference, which must all be there', async () => {
+    const others = [{ ...result, ...from('B') }];
+    const reference = { ...result, ...from('C') };
+    const results = { k: ready(from('A'), { others, reference }) };
+    const composition = await composed(
+      definitionOf(kpi('k'), page.pages[0]?.blocks.at(-1) as Block),
+      results,
+    );
+    expect(wordsOf(composition).join('')).toMatch(/^Sources : A .* ; B .* ; C /);
+    expect(dataKinds(composition)).toEqual([]);
+    const partly = await composed(definitionOf(kpi('k'), sources('Source : A et C')), results);
+    expect(dataKinds(partly)).toEqual([['k', 'missing-source', 'B']]);
   });
   it('takes the height of what it says', async () => {
     expect((await composed(page, {})).layout.overflowing).toEqual([]);

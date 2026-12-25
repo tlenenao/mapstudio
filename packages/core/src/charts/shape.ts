@@ -9,6 +9,7 @@ export type Question =
 export const PROBLEMS = {
   'needs-series': 'il faut un second regroupement',
   'needs-two-measures': 'il faut un second indicateur',
+  'needs-three-measures': 'il faut un deuxième et un troisième indicateur',
   'needs-reference': 'il faut une valeur de référence',
   'needs-target': 'il faut un objectif',
   'needs-spread': 'il faut la dispersion des valeurs',

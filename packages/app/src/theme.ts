@@ -1,5 +1,5 @@
 import { DEFAULT_THEME, type Definition, type PageTheme, pageOf, SKINS, themeOf } from '@mapstudio/core';
-import type { BlockData } from './data/useBlockData.ts';
+import type { BlockData } from './data/bindings.ts';
 import { readingOrder } from './page/compose.ts';
 
 const FALLBACK = 'editorial@1';
