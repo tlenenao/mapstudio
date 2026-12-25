@@ -18,6 +18,8 @@ export function readSvg(text: string): { drawing: SvgNode; ignored: SvgProblem[]
   const { documentElement: root } = new DOMParser().parseFromString(text, 'image/svg+xml');
   if (root.nodeName === 'parsererror' || root.querySelector('parsererror')) return { problem: 'not-svg' };
   const cleaned = cleanSvg(rawOf(root));
+  // Such as one whose entities were left out: nobody would see it.
+  if ('drawing' in cleaned && cleaned.drawing.children.length === 0) return { problem: 'not-svg' };
   if ('drawing' in cleaned && new Blob([JSON.stringify(cleaned.drawing)]).size > MAX_DRAWING_BYTES)
     return { problem: 'too-complex' };
   return cleaned;

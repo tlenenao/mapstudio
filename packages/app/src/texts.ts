@@ -298,7 +298,7 @@ export const texts = {
     noFacts: 'Des données n’ont pas pu être lues. Vous pouvez écrire ce texte vous-même.',
     toAutomatic: 'Revenir au texte automatique',
     side: 'Réglages',
-    sources: 'sources',
+    sources: 'Sources',
     addSources: 'Ajouter les sources',
     retry: 'Réessayer',
     reopen: (count: number) => (count > 1 ? 'Rouvrir les cartes' : 'Rouvrir la carte'),

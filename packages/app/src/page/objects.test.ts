@@ -169,6 +169,13 @@ describe('an image of the page', () => {
     expect([...colorsIn(drawingIn(page))]).not.toContain('#c81e1e');
     expect(page.document.files).toEqual([]);
     expect(contentIn(page)).toMatchObject({ drawingRect: { x: 10, y: 0, width: 40, height: 40 } });
+    // Another skin, another tint.
+    const colors = { ...DEFAULT_THEME.colors, primary: '#b4470f' };
+    const other = await pageOf([image('a', 'x', { alt: 'b', crop, tone: 'monochrome' })], async () => logo, {
+      ...DEFAULT_THEME,
+      colors,
+    });
+    expect([...colorsIn(drawingIn(other.page))]).not.toEqual([...colorsIn(drawingIn(page))]);
   });
 });
 describe('a pictogram', () => {

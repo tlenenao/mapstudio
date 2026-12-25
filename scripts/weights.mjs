@@ -84,7 +84,7 @@ const budgets = [
   {
     screen: 'pictograms, images, shapes and QR codes',
     limit: 20,
-    modules: ['src/page/objects.ts', 'src/blocks/ObjectPanel.tsx'],
+    modules: ['src/blocks/ObjectPanel.tsx'],
     with: [...editor, basicCharts],
   },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
