@@ -23,6 +23,13 @@
   align-self: center;
   font-weight: 700;
 }
+.lost {
+  display: grid;
+  gap: var(--ms-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 .panel {
   display: grid;
   gap: var(--ms-space-3);
