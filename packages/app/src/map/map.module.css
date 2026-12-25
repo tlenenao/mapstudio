@@ -14,6 +14,10 @@
   /* That of another size, until the next one. */
   object-fit: cover;
 }
+/* Still the image that a screen reader finds, and not seen through a map that is live. */
+.map[data-map="live"] > .picture {
+  opacity: 0;
+}
 /* Sized by `live.ts`, which gives it as many pixels as on the screen. */
 .screen,
 .paper {
@@ -38,6 +42,10 @@
   background: var(--ms-color-surface);
   color: var(--ms-color-text);
   font: calc(var(--ms-text-small) / var(--ms-zoom, 1)) / var(--ms-text-leading) var(--ms-text-font);
+}
+/* What is drawn around a map would hide the message, and tells nothing without the map. */
+:global([data-block]):has(> .map > .says) + :global([data-block$="-decor"]) {
+  visibility: hidden;
 }
 .map[data-map="failed"] .says {
   background: var(--ms-color-warning);

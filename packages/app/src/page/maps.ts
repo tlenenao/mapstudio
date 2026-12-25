@@ -4,6 +4,7 @@ import {
   describeMap,
   drawDecor,
   type Entity,
+  groundFactor,
   type LayerFacts,
   legendOf,
   type MapExtent,
@@ -171,8 +172,10 @@ export async function composeMap(
   const isWaiting = !!entity && (!isPlaced || place.status === 'loading');
   const ready = isPlaced && place.status === 'ready' ? place : null;
   const problems: ComposedMap['problems'] = [];
-  if (chosen === 'auto' && isPlaced && place.status === 'failed')
-    problems.push({ kind: 'error', detail: say.placeFailed });
+  const isFailed = isPlaced && place.status === 'failed';
+  if (chosen === 'auto' && isFailed) problems.push({ kind: 'error', detail: say.placeFailed });
+  else if (isFailed || (ready?.area && !ready.shapes))
+    problems.push({ kind: 'annotation', detail: say.noLocator });
   if (chosen === 'auto' && ready && !ready.area) problems.push({ kind: 'annotation', detail: say.noPlace });
   const extentIn = (frame: Size): MapExtent | null => {
     if (chosen !== 'auto') return { x: chosen.x, y: chosen.y, wkid: chosen.wkid, scale: chosen.scale };
@@ -202,7 +205,9 @@ export async function composeMap(
     });
   const drawnIn = (frame: Size, legends?: ReturnType<typeof legendsAt>) => {
     const extent = extentIn(frame) as MapExtent;
-    const told = legends ?? legendsAt(extent.scale);
+    // In the projection of the web map, where the same ground has another scale.
+    const there = { ...extent, wkid: seen.home?.wkid ?? extent.wkid };
+    const told = legends ?? legendsAt((extent.scale * groundFactor(extent)) / groundFactor(there));
     const drawn = drawDecor({
       ...{ size, body, legends: told, decor: DECOR, extent, rotation: 0, insets: [], locator, theme },
       measurer: measurer.measureText,

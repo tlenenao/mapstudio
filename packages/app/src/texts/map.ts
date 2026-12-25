@@ -37,6 +37,7 @@ export const mapTexts = {
     noRoom:
       'Le cadre est trop petit : une partie de la légende, l’échelle, le nord ou la carte de localisation manque. Agrandissez le bloc.',
     placeFailed: 'La carte n’a pas pu être cadrée sur le territoire de la page : il n’a pas été lu.',
+    noLocator: 'La carte de localisation manque : les contours des territoires n’ont pas été lus.',
     noPlace:
       'Le territoire de la page n’a pas de contour : la carte garde son propre cadrage. Déplacez-la si besoin.',
   },

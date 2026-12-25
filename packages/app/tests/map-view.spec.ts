@@ -614,6 +614,47 @@ test('an open map follows the size of its element', async ({ page }) => {
   expect(await view.extent()).toEqual(state.extent);
   expect(Math.abs((await shareOf(page, RED)) - share)).toBeLessThan(0.01);
 });
+test('a map takes the size that its element has just been given, however late its view sees it', async ({
+  page,
+}) => {
+  // As on a machine that is busy.
+  await page.addInitScript(() => {
+    const Own = window.ResizeObserver;
+    window.ResizeObserver = class extends Own {
+      constructor(tell: ResizeObserverCallback) {
+        super((...told) => void setTimeout(() => tell(...told), 200));
+      }
+    };
+  });
+  const view = await begin(page, [90, 60]);
+  const state = { ...STATE, widthMm: 90, extent: { ...CLOSE, scale: 1_500_000 }, layers: [drawn(RED)] };
+  await view.open({ ...state, basemap: NO_BASEMAP });
+  const share = await shareOf(page, RED);
+  for (const element of [1.5, 0.75, 1.25]) {
+    // At once, as the application does.
+    await page.evaluate(
+      ([element, state]) => {
+        const { view } = window as unknown as { view: MapViewPage };
+        view.frame(90, 60, { element });
+        return view.update(state);
+      },
+      [element, { ...state, basemap: NO_BASEMAP }] as const,
+    );
+    expect(Math.abs((await shareOf(page, RED)) - share), String(element)).toBeLessThan(0.02);
+  }
+});
+test('a frame made lower shows the web map whole, as one that is opened so', async ({ page }) => {
+  const view = await begin(page, [180, 90]);
+  const state = { ...STATE, widthMm: 180, extent: null };
+  await view.open(state);
+  const { scale } = await view.extent();
+  await view.frame(180, 60);
+  expect(await view.update(state)).toEqual(['done']);
+  const lower = (await view.extent()).scale;
+  expect(lower).toBeGreaterThan(1.3 * scale);
+  await view.open(state);
+  expect((await view.extent()).scale).toBeCloseTo(lower, 3);
+});
 test('a map moved by the person keeps its rotation, and says where it is', async ({ page }) => {
   const view = await begin(page);
   expect(await view.open({ ...STATE, extent: CLOSE, rotation: 30 })).toBe('done');

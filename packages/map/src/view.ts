@@ -44,8 +44,8 @@ export type MapHome = Pick<MapExtent, 'x' | 'y' | 'wkid'> & {
   height: number;
   scale: number | null;
 };
-// `width`: in pixels, when the place was last given.
-type Live = { root: HTMLDivElement; view: MapView; sheet: Sheet; width: number; home: MapHome | null };
+// `size`: in pixels, when the place was last given.
+type Live = { root: HTMLDivElement; view: MapView; sheet: Sheet; size: string; home: MapHome | null };
 
 const LONGEST = 20_000;
 // One gesture may stop and go on, as the steps of a wheel.
@@ -155,6 +155,7 @@ async function homeOf({ map }: Sheet, view: MapView): Promise<MapHome> {
   const { x, y } = extent.center;
   return { x, y, wkid, ...WHOLE, ...(width || height ? { width, height, scale: null } : {}) };
 }
+const sizeOf = ({ width, height }: MapView) => `${width} ${height}`;
 const ratioOf = (extent: MapExtent, widthMm: number, { width }: MapView) =>
   viewScale({ ...extent, scale: 1 }, widthMm, width);
 function go(view: MapView, sheet: Sheet, extent: MapExtent, { rotation, widthMm }: MapState): void {
@@ -231,7 +232,7 @@ async function openLive(container: HTMLElement, state: MapState, signal: AbortSi
         signal.throwIfAborted();
         const lacking = [...failed.values()].map((error) => mapError(error));
         for (const error of lacking) if (error.code === 'sdk-missing') throw error;
-        return { live: { root, view: made, sheet: opened, width: made.width, home }, place };
+        return { live: { root, view: made, sheet: opened, size: sizeOf(made), home }, place };
       },
     );
   } catch (error) {
@@ -320,16 +321,20 @@ export async function openMap(
         async (signal) => {
           const apply = await sheet.prepare(state, signal);
           const changes = (from: MapState) => JSON.stringify([from.extent, from.rotation, from.widthMm]);
-          // The element may have been given another size just before: the view sees it between two images.
-          for (let image = 0; image < 2; image++) await new Promise(requestAnimationFrame);
-          const stays = changes(state) === changes(applied) && view.width === live.width;
+          // The element may have been given another size just before: the view sees it between two images, or later
+          // when the machine is busy.
+          const { root } = live;
+          const isBehind = () => view.width !== root.clientWidth || view.height !== root.clientHeight;
+          for (let image = 0; image < 2 || (image < 120 && isBehind()); image++)
+            await new Promise(requestAnimationFrame);
+          const stays = changes(state) === changes(applied) && sizeOf(view) === live.size;
           const place = stays ? null : await placeOf(state, sheet, view);
           signal.throwIfAborted();
           apply();
           applied = state;
           if (place) {
             shown = place;
-            live.width = view.width;
+            live.size = sizeOf(view);
             go(view, sheet, place, state);
           }
           await drawn(view, signal);

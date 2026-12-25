@@ -377,6 +377,7 @@ export async function compose(
   const { now, isWaiting, page, layout } = auto
     ? await auto.fitted(input, previous, inTurn.filter(isData), dataOf, dataProblem, layOutWith)
     : { now: { texts: last, facts: [], said: new Map() }, isWaiting: false, ...(await layOutWith(last)) };
+  const isCredited = credited !== undefined && Object.hasOwn(layout.rects, credited.id);
   const texted = new Map(page.blocks.map((block) => [block.id, block]));
   const placed = readingOrder(definition).flatMap(({ id }) =>
     Object.hasOwn(layout.rects, id) ? (texted.get(id) ?? []) : [],
@@ -401,7 +402,7 @@ export async function compose(
       block.type === 'map'
         ? await kit?.composeMap(block, whole, {
             ...{ seen, entity, place, theme, body, measurer },
-            credits: credited ? [] : (kit?.creditsOf([seen]) ?? []),
+            credits: isCredited ? [] : (kit?.creditsOf([seen]) ?? []),
           })
         : undefined;
     if (map) {

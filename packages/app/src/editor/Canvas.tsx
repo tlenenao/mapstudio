@@ -613,6 +613,7 @@ export function Canvas({
         <maps.LiveMap
           {...{ live: maps.live, block, rect, alt, zoom }}
           extent={composition.extents.get(id)}
+          background={composition.document.theme.colors.background}
           onDone={() => focus(id)}
         />
       );

@@ -178,3 +178,38 @@ test('a map that has not been seen yet is only its frame, and other pages do not
   expect(decor).toBeUndefined();
   expect(extents.get('m')).toBeNull();
 });
+test('a range of scales is that of the view, in a web map whose projection is a local one', async () => {
+  const y = 6_250_000;
+  const area = { xmin: 200_000, ymin: y, xmax: 300_000, ymax: y + 1000, wkid: 3857 };
+  const layers = [layer('Près', { scales: { min: null, max: 700_000 } })];
+  const home = { x: 650_000, y: 6_860_000, wkid: 2154, width: 60_000, height: 10_000, scale: null };
+  const legendIn = async (wkid: number) => {
+    const maps = seen({ layers, home: { ...home, wkid } });
+    return decorWords(
+      (await composed([mapBlock(), sources('Relevé')], { maps, entity: place({ area }) })).decor,
+    );
+  };
+  // 1:880,000 in Web Mercator is 1:580,000 on the ground.
+  expect(await legendIn(2154)).toContain('Près');
+  expect(await legendIn(102100)).not.toContain('Près');
+});
+test('without room for the sources, the credits go under the map', async () => {
+  const before = Array.from({ length: 15 }, (_, i) => textBlock(`t${i}`, 'side', i, 'x'));
+  const last = { ...sources('Relevé'), placement: textBlock('last', 'side', 99, '').placement } as Block;
+  const { layout, decor } = await composed([mapBlock(), ...before, last]);
+  expect(layout.unplaced).toContain('src');
+  expect(textIn(decor)).toEqual(['Cartes : Atelier du plan.']);
+});
+test('a locator that could not be read is told, wherever the author has put the map', async () => {
+  const extent = { x: 1, y: 2, wkid: 3857, scale: 5000 };
+  const chosen = [mapBlock({ extent }), sources('Relevé')];
+  const told = [{ block: 'm', kind: 'annotation', detail: expect.stringContaining('localisation') }];
+  const failed = await composed(chosen, { entity: { entity: NORTH, status: 'failed' } });
+  expect(failed.problems).toMatchObject(told);
+  // Its place alone was read.
+  const alone = await composed([mapBlock(), sources('Relevé')], { entity: place({ shapes: null }) });
+  expect(alone.problems).toMatchObject(told);
+  // Nothing to read.
+  const none = await composed(chosen, { entity: place({ area: null, shapes: null }) });
+  expect(none.problems).toEqual([]);
+});

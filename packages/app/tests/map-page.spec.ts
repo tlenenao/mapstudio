@@ -1,8 +1,8 @@
 // What is around a map on the page, against the fake services: its place, legend, credits, and what is missing.
 import { type Block, newDefinition } from '@mapstudio/core';
 import { ZONES } from '@mapstudio/data/testing';
-import type { Page } from '@playwright/test';
-import { ADDRESSES, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
+import type { Locator, Page } from '@playwright/test';
+import { ADDRESSES, CENTER, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
@@ -111,4 +111,61 @@ test('a layer that the person may not see is named, and the credits stay under a
   await expect(page.getByRole('dialog')).toContainText(
     'Vous n’avez pas accès à cette source : Private zones.',
   );
+});
+
+test('another entity whose map does not open: neither the picture before, nor what is around it', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, pageOf('Z01', map(WEBMAPS.simple), SOURCES));
+  await open(page);
+  await expect(drawn(page, 'zones-decor')).toBeVisible();
+  maps.fail.add('webmap');
+  await page.keyboard.press('Escape');
+  await page.getByRole('combobox', { name: 'Zone' }).fill('Zone 25');
+  await page.getByRole('option', { name: 'Zone 25', exact: true }).click();
+  await expect(inState(page, 'failed')).toHaveCount(1, { timeout: 30_000 });
+  await expect(inState(page, 'failed')).toContainText('Rouvrez-la');
+  await expect(inState(page, 'failed').getByRole('img')).toHaveCount(0);
+  await expect(drawn(page, 'zones-decor')).toBeHidden();
+  maps.fail.delete('webmap');
+  await page.getByRole('button', { name: 'Rouvrir la carte' }).click();
+  await expect(inState(page, 'picture')).toHaveCount(1, { timeout: 30_000 });
+  await expect(drawn(page, 'zones-decor')).toBeVisible();
+});
+
+test('a layer that is seen through has the colour of its legend, as a picture and live', async ({
+  page,
+  service,
+  maps,
+}) => {
+  const symbol = { type: 'esriSFS', style: 'esriSFSSolid', color: [200, 40, 40, 200], outline: null };
+  const zones = {
+    ...{ id: 'z', title: 'Claire', url: ADDRESSES.zones, layerType: 'ArcGISFeatureLayer', opacity: 0.5 },
+    layerDefinition: { drawingInfo: { renderer: { type: 'simple', symbol } } },
+  };
+  // Nothing behind it but the page.
+  const webmap = maps.addWebMap('clear', { baseMap: { baseMapLayers: [] }, operationalLayers: [zones] });
+  const extent = { x: CENTER[0], y: CENTER[1], wkid: 3857, scale: 400_000 };
+  service.seed(ID, pageOf(null, { ...map(webmap), extent } as Block, SOURCES));
+  await open(page);
+  const swatch = drawn(page, 'zones-decor').locator('rect[stroke]').first();
+  const colourOf = async (what: Locator) => {
+    const box = await what.boundingBox();
+    if (!box) throw new Error('Not drawn');
+    const clip = { x: box.x + box.width / 2, y: box.y + box.height / 2, width: 1, height: 1 };
+    const image = [...(await page.screenshot({ clip }))];
+    return page.evaluate(async (image) => {
+      const pen = new OffscreenCanvas(1, 1).getContext('2d');
+      pen?.drawImage(await createImageBitmap(new Blob([new Uint8Array(image)])), 0, 0);
+      return [...(pen?.getImageData(0, 0, 1, 1).data ?? [])];
+    }, image);
+  };
+  // One step of rounding, and a half.
+  const told = (await colourOf(swatch)).map((channel) => expect.closeTo(channel, -0.4));
+  expect(await colourOf(drawn(page, 'zones'))).toEqual(told);
+  await page.locator('[data-frame="zones"]').click();
+  await expect(inState(page, 'live')).toHaveCount(1, { timeout: 30_000 });
+  expect(await colourOf(drawn(page, 'zones'))).toEqual(told);
 });

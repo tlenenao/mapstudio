@@ -30,6 +30,8 @@ type Entry = {
   shown: Shown;
   /** What it says of itself, since it was first open. The same one until something changes. */
   seen: SeenMap | null;
+  /** Where it said it. */
+  spot: string;
   /** Of what is in the picture, then in the live map, then of what failed. */
   pictured: string | null;
   drawn: string | null;
@@ -112,14 +114,27 @@ export function createLive({
   });
   /** True: it says something new. Told with the next change of what is shown. */
   function look(entry: Entry, map: OpenMap): boolean {
+    const { extent } = entry.wanted;
+    const spot = JSON.stringify([extent?.x, extent?.y]);
+    // A credit takes room from the map, whose scale then changes, and with it perhaps the layers to credit. Around the
+    // same place, one that was needed stays, or the two would change each other without end.
+    const before = entry.spot === spot ? (entry.seen?.attributions ?? []) : [];
+    entry.spot = spot;
     const now: SeenMap = {
       layers: map.layers().map((facts) => ({ facts, original: map.original(facts.key) })),
-      attributions: map.attributions(),
+      attributions: [...new Set([...before, ...map.attributions()])],
       home: map.home(),
     };
     if (JSON.stringify(now) === JSON.stringify(entry.seen)) return false;
     entry.seen = now;
     return true;
+  }
+  /** The page is already drawn for another place: under it, this picture would lie. */
+  function drop(entry: Entry): void {
+    if (!entry.shown.picture) return;
+    forget(entry);
+    entry.pictured = null;
+    say(entry, { picture: null });
   }
   const fail = (entry: Entry, error: unknown, key: string) => {
     entry.failed = key;
@@ -141,7 +156,7 @@ export function createLive({
 
   async function photograph(entry: Entry, map: OpenMap, key: string): Promise<void> {
     const picture = URL.createObjectURL(await map.picture());
-    if (!isThere(entry)) return URL.revokeObjectURL(picture);
+    if (!isThere(entry) || keyOf(entry) !== key) return URL.revokeObjectURL(picture);
     forget(entry);
     entry.pictured = key;
     entry.failed = null;
@@ -181,13 +196,14 @@ export function createLive({
       let key = keyOf(entry);
       try {
         await borrow(entry, signal, async (map) => {
-          if (look(entry, map)) {
-            // The page makes room for the legend: the map is drawn at that size before its picture is taken.
-            notify();
-            await composed();
-            signal.throwIfAborted();
-          }
-          if (keyOf(entry) !== key) {
+          for (;;) {
+            if (look(entry, map)) {
+              // The page makes room for the legend: the map is drawn at that size before its picture is taken.
+              notify();
+              await composed();
+              signal.throwIfAborted();
+            }
+            if (keyOf(entry) === key) break;
             key = keyOf(entry);
             fit(entry.places.picture, entry.wanted, 1);
             await map.update(entry.wanted, signal);
@@ -230,7 +246,11 @@ export function createLive({
         look(entry, entry.map);
         say(entry, { ...lacksOf(entry.map), isLive: true, problem: null });
       } catch (error) {
-        if (!signal.aborted && isThere(entry) && entry.map === before) fail(entry, error, key);
+        if (signal.aborted || !isThere(entry) || entry.map !== before) return;
+        // Perhaps still at the place before.
+        shut(entry);
+        say(entry, { isLive: false });
+        fail(entry, error, key);
       }
     });
   function nextJob(): Job | null {
@@ -295,7 +315,9 @@ export function createLive({
       // Nobody waits for the web map before.
       const isOther = entry.wanted.webmap !== wanted.webmap;
       if (doing?.entry === entry && isOther) doing.stop.abort();
+      const before = keyOf(entry);
       Object.assign(entry, { places, wanted, zoom });
+      if (keyOf(entry) !== before) drop(entry);
       if (isOther && entry.seen) {
         // What the one before said would lie.
         entry.seen = null;
@@ -303,7 +325,7 @@ export function createLive({
       }
     } else
       entries.set(id, {
-        ...{ id, places, wanted, zoom, shown: NOTHING, seen: null },
+        ...{ id, places, wanted, zoom, shown: NOTHING, seen: null, spot: '' },
         ...{ pictured: null, drawn: null, failed: null, map: null },
       });
     void run();
@@ -356,7 +378,7 @@ export function createLive({
         // Before the page asks for it: the map is there already.
         entry.wanted = { ...wanted, extent };
         entry.drawn = liveKeyOf(entry);
-        if (onMove(extent)) return;
+        if (onMove(extent)) return drop(entry);
         entry.wanted = wanted;
         void run();
       });
