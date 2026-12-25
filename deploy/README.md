@@ -205,6 +205,14 @@ mkdir -p /sauvegardes/mapstudio/avant-mise-a-jour
 sh deploy/backup.sh /sauvegardes/mapstudio/avant-mise-a-jour
 ```
 
+Après chaque montée de version, depuis un poste qui a Node (version de `.nvmrc`) et qui passe par la même adresse que les personnes :
+
+```sh
+node scripts/check-deployment.mjs https://mapstudio.example
+```
+
+Ce contrôle ne fait que lire, sans session : `/health`, attendu une minute au plus, la politique de sécurité, chaque fichier de la page d'accueil, et `/api/settings`, qui doit rester fermé. En cas de défaut, le code de sortie est 1, chaque défaut est nommé et les étapes ci-dessous sont rappelées. Si le certificat vient d'une autorité interne, donner son fichier dans `NODE_EXTRA_CA_CERTS`.
+
 Une ancienne image refuse de démarrer sur une base plus récente (« previously executed migration … is missing »). Pour revenir en arrière, dans cet ordre :
 
 1. Arrêter le service : `docker compose -f deploy/compose.yaml stop server`.

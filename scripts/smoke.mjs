@@ -8,6 +8,7 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { checkDeployment } from './check-deployment.mjs';
 import { checkImage } from './map-resources.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -56,6 +57,14 @@ async function waitForHealth(code, body, seconds = 60) {
     );
     await sleep(100);
   }
+}
+
+// What the check of a deployment finds: whether all is well, and its lines.
+async function deployment() {
+  const lines = [];
+  const passed = await checkDeployment(origin, { seconds: 0, log: (line) => lines.push(line) });
+  console.log(lines.join('\n').replaceAll(/^/gm, '  '));
+  return { passed, text: lines.join('\n') };
 }
 
 async function assertDown(dependency) {
@@ -175,6 +184,10 @@ await check('the service gives the application, with its security policy', async
     portalUrl: setting('PORTAL_URL').replace(/\/+$/, ''),
     clientId: setting('OAUTH_CLIENT_ID'),
   });
+});
+
+await check('the check of a deployment passes', async () => {
+  assert.equal((await deployment()).passed, true);
 });
 
 await check('the renderer reaches the service', () => {
@@ -372,6 +385,10 @@ for (const [halt, resume] of [
       await whileHalted(halt, dependency, resume, async () => {
         if (halt === 'stop') assert.equal(inspect(dependency, '{{.State.ExitCode}}'), '0', 'unclean stop');
         await assertDown(dependency);
+        if (halt !== 'stop' || dependency !== 'database') return;
+        const { passed, text } = await deployment();
+        assert.equal(passed, false);
+        assert.match(text, /^not ok - \/health: .*database/m);
       });
       await waitForHealth(200, healthy);
     });
