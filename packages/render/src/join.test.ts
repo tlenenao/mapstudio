@@ -13,7 +13,8 @@ import {
 } from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { expect, test } from 'vitest';
-import { joinPdfs, MAX_JOINED_BYTES, MAX_PARTS } from './join.ts';
+import type { Making } from './browsers.ts';
+import { joinFiles, joinPdfs, MAX_JOINED_BYTES, MAX_PARTS } from './join.ts';
 import { sheetPdf } from './testing/printer-pdf.ts';
 
 const name = PDFName.of;
@@ -104,7 +105,7 @@ async function partOf(
   if (xmp !== null)
     catalog.set(
       name('Metadata'),
-      context.register(context.stream(xmp, { Type: 'Metadata', Subtype: 'XML' })),
+      context.register(context.stream(Buffer.from(xmp), { Type: 'Metadata', Subtype: 'XML' })),
     );
   const icc = context.register(context.flateStream(profile, { N: 3 }));
   catalog.set(
@@ -245,6 +246,74 @@ test('refuses more than what its memory takes, before reading anything', async (
   const [one, half] = [new Uint8Array(1), new Uint8Array(MAX_JOINED_BYTES / 2 + 1)];
   await expect(joinPdfs(Array(MAX_PARTS + 1).fill(one), TITLE)).rejects.toMatchObject(refused);
   await expect(joinPdfs([half, half], TITLE)).rejects.toMatchObject(refused);
+});
+
+// Without Chromium: a place, and its signal.
+const place = (signal = AbortSignal.timeout(30_000)) => ({
+  make: <T>(file: (making: Making) => Promise<T>) => file({ signal } as Making),
+});
+test('in a thread: the same file, one joining at a time, and nothing copied', async () => {
+  const heavy = xmpOf(' '.repeat(Buffer.poolSize) + ACCESSIBLE);
+  const parts = [await partOf(['a'], { xmp: heavy }), await partOf(['b'])] as const;
+  const expected = await joinPdfs(parts, TITLE);
+  // Small, in the block that Node shares between buffers: what is beside it must stay.
+  const [large, small] = [parts[0].slice(), Buffer.from(parts[1])];
+  const joining = joinFiles(place(), [large, small], TITLE);
+  await expect(joinFiles(place(), [small], TITLE)).rejects.toMatchObject({ statusCode: 503 });
+  expect(Buffer.from(await joining).equals(Buffer.from(expected))).toBe(true);
+  expect(large).toHaveLength(0);
+  expect(small.equals(parts[1])).toBe(true);
+  // The place is free again, after a failure too.
+  await expect(joinFiles(place(), [new Uint8Array(1)], TITLE)).rejects.toThrow('without its end');
+  await expect(joinFiles(place(AbortSignal.abort(new Error('left'))), [small], TITLE)).rejects.toThrow(
+    'left',
+  );
+  expect(await joinFiles(place(), [small], TITLE)).not.toHaveLength(0);
+});
+
+test('too heavy: refused before it takes a place', async () => {
+  const make = () => Promise.reject(new Error('it took a place'));
+  const parts = [new Uint8Array(MAX_JOINED_BYTES), new Uint8Array(1)];
+  await expect(joinFiles({ make }, parts, TITLE)).rejects.toMatchObject({ statusCode: 413 });
+});
+
+test('the sources and the dates of every file, each once, even if the first file has none', async () => {
+  const told = (sources: string[], date: string) =>
+    partOf(['a'], {
+      xmp: xmpOf(
+        `<dc:source>${sources.join(' ; ').replaceAll('&', '&amp;')}</dc:source><dc:date><rdf:Seq><rdf:li>${date}</rdf:li></rdf:Seq></dc:date>${ACCESSIBLE}`,
+      ),
+      change: ({ context }) =>
+        context
+          .lookup(context.trailerInfo.Info, PDFDict)
+          .set(name('Sources'), PDFHexString.fromText(sources.join(' ; '))),
+    });
+  const [cover, a, b] = [
+    await partOf(['cover']),
+    await told(['Registre', 'Été & co'], '2025-01-15'),
+    await told(['Registre', 'Stock'], '2023-06-01'),
+  ];
+  const factsOf = async (parts: Uint8Array[]) => {
+    const pdf = await joined(parts);
+    const { dict, contents } = pdf.catalog.lookup(name('Metadata')) as PDFRawStream;
+    expect(dict.has(name('Filter'))).toBe(false);
+    const xmp = Buffer.from(contents).toString();
+    const info = pdf.context.lookup(pdf.context.trailerInfo.Info, PDFDict).lookup(name('Sources'));
+    return {
+      info: info && (info as PDFHexString).decodeText(),
+      sources: [...xmp.matchAll(/<dc:source>(.*?)<\/dc:source>/g)].map(([, one]) => one),
+      dates: [...xmp.matchAll(/<rdf:li>(.*?)<\/rdf:li>/g)].map(([, one]) => one),
+    };
+  };
+  const all = {
+    info: 'Registre ; Été & co ; Stock',
+    sources: ['Registre ; Été &amp; co ; Stock'],
+    dates: ['2025-01-15', '2023-06-01'],
+  };
+  expect(await factsOf([cover, a, b, a])).toEqual(all);
+  // By lots, as an atlas.
+  expect(await factsOf([await joinPdfs([cover, a], TITLE), await joinPdfs([cover, b], TITLE)])).toEqual(all);
+  expect(await factsOf([cover, cover])).toEqual({ info: undefined, sources: [], dates: [] });
 });
 
 test('refuses files of different kinds', async () => {

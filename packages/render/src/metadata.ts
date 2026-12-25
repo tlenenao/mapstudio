@@ -9,8 +9,9 @@ type Described = Pick<ComputedDocument, 'title' | 'metadata'>;
 export type ArchiveFacts = { sources: readonly string[]; dataDate: string | null };
 export type Archived = { metadata: Partial<ArchiveFacts> };
 
+export const SOURCES_BETWEEN = ' ; ';
 // Empty without a source.
-export const sourcesText = (metadata: Archived['metadata']) => (metadata.sources ?? []).join(' ; ');
+export const sourcesText = (metadata: Archived['metadata']) => (metadata.sources ?? []).join(SOURCES_BETWEEN);
 
 export function setPdfMetadata(pdf: PDFDocument, { title, metadata }: Described & Archived): void {
   const date = new Date(metadata.date);

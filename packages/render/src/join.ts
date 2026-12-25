@@ -1,5 +1,6 @@
 // Joins PDF files into one, with their tags: `copyPages` of pdf-lib leaves the tags behind.
 import { createHash } from 'node:crypto';
+import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { svgToString } from '@mapstudio/core';
 import {
   decodePDFRawStream,
@@ -16,15 +17,18 @@ import {
   PDFRef,
   PDFString,
 } from 'pdf-lib';
+import type { Browsers } from './browsers.ts';
 import { failure } from './failure.ts';
-import { element } from './metadata.ts';
+import { element, SOURCES_BETWEEN } from './metadata.ts';
 import { loadPdf } from './pdf.ts';
 import { everything } from './printer/verify.ts';
+import { runThread } from './thread.ts';
 
 const name = PDFName.of;
-// pdf-lib holds every part and the result: 30 parts of 5 MB took 712 MB. More is for several volumes.
+// pdf-lib holds every part and the result: about five times the parts. More is for several volumes.
 export const MAX_PARTS = 30;
-export const MAX_JOINED_BYTES = 150 * 1024 * 1024;
+export const MAX_JOINED_BYTES = 75 * 1024 * 1024;
+const TIMEOUT_MS = 60_000;
 // All that is read of a file. Anything else would be lost without a word.
 const KNOWN = new Set(
   `Type Version Extensions Pages PageMode PageLayout MarkInfo StructTreeRoot Outlines ViewerPreferences Lang Metadata
@@ -229,29 +233,59 @@ function addLayers({ catalog, context }: PDFDocument, theirs: PDFDict | undefine
   for (const key of LAYERS) add(settings, more, key);
 }
 
-const XMP_TITLE = /(<dc:title>\s*<rdf:Alt>\s*<rdf:li[^>]*>)[^<]*(?=<\/rdf:li>)/;
-function setTitle(file: PDFDocument, title: string): void {
+// What the files say of their data. Each has its own: a first one without any figure has none.
+type Facts = Record<'info' | 'sources' | 'dates', Set<string>>;
+function addFacts({ info, sources, dates }: Facts, { catalog, context }: PDFDocument): void {
+  const told = context.lookupMaybe(context.trailerInfo.Info, PDFDict)?.lookup(name('Sources'));
+  const xmp = textOf(catalog.lookup(name('Metadata')));
+  const add = (to: Set<string>, words = '') => {
+    for (const one of words.split(SOURCES_BETWEEN)) if (one) to.add(one);
+  };
+  if (told instanceof PDFHexString || told instanceof PDFString) add(info, told.decodeText());
+  // Left as XML writes them.
+  add(sources, /<dc:source>([^<]*)/.exec(xmp)?.[1]);
+  const list = /<dc:date>.*?<\/dc:date>/s.exec(xmp)?.[0] ?? '';
+  for (const [, date = ''] of list.matchAll(/<rdf:li>([^<]*)/g)) dates.add(date);
+}
+
+const XMP_TITLE = /(<dc:title>\s*<rdf:Alt>\s*<rdf:li[^>]*>)[^<]*(<\/rdf:li>.*?<\/dc:title>)/s;
+const XMP_FACTS = /<dc:source>.*?<\/dc:source>|<dc:date>.*?<\/dc:date>/gs;
+function describe(file: PDFDocument, title: string, { info, sources, dates }: Facts): void {
   file.setTitle(title);
   const { catalog, context } = file;
+  if (info.size > 0)
+    context
+      .lookup(context.trailerInfo.Info, PDFDict)
+      .set(name('Sources'), PDFHexString.fromText([...info].join(SOURCES_BETWEEN)));
   if (!catalog.has(name('Metadata'))) return;
   const ref = refIn(catalog, 'Metadata');
-  const old = textOf(context.lookup(ref));
+  const old = textOf(context.lookup(ref)).replace(XMP_FACTS, '');
   if (!XMP_TITLE.test(old)) throw new Error('The description of the file has no title');
   const [, written] = /^<t>(.*)<\/t>$/s.exec(svgToString(element('t', {}, [title]))) ?? [];
-  const xmp = old.replace(XMP_TITLE, (_, before) => before + written);
+  const facts = [
+    sources.size > 0 ? `<dc:source>${[...sources].join(SOURCES_BETWEEN)}</dc:source>` : '',
+    dates.size > 0
+      ? `<dc:date><rdf:Seq>${[...dates].map((date) => `<rdf:li>${date}</rdf:li>`).join('')}</rdf:Seq></dc:date>`
+      : '',
+  ].join('');
+  const xmp = old.replace(XMP_TITLE, (_, before, after) => before + written + after + facts);
   context.assign(ref, context.stream(Buffer.from(xmp), { Type: 'Metadata', Subtype: 'XML' }));
+}
+
+function checkSize(parts: readonly Uint8Array[]): void {
+  if (parts.length > MAX_PARTS || parts.reduce((sum, { length }) => sum + length, 0) > MAX_JOINED_BYTES)
+    throw failure(413, 'Too many files to join, or too heavy ones');
 }
 
 /**
  * One file of all the pages, in order, with their tags, bookmarks and layers. What describes a file is that of the first
- * one, but its title. The same parts give the same bytes. Refuses what it does not expect: files of different kinds,
+ * one, but its title, and the sources and dates of the data, which are those of all. The same parts give the same bytes. Refuses what it does not expect: files of different kinds,
  * and whatever it would lose.
  */
 export async function joinPdfs(parts: readonly Uint8Array[], title: string): Promise<Uint8Array> {
   const [first, ...others] = parts;
   if (!first) throw new Error('No file to join');
-  if (parts.length > MAX_PARTS || parts.reduce((sum, { length }) => sum + length, 0) > MAX_JOINED_BYTES)
-    throw failure(413, 'Too many files to join, or too heavy ones');
+  checkSize(parts);
   const file = await open(first);
   const { catalog, context } = file;
   const kind = kindOf(file);
@@ -259,6 +293,8 @@ export async function joinPdfs(parts: readonly Uint8Array[], title: string): Pro
   let next = shiftParents(file, tags, 0);
   if (others.length > 0) renameIds(file, tags, 0);
   const outline = others.length > 0 ? bookmarksOf(file, title) : null;
+  const facts: Facts = { info: new Set(), sources: new Set(), dates: new Set() };
+  addFacts(facts, file);
 
   // By what they hold: a profile or a font that all the files have is written once.
   const written = new Map<string, PDFRef>();
@@ -275,6 +311,7 @@ export async function joinPdfs(parts: readonly Uint8Array[], title: string): Pro
   for (const [i, bytes] of others.entries()) {
     const part = await open(bytes);
     if (kindOf(part) !== kind) throw new Error('Files of different kinds cannot be joined');
+    addFacts(facts, part);
     const theirs = tagsOf(part);
     next = shiftParents(part, theirs, next);
     renameIds(part, theirs, i + 1);
@@ -327,8 +364,47 @@ export async function joinPdfs(parts: readonly Uint8Array[], title: string): Pro
     }
   }
   if (outline) linkBookmarks(context, outline.ref, outline.items);
-  setTitle(file, title);
+  describe(file, title, facts);
   const id = PDFHexString.of(sha256(title, ...parts.map((part) => sha256(part))).slice(0, 32));
   context.trailerInfo.ID = context.obj([id, id]);
   return file.save();
+}
+
+let joining = false;
+/**
+ * `joinPdfs` in a thread of its own, for the renderer only: the service has not this memory. It takes the place of an
+ * export, so that there is never more than one beside it. A second one is refused with 503: waiting, it would hold its
+ * parts. The parts are empty afterwards.
+ */
+export async function joinFiles(
+  browsers: Pick<Browsers, 'make'>,
+  parts: readonly Uint8Array[],
+  title: string,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  checkSize(parts);
+  if (joining) throw failure(503, 'Files are already being joined');
+  joining = true;
+  try {
+    return await browsers.make(
+      ({ signal }) => {
+        // Node keeps small buffers in one block, that cannot leave.
+        const own = parts.map((part) => (part.length < Buffer.poolSize ? new Uint8Array(part) : part));
+        return runThread<Uint8Array>(import.meta.url, { join: { parts: own, title } }, signal, {
+          label: 'the joining',
+          refuse: (code) =>
+            code === 'ERR_WORKER_OUT_OF_MEMORY' ? failure(413, 'The files are too heavy to join') : undefined,
+          transfer: [...new Set(own.map(({ buffer }) => buffer as ArrayBuffer))],
+        });
+      },
+      { timeoutMs: TIMEOUT_MS, signal },
+    );
+  } finally {
+    joining = false;
+  }
+}
+if (!isMainThread && workerData?.join) {
+  const { parts, title } = workerData.join;
+  const joined = await joinPdfs(parts, title);
+  parentPort?.postMessage(joined, [joined.buffer as ArrayBuffer]);
 }
