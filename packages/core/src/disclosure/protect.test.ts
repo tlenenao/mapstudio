@@ -17,10 +17,16 @@ const ZONE = { kind: 'dimension', dimension: 'zone', name: 'Zone' } as const;
 const KIND = { kind: 'dimension', dimension: 'kind', name: 'Type' } as const;
 const YEAR = { from: '2020-01-01', to: '2020-12-31' };
 const QUARTER_1 = { from: '2020-01-01', to: '2020-03-31' };
+const thresholdOf = ({ disclosureThreshold }: Indicator): Partial<DataResult> =>
+  disclosureThreshold === null ? {} : { disclosureThreshold };
 const block = (indicator: Indicator, changes: Partial<DataResult>, entity: Entity | null = null): Shown => ({
   indicator,
   entity,
-  result: resultOf({ period: YEAR, additivity: indicator.additivity, unit: indicator.unit, ...changes }),
+  result: resultOf({
+    ...{ period: YEAR, additivity: indicator.additivity, unit: indicator.unit },
+    ...thresholdOf(indicator),
+    ...changes,
+  }),
 });
 const figure = (indicator: Indicator, total: number | null, changes: Partial<DataResult> = {}) =>
   block(indicator, {
@@ -37,9 +43,14 @@ const zones = (values: Record<string, number | null>, others?: number): DataPoin
 ];
 /** What was masked, by block, as `added` tells it. The results must agree with it, and with the schema. */
 function maskedIn(page: Record<string, Shown>, zonings: readonly Zones[] = []) {
-  const indicators = withPageThreshold(Object.values(page).map(({ indicator }) => indicator));
+  const indicators = withPageThreshold(
+    Object.values(page).map(({ indicator }) => ({ indicator, spread: false })),
+  );
   const shown = new Map(
-    Object.entries(page).map(([id, one], i) => [id, { ...one, indicator: indicators[i] as Indicator }]),
+    Object.entries(page).map(([id, one], i) => {
+      const indicator = indicators[i] as Indicator;
+      return [id, { ...one, indicator, result: { ...one.result, ...thresholdOf(indicator) } }];
+    }),
   );
   const { results, added } = protect(shown, zonings);
   expect([...results.keys()]).toEqual([...shown.keys()]);
@@ -76,6 +87,19 @@ describe('a page whose blocks were computed with several thresholds', () => {
         ...{ total: null, totalMasked: true },
         points: ['A', 'B', 'C'].map((key) => ({ key, value: null, masked: true })),
       });
+  });
+  test('what counts is the threshold of the computation, not that of the indicator given with it', () => {
+    const own = { ...figure(at(null), 400), indicator: at(5) };
+    expect(protect(new Map([['late', own]])).unchecked).toEqual(['late']);
+    // A spread was computed: 7 is the least for all.
+    const spread = { low: 1, q1: 2, median: 3, q3: 4, high: 5 };
+    const [first, ...others] = points as [DataPoint, ...DataPoint[]];
+    const box = block(at(5), { points: [{ ...first, spread }, ...others], total: 90 });
+    const page = new Map([
+      ['box', box],
+      ['count', figure(at(5), 90)],
+    ]);
+    expect(protect(page).unchecked).toEqual(['box', 'count']);
   });
   test('a typed table has none, and another layer has its own', () => {
     const elsewhere = {
@@ -438,10 +462,12 @@ describe('the terms of a rate that is shown', () => {
 describe('what a mask changes', () => {
   test('the value, its comparison and its spread, then its rank', () => {
     const spread = { low: 1, q1: 2, median: 3, q3: 4, high: 5 };
-    const points: DataPoint[] = groups(3, 40, 2, 30).map((point) => ({ ...point, previous: 20, spread }));
+    const points: DataPoint[] = groups(3, 40, 6, 30).map((point) => ({ ...point, previous: 20, spread }));
+    // The least with a spread.
+    const at7 = { ...REPAIRS, disclosureThreshold: 7 };
     const page = new Map([
-      ['a', block(REPAIRS, { points, total: 75, compare: 'previous-year', previousTotal: 80 })],
-      ['b', figure(REPAIRS, 50, { period: QUARTER_1 })],
+      ['a', block(at7, { points, total: 79, compare: 'previous-year', previousTotal: 80 })],
+      ['b', figure(at7, 50, { period: QUARTER_1 })],
     ]);
     const { results, added } = protect(page);
     expect(added).toEqual([{ block: 'a', keys: ['G0', 'G2'] }]);

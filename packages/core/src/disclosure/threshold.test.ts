@@ -11,8 +11,9 @@ const at = (layerUrl: string, disclosureThreshold: number | null, changes: Parti
   disclosureThreshold,
   ...changes,
 });
+const plain = (indicator: Indicator) => ({ indicator, spread: false });
 const thresholds = (...page: Indicator[]) =>
-  withPageThreshold(page).map(({ disclosureThreshold }) => disclosureThreshold);
+  withPageThreshold(page.map(plain)).map(({ disclosureThreshold }) => disclosureThreshold);
 
 test('the highest threshold of a layer holds for all that read it, whatever their conditions', () => {
   const page = [at(LAYER, null), at(LAYER, 5), at(LAYER, 11, { where: "kind = 'x'" }), at(OTHER, 3)];
@@ -21,7 +22,7 @@ test('the highest threshold of a layer holds for all that read it, whatever thei
 
 test('nothing changes without any threshold, nor where it is already the one of the page', () => {
   const page = [REPAIRS, at(OTHER, null), at(LAYER, 5), at(LAYER, 5)];
-  const after = withPageThreshold(page);
+  const after = withPageThreshold(page.map(plain));
   for (const [i, one] of page.entries()) expect(after[i]).toBe(one);
 });
 
@@ -47,4 +48,18 @@ test('a reference reads its own layer, with the threshold of the indicator', () 
   expect(thresholds(at(LAYER, 5), beside, at(OTHER, null))).toEqual([5, 5, 5]);
   expect(thresholds(at(OTHER, 7), beside, at(LAYER, 5))).toEqual([7, 7, 7]);
   expect(thresholds(at(OTHER, 7), at(LAYER, 5))).toEqual([7, 5]);
+});
+
+test('a spread asks for 7 rows, and then so does all that reads its layer', () => {
+  const page = (own: number | null, beside: number | null) =>
+    withPageThreshold([
+      plain(at(LAYER, own)),
+      { indicator: at(LAYER, beside), spread: true },
+      plain(at(OTHER, 3)),
+    ]).map(({ disclosureThreshold }) => disclosureThreshold);
+  expect(page(5, null)).toEqual([7, 7, 3]);
+  expect(page(null, 3)).toEqual([7, 7, 3]);
+  expect(page(11, 5)).toEqual([11, 11, 3]);
+  // Nothing is hidden on a layer without any threshold.
+  expect(page(null, null)).toEqual([null, null, 3]);
 });

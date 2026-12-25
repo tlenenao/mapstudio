@@ -6,6 +6,7 @@ import {
   type DataResult,
   type GroupBy,
   type Indicator,
+  MIN_PROTECTED_SPREAD_ROWS,
   orderShown,
   type SimpleMeasure,
   type SplitBy,
@@ -35,8 +36,6 @@ export const OTHERS = '__others__';
 // The most a DataResult can hold.
 const MAX_POINTS = 1000;
 const MIN_SPREAD_ROWS = 5;
-// Five percentiles and a mean give every value of six rows or fewer.
-const MIN_PROTECTED_SPREAD_ROWS = 7;
 
 const unexpected = () => new DataError('unexpected');
 
@@ -172,8 +171,8 @@ function resultOf(tally: Tally, measure: SimpleMeasure): number | null {
       return tally.p !== undefined ? tally.p : percentileOf(tally.values, measure.percentile);
   }
 }
-function spreadOf({ c, spread, values }: Tally): Pick<DataPoint, 'spread'> {
-  if (c < MIN_SPREAD_ROWS || spread === null) return {};
+function spreadOf({ c, spread, values }: Tally, least: number): Pick<DataPoint, 'spread'> {
+  if (c < least || spread === null) return {};
   const found = spread ?? Object.values(SPREAD).map((percentile) => percentileOf(values, percentile));
   const [low, q1, median, q3, high] = found as [number, number, number, number, number];
   return { spread: { low, q1, median, q3, high } };
@@ -268,14 +267,8 @@ export function compute({
 }: ComputeInput): DataResult {
   const { groupBy, splitBy, compare } = request;
   const { measure } = indicator;
-  // That of the page, see `withPageThreshold`. A group with a value and no spread would tell that it has few rows: those
-  // too small for a spread are hidden.
-  const { disclosureThreshold } = indicator;
-  const isSpread = plan.queries.some(({ spread }) => spread);
-  const threshold =
-    disclosureThreshold !== null && isSpread
-      ? Math.max(disclosureThreshold, MIN_PROTECTED_SPREAD_ROWS)
-      : disclosureThreshold;
+  // That of the page, see `withPageThreshold`.
+  const { disclosureThreshold: threshold } = indicator;
   const terms: { term: string; simple: SimpleMeasure }[] =
     measure.kind === 'rate'
       ? [
@@ -569,7 +562,9 @@ export function compute({
     const key = rows.current.keys[i] as string;
     // The others are not one group.
     if (!request.spread || point.masked || key === OTHERS) return point;
-    return { ...point, ...spreadOf(groupsOf('current', 'value').rows.get(key) ?? nothing) };
+    // With the threshold of the page, a group that is shown is never too small for its spread.
+    const least = threshold === null ? MIN_SPREAD_ROWS : MIN_PROTECTED_SPREAD_ROWS;
+    return { ...point, ...spreadOf(groupsOf('current', 'value').rows.get(key) ?? nothing, least) };
   });
   function seriesOf(
     by: SplitBy,
@@ -635,6 +630,7 @@ export function compute({
     ...(compare === 'none' ? {} : { previousTotal: previousTotal ?? null }),
     ...(previousTotal === undefined ? { previousTotalMasked: true as const } : {}),
     ...(plan.provisional ? { provisional: true as const } : {}),
+    ...(threshold === null ? {} : { disclosureThreshold: threshold }),
     ...(splitBy && columnAxis && columns ? seriesOf(splitBy, columnAxis, columns) : {}),
     source: { label: indicator.source.label, updatedAt, queriedAt },
   };

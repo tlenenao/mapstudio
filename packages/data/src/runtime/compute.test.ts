@@ -4,6 +4,7 @@ import {
   dataResultSchema,
   type Indicator,
   neutralRequest,
+  withPageThreshold,
 } from '@mapstudio/core';
 import { describe, expect, test } from 'vitest';
 import { type LayerCapabilities, parseCapabilities } from '../planner/capabilities.ts';
@@ -1642,8 +1643,7 @@ describe('spread', () => {
   test.each([
     [4, null, false],
     [5, null, true],
-    // The mean and five percentiles of six values give each of them. The zone is then hidden: a value without any
-    // spread would tell that it has few rows.
+    // The mean and five percentiles of six values give each of them.
     [6, 3, false],
     [7, 3, true],
     [9, 10, false],
@@ -1657,7 +1657,8 @@ describe('spread', () => {
     const points = resultOf(indicator, byZone(3, { spread }), { rows }).points;
     const point = points.find(({ key }) => key === 'A');
     expect(point?.spread !== undefined).toBe(shown);
-    expect(point?.masked).toBe(shown || threshold === null ? undefined : true);
+    // Alone, without `withPageThreshold`, a zone of 6 stays there without its spread: it has 3 to 6 rows.
+    expect(point?.masked).toBe(count < (threshold ?? 0) ? true : undefined);
   });
   test('by the layer and from the rows, the same to 1e-9', () => {
     for (const indicator of [WAIT_TIME, PARTS, WAIT_P90])
@@ -1769,7 +1770,10 @@ describe('what an indicator with a threshold tells besides its values', () => {
   });
   test('whether a zone has a spread does not tell that it has few rows: it is hidden', () => {
     const rows = [...make('A', 6), ...make('B', 7), ...make('C', 30), ...make('D', 40)];
-    const points = resultOf(strict(WAIT_TIME, T), byZone(7, { spread: true }), { rows }).points;
+    // The threshold of the page contains that of the spread.
+    const [ofPage = WAIT_TIME] = withPageThreshold([{ indicator: strict(WAIT_TIME, T), spread: true }]);
+    const { points, disclosureThreshold } = resultOf(ofPage, byZone(7, { spread: true }), { rows });
+    expect(disclosureThreshold).toBe(7);
     for (const { masked, spread } of points) expect(masked === true).toBe(spread === undefined);
     expect(points.map(({ masked }) => masked === true)).toEqual([false, false, true, true]);
     // Nothing changes when it is not asked for.

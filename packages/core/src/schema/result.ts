@@ -62,6 +62,8 @@ export const dataResultSchema = z
     previousTotalMasked: z.literal(true).optional(),
     // The period asked is not over.
     provisional: z.literal(true).optional(),
+    // The threshold that it was computed with. Absent: none.
+    disclosureThreshold: z.int().positive().optional(),
     // From a typed table: `indicator` is then `typed@1`.
     typed: z.literal(true).optional(),
     split: z

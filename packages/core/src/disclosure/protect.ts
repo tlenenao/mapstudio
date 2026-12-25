@@ -70,14 +70,19 @@ export function protect(shown: ReadonlyMap<string, Shown>, zonings: readonly Zon
   // By layer: rows are only compared with those of the same one.
   const thresholds = new Map<string, number>();
   const isApart = new Set<string>();
-  withPageThreshold(computed.map(([, { indicator }]) => indicator)).forEach((expected, i) => {
-    const [id, { indicator }] = computed[i] as (typeof computed)[number];
-    const { disclosureThreshold: threshold, source } = expected;
-    if (threshold !== null) thresholds.set(layerId(source.layerUrl), threshold);
-    if (threshold !== indicator.disclosureThreshold) isApart.add(id);
-  });
-  const blocks = computed
-    .filter(([, { indicator }]) => thresholds.has(layerId(indicator.source.layerUrl)))
+  const asked = computed.map(([, { indicator, result }]) => ({
+    indicator,
+    spread: result.points.some(({ spread }) => spread),
+  }));
+  const blocks = withPageThreshold(asked)
+    .flatMap((indicator, i): [string, Shown][] => {
+      const [id, one] = computed[i] as (typeof computed)[number];
+      const { disclosureThreshold: threshold, source } = indicator;
+      if (threshold === null) return [];
+      thresholds.set(layerId(source.layerUrl), threshold);
+      if (threshold !== one.result.disclosureThreshold) isApart.add(id);
+      return [[id, { ...one, indicator }]];
+    })
     .sort(([a], [b]) => (a < b ? -1 : 1));
   const budget: Budget = { left: WORK, answers: new Map() };
   const unchecked = new Set<string>();

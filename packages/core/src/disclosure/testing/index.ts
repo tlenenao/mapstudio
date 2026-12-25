@@ -122,6 +122,8 @@ export function numbersOf({ result, entity }: Shown) {
     test: Test;
     value: number | null;
     masked: boolean;
+    // The comparison of a hidden point: hidden too, even when there was nothing.
+    beside: boolean;
     crossed: boolean;
     place: string;
   };
@@ -133,7 +135,7 @@ export function numbersOf({ result, entity }: Shown) {
     crossed = false,
   ) => {
     const all: Test = (atom) => inside(atom) && test(atom);
-    found.push({ test: all, value, masked: masked === true, crossed, place });
+    found.push({ test: all, value, masked: masked === true, beside: false, crossed, place });
     if (previous === undefined) return;
     const before: Test = (atom) =>
       atom.month < '2024' && all({ ...atom, month: `2024${atom.month.slice(4)}` });
@@ -142,6 +144,7 @@ export function numbersOf({ result, entity }: Shown) {
       value: previous ?? null,
       // A point is hidden with its comparison; a total is not.
       masked: previousMasked === true || (masked === true && place !== '*'),
+      beside: masked === true && place !== '*',
       crossed,
       place: `previous:${place}`,
     });
@@ -257,6 +260,7 @@ export type Asked = {
   limit: number;
   entity: Entity | null;
   compared: boolean;
+  spread?: boolean;
 };
 /** The result of a request, masked alone. Crossed cells are only masked when they are small. */
 export function answer(
@@ -371,6 +375,7 @@ export function answer(
     grouping: by,
     compare: compared ? 'previous-year' : 'none',
     points,
+    ...(threshold === null ? {} : { disclosureThreshold: threshold }),
     total: rows.whole || rows.judged.total ? null : worthOf(() => true, inside),
     ...(rows.whole || rows.judged.total ? { totalMasked: true as const } : {}),
     source: { label: 'Atelier', updatedAt: null, queriedAt: '2025-01-15T10:00:00Z' },
@@ -406,7 +411,7 @@ export function answers<T extends World>(
   asked: readonly Asked[],
   engine: (world: T, asked: Asked) => Shown = answer,
 ): Map<string, Shown> {
-  const indicators = withPageThreshold(asked.map(({ indicator }) => indicator));
+  const indicators = withPageThreshold(asked.map(({ indicator, spread = false }) => ({ indicator, spread })));
   return new Map(
     asked.map((one, i) => [`block-${i}`, engine(world, { ...one, indicator: indicators[i] as Indicator })]),
   );
