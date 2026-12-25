@@ -368,6 +368,11 @@ describeWithDatabase('the frozen editions', () => {
     ]);
     expect((await left(someone.username)).exports).toHaveLength(2);
     expect((await someone.call('POST', url, { output: 'document' })).status).toBe(400);
+    const audited = database.selectFrom('audit').selectAll().where('actor', '=', someone.username);
+    expect(await audited.orderBy('id').execute()).toMatchObject([
+      { action: 'edition', target: someone.id, detail: { revision: 1 } },
+      { action: 'export', target: someone.id, detail: { output: 'png', revision: 1 } },
+    ]);
   });
   test('its files do not expire', async () => {
     const someone = await person();

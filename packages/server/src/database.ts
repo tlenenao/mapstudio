@@ -8,8 +8,10 @@ import type {
 } from '@mapstudio/core';
 import { type ColumnType, Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
+import type { AuditTable } from './audit.ts';
 import type { EditionTables } from './editions/store.ts';
 import type { FileTables } from './files/store.ts';
+import type { NotificationTable } from './notifications/store.ts';
 
 // Read as it was stored, perhaps by another version of the service: to be parsed before use.
 // Written as text: the driver would turn a list into an array of PostgreSQL.
@@ -88,6 +90,8 @@ export type Database = {
     sha256: string;
     created_at: Date;
   };
+  audit: AuditTable;
+  notifications: NotificationTable;
   edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date };
 } & FileTables &
   EditionTables;

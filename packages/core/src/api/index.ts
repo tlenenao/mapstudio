@@ -7,6 +7,7 @@ export * from './assets.ts';
 export * from './catalogue.ts';
 export * from './editions.ts';
 export * from './export.ts';
+export * from './notices.ts';
 export * from './requests.ts';
 
 const momentSchema = z.iso.datetime();

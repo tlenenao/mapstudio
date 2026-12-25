@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import type { Kysely } from 'kysely';
 import { assetRoutes } from './assets/routes.ts';
 import { createAssets } from './assets/store.ts';
+import { auditRoutes } from './audit.ts';
 import { catalogueRoutes } from './catalogue/routes.ts';
 import { createCatalogue } from './catalogue/store.ts';
 import type { Config } from './config.ts';
@@ -15,6 +16,7 @@ import { ApiFailure, reasonOf } from './failure.ts';
 import { fileRoutes } from './files/routes.ts';
 import { createFiles } from './files/store.ts';
 import { createIdentity } from './identity.ts';
+import { noticeRoutes } from './notifications/routes.ts';
 import { createSecurity, serializers } from './security.ts';
 
 type Check = () => Promise<void>;
@@ -99,6 +101,8 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       api.register(exportRoutes(store, dependencies));
       api.register(assetRoutes(createAssets(dependencies)));
       fileRoutes(api, createFiles(dependencies), store);
+      auditRoutes(api, dependencies.database);
+      noticeRoutes(api, dependencies);
     },
     { prefix: '/api' },
   );

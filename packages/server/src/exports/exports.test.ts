@@ -217,6 +217,34 @@ describeWithDatabase('the exports', () => {
     expect(await rows(username)).toMatchObject([{ file_id: null }]);
     expect(await pieces(username)).toBe(0);
   });
+  test('leaves one line in the audit, which names nothing, and none when it fails', async () => {
+    const { username, url } = await person();
+    const lines = () => database.selectFrom('audit').selectAll().where('actor', '=', username).execute();
+    renderer.answer = async () => new Response(null, { status: 503 });
+    expect((await send(username, url)).statusCode).toBe(503);
+    expect(await lines()).toEqual([]);
+    renderer.answer = make;
+    expect((await send(username, url)).statusCode).toBe(200);
+    expect(await lines()).toEqual([
+      {
+        id: expect.any(String),
+        at: new Date(service.clock.now),
+        ...{ actor: username, action: 'export', target: url.split('/').at(-1) },
+        detail: { output: 'pdf', revision: 1 },
+      },
+    ]);
+  });
+  test('without its line in the audit, the file is not given, nor counted, nor kept', async () => {
+    const { username, url } = await person();
+    await sql`alter table audit rename to audit_away`.execute(database);
+    try {
+      expect(await send(username, url)).toMatchObject({ statusCode: 503, payload: '{"error":"unavailable"}' });
+    } finally {
+      await sql`alter table audit_away rename to audit`.execute(database);
+    }
+    expect(await pieces(username)).toBe(0);
+    expect(await rows(username)).toEqual([]);
+  });
   test('the renderer receives the document, and nothing of the person but it', async () => {
     const { username, url } = await person();
     await send(username, url);

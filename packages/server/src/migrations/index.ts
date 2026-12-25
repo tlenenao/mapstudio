@@ -5,6 +5,8 @@ import * as catalogue from './0003-catalogue.ts';
 import * as assets from './0004-assets.ts';
 import * as files from './0006-files.ts';
 import * as editions from './0007-editions.ts';
+import * as audit from './0008-audit.ts';
+import * as notifications from './0009-notifications.ts';
 
 // By hand: a folder read at run time would also take the tests and any file left there.
 export const migrations: Record<string, Migration> = {
@@ -14,4 +16,6 @@ export const migrations: Record<string, Migration> = {
   '0004-assets': assets,
   '0006-files': files,
   '0007-editions': editions,
+  '0008-audit': audit,
+  '0009-notifications': notifications,
 };

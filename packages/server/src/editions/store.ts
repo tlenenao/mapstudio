@@ -11,6 +11,7 @@ import {
 } from '@mapstudio/core';
 import { type Kysely, type Selectable, sql } from 'kysely';
 import type { Dependencies } from '../app.ts';
+import { audit } from '../audit.ts';
 import type { Database, Json } from '../database.ts';
 import { ApiFailure } from '../failure.ts';
 import type { OpenFile } from '../files/store.ts';
@@ -99,12 +100,19 @@ export function createEditions({ database, now, newId }: Pick<Dependencies, 'dat
         const kept = await document.finish(trx);
         const { revision, author } = edition;
         const made = await finish(trx, pdf, { definitionId, revision, author, output: 'pdf-accessible' });
+        const entry = { at: row.created_at, actor: author, target: definitionId, detail: { revision } };
+        await audit(trx, { ...entry, action: 'edition' });
         return summaryOf(row, [{ id: kept.id, output: 'document', size: kept.size }, made]);
       }),
 
     /** One more file, made from the document. */
     addFile: (file: OpenFile, trace: Trace): Promise<EditionFile> =>
-      database.transaction().execute((trx) => finish(trx, file, trace)),
+      database.transaction().execute(async (trx) => {
+        const { definitionId: target, author: actor, revision, output } = trace;
+        const made = await finish(trx, file, trace);
+        await audit(trx, { at: now(), actor, action: 'export', target, detail: { output, revision } });
+        return made;
+      }),
 
     async list(definitionId: string): Promise<EditionSummary[]> {
       const rows = await database

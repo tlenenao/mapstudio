@@ -13,6 +13,7 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Dependencies } from '../app.ts';
+import { audit } from '../audit.ts';
 import type { Database } from '../database.ts';
 import { idOf } from '../definitions/routes.ts';
 import type { createStore } from '../definitions/store.ts';
@@ -201,17 +202,20 @@ export const exportRoutes =
             )
           : null;
         const file = passOn(body, copy, async (sha256) => {
-          const trace = (db: Kysely<Database>, file_id: string | null) => {
+          const trace = async (trx: Kysely<Database>, file_id: string | null) => {
             stop.signal.throwIfAborted();
+            const at = now();
             // Only now: an export refused, failed or cancelled does not count.
             // Except one that is cut while a slow database writes this line: it counts, though nobody has the file.
-            return db
+            await trx
               .insertInto('exports')
               .values({
                 ...{ id: newId(), definition_id: id, output, author: user.username, revision },
-                ...{ sha256, created_at: now(), file_id },
+                ...{ sha256, created_at: at, file_id },
               })
               .execute();
+            const detail = { output, revision };
+            await audit(trx, { at, actor: user.username, action: 'export', target: id, detail });
           };
           try {
             if (!copy) throw new ApiFailure('storage-quota');
@@ -221,7 +225,7 @@ export const exportRoutes =
             });
           } catch (error) {
             request.log.warn({ reason: reasonOf(error) }, 'export not kept');
-            await trace(database, null);
+            await database.transaction().execute((trx) => trace(trx, null));
           }
         });
         if (warnings.length > 0) reply.header(EXPORT_WARNINGS_HEADER, warnings.join());
