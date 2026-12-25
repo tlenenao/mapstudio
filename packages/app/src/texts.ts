@@ -572,6 +572,9 @@ export const texts = {
       'no-pagination': 'La couche ne peut pas donner toutes ses données.',
       'too-many-queries': 'Cette demande est trop détaillée. Choisissez une période plus courte.',
       'too-many-rows': 'Cette demande porte sur trop de données. Choisissez une période plus courte.',
+      'too-many-entities':
+        'La liste des territoires est trop longue pour être lue. Choisissez un autre découpage.',
+      'entities-denied': 'Vous n’avez pas accès à la liste des territoires.',
       'others-not-computable': 'Le groupe « Autres » ne peut pas être calculé. Augmentez la limite.',
       'split-not-computable': 'Ce croisement ne peut pas être calculé. Choisissez une autre répartition.',
       'spread-not-computable': 'La dispersion ne peut pas être calculée ici. Retirez-la de la demande.',

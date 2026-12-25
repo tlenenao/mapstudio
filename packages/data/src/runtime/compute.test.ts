@@ -1165,8 +1165,8 @@ describe('two groupings', () => {
     const requests = [
       { indicator: strict(REPAIRS, 5), request: byZone(5, { splitBy: byOutcome, compare: 'previous-year' }) },
       {
-        indicator: strict(FAILURE_RATE, 5),
-        request: byTime('month', { splitBy: { ...byOutcome, limit: 2 } }),
+        indicator: strict(FAILURE_RATE, 2),
+        request: byTime('quarter', { splitBy: { kind: 'dimension', dimension: 'zone', limit: 4 } }),
       },
       { indicator: strict(PARTS, 10), request: byZone(4, { splitBy: { kind: 'time', unit: 'quarter' } }) },
     ];
@@ -1218,10 +1218,8 @@ describe('disclosure over two groupings', () => {
     // only have one: a 0 for the other would be the one figure of the table.
     const rows = table([...Array(3).fill([4, 0]), ...Array(3).fill([0, 4])]);
     const request = byZone(2, { splitBy: byOutcome });
-    const { series = [], ...rest } = resultOf(strict(REPAIRS, T), request, { rows });
-    expect(rest).toMatchObject({ total: null, totalMasked: true });
-    expect(series).toHaveLength(2);
-    for (const { points } of series) for (const { masked } of points) expect(masked).toBe(true);
+    const result = resultOf(strict(REPAIRS, T), request, { rows });
+    expect(result).toMatchObject({ total: null, totalMasked: true, series: [] });
   });
   test.each(['sum', 'mean'] as const)('0 for each of two hidden cells, %s: more are hidden', (kind) => {
     const counts = [
@@ -1322,6 +1320,85 @@ describe('disclosure over two groupings', () => {
       tablesOf: (counts) => [groupsOf(counts)],
     });
     expect(found).toEqual([]);
+  });
+  /** Views of the crossed table alone that leave one small value for a cell, a row or a column. */
+  function provenBy(tables: Iterable<number[][]>, { indicator, request, tablesOf }: Show): string[] {
+    const plan = planOf(indicator, request);
+    const seen = new Map<string, Set<number>[]>();
+    for (const counts of tables) {
+      const input = { indicator, request, plan, tables: tablesOf(counts) };
+      const view = JSON.stringify(compute({ ...input, updatedAt: null, queriedAt: '' }));
+      const lines = [...counts, ...(counts[0] ?? []).map((_, j) => counts.map((line) => line[j] as number))];
+      const values = [...counts.flat(), ...lines.map(sum)];
+      const possible = seen.get(view) ?? values.map(() => new Set<number>());
+      for (const [place, value] of values.entries()) possible[place]?.add(value);
+      seen.set(view, possible);
+    }
+    const isProven = (found: Set<number>) => {
+      const [only = 0] = found;
+      return found.size === 1 && only > 0 && only < (indicator.disclosureThreshold ?? 0);
+    };
+    return [...seen].flatMap(([view, possible]) => (possible.some(isProven) ? [view] : []));
+  }
+  test.each([
+    { height: 1, width: 3, most: 14, threshold: 3, limit: 4 },
+    { height: 1, width: 3, most: 14, threshold: 5, limit: 4 },
+    { height: 2, width: 2, most: 12, threshold: 4, limit: 4 },
+    { height: 2, width: 3, most: 8, threshold: 3, limit: 4 },
+    { height: 2, width: 3, most: 8, threshold: 3, limit: 2 },
+    { height: 3, width: 2, most: 8, threshold: 3, limit: 2 },
+  ])('the columns shown, $height × $width up to $most, threshold $threshold, $limit groups', (some) => {
+    const { height, width, most, threshold, limit } = some;
+    const found = provenBy(tablesUpTo(height, width, most), {
+      indicator: strict(REPAIRS, threshold),
+      request: byZone(limit, { splitBy: { ...byOutcome, limit } }),
+      tablesOf: (counts) => [groupsOf(counts)],
+    });
+    expect(found).toEqual([]);
+  });
+  test.each([
+    { now: [[0, 0, 0]], most: 9 },
+    { now: [[9, 8, 0]], most: 9 },
+    { now: [[1, 9, 9]], most: 9 },
+    { now: [[1, 1, 0]], most: 9 },
+    {
+      now: [
+        [9, 8, 0],
+        [7, 9, 0],
+      ],
+      most: 6,
+    },
+  ])('the columns shown for $now, before up to $most', ({ now, most }) => {
+    for (const limit of [2, 4]) {
+      const found = provenBy(tablesUpTo(now.length, 3, most), {
+        indicator: strict(REPAIRS, 3),
+        request: byZone(4, { splitBy: { ...byOutcome, limit }, compare: 'previous-year' }),
+        tablesOf: (counts) => [groupsOf(now), groupsOf(counts)],
+      });
+      expect(found).toEqual([]);
+    }
+  });
+  test.each(['none', 'previous-year'] as const)('quarters, where a 0 is visible, compared: %s', (compare) => {
+    const request = byZone(4, { splitBy: { kind: 'time', unit: 'quarter' }, compare });
+    const indicator = strict(REPAIRS, 3);
+    const { queries, layerTimeZone } = planOf(indicator, request);
+    const year = compare === 'none' ? 2024 : 2023;
+    const found = provenBy(tablesUpTo(1, 4, 7), {
+      ...{ indicator, request },
+      tablesOf: ([line = []]) => {
+        const inQuarter = (n: number, i: number) =>
+          make('Z0', n, () => ({ repaired_on: Date.UTC(year, 3 * i + 1, 5) }));
+        return answersOf(queries, line.flatMap(inQuarter), layerTimeZone);
+      },
+    });
+    expect(found).toEqual([]);
+  });
+  test('a crossed table without columns is still one, and says so', () => {
+    const rows = make('Z0', 3, (rank) => ({ outcome: `o${rank}` }));
+    const result = resultOf(strict(REPAIRS, 3), byZone(4, { splitBy: byOutcome }), { rows });
+    expect(result).toMatchObject({ total: 3, split: { kind: 'dimension' }, series: [] });
+    // Without a threshold, everything is shown.
+    expect(resultOf(REPAIRS, byZone(4, { splitBy: byOutcome }), { rows }).series).toHaveLength(3);
   });
   test('counts before known ones, 2 × 2 up to 13, threshold 3', () => {
     const now = groupsOf([

@@ -478,6 +478,10 @@ describe('content', () => {
     expect(
       checkPage(data({ points, total: null, totalMasked: true })).filter(({ rule }) => rule === 'masked'),
     ).toEqual([{ rule: 'masked', level: 'info', block: 'b', others: [], detail: { count: 3 } }]);
+    // A crossed table whose cells are all protected has no column.
+    expect(checkPage(data({ series: [] })).filter(({ rule }) => rule === 'masked')).toMatchObject([
+      { detail: { count: 1 } },
+    ]);
     expect(found(data({ provisional: true }), 'provisional')).toMatchObject([{ level: 'info', block: 'b' }]);
     expect(rulesOf(data({}))).toEqual([]);
   });

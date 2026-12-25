@@ -240,7 +240,8 @@ const masked: Rule = ({ items, input }) =>
     if (!result) return [];
     const count =
       pointsOf(result).filter((point) => point.masked || point.previousMasked).length +
-      Number(result.totalMasked || result.previousTotalMasked || false);
+      // A crossed table without columns: all its cells are protected.
+      Number(result.totalMasked || result.previousTotalMasked || result.series?.length === 0);
     return count > 0 ? [inform('masked', item, { count })] : [];
   });
 const provisional: Rule = ({ items, input }) =>

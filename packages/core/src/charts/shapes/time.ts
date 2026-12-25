@@ -350,6 +350,9 @@ function pairsIn({ result }: ChartInput): { heads: [string, string]; pairs: Pair
 const isWhole = ({ ends }: Pair) => ends.every(({ value }) => value !== null);
 
 function slopeProblems(input: ChartInput): ChartProblem[] {
+  const { grouping, split, series } = input.result;
+  // The two periods were asked, and all that they hold is protected.
+  if (series?.length === 0 && (split?.kind === 'time' || grouping.kind === 'time')) return ['all-masked'];
   const found = pairsOf(input);
   if (!found) return ['not-two-periods'];
   const { pairs } = found;

@@ -5,9 +5,11 @@ type Shown = { result: DataResult; others: readonly DataResult[]; reference: Dat
 type Mask = 'masked' | 'previousMasked';
 const hiddenIn = (points: readonly DataPoint[], mask: Mask) =>
   points.flatMap((point) => (point[mask] ? [point.key] : []));
-/** The groups of which a crossed table hides a cell, or that are hidden as a whole. */
-const groupsOf = ({ points, series = [] }: DataResult, mask: Mask) =>
-  [points, ...series.map((one) => one.points)].flatMap((some) => hiddenIn(some, mask));
+/** The groups of which a crossed table hides a cell, or that are hidden as a whole. Without a column, all of them. */
+const groupsOf = ({ points, series }: DataResult, mask: Mask) =>
+  series?.length === 0
+    ? points.map(({ key }) => key)
+    : [points, ...(series ?? []).map((one) => one.points)].flatMap((some) => hiddenIn(some, mask));
 // A group that hides some cells alone is not hidden in the same way as in the others.
 const signOf = (one: DataResult, mask: Mask) => {
   const whole = new Set(hiddenIn(one.points, mask));
@@ -15,6 +17,7 @@ const signOf = (one: DataResult, mask: Mask) => {
   const total = mask === 'masked' ? one.totalMasked : one.previousTotalMasked;
   return `${[...whole].sort()} ${partly.sort()} ${total}`;
 };
+const isOthers = ({ key }: DataPoint) => key === '__others__';
 const differ = (all: readonly string[]) => new Set(all).size > 1;
 
 /**
@@ -24,15 +27,23 @@ const differ = (all: readonly string[]) => new Set(all).size > 1;
  * when there is nothing to do.
  */
 export function maskTogether<T extends Shown>(shown: T): T {
-  const { result, others, reference } = shown;
-  if (others.length === 0) return shown;
+  const { result, reference } = shown;
+  if (shown.others.length === 0) return shown;
+  // With its total hidden, the first one does not say that there are more groups than the limit: neither do they.
+  const isCut = result.totalMasked && !result.points.some(isOthers);
+  const others = shown.others.map((one) =>
+    isCut && one.points.some(isOthers)
+      ? { ...one, points: one.points.filter((point) => !isOthers(point)) }
+      : one,
+  );
+  const same = others.every((one, i) => one === shown.others[i]) ? shown : { ...shown, others };
   const all = [result, ...others];
   const compared = all.filter(({ compare }) => compare !== 'none');
   if (
     !differ(all.map((one) => signOf(one, 'masked'))) &&
     !differ(compared.map((one) => signOf(one, 'previousMasked')))
   )
-    return shown;
+    return same;
   const hidden = new Set(all.flatMap((one) => groupsOf(one, 'masked')));
   const uncompared = new Set(all.flatMap((one) => groupsOf(one, 'previousMasked')));
   const without = (one: DataResult): DataResult => {

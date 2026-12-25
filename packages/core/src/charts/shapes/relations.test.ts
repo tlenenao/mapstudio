@@ -189,6 +189,11 @@ test('each form says what it needs', () => {
   expect(chartProblems('box-plot', plain)).toEqual(['needs-spread']);
   expect(chartProblems('pyramid', plain)).toEqual(['needs-series']);
   expect(chartProblems('heatmap', plain)).toEqual(['needs-series']);
+  // Every column is protected: none is given.
+  for (const kind of ['pyramid', 'heatmap'] as const) {
+    const { result } = crossed([1, 2], [3, 4]);
+    expect(chartProblems(kind, inputOf({ ...result, series: [] }))).toEqual(['all-masked']);
+  }
   expect(chartProblems('scatter', plain)).toEqual(['needs-two-measures']);
   const two = related();
   expect(chartProblems('bubble', { ...two, others: two.others.slice(0, 1) })).toEqual([

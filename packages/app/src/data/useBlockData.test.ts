@@ -82,6 +82,9 @@ test('every failure has its sentence, which quotes nobody', () => {
     'Cette période n’a pas encore commencé.',
   );
   expect(messageOf(new DataError('refused'))).toBe(texts.data.errors.refused);
+  // Of the territories, not of the figures: a shorter period would change nothing.
+  expect(messageOf(new DataError('refused', 'too-many-entities'))).toMatch(/liste des territoires/);
+  expect(messageOf(new DataError('denied', 'entities-denied'))).toMatch(/liste des territoires/);
   expect(messageOf(new ApiFailure('offline'))).toBe(texts.data.unread);
   expect(messageOf(new ApiFailure('unauthenticated'))).toBe(texts.data.errors.token);
   expect(messageOf(new Error('select * from secret'))).toBe(texts.data.errors.unexpected);

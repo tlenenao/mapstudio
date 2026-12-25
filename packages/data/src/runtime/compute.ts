@@ -574,14 +574,20 @@ export function compute({
   });
   function seriesOf(by: SplitBy, axis: Axis, arranged: typeof rows): Pick<DataResult, 'split' | 'series'> {
     const [cells, compared] = [cellValues('current'), cellValues('previous')];
-    return {
-      split: groupingOf(by),
-      series: orderOf(arranged, axis).map(({ key, rank }) => ({
-        key,
-        label: labelOf(key, axis.labels.get(key)),
-        points: pointsOf(cells(rank), compared(rank)),
-      })),
-    };
+    const series = orderOf(arranged, axis).map(({ key, rank }) => ({
+      key,
+      label: labelOf(key, axis.labels.get(key)),
+      points: pointsOf(cells(rank), compared(rank)),
+    }));
+    // A column is there because it is not empty, and a visible 0 says that the hidden cells beside it are not: with
+    // nothing else in one of the two periods, three hidden cells and a total of 3 are 1, 1 and 1.
+    const all = series.flatMap(({ points }) => points);
+    const tells =
+      // The others alone say no more than the rows, but would be hidden for some values of the other period only.
+      (threshold !== null && series.every(({ key }) => key === OTHERS)) ||
+      (all.some(({ masked }) => masked) && !all.some(({ value }) => value)) ||
+      (all.some(({ previousMasked }) => previousMasked) && !all.some(({ previous }) => previous));
+    return { split: groupingOf(by), series: tells ? [] : series };
   }
   const totalOf = (series: Series) =>
     rows[series]?.totalHidden ? undefined : ratio((term) => groupsOf(series, term).total);
