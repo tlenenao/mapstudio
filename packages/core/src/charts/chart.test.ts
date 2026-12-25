@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 import {
   type ChartKind,
   contrastRatio,
@@ -10,11 +10,11 @@ import {
   svgNodeSchema,
   withinLimits,
 } from '../schema/index.ts';
+import { tint } from '../theme/colors.ts';
 import { renderChart } from './chart.ts';
 import { describeChart as describeInput } from './describe.ts';
 import { namesOf } from './draw.ts';
-import { inputOf, chartProblems as problemsOf } from './registry.ts';
-import { tint } from './shapes/line.ts';
+import { inputOf, prepareCharts, chartProblems as problemsOf } from './registry.ts';
 import {
   byMonth,
   contextOf,
@@ -29,9 +29,10 @@ import {
   ZONES,
 } from './testing/index.ts';
 
-// Those of phase 1, always there.
+// Those of phase 1.
 const KINDS = ['bar', 'grouped-bar', 'stacked-bar-100', 'line', 'area', 'donut', 'histogram'] as const;
 type Basic = (typeof KINDS)[number];
+beforeAll(() => prepareCharts(KINDS));
 const chartProblems = (kind: ChartKind, result: DataResult) => problemsOf(kind, inputOf(result));
 const describeChart = (kind: ChartKind, result: DataResult) => describeInput(kind, inputOf(result));
 const draw = (kind: ChartKind, result: DataResult, width = 90, height = 60) =>

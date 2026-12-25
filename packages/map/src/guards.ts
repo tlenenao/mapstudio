@@ -62,6 +62,9 @@ const isUnder = (address: string, bases: readonly string[]) => {
 const foreign = () => new MapError('forbidden', null, 'foreign server');
 const known = ({ portalUrl, trustedUrls }: MapSetup, address: unknown) =>
   typeof address === 'string' && isUnder(address, [portalUrl, ...trustedUrls]);
+// What needs no token: what the page holds, and the files of the application.
+const isOwn = ({ assetsUrl, fontsUrl }: MapSetup, url: string) =>
+  /^(data|blob):/.test(url) || isUnder(url, [assetsUrl, fontsUrl]);
 const portalOf = ({ portalUrl }: MapSetup) => `${portalUrl}/sharing/rest`;
 const serviceOf = (url: string) => /^[^?]+?\/rest\/services\/[^?]+?\/\w+Server(?=[/?]|$)/i.exec(url)?.[0];
 
@@ -81,6 +84,55 @@ export function register(identity: Identity, setup: MapSetup, session: Session, 
 }
 const registered = new WeakMap<Identity, Set<string>>();
 
+/**
+ * Around the `fetch` of each request. The SDK still changes an address after its interceptors: a server may name another
+ * host for its answers (`preferredHost`), and there are the proxies and the move to https. So it is judged again here,
+ * with `finalOf`, which gives the address that the SDK really asks.
+ *
+ * A redirection would take the token, which is in a header, to an address that nobody chose. `manual` and not `error`:
+ * the latter looks like a network failure, and a server that has only moved must be told apart.
+ */
+export const lastCheck = (setup: MapSetup, finalOf: (url: string) => string) => ({
+  beforeFetch(url: string, options: RequestInit): void {
+    // Both: a host named since the SDK chose the address does not count yet.
+    for (const address of [url, finalOf(url)])
+      if (!isOwn(setup, address) && !known(setup, address)) throw foreign();
+    options.redirect = 'manual';
+  },
+  afterFetch({ type }: Pick<Response, 'type'>): void {
+    if (type === 'opaqueredirect') throw new MapError('redirected');
+  },
+});
+
+/** Sends, and once more with a new token if this one is refused. */
+async function renewing<T>(
+  identity: Identity,
+  { auth, portalUrl, trustedUrls }: MapSetup,
+  { url, token }: { url: string; token: string | undefined },
+  send: (renewed?: Session) => Promise<T>,
+): Promise<T> {
+  const refusing = refusals.get(identity) ?? new Set();
+  refusals.set(identity, refusing);
+  const server = serviceOf(url) ?? trustedUrls.find((base) => isUnder(url, [base])) ?? portalUrl;
+  // The address too: one layer may refuse alone, and what its neighbours accept says nothing of it.
+  const names = [server, url.replace(/\?.*/, '')];
+  try {
+    const answer = await send();
+    for (const name of names) refusing.delete(name);
+    return answer;
+  } catch (error) {
+    if (statusOf(error) !== 498 || names.some((name) => refusing.has(name))) throw error;
+  }
+  const renewed = await auth.refresh(token);
+  return send(renewed).catch((error: unknown) => {
+    if (statusOf(error) === 498) for (const name of names) refusing.add(name);
+    throw error;
+  });
+}
+// The services, and the addresses, that refused even a new token: none is renewed for them, until they accept one. The session still
+// renews its token when it ends, and they are asked with that one.
+const refusals = new WeakMap<Identity, Set<string>>();
+
 /** Replaces what the SDK does to obtain a token: it never opens a window, and asks nothing for a foreign server. */
 export function guard(identity: Identity, setup: MapSetup): void {
   const check = (...addresses: unknown[]) => {
@@ -90,13 +142,10 @@ export function guard(identity: Identity, setup: MapSetup): void {
   const generate = identity.generateToken.bind(identity);
   identity.generateToken = async (server, user, options) => {
     check(server?.server, options?.serverUrl);
-    try {
-      return await generate(server, user, options);
-    } catch (error) {
-      if (statusOf(error) !== 498) throw error;
-      const { token } = await setup.auth.refresh(options?.token);
-      return generate(server, user, { ...options, token });
-    }
+    // The portal makes it.
+    return renewing(identity, setup, { url: setup.portalUrl, token: options?.token }, (renewed) =>
+      generate(server, user, renewed ? { ...options, token: renewed.token } : options),
+    );
   };
   identity.signIn = async (url, server) => {
     check(url, server?.server);
@@ -115,7 +164,7 @@ export function signing(identity: Identity, setup: MapSetup, request: Request) {
     async before(params: { url: string; requestOptions: Options }): Promise<unknown> {
       const { url, requestOptions: options } = params;
       if (options.headers && signed.has(options.headers)) return;
-      if (/^(data|blob):/.test(url) || isUnder(url, [setup.assetsUrl, setup.fontsUrl])) return;
+      if (isOwn(setup, url)) return;
       if (!known(setup, url)) throw foreign();
       const address = new URL(url);
       // Not without need: it would write the whole query again.
@@ -140,11 +189,15 @@ export function signing(identity: Identity, setup: MapSetup, request: Request) {
       };
       const session = await setup.auth.freshToken();
       try {
-        const answer = await send(session).catch(async (error: unknown) => {
-          if (statusOf(error) !== 498) throw error;
-          return send(await setup.auth.refresh(session.token));
-        });
-        return answer.data;
+        const { data } = await renewing(identity, setup, { url, token: session.token }, (renewed = session) =>
+          send(renewed),
+        );
+        // A Worker sends this one by itself, to the address that is in it: `lastCheck` does not see it.
+        if (options.responseType === 'native-request-init') {
+          if (!known(setup, (data as RequestInit & { url?: unknown }).url)) throw foreign();
+          Object.assign(data as object, { redirect: 'error' });
+        }
+        return data;
       } catch (error) {
         // The SDK writes its errors in the log, with these options.
         params.requestOptions = options;

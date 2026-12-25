@@ -19,11 +19,11 @@ import {
   shorten,
   wrap,
 } from '../draw.ts';
-import { formatTarget, HALO, isTooLarge, onPage } from '../figures.ts';
 import { formatNumber, formatRange } from '../numbers.ts';
 import { type Mark, marksOf, NONE, OTHERS, PROTECTED, valuesOf } from '../points.ts';
 import { domainOf } from '../scales.ts';
 import type { Box, ChartInput, ChartProblem, Drawn, Family } from '../shape.ts';
+import { formatTarget, HALO, isTooLarge, onPage } from '../target.ts';
 import { notesOf, type Reading, readingOf } from './reading.ts';
 
 const isOwn = ({ key }: Mark) => key !== NONE && key !== OTHERS;

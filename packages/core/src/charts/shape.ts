@@ -9,21 +9,27 @@ export type Question =
 export const PROBLEMS = {
   'needs-series': 'il faut un second regroupement',
   'needs-two-measures': 'il faut un second indicateur',
+  'needs-three-measures': 'il faut un deuxième et un troisième indicateur',
   'needs-reference': 'il faut une valeur de référence',
   'needs-target': 'il faut un objectif',
   'needs-spread': 'il faut la dispersion des valeurs',
   'needs-zones': 'il faut le contour des zones',
+  'needs-entity': 'il faut choisir l’entité à montrer',
   'too-many-points': 'trop de valeurs pour cette forme de graphique',
   'too-many-groups': 'trop de groupes pour cette forme de graphique',
   'too-large': 'valeur trop grande pour être dessinée',
+  'too-many-zones': 'il faut un découpage en zones moins nombreuses',
+  'too-many-maps': 'il faut moins de petites cartes, ou des zones moins nombreuses',
+  'unread-slices': 'un nom de groupe n’est pas une tranche lisible, comme « 5–9 ans »',
+  'mixed-slices': 'les tranches n’ont pas toutes la même unité',
   'not-two-periods': 'il faut deux périodes',
   'not-enough-points': 'pas assez de valeurs pour cette forme de graphique',
   'not-a-share': 'ces valeurs ne sont pas les parts d’un tout',
-  'share-too-small': 'part trop petite pour des pictogrammes',
-  'share-too-large': 'part trop proche du tout pour des pictogrammes',
   'masked-values': 'des valeurs protégées empêchent ce graphique',
   'annotation-hidden': 'un repère ne peut pas être affiché',
-  // Not loaded, or not delivered yet.
+  // Its file did not come: another try may bring it.
+  'not-loaded': 'ce graphique n’a pas pu être chargé',
+  // Not delivered yet.
   unavailable: 'ce graphique n’est pas encore disponible',
 };
 export type ChartProblem =
@@ -65,6 +71,8 @@ export type Drawn = {
   // Place on the axis of the values, and the direction of that axis.
   valueAt?: (value: number) => number;
   along?: 'x' | 'y';
+  // For the forms whose marks are areas: the key of the one drawn there.
+  keyAt?: (point: { x: number; y: number }) => string | null;
 };
 export type Shape = {
   // For the text alternative: « Graphique en barres ».

@@ -2,6 +2,7 @@
 import * as reactiveUtils from '@arcgis/core/core/reactiveUtils.js';
 import identityManager from '@arcgis/core/identity/IdentityManager.js';
 import type FeatureLayer from '@arcgis/core/layers/FeatureLayer.js';
+import type { RequestOptions } from '@arcgis/core/request/types.js';
 import esriRequest from '@arcgis/core/request.js';
 import MapView from '@arcgis/core/views/MapView.js';
 import WebMap from '@arcgis/core/WebMap.js';
@@ -40,8 +41,11 @@ export async function move(x: number): Promise<void> {
   await view.goTo([(view.center.longitude ?? 0) + x, view.center.latitude ?? 0], { animate: false });
 }
 /** One request of the SDK, as any of its modules makes them. */
-export const ask = (url: string): Promise<string> =>
-  esriRequest(url, { query: { f: 'json' } }).then(
+export const ask = (
+  url: string,
+  options: Pick<RequestOptions, 'method' | 'responseType'> = {},
+): Promise<string> =>
+  esriRequest(url, { query: { f: 'json' }, ...options }).then(
     () => 'ok',
     (error: unknown) => mapError(error).code,
   );

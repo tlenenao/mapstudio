@@ -12,7 +12,7 @@ Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TL
 
 ## Réglages
 
-`deploy/.env.example` décrit chaque variable. Une valeur refusée arrête le service au démarrage : `docker compose -f deploy/compose.yaml logs server` nomme la variable, jamais sa valeur. `PORTAL_URL` et `TRUSTED_URLS` commencent par `http://` ou `https://` en minuscules, puis un nom d'hôte ou une adresse IPv4 : la politique de sécurité ne sait pas écrire une adresse IPv6.
+`deploy/.env.example` décrit chaque variable. Une valeur refusée arrête le service au démarrage : `docker compose -f deploy/compose.yaml logs server` nomme la variable, jamais sa valeur. `PORTAL_URL` et `TRUSTED_URLS` commencent par `http://` ou `https://` en minuscules, puis un nom d'hôte ou une adresse IPv4 : la politique de sécurité ne sait pas écrire une adresse IPv6. Écrire l'adresse finale de chaque serveur : l'application ne suit aucune redirection, qui emporterait le jeton de la personne vers une adresse non prévue.
 
 `INDICATORS_FILE` et `DEPLOYMENT_FILE` sont des chemins **dans** le conteneur. Monter ces fichiers par un second fichier de composition, passé après le premier avec `-f` :
 
@@ -26,6 +26,8 @@ services:
 
 `DEPLOYMENT_FILE` porte ce que le catalogue ne porte pas : les zonages, les licences proposées et celle par défaut, la projection des petites cartes (son numéro ArcGIS) et la charte. Ce fichier n'a pas de versions : quand les infographies utiliseront les dénominateurs d'un zonage, en changer un ici changera aussi celles qui existent. Partir de [`deployment.example.json`](deployment.example.json), qui décrit un atelier fictif. Chaque partie est facultative. Une erreur arrête le service au démarrage et le journal dit où elle est : `DEPLOYMENT_FILE: invalid at zonings.0.parent.zoning: no such zoning`.
 
+La liste des territoires d'un zonage est lue une fois par ouverture de l'application. Un territoire recodé, renommé ou supprimé dans la couche pendant ce temps n'est vu qu'après un rechargement de la page.
+
 ## Cartes
 
 L'image se construit par défaut **sans les cartes** (`MAP_RESOURCES=absent`), et l'image publiée est toujours ainsi : le droit de redistribuer le SDK des cartes n'est pas établi ([ADR-74](../docs/adr/0074-map-sdk-redistribution.md)).
@@ -37,6 +39,8 @@ Pour les avoir, mettre `MAP_RESOURCES=included` dans `deploy/.env`, puis constru
 Les sujets, les indicateurs et les habillages sont dans la base, par versions : publier écrit une nouvelle version et garde les anciennes dans la base. `INDICATORS_FILE` ne sert qu'à remplir un catalogue vide, au démarrage et en une fois. Ensuite, le service ne le lit plus : modifier le fichier ne change rien.
 
 Une infographie lit toujours la version exacte de ses indicateurs, même ancienne ou retirée. Publier une version d'un indicateur ou le retirer ne change donc aucune infographie existante : seuls les nouveaux blocs prennent la dernière version, celle que l'application connaissait à l'ouverture de l'onglet, et retirer un indicateur cesse seulement de le proposer. Un `INDICATORS_FILE` peut contenir plusieurs versions d'un même identifiant.
+
+**Ne pas déployer pour l'instant avec un indicateur qui a un seuil (`disclosureThreshold`).** Le masquage est jugé bloc par bloc : une valeur masquée dans un bloc peut se retrouver en combinant plusieurs blocs de la page, par exemple un total, ses autres groupes et une référence. MapStudio ne contrôle pas encore la page entière et n'avertit pas la personne qui la compose. Tant que ce contrôle n'existe pas, ne publier que des indicateurs dont toutes les valeurs peuvent être diffusées, avec `disclosureThreshold` à `null`.
 
 **Changer `disclosureThreshold` ne corrige pas les infographies existantes** : chacune garde le seuil de la version qu'elle lit, jusqu'à ce qu'une personne choisisse la nouvelle version dans les réglages de chaque bloc.
 

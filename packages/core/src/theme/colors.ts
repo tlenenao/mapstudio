@@ -62,3 +62,13 @@ export function readable(color: string, background: string, ratio: number): stri
   }
   return contrast('#000000') > contrast('#ffffff') ? '#000000' : '#ffffff';
 }
+
+/** A quarter of the colour on the background. Opaque: transparency would change once printed. */
+export function tint(color: string, background: string): string {
+  const mixed = [1, 3, 5].map((at) => {
+    const channel = (hex: string) => Number.parseInt(hex.slice(at, at + 2), 16);
+    const value = Math.round(0.25 * channel(color) + 0.75 * channel(background));
+    return value.toString(16).padStart(2, '0');
+  });
+  return `#${mixed.join('')}`;
+}

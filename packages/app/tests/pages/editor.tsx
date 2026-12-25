@@ -109,7 +109,8 @@ const measurer: typeof createMeasurer = async (...from) => {
   };
 };
 const results = new Map<string, BlockData>();
-const settings = { indicators: [REPAIRS], timeZone: 'Europe/Berlin' };
+const settings = { indicators: [REPAIRS], timeZone: 'Europe/Berlin', zonings: [] };
+const entities = async () => [];
 // Every indicator of the page is offered.
 const versions = new Map<string, never>();
 const composer = createRef<Composer>();
@@ -132,6 +133,7 @@ function Demo() {
       <EditorScreen
         store={store}
         settings={settings}
+        entities={entities}
         versions={versions}
         results={results}
         onRetry={() => {}}

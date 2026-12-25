@@ -16,3 +16,7 @@ export const patchSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('remove'), path: pointerSchema }),
 ]);
 export type JsonPatch = z.infer<typeof patchSchema>;
+
+/** The JSON Pointer of a path. Here, not beside its reader: a form needs it, without Immer. */
+export const pointerOf = (path: readonly PropertyKey[]) =>
+  path.map((key) => `/${String(key).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');

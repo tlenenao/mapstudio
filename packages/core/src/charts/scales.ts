@@ -1,8 +1,8 @@
-import { tickStep } from 'd3-array';
 import type { SvgNode } from '../schema/index.ts';
 import { ASCENT, element, MIDDLE, max, type Pen, round, shorten } from './draw.ts';
 import { periodParts } from './numbers.ts';
 import type { Mark } from './points.ts';
+import { tickStep } from './steps.ts';
 
 export type Domain = { low: number; high: number };
 // `unit`: the smallest difference that a written value shows. A smaller range would enlarge figures

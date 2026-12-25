@@ -1,5 +1,6 @@
 import type { AppSettings, ComputedDocument, FrozenLayout } from '@mapstudio/core';
-import { type ChartProblem, DEFAULT_THEME, pageOf } from '@mapstudio/core';
+import { type ChartProblem, pageOf } from '@mapstudio/core';
+import type { DataClient } from '@mapstudio/data';
 import { Banner } from '@mapstudio/ui';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -7,9 +8,11 @@ import { isUncited, SidePanel } from '../blocks/SidePanel.tsx';
 import type { VersionState } from '../data/useBlockData.ts';
 import type { BlockData, Composer, Composition } from '../page/compose.ts';
 import { createComposer } from '../page/compose.ts';
+import { spaceOf } from '../page/content.ts';
 import type { Saving } from '../persistence/useSync.ts';
 import { createMeasurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
+import { pageThemeOf, ranked } from '../theme.ts';
 import { blockOf, nameOf } from './announce.ts';
 import { Canvas } from './Canvas.tsx';
 import styles from './editor.module.css';
@@ -28,6 +31,8 @@ function warningsOf({ definition, layout, problems }: Composition): string[] {
       const say = (text: string) => (block ? [problem(nameOf(block), text)] : []);
       switch (kind) {
         case 'error':
+        case 'partial':
+        case 'annotation':
           return say(detail);
         case 'no-data':
           return say(`${texts.blocks.problems['no-data']}.`);
@@ -62,6 +67,7 @@ function warningsOf({ definition, layout, problems }: Composition): string[] {
 export function EditorScreen({
   store,
   settings,
+  entities,
   versions,
   results,
   onRetry,
@@ -75,12 +81,14 @@ export function EditorScreen({
   measurer = createMeasurer,
 }: {
   store: EditorStore;
-  settings: Pick<AppSettings, 'indicators' | 'timeZone'>;
+  settings: Pick<AppSettings, 'indicators' | 'timeZone' | 'zonings'>;
+  // Of a zoning, to choose one. The same function for the life of the screen.
+  entities: DataClient['entities'];
   // By reference, the indicators of the blocks: `settings` only holds those of a new one.
   versions: ReadonlyMap<string, VersionState>;
   // By identifier of block.
   results: ReadonlyMap<string, BlockData>;
-  // Reads again the data that failed.
+  // Reads again the data that failed. The forms of chart are asked for again here.
   onRetry: () => void;
   metadata: ComputedDocument['metadata'];
   // The lines saved with the definition. Read when the screen opens, and only then.
@@ -126,13 +134,25 @@ export function EditorScreen({
     };
   }, [measurer, opened, onComposed]);
 
+  const blockSpace = useCallback(
+    async (id: string) => {
+      const { document } = (await composer?.settled()) ?? {};
+      const content = document?.pages[0]?.blocks.find((block) => block.id === id)?.content;
+      return content?.kind === 'drawing' ? spaceOf(content.drawing) : undefined;
+    },
+    [composer],
+  );
+
   const { timeZone } = settings;
+  // Another try composes the page again, which asks again for the forms that did not load.
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!composer) return;
     if (composerRef) composerRef.current = composer;
     const ask = () => {
       const { definition } = store.getState().history;
-      composer.request({ definition, theme: DEFAULT_THEME, results, metadata, timeZone });
+      const { theme } = pageThemeOf(definition);
+      composer.request({ definition, theme, results: ranked(definition, results), metadata, timeZone });
       composer.settled().catch(() => setFailed(true));
     };
     ask();
@@ -140,10 +160,11 @@ export function EditorScreen({
     return store.subscribe((state, before) => {
       if (state.history !== before.history) ask();
     });
-  }, [composer, composerRef, store, results, metadata, timeZone]);
+  }, [composer, composerRef, store, results, metadata, timeZone, tries]);
 
   const warnings = [
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
+    ...(composition && pageThemeOf(composition.definition).unknown ? [texts.page.goneSkin] : []),
     ...(composition ? warningsOf(composition) : []),
   ];
   return (
@@ -169,10 +190,15 @@ export function EditorScreen({
       <SidePanel
         store={store}
         settings={settings}
+        entities={entities}
         versions={versions}
         results={results}
         problems={composition?.problems ?? []}
-        onRetry={onRetry}
+        onRetry={() => {
+          onRetry();
+          setTries(tries + 1);
+        }}
+        spaceOf={blockSpace}
         announce={announce}
       >
         {/* Always mounted, as the other region: one added with its text may not be announced. */}

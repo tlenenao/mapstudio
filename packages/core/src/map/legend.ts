@@ -1,6 +1,6 @@
-import { ticks } from 'd3-array';
 import { clean } from '../charts/draw.ts';
 import { formatNumber } from '../charts/numbers.ts';
+import { ticks } from '../charts/steps.ts';
 import type { LayerSetting } from '../schema/map.ts';
 import type { PageTheme } from '../schema/page-theme.ts';
 import { type MapSymbol, type Renderer, rendererSchema, type VisualVariable } from '../schema/renderer.ts';

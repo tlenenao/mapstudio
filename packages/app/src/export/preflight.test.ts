@@ -4,6 +4,7 @@ import {
   DEFAULT_THEME,
   type ExportOutput,
   MAX_DRAWINGS_BYTES,
+  neutralRequest,
 } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { definitionOf, freeBlock } from '../editor/testing.ts';
@@ -57,6 +58,7 @@ test.each<[BlockProblem['kind'], string]>([
   // On the page, the last value stands for the next one: it must not be printed as if it were current.
   ['loading', ''],
   ['error', 'Le service ne répond pas'],
+  ['partial', 'La référence n’a pas pu être calculée.'],
   ['missing-source', 'Atelier'],
   ['chart', 'all-masked'],
 ])('%s stops every export, and names its block', (kind, detail) => {
@@ -65,7 +67,7 @@ test.each<[BlockProblem['kind'], string]>([
     expect(preflight(compositionOf([found]), output)).toEqual({ blocking: [found], warnings: [] });
 });
 test('an advice about a chart is only a warning', () => {
-  const found = problem('chart', 'annotation-hidden');
+  const found = problem('annotation', 'un repère');
   for (const output of OUTPUTS)
     expect(preflight(compositionOf([found]), output)).toEqual({ blocking: [], warnings: [found] });
 });
@@ -171,9 +173,23 @@ test('a map that has no place is only told as such', () => {
   const unplaced: BlockProblem = { block: 'map', kind: 'unplaced', detail: '' };
   expect(preflight(compositionOf([unplaced], { blocks: [map] }), 'pdf').blocking).toEqual([unplaced]);
 });
+test('a table of the catalogue is drawn', () => {
+  const block: Block = {
+    ...{ id: 'one', type: 'table', mode, placement, alt: 'Tableau', title: null },
+    data: {
+      from: 'catalogue',
+      request: { ...neutralRequest(), indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none' },
+    },
+    decor: { bars: true, arrows: false, heat: false, sparkline: false },
+  };
+  const root = { tag: 'svg' as const, attributes: {}, children: [] };
+  const drawingRect = { x: 0, y: 0, width: 10, height: 10 };
+  const drawn = [computed('one', { kind: 'drawing', caption: [], drawingRect, drawing: root })];
+  expect(preflight(compositionOf([], { blocks: [block], drawn }), 'svg').blocking).toEqual([]);
+});
 test.each<[string, Block]>([
   [
-    'table',
+    'table typed on the page',
     {
       ...{ id: 'one', type: 'table', mode, placement, alt: 'Tableau', title: null },
       data: { from: 'table', table: 't', columns: [0] },

@@ -1,5 +1,6 @@
 import { produce } from 'immer';
 import { describe, expect, test } from 'vitest';
+import { prepareCharts } from '../charts/index.ts';
 import { byMonth, masked, resultOf } from '../charts/testing/index.ts';
 import { GRID_TEMPLATE, type Template } from '../layout/index.ts';
 import {
@@ -32,6 +33,9 @@ import {
   shapeBlock,
   textBlock,
 } from './testing/index.ts';
+
+// Not `beforeAll`: the lists of cases are composed before it.
+await prepareCharts(['bar']);
 
 const pageIn = (format: FormatId, blocks: Block[]) =>
   pageWith(blocks, (definition) => {
@@ -474,6 +478,11 @@ describe('content', () => {
     expect(
       checkPage(data({ points, total: null, totalMasked: true })).filter(({ rule }) => rule === 'masked'),
     ).toEqual([{ rule: 'masked', level: 'info', block: 'b', others: [], detail: { count: 3 } }]);
+    // A crossed table whose cells are all protected has no column.
+    expect(found(data({ series: [], seriesMasked: true }), 'masked')).toMatchObject([
+      { detail: { count: 1 } },
+    ]);
+    expect(found(data({ series: [] }), 'masked')).toEqual([]);
     expect(found(data({ provisional: true }), 'provisional')).toMatchObject([{ level: 'info', block: 'b' }]);
     expect(rulesOf(data({}))).toEqual([]);
   });

@@ -125,8 +125,6 @@ test.each([
   [66.7, '2 sur 3'],
   [25, '1 sur 4'],
   [50, '1 sur 2'],
-  [49, '1 sur 2'],
-  [85, '6 sur 7'],
   [100, '2 sur 2'],
 ])('%d %% is told by whole pictograms', (value, told) => {
   const drawing = draw('pictograms', rate(value), 90, 40);
@@ -137,20 +135,6 @@ test.each([
   expect(fills(drawing, 'circle', DEFAULT_THEME.colors.background)).toHaveLength(
     (all as number) - (count as number),
   );
-});
-test('a share that no small fraction tells is told as about so many out of ten', () => {
-  const drawing = draw('pictograms', rate(47), 90, 40);
-  expect(said(drawing)).toContain('environ 5 sur 10');
-  expect(said(drawing)).toContain('47,0\u202f%');
-  expect(describe('pictograms', rate(47))).toContain('Environ 5 sur 10, exactement 47,0\u202f%');
-});
-test('a share too near nothing or the whole is not drawn as nothing or the whole', () => {
-  for (const value of [0.4, 1, 3])
-    expect(said(draw('pictograms', rate(value), 90, 40))).toBe('Part trop petite pour des pictogrammes');
-  for (const value of [97, 99, 99.9])
-    expect(said(draw('pictograms', rate(value), 90, 40))).toBe(
-      'Part trop proche du tout pour des pictogrammes',
-    );
 });
 test('the share of one group, in a sum or as a rate', () => {
   const parts = resultOf({ points: groups(50, 30, 20), total: 100 });
@@ -199,16 +183,70 @@ test('the exact share comes from the values, not from parts rounded to make a hu
   const first = { highlight: 'G0' };
   expect(textsOf(draw('pictograms', share(10, 10, 10), 90, 40, first))).toContain('33,3\u202f% · Zone 0');
   expect(describe('pictograms', share(10, 10, 10), first)).toContain('1 sur 3, exactement 33,3\u202f%.');
-  expect(problems('pictograms', share(40, 99_960), first)).toEqual(['share-too-small']);
-  expect(problems('pictograms', share(99_960, 40), first)).toEqual(['share-too-large']);
 });
-test('about one or nine out of ten is not said of a share that is far from it', () => {
-  for (const value of [5, 7, 7.4])
-    expect(problems('pictograms', rate(value)), `${value}`).toEqual(['share-too-small']);
-  expect(said(draw('pictograms', rate(7.5), 90, 40))).toContain('environ 1 sur 10');
-  for (const value of [92.5, 94])
-    expect(problems('pictograms', rate(value)), `${value}`).toEqual(['share-too-large']);
-  expect(said(draw('pictograms', rate(92.4), 90, 40))).toContain('environ 9 sur 10');
+test.each([
+  // The nearest of halves, thirds, quarters, fifths and tenths.
+  ...([
+    [50, '1 sur 2'],
+    [33.4, '1 sur 3'],
+    [74.6, '3 sur 4'],
+    [40, '2 sur 5'],
+    [70, '7 sur 10'],
+  ] as const),
+  ...([
+    [47, 'environ 1 sur 2'],
+    [85, 'environ 4 sur 5'],
+    [43, 'environ 2 sur 5'],
+    [14.3, 'environ 1 sur 10'],
+    [71.4, 'environ 7 sur 10'],
+  ] as const),
+  // From half a point away.
+  ...([
+    [49.6, '1 sur 2'],
+    [49.5, 'environ 1 sur 2'],
+    [50.5, 'environ 1 sur 2'],
+  ] as const),
+  // As far from two of them: the smaller number of signs.
+  ...([
+    [45, 'environ 1 sur 2'],
+    [22.5, 'environ 1 sur 4'],
+    [35, 'environ 1 sur 3'],
+  ] as const),
+  ...([
+    [5, 'environ 1 sur 10'],
+    [95, 'environ 9 sur 10'],
+    [100, '2 sur 2'],
+  ] as const),
+])('a share of %s is told as %s', (value, told) => {
+  const input = rate(value, { decimals: 1 });
+  expect(textsOf(draw('pictograms', input, 90, 40))[0]).toBe(told);
+  const exact = value.toFixed(1).replace('.', ',');
+  expect(describe('pictograms', input).toLowerCase()).toContain(` ${told}, exactement ${exact}\u202f%.`);
+});
+test('a share close to nothing or to the whole is not told, nor drawn, as nothing or as the whole', () => {
+  const color = DEFAULT_THEME.series[0] as string;
+  const nodes: SvgNode[] = [{ tag: 'path', attributes: { d: 'M2,2L22,22' }, children: [] }];
+  for (const [value, told, whole] of [
+    [0.001, 'moins de 1 sur 10', 0],
+    [4.9, 'moins de 1 sur 10', 0],
+    [95.1, 'plus de 9 sur 10', 9],
+    [99.996, 'plus de 9 sur 10', 9],
+  ] as const) {
+    expect(problems('pictograms', rate(value))).toEqual([]);
+    const drawing = draw('pictograms', rate(value), 90, 40);
+    expect(textsOf(drawing)[0]).toBe(told);
+    // The exact share does not say it either.
+    expect(textsOf(drawing)[1]).not.toMatch(/^(0|0,0+|100|100,0+)\u202f%/);
+    expect(describe('pictograms', rate(value)).toLowerCase()).toContain(told);
+    expect(nodesOf(drawing, 'circle')).toHaveLength(10);
+    expect(fills(drawing, 'circle', color)).toHaveLength(whole);
+    // Half of one more.
+    expect(fills(drawing, 'path', color)).toHaveLength(1);
+    const icons = draw('pictograms', rate(value), 90, 40, { drawnIcon: { id: 'x', size: 24, nodes } });
+    const lit = nodesOf(icons, 'g').filter(({ attributes: a }) => a.stroke === color);
+    expect(lit.filter(({ attributes: a }) => !a['stroke-dasharray'])).toHaveLength(whole);
+    expect(lit.filter(({ attributes: a }) => a['stroke-dasharray'])).toHaveLength(1);
+  }
 });
 test('a share is not told when another group has no value', () => {
   const result = resultOf({ points: groups(50, null), total: 50 });
@@ -362,6 +400,8 @@ test('areas that stop before a last period that is not over are not provisional'
 test.each<[string, DataResult, string[]]>([
   ['no series', byMonth([1, 2]), ['needs-series']],
   ['one series', crossed([[1, 2]]), ['needs-series']],
+  ['every series protected', { ...crossed([[1, 2]]), series: [], seriesMasked: true }, ['all-masked']],
+  ['no row at all', { ...crossed([[0, 0]]), series: [] }, ['no-data']],
   ['seven series', crossed(wave(7, 3)), ['too-many-slices']],
   ['zones', resultOf(), ['not-ordered']],
   ['rates', crossed(wave(2, 3), { additivity: 'ratio' }), ['not-additive']],
@@ -528,6 +568,8 @@ test.each<[string, DataResult, string[]]>([
     ['masked-values'],
   ],
   ['three periods', crossed(wave(3, 3)), ['not-two-periods']],
+  ['every series protected', { ...crossed(wave(3, 2)), series: [], seriesMasked: true }, ['all-masked']],
+  ['no row at all', { ...crossed([[0, 0]]), series: [] }, ['no-data']],
   ['thirteen groups', compared(Array.from({ length: 13 }, () => [1, 2])), ['too-many-points']],
   ['one group', compared([[1, 2]]), []],
 ])('slopes, problems: %s', (_, result, expected) => {
