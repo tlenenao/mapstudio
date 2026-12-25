@@ -41,6 +41,10 @@ class Refused extends Error {}
 const hash = (text: string) => createHash('sha256').update(text).digest();
 const randomText = () => randomBytes(32).toString('base64url');
 
+export const eraseGrant: Grants['destroy'] = async (trx, job) => {
+  await trx.deleteFrom('job_grants').where('job_id', '=', job).execute();
+};
+
 /**
  * The vault of the tokens of the jobs. A refresh token is only written closed, an access token never.
  * Nothing is revoked at the Portal (ADR-70): it is not known whether that would end the session of the browser.
@@ -93,7 +97,7 @@ export function createGrants({
     if (!tokens.success) throw new Error('unexpected answer');
     return tokens.data;
   }
-  // Measured from the reception: the clock of the Portal does not count.
+  // Called at the reception, and only once: the clock of the Portal does not count.
   function heldOf({ access_token: token, expires_in }: Tokens): Held {
     const [at, lifetime] = [now().getTime(), expires_in * 1000];
     return { token, expiresAt: at + lifetime, renewAt: at + lifetime - Math.min(EARLY_MS, lifetime / 2) };
@@ -102,27 +106,30 @@ export function createGrants({
   /** Goes on while the Portal is down. Read again each time: once the job is over, its token is gone. */
   async function renew(job: string): Promise<Held> {
     const start = now().getTime();
-    let tokens: Tokens | null = null;
-    let refreshToken = '';
+    let received: { fresh: Held; refreshToken: string; author: string } | null = null;
     for (let attempt = 0; ; attempt++) {
       try {
-        if (!tokens) {
+        if (!received) {
           const row = await database
             .selectFrom('job_grants')
-            .select('secret')
+            .innerJoin('jobs', 'jobs.id', 'job_grants.job_id')
+            .select(['secret', 'author'])
             .where('job_id', '=', job)
             .where('state_hash', 'is', null)
             .executeTakeFirst();
           if (!row?.secret) throw new JobFailed('session');
+          const { author } = row;
+          let former: string;
           try {
-            refreshToken = unseal(key, job, row.secret);
+            former = unseal(key, { job, author }, row.secret);
           } catch {
             throw new JobFailed('session');
           }
-          tokens = await askTokens({ grant_type: 'refresh_token', refresh_token: refreshToken });
+          const tokens = await askTokens({ grant_type: 'refresh_token', refresh_token: former });
+          received = { fresh: heldOf(tokens), refreshToken: tokens.refresh_token ?? former, author };
         }
-        const fresh = heldOf(tokens);
-        const secret = seal(key, job, tokens.refresh_token ?? refreshToken);
+        const { fresh, refreshToken, author } = received;
+        const secret = seal(key, { job, author }, refreshToken);
         // Written before it is used: the Portal may already refuse the former one.
         await database.transaction().execute(async (trx) => {
           const written = await trx
@@ -135,6 +142,11 @@ export function createGrants({
           // The row is locked: if the job ends now, `destroy` comes after this.
           held.set(job, fresh);
         });
+        // The database was down for longer than its life.
+        if (now().getTime() >= fresh.expiresAt) {
+          received = null;
+          throw new Error('token over');
+        }
         return fresh;
       } catch (error) {
         if (error instanceof Refused || error instanceof JobFailed || now().getTime() - start >= OUTAGE_MS) {
@@ -196,7 +208,7 @@ export function createGrants({
         // Asked twice: only the last one can come back.
         await trx
           .updateTable('job_grants')
-          .set({ state_hash: hash(state), secret: seal(key, job, verifier) })
+          .set({ state_hash: hash(state), secret: seal(key, { job, author: row.author }, verifier) })
           .where('job_id', '=', job)
           .execute();
         return true;
@@ -238,7 +250,7 @@ export function createGrants({
       let tokens: Tokens;
       let username: string | undefined;
       try {
-        const code_verifier = unseal(key, job, secret);
+        const code_verifier = unseal(key, { job, author }, secret);
         const params = { grant_type: 'authorization_code', code, code_verifier, redirect_uri: redirectUri };
         tokens = await askTokens(params);
         username = (await identify(tokens.access_token))?.username;
@@ -256,7 +268,7 @@ export function createGrants({
         if (!(await jobs.queue(trx, job))) return false;
         await trx
           .updateTable('job_grants')
-          .set({ secret: seal(key, job, refreshToken), state_hash: null })
+          .set({ secret: seal(key, { job, author }, refreshToken), state_hash: null })
           .where('job_id', '=', job)
           .execute();
         return true;
@@ -266,6 +278,8 @@ export function createGrants({
     },
 
     async lease(job): Promise<Lease> {
+      // Each run reads the database again: the job may have been given to another person.
+      held.delete(job);
       const only = ({ token }: Held) => ({ token });
       return {
         freshToken: async () => only(await freshToken(job)),
@@ -279,7 +293,7 @@ export function createGrants({
     },
 
     async destroy(trx, job) {
-      await trx.deleteFrom('job_grants').where('job_id', '=', job).execute();
+      await eraseGrant(trx, job);
       held.delete(job);
     },
   };

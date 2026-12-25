@@ -107,15 +107,15 @@ Une série de pages ou un export lourd se fait dans le service, sans navigateur 
 node -p 'require("node:crypto").randomBytes(32).toString("base64")'
 ```
 
-La garder **hors de la base et de ses sauvegardes** : elle ferme les jetons des travaux en cours. La changer fait échouer ces travaux, et rien d'autre.
+La garder **hors de la base et de ses sauvegardes** : elle ferme les jetons des travaux en cours. La changer fait échouer ces travaux, et rien d'autre. La retirer aussi : au démarrage suivant, le service efface les accords qui restent et arrête ces travaux avec la raison `switched-off`, « les travaux longs ont été désactivés ».
 
-Avec elle, donner `PUBLIC_URL`, l'adresse de l'application telle que les navigateurs la voient, par exemple `https://studio.example` : en https et sans dossier. L'une sans l'autre arrête le service au démarrage.
+Avec elle, donner `PUBLIC_URL`, l'adresse de l'application telle que les navigateurs la voient, par exemple `https://studio.example` : en https, en minuscules, sans dossier, sans `/` à la fin et sans `:443`. Toute autre écriture arrête le service au démarrage. L'une sans l'autre arrête le service au démarrage.
 
 Chaque travail reçoit du Portal son propre accord, distinct de la session du navigateur. À préparer avant d'activer la fonction :
 
-1. **Seconde adresse de retour.** Dans le Portal, ajouter aux adresses de redirection de l'application `PUBLIC_URL` suivie de `/api/jobs/return`, à l'identique, à côté de celle de la connexion.
+1. **Seconde adresse de retour.** Dans le Portal, ajouter aux adresses de redirection de l'application `PUBLIC_URL` suivie de `/api/jobs/return`, à l'identique, à côté de celle de la connexion, `PUBLIC_URL` suivie de `/auth/callback`.
 2. **Durée.** Le service demande un accord de 130 minutes. Si l'organisation limite les jetons de rafraîchissement à moins de 2 heures, ou si le Portal ne dit pas la durée accordée, chaque travail est refusé avec cette raison.
-3. **Journaux du proxy.** Le Portal passe un code dans l'adresse de retour. Le proxy ne doit garder la chaîne de requête d'aucune des deux adresses de retour, celle de la connexion et celle des travaux. Pour nginx, `$uri` à la place de `$request` et sans `$http_referer` :
+3. **Journaux du proxy.** Le Portal passe un code dans l'adresse de retour. Le proxy ne doit garder la chaîne de requête d'aucune des deux adresses de retour, `/auth/callback` et `/api/jobs/return`. Pour nginx, `$uri` à la place de `$request` et sans `$http_referer` :
 
    ```nginx
    log_format sans_requete '$remote_addr [$time_local] $request_method $uri $status $body_bytes_sent';

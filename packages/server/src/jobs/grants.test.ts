@@ -319,6 +319,61 @@ describeWithDatabase('the authorisation of a job, and its tokens', () => {
     await expect((await otherKey.lease(one.id)).freshToken()).rejects.toMatchObject(failure);
     expect((await one.lease.freshToken()).token).toMatch(/^access-/);
   });
+  test('the author of the job changed in the database: its token does not open, nor stays in memory', async () => {
+    const { lease, id, grants, oauth } = await granted();
+    await lease.freshToken();
+    await pool.query("update jobs set author = 'basil' where id = $1", [id]);
+    // A new run of the job, for the person now written there.
+    await expect((await grants.lease(id)).freshToken()).rejects.toMatchObject({ failure: 'session' });
+    expect(oauth.calls).toHaveLength(2);
+  });
+  test('a token written late lives no longer: its life started when it was received', async () => {
+    const { lease, clock } = await granted();
+    const open = database.transaction.bind(database);
+    let received = 0;
+    vi.spyOn(database, 'transaction').mockImplementation(() => {
+      received ||= clock.now;
+      if (clock.now < received + 18 * MINUTE) throw new Error('down');
+      return open();
+    });
+    const { token } = await lease.freshToken();
+    clock.now = received + 30 * MINUTE;
+    expect((await lease.freshToken()).token).not.toBe(token);
+  });
+  test('a token over before it could be written is not given', async () => {
+    const { lease, clock, oauth } = await granted();
+    const ask = oauth.fetch;
+    oauth.fetch = (async (input, init) => {
+      const answer = await (await ask(input, init)).json();
+      // The first one only.
+      return json(oauth.calls.length === 2 ? { ...answer, expires_in: 60 } : answer);
+    }) as typeof fetch;
+    const open = database.transaction.bind(database);
+    const start = clock.now;
+    vi.spyOn(database, 'transaction').mockImplementation(() => {
+      if (clock.now < start + 2 * MINUTE) throw new Error('down');
+      return open();
+    });
+    await lease.freshToken();
+    expect(oauth.calls).toHaveLength(3);
+  });
+  test('started again without the key: the jobs fail, and no token is left', async () => {
+    const [runs, waits] = [await granted(), await setup({}, 'basil')];
+    await waits.begin();
+    const off = startService(database, { now: runs.deps.now });
+    await off.app.listen({ port: 0, host: '127.0.0.1' });
+    await expect.poll(() => off.log()).toContain('jobs stopped: JOBS_KEY is no longer set');
+    await off.app.close();
+    for (const { view, secrets } of [runs, waits]) {
+      expect(await view()).toMatchObject({ state: 'failed', failure: 'switched-off' });
+      expect(await secrets()).toEqual([]);
+    }
+    const { rows } = await pool.query(
+      "select person, detail from notifications where kind = 'job-failed' and target = $1",
+      [runs.id],
+    );
+    expect(rows).toEqual([{ person: 'amber', detail: { failure: 'switched-off' } }]);
+  });
   test.each([
     ['done', { state: 'done', result: {} }],
     ['failed', { state: 'failed', failure: 'render' }],

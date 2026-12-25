@@ -102,12 +102,13 @@ test('an empty variable counts as a missing one', () => {
   expect(loadConfig({ ...env, TRUSTED_URLS: '', INDICATORS_FILE: '', PORT: '' }).port).toBe(21000);
   expect(() => loadConfig({ ...env, TIME_ZONE: '' })).toThrow('TIME_ZONE');
 });
+const JOBS_KEY = Buffer.from(Array.from({ length: 32 }, (_, i) => i)).toString('base64');
 test('the key of the jobs never shows, even when it is refused', () => {
-  const text = Buffer.alloc(32, 7).toString('base64');
+  const text = Buffer.alloc(32, '\x07\x08').toString('base64');
   const { jobsKey } = loadConfig({ ...env, JOBS_KEY: text, PUBLIC_URL: 'https://studio.example' });
-  expect(jobsKey?.export()).toEqual(Buffer.alloc(32, 7));
+  expect(jobsKey?.export()).toEqual(Buffer.alloc(32, '\x07\x08'));
   expect(`${inspect(jobsKey, { depth: 9, showHidden: true })}${JSON.stringify(jobsKey)}`).not.toMatch(
-    /BwcH|0707|07 07|7, 7/,
+    /BwgH|0708|07 08|7, 8/,
   );
   for (const wrong of [text.slice(4), `${text}AAAA`, `${text.slice(0, -2)}!=`, 'x'.repeat(44)]) {
     const start = () => loadConfig({ ...env, JOBS_KEY: wrong });
@@ -115,24 +116,36 @@ test('the key of the jobs never shows, even when it is refused', () => {
     expect(start).not.toThrow(wrong);
   }
 });
+test.each([0, 7, 255])('refuses a key made of the byte %i alone', (byte) => {
+  const wrong = Buffer.alloc(32, byte).toString('base64');
+  const start = () => loadConfig({ ...env, JOBS_KEY: wrong, PUBLIC_URL: 'https://studio.example' });
+  expect(start).toThrow('JOBS_KEY: must be 32 bytes at random');
+  expect(start).not.toThrow(wrong);
+});
 test('the long jobs need their key and the address of the application, or neither', () => {
-  const JOBS_KEY = Buffer.alloc(32, 7).toString('base64');
   expect(() => loadConfig({ ...env, JOBS_KEY })).toThrow('PUBLIC_URL: missing');
   expect(() => loadConfig({ ...env, PUBLIC_URL: 'https://studio.example' })).toThrow('JOBS_KEY: missing');
-  for (const [given, read] of [
-    ['https://studio.example/', 'https://studio.example'],
-    ['https://studio.example:8443', 'https://studio.example:8443'],
-    ['http://localhost:21000', 'http://localhost:21000'],
-  ] as const)
-    expect(loadConfig({ ...env, JOBS_KEY, PUBLIC_URL: given }).publicUrl).toBe(read);
+  for (const url of ['https://studio.example', 'https://studio.example:8443', 'http://localhost:21000'])
+    expect(loadConfig({ ...env, JOBS_KEY, PUBLIC_URL: url }).publicUrl).toBe(url);
   // The cookie would not travel, or the routes would not be there.
   for (const wrong of [
     'http://studio.example',
     'http://localhost.example',
     'https://studio.example/maps',
     'studio',
-  ])
-    expect(() => loadConfig({ ...env, JOBS_KEY, PUBLIC_URL: wrong })).toThrow('PUBLIC_URL: must be');
+    // Other spellings: the Portal compares the address of return letter by letter.
+    'https://studio.example/',
+    'https://studio.example/maps/..',
+    'https://studio.example:443',
+    'https://STUDIO.example',
+    'https://studio.example\\maps',
+    ' https://studio.example',
+    'https://amber:secret@studio.example',
+  ]) {
+    const start = () => loadConfig({ ...env, JOBS_KEY, PUBLIC_URL: wrong });
+    expect(start, wrong).toThrow(/PUBLIC_URL: must be .* such as https:\/\/studio\.example or/);
+    expect(start).not.toThrow('secret');
+  }
 });
 test('names every variable at fault at once', () => {
   expect(() => loadConfig({})).toThrow(

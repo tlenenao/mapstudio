@@ -105,18 +105,26 @@ const envSchema = z.object({
       error: 'must be 32 bytes in base64',
       abort: true,
     })
+    // All zeros, for example: a key left to fill.
+    .refine((value) => new Set(Buffer.from(value, 'base64')).size > 1, {
+      error: 'must be 32 bytes at random, not the same one repeated',
+      abort: true,
+    })
     .transform((value) => createSecretKey(value, 'base64'))
     .optional(),
   PUBLIC_URL: z
     .string()
-    .transform(withoutEnd)
+    // One spelling only: the Portal compares the address of return letter by letter.
     // The cookie of a job only travels over TLS, or on the machine itself.
     .refine(
       (value) =>
         isAddress(value) &&
-        new URL(value).pathname === '/' &&
+        new URL(value).origin === value &&
         /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:|$))/.test(value),
-      { error: 'must be the https address of the application, without a folder' },
+      {
+        error:
+          'must be the https address of the application as a browser writes it, in lower case, without a folder, a final slash or :443, such as https://studio.example or https://studio.example:8443',
+      },
     )
     .optional(),
   APP_DIR: required.refine((value) => existsSync(resolve(value, 'index.html')), {
