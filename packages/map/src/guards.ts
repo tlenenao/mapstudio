@@ -87,18 +87,21 @@ const cleaned = ({ query, ...options }: Options): Options => {
 const portalOf = ({ portalUrl }: MapSetup) => `${portalUrl}/sharing/rest`;
 const serviceOf = (url: string) => /^[^?]+?\/rest\/services\/[^?]+?\/\w+Server(?=[/?]|$)/i.exec(url)?.[0];
 
+// Not any XML: that of a WMTS, a KML or a drawing is what was asked.
+const PAGE =
+  /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<(!doctype\s+html|html|head|body|title|meta|script)\b/i;
 // What the SDK would read as no row or no image, and never say: a page of sign-in, that of a proxy, an error. An empty
 // tile is one. Its own reading fails for the rest.
 async function isAsked(url: string, { query, responseType }: Options, data: unknown): Promise<boolean> {
   if (!serviceOf(url)) return true;
   if ((responseType ?? 'json') === 'json') return data != null;
   if (!(data instanceof ArrayBuffer || data instanceof Blob || typeof data === 'string')) return true;
-  const start = await new Blob([data]).slice(0, 40).text();
-  if (start === '') return /\/tile\//i.test(url);
+  const start = await new Blob([data]).slice(0, 1000).text();
+  // Signs of a font too.
+  if (start === '') return /\/(tile|resources)\//i.test(url);
+  if (PAGE.test(start) || /^\s*\{\s*"error"/.test(start)) return false;
   const format = String(query?.f ?? URL.parse(url)?.searchParams.get('f') ?? '');
-  if (/json$/i.test(format)) return /^\s*[[{]/.test(start) && !/^\s*\{\s*"error"/.test(start);
-  // No image and no binary answer of a service begins so.
-  return !/^\s*[<{[]/.test(start);
+  return !/json$/i.test(format) || /^\s*[[{]/.test(start);
 }
 
 /** Gives the SDK the token of now. Its requests do not need it, but a print reads there the one of each layer. */

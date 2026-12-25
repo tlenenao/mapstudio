@@ -4,7 +4,7 @@ import { PORTAL } from '@mapstudio/auth/testing';
 import { type LayerSetting, neutralLayer, neutralSpec, type Renderer } from '@mapstudio/core';
 import type { MapState } from '@mapstudio/map';
 import type { CDPSession, Page } from '@playwright/test';
-import { IMAGE_TILES, STYLE, VECTOR_TILES } from './arcgis/basemaps.ts';
+import { IMAGE_TILES, png, STYLE, VECTOR_TILES } from './arcgis/basemaps.ts';
 import { MERCATOR } from './arcgis/layers.ts';
 import { ADDRESSES, BASEMAPS, CENTER, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as base, expect } from './fixtures.ts';
@@ -403,13 +403,13 @@ test('a place goes from one projection to the other, with its scale on the groun
 test('a projection of the whole world is refused, wherever its centre is', async ({ page }) => {
   const view = await begin(page);
   const refused = { code: 'unsupported', layer: null };
-  for (const wkid of [4087, 4088, 32662, 3349, 5641, 3832, 3994]) {
+  for (const wkid of [4087, 4088, 32662, 3349, 3832]) {
     expect(await view.open({ ...STATE, webmap: null, wkid }), `${wkid}`).toEqual(refused);
     const extent = { ...PLACES[3857], wkid: 3857, scale: 50_000 };
     expect(await view.open({ ...STATE, webmap: null, wkid, extent }), `${wkid}`).toEqual(refused);
   }
   // Those of a country or of a zone.
-  for (const wkid of [2154, 3035, 2056, 27700, 32625, 32725, 2972, 3978])
+  for (const wkid of [2154, 3035, 2056, 27700, 32625, 32725, 2972, 3978, 5880, 29101, 3002])
     expect(await view.open({ ...STATE, webmap: null, wkid, basemap: NO_BASEMAP }), `${wkid}`).toBe('done');
 });
 for (const file of ['RemoteClient.js', 'libtess-f32.wasm'])
@@ -429,11 +429,23 @@ test('a file of the SDK that is missing has its own error', async ({ page, missi
   expect(await view.open({ ...STATE, extent })).toEqual({ code: 'sdk-missing', layer: null });
   expect(missing.splice(0)).not.toEqual([]);
 });
+test('a layer and files of the SDK that never answer hold a map no longer than the rest', async ({
+  page,
+}) => {
+  const view = await begin(page);
+  await page.context().route(/\/FeatureServer\/0(\?|$)/, () => {});
+  await page
+    .context()
+    .route(/\/sdk\//, (route) => (route.request().method() === 'HEAD' ? undefined : route.fallback()));
+  const start = Date.now();
+  expect(await view.open({ ...STATE, extent: CLOSE })).toEqual({ code: 'unreachable', layer: 'zones' });
+  expect(Date.now() - start).toBeLessThan(23_000);
+});
 test('a web map that is not understood says so', async ({ page, maps }) => {
   const view = await begin(page);
   const unknown = { xmin: 0, ymin: 0, xmax: 1000, ymax: 1000, spatialReference: { wkid: 999_999 } };
   for (const data of [
-    { version: '99.0' },
+    ...['99.0', 'x', {}, 2, null].map((version) => ({ version })),
     { initialState: { viewpoint: { targetGeometry: unknown } } },
     {
       initialState: { viewpoint: { targetGeometry: { ...unknown, xmax: 'x', spatialReference: MERCATOR } } },
@@ -462,6 +474,75 @@ test('the parts of a service are not layers that the web map loses', async ({ pa
   const webmap = maps.addWebMap('Service', { operationalLayers });
   expect(await view.open({ ...STATE, webmap, extent: CLOSE })).toBe('done');
   expect((await view.layers()).map(({ key, problem }) => [key, problem])).toEqual([['service', null]]);
+});
+test('a layer of a kind that is not known is said once, by its name', async ({ page, maps }) => {
+  const view = await begin(page);
+  const mystery = { id: 'mystery', title: 'Mystery', layerType: 'Mystery' };
+  const operationalLayers = [{ ...ZONES_LAYER, id: 7 }, mystery];
+  const webmap = maps.addWebMap('Mystery', { operationalLayers });
+  expect(await view.open({ ...STATE, webmap, extent: CLOSE })).toBe('done');
+  expect((await view.layers()).map(({ key, title, problem }) => [key, title, problem])).toEqual([
+    ['7', 'Zones', null],
+    ['mystery', 'Mystery', 'unsupported'],
+  ]);
+});
+test('a WMTS of a service is drawn', async ({ page, maps }) => {
+  const view = await begin(page);
+  const url = `${IMAGE_TILES.replace('/Plain/', '/Plan/')}/WMTS`;
+  const [x, y] = CENTER;
+  const size = 256 * 100;
+  const capabilities = `<?xml version="1.0" encoding="UTF-8"?>
+<Capabilities xmlns="http://www.opengis.net/wmts/1.0" xmlns:ows="http://www.opengis.net/ows/1.1" version="1.0.0">
+<Contents><Layer><ows:Title>Plan</ows:Title><ows:Identifier>a</ows:Identifier>
+<Style isDefault="true"><ows:Identifier>default</ows:Identifier></Style><Format>image/png</Format>
+<TileMatrixSetLink><TileMatrixSet>b</TileMatrixSet></TileMatrixSetLink>
+<ResourceURL format="image/png" resourceType="tile" template="${url}/tile/1.0.0/a/{Style}/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}.png"/></Layer>
+<TileMatrixSet><ows:Identifier>b</ows:Identifier><ows:SupportedCRS>urn:ogc:def:crs:EPSG::3857</ows:SupportedCRS>
+<TileMatrix><ows:Identifier>0</ows:Identifier><ScaleDenominator>${100 / 0.00028}</ScaleDenominator>
+<TopLeftCorner>${x - 10 * size} ${y + 10 * size}</TopLeftCorner><TileWidth>256</TileWidth><TileHeight>256</TileHeight>
+<MatrixWidth>20</MatrixWidth><MatrixHeight>20</MatrixHeight></TileMatrix></TileMatrixSet></Contents></Capabilities>`;
+  let tiles = 0;
+  await page.context().route(
+    (address) => address.href.startsWith(url),
+    (route) => {
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      if (!route.request().url().includes('/tile/'))
+        return route.fulfill({ headers, contentType: 'text/xml', body: capabilities });
+      tiles++;
+      return route.fulfill({ headers, contentType: 'image/png', body: png(RED) });
+    },
+  );
+  const wmtsInfo = { url, layerIdentifier: 'a', tileMatrixSet: 'b' };
+  const plan = { id: 'plan', title: 'Plan', layerType: 'WebTiledLayer', type: 'WebTiledLayer', wmtsInfo };
+  const webmap = maps.addWebMap('Plan', { operationalLayers: [plan] });
+  expect(await view.open({ ...STATE, webmap, extent: CLOSE, basemap: NO_BASEMAP })).toBe('done');
+  expect(await facts(view, 'plan')).toMatchObject({ title: 'Plan', problem: null });
+  expect(tiles).toBeGreaterThan(0);
+  expect(await shareOf(page, RED)).toBeGreaterThan(0.9);
+});
+test('a picture that never answers is named', async ({ page, maps }) => {
+  const view = await begin(page);
+  const url = `${IMAGE_TILES}/silent.png`;
+  await page.context().route(url, () => {});
+  const [x, y] = CENTER;
+  const georeference = {
+    ...{ topLeft: [x, y + 9e3], topRight: [x + 9e3, y + 9e3], bottomRight: [x + 9e3, y], bottomLeft: [x, y] },
+    ...{ width: 10, height: 10, spatialReference: MERCATOR, coefficients: [1, 0, 0, 1, 0, 0] },
+  };
+  const picture = {
+    id: 'picture',
+    title: 'Picture',
+    layerType: 'MediaLayer',
+    mediaType: 'image',
+    url,
+    georeference,
+  };
+  const webmap = maps.addWebMap('Silent', { operationalLayers: [ZONES_LAYER, picture] });
+  expect(await view.open({ ...STATE, webmap, extent: CLOSE })).toEqual({
+    code: 'unreachable',
+    layer: 'picture',
+  });
 });
 test('a layer that the web map loses, or that draws nothing, is said', async ({ page, maps }) => {
   const view = await begin(page);

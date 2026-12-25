@@ -38,7 +38,7 @@ const childrenOf = (layers: Iterable<AnyLayer>): AnyLayer[] =>
 const picturesOf = (layer: AnyLayer) => [...(layer.effectiveSource?.elements ?? [])];
 const fieldIn = (layer: AnyLayer, wanted: string) =>
   (layer.fields ?? []).some(({ name }) => name.toLowerCase() === wanted.toLowerCase());
-type Written = { id?: string; title?: string; url?: string; layerType?: string; layers?: unknown };
+type Written = { id?: string | number; title?: string; url?: string; layerType?: string; layers?: unknown };
 const writtenIn = (layers: unknown): Written[] =>
   Array.isArray(layers)
     ? layers.flatMap((layer: Written | null) =>
@@ -74,7 +74,12 @@ async function backgroundOf({ basemap }: MapState, own: Basemap | null, signal: 
 export async function openSheet(state: MapState, signal: AbortSignal): Promise<Sheet> {
   const map = state.webmap === null ? new SdkMap() : new WebMap({ portalItem: { id: state.webmap } });
   try {
-    if (map instanceof WebMap) await map.load({ signal });
+    if (map instanceof WebMap)
+      await map.load({ signal }).catch((error: unknown) => {
+        // The SDK breaks on what it does not expect in a web map, such as a version that is not a text.
+        const isBroken = error instanceof TypeError && mapError(error).code === 'unreachable';
+        throw isBroken ? new MapError('unsupported', null, 'not readable') : error;
+      });
     return createSheet(map, state);
   } catch (error) {
     map.destroy();
@@ -86,7 +91,14 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   const top = map.layers as unknown as Iterable<AnyLayer>;
   const own = childrenOf(top);
   const { operationalLayers } = writtenOf(map);
-  const lost = writtenIn(operationalLayers).filter(({ id }) => id && !own.some((layer) => layer.id === id));
+  // The SDK gives another name to a layer whose kind it does not know, and may keep a number as it is.
+  for (const layer of own) {
+    const { id, title } = (layer.type === 'unknown' && layer.resourceInfo) || {};
+    Object.assign(layer, { id: String(id ?? layer.id) }, typeof title === 'string' && { title });
+  }
+  const lost = writtenIn(operationalLayers).filter(
+    ({ id }) => id != null && !own.some((layer) => layer.id === String(id)),
+  );
   const ownBackground = map.basemap ?? null;
   const originals = new Map<AnyLayer, Original>();
   const added = new Map<string, AnyLayer>();
@@ -350,7 +362,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       );
       const nothing = { title: '', geometry: null, fields: [], nameField: null, sublayers: null };
       for (const { id = '', title = '', url } of lost)
-        known.push({ ...nothing, key: id, title, url: plainAddress(url, null), problem: 'missing' });
+        known.push({ ...nothing, key: String(id), title, url: plainAddress(url, null), problem: 'missing' });
       for (const setting of applied.layers) {
         const { key, url } = setting;
         if (layerOf(setting)) continue;
@@ -384,7 +396,9 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       const error = errors.find(Boolean);
       return error ? new MapError(mapError(error).code, null, 'background') : null;
     },
-    waiting: () => all().find(({ loadStatus }) => loadStatus === 'loading')?.id ?? null,
+    waiting: () =>
+      all().find((layer) => [layer, ...picturesOf(layer)].some(({ loadStatus }) => loadStatus === 'loading'))
+        ?.id ?? null,
     destroy() {
       stopListening();
       map.destroy();

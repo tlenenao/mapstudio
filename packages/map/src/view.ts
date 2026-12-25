@@ -11,7 +11,7 @@ import { MapError, mapError } from './errors.ts';
 import type { AnyLayer } from './facts.ts';
 import { openSheet, type Sheet, writtenOf } from './layers.ts';
 import { lacksFiles, onReturn, tell } from './session.ts';
-import { fittingScale, isTrueToScale, isWholeWorld, type MapState } from './state.ts';
+import { fittingScale, isTrueToScale, type MapState } from './state.ts';
 
 export type OpenMap = {
   /** Resolves once drawn; the image before stays until then. A later call replaces one that waits. */
@@ -56,46 +56,39 @@ async function within<T>(
   const { promise: stopped, reject } = Promise.withResolvers<never>();
   const stop = () => reject(all.reason);
   all.addEventListener('abort', stop, { once: true });
+  // The SDK waits for ever for a file that is not there.
+  const asking = setTimeout(async () => {
+    if (await lacksFiles(all)) reject(new MapError('sdk-missing'));
+  }, LONGEST / 2);
   try {
     signal.throwIfAborted();
     return await Promise.race([work(all), stopped]);
   } catch (error) {
     signal.throwIfAborted();
     if (!limit.aborted) throw mapError(error);
-    const layer = waiting();
-    throw (await lacksFiles()) ? new MapError('sdk-missing') : new MapError('unreachable', layer, 'too long');
+    throw new MapError('unreachable', waiting(), 'too long');
   } finally {
+    clearTimeout(asking);
     all.removeEventListener('abort', stop);
   }
 }
 
-/** Once `projectOperator` is loaded. It throws for a projection that it does not know. */
-function placesIn(geometries: Geometry[], to: SpatialReference): (Geometry | null | undefined)[] {
-  try {
-    return projectOperator.executeMany(geometries as never, to) as never;
-  } catch {
-    return [];
-  }
-}
 async function projected<T extends Geometry>(geometry: T, to: SpatialReference): Promise<T> {
   if (geometry.spatialReference.equals(to)) return geometry;
   await projectOperator.load();
-  const [found] = placesIn([geometry], to);
-  if (!found) throw new MapError('unsupported', null, 'no such place in this projection');
-  return found as T;
+  const refusal = new MapError('unsupported', null, 'no such place in this projection');
+  try {
+    const found = projectOperator.execute(geometry as never, to);
+    if (found) return found as unknown as T;
+  } catch {
+    // It does not know this projection.
+  }
+  throw refusal;
 }
 /** « Cette carte ne peut pas être imprimée à une échelle. » */
-async function refuseWithoutScale(own: SpatialReference): Promise<void> {
-  const { latestWkid, wkid, isGeographic, metersPerUnit, isWebMercator } = own;
-  const refusal = new MapError('unsupported', null, 'no true scale');
-  if (!isTrueToScale({ wkid: latestWkid ?? wkid ?? null, isGeographic, metersPerUnit })) throw refusal;
-  if (isWebMercator) return;
-  await projectOperator.load();
-  // Twice: the edge of the map may cut one of them.
-  for (const start of [0, 100]) {
-    const equator = [0, 20, 40, 60].map((step) => new Point({ longitude: start + step, latitude: 0 }));
-    if (isWholeWorld(placesIn(equator, own) as Point[])) throw refusal;
-  }
+function refuseWithoutScale({ latestWkid, wkid, isGeographic, metersPerUnit }: SpatialReference): void {
+  if (!isTrueToScale({ wkid: latestWkid ?? wkid ?? null, isGeographic, metersPerUnit }))
+    throw new MapError('unsupported', null, 'no true scale');
 }
 /** Where a state is, in the projection of the view. */
 async function placeOf(state: MapState, sheet: Sheet, view: MapView): Promise<MapExtent> {
@@ -111,7 +104,7 @@ async function wantedPlace(state: MapState, { map }: Sheet, view: MapView): Prom
     const { x, y, wkid: from, scale } = state.extent;
     const own = new SpatialReference({ wkid: from });
     // Its scale would mean nothing on the ground.
-    await refuseWithoutScale(own);
+    refuseWithoutScale(own);
     const point = await projected(new Point({ x, y, spatialReference: own }), spatialReference);
     const there = { x: point.x, y: point.y, wkid, scale };
     // The same size on the ground.
@@ -179,7 +172,7 @@ async function openLive(container: HTMLElement, state: MapState, signal: AbortSi
         const own = (map as WebMap).initialViewProperties?.spatialReference;
         const wkid = state.wkid ?? state.extent?.wkid ?? WEB_MERCATOR;
         const spatialReference = state.wkid === null && own ? own : new SpatialReference({ wkid });
-        await refuseWithoutScale(spatialReference);
+        refuseWithoutScale(spatialReference);
         const apply = await opened.prepare(state, signal);
         signal.throwIfAborted();
         apply();

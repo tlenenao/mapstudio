@@ -1,15 +1,7 @@
 import { type LayerSetting, neutralLayer, neutralSpec, type Renderer } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { isEmptyDrawing } from './facts.ts';
-import {
-  differences,
-  fieldsOf,
-  fittingScale,
-  isTrueToScale,
-  isWholeWorld,
-  type MapState,
-  plainAddress,
-} from './state.ts';
+import { differences, fieldsOf, fittingScale, isTrueToScale, type MapState, plainAddress } from './state.ts';
 
 const ZONES = 'https://maps.example/server/rest/services/z/FeatureServer/0';
 const drawing = (color: [number, number, number, number]): Renderer => ({
@@ -114,9 +106,11 @@ test('an extent fits whole in its frame', () => {
 });
 test('a scale is given only where a metre of map is one of ground, or can be corrected', () => {
   const metres = { isGeographic: false, metersPerUnit: 1 };
-  for (const wkid of [3857, 102100, 32625, 2154]) expect(isTrueToScale({ wkid, ...metres })).toBe(true);
+  // Those of a country too, even where the equator is a straight line: Brazil, Indonesia, New Zealand.
+  for (const wkid of [3857, 102100, 32625, 2154, 5880, 29101, 5641, 3002, 3994])
+    expect(isTrueToScale({ wkid, ...metres }), `${wkid}`).toBe(true);
   // The world in one image: its scale is true nowhere, or on one line only.
-  for (const wkid of [3395, 54004, 54030, 53004, 6933, 8857, null])
+  for (const wkid of [3395, 54004, 54030, 53004, 6933, 8857, 4087, 4088, 32662, 3349, 3785, null])
     expect(isTrueToScale({ wkid, ...metres })).toBe(false);
   expect(isTrueToScale({ wkid: 4326, isGeographic: true, metersPerUnit: 111_194 })).toBe(false);
   // Feet.
@@ -137,17 +131,6 @@ test('a drawing that has no symbol is told from one that the SDK knows by its na
     expect(isEmptyDrawing(drawing), JSON.stringify(drawing)).toBe(false);
   for (const type of ['simple', 'uniqueValue', 'classBreaks'])
     expect(isEmptyDrawing({ type }), type).toBe(true);
-});
-test('a projection that divides the equator evenly is one of the whole world', () => {
-  const line = (...xs: number[]) => xs.map((x) => ({ x, y: 10 }));
-  expect(isWholeWorld(line(0, 2_226_000, 4_452_000, 6_678_000))).toBe(true);
-  // Transverse Mercator, whose central meridian is in the middle, then a conic one.
-  expect(isWholeWorld(line(-3_500_000, -1_124_000, 1_124_000, 3_500_000))).toBe(false);
-  expect(isWholeWorld([0, 1, 2, 3].map((i) => ({ x: i * 2e6, y: i ** 2 * 1e5 })))).toBe(false);
-  // Out of what a projection can show.
-  expect(isWholeWorld([null, ...line(1, 2, 3)])).toBe(false);
-  expect(isWholeWorld(line(0, 0, 0, 0))).toBe(false);
-  expect(isWholeWorld(line(Number.NaN, 1, 2, 3))).toBe(false);
 });
 test('the fields that a drawing reads, wherever they are', () => {
   expect(

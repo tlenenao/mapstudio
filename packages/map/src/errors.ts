@@ -38,7 +38,7 @@ export function mapError(error: unknown, layer: string | null = null): MapError 
       return new MapError('sdk-missing', layer);
     // A scene, or anything else that is not a flat map; another version; then a kind of layer that the SDK does not know.
     if (
-      /^webmap:(invalid-portal-item|unsupported-version)$/.test(name) ||
+      /^webmap:(invalid-portal-item|(unsupported|invalid)-version)$/.test(name) ||
       /^layer:un\w+-layer-type$/.test(name)
     )
       return new MapError('unsupported', layer);

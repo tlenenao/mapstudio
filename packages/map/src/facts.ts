@@ -3,7 +3,7 @@ import type { LayerFacts, PrintFacts } from '@mapstudio/core';
 import { cleanRenderer } from '@mapstudio/core';
 import { plainAddress } from './state.ts';
 
-type Picture = { loadError?: unknown; load(): Promise<unknown> };
+type Picture = { loadStatus?: string; loadError?: unknown; load(): Promise<unknown> };
 // What the layers of the SDK may have, and that `Layer` does not say.
 export type AnyLayer = Layer & {
   url?: string | null;
@@ -24,6 +24,8 @@ export type AnyLayer = Layer & {
   featureEffect?: unknown;
   featureReduction?: { type: string; renderer?: { type: string } | null } | null;
   pixelFilter?: unknown;
+  // Of a kind that the SDK does not know: as the web map gives it.
+  resourceInfo?: { id?: unknown; title?: unknown } | null;
   // The pictures of a layer that has no other content.
   effectiveSource?: { elements?: Iterable<Picture> } | null;
   trackInfo?: { enabled?: boolean } | null;

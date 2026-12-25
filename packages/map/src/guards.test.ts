@@ -318,6 +318,28 @@ test.each<[string, string, unknown, object, boolean]>([
   ['a tile', TILE, new Blob(['\x89PNG']), {}, true],
   ['an empty tile', TILE, new Blob([]), {}, true],
   ['a page for a tile', TILE, new Blob([HTML]), {}, false],
+  [
+    'a WMTS',
+    `${SERVICE_OF_TILES}/WMTS/1.0.0/WMTSCapabilities.xml`,
+    '<?xml version="1.0"?><Capabilities/>',
+    {},
+    true,
+  ],
+  ['a WMTS on a line of its own', `${SERVICE_OF_TILES}/WMTS`, '\n<Capabilities>', {}, true],
+  ['a KML', `${SERVICE_OF_TILES}/generateKml`, '<kml xmlns="x"/>', {}, true],
+  ['a style read as text', `${SERVICE_OF_TILES}/resources/styles/root.json`, '{"version":8}', {}, true],
+  ['places of a sprite', `${SERVICE_OF_TILES}/resources/sprites/sprite.json`, bytes('{}'), {}, true],
+  ['a drawn picture', `${SERVICE_OF_TILES}/images/a`, new Blob(['<svg xmlns="x"/>']), {}, true],
+  ['glyphs without a sign', `${SERVICE_OF_TILES}/resources/fonts/A/0-255.pbf`, bytes(''), {}, true],
+  ['a page for a WMTS', `${SERVICE_OF_TILES}/WMTS`, HTML, {}, false],
+  [
+    'a page in XML',
+    `${SERVICE_OF_TILES}/WMTS`,
+    '<?xml version="1.0"?>\n<!-- a -->\n<html xmlns="x">',
+    {},
+    false,
+  ],
+  ['an error for a tile', TILE, new Blob(['{"error":{"code":500}}']), {}, false],
   ['a page for vector tiles', `${TILE}.pbf`, bytes(HTML), {}, false],
   ['an empty vector tile', `${TILE}.pbf`, bytes(''), {}, true],
   ['a page for an image', `${SERVICE_OF_TILES}/export`, new Blob([HTML]), { query: { f: 'image' } }, false],
@@ -328,7 +350,8 @@ test.each<[string, string, unknown, object, boolean]>([
   const answers = (_url: string, _query: unknown, error: unknown) =>
     told.push(error === null ? null : mapError(error).code);
   const { before } = signing(sdk, { ...SETUP, auth }, async () => ({ data }), answers);
-  const responseType = data instanceof Blob ? 'blob' : data === null ? undefined : 'array-buffer';
+  const kind = typeof data === 'string' ? 'text' : 'array-buffer';
+  const responseType = data instanceof Blob ? 'blob' : data === null ? undefined : kind;
   const asked = before({ url, requestOptions: { ...options, ...(responseType && { responseType }) } });
   if (good) await expect(asked).resolves.toBe(data);
   else await expect(asked).rejects.toThrow('unreachable');
@@ -435,6 +458,7 @@ test.each([
   [{ name: 'layer:unknown-layer-type' }, 'unsupported'],
   [{ details: { raw: { details: { error: { details: { httpStatus: 403 } } } } } }, 'forbidden'],
   [{ name: 'webmap:unsupported-version' }, 'unsupported'],
+  [{ name: 'webmap:invalid-version' }, 'unsupported'],
   [new WebAssembly.RuntimeError('Aborted'), 'sdk-missing'],
   [{ name: 'RuntimeError', message: 'Aborted' }, 'sdk-missing'],
   [new TypeError('Failed to fetch dynamically imported module: a.js'), 'sdk-missing'],

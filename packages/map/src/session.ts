@@ -72,9 +72,9 @@ export const tell = (problem: MapError) => current.onProblem?.(problem);
 // Those of every map. Without one, the SDK waits for ever.
 const NEEDED = ['esri/core/workers/RemoteClient.js', 'esri/core/libs/libtess/libtess-f32.wasm'];
 /** Whether the server lacks a file of the SDK. One that does not answer lacks nothing. */
-export async function lacksFiles(): Promise<boolean> {
+export async function lacksFiles(signal: AbortSignal): Promise<boolean> {
   const lacks = async (file: string) => {
-    const { ok, headers } = await fetch(new URL(file, current.assetsUrl), { method: 'HEAD' });
+    const { ok, headers } = await fetch(new URL(file, current.assetsUrl), { method: 'HEAD', signal });
     return !ok || !!headers.get('content-type')?.includes('html');
   };
   return (await Promise.all(NEEDED.map((file) => lacks(file).catch(() => false)))).includes(true);

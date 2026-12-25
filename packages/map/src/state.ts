@@ -80,7 +80,12 @@ export const fittingScale = (extent: Size, frame: Size): number =>
   Math.max(extent.width / frame.width, extent.height / frame.height) * 1000;
 
 type Projection = { wkid: number | null; isGeographic: boolean; metersPerUnit: number };
-const WORLD = [3395, 3410, 3832, 3973, 3974, 3975, 3976, 6931, 6932, 6933, 8857, 8858, 8859];
+// By number: no rule on their shape tells them from those of Brazil or Indonesia, whose equator is a straight line too.
+const WORLD = [
+  // Mercator, then degrees made metres, then equal areas.
+  ...[3349, 3395, 3785, 3832, 4087, 4088, 32662],
+  ...[3408, 3409, 3410, 3973, 3974, 3975, 3976, 6931, 6932, 6933, 8857, 8858, 8859],
+];
 /** Whether a scale has a meaning there: local projections in metres, and Web Mercator, that `groundFactor` corrects. */
 export const isTrueToScale = ({ wkid, isGeographic, metersPerUnit }: Projection): boolean =>
   wkid !== null &&
@@ -89,23 +94,6 @@ export const isTrueToScale = ({ wkid, isGeographic, metersPerUnit }: Projection)
   !WORLD.includes(wkid) &&
   // All those of ArcGIS for the world, on a sphere then on the ellipsoid.
   !(wkid >= 53_000 && wkid < 54_100);
-
-type Place = { x: number; y: number } | null | undefined;
-/**
- * Whether a projection shows the whole world in one image: its scale is then true on a line or two only. `equator`:
- * four places on it, as far from each other. There, and there only, it is a straight line, divided evenly.
- */
-export function isWholeWorld(equator: readonly Place[]): boolean {
-  const steps = equator.slice(1).map((place, i) => {
-    const before = equator[i];
-    return place && before ? { x: place.x - before.x, y: place.y - before.y } : { x: Number.NaN, y: 0 };
-  });
-  const [first = Number.NaN] = steps.map(({ x }) => Math.abs(x));
-  return (
-    first > 0 &&
-    steps.every(({ x, y }) => Math.abs(Math.abs(x) / first - 1) < 0.01 && Math.abs(y) < first / 100)
-  );
-}
 
 const FIELD = /^(field[123]?|normalizationField)$/;
 /** The fields that a renderer reads, in any JSON. Not those of its expressions. */
