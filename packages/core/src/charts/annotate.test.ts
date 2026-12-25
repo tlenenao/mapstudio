@@ -85,17 +85,31 @@ test('the mean is that of the groups shown, and is refused beside a single maske
   const others: DataPoint = { key: '__others__', label: 'Autres', value: 900 };
   expect(
     textsOf(draw('bar', resultOf({ points: [...groups(10, 20), others] }), [line('mean')])).join(' '),
-  ).toContain('Moyenne des valeurs affichées\u00a0: 15');
+  ).toContain('Moyenne simple, non pondérée, des valeurs affichées, hors «\u00a0Autres\u00a0»\u00a0: 15');
   const two = resultOf({ points: [...groups(10, 20), masked('A'), masked('B')] });
   expect(textsOf(draw('bar', two, [line('mean')])).join(' ')).toContain(
-    'Moyenne des valeurs affichées\u00a0: 15',
+    'Moyenne simple, non pondérée, des valeurs affichées\u00a0: 15',
   );
   const one = resultOf({ points: [...groups(10, 20), masked('A')], total: 45 });
   expect(textsOf(draw('bar', one, [line('mean')])).join(' ')).not.toContain('Moyenne');
   expect(chartProblems('bar', inputWith(one, line('mean')))).toEqual(['annotation-hidden']);
   const words = describeChart('bar', inputWith(one, line('mean')));
-  expect(words).toContain('Repères non affichés : Moyenne des valeurs affichées.');
+  expect(words).toContain('Repères non affichés : Moyenne simple, non pondérée, des valeurs affichées.');
   expect(words).not.toMatch(/15|45/);
+});
+test('a mean always says that it is a simple one, with a name or in a small frame', () => {
+  const others: DataPoint = { key: '__others__', label: 'Autres', value: 9 };
+  const result = resultOf({ points: [...groups(10, 20), others] });
+  const own = [line('mean', 'Niveau moyen')];
+  const full = '(moyenne simple, non pondérée, des valeurs affichées, hors «\u00a0Autres\u00a0»)\u00a0: 15';
+  expect(textsOf(draw('bar', result, own, 180, 120)).join(' ')).toContain(`Niveau moyen ${full}`);
+  expect(describeChart('bar', inputWith(result, ...own))).toContain(`Niveau moyen ${full}`);
+  // Shorter before it is hidden.
+  const small = draw('bar', resultOf(), [line('mean')], 50, 40);
+  expect(textsOf(small).join(' ')).toContain('Moyenne simple\u00a0: 39');
+  expect(faults(small, 50, 40)).toEqual([]);
+  const words = describeChart('bar', inputWith(resultOf(), line('mean')), contextOf(50, 40));
+  expect(words).toContain('Moyenne simple, non pondérée, des valeurs affichées\u00a0: 39');
 });
 test('the previous period is a grey surface behind the line, with its name', () => {
   const result = compared(MONTHS);
@@ -207,9 +221,7 @@ test('annotations are read in the text alternative, whose length stays limited',
 });
 test('two lines across lying bars are both named, at the size of a half page', () => {
   const drawing = draw('bar', resultOf(), [line('mean'), line(48, 'Objectif de l’année')]);
-  expect(textsOf(drawing).join(' ')).toMatch(
-    /Moyenne des valeurs affichées\u00a0: 39.*Objectif de l’année\u00a0: 48/,
-  );
+  expect(textsOf(drawing).join(' ')).toMatch(/Moyenne simple.*\u00a0: 39.*Objectif de l’année\u00a0: 48/);
   expect(faults(drawing, 90, 60)).toEqual([]);
 });
 test('the previous period is named beside its last point, or against its line', () => {
@@ -536,9 +548,17 @@ test.each(chartKindSchema.options)(
       // Two are protected: 10, 20 and 30 are left. One would be found with the mean.
       const { texts, words } = results[0] as (typeof results)[number];
       const said = WITH_MEAN.includes(kind) && hide.length === 2;
-      expect(texts.includes('Moyenne des valeurs affichées\u00a0: 20'), hide.join()).toBe(said);
-      expect(words.includes('Moyenne des valeurs affichées\u00a0: 20'), hide.join()).toBe(said);
-      expect(`${texts} ${words}`.match(/Moyenne des valeurs affichées\u00a0: (?!20)/)).toBeNull();
+      expect(
+        texts.includes('Moyenne simple, non pondérée, des valeurs affichées\u00a0: 20'),
+        hide.join(),
+      ).toBe(said);
+      expect(
+        words.includes('Moyenne simple, non pondérée, des valeurs affichées\u00a0: 20'),
+        hide.join(),
+      ).toBe(said);
+      expect(
+        `${texts} ${words}`.match(/Moyenne simple, non pondérée, des valeurs affichées\u00a0: (?!20)/),
+      ).toBeNull();
     }
   },
 );
@@ -546,8 +566,8 @@ test.each(NEVER)('%s: no mean, which is kept and said to be impossible, without 
   await prepareCharts([kind]);
   const results = sampleOf(kind, { value: 0, hide: [] });
   for (const [label, name] of [
-    ['', 'Moyenne des valeurs affichées'],
-    ['Niveau moyen', 'Niveau moyen'],
+    ['', 'Moyenne simple, non pondérée, des valeurs affichées'],
+    ['Niveau moyen', 'Niveau moyen \\(moyenne simple, non pondérée, des valeurs affichées\\)'],
   ] as const) {
     const { texts, words, problems } = shownBy(kind, results, line('mean', label));
     expect(problems).toEqual(['annotation-hidden']);
@@ -564,12 +584,14 @@ test('without a drawing of these values, their mean has no value in words', asyn
   for (const kind of ['donut', 'heatmap', 'pyramid', 'bullet', 'schematic-map'] as const) {
     const { words } = shownBy(kind, sampleOf(kind, { value: 0, hide: [] }), line('mean'));
     if (words.includes('Repères'))
-      expect(words, kind).toMatch(/Repères non affichés : Moyenne des valeurs affichées\.$/);
+      expect(words, kind).toMatch(
+        /Repères non affichés : Moyenne simple, non pondérée, des valeurs affichées\.$/,
+      );
   }
   // Too small a frame.
   const input = inputWith(resultOf({ points: groups(8, 7, 6, 5, 4, 3, 2, 1) }), line('mean'));
   expect(describeChart('bar', input, contextOf(40, 15))).toMatch(
-    /affichés : Moyenne des valeurs affichées\.$/,
+    /affichés : Moyenne simple, non pondérée, des valeurs affichées\.$/,
   );
 });
 test('the mean of a stack or of slopes is only that of what they draw', async () => {
@@ -583,7 +605,7 @@ test('the mean of a stack or of slopes is only that of what they draw', async ()
   // The third period is not drawn: (22 + 29 + 35) / 3.
   const stack = inputWith({ ...base, ...layers }, line('mean'));
   expect(textsOf(renderChart('stacked-area', stack, contextOf(180, 120))).join(' ')).toContain(
-    'Moyenne des valeurs affichées\u00a0: 28,7',
+    'Moyenne simple, non pondérée, des valeurs affichées\u00a0: 28,7',
   );
   // Nor that of totals which hold more than the layers.
   const more = { ...base, points: base.points.map((point) => ({ ...point, value: 33 })), ...layers };
@@ -604,6 +626,8 @@ test('the mean of a stack or of slopes is only that of what they draw', async ()
     const split = { kind: 'time', unit: 'year' } as const;
     const slope = inputWith(resultOf({ points: [...points], split, series: [first, to] }), line('mean'));
     expect(textsOf(renderChart('slope', slope, contextOf(180, 120))).join(' ')).not.toContain('Moyenne');
-    expect(describeChart('slope', slope)).toMatch(/Repères non affichés : Moyenne des valeurs affichées\.$/);
+    expect(describeChart('slope', slope)).toMatch(
+      /Repères non affichés : Moyenne simple, non pondérée, des valeurs affichées\.$/,
+    );
   }
 });

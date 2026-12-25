@@ -48,7 +48,13 @@ function meanOf(kind: ChartKind, { result }: ChartInput, { anchors, valueAt, alo
   }
   return values.length === 0 ? null : values.reduce((sum, value) => sum + value / values.length, 0);
 }
-const MEAN = 'Moyenne des valeurs affichées';
+// Each group counts for one, whatever its size: this is always said, and which groups drawn are left out.
+function meanName(label: string, { result }: ChartInput, isShort: boolean): string {
+  const left = marksOf(result).filter(({ key }) => key === NONE || key === OTHERS);
+  const names = left.map((mark) => `«\u00a0${clean(mark.label, 60)}\u00a0»`).join(' et ');
+  const how = `simple${isShort ? '' : ', non pondérée, des valeurs affichées'}${names && `, hors ${names}`}`;
+  return label ? `${label} (moyenne ${how})` : `Moyenne ${how}`;
+}
 // With the decimals that it needs, up to `most`: the figure must be where the line is.
 function exactly(value: number, { decimals, unit }: ChartInput['result'], most: number): string {
   let used = decimals;
@@ -56,13 +62,15 @@ function exactly(value: number, { decimals, unit }: ChartInput['result'], most: 
   return formatNumber(value, { decimals: used, unit: clean(unit, 60) === '%' ? '%' : '' });
 }
 // Empty: nothing to call it.
-function wordsOf(annotation: Annotation, input: ChartInput, mean: number | null): string {
+function wordsOf(annotation: Annotation, input: ChartInput, mean: number | null, isShort = false): string {
   const label = clean(annotation.label, 120);
   const { result } = input;
   const typed = (value: number) => exactly(value, result, 10);
   if (annotation.kind === 'line') {
     if (annotation.at !== 'mean') return `${label && `${label}\u00a0: `}${typed(annotation.at)}`;
-    return mean === null ? '' : `${label || MEAN}\u00a0: ${exactly(mean, result, result.decimals + 1)}`;
+    return mean === null
+      ? ''
+      : `${meanName(label, input, isShort)}\u00a0: ${exactly(mean, result, result.decimals + 1)}`;
   }
   if (annotation.kind !== 'band') return label;
   const { at } = annotation;
@@ -84,31 +92,37 @@ export function annotate(
     const plain = draw(pen);
     if (!plain) return null;
     const mean = meanOf(kind, input, plain);
-    const named = annotations.map((annotation) => ({ annotation, text: wordsOf(annotation, input, mean) }));
-    const upright = plain.along === 'y';
-    const are = (...kinds: Annotation['kind'][]) =>
-      named.filter(({ annotation: { kind }, text }) => text !== '' && kinds.includes(kind));
-    // On the right of the plot, and above it: the names of the lines across it, and those of the rest.
-    const [beside, over] = [are('line', 'band'), are('event', 'callout')];
-    const [right, above] = upright ? [beside, over] : [are('callout'), beside];
-    const widths = right.map(({ text }) => widthOf(pen, text));
-    const side = right.length > 0 ? Math.max(...widths) + (upright ? 0.8 : 1.7) * pen.em : 0;
-    const head = above.length > 0 ? 2.4 * pen.line : 0;
     let best: ReturnType<typeof place> | null = null;
-    for (const [margin, top] of [
-      [side, head],
-      [0, head],
-      [side, 0],
-      [0, 0],
-      // The names of close lines, on three lines each.
-      [0, upright ? 0 : 1.5 * head],
-    ] as const) {
-      const drawn = margin + top > 0 ? draw({ ...pen, width: pen.width - margin, head: top }) : plain;
-      // Narrower, the bars may have turned.
-      if (!drawn || drawn.along !== plain.along) continue;
-      const placed = place(drawn, named, marks, mean, input, { ...pen, head: top });
-      if (!best || placed.hidden.length < best.hidden.length) best = placed;
-      if (best.hidden.length === 0) break;
+    // The shorter name of a mean, when something has no room.
+    for (const isShort of mean === null ? [false] : [false, true]) {
+      const named = annotations.map((annotation) => ({
+        annotation,
+        text: wordsOf(annotation, input, mean, isShort),
+      }));
+      const upright = plain.along === 'y';
+      const are = (...kinds: Annotation['kind'][]) =>
+        named.filter(({ annotation: { kind }, text }) => text !== '' && kinds.includes(kind));
+      // On the right of the plot, and above it: the names of the lines across it, and those of the rest.
+      const [beside, over] = [are('line', 'band'), are('event', 'callout')];
+      const [right, above] = upright ? [beside, over] : [are('callout'), beside];
+      const widths = right.map(({ text }) => widthOf(pen, text));
+      const side = right.length > 0 ? Math.max(...widths) + (upright ? 0.8 : 1.7) * pen.em : 0;
+      const head = above.length > 0 ? 2.4 * pen.line : 0;
+      for (const [margin, top] of [
+        [side, head],
+        [0, head],
+        [side, 0],
+        [0, 0],
+        // The names of close lines, on three lines each.
+        [0, upright ? 0 : 1.5 * head],
+      ] as const) {
+        const drawn = margin + top > 0 ? draw({ ...pen, width: pen.width - margin, head: top }) : plain;
+        // Narrower, the bars may have turned.
+        if (!drawn || drawn.along !== plain.along) continue;
+        const placed = place(drawn, named, marks, mean, input, { ...pen, head: top });
+        if (!best || placed.hidden.length < best.hidden.length) best = placed;
+        if (best.hidden.length === 0) return { ...best, mean };
+      }
     }
     return best && { ...best, mean };
   };
@@ -622,9 +636,10 @@ export function describeAnnotations(
   const hidden = found.hidden.map(({ annotation }) => annotation);
   const marks = marksOf(input.result);
   const say = (annotation: Annotation) => {
-    const text = wordsOf(annotation, input, found.mean) || clean(annotation.label, 120) || MEAN;
-    if (annotation.kind === 'line' && annotation.at === 'mean' && WITHOUT_MEAN.includes(kind))
-      return `${text} (pas possible sur cette forme)`;
+    const label = clean(annotation.label, 120);
+    if (annotation.kind === 'line' && annotation.at === 'mean' && found.mean === null)
+      return `${meanName(label, input, false)}${WITHOUT_MEAN.includes(kind) ? ' (pas possible sur cette forme)' : ''}`;
+    const text = wordsOf(annotation, input, found.mean) || label;
     if (annotation.kind !== 'event' && annotation.kind !== 'callout') return text;
     const own = marks.find(({ key }) => key === annotation.key)?.label ?? formatPeriodKey(annotation.key);
     return `${clean(own, 60)}, ${text}`;

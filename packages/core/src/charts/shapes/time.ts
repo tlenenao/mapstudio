@@ -909,34 +909,35 @@ function shareIn({ result, options }: ChartInput): { value: number; name: string
     ? 'not-a-share'
     : { value: mark.value, name };
 }
-// The smallest number of pictograms that tells the share within 1.5 points, or else ten.
-function fractionOf(value: number): { count: number; of: number; about: boolean } {
-  for (let of = 2; of <= 10; of++) {
-    const count = Math.round((value * of) / 100);
-    // All or none would be false for a share that is almost so.
-    if ((count === 0 && value > 0) || (count === of && value < 100)) continue;
-    if (Math.abs((100 * count) / of - value) < 1.5) return { count, of, about: false };
+type Fraction = { count: number; of: number; told: string };
+/**
+ * The nearest of halves, thirds, quarters, fifths and tenths, with the fewest pictograms. A share close to nothing, or
+ * to the whole, is neither: `count` then has half a pictogram.
+ */
+function fractionOf(value: number): Fraction {
+  if (value > 0 && value < 5) return { count: 0.5, of: 10, told: 'moins de 1 sur 10' };
+  if (value > 95 && value < 100) return { count: 9.5, of: 10, told: 'plus de 9 sur 10' };
+  const ends = value === 0 || value === 100 ? 0 : 1;
+  let [best, gap] = [{ count: 0, of: 1 }, Number.POSITIVE_INFINITY];
+  for (const of of [2, 3, 4, 5, 10]) {
+    const count = Math.min(Math.max(Math.round((value * of) / 100), ends), of - ends);
+    const away = Math.abs((100 * count) / of - value);
+    if (away < gap - 1e-9) [best, gap] = [{ count, of }, away];
   }
-  return { count: Math.round(value / 10), of: 10, about: true };
+  return { ...best, told: `${gap >= 0.5 - 1e-9 ? 'environ ' : ''}${best.count} sur ${best.of}` };
 }
 function pictogramProblems(input: ChartInput): ChartProblem[] {
   const share = shareIn(input);
-  if (typeof share === 'string') return [share];
-  const { count, of, about } = fractionOf(share.value);
-  // « environ 1 sur 10 », or 9, would be too far away: 2.5 points.
-  if ((count === 0 && share.value > 0) || (about && count === 1 && share.value < 7.5))
-    return ['share-too-small'];
-  if ((count === of && share.value < 100) || (about && count === 9 && share.value >= 92.5))
-    return ['share-too-large'];
-  return [];
+  return typeof share === 'string' ? [share] : [];
 }
 type Share = Exclude<ReturnType<typeof shareIn>, string>;
 const toldOf = (input: ChartInput) => {
   const { value, name } = shareIn(input) as Share;
-  const { count, of, about } = fractionOf(value);
   const { decimals, additivity } = input.result;
-  const exact = formatNumber(value, { decimals: additivity === 'sum' ? 1 : decimals, unit: '%' });
-  return { count, of, name, exact, told: `${about ? 'environ ' : ''}${count} sur ${of}` };
+  let used = additivity === 'sum' ? 1 : decimals;
+  // 99,96 % is not « 100,0 % ».
+  while (used < 4 && value % 100 !== 0 && Number(value.toFixed(used)) % 100 === 0) used++;
+  return { ...fractionOf(value), name, exact: formatNumber(value, { decimals: used, unit: '%' }) };
 };
 function drawPictograms(input: ChartInput) {
   const { icon } = input;
@@ -966,31 +967,36 @@ function drawPictograms(input: ChartInput) {
     const [side, color] = [0.84 * pitch, theme.series[0] as string];
     const signs = Array.from({ length: of }, (_, i) => {
       const [x, y] = [(i % columns) * pitch, top + Math.floor(i / columns) * pitch];
-      const paint = i < count ? color : readable(light, background, 3);
+      const [isLit, isFull] = [i < count, i + 1 <= count];
+      const paint = isLit ? color : readable(light, background, 3);
       if (icon) {
         const scale = `translate(${round(x)} ${round(y)}) scale(${round(side / icon.size)})`;
         // Thicker too: once printed in grey, the colour says little.
-        const width = (i < count ? 2.4 : 1.2) * (icon.size / 24);
+        const width = (isLit ? 2.4 : 1.2) * (icon.size / 24);
         return element(
           'g',
           {
             ...{ transform: scale, fill: 'none', stroke: paint, 'stroke-width': round(width) },
             ...{ 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+            // In dashes: part of one.
+            ...(isLit &&
+              !isFull && { 'stroke-dasharray': [0.1, 4].map((n) => (n * icon.size) / 24).join(' ') }),
           },
           [...icon.nodes],
         );
       }
       const outline = 0.35;
-      const isFull = i < count;
-      return element('circle', {
-        ...{
-          cx: round(x + side / 2),
-          cy: round(y + side / 2),
-          r: round(side / 2 - (isFull ? 0 : outline / 2)),
-        },
+      const [cx, cy, r] = [x + side / 2, y + side / 2, side / 2 - (isFull ? 0 : outline / 2)].map(round);
+      const disc = element('circle', {
+        ...{ cx, cy, r },
         ...(isFull ? { fill: paint } : { fill: background, stroke: paint, 'stroke-width': outline }),
       });
-    });
+      if (isFull || !isLit) return [disc];
+      return [
+        disc,
+        element('path', { d: `M${cx},${round(y)}A${r},${r},0,0,0,${cx},${round(y + side)}Z`, fill: paint }),
+      ];
+    }).flat();
     const first = top + rows * pitch + 0.6 * em;
     return {
       nodes: [
