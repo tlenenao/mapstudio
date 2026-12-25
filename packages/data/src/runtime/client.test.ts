@@ -870,25 +870,73 @@ describe('what real servers answer', () => {
   });
 
   // The data of a file, behind a map service: `count` of a field also counts the rows where it is empty.
-  test.each<[(number | null)[], number | null]>([
-    [[4, null, null, 2], 3],
-    [[null, null], null],
-    [[4, 2], 3],
-  ])('an empty value never enters a mean, whatever the server counts: %j', async (cells, mean) => {
+  describe('a server that counts the empty values', () => {
     const plain = describedAs({}, { supportsPercentileStatistics: undefined });
-    const rows = values(cells);
-    const answer = layerOf(rows, plain, (body, { params }) => {
+    const counting = (body: Json, { params }: Call) => {
       if (params.outStatistics)
         for (const { attributes } of body.features as { attributes: Json }[]) attributes.c = attributes.n;
       return body;
+    };
+    const rowsRead = () => queriesSent().filter(({ outFields }) => outFields);
+    test.each<[(number | null)[], number | null]>([
+      [[4, null, null, 2], 3],
+      [[null, null], null],
+      [[4, 2], 3],
+    ])('an empty value never enters a mean, and no row is read: %j', async (cells, mean) => {
+      serve(layerOf(values(cells), plain, counting));
+      const { total, points } = await run(WAIT_TIME, byZone);
+      expect([total, points[0]]).toEqual([mean, expect.objectContaining({ value: mean })]);
+      expect(rowsRead()).toEqual([]);
     });
-    serve((call, index) =>
-      call.params.where === 'wait_min IS NULL'
-        ? { features: [{ attributes: { c: cells.filter((cell) => cell === null).length } }] }
-        : answer(call, index),
-    );
-    const { total, points } = await run(WAIT_TIME, byZone);
-    expect([total, points[0]]).toEqual([mean, expect.objectContaining({ value: mean })]);
+    test('an empty value that comes later in the session does not enter either', async () => {
+      const client = setup();
+      serve(layerOf(values([4, 2]), plain, counting));
+      expect((await run(WAIT_TIME, alone, never, client)).total).toBe(3);
+      serve(layerOf(values([4, 2, null, null]), plain, counting));
+      expect((await run(WAIT_TIME, alone, never, client)).total).toBe(3);
+      // Shown once: not asked again.
+      calls = [];
+      expect((await run(WAIT_TIME, alone, never, client)).total).toBe(3);
+      expect(queriesSent()).toHaveLength(2);
+    });
+    test('a sum keeps the statistics of the server, over many months and many rows', async () => {
+      const rows = make(100_001).map((row, rank) => ({ ...row, parts: rank === 0 ? null : 1 }));
+      serve(layerOf(rows, plain, counting));
+      const period = { kind: 'between', from: '2019-01-01', to: '2024-12-31' } as const;
+      const { total } = await setup().run(PARTS, byMonth, { ...scope, period }, never);
+      expect(total).toBe(100_000);
+      expect(rowsRead()).toEqual([]);
+    });
+    test('nor when it announces percentiles and fails to give them', async () => {
+      const rows = values([4, null, 4, null]).map((row, rank) => ({
+        ...row,
+        repaired_on: Date.UTC(rank < 2 ? 2024 : 2023, 5, 1),
+      }));
+      serve(
+        layerOf(rows, description, (body, call) =>
+          call.params.outStatistics?.includes('PERCENTILE')
+            ? { error: { code: 500, message: 'Error' } }
+            : counting(body, call),
+        ),
+      );
+      expect(await run(WAIT_TIME, { ...byZoneSpread, compare: 'previous-year' })).toMatchObject({
+        ...{ total: 4, previousTotal: 4 },
+      });
+    });
+    test('a row that comes between the two answers has everything read again', async () => {
+      let first = true;
+      serve(
+        layerOf(values([4, null, 2]), plain, (body, call) => {
+          const isFilled = call.params.where?.includes('IS NOT NULL');
+          const { features } = counting(body, call) as { features: { attributes: Json }[] };
+          if (isFilled && first && features[0]) features[0].attributes.n = 9;
+          if (isFilled) first = false;
+          return body;
+        }),
+      );
+      expect((await run(WAIT_TIME)).total).toBe(3);
+      expect(first).toBe(false);
+    });
   });
 
   test('the codes of a field are shown with the names that the layer gives them', async () => {
@@ -905,6 +953,10 @@ describe('what real servers answer', () => {
       ['Z1', 'Z1'],
       ['Z2', 'Z2'],
     ]);
+  });
+  test('a code whose name is blank is shown itself', async () => {
+    serve(layerOf(values([1]).map((row) => ({ ...row, zone_name: ' ' }))));
+    expect((await run(REPAIRS, byZone)).points).toMatchObject([{ key: 'Z1', label: 'Z1' }]);
   });
   test('a code made of spaces is not a nameless group', async () => {
     serve(layerOf(make(1).map((row) => ({ ...row, zone_code: ' ', zone_name: ' ' }))));

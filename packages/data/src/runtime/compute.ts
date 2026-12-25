@@ -341,8 +341,8 @@ export function compute({
     const labelField = field(roles[1]);
     const label = labelField === undefined ? null : cellOf(row, labelField);
     const named = (cell: Cell, name = '') => domains?.get(name)?.get(String(cell)) ?? cell;
-    const shown = code === null ? '' : String(named(label, labelField) ?? named(code, dimension));
-    const text = shown.trim() ? shown : 'Non renseigné';
+    const names = code === null ? [] : [named(label, labelField), named(code, dimension), code];
+    const text = names.map((name) => String(name ?? '')).find((name) => name.trim()) ?? 'Non renseigné';
     const known = labels.get(key) ?? new Map<string, number>();
     labels.set(key, known.set(text, (known.get(text) ?? 0) + n));
     return key;
