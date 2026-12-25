@@ -2,6 +2,7 @@ import {
   type Block,
   type ComputedBlock,
   DEFAULT_THEME,
+  type ExportRequest,
   neutralOptions,
   neutralRequest,
   newDefinition,
@@ -11,7 +12,7 @@ import { lazy, StrictMode, Suspense, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { BlockProblem, Composition } from '../../src/page/compose.ts';
-import { createApiClient, type FileRequest } from '../../src/persistence/api.ts';
+import { createApiClient } from '../../src/persistence/api.ts';
 import type { SaveView } from '../../src/persistence/useSync.ts';
 import '../../../ui/src/tokens.css';
 import '../../src/fonts.css';
@@ -80,7 +81,7 @@ const saving = {
     return () => listeners.delete(listener);
   },
   flush: async () => {},
-  exportFile: (request: FileRequest, signal: AbortSignal) =>
+  exportFile: (request: ExportRequest, signal: AbortSignal) =>
     api.exportFile('00000000-0000-4000-8000-000000000001', request, signal),
 };
 const selected: string[] = [];

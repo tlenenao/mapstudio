@@ -216,6 +216,25 @@ test('counts the offset of the bleed', async () => {
     ),
   ).toBeLessThan(0.001);
 });
+test('no map goes over the band of the crop marks, and nothing else changes', async () => {
+  const maps = [frame(await mapPdf(ONE), ONE)];
+  const input = { below: await sheet(BELOW, { width: 230 * MM, height: 317 * MM }), above: null, maps };
+  const banded = await read(await compose({ ...input, offset: 10, band: 7 }));
+  expect(
+    gap(
+      banded,
+      maps.map((map) => expected(map, ONE, 10)),
+    ),
+  ).toBeLessThan(0.001);
+  const corners = [
+    ...[7, 223].flatMap((x) => [7, 310].map((y) => ({ x: expect.closeTo(x, 3), y: expect.closeTo(y, 3) }))),
+  ];
+  const [first] = banded.clips;
+  expect(first).toHaveLength(4);
+  expect(first).toEqual(expect.arrayContaining(corners));
+  const plain = await read(await compose({ ...input, offset: 10 }));
+  expect(banded.clips.slice(1)).toEqual(plain.clips);
+});
 test.each<[string, Omit<Parameters<typeof mapPdf>[0], 'width' | 'height'>]>([
   ['an origin that is not zero', { box: [-100, 250] }],
   ['a quarter turn', { rotate: 90 }],

@@ -70,6 +70,18 @@ export async function heavyMap(rect, points, noise) {
   return pdf.save();
 }
 
+/** A map under a gradient, which Ghostscript turns into a picture for a printer. */
+export async function gradientMap(rect) {
+  const pdf = await PDFDocument.load(await mapPdf(rect), { updateMetadata: false });
+  const page = pdf.getPage(0);
+  const { width, height } = page.getSize();
+  const ramp = { FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0], C1: [1, 0.4, 0], N: 1 };
+  const shading = { ShadingType: 2, ColorSpace: 'DeviceRGB', Coords: [0, 0, width, height], Function: ramp };
+  page.node.Resources().set(PDFName.of('Shading'), pdf.context.obj({ Gradient: shading }));
+  page.node.addContentStream(pdf.context.register(pdf.context.stream('/Gradient sh')));
+  return pdf.save();
+}
+
 /** A page of as many maps as a document can hold, each a small file that unpacks to about 30 MB of lines. */
 export async function manyMaps(document) {
   const [block] = document.pages[0].blocks.filter(({ content }) => content.kind === 'map');

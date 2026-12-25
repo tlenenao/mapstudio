@@ -26,11 +26,13 @@ function pageOf({
   // The block of a map that cannot be drawn, if any.
   ready = async (): Promise<string | undefined> => undefined,
   fonts = ['loaded', 'unloaded'],
+  size = [600, 847] as [number, number],
 } = {}) {
-  const drawn: { drawn: unknown; layer: unknown }[] = [];
+  const drawn: { drawn: unknown; layer: unknown; marks: unknown }[] = [];
   const prints: {
     drawn?: unknown;
     layer?: unknown;
+    marks?: unknown;
     background: string;
     options: Parameters<Page['pdf']>[0];
   }[] = [];
@@ -40,11 +42,11 @@ function pageOf({
   };
   const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
   setTimeout(() => {
-    window.mapstudioRender = (document: unknown, layer: unknown) => {
+    window.mapstudioRender = (document: unknown, layer: unknown, marks: unknown) => {
       window.mapstudioReady = tick()
         .then(ready)
         .then((refused) => {
-          drawn.push({ drawn: document, layer });
+          drawn.push({ drawn: document, layer, marks });
           return refused;
         });
     };
@@ -61,7 +63,7 @@ function pageOf({
     pdf: async (options: Parameters<Page['pdf']>[0]) => {
       prints.push({ ...drawn.at(-1), background: style.background, options });
       const pdf = await PDFDocument.create();
-      for (let i = 0; i < pages; i++) pdf.addPage([600, 847]);
+      for (let i = 0; i < pages; i++) pdf.addPage(size);
       return Buffer.from(await pdf.save());
     },
   } as unknown as Page;
@@ -100,11 +102,23 @@ test('the same page is printed again, above the maps: without its background', a
   const { page, prints } = pageOf();
   const [below, above] = [documentOf([], { title: 'below' }), documentOf([], { title: 'above' })];
   await printPage(page, below);
-  await printPage(page, above, 'above');
+  await printPage(page, above, { layer: 'above' });
   expect(prints).toMatchObject([
     { drawn: below, layer: undefined, background: below.theme.colors.background },
     { drawn: above, layer: 'above', background: 'transparent', options: { printBackground: true } },
   ]);
+});
+test('with marks, the sheet has room for them and the bleed, and the page paints it itself', async () => {
+  const { page, prints } = pageOf({ size: [660, 905] });
+  const document = documentOf([], { bleed: 3 });
+  const sheet = (await printPage(page, document, { marks: 7 })).getPage(0).getMediaBox();
+  expect(prints).toMatchObject([
+    { marks: 7, background: 'transparent', options: { width: '230mm', height: '317mm' } },
+  ]);
+  expect((sheet.width / 72) * 25.4).toBeCloseTo(230, 3);
+  expect((sheet.height / 72) * 25.4).toBeCloseTo(317, 3);
+  // From the top, where the page starts.
+  expect(sheet.y + sheet.height).toBeCloseTo(905, 3);
 });
 test.each([
   [

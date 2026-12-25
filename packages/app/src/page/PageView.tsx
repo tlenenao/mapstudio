@@ -6,7 +6,7 @@ import {
   FORMATS,
   type Rect,
 } from '@mapstudio/core';
-import { type CSSProperties, memo, type ReactNode } from 'react';
+import { type CSSProperties, Fragment, memo, type ReactNode } from 'react';
 import { Drawing } from './Drawing.tsx';
 import { FrozenText } from './FrozenText.tsx';
 import { type Layer, layersOf, lineSize } from './layers.ts';
@@ -100,6 +100,9 @@ export function PageView({
   typed = null,
   layer,
   drawings,
+  marks = 0,
+  under,
+  bleeds,
 }: {
   page: ComputedPage;
   document: ComputedDocument;
@@ -113,32 +116,49 @@ export function PageView({
   layer?: Layer | undefined;
   // The address of the drawing of each map, by block. Without one, only its frame is painted.
   drawings?: ReadonlyMap<string, string>;
+  // In /render, for a printer: millimetres of the band of the crop marks, around the bleed.
+  marks?: number;
+  // With `marks`: the band and the bleed, from the corner of the sheet, under the lowest layer.
+  under?: ReactNode;
+  // With `marks`: what continues each block in the bleed, to paint under it.
+  bleeds?: ReadonlyMap<string, ReactNode>;
 }): ReactNode {
   const layers = layer && layersOf(page).layer;
   const { width, height } = FORMATS[page.format];
   const bleed = edges === 'bleed' ? document.bleed : 0;
+  const margin = bleed + marks;
+  const [sheetWidth, sheetHeight] = [width + 2 * margin, height + 2 * margin];
   return (
     <div
       className={styles.page}
       lang={document.language}
       style={{
-        width: px(width + 2 * bleed),
-        height: px(height + 2 * bleed),
+        width: px(sheetWidth),
+        height: px(sheetHeight),
         background: printing ? undefined : document.theme.colors.background,
         color: document.theme.colors.text,
       }}
     >
-      <div className={styles.trim} style={boxOf({ x: bleed, y: bleed, width, height })}>
+      {under}
+      <div
+        className={styles.trim}
+        style={{
+          ...boxOf({ x: margin, y: margin, width, height }),
+          ...(marks > 0 ? { overflow: 'clip', overflowClipMargin: px(bleed) } : {}),
+        }}
+      >
         {page.blocks
           .filter(({ id }) => layers?.get(id) === layer)
           .map((block) => (
-            <BlockView
-              key={block.id}
-              block={block}
-              printing={printing}
-              drawing={drawings?.get(block.id)}
-              isEmpty={block.id === typed}
-            />
+            <Fragment key={block.id}>
+              {bleeds?.get(block.id)}
+              <BlockView
+                block={block}
+                printing={printing}
+                drawing={drawings?.get(block.id)}
+                isEmpty={block.id === typed}
+              />
+            </Fragment>
           ))}
         {overlay}
       </div>

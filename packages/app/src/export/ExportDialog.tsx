@@ -1,4 +1,4 @@
-import type { ChartProblem } from '@mapstudio/core';
+import type { ChartProblem, ExportOutput } from '@mapstudio/core';
 import { Banner, Button, Select } from '@mapstudio/ui';
 import {
   type ReactNode,
@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import type { BlockProblem, Composition } from '../page/compose.ts';
-import { ApiFailure, type FailureCode, type FileOutput } from '../persistence/api.ts';
+import { ApiFailure, type FailureCode } from '../persistence/api.ts';
 import type { SaveView, Saving } from '../persistence/useSync.ts';
 import { causeOf } from '../save/cause.ts';
 import { isGone } from '../save/status.ts';
@@ -24,10 +24,12 @@ import { preflight } from './preflight.ts';
 const say = texts.export;
 // Typed here: a new code without its text does not compile.
 const FAILURES: Record<FailureCode, string> = say.failures;
-const OUTPUTS = (['pdf', 'pdf-accessible', 'png', 'svg'] satisfies FileOutput[]).map((value) => ({
-  value,
-  label: say.outputs[value],
-}));
+const OUTPUTS = (['pdf', 'pdf-accessible', 'pdf-printer', 'png', 'svg'] satisfies ExportOutput[]).map(
+  (value) => ({
+    value,
+    label: say.outputs[value],
+  }),
+);
 
 // For the causes that another reading does not solve.
 const ADVICE: Partial<Record<string, string>> = {
@@ -72,6 +74,8 @@ function adviceOf({ kind, detail, isLasting }: BlockProblem): string {
       return say.problems.notDrawn;
     case 'no-data':
       return say.problems.noData;
+    case 'no-bleed':
+      return say.problems.noBleed;
     case 'missing-alt':
       return say.problems.missingAlt;
     case 'nothing-to-read':
@@ -191,7 +195,7 @@ export default function ExportDialog({
 }): ReactNode {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [output, setOutput] = useState<FileOutput>('pdf');
+  const [output, setOutput] = useState<ExportOutput>('pdf');
   // The export on its way. Read before the next render too: a second press must not start another.
   const running = useRef<AbortController>(null);
   const [isRunning, setIsRunning] = useState(false);
@@ -292,15 +296,26 @@ export default function ExportDialog({
       const { document } = page;
       const { revision } = saving.getView().state;
       const metadata = { ...document.metadata, date: new Date().toISOString(), revision };
-      const file = await saving.exportFile({ output, document: { ...document, metadata } }, stop.signal);
+      const request = { output, document: { ...document, metadata } };
+      const { file, warnings } = await saving.exportFile(request, stop.signal);
       if (stop.signal.aborted) return;
       const name = fileNameOf(document.title, output);
       download(file, name);
-      end(stop, { said: say.done(name) + (shown.current === page.definition ? '' : ` ${say.changed}`) });
+      const said = [say.done(name), ...warnings.map((warning) => say.printer.warnings[warning])];
+      if (shown.current !== page.definition) said.push(say.changed);
+      end(stop, { said: said.join(' ') });
     } catch (error) {
       if (!(error instanceof ApiFailure)) return end(stop, { failed: say.notMade });
       const { code, block } = error;
-      end(stop, { failed: block === null ? FAILURES[code] : say.problems.mapRefused, block });
+      const printer: Partial<Record<FailureCode, string>> =
+        output === 'pdf-printer' ? say.printer.failures : {};
+      const failed =
+        block === null
+          ? (printer[code] ?? FAILURES[code])
+          : output === 'pdf-printer'
+            ? say.printer.mapRefused
+            : say.problems.mapRefused;
+      end(stop, { failed, block });
     }
   }
 
@@ -321,6 +336,7 @@ export default function ExportDialog({
       </h2>
       <Select label={say.output} value={output} options={OUTPUTS} onChange={setOutput} />
       {output === 'pdf-accessible' && <p>{say.accessible}</p>}
+      {output === 'pdf-printer' && <p>{say.printer.note}</p>}
       <Problems definition={definition} onSelect={select} title={say.blocking} problems={blocking} />
       <Problems definition={definition} onSelect={select} title={say.warnings} problems={warnings} />
       {waits && <p>{say.unsaved}</p>}

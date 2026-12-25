@@ -4,14 +4,14 @@ import { blockOf, documentOf, lineOf, paragraphOf, textOf } from '../../render/s
 import { expect, test } from './fixtures.ts';
 
 // As the renderer does.
-const draw = async (page: Page, document: ComputedDocument, layer?: 'below' | 'above') => {
+const draw = async (page: Page, document: ComputedDocument, layer?: 'below' | 'above', marks?: number) => {
   await page.waitForFunction(() => window.mapstudioRender !== undefined);
   await page.evaluate(
-    async ({ document, layer }) => {
-      window.mapstudioRender?.(document, layer);
+    async ({ document, layer, marks }) => {
+      window.mapstudioRender?.(document, layer, marks);
       await window.mapstudioReady;
     },
-    { document, layer },
+    { document, layer, marks },
   );
 };
 const said = (text: string) => textOf(paragraphOf({ lines: [lineOf({ runs: [{ text }] })] }));
@@ -48,6 +48,95 @@ test('leaves the sheet to the renderer, which may want it transparent', async ({
       .filter((color) => color !== 'rgba(0, 0, 0, 0)'),
   );
   expect(painted).toEqual([]);
+});
+test('for a printer, paints the bleed and black marks around it, and nothing in their band', async ({
+  page,
+}) => {
+  const rect = { x: -30, y: 40, width: 60, height: 20 };
+  const shape = blockOf({ kind: 'shape', shape: 'rectangle', fill: '#b4470f' }, { id: 'shape', rect });
+  const printed = documentOf([shape], { bleed: 3 });
+  await draw(page, printed, 'below', 7);
+  const drawn = await page.evaluate(() => {
+    const mm = (px: number) => Math.round(((px * 25.4) / 96) * 10) / 10;
+    const sheet = document.querySelector('main > div') as HTMLElement;
+    const box = (element: Element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return [x, y, width, height].map(mm);
+    };
+    const [bleed, marks] = ['rect', 'path'].map((tag) => sheet.querySelector(`svg ${tag}`) as SVGElement);
+    return {
+      sheet: box(sheet),
+      bleed: box(bleed as Element),
+      fill: bleed?.getAttribute('fill'),
+      stroke: marks?.getAttribute('stroke'),
+      marks: marks?.getAttribute('d'),
+      view: marks?.closest('svg')?.getAttribute('viewBox'),
+      hidden: marks?.closest('svg')?.getAttribute('aria-hidden'),
+      block: box(sheet.querySelector('[data-block]') as Element),
+      // The block starts at -20 mm of the sheet: cut at the bleed.
+      inBand:
+        document.elementFromPoint((6.5 * 96) / 25.4, (55 * 96) / 25.4)?.closest('[data-block]') !== null,
+      inBleed: document.elementFromPoint((8 * 96) / 25.4, (55 * 96) / 25.4)?.closest('[data-block]') !== null,
+    };
+  });
+  expect(drawn).toMatchObject({ sheet: [0, 0, 230, 317], bleed: [7, 7, 216, 303], stroke: '#000000' });
+  expect(drawn).toMatchObject({
+    fill: printed.theme.colors.background,
+    view: '0 0 230 317',
+    hidden: 'true',
+  });
+  expect(drawn).toMatchObject({ block: [-20, 50, 60, 20], inBand: false, inBleed: true });
+  // Two by corner, on the edges of the format, outside the bleed.
+  const lines = [...(drawn.marks ?? '').matchAll(/M([\d.]+) ([\d.]+)([HV])([\d.]+)/g)].map(
+    ([, x, y, axis, to]) => {
+      const [across, from] = axis === 'V' ? [Number(x), Number(y)] : [Number(y), Number(x)];
+      const size = axis === 'V' ? 317 : 230;
+      const ends = [from, Number(to)].sort((a, b) => a - b) as [number, number];
+      expect(ends[0]).toBeGreaterThanOrEqual(0);
+      expect(ends[1]).toBeLessThanOrEqual(size);
+      expect(ends[1] < 7 || ends[0] > size - 7).toBe(true);
+      return `${axis}${across}`;
+    },
+  );
+  expect(lines.sort()).toEqual(['H10', 'H10', 'H307', 'H307', 'V10', 'V10', 'V220', 'V220']);
+  // The sheet above the maps has the same size, and nothing around.
+  await draw(page, printed, 'above', 7);
+  await expect(page.locator('main > div > svg')).toHaveCount(0);
+  const above = await page.locator('main > div').evaluate((sheet) => sheet.getBoundingClientRect().width);
+  expect((above * 25.4) / 96).toBeCloseTo(230, 1);
+});
+test('for a printer, a plain block that touches the edge goes on in the bleed, under the blocks after it', async ({
+  page,
+}) => {
+  const shape = (id: string, fill: string, x: number, y: number) =>
+    blockOf({ kind: 'shape', shape: 'rectangle', fill }, { id, rect: { x, y, width: 40, height: 20 } });
+  // The second one covers a part of the first one, up to the edge.
+  const shapes = [
+    shape('one', '#ff0000', 0, 40),
+    shape('two', '#0000ff', 0, 50),
+    shape('up', '#00ff00', 90, 0),
+  ];
+  const document = documentOf(shapes, { bleed: 3 });
+  // The colour painted at a place of the trimmed page, in millimetres.
+  const at = (margin: number, x: number, y: number) =>
+    page.evaluate(
+      ([x, y]) => {
+        const element = globalThis.document.elementFromPoint((x * 96) / 25.4, (y * 96) / 25.4) as Element;
+        const { backgroundColor } = getComputedStyle(element);
+        return backgroundColor === 'rgba(0, 0, 0, 0)' ? null : backgroundColor;
+      },
+      [margin + x, margin + y] as const,
+    );
+  await draw(page, document, undefined, 7);
+  const [red, green, blue] = ['rgb(255, 0, 0)', 'rgb(0, 255, 0)', 'rgb(0, 0, 255)'];
+  expect(await at(10, -2.5, 45)).toBe(red);
+  expect(await at(10, -2.5, 55)).toBe(blue);
+  expect(await at(10, 100, -2.5)).toBe(green);
+  expect(await at(10, -3.5, 45)).toBeNull();
+  // Neither beside, nor in the file that is not for a printer.
+  expect(await at(10, -2.5, 38)).toBeNull();
+  await draw(page, document);
+  await expect(page.locator('main > div > div > *')).toHaveCount(shapes.length);
 });
 test('draws one layer at a time, each block in one of them, and paints nothing else above', async ({
   page,
