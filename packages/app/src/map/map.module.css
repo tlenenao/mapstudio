@@ -1,0 +1,57 @@
+.map,
+.picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.map {
+  overflow: clip;
+  background: var(--ms-color-hover);
+}
+.picture {
+  display: block;
+}
+/* Sized by `live.ts`, which gives it as many pixels as on the screen. */
+.screen,
+.paper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+/* A map that is only photographed: under the picture before it. */
+.paper {
+  visibility: hidden;
+}
+/* At its size on the screen, whatever the zoom of the page. */
+.says {
+  position: absolute;
+  inset: auto 0 0;
+  max-height: 100%;
+  margin: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: calc(var(--ms-space-2) / var(--ms-zoom, 1));
+  background: var(--ms-color-surface);
+  color: var(--ms-color-text);
+  font: calc(var(--ms-text-small) / var(--ms-zoom, 1)) / var(--ms-text-leading) var(--ms-text-font);
+}
+.map[data-map="failed"] .says {
+  background: var(--ms-color-warning);
+  color: var(--ms-color-on-warning);
+}
+/* Over the map: around it, it would be cut by the frame. */
+.map[data-moving]::after {
+  position: absolute;
+  inset: 0;
+  border: calc(3px / var(--ms-zoom, 1)) solid var(--ms-color-focus);
+  content: "";
+  pointer-events: none;
+}
+.thumbnail {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

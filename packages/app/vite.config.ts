@@ -49,6 +49,8 @@ export default defineConfig(({ mode }) => {
     root,
     // Only the files of the maps are there. Those left by another build must not go into one without the maps.
     publicDir: included && 'public',
+    // The editor offers no map that it could not show.
+    define: { WITH_MAPS: `${included}` },
     plugins: [
       maps(),
       withoutUnused(),
@@ -65,12 +67,9 @@ export default defineConfig(({ mode }) => {
       manifest: true,
       outDir: testing ? 'dist-test' : 'dist',
       rolldownOptions: {
-        input: [
-          'index.html',
-          ...(testing ? globSync('tests/pages/*.html', { cwd: root }) : []),
-          // Weighed before a screen asks for it. The first one that does removes this line, and the 0.4 KB that it costs.
-          ...(included ? ['../map/src/index.ts'] : []),
-        ].map((page) => resolve(root, page)),
+        input: ['index.html', ...(testing ? globSync('tests/pages/*.html', { cwd: root }) : [])].map((page) =>
+          resolve(root, page),
+        ),
         // The minifier removes the notice of each file, which both licences ask to keep.
         output: {
           postBanner: (chunk) =>

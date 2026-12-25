@@ -4,8 +4,11 @@ import type { DataClient } from '@mapstudio/data';
 import { Banner } from '@mapstudio/ui';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { useStore } from 'zustand';
 import { isUncited, SidePanel } from '../blocks/SidePanel.tsx';
 import type { VersionState } from '../data/useBlockData.ts';
+import type { MapSession } from '../map/open.ts';
+import { useMaps } from '../map/useMaps.ts';
 import type { BlockData, Composer, Composition } from '../page/compose.ts';
 import { createComposer } from '../page/compose.ts';
 import { spaceOf } from '../page/content.ts';
@@ -22,7 +25,7 @@ import type { EditorStore } from './store.ts';
 const MAX_WARNINGS = 3;
 
 // The problems, then what the author asked for and the layout could not give.
-function warningsOf({ definition, layout, problems }: Composition): string[] {
+function warningsOf({ definition, layout, problems }: Composition, ofMaps: string[]): string[] {
   const { reduced, unplaced, tooLong, others, problem, missingGlyphs, missingAlt, missingSources } =
     texts.editor;
   const all = [
@@ -46,6 +49,7 @@ function warningsOf({ definition, layout, problems }: Composition): string[] {
           return [];
       }
     }),
+    ...ofMaps,
     ...(problems.some(isUncited) ? [missingSources] : []),
     ...layout.unplaced.flatMap((id) => {
       const block = blockOf(definition, id);
@@ -67,6 +71,7 @@ function warningsOf({ definition, layout, problems }: Composition): string[] {
 export function EditorScreen({
   store,
   settings,
+  session,
   entities,
   versions,
   results,
@@ -82,6 +87,8 @@ export function EditorScreen({
 }: {
   store: EditorStore;
   settings: Pick<AppSettings, 'indicators' | 'timeZone' | 'zonings'>;
+  // For the maps. Without it, they are only a frame.
+  session?: MapSession;
   // Of a zoning, to choose one. The same function for the life of the screen.
   entities: DataClient['entities'];
   // By reference, the indicators of the blocks: `settings` only holds those of a new one.
@@ -162,10 +169,17 @@ export function EditorScreen({
     });
   }, [composer, composerRef, store, results, metadata, timeZone, tries]);
 
+  const hasMap = useStore(store, ({ history }) =>
+    pageOf(history.definition).blocks.some(({ type }) => type === 'map'),
+  );
+  const { maps, shown, ...ofMaps } = useMaps(session, hasMap);
   const warnings = [
+    ...(ofMaps.failed ? [texts.blocks.mapsNotLoaded] : []),
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
     ...(composition && pageThemeOf(composition.definition).unknown ? [texts.page.goneSkin] : []),
-    ...(composition ? warningsOf(composition) : []),
+    ...(composition
+      ? warningsOf(composition, maps?.warningsOf(pageOf(composition.definition).blocks, shown) ?? [])
+      : []),
   ];
   return (
     <main className={styles.screen}>
@@ -174,7 +188,10 @@ export function EditorScreen({
         {account}
       </header>
       {composer && composition ? (
-        <Canvas {...{ store, composition, saving, onExportLost, announce }} settled={composer.settled} />
+        <Canvas
+          {...{ store, composition, saving, onExportLost, maps, announce }}
+          settled={composer.settled}
+        />
       ) : (
         // The other region says what failed.
         <p>{failed ? '' : texts.loading}</p>
@@ -194,7 +211,12 @@ export function EditorScreen({
         versions={versions}
         results={results}
         problems={composition?.problems ?? []}
+        session={session}
+        maps={maps}
+        reopenable={maps ? [...shown.values()].filter(maps.mayReopen).length : 0}
+        mayRetry={ofMaps.failed}
         onRetry={() => {
+          if (ofMaps.failed) ofMaps.retry();
           onRetry();
           setTries(tries + 1);
         }}

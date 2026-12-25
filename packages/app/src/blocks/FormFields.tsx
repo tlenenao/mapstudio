@@ -28,10 +28,10 @@ import {
   pageFor,
   QUESTIONS,
 } from './advice.ts';
+import { Choice } from './Choice.tsx';
 import styles from './choices.module.css';
 import type { SettingsProps } from './DataFields.tsx';
 import { refOf } from './data-blocks.ts';
-import { Choice } from './QuestionPicker.tsx';
 import { reasonOf } from './reasons.ts';
 
 /** How a block is drawn on the page, once its last change is there. The same function for the life of the screen. */

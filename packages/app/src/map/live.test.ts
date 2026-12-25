@@ -1,5 +1,5 @@
 import type { LayerFacts, MapExtent } from '@mapstudio/core';
-import type { OpenMap } from '@mapstudio/map';
+import type { MapState, OpenMap } from '@mapstudio/map';
 import { expect, test, vi } from 'vitest';
 import type { Calm } from './calm.ts';
 import { createLive, type Place, type Places } from './live.ts';
@@ -41,7 +41,7 @@ function liveWith(count: number) {
     },
     close() {},
   };
-  const openMap = async (_: unknown, state: Place, signal: AbortSignal): Promise<OpenMap> => {
+  const openMap = async (_: unknown, state: MapState, signal: AbortSignal): Promise<OpenMap> => {
     const name = String(state.webmap)[0] as string;
     calls.push(`open ${name}`);
     const key = {};
@@ -77,9 +77,9 @@ function liveWith(count: number) {
   };
   const live = createLive({ maps: { openMap }, calm });
   const names = ['a', 'b', 'c', 'd'].slice(0, count);
-  const places = { live: { clientWidth: 100 }, picture: {} } as Places;
-  const show = (name: string, changes: Partial<Place> = {}) =>
-    live.show(name, places, place(name.repeat(32), changes));
+  const places = { live: { style: {} }, picture: { style: {} } } as Places;
+  const show = (name: string, changes: Partial<Place> = {}, zoom = 1) =>
+    live.show(name, places, place(name.repeat(32), changes), zoom);
   for (const name of names) show(name);
   return { live, places, show, ...world };
 }
@@ -136,11 +136,17 @@ test('another zoom of the page is drawn again when live, and not for a picture',
   await live.activate('a');
   await settled();
   calls.length = 0;
-  Object.assign(places.live, { clientWidth: 200 });
-  show('a');
-  show('b');
+  const { width } = places.live.style;
+  show('a', {}, 2);
+  show('b', {}, 2);
+  // Not during a gesture, which would make the map draw at each step.
+  expect(places.live.style.width).toBe(width);
   await settled();
   expect(calls).toEqual(['update a']);
+  expect(places.live.style).toMatchObject({
+    width: `${2 * Number.parseFloat(width)}px`,
+    transform: 'scale(0.5)',
+  });
 });
 test('the map that is chosen does not wait for the pictures', async () => {
   const { live, calls, gates, opened } = liveWith(3);
@@ -186,19 +192,32 @@ test('what a map lacks is known, even once it is a picture, and opening it again
   expect(live.shownOf('a')).toMatchObject({ lacks: [], isLive: true });
 });
 test('a map moves until another one is chosen, and says where it is', async () => {
-  const { live, moved } = liveWith(2);
-  const told = vi.fn();
+  const { live, moved, show, calls } = liveWith(2);
+  const told = vi.fn(() => true);
   await live.move('a', told);
   expect(live.moving()).toBe('a');
+  calls.length = 0;
   moved.get('a')?.(EXTENT);
   expect(told).toHaveBeenCalledExactlyOnceWith(EXTENT);
+  // It is there already: another drawing would fight with the next move.
+  show('a', { extent: EXTENT });
+  await settled();
+  expect(calls).toEqual([]);
   await live.activate('b');
   expect([live.moving(), moved.size]).toEqual([null, 0]);
+});
+test('a move that is refused is taken back', async () => {
+  const { live, moved, calls } = liveWith(1);
+  await live.move('a', () => false);
+  calls.length = 0;
+  moved.get('a')?.(EXTENT);
+  await settled();
+  expect(calls).toEqual(['update a']);
 });
 test('a map that could not be opened does not move', async () => {
   const { live, fails } = liveWith(1);
   fails.set('a', { code: 'forbidden' });
-  expect(await live.move('a', () => {})).toBe(false);
+  expect(await live.move('a', () => true)).toBe(false);
   expect(live.moving()).toBeNull();
 });
 test('another part of the application borrows a map: the live one, or one for it alone', async () => {

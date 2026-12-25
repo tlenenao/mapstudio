@@ -27,6 +27,7 @@ import { isAutoSources } from '../blocks/data-blocks.ts';
 import { writeText } from '../blocks/rich-text.ts';
 import type TextEditorComponent from '../blocks/TextEditor.tsx';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
+import type { PageMaps } from '../map/useMaps.ts';
 import type { Composition } from '../page/compose.ts';
 import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
 import type { Saving } from '../persistence/useSync.ts';
@@ -83,6 +84,7 @@ export function Canvas({
   settled,
   saving,
   onExportLost,
+  maps,
   announce,
 }: {
   store: EditorStore;
@@ -92,6 +94,8 @@ export function Canvas({
   // For the export.
   saving: Saving | undefined;
   onExportLost: ((isLost: boolean) => void) | undefined;
+  // Null until they are loaded.
+  maps: PageMaps | null;
   announce: (text: string) => void;
 }): ReactNode {
   const definition = useStore(store, ({ history }) => history.definition);
@@ -204,12 +208,14 @@ export function Canvas({
     const wheel = (event: WheelEvent) => {
       if (!event.ctrlKey) return;
       event.preventDefault();
+      // Not for the map under the pointer.
+      event.stopPropagation();
       const step = Math.min(Math.max(event.deltaY, -100), 100);
       zoomTo(shown.current.zoom * Math.exp(-step / 400), { x: event.clientX, y: event.clientY });
     };
     // A drag that ends beside the page is no click there.
     let beside = false;
-    const isBeside = ({ target }: Event) => !(target as Element).closest('[data-frame]');
+    const isBeside = ({ target }: Event) => !(target as Element).closest('[data-frame], [data-map]');
     const pointerdown = (event: Event) => {
       beside = isBeside(event);
     };
@@ -223,7 +229,9 @@ export function Canvas({
       if (!command) return;
       const anywhere = command.kind === 'zoom' || command.kind === 'undo' || command.kind === 'redo';
       // Elsewhere, the arrows belong to the toolbars, and the focus stays.
-      const onPage = target === document.body || !!view?.contains(target);
+      // A map that is moved has its own arrows, and keeps the focus.
+      const inMap = !!target.closest('[data-map]');
+      const onPage = !inMap && (target === document.body || !!view?.contains(target));
       if (!anywhere && !onPage) return;
       // Without a selection, they scroll the page.
       if (!anywhere && store.getState().selection.length === 0) return;
@@ -239,12 +247,12 @@ export function Canvas({
       }
     };
     // React would make it passive.
-    view?.addEventListener('wheel', wheel, { passive: false });
+    view?.addEventListener('wheel', wheel, { passive: false, capture: true });
     view?.addEventListener('pointerdown', pointerdown);
     view?.addEventListener('click', click);
     addEventListener('keydown', keydown);
     return () => {
-      view?.removeEventListener('wheel', wheel);
+      view?.removeEventListener('wheel', wheel, { capture: true });
       view?.removeEventListener('pointerdown', pointerdown);
       view?.removeEventListener('click', click);
       removeEventListener('keydown', keydown);
@@ -281,6 +289,13 @@ export function Canvas({
   const [TextEditor, setTextEditor] = useState<typeof TextEditorComponent | null>(null);
   const isWaiting = editing !== null && !TextEditor;
   const [first] = selection;
+  // The one chosen is live, and moves only while it is chosen.
+  const isMap = first !== undefined && blockOf(definition, first)?.type === 'map';
+  useEffect(() => {
+    if (!maps) return;
+    if (readOnly || !isMap) void maps.live.move(null);
+    if (isMap) void maps.live.activate(first);
+  }, [maps, readOnly, isMap, first]);
   // From the selection on, so that the editor is there when it is asked for.
   const mayEdit = !readOnly && first !== undefined && blockOf(definition, first)?.type === 'text';
   useEffect(() => {
@@ -553,6 +568,13 @@ export function Canvas({
     );
   };
 
+  const renderMap =
+    maps &&
+    (({ id, rect }: ComputedBlock) => {
+      const block = blockOf(definition, id) ?? blockOf(composition.definition, id);
+      if (block?.type !== 'map') return null;
+      return <maps.LiveMap {...{ live: maps.live, block, rect, zoom }} onDone={() => focus(id)} />;
+    });
   // Slow to render, and the same at each press of a key on the page.
   const toolbar = useMemo(() => {
     const { zoom: labels, tools } = texts.editor;
@@ -634,6 +656,7 @@ export function Canvas({
                 document={composition.document}
                 edges="trim"
                 typed={typed}
+                renderMap={renderMap ?? undefined}
                 overlay={
                   // An application: a screen reader leaves the arrows to the blocks.
                   <div

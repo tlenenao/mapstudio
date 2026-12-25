@@ -17,6 +17,39 @@ const layerProblems: Record<LayerProblem, string> = {
 };
 /** The maps: loaded on demand, with them. */
 export const mapTexts = {
+  loading: 'La carte arrive…',
+  background: 'Le fond de carte manque ou est incomplet. Rouvrez la carte dans un instant.',
+  /** Beside the page, for the selected map. */
+  settings: {
+    move: 'Déplacer la carte',
+    done: 'Finir le déplacement',
+    keys: 'Faites glisser la carte, ou utilisez les flèches. Les touches + et − changent l’échelle. Échap pour finir.',
+    pick: 'Choisir une autre carte',
+    // Labels of the history.
+    moved: 'déplacer la carte',
+    picked: 'choisir une autre carte',
+    scale: (scale: string) => `Carte déplacée, échelle 1 : ${scale}`,
+  },
+  picker: {
+    search: 'Chercher une carte du Portal',
+    mine: 'Seulement mes cartes',
+    searching: 'Recherche en cours…',
+    count: (count: number) =>
+      count === 0
+        ? 'Aucune carte trouvée. Essayez un autre mot.'
+        : count === 30
+          ? 'Voici les 30 premières cartes. Écrivez un mot pour trouver la vôtre.'
+          : `${count} carte${count > 1 ? 's' : ''}`,
+    failed: 'Le Portal ne répond pas. Attendez un instant, puis réessayez.',
+    denied: 'Le Portal refuse cette recherche. Demandez l’accès à la personne qui le gère.',
+    lost: 'Votre session est terminée. Reconnectez-vous pour choisir une carte.',
+    retry: 'Réessayer',
+    blank: 'Carte vierge',
+    blankNote: 'Le fond de carte de votre organisation, sans couche.',
+    untitled: 'Carte sans titre',
+    by: (owner: string) => owner && `Par ${owner}`,
+    cancel: 'Annuler',
+  },
   /** Why a map is not shown. */
   problems: {
     'session-lost': 'Votre session est terminée. Reconnectez-vous pour revoir la carte.',
