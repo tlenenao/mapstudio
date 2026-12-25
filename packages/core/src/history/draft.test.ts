@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { applyPatches, enablePatches, type Patch, produceWithPatches } from 'immer';
 import { expect, test } from 'vitest';
 import { changesOf, type JsonPatch, pointerOf, produce } from './index.ts';
@@ -100,4 +102,24 @@ test('the results and the patches are those of Immer, both ways, and the base is
     expect(applyPatches(next, pathsOf(own.inverse))).toEqual(JSON.parse(before));
   }
   expect(same).toBeGreaterThan(18_000);
+});
+
+test('a change keeps one former state at most, not all of them', async () => {
+  setFlagsFromString('--expose-gc');
+  const collect: () => void = runInNewContext('gc');
+  let state = { blocks: [{ text: '' }, { text: 'still' }] };
+  const former: WeakRef<object>[] = [];
+  for (let i = 0; i < 200; i++) {
+    former.push(new WeakRef(state), new WeakRef(state.blocks[0] as object));
+    const next = produce(state, (draft) => {
+      (draft.blocks[0] as { text: string }).text = `${i}`;
+    });
+    expect(changesOf(state, next).patches).toHaveLength(1);
+    state = next;
+  }
+  // What a WeakRef has just been given is kept until the end of the task.
+  await new Promise((done) => setTimeout(done));
+  collect();
+  expect(former.filter((one) => one.deref()).length).toBeLessThanOrEqual(2);
+  expect(state.blocks[0]?.text).toBe('199');
 });

@@ -15,6 +15,8 @@ export function produce<T extends object>(base: T, recipe: (draft: T) => void): 
   function draftOf(origin: Holder): Holder {
     const copy = (Array.isArray(origin) ? [...origin] : { ...origin }) as Holder;
     origins.set(copy, origin);
+    // Its own origin has served: kept, each state would hold the one before it, back to the first.
+    origins.delete(origin);
     const draft = new Proxy(copy, {
       get(_, key: string) {
         const value = copy[key];
@@ -30,6 +32,7 @@ export function produce<T extends object>(base: T, recipe: (draft: T) => void): 
     if (!isHolder(value)) return value;
     const copy = copies.get(value) ?? value;
     const origin = origins.get(copy);
+    // Not seen: an array made longer by its `length` alone. No recipe does it, and JSON has no holes.
     // Frozen: a change outside of a recipe would escape the history.
     if (!Object.isFrozen(copy)) {
       for (const key of Object.keys(copy)) {
