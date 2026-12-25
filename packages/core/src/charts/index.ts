@@ -3,7 +3,7 @@ export { describeChart, describeFigure, describeKpi, describeTable } from './des
 export type { DrawContext, DrawingSize, MeasureText, TextFont } from './draw.ts';
 export type { FigureKind } from './figures.ts';
 export { renderKpi } from './kpi.ts';
-export { formatChange, formatNumber, formatPeriodKey } from './numbers.ts';
+export { formatChange, formatNumber, formatPeriodKey, formatRange } from './numbers.ts';
 export {
   adviseCharts,
   availableCharts,

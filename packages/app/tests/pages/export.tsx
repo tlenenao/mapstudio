@@ -43,6 +43,9 @@ const compositionOf = (title: string, problems: readonly BlockProblem[]): Compos
   },
   layout: {} as Composition['layout'],
   problems,
+  facts: [],
+  written: new Map(),
+  isWaiting: false,
 });
 
 const auth = {

@@ -152,3 +152,15 @@ test('twenty results of a thousand points', () => {
   );
   expect(factsOf(inputs, 'ranking')).toHaveLength(40);
 });
+
+test('a count has no trend when one of its values is below 30', () => {
+  const kinds = (values: number[], changes = {}) => {
+    const result = months(values, changes);
+    return kindsOf(factsOf([inputOf({ ...{ points: [], trend: result }, ...changes })], 'reference'));
+  };
+  expect(kinds([1, 1, 1, 0, 0])).not.toContain('trend');
+  expect(kinds([60, 50, 40, 35, 29])).not.toContain('trend');
+  expect(kinds([60, 50, 40, 35, 30])).toContain('trend');
+  // An average is not a count.
+  expect(kinds([5, 4, 3, 2, 1], { additivity: 'ratio' })).toContain('trend');
+});

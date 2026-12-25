@@ -111,6 +111,15 @@
   pointer-events: auto;
   user-select: none;
 }
+/* Of a text that the page has nothing to write in. Never printed: it is not on the page. */
+.invitation {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--ms-color-muted);
+  font: calc(14px / var(--ms-zoom)) / 1.3 var(--ms-text-font);
+  text-align: start;
+}
 .frame:hover {
   outline: calc(1px / var(--ms-zoom)) solid var(--ms-color-control);
 }
