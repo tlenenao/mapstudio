@@ -284,7 +284,9 @@ export function signing(identity: Identity, setup: MapSetup, request: Request, t
         // Also for the SDK, which sends the request itself when the answer is empty.
         params.requestOptions = {
           ...options,
-          query: isPrint ? { ...query, Web_Map_as_JSON: withTokens(map, setup, session?.token ?? null) } : query,
+          query: isPrint
+            ? { ...query, Web_Map_as_JSON: withTokens(map, setup, session?.token ?? null) }
+            : query,
           headers,
           // Or the SDK adds a token to the address, and its cookies.
           ...{ authMode: 'anonymous', withCredentials: false },

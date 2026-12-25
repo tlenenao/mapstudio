@@ -24,6 +24,8 @@ export type Sheet = {
   /** The layers that the view could not draw. */
   failed: Map<unknown, unknown>;
   facts(): LayerFacts[];
+  /** Those of the background. */
+  backgroundFacts(): LayerFacts[];
   printFacts(): PrintFacts;
   original(key: string): unknown;
   /** Why the background is not there, or not whole. */
@@ -380,6 +382,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       }
       return known;
     },
+    backgroundFacts: () => basesOf().map((layer) => factsOf(layer, layer.id, undefined, [], null)),
     printFacts() {
       const bases = basesOf();
       return {

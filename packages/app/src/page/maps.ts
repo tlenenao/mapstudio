@@ -13,6 +13,7 @@ import {
   type MapExtent,
   neutralLayer,
   type PageTheme,
+  type PrintFacts,
   type Rect,
   type RichText,
   resolvePeriod,
@@ -32,6 +33,10 @@ import type { BlockProblem } from './compose.ts';
 export type SeenMap = {
   /** From the bottom to the top, each with its drawing in the web map or in its service. */
   layers: readonly { facts: LayerFacts; original: unknown }[];
+  /** The layers of its background. */
+  background: readonly LayerFacts[];
+  /** What a print would lose. */
+  print: PrintFacts;
   attributions: readonly string[];
   /** Where the web map is by itself. */
   home: MapHome | null;

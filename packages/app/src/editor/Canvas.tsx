@@ -667,6 +667,12 @@ export function Canvas({
           composition={composition}
           settled={settled}
           saving={saving}
+          prints={maps?.prints}
+          onHide={
+            maps && !readOnly
+              ? (id, layer) => maps.hideLayer(store, id, layer, composition.maps?.get(id))
+              : undefined
+          }
           opener={opener}
           // The bar of an open text would cover it.
           onFocus={() => store.getState().edit(null)}

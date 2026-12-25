@@ -74,6 +74,7 @@ function liveWith(count: number) {
         else world.moved.delete(name);
       },
       layers: () => [{ title: 'Zones', problem: world.lacking.get(name) ?? null }] as unknown as LayerFacts[],
+      background: () => [],
       hasBackground: () => true,
       isLost: () => world.lost.has(name),
       settle: () => void calls.push(`settle ${name}`),

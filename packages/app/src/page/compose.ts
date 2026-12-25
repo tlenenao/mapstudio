@@ -103,6 +103,10 @@ export type BlockProblem = {
     | 'map-fields'
     // A part of what is around a map finds no room.
     | 'map-legend'
+    // A print would lose a part of a map, or a policy refuses one of its layers.
+    | 'map-print'
+    // A part of a map is an image in the file.
+    | 'map-image'
     // A type that MapStudio cannot draw yet: remove the block.
     | 'not-drawn'
     // Only for the PDF for a printer, from `preflight`: it touches the edge of the page and cannot go on in the bleed.
@@ -121,6 +125,8 @@ export type BlockProblem = {
   detail: string;
   // Of `error` and `partial`: another try would fail the same way.
   isLasting?: true;
+  // Of `map-print`: the key of a layer that can be hidden, which solves it.
+  layer?: string;
 };
 export type Composition = {
   // What was composed: the one of the editor may already be newer.
@@ -138,6 +144,8 @@ export type Composition = {
   extents: ReadonlyMap<string, MapExtent | null>;
   // The filters of their layers, as their services read them.
   wheres: ReadonlyMap<string, Record<string, string>>;
+  // What the maps said of themselves when the page was composed.
+  maps?: ReadonlyMap<string, SeenMap> | undefined;
 };
 
 // Of the slots, whatever the template and the format: the colours and the sources do not depend on them.
@@ -525,7 +533,7 @@ export async function compose(
     facts: now.facts,
     written: now.texts,
     isWaiting,
-    ...{ extents, wheres },
+    ...{ extents, wheres, maps },
   };
 }
 

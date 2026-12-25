@@ -42,6 +42,7 @@ const layer = (title: string, changes: Partial<LayerFacts> = {}, original: unkno
 });
 const seen = (changes: Partial<SeenMap> = {}): SeenMap => ({
   layers: [layer('Quartiers')],
+  ...{ background: [], print: { rotation: 0, layers: [], basemap: { raster: false, grey: false } } },
   attributions: ['Atelier du plan'],
   home: { x: 0, y: 0, wkid: 3857, width: 60_000, height: 10_000, scale: null },
   ...changes,

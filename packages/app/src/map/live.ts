@@ -49,13 +49,20 @@ const MOST = 2;
 /** For the page to be composed with what a map says. Later than that, the map is only photographed twice. */
 const composing = () => new Promise<void>((resolve) => setTimeout(resolve, 100));
 const NOTHING: Shown = { picture: null, isLive: false, problem: null, lacks: [], lacksBackground: false };
+/** What a map says of itself now. */
+export const toldBy = (map: OpenMap): SeenMap => ({
+  layers: map.layers().map((facts) => ({ facts, original: map.original(facts.key) })),
+  ...{ background: map.background(), print: map.printFacts() },
+  attributions: [...new Set(map.attributions())],
+  home: map.home(),
+});
 const keyOf = ({ wanted }: Entry) => JSON.stringify(wanted);
 /** Where, and of which data. With only another style, or another background, the picture stays until the next one. */
 const spotOf = ({ layers, basemap, ...place }: Place) => JSON.stringify(place);
 // A picture is the same at any zoom of the page.
 // A filter put back is drawn again: the live map then always gets the last version.
 const liveKeyOf = (entry: Entry) => `${entry.zoom} ${entry.version} ${keyOf(entry)}`;
-const codeOf = (error: unknown): MapProblem => {
+export const codeOf = (error: unknown): MapProblem => {
   const { code } = (error ?? {}) as { code?: string };
   return code && Object.hasOwn(mapTexts.problems, code) ? (code as MapProblem) : 'unreachable';
 };
@@ -128,11 +135,8 @@ export function createLive({
     // same place, one that was needed stays, or the two would change each other without end.
     const before = entry.spot === spot ? (entry.seen?.attributions ?? []) : [];
     entry.spot = spot;
-    const now: SeenMap = {
-      layers: map.layers().map((facts) => ({ facts, original: map.original(facts.key) })),
-      attributions: [...new Set([...before, ...map.attributions()])],
-      home: map.home(),
-    };
+    const told = toldBy(map);
+    const now = { ...told, attributions: [...new Set([...before, ...told.attributions])] };
     if (JSON.stringify(now) === JSON.stringify(entry.seen)) return false;
     entry.seen = now;
     return true;
@@ -362,6 +366,8 @@ export function createLive({
       const entry = entries.get(id);
       return entry && { webmap: entry.wanted.webmap, version: entry.version };
     },
+    /** What the page asks a map to show, drawn or not yet. */
+    wantedOf: (id: string): Place | undefined => entries.get(id)?.wanted,
     /** By block. The same one until something changes. */
     all: () => all,
     /** By block, what each map says of itself, once it was open. The same one until something changes. */

@@ -27,6 +27,8 @@ export type OpenMap = {
   settle(): void;
   /** From the bottom to the top, groups included, then those of the state that are not there. */
   layers(): readonly LayerFacts[];
+  /** Those of the background, which no setting names. */
+  background(): readonly LayerFacts[];
   /** False: it has one, which is not there or not whole. */
   hasBackground(): boolean;
   /** The browser no longer draws it: `onProblem` has just said so. To be closed. */
@@ -367,6 +369,7 @@ export async function openMap(
       live.view.viewpoint = live.view.viewpoint.clone() as never;
     },
     layers: () => live.sheet.facts(),
+    background: () => live.sheet.backgroundFacts(),
     hasBackground: () => live.sheet.backgroundProblem() === null,
     isLost: () => !!live.view.fatalError,
     original: (key) => live.sheet.original(key),

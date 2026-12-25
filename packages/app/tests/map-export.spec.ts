@@ -1,0 +1,184 @@
+// The export of a page with its maps, against the fake services: what is printed, what is sent, what stops it.
+import { type Block, type ExportRequest, newDefinition, newMapBlock } from '@mapstudio/core';
+import { ZONES } from '@mapstudio/data/testing';
+import type { Page } from '@playwright/test';
+import { ADDRESSES, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
+import { test as served } from './definitions.ts';
+import { expect, expectAccessible } from './fixtures.ts';
+import { expectNoLeak, signIn } from './portal.ts';
+
+const ID = '00000000-0000-4000-8000-000000000001';
+const test = served.extend<{ maps: Maps }>({
+  maps: [async ({ context, portal }, use) => use(await simulateMaps(context, portal)), { auto: true }],
+});
+test.use({
+  fixedClock: false,
+  // As in map-editor.spec.ts: no graphics card on the machines of the tests.
+  launchOptions: {
+    args: [
+      '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+      '--use-angle=swiftshader',
+      '--enable-unsafe-swiftshader',
+    ],
+  },
+});
+test.describe.configure({ timeout: 120_000 });
+test.beforeEach(({ portal }) => {
+  portal.settings = () => ({
+    zonings: [
+      {
+        ...{ ...ZONES, parent: null, denominators: [], hasShapes: true },
+        source: { layerUrl: ADDRESSES.zones, label: 'Zones' },
+      },
+    ],
+  });
+});
+test.afterEach(async ({ page, portal, maps }) => {
+  await expectNoLeak(page, portal);
+  expect(maps.requests.filter(({ token }) => token === 'address')).toEqual([]);
+});
+
+const NAMES = ['nord', 'centre', 'sud'];
+const map = (webmap: string, at: number): Block => ({
+  ...newMapBlock(
+    NAMES[at] ?? '',
+    { mode: 'free', rect: { x: 15, y: 30 + 80 * at, width: 100, height: 70 }, rotation: 0, z: at + 1 },
+    webmap,
+  ),
+  alt: `Carte ${NAMES[at]}`,
+});
+const pageOf = (...webmaps: string[]) => ({
+  ...newDefinition('page-1'),
+  title: { mode: 'locked' as const, text: 'Bilan' },
+  pages: [{ id: 'page-1', blocks: webmaps.map(map) }],
+});
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'Exporter la page' });
+const inside = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true });
+const said = (page: Page) => dialog(page).getByRole('status');
+const pictures = (page: Page) => page.locator('[data-map="picture"]');
+async function open(page: Page, count: number) {
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  await expect(pictures(page)).toHaveCount(count, { timeout: 60_000 });
+  await page.getByRole('button', { name: 'Exporter…', exact: true }).click();
+  await expect(dialog(page)).toBeVisible();
+}
+/** What the application sends to the export service, which answers at once. */
+async function bodiesOf(page: Page) {
+  const bodies: ExportRequest[] = [];
+  await page.route('**/api/definitions/*/exports', (route) => {
+    bodies.push(route.request().postDataJSON() as ExportRequest);
+    return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' });
+  });
+  return bodies;
+}
+async function exportAs(page: Page, output?: string) {
+  if (output) {
+    await dialog(page)
+      .getByRole('button', { name: /Fichier/ })
+      .click();
+    await page.getByRole('option', { name: output }).click();
+  }
+  const file = page.waitForEvent('download', { timeout: 60_000 });
+  await inside(page, 'Exporter').click();
+  await file;
+}
+
+test('three maps are printed once for the same page, and the body names no layer', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, pageOf(WEBMAPS.simple, WEBMAPS.simple, WEBMAPS.simple));
+  const bodies = await bodiesOf(page);
+  await open(page, 3);
+  await expectAccessible(page);
+  await exportAs(page);
+  expect(maps.prints.map(({ format }) => format)).toEqual(['PDF', 'PDF', 'PDF']);
+  await exportAs(page);
+  expect(maps.prints).toHaveLength(3);
+  await exportAs(page, 'SVG, un dessin vectoriel');
+  expect(maps.prints.map(({ format }) => format).slice(3)).toEqual(['SVG', 'SVG', 'SVG']);
+  // The same map, at the same place, whatever the file.
+  const placeOf = (at: number) => {
+    const { mapOptions, exportOptions } = maps.prints[at]?.webMap ?? {};
+    return { mapOptions, exportOptions };
+  };
+  expect(placeOf(3)).toEqual(placeOf(0));
+
+  const [pdf, again, svg] = bodies;
+  expect(pdf?.document.files.map(({ type }) => type)).toEqual(Array(3).fill('application/pdf'));
+  expect(again?.document.files).toEqual(pdf?.document.files);
+  expect(svg?.document.files.map(({ type }) => type)).toEqual(Array(3).fill('image/svg+xml'));
+  for (const { document } of bodies) {
+    const files = document.files.map(({ base64 }) => atob(base64));
+    for (const text of [JSON.stringify({ ...document, files: [] }), ...files])
+      expect(text).not.toMatch(/FeatureServer|"token"|token=/i);
+  }
+  await expect(pictures(page)).toHaveCount(3);
+});
+
+test('a failed map is named, then only it and the next ones are printed', async ({ page, service, maps }) => {
+  service.seed(ID, pageOf(WEBMAPS.simple, WEBMAPS.simple));
+  const bodies = await bodiesOf(page);
+  await open(page, 2);
+  maps.fail.add('print');
+  await inside(page, 'Exporter').click();
+  const alert = dialog(page).getByRole('alert');
+  await expect(alert).toBeVisible({ timeout: 30_000 });
+  await expect(dialog(page).getByRole('button', { name: /^Sélectionner/ })).toBeVisible();
+  await expectAccessible(page);
+  expect(bodies).toEqual([]);
+  maps.fail.clear();
+  const file = page.waitForEvent('download', { timeout: 60_000 });
+  await inside(page, 'Réessayer').click();
+  await file;
+  expect(maps.prints).toHaveLength(2);
+});
+
+test('cancelled during a print, nothing more is asked and the dialog is ready', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, pageOf(WEBMAPS.simple, WEBMAPS.simple));
+  const bodies = await bodiesOf(page);
+  await open(page, 2);
+  const gate = Promise.withResolvers<void>();
+  const asked: string[] = [];
+  maps.before = (url) => {
+    if (!/GPServer.*(execute|submitJob)$/.test(url.pathname)) return;
+    asked.push(url.pathname);
+    return gate.promise;
+  };
+  await inside(page, 'Exporter').click();
+  await expect(said(page)).toContainText('impression des cartes, 1 sur 2', { timeout: 30_000 });
+  await expect.poll(() => asked.length).toBe(1);
+  await inside(page, 'Annuler l’export').click();
+  gate.resolve();
+  await expect(inside(page, 'Exporter')).toBeVisible();
+  // A second print would start within this time.
+  await page.waitForTimeout(1500);
+  expect([asked.length, bodies]).toEqual([1, []]);
+});
+
+test('a blend that the print does not know stops the export, until its layer is hidden', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, pageOf(WEBMAPS.blend));
+  await bodiesOf(page);
+  await open(page, 1);
+  await expect(dialog(page)).toContainText('mélange de couleurs que l’impression ne connaît pas');
+  await inside(page, 'Exporter').click();
+  expect(maps.prints).toEqual([]);
+  await dialog(page)
+    .getByRole('button', { name: /^Masquer la couche/ })
+    .click();
+  await expect(dialog(page)).not.toContainText('mélange de couleurs', { timeout: 30_000 });
+  await page.evaluate(() => void dispatchEvent(new Event('online')));
+  await expect
+    .poll(() => service.find(ID).definition.pages[0]?.blocks[0])
+    .toMatchObject({ layers: [{ visible: false }] });
+});

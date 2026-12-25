@@ -397,3 +397,12 @@ test('what is wrong around a map is told of the map, once', () => {
   const { blocking } = preflight(compositionOf([], { blocks: [map], drawn }), 'pdf-accessible');
   expect(blocking.filter(({ kind }) => kind === 'off-sheet')).toEqual([problem('off-sheet', 'text')]);
 });
+test('with their print to come, the maps say themselves what stops it', () => {
+  const page = compositionOf([], { blocks: [map], drawn: [drawnMap(null, null)] });
+  const lost: BlockProblem = { block: 'map', kind: 'map-print', detail: 'xor', layer: 'zones' };
+  const image: BlockProblem = { block: 'map', kind: 'map-image', detail: 'fond' };
+  for (const output of ['pdf', 'png', 'svg', 'pdf-printer'] as const) {
+    expect(preflight(page, output, [])).toEqual({ blocking: [], warnings: [] });
+    expect(preflight(page, output, [lost, image])).toEqual({ blocking: [lost], warnings: [image] });
+  }
+});
