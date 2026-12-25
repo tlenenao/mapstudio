@@ -842,6 +842,33 @@ describe('what real servers answer', () => {
     expect(points[0]?.spread?.q1).toBeCloseTo(1);
   });
 
+  // ArcGIS Server 10.9.1 announces the percentiles, and fails when a query asks another statistic before them.
+  test.each([
+    ['a percentile', WAIT_P90, byZone],
+    ['the spread of a mean', WAIT_TIME, byZoneSpread],
+  ])('%s is computed from the rows when the server fails on its own', async (_, indicator, request) => {
+    const rows = make(30);
+    const failing = (body: Json, { params }: Call) =>
+      params.outStatistics?.includes('PERCENTILE') ? { error: { code: 500, message: 'Error' } } : body;
+    serve(layerOf(rows));
+    const expected = await run(indicator, request);
+    calls = [];
+    serve(layerOf(rows, description, failing));
+    const client = setup();
+    const { points, total } = await run(indicator, request, never, client);
+    expect({ points, total }).toEqual({ points: expected.points, total: expected.total });
+    // Once is enough to know, even when the layer is described again.
+    await client.fingerprint(indicator, never);
+    calls = [];
+    await run(indicator, request, never, client);
+    expect(queriesSent().filter(({ outStatistics }) => outStatistics)).toEqual([]);
+  });
+  test('a query that fails without a percentile is not sent again', async () => {
+    serve(layerOf(make(3), description, () => ({ error: { code: 500 } })));
+    expect(await errorOf(run(REPAIRS))).toBe('query');
+    expect(queriesSent()).toHaveLength(1);
+  });
+
   // The data of a file, behind a map service: `count` of a field also counts the rows where it is empty.
   test.each<[(number | null)[], number | null]>([
     [[4, null, null, 2], 3],

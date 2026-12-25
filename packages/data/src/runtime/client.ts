@@ -243,6 +243,8 @@ export function createDataClient({
   const send = createRequester(tokens, trustedUrls);
   // What the layers can do, in memory only. `fingerprint` reads it again each time.
   const known = new Map<string, LayerCapabilities>();
+  // Those that announce percentiles, and fail to give them.
+  const failing = new Set<string>();
   const shareLayer = createShare<LayerCapabilities>(false);
   const shareEmpty = createShare<boolean>(true);
   // A block and its reference ask for the same rows at once. What is shown is always read again.
@@ -253,7 +255,8 @@ export function createDataClient({
   const trimmed = (layerUrl: string) => layerUrl.replace(/\/+$/, '');
   const addressOf = ({ source }: Pick<Indicator, 'source'>) => trimmed(source.layerUrl);
   async function describe(url: string, signal: AbortSignal) {
-    const layer = parseCapabilities(await send(url, {}, signal));
+    const read = parseCapabilities(await send(url, {}, signal));
+    const layer = failing.has(url) ? { ...read, percentiles: false } : read;
     known.set(url, layer);
     return layer;
   }
@@ -402,7 +405,17 @@ export function createDataClient({
         const empty = layer.percentiles
           ? []
           : await Promise.all([...new Set(averaged)].map((field) => countsEmpty(url, layer, field, inner)));
-        const { plan, tables } = await read(empty.includes(true) ? { ...layer, statistics: false } : layer);
+        const { plan, tables } = await read(
+          empty.includes(true) ? { ...layer, statistics: false } : layer,
+        ).catch(async (error: DataError) => {
+          const asked = queries.some(({ params }) => params.outStatistics?.includes('PERCENTILE'));
+          if (error.code !== 'query' || !asked) throw error;
+          const able = { ...layer, percentiles: false };
+          const found = await read(able);
+          failing.add(url);
+          known.set(url, able);
+          return found;
+        });
         const queriedAt = new Date(now()).toISOString();
         const { domains } = layer;
         return { indicator, request, plan, tables, domains, updatedAt: updatedAt(layer), queriedAt };
