@@ -142,6 +142,8 @@ function phrase(fact: Fact, wording = 0): Phrase {
     text += written;
     spans.push({ start, end: text.length, fact: id, value: about ? 'subject' : piece });
   }
+  // The catalogue writes the subject as inside a sentence; a name alone is copied as it is.
+  if (sentence) text = text.replace(/^\p{Ll}/u, (letter) => letter.toUpperCase());
   return { text: provisional ? `${text} (données provisoires)` : text, spans };
 }
 

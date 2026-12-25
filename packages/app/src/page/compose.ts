@@ -1,4 +1,5 @@
 import {
+  type AppSettings,
   type Block,
   type BlockOf,
   blocksOfSlot,
@@ -39,11 +40,13 @@ import {
   templateIn,
   withinPage,
 } from '@mapstudio/core';
+import { isAutoSources, isAutoText } from '../blocks/data-blocks.ts';
 import { sourcesText } from '../blocks/sources.ts';
 import { inputIn, isData, markOf, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
-import { altOf, type BlockData, contentOf, needOf, spaceOf, titleTop } from './content.ts';
+import type { About, AutoTexts } from './auto-text.ts';
+import { altOf, type BlockData, contentOf, needOf, paler, spaceOf, titleTop } from './content.ts';
 import { layersOf } from './layers.ts';
 
 export type { BlockData } from './content.ts';
@@ -55,6 +58,8 @@ export type ComposeInput = {
   metadata: ComputedDocument['metadata'];
   // Configured, never that of the browser: for the dates of the sources.
   timeZone: string;
+  // For the texts that the page writes by itself.
+  about?: About & Pick<AppSettings, 'licences' | 'defaultLicence'>;
 };
 export type BlockProblem = {
   block: string;
@@ -101,6 +106,10 @@ export type Composition = {
   document: ComputedDocument;
   layout: PageLayout;
   problems: readonly BlockProblem[];
+  // What the page has to say, the best first. None without an automatic text.
+  facts: AutoTexts['facts'];
+  // The last text of each automatic block: the definition does not hold it.
+  written: AutoTexts['texts'];
 };
 
 // Of the slots, whatever the template and the format: the colours and the sources do not depend on them.
@@ -227,9 +236,9 @@ function isCut(content: ComputedBlock['content'], name: string): boolean {
 }
 
 /** Of all that a block shows: its other indicators and its reference may come from elsewhere. */
-function sourcesOf(data: BlockData | null): DataResult['source'][] {
+function resultsOf(data: BlockData | null): DataResult[] {
   const { result, others = [], reference } = shownIn(data) ?? {};
-  return [result, ...others, reference].flatMap((one) => (one ? [one.source] : []));
+  return [result, ...others, reference].flatMap((one) => one ?? []);
 }
 
 // The names of the annotations that are not drawn. A larger frame would only show some of them.
@@ -259,7 +268,7 @@ function dataProblem(
   block: Block,
   data: BlockData,
   // Of the drawing: an annotation may find no room in it.
-  context: DrawContext | undefined,
+  context?: DrawContext,
 ): Omit<BlockProblem, 'block'> | null {
   if (data.status === 'loading') return { kind: 'loading', detail: '' };
   const lasting = data.isLasting && { isLasting: data.isLasting };
@@ -309,25 +318,40 @@ export async function compose(
   measurer: Measurer,
   previous: Composition | null,
 ): Promise<Composition> {
-  const { definition, theme, results, metadata, timeZone } = input;
+  const { definition, theme, results, metadata, timeZone, about } = input;
   // A block of data without an entry has not been asked for yet.
   const dataOf = (block: Block): BlockData | null =>
     isData(block) ? (results.get(block.id) ?? { status: 'loading' }) : null;
   const written = pageOf(definition);
-  const sources = slotAfterSlot(written).flatMap((block) => sourcesOf(dataOf(block)));
-  // The definition does not hold the text of the automatic sources: it comes with the data.
-  const page: Page = {
-    ...written,
-    blocks: written.blocks.map((block) =>
-      block.type === 'text' && block.role === 'sources' && block.mode === 'auto'
-        ? { ...block, text: sourcesText(sources, timeZone) }
-        : block,
-    ),
-  };
   // Without its file, a form says that it is not loaded: the rest of the page is still there.
-  await prepareBlocks(page.blocks).catch(() => {});
+  await prepareBlocks(written.blocks).catch(() => {});
+  const { licence, note } = definition.mentions;
+  const licenceId = licence === 'default' ? about?.defaultLicence : licence;
+  const inTurn = slotAfterSlot(written);
+  const sources = sourcesText(
+    inTurn.flatMap((block) => resultsOf(dataOf(block))),
+    timeZone,
+    [about?.licences.find(({ id }) => id === licenceId)?.name, note].flatMap((one) => one || []),
+  );
   const template = templateIn(definition);
-  const layout = await layOut(page, template, input, measurer);
+  // Without its file, the page is there without these texts.
+  const auto = written.blocks.some(isAutoText) ? await import('./auto-text.ts').catch(() => null) : null;
+  const layOutWith = async (texts: AutoTexts['texts']) => {
+    // The definition does not hold these texts: they come with the data.
+    const textOf = (block: BlockOf<'text'>) =>
+      isAutoSources(block) ? sources : isAutoText(block) ? (texts.get(block.id)?.text ?? []) : block.text;
+    const page: Page = {
+      ...written,
+      blocks: written.blocks.map((block) =>
+        block.type === 'text' ? { ...block, text: textOf(block) } : block,
+      ),
+    };
+    return { page, layout: await layOut(page, template, input, measurer) };
+  };
+  const last = previous?.written ?? new Map();
+  const { now, isWaiting, page, layout } = auto
+    ? await auto.fitted(input, previous, inTurn.filter(isData), dataOf, dataProblem, layOutWith)
+    : { now: { texts: last, facts: [], said: new Map() }, isWaiting: false, ...(await layOutWith(last)) };
   const texted = new Map(page.blocks.map((block) => [block.id, block]));
   const placed = readingOrder(definition).flatMap(({ id }) =>
     Object.hasOwn(layout.rects, id) ? (texted.get(id) ?? []) : [],
@@ -343,7 +367,8 @@ export async function compose(
     const data = dataOf(block);
     const { placement } = block;
     const content = await contentOf(block, {
-      ...{ rect, theme, data, measurer },
+      ...{ rect, data, measurer },
+      theme: isWaiting && isAutoText(block) ? paler(theme) : theme,
       grid: { ...layout.grid, body: bodyOf(definition, block.id, layout.grid) },
       // In the grid of the first pages, a figure keeps the size it had.
       ...(template.even && {
@@ -353,11 +378,14 @@ export async function compose(
       }),
       ...(block.type === 'text' && { role: roleOf(definition, block.role) }),
     });
+    const alt = altOf(block, data, contextOf(content));
+    const more = now.said.get(block.id);
     const next: ComputedBlock = {
       id: block.id,
       rect: { ...rect },
       rotation: block.placement.mode === 'free' ? block.placement.rotation : 0,
-      alt: altOf(block, data, contextOf(content)),
+      // One written by the author says all there is to say.
+      alt: alt && more && !block.alt ? `${alt} ${more}` : alt,
       content,
     };
     computed.push({ block, shown: old && same(old, next) ? old : next });
@@ -388,7 +416,7 @@ export async function compose(
     if (pictured && shown.alt === null && !data) add('missing-alt');
     if (!data) continue;
     // Without data yet: a source that nobody can name.
-    const labels = new Set(sourcesOf(data).map(({ label }) => label));
+    const labels = new Set(resultsOf(data).map(({ source }) => source.label));
     for (const label of labels.size > 0 ? labels : [''])
       if (!cited.some((text) => text.includes(letters(label)))) add('missing-source', label);
   }
@@ -409,6 +437,8 @@ export async function compose(
     },
     layout,
     problems,
+    facts: now.facts,
+    written: now.texts,
   };
 }
 

@@ -482,14 +482,14 @@ describe('an automatic block of sources', () => {
   it('follows the data, and keeps the source of a figure that is being read again', async () => {
     const { measurer } = fakeMeasurer();
     const first = await compose(inputOf(page, { k: ready(from('A')), l: ready(from('B')) }), measurer, null);
-    expect(wordsOf(first).join('')).toMatch(/^Sources : A .* ; B /);
+    expect(wordsOf(first).join('')).toMatch(/^Source : A .*Source : B /);
     const { source } = { ...result, ...from('A') };
     const results = {
       k: { status: 'loading', previous: { result: { ...result, source }, others: [], reference: null } },
       l: ready(from('C')),
     } as const;
     const second = await compose(inputOf(page, results), measurer, first);
-    expect(wordsOf(second).join('')).toMatch(/^Sources : A .* ; C /);
+    expect(wordsOf(second).join('')).toMatch(/^Source : A .*Source : C /);
     expect(dataKinds(second)).toEqual([['k', 'loading', '']]);
   });
   it('cites also the other indicators and the reference, which must all be there', async () => {
@@ -500,7 +500,7 @@ describe('an automatic block of sources', () => {
       definitionOf(kpi('k'), page.pages[0]?.blocks.at(-1) as Block),
       results,
     );
-    expect(wordsOf(composition).join('')).toMatch(/^Sources : A .* ; B .* ; C /);
+    expect(wordsOf(composition).join('')).toMatch(/^Source : A .*Source : B .*Source : C /);
     expect(dataKinds(composition)).toEqual([]);
     const partly = await composed(definitionOf(kpi('k'), sources('Source : A et C')), results);
     expect(dataKinds(partly)).toEqual([['k', 'missing-source', 'B']]);
@@ -514,6 +514,103 @@ describe('an automatic block of sources', () => {
     const locked = definitionOf(kpi('k'), sources('Source : à la main'));
     const composition = await composed(locked, { k: ready() });
     expect(wordsOf(composition)).toEqual(['Source : à la main']);
+  });
+});
+
+describe('the automatic texts', () => {
+  const auto = (role: 'title' | 'takeaways', slot: SlotId): Block => ({
+    ...{ id: role, type: 'text', mode: 'auto', alt: null, role, text: [] },
+    placement: grid(slot, 0),
+  });
+  const page = definitionOf(
+    auto('title', 'banner'),
+    textBlock('t', 'main', 0),
+    kpi('k'),
+    auto('takeaways', 'side'),
+  );
+  const compared = (previousTotal: number) =>
+    ({ ...result, compare: 'previous-year', previousTotal }) as const;
+  const wordsOf = ({ document }: Composition, id: string) => {
+    const content = document.pages[0]?.blocks.find((block) => block.id === id)?.content;
+    if (content?.kind !== 'text') return null;
+    return content.paragraphs.map(({ lines }) =>
+      lines.flatMap(({ runs }) => runs.map(({ text }) => text)).join(''),
+    );
+  };
+  const { measurer } = fakeMeasurer();
+  const composedAfter = (data: BlockData, previous: Composition | null, definition = page) =>
+    compose(inputOf(definition, { k: data }), measurer, previous);
+
+  it('follow the data, without a change of the definition, and the same twice', async () => {
+    const first = await composedAfter(ready(compared(200)), null);
+    expect(wordsOf(first, 'takeaways')?.[1]).toContain('20\u202f%');
+    expect(wordsOf(first, 'title')).toEqual(['Réparations']);
+    expect(first.definition).toBe(page);
+    expect(first.facts).toHaveLength(1);
+    expect((await composedAfter(ready(compared(200)), null)).document).toEqual(first.document);
+    const second = await composedAfter(ready(compared(160)), first);
+    expect(wordsOf(second, 'takeaways')?.[1]).toContain('50\u202f%');
+    expect(wordsOf(second, 't')).toEqual(['Texte t']);
+  });
+  it('stay, pale, while their data load, and are empty before the first ones', async () => {
+    expect(wordsOf(await composedAfter({ status: 'loading' }, null), 'takeaways')).toEqual([]);
+    const first = await composedAfter(ready(compared(200)), null);
+    const loading = await composedAfter({ status: 'loading' }, first);
+    expect(wordsOf(loading, 'takeaways')).toEqual(wordsOf(first, 'takeaways'));
+    const colorOf = ({ document }: Composition, id: string) => {
+      const content = document.pages[0]?.blocks.find((block) => block.id === id)?.content;
+      return content?.kind === 'text' && content.paragraphs[0]?.style.color;
+    };
+    expect(colorOf(loading, 'takeaways')).not.toBe(colorOf(first, 'takeaways'));
+    expect(colorOf(loading, 't')).toBe(colorOf(first, 't'));
+  });
+  it('do not give the figures of an indicator to the next one', async () => {
+    const first = await composedAfter(ready(compared(200)), null);
+    const next = structuredClone(page);
+    const block = pageOf(next).blocks.find(({ id }) => id === 'k');
+    if (block?.type === 'kpi' && block.data.from === 'catalogue') block.data.request.indicator = 'visits@1';
+    const between = await composedAfter(ready(compared(160)), first, next);
+    expect(wordsOf(between, 'takeaways')).toEqual(wordsOf(first, 'takeaways'));
+  });
+  it('say nothing of what failed', async () => {
+    const first = await composedAfter(ready(compared(200)), null);
+    const failed = await composedAfter({ status: 'error', message: 'Panne' }, first);
+    expect(wordsOf(failed, 'takeaways')).toEqual([]);
+    expect(failed.facts).toEqual([]);
+    // Nor does the author begin with it.
+    expect(failed.written.size).toBe(0);
+  });
+  it('say nothing of a figure that has no room on the page', async () => {
+    const wide = (id: string, order: number): Block => ({
+      ...textBlock(id, 'footer', order),
+      placement: { mode: 'grid', slot: 'footer', order, span: { cols: 12, rows: 1 } },
+    });
+    const lost: Block = {
+      ...kpi('k'),
+      placement: { mode: 'grid', slot: 'footer', order: 9, span: { cols: 12, rows: 1 } },
+    };
+    const full = definitionOf(wide('a', 0), lost, auto('takeaways', 'side'));
+    const composition = await composedAfter(ready(compared(200)), null, full);
+    expect(composition.layout.unplaced).toEqual(['k']);
+    expect(wordsOf(composition, 'takeaways')).toEqual([]);
+  });
+  it('are shorter when their frames have no room, rather than cut', async () => {
+    const second: Block = { ...kpi('l'), placement: grid('hero', 1) };
+    const both = definitionOf(auto('title', 'banner'), kpi('k'), second, auto('takeaways', 'side'));
+    const other = { ...compared(100), indicator: 'visits@1', name: 'Visites' };
+    const block = pageOf(both).blocks[2];
+    if (block?.type === 'kpi' && block.data.from === 'catalogue')
+      block.data = { ...block.data, request: { ...block.data.request, indicator: 'visits@1' } };
+    // Here a character is one millimetre high: no sentence fits in the banner, and one in the takeaways.
+    const composition = await composed(both, { k: ready(compared(200)), l: ready(other) });
+    expect(composition.facts).toHaveLength(2);
+    expect(wordsOf(composition, 'title')).toEqual(['Réparations et Visites']);
+    expect(wordsOf(composition, 'takeaways')).toHaveLength(2);
+    expect(composition.layout.overflowing).toEqual([]);
+  });
+  it('are not computed on a page that has none', async () => {
+    const { facts } = await composedAfter(ready(compared(200)), null, definitionOf(kpi('k')));
+    expect(facts).toEqual([]);
   });
 });
 

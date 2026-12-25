@@ -28,6 +28,7 @@ import type { Edit } from './DataFields.tsx';
 import {
   addSources,
   append,
+  canBeAuto,
   dataBlock,
   emptyText,
   hasAutoSources,
@@ -39,6 +40,7 @@ import { type Insertion, InsertMenu } from './InsertMenu.tsx';
 
 const DATA = ['kpi', 'chart'] as const;
 const WRITTEN = ['title', 'subtitle', 'body'] as const;
+const TYPES = [...DATA, ...WRITTEN, 'takeaways'] as const;
 
 /** Data or a form of chart that did not come, and that another try may bring. */
 export const mayWork = ({ kind, detail, isLasting }: BlockProblem) =>
@@ -139,7 +141,7 @@ export function SidePanel({
       setChoosing(null);
       select([id]);
       // The next step after a text is to write it.
-      if (block.type === 'text') {
+      if (block.type === 'text' && block.mode !== 'auto') {
         // Until the page is there to take it: on the button, a space would insert again.
         side.current?.focus();
         write(id);
@@ -166,7 +168,7 @@ export function SidePanel({
   );
   // Slow to render, and the same at each press of a key on the page.
   const menu = useMemo(
-    () => <InsertMenu types={indicators.length > 0 ? [...DATA, ...WRITTEN] : WRITTEN} insert={insert} />,
+    () => <InsertMenu types={indicators.length > 0 ? TYPES : WRITTEN} insert={insert} />,
     [indicators, insert],
   );
   const block = selected === undefined ? undefined : blockOf(definition, selected);
@@ -314,6 +316,19 @@ export function SidePanel({
           {pageOf(definition).blocks.length === 0 && !isChoosing && <p>{texts.blocks.empty}</p>}
           {block?.type === 'text' && editing !== block.id && (
             <p>{isAutoSources(block) ? texts.blocks.automatic : texts.blocks.write}</p>
+          )}
+          {block && canBeAuto(block) && block.mode !== 'auto' && (
+            <Button
+              onPress={solve(() => {
+                write(null);
+                change(actions.edit, (draft) => {
+                  const target = blockOf(draft, block.id);
+                  if (target?.type === 'text') Object.assign(target, { mode: 'auto', text: [] });
+                });
+              })}
+            >
+              {texts.blocks.toAutomatic}
+            </Button>
           )}
         </>
       )}

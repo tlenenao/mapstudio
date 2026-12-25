@@ -773,3 +773,9 @@ test('a subtitle', () => {
   expect(subtitleFrom({ ...context, entity: null })).toBe('Année 2024');
   expect(subtitleFrom({ entity: null, period: '', provisional: true })).toBe('(données provisoires)');
 });
+test('a subject begins with a small letter in the catalogue, and a sentence with a capital', () => {
+  const names = { subject: 'les réparations', plural: true };
+  const { text, spans } = phraseOf(factOf('change', 'up', change(20), names));
+  expect(plainText(text)).toMatch(/^Les réparations /);
+  expect(spans[0]).toMatchObject({ start: 0, end: names.subject.length });
+});

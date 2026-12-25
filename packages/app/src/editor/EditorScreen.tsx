@@ -82,7 +82,10 @@ export function EditorScreen({
   measurer = createMeasurer,
 }: {
   store: EditorStore;
-  settings: Pick<AppSettings, 'indicators' | 'timeZone' | 'zonings'>;
+  settings: Pick<
+    AppSettings,
+    'indicators' | 'timeZone' | 'zonings' | 'subjects' | 'licences' | 'defaultLicence'
+  >;
   // Of a zoning, to choose one. The same function for the life of the screen.
   entities: DataClient['entities'];
   // By reference, the indicators of the blocks: `settings` only holds those of a new one.
@@ -144,7 +147,6 @@ export function EditorScreen({
     [composer],
   );
 
-  const { timeZone } = settings;
   // Another try composes the page again, which asks again for the forms that did not load.
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -153,7 +155,14 @@ export function EditorScreen({
     const ask = () => {
       const { definition } = store.getState().history;
       const { theme } = pageThemeOf(definition);
-      composer.request({ definition, theme, results: ranked(definition, results), metadata, timeZone });
+      composer.request({
+        definition,
+        theme,
+        results: ranked(definition, results),
+        metadata,
+        timeZone: settings.timeZone,
+        about: { ...settings, versions },
+      });
       composer.settled().catch(() => setFailed(true));
     };
     ask();
@@ -161,7 +170,7 @@ export function EditorScreen({
     return store.subscribe((state, before) => {
       if (state.history !== before.history) ask();
     });
-  }, [composer, composerRef, store, results, metadata, timeZone, tries]);
+  }, [composer, composerRef, store, results, metadata, settings, versions, tries]);
 
   const warnings = [
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),

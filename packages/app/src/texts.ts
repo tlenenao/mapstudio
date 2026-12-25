@@ -263,6 +263,7 @@ export const texts = {
     title: 'Titre',
     subtitle: 'Sous-titre',
     body: 'Texte',
+    takeaways: 'À retenir',
     empty: 'La page est vide. Commencez par insérer un bloc.',
     noIndicator: 'Aucun indicateur n’est configuré : seuls des textes peuvent être insérés.',
     write: 'Pour modifier ce texte, double-cliquez dessus ou appuyez sur Entrée.',
@@ -276,6 +277,8 @@ export const texts = {
     remove: 'Supprimer',
     removeOne: (name: string) => `Supprimer le bloc ${name}`,
     automatic: 'Les sources s’écrivent automatiquement à partir des données.',
+    nothingToSay: 'Rien de marquant à signaler. Vous pouvez écrire ce texte vous-même.',
+    toAutomatic: 'Revenir au texte automatique',
     side: 'Réglages',
     sources: 'sources',
     addSources: 'Ajouter les sources',
@@ -667,9 +670,8 @@ export const texts = {
     },
   },
   sources: {
-    start: (count: number) => (count > 1 ? 'Sources : ' : 'Source : '),
-    updated: (label: string, day: string) => `${label} (données du ${day})`,
-    queried: (label: string, day: string) => `${label} (données interrogées le ${day})`,
+    updated: (label: string, day: string) => `Source : ${label} (données du ${day}).`,
+    queried: (label: string, day: string) => `Source : ${label} (données interrogées le ${day}).`,
   },
   notFound: { title: 'Page introuvable', home: 'Revenir à la bibliothèque' },
 } as const;

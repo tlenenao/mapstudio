@@ -83,7 +83,7 @@ function mentionsOf({ type }: DataBlock, { result, others, reference }: Loaded):
 
 // Closer to the paper: a drawing has no opacity.
 const PALE = 0.45;
-function paler(theme: PageTheme): PageTheme {
+export function paler(theme: PageTheme): PageTheme {
   const { background } = theme.colors;
   const channel = (color: string, at: number) => Number.parseInt(color.slice(at, at + 2), 16);
   const mix = (color: string) =>

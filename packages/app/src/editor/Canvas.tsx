@@ -25,7 +25,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { useStore } from 'zustand';
-import { isAutoSources } from '../blocks/data-blocks.ts';
+import { isAutoSources, isAutoText } from '../blocks/data-blocks.ts';
 import { writeText } from '../blocks/rich-text.ts';
 import type TextEditorComponent from '../blocks/TextEditor.tsx';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
@@ -493,18 +493,27 @@ export function Canvas({
   }, [store, announce, onExportLost, ExportDialog]);
 
   const typed = TextEditor && editing;
-  const frameOf = ({ id, rect, rotation }: ComputedBlock) => {
+  // Their data may still give them something to say.
+  const isWaitingFor = composition.problems.some(({ kind }) => kind === 'loading');
+  const frameOf = ({ id, rect, rotation, content }: ComputedBlock) => {
     const block = blockOf(definition, id);
     if (!block) return null;
     const isSelected = selection.includes(id);
     const isTyped = id === typed;
+    const isAuto = isAutoText(block);
+    const written = composition.written.get(id)?.text ?? [];
+    const isBlank =
+      isAuto && !isTyped && !isWaitingFor && content.kind === 'text' && content.paragraphs.length === 0;
     const frame = (
       <button
         type="button"
         data-frame={id}
         className={styles.frame}
         style={placeStyle({ rect, rotation })}
-        aria-label={texts.editor.announce.block(nameOf(block))}
+        aria-label={[
+          texts.editor.announce.block(nameOf(block)),
+          ...(isBlank ? [texts.blocks.nothingToSay] : []),
+        ].join('. ')}
         aria-pressed={isSelected}
         // The editor laid over it takes its place.
         tabIndex={isTyped ? -1 : undefined}
@@ -518,6 +527,7 @@ export function Canvas({
         }}
         onPointerDown={(event) => begin(event, id, 'move')}
       >
+        {isBlank && <span className={styles.invitation}>{texts.blocks.nothingToSay}</span>}
         {isSelected && !isTyped && !readOnly && block.placement.mode === 'grid' && (
           <span
             className={styles.handle}
@@ -536,7 +546,7 @@ export function Canvas({
         {isTyped && TextEditor && block.type === 'text' && (
           <div className={styles.typing} style={placeStyle({ rect, rotation })}>
             <TextEditor
-              text={block.text}
+              text={isAuto ? written : block.text}
               role={roleOf(composition.definition, block.role)}
               theme={composition.document.theme}
               body={bodyOf(composition.definition, id, composition.layout.grid)}
