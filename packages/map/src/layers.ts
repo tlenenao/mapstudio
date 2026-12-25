@@ -1,13 +1,22 @@
 import Basemap from '@arcgis/core/Basemap.js';
 import FeatureLayer from '@arcgis/core/layers/FeatureLayer.js';
+import LabelClass from '@arcgis/core/layers/support/LabelClass.js';
 import SdkMap from '@arcgis/core/Map.js';
 import Portal from '@arcgis/core/portal/Portal.js';
 import { fromJSON } from '@arcgis/core/renderers/support/jsonUtils.js';
 import WebMap from '@arcgis/core/WebMap.js';
-import type { LayerFacts, LayerSetting, PrintFacts } from '@mapstudio/core';
-import { isLayerAddress, rendererSchema, sameExactAddress } from '@mapstudio/core';
+import type { Label, LayerFacts, LayerSetting, PrintFacts } from '@mapstudio/core';
+import { isLayerAddress, labelingInfoOf, rendererSchema, sameExactAddress } from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
-import { type AnyLayer, addressOf, factsOf, isEmptyDrawing, type Original, printFactsOf } from './facts.ts';
+import {
+  type AnyLayer,
+  addressOf,
+  factsOf,
+  GEOMETRIES,
+  isEmptyDrawing,
+  type Original,
+  printFactsOf,
+} from './facts.ts';
 import { onAnswer, tell } from './session.ts';
 import { differences, fieldsOf, type MapState, plainAddress, whereIn } from './state.ts';
 
@@ -17,8 +26,8 @@ export type Sheet = {
   /** Loads what a state needs, and changes nothing. What it returns applies it, at once and whole. */
   prepare(state: MapState, signal: AbortSignal): Promise<() => void>;
   /**
-   * The ranges of scales are those of the paper, and a view has another scale at another zoom. `ratio`: from the first
-   * to the second.
+   * The ranges of scales and the texts are those of the paper, and a view has another scale at another zoom. `ratio`:
+   * from the first to the second.
    */
   fit(ratio: number): void;
   /** The layers that the view could not draw. */
@@ -111,6 +120,8 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   const looks = new Map<object, { opacity: number; effect: unknown }>();
   // Of the paper: closest, then farthest. 0: no limit.
   const ranges = new Map<AnyLayer, [number, number]>();
+  // Those that MapStudio writes, and what the layer was given for them.
+  const labels = new Map<AnyLayer, { label: Label; given: string }>();
   let ratio = 1;
   let backgroundError: unknown = null;
   let applied: MapState = {
@@ -126,6 +137,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       opacity: layer.opacity,
       ...{ minScale: layer.minScale ?? 0, maxScale: layer.maxScale ?? 0, place },
       ...{ filter: layer.definitionExpression ?? null, renderer: layer.renderer ?? null },
+      labels: { labelingInfo: layer.labelingInfo ?? null, labelsVisible: layer.labelsVisible !== false },
     });
   }
   async function loadAll(layers: AnyLayer[], signal: AbortSignal): Promise<void> {
@@ -191,6 +203,28 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     // Not without need: tiles have limits of their own.
     if (closest || farthest || layer.maxScale || layer.minScale) Object.assign(layer, wanted);
   }
+  function write(layer: AnyLayer): void {
+    const known = labels.get(layer);
+    if (!known) return;
+    const { text } = known.label;
+    // The server would refuse the whole question for a field that is gone.
+    const isThere = text.from === 'arcade' || fieldIn(layer, text.field);
+    const info = isThere
+      ? labelingInfoOf(known.label, GEOMETRIES[layer.geometryType ?? ''] ?? null, ratio)
+      : [];
+    const given = JSON.stringify(info);
+    // Not without need: they would all be placed again.
+    if (given === known.given) return;
+    known.given = given;
+    layer.labelingInfo = info.map((one) => LabelClass.fromJSON(one));
+  }
+  function label(layer: AnyLayer, wanted: LayerSetting['labels'], original: Original): void {
+    if (wanted && wanted !== 'none') {
+      labels.set(layer, { label: wanted, given: labels.get(layer)?.given ?? '' });
+      write(layer);
+    } else if (labels.delete(layer)) layer.labelingInfo = original.labels.labelingInfo ?? null;
+    layer.labelsVisible = wanted === null ? original.labels.labelsVisible !== false : wanted !== 'none';
+  }
   function dress(layer: AnyLayer, setting: LayerSetting | undefined, state: MapState): void {
     const original = originals.get(layer);
     if (!original) return;
@@ -200,6 +234,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     if (layer.type !== 'feature') return;
     ranges.set(layer, scales ? [scales.min ?? 0, scales.max ?? 0] : [original.maxScale, original.minScale]);
     setRange(layer);
+    label(layer, setting?.labels ?? null, original);
     const where = setting ? whereIn(state, setting) : '';
     const both = [original.filter, where].filter(Boolean);
     // Without its filter, a layer would show too much.
@@ -287,6 +322,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
         if (next.get(key) === layer) continue;
         map.remove(layer as never);
         ranges.delete(layer);
+        labels.delete(layer);
         layer.destroy();
       }
       added.clear();
@@ -355,6 +391,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       if (next === ratio) return;
       ratio = next;
       for (const layer of ranges.keys()) setRange(layer);
+      for (const layer of labels.keys()) write(layer);
     },
     facts() {
       const known = all().map((layer) =>

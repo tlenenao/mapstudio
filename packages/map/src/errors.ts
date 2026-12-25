@@ -17,10 +17,13 @@ export class MapError extends Error {
   override name = 'MapError';
   readonly code: MapErrorCode;
   readonly layer: string | null;
-  constructor(code: MapErrorCode, layer: string | null = null, detail = '') {
+  /** The font whose file the server does not have: `noto-sans-bold`. */
+  readonly font: string | null;
+  constructor(code: MapErrorCode, layer: string | null = null, detail = '', font: string | null = null) {
     super(`map: ${code}${detail && `, ${detail}`}`);
     this.code = code;
     this.layer = layer;
+    this.font = font;
   }
 }
 type Details = { httpStatus?: number; url?: string; raw?: unknown; error?: unknown };

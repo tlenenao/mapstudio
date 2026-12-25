@@ -40,10 +40,11 @@ export type Original = {
   maxScale: number;
   filter: string | null;
   renderer: AnyLayer['renderer'];
+  labels: Pick<AnyLayer, 'labelingInfo' | 'labelsVisible'>;
   place: number;
 };
 
-const GEOMETRIES: Record<string, LayerFacts['geometry']> = {
+export const GEOMETRIES: Record<string, LayerFacts['geometry']> = {
   ...{ point: 'point', multipoint: 'point', polyline: 'line', polygon: 'polygon' },
 };
 const NUMBERS = ['small-integer', 'integer', 'big-integer', 'long', 'single', 'double'];
