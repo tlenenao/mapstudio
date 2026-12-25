@@ -1,4 +1,3 @@
-import { arc, area, line } from 'd3-shape';
 import type { DataResult, PageTheme, SvgNode } from '../schema/index.ts';
 import { readable, tint } from '../theme/colors.ts';
 import { describeKpi } from './describe.ts';
@@ -21,6 +20,7 @@ import {
 } from './draw.ts';
 import { type Above, LARGEST, renderKpi, renderWith } from './kpi.ts';
 import { formatAmount, formatNumber } from './numbers.ts';
+import { areaPath, linePath, ringPath } from './paths.ts';
 import { marksOf, valuesOf } from './points.ts';
 import { axisOf, domainOf } from './scales.ts';
 import { type ChartInput, PROBLEMS } from './shape.ts';
@@ -89,18 +89,6 @@ function sparkline(pen: Pen, { result }: ChartInput, above: Above): SvgNode[] | 
   const points = marks.map(({ value }, i) => (value === null ? null : { x: x(i), y: y(value) }));
   type Point = (typeof points)[number];
   const isThere = (point: Point) => point !== null;
-  const curve = line<Point>(
-    (point) => point?.x ?? 0,
-    (point) => point?.y ?? 0,
-  )
-    .defined(isThere)
-    .digits(3);
-  const surface = area<Point>()
-    .defined(isThere)
-    .x((point) => point?.x ?? 0)
-    .y0(y(0))
-    .y1((point) => point?.y ?? 0)
-    .digits(3);
   const bands = marks.flatMap(({ masked }, i) => {
     if (!masked) return [];
     const [from, to] = [Math.max(x(i - 0.5), 0), Math.min(x(i + 0.5), width)];
@@ -123,11 +111,11 @@ function sparkline(pen: Pen, { result }: ChartInput, above: Above): SvgNode[] | 
   const rounded = { 'stroke-linejoin': 'round', 'stroke-linecap': 'round' } as const;
   return [
     ...written.nodes,
-    element('path', { d: surface(points) ?? '', fill: tint(color, background) }),
+    element('path', { d: areaPath(points, y(0)), fill: tint(color, background) }),
     ...(bands.length > 0 ? [hatch(bands, muted)] : []),
     ...(gaps.length > 0 ? [crosses(gaps.join(''), muted)] : []),
     element('path', {
-      ...{ d: curve(points) ?? '', fill: 'none', stroke: color },
+      ...{ d: linePath(points), fill: 'none', stroke: color },
       ...{ 'stroke-width': theme.strokes.accent, ...rounded },
     }),
     element('circle', { cx: round(last.x), cy: round(last.y), r: round(radius), fill: color }),
@@ -237,12 +225,8 @@ function gauge(pen: Pen, label: string, { result, options: { target } }: ChartIn
   if (places[1] - places[0] < (pen.measure(ends[0]) + pen.measure(ends[1])) / 2 + 0.5 * em) return null;
 
   const at = (value: number) => ((value - low) / (high - low) - 0.5) * Math.PI;
-  const ring = arc<[number, number]>()
-    .innerRadius(inner)
-    .outerRadius(outer)
-    .startAngle(([from, to]) => Math.min(from, to))
-    .endAngle(([from, to]) => Math.max(from, to))
-    .digits(3);
+  const ring = (one: number, other: number) =>
+    ringPath(Math.min(one, other), Math.max(one, other), inner, outer);
   const across = (value: number, from: number, to: number, color: string, thick: number) => {
     const [sin, cos] = [Math.sin(at(value)), Math.cos(at(value))];
     const d = `M${round(sin * from)},${round(-cos * from)}L${round(sin * to)},${round(-cos * to)}`;
@@ -256,8 +240,8 @@ function gauge(pen: Pen, label: string, { result, options: { target } }: ChartIn
   ];
   const first = cy + 0.2 * em + ASCENT * em;
   const drawn = [
-    element('path', { d: ring([at(low), at(high)]) ?? '', fill: tint(color, colors.background) }),
-    ...(total === 0 ? [] : [element('path', { d: ring([at(0), at(total)]) ?? '', fill: color })]),
+    element('path', { d: ring(at(low), at(high)), fill: tint(color, colors.background) }),
+    ...(total === 0 ? [] : [element('path', { d: ring(at(0), at(total)), fill: color })]),
     // Elsewhere, zero is an end of the scale.
     ...(low < 0 && high > 0 ? [across(0, inner, outer, colors.muted, strokes.line)] : []),
     ...(target ? mark(inner - 0.6, outer + 0.6, target.value) : []),

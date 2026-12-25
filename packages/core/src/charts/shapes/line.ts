@@ -1,6 +1,6 @@
-import { area as areaOf, line as lineOf } from 'd3-shape';
 import { tint } from '../../theme/colors.ts';
 import { ASCENT, cross, crosses, element, hatch, legend, type Pen, round } from '../draw.ts';
+import { areaPath, linePath } from '../paths.ts';
 import type { Mark } from '../points.ts';
 import { axisOf, croppedDomain, type Domain, domainOf, drawAxis, drawLabels, labelRows } from '../scales.ts';
 import type { Drawn } from '../shape.ts';
@@ -88,17 +88,6 @@ function draw(
 
   const color = pen.theme.series[0] as string;
   const { muted, background } = pen.theme.colors;
-  const outline = lineOf<Point | null>()
-    .defined((point) => point !== null)
-    .x((point) => point?.x ?? 0)
-    .y((point) => point?.y ?? 0)
-    .digits(3);
-  const surface = areaOf<Point | null>()
-    .defined((point) => point !== null)
-    .x((point) => point?.x ?? 0)
-    .y0(zero ?? bottom)
-    .y1((point) => point?.y ?? 0)
-    .digits(3);
   // A point without neighbours has no line to show it.
   const dots = points.filter(
     (point): point is Point => !!point && (!axis || (!points[point.index - 1] && !points[point.index + 1])),
@@ -115,12 +104,13 @@ function draw(
   const nodes = [...notes.nodes];
   if (axis) nodes.push(...drawAxis(pen, axis, place.y, axis.width, width));
   if (bands.length > 0) nodes.push(hatch(bands, muted));
-  if (filled) nodes.push(element('path', { d: surface(points) ?? '', fill: tint(color, background) }));
+  if (filled)
+    nodes.push(element('path', { d: areaPath(points, zero ?? bottom), fill: tint(color, background) }));
   if (zero !== null) {
     const d = `M${round(left)},${round(zero)}H${round(width)}`;
     nodes.push(element('path', { d, fill: 'none', stroke: muted, 'stroke-width': 0.25 }));
   }
-  nodes.push(element('path', { d: outline(points) ?? '', ...stroke, 'stroke-width': WEIGHT }));
+  nodes.push(element('path', { d: linePath(points), ...stroke, 'stroke-width': WEIGHT }));
   if (dots.length > 0) {
     // Round ends make a dot of an empty line.
     const d = dots.map((point) => `M${round(point.x)},${round(point.y)}h0`).join('');
