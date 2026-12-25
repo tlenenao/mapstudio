@@ -69,11 +69,11 @@ function shelvesOf(items: readonly Item[], cols: number, tight: boolean): Item[]
   return shelves;
 }
 
-// As many blocks in each shelf as in the others, the fuller ones last.
+// As many blocks in each shelf as in the others, the fuller ones first.
 function balanced(shelves: Item[][]): Item[][] {
   const items = shelves.flat();
   if (!areAlike(items)) return shelves;
-  const at = (s: number) => Math.floor((s * items.length) / shelves.length);
+  const at = (s: number) => Math.ceil((s * items.length) / shelves.length);
   return shelves.map((_, s) => items.slice(at(s), at(s + 1)));
 }
 const areAlike = (items: readonly Item[]) =>

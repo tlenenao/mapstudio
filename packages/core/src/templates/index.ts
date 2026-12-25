@@ -105,8 +105,8 @@ export const TEMPLATES: readonly Template[] = [
     'change',
     [6, 8, 10],
     {
-      tall: (_, count) => under(2, rows(0, 'main', count > 16 ? 6 : 4, figures(4))),
-      square: () => under(2, rows(0, 'main', 4, figures(4))),
+      tall: (_, count) => under(2, rows(0, 'main', count > 16 ? 4 : 3, figures(4))),
+      square: () => under(2, rows(0, 'main', 3, figures(4))),
       wide: (isEmpty, count) => underLow(count, column(4, 2, false, isEmpty('side'))),
       strip: stripWithColumn,
     },
@@ -198,9 +198,10 @@ export const TEMPLATES: readonly Template[] = [
     'place',
     [5, 6, 8],
     {
-      tall: () => under(2, rows(0, 'main', 4, figures(4))),
-      square: () => under(2, rows(0, 'main', 4, figures(4))),
-      wide: () => rows(0, cols(4, rows(3, 'banner', 2, 'hero', 0, 'side'), 0, 'main'), 1, 'footer'),
+      tall: (_, count) => under(2, rows(0, 'main', count > 16 ? 4 : 3, figures(4))),
+      square: () => under(2, rows(0, 'main', 3, figures(4))),
+      wide: (_, count) =>
+        rows(0, cols(4, rows(count > 8 ? 3 : 2, 'banner', 2, 'hero', 0, 'side'), 0, 'main'), 1, 'footer'),
       strip: stripWithColumn,
     },
     [

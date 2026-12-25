@@ -585,7 +585,7 @@ test('the blocks of a slot that a format does not have are named', () => {
   }
 });
 
-test('blocks of one kind share a slot in equal parts, the fuller shelves last', () => {
+test('blocks of one kind share a slot in equal parts, the fuller shelves first', () => {
   const template = later({ even: true, preferred: () => ({ cols: 4, rows: 2 }) });
   const run = (count: number, slot: SlotId) => {
     const p = page(...Array.from({ length: count }, (_, i) => kpi(`k-${i}`, i, slot)));
@@ -599,7 +599,7 @@ test('blocks of one kind share a slot in equal parts, the fuller shelves last', 
     expect(new Set(all.map(({ height }) => round(height))).size).toBe(1);
     return [...new Set(all.map(({ y }) => y))].map((y) => all.filter((one) => one.y === y).length);
   };
-  expect([2, 3, 4, 5, 6].map((count) => run(count, 'hero'))).toEqual([[2], [3], [2, 2], [2, 3], [3, 3]]);
+  expect([2, 3, 4, 5, 6].map((count) => run(count, 'hero'))).toEqual([[2], [3], [2, 2], [3, 2], [3, 3]]);
   // Of 13 columns for 5: no block a cell wider than another.
   const five = page(...[0, 1, 2, 3, 4].map((i) => kpi(`k-${i}`, i)));
   const narrow = later({ even: true, preferred: () => ({ cols: 2, rows: 2 }) });
