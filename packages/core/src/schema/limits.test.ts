@@ -514,6 +514,21 @@ test('refuses an empty file', () => {
   const empty = [{ ...(files[0] as (typeof files)[number]), base64: '' }];
   expect(computedDocumentSchema.safeParse(documentOf([], { files: empty })).success).toBe(false);
 });
+// A printer would get another tint, or a picture. Only the file of a map can hold them: see 'gradient-rasterized'.
+test('a drawing holds neither a gradient nor a transparency', () => {
+  const accepts = (tag: string, attributes: object) =>
+    svgNodeSchema.safeParse({ tag: 'svg', attributes: {}, children: [{ tag, attributes, children: [] }] })
+      .success;
+  expect(accepts('path', { d: 'M0 0h1v1z', fill: '#1f5a96' })).toBe(true);
+  for (const tag of ['linearGradient', 'radialGradient', 'image', 'mask', 'filter', 'style'])
+    expect([tag, accepts(tag, {})]).toEqual([tag, false]);
+  for (const attributes of [
+    ...['opacity', 'fill-opacity', 'stroke-opacity'].map((name) => ({ [name]: 0.5 })),
+    ...['url(#a)', '#1f5a9680', 'rgba(0,0,0,.5)', 'transparent'].map((fill) => ({ fill })),
+    { style: 'opacity:.5' },
+  ])
+    expect([attributes, accepts('path', attributes)]).toEqual([attributes, false]);
+});
 test('a drawing holds no number that a browser cannot hold, and a box that can be laid out', () => {
   const accepts = (attributes: object) =>
     svgNodeSchema.safeParse({ tag: 'svg', attributes, children: [] }).success;

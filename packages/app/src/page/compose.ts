@@ -70,6 +70,8 @@ export type BlockProblem = {
     | 'map-overlap'
     // A type that MapStudio cannot draw yet: remove the block.
     | 'not-drawn'
+    // Only for the PDF for a printer, from `preflight`: it touches the edge of the page and cannot go on in the bleed.
+    | 'no-bleed'
     // Only for the accessible PDF, from `preflight`. The first two are of the page: their block is ''.
     | 'nothing-to-read'
     | 'no-title'

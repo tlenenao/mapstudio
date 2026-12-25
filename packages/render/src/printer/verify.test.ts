@@ -247,6 +247,17 @@ test.each<[string, (pdf: PDFDocument) => void, string | string[]]>([
     'A colour space is still RGB',
   ],
   [
+    'a spot colour',
+    setSpace(() => ['Separation', 'Orange', 'DeviceCMYK', {}]),
+    'A colour has an ink of its own',
+  ],
+  [
+    'a spot colour under a palette',
+    setSpace(() => ['Indexed', ['DeviceN', ['Ink0'], 'DeviceCMYK', {}], 1, 'abc']),
+    'A colour has an ink of its own',
+  ],
+  ['the black ink alone', setSpace(() => ['Separation', 'Black', 'DeviceCMYK', {}]), []],
+  [
     'an RGB group',
     (pdf) => pdf.getPage(0).node.set(name('Group'), pdf.context.obj({ S: 'Transparency', CS: 'DeviceRGB' })),
     'A colour space is still RGB',

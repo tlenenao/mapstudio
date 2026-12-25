@@ -13,10 +13,11 @@ import {
   tooHeavyMap,
 } from '@mapstudio/core';
 import type { BlockProblem, Composition } from '../page/compose.ts';
+import { stopsAtEdge } from '../page/edges.ts';
 import { covers, shapeOf } from '../page/layers.ts';
 
 // The others stop the export: something is missing on the page, or it would tell something false.
-const WARNINGS: readonly BlockProblem['kind'][] = ['no-data', 'annotation', 'missing-alt'];
+const WARNINGS: readonly BlockProblem['kind'][] = ['no-data', 'annotation', 'missing-alt', 'no-bleed'];
 // The page only shows a frame with their name: `contentOf`. The task that draws one changes its line.
 const NOT_DRAWN: Record<BlockType, boolean> = {
   text: false,
@@ -150,6 +151,10 @@ export function preflight(
   const isAccessible = output === 'pdf-accessible';
   const heavy = isAccessible ? tooHeavyMap(document) : null;
   const remote = isAccessible && !heavy ? remotePictureMap(document) : null;
+  const atEdge =
+    page && output === 'pdf-printer'
+      ? page.blocks.filter((block) => stopsAtEdge(block, page.format, document.bleed))
+      : [];
   // Otherwise, the file is called by its main title.
   const needsTitle = definition.title.mode === 'auto';
   const isTold = ({ block, kind }: BlockProblem) =>
@@ -162,6 +167,7 @@ export function preflight(
     ...undrawn,
     ...(heavy ? [{ block: heavy, kind: 'heavy-map', detail: '' } as const] : []),
     ...(remote ? [{ block: remote, kind: 'remote-picture', detail: '' } as const] : []),
+    ...atEdge.map(({ id }) => ({ block: id, kind: 'no-bleed', detail: '' }) as const),
     ...(isAccessible && page ? unheard(page, needsTitle).filter((problem) => !isTold(problem)) : []),
   ];
   const isWarning = ({ kind }: BlockProblem) =>
