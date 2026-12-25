@@ -24,11 +24,14 @@ type Look = { ordered: boolean; accent: string | null; previous: boolean };
 const shares =
   (draw: typeof donut) =>
   ({ result }: ChartInput) => {
+    const marks = marksOf(result);
     // Not null: `problems` has seen to it.
-    const parts = partsOf(marksOf(result), result.total) as Part[];
+    const parts = partsOf(marks, result.total) as Part[];
+    // In the order of the parts. What is protected comes last, without a key.
+    const keys = marks.filter(({ masked }) => !masked).map(({ key }) => key);
     return (pen: Pen): Drawn | null => {
-      const nodes = draw(pen, parts);
-      return nodes && { nodes };
+      const drawn = draw(pen, parts);
+      return drawn && { nodes: drawn.nodes, keyAt: (point) => keys[drawn.partAt(point)] ?? null };
     };
   };
 const overTime = (input: ChartInput): ChartProblem[] => (isOrdered(input) ? [] : ['not-ordered']);

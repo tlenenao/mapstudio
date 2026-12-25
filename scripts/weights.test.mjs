@@ -48,6 +48,9 @@ function weigh(kilobytes, changes = {}, ...args) {
     '../core/src/charts/shapes/relations.ts': { imports: ['index.html'] },
     '../core/src/charts/shapes/dots.ts': { imports: ['index.html'] },
     '../core/src/charts/shapes/maps.ts': { imports: ['index.html'] },
+    '../core/src/charts/table.ts': { imports: ['index.html'] },
+    '../core/src/charts/figures.ts': { imports: ['index.html'] },
+    'src/blocks/choices.ts': { imports: ['src/blocks/BlockPanel.tsx'] },
     'src/panel/PagePanel.tsx': {},
     'src/data/EntityPicker.tsx': {},
     'src/Map.tsx': {},
@@ -90,6 +93,15 @@ test('counts a shared import once, and what loads on demand in the editor', () =
   assert.equal(status, 0);
   assert.match(stdout, /^library: 102\.\d KB of 150$/m);
   assert.match(stdout, /^editor: 215\.\d KB of 350$/m);
+});
+test('counts the forms of chart beyond what is already there', () => {
+  const forms = (kilobytes) =>
+    weigh({ '_react.js': 60, '../core/src/charts/table.ts': kilobytes, 'src/blocks/choices.ts': 90 });
+  const { status, stdout } = forms(20);
+  assert.equal(status, 0);
+  assert.match(stdout, /^chart forms: 25\.\d KB of 40$/m);
+  assert.match(stdout, /^editor, with the choice of a chart: 15\d\.\d KB of 350$/m);
+  assert.equal(forms(36).status, 1);
 });
 test('ignores a dynamic import that is not on the list', () => {
   const { status, stdout } = weigh({ 'src/Map.tsx': 900 });
@@ -149,25 +161,30 @@ test('fails above the budget of the editor alone', () => {
   assert.match(stderr, /editor/);
   assert.doesNotMatch(stderr, /library/);
 });
-test('counts the basic charts, which load on demand, on a line of their own', () => {
+test('counts the choice of a chart with the basic charts, which load on demand', () => {
   const { status, stdout, stderr } = weigh({
     'src/blocks/TextEditor.tsx': 300,
-    '../core/src/charts/shapes/basic.ts': 60,
+    '../core/src/charts/shapes/basic.ts': 30,
+    'src/blocks/choices.ts': 30,
   });
   assert.equal(status, 1);
   assert.match(stdout, /^editor: 30\d\.\d KB of 350$/m);
-  assert.match(stderr, /^editor, with a basic chart: 36\d\.\d KB of 350, over budget/m);
+  assert.match(stderr, /^editor, with the choice of a chart: 36\d\.\d KB of 350, over budget/m);
 });
 test('tells the weight of the options of a chart, without a limit', () => {
   const { status, stdout } = weigh({ '../core/src/charts/annotate.ts': 400 });
   assert.equal(status, 0);
-  assert.match(stdout, /^editor, with a basic chart: 1\d\.\d KB of 350$/m);
+  assert.match(stdout, /^editor, with the choice of a chart: 1\d\.\d KB of 350$/m);
   assert.match(stdout, /^editor, with a basic chart and its options: 41\d\.\d KB, no limit$/m);
 });
 test('tells the weight with every form of chart, without a limit', () => {
-  const { status, stdout } = weigh({ '../core/src/charts/shapes/time.ts': 400 });
+  // Without the options, the forms alone have a limit.
+  const { status, stdout } = weigh({
+    '../core/src/charts/shapes/time.ts': 20,
+    '../core/src/charts/annotate.ts': 400,
+  });
   assert.equal(status, 0);
-  assert.match(stdout, /^editor, with every chart: 41\d\.\d KB, no limit$/m);
+  assert.match(stdout, /^editor, with every chart: 43\d\.\d KB, no limit$/m);
 });
 test('tells the weight with the choice of an entity, without a limit', () => {
   const { status, stdout } = weigh({ 'src/data/EntityPicker.tsx': 400 });

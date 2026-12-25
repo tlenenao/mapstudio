@@ -187,7 +187,11 @@ test.each(KINDS)('%s: a hidden total, or nothing at all, takes the place of the 
 test('each form says what it needs', () => {
   const plain = inputOf(resultOf());
   expect(chartProblems('box-plot', plain)).toEqual(['needs-spread']);
-  expect(chartProblems('pyramid', plain)).toEqual(['needs-series']);
+  // At once, before the second grouping that would change nothing.
+  expect(chartProblems('pyramid', plain)).toEqual(['unread-slices']);
+  const { result: aged } = ages();
+  const { split: _, series: __, ...uncut } = aged;
+  expect(chartProblems('pyramid', inputOf(uncut))).toEqual(['needs-series']);
   expect(chartProblems('heatmap', plain)).toEqual(['needs-series']);
   // Every column is protected: none is given.
   for (const kind of ['pyramid', 'heatmap'] as const) {
@@ -774,7 +778,7 @@ test('a hidden cell is hatched, an empty one has a cross', () => {
   const texts = textsOf(draw('heatmap', input));
   expect(texts).toEqual(expect.arrayContaining(['Donnée protégée', 'Non disponible']));
   expect(describeChart('heatmap', input)).toBe(
-    'Matrice. Réparations par zone, année 2024. 3 lignes et 2 colonnes. ' +
+    'Carte de chaleur. Réparations par zone, année 2024. 3 lignes et 2 colonnes. ' +
       'Maximum affiché : 31 (Émeraude, Issue 1). Minimum affiché : 12 (Indigo, Issue 1). ' +
       '1 valeur protégée. 1 valeur non disponible.',
   );

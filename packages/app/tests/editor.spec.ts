@@ -103,7 +103,7 @@ test.describe('the pointer', () => {
     await page.mouse.down();
     // The press selects the block, whose settings come on demand: only what the drag changes is looked at.
     const settings = page.getByRole('complementary', { name: 'Réglages' });
-    await expect(settings.getByRole('button', { name: 'Forme' })).toBeVisible();
+    await expect(settings.getByRole('button', { name: 'Question' })).toBeVisible();
     await image(page);
     const requests: string[] = [];
     page.on('request', (request) => requests.push(request.url()));
@@ -890,7 +890,7 @@ test('names a dimension that the indicator lost', async ({ page }) => {
     });
   });
   await frame(page, 'repairs').click();
-  const group = page.getByRole('button', { name: 'Regroupement' });
+  const group = page.getByRole('button', { name: /Regroupement$/ });
   await expect(group).toContainText('Dimension supprimée');
   await group.click();
   await expect(page.getByRole('option', { name: 'Dimension supprimée' })).toHaveAttribute(

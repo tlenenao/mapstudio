@@ -84,7 +84,7 @@ export function annotate(
   kind: ChartKind,
   draw: (pen: Pen) => Drawn | null,
   input: ChartInput,
-): ((pen: Pen) => { nodes: SvgNode[]; hidden: Hidden[]; mean: number | null } | null) | null {
+): ((pen: Pen) => (Drawn & { hidden: Hidden[]; mean: number | null }) | null) | null {
   const annotations = annotationsOf(kind, input);
   if (annotations.length === 0) return null;
   const marks = marksOf(input.result);
@@ -233,12 +233,12 @@ function place(
   mean: number | null,
   { result }: ChartInput,
   pen: Pen,
-): { nodes: SvgNode[]; hidden: Hidden[] } {
+): Drawn & { hidden: Hidden[] } {
   const { plot, anchors, valueAt, along } = drawn;
   const hidden: Hidden[] = [];
   if (!plot || !anchors || !valueAt || !along)
     return {
-      nodes: drawn.nodes,
+      ...drawn,
       hidden: named.map(({ annotation }) => ({ annotation, room: false })),
     };
   const { em, line, theme } = pen;
@@ -576,7 +576,11 @@ function place(
   const drawnEdges = edges.flatMap((edge) =>
     around(edge, obstacles.texts, 0.15 * em).map((piece) => drawSegment(piece, grey, 0.15)),
   );
-  return { nodes: [...behind, ...drawnEdges, ...drawn.nodes, ...above, ...drawnLines, ...labels], hidden };
+  return {
+    ...drawn,
+    nodes: [...behind, ...drawnEdges, ...drawn.nodes, ...above, ...drawnLines, ...labels],
+    hidden,
+  };
 }
 const drawSegment = ([a, b]: Segment, stroke: string, width: number) =>
   element('path', {
@@ -617,6 +621,28 @@ function hiddenIn(
   });
   // Null: the frame is too small for the whole chart.
   return last ?? { hidden: annotations.map((annotation) => ({ annotation, room: true })), mean: null };
+}
+/** See the function of the same name in `registry.ts`, which loads this one. */
+export function markAt(kind: ChartKind, input: ChartInput, context: DrawContext, { x, y }: Point) {
+  const draw = formOf(kind, input);
+  let last: Drawn | null = null;
+  fitChart(context, (pen) => {
+    last = draw(pen);
+    return last;
+  });
+  const { plot, anchors, along, keyAt } = (last as Drawn | null) ?? {};
+  if (keyAt) return keyAt({ x, y });
+  if (!plot || !anchors) return null;
+  // Beside the marks, in their row or their column: a short bar is easier to choose. Not in the legend.
+  const isIn = {
+    x: x >= plot.x && x <= plot.x + plot.width,
+    y: y >= plot.y && y <= plot.y + plot.height,
+  };
+  if (!(along === 'x' ? isIn.y : along === 'y' ? isIn.x : isIn.x && isIn.y)) return null;
+  const away = (one: Point) => Math.hypot(along === 'x' ? 0 : one.x - x, along === 'y' ? 0 : one.y - y);
+  const shown = new Set(marksOf(input.result).flatMap(({ key, value }) => (value === null ? [] : [key])));
+  const near = [...anchors].filter(([key]) => shown.has(key)).sort(([, a], [, b]) => away(a) - away(b));
+  return near[0]?.[0] ?? null;
 }
 /** See the function of the same name in `registry.ts`, which loads this one. */
 export const hiddenAnnotations = (kind: ChartKind, input: ChartInput, context?: DrawContext): Annotation[] =>

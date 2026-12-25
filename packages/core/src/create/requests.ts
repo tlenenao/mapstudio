@@ -14,8 +14,8 @@ import {
 import type { Catalogue, Choice } from './variants.ts';
 
 const MONTHS = { day: 0, month: 1, quarter: 3, year: 12 };
-// Whole months.
-function monthsOf(period: Period): number {
+/** Whole months. */
+export function monthsOf(period: Period): number {
   switch (period.kind) {
     case 'last-complete':
       return MONTHS[period.unit];

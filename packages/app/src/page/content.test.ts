@@ -8,6 +8,8 @@ import {
   describeKpi,
   gridOf,
   inputOf,
+  loadFigures,
+  loadTable,
   neutralOptions,
   neutralRequest,
   type PageTheme,
@@ -48,7 +50,7 @@ const RECT = { x: 10, y: 20, width: 80, height: 50 };
 
 /** Always one that the schema of the document accepts. */
 async function drawn(
-  block: BlockOf<'kpi' | 'chart'>,
+  block: BlockOf<'kpi' | 'chart' | 'table'>,
   data: BlockData,
   rect: Rect = RECT,
   theme: PageTheme = DEFAULT_THEME,
@@ -80,6 +82,36 @@ describe('a key figure', () => {
     const named = { ...kpi, label: 'Vélos réparés' };
     expect((await drawn(named, ready(single))).labels).toContain('Vélos réparés');
     expect(altOf(named, ready(single))).toMatch(/^Vélos réparés : 240/);
+  });
+});
+
+// Before the others: what is not loaded yet is only seen once.
+describe('a table and a key figure with its drawing', () => {
+  const table: BlockOf<'table'> = {
+    ...common,
+    ...{ id: 't', type: 'table', title: null },
+    decor: { bars: true, arrows: false, heat: false, sparkline: false },
+  };
+  const progress: BlockOf<'kpi'> = { ...kpi, kind: 'progress', target: { value: 300, label: 'Objectif' } };
+  it('say that their file did not come, then draw', async () => {
+    expect((await drawn(table, ready(resultOf()))).labels.join(' ')).toContain('n’a pas pu être chargé');
+    expect(altOf(table, ready(resultOf()))).toContain('n’a pas pu être chargé');
+    expect((await drawn(progress, ready(single))).labels.join(' ')).toContain('n’a pas pu être chargé');
+    await Promise.all([loadTable(), loadFigures()]);
+    const { labels, words } = await drawn(table, ready(resultOf()));
+    expect(words).toBe('Réparations par zone');
+    expect(labels).toEqual(expect.arrayContaining(['Indigo', '51']));
+    expect(altOf(table, ready(resultOf()))).toMatch(/^Tableau « Réparations par zone ».*Indigo/);
+    expect((await drawn(progress, ready(single))).labels.join(' ')).toMatch(/240.*Objectif/);
+    expect(altOf(progress, ready(single))).toMatch(/^Réparations : 240.*Objectif/);
+  });
+  it('a protected group is said, and its value cannot be found', async () => {
+    const [first, ...others] = ZONES;
+    const result = resultOf({ points: [...others, masked(first?.key ?? '')] });
+    const { labels } = await drawn(table, ready(result));
+    const said = `${labels.join(' ')} ${altOf(table, ready(result))}`;
+    expect(said).toContain('protégé');
+    expect(said).not.toMatch(/\b(51|240)\b/);
   });
 });
 

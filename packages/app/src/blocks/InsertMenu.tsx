@@ -1,10 +1,12 @@
 import { Button, Toolbar } from '@mapstudio/ui';
 import type { ReactNode } from 'react';
+import type { DataBlock } from '../data/bindings.ts';
 import { texts } from '../texts.ts';
 import styles from './blocks.module.css';
-import type { DataBlock, WrittenRole } from './data-blocks.ts';
+import type { WrittenRole } from './data-blocks.ts';
 
-export type Insertion = DataBlock['type'] | WrittenRole;
+/** A table is one of the answers of a chart. */
+export type Insertion = Exclude<DataBlock['type'], 'table'> | WrittenRole;
 
 export function InsertMenu({
   types,
