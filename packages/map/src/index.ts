@@ -1,4 +1,6 @@
 export { MapError, type MapErrorCode } from './errors.ts';
+export { type PrintRequest, printMap } from './print.ts';
+export { fontsOf } from './print-fonts.ts';
 export { forgetStatistics, type MapSetup, startMaps } from './session.ts';
 export type { MapState } from './state.ts';
 export { binsOf, countsOf, type StatisticsSource, statisticsOf } from './statistics.ts';

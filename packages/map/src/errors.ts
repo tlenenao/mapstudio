@@ -32,7 +32,8 @@ export const statusOf = (error: unknown): number | undefined =>
 export function mapError(error: unknown, layer: string | null = null): MapError {
   // The SDK wraps what an interceptor throws, once or twice.
   for (let inner = error, depth = 0; inner && depth < 5; depth++) {
-    if (inner instanceof MapError) return new MapError(inner.code, layer ?? inner.layer);
+    if (inner instanceof MapError)
+      return layer === null || layer === inner.layer ? inner : new MapError(inner.code, layer);
     const { code, details, name = '', message = '' } = inner as Partial<Error> & Coded;
     // Of `Auth`, which this package does not import, and of `lastCheck`, of which the SDK makes a plain copy.
     if (code === 'session-lost' || code === 'redirected' || code === 'forbidden')

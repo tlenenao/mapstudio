@@ -57,9 +57,10 @@ export async function within<T>(
   signal: AbortSignal,
   waiting: () => string | null,
   work: (all: AbortSignal) => Promise<T>,
+  longest = LONGEST,
 ) {
   const limit = new AbortController();
-  const stopCounting = afterSeen(LONGEST, () => limit.abort());
+  const stopCounting = afterSeen(longest, () => limit.abort());
   const all = AbortSignal.any([signal, limit.signal]);
   const { promise: stopped, reject } = Promise.withResolvers<never>();
   const stop = () => reject(all.reason);
@@ -67,7 +68,7 @@ export async function within<T>(
   // The SDK waits for ever for a file that is not there.
   const asking = setTimeout(async () => {
     if (await lacksFiles(all)) reject(new MapError('sdk-missing'));
-  }, LONGEST / 2);
+  }, longest / 2);
   try {
     signal.throwIfAborted();
     return await Promise.race([work(all), stopped]);

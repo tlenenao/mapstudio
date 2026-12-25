@@ -84,6 +84,27 @@ const cleaned = ({ query, ...options }: Options): Options => {
     query: Object.fromEntries(Object.entries(rest).map(([name, value]) => [name, clean(value)])),
   };
 };
+/**
+ * The map of a print, where the SDK wrote the tokens of the layers, for the server must read them too. Each becomes the
+ * one of now, and only for an address that may receive it: any other leaves without one. `token` null: without any.
+ */
+export function withTokens(map: string, setup: MapSetup, token: string | null): string {
+  // The token of the parts of a layer is beside no address: it is for that of the layer.
+  const clean = (value: unknown, address?: unknown): unknown => {
+    if (typeof value === 'string') return /^https?:/i.test(value) ? withoutToken(value) : value;
+    if (Array.isArray(value)) return value.map((one) => clean(one, address));
+    if (typeof value !== 'object' || value === null) return value;
+    const { styleUrl, url } = value as Record<string, unknown>;
+    const own = styleUrl ?? url ?? address;
+    return Object.fromEntries(
+      Object.entries(value).flatMap(([name, part]) => {
+        if (name.toLowerCase() !== 'token') return [[name, clean(part, own)]];
+        return token !== null && known(setup, own) ? [[name, token]] : [];
+      }),
+    );
+  };
+  return JSON.stringify(clean(JSON.parse(map)));
+}
 const portalOf = ({ portalUrl }: MapSetup) => `${portalUrl}/sharing/rest`;
 const serviceOf = (url: string) => /^[^?]+?\/rest\/services\/[^?]+?\/\w+Server(?=[/?]|$)/i.exec(url)?.[0];
 
@@ -227,6 +248,10 @@ export function signing(identity: Identity, setup: MapSetup, request: Request, t
       if (isOwn(setup, params.url)) return;
       const url = withoutToken(params.url);
       const options = cleaned(params.requestOptions);
+      const map = options.query?.Web_Map_as_JSON;
+      const isPrint = typeof map === 'string';
+      // What is kept of the request, in an error and in the log of the SDK, holds no token.
+      if (isPrint) options.query = { ...options.query, Web_Map_as_JSON: withTokens(map, setup, null) };
       Object.assign(params, { url, requestOptions: options });
       const { query = {} } = options;
       const send = (session: Session) => {
@@ -236,12 +261,12 @@ export function signing(identity: Identity, setup: MapSetup, request: Request, t
         // Also for the SDK, which sends the request itself when the answer is empty.
         params.requestOptions = {
           ...options,
-          query,
+          query: isPrint ? { ...query, Web_Map_as_JSON: withTokens(map, setup, session.token) } : query,
           headers,
           // Or the SDK adds a token to the address, and its cookies.
           ...{ authMode: 'anonymous', withCredentials: false },
           // The map of a print holds the tokens of its layers.
-          ...('Web_Map_as_JSON' in query ? { method: 'post' } : {}),
+          ...(isPrint ? { method: 'post' } : {}),
         };
         return request(url, params.requestOptions);
       };
