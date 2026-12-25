@@ -175,9 +175,11 @@ function drawnSizes(renderer: Renderer): number[] {
 }
 
 // Those of `PolicyProblem`. `map-not-seen`: the Portal did not show the map, and something is protected.
+// `map-too-large`: the same, for good. `too-many-maps`: in one page.
 export const refusalKindSchema = z.enum([
   ...(['type', 'palette', 'size', 'label', 'filter', 'expert', 'protected'] as const),
   ...(['unknown-source', 'other-layer', 'unreadable-source', 'map-not-seen'] as const),
+  ...(['map-too-large', 'too-many-maps'] as const),
 ]);
 export type RefusalKind = z.infer<typeof refusalKindSchema>;
 

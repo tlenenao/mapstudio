@@ -3,6 +3,11 @@ import { ApiFailure } from '../failure.ts';
 // Two bodies of 40 MB must fit in the 300 MB of the service (scripts/pdf-checks/run.mjs measures it). Fastify holds a
 // body twice while it joins its pieces, and one accent makes a text of 80 MB of it.
 
+/** Gives its memory back now. Only before the body goes to the renderer: Node may still be sending it. */
+export function release(body: unknown): void {
+  if (Buffer.isBuffer(body)) (body.buffer as ArrayBuffer).transfer(0);
+}
+
 /** The body, held only once. Its size must be told, as browsers and proxies that wait for the whole body do. */
 export async function readOnce(
   stream: AsyncIterable<Buffer>,
@@ -14,14 +19,19 @@ export async function readOnce(
   if (size > limit) throw new ApiFailure('too-large');
   const body = Buffer.allocUnsafeSlow(size);
   let read = 0;
-  for await (const part of stream) {
-    if (read + part.length > size) throw new ApiFailure('invalid');
-    body.set(part, read);
-    read += part.length;
+  try {
+    for await (const part of stream) {
+      if (read + part.length > size) throw new ApiFailure('invalid');
+      body.set(part, read);
+      read += part.length;
+    }
+    // Never the rest of the memory that was there.
+    if (read !== size) throw new ApiFailure('invalid');
+    return body;
+  } catch (error) {
+    release(body);
+    throw error;
   }
-  // Never the rest of the memory that was there.
-  if (read !== size) throw new ApiFailure('invalid');
-  return body;
 }
 
 // The longest text of a document, but for its files: the path of a drawing.

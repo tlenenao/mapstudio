@@ -12,12 +12,15 @@ import {
 } from '@mapstudio/core';
 import type { Drawn, WebMap } from './web-map.ts';
 
+/** As the editor. It bounds what one request asks of the Portal: 4 maps and 4 basemaps, with 10 items each. */
+export const MAX_MAPS = 4;
+
 /** `seen`: the web maps by item. One that is null, or absent, was not seen. */
 export type Rules = {
   policies: readonly LayerPolicy[];
   protectedLayers: readonly ProtectedLayer[];
   maps: MapSettings;
-  seen: ReadonlyMap<string, WebMap | null>;
+  seen: ReadonlyMap<string, WebMap | 'too-large' | null>;
 };
 export type Refusal = Required<Pick<ApiError, 'block' | 'path' | 'kind'>> & Pick<ApiError, 'layer'>;
 
@@ -36,13 +39,14 @@ function basemapOf({ webmap, basemap }: ShownMap, { basemap: usual }: MapSetting
   return source.from === 'default' ? usual : null;
 }
 
-/** The maps to read before `refusalsOf`. */
-export const itemsOf = (definition: Definition, settings: MapSettings): Set<string> =>
-  new Set(
-    mapsOf(definition)
-      .flatMap((map) => [map.webmap, basemapOf(map, settings)])
-      .filter((item) => item !== null),
-  );
+/** Each map that shows something of the Portal, with the items to read before `refusalsOf`. */
+export const itemsOf = (definition: Definition, settings: MapSettings) =>
+  mapsOf(definition)
+    .map((map) => ({
+      block: map.id,
+      items: [map.webmap, basemapOf(map, settings)].filter((item) => item !== null),
+    }))
+    .filter(({ items }) => items.length > 0);
 
 // All that changes what a map draws, and nothing else: moving its block is not a reason to read the Portal.
 const drawingOf = ({ id, webmap, layers = [], basemap }: ShownMap) => ({
@@ -93,7 +97,9 @@ export function* refusalsOf(
     function* judgeItem(path: string, item: string | null, part: (map: WebMap) => Drawn[]) {
       if (item === null) return;
       const found = seen.get(item);
-      if (found)
+      if (found === 'too-large') {
+        if (protectedLayers.length > 0) yield { block, path, kind: 'map-too-large' as const };
+      } else if (found)
         for (const one of part(found)) {
           if (passed.has(one)) continue;
           const refusals = [...judge(path, neutralLayer(one.key, one.facts.url), one.facts)];
@@ -103,7 +109,8 @@ export function* refusalsOf(
       else if (!before && protectedLayers.length > 0) yield { block, path, kind: 'map-not-seen' as const };
     }
 
-    const shown = webmap === null ? null : seen.get(webmap);
+    const found = webmap === null ? null : seen.get(webmap);
+    const shown = found === 'too-large' ? null : found;
     // By key: the first one, if there are several.
     const first = new Map(shown?.layers.toReversed().map((layer) => [layer.key, layer]));
     for (const [l, setting] of layers.entries()) {

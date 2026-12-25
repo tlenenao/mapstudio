@@ -4,7 +4,7 @@ import type { FastifyRequest } from 'fastify';
 import type { createCatalogue } from '../catalogue/store.ts';
 import type { Deployment } from '../deployment.ts';
 import { ApiFailure } from '../failure.ts';
-import { itemsOf, mapsOf, type Rules, refusalsOf } from './check.ts';
+import { itemsOf, MAX_MAPS, mapsOf, type Rules, refusalsOf } from './check.ts';
 import type { Drawn } from './web-map.ts';
 
 /** The exact versions of the indicators that a definition reads, wherever they are in it. */
@@ -27,15 +27,25 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
     definition: Definition,
     isFresh: boolean,
   ): Promise<Rules & { isWhole: boolean }> {
-    const seeing = Promise.all(
-      [...itemsOf(definition, maps)].map(async (item) => [item, await seeMap(item, isFresh)] as const),
+    const items = new Set(
+      itemsOf(definition, maps)
+        .slice(0, MAX_MAPS)
+        .flatMap(({ items }) => items),
     );
+    const seeing = Promise.all([...items].map(async (item) => [item, await seeMap(item, isFresh)] as const));
     const [{ policies, indicators, isWhole }, seen] = await Promise.all([
       // The version that the page reads still hides its small numbers, whatever was published since.
       catalogue.protection(indicatorsOf(definition.pages), log),
       seeing,
     ]);
     return { policies, maps, isWhole, protectedLayers: protectedLayers(indicators), seen: new Map(seen) };
+  }
+  /** More maps than the editor allows, unless `before` had as many: removing one is always allowed. */
+  function refuseMany(definition: Definition, before: Definition | null): void {
+    const shown = itemsOf(definition, maps);
+    const [first] = shown.slice(MAX_MAPS);
+    if (first && !(before && shown.length <= itemsOf(before, maps).length))
+      throw new ApiFailure('style-refused', { block: first.block, path: '/webmap', kind: 'too-many-maps' });
   }
   async function refuse(definition: Definition, rules: Rules, before: Definition | null): Promise<void> {
     const passed = new Set<Drawn>();
@@ -54,7 +64,10 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
     /** To call outside a transaction: it waits for the Portal. What it gives judges a change, inside one. */
     async forChange(asked: Asked, next: Definition) {
       const rules = await rulesFor(asked, next, false);
-      return (before: Definition, now: Definition): Promise<void> => refuse(now, rules, before);
+      return async (before: Definition, now: Definition): Promise<void> => {
+        refuseMany(now, before);
+        await refuse(now, rules, before);
+      };
     },
     /** `drawnMaps`: the blocks of the file that hold a map. The web maps are read again: they may have changed. */
     async forExport(asked: Asked, definition: Definition, drawnMaps: readonly string[]): Promise<void> {
@@ -62,6 +75,7 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
       // Nobody could judge it.
       if (drawnMaps.some((id) => !maps.has(id))) throw new ApiFailure('invalid');
       if (maps.size === 0) return;
+      refuseMany(definition, null);
       const rules = await rulesFor(asked, definition, true);
       if (!rules.isWhole) throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
       await refuse(definition, rules, null);

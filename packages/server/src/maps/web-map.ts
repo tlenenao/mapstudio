@@ -20,21 +20,22 @@ const MAX_KEY = 100;
 const MAX_HOSTS = 50;
 const MAX_HOST = 253;
 const MAX_DEPTH = 100;
-const MAX_BYTES = 4 * 1024 * 1024;
-// Values, not bytes, make the reading slow: JSON.parse takes 100 ms for 200 000 names. A large real map has half of it.
-const MAX_VALUES = 100_000;
+// Of one answer. 300 layers with their popups and their drawings take 1 to 1.5 MB.
+const MAX_BYTES = 2 * 1024 * 1024;
+// Values, not bytes, make the reading slow: 50 000 names take 40 to 80 ms at once. 300 layers have 160 each.
+const MAX_VALUES = 50_000;
 /** Values that are read before the service does something else. */
 const STEP = 2000;
-/** Drawings and images whose layers are in another item. */
+/** Drawings and images whose layers are in another item: two questions each. The others stay unknown. */
 const MAX_ITEMS = 10;
 /** Letters of what is kept of a map. With the numbers below, 50 MB at most for the service. */
 const MAX_KEPT = 100_000;
 const KEPT_MAPS = 200;
 const KEPT_BY_PERSON = 40;
-/** Bytes of all the maps that are being received. */
-const MAX_RECEIVED = 64 * 1024 * 1024;
-const QUESTIONS_AT_ONCE = 5;
-const QUESTIONS_WAITING = 200;
+/** For the service: the two exports and the writes already take most of its 300 MB. */
+const MAPS_AT_ONCE = 3;
+/** For a turn, then for the items of one map. */
+const MAX_WAIT_MS = 10_000;
 
 // What the SDK draws in a web map, by the name of its kind. Not here: `CatalogLayer`, whose rows say which layers to
 // draw, and any kind that comes later. Nobody can say what they draw.
@@ -291,6 +292,8 @@ function* readLayers(layers: unknown[], usual: string, budget: Budget, inItems: 
 }
 
 function* readMap(data: unknown): Reading<{ map: WebMap; inItems: InItem[] }> {
+  // Perhaps not for long: asked again the next time.
+  if (data === null) throw new ApiFailure('unavailable', { reason: 'PORTAL_EMPTY' });
   if (!isObject(data) || !Array.isArray(data.operationalLayers)) throw notAMap();
   const { operationalLayers, baseMap = {} } = data;
   if (!isObject(baseMap)) throw notAMap();
@@ -322,7 +325,8 @@ function* readInfo(data: unknown): Reading<unknown> {
 /** The addresses in the item of a layer, or null when it is not of the kind that the layer says. */
 function* readItem(info: unknown, data: unknown, kind: string): Reading<string[] | null> {
   if (!isObject(info) || info.type !== (kind === 'WMS' ? 'WMS' : 'Feature Collection')) return null;
-  if (!isObject(data)) return null;
+  // An ordinary WMS has only its address.
+  if (!isObject(data) && !(data === null && kind === 'WMS')) return null;
   const found = yield* addressesOf({ url: info.url ?? '', data }, kind, createBudget());
   return found && [...found.addresses, ...found.pictures];
 }
@@ -341,67 +345,77 @@ function countValues(part: Uint8Array): number {
 /** Reads the answers one at a time, and lets the service do something else between two of them. */
 function createReading() {
   let line: Promise<unknown> = Promise.resolve();
-  let received = 0;
   return async <T>(response: Response, read: (data: unknown) => Reading<T>): Promise<T> => {
     const parts: Uint8Array[] = [];
     let size = 0;
     let values = 0;
-    try {
-      // Leaving the loop cancels the rest.
-      for await (const part of response.body ?? []) {
-        size += part.length;
-        received += part.length;
-        if (size > MAX_BYTES) throw tooLarge();
-        if (received > MAX_RECEIVED) throw new ApiFailure('unavailable', { reason: 'PORTAL_BUSY' });
-        values += countValues(part);
-        if (values > MAX_VALUES) throw tooLarge();
-        parts.push(part);
-      }
-      const turn = line.then(async () => {
-        await pause();
-        const data: unknown = JSON.parse(Buffer.concat(parts).toString('utf8'));
-        await pause();
-        // ArcGIS gives its errors with status 200. For a missing item too, or a forbidden one.
-        if (isObject(data) && data.error) throw new ApiFailure('unavailable', { reason: 'PORTAL_ERROR' });
-        const reading = read(data);
-        let step = reading.next();
-        while (!step.done) {
-          await pause();
-          step = reading.next();
-        }
-        return step.value;
-      });
-      line = turn.catch(() => {});
-      return await turn;
-    } finally {
-      received -= size;
+    // Leaving the loop cancels the rest.
+    for await (const part of response.body ?? []) {
+      size += part.length;
+      if (size > MAX_BYTES) throw tooLarge();
+      values += countValues(part);
+      if (values > MAX_VALUES) throw tooLarge();
+      parts.push(part);
     }
+    const turn = line.then(async () => {
+      await pause();
+      const text = Buffer.concat(parts).toString('utf8');
+      parts.length = 0;
+      // The Portal gives nothing for an item without data.
+      const data: unknown = text === '' ? null : JSON.parse(text);
+      await pause();
+      // ArcGIS gives its errors with status 200. For a missing item too, or a forbidden one.
+      if (isObject(data) && data.error) throw new ApiFailure('unavailable', { reason: 'PORTAL_ERROR' });
+      const reading = read(data);
+      let step = reading.next();
+      while (!step.done) {
+        await pause();
+        step = reading.next();
+      }
+      return step.value;
+    });
+    line = turn.catch(() => {});
+    return turn;
   };
 }
 
-/** `atOnce` questions for each person. The next ones wait, so that a slow map delays nobody else. */
-function createTurns(atOnce: number, waiting: number) {
-  const people = new Map<string, { running: number; queue: (() => void)[] }>();
+/** One map at a time for each person, so that many maps delay nobody else, and `MAPS_AT_ONCE` for the service. */
+function createTurns() {
+  const reading = new Set<string>();
+  const waiting: { person: string; start: () => void }[] = [];
+  const next = () => {
+    const at = waiting.findIndex(({ person }) => !reading.has(person));
+    if (at < 0 || reading.size >= MAPS_AT_ONCE) return;
+    for (const { person, start } of waiting.splice(at, 1)) {
+      reading.add(person);
+      start();
+    }
+  };
   return async <T>(person: string, ask: () => Promise<T>): Promise<T> => {
-    const line = people.get(person) ?? { running: 0, queue: [] };
-    people.set(person, line);
-    if (line.running < atOnce) line.running++;
-    else if (line.queue.length >= waiting) throw new ApiFailure('unavailable', { reason: 'PORTAL_BUSY' });
-    else await new Promise<void>((resolve) => line.queue.push(resolve));
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    const one = { person, start: resolve };
+    const timer = setTimeout(() => {
+      waiting.splice(waiting.indexOf(one), 1);
+      reject(new ApiFailure('unavailable', { reason: 'PORTAL_BUSY' }));
+    }, MAX_WAIT_MS);
+    waiting.push(one);
+    next();
+    await promise.finally(() => clearTimeout(timer));
     try {
       return await ask();
     } finally {
-      const next = line.queue.shift();
-      // It takes the place that this one leaves.
-      if (next) next();
-      else if (--line.running === 0) people.delete(person);
+      reading.delete(person);
+      next();
     }
   };
 }
 
 export type MapReader = ReturnType<typeof createMapReader>;
 
-/** The maps of the Portal, as this person sees them. Null: not seen, and the log says why. */
+/**
+ * The maps of the Portal, as this person sees them. Null: not seen, and the log says why. `too-large`: only the
+ * person can change it.
+ */
 export function createMapReader(portal: {
   portalUrl: string;
   fetch: typeof globalThis.fetch;
@@ -412,7 +426,7 @@ export function createMapReader(portal: {
     ...{ now: portal.now, answers: KEPT_MAPS, atOnce: Number.POSITIVE_INFINITY },
     share: { answers: KEPT_BY_PERSON, of: (key) => key.slice(key.indexOf('/')) },
   });
-  const inTurn = createTurns(QUESTIONS_AT_ONCE, QUESTIONS_WAITING);
+  const inTurn = createTurns();
   const reading = createReading();
 
   /** Judged with the token that shows the map: what the person cannot see is not known. */
@@ -428,12 +442,15 @@ export function createMapReader(portal: {
     const response = await askPortal(portal, token, `content/items/${item}/data`);
     try {
       const { map, inItems } = await reading(response, readMap);
-      if (inItems.length > MAX_ITEMS) throw tooLarge();
-      for (const one of inItems)
+      const start = performance.now();
+      for (const one of inItems.slice(0, MAX_ITEMS)) {
+        if (performance.now() - start > MAX_WAIT_MS)
+          throw new ApiFailure('unavailable', { reason: 'PORTAL_SLOW' });
         await open(token, one).catch((error) => {
-          // An item that is not shown, or too large: the layer stays unknown.
-          if (!['PORTAL_ERROR', 'MAP_TOO_LARGE'].includes(reasonOf(error))) throw error;
+          // An item that is not shown, too large or not a JSON: the layer stays unknown.
+          if (!['PORTAL_ERROR', 'MAP_TOO_LARGE', 'SyntaxError'].includes(reasonOf(error))) throw error;
         });
+      }
       const text = JSON.stringify(map);
       if (text.length > MAX_KEPT) throw tooLarge();
       // A copy: a piece of a text would keep all of it in memory.
@@ -450,13 +467,14 @@ export function createMapReader(portal: {
     item: string,
     log: Pick<FastifyBaseLogger, 'warn'>,
     isFresh = false,
-  ): Promise<WebMap | null> => {
+  ): Promise<WebMap | 'too-large' | null> => {
     try {
       // By person: another one may not see this map.
       const key = `${item}/${username}`;
       const found = await remember(key, () => inTurn(username, () => ask(token, item)), isFresh);
       if (found && 'map' in found) return found.map;
       log.warn({ reason: found?.refused }, 'web map not seen');
+      if (found?.refused === 'MAP_TOO_LARGE') return 'too-large';
     } catch (error) {
       log.warn({ reason: reasonOf(error) }, 'web map not seen');
     }

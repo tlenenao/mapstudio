@@ -272,6 +272,48 @@ describeWithDatabase('the policies of the layers', () => {
     expect(await exported(reader, url, 1)).toEqual({ status: 409, body: { error: 'conflict', revision: 2 } });
     expect((await exported(reader, url, 2)).status).toBe(200);
   });
+  test('4 maps in a page: the others are refused, and those that are there can be removed', async () => {
+    const maps = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        ...block((from + i + 1).toString(16).padStart(32, '0')),
+        id: `map-${from + i}`,
+      }));
+    const patches = (blocks: object[]) =>
+      blocks.map((value) => ({ op: 'add', path: '/pages/0/blocks/0', value }));
+    let asked = 0;
+    portal.item = async () => {
+      asked++;
+      return Response.json(mapOf(TOOLS));
+    };
+    const url = await open(reader);
+    expect((await reader('PATCH', url, retitle('', 1, { patches: patches(maps(0, 4)) }))).status).toBe(200);
+    const fifth = { error: 'style-refused', kind: 'too-many-maps', path: '/webmap' };
+    asked = 0;
+    const many = await reader('PATCH', url, retitle('', 2, { patches: patches(maps(4, 100)) }));
+    expect(many).toMatchObject({ status: 422, body: fifth });
+    expect(asked).toBeLessThanOrEqual(4);
+    // One without a web map draws nothing.
+    const empty = [{ ...block(null), id: 'empty' }];
+    expect((await reader('PATCH', url, retitle('', 2, { patches: patches(empty) }))).status).toBe(200);
+
+    // Written before this limit, or copied.
+    const { body } = await reader('POST', '/api/definitions', {
+      definition: { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks: maps(0, 6) }] },
+      layout: null,
+    });
+    const old = `/api/definitions/${body.id}`;
+    await reader('PUT', `${old}/lock`, {});
+    asked = 0;
+    expect(await exported(reader, old)).toMatchObject({ status: 422, body: { ...fifth, block: 'map-4' } });
+    expect(asked).toBe(0);
+    const remove = [{ op: 'remove', path: '/pages/0/blocks/0' }];
+    expect((await reader('PATCH', old, retitle('', 1, { patches: remove }))).status).toBe(200);
+    const change = [{ op: 'replace', path: '/pages/0/blocks/0/webmap', value: PLAIN_MAP }];
+    expect((await reader('PATCH', old, retitle('', 2, { patches: change }))).status).toBe(200);
+    expect((await exported(reader, old, 3)).status).toBe(422);
+    expect((await reader('PATCH', old, retitle('', 3, { patches: remove }))).status).toBe(200);
+    expect((await exported(reader, old, 4)).status).toBe(200);
+  });
   test('an infographic without a map asks nothing of the Portal', async () => {
     let asked = 0;
     portal.item = async () => {

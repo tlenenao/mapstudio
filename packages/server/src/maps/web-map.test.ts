@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { FORBIDDEN_ITEM, INVALID_TOKEN, json, MISSING_ITEM } from '../testing/service.ts';
-import { createMapReader, webMapOf } from './web-map.ts';
+import { createMapReader, type WebMap, webMapOf } from './web-map.ts';
 
 const HOST = 'https://server.example/arcgis/rest/services';
 const ITEM = 'c'.repeat(32);
@@ -328,7 +328,9 @@ function reading(answer: (url: string) => Promise<Response> = async () => json(m
     clock,
     warn,
     fetch,
-    read: (user = amber, item = ITEM, isFresh = false) => read(user, 'secret-token', item, { warn }, isFresh),
+    // `too-large` for a few tests only.
+    read: (user = amber, item = ITEM, isFresh = false) =>
+      read(user, 'secret-token', item, { warn }, isFresh) as Promise<WebMap | null>,
   };
 }
 test('reads the map with the token of the person, in a header only', async () => {
@@ -372,30 +374,54 @@ test.each<[string, () => Promise<Response>]>([
 });
 test.each<[string, object, string]>([
   ['another kind of item', { widgets: {} }, 'NOT_A_WEB_MAP'],
-  ['more than 4 MB', { ...mapWith(), more: 'a'.repeat(4 * 1024 * 1024) }, 'MAP_TOO_LARGE'],
-  ['more than 100 000 values', { ...mapWith(), more: Array(100_000).fill(0) }, 'MAP_TOO_LARGE'],
+  ['more than 2 MB', { ...mapWith(), more: 'a'.repeat(2 * 1024 * 1024) }, 'MAP_TOO_LARGE'],
+  ['more than 50 000 values', { ...mapWith(), more: Array(50_000).fill(0) }, 'MAP_TOO_LARGE'],
 ])('%s is not read again and again', async (_, content, reason) => {
   const { fetch, read, warn } = reading(async () => json(content));
-  expect(await read()).toBe(null);
-  expect(await read()).toBe(null);
+  // Not as a map that the Portal does not show: the person can make this one smaller.
+  const answer = reason === 'MAP_TOO_LARGE' ? 'too-large' : null;
+  expect(await read()).toBe(answer);
+  expect(await read()).toBe(answer);
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(warn).toHaveBeenLastCalledWith({ reason }, 'web map not seen');
   // An export reads all again.
   await read(amber, ITEM, true);
   expect(fetch).toHaveBeenCalledTimes(2);
 });
-test('5 maps at once for each person: the others wait, and nobody waits for someone else', async () => {
+test('one map at once for each person, 3 for the service: the others wait their turn', async () => {
   const release = Promise.withResolvers<void>();
-  const { fetch, read } = reading(async (url) => {
-    if (!url.includes(ITEM)) await release.promise;
+  let [now, most] = [0, 0];
+  const { fetch, read } = reading(async () => {
+    most = Math.max(most, ++now);
+    await release.promise;
+    now--;
     return json(mapWith());
   });
-  const all = Array.from({ length: 300 }, (_, i) => read(amber, i.toString(16).padStart(32, '0')));
-  expect(await read({ ...amber, username: 'jade' })).not.toBe(null);
-  expect(fetch).toHaveBeenCalledTimes(6);
+  const ask = (username: string, maps: number) =>
+    Array.from({ length: maps }, (_, i) => read({ ...amber, username }, i.toString(16).padStart(32, '0')));
+  const all = ask('amber', 40);
+  await new Promise(setImmediate);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  for (let i = 0; i < 10; i++) all.push(...ask(`person-${i}`, 10));
+  await new Promise(setImmediate);
+  expect(fetch).toHaveBeenCalledTimes(3);
   release.resolve();
-  // A flood is not kept waiting.
-  expect((await Promise.all(all)).filter(Boolean)).toHaveLength(205);
+  expect((await Promise.all(all)).filter(Boolean)).toHaveLength(140);
+  expect(most).toBe(3);
+});
+test('nobody waits more than 10 seconds for a turn', async () => {
+  vi.useFakeTimers();
+  try {
+    const { fetch, read, warn } = reading(() => new Promise(() => {}));
+    void read();
+    const second = read(amber, '0'.repeat(32));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await second).toBe(null);
+    expect(warn).toHaveBeenCalledWith({ reason: 'PORTAL_BUSY' }, 'web map not seen');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 test('reads again what it keeps when asked to, and keeps the new answer', async () => {
   let layers: unknown[] = [];
@@ -416,11 +442,13 @@ test('an export does not take the answer of a question asked before it', async (
     return answer;
   });
   const old = read();
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
   layers = [layer({ url: `${HOST}/Repairs/FeatureServer/0` })];
-  expect((await read(amber, ITEM, true))?.layers).toHaveLength(1);
+  const fresh = read(amber, ITEM, true);
   release.resolve();
+  expect((await fresh)?.layers).toHaveLength(1);
   expect((await old)?.layers).toHaveLength(0);
-  // The old answer came last, and does not replace the new one.
+  // Nor is the old answer kept.
   expect((await read())?.layers).toHaveLength(1);
   expect(fetch).toHaveBeenCalledTimes(2);
 });
@@ -441,6 +469,7 @@ describe('a layer whose content is in an item', () => {
   const notes = { type: 'Feature Collection', layerType: 'ArcGISFeatureLayer', itemId: OTHER };
   const wms = { layerType: 'WMS', itemId: OTHER, url: 'https://a.example/wms' };
   const drawings = { layers: [{ layerDefinition: {}, featureSet: {} }] };
+  const EMPTY = {};
   test.each<[string, object, object, object, unknown]>([
     ['drawings', notes, { type: 'Feature Collection', url: null }, drawings, image()],
     [
@@ -466,10 +495,21 @@ describe('a layer whose content is in an item', () => {
       { mapUrl: 'https://c.example/wms' },
       image('https://a.example', 'https://b.example', 'https://c.example'),
     ],
+    // As the Portal gives an ordinary WMS.
+    [
+      'a WMS without data',
+      wms,
+      { type: 'WMS', url: 'https://b.example/wms' },
+      EMPTY,
+      image('https://a.example', 'https://b.example'),
+    ],
+    ['drawings without data', notes, { type: 'Feature Collection' }, EMPTY, UNKNOWN],
     ['an item that is no identifier', { ...notes, itemId: '../../portals/self' }, {}, {}, UNKNOWN],
   ])('%s', async (_, one, info, data, expected) => {
     const { fetch, read } = reading(async (url) =>
-      json(url.includes(ITEM) ? mapWith(layer(one)) : url.includes('/data?') ? data : info),
+      data === EMPTY && url.includes(`${OTHER}/data?`)
+        ? new Response('')
+        : json(url.includes(ITEM) ? mapWith(layer(one)) : url.includes('/data?') ? data : info),
     );
     expect((await read())?.layers).toEqual(expected);
     for (const [url, init] of fetch.mock.calls) {
@@ -481,7 +521,26 @@ describe('a layer whose content is in an item', () => {
   });
 });
 
-// The service answers nobody else meanwhile: a map of 3.9 MB held it for 21 seconds.
+test('reads 10 items for one map, and the layers of the others stay unknown', async () => {
+  const notes = (i: number) => ({
+    ...{ id: `n${i}`, type: 'Feature Collection', layerType: 'ArcGISFeatureLayer' },
+    itemId: i.toString(16).padStart(32, '0'),
+  });
+  const { fetch, read } = reading(async (url) =>
+    json(
+      url.includes(ITEM)
+        ? mapWith(...Array.from({ length: 12 }, (_, i) => notes(i)))
+        : url.includes('/data?')
+          ? { layers: [] }
+          : { type: 'Feature Collection' },
+    ),
+  );
+  const map = await read();
+  expect(map?.layers.map(({ facts }) => facts.sublayers)).toEqual([...Array(10).fill([]), ...[null, null]]);
+  expect(fetch).toHaveBeenCalledTimes(21);
+});
+
+// The service answers nobody else meanwhile: a map of 3.9 MB once held it for 21 seconds.
 describe('the largest maps never hold the service', () => {
   const many = <T>(length: number, make: (i: number) => T) => Array.from({ length }, (_, i) => make(i));
   const file = (...layers: unknown[]) => JSON.stringify(mapWith(...layers));
@@ -506,16 +565,16 @@ describe('the largest maps never hold the service', () => {
       ),
     ],
     ...['%2525', '%25', '\\u00', 'work', '/', ' ', 'a', '%41'].flatMap((sign): [string, string][] => {
-      const text = sign.repeat(3_900_000 / JSON.stringify(sign).length);
+      const text = sign.repeat(1_900_000 / JSON.stringify(sign).length);
       return [
         [`a long text of ${sign}`, file(layer({ text }))],
         [`a long picture of ${sign}`, file(layer({ popupInfo: `https://a.example/${text}` }))],
       ];
     }),
-    ['as many values as allowed', file(layer(Object.fromEntries(many(99_900, (i) => [`key${i}`, `/${i}`]))))],
+    ['as many values as allowed', file(layer(Object.fromEntries(many(49_900, (i) => [`key${i}`, `/${i}`]))))],
     [
       'as many pictures as allowed',
-      file(layer({ popupInfo: many(99_000, (i) => `https://a.example/${i}/MapServe%7`) })),
+      file(layer({ popupInfo: many(49_000, (i) => `https://a.example/${i}/MapServe%7`) })),
     ],
     [
       'groups in groups',

@@ -16,7 +16,7 @@ import { idOf } from '../definitions/routes.ts';
 import type { createStore } from '../definitions/store.ts';
 import { ApiFailure, parse, reasonOf } from '../failure.ts';
 import type { Judge } from '../maps/judge.ts';
-import { outline, readOnce } from './body.ts';
+import { outline, readOnce, release } from './body.ts';
 
 const EXPORTS_PER_DAY = 30;
 // The memory of the service holds no more: scripts/pdf-checks/run.mjs measures it.
@@ -150,10 +150,18 @@ export const exportRoutes =
       async (request, reply) => {
         const { user } = request;
         const id = idOf(request);
-        const { output, revision, drawnMaps } = read(request.body);
-        // A file never tells a revision that does not exist, nor does its trace.
-        if (revision > (await store.revisionOf(user, id))) throw new ApiFailure('invalid');
-        await judge.forExport(request, await store.definitionAt(user, id, revision), drawnMaps);
+        const judged = async () => {
+          const { output, revision, drawnMaps } = read(request.body);
+          // A file never tells a revision that does not exist, nor does its trace.
+          if (revision > (await store.revisionOf(user, id))) throw new ApiFailure('invalid');
+          await judge.forExport(request, await store.definitionAt(user, id, revision), drawnMaps);
+          return { output, revision };
+        };
+        const { output, revision } = await judged().catch((error) => {
+          // Refused, one after the other, they would fill the memory before it is cleaned.
+          release(request.body);
+          throw error;
+        });
         const { raw } = reply;
         const stop = new AbortController();
         const stopFor = (reason: string) => stop.abort(new ApiFailure('unavailable', { reason }));

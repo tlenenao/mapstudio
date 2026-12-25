@@ -138,6 +138,16 @@ test('a layer that the web map draws from elsewhere since is refused', () => {
     { kind: 'type' },
   ]);
 });
+test('a map too large to be judged is refused where it is new, only if something is protected', () => {
+  const seen = new Map([[MAP, 'too-large' as const]]);
+  const refused = [at('/webmap', 'map-too-large'), at('/basemap', 'map-too-large')];
+  expect(atSave(page(), page({}), { seen, protectedLayers: PROTECTED })).toEqual(refused);
+  expect(atExport(page({}), { seen, protectedLayers: PROTECTED })).toEqual(refused);
+  expect(atExport(page({}), { seen })).toEqual([]);
+  // Already there, or being removed.
+  expect(atSave(page({}), page({}), { seen, protectedLayers: PROTECTED })).toEqual([]);
+  expect(atSave(page({}), page(), { seen, protectedLayers: PROTECTED })).toEqual([]);
+});
 test('a map that was not seen stops an export only if something is protected, and never a save', () => {
   const seen = new Map([[MAP, null]]);
   expect(atExport(page({}), { seen })).toEqual([]);
