@@ -152,6 +152,7 @@ export const texts = {
     chooseTitle: 'Quelle version garder ?',
     keepTitle: 'Garder votre version ?',
     keep: 'Garder ma version',
+    notLoaded: 'Les choix possibles n’ont pas pu être chargés. Vérifiez votre connexion, puis réessayez.',
     copyMeans: 'La copie contient tout ce que vous voyez. La version enregistrée ne change pas.',
     styleRefused:
       'Une carte est refusée : une de ses couches est montrée d’une façon que son gestionnaire ne permet pas, ou MapStudio n’a pas pu la vérifier. Reprenez la version enregistrée. Ensuite, choisissez un autre style ou retirez la couche ; si la carte est trop grande, retirez-en des couches dans le Portal.',

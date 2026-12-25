@@ -64,6 +64,14 @@ test.each([
   '@tanstack/query-core/build/modern/mutationCache.js',
   '@tanstack/query-core/build/modern/infiniteQueryBehavior.js',
   '@tiptap/core/dist/index.js',
+  'prosemirror-view/dist/index.js',
+  'prosemirror-transform/dist/index.js',
+  'arcgis-rest-request/dist/esm/utils/warn-deprecated-request-options.js',
+  'arcgis-rest-request/dist/esm/utils/normalize-deprecated-request-options.js',
+  'arcgis-rest-request/dist/esm/utils/sendNoCorsRequest.js',
+  'react-aria-components/dist/private/ListBox.mjs',
+  'react-aria/dist/private/interactions/useLongPress.mjs',
+  'react-aria/dist/private/interactions/useContextMenu.mjs',
 ])('a version of %s without the part to leave out stops the build', (path) => {
   const dir = mkdtempSync(join(tmpdir(), 'unused-'));
   const file = join(dir, path);
@@ -73,6 +81,40 @@ test.each([
     const load = withoutUnused().load as (id: string) => string | null;
     expect(() => load(file)).toThrow('Not once in this version');
     expect(load(join(dir, 'other.js'))).toBeNull();
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('the messages for a developer are left out, and only those', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'unused-'));
+  const file = join(dir, 'node_modules/prosemirror-model/index.js');
+  const source = `export const refuse = (at) => { throw new RangeError("Position " + at + " (out)"); };
+class StepError extends Error {}
+export const step = () => { throw new StepError('read'); };
+export const compared = () => { throw new Error("[tiptap error]: Invalid JSON content"); };
+export const again = (error) => { throw new Error('a', { cause: error }); };
+export const read = (text) => (text ? text : console.warn("Nothing (", String(text)));`;
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, source);
+    const output = (await build({
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [withoutUnused([])],
+      build: { write: false, lib: { entry: file, formats: ['es'] }, minify: false },
+    })) as Rolldown.RolldownOutput[];
+    const code = output[0]?.output[0].code ?? '';
+    const { refuse, step, compared, again, read } = await import(
+      /* @vite-ignore */ `data:text/javascript,${encodeURIComponent(code)}`
+    );
+    expect(() => refuse(3)).toThrow(new RangeError());
+    expect(() => step()).toThrow('read');
+    expect(() => compared()).toThrow('Invalid JSON content');
+    expect(() => again()).toThrow('a');
+    expect(read('kept')).toBe('kept');
+    expect(read('')).toBeUndefined();
+    expect(code).not.toMatch(/Position|Nothing/);
   } finally {
     rmSync(dir, { recursive: true });
   }
