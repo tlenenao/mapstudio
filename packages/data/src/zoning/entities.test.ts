@@ -113,7 +113,7 @@ test('a field that the layer does not have is refused before any query', async (
 });
 test('more than 40,000 entities are refused after the count', async () => {
   for (const [count, expected] of [
-    [40_001, 'refused: too-many-rows'],
+    [40_001, 'refused: too-many-entities'],
     [40_000, 'changed'],
   ] as const) {
     calls = [];
@@ -124,6 +124,10 @@ test('more than 40,000 entities are refused after the count', async () => {
   calls = [];
   await errorOf(read());
   expect(queries()).toHaveLength(1);
+});
+test('a list that is denied is not taken for the data', async () => {
+  serve(ZONE_ROWS, {}, () => ({ error: { code: 403 } }));
+  expect(await errorOf(read())).toBe('denied: entities-denied');
 });
 test('the table is read once for the session, and again after a failure', async () => {
   serve(ZONE_ROWS, {}, () => ({ error: { code: 500 } }));

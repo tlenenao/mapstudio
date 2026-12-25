@@ -162,9 +162,13 @@ function problemsOf(kind: ChartKind, input: ChartInput): ChartProblem[] {
     const marks = marksOf(input.result);
     if (valuesOf(marks).length === 0) return [marks.some(({ masked }) => masked) ? 'all-masked' : 'no-data'];
   }
-  const problems = shape.problems(input);
+  const { split, series = [], seriesMasked } = input.result;
+  // Asked, but all of it is protected, or there is no row.
+  const none = seriesMasked ? 'all-masked' : 'no-data';
+  const lacking = split && series.length === 0 ? none : 'needs-series';
+  const problems = shape.problems(input).map((problem) => (problem === 'needs-series' ? lacking : problem));
   if (!hasPanels(kind, input) || problems.some((problem) => !isAdvice(problem))) return problems;
-  return (input.result.series?.length ?? 0) < 2 ? ['needs-series'] : problems;
+  return series.length < 2 ? [lacking] : problems;
 }
 
 // The drawing stays, without one of its details.

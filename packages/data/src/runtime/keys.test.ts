@@ -263,6 +263,6 @@ describe('through the client', () => {
       { ...scope, entity: { level: 'zone', code: 'Z02' } },
       never,
     );
-    await expect(asked).rejects.toMatchObject({ code: 'denied', reason: null });
+    await expect(asked).rejects.toMatchObject({ code: 'denied', reason: 'entities-denied' });
   });
 });

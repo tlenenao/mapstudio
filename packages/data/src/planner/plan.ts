@@ -35,6 +35,9 @@ export type RefusalReason =
   | 'no-pagination'
   | 'too-many-queries'
   | 'too-many-rows'
+  // Of the list of entities, not of the figures.
+  | 'too-many-entities'
+  | 'entities-denied'
   | 'others-not-computable'
   | 'split-not-computable'
   | 'spread-not-computable'

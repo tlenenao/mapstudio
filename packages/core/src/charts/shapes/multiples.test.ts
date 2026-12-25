@@ -124,6 +124,10 @@ test('a series or a group is highlighted', () => {
 test('without series, says what is missing; another form ignores the option', () => {
   expect(chartProblems('bar', inputWith(resultOf()))).toEqual(['needs-series']);
   expect(textsOf(draw('bar', resultOf())).join(' ')).toBe('Il faut un second regroupement');
+  // Every column is protected: none is given.
+  const none = { ...splitOf(resultOf(), [1, 1]), series: [] };
+  expect(chartProblems('bar', inputWith({ ...none, seriesMasked: true }))).toEqual(['all-masked']);
+  expect(chartProblems('bar', inputWith(none))).toEqual(['no-data']);
   expect(chartProblems('stacked-bar-100', inputWith(resultOf()))).toEqual([]);
   expect(chartProblems('line', inputWith(splitOf(resultOf(), [1, 1])))).toEqual(['not-ordered']);
 });

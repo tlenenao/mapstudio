@@ -374,6 +374,10 @@ export function createDataClient({
         const [found = []] = await load(url, layer, [query], inner, MAX_ENTITIES);
         if (found.length <= MAX_INLINE_ROWS) return entitiesOf(zoning, found);
         return (await inWorker([found], { zoning }, inner)).entities;
+      }).catch((error: DataError) => {
+        // The figures may be allowed, and a shorter period would change nothing.
+        if (error.reason === 'too-many-rows') throw new DataError('refused', 'too-many-entities');
+        throw error.code === 'denied' ? new DataError('denied', 'entities-denied') : error;
       });
     });
   const tablesOf = async (path: readonly Zoning[], stop: AbortSignal) =>

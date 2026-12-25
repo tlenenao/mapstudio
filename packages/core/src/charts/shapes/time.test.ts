@@ -400,6 +400,8 @@ test('areas that stop before a last period that is not over are not provisional'
 test.each<[string, DataResult, string[]]>([
   ['no series', byMonth([1, 2]), ['needs-series']],
   ['one series', crossed([[1, 2]]), ['needs-series']],
+  ['every series protected', { ...crossed([[1, 2]]), series: [], seriesMasked: true }, ['all-masked']],
+  ['no row at all', { ...crossed([[0, 0]]), series: [] }, ['no-data']],
   ['seven series', crossed(wave(7, 3)), ['too-many-slices']],
   ['zones', resultOf(), ['not-ordered']],
   ['rates', crossed(wave(2, 3), { additivity: 'ratio' }), ['not-additive']],
@@ -566,6 +568,8 @@ test.each<[string, DataResult, string[]]>([
     ['masked-values'],
   ],
   ['three periods', crossed(wave(3, 3)), ['not-two-periods']],
+  ['every series protected', { ...crossed(wave(3, 2)), series: [], seriesMasked: true }, ['all-masked']],
+  ['no row at all', { ...crossed([[0, 0]]), series: [] }, ['no-data']],
   ['thirteen groups', compared(Array.from({ length: 13 }, () => [1, 2])), ['too-many-points']],
   ['one group', compared([[1, 2]]), []],
 ])('slopes, problems: %s', (_, result, expected) => {
