@@ -56,15 +56,17 @@ export function ComboBox({
       items={shown.map(({ value, label }) => ({ id: value, label }))}
       value={value}
       onChange={(key) => {
+        // Null: its name is erased, to write another one.
+        if (key === null) return;
         setTyped(null);
-        if (key !== null && key !== value) onChange(`${key}`);
+        if (key !== value) onChange(`${key}`);
       }}
       inputValue={(isFocused ? typed : null) ?? chosen?.label ?? ''}
       onInputChange={(text) => setTyped(text === chosen?.label ? null : text)}
-      // Left half written, the field says again what is chosen.
+      // Left half written, the field says again what is chosen. Called again at some keys, while it keeps the focus.
       onFocusChange={(isFocused) => {
         setFocused(isFocused);
-        setTyped(null);
+        if (!isFocused) setTyped(null);
       }}
       allowsEmptyCollection
     >

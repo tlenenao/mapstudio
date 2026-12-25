@@ -25,7 +25,11 @@ import {
   type VersionState,
 } from './useBlockData.ts';
 
-const result = (total: number) => ({ indicator: 'x@1', total, period: null }) as DataResult;
+const result = (total: number) =>
+  ({
+    ...{ indicator: 'x@1', total, period: null, compare: 'none', points: [] as DataResult['points'] },
+    grouping: { kind: 'none' },
+  }) as DataResult;
 const loading: BlockData = { status: 'loading' };
 
 test('nothing changed: the same Map, and the same entries', () => {
@@ -459,7 +463,7 @@ describe('in a page', async () => {
       const { noReference, noOther, errors } = texts.data;
       await tab.expectShown({
         ...{ status: 'ready', loaded: { result: { total: 240 }, others: [], reference: null } },
-        failed: [noOther(errors.refused), noReference(errors.denied)],
+        failed: [noOther('Pièces changées', errors.refused), noReference(errors.denied)],
       });
       tab.run.mockResolvedValue(result(5));
       tab.reference.mockResolvedValue(result(9));
@@ -469,6 +473,53 @@ describe('in a page', async () => {
       });
       expect(tab.last()).not.toHaveProperty('failed');
       expect(tab.run.mock.calls.map(([{ id }]) => id)).toEqual(['repairs', 'parts', 'parts']);
+    });
+    test('what another try cannot change says so, unless another part can still come', async () => {
+      const refused = new DataError('refused', 'unknown-dimension');
+      tab.reference.mockRejectedValue(new DataError('denied'));
+      tab.run.mockImplementation(async ({ id }) => {
+        if (id === 'parts') throw refused;
+        return result(240);
+      });
+      tab.show(page(REPAIRS, 2024, { with: [versionOf(PARTS)] }));
+      await tab.expectShown({ status: 'ready', failed: [expect.any(String)], isLasting: true });
+      tab.show(page(REPAIRS, 2024, { ...wide, with: [versionOf(PARTS)] }));
+      await tab.expectShown({ status: 'ready', failed: [expect.any(String), expect.any(String)] });
+      expect(tab.last()).not.toHaveProperty('isLasting');
+      tab.run.mockRejectedValue(new DataError('refused', 'unknown-entity'));
+      tab.show(page(REPAIRS, 2023));
+      await tab.expectShown({
+        ...{ status: 'error', isLasting: true },
+        message: texts.data.refusals['unknown-entity'],
+      });
+    });
+    test('a group hidden for one indicator is hidden for all, and the block is then left alone', async () => {
+      const point = (key: string, value: number | null) =>
+        value === null ? { key, label: key, value, masked: true as const } : { key, label: key, value };
+      tab.run.mockImplementation(async ({ id }) => ({
+        ...result(90),
+        ...{ indicator: `${id}@1`, points: [point('a', 50), point('b', id === 'parts' ? null : 40)] },
+      }));
+      const groupBy = { kind: 'dimension', dimension: 'zone', limit: 4 };
+      tab.show(page(REPAIRS, 2024, { groupBy, with: [versionOf(PARTS)] }));
+      const hidden = { total: null, totalMasked: true, points: [point('a', 50), point('b', null)] };
+      await tab.expectShown({ status: 'ready', loaded: { result: hidden, others: [hidden] } });
+      const shown = tab.last();
+      // The same block twice: neither takes the place of the other.
+      const twice = page(REPAIRS, 2024, { groupBy, with: [versionOf(PARTS)] });
+      const [block] = pageOf(twice).blocks;
+      if (block) pageOf(twice).blocks.push({ ...block, id: 'b' });
+      tab.show(twice);
+      await settle();
+      expect(tab.last()).toBe(shown);
+    });
+    test('another indicator that a block of its own already asked for is masked too', async () => {
+      const month = { groupBy: { kind: 'time', unit: 'month' } };
+      tab.show(page(PARTS, 2024, month));
+      await tab.expectShown({ status: 'ready' });
+      tab.show(page(REPAIRS, 2024, { ...month, with: [versionOf(PARTS)] }));
+      await tab.expectShown({ status: 'ready', loaded: { others: [{ total: 240 }] } });
+      expect(tab.run).toHaveBeenCalledTimes(2);
     });
     test('the main one that failed is the failure of the block', async () => {
       tab.run.mockRejectedValue(new DataError('denied'));

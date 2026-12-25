@@ -294,6 +294,20 @@ describe('compose', () => {
         ['d', 'partial', 'Sans référence. Ni autre.'],
       ]);
     });
+    it('one that another try cannot change', async () => {
+      const [lasting, passing] = [
+        { status: 'error', message: 'x', isLasting: true },
+        { status: 'error', message: 'x' },
+      ];
+      const { problems } = await composed(definitionOf(kpi('k'), donut, cited), {
+        k: lasting,
+        d: passing,
+      } as never);
+      expect(problems).toEqual([
+        { block: 'k', kind: 'error', detail: 'x', isLasting: true },
+        { block: 'd', kind: 'error', detail: 'x' },
+      ]);
+    });
     it('a form that nobody can draw yet, which stops neither the page nor its other blocks', async () => {
       const map: Block = { ...donut, kind: 'locator-map' };
       const page = definitionOf(map, kpi('k'), cited);

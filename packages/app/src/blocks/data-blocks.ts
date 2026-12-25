@@ -96,16 +96,16 @@ export function updateIndicators(data: DataRequest, offered: readonly Indicator[
   });
 }
 
+/** Whether it can be cut that way. */
+export const knows = ({ date, dimensions }: Indicator, by: GroupBy | SplitBy): boolean =>
+  by.kind === 'none' ||
+  (by.kind === 'time' ? date !== null : dimensions.some(({ id }) => id === by.dimension));
+
 export function changeIndicator(data: DataRequest, indicator: Indicator): void {
   const { groupBy, splitBy, entity, reference } = data;
-  const knows = (by: GroupBy | SplitBy) =>
-    by.kind === 'none' ||
-    (by.kind === 'time'
-      ? indicator.date !== null
-      : indicator.dimensions.some(({ id }) => id === by.dimension));
   data.indicator = refOf(indicator);
-  if (!knows(groupBy)) data.groupBy = groupFor(indicator);
-  if (splitBy && (!knows(splitBy) || data.groupBy.kind === 'none')) data.splitBy = null;
+  if (!knows(indicator, groupBy)) data.groupBy = groupFor(indicator);
+  if (splitBy && (!knows(indicator, splitBy) || data.groupBy.kind === 'none')) data.splitBy = null;
   if (!indicator.date) data.compare = 'none';
   // Those of the page stay: the block says that it cannot follow them.
   if (entity && !Object.hasOwn(indicator.entityFields, entity.level)) delete data.entity;

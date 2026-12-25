@@ -72,6 +72,8 @@ export type BlockProblem = {
   // The missing characters, the message of the error or of what is missing, the problem of the chart, the name of the source, or `text` for
   // words that are off the sheet.
   detail: string;
+  // Of `error` and `partial`: another try would fail the same way.
+  isLasting?: true;
 };
 export type Composition = {
   // What was composed: the one of the editor may already be newer.
@@ -169,13 +171,14 @@ function sourcesOf(data: BlockData | null): DataResult['source'][] {
 
 const isData = (block: Block) => block.type === 'kpi' || block.type === 'chart';
 
-function dataProblem(block: Block, data: BlockData): Pick<BlockProblem, 'kind' | 'detail'> | null {
+function dataProblem(block: Block, data: BlockData): Omit<BlockProblem, 'block'> | null {
   if (data.status === 'loading') return { kind: 'loading', detail: '' };
-  if (data.status === 'error') return { kind: 'error', detail: data.message };
+  const lasting = data.isLasting && { isLasting: data.isLasting };
+  if (data.status === 'error') return { kind: 'error', detail: data.message, ...lasting };
   const { loaded, failed } = data;
   const { result } = loaded;
   // Before the form of a chart, which would only say that it lacks what failed.
-  if (failed) return { kind: 'partial', detail: failed.join(' ') };
+  if (failed) return { kind: 'partial', detail: failed.join(' '), ...lasting };
   if (block.type === 'chart') {
     const input = chartInputOf(loaded, block.options);
     const problem = chartRefusal(block.kind, input) ?? chartProblems(block.kind, input)[0];
@@ -265,7 +268,7 @@ export async function compose(
     const add = (kind: BlockProblem['kind'], detail = '') => problems.push({ block: block.id, kind, detail });
     const data = dataOf(block);
     const problem = data && dataProblem(block, data);
-    if (problem) add(problem.kind, problem.detail);
+    if (problem) problems.push({ block: block.id, ...problem });
     const missing = missingIn(shown.content, theme);
     if (missing) add('missing-glyph', missing);
     const pictured = shown.content.kind === 'drawing' || shown.content.kind === 'map';

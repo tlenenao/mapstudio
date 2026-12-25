@@ -32,7 +32,8 @@ export type DataClientDeps = {
   // The portal and its federated servers, from the configuration. Any other server is asked without a token.
   trustedUrls: readonly string[];
   now: () => number;
-  // Those of the configuration. Without them nothing is normalised, and only everything is a reference.
+  // Those of the configuration. Without them nothing is normalised, only everything is a reference, and no entity
+  // is looked for.
   zonings?: readonly Zoning[];
   // By default, a Worker beyond MAX_INLINE_ROWS.
   compute?: ComputeRunner;
@@ -220,9 +221,10 @@ export function createDataClient({
   tokens,
   trustedUrls,
   now,
-  zonings = [],
+  zonings: configured,
   compute: runner = runByDefault,
 }: DataClientDeps): DataClient {
+  const zonings = configured ?? [];
   const send = createRequester(tokens, trustedUrls);
   // What the layers can do, in memory only. `fingerprint` reads it again each time.
   const known = new Map<string, LayerCapabilities>();
@@ -383,6 +385,13 @@ export function createDataClient({
     const all = await entities(zoning, stop);
     return entity ? all.filter(({ code }) => code === entity.code) : all;
   }
+  /** Nothing is counted for one that is gone, or whose code changed: that zero would be read as a real figure. */
+  async function find(entity: Entity | null, stop: AbortSignal): Promise<void> {
+    if (!entity || !configured) return;
+    const zoning = zonings.find(({ id }) => id === entity.level);
+    const rows = zoning ? await entities(zoning, stop) : [];
+    if (!rows.some(({ code }) => code === entity.code)) throw new DataError('refused', 'unknown-entity');
+  }
   function dividedBy(indicator: Indicator, request: DataRequest, entity: Entity | null) {
     if (request.normaliseBy === null) return null;
     const basis = basisOf(indicator, request, entity, zonings);
@@ -431,6 +440,7 @@ export function createDataClient({
         const [input, rows] = await Promise.all([
           gather(indicator, request, scope, stop),
           basis && entitiesIn(basis.zoning, entity, stop),
+          find(entity, stop),
         ]);
         const result = await computed(keys ? { ...input, keys } : input, stop);
         if (!basis || !rows) return result;

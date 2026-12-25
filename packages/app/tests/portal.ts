@@ -179,3 +179,20 @@ export async function expectNoLeak(page: Page, { addresses, logs }: Portal): Pro
   expect(kept.session).not.toMatch(/access-\d/);
   expect(kept.drafts).not.toMatch(secret);
 }
+
+/** What the application kept on this device, of the changes that were not sent. */
+export const draftsOf = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<unknown[]>((resolve, reject) => {
+        const opening = indexedDB.open('mapstudio');
+        opening.onerror = () => reject(opening.error);
+        opening.onsuccess = () => {
+          const reading = opening.result.transaction('drafts').objectStore('drafts').getAll();
+          reading.onsuccess = () => {
+            opening.result.close();
+            resolve(reading.result);
+          };
+        };
+      }),
+  );

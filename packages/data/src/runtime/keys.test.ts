@@ -229,4 +229,40 @@ describe('through the client', () => {
     expect(await first).toBe('aborted');
     expect((await second).total).toBe(120);
   });
+  test('an entity that its zoning no longer has gives no figure, not even zero', async () => {
+    serve(rows);
+    const about = (level: string, code: string) =>
+      client()
+        .run(LOCATED, byZone(9, { groupBy: { kind: 'none' } }), { ...scope, entity: { level, code } }, never)
+        .then(
+          ({ total }) => total,
+          ({ code, reason }: DataError) => `${code} ${reason}`,
+        );
+    expect(await about('zone', 'Z02')).toBe(20);
+    // It exists, and nothing was repaired there.
+    expect(await about('zone', 'Z05')).toBe(0);
+    expect(await about('zone', 'Z99')).toBe('refused unknown-entity');
+    expect(await about('sector', 'S9')).toBe('refused unknown-entity');
+    const without = createDataClient({
+      tokens: { freshToken: async () => ({ token: 't' }), refresh: async () => ({ token: 't' }) },
+      ...{ trustedUrls: [], now: () => 0, zonings: [SECTORS] },
+    });
+    // Its whole zoning is gone.
+    const gone = without.run(LOCATED, byZone(9), { ...scope, entity: { level: 'zone', code: 'Z02' } }, never);
+    await expect(gone).rejects.toMatchObject({ reason: 'unknown-entity' });
+  });
+  test('a zoning that does not answer: the entity is not said to be gone', async () => {
+    serve(rows);
+    const answer = fetch;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) =>
+      url.startsWith(ZONES.source.layerUrl) ? Response.json({ error: { code: 403 } }) : answer(url, init),
+    );
+    const asked = client().run(
+      LOCATED,
+      byZone(9),
+      { ...scope, entity: { level: 'zone', code: 'Z02' } },
+      never,
+    );
+    await expect(asked).rejects.toMatchObject({ code: 'denied', reason: null });
+  });
 });

@@ -30,6 +30,23 @@ export function messageOf(error: unknown): string {
   return error.reason ? refusals[error.reason] : errors[error.code];
 }
 
+// On demand: few blocks have several indicators, and no result of theirs is shown without it.
+const TOGETHER: Query<Pick<typeof import('./together.ts'), 'togetherOf'>> = {
+  queryKey: ['together'],
+  queryFn: () =>
+    import('./together.ts').then(
+      ({ togetherOf }) => ({ togetherOf }),
+      () => {
+        throw new DataError('unreachable');
+      },
+    ),
+  staleTime: Number.POSITIVE_INFINITY,
+  gcTime: Number.POSITIVE_INFINITY,
+};
+
+/** What is asked cannot be computed: the same question has the same answer. */
+const isLasting = (error: unknown) => error instanceof DataError && error.code === 'refused';
+
 const sameList = (a: readonly unknown[] = [], b: readonly unknown[] = []) =>
   a.length === b.length && a.every((one, i) => one === b[i]);
 function sameLoaded(a: Loaded | undefined, b: Loaded | undefined): boolean {
@@ -38,8 +55,9 @@ function sameLoaded(a: Loaded | undefined, b: Loaded | undefined): boolean {
 }
 function same(a: BlockData | undefined, b: BlockData): boolean {
   if (a?.status === 'ready' && b.status === 'ready')
-    return sameLoaded(a.loaded, b.loaded) && sameList(a.failed, b.failed);
-  if (a?.status === 'error' && b.status === 'error') return a.message === b.message;
+    return sameLoaded(a.loaded, b.loaded) && sameList(a.failed, b.failed) && a.isLasting === b.isLasting;
+  if (a?.status === 'error' && b.status === 'error')
+    return a.message === b.message && a.isLasting === b.isLasting;
   return a?.status === 'loading' && b.status === 'loading' && sameLoaded(a.previous, b.previous);
 }
 /**
@@ -110,7 +128,9 @@ async function readVersion(auth: Auth, ref: string, signal: AbortSignal): Promis
 }
 
 export type VersionState =
-  { status: 'loading' } | { status: 'error'; message: string } | ({ status: 'ready' } & Version);
+  | { status: 'loading' }
+  | { status: 'error'; message: string; isLasting?: true }
+  | ({ status: 'ready' } & Version);
 /** By reference, the indicators that the blocks name, each at its exact version. */
 export function useVersions(session: DataSession, definition: Definition): ReadonlyMap<string, VersionState> {
   const refs = dataBlocksOf(definition).flatMap(({ data }) =>
@@ -141,7 +161,8 @@ export function useVersions(session: DataSession, definition: Definition): Reado
       if (indicator) return [ref, { status: 'ready', indicator, retired: false }];
       const { data, error } = read[i] ?? {};
       if (data) return [ref, { status: 'ready', ...data }];
-      if (data === null) return [ref, { status: 'error', message: texts.data.unknownIndicator }];
+      if (data === null)
+        return [ref, { status: 'error', message: texts.data.unknownIndicator, isLasting: true }];
       return [ref, error ? { status: 'error', message: messageOf(error) } : { status: 'loading' }];
     }),
   );
@@ -227,6 +248,8 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     }),
   );
 
+  const [masking = null] = useShared(session, [asked.some(({ role }) => role === 'with') ? TOGETHER : null]);
+
   // A tab that stays visible: one screen must not show two states of a layer. What is asked is the key, not the
   // definition, which changes at each edit. One renewal on its way serves the next questions too.
   const question = hashKey(asked.map(({ request, period, entity }) => [request, period, entity]));
@@ -243,32 +266,47 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     );
   }, [session, question]);
 
-  const stateOf = (i: number): { answer: Answer } | { message: string } | null => {
-    const version = versions.get((asked[i] as Asked).ref);
+  const stateOf = (i: number): State['state'] => {
+    const { ref, role } = asked[i] as Asked;
+    const version = versions.get(ref);
     if (version?.status === 'error') return version;
+    if (role === 'with' && !masking?.data)
+      return masking?.error ? { message: messageOf(masking.error) } : null;
     const state = first[i] ?? second[i];
     if (state?.data !== undefined) return { answer: state.data };
     // Without a result, the failure is that of the fingerprint. A known one still serves when its renewal fails.
     const error = state
       ? state.error
       : printsOf(i).find((print) => print?.data === undefined && print?.error)?.error;
-    return error ? { message: messageOf(error) } : null;
+    return error ? { message: messageOf(error), ...(isLasting(error) && { isLasting: true }) } : null;
   };
   const now = blocks.map(({ id, data }): [string, BlockData, string] => {
-    if (data.from === 'table') return [id, { status: 'error', message: texts.data.typedTable }, ''];
-    const states = asked.flatMap(({ block, role }, i) => (block === id ? [{ role, state: stateOf(i) }] : []));
-    return [id, blockDataOf(states), data.request.indicator];
+    if (data.from === 'table')
+      return [id, { status: 'error', message: texts.data.typedTable, isLasting: true }, ''];
+    const states = asked.flatMap(({ block, role, indicator }, i) =>
+      block === id ? [{ role, name: indicator?.name, state: stateOf(i) }] : [],
+    );
+    return [id, blockDataOf(states, masking?.data?.togetherOf), data.request.indicator];
   });
   const [held, setHeld] = useState<Results>(new Map());
   const next = follow(held, now);
   if (next !== held) setHeld(next);
   return next;
 }
-type State = { role: Ask['role']; state: { answer: DataResult | null } | { message: string } | null };
+type State = {
+  role: Ask['role'];
+  // Of the indicator, once it is known.
+  name: string | undefined;
+  state: { answer: DataResult | null } | { message: string; isLasting?: true } | null;
+};
 /** The main ask decides. One of the others that failed leaves the block visible, and says so. */
-function blockDataOf([main, ...more]: readonly State[]): BlockData {
+function blockDataOf(
+  [main, ...more]: readonly State[],
+  // There as soon as one of the others has its answer.
+  togetherOf: (loaded: Loaded) => Loaded = (loaded) => loaded,
+): BlockData {
   const own = main?.state;
-  if (own && 'message' in own) return { status: 'error', message: own.message };
+  if (own && 'message' in own) return { status: 'error', ...own };
   // Together: a chart drawn without its reference, then with it, would be two charts.
   if (!own?.answer || more.some(({ state }) => !state)) return { status: 'loading' };
   const loaded = {
@@ -278,17 +316,24 @@ function blockDataOf([main, ...more]: readonly State[]): BlockData {
   };
   const failed: string[] = [];
   let isWhole = true;
-  for (const { role, state } of more) {
+  let mayCome = false;
+  for (const { role, name, state } of more) {
     if (!state) continue;
     const isReference = role === 'reference';
-    if ('message' in state)
-      failed.push((isReference ? texts.data.noReference : texts.data.noOther)(state.message));
+    if ('message' in state) {
+      const { noReference, noOther } = texts.data;
+      failed.push(isReference ? noReference(state.message) : noOther(name, state.message));
+      mayCome ||= !state.isLasting;
+    }
     if (isReference) loaded.reference = 'answer' in state ? state.answer : null;
     else if ('answer' in state && state.answer && isWhole) loaded.others.push(state.answer);
     // The next one would be taken for it.
     else isWhole = false;
   }
-  return { status: 'ready', loaded, ...(failed.length > 0 ? { failed } : {}) };
+  return {
+    ...{ status: 'ready', loaded: togetherOf(loaded) },
+    ...(failed.length > 0 && { failed, ...(!mayCome && { isLasting: true }) }),
+  };
 }
 
 /** Asks again for everything that failed: blocks that share a server fail together. */

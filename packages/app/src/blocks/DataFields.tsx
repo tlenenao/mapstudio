@@ -17,7 +17,7 @@ import { todayIn, type VersionState } from '../data/useBlockData.ts';
 import { focusHeading } from '../focus.ts';
 import { altOf, type BlockData } from '../page/content.ts';
 import { texts } from '../texts.ts';
-import { changeIndicator, type DataBlock, newerOf, refOf, updateIndicators } from './data-blocks.ts';
+import { changeIndicator, type DataBlock, knows, newerOf, refOf, updateIndicators } from './data-blocks.ts';
 
 const { fields, errors, units, periods, compare: comparisons } = texts.blocks;
 
@@ -333,16 +333,18 @@ export function OtherFields({
   edit: editBlock,
 }: Pick<SettingsProps, 'indicators' | 'versions' | 'edit'> & { data: DataBlock['data'] }): ReactNode {
   if (binding.from === 'table') return null;
-  const { indicator: main, with: others } = binding.request;
+  const { indicator: main, with: others, groupBy } = binding.request;
   const edit = requestEdit(editBlock);
   const none = 'no indicator';
   return fields.others.slice(0, others.length + 1).map((label, i) => {
     const ref = others[i];
     // Each indicator once, whatever its version.
     const taken = [main, ...others.filter((_, j) => j !== i)].map((one) => one.split('@')[0]);
-    const choices = indicators.filter(({ id }) => !taken.includes(id));
+    const choices = indicators.filter((one) => !taken.includes(one.id) && knows(one, groupBy));
     if (ref === undefined && choices.length === 0) return null;
     const isOffered = choices.some((one) => refOf(one) === ref);
+    // Offered elsewhere, but not for these groups.
+    const known = indicators.find((one) => refOf(one) === ref);
     return (
       <Select
         key={label}
@@ -352,7 +354,13 @@ export function OtherFields({
           { value: none, label: fields.noOther },
           ...(ref === undefined || isOffered
             ? []
-            : [{ value: ref, label: labelOf(versions.get(ref), indicators), isDisabled: true }]),
+            : [
+                {
+                  value: ref,
+                  label: known?.name ?? labelOf(versions.get(ref), indicators),
+                  isDisabled: true,
+                },
+              ]),
           ...choices.map((one) => ({ value: refOf(one), label: one.name })),
         ]}
         onChange={(next) =>

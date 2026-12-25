@@ -461,11 +461,14 @@ export const texts = {
       noComparison:
         'il faut une comparaison. Ajoutez-la dans les données du bloc, ou choisissez une autre forme.',
       loading: 'ses données arrivent. Attendez un instant.',
-      error: (problem: string, advice = 'Réessayez la lecture, ou retirez le bloc.') =>
-        `${problem} ${advice}`,
-      partial: (problem: string) => `${problem} Réessayez, ou retirez-la des réglages du bloc.`,
+      error: (problem: string, advice: string | undefined | false) =>
+        `${problem} ${advice || 'Réessayez la lecture, ou retirez le bloc.'}`,
+      lasting: 'Changez les réglages du bloc, ou retirez-le.',
+      partial: (problem: string, isLasting = false) =>
+        `${problem} ${isLasting ? 'Changez' : 'Réessayez, ou changez'} les réglages du bloc.`,
       unknownIndicator: 'Choisissez-en un autre, ou retirez le bloc.',
       typedTable: 'Retirez le bloc pour l’instant.',
+      unknownEntity: 'Choisissez un autre territoire, ou retirez le bloc.',
       token: 'Reconnectez-vous, puis exportez de nouveau.',
       missingSource: (source: string) =>
         `${source ? `la source « ${source} » n’est pas citée` : 'aucune source n’est citée'} sur la page. Ajoutez les sources.`,
@@ -545,7 +548,8 @@ export const texts = {
     typedTable: 'Ce tableau ne peut pas encore être affiché.',
     // Then the cause, a whole sentence.
     noReference: (cause: string) => `La référence n’a pas pu être calculée. ${cause}`,
-    noOther: (cause: string) => `Un indicateur associé n’a pas pu être calculé. ${cause}`,
+    noOther: (name: string | undefined, cause: string) =>
+      `${name ? `L’indicateur « ${name} »` : 'Un indicateur associé'} n’est pas affiché. ${cause}`,
     errors: {
       aborted: 'La lecture des données a été interrompue.',
       unreachable: 'Le serveur de données ne répond pas.',
@@ -561,6 +565,7 @@ export const texts = {
       'unknown-field': 'Un champ de cet indicateur n’existe pas dans la couche.',
       'unknown-dimension': 'Ce regroupement n’existe pas pour cet indicateur.',
       'unknown-zoning': 'Cet indicateur ne peut pas être limité à cette entité.',
+      'unknown-entity': 'Ce territoire est introuvable : il a été supprimé, ou son code a changé.',
       'no-date-field': 'Cet indicateur n’a pas de date : ni évolution, ni comparaison.',
       'period-not-started': 'Cette période n’a pas encore commencé.',
       'unknown-time-zone': 'Le fuseau horaire de la couche n’est pas reconnu.',

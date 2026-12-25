@@ -46,7 +46,17 @@ export function EntityFields({
       />
       {isOwn && (
         <OnDemand load={loadPicker} notLoaded={say.notLoaded}>
-          {({ EntityPicker }) => <EntityPicker {...{ zonings, entities, onChange }} value={value ?? null} />}
+          {({ EntityPicker }) => (
+            <EntityPicker
+              {...{ zonings, entities }}
+              value={value ?? null}
+              onChange={(entity) => {
+                // Without its zoning, the list that has the focus stays there.
+                if (!entity) setWanted({ value: null });
+                onChange(entity);
+              }}
+            />
+          )}
         </OnDemand>
       )}
     </>

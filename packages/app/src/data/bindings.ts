@@ -24,10 +24,11 @@ export type BlockData =
   // `previous`: the last value of this block, to show dimmed.
   (
     | { status: 'loading'; previous?: Loaded }
-    | { status: 'error'; message: string }
+    | { status: 'error'; message: string; isLasting?: true }
     // `failed`: what is missing beside the value, each with its cause. The block is shown all the same.
-    | { status: 'ready'; loaded: Loaded; failed?: readonly string[] }
+    | { status: 'ready'; loaded: Loaded; failed?: readonly string[]; isLasting?: true }
   ) & {
+    // `isLasting`: another try would fail the same way. The settings must change.
     // Of its indicator on the page, which gives its colour: see `ranked`. The first one without it.
     rank?: number;
   };

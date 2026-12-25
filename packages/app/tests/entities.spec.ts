@@ -1,10 +1,18 @@
-import { type Definition, type Indicator, newDefinition, pageOf } from '@mapstudio/core';
+import {
+  type Block,
+  blockSchema,
+  type Definition,
+  type Indicator,
+  neutralRequest,
+  newDefinition,
+  pageOf,
+} from '@mapstudio/core';
 import { LOCATED, PARTS, repairsIn, SECTOR_ROWS, SECTORS, ZONE_ROWS, ZONES } from '@mapstudio/data/testing';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { type DataBlock, dataBlock } from '../src/blocks/data-blocks.ts';
 import { test } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
-import { type Portal, signIn } from './portal.ts';
+import { draftsOf, type Portal, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const WIDER = `${LOCATED.source.layerUrl}7`;
@@ -127,20 +135,40 @@ test('five thousand territories: found from the keyboard, a hundred at most in t
   await expect(settings(page).getByText(/^100 territoires affichés sur 5000\./)).toBeAttached();
   await page.keyboard.type('éme');
   await expect(page.getByRole('option')).toHaveText(['Émeraude']);
-  // From the press to the next frame, in the page.
-  const took = await field.evaluate(async (input: HTMLInputElement) => {
-    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-    const start = performance.now();
-    set?.call(input, 'quart');
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
-    return performance.now() - start;
-  });
-  await expect(page.getByRole('option')).toHaveCount(100);
-  // About 60 alone, for 100 wanted: the rest is for a busy machine.
-  expect(took).toBeLessThan(400);
-  await field.fill('éme');
-  await expect(page.getByRole('option')).toHaveText(['Émeraude']);
+  // React gives an element a new object of properties at each render of what holds it.
+  const around = ['Annuler (Ctrl+Z)', 'Chiffre clé', 'Territoire', 'Découpage'].map((name) =>
+    // The open list hides them from a screen reader.
+    page.getByRole('button', { name, includeHidden: true }).last(),
+  );
+  const propertiesOf = (one: Locator) =>
+    one.evaluateHandle((element) => {
+      const key = Object.keys(element).find((name) => name.startsWith('__reactProps$'));
+      if (!key) throw new Error('not rendered by React');
+      return (element as unknown as Record<string, unknown>)[key];
+    });
+  const before = await Promise.all(around.map(propertiesOf));
+  // From the press to the next frame, in the page. The best of five: another program may hold the machine.
+  const times: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    times.push(
+      await field.evaluate(async (input: HTMLInputElement) => {
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        const start = performance.now();
+        set?.call(input, 'quart');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+        return performance.now() - start;
+      }),
+    );
+    await expect(page.getByRole('option')).toHaveCount(100);
+    await field.fill('éme');
+    await expect(page.getByRole('option')).toHaveText(['Émeraude']);
+  }
+  expect(Math.min(...times)).toBeLessThan(100);
+  // What is typed renders the field and its list, and nothing around them.
+  const after = await Promise.all(around.map(propertiesOf));
+  for (const [i, one] of before.entries())
+    expect.soft(await page.evaluate(([a, b]) => a === b, [one, after[i]]), `${around[i]}`).toBe(true);
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(figure(page, 20)).toHaveCount(1);
@@ -153,6 +181,31 @@ test('five thousand territories: found from the keyboard, a hundred at most in t
   await page.keyboard.press('Tab');
   await expect(field).toHaveValue('Émeraude');
 });
+// With the keys, as a person does: `fill` writes all at once.
+for (const [how, keys] of Object.entries({
+  'all at once': ['Control+a', 'Backspace'],
+  'letter by letter': ['End', ...Array(8).fill('Backspace')],
+  'from its start': ['Home', 'Shift+End', 'Delete'],
+}))
+  test(`the name of a territory is erased ${how}, and another one typed`, async ({ page, service }) => {
+    const definition = pageWith({});
+    definition.parameters.entity = EMERALD;
+    service.seed(ID, definition);
+    await open(page);
+    const field = page.getByRole('combobox', { name: 'Zone' });
+    await expect(field).toHaveValue('Émeraude');
+    await field.click();
+    for (const key of keys) await page.keyboard.press(key);
+    await expect(field).toHaveValue('');
+    await page.keyboard.type('indi', { delay: 30 });
+    await expect(field).toHaveValue('indi');
+    await expect(page.getByRole('option')).toHaveText(['Indigo']);
+    // Left there, it is still the one that was chosen.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Tab');
+    await expect(field).toHaveValue('Émeraude');
+    await expect(figure(page, 20)).toHaveCount(1);
+  });
 test('a reference beside a figure: its value, that it is masked, or that it is missing', async ({
   page,
   portal,
@@ -256,4 +309,161 @@ test('a choice, or a list, that did not load is asked for again', async ({ page,
   portal.tables[ZONES.source.layerUrl] = ZONE_ROWS;
   await press(page, 'Réessayer');
   await expect(page.getByRole('combobox', { name: 'Zone' })).toBeVisible();
+});
+test('no zoning: the focus stays on the list, for the page and for a block', async ({ page, service }) => {
+  const definition = pageWith({ entity: EMERALD });
+  definition.parameters.entity = EMERALD;
+  service.seed(ID, definition);
+  await open(page);
+  for (const place of ['page', 'block']) {
+    if (place === 'block') await select(page, 0);
+    await expect(page.getByRole('combobox', { name: 'Zone' })).toHaveValue('Émeraude');
+    await list(page, 'Découpage').focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('combobox', { name: 'Zone' })).toHaveCount(0);
+    await expect(list(page, 'Découpage')).toBeFocused();
+  }
+  await expect(figure(page, 47)).toHaveCount(1);
+  await press(page, 'Annuler (Ctrl+Z)');
+  await expect(figure(page, 20)).toHaveCount(1);
+});
+test('a territory that is gone gives no figure, and stops the export. One without a row keeps its zero', async ({
+  page,
+  service,
+}) => {
+  const own = { entity: { level: 'zone', code: 'Z05' } };
+  const definition = pageWith({}, own, { type: 'chart' });
+  definition.parameters.entity = { level: 'zone', code: 'Z99' };
+  service.seed(ID, definition);
+  await open(page);
+  await expect(figure(page, 0)).toHaveCount(1);
+  const gone = 'Ce territoire est introuvable : il a été supprimé, ou son code a changé.';
+  for (const i of [0, 2]) {
+    await expect(page.locator(`[data-block="block-${i}"]`)).toContainText(gone);
+    expect(await page.locator(`[data-block="block-${i}"]`).innerText()).not.toMatch(/\d/);
+  }
+  await expect(
+    settings(page)
+      .getByText(new RegExp(`^Bloc .+ : ${gone}`))
+      .first(),
+  ).toBeVisible();
+  // Another try would find nothing more.
+  await expect(page.getByRole('button', { name: 'Réessayer' })).toHaveCount(0);
+  await expectAccessible(page);
+  await page.getByRole('button', { name: /^Exporter/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('Choisissez un autre territoire, ou retirez le bloc.');
+});
+test('another indicator is offered only if it knows the groups of the block', async ({
+  page,
+  portal,
+  service,
+}) => {
+  portal.indicators = [REPAIRS, { ...LOCATED_PARTS, dimensions: [] }];
+  service.seed(ID, pageWith({ type: 'chart' }, { type: 'chart', with: ['parts@1'] }));
+  await open(page);
+  await select(page, 0);
+  await expect(list(page, 'Regroupement')).toBeVisible();
+  await expect(list(page, 'Deuxième indicateur')).toHaveCount(0);
+  await choose(page, 'Regroupement', 'mois');
+  await expect(list(page, 'Deuxième indicateur')).toBeVisible();
+  // Already there: said once, with its name, and without a try that would change nothing.
+  await select(page, 1);
+  await expect(list(page, 'Deuxième indicateur')).toContainText('Pièces changées');
+  await expect(
+    settings(page).getByText(
+      'L’indicateur « Pièces changées » n’est pas affiché. Ce regroupement n’existe pas pour cet indicateur.',
+    ),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Réessayer' })).toHaveCount(0);
+  await choose(page, 'Deuxième indicateur', 'Aucun');
+  await expect(settings(page).getByText(/n’est pas affiché/)).toHaveCount(0);
+});
+test('no value of the data is saved, neither by the service nor on this device', async ({
+  page,
+  portal,
+  service,
+}) => {
+  portal.tables[REPAIRS.source.layerUrl] = repairsIn([
+    ['Z01', 137],
+    ['Z02', 211],
+    ['Z03', 3],
+    ['Z04', 313],
+  ]);
+  const protectedParts = { ...LOCATED_PARTS, id: 'few', name: 'Peu de cas', disclosureThreshold: 5 };
+  portal.indicators = [
+    REPAIRS,
+    LOCATED_PARTS,
+    protectedParts,
+    { ...LOCATED_PARTS, id: 'plain', dimensions: [] },
+  ];
+  const by = { kind: 'dimension', dimension: 'zone', limit: 10 } as const;
+  const definition = pageWith(
+    { reference: 'sector' },
+    { type: 'chart', entity: null, groupBy: by, with: ['parts@1'] },
+    // Hidden, partly missing, and gone.
+    { type: 'chart', entity: null, groupBy: by, indicator: 'few@1' },
+    { type: 'chart', entity: null, groupBy: by, with: ['plain@1'] },
+    { entity: { level: 'zone', code: 'Z99' } },
+    { type: 'chart', entity: null, groupBy: by, compare: 'previous-year' },
+  );
+  definition.parameters.entity = EMERALD;
+  const at = (i: number) => ({
+    ...({ id: `other-${i}`, mode: 'locked', alt: 'Dit' } as const),
+    placement: {
+      ...({ mode: 'free', rotation: 0, z: 10 + i } as const),
+      rect: { x: 15 + 20 * i, y: 230, width: 18, height: 18 },
+    },
+  });
+  const request = { ...neutralRequest(), indicator: 'repairs@1', groupBy: by, compare: 'none' as const };
+  const words = [{ kind: 'body', align: 'left', runs: [{ text: 'Écrit' }] }] as const;
+  const others: Block[] = [
+    { ...at(0), type: 'text', role: 'body', text: structuredClone(words) as never },
+    { ...at(1), type: 'text', role: 'sources', mode: 'auto', text: [] },
+    { ...at(2), type: 'map', webmap: null, style: null, extent: 'auto' },
+    {
+      ...{ ...at(3), type: 'table', title: null, data: { from: 'catalogue', request } },
+      decor: { bars: true, arrows: false, heat: false, sparkline: false },
+    },
+    { ...at(4), type: 'pictogram', icon: 'wrench', tint: 'text' },
+    {
+      ...{ ...at(5), type: 'image', asset: null, tone: 'original' },
+      crop: { x: 0, y: 0, width: 1, height: 1 },
+    },
+    { ...at(6), type: 'shape', shape: 'rectangle', paint: { kind: 'solid', color: null } },
+    { ...at(7), type: 'qr', url: 'https://example.org/' },
+  ];
+  const { blocks } = pageOf(definition);
+  blocks.push(...others);
+  // A new kind of block comes here too.
+  const kinds = blockSchema.options.map(({ shape }) => shape.type.value);
+  expect(new Set(blocks.map(({ type }) => type))).toEqual(new Set(kinds));
+  service.seed(ID, definition);
+  await open(page);
+  // 137 + 211 + 3 in the sector, and 664 in all.
+  await expect(mention(page, 'Son secteur : 351')).toBeVisible();
+  await expect(sheet(page).getByText('Écrit').first()).toBeVisible();
+  await expect(
+    sheet(page)
+      .getByText(/introuvable/)
+      .first(),
+  ).toBeVisible();
+  const values =
+    /(?<![\w.,-])(137|211|313|351|664|3)(?![\w.,-])|Slate|Émeraude|Indigo|Ochre|introuvable|secteur/;
+  // It sees them where they are.
+  expect(await sheet(page).innerText()).toMatch(values);
+  const wordsOf = (kept: unknown): string[] => {
+    if (typeof kept === 'string') return [kept];
+    return kept && typeof kept === 'object' ? Object.values(kept).flatMap(wordsOf) : [];
+  };
+  service.fate = ({ name }) => (name === 'PATCH' ? 'unreachable' : 'served');
+  await page.locator('[data-frame="other-6"]').press('Delete');
+  await expect.poll(async () => wordsOf(await draftsOf(page))).toContain('Écrit');
+  await expect.poll(async () => JSON.stringify(await draftsOf(page))).toContain('"paragraphs"');
+  expect(wordsOf(await draftsOf(page)).filter((text) => values.test(text))).toEqual([]);
+  service.fate = () => 'served';
+  await page.evaluate(() => void dispatchEvent(new Event('online')));
+  await expect.poll(() => wordsOf(service.find(ID).layout)).toContain('Écrit');
+  expect(wordsOf(service.find(ID)).filter((text) => values.test(text))).toEqual([]);
 });
