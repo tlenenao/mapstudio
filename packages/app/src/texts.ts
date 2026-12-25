@@ -276,8 +276,23 @@ export const texts = {
     updating: (alt: string) => `Mise à jour en cours. Dernière valeur : ${alt}`,
     by: (name: string, group: string) => `${name} par ${group}`,
     units: { year: 'année', quarter: 'trimestre', month: 'mois' },
+    mentions: {
+      provisional: 'Données provisoires',
+      masked: 'Référence masquée',
+      against: (name: string, value: string) => `${name} : ${value}`,
+    },
     fields: {
       indicator: 'Indicateur',
+      others: ['Deuxième indicateur', 'Troisième indicateur'],
+      noOther: 'Aucun',
+      othersDrawnBy: 'Dessiné par la forme « Haltères ».',
+      newer: 'Une version plus récente existe.',
+      update: 'Mettre à jour',
+      reference: 'Comparer à une référence',
+      noReference: 'Aucune',
+      goneReference: 'Référence supprimée',
+      needsEntity: 'Choisissez un territoire : la référence est plus large que lui.',
+      drawnBy: 'Dessinée par les formes « Barres avec référence » et « Barres avec objectif ».',
       gone: 'Indicateur supprimé',
       unread: 'Indicateur non lu',
       numbered: (name: string, version: number) => `${name} (version ${version})`,
@@ -360,8 +375,29 @@ export const texts = {
       order: 'Le dernier jour doit suivre le premier.',
     },
   },
+  entities: {
+    field: 'Territoire',
+    asPage: 'Comme la page',
+    none: 'Aucun, toute l’étendue',
+    own: 'Un territoire choisi',
+    // The label of the history.
+    changed: 'Territoire de la page',
+    zoning: 'Découpage',
+    noZoning: 'Aucun',
+    unknownZoning: 'Découpage supprimé',
+    goneZoning: 'Ce découpage n’est plus disponible.',
+    goneEntity: (code: string) => `Le territoire « ${code} » n’est plus dans cette liste.`,
+    empty: 'Ce découpage ne contient aucun territoire.',
+    list: {
+      none: 'Aucun territoire ne correspond.',
+      more: (shown: number, count: number) =>
+        `${shown} territoires affichés sur ${count}. Écrivez quelques lettres pour trouver le vôtre.`,
+    },
+    unread: 'La liste des territoires n’a pas pu être lue.',
+    notLoaded: 'Le choix du territoire n’a pas pu être chargé.',
+  },
   page: {
-    title: 'Apparence',
+    title: 'Réglages généraux',
     skin: 'Habillage',
     // By the look they start from.
     skins: {
@@ -427,6 +463,7 @@ export const texts = {
       loading: 'ses données arrivent. Attendez un instant.',
       error: (problem: string, advice = 'Réessayez la lecture, ou retirez le bloc.') =>
         `${problem} ${advice}`,
+      partial: (problem: string) => `${problem} Réessayez, ou retirez-la des réglages du bloc.`,
       unknownIndicator: 'Choisissez-en un autre, ou retirez le bloc.',
       typedTable: 'Retirez le bloc pour l’instant.',
       token: 'Reconnectez-vous, puis exportez de nouveau.',
@@ -506,6 +543,9 @@ export const texts = {
     unknownIndicator: 'Cet indicateur n’est plus disponible.',
     unread: 'MapStudio n’a pas pu lire la définition de cet indicateur.',
     typedTable: 'Ce tableau ne peut pas encore être affiché.',
+    // Then the cause, a whole sentence.
+    noReference: (cause: string) => `La référence n’a pas pu être calculée. ${cause}`,
+    noOther: (cause: string) => `Un indicateur associé n’a pas pu être calculé. ${cause}`,
     errors: {
       aborted: 'La lecture des données a été interrompue.',
       unreachable: 'Le serveur de données ne répond pas.',

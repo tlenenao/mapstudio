@@ -66,6 +66,7 @@ const Page = memo(function Page({
     <EditorScreen
       store={store}
       settings={data.settings}
+      entities={data.data.entities}
       versions={versions}
       results={results}
       onRetry={() => void retryFailed(data)}

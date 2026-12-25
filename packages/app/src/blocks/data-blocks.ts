@@ -10,6 +10,7 @@ import {
   neutralRequest,
   pageOf,
   type SlotId,
+  type SplitBy,
 } from '@mapstudio/core';
 import { insertBlock } from '../editor/placement.ts';
 
@@ -81,14 +82,37 @@ export function insertData(draft: Definition, block: DataBlock, sourcesId: strin
   if (alone) addSources(draft, sourcesId);
 }
 
+const idOf = (ref: string) => ref.slice(0, ref.lastIndexOf('@'));
+/** The version offered, when it was published after this one. */
+export const newerOf = (ref: string, offered: readonly Indicator[]): Indicator | undefined =>
+  offered.find(({ id, version }) => id === idOf(ref) && version > Number(ref.slice(id.length + 1)));
+/** Everything that a block names, at once: one step to undo. */
+export function updateIndicators(data: DataRequest, offered: readonly Indicator[]): void {
+  const main = newerOf(data.indicator, offered);
+  if (main) changeIndicator(data, main);
+  data.with = data.with.map((ref) => {
+    const newer = newerOf(ref, offered);
+    return newer ? refOf(newer) : ref;
+  });
+}
+
 export function changeIndicator(data: DataRequest, indicator: Indicator): void {
-  const { groupBy } = data;
-  data.indicator = refOf(indicator);
-  const known =
-    groupBy.kind === 'none' ||
-    (groupBy.kind === 'time'
+  const { groupBy, splitBy, entity, reference } = data;
+  const knows = (by: GroupBy | SplitBy) =>
+    by.kind === 'none' ||
+    (by.kind === 'time'
       ? indicator.date !== null
-      : indicator.dimensions.some(({ id }) => id === groupBy.dimension));
-  if (!known) data.groupBy = groupFor(indicator);
+      : indicator.dimensions.some(({ id }) => id === by.dimension));
+  data.indicator = refOf(indicator);
+  if (!knows(groupBy)) data.groupBy = groupFor(indicator);
+  if (splitBy && (!knows(splitBy) || data.groupBy.kind === 'none')) data.splitBy = null;
   if (!indicator.date) data.compare = 'none';
+  // Those of the page stay: the block says that it cannot follow them.
+  if (entity && !Object.hasOwn(indicator.entityFields, entity.level)) delete data.entity;
+  if (!indicator.references.some(({ id }) => id === reference)) data.reference = null;
+  // As the client refuses them.
+  const { kind } = indicator.measure;
+  if (kind !== 'count' && kind !== 'sum') data.normaliseBy = null;
+  if (kind === 'count' || kind === 'distinct' || kind === 'rate') data.spread = false;
+  data.with = data.with.filter((ref) => idOf(ref) !== indicator.id);
 }

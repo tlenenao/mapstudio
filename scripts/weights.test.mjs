@@ -47,6 +47,7 @@ function weigh(kilobytes, changes = {}, ...args) {
     '../core/src/charts/shapes/relations.ts': { imports: ['index.html'] },
     '../core/src/charts/shapes/maps.ts': { imports: ['index.html'] },
     'src/panel/PagePanel.tsx': {},
+    'src/data/EntityPicker.tsx': {},
     'src/Map.tsx': {},
     'src/icons/data.json': {},
     ...changes,
@@ -159,6 +160,11 @@ test('tells the weight with every form of chart, without a limit', () => {
   const { status, stdout } = weigh({ '../core/src/charts/shapes/time.ts': 400 });
   assert.equal(status, 0);
   assert.match(stdout, /^editor, with every chart: 41\d\.\d KB, no limit$/m);
+});
+test('tells the weight with the choice of an entity, without a limit', () => {
+  const { status, stdout } = weigh({ 'src/data/EntityPicker.tsx': 400 });
+  assert.equal(status, 0);
+  assert.match(stdout, /^editor, with the choice of an entity: 41\d\.\d KB, no limit$/m);
 });
 test('weighs the pictograms alone', () => {
   const { status, stdout } = weigh({ 'src/icons/data.json': 40 });

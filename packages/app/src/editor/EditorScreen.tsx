@@ -1,5 +1,6 @@
 import type { AppSettings, ComputedDocument, FrozenLayout } from '@mapstudio/core';
 import { type ChartProblem, pageOf } from '@mapstudio/core';
+import type { DataClient } from '@mapstudio/data';
 import { Banner } from '@mapstudio/ui';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -29,6 +30,7 @@ function warningsOf({ definition, layout, problems }: Composition): string[] {
       const say = (text: string) => (block ? [problem(nameOf(block), text)] : []);
       switch (kind) {
         case 'error':
+        case 'partial':
           return say(detail);
         case 'no-data':
           return say(`${texts.blocks.problems['no-data']}.`);
@@ -63,6 +65,7 @@ function warningsOf({ definition, layout, problems }: Composition): string[] {
 export function EditorScreen({
   store,
   settings,
+  entities,
   versions,
   results,
   onRetry,
@@ -76,7 +79,9 @@ export function EditorScreen({
   measurer = createMeasurer,
 }: {
   store: EditorStore;
-  settings: Pick<AppSettings, 'indicators' | 'timeZone'>;
+  settings: Pick<AppSettings, 'indicators' | 'timeZone' | 'zonings'>;
+  // Of a zoning, to choose one. The same function for the life of the screen.
+  entities: DataClient['entities'];
   // By reference, the indicators of the blocks: `settings` only holds those of a new one.
   versions: ReadonlyMap<string, VersionState>;
   // By identifier of block.
@@ -174,6 +179,7 @@ export function EditorScreen({
       <SidePanel
         store={store}
         settings={settings}
+        entities={entities}
         versions={versions}
         results={results}
         problems={composition?.problems ?? []}

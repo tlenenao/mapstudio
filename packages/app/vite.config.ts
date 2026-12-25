@@ -42,13 +42,34 @@ function maps(): Plugin {
   };
 }
 
+// Zod can also write its schemas in JSON Schema. The application never asks, and it was 2.4 KB of every screen.
+const TO_JSON_SCHEMA = /[/\\]zod[/\\]v4[/\\]core[/\\]to-json-schema\.js$/;
+const withoutJsonSchema: Plugin = {
+  name: 'without-json-schema',
+  enforce: 'pre',
+  load(id) {
+    if (!TO_JSON_SCHEMA.test(id)) return null;
+    // What its other files import: another name, in another version of Zod, stops the build.
+    const names = ['createStandardJSONSchemaMethod', 'createToJSONSchemaMethod', 'extractDefs', 'finalize'];
+    names.push('handleUnrepresentable', 'initializeContext', 'processSchema');
+    // The first two make a method, for whoever only validates too.
+    const throws = '() => () => { throw new Error("not in this build"); }';
+    return names.map((name) => `export const ${name} = ${throws};`).join('\n');
+  },
+};
+
 export default defineConfig(({ mode }) => {
   const testing = mode === 'test';
   return {
     root,
     // Only the files of the maps are there. Those left by another build must not go into one without the maps.
     publicDir: included && 'public',
-    plugins: [maps(), react(), { name: 'compress', writeBundle: ({ dir }) => dir && compress(dir) }],
+    plugins: [
+      maps(),
+      withoutJsonSchema,
+      react(),
+      { name: 'compress', writeBundle: ({ dir }) => dir && compress(dir) },
+    ],
     build: {
       target: 'chrome158',
       // The security policy forbids data: addresses for scripts and fonts.

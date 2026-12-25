@@ -57,6 +57,7 @@ test.each<[BlockProblem['kind'], string]>([
   // On the page, the last value stands for the next one: it must not be printed as if it were current.
   ['loading', ''],
   ['error', 'Le service ne répond pas'],
+  ['partial', 'La référence n’a pas pu être calculée.'],
   ['missing-source', 'Atelier'],
   ['chart', 'all-masked'],
 ])('%s stops every export, and names its block', (kind, detail) => {

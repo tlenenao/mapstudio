@@ -53,6 +53,8 @@ function adviceOf({ kind, detail }: BlockProblem): string {
       return say.problems.loading;
     case 'error':
       return say.problems.error(detail, ADVICE[detail]);
+    case 'partial':
+      return say.problems.partial(detail);
     case 'missing-source':
       return say.problems.missingSource(detail);
     case 'missing-map':

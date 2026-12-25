@@ -11,7 +11,7 @@ import { expect, it } from 'vitest';
 import { resultOf } from '../../../core/src/charts/testing/index.ts';
 import { pageThemeOf, ranked } from '../theme.ts';
 import { compose } from './compose.ts';
-import { fakeMeasurer } from './testing.ts';
+import { fakeMeasurer, ready } from './testing.ts';
 
 const placed = (id: string, order: number, slot: 'hero' | 'main' = 'main') =>
   ({
@@ -47,7 +47,7 @@ it.each(SKINS.map(({ id }) => `${id}@1`))('%s passes the checks of the page', as
   definition.parameters.theme = skin;
   definition.pages = [{ id: 'page-1', blocks }];
   const results = new Map(blocks.map(({ id }) => [id, resultOf()]));
-  const shown = new Map([...results].map(([id, result]) => [id, { status: 'ready', result } as const]));
+  const shown = new Map([...results].map(([id, result]) => [id, ready(result)]));
   const { document, layout } = await compose(
     {
       ...{ definition, theme: pageThemeOf(definition).theme, results: ranked(definition, shown) },

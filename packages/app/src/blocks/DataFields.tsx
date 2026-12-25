@@ -1,23 +1,40 @@
 import {
   type DataRequest,
+  type Entity,
   type GroupBy,
   type Indicator,
   isoDateSchema,
   type Period,
   type TimeUnit,
   withinLimits,
+  type Zoning,
 } from '@mapstudio/core';
+import type { DataClient } from '@mapstudio/data';
 import { Button, Select, TextField } from '@mapstudio/ui';
 import { type ReactNode, useState } from 'react';
+import { EntityFields } from '../data/EntityFields.tsx';
 import { todayIn, type VersionState } from '../data/useBlockData.ts';
+import { focusHeading } from '../focus.ts';
 import { altOf, type BlockData } from '../page/content.ts';
 import { texts } from '../texts.ts';
-import { changeIndicator, type DataBlock, refOf } from './data-blocks.ts';
+import { changeIndicator, type DataBlock, newerOf, refOf, updateIndicators } from './data-blocks.ts';
 
 const { fields, errors, units, periods, compare: comparisons } = texts.blocks;
 
 /** Changes one block. With `field`, what is typed there in one go is one step to undo. */
 export type Edit = (recipe: (block: DataBlock) => void, field?: string) => void;
+/** What the settings of every block of data need. */
+export type SettingsProps = {
+  // Those that the settings offer.
+  indicators: readonly Indicator[];
+  // By reference, those that the page names.
+  versions: ReadonlyMap<string, VersionState>;
+  timeZone: string;
+  zonings: readonly Zoning[];
+  entities: DataClient['entities'];
+  pageEntity: Entity | null;
+  edit: Edit;
+};
 type EditRequest = (recipe: (data: DataRequest) => void, field?: string) => void;
 
 /** What is typed stays as it is, with its error. Only a valid value is written. */
@@ -227,6 +244,8 @@ function GroupFields({
         onChange={(key) =>
           edit((data) => {
             data.groupBy = groupOf(key, data.groupBy.kind === 'dimension' ? data.groupBy.limit : 10);
+            // Nothing left to cut.
+            if (key === 'none') data.splitBy = null;
           })
         }
       />
@@ -259,30 +278,114 @@ function labelOf(version: VersionState | undefined, offered: readonly Indicator[
   return (isOlder ? fields.older : fields.numbered)(indicator.name, indicator.version);
 }
 
+const requestEdit =
+  (edit: Edit): EditRequest =>
+  (recipe, field) =>
+    edit((block) => {
+      if (block.data.from === 'catalogue') recipe(block.data.request);
+    }, field);
+
+/** With what an entity is compared: something wider. */
+function ReferenceField({
+  data: { reference, entity },
+  indicator: { references },
+  pageEntity,
+  edit,
+  grouped,
+}: {
+  data: DataRequest;
+  indicator: Indicator;
+  pageEntity: Entity | null;
+  edit: EditRequest;
+  grouped: boolean;
+}) {
+  if (references.length === 0 && reference === null) return null;
+  // No identifier has a space.
+  const none = 'no reference';
+  const isGone = reference !== null && !references.some(({ id }) => id === reference);
+  const isAlone = (entity === undefined ? pageEntity : entity) === null;
+  return (
+    <Select
+      label={fields.reference}
+      value={reference ?? none}
+      options={[
+        { value: none, label: fields.noReference },
+        ...(isGone ? [{ value: reference, label: fields.goneReference, isDisabled: true }] : []),
+        ...references.map(({ id, label }) => ({ value: id, label })),
+      ]}
+      onChange={(id) =>
+        edit((data) => {
+          data.reference = id === none ? null : id;
+        })
+      }
+      description={[isAlone ? fields.needsEntity : '', grouped ? fields.drawnBy : '']
+        .filter(Boolean)
+        .join('\n')}
+    />
+  );
+}
+
+/** The other indicators of a chart, for the same groups. */
+export function OtherFields({
+  data: binding,
+  indicators,
+  versions,
+  edit: editBlock,
+}: Pick<SettingsProps, 'indicators' | 'versions' | 'edit'> & { data: DataBlock['data'] }): ReactNode {
+  if (binding.from === 'table') return null;
+  const { indicator: main, with: others } = binding.request;
+  const edit = requestEdit(editBlock);
+  const none = 'no indicator';
+  return fields.others.slice(0, others.length + 1).map((label, i) => {
+    const ref = others[i];
+    // Each indicator once, whatever its version.
+    const taken = [main, ...others.filter((_, j) => j !== i)].map((one) => one.split('@')[0]);
+    const choices = indicators.filter(({ id }) => !taken.includes(id));
+    if (ref === undefined && choices.length === 0) return null;
+    const isOffered = choices.some((one) => refOf(one) === ref);
+    return (
+      <Select
+        key={label}
+        label={label}
+        value={ref ?? none}
+        options={[
+          { value: none, label: fields.noOther },
+          ...(ref === undefined || isOffered
+            ? []
+            : [{ value: ref, label: labelOf(versions.get(ref), indicators), isDisabled: true }]),
+          ...choices.map((one) => ({ value: refOf(one), label: one.name })),
+        ]}
+        onChange={(next) =>
+          edit((data) => {
+            data.with.splice(i, 1, ...(next === none ? [] : [next]));
+          })
+        }
+        description={i === 0 ? fields.othersDrawnBy : ''}
+      />
+    );
+  });
+}
+
 /** What a block reads. Only the choices that its indicator allows, and why the others are not there. */
 export function DataFields({
   data: binding,
   indicators,
   versions,
   timeZone,
+  zonings,
+  entities,
+  pageEntity,
   edit: editBlock,
   grouped,
-}: {
+}: SettingsProps & {
   data: DataBlock['data'];
-  indicators: readonly Indicator[];
-  versions: ReadonlyMap<string, VersionState>;
-  timeZone: string;
-  edit: Edit;
   // False for a key figure, which only shows a total.
   grouped: boolean;
 }): ReactNode {
   // A typed table has fields of its own.
   if (binding.from === 'table') return null;
   const data = binding.request;
-  const edit: EditRequest = (recipe, field) =>
-    editBlock((block) => {
-      if (block.data.from === 'catalogue') recipe(block.data.request);
-    }, field);
+  const edit = requestEdit(editBlock);
   const offered = indicators.find((one) => refOf(one) === data.indicator);
   const version = versions.get(data.indicator);
   const indicator = offered ?? (version?.status === 'ready' ? version.indicator : undefined);
@@ -305,6 +408,34 @@ export function DataFields({
           if (next) edit((data) => changeIndicator(data, next));
         }}
       />
+      {[data.indicator, ...data.with].some((ref) => newerOf(ref, indicators)) && (
+        <>
+          <p>{fields.newer}</p>
+          <Button
+            onPress={() => {
+              focusHeading();
+              edit((data) => updateIndicators(data, indicators));
+            }}
+          >
+            {fields.update}
+          </Button>
+        </>
+      )}
+      {(zonings.length > 0 || data.entity) && (
+        <EntityFields
+          zonings={zonings.filter(({ id }) => indicator && Object.hasOwn(indicator.entityFields, id))}
+          entities={entities}
+          value={data.entity}
+          onChange={(entity) =>
+            edit((data) => {
+              if (entity === undefined) delete data.entity;
+              else data.entity = entity;
+            })
+          }
+          inPage
+        />
+      )}
+      {indicator && <ReferenceField {...{ data, indicator, pageEntity, edit, grouped }} />}
       {indicator && grouped && <GroupFields data={data} indicator={indicator} edit={edit} />}
       {indicator?.date && (
         <>
