@@ -18,6 +18,18 @@ test('unknowns that can take several values stay unknown', () => {
   expect(found([any, any], sum(1, 0, 1))).toEqual([]);
 });
 
+test('a sum without any limit is not known', () => {
+  // The mean of `any` is 1.4, and its number is a multiple of 5.
+  const mean: Row = {
+    terms: [
+      [0, 5],
+      [1, -7],
+    ],
+    value: 0,
+  };
+  expect(found([any, { low: 5, step: 5 }], mean)).toEqual([]);
+});
+
 test('nothing left is nothing for each', () => {
   expect(found([count(), any], sum(0, 0, 1))).toEqual([
     [0, 0],

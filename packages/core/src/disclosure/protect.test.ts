@@ -542,6 +542,38 @@ describe('zones and what holds them', () => {
     expect(maskedIn({ ...page, everything: figure(REPAIRS, 110) }, tables)).toEqual({});
   });
 
+  test('every row is supposed to be in one of the regions', () => {
+    const minutes: Indicator = { ...REPAIRS, measure: { kind: 'sum', field: 'minutes' } };
+    const mean: Indicator = {
+      ...REPAIRS,
+      ...{ measure: { kind: 'mean', field: 'minutes' }, additivity: 'ratio' },
+    };
+    const page = {
+      all: figure(minutes, 248),
+      first: { ...figure(minutes, 240), entity: { level: 'region', code: 'R1' } },
+      second: { ...figure(mean, 4), entity: { level: 'region', code: 'R2' } },
+    };
+    // 8 minutes are 2 repairs of 4.
+    expect(maskedIn(page, tables)).not.toEqual({});
+    // Nothing is known of a region that the table does not have.
+    expect(
+      maskedIn({ ...page, second: { ...page.second, entity: { level: 'region', code: 'R9' } } }, tables),
+    ).toEqual({});
+  });
+
+  test('where this is false, nothing else comes back', () => {
+    // 10 repairs have no region: 40 + 50 is not 100. What is found without the regions stays masked.
+    const page = {
+      all: figure(REPAIRS, 100),
+      first: at('region', 'R1', 40),
+      second: at('region', 'R2', 50),
+      a: block(REPAIRS, { points: zones({ A: 30, B: null, C: null }, 60), total: 100 }),
+      ab: { ...block(REPAIRS, { points: zones({ B: 7, C: 3 }), total: 10 }) },
+    };
+    const found = maskedIn(page, tables);
+    expect(found.ab).toEqual(expect.arrayContaining(['B', 'C']));
+  });
+
   test('a circle of zonings ends', () => {
     const circle = tables.map((one) => (one.id === 'country' ? { ...one, parent: 'zone' } : one));
     expect(maskedIn({ a: at('zone', 'A', 40), region: at('region', 'R1', 90) }, circle)).toEqual({});
@@ -728,6 +760,125 @@ describe('means', () => {
       march: month(sum, 735, '2020-03-31'),
       mean: figure(mean, 1948 / 73, { period: QUARTER_1 }),
       count: figure(REPAIRS, 73, { period: QUARTER_1 }),
+    };
+    expect(maskedIn(page)).not.toEqual({});
+  });
+
+  const MONTH = { grouping: { kind: 'time', unit: 'month' }, period: QUARTER_1 } as const;
+  const versus = { compare: 'previous-year', period: QUARTER_1 } as const;
+  const months = (points: Omit<DataPoint, 'key' | 'label'>[]) =>
+    points.map((one, i): DataPoint => ({ key: `2020-0${i + 1}`, label: `${i + 1}`, ...one }));
+  const february = { period: { from: '2020-02-01', to: '2020-02-29' } };
+
+  test('a masked month still says that the year before is hidden', () => {
+    const hidden = { value: null, previous: null, masked: true } as const;
+    const costs = [{ ...hidden, previousMasked: true } as const, hidden, { value: 300, previous: 250 }];
+    const page = {
+      list: block(sum, { ...MONTH, ...versus, points: months(costs), total: 900, previousTotal: 480 }),
+      february: figure(sum, null, { ...versus, ...february, previousTotal: 200 }),
+    };
+    // January 2019 is 480 - 250 - 200.
+    expect(maskedIn(page)).not.toEqual({});
+  });
+
+  test('a point keeps the mark of its comparison when it is masked here', () => {
+    const one = { value: 40, previous: null, previousMasked: true } as const;
+    const points = months([one, { value: 50, previous: 60 }, { value: 70, previous: 80 }]);
+    const list = block(REPAIRS, { ...MONTH, ...versus, points, total: null, totalMasked: true });
+    const january = figure(REPAIRS, null, { period: { from: '2020-01-01', to: '2020-01-31' } });
+    const { results } = protect(new Map(Object.entries({ list, january })));
+    expect(results.get('list')?.points[0]).toMatchObject({ masked: true, previousMasked: true });
+  });
+
+  test('a point and its comparison, both small, are masked together', () => {
+    // The first block has no threshold of its own.
+    const points = months([
+      { value: 3, previous: 2 },
+      { value: 50, previous: 60 },
+    ]);
+    const list = block(free(REPAIRS), { ...MONTH, ...versus, points, total: 90, previousTotal: 99 });
+    const { results } = protect(new Map(Object.entries({ list, year: figure(REPAIRS, 400) })));
+    const [january] = results.get('list')?.points ?? [];
+    expect(january).toMatchObject({ value: null, previous: null, masked: true, previousMasked: true });
+  });
+
+  test('without any row, the sum is 0', () => {
+    const costs = months([{ value: null, masked: true }, { value: 510 }, { value: null, masked: true }]);
+    const page = {
+      list: block(sum, { ...MONTH, points: costs, total: 780 }),
+      march: figure(REPAIRS, 0, { period: { from: '2020-03-01', to: '2020-03-31' } }),
+    };
+    // January is 270.
+    expect(maskedIn(page)).not.toEqual({});
+  });
+
+  test('a comparison with nothing says that there was nothing', () => {
+    const means = months([
+      { value: 10, previous: 39 },
+      { value: 20, previous: 90 },
+      { value: 30, previous: null },
+    ]);
+    const page = {
+      list: block(mean, { ...MONTH, ...versus, points: means, total: 20, previousTotal: 82.35 }),
+      count: figure(REPAIRS, 90, { ...versus, previousTotal: 20 }),
+    };
+    // 3 repairs of 39 minutes and 17 of 90 are 20 of 82.35.
+    expect(maskedIn(page)).not.toEqual({});
+    // The same of a whole block.
+    const whole = {
+      year: figure(REPAIRS, 90, { ...versus, previousTotal: 20 }),
+      january: figure(REPAIRS, 30, {
+        ...versus,
+        period: { from: '2020-01-01', to: '2020-01-31' },
+        previousTotal: null,
+        previousTotalMasked: true,
+      }),
+      february: figure(REPAIRS, 30, { ...versus, ...february, previousTotal: 17 }),
+      march: figure(mean, 12, {
+        ...versus,
+        period: { from: '2020-03-01', to: '2020-03-31' },
+        previousTotal: null,
+      }),
+    };
+    expect(maskedIn(whole)).not.toEqual({});
+  });
+
+  test('a zone without repairs is in the others for nothing', () => {
+    const page = {
+      costs: block(sum, { points: zones({ A: 40, B: null, C: null }), total: 90 }),
+      others: block(sum, { points: zones({ A: 40 }, 50), total: 90 }),
+      // C has no repairs, so that B is all the others.
+      list: block(REPAIRS, { points: zones({ A: 20, B: 8, C: 0 }), total: 28 }),
+    };
+    expect(maskedIn(page)).not.toEqual({});
+  });
+
+  test('a masked mean was divided by something', () => {
+    // The others are 7 or 14; there is at least one repair in B, so 7 of 14 repairs. B has 14 of 25 minutes.
+    const page = {
+      costs: block(mean, { points: zones({ B: null }, 11 / 7), total: 25 / 14 }),
+      count: figure(REPAIRS, 14),
+    };
+    expect(maskedIn(page)).not.toEqual({});
+  });
+
+  test('a period limits a group that another one names', () => {
+    const at = (code: string) => ({ level: 'region', code });
+    const spring = { period: { from: '2020-02-01', to: '2020-05-31' } };
+    const page = {
+      all: figure(REPAIRS, 17, { period: { from: '2020-01-01', to: '2020-06-30' } }),
+      second: {
+        ...figure(REPAIRS, 10, { period: { from: '2020-01-01', to: '2020-06-30' } }),
+        entity: at('R2'),
+      },
+      // At most 7 repairs of the first region: 5, of which 4 in April and May, and 1 before.
+      first: {
+        ...block(mean, {
+          ...{ ...spring, grouping: { kind: 'time', unit: 'quarter' }, total: 1.4 },
+          points: zones({ '2020-Q1': 0, '2020-Q2': 1.75 }),
+        }),
+        entity: at('R1'),
+      },
     };
     expect(maskedIn(page)).not.toEqual({});
   });

@@ -334,7 +334,10 @@ function pinnedTogether(
       return last > first;
     }
     const [from, to] = [low / unit + (least[column] as number), low / unit + (most[column] as number)];
-    return to - from > Math.max(1e-6 * Math.max(1 / unit, Math.abs(to)), unit > 1 ? tolerance : 0);
+    return (
+      to === Infinity ||
+      to - from > Math.max(1e-6 * Math.max(1 / unit, Math.abs(to)), unit > 1 ? tolerance : 0)
+    );
   }
   /** Its only possible value, or null. */
   function onlyValue(column: number): number | null {

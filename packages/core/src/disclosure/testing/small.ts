@@ -55,6 +55,8 @@ type Family = {
   split: number;
   periods: number;
   compared: number;
+  // Repairs of 0 minutes too.
+  isFree?: boolean;
 };
 const plain: Family = {
   indicators: [REPAIRS, REPAIRS, FAILURES],
@@ -81,6 +83,12 @@ export const FAMILIES = {
     periods: 5,
     compared: 3,
   },
+  costs: {
+    indicators: [REPAIRS, MINUTES, MINUTES, MEAN_MINUTES],
+    by: [NONE, NONE, MONTH, MONTH, QUARTER, ZONE],
+    entities: [null, null, R1, { level: 'region', code: 'R2' }],
+    ...{ split: 6, periods: 5, compared: 2, isFree: true },
+  },
   mixed: {
     indicators: [REPAIRS, REPAIRS, FAILURES, FAILURE_RATE, MINUTES, MEAN_MINUTES],
     by: [NONE, ZONE, ZONE, KIND, REGION, MONTH, QUARTER],
@@ -90,8 +98,10 @@ export const FAMILIES = {
 } satisfies Record<string, Family>;
 
 export type SmallPage = { world: World; shown: Map<string, Shown>; threshold: number };
-type World = readonly (Atom & { count: number; minutes: number })[];
-export function smallPage(name: keyof typeof FAMILIES, seed: number): SmallPage {
+export type World = readonly (Atom & { count: number; minutes: number })[];
+type Engine = (world: World, asked: Asked) => Shown;
+/** `engine`: what computes a result, and masks it alone. */
+export function smallPage(name: keyof typeof FAMILIES, seed: number, engine: Engine = answer): SmallPage {
   const family: Family = FAMILIES[name];
   const { next, pick } = random(((seed + 1) * 7919 * 48271) % 2147483647);
   const zones = pick([['A', 'B', 'C'], ['A', 'B', 'D'], ZONES]);
@@ -104,7 +114,9 @@ export function smallPage(name: keyof typeof FAMILIES, seed: number): SmallPage 
         [false, true].map((failed) => {
           const count =
             months.includes(month) && next(3) > 0 ? Math.floor(next(size * (i + 1)) / (failed ? 2 : 1)) : 0;
-          return { zone, kind, month, failed, count, minutes: count === 0 ? 0 : count + next(3 * count) };
+          const least = family.isFree ? 0 : count;
+          const minutes = count === 0 ? 0 : least + next(3 * count);
+          return { zone, kind, month, failed, count, minutes };
         }),
       ),
     ),
@@ -133,7 +145,7 @@ export function smallPage(name: keyof typeof FAMILIES, seed: number): SmallPage 
         entity: pick(family.entities),
         limit: pick([2, 3, 50, 50]),
       };
-      return [`block-${i}`, answer(world, { ...asked, period: pick(periods) })];
+      return [`block-${i}`, engine(world, { ...asked, period: pick(periods) })];
     }),
   );
   return { world, shown, threshold };
@@ -224,9 +236,9 @@ type Target = { name: string; sums: Sum[]; truths: number[]; step: number };
 
 /** What the reader finds on a page. `world` only says where to start, and which values are to be hidden. */
 export function read({ world, shown, threshold }: SmallPage): Reading {
-  // A repair may have no known type, and no known zone.
+  // A repair may have no known type. It has a zone: the reader knows them all.
   const every: Atom[] = MONTHS.flatMap((month) =>
-    [...ZONES, '?'].flatMap((zone) =>
+    ZONES.flatMap((zone) =>
       [...new Set(world.map(({ kind }) => kind)), '?'].flatMap((kind) =>
         [false, true].map((failed) => ({ zone, kind, month, failed })),
       ),
@@ -345,7 +357,16 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
       { sum: sumOf(weights), least, most },
     ]),
   );
-  const page = [...known.values()].filter(({ sum }) => sum.length > 0);
+  // No minutes without repairs: far less than 200 each, but a larger number would be too much for the solver.
+  const groupOf = new Map(groups.flatMap((group, i) => group.map((atom) => [atom, i] as const)));
+  const spent = groups.flatMap((group, i): Limit[] => {
+    if ((group[0] as number) < every.length) return [];
+    const counts = new Set(group.map((atom) => groupOf.get(atom - every.length)));
+    if (counts.has(undefined)) return [];
+    const sum = [[i, -1], ...[...counts].map((one) => [one as number, 200])] as [number, number][];
+    return [{ sum, least: 0, most: Infinity }];
+  });
+  const page = [...[...known.values()].filter(({ sum }) => sum.length > 0), ...spent];
   const aims = [...unique.values()].map(
     ({ name, weights, step }): Target => ({
       name,
@@ -381,7 +402,15 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
   const isBounded = boundsOf(page, groups.length);
   for (const { name, sums, truths, step } of aims) {
     if (!sums.every((sum) => open.has(sum))) continue;
-    if (sums.every((sum) => isBounded(sum, step))) reading.found.push(`${name} = ${truths.join('/')}`);
+    let isFound: boolean;
+    try {
+      isFound = sums.every((sum) => isBounded(sum, step, valueAt.get(sum) as number));
+    } catch {
+      // Too many digits for the solver.
+      reading.unread.push(name);
+      continue;
+    }
+    if (isFound) reading.found.push(`${name} = ${truths.join('/')}`);
     else if (sums.some((sum) => unread.has(sum))) reading.unread.push(name);
     else reading.patient.push(`${name} = ${truths.join('/')}`);
   }
@@ -389,7 +418,10 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
 }
 
 /** Whether the limits alone, without trying whole numbers, leave a single multiple of `step`. */
-function boundsOf(limits: readonly Limit[], width: number): (sum: Sum, step: number) => boolean {
+function boundsOf(
+  limits: readonly Limit[],
+  width: number,
+): (sum: Sum, step: number, truth: number) => boolean {
   const lows = limits.filter(({ most }) => most === Infinity);
   const size = width + lows.length;
   const rowOf = (sum: Sum, low = -1) => {
@@ -398,12 +430,13 @@ function boundsOf(limits: readonly Limit[], width: number): (sum: Sum, step: num
     return by;
   };
   let reader: ReturnType<typeof solver> | null = null;
-  return (sum, step) => {
+  return (sum, step, truth) => {
     reader ??= solver(
       size,
       limits.map((one) => ({ by: rowOf(one.sum, lows.indexOf(one)), value: one.least })),
     );
     const { least, most } = reader.limitsOf(rowOf(sum));
+    if (least > truth + 1e-3 || most < truth - 1e-3) throw new Error('the solver lost its digits');
     const unit = step || 1;
     if (step === 0) return most - least < 1e-3;
     return Math.floor(most / unit + 1e-3) <= Math.ceil(least / unit - 1e-3);

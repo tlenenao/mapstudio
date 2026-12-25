@@ -39,7 +39,8 @@ const WORK = 30_000_000;
  *
  * What it does not see:
  * - another page, and what a reader knows from elsewhere;
- * - groups that no block lists, such as one figure for each type, or for each region: rows may have none of them;
+ * - groups that no block lists, such as one figure for each type: rows may have none of them. The regions of
+ *   `zonings` are supposed to have every row, and to leave some, one after the other;
  * - two groupings of one rate, when no block gives its denominator by both: a reader who knows that a group of
  *   both is empty may find a small numerator. With this count among the blocks, even if it is not drawn, it is seen;
  * - what a group of two blocks at once would hold, when no block shows this group;
@@ -68,12 +69,17 @@ export function protect(shown: ReadonlyMap<string, Shown>, zonings: readonly Zon
   const unchecked = new Set<string>();
 
   const keys = new Map<string, Set<string>>();
+  // Rows in no zone are possible, but a reader may suppose that there are none. This is looked at apart, on what is
+  // left: where it is false, it contradicts the rest, which could then hide what a reader finds.
+  let everywhere = false;
   for (;;) {
     // From the results each time: applied to its own answer, this function starts where it stopped.
     let model = modelOf(
       blocks.map(([id, one]) => [id, { ...one, result: results.get(id) as DataResult }]),
       zonings,
+      everywhere,
     );
+    const { isPartial } = model;
     const found = new Set<At>();
     // Until nothing more is found; then once more from the results.
     for (let more = true; more; ) {
@@ -86,7 +92,12 @@ export function protect(shown: ReadonlyMap<string, Shown>, zonings: readonly Zon
       more = next.found.size > 0 && next.whole.size === 0;
       model = hide(model, next.found);
     }
-    if (found.size === 0) break;
+    if (found.size === 0) {
+      if (!isPartial) break;
+      everywhere = true;
+      continue;
+    }
+    everywhere = false;
     const byBlock = Map.groupBy(found, ({ block }) => block);
     for (const [block, places] of byBlock) {
       const result = results.get(block) as DataResult;
@@ -128,8 +139,8 @@ function mask(result: DataResult, places: readonly At[]): DataResult {
     for (const { point, previous, ...place } of places) {
       if (place.series !== series || point === null) continue;
       const one = kept[point] as DataPoint;
-      if (one.masked) continue;
-      const { spread, previousMasked, ...rest } = one;
+      if (one.masked && !previous) continue;
+      const { spread, ...rest } = one;
       kept[point] = previous
         ? { ...one, previous: null, previousMasked: true }
         : { ...rest, value: null, ...('previous' in one ? { previous: null } : {}), masked: true };
@@ -199,9 +210,11 @@ function toMask(
 
   budget.left -= equations.reduce((work, { terms }) => work + terms.length, 0);
   const isUseful = usefulOf(cells);
-  // A rate or a mean that is shown, even 0, was divided by something.
+  // A rate or a mean that is shown, even 0, was divided by something. So was one that is masked.
   const divisors = new Set(
-    cells.flatMap(({ parts, value }) => (parts && value !== undefined ? [parts.below] : [])),
+    cells.flatMap(({ parts, value, present }) =>
+      parts && (value !== undefined || present) ? [parts.below] : [],
+    ),
   );
   const { known, via, unchecked } = solve(equations, isUseful, divisors, budget);
   const whole = new Set(
@@ -322,11 +335,15 @@ function solve(
   const leftOf = ({ terms }: Equation) => terms.filter(({ cell }) => readerOf(cell) === undefined);
   const sumOf = ({ terms }: Equation) =>
     terms.reduce((sum, { cell, by }) => sum - by * (readerOf(cell) ?? 0), 0);
-  let left: Part[] = equations.map((equation) => ({ equation, unknowns: leftOf(equation) }));
   function learn(cell: Cell, value: number): void {
     known.set(cell, value);
-    if (value === 0) for (const one of cell.inside) if (readerOf(one) === undefined) learn(one, 0);
+    if (value === 0) empty(cell);
   }
+  function empty({ inside }: Cell): void {
+    for (const one of inside) if (readerOf(one) === undefined) learn(one, 0);
+  }
+  for (const { terms } of equations) for (const { cell } of terms) if (cell.value === 0) empty(cell);
+  let left: Part[] = equations.map((equation) => ({ equation, unknowns: leftOf(equation) }));
   /** One equation at a time, while one of them has a single unknown. */
   function peel(): void {
     for (let more = true; more; ) {

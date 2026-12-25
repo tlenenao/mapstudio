@@ -55,7 +55,12 @@ export type Equation = {
   // The rate that it comes from.
   quotient: Cell | null;
 };
-export type Model = { cells: readonly Cell[]; equations: readonly Equation[] };
+export type Model = {
+  cells: readonly Cell[];
+  equations: readonly Equation[];
+  // Every entity of a zoning is on the page, but rows may be in none of them.
+  isPartial: boolean;
+};
 
 export const OTHERS = '__others__';
 
@@ -77,6 +82,8 @@ type Part = { range: DayRange } | { field: string; value: string | readonly stri
 const EQUAL = /^([A-Za-z_][\w.]*)\s*=\s*(?:'((?:[^']|'')*)'|(-?\d+))$/;
 // ponytail: more conditions than this are read as one, since each of them doubles the totals to look at.
 const MAX_CONDITIONS = 3;
+// ponytail: with more groups, those that a block does not name are not looked for in its period, to keep pages quick.
+const MAX_ALIKE = 12;
 /** Conditions are only compared as texts, but `field = 'value'` is also the group of this value. */
 function conditionsOf(texts: readonly (string | undefined)[]): Where {
   const all = texts.flatMap((text) => {
@@ -170,7 +177,7 @@ export function fractionOf(value: number): [number, number] | null {
 }
 
 /** The model once these are masked. The lists of groups stay, even with their total masked: this is safe. */
-export function hide({ cells, equations }: Model, places: Iterable<Place>): Model {
+export function hide({ cells, equations, isPartial }: Model, places: Iterable<Place>): Model {
   const all = [...places].flatMap((place) => (place.compared ? [place, place.compared] : [place]));
   for (const place of all) place.masked = true;
   const isSaid = (cell: Cell) => cell.places.some(({ masked, says }) => !masked && says.includes(cell));
@@ -180,15 +187,21 @@ export function hide({ cells, equations }: Model, places: Iterable<Place>): Mode
       if (series === null) cell.present = true;
       if (!isSaid(cell)) cell.value = undefined;
     }
-  return { cells, equations: equations.filter(({ quotient }) => !quotient || isSaid(quotient)) };
+  return { cells, equations: equations.filter(({ quotient }) => !quotient || isSaid(quotient)), isPartial };
 }
 
-/** `blocks` in the order of their identifiers, so that the result does not depend on that of the page. */
+/**
+ * `blocks` in the order of their identifiers, so that the result does not depend on that of the page. `everywhere`:
+ * each row is in one of the entities of each zoning.
+ */
 export function modelOf(
   blocks: readonly (readonly [id: string, Shown])[],
   zonings: readonly Zones[] = [],
+  everywhere = false,
 ): Model {
   const above = aboveOf(zonings);
+  const codesOf = new Map(zonings.map(({ id, entities }) => [id, entities.map(({ code }) => code)]));
+  let isPartial = false;
   // The same, and the zones that a block lists inside its entity, when the tables do not tell.
   const holders = aboveOf(zonings);
   // By layer, then by field: the zoning whose codes it holds.
@@ -496,7 +509,8 @@ export function modelOf(
         const partsOf = (rank: 0 | 1) => (by ? [part[rank], by[rank]] : [part[rank]]);
         const masked = one.masked === true;
         const now = put({ ...at, previous: false, masked }, one.value, partsOf(0));
-        if (one.previousMasked || one.previous != null) {
+        // Without any row, there is no mean. A masked point has no comparison either: this says nothing.
+        if (one.previousMasked || (masked ? one.previous != null : one.previous !== undefined)) {
           const before = put(
             { ...at, previous: true, masked: one.previousMasked === true },
             one.previous ?? null,
@@ -508,7 +522,7 @@ export function modelOf(
     }
     const at = { block, series: null, point: null };
     const now = put({ ...at, previous: false, masked: result.totalMasked === true }, result.total, []);
-    if (result.previousTotalMasked || result.previousTotal != null) {
+    if (result.previousTotalMasked || result.previousTotal !== undefined) {
       const before = put(
         { ...at, previous: true, masked: result.previousTotalMasked === true },
         result.previousTotal ?? null,
@@ -620,6 +634,19 @@ export function modelOf(
   }
   addZones();
 
+  // What a period leaves to one group limits this group in the others: the same few are named in each.
+  const alike = Map.groupBy(
+    lines.values(),
+    ({ slot, measure, field }) => `${measureId(measure)} ${field} ${whereId(slot)}`,
+  );
+  for (const some of alike.values()) {
+    const names = new Set(some.flatMap(({ named }) => [...named.keys()]));
+    if (some.length === 1 || names.size > MAX_ALIKE) continue;
+    for (const { slot, measure, field, named } of some)
+      for (const key of names)
+        if (!named.has(key)) cellAt(measure, { ...slot, where: new Map(slot.where).set(field, key) });
+  }
+
   // A period is the sum of the shortest ones that the page cuts it into. The most detailed populations first:
   // each period that they add is one for the totals too.
   for (let size = Math.max(0, ...[...spans.values()].map(({ slot }) => slot.where.size)); size >= 0; size--)
@@ -646,6 +673,12 @@ export function modelOf(
     for (const key of [...others.values()].flat())
       if (!named.has(key))
         named.set(key, cellAt(measure, { ...slot, where: new Map(slot.where).set(field, key) }));
+  // A group without rows is named in the sums too: what they leave out does not have it.
+  for (const { slot, measure, field, named } of [...lines.values()])
+    if (measure.kind === 'sum')
+      for (const [key, { value }] of lines.get(lineId(count, slot, field))?.named ?? [])
+        if (value === 0 && !named.has(key))
+          named.set(key, cellAt(measure, { ...slot, where: new Map(slot.where).set(field, key) }));
   // The counts first, and the widest: what they have no rows for is empty everywhere.
   const rests = new Map<Line, Cell>();
   const sorted = [...lines.values()].sort(
@@ -662,7 +695,11 @@ export function modelOf(
     if (lists.length === 0 && wider.some((one) => one.lists.length > 0)) lists.push(new Set(named.keys()));
     const rest = { ...slot, where: new Map(slot.where).set(field, [...named.keys()].sort()) };
     const restId = cellId(measure, rest);
-    const outside = lists.length > 0 ? null : (cells.get(restId) ?? newCell(restId, slot, kindOf(measure)));
+    const codes = lists.length > 0 ? undefined : codesOf.get(levelIn(slot, field));
+    const isEvery = codes !== undefined && codes.length > 0 && codes.every((code) => named.has(code));
+    if (isEvery && !everywhere) isPartial = true;
+    const isWhole = lists.length > 0 || (isEvery && everywhere);
+    const outside = isWhole ? null : (cells.get(restId) ?? newCell(restId, slot, kindOf(measure)));
     if (outside) {
       rests.set(line, outside);
       for (const one of wider) rests.get(one)?.inside.push(outside);
@@ -680,7 +717,11 @@ export function modelOf(
     add(cellAt(measure, slot), []);
     for (const [cell, excluded] of others) add(cell, excluded);
   }
-  return { cells: [...cells.values()], equations };
+  // Without rows, the sum of their values is 0.
+  for (const { measure, slot } of added)
+    if (measure.kind === 'sum')
+      cells.get(cellId(count, slot))?.inside.push(cells.get(cellId(measure, slot)) as Cell);
+  return { cells: [...cells.values()], equations, isPartial };
 }
 
 const isSame = (a: string | readonly string[] | undefined, b: string | readonly string[]) =>
