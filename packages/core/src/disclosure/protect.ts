@@ -49,7 +49,7 @@ const WORK = 30_000_000;
  * - a reader who knows this rule and tries every table that it could have masked so;
  * - whole numbers, beyond a single multiple left between two bounds, and what follows from it: several fractions
  *   together may leave one answer;
- * - a mean of values some of which are missing: it is supposed to count every row;
+ * - a mean or a sum of values some of which are missing: it is supposed to count every row, and to be null without any;
  * - the bounds, when two blocks contradict each other because the data changed between them.
  */
 export function protect(shown: ReadonlyMap<string, Shown>, zonings: readonly Zones[] = []): Protected {
@@ -211,15 +211,12 @@ function toMask(
 
   budget.left -= equations.reduce((work, { terms }) => work + terms.length, 0);
   const isUseful = usefulOf(cells);
-  // A rate or a mean that is shown, even 0, was divided by something. So was one that is masked.
-  const divisors = new Set(
-    cells.flatMap(({ parts, value, least }) =>
-      parts && (value !== undefined || least) ? [parts.below] : [],
-    ),
-  );
-  // Nor are there minutes without repairs.
-  for (const cell of cells) if (cell.inside.some(({ value }) => value)) divisors.add(cell);
-  const { known, via, unchecked } = solve(equations, isUseful, divisors, budget);
+  // The fewest rows that readers know of.
+  const leasts = new Map<Cell, number>();
+  for (const { places } of cells)
+    for (const { rows } of places)
+      for (const [cell, least] of rows) leasts.set(cell, Math.max(least, leasts.get(cell) ?? cell.least));
+  const { known, via, unchecked } = solve(equations, isUseful, leasts, budget);
   const whole = new Set(
     unchecked.flatMap(({ terms, quotient }) =>
       [...terms.map(({ cell }) => cell), ...(quotient ? [quotient] : [])].flatMap(({ places }) =>
@@ -329,7 +326,7 @@ const divisorOf = (a: number, b: number): number => (b === 0 ? a : divisorOf(b, 
 function solve(
   equations: readonly Equation[],
   isUseful: (cell: Cell) => boolean,
-  divisors: ReadonlySet<Cell>,
+  rowsOf: ReadonlyMap<Cell, number>,
   budget: Budget,
 ) {
   const known = new Map<Cell, number>();
@@ -416,9 +413,7 @@ function solve(
         // The values of a mean may not be whole.
         leasts.set(cell, equation.quotient?.parts?.top.kind === 'count' ? (steps.get(cell) as number) : 1);
       });
-  // Zeros are shown, except in a table of two groupings.
-  const leastOf = (cell: Cell) =>
-    cell.kind === 'count' ? Math.max(cell.least, divisors.has(cell) ? 1 : 0) : 0;
+  const leastOf = (cell: Cell) => (cell.kind === 'count' ? (rowsOf.get(cell) ?? cell.least) : 0);
   const { found, unchecked } = pinned(
     inside.map((cell) => ({
       low: leasts.get(cell) ?? Math.min(1, leastOf(cell)),

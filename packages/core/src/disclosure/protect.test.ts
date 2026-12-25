@@ -8,7 +8,7 @@ import {
   type Indicator,
 } from '../schema/index.ts';
 import { protect, type Shown, type Zones } from './protect.ts';
-import { FAILURE_RATE, FAILURES, REGION_OF, REPAIRS } from './testing/index.ts';
+import { FAILURE_RATE, FAILURES, MINUTES, REGION_OF, REPAIRS } from './testing/index.ts';
 
 const free = (indicator: Indicator): Indicator => ({ ...indicator, disclosureThreshold: null });
 const NONE = { grouping: { kind: 'none' }, points: [] } as const;
@@ -503,6 +503,69 @@ describe('a group that is named has rows', () => {
     // Nothing was there the year before: 1, 1 and 1.
     expect(maskedIn(page(hidden))).not.toEqual({});
   });
+
+  const HALF = { from: '2020-01-01', to: '2020-06-30' };
+  const inJanuary = { period: { from: '2020-01-01', to: '2020-01-31' } };
+  const costs = (...values: (number | null)[]) =>
+    block(free(MINUTES), {
+      ...{ grouping: { kind: 'time', unit: 'month' }, period: HALF, total: 60 },
+      points: values.map((value, i) => ({ key: `2020-0${i + 1}`, label: `${i + 1}`, value })),
+    });
+
+  test('a sum of 0 has rows', () => {
+    const page = (count: number) => ({
+      half: figure(at3(REPAIRS), count, { period: HALF }),
+      january: figure(at3(REPAIRS), 10, inJanuary),
+      costs: costs(60, 0, 0, 0, null, null),
+    });
+    // 1, 1 and 1.
+    expect(maskedIn(page(13))).not.toEqual({});
+    expect(maskedIn(page(14))).toEqual({});
+  });
+
+  test('without any sum there are no rows', () => {
+    const hidden = { value: null, masked: true } as const;
+    const page = (march: number | null) => {
+      const one = costs(60, null, march);
+      const [january, february, last] = one.result.points as [DataPoint, DataPoint, DataPoint];
+      const points = [january, { ...february, ...hidden }, last];
+      return {
+        quarter: figure(at3(REPAIRS), 12, { period: QUARTER_1 }),
+        january: figure(at3(REPAIRS), 8, inJanuary),
+        february: figure(at3(REPAIRS), null, { period: { from: '2020-02-01', to: '2020-02-29' } }),
+        costs: { ...one, result: { ...one.result, points, total: null, totalMasked: true as const } },
+      };
+    };
+    // The 4 others are all in February.
+    expect(maskedIn(page(null))).not.toEqual({});
+    expect(maskedIn(page(0))).toEqual({});
+  });
+
+  test('what is hidden of a sum is not a sum of nothing', () => {
+    const page = (repairs: number) => ({
+      half: figure(at3(REPAIRS), repairs, { period: HALF }),
+      january: figure(free(FAILURE_RATE), 100 / 3, inJanuary),
+      february: figure(at3(MINUTES), null, { period: { from: '2020-02-01', to: '2020-02-29' } }),
+    });
+    // One in 3 of 3 repairs in January, since February has some of the 6.
+    expect(maskedIn(page(6))).not.toEqual({});
+    // Of 3 or 6.
+    expect(maskedIn(page(9))).toEqual({});
+  });
+
+  test('distinct values have as many rows', () => {
+    const machines: Indicator = { ...REPAIRS, measure: { kind: 'distinct', field: 'machine' } };
+    const page = (count: number) => ({
+      count: figure(at3(REPAIRS), count),
+      costs: block(at3(MINUTES), {
+        ...{ points: zones({ A: 900, B: null, C: null }), total: null, totalMasked: true },
+      }),
+      machines: { ...figure(free(machines), 8), entity: { level: 'zone', code: 'A' } },
+    });
+    // 8, 1 and 1.
+    expect(maskedIn(page(10))).not.toEqual({});
+    expect(maskedIn(page(11))).toEqual({});
+  });
 });
 
 test('blocks computed at different moments may contradict each other', () => {
@@ -919,7 +982,8 @@ describe('means', () => {
         period: { from: '2020-02-01', to: '2020-05-31' },
       }),
     };
-    expect(maskedIn(page)).toEqual({ costs: ['2020-Q1', '2020-Q2'] });
+    // Masked, they still say that these months have repairs, since a sum of nothing is shown: a number goes too.
+    expect(maskedIn(page)).toEqual({ costs: ['2020-Q1', '2020-Q2'], half: ['*'] });
     expect(maskedIn({ ...page, half: figure(REPAIRS, 40, { period: half }) })).toEqual({});
   });
 

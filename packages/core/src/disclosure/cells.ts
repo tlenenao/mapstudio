@@ -26,6 +26,10 @@ export type Place = {
   masked: boolean;
   // What it says: one number, and for a rate per inhabitant, that it is more than 0.
   says: readonly Cell[];
+  // The rows that it is about: for a rate, those that it is divided by.
+  below: Cell;
+  // What it says of numbers of rows: the fewest that there are.
+  rows: readonly (readonly [Cell, number])[];
   // What it is compared with, which is masked with it.
   compared: Place | null;
 };
@@ -38,8 +42,7 @@ export type Cell = {
   value: number | undefined;
   // Masked somewhere on the page.
   hidden: boolean;
-  // The fewest rows that it has: it is masked elsewhere than in a table of two groupings, which may hide a zero, or it
-  // is named by a list.
+  // The fewest rows that it has, for a list that names it.
   least: number;
   // Empty when this one is.
   inside: Cell[];
@@ -179,15 +182,21 @@ export function fractionOf(value: number): [number, number] | null {
   return null;
 }
 
+/** Zeros are shown, except in a table of two groupings. */
+const rowsHidden = ({ series, below }: Pick<Place, 'series' | 'below'>): Place['rows'] =>
+  series === null ? [[below, 1]] : [];
+
 /** The model once these are masked. The lists of groups stay, even with their total masked: this is safe. */
 export function hide({ cells, equations, isPartial }: Model, places: Iterable<Place>): Model {
   const all = [...places].flatMap((place) => (place.compared ? [place, place.compared] : [place]));
-  for (const place of all) place.masked = true;
+  for (const place of all) {
+    place.masked = true;
+    place.rows = rowsHidden(place);
+  }
   const isSaid = (cell: Cell) => cell.places.some(({ masked, says }) => !masked && says.includes(cell));
-  for (const { says, series } of all)
+  for (const { says } of all)
     for (const cell of says) {
       cell.hidden = true;
-      if (series === null) cell.least ||= 1;
       if (!isSaid(cell)) cell.value = undefined;
     }
   return { cells, equations: equations.filter(({ quotient }) => !quotient || isSaid(quotient)), isPartial };
@@ -417,7 +426,8 @@ export function modelOf(
       for (const part of all) slot = slot && part && restrict(slot, part);
       return slot;
     }
-    type At = Omit<Place, 'says' | 'compared'>;
+    const isNamed = rows.field !== null && result.points.length > 0;
+    type At = Omit<Place, 'says' | 'below' | 'rows' | 'compared'>;
     function put(at: At, value: number | null, parts: readonly Part[]): Place | null {
       const simples = measure.kind === 'rate' ? [measure.numerator, measure.denominator] : [measure];
       const slots = simples.map((simple) => {
@@ -448,19 +458,42 @@ export function modelOf(
         if (value !== null) main.value ??= value === 0 ? 0 : Number.NaN;
       }
       needs.add(own);
-      const place: Place = { ...at, says: isNormalised ? [own, main] : [own], compared: null };
+      const under = cellAt(count, slotBelow);
+      const rows = at.masked
+        ? rowsHidden({ series: at.series, below: under })
+        : rowsShown(value, at.series !== null, cellAt(count, slot), under);
+      const place: Place = {
+        ...{ ...at, says: isNormalised ? [own, main] : [own] },
+        ...{ below: under, rows, compared: null },
+      };
       for (const cell of needs) cell.places.push(place);
       if (at.masked) {
-        for (const cell of place.says) {
-          cell.hidden = true;
-          if (at.series === null) cell.least ||= 1;
-        }
+        for (const cell of place.says) cell.hidden = true;
         return place;
       }
-      // The sum of nothing.
+      // No sum, which is not a sum of 0: there is nothing to add up. A list only names what has rows, even without values.
+      const isSum = measure.kind === 'sum' || measure.kind === 'percentile';
+      if (value === null && isSum && !isNormalised && !rated.has(own) && !(isNamed && !compared)) {
+        rated.add(own);
+        equations.push({ terms: [{ cell: under, by: 1 }], total: null, quotient: own });
+      }
       const shown = value ?? (own.kind === 'sum' ? 0 : undefined);
       if (own.value === undefined || Number.isNaN(own.value)) own.value = shown;
       return place;
+    }
+    /** What a number says of its rows, and of those that it is divided by. */
+    function rowsShown(value: number | null, isCrossed: boolean, all: Cell, below: Cell): Place['rows'] {
+      // Counts are cells, and say it themselves.
+      if (value === null || (measure.kind === 'count' && !isNormalised)) return [];
+      if (value !== 0)
+        return [
+          [all, measure.kind === 'distinct' ? value : 1],
+          ...(all === below ? [] : [[below, 1] as const]),
+        ];
+      // A table of two groupings writes 0 for no sum at all.
+      const isNone =
+        measure.kind === 'sum' ? isCrossed : measure.kind === 'count' || measure.kind === 'distinct';
+      return isNone ? [] : [[below, 1]];
     }
     /** Null, unless both terms count rows and the numerator only adds conditions. */
     function restOf(top: Cell, below: Cell, slot: Slot, slotBelow: Slot): Cell | null {
