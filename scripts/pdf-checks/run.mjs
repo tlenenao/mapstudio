@@ -3,11 +3,12 @@
 //   PORTAL_URL=http://172.17.0.1:21069/portal node scripts/pdf-checks/run.mjs <folder for the files>
 // The address is one of this machine that the containers reach: a false Portal answers there.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { crc32 } from 'node:zlib';
 import { chromium } from '@playwright/test';
 import { FORMATS, newDefinition } from '../../packages/core/src/index.ts';
@@ -254,10 +255,13 @@ try {
     const command = `cat > /tmp/maps.pdf && gs -q -dSAFER -dBATCH -dNOPAUSE -sDEVICE=png16m -r${dpi} \
       -sOutputFile=- /tmp/maps.pdf; rm /tmp/maps.pdf`;
     const container = compose('ps', '--quiet', 'render');
-    const picture = execFileSync('docker', ['exec', '-i', container, 'sh', '-c', command], {
-      input: file,
+    // Not `execFileSync`: other checks go on in the meantime.
+    const drawing = promisify(execFile)('docker', ['exec', '-i', container, 'sh', '-c', command], {
+      encoding: 'buffer',
       maxBuffer: 256 * MB,
     });
+    drawing.child.stdin.end(file);
+    const { stdout: picture } = await drawing;
     const pixels = (questions) => pixelsOf(picture, questions);
     let crosses = crossesOf(references.maps).filter(
       ({ name, forbidden }) => !forbidden && (hasLayers || !name.endsWith('shown')),
@@ -486,10 +490,13 @@ try {
       );
     }
   };
-  await Promise.all(['seventh', 'eighth'].map(crossPages));
-  await check('maps: distance of the crosses in the accessible PDF', '0.1 mm', () =>
-    checkCrosses(accessible.maps, 0, false),
-  );
+  await Promise.all([
+    ...['seventh', 'eighth'].map(crossPages),
+    // Long: at the same time.
+    check('maps: distance of the crosses in the accessible PDF', '0.1 mm', () =>
+      checkCrosses(accessible.maps, 0, false),
+    ),
+  ]);
   await check('maps: colours in the accessible PDF', 'the maps, what is under and over them', async () => {
     // The drawings have no layers.
     const points = mapColoursOf(references.maps).filter(({ name }) => !/shown|hidden/.test(name));
