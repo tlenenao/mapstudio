@@ -18,7 +18,7 @@ const layer: LayerCapabilities = {
   ]),
   maxRecordCount: 100_000,
   ...{ statistics: true, percentiles: true, orderBy: true, orderByStatistics: true },
-  ...{ pagination: true, aggregatedPagination: true, lastEditDate: null },
+  ...{ pagination: true, aggregatedPagination: true, lastEditDate: null, dataEditDate: null },
   domains: new Map(),
   timeZones: new Map(),
 };

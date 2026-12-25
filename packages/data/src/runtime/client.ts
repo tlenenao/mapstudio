@@ -241,9 +241,9 @@ const splitsBlank = ({ shape, measure, spread, groupFields }: PlannedQuery, tabl
   return new Set(names).size < names.length;
 };
 /** The date comes from the server. Null: it is not one that a result can hold. */
-const updatedAt = ({ lastEditDate }: LayerCapabilities) =>
-  lastEditDate !== null && lastEditDate >= 0 && lastEditDate < Date.UTC(10_000, 0, 1)
-    ? new Date(lastEditDate).toISOString()
+const updatedAt = ({ dataEditDate }: LayerCapabilities) =>
+  dataEditDate !== null && dataEditDate >= 0 && dataEditDate < Date.UTC(10_000, 0, 1)
+    ? new Date(dataEditDate).toISOString()
     : null;
 
 export function createDataClient({
