@@ -191,7 +191,9 @@ test('each form says what it needs', () => {
   expect(chartProblems('heatmap', plain)).toEqual(['needs-series']);
   expect(chartProblems('scatter', plain)).toEqual(['needs-two-measures']);
   const two = related();
-  expect(chartProblems('bubble', { ...two, others: two.others.slice(0, 1) })).toEqual(['needs-two-measures']);
+  expect(chartProblems('bubble', { ...two, others: two.others.slice(0, 1) })).toEqual([
+    'needs-three-measures',
+  ]);
   expect(chartProblems('scatter', { ...two, others: two.others.slice(0, 1) })).toEqual([]);
   const many = (count: number) => Array.from({ length: count }, (_, i) => i + 20);
   expect(chartProblems('box-plot', inputOf(resultOf({ points: spreads(...many(13)) })))).toEqual([

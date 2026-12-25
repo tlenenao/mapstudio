@@ -1,5 +1,7 @@
-import { type Definition, type PageTheme, SKINS } from '@mapstudio/core';
+import { type Definition, type PageTheme, SKINS, type Zoning } from '@mapstudio/core';
+import type { DataClient } from '@mapstudio/data';
 import { type ReactNode, useId } from 'react';
+import { EntityFields } from '../data/EntityFields.tsx';
 import type { EditorActions } from '../editor/store.ts';
 import { texts } from '../texts.ts';
 import { skinTheme } from '../theme.ts';
@@ -47,46 +49,63 @@ function Thumbnail({ theme }: { theme: PageTheme }): ReactNode {
 export function PagePanel({
   definition,
   change,
+  zonings,
+  entities,
 }: {
   definition: Definition;
   change: EditorActions['change'];
+  zonings: readonly Zoning[];
+  entities: DataClient['entities'];
 }): ReactNode {
   const id = useId();
-  const { theme: chosen } = definition.parameters;
+  const { theme: chosen, entity } = definition.parameters;
   const skins = SKINS.flatMap((skin) => {
     const theme = skinTheme(`${skin.id}@${skin.version}`);
     return theme ? [{ ...skin, theme }] : [];
   });
   return (
-    <div role="radiogroup" aria-labelledby={id} className={styles.skins}>
-      <h3 id={id} className={styles.label}>
-        {say.skin}
-      </h3>
-      {chosen === 'default@1' && <p className={styles.note}>{say.firstSkin}</p>}
-      {skins.map(({ name, base, theme }) => (
-        // Native: the arrows go from one to the next, and choose it.
-        <label key={theme.ref} className={styles.skin}>
-          <input
-            type="radio"
-            name={id}
-            aria-labelledby={`${id}-${theme.ref}`}
-            aria-describedby={`${id}-${theme.ref}-look`}
-            checked={theme.ref === chosen}
-            onChange={() =>
-              change(say.chosen(name), (draft) => {
-                draft.parameters.theme = theme.ref;
-              })
-            }
-          />
-          <Thumbnail theme={theme} />
-          <span id={`${id}-${theme.ref}`} className={styles.name}>
-            {name}
-          </span>
-          <span id={`${id}-${theme.ref}-look`} className={styles.note}>
-            {say.skins[base]}
-          </span>
-        </label>
-      ))}
-    </div>
+    <>
+      {(zonings.length > 0 || entity) && (
+        <EntityFields
+          {...{ zonings, entities }}
+          value={entity}
+          onChange={(entity) =>
+            change(texts.entities.changed, (draft) => {
+              draft.parameters.entity = entity ?? null;
+            })
+          }
+        />
+      )}
+      <div role="radiogroup" aria-labelledby={id} className={styles.skins}>
+        <h3 id={id} className={styles.label}>
+          {say.skin}
+        </h3>
+        {chosen === 'default@1' && <p className={styles.note}>{say.firstSkin}</p>}
+        {skins.map(({ name, base, theme }) => (
+          // Native: the arrows go from one to the next, and choose it.
+          <label key={theme.ref} className={styles.skin}>
+            <input
+              type="radio"
+              name={id}
+              aria-labelledby={`${id}-${theme.ref}`}
+              aria-describedby={`${id}-${theme.ref}-look`}
+              checked={theme.ref === chosen}
+              onChange={() =>
+                change(say.chosen(name), (draft) => {
+                  draft.parameters.theme = theme.ref;
+                })
+              }
+            />
+            <Thumbnail theme={theme} />
+            <span id={`${id}-${theme.ref}`} className={styles.name}>
+              {name}
+            </span>
+            <span id={`${id}-${theme.ref}-look`} className={styles.note}>
+              {say.skins[base]}
+            </span>
+          </label>
+        ))}
+      </div>
+    </>
   );
 }

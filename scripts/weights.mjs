@@ -35,6 +35,12 @@ const budgets = [
     limit: Number.POSITIVE_INFINITY,
     modules: [...editor, basicCharts, chartOptions, ...otherCharts],
   },
+  // Once a page or a block is about an entity. Only told, too.
+  {
+    screen: 'editor, with the choice of an entity',
+    limit: Number.POSITIVE_INFINITY,
+    modules: [...editor, basicCharts, 'src/data/EntityPicker.tsx'],
+  },
   { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
   // Asked for as soon as the list is there: on demand, but not free.
   {

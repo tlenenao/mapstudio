@@ -12,7 +12,6 @@ import {
   type FrozenParagraph,
   GRID_TEMPLATE,
   type Grid,
-  inputOf,
   layoutPage,
   missingGlyphs,
   type Page,
@@ -27,8 +26,9 @@ import {
   slotIdSchema,
 } from '@mapstudio/core';
 import { sourcesText } from '../blocks/sources.ts';
+import { chartInputOf, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
-import { altOf, type BlockData, contentOf, shownResult } from './content.ts';
+import { altOf, type BlockData, contentOf } from './content.ts';
 import { layersOf } from './layers.ts';
 
 export type { BlockData } from './content.ts';
@@ -51,6 +51,8 @@ export type BlockProblem = {
     | 'chart'
     | 'loading'
     | 'error'
+    // Shown without its reference, or without another of its indicators.
+    | 'partial'
     | 'missing-alt'
     | 'missing-source'
     // A map placed without its file: open it, and wait until it is drawn.
@@ -68,9 +70,11 @@ export type BlockProblem = {
     | 'remote-picture'
     | 'title-order'
     | 'blank-title';
-  // The missing characters, the message of the error, the problem of the chart, the name of the source, or `text` for
+  // The missing characters, the message of the error or of what is missing, the problem of the chart, the name of the source, or `text` for
   // words that are off the sheet.
   detail: string;
+  // Of `error` and `partial`: another try would fail the same way.
+  isLasting?: true;
 };
 export type Composition = {
   // What was composed: the one of the editor may already be newer.
@@ -160,6 +164,12 @@ export function missingIn(content: ComputedBlock['content'], theme: PageTheme): 
   return [...missing].join('');
 }
 
+/** Of all that a block shows: its other indicators and its reference may come from elsewhere. */
+function sourcesOf(data: BlockData | null): DataResult['source'][] {
+  const { result, others = [], reference } = shownIn(data) ?? {};
+  return [result, ...others, reference].flatMap((one) => (one ? [one.source] : []));
+}
+
 const isData = (block: Block) => block.type === 'kpi' || block.type === 'chart';
 
 function dataProblem(
@@ -167,12 +177,16 @@ function dataProblem(
   data: BlockData,
   // Of the drawing: an annotation may find no room in it.
   context: DrawContext | undefined,
-): Pick<BlockProblem, 'kind' | 'detail'> | null {
+): Omit<BlockProblem, 'block'> | null {
   if (data.status === 'loading') return { kind: 'loading', detail: '' };
-  if (data.status === 'error') return { kind: 'error', detail: data.message };
-  const { result } = data;
+  const lasting = data.isLasting && { isLasting: data.isLasting };
+  if (data.status === 'error') return { kind: 'error', detail: data.message, ...lasting };
+  const { loaded, failed } = data;
+  const { result } = loaded;
+  // Before the form of a chart, which would only say that it lacks what failed.
+  if (failed) return { kind: 'partial', detail: failed.join(' '), ...lasting };
   if (block.type === 'chart') {
-    const input = inputOf(result, { options: block.options });
+    const input = chartInputOf(loaded, block.options);
     const problem = chartRefusal(block.kind, input) ?? chartProblems(block.kind, input, context)[0];
     if (!problem) return null;
     return problem === 'no-data' ? { kind: 'no-data', detail: '' } : { kind: 'chart', detail: problem };
@@ -207,10 +221,7 @@ export async function compose(
   const dataOf = (block: Block): BlockData | null =>
     isData(block) ? (results.get(block.id) ?? { status: 'loading' }) : null;
   const written = pageOf(definition);
-  const sources = readingOrder(written).flatMap((block): DataResult['source'][] => {
-    const result = shownResult(dataOf(block));
-    return result ? [result.source] : [];
-  });
+  const sources = readingOrder(written).flatMap((block) => sourcesOf(dataOf(block)));
   // The definition does not hold the text of the automatic sources: it comes with the data.
   const page: Page = {
     ...written,
@@ -260,15 +271,17 @@ export async function compose(
     const add = (kind: BlockProblem['kind'], detail = '') => problems.push({ block: block.id, kind, detail });
     const data = dataOf(block);
     const problem = data && dataProblem(block, data, contextOf(shown.content));
-    if (problem) add(problem.kind, problem.detail);
+    if (problem) problems.push({ block: block.id, ...problem });
     const missing = missingIn(shown.content, theme);
     if (missing) add('missing-glyph', missing);
     const pictured = shown.content.kind === 'drawing' || shown.content.kind === 'map';
     // A block of data describes itself, once they are there.
     if (pictured && shown.alt === null && !data) add('missing-alt');
     if (!data) continue;
-    const label = shownResult(data)?.source.label ?? '';
-    if (!cited.some((text) => text.includes(letters(label)))) add('missing-source', label);
+    // Without data yet: a source that nobody can name.
+    const labels = new Set(sourcesOf(data).map(({ label }) => label));
+    for (const label of labels.size > 0 ? labels : [''])
+      if (!cited.some((text) => text.includes(letters(label)))) add('missing-source', label);
   }
   const drawn = { format: definition.parameters.format, blocks: computed.map(({ shown }) => shown) };
   for (const block of layersOf(drawn).conflicts) problems.push({ block, kind: 'map-overlap', detail: '' });

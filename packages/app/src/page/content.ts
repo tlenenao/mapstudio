@@ -9,8 +9,8 @@ import {
   type DrawContext,
   describeChart,
   describeKpi,
+  formatNumber,
   type Grid,
-  inputOf,
   type PageTheme,
   type Rect,
   readable,
@@ -18,11 +18,11 @@ import {
   renderKpi,
   type SvgNode,
 } from '@mapstudio/core';
-import type { BlockData } from '../data/useBlockData.ts';
+import { type BlockData, chartInputOf, type Loaded, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
 
-export type { BlockData } from '../data/useBlockData.ts';
+export type { BlockData } from '../data/bindings.ts';
 export type ContentContext = {
   rect: Rect;
   grid: Grid;
@@ -31,10 +31,6 @@ export type ContentContext = {
   measurer: Measurer;
 };
 type DataBlock = BlockOf<'kpi' | 'chart'>;
-
-/** What is on the page: the last value while the next one loads. */
-export const shownResult = (data: BlockData | null): DataResult | undefined =>
-  data?.status === 'ready' ? data.result : data?.status === 'loading' ? data.previous : undefined;
 
 const surface = ({ width, height }: Pick<Rect, 'width' | 'height'>, theme: PageTheme): SvgNode => ({
   tag: 'rect',
@@ -52,6 +48,22 @@ function titleOf(block: DataBlock, { name, grouping }: DataResult): string {
   const { by, units } = texts.blocks;
   if (grouping.kind === 'none') return name;
   return by(name, grouping.kind === 'time' ? units[grouping.unit] : lower(grouping.name));
+}
+
+/** What must be said beside the values. One that is protected says that it is, instead of being left out. */
+function mentionsOf({ type }: DataBlock, { result, others, reference }: Loaded): string {
+  const { provisional, masked, against } = texts.blocks.mentions;
+  const isProvisional = [result, ...others, reference].some((one) => one?.provisional);
+  return [
+    isProvisional ? provisional : '',
+    reference?.totalMasked ? masked : '',
+    // The forms of chart that compare draw it. Not the others: beside their groups, it could give a hidden one away.
+    type === 'kpi' && reference && reference.total !== null
+      ? against(reference.name, formatNumber(reference.total, reference))
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 // Closer to the paper: a drawing has no opacity.
@@ -152,7 +164,8 @@ async function dataContent(
   const { width, height } = rect;
   const isFirst = theme.ref === DEFAULT_THEME.ref;
   const isSolid = theme.panel === 'solid';
-  const result = shownResult(data);
+  const loaded = shownIn(data);
+  const result = loaded?.result;
   const words = result ? titleOf(block, result) : data?.status === 'error' ? data.message : texts.loading;
   const isTitled = result !== undefined && words !== '';
   // Less room in a small frame.
@@ -169,12 +182,20 @@ async function dataContent(
         ? { ...theme, panel: 'none', colors: { ...colors, text: colors.onPrimary } }
         : theme,
   });
-  const caption = lines.map((paragraph) => ({
+  const mentions = loaded ? mentionsOf(block, loaded) : '';
+  const note = await measurer.freeze({
+    text: mentions ? [{ kind: 'body', align: 'left', runs: [{ text: mentions }] }] : [],
+    role: 'note',
+    ...{ width: width - 2 * side, body, theme },
+  });
+  const noteTop = lines.length > 0 ? heightOf(lines) + after : 0;
+  const written = [...lines, ...note.map((paragraph) => ({ ...paragraph, y: paragraph.y + noteTop }))];
+  const caption = written.map((paragraph) => ({
     ...paragraph,
     y: paragraph.y + top,
     lines: paragraph.lines.map((line) => ({ ...line, x: line.x + side })),
   }));
-  const above = top + (caption.length > 0 ? heightOf(lines) + after : 0);
+  const above = top + noteTop + (note.length > 0 ? heightOf(note) + 0.3 * em : 0);
   // A frame lower than its title keeps a drawing, which says that it is too small.
   const y = Math.min(above, height * 0.9);
   const size = { width: width - 2 * side, height: height - y - Math.min(bottom, (height - y) / 2) };
@@ -195,15 +216,16 @@ async function dataContent(
       : measureText,
     theme: data?.status === 'loading' ? paler(drawn) : drawn,
   };
-  const drawing: SvgNode = !result
-    ? {
-        tag: 'svg',
-        attributes: { viewBox: `0 0 ${width} ${size.height}` },
-        children: theme.panel === 'none' ? [surface(size, theme)] : [],
-      }
-    : block.type === 'kpi'
-      ? renderKpi(block.label ?? '', result, context)
-      : renderChart(block.kind, inputOf(result, { options: block.options }), context);
+  const drawing: SvgNode =
+    !loaded || !result
+      ? {
+          tag: 'svg',
+          attributes: { viewBox: `0 0 ${width} ${size.height}` },
+          children: theme.panel === 'none' ? [surface(size, theme)] : [],
+        }
+      : block.type === 'kpi'
+        ? renderKpi(block.label ?? '', result, context)
+        : renderChart(block.kind, chartInputOf(loaded, block.options), context);
   if (isFirst) return { kind: 'drawing', caption, drawingRect: { x: 0, y, ...size }, drawing };
   const [own = colors.text] = context.theme.series;
   const children = isFigure
@@ -269,12 +291,12 @@ export async function contentOf(block: Block, context: ContentContext): Promise<
 export function altOf(block: Block, data: BlockData | null, context?: DrawContext): string | null {
   if (block.type === 'text') return null;
   if (block.type !== 'kpi' && block.type !== 'chart') return block.alt;
-  const result = shownResult(data);
-  if (!result) return null;
+  const loaded = shownIn(data);
+  if (!loaded) return null;
   const alt =
     block.alt ??
     (block.type === 'kpi'
-      ? describeKpi(block.label ?? '', result)
-      : describeChart(block.kind, inputOf(result, { options: block.options }), context));
+      ? describeKpi(block.label ?? '', loaded.result)
+      : describeChart(block.kind, chartInputOf(loaded, block.options), context));
   return data?.status === 'loading' ? texts.blocks.updating(alt) : alt;
 }

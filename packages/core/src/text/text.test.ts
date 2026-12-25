@@ -555,7 +555,7 @@ describe('frozenLayoutOf', () => {
             alt: null,
             content: {
               kind: 'drawing',
-              caption: paragraphs.slice(0, 1).map((p) => ({ ...p, key: 'caption' })),
+              caption: paragraphs.slice(0, 1).map((p) => ({ ...p, tag: 'h2' as const, key: 'caption' })),
               drawing: { tag: 'svg', attributes: {}, children: [] },
               drawingRect: { x: 0, y: 0, width: 80, height: 30 },
             },
@@ -580,6 +580,14 @@ describe('frozenLayoutOf', () => {
     expect(layout.paragraphs.map(({ key }) => key)).toEqual(['k1', 'k2', 'caption']);
     expect(layout.paragraphs[0]).toEqual({ key: 'k1', ...frozen });
     expect(frozenLayoutSchema.parse(layout)).toEqual(layout);
+  });
+  test('saves the title of a drawing, and never what is said beside its values', () => {
+    const document = withParagraphs([one('k1')]);
+    const { content } = document.pages[0]?.blocks[1] ?? {};
+    if (content?.kind !== 'drawing') throw new Error(content?.kind);
+    // « Son secteur : 35 », or the message of an error.
+    content.caption.push(one('note'));
+    expect(frozenLayoutOf(document).paragraphs.map(({ key }) => key)).toEqual(['k1', 'caption']);
   });
   test('saves the lines of a caption without the room that its panel leaves beside them', () => {
     const plain = withParagraphs([one('k1')]);

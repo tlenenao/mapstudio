@@ -6,7 +6,7 @@ import {
   neutralRequest,
   pageOf,
 } from '@mapstudio/core';
-import { REPAIRS } from '@mapstudio/data/testing';
+import { PARTS, REPAIRS } from '@mapstudio/data/testing';
 import type { ReactElement, ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { createEditorStore } from '../editor/store.ts';
@@ -21,6 +21,7 @@ import {
   emptyText,
   hasAutoSources,
   insertData,
+  updateIndicators,
 } from './data-blocks.ts';
 
 const undated: Indicator = { ...REPAIRS, id: 'stock', date: null };
@@ -136,6 +137,49 @@ describe('another indicator', () => {
     });
     expect(after({ groupBy: { kind: 'none' } }, REPAIRS).groupBy).toEqual({ kind: 'none' });
   });
+  const dressed: Partial<DataRequest> = {
+    ...{ splitBy: { kind: 'dimension', dimension: 'outcome', limit: 4 }, normaliseBy: 'residents' },
+    ...{ reference: 'all', entity: { level: 'zone', code: 'Z01' }, with: ['repairs@3', 'parts@1'] },
+  };
+  it('keeps the rest of a request only where it still means something', () => {
+    const located: Indicator = {
+      ...REPAIRS,
+      entityFields: { zone: 'zone_code' },
+      references: [{ id: 'all', label: 'Tout', level: null, source: null }],
+    };
+    // Itself is not beside itself.
+    expect(after(dressed, located)).toEqual({
+      ...base,
+      ...dressed,
+      indicator: 'repairs@1',
+      with: ['parts@1'],
+    });
+    const bare = after(dressed, {
+      ...located,
+      dimensions: REPAIRS.dimensions.filter(({ id }) => id === 'zone'),
+      entityFields: {},
+      references: [],
+    });
+    expect(bare).toMatchObject({ splitBy: null, reference: null });
+    expect(bare).not.toHaveProperty('entity');
+    const mean = { kind: 'mean', field: 'parts' } as const;
+    expect(after({ ...dressed, spread: true }, { ...located, measure: mean })).toMatchObject({
+      ...{ normaliseBy: null, spread: true },
+    });
+    expect(after({ spread: true }, located).spread).toBe(false);
+    expect(after({ splitBy: { kind: 'time', unit: 'year' } }, plain).splitBy).toBeNull();
+  });
+  it('is one version, or a newer one, for all that a block names', () => {
+    const data = { ...base, indicator: 'repairs@1', with: ['parts@2', 'other@1'] };
+    updateIndicators(data, [
+      { ...REPAIRS, version: 12 },
+      { ...PARTS, version: 3 },
+    ]);
+    expect([data.indicator, ...data.with]).toEqual(['repairs@12', 'parts@3', 'other@1']);
+    const same = { ...data, with: [] };
+    updateIndicators(same, [REPAIRS]);
+    expect(same.indicator).toBe('repairs@12');
+  });
 
   const split = { kind: 'dimension', dimension: 'outcome', limit: 3 } as const;
   const national = { id: 'national', label: 'Ensemble', level: null, source: null };
@@ -181,6 +225,7 @@ describe('another indicator', () => {
     const store = open(block);
     const fields = DataFields({
       ...{ data: block.data, indicators: [plain], versions: new Map(), timeZone: 'UTC', grouped: true },
+      ...{ zonings: [], entities: async () => [], pageEntity: null },
       edit: (recipe) =>
         store.getState().change('modifier', (draft) => recipe(pageOf(draft).blocks[0] as DataBlock)),
     }) as ReactElement<{ children: ReactElement<{ onChange: (ref: string) => void }>[] }>;
@@ -203,12 +248,13 @@ describe('no grouping', () => {
     const { children } = (
       DataFields({
         ...{ data: block.data, indicators: [REPAIRS], versions: new Map(), timeZone: 'UTC', grouped: true },
+        ...{ zonings: [], entities: async () => [], pageEntity: null },
         edit: (recipe) =>
           store.getState().change('modifier', (draft) => recipe(pageOf(draft).blocks[0] as DataBlock)),
       }) as Parent
     ).props;
-    // The second field: that of the groups, a part of the panel without a state of its own.
-    const groups = children[1] as ReactElement<object, (props: object) => ReactNode>;
+    // The field of the groups, a part of the panel without a state of its own.
+    const groups = children[4] as ReactElement<object, (props: object) => ReactNode>;
     const [list] = (groups.type(groups.props) as Parent).props.children;
     list?.props.onChange('none');
     expect(blocksOf(store)[0]).toMatchObject({

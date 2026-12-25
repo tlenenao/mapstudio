@@ -1,0 +1,55 @@
+.field {
+  composes: field from "./Select.module.css";
+}
+
+.label {
+  composes: label from "./Select.module.css";
+}
+
+.box {
+  display: flex;
+}
+
+.input {
+  composes: input from "./TextField.module.css";
+  flex: 1;
+  min-width: 0;
+  border-end-end-radius: 0;
+  border-start-end-radius: 0;
+}
+
+.button {
+  composes: button from "./Select.module.css";
+  justify-content: center;
+  min-width: 2rem;
+  border-inline-start: 0;
+  border-end-start-radius: 0;
+  border-start-start-radius: 0;
+}
+
+.description {
+  composes: description from "./Select.module.css";
+}
+
+.popover {
+  composes: popover from "./Select.module.css";
+}
+
+.list {
+  composes: list from "./Select.module.css";
+}
+
+.option {
+  composes: option from "./Select.module.css";
+
+  /* The focus stays in the field: the list only shows where the arrows are. */
+  &[data-focused] {
+    outline: 2px solid var(--ms-color-focus);
+    outline-offset: -2px;
+  }
+}
+
+.none {
+  padding: var(--ms-space-1) var(--ms-space-2);
+  color: var(--ms-color-muted);
+}

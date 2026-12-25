@@ -6,14 +6,15 @@ import {
   pageOf,
   prepareCharts,
 } from '@mapstudio/core';
+import type { DataClient } from '@mapstudio/data';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { VersionState } from '../data/useBlockData.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import type { EditorStore } from '../editor/store.ts';
+import { OnDemand } from '../OnDemand.tsx';
 import type { BlockData, BlockProblem } from '../page/compose.ts';
-import { useAnswer } from '../SignedIn.tsx';
 import { texts } from '../texts.ts';
 import styles from './blocks.module.css';
 import type { Edit } from './DataFields.tsx';
@@ -32,10 +33,9 @@ import { type Insertion, InsertMenu } from './InsertMenu.tsx';
 const DATA = ['kpi', 'chart'] as const;
 const WRITTEN = ['title', 'subtitle', 'body'] as const;
 
-/** Data or a form of chart that did not come, and that another try may bring: these would fail the same way. */
-const LASTING: readonly string[] = [texts.data.unknownIndicator, texts.data.typedTable];
-export const mayWork = ({ kind, detail }: BlockProblem) =>
-  kind === 'error' ? !LASTING.includes(detail) : kind === 'chart' && detail === 'not-loaded';
+/** Data or a form of chart that did not come, and that another try may bring. */
+export const mayWork = ({ kind, detail, isLasting }: BlockProblem) =>
+  kind === 'partial' || kind === 'error' ? !isLasting : kind === 'chart' && detail === 'not-loaded';
 /** A figure on the page without its source. One that is not there yet has nothing to cite. */
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 
@@ -49,32 +49,12 @@ const loadChartPanel = async () => {
   return panel;
 };
 const loadPagePanel = () => import('../panel/PagePanel.tsx');
-function OnDemand<T>({
-  load,
-  notLoaded,
-  retry,
-  children,
-}: {
-  load: () => Promise<T>;
-  notLoaded: string;
-  retry: () => void;
-  children: (loaded: T) => ReactNode;
-}) {
-  const loaded = useAnswer(load);
-  if (loaded === 'waiting') return <p role="status">{texts.loading}</p>;
-  if (!loaded.failed) return children(loaded.value);
-  return (
-    <>
-      <p role="alert">{notLoaded}</p>
-      <Button onPress={retry}>{texts.blocks.retry}</Button>
-    </>
-  );
-}
 
 /** Beside the page, never over it: what to insert, the settings of the selected block, and what is wrong. */
 export function SidePanel({
   store,
-  settings: { indicators, timeZone },
+  settings: { indicators, timeZone, zonings },
+  entities,
   versions,
   results,
   problems,
@@ -83,7 +63,8 @@ export function SidePanel({
   children,
 }: {
   store: EditorStore;
-  settings: Pick<AppSettings, 'indicators' | 'timeZone'>;
+  settings: Pick<AppSettings, 'indicators' | 'timeZone' | 'zonings'>;
+  entities: DataClient['entities'];
   versions: ReadonlyMap<string, VersionState>;
   results: ReadonlyMap<string, BlockData>;
   problems: readonly BlockProblem[];
@@ -196,7 +177,6 @@ export function SidePanel({
         key={tries}
         load={block.type === 'chart' ? loadChartPanel : loadPanel}
         notLoaded={texts.blocks.notLoaded}
-        retry={retry}
       >
         {({ BlockPanel }) => (
           <>
@@ -220,6 +200,9 @@ export function SidePanel({
               indicators={indicators}
               versions={versions}
               timeZone={timeZone}
+              zonings={zonings}
+              entities={entities}
+              pageEntity={definition.parameters.entity}
               edit={edit}
               forms={availableCharts().length}
             />
@@ -231,8 +214,8 @@ export function SidePanel({
     section(
       'page',
       texts.page.title,
-      <OnDemand key={tries} load={loadPagePanel} notLoaded={texts.page.notLoaded} retry={retry}>
-        {({ PagePanel }) => <PagePanel definition={definition} change={change} />}
+      <OnDemand load={loadPagePanel} notLoaded={texts.page.notLoaded}>
+        {({ PagePanel }) => <PagePanel {...{ definition, change, zonings, entities }} />}
       </OnDemand>,
     );
   return (

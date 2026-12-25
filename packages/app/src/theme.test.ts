@@ -10,7 +10,7 @@ import {
 } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { resultOf } from '../../core/src/charts/testing/index.ts';
-import type { BlockData } from './data/useBlockData.ts';
+import { ready } from './page/testing.ts';
 import { pageThemeOf, ranked } from './theme.ts';
 
 const themed = (theme: string, ...blocks: Block[]): Definition => {
@@ -29,10 +29,10 @@ const chart = (id: string, indicator: string, slot: SlotId, order = 0): Block =>
   },
   placement: { mode: 'grid', slot, order, span: null },
 });
-const ready: BlockData = { status: 'ready', result: resultOf() };
+const shown = ready(resultOf());
 const ranksOf = (definition: Definition) => {
   const blocks = definition.pages[0]?.blocks ?? [];
-  const results = ranked(definition, new Map(blocks.map(({ id }) => [id, ready])));
+  const results = ranked(definition, new Map(blocks.map(({ id }) => [id, shown])));
   return Object.fromEntries([...results].map(([id, { rank }]) => [id, rank]));
 };
 
@@ -65,6 +65,6 @@ test('ranks the indicators as they are read, whatever their version', () => {
 });
 test('a page made before the skins keeps one colour for all', () => {
   const definition = themed('default@1', chart('a', 'delay@1', 'main'), chart('b', 'repairs@1', 'side'));
-  const results = new Map([['b', ready]]);
+  const results = new Map([['b', shown]]);
   expect(ranked(definition, results)).toBe(results);
 });

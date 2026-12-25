@@ -40,7 +40,8 @@ async function open(page: Page) {
   await expect(button(page, 'Chiffre clé')).toBeVisible();
 }
 async function choose(page: Page, label: string, option: string) {
-  await page.getByRole('button', { name: label }).click();
+  // Its value, then its label: « Indicateur » is not « Deuxième indicateur ».
+  await page.getByRole('button', { name: new RegExp(`${label}$`) }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
 }
 /** A new block, on the recorded year. */

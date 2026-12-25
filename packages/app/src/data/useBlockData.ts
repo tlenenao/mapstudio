@@ -7,24 +7,17 @@ import {
   type Indicator,
   pageOf,
 } from '@mapstudio/core';
-import { DataError, type DataScope, queryKey } from '@mapstudio/data';
+import { DataError, type DataScope, queryKey, referenceKey } from '@mapstudio/data';
 import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { shallow } from 'zustand/shallow';
 import { ApiFailure, createRequest } from '../persistence/api.ts';
 import { texts } from '../texts.ts';
+import { type Ask, asksOf, type BlockData, type Loaded, shownIn } from './bindings.ts';
 import type { DataSession } from './open.ts';
 
-export type BlockData =
-  // `previous`: the last value of this block, to show dimmed.
-  (
-    | { status: 'loading'; previous?: DataResult }
-    | { status: 'error'; message: string }
-    | { status: 'ready'; result: DataResult }
-  ) & {
-    // Of its indicator on the page, which gives its colour: see `ranked`. The first one without it.
-    rank?: number;
-  };
+export type { BlockData } from './bindings.ts';
+
 type Results = ReadonlyMap<string, BlockData>;
 
 const FINGERPRINT_MS = 60_000;
@@ -37,14 +30,36 @@ export function messageOf(error: unknown): string {
   return error.reason ? refusals[error.reason] : errors[error.code];
 }
 
-function same(a: BlockData | undefined, b: BlockData): boolean {
-  if (a?.status === 'ready' && b.status === 'ready') return a.result === b.result;
-  if (a?.status === 'error' && b.status === 'error') return a.message === b.message;
-  return a?.status === 'loading' && b.status === 'loading' && a.previous === b.previous;
-}
-const lastValue = (data: BlockData | undefined) =>
-  data?.status === 'ready' ? data.result : data?.status === 'loading' ? data.previous : undefined;
+// On demand: few blocks have several indicators, and no result of theirs is shown without it.
+const TOGETHER: Query<Pick<typeof import('./together.ts'), 'togetherOf'>> = {
+  queryKey: ['together'],
+  queryFn: () =>
+    import('./together.ts').then(
+      ({ togetherOf }) => ({ togetherOf }),
+      () => {
+        throw new DataError('unreachable');
+      },
+    ),
+  staleTime: Number.POSITIVE_INFINITY,
+  gcTime: Number.POSITIVE_INFINITY,
+};
 
+/** What is asked cannot be computed: the same question has the same answer. */
+const isLasting = (error: unknown) => error instanceof DataError && error.code === 'refused';
+
+const sameList = (a: readonly unknown[] = [], b: readonly unknown[] = []) =>
+  a.length === b.length && a.every((one, i) => one === b[i]);
+function sameLoaded(a: Loaded | undefined, b: Loaded | undefined): boolean {
+  if (!a || !b) return a === b;
+  return a.result === b.result && a.reference === b.reference && sameList(a.others, b.others);
+}
+function same(a: BlockData | undefined, b: BlockData): boolean {
+  if (a?.status === 'ready' && b.status === 'ready')
+    return sameLoaded(a.loaded, b.loaded) && sameList(a.failed, b.failed) && a.isLasting === b.isLasting;
+  if (a?.status === 'error' && b.status === 'error')
+    return a.message === b.message && a.isLasting === b.isLasting;
+  return a?.status === 'loading' && b.status === 'loading' && sameLoaded(a.previous, b.previous);
+}
 /**
  * `before` itself when nothing changed: the editor composes the page again at each new Map.
  * `now`: the block, its data, and the reference of its indicator, whose last value alone can wait there.
@@ -56,8 +71,9 @@ export function follow(
   const after = new Map(
     now.map(([id, data, indicator]) => {
       const old = before.get(id);
-      const previous = data.status === 'loading' ? lastValue(old) : undefined;
-      const next: BlockData = previous?.indicator === indicator ? { status: 'loading', previous } : data;
+      const previous = data.status === 'loading' ? shownIn(old) : undefined;
+      const next: BlockData =
+        previous?.result.indicator === indicator ? { status: 'loading', previous } : data;
       return [id, old && same(old, next) ? old : next] as const;
     }),
   );
@@ -112,11 +128,13 @@ async function readVersion(auth: Auth, ref: string, signal: AbortSignal): Promis
 }
 
 export type VersionState =
-  { status: 'loading' } | { status: 'error'; message: string } | ({ status: 'ready' } & Version);
+  | { status: 'loading' }
+  | { status: 'error'; message: string; isLasting?: true }
+  | ({ status: 'ready' } & Version);
 /** By reference, the indicators that the blocks name, each at its exact version. */
 export function useVersions(session: DataSession, definition: Definition): ReadonlyMap<string, VersionState> {
   const refs = dataBlocksOf(definition).flatMap(({ data }) =>
-    data.from === 'catalogue' ? [data.request.indicator] : [],
+    data.from === 'catalogue' ? [data.request.indicator, ...data.request.with] : [],
   );
   const offered = refs.map((ref) =>
     session.settings.indicators.find(({ id, version }) => `${id}@${version}` === ref),
@@ -143,7 +161,8 @@ export function useVersions(session: DataSession, definition: Definition): Reado
       if (indicator) return [ref, { status: 'ready', indicator, retired: false }];
       const { data, error } = read[i] ?? {};
       if (data) return [ref, { status: 'ready', ...data }];
-      if (data === null) return [ref, { status: 'error', message: texts.data.unknownIndicator }];
+      if (data === null)
+        return [ref, { status: 'error', message: texts.data.unknownIndicator, isLasting: true }];
       return [ref, error ? { status: 'error', message: messageOf(error) } : { status: 'loading' }];
     }),
   );
@@ -154,59 +173,86 @@ export function useVersions(session: DataSession, definition: Definition): Reado
   return now;
 }
 
+type Asked = Ask & { block: string };
+/** The layer of a reference, when it has its own. */
+function layerOf({ role, indicator, request }: Asked): Indicator | undefined {
+  if (role !== 'reference') return undefined;
+  const source = indicator?.references.find(({ id }) => id === request.reference)?.source;
+  return indicator && source ? { ...indicator, source } : undefined;
+}
+
 /** By identifier of block. The same session for the life of the component. */
 export function useBlockData(session: DataSession, definition: Definition): Results {
   const { settings, data } = session;
-  const { period, entity } = definition.parameters;
   const { timeZone } = settings;
   // Read at each render, and on return to the tab: midnight may have passed.
   const today = useSyncExternalStore(onVisibility, () => todayIn(timeZone).toString());
   const versions = useVersions(session, definition);
+  const known = new Map(
+    [...versions].flatMap(([ref, one]) => (one.status === 'ready' ? [[ref, one.indicator] as const] : [])),
+  );
   const blocks = dataBlocksOf(definition);
-  const asked = blocks.flatMap(
-    ({ id, data }): { id: string; request: DataRequest; indicator: Indicator | undefined }[] => {
-      if (data.from !== 'catalogue') return [];
-      const { request } = data;
-      const version = versions.get(request.indicator);
-      return [{ id, request, indicator: version?.status === 'ready' ? version.indicator : undefined }];
-    },
+  const asked = blocks.flatMap((block): Asked[] =>
+    asksOf(block, definition, known).map((ask) => ({ ...ask, block: block.id })),
   );
 
-  const fingerprints = useShared(
+  const printOf = (indicator: Indicator | undefined) =>
+    indicator
+      ? {
+          queryKey: ['fingerprint', indicator],
+          queryFn: ({ signal }: { signal: AbortSignal }) => data.fingerprint(indicator, signal),
+          staleTime: FINGERPRINT_MS,
+        }
+      : null;
+  const layers = asked.map(layerOf);
+  // Of the block, then of its reference: what is masked there depends on both.
+  const prints = useShared(session, [
+    ...asked.map(({ indicator }) => printOf(indicator)),
+    ...layers.map((layer) => printOf(layer)),
+  ]);
+  const printsOf = (i: number) => [prints[i], ...(layers[i] ? [prints[asked.length + i]] : [])];
+  type Answer = DataResult | null;
+  const queryOf = (i: number, keys?: readonly string[]): Query<Answer> | null => {
+    const { role, indicator, request, period, entity } = asked[i] as Asked;
+    const known = printsOf(i).map((state) => state?.data);
+    if (!indicator || known.includes(undefined)) return null;
+    const scope: DataScope = { period, entity, today, timeZone };
+    const fingerprint = known.join(' ');
+    const isReference = role === 'reference';
+    return {
+      queryKey: isReference
+        ? referenceKey(indicator, request, scope, fingerprint)
+        : queryKey(indicator, request, scope, fingerprint, keys),
+      queryFn: ({ signal }) =>
+        isReference
+          ? data.reference(indicator, request, scope, signal)
+          : data.run(indicator, request, scope, signal, keys),
+      // The fingerprint is a part of the key: it alone says that a result is out of date.
+      staleTime: Number.POSITIVE_INFINITY,
+    };
+  };
+  const first = useShared(
     session,
-    asked.map(({ indicator }) => {
-      if (!indicator) return null;
-      return {
-        queryKey: ['fingerprint', indicator],
-        queryFn: ({ signal }: { signal: AbortSignal }) => data.fingerprint(indicator, signal),
-        staleTime: FINGERPRINT_MS,
-      };
+    asked.map(({ role }, i) => (role === 'with' ? null : queryOf(i))),
+  );
+  const mains = new Map(
+    asked.flatMap(({ role, block }, i) => (role === 'main' ? [[block, first[i]?.data] as const] : [])),
+  );
+  // Once the main one is there: one table, or one chart, has the same groups for all its indicators.
+  const second = useShared(
+    session,
+    asked.map(({ role, block, request }, i) => {
+      const main = mains.get(block);
+      if (role !== 'with' || !main) return null;
+      return queryOf(i, request.groupBy.kind === 'dimension' ? main.points.map(({ key }) => key) : undefined);
     }),
   );
-  const results = useShared(
-    session,
-    asked.map(({ indicator, request }, i) => {
-      const fingerprint = fingerprints[i]?.data;
-      if (!indicator || fingerprint === undefined) return null;
-      // Those of the block win: the key must not follow the page then.
-      const scope: DataScope = {
-        period: request.period ?? period,
-        entity: request.entity === undefined ? entity : request.entity,
-        today,
-        timeZone,
-      };
-      return {
-        queryKey: queryKey(indicator, request, scope, fingerprint),
-        queryFn: ({ signal }: { signal: AbortSignal }) => data.run(indicator, request, scope, signal),
-        // The fingerprint is a part of the key: it alone says that a result is out of date.
-        staleTime: Number.POSITIVE_INFINITY,
-      };
-    }),
-  );
+
+  const [masking = null] = useShared(session, [asked.some(({ role }) => role === 'with') ? TOGETHER : null]);
 
   // A tab that stays visible: one screen must not show two states of a layer. What is asked is the key, not the
   // definition, which changes at each edit. One renewal on its way serves the next questions too.
-  const question = hashKey([asked.map(({ request }) => request), period, entity]);
+  const question = hashKey(asked.map(({ request, period, entity }) => [request, period, entity]));
   useEffect(() => {
     void session.cache.refetchQueries(
       {
@@ -220,22 +266,74 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     );
   }, [session, question]);
 
-  const now = asked.map(({ id, request, indicator }, i): [string, BlockData, string] => {
-    const entry = (data: BlockData): [string, BlockData, string] => [id, data, request.indicator];
-    const version = versions.get(request.indicator);
-    if (version?.status === 'error') return entry(version);
-    if (!indicator) return entry({ status: 'loading' });
+  const stateOf = (i: number): State['state'] => {
+    const { ref, role } = asked[i] as Asked;
+    const version = versions.get(ref);
+    if (version?.status === 'error') return version;
+    if (role === 'with' && !masking?.data)
+      return masking?.error ? { message: messageOf(masking.error) } : null;
+    const state = first[i] ?? second[i];
+    if (state?.data !== undefined) return { answer: state.data };
     // Without a result, the failure is that of the fingerprint. A known one still serves when its renewal fails.
-    const state = results[i] ?? fingerprints[i];
-    if (results[i]?.data) return entry({ status: 'ready', result: results[i].data });
-    return entry(state?.error ? { status: 'error', message: messageOf(state.error) } : { status: 'loading' });
+    const error = state
+      ? state.error
+      : printsOf(i).find((print) => print?.data === undefined && print?.error)?.error;
+    return error ? { message: messageOf(error), ...(isLasting(error) && { isLasting: true }) } : null;
+  };
+  const now = blocks.map(({ id, data }): [string, BlockData, string] => {
+    if (data.from === 'table')
+      return [id, { status: 'error', message: texts.data.typedTable, isLasting: true }, ''];
+    const states = asked.flatMap(({ block, role, indicator }, i) =>
+      block === id ? [{ role, name: indicator?.name, state: stateOf(i) }] : [],
+    );
+    return [id, blockDataOf(states, masking?.data?.togetherOf), data.request.indicator];
   });
-  for (const { id, data } of blocks)
-    if (data.from === 'table') now.push([id, { status: 'error', message: texts.data.typedTable }, '']);
   const [held, setHeld] = useState<Results>(new Map());
   const next = follow(held, now);
   if (next !== held) setHeld(next);
   return next;
+}
+type State = {
+  role: Ask['role'];
+  // Of the indicator, once it is known.
+  name: string | undefined;
+  state: { answer: DataResult | null } | { message: string; isLasting?: true } | null;
+};
+/** The main ask decides. One of the others that failed leaves the block visible, and says so. */
+function blockDataOf(
+  [main, ...more]: readonly State[],
+  // There as soon as one of the others has its answer.
+  togetherOf: (loaded: Loaded) => Loaded = (loaded) => loaded,
+): BlockData {
+  const own = main?.state;
+  if (own && 'message' in own) return { status: 'error', ...own };
+  // Together: a chart drawn without its reference, then with it, would be two charts.
+  if (!own?.answer || more.some(({ state }) => !state)) return { status: 'loading' };
+  const loaded = {
+    result: own.answer,
+    others: [] as DataResult[],
+    reference: null as DataResult | null,
+  };
+  const failed: string[] = [];
+  let isWhole = true;
+  let mayCome = false;
+  for (const { role, name, state } of more) {
+    if (!state) continue;
+    const isReference = role === 'reference';
+    if ('message' in state) {
+      const { noReference, noOther } = texts.data;
+      failed.push(isReference ? noReference(state.message) : noOther(name, state.message));
+      mayCome ||= !state.isLasting;
+    }
+    if (isReference) loaded.reference = 'answer' in state ? state.answer : null;
+    else if ('answer' in state && state.answer && isWhole) loaded.others.push(state.answer);
+    // The next one would be taken for it.
+    else isWhole = false;
+  }
+  return {
+    ...{ status: 'ready', loaded: togetherOf(loaded) },
+    ...(failed.length > 0 && { failed, ...(!mayCome && { isLasting: true }) }),
+  };
 }
 
 /** Asks again for everything that failed: blocks that share a server fail together. */

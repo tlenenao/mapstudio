@@ -28,6 +28,7 @@ export type RefusalReason =
   | 'unknown-field'
   | 'unknown-dimension'
   | 'unknown-zoning'
+  | 'unknown-entity'
   | 'no-date-field'
   | 'period-not-started'
   | 'unknown-time-zone'
