@@ -831,6 +831,7 @@ test.describe('the editor', () => {
     await edit(page);
     service.fate = ({ name }) => (name === 'PATCH' ? 'unreachable' : 'served');
     await remove(page, 'note');
+    await says(page, 'Enregistré sur cet appareil');
     await page.goto('/');
     await expect(heading(page)).toHaveText('Bibliothèque');
     service.fate = () => 'served';
