@@ -1,6 +1,6 @@
 import { quantile } from 'd3-array';
 import { contrastRatio, type DataPoint, type DataResult, type SvgNode } from '../../schema/index.ts';
-import { readable } from '../../theme/colors.ts';
+import { readable, tint } from '../../theme/colors.ts';
 import {
   ASCENT,
   bar,
@@ -22,7 +22,6 @@ import { formatNumber } from '../numbers.ts';
 import { type Mark, marksOf, NONE, OTHERS, valuesOf } from '../points.ts';
 import { type Axis, axisOf, domainOf, drawAxis, drawLabels, labelRows } from '../scales.ts';
 import type { Box, ChartInput, ChartProblem, Drawn, Family } from '../shape.ts';
-import { tint } from './line.ts';
 import { notesOf, type Reading, readingOf } from './reading.ts';
 
 const count = (n: number, one: string, many: string) => `${n} ${n < 2 ? one : many}`;

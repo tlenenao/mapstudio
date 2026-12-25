@@ -1,4 +1,5 @@
 import type { ChartKind, DataResult, SvgNode } from '../../schema/index.ts';
+import { tint } from '../../theme/colors.ts';
 import {
   ASCENT,
   bar,
@@ -19,7 +20,6 @@ import { greyed } from '../highlight.ts';
 import { type Mark, marksOf, OTHERS, PROTECTED, valuesOf } from '../points.ts';
 import { axisOf, type Domain, domainOf, drawLabels, labelRows } from '../scales.ts';
 import type { ChartInput, Drawn } from '../shape.ts';
-import { tint } from './line.ts';
 import { notesOf, type Reading, readingOf } from './reading.ts';
 
 type Panel = { key: string; label: string; marks: Mark[] };

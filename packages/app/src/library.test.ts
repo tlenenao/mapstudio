@@ -28,10 +28,27 @@ test('the library loads neither the data client nor its cache', () => {
   expect(library).toContain(resolve(import.meta.dirname, 'persistence/api.ts'));
   expect(library).not.toContain(resolve(import.meta.dirname, 'persistence/sync.ts'));
 });
-test('the management screen loads nothing of the editor', () => {
-  const admin = [...loadedBy(['admin/Admin.tsx'])];
-  expect(admin).toContain(resolve(import.meta.dirname, 'admin/SchemaForm.tsx'));
-  expect(admin.filter((module) => /\/editor\/|@tiptap/.test(module))).toEqual([]);
+test('the management screen loads its forms on demand, and nothing of the editor', () => {
+  const heavy = (modules: string[]) =>
+    [...loadedBy(modules)].filter((module) =>
+      /SchemaForm|EntryForm|admin-labels|useBlockData|^@tanstack|^@mapstudio\/data/.test(module),
+    );
+  expect(heavy(['admin/Admin.tsx'])).toEqual([]);
+  expect(heavy(['admin/forms.tsx'])).toContain(resolve(import.meta.dirname, 'admin/SchemaForm.tsx'));
+  const all = [...loadedBy(['admin/Admin.tsx', 'admin/forms.tsx'])];
+  expect(all.filter((module) => /\/editor\/|@tiptap/.test(module))).toEqual([]);
+});
+test('the editor loads the panels, the dialog and the writing of a text on demand', () => {
+  const heavy = /BlockPanel|DataFields|ExportDialog|TextEditor|@tiptap/;
+  expect([...loadedBy(['blocks/TextEditor.tsx'])].filter((module) => heavy.test(module))).not.toEqual([]);
+  expect([...loadedBy(['routes/Editor.tsx'])].filter((module) => heavy.test(module))).toEqual([]);
+});
+test('no form of chart is loaded before a page has it', () => {
+  const drawings = /charts\/shapes\/|^d3-shape/;
+  expect([...loadedBy(['../../core/src/charts/shapes/basic.ts'])].filter((m) => drawings.test(m))).toContain(
+    'd3-shape',
+  );
+  expect([...loadedBy(['../../core/src/index.ts'])].filter((m) => drawings.test(m))).toEqual([]);
 });
 // `loadedBy` does not enter the packages: this only looks at the part of core made for the service. If the
 // library takes Immer another way, only its weight says so (scripts/weights.mjs).

@@ -28,7 +28,9 @@ export const PROBLEMS = {
   'share-too-large': 'part trop proche du tout pour des pictogrammes',
   'masked-values': 'des valeurs protégées empêchent ce graphique',
   'annotation-hidden': 'un repère ne peut pas être affiché',
-  // Not loaded, or not delivered yet.
+  // Its file did not come: another try may bring it.
+  'not-loaded': 'ce graphique n’a pas pu être chargé',
+  // Not delivered yet.
   unavailable: 'ce graphique n’est pas encore disponible',
 };
 export type ChartProblem =

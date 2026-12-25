@@ -1,4 +1,5 @@
 import { area as areaOf, line as lineOf } from 'd3-shape';
+import { tint } from '../../theme/colors.ts';
 import { ASCENT, cross, crosses, element, hatch, legend, type Pen, round } from '../draw.ts';
 import type { Mark } from '../points.ts';
 import { axisOf, croppedDomain, type Domain, domainOf, drawAxis, drawLabels, labelRows } from '../scales.ts';
@@ -143,16 +144,6 @@ function draw(
     marks.map(({ key }, index) => [key, { x: x(index), y: points[index]?.y ?? bottom }]),
   );
   return { nodes, plot, anchors, valueAt: place.y, along: 'y' };
-}
-
-// A quarter of the colour on the background. Opaque: transparency would change once printed.
-export function tint(color: string, background: string): string {
-  const mixed = [1, 3, 5].map((at) => {
-    const channel = (hex: string) => Number.parseInt(hex.slice(at, at + 2), 16);
-    const value = Math.round(0.25 * channel(color) + 0.75 * channel(background));
-    return value.toString(16).padStart(2, '0');
-  });
-  return `#${mixed.join('')}`;
 }
 
 // Above a summit, below a hollow. Null: one of them would cross the line, zero, another label, a band or the dates.

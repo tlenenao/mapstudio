@@ -49,8 +49,8 @@ test('waits for the forms of the page, passes them their options, and does witho
   const words = document.pages[0]?.blocks.map(({ content }) =>
     content.kind === 'drawing' ? textsOf(content.drawing).join(' ') : '',
   );
-  expect(words).toEqual(['amber', 'Ce graphique n’est pas encore disponible']);
+  expect(words).toEqual(['amber', 'Ce graphique n’a pas pu être chargé']);
   expect(problems.filter(({ kind }) => kind === 'chart')).toMatchObject([
-    { block: 'lollipop', detail: 'unavailable' },
+    { block: 'lollipop', detail: 'not-loaded' },
   ]);
 });

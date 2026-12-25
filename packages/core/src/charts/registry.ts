@@ -1,4 +1,5 @@
 import {
+  type Block,
   type ChartKind,
   type ChartOptions,
   chartKindSchema,
@@ -8,14 +9,21 @@ import {
 import type { DrawContext, Pen } from './draw.ts';
 import { marksOf, valuesOf } from './points.ts';
 import type { ChartInput, ChartProblem, Drawn, Family, Question, Shape } from './shape.ts';
-import { BASIC } from './shapes/basic.ts';
 
+const basic = () => import('./shapes/basic.ts').then(({ BASIC }): Family => BASIC);
 const amounts = () => import('./shapes/amounts.ts').then(({ AMOUNTS }): Family => AMOUNTS);
 const time = () => import('./shapes/time.ts').then(({ TIME }): Family => TIME);
 const relations = () => import('./shapes/relations.ts').then(({ RELATIONS }): Family => RELATIONS);
 const maps = () => import('./shapes/maps.ts').then(({ MAPS }): Family => MAPS);
-// The file of each form that is not in `basic.ts`: loaded on demand.
-const FAMILIES: Record<Exclude<ChartKind, keyof typeof BASIC>, () => Promise<Family>> = {
+// The file of each form: loaded on demand.
+const FAMILIES: Record<ChartKind, () => Promise<Family>> = {
+  bar: basic,
+  'grouped-bar': basic,
+  'stacked-bar-100': basic,
+  line: basic,
+  area: basic,
+  donut: basic,
+  histogram: basic,
   lollipop: amounts,
   dumbbell: amounts,
   ranking: amounts,
@@ -35,29 +43,49 @@ const FAMILIES: Record<Exclude<ChartKind, keyof typeof BASIC>, () => Promise<Fam
   'locator-map': maps,
 };
 
-// What the options need: loaded with the first chart, whatever its form.
+// What the options need: most pages do without.
 const loadExtras = () => import('./annotate.ts');
 let extras: Awaited<ReturnType<typeof loadExtras>> | null = null;
 
-const loaded: Family = { ...BASIC };
-/** Before drawing, checking or describing these forms, which is synchronous. Without it, they are `unavailable`. */
-export async function prepareCharts(kinds: Iterable<ChartKind>): Promise<void> {
-  const needed = new Set(
-    [...kinds].flatMap((kind) => (kind in BASIC ? [] : FAMILIES[kind as keyof typeof FAMILIES])),
-  );
+const loaded: Family = {};
+const families = new Set<() => Promise<Family>>();
+/**
+ * Before drawing, checking or describing these forms, which is synchronous. Without it, they are `not-loaded`. Fails
+ * when a file does not come: another call asks for it again. `withExtras`: for an input whose options need them.
+ */
+export async function prepareCharts(kinds: Iterable<ChartKind>, withExtras = true): Promise<void> {
+  const needed = new Set(Array.from(kinds, (kind) => FAMILIES[kind]));
   // Modules are only read once, whatever the number of calls.
   const answers = await Promise.allSettled([
-    ...[...needed].map(async (load) => Object.assign(loaded, await load())),
-    loadExtras().then((all) => {
-      extras = all;
+    ...[...needed].map(async (load) => {
+      Object.assign(loaded, await load());
+      families.add(load);
     }),
+    withExtras &&
+      loadExtras().then((all) => {
+        extras = all;
+      }),
   ]);
   // Once the others are there.
   for (const answer of answers) if (answer.status === 'rejected') throw answer.reason;
 }
+const needsExtras = ({ annotations, highlight, multiples }: ChartOptions) =>
+  annotations.length > 0 || highlight !== null || multiples;
+/** `prepareCharts` for what is on a page, and nothing more. */
+export function prepareBlocks(blocks: readonly Block[]): Promise<void> {
+  const charts = blocks.filter((block) => block.type === 'chart');
+  return prepareCharts(
+    charts.map(({ kind }) => kind),
+    charts.some(({ options }) => needsExtras(options)),
+  );
+}
 export const shapeOf = (kind: ChartKind): Shape | undefined => loaded[kind];
 /** Those that can be offered. All of them, once `prepareCharts` has been given every form. */
 export const availableCharts = (): ChartKind[] => chartKindSchema.options.filter(shapeOf);
+
+/** Those whose file is not there, or not yet. */
+export const missingCharts = (): ChartKind[] =>
+  chartKindSchema.options.filter((kind) => !extras || !families.has(FAMILIES[kind]));
 
 export const inputOf = (result: DataResult, more: Partial<ChartInput> = {}): ChartInput => ({
   ...{ result, others: [], reference: null, shapes: null, icon: null, options: neutralOptions() },
@@ -80,7 +108,7 @@ export const isTooLarge = ({ result }: ChartInput): boolean =>
 export function formOf(kind: ChartKind, input: ChartInput): (pen: Pen) => Drawn | null {
   const form =
     extras && hasPanels(kind, input) ? extras.multiples(kind, input) : (shapeOf(kind) as Shape).draw(input);
-  const tint = kind in BASIC && !hasPanels(kind, input) && extras?.highlighted(kind, input);
+  const tint = FAMILIES[kind] === basic && !hasPanels(kind, input) && extras?.highlighted(kind, input);
   const tinted = tint ? (pen: Pen) => form(tint(pen)) : form;
   return extras?.annotate(kind, tinted, input) ?? tinted;
 }
@@ -111,7 +139,8 @@ export function chartProblems(kind: ChartKind, input: ChartInput, context?: Draw
 }
 function problemsOf(kind: ChartKind, input: ChartInput): ChartProblem[] {
   const shape = shapeOf(kind);
-  if (!shape) return ['unavailable'];
+  if (!shape) return [families.has(FAMILIES[kind]) ? 'unavailable' : 'not-loaded'];
+  if (!extras && needsExtras(input.options)) return ['not-loaded'];
   // It shows where a place is, not a value.
   if (kind !== 'locator-map') {
     // Added up, the groups would give a masked total away: none of them is shown.
@@ -121,7 +150,6 @@ function problemsOf(kind: ChartKind, input: ChartInput): ChartProblem[] {
   }
   const problems = shape.problems(input);
   if (!hasPanels(kind, input) || problems.some((problem) => !isAdvice(problem))) return problems;
-  if (!extras) return ['unavailable'];
   return (input.result.series?.length ?? 0) < 2 ? ['needs-series'] : problems;
 }
 

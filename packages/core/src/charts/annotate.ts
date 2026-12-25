@@ -367,7 +367,7 @@ function place(
     const top = plot.y + (upright ? 0 : (pen.head ?? 0));
     obstacles.segments.push(upright ? segment : [{ x: at, y: top }, segment[1]]);
     if (!nameLine(text, at, 0.15 * em)) return { annotation, room: true };
-    lines.push({ segment, color: ink, width: 0.35 });
+    lines.push({ segment, color: ink, width: round(1.4 * theme.strokes.line) });
     return null;
   };
   const drawBand = (annotation: Extract<Annotation, { kind: 'band' }>, text: string): Hidden | null => {
@@ -436,7 +436,15 @@ function place(
     // A point without neighbours is a dot.
     const d = shown.map((run) => (run.length === 1 ? `M${path(run)}h0` : `M${path(run)}`)).join('');
     const round_ = { 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } as const;
-    above.push(element('path', { d, fill: 'none', stroke: grey, 'stroke-width': 0.3, ...round_ }));
+    above.push(
+      element('path', {
+        d,
+        fill: 'none',
+        stroke: grey,
+        'stroke-width': round(1.2 * theme.strokes.line),
+        ...round_,
+      }),
+    );
     return null;
   };
   // Where its period begins: between two marks, which it does not hide.

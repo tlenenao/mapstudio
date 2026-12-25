@@ -209,6 +209,7 @@ test('refuses a page where a millimetre is not one', async ({ page }) => {
 test('a drawing uses the font it was measured with, whatever the page around', async ({ page }) => {
   const drawn = await page.evaluate(async () => {
     const { measureText } = await kit.createMeasurer(kit.host, null);
+    await kit.prepareCharts(['bar']);
     const context = { ...kit.contextOf(80, 50), measureText };
     const parent = document.createElement('div');
     parent.style.cssText = 'width: 80mm; font-family: monospace; text-rendering: geometricPrecision';

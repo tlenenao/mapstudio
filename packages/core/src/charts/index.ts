@@ -14,7 +14,9 @@ export {
   hiddenAnnotations,
   inputOf,
   isAdvice,
+  missingCharts,
   PANELS,
+  prepareBlocks,
   prepareCharts,
 } from './registry.ts';
 export type {

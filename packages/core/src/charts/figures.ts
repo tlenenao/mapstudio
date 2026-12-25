@@ -1,6 +1,6 @@
 import { arc, area, line } from 'd3-shape';
 import type { DataResult, PageTheme, SvgNode } from '../schema/index.ts';
-import { readable } from '../theme/colors.ts';
+import { readable, tint } from '../theme/colors.ts';
 import { describeKpi } from './describe.ts';
 import {
   ASCENT,
@@ -24,7 +24,6 @@ import { formatAmount, formatNumber } from './numbers.ts';
 import { marksOf, valuesOf } from './points.ts';
 import { axisOf, domainOf } from './scales.ts';
 import { type ChartInput, PROBLEMS } from './shape.ts';
-import { tint } from './shapes/line.ts';
 import { notesOf, readingOf } from './shapes/reading.ts';
 
 export type FigureKind = 'figure' | 'sparkline' | 'gauge' | 'progress';

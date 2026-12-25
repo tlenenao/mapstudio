@@ -1,5 +1,5 @@
 import type { Pen } from '../draw.ts';
-import { classesOf, type Mark, marksOf, type Part, partsOf, valuesOf } from '../points.ts';
+import { classesOf, MAX_PARTS, type Mark, marksOf, type Part, partsOf, share } from '../points.ts';
 import type { ChartInput, ChartProblem, Drawn, Family } from '../shape.ts';
 import { bars } from './bars.ts';
 import { donut, stacked } from './donut.ts';
@@ -21,16 +21,6 @@ const drawing =
     return (pen: Pen) => draw(pen, marks, reading, look);
   };
 type Look = { ordered: boolean; accent: string | null; previous: boolean };
-const share =
-  (max: number) =>
-  ({ result }: ChartInput): ChartProblem[] => {
-    const marks = marksOf(result);
-    if (result.additivity !== 'sum') return ['not-additive'];
-    if (valuesOf(marks).some((value) => value < 0)) return ['negative-values'];
-    const parts = partsOf(marks, result.total);
-    if (!parts) return ['all-masked'];
-    return parts.length > max ? ['too-many-slices'] : [];
-  };
 const shares =
   (draw: typeof donut) =>
   ({ result }: ChartInput) => {
@@ -43,7 +33,7 @@ const shares =
   };
 const overTime = (input: ChartInput): ChartProblem[] => (isOrdered(input) ? [] : ['not-ordered']);
 
-/** The forms that are always there. */
+/** The forms of most pages. */
 export const BASIC = {
   bar: {
     ...{ name: 'Graphique en barres', question: 'who-leads', problems: () => [], score: () => 1 },
@@ -63,7 +53,7 @@ export const BASIC = {
   },
   'stacked-bar-100': {
     ...{ name: 'Barre empilée à 100\u202f%', question: 'what-share', score: () => 0.8 },
-    ...{ problems: share(8), draw: shares(stacked) },
+    ...{ problems: share(MAX_PARTS), draw: shares(stacked) },
   },
   line: {
     ...{ name: 'Courbe', question: 'over-time', problems: overTime, score: () => 1 },

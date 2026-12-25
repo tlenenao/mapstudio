@@ -20,7 +20,7 @@ import {
   type PageTheme,
   type Paragraph,
   pageOf,
-  prepareCharts,
+  prepareBlocks,
   type Rect,
   readableText,
   type SvgNode,
@@ -220,10 +220,8 @@ export async function compose(
         : block,
     ),
   };
-  // Without its file, a form says that it is not available: the rest of the page is still there.
-  await prepareCharts(page.blocks.flatMap((block) => (block.type === 'chart' ? [block.kind] : []))).catch(
-    () => {},
-  );
+  // Without its file, a form says that it is not loaded: the rest of the page is still there.
+  await prepareBlocks(page.blocks).catch(() => {});
   const layout = await layOut(page, input, measurer);
   const placed = readingOrder(page).filter(({ id }) => Object.hasOwn(layout.rects, id));
 
