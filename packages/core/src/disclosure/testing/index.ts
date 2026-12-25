@@ -168,11 +168,16 @@ export function numbersOf({ result, entity }: Shown) {
   }
   // Without "others", the groups named are all of them.
   const empty: Test[] = [];
-  for (const [by, names] of [
-    [grouping, keys],
-    [split, others],
+  // The columns of a table are only all there when one of its cells is shown.
+  for (const [by, names, isCrossed] of [
+    [grouping, keys, false],
+    [split, others, true],
   ] as const)
-    if (by?.kind === 'dimension' && !names.includes(OTHERS) && found.some(({ masked }) => !masked))
+    if (
+      by?.kind === 'dimension' &&
+      !names.includes(OTHERS) &&
+      found.some(({ masked, crossed }) => !masked && (crossed || !isCrossed))
+    )
       empty.push((atom) => inside(atom) && !names.includes(codeOf(atom, by.dimension) as string));
   return { numbers: found, empty };
 }

@@ -561,6 +561,28 @@ describe('zones and what holds them', () => {
     ).toEqual({});
   });
 
+  test('what a region leaves out limits its zones, and the failures elsewhere', () => {
+    const kinds = { grouping: KIND } as const;
+    const zone = { level: 'zone', code: 'A' };
+    const first = { level: 'region', code: 'R1' };
+    const page = {
+      // x and y are 3 together; the region has 4 of x and z, so that x is 1.
+      zone: {
+        ...block(REPAIRS, { ...kinds, points: zones({ z: 3, x: null, y: null }), total: 6 }),
+        entity: zone,
+      },
+      region: { ...block(REPAIRS, { ...kinds, points: zones({ y: 9 }, 4), total: 13 }), entity: first },
+    };
+    expect(maskedIn(page, tables)).not.toEqual({});
+    // 4 failures of 15 repairs, or 8 of 30: these would leave 3 failures elsewhere, but no repairs.
+    const rates = {
+      all: figure(REPAIRS, 30),
+      failures: figure(FAILURES, 11),
+      region: { ...figure(FAILURE_RATE, (4 / 15) * 100), entity: first },
+    };
+    expect(maskedIn(rates, tables)).not.toEqual({});
+  });
+
   test('where this is false, nothing else comes back', () => {
     // 10 repairs have no region: 40 + 50 is not 100. What is found without the regions stays masked.
     const page = {
@@ -721,6 +743,19 @@ describe('a region beside a list of the largest zones', () => {
   });
 });
 
+test('a table without any visible cell may not have all its columns', () => {
+  const none = zones({ A: null, B: null });
+  const series = ['x', 'y'].map((key) => ({ key, label: key, points: none }));
+  const of = (key: string): Indicator => ({ ...REPAIRS, where: `kind = '${key}'` });
+  const page = {
+    table: block(REPAIRS, { points: zones({ A: 9, B: 7 }), total: 16, split: KIND, series }),
+    x: figure(of('x'), 6),
+    y: block(of('y'), { points: none, total: 6 }),
+  };
+  // 4 are neither x nor y: with only these two columns, 6 and 6 would not be 16.
+  expect(maskedIn(page)).toEqual({ x: ['*'], y: ['*'] });
+});
+
 test('a rate of 0 still has a denominator', () => {
   // Failures: 3 in 8. 2 or 4 repairs in D, 3 or 6 in B: only 4, 3 and 1 leave some for A.
   const at3 = { ...FAILURE_RATE, disclosureThreshold: 3 };
@@ -851,6 +886,11 @@ describe('means', () => {
       list: block(REPAIRS, { points: zones({ A: 20, B: 8, C: 0 }), total: 28 }),
     };
     expect(maskedIn(page)).not.toEqual({});
+  });
+
+  test('others alone are everything', () => {
+    const list = block(mean, { points: zones({ __others__: null }), total: 3.1 });
+    expect(maskedIn({ list })).toEqual({ list: ['*'] });
   });
 
   test('a masked mean was divided by something', () => {

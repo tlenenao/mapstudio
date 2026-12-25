@@ -58,7 +58,7 @@ export type Equation = {
 export type Model = {
   cells: readonly Cell[];
   equations: readonly Equation[];
-  // Every entity of a zoning is on the page, but rows may be in none of them.
+  // Groups that look like all of them may not be: see `everywhere`.
   isPartial: boolean;
 };
 
@@ -114,6 +114,8 @@ function restrict(slot: Slot, part: Exclude<Part, null>): Slot | null {
     return from > to ? null : { ...slot, range: { from, to } };
   }
   const { field, value } = part;
+  // "Others", without any group beside them, are everything.
+  if (value.length === 0 && typeof value !== 'string') return slot;
   const known = slot.where.get(field);
   const excludes = (some: string | readonly string[], one: string | readonly string[]) =>
     typeof some !== 'string' && typeof one === 'string' && some.includes(one);
@@ -192,7 +194,7 @@ export function hide({ cells, equations, isPartial }: Model, places: Iterable<Pl
 
 /**
  * `blocks` in the order of their identifiers, so that the result does not depend on that of the page. `everywhere`:
- * each row is in one of the entities of each zoning.
+ * each row is in one of the entities of each zoning, and in one of the columns of a table that shows no cell.
  */
 export function modelOf(
   blocks: readonly (readonly [id: string, Shown])[],
@@ -357,6 +359,9 @@ export function modelOf(
       [result.points, ...(result.series ?? []).map(({ points }) => points)].every((points) =>
         points.every(({ masked }) => masked),
       );
+
+    // With too many small columns, only some of them are named, and no cell is shown. A reader may suppose the reverse.
+    const isCut = result.series?.every(({ points }) => points.every(({ masked }) => masked)) === true;
 
     // Every point of a grouping, then of the same in the period compared.
     type Axis = { parts: readonly (readonly [Part, Part])[]; field: string | null };
@@ -564,8 +569,12 @@ export function modelOf(
       if (previous && !compared) continue;
       completeIn(rows, [], previous);
       if (!columns) continue;
-      completeIn(columns, [], previous);
       for (const part of columns.parts) completeIn(rows, [part[rank] as Part], previous);
+      if (isCut && !everywhere) {
+        isPartial = true;
+        continue;
+      }
+      completeIn(columns, [], previous);
       for (const part of rows.parts) completeIn(columns, [part[rank] as Part], previous);
     }
   }
@@ -716,6 +725,35 @@ export function modelOf(
         equations.push({ terms: [{ cell, by: 1 }], total: null, quotient: null });
     add(cellAt(measure, slot), []);
     for (const [cell, excluded] of others) add(cell, excluded);
+  }
+  // What a wider list leaves out has the groups that only a narrower one names, and what this one leaves out too.
+  for (const line of sorted) {
+    const { slot, measure, field, named } = line;
+    if (measure.kind !== 'count' || cellAt(measure, slot).value === 0) continue;
+    const wider = [...slot.where].flatMap(([one, code]) => {
+      const beside = without(slot, one);
+      const holders = [...(levels.get(slot.from) ?? [])].flatMap(([wide, level]) => {
+        const holder = typeof code === 'string' && above.get(levelIn(slot, one))?.get(level)?.get(code);
+        return holder ? [{ ...beside, where: new Map(beside.where).set(wide, holder) }] : [];
+      });
+      return [beside, ...holders];
+    });
+    const isOfZones =
+      levelIn(slot, field) !== '' && [...slot.where.keys()].every((one) => levelIn(slot, one) === '');
+    for (const one of wider) {
+      const found = lines.get(lineId(count, one, field));
+      const all = found && rests.get(found);
+      if (!all) continue;
+      const parts = [...named].flatMap(([key, cell]) => (found.named.has(key) ? [] : [cell]));
+      const outside = rests.get(line);
+      // Groups that no block shows would only link others: a page has many of them.
+      if (parts.length === 0 && !isOfZones) continue;
+      if (outside && [...found.named.keys()].every((key) => named.has(key))) parts.push(outside);
+      if (parts.length === 0 || parts.includes(all)) continue;
+      parts.push(newCell(`more ${lineId(count, slot, field)} ${cellId(count, one)}`, slot, 'count'));
+      const terms = [{ cell: all, by: -1 }, ...parts.map((cell) => ({ cell, by: 1 }))];
+      equations.push({ terms, total: all, quotient: null });
+    }
   }
   // Without rows, the sum of their values is 0.
   for (const { measure, slot } of added)
