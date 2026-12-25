@@ -3,14 +3,15 @@ import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MAX_FILE_BYTES } from '@mapstudio/core';
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { buildRender } from './app.ts';
 import type { Browsers } from './browsers.ts';
-import { exportFile } from './export.ts';
+import { exportFile, exportPrinterFile } from './export.ts';
 import { failure } from './failure.ts';
 import { documentOf } from './testing/documents.ts';
 
-vi.mock('./export.ts', () => ({ exportFile: vi.fn() }));
+vi.mock('./export.ts', () => ({ exportFile: vi.fn(), exportPrinterFile: vi.fn() }));
 beforeEach(() => void vi.mocked(exportFile).mockReset().mockResolvedValue(Buffer.from('file')));
 afterEach(() => {
   vi.useRealTimers();
@@ -27,7 +28,8 @@ const browsersOf = (probe: Browsers['probe'] = async () => true): Browsers => ({
   make: async () => Promise.reject(new Error('unused')),
   close: async () => {},
 });
-const appOf = (probe?: Browsers['probe'], logger?: object) => buildRender(browsersOf(probe), appDir, logger);
+const appOf = (probe?: Browsers['probe'], logger?: object | false, profile?: string) =>
+  buildRender(browsersOf(probe), appDir, logger, profile);
 
 test('is healthy when the probe succeeds', async () => {
   const r = await appOf().inject('/health');
@@ -113,9 +115,23 @@ test('writes an SVG without a browser', async () => {
   expect([response.statusCode, response.body.slice(0, 4)]).toEqual([200, '<svg']);
   expect(exportFile).not.toHaveBeenCalled();
 });
-test('does not make a PDF for a printer yet', async () => {
-  expect((await send(appOf(), { output: 'pdf-printer', document: documentOf() })).statusCode).toBe(501);
+test('gives the PDF for a printer, with the profile of the deployment, and says what changed', async () => {
+  const document = documentOf();
+  const pdf = Buffer.from('file');
+  vi.mocked(exportPrinterFile).mockResolvedValue({
+    pdf,
+    warnings: ['gradient-rasterized', 'transparency-shift'],
+  });
+  const response = await send(appOf(undefined, false, '/printer.icc'), { output: 'pdf-printer', document });
+  expect([response.statusCode, response.body]).toEqual([200, 'file']);
+  expect(response.headers['x-export-warnings']).toBe('gradient-rasterized,transparency-shift');
+  const [, sent, signal, profile] = vi.mocked(exportPrinterFile).mock.lastCall ?? [];
+  expect([sent, profile]).toEqual([document, '/printer.icc']);
+  expect(signal).toBeInstanceOf(AbortSignal);
   expect(exportFile).not.toHaveBeenCalled();
+  vi.mocked(exportPrinterFile).mockResolvedValue({ pdf, warnings: [] });
+  const plain = await send(appOf(), { output: 'pdf-printer', document });
+  expect(plain.headers).not.toHaveProperty('x-export-warnings');
 });
 test('refuses what is not a document, without repeating it', async () => {
   const { logger, log } = logged();
@@ -141,6 +157,38 @@ test('takes 40 MB, and no more', async () => {
   const MB = 1024 * 1024;
   expect((await send(appOf(), file(39 * MB))).statusCode).toBe(200);
   expect((await send(appOf(), file(41 * MB))).statusCode).toBe(413);
+});
+test('a file that the service would refuse is refused here, as too large', async () => {
+  const document = documentOf();
+  const { logger, log } = logged();
+  const app = appOf(undefined, logger);
+  const answers = async (bytes: number) => {
+    const pdf = Buffer.alloc(bytes);
+    vi.mocked(exportFile).mockResolvedValue(pdf);
+    vi.mocked(exportPrinterFile).mockResolvedValue({ pdf, warnings: [] });
+    return Promise.all(
+      (['png', 'pdf-printer'] as const).map(
+        async (output) => (await send(app, { output, document })).statusCode,
+      ),
+    );
+  };
+  expect(await answers(MAX_FILE_BYTES)).toEqual([200, 200]);
+  expect(await answers(MAX_FILE_BYTES + 1)).toEqual([413, 413]);
+  expect(log()).toContain('file refused');
+});
+test('a fault of Ghostscript is told in the log, without a word of the page', async () => {
+  const cause = new Error('Zoé');
+  for (const [error, status] of [
+    [new Error('Ghostscript failed: ioerror'), 500],
+    [Object.assign(failure(422, 'Ghostscript failed: ioerror'), { cause, block: '4f' }), 422],
+  ] as const) {
+    vi.mocked(exportPrinterFile).mockRejectedValue(error);
+    const { logger, log } = logged();
+    const response = await send(appOf(undefined, logger), { output: 'pdf-printer', document: documentOf() });
+    expect(response.statusCode).toBe(status);
+    expect(log()).toContain('Ghostscript failed: ioerror');
+    expect(log()).not.toContain('Zoé');
+  }
 });
 test.each([
   ['a full queue', failure(503, 'Too many exports: secret'), 503],

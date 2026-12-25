@@ -1,5 +1,11 @@
 import { expect, test } from 'vitest';
-import { type ComputedBlock, type ComputedDocument, DEFAULT_THEME, remotePictureMap } from '../index.ts';
+import {
+  type ComputedBlock,
+  type ComputedDocument,
+  DEFAULT_THEME,
+  exportWarningsOf,
+  remotePictureMap,
+} from '../index.ts';
 
 const mapOf = (id: string): ComputedBlock => ({
   ...{ id, rect: { x: 0, y: 0, width: 9, height: 9 }, rotation: 0, alt: null },
@@ -52,6 +58,16 @@ test.each([
 });
 test('a page without a drawing has none', () => {
   expect(remotePictureMap(documentOf())).toBeNull();
+});
+test('the warnings of a file are read from its header, and no other word', () => {
+  expect(exportWarningsOf(null)).toEqual([]);
+  expect(exportWarningsOf('transparency-shift')).toEqual(['transparency-shift']);
+  expect(exportWarningsOf('gradient-rasterized,transparency-shift')).toEqual([
+    'gradient-rasterized',
+    'transparency-shift',
+  ]);
+  expect(exportWarningsOf('hidden-content')).toEqual(['hidden-content']);
+  expect(exportWarningsOf('secret detail, transparency-shift')).toEqual(['transparency-shift']);
 });
 // From outside, and as heavy as it can be: read in one pass.
 test.each([

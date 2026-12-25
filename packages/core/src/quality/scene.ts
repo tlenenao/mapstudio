@@ -100,7 +100,8 @@ function addText(drawn: Drawn, paragraphs: readonly FrozenParagraph[]): void {
 }
 
 const SIDES = 16;
-function ringsIn({ tag, attributes: a }: SvgNode): Point[][] {
+/** The outlines of a shape, without those of its children. */
+export function ringsIn({ tag, attributes: a }: SvgNode): Point[][] {
   const { x = 0, y = 0, width = 0, height = 0, cx = 0, cy = 0, r = 0 } = a;
   if (tag === 'rect') return [cornersOf({ x, y, width, height })];
   if (tag === 'path') return ringsOf(a.d ?? '');

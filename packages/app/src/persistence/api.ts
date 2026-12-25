@@ -10,21 +10,25 @@ import {
   type DefinitionSummary,
   definitionRecordSchema,
   definitionSummarySchema,
+  EXPORT_WARNINGS_HEADER,
+  type ExportOutput,
   type ExportRequest,
+  type ExportWarning,
+  exportWarningsOf,
   type FrozenLayout,
   type LockResponse,
   lockResponseSchema,
 } from '@mapstudio/core';
 
-/** Those that the service makes today: the others of `ExportOutput` are answered `unsupported`. */
-const FILE_TYPES = {
+const FILE_TYPES: Record<ExportOutput, string> = {
   pdf: 'application/pdf',
   'pdf-accessible': 'application/pdf',
+  'pdf-printer': 'application/pdf',
   png: 'image/png',
   svg: 'image/svg+xml',
-} as const;
-export type FileOutput = keyof typeof FILE_TYPES;
-export type FileRequest = ExportRequest & { output: FileOutput };
+};
+/** `warnings`: what changed in it although it was made. */
+export type ExportedFile = { file: Blob; warnings: ExportWarning[] };
 
 export type ApiClient = {
   list(before?: string): Promise<DefinitionSummary[]>;
@@ -36,7 +40,7 @@ export type ApiClient = {
   unlock(id: string): Promise<void>;
   remove(id: string): Promise<void>;
   /** The whole file, or a failure: also when its connection is cut midway. `signal`: the person gave up. */
-  exportFile(id: string, request: FileRequest, signal: AbortSignal): Promise<Blob>;
+  exportFile(id: string, request: ExportRequest, signal: AbortSignal): Promise<ExportedFile>;
 };
 
 /**
@@ -195,7 +199,7 @@ export function createApiClient(deps: RequestDeps): ApiClient {
       // Not from the service: under its name, it would only look like a broken file.
       if (file.size === 0 || !file.type.startsWith(FILE_TYPES[request.output]))
         throw new ApiFailure('unavailable');
-      return file;
+      return { file, warnings: exportWarningsOf(response.headers.get(EXPORT_WARNINGS_HEADER)) };
     },
   };
 }

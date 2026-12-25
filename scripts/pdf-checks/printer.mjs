@@ -1,5 +1,6 @@
 // Checks the printer profile on a page of Chromium, with the real Ghostscript, both of the render image:
-//   node scripts/pdf-checks/printer.mjs [folder for the files]
+//   node scripts/pdf-checks/printer.mjs [folder for the files] [name of an export in this folder]...
+// Each export is there twice: `<name>.pdf` for a printer, `<name>-standard.pdf`. See run.mjs.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -197,3 +198,65 @@ async function checkGradient(label, format, size, area) {
 await checkGradient('gradient', 'a4-portrait', [210, 297], GRADIENT);
 await convert('a3', 'a3-landscape', [420, 297], box(TEXT, LINES) + areas);
 await checkGradient('gradient-a3', 'a3-landscape', [420, 297], [-BLEED, -BLEED, 426, 303, GRADIENT[4]]);
+
+// The real exports: what the page draws around the format, then what the conversion keeps.
+for (const name of process.argv.slice(3)) {
+  const [file, standard] = [join(folder, `${name}.pdf`), join(folder, `${name}-standard.pdf`)];
+  const page = (await PDFDocument.load(readFileSync(file), { updateMetadata: false })).getPage(0);
+  const sides = (box) => [box.x, box.y, box.width, box.height].map((points) => (points / 72) * 25.4);
+  const [trimmed] = (await PDFDocument.load(readFileSync(standard), { updateMetadata: false })).getPages();
+  const [, , width, height] = sides(trimmed.getMediaBox());
+  check(`${name}: the boxes`, () => {
+    const media = sides(page.getMediaBox());
+    for (const [box, inset] of [
+      [media, 0],
+      [sides(page.getBleedBox()), MARKS],
+      [sides(page.getTrimBox()), MARGIN],
+    ]) {
+      const wanted = [
+        ...[media[0] + inset, media[1] + inset],
+        ...[width, height].map((side) => side + 2 * (MARGIN - inset)),
+      ];
+      assert.ok(
+        box.every((value, i) => Math.abs(value - wanted[i]) < 0.05),
+        `${box} instead of ${wanted}`,
+      );
+    }
+    return media.map((side) => side.toFixed(2)).join(' ');
+  });
+  check(`${name}: the text of the standard PDF`, () => {
+    // Another place on the sheet can change the order of two texts side by side. run.mjs checks where each line is.
+    const [seen, expected] = [file, standard].map((path) => [...characters(path)].sort().join(''));
+    assert.equal(seen, expected);
+    return `${characters(file).length} characters`;
+  });
+  const inks = inksOf(file);
+  check(`${name}: crop marks in black ink, and nothing else in their band`, () => {
+    const [far, low] = [width + BLEED, height + BLEED];
+    const across = width + 2 * MARGIN - 1;
+    const down = height + 2 * MARGIN - 1;
+    // Half a pixel away from the bleed, which covers a part of the next one.
+    const band = [
+      [-MARGIN, -MARGIN, across, MARKS - 0.5],
+      [-MARGIN, low + 0.5, across, MARKS - 1],
+      [-MARGIN, -MARGIN, MARKS - 0.5, down],
+      [far + 0.5, -MARGIN, MARKS - 1, down],
+    ].flatMap(inks.inside);
+    assert.ok(band.every(([c, m, y]) => c + m + y === 0));
+    const inked = band.filter(([, , , k]) => k > 0).length / band.length;
+    const marks = [
+      ...[0, width].flatMap((x) => [-BLEED - 5, low + 2].map((y) => [x - 0.5, y, 1, 3])),
+      ...[0, height].flatMap((y) => [-BLEED - 5, far + 2].map((x) => [x, y - 0.5, 3, 1])),
+    ];
+    for (const mark of marks)
+      assert.ok(
+        inks.inside(mark).some(([, , , k]) => k > 90),
+        `none at ${mark}`,
+      );
+    assert.ok(inked < 0.02, `${(100 * inked).toFixed(1)} % of the band`);
+    return `${marks.length} marks`;
+  });
+  check(`${name}: the background goes to the edge of the bleed`, () =>
+    near(inks.at([-BLEED, -BLEED, 1, 1]), inks.at([1, 1, 1, 1])),
+  );
+}
