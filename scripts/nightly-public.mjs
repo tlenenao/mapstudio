@@ -45,6 +45,17 @@ async function fromRows({ url, field, kind }) {
   return (values[Math.floor(middle)] + values[Math.ceil(middle)]) / 2;
 }
 
+/** Some servers say that they are down with a status of 200: an error in JSON, or a page. */
+async function isDown({ url }) {
+  try {
+    const answer = await fetch(`${url}?f=json`, { signal: AbortSignal.timeout(30_000) });
+    // Any other status is a layer that has gone: a change.
+    return answer.ok ? (await answer.json()).error?.code >= 500 : answer.status >= 500;
+  } catch {
+    return true;
+  }
+}
+
 export async function check(layer) {
   const { url, field, kind, by } = layer;
   const measure = kind === 'mean' ? { kind, field } : { kind, field, percentile: 0.5 };
@@ -68,7 +79,9 @@ export async function check(layer) {
     if (expected === null) return 'unavailable';
     return Math.abs(total - expected) <= 1e-6 * Math.abs(expected) ? 'same figure' : 'another figure';
   } catch ({ code = 'unexpected' }) {
-    return ['timeout', 'unreachable'].includes(code) ? 'unavailable' : `error ${code}`;
+    return ['timeout', 'unreachable'].includes(code) || (await isDown(layer))
+      ? 'unavailable'
+      : `error ${code}`;
   }
 }
 

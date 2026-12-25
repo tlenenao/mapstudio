@@ -10,7 +10,10 @@ const rows = [4, null, 2].map((wait_min, i) => ({ OBJECTID: i + 1, wait_min }));
 /** The application sends its queries in a body. The rows of the comparison are asked by an address. */
 async function checked(answer, asked = answer) {
   const real = globalThis.fetch;
-  globalThis.fetch = async (url, { body } = {}) => Response.json((body ? answer : asked)(String(url), body));
+  globalThis.fetch = async (url, { body } = {}) => {
+    const found = (body ? answer : asked)(String(url), body);
+    return found instanceof Response ? found : Response.json(found);
+  };
   try {
     return await check(mean);
   } finally {
@@ -36,9 +39,14 @@ test('what cannot be compared is not a change', async () => {
   };
   assert.equal(await checked(down), 'unavailable');
 });
+test('a server that says it is down with a status of 200 is not a change', async () => {
+  assert.equal(await checked(() => ({ error: { code: 500, message: 'private text' } })), 'unavailable');
+  assert.equal(await checked(() => new Response('<html>maintenance</html>')), 'unavailable');
+});
 test('an answer that the application cannot read is a change', async () => {
   const text = { error: { code: 400, message: 'private text' } };
   assert.match(await checked(() => text), /^error [a-z]+$/);
+  assert.match(await checked(() => ({ error: { code: 500 } }), application), /^error [a-z]+$/);
 });
 test('only public servers, named here, are asked', () => {
   for (const { url } of LAYERS)
