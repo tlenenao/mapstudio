@@ -5,6 +5,7 @@ import {
   type Indicator,
   MAX_ZONES,
   neutralRequest,
+  withPageThreshold,
 } from '@mapstudio/core';
 import { describe, expect, test } from 'vitest';
 import { type LayerCapabilities, parseCapabilities } from '../planner/capabilities.ts';
@@ -76,6 +77,8 @@ const errorOf = (run: () => unknown) => {
 };
 const values = (result: DataResult) => result.points.map(({ value }) => value);
 const byKey = (result: DataResult) => Object.fromEntries(result.points.map(({ key, value }) => [key, value]));
+const shown = (result: DataResult) =>
+  result.points.map(({ key, value, masked }) => [key, masked ? 'masked' : value]);
 const close = (value: number) => expect.closeTo(value, 9);
 const strict = (indicator: Indicator, disclosureThreshold = 10): Indicator => ({
   ...indicator,
@@ -424,8 +427,6 @@ describe('comparison', () => {
 });
 
 describe('disclosure', () => {
-  const shown = (result: DataResult) =>
-    result.points.map(({ key, value, masked }) => [key, masked ? 'masked' : value]);
   test('the corpus: the smallest group and the next one', () => {
     const result = resultOf(strict(REPAIRS), byZone(7));
     expect(shown(result)).toEqual([
@@ -1398,6 +1399,33 @@ describe('disclosure over two groupings', () => {
       expect(found).toEqual([]);
     }
   });
+  // The value and the year before are hidden each for its own reason: small, beside a small one, or not at all.
+  test.each([
+    { split: true, width: 3, threshold: 3, most: 7 },
+    { split: true, width: 2, threshold: 4, most: 13 },
+    { split: false, width: 3, threshold: 3, most: 7 },
+    { split: false, width: 2, threshold: 4, most: 13 },
+  ])('both periods unknown, $width groups up to $most, threshold $threshold, crossed: $split', (some) => {
+    const { split, width, threshold, most } = some;
+    const lines = [...tablesUpTo(1, width, most)].flat();
+    const years = lines.flatMap((now) => lines.map((before) => [now, before]));
+    const indicator = strict(REPAIRS, threshold);
+    const request = byZone(4, { compare: 'previous-year', ...(split ? { splitBy: byOutcome } : {}) });
+    const plan = planOf(indicator, request);
+    // The columns of one zone, or zones.
+    const tablesOf = (counts: number[][]) =>
+      counts.map((line) => groupsOf(split ? [line] : line.map((n) => [n])));
+    expect(provenBy(years, { indicator, request, tablesOf })).toEqual([]);
+    // A masked point says nothing of the year before, not even that it was small.
+    const looks = new Set<string>();
+    for (const counts of years) {
+      const input = { indicator, request, plan, tables: tablesOf(counts), updatedAt: null, queriedAt: '' };
+      const { points, series = [] } = compute(input);
+      for (const { key, label, ...point } of [points, ...series.map((one) => one.points)].flat())
+        if (point.masked) looks.add(JSON.stringify(point));
+    }
+    expect([...looks]).toEqual(['{"value":null,"previous":null,"masked":true}']);
+  });
   test.each(['none', 'previous-year'] as const)('quarters, where a 0 is visible, compared: %s', (compare) => {
     const request = byZone(4, { splitBy: { kind: 'time', unit: 'quarter' }, compare });
     const indicator = strict(REPAIRS, 3);
@@ -1676,7 +1704,8 @@ describe('spread', () => {
     const points = resultOf(indicator, byZone(3, { spread }), { rows }).points;
     const point = points.find(({ key }) => key === 'A');
     expect(point?.spread !== undefined).toBe(shown);
-    expect(point?.masked).toBe(count === 9 ? true : undefined);
+    // Alone, without `withPageThreshold`, a zone of 6 stays there without its spread: it has 3 to 6 rows.
+    expect(point?.masked).toBe(count < (threshold ?? 0) ? true : undefined);
   });
   test('by the layer and from the rows, the same to 1e-9', () => {
     for (const indicator of [WAIT_TIME, PARTS, WAIT_P90])
@@ -1728,10 +1757,76 @@ describe('a period under way', () => {
     const request = byZone(3, { compare: 'previous-year', period: { kind: 'year', year: 2025 } });
     const result = resultOf(REPAIRS, request, { rows, scope: { ...scope, today: '2025-03-14' } });
     expect(result).toMatchObject({ provisional: true, period: { from: '2025-01-01', to: '2025-03-14' } });
+    // What it is compared with is as short, and the result says so.
+    expect(result.previousPeriod).toEqual({ from: '2024-01-01', to: '2024-03-14' });
     expect(result.points).toEqual([{ key: 'A', label: 'A', value: 3, previous: 2 }]);
   });
   test('the last complete year is not provisional', () => {
     const period = { kind: 'last-complete', unit: 'year' } as const;
     expect(resultOf(REPAIRS, byZone(3, { period }))).not.toHaveProperty('provisional');
+  });
+});
+
+describe('what an indicator with a threshold tells besides its values', () => {
+  const T = 5;
+  const failing = (zone: string, count: number, failures: number) =>
+    make(zone, count, (rank) => ({ outcome: rank < failures ? 'failed' : 'fixed' }));
+  test('the order of the rates does not follow the number of rows once a group is hidden', () => {
+    const rows = [
+      ...failing('A', 40, 10),
+      ...failing('B', 30, 15),
+      ...failing('C', 12, 2),
+      ...failing('D', 13, 9),
+    ];
+    const keys = (one: Indicator) => resultOf(one, byZone(7), { rows }).points.map(({ key }) => key);
+    expect(shown(resultOf(strict(FAILURE_RATE, T), byZone(7), { rows }))).toEqual([
+      ...[
+        ['B', 50],
+        ['A', 25],
+      ],
+      ...['C', 'D'].map((key) => [key, 'masked']),
+    ]);
+    // Without a threshold, or with nothing to hide, the largest zones first.
+    expect(keys(FAILURE_RATE)).toEqual(['A', 'B', 'D', 'C']);
+    expect(keys(strict(FAILURE_RATE, 2))).toEqual(['A', 'B', 'D', 'C']);
+  });
+  test('hidden groups are in the order of their labels', () => {
+    const rows = [
+      ...make('1', 2, () => ({ zone_name: 'Verger' })),
+      ...make('2', 4, () => ({ zone_name: 'Écluse' })),
+      ...make('3', 3, () => ({ zone_name: 'Moulin' })),
+      ...make('4', 30),
+    ];
+    expect(shown(resultOf(strict(REPAIRS, T), byZone(7), { rows })).map(([key]) => key)).toEqual([
+      ...['4', '2', '3', '1'],
+    ]);
+  });
+  test('the order of the columns of a table does not tell which one has the most rows', () => {
+    const counts = [
+      [10, 2, 30, 12],
+      [11, 20, 40, 13],
+      [12, 21, 50, 14],
+    ];
+    const rows = counts.flatMap((line, i) =>
+      line.flatMap((count, j) => make(`Z${i}`, count, () => ({ outcome: `o${j}` }))),
+    );
+    const request = byZone(7, { splitBy: { ...byOutcome, limit: 7 } });
+    const keysOf = (one: Indicator) => resultOf(one, request, { rows }).series?.map(({ key }) => key);
+    expect(keysOf(strict(REPAIRS, T))).toEqual(['o0', 'o1', 'o2', 'o3']);
+    expect(keysOf(REPAIRS)).toEqual(['o2', 'o1', 'o3', 'o0']);
+  });
+  test('whether a zone has a spread does not tell that it has few rows: it is hidden', () => {
+    const rows = [...make('A', 6), ...make('B', 7), ...make('C', 30), ...make('D', 40)];
+    // The threshold of the page contains that of the spread.
+    const [ofPage = WAIT_TIME] = withPageThreshold([{ indicator: strict(WAIT_TIME, T), spread: true }]);
+    const { points, disclosureThreshold } = resultOf(ofPage, byZone(7, { spread: true }), { rows });
+    expect(disclosureThreshold).toBe(7);
+    for (const { masked, spread } of points) expect(masked === true).toBe(spread === undefined);
+    expect(points.map(({ masked }) => masked === true)).toEqual([false, false, true, true]);
+    // Nothing changes when it is not asked for.
+    expect(shown(resultOf(strict(WAIT_TIME, T), byZone(7), { rows }))).toHaveLength(4);
+    expect(resultOf(strict(WAIT_TIME, T), byZone(7), { rows }).points.some(({ masked }) => masked)).toBe(
+      false,
+    );
   });
 });
