@@ -55,7 +55,7 @@ const STATE: MapState = {
 const REQUEST: PrintRequest = { widthMm: 90, heightMm: 60, dpi: 300, format: 'pdf', url: PRINT.sync };
 const styled = (key: string, url: string, renderer: Renderer, changes: Partial<LayerSetting> = {}) => ({
   ...neutralLayer(key, url),
-  style: { from: null, spec: neutralSpec('single'), renderer },
+  style: { from: null, spec: neutralSpec('single'), renderer, edited: false },
   ...changes,
 });
 type Frame = { page?: number; element?: number };
@@ -149,7 +149,7 @@ test('the layers are those of the scale of the paper, at any zoom of the page', 
   ] as const)
     for (const element of [0.5, 2]) {
       const spec = { ...neutralSpec('single'), scales };
-      const style = { from: null, spec, renderer: simple };
+      const style = { from: null, spec, renderer: simple, edited: false };
       await show(page, { layers: [{ ...neutralLayer('zones', zones), style }] }, { element });
       await printOn(page);
       expect(mapOf(maps).operationalLayers.some(({ url }) => url === zones)).toBe(shown);
