@@ -4,6 +4,7 @@ import {
   describeKpi,
   type Indicator,
   neutralRequest,
+  sameLayer,
   type TimeUnit,
 } from '@mapstudio/core';
 import type { LayerCapabilities } from '@mapstudio/data';
@@ -167,6 +168,18 @@ export function IndicatorForm({ data, ...props }: FormProps & { data: DataSessio
     (indicator: Indicator, signal: AbortSignal) => tryIndicator(data, indicator, signal),
     [data],
   );
+  const url = own(own(draft, 'source'), 'layerUrl');
+  const isProtected = typeof own(draft, 'disclosureThreshold') === 'number';
+  const touched =
+    isProtected && typeof url === 'string' && LAYER.test(url.trim())
+      ? data.settings.indicators.filter(
+          ({ id, source, references }) =>
+            id !== own(draft, 'id') &&
+            [source, ...references.map((one) => one.source)].some(
+              (one) => one && sameLayer(one.layerUrl, url.trim()),
+            ),
+        ).length
+      : 0;
   const subjectChoices = typeof subjects === 'string' ? [] : subjects;
   return (
     <EntryForm
@@ -187,6 +200,7 @@ export function IndicatorForm({ data, ...props }: FormProps & { data: DataSessio
       }}
       notes={{
         'source.layerUrl': <LayerState layer={layer} onRetry={retry} />,
+        disclosureThreshold: touched > 0 && <p role="status">{texts.layer.touched(touched)}</p>,
         subject:
           subjects === 'failed' ? (
             <Banner

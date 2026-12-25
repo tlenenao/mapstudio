@@ -129,6 +129,26 @@ describeWithDatabase('the catalogue', () => {
     expect(await count()).toBe(before);
     expect(await listed('repairs')).toBeDefined();
   });
+  test('the threshold of any version protects its layer, that of a retired indicator too', async () => {
+    const at = (name: string) => `https://server.example/arcgis/rest/services/${name}/MapServer/0`;
+    const [lowered, gone, old, far] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()].map(at);
+    const reading = (layerUrl = '') => ({ source: { layerUrl, label: 'Suivi' } });
+    const first = fresh({ ...reading(lowered), disclosureThreshold: 11 });
+    await publish(dataManager, 'indicator', { base: null, content: first });
+    const second = { ...first, version: 2, disclosureThreshold: null };
+    await publish(dataManager, 'indicator', { base: from(first.id, 1), content: second });
+    const references = [{ id: 'all', label: 'Tout', level: null, ...reading(far) }];
+    const retired = fresh({ ...reading(gone), references, disclosureThreshold: 5 });
+    await publish(dataManager, 'indicator', { base: null, content: retired });
+    await retire(dataManager, retired.id, 1);
+    // Written by another version of the service, and nothing but its threshold can be read.
+    await insert('indicator', `i-${randomUUID()}`, 1, { ...reading(old), disclosureThreshold: 7 });
+    const { thresholds } = await settings(reader);
+    const found = [lowered, gone, far, old].map(
+      (layer) => thresholds.find((one: { layer: string }) => one.layer === layer)?.threshold,
+    );
+    expect(found).toEqual([11, 5, 5, 7]);
+  });
   test('without groups in the settings, nobody has a right', async () => {
     const own = startService(database, { config: { ...config, adminGroupId: null, dataGroupId: null } });
     own.portal.groups.ada = ['', 'null', 'undefined', 'a'.repeat(32)];

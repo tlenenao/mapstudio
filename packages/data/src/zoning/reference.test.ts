@@ -62,6 +62,7 @@ afterEach(() => {
 });
 const client = () =>
   createDataClient({
+    thresholds: [],
     tokens: { freshToken: async () => ({ token: 't' }), refresh: async () => ({ token: 't' }) },
     trustedUrls: [],
     now: () => 0,

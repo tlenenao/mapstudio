@@ -44,6 +44,7 @@ export function openData(auth: Auth, config: AppConfig, settings: AppSettings): 
     // The settings only name the servers beside the Portal.
     trustedUrls: [config.portalUrl, ...settings.trustedUrls],
     now: Date.now,
+    thresholds: settings.thresholds,
     zonings: settings.zonings,
   });
   return { auth, portalUrl: config.portalUrl, settings, data, cache };

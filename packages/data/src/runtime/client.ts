@@ -4,6 +4,7 @@ import {
   type Entity,
   formatPeriodKey,
   type Indicator,
+  type LayerThreshold,
   neutralRequest,
   withPageThreshold,
   type ZoneShapes,
@@ -46,6 +47,8 @@ export type DataClientDeps = {
   // The portal and its federated servers, from the configuration. Any other server is asked without a token.
   trustedUrls: readonly string[];
   now: () => number;
+  // Of the whole catalogue: they hold for whatever is asked here, that of a page or not.
+  thresholds: readonly LayerThreshold[];
   // Those of the configuration. Without them nothing is normalised, only everything is a reference, and no entity
   // is looked for.
   zonings?: readonly Zoning[];
@@ -250,6 +253,7 @@ export function createDataClient({
   tokens,
   trustedUrls,
   now,
+  thresholds,
   zonings: configured,
   compute: runner = runByDefault,
 }: DataClientDeps): DataClient {
@@ -533,7 +537,10 @@ export function createDataClient({
       }),
     run: (received, request, scope, signal, keys, frame = null) =>
       guarded(signal, async (stop) => {
-        const [raised = received] = withPageThreshold([{ indicator: received, spread: request.spread }]);
+        const [raised = received] = withPageThreshold(
+          [{ indicator: received, spread: request.spread }],
+          thresholds,
+        );
         const isFree = raised.disclosureThreshold === null;
         const judged = isFree ? null : admit(frame, { indicator: raised, request }, scope);
         if (judged && 'reason' in judged) throw new DataError('refused', judged.reason);
@@ -578,9 +585,10 @@ export function createDataClient({
           );
         }),
       ),
-    reference: (indicator, received, scope, signal) =>
+    reference: (asked, received, scope, signal) =>
       guarded(signal, async (stop) => {
         if (received.reference === null) return null;
+        const [indicator = asked] = withPageThreshold([{ indicator: asked, spread: false }], thresholds);
         // The rest of a wider entity is a number that the page does not show.
         if (indicator.disclosureThreshold !== null) throw new DataError('refused', 'protected-reference');
         const request: DataRequest = { ...forReference(received), reference: null, normaliseBy: null };
@@ -598,11 +606,11 @@ export function createDataClient({
         const basis = dividedBy(indicator, forReference(received), own);
         const there = { ...indicator, name, source: found.source ?? indicator.source };
         // One value to compare with: groups would not be the same at another scale.
-        const asked: DataRequest = { ...request, entity: wide, groupBy: { kind: 'none' } };
+        const whole: DataRequest = { ...request, entity: wide, groupBy: { kind: 'none' } };
         const [total, rows, codes] = await Promise.all([
-          gather(there, asked, scope, stop).then((input) => computed(input, stop)),
+          gather(there, whole, scope, stop).then((input) => computed(input, stop)),
           basis && entitiesIn(basis.zoning, wide, stop),
-          basis && codesOf(there, asked, basis, scope, stop),
+          basis && codesOf(there, whole, basis, scope, stop),
         ]);
         return basis && rows && codes ? normalise(total, rows, basis.denominator, null, codes) : total;
       }),

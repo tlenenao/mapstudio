@@ -118,6 +118,7 @@ describe('through the client', () => {
   });
   const client = () =>
     createDataClient({
+      thresholds: [],
       tokens: { freshToken: async () => ({ token: 't' }), refresh: async () => ({ token: 't' }) },
       trustedUrls: [],
       now: () => 0,
@@ -175,6 +176,7 @@ describe('through the client', () => {
     expect(await about('zone', 'Z99')).toBe('refused unknown-entity');
     expect(await about('sector', 'S9')).toBe('refused unknown-entity');
     const without = createDataClient({
+      thresholds: [],
       tokens: { freshToken: async () => ({ token: 't' }), refresh: async () => ({ token: 't' }) },
       ...{ trustedUrls: [], now: () => 0, zonings: [SECTORS] },
     });

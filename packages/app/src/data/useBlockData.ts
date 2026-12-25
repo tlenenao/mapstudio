@@ -190,6 +190,7 @@ function judgedIn(
   definition: Definition,
   versions: ReadonlyMap<string, VersionState>,
   scope: DataScope,
+  thresholds: DataSession['settings']['thresholds'],
 ) {
   const all = [...versions];
   const known = new Map(all.flatMap(([ref, one]) => (one.status === 'ready' ? [[ref, one.indicator]] : [])));
@@ -202,6 +203,7 @@ function judgedIn(
       ),
     ),
     scope,
+    thresholds,
   );
   const refused = new Map<string, string>();
   const asked = blocks.flatMap(({ id }, i): Asked[] => {
@@ -253,10 +255,8 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   const today = useSyncExternalStore(onVisibility, () => todayIn(timeZone).toString());
   const versions = useVersions(session, definition);
   const blocks = dataBlocksOf(definition);
-  const { asked, refused } = judgedIn(blocks, definition, versions, {
-    ...definition.parameters,
-    ...{ today, timeZone },
-  });
+  const page = { ...definition.parameters, today, timeZone };
+  const { asked, refused } = judgedIn(blocks, definition, versions, page, settings.thresholds);
 
   const printOf = (indicator: Dated | undefined) =>
     indicator

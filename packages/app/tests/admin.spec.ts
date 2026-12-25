@@ -279,6 +279,7 @@ test.describe('an indicator', () => {
     await tabTo(page, radios.first());
     await page.keyboard.press('Space');
     await type('Seuil', '5');
+    await says(page, 'Un autre indicateur lit cette couche : il sera protégé aussi.');
     await expect(button(page, 'Publier la version 1')).toHaveCount(0);
     await tabTo(page, button(page, 'Essayer l’indicateur'));
     await page.keyboard.press('Enter');

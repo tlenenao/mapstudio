@@ -336,7 +336,12 @@ function Control(props: ControlProps): ReactNode {
       return <Options {...all} options={options} />;
     }
     case 'number':
-      return field.isNullable ? <Nullable {...all} /> : <Typed {...all} />;
+      return (
+        <>
+          {field.isNullable ? <Nullable {...all} /> : <Typed {...all} />}
+          {words.notes?.[field.path]}
+        </>
+      );
     case 'boolean':
       return (
         <label className={styles.choice}>

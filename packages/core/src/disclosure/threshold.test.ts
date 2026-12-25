@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Indicator } from '../schema/index.ts';
-import { withPageThreshold } from './threshold.ts';
+import { thresholdsOf, withPageThreshold } from './threshold.ts';
 
 const REPAIRS: Indicator = {
   ...{ id: 'repairs', version: 1, subject: 'workshop', name: 'Réparations' },
@@ -20,7 +20,7 @@ const at = (layerUrl: string, disclosureThreshold: number | null, changes: Parti
 });
 const plain = (indicator: Indicator) => ({ indicator, spread: false });
 const thresholds = (...page: Indicator[]) =>
-  withPageThreshold(page.map(plain)).map(({ disclosureThreshold }) => disclosureThreshold);
+  withPageThreshold(page.map(plain), []).map(({ disclosureThreshold }) => disclosureThreshold);
 
 test('the highest threshold of a layer holds for all that read it, whatever their conditions', () => {
   const page = [at(LAYER, null), at(LAYER, 5), at(LAYER, 11, { where: "kind = 'x'" }), at(OTHER, 3)];
@@ -29,7 +29,7 @@ test('the highest threshold of a layer holds for all that read it, whatever thei
 
 test('nothing changes without any threshold, nor where it is already the one of the page', () => {
   const page = [REPAIRS, at(OTHER, null), at(LAYER, 5), at(LAYER, 5)];
-  const after = withPageThreshold(page.map(plain));
+  const after = withPageThreshold(page.map(plain), []);
   for (const [i, one] of page.entries()) expect(after[i]).toBe(one);
 });
 
@@ -59,14 +59,40 @@ test('a reference reads its own layer, with the threshold of the indicator', () 
 
 test('a spread asks for 7 rows, and then so does all that reads its layer', () => {
   const page = (own: number | null, beside: number | null) =>
-    withPageThreshold([
-      plain(at(LAYER, own)),
-      { indicator: at(LAYER, beside), spread: true },
-      plain(at(OTHER, 3)),
-    ]).map(({ disclosureThreshold }) => disclosureThreshold);
+    withPageThreshold(
+      [plain(at(LAYER, own)), { indicator: at(LAYER, beside), spread: true }, plain(at(OTHER, 3))],
+      [],
+    ).map(({ disclosureThreshold }) => disclosureThreshold);
   expect(page(5, null)).toEqual([7, 7, 3]);
   expect(page(null, 3)).toEqual([7, 7, 3]);
   expect(page(11, 5)).toEqual([11, 11, 3]);
   // Nothing is hidden on a layer without any threshold.
   expect(page(null, null)).toEqual([null, null, 3]);
+});
+
+test('the thresholds of the catalogue: every version counts, and what cannot be read otherwise', () => {
+  const reference = { id: 'all', label: 'Tout', level: null, source: { layerUrl: OTHER, label: 'Vélos' } };
+  const far = 'https://portal.example/server/rest/services/Far/FeatureServer/0';
+  const published = thresholdsOf([
+    at(LAYER, 11),
+    // Lowered since, then without any.
+    at(LAYER, 5, { version: 2 }),
+    at(LAYER.toUpperCase().replace('HTTPS', 'http'), null, { version: 3 }),
+    at(LAYER, null, { id: 'linked', references: [reference] }),
+    at(far, null),
+    // Written by another version of the service.
+    ...[{ source: { layerUrl: `${far}7` }, disclosureThreshold: 3, measure: 'new' }, null, {}],
+  ]);
+  expect(published.map(({ threshold }) => threshold)).toEqual([11, 11, 3]);
+  const alone = (layerUrl: string, spread = false) =>
+    withPageThreshold([{ indicator: at(layerUrl, null), spread }], published)[0]?.disclosureThreshold;
+  expect([LAYER, OTHER, far, `${far}7`].map((url) => alone(url))).toEqual([11, 11, null, 3]);
+  // Five percentiles ask for more, and nothing where nothing is protected.
+  expect([alone(`${far}7`, true), alone(LAYER, true), alone(far, true)]).toEqual([7, 11, null]);
+  // In doubt, it is protected: this may be any layer.
+  expect(alone('https://portal.example/repairs/0')).toBe(11);
+  // A lower one does not open the layer again.
+  expect(withPageThreshold([plain(at(LAYER, 20)), plain(at(OTHER, 3))], published)).toMatchObject([
+    ...[{ disclosureThreshold: 20 }, { disclosureThreshold: 11 }],
+  ]);
 });

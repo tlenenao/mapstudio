@@ -1,4 +1,10 @@
-import { type DataRequest, type Indicator, MAX_ZONES, neutralRequest } from '@mapstudio/core';
+import {
+  type DataRequest,
+  type Indicator,
+  type LayerThreshold,
+  MAX_ZONES,
+  neutralRequest,
+} from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import type { DataScope } from '../planner/plan.ts';
 import { FAILURE_RATE, PARTS, REPAIRS, WAIT_P90, WAIT_TIME } from '../testing/indicators.ts';
@@ -31,10 +37,11 @@ const ask = (changes: Partial<DataRequest> = {}, indicator = REPAIRS): Asked => 
   },
 });
 /** One block for each request. */
-const judge = (asked: readonly Asked[], page = scope) =>
+const judge = (asked: readonly Asked[], page = scope, published: readonly LayerThreshold[] = []) =>
   judgePage(
     asked.map((one) => [one]),
     page,
+    published,
   ).map((verdict) => ('reason' in verdict ? verdict.reason : null));
 /** Something that no schema accepts today. */
 const unknown = (changes: object): Asked => ask(changes as Partial<DataRequest>);
@@ -150,6 +157,7 @@ test('a block enters as a whole or not at all, and leaves the page to the next o
       [ask({ groupBy: ZONES })],
     ],
     scope,
+    [],
   );
   expect(refused).toEqual({ reason: 'protected-split' });
   expect(admitted).toMatchObject({
@@ -167,9 +175,9 @@ test('one block does not put side by side the groups of two layers, when one has
     ],
   ];
   const refused = [{ reason: 'protected-mixed' }];
-  expect(judgePage(pair(ask({ groupBy: ZONES }).request), scope)).toEqual(refused);
-  expect(judgePage(pair(ask().request), scope)).toMatchObject([{ asked: [{}, { frame: null }] }]);
-  expect(judgePage(pair(ask({ groupBy: ZONES }).request, REPAIRS), scope)).toMatchObject([
+  expect(judgePage(pair(ask({ groupBy: ZONES }).request), scope, [])).toEqual(refused);
+  expect(judgePage(pair(ask().request), scope, [])).toMatchObject([{ asked: [{}, { frame: null }] }]);
+  expect(judgePage(pair(ask({ groupBy: ZONES }).request, REPAIRS), scope, [])).toMatchObject([
     { asked: [{}, {}] },
   ]);
 });
@@ -183,6 +191,7 @@ test('every block of a layer has the same frame and the same threshold; the othe
       [{ indicator: elsewhere, request: ask({ splitBy: MONTHS, groupBy: ZONES }).request }],
     ],
     scope,
+    [],
   );
   const asked = verdicts.flatMap((verdict) => ('asked' in verdict ? verdict.asked : []));
   expect(asked.map(({ indicator }) => indicator.disclosureThreshold)).toEqual([7, 7, 7, null]);
@@ -190,4 +199,18 @@ test('every block of a layer has the same frame and the same threshold; the othe
   expect(asked[0]?.frame).toEqual(asked[2]?.frame);
   expect(asked[0]?.frame?.conditions).toEqual(['', "(outcome = 'failed')", '(wait_min IS NOT NULL)']);
   expect(asked[3]?.frame).toBeNull();
+});
+
+test('the thresholds of the catalogue hold for a page that does not name their indicators', () => {
+  const free = { indicator: REPAIRS, request: ask({ groupBy: ZONES, splitBy: MONTHS }).request };
+  const published = [
+    { layer: REPAIRS.source.layerUrl.replace('MapServer/0', 'FeatureServer/0/'), threshold: 11 },
+  ];
+  expect(judge([free])).toEqual([null]);
+  expect(judge([free], scope, published)).toEqual(['protected-split']);
+  expect(judge([{ ...free, indicator: elsewhere }], scope, published)).toEqual([null]);
+  const [one] = judgePage([[{ ...free, request: ask().request }]], scope, published);
+  expect(one).toMatchObject({
+    asked: [{ indicator: { disclosureThreshold: 11 }, frame: { groupBy: null } }],
+  });
 });

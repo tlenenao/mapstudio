@@ -96,6 +96,7 @@ const rowsPage = (ids: number[], more = false): Json => ({
 
 const setup = (changes: Partial<DataClientDeps> = {}) =>
   createDataClient({
+    thresholds: [],
     tokens: {
       freshToken: async () => ({ token: TOKEN }),
       refresh: async () => ({ token: 'secret-token-2' }),

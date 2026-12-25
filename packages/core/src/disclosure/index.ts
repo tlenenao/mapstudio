@@ -1,1 +1,6 @@
-export { withPageThreshold } from './threshold.ts';
+export {
+  type LayerThreshold,
+  layerThresholdSchema,
+  thresholdsOf,
+  withPageThreshold,
+} from './threshold.ts';

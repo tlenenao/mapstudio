@@ -3,7 +3,13 @@
  * no crossed table. Judged on the requests alone, before any row is read, and refused unless it is known here.
  * Why this is enough, and what it does not cover: ADR 0076.
  */
-import { type DataRequest, type Indicator, layerId, withPageThreshold } from '@mapstudio/core';
+import {
+  type DataRequest,
+  type Indicator,
+  type LayerThreshold,
+  layerId,
+  withPageThreshold,
+} from '@mapstudio/core';
 import { bucketsOf, type Compare, type SimpleMeasure, type TimeUnit } from '@mapstudio/core/schema';
 import { conditionOf, type DataScope, entityOf, type RefusalReason, rangesOf } from '../planner/plan.ts';
 
@@ -132,15 +138,17 @@ export function admit(
 /**
  * Judges the blocks of a page, in their order: the first grouping is that of the page. Gives back what each block
  * asks, with the threshold of the page and the frame that its layer has for all of them: `run` needs both. Null:
- * no threshold, so everything is free.
+ * no threshold, so everything is free. `published`: the thresholds of the whole catalogue.
  */
 export function judgePage<T extends Asked>(
   blocks: readonly (readonly T[])[],
   scope: DataScope,
+  published: readonly LayerThreshold[],
 ): ({ asked: (T & { frame: Frame | null })[] } | { reason: Reason })[] {
   const all = blocks.flat();
   const raised = withPageThreshold(
     all.map(({ indicator, request }) => ({ indicator, spread: request.spread })),
+    published,
   );
   const frames = new Map<string, Frame>();
   const layerOf = ({ source }: Indicator) => layerId(source.layerUrl);

@@ -8,6 +8,8 @@ import {
   type DataResult,
   type Entity,
   type Indicator,
+  type LayerThreshold,
+  MIN_PROTECTED_SPREAD_ROWS,
   neutralRequest,
 } from '@mapstudio/core';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -48,7 +50,7 @@ const ask = (indicator: Indicator, groupBy: DataRequest['groupBy'], more: Partia
   indicator,
   request: { indicator: 'x@1', groupBy, compare: 'none', ...neutralRequest(), ...more } as DataRequest,
 });
-type Page = { asked: ReturnType<typeof ask>[]; entity?: Entity };
+type Page = { asked: ReturnType<typeof ask>[]; entity?: Entity; published?: LayerThreshold[] };
 
 /** One repair of each kind, that a table has 0 to many times. */
 type Kind = Record<string, string | number | null>;
@@ -61,7 +63,12 @@ const zones = ['Z01', 'Z02', 'Z03'];
 const [NOWHERE, UNLISTED] = [null, 'X'];
 
 /** The first small count that a page gives, or null. */
-async function leakOf({ asked, entity }: Page, kinds: readonly Kind[], most: number) {
+async function leakOf(
+  { asked, entity, published = [] }: Page,
+  kinds: readonly Kind[],
+  most: number,
+  threshold = T,
+) {
   let rows: LayerRow[] = [];
   const columns = ['OBJECTID', ...Object.keys(kinds[0] ?? {})];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
@@ -74,6 +81,7 @@ async function leakOf({ asked, entity }: Page, kinds: readonly Kind[], most: num
     return Response.json(body);
   });
   const client = createDataClient({
+    thresholds: published,
     tokens: { freshToken: async () => ({ token: 't' }), refresh: async () => ({ token: 't' }) },
     trustedUrls: [],
     now: () => 0,
@@ -84,6 +92,7 @@ async function leakOf({ asked, entity }: Page, kinds: readonly Kind[], most: num
   const judged = judgePage(
     asked.map((one) => [one]),
     page,
+    published,
   ).flatMap((one) => {
     if ('reason' in one) throw new Error(one.reason);
     return one.asked;
@@ -152,7 +161,9 @@ async function leakOf({ asked, entity }: Page, kinds: readonly Kind[], most: num
   await visit([], most);
   for (const [key, view] of views) {
     if (view.isOpen) continue;
-    const found = view.least.findIndex((least, i) => least === view.most[i] && least > 0 && least < T);
+    const found = view.least.findIndex(
+      (least, i) => least === view.most[i] && least > 0 && least < threshold,
+    );
     if (found >= 0) return { rows: view.least[found], counts: view.counts, page: key };
   }
   // Something was judged, and something was put together.
@@ -208,6 +219,15 @@ const PAGES: [string, Page, Kind[], number][] = [
     [...both('Z01'), at('Z01', { outcome: 'lost' }), at('Z01', { outcome: null })],
     10,
   ],
+  [
+    'indicators without a threshold, on a layer that another one protects',
+    {
+      asked: [RATE, ALL].map((one, i) => ask({ ...one, disclosureThreshold: null }, i ? NOTHING : ZONE)),
+      published: [{ layer: COUNT.source.layerUrl, threshold: T }],
+    },
+    [...both('Z01'), ...both('Z02'), at(UNLISTED)],
+    9,
+  ],
   ['quarters', { asked: [ask(ALL, QUARTER), ask(ALL, NOTHING)] }, inQuarters, 11],
   [
     'inside one zone',
@@ -225,6 +245,16 @@ const PAGES: [string, Page, Kind[], number][] = [
 describe('no table gives a small count away', () => {
   test.each(PAGES)('%s', { timeout: 120_000 }, async (_, page, kinds, most) => {
     expect(await leakOf(page, kinds, most)).toBeNull();
+  });
+  // The reader knows the values: each repair waits one minute. No group that has a spread is under seven.
+  test('a spread, whose groups have seven rows or none', { timeout: 120_000 }, async () => {
+    const pageWith = (spread: boolean) => ({
+      asked: [ask(MEAN, ZONE, { spread }), ask(ALL, ZONE), ask(ALL, NOTHING)],
+    });
+    const kinds = [at('Z01'), at('Z02'), at('Z03'), at(NOWHERE)];
+    expect(await leakOf(pageWith(true), kinds, 17, MIN_PROTECTED_SPREAD_ROWS)).toBeNull();
+    // The same page without it keeps its own threshold.
+    expect(await leakOf(pageWith(false), kinds, 8, MIN_PROTECTED_SPREAD_ROWS)).not.toBeNull();
   });
 });
 

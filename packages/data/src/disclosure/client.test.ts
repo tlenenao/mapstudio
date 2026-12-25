@@ -3,6 +3,7 @@ import {
   type DataResult,
   dataResultSchema,
   type Indicator,
+  type LayerThreshold,
   MAX_ZONES,
   neutralRequest,
 } from '@mapstudio/core';
@@ -49,8 +50,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-const client = () =>
+const client = (thresholds: readonly LayerThreshold[] = []) =>
   createDataClient({
+    thresholds,
     tokens: { freshToken: async () => ({ token: 't' }), refresh: async () => ({ token: 't' }) },
     trustedUrls: [],
     now: () => 0,
@@ -99,6 +101,29 @@ test('neighbours of the list are put together, with empty zones and the rows tha
   expect(result.total).toBe(82);
   // A free indicator says what it finds, where it finds it.
   expect(shown(await run(LOCATED, { groupBy: ZONE }))).toHaveLength(7);
+});
+
+test('the thresholds of the catalogue hold for whatever is asked, alone or not', async () => {
+  serve(ROWS);
+  const session = client([{ layer: LOCATED.source.layerUrl, threshold: 11 }]);
+  const labels = shown(await session.run(LOCATED, ask({ groupBy: ZONE }), scope, never)).map(
+    ([label]) => label,
+  );
+  serve(ROWS);
+  const own = await client().run(
+    { ...GUARDED, disclosureThreshold: 11 },
+    ask({ groupBy: ZONE }),
+    scope,
+    never,
+  );
+  expect(labels).toEqual(shown(own).map(([label]) => label));
+  expect(labels.length).toBeLessThan(7);
+  queries = [];
+  const page = { ...scope, entity: { level: 'zone', code: 'Z03' } };
+  const wider = ask({ reference: LOCATED.references[0]?.id ?? '' });
+  expect(await errorOf(session.reference(LOCATED, wider, page, never))).toBe('refused: protected-reference');
+  expect(await errorOf(session.run(LOCATED, wider, page, never))).toBe('refused: protected-reference');
+  expect(queries).toEqual([]);
 });
 
 test('a label never comes from the rows', async () => {
@@ -199,6 +224,7 @@ test('every block has the groups of the page, and a request that is not in its f
   const [zones] = judgePage(
     asked.map((one) => [one]),
     scope,
+    [],
   ).flatMap((one) => ('asked' in one ? one.asked : []));
   if (!zones?.frame) throw new Error('no frame');
   const session = client();

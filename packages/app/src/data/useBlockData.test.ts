@@ -572,6 +572,15 @@ describe('in a page', async () => {
       // What the whole page asks goes with the only request.
       expect(tab.run.mock.calls[0]?.[5]).toMatchObject({ groupBy: { zoning: 'zone' } });
     });
+    test('the thresholds of the catalogue count, without any indicator of the page that has one', async () => {
+      tab.settings.indicators[0] = REPAIRS;
+      tab.settings.thresholds = [{ layer: REPAIRS.source.layerUrl, threshold: 11 }];
+      tab.show(both(zone, month));
+      await tab.expectShown(total(240));
+      expect(tab.all().get('b')).toMatchObject({ message: texts.data.refusals['protected-grouping'] });
+      expect(tab.run.mock.calls.map(([one]) => one.disclosureThreshold)).toEqual([11]);
+      expect(tab.run.mock.calls[0]?.[5]).toMatchObject({ groupBy: { zoning: 'zone' } });
+    });
     test('a refused map reads neither its zones nor its series', async () => {
       const map = (block: object) => ({
         ...block,
