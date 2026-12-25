@@ -2,7 +2,18 @@ import { ACTION_NAMES, type AssistContext } from '../actions/index.ts';
 
 type Block = AssistContext['blocks'][number];
 const block = (id: string, changes: Partial<Block>): Block => ({
-  ...{ id, type: 'chart', role: null, slot: 'main', kind: null, indicator: null, room: 80 },
+  ...{
+    id,
+    type: 'chart',
+    role: null,
+    slot: 'main',
+    kind: null,
+    indicator: null,
+    by: null,
+    compare: null,
+    period: null,
+    room: 80,
+  },
   ...changes,
 });
 

@@ -99,6 +99,11 @@ export const assistContextSchema = bounded(
             kind: chartKindSchema.nullable(),
             // Null: no data, or a table typed by hand.
             indicator: refSchema.nullable(),
+            // Its groups: a dimension, or a unit of time.
+            by: idSchema.nullable(),
+            compare: compareSchema.nullable(),
+            // Null: that of the page.
+            period: periodSchema.nullable(),
             // How many characters the text may have.
             room: z.int().min(0).max(5000),
           }),
