@@ -23,6 +23,7 @@ import {
   faults,
   groups,
   masked,
+  measureText,
   nodesOf,
   pathPoints,
   read,
@@ -429,6 +430,34 @@ test('no line of the grid goes through a name when another place is free', () =>
     expect(a.y).toBeGreaterThan(plot?.y ?? 0);
     expect(lines.some((y) => y < (a.y ?? 0) - 0.1 && y > (a.y ?? 0) - 1.2)).toBe(false);
   }
+});
+test.each(['scatter', 'bubble'] as const)('%s: the grid stops around the names, under the marks', (kind) => {
+  const { nodes } = drawn(kind, related());
+  const root: SvgNode = { tag: 'g', attributes: {}, children: nodes };
+  const { background } = DEFAULT_THEME.colors;
+  const at = nodes.findIndex(
+    ({ tag, attributes: a }) => tag === 'path' && a.fill === background && !a.stroke,
+  );
+  const boxes = (nodes[at]?.attributes.d ?? '').split('Z').slice(0, -1).map(pathPoints);
+  const names = nodesOf(root, 'text').filter(({ children }) => NAMES.includes(children[0] as string));
+  expect(names.length).toBeGreaterThan(3);
+  for (const { attributes: a, children } of names) {
+    const [x, y] = [a.x as number, a.y as number];
+    const width = measureText(children[0] as string, { family: 'Source Sans 3', size: 8, weight: 400 });
+    const holds = boxes.some(
+      (box) =>
+        Math.min(...box.map(([left]) => left)) <= x + 0.01 &&
+        Math.max(...box.map(([right]) => right)) >= x + width - 0.01 &&
+        Math.min(...box.map(([, top]) => top)) < y - 1.5 &&
+        Math.max(...box.map(([, bottom]) => bottom)) > y,
+    );
+    expect(holds, children[0] as string).toBe(true);
+  }
+  expect(at).toBeLessThan(
+    nodes.findIndex(
+      ({ attributes: a }) => a.fill === DEFAULT_THEME.series[0] || a.stroke === DEFAULT_THEME.series[0],
+    ),
+  );
 });
 test('no word of cause, no line through the points', () => {
   for (const kind of ['scatter', 'bubble'] as const) {

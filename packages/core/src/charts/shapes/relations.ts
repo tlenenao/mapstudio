@@ -845,7 +845,7 @@ function nameDots(
   dots: readonly Dot[],
   area: Area & { grid: readonly number[] },
   highlight: string | null,
-): SvgNode[] {
+): { texts: SvgNode[]; under: SvgNode[] } {
   const { em, line, measure } = pen;
   const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
   const [cx, cy] = [mean(dots.map(({ x }) => x)), mean(dots.map(({ y }) => y))];
@@ -867,7 +867,7 @@ function nameDots(
         Math.hypot(x - Math.min(Math.max(x, left), right), y - Math.min(Math.max(y, top), bottom)) <
           r + (own.key === highlight ? 0 : 0.3 * em),
     );
-  const nodes: SvgNode[] = [];
+  const texts: SvgNode[] = [];
   for (const dot of dots.toSorted((a, b) => far(b) - far(a)).slice(0, 4 * MAX_NAMES)) {
     if (placed.length === MAX_NAMES) break;
     const { x, y, r, key, label } = dot;
@@ -895,9 +895,18 @@ function nameDots(
       free[0];
     if (!box) continue;
     placed.push(box);
-    nodes.push(pen.write(box.left, box.top + ASCENT * em, text, { weight }));
+    texts.push(pen.write(box.left, box.top + ASCENT * em, text, { weight }));
   }
-  return nodes;
+  // The grid stops around the names.
+  const d = placed
+    .map(({ left, right, top, bottom }) =>
+      [left - 0.15 * em, top + 0.1 * line, Math.min(right + 0.15 * em, area.right), bottom].map((one) =>
+        round(one),
+      ),
+    )
+    .map(([left, top, right, bottom]) => `M${left},${top}H${right}V${bottom}H${left}Z`)
+    .join('');
+  return { texts, under: d ? [element('path', { d, fill: pen.theme.colors.background })] : [] };
 }
 
 const NOT_FROM_ZERO = {
@@ -971,7 +980,7 @@ const relation = (sized: boolean) => (input: ChartInput) => {
             : radius;
         return { key, label, x: x.at(values[0] as number), y: y(values[1] as number), r };
       });
-      const texts = nameDots(
+      const { texts, under: clear } = nameDots(
         pen,
         placed,
         { left, right: width, top, bottom, grid: axisY.ticks.map(({ value }) => y(value)) },
@@ -1023,6 +1032,7 @@ const relation = (sized: boolean) => (input: ChartInput) => {
             ...write(nameY, top - 0.3 * em - nameY.length * line),
             ...drawAxis(pen, axisY, y, axisY.width, width),
             ...x.draw(top, bottom),
+            ...clear,
             ...nameX.map((text, i) =>
               pen.write(width, bottom + (1.5 + i) * line + (ASCENT - 0.1) * em, text, {
                 anchor: 'end',

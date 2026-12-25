@@ -235,6 +235,8 @@ function place(
   const [right, bottom] = [plot.x + plot.width, plot.y + plot.height];
   const obstacles = obstaclesOf(drawn.nodes, pen);
   const [behind, above]: [SvgNode[], SvgNode[]] = [[], []];
+  // Of the bands: cut around the texts, as the lines are.
+  const edges: Segment[] = [];
   const values = [...obstacles.texts];
   const lines: { segment: Segment; color: string; width: number }[] = [];
   const labels: SvgNode[] = [];
@@ -389,7 +391,7 @@ function place(
         fill: pale,
       }),
     );
-    for (const at of ends) behind.push(drawSegment(acrossPlot(at), grey, 0.15));
+    for (const at of ends) edges.push(acrossPlot(at));
     return null;
   };
   // A pale surface, under a line in a grey that can be seen.
@@ -557,7 +559,10 @@ function place(
     const pieces = around(segment, obstacles.texts, 0.15 * em);
     return pieces.map((piece) => drawSegment(piece, color, width));
   });
-  return { nodes: [...behind, ...drawn.nodes, ...above, ...drawnLines, ...labels], hidden };
+  const drawnEdges = edges.flatMap((edge) =>
+    around(edge, obstacles.texts, 0.15 * em).map((piece) => drawSegment(piece, grey, 0.15)),
+  );
+  return { nodes: [...behind, ...drawnEdges, ...drawn.nodes, ...above, ...drawnLines, ...labels], hidden };
 }
 const drawSegment = ([a, b]: Segment, stroke: string, width: number) =>
   element('path', {

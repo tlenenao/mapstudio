@@ -252,6 +252,23 @@ test('a line is cut around the figures that it meets', () => {
     }
   }
 });
+test('the edges of a band are cut around the figures too', () => {
+  const months = byMonth([22, 29, 44, 35, 51, 62, 48, 70]);
+  const band: Annotation = { kind: 'band', at: { from: 30, to: 45 }, label: 'Zone visée' };
+  const drawing = draw('line', months, [band], 83, 52);
+  const { texts } = read(drawing);
+  const edges = nodesOf(drawing, 'path').flatMap(({ attributes: { d = '' } }) => {
+    const [, x1, y1, x2, y2] = /^M([\d.]+),([\d.]+)L([\d.]+),([\d.]+)$/.exec(d)?.map(Number) ?? [];
+    return y1 !== undefined && y1 === y2 ? [{ x1: x1 as number, x2: x2 as number, y: y1 }] : [];
+  });
+  expect(edges.length).toBeGreaterThan(2);
+  for (const { x1, x2, y } of edges)
+    for (const text of texts)
+      expect(
+        x1 < text.right && x2 > text.left && y < text.bottom - 0.1 && y > text.top + 0.1,
+        text.text,
+      ).toBe(false);
+});
 
 const highlighted = (
   kind: ChartKind,
@@ -462,12 +479,43 @@ const shownBy = (kind: ChartKind, [result, ...others]: DataResult[], ...annotati
   });
   const drawing = renderChart(kind, input, contextOf(180, 120));
   return {
+    input,
     texts: textsOf(drawing).join(' '),
     words: describeChart(kind, input),
     problems: chartProblems(kind, input),
     all: JSON.stringify([drawing, describeChart(kind, input), chartProblems(kind, input)]),
   };
 };
+test.each(chartKindSchema.options)(
+  '%s: its lines and those of its annotations follow the skin',
+  async (kind) => {
+    await prepareCharts([kind]);
+    const everything = [line('mean'), line(20, 'Objectif'), previous, callout('2020-02', 'Fête')];
+    const { input } = shownBy(kind, sampleOf(kind, { value: 0, hide: ['3'] }), ...everything);
+    const several = { ...input, options: { ...input.options, multiples: true, annotations: [] } };
+    const widths = (theme: PageTheme) =>
+      [input, several].flatMap((one) => {
+        const drawing = renderChart(kind, one, { ...contextOf(180, 120), theme });
+        const tags = ['path', 'rect', 'circle', 'g'] as const;
+        return tags.flatMap((tag) => nodesOf(drawing, tag).map(({ attributes: a }) => a['stroke-width']));
+      });
+    const usual = widths(DEFAULT_THEME);
+    for (const { id } of SKINS) {
+      const theme = themeOf(`${id}@1`, SKINS) as PageTheme;
+      const { hairline, line, accent } = theme.strokes;
+      const own = new Map([
+        [0.15, hairline],
+        [0.25, line],
+        [0.5, accent],
+      ]);
+      const drawn = widths(theme);
+      expect(drawn).toHaveLength(usual.length);
+      usual.forEach((width, i) => {
+        if (width !== undefined && own.has(width)) expect(drawn[i], id).toBe(own.get(width));
+      });
+    }
+  },
+);
 const NEVER = ['scatter', 'bubble', 'box-plot'] as const;
 const MEANS = ['bar', 'histogram', 'line', 'area', 'grouped-bar', 'lollipop', 'dumbbell', 'ranking'];
 const WITH_MEAN: readonly string[] = [...MEANS, 'timeline', 'slope', 'reference-bar'];
