@@ -321,13 +321,13 @@ export function SidePanel({
         )}
       </OnDemand>,
     );
-  const mapPanel = (block: BlockOf<'map'>) =>
+  const mapPanel = (session: MapSession, block: BlockOf<'map'>) =>
     section(
       block.id,
       texts.blocks.map,
       maps ? (
         <maps.MapSettings
-          {...{ live: maps.live, store, block, announce }}
+          {...{ maps, session, store, block, announce }}
           onPick={() => {
             inserted.current = true;
             setChoosing({ type: 'map', selected, into: block.id });
@@ -429,7 +429,7 @@ export function SidePanel({
       {isChoosing && choosing.type === 'map' && session && mapPicker(session, choosing.into)}
       {!readOnly && !isChoosing && !block && pagePanel()}
       {!readOnly && !isChoosing && isData(block) && panelOf(block)}
-      {!readOnly && !isChoosing && session && block?.type === 'map' && mapPanel(block)}
+      {!readOnly && !isChoosing && session && block?.type === 'map' && mapPanel(session, block)}
     </aside>
   );
 }

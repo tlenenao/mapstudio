@@ -13,6 +13,7 @@ import {
 import { Button, Select } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { type BlockData, chartInputOf, type Loaded, shownIn } from '../data/bindings.ts';
+import { whenIdle } from '../idle.ts';
 import type { Space } from '../page/content.ts';
 import { Drawing } from '../page/Drawing.tsx';
 import { chartTexts as say } from '../texts/charts.ts';
@@ -38,17 +39,6 @@ import { reasonOf } from './reasons.ts';
 export type SpaceOf = (id: string) => Promise<Space | undefined>;
 
 const SIZE = { width: 45, height: 30 };
-// One drawing at a time, each in its own idle moment: the page answers between two of them.
-const whenIdle = (draw: () => void): (() => void) => {
-  // Safari has none.
-  if (!('requestIdleCallback' in window)) {
-    const timer = setTimeout(draw, 50);
-    return () => clearTimeout(timer);
-  }
-  const handle = requestIdleCallback(draw);
-  return () => cancelIdleCallback(handle);
-};
-
 /** The block as it would be in this form. Its frame is there at once, and its drawing when nothing else waits. */
 function Thumbnail({
   id,
