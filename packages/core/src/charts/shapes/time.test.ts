@@ -508,7 +508,7 @@ test('the place of a protected group among the others changes nothing in the dra
       expect(new Set(fills(draw('slope', at(0)), 'circle', DEFAULT_THEME.series[2] as string)).size).toBe(2);
   }
 });
-test('protected groups of a slope are named by key, not by size', () => {
+test('protected groups of a slope are named by label, not by size', () => {
   const result = compared([
     [45, 51],
     ['masked', 40],

@@ -553,8 +553,8 @@ test('the forms of phase 1 are the same as in phase 1, to the byte', () => {
   });
   expect(digests).toMatchInlineSnapshot(`
     [
-      "bar 2eaa06756ea97157",
-      "grouped-bar 72c809342e0c13a9",
+      "bar 6cb20733484ba3ec",
+      "grouped-bar 7a8deba261358826",
       "stacked-bar-100 9dfc894934c72ea5",
       "line d17e8fb85da78983",
       "area 714282c285a0bba8",

@@ -1,4 +1,4 @@
-import type { DataPoint, DataResult } from '@mapstudio/core/schema';
+import { type DataPoint, type DataResult, orderShown } from '@mapstudio/core/schema';
 
 type Shown = { result: DataResult; others: readonly DataResult[]; reference: DataResult | null };
 
@@ -12,6 +12,7 @@ const groupsOf = ({ points, series, seriesMasked }: DataResult, mask: Mask) =>
     : [points, ...(series ?? []).map((one) => one.points)].flatMap((some) => hiddenIn(some, mask));
 const OTHERS = '__others__';
 const isOthers = ({ key }: DataPoint) => key === OTHERS;
+const named = (points: readonly DataPoint[]) => points.filter((point) => !isOthers(point));
 const differ = (all: readonly unknown[]) => new Set(all).size > 1;
 
 /**
@@ -52,7 +53,13 @@ export function maskTogether<T extends Shown>(shown: T): T {
   // Nor is « Autres » shown without the first one: it would say that there are more groups than the limit, or a 0.
   const others = hasOthers
     ? shown.others
-    : shown.others.map((one) => ({ ...one, points: one.points.filter((point) => !isOthers(point)) }));
+    : shown.others.map((one) => ({
+        ...one,
+        points: named(one.points),
+        ...(one.series && {
+          series: one.series.map((column) => ({ ...column, points: named(column.points) })),
+        }),
+      }));
   const without = (one: DataResult): DataResult => {
     const isCompared = one.compare !== 'none';
     const blank = isCompared ? { previous: null } : {};
@@ -61,26 +68,36 @@ export function maskTogether<T extends Shown>(shown: T): T {
       if (hidden.has(key)) return { key, label, value: null, ...blank, masked: true };
       return isCompared && uncompared.has(key) ? { ...point, previous: null, previousMasked: true } : point;
     };
-    const listOf = (points: readonly DataPoint[]) => {
-      if (one.grouping.kind !== 'dimension') return points.map(mask);
-      // The rank of a hidden group would tell its size: they come last.
-      const last = points.filter(({ key }) => hidden.has(key)).sort((a, b) => (a.key < b.key ? -1 : 1));
-      return [...points.filter(({ key }) => !hidden.has(key)), ...last].map(mask);
-    };
     return {
       ...one,
-      points: listOf(one.points),
+      points: one.points.map(mask),
       ...(one.series && {
-        series: one.series.map((column) => ({ ...column, points: listOf(column.points) })),
+        series: one.series.map((column) => ({ ...column, points: column.points.map(mask) })),
       }),
       ...{ total: null, totalMasked: true },
       ...(isCompared ? { previousTotal: null, previousTotalMasked: true } : {}),
     };
   };
+  const first = orderShown(without(result));
+  const ranks = new Map(first.points.map(({ key }, rank) => [key, rank]));
+  const rankOf = ({ key }: DataPoint) => ranks.get(key) ?? ranks.size;
+  const alike = (points: readonly DataPoint[]) => points.toSorted((a, b) => rankOf(a) - rankOf(b));
   return {
     ...shown,
-    result: without(result),
-    others: others.map(without),
+    result: first,
+    // In the same order, which their own values do not explain.
+    others: others.map(without).map((one) =>
+      orderShown(
+        {
+          ...one,
+          points: alike(one.points),
+          ...(one.series && {
+            series: one.series.map((column) => ({ ...column, points: alike(column.points) })),
+          }),
+        },
+        true,
+      ),
+    ),
     reference: reference && without(reference),
   };
 }

@@ -57,6 +57,16 @@ function target(address: string): { service: string; layer: string | null } | nu
 /** Whether `sameLayer` knows what this address leads to: a service of maps or of features, or one of its layers. */
 export const canReadAddress = (address: string): boolean => target(address) !== null;
 
+/**
+ * One name for each layer, however its address is written: `http`, port, case, slashes, escapes, `MapServer` or
+ * `FeatureServer` make no difference. To compare the rows of two requests, with the same limits as `sameLayer`. An
+ * address that cannot be read is only itself.
+ */
+export function layerId(address: string): string {
+  const found = target(address);
+  return found ? `${found.service}/${found.layer ?? ''}` : address.replace(/\/+$/, '');
+}
+
 /** Whether it is a service, or a door that shows all its layers. */
 export const isWholeService = (address: string): boolean => target(address)?.layer === null;
 
