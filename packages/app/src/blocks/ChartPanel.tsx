@@ -1,92 +1,45 @@
-import {
-  availableCharts,
-  type BlockOf,
-  type ChartKind,
-  type ChartOptions,
-  chartRefusal,
-  type Indicator,
-  inputOf,
-} from '@mapstudio/core';
-import { Select } from '@mapstudio/ui';
-import type { ReactNode } from 'react';
-import type { VersionState } from '../data/useBlockData.ts';
+import type { BlockOf } from '@mapstudio/core';
+import { type ReactNode, useState } from 'react';
 import type { BlockData } from '../page/content.ts';
-import { texts } from '../texts.ts';
-import { DataFields, type Edit, WordFields } from './DataFields.tsx';
+import type { OfPage } from './advice.ts';
+import { DataFields, OtherFields, type SettingsProps, WordFields } from './DataFields.tsx';
+import type { SpaceOf } from './FormFields.tsx';
 
-const { fields, kinds, problems, impossible } = texts.blocks;
-
-/** The forms that cannot show these data, by reason. */
-function refusedBy(
-  offered: ChartKind[],
-  data: BlockData | null,
-  options: ChartOptions,
-): Map<string, ChartKind[]> {
-  // What even bars cannot show is a lack of data, not a matter of form.
-  if (data?.status !== 'ready') return new Map();
-  const input = inputOf(data.result, { options });
-  if (chartRefusal('bar', input)) return new Map();
-  const refused = offered.flatMap((kind) => {
-    const problem = chartRefusal(kind, input);
-    return problem ? [{ kind, reason: problems[problem] }] : [];
-  });
-  return new Map(
-    [...Map.groupBy(refused, ({ reason }) => reason)].map(([reason, all]) => [
-      reason,
-      all.map(({ kind }) => kind),
-    ]),
-  );
-}
+/** What the fields of a chart need beside those of every block. */
+export type ChartSettings = {
+  // On demand, and there before this panel is shown.
+  choices: typeof import('./choices.ts');
+  page: OfPage;
+  /** What changes the colours of the page. */
+  look: string;
+  spaceOf: SpaceOf;
+};
 
 export function ChartPanel({
   block,
   data,
-  indicators,
-  versions,
-  timeZone,
-  edit,
-}: {
-  block: BlockOf<'chart'>;
-  data: BlockData | null;
-  indicators: readonly Indicator[];
-  versions: ReadonlyMap<string, VersionState>;
-  timeZone: string;
-  edit: Edit;
-}): ReactNode {
-  // All those whose file came: `SidePanel` asks for them before it shows this panel.
-  const offered = availableCharts();
-  const refused = refusedBy(offered, data, block.options);
-  const disabled = [...refused.values()].flat();
-  // One that is not offered stays named, as long as it is not replaced.
-  const shown = offered.includes(block.kind) ? offered : [block.kind, ...offered];
-  const reasons = [...refused].map(([reason, all]) =>
-    impossible(reason, all.map((kind) => kinds[kind]).join(', ')),
-  );
+  choices: { ChartOptionsFields, FormFields, RequestFields },
+  page,
+  look,
+  spaceOf,
+  ...settings
+}: SettingsProps &
+  ChartSettings & {
+    block: BlockOf<'chart'>;
+    data: BlockData | null;
+  }): ReactNode {
+  const { edit, indicators, zonings } = settings;
+  const [isAiming, setAiming] = useState(false);
   return (
     <>
-      <DataFields
-        data={block.data}
-        indicators={indicators}
-        versions={versions}
-        timeZone={timeZone}
-        edit={edit}
-        grouped
+      <FormFields
+        {...{ block, data, indicators, zonings, page, look, spaceOf, edit }}
+        onAim={() => setAiming(true)}
       />
-      <Select
-        label={fields.kind}
-        value={block.kind}
-        options={shown.map((kind) => ({
-          value: kind,
-          label: kinds[kind],
-          isDisabled: disabled.includes(kind) || !offered.includes(kind),
-        }))}
-        onChange={(kind) =>
-          edit((block) => {
-            if (block.type === 'chart') block.kind = kind;
-          })
-        }
-        description={reasons.join(' ')}
-      />
+      <DataFields data={block.data} {...settings} grouped />
+      <RequestFields data={block.data} {...settings} />
+      <OtherFields data={block.data} {...settings} />
+      <ChartOptionsFields {...{ block, data, spaceOf, edit, isAiming }} />
       <WordFields block={block} data={data} edit={edit} />
     </>
   );

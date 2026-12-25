@@ -2,6 +2,7 @@ import { catalogueContentSchemas, indicatorSchema, subjectSchema } from '@mapstu
 import { FAILURE_RATE, REPAIRS, WAIT_P90 } from '@mapstudio/data/testing';
 import { describe, expect, test } from 'vitest';
 import { texts } from '../texts/admin.ts';
+import { labels } from '../texts/admin-labels.ts';
 import {
   changedFields,
   check,
@@ -13,7 +14,7 @@ import {
   own,
 } from './fields.ts';
 
-const { errors, labels } = texts;
+const { errors } = texts;
 const { indicator, subject } = catalogueContentSchemas;
 
 /** Every field, at any depth. */

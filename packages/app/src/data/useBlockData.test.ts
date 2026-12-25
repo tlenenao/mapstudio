@@ -8,14 +8,15 @@ import {
   pageOf,
 } from '@mapstudio/core';
 import { type DataClient, DataError, type DataScope } from '@mapstudio/data';
-import { REPAIRS, SETTINGS, WAIT_TIME } from '@mapstudio/data/testing';
+import { PARTS, REPAIRS, SETTINGS, WAIT_TIME } from '@mapstudio/data/testing';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { ready } from '../page/testing.ts';
 import { ApiFailure } from '../persistence/api.ts';
 import { texts } from '../texts.ts';
+import type { BlockData } from './bindings.ts';
 import { openData } from './open.ts';
 import {
-  type BlockData,
   follow,
   messageOf,
   retryFailed,
@@ -24,8 +25,11 @@ import {
   type VersionState,
 } from './useBlockData.ts';
 
-const result = (total: number) => ({ indicator: 'x@1', total, period: null }) as DataResult;
-const ready = (value: DataResult): BlockData => ({ status: 'ready', result: value });
+const result = (total: number) =>
+  ({
+    ...{ indicator: 'x@1', total, period: null, compare: 'none', points: [] as DataResult['points'] },
+    grouping: { kind: 'none' },
+  }) as DataResult;
 const loading: BlockData = { status: 'loading' };
 
 test('nothing changed: the same Map, and the same entries', () => {
@@ -64,7 +68,10 @@ test('the last value stays while the next one loads, however many times the requ
   const value = result(240);
   const first = follow(new Map(), [['a', ready(value), 'x@1']]);
   const second = follow(first, [['a', loading, 'x@1']]);
-  expect(second.get('a')).toEqual({ status: 'loading', previous: value });
+  expect(second.get('a')).toEqual({
+    status: 'loading',
+    previous: { result: value, others: [], reference: null },
+  });
   expect(follow(second, [['a', loading, 'x@1']])).toBe(second);
   const failed = follow(second, [['a', { status: 'error', message: 'x' }, 'x@1']]);
   expect(follow(failed, [['a', loading, 'x@1']]).get('a')).toEqual({ status: 'loading' });
@@ -75,6 +82,9 @@ test('every failure has its sentence, which quotes nobody', () => {
     'Cette période n’a pas encore commencé.',
   );
   expect(messageOf(new DataError('refused'))).toBe(texts.data.errors.refused);
+  // Of the territories, not of the figures: a shorter period would change nothing.
+  expect(messageOf(new DataError('refused', 'too-many-entities'))).toMatch(/liste des territoires/);
+  expect(messageOf(new DataError('denied', 'entities-denied'))).toMatch(/liste des territoires/);
   expect(messageOf(new ApiFailure('offline'))).toBe(texts.data.unread);
   expect(messageOf(new ApiFailure('unauthenticated'))).toBe(texts.data.errors.token);
   expect(messageOf(new Error('select * from secret'))).toBe(texts.data.errors.unexpected);
@@ -123,18 +133,37 @@ describe('in a page', async () => {
   } as unknown as Auth;
   const unknown = () => Response.json({ error: 'not-found' }, { status: 404 });
   const never = () => new Promise<never>(() => {});
+  // Its reference is read in another layer.
+  const WIDER: Indicator = {
+    ...REPAIRS,
+    id: 'wider',
+    references: [
+      { id: 'all', label: 'Tout l’atelier', source: { ...REPAIRS.source, layerId: 7 }, keys: [] },
+    ] as unknown as Indicator['references'],
+  };
+  const NORTH = { level: 'zone', code: '1' };
   function open() {
-    const settings = { ...SETTINGS, indicators: [REPAIRS, WAIT_TIME] };
+    const settings = { ...SETTINGS, indicators: [REPAIRS, WAIT_TIME, PARTS, WIDER] };
     const fingerprint = vi.fn<DataClient['fingerprint']>(async () => 'f1');
     const run = vi.fn(
-      async (indicator: Indicator, _request: unknown, _scope: DataScope) =>
-        ({ indicator: `${indicator.id}@${indicator.version}`, total: 240 }) as DataResult,
+      async (
+        indicator: Indicator,
+        _request: unknown,
+        _scope: DataScope,
+        _signal?: AbortSignal,
+        _keys?: readonly string[],
+      ) =>
+        ({
+          ...{ indicator: `${indicator.id}@${indicator.version}`, total: 240 },
+          points: [{ key: 'b' }, { key: 'a' }],
+        }) as DataResult,
     );
+    const reference = vi.fn<DataClient['reference']>(async () => ({ name: 'Tout', total: 9 }) as DataResult);
     const service = vi.fn(async (_path: string, _init?: RequestInit) => unknown());
     vi.stubGlobal('fetch', service);
     const session = {
       ...openData(auth, { portalUrl: 'https://portal.example/portal', clientId: 'x' }, settings),
-      data: { fingerprint, run } as unknown as DataClient,
+      data: { fingerprint, run, reference } as unknown as DataClient,
     };
     const root = createRoot(node(1, { ownerDocument: doc }) as unknown as Element);
     let shown: BlockData | undefined;
@@ -149,6 +178,7 @@ describe('in a page', async () => {
     return {
       fingerprint,
       run,
+      reference,
       service,
       retry: () => retryFailed(session),
       all: () => all,
@@ -170,7 +200,7 @@ describe('in a page', async () => {
     for (const target of [doc, win]) target.dispatchEvent(new Event('visibilitychange'));
   };
   const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
-  const total = (value: number) => ({ status: 'ready', result: { total: value } });
+  const total = (value: number) => ({ status: 'ready', loaded: { result: { total: value } } });
 
   let tab: ReturnType<typeof open>;
   beforeEach(() => {
@@ -278,7 +308,7 @@ describe('in a page', async () => {
     await tab.expectShown(total(240));
     tab.run.mockImplementation(never);
     tab.show(page(REPAIRS, 2023));
-    await tab.expectShown({ status: 'loading', previous: { total: 240 } });
+    await tab.expectShown({ status: 'loading', previous: { result: { total: 240 } } });
     tab.show(page(WAIT_TIME, 2023));
     await vi.waitFor(() => expect(tab.run).toHaveBeenCalledTimes(3));
     expect(tab.last()).toEqual({ status: 'loading' });
@@ -325,8 +355,8 @@ describe('in a page', async () => {
       tab.show(definition);
       await vi.waitFor(() =>
         expect([...tab.all()]).toMatchObject([
-          ['a', { status: 'ready', result: { indicator: 'repairs@7' } }],
-          ['b', { status: 'ready', result: { indicator: 'repairs@6' } }],
+          ['a', { status: 'ready', loaded: { result: { indicator: 'repairs@7' } } }],
+          ['b', { status: 'ready', loaded: { result: { indicator: 'repairs@6' } } }],
         ]),
       );
       expect(tab.run.mock.calls.map(([indicator]) => indicator)).toEqual([OLD, older]);
@@ -354,7 +384,7 @@ describe('in a page', async () => {
     });
     test('unknown to the service, says so and is never asked again', async () => {
       tab.show(page(OLD, 2024));
-      await tab.expectShown({ status: 'error', message: texts.data.unknownIndicator });
+      await tab.expectShown({ status: 'error', message: texts.data.unknownIndicator, isLasting: true });
       vi.setSystemTime(Date.now() + 3_600_000);
       see('hidden');
       see('visible');
@@ -391,13 +421,159 @@ describe('in a page', async () => {
     await settle();
     expect(tab.run).toHaveBeenCalledTimes(1);
   });
+  describe('several asks', () => {
+    const versionOf = ({ id, version }: Indicator) => `${id}@${version}`;
+    const wide = { reference: 'all', entity: NORTH };
+    test('another indicator takes the groups of the main one, once they are known', async () => {
+      const groupBy = { kind: 'dimension', dimension: 'zone', limit: 4 };
+      tab.show(page(REPAIRS, 2024, { groupBy, with: [versionOf(PARTS)] }));
+      await tab.expectShown({
+        loaded: { result: { indicator: 'repairs@1' }, others: [{ indicator: 'parts@1' }] },
+      });
+      expect(tab.run.mock.calls.map(([{ id }, , , , keys]) => [id, keys])).toEqual([
+        ['repairs', undefined],
+        ['parts', ['b', 'a']],
+      ]);
+      // Without groups of its own to follow.
+      tab.show(page(REPAIRS, 2023, { groupBy: { kind: 'time', unit: 'month' }, with: [versionOf(PARTS)] }));
+      await vi.waitFor(() => expect(tab.run).toHaveBeenCalledTimes(4));
+      expect(tab.run.mock.calls[3]?.[4]).toBeUndefined();
+    });
+    test('the block waits for all of them, and only shows the last value whole', async () => {
+      const { promise, resolve } = Promise.withResolvers<DataResult>();
+      tab.reference.mockReturnValue(promise);
+      tab.show(page(REPAIRS, 2024, wide));
+      await vi.waitFor(() => expect(tab.reference).toHaveBeenCalledTimes(1));
+      await settle();
+      expect(tab.last()).toEqual({ status: 'loading' });
+      resolve(result(9));
+      await tab.expectShown({ status: 'ready', loaded: { result: { total: 240 }, reference: { total: 9 } } });
+      expect(tab.reference.mock.calls[0]?.[1]).toMatchObject({ reference: 'all' });
+      expect(tab.reference.mock.calls[0]?.[2]).toMatchObject({ entity: NORTH });
+    });
+    test('without an entity, no reference is asked', async () => {
+      tab.show(page(REPAIRS, 2024, { reference: 'all' }));
+      await tab.expectShown({ status: 'ready', loaded: { reference: null } });
+      expect(tab.reference).not.toHaveBeenCalled();
+    });
+    test('one that failed is said beside the value, and is the only one asked again', async () => {
+      tab.reference.mockRejectedValue(new DataError('denied'));
+      tab.run.mockImplementation(async ({ id }) => {
+        if (id === 'parts') throw new DataError('refused');
+        return { ...result(240), points: [] };
+      });
+      tab.show(page(REPAIRS, 2024, { ...wide, with: [versionOf(PARTS)] }));
+      const { noReference, noOther, errors } = texts.data;
+      await tab.expectShown({
+        ...{ status: 'ready', loaded: { result: { total: 240 }, others: [], reference: null } },
+        failed: [noOther('Pièces changées', errors.refused), noReference(errors.denied)],
+      });
+      tab.run.mockResolvedValue(result(5));
+      tab.reference.mockResolvedValue(result(9));
+      await tab.retry();
+      await tab.expectShown({
+        loaded: { result: { total: 240 }, others: [{ total: 5 }], reference: { total: 9 } },
+      });
+      expect(tab.last()).not.toHaveProperty('failed');
+      expect(tab.run.mock.calls.map(([{ id }]) => id)).toEqual(['repairs', 'parts', 'parts']);
+    });
+    test('what another try cannot change says so, unless another part can still come', async () => {
+      const refused = new DataError('refused', 'unknown-dimension');
+      tab.reference.mockRejectedValue(new DataError('denied'));
+      tab.run.mockImplementation(async ({ id }) => {
+        if (id === 'parts') throw refused;
+        return result(240);
+      });
+      tab.show(page(REPAIRS, 2024, { with: [versionOf(PARTS)] }));
+      await tab.expectShown({ status: 'ready', failed: [expect.any(String)], isLasting: true });
+      tab.show(page(REPAIRS, 2024, { ...wide, with: [versionOf(PARTS)] }));
+      await tab.expectShown({ status: 'ready', failed: [expect.any(String), expect.any(String)] });
+      expect(tab.last()).not.toHaveProperty('isLasting');
+      tab.run.mockRejectedValue(new DataError('refused', 'unknown-entity'));
+      tab.show(page(REPAIRS, 2023));
+      await tab.expectShown({
+        ...{ status: 'error', isLasting: true },
+        message: texts.data.refusals['unknown-entity'],
+      });
+    });
+    test('a group hidden for one indicator is hidden for all, and the block is then left alone', async () => {
+      const point = (key: string, value: number | null) =>
+        value === null ? { key, label: key, value, masked: true as const } : { key, label: key, value };
+      tab.run.mockImplementation(async ({ id }) => ({
+        ...result(90),
+        ...{ indicator: `${id}@1`, points: [point('a', 50), point('b', id === 'parts' ? null : 40)] },
+      }));
+      const groupBy = { kind: 'dimension', dimension: 'zone', limit: 4 };
+      tab.show(page(REPAIRS, 2024, { groupBy, with: [versionOf(PARTS)] }));
+      const hidden = { total: null, totalMasked: true, points: [point('a', 50), point('b', null)] };
+      await tab.expectShown({ status: 'ready', loaded: { result: hidden, others: [hidden] } });
+      const shown = tab.last();
+      // The same block twice: neither takes the place of the other.
+      const twice = page(REPAIRS, 2024, { groupBy, with: [versionOf(PARTS)] });
+      const [block] = pageOf(twice).blocks;
+      if (block) pageOf(twice).blocks.push({ ...block, id: 'b' });
+      tab.show(twice);
+      await settle();
+      expect(tab.last()).toBe(shown);
+    });
+    test('another indicator that a block of its own already asked for is masked too', async () => {
+      const month = { groupBy: { kind: 'time', unit: 'month' } };
+      tab.show(page(PARTS, 2024, month));
+      await tab.expectShown({ status: 'ready' });
+      tab.show(page(REPAIRS, 2024, { ...month, with: [versionOf(PARTS)] }));
+      await tab.expectShown({ status: 'ready', loaded: { others: [{ total: 240 }] } });
+      expect(tab.run).toHaveBeenCalledTimes(2);
+    });
+    test('the main one that failed is the failure of the block', async () => {
+      tab.run.mockRejectedValue(new DataError('denied'));
+      tab.show(page(REPAIRS, 2024, wide));
+      await tab.expectShown({ status: 'error', message: texts.data.errors.denied });
+    });
+    test('a reference with a layer of its own is read again when that layer changes', async () => {
+      tab.fingerprint.mockImplementation(async ({ source }) => (source === WIDER.source ? 'own' : 'f1'));
+      tab.show(page(WIDER, 2024, wide));
+      await tab.expectShown({ status: 'ready' });
+      tab.fingerprint.mockImplementation(async ({ source }) => (source === WIDER.source ? 'own' : 'f2'));
+      vi.setSystemTime(Date.now() + 61_000);
+      see('hidden');
+      see('visible');
+      await vi.waitFor(() => expect(tab.reference).toHaveBeenCalledTimes(2));
+      expect(tab.run).toHaveBeenCalledTimes(1);
+    });
+    test('an entity left before its answer: the request is stopped, and nothing old is shown as new', async () => {
+      const signals: (AbortSignal | undefined)[] = [];
+      tab.run.mockImplementation(async (_, __, { entity }, signal) => {
+        signals.push(signal);
+        return entity?.code === '2' ? never() : { ...result(entity ? 7 : 240), indicator: 'repairs@1' };
+      });
+      tab.show(page(REPAIRS, 2024));
+      await tab.expectShown(total(240));
+      tab.show(page(REPAIRS, 2024, { entity: { ...NORTH, code: '2' } }));
+      await vi.waitFor(() => expect(signals).toHaveLength(2));
+      expect(tab.last()).toMatchObject({ status: 'loading', previous: { result: { total: 240 } } });
+      tab.show(page(REPAIRS, 2024, { entity: NORTH }));
+      await tab.expectShown(total(7));
+      expect(signals.map((signal) => signal?.aborted)).toEqual([false, true, false]);
+    });
+    test('another indicator that the settings do not offer is read at its exact version', async () => {
+      const older = { ...PARTS, version: 7 };
+      tab.service.mockImplementation(async () => Response.json({ content: older, retired: false }));
+      tab.show(page(REPAIRS, 2024, { with: ['parts@7'] }));
+      await tab.expectShown({ status: 'ready', loaded: { others: [{ indicator: 'parts@7' }] } });
+      expect(tab.run.mock.calls[1]?.[0]).toEqual(older);
+    });
+  });
   test('a typed table is not asked to the service: the block says that it cannot be shown yet', async () => {
     const definition = page(REPAIRS, 2024);
     Object.assign(pageOf(definition).blocks[0] ?? {}, {
       data: { from: 'table', table: 't', label: 0, value: 1, previous: null, with: [] },
     });
     tab.show(definition);
-    await tab.expectShown({ status: 'error', message: 'Ce tableau ne peut pas encore être affiché.' });
+    await tab.expectShown({
+      status: 'error',
+      message: 'Ce tableau ne peut pas encore être affiché.',
+      isLasting: true,
+    });
     expect([tab.fingerprint.mock.calls, tab.run.mock.calls]).toEqual([[], []]);
   });
   test('the day is that of the configured time zone, and follows midnight on return to the tab', async () => {

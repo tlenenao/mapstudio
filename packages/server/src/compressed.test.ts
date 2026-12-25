@@ -89,35 +89,45 @@ test('HEAD and ranges are about the form that is sent', async () => {
   }
 });
 // From its own route, and from the handler of the addresses of the application.
-test.each(['/', '/index.html', '/e/some-id'])('the page at %s only changes in form', async (url) => {
-  const plain = await get(url);
-  expect(plain.rawPayload).toEqual(page);
-  expect(plain.headers['content-encoding']).toBeUndefined();
-  expect(plain.headers).toMatchObject({
-    'content-type': 'text/html; charset=utf-8',
-    'cache-control': 'public, max-age=0',
-    'content-security-policy': expect.stringContaining("default-src 'none'"),
-    'referrer-policy': 'no-referrer',
-    'x-content-type-options': 'nosniff',
-  });
-  const brotli = await get(url, { 'accept-encoding': CHROMIUM });
-  expect(brotli.rawPayload).toEqual(files['index.html.br']);
-  expect(brotli.headers['content-encoding']).toBe('br');
-  const form = ['content-encoding', 'content-length', 'etag', 'last-modified', 'date'];
-  const rest = (headers: object) => Object.entries(headers).filter(([name]) => !form.includes(name));
-  expect(rest(brotli.headers)).toEqual(rest(plain.headers));
-});
-test.each(['/assets/main.js.br', '/assets/main.js.gz', '/index.html.br', '/assets/none.js.br', '/x%2Ebr'])(
-  'nothing is at %s',
+test.each(['/', '/index.html', '/e/some-id', '/sdk-notes'])(
+  'the page at %s only changes in form',
   async (url) => {
-    for (const accepted of [CHROMIUM, 'identity']) {
-      const r = await get(url, { 'accept-encoding': accepted });
-      expect([r.statusCode, r.body, r.headers['content-encoding']]).toEqual([
-        404,
-        '{"error":"not-found"}',
-        undefined,
-      ]);
-    }
+    const plain = await get(url);
+    expect(plain.rawPayload).toEqual(page);
+    expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(plain.headers).toMatchObject({
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'public, max-age=0',
+      'content-security-policy': expect.stringContaining("default-src 'none'"),
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+    });
+    const brotli = await get(url, { 'accept-encoding': CHROMIUM });
+    expect(brotli.rawPayload).toEqual(files['index.html.br']);
+    expect(brotli.headers['content-encoding']).toBe('br');
+    const form = ['content-encoding', 'content-length', 'etag', 'last-modified', 'date'];
+    const rest = (headers: object) => Object.entries(headers).filter(([name]) => !form.includes(name));
+    expect(rest(brotli.headers)).toEqual(rest(plain.headers));
+  },
+);
+test.each([
+  ...['/assets/main.js.br', '/assets/main.js.gz', '/index.html.br', '/assets/none.js.br', '/x%2Ebr'],
+  // The maps must be told that a file of theirs is missing.
+  ...['/sdk/none.js', '/glyphs/none/0-255.pbf', '/SDK/none.js', '/%73dk/none.js', '/sdk'],
+])('nothing is at %s', async (url) => {
+  for (const accepted of [CHROMIUM, 'identity']) {
+    const r = await get(url, { 'accept-encoding': accepted });
+    expect([r.statusCode, r.body, r.headers['content-encoding']]).toEqual([
+      404,
+      '{"error":"not-found"}',
+      undefined,
+    ]);
+  }
+});
+test.each(['/%E0%A4%A', '/sdk/%', '/%ff'])(
+  'a malformed address, %s, is the fault of the client',
+  async (url) => {
+    expect((await get(url)).statusCode).toBe(400);
   },
 );
 test('the answers of the API are not compressed', async () => {

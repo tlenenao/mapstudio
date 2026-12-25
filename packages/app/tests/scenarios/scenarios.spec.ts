@@ -222,15 +222,22 @@ test('3 opens an infographic of 12 blocks', async ({ page, service }) => {
   await expect(drawings(page, /^Atelier .* : 240, année 2024\.$/)).toHaveCount(8);
 });
 
-for (const [name, type, label, value] of [
-  ['4 Add a key figure', 'Chiffre clé', 'Réparations : 240, année 2024.', '240'],
-  ['5 Add a chart', 'Graphique', 'Graphique en barres. Réparations par zone, année 2024', 'Indigo'],
+for (const [name, steps, label, value] of [
+  ['4 Add a key figure', ['Chiffre clé'], 'Réparations : 240, année 2024.', '240'],
+  [
+    '5 Add a chart',
+    ['Graphique', 'Qui est devant ?'],
+    'Graphique en barres. Réparations par zone, année 2024',
+    'Indigo',
+  ],
 ] as const)
   test(name, async ({ page, service, portal }) => {
     seed(service, 2);
     await openEditor(page, 2);
     await measure(page, name, 1500, () =>
-      untilShown(page, `[data-block] [role="img"][aria-label^="${label}"]`, () => button(page, type).click()),
+      untilShown(page, `[data-block] [role="img"][aria-label^="${label}"]`, async () => {
+        for (const step of steps) await button(page, step).click();
+      }),
     );
     await expect(page.locator('[data-block]').getByText(value, { exact: true })).toBeVisible();
     // The figure came from the server, not from a cache.

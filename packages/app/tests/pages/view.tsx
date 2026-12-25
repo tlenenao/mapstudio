@@ -5,6 +5,7 @@ import {
   convert,
   DEFAULT_THEME,
   inputOf,
+  prepareCharts,
   renderChart,
   renderKpi,
   type SvgAttributes,
@@ -45,6 +46,7 @@ const theme = { ...DEFAULT_THEME, colors: { ...DEFAULT_THEME.colors, text: '#243
 await loadFonts();
 const measureText = createMeasureText();
 const context = { ...contextOf(80, 50), theme, measureText };
+await prepareCharts(['bar']);
 // As core really draws them: the font, the size and the colour of the labels are on the root.
 const made = {
   bar: renderChart('bar', inputOf(resultOf()), context),

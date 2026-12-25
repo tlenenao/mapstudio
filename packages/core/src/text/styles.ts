@@ -1,4 +1,5 @@
 import type { FrozenParagraph, PageTheme, Paragraph, TextRole, TextStyle } from '../schema/index.ts';
+import { readable } from '../theme/colors.ts';
 
 // Readable once printed.
 const MIN_SIZE = 7;
@@ -17,13 +18,21 @@ const ROLES = {
 const MUTED = new Set<TextRole>(['subtitle', 'sources', 'overline', 'note']);
 const HEADING = { size: 1.3, lineHeight: 1.25 };
 
+/** Written as a title: its words are not cut at the end of a line. */
+export const isHeading = (role: TextRole, kind: Paragraph['kind']): boolean =>
+  role === 'title' || (role === 'body' && kind === 'heading');
+
 export function styleOf(
   role: TextRole,
   kind: Paragraph['kind'],
   theme: PageTheme,
   body: number,
 ): { tag: FrozenParagraph['tag']; style: TextStyle } {
-  const heading = role === 'title' || (role === 'body' && kind === 'heading');
+  const heading = isHeading(role, kind);
+  const { colors, titleWeight, panel } = theme;
+  let color = MUTED.has(role) ? colors.muted : colors.text;
+  // The same colour as the bands of the panels, dark enough for a text.
+  if (heading && panel === 'solid') color = readable(colors.primary, colors.background, 4.5);
   const { size, lineHeight } = role === 'body' && heading ? HEADING : ROLES[role];
   const small = role === 'sources' || role === 'note';
   let tag: FrozenParagraph['tag'] = 'p';
@@ -36,8 +45,8 @@ export function styleOf(
       family: heading || role === 'quote' ? theme.fonts.title : theme.fonts.body,
       size: small ? Math.max(MIN_SIZE, size * body) : size * body,
       lineHeight,
-      weight: heading || role === 'overline' ? 700 : 400,
-      color: MUTED.has(role) ? theme.colors.muted : theme.colors.text,
+      weight: heading ? titleWeight : role === 'overline' ? 700 : 400,
+      color,
     },
   };
 }

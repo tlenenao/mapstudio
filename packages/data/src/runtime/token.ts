@@ -13,10 +13,10 @@ export type TokenGate = {
 
 const withSlash = (path: string) => (path.endsWith('/') ? path : `${path}/`);
 
-/** Gives the token for the addresses under `trustedUrls` only: same origin, and same path or below. */
-export function createTokenGate(source: TokenSource, trustedUrls: readonly string[]): TokenGate {
+/** Whether an address is under one of `trustedUrls`: same origin, and same path or below. */
+export function createTrust(trustedUrls: readonly string[]): (address: string) => boolean {
   const trusted = trustedUrls.map((address) => new URL(address));
-  const isTrusted = (address: string) => {
+  return (address) => {
     const url = URL.parse(address);
     // An encoded slash could climb out of the path once decoded by the server.
     if (!url || /%2f|%5c/i.test(url.pathname)) return false;
@@ -25,6 +25,11 @@ export function createTokenGate(source: TokenSource, trustedUrls: readonly strin
         url.origin === origin && withSlash(url.pathname).startsWith(withSlash(pathname)),
     );
   };
+}
+
+/** Gives the token for the addresses under `trustedUrls` only. */
+export function createTokenGate(source: TokenSource, trustedUrls: readonly string[]): TokenGate {
+  const isTrusted = createTrust(trustedUrls);
   // The error of the source is dropped: it could quote a token.
   const read = async (answer: Promise<{ token: string }>) => {
     const token = await answer.then(

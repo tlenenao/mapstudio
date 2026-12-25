@@ -8,16 +8,23 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install --prefix /opt/pnpm --ignore-scripts "$(node -p 'require("./package.json").packageManager')"
 
 FROM pnpm AS app
+# `included` puts the SDK of the maps in the image. Never published as long as its rights are not settled: ADR-74.
+ARG MAP_RESOURCES=absent
 # What .dockerignore lets through.
 COPY packages packages
-RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --filter "@mapstudio/app..." \
+COPY scripts/sdk-assets.mjs scripts/
+# Without the package of the maps, the SDK is not even downloaded.
+RUN if [ "$MAP_RESOURCES" != included ]; then rm -r packages/map; fi \
+  && /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --filter "@mapstudio/app..." \
   && /opt/pnpm/node_modules/.bin/pnpm --filter @mapstudio/app exec vite build
 
 FROM pnpm AS licenses
+ARG MAP_RESOURCES=absent
 COPY packages packages
 COPY scripts/licenses.mjs scripts/
 # What the project adds: npm packages, fonts, data and Ghostscript. The base images keep their own notices.
-RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod \
+RUN if [ "$MAP_RESOURCES" != included ]; then rm -r packages/map; fi \
+  && /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod \
   && PATH="/opt/pnpm/node_modules/.bin:$PATH" node scripts/licenses.mjs > /licenses.txt
 
 FROM pnpm AS dependencies
@@ -26,6 +33,9 @@ COPY packages/server/package.json packages/server/
 RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod --filter "@mapstudio/server..."
 
 FROM node
+ARG MAP_RESOURCES=absent
+# Read by scripts/publish-images.mjs.
+LABEL mapstudio.map-resources=$MAP_RESOURCES
 ENV NODE_ENV=production APP_DIR=/app/packages/app/dist
 COPY --from=dependencies /app /app
 COPY --from=app /app/packages/app/dist /app/packages/app/dist

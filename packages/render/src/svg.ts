@@ -81,7 +81,8 @@ export function documentToSvg(document: ComputedDocument, fonts: FontFiles): str
         const { drawing, drawingRect, caption } = content;
         useFonts(drawing, quoted(theme.fonts.body), 400);
         const attributes = { ...drawing.attributes, ...drawingRect };
-        return [...caption.flatMap(linesOf), { ...drawing, attributes }];
+        // The band of a panel is behind its title.
+        return [{ ...drawing, attributes }, ...caption.flatMap(linesOf)];
       }
       case 'map': {
         const file = files.find(({ id }) => id === content.files.svg);
