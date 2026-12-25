@@ -3,6 +3,8 @@ export const shareTexts = {
   title: (name: string) => `Partager « ${name} »`,
   meaning:
     'Chaque personne voit les données avec ses propres droits. Vos changements s’appliquent tout de suite.',
+  fixed:
+    'Attention : les textes que vous avez écrits ou figés et les tableaux saisis à la main montrent à ces groupes les chiffres que vous y avez mis.',
   with: 'Partagée avec',
   nobody: 'Personne d’autre que vous ne la voit.',
   rightOf: (group: string) => `Droit de « ${group} »`,
@@ -33,6 +35,11 @@ export const shareTexts = {
   checking: 'Vérification des accès aux données…',
   full: (max: number) => `Une infographie se partage avec ${max} groupes au plus. Retirez-en un d’abord.`,
   notChanged: (cause: string) => `Le partage n’a pas changé : ${cause}.`,
+  unsure: 'MapStudio n’a pas confirmé ce changement : il est peut-être fait. Lecture du partage…',
+  readAgain:
+    'MapStudio n’a pas confirmé ce changement. La liste montre le partage tel qu’il est enregistré : vérifiez-la.',
+  notReadAgain:
+    'MapStudio n’a pas confirmé ce changement : il est peut-être fait. Fermez cette boîte, puis rouvrez-la pour voir le partage tel qu’il est.',
   refused: 'vous ne faites plus partie de ce groupe',
   notRead: (cause: string) => `Le partage n’a pas pu être lu : ${cause}.`,
 } as const;

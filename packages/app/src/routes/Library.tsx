@@ -7,6 +7,7 @@ import { Item, linkOf, nameOf } from '../library/Item.tsx';
 import { addressOf, placeOf, Tabs } from '../library/Tabs.tsx';
 import { codeOf, createApiClient, mayBeCreated } from '../persistence/api.ts';
 import { causeOf } from '../save/cause.ts';
+import { makeOnce } from '../save/making.ts';
 import { useNow } from '../save/moment.ts';
 import type { Session } from '../session.ts';
 import type ShareDialogComponent from '../share/ShareDialog.tsx';
@@ -127,26 +128,24 @@ export default function Library({
   }, [typed, scope, navigate]);
 
   /** One at a time. `make` gives the identifier of the new infographic, which is opened. */
-  const open = async (working: string, make: () => Promise<string>, notMade: (cause: string) => string) => {
-    if (busy.current) return;
-    busy.current = true;
-    tell(working);
-    try {
-      const id = await make();
-      if (isShown.current) navigate(`/e/${id}`);
-    } catch (error) {
-      if (mayBeCreated(error)) {
+  const open = (working: string, make: () => Promise<string>, notMade: (cause: string) => string) =>
+    makeOnce(
+      busy,
+      () => {
+        tell(working);
+        return make();
+      },
+      (id) => isShown.current && navigate(`/e/${id}`),
+      async (error) => {
+        if (!mayBeCreated(error)) {
+          const { text, action } = problemOf(error, notMade);
+          return tell(text, 'error', action);
+        }
         tell(say.perhapsCreated, 'error');
         // What the person is asked to look at.
         await read();
-      } else {
-        const { text, action } = problemOf(error, notMade);
-        tell(text, 'error', action);
-      }
-    } finally {
-      busy.current = false;
-    }
-  };
+      },
+    );
   const create = () =>
     open(
       say.creating,

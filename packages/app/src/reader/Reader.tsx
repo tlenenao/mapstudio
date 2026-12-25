@@ -17,9 +17,10 @@ import type ExportDialogComponent from '../export/ExportDialog.tsx';
 import { useMaps } from '../map/useMaps.ts';
 import { PageView } from '../page/PageView.tsx';
 import { useComposition } from '../page/useComposition.ts';
-import { type ApiClient, codeOf, createApiClient, mayBeCreated } from '../persistence/api.ts';
+import { type ApiClient, codeOf, createApiClient } from '../persistence/api.ts';
 import type { SaveView } from '../persistence/useSync.ts';
 import { causeOf } from '../save/cause.ts';
+import { copyFailure, makeOnce } from '../save/making.ts';
 import { readerTexts as say } from '../texts/reader.ts';
 import { texts } from '../texts.ts';
 import styles from './reader.module.css';
@@ -75,20 +76,16 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
     setMessage(({ count }) => ({ text, isError, count: count + 1 }));
   const [, navigate] = useLocation();
   const busy = useRef(false);
-  const copy = async () => {
-    if (busy.current) return;
-    busy.current = true;
-    tell(say.copying);
-    try {
-      navigate(`/e/${await api.copy(id)}`);
-    } catch (error) {
-      const code = codeOf(error);
-      const cause = code === 'asset-quota' ? say.noRoom : causeOf(code);
-      tell(mayBeCreated(error) ? say.perhapsCopied : say.notCopied(cause), true);
-    } finally {
-      busy.current = false;
-    }
-  };
+  const copy = () =>
+    makeOnce(
+      busy,
+      () => {
+        tell(say.copying);
+        return api.copy(id);
+      },
+      (made) => navigate(`/e/${made}`),
+      (error) => tell(copyFailure(error), true),
+    );
 
   const opener = useRef<HTMLButtonElement>(null);
   const [ExportDialog, setExportDialog] = useState<typeof ExportDialogComponent | null>(null);

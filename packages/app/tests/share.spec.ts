@@ -160,13 +160,38 @@ test('a change that fails is taken back, and says why; a group that was left can
   await portalSays(context, { groups: GROUPS, items: [] });
   await open(page);
   await expect(right(page, 'Groupe que vous avez quitté')).toHaveValue('edit');
-  service.fate = ({ name }) => (name === 'PUT shares' ? 'unreachable' : 'served');
+  service.fate = ({ name }) => (name === 'PUT shares' ? 413 : 'served');
   await button(page, 'Ajouter « Vélos »').click();
   await expect(dialog(page).getByRole('alert')).toContainText(
-    'Le partage n’a pas changé : MapStudio ne répond pas',
+    'Le partage n’a pas changé : MapStudio a refusé la demande',
   );
   await expect(right(page, 'Vélos')).toHaveCount(0);
   service.fate = () => 'served';
   await button(page, 'Retirer « Groupe que vous avez quitté »').click();
   await expect.poll(() => shares(service)).toEqual([]);
+});
+test('an answer that is lost: says that nobody knows, then reads the shares again', async ({
+  page,
+  context,
+  service,
+}) => {
+  seed(service);
+  await portalSays(context, { groups: GROUPS, items: [] });
+  await open(page);
+  await expect(dialog(page)).toContainText('les tableaux saisis à la main');
+  const alert = dialog(page).getByRole('alert');
+  // The change was made.
+  service.fate = ({ name }) => (name === 'PUT shares' ? 'lost' : 'served');
+  await button(page, 'Ajouter « Vélos »').click();
+  await expect(alert).toContainText('La liste montre le partage tel qu’il est enregistré');
+  await expect(right(page, 'Vélos')).toHaveValue('read');
+  // It was not.
+  service.fate = ({ name }) => (name === 'PUT shares' ? 'unreachable' : 'served');
+  await button(page, 'Ajouter « Écoles »').click();
+  await expect(right(page, 'Écoles')).toHaveCount(0);
+  await expect(alert).toContainText('La liste montre le partage tel qu’il est enregistré');
+  service.fate = ({ name }) => (name.endsWith('shares') ? 'unreachable' : 'served');
+  await button(page, 'Retirer « Vélos »').click();
+  await expect(alert).toContainText('Fermez cette boîte, puis rouvrez-la');
+  await expect(right(page, 'Vélos')).toHaveValue('read');
 });

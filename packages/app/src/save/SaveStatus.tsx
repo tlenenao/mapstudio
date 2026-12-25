@@ -8,6 +8,7 @@ import { useHolder } from '../reader/holder.ts';
 import { readerTexts } from '../texts/reader.ts';
 import { texts } from '../texts.ts';
 import { causeOf } from './cause.ts';
+import { copyFailure, makeOnce } from './making.ts';
 import { momentOf, useNow } from './moment.ts';
 import styles from './save.module.css';
 import { announcementOf, isAtRisk, isGone, stateText } from './status.ts';
@@ -157,27 +158,16 @@ export function SaveStatus({
   }, [saving]);
   const holder = useHolder(saving, view);
   const [readAnyway, setReadAnyway] = useState(0);
-  // A second press makes a second copy, before the next render as well.
   const isCopying = useRef(false);
   const [notCopied, setNotCopied] = useState({ text: '', count: 0 });
-  const duplicate = async (saving: Saving, isWhole: boolean) => {
-    if (isCopying.current) return;
-    isCopying.current = true;
-    try {
+  const duplicate = (saving: Saving, isWhole: boolean) =>
+    makeOnce(
+      isCopying,
       // With what only this page has.
-      const id = await (isWhole ? saving.duplicate() : saving.copy());
-      if (shown.current === saving) onCopied(id);
-    } catch (error) {
-      const { perhapsCopied, notCopied, noRoom } = readerTexts;
-      const code = codeOf(error);
-      const cause = code === 'asset-quota' ? noRoom : causeOf(code);
-      setNotCopied(({ count }) => ({
-        ...{ text: mayBeCreated(error) ? perhapsCopied : notCopied(cause), count: count + 1 },
-      }));
-    } finally {
-      isCopying.current = false;
-    }
-  };
+      () => (isWhole ? saving.duplicate() : saving.copy()),
+      (id) => shown.current === saving && onCopied(id),
+      (error) => setNotCopied(({ count }) => ({ text: copyFailure(error), count: count + 1 })),
+    );
   const [isChoosing, setIsChoosing] = useState(false);
   const [copied, setCopied] = useState('');
   const [closed, setClosed] = useState(0);

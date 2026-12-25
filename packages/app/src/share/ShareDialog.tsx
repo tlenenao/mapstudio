@@ -5,7 +5,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { DataSession } from '../data/open.ts';
 import { useVersions } from '../data/useBlockData.ts';
 import { keepFocus } from '../focus.ts';
-import { codeOf, createApiClient } from '../persistence/api.ts';
+import { codeOf, createApiClient, mayBeCreated } from '../persistence/api.ts';
 import { createSharesClient } from '../persistence/shares.ts';
 import { useAnswer } from '../SignedIn.tsx';
 import { causeOf } from '../save/cause.ts';
@@ -165,7 +165,18 @@ function Groups({
       } catch (error) {
         const code = codeOf(error);
         setMessage(({ count }) => ({ text: '', undo: null, count }));
-        refuse(say.notChanged(code === 'invalid' ? say.refused : causeOf(code)));
+        if (!mayBeCreated(error)) refuse(say.notChanged(code === 'invalid' ? say.refused : causeOf(code)));
+        else {
+          // Its answer was lost, and the change may be made: only the service knows.
+          refuse(say.unsure);
+          try {
+            latest.current = await service.read();
+            onChanged(latest.current.length > 0);
+            refuse(say.readAgain);
+          } catch {
+            refuse(say.notReadAgain);
+          }
+        }
       }
       setShares(latest.current);
     });
@@ -176,6 +187,7 @@ function Groups({
   return (
     <div className={styles.share}>
       <p>{say.meaning}</p>
+      <p>{say.fixed}</p>
       {/* Always mounted: a region added with its text may not be announced. */}
       <Banner
         tone="info"
