@@ -310,7 +310,7 @@ test.each([
   [{ details: { httpStatus: 400, url: item } }, 'not-found'],
   [{ details: { httpStatus: 400, url: LAYER } }, 'unreachable'],
   [{ details: { httpStatus: 500 } }, 'unreachable'],
-  [{ details: { httpStatus: 0, raw: new MapError('redirected') } }, 'redirected'],
+  [{ details: { httpStatus: 0, raw: { ...new MapError('redirected') } } }, 'redirected'],
   [{ details: { raw: { code: 'session-lost' } } }, 'session-lost'],
   [{ details: { raw: { details: { error: { details: { httpStatus: 403 } } } } } }, 'forbidden'],
   [new TypeError('Failed to fetch'), 'unreachable'],

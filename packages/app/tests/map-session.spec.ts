@@ -162,11 +162,7 @@ test('nothing is sent once the person has signed out', async ({ page }) => {
     false,
   );
 });
-test('a server that refuses every token costs one renewal, until it accepts one again', async ({
-  page,
-  maps,
-  renewals,
-}) => {
+test('a server that refuses every token costs one renewal', async ({ page, maps, renewals }) => {
   await start(page);
   maps.before = async ({ pathname }) => {
     if (pathname.startsWith('/server/')) maps.tokens.layerDies();

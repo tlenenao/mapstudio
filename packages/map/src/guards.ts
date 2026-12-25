@@ -81,6 +81,46 @@ export function register(identity: Identity, setup: MapSetup, session: Session, 
 }
 const registered = new WeakMap<Identity, Set<string>>();
 
+/**
+ * A redirection would take the token, which is in a header, to an address that nobody chose. `manual` and not `error`:
+ * the latter looks like a network failure, and a server that has only moved must be told apart.
+ */
+export const redirections = {
+  beforeFetch(_url: string, options: RequestInit): void {
+    options.redirect = 'manual';
+  },
+  afterFetch({ type }: Pick<Response, 'type'>): void {
+    if (type === 'opaqueredirect') throw new MapError('redirected');
+  },
+};
+
+/** Sends, and once more with a new token if this one is refused. */
+async function renewing<T>(
+  identity: Identity,
+  { auth, portalUrl, trustedUrls }: MapSetup,
+  { url, token }: { url: string; token: string | undefined },
+  send: (renewed?: Session) => Promise<T>,
+): Promise<T> {
+  const refusing = refusals.get(identity) ?? new Set();
+  refusals.set(identity, refusing);
+  const server = serviceOf(url) ?? trustedUrls.find((base) => isUnder(url, [base])) ?? portalUrl;
+  try {
+    const answer = await send();
+    refusing.delete(server);
+    return answer;
+  } catch (error) {
+    if (statusOf(error) !== 498 || refusing.has(server)) throw error;
+  }
+  const renewed = await auth.refresh(token);
+  return send(renewed).catch((error: unknown) => {
+    if (statusOf(error) === 498) refusing.add(server);
+    throw error;
+  });
+}
+// The services that refused even a new token: none is renewed for them, until they accept one. The session still
+// renews its token when it ends, and they are asked with that one.
+const refusals = new WeakMap<Identity, Set<string>>();
+
 /** Replaces what the SDK does to obtain a token: it never opens a window, and asks nothing for a foreign server. */
 export function guard(identity: Identity, setup: MapSetup): void {
   const check = (...addresses: unknown[]) => {
@@ -90,13 +130,10 @@ export function guard(identity: Identity, setup: MapSetup): void {
   const generate = identity.generateToken.bind(identity);
   identity.generateToken = async (server, user, options) => {
     check(server?.server, options?.serverUrl);
-    try {
-      return await generate(server, user, options);
-    } catch (error) {
-      if (statusOf(error) !== 498) throw error;
-      const { token } = await setup.auth.refresh(options?.token);
-      return generate(server, user, { ...options, token });
-    }
+    // The portal makes it.
+    return renewing(identity, setup, { url: setup.portalUrl, token: options?.token }, (renewed) =>
+      generate(server, user, renewed ? { ...options, token: renewed.token } : options),
+    );
   };
   identity.signIn = async (url, server) => {
     check(url, server?.server);
@@ -140,11 +177,13 @@ export function signing(identity: Identity, setup: MapSetup, request: Request) {
       };
       const session = await setup.auth.freshToken();
       try {
-        const answer = await send(session).catch(async (error: unknown) => {
-          if (statusOf(error) !== 498) throw error;
-          return send(await setup.auth.refresh(session.token));
-        });
-        return answer.data;
+        const { data } = await renewing(identity, setup, { url, token: session.token }, (renewed = session) =>
+          send(renewed),
+        );
+        // A Worker sends this one by itself.
+        if (options.responseType === 'native-request-init')
+          Object.assign(data as object, { redirect: 'error' });
+        return data;
       } catch (error) {
         // The SDK writes its errors in the log, with these options.
         params.requestOptions = options;

@@ -1,5 +1,12 @@
 export type MapErrorCode =
-  'session-lost' | 'forbidden' | 'not-found' | 'unreachable' | 'unsupported' | 'print-failed' | 'print-size';
+  | 'session-lost'
+  | 'forbidden'
+  | 'redirected'
+  | 'not-found'
+  | 'unreachable'
+  | 'unsupported'
+  | 'print-failed'
+  | 'print-size';
 /** What the rest of the application knows of a failure: never an error of the SDK, whose details hold addresses. */
 export class MapError extends Error {
   override name = 'MapError';
@@ -21,8 +28,8 @@ export function mapError(error: unknown, layer: string | null = null): MapError 
   for (let inner = error, depth = 0; inner && depth < 5; depth++) {
     if (inner instanceof MapError) return new MapError(inner.code, layer ?? inner.layer);
     const { code, details, name } = inner as { code?: string; details?: Details; name?: string };
-    // Of `Auth`, which this package does not import.
-    if (code === 'session-lost') return new MapError('session-lost', layer);
+    // Of `Auth`, which this package does not import, and of `redirections`, of which the SDK makes a plain copy.
+    if (code === 'session-lost' || code === 'redirected') return new MapError(code, layer);
     if (name === 'identity-manager:not-authorized') return new MapError('forbidden', layer);
     const status = details?.httpStatus;
     if (status && [401, 403, 498, 499].includes(status)) return new MapError('forbidden', layer);

@@ -1,9 +1,10 @@
 import config from '@arcgis/core/config.js';
 import has from '@arcgis/core/core/has.js';
 import identityManager from '@arcgis/core/identity/IdentityManager.js';
+import { requestConfig } from '@arcgis/core/request/config.js';
 import esriRequest from '@arcgis/core/request.js';
 import { mapError } from './errors.ts';
-import { guard, type Identity, type MapSetup, register, signing } from './guards.ts';
+import { guard, type Identity, type MapSetup, redirections, register, signing } from './guards.ts';
 
 export type { MapSetup } from './guards.ts';
 
@@ -16,6 +17,7 @@ let unsubscribe: (() => void) | undefined;
 function install(setup: MapSetup): void {
   // The SDK does not see by itself that the policy forbids to make code from text: without this, no layer is drawn.
   has.add('esri-csp-restrictions', true, false, true);
+  Object.assign(requestConfig, redirections);
   guard(identity, setup);
   const interceptor = signing(identity, setup, esriRequest as never);
   config.request.interceptors.push(interceptor as never);
