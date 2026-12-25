@@ -35,7 +35,7 @@ export const withRenderer = (
   changes: Partial<LayerSetting> = {},
 ): LayerSetting => ({
   ...neutralLayer('zones', ZONES.url),
-  style: { from: null, spec: spec && { ...neutralSpec('single'), ...spec }, renderer },
+  style: { from: null, spec: spec && { ...neutralSpec('single'), ...spec }, renderer, edited: false },
   ...changes,
 });
 const SHADES: Rgba[] = [

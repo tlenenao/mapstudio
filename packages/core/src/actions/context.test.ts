@@ -20,6 +20,7 @@ import {
   type RichText,
 } from '../schema/index.ts';
 import { TWO_TABLES, VERSION_1 } from '../schema/testing/version-1.ts';
+import { newMapBlock } from '../style/index.ts';
 import { HOSTILE } from '../testing/index.ts';
 import { DEFAULT_CHARTER, SKINS, type Skin, skinSchema } from '../theme/index.ts';
 import {
@@ -107,7 +108,7 @@ const everyRequest = {
   ...{ with: ['delay@2'], reference: 'all', normaliseBy: 'people', spread: false },
 };
 const EVERY_DEFINITION: Definition = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   title: { mode: 'locked', text: 'Bilan' },
   parameters: {
     ...{ theme: 'workshop@2', subject: 'workshop', entity: { level: 'zone', code: 'Z01' } },
@@ -155,7 +156,7 @@ const EVERY_DEFINITION: Definition = {
           data: { from: 'table', table: 'table-1', label: 0, value: 1, previous: null, with: [] },
         },
         {
-          ...{ ...base('map-1'), type: 'map', webmap: '0123456789abcdef0123456789abcdef', style: 'plain@1' },
+          ...newMapBlock('map-1', base('map-1').placement, '0123456789abcdef0123456789abcdef'),
           extent: { x: 1.5, y: 2.5, wkid: 3857, scale: 25_000 },
         },
         {

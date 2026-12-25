@@ -527,7 +527,7 @@ describe('several actions', () => {
     ]);
   });
   it('are all refused when the page would be too large with them', () => {
-    // As many rows as fit: eight texts are over the 50,000 values.
+    // As many rows as fit: eight texts are over the 55,000 values.
     const rows = (count: number) =>
       Array.from({ length: count }, () => Array.from({ length: 20 }, () => null));
     const columns = Array.from({ length: 20 }, (_, i) => ({ name: `c${i}`, kind: 'text' as const }));
@@ -536,7 +536,7 @@ describe('several actions', () => {
     });
     const definitionWith = (last: number): Definition => ({
       ...definitionOf(textBlock('t', 'main', 0)),
-      tables: [500, 500, 500, 500, last].map((count, i) => tableOf(`table-${i}`, count)),
+      tables: [500, 500, 500, 500, 500, last].map((count, i) => tableOf(`table-${i}`, count)),
     });
     const fits = (definition: Definition) => {
       try {
