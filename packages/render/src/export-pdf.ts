@@ -31,7 +31,7 @@ declare global {
 type Layer = 'below' | 'above';
 export type PdfProfile = 'standard' | 'accessible';
 
-// Exactly one page: see the schema.
+// Exactly one page: see `drawnDocumentSchema`.
 export const formatOf = (document: ComputedDocument): Format =>
   FORMATS[(document.pages[0] as ComputedDocument['pages'][0]).format];
 
@@ -122,7 +122,7 @@ export async function exportPdf(
     return accessible(await pdf.save(), { ...document, files: files ?? [] }, making.signal);
   }
   const { below, above, maps } = await printLayers(making, document, { sheet });
-  // Given as it is: the files of the maps are read in the thread of `overlay` only.
+  // Given as it is: the files of the maps are read in the process of `overlay` only.
   return above ? overlay({ below, above, maps, offset: 0 }, making.signal) : below;
 }
 

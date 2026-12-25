@@ -111,10 +111,10 @@ export const computedPageSchema = z.strictObject({
 });
 export type ComputedPage = z.infer<typeof computedPageSchema>;
 
-export const computedDocumentSchema = bounded(
+const currentSchema = bounded(
   z
     .strictObject({
-      version: z.literal(1),
+      version: z.literal(2),
       title: z.string().min(1).max(200),
       language: z.literal('fr'),
       bleed: z.number().min(0).max(10),
@@ -170,4 +170,18 @@ export const computedDocumentSchema = bounded(
       });
     }),
 );
+type Json = Record<string, unknown>;
+const isObject = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+// Every value is written here, as in `migrate.ts`. A part of the wrong form is left as it is, for the schema to refuse.
+const toVersion2 = ({ title, pages, metadata, ...rest }: Json): Json => ({
+  ...{ ...rest, version: 2, title },
+  pages: Array.isArray(pages) ? pages.map((page) => (isObject(page) ? { title, ...page } : page)) : pages,
+  metadata: isObject(metadata) ? { sources: [], dataDate: null, ...metadata } : metadata,
+});
+/** The editions keep, for ever, documents of any version. */
+export const computedDocumentSchema = z
+  .unknown()
+  .transform((input) => (isObject(input) && input.version === 1 ? toVersion2(input) : input))
+  .pipe(currentSchema);
 export type ComputedDocument = z.infer<typeof computedDocumentSchema>;

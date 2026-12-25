@@ -349,7 +349,7 @@ const shapeOf = (id: string): ComputedBlock => ({
 const file = (id: string, type: 'application/pdf' | 'image/svg+xml') => ({ id, type, base64: 'AAAA' });
 // Identifiers too long for a prefix, and short ones that look like their ranks.
 const DOCUMENT: ComputedDocument = freeze({
-  ...{ version: 1, title: 'Atlas', language: 'fr', bleed: 3, theme: DEFAULT_THEME },
+  ...{ version: 2, title: 'Atlas', language: 'fr', bleed: 3, theme: DEFAULT_THEME },
   pages: [
     {
       title: 'Page 1',

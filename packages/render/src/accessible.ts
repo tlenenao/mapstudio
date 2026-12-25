@@ -2,7 +2,6 @@
 // Passing the automatic checks does not make a page accessible: only a person with a screen reader can tell.
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { deflateSync, inflateSync } from 'node:zlib';
 import {
   type ComputedDocument,
@@ -409,15 +408,15 @@ export async function makeAccessible(pdf: Uint8Array, document: ComputedDocument
 }
 
 /**
- * `makeAccessible` in a thread of its own: a heavy map would hold the service for seconds. `signal` is the only limit on
- * its time: rejects with its reason, once the thread has ended. Too heavy, names the heaviest map.
+ * `makeAccessible` in a process of its own: a heavy map would hold the service for seconds. `signal` is the only limit on
+ * its time: rejects with its reason, once the process has ended. Too heavy, names the heaviest map.
  */
 export async function accessible(
   pdf: Uint8Array,
   document: ComputedDocument,
   signal: AbortSignal,
 ): Promise<Uint8Array> {
-  return runThread(import.meta.url, { accessible: { pdf, document } }, signal, {
+  return runThread(import.meta.url, { pdf, document }, signal, {
     label: 'the accessible PDF',
     refuse: (code) =>
       TOO_HEAVY.has(code)
@@ -425,7 +424,6 @@ export async function accessible(
         : undefined,
   });
 }
-if (!isMainThread && workerData?.accessible) {
-  const { pdf, document } = workerData.accessible;
-  parentPort?.postMessage(await makeAccessible(pdf, document));
-}
+// For `runThread`.
+export const apart = ({ pdf, document }: { pdf: Uint8Array; document: ComputedDocument }) =>
+  makeAccessible(pdf, document);

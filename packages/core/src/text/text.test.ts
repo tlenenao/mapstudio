@@ -532,7 +532,7 @@ describe('savedLines', () => {
 
 describe('frozenLayoutOf', () => {
   const withParagraphs = (paragraphs: FrozenParagraph[]): ComputedDocument => ({
-    version: 1,
+    version: 2,
     title: 'Bilan',
     language: 'fr',
     bleed: 0,

@@ -140,7 +140,7 @@ const documentOf = (
   theme: PageTheme = DEFAULT_THEME,
 ): ComputedDocument =>
   computedDocumentSchema.parse({
-    ...{ version: 1, title: 'Été (1) <à l’atelier> & co', language: 'fr', bleed: 0, theme, files: [] },
+    ...{ version: 2, title: 'Été (1) <à l’atelier> & co', language: 'fr', bleed: 0, theme, files: [] },
     pages: [{ title: 'Page 1', format, blocks }],
     metadata: {
       author: 'Zoé Exemple',

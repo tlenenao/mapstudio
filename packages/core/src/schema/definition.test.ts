@@ -198,7 +198,7 @@ test('a map carries one file for the overlay and one for the accessible page', (
 });
 test('a computed document carries neither a script nor a remote address', () => {
   const block = (drawing: unknown) => ({
-    version: 1,
+    version: 2,
     title: 'Bilan',
     language: 'fr',
     bleed: 3,

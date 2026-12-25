@@ -10,7 +10,7 @@ const PDF = () => new Response('%PDF-file', { headers: { 'content-length': '9' }
 const exportOf = (output = 'pdf') => ({
   output,
   document: {
-    ...{ version: 1, title: 'Bilan', language: 'fr', bleed: 0, theme: DEFAULT_THEME },
+    ...{ version: 2, title: 'Bilan', language: 'fr', bleed: 0, theme: DEFAULT_THEME },
     ...{ pages: [{ title: 'Page 1', format: 'square', blocks: [] }], files: [] },
     metadata: {
       author: 'Zoé Exemple',
@@ -98,8 +98,10 @@ describeWithDatabase('the supervision', () => {
       });
     expect(await send()).toBe(503);
     expect(await send('/api/definitions/00000000-0000-4000-8000-000000000009')).toBe(404);
-    await sql`insert into exports select gen_random_uuid(), id, 'pdf', 'violet', 1, '', '2026-01-15T10:00:00Z'
-      from definitions, generate_series(1, 30) where owner = 'violet'`.execute(database);
+    // An edition is not an export.
+    expect((await service.as('violet')('POST', `${url}/editions`, {})).status).toBe(400);
+    await sql`insert into audit (at, actor, action, detail)
+      select '2026-01-15T10:00:00Z', 'violet', 'export', '{}' from generate_series(1, 30)`.execute(database);
     expect(await send()).toBe(429);
     await expect
       .poll(async () => (await read()).failures)

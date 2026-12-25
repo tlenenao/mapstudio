@@ -155,6 +155,7 @@ test('the other messages accept what they describe, and nothing more', () => {
         { layer: 'https://portal.example/server/rest/services/Repairs/MapServer/0', threshold: 5 },
       ],
       rights: ['indicators'],
+      jobs: false,
     },
     ...{ zonings: [], licences: [], defaultLicence: null, projection: null, charter: null },
     maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
@@ -166,7 +167,7 @@ test('the other messages accept what they describe, and nothing more', () => {
 });
 test('an export asks for one known kind of file, from a computed document', () => {
   const document = {
-    version: 1,
+    version: 2,
     title: 'Titre',
     language: 'fr',
     bleed: 0,
