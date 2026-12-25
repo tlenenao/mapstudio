@@ -43,3 +43,9 @@ Polices et transparences sont conservées. Les mélanges transparents changent t
 - La préparation limitée au noir pur : l'essai a aussi transposé les gris, ce qui les éclaircit.
 - La version 10.08.1 dans l'image de rendu, et le Chromium figé par le dépôt : l'essai en employait un autre.
 - Ombres, modes de fusion, tons directs, plusieurs pages, formats au-delà de l'A3, lignes figées d'[ADR-32](0032-frozen-line-breaks.md).
+
+## Contrôle croisé (tâche 1.18)
+
+Le PDF imprimeur porte les mêmes lignes figées que le PDF standard, à 0,005 mm au plus, la boîte de coupe servant d'origine. Sur les pages de référence, le texte noir ne dépose que de l'encre noire. Douze pages tirées d'une graine fixe passent aussi, sans avertissement : un défaut de lecture qui refusait environ une page sur cent n'avait été vu par aucun contrôle, faute de variété.
+
+**Toujours non vérifié** : l'avis d'un imprimeur, un outil de prépresse, Acrobat.

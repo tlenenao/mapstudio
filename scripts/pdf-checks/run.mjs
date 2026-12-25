@@ -109,11 +109,12 @@ const pixelsOf = (file, questions) =>
 
 try {
   // Seed 4: when pdf-lib lost the last byte of a stream (packages/render/src/pdf.ts), its page 1 had no printer file.
+  // 12 pages: two charts on each, so the 24 forms.
   const {
     references: { heavy, ...references },
     varied,
     raw,
-  } = await readReferences(browser, 21068, { seed: 4, count: 16 });
+  } = await readReferences(browser, 21068, { seed: 4, count: 12 });
   const names = Object.keys(references);
   const files = {};
   for (const name of names) {
