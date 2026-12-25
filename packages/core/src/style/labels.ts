@@ -54,9 +54,9 @@ export function labelingInfoOf(
       },
       labelPlacement: places[placement] ?? PLACES[geometry].auto,
       repeatLabel: !once,
-      // There, the smallest scale is the farthest. Zero: no limit. At its limit, a label is shown.
-      minScale: (scales.max ?? 0) * ratio * (1 + 1e-6),
-      maxScale: (scales.min ?? 0) * ratio * (1 - 1e-6),
+      // There, the smallest scale is the farthest. Zero: no limit.
+      minScale: (scales.max ?? 0) * ratio,
+      maxScale: (scales.min ?? 0) * ratio,
       symbol: {
         ...{ type: 'esriTS', color: rgba(color) },
         ...(halo && { haloColor: rgba(halo.color), haloSize: halo.width / ratio }),

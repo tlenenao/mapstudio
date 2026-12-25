@@ -1,4 +1,12 @@
-import type { BlockOf, LayerFacts, LayerPolicy, LayerSetting } from '@mapstudio/core';
+import type {
+  BlockOf,
+  LayerFacts,
+  LayerPolicy,
+  LayerSetting,
+  PageTheme,
+  PolicyProblem,
+} from '@mapstudio/core';
+import type { MapSession, OpenMaps } from './open.ts';
 
 /** What each part of the panel gets. */
 export type MapSection = {
@@ -9,6 +17,12 @@ export type MapSection = {
   /** The chosen one, among `facts`. */
   chosen: LayerFacts;
   policy: LayerPolicy | null;
+  settings: MapSession['settings'];
+  theme: PageTheme;
+  maps: Pick<OpenMaps, 'live' | 'start' | 'fonts'>;
+  mayRead: (layer: LayerFacts) => boolean;
+  /** What the policies refuse in these settings of the chosen layer, and in nothing else of it. */
+  judge: (changes: Partial<LayerSetting>) => PolicyProblem['kind'] | undefined;
   /** One step of undo. The setting of the chosen layer, made if there was none. False: there was no room for it. */
   onChange: (label: string, recipe: (layer: LayerSetting) => void) => boolean;
 };

@@ -15,8 +15,8 @@ test('a label as the ArcGIS REST API writes it', () => {
       labelExpressionInfo: { expression: '$feature["name"]' },
       labelPlacement: 'esriServerPointLabelPlacementBelowCenter',
       repeatLabel: false,
-      minScale: expect.closeTo(50_000, 0),
-      maxScale: expect.closeTo(1000, 0),
+      minScale: 50_000,
+      maxScale: 1000,
       symbol: {
         ...{ type: 'esriTS', color: [16, 32, 48, 255], haloColor: [255, 255, 255, 255], haloSize: 1 },
         font: { family: 'Example Sans', size: 9, style: 'normal', weight: 'bold' },
@@ -33,7 +33,7 @@ test('its size against the map is the same at any zoom of the page', () => {
   for (const zoom of [0.5, 2]) {
     const [info] = labelingInfoOf(LABEL, 'line', 1 / zoom) as [{ minScale: number; symbol: object }];
     expect(info.symbol).toMatchObject({ haloSize: zoom, font: { size: 9 * zoom } });
-    expect(info.minScale * zoom).toBeCloseTo(50_000, 0);
+    expect(info.minScale * zoom).toBe(50_000);
   }
 });
 test('each place exists for its shape; another one gives the automatic place', () => {

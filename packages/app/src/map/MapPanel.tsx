@@ -35,7 +35,7 @@ import { StyleFields } from './StyleFields.tsx';
 import { Suggestions } from './Suggestions.tsx';
 import type { MapSection } from './section.ts';
 
-type Maps = Pick<OpenMaps, 'live' | 'calm' | 'start'>;
+type Maps = Pick<OpenMaps, 'live' | 'calm' | 'start' | 'fonts'>;
 type Edit = (label: string, recipe: (block: BlockOf<'map'>) => void) => void;
 type Props = {
   maps: Maps;
@@ -51,7 +51,11 @@ const NONE = ' ';
 const loadLibrary = () => import('./StyleLibrary.tsx');
 
 /** What the map says of its layers, from the bottom to the top, and again each time it is drawn. Null: not yet. */
-function useFacts({ live }: Maps, id: string, webmap: string | null): readonly LayerFacts[] | null {
+function useFacts(
+  { live }: Pick<Maps, 'live'>,
+  id: string,
+  webmap: string | null,
+): readonly LayerFacts[] | null {
   const [found, setFound] = useState<{ webmap: string | null; facts: readonly LayerFacts[] } | null>(null);
   const shown = useSyncExternalStore(live.subscribe, () => live.shownOf(id));
   const { isLive, lacks } = shown;
@@ -279,7 +283,11 @@ function LayerPanel({
   const nameOf = (name: string) => fields.find((one) => one.name === name)?.alias || name;
   // The drawing of the web map may read one that is gone, too.
   const lost = style?.spec ? isLost(style.spec, fields) : chosen.problem === 'missing' && fields.length > 0;
-  const section: MapSection = { block, layer, facts, chosen, policy, onChange };
+  const section: MapSection = {
+    ...{ block, layer, facts, chosen, policy, settings, theme, maps, onChange },
+    mayRead: (layer) => refusal(layer) === undefined,
+    judge: (changes) => refusal(chosen, { ...neutralLayer(key, addressOf(chosen)), ...changes }),
+  };
   const original = (
     <Choice
       name={say.original}
@@ -444,7 +452,7 @@ type Asked = {
   rows: string;
 };
 /** How many features have each value. None until they are there. */
-function useBins({ live, start }: Maps, { id, key, mayRead, wanted, rows }: Asked) {
+function useBins({ live, start }: Pick<Maps, 'live' | 'start'>, { id, key, mayRead, wanted, rows }: Asked) {
   const [found, setFound] = useState<{ asked: string; bins: Bin[] | null } | null>(null);
   const may = useRef(mayRead);
   may.current = mayRead;
