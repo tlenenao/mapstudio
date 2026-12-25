@@ -1,8 +1,8 @@
 import {
-  type AppSettings,
   type Bin,
   type BlockOf,
   type LayerFacts,
+  type LayerSetting,
   neutralLayer,
   policyFor,
   policyProblems,
@@ -15,6 +15,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalSt
 import { Choice } from '../blocks/Choice.tsx';
 import type { EditorStore } from '../editor/store.ts';
 import { focusHeading } from '../focus.ts';
+import { OnDemand } from '../OnDemand.tsx';
 import { mapTexts } from '../texts/map.ts';
 import { panelTexts as say } from '../texts/map-panel.ts';
 import { mapStyleTexts, whyNotStyled } from '../texts/map-style.ts';
@@ -25,7 +26,7 @@ import { LabelsSection } from './LabelsSection.tsx';
 import { LayersSection } from './LayersSection.tsx';
 import { addressOf, changeLayer, createStyles, settingOf } from './layer-styles.ts';
 import styles from './map-panel.module.css';
-import type { OpenMaps } from './open.ts';
+import type { MapSession, OpenMaps } from './open.ts';
 import { RenderSection } from './RenderSection.tsx';
 import { isLost, ratiosOf, toLimits } from './recipes.ts';
 import { createRestyle } from './restyle.ts';
@@ -33,20 +34,21 @@ import { StyleFields } from './StyleFields.tsx';
 import { Suggestions } from './Suggestions.tsx';
 import type { MapSection } from './section.ts';
 
-type Settings = Pick<AppSettings, 'indicators' | 'policies' | 'maps'>;
 type Maps = Pick<OpenMaps, 'live' | 'calm' | 'start'>;
 type Edit = (label: string, recipe: (block: BlockOf<'map'>) => void) => void;
 type Props = {
   maps: Maps;
   store: EditorStore;
   block: BlockOf<'map'>;
-  settings: Settings;
+  session: MapSession;
   announce: (text: string) => void;
   /** One step of undo. */
   edit: Edit;
 };
 const NOTHING: readonly LayerFacts[] = [];
 const NONE = ' ';
+// On demand: only once the library is unfolded.
+const loadLibrary = () => import('./StyleLibrary.tsx');
 
 /** What the map says of its layers, from the bottom to the top, and again each time it is drawn. */
 function useFacts({ live }: Maps, id: string): readonly LayerFacts[] {
@@ -106,7 +108,7 @@ function LayerPanel({
   maps,
   store,
   block,
-  settings,
+  session,
   announce,
   edit,
   facts,
@@ -114,6 +116,7 @@ function LayerPanel({
 }: Props & { facts: readonly LayerFacts[]; chosen: LayerFacts }): ReactNode {
   const { id } = block;
   const { key } = chosen;
+  const { settings } = session;
   const { indicators, policies } = settings;
   const { freeColors, labelFonts } = settings.maps;
   const layer = settingOf(block, chosen);
@@ -121,8 +124,8 @@ function LayerPanel({
   // The same object until the skin of the page changes.
   const { theme } = pageThemeOf(store.getState().history.definition);
   const hidden = useMemo(() => protectedLayers(indicators), [indicators]);
-  const refusal = (layer: LayerFacts) =>
-    policyProblems({ setting: neutralLayer(layer.key, addressOf(layer)), facts: layer }, policies, {
+  const refusal = (layer: LayerFacts, setting: LayerSetting = neutralLayer(layer.key, addressOf(layer))) =>
+    policyProblems({ setting, facts: layer }, policies, {
       ...{ freeColors, labelFonts, protectedLayers: hidden },
     })[0]?.kind;
 
@@ -185,9 +188,11 @@ function LayerPanel({
     setError('');
     try {
       edit(label, (block) => changeLayer(block, facts, key, recipe));
+      return true;
     } catch (error) {
       // Over a limit of the definition.
       fail(error);
+      return false;
     }
   };
   const toOriginal = () => {
@@ -335,6 +340,20 @@ function LayerPanel({
           </StyleFields>
         </>
       )}
+      <Library
+        // Unfolded from the start when the layer has a style of the library: a new version of it may be told.
+        isOpen={style?.from != null}
+      >
+        <OnDemand load={loadLibrary} notLoaded={say.library.notLoaded}>
+          {({ StyleLibrary }) => (
+            <StyleLibrary
+              {...{ session, section, announce }}
+              address={addressOf(chosen) as string}
+              judge={(setting) => refusal(chosen, setting)}
+            />
+          )}
+        </OnDemand>
+      </Library>
       <Select
         label={say.legend.place}
         value={block.decor.legend}
@@ -358,6 +377,17 @@ function LayerPanel({
         </div>
       </details>
     </>
+  );
+}
+
+/** What it holds only comes once it is unfolded. */
+function Library({ isOpen: isOpenAtFirst, children }: { isOpen: boolean; children: ReactNode }): ReactNode {
+  const [isOpen, setIsOpen] = useState(isOpenAtFirst);
+  return (
+    <details open={isOpen} onToggle={({ currentTarget }) => setIsOpen(currentTarget.open)}>
+      <summary>{say.library.title}</summary>
+      {isOpen && children}
+    </details>
   );
 }
 
