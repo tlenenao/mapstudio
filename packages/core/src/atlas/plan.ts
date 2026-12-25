@@ -1,33 +1,57 @@
 import { formatNumber } from '../charts/numbers.ts';
-import type { Indicator } from '../schema/index.ts';
+import { requestsIn } from '../create/requests.ts';
+import type { Definition, Indicator } from '../schema/index.ts';
 
 // Null: the data have nothing about it. Its page is there, and the synthesis says so.
 export type AtlasEntity = { code: string; name: string; value: number | null };
 export type AtlasOrder = { by: 'name' | 'code' } | { by: 'value'; direction: 'asc' | 'desc' };
-// `decimals`: those of the printed values. The ranks follow what a reader sees.
 export type AtlasOptions = {
   order: AtlasOrder;
   summary: boolean;
   index: boolean;
   synthesis: boolean;
-  decimals: number;
-  // All those that its pages and its synthesis read.
-  indicators: readonly Pick<Indicator, 'disclosureThreshold'>[];
+  // The one of the values, `id@version`: needed by a synthesis, and by an order by value.
+  indicator: string | null;
+};
+export type AtlasBase = {
+  definition: Definition;
+  // With the versions that the definition names.
+  catalogue: {
+    indicators: readonly Pick<Indicator, 'id' | 'version' | 'decimals' | 'disclosureThreshold'>[];
+  };
 };
 // Lines on one page.
 export type AtlasCapacity = { summary: number; index: number; synthesis: number };
 export type AtlasPage =
   | { kind: 'cover'; volume: number; volumes: number }
   | { kind: 'summary' | 'index'; rows: readonly { name: string; page: number }[] }
-  | { kind: 'synthesis'; rows: readonly { rank: number | null; name: string; value: number | null }[] }
+  | {
+      kind: 'synthesis';
+      rows: readonly { rank: number | null; name: string; value: number | null }[];
+      // Those of the indicator. The ranks follow what a reader sees.
+      decimals: number;
+    }
   | { kind: 'entity'; entity: AtlasEntity };
 
 /**
- * Whether an atlas of these indicators is refused. What hides a small count holds for one page alone (ADR-53): beside
- * the other pages and their total, a subtraction gives it back. Nothing proves the contrary for a whole atlas.
+ * Refuses an atlas that would read data with a threshold, or data that nobody can judge. What hides a small count holds
+ * for one page alone (ADR-53): beside the other pages and their total, a subtraction gives it back. Nothing proves the
+ * contrary for a whole atlas. Gives the decimals of the values.
  */
-export const isAtlasRefused = (indicators: AtlasOptions['indicators']): boolean =>
-  indicators.some(({ disclosureThreshold }) => disclosureThreshold !== null);
+function checkIndicators({ definition, catalogue }: AtlasBase, options: AtlasOptions): number {
+  const { order, synthesis, indicator } = options;
+  if (indicator === null && (synthesis || order.by === 'value'))
+    throw new RangeError('the values need their indicator');
+  const read = requestsIn(definition).flatMap((request) => [request.indicator, ...request.with]);
+  const found = [...(indicator === null ? [] : [indicator]), ...read].map((ref) => {
+    const one = catalogue.indicators.find(({ id, version }) => `${id}@${version}` === ref);
+    if (!one) throw new RangeError(`the catalogue does not have the indicator ${ref}`);
+    if (one.disclosureThreshold !== null)
+      throw new RangeError('an atlas cannot show data that have a threshold');
+    return one;
+  });
+  return indicator === null ? 0 : (found[0]?.decimals ?? 0);
+}
 
 export const MAX_VOLUME_PAGES = 300;
 
@@ -62,15 +86,17 @@ const cut = <T>(rows: readonly T[], size: number): T[][] =>
 
 /**
  * One list for each volume: cover, summary, synthesis, entities, index. Pages are numbered from 1 in each volume.
- * The synthesis, in the first one only, holds every entity: a RangeError if it leaves no room for the rest, or if two
- * entities have one code.
+ * The synthesis, in the first one only, holds every entity: a RangeError if it leaves no room for the rest, if two
+ * entities have one code, or if an indicator of the base or of the values is unknown or has a threshold.
  */
 export function planAtlas(
+  base: AtlasBase,
   entities: readonly AtlasEntity[],
-  { order, summary, index, synthesis, decimals, indicators }: AtlasOptions,
+  options: AtlasOptions,
   capacity: AtlasCapacity,
 ): readonly (readonly AtlasPage[])[] {
-  if (isAtlasRefused(indicators)) throw new RangeError('an atlas cannot show data that have a threshold');
+  const { order, summary, index, synthesis } = options;
+  const decimals = checkIndicators(base, options);
   const count = entities.length;
   if (count === 0) return [];
   // Read twice, by a service that gives its rows in pages.
@@ -79,7 +105,7 @@ export function planAtlas(
   const ranking = ranked(entities, order.by === 'value' ? order.direction : 'desc', decimals);
   const lines = ranking.map(({ entity: { name, value }, rank }) => ({ rank, name, value }));
   const table: AtlasPage[] = synthesis
-    ? cut(lines, capacity.synthesis).map((rows) => ({ kind: 'synthesis', rows }))
+    ? cut(lines, capacity.synthesis).map((rows) => ({ kind: 'synthesis', rows, decimals }))
     : [];
   const summaryPages = (size: number) => (summary ? Math.ceil(size / capacity.summary) : 0);
   const indexPages = (size: number) => (index ? Math.ceil(size / capacity.index) : 0);

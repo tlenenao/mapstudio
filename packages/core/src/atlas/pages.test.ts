@@ -43,7 +43,7 @@ const WORKSHOP = { code: '02', name: 'Atelier 2' };
 const WORDS: ServiceWords = {
   title: 'Les réparations par atelier',
   date: '2026-01-15',
-  ranking: { name: 'Délai moyen', unit: 'j', decimals: 1, source: 'Registre', date: '2025-12-31' },
+  ranking: { name: 'Délai moyen', unit: 'j', source: 'Registre', date: '2025-12-31' },
 };
 const lines = (count: number) =>
   Array.from({ length: count }, (_, i) => ({ name: `Atelier ${i + 1}`, page: i + 3 }));
@@ -189,7 +189,7 @@ const SERVICES: Service[] = [
   { kind: 'cover', volume: 1, volumes: 2 },
   { kind: 'summary', rows: lines(40) },
   { kind: 'index', rows: lines(3) },
-  { kind: 'synthesis', rows: [{ rank: 1, name: 'Atelier 2', value: 4.25 }] },
+  { kind: 'synthesis', rows: [{ rank: 1, name: 'Atelier 2', value: 4.25 }], decimals: 1 },
 ];
 test.each(SERVICES)('a page of service has the look of the base: $kind', (page) => {
   const base = baseOf();
@@ -246,7 +246,7 @@ test('the synthesis: a missing value is said, never 0', () => {
     { rank: 2, name: 'Atelier 1', value: 0 },
     { rank: null, name: 'Atelier 3', value: null },
   ];
-  const made = serviceDefinition(baseOf(), { kind: 'synthesis', rows }, WORDS);
+  const made = serviceDefinition(baseOf(), { kind: 'synthesis', rows, decimals: 1 }, WORDS);
   expect(wordsOf(made)).toEqual(['Synthèse', 'Source : Registre (données du 31 décembre 2025)']);
   expect(made.pages[0]?.blocks[1]).toMatchObject({ type: 'table', title: 'Délai moyen' });
   expect(made.tables[0]?.columns.map(({ name }) => name)).toEqual(['Rang', 'Entité', 'Valeur']);
@@ -260,12 +260,14 @@ test('the synthesis: a missing value is said, never 0', () => {
 
 test('a synthesis without its indicator is refused', () => {
   const words = { ...WORDS, ranking: null };
-  expect(() => serviceDefinition(baseOf(), { kind: 'synthesis', rows: [] }, words)).toThrow(TypeError);
+  expect(() => serviceDefinition(baseOf(), { kind: 'synthesis', rows: [], decimals: 1 }, words)).toThrow(
+    TypeError,
+  );
 });
 
 test('words of any length, empty ones too, are accepted', () => {
   for (const words of ['', ' ', 'y'.repeat(900), 'a\u0000b']) {
-    const ranking = { name: words, unit: 'j', decimals: 1, source: words, date: '2025-12-31' };
+    const ranking = { name: words, unit: 'j', source: words, date: '2025-12-31' };
     for (const page of SERVICES) {
       const made = serviceDefinition(baseOf(), page, { title: words, date: '2026-01-15', ranking });
       expect(parseDefinition(made)).toEqual(made);
@@ -277,7 +279,7 @@ test('a table says in words what it is', () => {
   const altOf = (page: Service) =>
     serviceDefinition(baseOf(), page, WORDS).pages[0]?.blocks.find(({ type }) => type === 'table')?.alt;
   expect(altOf({ kind: 'summary', rows: lines(2) })).toBe('Sommaire : tableau de 2 lignes');
-  expect(altOf({ kind: 'synthesis', rows: [{ rank: 1, name: 'a', value: 1 }] })).toBe(
+  expect(altOf({ kind: 'synthesis', rows: [{ rank: 1, name: 'a', value: 1 }], decimals: 1 })).toBe(
     'Synthèse, Délai moyen : tableau de 1 ligne',
   );
 });
@@ -311,7 +313,7 @@ test.each(formatIdSchema.options)('a full page holds its lines: %s', (format) =>
   const pages: Service[] = [
     { kind: 'summary', rows: lines(capacity.summary) },
     { kind: 'index', rows: lines(capacity.index) },
-    { kind: 'synthesis', rows },
+    { kind: 'synthesis', rows, decimals: 1 },
   ];
   for (const page of pages) {
     const made = serviceDefinition(baseOf({}, format), page, WORDS);

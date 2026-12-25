@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
+import { type DataRequest, neutralRequest, newDefinition } from '../schema/index.ts';
 import {
   type AtlasEntity,
   type AtlasOptions,
   type AtlasPage,
-  isAtlasRefused,
   MAX_VOLUME_PAGES,
-  planAtlas,
+  planAtlas as planOf,
 } from './plan.ts';
 
 const capacity = { summary: 40, index: 40, synthesis: 40 };
@@ -14,17 +14,25 @@ const all: AtlasOptions = {
   summary: true,
   index: true,
   synthesis: false,
-  decimals: 0,
-  indicators: [{ disclosureThreshold: null }],
+  indicator: 'repairs@1',
 };
 const none: AtlasOptions = {
   order: { by: 'name' },
   summary: false,
   index: false,
   synthesis: false,
-  decimals: 0,
-  indicators: [],
+  indicator: 'repairs@1',
 };
+const indicatorOf = (id: string, disclosureThreshold: number | null = null, decimals = 0, version = 1) => ({
+  ...{ id, version, decimals, disclosureThreshold },
+});
+const catalogue = { indicators: [indicatorOf('repairs')] };
+const definition = newDefinition('page-1');
+const planAtlas = (
+  entities: readonly AtlasEntity[],
+  options: AtlasOptions,
+  capacity: Parameters<typeof planOf>[3],
+) => planOf({ definition, catalogue }, entities, options, capacity);
 const entity = (name: string, value: number | null = null, code = name): AtlasEntity => ({
   code,
   name,
@@ -171,12 +179,51 @@ test('an entity without a value has its page, and the synthesis tells it from 0'
   ]);
 });
 
-test('data that have a threshold: no atlas at all, even for one indicator of many and without a synthesis', () => {
-  const indicators = [{ disclosureThreshold: null }, { disclosureThreshold: 5 }];
-  expect(isAtlasRefused(indicators)).toBe(true);
-  expect(isAtlasRefused(all.indicators)).toBe(false);
+// A page whose chart reads these data.
+const reading = (request: Partial<DataRequest>) => ({
+  ...definition,
+  pages: [
+    {
+      id: 'page-1',
+      blocks: [
+        {
+          ...{ id: 'chart', type: 'chart' },
+          data: {
+            from: 'catalogue',
+            request: {
+              ...{ indicator: 'repairs@1', groupBy: { kind: 'none' }, compare: 'none', ...neutralRequest() },
+              ...request,
+            },
+          },
+        } as (typeof definition)['pages'][number]['blocks'][number],
+      ],
+    },
+  ],
+});
+test.each([
+  ['the indicator of a chart', { indicator: 'secret@1' }, none],
+  ['the second one of a chart', { with: ['repairs@1', 'secret@1'] }, none],
+  ['the synthesis alone', {}, { ...none, synthesis: true, indicator: 'secret@1' }],
+  ['values that are given and not shown', {}, { ...none, indicator: 'secret@1' }],
+] as const)('data that have a threshold, no atlas at all: %s', (_, { ...request }, options) => {
+  const base = { definition: reading(request as Partial<DataRequest>), catalogue };
+  const plan = (indicators: (typeof catalogue)['indicators'], list = entities(3)) =>
+    planOf({ ...base, catalogue: { indicators } }, list, options, capacity);
+  const { indicators } = catalogue;
+  expect(plan([...indicators, indicatorOf('secret')])).toHaveLength(1);
   for (const list of [entities(3), []])
-    expect(() => planAtlas(list, { ...none, indicators }, capacity)).toThrow('threshold');
+    expect(() => plan([...indicators, indicatorOf('secret', 5)], list)).toThrow('threshold');
+  // Nobody can judge it.
+  expect(() => plan(indicators)).toThrow('does not have the indicator secret@1');
+  expect(() => plan([...indicators, indicatorOf('secret', null, 0, 2)])).toThrow('secret@1');
+});
+
+test('values are never shown without the name of their indicator', () => {
+  const unnamed = { ...none, indicator: null };
+  expect(planAtlas(entities(3), unnamed, capacity)).toHaveLength(1);
+  expect(() => planAtlas(entities(3), { ...unnamed, synthesis: true }, capacity)).toThrow('indicator');
+  const order = { by: 'value', direction: 'asc' } as const;
+  expect(() => planAtlas(entities(3), { ...unnamed, order }, capacity)).toThrow('indicator');
 });
 
 test('an entity given twice is refused: its page would be too', () => {
@@ -213,9 +260,10 @@ test('one printed figure, one rank, and then the order of the names', () => {
       ...none,
       order: { by: 'value', direction: 'desc' },
       synthesis: true,
-      decimals,
     } as const;
-    const [volume] = planAtlas(list, options, capacity);
+    const indicators = [indicatorOf('repairs', null, decimals)];
+    const [volume] = planOf({ definition, catalogue: { indicators } }, list, options, capacity);
+    expect(volume?.find(({ kind }) => kind === 'synthesis')).toMatchObject({ decimals });
     expect(ranksOf(volume).map(({ name }) => name)).toEqual(namesOf(volume));
     return ranksOf(volume).map(({ rank, name }) => `${rank}${name}`);
   };

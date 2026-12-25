@@ -18,7 +18,7 @@ export type ServiceWords = {
   title: string;
   date: string;
   // The indicator of the synthesis, with its source and the day of its data. Null: no synthesis.
-  ranking: { name: string; unit: string; decimals: number; source: string; date: string } | null;
+  ranking: { name: string; unit: string; source: string; date: string } | null;
 };
 
 // The bounds of the schema.
@@ -161,7 +161,7 @@ function tableOf(page: Exclude<AtlasPage, { kind: 'entity' | 'cover' }>, words: 
     rows: page.rows.map(({ rank, name, value }) => [
       rank,
       cut(name, MAX_CELL),
-      value === null ? 'n.\u00a0d.' : formatNumber(value, ranking),
+      value === null ? 'n.\u00a0d.' : formatNumber(value, { decimals: page.decimals, unit: ranking.unit }),
     ]),
     ...{ source: ranking.source, date: ranking.date },
   };
