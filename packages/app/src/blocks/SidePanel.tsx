@@ -6,6 +6,7 @@ import {
   chartKindSchema,
   type Definition,
   loadedFigures,
+  MAX_MAPS,
   missingCharts,
   type PageLayout,
   pageOf,
@@ -45,7 +46,6 @@ import type { ObjectKind } from './objects.ts';
 
 // Written by the build: false without the SDK of the maps, which would only be a frame.
 declare const WITH_MAPS: boolean;
-const MAX_MAPS = 4;
 const DATA = ['kpi', 'chart'] as const;
 const OBJECTS = ['pictogram', 'image', 'shape', 'qr'] as const;
 const isObject = (type: string): type is ObjectKind => OBJECTS.some((kind) => kind === type);

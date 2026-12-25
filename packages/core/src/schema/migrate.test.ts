@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { neutralLayer, newMapBlock } from '../style/index.ts';
 import {
   type Block,
   type BlockOf,
@@ -12,7 +13,9 @@ import {
   neutralRequest,
   newDefinition,
   parseDefinition,
+  type Renderer,
   SCHEMA_VERSION,
+  withinLimits,
 } from './index.ts';
 import { TWO_TABLES, VERSION_1, version1 } from './testing/version-1.ts';
 
@@ -30,7 +33,7 @@ const refusal = (input: unknown): string[] => {
   throw new Error('accepted');
 };
 
-test('a definition of version 1 becomes the same page in version 2', () => {
+test('a definition of version 1 becomes the same page in the current version', () => {
   const before = version1(
     {
       ...{ ...base('a'), type: 'chart', kind: 'bar', title: 'Zones' },
@@ -42,7 +45,7 @@ test('a definition of version 1 becomes the same page in version 2', () => {
     },
   );
   const after = parseDefinition(before);
-  expect(after.schemaVersion).toBe(2);
+  expect(after.schemaVersion).toBe(3);
   expect(after.pages[0]?.blocks[0]).toEqual({
     ...{ ...base('a'), type: 'chart', kind: 'bar', title: 'Zones' },
     data: {
@@ -128,8 +131,59 @@ test('a malformed definition of version 1 is refused with its place, never with 
   expect(refusal(page(table))).toEqual(['/pages/0/blocks/0']);
 });
 test('a more recent definition is named as such', () => {
-  expect(SCHEMA_VERSION).toBe(2);
-  expect(() => migrate({ ...VERSION_1.empty, schemaVersion: 3 })).toThrow('definition too-recent');
+  expect(SCHEMA_VERSION).toBe(3);
+  expect(() => migrate({ ...VERSION_1.empty, schemaVersion: 4 })).toThrow('definition too-recent');
+});
+
+const WEBMAP = '0123456789abcdef0123456789abcdef';
+/** As the application of version 2 stored it. */
+const version2 = (...blocks: object[]) => ({
+  ...(migrate(VERSION_1.empty, undefined, 2) as object),
+  pages: [{ id: 'p', blocks }],
+});
+const oldMap = (changes: object = {}) => ({
+  ...{ ...base('m'), type: 'map', webmap: WEBMAP, style: null, extent: 'auto' },
+  ...changes,
+});
+test('a map of version 2 becomes a map of version 3 that shows the same thing', () => {
+  const [block] = parseDefinition(version2(oldMap())).pages[0]?.blocks ?? [];
+  expect(block).toEqual({
+    ...{ ...base('m'), type: 'map', webmap: WEBMAP, extent: 'auto' },
+    ...{ rotation: 0, projection: 'web-map', link: null },
+    // Version 2 always drew the background of the web map.
+    basemap: { source: { from: 'web-map' }, opacity: 1, grey: false },
+    layers: [],
+    // Nor anything around it, as a new map has.
+    decor: { legend: 'none', scaleBar: false, north: false, locator: false },
+  });
+  expect(newMapBlock('n', placement).decor).toMatchObject({ legend: 'below', scaleBar: true });
+});
+test('a blank map of version 2 keeps the background of the organisation, and a moved one its place', () => {
+  const extent = { x: 1.5, y: -2, wkid: 3857, scale: 25_000 };
+  const maps = version2(oldMap({ webmap: null }), oldMap({ id: 'n', style: 'plain@1', extent }));
+  const [blank, moved] = parseDefinition(maps).pages[0]?.blocks ?? [];
+  expect(blank).toMatchObject({ webmap: null, basemap: { source: { from: 'default' } } });
+  expect(moved).toMatchObject({ webmap: WEBMAP, extent });
+  expect(moved).not.toHaveProperty('style');
+});
+test.each(Object.entries(VERSION_1))('%s, once in version 2, changes only its maps', (_, saved) => {
+  const before = migrate(saved, undefined, 2) as Definition;
+  const copy = structuredClone(before);
+  const after = parseDefinition(before);
+  expect(before).toEqual(copy);
+  const others = ({ pages, ...rest }: Definition) => ({
+    ...{ ...rest, schemaVersion: 3 },
+    blocks: pages[0]?.blocks.filter(({ type }) => type !== 'map'),
+  });
+  expect(others(after)).toEqual(others(before));
+  expect(after.pages[0]?.blocks.map(({ id }) => id)).toEqual(before.pages[0]?.blocks.map(({ id }) => id));
+  expect(parseDefinition(after)).toEqual(after);
+});
+test('a malformed map of version 2 is refused with its place, never with a crash', () => {
+  expect(refusal({ schemaVersion: 2 })).toContain('/pages');
+  expect(refusal(version2(oldMap({ webmap: 5 })))).toEqual(['/pages/0/blocks/0/webmap']);
+  expect(refusal(version2(oldMap({ extent: undefined })))).toEqual(['/pages/0/blocks/0/extent']);
+  expect(refusal(version2(oldMap({ token: 'x' })))).toEqual(['/pages/0/blocks/0']);
 });
 
 const chart = (data: BlockOf<'chart'>['data']): BlockOf<'chart'> => ({
@@ -157,6 +211,94 @@ test('a second grouping needs a first one, and no spread', () => {
   const at = ['/pages/0/blocks/0/data/request'];
   expect(refusal(holding([], asked({ splitBy })))).toEqual(at);
   expect(refusal(holding([], asked({ groupBy, splitBy, spread: true })))).toEqual(at);
+});
+const map = (id: string, changes: Partial<BlockOf<'map'>> = {}): BlockOf<'map'> => ({
+  ...newMapBlock(id, placement),
+  ...changes,
+});
+test('a new map is one, and no two share a part', () => {
+  const [a, b] = [map('a'), map('b')];
+  expect(parseDefinition(holding([], a, b)).pages[0]?.blocks).toEqual([a, b]);
+  expect(a.basemap.source).not.toBe(b.basemap.source);
+});
+test('a map is linked to another map of the page, that is linked to none', () => {
+  const to = (block: string) => ({ link: { block, as: 'same' as const } });
+  const linked = (...blocks: Block[]) => holding([], ...blocks);
+  expect(() => parseDefinition(linked(map('a', to('b')), map('b'), map('c', to('b'))))).not.toThrow();
+  const at = ['/pages/0/blocks/0/link/block'];
+  expect(refusal(linked(map('a', to('gone'))))).toEqual(at);
+  expect(refusal(linked(map('a', to('a')), map('b')))).toEqual(at);
+  expect(refusal(linked(map('a', to('q')), { ...base('q'), type: 'qr', url: 'https://a.example' }))).toEqual(
+    at,
+  );
+  expect(refusal(linked(map('a', to('b')), map('b', to('c')), map('c')))).toEqual(at);
+  expect(refusal(linked(map('a', to('b')), map('b', to('a'))))).toEqual([
+    ...at,
+    '/pages/0/blocks/1/link/block',
+  ]);
+});
+test('an extent of version 2 that no map can show becomes automatic, and the map still opens', () => {
+  const at = (x: number, y: number) => ({ x, y, wkid: 3857, scale: 25_000 });
+  const extents = [at(2e9, 0), at(0, -2e9), at(1e9, -1e9)];
+  const maps = extents.map((extent, i) => oldMap({ id: `m${i}`, extent }));
+  const blocks = parseDefinition(version2(...maps)).pages[0]?.blocks as BlockOf<'map'>[];
+  expect(blocks.map(({ extent }) => extent)).toEqual(['auto', 'auto', extents[2]]);
+});
+test('what an older version held within its limits still opens, and is still read once migrated', () => {
+  const maps = Array.from({ length: 200 }, (_, i) => oldMap({ id: `m${i}` }));
+  const old = version2(...maps);
+  const columns = Array.from({ length: 20 }, (_, i) => ({ name: `c${i}`, kind: 'number' }));
+  const rows = (count: number) => Array.from({ length: count }, () => Array(20).fill(1));
+  const tables = (last: number) =>
+    [500, 500, 500, 500, last].map((count, i) => ({
+      ...{ id: `t${i}`, name: 'T', source: 's', date: '2026-01-31' },
+      ...{ columns, rows: rows(count) },
+    }));
+  let last = 500;
+  while (last > 0 && !withinLimits({ ...old, tables: tables(last) })) last--;
+  const full = { ...old, tables: tables(last) };
+  // Not one row more: it is at the limit.
+  expect(last).toBeGreaterThan(0);
+  expect(withinLimits({ ...old, tables: tables(last + 1) })).toBe(false);
+  const after = parseDefinition(full);
+  expect(withinLimits(after)).toBe(false);
+  expect(parseDefinition(after)).toEqual(after);
+});
+test('an infographic of version 2 with more maps than the editor allows is still read', () => {
+  const maps = Array.from({ length: 6 }, (_, i) => oldMap({ id: `m${i}` }));
+  expect(parseDefinition(version2(...maps)).pages[0]?.blocks).toHaveLength(6);
+});
+test('a layer of a map: one for each key, and an address without a secret', () => {
+  const layer = (key: string, url = 'https://maps.example/rest/services/Zones/FeatureServer/0') =>
+    neutralLayer(key, url);
+  const at = '/pages/0/blocks/0/layers';
+  const having = (...layers: BlockOf<'map'>['layers']) => holding([], map('a', { layers }));
+  expect(() => parseDefinition(having(layer('a'), layer('b')))).not.toThrow();
+  expect(refusal(having(layer('a'), layer('a')))).toEqual([`${at}/1/key`]);
+  for (const url of [
+    'http://maps.example/rest/services/Zones/FeatureServer/0',
+    'https://maps.example/rest/services/Zones/FeatureServer/0?token=x',
+    'https://user:secret@maps.example/rest/services/Zones/FeatureServer/0',
+  ])
+    expect(refusal(having(layer('a', url))), url).toEqual([`${at}/0/url`]);
+});
+test('the drawings of the layers are not too long together, and the first one too many is named', () => {
+  const renderer = (): Renderer => ({
+    ...{ type: 'uniqueValue', field1: 'kind' },
+    uniqueValueInfos: Array.from({ length: 50 }, (_, i) => ({
+      ...{ value: `${i}`.padEnd(500, 'a'), label: 'b'.repeat(200), description: 'c'.repeat(1000) },
+      symbol: { type: 'esriSMS', style: 'esriSMSCircle', color: null, size: 4 },
+    })),
+  });
+  const layers = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      ...neutralLayer(`l${i}`, `https://maps.example/rest/services/Zones/FeatureServer/${i}`),
+      style: { from: null, spec: null, renderer: renderer(), edited: false },
+    }));
+  expect(() => parseDefinition(holding([], map('a', { layers: layers(2) })))).not.toThrow();
+  expect(refusal(holding([], map('a', { layers: layers(2) }), map('b', { layers: layers(1) })))).toEqual([
+    '/pages/0/blocks/1/layers/0/style/renderer',
+  ]);
 });
 test('typed tables: ten, 300,000 characters, one identifier each', () => {
   const ids = (count: number) => Array.from({ length: count }, (_, i) => table(`t${i}`));

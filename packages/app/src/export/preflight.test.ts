@@ -5,6 +5,7 @@ import {
   type ExportOutput,
   MAX_DRAWINGS_BYTES,
   neutralRequest,
+  newMapBlock,
 } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { definitionOf, freeBlock } from '../editor/testing.ts';
@@ -96,8 +97,8 @@ test('keeps every problem, in the order of the page', () => {
 
 const { mode, placement } = freeBlock('map', 0, 0);
 const map: Block = {
-  ...{ id: 'map', type: 'map', mode, placement, alt: 'Carte' },
-  ...{ webmap: null, style: null, extent: 'auto' },
+  ...newMapBlock('map', placement),
+  ...{ mode, alt: 'Carte' },
 };
 const drawnMap = (pdf: string | null, svg: string | null) =>
   computed('map', { kind: 'map', files: { pdf, svg }, background: '#eeeeee' });
