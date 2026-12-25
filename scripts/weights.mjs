@@ -18,6 +18,12 @@ const budgets = [
     ],
   },
   { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
+  // Asked for as soon as the list is there: on demand, but not free.
+  {
+    screen: 'admin, a form open',
+    limit: 200,
+    modules: ['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+  },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];
 

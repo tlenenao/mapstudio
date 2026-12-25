@@ -174,6 +174,42 @@ test.describe('the access', () => {
   });
 });
 
+test.describe('the forms, which come after the list', () => {
+  const FORMS = /\/assets\/forms-.*\.js$/;
+  test('are asked for before any press; one that is late keeps its place', async ({ page }) => {
+    let come = () => {};
+    const ready = new Promise<void>((resolve) => {
+      come = resolve;
+    });
+    let asked = 0;
+    await page.route(FORMS, async (route) => {
+      asked++;
+      await ready;
+      await route.continue();
+    });
+    await open(page);
+    await expect.poll(() => asked).toBe(1);
+    await press(page, 'Modifier « Atelier »');
+    await expect(page.getByRole('tabpanel').getByRole('status')).toHaveText('Chargement…');
+    come();
+    await expect(heading(page, 'Modifier « Atelier »')).toBeFocused();
+  });
+  test('that did not load say so, and what was typed comes back after a reload', async ({ page }) => {
+    await edit(page, 'Atelier');
+    await field(page, 'Nom').fill('Atelier du port');
+    await page.route(FORMS, (route) => route.abort());
+    await page.reload();
+    await expect(page.getByRole('alert')).toContainText('Le formulaire n’a pas pu être chargé.');
+    await expectAccessible(page);
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await tab(page, 'Indicateurs').click();
+    await expect(tab(page, 'Sujets')).toHaveAttribute('aria-selected', 'true');
+    await page.unroute(FORMS);
+    await press(page, 'Recharger la page');
+    await expect(field(page, 'Nom')).toHaveValue('Atelier du port');
+  });
+});
+
 test.describe('an indicator', () => {
   test('is created with the keyboard alone, then offered in the editor', async ({ page, catalogue }) => {
     await open(page, 'Indicateurs');

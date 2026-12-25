@@ -39,6 +39,7 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/blocks/BlockPanel.tsx': { imports: ['_react.js'] },
     'src/data/open.ts': {},
     'src/admin/Admin.tsx': { imports: ['index.html'] },
+    'src/admin/forms.tsx': { imports: ['index.html'] },
     'src/export/ExportDialog.tsx': { imports: ['_react.js'] },
     'src/Map.tsx': {},
     'src/icons/data.json': {},

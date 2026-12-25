@@ -12,6 +12,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import type { DataSession } from '../data/open.ts';
 import { messageOf, todayIn } from '../data/useBlockData.ts';
 import { texts } from '../texts/admin.ts';
+import { labels } from '../texts/admin-labels.ts';
 import type { Entry } from './api.ts';
 import { EntryForm, type FormProps } from './EntryForm.tsx';
 import { own } from './fields.ts';
@@ -171,7 +172,7 @@ export function IndicatorForm({ data, ...props }: FormProps & { data: DataSessio
     <EntryForm
       {...props}
       schema={catalogueContentSchemas.indicator}
-      labels={texts.labels.indicator}
+      labels={labels.indicator}
       trial={trial}
       choices={{
         ...layerChoices(layer, own(draft, 'measure')),
