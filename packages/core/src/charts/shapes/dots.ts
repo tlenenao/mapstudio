@@ -59,7 +59,7 @@ const unrelated =
   (sized: boolean) =>
   (input: ChartInput): ChartProblem[] => {
     const others = input.others.slice(0, sized ? 2 : 1);
-    if (others.length < (sized ? 2 : 1)) return ['needs-two-measures'];
+    if (others.length < (sized ? 2 : 1)) return [sized ? 'needs-three-measures' : 'needs-two-measures'];
     if (others.some(({ totalMasked }) => totalMasked)) return ['all-masked'];
     const { dots, masked } = join(input, sized);
     if (dots.length > 1) return [];

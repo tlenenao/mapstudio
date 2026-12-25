@@ -1,6 +1,9 @@
 import {
   type Block,
   blockSchema,
+  type ChartKind,
+  type ChartOptions,
+  chartKindSchema,
   type Definition,
   type Indicator,
   neutralRequest,
@@ -10,6 +13,8 @@ import {
 import { LOCATED, PARTS, repairsIn, SECTOR_ROWS, SECTORS, ZONE_ROWS, ZONES } from '@mapstudio/data/testing';
 import type { Locator, Page } from '@playwright/test';
 import { type DataBlock, dataBlock } from '../src/blocks/data-blocks.ts';
+import type { FakeService } from '../src/persistence/testing/service.ts';
+import { texts } from '../src/texts.ts';
 import { test } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { draftsOf, type Portal, signIn } from './portal.ts';
@@ -380,6 +385,38 @@ test('another indicator is offered only if it knows the groups of the block', as
   await choose(page, 'Deuxième indicateur', 'Aucun');
   await expect(settings(page).getByText(/n’est pas affiché/)).toHaveCount(0);
 });
+const at = (i: number) => ({
+  ...({ id: `other-${i}`, mode: 'locked', alt: 'Dit' } as const),
+  placement: {
+    ...({ mode: 'free', rotation: 0, z: 30 + i } as const),
+    rect: { x: 15 + 20 * i, y: 230, width: 18, height: 18 },
+  },
+});
+const written = (): Block => ({
+  ...at(0),
+  ...{ type: 'text', role: 'body' },
+  text: [{ kind: 'body', align: 'left', runs: [{ text: 'Écrit' }] }] as never,
+});
+const removable = (): Block => ({
+  ...at(6),
+  ...{ type: 'shape', shape: 'rectangle', paint: { kind: 'solid', color: null } },
+});
+/** Once it is changed, a page that has the two blocks above keeps none of these values. */
+async function expectNoneSaved(page: Page, service: FakeService, values: RegExp) {
+  const wordsOf = (kept: unknown): string[] => {
+    if (typeof kept === 'string') return [kept];
+    return kept && typeof kept === 'object' ? Object.values(kept).flatMap(wordsOf) : [];
+  };
+  service.fate = ({ name }) => (name === 'PATCH' ? 'unreachable' : 'served');
+  await page.locator('[data-frame="other-6"]').press('Delete');
+  await expect.poll(async () => wordsOf(await draftsOf(page))).toContain('Écrit');
+  await expect.poll(async () => JSON.stringify(await draftsOf(page))).toContain('"paragraphs"');
+  expect(wordsOf(await draftsOf(page)).filter((text) => values.test(text))).toEqual([]);
+  service.fate = () => 'served';
+  await page.evaluate(() => void dispatchEvent(new Event('online')));
+  await expect.poll(() => wordsOf(service.find(ID).layout)).toContain('Écrit');
+  expect(wordsOf(service.find(ID)).filter((text) => values.test(text))).toEqual([]);
+}
 test('no value of the data is saved, neither by the service nor on this device', async ({
   page,
   portal,
@@ -409,17 +446,9 @@ test('no value of the data is saved, neither by the service nor on this device',
     { type: 'chart', entity: null, groupBy: by, compare: 'previous-year' },
   );
   definition.parameters.entity = EMERALD;
-  const at = (i: number) => ({
-    ...({ id: `other-${i}`, mode: 'locked', alt: 'Dit' } as const),
-    placement: {
-      ...({ mode: 'free', rotation: 0, z: 10 + i } as const),
-      rect: { x: 15 + 20 * i, y: 230, width: 18, height: 18 },
-    },
-  });
   const request = { ...neutralRequest(), indicator: 'repairs@1', groupBy: by, compare: 'none' as const };
-  const words = [{ kind: 'body', align: 'left', runs: [{ text: 'Écrit' }] }] as const;
   const others: Block[] = [
-    { ...at(0), type: 'text', role: 'body', text: structuredClone(words) as never },
+    written(),
     { ...at(1), type: 'text', role: 'sources', mode: 'auto', text: [] },
     { ...at(2), type: 'map', webmap: null, style: null, extent: 'auto' },
     {
@@ -431,7 +460,7 @@ test('no value of the data is saved, neither by the service nor on this device',
       ...{ ...at(5), type: 'image', asset: null, tone: 'original' },
       crop: { x: 0, y: 0, width: 1, height: 1 },
     },
-    { ...at(6), type: 'shape', shape: 'rectangle', paint: { kind: 'solid', color: null } },
+    removable(),
     { ...at(7), type: 'qr', url: 'https://example.org/' },
   ];
   const { blocks } = pageOf(definition);
@@ -453,17 +482,99 @@ test('no value of the data is saved, neither by the service nor on this device',
     /(?<![\w.,-])(137|211|313|351|664|3)(?![\w.,-])|Slate|Émeraude|Indigo|Ochre|introuvable|secteur/;
   // It sees them where they are.
   expect(await sheet(page).innerText()).toMatch(values);
-  const wordsOf = (kept: unknown): string[] => {
-    if (typeof kept === 'string') return [kept];
-    return kept && typeof kept === 'object' ? Object.values(kept).flatMap(wordsOf) : [];
-  };
-  service.fate = ({ name }) => (name === 'PATCH' ? 'unreachable' : 'served');
-  await page.locator('[data-frame="other-6"]').press('Delete');
-  await expect.poll(async () => wordsOf(await draftsOf(page))).toContain('Écrit');
-  await expect.poll(async () => JSON.stringify(await draftsOf(page))).toContain('"paragraphs"');
-  expect(wordsOf(await draftsOf(page)).filter((text) => values.test(text))).toEqual([]);
-  service.fate = () => 'served';
-  await page.evaluate(() => void dispatchEvent(new Event('online')));
-  await expect.poll(() => wordsOf(service.find(ID).layout)).toContain('Écrit');
-  expect(wordsOf(service.find(ID)).filter((text) => values.test(text))).toEqual([]);
+  await expectNoneSaved(page, service, values);
 });
+
+type Form = Partial<Request> & { options?: Partial<ChartOptions> };
+const BY_ZONE = { kind: 'dimension', dimension: 'zone', limit: 10 } as const;
+const BY_MONTH = { kind: 'time', unit: 'month' } as const;
+const BY_OUTCOME = { kind: 'dimension', dimension: 'outcome', limit: 4 } as const;
+const IN_NORTH = { reference: 'all', entity: { level: 'sector', code: 'S1' } };
+// The mean and a limit are drawn with their values, and a mark with its label.
+const marks: ChartOptions['annotations'] = [
+  { kind: 'line', at: 'mean', label: '' },
+  { kind: 'callout', key: 'Z02', label: 'Repère' },
+];
+// What each form needs. A new one comes here too.
+const FORMS: Record<ChartKind, Form> = {
+  bar: { options: { annotations: marks, highlight: 'Z02' } },
+  'grouped-bar': { splitBy: BY_OUTCOME, compare: 'previous-year' },
+  'stacked-bar-100': { splitBy: BY_OUTCOME },
+  line: { groupBy: BY_MONTH, options: { annotations: marks.slice(0, 1) } },
+  area: { groupBy: BY_MONTH, splitBy: BY_OUTCOME, options: { multiples: true } },
+  donut: {},
+  histogram: { groupBy: BY_MONTH },
+  lollipop: { splitBy: BY_OUTCOME, options: { multiples: true } },
+  dumbbell: { with: ['parts@1'] },
+  ranking: {},
+  'reference-bar': { ...IN_NORTH, options: { annotations: marks } },
+  bullet: { ...IN_NORTH, groupBy: { kind: 'none' } },
+  'stacked-area': { groupBy: BY_MONTH, splitBy: BY_OUTCOME },
+  slope: { compare: 'previous-year' },
+  timeline: {
+    groupBy: BY_MONTH,
+    options: { annotations: [{ kind: 'event', key: '2024-02', label: 'Fête' }] },
+  },
+  waffle: {},
+  pictograms: { options: { highlight: 'Z02' } },
+  'box-plot': { indicator: 'wait@1', spread: true },
+  pyramid: { indicator: 'ages@1', groupBy: { ...BY_ZONE, dimension: 'age' }, splitBy: BY_OUTCOME },
+  scatter: { with: ['parts@1'], options: { highlight: 'Z02' } },
+  bubble: { with: ['parts@1', 'wait@1'] },
+  heatmap: { splitBy: BY_OUTCOME },
+  'schematic-map': { indicator: 'wait@1', ...IN_NORTH },
+  'locator-map': IN_NORTH,
+};
+const kinds = chartKindSchema.options;
+const PER_PAGE = 6;
+const PROBLEM = new RegExp(`\\. (${Object.values(texts.blocks.problems).join('|')})`, 'i');
+for (let first = 0; first < kinds.length; first += PER_PAGE) {
+  const some = kinds.slice(first, first + PER_PAGE);
+  test(`no value is saved with ${some.join(', ')}`, async ({ page, portal, service }) => {
+    portal.tables[REPAIRS.source.layerUrl] = repairsIn([
+      ['Z01', 137],
+      ['Z02', 211],
+      ['Z03', 81],
+      ['Z04', 313],
+    ]).map((row, i) => ({ ...row, age: ['0-4', '5-9', '10-14'][i % 3] as string }));
+    const age = { id: 'age', name: 'Âge', field: 'age', zoning: null };
+    portal.indicators = [
+      REPAIRS,
+      LOCATED_PARTS,
+      { ...LOCATED_PARTS, ...{ id: 'wait', name: 'Attente', measure: { kind: 'mean', field: 'wait_min' } } },
+      { ...REPAIRS, id: 'ages', dimensions: [age, ...REPAIRS.dimensions] },
+    ];
+    const definition = pageWith(
+      ...some.map((kind) => {
+        const { options: _, ...request } = FORMS[kind];
+        return {
+          type: 'chart' as const,
+          entity: null,
+          groupBy: BY_ZONE,
+          compare: 'none' as const,
+          ...request,
+        };
+      }),
+    );
+    const { blocks } = pageOf(definition);
+    some.forEach((kind, i) => {
+      const block = blocks[i];
+      if (block?.type !== 'chart') throw new Error('a chart is expected');
+      block.kind = kind;
+      Object.assign(block.options, FORMS[kind].options);
+    });
+    blocks.push(written(), removable());
+    service.seed(ID, definition);
+    await open(page);
+    // Each one is drawn, but for the maps: no screen gives them the outlines of the zones yet.
+    const drawn = sheet(page).getByRole('img', { name: /année 2024/ });
+    await expect(drawn).toHaveCount(some.length);
+    const refused = sheet(page).getByRole('img', { name: /Il faut le contour des zones\.$/ });
+    await expect(refused).toHaveCount(some.filter((kind) => kind.endsWith('-map')).length);
+    await expect(sheet(page).getByRole('img', { name: PROBLEM })).toHaveCount(await refused.count());
+    const values =
+      /(?<![\w.,-])(137|211|81|313|429|742|143|185,5|109|168|250|247|248|64|312|210|136|42,2|28,4)(?![\w.,-])|Slate|Émeraude|Ochre|Indigo|Moyenne simple/;
+    expect(await sheet(page).innerText()).toMatch(values);
+    await expectNoneSaved(page, service, values);
+  });
+}

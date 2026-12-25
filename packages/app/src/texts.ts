@@ -285,7 +285,7 @@ export const texts = {
       indicator: 'Indicateur',
       others: ['Deuxième indicateur', 'Troisième indicateur'],
       noOther: 'Aucun',
-      othersDrawnBy: 'Dessiné par la forme « Haltères ».',
+      othersDrawnBy: 'Dessiné par les formes « Haltères », « Nuage de points » et « Bulles ».',
       newer: 'Une version plus récente existe.',
       update: 'Mettre à jour',
       reference: 'Comparer à une référence',
