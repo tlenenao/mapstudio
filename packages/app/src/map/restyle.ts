@@ -79,6 +79,7 @@ export function createRestyle({
   live,
   calm,
   statisticsOf: ask,
+  forgetStatistics,
   mayRead,
   theme,
   styles,
@@ -86,6 +87,7 @@ export function createRestyle({
   live: Pick<Live, 'activate' | 'shownOf' | 'withMap'>;
   calm: Pick<Calm, 'whenCalm'> & Hold;
   statisticsOf: typeof statisticsOf;
+  forgetStatistics: () => void;
   /** What the policies say: `policyProblems` has nothing against this layer. */
   mayRead: StatisticsSource['mayRead'];
   theme: () => PageTheme;
@@ -108,6 +110,10 @@ export function createRestyle({
     if (!facts) throw failure('not-found');
     if (!mayRead(facts)) throw failure('forbidden');
     return facts;
+  }
+  function needLive(block: string): void {
+    const { isLive, problem } = live.shownOf(block);
+    if (!isLive) throw failure(problem ?? 'context-lost');
   }
   function specOf(block: string, key: string, change: Change): StyleSpec {
     const chosen = computing.get(idOf(block, key)) ?? styles.get(block, key);
@@ -152,8 +158,7 @@ export function createRestyle({
     try {
       await live.activate(block);
       all.throwIfAborted();
-      const { isLive, problem } = live.shownOf(block);
-      if (!isLive) throw failure(problem ?? 'unreachable');
+      needLive(block);
       // Only taken in its turn: a server that does not answer must not hold the other maps.
       const map = await live.withMap(block, async (map) => map);
       const statistics = await ask(map, { key, mayRead }, needsOf(spec), all);
@@ -165,6 +170,8 @@ export function createRestyle({
       return true;
     } catch (error) {
       if (all.aborted) return false;
+      // Closed or lost meanwhile: the question then fails for a reason that is not its own.
+      needLive(block);
       throw error;
     } finally {
       clearTimeout(long);
@@ -203,6 +210,8 @@ export function createRestyle({
       const asked = styles.get(block, key)?.spec;
       if (asked?.breaks !== 'recompute' || asked.type === 'single') return false;
       factsOf(block, key);
+      // At once: several layers refreshed together are then forgotten before the first of them is asked.
+      forgetStatistics();
       try {
         // ponytail: it holds the other maps meanwhile. To lend a map without its turn if that is felt.
         const statistics = await live.withMap(block, (map) => {
@@ -222,7 +231,7 @@ export function createRestyle({
         return true;
       } catch (error) {
         if (signal.aborted) return false;
-        throw error;
+        throw (error as Partial<Error> | null)?.name === 'TimeoutError' ? failure('too-heavy') : error;
       }
     },
     /** The same object until it changes. */

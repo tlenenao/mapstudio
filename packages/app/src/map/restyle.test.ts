@@ -44,8 +44,19 @@ function world(first: LayerStyle | null = null) {
   });
   let quiet: Promise<void> = Promise.resolve();
   const hold = vi.fn();
+  // How many questions had been asked by then.
+  const forget = vi.fn(() => asked.length);
   const it = {
-    ...{ style: first, isRead: true, isLive: true, theme: DEFAULT_THEME as PageTheme, set, asked, hold },
+    ...{
+      style: first,
+      isRead: true,
+      isLive: true,
+      theme: DEFAULT_THEME as PageTheme,
+      set,
+      asked,
+      hold,
+      forget,
+    },
     undo() {
       if (past.length > 0) it.style = past.pop() ?? null;
       for (const listener of undone) listener();
@@ -72,6 +83,7 @@ function world(first: LayerStyle | null = null) {
           found instanceof Error ? reject(found) : resolve(found);
         asked.push({ method, signal, answer });
       }),
+    forgetStatistics: forget,
     mayRead: () => it.isRead,
     theme: () => it.theme,
     styles: {
@@ -208,7 +220,7 @@ test('without an answer the style stays, and the reason can be said', async () =
   const done = it.apply(quantiles).catch(whyNotStyled);
   await settled();
   it.asked[0]?.answer(Object.assign(new Error('x'), { code: 'unreachable' }));
-  expect(await done).toBe(mapStyleTexts.failed);
+  expect(await done).toBe(mapStyleTexts.problems.unreachable);
   it.isLive = false;
   await expect(it.apply(quantiles)).rejects.toMatchObject({ code: 'too-heavy' });
   // A drawing that the values refuse.
@@ -220,6 +232,25 @@ test('without an answer the style stays, and the reason can be said', async () =
   expect(await why).toBe(mapStyleTexts.refusals.negative);
   expect(it.style).toBe(style);
   expect(it.waitingOf('map', 'zones')).toBeNull();
+});
+test('a map that closed during the question is not a fault of the field', async () => {
+  const it = world();
+  await drawnWith(it);
+  const why = it.apply(quantiles).catch(whyNotStyled);
+  await settled();
+  it.isLive = false;
+  it.asked[0]?.answer(Object.assign(new Error('x'), { code: 'unsupported' }));
+  expect(await why).toBe(mapStyleTexts.problems['too-heavy']);
+});
+test.each([
+  ['unreachable', /serveur .* n’a pas répondu/],
+  ['too-heavy', /trop de temps/],
+  ['unsupported', /ce champ ou cette couche/],
+  ['not-found', /Cette couche/],
+  ['sdk-missing', /Rechargez la page/],
+  ['of a later version', /n’a pas répondu/],
+])('%s is said as it is', (code, text) => {
+  expect(whyNotStyled({ code })).toMatch(text);
 });
 test('a layer that the policies refuse is neither read nor drawn', async () => {
   const it = world();
@@ -272,12 +303,16 @@ test('a refresh asks again for what follows the data, and for nothing else', asy
   const fixed = world(await styled({}, CLASSES));
   expect(await fixed.refresh('map', 'zones', NEVER)).toBe(false);
   expect(fixed.asked).toEqual([]);
+  expect(fixed.forget).not.toHaveBeenCalled();
 
   const it = world();
   await drawnWith(it);
   const refresh = () => it.refresh('map', 'zones', NEVER);
   const later = refresh();
   await settled();
+  // Before it asks: the answers that are kept are those of the data before.
+  expect(it.forget).toHaveReturnedWith(0);
+  expect(it.asked).toHaveLength(1);
   // The person does not wait for it, and keeps what they chose meanwhile.
   await it.apply(reversed);
   expect(it.set).toHaveBeenCalledOnce();

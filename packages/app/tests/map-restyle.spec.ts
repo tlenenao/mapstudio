@@ -174,6 +174,18 @@ test('an undo while it computes: the style before, and no late answer', async ({
   // That of the undo.
   expect(await read(page, 'drawings')).toHaveLength(count + 1);
 });
+test('a refresh reads the server again, and the same values are no step', async ({ page, maps }) => {
+  await open(page);
+  const steps = await read(page, 'steps');
+  const asked = () =>
+    maps.requests.filter((request) => JSON.stringify(request).includes('generateRenderer')).length;
+  const before = asked();
+  expect(before).toBeGreaterThan(0);
+  await button(page, 'Actualiser').click();
+  await expect(says(page)).toHaveText('Rien de nouveau');
+  expect(asked()).toBe(before + 1);
+  expect(await read(page, 'steps')).toBe(steps);
+});
 test('offline a palette still works, and a method says why it does not', async ({
   page,
   context,
@@ -187,7 +199,7 @@ test('offline a palette still works, and a method says why it does not', async (
   await drawn(page);
   const style = await read(page, 'style');
   await button(page, 'quantile').click();
-  await expect(says(page)).toContainText('Le style n’a pas changé', { timeout: 20_000 });
+  await expect(says(page)).toContainText('n’a pas répondu', { timeout: 20_000 });
   await expect(button(page, 'natural-breaks')).toHaveAttribute('aria-pressed', 'true');
   expect(await read(page, 'style')).toEqual(style);
 });

@@ -7,6 +7,7 @@
   - **Après un choix de style appliqué tout de suite, les cartes attendent 300 ms.** Un choix suivant fait repartir l'attente : la carte n'est dessinée que pour le dernier.
   - **Sans nouvelle statistique** (palette, opacité, contour, limite posée à la main), le style et son dessin partent dans le même patch, tout de suite.
   - **Avec une statistique** (champ, méthode, nombre de classes), le réglage montre le choix, et le patch vient avec la réponse. Un second choix, une annulation ou la fermeture arrête le calcul. Un échec laisse le style d'avant et dit pourquoi.
+  - **« Actualiser » relit le serveur** : les statistiques gardées sont d'abord oubliées. Les mêmes valeurs ne font aucun pas d'annulation.
   - **Un style rouvert garde ses limites** quand la palette change : elles sont relues dans le dessin enregistré. Si le dessin ne suffit pas (catégories, dégradé autour d'un centre), la statistique est demandée.
 - **Conséquences** :
   - Sans ralentir le processeur, la carte suit un choix isolé en 0,4 s environ, au lieu de 0,2 s. La cible est de 0,5 s.

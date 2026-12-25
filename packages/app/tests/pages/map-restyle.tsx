@@ -61,6 +61,7 @@ let facts: Parameters<Parameters<typeof createRestyle>[0]['mayRead']>[0] | undef
 const restyle = createRestyle({
   ...{ live, calm, theme: () => DEFAULT_THEME },
   statisticsOf: async (...given) => (await loaded()).statisticsOf(...given),
+  forgetStatistics: () => void loaded().then(({ forgetStatistics }) => forgetStatistics()),
   mayRead: (layer) =>
     policyProblems({ setting: neutralLayer(layer.key, layer.url), facts: layer }, [], {
       ...{ freeColors: true, labelFonts: [], protectedLayers: held },
@@ -185,6 +186,17 @@ function Demo({ webmaps }: { webmaps: readonly [string, string] }) {
             {method}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => {
+            restyle.refresh('one', 'zones', NEVER).then(
+              (isNew) => setSays(isNew ? 'Actualisé' : 'Rien de nouveau'),
+              (error) => setSays(whyNotStyled(error)),
+            );
+          }}
+        >
+          Actualiser
+        </button>
         <button type="button" onClick={undo}>
           Annuler
         </button>
