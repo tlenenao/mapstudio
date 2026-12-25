@@ -137,6 +137,10 @@ L'inventaire de ce que le projet ajoute (paquets npm, polices, données et Ghost
 
 Depuis PostgreSQL 18, les données sont dans un dossier par version majeure : le volume se monte sur `/var/lib/postgresql`, pas sur `/var/lib/postgresql/data`. `DATABASE_PASSWORD` n'est lu qu'à la création du volume ; ensuite, changer aussi le mot de passe dans PostgreSQL.
 
+## Mesures anonymes
+
+La table `counters` garde, par jour, combien de fois chaque durée est tombée dans chaque tranche, et combien d'erreurs chaque type d'écran a eues, pendant 400 jours : ni personne, ni adresse, ni heure, ni infographie. Le journal du service garde en plus le fichier, la ligne et la colonne de l'erreur dans le code de l'application, jamais son message, avec 100 lignes par heure au plus.
+
 ## Sauvegardes
 
 Tout est dans la base, images comprises : un fichier suffit. `deploy/.env` et les fichiers de réglages n'y sont pas, à garder à part. Les scripts ne demandent que Docker et les commandes ordinaires d'un Linux.
@@ -225,7 +229,7 @@ Une ancienne image refuse de démarrer sur une base plus récente (« previously
 
 4. Démarrer l'ancienne image.
 
-Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire `0005-map-styles` efface tous les styles enregistrés, partagés ou non ; les infographies gardent leur copie. Les règles des couches restent dans le catalogue, mais une version du service qui ne les connaît pas ne les applique plus : **elle laisse exporter les couches protégées**. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde d'avant la montée de version, service arrêté, puis démarrer l'ancienne image :
+Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire `0005-map-styles` efface tous les styles enregistrés, partagés ou non ; les infographies gardent leur copie. Les règles des couches restent dans le catalogue, mais une version du service qui ne les connaît pas ne les applique plus : **elle laisse exporter les couches protégées**. Défaire `0006-counters` efface les mesures anonymes. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde d'avant la montée de version, service arrêté, puis démarrer l'ancienne image :
 
 ```sh
 sh deploy/restore.sh replace /sauvegardes/mapstudio/avant-mise-a-jour/daily/2026-12-24.dump.gz

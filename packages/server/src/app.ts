@@ -16,6 +16,8 @@ import { ApiFailure, reasonOf } from './failure.ts';
 import { createIdentity } from './identity.ts';
 import { createJudge } from './maps/judge.ts';
 import { createMapReader } from './maps/web-map.ts';
+import { createCounters } from './ops/counters.ts';
+import { measureRoutes } from './ops/measures.ts';
 import { createSecurity, serializers } from './security.ts';
 import { styleRoutes } from './styles/routes.ts';
 import { createStyles } from './styles/store.ts';
@@ -115,6 +117,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       styleRoutes(api, createStyles(dependencies));
       api.register(exportRoutes(store, judge, dependencies));
       api.register(assetRoutes(createAssets(dependencies)));
+      measureRoutes(api, createCounters(dependencies, app.log), dependencies);
     },
     { prefix: '/api' },
   );

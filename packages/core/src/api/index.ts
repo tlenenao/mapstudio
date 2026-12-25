@@ -7,6 +7,7 @@ import { revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.t
 export * from './assets.ts';
 export * from './catalogue.ts';
 export * from './export.ts';
+export * from './measures.ts';
 export * from './requests.ts';
 export * from './styles.ts';
 
