@@ -74,6 +74,18 @@ Un réglage vide ne donne ce droit à personne. Choisir des groupes où l'on ent
 
 Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes. Un jeton révoqué ou un compte désactivé ouvre donc encore ses infographies pendant 5 minutes au plus ; redémarrer le service l'arrête aussitôt. Il en va de même du droit de publier d'une personne retirée de son groupe. Les données ArcGIS ne sont pas concernées : ArcGIS contrôle le jeton à chaque requête. Le nom d'utilisateur est comparé tel que le Portal le donne : un compte renommé, même pour une majuscule, est une autre personne.
 
+## Travaux longs
+
+Une série de pages ou un export lourd se fait dans le service, sans navigateur ouvert. Sans `JOBS_KEY`, cette fonction est coupée : les routes répondent `jobs-off` et l'application ne la propose pas. **Cette version ne sait encore faire aucun travail long : la clé est contrôlée au démarrage, mais la fonction reste coupée.** Créer la clé, 32 octets au hasard :
+
+```sh
+node -p 'require("node:crypto").randomBytes(32).toString("base64")'
+```
+
+La garder **hors de la base et de ses sauvegardes** : elle ferme les jetons des travaux en cours. La changer fait échouer ces travaux, et rien d'autre.
+
+Un travail au plus par personne, deux en même temps dans tout le service, deux heures au plus chacun à partir de l'accord. Si le service s'arrête proprement, ses travaux reprennent au démarrage. S'il est tué, ils reprennent une minute après son dernier signe de vie ; tués trois fois, ils sont déclarés perdus. Un travail terminé est effacé après 90 jours, avec les fichiers qu'il a faits. Ce qu'un travail annulé ou échoué avait commencé est effacé aussitôt.
+
 ## Isolation
 
 - **Réseau.** Le rendu ne joint que le service, et PostgreSQL n'est joint que par lui : deux réseaux internes distincts. Le mode `isolated` retire aussi l'adresse de l'hôte sur ces réseaux, qu'un réseau interne laisse sinon accessible.
@@ -95,6 +107,7 @@ Une infographie supprimée reste 30 jours à la corbeille, où seule la personne
 | Une infographie à la corbeille, sans édition figée | 30 jours après sa suppression |
 | Une infographie qui a une édition figée | jamais, sauf si la personne à qui elle appartient le demande |
 | Une copie d'export | 90 jours |
+| Un travail long terminé, avec ses fichiers | 90 jours |
 | Une image que rien ne nomme plus | 30 jours après que le service l'a constaté, si c'est toujours vrai |
 | Une notification | 30 jours après sa lecture, ou 90 jours sans lecture |
 | Une ligne du journal d'audit | 12 mois |
@@ -159,7 +172,7 @@ Une ancienne image refuse de démarrer sur une base plus récente (« previously
 
 4. Démarrer l'ancienne image.
 
-Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire la migration `editions` efface toutes les éditions figées et leurs fichiers ; défaire la migration `files`, toutes les copies d'export. Défaire la migration `audit` efface le journal d'audit, et `notifications` les notifications. Défaire `bin` ne perd aucun travail : une ancienne image n'efface rien, et la montée de version suivante redonne 30 jours à toute la corbeille. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
+Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire la migration `editions` efface toutes les éditions figées et leurs fichiers ; défaire la migration `files`, toutes les copies d'export. Défaire la migration `audit` efface le journal d'audit, et `notifications` les notifications. Défaire `bin` ne perd aucun travail : une ancienne image n'efface rien, et la montée de version suivante redonne 30 jours à toute la corbeille. Défaire `jobs` efface les travaux longs, en cours ou terminés, mais pas les fichiers qu'ils ont faits. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
 
 ```sh
 docker compose -f deploy/compose.yaml exec -T database pg_restore --username mapstudio --dbname postgres --clean --if-exists --create < mapstudio.dump

@@ -8,6 +8,7 @@ export * from './bin.ts';
 export * from './catalogue.ts';
 export * from './editions.ts';
 export * from './export.ts';
+export * from './jobs.ts';
 export * from './notices.ts';
 export * from './requests.ts';
 
@@ -33,6 +34,8 @@ export const appSettingsSchema = z.strictObject({
   ...deploymentFields,
   // Those of the person who asks.
   rights: z.array(rightSchema),
+  // Whether this service takes long jobs.
+  jobs: z.boolean(),
 });
 export type AppSettings = z.infer<typeof appSettingsSchema>;
 
@@ -101,6 +104,10 @@ export const apiErrorCodeSchema = z.enum([
   'unsupported',
   // The file of a map cannot be laid on the page: it would fail again.
   'map-refused',
+  // The person already has a job in progress.
+  'job-running',
+  // This service takes no long job: it has no key to keep their tokens.
+  'jobs-off',
 ]);
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
 // `revision`: the current one, with `conflict` only. `block`: that of the map, with `map-refused` only, if it is known.

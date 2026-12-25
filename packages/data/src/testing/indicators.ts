@@ -93,4 +93,5 @@ export const SETTINGS: AppSettings = {
   projection: null,
   charter: null,
   rights: [],
+  jobs: false,
 };

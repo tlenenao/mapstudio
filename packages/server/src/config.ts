@@ -1,3 +1,4 @@
+import { createSecretKey, type KeyObject } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { bounded, type Indicator, indicatorSchema, securityHeaders } from '@mapstudio/core';
@@ -15,6 +16,8 @@ export type Config = {
   adminGroupId: string | null;
   dataGroupId: string | null;
   deployment: Deployment;
+  /** Closes the tokens of the long jobs. An object that never shows its bytes. Null: no long job. */
+  jobsKey: KeyObject | null;
   appDir: string;
 };
 
@@ -93,6 +96,15 @@ const envSchema = z.object({
   ADMIN_GROUP_ID: groupSchema,
   DATA_GROUP_ID: groupSchema,
   DEPLOYMENT_FILE: jsonFile(deploymentSchema).optional(),
+  JOBS_KEY: z
+    .string()
+    // One spelling only: a character lost or added is found here, not at the first job.
+    .refine((value) => /^[A-Za-z0-9+/]{43}=$/.test(value), {
+      error: 'must be 32 bytes in base64',
+      abort: true,
+    })
+    .transform((value) => createSecretKey(value, 'base64'))
+    .optional(),
   APP_DIR: required.refine((value) => existsSync(resolve(value, 'index.html')), {
     error: 'must be the folder of the built application',
   }),
@@ -130,6 +142,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     adminGroupId: values.ADMIN_GROUP_ID,
     dataGroupId: values.DATA_GROUP_ID,
     deployment: values.DEPLOYMENT_FILE ?? deploymentSchema.parse({}),
+    jobsKey: values.JOBS_KEY ?? null,
     appDir: resolve(values.APP_DIR),
   };
 }

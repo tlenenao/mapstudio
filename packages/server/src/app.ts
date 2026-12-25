@@ -18,6 +18,9 @@ import { ApiFailure, reasonOf } from './failure.ts';
 import { fileRoutes } from './files/routes.ts';
 import { createFiles } from './files/store.ts';
 import { createIdentity } from './identity.ts';
+import { jobRoutes } from './jobs/routes.ts';
+import { createJobs, type Grants } from './jobs/store.ts';
+import { createWorker, type JobKinds } from './jobs/worker.ts';
 import { noticeRoutes } from './notifications/routes.ts';
 import { createSecurity, serializers } from './security.ts';
 
@@ -48,6 +51,10 @@ export type Dependencies = {
   fetch: typeof fetch;
   now: () => Date;
   newId: () => string;
+  /** What the long jobs make. None yet. */
+  jobKinds?: JobKinds;
+  /** The vault of their tokens. Without it, no long job. */
+  grants?: Grants;
 };
 
 export function buildServer(dependencies: Dependencies, logger: object | false = false): FastifyInstance {
@@ -92,10 +99,11 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
         return { portalUrl: config.portalUrl, clientId: config.clientId };
       });
       const catalogue = createCatalogue(dependencies);
+      const { grants, jobKinds: kinds = {} } = dependencies;
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
         const { trustedUrls, timeZone, deployment } = config;
         const offered = await catalogue.offered(log);
-        return { trustedUrls, timeZone, ...offered, ...deployment, rights: user.rights };
+        return { trustedUrls, timeZone, ...offered, ...deployment, rights: user.rights, jobs: !!grants };
       });
       catalogueRoutes(api, catalogue, config.deployment);
       const store = createStore(dependencies);
@@ -106,6 +114,12 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       auditRoutes(api, dependencies.database);
       noticeRoutes(api, dependencies);
       binRoutes(api, createBin(dependencies));
+      if (!grants) return jobRoutes(api, null);
+      const jobs = createJobs({ ...dependencies, destroy: (trx, job) => grants.destroy(trx, job) });
+      const worker = createWorker({ jobs, lease: grants.lease, log: app.log, kinds });
+      app.addHook('onListen', async () => worker.start());
+      app.addHook('preClose', () => worker.stop());
+      jobRoutes(api, { jobs, grants, worker, kinds, store });
     },
     { prefix: '/api' },
   );

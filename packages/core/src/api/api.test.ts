@@ -136,6 +136,7 @@ test('the other messages accept what they describe, and nothing more', () => {
       indicators: [],
       skins: [],
       rights: ['indicators'],
+      jobs: false,
     },
     ...{ zonings: [], licences: [], defaultLicence: null, projection: null, charter: null },
   };

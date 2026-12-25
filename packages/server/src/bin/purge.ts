@@ -4,7 +4,7 @@ import { type Kysely, sql, type Transaction } from 'kysely';
 import type { Dependencies } from '../app.ts';
 import type { Database } from '../database.ts';
 import { reasonOf } from '../failure.ts';
-import { createFiles } from '../files/store.ts';
+import { createFiles, removeFiles } from '../files/store.ts';
 import { DAY_MS, editionsOf, erase } from './store.ts';
 
 // Deletes for good what nobody can want any more, and only from the tables of MapStudio. Each one is a
@@ -13,6 +13,7 @@ import { DAY_MS, editionsOf, erase } from './store.ts';
 const BATCH = 100;
 const READ_NOTICE_DAYS = 30;
 const UNREAD_NOTICE_DAYS = 90;
+const JOB_DAYS = 90;
 const AUDIT_MONTHS = 12;
 /** An image goes when nothing has referred to it for this long. So one just sent is kept for at least as long. */
 const UNUSED_DAYS = 30;
@@ -26,6 +27,7 @@ export type PurgeCount = {
   infographics: number;
   kept: number;
   files: number;
+  jobs: number;
   notifications: number;
   audit: number;
   images: number;
@@ -193,7 +195,7 @@ async function purgeAt(
   signal: AbortSignal | undefined,
 ): Promise<PurgeCount> {
   const count: PurgeCount = {
-    ...{ infographics: 0, kept: 0, files: 0, notifications: 0, audit: 0 },
+    ...{ infographics: 0, kept: 0, files: 0, jobs: 0, notifications: 0, audit: 0 },
     ...{ images: 0, marked: 0, unmarked: 0 },
   };
 
@@ -239,9 +241,24 @@ async function purgeAt(
 
   // The copies of exports after their 90 days, and what a stopped service left unfinished.
   async function files() {
-    count.files = await createFiles({ database: db, now: () => date, newId: randomUUID }).removeExpired(
+    count.files += await createFiles({ database: db, now: () => date, newId: randomUUID }).removeExpired(
       signal,
     );
+  }
+
+  // Those that ended, with the files that they made. An edition stays, whatever made it.
+  async function jobs() {
+    const old = db.selectFrom('jobs').select('id').where('ended_at', '<=', daysBefore(date, JOB_DAYS));
+    for (let gone = 1; gone > 0; count.files += gone) {
+      signal?.throwIfAborted();
+      gone = await unlessHeld(() =>
+        removeFiles(db, (files) => files.where('job_id', 'in', old).where('edition_id', 'is', null)),
+      );
+    }
+    for (let gone = BATCH; gone > 0; count.jobs += gone) {
+      signal?.throwIfAborted();
+      gone = await changed(db.deleteFrom('jobs').where('id', 'in', old.limit(BATCH)));
+    }
   }
 
   async function notifications() {
@@ -301,7 +318,7 @@ async function purgeAt(
   }
 
   // The infographics first: their images are then unused. A part that fails does not stop the others.
-  for (const [part, run] of Object.entries({ infographics, files, notifications, audit, images })) {
+  for (const [part, run] of Object.entries({ infographics, files, jobs, notifications, audit, images })) {
     try {
       await run();
     } catch (error) {

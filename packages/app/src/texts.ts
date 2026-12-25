@@ -603,6 +603,8 @@ export const texts = {
       // Without a block: the maps together. With one: `mapRefused`.
       'map-refused':
         'Les cartes de la page sont trop lourdes pour le fichier. Simplifiez-les ou retirez-en une, puis réessayez.',
+      'job-running': 'Un travail long est déjà en cours. Attendez sa fin ou annulez-le, puis réessayez.',
+      'jobs-off': 'Les travaux longs ne sont pas activés. Demandez-les à la personne qui gère MapStudio.',
       'too-recent': 'Cette infographie demande une version plus récente. Rechargez l’application.',
       unreadable: 'MapStudio ne sait plus lire cette infographie. Signalez-la à la personne qui le gère.',
     },

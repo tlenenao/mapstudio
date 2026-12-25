@@ -19,6 +19,7 @@ const NOTHING = {
   infographics: 0,
   kept: 0,
   files: 0,
+  jobs: 0,
   notifications: 0,
   audit: 0,
   images: 0,
@@ -458,6 +459,35 @@ describeWithDatabase('the purge', () => {
     await open(amber, definition);
     expect(performance.now() - start).toBeLessThan(2000);
     expect(await imageOf(id)).toEqual({ unused_since: null });
+  });
+
+  test('a job goes 90 days after its end with its files, but neither an edition nor a job in progress', async () => {
+    const edition = await addEdition(database, await makeDeleted(), titled('Un'));
+    const [old, active] = [randomUUID(), randomUUID()];
+    const add = (id: string, author: string, state: string, ended: Date | null) =>
+      sql`insert into jobs (id, author, kind, title, state, plan, total, created_at, started_at, ended_at)
+        values (${id}, ${author}, 'export', 'Un', ${state}, '{}', 1, ${now()}, ${now()}, ${ended})`.execute(
+        database,
+      );
+    await add(old, 'amber', 'done', now());
+    await add(active, 'basil', 'queued', null);
+    const file = (job: string, of: string | null) =>
+      sql`insert into files (id, owner, edition_id, job_id, output, type, size, sha256, created_at)
+        values (gen_random_uuid(), 'amber', ${of}, ${job}, 'pdf', 'application/pdf', 1, 'a', ${now()})`.execute(
+        database,
+      );
+    for (const [job, of] of [
+      [old, null],
+      [old, edition],
+      [active, null],
+    ] as const)
+      await file(job, of);
+    expect(await days(89)).toMatchObject({ jobs: 0, files: 0 });
+    expect(await days(1)).toMatchObject({ jobs: 1, files: 1 });
+    expect((await sql`select id from jobs`.execute(database)).rows).toEqual([{ id: active }]);
+    expect((await sql`select edition_id from files where job_id = ${old}`.execute(database)).rows).toEqual([
+      { edition_id: edition },
+    ]);
   });
 
   test('its log counts, and names nothing', async () => {

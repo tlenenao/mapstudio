@@ -34,6 +34,7 @@ export const config: Config = {
     projection: null,
     charter: null,
   },
+  jobsKey: null,
   appDir: resolve(import.meta.dirname, 'app'),
 };
 
