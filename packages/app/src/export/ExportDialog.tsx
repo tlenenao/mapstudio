@@ -241,12 +241,18 @@ export default function ExportDialog({
       };
       inView.current = [dialog, focused].filter(isWhole);
     };
-    for (const element of inView.current) element.scrollIntoView({ block: 'nearest' });
-    look();
-    const events = ['scroll', 'focusin', 'resize'];
+    const keep = () => {
+      for (const element of inView.current) element.scrollIntoView({ block: 'nearest' });
+      look();
+    };
+    keep();
+    const events = ['scroll', 'focusin'];
     for (const event of events) addEventListener(event, look, true);
+    // Also when the person enlarges the page.
+    addEventListener('resize', keep);
     return () => {
       for (const event of events) removeEventListener(event, look, true);
+      removeEventListener('resize', keep);
     };
   });
   const select = (block: string) => {
