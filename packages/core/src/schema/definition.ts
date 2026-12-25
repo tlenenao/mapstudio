@@ -153,8 +153,8 @@ export const paintSchema = z.discriminatedUnion('kind', [
 ]);
 export type Paint = z.infer<typeof paintSchema>;
 
-const MAX_TABLES = 10;
-const MAX_TABLES_LENGTH = 300_000;
+export const MAX_TABLES = 10;
+export const MAX_TABLES_LENGTH = 300_000;
 // Entered by hand: the only data allowed in a definition. Its source and its date are required.
 export const typedTableSchema = z.strictObject({
   id: idSchema,

@@ -36,7 +36,6 @@ const OUTPUTS = (['pdf', 'pdf-accessible', 'pdf-printer', 'png', 'svg'] satisfie
 // For the causes that another reading does not solve.
 const ADVICE: Partial<Record<string, string>> = {
   [texts.data.unknownIndicator]: say.problems.unknownIndicator,
-  [texts.data.typedTable]: say.problems.typedTable,
   [texts.data.errors.token]: say.problems.token,
   [texts.data.refusals['unknown-entity']]: say.problems.unknownEntity,
 };
@@ -72,8 +71,6 @@ function adviceOf({ kind, detail, isLasting }: BlockProblem): string {
       return say.problems.remotePicture;
     case 'map-overlap':
       return say.problems.mapOverlap;
-    case 'not-drawn':
-      return say.problems.notDrawn;
     case 'no-data':
       return say.problems.noData;
     case 'no-bleed':

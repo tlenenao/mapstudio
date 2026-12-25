@@ -317,6 +317,7 @@ export const texts = {
     by: (name: string, group: string) => `${name} par ${group}`,
     units: { year: 'année', quarter: 'trimestre', month: 'mois' },
     mentions: {
+      typed: (day: string) => `Donnée saisie, ${day}`,
       provisional: 'Données provisoires',
       masked: 'Référence masquée',
       against: (name: string, value: string) => `${name} : ${value}`,
@@ -570,7 +571,6 @@ export const texts = {
       partial: (problem: string, isLasting = false) =>
         `${problem} ${isLasting ? 'Changez' : 'Réessayez, ou changez'} les réglages du bloc.`,
       unknownIndicator: 'Choisissez-en un autre, ou retirez le bloc.',
-      typedTable: 'Retirez le bloc pour l’instant.',
       unknownEntity: 'Choisissez un autre territoire, ou retirez le bloc.',
       token: 'Reconnectez-vous, puis exportez de nouveau.',
       missingSource: (source: string) =>
@@ -583,7 +583,6 @@ export const texts = {
       mapOverlap: 'il est sur une carte et sous une autre. Déplacez-le, ou changez l’ordre des blocs.',
       mapRefused:
         'la carte ne peut pas être mise dans le fichier. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, elle est endommagée ou trop lourde : simplifiez-la ou retirez-la.',
-      notDrawn: 'MapStudio ne dessine pas encore ce type de bloc. Retirez-le pour l’instant.',
       noData: 'aucune donnée pour cette période. Vérifiez la période : le bloc sera exporté ainsi.',
       noBleed:
         'il touche le bord de la page, et ce qu’il dessine s’arrête là où l’imprimeur coupe : un filet blanc peut apparaître. Faites-le dépasser de la page de 3 mm, ou éloignez-le du bord.',
@@ -667,7 +666,6 @@ export const texts = {
   data: {
     unknownIndicator: 'Cet indicateur n’est plus disponible.',
     unread: 'MapStudio n’a pas pu lire la définition de cet indicateur.',
-    typedTable: 'Ce tableau ne peut pas encore être affiché.',
     // Then the cause, a whole sentence.
     noReference: (cause: string) => `La référence n’a pas pu être calculée. ${cause}`,
     noOther: (name: string | undefined, cause: string) =>
@@ -716,6 +714,7 @@ export const texts = {
   sources: {
     updated: (label: string, day: string) => `Source : ${label} (données du ${day}).`,
     queried: (label: string, day: string) => `Source : ${label} (données interrogées le ${day}).`,
+    typed: (label: string, day: string) => `Source : ${label} (donnée saisie, ${day}).`,
   },
   notFound: { title: 'Page introuvable', home: 'Revenir à la bibliothèque' },
 } as const;

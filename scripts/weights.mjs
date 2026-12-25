@@ -87,6 +87,13 @@ const budgets = [
     modules: ['src/blocks/ObjectPanel.tsx'],
     with: [...editor, basicCharts],
   },
+  // Once a table is typed or read from a file, or selected.
+  {
+    screen: 'tables typed on the page',
+    limit: 30,
+    modules: ['src/import/TablePanel.tsx', 'src/data/typed.ts'],
+    with: [...editor, basicCharts, choices],
+  },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];
 const maps = '../map/src/index.ts';

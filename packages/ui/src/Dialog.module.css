@@ -18,6 +18,10 @@
   background: var(--ms-color-surface);
 }
 
+.wide {
+  width: min(100%, 60rem);
+}
+
 .dialog {
   display: grid;
   gap: var(--ms-space-4);

@@ -229,7 +229,6 @@ test.describe('a page that is not ready', () => {
       problem('missing-source', 'Atelier'),
       problem('missing-map'),
       problem('map-overlap'),
-      problem('not-drawn'),
     ];
     const warnings = [problem('no-data', '', 'visits'), problem('missing-alt', '', 'visits')];
     await set(page, { problems: [...blocking, ...warnings] });

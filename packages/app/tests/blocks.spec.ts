@@ -192,7 +192,7 @@ test('without an indicator, neither a figure nor a chart can be inserted', async
     'Aucun indicateur n’est configuré : ni chiffre clé ni graphique ne peuvent être insérés.',
   );
   await expect(settings(page).getByRole('toolbar').getByRole('button')).toHaveText([
-    'Carte',
+    ...['Tableau', 'Carte'],
     ...['Titre', 'Sous-titre', 'Sur-titre', 'Chapô', 'Texte', 'Citation', 'Note de méthode', 'Sources'],
     ...['Pictogramme', 'Image', 'Forme', 'QR code'],
   ]);
