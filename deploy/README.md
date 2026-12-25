@@ -187,7 +187,7 @@ La base garde aussi des fichiers, en morceaux de 64 Ko :
 
 | Ce qui est gardé | Combien de temps |
 | --- | --- |
-| Une copie de chaque export réussi | 90 jours |
+| Une copie de chaque export réussi, du propriétaire seul : l'export d'une personne avec qui l'infographie est partagée n'est pas gardé | 90 jours |
 | Chaque édition figée : la définition, les chiffres (des agrégats déjà masqués, jamais une ligne d'une couche), les adresses des couches lues, le document calculé, le PDF accessible et les autres formats demandés | sans limite |
 
 Chaque personne a 2 Go en tout, ce que `PUT /api/quotas` ne change pas. Au-delà, un export lui est remis mais n'est pas gardé, et une édition est refusée. La trace des exports dit si une copie a été gardée : `file_id` y est vide sinon. Une copie interrompue n'est jamais servie.
