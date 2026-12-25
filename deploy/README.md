@@ -137,10 +137,18 @@ Une infographie supprimée reste 30 jours à la corbeille, où seule la personne
 
 - **Images.** Une image sert si une infographie la nomme, corbeille comprise, ou une version, une édition, tout autre contenu de la base, ou une modification de moins de 30 jours. Une image tout juste déposée est donc gardée au moins 30 jours, même si rien ne la nomme encore. L'enregistrer dans une infographie, la déposer de nouveau ou l'afficher fait repartir le délai. Seule limite : un brouillon resté sur un ordinateur, jamais envoyé ni rouvert pendant plus de 30 jours, peut perdre une image que rien d'autre ne nomme.
 - **« images not cleaned: a definition cannot be read »** dans le journal : une définition est illisible, ou plus récente que le service. Aucune image n'est effacée tant que c'est le cas, car le service ne sait pas ce que cette définition utilise. Le reste du nettoyage continue. Le journal donne la table et l'identifiant.
-- **« purge behind the clock »** : l'horloge a sauté en avant, ou le service est resté longtemps arrêté. Le nettoyage n'avance alors que de deux jours à la fois : tout est gardé plus longtemps. **Si l'horloge du serveur est fausse, la corriger vite** : d'ici là, les délais s'écoulent deux fois trop vite.
+- **« purge behind the clock »** : l'horloge a sauté en avant, ou le service est resté longtemps arrêté. Le nettoyage n'avance alors que de deux jours à la fois. Après un long arrêt, tout est gardé plus longtemps. **Si l'horloge du serveur est fausse, la corriger vite** : d'ici là, les délais s'écoulent deux fois trop vite.
 - Chaque nettoyage écrit au journal « purge done » avec ce qu'il a compté, sans rien nommer. `kept` : les infographies dont les 30 jours sont passés, mais qu'une édition retient.
 
 Si l'horloge du serveur recule de plus d'une heure, le journal le dit une fois (« the clock went back »). La corbeille et les images inutilisées attendent alors qu'elle ait rattrapé la date déjà vue, et le reste suit l'horloge. Après un premier démarrage dans un futur lointain, cette attente peut être longue : rien n'est perdu, et chacun peut toujours vider sa corbeille.
+
+**Vérifier l'heure du serveur avant le premier démarrage** (`date -u`), et la garder à l'heure automatiquement. Si l'horloge retardait, puis est corrigée, ce qui a été fait pendant le retard peut être effacé trop tôt, jusqu'à la moitié du délai :
+
+| Fait pendant le retard | Délai normal | Délai mesuré, au plus court |
+| --- | --- | --- |
+| Une copie d'export | 90 jours | 44 jours |
+| Une ligne du journal d'audit | 12 mois | 182 jours |
+| Une infographie mise à la corbeille, si l'horloge retardait dès le premier démarrage | 30 jours | 14 jours |
 
 PostgreSQL réutilise la place rendue, mais le volume ne rétrécit pas. **Ce qui est effacé reste dans les sauvegardes déjà faites, jusqu'à ce qu'elles soient elles-mêmes supprimées.**
 
