@@ -591,6 +591,8 @@ export const texts = {
       unavailable: 'MapStudio n’a pas pu faire le fichier. Réessayez dans un instant.',
       'export-quota': 'Vous avez fait tous les exports permis aujourd’hui. Revenez demain.',
       'asset-quota': 'Vous avez déposé toutes les images permises. Prévenez la personne qui gère MapStudio.',
+      'storage-quota':
+        'Vos fichiers gardés prennent toute la place permise. Prévenez la personne qui gère MapStudio.',
       busy: 'Un autre export est en cours, le vôtre ou celui d’une autre personne. Réessayez dans quelques secondes.',
       'export-timeout':
         'La page est trop longue à dessiner. Retirez des blocs ou choisissez un format plus petit, puis réessayez.',

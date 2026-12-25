@@ -12,6 +12,8 @@ import { definitionRoutes } from './definitions/routes.ts';
 import { createStore, MAX_BYTES } from './definitions/store.ts';
 import { exportRoutes } from './exports/routes.ts';
 import { ApiFailure, reasonOf } from './failure.ts';
+import { fileRoutes } from './files/routes.ts';
+import { createFiles } from './files/store.ts';
 import { createIdentity } from './identity.ts';
 import { createSecurity, serializers } from './security.ts';
 
@@ -96,6 +98,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       definitionRoutes(api, store);
       api.register(exportRoutes(store, dependencies));
       api.register(assetRoutes(createAssets(dependencies)));
+      fileRoutes(api, createFiles(dependencies), store);
     },
     { prefix: '/api' },
   );

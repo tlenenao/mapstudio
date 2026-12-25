@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { DEFAULT_THEME, type ExportOutput } from '@mapstudio/core';
+import { sql } from 'kysely';
 import { afterEach, expect, test, vi } from 'vitest';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
 import { fakePortal, open, startService, titled } from '../testing/service.ts';
@@ -109,6 +110,13 @@ describeWithDatabase('the exports', () => {
   };
   const rows = (username: string) =>
     database.selectFrom('exports').selectAll().where('author', '=', username).execute();
+  const get = (username: string, id: unknown) =>
+    service.app.inject({ method: 'GET', url: `/api/files/${id}`, headers: headersOf(username) });
+  const pieces = async (username: string) => {
+    const { rows } = await sql`select 1 from file_pieces join files on files.id = file_id
+      where owner = ${username}`.execute(database);
+    return rows.length;
+  };
   // Each test has its own person: the count of the day is theirs.
   const person = async () => {
     const username = `person-${randomUUID()}`;
@@ -156,8 +164,58 @@ describeWithDatabase('the exports', () => {
         revision: 1,
         sha256: createHash('sha256').update(FILE).digest('hex'),
         created_at: new Date(service.clock.now),
+        file_id: response.headers['x-kept-file'],
       },
     ]);
+    const kept = await get(username, response.headers['x-kept-file']);
+    expect(kept.rawPayload.equals(FILE)).toBe(true);
+    expect(kept.headers['content-type']).toBe(response.headers['content-type']);
+    // 90 days.
+    const files = await database.selectFrom('files').selectAll().where('owner', '=', username).execute();
+    expect(files).toMatchObject([{ expires_at: new Date(service.clock.now + 90 * 24 * HOUR), output }]);
+  });
+  test('the copy that cannot be kept takes nothing from the person, and the trace says it', async () => {
+    const part = Buffer.alloc(100_000, 'a');
+    const cut = async (username: string) => {
+      // Between the two parts, so that the first piece is stored and the last one is not.
+      let step = 0;
+      const body = new ReadableStream<Buffer>(
+        {
+          pull: async (controller) => {
+            if (step++ === 0) return controller.enqueue(part);
+            await vi.waitFor(async () => expect(await pieces(username)).toBeGreaterThan(0));
+            await database.deleteFrom('files').where('owner', '=', username).execute();
+            controller.enqueue(part);
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      renderer.answer = async () => fileOf(body, 2 * part.length);
+    };
+    const { username, url } = await person();
+    await cut(username);
+    const response = await send(username, url);
+    expect(response.statusCode).toBe(200);
+    expect(response.rawPayload.equals(Buffer.concat([part, part]))).toBe(true);
+    expect(await rows(username)).toMatchObject([
+      { file_id: null, sha256: createHash('sha256').update(response.rawPayload).digest('hex') },
+    ]);
+    expect((await get(username, response.headers['x-kept-file'])).statusCode).toBe(404);
+    expect(await pieces(username)).toBe(0);
+    expect(service.log()).toContain('export not kept');
+  });
+  test('without room, the file is given, not kept, and the answer says it', async () => {
+    const { username, url } = await person();
+    await sql`insert into files (id, owner, output, type, size, sha256, created_at)
+      values (${randomUUID()}::uuid, ${username}, 'pdf', 'application/pdf', ${2 ** 31 - 1}, '', now())`.execute(
+      database,
+    );
+    const response = await send(username, url);
+    expect([response.statusCode, response.rawPayload.equals(FILE)]).toEqual([200, true]);
+    expect(response.headers['x-kept-file']).toBeUndefined();
+    expect(await rows(username)).toMatchObject([{ file_id: null }]);
+    expect(await pieces(username)).toBe(0);
   });
   test('the renderer receives the document, and nothing of the person but it', async () => {
     const { username, url } = await person();
@@ -410,6 +468,7 @@ describeWithDatabase('the exports', () => {
     expect(complete).toBe(false);
     expect(size).toBeLessThan(3 * part.length);
     expect(await rows(username)).toEqual([]);
+    await vi.waitFor(async () => expect(await pieces(username)).toBe(0));
     expect(log()).not.toContain('secret detail');
     // The place is free.
     renderer.answer = make;
@@ -440,6 +499,7 @@ describeWithDatabase('the exports', () => {
     // Nor was the whole file held here.
     expect(given).toBeLessThan(count);
     expect(await rows(username)).toEqual([]);
+    await vi.waitFor(async () => expect(await pieces(username)).toBe(0));
     renderer.answer = make;
     const [next] = (await once(start(username, url), 'response')) as [IncomingMessage];
     expect((await received(next)).complete).toBe(true);

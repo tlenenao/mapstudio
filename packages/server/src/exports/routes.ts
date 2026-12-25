@@ -10,11 +10,15 @@ import {
   MAX_EXPORT_BYTES,
   MAX_FILE_BYTES,
 } from '@mapstudio/core';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Kysely } from 'kysely';
 import type { Dependencies } from '../app.ts';
+import type { Database } from '../database.ts';
 import { idOf } from '../definitions/routes.ts';
 import type { createStore } from '../definitions/store.ts';
+import { editionRoutes } from '../editions/routes.ts';
 import { ApiFailure, parse, reasonOf } from '../failure.ts';
+import { createFiles, type OpenFile } from '../files/store.ts';
 import { outline, readOnce } from './body.ts';
 
 const EXPORTS_PER_DAY = 30;
@@ -24,6 +28,7 @@ const EXPORTS_AT_ONCE = 2;
 const TIMEOUT_MS = 75_000;
 // To take the file. A proxy takes it at once; without a limit, one person would keep both places.
 const TAKING_MS = 60_000;
+const KEPT_MS = 90 * 24 * 3_600_000;
 const TYPES: Record<ExportOutput, string> = {
   pdf: 'application/pdf',
   'pdf-accessible': 'application/pdf',
@@ -48,6 +53,7 @@ export const exportRoutes =
     const dayOf = new Intl.DateTimeFormat('en', { timeZone: config.timeZone, dateStyle: 'short' });
     // The person of each export in progress. In memory: one process only (ADR-30).
     const running: string[] = [];
+    const files = createFiles({ database, now, newId });
 
     async function countToday(username: string): Promise<number> {
       const at = now();
@@ -62,7 +68,7 @@ export const exportRoutes =
     }
 
     // The file as it comes: held here, two of them would not fit in the memory beside the requests.
-    async function render(request: FastifyRequest, signal: AbortSignal) {
+    async function render(request: { body: unknown }, signal: AbortSignal) {
       const response = await fetch(new URL('/render', config.renderUrl), {
         method: 'POST',
         // Nothing of the request of the person but its body.
@@ -70,7 +76,7 @@ export const exportRoutes =
         // A stream: `fetch` would copy the 40 MB. Nothing else keeps them once they are sent.
         body: new ReadableStream({
           start(stream) {
-            stream.enqueue(request.body);
+            for (const part of [request.body].flat()) stream.enqueue(part);
             stream.close();
             request.body = null;
           },
@@ -101,12 +107,17 @@ export const exportRoutes =
       throw new ApiFailure('unavailable', { reason: ok ? 'RENDER_SIZE' : `RENDER_HTTP_${status}` });
     }
     /** All the parts, the last one after `keep`: nobody has a whole file that left no trace. */
-    async function* passOn(parts: AsyncIterable<Uint8Array>, keep: (sha256: string) => Promise<unknown>) {
+    async function* passOn(
+      parts: AsyncIterable<Uint8Array>,
+      copy: OpenFile | null,
+      keep: (sha256: string) => Promise<unknown>,
+    ) {
       const hash = createHash('sha256');
       let last: Uint8Array | null = null;
       try {
         for await (const part of parts) {
           hash.update(part);
+          await copy?.add(part);
           if (last) yield last;
           last = part;
         }
@@ -114,6 +125,9 @@ export const exportRoutes =
       } catch (error) {
         // Fastify writes it in the log.
         throw new ApiFailure('unavailable', { reason: reasonOf(error) });
+      } finally {
+        // Also when the person leaves. Nothing, once it is kept.
+        await copy?.drop();
       }
       yield last;
     }
@@ -124,23 +138,27 @@ export const exportRoutes =
     app.addContentTypeParser('application/json', (request: FastifyRequest, stream: IncomingMessage) =>
       readOnce(stream, request.headers['content-length'], MAX_EXPORT_BYTES),
     );
+    // Before the body is read. `check`: that the person may ask for this.
+    const takePlace =
+      (check: (request: FastifyRequest) => Promise<unknown>) =>
+      async (request: FastifyRequest, { raw }: FastifyReply): Promise<void> => {
+        const { username } = request.user;
+        // The client left while the Portal answered: no event will give the place back.
+        if (raw.closed) return;
+        // One for each person: the other place is for someone else, and the count of the day needs no more.
+        if (running.length >= EXPORTS_AT_ONCE || running.includes(username)) throw new ApiFailure('busy');
+        running.push(username);
+        raw.once('close', () => running.splice(running.indexOf(username), 1));
+        await check(request);
+        if ((await countToday(username)) >= EXPORTS_PER_DAY) throw new ApiFailure('export-quota');
+      };
+    editionRoutes(app, store, { database, now, newId }, { files, takePlace, render, types: TYPES });
     app.post(
       '/definitions/:id/exports',
       {
         bodyLimit: MAX_EXPORT_BYTES,
         config: { ownLimit: true },
-        // Before the body is read.
-        onRequest: async (request, { raw }) => {
-          const { username } = request.user;
-          // The client left while the Portal answered: no event will give the place back.
-          if (raw.closed) return;
-          // One for each person: the other place is for someone else, and the count of the day needs no more.
-          if (running.length >= EXPORTS_AT_ONCE || running.includes(username)) throw new ApiFailure('busy');
-          running.push(username);
-          raw.once('close', () => running.splice(running.indexOf(username), 1));
-          await store.revisionOf(request.user, idOf(request));
-          if ((await countToday(username)) >= EXPORTS_PER_DAY) throw new ApiFailure('export-quota');
-        },
+        onRequest: takePlace((request) => store.revisionOf(request.user, idOf(request))),
       },
       async (request, reply) => {
         const { user } = request;
@@ -165,19 +183,50 @@ export const exportRoutes =
           request.log.error({ reason: 'FILE_NOT_TAKEN' }, 'request failed');
           raw.destroy();
         }, TAKING_MS);
-        const file = passOn(body, (sha256) => {
-          stop.signal.throwIfAborted();
-          // Only now: an export refused, failed or cancelled does not count.
-          // Except one that is cut while a slow database writes this line: it counts, though nobody has the file.
-          return database
-            .insertInto('exports')
-            .values({
-              ...{ id: newId(), definition_id: id, output, author: user.username, revision },
-              ...{ sha256, created_at: now() },
-            })
-            .execute();
+        // The person has the file even when its copy cannot be kept.
+        const copy = (await files.hasRoom(user.username, size).catch(() => false))
+          ? files.open(
+              {
+                ...{
+                  owner: user.username,
+                  definition: id,
+                  edition: null,
+                  job: null,
+                  output,
+                  type: TYPES[output],
+                },
+                expiresAt: new Date(now().getTime() + KEPT_MS),
+              },
+              size,
+            )
+          : null;
+        const file = passOn(body, copy, async (sha256) => {
+          const trace = (db: Kysely<Database>, file_id: string | null) => {
+            stop.signal.throwIfAborted();
+            // Only now: an export refused, failed or cancelled does not count.
+            // Except one that is cut while a slow database writes this line: it counts, though nobody has the file.
+            return db
+              .insertInto('exports')
+              .values({
+                ...{ id: newId(), definition_id: id, output, author: user.username, revision },
+                ...{ sha256, created_at: now(), file_id },
+              })
+              .execute();
+          };
+          try {
+            if (!copy) throw new ApiFailure('storage-quota');
+            await database.transaction().execute(async (trx) => {
+              await copy.finish(trx);
+              await trace(trx, copy.id);
+            });
+          } catch (error) {
+            request.log.warn({ reason: reasonOf(error) }, 'export not kept');
+            await trace(database, null);
+          }
         });
         if (warnings.length > 0) reply.header(EXPORT_WARNINGS_HEADER, warnings.join());
+        // The address of the copy, once the file is received. Absent: there is no room for one.
+        if (copy) reply.header('X-Kept-File', copy.id);
         return (
           reply
             .type(TYPES[output])

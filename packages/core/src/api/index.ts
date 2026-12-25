@@ -5,6 +5,7 @@ import { revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.t
 
 export * from './assets.ts';
 export * from './catalogue.ts';
+export * from './editions.ts';
 export * from './export.ts';
 export * from './requests.ts';
 
@@ -86,6 +87,8 @@ export const apiErrorCodeSchema = z.enum([
   'export-quota',
   // No room for one more image of the person.
   'asset-quota',
+  // No room for one more file of the person.
+  'storage-quota',
   // Too many exports at this moment: try again soon.
   'busy',
   // The page took too long to make: it would again.

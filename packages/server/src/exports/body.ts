@@ -30,7 +30,9 @@ const LONGEST_TEXT = 200_000;
 const MAX_REST = 8 * 1024 * 1024;
 // A document of 50,000 values (`bounded`) has at most one comma and one bracket for each, and the request a few more.
 const MAX_MARKS = 100_100;
-const [QUOTE, ESCAPE, COMMA, LIST, OBJECT] = Buffer.from('"\\,[{') as unknown as number[];
+const [QUOTE, ESCAPE, COMMA, LIST, OBJECT, LIST_END, OBJECT_END, COLON] = Buffer.from(
+  '"\\,[{]}:',
+) as unknown as number[];
 
 /** What a request says, its files replaced by a few letters. The renderer reads and checks them. */
 export function outline(body: Buffer): unknown {
@@ -59,4 +61,36 @@ export function outline(body: Buffer): unknown {
     // Its message repeats the text.
     throw new ApiFailure('invalid');
   }
+}
+
+const isSpace = (byte: number | undefined) => byte === 32 || (byte !== undefined && byte >= 9 && byte <= 13);
+/**
+ * The bytes of a member of the root object, without a copy, in a body that `outline` has read: it is JSON.
+ * Of two with one name, the last one, as `JSON.parse` does.
+ */
+export function memberOf(body: Buffer, name: string): Buffer {
+  let found: Buffer | null = null;
+  let [depth, start, key] = [0, -1, ''];
+  const end = (at: number) => {
+    if (key === name) {
+      while (isSpace(body[start])) start++;
+      while (isSpace(body[at - 1])) at--;
+      found = body.subarray(start, at);
+    }
+    start = -1;
+  };
+  for (let i = 0; i < body.length; i++) {
+    const byte = body[i];
+    if (byte === QUOTE) {
+      const from = i++;
+      while (body[i] !== QUOTE) i += body[i] === ESCAPE ? 2 : 1;
+      if (depth === 1 && start < 0) key = JSON.parse(body.toString('utf8', from, i + 1));
+    } else if (byte === LIST || byte === OBJECT) depth++;
+    else if (byte === LIST_END || byte === OBJECT_END) {
+      if (--depth === 0 && start >= 0) end(i);
+    } else if (depth === 1 && byte === COMMA) end(i);
+    else if (depth === 1 && byte === COLON) start = i + 1;
+  }
+  if (!found) throw new ApiFailure('invalid');
+  return found;
 }
