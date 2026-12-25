@@ -107,3 +107,11 @@ test('a figure without anything else', () => {
     renderKpi('Réparations', result, contextOf(60, 40)),
   );
 });
+test('a long name is whole on three lines, or smaller, before it is cut', () => {
+  const name = 'Délai moyen entre le dépôt et le retour de l’objet';
+  const written = (width: number, height: number) =>
+    textsOf(renderKpi(name, compared(200), contextOf(width, height))).join(' ');
+  expect(written(40, 40)).toContain(name);
+  expect(written(40, 40)).toContain('%');
+  expect(written(24, 15)).toContain('…');
+});

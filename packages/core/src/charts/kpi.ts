@@ -21,14 +21,19 @@ export function renderWith(
 ): SvgNode {
   const instead = result.total !== null ? null : result.totalMasked ? PROTECTED : noData(result.period);
   const trend = instead === null ? trendOf(result) : null;
-  const at = (change: Trend | null) =>
+  const at = (change: Trend | null, isCut: boolean) =>
     fit(context, context.body, (pen) => {
       const above = (room: number) =>
-        draw({ ...pen, height: pen.height - room }, label, result, instead, change);
+        draw({ ...pen, height: pen.height - room }, label, result, instead, change, isCut);
       return add && instead === null ? add(pen, above) : (above(0)?.nodes ?? null);
     });
-  // The change goes before the text becomes too small.
-  return at(trend) ?? (trend && at(null)) ?? message(context, instead ?? 'Cadre trop petit pour ce chiffre');
+  // A smaller name rather than one cut short. The change goes before the text becomes too small.
+  return (
+    at(trend, false) ??
+    at(trend, true) ??
+    (trend && at(null, true)) ??
+    message(context, instead ?? 'Cadre trop petit pour ce chiffre')
+  );
 }
 export const renderKpi = (label: string, result: DataResult, context: DrawContext): SvgNode =>
   renderWith(label, result, context);
@@ -39,6 +44,7 @@ function draw(
   result: DataResult,
   instead: string | null,
   trend: Trend | null,
+  isCut: boolean,
 ): Written | null {
   const { total, decimals } = result;
   const { size, em, line, width, height } = pen;
@@ -52,7 +58,8 @@ function draw(
     value = formatNumber(total, { decimals, unit: '' });
     below = clean(`${name} (${unit})`, 260);
   }
-  const lines = wrap(below, width, 2, pen.measure);
+  const lines = wrap(below, width, isCut ? 2 : 3, pen.measure);
+  if (!isCut && lines.at(-1)?.endsWith('…') && !below.endsWith('…')) return null;
   const direction = trend && trendLines(pen, trend, result);
   const rest = (count: number) => lines.length * line + (count > 0 ? 0.3 * em + count * line : 0);
   for (const change of direction ? [direction.long, direction.short] : [[]]) {
