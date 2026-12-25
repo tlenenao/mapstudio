@@ -15,8 +15,9 @@ import {
   type PDFRawStream,
   type PDFRef,
 } from 'pdf-lib';
+import { getDocument, VerbosityLevel } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { expect, test } from 'vitest';
-import { accessible, makeAccessible, markArtifacts } from './accessible.ts';
+import { type ArchiveFacts, accessible, makeAccessible, markArtifacts } from './accessible.ts';
 import { failure } from './failure.ts';
 import { blockOf, documentOf, lineOf, paragraphOf, textOf } from './testing/documents.ts';
 
@@ -245,6 +246,47 @@ test('says nothing of an author without a name', async () => {
   const xmp = xmpOf(await process({}, documentOf([], { metadata: { ...metadata, author: '' } })));
   expect(xmp).toContain('dc:title');
   expect(xmp).not.toContain('dc:creator');
+});
+const archived = async (facts?: ArchiveFacts) => {
+  const file = await makeAccessible(await printed(), documentOf(), facts);
+  const xmp = Buffer.from(xmpOf(await load(file)), 'latin1').toString('utf8');
+  // As another program reads both.
+  const task = getDocument({ data: file.slice(), verbosity: VerbosityLevel.ERRORS });
+  const { info, metadata } = await (await task.promise).getMetadata();
+  await task.destroy();
+  return {
+    file,
+    xmp,
+    custom: Object.fromEntries((info as { Custom: Map<string, string> }).Custom),
+    metadata,
+  };
+};
+test('an archive tells its sources and the date of its data, apart from that of the export', async () => {
+  const facts = { sources: ['Registre', 'Enquête'], dataDate: '2024-01-15T00:00:00.000Z' };
+  const { file, xmp, custom } = await archived(facts);
+  expect(xmp).toContain('<dc:source>Registre ; Enquête</dc:source>');
+  expect(xmp).toContain('<dc:date><rdf:Seq><rdf:li>2024-01-15T00:00:00Z</rdf:li></rdf:Seq></dc:date>');
+  expect(xmp).toContain('<xmp:CreateDate>2025-01-15T10:20:30Z</xmp:CreateDate>');
+  expect(custom).toEqual({ Revision: '7', Sources: 'Registre ; Enquête' });
+  const again = await archived(facts);
+  expect(Buffer.from(again.file).equals(file)).toBe(true);
+  // Not the same file: not the same identifier.
+  const idOf = async (bytes: Uint8Array) => String((await load(bytes)).context.trailerInfo.ID);
+  expect(await idOf(file)).not.toBe(await idOf((await archived()).file));
+});
+test.each([undefined, { sources: [], dataDate: null }])(
+  'an archive without facts says none',
+  async (facts) => {
+    const { xmp, custom, metadata } = await archived(facts);
+    expect(xmp).not.toMatch(/dc:(source|date)/);
+    expect(custom).toEqual({ Revision: '7' });
+    expect(metadata.get('dc:title')).toBe(documentOf().title);
+  },
+);
+test('any source leaves the description readable', async () => {
+  const { xmp, metadata } = await archived({ sources: ['<b>&"\u0001\ud800'], dataDate: null });
+  expect(xmp).toContain('<dc:source>&lt;b&gt;&amp;"\ufffd</dc:source>');
+  expect(metadata.get('dc:source')).toBe('<b>&"\ufffd');
 });
 test('gives the language, the title to show and the types of tags that readers do not know', async () => {
   const { catalog } = await process();
