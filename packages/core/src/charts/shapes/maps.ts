@@ -1,5 +1,5 @@
 // Small maps drawn like any other chart, from contours that are already projected and simplified.
-import { contrastRatio, type SvgNode } from '../../schema/index.ts';
+import { contrastRatio, MAX_SHAPES, type SvgNode } from '../../schema/index.ts';
 import { classesFor } from '../classes.ts';
 import {
   ASCENT,
@@ -133,22 +133,50 @@ function zoneOf({ code, name, rings }: ZoneShapes['zones'][number]): Zone[] {
   ];
 }
 // Contours are never changed in place.
-type Contours = { zones: Zone[]; unreadable: Set<string> };
+// `partial`: how many zones are drawn without one of their entries.
+type Contours = { zones: Zone[]; unreadable: Set<string>; partial: number };
 const known = new WeakMap<ZoneShapes, Contours>();
-function contoursOf({ shapes }: ChartInput): Contours {
-  if (!shapes) return { zones: [], unreadable: new Set() };
+function readContours(shapes: ZoneShapes): Contours {
   const before = known.get(shapes);
   if (before) return before;
   // A zone may come in several entries: it has one value.
-  const entries = new Map<string, ZoneShapes['zones'][number]>();
+  const entries = new Map<string, ZoneShapes['zones'][number][]>();
   for (const zone of shapes.zones) {
-    const first = entries.get(zone.code);
-    entries.set(zone.code, first ? { ...first, rings: [...first.rings, ...zone.rings] } : zone);
+    const code = zone.code.trim();
+    entries.set(code, [...(entries.get(code) ?? []), { ...zone, code }]);
   }
-  const zones = [...entries.values()].flatMap(zoneOf);
-  const unreadable = new Set(entries.keys()).difference(new Set(zones.map(({ code }) => code)));
-  known.set(shapes, { zones, unreadable });
-  return { zones, unreadable };
+  const zones: Zone[] = [];
+  const unreadable = new Set<string>();
+  let partial = 0;
+  for (const [code, all] of entries) {
+    const [zone] = zoneOf({ ...(all[0] as (typeof all)[number]), rings: all.flatMap(({ rings }) => rings) });
+    if (!zone) unreadable.add(code);
+    else {
+      zones.push(zone);
+      if (all.length > 1 && all.some((entry) => zoneOf(entry).length === 0)) partial += 1;
+    }
+  }
+  const contours = { zones, unreadable, partial };
+  known.set(shapes, contours);
+  return contours;
+}
+const pointsOf = ({ result }: ChartInput) => [
+  ...result.points,
+  ...(result.series ?? []).flatMap(({ points }) => points),
+];
+// The spaces around a code do not count: a zone takes the code as the data write it, exact if it is there.
+function contoursOf(input: ChartInput): Contours {
+  if (!input.shapes) return { zones: [], unreadable: new Set(), partial: 0 };
+  const contours = readContours(input.shapes);
+  const keys = new Set(pointsOf(input).map(({ key }) => key));
+  const spaced = new Map([...keys].flatMap((key) => (keys.has(key.trim()) ? [] : [[key.trim(), key]])));
+  if (spaced.size === 0) return contours;
+  const asWritten = (code: string) => spaced.get(code) ?? code;
+  return {
+    ...contours,
+    zones: contours.zones.map((zone) => ({ ...zone, code: asWritten(zone.code) })),
+    unreadable: new Set([...contours.unreadable].map(asWritten)),
+  };
 }
 const zonesOf = (input: ChartInput) => contoursOf(input).zones;
 
@@ -239,12 +267,13 @@ const MISSING = 'Non disponible';
 const count = (n: number, one: string, many: string) => `${n} ${n < 2 ? one : many}`;
 // What is not on the map, in words.
 function absentOf(input: ChartInput, panel: Panel): string[] {
-  const { zones, unreadable } = contoursOf(input);
+  const { zones, unreadable, partial } = contoursOf(input);
   const drawn = new Set(zones.map(({ code }) => code)).union(unreadable);
   const outside = [...panel.marks.keys()].filter((key) => !drawn.has(key)).length;
   return [
     ...(outside > 0 ? [count(outside, 'donnée hors de la carte', 'données hors de la carte')] : []),
     ...(unreadable.size > 0 ? [count(unreadable.size, 'contour illisible', 'contours illisibles')] : []),
+    ...(partial > 0 ? [count(partial, 'zone dessinée en partie', 'zones dessinées en partie')] : []),
   ];
 }
 const isSplit = ({ options, result }: ChartInput) => options.multiples && (result.series?.length ?? 0) > 1;
@@ -491,8 +520,12 @@ function itemsOf(
   }
   const plain = (label: string): LegendItem => ({ mark: 'none', label });
   const near = hidden > 0 ? [nearText(hidden)] : [];
-  return [...texts.map(plain), ...items, ...[...absentOf(input, panels[0] as Panel), ...near].map(plain)];
+  const beside = [...protectedIn(input), ...absentOf(input, panels[0] as Panel), ...near];
+  return [...texts.map(plain), ...items, ...beside.map(plain)];
 }
+// One map for each series was asked for. Neither their number nor their names.
+const protectedIn = ({ result, options }: ChartInput) =>
+  options.multiples && result.seriesMasked ? ['Séries protégées : carte de l’ensemble'] : [];
 
 // ---- Page
 
@@ -1174,7 +1207,7 @@ function describeMaps(input: ChartInput): string {
     none != null && `Non renseigné : ${write(none)}.`,
     masked > 0 && `${count(masked, 'valeur protégée', 'valeurs protégées')}.`,
     missing > 0 && `${count(missing, 'zone non disponible', 'zones non disponibles')}.`,
-    ...absent.map((text) => `${text}.`),
+    ...[...protectedIn(input), ...absent].map((text) => `${text}.`),
     near > 0 && `Au moins ${nearText(near)}.`,
     // One protected value would be the total minus the others.
     masked === 0 &&
@@ -1190,7 +1223,7 @@ function describeMaps(input: ChartInput): string {
 function entityOf(input: ChartInput): Zone | undefined {
   const { result, options } = input;
   const code = options.highlight ?? (result.points.length === 1 ? result.points[0]?.key : null);
-  return zonesOf(input).find((zone) => zone.code === code);
+  return zonesOf(input).find((zone) => zone.code.trim() === code?.trim());
 }
 const drawLocator = (input: ChartInput) => {
   const zones = zonesOf(input);
@@ -1228,22 +1261,40 @@ const drawLocator = (input: ChartInput) => {
   };
 };
 
-// Of all the maps of a chart: more would take a large part of what a document can hold.
-const MOST = 3000;
 const contourProblems = (input: ChartInput, maps: number): ChartProblem[] => {
   const zones = zonesOf(input);
   if (zones.length === 0) return ['needs-zones'];
-  if (zones.length > MOST) return ['too-many-zones'];
-  return zones.length * maps > MOST ? ['too-many-maps'] : [];
+  if (zones.length > MAX_SHAPES) return ['too-many-zones'];
+  return zones.length * maps > MAX_SHAPES ? ['too-many-maps'] : [];
 };
+const isHidden = (point: ReturnType<typeof pointsOf>[number]) => 'masked' in point && point.masked === true;
+// Why no zone has a value to show, when some groups have one.
+function lackIn(input: ChartInput): ChartProblem {
+  const { zones, unreadable } = contoursOf(input);
+  const drawn = new Set(zones.map(({ code }) => code));
+  const found = pointsOf(input).filter(({ key }) => drawn.has(key));
+  if (found.some(isHidden)) return 'all-masked';
+  if (found.length > 0) return 'no-data';
+  return pointsOf(input).some(({ key }) => unreadable.has(key)) ? 'needs-zones' : 'codes-differ';
+}
+// Never the code of a protected group, even if it is protected in one map only, nor a code that no layer has.
+function codesIn(input: ChartInput): string {
+  const points = pointsOf(input);
+  const hidden = new Set(points.filter(isHidden).map(({ key }) => key));
+  const isTold = ({ key }: { key: string }) => key !== NONE && key !== OTHERS && !hidden.has(key);
+  const ours = clean(points.find(isTold)?.key ?? '', 20);
+  const theirs = clean(zonesOf(input).find(({ code }) => !code.startsWith('__zone '))?.code ?? '', 20);
+  return ours && theirs && `. Données : « ${ours} ». Carte : « ${theirs} »`;
+}
 export const MAPS: Family = {
   'schematic-map': {
     ...{ name: 'Carte schématique', question: 'where' },
     problems: (input) => {
       const problems = contourProblems(input, isSplit(input) ? (input.result.series ?? []).length : 1);
       if (problems.length > 0) return problems;
-      return shownIn(panelsOf(input), zonesOf(input)).length === 0 ? ['needs-zones'] : [];
+      return shownIn(panelsOf(input), zonesOf(input)).length === 0 ? [lackIn(input)] : [];
     },
+    example: codesIn,
     score: (input) => (isRate(input) ? 1 : 0.8),
     draw: drawMaps,
     describe: describeMaps,
@@ -1252,8 +1303,13 @@ export const MAPS: Family = {
     ...{ name: 'Carte de localisation', question: 'where' },
     problems: (input) => {
       const problems = contourProblems(input, 1);
-      return problems.length > 0 || entityOf(input) ? problems : ['needs-entity'];
+      if (problems.length > 0 || entityOf(input)) return problems;
+      // An entity without any row: nothing in the data names it.
+      const { length } = input.result.points;
+      if (input.options.highlight !== null || length > 1) return ['needs-entity'];
+      return [length === 0 ? 'no-data' : lackIn(input)];
     },
+    example: codesIn,
     score: () => 0.3,
     draw: drawLocator,
     describe: (input) => `${entityOf(input)?.name}, parmi ${count(zonesOf(input).length, 'zone', 'zones')}.`,

@@ -14,6 +14,7 @@ export const PROBLEMS = {
   'needs-target': 'il faut un objectif',
   'needs-spread': 'il faut la dispersion des valeurs',
   'needs-zones': 'il faut le contour des zones',
+  'codes-differ': 'aucune donnée n’a le code d’une zone de la carte',
   'needs-entity': 'il faut choisir l’entité à montrer',
   'too-many-points': 'trop de valeurs pour cette forme de graphique',
   'too-many-groups': 'trop de groupes pour cette forme de graphique',
@@ -85,6 +86,8 @@ export type Shape = {
   score(input: ChartInput): number;
   // Null: the frame is too small at this size.
   draw(input: ChartInput): (pen: Pen) => Drawn | null;
+  // Of the codes that differ: what follows the sentence, or nothing. Never a protected group.
+  example?(input: ChartInput): string;
   // What its marks say, in sentences, when the highest and the lowest do not tell it. Never a protected value.
   describe?(input: ChartInput): string;
 };

@@ -3,11 +3,14 @@ import { DataError } from '../planner/plan.ts';
 import { createTokenGate, type TokenGate, type TokenSource } from './token.ts';
 
 export type Json = Record<string, unknown>;
+/** The bytes that answers may still take, together. Negative once they took more. */
+export type Room = { left: number };
 /** Sends a request to a layer, or to its `/query`, and gives the JSON object of the answer. */
 export type Send = (
   url: string,
   params: Readonly<Record<string, string>>,
   signal: AbortSignal,
+  room?: Room,
 ) => Promise<Json>;
 
 const TIMEOUT_MS = 30_000;
@@ -21,6 +24,8 @@ const LAYER = /^([^?#]+\/(?:Map|Feature)Server\/\d+)(?:\/query)?$/i;
 
 export const objectOf = (value: unknown): Json =>
   typeof value === 'object' && value !== null ? { ...value } : {};
+export const isCut = (page: Json): boolean =>
+  page.exceededTransferLimit === true || objectOf(page.properties).exceededTransferLimit === true;
 
 /** Rejects as soon as the signal aborts, whatever `work` does then. Already aborted: `work` never starts. */
 export function abortable<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
@@ -78,24 +83,23 @@ function readFailure(error: unknown): DataError {
   return failureOf(Number(code) || status);
 }
 /** The body has no limit of its own: a very large answer would exhaust the memory of the page. */
-async function* partsOf({ body }: Response, limit: number) {
+async function* partsOf({ body }: Response, room: Room) {
   const reader = body?.getReader();
-  let size = 0;
   for (;;) {
     const { done, value } = (await reader?.read()) ?? { done: true };
     if (done) return;
-    size += value.length;
-    if (size > limit) {
+    room.left -= value.length;
+    if (room.left < 0) {
       reader?.cancel().catch(() => {});
       throw new DataError('unexpected');
     }
     yield value;
   }
 }
-async function textOf(response: Response, limit = MAX_BYTES): Promise<string> {
+async function textOf(response: Response, room: Room): Promise<string> {
   const decoder = new TextDecoder();
   let text = '';
-  for await (const part of partsOf(response, limit)) text += decoder.decode(part, { stream: true });
+  for await (const part of partsOf(response, room)) text += decoder.decode(part, { stream: true });
   return text + decoder.decode();
 }
 function readAnswer(text: string): Json {
@@ -109,18 +113,20 @@ function readAnswer(text: string): Json {
   return json as Json;
 }
 
-const readJson = async (response: Response) => readAnswer(await textOf(response));
+const readJson = async (response: Response, room: Room = { left: MAX_BYTES }) =>
+  readAnswer(await textOf(response, room));
 /** Only an image of points: a drawing may hold a script. */
 async function readPicture(response: Response): Promise<Blob> {
+  const room = { left: MAX_PICTURE_BYTES };
   const [type] =
     /^image\/(?:png|jpe?g|gif|webp|bmp)\b/i.exec(response.headers.get('content-type') ?? '') ?? [];
   if (!type) {
     // An error, maybe that of the token.
-    readAnswer(await textOf(response, MAX_PICTURE_BYTES));
+    readAnswer(await textOf(response, room));
     throw new DataError('unexpected');
   }
   const parts = [];
-  for await (const part of partsOf(response, MAX_PICTURE_BYTES)) parts.push(part);
+  for await (const part of partsOf(response, room)) parts.push(part);
   return new Blob(parts, { type });
 }
 
@@ -185,14 +191,16 @@ export function createRequester(tokens: TokenSource, trustedUrls: readonly strin
   const gate = createTokenGate(tokens, trustedUrls);
   const queues = new Map<string, ReturnType<typeof createQueue>>();
 
-  return async (url, params, signal) => {
+  return async (url, params, signal, room) => {
     const layer = LAYER.exec(url)?.[1];
     if (layer === undefined) throw new DataError('unexpected');
     if (signal.aborted) throw new DataError('aborted');
     const queue = queues.get(layer) ?? createQueue(PER_LAYER);
     queues.set(layer, queue);
     return queue(signal, () =>
-      withToken(gate, url, params, signal, (all) => exchange('POST', url, all, signal, readJson)),
+      withToken(gate, url, params, signal, (all) =>
+        exchange('POST', url, all, signal, (response) => readJson(response, room)),
+      ),
     );
   };
 }
@@ -219,7 +227,7 @@ export function createPortalRequester(
     read: (response: Response) => Promise<T>,
   ) => withToken(gate, root + path, params, signal, (all) => exchange('GET', root + path, all, signal, read));
   return {
-    json: (path, params, signal) => get(path, params, signal, readJson),
+    json: (path, params, signal) => get(path, params, signal, (response) => readJson(response)),
     picture: async (path, signal) => {
       if (signal.aborted) throw new DataError('aborted');
       return queue(signal, () => get(path, {}, signal, readPicture));

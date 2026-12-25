@@ -3,6 +3,7 @@ import {
   type DataResult,
   dataResultSchema,
   type Indicator,
+  MAX_ZONES,
   neutralRequest,
 } from '@mapstudio/core';
 import { describe, expect, test } from 'vitest';
@@ -1523,6 +1524,52 @@ describe('disclosure over two groupings', () => {
       tablesOf: (counts) => [now, groupsOf(counts)],
     });
     expect(found).toEqual([]);
+  });
+});
+
+describe('every zone of a map', () => {
+  // The rows of each zone: `few` for some of them, 10 to 49 for the others.
+  const zones = (count: number, few: readonly number[] = []) =>
+    Array.from({ length: count }, (_, i) => few[i] ?? 10 + ((i * 7) % 40));
+  const tableOf = (counts: readonly number[]): Table =>
+    counts.map((n, i) => ({ zone_code: `C${i}`, zone_name: `Zone ${i}`, n }));
+  const every = byZone(MAX_ZONES + 1);
+  const shown = (counts: readonly number[]) =>
+    resultOf(strict(REPAIRS), every, { tables: [tableOf(counts)] });
+  const hiddenIn = ({ points }: DataResult) => points.flatMap(({ key, masked }) => (masked ? [key] : []));
+
+  test('2,000 of them, without any others, and their total', () => {
+    const counts = zones(MAX_ZONES);
+    const result = shown(counts);
+    expect(byKey(result)).toEqual(Object.fromEntries(counts.map((n, i) => [`C${i}`, n])));
+    expect(result.total).toBe(counts.reduce((sum, n) => sum + n, 0));
+  });
+  test('a single small one hides those that would give it away, and they come last', () => {
+    const counts = zones(MAX_ZONES, [3]);
+    const result = shown(counts);
+    const hidden = hiddenIn(result);
+    // The fifty zones of ten rows: equal ones go together.
+    expect(new Set(hidden)).toEqual(
+      new Set(['C0', ...counts.flatMap((n, i) => (n === 10 ? [`C${i}`] : []))]),
+    );
+    expect(result.points.slice(-hidden.length).map(({ key }) => key)).toEqual(hidden);
+    expect(result.total).toBe(counts.reduce((sum, n) => sum + n, 0));
+  });
+  test('small ones that are enough together hide no other, and the total stays', () => {
+    const result = shown(zones(800, [4, 6, 9]));
+    expect(hiddenIn(result)).toEqual(['C0', 'C1', 'C2']);
+    expect(result.totalMasked).toBeUndefined();
+  });
+  test('when nothing can protect them, neither they nor the total are shown', () => {
+    const result = shown(zones(3, [1, 1, 1]));
+    expect([hiddenIn(result).length, result.total, result.totalMasked]).toEqual([3, null, true]);
+  });
+  test('rows without a zone are one more group, and one zone too many is refused: never a part of them', () => {
+    const table = tableOf(zones(MAX_ZONES));
+    const none = { zone_code: null, zone_name: null, n: 12 };
+    expect(resultOf(REPAIRS, every, { tables: [[...table, none]] }).points).toHaveLength(MAX_ZONES + 1);
+    const more = tableOf(zones(MAX_ZONES + 2));
+    expect(errorOf(() => resultOf(REPAIRS, every, { tables: [more] }))).toBe('refused: too-detailed');
   });
 });
 

@@ -20,10 +20,11 @@ const WORDS: Record<Exclude<ChartProblem, 'no-data'>, string> = { ...PROBLEMS, .
 export function chartMessage(kind: ChartKind, input: ChartInput): string | null {
   const { result } = input;
   const problem = chartRefusal(kind, input);
-  if (problem)
-    return problem === 'no-data'
-      ? noData(result.period)
-      : WORDS[problem].replace(/^./, (c) => c.toUpperCase());
+  if (problem === 'no-data') return noData(result.period);
+  if (problem) {
+    const example = (problem === 'codes-differ' && shapeOf(kind)?.example?.(input)) || '';
+    return WORDS[problem].replace(/^./, (c) => c.toUpperCase()) + example;
+  }
   const marks = marksOf(result);
   if (isTooLarge(input)) return 'Valeur trop grande pour être dessinée';
   // Nothing to share out, which is not a lack of data.
