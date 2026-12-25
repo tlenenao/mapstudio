@@ -37,6 +37,8 @@ export type RefusalReason =
   | 'too-many-rows'
   // Of the list of entities, not of the figures.
   | 'too-many-entities'
+  // The contours of a zoning: too many, or too heavy.
+  | 'too-detailed'
   | 'entities-denied'
   | 'others-not-computable'
   | 'split-not-computable'
@@ -102,7 +104,7 @@ const measured = (measure: SimpleMeasure) => (measure.kind === 'count' ? [] : [m
  * The code comes from a definition: it is not trusted. Null: it cannot be a value of the field. Codes are compared
  * as texts, so "01" is not the number 1.
  */
-function entityCondition(field: string, type: string | undefined, code: string): string | null {
+export function entityCondition(field: string, type: string | undefined, code: string): string | null {
   if (isOneOf(TEXT_TYPES, type)) return `${field} = '${code.replaceAll("'", "''")}'`;
   if (isOneOf(NUMBER_TYPES, type) && /^(0|-?[1-9]\d*)$/.test(code)) return `${field} = ${code}`;
   return null;
