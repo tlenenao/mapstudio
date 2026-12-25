@@ -1,6 +1,5 @@
 // Lays printed maps, as vectors, between two prints of a page (ADR-11).
-// Map files come from outside. They are read in a thread of their own, with limits on its time and memory.
-import { isMainThread, parentPort, workerData } from 'node:worker_threads';
+// Map files come from outside. They are read in a process of their own, with limits on its time and memory.
 import { deflateSync, inflateSync } from 'node:zlib';
 import { convert, type Rect } from '@mapstudio/core';
 import {
@@ -572,9 +571,9 @@ export async function compose({ below, above, maps, offset, band = 0 }: OverlayI
 }
 
 // Refuses a map that cannot be shown as it is, and names its block: "Map 4f: damaged", and `block`. `signal` is the
-// only limit on its time: rejects with its reason, once the thread has ended.
+// only limit on its time: rejects with its reason, once the process has ended.
 export async function overlay(input: OverlayInput, signal: AbortSignal): Promise<Uint8Array> {
-  return runThread(import.meta.url, { overlay: input }, signal, {
+  return runThread(import.meta.url, input, signal, {
     label: 'the maps',
     refuse: (code) =>
       code === 'ERR_WORKER_OUT_OF_MEMORY'
@@ -585,8 +584,5 @@ export async function overlay(input: OverlayInput, signal: AbortSignal): Promise
         : undefined,
   });
 }
-if (!isMainThread && workerData?.overlay) {
-  // pdf-lib says there what it reads of a file that comes from outside, at any length.
-  console.warn = () => {};
-  parentPort?.postMessage(await compose(workerData.overlay));
-}
+// For `runThread`.
+export const apart = compose;

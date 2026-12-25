@@ -28,7 +28,7 @@ const TAKING_MS = 60_000;
 const UPLOADS_AT_ONCE = 3;
 
 /** Takes a place until the connection of the answer closes. False: the client has left already. */
-function createPlaces(forEach: number, forAll = Number.POSITIVE_INFINITY) {
+export function createPlaces(forEach: number, forAll = Number.POSITIVE_INFINITY) {
   // The person of each. In memory: one process only (ADR-30).
   const taken: string[] = [];
   return ({ username }: User, raw: ServerResponse): boolean => {

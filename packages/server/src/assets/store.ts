@@ -51,10 +51,12 @@ export function createAssets({
         );
         const sha256 = createHash('sha256').update(bytes).digest('hex');
         const known = await trx
-          .selectFrom('assets')
-          .select(['id', 'width', 'height'])
+          // Used again: from here on, the purge can no longer delete it.
+          .updateTable('assets')
+          .set({ unused_since: null })
           .where('owner', '=', user.username)
           .where('sha256', '=', sha256)
+          .returning(['id', 'width', 'height'])
           .executeTakeFirst();
         if (known) return known;
         await requireRoom(user, bytes.length, trx);
@@ -70,7 +72,7 @@ export function createAssets({
     async find(user: User, id: string): Promise<{ type: AssetType; size: number }> {
       const row = await database
         .selectFrom('assets')
-        .select(['type', sql<number>`octet_length(bytes)`.as('size')])
+        .select(['type', 'unused_since', sql<number>`octet_length(bytes)`.as('size')])
         .where('id', '=', id)
         .where(
           sql<boolean>`(owner = ${user.username} or exists (select from catalogue_entries as skin
@@ -78,10 +80,14 @@ export function createAssets({
         )
         .executeTakeFirst();
       if (!row) throw new ApiFailure('not-found');
-      return row;
+      const { unused_since, ...asset } = row;
+      // Someone looks at it: perhaps in a draft that has not reached the service yet.
+      if (unused_since)
+        await database.updateTable('assets').set({ unused_since: null }).where('id', '=', id).execute();
+      return asset;
     },
 
-    /** After `find`, which checks the person. A row never changes. */
+    /** After `find`, which checks the person. Its bytes never change. */
     async *pieces(id: string, size: number): AsyncGenerator<Buffer> {
       for (let start = 1; start <= size; start += PIECE) {
         const { piece } = await database

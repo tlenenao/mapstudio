@@ -170,7 +170,7 @@ export function createRestyle({
     renderer: Renderer,
     from: Statistics | undefined,
   ): void {
-    const style = { from: null, spec, renderer };
+    const style = { from: null, spec, renderer, edited: false };
     if (from) known.set(nameOf(style), from);
     styles.set(block, key, style, 'choice');
   }

@@ -11,6 +11,7 @@ import {
   neutralOptions,
   neutralRequest,
   newDefinition,
+  newMapBlock,
   type Paragraph,
   parseDefinition,
   SKINS,
@@ -199,10 +200,8 @@ async function pageOf(
       ...{ ...common(`shape-${i}`), type: 'shape', shape: i === 0 ? 'rectangle' : 'line' },
       ...{ paint: { kind: 'solid', color: hex() }, ...free(i, int(5, 30), i === 0 ? int(-180, 180) : 0) },
     });
-  blocks.push({
-    ...{ ...common('map'), alt: words(4), type: 'map', webmap: null, style: null, extent: 'auto' },
-    ...free(5, int(30, 60), one([0, 30, 90])),
-  });
+  const alt = words(4);
+  blocks.push({ ...newMapBlock('map', free(5, int(30, 60), one([0, 30, 90])).placement), alt });
   const page = newDefinition('page-1', format);
   const composition = await compose(
     {

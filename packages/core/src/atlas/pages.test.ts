@@ -16,6 +16,7 @@ import {
   newDefinition,
   parseDefinition,
 } from '../schema/index.ts';
+import { newMapBlock } from '../style/index.ts';
 import { capacityOf, entityDefinition, numbered, type ServiceWords, serviceDefinition } from './pages.ts';
 import type { AtlasPage } from './plan.ts';
 
@@ -170,8 +171,7 @@ test('an entity without a readable name is named by its code', () => {
 
 test('each map is framed on the entity, and the other blocks stay', () => {
   const map = (id: string): Block => ({
-    ...{ id, mode: 'auto', alt: null, type: 'map', webmap: 'a'.repeat(32), style: null },
-    placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+    ...newMapBlock(id, { mode: 'grid', slot: 'main', order: 0, span: null }, 'a'.repeat(32)),
     extent: { x: 1, y: 2, wkid: 3857, scale: 25_000 },
   });
   const base = baseOf({ pages: [{ id: 'page-1', blocks: [title, map('a'), map('b')] }] });
