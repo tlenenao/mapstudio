@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { afterEach, expect, test, vi } from 'vitest';
-import { memberOf, outline, readOnce } from './body.ts';
+import { memberOf, outline, readOnce, release } from './body.ts';
 
 afterEach(() => void vi.restoreAllMocks());
 const MB = 1024 * 1024;
@@ -72,4 +72,11 @@ test.each([
 });
 test('a member that is not there is refused', () => {
   expect(() => memberOf(Buffer.from('{"b":{"a":1}}'), 'a')).toThrow('invalid');
+});
+test('a refused body gives its memory back at once', () => {
+  const body = Buffer.allocUnsafeSlow(1000);
+  release(body);
+  expect(body.length).toBe(0);
+  release(body);
+  release(undefined);
 });

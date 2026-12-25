@@ -125,6 +125,15 @@ test('the other messages accept what they describe, and nothing more', () => {
   const refused = { error: 'map-refused', block: 'map-1' };
   expect(apiErrorSchema.parse(refused)).toEqual(refused);
   expect(apiErrorSchema.safeParse({ ...refused, block: 'Map 4f: damaged' }).success).toBe(false);
+  const style = {
+    error: 'style-refused',
+    block: 'map-1',
+    path: '/layers/0/url',
+    kind: 'protected',
+    layer: 'a',
+  };
+  expect(apiErrorSchema.parse(style)).toEqual(style);
+  expect(apiErrorSchema.safeParse({ ...style, kind: 'a sentence' }).success).toBe(false);
   const config = { portalUrl: 'https://portal.example', clientId: 'app' };
   expect(appConfigSchema.parse(config)).toEqual(config);
   expect(appConfigSchema.safeParse({ ...config, trustedUrls: [] }).success).toBe(false);
@@ -135,10 +144,12 @@ test('the other messages accept what they describe, and nothing more', () => {
       subjects: [],
       indicators: [],
       skins: [],
+      policies: [],
       rights: ['indicators'],
       jobs: false,
     },
     ...{ zonings: [], licences: [], defaultLicence: null, projection: null, charter: null },
+    maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
   };
   expect(appSettingsSchema.parse(settings)).toEqual(settings);
   // It would throw at each use, and leave an empty page.

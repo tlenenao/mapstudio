@@ -33,6 +33,7 @@ export const config: Config = {
     defaultLicence: null,
     projection: null,
     charter: null,
+    maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
   },
   jobsKey: null,
   appDir: resolve(import.meta.dirname, 'app'),
@@ -41,21 +42,44 @@ export const config: Config = {
 export const json = (body: unknown, status = 200) => Response.json(body, { status });
 export const INVALID_TOKEN = { error: { code: 498, message: 'Invalid token.', details: [] } };
 
+// With status 200, all of them.
+export const MISSING_ITEM = {
+  error: {
+    ...{ code: 400, messageCode: 'CONT_0001', details: [] },
+    message: 'Item does not exist or is inaccessible.',
+  },
+};
+export const FORBIDDEN_ITEM = {
+  error: {
+    ...{ code: 403, messageCode: 'GWM_0003', details: [] },
+    message: 'You do not have permissions to access this resource or perform this operation.',
+  },
+};
+
 /** A Portal where the token "token-amber" is that of amber. */
 export function fakePortal() {
   const calls: string[] = [];
   // Identifiers of the groups of each person.
   const groups: Record<string, string[]> = {};
+  // The data of each item, for everyone.
+  const items: Record<string, unknown> = {};
   const portal = {
     calls,
     groups,
+    items,
     answer: async (token: string): Promise<Response> => {
       if (!token.startsWith('token-')) return json(INVALID_TOKEN);
       const username = token.slice(6);
       return json({ username, groups: (groups[username] ?? []).map((id) => ({ id, title: 'Atelier' })) });
     },
-    fetch: (async (_url, init) => {
+    item: async (id: string, token: string): Promise<Response> => {
+      if (!token.startsWith('token-')) return json(INVALID_TOKEN);
+      return json(Object.hasOwn(items, id) ? items[id] : MISSING_ITEM);
+    },
+    fetch: (async (url, init) => {
       const token = new Headers(init?.headers).get('X-Esri-Authorization')?.slice(7) ?? '';
+      const [, item] = /\/sharing\/rest\/content\/items\/([^/]+)\/data\?/.exec(String(url)) ?? [];
+      if (item) return portal.item(item, token);
       calls.push(token);
       return portal.answer(token);
     }) as typeof fetch,

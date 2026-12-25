@@ -6,7 +6,7 @@ import { migrate } from './migrate.ts';
 import { migrations } from './migrations/index.ts';
 import { asAdmin, describeWithDatabase, useDatabase } from './testing/database.ts';
 
-const user = { username: 'amber', rights: [] };
+const user = { username: 'amber', rights: [], groups: [] };
 
 describeWithDatabase('migrations', () => {
   const context = useDatabase(false);
@@ -63,6 +63,20 @@ describeWithDatabase('migrations', () => {
     await migrate(context.url, 'down', second);
     await migrate(context.url, 'up');
     expect(await store.read(user, created.id)).toEqual(created);
+  });
+  test('the styles of maps and all that came after, undone and done again, leave the work of everyone as it was', async () => {
+    const created = await store.create(user, { definition: newDefinition('page-1'), layout: null });
+    const policy = sql`select content from catalogue_entries where kind = 'layer-policy'`;
+    await sql`insert into catalogue_entries (kind, id, version, content, retired, created_at)
+      values ('layer-policy', 'repairs', 1, '{"id":"repairs"}', false, now())`.execute(database);
+    const names = Object.keys(migrations);
+    for (const _ of names.slice(names.indexOf('0005-map-styles'))) await migrate(context.url, 'down');
+    expect(
+      (await catalogue()).some((row) => (row as { table_name: string }).table_name === 'map_styles'),
+    ).toBe(false);
+    await migrate(context.url, 'up');
+    expect(await store.read(user, created.id)).toEqual(created);
+    expect((await policy.execute(database)).rows).toEqual([{ content: { id: 'repairs' } }]);
   });
   test('a migration that fails halfway leaves nothing behind, and the next start repairs it', async () => {
     const broken = {

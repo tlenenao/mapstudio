@@ -248,6 +248,18 @@ test.describe('two tabs', () => {
   });
 });
 
+test('a map that the service refuses: the choice says what to do', async ({ page, service }) => {
+  await open(page);
+  service.fate = ({ name }) => (name === 'PATCH' ? 422 : 'served');
+  await field(page).fill('Avec une carte');
+  await online(page);
+  await says(page, 'Non enregistré : refusé par MapStudio');
+  await press(page, 'Choisir la version à garder');
+  const dialog = page.getByRole('dialog', { name: 'Quelle version garder ?' });
+  await expect(dialog).toContainText(/Une carte est refusée.*Reprenez la version enregistrée.*trop grande/);
+  await expectAccessible(page);
+});
+
 test.describe('a conflict', () => {
   test('is kept in a copy, with the keyboard only', async ({ page, service }) => {
     await openInConflict(page, service);

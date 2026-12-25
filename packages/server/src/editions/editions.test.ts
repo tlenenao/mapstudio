@@ -218,7 +218,7 @@ describeWithDatabase('the frozen editions', () => {
   });
 
   test.each<[string, object, number, string]>([
-    ['of an earlier revision', { document: documentOf(1) }, 400, 'invalid'],
+    ['of an earlier revision', { document: documentOf(1) }, 409, 'conflict'],
     ['of a later revision', { document: documentOf(3) }, 400, 'invalid'],
     ['without a name', { document: documentOf(2), name: ' ' }, 400, 'invalid'],
     [

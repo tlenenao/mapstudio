@@ -80,8 +80,15 @@ async function post(who, path, body, type = 'application/json') {
 // One export at a time for each person: two at once are those of two people.
 // The others share the rest: 30 exports a day are for one person.
 const ids = {};
+// A file shows only the maps of its infographic: here, those of the references and of `manyMaps`.
+const maps = ['map', 'plain', 'turned', 'one', 'two', ...Array.from({ length: 20 }, (_, i) => `many-${i}`)];
+const blocks = maps.map((id, order) => ({
+  ...{ id, mode: 'auto', alt: null, type: 'map', webmap: null, style: null, extent: 'auto' },
+  placement: { mode: 'grid', slot: 'main', order, span: null },
+}));
+const drawn = { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks }] };
 for (const who of ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth']) {
-  const definition = JSON.stringify({ definition: newDefinition('page-1'), layout: null });
+  const definition = JSON.stringify({ definition: drawn, layout: null });
   ids[who] = JSON.parse((await post(who, '/definitions', definition)).file).id;
 }
 const exportOf = (document, output, who = 'first') =>

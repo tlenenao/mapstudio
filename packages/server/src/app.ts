@@ -13,6 +13,7 @@ import type { Config } from './config.ts';
 import type { Database } from './database.ts';
 import { definitionRoutes } from './definitions/routes.ts';
 import { createStore, MAX_BYTES } from './definitions/store.ts';
+import { release } from './exports/body.ts';
 import { exportRoutes } from './exports/routes.ts';
 import { ApiFailure, reasonOf } from './failure.ts';
 import { fileRoutes } from './files/routes.ts';
@@ -21,12 +22,18 @@ import { createIdentity } from './identity.ts';
 import { jobRoutes } from './jobs/routes.ts';
 import { createJobs, type Grants } from './jobs/store.ts';
 import { createWorker, type JobKinds } from './jobs/worker.ts';
+import { createJudge } from './maps/judge.ts';
+import { createMapReader } from './maps/web-map.ts';
 import { noticeRoutes } from './notifications/routes.ts';
 import { createSecurity, serializers } from './security.ts';
+import { styleRoutes } from './styles/routes.ts';
+import { createStyles } from './styles/store.ts';
 
 type Check = () => Promise<void>;
 
 const TIMEOUT_MS = 2000;
+// For each, the system holds up to 6 MB more, in the 300 MB of the service.
+const DROPPED_AT_ONCE = 4;
 
 async function withTimeout(check: Check): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
@@ -70,6 +77,15 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
     clientErrorHandler: security.answerClientError,
   });
   security.protect(app);
+  // The body of a request refused before it is read is taken all the same: else, the client may not hear why.
+  let dropping = 0;
+  app.addHook('onSend', async ({ raw }, reply) => {
+    if (raw.readableDidRead || raw.complete) return;
+    // This one may not: its connection is closed.
+    if (dropping >= DROPPED_AT_ONCE) return void reply.header('Connection', 'close');
+    dropping++;
+    raw.on('data', release).once('close', () => dropping--);
+  });
 
   app.get('/health', { logLevel: 'warn' }, async (request, reply) => {
     const stateOf = async (dependency: string, check: Check) => {
@@ -91,7 +107,8 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
 
   app.register(
     async (api) => {
-      security.requireUser(api, createIdentity({ ...config, fetch: dependencies.fetch, now }), now);
+      const portal = { ...config, fetch: dependencies.fetch, now };
+      security.requireUser(api, createIdentity(portal), createMapReader(portal), now);
       api.setNotFoundHandler(async () => {
         throw new ApiFailure('not-found');
       });
@@ -107,8 +124,10 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       });
       catalogueRoutes(api, catalogue, config.deployment);
       const store = createStore(dependencies);
-      definitionRoutes(api, store);
-      api.register(exportRoutes(store, dependencies));
+      const judge = createJudge(catalogue, config.deployment);
+      definitionRoutes(api, store, judge);
+      styleRoutes(api, createStyles(dependencies));
+      api.register(exportRoutes(store, judge, dependencies));
       api.register(assetRoutes(createAssets(dependencies)));
       fileRoutes(api, createFiles(dependencies), store);
       auditRoutes(api, dependencies.database);

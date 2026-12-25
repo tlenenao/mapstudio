@@ -97,7 +97,9 @@ type Hold = 'claimed' | 'refused' | 'kept';
 type Known = { draft: Draft; definition: Definition; found: Draft };
 
 // Refused again, however often the same request is sent.
-const FINAL = new Set<FailureCode>(['invalid', 'too-large', 'not-found', 'too-recent', 'unreadable']);
+const FINAL = new Set<FailureCode>([
+  ...(['invalid', 'too-large', 'not-found', 'too-recent', 'unreadable', 'style-refused'] as const),
+]);
 const patchesOf = (changes: readonly Waiting[]) => changes.flatMap(({ patches }) => patches);
 
 const encoder = new TextEncoder();

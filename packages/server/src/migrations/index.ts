@@ -3,6 +3,7 @@ import * as definitions from './0001-definitions.ts';
 import * as exports from './0002-exports.ts';
 import * as catalogue from './0003-catalogue.ts';
 import * as assets from './0004-assets.ts';
+import * as mapStyles from './0005-map-styles.ts';
 import * as files from './0006-files.ts';
 import * as editions from './0007-editions.ts';
 import * as audit from './0008-audit.ts';
@@ -16,6 +17,7 @@ export const migrations: Record<string, Migration> = {
   '0002-exports': exports,
   '0003-catalogue': catalogue,
   '0004-assets': assets,
+  '0005-map-styles': mapStyles,
   '0006-files': files,
   '0007-editions': editions,
   '0008-audit': audit,

@@ -1,6 +1,6 @@
-import type { ServerResponse } from 'node:http';
 import {
   type Definition,
+  type DefinitionRecord,
   type EditionRecord,
   type EditionResults,
   EXPORT_WARNINGS_HEADER,
@@ -15,58 +15,59 @@ import {
   pageOf,
   sourcesOf,
 } from '@mapstudio/core';
-import type {
-  FastifyBaseLogger,
-  FastifyInstance,
-  FastifyReply,
-  FastifyRequest,
-  onRequestAsyncHookHandler,
-} from 'fastify';
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Dependencies } from '../app.ts';
 import { createCatalogue } from '../catalogue/store.ts';
 import { idOf } from '../definitions/routes.ts';
 import type { createStore } from '../definitions/store.ts';
-import { memberOf, outline } from '../exports/body.ts';
+import { memberOf, outline, piecesOf } from '../exports/body.ts';
+import { type Place, summaryOf } from '../exports/routes.ts';
 import { ApiFailure, parse } from '../failure.ts';
-import type { createFiles, NewFile } from '../files/store.ts';
+import type { createFiles } from '../files/store.ts';
 import { createDue } from './due.ts';
 import { createEditions } from './store.ts';
 
 // For the whole: the renderer gives itself 60 seconds, and a proxy waits for 90.
 const TIMEOUT_MS = 75_000;
 
-/** Shared with the exports: the same places, the same count of the day, the same renderer. */
+// `{"output":"pdf-accessible"}` and some room.
+const MAX_FILE_REQUEST = 1000;
+
+/** Shared with the exports: the same places, the same count of the day, the same judge, the same renderer. */
 export type Making = {
   files: ReturnType<typeof createFiles>;
-  takePlace: (check: (request: FastifyRequest) => Promise<unknown>) => onRequestAsyncHookHandler;
-  /** Takes the body away, and sends it in one piece or in several. */
+  inPlace: <T>(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    work: (place: Place) => Promise<T>,
+  ) => Promise<T>;
+  allow: (request: FastifyRequest, definition: Definition) => Promise<Set<string>>;
+  requirePresent: (
+    summary: ReturnType<typeof summaryOf>,
+    present: DefinitionRecord,
+    judged: Set<string>,
+  ) => void;
   render: (
-    request: { body: unknown },
+    body: AsyncIterable<Uint8Array>,
     signal: AbortSignal,
-  ) => Promise<{ body: AsyncIterable<Uint8Array>; size: number; warnings: readonly string[] }>;
+  ) => Promise<{ file: AsyncIterable<Uint8Array>; size: number; warnings: readonly string[] }>;
   types: Record<ExportOutput, string>;
 };
 
-const bufferOf = ({ body }: FastifyRequest): Buffer => {
-  if (!Buffer.isBuffer(body)) throw new ApiFailure('invalid');
-  return body;
-};
 /** For the renderer. The document as it was received: the very bytes that are kept. */
-const askFor = (output: ExportOutput, document: Buffer[]) => ({
-  body: [Buffer.from(`{"output":"${output}","document":`), ...document, Buffer.from('}')],
-});
+async function* askFor(
+  output: ExportOutput,
+  document: AsyncIterable<Uint8Array>,
+): AsyncGenerator<Uint8Array> {
+  yield Buffer.from(`{"output":"${output}","document":`);
+  yield* document;
+  yield Buffer.from('}');
+}
 /** As for an export. */
 function tellOf(reply: FastifyReply, warnings: readonly string[]): void {
   if (warnings.length > 0) reply.header(EXPORT_WARNINGS_HEADER, warnings.join());
 }
-/** Aborted when the client leaves, or after a time. */
-function signalOf(raw: ServerResponse): AbortSignal {
-  const left = new AbortController();
-  const leave = () => left.abort(new ApiFailure('unavailable', { reason: 'CLIENT_LEFT' }));
-  if (raw.closed) leave();
-  raw.once('close', leave);
-  return AbortSignal.any([left.signal, AbortSignal.timeout(TIMEOUT_MS)]);
-}
+const limited = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]);
 
 function readRequest(body: Buffer) {
   const { name, document } = parse(freezeRequestSchema, outline(body));
@@ -74,7 +75,7 @@ function readRequest(body: Buffer) {
   const written = memberOf(body, 'results');
   if (written.length > MAX_RESULTS_BYTES) throw new ApiFailure('too-large');
   const results = parse(editionResultsSchema, JSON.parse(written.toString()));
-  return { name, results, revision: document.metadata.revision, document: memberOf(body, 'document') };
+  return { name, results, summary: summaryOf(document), document: memberOf(body, 'document') };
 }
 function requireBlocks(definition: Definition, results: EditionResults): void {
   const blocks = new Set(pageOf(definition).blocks.map(({ id }) => id));
@@ -86,7 +87,7 @@ export function editionRoutes(
   app: FastifyInstance,
   store: ReturnType<typeof createStore>,
   dependencies: Pick<Dependencies, 'database' | 'config' | 'now' | 'newId'>,
-  { files, takePlace, render, types }: Making,
+  { files, inPlace, allow, requirePresent, render, types }: Making,
 ): void {
   const editions = createEditions(dependencies);
   const catalogue = createCatalogue(dependencies);
@@ -128,83 +129,86 @@ export function editionRoutes(
 
   app.post(
     '/definitions/:id/editions',
-    {
-      bodyLimit: MAX_EXPORT_BYTES,
-      config: { ownLimit: true },
-      onRequest: takePlace((request) => store.revisionOf(request.user, idOf(request))),
-    },
-    async (request, reply) => {
-      const { username } = request.user;
-      const definitionId = idOf(request);
-      const { name, results, revision, document } = readRequest(bufferOf(request));
-      const current = await store.read(request.user, definitionId);
-      if (revision !== current.revision) throw new ApiFailure('invalid');
-      const { definition } = current;
-      requireBlocks(definition, results);
-      const sources = await layersOf(definition, request.log);
-      if (!(await files.hasRoom(username, document.length))) throw new ApiFailure('storage-quota');
+    { bodyLimit: MAX_EXPORT_BYTES, config: { ownLimit: true } },
+    (request, reply) =>
+      inPlace(request, reply, async (place) => {
+        const { username } = request.user;
+        const definitionId = idOf(request);
+        const present = await store.read(request.user, definitionId);
+        const { definition, revision } = present;
+        const judged = await allow(request, definition);
+        const whole = await place.read();
+        const { name, results, summary: asked, document } = readRequest(whole);
+        requirePresent(asked, present, judged);
+        requireBlocks(definition, results);
+        const sources = await layersOf(definition, request.log);
+        if (!(await files.hasRoom(username, document.length))) throw new ApiFailure('storage-quota');
 
-      const signal = signalOf(reply.raw);
-      const edition = dependencies.newId();
-      const common = { owner: username, definition: definitionId, edition, job: null, expiresAt: null };
-      const kept = files.open({ ...common, output: 'document', type: 'application/json' }, document.length);
-      let pdf: ReturnType<typeof files.open> | null = null;
-      try {
-        await kept.add(document);
-        const { body, size, warnings } = await render(askFor('pdf-accessible', [document]), signal);
-        pdf = files.open({ ...common, output: 'pdf-accessible', type: 'application/pdf' }, size);
-        for await (const part of body) await pdf.add(part);
-        signal.throwIfAborted();
-        const summary = await editions.freeze(
-          { id: edition, definitionId, revision, name, author: username, definition, results, sources },
-          kept,
-          pdf,
-        );
-        tellOf(reply, warnings);
-        return reply.code(201).send(summary);
-      } finally {
-        await kept.drop();
-        await pdf?.drop();
-      }
-    },
+        const signal = limited(place.signal);
+        const edition = dependencies.newId();
+        const common = { owner: username, definition: definitionId, edition, job: null, expiresAt: null };
+        const kept = files.open({ ...common, output: 'document', type: 'application/json' }, document.length);
+        let pdf: ReturnType<typeof files.open> | null = null;
+        try {
+          await kept.add(document);
+          const { file, size, warnings } = await render(
+            askFor('pdf-accessible', piecesOf(whole, document)),
+            signal,
+          );
+          pdf = files.open({ ...common, output: 'pdf-accessible', type: 'application/pdf' }, size);
+          for await (const part of file) await pdf.add(part);
+          signal.throwIfAborted();
+          const summary = await editions.freeze(
+            { id: edition, definitionId, revision, name, author: username, definition, results, sources },
+            kept,
+            pdf,
+          );
+          tellOf(reply, warnings);
+          reply.code(201);
+          return summary;
+        } finally {
+          await kept.drop();
+          await pdf?.drop();
+        }
+      }),
   );
 
   app.post(
     '/editions/:id/files',
-    {
-      bodyLimit: MAX_EXPORT_BYTES,
-      config: { ownLimit: true },
-      onRequest: takePlace(reach),
-    },
-    async (request, reply) => {
-      const { username } = request.user;
-      const { output } = parse(editionFileRequestSchema, outline(bufferOf(request)));
-      const { definitionId, summary } = await reach(request);
-      const known = summary.files.find((file) => file.output === output);
-      if (known) return known;
-      const type = types[output];
-      const source = summary.files.find((file) => file.output === 'document');
-      if (!source) throw new ApiFailure('unavailable', { reason: 'FILE_LOST' });
+    { bodyLimit: MAX_FILE_REQUEST, config: { ownLimit: true } },
+    (request, reply) =>
+      inPlace(request, reply, async (place) => {
+        const { username } = request.user;
+        const { definitionId, summary } = await reach(request);
+        const { output } = parse(editionFileRequestSchema, outline(await place.read(MAX_FILE_REQUEST)));
+        const known = summary.files.find((file) => file.output === output);
+        if (known) return known;
+        // The rules of today, for what was frozen before them: a new file shows its maps once more.
+        await allow(request, (await editions.content(summary.id)).definition);
+        const type = types[output];
+        const source = summary.files.find((file) => file.output === 'document');
+        if (!source) throw new ApiFailure('unavailable', { reason: 'FILE_LOST' });
 
-      const signal = signalOf(reply.raw);
-      const document: Buffer[] = [];
-      for await (const piece of files.pieces(source.id)) document.push(piece);
-      const { body, size, warnings } = await render(askFor(output, document), signal);
-      const file: NewFile = {
-        ...{ owner: username, definition: definitionId, edition: summary.id, job: null, output, type },
-        expiresAt: null,
-      };
-      const made = files.open(file, size);
-      try {
-        for await (const part of body) await made.add(part);
-        signal.throwIfAborted();
-        const trace = { definitionId, revision: summary.revision, author: username, output };
-        const added = await editions.addFile(made, trace);
-        tellOf(reply, warnings);
-        return reply.code(201).send(added);
-      } finally {
-        await made.drop();
-      }
-    },
+        const signal = limited(place.signal);
+        const { file, size, warnings } = await render(askFor(output, files.pieces(source.id)), signal);
+        const made = files.open(
+          {
+            ...{ owner: username, definition: definitionId, edition: summary.id, job: null, output, type },
+            expiresAt: null,
+          },
+          size,
+        );
+        try {
+          for await (const part of file) await made.add(part);
+          signal.throwIfAborted();
+          const trace = { definitionId, revision: summary.revision, author: username, output };
+          const added = await editions.addFile(made, trace);
+          tellOf(reply, warnings);
+          reply.code(201);
+          return added;
+        } finally {
+          await made.drop();
+        }
+      }),
   );
 }

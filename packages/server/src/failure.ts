@@ -11,6 +11,7 @@ const STATUS: Record<ApiErrorCode, number> = {
   'too-large': 413,
   'map-refused': 422,
   'job-running': 409,
+  'style-refused': 422,
   locked: 423,
   quota: 429,
   'export-quota': 429,

@@ -129,8 +129,19 @@ const indicatorsSchema = z.object({
 export const loadIndicators = (env: NodeJS.ProcessEnv): Indicator[] =>
   read(indicatorsSchema, env).INDICATORS_FILE;
 
+// The browser sends the token of the person there, and the security policy only lets it reach these origins.
+function isUnder(address: string, trusted: string): boolean {
+  const [one, two] = [new URL(address), new URL(trusted)];
+  return one.origin === two.origin && `${one.pathname}/`.startsWith(`${withoutEnd(two.pathname)}/`);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const values = read(envSchema, env);
+  const printUrl = values.DEPLOYMENT_FILE?.maps.printUrl;
+  if (printUrl && !values.TRUSTED_URLS.some((trusted) => isUnder(printUrl, trusted)))
+    throw new ConfigurationError(
+      'Configuration refused\nDEPLOYMENT_FILE: invalid at maps.printUrl: not under one of TRUSTED_URLS',
+    );
   return {
     databaseUrl: values.DATABASE_URL,
     renderUrl: values.RENDER_URL,

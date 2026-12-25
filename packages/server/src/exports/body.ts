@@ -1,7 +1,30 @@
+import { IncomingMessage } from 'node:http';
 import { ApiFailure } from '../failure.ts';
 
 // Two bodies of 40 MB must fit in the 300 MB of the service (scripts/pdf-checks/run.mjs measures it). Fastify holds a
 // body twice while it joins its pieces, and one accent makes a text of 80 MB of it.
+
+/** Gives its memory back now: until it is cleaned, a body that nobody reads any more takes the room of another. */
+export function release(body: Buffer | undefined): void {
+  // Never a piece of a memory that others use. Once: a second time is an error.
+  if (body?.length && body.length === body.buffer.byteLength) (body.buffer as ArrayBuffer).transfer(0);
+}
+
+const PIECE = 64 * 1024;
+/** The body, or a part of it, for the renderer. The whole is released once it is sent. Copies: Node may still be sending one after `release`. */
+export function piecesOf(body: Buffer, part = body): ReadableStream<Uint8Array> {
+  let at = 0;
+  return new ReadableStream({
+    pull(stream) {
+      if (part.length === 0) return stream.error(new Error('released'));
+      stream.enqueue(Buffer.from(part.subarray(at, at + PIECE)));
+      at += PIECE;
+      if (at < part.length) return;
+      release(body);
+      stream.close();
+    },
+  });
+}
 
 /** The body, held only once. Its size must be told, as browsers and proxies that wait for the whole body do. */
 export async function readOnce(
@@ -14,14 +37,21 @@ export async function readOnce(
   if (size > limit) throw new ApiFailure('too-large');
   const body = Buffer.allocUnsafeSlow(size);
   let read = 0;
-  for await (const part of stream) {
-    if (read + part.length > size) throw new ApiFailure('invalid');
-    body.set(part, read);
-    read += part.length;
+  try {
+    for await (const part of stream) {
+      if (read + part.length > size) throw new ApiFailure('invalid');
+      body.set(part, read);
+      read += part.length;
+      // Node gives each piece of a request a memory of its own. Another stream may still need its pieces.
+      if (stream instanceof IncomingMessage) release(part);
+    }
+    // Never the rest of the memory that was there.
+    if (read !== size) throw new ApiFailure('invalid');
+    return body;
+  } catch (error) {
+    release(body);
+    throw error;
   }
-  // Never the rest of the memory that was there.
-  if (read !== size) throw new ApiFailure('invalid');
-  return body;
 }
 
 // The longest text of a document, but for its files: the path of a drawing.
