@@ -77,7 +77,8 @@ describeWithDatabase('the catalogue', () => {
     expect(await reader('GET', '/api/settings')).toMatchObject({
       status: 200,
       body: {
-        ...{ trustedUrls: config.trustedUrls, timeZone: 'Etc/UTC', subjects: [], indicators: [], skins: [] },
+        ...{ trustedUrls: config.trustedUrls, publicUrls: config.publicUrls },
+        ...{ timeZone: 'Etc/UTC', subjects: [], indicators: [], skins: [] },
         ...{ ...config.deployment, rights: [] },
       },
     });

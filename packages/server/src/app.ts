@@ -109,9 +109,9 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       });
       const catalogue = createCatalogue(dependencies);
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
-        const { trustedUrls, timeZone, deployment } = config;
+        const { trustedUrls, publicUrls, timeZone, deployment } = config;
         const offered = await catalogue.offered(log);
-        return { trustedUrls, timeZone, ...offered, ...deployment, rights: user.rights };
+        return { trustedUrls, publicUrls, timeZone, ...offered, ...deployment, rights: user.rights };
       });
       catalogueRoutes(api, catalogue, config.deployment);
       const store = createStore(dependencies);

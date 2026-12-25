@@ -1,6 +1,8 @@
 export type MapErrorCode =
   | 'session-lost'
   | 'forbidden'
+  // A public server, which is asked without a token.
+  | 'sign-in-needed'
   | 'redirected'
   | 'not-found'
   | 'unreachable'
@@ -36,7 +38,7 @@ export function mapError(error: unknown, layer: string | null = null): MapError 
       return layer === null || layer === inner.layer ? inner : new MapError(inner.code, layer);
     const { code, details, name = '', message = '' } = inner as Partial<Error> & Coded;
     // Of `Auth`, which this package does not import, and of `lastCheck`, of which the SDK makes a plain copy.
-    if (code === 'session-lost' || code === 'redirected' || code === 'forbidden')
+    if (code === 'session-lost' || code === 'redirected' || code === 'forbidden' || code === 'sign-in-needed')
       return new MapError(code, layer);
     // A program of the SDK, or a part of its code, that did not come: it is not asked for again before the page is.
     if (/^(Runtime|Compile)Error$/.test(name) || /dynamically imported module/i.test(message))

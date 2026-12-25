@@ -20,6 +20,7 @@ import {
   compute,
   countOf,
   denominatorsOf,
+  isBlank,
   NONE,
   type Table,
 } from './compute.ts';
@@ -59,7 +60,7 @@ export type DataClient = {
     signal: AbortSignal,
     keys?: readonly string[],
   ): Promise<DataResult>;
-  /** By name, in French. Read once for the session. */
+  /** By name, in French, those without a code included. Read once for the session. */
   entities(zoning: Zoning, signal: AbortSignal): Promise<readonly EntityRow[]>;
   /**
    * The contours of the zones that the entity holds, or of the one that holds it. `around`: with its neighbours, to
@@ -225,10 +226,23 @@ function codesIn({ plan, tables }: ComputeInput): string[] {
   for (const [rank, { groupFields }] of plan.queries.entries()) {
     const field = groupFields.find(({ role }) => role === 'dimension')?.field;
     if (field === undefined) continue;
-    for (const row of tables[rank] ?? []) codes.add(String(cellOf(row, field) ?? NONE));
+    for (const row of tables[rank] ?? []) {
+      const code = cellOf(row, field);
+      codes.add(isBlank(code) ? NONE : String(code));
+    }
   }
   return [...codes];
 }
+/** Whether the layer gave its percentiles for two parts of one group, without a code and with a blank one. */
+const splitsBlank = ({ shape, measure, spread, groupFields }: PlannedQuery, table: Table = []) => {
+  if (shape !== 'groups' || (measure.kind !== 'percentile' && !spread)) return false;
+  const codes = groupFields.filter(({ role }) => role === 'dimension' || role === 'split');
+  const names = table
+    .map((row) => codes.map(({ field }) => cellOf(row, field)))
+    .filter((cells) => cells.some(isBlank))
+    .map((cells) => JSON.stringify(cells.map((cell) => (isBlank(cell) ? null : cell))));
+  return new Set(names).size < names.length;
+};
 /** The date comes from the server. Null: it is not one that a result can hold. */
 const updatedAt = ({ lastEditDate }: LayerCapabilities) =>
   lastEditDate !== null && lastEditDate >= 0 && lastEditDate < Date.UTC(10_000, 0, 1)
@@ -246,7 +260,12 @@ export function createDataClient({
   const send = createRequester(tokens, trustedUrls);
   // What the layers can do, in memory only. `fingerprint` reads it again each time.
   const known = new Map<string, LayerCapabilities>();
+  // Those that announce percentiles, and fail to give them.
+  const failing = new Set<string>();
   const shareLayer = createShare<LayerCapabilities>(false);
+  // Whether they count the empty values of a field. Only what an empty value has shown.
+  const countingEmpty = new Map<string, boolean>();
+  const shareEmpty = createShare<boolean>(false);
   // A block and its reference ask for the same rows at once. What is shown is always read again.
   const shareRows = createShare<ComputeInput>(false);
   const shareEntities = createShare<readonly EntityRow[]>(true);
@@ -256,7 +275,8 @@ export function createDataClient({
   const trimmed = (layerUrl: string) => layerUrl.replace(/\/+$/, '');
   const addressOf = ({ source }: Pick<Indicator, 'source'>) => trimmed(source.layerUrl);
   async function describe(url: string, signal: AbortSignal) {
-    const layer = parseCapabilities(await send(url, {}, signal));
+    const read = parseCapabilities(await send(url, {}, signal));
+    const layer = failing.has(url) ? { ...read, percentiles: false } : read;
     known.set(url, layer);
     return layer;
   }
@@ -357,6 +377,74 @@ export function createDataClient({
       },
     );
   }
+  /**
+   * Whether the server counts the empty values of a field too, as it does for the data of a file: a mean would be
+   * wrong without a sign. Only asked of a layer without percentiles: a file has none. Kept once an empty value has
+   * shown it: before that, the first one may come later.
+   */
+  const countsEmpty = (url: string, layer: LayerCapabilities, field: string, signal: AbortSignal) => {
+    const name = `${url} ${field}`;
+    return (
+      countingEmpty.get(name) ??
+      shareEmpty(name, signal, async (stop) => {
+        const count = (onStatisticField: string, outStatisticFieldName: string) => ({
+          ...{ statisticType: 'count', onStatisticField, outStatisticFieldName },
+        });
+        const outStatistics = JSON.stringify([count(layer.objectIdField, 'n'), count(field, 'c')]);
+        const params = { ...everyRow(layer), where: `(${field} IS NULL)`, outStatistics };
+        const [row] = rowsOf(await send(`${url}/query`, params, stop));
+        if (!row || countOf(project(row, ['n']), 'n') === 0) return false;
+        const counts = countOf(project(row, ['c']), 'c') > 0;
+        countingEmpty.set(name, counts);
+        return counts;
+      })
+    );
+  };
+  /** The tables of these queries, whose `c` never counts an empty value. */
+  async function loadCounted(
+    url: string,
+    layer: LayerCapabilities,
+    queries: readonly PlannedQuery[],
+    signal: AbortSignal,
+  ): Promise<Table[]> {
+    const fieldOf = ({ shape, measure }: PlannedQuery) =>
+      shape !== 'rows' && (measure.kind === 'sum' || measure.kind === 'mean') ? measure.field : null;
+    const fields = layer.percentiles
+      ? []
+      : [...new Set(queries.map(fieldOf))].filter((field) => field !== null);
+    const counting = await Promise.all(fields.map((field) => countsEmpty(url, layer, field, signal)));
+    const wrong = fields.filter((_, rank) => counting[rank]);
+    const again = queries.filter((query) => wrong.includes(fieldOf(query) ?? ''));
+    // The same groups, over the rows that have a value: their `n` is the `c` that was asked for.
+    const filled = again.map((query): PlannedQuery => {
+      const { where, outStatistics = '[]' } = query.params;
+      const rows = JSON.parse(outStatistics).filter((one: Json) => one.outStatisticFieldName === 'n');
+      const params = {
+        ...query.params,
+        ...{
+          where: `${where === '1=1' ? '' : `${where} AND `}(${fieldOf(query)} IS NOT NULL)`,
+          outStatistics: JSON.stringify(rows),
+        },
+      };
+      return { ...query, measure: { kind: 'count' }, params };
+    });
+    const tables = await load(url, layer, [...queries, ...filled], signal);
+    return queries.map((query, rank) => {
+      const table = tables[rank] ?? [];
+      const at = again.indexOf(query);
+      if (at < 0) return table;
+      const nameOf = (row: Table[number]) =>
+        JSON.stringify(query.groupFields.map(({ field }) => cellOf(row, field)));
+      const counts = new Map(
+        (tables[queries.length + at] ?? []).map((row) => [nameOf(row), countOf(row, 'n')] as const),
+      );
+      const counted = table.map((row) => ({ ...row, c: counts.get(nameOf(row)) ?? 0 }));
+      const isWhole = counted.filter((row) => counts.has(nameOf(row))).length === counts.size;
+      // Between the two answers.
+      if (!isWhole || counted.some((row) => row.c > countOf(row, 'n'))) throw new DataError('changed');
+      return counted;
+    });
+  }
   function gather(
     indicator: Indicator,
     asked: DataRequest,
@@ -376,11 +464,34 @@ export function createDataClient({
     const key = JSON.stringify([indicator, request, today, timeZone, except]);
     return shareRows(key, signal, (stop) =>
       reading(url, stop, async (layer, inner) => {
-        const plan = planRequest(indicator, request, layer, scope, except);
-        if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
-        const tables = await load(url, layer, plan.queries, inner);
+        const planFor = (able: LayerCapabilities) => {
+          const plan = planRequest(indicator, request, able, scope, except);
+          if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
+          return plan;
+        };
+        type Read = Pick<ComputeInput, 'plan' | 'tables'>;
+        const read = async (able: LayerCapabilities): Promise<Read> => {
+          const plan = planFor(able);
+          const tables = await loadCounted(url, able, plan.queries, inner);
+          // Two percentiles cannot be merged: from the rows.
+          return plan.queries.some((query, rank) => splitsBlank(query, tables[rank]))
+            ? read({ ...able, percentiles: false })
+            : { plan, tables };
+        };
+        const { plan, tables } = await read(layer).catch(async (error: DataError) => {
+          const asked = planFor(layer).queries.some(({ params }) =>
+            params.outStatistics?.includes('PERCENTILE'),
+          );
+          if (error.code !== 'query' || !asked) throw error;
+          const able = { ...layer, percentiles: false };
+          const found = await read(able);
+          failing.add(url);
+          known.set(url, able);
+          return found;
+        });
         const queriedAt = new Date(now()).toISOString();
-        return { indicator, request, plan, tables, updatedAt: updatedAt(layer), queriedAt };
+        const { domains } = layer;
+        return { indicator, request, plan, tables, domains, updatedAt: updatedAt(layer), queriedAt };
       }),
     );
   }
@@ -414,7 +525,8 @@ export function createDataClient({
     if (!entity || !configured) return;
     const zoning = zonings.find(({ id }) => id === entity.level);
     const rows = zoning ? await entities(zoning, stop) : [];
-    if (!rows.some(({ code }) => code === entity.code)) throw new DataError('refused', 'unknown-entity');
+    if (!rows.some(({ code }) => code !== '' && code === entity.code))
+      throw new DataError('refused', 'unknown-entity');
   }
   function dividedBy(indicator: Indicator, request: DataRequest, entity: Entity | null) {
     if (request.normaliseBy === null) return null;

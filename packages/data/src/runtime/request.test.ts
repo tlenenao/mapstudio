@@ -75,14 +75,22 @@ test('one POST, the token in its body only, no cookie and no redirection', async
   expect(init).toMatchObject({ method: 'POST', redirect: 'error', credentials: 'omit' });
   expect(JSON.stringify(init.headers)).not.toContain('secret');
 });
-test('a server that is not trusted gets no token, and cannot make it be renewed', async () => {
-  serve((_, index) => (index === 0 ? Response.json({ count: 3 }) : failure(499)));
-  const { send, tokens } = setup();
-  await send(`${FOREIGN}/query`, {}, never);
-  expect(await codeOf(send(`${FOREIGN}/query`, {}, never))).toBe('denied');
-  expect(calls.map(({ params }) => params)).toEqual([{ f: 'json' }, { f: 'json' }]);
-  expect([tokens.freshToken, tokens.refresh].map(({ mock }) => mock.calls.length)).toEqual([0, 0]);
-});
+test.each([
+  [499, 200],
+  [498, 200],
+  [401, 200],
+  [401, 401],
+])(
+  'a server that is not trusted gets no token, and cannot make it be renewed (%i, status %i)',
+  async (code, status) => {
+    serve((_, index) => (index === 0 ? Response.json({ count: 3 }) : failure(code, status)));
+    const { send, tokens } = setup();
+    await send(`${FOREIGN}/query`, {}, never);
+    expect(await codeOf(send(`${FOREIGN}/query`, {}, never))).toBe('sign-in-needed');
+    expect(calls.map(({ params }) => params)).toEqual([{ f: 'json' }, { f: 'json' }]);
+    expect([tokens.freshToken, tokens.refresh].map(({ mock }) => mock.calls.length)).toEqual([0, 0]);
+  },
+);
 test.each([
   'https://portal.example/server/sharing/rest/portals/self',
   'https://portal.example/server/rest/services/A/MapServer',

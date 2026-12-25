@@ -24,6 +24,7 @@ export const config: Config = {
   portalUrl: 'https://portal.example/portal',
   clientId: 'mapstudio',
   trustedUrls: ['https://server.example:6443/arcgis'],
+  publicUrls: ['https://open.example/arcgis'],
   timeZone: 'Etc/UTC',
   adminGroupId: 'a'.repeat(32),
   dataGroupId: 'd'.repeat(32),

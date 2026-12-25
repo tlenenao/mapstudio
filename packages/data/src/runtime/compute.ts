@@ -13,6 +13,7 @@ import {
   type SplitBy,
   type TimeUnit,
 } from '@mapstudio/core/schema';
+import type { LayerCapabilities } from '../planner/capabilities.ts';
 import { DataError, type Plan, type PlannedQuery, SPREAD } from '../planner/plan.ts';
 import { crossDisclose } from './cross.ts';
 import { disclose } from './disclosure.ts';
@@ -27,6 +28,7 @@ export type ComputeInput = {
   tables: readonly Table[];
   updatedAt: string | null;
   queriedAt: string;
+  domains?: LayerCapabilities['domains'];
   // Of the groups to show, whatever their size: those of another indicator, to lay both side by side. The rest
   // goes to the others. Only for the groups of a dimension.
   keys?: readonly string[];
@@ -50,6 +52,9 @@ export function columnsOf({ shape, measure, groupFields, spread }: PlannedQuery)
   if (fields.some((field) => names.includes(field.toLowerCase()))) throw unexpected();
   return [...new Set([...fields, ...names])];
 }
+
+/** The rows without a code, and those with an empty or a blank one, are one group. */
+export const isBlank = (code: Cell): boolean => String(code ?? '').trim() === '';
 
 export function cellOf(row: Table[number], column: string): Cell {
   const cell = Object.hasOwn(row, column) ? row[column] : undefined;
@@ -131,7 +136,10 @@ function tallyOf(row: Table[number], { shape, measure, spread }: PlannedQuery): 
   else tally.p = tally.c === 0 ? null : statistic;
   if (spread && tally.c > 0) {
     tally.spread = Object.keys(SPREAD).map((column) => numberOf(row, column) ?? Number.NaN);
-    if (!tally.spread.every((value, i, all) => value >= (all[i - 1] ?? -Infinity))) throw unexpected();
+    // Interpolated one by one: two equal ones may differ by their last digit.
+    const isAfter = (value: number, last: number) => value >= last - Math.abs(last) * 1e-9;
+    if (!tally.spread.every((value, i, all) => isAfter(value, all[i - 1] ?? value))) throw unexpected();
+    tally.spread = tally.spread.map((_, i, all) => Math.max(...all.slice(0, i + 1)));
   }
   return tally;
 }
@@ -264,6 +272,7 @@ export function compute({
   tables,
   updatedAt,
   queriedAt,
+  domains,
   keys: chosen,
 }: ComputeInput): DataResult {
   const { groupBy, splitBy, compare } = request;
@@ -331,10 +340,12 @@ export function compute({
     if (dimension === undefined) return null;
     const code = cellOf(row, dimension);
     if (code === NONE || code === OTHERS) throw unexpected();
-    const key = code === null ? NONE : String(code);
+    const key = isBlank(code) ? NONE : String(code);
     const labelField = field(roles[1]);
     const label = labelField === undefined ? null : cellOf(row, labelField);
-    const text = code === null ? 'Non renseigné' : String(label ?? code);
+    const named = (cell: Cell, name = '') => domains?.get(name)?.get(String(cell)) ?? cell;
+    const names = key === NONE ? [] : [named(label, labelField), named(code, dimension), code];
+    const text = names.map((name) => String(name ?? '')).find((name) => name.trim()) ?? 'Non renseigné';
     const known = labels.get(key) ?? new Map<string, number>();
     labels.set(key, known.set(text, (known.get(text) ?? 0) + n));
     return key;
