@@ -408,6 +408,18 @@ test('the whole log of these tests holds no token', () => {
   expect(service.lines.length).toBeGreaterThan(30);
   expect(service.log()).not.toMatch(/secret-token|token-amber/);
 });
+test('a policy and its signatures need the right on the settings, before the body is read', async () => {
+  for (const [method, url] of [
+    ['POST', '/api/catalogue/layer-policy'],
+    ['POST', '/api/catalogue/layer-policy/repairs/retire'],
+    ['GET', '/api/signatures'],
+  ] as const) {
+    // Neither JSON nor a policy.
+    const headers = { ...token, ...(method === 'POST' ? { 'content-type': 'application/json' } : {}) };
+    const r = await app.inject({ method, url, headers, ...(method === 'POST' ? { payload: '{' } : {}) });
+    expect([url, r.statusCode, r.json()]).toEqual([url, 403, { error: 'forbidden' }]);
+  }
+});
 test('an unknown tab or person is no reason to answer 500', async () => {
   const r = await app.inject({
     method: 'PUT',

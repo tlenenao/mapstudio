@@ -71,6 +71,18 @@ export type Database = {
     created_by: ColumnType<string | null, string | null | undefined>;
     created_at: Date;
   };
+  /** One row for each version. Only `retired` ever changes. */
+  map_styles: {
+    id: string;
+    version: number;
+    owner: string;
+    layer: string;
+    /** Those of the content: a column, so that a list finds them. */
+    groups: string[];
+    content: Json<unknown>;
+    retired: boolean;
+    created_at: Date;
+  };
   /** The images of each person. A row never changes. */
   assets: {
     id: string;

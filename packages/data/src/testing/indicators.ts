@@ -87,10 +87,12 @@ export const SETTINGS: AppSettings = {
   subjects: [],
   indicators: [REPAIRS],
   skins: [],
+  policies: [],
   zonings: [],
   licences: [],
   defaultLicence: null,
   projection: null,
   charter: null,
+  maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
   rights: [],
 };

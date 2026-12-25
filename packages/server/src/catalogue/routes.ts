@@ -10,6 +10,7 @@ import {
   type Right,
   retireRequestSchema,
   SKINS,
+  signaturesToReview,
 } from '@mapstudio/core';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -21,6 +22,7 @@ const NEEDED: Record<CatalogueKind, Right> = {
   subject: 'indicators',
   indicator: 'indicators',
   skin: 'settings',
+  'layer-policy': 'settings',
 };
 const kindSchema = z.object({ kind: catalogueKindSchema });
 const entrySchema = kindSchema.extend({ id: idSchema });
@@ -65,6 +67,19 @@ export function catalogueRoutes(
     if (!request.user.rights.includes(NEEDED[kindOf(request)])) throw new ApiFailure('forbidden');
   };
 
+  // What the person in charge of the data allowed, and an indicator has changed since.
+  app.get(
+    '/signatures',
+    {
+      onRequest: async ({ user }) => {
+        if (!user.rights.includes('settings')) throw new ApiFailure('forbidden');
+      },
+    },
+    async ({ log }) => {
+      const { policies, indicators } = await catalogue.protection(new Set(), log);
+      return { items: signaturesToReview(policies, indicators) };
+    },
+  );
   app.get('/catalogue/:kind', async (request) => ({
     items: await catalogue.list(kindOf(request), request.log),
   }));
