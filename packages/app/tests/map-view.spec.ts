@@ -680,13 +680,13 @@ test('twenty maps, opened and closed, leave nothing', async ({ page, context }) 
     expect(await view.open(STATE)).toBe('done');
     await view.close();
   };
-  // The SDK keeps what it loads at first.
-  for (let i = 0; i < 5; i++) await cycle();
+  // The SDK keeps what it loads at first, and once more about 1 MB before the tenth map.
+  for (let i = 0; i < 10; i++) await cycle();
   const [before, workers] = [await held(), page.workers().length];
-  for (let i = 0; i < 15; i++) await cycle();
+  for (let i = 0; i < 10; i++) await cycle();
   expect(page.workers()).toHaveLength(workers);
   expect(await view.left()).toBe(0);
-  expect((await held()) / before).toBeLessThan(1.1);
+  expect((await held()) / before).toBeLessThan(1.05);
 });
 test('an opening that is given up leaves nothing', async ({ page }) => {
   const view = await begin(page);
