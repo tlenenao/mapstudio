@@ -119,15 +119,12 @@ function candidates(layer: LayerFacts, field: string | null, context: SuggestCon
   const colored = { palette: ordered, normalise };
   const classes = make('classes', colored);
   const gradient = make('gradient', colored);
-  const others = [
-    make('classes', colored, { method: 'quantile', classes: 4 }),
-    make('classes', colored, { method: 'equal-interval', classes: 3 }),
-  ];
+  const quantiles = make('classes', colored, { method: 'quantile', classes: 4 });
   if (!amount) {
     const both = divisor ? [make('color-size', colored, { field: divisor, second: field })] : [];
-    return [classes, ...both, gradient, ...others];
+    return [classes, ...both, gradient, quantiles];
   }
-  if (negative) return [classes, gradient, ...others];
+  if (negative) return [classes, gradient, quantiles];
   const { min, max } = SIZES[geometry];
   return [
     make('size'),
@@ -137,7 +134,7 @@ function candidates(layer: LayerFacts, field: string | null, context: SuggestCon
     ...(geometry === 'polygon' ? [make('dot-density', { palette: { kind: 'series' } })] : []),
     gradient,
     make('size', { opacity: 0.6, size: { min, max: 1.6 * max } }),
-    ...others,
+    quantiles,
   ];
 }
 

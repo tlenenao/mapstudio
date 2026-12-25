@@ -58,7 +58,17 @@ test('a gradient colours its bars, and the other drawings have one colour', () =
 });
 
 test('no value: a sentence', () => {
-  for (const none of [[], binsOf([0, 0])]) {
+  const without = [
+    [],
+    binsOf([0, 0]),
+    [{ from: Number.NaN, to: Number.NaN, count: 3 }],
+    // Its width is more than a number can hold.
+    [
+      { from: -1e308, to: 0, count: 1 },
+      { from: 0, to: 1.7e308, count: 3 },
+    ],
+  ];
+  for (const none of without) {
     const root = drawHistogram(none, THREE, PANEL);
     expect(faults(root, 70, 25)).toEqual([]);
     expect(textsOf(root)).toEqual(['Aucune valeur']);

@@ -60,18 +60,20 @@ const POLICY: LayerPolicy = {
 };
 const typesOf = (specs: readonly StyleSpec[]) => specs.map(({ type }) => type);
 
-test.each(THEMES)('four to six styles for every field that can be drawn: $ref', (theme) => {
+test.each(THEMES)('three to six styles for every field that can be drawn: $ref', (theme) => {
   for (const layer of [ZONES, POINTS, LINES])
     for (const field of ['repairs', 'rate', 'name', null]) {
       const context = { ...CONTEXT, theme };
       const offered = suggest(layer, field, context);
       const name = `${layer.key} ${field}: ${typesOf(offered)}`;
-      expect(offered.length, name).toBeGreaterThanOrEqual(4);
+      expect(offered.length, name).toBeGreaterThanOrEqual(3);
       expect(offered.length, name).toBeLessThanOrEqual(6);
       expect(new Set(offered.map((spec) => JSON.stringify(spec))).size, name).toBe(offered.length);
       for (const spec of offered) {
         expect(styleSpecSchema.parse(spec)).toEqual(spec);
         expect(diagnose(spec, layer, context)).toEqual([]);
+        // One high value would leave classes empty, and all the others in one colour.
+        expect(spec.method).not.toBe('equal-interval');
         expect(spec.field === field || spec.second === field).toBe(true);
       }
     }
@@ -105,7 +107,7 @@ test('a ratio has no size: its colour goes with the size of what it divides', ()
 test('values below zero: two colours around it, and no size', () => {
   const offered = suggest(POINTS, 'repairs', { ...CONTEXT, negative: true });
   expect(offered[0]?.palette).toEqual({ kind: 'diverging', reversed: false, center: 0 });
-  expect(offered.length).toBeGreaterThanOrEqual(4);
+  expect(offered.length).toBeGreaterThanOrEqual(3);
   for (const type of typesOf(offered)) expect(['classes', 'gradient']).toContain(type);
 });
 

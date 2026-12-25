@@ -83,11 +83,21 @@ function drawnSizes(renderer: Renderer): number[] {
   if (renderer.type === 'heatmap' || renderer.type === 'dotDensity') return [];
   const variable = renderer.visualVariables?.find((one) => one.type === 'sizeInfo');
   if (variable) {
-    const sizes =
-      variable.stops?.map(({ size }) => size) ??
-      [variable.minSize, variable.maxSize].filter((size) => size !== undefined);
-    // In proportion to the value, from nothing for zero: no smallest size can be asked of it, only a largest one.
-    return variable.stops?.[0]?.value === 0 && sizes[0] === 0 ? [Math.max(...sizes)] : sizes;
+    const { minDataValue, maxDataValue, minSize, maxSize } = variable;
+    // The schema wants stops, or the four numbers.
+    const stops = variable.stops ?? [
+      { value: minDataValue as number, size: minSize as number },
+      { value: maxDataValue as number, size: maxSize as number },
+    ];
+    const last = stops.at(-1) as (typeof stops)[number];
+    // The area, or the size, follows the value, from nothing for zero.
+    const follows = (power: number) =>
+      stops.every(
+        ({ value, size }) => Math.abs(size - last.size * (value / last.value) ** power) <= 0.01 * last.size,
+      );
+    const isProportional = stops[0]?.value === 0 && (follows(0.5) || follows(1));
+    // No smallest size can be asked of it, only a largest one.
+    return isProportional ? [last.size] : stops.map(({ size }) => size);
   }
   const symbols =
     renderer.type === 'simple'

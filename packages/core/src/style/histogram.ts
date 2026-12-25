@@ -26,11 +26,12 @@ function colorAt(renderer: Renderer, value: number): readonly number[] | null | 
  */
 export function drawHistogram(bins: readonly Bin[], renderer: Renderer, context: DrawContext): SvgNode {
   const most = max(bins.map(({ count }) => count));
-  if (most === 0) return message(context, 'Aucune valeur');
+  const [low, high] = [bins[0]?.from ?? 0, bins.at(-1)?.to ?? 0];
+  const range = high - low;
+  // Nor ends that are missing, or too far from each other for a number.
+  if (most === 0 || !Number.isFinite(range)) return message(context, 'Aucune valeur');
   const pen = createPen(context, Math.min(context.body, 8));
   const { width, em, theme } = pen;
-  const [low, high] = [(bins[0] as Bin).from, (bins.at(-1) as Bin).to];
-  const range = high - low;
   const bottom = pen.height - pen.line;
   const x = (value: number) => ((value - low) / range) * width;
   const bar = (left: number, right: number, count: number, value: number) => {

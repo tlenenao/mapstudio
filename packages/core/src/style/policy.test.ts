@@ -149,6 +149,25 @@ test('the smallest size does not refuse symbols that grow from zero, the largest
       'size style.spec.size.max',
     ]);
   }
+  // Two numbers instead of stops, in proportion too.
+  const four = styled(spec('size', { size: { min: 5, max: 20 } }), proportional(0, 20));
+  expect(found(four, { ...OPEN, size: { min: 5, max: 20 } })).toEqual([]);
+  // From zero, but by steps: small symbols for most of the values.
+  const steps: Renderer = {
+    ...(simple(8) as Extract<Renderer, { type: 'simple' }>),
+    visualVariables: [
+      {
+        ...{ type: 'sizeInfo', field: 'cost' },
+        stops: [
+          { value: 0, size: 0 },
+          { value: 1, size: 0.5 },
+          { value: 100, size: 0.5 },
+          { value: 101, size: 20 },
+        ],
+      },
+    ],
+  };
+  expect(found(styled(null, steps), { ...OPEN, size: { min: 5, max: 20 } })).toEqual(['size style.renderer']);
   // That of a scale which starts elsewhere is judged.
   const small = styled(spec('size', { size: { min: 5, max: 20 } }), proportional(1, 20));
   expect(found(small, { ...OPEN, size: { min: 5, max: 20 } })).toEqual(['size style.renderer']);
