@@ -12,6 +12,7 @@ const STYLE: MapStyle = {
     type: 'simple',
     symbol: { type: 'esriSMS', style: 'esriSMSCircle', color: [0, 0, 0, 255], size: 8 },
   },
+  edited: false,
   labels: null,
   groups: ['b'.repeat(32)],
 };
@@ -19,8 +20,11 @@ const accepts = (changes: object) => mapStyleSchema.safeParse({ ...STYLE, ...cha
 
 test('a shared style holds a style for one layer, and the groups that see it', () => {
   expect(mapStyleSchema.parse(STYLE)).toEqual(STYLE);
-  const list = { items: [{ style: STYLE, mine: true }] };
+  const list = { items: [{ style: STYLE, mine: true, owner: 'amber' }] };
   expect(styleListSchema.parse(list)).toEqual(list);
+  // Kept before it was told.
+  const { edited: _, ...old } = STYLE;
+  expect(mapStyleSchema.parse(old)).toEqual(STYLE);
   // Written by an expert.
   expect(accepts({ spec: null, groups: [] })).toBe(true);
   for (const wrong of [
