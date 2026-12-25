@@ -77,3 +77,13 @@ test.each([
     rmSync(dir, { recursive: true });
   }
 });
+
+test('the tests of the application do without them too', async () => {
+  const { z } = await import('../core/src/schema/zod.ts');
+  expect(z.string()).toHaveProperty('regex');
+  expect(z.string()).not.toHaveProperty('email');
+  const { extensions } = await import('@tiptap/core');
+  const commands = extensions.Commands.config.addCommands?.call({} as never);
+  expect(commands).toHaveProperty('toggleMark');
+  expect(commands).not.toHaveProperty('wrapIn');
+});
