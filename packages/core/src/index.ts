@@ -6,6 +6,7 @@ export * from './charts/index.ts';
 export * from './create/index.ts';
 export * from './disclosure/index.ts';
 export * from './document/index.ts';
+export * from './entry/index.ts';
 export * from './facts/index.ts';
 export * from './history/index.ts';
 export * from './layout/index.ts';

@@ -32,6 +32,31 @@
     height: auto;
   }
 }
+/* The state of the save, and beside it what can be done with the whole infographic. */
+.top {
+  display: flex;
+  align-items: start;
+  gap: var(--ms-space-2) var(--ms-space-4);
+
+  & > :first-child {
+    flex: 1;
+    min-width: 0;
+  }
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ms-space-2);
+
+  & p {
+    margin: 0;
+  }
+  & button {
+    min-height: 2.75rem;
+  }
+}
 .header,
 .account {
   display: flex;
