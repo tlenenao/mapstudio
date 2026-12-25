@@ -1,5 +1,6 @@
 import fastifyStatic from '@fastify/static';
 import {
+  composeRequestSchema,
   EXPORT_WARNINGS_HEADER,
   exportRequestSchema,
   MAX_EXPORT_BYTES,
@@ -8,6 +9,7 @@ import {
 } from '@mapstudio/core';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Browsers } from './browsers.ts';
+import { composePage } from './compose.ts';
 import { exportFile, exportPrinterFile } from './export.ts';
 import { failure, tooLarge } from './failure.ts';
 import { readFonts } from './files.ts';
@@ -90,6 +92,14 @@ export function buildRender(
     if (pdf.length > MAX_FILE_BYTES) throw tooLarge();
     if (warnings.length > 0) reply.header(EXPORT_WARNINGS_HEADER, warnings.join());
     return pdf;
+  });
+  // A page with its figures, already masked, for a job that no browser accompanies.
+  app.post('/compose', { bodyLimit: MAX_EXPORT_BYTES }, async (request, reply) => {
+    const { success, data } = composeRequestSchema.safeParse(request.body);
+    if (!success) throw failure(400, 'Not a page to compose');
+    const left = new AbortController();
+    reply.raw.once('close', () => left.abort(failure(499, 'The client left')));
+    return composePage(browsers, data, left.signal);
   });
   return app;
 }

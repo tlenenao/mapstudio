@@ -1,7 +1,25 @@
-import type { ComputedBlock, ComputedDocument } from '@mapstudio/core';
+import {
+  type Block,
+  type BlockOf,
+  type ComposeRequest,
+  type ComputedBlock,
+  type ComputedDocument,
+  composeRequestSchema,
+  composeResponseSchema,
+  type DataResult,
+  DEFAULT_THEME,
+  frozenLayoutOf,
+  newDefinition,
+  plainText,
+} from '@mapstudio/core';
+import { LOCATED } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
+import { composeIn } from '../../render/src/compose.ts';
 import { blockOf, documentOf, lineOf, paragraphOf, textOf } from '../../render/src/testing/documents.ts';
+import { dataBlock } from '../src/blocks/data-blocks.ts';
+import { EXAMPLES } from '../src/examples/index.ts';
 import { expect, test } from './fixtures.ts';
+import type { Found } from './pages/examples.tsx';
 
 // As the renderer does.
 const draw = async (page: Page, document: ComputedDocument, layer?: 'below' | 'above', marks?: number) => {
@@ -197,4 +215,96 @@ test('says that it cannot draw, then draws the next document', async ({ page }) 
   await expect(draw(page, broken)).rejects.toThrow('width');
   await draw(page, document);
   await expect(page.locator('body')).toHaveText('Après');
+});
+
+const composed = async (page: Page, request: ComposeRequest) =>
+  composeResponseSchema.parse(await composeIn(page, composeRequestSchema.parse(request)));
+const text = (
+  role: BlockOf<'text'>['role'],
+  slot: 'banner' | 'side' | 'main',
+  words: string | null,
+): Block => ({
+  ...{ id: `${role}-${slot}`, type: 'text', role, alt: null, mode: words === null ? 'auto' : 'locked' },
+  placement: { mode: 'grid', slot, order: 0, span: null },
+  text: words === null ? [] : [{ kind: 'body', align: 'left', runs: [{ text: words }] }],
+});
+const requestOf = (...blocks: Block[]): ComposeRequest => ({
+  definition: { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks }] },
+  ...{ layout: null, theme: DEFAULT_THEME, timeZone: 'Europe/Berlin', results: [] },
+  metadata: { author: 'Zoé Exemple', date: '2026-01-15T09:00:00.000Z', revision: 3 },
+  about: { indicators: [], subjects: [], entityName: null, licences: [], defaultLicence: null },
+});
+const wordsIn = (document: ComputedDocument, id: string) => {
+  const content = document.pages[0]?.blocks.find((block) => block.id === id)?.content;
+  if (content?.kind !== 'text') return '';
+  return content.paragraphs
+    .flatMap(({ lines }) => lines.map(({ runs }) => runs.map((run) => run.text).join('')))
+    .join('');
+};
+
+for (const { id, name } of EXAMPLES)
+  test(`${name}: composed without the editor, the same lines in the same frames`, async ({ page }) => {
+    await page.goto(`/tests/pages/examples.html?id=${id}`);
+    await page.waitForFunction(() => 'found' in window);
+    const { request, document } = await page.evaluate(() => (window as unknown as { found: Found }).found);
+    await page.goto('/render');
+    const answer = await composed(page, request);
+    expect(answer.document).toEqual(document);
+    expect(answer.problems).toEqual([]);
+    // 480 pixels wide, in the header of the PNG, and light enough for a list.
+    const thumbnail = Buffer.from(answer.thumbnail, 'base64');
+    expect(thumbnail.readUInt32BE(16)).toBe(480);
+    expect(thumbnail.length).toBeLessThan(200_000);
+    // The drawing of the export is still that of before.
+    await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+  });
+test('writes the automatic texts for the entity of the page, and leaves those of the author', async ({
+  page,
+}) => {
+  const kpi = dataBlock('kpi', 'kpi', LOCATED);
+  const request = requestOf(text('title', 'banner', null), text('body', 'main', 'Texte de l’auteur'), kpi);
+  request.definition.parameters.entity = { level: 'zone', code: 'Z02' };
+  const { sentence, dimensions } = LOCATED;
+  const result: DataResult = {
+    ...{ indicator: 'repairs@1', name: LOCATED.name, unit: '', decimals: 0, additivity: 'sum' },
+    ...{ direction: 'neutral', period: null, grouping: { kind: 'none' }, compare: 'none', points: [] },
+    total: 20,
+    source: { label: 'Atelier d’exemple', updatedAt: null, queriedAt: '2026-01-15T09:00:00.000Z' },
+  };
+  const indicator = { ref: 'repairs@1', name: LOCATED.name, sentence };
+  const answer = await composed(page, {
+    ...request,
+    results: [{ ...{ block: 'kpi', result, others: [], reference: null, shapes: null } }],
+    about: {
+      ...request.about,
+      indicators: [{ ...indicator, dimensions: dimensions.map(({ id, zoning }) => ({ id, zoning })) }],
+      entityName: 'Zone 2',
+    },
+  });
+  expect(wordsIn(answer.document, 'title-banner')).toContain('Zone 2');
+  const [title, body] = answer.definition.pages[0]?.blocks ?? [];
+  expect(title).toMatchObject({ mode: 'auto' });
+  expect(title?.type === 'text' && plainText(title.text)).toContain('Zone 2');
+  expect(body).toEqual(request.definition.pages[0]?.blocks[1]);
+});
+test('says what the page could not show, and composes the rest of it', async ({ page }) => {
+  const long = 'Une phrase qui se répète. '.repeat(190);
+  const answer = await composed(
+    page,
+    requestOf(text('body', 'side', long), text('body', 'main', 'Atelier 漢')),
+  );
+  expect(answer.problems).toContainEqual({ block: 'body-side', kind: 'too-long', detail: '' });
+  expect(answer.problems).toContainEqual({ block: 'body-main', kind: 'missing-glyph', detail: '漢' });
+  expect(wordsIn(answer.document, 'body-main')).toContain('Atelier');
+});
+test('uses the lines saved with the page while its text is the same', async ({ page }) => {
+  const request = requestOf(text('body', 'main', 'Texte de l’auteur'));
+  const { document, layout } = await composed(page, request);
+  expect(layout).toEqual(frozenLayoutOf(document));
+  // As an older browser may have measured them.
+  const [paragraph] = layout.paragraphs;
+  const line = paragraph?.lines[0];
+  if (!paragraph || !line) throw new Error('No line');
+  const older = { ...layout, paragraphs: [{ ...paragraph, lines: [{ ...line, width: line.width + 0.5 }] }] };
+  expect((await composed(page, { ...request, layout: older })).layout).toEqual(older);
 });

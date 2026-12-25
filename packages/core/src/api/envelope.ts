@@ -21,6 +21,16 @@ export const uuidSchema = z.uuid().toLowerCase();
 // The largest integer of a PostgreSQL column.
 export const revisionSchema = z.int().min(1).max(2_147_483_647);
 
+const isTimeZone = (timeZone: string) => {
+  try {
+    return !!new Intl.DateTimeFormat('en', { timeZone });
+  } catch {
+    return false;
+  }
+};
+// An unknown one throws at each use.
+export const timeZoneSchema = z.string().refine(isTimeZone);
+
 // Not `definitionSchema`: an older definition is migrated, and a more recent one is named.
 export const storedDefinitionSchema = z.unknown().transform((input, context): Definition => {
   try {

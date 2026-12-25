@@ -87,7 +87,7 @@ const blocks = maps.map((id, order) => ({
   placement: { mode: 'grid', slot: 'main', order, span: null },
 }));
 const drawn = { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks }] };
-for (const who of ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth']) {
+for (const who of ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth']) {
   const definition = JSON.stringify({ definition: drawn, layout: null });
   ids[who] = JSON.parse((await post(who, '/definitions', definition)).file).id;
 }
@@ -122,6 +122,7 @@ try {
     references: { heavy, ...references },
     varied,
     raw,
+    composition,
   } = await readReferences(browser, 21068, { seed: 4, count: 12 });
   const names = Object.keys(references);
   const files = {};
@@ -549,6 +550,37 @@ try {
   };
   await check('memory of the renderer, two A3 at once', '1536 MB', async () => {
     await twoAtOnce(references.a3, 'png');
+    const peak = peakOf('render');
+    assert.ok(peak < 1536, `${Math.round(peak)} MB`);
+    return `${Math.round(peak)} MB`;
+  });
+  // Asked from inside: the renderer is not reachable from here.
+  const composing = async () => {
+    const script = `const chunks = [];
+      for await (const chunk of process.stdin) chunks.push(chunk);
+      const start = performance.now();
+      const headers = { 'content-type': 'application/json' };
+      const body = Buffer.concat(chunks);
+      const response = await fetch('http://127.0.0.1:21001/compose', { method: 'POST', headers, body });
+      const { problems, thumbnail } = await response.json();
+      const seconds = (performance.now() - start) / 1000;
+      console.log(JSON.stringify({ status: response.status, seconds, problems, size: thumbnail?.length }));`;
+    const file = resolve(import.meta.dirname, '../../deploy/compose.yaml');
+    const node = ['node', '--input-type=module', '-e', script];
+    const running = promisify(execFile)('docker', ['compose', '-f', file, 'exec', '-T', 'render', ...node]);
+    running.child.stdin.end(JSON.stringify(composition));
+    const answer = JSON.parse((await running).stdout);
+    assert.deepEqual([answer.status, answer.problems], [200, []]);
+    assert.ok(answer.size > 0);
+    return answer.seconds;
+  };
+  await check('a page composed without the editor, median of 5', '< 20 s', async () => {
+    const times = [];
+    for (let i = 0; i < 5; i++) times.push(await composing());
+    return `${times.sort((a, b) => a - b)[2].toFixed(2)} s`;
+  });
+  await check('memory of the renderer, two compositions and an A3 at once', '1536 MB', async () => {
+    await Promise.all([composing(), composing(), exportOf(references.a3, 'png', 'ninth')]);
     const peak = peakOf('render');
     assert.ok(peak < 1536, `${Math.round(peak)} MB`);
     return `${Math.round(peak)} MB`;

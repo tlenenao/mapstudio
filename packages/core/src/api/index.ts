@@ -2,11 +2,12 @@ import { formatIdSchema, frozenLayoutSchema, idSchema } from '../schema/index.ts
 import { z } from '../schema/zod.ts';
 import { refusalKindSchema } from '../style/policy.ts';
 import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
-import { revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.ts';
+import { revisionSchema, storedDefinitionSchema, timeZoneSchema, uuidSchema } from './envelope.ts';
 
 export * from './assets.ts';
 export * from './bin.ts';
 export * from './catalogue.ts';
+export * from './compose.ts';
 export * from './editions.ts';
 export * from './export.ts';
 export * from './jobs.ts';
@@ -23,18 +24,10 @@ const momentSchema = z.iso.datetime();
 export const appConfigSchema = z.strictObject({ portalUrl: z.string(), clientId: z.string() });
 export type AppConfig = z.infer<typeof appConfigSchema>;
 
-const isTimeZone = (timeZone: string) => {
-  try {
-    return !!new Intl.DateTimeFormat('en', { timeZone });
-  } catch {
-    return false;
-  }
-};
 // Once signed in: addresses of layers, filters and thresholds need not be public.
 export const appSettingsSchema = z.strictObject({
   trustedUrls: z.array(z.string()),
-  // An unknown one throws at each use.
-  timeZone: z.string().refine(isTimeZone),
+  timeZone: timeZoneSchema,
   ...catalogueFields,
   ...deploymentFields,
   // Those of the person who asks.

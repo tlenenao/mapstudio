@@ -41,6 +41,7 @@ const compositionOf = (title: string, problems: readonly BlockProblem[]): Compos
     pages: [{ format: 'a4-portrait', blocks: state.blocks }],
     metadata: { author: 'demo', date: '2026-01-15T09:00:00.000Z', revision: 1 },
   },
+  page: {} as Composition['page'],
   layout: {} as Composition['layout'],
   problems,
   facts: [],

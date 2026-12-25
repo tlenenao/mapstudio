@@ -43,6 +43,7 @@ const compositionOf = (
     pages: [{ format: 'a4-portrait', blocks: drawn ?? [textBlock('title', ['h1', 'Titre'])] }],
     metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1 },
   },
+  page: {} as Composition['page'],
   layout: {} as Composition['layout'],
   problems,
   facts: [],

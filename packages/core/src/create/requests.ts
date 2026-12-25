@@ -179,7 +179,7 @@ function isAligned(unit: TimeUnit, { from, to }: { from: string; to: string }): 
 /** The entity of the page is shown among the others of its level. */
 export const isAmongPeers = (
   { groupBy }: DataRequest,
-  { dimensions }: Indicator,
+  { dimensions }: { dimensions: readonly Pick<Indicator['dimensions'][number], 'id' | 'zoning'>[] },
   entity: Choice['entity'],
 ): boolean =>
   groupBy.kind === 'dimension' &&
