@@ -19,7 +19,7 @@ const DENSITIES: Record<Density, { margin: number; gutter: number; body: number 
   dense: { margin: 10, gutter: 4, body: 9 },
 };
 // Points: 7 pt in print, 12 px on screen.
-const MIN_BODY = { print: 7, screen: 9 };
+export const MIN_BODY = { print: 7, screen: 9 };
 const ROWS: Record<FormatId, number> = {
   'a4-portrait': 16,
   'a4-landscape': 9,

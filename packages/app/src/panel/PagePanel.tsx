@@ -1,4 +1,22 @@
-import { type Definition, type PageTheme, SKINS, type Zoning } from '@mapstudio/core';
+import {
+  changeTemplate,
+  type Definition,
+  type Density,
+  densitySchema,
+  FORMATS,
+  type FormatId,
+  formatIdSchema,
+  GRID_TEMPLATE,
+  gridOf,
+  type PageTheme,
+  rectOf,
+  SKINS,
+  slotIdSchema,
+  TEMPLATES,
+  type Template,
+  templateIn,
+  type Zoning,
+} from '@mapstudio/core';
 import type { DataClient } from '@mapstudio/data';
 import { type ReactNode, useId } from 'react';
 import { EntityFields } from '../data/EntityFields.tsx';
@@ -45,6 +63,63 @@ function Thumbnail({ theme }: { theme: PageTheme }): ReactNode {
   );
 }
 
+type Look = { template: Template; format: FormatId; density: Density };
+type Option = Look & { value: string; name: string; note?: string };
+/** Where the slots are, on a page in small. */
+function Sketch({ template, format, density }: Look): ReactNode {
+  const { width, height } = FORMATS[format];
+  const grid = gridOf(format, density);
+  const slots = template.slots(format);
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true" className={styles.sketch}>
+      {slotIdSchema.options.map((slot) => (
+        <rect key={slot} {...rectOf(grid, slots[slot])} data-slot={slot} />
+      ))}
+    </svg>
+  );
+}
+function Sketches({
+  title,
+  value,
+  options,
+  onChange,
+}: {
+  title: string;
+  value: string;
+  options: readonly Option[];
+  onChange: (option: Option) => void;
+}): ReactNode {
+  const id = useId();
+  return (
+    <div role="radiogroup" aria-labelledby={id} className={styles.sketches}>
+      <h3 id={id} className={styles.label}>
+        {title}
+      </h3>
+      {options.map((option) => (
+        <label key={option.value} className={styles.choice}>
+          <input
+            type="radio"
+            name={id}
+            checked={option.value === value}
+            aria-labelledby={`${id}-${option.value}`}
+            aria-describedby={option.note && `${id}-${option.value}-note`}
+            onChange={() => onChange(option)}
+          />
+          <Sketch {...option} />
+          <span id={`${id}-${option.value}`} className={styles.name}>
+            {option.name}
+          </span>
+          {option.note && (
+            <span id={`${id}-${option.value}-note`} className={styles.note}>
+              {option.note}
+            </span>
+          )}
+        </label>
+      ))}
+    </div>
+  );
+}
+
 /** The settings of the page, when no block is selected. */
 export function PagePanel({
   definition,
@@ -58,7 +133,13 @@ export function PagePanel({
   entities: DataClient['entities'];
 }): ReactNode {
   const id = useId();
-  const { theme: chosen, entity } = definition.parameters;
+  const { theme: chosen, entity, format } = definition.parameters;
+  const { ref, density } = definition.template;
+  const look: Look = {
+    template: templateIn(definition),
+    format,
+    density: density === 'auto' ? 'standard' : density,
+  };
   const skins = SKINS.flatMap((skin) => {
     const theme = skinTheme(`${skin.id}@${skin.version}`);
     return theme ? [{ ...skin, theme }] : [];
@@ -76,6 +157,43 @@ export function PagePanel({
           }
         />
       )}
+      <Sketches
+        title={say.template}
+        value={ref}
+        options={[...TEMPLATES, GRID_TEMPLATE].map((template) => ({
+          ...{ ...look, template, value: template.ref, name: template.name },
+          note: template === GRID_TEMPLATE ? say.grid : say.templates[template.angle],
+        }))}
+        onChange={({ value, name }) =>
+          change(say.set(say.template, name), (draft) => changeTemplate(draft, value))
+        }
+      />
+      <p className={styles.note}>{say.templateHint}</p>
+      <Sketches
+        title={say.format}
+        value={format}
+        options={formatIdSchema.options.map((format) => ({
+          ...{ ...look, format, value: format, name: texts.library.formats[format] },
+        }))}
+        onChange={({ format, name }) =>
+          change(say.set(say.format, name), (draft) => {
+            draft.parameters.format = format;
+          })
+        }
+      />
+      <Sketches
+        title={say.density}
+        value={density}
+        options={(['auto', ...densitySchema.options] as const).map((value) => ({
+          ...{ ...look, value, name: say.densities[value] },
+          density: value === 'auto' ? 'standard' : value,
+        }))}
+        onChange={({ value, name }) =>
+          change(say.set(say.density, name), (draft) => {
+            draft.template.density = value as typeof density;
+          })
+        }
+      />
       <div role="radiogroup" aria-labelledby={id} className={styles.skins}>
         <h3 id={id} className={styles.label}>
           {say.skin}

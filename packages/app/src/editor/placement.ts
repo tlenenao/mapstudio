@@ -2,15 +2,16 @@ import {
   type Block,
   blocksOfSlot,
   type Definition,
-  FORMATS,
-  GRID_TEMPLATE,
   type Grid,
+  layoutPage,
   type Page,
   type PageLayout,
   pageOf,
   type Rect,
   type SlotId,
-  slotIdSchema,
+  slotsOf,
+  templateIn,
+  withinPage,
 } from '@mapstudio/core';
 
 export type Span = { cols: number; rows: number };
@@ -19,8 +20,12 @@ const find = (draft: Definition, id: string) => pageOf(draft).blocks.find((block
 
 // Beyond its slot, a size would change nothing on the page.
 export function clampSpan(definition: Definition, slot: SlotId, { cols, rows }: Span): Span {
-  const area = GRID_TEMPLATE.slots(definition.parameters.format)[slot];
-  return { cols: clamp(cols, 1, area.cols), rows: clamp(rows, 1, area.rows) };
+  const area = slotsOf(pageOf(definition), templateIn(definition), definition.parameters.format)[slot];
+  // A slot that gave its place away has no cells, and one may end within a cell.
+  return {
+    cols: clamp(cols, 1, Math.max(1, area.cols)),
+    rows: clamp(rows, 1, Math.max(1, Math.floor(area.rows))),
+  };
 }
 
 const number = (blocks: ReturnType<typeof blocksOfSlot>) =>
@@ -59,8 +64,48 @@ export function stepBlock(draft: Definition, id: string, by: 1 | -1): void {
     place(draft, block, slot, index);
     return;
   }
-  const next = slotIdSchema.options[slotIdSchema.options.indexOf(slot) + by];
+  // Of all the slots, filled or not: a step that empties one must not change the way.
+  const slots = templateIn(draft).order(draft.parameters.format);
+  const next = slots[slots.indexOf(slot) + by];
   if (next) place(draft, block, next, by > 0 ? 0 : count(next));
+}
+
+/** Where a block without a place would have one, the largest slot first. Null: nowhere. */
+export function roomFor(definition: Definition): (block: Block) => SlotId | null {
+  const page = pageOf(definition);
+  const template = templateIn(definition);
+  const lostWith = (blocks: Block[]) =>
+    layoutPage(
+      { ...page, blocks },
+      template,
+      definition.parameters.format,
+      definition.template.density,
+      () => 0,
+    ).unplaced.length;
+  const before = lostWith(page.blocks);
+  // Many blocks alike have the same answer.
+  const known = new Map<string, SlotId | null>();
+  return (block) => {
+    const { placement } = block;
+    if (placement.mode !== 'grid') return null;
+    const key = JSON.stringify([
+      block.type,
+      block.type === 'chart' && block.kind,
+      placement.slot,
+      placement.span,
+    ]);
+    const answer = known.get(key);
+    if (answer !== undefined) return answer;
+    const others = page.blocks.filter(({ id }) => id !== block.id);
+    const room =
+      (['main', 'side', 'hero', 'footer', 'banner'] as const).find((slot) => {
+        const moved = { ...block, placement: { ...placement, slot, order: Number.POSITIVE_INFINITY } };
+        // Not at the cost of another one.
+        return lostWith([...others, moved]) < before;
+      }) ?? null;
+    known.set(key, room);
+    return room;
+  };
 }
 
 export function resizeBlock(draft: Definition, id: string, span: Span): void {
@@ -71,12 +116,9 @@ export function resizeBlock(draft: Definition, id: string, span: Span): void {
   if (now?.cols !== next.cols || now.rows !== next.rows) block.placement.span = next;
 }
 
-// The centre stays on the page: a block can never get lost.
-export function clampFree(definition: Definition, rect: Rect): Rect {
-  const page = FORMATS[definition.parameters.format];
-  const along = (value: number, size: number, length: number) =>
-    Math.round(clamp(value, -size / 2, length - size / 2) * 1000) / 1000;
-  return { ...rect, x: along(rect.x, rect.width, page.width), y: along(rect.y, rect.height, page.height) };
+export function clampFree({ parameters }: Definition, rect: Rect): Rect {
+  const { x, y } = withinPage(parameters.format, rect);
+  return { ...rect, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
 }
 
 export function moveFreeBlock(draft: Definition, id: string, x: number, y: number): void {

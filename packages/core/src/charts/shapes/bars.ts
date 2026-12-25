@@ -203,7 +203,7 @@ function horizontal(
   const top = notes + head;
   const gap = 0.5 * em;
   const end = direct ? height : height - line - 0.4 * em;
-  const row = Math.min((end - top) / marks.length, line * (pair ? 3.4 : 2.4));
+  const row = Math.min((end - top) / marks.length, line * (pen.isRoomy ? 6.2 : pair ? 3.4 : 2.4));
   if (row < line * (pair && direct ? 2.4 : 1)) return null;
   const labelWidth = Math.min(max(marks.map(({ label }) => pen.measure(label))), 0.42 * width);
   const names = namesOf(
@@ -226,7 +226,7 @@ function horizontal(
   if (!direct && (!axis || axis.width / 2 > width - left - length)) return null;
   const { low, high } = axis ?? domain;
   const x = (value: number) => left + ((value - low) / (high - low)) * length;
-  const thickness = Math.min((pair ? 0.42 : 0.66) * row, 9);
+  const thickness = Math.min((pair ? 0.42 : 0.66) * row, pen.isRoomy && !pair ? 16 : 9);
   const start = (index: number, side: number) =>
     top + (index + 0.5) * row + (pair ? side - 1 : -0.5) * thickness;
 
