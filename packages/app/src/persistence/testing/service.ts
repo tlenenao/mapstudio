@@ -10,6 +10,8 @@ import {
   type JsonPatch,
   parseDefinition,
   SCHEMA_VERSION,
+  type VersionSummary,
+  versionRequestSchema,
 } from '@mapstudio/core';
 
 type Stored = {
@@ -19,6 +21,8 @@ type Stored = {
   layout: FrozenLayout | null;
   changes: Map<string, number>;
   lock: { tab: string; expires: number } | null;
+  /** The newest first. */
+  versions: (VersionSummary & Pick<Stored, 'definition' | 'layout'>)[];
 };
 export type Call = { name: string; tab: string; body: unknown; init: RequestInit };
 /** What happens to a call. `lost`: the answer only. A number: that status, without any effect. */
@@ -60,7 +64,7 @@ export function createFakeService() {
     return stored;
   };
   const recordOf = (id: string) => {
-    const { changes: _, lock: __, ...record } = find(id);
+    const { changes: _, lock: __, versions: ___, ...record } = find(id);
     return { id, ...record };
   };
   function change(id: string, tab: string, request: ChangeRequest) {
@@ -96,6 +100,32 @@ export function createFakeService() {
     stored.lock = { tab, expires: Date.now() + LOCK_MS };
     return { holder: 'you', expiresAt: new Date(stored.lock.expires).toISOString() };
   }
+  const summaryOf = ({ definition: _, layout: __, ...summary }: Stored['versions'][number]) => summary;
+  const versionOf = (id: string, version: string) => {
+    const found = find(id).versions.find((each) => each.id === version);
+    if (!found) throw new Refusal(404, { error: 'not-found' });
+    return found;
+  };
+  function nameVersion(id: string, body: unknown) {
+    const request = versionRequestSchema.safeParse(body);
+    if (!request.success) throw new Refusal(400, { error: 'invalid' });
+    const { revision, definition, layout, versions } = find(id);
+    versions.unshift({
+      ...{ id: crypto.randomUUID(), name: request.data.name, revision, author: 'demo', createdAt: now() },
+      ...{ definition, layout },
+    });
+    return summaryOf(versions[0] as Stored['versions'][number]);
+  }
+  function restore(id: string, version: string, tab: string) {
+    const stored = find(id);
+    const { definition, layout } = versionOf(id, version);
+    if (stored.lock?.tab !== tab) throw new Refusal(423, { error: 'locked' });
+    const revision = stored.revision + 1;
+    // Stored in the current form.
+    Object.assign(stored, { definition: parseDefinition(definition), layout, revision, updatedAt: now() });
+    log.push({ id, tab, patches: [] });
+    return recordOf(id);
+  }
   /** Those of the same moment as the last one come with it. */
   function list(before: string | null) {
     const all = [...definitions]
@@ -113,6 +143,7 @@ export function createFakeService() {
     tab: string,
     body: unknown,
     before: string | null,
+    version: string,
   ): [number, unknown] {
     if (name === 'GET /') return [200, { items: list(before) }];
     if (name === 'POST /') {
@@ -135,6 +166,13 @@ export function createFakeService() {
       if (stored.lock?.tab === tab) stored.lock = null;
       return [204, null];
     }
+    if (name === 'GET versions') return [200, { items: find(id).versions.map(summaryOf) }];
+    if (name === 'POST versions') return [201, nameVersion(id, body)];
+    if (name === 'GET version') {
+      const { revision, createdAt, definition, layout } = versionOf(id, version);
+      return [200, { id, revision, updatedAt: createdAt, definition, layout }];
+    }
+    if (name === 'POST version') return [200, restore(id, version, tab)];
     const request = changeRequestSchema.safeParse(body);
     if (!request.success) throw new Refusal(400, { error: 'invalid' });
     return [200, change(id, tab, request.data)];
@@ -147,6 +185,7 @@ export function createFakeService() {
       layout,
       changes: new Map(),
       lock: null,
+      versions: [],
     });
   }
 
@@ -174,7 +213,10 @@ export function createFakeService() {
     },
     names: () => calls.map(({ name }) => name),
     fetch: (async (input: string, init: RequestInit = {}) => {
-      const [, id = '', part] = /^\/api\/definitions(?:\/([^/?]+))?(?:\/(lock))?/.exec(input) ?? [];
+      const [, id = '', group, version = ''] =
+        /^\/api\/definitions(?:\/([^/?]+))?(?:\/(lock|versions))?(?:\/([^/?]+))?/.exec(input) ?? [];
+      // To restore one is the only thing sent to it.
+      const part = version ? 'version' : group;
       const before = new URL(input, 'http://service.example').searchParams.get('before');
       const headers = new Headers(init.headers);
       const name = [init.method, id ? part : '/'].filter(Boolean).join(' ');
@@ -188,7 +230,7 @@ export function createFakeService() {
       try {
         // Fastify refuses an empty body that says it is JSON.
         if (body === null && headers.has('content-type')) throw new Refusal(400, { error: 'invalid' });
-        const [status, content] = serve(name, id, call.tab, body, before);
+        const [status, content] = serve(name, id, call.tab, body, before, version);
         answer = status === 204 ? new Response(null, { status }) : Response.json(content, { status });
       } catch (error) {
         if (!(error instanceof Refusal)) throw error;

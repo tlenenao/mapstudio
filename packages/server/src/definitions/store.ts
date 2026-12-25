@@ -246,7 +246,7 @@ export function createStore({
       await revisionOf(user, id);
       const rows = await database
         .selectFrom('definition_versions')
-        .select(['id', 'name', 'revision', 'created_at'])
+        .select(['id', 'name', 'revision', 'author', 'created_at'])
         .where('definition_id', '=', id)
         .orderBy('created_at', 'desc')
         .orderBy('revision', 'desc')
@@ -263,7 +263,8 @@ export function createStore({
         from definitions where id = ${id}::uuid and owner = ${user.username} and deleted_at is null
         returning revision`.execute(database);
       if (!rows[0]) throw new ApiFailure('not-found');
-      return { id: versionId, name, revision: rows[0].revision, createdAt: at.toISOString() };
+      const { revision } = rows[0];
+      return { id: versionId, name, revision, author: user.username, createdAt: at.toISOString() };
     },
 
     async version(user: User, id: string, versionId: string): Promise<DefinitionRecord> {

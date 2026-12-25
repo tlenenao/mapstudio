@@ -4,12 +4,14 @@ import type { RefObject } from 'react';
 export const focusHeading = (): void =>
   document.activeElement?.closest('section')?.querySelector('h2')?.focus();
 
-/** The element that had the focus may be gone: the keyboard goes on from `to`. */
-export function keepFocus(to: RefObject<HTMLElement | null>): void {
+/** The element that had the focus may be gone: the keyboard goes on from `to`. `from`: also when this one still has it. */
+export function keepFocus(to: RefObject<HTMLElement | null>, from: Element | null = null): void {
   // Two frames: after a dialog has given the focus back.
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
-      if (document.activeElement === document.body) to.current?.focus();
+      const active = document.activeElement;
+      // The page has it, or the dialog that took it back.
+      if (active === from || active?.contains(to.current)) to.current?.focus();
     }),
   );
 }
