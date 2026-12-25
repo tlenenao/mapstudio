@@ -1,4 +1,4 @@
-import type { DataPoint, DataResult } from '../schema/index.ts';
+import { bucketsOf, type DataPoint, type DataResult, previousRange } from '../schema/index.ts';
 import { type Budget, pinned } from './bounds.ts';
 import {
   type Cell,
@@ -18,7 +18,7 @@ export type Protected = {
   // What was masked here, by block. Key of a point; `series/point` in a series; `*` for the total; the same after
   // `previous:` when only the comparison is masked.
   added: readonly { block: string; keys: readonly string[] }[];
-  // Blocks masked whole, because they are too many or too large together to be checked.
+  // Blocks masked whole, because they are too many or too large together to be checked, or contradict themselves.
   unchecked: readonly string[];
 };
 type At = Pick<Place, 'block' | 'series' | 'point' | 'previous'>;
@@ -69,13 +69,24 @@ export function protect(shown: ReadonlyMap<string, Shown>, zonings: readonly Zon
   const unchecked = new Set<string>();
 
   const keys = new Map<string, Set<string>>();
+  for (const [id, { result }] of blocks) {
+    if (!isOdd(result)) continue;
+    unchecked.add(id);
+    const next = blank(result);
+    // Its own answer may come back.
+    if (JSON.stringify(next) === JSON.stringify(result)) continue;
+    keys.set(id, new Set(placesOf(id, result).map((place) => nameOf(result, place))));
+    results.set(id, next);
+  }
+  // Even without any number, some cannot be read.
+  const readable = blocks.filter(([id]) => !isOdd(results.get(id) as DataResult));
   // Rows in no zone are possible, but a reader may suppose that there are none. This is looked at apart, on what is
   // left: where it is false, it contradicts the rest, which could then hide what a reader finds.
   let everywhere = false;
   for (;;) {
     // From the results each time: applied to its own answer, this function starts where it stopped.
     let model = modelOf(
-      blocks.map(([id, one]) => [id, { ...one, result: results.get(id) as DataResult }]),
+      readable.map(([id, one]) => [id, { ...one, result: results.get(id) as DataResult }]),
       zonings,
       everywhere,
     );
@@ -114,6 +125,74 @@ export function protect(shown: ReadonlyMap<string, Shown>, zonings: readonly Zon
   return { results, added, unchecked: [...shown.keys()].filter((block) => unchecked.has(block)) };
 }
 
+/** Whether a result says two things at once, or something that no list can say: its cells cannot be told. */
+function isOdd(result: DataResult): boolean {
+  const { points, series, grouping, split, period, compare, total, previousTotal, seriesMasked } = result;
+  const isNumber = (value: number | null | undefined) => value == null || Number.isFinite(value);
+  const isOddPoint = ({ value, previous, spread, masked, previousMasked }: DataPoint) =>
+    !isNumber(value) ||
+    !isNumber(previous) ||
+    (masked && (value !== null || spread !== undefined)) ||
+    ((masked || previousMasked) && previous != null);
+  const isOddList = (by: NonNullable<typeof split>, keys: readonly string[]) => {
+    if (new Set(keys).size < keys.length) return true;
+    if (by.kind !== 'time') return false;
+    const known = new Set(period && bucketsOf(period, by.unit).map(({ key }) => key));
+    return !keys.every((key) => known.has(key));
+  };
+  try {
+    for (const range of [period, result.previousPeriod]) {
+      if (!range) continue;
+      // Refuses the days that do not exist.
+      previousRange(range, compare === 'none' ? 'previous-year' : compare);
+      if (range.from > range.to) return true;
+    }
+    const keys = points.map(({ key }) => key);
+    return (
+      (grouping.kind === 'none' ? points.length > 0 : isOddList(grouping, keys)) ||
+      (split
+        ? isOddList(
+            split,
+            (series ?? []).map(({ key }) => key),
+          )
+        : !!series) ||
+      (!!seriesMasked && series?.length !== 0) ||
+      !isNumber(total) ||
+      !isNumber(previousTotal) ||
+      (!!result.totalMasked && total !== null) ||
+      (!!result.previousTotalMasked && previousTotal != null) ||
+      points.some(isOddPoint) ||
+      !!series?.some(
+        (one) =>
+          one.points.length !== keys.length ||
+          one.points.some((point, i) => point.key !== keys[i] || isOddPoint(point)),
+      )
+    );
+  } catch {
+    return true;
+  }
+}
+/** The same groups, without any number nor any cell. */
+function blank(result: DataResult): DataResult {
+  const { points, series, grouping, compare } = result;
+  const isCompared = compare !== 'none' || result.previousTotal !== undefined;
+  const some = points.map(
+    ({ key, label, previous }): DataPoint => ({
+      ...{ key, label, value: null },
+      ...(previous === undefined ? {} : { previous: null }),
+      masked: true,
+    }),
+  );
+  const order = grouping.kind === 'dimension' ? maskedLast(some, () => true) : [...some.keys()];
+  return {
+    ...result,
+    points: grouping.kind === 'none' ? [] : order.map((rank) => some[rank] as DataPoint),
+    ...{ total: null, totalMasked: true },
+    ...(isCompared ? { previousTotal: null, previousTotalMasked: true } : {}),
+    ...(series ? { series: [], seriesMasked: true } : {}),
+  };
+}
+
 /** All that a result still shows. */
 function placesOf(block: string, result: DataResult): At[] {
   const at = { block, series: null, point: null, previous: false };
@@ -127,8 +206,9 @@ function placesOf(block: string, result: DataResult): At[] {
 }
 
 function nameOf({ points, series }: DataResult, place: At): string {
-  const point = place.point === null ? '*' : (points[place.point]?.key as string);
-  const name = place.series === null ? point : `${series?.[place.series]?.key}/${point}`;
+  const column = place.series === null ? undefined : series?.[place.series];
+  const point = place.point === null ? '*' : ((column?.points ?? points)[place.point]?.key as string);
+  const name = column ? `${column.key}/${point}` : point;
   return place.previous ? `previous:${name}` : name;
 }
 

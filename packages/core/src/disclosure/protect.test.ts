@@ -568,6 +568,46 @@ describe('a group that is named has rows', () => {
   });
 });
 
+describe('a result that contradicts itself is masked whole, and told', () => {
+  const x = zones({ x: 40, y: 50 });
+  const table: Partial<DataResult> = {
+    ...{ grouping: KIND, split: ZONE, points: x, total: 90 },
+    series: [{ key: 'A', label: 'A', points: x }],
+  };
+  const [first, second] = x as [DataPoint, DataPoint];
+  const months = { grouping: { kind: 'time', unit: 'month' }, period: QUARTER_1 } as const;
+  test.each<[string, Partial<DataResult>]>([
+    ['cells of a row that the points do not have', { ...table, points: [first] }],
+    ['fewer cells than rows', { ...table, series: [{ key: 'A', label: 'A', points: [first] }] }],
+    ['cells in another order', { ...table, series: [{ key: 'A', label: 'A', points: [second, first] }] }],
+    ['columns of nothing', { ...table, split: undefined }],
+    ['a column twice', { ...table, series: [...(table.series ?? []), ...(table.series ?? [])] }],
+    ['a row twice', { points: [first, first], total: 80 }],
+    ['rows without a grouping', { grouping: { kind: 'none' }, points: x }],
+    ['a month out of the period', { ...months, points: zones({ '2020-04': 40 }), total: 40 }],
+    ['months without a period', { ...months, period: null, points: zones({ '2020-01': 40 }), total: 40 }],
+    ['a period that ends before it starts', { period: { from: '2020-12-31', to: '2020-01-01' }, points: x }],
+    ['a masked point with its value', { points: [{ ...first, masked: true }, second] }],
+    ['a masked comparison with its value', { points: [{ ...first, previous: 2, previousMasked: true }] }],
+    ['a masked total with its value', { points: x, totalMasked: true }],
+    ['a masked former total with its value', { points: x, previousTotal: 4, previousTotalMasked: true }],
+    ['columns beside the mark of a hidden table', { ...table, seriesMasked: true }],
+    ['a number that is not one', { points: [{ ...first, value: Number.NaN }, second] }],
+  ])('%s', (_, changes) => {
+    const odd = block(REPAIRS, { total: 90, ...changes });
+    const beside = figure(REPAIRS, 70, { period: { from: '2018-01-01', to: '2018-12-31' } });
+    const page = new Map(Object.entries({ beside, odd }));
+    const { results, added, unchecked } = protect(page);
+    expect(unchecked).toEqual(['odd']);
+    expect(added).toMatchObject([{ block: 'odd' }]);
+    const after = results.get('odd') as DataResult;
+    expect(JSON.stringify(after)).not.toMatch(/40|50|90|"previous":\d/);
+    expect(after).toMatchObject({ total: null, totalMasked: true });
+    expect(results.get('beside')).toBe(beside.result);
+    expect(protect(new Map([['odd', { ...odd, result: after }]])).results.get('odd')).toEqual(after);
+  });
+});
+
 test('blocks computed at different moments may contradict each other', () => {
   const list = block(REPAIRS, { points: zones({ C: 40, A: null, B: null }), total: 30 });
   expect(maskedIn({ list })).toEqual({});
