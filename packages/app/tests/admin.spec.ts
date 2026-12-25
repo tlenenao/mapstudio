@@ -808,6 +808,7 @@ test.describe('the policies of the layers', () => {
     await expectAccessible(page);
     const limit = (name: string) => page.getByRole('group', { name, exact: true });
     await limit('Types de style').getByRole('radio', { name: 'Seulement ceux-ci' }).check();
+    await says(page, 'Aucun type choisi : tous les types de style sont interdits.');
     await limit('Types de style').getByRole('checkbox', { name: 'Classes de couleurs' }).check();
     await limit('Couleurs').getByRole('radio', { name: 'Aucune limite' }).check();
     await limit('Taille des symboles').getByRole('radio', { name: 'Aucune limite' }).check();

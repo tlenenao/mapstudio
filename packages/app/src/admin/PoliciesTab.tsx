@@ -5,9 +5,10 @@ import {
   protectedLayers,
   sameLayer,
 } from '@mapstudio/core';
-import { createPortalContents, type PortalItem } from '@mapstudio/data';
+import type { PortalItem } from '@mapstudio/data';
 import { Button, TextField } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { contentsOf } from '../data/contents.ts';
 import type { DataSession } from '../data/open.ts';
 import { policyLabels, policyTexts as say } from '../texts/policy.ts';
 import styles from './admin.module.css';
@@ -21,21 +22,13 @@ type Found = readonly PortalItem[] | 'searching' | 'failed' | null;
 
 /** The layers of the Portal. The address of a service still lacks the number of its layer: the form asks for it. */
 function LayerSearch({
-  data: { auth, portalUrl, settings },
+  data,
   onChoose,
 }: {
   data: DataSession;
   onChoose: (url: string, title: string) => void;
 }) {
-  const contents = useMemo(
-    () =>
-      createPortalContents({
-        ...{ tokens: auth, portalUrl, trustedUrls: [portalUrl, ...settings.trustedUrls] },
-        // Only for the backgrounds, which are not asked for here.
-        ...{ basemap: null, printUrl: null },
-      }),
-    [auth, portalUrl, settings],
-  );
+  const contents = useMemo(() => contentsOf(data), [data]);
   const [text, setText] = useState('');
   const [found, setFound] = useState<Found>(null);
   const asking = useRef<AbortController | null>(null);
