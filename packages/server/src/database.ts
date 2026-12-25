@@ -106,7 +106,7 @@ export type Database = {
     unused_since: ColumnType<Date | null, never, Date | null>;
   };
   /** One row at most. */
-  purge_clock: { single: ColumnType<true, never, never>; trusted_at: Date; seen_at: Date };
+  purge_clock: { single: ColumnType<true, never, never>; trusted_at: Date; date: Date; seen_at: Date };
   audit: AuditTable;
   notifications: NotificationTable;
   /** The long jobs: one row for each, that its author reads and cancels. */

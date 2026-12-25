@@ -140,7 +140,7 @@ Une infographie supprimée reste 30 jours à la corbeille, où seule la personne
 - **« purge behind the clock »** : l'horloge a sauté en avant, ou le service est resté longtemps arrêté. Le nettoyage n'avance alors que de deux jours à la fois : tout est gardé plus longtemps. **Si l'horloge du serveur est fausse, la corriger vite** : d'ici là, les délais s'écoulent deux fois trop vite.
 - Chaque nettoyage écrit au journal « purge done » avec ce qu'il a compté, sans rien nommer. `kept` : les infographies dont les 30 jours sont passés, mais qu'une édition retient.
 
-Si l'horloge du serveur recule, le journal le dit (« the clock went back ») à chaque nettoyage, jusqu'à ce qu'elle ait rattrapé la date déjà vue. D'ici là, la corbeille et les images inutilisées attendent, et le reste suit l'horloge.
+Si l'horloge du serveur recule de plus d'une heure, le journal le dit une fois (« the clock went back »). La corbeille et les images inutilisées attendent alors qu'elle ait rattrapé la date déjà vue, et le reste suit l'horloge. Après un premier démarrage dans un futur lointain, cette attente peut être longue : rien n'est perdu, et chacun peut toujours vider sa corbeille.
 
 PostgreSQL réutilise la place rendue, mais le volume ne rétrécit pas. **Ce qui est effacé reste dans les sauvegardes déjà faites, jusqu'à ce qu'elles soient elles-mêmes supprimées.**
 
@@ -159,11 +159,11 @@ Une édition ne change jamais, même par son auteur : la base refuse toute modif
 
 **Place.** Pour 15 personnes, prévoir jusqu'à 30 Go dans le volume, et autant dans chaque sauvegarde : ces fichiers sont déjà compressés. Une copie de plus de 90 jours n'est plus servie ni comptée, et le nettoyage l'efface. **Une sauvegarde contient tout** : infographies, images, copies d'export et éditions. La garder comme les données elles-mêmes, et penser qu'un fichier expiré y reste jusqu'à la fin de cette sauvegarde.
 
-**Une couche protégée après coup ne retire aucun fichier déjà fait.** Une copie d'export ou une édition reste téléchargeable par la personne à qui elle appartient, et par elle seule : elle avait déjà ce fichier. Pour retirer du service les fichiers des infographies qui montrent cette couche, donner à `shown` l'identifiant d'une carte web qui la contient, et recommencer pour chacune :
+**Une couche protégée après coup ne retire aucun fichier déjà fait.** Une copie d'export ou une édition reste téléchargeable par la personne à qui elle appartient, et par elle seule : elle avait déjà ce fichier. Pour retirer du service les fichiers des infographies qui montrent cette couche, donner à `shown` l'identifiant d'une carte web qui la contient, et recommencer pour chacune. Sans un identifiant entier, de 32 chiffres ou lettres de a à f, la commande n'efface rien (`DELETE 0`) :
 
 ```sh
 docker compose -f deploy/compose.yaml exec -T database psql --username mapstudio --set shown='identifiant de la carte web' <<'SQL'
-delete from files where definition_id in (
+delete from files where :'shown' ~ '^[0-9a-f]{32}$' and definition_id in (
   select id from definitions where position(:'shown' in definition::text) > 0
   union select definition_id from definition_versions where position(:'shown' in definition::text) > 0
   union select definition_id from editions where position(:'shown' in definition::text) > 0

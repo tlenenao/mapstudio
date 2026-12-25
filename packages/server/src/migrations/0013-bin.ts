@@ -6,7 +6,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
   // The date of the last purge, that of the clock then, and how far the purge trusted it: see bin/purge.ts.
   await sql`
     create table purge_clock (
-      single boolean primary key default true check (single), trusted_at timestamptz not null, seen_at timestamptz not null
+      single boolean primary key default true check (single), trusted_at timestamptz not null,
+      date timestamptz not null, seen_at timestamptz not null
     )`.execute(db);
   // Until now nobody could take back what they had deleted: their thirty days start with the bin.
   await sql`update definitions set deleted_at = now() where deleted_at is not null`.execute(db);

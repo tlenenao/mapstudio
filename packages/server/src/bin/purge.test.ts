@@ -52,11 +52,11 @@ describeWithDatabase('the purge', () => {
   const log = { info: at('info'), warn: at('warn'), error: at('error') };
   const now = () => new Date(clock.now);
   const run = () => purge({ database, now, log });
-  /** As the service does: once a day. */
-  async function days(count: number) {
+  /** As the service does: once a day. `step`: for a long time, one run every so many days. */
+  async function days(count: number, step = 1) {
     const total = { ...NOTHING };
-    for (let i = 0; i < count; i++) {
-      clock.now += DAY;
+    for (let i = 0; i < count; i += step) {
+      clock.now += step * DAY;
       const counted = (await run()) ?? NOTHING;
       for (const key of Object.keys(total) as (keyof typeof total)[]) total[key] += counted[key];
     }
@@ -92,7 +92,7 @@ describeWithDatabase('the purge', () => {
   beforeEach(async () => {
     clock.now = START;
     written.length = 0;
-    await sql`truncate definitions, files, assets, audit, notifications, purge_clock cascade`.execute(
+    await sql`truncate definitions, files, jobs, assets, audit, notifications, purge_clock cascade`.execute(
       database,
     );
   });
@@ -408,30 +408,24 @@ describeWithDatabase('the purge', () => {
     expect(await imageOf(image)).toBeDefined();
     expect(await days(13)).toMatchObject({ infographics: 1, images: 1 });
   });
+  /** What the clock itself dates: a file, a finished job, a notice and a line of the audit. */
+  async function makeDated(at = now()) {
+    const detail = { output: 'pdf' as const, revision: 1 };
+    await audit(database, { at, actor: 'amber', action: 'export', target: null, detail });
+    await notify(database, { id: randomUUID(), person: 'amber', kind: 'job-done', target: null, at });
+    await sql`insert into files (id, owner, output, type, size, sha256, created_at, expires_at)
+      values (gen_random_uuid(), 'amber', 'pdf', 'application/pdf', 1, 'a', ${at}, ${new Date(at.getTime() + 90 * DAY)})`.execute(
+      database,
+    );
+    await sql`insert into jobs (id, author, kind, title, state, plan, total, created_at, ended_at)
+      values (gen_random_uuid(), 'amber', 'series', 'a', 'done', '{}', 1, ${at}, ${at})`.execute(database);
+  }
   test('a first start far in the future, then set right: nothing of today is lost, and the purge goes on', async () => {
     clock.now = START + 500 * DAY;
     await run();
     clock.now = START;
-    const day = new Date(START);
-    const [person, old] = ['amber', new Date(START - 400 * DAY)];
-    for (const at of [day, old]) {
-      await audit(database, {
-        at,
-        actor: person,
-        action: 'export',
-        target: null,
-        detail: { output: 'pdf', revision: 1 },
-      });
-      await notify(database, { id: randomUUID(), person, kind: 'job-done', target: null, at });
-      await sql`insert into files (id, owner, output, type, size, sha256, created_at, expires_at)
-        values (gen_random_uuid(), ${person}, 'pdf', 'application/pdf', 1, 'a', ${at}, ${new Date(at.getTime() + 90 * DAY)})`.execute(
-        database,
-      );
-      await sql`insert into jobs (id, author, kind, title, state, plan, total, created_at, ended_at)
-        values (gen_random_uuid(), ${person}, 'series', 'a', 'done', '{}', 1, ${at}, ${at})`.execute(
-        database,
-      );
-    }
+    await makeDated();
+    await makeDated(new Date(START - 400 * DAY));
     const id = await makeDeleted();
     // What is really old goes at once.
     clock.now += HOUR;
@@ -448,9 +442,53 @@ describeWithDatabase('the purge', () => {
     expect(await infographics()).toEqual([id]);
     // Then what is of today, on its own day.
     expect(await days(1)).toEqual({ ...one, audit: 0 });
-    expect(await days(276)).toEqual({ ...NOTHING, audit: 1 });
+    expect(await days(276, 2)).toEqual({ ...NOTHING, audit: 1 });
     // Not one day behind the others: the bin counted from the wrong date.
     expect(await infographics()).toEqual([id]);
+  });
+  const warnings = () => written.filter(({ level }) => level === 'warn').map(({ text }) => text.slice(0, 20));
+  const [BACK, AHEAD] = ['the clock went back:', 'purge behind the clo'];
+
+  test('ahead, back, then ahead again: the second jump is held back like the first', async () => {
+    clock.now = START + 500 * DAY;
+    await run();
+    clock.now = START;
+    await run();
+    await makeDated();
+    const id = await makeDeleted();
+    clock.now = START + 450 * DAY;
+    for (let i = 0; i < 20; i++) {
+      clock.now += MINUTE;
+      expect(await run()).toEqual(NOTHING);
+    }
+    expect(await days(7)).toEqual(NOTHING);
+    expect(await infographics()).toEqual([id]);
+    expect(warnings()).toEqual([BACK, ...Array(27).fill(AHEAD)]);
+  });
+  test('behind, then back: what was made meanwhile is not old at once', async () => {
+    await run();
+    clock.now = START - 450 * DAY;
+    await run();
+    await makeDated();
+    clock.now = START;
+    expect(await run()).toEqual(NOTHING);
+    // It catches up two days at a time.
+    expect(await days(40)).toEqual(NOTHING);
+    expect(warnings()[0]).toBe(BACK);
+  });
+  test('a clock set back a little says nothing, and one set back by more says it once', async () => {
+    await run();
+    clock.now += DAY - 1000;
+    await run();
+    clock.now -= 1000;
+    await run();
+    clock.now -= HOUR;
+    await run();
+    expect(warnings()).toEqual([]);
+    clock.now -= HOUR + 1000;
+    await run();
+    await days(3);
+    expect(warnings()).toEqual([BACK]);
   });
   test('an infographic deleted while the clock was far in the past keeps its thirty days', async () => {
     await run();

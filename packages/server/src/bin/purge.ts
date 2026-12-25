@@ -21,6 +21,8 @@ const UNUSED_DAYS = 30;
 const RECENT_PATCH_DAYS = 30;
 /** How far the purge follows the clock from one run to the next. */
 const MAX_STEP_MS = 2 * DAY_MS;
+/** A clock set right by less is not worth a line. */
+const CLOCK_TOLERANCE_MS = 3_600_000;
 
 /** How many were deleted. `kept`: past their date, but still referred to. `marked`, `unmarked`: images. */
 export type PurgeCount = {
@@ -40,40 +42,43 @@ export type PurgeDeps = Pick<Dependencies, 'database' | 'now'> & { log: Log; sig
 const daysBefore = (date: Date, days: number) => new Date(date.getTime() - days * DAY_MS);
 
 /**
- * The date that the purge goes by: that of the clock, but never more than two days after the run before, nor more than
+ * The dates that the purge goes by: that of the clock, but never more than two days after the run before, nor more than
  * twice the time gone by since. A clock that jumps ahead, even over many restarts, leaves days to see it. After a long
- * stop, things are kept longer. It never goes back.
+ * stop, things are kept longer. When the clock goes back:
  *
- * `trusted`: for what the bin and the images date by it. `date`: the clock, if it is behind. For what the clock itself has
- * dated: after a first start far in the future, the files and the lines of today are not old.
- * ponytail: until the clock has caught up with `trusted`, a new jump ahead is only held back by `trusted`.
+ * `trusted` stays, for the bin and the images, which are dated by it: they wait until the clock has caught up. If it
+ * came down, what is deleted while the clock is late would go after 15 days instead of 30, once the clock is right.
+ * `date` comes down with it, for what the clock itself has dated: after a first start far in the future, the files and
+ * the lines of today are not old, and a new jump ahead is held back like the first.
  */
 type Dates = { trusted: Date; date: Date };
 async function datesOf(db: Kysely<Database>, clock: Date, log: Log): Promise<Dates> {
   const last = await db.selectFrom('purge_clock').selectAll().executeTakeFirst();
-  let trusted = clock;
+  let [trusted, date] = [clock, clock];
   if (last) {
-    const elapsed = Math.max(0, clock.getTime() - last.seen_at.getTime());
-    const furthest = last.trusted_at.getTime() + Math.min(2 * elapsed, MAX_STEP_MS);
-    trusted = new Date(Math.max(last.trusted_at.getTime(), Math.min(clock.getTime(), furthest)));
+    const back = last.seen_at.getTime() - clock.getTime();
+    const step = Math.min(2 * Math.max(0, -back), MAX_STEP_MS);
+    const follow = (from: Date) => new Date(Math.min(clock.getTime(), from.getTime() + step));
+    date = follow(last.date);
+    trusted = new Date(Math.max(last.trusted_at.getTime(), follow(last.trusted_at).getTime()));
+    if (back > CLOCK_TOLERANCE_MS)
+      log.warn(
+        { days: Math.ceil(back / DAY_MS) },
+        'the clock went back: the bin and the unused images wait until it has caught up',
+      );
   }
-  if (trusted < clock)
+  if (date < clock)
     log.warn(
-      { days: Math.ceil((clock.getTime() - trusted.getTime()) / DAY_MS) },
+      { days: Math.ceil((clock.getTime() - date.getTime()) / DAY_MS) },
       'purge behind the clock: it jumped ahead, or the service was stopped for long',
     );
-  if (clock < trusted)
-    log.warn(
-      { days: Math.ceil((trusted.getTime() - clock.getTime()) / DAY_MS) },
-      'the clock went back: the bin and the unused images wait until it has caught up',
-    );
-  const dates = { trusted_at: trusted, seen_at: clock };
+  const dates = { trusted_at: trusted, date, seen_at: clock };
   await db
     .insertInto('purge_clock')
     .values(dates)
     .onConflict((conflict) => conflict.column('single').doUpdateSet(dates))
     .execute();
-  return { trusted, date: clock < trusted ? clock : trusted };
+  return { trusted, date };
 }
 
 // Still referred to, or held by someone for longer than a request may wait: for another day.
