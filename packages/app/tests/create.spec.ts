@@ -272,34 +272,37 @@ test('nothing moves for who asks for less movement', async ({ page, portal }) =>
   expect(await page.evaluate(() => (window as unknown as { moves: string[] }).moves)).toEqual([]);
 });
 
-test('after a cut, the button asks again for what did not come', async ({
-  page,
-  portal,
-  context,
-  problems,
-}) => {
-  openWorkshop(portal);
-  await open(page);
-  await context.setOffline(true);
-  await link(page, /Atelier vélo/).click();
-  await expect(button(page, 'Suivant')).toBeVisible();
-  await expect(button(page, 'Réessayer')).toBeVisible();
-  await button(page, 'Suivant').click();
-  await link(page, 'Suivant').click();
-  await expect(page.getByText('Les points de départ n’ont pas pu être préparés.')).toBeVisible();
-  await context.setOffline(false);
-  await button(page, 'Réessayer').click();
-  await ready(page);
-  await expect(drawn(page)).toHaveCount(3);
-  // Nor is a page drawn without its style.
-  const unread = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]')]
-      .filter(({ sheet }) => !sheet)
-      .map(({ href }) => href),
-  );
-  expect(unread).toEqual([]);
-  expect(problems).toEqual([]);
-});
+// After three seconds, the page has asked for its fonts again by itself, and failed.
+for (const cut of [0, 3000])
+  test(`after a cut of ${cut} ms on the last step, one click asks again for what did not come`, async ({
+    page,
+    portal,
+    context,
+    problems,
+  }) => {
+    openWorkshop(portal);
+    await open(page);
+    await context.setOffline(true);
+    await link(page, /Atelier vélo/).click();
+    await expect(button(page, 'Suivant')).toBeVisible();
+    await expect(button(page, 'Réessayer')).toBeVisible();
+    await button(page, 'Suivant').click();
+    await link(page, 'Suivant').click();
+    await expect(page.getByText('Les points de départ n’ont pas pu être préparés.')).toBeVisible();
+    await page.waitForTimeout(cut);
+    await context.setOffline(false);
+    await button(page, 'Réessayer').click();
+    await ready(page);
+    await expect(drawn(page)).toHaveCount(3);
+    // Nor is a page drawn without its style.
+    const unread = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]')]
+        .filter(({ sheet }) => !sheet)
+        .map(({ href }) => href),
+    );
+    expect(unread).toEqual([]);
+    expect(problems).toEqual([]);
+  });
 
 test('a session that ends before the data leads to the sign-in', async ({ page, portal }) => {
   openWorkshop(portal);

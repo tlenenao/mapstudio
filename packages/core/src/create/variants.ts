@@ -163,7 +163,10 @@ function fill(
       takeData(type, first, want, optional) ??
       // A map without zones is sorted bars.
       (first === 'where' ? takeData(type, 'who-leads', want, optional) : null) ??
-      (optional ? null : takeData('figure', 'how-much', want, optional));
+      // A page about change is nothing without its curve.
+      (optional || (template.angle === 'change' && first === 'over-time')
+        ? null
+        : takeData('figure', 'how-much', want, optional));
     switch (block) {
       case 'figure':
         return takeData('figure', 'how-much', want, optional);

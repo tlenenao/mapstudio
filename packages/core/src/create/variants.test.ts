@@ -491,3 +491,15 @@ test('a chart that has nothing to draw does not repeat the figure beside it', ()
   const hidden = inputOf(resultOf({ points: [masked('a'), masked('b')], total: 12 }));
   expect(settled(variant, hidden).map(({ type }) => type)).toEqual(['kpi', 'chart']);
 });
+test('a page about change always has its curve, which a threshold refuses over a single month', () => {
+  const month = { kind: 'last-complete', unit: 'month' } as const;
+  const curves = [null, 5].flatMap((disclosureThreshold) => {
+    const indicators = CATALOGUE.indicators.map((one) => ({ ...one, disclosureThreshold }));
+    return CHOICES.flatMap((choice) =>
+      variantsOf({ ...choice, period: month }, { ...CATALOGUE, indicators })
+        .filter(({ angle }) => angle === 'change')
+        .map(({ definition }) => requestsIn(definition).some(({ groupBy }) => groupBy.kind === 'time')),
+    );
+  });
+  expect(new Set(curves)).toEqual(new Set([true]));
+});
