@@ -11,6 +11,8 @@ const needed = [
   'assets/esri/core/libs/libtess/libtess-f32.wasm',
   'assets/esri/core/libs/libtess/libtess-f64.wasm',
   'assets/esri/core/workers/RemoteClient.js',
+  'assets/esri/geometry/support/pe-wasm.wasm',
+  'assets/esri/layers/raster/formats/lerc-wasm.wasm',
   'assets/esri/core/workers/chunks/1a2b.js',
   'assets/esri/core/t9n/messages.en.json',
   'assets/esri/core/t9n/messages.fr.json',

@@ -9,6 +9,7 @@ import {
   type PageTheme,
 } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
+import { DISTINCT, difference } from '../style/palette.ts';
 import { ramp, readable, withLuminance } from './colors.ts';
 
 export const charterSchema = z.strictObject({
@@ -93,8 +94,12 @@ function build(ref: string, base: SkinBase, { colors, series, fonts }: Charter):
     withLuminance(color, (luminance(surface) + 0.05) / ratio - 0.05);
   // Two colours for the institutional skin; elsewhere one, and greys.
   const several = base === 'institutional';
-  const lead = base === 'editorial' ? colors.accent : colors.primary;
+  const [lead, second] =
+    base === 'editorial' ? [colors.accent, colors.primary] : [colors.primary, colors.accent];
   const side = (color: string) => ramp(at(ink, 1.15), at(color, 7), 4);
+  // Under a centre, the other colour of the charter. Greys, which look like missing values, only when it would be
+  // taken for the first one, by those who see fewer colours too.
+  const other = difference(at(lead, 7), at(second, 7)) >= DISTINCT ? second : ink;
   return {
     ref,
     colors: {
@@ -118,10 +123,7 @@ function build(ref: string, base: SkinBase, { colors, series, fonts }: Charter):
     neutrals,
     palettes: {
       sequential: ramp(surface, at(lead, 7), 6).slice(1),
-      diverging: [
-        ...side(several && colors.accent !== lead ? colors.accent : ink).reverse(),
-        ...side(lead).slice(1),
-      ],
+      diverging: [...side(other).reverse(), ...side(lead).slice(1)],
     },
     ...STYLES[base],
   };

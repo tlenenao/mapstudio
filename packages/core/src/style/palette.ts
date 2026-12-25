@@ -1,5 +1,5 @@
 import { contrastRatio, luminance, type PageTheme, type Palette } from '../schema/index.ts';
-import { readable } from '../theme/index.ts';
+import { readable } from '../theme/colors.ts';
 
 export type Rgb = [number, number, number];
 export const rgbOf = (hex: string) =>

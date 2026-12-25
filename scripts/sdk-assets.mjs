@@ -11,6 +11,10 @@ const needed = [
   'assets/esri/core/libs/libtess/libtess-f32.wasm',
   'assets/esri/core/libs/libtess/libtess-f64.wasm',
   'assets/esri/core/workers/RemoteClient.js',
+  // To go from one projection to another.
+  'assets/esri/geometry/support/pe-wasm.wasm',
+  // The values of image services.
+  'assets/esri/layers/raster/formats/lerc-wasm.wasm',
   // Named after their content: nothing tells which ones a map takes.
   'assets/esri/core/workers/chunks/*',
   'assets/esri/**/t9n/messages.en.json',
