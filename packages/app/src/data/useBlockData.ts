@@ -13,7 +13,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { shallow } from 'zustand/shallow';
 import { ApiFailure, createRequest } from '../persistence/api.ts';
 import { texts } from '../texts.ts';
-import { type Ask, asksOf, type BlockData, type Loaded, shownIn } from './bindings.ts';
+import { type Ask, asksOf, type BlockData, isData, type Loaded, shownIn } from './bindings.ts';
 import type { DataSession } from './open.ts';
 
 export type { BlockData } from './bindings.ts';
@@ -102,8 +102,7 @@ const onVisibility = (changed: () => void) => {
 export const todayIn = (timeZone: string): Temporal.PlainDate =>
   Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO(timeZone).toPlainDate();
 
-const dataBlocksOf = (definition: Definition) =>
-  pageOf(definition).blocks.filter((block) => block.type === 'kpi' || block.type === 'chart');
+const dataBlocksOf = (definition: Definition) => pageOf(definition).blocks.filter(isData);
 
 /** `retired`: the whole indicator is no longer offered. */
 type Version = { indicator: Indicator; retired: boolean };

@@ -1,7 +1,9 @@
 import type { ChartKind, SvgNode } from '../schema/index.ts';
 import { type DrawContext, fitChart, message } from './draw.ts';
+import type { FigureKind } from './figures.ts';
+import { renderKpi } from './kpi.ts';
 import { marksOf, noData, PROTECTED, partsOf } from './points.ts';
-import { chartRefusal, formOf, isTooLarge, loadedTable, shapeOf } from './registry.ts';
+import { chartRefusal, formOf, isTooLarge, loadedFigures, loadedTable, shapeOf } from './registry.ts';
 import { type ChartInput, type ChartProblem, PROBLEMS } from './shape.ts';
 import type { TableDecor } from './table.ts';
 
@@ -30,10 +32,25 @@ export function chartMessage(kind: ChartKind, input: ChartInput): string | null 
   return null;
 }
 
+/** Without any words instead. Null: it cannot be drawn, or not in this frame. */
+export const pictureOf = (kind: ChartKind, input: ChartInput, context: DrawContext): SvgNode | null =>
+  chartMessage(kind, input) === null ? fitChart(context, formOf(kind, input)) : null;
 export function renderChart(kind: ChartKind, input: ChartInput, context: DrawContext): SvgNode {
   const instead = chartMessage(kind, input);
   if (instead) return message(context, instead);
-  return fitChart(context, formOf(kind, input)) ?? message(context, 'Cadre trop petit pour ce graphique');
+  return pictureOf(kind, input, context) ?? message(context, 'Cadre trop petit pour ce graphique');
+}
+
+export const NO_FIGURE = 'Ce chiffre n’a pas pu être chargé';
+/** A key figure. Its target is one of the options. */
+export function renderFigure(
+  kind: FigureKind,
+  label: string,
+  input: ChartInput,
+  context: DrawContext,
+): SvgNode {
+  if (kind === 'figure') return renderKpi(label, input.result, context);
+  return loadedFigures()?.renderFigure(kind, label, input, context) ?? message(context, NO_FIGURE);
 }
 
 export const NO_TABLE = 'Ce tableau n’a pas pu être chargé';

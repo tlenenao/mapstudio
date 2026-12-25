@@ -50,6 +50,8 @@ function adviceOf({ kind, detail, isLasting }: BlockProblem): string {
       return detail === 'no-comparison'
         ? say.problems.noComparison
         : say.problems.chart(texts.blocks.problems[detail as ChartProblem]);
+    case 'annotation':
+      return detail;
     case 'loading':
       return say.problems.loading;
     case 'error':

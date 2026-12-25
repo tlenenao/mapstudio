@@ -7,6 +7,7 @@ import {
   neutralOptions,
 } from '../schema/index.ts';
 import type { DrawContext, Pen } from './draw.ts';
+import type { FigureKind } from './figures.ts';
 import { marksOf, valuesOf } from './points.ts';
 import type { ChartInput, ChartProblem, Drawn, Family, Question, Shape } from './shape.ts';
 
@@ -79,6 +80,17 @@ export const loadTable = async () => {
 };
 /** What takes the place of a table, as `chartRefusal` for a form. */
 export const tableProblem = (): 'not-loaded' | null => (table ? null : 'not-loaded');
+let figures: typeof import('./figures.ts') | null = null;
+/** Null: not loaded. */
+export const loadedFigures = () => figures;
+/** Too heavy for a page that has none of the figures that need them. */
+export const loadFigures = async () => {
+  figures = await import('./figures.ts');
+  return figures;
+};
+/** Why this key figure cannot be drawn. The first kind is always there. */
+export const figureProblem = (kind: FigureKind, input: ChartInput): ChartProblem | null =>
+  kind === 'figure' ? null : figures ? figures.figureProblem(kind, input) : 'not-loaded';
 const needsExtras = ({ annotations, highlight, multiples }: ChartOptions) =>
   annotations.length > 0 || highlight !== null || multiples;
 /** `prepareCharts` for what is on a page, and nothing more. */
@@ -90,10 +102,13 @@ export async function prepareBlocks(blocks: readonly Block[]): Promise<void> {
       charts.some(({ options }) => needsExtras(options)),
     ),
     blocks.some(({ type }) => type === 'table') && loadTable(),
+    blocks.some((block) => block.type === 'kpi' && block.kind !== 'figure') && loadFigures(),
   ]);
   for (const answer of answers) if (answer.status === 'rejected') throw answer.reason;
 }
 export const shapeOf = (kind: ChartKind): Shape | undefined => loaded[kind];
+/** What the form answers. Undefined: it is not loaded. */
+export const questionOf = (kind: ChartKind): Question | undefined => shapeOf(kind)?.question;
 /** Those that can be offered. All of them, once `prepareCharts` has been given every form. */
 export const availableCharts = (): ChartKind[] => chartKindSchema.options.filter(shapeOf);
 
@@ -139,6 +154,14 @@ export const hiddenAnnotations = (
 /** What the annotations say. Empty: there are none. */
 export const annotationsText = (kind: ChartKind, input: ChartInput, context?: DrawContext): string =>
   extras?.describeAnnotations(kind, input, context) ?? '';
+/** The key of the mark that is drawn there. Null: none is, or the form does not say where its marks are. */
+export const markAt = (
+  kind: ChartKind,
+  input: ChartInput,
+  context: DrawContext,
+  point: { x: number; y: number },
+): string | null =>
+  chartRefusal(kind, input) ? null : (extras?.markAt(kind, input, context, point) ?? null);
 /** What the panels show. Without them, the form is refused before. */
 export const panelsText = ({ result }: ChartInput): string => extras?.describePanels(result) ?? '';
 

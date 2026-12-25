@@ -18,6 +18,7 @@ import {
   describeChart,
   hiddenAnnotations,
   inputOf,
+  markAt,
   prepareCharts,
   renderChart,
 } from './index.ts';
@@ -628,4 +629,42 @@ test('the mean of a stack or of slopes is only that of what they draw', async ()
       /Repères non affichés : Moyenne simple, non pondérée, des valeurs affichées\.$/,
     );
   }
+});
+
+test('a mark is found where it is drawn, with its annotations, and a protected one never is', () => {
+  const at = (kind: ChartKind, input: ReturnType<typeof inputOf>, x: number, y: number) =>
+    markAt(kind, input, contextOf(90, 60), { x, y });
+  const result = resultOf({ points: [...groups(40, 30, 20), masked('X'), masked('Y')], total: 120 });
+  for (const input of [inputWith(result), inputWith(result, line('mean', 'Moyenne'))]) {
+    const found = new Set(Array.from({ length: 90 }, (_, x) => at('bar', input, x, 40)));
+    expect([...found].filter((key) => key !== null)).toEqual(['G0', 'G1', 'G2']);
+  }
+  const months = inputWith(MONTHS);
+  expect(at('line', months, 89, 5)).toBe('2020-12');
+  // Beside the plot, and in a form that does not say where its parts are.
+  expect(at('line', months, 0, 5)).toBeNull();
+  expect(at('waffle', inputWith(resultOf({ points: groups(3, 2), total: 5 })), 20, 20)).toBeNull();
+  expect(at('bar', inputWith(resultOf({ points: [], total: null })), 45, 30)).toBeNull();
+});
+test('a part of a whole is found on the ring and on the bar, not the protected ones nor the names', () => {
+  const at = (kind: ChartKind, input: ReturnType<typeof inputOf>, x: number, y: number) =>
+    markAt(kind, input, contextOf(90, 60), { x, y });
+  const input = inputWith(
+    resultOf({ points: [...groups(60, 10, 10), masked('X'), masked('Y')], total: 100 }),
+    // Hidden there, it changes nothing.
+    line('mean', 'Moyenne'),
+  );
+  const foundIn = (kind: ChartKind) =>
+    Array.from({ length: 90 * 60 }, (_, i) => at(kind, input, (i % 90) + 0.5, Math.floor(i / 90) + 0.5));
+  for (const kind of ['donut', 'stacked-bar-100'] as const) {
+    const found = foundIn(kind);
+    const countOf = (key: string) => found.filter((one) => one === key).length;
+    expect(new Set(found)).toEqual(new Set([null, 'G0', 'G1', 'G2']));
+    // As large as they are drawn: six times the others, whatever the distance to their middle.
+    expect(countOf('G0') / countOf('G1')).toBeCloseTo(6, 0);
+  }
+  // The first part starts at the top of the ring, and goes to the right.
+  expect(at('donut', input, 34, 30)).toBe('G0');
+  // In the hole.
+  expect(at('donut', input, 18.9, 30)).toBeNull();
 });

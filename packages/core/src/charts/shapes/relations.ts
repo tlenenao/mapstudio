@@ -709,17 +709,19 @@ export const RELATIONS: Family = {
   pyramid: {
     ...{ name: 'Pyramide', question: 'how-spread', score: () => 0.9 },
     problems: ({ result }) => {
-      if (result.series?.length !== 2) return ['needs-series'];
-      if (result.grouping.kind !== 'dimension') return ['unread-slices'];
-      const slices = slicesOf(gridOf(result).rows);
+      const { grouping, series } = result;
+      // Nothing came of the second grouping, or there is no group at all.
+      if (series?.length === 0 || grouping.kind === 'none') return ['needs-series'];
+      const slices = grouping.kind === 'dimension' ? slicesOf(gridOf(result).rows) : 'unread-slices';
       if (typeof slices === 'string') return [slices];
+      if (series?.length !== 2) return ['needs-series'];
       const cells = cellsOf(slices);
       return valuesOf(cells).some((value) => value < 0) ? ['negative-values'] : lacking(cells);
     },
     ...{ draw: pyramid, describe: describePyramid },
   },
   heatmap: {
-    ...{ name: 'Matrice', question: 'related' },
+    ...{ name: 'Carte de chaleur', question: 'related' },
     score: ({ result: { grouping, split } }) =>
       grouping.kind === 'time' || split?.kind === 'time' ? 0.75 : 0.5,
     problems: ({ result }) => {
