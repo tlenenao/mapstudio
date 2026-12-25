@@ -18,6 +18,7 @@ import {
   type Grid,
   hiddenAnnotations,
   layoutPage,
+  type MapExtent,
   MIN_BODY,
   missingGlyphs,
   type Page,
@@ -48,6 +49,7 @@ import { texts } from '../texts.ts';
 import type { About, AutoTexts } from './auto-text.ts';
 import { altOf, type BlockData, contentOf, needOf, paler, spaceOf, titleTop } from './content.ts';
 import { layersOf } from './layers.ts';
+import type { ComposedMap, EntityPlace, SeenMap } from './maps.ts';
 
 export type { BlockData } from './content.ts';
 export type ComposeInput = {
@@ -60,7 +62,21 @@ export type ComposeInput = {
   timeZone: string;
   // For the texts that the page writes by itself.
   about?: About & Pick<AppSettings, 'licences' | 'defaultLicence'>;
+  // By identifier of block, what the open maps say. Absent: the maps are only frames.
+  maps?: ReadonlyMap<string, SeenMap> | undefined;
+  // Null: not asked yet.
+  place?: EntityPlace | null;
+  // The current day there, for the filters of the maps. Absent: that of the metadata.
+  today?: string;
 };
+/** A map that takes the extent of another one, with it. */
+export function followed(block: BlockOf<'map'>, blocks: readonly Block[]): BlockOf<'map'> {
+  const { link } = block;
+  const source = link?.as === 'same' ? blocks.find(({ id }) => id === link.block) : undefined;
+  return source?.type === 'map' ? { ...block, extent: source.extent } : block;
+}
+/** What is drawn around a map follows it, as a block of its own. */
+export const decorIdOf = (map: string): string => `${map}-decor`;
 export type BlockProblem = {
   block: string;
   kind:
@@ -81,6 +97,12 @@ export type BlockProblem = {
     | 'missing-map'
     // Over a map and under a later one: no layer can show it. Move it, or change the order.
     | 'map-overlap'
+    // A layer of a map is not there, or not whole.
+    | 'map-source'
+    // A field that the style or a filter of a layer reads is gone.
+    | 'map-fields'
+    // A part of what is around a map finds no room.
+    | 'map-legend'
     // A type that MapStudio cannot draw yet: remove the block.
     | 'not-drawn'
     // Only for the PDF for a printer, from `preflight`: it touches the edge of the page and cannot go on in the bleed.
@@ -112,6 +134,10 @@ export type Composition = {
   written: AutoTexts['texts'];
   // They are those of before, until the next data are there.
   isWaiting: boolean;
+  // What the maps show, by block. Null: that of the web map. Absent: not known yet.
+  extents: ReadonlyMap<string, MapExtent | null>;
+  // The filters of their layers, as their services read them.
+  wheres: ReadonlyMap<string, Record<string, string>>;
 };
 
 // Of the slots, whatever the template and the format: the colours and the sources do not depend on them.
@@ -325,6 +351,13 @@ export async function compose(
   const dataOf = (block: Block): BlockData | null =>
     isData(block) ? (results.get(block.id) ?? { status: 'loading' }) : null;
   const written = pageOf(definition);
+  const { maps, place = null } = input;
+  const mapped = maps ? written.blocks.filter(({ type }) => type === 'map') : [];
+  // Without its file, each map says so.
+  const kit = mapped.length > 0 ? await import('./maps.ts').catch(() => null) : null;
+  const credited = written.blocks.find((block) => block.type === 'text' && block.role === 'sources');
+  // Nobody can take them away: the definition does not hold them.
+  const credits = kit?.creditsOf(mapped.map(({ id }) => maps?.get(id))) ?? [];
   // Without its file, a form says that it is not loaded: the rest of the page is still there.
   await prepareBlocks(written.blocks).catch(() => {});
   const { licence, note } = definition.mentions;
@@ -345,7 +378,9 @@ export async function compose(
     const page: Page = {
       ...written,
       blocks: written.blocks.map((block) =>
-        block.type === 'text' ? { ...block, text: textOf(block) } : block,
+        block.type === 'text'
+          ? { ...block, text: block === credited ? [...textOf(block), ...credits] : textOf(block) }
+          : block,
       ),
     };
     return { page, layout: await layOut(page, template, input, measurer) };
@@ -354,6 +389,7 @@ export async function compose(
   const { now, isWaiting, page, layout } = auto
     ? await auto.fitted(input, previous, inTurn.filter(isData), dataOf, dataProblem, layOutWith)
     : { now: { texts: last, facts: [], said: new Map() }, isWaiting: false, ...(await layOutWith(last)) };
+  const isCredited = credited !== undefined && Object.hasOwn(layout.rects, credited.id);
   const texted = new Map(page.blocks.map((block) => [block.id, block]));
   const placed = readingOrder(definition).flatMap(({ id }) =>
     Object.hasOwn(layout.rects, id) ? (texted.get(id) ?? []) : [],
@@ -363,15 +399,56 @@ export async function compose(
   const contextOf = (content: ComputedBlock['content']) =>
     content.kind === 'drawing' ? spaceOf(content.drawing)?.context : undefined;
   const computed: { block: Block; shown: ComputedBlock }[] = [];
+  const add = (block: Block, next: ComputedBlock) => {
+    const old = before.get(next.id);
+    computed.push({ block, shown: old && same(old, next) ? old : next });
+  };
+  const extents = new Map<string, MapExtent | null>();
+  const wheres = new Map<string, Record<string, string>>();
+  const ofMaps: BlockProblem[] = [];
+  const { entity, period } = definition.parameters;
+  const today =
+    input.today ?? Temporal.Instant.from(metadata.date).toZonedDateTimeISO(timeZone).toPlainDate().toString();
+  const composed = new Map<string, ComposedMap>();
+  // A map needs the frames of its insets, and a map that takes the extent of another one needs that one.
+  const rankOf = ({ link }: BlockOf<'map'>) => (link ? { inset: 0, same: 2 }[link.as] : 1);
+  const inOrder = placed.flatMap((block) => (kit && block.type === 'map' ? [block] : []));
+  for (const block of inOrder.toSorted((a, b) => rankOf(a) - rankOf(b))) {
+    const seen = maps?.get(block.id);
+    const own = followed(block, written.blocks);
+    const source = own === block ? null : composed.get(block.link?.block ?? '')?.shows;
+    const insets = inOrder.flatMap(({ id, link, rotation }) => {
+      const inset = link?.as === 'inset' && link.block === block.id ? composed.get(id) : null;
+      return inset?.shows ? [{ ...inset.rect, extent: inset.shows, rotation }] : [];
+    });
+    const map = await kit?.composeMap(
+      source ? { ...own, extent: source } : own,
+      layout.rects[block.id] as Rect,
+      {
+        ...{ seen, entity, place, period, today, insets, theme, measurer },
+        body: bodyOf(definition, block.id, layout.grid),
+        credits: isCredited ? [] : (kit?.creditsOf([seen]) ?? []),
+      },
+    );
+    if (!map) continue;
+    composed.set(block.id, map);
+    if (map.extent !== undefined) extents.set(block.id, map.extent);
+    wheres.set(block.id, map.where);
+  }
   for (const block of placed) {
-    const old = before.get(block.id);
-    const rect = layout.rects[block.id] as Rect;
+    const whole = layout.rects[block.id] as Rect;
+    const body = bodyOf(definition, block.id, layout.grid);
+    const map = composed.get(block.id);
+    if (map) ofMaps.push(...map.problems.map((problem) => ({ block: block.id, ...problem })));
+    else if (block.type === 'map' && maps)
+      ofMaps.push({ block: block.id, kind: 'error', detail: texts.blocks.mapsNotLoaded });
+    const rect = map ? map.rect : whole;
     const data = dataOf(block);
     const { placement } = block;
     const content = await contentOf(block, {
       ...{ rect, data, measurer },
       theme: isWaiting && isAutoText(block) ? paler(theme) : theme,
-      grid: { ...layout.grid, body: bodyOf(definition, block.id, layout.grid) },
+      grid: { ...layout.grid, body },
       // In the grid of the first pages, a figure keeps the size it had.
       ...(template.even && {
         isHero: placement.mode === 'grid' && placement.slot === 'hero',
@@ -380,17 +457,18 @@ export async function compose(
       }),
       ...(block.type === 'text' && { role: roleOf(definition, block.role) }),
     });
-    const alt = altOf(block, data, contextOf(content));
+    const rotation = placement.mode === 'free' ? placement.rotation : 0;
+    const own = map?.alt || altOf(block, data, contextOf(content));
     const more = now.said.get(block.id);
-    const next: ComputedBlock = {
-      id: block.id,
-      rect: { ...rect },
-      rotation: block.placement.mode === 'free' ? block.placement.rotation : 0,
-      // One written by the author says all there is to say.
-      alt: alt && more && !block.alt ? `${alt} ${more}` : alt,
-      content,
-    };
-    computed.push({ block, shown: old && same(old, next) ? old : next });
+    // One written by the author says all there is to say.
+    const alt = own && more && !block.alt ? `${own} ${more}` : own;
+    add(block, { id: block.id, rect: { ...rect }, rotation, alt, content });
+    // Told by the alternative of the map.
+    if (map?.decor)
+      add(block, {
+        ...{ id: decorIdOf(block.id), rect: { ...whole }, rotation, alt: null },
+        content: map.decor,
+      });
   }
 
   // ponytail: a label found inside a longer one counts as cited. Compare whole entries if that hides a source.
@@ -402,6 +480,7 @@ export async function compose(
   const problems: BlockProblem[] = [
     ...layout.unplaced.map((block) => ({ block, kind: 'unplaced' as const, detail: '' })),
     ...layout.overflowing.map((block) => ({ block, kind: 'too-long' as const, detail: '' })),
+    ...ofMaps,
   ];
   for (const { block, shown } of computed) {
     const add = (kind: BlockProblem['kind'], detail = '') => problems.push({ block: block.id, kind, detail });
@@ -417,7 +496,7 @@ export async function compose(
     if (missing) add('missing-glyph', missing);
     const pictured = shown.content.kind === 'drawing' || shown.content.kind === 'map';
     // A block of data describes itself, once they are there.
-    if (pictured && shown.alt === null && !data) add('missing-alt');
+    if (pictured && shown.alt === null && !data && shown.id === block.id) add('missing-alt');
     if (!data) continue;
     // Without data yet: a source that nobody can name.
     const labels = new Set(resultsOf(data).map(({ source }) => source.label));
@@ -425,7 +504,9 @@ export async function compose(
       if (!cited.some((text) => text.includes(letters(label)))) add('missing-source', label);
   }
   const drawn = { format: definition.parameters.format, blocks: computed.map(({ shown }) => shown) };
-  for (const block of layersOf(drawn).conflicts) problems.push({ block, kind: 'map-overlap', detail: '' });
+  const { conflicts } = layersOf(drawn);
+  for (const { block, shown } of computed)
+    if (conflicts.includes(shown.id)) problems.push({ block: block.id, kind: 'map-overlap', detail: '' });
 
   return {
     definition,
@@ -444,6 +525,7 @@ export async function compose(
     facts: now.facts,
     written: now.texts,
     isWaiting,
+    ...{ extents, wheres },
   };
 }
 

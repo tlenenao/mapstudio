@@ -44,6 +44,8 @@ import { type Insertion, InsertMenu } from './InsertMenu.tsx';
 
 // Written by the build: false without the SDK of the maps, which would only be a frame.
 declare const WITH_MAPS: boolean;
+const hasAllMaps = (definition: Definition) =>
+  pageOf(definition).blocks.filter(({ type }) => type === 'map').length >= MAX_MAPS;
 const DATA = ['kpi', 'chart'] as const;
 const WRITTEN = ['title', 'subtitle', 'body'] as const;
 
@@ -188,7 +190,7 @@ export function SidePanel({
     },
     [store, indicators, add],
   );
-  const isFull = pageOf(definition).blocks.filter(({ type }) => type === 'map').length >= MAX_MAPS;
+  const isFull = hasAllMaps(definition);
   // Slow to render, and the same at each press of a key on the page.
   const menu = useMemo(
     () => (
@@ -311,7 +313,11 @@ export function SidePanel({
           <MapPicker
             session={session}
             onChoose={(webmap, title) => {
-              if (into === undefined) return add((draft, id) => append(draft, mapBlock(id, webmap, title)));
+              if (into === undefined) {
+                // An undo may have brought one back since the picker was opened.
+                if (hasAllMaps(store.getState().history.definition)) return announce(texts.blocks.fullOfMaps);
+                return add((draft, id) => append(draft, mapBlock(id, webmap, title)));
+              }
               side.current?.focus();
               setChoosing(null);
               pickMap(store, into, webmap, title);
