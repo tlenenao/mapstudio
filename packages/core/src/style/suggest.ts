@@ -155,7 +155,7 @@ export function suggest(layer: LayerFacts, field: string | null, context: Sugges
   const isSound = (spec: StyleSpec) => {
     if (!styleSpecSchema.safeParse(spec).success || diagnose(spec, layer, context).length > 0) return false;
     const renderer = resolve(spec, sampleOf(spec), layer, theme);
-    return isAllowed({ from: null, spec, renderer });
+    return isAllowed({ from: null, spec, renderer, edited: false });
   };
   const all = candidates(layer, field, context).map((spec) => ({
     ...spec,

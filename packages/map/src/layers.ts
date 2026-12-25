@@ -153,8 +153,8 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   const stopListening = onAnswer((url, query = {}, error) => {
     if ((error === null && unanswered.size === 0) || (error as Error | null)?.name === 'AbortError') return;
     const path = plainAddress(url, null);
-    // Statistics are not drawn: whoever asks for them sees them fail.
-    if (!path || !DRAWING.test(path) || 'outStatistics' in query) return;
+    // Statistics are not drawn, nor counts: whoever asks for them sees them fail.
+    if (!path || !DRAWING.test(path) || 'outStatistics' in query || query.returnCountOnly) return;
     const asked = `${path}?${JSON.stringify(query)}`;
     const failure = error === null ? null : mapError(error);
     // A hole in the tiles is not a failure. A lost session is said by itself.

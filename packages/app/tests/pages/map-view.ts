@@ -1,6 +1,13 @@
 // `openMap`, without the application: the test drives it from its own side.
-import type { MapExtent } from '@mapstudio/core';
-import type { MapErrorCode, MapState, OpenMap } from '@mapstudio/map';
+import {
+  type LayerFacts,
+  type MapExtent,
+  neutralLayer,
+  type ProtectedLayer,
+  policyProblems,
+  type StatisticsRequest,
+} from '@mapstudio/core';
+import type { countsOf, MapErrorCode, MapState, OpenMap, StatisticsSource } from '@mapstudio/map';
 import { auth, signIn, start, told } from './person.ts';
 
 const page = document.getElementById('page') as HTMLDivElement;
@@ -19,6 +26,27 @@ const ended = (promise: Promise<unknown>): Promise<Ended> =>
     () => 'done' as const,
     (error) => (error.name === 'AbortError' ? error.name : { code: error.code, layer: error.layer }),
   );
+type Maps = typeof import('@mapstudio/map');
+let asking = new AbortController();
+let hidden: ProtectedLayer[] = [];
+// As the application does: the policies judge what the map says of the layer.
+const mayRead = (facts: LayerFacts) =>
+  policyProblems({ setting: neutralLayer(facts.key, facts.url), facts }, [], {
+    ...{ freeColors: true, labelFonts: [], protectedLayers: hidden },
+  }).length === 0;
+async function ask<T>(
+  key: string,
+  read: (maps: Maps, source: StatisticsSource, signal: AbortSignal) => Promise<T>,
+): Promise<{ found: T } | { failure: Ended }> {
+  asking = new AbortController();
+  let found: T | undefined;
+  const end = await ended(
+    read(await import('@mapstudio/map'), { key, mayRead }, asking.signal).then((answer) => {
+      found = answer;
+    }),
+  );
+  return end === 'done' ? { found: found as T } : { failure: end };
+}
 const opened = () => {
   if (!map) throw new Error('No map');
   return map;
@@ -59,6 +87,18 @@ const view = {
   async picture() {
     const bitmap = await createImageBitmap(await opened().picture());
     return { width: bitmap.width, height: bitmap.height };
+  },
+  statistics: (key: string, request: StatisticsRequest) =>
+    ask(key, (maps, source, signal) => maps.statisticsOf(opened(), source, request, signal)),
+  bins: (key: string, request: Parameters<Maps['binsOf']>[2]) =>
+    ask(key, (maps, source, signal) => maps.binsOf(opened(), source, request, signal)),
+  counts: (key: string, renderer: Parameters<typeof countsOf>[2]) =>
+    ask(key, (maps, source, signal) => maps.countsOf(opened(), source, renderer, signal)),
+  forget: async () => (await import('@mapstudio/map')).forgetStatistics(),
+  /** Ends the question that waits. */
+  giveUp: () => asking.abort(),
+  hide: (layers: ProtectedLayer[]) => {
+    hidden = layers;
   },
   close: () => map?.close(),
   /** All that the errors of the layers hold, for whoever looks for a token there. */

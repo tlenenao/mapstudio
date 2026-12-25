@@ -7,6 +7,7 @@ import {
   formatIdSchema,
   GRID_TEMPLATE,
   layoutPage,
+  newMapBlock,
   pageOf,
   type SlotId,
   slotIdSchema,
@@ -235,6 +236,12 @@ describe('insertBlock and removeBlocks', () => {
   it('removes several blocks', () => {
     const { next } = run(page, (draft) => removeBlocks(draft, ['a', 'f', 'constructor']));
     expect(pageOf(next).blocks.map(({ id }) => id)).toEqual(['b', 'c', 's', 't']);
+  });
+  it('removes a map that others are linked to: they stay, without their link', () => {
+    const map = (id: string) => newMapBlock(id, { mode: 'grid', slot: 'main', order: 0, span: null });
+    const linked = { ...map('b'), link: { block: 'a', as: 'same' as const } };
+    const { next } = run(definitionOf(map('a'), linked), (draft) => removeBlocks(draft, ['a']));
+    expect(pageOf(next).blocks).toEqual([map('b')]);
   });
 });
 

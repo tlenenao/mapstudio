@@ -9,7 +9,7 @@ import {
   type SlotId,
 } from '@mapstudio/core';
 
-const slots: Record<SlotId, string> = {
+export const slots: Record<SlotId, string> = {
   banner: 'bandeau',
   hero: 'chiffre',
   main: 'principal',
@@ -39,12 +39,13 @@ const formats: Record<FormatId, string> = {
 };
 const changes = (count: number) => (count > 1 ? `${count} modifications` : 'Une modification');
 export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const size = ({ cols, rows }: { cols: number; rows: number }) =>
+export const size = ({ cols, rows }: { cols: number; rows: number }) =>
   `${cols} colonne${cols > 1 ? 's' : ''} sur ${rows} rangée${rows > 1 ? 's' : ''}`;
 
 // Every text of the interface.
 export const texts = {
   loading: 'Chargement…',
+  about: 'À propos',
   library: {
     title: 'Bibliothèque',
     format: 'Format',
@@ -153,6 +154,8 @@ export const texts = {
     keepTitle: 'Garder votre version ?',
     keep: 'Garder ma version',
     copyMeans: 'La copie contient tout ce que vous voyez. La version enregistrée ne change pas.',
+    styleRefused:
+      'Une carte est refusée : une de ses couches est montrée d’une façon que son gestionnaire ne permet pas, ou MapStudio n’a pas pu la vérifier. Reprenez la version enregistrée. Ensuite, choisissez un autre style ou retirez la couche ; si la carte est trop grande, retirez-en des couches dans le Portal.',
     onlyCopy:
       'Cette infographie a été supprimée ailleurs : votre version est la seule qui reste. La copie contient tout ce que vous voyez.',
     reading: 'Lecture de la version enregistrée…',
@@ -576,6 +579,16 @@ export const texts = {
         'son titre serait lu avant le titre principal. Déplacez-le après lui. Si le titre principal est posé librement, retirez-le, puis insérez un bloc « Titre » : il ira dans le bandeau.',
       blankTitle: 'un titre n’est fait que d’espaces. Écrivez-le, ou retirez-le.',
     },
+    // After the name of the block, as `problems`.
+    styleRefused: {
+      other:
+        'la carte montre une couche d’une façon que son gestionnaire ne permet pas, ou une couche que MapStudio n’a pas pu vérifier. Changez son style ou retirez-la, puis réessayez.',
+      'map-not-seen':
+        'le Portal n’a pas montré cette carte à MapStudio, qui n’a pas pu la vérifier. Réessayez dans un instant. Si cela recommence, ouvrez-la dans le Portal pour voir si vous y avez encore accès.',
+      'map-too-large':
+        'cette carte web est trop grande pour être vérifiée. Dans le Portal, retirez-en des couches ou des dessins, puis réessayez.',
+      'too-many-maps': 'la page a plus de quatre cartes. Retirez celles qui sont en trop, puis réessayez.',
+    },
     notMade: 'La page n’a pas pu être préparée. Rechargez l’application, puis réessayez.',
     failures: {
       invalid: 'MapStudio a refusé cette page. Rechargez l’application ou retirez des blocs, puis réessayez.',
@@ -584,13 +597,20 @@ export const texts = {
         'Vous n’avez pas le droit de faire cet export. Demandez-le à la personne qui gère MapStudio.',
       'not-found': 'Cette infographie n’existe plus. Revenez à la bibliothèque.',
       conflict: 'Cette infographie a été modifiée ailleurs. Rechargez l’application, puis réessayez.',
+      'in-use': 'Cette infographie sert encore ailleurs. Rechargez l’application, puis réessayez.',
       locked: 'Cette infographie est ouverte ailleurs. Reprenez-la ici, puis réessayez.',
       'too-large':
         'Le fichier est trop lourd. Retirez une carte ou une image, ou simplifiez-la, puis exportez de nouveau.',
       quota: 'Trop de demandes à la suite. Attendez une minute, puis réessayez.',
       unavailable: 'MapStudio n’a pas pu faire le fichier. Réessayez dans un instant.',
-      'export-quota': 'Vous avez fait tous les exports permis aujourd’hui. Revenez demain.',
-      'asset-quota': 'Vous avez déposé toutes les images permises. Prévenez la personne qui gère MapStudio.',
+      'export-quota':
+        'Vous avez fait tous les exports permis aujourd’hui. Revenez demain, ou prévenez la personne qui gère MapStudio.',
+      'asset-quota':
+        'Vos images prennent toute la place permise. Prévenez la personne qui gère MapStudio : elle peut l’agrandir.',
+      'asset-count':
+        'Vous avez déposé 200 images, le plus possible. Prévenez la personne qui gère MapStudio : elle peut les effacer.',
+      'storage-quota':
+        'Vos fichiers gardés prennent toute la place permise. Prévenez la personne qui gère MapStudio.',
       busy: 'Un autre export est en cours, le vôtre ou celui d’une autre personne. Réessayez dans quelques secondes.',
       'export-timeout':
         'La page est trop longue à dessiner. Retirez des blocs ou choisissez un format plus petit, puis réessayez.',
@@ -600,6 +620,10 @@ export const texts = {
       // Without a block: the maps together. With one: `mapRefused`.
       'map-refused':
         'Les cartes de la page sont trop lourdes pour le fichier. Simplifiez-les ou retirez-en une, puis réessayez.',
+      'job-running': 'Un travail long est déjà en cours. Attendez sa fin ou annulez-le, puis réessayez.',
+      'jobs-off': 'Les travaux longs ne sont pas activés. Demandez-les à la personne qui gère MapStudio.',
+      'style-refused':
+        'Une carte montre une couche d’une façon que son gestionnaire ne permet pas, ou une couche que MapStudio n’a pas pu vérifier. Changez son style ou retirez-la, puis réessayez.',
       'too-recent': 'Cette infographie demande une version plus récente. Rechargez l’application.',
       unreadable: 'MapStudio ne sait plus lire cette infographie. Signalez-la à la personne qui le gère.',
     },

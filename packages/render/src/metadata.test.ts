@@ -7,10 +7,10 @@ import { documentOf } from './testing/documents.ts';
 const document = documentOf();
 const { title, metadata } = document;
 
-async function pdf(): Promise<Uint8Array> {
+async function pdf(facts = {}): Promise<Uint8Array> {
   const file = await PDFDocument.create();
   file.addPage();
-  setPdfMetadata(file, document);
+  setPdfMetadata(file, { title, metadata: { ...metadata, ...facts } });
   return file.save();
 }
 test('a PDF tells its title, author, date and revision', async () => {
@@ -21,6 +21,16 @@ test('a PDF tells its title, author, date and revision', async () => {
   expect(read.getModificationDate()?.toISOString()).toBe(metadata.date);
   const info = read.context.lookup(read.context.trailerInfo.Info, PDFDict);
   expect(info.lookup(PDFName.of('Revision'), PDFHexString).decodeText()).toBe('7');
+  expect(info.has(PDFName.of('Sources'))).toBe(false);
+});
+test('a PDF tells the sources of its data, if there are any', async () => {
+  const infoOf = async (facts: object) => {
+    const { context } = await PDFDocument.load(await pdf(facts), { updateMetadata: false });
+    return context.lookup(context.trailerInfo.Info, PDFDict);
+  };
+  const info = await infoOf({ sources: ['Registre', 'Enquête (1)'] });
+  expect(info.lookup(PDFName.of('Sources'), PDFHexString).decodeText()).toBe('Registre ; Enquête (1)');
+  expect((await infoOf({ sources: [] })).has(PDFName.of('Sources'))).toBe(false);
 });
 test('two calls give the same PDF', async () => {
   const first = await pdf();

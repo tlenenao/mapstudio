@@ -13,6 +13,7 @@ import {
   policyFor,
   policyProblems,
   protectedLayers,
+  signaturesToReview,
 } from './policy.ts';
 import { resolve, type Statistics } from './resolve.ts';
 import { POINTS } from './testing.ts';
@@ -52,7 +53,7 @@ const spec = (type: StyleType, more: Partial<StyleSpec> = {}): StyleSpec => ({
 });
 const styled = (style: StyleSpec | null, renderer = simple(8)): LayerSetting => ({
   ...neutralLayer('repairs', URL),
-  style: { from: 'repairs@2', spec: style, renderer },
+  style: { from: 'repairs@2', spec: style, renderer, edited: false },
 });
 const label = (more: Partial<Label> = {}): Label => ({
   text: { from: 'field', field: 'name' },
@@ -197,6 +198,7 @@ test('without a policy, only free colours and experts are limited, by the deploy
 
 test('a label has a font of the print server', () => {
   expect(found(labelled({ font: 'Other' }), null)).toEqual(['label labels.font']);
+  expect(found({ ...labelled(), labels: 'none' }, null)).toEqual([]);
   expect(found(labelled(), OPEN, { labelFonts: [] })).toEqual(['label labels.font']);
 });
 
@@ -418,4 +420,31 @@ test('a policy is closed', () => {
     { ...OPEN, showsProtected: [{ indicator: 'pannes' }] },
   ])
     expect(layerPolicySchema.safeParse(bad).success).toBe(false);
+});
+
+test('a signature is to review when its indicator hides more, or reads another layer', () => {
+  const pannes = (threshold: number | null, layerUrl = URL, reference: string | null = null) => ({
+    ...{ id: 'pannes', name: 'Pannes', disclosureThreshold: threshold, source: { layerUrl, label: '' } },
+    references:
+      reference === null
+        ? []
+        : [{ id: 'r', label: 'R', level: null, source: { layerUrl: reference, label: '' } }],
+  });
+  const review = (...indicators: ReturnType<typeof pannes>[]) => signaturesToReview([SIGNED], indicators);
+  const signature = {
+    ...{ policy: 'repairs', layer: URL, indicator: 'pannes', name: 'Pannes', signed: 5 },
+  };
+  expect(review(pannes(5))).toEqual([]);
+  // It hides less: what was signed for still holds.
+  expect(review(pannes(3))).toEqual([]);
+  expect(review(pannes(11))).toEqual([{ ...signature, threshold: 11, reason: 'threshold' }]);
+  expect(review(pannes(5, OTHER))).toEqual([{ ...signature, threshold: 5, reason: 'source' }]);
+  // The layer to sign for is another one, whatever the threshold.
+  expect(review(pannes(11, OTHER))).toEqual([{ ...signature, threshold: 11, reason: 'source' }]);
+  // Read as a reference, or by the other door of the service.
+  expect(review(pannes(5, OTHER, URL))).toEqual([]);
+  expect(review(pannes(5, URL.replace('Feature', 'Map')))).toEqual([]);
+  // It hides nothing, or is no longer offered: the signature opens nothing.
+  expect(review(pannes(null, OTHER))).toEqual([]);
+  expect(review()).toEqual([]);
 });

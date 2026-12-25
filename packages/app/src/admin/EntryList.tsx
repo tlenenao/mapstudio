@@ -11,7 +11,7 @@ import type { Catalogue, Entry } from './api.ts';
 import { type Message, Notice, problemOf, reloading, useNotice } from './Notice.tsx';
 
 const say = texts.list;
-const nameOf = ({ id, content }: Entry) => content?.name ?? id;
+const nameOf = ({ id, content }: Entry) => (content && 'name' in content ? content.name : id);
 
 /** The last version of each entry, read again each time. */
 export function EntryList({
