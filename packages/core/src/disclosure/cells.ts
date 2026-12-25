@@ -40,6 +40,8 @@ export type Cell = {
   hidden: boolean;
   // Masked elsewhere than in a table of two groupings, which may hide a zero.
   present: boolean;
+  // Empty when this one is.
+  inside: Cell[];
   // Where it is written, or something that would help to find it.
   places: Place[];
   // Those of a rate or of a mean. `rest`: the rows of the denominator that the numerator leaves out.
@@ -204,7 +206,16 @@ export function modelOf(
   const added: { measure: SimpleMeasure; slot: Slot }[] = [];
 
   function newCell(id: string, { layer }: Slot, kind: Cell['kind'], parts: Cell['parts'] = null): Cell {
-    const cell: Cell = { kind, layer, value: undefined, hidden: false, present: false, places: [], parts };
+    const cell: Cell = {
+      kind,
+      layer,
+      value: undefined,
+      hidden: false,
+      present: false,
+      inside: [],
+      places: [],
+      parts,
+    };
     cells.set(id, cell);
     return cell;
   }
@@ -587,14 +598,10 @@ export function modelOf(
       const { measure, slot } = added[looked] as (typeof added)[number];
       for (const [field, code] of slot.where)
         for (const [narrow, level] of levels.get(slot.from) ?? []) {
-          // What holds this zone is shown, maybe for other days: it is there for these ones too.
+          // When a larger zone is shown, maybe for other days, what holds this one is apart from it, or is it.
           const outer = typeof code === 'string' && above.get(levelIn(slot, field))?.get(level)?.get(code);
           const beside = without(slot, field);
-          if (
-            outer &&
-            !slot.where.has(narrow) &&
-            childrenOf.get(siblings(measure, beside, narrow))?.has(outer)
-          )
+          if (outer && !slot.where.has(narrow) && childrenOf.has(siblings(measure, beside, narrow)))
             cellAt(measure, { ...beside, where: new Map(beside.where).set(narrow, outer) });
           const holders = above.get(level)?.get(levelIn(slot, field));
           if (!holders || typeof code !== 'string' || slot.where.has(narrow)) continue;
@@ -639,24 +646,27 @@ export function modelOf(
     for (const key of [...others.values()].flat())
       if (!named.has(key))
         named.set(key, cellAt(measure, { ...slot, where: new Map(slot.where).set(field, key) }));
-  // The groups shown have all the rows: the others have no failures either, and nothing to add up.
-  const full = new Map<string, string[]>();
-  const nameOf = (slot: Slot, field: string) => `${field} ${rangeId(slot)} ${whereId(slot)}`;
-  for (const { slot, measure, field, named } of lines.values()) {
-    if (measure.kind !== 'count') continue;
-    const left = [...named.values()].reduce(
-      (sum, { value = Number.NaN }) => sum - value,
-      cellAt(count, slot).value ?? Number.NaN,
-    );
-    if (left === 0)
-      for (const one of [slot, ...within(slot)])
-        if (!one.where.has(field)) full.set(nameOf(one, field), [...named.keys()]);
-  }
-  for (const { slot, measure, field, named, others, lists } of [...lines.values()]) {
-    if (full.get(nameOf(slot, field))?.every((key) => named.has(key))) lists.push(new Set(named.keys()));
+  // The counts first, and the widest: what they have no rows for is empty everywhere.
+  const rests = new Map<Line, Cell>();
+  const sorted = [...lines.values()].sort(
+    (a, b) =>
+      a.slot.where.size - b.slot.where.size ||
+      Number(b.measure.kind === 'count') - Number(a.measure.kind === 'count'),
+  );
+  for (const line of sorted) {
+    const { slot, measure, field, named, others, lists } = line;
+    const wider = [slot, ...[...slot.where.keys()].map((one) => without(slot, one))].flatMap((one) => {
+      const found = lines.get(lineId(count, one, field));
+      return found && found !== line && [...found.named.keys()].every((key) => named.has(key)) ? [found] : [];
+    });
+    if (lists.length === 0 && wider.some((one) => one.lists.length > 0)) lists.push(new Set(named.keys()));
     const rest = { ...slot, where: new Map(slot.where).set(field, [...named.keys()].sort()) };
     const restId = cellId(measure, rest);
     const outside = lists.length > 0 ? null : (cells.get(restId) ?? newCell(restId, slot, kindOf(measure)));
+    if (outside) {
+      rests.set(line, outside);
+      for (const one of wider) rests.get(one)?.inside.push(outside);
+    }
     const add = (total: Cell, excluded: readonly string[]) => {
       const parts = [...named].filter(([key]) => !excluded.includes(key)).map(([, cell]) => cell);
       if (outside) parts.push(outside);

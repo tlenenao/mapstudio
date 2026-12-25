@@ -323,6 +323,10 @@ function solve(
   const sumOf = ({ terms }: Equation) =>
     terms.reduce((sum, { cell, by }) => sum - by * (readerOf(cell) ?? 0), 0);
   let left: Part[] = equations.map((equation) => ({ equation, unknowns: leftOf(equation) }));
+  function learn(cell: Cell, value: number): void {
+    known.set(cell, value);
+    if (value === 0) for (const one of cell.inside) if (readerOf(one) === undefined) learn(one, 0);
+  }
   /** One equation at a time, while one of them has a single unknown. */
   function peel(): void {
     for (let more = true; more; ) {
@@ -339,7 +343,7 @@ function solve(
         const value = sumOf(equation) / only.by;
         const whole = Math.round(value);
         const isWhole = Math.abs(value - whole) <= 1e-6 * Math.max(1, Math.abs(value));
-        known.set(only.cell, isWhole ? whole : value);
+        learn(only.cell, isWhole ? whole : value);
         via.set(only.cell, equation);
         more = true;
       }
@@ -408,7 +412,7 @@ function solve(
   );
   for (const [rank, value] of found) {
     const cell = inside[rank] as Cell;
-    if (!loose.has(cell)) known.set(cell, value);
+    if (!loose.has(cell)) learn(cell, value);
   }
   const notChecked = new Set(unchecked.flat().map((rank) => inside[rank]));
   peel();

@@ -8,7 +8,7 @@ import {
   type Indicator,
 } from '../schema/index.ts';
 import { protect, type Shown, type Zones } from './protect.ts';
-import { FAILURE_RATE, FAILURES, REPAIRS } from './testing/index.ts';
+import { FAILURE_RATE, FAILURES, REGION_OF, REPAIRS } from './testing/index.ts';
 
 const free = (indicator: Indicator): Indicator => ({ ...indicator, disclosureThreshold: null });
 const NONE = { grouping: { kind: 'none' }, points: [] } as const;
@@ -656,6 +656,37 @@ test('a table of two groupings does not make a hidden month empty', () => {
     ),
   };
   expect(maskedIn(page)).toEqual({ months: ['*'] });
+});
+
+describe('a region beside a list of the largest zones', () => {
+  const ZONINGS: Zones[] = [
+    {
+      id: 'zone',
+      parent: 'region',
+      entities: Object.entries(REGION_OF).map(([code, parent]) => ({ code, parent })),
+    },
+    { id: 'region', parent: null, entities: ['R1', 'R2'].map((code) => ({ code, parent: null })) },
+  ];
+  const R1: Entity = { level: 'region', code: 'R1' };
+
+  test('the zones of the other region leave no room for more repairs', () => {
+    // 1/11 of at most 33 - 12 - 10: one failure.
+    const page = {
+      list: block(REPAIRS, { points: zones({ D: 12, E: 10 }, 11), total: 33 }),
+      rate: block(FAILURE_RATE, { ...NONE, points: [], total: 100 / 11 }, R1),
+    };
+    expect(maskedIn(page, ZONINGS)).not.toEqual({});
+  });
+
+  test('a region that has all the repairs has all the failures', () => {
+    // 11/25 in the region, and 25 repairs in all: the rate that is hidden is the same.
+    const page = {
+      all: figure(REPAIRS, 25),
+      hidden: figure(FAILURE_RATE, null),
+      rate: block(FAILURE_RATE, { ...NONE, points: [], total: 44 }, R1),
+    };
+    expect(maskedIn(page, ZONINGS)).not.toEqual({});
+  });
 });
 
 test('a rate of 0 still has a denominator', () => {
