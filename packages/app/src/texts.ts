@@ -560,6 +560,8 @@ export const texts = {
       // Without a block: the maps together. With one: `mapRefused`.
       'map-refused':
         'Les cartes de la page sont trop lourdes pour le fichier. Simplifiez-les ou retirez-en une, puis réessayez.',
+      'style-refused':
+        'Une carte montre une couche d’une façon que son gestionnaire ne permet pas, ou une couche que MapStudio n’a pas pu vérifier. Changez son style ou retirez-la, puis réessayez.',
       'too-recent': 'Cette infographie demande une version plus récente. Rechargez l’application.',
       unreadable: 'MapStudio ne sait plus lire cette infographie. Signalez-la à la personne qui le gère.',
     },

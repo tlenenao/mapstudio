@@ -21,6 +21,11 @@ test('the example of the repository is accepted as it is', () => {
 test('whatever is absent is empty', () => {
   expect(deploymentSchema.parse({})).toEqual({
     ...{ zonings: [], licences: [], defaultLicence: null, projection: null, charter: null },
+    maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
+  });
+  // Of the maps too, each part.
+  expect(deploymentSchema.parse({ maps: { freeColors: true } }).maps).toEqual({
+    ...{ printUrl: null, basemap: null, labelFonts: [], freeColors: true },
   });
 });
 test.each<[string, object, string[]]>([
@@ -49,6 +54,9 @@ test('refuses anything else', () => {
     { projection: 'EPSG:3857' },
     { projection: 0 },
     { charter: {} },
+    { maps: { printUrl: 'https://server.example/print?token=x' } },
+    { maps: { basemap: 'the light one' } },
+    { maps: { fonts: [] } },
     // The word that means the default one, in an infographic.
     { licences: [{ id: 'default', name: 'Licence' }] },
     { zonings: Array.from({ length: 50_001 }, () => 1) },

@@ -24,7 +24,16 @@ services:
       - /chemin/indicators.json:/etc/mapstudio/indicators.json:ro
 ```
 
-`DEPLOYMENT_FILE` porte ce que le catalogue ne porte pas : les zonages, les licences proposées et celle par défaut, la projection des petites cartes (son numéro ArcGIS) et la charte. Ce fichier n'a pas de versions : quand les infographies utiliseront les dénominateurs d'un zonage, en changer un ici changera aussi celles qui existent. Partir de [`deployment.example.json`](deployment.example.json), qui décrit un atelier fictif. Chaque partie est facultative. Une erreur arrête le service au démarrage et le journal dit où elle est : `DEPLOYMENT_FILE: invalid at zonings.0.parent.zoning: no such zoning`.
+`DEPLOYMENT_FILE` porte ce que le catalogue ne porte pas : les zonages, les licences proposées et celle par défaut, la projection des petites cartes (son numéro ArcGIS), la charte et le réglage des cartes (`maps`). Ce fichier n'a pas de versions : quand les infographies utiliseront les dénominateurs d'un zonage, en changer un ici changera aussi celles qui existent. Partir de [`deployment.example.json`](deployment.example.json), qui décrit un atelier fictif. Chaque partie est facultative. Une erreur arrête le service au démarrage et le journal dit où elle est : `DEPLOYMENT_FILE: invalid at zonings.0.parent.zoning: no such zoning`.
+
+`maps` a quatre parties :
+
+| Partie | Ce qu'elle règle |
+| --- | --- |
+| `printUrl` | l'adresse du service d'impression, qui doit être sous l'une des adresses de `TRUSTED_URLS` : il reçoit le jeton de la personne. `null` : celui de l'organisation |
+| `basemap` | l'identifiant de la carte web dont le fond est proposé d'abord. `null` : aucun |
+| `labelFonts` | les polices des étiquettes, installées sur le serveur d'impression **et** servies au navigateur. Vide : pas d'étiquettes |
+| `freeColors` | `true` : chacun choisit ses couleurs, et peut écrire un style à la main pour une couche sans règle |
 
 `PRINTER_ICC_FILE` est le profil ICC, en quatre encres, que demande l'imprimeur. Vide, le PDF pour un imprimeur utilise FOGRA39 (papier couché). C'est un chemin dans le conteneur du **rendu** :
 
@@ -49,7 +58,7 @@ Pour les avoir, mettre `MAP_RESOURCES=included` dans `deploy/.env`, puis constru
 
 ## Catalogue
 
-Les sujets, les indicateurs et les habillages sont dans la base, par versions : publier écrit une nouvelle version et garde les anciennes dans la base. `INDICATORS_FILE` ne sert qu'à remplir un catalogue vide, au démarrage et en une fois. Ensuite, le service ne le lit plus : modifier le fichier ne change rien.
+Les sujets, les indicateurs, les habillages et les règles des couches sont dans la base, par versions : publier écrit une nouvelle version et garde les anciennes dans la base. `INDICATORS_FILE` ne sert qu'à remplir un catalogue vide, au démarrage et en une fois. Ensuite, le service ne le lit plus : modifier le fichier ne change rien.
 
 Une infographie lit toujours la version exacte de ses indicateurs, même ancienne ou retirée. Publier une version d'un indicateur ou le retirer ne change donc aucune infographie existante : seuls les nouveaux blocs prennent la dernière version, celle que l'application connaissait à l'ouverture de l'onglet, et retirer un indicateur cesse seulement de le proposer. Un `INDICATORS_FILE` peut contenir plusieurs versions d'un même identifiant.
 
@@ -65,14 +74,26 @@ Deux groupes du Portal donnent le droit de publier. Leur identifiant est dans l'
 
 | Réglage | Ses membres publient |
 | --- | --- |
-| `ADMIN_GROUP_ID` | les habillages, les sujets et les indicateurs |
+| `ADMIN_GROUP_ID` | les habillages, les règles des couches, les sujets et les indicateurs |
 | `DATA_GROUP_ID` | les sujets et les indicateurs |
 
 Un réglage vide ne donne ce droit à personne. Choisir des groupes où l'on entre **sur invitation seulement** : dans un groupe ouvert, chacun se donnerait le droit en le rejoignant. Toute personne connectée lit le catalogue.
 
+## Cartes
+
+Une règle de couche dit ce qui est permis pour une couche : types de style, palettes, tailles, champs. Elle signe aussi les indicateurs dont cette couche peut montrer les lignes, alors qu'ils cachent leurs petits nombres (`disclosureThreshold`). **Sans signature, une couche lue par un tel indicateur ne peut être ni ajoutée à une infographie, ni exportée.** Une seule règle proposée par adresse ; `MapServer` et `FeatureServer` ont chacun la leur.
+
+Le service lit les cartes web avec le jeton de la personne, et garde ce qu'il a vu 5 minutes. À l'enregistrement, il ne juge que ce qui change dans une carte ; à l'export, toutes les couches et le fond, une image de carte étant jugée comme son service entier. Une règle durcie laisse donc écrire, et arrête l'export suivant. Si le Portal ne montre pas la carte, l'enregistrement passe ; l'export n'est refusé que si un indicateur protège une couche.
+
+Quand le seuil ou la source d'un indicateur change, `GET /api/signatures` donne à un membre d'`ADMIN_GROUP_ID` les signatures à revoir.
+
+**Ce que le service ne voit pas** : une couche protégée publiée sous un autre nom de serveur ou par un autre service, et des tuiles vectorielles (`VectorTileServer`) préparées à partir d'elle. Ne pas en publier.
+
+Un style enregistré pour une couche n'est vu que de son auteur, et des membres des groupes du Portal avec qui il le partage. Une infographie garde sa propre copie : retirer un style ne change aucune infographie.
+
 ## Accès
 
-Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes. Un jeton révoqué ou un compte désactivé ouvre donc encore ses infographies pendant 5 minutes au plus ; redémarrer le service l'arrête aussitôt. Il en va de même du droit de publier d'une personne retirée de son groupe. Les données ArcGIS ne sont pas concernées : ArcGIS contrôle le jeton à chaque requête. Le nom d'utilisateur est comparé tel que le Portal le donne : un compte renommé, même pour une majuscule, est une autre personne.
+Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes. Un jeton révoqué ou un compte désactivé ouvre donc encore ses infographies pendant 5 minutes au plus ; redémarrer le service l'arrête aussitôt. Il en va de même du droit de publier d'une personne retirée de son groupe, et des styles partagés avec ce groupe. Les données ArcGIS ne sont pas concernées : ArcGIS contrôle le jeton à chaque requête. Le nom d'utilisateur est comparé tel que le Portal le donne : un compte renommé, même pour une majuscule, est une autre personne.
 
 ## Isolation
 
@@ -132,7 +153,7 @@ Une ancienne image refuse de démarrer sur une base plus récente (« previously
 
 4. Démarrer l'ancienne image.
 
-Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
+Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire `0005-map-styles` efface tous les styles enregistrés, partagés ou non ; les infographies gardent leur copie. Les règles des couches restent dans le catalogue, mais une version du service qui ne les connaît pas ne les applique plus : **elle laisse exporter les couches protégées**. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
 
 ```sh
 docker compose -f deploy/compose.yaml exec -T database pg_restore --username mapstudio --dbname postgres --clean --if-exists --create < mapstudio.dump

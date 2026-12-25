@@ -133,6 +133,11 @@ test('a map that is refused is named by its block', async () => {
     ...{ code: 'map-refused', block: 'map-1', revision: null },
   });
 });
+test('a style that is refused says where, and why', async () => {
+  const body = { block: 'map-1', path: '/layers/0/url', kind: 'protected', layer: 'repairs' };
+  const refused = () => Response.json({ error: 'style-refused', ...body }, { status: 422 });
+  await expect(answering(refused).read(ID)).rejects.toMatchObject({ code: 'style-refused', ...body });
+});
 // A proxy, or a page of an access point: whether the service did the work is unknown, so nothing is final.
 test('a change of a page left open on the first application: conflict, and nothing is written', async () => {
   const { service, api } = setup();

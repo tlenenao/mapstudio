@@ -31,6 +31,7 @@ const CODES: Record<number, ApiError['error']> = {
   401: 'unauthenticated',
   408: 'unavailable',
   413: 'too-large',
+  422: 'style-refused',
   429: 'quota',
   500: 'unreadable',
   503: 'unavailable',

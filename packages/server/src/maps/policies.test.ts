@@ -1,0 +1,236 @@
+import { randomUUID } from 'node:crypto';
+import { DEFAULT_THEME, type Definition, type LayerPolicy, newDefinition } from '@mapstudio/core';
+import { sql } from 'kysely';
+import { afterEach, expect, test } from 'vitest';
+import { describeWithDatabase, useDatabase } from '../testing/database.ts';
+import { type Call, config, open, retitle, startService, titled } from '../testing/service.ts';
+
+const HOST = 'https://server.example:6443/arcgis/rest/services';
+const [REPAIRS, TOOLS] = [`${HOST}/Repairs/FeatureServer/0`, `${HOST}/Tools/FeatureServer/0`];
+const [SECRET_MAP, PLAIN_MAP] = ['a'.repeat(32), 'b'.repeat(32)];
+const mapOf = (url: string) => ({
+  operationalLayers: [{ id: 'one', layerType: 'ArcGISFeatureLayer', title: 'Un', url }],
+  baseMap: { title: 'Fond', baseMapLayers: [] },
+});
+const policy = (layer: string, changes: Partial<LayerPolicy> = {}): LayerPolicy => ({
+  ...{ id: `p-${randomUUID()}`, version: 1, layer, types: null, palettes: null, size: null },
+  ...{ labelFields: null, filterFields: null, expert: false, showsProtected: [], ...changes },
+});
+const indicator = (changes: object = {}) => ({
+  ...{ id: 'repairs', version: 1, subject: 'workshop', name: 'Réparations', definition: 'Nombre.' },
+  ...{ source: { layerUrl: REPAIRS, label: 'Suivi' }, measure: { kind: 'count' }, date: null },
+  ...{ entityFields: {}, dimensions: [], unit: '', decimals: 0, additivity: 'sum', direction: 'neutral' },
+  ...{ disclosureThreshold: 5, ...changes },
+});
+const block = (webmap: string | null) => ({
+  ...{ id: 'map-1', mode: 'auto', alt: null, type: 'map', webmap, style: null, extent: 'auto' },
+  placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+});
+const withMap = (webmap: string | null): Definition =>
+  ({ ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks: [block(webmap)] }] }) as Definition;
+const addMap = (webmap: string, baseRevision: number) =>
+  retitle('', baseRevision, {
+    label: 'Ajouter une carte',
+    patches: [{ op: 'add', path: '/pages/0/blocks/0', value: block(webmap) }],
+  });
+const FILE = Buffer.from('%PDF-file');
+
+describeWithDatabase('the policies of the layers', () => {
+  const context = useDatabase();
+  const { database } = context.open();
+  const rendered: string[] = [];
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('http://render.example')) return service.portal.fetch(url, init);
+    rendered.push(await new Response(init?.body ?? null).text());
+    return new Response(FILE, { headers: { 'content-length': String(FILE.length) } });
+  };
+  const service = startService(database, { fetch: ((url, init) => fetch(url, init)) as typeof fetch });
+  const { portal } = service;
+  Object.assign(portal.groups, { dana: [config.dataGroupId], ada: [config.adminGroupId] });
+  Object.assign(portal.items, { [SECRET_MAP]: mapOf(REPAIRS), [PLAIN_MAP]: mapOf(TOOLS) });
+  const [reader, dana, ada] = [service.as('rita'), service.as('dana'), service.as('ada')];
+  const usual = portal.item;
+  afterEach(async () => {
+    portal.item = usual;
+    // What was seen of the maps is forgotten.
+    service.clock.now += 10 * 60_000;
+    rendered.length = 0;
+    await sql`truncate catalogue_entries`.execute(database);
+  });
+  const publish = (call: Call, content: Pick<LayerPolicy, 'id' | 'version'>, kind = 'layer-policy') =>
+    call('POST', `/api/catalogue/${kind}`, {
+      base: content.version === 1 ? null : { id: content.id, version: content.version - 1 },
+      content,
+    });
+  const retire = (id: string, base: number, retired: boolean) =>
+    ada('POST', `/api/catalogue/layer-policy/${id}/retire`, { base, retired });
+  const exported = (call: Call, url: string, revision = 1) =>
+    service.app
+      .inject({
+        ...{ method: 'POST', url: `${url}/exports` },
+        headers: {
+          'x-esri-authorization': `Bearer token-${call === reader ? 'rita' : 'ada'}`,
+          'content-type': 'application/json',
+        },
+        payload: JSON.stringify({
+          output: 'pdf',
+          document: {
+            ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
+            pages: [{ format: 'square', blocks: [] }],
+            metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision },
+          },
+        }),
+      })
+      .then((response) => ({
+        status: response.statusCode,
+        body: response.statusCode === 200 ? null : response.json(),
+      }));
+  const refused = (more: object) => ({
+    status: 422,
+    body: { error: 'style-refused', block: 'map-1', path: '/webmap', ...more },
+  });
+
+  test('a policy needs the right on the settings, and is offered to everyone', async () => {
+    const one = policy(REPAIRS);
+    for (const call of [reader, dana])
+      expect((await call('POST', '/api/catalogue/layer-policy', { any: 'thing' })).status).toBe(403);
+    expect(await publish(ada, one)).toMatchObject({ status: 200, body: { version: 1, retired: false } });
+    const { body } = await reader('GET', '/api/settings');
+    expect(body.policies).toEqual([one]);
+    expect(body.maps).toEqual(config.deployment.maps);
+  });
+  test('one policy offered for each address, even published at once or brought back', async () => {
+    const [one, two] = [policy(REPAIRS), policy(REPAIRS.replace('server.', 'SERVER.'))];
+    const answers = await Promise.all([publish(ada, one), publish(ada, two)]);
+    expect(answers.map(({ status }) => status).toSorted()).toEqual([200, 400]);
+    const second = { status: 400, body: { error: 'invalid', path: '/content/layer' } };
+    expect(answers.find(({ status }) => status === 400)).toMatchObject(second);
+    const [won, lost] = answers[0]?.status === 200 ? [one, two] : [two, one];
+    // Itself, or the other door of the service, which has its own signatures.
+    expect((await publish(ada, { ...won, version: 2 })).status).toBe(200);
+    const door = policy(REPAIRS.replace('Feature', 'Map'));
+    expect((await publish(ada, door)).status).toBe(200);
+    expect(await publish(ada, policy(REPAIRS, { id: door.id, version: 2 }))).toMatchObject(second);
+    expect((await retire(won.id, 2, true)).status).toBe(200);
+    expect((await publish(ada, lost)).status).toBe(200);
+    expect(await retire(won.id, 2, false)).toMatchObject(second);
+    expect((await retire(lost.id, 1, true)).status).toBe(200);
+    expect((await retire(won.id, 2, false)).status).toBe(200);
+  });
+  test('the signatures to review after a threshold or a source has changed', async () => {
+    const review = (call: Call) => call('GET', '/api/signatures');
+    await publish(dana, indicator(), 'indicator');
+    const signed = policy(REPAIRS, { showsProtected: [{ indicator: 'repairs', threshold: 5 }] });
+    await publish(ada, signed);
+    expect(await review(ada)).toMatchObject({ status: 200, body: { items: [] } });
+    await publish(dana, indicator({ version: 2, disclosureThreshold: 11 }), 'indicator');
+    const item = {
+      ...{ policy: signed.id, layer: REPAIRS, indicator: 'repairs', name: 'Réparations' },
+      ...{ signed: 5, threshold: 11, reason: 'threshold' },
+    };
+    expect((await review(ada)).body).toEqual({ items: [item] });
+    const source = { layerUrl: TOOLS, label: 'Suivi' };
+    await publish(dana, indicator({ version: 3, source }), 'indicator');
+    expect((await review(ada)).body).toEqual({ items: [{ ...item, threshold: 5, reason: 'source' }] });
+    for (const call of [reader, dana]) expect((await review(call)).status).toBe(403);
+    await retire(signed.id, 1, true);
+    expect((await review(ada)).body).toEqual({ items: [] });
+  });
+
+  test('a change that brings a protected layer is refused, and nothing is written', async () => {
+    await publish(dana, indicator(), 'indicator');
+    const url = await open(reader);
+    const before = (await reader('GET', url)).body;
+    expect(await reader('PATCH', url, addMap(SECRET_MAP, 1))).toEqual({
+      ...refused({ kind: 'protected', layer: 'one' }),
+      headers: expect.anything(),
+    });
+    expect((await reader('GET', url)).body).toEqual(before);
+    const changes = sql<{ count: number }>`select count(*)::int as count from definition_changes
+      where definition_id = ${url.split('/').at(-1)}::uuid`;
+    expect((await changes.execute(database)).rows).toEqual([{ count: 0 }]);
+    const plain = addMap(PLAIN_MAP, 1);
+    expect((await reader('PATCH', url, plain)).body).toEqual({ revision: 2 });
+    // Sent again: its first answer.
+    expect((await reader('PATCH', url, plain)).body).toEqual({ revision: 2 });
+    expect((await reader('PATCH', url, addMap(PLAIN_MAP, 1))).status).toBe(409);
+  });
+  test('a policy that came later stops the export, not the typing', async () => {
+    const { body } = await reader('POST', '/api/definitions', {
+      definition: withMap(SECRET_MAP),
+      layout: null,
+    });
+    const url = `/api/definitions/${body.id}`;
+    await reader('PUT', `${url}/lock`, {});
+    expect((await exported(reader, url)).status).toBe(200);
+    await publish(dana, indicator(), 'indicator');
+    expect((await reader('PATCH', url, retitle('Deux', 1))).body).toEqual({ revision: 2 });
+    rendered.length = 0;
+    expect(await exported(reader, url, 2)).toEqual(refused({ kind: 'protected', layer: 'one' }));
+    expect(rendered).toEqual([]);
+    const showsProtected = [{ indicator: 'repairs', threshold: 5 }];
+    await publish(ada, policy(REPAIRS, { showsProtected }));
+    expect((await exported(reader, url, 2)).status).toBe(200);
+  });
+  test('a silent Portal loses no save, and stops an export only if something is protected', async () => {
+    portal.item = async () => new Response(null, { status: 503 });
+    const url = await open(reader);
+    expect((await reader('PATCH', url, addMap(SECRET_MAP, 1))).body).toEqual({ revision: 2 });
+    expect((await exported(reader, url, 2)).status).toBe(200);
+    await publish(dana, indicator(), 'indicator');
+    expect(await exported(reader, url, 2)).toEqual(refused({ kind: 'map-not-seen' }));
+    expect(service.log()).not.toMatch(/token-rita|secret/);
+  });
+  test('the version of an indicator that the page reads protects too, whatever came after', async () => {
+    await publish(dana, indicator(), 'indicator');
+    await publish(dana, indicator({ version: 2, disclosureThreshold: null }), 'indicator');
+    const kpi = (ref: string) => ({
+      ...{ id: 'kpi-1', mode: 'auto', alt: null, type: 'kpi', kind: 'figure', target: null, label: null },
+      placement: { mode: 'grid', slot: 'main', order: 1, span: null },
+      data: {
+        from: 'catalogue',
+        request: {
+          ...{ indicator: ref, groupBy: { kind: 'none' }, compare: 'none', splitBy: null, with: [] },
+          ...{ reference: null, normaliseBy: null, spread: false },
+        },
+      },
+    });
+    const made = async (ref: string) => {
+      const definition = withMap(SECRET_MAP);
+      definition.pages[0]?.blocks.push(kpi(ref) as never);
+      const { status, body } = await reader('POST', '/api/definitions', { definition, layout: null });
+      expect(status).toBe(201);
+      return `/api/definitions/${body.id}`;
+    };
+    expect((await exported(reader, await made('repairs@2'))).status).toBe(200);
+    expect(await exported(reader, await made('repairs@1'))).toEqual(
+      refused({ kind: 'protected', layer: 'one' }),
+    );
+  });
+  test('the export of a named version is judged by that version', async () => {
+    await publish(dana, indicator(), 'indicator');
+    const { body } = await reader('POST', '/api/definitions', {
+      definition: withMap(SECRET_MAP),
+      layout: null,
+    });
+    const url = `/api/definitions/${body.id}`;
+    await reader('PUT', `${url}/lock`, {});
+    await reader('POST', `${url}/versions`, { name: 'Avant' });
+    const patches = [{ op: 'remove', path: '/pages/0/blocks/0' }];
+    expect((await reader('PATCH', url, retitle('', 1, { patches }))).body).toEqual({ revision: 2 });
+    expect((await exported(reader, url, 1)).status).toBe(422);
+    expect((await exported(reader, url, 2)).status).toBe(200);
+  });
+  test('an infographic without a map asks nothing of the Portal', async () => {
+    let asked = 0;
+    portal.item = async () => {
+      asked++;
+      return new Response(null, { status: 503 });
+    };
+    await publish(dana, indicator(), 'indicator');
+    const url = await open(reader, titled('Un'));
+    await reader('PATCH', url, retitle('Deux', 1));
+    expect((await exported(reader, url, 2)).status).toBe(200);
+    expect(asked).toBe(0);
+  });
+});

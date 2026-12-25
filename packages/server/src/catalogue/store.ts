@@ -4,6 +4,8 @@ import {
   type CatalogueKind,
   catalogueContentSchemas,
   type Indicator,
+  type LayerPolicy,
+  sameExactAddress,
 } from '@mapstudio/core';
 import type { FastifyBaseLogger } from 'fastify';
 import { type Kysely, type Selectable, sql, type Transaction } from 'kysely';
@@ -36,8 +38,8 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
     return { ...entry, content: null };
   }
   /** The last version of each entry of the organisation. */
-  async function latest(kind?: CatalogueKind) {
-    let query = database
+  async function latest(kind?: CatalogueKind, db: Kysely<Database> = database) {
+    let query = db
       .selectFrom('catalogue_entries')
       .distinctOn(['kind', 'id'])
       .select(COLUMNS)
@@ -72,6 +74,17 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
     return last;
   }
 
+  /** One offered policy for each address: of two, nobody could say which one counts. */
+  async function refuseTwin(trx: Transaction<Database>, id: string, layer?: string) {
+    const offered = (await latest('layer-policy', trx)).map((row) => ({
+      ...row,
+      layer: String((row.content as { layer?: unknown } | null)?.layer),
+    }));
+    const address = layer ?? offered.find((row) => row.id === id)?.layer ?? '';
+    if (offered.some((row) => row.id !== id && !row.retired && sameExactAddress(row.layer, address)))
+      throw new ApiFailure('invalid', { path: '/content/layer' });
+  }
+
   return {
     list: async (kind: CatalogueKind, log: FastifyBaseLogger) =>
       (await latest(kind)).map((row) => entryOf(kind, row, log)),
@@ -85,7 +98,12 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
           const { content } = entryOf(kind, row, log);
           return content ? [content] : [];
         });
-      return { subjects: of('subject'), indicators: of('indicator'), skins: of('skin') };
+      return {
+        subjects: of('subject'),
+        indicators: of('indicator'),
+        skins: of('skin'),
+        policies: of('layer-policy'),
+      };
     },
 
     async read(kind: CatalogueKind, id: string, version: number, log: FastifyBaseLogger) {
@@ -102,6 +120,22 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       return entry;
     },
 
+    /** Exact versions, `repairs@3`, retired or not. Those that are missing or unreadable are left out. */
+    async indicatorsAt(refs: readonly string[], log: FastifyBaseLogger): Promise<Indicator[]> {
+      if (refs.length === 0) return [];
+      const pairs = refs.map((ref) => ref.split('@'));
+      const rows = await database
+        .selectFrom('catalogue_entries')
+        .select(COLUMNS)
+        .where('kind', '=', 'indicator')
+        .where(
+          sql<boolean>`(id, version) in (select * from unnest(
+            ${pairs.map(([id]) => id)}::text[], ${pairs.map(([, version]) => Number(version))}::int[]))`,
+        )
+        .execute();
+      return rows.flatMap((row) => entryOf('indicator', row, log).content ?? []);
+    },
+
     /** Whether the entry is retired: publishing does not bring it back. */
     publish: (
       user: User,
@@ -112,6 +146,7 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
       writing(async (trx) => {
         const { id, version } = content;
         const retired = (await lastOf(trx, kind, id, base))?.retired ?? false;
+        if (kind === 'layer-policy' && !retired) await refuseTwin(trx, id, (content as LayerPolicy).layer);
         await trx
           .insertInto('catalogue_entries')
           .values({
@@ -126,6 +161,7 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
     retire: (kind: CatalogueKind, id: string, base: number, retired: boolean): Promise<void> =>
       writing(async (trx) => {
         await lastOf(trx, kind, id, base);
+        if (kind === 'layer-policy' && !retired) await refuseTwin(trx, id);
         await trx
           .updateTable('catalogue_entries')
           .set({ retired })

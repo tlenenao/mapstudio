@@ -55,6 +55,40 @@ export const protectedLayers = (
         ),
   );
 
+/** A signature that no longer opens what it was given for. */
+export const signatureSchema = z.strictObject({
+  policy: idSchema,
+  layer: layerUrlSchema,
+  indicator: idSchema,
+  name: z.string(),
+  // The threshold that was signed for, and that of the indicator now.
+  signed: z.int(),
+  threshold: z.int(),
+  // `source`: the indicator no longer reads this layer.
+  reason: z.enum(['threshold', 'source']),
+});
+export type Signature = z.infer<typeof signatureSchema>;
+
+/** To look at again after an indicator has changed. One that hides less, or nothing, needs no new signature. */
+export const signaturesToReview = (
+  policies: readonly Pick<LayerPolicy, 'id' | 'layer' | 'showsProtected'>[],
+  indicators: Parameters<typeof protectedLayers>[0],
+): Signature[] => {
+  const layers = protectedLayers(indicators);
+  return policies.flatMap(({ id: policy, layer, showsProtected }) =>
+    showsProtected.flatMap(({ indicator, threshold: signed }) => {
+      const read = layers.filter((one) => one.indicator === indicator);
+      const [first] = read;
+      if (!first) return [];
+      const { name, threshold } = first;
+      const isRead = read.some(({ url }) => sameLayer(url, layer));
+      if (isRead && threshold <= signed) return [];
+      const reason = isRead ? ('threshold' as const) : ('source' as const);
+      return [{ policy, layer, indicator, name, signed, threshold, reason }];
+    }),
+  );
+};
+
 /** The policy of the layer at this address: its own, or that of its other door. */
 export function policyFor(address: string, policies: readonly LayerPolicy[]): LayerPolicy | null {
   if (!canReadAddress(address)) return null;
@@ -110,6 +144,13 @@ function drawnSizes(renderer: Renderer): number[] {
         ];
   return symbols.flatMap((symbol) => (symbol?.type === 'esriSMS' ? [symbol.size] : []));
 }
+
+// Those of `PolicyProblem`. `map-not-seen`: the Portal did not show the map, and something is protected.
+export const refusalKindSchema = z.enum([
+  ...(['type', 'palette', 'size', 'label', 'filter', 'expert', 'protected'] as const),
+  ...(['unknown-source', 'other-layer', 'unreadable-source', 'map-not-seen'] as const),
+]);
+export type RefusalKind = z.infer<typeof refusalKindSchema>;
 
 export type PolicyProblem =
   | {

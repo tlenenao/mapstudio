@@ -15,6 +15,7 @@ import type { Dependencies } from '../app.ts';
 import { idOf } from '../definitions/routes.ts';
 import type { createStore } from '../definitions/store.ts';
 import { ApiFailure, parse, reasonOf } from '../failure.ts';
+import type { Judge } from '../maps/judge.ts';
 import { outline, readOnce } from './body.ts';
 
 const EXPORTS_PER_DAY = 30;
@@ -42,6 +43,7 @@ function read(body: unknown) {
 export const exportRoutes =
   (
     store: ReturnType<typeof createStore>,
+    judge: Judge,
     { database, config, fetch, now, newId }: Dependencies,
   ): ((app: FastifyInstance) => Promise<void>) =>
   async (app) => {
@@ -148,6 +150,7 @@ export const exportRoutes =
         const { output, revision } = read(request.body);
         // A file never tells a revision that does not exist, nor does its trace.
         if (revision > (await store.revisionOf(user, id))) throw new ApiFailure('invalid');
+        await judge.forExport(request, await store.definitionAt(user, id, revision));
         const { raw } = reply;
         const stop = new AbortController();
         const stopFor = (reason: string) => stop.abort(new ApiFailure('unavailable', { reason }));

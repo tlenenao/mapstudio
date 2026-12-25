@@ -34,5 +34,11 @@
   "licences": [{ "id": "workshop", "name": "Réutilisation libre, en citant l’atelier" }],
   "defaultLicence": "workshop",
   "projection": 3857,
-  "charter": null
+  "charter": null,
+  "maps": {
+    "printUrl": null,
+    "basemap": null,
+    "labelFonts": [],
+    "freeColors": false
+  }
 }

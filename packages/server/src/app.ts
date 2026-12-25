@@ -13,7 +13,11 @@ import { createStore, MAX_BYTES } from './definitions/store.ts';
 import { exportRoutes } from './exports/routes.ts';
 import { ApiFailure, reasonOf } from './failure.ts';
 import { createIdentity } from './identity.ts';
+import { createJudge } from './maps/judge.ts';
+import { createMapReader } from './maps/web-map.ts';
 import { createSecurity, serializers } from './security.ts';
+import { styleRoutes } from './styles/routes.ts';
+import { createStyles } from './styles/store.ts';
 
 type Check = () => Promise<void>;
 
@@ -78,7 +82,8 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
 
   app.register(
     async (api) => {
-      security.requireUser(api, createIdentity({ ...config, fetch: dependencies.fetch, now }), now);
+      const portal = { ...config, fetch: dependencies.fetch, now };
+      security.requireUser(api, createIdentity(portal), createMapReader(portal), now);
       api.setNotFoundHandler(async () => {
         throw new ApiFailure('not-found');
       });
@@ -93,8 +98,10 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       });
       catalogueRoutes(api, catalogue, config.deployment);
       const store = createStore(dependencies);
-      definitionRoutes(api, store);
-      api.register(exportRoutes(store, dependencies));
+      const judge = createJudge(catalogue, config.deployment);
+      definitionRoutes(api, store, judge);
+      styleRoutes(api, createStyles(dependencies));
+      api.register(exportRoutes(store, judge, dependencies));
       api.register(assetRoutes(createAssets(dependencies)));
     },
     { prefix: '/api' },
