@@ -7,6 +7,7 @@ import {
   type GroupBy,
   type Indicator,
   PANELS,
+  questionOf,
   type SplitBy,
   type Zoning,
 } from '@mapstudio/core';
@@ -33,6 +34,18 @@ export const isCutByOwn = (by: GroupBy | SplitBy | null, { dimensions }: Indicat
   by?.kind === 'dimension' &&
   entity !== null &&
   dimensions.some(({ id, zoning }) => id === by.dimension && zoning === entity.level);
+type Zonings = readonly Zoning[];
+/** Whether the groups are zones that a map can draw. */
+const isDrawn = (one: Indicator['dimensions'][number], zonings: Zonings) =>
+  zonings.some(({ id, hasShapes }) => id === one.zoning && hasShapes);
+/** The indicator with only what a map can group by. */
+export const drawnBy = (indicator: Indicator, zonings: Zonings): Indicator => ({
+  ...indicator,
+  dimensions: indicator.dimensions.filter((one) => isDrawn(one, zonings)),
+});
+/** Whether a map can draw these groups. */
+export const isMapped = (by: GroupBy, indicator: Indicator, zonings: Zonings) =>
+  by.kind === 'dimension' && knows(drawnBy(indicator, zonings), by);
 /** The second groupings that these groups allow. */
 export const splitsOf = (indicator: Indicator, { groupBy }: DataRequest): SplitBy[] =>
   [
@@ -48,7 +61,6 @@ export function reasonOf(
   { options, result }: Pick<BlockOf<'chart'>, 'options'> & Pick<Loaded, 'result'>,
   { indicator, indicators, zonings, entity }: Offer,
 ): Reason {
-  if (kind === 'schematic-map' || kind === 'locator-map') return { why: 'maps' };
   const { groupBy, splitBy, compare, reference } = request;
   const { date, dimensions } = indicator;
   const isDimension = groupBy.kind === 'dimension';
@@ -57,6 +69,14 @@ export function reasonOf(
   const regroup: Fix | null = dimensions.some((one) => !isDimension || one.id !== groupBy.dimension)
     ? 'groups'
     : null;
+  if (questionOf(kind) === 'where' && !isMapped(groupBy, indicator, zonings)) {
+    const isZone = isDimension && dimensions.some(({ id, zoning }) => id === groupBy.dimension && zoning);
+    const canDraw = (one: Indicator) => drawnBy(one, zonings).dimensions.length > 0;
+    return {
+      why: isZone ? 'noContours' : 'notZones',
+      fix: canDraw(indicator) ? 'zones' : other(canDraw),
+    };
+  }
   // Of the groups. A number only goes with a dimension.
   const fewer: Fix | null = isDimension ? 'fewer' : 'shorter';
   const longer: Fix | null = date && (groupBy.kind === 'time' || splitBy?.kind === 'time') ? 'longer' : null;
@@ -71,6 +91,10 @@ export function reasonOf(
     case 'all-masked':
     case 'masked-values':
       return { fix: date && 'longer' };
+    case 'needs-entity':
+      return { why: 'shown', fix: 'highlight' };
+    case 'too-many-maps':
+      return { fix: 'onePanel' };
     case 'not-loaded':
       return { fix: 'reload' };
     case 'negative-values':

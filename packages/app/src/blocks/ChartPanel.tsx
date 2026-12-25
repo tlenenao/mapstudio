@@ -9,7 +9,7 @@ import type { SpaceOf } from './FormFields.tsx';
 export type ChartSettings = {
   // On demand, and there before this panel is shown.
   choices: typeof import('./choices.ts');
-  page: OfPage;
+  page: Omit<OfPage, 'zonings'>;
   /** What changes the colours of the page. */
   look: string;
   spaceOf: SpaceOf;
@@ -33,7 +33,8 @@ export function ChartPanel({
   return (
     <>
       <FormFields
-        {...{ block, data, indicators, zonings, page, look, spaceOf, edit }}
+        {...{ block, data, indicators, zonings, look, spaceOf, edit }}
+        page={{ ...page, zonings }}
         onAim={() => setAiming(true)}
       />
       <DataFields data={block.data} {...settings} grouped everyGroup={block.kind === 'schematic-map'} />

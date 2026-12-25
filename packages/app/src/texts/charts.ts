@@ -1,5 +1,6 @@
 import type { BlockOf } from '@mapstudio/core';
 import type { Asked, Obstacle } from '../blocks/advice.ts';
+import { texts } from '../texts.ts';
 
 /** The choice of a chart from a question, its forms and its options: loaded on demand, with them. */
 export const chartTexts = {
@@ -29,7 +30,8 @@ export const chartTexts = {
     detail: 'Un tableau avec toutes les valeurs.',
   } satisfies Record<Asked, string>,
   obstacles: {
-    maps: 'Les cartes ne sont pas encore disponibles.',
+    'no-zone': 'Cet indicateur n’a pas de regroupement par territoire. Choisissez un autre indicateur.',
+    'no-contours': `${texts.data.noContours} Choisissez un autre indicateur, ou demandez ces contours à la personne qui gère MapStudio.`,
     'no-date': 'Cet indicateur n’a pas de date.',
     'no-group': 'Cet indicateur n’a pas de regroupement.',
     'one-group': 'Cet indicateur n’a pas de second regroupement.',
@@ -48,7 +50,8 @@ export const chartTexts = {
   now: (form: string, reason: string) => `Forme actuelle : ${form}. ${reason}`,
   /** Instead of the words on the page, which do not say it for this form. */
   why: {
-    maps: 'Les cartes ne sont pas encore disponibles.',
+    notZones: 'Une carte se dessine à partir de zones.',
+    noContours: texts.data.noContours,
     slices: 'Trop de parts.',
     nothingBefore: 'Aucune valeur à comparer.',
     twoSeries: 'Il faut deux séries.',
@@ -66,6 +69,7 @@ export const chartTexts = {
     fewer: 'Réduisez le nombre de groupes.',
     fewerSeries: 'Réduisez le nombre de séries.',
     groups: 'Choisissez un autre « Regroupement », qui n’est pas une date.',
+    zones: 'Choisissez un autre « Regroupement », par territoire.',
     byDate: 'Choisissez un « Regroupement » par date.',
     split: 'Choisissez un « Second regroupement ».',
     splitByGroup: 'Choisissez un «\u00a0Second regroupement\u00a0» qui n’est pas une date.',

@@ -417,7 +417,7 @@ export function ChartOptionsFields({
           }
         />
       )}
-      {(isSplit || options.multiples) && PANELS.includes(kind) && (
+      {(isSplit || options.multiples) && (PANELS.includes(kind) || kind === 'schematic-map') && (
         <label className={styles.check}>
           <input
             type="checkbox"

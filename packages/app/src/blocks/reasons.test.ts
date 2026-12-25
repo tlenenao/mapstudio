@@ -17,6 +17,7 @@ import {
 import { PARTS, REPAIRS, WAIT_TIME } from '@mapstudio/data/testing';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { resultOf } from '../../../core/src/charts/testing/index.ts';
+import { shapesOf, square } from '../../../core/src/charts/testing/zones.ts';
 import { chartInputOf, type Loaded } from '../data/bindings.ts';
 import {
   type Answers,
@@ -34,7 +35,7 @@ import { type Fix, isCutByOwn, reasonOf, splitsOf } from './reasons.ts';
 
 beforeAll(() => prepareCharts(chartKindSchema.options));
 
-const ZONING = { id: 'zone', name: 'Zone', denominators: [] } as unknown as Zoning;
+const ZONING = { id: 'zone', name: 'Zone', denominators: [], hasShapes: true } as unknown as Zoning;
 const ENTITY: Entity = { level: 'zone', code: 'Z01' };
 const [ZONE, OUTCOME] = REPAIRS.dimensions as [
   Indicator['dimensions'][number],
@@ -60,15 +61,17 @@ const CATALOGUE: Indicator[] = [
   { ...WAIT_TIME, id: 'compared-undated', references: [wider], date: null },
   { ...WAIT_TIME, id: 'rate', measure: { kind: 'rate' } as never, additivity: 'ratio', unit: '%' },
 ];
-const PAGES: OfPage[] = [
-  { period: { kind: 'year', year: 2024 }, entity: null },
-  { period: { kind: 'year', year: 2024 }, entity: ENTITY },
-  { period: { kind: 'last-complete', unit: 'month' }, entity: null },
-  { period: { kind: 'last-complete', unit: 'quarter' }, entity: ENTITY },
-  { period: { kind: 'last-complete', unit: 'year' }, entity: null },
-  { period: { kind: 'last-months', count: 36 }, entity: null },
-  { period: { kind: 'between', from: '2022-01-01', to: '2024-12-31' }, entity: null },
-];
+const PAGES: OfPage[] = (
+  [
+    { period: { kind: 'year', year: 2024 }, entity: null },
+    { period: { kind: 'year', year: 2024 }, entity: ENTITY },
+    { period: { kind: 'last-complete', unit: 'month' }, entity: null },
+    { period: { kind: 'last-complete', unit: 'quarter' }, entity: ENTITY },
+    { period: { kind: 'last-complete', unit: 'year' }, entity: null },
+    { period: { kind: 'last-months', count: 36 }, entity: null },
+    { period: { kind: 'between', from: '2022-01-01', to: '2024-12-31' }, entity: null },
+  ] as const
+).map((page) => ({ ...page, zonings: [ZONING] }));
 
 // --- Data as a client would bring them, all of them positive and none of them protected.
 
@@ -89,6 +92,15 @@ function keysOf(by: By, indicator: Indicator, page: OfPage): string[] {
   const dimension = indicator.dimensions.find(({ id }) => id === by.dimension);
   if (entity && dimension?.zoning === entity.level) return [entity.code];
   return Array.from({ length: Math.min(by.limit, 30) }, (_, i) => `K${i}`);
+}
+const contours = new Map<string, Loaded['shapes']>();
+function contoursOf(keys: readonly string[]) {
+  const name = keys.join();
+  const known =
+    contours.get(name) ??
+    shapesOf(...keys.map((key, i) => [key, square(10 * i, 0, 10)] as [string, [number, number][]]));
+  contours.set(name, known);
+  return known;
 }
 function load(request: DataRequest, page: OfPage): Loaded {
   const own = pageFor({ data: { from: 'catalogue', request } }, page);
@@ -128,6 +140,8 @@ function load(request: DataRequest, page: OfPage): Loaded {
       request.reference !== null && own.entity
         ? compute({ ...main, name: 'La ville' }, { ...request, groupBy: { kind: 'none' }, splitBy: null })
         : null,
+    // Read once a map is chosen: the ones that are not are in `advice.test.ts`.
+    shapes: contoursOf(keysOf(request.groupBy, main, own)),
   };
 }
 const pick = ({ dimension }: { dimension: string }) => ({ kind: 'dimension' as const, dimension });
@@ -137,7 +151,7 @@ const requestIn = ({ data }: BlockOf<'chart'>) => {
 };
 const refusalOf = (block: BlockOf<'chart'>, page: OfPage) =>
   chartRefusal(block.kind, chartInputOf(load(requestIn(block), page), block.options));
-const charts = QUESTIONS.filter((one): one is Question => !['detail', 'how-much', 'where'].includes(one));
+const charts = QUESTIONS.filter((one): one is Question => !['detail', 'how-much'].includes(one));
 
 /** Every question that can be asked of an indicator on a page. */
 function eachChart(
@@ -156,7 +170,7 @@ function eachChart(
 test('no question leads to an empty chart', () => {
   eachChart((block, _, page, name) => expect(refusalOf(block, page), name).toBeNull());
 });
-test('no change of question leads to an empty chart, whatever was chosen before', () => {
+test('no change of question leads to an empty chart, whatever was chosen before', { timeout: 30_000 }, () => {
   const answers = (): Answers => ({ byQuestion: new Map(), asked: null });
   let seen = 0;
   eachChart((first, indicator, page, name) => {
@@ -227,6 +241,17 @@ const FOLLOW: Record<Fix, (state: State, kind: BlockOf<'chart'>['kind']) => bool
     );
     if (!other) return undefined;
     request.groupBy = { kind: 'dimension', dimension: other.id, limit: 10 };
+    tidy(request, indicatorIn(state));
+    return true;
+  },
+  zones: (state) => {
+    const request = requestIn(state.block);
+    const zone = indicatorIn(state).dimensions.find(
+      ({ id, zoning }) =>
+        zoning && (request.groupBy.kind !== 'dimension' || id !== request.groupBy.dimension),
+    );
+    if (!zone) return undefined;
+    request.groupBy = { kind: 'dimension', dimension: zone.id, limit: 10 };
     tidy(request, indicatorIn(state));
     return true;
   },
@@ -342,7 +367,7 @@ describe('each advice, once followed, makes the form possible or gives another o
   ] as const)('%s', { timeout: 30_000 }, (_, isAlone, zonings) => {
     const seen = new Set<string>();
     // A single quarter with an entity, and years.
-    const pages = [PAGES[3], PAGES[6]] as OfPage[];
+    const pages = ([PAGES[3], PAGES[6]] as OfPage[]).map((page) => ({ ...page, zonings }));
     eachChart((first, indicator, page, name) => {
       const starts = [
         first,
@@ -381,6 +406,7 @@ describe('each advice, once followed, makes the form possible or gives another o
             start,
             load(requestIn(start), page),
             indicator,
+            zonings,
           )) {
             if (!problem && kind !== 'box-plot') continue;
             const state: State = {
@@ -392,7 +418,9 @@ describe('each advice, once followed, makes the form possible or gives another o
               const { block } = state;
               const now = indicatorIn(state);
               const loaded = load(requestIn(block), page);
-              const advice = adviceFor(question, block, loaded, now).find((one) => one.kind === kind);
+              const advice = adviceFor(question, block, loaded, now, zonings).find(
+                (one) => one.kind === kind,
+              );
               const where = `${name} > ${kind} : ${heard.join(' > ')}`;
               if (!advice) throw new Error(where);
               if (!advice.problem) {

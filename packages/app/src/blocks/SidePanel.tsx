@@ -252,10 +252,10 @@ export function SidePanel({
         {({ QuestionPicker, blockFor }) => (
           <QuestionPicker
             indicators={indicators}
-            page={definition.parameters}
+            page={{ ...definition.parameters, zonings }}
             onChoose={(question, indicator) =>
               add((draft, id) => {
-                const block = blockFor(question, id, indicator, draft.parameters);
+                const block = blockFor(question, id, indicator, { ...draft.parameters, zonings });
                 if (block) insertData(draft, block, crypto.randomUUID());
               })
             }

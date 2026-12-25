@@ -14,10 +14,11 @@ import {
   type Question,
   questionOf,
   requestFor,
+  type Zoning,
 } from '@mapstudio/core';
 import { chartInputOf, type DataBlock, type Loaded } from '../data/bindings.ts';
 import { canSplit, dataBlock } from './data-blocks.ts';
-import { canSpread, isCutByOwn } from './reasons.ts';
+import { canSpread, drawnBy, isCutByOwn, isMapped } from './reasons.ts';
 
 /** What the author may ask: the questions that a form answers, and every value in a table. */
 export type Asked = Question | 'detail';
@@ -27,17 +28,16 @@ export const QUESTIONS: readonly Asked[] = [
 ];
 /** Why a question cannot be asked: no data is needed. */
 export type Obstacle =
-  | ('maps' | 'no-date' | 'no-group' | 'one-group' | 'no-share' | 'nothing-beside')
+  | ('no-zone' | 'no-contours' | 'no-date' | 'no-group' | 'one-group' | 'no-share' | 'nothing-beside')
   | ('one-period' | 'no-entity');
 /** What the requests of a page have in common. For a block, its own come first. */
-export type OfPage = Pick<Definition['parameters'], 'period' | 'entity'>;
+export type OfPage = Pick<Definition['parameters'], 'period' | 'entity'> & { zonings: readonly Zoning[] };
 
 export function obstacleTo(question: Asked, indicator: Indicator, page: OfPage): Obstacle | null {
   const { date, dimensions, additivity } = indicator;
-  // No screen reads the shapes of the zones yet.
-  if (question === 'where') return 'maps';
   if (question === 'detail') return date || dimensions.length > 0 ? null : 'no-group';
   if (requestOf(question, indicator, page)) return null;
+  if (question === 'where') return dimensions.some(({ zoning }) => zoning) ? 'no-contours' : 'no-zone';
   // The indicator could: what it is asked for is too narrow.
   if (requestFor(question, null, indicator)) {
     if (question === 'related') return 'one-period';
@@ -68,13 +68,9 @@ function crossed(request: DataRequest, { period }: OfPage): DataRequest | null {
     : null;
 }
 /** What to ask for. Null: this indicator cannot answer, or not here. `isKept`: the entity was chosen for the block. */
-function requestOf(
-  question: Question,
-  indicator: Indicator,
-  page: OfPage,
-  isKept = false,
-): DataRequest | null {
-  const { entity } = page;
+function requestOf(question: Question, asked: Indicator, page: OfPage, isKept = false): DataRequest | null {
+  const { entity, zonings } = page;
+  const indicator = question === 'where' ? drawnBy(asked, zonings) : asked;
   const { dimensions } = indicator;
   // An entity is alone in the groups of its level.
   const inside = entity && {
@@ -139,7 +135,8 @@ export function adviceFor(
   question: Question,
   { kind: chosen, data, options }: Pick<BlockOf<'chart'>, 'kind' | 'data' | 'options'>,
   loaded: Loaded | undefined,
-  indicator?: Indicator,
+  indicator: Indicator | undefined,
+  zonings: readonly Zoning[],
 ): Advice[] {
   const forms = availableCharts().filter((kind) => questionOf(kind) === question);
   const first = data.from === 'catalogue' ? firstForm(question, data.request) : null;
@@ -149,12 +146,23 @@ export function adviceFor(
   const input = chartInputOf(loaded, options);
   // What even bars cannot show is a lack of data, not a matter of form.
   const lack = chartRefusal('bar', input);
+  // Its contours are only read once a map is chosen: until then, the groups say whether there will be any.
+  const mayDraw =
+    !indicator || data.from !== 'catalogue' || isMapped(data.request.groupBy, indicator, zonings);
   if (lack === 'no-data' || lack === 'all-masked')
-    return firstOf(forms).map((kind) => ({ kind, problem: null }));
+    return firstOf(forms).map((kind) => ({
+      kind,
+      problem: question === 'where' && !mayDraw ? 'needs-zones' : null,
+    }));
   const advised = firstOf(adviseCharts(question, input));
   const others = forms.flatMap((kind) => {
     if (advised.includes(kind)) return [];
     const problem = chartRefusal(kind, input);
+    if (problem === 'needs-zones' && !loaded.shapes && mayDraw) {
+      const lacksEntity =
+        kind === 'locator-map' && options.highlight === null && loaded.result.points.length > 1;
+      return [{ kind, problem: lacksEntity ? ('needs-entity' as const) : null }];
+    }
     // Choosing it asks for the spread.
     const isEnough = problem === 'needs-spread' && kind !== chosen && data.from === 'catalogue';
     return [{ kind, problem: isEnough && mayAskSpread(data.request, indicator) ? null : problem }];
@@ -182,7 +190,7 @@ export function draw(block: BlockOf<'chart'>, kind: ChartKind, indicator: Indica
 export const pageFor = ({ data }: Pick<BlockOf<'chart'>, 'data'>, page: OfPage): OfPage => {
   if (data.from !== 'catalogue') return page;
   const { period = page.period, entity = page.entity } = data.request;
-  return { period, entity };
+  return { ...page, period, entity };
 };
 
 /** Another question on the same chart. What was chosen beside its data stays. */
@@ -199,8 +207,10 @@ export function askAgain(
   if (!next) return;
   // The data on the page may answer already.
   if (loaded && next.groupBy.kind === now.groupBy.kind) {
-    const [best] = adviceFor(question, block, loaded);
-    if (best?.problem === null && chartRefusal(best.kind, chartInputOf(loaded, block.options)) === null) {
+    const [best] = adviceFor(question, block, loaded, indicator, page.zonings);
+    const lack = best?.problem === null && chartRefusal(best.kind, chartInputOf(loaded, block.options));
+    // A map then asks for its contours. A second grouping would only protect more of its zones.
+    if (best && (lack === null || (lack === 'needs-zones' && !now.splitBy))) {
       block.kind = best.kind;
       return;
     }

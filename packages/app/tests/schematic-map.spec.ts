@@ -191,6 +191,59 @@ function manyZones(portal: Portal, count: number, few: number) {
     ),
   );
 }
+const form = (page: Page, name: string) =>
+  settings(page)
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('button', { name, exact: true }) });
+test('« Où ? »: from the question to a map, to bars, and back without undoing', async ({
+  page,
+  portal,
+  service,
+}) => {
+  service.seed(ID, pageWith());
+  await open(page);
+  await press(page, 'Graphique');
+  await expect(page.getByRole('button', { name: 'Où ?', exact: true })).toHaveAccessibleDescription(
+    'Sur une carte.',
+  );
+  expect(contours(portal)).toEqual([]);
+  await press(page, 'Où ?');
+  const drawn = map(page, /^Carte schématique\. Réparations par zone, .* 2 valeurs protégées\./);
+  await expect(drawn).toBeVisible();
+  const choice = (name: string) => form(page, name).getByRole('button', { name, exact: true });
+  await expect(choice('Carte schématique')).toHaveAttribute('aria-pressed', 'true');
+  await expect(choice('Carte de situation')).toHaveAttribute('aria-disabled', 'true');
+  await expect(choice('Carte de situation')).toHaveAccessibleDescription(/Mettre en avant/);
+  await expectAccessible(page);
+  const ask = async (question: string) => {
+    await settings(page)
+      .getByRole('button', { name: /Question$/ })
+      .click();
+    await page.getByRole('option', { name: question, exact: true }).click();
+  };
+  await ask('Qui est devant ?');
+  const bars = map(page, /^Graphique en barres\. /);
+  await expect(bars).toBeVisible();
+  // Among the other forms, a map is offered before its contours are read again.
+  await settings(page).getByText('Autres formes', { exact: true }).click();
+  await expect(choice('Carte schématique')).not.toHaveAttribute('aria-disabled', 'true');
+  await choice('Carte schématique').click();
+  await expect(drawn).toBeVisible();
+  await ask('Qui est devant ?');
+  await expect(bars).toBeVisible();
+  await ask('Où ?');
+  await expect(drawn).toBeVisible();
+  await expect(choice('Carte schématique')).toHaveAttribute('aria-pressed', 'true');
+  // By another grouping, there is no zone: it says why, and what to do.
+  await ask('Comment ça évolue ?');
+  await expect(map(page, /^Courbe\. /)).toBeVisible();
+  await settings(page).getByText('Formes impossibles avec ces données', { exact: true }).click();
+  await expect(choice('Carte schématique')).toHaveAttribute('aria-disabled', 'true');
+  await expect(choice('Carte schématique')).toHaveAccessibleDescription(
+    /^Une carte se dessine à partir de zones\. Choisissez un autre «.Regroupement.», par territoire\.$/,
+  );
+  expect(contours(portal)).toHaveLength(1);
+});
 for (const count of [300, 800])
   test(`${count} zones: each has its value, in one short text, and the bars keep their limit`, async ({
     page,
@@ -208,11 +261,13 @@ for (const count of [300, 800])
     await expectAccessible(page);
     await select(page);
     const limit = settings(page).getByRole('textbox', { name: 'Nombre de groupes, « Autres » compris' });
-    const form = settings(page).getByRole('button', { name: 'Forme' });
-    await expect(form).toBeVisible();
+    const question = settings(page).getByRole('button', { name: /Question$/ });
+    await expect(question).toBeVisible();
     await expect(limit).toHaveCount(0);
-    await form.click();
-    await page.getByRole('option', { name: 'Barres', exact: true }).click();
+    // The picture of a form, not one of its zones.
+    expect(await form(page, 'Carte schématique').locator('path').count()).toBeLessThan(5);
+    await question.click();
+    await page.getByRole('option', { name: 'Qui est devant ?', exact: true }).click();
     await expect(limit).toHaveValue('50');
     await expect(map(page, /^Graphique en barres\. .* 49.valeurs\. .*Autres : /)).toBeVisible();
   });
@@ -242,6 +297,19 @@ test('a zoning without contours: the block says why, and nothing is asked', asyn
   await select(page);
   await expect(settings(page).getByText(texts.data.noContours).first()).toBeVisible();
   expect(contours(portal)).toEqual([]);
+});
+test('codes written in another way: the map says so, with one of each side', async ({
+  page,
+  portal,
+  service,
+}) => {
+  const table = drawn(ZONE_ROWS).map((row) => ({ ...row, code: String(row.code).replace('Z0', '') }));
+  portal.tables[ZONES.source.layerUrl] = table;
+  service.seed(ID, pageWith(['schematic-map']));
+  await open(page);
+  await expect(
+    map(page, /Aucune donnée n’a le code d’une zone de la carte\. Données : « Z\d+ »\. Carte : « \d »\.$/),
+  ).toBeVisible();
 });
 test('a contour that cannot be read, and figures of a zone without contour, are counted', async ({
   page,

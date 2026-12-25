@@ -97,6 +97,22 @@ function Thumbnail({
   return <span className={styles.thumbnail}>{drawing && <Drawing node={drawing} alt={null} />}</span>;
 }
 
+/** Never the real contours: hundreds of them would not be seen there, and are not read before a map is chosen. */
+const MapPicture = ({ isLocator }: { isLocator: boolean }): ReactNode => (
+  <span className={styles.thumbnail}>
+    <svg viewBox="0 0 45 30" aria-hidden="true" fill="currentColor" stroke="var(--ms-color-surface)">
+      {[
+        'M9 5l12-2 2 11-13 3z',
+        'M21 3l14 3-2 10-10-2z',
+        'M10 17l13-3 1 13-11-1z',
+        'M23 14l10 2 3 8-12 3z',
+      ].map((d, i) => (
+        <path key={d} d={d} opacity={isLocator ? (i === 1 ? 0.9 : 0.2) : 0.2 + 0.2 * i} />
+      ))}
+    </svg>
+  </span>
+);
+
 /** What the chart tells, then the forms that can tell it. */
 export function FormFields({
   block,
@@ -131,8 +147,8 @@ export function FormFields({
       ? indicators.find((one) => refOf(one) === binding.request.indicator)
       : undefined;
   const advice = useMemo(
-    () => (question ? adviceFor(question, { kind, data: binding, options }, loaded, indicator) : []),
-    [question, kind, binding, options, loaded, indicator],
+    () => (question ? adviceFor(question, { kind, data: binding, options }, loaded, indicator, zonings) : []),
+    [question, kind, binding, options, loaded, indicator, zonings],
   );
   const own = pageFor(block, page);
   const noteOf = (form: ChartKind, problem: ChartProblem) => {
@@ -169,7 +185,9 @@ export function FormFields({
           });
         }}
         picture={
-          problem ? undefined : (
+          problem ? undefined : questionOf(form) === 'where' ? (
+            <MapPicture isLocator={form === 'locator-map'} />
+          ) : (
             <Thumbnail
               {...{ id: block.id, kind: form, loaded, options: drawn, look, spaceOf }}
               isLate={data?.status === 'loading'}
@@ -260,7 +278,7 @@ export function FormFields({
       )}
       <details className={styles.all} onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary>{say.allForms}</summary>
-        {isOpen && <OtherForms {...{ block, loaded, indicator, show }} without={first} />}
+        {isOpen && <OtherForms {...{ block, loaded, indicator, zonings, show }} without={first} />}
       </details>
     </div>
   );
@@ -271,19 +289,21 @@ function OtherForms({
   block,
   loaded,
   indicator,
+  zonings,
   show,
   without,
 }: {
   block: BlockOf<'chart'>;
   loaded: Loaded | undefined;
   indicator: Indicator | undefined;
+  zonings: SettingsProps['zonings'];
   show: (advice: Advice) => ReactNode;
   without: readonly Advice[];
 }): ReactNode {
   const id = useId();
   const others = QUESTIONS.map((question) => ({
     question,
-    advice: (question === 'detail' ? [] : adviceFor(question, block, loaded, indicator)).filter(
+    advice: (question === 'detail' ? [] : adviceFor(question, block, loaded, indicator, zonings)).filter(
       ({ kind }) => !without.some((one) => one.kind === kind),
     ),
   }));
