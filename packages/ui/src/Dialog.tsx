@@ -5,12 +5,15 @@ import styles from './Dialog.module.css';
 export function Dialog({
   title,
   isOpen,
+  isWide = false,
   onClose,
   children,
   actions,
 }: {
   title: string;
   isOpen: boolean;
+  /** Nearly the whole window. */
+  isWide?: boolean;
   onClose: () => void;
   children: ReactNode;
   actions: ReactNode;
@@ -23,7 +26,7 @@ export function Dialog({
         if (!open) onClose();
       }}
     >
-      <Modal className={`${styles.modal}`}>
+      <Modal className={`${styles.modal} ${isWide ? styles.wide : ''}`}>
         <AriaDialog className={`${styles.dialog}`}>
           <Heading slot="title" className={`${styles.title}`}>
             {title}

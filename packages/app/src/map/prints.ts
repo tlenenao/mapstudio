@@ -17,7 +17,8 @@ import { type CheckSettings, mapProblems, pageProblems } from './checks.ts';
 import { placeOf } from './LiveMap.tsx';
 import { codeOf, type Live, toldBy } from './live.ts';
 
-const DPI = 300;
+// A preview is only seen on a screen.
+const DPI = { pdf: 300, svg: 300, png: 96 };
 // Of the cache. ponytail: ten minutes for all, even for a layer that says when its data changed.
 const MOST = 8;
 const HEAVIEST = 60 * 1024 * 1024;
@@ -128,7 +129,7 @@ export function createPrints({
 
   async function printOne(
     composition: Composition,
-    { id, rect, format }: { id: string; rect: Rect; format: 'pdf' | 'svg' },
+    { id, rect, format }: { id: string; rect: Rect; format: keyof typeof DPI },
     signal: AbortSignal,
   ): Promise<Outcome> {
     const failed = (detail: string): Outcome => ({ failed: { block: id, detail } });
@@ -158,7 +159,7 @@ export function createPrints({
         return failed(printTexts.changed);
       }
       const { widthMm, heightMm } = place;
-      const bytes = await print(map, { widthMm, heightMm, dpi: DPI, format, url }, signal);
+      const bytes = await print(map, { widthMm, heightMm, dpi: DPI[format], format, url }, signal);
       keep(key, bytes);
       return { bytes };
     };
@@ -182,6 +183,11 @@ export function createPrints({
       ...pageProblems(composition, settings),
       ...overlaps(composition),
     ],
+    /** One map as the print service draws it, for the screen. Rejects only once cancelled. `kept`: while it is open. */
+    async preview(composition: Composition, id: string, signal: AbortSignal, kept: KeptPrints): Promise<Outcome> {
+      const block = composition.document.pages[0]?.blocks.find((one) => one.id === id);
+      return block ? printOne(composition, { id, rect: block.rect, format: 'png' }, signal, kept) : LATE;
+    },
     /** The same document, with the file of each map. Rejects only once cancelled. `onStep`: from the first map, 1. */
     async print(
       composition: Composition,

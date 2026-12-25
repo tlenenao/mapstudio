@@ -296,3 +296,31 @@ test('maps too heavy together are named before anything is sent', async () => {
   expect(printed).toMatchObject({ failed: { detail: expect.stringMatching(/43 Mo.*21 Mo/) } });
 });
 vi.setConfig({ testTimeout: 20_000 });
+test('a preview is the print of one map for a screen, asked once while it is open', async () => {
+  const page = pageWith(['a', 'b']);
+  await settled();
+  const kept = new Map();
+  const preview = (id: string, own = kept) => page.prints.preview(page.compose(), id, never, own);
+  page.bytes = 3 * 1024 * 1024;
+  page.fails.add('b');
+  // It never goes to the export service: its weight does not matter.
+  await expect(preview('a')).resolves.toHaveProperty('bytes.length', page.bytes);
+  await expect(preview('b')).resolves.toMatchObject({ failed: { block: 'b' } });
+  expect(page.asked[0]?.request).toMatchObject({ dpi: 96, format: 'png', widthMm: 100, heightMm: 60 });
+  await preview('a');
+  expect(namesOf(page)).toBe('ab');
+  // Of the same place, for the paper.
+  page.fails.clear();
+  page.bytes = 10;
+  await page.prints.print(page.compose(), 'pdf', step, never);
+  expect(page.asked[2]?.state).toEqual(page.asked[0]?.state);
+  await preview('a', new Map());
+  expect(namesOf(page)).toBe('ababa');
+});
+test('a preview tells what the print would refuse, and asks for nothing', async () => {
+  const page = pageWith(['a'], protects('a'));
+  await settled();
+  const id = page.compose().document.pages[0]?.blocks[0]?.id ?? '';
+  await expect(page.prints.preview(page.compose(), id, never, new Map())).resolves.toHaveProperty('failed.detail');
+  expect(page.asked).toEqual([]);
+});

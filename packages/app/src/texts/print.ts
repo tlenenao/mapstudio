@@ -38,6 +38,16 @@ export const printTexts = {
   hide: 'Masquer la couche',
   hideOne: (block: string) => `Masquer la couche du bloc ${block}`,
   retry: 'Réessayer',
+  preview: {
+    title: 'Aperçu avant impression',
+    page: 'Page imprimée',
+    grey: 'En gris',
+    printer: 'Avec les fonds perdus et les traits de coupe de l’imprimeur',
+    waiting: 'Aperçu en cours',
+    failed: 'Cette carte ne sera pas imprimée',
+    ready: 'L’aperçu est prêt.',
+    close: 'Fermer',
+  },
   steps: {
     page: 'Étape 1 sur 4 : les cartes et les graphiques de la page se terminent.',
     map: (at: number, of: number) => `Étape 2 sur 4 : impression des cartes, ${at} sur ${of}.`,

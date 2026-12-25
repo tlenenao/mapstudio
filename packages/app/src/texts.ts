@@ -482,6 +482,7 @@ export const texts = {
   },
   export: {
     open: 'Exporter…',
+    preview: 'Aperçu…',
     notLoaded: 'La fenêtre d’export n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.',
     title: 'Exporter la page',
     output: 'Fichier',
