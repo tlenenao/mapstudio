@@ -192,8 +192,11 @@ test('a map stored by version 2 is drawn as before, and one of version 3 with it
     });
   };
   const looks = [];
+  // An older map has nothing around it, but its credits.
+  const decor = { legend: 'none', scaleBar: false, north: false, locator: false } as const;
+  const bare: Block = { ...(map('Style', WEBMAPS.simple, 0) as BlockOf<'map'>), decor };
   for (const definition of [
-    pageOf(map('Style', WEBMAPS.simple, 0)),
+    pageOf(bare),
     { ...pageOf(old), schemaVersion: 2 } as unknown as Definition,
     pageOf(own),
   ]) {
@@ -272,7 +275,7 @@ test('an undo that brings back a map while another one is chosen: never five', a
   await page.keyboard.press('Delete');
   await button(page, 'Carte').click();
   await expect(button(page, 'Synthetic map: simple')).toBeVisible();
-  await button(page, /^Annuler/).click();
+  await button(page, 'Annuler (Ctrl+Z)').click();
   await expect(page.locator('[data-map]')).toHaveCount(4);
   await button(page, 'Synthetic map: simple').click();
   await expect(announced(page)).toContainText('Quatre cartes au plus');

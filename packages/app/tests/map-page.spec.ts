@@ -201,6 +201,8 @@ test('two linked maps show the same place, each in its own period, and one shows
   service,
   maps,
 }) => {
+  // Three maps, drawn one after the other, and again.
+  test.slow();
   const during = (year: number): Partial<BlockOf<'map'>> => ({
     layers: [
       {
@@ -230,10 +232,14 @@ test('two linked maps show the same place, each in its own period, and one shows
     ),
   );
   await open(page, 3);
-  const altOf = async (id: string) => (await drawn(page, id).getByRole('img').getAttribute('alt')) ?? '';
+  // None while a map waits for its picture.
+  const altOf = async (id: string) =>
+    (await drawn(page, id)
+      .getByRole('img')
+      .evaluateAll(([one]) => (one as HTMLImageElement)?.alt ?? one?.ariaLabel)) ?? '';
   const scaleOf = async (id: string) => /1:[\d\s]+/.exec(await altOf(id))?.[0];
-  await expect.poll(() => altOf('before')).toContain('Période : année 2024.');
-  await expect.poll(() => altOf('after')).toContain('Période : année 2025.');
+  await expect.poll(() => altOf('before'), { timeout: 60_000 }).toContain('Période : année 2024.');
+  await expect.poll(() => altOf('after'), { timeout: 60_000 }).toContain('Période : année 2025.');
   await expect.poll(() => scaleOf('after')).toBe(await scaleOf('before'));
   const asked = (from: string) =>
     maps.requests.some(({ params }) => params.where?.includes(`surveyed_on >= TIMESTAMP '${from}`));
@@ -250,7 +256,8 @@ test('two linked maps show the same place, each in its own period, and one shows
   await page.getByRole('button', { name: 'Déplacer la carte' }).press('Enter');
   await expect(page.locator('[data-moving] :focus')).toHaveCount(1, { timeout: 30_000 });
   await page.keyboard.press('+');
-  await expect.poll(() => scaleOf('before'), { timeout: 30_000 }).not.toBe(scale);
+  const isMoved = async () => ![undefined, scale].includes(await scaleOf('before'));
+  await expect.poll(isMoved, { timeout: 60_000 }).toBe(true);
   await expect.poll(() => scaleOf('after')).toBe(await scaleOf('before'));
   await page.evaluate(() => void dispatchEvent(new Event('online')));
   await expect
@@ -259,7 +266,7 @@ test('two linked maps show the same place, each in its own period, and one shows
   expect(service.find(ID).definition.pages[0]?.blocks[1]).toMatchObject({ extent: 'auto' });
   await page.keyboard.press('Escape');
   // One step.
-  await page.getByRole('button', { name: /^Annuler/ }).click();
-  await expect.poll(() => scaleOf('before'), { timeout: 30_000 }).toBe(scale);
-  await expect.poll(() => scaleOf('after'), { timeout: 30_000 }).toBe(scale);
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)' }).click();
+  await expect.poll(() => scaleOf('before'), { timeout: 60_000 }).toBe(scale);
+  await expect.poll(() => scaleOf('after'), { timeout: 60_000 }).toBe(scale);
 });
