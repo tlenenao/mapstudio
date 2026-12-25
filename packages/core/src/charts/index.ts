@@ -1,7 +1,5 @@
-export { renderChart } from './chart.ts';
-export { describeChart, describeKpi } from './describe.ts';
-// Loaded with the first table: `const { tableOf, renderTable } = await loadTable()`.
-export const loadTable = () => import('./table.ts');
+export { renderChart, renderTable } from './chart.ts';
+export { describeChart, describeKpi, describeTable } from './describe.ts';
 export type { DrawContext, DrawingSize, MeasureText, TextFont } from './draw.ts';
 export type { FigureKind } from './figures.ts';
 export { renderKpi } from './kpi.ts';
@@ -14,10 +12,12 @@ export {
   hiddenAnnotations,
   inputOf,
   isAdvice,
+  loadTable,
   missingCharts,
   PANELS,
   prepareBlocks,
   prepareCharts,
+  tableProblem,
 } from './registry.ts';
 export type {
   Box,

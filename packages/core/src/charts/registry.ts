@@ -69,15 +69,28 @@ export async function prepareCharts(kinds: Iterable<ChartKind>, withExtras = tru
   // Once the others are there.
   for (const answer of answers) if (answer.status === 'rejected') throw answer.reason;
 }
+let table: typeof import('./table.ts') | null = null;
+/** Null: not loaded. */
+export const loadedTable = () => table;
+export const loadTable = async () => {
+  table = await import('./table.ts');
+  return table;
+};
+/** What takes the place of a table, as `chartRefusal` for a form. */
+export const tableProblem = (): 'not-loaded' | null => (table ? null : 'not-loaded');
 const needsExtras = ({ annotations, highlight, multiples }: ChartOptions) =>
   annotations.length > 0 || highlight !== null || multiples;
 /** `prepareCharts` for what is on a page, and nothing more. */
-export function prepareBlocks(blocks: readonly Block[]): Promise<void> {
+export async function prepareBlocks(blocks: readonly Block[]): Promise<void> {
   const charts = blocks.filter((block) => block.type === 'chart');
-  return prepareCharts(
-    charts.map(({ kind }) => kind),
-    charts.some(({ options }) => needsExtras(options)),
-  );
+  const answers = await Promise.allSettled([
+    prepareCharts(
+      charts.map(({ kind }) => kind),
+      charts.some(({ options }) => needsExtras(options)),
+    ),
+    blocks.some(({ type }) => type === 'table') && loadTable(),
+  ]);
+  for (const answer of answers) if (answer.status === 'rejected') throw answer.reason;
 }
 export const shapeOf = (kind: ChartKind): Shape | undefined => loaded[kind];
 /** Those that can be offered. All of them, once `prepareCharts` has been given every form. */

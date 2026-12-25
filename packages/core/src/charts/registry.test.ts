@@ -135,6 +135,26 @@ test('what the options need is only loaded for a page that uses them', async () 
   expect(charts.chartProblems('bar', highlighted)).toEqual([]);
   expect(charts.missingCharts()).not.toContain('bar');
 });
+test('a table that is not loaded says so as a form does, until another call brings it', async () => {
+  const decor = { bars: false, arrows: false, heat: false, sparkline: false };
+  const said = 'Ce tableau n’a pas pu être chargé';
+  const block = { type: 'table' } as Block;
+  const draw = () => textsOf(charts.renderTable(input(five), decor, contextOf(90, 60))).join(' ');
+  await charts.prepareBlocks([]);
+  expect(charts.tableProblem()).toBe('not-loaded');
+  expect(draw()).toBe(said);
+  expect(charts.describeTable('Prix', input(five), decor)).toBe(`Tableau « Prix ». ${said}.`);
+  vi.doMock('./table.ts', () => {
+    throw new Error('offline');
+  });
+  await expect(charts.prepareBlocks([block])).rejects.toThrow();
+  expect(charts.tableProblem()).toBe('not-loaded');
+  vi.doUnmock('./table.ts');
+  await charts.prepareBlocks([block]);
+  expect(charts.tableProblem()).toBeNull();
+  expect(draw()).toContain('Zone 0');
+  expect(charts.describeTable('Prix', input(five), decor)).toMatch(/^Tableau « Prix »\. 5 lignes/);
+});
 test('an input is whole, whatever is given', () => {
   const result = resultOf();
   expect(charts.inputOf(result)).toEqual({

@@ -1,10 +1,11 @@
 import type { ChartKind, DataResult } from '../schema/index.ts';
-import { chartMessage } from './chart.ts';
+import { chartMessage, NO_TABLE } from './chart.ts';
 import { clean, type DrawContext } from './draw.ts';
 import { changeOf, formatAmount, formatNumber, formatRange } from './numbers.ts';
 import { marksOf, NONE, noData, OTHERS, PROTECTED } from './points.ts';
-import { annotationsText, hasPanels, panelsText, shapeOf } from './registry.ts';
+import { annotationsText, hasPanels, loadedTable, panelsText, shapeOf } from './registry.ts';
 import type { ChartInput } from './shape.ts';
+import type { TableDecor } from './table.ts';
 
 const UNITS = { year: 'année', quarter: 'trimestre', month: 'mois' };
 const COMPARED = {
@@ -111,4 +112,18 @@ export function describeChart(kind: ChartKind, input: ChartInput, context?: Draw
     ],
     ' ',
   );
+}
+
+/** With the context of the drawing, only the lines that it shows. */
+export function describeTable(
+  title: string,
+  input: ChartInput,
+  decor: TableDecor,
+  context?: DrawContext,
+): string {
+  const table = loadedTable();
+  const name = clean(title);
+  if (!table) return `Tableau${name && ` « ${name} »`}. ${NO_TABLE}.`;
+  const view = table.tableOf(input, decor);
+  return table.describeTable(title, context ? table.fitTable(view, context) : view);
 }

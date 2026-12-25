@@ -1,8 +1,9 @@
 import type { ChartKind, SvgNode } from '../schema/index.ts';
 import { type DrawContext, fitChart, message } from './draw.ts';
 import { marksOf, noData, PROTECTED, partsOf } from './points.ts';
-import { chartRefusal, formOf, isTooLarge, shapeOf } from './registry.ts';
+import { chartRefusal, formOf, isTooLarge, loadedTable, shapeOf } from './registry.ts';
 import { type ChartInput, type ChartProblem, PROBLEMS } from './shape.ts';
+import type { TableDecor } from './table.ts';
 
 const MESSAGES = {
   'all-masked': PROTECTED,
@@ -33,4 +34,10 @@ export function renderChart(kind: ChartKind, input: ChartInput, context: DrawCon
   const instead = chartMessage(kind, input);
   if (instead) return message(context, instead);
   return fitChart(context, formOf(kind, input)) ?? message(context, 'Cadre trop petit pour ce graphique');
+}
+
+export const NO_TABLE = 'Ce tableau n’a pas pu être chargé';
+export function renderTable(input: ChartInput, decor: TableDecor, context: DrawContext): SvgNode {
+  const table = loadedTable();
+  return table ? table.renderTable(table.tableOf(input, decor), context) : message(context, NO_TABLE);
 }
