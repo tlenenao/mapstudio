@@ -32,18 +32,25 @@ const capital = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
 // As for the values of a chart: beyond, a difference or a margin would not be a number.
 export const isTooLarge = (value: number | null | undefined) => Math.abs(value ?? 0) > 1e300;
 
-/** Why this figure cannot be drawn, in a sentence without its end. A total that is not there is said by the figure. */
-function refusalOf(kind: FigureKind, { result, options: { target } }: ChartInput): string | null {
+/** Why this figure cannot be drawn. A total that is not there is said by the figure. */
+export function figureProblem(
+  kind: FigureKind,
+  { result, options: { target } }: ChartInput,
+): keyof typeof PROBLEMS | null {
   if (result.total === null || kind === 'figure') return null;
   const drawn = kind === 'sparkline' ? valuesOf(marksOf(result)) : [target?.value];
-  if ([result.total, ...drawn].some(isTooLarge)) return capital(PROBLEMS['too-large']);
+  if ([result.total, ...drawn].some(isTooLarge)) return 'too-large';
   const known = () => marksOf(result).filter(({ value }) => value !== null).length;
-  if (kind === 'sparkline' && (result.grouping.kind !== 'time' || known() < 3))
-    return capital(PROBLEMS['not-enough-points']);
+  if (kind === 'sparkline' && (result.grouping.kind !== 'time' || known() < 3)) return 'not-enough-points';
   const needsTarget =
     (kind === 'gauge' && !target && result.unit !== '%') ||
     (kind === 'progress' && !(target && target.value > 0));
-  return needsTarget ? capital(PROBLEMS['needs-target']) : null;
+  return needsTarget ? 'needs-target' : null;
+}
+/** In a sentence, without its end. */
+function refusalOf(kind: FigureKind, input: ChartInput): string | null {
+  const problem = figureProblem(kind, input);
+  return problem && capital(PROBLEMS[problem]);
 }
 
 export function renderFigure(

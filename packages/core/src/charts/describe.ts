@@ -1,9 +1,10 @@
 import type { ChartKind, DataResult } from '../schema/index.ts';
-import { chartMessage, NO_TABLE } from './chart.ts';
+import { chartMessage, NO_FIGURE, NO_TABLE } from './chart.ts';
 import { clean, type DrawContext } from './draw.ts';
+import type { FigureKind } from './figures.ts';
 import { changeOf, formatAmount, formatNumber, formatRange } from './numbers.ts';
 import { marksOf, NONE, noData, OTHERS, PROTECTED } from './points.ts';
-import { annotationsText, hasPanels, loadedTable, panelsText, shapeOf } from './registry.ts';
+import { annotationsText, hasPanels, loadedFigures, loadedTable, panelsText, shapeOf } from './registry.ts';
 import type { ChartInput } from './shape.ts';
 import type { TableDecor } from './table.ts';
 
@@ -112,6 +113,12 @@ export function describeChart(kind: ChartKind, input: ChartInput, context?: Draw
     ],
     ' ',
   );
+}
+
+export function describeFigure(kind: FigureKind, label: string, input: ChartInput): string {
+  const said = describeKpi(label, input.result);
+  if (kind === 'figure') return said;
+  return loadedFigures()?.describeFigure(kind, label, input) ?? `${said} ${NO_FIGURE}.`;
 }
 
 /** With the context of the drawing, only the lines that it shows. */

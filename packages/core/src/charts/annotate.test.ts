@@ -18,6 +18,7 @@ import {
   describeChart,
   hiddenAnnotations,
   inputOf,
+  markAt,
   prepareCharts,
   renderChart,
 } from './index.ts';
@@ -628,4 +629,20 @@ test('the mean of a stack or of slopes is only that of what they draw', async ()
       /Repères non affichés : Moyenne simple, non pondérée, des valeurs affichées\.$/,
     );
   }
+});
+
+test('a mark is found where it is drawn, with its annotations, and a protected one never is', () => {
+  const at = (kind: ChartKind, input: ReturnType<typeof inputOf>, x: number, y: number) =>
+    markAt(kind, input, contextOf(90, 60), { x, y });
+  const result = resultOf({ points: [...groups(40, 30, 20), masked('X'), masked('Y')], total: 120 });
+  for (const input of [inputWith(result), inputWith(result, line('mean', 'Moyenne'))]) {
+    const found = new Set(Array.from({ length: 90 }, (_, x) => at('bar', input, x, 40)));
+    expect([...found].filter((key) => key !== null)).toEqual(['G0', 'G1', 'G2']);
+  }
+  const months = inputWith(MONTHS);
+  expect(at('line', months, 89, 5)).toBe('2020-12');
+  // Beside the plot, and in a form that does not say where its parts are.
+  expect(at('line', months, 0, 5)).toBeNull();
+  expect(at('donut', inputWith(resultOf({ points: groups(3, 2), total: 5 })), 20, 20)).toBeNull();
+  expect(at('bar', inputWith(resultOf({ points: [], total: null })), 45, 30)).toBeNull();
 });

@@ -156,6 +156,28 @@ test('a table that is not loaded says so as a form does, until another call brin
   expect(draw()).toContain('Zone 0');
   expect(charts.describeTable('Prix', input(five), decor)).toMatch(/^Tableau « Prix »\. 5 lignes/);
 });
+test('a key figure is only loaded in the forms that need more, and says when it is not', async () => {
+  const block = (kind: string) => ({ type: 'kpi', kind }) as Block;
+  const options = { ...neutralOptions(), target: { value: 30, label: 'But' } };
+  const aimed = input(five, { options });
+  await charts.prepareBlocks([block('figure')]);
+  expect(charts.figureProblem('figure', aimed)).toBeNull();
+  expect(charts.describeFigure('figure', 'Vélos', aimed)).toBe(charts.describeKpi('Vélos', aimed.result));
+  expect(charts.figureProblem('progress', aimed)).toBe('not-loaded');
+  const said = 'Ce chiffre n’a pas pu être chargé';
+  expect(textsOf(charts.renderFigure('progress', '', aimed, contextOf(90, 60))).join(' ')).toBe(said);
+  expect(charts.describeFigure('progress', '', aimed)).toContain(`${said}.`);
+  await charts.prepareBlocks([block('progress')]);
+  expect(charts.figureProblem('progress', aimed)).toBeNull();
+  expect(charts.describeFigure('progress', '', aimed)).toContain('But : 30.');
+  expect(textsOf(charts.renderFigure('progress', '', aimed, contextOf(90, 60))).join(' ')).toContain('15');
+  expect(charts.figureProblem('progress', input(five))).toBe('needs-target');
+});
+test('tells which question a form answers, once it is loaded', async () => {
+  expect(charts.questionOf('waffle')).toBeUndefined();
+  await charts.prepareCharts(['waffle']);
+  expect(charts.questionOf('waffle')).toBe('what-share');
+});
 test('an input is whole, whatever is given', () => {
   const result = resultOf();
   expect(charts.inputOf(result)).toEqual({
