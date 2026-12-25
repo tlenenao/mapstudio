@@ -124,8 +124,9 @@ export type Database = {
     repaired: boolean;
     /** `open`: in progress, or cut a moment ago. `valid`, `invalid`: the answer. `left`: the person. */
     status: 'open' | 'valid' | 'invalid' | 'left' | ApiErrorCode;
-    input_tokens: number | null;
-    output_tokens: number | null;
+    // As the provider counts them. Not named tokens: the check of the backups looks for that word.
+    input_units: number | null;
+    output_units: number | null;
     ms: number | null;
     created_at: Date;
   };

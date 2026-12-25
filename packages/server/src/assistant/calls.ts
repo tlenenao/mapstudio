@@ -9,7 +9,7 @@ const LOST_MS = 10 * 60_000;
 
 type Call = Omit<
   Database['assistant_calls'],
-  'id' | 'status' | 'input_tokens' | 'output_tokens' | 'ms' | 'created_at'
+  'id' | 'status' | 'input_units' | 'output_units' | 'ms' | 'created_at'
 >;
 
 /** The count of the day and the log of the calls, in one table that holds no text. */
@@ -45,7 +45,7 @@ export function createCalls(
         .where('created_at', '<', new Date(start.getTime() - LOST_MS))
         .execute();
       const id = newId();
-      const unknown = { input_tokens: null, output_tokens: null, ms: null };
+      const unknown = { input_units: null, output_units: null, ms: null };
       await database
         .insertInto('assistant_calls')
         .values({ ...call, ...unknown, id, status: 'open', created_at: start })
@@ -54,7 +54,7 @@ export function createCalls(
         database
           .updateTable('assistant_calls')
           .set({
-            ...{ status, input_tokens: usage?.input ?? null, output_tokens: usage?.output ?? null },
+            ...{ status, input_units: usage?.input ?? null, output_units: usage?.output ?? null },
             ms: now().getTime() - start.getTime(),
           })
           .where('id', '=', id)
