@@ -3,12 +3,14 @@ import {
   type DataResult,
   type Definition,
   type Indicator,
+  neutralOptions,
   neutralRequest,
   newDefinition,
   pageOf,
+  type ZoneShapes,
 } from '@mapstudio/core';
 import { type DataClient, DataError, type DataScope } from '@mapstudio/data';
-import { PARTS, REPAIRS, SETTINGS, WAIT_TIME } from '@mapstudio/data/testing';
+import { PARTS, REPAIRS, SETTINGS, WAIT_TIME, ZONES } from '@mapstudio/data/testing';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ready } from '../page/testing.ts';
@@ -143,7 +145,10 @@ describe('in a page', async () => {
   };
   const NORTH = { level: 'zone', code: '1' };
   function open() {
-    const settings = { ...SETTINGS, indicators: [REPAIRS, WAIT_TIME, PARTS, WIDER] };
+    const settings = {
+      ...{ ...SETTINGS, indicators: [REPAIRS, WAIT_TIME, PARTS, WIDER], projection: 3035 },
+      zonings: [{ ...ZONES, hasShapes: true }],
+    };
     const fingerprint = vi.fn<DataClient['fingerprint']>(async () => 'f1');
     const run = vi.fn(
       async (
@@ -159,11 +164,12 @@ describe('in a page', async () => {
         }) as DataResult,
     );
     const reference = vi.fn<DataClient['reference']>(async () => ({ name: 'Tout', total: 9 }) as DataResult);
+    const shapes = vi.fn<DataClient['shapes']>(async () => ({ zoning: 'zone', zones: [] }));
     const service = vi.fn(async (_path: string, _init?: RequestInit) => unknown());
     vi.stubGlobal('fetch', service);
     const session = {
       ...openData(auth, { portalUrl: 'https://portal.example/portal', clientId: 'x' }, settings),
-      data: { fingerprint, run, reference } as unknown as DataClient,
+      data: { fingerprint, run, reference, shapes } as unknown as DataClient,
     };
     const root = createRoot(node(1, { ownerDocument: doc }) as unknown as Element);
     let shown: BlockData | undefined;
@@ -179,6 +185,8 @@ describe('in a page', async () => {
       fingerprint,
       run,
       reference,
+      shapes,
+      settings,
       service,
       retry: () => retryFailed(session),
       all: () => all,
@@ -561,6 +569,110 @@ describe('in a page', async () => {
       tab.show(page(REPAIRS, 2024, { with: ['parts@7'] }));
       await tab.expectShown({ status: 'ready', loaded: { others: [{ indicator: 'parts@7' }] } });
       expect(tab.run.mock.calls[1]?.[0]).toEqual(older);
+    });
+  });
+  describe('the contours of a map', () => {
+    const contours = (name: string): ZoneShapes => ({
+      zoning: 'zone',
+      zones: [{ code: '1', name, rings: [] }],
+    });
+    const byZone = { groupBy: { kind: 'dimension', dimension: 'zone', limit: 50 } };
+    const map = (year: number, own = {}, kind = 'schematic-map') => {
+      const definition = page(REPAIRS, year, { ...byZone, ...own });
+      Object.assign(pageOf(definition).blocks[0] ?? {}, { type: 'chart', kind, options: neutralOptions() });
+      return definition;
+    };
+    test('are read for a map only, in the layer of its zoning, once for the session', async () => {
+      tab.show(map(2024, {}, 'bar'));
+      await tab.expectShown(total(240));
+      expect(tab.shapes).not.toHaveBeenCalled();
+      expect(tab.fingerprint).toHaveBeenCalledTimes(1);
+      expect(tab.last()).not.toHaveProperty('loaded.shapes');
+      const north = contours('north');
+      tab.shapes.mockResolvedValue(north);
+      const twice = map(2024);
+      const [block] = pageOf(twice).blocks;
+      if (block) pageOf(twice).blocks.push({ ...block, id: 'b' });
+      tab.show(twice);
+      await tab.expectShown({ status: 'ready', loaded: { shapes: north } });
+      const shown = tab.last();
+      tab.show(map(2023));
+      await vi.waitFor(() => expect(tab.run).toHaveBeenCalledTimes(2));
+      await tab.expectShown({ status: 'ready' });
+      expect(tab.last()).toHaveProperty('loaded.shapes', north);
+      const [zoning] = tab.settings.zonings;
+      expect(tab.shapes.mock.calls.map((call) => call.toSpliced(3, 1))).toEqual([
+        [zoning, null, 3035, false],
+      ]);
+      expect(tab.fingerprint.mock.calls[1]?.[0]).toEqual({ source: ZONES.source, date: null });
+      tab.show(map(2024));
+      await tab.expectShown({ status: 'ready' });
+      expect((shown as { loaded?: { shapes?: unknown } }).loaded?.shapes).toBe(north);
+    });
+    test('a map of where the entity is asks for its neighbours too', async () => {
+      const entity = { level: 'zone', code: '1' };
+      tab.show(map(2024, { entity }, 'locator-map'));
+      await tab.expectShown({ status: 'ready' });
+      expect(tab.shapes.mock.calls[0]?.toSpliced(3, 1).slice(1)).toEqual([entity, 3035, true]);
+    });
+    test('the figures wait for them: a new entity never has the contours of the one before', async () => {
+      const [north, south] = [contours('north'), contours('south')];
+      tab.shapes.mockResolvedValue(north);
+      tab.show(map(2024, { entity: NORTH }));
+      await tab.expectShown({ status: 'ready', loaded: { shapes: north } });
+      const { promise, resolve } = Promise.withResolvers<ZoneShapes>();
+      tab.shapes.mockReturnValue(promise);
+      tab.run.mockResolvedValue({ indicator: 'repairs@1', total: 7 } as DataResult);
+      tab.show(map(2024, { entity: { ...NORTH, code: '2' } }));
+      await vi.waitFor(() => expect(tab.run).toHaveBeenCalledTimes(2));
+      await settle();
+      expect(tab.last()).toMatchObject({
+        ...{ status: 'loading', previous: { result: { total: 240 }, shapes: north } },
+      });
+      resolve(south);
+      await tab.expectShown({ status: 'ready', loaded: { result: { total: 7 }, shapes: south } });
+    });
+    test('that failed are said beside the figures, and are the only ones asked again', async () => {
+      const { noShapes, errors } = texts.data;
+      tab.shapes.mockRejectedValue(new DataError('denied'));
+      tab.show(map(2024));
+      await tab.expectShown({ ...total(240), failed: [noShapes(errors.denied)] });
+      expect(tab.last()).not.toHaveProperty('isLasting');
+      const north = contours('north');
+      tab.shapes.mockResolvedValue(north);
+      await tab.retry();
+      await tab.expectShown({ loaded: { shapes: north } });
+      expect(tab.last()).not.toHaveProperty('failed');
+      expect([tab.run.mock.calls.length, tab.shapes.mock.calls.length]).toEqual([1, 2]);
+    });
+    test('a layer of zones that does not answer is a failure of the contours, not of the figures', async () => {
+      tab.fingerprint.mockImplementation(async ({ source }) => {
+        if (source === ZONES.source) throw new DataError('denied');
+        return 'f1';
+      });
+      tab.show(map(2024));
+      await tab.expectShown({ ...total(240), failed: [texts.data.noShapes(texts.data.errors.denied)] });
+    });
+    test('too detailed: another try would change nothing', async () => {
+      tab.shapes.mockRejectedValue(new DataError('refused', 'too-detailed'));
+      tab.show(map(2024));
+      const message = 'Ce découpage est trop détaillé pour une carte schématique.';
+      await tab.expectShown({ failed: [texts.data.noShapes(message)], isLasting: true });
+    });
+    test.each([
+      ['a zoning without contours', byZone, false, 'noContours'],
+      [
+        'groups that are not zones',
+        { groupBy: { kind: 'dimension', dimension: 'outcome', limit: 5 } },
+        true,
+        'notZones',
+      ],
+      ['a series', { groupBy: { kind: 'time', unit: 'month' } }, true, 'notZones'],
+    ] as const)('%s: nothing is asked, and the block says why', async (_, own, hasShapes, why) => {
+      Object.assign(tab.settings.zonings[0] ?? {}, { hasShapes });
+      tab.show(map(2024, own));
+      await tab.expectShown({ ...total(240), failed: [texts.data[why]], isLasting: true });
+      expect(tab.shapes).not.toHaveBeenCalled();
     });
   });
   test('a typed table is not asked to the service: the block says that it cannot be shown yet', async () => {

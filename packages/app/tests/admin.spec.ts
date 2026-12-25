@@ -733,6 +733,21 @@ test.describe('the versions', () => {
     await says(page, /« Réparé » : version 5 publiée/);
     expect(last(catalogue, 'broken')).toMatchObject({ version: 5, content: { name: 'Réparé' } });
   });
+  test('without a projection for the maps of the zonings, the screen says which one serves', async ({
+    page,
+    portal,
+  }) => {
+    const { settings } = portal;
+    const notice = page.getByText(/^Aucune projection n’est choisie/);
+    portal.settings = () => ({ ...settings(), zonings: [{ ...ZONE, hasShapes: true }] });
+    await open(page);
+    await expect(notice).toBeVisible();
+    await expectAccessible(page);
+    portal.settings = () => ({ ...settings(), zonings: [{ ...ZONE, hasShapes: true }], projection: 3035 });
+    await page.reload();
+    await expect(row(page, 'Atelier')).toBeVisible();
+    await expect(notice).toHaveCount(0);
+  });
   test('a list that cannot be read is said, then read again', async ({ page, catalogue }) => {
     catalogue.fate = 'silent';
     await page.goto('/admin');

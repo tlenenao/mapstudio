@@ -1,0 +1,264 @@
+import {
+  type ChartKind,
+  type DataRequest,
+  type Definition,
+  type ExportRequest,
+  type Indicator,
+  newDefinition,
+  pageOf,
+  type SvgNode,
+} from '@mapstudio/core';
+import {
+  drawn,
+  LOCATED,
+  repairsIn,
+  SECTOR_ROWS,
+  SECTORS,
+  SHAPE,
+  ZONE_ROWS,
+  ZONES,
+} from '@mapstudio/data/testing';
+import type { Page } from '@playwright/test';
+import { dataBlock } from '../src/blocks/data-blocks.ts';
+import { texts } from '../src/texts.ts';
+import { test } from './definitions.ts';
+import { expect, expectAccessible } from './fixtures.ts';
+import { type Portal, signIn } from './portal.ts';
+
+const ID = '00000000-0000-4000-8000-000000000001';
+const REPAIRS: Indicator = { ...LOCATED, disclosureThreshold: 5 };
+const AREAS = { ...ZONES, hasShapes: true };
+// The fifth zone has no repairs, the seventh too few to be shown.
+const ROWS = repairsIn([
+  ['Z01', 10],
+  ['Z02', 20],
+  ['Z03', 35],
+  ['Z04', 12],
+  ['Z06', 8],
+  ['Z07', 2],
+]);
+
+function pageWith(...blocks: [ChartKind, Partial<DataRequest>?][]): Definition {
+  const definition = newDefinition('page-1');
+  definition.parameters.period = { kind: 'year', year: 2024 };
+  blocks.forEach(([kind, request], i) => {
+    const block = dataBlock('chart', `block-${i}`, REPAIRS);
+    if (block.data.from !== 'catalogue') return;
+    const groupBy = { kind: 'dimension', dimension: 'zone', limit: 50 } as const;
+    Object.assign(block.data.request, { groupBy, compare: 'none', ...request });
+    const rect = { x: 12 + 94 * (i % 2), y: 15 + 100 * Math.floor(i / 2), width: 90, height: 95 };
+    Object.assign(block, { kind, placement: { mode: 'free', rect, rotation: 0, z: i } });
+    pageOf(definition).blocks.push(block);
+  });
+  return definition;
+}
+async function open(page: Page) {
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  await expect(sheet(page)).toBeVisible();
+}
+const sheet = (page: Page) => page.getByRole('region', { name: 'Page' });
+const map = (page: Page, says: string | RegExp) => sheet(page).getByRole('img', { name: says });
+const settings = (page: Page) => page.getByRole('complementary', { name: 'Réglages' });
+const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
+const select = (page: Page, i = 0) => page.locator(`[data-frame="block-${i}"]`).click();
+const contours = ({ queries }: Portal) => queries.filter(({ returnGeometry }) => returnGeometry === 'true');
+const figures = ({ queries }: Portal) => queries.filter(({ where = '' }) => where.includes('repaired_on'));
+
+test.beforeEach(({ portal }) => {
+  portal.indicators = [REPAIRS];
+  portal.settings = () => ({ zonings: [AREAS, SECTORS], projection: 3035 });
+  portal.tables = {
+    [REPAIRS.source.layerUrl]: ROWS,
+    [ZONES.source.layerUrl]: drawn(ZONE_ROWS),
+    [SECTORS.source.layerUrl]: SECTOR_ROWS,
+  };
+});
+
+test('two maps of one zoning: one reading of the contours, which a bar chart never asks for', async ({
+  page,
+  portal,
+  service,
+}) => {
+  service.seed(
+    ID,
+    pageWith(
+      ['schematic-map'],
+      ['bar'],
+      ['locator-map', { entity: { level: 'zone', code: 'Z04' } }],
+      ['schematic-map'],
+    ),
+  );
+  await open(page);
+  await expect(
+    map(page, /^Carte schématique\. .* 2 valeurs protégées\. 1 zone non disponible\.$/),
+  ).toHaveCount(2);
+  await expect(map(page, /^Carte de localisation\. .*Indigo, parmi 4 zones\.$/)).toBeVisible();
+  // A protected value, and a zone without data, are neither a zero nor a blank.
+  await expect(sheet(page).getByText('Donnée protégée').first()).toBeVisible();
+  await expect(
+    sheet(page)
+      .getByText(/^Non disponible/)
+      .first(),
+  ).toBeVisible();
+  for (const params of contours(portal))
+    expect(params).toMatchObject({ outSR: '3035', outFields: 'OBJECTID,code,name' });
+  // The two maps of everything, then the one of a zone among its neighbours.
+  expect(contours(portal).map(({ where }) => where)).toHaveLength(2);
+  for (const { returnGeometry } of figures(portal)) expect(returnGeometry).toBe('false');
+  await expectAccessible(page);
+});
+test('a page without a map reads no contours', async ({ page, portal, service }) => {
+  service.seed(ID, pageWith(['bar']));
+  await open(page);
+  await expect(map(page, /Réparations/)).toBeVisible();
+  expect(contours(portal)).toEqual([]);
+  expect(portal.queries.filter(({ returnExtentOnly }) => returnExtentOnly)).toEqual([]);
+});
+test('contours that did not come: the block says so, and a new try reads only them', async ({
+  page,
+  portal,
+  service,
+}) => {
+  const table = portal.tables[ZONES.source.layerUrl] ?? null;
+  portal.tables[ZONES.source.layerUrl] = null;
+  service.seed(ID, pageWith(['schematic-map']));
+  await open(page);
+  await select(page);
+  await expect(
+    settings(page).getByText(texts.data.noShapes(texts.data.errors.unreachable)).first(),
+  ).toBeVisible();
+  await expect(
+    sheet(page)
+      .getByText(/contour des zones/)
+      .first(),
+  ).toBeVisible();
+  await expectAccessible(page);
+  const before = figures(portal).length;
+  portal.tables[ZONES.source.layerUrl] = table;
+  await press(page, 'Réessayer');
+  await expect(sheet(page).getByText('Donnée protégée').first()).toBeVisible();
+  expect(contours(portal)).toHaveLength(1);
+  expect(figures(portal)).toHaveLength(before);
+});
+test('another entity: never its figures over the contours of the one before', async ({
+  page,
+  portal,
+  service,
+}) => {
+  const definition = pageWith(['schematic-map']);
+  definition.parameters.entity = { level: 'sector', code: 'S1' };
+  service.seed(ID, definition);
+  await open(page);
+  await expect(sheet(page).getByText('Ochre').first()).toBeVisible();
+  expect(contours(portal).at(-1)?.where).toBe("(sector_code = 'S1')");
+  const late = Promise.withResolvers<void>();
+  portal.before = (_url, params) => (params.returnGeometry === 'true' ? late.promise : undefined);
+  const list = (name: string) => settings(page).getByRole('combobox', { name });
+  await list('Secteur').fill('Sud');
+  await page.getByRole('option', { name: 'Sud' }).click();
+  await expect.poll(() => figures(portal).some(({ where = '' }) => where.includes("'S2'"))).toBe(true);
+  await expect(sheet(page).getByText('Ochre').first()).toBeAttached();
+  await expect(sheet(page).getByText('Indigo')).toHaveCount(0);
+  late.resolve();
+  await expect(sheet(page).getByText('Indigo').first()).toBeVisible();
+  await expect(sheet(page).getByText('Ochre')).toHaveCount(0);
+});
+test('too many zones: a sentence, and no part of a map', async ({ page, portal, service }) => {
+  portal.tables[ZONES.source.layerUrl] = Array.from({ length: 2001 }, (_, i) => ({
+    ...{ OBJECTID: i + 1, code: `C${i}`, name: `Zone ${i}`, sector_code: 'S1', residents: 1 },
+  }));
+  service.seed(ID, pageWith(['schematic-map']));
+  await open(page);
+  await select(page);
+  await expect(
+    settings(page)
+      .getByText(/Ce découpage est trop détaillé pour une carte schématique\./)
+      .first(),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Réessayer', exact: true })).toHaveCount(0);
+  expect(contours(portal)).toEqual([]);
+});
+test('a zoning without contours: the block says why, and nothing is asked', async ({
+  page,
+  portal,
+  service,
+}) => {
+  portal.settings = () => ({ zonings: [ZONES, SECTORS] });
+  service.seed(ID, pageWith(['schematic-map']));
+  await open(page);
+  await select(page);
+  await expect(settings(page).getByText(texts.data.noContours).first()).toBeVisible();
+  expect(contours(portal)).toEqual([]);
+});
+test('a contour that cannot be read, and figures of a zone without contour, are counted', async ({
+  page,
+  portal,
+  service,
+}) => {
+  portal.tables[ZONES.source.layerUrl] = drawn(ZONE_ROWS)
+    .slice(0, 5)
+    .map((row, i) =>
+      i === 1
+        ? {
+            ...row,
+            [SHAPE]: {
+              rings: [
+                [
+                  [0, 0],
+                  [1, 1],
+                  [2, 0],
+                ],
+              ],
+            },
+          }
+        : row,
+    );
+  service.seed(ID, pageWith(['schematic-map']));
+  await open(page);
+  await expect(
+    sheet(page)
+      .getByText(/contours? illisible/)
+      .first(),
+  ).toBeVisible();
+  await expect(
+    sheet(page)
+      .getByText(/hors de la carte/)
+      .first(),
+  ).toBeVisible();
+});
+
+const tagsIn = (node: SvgNode): string[] => [
+  node.tag,
+  ...node.children.flatMap((child) => (typeof child === 'string' ? [] : tagsIn(child))),
+];
+test('exported, a map is made of contours and of words, without any image', async ({ page, service }) => {
+  service.seed(ID, pageWith(['schematic-map']));
+  await open(page);
+  await expect(sheet(page).getByText('Donnée protégée').first()).toBeVisible();
+  await press(page, 'Ajouter les sources');
+  const asked = page.waitForRequest((request) => request.url().endsWith('/exports'));
+  await page.route('**/api/definitions/*/exports', (route) =>
+    route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' }),
+  );
+  await press(page, 'Exporter…');
+  await page.getByRole('dialog').getByRole('button', { name: 'Exporter', exact: true }).click();
+  const { document } = (await asked).postDataJSON() as ExportRequest;
+  const contents = document.pages[0]?.blocks.map(({ content }) => content) ?? [];
+  const map = contents.find((content) => content.kind === 'drawing');
+  if (!map) throw new Error('no drawing');
+  const tags = new Set(tagsIn(map.drawing));
+  expect([...tags]).toEqual(expect.arrayContaining(['path', 'text']));
+  expect(tags).not.toContain('image');
+  // As the renderer prints it.
+  await page.goto('/render');
+  await page.waitForFunction(() => window.mapstudioRender !== undefined);
+  await page.evaluate(async (document) => {
+    window.mapstudioRender?.(document);
+    await window.mapstudioReady;
+  }, document);
+  const pdf = (await page.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1');
+  expect(pdf).toMatch(/\/Type\s*\/Font\b/);
+  expect(pdf).toContain('/ToUnicode');
+  expect(pdf).not.toMatch(/\/Subtype\s*\/Image/);
+});

@@ -9,6 +9,7 @@ import {
   type Indicator,
   inputOf,
   type Period,
+  type ZoneShapes,
 } from '@mapstudio/core';
 
 /** What a block shows. */
@@ -18,6 +19,8 @@ export type Loaded = {
   others: readonly DataResult[];
   // Named after what it is: « Son secteur ». Null: none is asked, there is nothing wider, or it failed.
   reference: DataResult | null;
+  // The contours of the zones of a map. Without them: it is not one, or they failed.
+  shapes?: ZoneShapes;
 };
 
 export type BlockData =
@@ -84,5 +87,7 @@ export function asksOf(
   ];
 }
 
-export const chartInputOf = ({ result, others, reference }: Loaded, options: ChartOptions): ChartInput =>
-  inputOf(result, { others, reference, options });
+export const chartInputOf = (
+  { result, others, reference, shapes }: Loaded,
+  options: ChartOptions,
+): ChartInput => inputOf(result, { others, reference, shapes: shapes ?? null, options });

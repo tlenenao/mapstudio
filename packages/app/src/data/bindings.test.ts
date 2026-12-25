@@ -90,4 +90,6 @@ test('what a chart draws: everything that was loaded, and nothing more', () => {
     ...{ result, others: [other], reference, options },
     ...{ shapes: null, icon: null },
   });
+  const shapes = { zoning: 'zone', zones: [] };
+  expect(chartInputOf({ result, others: [], reference: null, shapes }, options).shapes).toBe(shapes);
 });

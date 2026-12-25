@@ -6,8 +6,10 @@ import {
   type Definition,
   type Indicator,
   pageOf,
+  type ZoneShapes,
+  type Zoning,
 } from '@mapstudio/core';
-import { DataError, type DataScope, queryKey, referenceKey } from '@mapstudio/data';
+import { DataError, type DataScope, type Dated, queryKey, referenceKey } from '@mapstudio/data';
 import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { shallow } from 'zustand/shallow';
@@ -51,7 +53,12 @@ const sameList = (a: readonly unknown[] = [], b: readonly unknown[] = []) =>
   a.length === b.length && a.every((one, i) => one === b[i]);
 function sameLoaded(a: Loaded | undefined, b: Loaded | undefined): boolean {
   if (!a || !b) return a === b;
-  return a.result === b.result && a.reference === b.reference && sameList(a.others, b.others);
+  return (
+    a.result === b.result &&
+    a.reference === b.reference &&
+    a.shapes === b.shapes &&
+    sameList(a.others, b.others)
+  );
 }
 function same(a: BlockData | undefined, b: BlockData): boolean {
   if (a?.status === 'ready' && b.status === 'ready')
@@ -181,6 +188,24 @@ function layerOf({ role, indicator, request }: Asked): Indicator | undefined {
   return indicator && source ? { ...indicator, source } : undefined;
 }
 
+type Contours = { zoning: Zoning; isAround: boolean } | { message: string; isLasting: true };
+/** What a map needs beside its figures. Null: it is not a map, or its indicator is not read yet. */
+function contoursOf(
+  block: ReturnType<typeof dataBlocksOf>[number],
+  main: Ask | undefined,
+  zonings: readonly Zoning[],
+): Contours | null {
+  if (block.type !== 'chart' || !main?.indicator) return null;
+  if (block.kind !== 'schematic-map' && block.kind !== 'locator-map') return null;
+  const { groupBy } = main.request;
+  const by = groupBy.kind === 'dimension' ? groupBy.dimension : null;
+  const level = main.indicator.dimensions.find(({ id }) => id === by)?.zoning;
+  if (!level) return { message: texts.data.notZones, isLasting: true };
+  const zoning = zonings.find(({ id }) => id === level);
+  if (!zoning?.hasShapes) return { message: texts.data.noContours, isLasting: true };
+  return { zoning, isAround: block.kind === 'locator-map' };
+}
+
 /** By identifier of block. The same session for the life of the component. */
 export function useBlockData(session: DataSession, definition: Definition): Results {
   const { settings, data } = session;
@@ -196,7 +221,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     asksOf(block, definition, known).map((ask) => ({ ...ask, block: block.id })),
   );
 
-  const printOf = (indicator: Indicator | undefined) =>
+  const printOf = (indicator: Dated | undefined) =>
     indicator
       ? {
           queryKey: ['fingerprint', indicator],
@@ -250,6 +275,39 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
 
   const [masking = null] = useShared(session, [asked.some(({ role }) => role === 'with') ? TOGETHER : null]);
 
+  const mainOf = (id: string) => asked.find(({ block, role }) => block === id && role === 'main');
+  const contours = blocks.map((block) => contoursOf(block, mainOf(block.id), settings.zonings));
+  const zoneLayers = useShared(
+    session,
+    contours.map((one) =>
+      printOf(one && 'zoning' in one ? { source: one.zoning.source, date: null } : undefined),
+    ),
+  );
+  const shapes = useShared(
+    session,
+    contours.map((one, i): Query<ZoneShapes> | null => {
+      const fingerprint = zoneLayers[i]?.data;
+      if (!one || !('zoning' in one) || fingerprint === undefined) return null;
+      const { zoning, isAround } = one;
+      const within = mainOf(blocks[i]?.id ?? '')?.entity ?? null;
+      const { projection } = settings;
+      return {
+        queryKey: ['shapes', zoning, within, isAround, projection, fingerprint],
+        queryFn: ({ signal }) => data.shapes(zoning, within, projection, signal, isAround),
+        staleTime: Number.POSITIVE_INFINITY,
+      };
+    }),
+  );
+  const shapesOf = (i: number): Shapes => {
+    const one = contours[i];
+    if (!one || 'message' in one) return one;
+    const found = shapes[i]?.data;
+    if (found) return { found };
+    const error = shapes[i] ? shapes[i].error : zoneLayers[i]?.error;
+    if (!error) return 'waiting';
+    return { message: texts.data.noShapes(messageOf(error)), ...(isLasting(error) && { isLasting: true }) };
+  };
+
   // A tab that stays visible: one screen must not show two states of a layer. What is asked is the key, not the
   // definition, which changes at each edit. One renewal on its way serves the next questions too.
   const question = hashKey(asked.map(({ request, period, entity }) => [request, period, entity]));
@@ -280,13 +338,13 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
       : printsOf(i).find((print) => print?.data === undefined && print?.error)?.error;
     return error ? { message: messageOf(error), ...(isLasting(error) && { isLasting: true }) } : null;
   };
-  const now = blocks.map(({ id, data }): [string, BlockData, string] => {
+  const now = blocks.map(({ id, data }, i): [string, BlockData, string] => {
     if (data.from === 'table')
       return [id, { status: 'error', message: texts.data.typedTable, isLasting: true }, ''];
     const states = asked.flatMap(({ block, role, indicator }, i) =>
       block === id ? [{ role, name: indicator?.name, state: stateOf(i) }] : [],
     );
-    return [id, blockDataOf(states, masking?.data?.togetherOf), data.request.indicator];
+    return [id, blockDataOf(states, shapesOf(i), masking?.data?.togetherOf), data.request.indicator];
   });
   const [held, setHeld] = useState<Results>(new Map());
   const next = follow(held, now);
@@ -299,16 +357,19 @@ type State = {
   name: string | undefined;
   state: { answer: DataResult | null } | { message: string; isLasting?: true } | null;
 };
+/** Null: the block is not a map. */
+type Shapes = 'waiting' | { found: ZoneShapes } | { message: string; isLasting?: true } | null | undefined;
 /** The main ask decides. One of the others that failed leaves the block visible, and says so. */
 function blockDataOf(
   [main, ...more]: readonly State[],
+  shapes: Shapes,
   // There as soon as one of the others has its answer.
   togetherOf: (loaded: Loaded) => Loaded = (loaded) => loaded,
 ): BlockData {
   const own = main?.state;
   if (own && 'message' in own) return { status: 'error', ...own };
   // Together: a chart drawn without its reference, then with it, would be two charts.
-  if (!own?.answer || more.some(({ state }) => !state)) return { status: 'loading' };
+  if (!own?.answer || more.some(({ state }) => !state) || shapes === 'waiting') return { status: 'loading' };
   const loaded = {
     result: own.answer,
     others: [] as DataResult[],
@@ -330,8 +391,13 @@ function blockDataOf(
     // The next one would be taken for it.
     else isWhole = false;
   }
+  if (shapes && 'message' in shapes) {
+    failed.push(shapes.message);
+    mayCome ||= !shapes.isLasting;
+  }
   return {
-    ...{ status: 'ready', loaded: togetherOf(loaded) },
+    status: 'ready',
+    loaded: { ...togetherOf(loaded), ...(shapes && 'found' in shapes && { shapes: shapes.found }) },
     ...(failed.length > 0 && { failed, ...(!mayCome && { isLasting: true }) }),
   };
 }
