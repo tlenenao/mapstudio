@@ -212,6 +212,9 @@ export function EditorScreen({
   const warnings = [
     ...(ofMaps.failed ? [texts.blocks.mapsNotLoaded] : []),
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
+    ...([...versions.values()].some((version) => version.status === 'ready' && version.isRaised)
+      ? [texts.data.raisedThreshold]
+      : []),
     ...(composition && pageThemeOf(composition.definition).unknown ? [texts.page.goneSkin] : []),
     ...(composition && !templateOf(composition.definition.template.ref) ? [texts.page.goneTemplate] : []),
     ...(composition

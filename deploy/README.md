@@ -64,7 +64,9 @@ Une infographie lit toujours la version exacte de ses indicateurs, même ancienn
 
 **Ne pas déployer pour l'instant avec un indicateur qui a un seuil (`disclosureThreshold`).** Le masquage est jugé bloc par bloc : une valeur masquée dans un bloc peut se retrouver en combinant plusieurs blocs de la page, par exemple un total, ses autres groupes et une référence. MapStudio ne contrôle pas encore la page entière et n'avertit pas la personne qui la compose. Tant que ce contrôle n'existe pas, ne publier que des indicateurs dont toutes les valeurs peuvent être diffusées, avec `disclosureThreshold` à `null`.
 
-**Changer `disclosureThreshold` ne corrige pas les infographies existantes** : chacune garde le seuil de la version qu'elle lit, jusqu'à ce qu'une personne choisisse la nouvelle version dans les réglages de chaque bloc.
+**Seule exception : relever `disclosureThreshold` s'applique tout de suite, partout.** Le service donne une ancienne version avec le plus élevé de deux seuils, le sien et celui de la dernière version publiée, même si l'indicateur est retiré. Aucune infographie n'est réécrite, et l'éditeur prévient l'auteur. Un seuil **abaissé** ou enlevé ne vaut que pour les blocs où une personne choisit la nouvelle version.
+
+Deux choses restent hors d'atteinte : un onglet déjà ouvert garde l'ancien seuil jusqu'à son rechargement, et les fichiers déjà exportés ne changent pas. Une signature donnée pour l'ancien seuil est à revoir (« Cartes »).
 
 **Ordre de mise à jour : le service d'abord, l'application ensuite.** L'image du service contient l'application : les mettre à jour ensemble suffit. Si l'application est servie à part, attendre que le nouveau service réponde : un service sans catalogue ferait passer les anciennes versions pour supprimées. Ne rien publier ni retirer avant que les deux soient en place, et recharger les onglets restés ouverts : l'ancienne application ne connaît que la dernière version de chaque indicateur non retiré.
 

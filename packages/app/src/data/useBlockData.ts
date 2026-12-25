@@ -116,8 +116,8 @@ export const todayIn = (timeZone: string): Temporal.PlainDate =>
 
 const dataBlocksOf = (definition: Definition) => pageOf(definition).blocks.filter(isData);
 
-/** `retired`: the whole indicator is no longer offered. */
-type Version = { indicator: Indicator; retired: boolean };
+/** `retired`: the whole indicator is no longer offered. `isRaised`: a later version made it hide more. */
+type Version = { indicator: Indicator; retired: boolean; isRaised: boolean };
 const VERSION_TIMEOUT_MS = 10_000;
 /** The one that `id@version` names, whatever was published since. Null: the service does not know it. */
 async function readVersion(auth: Auth, ref: string, signal: AbortSignal): Promise<Version | null> {
@@ -126,10 +126,10 @@ async function readVersion(auth: Auth, ref: string, signal: AbortSignal): Promis
     const response = await request('GET', `/api/catalogue/indicator/${ref.replace('@', '/')}`, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(VERSION_TIMEOUT_MS)]),
     });
-    const { content, retired } = await response.json();
+    const { content, retired, raisedThreshold } = await response.json();
     const indicator = catalogueContentSchemas.indicator.parse(content);
     if (`${indicator.id}@${indicator.version}` !== ref) throw new ApiFailure('unavailable');
-    return { indicator, retired: retired === true };
+    return { indicator, retired: retired === true, isRaised: raisedThreshold === true };
   } catch (error) {
     // Cut midway, or of another shape: not an answer of the service.
     if (!(error instanceof ApiFailure)) throw new ApiFailure('unavailable');
@@ -157,7 +157,7 @@ export function useVersions(session: DataSession, definition: Definition): Reado
       return {
         queryKey: ['version', ref],
         queryFn: ({ signal }: { signal: AbortSignal }) => readVersion(session.auth, ref, signal),
-        // It never changes: once for the session.
+        // Once for the session. Only a raised threshold changes it: the next loading of the page takes it.
         staleTime: Number.POSITIVE_INFINITY,
         gcTime: Number.POSITIVE_INFINITY,
         // Whatever failed: once more alone, then on return to the tab or on demand.
@@ -169,7 +169,7 @@ export function useVersions(session: DataSession, definition: Definition): Reado
   const now = new Map(
     refs.map((ref, i): [string, VersionState] => {
       const indicator = offered[i];
-      if (indicator) return [ref, { status: 'ready', indicator, retired: false }];
+      if (indicator) return [ref, { status: 'ready', indicator, retired: false, isRaised: false }];
       const { data, error } = read[i] ?? {};
       if (data) return [ref, { status: 'ready', ...data }];
       if (data === null)

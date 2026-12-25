@@ -641,6 +641,7 @@ export const texts = {
   },
   data: {
     unknownIndicator: 'Cet indicateur n’est plus disponible.',
+    raisedThreshold: 'Le seuil de diffusion a été relevé : certaines valeurs ne sont plus montrées.',
     unread: 'MapStudio n’a pas pu lire la définition de cet indicateur.',
     typedTable: 'Ce tableau ne peut pas encore être affiché.',
     // Then the cause, a whole sentence.

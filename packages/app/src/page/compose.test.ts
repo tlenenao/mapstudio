@@ -592,7 +592,10 @@ describe('the automatic texts', () => {
   });
   it('still say what the page is about when all its data failed', async () => {
     const versions = new Map([
-      ['repairs@1', { status: 'ready', retired: false, indicator: { name: 'Réparations' } as Indicator }],
+      [
+        'repairs@1',
+        { status: 'ready', retired: false, isRaised: false, indicator: { name: 'Réparations' } as Indicator },
+      ],
     ] as const);
     const input = inputOf(page, { k: { status: 'error', message: 'Panne' } });
     const failed = await compose({ ...input, about: { ...ABOUT, versions } }, measurer, null);

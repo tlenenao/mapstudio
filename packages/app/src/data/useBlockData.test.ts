@@ -339,7 +339,12 @@ describe('in a page', async () => {
       resolve(entry(OLD, true));
       await tab.expectShown(total(240));
       expect([...tab.all().values()].map(({ status }) => status)).toEqual(Array(10).fill('ready'));
-      expect(tab.version('repairs@7')).toEqual({ status: 'ready', indicator: OLD, retired: true });
+      expect(tab.version('repairs@7')).toEqual({
+        status: 'ready',
+        indicator: OLD,
+        retired: true,
+        isRaised: false,
+      });
       expect(tab.service.mock.calls.map(([path]) => path)).toEqual(['/api/catalogue/indicator/repairs/7']);
       expect(tab.service.mock.calls[0]?.[1]?.headers).toMatchObject({ 'X-Esri-Authorization': 'Bearer t' });
       expect(tab.run.mock.calls.map(([indicator]) => indicator)).toEqual([OLD]);
@@ -352,6 +357,18 @@ describe('in a page', async () => {
       tab.show(definition);
       await vi.waitFor(() => expect(tab.version('repairs@7')).toMatchObject({ status: 'ready' }));
       expect(tab.service).toHaveBeenCalledTimes(1);
+    });
+    test('with a raised threshold, it is asked with that one, and says so', async () => {
+      const raised = { ...OLD, disclosureThreshold: 11 };
+      tab.service.mockResolvedValue(
+        Response.json({ content: raised, retired: false, raisedThreshold: true }),
+      );
+      tab.show(page(OLD, 2024));
+      await tab.expectShown(total(240));
+      expect(tab.version('repairs@7')).toEqual({
+        ...{ status: 'ready', indicator: raised, retired: false, isRaised: true },
+      });
+      expect(tab.run.mock.calls.map(([indicator]) => indicator)).toEqual([raised]);
     });
     test('beside another version of the same indicator, each block keeps its own', async () => {
       const older = { ...OLD, version: 6, disclosureThreshold: null };
@@ -387,7 +404,12 @@ describe('in a page', async () => {
     test('offered, is not asked to the service', async () => {
       tab.show(page(REPAIRS, 2024));
       await tab.expectShown(total(240));
-      expect(tab.version('repairs@1')).toEqual({ status: 'ready', indicator: REPAIRS, retired: false });
+      expect(tab.version('repairs@1')).toEqual({
+        status: 'ready',
+        indicator: REPAIRS,
+        retired: false,
+        isRaised: false,
+      });
       expect(tab.service).not.toHaveBeenCalled();
     });
     test('unknown to the service, says so and is never asked again', async () => {
