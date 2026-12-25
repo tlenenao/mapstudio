@@ -44,7 +44,8 @@ const MOST = 2;
 const NOTHING: Shown = { picture: null, isLive: false, problem: null, lacks: [], lacksBackground: false };
 const keyOf = ({ wanted }: Entry) => JSON.stringify(wanted);
 // A picture is the same at any zoom of the page.
-const liveKeyOf = (entry: Entry) => `${entry.zoom} ${keyOf(entry)}`;
+// A filter put back is drawn again: the live map then always gets the last version.
+const liveKeyOf = (entry: Entry) => `${entry.zoom} ${entry.version} ${keyOf(entry)}`;
 const codeOf = (error: unknown): MapProblem => {
   const { code } = (error ?? {}) as { code?: string };
   return code && Object.hasOwn(mapTexts.problems, code) ? (code as MapProblem) : 'unreachable';
@@ -318,9 +319,10 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
         if (!entry) return;
         const { wanted } = entry;
         const extent = { x, y, wkid, scale };
-        // Before the page asks for it: the map is there already.
+        // Before the page asks for it: the map is there already. It may still lack another change of the page.
+        const hasAll = entry.drawn === liveKeyOf(entry);
         entry.wanted = { ...wanted, extent };
-        entry.drawn = liveKeyOf(entry);
+        if (hasAll) entry.drawn = liveKeyOf(entry);
         if (onMove(extent)) return;
         entry.wanted = wanted;
         void run();

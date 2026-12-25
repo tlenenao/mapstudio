@@ -258,9 +258,26 @@ test('a filter put back has another version, and a work gets that of the map it 
   await live.activate('a');
   const release = gesture();
   show('a');
+  show('a', { where: { zones: 'city = 2' } });
   const next = live.withMap('a', async (_, version) => version);
   release();
   expect(await next).toBe(versionOf());
+});
+test('a map moved before it takes a new filter still takes it', async () => {
+  const { live, show, calls, gesture, moved } = liveWith(1);
+  const where = { zones: 'city = 2' };
+  await live.move('a', (extent) => {
+    show('a', { where, extent });
+    return true;
+  });
+  calls.length = 0;
+  const release = gesture();
+  show('a', { where });
+  moved.get('a')?.(EXTENT);
+  release();
+  await settled();
+  expect(calls).toContain('update a');
+  expect(await live.withMap('a', async (_, version) => version)).toBe(live.dataOf('a')?.version);
 });
 test('nothing stays open when the editor closes during an opening', async () => {
   const { live, gates, opened } = liveWith(2);
