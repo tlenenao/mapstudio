@@ -4,6 +4,7 @@ import {
   type DataResult,
   type Definition,
   type Indicator,
+  MAX_ZONES,
   neutralOptions,
   newDefinition,
 } from '@mapstudio/core';
@@ -74,6 +75,25 @@ test('another indicator is asked in the same way, less what only the main one ca
   expect(rate?.request).toMatchObject({ ...same, normaliseBy: null });
   const undated = new Map(known).set('parts@1', { ...PARTS, date: null });
   expect(asksOf(asked, page(), undated)[1]?.request.compare).toBe('none');
+});
+test('a map asks for every zone, whatever limit is saved: the other forms keep theirs', () => {
+  const saved = { kind: 'dimension', dimension: 'zone', limit: 4 } as const;
+  const chart = block({ groupBy: saved, with: ['parts@1'], reference: 'sector' });
+  const limits = (kind: string) =>
+    asksOf({ ...chart, kind } as Block, page(NORTH), known).map(
+      ({ request: { groupBy } }) => groupBy.kind === 'dimension' && groupBy.limit,
+    );
+  // Its reference too: it is hidden or not according to the groups that the block shows.
+  expect(limits('schematic-map')).toEqual([MAX_ZONES + 1, MAX_ZONES + 1, MAX_ZONES + 1]);
+  expect(limits('bar')).toEqual([4, 4, 4]);
+  expect(limits('locator-map')).toEqual([4, 4, 4]);
+  expect(chart).toMatchObject({ data: { request: { groupBy: saved } } });
+  const [series] = asksOf(
+    { ...block({ groupBy: { kind: 'time', unit: 'month' } }), kind: 'schematic-map' } as Block,
+    page(),
+    known,
+  );
+  expect(series?.request.groupBy).toEqual({ kind: 'time', unit: 'month' });
 });
 test('an indicator that is not read yet has its ask all the same', () => {
   const [main, other] = asksOf(block({ with: ['parts@1'] }), page(), new Map());

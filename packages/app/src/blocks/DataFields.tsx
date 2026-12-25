@@ -219,10 +219,12 @@ function GroupFields({
   data: { groupBy },
   indicator,
   edit,
+  everyGroup,
 }: {
   data: DataRequest;
   indicator: Indicator;
   edit: EditRequest;
+  everyGroup: boolean;
 }) {
   const known = [
     { value: 'none', label: fields.noGroup },
@@ -249,7 +251,7 @@ function GroupFields({
           })
         }
       />
-      {groupBy.kind === 'dimension' && (
+      {groupBy.kind === 'dimension' && !everyGroup && (
         <Whole
           label={fields.limit}
           min={2}
@@ -385,10 +387,13 @@ export function DataFields({
   pageEntity,
   edit: editBlock,
   grouped,
+  everyGroup = false,
 }: SettingsProps & {
   data: DataBlock['data'];
   // False for a key figure, which only shows a total.
   grouped: boolean;
+  // A map shows them all: no limit to choose.
+  everyGroup?: boolean;
 }): ReactNode {
   // A typed table has fields of its own.
   if (binding.from === 'table') return null;
@@ -444,7 +449,7 @@ export function DataFields({
         />
       )}
       {indicator && <ReferenceField {...{ data, indicator, pageEntity, edit, grouped }} />}
-      {indicator && grouped && <GroupFields data={data} indicator={indicator} edit={edit} />}
+      {indicator && grouped && <GroupFields {...{ data, indicator, edit, everyGroup }} />}
       {indicator?.date && (
         <>
           <PeriodFields data={data} timeZone={timeZone} edit={edit} />

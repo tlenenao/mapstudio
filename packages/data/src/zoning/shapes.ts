@@ -1,4 +1,5 @@
 import type { Entity, ZoneShapes, Zoning } from '@mapstudio/core';
+import { MAX_ZONES } from '@mapstudio/core/schema';
 import type { LayerCapabilities } from '../planner/capabilities.ts';
 import { DataError, entityCondition, type PlannedQuery } from '../planner/plan.ts';
 import { cellOf, countOf, NONE, OTHERS } from '../runtime/compute.ts';
@@ -8,7 +9,6 @@ import { broader, inside, pathTo, type ZoningRows } from './reference.ts';
 type Zone = ZoneShapes['zones'][number];
 type Ring = Zone['rings'][number];
 
-const MAX_ZONES = 2000;
 const MAX_BYTES = 5 * 2 ** 20;
 // Under 0.1 mm on a map 200 mm wide.
 const STEPS = 2000;

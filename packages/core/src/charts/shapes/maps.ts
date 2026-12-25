@@ -1252,7 +1252,11 @@ export const MAPS: Family = {
     ...{ name: 'Carte de localisation', question: 'where' },
     problems: (input) => {
       const problems = contourProblems(input, 1);
-      return problems.length > 0 || entityOf(input) ? problems : ['needs-entity'];
+      if (problems.length > 0 || entityOf(input)) return problems;
+      // An entity without any row: nothing in the data names it.
+      return input.options.highlight === null && input.result.points.length === 0
+        ? ['no-data']
+        : ['needs-entity'];
     },
     score: () => 0.3,
     draw: drawLocator,

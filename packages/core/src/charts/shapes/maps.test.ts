@@ -607,6 +607,13 @@ test('the locator shows where the entity is, and no data', () => {
   expect(chartProblems('locator-map', input(RATE))).toEqual(['needs-entity']);
   expect(chartProblems('locator-map', input(RATE, {}, { highlight: 'Z99' }))).toEqual(['needs-entity']);
 });
+test('the locator of an entity without any row says that there is no data, not that none was chosen', () => {
+  const none = resultOf({ points: [], total: 0 });
+  expect(chartProblems('locator-map', input(none))).toEqual(['no-data']);
+  expect(describeChart('locator-map', input(none))).toContain('Aucune donnée');
+  // The one put forward is not on the map: another one must be chosen.
+  expect(chartProblems('locator-map', input(none, {}, { highlight: 'Z99' }))).toEqual(['needs-entity']);
+});
 const quarters = (result: DataResult, count = 4): DataResult => ({
   ...result,
   split: { kind: 'time', unit: 'quarter' },

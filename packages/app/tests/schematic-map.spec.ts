@@ -164,6 +164,58 @@ test('another entity: never its figures over the contours of the one before', as
   await expect(sheet(page).getByText('Indigo').first()).toBeVisible();
   await expect(sheet(page).getByText('Ochre')).toHaveCount(0);
 });
+/** As many zones as in a real zoning, in uneven rows. The first ones have too few repairs to be shown. */
+function manyZones(portal: Portal, count: number, few: number) {
+  const width = Math.ceil(Math.sqrt(count * 1.4));
+  const corner = (x: number, y: number) => [
+    4_000_000 + 1000 * x + 330 * Math.sin(12.9 * x + 7.2 * y),
+    3_000_000 - 1000 * y - 330 * Math.sin(5.3 * x + 11.7 * y),
+  ];
+  const codeOf = (i: number) => `C${String(i + 1).padStart(3, '0')}`;
+  portal.tables[ZONES.source.layerUrl] = Array.from({ length: count }, (_, i) => {
+    const [x, y] = [i % width, Math.floor(i / width)];
+    const ring = [corner(x, y), corner(x + 1, y), corner(x + 1, y + 1), corner(x, y + 1), corner(x, y)];
+    const own = {
+      OBJECTID: i + 1,
+      code: codeOf(i),
+      name: `Zone ${i + 1}`,
+      sector_code: 'S1',
+      residents: 900,
+    };
+    return { ...own, [SHAPE]: { rings: [ring] } };
+  });
+  portal.tables[REPAIRS.source.layerUrl] = repairsIn(
+    Array.from(
+      { length: count },
+      (_, i) => [codeOf(i), i < few ? 3 : 5 + ((i * 13) % 23)] as [string, number],
+    ),
+  );
+}
+for (const count of [300, 800])
+  test(`${count} zones: each has its value, in one short text, and the bars keep their limit`, async ({
+    page,
+    portal,
+    service,
+  }) => {
+    manyZones(portal, count, 4);
+    service.seed(ID, pageWith(['schematic-map']));
+    await open(page);
+    const says = new RegExp(`^Carte schématique\\. .* ${count - 4}.valeurs\\. .* 4.valeurs protégées\\.$`);
+    await expect(map(page, says)).toBeVisible();
+    const alt = (await map(page, says).getAttribute('aria-label')) ?? '';
+    expect(alt).not.toMatch(/Autres|non disponible/);
+    expect(alt.length).toBeLessThan(400);
+    await expectAccessible(page);
+    await select(page);
+    const limit = settings(page).getByRole('textbox', { name: 'Nombre de groupes, « Autres » compris' });
+    const form = settings(page).getByRole('button', { name: 'Forme' });
+    await expect(form).toBeVisible();
+    await expect(limit).toHaveCount(0);
+    await form.click();
+    await page.getByRole('option', { name: 'Barres', exact: true }).click();
+    await expect(limit).toHaveValue('50');
+    await expect(map(page, /^Graphique en barres\. .* 49.valeurs\. .*Autres : /)).toBeVisible();
+  });
 test('too many zones: a sentence, and no part of a map', async ({ page, portal, service }) => {
   portal.tables[ZONES.source.layerUrl] = Array.from({ length: 2001 }, (_, i) => ({
     ...{ OBJECTID: i + 1, code: `C${i}`, name: `Zone ${i}`, sector_code: 'S1', residents: 1 },

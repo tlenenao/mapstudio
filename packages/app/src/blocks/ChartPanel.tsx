@@ -51,7 +51,7 @@ export function ChartPanel({
   const reasons = [...refused].map(([kind, problem]) => impossibleOne(kinds[kind], problems[problem]));
   return (
     <>
-      <DataFields data={block.data} {...settings} grouped />
+      <DataFields data={block.data} {...settings} grouped everyGroup={block.kind === 'schematic-map'} />
       <OtherFields data={block.data} {...settings} />
       <Select
         label={fields.kind}

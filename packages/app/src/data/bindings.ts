@@ -8,6 +8,7 @@ import {
   type Entity,
   type Indicator,
   inputOf,
+  MAX_ZONES,
   type Period,
   type ZoneShapes,
 } from '@mapstudio/core';
@@ -65,6 +66,9 @@ export function asksOf(
     reference,
     ...asked
   } = block.data.request;
+  // A zone left out of a map would look like one without data: they are all asked for, and the rows without a zone.
+  if (block.type === 'chart' && block.kind === 'schematic-map' && asked.groupBy.kind === 'dimension')
+    asked.groupBy = { ...asked.groupBy, limit: MAX_ZONES + 1 };
   const ask = (role: Ask['role'], ref: string, changes: Partial<DataRequest> = {}): Ask => ({
     ...{ role, ref, period, entity, indicator: indicators.get(ref) },
     request: { ...asked, indicator: ref, with: [], reference: null, ...changes },

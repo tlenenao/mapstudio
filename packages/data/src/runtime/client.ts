@@ -1,4 +1,5 @@
 import type { DataRequest, DataResult, Entity, Indicator, ZoneShapes, Zoning } from '@mapstudio/core';
+import { MAX_ZONES } from '@mapstudio/core/schema';
 import { type LayerCapabilities, parseCapabilities } from '../planner/capabilities.ts';
 import {
   DataError,
@@ -187,7 +188,10 @@ const runInWorker: ComputeRunner = async (input, signal) =>
   (await inWorker(input.tables, { input: { ...input, tables: [] } }, signal)).result;
 const runByDefault: ComputeRunner = async (input, signal) => {
   const rows = input.tables.reduce((sum, table) => sum + table.length, 0);
-  const most = input.request.splitBy ? MAX_INLINE_CROSSED_ROWS : MAX_INLINE_ROWS;
+  const { groupBy, splitBy } = input.request;
+  // Every zone of a map: 0.2 s for 500 rows, and seconds beyond.
+  const isEvery = groupBy.kind === 'dimension' && groupBy.limit > MAX_ZONES;
+  const most = !splitBy ? MAX_INLINE_ROWS : isEvery ? 0 : MAX_INLINE_CROSSED_ROWS;
   return rows > most ? runInWorker(input, signal) : compute(input);
 };
 
