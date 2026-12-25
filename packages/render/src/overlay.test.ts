@@ -1,5 +1,4 @@
 import { getEventListeners } from 'node:events';
-import type { Worker } from 'node:worker_threads';
 import { deflateSync } from 'node:zlib';
 import {
   PDFArray,
@@ -15,6 +14,7 @@ import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { expect, test } from 'vitest';
 import { failure } from './failure.ts';
 import { compose, type MapFrame, overlay } from './overlay.ts';
+import { nextChild } from './testing/child.ts';
 import { CROSSES, HIDDEN, INSET, LABEL, mapPdf, SHOWN } from './testing/map-pdf.ts';
 
 const MM = 72 / 25.4;
@@ -782,19 +782,25 @@ test('refuses a file cut short at any place, or that is not a PDF', async () => 
   for (const file of [...files, Buffer.from('<html>%PDF</html>')])
     await expect(withMap(file)).rejects.toThrow(/^Map main: .*damaged/);
 });
-test('refuses objects packed to exhaust the memory', async () => {
-  const file = (stream: Buffer, dict: string) => {
-    const head = `%PDF-1.7\n1 0 obj\n<<${dict} /Filter /FlateDecode /Length ${stream.length}>>\nstream\n`;
-    return Buffer.concat([
-      Buffer.from(head),
-      stream,
-      Buffer.from('\nendstream\nendobj\nstartxref\n0\n%%EOF\n'),
-    ]);
-  };
-  for (const type of ['/Type /ObjStm /N 1 /First 4', '/Type /XRef /Size 1 /W [1 2 1]'])
-    await expect(overlay(await inputOf(file(BOMB, type)), NEVER)).rejects.toThrow(/^Map main: .*too large/);
+const oneStream = (stream: Buffer, dict: string) => {
+  const head = `%PDF-1.7\n1 0 obj\n<<${dict} /Filter /FlateDecode /Length ${stream.length}>>\nstream\n`;
+  return Buffer.concat([
+    Buffer.from(head),
+    stream,
+    Buffer.from('\nendstream\nendobj\nstartxref\n0\n%%EOF\n'),
+  ]);
+};
+test.each(['/Type /ObjStm /N 1 /First 4', '/Type /XRef /Size 1 /W [1 2 1]'])(
+  'refuses objects packed to exhaust the memory: %s',
+  async (type) => {
+    await expect(overlay(await inputOf(oneStream(BOMB, type)), NEVER)).rejects.toThrow(
+      /^Map main: .*too large/,
+    );
+  },
+);
+test('refuses small objects that exhaust the memory once read', async () => {
   const arrays = Buffer.concat([Buffer.from('5 0 ['), Buffer.alloc(10_000_000, '[]'), Buffer.from(']')]);
-  const input = await inputOf(file(deflateSync(arrays), '/Type /ObjStm /N 1 /First 4'));
+  const input = await inputOf(oneStream(deflateSync(arrays), '/Type /ObjStm /N 1 /First 4'));
   const refusal = { message: expect.stringContaining('memory'), statusCode: 422 };
   await expect(overlay(input, NEVER)).rejects.toMatchObject({ ...refusal, block: 'main' });
   // One of them, but which?
@@ -809,36 +815,36 @@ test.each([1e20, -1e20])(
     resourcesOf(pdf).set(PDFName.of('Odd'), pdf.context.obj(Array(1000).fill(number)));
     // In plain sight, then in a packed stream of objects.
     for (const useObjectStreams of [false, true]) {
-      let said = '';
-      process.once('worker', (worker) => worker.stderr.on('data', (words) => (said += words)));
+      const child = nextChild();
       const input = await inputOf(await pdf.save({ useObjectStreams }));
       await expect(overlay(input, NEVER)).rejects.toMatchObject({
         ...{ message: 'Map main: a number is too large', statusCode: 422, block: 'main' },
       });
       // The words of the parser hold pieces of the file.
-      expect(said).toBe('');
+      expect((await child).stderr).toBeNull();
     }
   },
 );
-test('stops its thread at the signal', async () => {
+test('stops its process at the signal', async () => {
   // Each digit starts a number that is read to the end again.
   const endless = Buffer.concat([await mapPdf(ONE), Buffer.alloc(5_000_000, '1'), Buffer.from('\n%%EOF')]);
-  const started = new Promise<Worker>((resolve) => process.once('worker', resolve));
+  const started = nextChild();
   const stop = new AbortController();
   const late = failure(504, 'too long');
   setTimeout(() => stop.abort(late), 1000);
   const start = performance.now();
   await expect(overlay(await inputOf(endless), stop.signal)).rejects.toBe(late);
   expect(performance.now() - start).toBeLessThan(5000);
-  expect((await started).threadId).toBe(-1);
+  expect((await started).signalCode).toBe('SIGKILL');
   // Already stopped, it starts nothing.
   await expect(overlay(await inputOf(endless), stop.signal)).rejects.toBe(late);
 });
-test('says so when its thread ends by itself', async () => {
-  process.once('worker', (worker) => worker.terminate());
-  await expect(overlay(await inputOf(await mapPdf(ONE)), AbortSignal.timeout(5000))).rejects.toThrow(
-    'The thread of the maps stopped',
-  );
+test('refuses the file when its process is killed', async () => {
+  void nextChild().then((child) => child.kill());
+  await expect(overlay(await inputOf(await mapPdf(ONE)), AbortSignal.timeout(5000))).rejects.toMatchObject({
+    statusCode: 422,
+    block: 'main',
+  });
 });
 test('leaves nothing on a signal that goes on', async () => {
   const { signal } = new AbortController();
@@ -849,7 +855,7 @@ test('leaves nothing on a signal that goes on', async () => {
 test('refuses a file of a size that no map has', async () => {
   await expect(withMap(new Uint8Array(33 * 1024 * 1024))).rejects.toThrow(/^Map main: .*too large/);
 });
-test('says which map is refused, from its own thread too', async () => {
+test('says which map is refused, from its own process too', async () => {
   const input = await inputOf(new Uint8Array(9));
   await expect(overlay(input, NEVER)).rejects.toMatchObject({
     message: 'Map main: damaged',
@@ -857,7 +863,7 @@ test('says which map is refused, from its own thread too', async () => {
     block: 'main',
   });
 });
-test('gives the same result from its own thread, which leaves the input as it was', async () => {
+test('gives the same result from its own process, which leaves the input as it was', async () => {
   const input = { ...(await inputOf(await mapPdf(ONE))), above: await sheet(ABOVE) };
   const before = structuredClone(input);
   expect(Buffer.from(await overlay(input, NEVER)).equals(await compose(input))).toBe(true);
