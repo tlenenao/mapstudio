@@ -6,7 +6,9 @@ import { parseArgs } from 'node:util';
 import { brotliCompressSync } from 'node:zlib';
 
 const pictograms = 'src/icons/data.json';
-const basicCharts = '../core/src/charts/shapes/basic.ts';
+const shapes = '../core/src/charts/shapes';
+const basicCharts = `${shapes}/basic.ts`;
+const otherCharts = ['amounts', 'time', 'relations', 'maps'].map((family) => `${shapes}/${family}.ts`);
 const editor = [
   ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/blocks/BlockPanel.tsx'],
   ...['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx', 'src/panel/PagePanel.tsx'],
@@ -17,6 +19,12 @@ const budgets = [
   { screen: 'editor', limit: 350, modules: editor },
   // Most pages have one: on demand, but not free.
   { screen: 'editor, with a basic chart', limit: 350, modules: [...editor, basicCharts] },
+  // Once a chart is selected. Only told: what a page needs is above.
+  {
+    screen: 'editor, with every chart',
+    limit: Number.POSITIVE_INFINITY,
+    modules: [...editor, basicCharts, ...otherCharts],
+  },
   { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
   // Asked for as soon as the list is there: on demand, but not free.
   {
@@ -113,7 +121,8 @@ for (const { screen, limit, modules } of budgets) {
   }
   const weights = [...files].map(([file, module]) => ({ module, weight: kilobytes(file) }));
   const total = weights.reduce((sum, { weight }) => sum + weight, 0);
-  const summary = `${screen}: ${total.toFixed(1)} KB of ${limit}`;
+  const allowed = Number.isFinite(limit) ? ` of ${limit}` : ', no limit';
+  const summary = `${screen}: ${total.toFixed(1)} KB${allowed}`;
   if (total <= limit) {
     console.log(summary);
     continue;

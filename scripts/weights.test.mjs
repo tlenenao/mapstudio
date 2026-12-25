@@ -42,6 +42,10 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/admin/forms.tsx': { imports: ['index.html'] },
     'src/export/ExportDialog.tsx': { imports: ['_react.js'] },
     '../core/src/charts/shapes/basic.ts': { imports: ['index.html'] },
+    '../core/src/charts/shapes/amounts.ts': { imports: ['index.html'] },
+    '../core/src/charts/shapes/time.ts': { imports: ['index.html'] },
+    '../core/src/charts/shapes/relations.ts': { imports: ['index.html'] },
+    '../core/src/charts/shapes/maps.ts': { imports: ['index.html'] },
     'src/panel/PagePanel.tsx': {},
     'src/Map.tsx': {},
     'src/icons/data.json': {},
@@ -150,6 +154,11 @@ test('counts the basic charts, which load on demand, on a line of their own', ()
   assert.equal(status, 1);
   assert.match(stdout, /^editor: 30\d\.\d KB of 350$/m);
   assert.match(stderr, /^editor, with a basic chart: 36\d\.\d KB of 350, over budget/m);
+});
+test('tells the weight with every form of chart, without a limit', () => {
+  const { status, stdout } = weigh({ '../core/src/charts/shapes/time.ts': 400 });
+  assert.equal(status, 0);
+  assert.match(stdout, /^editor, with every chart: 41\d\.\d KB, no limit$/m);
 });
 test('weighs the pictograms alone', () => {
   const { status, stdout } = weigh({ 'src/icons/data.json': 40 });

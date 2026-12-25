@@ -565,6 +565,25 @@ test('the forms whose file did not come are said, and asked for again', async ({
   await page.getByRole('button', { name: 'Forme' }).click();
   await expect(page.getByRole('option', { name: 'Sucettes' })).toBeVisible();
 });
+test('a page asks only for the forms that it draws, until a chart is selected', async ({ page, service }) => {
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    const [, family] = /\/assets\/(basic|amounts|time|relations|maps)-/.exec(request.url()) ?? [];
+    if (family) asked.push(family);
+  });
+  await open(page);
+  await expect(page.getByRole('radiogroup', { name: 'Habillage' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(asked).toEqual([]);
+  seedChart(service, 'bar');
+  await page.reload();
+  await expect(drawing(page, /^Graphique en barres/)).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(asked).toEqual(['basic']);
+  await page.locator('[data-frame="chart"]').click();
+  await expect(page.getByRole('button', { name: 'Forme' })).toBeVisible();
+  expect(asked.sort()).toEqual(['amounts', 'basic', 'maps', 'relations', 'time']);
+});
 // Their renders were half of the time of a press.
 test('ten new sizes of a block render neither the toolbars nor its settings again', async ({
   page,
@@ -623,9 +642,10 @@ test('only the settings of a chart wait for the other forms of chart', async ({ 
   await open(page);
   await button(page, 'Chiffre clé').click();
   await expect(field(page, 'Libellé')).toBeVisible();
-  expect(held).toBe(4);
+  expect(held).toBe(0);
   await button(page, 'Graphique').click();
   await expect(settings(page).getByText('Chargement…')).toBeVisible();
+  await expect.poll(() => held).toBe(4);
   come();
   await expect(page.getByRole('button', { name: 'Forme' })).toBeVisible();
 });
