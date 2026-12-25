@@ -1,4 +1,4 @@
-import { produce } from 'immer';
+import { produce } from '../history/draft.ts';
 import { blocksOfSlot, COLUMNS, layoutPage } from '../layout/index.ts';
 import {
   type Block,
