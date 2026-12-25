@@ -107,7 +107,7 @@ test.describe('the file asked for', () => {
     expect(bodyOf(routes[0]).document.metadata).toMatchObject({ author: 'demo', revision });
     await give(routes[0] as Route);
     await expect(said(page)).toHaveText('Le téléchargement de « Bilan.pdf » a commencé.');
-    expect(files).toEqual(['Bilan.pdf']);
+    await expect.poll(() => files).toEqual(['Bilan.pdf']);
   });
   test('holds what was typed while the dialog is open, a composition included', async ({ page, service }) => {
     await open(page);

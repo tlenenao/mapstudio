@@ -272,9 +272,10 @@ test('a request that asks for a denominator is normalised, or refused before any
   const others = { groupBy: { kind: 'dimension', dimension: 'zone', limit: 3 } } as const;
   // Two repairs without a zone are among them.
   expect((await pointsOf(others)).at(-1)).toEqual(['__others__', null]);
+  // By label: « Non renseigné » first.
   expect((await pointsOf({}, 5)).slice(3)).toEqual([
-    ['Z01', true],
     ['__none__', true],
+    ['Z01', true],
   ]);
   const one = { entity: { level: 'zone', code: 'Z04' }, groupBy: { kind: 'none' } } as const;
   expect(await pointsOf(one)).toEqual([25]);

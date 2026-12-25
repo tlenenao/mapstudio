@@ -14,7 +14,7 @@ import { compute, OTHERS, type Table } from './compute.ts';
 import { maskTogether } from './together.ts';
 
 const layer = parseCapabilities(layerAnswer(repairsIn([['Z01', 1]]), {}, false));
-const CODES = 'ABC';
+const CODES = 'ABCD';
 const OUTCOMES = ['failed', 'fixed'];
 /** The result over these counts by zone, one list for each query, or for each outcome. Computed once. */
 function resultsOf(
@@ -124,6 +124,13 @@ describe('the indicators of one block', () => {
     expect(empty.series).toEqual([]);
     expect(maskTogether(shown)).toBe(shown);
   });
+  test('once a group is hidden, rates no longer follow the number of rows, nor does what is beside them', () => {
+    const rates = resultsOf(FAILURE_RATE, 5)([10, 15, 9, 8], [40, 30, 20, 18]);
+    const repairs = resultsOf(REPAIRS, 5, {}, ['A', 'B', 'C', 'D'])([50, 60, 2, 4]);
+    expect(rates.points.map(({ key }) => key).join('')).toBe('ABCD');
+    for (const { points } of together([rates, repairs]))
+      expect(points.map(({ key, masked }) => `${key}${masked ? '?' : ''}`).join('')).toBe('BAC?D?');
+  });
   test('no group hidden: nothing changes', () => {
     for (const lists of [
       [
@@ -170,6 +177,24 @@ describe('the indicators of one block', () => {
     expect(shown.series?.[0]?.points).toEqual([point('C', 7), hidden('A'), hidden('B')]);
     expect(shown).toMatchObject({ previousTotal: null, previousTotalMasked: true });
   });
+  test('a hidden group does not say whether its comparison was hidden', () => {
+    const versus = { compare: 'previous-year', previousTotal: null, previousTotalMasked: true } as const;
+    const [large, small] = [counts([50, 60, 70]), counts([2, 30, 40])];
+    const points = small.points.map((point) =>
+      point.key === 'A'
+        ? { ...point, previous: null, previousMasked: true as const }
+        : { ...point, previous: null },
+    );
+    const [first, second] = together([large, { ...small, ...versus, points }]) as [DataResult, DataResult];
+    const marks = ({ points }: DataResult) => points.map(({ key, previousMasked }) => [key, previousMasked]);
+    expect(marks(second)).toEqual([
+      ['C', undefined],
+      ['A', undefined],
+      ['B', undefined],
+    ]);
+    // The other one is not compared.
+    expect(marks(first).every(([, mark]) => mark === undefined)).toBe(true);
+  });
   test('a cell hidden in a crossed table hides its group in the block: another indicator may be this cell', () => {
     const byOutcome = { splitBy: { kind: 'dimension', dimension: 'outcome', limit: 4 } } as const;
     const crossed = resultsOf(REPAIRS, 5, byOutcome)([7, 20, 30], [2, 30, 40]);
@@ -206,8 +231,8 @@ describe('the indicators of one block', () => {
       { key: 'B', label: 'B', value: 50, previous: 40 },
     ]);
     expect(shown[0]).toMatchObject({ previousTotalMasked: true });
-    // Nothing to compare: nothing is said about it.
-    expect(shown[2]?.points).toEqual(plain.points);
+    // Nothing to compare: nothing is said about it. In the order of the first one.
+    expect(shown[2]?.points).toEqual(plain.points.toSorted((a, b) => (a.key < b.key ? -1 : 1)));
     expect(shown[2]).not.toHaveProperty('previousTotalMasked');
   });
   test('the others that one of them alone has do not hide more groups', () => {
@@ -215,6 +240,16 @@ describe('the indicators of one block', () => {
     const last = { key: OTHERS, label: 'Autres', value: null, masked: true as const };
     const shown = together([counts([50, 60, 70]), { ...extra, points: [...extra.points, last] }]);
     expect(shown[0]?.points).toEqual(extra.points);
+  });
+  test('without « Autres », the cells of a crossed table go with their row', () => {
+    const byOutcome = { splitBy: { kind: 'dimension', dimension: 'outcome', limit: 4 } } as const;
+    const first = resultsOf(REPAIRS, 5, byOutcome)([2, 30, 0], [3, 40, 0]);
+    const other = resultsOf(REPAIRS, 5, byOutcome, ['A', 'B', OTHERS])([2, 30, 9], [3, 40, 11]);
+    expect(other.series?.[0]?.points.at(-1)).toMatchObject({ key: OTHERS });
+    for (const one of together([first, other])) {
+      expect(dataResultSchema.parse(one)).toEqual(one);
+      expect(JSON.stringify(one)).not.toContain(OTHERS);
+    }
   });
 });
 
