@@ -112,7 +112,7 @@ test('exports and duplicates what they read', async ({ page, service }) => {
   const download = page.waitForEvent('download');
   await dialog(page).getByRole('button', { name: 'Exporter', exact: true }).click();
   expect((await download).suggestedFilename()).toBe('Bilan des ateliers.pdf');
-  expect(asked[0]?.document.metadata).toMatchObject({ author: 'amber', revision: 4 });
+  expect(asked[0]?.document.metadata).toMatchObject({ author: 'demo', revision: 4 });
   await dialog(page).getByRole('button', { name: 'Fermer' }).click();
   await expect(button(page, 'Exporter…')).toBeFocused();
 

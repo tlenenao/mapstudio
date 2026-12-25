@@ -46,7 +46,12 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
     prepareBlocks(pageOf(definition).blocks).catch(() => {});
     return created;
   });
-  const [metadata] = useState(() => ({ author: owner, date: new Date().toISOString(), revision }));
+  // A file tells who made it, with whose rights: this person, not the owner.
+  const [metadata] = useState(() => {
+    const state = data.auth.getState();
+    const author = state.status === 'signed-out' ? '' : state.username;
+    return { author, date: new Date().toISOString(), revision };
+  });
   const results = useBlockData(data, definition);
   const versions = useVersions(data, definition);
   const { host, composer, composition, failed, again } = useComposition({
