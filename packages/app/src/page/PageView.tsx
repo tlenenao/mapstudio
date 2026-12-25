@@ -90,18 +90,6 @@ const BlockView = memo(function BlockView({
   );
 });
 
-// Eight lines on the edges of the trimmed page, in the band only: 1 mm away from the bleed and from the edge.
-function cropMarks(width: number, height: number, margin: number, band: number): string {
-  const ends = (size: number) => [
-    [1, band - 1],
-    [size - band + 1, size - 1],
-  ];
-  return [
-    ...[margin, width - margin].flatMap((x) => ends(height).map(([from, to]) => `M${x} ${from}V${to}`)),
-    ...[margin, height - margin].flatMap((y) => ends(width).map(([from, to]) => `M${from} ${y}H${to}`)),
-  ].join('');
-}
-
 // At its real size. `overlay` is laid over the blocks, from the corner of the trimmed page.
 export function PageView({
   page,
@@ -113,6 +101,7 @@ export function PageView({
   layer,
   drawings,
   marks = 0,
+  under,
   bleeds,
 }: {
   page: ComputedPage;
@@ -127,9 +116,10 @@ export function PageView({
   layer?: Layer | undefined;
   // The address of the drawing of each map, by block. Without one, only its frame is painted.
   drawings?: ReadonlyMap<string, string>;
-  // In /render, for a printer: millimetres of the band of the crop marks, around the bleed. The bleed is painted here,
-  // under the lowest layer, and the band stays empty.
+  // In /render, for a printer: millimetres of the band of the crop marks, around the bleed.
   marks?: number;
+  // With `marks`: the band and the bleed, from the corner of the sheet, under the lowest layer.
+  under?: ReactNode;
   // With `marks`: what continues each block in the bleed, to paint under it.
   bleeds?: ReadonlyMap<string, ReactNode>;
 }): ReactNode {
@@ -149,21 +139,7 @@ export function PageView({
         color: document.theme.colors.text,
       }}
     >
-      {/* In a drawing, nothing is moved to a whole pixel. */}
-      {marks > 0 && layer !== 'above' && (
-        <svg
-          aria-hidden
-          className={styles.fill}
-          viewBox={`0 0 ${sheetWidth} ${sheetHeight}`}
-          style={boxOf({ x: 0, y: 0, width: sheetWidth, height: sheetHeight })}
-        >
-          <rect
-            {...{ x: marks, y: marks, width: width + 2 * bleed, height: height + 2 * bleed }}
-            fill={document.theme.colors.background}
-          />
-          <path d={cropMarks(sheetWidth, sheetHeight, margin, marks)} stroke="#000000" strokeWidth={0.09} />
-        </svg>
-      )}
+      {under}
       <div
         className={styles.trim}
         style={{

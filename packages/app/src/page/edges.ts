@@ -30,7 +30,7 @@ const ROUNDED = /^M0,([\d.]+)A[^H]*H[\d.]+A[^V]*V[\d.]+(A?)/;
  * What a block paints: its areas of one colour, in painting order, then the boxes around the other shapes. A word
  * is known by its first or last point: nothing measures it here.
  */
-function paintedBy({ rect, content }: ComputedBlock): { plain: Plain[]; others: Rect[] } {
+export function paintedBy({ rect, content }: ComputedBlock): { plain: Plain[]; others: Rect[] } {
   if (content.kind === 'shape') {
     const [width, height] = content.shape === 'line' ? lineSize(rect) : [rect.width, rect.height];
     const [x, y] = [(rect.width - width) / 2, (rect.height - height) / 2];
@@ -83,7 +83,7 @@ function paintedBy({ rect, content }: ComputedBlock): { plain: Plain[]; others: 
 }
 
 /** What is missing on each side of an area of the block, up to the end of the bleed. 0 where it is not at the edge. */
-function missingOf(
+export function missingOf(
   { rect, rotation }: ComputedBlock,
   area: Rect,
   format: ComputedPage['format'],
@@ -111,28 +111,7 @@ function missingOf(
   }) as Sides;
 }
 
-/**
- * The plain areas of a block that are at the edge of the page, continued to the end of the bleed. To paint under it:
- * inside the page, they are only where it already has their colour.
- */
-export function bleedOf(block: ComputedBlock, format: ComputedPage['format'], bleed: number): Area[] {
-  return paintedBy(block).plain.flatMap(({ corners: [head, foot], fill, ...area }) => {
-    const [top, right, bottom, left] = missingOf(block, area, format, bleed);
-    const { x, y, width, height } = area;
-    const across = { x: x - left, width: width + left + right };
-    const up = { y: y - top, height: height + top + bottom };
-    // Round corners stay as they are: each side goes on by its straight part.
-    const radius = Math.max(head, foot);
-    if (radius === 0) return top + right + bottom + left > 0 ? [{ ...across, ...up, fill }] : [];
-    const straight = height - head - foot;
-    return [
-      ...(left + right > 0 && straight > 0 ? [{ ...across, y: y + head, height: straight, fill }] : []),
-      ...(top + bottom > 0 ? [{ x: x + radius, width: width - 2 * radius, ...up, fill }] : []),
-    ];
-  });
-}
-
-/** Whether something that is seen stops at the edge of the page, where `bleedOf` cannot continue it. */
+/** Whether something that is seen stops at the edge of the page, where `bleedOf` (bleed.ts) cannot continue it. */
 export function stopsAtEdge(block: ComputedBlock, format: ComputedPage['format'], bleed: number): boolean {
   const { width, height } = block.rect;
   const shapes = block.content.kind === 'map' ? [{ x: 0, y: 0, width, height }] : paintedBy(block).others;

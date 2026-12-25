@@ -11,8 +11,9 @@ import {
 } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { resultOf } from '../../../core/src/charts/testing/index.ts';
+import { bleedOf } from './bleed.ts';
 import { contentOf } from './content.ts';
-import { bleedOf, stopsAtEdge } from './edges.ts';
+import { stopsAtEdge } from './edges.ts';
 import { fakeMeasurer, ready } from './testing.ts';
 
 // A page of 210 by 297.
