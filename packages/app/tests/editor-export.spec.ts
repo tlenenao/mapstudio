@@ -636,38 +636,78 @@ for (const [width, height] of [
     expect(shown.bottom).toBeLessThanOrEqual(height);
   });
 
-test('in a narrow window, the dialog hides no block that the Tab key reaches', async ({ page, service }) => {
-  seed(
-    service,
-    ['intro', 'one', 'two', 'three', 'four'].map((id, order) => text(id, order, LONG, 4)),
-  );
-  // A window of 1280 × 800 at 200 %.
-  await page.setViewportSize({ width: 640, height: 400 });
-  await open(page);
-  await openDialog(page);
-  const seen: string[] = [];
-  for (let i = 0; i < 60 && seen.length < 5; i++) {
-    await page.keyboard.press('Tab');
-    const stop = await page.evaluate(() => {
-      const focused = document.activeElement as HTMLElement;
-      if (focused.dataset.frame === undefined) return null;
-      const { left, right, top, bottom } = focused.getBoundingClientRect();
-      // Every part of it in the window: a dialog over a corner hides it too.
-      const [first, last] = [Math.max(top, 0), Math.min(bottom, innerHeight)];
-      const points = [left + 3, (left + right) / 2, right - 3].flatMap((x) =>
-        [first + 3, (first + last) / 2, last - 3].map((y) => [x, y] as const),
+// A window of 1280 × 800 at 200 %, then at 400 %.
+for (const [width, height] of [
+  [640, 400],
+  [320, 200],
+] as const)
+  test.describe(`the dialog in a window of ${width} × ${height}`, () => {
+    test.beforeEach(async ({ page, service }) => {
+      seed(
+        service,
+        ['intro', 'one', 'two', 'three', 'four'].map((id, order) => text(id, order, LONG, 4)),
       );
-      const covers = points
-        .map(([x, y]) => document.elementFromPoint(x, y)?.closest('dialog, [role="dialog"]'))
-        .filter(Boolean);
-      return { id: focused.dataset.frame, isShown: last > first, hidden: covers.length };
+      await page.setViewportSize({ width, height });
+      await open(page);
+      await openDialog(page);
+      await expect(dialog(page).getByRole('heading', { level: 2 })).toBeInViewport();
     });
-    if (!stop) continue;
-    expect(stop).toMatchObject({ isShown: true, hidden: 0 });
-    seen.push(stop.id);
-  }
-  expect(seen).toEqual(['intro', 'one', 'two', 'three', 'four']);
-});
+    test('hides no block that the Tab key reaches', async ({ page }) => {
+      const seen: string[] = [];
+      for (let i = 0; i < 60 && seen.length < 5; i++) {
+        await page.keyboard.press('Tab');
+        const stop = await page.evaluate(() => {
+          const focused = document.activeElement as HTMLElement;
+          if (focused.dataset.frame === undefined) return null;
+          const { left, right, top, bottom } = focused.getBoundingClientRect();
+          // Every part of it in the window: a dialog over a corner hides it too.
+          const [first, last] = [Math.max(top, 0), Math.min(bottom, innerHeight)];
+          const points = [left + 3, (left + right) / 2, right - 3].flatMap((x) =>
+            [first + 3, (first + last) / 2, last - 3].map((y) => [x, y] as const),
+          );
+          const covers = points
+            .map(([x, y]) => document.elementFromPoint(x, y)?.closest('dialog, [role="dialog"]'))
+            .filter(Boolean);
+          return { id: focused.dataset.frame, isShown: last > first, hidden: covers.length };
+        });
+        if (!stop) continue;
+        expect(stop).toMatchObject({ isShown: true, hidden: 0 });
+        seen.push(stop.id);
+      }
+      expect(seen).toEqual(['intro', 'one', 'two', 'three', 'four']);
+    });
+    test('goes away with the wheel, and comes back whole', async ({ page }) => {
+      const shown = () =>
+        dialog(page).evaluate((element) => {
+          const { top, bottom } = element.getBoundingClientRect();
+          return Math.max(0, Math.min(bottom, innerHeight) - Math.max(top, 0));
+        });
+      const wheel = async (step: number, isDone: () => Promise<boolean>) => {
+        // Over the dialog too, which scrolls first.
+        await page.mouse.move(width / 2, height / 2);
+        await expect(async () => {
+          await page.mouse.wheel(0, step);
+          expect(await isDone()).toBe(true);
+        }).toPass({ timeout: 5000, intervals: [50] });
+      };
+      await wheel(60, async () => (await shown()) === 0);
+      const isAt = (name: string) =>
+        inside(page, name).evaluate((element) => {
+          const { left, right, top, bottom } = element.getBoundingClientRect();
+          const there = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+          return top >= 0 && bottom <= innerHeight && element.contains(there);
+        });
+      await wheel(-30, () => isAt('Exporter'));
+      await wheel(-30, () =>
+        dialog(page)
+          .getByRole('heading', { level: 2 })
+          .evaluate((element) => element.getBoundingClientRect().top >= 0),
+      );
+      // Forward again: its last buttons are not cut.
+      await wheel(30, () => isAt('Exporter'));
+      await wheel(30, () => isAt('Fermer'));
+    });
+  });
 
 test('the panel of a text says how to open it, and no longer once it is open', async ({ page }) => {
   await open(page);

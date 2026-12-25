@@ -79,7 +79,7 @@ async function post(who, path, body, type = 'application/json') {
 // One export at a time for each person: two at once are those of two people.
 // The others share the rest: 30 exports a day are for one person.
 const ids = {};
-for (const who of ['first', 'second', 'third', 'fourth', 'fifth', 'sixth']) {
+for (const who of ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth']) {
   const definition = JSON.stringify({ definition: newDefinition('page-1'), layout: null });
   ids[who] = JSON.parse((await post(who, '/definitions', definition)).file).id;
 }
@@ -108,10 +108,12 @@ const pixelsOf = (file, questions) =>
   );
 
 try {
+  // Seed 4: when pdf-lib lost the last byte of a stream (packages/render/src/pdf.ts), its page 1 had no printer file.
   const {
     references: { heavy, ...references },
+    varied,
     raw,
-  } = await readReferences(browser, 21068);
+  } = await readReferences(browser, 21068, { seed: 4, count: 16 });
   const names = Object.keys(references);
   const files = {};
   for (const name of names) {
@@ -347,7 +349,14 @@ try {
   const documents = Object.fromEntries(
     names.map((name) => [name, { ...withDrawings(references[name]), bleed: BLEED }]),
   );
-  const parts = Object.fromEntries(names.map((name) => [name, {}]));
+  const sent = Object.fromEntries(names.map((name) => [name, JSON.stringify(documents[name])]));
+  const three = Object.fromEntries(names.map((name) => [name, {}]));
+  // From the corner of the format.
+  const trimmed = ({ parts }) => ({
+    parts: parts.map(({ text, start, end, baseline }) => ({
+      ...{ text, start: start - MARGIN, end: end - MARGIN, baseline: baseline - MARGIN },
+    })),
+  });
   for (const name of names) {
     const document = documents[name];
     const { width, height, id } = FORMATS[document.pages[0].format];
@@ -368,9 +377,7 @@ try {
         [pdf.height, height],
       ])
         assert.ok(Math.abs(seen - format - 2 * MARGIN) < 0.05, size);
-      parts[name].printer = pdf.parts.map(({ text, start, end, baseline }) => ({
-        ...{ text, start: start - MARGIN, end: end - MARGIN, baseline: baseline - MARGIN },
-      }));
+      three[name].printer = trimmed(pdf);
       // Our own drawings hold neither a gradient nor a transparency, and nothing became a picture.
       assert.equal(warnings, told);
       const pictures = (await operatorsOf(file)).filter((operator) =>
@@ -428,8 +435,8 @@ try {
           standard.file.equals(files[name].pdf),
           'the drawings or the bleed changed the standard PDF',
         );
-        parts[name].accessible = (await readPdf(file)).parts;
-        parts[name].standard = (await readPdf(standard.file)).parts;
+        three[name].accessible = await readPdf(file);
+        three[name].standard = await readPdf(standard.file);
         return `${operators.length} operators, ${Math.round(file.length / 1024)} KB`;
       },
     );
@@ -438,12 +445,47 @@ try {
       `${name}: the same texts and figures in the three files`,
       '< 0.5 mm from the document, 0.1 mm from the standard',
       () => {
-        assert.deepEqual(Object.keys(parts[name]).sort(), ['accessible', 'printer', 'standard']);
-        const { lines, gaps } = crossCheck(documents[name], parts[name]);
+        assert.deepEqual(Object.keys(three[name]).sort(), ['accessible', 'printer', 'standard']);
+        assert.equal(JSON.stringify(documents[name]), sent[name], 'not the same document');
+        const { lines, gaps } = crossCheck(documents[name], three[name]);
         const figures = Object.entries(gaps).map(([file, gap]) => `${file} ${gap.toFixed(3)} mm`);
         return `${lines} lines, ${figures.join(', ')} at most`;
       },
     );
+  // Two at a time, as the renderer accepts.
+  const pages = varied.entries();
+  const crossPages = async (who) => {
+    for (const [i, page] of pages) {
+      const document = { ...withDrawings(page), bleed: BLEED };
+      const { format, blocks } = document.pages[0];
+      await check(
+        `varied-${i}, ${format}: the three files`,
+        'made, without a warning; same lines',
+        async () => {
+          const before = JSON.stringify(document);
+          writeFileSync(resolve(read, `varied-${i}.json`), before);
+          const made = {};
+          for (const output of ['pdf', 'pdf-accessible', 'pdf-printer'])
+            made[output] = await exportOf(document, output, who);
+          assert.equal(JSON.stringify(document), before);
+          writeFileSync(resolve(read, `varied-${i}.pdf`), made['pdf-accessible'].file);
+          writeFileSync(resolve(forPrinter, `varied-${i}.pdf`), made['pdf-printer'].file);
+          assert.equal(made['pdf-printer'].warnings, null);
+          const [standard, accessible, printer] = await Promise.all(
+            Object.values(made).map(({ file }) => readPdf(file)),
+          );
+          const { lines, gaps } = crossCheck(document, {
+            ...{ standard, accessible },
+            printer: trimmed(printer),
+          });
+          const seconds = Object.values(made).map((one) => one.seconds.toFixed(1));
+          const figures = Object.entries(gaps).map(([file, gap]) => `${file} ${gap.toFixed(3)} mm`);
+          return `${blocks.length} blocks, ${lines} lines, ${figures.join(', ')}; ${seconds.join(' + ')} s`;
+        },
+      );
+    }
+  };
+  await Promise.all(['seventh', 'eighth'].map(crossPages));
   await check('maps: distance of the crosses in the accessible PDF', '0.1 mm', () =>
     checkCrosses(accessible.maps, 0, false),
   );

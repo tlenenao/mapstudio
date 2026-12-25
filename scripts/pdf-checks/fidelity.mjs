@@ -50,14 +50,26 @@ export async function openPdf(data) {
   }).promise;
   return { pdf, page: await pdf.getPage(1), OPS, close: () => pdf.loadingTask.destroy() };
 }
-/** `labels`: the fonts of the texts of the maps, which are not in the document. */
+// The colour of each text drawn. Black until another one is set.
+function textColoursOf({ fnArray, argsArray }) {
+  const [seen, stack] = [new Set(), []];
+  let colour = '#000000';
+  for (const [i, code] of fnArray.entries()) {
+    if (code === OPS.save) stack.push(colour);
+    else if (code === OPS.restore) colour = stack.pop() ?? colour;
+    else if (code === OPS.setFillRGBColor) [colour] = argsArray[i];
+    else if (code === OPS.showText) seen.add(colour);
+  }
+  return seen;
+}
+/** `labels`: the fonts of the texts of the maps, which are not in the document. `inks`: the colours of all the texts. */
 export async function readPdf(data) {
   const { pdf, page, close } = await openPdf(data);
   const [left, bottom, right, top] = page.view;
   const { items: all } = await page.getTextContent();
   const items = all.filter(({ str }) => str !== LABEL);
   // Fonts are known once the page is read.
-  await page.getOperatorList();
+  const inks = textColoursOf(await page.getOperatorList());
   const fontOf = (name) => {
     const { name: family, missingFile } = page.commonObjs.get(name);
     return { family: family.replace(/^[A-Z]{6}\+/, ''), embedded: !missingFile };
@@ -71,7 +83,7 @@ export async function readPdf(data) {
     }));
   const { info } = await pdf.getMetadata();
   const [width, height] = [mm(right - left), mm(top - bottom)];
-  const result = { pages: pdf.numPages, width, height, fonts, labels, parts, info };
+  const result = { pages: pdf.numPages, width, height, fonts, labels, parts, inks, info };
   await close();
   return result;
 }
@@ -175,6 +187,26 @@ export function coloursOf(document) {
     },
     { name: 'beside the map', x: frame.x - 1, y: frame.y + 1, colour: background },
     { name: 'rule', x: middleOf(rule)[0], y: middleOf(rule)[1], colour: rule.content.fill },
+  ];
+}
+
+const fillsOf = ({ attributes, children }) => [
+  attributes.fill,
+  ...children.flatMap((child) => (typeof child === 'string' ? [] : fillsOf(child))),
+];
+/** Colours of texts that are missing from a file, or foreign to the document. The black of the maps is theirs. */
+export function wrongInks(document, inks) {
+  const { blocks } = document.pages[0];
+  const written = blocks.flatMap(({ content }) =>
+    (content.kind === 'text' ? content.paragraphs : (content.caption ?? []))
+      .filter(({ lines }) => lines.length > 0)
+      .map(({ style }) => style.color),
+  );
+  const drawn = blocks.flatMap(({ content }) => (content.kind === 'drawing' ? fillsOf(content.drawing) : []));
+  const known = new Set([...written, ...drawn, '#000000']);
+  return [
+    ...[...new Set(written)].filter((colour) => !inks.has(colour)),
+    ...[...inks].filter((colour) => !known.has(colour)),
   ];
 }
 

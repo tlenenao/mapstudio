@@ -223,6 +223,13 @@ export default function ExportDialog({
       back?.focus();
     };
   }, [opener]);
+  // In a small window, it is on the way of the page: what it now says is shown whole, unless the person has left it.
+  useLayoutEffect(() => {
+    const dialog = heading.current?.parentElement;
+    if (!dialog?.contains(document.activeElement)) return;
+    const { top, bottom } = dialog.getBoundingClientRect();
+    if (bottom > 0 && top < innerHeight) dialog.scrollIntoView({ block: 'nearest' });
+  });
   const select = (block: string) => {
     onSelect(block);
     const here = document.activeElement as HTMLElement | null;

@@ -5,8 +5,11 @@ import { withMaps } from './overlay.mjs';
 
 const configFile = resolve(import.meta.dirname, '../../packages/app/vite.config.ts');
 
-/** `raw`: what Chromium prints of the first one, before anything is corrected. */
-export async function readReferences(browser, port) {
+/**
+ * `raw`: what Chromium prints of the first one, before anything is corrected. `varied`: so many pages drawn at random,
+ * the same for a seed.
+ */
+export async function readReferences(browser, port, { seed, count }) {
   const config = { configFile, mode: 'test', logLevel: 'warn' };
   await build(config);
   const server = await preview({ ...config, preview: { host: '127.0.0.1', port, strictPort: true } });
@@ -17,6 +20,8 @@ export async function readReferences(browser, port) {
     await page.waitForFunction(() => window.references !== undefined);
     const references = await page.evaluate(() => window.references);
     for (const name of Object.keys(references)) references[name] = await withMaps(references[name]);
+    const pages = await page.evaluate((args) => window.variedPages(...args), [seed, count]);
+    const varied = await Promise.all(pages.map((document) => withMaps(document)));
     await page.goto(`http://127.0.0.1:${port}/render`);
     await page.waitForFunction(() => window.mapstudioRender !== undefined);
     await page.evaluate(async (document) => {
@@ -25,7 +30,7 @@ export async function readReferences(browser, port) {
     }, references.a4);
     const sheet = { width: '210mm', height: '297mm' };
     const raw = await page.pdf({ ...sheet, printBackground: true, tagged: true, outline: true });
-    return { references, raw };
+    return { references, varied, raw };
   } finally {
     await server.close();
   }

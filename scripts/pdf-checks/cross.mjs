@@ -1,17 +1,19 @@
 // One page, three files: the PDF to share, the accessible one and the one for a printer.
 import assert from 'node:assert/strict';
-import { compare } from './fidelity.mjs';
+import { compare, wrongInks } from './fidelity.mjs';
 
 /**
  * The same texts and figures at the same places, in millimetres of the trimmed page: less than 0.5 from the document,
- * 0.1 at most from the standard file. `files`: the parts that `readPdf` gives, `standard` among them.
+ * 0.1 at most from the standard file. The same colours too, but for a printer: printer.mjs reads the inks.
+ * `files`: what `readPdf` gives, by name: `standard`, `accessible` and `printer`.
  */
 export function crossCheck(document, files) {
-  const read = Object.entries(files).map(([name, parts]) => {
+  const read = Object.entries(files).map(([name, { parts, inks }]) => {
     const { different, worst, places } = compare(document, parts);
     assert.deepEqual(different, [], `${name}: ${different.join('; ')}`);
     const far = Math.max(...Object.values(worst));
     assert.ok(far < 0.5, `${name}: ${far.toFixed(3)} mm from the document`);
+    if (name !== 'printer') assert.deepEqual(wrongInks(document, inks), [], `${name}: colours of the texts`);
     return [name, places];
   });
   const [, standard] = read.find(([name]) => name === 'standard');

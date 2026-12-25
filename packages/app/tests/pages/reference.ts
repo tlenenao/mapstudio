@@ -18,6 +18,7 @@ import {
 import { byMonth, resultOf, ZONES } from '../../../core/src/charts/testing/index.ts';
 import '../../src/fonts.css';
 import { createMeasurer, type TextInput } from '../../src/text/freeze.ts';
+import { variedPages } from './varied.ts';
 
 // Reference documents of the `pdf` job, all invented: lines frozen by a browser, as in the editor, but laid out here,
 // so that they stay the same when the layout changes.
@@ -230,4 +231,7 @@ const references = {
   heavy: heavy(),
 };
 export type References = typeof references;
-Object.assign(window, { references });
+Object.assign(window, {
+  references,
+  variedPages: (seed: number, count: number) => variedPages(seed, count, measurer),
+});

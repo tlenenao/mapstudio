@@ -109,7 +109,7 @@ test('veraPDF: asks for a file to accept and one to refuse, all there and all di
 });
 
 test('compares the lines of three files of one page: with the document, then with each other', () => {
-  const Xs = { style: { size: 10 }, y: 0 };
+  const Xs = { style: { size: 10, color: '#112233' }, y: 0 };
   const row = (text, baseline) => ({ runs: [{ text }], x: 0, width: 40, baseline, wordSpacing: 0 });
   const paragraphs = [{ ...Xs, lines: [row('Un total', 5), row('de 1 234', 15)] }];
   const document = {
@@ -120,10 +120,15 @@ test('compares the lines of three files of one page: with the document, then wit
       ['Un total', 15],
       [last, 25],
     ].map(([text, baseline]) => ({ text, start: 10 + x, end: 50 + x, baseline }));
-  const files = (printer) => ({ standard: parts(0.1), accessible: parts(0.1), printer });
+  const read = (parts, ...inks) => ({ parts, inks: new Set(inks) });
+  const files = (printer, ink = '#112233') => ({
+    ...{ standard: read(parts(0.1), '#112233'), accessible: read(parts(0.1), ink) },
+    printer: read(printer, '#000000'),
+  });
   assert.equal(crossCheck(document, files(parts(0.15))).lines, 2);
   // Each one is near enough to the document, but not to the other.
   assert.throws(() => crossCheck(document, files(parts(-0.1))), /printer: 0\.200 mm from the standard/);
   assert.throws(() => crossCheck(document, files(parts(0.6))), /printer: .*from the document/);
   assert.throws(() => crossCheck(document, files(parts(0.1, 'de 1 235'))), /printer: .*1 235/);
+  assert.throws(() => crossCheck(document, files(parts(0.1), '#112234')), /accessible: colours of the texts/);
 });
