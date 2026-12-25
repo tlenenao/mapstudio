@@ -745,6 +745,19 @@ describe('zones and what holds them', () => {
     expect(found.ab).toEqual(expect.arrayContaining(['B', 'C']));
   });
 
+  test('what has no zone is supposed to have no region either', () => {
+    const REGION = { kind: 'dimension', dimension: 'region', name: 'Région' } as const;
+    const page = {
+      // Some zones are not named: this is no list of them all.
+      byZone: block(free(REPAIRS), { points: zones({ A: 40, __none__: 7 }, 60), total: 107 }),
+      byRegion: block(REPAIRS, {
+        ...{ grouping: REGION, points: zones({ R1: 80, R2: null, __none__: null }), total: 107 },
+      }),
+    };
+    expect(maskedIn(page, tables)).not.toEqual({});
+    expect(maskedIn(page)).toEqual({});
+  });
+
   test('a circle of zonings ends', () => {
     const circle = tables.map((one) => (one.id === 'country' ? { ...one, parent: 'zone' } : one));
     expect(maskedIn({ a: at('zone', 'A', 40), region: at('region', 'R1', 90) }, circle)).toEqual({});

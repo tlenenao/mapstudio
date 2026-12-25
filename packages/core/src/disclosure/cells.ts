@@ -67,6 +67,8 @@ export type Model = {
 };
 
 export const OTHERS = '__others__';
+// The group of the rows that have no code.
+const NONE = '__none__';
 
 // By field: its value, or all the values but these.
 type Where = ReadonlyMap<string, string | readonly string[]>;
@@ -204,18 +206,19 @@ export function hide({ cells, equations, isPartial }: Model, places: Iterable<Pl
 
 /**
  * `blocks` in the order of their identifiers, so that the result does not depend on that of the page. `everywhere`:
- * each row is in one of the entities of each zoning, and in one of the columns of a table that shows no cell.
+ * each row is in one of the entities of each zoning, and in one of the columns of a table that shows no cell; those
+ * that are in no zone are in no region.
  */
 export function modelOf(
   blocks: readonly (readonly [id: string, Shown])[],
   zonings: readonly Zones[] = [],
   everywhere = false,
 ): Model {
-  const above = aboveOf(zonings);
+  const above = aboveOf(everywhere ? zonings.map(withNone) : zonings);
   const codesOf = new Map(zonings.map(({ id, entities }) => [id, entities.map(({ code }) => code)]));
   let isPartial = false;
   // The same, and the zones that a block lists inside its entity, when the tables do not tell.
-  const holders = aboveOf(zonings);
+  const holders = aboveOf(everywhere ? zonings.map(withNone) : zonings);
   // By layer, then by field: the zoning whose codes it holds.
   const levels = new Map<string, Map<string, string>>();
   const count: SimpleMeasure = { kind: 'count' };
@@ -600,7 +603,7 @@ export function modelOf(
         const [one, more] = ['one', 'more'].map((name) =>
           newCell(`${name} ${JSON.stringify([block, series])}`, slot, 'other'),
         ) as [Cell, Cell];
-        one.value = 1;
+        one.value = leastOf(part);
         const terms = [
           ...both.map((cell) => ({ cell, by: 1 })),
           { cell: more, by: -1 },
@@ -759,6 +762,11 @@ export function modelOf(
       for (const [key, { value }] of lines.get(lineId(count, slot, field))?.named ?? [])
         if (value === 0 && !named.has(key))
           named.set(key, cellAt(measure, { ...slot, where: new Map(slot.where).set(field, key) }));
+  if (
+    !everywhere &&
+    [...lines.values()].some(({ slot, field, named }) => named.has(NONE) && above.has(levelIn(slot, field)))
+  )
+    isPartial = true;
   // The counts first, and the widest: what they have no rows for is empty everywhere.
   const rests = new Map<Line, Cell>();
   const sorted = [...lines.values()].sort(
@@ -840,6 +848,8 @@ const fromOf = ({ source, date }: Indicator) => JSON.stringify([source.layerUrl,
 const entityFieldOf = ({ entityFields }: Indicator, { level }: Entity): string =>
   Object.hasOwn(entityFields, level) ? (entityFields[level] as string) : level;
 
+const withNone = (zones: Zones): Zones =>
+  zones.parent ? { ...zones, entities: [...zones.entities, { code: NONE, parent: NONE }] } : zones;
 /** By zoning, then by each one above it: the code of the entity that holds each of its own. */
 function aboveOf(zonings: readonly Zones[]): Map<string, Map<string, Map<string, string>>> {
   const above = new Map<string, Map<string, Map<string, string>>>();
