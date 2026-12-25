@@ -5,6 +5,7 @@ import {
   type DayRange,
   type Entity,
   type Indicator,
+  layerId,
   previousRange,
   type SimpleMeasure,
 } from '../schema/index.ts';
@@ -362,7 +363,7 @@ export function modelOf(
 
   for (const [block, { result, indicator, entity }] of blocks) {
     const { measure } = indicator;
-    const layer = indicator.source.layerUrl;
+    const layer = layerId(indicator.source.layerUrl);
     const from = fromOf(indicator);
     const compared = comparedRange(result);
     // Divided by a number of the zoning.
@@ -844,7 +845,8 @@ export function modelOf(
 const isSame = (a: string | readonly string[] | undefined, b: string | readonly string[]) =>
   a === b || (typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
 
-const fromOf = ({ source, date }: Indicator) => JSON.stringify([source.layerUrl, date?.field ?? null]);
+const fromOf = ({ source, date }: Indicator) =>
+  JSON.stringify([layerId(source.layerUrl), date?.field ?? null]);
 const entityFieldOf = ({ entityFields }: Indicator, { level }: Entity): string =>
   Object.hasOwn(entityFields, level) ? (entityFields[level] as string) : level;
 

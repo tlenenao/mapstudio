@@ -1,4 +1,4 @@
-import { bucketsOf, type DataPoint, type DataResult, previousRange } from '../schema/index.ts';
+import { bucketsOf, type DataPoint, type DataResult, layerId, previousRange } from '../schema/index.ts';
 import { type Budget, pinned } from './bounds.ts';
 import {
   type Cell,
@@ -10,6 +10,7 @@ import {
   type Shown,
   type Zones,
 } from './cells.ts';
+import { withPageThreshold } from './threshold.ts';
 
 export type { Shown, Zones } from './cells.ts';
 export type Protected = {
@@ -18,7 +19,8 @@ export type Protected = {
   // What was masked here, by block. Key of a point; `series/point` in a series; `*` for the total; the same after
   // `previous:` when only the comparison is masked.
   added: readonly { block: string; keys: readonly string[] }[];
-  // Blocks masked whole, because they are too many or too large together to be checked, or contradict themselves.
+  // Blocks masked whole, because they are too many or too large together to be checked, contradict themselves, or
+  // were computed without the threshold of the page.
   unchecked: readonly string[];
 };
 type At = Pick<Place, 'block' | 'series' | 'point' | 'previous'>;
@@ -29,7 +31,8 @@ const WORK = 30_000_000;
  * Masks what the blocks of a page would give away together, before anything reads them. Each result comes already
  * masked alone.
  *
- * The strictest threshold of a layer holds for all its indicators. Then a reader is supposed to solve every equation
+ * All that reads one layer has one threshold, that of `withPageThreshold`, given to `compute`: what has another one is
+ * masked whole. Then a reader is supposed to solve every equation
  * that the page contains: groups and their total, periods, rates and means and their terms, zones and what holds
  * them, all of them together, knowing that no count is negative. While this gives a masked value, or a count too
  * small to be shown, one more number is masked. What cannot be checked is masked whole: see `unchecked`.
@@ -54,23 +57,26 @@ const WORK = 30_000_000;
  */
 export function protect(shown: ReadonlyMap<string, Shown>, zonings: readonly Zones[] = []): Protected {
   const results = new Map([...shown].map(([id, { result }]) => [id, result]));
+  // A typed table belongs to its author.
+  const computed = [...shown].filter(([, { result }]) => !result.typed);
   // By layer: rows are only compared with those of the same one.
   const thresholds = new Map<string, number>();
-  for (const { indicator } of shown.values()) {
-    const { disclosureThreshold: threshold, source } = indicator;
-    if (threshold !== null)
-      thresholds.set(source.layerUrl, Math.max(threshold, thresholds.get(source.layerUrl) ?? 0));
-  }
-  // A typed table belongs to its author.
-  const blocks = [...shown]
-    .filter(([, { result, indicator }]) => !result.typed && thresholds.has(indicator.source.layerUrl))
+  const isApart = new Set<string>();
+  withPageThreshold(computed.map(([, { indicator }]) => indicator)).forEach((expected, i) => {
+    const [id, { indicator }] = computed[i] as (typeof computed)[number];
+    const { disclosureThreshold: threshold, source } = expected;
+    if (threshold !== null) thresholds.set(layerId(source.layerUrl), threshold);
+    if (threshold !== indicator.disclosureThreshold) isApart.add(id);
+  });
+  const blocks = computed
+    .filter(([, { indicator }]) => thresholds.has(layerId(indicator.source.layerUrl)))
     .sort(([a], [b]) => (a < b ? -1 : 1));
   const budget: Budget = { left: WORK, answers: new Map() };
   const unchecked = new Set<string>();
 
   const keys = new Map<string, Set<string>>();
   for (const [id, { result }] of blocks) {
-    if (!isOdd(result)) continue;
+    if (!isApart.has(id) && !isOdd(result)) continue;
     unchecked.add(id);
     const next = blank(result);
     // Its own answer may come back.

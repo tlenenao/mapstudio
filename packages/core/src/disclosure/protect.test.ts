@@ -9,6 +9,7 @@ import {
 } from '../schema/index.ts';
 import { protect, type Shown, type Zones } from './protect.ts';
 import { FAILURE_RATE, FAILURES, MINUTES, REGION_OF, REPAIRS } from './testing/index.ts';
+import { withPageThreshold } from './threshold.ts';
 
 const free = (indicator: Indicator): Indicator => ({ ...indicator, disclosureThreshold: null });
 const NONE = { grouping: { kind: 'none' }, points: [] } as const;
@@ -36,7 +37,10 @@ const zones = (values: Record<string, number | null>, others?: number): DataPoin
 ];
 /** What was masked, by block, as `added` tells it. The results must agree with it, and with the schema. */
 function maskedIn(page: Record<string, Shown>, zonings: readonly Zones[] = []) {
-  const shown = new Map(Object.entries(page));
+  const indicators = withPageThreshold(Object.values(page).map(({ indicator }) => indicator));
+  const shown = new Map(
+    Object.entries(page).map(([id, one], i) => [id, { ...one, indicator: indicators[i] as Indicator }]),
+  );
   const { results, added } = protect(shown, zonings);
   expect([...results.keys()]).toEqual([...shown.keys()]);
   const found = Object.fromEntries(added.map(({ block, keys }) => [block, keys]));
@@ -54,6 +58,48 @@ function maskedIn(page: Record<string, Shown>, zonings: readonly Zones[] = []) {
   expect(new Map([...reversed.results].reverse())).toEqual(results);
   return found;
 }
+
+describe('a page whose blocks were computed with several thresholds', () => {
+  const at = (threshold: number | null) => ({ ...REPAIRS, disclosureThreshold: threshold });
+  const points = zones({ A: 40, B: 30, C: 20 });
+  test('the others are masked whole, and told', () => {
+    const page = new Map([
+      ['strict', figure(at(11), 400)],
+      ['low', block({ ...FAILURES, disclosureThreshold: 5 }, { points, total: 90 })],
+      ['none', block({ ...MINUTES, disclosureThreshold: null }, { points, total: 90 })],
+    ]);
+    const { results, unchecked } = protect(page);
+    expect(unchecked).toEqual(['low', 'none']);
+    expect(results.get('strict')).toBe(page.get('strict')?.result);
+    for (const id of unchecked)
+      expect(results.get(id)).toMatchObject({
+        ...{ total: null, totalMasked: true },
+        points: ['A', 'B', 'C'].map((key) => ({ key, value: null, masked: true })),
+      });
+  });
+  test('a typed table has none, and another layer has its own', () => {
+    const elsewhere = {
+      ...at(null),
+      source: { ...REPAIRS.source, layerUrl: 'https://portal.example/other/0' },
+    };
+    const page = new Map([
+      ['strict', figure(at(11), 400)],
+      ['typed', figure(at(null), 3, { typed: true })],
+      ['elsewhere', figure(elsewhere, 3)],
+    ]);
+    expect(protect(page)).toMatchObject({ added: [], unchecked: [] });
+  });
+  test('one layer has several addresses', () => {
+    const url = (layerUrl: string, one = REPAIRS) => ({ ...one, source: { layerUrl, label: 'Atelier' } });
+    const service = 'https://portal.example/server/rest/services/Repairs';
+    const zone = (code: string) => ({ entity: { level: 'zone', code } });
+    const two = {
+      a: block(url(`${service}/FeatureServer/0`), { points: zones({ C: 40, A: null, B: null }), total: 60 }),
+      b: { ...figure(url(`${service.toUpperCase()}/MapServer/0/`), 12), ...zone('A') },
+    };
+    expect(maskedIn(two)).toEqual({ b: ['*'] });
+  });
+});
 
 describe('one cell in several blocks', () => {
   test('nothing changes without a threshold on the page', () => {
@@ -382,7 +428,7 @@ describe('what a mask changes', () => {
     const spread = { low: 1, q1: 2, median: 3, q3: 4, high: 5 };
     const points: DataPoint[] = groups(3, 40, 2, 30).map((point) => ({ ...point, previous: 20, spread }));
     const page = new Map([
-      ['a', block(free(REPAIRS), { points, total: 75, compare: 'previous-year', previousTotal: 80 })],
+      ['a', block(REPAIRS, { points, total: 75, compare: 'previous-year', previousTotal: 80 })],
       ['b', figure(REPAIRS, 50, { period: QUARTER_1 })],
     ]);
     const { results, added } = protect(page);
@@ -401,9 +447,9 @@ describe('what a mask changes', () => {
     const compared = { compare: 'previous-year', previousTotal: 3 } as const;
     const { results, added } = protect(
       new Map([
-        ['a', figure(free(REPAIRS), 40, compared)],
+        ['a', figure(REPAIRS, 40, compared)],
         ['b', figure(REPAIRS, 50, { period: QUARTER_1 })],
-        ['c', figure(free(FAILURES), 3, { ...compared, previousTotal: 40 })],
+        ['c', figure(FAILURES, 3, { ...compared, previousTotal: 40 })],
       ]),
     );
     expect(added).toEqual([
@@ -425,7 +471,7 @@ describe('what a mask changes', () => {
       { key: 'y', label: 'y', points: quarter([20, 30, 40]) },
       { key: 'z', label: 'z', points: quarter([50, 60, 70]) },
     ];
-    const months = block(free(REPAIRS), {
+    const months = block(REPAIRS, {
       ...{ grouping: { kind: 'time', unit: 'month' }, period: QUARTER_1, split: KIND, series },
       ...{ points: quarter([72, 91, 114]), total: 277 },
     });
