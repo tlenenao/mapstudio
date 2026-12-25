@@ -23,6 +23,8 @@ export function mapError(error: unknown, layer: string | null = null): MapError 
     const { code, details, name } = inner as { code?: string; details?: Details; name?: string };
     // Of `Auth`, which this package does not import.
     if (code === 'session-lost') return new MapError('session-lost', layer);
+    // A scene, or anything else that is not a flat map.
+    if (name === 'webmap:invalid-portal-item') return new MapError('unsupported', layer);
     if (name === 'identity-manager:not-authorized') return new MapError('forbidden', layer);
     const status = details?.httpStatus;
     if (status && [401, 403, 498, 499].includes(status)) return new MapError('forbidden', layer);

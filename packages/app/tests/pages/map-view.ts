@@ -1,0 +1,70 @@
+// `openMap`, without the application: the test drives it from its own side.
+import type { MapExtent } from '@mapstudio/core';
+import type { MapErrorCode, MapState, OpenMap } from '@mapstudio/map';
+import { auth, problems, signIn, start } from './person.ts';
+
+const page = document.getElementById('page') as HTMLDivElement;
+const container = document.getElementById('map') as HTMLDivElement;
+Object.assign(container.style, { position: 'relative' });
+Object.assign(page.style, { transformOrigin: '0 0' });
+const PX_PER_MM = 96 / 25.4;
+
+let map: OpenMap | undefined;
+const moves: MapExtent[] = [];
+const NEVER = new AbortController().signal;
+/** What a promise became, in a form that leaves the page. */
+type Ended = 'done' | 'AbortError' | { code: MapErrorCode; layer: string | null };
+const ended = (promise: Promise<unknown>): Promise<Ended> =>
+  promise.then(
+    () => 'done' as const,
+    (error) => (error.name === 'AbortError' ? error.name : { code: error.code, layer: error.layer }),
+  );
+const opened = () => {
+  if (!map) throw new Error('No map');
+  return map;
+};
+
+const view = {
+  ...{ problems, signIn, start, moves },
+  status: () => auth.getState().status,
+  /** The frame, in millimetres of the page, and the zoom of the page or of the element itself. */
+  frame(widthMm: number, heightMm: number, zoom: { page?: number; element?: number } = {}) {
+    const { page: ofPage = 1, element = 1 } = zoom;
+    page.style.transform = `scale(${ofPage})`;
+    container.style.width = `${widthMm * PX_PER_MM * element}px`;
+    container.style.height = `${heightMm * PX_PER_MM * element}px`;
+  },
+  async open(state: MapState, abortAfter?: number): Promise<Ended> {
+    const { openMap } = await import('@mapstudio/map');
+    map?.close();
+    map = undefined;
+    const signal = abortAfter === undefined ? NEVER : AbortSignal.any([aborted(abortAfter)]);
+    return ended(
+      openMap(container, state, signal).then((next) => {
+        map = next;
+      }),
+    );
+  },
+  /** At once, without waiting for one another. */
+  update: (...states: MapState[]): Promise<Ended[]> =>
+    Promise.all(states.map((state) => ended(opened().update(state, NEVER)))),
+  layers: () => opened().layers(),
+  original: (key: string) => opened().original(key),
+  printFacts: () => opened().printFacts(),
+  attributions: () => opened().attributions(),
+  extent: () => opened().extent(),
+  movable: (yes: boolean) => opened().movable(yes ? (extent) => moves.push(extent) : null),
+  async picture() {
+    const bitmap = await createImageBitmap(await opened().picture());
+    return { width: bitmap.width, height: bitmap.height };
+  },
+  close: () => map?.close(),
+  left: () => container.childElementCount,
+};
+function aborted(after: number): AbortSignal {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), after);
+  return controller.signal;
+}
+export type MapViewPage = typeof view;
+Object.assign(window, { view });

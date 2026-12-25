@@ -1,0 +1,321 @@
+import * as reactiveUtils from '@arcgis/core/core/reactiveUtils.js';
+import type Geometry from '@arcgis/core/geometry/Geometry.js';
+import * as projectOperator from '@arcgis/core/geometry/operators/projectOperator.js';
+import Point from '@arcgis/core/geometry/Point.js';
+import SpatialReference from '@arcgis/core/geometry/SpatialReference.js';
+import Viewpoint from '@arcgis/core/Viewpoint.js';
+import MapView from '@arcgis/core/views/MapView.js';
+import type WebMap from '@arcgis/core/WebMap.js';
+import { groundFactor, type LayerFacts, type MapExtent, type PrintFacts, viewScale } from '@mapstudio/core';
+import { MapError, mapError } from './errors.ts';
+import type { AnyLayer } from './facts.ts';
+import { openSheet, type Sheet } from './layers.ts';
+import { onReturn, tell } from './session.ts';
+import { fittingScale, isTrueToScale, type MapState } from './state.ts';
+
+export type OpenMap = {
+  /** Resolves once drawn; the image before stays until then. A later call replaces one that waits. */
+  update(state: MapState, signal: AbortSignal): Promise<void>;
+  /** What is shown. Changes only by `update`, or by the person while `movable`. */
+  extent(): MapExtent;
+  /** Lets the person move it, with the pointer and the keyboard. `onMove`: once, when they stop. */
+  movable(onMove: ((extent: MapExtent) => void) | null): void;
+  /** From the bottom to the top, groups included, then those of the state that are not there. */
+  layers(): readonly LayerFacts[];
+  /** `drawingInfo.renderer` of the web map, or of the service. Null: none. */
+  original(key: string): unknown;
+  printFacts(): PrintFacts;
+  attributions(): readonly string[];
+  picture(): Promise<Blob>;
+  close(): void;
+};
+type Live = { root: HTMLDivElement; view: MapView; sheet: Sheet };
+
+const LONGEST = 20_000;
+// One gesture may stop and go on, as the steps of a wheel.
+const STILL = 150;
+const WEB_MERCATOR = 3857;
+
+const views = new WeakMap<OpenMap, () => MapView>();
+/** For the other files of this package: never given out of it. */
+export function viewOf(map: OpenMap): MapView {
+  const view = views.get(map);
+  if (!view) throw new Error('Not an open map');
+  return view();
+}
+
+/** Waits for what the signal of the caller, and the longest time, allow. */
+async function within<T>(
+  signal: AbortSignal,
+  waiting: () => string | null,
+  work: (all: AbortSignal) => Promise<T>,
+) {
+  const limit = AbortSignal.timeout(LONGEST);
+  const all = AbortSignal.any([signal, limit]);
+  const { promise: stopped, reject } = Promise.withResolvers<never>();
+  const stop = () => reject(all.reason);
+  all.addEventListener('abort', stop, { once: true });
+  try {
+    signal.throwIfAborted();
+    return await Promise.race([work(all), stopped]);
+  } catch (error) {
+    signal.throwIfAborted();
+    throw limit.aborted ? new MapError('unreachable', waiting(), 'too long') : mapError(error);
+  } finally {
+    all.removeEventListener('abort', stop);
+  }
+}
+
+async function projected<T extends Geometry>(geometry: T, to: SpatialReference): Promise<T> {
+  if (geometry.spatialReference.equals(to)) return geometry;
+  await projectOperator.load();
+  const found = projectOperator.execute(geometry as never, to);
+  if (!found) throw new MapError('unsupported', null, 'no such place in this projection');
+  return found as unknown as T;
+}
+/** Where a state is, in the projection of the view. */
+async function placeOf(state: MapState, { map }: Sheet, view: MapView): Promise<MapExtent> {
+  const { spatialReference } = view;
+  const wkid = spatialReference.latestWkid ?? spatialReference.wkid ?? WEB_MERCATOR;
+  if (state.extent) {
+    const { x, y, wkid: from, scale } = state.extent;
+    const point = await projected(new Point({ x, y, spatialReference: { wkid: from } }), spatialReference);
+    const there = { x: point.x, y: point.y, wkid, scale };
+    // The same size on the ground.
+    return { ...there, scale: (scale * groundFactor(state.extent)) / groundFactor(there) };
+  }
+  const viewpoint = (map as WebMap).initialViewProperties?.viewpoint;
+  const layers = map.layers as unknown as Iterable<AnyLayer>;
+  const target = viewpoint?.targetGeometry ?? [...layers].find(({ fullExtent }) => fullExtent)?.fullExtent;
+  if (!target) return { x: 0, y: 0, wkid, scale: 50_000_000 };
+  const place = await projected(target as Geometry, spatialReference);
+  if (place.type === 'point') {
+    const { x, y } = place as Point;
+    return { x, y, wkid, scale: viewpoint?.scale || 50_000_000 };
+  }
+  const extent = place.extent;
+  if (!extent) throw new MapError('unsupported', null, 'no such place in this projection');
+  const frame = { width: state.widthMm, height: (state.widthMm * view.height) / view.width };
+  const { x, y } = extent.center;
+  return { x, y, wkid, scale: fittingScale(extent, frame) || 50_000_000 };
+}
+function go(view: MapView, extent: MapExtent, { rotation, widthMm }: MapState): void {
+  const { x, y } = extent;
+  const targetGeometry = new Point({ x, y, spatialReference: view.spatialReference });
+  view.viewpoint = new Viewpoint({ targetGeometry, scale: viewScale(extent, widthMm, view.width), rotation });
+}
+
+/** Resolves when the view has nothing more to draw. */
+async function drawn(view: MapView, signal: AbortSignal): Promise<void> {
+  // A change is only seen by the view at its next image.
+  await new Promise(requestAnimationFrame);
+  await reactiveUtils.whenOnce(() => view.fatalError || !view.updating, signal);
+  if (view.fatalError) throw view.fatalError;
+}
+const busy = (view: MapView, sheet: Sheet) =>
+  sheet.waiting() ?? view.allLayerViews.find(({ updating }) => updating)?.layer.id ?? null;
+
+async function openLive(container: HTMLElement, state: MapState, signal: AbortSignal) {
+  const root = document.createElement('div');
+  Object.assign(root.style, { position: 'absolute', inset: '0' });
+  // Nothing in it takes the pointer or the keyboard, until `movable`.
+  root.inert = true;
+  let sheet: Sheet | undefined;
+  let view: MapView | undefined;
+  const destroy = () => {
+    view?.destroy();
+    sheet?.destroy();
+    root.remove();
+  };
+  try {
+    return await within(
+      signal,
+      () => (sheet && (view ? busy(view, sheet) : sheet.waiting())) ?? null,
+      async (signal) => {
+        const opened = await openSheet(state, signal);
+        sheet = opened;
+        const { map, failed } = opened;
+        const own = (map as WebMap).initialViewProperties?.spatialReference;
+        const wkid = state.wkid ?? state.extent?.wkid ?? WEB_MERCATOR;
+        const spatialReference = state.wkid === null && own ? own : new SpatialReference({ wkid });
+        const { latestWkid, isGeographic, metersPerUnit } = spatialReference;
+        const number = latestWkid ?? spatialReference.wkid ?? null;
+        // « Cette carte ne peut pas être imprimée à une échelle. »
+        if (!isTrueToScale({ wkid: number, isGeographic, metersPerUnit }))
+          throw new MapError('unsupported', null, 'no true scale');
+        const apply = await opened.prepare(state, signal);
+        signal.throwIfAborted();
+        apply();
+        // Under the map that it replaces, which hides it until it is drawn.
+        container.prepend(root);
+        const made = new MapView({
+          ...{ container: root, spatialReference, popupEnabled: false },
+          ui: { components: [] },
+          // Any scale, and never another rotation than that of the block.
+          constraints: { snapToZoom: false, rotationEnabled: false },
+        });
+        view = made;
+        made.on('layerview-create-error', ({ layer, error }) => failed.set(layer, error));
+        await reactiveUtils.whenOnce(() => made.width > 0 && made.height > 0, signal);
+        const place = await placeOf(state, opened, made);
+        signal.throwIfAborted();
+        go(made, place, state);
+        // Not in the constructor: its type refuses a WebMap under `exactOptionalPropertyTypes`.
+        (made as { map: unknown }).map = map;
+        await made.when();
+        go(made, place, state);
+        await drawn(made, signal);
+        return { live: { root, view: made, sheet: opened }, place };
+      },
+    );
+  } catch (error) {
+    destroy();
+    throw error;
+  }
+}
+
+/**
+ * Opens a map in this element, whose size is that of the frame, in millimetres of the page at any zoom. The element
+ * must be positioned. `signal`: of the opening only.
+ * `unsupported`: a map that cannot have a scale, in degrees, in 3D, or in a projection of the whole world.
+ */
+export async function openMap(
+  container: HTMLElement,
+  first: MapState,
+  signal: AbortSignal,
+): Promise<OpenMap> {
+  let applied = first;
+  const opened = await openLive(container, first, signal);
+  let live: Live = opened.live;
+  let shown = opened.place;
+  const closed = new AbortController();
+  let turn: AbortController | undefined;
+  let onMove: ((extent: MapExtent) => void) | null = null;
+  // The person has signed in again: all is to be asked again.
+  let stale = false;
+  let watching: { remove(): void } | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  function report(): void {
+    clearTimeout(timer);
+    const { center, scale, width } = live.view;
+    if (!center) return;
+    const nominal = scale / viewScale({ ...shown, scale: 1 }, applied.widthMm, width);
+    // A hundredth of a millimetre on paper: less is not a move.
+    const least = nominal / 100_000;
+    const moved =
+      Math.abs(center.x - shown.x) > least ||
+      Math.abs(center.y - shown.y) > least ||
+      Math.abs(nominal / shown.scale - 1) > 1e-6;
+    if (!moved) return;
+    shown = { ...shown, x: center.x, y: center.y, scale: nominal };
+    applied = { ...applied, extent: shown };
+    onMove?.(shown);
+  }
+  function listen(): void {
+    watching?.remove();
+    live.root.inert = onMove === null;
+    if (onMove === null) return;
+    watching = reactiveUtils.watch(
+      () => live.view.stationary,
+      (still) => {
+        clearTimeout(timer);
+        if (still) timer = setTimeout(report, STILL);
+      },
+    );
+  }
+  const sayBackground = () => {
+    const problem = live.sheet.backgroundProblem();
+    if (problem) tell(problem);
+  };
+
+  async function update(state: MapState, signal: AbortSignal): Promise<void> {
+    turn?.abort();
+    turn = new AbortController();
+    const all = AbortSignal.any([signal, turn.signal, closed.signal]);
+    // Of several calls at once, only the last one goes on.
+    await Promise.resolve();
+    all.throwIfAborted();
+    if (stale || state.webmap !== applied.webmap || state.wkid !== applied.wkid) {
+      const next = await openLive(container, state, all);
+      const old = live;
+      ({ live, place: shown } = next);
+      applied = state;
+      stale = false;
+      listen();
+      old.view.destroy();
+      old.sheet.destroy();
+      old.root.remove();
+    } else {
+      const { view, sheet } = live;
+      await within(
+        all,
+        () => busy(view, sheet),
+        async (signal) => {
+          const apply = await sheet.prepare(state, signal);
+          const changes = (from: MapState) => JSON.stringify([from.extent, from.rotation, from.widthMm]);
+          const place = changes(state) === changes(applied) ? null : await placeOf(state, sheet, view);
+          signal.throwIfAborted();
+          apply();
+          applied = state;
+          if (place) {
+            shown = place;
+            go(view, place, state);
+          }
+          await drawn(view, signal);
+        },
+      );
+    }
+    sayBackground();
+  }
+
+  const stopReturns = onReturn(() => {
+    stale = true;
+    // The next `update` tries again.
+    update(applied, closed.signal).catch((error) => closed.signal.aborted || tell(mapError(error)));
+  });
+  const map: OpenMap = {
+    update,
+    extent: () => shown,
+    movable(listener) {
+      if (onMove) report();
+      onMove = listener;
+      listen();
+      if (listener) live.view.focus();
+    },
+    layers: () => live.sheet.facts(),
+    original: (key) => live.sheet.original(key),
+    printFacts: () => live.sheet.printFacts(),
+    attributions: () => live.view.attributionItems.map(({ text }) => text),
+    async picture() {
+      const { view, sheet } = live;
+      return within(
+        closed.signal,
+        () => busy(view, sheet),
+        async (signal) => {
+          await drawn(view, signal);
+          const density = Math.min(devicePixelRatio, 2);
+          const [width, height] = [view.width, view.height].map((side) => Math.round(side * density));
+          const { data } = await view.takeScreenshot({ width: width as number, height: height as number });
+          const canvas = new OffscreenCanvas(data.width, data.height);
+          canvas.getContext('2d')?.putImageData(data, 0, 0);
+          return canvas.convertToBlob();
+        },
+      );
+    },
+    close() {
+      if (closed.signal.aborted) return;
+      closed.abort();
+      stopReturns();
+      clearTimeout(timer);
+      watching?.remove();
+      onMove = null;
+      live.view.destroy();
+      live.sheet.destroy();
+      live.root.remove();
+    },
+  };
+  views.set(map, () => live.view);
+  sayBackground();
+  return map;
+}

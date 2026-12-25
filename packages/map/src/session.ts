@@ -2,7 +2,7 @@ import config from '@arcgis/core/config.js';
 import has from '@arcgis/core/core/has.js';
 import identityManager from '@arcgis/core/identity/IdentityManager.js';
 import esriRequest from '@arcgis/core/request.js';
-import { mapError } from './errors.ts';
+import { type MapError, mapError } from './errors.ts';
 import { guard, type Identity, type MapSetup, register, signing } from './guards.ts';
 
 export type { MapSetup } from './guards.ts';
@@ -11,6 +11,13 @@ const identity = identityManager as unknown as Identity;
 // One object for the life of the page: the guards hold it.
 const current = {} as MapSetup;
 let installed = false;
+let wasAway = false;
+const returns = new Set<() => void>();
+/** When the person has signed in again. Returns what stops it. */
+export function onReturn(redraw: () => void): () => void {
+  returns.add(redraw);
+  return () => returns.delete(redraw);
+}
 let unsubscribe: (() => void) | undefined;
 
 function install(setup: MapSetup): void {
@@ -39,10 +46,17 @@ export async function startMaps(setup: MapSetup): Promise<void> {
   unsubscribe?.();
   // The maps keep their last image. The SDK asks the token again before its next request.
   unsubscribe = auth.subscribe(() => {
-    if (auth.getState().status !== 'signed-in') identity.destroyCredentials();
+    const away = auth.getState().status !== 'signed-in';
+    if (away) identity.destroyCredentials();
+    // What was asked in the meantime has failed, and the person may be another one.
+    else if (wasAway) for (const redraw of returns) redraw();
+    wasAway = away;
   });
   await renewCredentials();
 }
+
+/** A failure that stops nothing. */
+export const tell = (problem: MapError) => current.onProblem?.(problem);
 
 /** The SDK writes the tokens of the layers in a print: to call just before it does. */
 export async function renewCredentials(): Promise<void> {
