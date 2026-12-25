@@ -1,4 +1,5 @@
-// Instead of d3-array: these are all that is used, and the build keeps much more of it.
+// From d3-array 3.2.5, by Mike Bostock, under the licence in d3-array.LICENSE.txt: these are all that is used, and the
+// build keeps much more of the package.
 
 // The step of about `count` values, one, two or five times a power of ten, and the first and last multiples of it
 // from `low` to `high`. A step under one is written as minus its inverse, which is exact.
@@ -33,9 +34,12 @@ export function ticks(low: number, high: number, count: number): number[] {
   );
 }
 
-/** The value under which this share of the values are, between two of them if need be. Zero without values. */
+/**
+ * The value under which this share of the values are, between two of them if need be. What is not a number does not
+ * count. Zero without values.
+ */
 export function quantile(values: readonly number[], share: number): number {
-  const sorted = values.toSorted((a, b) => a - b);
+  const sorted = values.filter((value) => !Number.isNaN(value)).sort((a, b) => a - b);
   const place = (sorted.length - 1) * share;
   const before = sorted[Math.floor(place)] ?? 0;
   const after = sorted[Math.floor(place) + 1] ?? before;

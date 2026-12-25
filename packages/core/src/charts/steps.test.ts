@@ -23,3 +23,8 @@ test('the quantiles are those of d3, in any order', () => {
   }
   expect(quantile([], 0.5)).toBe(0);
 });
+test('what is not a number is left out of the quantiles, as in d3', () => {
+  const values = [5, Number.NaN, 1, 3, Number.NaN, 2];
+  for (const share of [0, 0.4, 0.5, 1]) expect(quantile(values, share)).toBe(d3.quantile(values, share));
+  expect(quantile([Number.NaN], 0.5)).toBe(0);
+});

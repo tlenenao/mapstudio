@@ -3,8 +3,8 @@ import { type Editor, Extension, Mark, mergeAttributes, Node } from '@tiptap/cor
 import type { StyleParseRule, TagParseRule } from '@tiptap/pm/model';
 import { runClass } from '../page/FrozenText.tsx';
 
-// What a text holds, as the packages of TipTap for each of them say it, without their Markdown and their rules of
-// typing: the editor uses neither.
+// What a text holds, from the packages of TipTap for each of them (@tiptap/extension-*, 3.35.3), by Tiptap GmbH, under
+// the licence in tiptap.LICENSE.txt. Without their Markdown and their rules of typing: the editor uses neither.
 
 export const ALIGNMENTS = ['left', 'center', 'right', 'justify'] as const satisfies Block['align'][];
 type Align = (typeof ALIGNMENTS)[number];
