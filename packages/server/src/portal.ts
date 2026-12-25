@@ -24,7 +24,7 @@ export async function askPortal(
 
 /**
  * The answers of the Portal, kept 5 minutes. `answers`: how many. `atOnce`: questions at the same time. Beyond,
- * `unavailable`: a flood must not reach the Portal. Null is not kept, nor a failure, whose message stays here.
+ * `unavailable`: a flood must not reach the Portal. `isFresh`: asks again, and keeps the new answer. Null is not kept, nor a failure, whose message stays here.
  */
 export function createMemory<T>({
   now,
@@ -34,15 +34,15 @@ export function createMemory<T>({
   now: () => Date;
   answers: number;
   atOnce: number;
-}): (key: string, ask: () => Promise<T | null>) => Promise<T | null> {
+}): (key: string, ask: () => Promise<T | null>, isFresh?: boolean) => Promise<T | null> {
   const kept = new Map<string, { answer: T; at: number }>();
   const asked = new Map<string, Promise<T | null>>();
-  return async (key, ask) => {
+  return async (key, ask, isFresh = false) => {
     const start = now().getTime();
     const known = kept.get(key);
     // Negative when the clock went back.
     const age = known ? start - known.at : -1;
-    if (known && age >= 0 && age < KEPT_MS) return known.answer;
+    if (!isFresh && known && age >= 0 && age < KEPT_MS) return known.answer;
     kept.delete(key);
     const current = asked.get(key);
     if (current) return current;

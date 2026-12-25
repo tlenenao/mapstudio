@@ -232,7 +232,7 @@ function sourceProblems(
  * judges the address of the setting. Without one it can judge neither the source nor the limits of the policy, and
  * leaves them to the browser.
  *
- * What cannot be seen from here: a protected layer behind another name of its host, a proxy or another service on
+ * What cannot be seen from here: a protected layer behind another name of its host, a proxy on another host or another service on
  * the same data. A WMS, a tiled map or any other image is refused on the host of a protected layer only, unless its
  * leaves are known. `VectorTileServer` is allowed there by name: tiles made from a protected layer would pass.
  */

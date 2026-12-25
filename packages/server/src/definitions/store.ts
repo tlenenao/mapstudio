@@ -175,17 +175,19 @@ export function createStore({
   return {
     revisionOf,
 
-    /** As it was at this revision when a version was named there, or else as it is now: no other one is kept. */
+    /** As it was at this revision: the present one, or one with a named version. No other one is kept. */
     async definitionAt(user: User, id: string, revision: number): Promise<Definition> {
       const row = await owned(database, user, id)
         .leftJoin('definition_versions as v', (join) =>
           join.onRef('v.definition_id', '=', 'definitions.id').on('v.revision', '=', revision),
         )
-        .select((select) => select.fn.coalesce('v.definition', 'definitions.definition').as('definition'))
+        .select(['definitions.revision', 'definitions.definition', 'v.definition as named'])
         .limit(1)
         .executeTakeFirst();
       if (!row) throw new ApiFailure('not-found');
-      return readStored(id, row.definition);
+      const definition = row.revision === revision ? row.definition : row.named;
+      if (!definition) throw new ApiFailure('conflict', { revision: row.revision });
+      return readStored(id, definition);
     },
 
     async list(

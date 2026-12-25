@@ -10,6 +10,8 @@ const MAX_LENGTH = 2000;
 // An escape that hides a sign of ASCII is refused, but for the space: `%3Ftoken%3D` is a query for a careless server.
 const PLAIN =
   /^https:\/\/[A-Za-z\d](?:[A-Za-z\d.-]*[A-Za-z\d])?(?::\d{1,5})?(?:\/(?!\.{1,2}(?:\/|$))(?:[\p{L}\p{N}_.~-]|%20|%[89A-Fa-f][\dA-Fa-f])+)*$/u;
+// Of escapes that hide others.
+const MAX_ESCAPES = 5;
 const LAYER = /\/(?:FeatureServer|MapServer)\/(?:0|[1-9]\d{0,8})$/;
 
 // The same few addresses are compared again and again: 300 layers with 300 protected ones took 2 seconds.
@@ -39,13 +41,20 @@ const canonical = remember((address: string): string | null => {
 export const isPlainAddress = (address: string): boolean => canonical(address) !== null;
 export const isLayerAddress = (address: string): boolean => LAYER.test(address) && isPlainAddress(address);
 
+// Without looking back, the time would grow as the square of the length.
+const withoutDots = (host: string) => host.replace(/(?<!\.)\.+$/, '');
+
 // What an address leads to, or null when nobody can say.
 const target = remember((address: string): { service: string; layer: string | null } | null => {
   if (address.length > MAX_LENGTH) return null;
   try {
     let text = address;
-    // Escapes may hide others. A broken one throws.
-    for (let next = decodeURIComponent(text); next !== text; next = decodeURIComponent(text)) text = next;
+    let hidden = 0;
+    // A broken escape throws.
+    for (let next = decodeURIComponent(text); next !== text; next = decodeURIComponent(text)) {
+      if (++hidden > MAX_ESCAPES) return null;
+      text = next;
+    }
     // The parser drops the user, the port and the query, and follows the `..`.
     const { protocol, hostname, pathname } = new URL(text.normalize('NFKC'));
     if (!/^https?:$/.test(protocol)) return null;
@@ -55,13 +64,14 @@ const target = remember((address: string): { service: string; layer: string | nu
       .replace(/;[^/]*/g, '')
       .replace(/\/+/g, '/')
       .toUpperCase()
-      // The doors of the other standards, WMS and WFS, have none.
-      .replace(/\/REST(?=\/SERVICES\/)/, '');
-    const found = /^(.*)\/(?:FEATURESERVER|MAPSERVER)(?:\/0*(\d+)(?=\/|$)|(?=\/|$))/.exec(path);
+      // One server has several doors: that of its port, `/arcgis`, those of its web adaptors, `/server`, and those of
+      // the other standards, WMS and WFS, without `/rest`.
+      .replace(/^.*\/SERVICES(?=\/)/, '');
+    const found = /^(.*)\/(?:FEATURESERVER|MAPSERVER)(?:\/(\d+)(?=\/|$)|(?=\/|$))/.exec(path);
     if (!found) return null;
-    const [, service = '', layer = null] = found;
+    const [, service = '', layer] = found;
     // A null layer: the whole service.
-    return { service: `${hostname.replace(/\.+$/, '')}${service}`, layer };
+    return { service: `${withoutDots(hostname)}${service}`, layer: layer?.replace(/^0+(?=\d)/, '') ?? null };
   } catch {
     return null;
   }
@@ -71,13 +81,13 @@ const target = remember((address: string): { service: string; layer: string | nu
 export const canReadAddress = (address: string): boolean => target(address) !== null;
 
 /**
- * One name for each layer, however its address is written: `http`, port, case, slashes, escapes, `MapServer` or
- * `FeatureServer` make no difference. To compare the rows of two requests, with the same limits as `sameLayer`. An
+ * One name for each layer, however its address is written: `http`, port, case, slashes, escapes, what comes before
+ * `/services`, `MapServer` or `FeatureServer` make no difference. To compare the rows of two requests, with the same limits as `sameLayer`. An
  * address that cannot be read is only itself.
  */
 export function layerId(address: string): string {
   const found = target(address);
-  return found ? `${found.service}/${found.layer ?? ''}` : address.replace(/\/+$/, '');
+  return found ? `${found.service}/${found.layer ?? ''}` : address.replace(/(?<!\/)\/+$/, '');
 }
 
 /** Whether it is a service, or a door that shows all its layers. */
@@ -91,7 +101,7 @@ export const isVectorTiles = (address: string): boolean =>
 const hostOf = remember((address: string): string | null => {
   try {
     const { protocol, hostname } = new URL(address);
-    return /^https?:$/.test(protocol) ? hostname.replace(/\.+$/, '') : null;
+    return /^https?:$/.test(protocol) ? withoutDots(hostname) : null;
   } catch {
     return null;
   }
@@ -104,8 +114,8 @@ export function maybeSameHost(a: string, b: string): boolean {
 
 /**
  * Whether two addresses MAY lead to the same rows. To refuse, never to allow: in doubt, true.
- * `http`, port, case, slashes, escapes, query, `MapServer` or `FeatureServer` make no difference, a whole service
- * is each of its layers, and an address that cannot be read is any layer.
+ * `http`, port, case, slashes, escapes, query, what comes before `/services`, `MapServer` or `FeatureServer` make no
+ * difference: two servers of one host are taken for one. A whole service is each of its layers, and an address that cannot be read is any layer.
  * Its limits: a service of maps and that of features may number their layers in another way, and neither another
  * name of the same host nor another service on the same data can be seen.
  */

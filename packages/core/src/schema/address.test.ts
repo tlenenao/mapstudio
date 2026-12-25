@@ -37,6 +37,10 @@ const SAME = [
   URL.replace('/rest/', '/').replace('FeatureServer/3', 'MapServer/WMSServer'),
   URL.replace('/rest/', '/').replace('FeatureServer/3', 'MapServer/WFSServer?service=WFS'),
   URL.replace('/rest/', '/').replace('FeatureServer/3', 'FeatureServer/WFSServer'),
+  // Another door of the same host: port 6443, or another web adaptor.
+  URL.replace('/server/', ':6443/arcgis/'),
+  URL.replace('/server/', '/'),
+  URL.replace('/server/', '/portal/sharing/servers/a1/'),
   // The whole service.
   URL.replace('/3', ''),
   URL.replace('/3', '/'),
@@ -77,6 +81,7 @@ test.each([
   'https://proxy.example/repairs',
   'https://gis.example/a%/FeatureServer/3',
   'https://gis.example/a%ff/FeatureServer/3',
+  `https://gis.example/%${'25'.repeat(20)}41/FeatureServer/3`,
   `https://gis.example/${'x'.repeat(5000)}/FeatureServer/3`,
 ])('nobody knows what "%.60s" leads to: it may be any layer', (address) => {
   expect(canReadAddress(address)).toBe(false);

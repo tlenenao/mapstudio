@@ -11,8 +11,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** Set on every route under /api but the public one. */
     user: User;
-    /** A web map, as this person sees it. The token stays inside. */
-    seeMap: (item: string) => ReturnType<MapReader>;
+    /** A web map, as this person sees it, now or 5 minutes ago at most. The token stays inside. */
+    seeMap: (item: string, isFresh: boolean) => ReturnType<MapReader>;
   }
   interface FastifyContextConfig {
     public?: boolean;
@@ -170,7 +170,7 @@ export function createSecurity(config: Config) {
         if (request.method !== 'GET' && request.method !== 'HEAD' && !ownLimit)
           limitWrites(user, request, reply);
         request.user = user;
-        request.seeMap = (item) => readMap(user, token, item, request.log);
+        request.seeMap = (item, isFresh) => readMap(user, token, item, request.log, isFresh);
       });
     },
   };

@@ -55,6 +55,12 @@ export const drawsOther = (before: Definition, now: Definition): boolean => {
   return mapsOf(now).some((map) => !isDeepStrictEqual(drawingOf(map), known.get(map.id)));
 };
 
+/** Whether a setting only hides the layer: the way out when it became protected. */
+function onlyHides(setting: LayerSetting, old: LayerSetting | undefined, isSameMap: boolean): boolean {
+  const before = old ?? (isSameMap ? neutralLayer(setting.key, setting.url) : null);
+  return before !== null && isDeepStrictEqual(setting, { ...before, visible: false });
+}
+
 /**
  * What the policies refuse in the maps of a definition, one at a time.
  * `before`: the definition that a save changes. Only what is new is judged then: a policy that came later must not
@@ -101,7 +107,8 @@ export function* refusalsOf(
     // By key: the first one, if there are several.
     const first = new Map(shown?.layers.toReversed().map((layer) => [layer.key, layer]));
     for (const [l, setting] of layers.entries()) {
-      if (isDeepStrictEqual(setting, oldSettings.get(setting.key))) continue;
+      const oldSetting = oldSettings.get(setting.key);
+      if (isDeepStrictEqual(setting, oldSetting) || onlyHides(setting, oldSetting, isSameMap)) continue;
       // An added layer is drawn from its own address.
       const facts = setting.added ? { url: setting.url, sublayers: [] } : first.get(setting.key)?.facts;
       yield* judge(`/layers/${l}`, setting, facts ?? 'map-not-seen');

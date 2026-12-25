@@ -37,7 +37,10 @@ function read(body: unknown) {
   if (!Buffer.isBuffer(body)) throw new ApiFailure('invalid');
   const { output, document } = parse(exportRequestSchema, outline(body));
   // Not the document: the work that follows is long.
-  return { output, revision: document.metadata.revision };
+  const drawnMaps = document.pages.flatMap(({ blocks }) =>
+    blocks.flatMap(({ id, content }) => (content.kind === 'map' ? [id] : [])),
+  );
+  return { output, revision: document.metadata.revision, drawnMaps };
 }
 
 export const exportRoutes =
@@ -147,10 +150,10 @@ export const exportRoutes =
       async (request, reply) => {
         const { user } = request;
         const id = idOf(request);
-        const { output, revision } = read(request.body);
+        const { output, revision, drawnMaps } = read(request.body);
         // A file never tells a revision that does not exist, nor does its trace.
         if (revision > (await store.revisionOf(user, id))) throw new ApiFailure('invalid');
-        await judge.forExport(request, await store.definitionAt(user, id, revision));
+        await judge.forExport(request, await store.definitionAt(user, id, revision), drawnMaps);
         const { raw } = reply;
         const stop = new AbortController();
         const stopFor = (reason: string) => stop.abort(new ApiFailure('unavailable', { reason }));

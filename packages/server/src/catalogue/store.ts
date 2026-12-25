@@ -121,12 +121,13 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
     },
 
     /**
-     * What decides the layers that a map may draw. `indicators`: those offered, and these exact versions, `repairs@3`,
-     * retired or not. `isWhole`: false when one of them cannot be read, for nobody can say what it protects. An
-     * unreadable policy signs nothing: its layer is closed.
+     * What decides the layers that a map may draw. `indicators`: the last version of each, and these exact versions,
+     * `repairs@3`, retired or not: retiring one says nothing of its small numbers. `isWhole`: false when one of them
+     * is missing or cannot be read, for nobody can say what it protects. An unreadable policy signs nothing: its
+     * layer is closed.
      */
-    async protection(refs: readonly string[], log: FastifyBaseLogger) {
-      const pairs = refs.map((ref) => ref.split('@'));
+    async protection(refs: ReadonlySet<string>, log: FastifyBaseLogger) {
+      const pairs = [...refs].map((ref) => ref.split('@'));
       const [rows, used] = await Promise.all([
         latest(),
         database
@@ -139,13 +140,12 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
           )
           .execute(),
       ]);
-      const offered = rows.filter(({ retired }) => !retired);
-      const all = [...offered.filter(({ kind }) => kind === 'indicator'), ...used];
+      const all = [...rows.filter(({ kind }) => kind === 'indicator'), ...used];
       const indicators = all.flatMap((row) => entryOf('indicator', row, log).content ?? []);
-      const policies = offered
-        .filter(({ kind }) => kind === 'layer-policy')
+      const policies = rows
+        .filter(({ kind, retired }) => kind === 'layer-policy' && !retired)
         .flatMap((row) => entryOf('layer-policy', row, log).content ?? []);
-      return { indicators, policies, isWhole: indicators.length === all.length };
+      return { indicators, policies, isWhole: used.length === refs.size && indicators.length === all.length };
     },
 
     /** Whether the entry is retired: publishing does not bring it back. */

@@ -190,6 +190,21 @@ test('a save is judged by what it changes', () => {
     { path: '/basemap' },
   ]);
 });
+test('hiding a layer that became protected is always allowed, showing it again is not', () => {
+  const strict = { policies: [POLICY], protectedLayers: PROTECTED };
+  const [shown, hidden] = [styled('heatmap'), styled('heatmap', { visible: false })];
+  expect(atSave(page({ layers: [shown] }), page({ layers: [hidden] }), strict)).toEqual([]);
+  // Without a setting until then.
+  const first = { ...neutralLayer('repairs', REPAIRS), visible: false };
+  expect(atSave(page({}), page({ layers: [first] }), strict)).toEqual([]);
+  expect(atSave(page({ layers: [shown] }), page({ layers: [] }), strict)).toEqual([]);
+  expect(atSave(page({ layers: [hidden] }), page({ layers: [shown] }), strict)).not.toEqual([]);
+  // Nor anything else at the same time.
+  const other = styled('heatmap', { visible: false, opacity: 0.5 });
+  expect(atSave(page({ layers: [shown] }), page({ layers: [other] }), strict)).not.toEqual([]);
+  const added = { ...first, added: true };
+  expect(atSave(page({}), page({ layers: [added] }), strict)).not.toEqual([]);
+});
 // The service does nothing else meanwhile: without memory, more than 5 minutes.
 test('many maps, layers and indicators are judged at once', () => {
   const address = (name: string, i: number) => `${HOST}/${name}${i}/FeatureServer/0`;

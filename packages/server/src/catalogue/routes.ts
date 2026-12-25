@@ -76,7 +76,7 @@ export function catalogueRoutes(
       },
     },
     async ({ log }) => {
-      const { policies, indicators } = await catalogue.offered(log);
+      const { policies, indicators } = await catalogue.protection(new Set(), log);
       return { items: signaturesToReview(policies, indicators) };
     },
   );

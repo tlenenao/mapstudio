@@ -64,7 +64,11 @@ describeWithDatabase('the policies of the layers', () => {
     });
   const retire = (id: string, base: number, retired: boolean) =>
     ada('POST', `/api/catalogue/layer-policy/${id}/retire`, { base, retired });
-  const exported = (call: Call, url: string, revision = 1) =>
+  const drawn = {
+    ...{ id: 'map-1', rect: { x: 0, y: 0, width: 10, height: 10 }, rotation: 0, alt: null },
+    content: { kind: 'map', files: { pdf: null, svg: null }, background: '#ffffff' },
+  };
+  const exported = (call: Call, url: string, revision = 1, blocks: object[] = []) =>
     service.app
       .inject({
         ...{ method: 'POST', url: `${url}/exports` },
@@ -76,7 +80,7 @@ describeWithDatabase('the policies of the layers', () => {
           output: 'pdf',
           document: {
             ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
-            pages: [{ format: 'square', blocks: [] }],
+            pages: [{ format: 'square', blocks }],
             metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision },
           },
         }),
@@ -203,6 +207,8 @@ describeWithDatabase('the policies of the layers', () => {
       return `/api/definitions/${body.id}`;
     };
     expect((await exported(reader, await made('repairs@2'))).status).toBe(200);
+    // Nobody can say what a version that is not there protects.
+    expect((await exported(reader, await made('repairs@3'))).status).toBe(503);
     expect(await exported(reader, await made('repairs@1'))).toEqual(
       refused({ kind: 'protected', layer: 'one' }),
     );
@@ -215,8 +221,35 @@ describeWithDatabase('the policies of the layers', () => {
     expect((await exported(reader, url)).status).toBe(200);
     expect((await reader('PATCH', url, addMap(PLAIN_MAP, 1))).body).toEqual({ revision: 2 });
     expect(await exported(reader, url, 2)).toEqual({ status: 503, body: { error: 'unavailable' } });
+    // Retired, it may still protect. To correct.
     await dana('POST', '/api/catalogue/indicator/repairs/retire', { base: 1, retired: true });
+    expect((await exported(reader, url, 2)).status).toBe(503);
+    await publish(dana, indicator({ version: 2 }), 'indicator');
     expect((await exported(reader, url, 2)).status).toBe(200);
+  });
+  test('retiring an indicator does not open its layer', async () => {
+    await publish(dana, indicator(), 'indicator');
+    const url = await open(reader, withMap(SECRET_MAP));
+    await dana('POST', '/api/catalogue/indicator/repairs/retire', { base: 1, retired: true });
+    expect(await exported(reader, url)).toEqual(refused({ kind: 'protected', layer: 'one' }));
+    // Its signature is still to review.
+    await publish(ada, policy(REPAIRS, { showsProtected: [{ indicator: 'repairs', threshold: 5 }] }));
+    expect((await exported(reader, url)).status).toBe(200);
+    await publish(dana, indicator({ version: 2, disclosureThreshold: 11 }), 'indicator');
+    expect((await ada('GET', '/api/signatures')).body.items).toHaveLength(1);
+  });
+  test('an export reads the web map again: it may have changed since the save', async () => {
+    await publish(dana, indicator(), 'indicator');
+    const url = await open(reader);
+    expect((await reader('PATCH', url, addMap(PLAIN_MAP, 1))).status).toBe(200);
+    portal.item = async () => Response.json(mapOf(REPAIRS));
+    expect(await exported(reader, url, 2)).toEqual(refused({ kind: 'protected', layer: 'one' }));
+  });
+  test('a file shows no map that the infographic does not have', async () => {
+    const [none, one] = [await open(reader), await open(reader, withMap(PLAIN_MAP))];
+    expect(await exported(reader, none, 1, [drawn])).toEqual({ status: 400, body: { error: 'invalid' } });
+    expect((await exported(reader, one, 1, [{ ...drawn, id: 'map-2' }])).status).toBe(400);
+    expect((await exported(reader, one, 1, [drawn])).status).toBe(200);
   });
   test('the export of a named version is judged by that version', async () => {
     await publish(dana, indicator(), 'indicator');
@@ -230,6 +263,13 @@ describeWithDatabase('the policies of the layers', () => {
     const patches = [{ op: 'remove', path: '/pages/0/blocks/0' }];
     expect((await reader('PATCH', url, retitle('', 1, { patches }))).body).toEqual({ revision: 2 });
     expect((await exported(reader, url, 1)).status).toBe(422);
+    expect((await exported(reader, url, 2)).status).toBe(200);
+  });
+  test('an old revision that was not kept is not exported: the present one says nothing of it', async () => {
+    const url = await open(reader, withMap(SECRET_MAP));
+    const patches = [{ op: 'remove', path: '/pages/0/blocks/0' }];
+    expect((await reader('PATCH', url, retitle('', 1, { patches }))).body).toEqual({ revision: 2 });
+    expect(await exported(reader, url, 1)).toEqual({ status: 409, body: { error: 'conflict', revision: 2 } });
     expect((await exported(reader, url, 2)).status).toBe(200);
   });
   test('an infographic without a map asks nothing of the Portal', async () => {

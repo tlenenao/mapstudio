@@ -23,14 +23,14 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
   async function rulesFor(
     { log, seeMap }: Asked,
     definition: Definition,
+    isFresh: boolean,
   ): Promise<Rules & { isWhole: boolean }> {
-    // All at once. Beyond what the reader takes, a map is not seen.
     const seeing = Promise.all(
-      [...itemsOf(definition, maps)].map(async (item) => [item, await seeMap(item)] as const),
+      [...itemsOf(definition, maps)].map(async (item) => [item, await seeMap(item, isFresh)] as const),
     );
     const [{ policies, indicators, isWhole }, seen] = await Promise.all([
       // The version that the page reads still hides its small numbers, whatever was published since.
-      catalogue.protection([...indicatorsOf(definition.pages)], log),
+      catalogue.protection(indicatorsOf(definition.pages), log),
       seeing,
     ]);
     return { policies, maps, isWhole, protectedLayers: protectedLayers(indicators), seen: new Map(seen) };
@@ -43,12 +43,16 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
   return {
     /** To call outside a transaction: it waits for the Portal. What it gives judges a change, inside one. */
     async forChange(asked: Asked, next: Definition) {
-      const rules = await rulesFor(asked, next);
+      const rules = await rulesFor(asked, next, false);
       return (before: Definition, now: Definition): void => refuse(now, rules, before);
     },
-    async forExport(asked: Asked, definition: Definition): Promise<void> {
-      if (mapsOf(definition).length === 0) return;
-      const rules = await rulesFor(asked, definition);
+    /** `drawnMaps`: the blocks of the file that hold a map. The web maps are read again: they may have changed. */
+    async forExport(asked: Asked, definition: Definition, drawnMaps: readonly string[]): Promise<void> {
+      const maps = new Set(mapsOf(definition).map(({ id }) => id));
+      // Nobody could judge it.
+      if (drawnMaps.some((id) => !maps.has(id))) throw new ApiFailure('invalid');
+      if (maps.size === 0) return;
+      const rules = await rulesFor(asked, definition, true);
       if (!rules.isWhole) throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
       refuse(definition, rules, null);
     },
