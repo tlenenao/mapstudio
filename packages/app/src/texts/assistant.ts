@@ -39,6 +39,16 @@ function periodText(period: Period): string {
   }
 }
 
+/** Beside the page that is proposed. */
+export const preview = {
+  title: 'Aperçu de la proposition',
+  loading: 'L’aperçu se prépare…',
+  failed: 'L’aperçu n’a pas pu être dessiné. Réessayez, ou annulez la proposition.',
+  marks: { added: 'Ajouté', changed: 'Modifié' },
+  map: 'Carte, dessinée dans l’éditeur',
+  missing: 'Non disponible',
+};
+
 /** Labels of the history, 200 characters at most. Never a word of the model. */
 export const labels = {
   addData: (type: DataBlock['type'], indicator: string, kind: ChartKind | null) =>
