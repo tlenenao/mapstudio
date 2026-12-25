@@ -454,6 +454,10 @@ test.describe('a failure', () => {
     'export-timeout': /Retirez des blocs/,
     unsupported: /Choisissez un autre/,
     'map-refused': /cartes.* trop lourdes.* Simplifiez/,
+    'in-use': /sert encore ailleurs\. Rechargez/,
+    'storage-quota': /fichiers gardés.* Prévenez la personne/,
+    'job-running': /Attendez sa fin ou annulez-le/,
+    'jobs-off': /Demandez-les à la personne/,
     'style-refused': /gestionnaire.* Changez son style ou retirez-la/,
   };
   test('says what to do next, for every code', async ({ page }) => {

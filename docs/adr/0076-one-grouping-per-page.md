@@ -16,13 +16,13 @@
   - La somme d'un champ qui vaut 0 ou 1 : c'est un effectif caché, que rien ne signale. Le compter avec une condition.
   - Une moyenne, une somme ou un centile d'un groupe assez grand : une valeur extrême peut s'y deviner.
   - Des groupes réunis disent que l'un des voisins est petit, sans dire lequel ni combien. Un zéro et un « tous » restent montrés.
-  - Un code en partie faux : si une partie des lignes d'une zone est hors liste, l'effectif de la zone est trop petit, et rien d'autre que le groupe « hors liste » ne le signale. Un taux de 0 % est celui des lignes connues.
+  - Un code en partie faux : si une partie des lignes d'une zone est hors liste, l'effectif de la zone est trop petit, et rien d'autre que le groupe « hors liste » ne le signale. Un taux de 0 % est celui des lignes connues. De même, sur une page limitée à la zone `Z03`, des lignes codées `z03` ne sont pas lues : la page montre 0, sans rien signaler, car elle ne demande que les lignes de sa zone.
   - L'habillage d'une carte qui dessinerait la couche elle-même.
 - **Conséquences** :
   - Une infographie déjà enregistrée s'ouvre sans rien perdre. Un bloc refusé dit ce qu'il faut retirer de la page, et l'export attend.
   - Un regroupement qui n'est pas un zonage a besoin de la liste de ses valeurs dans le catalogue.
   - Un bloc ne peut pas réunir les groupes d'une source protégée et ceux d'une autre source.
-  - Sur une couche, un seuil ne baisse plus : une valeur saisie trop haut y reste. L'administration dit combien d'autres indicateurs sont touchés. Un seuil publié vaut pour une page déjà ouverte à sa prochaine ouverture.
+  - Sur une couche, un seuil ne baisse plus : une valeur saisie trop haut y reste. Il en est de même pour les cartes : toutes les versions publiées protègent leur couche, et seule une signature l'ouvre. L'administration dit combien d'autres indicateurs sont touchés. Un seuil publié vaut pour une page déjà ouverte à sa prochaine ouverture.
   - Si l'adresse d'un indicateur protégé est illisible, son seuil vaut pour toutes les couches.
   - Le centile de « Autres » est calculé sur les lignes, donc jamais refusé d'après les données.
   - « Autres » par habitant n'est donné que si rien n'est hors liste : personne ne sait où habitent ces lignes, et le quotient serait faux.

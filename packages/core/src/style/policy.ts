@@ -46,10 +46,12 @@ export type LayerPolicy = z.infer<typeof layerPolicySchema>;
 // A layer that this indicator reads while it hides the numbers under its threshold.
 export type ProtectedLayer = { url: string; indicator: string; name: string; threshold: number };
 
-/** The layers whose rows an indicator reads while it hides its small numbers. */
-export const protectedLayers = (
-  indicators: readonly Pick<Indicator, 'id' | 'name' | 'source' | 'references' | 'disclosureThreshold'>[],
-): ProtectedLayer[] =>
+type Reader = Pick<Indicator, 'id' | 'name' | 'disclosureThreshold'> & {
+  source: { layerUrl: string };
+  references: readonly { source: { layerUrl: string } | null }[];
+};
+/** The layers whose rows an indicator reads while it hides its small numbers. Every version counts: see `readersOf`. */
+export const protectedLayers = (indicators: readonly Reader[]): ProtectedLayer[] =>
   indicators.flatMap(({ id, name, source, references, disclosureThreshold: threshold }) =>
     threshold === null
       ? []
@@ -67,7 +69,7 @@ export const signatureSchema = z.strictObject({
   // The threshold that was signed for, and that of the indicator now.
   signed: z.int(),
   threshold: z.int(),
-  // `source`: the indicator no longer reads this layer.
+  // `source`: no version of the indicator reads this layer.
   reason: z.enum(['threshold', 'source']),
 });
 export type Signature = z.infer<typeof signatureSchema>;
@@ -81,10 +83,11 @@ export const signaturesToReview = (
   return policies.flatMap(({ id: policy, layer, showsProtected }) =>
     showsProtected.flatMap(({ indicator, threshold: signed }) => {
       const read = layers.filter((one) => one.indicator === indicator);
-      const [first] = read;
-      if (!first) return [];
-      const { name, threshold } = first;
-      const isRead = read.some(({ url }) => sameLayer(url, layer));
+      const here = read.filter(({ url }) => sameLayer(url, layer));
+      const isRead = here.length > 0;
+      const [highest] = (isRead ? here : read).toSorted((a, b) => b.threshold - a.threshold);
+      if (!highest) return [];
+      const { name, threshold } = highest;
       if (isRead && threshold <= signed) return [];
       const reason = isRead ? ('threshold' as const) : ('source' as const);
       return [{ policy, layer, indicator, name, signed, threshold, reason }];
@@ -322,7 +325,7 @@ export function policyProblems(
     }
   }
 
-  if (labels) {
+  if (labels && labels !== 'none') {
     const { text, font } = labels;
     if (!settings.labelFonts.includes(font)) refuse('label', 'labels.font');
     if (policy?.labelFields) {

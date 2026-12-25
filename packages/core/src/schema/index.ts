@@ -19,6 +19,7 @@ export {
 export * from './indicator.ts';
 // The map schemas: each in its own file, so that they weigh nothing where nothing uses them.
 export * from './map.ts';
+export * from './map-settings.ts';
 export * from './migrate.ts';
 export * from './page-theme.ts';
 export * from './period.ts';

@@ -1,11 +1,11 @@
-import type { Block } from '@mapstudio/core';
+import { type Block, newMapBlock } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import type { Shown } from './live.ts';
 import { mayReopen, warningsOf } from './warnings.ts';
 
 const map = (id: string): Block => ({
-  ...{ id, type: 'map', mode: 'locked', alt: `Carte ${id}`, webmap: null, style: null, extent: 'auto' },
-  placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+  ...newMapBlock(id, { mode: 'grid', slot: 'main', order: 0, span: null }),
+  alt: `Carte ${id}`,
 });
 const shown = (changes: Partial<Shown>): Shown => ({
   ...{ picture: null, isLive: false, problem: null, lacks: [], lacksBackground: false },

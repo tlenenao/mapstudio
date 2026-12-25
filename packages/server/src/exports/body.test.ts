@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { afterEach, expect, test, vi } from 'vitest';
-import { outline, readOnce, release } from './body.ts';
+import { memberOf, outline, readOnce, release } from './body.ts';
 
 afterEach(() => void vi.restoreAllMocks());
 const MB = 1024 * 1024;
@@ -54,6 +54,24 @@ test('a body tells its size, which is the size it has', async () => {
   await expect(readOnce(stream('a'), '2', 10)).rejects.toThrow(invalid);
   await expect(readOnce(stream('abc'), '2', 10)).rejects.toThrow(invalid);
   await expect(readOnce(stream('a'), '11', 10)).rejects.toMatchObject({ code: 'too-large' });
+});
+
+test.each([
+  ['{"a":{"b":[1,2]},"c":3}', 'a', '{"b":[1,2]}'],
+  ['{"c":3 , "a" : "x\\"}, \\\\" }', 'a', '"x\\"}, \\\\"'],
+  // Inside a text, or deeper: not the member.
+  ['{"c":"\\"a\\":1","d":{"a":2},"a":[3]}', 'a', '[3]'],
+  // The one that `JSON.parse` keeps, whatever its spelling.
+  ['{"a":1,"\\u0061":2}', 'a', '2'],
+])('gives the bytes of a member of %s', (text, name, bytes) => {
+  const body = Buffer.from(text);
+  expect(memberOf(body, name).toString()).toBe(bytes);
+  expect(JSON.parse(bytes)).toEqual(JSON.parse(text)[name]);
+  // Not a copy.
+  expect(memberOf(body, name).buffer).toBe(body.buffer);
+});
+test('a member that is not there is refused', () => {
+  expect(() => memberOf(Buffer.from('{"b":{"a":1}}'), 'a')).toThrow('invalid');
 });
 test('a refused body gives its memory back at once', () => {
   const body = Buffer.allocUnsafeSlow(1000);

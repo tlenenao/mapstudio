@@ -11,7 +11,7 @@ import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { crc32 } from 'node:zlib';
 import { chromium } from '@playwright/test';
-import { FORMATS, newDefinition } from '../../packages/core/src/index.ts';
+import { FORMATS, newDefinition, newMapBlock } from '../../packages/core/src/index.ts';
 import { comparePictures, crossCheck } from './cross.mjs';
 import { coloursOf, compare, drawPdf, mapColoursOf, operatorsOf, pictureOf, readPdf } from './fidelity.mjs';
 import { readReferences } from './fixtures.mjs';
@@ -83,10 +83,7 @@ async function post(who, path, body, type = 'application/json') {
 const ids = {};
 // A file shows only the maps of its infographic: here, those of the references and of `manyMaps`.
 const maps = ['map', 'plain', 'turned', 'one', 'two', ...Array.from({ length: 20 }, (_, i) => `many-${i}`)];
-const blocks = maps.map((id, order) => ({
-  ...{ id, mode: 'auto', alt: null, type: 'map', webmap: null, style: null, extent: 'auto' },
-  placement: { mode: 'grid', slot: 'main', order, span: null },
-}));
+const blocks = maps.map((id, order) => newMapBlock(id, { mode: 'grid', slot: 'main', order, span: null }));
 const drawn = { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks }] };
 for (const who of ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth']) {
   const definition = JSON.stringify({ definition: drawn, layout: null });

@@ -6,6 +6,7 @@ import {
   neutralLayer,
   neutralSpec,
   newDefinition,
+  newMapBlock,
   type Renderer,
 } from '@mapstudio/core';
 import { expect, test } from 'vitest';
@@ -25,7 +26,7 @@ const SIMPLE: Renderer = {
 };
 const styled = (type: 'single' | 'heatmap', more: Partial<LayerSetting> = {}): LayerSetting => ({
   ...neutralLayer('repairs', REPAIRS),
-  style: { from: null, spec: neutralSpec(type), renderer: SIMPLE },
+  style: { from: null, spec: neutralSpec(type), renderer: SIMPLE, edited: false },
   ...more,
 });
 const feature = (key: string, url: string) => ({ key, facts: { url, sublayers: [] } });
@@ -33,16 +34,15 @@ const image = (key: string, url: string) => ({ key, facts: { url: null, sublayer
 const webMap = (layers: WebMap['layers'], basemap: WebMap['basemap'] = []): WebMap => ({ layers, basemap });
 const SEEN = webMap([feature('repairs', REPAIRS), feature('tools', TOOLS)]);
 
-// As version 3 of the definition writes a map. Without `layers`, as version 2 does.
 type Changes = { webmap?: string | null; layers?: LayerSetting[]; from?: MapContent['basemap']['source'] };
 const page = (...maps: Changes[]): Definition => {
   const definition = newDefinition('page-1');
-  const blocks = maps.map(({ webmap = MAP, layers, from }, i) => ({
-    ...{ id: `map-${i + 1}`, type: 'map', webmap, extent: 'auto' },
-    ...(layers && { layers }),
+  const blocks = maps.map(({ webmap = MAP, layers = [], from }, i) => ({
+    ...newMapBlock(`map-${i + 1}`, { mode: 'grid', slot: 'main', order: i, span: null }, webmap),
+    layers,
     ...(from && { basemap: { source: from, opacity: 1, grey: false } }),
   }));
-  return { ...definition, pages: [{ id: 'page-1', blocks }] } as unknown as Definition;
+  return { ...definition, pages: [{ id: 'page-1', blocks }] };
 };
 const PROTECTED = [{ url: REPAIRS, indicator: 'pannes', name: 'Pannes', threshold: 5 }];
 const rules = (changes: Partial<Rules> = {}): Rules => ({

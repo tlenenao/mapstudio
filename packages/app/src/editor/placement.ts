@@ -140,6 +140,8 @@ export function removeBlocks(draft: Definition, ids: readonly string[]): void {
   const { blocks } = pageOf(draft);
   for (let at = blocks.length - 1; at >= 0; at--)
     if (ids.includes((blocks[at] as Block).id)) blocks.splice(at, 1);
+  for (const block of blocks)
+    if (block.type === 'map' && block.link && ids.includes(block.link.block)) block.link = null;
 }
 
 export const spanOf = (grid: Grid, { width, height }: Pick<Rect, 'width' | 'height'>): Span => ({

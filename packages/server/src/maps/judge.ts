@@ -1,10 +1,10 @@
 import { setImmediate as pause } from 'node:timers/promises';
-import { type Definition, protectedLayers, refSchema } from '@mapstudio/core';
+import { type Definition, MAX_MAPS, protectedLayers, refSchema } from '@mapstudio/core';
 import type { FastifyRequest } from 'fastify';
 import type { createCatalogue } from '../catalogue/store.ts';
 import type { Deployment } from '../deployment.ts';
 import { ApiFailure } from '../failure.ts';
-import { itemsOf, MAX_MAPS, mapsOf, type Rules, refusalsOf } from './check.ts';
+import { itemsOf, mapsOf, type Rules, refusalsOf } from './check.ts';
 import type { Drawn } from './web-map.ts';
 
 /** The exact versions of the indicators that a definition reads, wherever they are in it. */
@@ -29,12 +29,12 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
   ): Promise<Rules & { isWhole: boolean }> {
     const items = new Set(
       itemsOf(definition, maps)
+        // It bounds what one request asks of the Portal: 4 maps and 4 basemaps, with 10 items each.
         .slice(0, MAX_MAPS)
         .flatMap(({ items }) => items),
     );
     const seeing = Promise.all([...items].map(async (item) => [item, await seeMap(item, isFresh)] as const));
     const [{ policies, indicators, isWhole }, seen] = await Promise.all([
-      // The version that the page reads still hides its small numbers, whatever was published since.
       catalogue.protection(indicatorsOf(definition.pages), log),
       seeing,
     ]);

@@ -53,7 +53,7 @@ const spec = (type: StyleType, more: Partial<StyleSpec> = {}): StyleSpec => ({
 });
 const styled = (style: StyleSpec | null, renderer = simple(8)): LayerSetting => ({
   ...neutralLayer('repairs', URL),
-  style: { from: 'repairs@2', spec: style, renderer },
+  style: { from: 'repairs@2', spec: style, renderer, edited: false },
 });
 const label = (more: Partial<Label> = {}): Label => ({
   text: { from: 'field', field: 'name' },
@@ -198,6 +198,7 @@ test('without a policy, only free colours and experts are limited, by the deploy
 
 test('a label has a font of the print server', () => {
   expect(found(labelled({ font: 'Other' }), null)).toEqual(['label labels.font']);
+  expect(found({ ...labelled(), labels: 'none' }, null)).toEqual([]);
   expect(found(labelled(), OPEN, { labelFonts: [] })).toEqual(['label labels.font']);
 });
 
@@ -440,6 +441,11 @@ test('a signature is to review when its indicator hides more, or reads another l
   expect(review(pannes(5, OTHER))).toEqual([{ ...signature, threshold: 5, reason: 'source' }]);
   // The layer to sign for is another one, whatever the threshold.
   expect(review(pannes(11, OTHER))).toEqual([{ ...signature, threshold: 11, reason: 'source' }]);
+  // Of all its versions, the highest threshold on this layer counts, and one that moved away changes nothing.
+  expect(review(pannes(null), pannes(5), pannes(11), pannes(20, OTHER))).toEqual([
+    { ...signature, threshold: 11, reason: 'threshold' },
+  ]);
+  expect(review(pannes(5), pannes(20, OTHER))).toEqual([]);
   // Read as a reference, or by the other door of the service.
   expect(review(pannes(5, OTHER, URL))).toEqual([]);
   expect(review(pannes(5, URL.replace('Feature', 'Map')))).toEqual([]);
