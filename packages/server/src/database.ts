@@ -5,6 +5,7 @@ import type {
   FormatId,
   FrozenLayout,
   JsonPatch,
+  QuotaKind,
 } from '@mapstudio/core';
 import { type ColumnType, Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
@@ -39,6 +40,8 @@ export type Database = {
     revision: number;
     change_id: string;
     author: string;
+    /** The author accepted what the assistant proposed. */
+    assistant: ColumnType<boolean, boolean | undefined>;
     label: string;
     patches: Json<JsonPatch[]>;
     created_at: Date;
@@ -53,7 +56,7 @@ export type Database = {
     layout: ColumnType<FrozenLayout | null, string | null, string | null>;
     created_at: Date;
   };
-  /** One row for each file given: its trace, and the count of the day. */
+  /** One row for each file given: its trace. The count of the day is in the audit. */
   exports: {
     id: string;
     definition_id: string;
@@ -106,6 +109,10 @@ export type Database = {
     /** Marked by the purge. Null: in use, or not looked at yet. */
     unused_since: ColumnType<Date | null, never, Date | null>;
   };
+  /** How many times, for each day. Nothing else: neither who, nor when, nor on what. */
+  counters: { day: ColumnType<Date, string, never>; name: string; bucket: number; count: number };
+  /** What was changed only. An empty name: everyone. */
+  quotas: { username: string; kind: QuotaKind; value: number };
   /** One row at most. */
   purge_clock: { single: ColumnType<true, never, never>; trusted_at: Date; date: Date; seen_at: Date };
   audit: AuditTable;

@@ -125,22 +125,11 @@ describeWithDatabase('the exports', () => {
     const username = `person-${randomUUID()}`;
     return { username, url: await open(service.as(username)) };
   };
-  const spend = async (username: string, url: string, count: number, at = service.clock.now) => {
-    await database
-      .insertInto('exports')
-      .values(
-        Array.from({ length: count }, () => ({
-          id: randomUUID(),
-          definition_id: url.split('/').at(-1) as string,
-          output: 'pdf' as const,
-          author: username,
-          revision: 1,
-          sha256: '',
-          created_at: new Date(at),
-        })),
-      )
-      .execute();
-  };
+  const spend = (username: string, count: number, at = service.clock.now) =>
+    sql`insert into audit (at, actor, action, detail)
+      select ${new Date(at)}::timestamptz, ${username}, 'export', '{}' from generate_series(1, ${count}::int)`.execute(
+      database,
+    );
 
   test.each([
     ['pdf', 'application/pdf'],
@@ -310,25 +299,38 @@ describeWithDatabase('the exports', () => {
 
   test('30 exports a day for each person', async () => {
     const { username, url } = await person();
-    await spend(username, url, 29);
+    await spend(username, 29);
     expect((await send(username, url)).statusCode).toBe(200);
     const refused = await send(username, url);
     expect([refused.statusCode, refused.json()]).toEqual([429, { error: 'export-quota' }]);
-    expect(await rows(username)).toHaveLength(30);
+    // The refused one left no trace.
+    expect(await rows(username)).toHaveLength(1);
     const other = await person();
     expect((await send(other.username, other.url)).statusCode).toBe(200);
   });
   test('a new day starts at midnight', async () => {
     const { username, url } = await person();
     // 10:00 in the service.
-    await spend(username, url, 30, service.clock.now - 10 * HOUR - 1);
+    await spend(username, 30, service.clock.now - 10 * HOUR - 1);
     expect((await send(username, url)).statusCode).toBe(200);
-    await spend(username, url, 29, service.clock.now - 10 * HOUR);
+    await spend(username, 29, service.clock.now - 10 * HOUR);
     expect((await send(username, url)).statusCode).toBe(429);
+  });
+  test('an infographic deleted for good gives back no export of the day', async () => {
+    const { username, url } = await person();
+    await spend(username, 28);
+    const call = service.as(username);
+    let last = url;
+    for (const status of [200, 200, 429]) {
+      expect((await send(username, last)).statusCode).toBe(status);
+      await call('DELETE', last);
+      expect((await call('DELETE', `/api/bin/${last.split('/').at(-1)}`)).status).toBe(204);
+      last = await open(call);
+    }
   });
   test('one at a time for each person, so that two do not both pass for the last one of the day', async () => {
     const { username, url } = await person();
-    await spend(username, url, 29);
+    await spend(username, 29);
     const release = Promise.withResolvers<Response>();
     renderer.answer = () => release.promise;
     const first = send(username, url);

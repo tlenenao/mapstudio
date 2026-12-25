@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
 import {
+  type ApiErrorCode,
   type ComputedDocument,
   type Definition,
   type DefinitionRecord,
@@ -24,9 +25,10 @@ import { editionRoutes } from '../editions/routes.ts';
 import { ApiFailure, parse, reasonOf } from '../failure.ts';
 import { createFiles, type OpenFile } from '../files/store.ts';
 import type { Judge } from '../maps/judge.ts';
+import type { Counters } from '../ops/counters.ts';
+import type { QuotaStore } from '../quotas/store.ts';
 import { outline, piecesOf, readOnce, release } from './body.ts';
 
-const EXPORTS_PER_DAY = 30;
 // The memory of the service holds no more: scripts/pdf-checks/run.mjs measures it.
 const EXPORTS_AT_ONCE = 2;
 // The renderer gives itself 60 seconds for an A3 page. It answers before this.
@@ -34,6 +36,17 @@ const TIMEOUT_MS = 75_000;
 // To take the file. A proxy takes it at once; without a limit, one person would keep both places.
 const TAKING_MS = 60_000;
 const KEPT_MS = 90 * 24 * 3_600_000;
+const LEFT = 'CLIENT_LEFT';
+// Refused as they should be: nothing for the person who looks after the service.
+const NOT_FAILED = new Set<ApiErrorCode>([
+  'unauthenticated',
+  'forbidden',
+  'not-found',
+  'conflict',
+  'style-refused',
+  'quota',
+  'export-quota',
+]);
 const TYPES: Record<ExportOutput, string> = {
   pdf: 'application/pdf',
   'pdf-accessible': 'application/pdf',
@@ -68,23 +81,34 @@ export const exportRoutes =
     store: ReturnType<typeof createStore>,
     judge: Judge,
     { database, config, fetch, now, newId }: Dependencies,
+    counters: Counters,
+    running: string[],
+    quotas: QuotaStore,
   ): ((app: FastifyInstance) => Promise<void>) =>
   async (app) => {
     const dayOf = new Intl.DateTimeFormat('en', { timeZone: config.timeZone, dateStyle: 'short' });
-    // The person of each export in progress. In memory: one process only (ADR-30).
-    const running: string[] = [];
+    // An error in the middle of a file may also reach the hook: once is enough.
+    const counted = new WeakSet<object>();
+    function failed(error: unknown): void {
+      const failure = error instanceof ApiFailure ? error : new ApiFailure('unavailable');
+      if (NOT_FAILED.has(failure.code) || failure.reason === LEFT || counted.has(failure)) return;
+      counted.add(failure);
+      void counters.add(`export-failed-${failure.code}`);
+    }
     const files = createFiles({ database, now, newId });
 
+    // In the audit, where each file has one line, written with it: the trace goes with its infographic, not this.
     async function countToday(username: string): Promise<number> {
       const at = now();
       const lately = await database
-        .selectFrom('exports')
-        .select('created_at')
-        .where('author', '=', username)
+        .selectFrom('audit')
+        .select('at')
+        .where('actor', '=', username)
+        .where('action', 'in', ['export', 'edition'])
         // The longest day, when the clocks go back.
-        .where('created_at', '>', new Date(at.getTime() - 25 * 3_600_000))
+        .where('at', '>', new Date(at.getTime() - 25 * 3_600_000))
         .execute();
-      return lately.filter(({ created_at }) => dayOf.format(created_at) === dayOf.format(at)).length;
+      return lately.filter((line) => dayOf.format(line.at) === dayOf.format(at)).length;
     }
 
     // The file as it comes: held here, two of them would not fit in the memory beside the requests.
@@ -138,7 +162,9 @@ export const exportRoutes =
         await keep(hash.digest('hex'));
       } catch (error) {
         // Fastify writes it in the log.
-        throw new ApiFailure('unavailable', { reason: reasonOf(error) });
+        const failure = new ApiFailure('unavailable', { reason: reasonOf(error) });
+        failed(failure);
+        throw failure;
       } finally {
         // Also when the person leaves. Nothing, once it is kept.
         await copy?.drop();
@@ -165,7 +191,7 @@ export const exportRoutes =
     ): Promise<T> {
       const { username } = request.user;
       // The client left while the Portal answered: no event will give the place back.
-      if (raw.closed) throw new ApiFailure('unavailable', { reason: 'CLIENT_LEFT' });
+      if (raw.closed) throw new ApiFailure('unavailable', { reason: LEFT });
       // One for each person: the other place is for someone else, and the count of the day needs no more.
       if (running.length >= EXPORTS_AT_ONCE || running.includes(username)) throw new ApiFailure('busy');
       running.push(username);
@@ -174,7 +200,7 @@ export const exportRoutes =
       const stop = (reason: string) => stopping.abort(new ApiFailure('unavailable', { reason }));
       const closed = new Promise<void>((resolve) => {
         raw.once('close', () => {
-          stop('CLIENT_LEFT');
+          stop(LEFT);
           resolve();
         });
       });
@@ -194,7 +220,11 @@ export const exportRoutes =
     }
     /** The quota of the day, then the maps, before anything is drawn. Gives the blocks that it judged. */
     async function allow(request: FastifyRequest, definition: Definition): Promise<Set<string>> {
-      if ((await countToday(request.user.username)) >= EXPORTS_PER_DAY) throw new ApiFailure('export-quota');
+      const { username } = request.user;
+      const quota = await quotas.of(username, 'exports');
+      // Tomorrow would change nothing.
+      if (quota === 0) throw new ApiFailure('forbidden');
+      if ((await countToday(username)) >= quota) throw new ApiFailure('export-quota');
       return judge.forExport(request, definition);
     }
     /** Only the present revision is judged, and only the maps that it holds. */
@@ -218,9 +248,17 @@ export const exportRoutes =
     );
     app.post(
       '/definitions/:id/exports',
-      { bodyLimit: MAX_EXPORT_BYTES, config: { ownLimit: true } },
+      {
+        ...{ bodyLimit: MAX_EXPORT_BYTES, config: { ownLimit: true } },
+        // Not on the whole plugin: an edition that fails is not an export.
+        onError: async (_, { raw }, error) => {
+          // Of a body cut because the client left, the code says « invalid ».
+          if (!raw.closed) failed(error);
+        },
+      },
       (request, reply) =>
         inPlace(request, reply, async (place) => {
+          const start = now().getTime();
           const { user } = request;
           const { username } = user;
           const id = idOf(request);
@@ -278,6 +316,8 @@ export const exportRoutes =
               request.log.warn({ reason: reasonOf(error) }, 'export not kept');
               await database.transaction().execute((trx) => trace(trx, null));
             }
+            // Nobody waits for it.
+            void counters.add(`export-${output}`, now().getTime() - start);
           });
           if (warnings.length > 0) reply.header(EXPORT_WARNINGS_HEADER, warnings.join());
           // The address of the copy, once the file is received. Absent: there is no room for one.

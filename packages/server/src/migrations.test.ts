@@ -23,6 +23,12 @@ describeWithDatabase('migrations', () => {
     ).rows;
   const store = createStore({ database, now: () => new Date(), newId: () => crypto.randomUUID() });
 
+  /** This one, and all that follow. */
+  async function undoFrom(name: string) {
+    const names = Object.keys(migrations);
+    for (const _ of names.slice(names.indexOf(name))) await migrate(context.url, 'down');
+  }
+
   test('two services that start at once migrate once', async () => {
     for (let i = 0; i < 5; i++) {
       await Promise.all([1, 2, 3].map(() => migrate(context.url, 'up')));
@@ -64,19 +70,73 @@ describeWithDatabase('migrations', () => {
     await migrate(context.url, 'up');
     expect(await store.read(user, created.id)).toEqual(created);
   });
-  test('the styles of maps and all that came after, undone and done again, leave the work of everyone as it was', async () => {
+  test('the styles of the maps undone, with all that follows, and done again leave the work of everyone as it was', async () => {
     const created = await store.create(user, { definition: newDefinition('page-1'), layout: null });
     const policy = sql`select content from catalogue_entries where kind = 'layer-policy'`;
     await sql`insert into catalogue_entries (kind, id, version, content, retired, created_at)
       values ('layer-policy', 'repairs', 1, '{"id":"repairs"}', false, now())`.execute(database);
-    const names = Object.keys(migrations);
-    for (const _ of names.slice(names.indexOf('0005-map-styles'))) await migrate(context.url, 'down');
+    await undoFrom('0005-map-styles');
     expect(
       (await catalogue()).some((row) => (row as { table_name: string }).table_name === 'map_styles'),
     ).toBe(false);
     await migrate(context.url, 'up');
     expect(await store.read(user, created.id)).toEqual(created);
     expect((await policy.execute(database)).rows).toEqual([{ content: { id: 'repairs' } }]);
+  });
+  test('the changes stored before keep their rows, and are those of the person', async () => {
+    const { id } = await store.create(user, { definition: newDefinition('page-1'), layout: null });
+    await sql`insert into definition_changes (definition_id, revision, change_id, author, label, patches, created_at)
+      values (${id}::uuid, 2, ${crypto.randomUUID()}::uuid, 'amber', 'Avant', '[]', now())`.execute(database);
+    await undoFrom('0006-assistant-changes');
+    await migrate(context.url, 'up');
+    const { rows } = await sql`select author, label, assistant from definition_changes
+      where definition_id = ${id}::uuid`.execute(database);
+    expect(rows).toEqual([{ author: 'amber', label: 'Avant', assistant: false }]);
+  });
+  test('a base in use before the kept files keeps every row, up and down', async () => {
+    await undoFrom('0009-files');
+    await sql`truncate definitions, catalogue_entries, assets cascade`.execute(database);
+    const { id } = await store.create(user, { definition: newDefinition('page-1'), layout: null });
+    const [day, at] = [sql`'2026-01-15'::date`, sql`'2026-01-15T10:00:00Z'::timestamptz`];
+    for (const row of [
+      sql`definition_changes values (${id}::uuid, 2, gen_random_uuid(), 'amber', 'Avant', '[]', ${at}, true)`,
+      sql`definition_versions values (gen_random_uuid(), ${id}::uuid, 1, 'V', 'amber', '{}', null, ${at})`,
+      sql`edit_locks values (${id}::uuid, 'amber', gen_random_uuid(), ${at})`,
+      sql`exports values (gen_random_uuid(), ${id}::uuid, 'pdf', 'amber', 1, 'x', ${at})`,
+      sql`catalogue_entries values ('indicator', 'repairs', 1, '{}', false, null, null, ${at})`,
+      sql`assets values (gen_random_uuid(), 'amber', 'image/png', 1, 1, 'a', 'x', ${at})`,
+      sql`map_styles values ('style', 1, 'amber', 'layer', '{}', '{}', false, ${at})`,
+      sql`counters values (${day}, 'open', 1, 3)`,
+      sql`quotas values ('', 'exports', 10)`,
+    ])
+      await sql`insert into ${row}`.execute(database);
+    const columns = Map.groupBy(
+      (await catalogue()) as { table_name: string; column_name: string }[],
+      (column) => column.table_name,
+    );
+    expect(columns.size).toBe(10);
+    // Of the tables and the columns of that time.
+    const rows = async () => {
+      const all = [];
+      for (const [table, of] of columns)
+        all.push([
+          table,
+          (
+            await sql`select ${sql.join(of.map((one) => sql.ref(one.column_name)))} from ${sql.table(table)}`.execute(
+              database,
+            )
+          ).rows,
+        ]);
+      return all;
+    };
+    const before = await rows();
+    for (const [table, some] of before) expect([table, some?.length]).toEqual([table, 1]);
+    await migrate(context.url, 'up');
+    expect(await rows()).toEqual(before);
+    await undoFrom('0009-files');
+    expect(await rows()).toEqual(before);
+    await migrate(context.url, 'up');
+    expect(await rows()).toEqual(before);
   });
   test('a migration that fails halfway leaves nothing behind, and the next start repairs it', async () => {
     const broken = {

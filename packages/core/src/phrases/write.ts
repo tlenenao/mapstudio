@@ -7,10 +7,10 @@ import { plainText, typeset } from '../text/index.ts';
 import { TEMPLATES } from './templates.ts';
 
 // `start` and `end` are places in `plainText(text)`, before `typeset`, which may add characters. `value` is a key of the `values` of the fact, or "subject".
-type Span = { start: number; end: number; fact: string; value: string };
+export type Span = { start: number; end: number; fact: string; value: string };
 export type Written = { text: RichText; facts: readonly string[]; spans: readonly Span[] };
 
-const VERBS = {
+export const VERBS = {
   is: ['est', 'sont'],
   remains: ['reste', 'restent'],
   stable: ['stable', 'stables'],
@@ -93,7 +93,13 @@ function write(fact: Fact, name: string, unit: string): string {
     case 'period': {
       const quarter = unitOf(value.key) === 'quarter';
       const before = name === 'period' ? (quarter ? 'au ' : 'en ') : quarter ? 'le ' : '';
-      return before + formatPeriodKey(value.key);
+      // As a rank: "2ᵉ trim.", "1ᵉʳ trim.".
+      return (
+        before +
+        formatPeriodKey(value.key)
+          .replace(/^(\d)e /, '$1ᵉ ')
+          .replace(/^1er /, '1ᵉʳ ')
+      );
     }
     case 'name':
       if (name === 'breakdown') return breakdownOf(value.text);
@@ -104,14 +110,10 @@ function write(fact: Fact, name: string, unit: string): string {
 }
 
 type Phrase = { text: string; spans: Span[] };
-function phrase(fact: Fact, wording = 0): Phrase {
+/** A template, filled with a fact. */
+export function render(fact: Fact, template: string): Phrase {
   const { id, word, values, provisional } = fact;
   const sentence = clean(fact.subject.sentence?.subject ?? '');
-  const templates = templatesOf(fact)[sentence ? 'sentence' : 'name'];
-  // The same fact always has the same wording. `wording`: 1 for the other one.
-  const chosen = Array.from(id).reduce((sum, letter) => sum + (letter.codePointAt(0) as number), wording);
-  const template = templates[chosen % templates.length] as string;
-
   const key = values.period ?? values.to;
   const { unit, each, before } = UNITS[unitOf(key?.kind === 'period' ? key.key : '')];
   const up = word === 'up' || word === 'above';
@@ -146,6 +148,15 @@ function phrase(fact: Fact, wording = 0): Phrase {
   // The catalogue writes the subject as inside a sentence; a name alone is copied as it is.
   if (sentence) text = text.replace(/^\p{Ll}/u, (letter) => letter.toUpperCase());
   return { text: provisional ? `${text} (données provisoires)` : text, spans };
+}
+function phrase(fact: Fact, wording = 0): Phrase {
+  const templates = templatesOf(fact)[clean(fact.subject.sentence?.subject ?? '') ? 'sentence' : 'name'];
+  // The same fact always has the same wording. `wording`: 1 for the other one.
+  const chosen = Array.from(fact.id).reduce(
+    (sum, letter) => sum + (letter.codePointAt(0) as number),
+    wording,
+  );
+  return render(fact, templates[chosen % templates.length] as string);
 }
 
 function assemble(kind: Paragraph['kind'], facts: readonly Fact[], end = '.', wording = 0): Written {
