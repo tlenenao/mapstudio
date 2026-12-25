@@ -6,7 +6,7 @@ import { expect, test } from 'vitest';
 const root = resolve(import.meta.dirname, '..');
 const names = ['app', 'auth', 'core', 'data', 'map', 'render', 'server', 'ui'];
 const read = (file: string) => readFileSync(resolve(root, file), 'utf8');
-const tracked = execFileSync('git', ['ls-files', '-z', 'package.json', 'packages'], {
+const tracked = execFileSync('git', ['ls-files', '-z', 'package.json', 'packages', 'widget'], {
   cwd: root,
   encoding: 'utf8',
 })
