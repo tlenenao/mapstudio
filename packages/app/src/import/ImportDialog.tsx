@@ -7,12 +7,14 @@ import {
   type TypedTable,
 } from '@mapstudio/core';
 import { Button, Dialog, Select, TextField } from '@mapstudio/ui';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { Checked, words } from '../blocks/DataFields.tsx';
+import { commandOf } from '../editor/keyboard.ts';
 import type { EditorStore } from '../editor/store.ts';
 import { FileEntry } from '../FileEntry.tsx';
 import { importTexts as say } from '../texts/import.ts';
+import { MAX_ROWS } from './cells.ts';
 import styles from './import.module.css';
 import { ImportError, type ReadResult, readFile, readPasted, type Sheet } from './read.ts';
 import { type EditTable, TableEditor } from './TableEditor.tsx';
@@ -33,6 +35,7 @@ import {
 /** Adds a block of the table to the page. False: it was refused, and nothing changed. */
 export type AddTable = (table: TypedTable, form: Form) => boolean;
 
+const NO_STEP = { past: [], future: [], field: undefined };
 const isDay = (day: string) =>
   isoDateSchema.safeParse(day).success && day >= '1900-01-01' && day <= '2200-12-31';
 const named = (check: (text: string) => string | null) => (text: string) =>
@@ -42,6 +45,12 @@ const messageOf = (error: unknown) => {
   return (error.detail && say.details[error.detail]) ?? say.failures[error.code];
 };
 
+type Draft = { table: TypedTable; read: Read | null; isKept?: true };
+type Action = keyof typeof say.actions;
+/** What was there before it, or after it once undone. */
+type Kept = { draft: Draft; action: Action };
+// Each one holds a whole table.
+const MAX_STEPS = 50;
 type Read = ReadResult & { sheet: number; isHeader: boolean; guessed: boolean; shortened: number };
 /** What the author must check in what was read. */
 function noticesOf(
@@ -50,15 +59,16 @@ function noticesOf(
 ): string[] {
   const own = sheets[sheet];
   if (!own) return [];
+  // The names of the columns are not one of the rows.
+  const rows = (own.cut?.rows ?? 0) + Math.max(0, own.rows.length - Number(read.isHeader) - MAX_ROWS);
+  const unsure = own.ambiguous.filter((rank) => columns[rank]?.kind === 'number');
   const { notices } = say;
   const has = (kind: 'time' | 'duration') => own.lost.some((one) => one.kind === kind);
   return [
     read.guessed ? notices.header : '',
     guessedEncoding ? notices.encoding : '',
-    own.cut ? notices.cut(own.cut.rows, own.cut.columns) : '',
-    own.ambiguous.length > 0
-      ? notices.ambiguous(own.ambiguous.map((rank) => columns[rank]?.name ?? '').join(', '))
-      : '',
+    rows > 0 || own.cut?.columns ? notices.cut(rows, own.cut?.columns ?? 0) : '',
+    unsure.length > 0 ? notices.ambiguous(unsure.map((rank) => columns[rank]?.name ?? '').join(', ')) : '',
     own.unreadable > 0 ? notices.unreadable(own.unreadable) : '',
     own.hidden.rows + own.hidden.columns > 0 ? notices.hidden : '',
     has('time') ? notices.time : '',
@@ -85,7 +95,15 @@ export function ImportDialog({
 }): ReactNode {
   const definition = useStore(store, ({ history }) => history.definition);
   const kept = definition.tables.find(({ id }) => id === edited);
-  const [draft, setDraft] = useState<{ table: TypedTable; read: Read | null; isKept?: true } | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [told, setTold] = useState('');
+  // Of the table that is not on the page yet. `field`: typed in one go, one step.
+  const steps = useRef<{ past: Kept[]; future: Kept[]; field: string | undefined }>(NO_STEP);
+  // On the page, the steps are those of its history: only those that were made here are undone here.
+  const [before] = useState(() => store.getState().history.past.length);
+  const undone = useRef(0);
+  // What follows once the person gives up the table.
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const [form, setForm] = useState<Form>('table');
   const [isBusy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -95,9 +113,11 @@ export function ImportDialog({
   const start = (read: Omit<Read, 'isHeader' | 'guessed' | 'shortened'> | null, name = '') => {
     const rows = read?.sheets[read.sheet]?.rows ?? [];
     const { isHeader, guessed } = hasHeader(rows);
-    const { shortened, ...grid } = read ? gridOf(rows, isHeader) : { ...emptyGrid(), shortened: 0 };
+    const texts = read?.sheets[read.sheet]?.texts;
+    const { shortened, ...grid } = read ? gridOf(rows, isHeader, texts) : { ...emptyGrid(), shortened: 0 };
     const about = { source: draft?.table.source ?? '', date: draft?.table.date ?? '' };
     setError('');
+    steps.current = NO_STEP;
     setDraft({
       table: { id: crypto.randomUUID(), name: words(200)(name) ? '' : name, ...about, ...grid },
       read: read && { ...read, isHeader, guessed, shortened },
@@ -157,9 +177,56 @@ export function ImportDialog({
   const isTooLong = table !== undefined && used + sizeOfTable(table) > MAX_TABLES_LENGTH;
   const fits = (next: TypedTable) =>
     used + sizeOfTable(next) <= Math.max(MAX_TABLES_LENGTH, table ? used + sizeOfTable(table) : 0);
-  const change = (action: keyof typeof say.actions, recipe: (draft: Definition) => void, field?: string) => {
+  const put = (next: Draft, action: Action, field?: string) => {
+    if (!draft) return;
+    const { past, field: last } = steps.current;
+    const isSame = field !== undefined && field === last;
+    steps.current = {
+      past: isSame ? past : [...past, { draft, action }].slice(-MAX_STEPS),
+      ...{ future: [], field },
+    };
+    setTold('');
+    setDraft(next);
+  };
+  const travel = (isBack: boolean) => {
+    const { history, undo, redo } = store.getState();
+    if (kept) {
+      const step = isBack ? history.past.at(-1) : history.future[0];
+      if (!step || (isBack ? history.past.length <= before : undone.current === 0)) return;
+      if (isBack) undo();
+      else redo();
+      undone.current += isBack ? 1 : -1;
+      setTold((isBack ? say.undone : say.redone)(step.label));
+      return;
+    }
+    const { past, future } = steps.current;
+    const step = isBack ? past.at(-1) : future[0];
+    if (!step || !draft) return;
+    const here = { draft, action: step.action };
+    steps.current = isBack
+      ? { past: past.slice(0, -1), future: [here, ...future], field: undefined }
+      : { past: [...past, here], future: future.slice(1), field: undefined };
+    setDraft(step.draft);
+    setTold((isBack ? say.undone : say.redone)(say.actions[step.action]));
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    // A text being typed has its own.
+    if ((event.target as Element).closest('input:not([type=checkbox]), textarea')) return;
+    const command = commandOf(event.nativeEvent);
+    if (command?.kind !== 'undo' && command?.kind !== 'redo') return;
+    event.preventDefault();
+    travel(command.kind === 'undo');
+  };
+  /** Asks first when something was written. */
+  const leave = (go: () => void) => {
+    if (draft && !draft.isKept && steps.current.past.length > 0) setLeaving(() => go);
+    else go();
+  };
+  const change = (action: Action, recipe: (draft: Definition) => void, field?: string) => {
     try {
       store.getState().change(say.actions[action], recipe, field && `table-${edited}-${field}`);
+      undone.current = 0;
+      setTold('');
       return true;
     } catch {
       // Over a limit of the definition, which did not change.
@@ -181,7 +248,7 @@ export function ImportDialog({
     const next = structuredClone(table);
     recipe(next);
     if (!fits(next)) return false;
-    setDraft((draft) => draft && { ...draft, table: next });
+    if (draft) put({ ...draft, table: next }, action, field);
     return true;
   };
 
@@ -261,8 +328,9 @@ export function ImportDialog({
   const setRead = (changes: Partial<Read>) => {
     if (!read || !table) return;
     const next = { ...read, ...changes };
-    const { shortened, ...grid } = gridOf(next.sheets[next.sheet]?.rows ?? [], next.isHeader);
-    setDraft({ table: { ...table, ...grid }, read: { ...next, shortened, guessed: false } });
+    const sheet = next.sheets[next.sheet];
+    const { shortened, ...grid } = gridOf(sheet?.rows ?? [], next.isHeader, sheet?.texts);
+    put({ table: { ...table, ...grid }, read: { ...next, shortened, guessed: false } }, 'about');
   };
   const sheetOf = ({ sheets, sheet }: Read) =>
     sheets.length > 1 && (
@@ -283,7 +351,8 @@ export function ImportDialog({
   // One that is already on the page is only shown as something else.
   const isReused = draft?.isKept === true;
   const editor = table && (
-    <div className={styles.stack}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: the keys of what is inside, wherever the focus is.
+    <div className={styles.stack} onKeyDown={onKeyDown}>
       {read && (
         <>
           {sheetOf(read)}
@@ -326,6 +395,7 @@ export function ImportDialog({
           <TableEditor
             table={table}
             edit={edit}
+            tell={setTold}
             usage={(column) => (kept ? replacementsOf(definition, table, column) : { count: 0, choices: [] })}
             isValue={(column) => kept !== undefined && isValue(definition, table.id, column)}
             onRemoveColumn={(column, by) => {
@@ -337,6 +407,7 @@ export function ImportDialog({
                 });
             }}
           />
+          <p role="status">{told}</p>
           <p className={styles.note}>
             {say.used(Math.ceil(((used + sizeOfTable(table)) / MAX_TABLES_LENGTH) * 100))}
           </p>
@@ -360,50 +431,78 @@ export function ImportDialog({
     </div>
   );
 
-  const cancel = <Button onPress={onClose}>{say.cancel}</Button>;
+  const cancel = <Button onPress={() => leave(onClose)}>{say.cancel}</Button>;
   return (
-    <Dialog
-      isOpen
-      isWide
-      title={kept ? say.titleEdit : say.title}
-      onClose={onClose}
-      actions={
-        kept ? (
-          <Button variant="primary" onPress={onClose}>
-            {say.close}
-          </Button>
-        ) : draft ? (
+    <>
+      <Dialog
+        isOpen
+        isWide
+        title={kept ? say.titleEdit : say.title}
+        onClose={() => leave(onClose)}
+        actions={
+          kept ? (
+            <Button variant="primary" onPress={onClose}>
+              {say.close}
+            </Button>
+          ) : draft ? (
+            <>
+              {cancel}
+              <Button
+                onPress={() =>
+                  leave(() => {
+                    setDraft(null);
+                    setTold('');
+                    setError('');
+                  })
+                }
+              >
+                {say.back}
+              </Button>
+              <Button
+                variant="primary"
+                isDisabled={missing.length > 0 || isTooLong}
+                onPress={() => {
+                  if (onAdd(draft.table, chosen)) onClose();
+                  else setError(say.notAdded);
+                }}
+              >
+                {say.add}
+              </Button>
+            </>
+          ) : (
+            cancel
+          )
+        }
+      >
+        <p role="alert" className={styles.error}>
+          {error}
+        </p>
+        {editor ?? chooser}
+      </Dialog>
+      <Dialog
+        title={say.lose}
+        isOpen={leaving !== null}
+        onClose={() => setLeaving(null)}
+        actions={
           <>
-            {cancel}
-            <Button
-              onPress={() => {
-                setDraft(null);
-                setError('');
-              }}
-            >
-              {say.back}
+            <Button variant="primary" onPress={() => setLeaving(null)}>
+              {say.goOn}
             </Button>
             <Button
-              variant="primary"
-              isDisabled={missing.length > 0 || isTooLong}
+              variant="danger"
               onPress={() => {
-                if (onAdd(draft.table, chosen)) onClose();
-                else setError(say.notAdded);
+                setLeaving(null);
+                leaving?.();
               }}
             >
-              {say.add}
+              {say.giveUp}
             </Button>
           </>
-        ) : (
-          cancel
-        )
-      }
-    >
-      <p role="alert" className={styles.error}>
-        {error}
-      </p>
-      {editor ?? chooser}
-    </Dialog>
+        }
+      >
+        <p>{say.loseText}</p>
+      </Dialog>
+    </>
   );
 }
 

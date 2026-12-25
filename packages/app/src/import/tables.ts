@@ -9,7 +9,7 @@ import {
 } from '@mapstudio/core';
 import type { DataBlock } from '../data/bindings.ts';
 import { importTexts as say } from '../texts/import.ts';
-import { type Cell, headerOf, MAX_COLUMNS, MAX_ROWS, numberOf } from './cells.ts';
+import { type Cell, headerOf, isStorable, MAX_COLUMNS, MAX_ROWS, numberOf } from './cells.ts';
 
 const MAX_CELL = 500;
 const MAX_NAME = 80;
@@ -34,7 +34,9 @@ export function cellOf(text: string, kind: Kind): Cell | undefined {
   const value = numberOf(text);
   if (value !== null) return value;
   // How `written` gives a tiny or huge number.
-  return /^-?\d(?:,\d+)?e[-+]?\d+$/.test(text) ? Number(text.replace(',', '.')) : undefined;
+  const exact = /^-?\d(?:,\d+)?e[-+]?\d+$/.test(text) ? Number(text.replace(',', '.')) : Number.NaN;
+  // Zero: too small to be kept, and not what was typed.
+  return exact && isStorable(exact) ? exact : undefined;
 }
 // Without half a character at the end.
 const shorten = (text: string, max: number) =>
@@ -42,9 +44,16 @@ const shorten = (text: string, max: number) =>
 const nameOf = (text: string, rank: number) =>
   shorten(text.trim(), MAX_NAME).trim() || say.newColumn(rank + 1);
 
-/** The table of a sheet. `isHeader`: its first row names the columns. `shortened`: cells that were too long. */
-export function gridOf(rows: readonly Cell[][], isHeader: boolean): Grid & { shortened: number } {
-  const [first = []] = rows;
+/**
+ * The table of a sheet. `isHeader`: its first row names the columns. `texts`: the cells as they were written, for the
+ * columns of texts. `shortened`: cells that were too long.
+ */
+export function gridOf(
+  rows: readonly Cell[][],
+  isHeader: boolean,
+  texts = rows,
+): Grid & { shortened: number } {
+  const [first = []] = texts;
   const body = (isHeader ? rows.slice(1) : rows).slice(0, MAX_ROWS);
   const longest = rows.reduce((most, row) => Math.max(most, row.length), 1);
   let shortened = 0;
@@ -55,12 +64,13 @@ export function gridOf(rows: readonly Cell[][], isHeader: boolean): Grid & { sho
   });
   return {
     columns,
-    rows: body.map((row) =>
+    rows: body.map((row, r) =>
       columns.map(({ kind }, c) => {
         const cell = row[c] ?? null;
         if (cell === null || kind === 'number') return cell;
-        const text = shorten(written(cell), MAX_CELL);
-        if (text.length < written(cell).length) shortened++;
+        const whole = written(texts[r + Number(isHeader)]?.[c] ?? cell);
+        const text = shorten(whole, MAX_CELL);
+        if (text.length < whole.length) shortened++;
         return text;
       }),
     ),
@@ -82,11 +92,15 @@ export function asKind({ rows }: Grid, column: number, kind: Kind): Cell[][] | n
   return cells.includes(undefined) ? null : rows.map((row, r) => row.with(column, cells[r] ?? null));
 }
 
-/** A block of cells, from this one. The table grows as far as it can. `less`: those that are not numbers. */
+/**
+ * A block of cells, from this one. The table grows as far as it can. `texts`: as they were written, for the columns of
+ * texts. `less`: those that are not numbers, where nothing changed.
+ */
 export function pasteAt(
   grid: Grid,
   at: { row: number; column: number },
   cells: readonly Cell[][],
+  texts = cells,
 ): Grid & { less: number; count: number; isCut: boolean } {
   const width = cells.reduce((most, row) => Math.max(most, row.length), 0);
   const columns = [...grid.columns];
@@ -99,15 +113,16 @@ export function pasteAt(
   let [less, count] = [0, 0];
   const rows = Array.from({ length: height }, (_, r) =>
     columns.map(({ kind }, c) => {
-      const from = cells[r - at.row];
+      const from = (kind === 'number' ? cells : texts)[r - at.row];
       const rank = c - at.column;
-      if (!from || rank < 0 || rank >= width) return grid.rows[r]?.[c] ?? null;
-      count++;
+      const old = grid.rows[r]?.[c] ?? null;
+      if (!from || rank < 0 || rank >= width) return old;
       const cell = from[rank] ?? null;
-      if (kind === 'number' && typeof cell === 'number') return cell;
-      const next = cellOf(shorten(written(cell), MAX_CELL), kind);
+      const isRead = kind === 'number' && typeof cell === 'number';
+      const next = isRead ? cell : cellOf(shorten(written(cell), MAX_CELL), kind);
       if (next === undefined) less++;
-      return next ?? null;
+      else count++;
+      return next === undefined ? old : next;
     }),
   );
   return {

@@ -134,14 +134,14 @@ const sheetXml = (rows: string) =>
   workbook({ sheets: { a: rows } })
     .find(({ name }) => name.includes('sheet1'))
     ?.data.toString() ?? '';
-test('keeps the first 500 rows and 20 columns that hold something, and counts the others', () => {
+test('keeps the first 500 rows under their names and 20 columns that hold something, and counts the others', () => {
   const row = (r: number, ...columns: string[]) =>
     `<row r="${r}">${columns.map((column) => `<c r="${column}${r}"><v>1</v></c>`).join('')}</row>`;
-  const rows = Array.from({ length: 501 }, (_, i) => row(i + 1, 'A', 'T', 'U', 'W'));
+  const rows = Array.from({ length: 502 }, (_, i) => row(i + 1, 'A', 'T', 'U', 'W'));
   const found = pickRows(sheetXml(rows.join('')));
-  expect([found.rows, found.columns, found.slices.length]).toEqual([501, 23, 3]);
+  expect([found.rows, found.columns, found.slices.length]).toEqual([502, 23, 3]);
   const sent = found.slices.join('');
-  expect(sent.match(/<row/g)).toHaveLength(500);
+  expect(sent.match(/<row/g)).toHaveLength(501);
   expect(sent).toContain('r="T1"');
   expect(sent).not.toContain('r="U1"');
   expect(found.slices.every((slice) => slice.endsWith('</row></sheetData></worksheet>'))).toBe(true);

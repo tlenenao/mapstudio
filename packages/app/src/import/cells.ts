@@ -3,6 +3,8 @@ export type Sheet = {
   name: string;
   /** All of the same length. The rows without any value are left out. */
   rows: Cell[][];
+  /** The same cells as they were written, when `rows` holds numbers that were read in texts. */
+  texts?: Cell[][];
   /** What was there beyond the limits. */
   cut: { rows: number; columns: number } | null;
   /**
@@ -49,6 +51,8 @@ export class ImportError extends Error {
 }
 
 export const MAX_ROWS = 500;
+// The names of the columns may be above them.
+export const MAX_READ = MAX_ROWS + 1;
 export const MAX_COLUMNS = 20;
 // The longest cell of a spreadsheet program.
 const MAX_CELL = 32_767;
@@ -59,7 +63,8 @@ export const MAX_TEXT = 2_000_000;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to replace.
 const UNSTORABLE = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffe\uffff]/g;
 export const cleanText = (text: string): string => text.toWellFormed().replace(UNSTORABLE, '\ufffd');
-const isStorable = (value: number) => value === 0 || (Math.abs(value) >= 1e-30 && Math.abs(value) <= 1e30);
+export const isStorable = (value: number) =>
+  value === 0 || (Math.abs(value) >= 1e-30 && Math.abs(value) <= 1e30);
 
 // Not Math.max(...rows): a call cannot have as many arguments as a pasted text has rows.
 const widthOf = (rows: readonly Cell[][]) => rows.reduce((width, row) => Math.max(width, row.length), 0);
@@ -179,12 +184,12 @@ export function sheetOf(
     return text;
   };
   const rows = given
-    .slice(0, MAX_ROWS)
+    .slice(0, MAX_READ)
     .map((row) => Array.from(row.slice(0, MAX_COLUMNS), (cell) => cellOf(cell ?? null)))
     .filter((row) => keepBlanks || row.some((cell) => cell !== null));
   const width = Math.max(0, ...rows.map((row) => row.findLastIndex((cell) => cell !== null) + 1));
   const cut = {
-    rows: Math.max(0, found.rows - MAX_ROWS),
+    rows: Math.max(0, found.rows - MAX_READ),
     columns: Math.max(0, found.columns - MAX_COLUMNS),
   };
   return {

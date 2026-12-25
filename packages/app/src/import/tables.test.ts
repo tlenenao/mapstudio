@@ -53,6 +53,8 @@ describe('cells', () => {
     ['  ', null],
     ['0', 0],
     ['1e-7', 1e-7],
+    ['1e400', undefined],
+    ['1e-400', undefined],
     ['douze', undefined],
     ['=1+1', undefined],
   ])('"%s" is the number %s', (text, value) => {
@@ -86,6 +88,28 @@ describe('the table of a sheet', () => {
       { name: 'Colonne 2', kind: 'text' },
     ]);
   });
+  it('has 500 rows under its names', () => {
+    const lines = Array.from({ length: 500 }, (_, r) => `Zone ${r + 1}\t${r + 1}`);
+    const { rows, texts } = readPasted(`Zone\tVisites\n${lines.join('\n')}`);
+    const grid = gridOf(rows, true, texts);
+    expect([grid.rows.length, grid.rows.at(-1)]).toEqual([500, ['Zone 500', 500]]);
+  });
+  it('keeps the exact words of a column of texts, and the numbers of the others', () => {
+    const { rows, texts } = readPasted('Nom\tVersion\tPart\nA\t1.10\t12 %\nB\tbêta\tn.d.\nC\t1 234,50\t7,50');
+    expect(gridOf(rows, true, texts).rows).toEqual([
+      ['A', '1.10', '12 %'],
+      ['B', 'bêta', 'n.d.'],
+      ['C', '1 234,50', '7,50'],
+    ]);
+    // The names are cells too.
+    expect(gridOf(rows, false, texts).rows[1]).toEqual(['A', '1.10', '12 %']);
+    const over = pasteAt(table(), { row: 0, column: 2 }, rows.slice(1), texts?.slice(1));
+    expect(over.rows.map((row) => row.slice(2))).toEqual([
+      [10, '1.10', '12 %'],
+      [20, 'bêta', 'n.d.'],
+      [null, '1 234,50', '7,50'],
+    ]);
+  });
   it('is one that the definition takes, whatever is in it', () => {
     const long = Array.from({ length: 30 }, (_, c) => (c === 0 ? '😀'.repeat(300) : c));
     const { columns, rows, shortened } = gridOf(
@@ -114,12 +138,22 @@ it('pastes a block of cells, and the table grows as far as it can', () => {
     [5, 'ouvert', 7],
     ['six', null, null],
   ]);
-  expect(told).toEqual({ less: 1, count: 6, isCut: false });
+  expect(told).toEqual({ less: 1, count: 5, isCut: false });
   expect(columns[4]).toEqual({ name: 'Colonne 5', kind: 'number' });
   expect(rows).toEqual([
     ['Nord', 12, 10, null, null],
     ['Sud', null, 5, 'ouvert', 7],
     [null, null, null, null, null],
+  ]);
+  // What is not a number changes nothing, and an empty cell empties.
+  const kept = pasteAt(table(), { row: 0, column: 1 }, [
+    ['12 €', null],
+    ['n.d.', 'x'],
+  ]);
+  expect(kept).toMatchObject({ less: 3, count: 1 });
+  expect(kept.rows.map((row) => row.slice(1, 3))).toEqual([
+    [12, null],
+    [null, 20],
   ]);
   const far = pasteAt(table(), { row: 499, column: 3 }, [['a'], ['b']]);
   expect([far.rows.length, far.isCut]).toEqual([500, true]);

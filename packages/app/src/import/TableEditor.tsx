@@ -3,7 +3,7 @@ import { Button, Select } from '@mapstudio/ui';
 import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Checked, words } from '../blocks/DataFields.tsx';
 import { importTexts as say } from '../texts/import.ts';
-import { MAX_COLUMNS, MAX_ROWS } from './cells.ts';
+import { MAX_COLUMNS, MAX_ROWS, type Sheet } from './cells.ts';
 import { readPasted } from './csv.ts';
 import styles from './import.module.css';
 import { asKind, cellOf, type Grid, pasteAt, type replacementsOf, written } from './tables.ts';
@@ -27,12 +27,15 @@ export function TableEditor({
   usage,
   isValue,
   onRemoveColumn,
+  tell,
 }: {
   table: TypedTable;
   edit: EditTable;
   usage: (column: number) => ReturnType<typeof replacementsOf>;
   isValue: (column: number) => boolean;
   onRemoveColumn: (column: number, by: number | null) => void;
+  /** Says what was done. */
+  tell: (text: string) => void;
 }): ReactNode {
   const { columns, rows } = table;
   const grid = useRef<HTMLDivElement>(null);
@@ -40,7 +43,6 @@ export function TableEditor({
   // What is being written in the active cell. Null: nothing.
   const [typed, setTyped] = useState<string | null>(null);
   const [first, setFirst] = useState(0);
-  const [told, setTold] = useState('');
   const [error, setError] = useState('');
   // The next render moves the focus, and not one that comes from elsewhere.
   const isMoving = useRef(false);
@@ -88,6 +90,11 @@ export function TableEditor({
     if (!isKept) setError(say.tooLong);
     return isKept;
   };
+  /** With the mouse: what is refused stays there, with its reason. */
+  const leave = (to: Place, text: string | null = null) => {
+    if (typed === null || write(typed)) move(to, text);
+    else grid.current?.querySelector('input')?.focus();
+  };
   const step = (from: Place, back: boolean): Place => {
     const next = from.row * columns.length + from.column + (back ? -1 : 1);
     if (next < 0 || next >= rows.length * columns.length) return from;
@@ -105,6 +112,8 @@ export function TableEditor({
         move(at);
       } else if (key === 'Enter' || key === 'Tab') {
         event.preventDefault();
+        // The dialog moves the focus by itself, whatever is prevented.
+        event.stopPropagation();
         if (write(typed)) move(key === 'Tab' ? step(at, event.shiftKey) : { row: row + 1, column });
       }
       return;
@@ -132,24 +141,29 @@ export function TableEditor({
     event.preventDefault();
   };
   const paste = (text: string) => {
-    let cells: ReturnType<typeof readPasted>['rows'];
+    let sheet: Sheet;
     try {
-      ({ rows: cells } = readPasted(text));
+      sheet = readPasted(text);
     } catch (failure) {
       const code = (failure as { code?: keyof typeof say.failures }).code;
       setError(say.failures[code ?? 'damaged']);
       return;
     }
-    const next = pasteAt({ columns, rows }, { row, column }, cells);
+    const next = pasteAt({ columns, rows }, { row, column }, sheet.rows, sheet.texts);
     if (!edit('paste', (table) => void Object.assign(table, { columns: next.columns, rows: next.rows }))) {
       setError(say.tooLong);
       return;
     }
     setError('');
-    setTold(
+    const unsure = sheet.ambiguous.flatMap((rank) => {
+      const own = next.columns[column + rank];
+      return own?.kind === 'number' ? [own.name] : [];
+    });
+    tell(
       [
-        say.pasted(next.count),
+        next.count > 0 ? say.pasted(next.count) : '',
         next.less > 0 ? say.pastedLess(next.less) : '',
+        unsure.length > 0 ? say.notices.ambiguous(unsure.join(', ')) : '',
         next.isCut ? say.pastedCut : '',
       ]
         .filter(Boolean)
@@ -174,8 +188,8 @@ export function TableEditor({
             data-active={isActive || undefined}
             data-kind={kind}
             className={styles.cell}
-            onClick={() => !(isActive && typed !== null) && move({ row: r, column: c })}
-            onDoubleClick={() => move({ row: r, column: c }, written(cell))}
+            onClick={() => !(isActive && typed !== null) && leave({ row: r, column: c })}
+            onDoubleClick={() => !(isActive && typed !== null) && leave({ row: r, column: c }, written(cell))}
           >
             {isActive && typed !== null ? (
               <input
@@ -248,7 +262,6 @@ export function TableEditor({
       <p role="alert" className={styles.error}>
         {error}
       </p>
-      <p role="status">{told}</p>
       <div className={styles.row}>
         <Button
           isDisabled={rows.length >= MAX_ROWS}

@@ -73,7 +73,14 @@ async function fill(page: Page, form?: string, text = COPIED) {
   await expect(dialog(page)).toBeHidden();
 }
 const savedIn = (service: FakeService) => service.find(ID).definition;
-const saved = (service: FakeService) => expect.poll(() => savedIn(service).tables.length);
+/** What the service has, once the page has sent everything: otherwise, it waits for a pause. */
+const kept = <T>(page: Page, read: () => T) =>
+  expect.poll(async () => {
+    await page.evaluate(() => void dispatchEvent(new Event('online')));
+    return read();
+  });
+const saved = (page: Page, service: FakeService) => kept(page, () => savedIn(service).tables.length);
+const said = (page: Page, text: string) => dialog(page).getByRole('status').filter({ hasText: text });
 
 test('cells copied from a spreadsheet become a table, with French numbers and no invented zero', async ({
   page,
@@ -102,7 +109,7 @@ test('cells copied from a spreadsheet become a table, with French numbers and no
   await expect(blocks(page).nth(1)).toContainText('Comptage de l’atelier');
   await expect(blocks(page).nth(1)).toContainText('10 janvier 2026');
   await expectAccessible(page);
-  await saved(service).toBe(1);
+  await saved(page, service).toBe(1);
   expect(savedIn(service).tables[0]?.rows).toEqual([
     ['Nord', 1234.5, 1000, '=1+1'],
     ['Sud', null, 20, '@SUM(A1)'],
@@ -111,7 +118,7 @@ test('cells copied from a spreadsheet become a table, with French numbers and no
   // One step, with its table and its sources.
   await page.keyboard.press('Control+z');
   await expect(blocks(page)).toHaveCount(0);
-  await saved(service).toBe(0);
+  await saved(page, service).toBe(0);
 });
 
 test('a chart reads the same table, and a column of texts cannot be its values', async ({
@@ -121,7 +128,9 @@ test('a chart reads the same table, and a column of texts cannot be its values',
   await open(page);
   await fill(page, 'Barres');
   const bars = blocks(page).first();
-  await expect(bars.getByRole('img')).toHaveAccessibleName(/barres.*Nord.*Sud.*Nord/i);
+  await expect(bars.getByRole('img')).toHaveAccessibleName(
+    /barres.*Maximum\s*: Nord, 1\s234,5\..*1 valeur non disponible/i,
+  );
   await expect(bars).toContainText('Donnée saisie');
   await expect(settings(page)).toContainText('Une colonne de texte ne peut pas être dessinée');
   await page.getByRole('button', { name: /Valeurs$/ }).click();
@@ -140,7 +149,7 @@ test('a chart reads the same table, and a column of texts cannot be its values',
   await dialog(page).getByRole('button', { name: 'Utiliser Visites' }).click();
   await add(page).click();
   await expect(blocks(page)).toHaveCount(3);
-  await expect.poll(() => pageOf(savedIn(service)).blocks.length).toBe(3);
+  await kept(page, () => pageOf(savedIn(service)).blocks.length).toBe(3);
   expect(savedIn(service).tables).toHaveLength(1);
 });
 
@@ -170,7 +179,7 @@ test('the cells are written with the keyboard, one at a time', async ({ page, se
   await expect(cell(page, 3, 2)).toHaveText('0');
   await add(page).click();
   await expect(blocks(page).first()).toContainText('1\u202f234,5');
-  await saved(service).toBe(1);
+  await saved(page, service).toBe(1);
 
   // On the page, each cell is sent alone, and undone alone.
   await button(page, 'Modifier le tableau').click();
@@ -180,14 +189,80 @@ test('the cells are written with the keyboard, one at a time', async ({ page, se
   await page.keyboard.press('Control+a');
   await page.keyboard.type('8');
   await page.keyboard.press('Enter');
-  await expect.poll(() => savedIn(service).tables[0]?.rows[1]?.[1]).toBe(8);
+  await kept(page, () => savedIn(service).tables[0]?.rows[1]?.[1]).toBe(8);
   expect(service.log.slice(sent).flatMap(({ patches }) => patches)).toEqual([
     { op: 'replace', path: '/tables/0/rows/1/1', value: 8 },
   ]);
   await expectAccessible(page);
   await dialog(page).getByRole('button', { name: 'Fermer' }).click();
   await page.keyboard.press('Control+z');
-  await expect.poll(() => savedIn(service).tables[0]?.rows[1]?.[1]).toBe(7);
+  await kept(page, () => savedIn(service).tables[0]?.rows[1]?.[1]).toBe(7);
+});
+
+test('nothing that was there goes away without a word', async ({ page, service }) => {
+  await open(page);
+  await start(page);
+  await paste(page, 'Nom\tVersion\tVisites\nA\t1.10\t10\nB\tbêta\t20\nC\t12 %\t30');
+  await expect(cell(page, 1, 2)).toHaveText('1.10');
+  await expect(cell(page, 3, 2)).toHaveText('12 %');
+  await describe(page);
+  // Pasted over numbers: what is not one changes nothing.
+  await cell(page, 1, 3).click();
+  await paste(page, '12 €\n7\nn.d.');
+  await expect(said(page, 'Une cellule collée. 2 cellules ne sont pas des nombres')).toBeVisible();
+  for (const [row, text] of ['10', '7', '30'].entries())
+    await expect(cell(page, row + 1, 3)).toHaveText(text);
+  await page.keyboard.press('Control+z');
+  await expect(cell(page, 2, 3)).toHaveText('20');
+  await expect(said(page, 'Annulé : coller des cellules.')).toBeVisible();
+  await page.keyboard.press('Control+y');
+  await expect(cell(page, 2, 3)).toHaveText('7');
+  await paste(page, '1,234\n1.234');
+  await expect(said(page, 'peuvent se lire de deux façons : Visites')).toBeVisible();
+  // Refused, a text stays there whatever is clicked.
+  await cell(page, 2, 3).click();
+  await page.keyboard.type('1e400');
+  await cell(page, 1, 1).click();
+  await expect(dialog(page).getByRole('alert').filter({ hasText: 'Écrivez un nombre' })).toBeVisible();
+  await expect(cell(page, 2, 3).getByRole('textbox')).toBeFocused();
+  await expect(cell(page, 2, 3).getByRole('textbox')).toHaveValue('1e400');
+  // The first Escape is for the cell, the second one for the dialog.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  const question = page.getByRole('dialog', { name: 'Abandonner ce tableau ?' });
+  await expect(question).toBeVisible();
+  await expectAccessible(page);
+  await page.keyboard.press('Escape');
+  await expect(question).toBeHidden();
+  await expect(cell(page, 1, 1)).toHaveText('A');
+  await add(page).click();
+  await saved(page, service).toBe(1);
+
+  // On the page, only what was done here is undone here.
+  await button(page, 'Modifier le tableau').click();
+  await cell(page, 1, 3).click();
+  await page.keyboard.type('5');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 1, 3)).toHaveText('5');
+  await page.keyboard.press('Control+z');
+  await expect(cell(page, 1, 3)).toHaveText('1,234');
+  await page.keyboard.press('Control+z');
+  await expect(cell(page, 1, 3)).toHaveText('1,234');
+  await dialog(page).getByRole('button', { name: 'Fermer' }).click();
+  await expect(blocks(page)).toHaveCount(2);
+
+  // Given up, or closed without a question when nothing was written.
+  await start(page);
+  await dialog(page).getByRole('button', { name: 'Tableau vide' }).click();
+  await cell(page, 1, 1).click();
+  await page.keyboard.type('Nord');
+  await page.keyboard.press('Enter');
+  await dialog(page).getByRole('button', { name: 'Annuler' }).click();
+  await question.getByRole('button', { name: 'Abandonner' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await start(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('a column that a block reads asks for another one, and an unused table can be deleted', async ({
@@ -212,17 +287,18 @@ test('a column that a block reads asks for another one, and an unused table can 
   await expect(blocks(page)).toHaveCount(0);
   await page.keyboard.press('Control+y');
   await expect(blocks(page)).toHaveCount(2);
-  await blocks(page).first().click();
+  await page.locator('[data-frame]').first().click();
   await page.keyboard.press('Delete');
   await expect(blocks(page)).toHaveCount(1);
   await start(page);
   await dialog(page).getByRole('button', { name: 'Supprimer Visites' }).click();
-  await saved(service).toBe(0);
+  await saved(page, service).toBe(0);
 });
 
 test('the largest table is read from a workbook, saved and found again', async ({ page, service }) => {
   await open(page);
   await start(page);
+  // 500 rows, and the names above them.
   const rows = Array.from({ length: 501 }, (_, r) =>
     Array.from({ length: 20 }, (_, c) => (r === 0 ? `C${c + 1}` : c === 0 ? `Zone ${r}` : r * c)),
   );
@@ -231,6 +307,7 @@ test('the largest table is read from a workbook, saved and found again', async (
     .locator('input[type=file]')
     .setInputFiles({ name: 'zones.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   await describe(page, 'Zones');
+  await expect(dialog(page).getByRole('listitem')).toHaveCount(0);
   // Only the rows in sight are there.
   expect(await dialog(page).getByRole('row').count()).toBeLessThan(20);
   await cell(page, 1, 1).click();
@@ -238,10 +315,16 @@ test('the largest table is read from a workbook, saved and found again', async (
   await expect(cell(page, 500, 1)).toBeFocused();
   await expect(cell(page, 500, 1)).toHaveText('Zone 500');
   await add(page).click();
-  await saved(service).toBe(1);
+  await saved(page, service).toBe(1);
   expect(savedIn(service).tables[0]?.rows).toEqual(rows.slice(1));
   await page.reload();
-  await expect(blocks(page).first()).toContainText('Zone 1');
+  // Twenty columns do not fit on the page, which says so; every cell is still there.
+  await expect(blocks(page).first()).toContainText('Zones');
+  await page.locator('[data-frame]').first().click();
+  await button(page, 'Modifier le tableau').click();
+  await cell(page, 1, 1).click();
+  await page.keyboard.press('Control+End');
+  await expect(cell(page, 500, 20)).toHaveText(`${500 * 19}`);
 });
 
 test('a workbook without its header, and a text that is too long', async ({ page, service }) => {
@@ -262,7 +345,7 @@ test('a workbook without its header, and a text that is too long', async ({ page
   await paste(page, `Nom\tTexte\n${Array.from({ length: 500 }, () => `a\t${'é'.repeat(499)}`).join('\n')}`);
   await describe(page, 'Premier');
   await add(page).click();
-  await saved(service).toBe(1);
+  await saved(page, service).toBe(1);
   // 250,000 characters are there: 50,001 more are too many.
   await start(page);
   const more = (last: number) =>
@@ -272,11 +355,13 @@ test('a workbook without its header, and a text that is too long', async ({ page
   await expect(dialog(page)).toContainText('Ce tableau contient trop de texte. Retirez des colonnes');
   await expect(add(page)).toBeDisabled();
   await dialog(page).getByRole('button', { name: 'Choisir un autre fichier' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Abandonner' }).click();
+  await expect(dialog(page).getByRole('button', { name: 'Choisir un fichier' })).toBeVisible();
   await paste(page, more(499));
   await describe(page, 'Second');
   await expect(dialog(page)).toContainText('100\u202f%');
   await add(page).click();
-  await saved(service).toBe(2);
+  await saved(page, service).toBe(2);
 });
 
 test('what the editor shows of a table is what is exported', async ({ page }) => {
@@ -294,7 +379,14 @@ test('what the editor shows of a table is what is exported', async ({ page }) =>
   const drawn = () =>
     blocks(page)
       .locator('svg')
-      .evaluateAll((all) => all.map((one) => one.outerHTML));
+      .evaluateAll((all) => {
+        // The service gives the attributes in another order, which draws the same.
+        const written = (one: Element): string =>
+          `<${one.tagName} ${[...one.attributes].map(({ name, value }) => `${name}="${value}"`).sort()}>${
+            one.children.length > 0 ? [...one.children].map(written).join('') : one.textContent
+          }`;
+        return all.map(written);
+      });
   await page.getByRole('dialog').getByRole('button', { name: 'Fermer' }).click();
   const shown = await drawn();
   expect(shown.join('')).toContain('=1+1');
