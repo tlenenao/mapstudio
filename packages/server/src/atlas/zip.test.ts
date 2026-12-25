@@ -68,10 +68,15 @@ test('cleans the names', async () => {
   expect(await namesOf('\u00e9.pdf', 'e\u0301.pdf')).toEqual(['\u00e9.pdf', '\u00e9 (2).pdf']);
 });
 
-test('at most 120 characters, with the end of the name, and no half of a character', async () => {
+test('replaces what Windows refuses', async () => {
+  expect(await namesOf('C:\\a.pdf', 'q?*<>|".pdf')).toEqual(['C--a.pdf', 'q------.pdf']);
+});
+
+test('at most 255 bytes, with the end of the name, and no half of a character', async () => {
   const long = '🔧'.repeat(200);
-  const names = await namesOf(`${long}.pdf`, `${long}.pdf`, 'x'.repeat(130));
-  expect(names).toEqual([`${'🔧'.repeat(116)}.pdf`, `${'🔧'.repeat(112)} (2).pdf`, 'x'.repeat(120)]);
+  const names = await namesOf(`${long}.pdf`, `${long}.pdf`, 'é'.repeat(130));
+  expect(names).toEqual([`${'🔧'.repeat(62)}.pdf`, `${'🔧'.repeat(61)} (2).pdf`, 'é'.repeat(127)]);
+  for (const name of names) expect(Buffer.byteLength(name)).toBeLessThanOrEqual(255);
 });
 
 test('never gives a name twice, whatever the case', async () => {

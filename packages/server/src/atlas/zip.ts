@@ -1,6 +1,7 @@
 import { crc32 } from 'node:zlib';
 
-const MAX_NAME = 120;
+// Bytes in UTF-8, what most file systems take.
+const MAX_NAME = 255;
 const MAX_FILES = 65_535;
 // Above, sizes and places need zip64. This very number announces it.
 const MAX_BYTES = 0xffffffff;
@@ -9,8 +10,9 @@ const clean = (name: string): string =>
   name
     .toWellFormed()
     .normalize()
-    .replace(/[/\\]/g, '-')
     .replace(/\p{Cc}/gu, '')
+    // Windows takes none of them.
+    .replace(/[/\\:*?"<>|]/g, '-')
     .replace(/^\.+/, '') || '_';
 
 /** Gives each name once: Windows does not tell `a` from `A`. */
@@ -20,10 +22,12 @@ function createNames(): (name: string) => string {
   return (name) => {
     const cleaned = clean(name);
     const extension = /\.\w{1,8}$/.exec(cleaned)?.[0] ?? '';
-    const stem = [...cleaned.slice(0, cleaned.length - extension.length)];
+    const stem = cleaned.slice(0, cleaned.length - extension.length);
     const numbered = (suffix: string) => {
       const end = suffix + extension;
-      return stem.slice(0, MAX_NAME - end.length).join('') + end;
+      // Stops before a character that would be cut.
+      const { read } = new TextEncoder().encodeInto(stem, new Uint8Array(MAX_NAME - Buffer.byteLength(end)));
+      return stem.slice(0, read) + end;
     };
     const first = numbered('');
     let count = used.get(first.toLowerCase()) ?? 0;
