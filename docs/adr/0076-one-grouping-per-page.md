@@ -7,7 +7,8 @@
   - **La liste des groupes est publique et ordonnée** : les entités d'un zonage, les périodes, ou les valeurs écrites dans le catalogue. Une ligne qui n'est dans aucun groupe va dans un dernier groupe, « hors liste ». Un groupe vide reste montré.
   - **Des groupes voisins sont réunis au lieu d'être masqués.** Les mêmes groupes servent à toute la page. La liste est coupée après un groupe seulement si, de chaque côté, chaque cas possible (période, et combinaison des conditions) compte zéro ligne ou au moins le seuil. Si le total lui-même ne le permet pas, rien n'est montré, sans dire pourquoi.
   - **Tout le reste est calculé après ce regroupement** : ordre, « Autres », parts, phrases, textes de remplacement.
-  - **Un seul seuil par source** : le plus grand des indicateurs de la page, et au moins 7 si une étendue est demandée.
+  - **Un seul seuil par source** : le plus grand de tout le catalogue, et non de la page. Comptent toutes les versions publiées, même retirées, de tous les indicateurs qui lisent la même couche. Un indicateur sans seuil sur une couche protégée est donc protégé. Au moins 7 si une étendue est demandée.
+  - **Un zéro incertain n'est pas montré.** Dès que des lignes sont hors liste, un groupe sans aucune ligne est « non disponible » : son code est peut-être écrit autrement. Si aucune zone n'a de ligne, la carte dit que les codes diffèrent.
 - **Pourquoi cela suffit** : toute valeur montrée est une somme de groupes réunis. Échanger des lignes à l'intérieur d'un groupe réuni ne change ni les coupures ni ce qui est montré. Les tests rejouent la règle sur le vrai code, essaient toutes les petites tables, et trouvent une fuite dès qu'une des conditions est retirée.
 - **Ce que la règle ne couvre pas** :
   - Comparer deux pages, ou la même page à deux dates.
@@ -15,10 +16,15 @@
   - La somme d'un champ qui vaut 0 ou 1 : c'est un effectif caché, que rien ne signale. Le compter avec une condition.
   - Une moyenne, une somme ou un centile d'un groupe assez grand : une valeur extrême peut s'y deviner.
   - Des groupes réunis disent que l'un des voisins est petit, sans dire lequel ni combien. Un zéro et un « tous » restent montrés.
+  - Un code en partie faux : si une partie des lignes d'une zone est hors liste, l'effectif de la zone est trop petit, et rien d'autre que le groupe « hors liste » ne le signale. Un taux de 0 % est celui des lignes connues.
   - L'habillage d'une carte qui dessinerait la couche elle-même.
 - **Conséquences** :
   - Une infographie déjà enregistrée s'ouvre sans rien perdre. Un bloc refusé dit ce qu'il faut retirer de la page, et l'export attend.
   - Un regroupement qui n'est pas un zonage a besoin de la liste de ses valeurs dans le catalogue.
   - Un bloc ne peut pas réunir les groupes d'une source protégée et ceux d'une autre source.
+  - Sur une couche, un seuil ne baisse plus : une valeur saisie trop haut y reste. L'administration dit combien d'autres indicateurs sont touchés. Un seuil publié vaut pour une page déjà ouverte à sa prochaine ouverture.
+  - Si l'adresse d'un indicateur protégé est illisible, son seuil vaut pour toutes les couches.
+  - Le centile de « Autres » est calculé sur les lignes, donc jamais refusé d'après les données.
+  - « Autres » par habitant n'est donné que si rien n'est hors liste : personne ne sait où habitent ces lignes, et le quotient serait faux.
   - Les données sans seuil gardent toutes leurs possibilités.
 - **Écartées** : masquer des cellules (ADR-73) ; plusieurs répartitions par page, dont la preuve demande des conditions sur le catalogue que rien ne vérifie ; arrondir ou bruiter.
