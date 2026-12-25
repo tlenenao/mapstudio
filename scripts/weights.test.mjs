@@ -101,11 +101,11 @@ test('counts a shared import once, and what loads on demand in the editor', () =
 });
 test('counts the forms of chart beyond what is already there', () => {
   const forms = (kilobytes) =>
-    weigh({ '_react.js': 60, '../core/src/charts/table.ts': kilobytes, 'src/blocks/choices.ts': 90 });
+    weigh({ '_react.js': 60, '../core/src/charts/table.ts': kilobytes, 'src/blocks/choices.ts': 20 });
   const { status, stdout } = forms(20);
   assert.equal(status, 0);
   assert.match(stdout, /^chart forms: 25\.\d KB of 40$/m);
-  assert.match(stdout, /^editor, with the choice of a chart: 15\d\.\d KB of 350$/m);
+  assert.match(stdout, /^editor, with the choice of a chart: 8\d\.\d KB of 350$/m);
   assert.equal(forms(36).status, 1);
 });
 test('ignores a dynamic import that is not on the list', () => {
@@ -176,20 +176,29 @@ test('counts the choice of a chart with the basic charts, which load on demand',
   assert.match(stdout, /^editor: 30\d\.\d KB of 350$/m);
   assert.match(stderr, /^editor, with the choice of a chart: 36\d\.\d KB of 350, over budget/m);
 });
-test('tells the weight of the options of a chart, without a limit', () => {
-  const { status, stdout } = weigh({ '../core/src/charts/annotate.ts': 400 });
+test('limits what the panel of a selected chart adds to the editor', () => {
+  const panel = (kilobytes) =>
+    weigh({
+      'src/blocks/TextEditor.tsx': 300,
+      'src/blocks/options.ts': kilobytes,
+      'src/blocks/choices.ts': 10,
+    });
+  const { status, stdout } = panel(10);
   assert.equal(status, 0);
-  assert.match(stdout, /^editor, with the choice of a chart: 1\d\.\d KB of 350$/m);
-  assert.match(stdout, /^editor, with a basic chart and its options: 41\d\.\d KB, no limit$/m);
+  assert.match(stdout, /^a selected chart: 2\d\.\d KB of 25$/m);
+  const heavy = panel(30);
+  assert.equal(heavy.status, 1);
+  assert.match(heavy.stderr, /^a selected chart: 4\d\.\d KB of 25, over budget/m);
 });
 test('tells the weight with every form of chart, without a limit', () => {
   // Without the options, the forms alone have a limit.
   const { status, stdout } = weigh({
+    'src/blocks/TextEditor.tsx': 325,
     '../core/src/charts/shapes/time.ts': 20,
-    '../core/src/charts/annotate.ts': 400,
+    '../core/src/charts/annotate.ts': 20,
   });
   assert.equal(status, 0);
-  assert.match(stdout, /^editor, with every chart: 43\d\.\d KB, no limit$/m);
+  assert.match(stdout, /^editor, with every chart: 38\d\.\d KB, no limit$/m);
 });
 test('tells the weight with the choice of an entity, without a limit', () => {
   const { status, stdout } = weigh({ 'src/data/EntityPicker.tsx': 400 });

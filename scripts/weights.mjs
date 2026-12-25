@@ -57,6 +57,13 @@ const budgets = [
     limit: Number.POSITIVE_INFINITY,
     modules: [...editor, basicCharts, choices, options, chartOptions, ...otherCharts],
   },
+  // What the panel of a selected chart adds to the editor, beside the forms, which have their own limit.
+  {
+    screen: 'a selected chart',
+    limit: 25,
+    modules: [choices, options, chartOptions],
+    with: [...editor, basicCharts],
+  },
   // A page that has them all, beyond the editor.
   {
     screen: 'chart forms',
