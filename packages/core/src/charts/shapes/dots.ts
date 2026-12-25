@@ -32,7 +32,7 @@ import {
 import { type Reading, readingOf } from './reading.ts';
 
 type Joined = {
-  dots: { key: string; label: string; values: number[] }[];
+  dots: { key: string; label: string; isGroup: boolean; values: number[] }[];
   notes: string[];
 };
 // A group is placed if every indicator shows it. The others are counted, by reason, without their name.
@@ -50,7 +50,7 @@ function join({ result, others }: ChartInput, sized: boolean): Joined {
       const values = marks.flatMap((mark) => mark?.value ?? []);
       if (values.length < sides.length) missing++;
       else if (sized && (values[2] as number) <= 0) flat++;
-      else dots.push({ key, label: marks[0]?.label ?? key, values });
+      else dots.push({ key, label: marks[0]?.label ?? key, isGroup: !!marks[0]?.members, values });
     }
   }
   // Whatever the frame, so that the text says the same as the drawing.
@@ -112,7 +112,7 @@ function nameDots(
   dots: readonly Dot[],
   area: Area & { grid: readonly number[] },
   highlight: string | null,
-): { texts: SvgNode[]; boxes: Area[] } {
+): { texts: SvgNode[]; boxes: Area[]; named: Set<string> } {
   const { em, line, measure } = pen;
   const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
   const [cx, cy] = [mean(dots.map(({ x }) => x)), mean(dots.map(({ y }) => y))];
@@ -135,6 +135,7 @@ function nameDots(
           r + (own.key === highlight ? 0 : 0.3 * em),
     );
   const texts: SvgNode[] = [];
+  const named = new Set<string>();
   for (const dot of dots.toSorted((a, b) => far(b) - far(a)).slice(0, 4 * MAX_NAMES)) {
     if (placed.length === MAX_NAMES) break;
     const { x, y, r, key, label } = dot;
@@ -167,13 +168,14 @@ function nameDots(
       free[0];
     if (!box) continue;
     placed.push(box);
+    named.add(key);
     texts.push(pen.write(box.left, box.top + ASCENT * em, text, { weight }));
   }
   const boxes = placed.map(({ left, right, top, bottom }) => ({
     ...{ left: left - 0.15 * em, right: right + 0.15 * em },
     ...{ top: top + 0.1 * line, bottom },
   }));
-  return { texts, boxes };
+  return { texts, boxes, named };
 }
 // A line of a grid, from `start` to `end`, which stops around the names: nothing is drawn over what may be behind.
 function cutLine(boxes: readonly Area[], lies: boolean, at: number, start: number, end: number): string {
@@ -206,7 +208,7 @@ const relation = (sized: boolean) => (input: ChartInput) => {
   const column = (i: number) => dots.map(({ values }) => values[i] as number);
   const largest = sized ? max(column(2)) : 0;
   const sizes = forSize ? sizesOf(largest, forSize.unit) : [];
-  const highlight = dots.some(({ key }) => key === input.options.highlight) ? input.options.highlight : null;
+  const asked = dots.find(({ key }) => key === input.options.highlight);
   return (pen: Pen): Drawn | null => {
     const { em, line, width, height, theme } = pen;
     const { muted, accent, background } = theme.colors;
@@ -256,20 +258,22 @@ const relation = (sized: boolean) => (input: ChartInput) => {
       const y = (value: number) => bottom - pad - ((value - axisY.low) / (axisY.high - axisY.low)) * span;
 
       const [cropX, cropY] = [isCropped(x.axis), isCropped(axisY)];
-      const placed = dots.map(({ key, label, values }): Dot => {
-        const r = sized
-          ? Math.max(radiusOf(values[2] as number), 0.1)
-          : key === highlight
-            ? 1.5 * radius
-            : radius;
-        return { key, label, x: x.at(values[0] as number), y: y(values[1] as number), r };
-      });
-      const { texts, boxes } = nameDots(
-        pen,
-        placed,
-        { left, right: width, top, bottom, grid: axisY.ticks.map(({ value }) => y(value)) },
-        highlight,
-      );
+      const area = { left, right: width, top, bottom, grid: axisY.ticks.map(({ value }) => y(value)) };
+      const place = (highlight: string | null) => {
+        const placed = dots.map(({ key, label, values }): Dot => {
+          const r = sized
+            ? Math.max(radiusOf(values[2] as number), 0.1)
+            : key === highlight
+              ? 1.5 * radius
+              : radius;
+          return { key, label, x: x.at(values[0] as number), y: y(values[1] as number), r };
+        });
+        return { highlight, placed, ...nameDots(pen, placed, area, highlight) };
+      };
+      let marks = place(asked?.key ?? null);
+      // Without its name, a group would be read as the only one of its members that was put forward.
+      if (asked?.isGroup && !marks.named.has(asked.key)) marks = place(null);
+      const { highlight, placed, texts, boxes } = marks;
       const [nameless, hidden] = [dots.length - texts.length, hiddenIn(placed)];
       // As a last resort, the drawing without the count of names rather than no drawing.
       const said = legend(pen, [
@@ -372,7 +376,12 @@ const describeRelation = (sized: boolean) => (input: ChartInput) => {
     const role = ['Axe horizontal', 'Axe vertical', 'Aire'][i];
     return `${role} : ${name}, de ${say((a, b) => a < b)} à ${say((a, b) => a > b)}.`;
   });
-  return [...ranges, `${dots.length} groupes placés.`, ...notes.map((one) => `${one}.`)].join(' ');
+  const asked = dots.find(({ key }) => key === input.options.highlight);
+  // Whatever the frame: the drawing may have no room to say it.
+  const joined = asked?.isGroup
+    ? [`Le groupe à mettre en avant est réuni à d’autres : ${short(asked.label)}.`]
+    : [];
+  return [...ranges, `${dots.length} groupes placés.`, ...joined, ...notes.map((one) => `${one}.`)].join(' ');
 };
 
 /** Two or three indicators: a mark for each group. */
