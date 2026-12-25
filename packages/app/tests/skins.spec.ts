@@ -142,6 +142,54 @@ test('the arrows choose as a click does', async ({ page, portal, service }) => {
   await expect.poll(() => service.find(ID).definition.parameters.theme).toBe('institutional@1');
   await expectAccessible(page);
 });
+test('the shortcuts work from the skin that was just chosen', async ({ page, portal, service }) => {
+  service.seed(ID, seeded('editorial@1'));
+  await open(page, portal);
+  await skin(page, 'Sobre').click();
+  await expect(skin(page, 'Sobre')).toBeFocused();
+  await page.keyboard.press('Control+z');
+  await expect(skin(page, 'Éditorial')).toBeChecked();
+  await page.keyboard.press('Control+y');
+  await expect(skin(page, 'Sobre')).toBeChecked();
+  await page.keyboard.press('Control+z');
+  await skin(page, 'Éditorial').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(skin(page, 'Institutionnel')).toBeChecked();
+  await page.keyboard.press('Control+z');
+  await expect(skin(page, 'Éditorial')).toBeChecked();
+  const width = () =>
+    page.locator('[data-frame="first"]').evaluate((one) => one.getBoundingClientRect().width);
+  await page.keyboard.press('Control+1');
+  const before = await width();
+  await page.keyboard.press('Control+-');
+  await expect.poll(width).toBeLessThan(before);
+});
+test('a box to tick leaves the selected block alone, but not the history', async ({
+  page,
+  portal,
+  service,
+}) => {
+  service.seed(ID, seeded('editorial@1'));
+  await open(page, portal);
+  await skin(page, 'Sobre').click();
+  await page.locator('[data-frame="other"]').focus();
+  const order = () =>
+    page.locator('[data-frame]').evaluateAll((all) => all.map((one) => one.getAttribute('data-frame')));
+  const before = await order();
+  // No setting of a block has one yet.
+  await settings(page).evaluate((panel) => {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    panel.append(box);
+    box.focus();
+  });
+  for (const key of ['ArrowUp', 'Control+ArrowRight', 'Delete', 'Escape']) await page.keyboard.press(key);
+  await expect(page.locator('[data-frame="other"]')).toHaveAttribute('aria-pressed', 'true');
+  expect(await order()).toEqual(before);
+  // The skin is the last thing that was done: nothing was written since.
+  await page.keyboard.press('Control+z');
+  await expect(page.getByRole('main').getByRole('status').nth(1)).toHaveText(/habillage : sobre/i);
+});
 test('an indicator keeps one colour on the page, in each skin and in any order', async ({
   page,
   portal,

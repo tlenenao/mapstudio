@@ -44,9 +44,10 @@ const ZOOMS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 const [MIN_ZOOM, MAX_ZOOM] = [Math.min(...ZOOMS), Math.max(...ZOOMS)];
 const clampZoom = (zoom: number) => Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM);
 const percent = new Intl.NumberFormat('fr-FR', { style: 'percent' });
-// A field keeps its own keys, and so does a dialog, with the lists that it opens elsewhere.
+// A field where one writes keeps its own keys, and so does a dialog, with the lists that it opens elsewhere.
+// What is only ticked has no use for the shortcuts with Ctrl; its arrows and its space are not commands beside the page.
 const KEEPS_KEYS =
-  'input, textarea, select, [contenteditable=""], [contenteditable="true"], dialog, [role="dialog"], [role="alertdialog"], [role="listbox"]';
+  'input:not([type="radio"], [type="checkbox"], [type="range"]), textarea, select, [contenteditable=""], [contenteditable="true"], dialog, [role="dialog"], [role="alertdialog"], [role="listbox"]';
 
 // What a gesture shows at one position of the pointer, and what its release writes. Null: nothing would change.
 type Step = {
