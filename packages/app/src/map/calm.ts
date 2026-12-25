@@ -6,12 +6,15 @@ export type Calm = {
   whenCalm(signal: AbortSignal): Promise<void>;
   close(): void;
 };
+/** Of a choice that another one may follow: not calm before this long, in milliseconds. */
+export type Hold = { hold(ms: number): void };
 
 /** Listens once, for every map: a redraw during a gesture would be felt. */
-export function createCalm(target: EventTarget, now: () => number): Calm {
+export function createCalm(target: EventTarget, now: () => number): Calm & Hold {
   const closed = new AbortController();
   const pressed = new Set<number>();
   let last = Number.NEGATIVE_INFINITY;
+  let held = Number.NEGATIVE_INFINITY;
   const on = (type: string, act: (event: PointerEvent) => boolean) =>
     target.addEventListener(
       type,
@@ -32,10 +35,13 @@ export function createCalm(target: EventTarget, now: () => number): Calm {
     async whenCalm(signal) {
       for (;;) {
         signal.throwIfAborted();
-        const left = pressed.size > 0 ? CALM : last + CALM - now();
+        const left = pressed.size > 0 ? CALM : Math.max(last + CALM, held) - now();
         if (left <= 0) return;
         await new Promise((resolve) => setTimeout(resolve, left));
       }
+    },
+    hold(ms) {
+      held = now() + ms;
     },
     close: () => closed.abort(),
   };

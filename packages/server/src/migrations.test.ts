@@ -26,14 +26,9 @@ describeWithDatabase('migrations', () => {
   test('two services that start at once migrate once', async () => {
     for (let i = 0; i < 5; i++) {
       await Promise.all([1, 2, 3].map(() => migrate(context.url, 'up')));
-      expect((await sql`select name from kysely_migration`.execute(database)).rows).toEqual([
-        { name: '0001-definitions' },
-        { name: '0002-exports' },
-        { name: '0003-catalogue' },
-        { name: '0004-assets' },
-        { name: '0005-map-styles' },
-        { name: '0006-assistant-changes' },
-      ]);
+      expect((await sql`select name from kysely_migration`.execute(database)).rows).toEqual(
+        Object.keys(migrations).map((name) => ({ name })),
+      );
       await sql`drop schema public cascade`.execute(database);
       await sql`create schema public`.execute(database);
     }
@@ -69,12 +64,13 @@ describeWithDatabase('migrations', () => {
     await migrate(context.url, 'up');
     expect(await store.read(user, created.id)).toEqual(created);
   });
-  test('the last two migrations undone and done again leave the work of everyone as it was', async () => {
+  test('the styles of the maps undone, with all that follows, and done again leave the work of everyone as it was', async () => {
     const created = await store.create(user, { definition: newDefinition('page-1'), layout: null });
     const policy = sql`select content from catalogue_entries where kind = 'layer-policy'`;
     await sql`insert into catalogue_entries (kind, id, version, content, retired, created_at)
       values ('layer-policy', 'repairs', 1, '{"id":"repairs"}', false, now())`.execute(database);
-    for (let i = 0; i < 2; i++) await migrate(context.url, 'down');
+    const names = Object.keys(migrations);
+    for (const _ of names.slice(names.indexOf('0005-map-styles'))) await migrate(context.url, 'down');
     expect(
       (await catalogue()).some((row) => (row as { table_name: string }).table_name === 'map_styles'),
     ).toBe(false);

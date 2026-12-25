@@ -10,6 +10,7 @@ const Editor = lazy(() => import('./routes/Editor.tsx'));
 const Admin = lazy(() => import('./admin/Admin.tsx'));
 const Render = lazy(() => import('./routes/Render.tsx'));
 const Callback = lazy(() => import('./routes/Callback.tsx'));
+const About = lazy(() => import('./about/About.tsx'));
 
 export function App() {
   return (
@@ -17,13 +18,14 @@ export function App() {
       <Switch>
         <Route path="/render" component={Render} />
         <Route path={CALLBACK} component={Callback} />
+        <Route path="/a-propos" component={About} />
         <Route>
           <SignedIn>
             {(session) => (
               <Switch>
                 <Route path="/">
                   <header>
-                    <SignOut auth={session.auth} />
+                    <Link href="/a-propos">{texts.about}</Link> <SignOut auth={session.auth} />
                   </header>
                   <Library session={session} />
                 </Route>

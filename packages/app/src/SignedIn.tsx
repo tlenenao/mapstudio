@@ -1,6 +1,7 @@
 import { type Auth, AuthError } from '@mapstudio/auth';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { measureSession } from './measures.ts';
 import { openSession, type Session, type Started, startAuth } from './session.ts';
 import { texts } from './texts.ts';
 
@@ -75,6 +76,7 @@ export function SignIn({
 function Opened({ started, children }: { started: Started; children: (session: Session) => ReactNode }) {
   const open = useCallback(() => openSession(started), [started]);
   const session = useAnswer(open);
+  useEffect(() => measureSession(started.auth), [started]);
   if (session === 'waiting') return <Waiting />;
   return session.failed ? <Unavailable error={session.error} /> : children(session.value);
 }
