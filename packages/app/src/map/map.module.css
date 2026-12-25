@@ -43,9 +43,17 @@
   color: var(--ms-color-text);
   font: calc(var(--ms-text-small) / var(--ms-zoom, 1)) / var(--ms-text-leading) var(--ms-text-font);
 }
-/* What is drawn around a map would hide the message, and tells nothing without the map. */
-:global([data-block]):has(> .map > .says) + :global([data-block$="-decor"]) {
+/* What is drawn around a map tells nothing without it. The picture of before keeps its own. */
+:global([data-block]):has(> .map > .paper + .screen + .says) + :global([data-block$="-decor"]) {
   visibility: hidden;
+}
+/* The message then stands over the scale bar.
+   ponytail: not in a turned block, where the bar covers a part of it. The panel says it too. */
+:global([data-block]):has(> .map > img + .screen + .says) {
+  z-index: auto;
+}
+.says {
+  z-index: 1;
 }
 .map[data-map="failed"] .says {
   background: var(--ms-color-warning);

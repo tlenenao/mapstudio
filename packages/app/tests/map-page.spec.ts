@@ -135,6 +135,21 @@ test('another entity whose map does not open: neither the picture before, nor wh
   await expect(drawn(page, 'zones-decor')).toBeVisible();
 });
 
+test('a map that does not open again keeps its picture, with its legend and its credits', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, pageOf(null, map(WEBMAPS.forbidden)));
+  await open(page);
+  maps.fail.add('webmap');
+  await page.getByRole('button', { name: 'Rouvrir la carte' }).click();
+  await expect(inState(page, 'failed')).toHaveCount(1, { timeout: 30_000 });
+  await expect(inState(page, 'failed').getByRole('img')).toBeVisible();
+  await expect(drawn(page, 'zones-decor')).toBeVisible();
+  await expect(drawn(page, 'zones-decor')).toContainText('Cartes : ');
+});
+
 test('a layer that is seen through has the colour of its legend, as a picture and live', async ({
   page,
   service,
