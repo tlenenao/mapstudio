@@ -236,6 +236,32 @@ test('another part of the application borrows a map: the live one, or one for it
   expect(await live.withMap('b', use)).toEqual([EXTENT, 2]);
   expect(opened()).toEqual(['a']);
 });
+test('a filter put back has another version, and a work gets that of the map it is given', async () => {
+  const { live, show, gates, gesture } = liveWith(1);
+  const versionOf = () => live.dataOf('a')?.version;
+  const first = versionOf();
+  show('a', { widthMm: 120 });
+  expect(versionOf()).toBe(first);
+  show('a', { where: { zones: 'city = 2' } });
+  show('a');
+  const back = versionOf();
+  expect(back).not.toBe(first);
+  // The filter changes while the map opens for the work: it draws the former one.
+  const gate = Promise.withResolvers<void>();
+  gates.set('a', gate.promise);
+  const work = live.withMap('a', async (_, version) => version);
+  await settled();
+  show('a', { where: { zones: 'city = 2' } });
+  gate.resolve();
+  expect(await work).toBe(back);
+  // A live map follows the page first.
+  await live.activate('a');
+  const release = gesture();
+  show('a');
+  const next = live.withMap('a', async (_, version) => version);
+  release();
+  expect(await next).toBe(versionOf());
+});
 test('nothing stays open when the editor closes during an opening', async () => {
   const { live, gates, opened } = liveWith(2);
   const gate = Promise.withResolvers<void>();

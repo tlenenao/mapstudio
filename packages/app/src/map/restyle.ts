@@ -84,7 +84,7 @@ export function createRestyle({
   theme,
   styles,
 }: {
-  live: Pick<Live, 'activate' | 'shownOf' | 'wantedOf' | 'withMap'>;
+  live: Pick<Live, 'activate' | 'dataOf' | 'shownOf' | 'withMap'>;
   calm: Pick<Calm, 'whenCalm'> & Hold;
   statisticsOf: typeof statisticsOf;
   forgetStatistics: () => void;
@@ -116,28 +116,29 @@ export function createRestyle({
     if (!isLive) throw failure(problem ?? 'context-lost');
   }
   /**
-   * Asks, then waits for the person to be calm. What the page shows may have changed by then: asked again with another
-   * filter. Null: the block is gone, or has another web map. `note`: called with the map, before the question.
+   * Asks, then waits for the person to be calm. The data of the page may have changed since the map was drawn: asked
+   * again then. Null: the block is gone, or has another web map. `note`: called with the version of the map.
    */
   async function askOfPage(
     block: string,
-    key: string,
     signal: AbortSignal,
-    question: (note: () => void) => Promise<Statistics>,
+    question: (note: (version: number) => void) => Promise<Statistics>,
   ): Promise<Statistics | null> {
-    const webmap = live.wantedOf(block)?.webmap;
-    const isThere = () => webmap !== undefined && live.wantedOf(block)?.webmap === webmap;
-    const filter = () => live.wantedOf(block)?.where[key];
+    const webmap = live.dataOf(block)?.webmap;
+    const isThere = () => webmap !== undefined && live.dataOf(block)?.webmap === webmap;
     try {
       for (;;) {
-        let asked: string | undefined;
-        const statistics = await question(() => {
-          asked = filter();
+        let asked: number | undefined;
+        const statistics = await question((version) => {
+          asked = version;
         });
         await calm.whenCalm(signal);
         signal.throwIfAborted();
         if (!isThere()) return null;
-        if (filter() === asked) return statistics;
+        if (live.dataOf(block)?.version === asked) return statistics;
+        // The map could not follow: the same question would never end.
+        const { problem } = live.shownOf(block);
+        if (problem) throw failure(problem);
       }
     } catch (error) {
       // It then fails for a reason that is not its own.
@@ -186,13 +187,13 @@ export function createRestyle({
     const stopListening = styles.onUndo(() => stop.abort());
     all.addEventListener('abort', forget, { once: true });
     try {
-      const statistics = await askOfPage(block, key, all, async (note) => {
+      const statistics = await askOfPage(block, all, async (note) => {
         await live.activate(block);
         all.throwIfAborted();
         needLive(block);
         // Only taken in its turn: a server that does not answer must not hold the other maps.
-        const map = await live.withMap(block, async (map) => {
-          note();
+        const map = await live.withMap(block, async (map, version) => {
+          note(version);
           return map;
         });
         return ask(map, { key, mayRead }, needsOf(spec), all);
@@ -247,9 +248,9 @@ export function createRestyle({
       forgetStatistics();
       try {
         // ponytail: it holds the other maps meanwhile. To lend a map without its turn if that is felt.
-        const statistics = await askOfPage(block, key, signal, (note) =>
-          live.withMap(block, (map) => {
-            note();
+        const statistics = await askOfPage(block, signal, (note) =>
+          live.withMap(block, (map, version) => {
+            note(version);
             const all = AbortSignal.any([signal, AbortSignal.timeout(LONGEST_REFRESH)]);
             return ask(map, { key, mayRead }, needsOf(asked), all);
           }),
