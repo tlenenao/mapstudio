@@ -621,6 +621,15 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
     },
   ],
   [
+    '/a-propos',
+    'the page about the application',
+    async ({ page }) => {
+      await page.goto('/a-propos');
+      await titled(page, 'À propos de MapStudio');
+      await check(page, 'read');
+    },
+  ],
+  [
     '*',
     'an unknown page',
     async ({ page }) => {

@@ -63,6 +63,7 @@ test.each([
   ['unsupported', 400],
   ['too-large', 413],
   ['asset-quota', 409],
+  ['asset-count', 409],
 ])('a refusal says why: %s', async (error, status) => {
   const { assets } = answering(() => Response.json({ error }, { status }));
   await expect(assets.add(new Blob(['x']))).rejects.toMatchObject({ code: error });

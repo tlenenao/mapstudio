@@ -6,6 +6,7 @@ import { createAssets } from '../assets/store.ts';
 import { audit } from '../audit.ts';
 import type { User } from '../identity.ts';
 import { notify } from '../notifications/store.ts';
+import { createQuotas } from '../quotas/store.ts';
 import { addEdition } from '../testing/bin.ts';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
 import { open, retitle, startService, titled } from '../testing/service.ts';
@@ -64,9 +65,12 @@ describeWithDatabase('the purge', () => {
   }
   let sent = 0;
   const sendImage = (owner: string, bytes: string) =>
-    createAssets({ database, now, newId: randomUUID }).add({ username: owner } as User, {
-      ...{ type: 'image/png', width: 1, height: 1, bytes: Buffer.from(bytes) },
-    });
+    createAssets({ database, now, newId: randomUUID, quotas: createQuotas(database) }).add(
+      { username: owner } as User,
+      {
+        ...{ type: 'image/png', width: 1, height: 1, bytes: Buffer.from(bytes) },
+      },
+    );
   const newImage = async (owner = 'amber') => (await sendImage(owner, `image ${sent++}`)).id;
   const imageOf = (id: string) =>
     database.selectFrom('assets').select('unused_since').where('id', '=', id).executeTakeFirst();
