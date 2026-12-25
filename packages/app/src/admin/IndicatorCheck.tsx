@@ -169,7 +169,8 @@ export function IndicatorForm({ data, ...props }: FormProps & { data: DataSessio
     [data],
   );
   const url = own(own(draft, 'source'), 'layerUrl');
-  const isProtected = typeof own(draft, 'disclosureThreshold') === 'number';
+  // A text while it is typed.
+  const isProtected = Number(own(draft, 'disclosureThreshold')) > 0;
   const touched =
     isProtected && typeof url === 'string' && LAYER.test(url.trim())
       ? data.settings.indicators.filter(
