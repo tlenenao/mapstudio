@@ -72,7 +72,8 @@ function rounded(value: number, allowed: number): string {
   while (decimals < 20 && Math.abs(Number(value.toFixed(decimals)) - value) > allowed) decimals++;
   return formatNumber(value, { decimals, unit: '' });
 }
-const written = (value: number, width: number) => rounded(value, (width || Math.abs(value) || 1) / 1000);
+export const written = (value: number, width: number) =>
+  rounded(value, (width || Math.abs(value) || 1) / 1000);
 // Exact, but for the noise of a computation where the width of a class says what counts.
 const limitOf = (value: number, width: number) =>
   rounded(value, Number(value.toPrecision(6)) === value ? 0 : width / 1000);
@@ -98,8 +99,8 @@ const withUnit = (name: string, unit: string) => (unit === '' ? name : `${name} 
 
 // ---- What a variable draws for a value. As the SDK does: between two stops in proportion, and the ends beyond them.
 
-type Stop<T> = { value: number; label?: string | undefined; draws: T };
-function drawnAt(stops: readonly Stop<number[]>[], value: number): number[] {
+export type Stop<T> = { value: number; label?: string | undefined; draws: T };
+export function drawnAt(stops: readonly Stop<number[]>[], value: number): number[] {
   const [first, last] = [stops[0], stops.at(-1)] as [Stop<number[]>, Stop<number[]>];
   if (value <= first.value) return first.draws;
   if (value >= last.value) return last.draws;
@@ -142,17 +143,15 @@ function rampOf(
 }
 
 type SizeInfo = Extract<VisualVariable, { type: 'sizeInfo' }>;
-function sizesOf(info: SizeInfo, symbol: MapSymbol, recomputed: boolean): LegendEntry {
-  const whole = recomputed && (info.stops?.length ?? 0) <= MOST_STOPS;
-  // The schema wants stops, or the four numbers.
-  const stops: Stop<number[]>[] = info.stops?.slice(0, MOST_STOPS).map(({ value, label, size }) => ({
-    value,
-    label,
-    draws: [size],
-  })) ?? [
+// The schema wants stops, or the four numbers.
+export const sizeStops = (info: SizeInfo): Stop<number[]>[] =>
+  info.stops?.map(({ value, label, size }) => ({ value, label, draws: [size] })) ?? [
     { value: info.minDataValue as number, draws: [info.minSize as number] },
     { value: info.maxDataValue as number, draws: [info.maxSize as number] },
   ];
+function sizesOf(info: SizeInfo, symbol: MapSymbol, recomputed: boolean): LegendEntry {
+  const whole = recomputed && (info.stops?.length ?? 0) <= MOST_STOPS;
+  const stops = sizeStops(info).slice(0, MOST_STOPS);
   const [low, high] = [stops[0]?.value as number, stops.at(-1)?.value as number];
   const sizeAt = (value: number) => drawnAt(stops, value)[0] as number;
   const { from, to } = endsOf(stops, whole);

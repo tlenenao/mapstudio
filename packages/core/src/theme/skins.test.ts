@@ -8,6 +8,7 @@ import {
   type PageTheme,
   pageThemeSchema,
 } from '../schema/index.ts';
+import { DISTINCT, difference } from '../style/palette.ts';
 import {
   type Charter,
   charterSchema,
@@ -138,6 +139,31 @@ test.each(SKINS)('a rise and a fall differ in $id, also with a single colour', (
     const { diverging } = themed(id, charter).palettes;
     for (const step of [0, 1, 2]) expect(diverging[step]).not.toBe(diverging[6 - step]);
   }
+});
+test.each(SKINS)('the two sides of a centre have the two colours of the charter in $id', ({ id }) => {
+  const sidesOf = (primary: string, accent: string) => {
+    const { diverging } = themed(id, {
+      ...DEFAULT_CHARTER,
+      colors: { ...DEFAULT_CHARTER.colors, primary, accent },
+    }).palettes;
+    return [0, 1, 2].map((i) => [diverging[i], diverging[6 - i]] as [string, string]);
+  };
+  // Red and green too: at the ends, the sight that tells them apart the least still does.
+  for (const [primary, accent] of [
+    ['#1f5a96', '#b4470f'],
+    ['#1f7a45', '#b3261e'],
+  ] as const) {
+    const sides = sidesOf(primary, accent);
+    expect(difference(...(sides[0] as [string, string]))).toBeGreaterThanOrEqual(DISTINCT);
+    for (const pair of sides) for (const color of pair) expect(saturation(color)).toBeGreaterThan(20);
+  }
+  // One colour, twice the same or nearly, or two that some people do not tell apart: greys on the other side.
+  for (const [primary, accent] of [
+    ['#1f5a96', '#1f5a96'],
+    ['#1f5a96', '#235f9c'],
+    ['#1f5a96', '#7a4fa3'],
+  ] as const)
+    for (const [below] of sidesOf(primary, accent)) expect(saturation(below)).toBeLessThan(20);
 });
 test.each(['editorial', 'sober'])('%s has one colour, and neighbours that differ without it', (id) => {
   for (const charter of CHARTERS) {
