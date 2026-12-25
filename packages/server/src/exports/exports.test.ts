@@ -1,8 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { request as httpRequest, type IncomingMessage } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { DEFAULT_THEME, type ExportOutput, newMapBlock } from '@mapstudio/core';
+import { sql } from 'kysely';
 import { afterEach, expect, test, vi } from 'vitest';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
 import { fakePortal, open, startService, titled } from '../testing/service.ts';
@@ -112,27 +115,23 @@ describeWithDatabase('the exports', () => {
   };
   const rows = (username: string) =>
     database.selectFrom('exports').selectAll().where('author', '=', username).execute();
+  const get = (username: string, id: unknown) =>
+    service.app.inject({ method: 'GET', url: `/api/files/${id}`, headers: headersOf(username) });
+  const pieces = async (username: string) => {
+    const { rows } = await sql`select 1 from file_pieces join files on files.id = file_id
+      where owner = ${username}`.execute(database);
+    return rows.length;
+  };
   // Each test has its own person: the count of the day is theirs.
   const person = async () => {
     const username = `person-${randomUUID()}`;
     return { username, url: await open(service.as(username)) };
   };
-  const spend = async (username: string, url: string, count: number, at = service.clock.now) => {
-    await database
-      .insertInto('exports')
-      .values(
-        Array.from({ length: count }, () => ({
-          id: randomUUID(),
-          definition_id: url.split('/').at(-1) as string,
-          output: 'pdf' as const,
-          author: username,
-          revision: 1,
-          sha256: '',
-          created_at: new Date(at),
-        })),
-      )
-      .execute();
-  };
+  const spend = (username: string, count: number, at = service.clock.now) =>
+    sql`insert into audit (at, actor, action, detail)
+      select ${new Date(at)}::timestamptz, ${username}, 'export', '{}' from generate_series(1, ${count}::int)`.execute(
+      database,
+    );
 
   test.each([
     ['pdf', 'application/pdf'],
@@ -159,8 +158,89 @@ describeWithDatabase('the exports', () => {
         revision: 1,
         sha256: createHash('sha256').update(FILE).digest('hex'),
         created_at: new Date(service.clock.now),
+        file_id: response.headers['x-kept-file'],
       },
     ]);
+    const kept = await get(username, response.headers['x-kept-file']);
+    expect(kept.rawPayload.equals(FILE)).toBe(true);
+    expect(kept.headers['content-type']).toBe(response.headers['content-type']);
+    // 90 days.
+    const files = await database.selectFrom('files').selectAll().where('owner', '=', username).execute();
+    expect(files).toMatchObject([{ expires_at: new Date(service.clock.now + 90 * 24 * HOUR), output }]);
+  });
+  test('the copy that cannot be kept takes nothing from the person, and the trace says it', async () => {
+    const part = Buffer.alloc(100_000, 'a');
+    const cut = async (username: string) => {
+      // Between the two parts, so that the first piece is stored and the last one is not.
+      let step = 0;
+      const body = new ReadableStream<Buffer>(
+        {
+          pull: async (controller) => {
+            if (step++ === 0) return controller.enqueue(part);
+            await vi.waitFor(async () => expect(await pieces(username)).toBeGreaterThan(0));
+            await database.deleteFrom('files').where('owner', '=', username).execute();
+            controller.enqueue(part);
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      renderer.answer = async () => fileOf(body, 2 * part.length);
+    };
+    const { username, url } = await person();
+    await cut(username);
+    const response = await send(username, url);
+    expect(response.statusCode).toBe(200);
+    expect(response.rawPayload.equals(Buffer.concat([part, part]))).toBe(true);
+    expect(await rows(username)).toMatchObject([
+      { file_id: null, sha256: createHash('sha256').update(response.rawPayload).digest('hex') },
+    ]);
+    expect((await get(username, response.headers['x-kept-file'])).statusCode).toBe(404);
+    expect(await pieces(username)).toBe(0);
+    expect(service.log()).toContain('export not kept');
+  });
+  test('without room, the file is given, not kept, and the answer says it', async () => {
+    const { username, url } = await person();
+    await sql`insert into files (id, owner, output, type, size, sha256, created_at)
+      values (${randomUUID()}::uuid, ${username}, 'pdf', 'application/pdf', ${2 ** 31 - 1}, '', now())`.execute(
+      database,
+    );
+    const response = await send(username, url);
+    expect([response.statusCode, response.rawPayload.equals(FILE)]).toEqual([200, true]);
+    expect(response.headers['x-kept-file']).toBeUndefined();
+    expect(await rows(username)).toMatchObject([{ file_id: null }]);
+    expect(await pieces(username)).toBe(0);
+  });
+  test('leaves one line in the audit, which names nothing, and none when it fails', async () => {
+    const { username, url } = await person();
+    const lines = () => database.selectFrom('audit').selectAll().where('actor', '=', username).execute();
+    renderer.answer = async () => new Response(null, { status: 503 });
+    expect((await send(username, url)).statusCode).toBe(503);
+    expect(await lines()).toEqual([]);
+    renderer.answer = make;
+    expect((await send(username, url)).statusCode).toBe(200);
+    expect(await lines()).toEqual([
+      {
+        id: expect.any(String),
+        at: new Date(service.clock.now),
+        ...{ actor: username, action: 'export', target: url.split('/').at(-1) },
+        detail: { output: 'pdf', revision: 1 },
+      },
+    ]);
+  });
+  test('without its line in the audit, the file is not given, nor counted, nor kept', async () => {
+    const { username, url } = await person();
+    await sql`alter table audit rename to audit_away`.execute(database);
+    try {
+      expect(await send(username, url)).toMatchObject({
+        statusCode: 503,
+        payload: '{"error":"unavailable"}',
+      });
+    } finally {
+      await sql`alter table audit_away rename to audit`.execute(database);
+    }
+    expect(await pieces(username)).toBe(0);
+    expect(await rows(username)).toEqual([]);
   });
   test('the renderer receives the document, and nothing of the person but it', async () => {
     const { username, url } = await person();
@@ -219,27 +299,77 @@ describeWithDatabase('the exports', () => {
     expect(await warned('secret detail')).toBeUndefined();
   });
 
+  test('the whole file, though the answer of the renderer is collected before the file is read', async () => {
+    const { username, url } = await person();
+    const file = Buffer.alloc(200_000, 1);
+    const server = createServer((_, response) => response.setHeader('content-length', file.length).end(file));
+    await once(server.listen(0, '127.0.0.1'), 'listening');
+    const { port } = server.address() as AddressInfo;
+    let held: Promise<unknown> = Promise.resolve();
+    renderer.answer = async () => {
+      // The service looks for room before it reads the file: it waits here.
+      await new Promise<void>((locked) => {
+        held = database.transaction().execute(async (trx) => {
+          await sql`lock table files in access exclusive mode`.execute(trx);
+          locked();
+          await sql`select pg_sleep(0.2)`.execute(trx);
+        });
+      });
+      return globalThis.fetch(`http://127.0.0.1:${port}`);
+    };
+    setFlagsFromString('--expose-gc');
+    const collecting = setInterval(runInNewContext('gc'), 1);
+    try {
+      const { statusCode, rawPayload } = await send(username, url);
+      expect([statusCode, rawPayload.length]).toEqual([200, file.length]);
+      await held;
+    } finally {
+      clearInterval(collecting);
+      setFlagsFromString('--no-expose-gc');
+      server.close();
+    }
+  });
+  test('an empty file is a failure, and leaves no trace', async () => {
+    const { username, url } = await person();
+    renderer.answer = async () => fileOf(Buffer.alloc(0), 9);
+    expect((await send(username, url)).statusCode).toBe(503);
+    expect(await rows(username)).toEqual([]);
+  });
+
   test('30 exports a day for each person', async () => {
     const { username, url } = await person();
-    await spend(username, url, 29);
+    await spend(username, 29);
     expect((await send(username, url)).statusCode).toBe(200);
     const refused = await send(username, url);
     expect([refused.statusCode, refused.json()]).toEqual([429, { error: 'export-quota' }]);
-    expect(await rows(username)).toHaveLength(30);
+    // The refused one left no trace.
+    expect(await rows(username)).toHaveLength(1);
     const other = await person();
     expect((await send(other.username, other.url)).statusCode).toBe(200);
   });
   test('a new day starts at midnight', async () => {
     const { username, url } = await person();
     // 10:00 in the service.
-    await spend(username, url, 30, service.clock.now - 10 * HOUR - 1);
+    await spend(username, 30, service.clock.now - 10 * HOUR - 1);
     expect((await send(username, url)).statusCode).toBe(200);
-    await spend(username, url, 29, service.clock.now - 10 * HOUR);
+    await spend(username, 29, service.clock.now - 10 * HOUR);
     expect((await send(username, url)).statusCode).toBe(429);
+  });
+  test('an infographic deleted for good gives back no export of the day', async () => {
+    const { username, url } = await person();
+    await spend(username, 28);
+    const call = service.as(username);
+    let last = url;
+    for (const status of [200, 200, 429]) {
+      expect((await send(username, last)).statusCode).toBe(status);
+      await call('DELETE', last);
+      expect((await call('DELETE', `/api/bin/${last.split('/').at(-1)}`)).status).toBe(204);
+      last = await open(call);
+    }
   });
   test('one at a time for each person, so that two do not both pass for the last one of the day', async () => {
     const { username, url } = await person();
-    await spend(username, url, 29);
+    await spend(username, 29);
     const release = Promise.withResolvers<Response>();
     renderer.answer = () => release.promise;
     const first = send(username, url);
@@ -496,6 +626,7 @@ describeWithDatabase('the exports', () => {
     expect(complete).toBe(false);
     expect(size).toBeLessThan(3 * part.length);
     expect(await rows(username)).toEqual([]);
+    await vi.waitFor(async () => expect(await pieces(username)).toBe(0));
     expect(log()).not.toContain('secret detail');
     // The place is free.
     renderer.answer = make;
@@ -526,6 +657,7 @@ describeWithDatabase('the exports', () => {
     // Nor was the whole file held here.
     expect(given).toBeLessThan(count);
     expect(await rows(username)).toEqual([]);
+    await vi.waitFor(async () => expect(await pieces(username)).toBe(0));
     renderer.answer = make;
     const [next] = (await once(start(username, url), 'response')) as [IncomingMessage];
     expect((await received(next)).complete).toBe(true);

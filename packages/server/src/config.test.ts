@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { inspect } from 'node:util';
 import { afterAll, expect, test } from 'vitest';
 import { loadConfig, loadIndicators } from './config.ts';
 
@@ -51,6 +52,7 @@ test('reads the variables', () => {
       ...{ zonings: [], licences: [], defaultLicence: null, projection: null, charter: null },
       maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
     },
+    jobsKey: null,
     appDir: env.APP_DIR,
   });
   const more = {
@@ -101,6 +103,19 @@ test('reads the indicators alone, when they are asked for', () => {
 test('an empty variable counts as a missing one', () => {
   expect(loadConfig({ ...env, TRUSTED_URLS: '', INDICATORS_FILE: '', PORT: '' }).port).toBe(21000);
   expect(() => loadConfig({ ...env, TIME_ZONE: '' })).toThrow('TIME_ZONE');
+});
+test('the key of the jobs never shows, even when it is refused', () => {
+  const text = Buffer.alloc(32, 7).toString('base64');
+  const { jobsKey } = loadConfig({ ...env, JOBS_KEY: text });
+  expect(jobsKey?.export()).toEqual(Buffer.alloc(32, 7));
+  expect(`${inspect(jobsKey, { depth: 9, showHidden: true })}${JSON.stringify(jobsKey)}`).not.toMatch(
+    /BwcH|0707|07 07|7, 7/,
+  );
+  for (const wrong of [text.slice(4), `${text}AAAA`, `${text.slice(0, -2)}!=`, 'x'.repeat(44)]) {
+    const start = () => loadConfig({ ...env, JOBS_KEY: wrong });
+    expect(start).toThrow('JOBS_KEY: must be 32 bytes in base64');
+    expect(start).not.toThrow(wrong);
+  }
 });
 test('names every variable at fault at once', () => {
   expect(() => loadConfig({})).toThrow(
