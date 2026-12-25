@@ -82,11 +82,13 @@ function isSigned(address: string, one: ProtectedLayer, policies: readonly Layer
 function drawnSizes(renderer: Renderer): number[] {
   if (renderer.type === 'heatmap' || renderer.type === 'dotDensity') return [];
   const variable = renderer.visualVariables?.find((one) => one.type === 'sizeInfo');
-  if (variable)
-    return (
+  if (variable) {
+    const sizes =
       variable.stops?.map(({ size }) => size) ??
-      [variable.minSize, variable.maxSize].filter((size) => size !== undefined)
-    );
+      [variable.minSize, variable.maxSize].filter((size) => size !== undefined);
+    // In proportion to the value, from nothing for zero: no smallest size can be asked of it, only a largest one.
+    return variable.stops?.[0]?.value === 0 && sizes[0] === 0 ? [Math.max(...sizes)] : sizes;
+  }
   const symbols =
     renderer.type === 'simple'
       ? [renderer.symbol]
