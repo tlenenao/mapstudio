@@ -1,13 +1,14 @@
 import {
   PDFArray,
   type PDFDict,
-  PDFDocument,
+  type PDFDocument,
   PDFName,
   PDFNumber,
   type PDFObject,
   PDFRawStream,
 } from 'pdf-lib';
 import { failure } from '../failure.ts';
+import { loadPdf } from '../pdf.ts';
 import {
   type Drawing,
   dictOf,
@@ -23,7 +24,7 @@ import {
 import type { Box } from './boxes.ts';
 
 const name = PDFName.of;
-const LOAD = { updateMetadata: false, ignoreEncryption: true };
+const LOAD = { ignoreEncryption: true };
 
 /** Every dictionary of the file, those inside others included, and every colour space written as a list. */
 export function* everything(pdf: PDFDocument): Generator<PDFDict | PDFArray> {
@@ -42,7 +43,8 @@ export function* everything(pdf: PDFDocument): Generator<PDFDict | PDFArray> {
 }
 
 const KINDS = ['fills', 'lines', 'pictures', 'glyphs'] as const;
-type Counts = Record<(typeof KINDS)[number], number>;
+// `isHidden`: something is there that nobody sees: a text without paint, or what a layer that is off holds.
+type Counts = Record<(typeof KINDS)[number], number> & { isHidden?: true };
 const FILLS = new Set(['f', 'F', 'f*', 'B', 'B*', 'b', 'b*']);
 const LINES = new Set(['S', 's', 'B', 'B*', 'b', 'b*']);
 const PAINTS = new Set([...FILLS, ...LINES, 'n']);
@@ -55,8 +57,25 @@ const byteLength = (text: string): number =>
         .replace(/\\(\r\n|[0-7]{1,3}|[\s\S])/g, (_, escaped) => (/[\r\n]/.test(escaped) ? '' : '.')).length
     : Math.ceil(text.replace(/[^0-9A-Fa-f]/g, '').length / 2);
 
+// A space, or nothing. Of two bytes: the space of Unicode, or the glyph that has this place in most fonts.
+function isBlank(text: string, codeSize: number): boolean {
+  const written = text.startsWith('(')
+    ? text.slice(1, -1).replace(/\\(\r\n|[0-7]{1,3}|[\s\S])/g, (_, escaped) => {
+        if (/^[0-7]/.test(escaped)) return String.fromCharCode(Number.parseInt(escaped, 8));
+        return /[\r\n]/.test(escaped) ? '' : /[nrtbf]/.test(escaped) ? ' ' : escaped;
+      })
+    : text
+        .replace(/[^0-9A-Fa-f]/g, '')
+        .replace(/..?/g, (pair) => String.fromCharCode(Number.parseInt(pair.padEnd(2, '0'), 16)));
+  return codeSize === 2
+    ? written.replaceAll('\0 ', '').replaceAll('\0\u0003', '') === ''
+    : written.trim() === '';
+}
+
 type Matrix = [number, number, number, number, number, number];
-type Place = { matrix: Matrix; clip: Box };
+type Place = { matrix: Matrix; clip: Box; mode: number; isOff: boolean; cut: Cut | null };
+// The texts that cut what comes next, where they are, and whether something was painted through them.
+type Cut = { box: Box; isUsed: boolean };
 const PLAIN: Matrix = [1, 0, 0, 1, 0, 0];
 // First `inner`, then `outer`.
 const compose = (inner: Matrix, outer: Matrix): Matrix => {
@@ -76,6 +95,12 @@ const around = (box: Box, matrix: Matrix, x: number, y: number): Box => {
 };
 const aroundBox = (box: Box, matrix: Matrix, [x0, y0, x1, y1]: Box): Box =>
   [x0, x1].reduce((all, x) => around(around(all, matrix, x, y0), matrix, x, y1), box);
+const joined = (a: Box, b: Box): Box => [
+  Math.min(a[0], b[0]),
+  Math.min(a[1], b[1]),
+  Math.max(a[2], b[2]),
+  Math.max(a[3], b[3]),
+];
 const shared = (a: Box, b: Box): Box => [
   Math.max(a[0], b[0]),
   Math.max(a[1], b[1]),
@@ -92,6 +117,20 @@ const numbersOf = <T extends number[]>(list: PDFObject | undefined, size: number
     ? (list.asArray().map((_, i) => list.lookup(i, PDFNumber).asNumber()) as T)
     : null;
 
+/** Whether a layer, or a group of layers, is not shown. `overlay` lists each layer that is off. */
+function layersOff(pdf: PDFDocument): (layer: PDFObject | undefined) => boolean {
+  const state = dictOf(dictOf(pdf.catalog.lookup(name('OCProperties')))?.lookup(name('D')));
+  const listOf = (list: PDFObject | undefined) =>
+    list instanceof PDFArray ? list.asArray().map((_, i) => list.lookup(i)) : [list];
+  const off = new Set(listOf(state?.lookup(name('OFF'))).filter(Boolean));
+  return (layer) => {
+    if (off.size === 0 || !layer) return false;
+    // ponytail: a group is shown with any of its layers, its usual rule. The others (P, VE) are not read.
+    const group = dictOf(layer)?.lookup(name('OCGs'));
+    return group ? listOf(group).every((one) => off.has(one)) : off.has(layer);
+  };
+}
+
 /**
  * What the page paints, forms included, as often as they are drawn, except what is wholly outside the sheet or its
  * clip: Ghostscript leaves it out. A gradient counts as the picture it becomes. `allGlyphs` counts the hidden ones too:
@@ -101,6 +140,8 @@ const numbersOf = <T extends number[]>(list: PDFObject | undefined, size: number
 export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
   const page = pageDrawing(pdf);
   const total: Counts = { fills: 0, lines: 0, pictures: 0, glyphs: 0 };
+  const isOff = layersOff(pdf);
+  const cuts = new Set<Cut>();
   let read = 0;
 
   const draw = ({ source, resources }: Drawing, place: Place, depth: number): void => {
@@ -110,26 +151,38 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
     if (read > MAX_READ) throw tooLong();
     if (depth > 100) throw failure(422, 'Drawings nested without end');
     // `fill` and `stroke`: the kind of pattern they paint with, 0 for none. `codeSize`: bytes of a glyph.
-    let state = { ...place, width: 1, fill: 0, stroke: 0, codeSize: 1, leading: 0 };
+    let state = { ...place, width: 1, fill: 0, stroke: 0, size: 0, codeSize: 1, leading: 0 };
     const stack: (typeof state)[] = [];
     let path = NOWHERE;
     // Where the next segment starts: alone, it paints nothing.
     let from: [number, number] | null = null;
     let clips = false;
     let line = PLAIN;
+    // Letters written since the line started, in font sizes: each is taken as wide as it is high.
+    let written = 0;
+    // For each mark that is open, whether it is that of a layer that is off.
+    const marks: boolean[] = [];
+    const isUnseen = () => place.isOff || marks.includes(true);
+    const paint = (box: Box) => {
+      if (isUnseen()) total.isHidden = true;
+      else if (state.cut && seen(box, state.cut.box)) state.cut.isUsed = true;
+    };
     const patternOf = (operand: string) => {
       if (!operand.startsWith('/')) return 0;
       const kind = dictOf(resource(resources, 'Pattern', operand.slice(1)))?.lookup(name('PatternType'));
       return kind instanceof PDFNumber ? kind.asNumber() : 0;
     };
-    const add = (kind: keyof Counts, box: Box, count = 1, margin = 0) => {
+    const add = (kind: (typeof KINDS)[number], box: Box, count = 1, margin = 0) => {
       if ((allGlyphs && kind === 'glyphs') || seen(box, state.clip, margin)) total[kind] += count;
     };
     const addPicture = () => {
-      if (!isFlat(state.matrix)) add('pictures', aroundBox(NOWHERE, state.matrix, [0, 0, 1, 1]));
+      const box = aroundBox(NOWHERE, state.matrix, [0, 0, 1, 1]);
+      paint(box);
+      if (!isFlat(state.matrix)) add('pictures', box);
     };
     const newLine = (x: number, y: number) => {
       line = moved(line, x, y);
+      written = 0;
     };
 
     for (const { name: operator, operands } of operators(source)) {
@@ -141,6 +194,13 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           break;
         case 'Q':
           state = stack.pop() ?? state;
+          break;
+        case 'BMC':
+        case 'BDC':
+          marks.push(operands[0]?.text === '/OC' && isOff(resource(resources, 'Properties', last.slice(1))));
+          break;
+        case 'EMC':
+          marks.pop();
           break;
         case 'cm':
           state.matrix = compose([0, 1, 2, 3, 4, 5].map(number) as Matrix, state.matrix);
@@ -190,9 +250,14 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           break;
         case 'BT':
           line = PLAIN;
+          written = 0;
           break;
         case 'Tm':
           line = [0, 1, 2, 3, 4, 5].map(number) as Matrix;
+          written = 0;
+          break;
+        case 'Tr':
+          state.mode = number(0);
           break;
         case 'TL':
           state.leading = number(0);
@@ -209,6 +274,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           break;
         case 'Tf': {
           const font = dictOf(resource(resources, 'Font', operands[0]?.text.slice(1) ?? ''));
+          state.size = Math.abs(number(1));
           // ponytail: every composite font seen has codes of two bytes.
           state.codeSize = font?.lookup(name('Subtype')) === name('Type0') ? 2 : 1;
           break;
@@ -218,9 +284,25 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
         case 'Tj':
         case 'TJ': {
           if (operator === "'" || operator === '"') newLine(0, -state.leading);
+          const isWritten = operands.some(({ text }) => /^[(<]/.test(text) && !isBlank(text, state.codeSize));
+          const matrix = compose(line, state.matrix);
+          // A number moves what follows, in thousandths.
+          for (const { text } of operands)
+            written += /^[(<]/.test(text)
+              ? Math.floor(byteLength(text) / state.codeSize)
+              : Math.max(0, -Number(text) / 1000 || 0);
+          // ponytail: wider than the text, as widths are not read: what is painted just beside a cut counts.
+          const { size } = state;
+          const box = aroundBox(NOWHERE, matrix, [0, -size, written * size, size]);
+          // 3: neither filled nor drawn. 7: it only cuts what comes next.
+          if (isWritten && (state.mode === 3 || isUnseen())) total.isHidden = true;
+          else if (isWritten && state.mode === 7) {
+            state.cut ??= { box, isUsed: false };
+            state.cut.box = joined(state.cut.box, box);
+            cuts.add(state.cut);
+          } else if (isWritten) paint(box);
           // Ghostscript draws the letters of a gradient in another way.
           if (state.fill === 2) break;
-          const matrix = compose(line, state.matrix);
           if (isFlat(matrix)) break;
           const start = around(NOWHERE, matrix, 0, 0);
           for (const { text } of operands)
@@ -228,6 +310,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           break;
         }
         case 'sh':
+          paint(state.clip);
           add('pictures', state.clip);
           break;
         case 'ID':
@@ -235,7 +318,9 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           break;
         case 'Do': {
           const object = resource(resources, 'XObject', last.slice(1));
+          const isLeftOut = object instanceof PDFRawStream && isOff(object.dict.lookup(name('OC')));
           if (!(object instanceof PDFRawStream && isDrawing(object))) {
+            if (isLeftOut) total.isHidden = true;
             addPicture();
             break;
           }
@@ -245,7 +330,11 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           );
           const box = numbersOf<Box>(object.dict.lookup(name('BBox')), 4);
           const clip = box ? shared(state.clip, aroundBox(NOWHERE, matrix, box)) : state.clip;
-          draw(drawingOf(object, page), { matrix, clip }, depth + 1);
+          draw(
+            drawingOf(object, page),
+            { matrix, clip, mode: state.mode, isOff: isUnseen() || isLeftOut, cut: state.cut },
+            depth + 1,
+          );
           break;
         }
       }
@@ -254,6 +343,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
       const [a, b, c, d] = state.matrix;
       const margin = (state.width / 2) * Math.max(Math.hypot(a, b), Math.hypot(c, d));
       if (path !== NOWHERE) {
+        if (operator !== 'n') paint(path);
         if (FILLS.has(operator)) add(state.fill === 2 ? 'pictures' : 'fills', path);
         if (LINES.has(operator) && state.stroke !== 2) add('lines', path, 1, margin);
       }
@@ -263,7 +353,8 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
       from = null;
     }
   };
-  draw(page, { matrix: PLAIN, clip: boxOf(pdf, 'MediaBox') ?? NOWHERE }, 0);
+  draw(page, { matrix: PLAIN, clip: boxOf(pdf, 'MediaBox') ?? NOWHERE, mode: 0, isOff: false, cut: null }, 0);
+  if ([...cuts].some(({ isUsed }) => !isUsed)) total.isHidden = true;
   return total;
 }
 
@@ -337,6 +428,17 @@ function intentProblems(pdf: PDFDocument): string[] {
 }
 const textOf = (stream: PDFRawStream) => drawingOf(stream, { source: '', resources: undefined }).source;
 
+/** The four of a printer, and none at all. */
+export const INKS = new Set<unknown>(['Cyan', 'Magenta', 'Yellow', 'Black', 'None'].map(name));
+// A colour space that asks for another ink.
+function isSpot(space: PDFArray): boolean {
+  if (space.size() < 4) return false;
+  const [family, inks] = [space.lookup(0), space.lookup(1)];
+  if (family === name('Separation')) return !INKS.has(inks);
+  return (
+    family === name('DeviceN') && !(inks instanceof PDFArray && inks.asArray().every((ink) => INKS.has(ink)))
+  );
+}
 const RGB_IMAGE = new Set(['/RGB', '/DeviceRGB']);
 function contentProblems(pdf: PDFDocument): string[] {
   const problems = new Set<string>();
@@ -346,7 +448,10 @@ function contentProblems(pdf: PDFDocument): string[] {
     const values = object instanceof PDFArray ? object.asArray() : object.values();
     if (values.includes(name('DeviceRGB')) || (object instanceof PDFArray && isRgbSpace(object)))
       problems.add('A colour space is still RGB');
-    if (object instanceof PDFArray) continue;
+    if (object instanceof PDFArray) {
+      if (isSpot(object)) problems.add('A colour has an ink of its own');
+      continue;
+    }
     if (object.has(name('JS')) || object.lookup(name('S')) === name('JavaScript')) problems.add('A script');
     const subtype = object.lookup(name('Subtype'));
     if (object.lookup(name('Type')) !== name('Font') || subtype === name('Type0')) continue;
@@ -392,9 +497,9 @@ export const resultTooLong = () =>
  * This is not a validation of PDF/X-4: only what is read here is known.
  */
 export async function verifyPrinterPdf(before: Uint8Array, after: Uint8Array): Promise<string[]> {
-  const source = await PDFDocument.load(before, LOAD);
+  const source = await loadPdf(before, LOAD);
   const had = countObjects(source);
-  const result = await PDFDocument.load(after, LOAD);
+  const result = await loadPdf(after, LOAD);
   // Its texts and streams cannot be read.
   if (result.isEncrypted) return ['The file is encrypted'];
   if (result.getPageCount() !== 1) return [`${result.getPageCount()} pages instead of one`];

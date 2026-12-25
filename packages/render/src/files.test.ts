@@ -54,20 +54,37 @@ test('Ghostscript gets its arguments as they are, after the safe mode', async ()
     '$(touch x); "a b"',
   ]);
 });
+// The words of Ghostscript 10.08.1. Those of a page, in its stacks and between its marks, stay out.
+const FULL = `   **** Error: Page drawing error occurred.
+               Could not draw this page at all, page will be missing in the output.
+GPL Ghostscript 10.08.1: Unrecoverable error, exit code 255
+GPL Ghostscript 10.08.1: ERROR: ioerror (-12) on closing pdfwrite device.`;
+const MISSING = `Error: /undefinedfilename in (/tmp/Zoé.pdf)
+Operand stack:
+   (Zoé)
+Error: /secret in Zoé
+Last OS error: No such file or directory`;
 test.each([
-  ['a message on its output', 'echo "**** Error: lost text"', 'lost text'],
-  ['a message on its error output', 'echo "warning: no font" >&2', 'no font'],
-  ['a bad exit code', 'echo "undefined in x"; exit 1', 'undefined in x'],
-  ['a bad exit code without a message', 'exit 3', 'gs'],
-  ['more messages than it may send', `trap '' TERM; yes warning | head -c 3000000; exec sleep 30`, 'warning'],
-  ['the end of its process', 'kill -9 $$', 'gs'],
-])('Ghostscript fails with %s, told to the log of the service only', async (_label, script, message) => {
+  ['a message on its output', 'echo "**** Error: lost text"', 'message'],
+  ['a message on its error output', 'echo "warning: no font" >&2', 'message'],
+  ['a full disk', `echo '${FULL}'; exit 1`, 'Page drawing error occurred, ioerror, exit 1'],
+  ['words of the page', `echo '${MISSING}'; exit 1`, 'undefinedfilename, No such file or directory, exit 1'],
+  ['a bad exit code without a message', 'exit 3', 'exit 3'],
+  [
+    'more messages than it may send',
+    `trap '' TERM; yes warning | head -c 3000000; exec sleep 30`,
+    'MAXBUFFER',
+  ],
+  ['the end of its process', 'kill -9 $$', 'SIGKILL'],
+])('Ghostscript fails with %s: why, and nothing of the page', async (_label, script, reason) => {
   await ghostscript(script);
   const error = await runGhostscript([], signal).catch((error) => error);
-  expect(error.message).toBe('Ghostscript failed');
+  expect(error.message).toMatch(/^Ghostscript failed: /);
+  expect(error.message).toContain(reason);
+  expect(error.message).not.toMatch(/Zoé|secret/);
+  expect(error.message.length).toBeLessThan(500);
   expect(error.statusCode).toBeUndefined();
-  expect(error.cause.message).toContain(message);
-  expect(error.cause.message.length).toBeLessThanOrEqual(2000);
+  expect(error.cause).toBeUndefined();
 });
 test('Ghostscript is killed with its temporary files when the export is given up', async () => {
   // The shell becomes the process that hangs, as Ghostscript would. It ignores a polite request.
@@ -92,7 +109,7 @@ test('Ghostscript does not start for an export already given up', async () => {
 });
 test('a Ghostscript that is missing fails', async () => {
   vi.stubEnv('PATH', join(folder, 'nothing'));
-  await expect(runGhostscript([], signal)).rejects.toThrow('Ghostscript failed');
+  await expect(runGhostscript([], signal)).rejects.toThrow('Ghostscript failed: ENOENT');
 });
 test('the environment of the service does not reach Ghostscript', async () => {
   vi.stubEnv('GS_OPTIONS', '-dNOSAFER');

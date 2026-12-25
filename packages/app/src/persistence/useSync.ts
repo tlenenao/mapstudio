@@ -1,7 +1,7 @@
 import type { Auth } from '@mapstudio/auth';
-import type { Change, Definition, FrozenLayout } from '@mapstudio/core';
+import type { Change, Definition, ExportRequest, FrozenLayout } from '@mapstudio/core';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { ApiFailure, codeOf, createApiClient, type FailureCode, type FileRequest } from './api.ts';
+import { ApiFailure, codeOf, createApiClient, type ExportedFile, type FailureCode } from './api.ts';
 import { createDrafts } from './draft.ts';
 import { forgetEdited, savings, wasEdited } from './leave.ts';
 import { createSync, type Opened, OpeningReplaced, type SyncState } from './sync.ts';
@@ -43,7 +43,7 @@ export type Saving = {
   dropUnreadable(): Promise<void>;
   flush(): Promise<void>;
   /** `ApiClient.exportFile`, for this infographic. */
-  exportFile(request: FileRequest, signal: AbortSignal): Promise<Blob>;
+  exportFile(request: ExportRequest, signal: AbortSignal): Promise<ExportedFile>;
   /** On `pagehide`. */
   leavePage(): void;
   /** When the screen goes and the page stays: sends what waits, whatever its size. */

@@ -50,10 +50,9 @@ test('no form of chart is loaded before a page has it', () => {
   );
   expect([...loadedBy(['../../core/src/index.ts'])].filter((m) => drawings.test(m))).toEqual([]);
 });
-// `loadedBy` does not enter the packages: this only looks at the part of core made for the service. If the
-// library takes Immer another way, only its weight says so (scripts/weights.mjs).
-test('core/src/api, taken alone, does not load Immer', () => {
-  const core = loadedBy(['../../core/src/api/index.ts']);
+// `core/src/history/draft.ts` does its work: Immer only checks it, in the tests.
+test('nothing of core loads Immer', () => {
+  const core = loadedBy(['../../core/src/index.ts']);
   expect(core).toContain('zod');
   expect(core).not.toContain('immer');
 });

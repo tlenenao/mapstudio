@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { build, type Rolldown } from 'vite';
 import { expect, test } from 'vitest';
-import { UNUSED, withoutUnused } from './vite.config.ts';
+import { UNUSED, withoutUnused } from './unused.ts';
 
 // Zod is a dependency of `core` alone.
 const ZOD = join(import.meta.dirname, '../core/src/schema/zod.ts');
@@ -39,6 +39,12 @@ test('the build still validates, and throws at once when a JSON Schema is asked 
   expect(schema.safeParse({ size: 3 }).success).toBe(true);
   const { error } = schema.safeParse({ size: 1 });
   expect(error?.issues).toMatchObject([{ code: 'too_small', path: ['size'], message: 'too_small' }]);
+  // Two levels of a schema that holds itself.
+  const tree: import('../core/src/schema/zod.ts').z.ZodType = z.strictObject({
+    in: z.lazy(() => tree).optional(),
+  });
+  expect(tree.safeParse({ in: { in: {} } }).success).toBe(true);
+  expect(tree.safeParse({ in: { in: { out: 1 } } }).success).toBe(false);
   // Our own messages stay.
   expect(z.string().max(2, 'ours').safeParse('abc').error?.issues[0]?.message).toBe('ours');
   const refusal = 'not in this build';
@@ -55,6 +61,8 @@ test.each([
   'zod/v4/classic/schemas.js',
   'zod/v4/locales/en.js',
   'prosemirror-history/dist/index.js',
+  '@tanstack/query-core/build/modern/mutationCache.js',
+  '@tanstack/query-core/build/modern/infiniteQueryBehavior.js',
   '@tiptap/core/dist/index.js',
 ])('a version of %s without the part to leave out stops the build', (path) => {
   const dir = mkdtempSync(join(tmpdir(), 'unused-'));
@@ -68,4 +76,14 @@ test.each([
   } finally {
     rmSync(dir, { recursive: true });
   }
+});
+
+test('the tests of the application do without them too', async () => {
+  const { z } = await import('../core/src/schema/zod.ts');
+  expect(z.string()).toHaveProperty('regex');
+  expect(z.string()).not.toHaveProperty('email');
+  const { extensions } = await import('@tiptap/core');
+  const commands = extensions.Commands.config.addCommands?.call({} as never);
+  expect(commands).toHaveProperty('toggleMark');
+  expect(commands).not.toHaveProperty('wrapIn');
 });
