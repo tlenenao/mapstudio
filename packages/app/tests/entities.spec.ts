@@ -208,6 +208,16 @@ for (const [how, keys] of Object.entries({
     await page.keyboard.type('indi', { delay: 30 });
     await expect(field).toHaveValue('indi');
     await expect(page.getByRole('option')).toHaveText(['Indigo']);
+    // The panel scrolls under the list: what is typed stays.
+    await field.evaluate(
+      (input) =>
+        new Promise((done) => {
+          window.addEventListener('scroll', () => requestAnimationFrame(done), { once: true, capture: true });
+          input.closest('aside')?.scrollBy(0, 30);
+        }),
+    );
+    await expect(field).toHaveValue('indi');
+    await expect(page.getByRole('option')).toHaveText(['Indigo']);
     // Left there, it is still the one that was chosen.
     await page.keyboard.press('Escape');
     await page.keyboard.press('Tab');
