@@ -44,17 +44,20 @@ function maps(): Plugin {
 
 // Zod can also write its schemas in JSON Schema. The application never asks, and it was 2.4 KB of every screen.
 const TO_JSON_SCHEMA = /[/\\]zod[/\\]v4[/\\]core[/\\]to-json-schema\.js$/;
-const withoutJsonSchema: Plugin = {
+export const withoutJsonSchema: Plugin = {
   name: 'without-json-schema',
   enforce: 'pre',
   load(id) {
     if (!TO_JSON_SCHEMA.test(id)) return null;
-    // What its other files import: another name, in another version of Zod, stops the build.
-    const names = ['createStandardJSONSchemaMethod', 'createToJSONSchemaMethod', 'extractDefs', 'finalize'];
-    names.push('handleUnrepresentable', 'initializeContext', 'processSchema');
-    // The first two make a method, for whoever only validates too.
-    const throws = '() => () => { throw new Error("not in this build"); }';
-    return names.map((name) => `export const ${name} = ${throws};`).join('\n');
+    // What its other files import: another name, in another version of Zod, stops the build. The first two make a
+    // method, for whoever only validates too: that method throws.
+    const makers = ['createStandardJSONSchemaMethod', 'createToJSONSchemaMethod'];
+    const names = ['extractDefs', 'finalize', 'handleUnrepresentable', 'initializeContext', 'processSchema'];
+    const throws = '() => { throw new Error("not in this build"); }';
+    return [
+      ...makers.map((name) => `export const ${name} = () => ${throws};`),
+      ...names.map((name) => `export const ${name} = ${throws};`),
+    ].join('\n');
   },
 };
 
