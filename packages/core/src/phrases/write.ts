@@ -123,6 +123,7 @@ function phrase(fact: Fact, wording = 0): Phrase {
     moves: (up ? ['augmente', 'augmentent'] : ['recule', 'reculent'])[number] as string,
     each,
     before,
+    total: values.among?.kind === 'name' ? `du total, ${values.among.text}` : 'du total',
   };
 
   let text = '';

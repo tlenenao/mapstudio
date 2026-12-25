@@ -110,6 +110,8 @@ export type Composition = {
   facts: AutoTexts['facts'];
   // The last text of each automatic block: the definition does not hold it.
   written: AutoTexts['texts'];
+  // They are those of before, until the next data are there.
+  isWaiting: boolean;
 };
 
 // Of the slots, whatever the template and the format: the colours and the sources do not depend on them.
@@ -403,6 +405,8 @@ export async function compose(
   ];
   for (const { block, shown } of computed) {
     const add = (kind: BlockProblem['kind'], detail = '') => problems.push({ block: block.id, kind, detail });
+    // Neither saved nor exported so.
+    if (isWaiting && isAutoText(block)) add('loading');
     const data = dataOf(block);
     const problem = data && dataProblem(block, data, contextOf(shown.content));
     if (problem) problems.push({ block: block.id, ...problem });
@@ -439,6 +443,7 @@ export async function compose(
     problems,
     facts: now.facts,
     written: now.texts,
+    isWaiting,
   };
 }
 

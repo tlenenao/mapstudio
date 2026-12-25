@@ -47,6 +47,7 @@ const compositionOf = (
   problems,
   facts: [],
   written: new Map(),
+  isWaiting: false,
 });
 const problem = (kind: BlockProblem['kind'], detail = ''): BlockProblem => ({ block: 'one', kind, detail });
 

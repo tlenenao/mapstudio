@@ -29,6 +29,10 @@ export type About = {
   // By reference, the indicators of the blocks.
   versions: ReadonlyMap<string, VersionState>;
   subjects: AppSettings['subjects'];
+  // Of the page. Missing: not known yet.
+  entityName?: string | null | undefined;
+  // The page has changed, and the results are still those of before.
+  isBehind?: boolean;
 };
 export type AutoTexts = {
   // By identifier of block. None for a block without anything to say.
@@ -38,9 +42,10 @@ export type AutoTexts = {
   said: ReadonlyMap<string, string>;
 };
 
-/** How much the frames have room for: a fact in the title or not, and how many takeaways. */
-type Room = { title: boolean; takeaways: number };
-const ROOM: Room = { title: true, takeaways: 3 };
+/** How much the frames have room for. The title: 2, a fact; 1, the names of the data; 0, without them. */
+type Room = { title: number; takeaways: number };
+const ROOM: Room = { title: 2, takeaways: 3 };
+const MAX_TITLE = 90;
 /** Less of it for the texts that their frames would cut. Null: nothing to take away. */
 function lessRoom(blocks: readonly Block[], overflowing: readonly string[], room = ROOM): Room | null {
   const isCut = (...roles: string[]) =>
@@ -48,12 +53,12 @@ function lessRoom(blocks: readonly Block[], overflowing: readonly string[], room
       (block) => block.type === 'text' && roles.includes(block.role) && overflowing.includes(block.id),
     );
   // The title and the subtitle share the banner.
-  if (room.title && isCut('title', 'subtitle')) return { ...room, title: false };
+  if (room.title > 0 && isCut('title', 'subtitle')) return { ...room, title: room.title - 1 };
   if (room.takeaways > 1 && isCut('takeaways')) return { ...room, takeaways: room.takeaways - 1 };
   return null;
 }
 type Range = NonNullable<Loaded['result']['period']>;
-const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const isSame = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const line = (kind: Paragraph['kind'], text: string): Paragraph => ({
   ...{ kind, align: 'left', runs: [{ text }] },
 });
@@ -79,7 +84,8 @@ function inputFrom(
   // The sentences name neither the entity nor the period, but for a curve, which names its own.
   if (!isPeers && (entity?.level !== page?.level || entity?.code !== page?.code)) return null;
   const isCurve = result.grouping.kind === 'time';
-  const isOwn = !!result.period && !isSame(result.period, range);
+  // Data without a date have no place under the period of the others.
+  const isOwn = !isSame(result.period, range);
   if (isOwn && !isCurve) return null;
   const isFigure = block.type === 'kpi';
   const { previousTotal, ...rest } = result;
@@ -101,8 +107,38 @@ function inputFrom(
   };
 }
 
-// ponytail: always here, never in a Worker. A chart has 50 groups at most; a map of 2,000 zones takes 5 to 7 ms.
-// Move it if a page holds many such maps.
+// The same input for the same data: `factsOf` keeps what it found in it.
+const inputs = new WeakMap<Loaded, { from: string; input: FactInput | null }>();
+function keptFrom(
+  block: DataBlock,
+  loaded: Loaded,
+  definition: Definition,
+  about: About,
+  range: Range | undefined,
+): FactInput | null {
+  const ref = block.data.from === 'catalogue' ? block.data.request.indicator : '';
+  const version = about.versions.get(ref)?.status;
+  const from = JSON.stringify([
+    block.type,
+    'kind' in block && block.kind,
+    block.data,
+    definition.parameters.entity,
+    version,
+    range,
+  ]);
+  const old = inputs.get(loaded);
+  if (old?.from === from) return old.input;
+  const input = inputFrom(block, loaded, definition, about, range);
+  inputs.set(loaded, { from, input });
+  return input;
+}
+
+// Inside a list, a name is a common noun, unless it is an acronym.
+const listOf = (names: Iterable<string>) =>
+  new Intl.ListFormat('fr').format(
+    [...names].map((name, i) => (i ? name.replace(/^\p{Lu}(?!\p{Lu})/u, (one) => one.toLowerCase()) : name)),
+  );
+
 /** `shown`: the blocks of data that are drawn, in the order of the page. Without a request of its own. */
 export function autoTexts(
   definition: Definition,
@@ -110,6 +146,8 @@ export function autoTexts(
   results: ReadonlyMap<string, BlockData>,
   about: About,
   room = ROOM,
+  // The blocks that find no room on the page.
+  lost: ReadonlySet<string> = new Set(),
 ): AutoTexts {
   const { angle } = templateIn(definition);
   const { parameters } = definition;
@@ -131,12 +169,20 @@ export function autoTexts(
   const range = ranges.length === 1 ? ranges[0] : rangesOf(loadedBlocks.filter(isOfPage))[0];
   const all = loadedBlocks.map((one) => ({
     ...one,
-    input: inputFrom(one.block, one.loaded, definition, about, range),
+    input: keptFrom(one.block, one.loaded, definition, about, range),
   }));
   const has = ({ loaded: { result } }: (typeof all)[number]) =>
     result.total !== null || result.points.some(({ value }) => value !== null);
   const written = new Map<string, Written>();
-  if (!all.some(has)) return { texts: written, facts: [], said: new Map() };
+  // Nothing to tell, but the page is still about something.
+  const failed = pageOf(definition).blocks.flatMap((block) => {
+    if (results.get(block.id)?.status !== 'error' || !('data' in block) || block.data.from !== 'catalogue')
+      return [];
+    const version = about.versions.get(block.data.request.indicator);
+    return version?.status === 'ready' ? [version.indicator.name] : [];
+  });
+  const isEmpty = !all.some(has);
+  if (isEmpty && failed.length === 0) return { texts: written, facts: [], said: new Map() };
 
   const facts = factsOf(
     all.flatMap(({ input }) => input ?? []),
@@ -150,34 +196,50 @@ export function autoTexts(
   );
 
   const blocks = pageOf(definition).blocks.flatMap((block) =>
-    block.type === 'text' && block.mode === 'auto' ? [block] : [],
+    block.type === 'text' && block.mode === 'auto' && !lost.has(block.id) ? [block] : [],
   );
   const isThere = (role: string) => blocks.some((block) => block.role === role);
-  const names = new Set(all.map(({ loaded: { result } }) => result.name));
-  const subject =
-    about.subjects.find(({ id }) => id === parameters.subject)?.name ??
-    new Intl.ListFormat('fr').format(names);
+  const names = new Set(isEmpty ? failed : all.map(({ loaded: { result } }) => result.name));
+  const subject = about.subjects.find(({ id }) => id === parameters.subject)?.name ?? listOf(names);
   const period = range ? formatRange(range) : '';
-  // ponytail: the name of the entity is only known when a block shows it. Another one would need a request.
-  const entity =
-    all
-      .filter(({ input }) => input?.self)
-      .flatMap(({ loaded }) => loaded.result.points)
-      .find(({ key, masked }) => key === parameters.entity?.code && !masked)?.label ?? null;
-  const provisional = all.some(({ loaded: { result } }) => result.provisional);
+  const entity = about.entityName ?? null;
+  const provisional = all.some(
+    ({ loaded: { result } }) => result.provisional && isSame(result.period, range),
+  );
 
+  // No sentence names the entity: another text of the page must, of its author or not.
+  const isNamed =
+    !entity ||
+    isThere('subtitle') ||
+    pageOf(definition).blocks.some(
+      (block) =>
+        block.type === 'text' &&
+        ['title', 'subtitle'].includes(block.role) &&
+        block.mode !== 'auto' &&
+        !lost.has(block.id) &&
+        plainText(block.text).includes(entity),
+    );
+  const rest = { entity: isNamed ? null : entity, period: isThere('subtitle') ? '' : period };
+  // Rather left out than cut, when there is something else to say.
+  const isLong =
+    room.title === 0 || [subject, rest.entity, rest.period].filter(Boolean).join(', ').length > MAX_TITLE;
   // Once on the page: a fact alone is for the takeaways, and the title says what the page is about.
+  const hasFact =
+    room.title === 2 && isNamed && isThere('title') && !(isThere('takeaways') && facts.length < 2);
   const title = titleFrom(
-    room.title && isThere('title') && !(isThere('takeaways') && facts.length < 2) ? facts : [],
-    {
-      ...{ subject, entity, period: subject && isThere('subtitle') ? '' : period },
-    },
+    hasFact ? facts : [],
+    isLong && (entity || period)
+      ? { subject: '', entity, period: entity ? rest.period : period }
+      : { subject, ...rest },
   );
   const next = takeaways(
     facts.filter(({ id }) => !title.facts.includes(id)),
     room.takeaways,
   );
-  const heading = texts.blocks.takeaways;
+  const heading =
+    isNamed || isThere('title') || !entity
+      ? texts.blocks.takeaways
+      : `${texts.blocks.takeaways}\u00a0: ${entity}`;
   const below = heading.length + 1;
   const under = subtitleFrom({ entity, period, provisional });
   const of: Partial<Record<(typeof blocks)[number]['role'], Written>> = {
@@ -207,14 +269,11 @@ export async function fitted<T extends { page: Page; layout: PageLayout }>(
   problemOf: (block: Block, data: BlockData) => Omit<BlockProblem, 'block'> | null,
   layOutWith: (texts: AutoTexts['texts']) => Promise<T>,
 ): Promise<T & { now: AutoTexts; isWaiting: boolean }> {
-  // While data load, the last texts stay, pale as the charts are.
-  const isWaiting = blocks.some((block) => {
-    const data = dataOf(block);
-    if (block.data.from !== 'catalogue') return false;
-    // The figures of the indicator of before, until the next ones are asked for.
-    const isOlder = shownIn(data)?.result.indicator !== block.data.request.indicator;
-    return data?.status === 'loading' || (data?.status === 'ready' && isOlder);
-  });
+  // While data load, the last texts stay, pale as the charts are. Nor is a figure given without its entity.
+  const isWaiting =
+    !!about?.isBehind ||
+    (!!about && !!definition.parameters.entity && !about.entityName) ||
+    blocks.some((block) => dataOf(block)?.status === 'loading');
   if (isWaiting) {
     const now = { texts: previous?.written ?? new Map(), facts: previous?.facts ?? [], said: new Map() };
     return { ...(await layOutWith(now.texts)), now, isWaiting };
@@ -228,15 +287,22 @@ export async function fitted<T extends { page: Page; layout: PageLayout }>(
       if (!data || lost.has(block.id)) return false;
       return !['error', 'chart', 'no-data'].includes(problemOf(block, data)?.kind ?? '');
     });
-    const now = autoTexts(definition, shown, results, about ?? { versions: new Map(), subjects: [] }, room);
+    const now = autoTexts(
+      definition,
+      shown,
+      results,
+      about ?? { versions: new Map(), subjects: [] },
+      room,
+      lost,
+    );
     const laidOut = await layOutWith(now.texts);
     const { page, layout } = laidOut;
     // A text has no word on a block that finds no room, and is written again without it. One that its own frame
     // would cut is written shorter: each turn takes something away.
-    const more = blocks.filter(({ id }) => layout.unplaced.includes(id) && !lost.has(id));
+    const more = layout.unplaced.filter((id) => !lost.has(id));
     const less = lessRoom(page.blocks, layout.overflowing, room);
     if (more.length === 0 && !less) return { ...laidOut, now, isWaiting };
     room = less ?? room;
-    for (const { id } of more) lost.add(id);
+    for (const id of more) lost.add(id);
   }
 }

@@ -49,9 +49,10 @@ function write(
   data: [DataBlock, DataResult, Partial<Extract<BlockData, { status: 'ready' }>['loaded']>?][],
   more: Partial<Definition['parameters']> = {},
   indicator: Partial<Indicator> = {},
+  roles: ('title' | 'subtitle' | 'takeaways')[] = ['title', 'subtitle', 'takeaways'],
 ) {
   const blocks = data.map(([block]) => block);
-  const definition = definitionOf(auto('title'), auto('subtitle'), auto('takeaways'), ...blocks);
+  const definition = definitionOf(...roles.map(auto), ...blocks);
   Object.assign(definition.parameters, more);
   const results = new Map(data.map(([{ id }, result, more]) => [id, ready(result, more)]));
   const one = {
@@ -60,7 +61,9 @@ function write(
     ...indicator,
   } as unknown as Indicator;
   const versions = new Map([['repairs@1', { status: 'ready' as const, indicator: one, retired: false }]]);
-  const { texts, facts, said } = autoTexts(definition, blocks, results, { versions, subjects: [] });
+  const { texts, facts, said } = autoTexts(definition, blocks, results, {
+    ...{ versions, subjects: [], entityName: definition.parameters.entity && 'Zone 1' },
+  });
   const of = (id: string) => plain(texts.get(id)?.text);
   return { title: of('title'), subtitle: of('subtitle'), takeaways: of('takeaways'), facts, said, texts };
 }
@@ -115,10 +118,59 @@ test('the entity of the page among its peers: its rank, unless it is protected',
     write([[chart('c', { entity: null }), result]], { entity: CODE }, PEERS);
   const page = among(zones);
   expect(page.facts.map(({ kind }) => kind)).toContain('rank');
-  expect(page.title).toContain('Zone 1');
+  expect(page.subtitle).toBe('Zone 1, année 2024');
+  // The groups are those of the whole, on a page about one entity.
+  expect(page.takeaways).toContain('du total, tous territoires confondus.');
   const hidden = among({ ...zones, points: points.map((one) => (one.key === 'G1' ? masked('G1') : one)) });
   expect(hidden.facts.map(({ kind }) => kind)).not.toContain('rank');
   expect(`${hidden.title}${hidden.takeaways}`).not.toMatch(/Zone (1|G1)/);
+  expect(hidden.subtitle).toBe('Zone 1, année 2024');
+});
+test('the entity is named, whatever the blocks of the page', () => {
+  const on = (...roles: ('title' | 'subtitle' | 'takeaways')[]) =>
+    write(
+      [
+        [kpi('k'), figure],
+        [chart('c'), zones],
+      ],
+      { entity: CODE },
+      {},
+      roles,
+    );
+  expect(on('title', 'subtitle', 'takeaways').subtitle).toBe('Zone 1, année 2024');
+  // Without a subtitle, no sentence takes its place in the title.
+  expect(on('title', 'takeaways').title).toBe('Réparations, Zone 1, année 2024');
+  expect(on('title').title).toBe('Réparations, Zone 1, année 2024');
+  expect(on('takeaways').takeaways).toMatch(/^À retenir\u00a0: Zone 1\n/);
+});
+test('data without a date are not told under the period of the others', () => {
+  const page = write([
+    [kpi('k'), resultOf({ grouping: { kind: 'none' }, points: [], total: 5 })],
+    [chart('c'), { ...zones, period: null }],
+  ]);
+  expect([page.subtitle, page.takeaways]).toEqual(['Année 2024', '']);
+  expect(write([[chart('c'), { ...zones, period: null }]]).takeaways).toContain('60,0\u202f%');
+});
+test('only the data of the period that is written may say that it is provisional', () => {
+  const next = { from: '2026-01-01', to: '2026-12-31' };
+  const page = write([
+    [kpi('k'), figure],
+    [kpi('l', { period: { kind: 'year', year: 2026 } }), { ...figure, period: next, provisional: true }],
+  ]);
+  expect(page.subtitle).toBe('Année 2024');
+});
+test('a name that is too long for a title is left out, never cut', () => {
+  const long = { ...figure, name: `Réparations ${'de matériel '.repeat(7)}` };
+  expect(write([[kpi('k'), long]]).title).toBe('Année 2024');
+  expect(write([[kpi('k'), long]], { entity: CODE }).title).toBe('Zone 1');
+});
+test('several names make one sentence', () => {
+  const page = write([
+    [kpi('k'), resultOf({ grouping: { kind: 'none' }, points: [], total: 5 })],
+    [kpi('l'), resultOf({ grouping: { kind: 'none' }, points: [], total: 5, name: 'Solde' })],
+    [kpi('m'), resultOf({ grouping: { kind: 'none' }, points: [], total: 5, name: 'PIB' })],
+  ]);
+  expect(page.title).toBe('Réparations, solde et PIB');
 });
 // What a reader could not find on the page, or would take for something else.
 const change = { compare: 'previous-year', previousTotal: 200 } as const;

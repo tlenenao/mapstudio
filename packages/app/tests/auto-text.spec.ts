@@ -184,6 +184,53 @@ test('stay where they are while the data load, and are exported as they are seen
   );
 });
 
+test('name the entity of the page, and are never written from older data', async ({
+  page,
+  portal,
+  service,
+}) => {
+  service.seed(ID, pageWith(...AUTO, text('subtitle', 'banner')));
+  await open(page);
+  const lines = block(page, 'takeaways').locator('[data-line]');
+  await expect(lines).not.toHaveCount(0);
+  const held = Promise.withResolvers<void>();
+  portal.before = (_, { where = '' }) => (where.includes('repaired_on') ? held.promise : undefined);
+  await territory(page, 'Slate');
+  await expect(block(page, 'subtitle')).not.toContainText('Slate');
+  await frame(page, 'takeaways').dblclick();
+  await page.keyboard.type('x');
+  await expect(typing(page)).toHaveCount(0);
+  held.resolve();
+  // It opens with the new text, and takes what is typed from there.
+  await expect(typing(page)).toBeFocused();
+  await expect(block(page, 'subtitle')).toContainText('Slate, année 2024');
+  await expect(typing(page)).toContainText(/75\s%/);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('y');
+  await online(page);
+  await expect.poll(() => saved(service, 'takeaways')).toMatchObject({ mode: 'locked' });
+  const kept = JSON.stringify(saved(service, 'takeaways'));
+  expect(kept).toMatch(/75\s%/);
+  expect(kept).not.toMatch(/25\s%/);
+});
+
+test('say that the data failed, not that there is nothing to tell', async ({ page, portal, service }) => {
+  service.seed(ID, pageWith(...AUTO));
+  portal.down.layers = true;
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  await expect(page.getByRole('button', { name: /^Bloc À retenir\. Des données/ })).toBeVisible();
+  await expect(block(page, 'title')).toContainText('Réparations');
+});
+
+test('name by its code an entity that the list does not hold', async ({ page, service }) => {
+  const definition = pageWith(...AUTO, text('subtitle', 'banner'));
+  definition.parameters.entity = { level: 'zone', code: 'Z99' };
+  service.seed(ID, definition);
+  await open(page);
+  await expect(block(page, 'subtitle')).toContainText('Zone Z99');
+});
+
 test('are asked for by a button, and say when there is nothing to tell', async ({ page, service }) => {
   const definition = pageWith();
   pageOf(definition).blocks = pageOf(definition).blocks.slice(0, 1);

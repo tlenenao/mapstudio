@@ -773,6 +773,13 @@ test('a subtitle', () => {
   expect(subtitleFrom({ ...context, entity: null })).toBe('Année 2024');
   expect(subtitleFrom({ entity: null, period: '', provisional: true })).toBe('(données provisoires)');
 });
+test('on the page of one entity, a share of the whole says so', () => {
+  const values = { category: name('Indigo'), share: number(21.3), breakdown: name('Zone') };
+  const all = name('tous territoires confondus');
+  expect(wordings(factOf('share', null, { ...values, among: all })).join()).toMatch(
+    /avec 21,3_% du total, tous territoires confondus\./,
+  );
+});
 test('a subject begins with a small letter in the catalogue, and a sentence with a capital', () => {
   const names = { subject: 'les réparations', plural: true };
   const { text, spans } = phraseOf(factOf('change', 'up', change(20), names));

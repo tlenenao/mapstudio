@@ -1,17 +1,19 @@
-import type { AppSettings, ComputedDocument, FrozenLayout } from '@mapstudio/core';
+import type { AppSettings, ComputedDocument, Entity, FrozenLayout } from '@mapstudio/core';
 import { type ChartProblem, pageOf, templateOf } from '@mapstudio/core';
 import type { DataClient } from '@mapstudio/data';
 import { Banner } from '@mapstudio/ui';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { useStore } from 'zustand';
 import { isUncited, SidePanel } from '../blocks/SidePanel.tsx';
+import { questionOf } from '../data/bindings.ts';
 import type { VersionState } from '../data/useBlockData.ts';
 import type { BlockData, Composer, Composition } from '../page/compose.ts';
 import { createComposer } from '../page/compose.ts';
 import { spaceOf } from '../page/content.ts';
 import type { Saving } from '../persistence/useSync.ts';
 import { createMeasurer } from '../text/freeze.ts';
-import { texts } from '../texts.ts';
+import { sentence, texts } from '../texts.ts';
 import { pageThemeOf, ranked } from '../theme.ts';
 import { blockOf, nameOf } from './announce.ts';
 import { Canvas } from './Canvas.tsx';
@@ -147,6 +149,31 @@ export function EditorScreen({
     [composer],
   );
 
+  const question = useStore(store, ({ history }) => questionOf(history.definition));
+  const entity = useStore(store, ({ history }) => history.definition.parameters.entity);
+  const [named, setNamed] = useState<{ entity: Entity; name: string } | null>(null);
+  const entityName = named?.entity === entity ? named?.name : undefined;
+  const { zonings } = settings;
+  useEffect(() => {
+    if (!entity) return;
+    let isLast = true;
+    const zoning = zonings.find(({ id }) => id === entity.level);
+    // Read once for the session: the data of an entity need the same list. Without it, its code names it.
+    const rows = zoning ? entities(zoning, new AbortController().signal) : Promise.resolve([]);
+    rows
+      .catch(() => [])
+      .then((rows) => {
+        const name =
+          rows.find(({ code }) => code === entity.code)?.name ??
+          sentence(`${zoning?.singular ?? ''} ${entity.code}`.trim());
+        if (isLast) setNamed((old) => (old?.entity === entity && old.name === name ? old : { entity, name }));
+      });
+    return () => {
+      isLast = false;
+    };
+    // With new results, a list that failed may be there.
+  }, [entity, entities, zonings, results]);
+
   // Another try composes the page again, which asks again for the forms that did not load.
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -161,7 +188,7 @@ export function EditorScreen({
         results: ranked(definition, results),
         metadata,
         timeZone: settings.timeZone,
-        about: { ...settings, versions },
+        about: { ...settings, versions, entityName, isBehind: questionOf(definition) !== question },
       });
       composer.settled().catch(() => setFailed(true));
     };
@@ -170,7 +197,7 @@ export function EditorScreen({
     return store.subscribe((state, before) => {
       if (state.history !== before.history) ask();
     });
-  }, [composer, composerRef, store, results, metadata, settings, versions, tries]);
+  }, [composer, composerRef, store, results, metadata, settings, versions, tries, entityName, question]);
 
   const warnings = [
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),

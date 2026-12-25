@@ -9,6 +9,7 @@ import {
   DEFAULT_THEME,
   type Definition,
   formatIdSchema,
+  type Indicator,
   neutralOptions,
   neutralRequest,
   pageOf,
@@ -518,6 +519,7 @@ describe('an automatic block of sources', () => {
 });
 
 describe('the automatic texts', () => {
+  const ABOUT = { ...{ versions: new Map(), subjects: [] }, ...{ licences: [], defaultLicence: null } };
   const auto = (role: 'title' | 'takeaways', slot: SlotId): Block => ({
     ...{ id: role, type: 'text', mode: 'auto', alt: null, role, text: [] },
     placement: grid(slot, 0),
@@ -569,8 +571,32 @@ describe('the automatic texts', () => {
     const next = structuredClone(page);
     const block = pageOf(next).blocks.find(({ id }) => id === 'k');
     if (block?.type === 'kpi' && block.data.from === 'catalogue') block.data.request.indicator = 'visits@1';
-    const between = await composedAfter(ready(compared(160)), first, next);
+    const input = inputOf(next, { k: ready(compared(160)) });
+    // The editor says so: the results are still those of the question before.
+    const between = await compose({ ...input, about: { ...ABOUT, isBehind: true } }, measurer, first);
+    expect(between.isWaiting).toBe(true);
     expect(wordsOf(between, 'takeaways')).toEqual(wordsOf(first, 'takeaways'));
+  });
+  it('wait for the name of the entity', async () => {
+    const one = structuredClone(page);
+    one.parameters.entity = { level: 'zone', code: 'Z01' };
+    const input = inputOf(one, { k: ready(compared(200)) });
+    const before = await compose({ ...input, about: ABOUT }, measurer, null);
+    expect([before.isWaiting, wordsOf(before, 'title'), wordsOf(before, 'takeaways')]).toEqual([
+      true,
+      [],
+      [],
+    ]);
+    const after = await compose({ ...input, about: { ...ABOUT, entityName: 'Slate' } }, measurer, before);
+    expect([after.isWaiting, wordsOf(after, 'title')]).toEqual([false, ['Réparations, Slate']]);
+  });
+  it('still say what the page is about when all its data failed', async () => {
+    const versions = new Map([
+      ['repairs@1', { status: 'ready', retired: false, indicator: { name: 'Réparations' } as Indicator }],
+    ] as const);
+    const input = inputOf(page, { k: { status: 'error', message: 'Panne' } });
+    const failed = await compose({ ...input, about: { ...ABOUT, versions } }, measurer, null);
+    expect([wordsOf(failed, 'title'), wordsOf(failed, 'takeaways')]).toEqual([['Réparations'], []]);
   });
   it('say nothing of what failed', async () => {
     const first = await composedAfter(ready(compared(200)), null);
@@ -604,7 +630,7 @@ describe('the automatic texts', () => {
     // Here a character is one millimetre high: no sentence fits in the banner, and one in the takeaways.
     const composition = await composed(both, { k: ready(compared(200)), l: ready(other) });
     expect(composition.facts).toHaveLength(2);
-    expect(wordsOf(composition, 'title')).toEqual(['Réparations et Visites']);
+    expect(wordsOf(composition, 'title')).toEqual(['Réparations et visites']);
     expect(wordsOf(composition, 'takeaways')).toHaveLength(2);
     expect(composition.layout.overflowing).toEqual([]);
   });

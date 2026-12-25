@@ -80,20 +80,20 @@ export const TEMPLATES = {
     ],
   },
   share: within(
-    'la plus grande catégorie est « {category} », avec {share} du total',
-    '« {category} » est la plus grande catégorie, avec {share} du total',
+    'la plus grande catégorie est « {category} », avec {share} {total}',
+    '« {category} » est la plus grande catégorie, avec {share} {total}',
   ),
   shareAmong: within(
-    'parmi les {shown}\u00a0catégories affichées, la plus grande est « {category} », avec {share} du total',
-    '« {category} » est la plus grande des {shown}\u00a0catégories affichées, avec {share} du total',
+    'parmi les {shown}\u00a0catégories affichées, la plus grande est « {category} », avec {share} {total}',
+    '« {category} » est la plus grande des {shown}\u00a0catégories affichées, avec {share} {total}',
   ),
   shareAlone: within(
-    'la seule catégorie affichée, « {category} », représente {share} du total',
-    '« {category} », seule catégorie affichée, représente {share} du total',
+    'la seule catégorie affichée, « {category} », représente {share} {total}',
+    '« {category} », seule catégorie affichée, représente {share} {total}',
   ),
   concentration: within(
-    '{categories}\u00a0catégories réunissent {share} du total',
-    '{categories}\u00a0catégories représentent ensemble {share} du total',
+    '{categories}\u00a0catégories réunissent {share} {total}',
+    '{categories}\u00a0catégories représentent ensemble {share} {total}',
   ),
   // Without the order, the first for a delay could be read as the shortest.
   rank: about(

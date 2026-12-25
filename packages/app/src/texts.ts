@@ -278,6 +278,7 @@ export const texts = {
     removeOne: (name: string) => `Supprimer le bloc ${name}`,
     automatic: 'Les sources s’écrivent automatiquement à partir des données.',
     nothingToSay: 'Rien de marquant à signaler. Vous pouvez écrire ce texte vous-même.',
+    noFacts: 'Des données n’ont pas pu être lues. Vous pouvez écrire ce texte vous-même.',
     toAutomatic: 'Revenir au texte automatique',
     side: 'Réglages',
     sources: 'sources',

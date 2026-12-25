@@ -28,6 +28,7 @@ import { useStore } from 'zustand';
 import { isAutoSources, isAutoText } from '../blocks/data-blocks.ts';
 import { writeText } from '../blocks/rich-text.ts';
 import type TextEditorComponent from '../blocks/TextEditor.tsx';
+import { questionOf } from '../data/bindings.ts';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
 import type { Composition } from '../page/compose.ts';
 import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
@@ -331,6 +332,15 @@ export function Canvas({
   // False when nothing was written: read only, or over a limit of the definition.
   const write = (id: string, text: RichText): boolean => {
     const { history, change } = store.getState();
+    const { composition } = shown.current;
+    const written = blockOf(history.definition, id);
+    // Nor in the instant before the page is composed again.
+    if (
+      written &&
+      isAutoText(written) &&
+      (composition.isWaiting || questionOf(history.definition) !== questionOf(composition.definition))
+    )
+      return false;
     try {
       change(
         texts.editor.actions.edit,
@@ -493,27 +503,30 @@ export function Canvas({
   }, [store, announce, onExportLost, ExportDialog]);
 
   const typed = TextEditor && editing;
-  // Their data may still give them something to say.
-  const isWaitingFor = composition.problems.some(({ kind }) => kind === 'loading');
+  const invitation = composition.problems.some(({ kind }) => kind === 'error')
+    ? texts.blocks.noFacts
+    : texts.blocks.nothingToSay;
   const frameOf = ({ id, rect, rotation, content }: ComputedBlock) => {
     const block = blockOf(definition, id);
     if (!block) return null;
     const isSelected = selection.includes(id);
-    const isTyped = id === typed;
     const isAuto = isAutoText(block);
+    // The words of older data cannot be taken up: it opens with the next ones.
+    const isTyped = id === typed && !(isAuto && composition.isWaiting);
     const written = composition.written.get(id)?.text ?? [];
     const isBlank =
-      isAuto && !isTyped && !isWaitingFor && content.kind === 'text' && content.paragraphs.length === 0;
+      isAuto &&
+      !isTyped &&
+      !composition.isWaiting &&
+      content.kind === 'text' &&
+      content.paragraphs.length === 0;
     const frame = (
       <button
         type="button"
         data-frame={id}
         className={styles.frame}
         style={placeStyle({ rect, rotation })}
-        aria-label={[
-          texts.editor.announce.block(nameOf(block)),
-          ...(isBlank ? [texts.blocks.nothingToSay] : []),
-        ].join('. ')}
+        aria-label={[texts.editor.announce.block(nameOf(block)), ...(isBlank ? [invitation] : [])].join('. ')}
         aria-pressed={isSelected}
         // The editor laid over it takes its place.
         tabIndex={isTyped ? -1 : undefined}
@@ -527,7 +540,7 @@ export function Canvas({
         }}
         onPointerDown={(event) => begin(event, id, 'move')}
       >
-        {isBlank && <span className={styles.invitation}>{texts.blocks.nothingToSay}</span>}
+        {isBlank && <span className={styles.invitation}>{invitation}</span>}
         {isSelected && !isTyped && !readOnly && block.placement.mode === 'grid' && (
           <span
             className={styles.handle}
