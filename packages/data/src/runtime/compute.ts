@@ -24,6 +24,9 @@ export type ComputeInput = {
   tables: readonly Table[];
   updatedAt: string | null;
   queriedAt: string;
+  // Of the groups to show, whatever their size: those of another indicator, to lay both side by side. The rest
+  // goes to the others. Only for the groups of a dimension.
+  keys?: readonly string[];
 };
 
 export const NONE = '__none__';
@@ -261,6 +264,7 @@ export function compute({
   tables,
   updatedAt,
   queriedAt,
+  keys: chosen,
 }: ComputeInput): DataResult {
   const { groupBy, splitBy, compare } = request;
   const { measure } = indicator;
@@ -414,7 +418,9 @@ export function compute({
       const tally = ranks.get(key) ?? nothing;
       return measure.kind === 'sum' ? (resultOf(tally, ranked) ?? -Infinity) : tally.n;
     };
-    const codes = [...labels.keys()].sort((a, b) => {
+    const given = name === 'rows' ? chosen : undefined;
+    const wanted = given?.filter((key) => key !== OTHERS) ?? [];
+    const codes = [...new Set([...labels.keys(), ...wanted])].sort((a, b) => {
       const [first, second] = [sizeOf(a), sizeOf(b)];
       return first === second ? (a < b ? -1 : 1) : second - first;
     });
@@ -426,16 +432,18 @@ export function compute({
       previous: previous && { ...previous, keys },
     });
     if (by.kind !== 'dimension') return { cut: false, current, previous };
-    if (codes.length <= by.limit) return arranged(codes);
+    const rest = codes.length > wanted.length;
+    if (given ? !rest && !given.includes(OTHERS) : codes.length <= by.limit) return arranged(given ?? codes);
     // Nothing can be shown, not even together: "others" would tell that there are more groups than the limit,
     // and the largest groups that they are the largest.
-    if (current.totalHidden) return arranged(codes.toSorted().slice(0, by.limit), true);
-    if (terms.some(({ simple }) => simple.kind === 'percentile')) throw new DataError('refused', refusal);
+    if (!given && current.totalHidden) return arranged(codes.toSorted().slice(0, by.limit), true);
+    if (rest && terms.some(({ simple }) => simple.kind === 'percentile'))
+      throw new DataError('refused', refusal);
     // A masked point beside the others would tell that each of them is smaller than it: with the total, that
     // gives small counts away. So the groups to hide go to the others, which can then be shown.
-    const top = codes
-      .filter((key) => !current.parts.some(({ hidden }) => hidden.has(key)))
-      .slice(0, by.limit - 1);
+    const top = given
+      ? wanted
+      : codes.filter((key) => !current.parts.some(({ hidden }) => hidden.has(key))).slice(0, by.limit - 1);
     const kept = new Set(top);
     const toOthers = (key: string) => {
       for (const found of groups.values()) {
@@ -448,6 +456,7 @@ export function compute({
     for (const key of codes) if (!kept.has(key)) toOthers(key);
     // Groups that hold the same few values are still few values together.
     while (
+      !given &&
       top.length > 0 &&
       current.parts.some(({ tallies, simple }) => isSmall(tallies.get(OTHERS) ?? nothing, simple))
     ) {
@@ -455,7 +464,9 @@ export function compute({
       kept.delete(last);
       toOthers(last);
     }
-    for (const { simple, tallies, hidden, totalHidden } of previous?.parts ?? []) {
+    // These groups were not chosen for what the series hides. Judged from what all its groups would show, no more.
+    const fixed = [...(given ? current.parts : []), ...(previous?.parts ?? [])];
+    for (const { simple, tallies, hidden, totalHidden } of fixed) {
       const others = tallies.get(OTHERS) ?? nothing;
       const folded = [...hidden].filter((key) => !kept.has(key)).length;
       // With a part of the hidden groups only, the others would give the rest of them away.

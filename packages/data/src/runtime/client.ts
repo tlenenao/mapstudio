@@ -43,8 +43,17 @@ export type DataClient = {
   describe(layerUrl: string, signal: AbortSignal): Promise<LayerCapabilities>;
   /** Changes when the layer does: a part of the key of the cache, never to be shown. */
   fingerprint(indicator: Indicator, signal: AbortSignal): Promise<string>;
-  /** Normalised already, when the request has a `normaliseBy`. */
-  run(indicator: Indicator, request: DataRequest, scope: DataScope, signal: AbortSignal): Promise<DataResult>;
+  /**
+   * Normalised already, when the request has a `normaliseBy`. `keys`: of the groups to show, those of another
+   * indicator, instead of the largest ones.
+   */
+  run(
+    indicator: Indicator,
+    request: DataRequest,
+    scope: DataScope,
+    signal: AbortSignal,
+    keys?: readonly string[],
+  ): Promise<DataResult>;
   /** By name, in French. Read once for the session. */
   entities(zoning: Zoning, signal: AbortSignal): Promise<readonly EntityRow[]>;
   /**
@@ -71,7 +80,8 @@ export const queryKey = (
   request: DataRequest,
   scope: DataScope,
   fingerprint: string,
-): readonly unknown[] => ['data', indicator, request, scope, fingerprint];
+  keys?: readonly string[],
+): readonly unknown[] => ['data', indicator, request, scope, fingerprint, ...(keys ? [keys] : [])];
 /** What a reference ignores. The groups count: they may mask the total of the entity. */
 const forReference = (request: DataRequest): DataRequest => ({
   ...request,
@@ -217,6 +227,8 @@ export function createDataClient({
   // What the layers can do, in memory only. `fingerprint` reads it again each time.
   const known = new Map<string, LayerCapabilities>();
   const shareLayer = createShare<LayerCapabilities>(false);
+  // A block and its reference ask for the same rows at once. What is shown is always read again.
+  const shareRows = createShare<ComputeInput>(false);
   const shareEntities = createShare<readonly EntityRow[]>(true);
 
   const trimmed = (layerUrl: string) => layerUrl.replace(/\/+$/, '');
@@ -325,19 +337,30 @@ export function createDataClient({
   }
   function gather(
     indicator: Indicator,
-    request: DataRequest,
+    asked: DataRequest,
     scope: DataScope,
-    stop: AbortSignal,
+    signal: AbortSignal,
     except: Entity | null = null,
   ): Promise<ComputeInput> {
     const url = addressOf(indicator);
-    return reading(url, stop, async (layer, inner) => {
-      const plan = planRequest(indicator, request, layer, scope, except);
-      if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
-      const tables = await load(url, layer, plan.queries, inner);
-      const queriedAt = new Date(now()).toISOString();
-      return { indicator, request, plan, tables, updatedAt: updatedAt(layer), queriedAt };
-    });
+    // Said in one way, and without what changes nothing to the rows.
+    const { entity: _, period = scope.period, ...rest } = asked;
+    const request: DataRequest = {
+      ...rest,
+      ...{ entity: entityOf(asked, scope), period },
+      ...{ with: [], reference: null, normaliseBy: null },
+    };
+    const { today, timeZone } = scope;
+    const key = JSON.stringify([indicator, request, today, timeZone, except]);
+    return shareRows(key, signal, (stop) =>
+      reading(url, stop, async (layer, inner) => {
+        const plan = planRequest(indicator, request, layer, scope, except);
+        if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
+        const tables = await load(url, layer, plan.queries, inner);
+        const queriedAt = new Date(now()).toISOString();
+        return { indicator, request, plan, tables, updatedAt: updatedAt(layer), queriedAt };
+      }),
+    );
   }
   const computed = (input: ComputeInput, stop: AbortSignal) => abortable(stop, () => runner(input, stop));
 
@@ -401,7 +424,7 @@ export function createDataClient({
         const cells = project(row, ['n', 'latest']);
         return `rows ${countOf(cells, 'n')}, latest ${cells.latest}`;
       }),
-    run: (indicator, request, scope, signal) =>
+    run: (indicator, request, scope, signal, keys) =>
       guarded(signal, async (stop) => {
         const entity = entityOf(request, scope);
         const basis = dividedBy(indicator, request, entity);
@@ -409,7 +432,7 @@ export function createDataClient({
           gather(indicator, request, scope, stop),
           basis && entitiesIn(basis.zoning, entity, stop),
         ]);
-        const result = await computed(input, stop);
+        const result = await computed(keys ? { ...input, keys } : input, stop);
         if (!basis || !rows) return result;
         const one = basis.each ? null : (entity?.code ?? null);
         return normalise(result, rows, basis.denominator, one, codesIn(input));
@@ -423,6 +446,11 @@ export function createDataClient({
         const found = indicator.references.find(({ id }) => id === received.reference);
         if (!found) throw new DataError('refused');
         const { label: name, level } = found;
+        const threshold = indicator.disclosureThreshold;
+        // At once, with those of the block itself, which asks for them too.
+        const ofOwn = threshold === null ? null : gather(indicator, request, scope, stop);
+        // Unused when there is nothing wider.
+        ofOwn?.catch(() => {});
         let wide: Entity | null = null;
         if (level !== null) {
           const path = pathTo(own.level, level, zonings);
@@ -433,11 +461,10 @@ export function createDataClient({
         const there = { ...indicator, name, source: found.source ?? indicator.source };
         // One value to compare with: groups would not be the same at another scale.
         const asked: DataRequest = { ...request, entity: wide, groupBy: { kind: 'none' } };
-        const threshold = indicator.disclosureThreshold;
         const totalOf = async () => {
           const [input, mine, left] = await Promise.all([
             gather(there, asked, scope, stop),
-            threshold === null ? null : gather(indicator, request, scope, stop),
+            ofOwn,
             threshold === null ? null : gather(there, asked, scope, stop, own),
           ]);
           const total = await computed(input, stop);
