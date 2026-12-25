@@ -184,14 +184,15 @@ test('the last letters typed are found again when the page is left at once', asy
     'Bilan de fin',
   );
 });
-test('without an indicator, only texts can be inserted', async ({ page, portal }) => {
+test('without an indicator, only maps and texts can be inserted', async ({ page, portal }) => {
   portal.indicators = [];
   await page.goto(`/e/${ID}`);
   await signIn(page);
   await expect(settings(page)).toContainText(
-    'Aucun indicateur n’est configuré : seuls des textes peuvent être insérés.',
+    'Aucun indicateur n’est configuré : ni chiffre clé ni graphique ne peuvent être insérés.',
   );
   await expect(settings(page).getByRole('toolbar').getByRole('button')).toHaveText([
+    'Carte',
     'Titre',
     'Sous-titre',
     'Texte',

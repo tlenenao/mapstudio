@@ -63,6 +63,7 @@ const Page = memo(function Page({
     <EditorScreen
       store={store}
       settings={data.settings}
+      session={data}
       entities={data.data.entities}
       versions={versions}
       results={results}
