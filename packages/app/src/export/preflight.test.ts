@@ -365,3 +365,18 @@ test('a page that takes its name from its main title needs one', () => {
   expect(named()).toEqual([['', 'nothing-to-read']]);
   expect(found(section)).toEqual([]);
 });
+
+test('what stops at the edge of the page is told for a printer only, before the export', () => {
+  const map = computed('map', {
+    ...{ kind: 'map', files: { pdf: 'file', svg: 'drawing' }, background: '#dfe7ec' },
+  });
+  const plain = computed('plain', { kind: 'shape', shape: 'rectangle', fill: '#b4470f' });
+  const page = compositionOf([], { drawn: [textBlock('title', ['h1', 'Titre']), map, plain] });
+  page.document.bleed = 3;
+  expect(preflight(page, 'pdf-printer')).toEqual({
+    blocking: [],
+    warnings: [{ block: 'map', kind: 'no-bleed', detail: '' }],
+  });
+  for (const output of ['pdf', 'png'] as const)
+    expect(preflight(page, output)).toEqual({ blocking: [], warnings: [] });
+});

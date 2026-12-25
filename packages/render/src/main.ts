@@ -7,7 +7,12 @@ const STOP_TIMEOUT_MS = 8000;
 
 const port = Number(process.env.PORT ?? 21001);
 const browsers = createBrowsers({ launch, appUrl: `http://127.0.0.1:${port}/render` });
-const app = buildRender(browsers, resolve(import.meta.dirname, '../../app/dist'), true);
+const app = buildRender(
+  browsers,
+  resolve(import.meta.dirname, '../../app/dist'),
+  true,
+  process.env.PRINTER_ICC_FILE || undefined,
+);
 process.once('SIGTERM', async () => {
   // Docker kills the container after 10 s. A browser that starts can take longer; exiting kills it.
   setTimeout(() => process.exit(1), STOP_TIMEOUT_MS).unref();

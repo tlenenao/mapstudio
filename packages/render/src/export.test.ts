@@ -1,13 +1,15 @@
 import type { Page } from 'playwright';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { Browsers, Limits } from './browsers.ts';
-import { exportFile } from './export.ts';
+import { exportFile, exportPrinterFile } from './export.ts';
 import { exportPdf } from './export-pdf.ts';
+import { exportPrinterPdf } from './export-printer.ts';
 import { failure } from './failure.ts';
 import { pdfToPng, pngSheet } from './png.ts';
 import { blockOf, documentOf } from './testing/documents.ts';
 
 vi.mock('./export-pdf.ts', { spy: true });
+vi.mock('./export-printer.ts', { spy: true });
 vi.mock('./png.ts', { spy: true });
 
 const [PDF, PNG] = [Buffer.from('pdf'), Buffer.from('png')];
@@ -50,6 +52,18 @@ test('an accessible PDF has a profile of its own', async () => {
   expect(await exportFile(browsersOf().browsers, document, 'pdf-accessible')).toBe(PDF);
   expect(vi.mocked(exportPdf).mock.lastCall?.slice(1)).toEqual([document, 'accessible']);
 });
+test('a PDF for a printer takes one place too, with the profile and the time of its format', async () => {
+  const made = { pdf: PDF, warnings: ['transparency-shift' as const] };
+  vi.mocked(exportPrinterPdf).mockResolvedValue(made);
+  const { browsers, asked, making } = browsersOf();
+  const document = documentOf([], { format: 'a3-landscape' });
+  const { signal } = new AbortController();
+  expect(await exportPrinterFile(browsers, document, signal, '/printer.icc')).toBe(made);
+  const [used, ...others] = vi.mocked(exportPrinterPdf).mock.lastCall ?? [];
+  expect(used?.signal).toBe(making.signal);
+  expect(others).toEqual([document, '/printer.icc']);
+  expect(asked).toEqual([{ timeoutMs: 60_000, signal }]);
+});
 test('leaves more time to an A3 page', async () => {
   vi.mocked(exportPdf).mockResolvedValue(PDF);
   const formats = { 'a4-landscape': 15_000, banner: 15_000, 'a3-portrait': 60_000, 'a3-landscape': 60_000 };
@@ -67,7 +81,8 @@ test('too late: the maps are to blame only if they took more than half of the ti
   const files = [{ id: 'file', type: 'application/pdf' as const, base64: 'AAAA' }];
   const [plain, withMap] = [documentOf(), documentOf([map], { files })];
   const late = failure(504, 'The export took too long');
-  const refused = { statusCode: 422, message: 'The maps take too long' };
+  // Alone, it has a name.
+  const refused = { statusCode: 422, message: 'The maps take too long', block: map.id };
   const exported = (document: typeof plain, output: 'pdf' | 'png') =>
     exportFile(browsersOf().browsers, document, output).catch((error) => error);
   // The page takes `page` ms, then the maps the rest of the 15 s.
@@ -107,6 +122,22 @@ test('too late: the maps are to blame only if they took more than half of the ti
     vi.mocked(pdfToPng).mockImplementation(expire(page));
     expect(await exported(withMap, 'png')).toMatchObject(answer);
   }
+  // So does the conversion for a printer.
+  vi.mocked(exportPrinterPdf).mockImplementation(async ({ open }) => {
+    await open(async () => void vi.advanceTimersByTime(1000));
+    return expire(1000)();
+  });
+  const { signal } = new AbortController();
+  expect(await exportPrinterFile(browsersOf().browsers, withMap, signal).catch((e) => e)).toMatchObject(
+    refused,
+  );
+  // Of two, nobody knows which one.
+  pdfIn(1000);
+  const second = { ...map, id: 'other', content: { ...map.content, files: { pdf: 'more', svg: null } } };
+  const two = documentOf([map, second as typeof map], {
+    files: [...files, { ...files[0], id: 'more' }] as typeof files,
+  });
+  expect(await exported(two, 'pdf')).toMatchObject({ ...refused, block: undefined });
   // The page is not even printed.
   vi.mocked(exportPdf).mockImplementation(expire(0));
   expect(await exported(withMap, 'pdf')).toBe(late);

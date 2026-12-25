@@ -2,7 +2,7 @@
 // Passing the automatic checks does not make a page accessible: only a person with a screen reader can tell.
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
+import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { deflateSync, inflateSync } from 'node:zlib';
 import {
   type ComputedDocument,
@@ -15,7 +15,6 @@ import {
   decodePDFRawStream,
   PDFArray,
   PDFDict,
-  PDFDocument,
   PDFHexString,
   PDFName,
   type PDFObject,
@@ -26,12 +25,12 @@ import {
 import { failure } from './failure.ts';
 import { element, setPdfMetadata } from './metadata.ts';
 import { OPERATORS } from './overlay.ts';
+import { loadPdf } from './pdf.ts';
+import { runThread } from './thread.ts';
 
 const name = PDFName.of;
 // All that the page is made of, together. Read at about 10 MB per second.
 const MAX_UNPACKED = 32 * 1024 * 1024;
-// Without effect if Node is started with an option that sets the size of its heap.
-const MAX_HEAP_MB = 256;
 const TOO_HEAVY = new Set(['ERR_WORKER_OUT_OF_MEMORY', 'ERR_BUFFER_TOO_LARGE'] as (string | undefined)[]);
 
 type Operator = { name: string; operands: string[]; start: number; end: number };
@@ -333,7 +332,7 @@ function xmpOf({ title, language, metadata }: ComputedDocument): string {
  * Refuses what it does not expect, rather than give a file that would not pass the checks.
  */
 export async function makeAccessible(pdf: Uint8Array, document: ComputedDocument): Promise<Uint8Array> {
-  const file = await PDFDocument.load(pdf, { updateMetadata: false, throwOnInvalidObject: true });
+  const file = await loadPdf(pdf, { throwOnInvalidObject: true });
   const { catalog, context } = file;
   if (file.getPageCount() !== 1) throw new Error(`${file.getPageCount()} pages instead of one`);
   const root = catalog.lookup(name('StructTreeRoot'));
@@ -379,30 +378,13 @@ export async function accessible(
   document: ComputedDocument,
   signal: AbortSignal,
 ): Promise<Uint8Array> {
-  signal.throwIfAborted();
-  const { promise, resolve, reject } = Promise.withResolvers<Uint8Array>();
-  const worker = new Worker(new URL(import.meta.url), {
-    workerData: { accessible: { pdf, document } },
-    resourceLimits: { maxOldGenerationSizeMb: MAX_HEAP_MB },
-  });
-  const stopped = () => reject(signal.reason);
-  signal.addEventListener('abort', stopped);
-  worker.once('message', resolve);
-  worker.once('error', (error: NodeJS.ErrnoException) =>
-    reject(
-      TOO_HEAVY.has(error.code)
+  return runThread(import.meta.url, { accessible: { pdf, document } }, signal, {
+    label: 'the accessible PDF',
+    refuse: (code) =>
+      TOO_HEAVY.has(code)
         ? Object.assign(failure(422, 'The page is too heavy to describe'), { block: heaviestMap(document) })
-        : error,
-    ),
-  );
-  // Without effect after a result or an error.
-  worker.once('exit', () => reject(new Error('The thread of the accessible PDF stopped')));
-  try {
-    return await promise;
-  } finally {
-    signal.removeEventListener('abort', stopped);
-    await worker.terminate();
-  }
+        : undefined,
+  });
 }
 if (!isMainThread && workerData?.accessible) {
   const { pdf, document } = workerData.accessible;
