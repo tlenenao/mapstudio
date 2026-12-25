@@ -113,7 +113,7 @@ test('a definition goes through parseDefinition, which names a more recent one',
   expect(recent.error?.issues[0]?.message).toBe('too-recent');
   const record = {
     ...{ id: uuid, revision: 1, updatedAt: '2026-01-15T10:00:00.000Z', definition, layout: null },
-    ...{ access: 'own', owner: 'demo', editor: null },
+    ...{ access: 'own', owner: 'demo', editor: null, editingSince: null },
   };
   expect(definitionRecordSchema.parse(record)).toEqual(record);
 });

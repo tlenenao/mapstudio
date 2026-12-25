@@ -62,6 +62,7 @@ export const definitionRecordSchema = z.strictObject({
   owner: z.string(),
   // Who else changes it now. Null: nobody, or the person who asks.
   editor: z.string().nullable(),
+  editingSince: momentSchema.nullable(),
 });
 export type DefinitionRecord = z.infer<typeof definitionRecordSchema>;
 

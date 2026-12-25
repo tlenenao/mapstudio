@@ -40,6 +40,7 @@ type Row = {
   access: Access;
   owner: string;
   editor: string | null;
+  editing_since: Date | null;
 };
 export type ListQuery = {
   limit: number;
@@ -67,7 +68,11 @@ const recordOf = (row: Row, updatedAt: Date): DefinitionRecord => ({
   access: row.access,
   owner: row.owner,
   editor: row.editor,
+  editingSince: row.editing_since?.toISOString() ?? null,
 });
+// Read in the library beside the first one, in the language of the application.
+const COPY = ' (copie)';
+const copyTitle = (title: string) => `${title.slice(0, 200 - COPY.length).toWellFormed()}${COPY}`;
 function contentOf(definition: Definition) {
   const text = JSON.stringify(definition);
   // Without this, small changes add up to a definition that no longer fits in the memory of the service.
@@ -105,10 +110,13 @@ export function createStore({
       return write(trx, row);
     });
 
-  /** Who else changes the infographic now. */
-  const editorFor = ({ username }: User) =>
-    sql<string | null>`(select holder from edit_locks where definition_id = definitions.id
-      and holder <> ${username} and expires_at > ${now()}::timestamptz)`;
+  /** Who else changes the infographic now, and since when. */
+  const editorFor = ({ username }: User) => {
+    const ofLock = <T>(column: 'holder' | 'since') =>
+      sql<T | null>`(select ${sql.ref(column)} from edit_locks where definition_id = definitions.id
+        and holder <> ${username} and expires_at > ${now()}::timestamptz)`;
+    return [ofLock<string>('holder').as('editor'), ofLock<Date>('since').as('editing_since')] as const;
+  };
 
   async function insert(
     db: Kysely<Database>,
@@ -245,7 +253,7 @@ export function createStore({
 
     async create(user: User, { definition, layout }: CreateRequest): Promise<DefinitionRecord> {
       const { id, at } = await insert(database, user, { definition, layout });
-      const mine = { access: 'own', owner: user.username, editor: null } as const;
+      const mine = { access: 'own', owner: user.username, editor: null, editingSince: null } as const;
       return { id, revision: 1, updatedAt: at.toISOString(), definition, layout, ...mine };
     },
 
@@ -257,6 +265,7 @@ export function createStore({
           .executeTakeFirst();
         if (!row) throw new ApiFailure('not-found');
         const definition = readStored(id, row.definition);
+        definition.title.text = copyTitle(definition.title.text);
         const named = definition.pages.flatMap(({ blocks }) =>
           blocks.flatMap((block) => (block.type === 'image' && block.asset !== null ? [block.asset] : [])),
         );
@@ -272,7 +281,7 @@ export function createStore({
     async read(user: User, id: string): Promise<DefinitionRecord> {
       const row = await reachable(database, user, id, 'read')
         .select(['id', 'revision', 'definition', 'layout', 'updated_at', 'owner'])
-        .select([accessIn(user).as('access'), editorFor(user).as('editor')])
+        .select([accessIn(user).as('access'), ...editorFor(user)])
         .executeTakeFirst();
       if (!row) throw new ApiFailure('not-found');
       return recordOf(row, row.updated_at);
@@ -348,7 +357,7 @@ export function createStore({
           'v.layout',
           'v.created_at',
         ])
-        .select([accessIn(user).as('access'), editorFor(user).as('editor')])
+        .select([accessIn(user).as('access'), ...editorFor(user)])
         .executeTakeFirst();
       if (!row) throw new ApiFailure('not-found');
       return recordOf(row, row.created_at);
@@ -375,7 +384,7 @@ export function createStore({
         const at = await writeRevision(trx, user, id, revision, change, definition, version.layout);
         const access = owner === user.username ? 'own' : 'edit';
         // This tab holds the lock.
-        const rights = { access, owner, editor: null } as const;
+        const rights = { access, owner, editor: null, editingSince: null } as const;
         return { id, revision, updatedAt: at.toISOString(), definition, layout: version.layout, ...rights };
       }),
 
@@ -384,7 +393,7 @@ export function createStore({
         const at = now();
         const lock = await trx
           .selectFrom('edit_locks')
-          .select(['holder', 'tab', 'expires_at'])
+          .select(['holder', 'tab', 'expires_at', 'since'])
           .where('definition_id', '=', id)
           .executeTakeFirst();
         const mine = lock?.holder === user.username && lock.tab === tab;
@@ -392,7 +401,10 @@ export function createStore({
         const mayTake = takeOver && (lock?.holder === user.username || owner === user.username);
         if (lock && !mine && !mayTake && lock.expires_at > at)
           return { holder: 'other-tab', expiresAt: lock.expires_at.toISOString() };
-        const held = { holder: user.username, tab, expires_at: new Date(at.getTime() + LOCK_MS) };
+        // From one tab of this person to another, the work goes on.
+        const goesOn = lock?.holder === user.username && lock.expires_at > at;
+        const until = new Date(at.getTime() + LOCK_MS);
+        const held = { holder: user.username, tab, expires_at: until, since: goesOn ? lock.since : at };
         await trx
           .insertInto('edit_locks')
           .values({ definition_id: id, ...held })

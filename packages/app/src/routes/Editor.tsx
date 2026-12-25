@@ -1,5 +1,5 @@
 import { frozenLayoutOf, pageOf, prepareBlocks } from '@mapstudio/core';
-import { memo, type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
+import { lazy, memo, type ReactNode, Suspense, useLayoutEffect, useMemo, useState } from 'react';
 import { useLocation, useParams } from 'wouter';
 import { useStore } from 'zustand';
 import { mayWork } from '../blocks/SidePanel.tsx';
@@ -13,9 +13,13 @@ import type { Composition } from '../page/compose.ts';
 import { type SaveView, type Saving, useSync } from '../persistence/useSync.ts';
 import { Unavailable, useAnswer } from '../SignedIn.tsx';
 import { SaveStatus } from '../save/SaveStatus.tsx';
-import { isKept } from '../save/status.ts';
+import { isGone, isKept } from '../save/status.ts';
 import type { Session } from '../session.ts';
+import { BrowserNotice } from '../shell/BrowserNotice.tsx';
 import { texts } from '../texts.ts';
+
+// Only for who may not write.
+const Reader = lazy(() => import('../reader/Reader.tsx'));
 
 /** One definition, from its opening to the next one, which takes a new `key`. Not rendered at each step of a save. */
 const Page = memo(function Page({
@@ -86,8 +90,18 @@ function Opened({ id, session: { auth }, data }: { id: string; session: Session;
   const account = useMemo(() => <Account auth={auth} isKept={kept} />, [auth, kept]);
   // Said here: this outlives the page, and the dialog that went with it.
   const [isExportLost, setExportLost] = useState(false);
+  // The service says the same of an infographic to read only, for who asks to write, and of one that does not exist.
+  const [unread, setUnread] = useState<string | null>(null);
+  const isRefused = view?.phase === 'failed' ? view.failure === 'not-found' : !!view && isGone(view);
+  if (view && isRefused && view.state.pending === 0 && unread !== id)
+    return (
+      <Suspense fallback={<p role="status">{texts.loading}</p>}>
+        <Reader key={id} id={id} data={data} account={account} onGone={() => setUnread(id)} />
+      </Suspense>
+    );
   return (
     <div className={styles.editor}>
+      <BrowserNotice />
       <SaveStatus
         saving={saving}
         view={view}

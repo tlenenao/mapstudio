@@ -60,7 +60,7 @@ describeWithDatabase('definitions', () => {
       updatedAt: '2026-01-15T10:00:00.000Z',
       definition,
       layout: layoutOf('a'),
-      ...{ access: 'own', owner: 'amber', editor: null },
+      ...{ access: 'own', owner: 'amber', editor: null, editingSince: null },
     });
     const read = await amber('GET', `/api/definitions/${created.body.id}`);
     expect([read.status, read.body]).toEqual([200, created.body]);

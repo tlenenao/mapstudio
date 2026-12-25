@@ -99,7 +99,7 @@ export type Database = {
     sha256: string;
     created_at: Date;
   };
-  edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date };
+  edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date; since: Date };
 };
 
 // Each limit is under the next one, so that PostgreSQL gives up before the driver, and the connection stays usable.
