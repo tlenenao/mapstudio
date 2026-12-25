@@ -148,6 +148,11 @@ function inOrder(page: Page, slots: readonly SlotId[]): Block[] {
   ];
 }
 
+// The simplest text there is. When even this one cannot be measured, no block is to blame.
+const PROBE = {
+  text: [{ kind: 'body', align: 'left', runs: [{ text: 'a' }] }] satisfies RichText,
+  ...{ role: 'body' as const, width: 100, body: 10 },
+};
 // Of a text that cannot be measured: enough to select it, in millimetres.
 const LOST_HEIGHT = 10;
 // `layoutPage` is synchronous, the texts are not. It runs until every height it asks for is known: once more
@@ -422,12 +427,16 @@ export async function compose(
         (needsObjects(block) && objects?.altOfObject(block)) || altOf(block, data, contextOf(content));
       return { content, problem, alt };
     };
-    // Whatever fails, the page is there, and the block can still be changed or removed.
-    const { content, problem, alt } = await draw().catch(() => ({
-      content: blank(rect, theme),
-      problem: { kind: 'error' as const, detail: texts.blocks.objectsNotLoaded, isLasting: true as const },
-      alt: block.alt,
-    }));
+    // A block that fails leaves the page, and can still be changed or removed.
+    const { content, problem, alt } = await draw().catch(async () => {
+      // Without any measure, the whole page fails: the last one is better than one of empty frames.
+      await measurer.freeze({ ...PROBE, theme });
+      return {
+        content: blank(rect, theme),
+        problem: { kind: 'error' as const, detail: texts.blocks.objectsNotLoaded, isLasting: true as const },
+        alt: block.alt,
+      };
+    });
     const more = now.said.get(block.id);
     const next: ComputedBlock = {
       id: block.id,

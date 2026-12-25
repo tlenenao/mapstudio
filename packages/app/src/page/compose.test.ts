@@ -497,6 +497,17 @@ describe('a block that cannot be drawn', () => {
   });
 });
 
+describe('when no text can be measured', () => {
+  const broken = {
+    ...fakeMeasurer().measurer,
+    freeze: () => Promise.reject(new Error('no font')),
+  };
+  it('the page fails as a whole: the last one stays, rather than one of empty frames', async () => {
+    const input = inputOf(definitionOf(textBlock('t', 'main', 0, 'one'), textBlock('u', 'main', 1, 'two')));
+    await expect(compose(input, broken, null)).rejects.toThrow('no font');
+  });
+});
+
 describe('an automatic block of sources', () => {
   const auto: Block = {
     ...{ id: 'src', type: 'text', mode: 'auto', alt: null, role: 'sources', text: [] },

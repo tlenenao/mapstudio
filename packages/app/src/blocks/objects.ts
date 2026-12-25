@@ -87,6 +87,8 @@ export async function firstIcon(
   return 'star';
 }
 
+// What `qrOf` can draw: an accented letter takes two bytes or more. Not in the schema: the page would not open.
+const MAX_QR_BYTES = 560;
 /** What was typed, as an address that a page may hold. Null: it is not the one of a web page. */
 export function addressOf(typed: string): string | null {
   const text = typed.trim();
@@ -95,7 +97,7 @@ export function addressOf(typed: string): string | null {
     /^https?:\/\//i.test(text) || !/^[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+(?:[/?#]|$)/u.test(text)
       ? text
       : `https://${text}`;
-  if (/\s/.test(url)) return null;
+  if (/\s/.test(url) || new TextEncoder().encode(url).length > MAX_QR_BYTES) return null;
   const block = objectBlock('qr', 'new', { icon: '', url });
   return blockSchema.safeParse(block).success ? url : null;
 }
