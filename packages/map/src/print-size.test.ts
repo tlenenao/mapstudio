@@ -1,6 +1,6 @@
 import { deflateSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
-import { isOfFormat, type PrintFormat, pixelsOf, readable, sizeOf, unpacked } from './print-size.ts';
+import { isOfFormat, isWhole, type PrintFormat, pixelsOf, readable, sizeOf, unpacked } from './print-size.ts';
 
 const bytes = (...parts: (string | Uint8Array)[]) =>
   new Uint8Array(Buffer.concat(parts.map((part) => Buffer.from(part))));
@@ -26,6 +26,19 @@ test.each<[string, PrintFormat, boolean]>([
   ['', 'png', false],
 ])('%j as %s: %s', (text, format, good) => {
   expect(isOfFormat(text, format)).toBe(good);
+});
+
+test.each<[string, PrintFormat, boolean]>([
+  ['%PDF-1.7\nstartxref\n9\n%%EOF\n', 'pdf', true],
+  [`%PDF-1.7\n%%EOF${' '.repeat(3000)}more`, 'pdf', false],
+  ['%PDF-1.7\n1 0 obj', 'pdf', false],
+  ['<svg><g/></svg>\n<!-- end -->\n', 'svg', true],
+  ['<svg width="1"/>', 'svg', true],
+  ['<svg><g><path d="M0', 'svg', false],
+  ['a IEND\u00aeB`\u0082', 'png', true],
+  ['a IDAT1234', 'png', false],
+])('%j as %s came whole: %s', (text, format, whole) => {
+  expect(isWhole(text, format)).toBe(whole);
 });
 
 describe('the size', () => {

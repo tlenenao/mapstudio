@@ -484,6 +484,9 @@ test('only the servers of the settings get a token in a printed map, that of now
       },
       { url: LAYER, title: 'without' },
       { url: OPEN, token: 'before' },
+      { url: `${LAYER}?Token=before&a=1#token=before`, Token: 'before' },
+      { url: foreign, styleUrl: LAYER, token: 'before' },
+      { url: LAYER, styleUrl: foreign, token: 'before' },
     ],
   };
   const { sdk, auth, request } = sending(['good']);
@@ -502,6 +505,9 @@ test('only the servers of the settings get a token in a printed map, that of now
     { url: LAYER, title: 'without' },
     // A public one is read by the print service without any.
     { url: OPEN },
+    { url: `${LAYER}?a=1`, Token: 'good' },
+    { url: foreign, styleUrl: LAYER },
+    { url: LAYER, styleUrl: foreign },
   ]);
   // What an error of the SDK keeps.
   expect(JSON.stringify(params)).not.toMatch(/before|good/);

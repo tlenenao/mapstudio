@@ -25,6 +25,8 @@ export class MapError extends Error {
     this.layer = layer;
   }
 }
+/** Of an answer that is not one: another try would give the same. */
+export const NOT_ASKED = 'not what was asked';
 type Details = { httpStatus?: number; url?: string; raw?: unknown; error?: unknown };
 type Coded = { code?: string; details?: Details };
 export const statusOf = (error: unknown): number | undefined =>
