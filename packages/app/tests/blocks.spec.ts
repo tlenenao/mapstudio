@@ -1,5 +1,6 @@
-import { newDefinition } from '@mapstudio/core';
-import type { Page } from '@playwright/test';
+import { type ChartKind, neutralOptions, neutralRequest, newDefinition } from '@mapstudio/core';
+import type { Locator, Page } from '@playwright/test';
+import type { FakeService } from '../src/persistence/testing/service.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
@@ -478,6 +479,82 @@ test('says that the data client did not load, and tries again', async ({ page, p
   await page.unroute(/\/assets\/open-.*\.js/);
   await button(page, 'Réessayer').click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Éditeur');
+});
+/** A chart of the whole width, by zone, on the recorded year. */
+function seedChart(service: FakeService, kind: ChartKind) {
+  const definition = newDefinition('page-1');
+  definition.pages = [
+    {
+      id: 'page-1',
+      blocks: [
+        {
+          ...{ id: 'chart', type: 'chart', kind, mode: 'auto', alt: null, title: null },
+          placement: { mode: 'grid', slot: 'main', order: 0, span: { cols: 12, rows: 4 } },
+          options: neutralOptions(),
+          data: {
+            from: 'catalogue',
+            request: {
+              ...{ ...neutralRequest(), indicator: 'repairs@1', compare: 'none' },
+              groupBy: { kind: 'dimension', dimension: 'zone', limit: 10 },
+              period: { kind: 'year', year: 2024 },
+            },
+          },
+        },
+      ],
+    },
+  ];
+  service.seed(ID, definition);
+}
+test('a form whose file comes late is offered as soon as the page draws it', async ({ page, service }) => {
+  seedChart(service, 'lollipop');
+  const file = /\/assets\/amounts-.*\.js/;
+  await page.route(file, (route) => route.abort());
+  await open(page);
+  await page.locator('[data-frame="chart"]').click();
+  const alt = field(page, 'Texte alternatif');
+  await expect(alt).toHaveAccessibleDescription(/n’est pas encore disponible/);
+  await page.unroute(file);
+  await page.keyboard.press('Control+ArrowUp');
+  const drawn = drawing(page, /Réparations par zone.* Total : 240\./);
+  await expect(drawn).toBeVisible();
+  await expect(alt).toHaveAccessibleDescription(
+    `Automatique si vide : ${await drawn.getAttribute('aria-label')}`,
+  );
+  await page.getByRole('button', { name: 'Forme' }).click();
+  await expect(page.getByRole('option', { name: 'Sucettes' })).not.toHaveAttribute('aria-disabled', 'true');
+});
+// Their renders were half of the time of a press.
+test('ten new sizes of a block render neither the toolbars nor its settings again', async ({
+  page,
+  service,
+}) => {
+  seedChart(service, 'bar');
+  await open(page);
+  await page.locator('[data-frame="chart"]').click();
+  await expect(field(page, 'Titre')).toBeVisible();
+  await expect(drawing(page, /Total : 240\./)).toBeVisible();
+  // React gives an element a new object of properties at each render of what holds it.
+  const buttons = ['Annuler (Ctrl+Z)', 'Chiffre clé', 'Forme'].map((name) =>
+    page.getByRole('button', { name }),
+  );
+  const propertiesOf = (one: Locator) =>
+    one.evaluateHandle((element) => {
+      const key = Object.keys(element).find((name) => name.startsWith('__reactProps$'));
+      if (!key) throw new Error('not rendered by React');
+      return (element as unknown as Record<string, unknown>)[key];
+    });
+  const first = await Promise.all(buttons.map(propertiesOf));
+  const block = page.locator('[data-block="chart"]');
+  for (let i = 0; i < 10; i++) {
+    const before = await block.getAttribute('style');
+    await page.keyboard.press(i % 2 ? 'Control+ArrowDown' : 'Control+ArrowUp');
+    await expect(block).not.toHaveAttribute('style', before ?? '');
+  }
+  const last = await Promise.all(buttons.map(propertiesOf));
+  for (const [i, before] of first.entries())
+    expect
+      .soft(await page.evaluate(([one, other]) => one === other, [before, last[i]]), `${buttons[i]}`)
+      .toBe(true);
 });
 test('keeps the page when the settings did not load, and tries again', async ({ page }) => {
   await page.route(/\/assets\/BlockPanel-.*\.js/, (route) => route.abort());

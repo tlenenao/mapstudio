@@ -153,6 +153,7 @@ describe('in a page', async () => {
       retry: () => retryFailed(session),
       all: () => all,
       version: (ref: string) => versions.get(ref),
+      versions: () => versions,
       show: (definition: Definition) => root.render(createElement(Shown, { definition })),
       expectShown: (expected: unknown) =>
         vi.waitFor(() => expect(shown).toMatchObject(expected as object), 3000),
@@ -330,6 +331,21 @@ describe('in a page', async () => {
       );
       expect(tab.run.mock.calls.map(([indicator]) => indicator)).toEqual([OLD, older]);
     });
+    test.each([
+      ['offered', REPAIRS],
+      ['read', OLD],
+    ])(
+      '%s, keeps the same Map while the page is edited: the settings do not render again',
+      async (_, one) => {
+        tab.service.mockImplementation(async () => entry(OLD));
+        tab.show(page(one, 2024));
+        await tab.expectShown(total(240));
+        const before = tab.versions();
+        tab.show(page(one, 2023));
+        await settle();
+        expect(tab.versions()).toBe(before);
+      },
+    );
     test('offered, is not asked to the service', async () => {
       tab.show(page(REPAIRS, 2024));
       await tab.expectShown(total(240));
