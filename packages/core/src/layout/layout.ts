@@ -79,6 +79,10 @@ function balanced(shelves: Item[][]): Item[][] {
 const areAlike = (items: readonly Item[]) =>
   items.every(({ fixed, alone, cols }) => !fixed && !alone && cols === items[0]?.cols);
 
+// Of a figure in a column, in shares of what it needs.
+const ROOMY = 1.4;
+// Of a map with its title and its key, for its width.
+const MAP_RATIO = 1.25;
 const isAbsent = ({ cols, rows }: Cells) => cols === 0 || rows === 0;
 
 // A shelf needs at least one row: the blocks of the shelves beyond the last row get no cells.
@@ -89,6 +93,8 @@ function fillSlot(
   stacked: boolean,
   // Of a text, for this many columns. Null: the blocks do not share in equal parts.
   neededRows: ((block: Block, cols: number) => number) | null,
+  // Rows as high as a column is wide.
+  square: number,
 ): Map<string, Cells> {
   if (isAbsent(area)) return new Map();
   const items = blocks.map((block): Item => {
@@ -110,7 +116,7 @@ function fillSlot(
   const fits = (rows: Item[][]) => rows.reduce((sum, shelf) => sum + floorOf(shelf), 0) <= area.rows;
   const placed = (rows: Item[][]) => rows.slice(0, area.rows).flat().length;
   let shelves = shelvesOf(items, area.cols, false);
-  if (stacked && !fits(shelves)) return fillSlot(blocks, area, preferred, false, neededRows);
+  if (stacked && !fits(shelves)) return fillSlot(blocks, area, preferred, false, neededRows, square);
   // Narrower blocks rather than missing ones or a reduced explicit height, but only if it helps.
   if (!fits(shelves)) {
     const tight = shelvesOf(items, area.cols, true);
@@ -142,32 +148,55 @@ function fillSlot(
       area.rows,
     );
   const isText = ({ block, fixed }: Item) => block.type === 'text' && !fixed;
-  // All the rows, to share: a chart needs two of them, and a text as many as its lines ask for.
+  // All the rows, to share by the usual heights, which may end within a cell. No shelf gets less than its blocks need.
   function evenHeights(rows: readonly Item[][], needed: NonNullable<typeof neededRows>): number[] {
     const isEven = areAlike(items) && items.every((item) => !isText(item) && item.rows === items[0]?.rows);
     if (isEven) return rows.map(() => area.rows / rows.length);
     const needs = rows.map((shelf) => {
       const widths = widthsOf(shelf);
       return Math.max(
-        ...shelf.map((item, i) => (isText(item) ? needed(item.block, widths[i] as number) : 1)),
+        ...shelf.map((item, i) => (item.fixed ? item.rows : needed(item.block, widths[i] as number))),
       );
     });
-    let parts = rows.map((shelf): Part => {
-      const least = shelf.some(({ rows, fixed }) => !fixed && rows > 2) ? 2 : 1;
-      // What is left goes to what can use it.
-      return {
-        floor: Math.max(floorOf(shelf), least),
-        grow: shelf.every(isText) ? 0 : tallest(shelf, false),
-      };
+    const total = needs.reduce((sum, one) => sum + one, 0);
+    if (total >= area.rows) {
+      // A drawing gets smaller, a text would be cut.
+      const isFirm = (i: number) => (rows[i] as Item[]).some(isText);
+      const firm = needs.reduce((sum, one, i) => sum + (isFirm(i) ? one : 0), 0);
+      const ratio = (area.rows - firm) / (total - firm);
+      return ratio > 0.5
+        ? needs.map((one, i) => (isFirm(i) ? one : one * ratio))
+        : needs.map((one) => (one * area.rows) / total);
+    }
+    // A figure or a text gains nothing by a much higher frame.
+    const isShort = (item: Item) => isText(item) || item.block.type === 'kpi';
+    const isMap = ({ block }: Item) => block.type === 'chart' && block.kind.endsWith('-map');
+    const most = rows.map((shelf, i) => {
+      const need = needs[i] as number;
+      if (shelf.every(isShort)) return need * (shelf.every(isText) ? 1 : ROOMY);
+      // Over a text, which can end before its frame does.
+      const isHeld = shelf.every(isMap) && rows.at(-1)?.every(isText);
+      return isHeld ? Math.max(need, (MAP_RATIO * square * area.cols) / shelf.length) : area.rows;
     });
-    for (const _ of rows) {
-      const heights = share(parts, area.rows);
-      parts = parts.map((part, i) => {
-        const need = needs[i] as number;
-        return (heights[i] as number) < need ? { floor: need, grow: 0 } : part;
+    const heights: (number | null)[] = rows.map(() => null);
+    for (;;) {
+      const left = heights.reduce((sum: number, one) => sum - (one ?? 0), area.rows);
+      const grow = rows.reduce((sum, shelf, i) => sum + (heights[i] === null ? tallest(shelf, false) : 0), 0);
+      if (grow === 0) break;
+      const parts = rows.map((shelf) => (left * tallest(shelf, false)) / grow);
+      const isOut = (i: number, low: boolean) =>
+        heights[i] === null &&
+        (low ? (parts[i] as number) < (needs[i] as number) : (parts[i] as number) > (most[i] as number));
+      const isLow = rows.some((_, i) => isOut(i, true));
+      const isDone = !isLow && !rows.some((_, i) => isOut(i, false));
+      rows.forEach((_, i) => {
+        if (isDone) heights[i] ??= parts[i] as number;
+        else if (isOut(i, isLow)) heights[i] = (isLow ? needs : most)[i] as number;
       });
     }
-    return share(parts, area.rows);
+    // Never a hole in the middle: what nobody can use is at the end.
+    const spare = heights.reduce((sum: number, one) => sum - (one ?? 0), area.rows);
+    return heights.map((one, i) => (one ?? 0) + (i === rows.length - 1 ? spare : 0));
   }
   const holeOf = (rows: readonly number[]) => rows.reduce((left, one) => left - one, area.rows);
   let heights = neededRows ? evenHeights(shelves, neededRows) : heightsOf(shelves, false);
@@ -270,8 +299,9 @@ function layoutWith(
   const unplaced: string[] = [];
   const neededRows = (block: Block, cols: number) => {
     const { width } = rectOf(grid, { col: 0, row: 0, cols, rows: 1 });
-    const height = measure(block, width, grid) + grid.gutter - TOLERANCE_MM;
-    return Math.max(1, Math.ceil(height / (grid.cellHeight + grid.gutter)) || 1);
+    const height = measure(block, width, grid) + grid.gutter;
+    // A height that is not known counts for a row.
+    return height > grid.gutter ? height / (grid.cellHeight + grid.gutter) : 1;
   };
   for (const slot of slotIdSchema.options) {
     const blocks = blocksOfSlot(page, slot);
@@ -287,6 +317,7 @@ function layoutWith(
       (block) => template.preferred(block, shape),
       isStacked,
       template.even ? neededRows : null,
+      (grid.cellWidth + grid.gutter) / (grid.cellHeight + grid.gutter),
     );
     for (const { id } of blocks) {
       const cell = cells.get(id);

@@ -22,8 +22,11 @@ const find = (draft: Definition, id: string) => pageOf(draft).blocks.find((block
 // Beyond its slot, a size would change nothing on the page.
 export function clampSpan(definition: Definition, slot: SlotId, { cols, rows }: Span): Span {
   const area = slotsOf(pageOf(definition), templateIn(definition), definition.parameters.format)[slot];
-  // A slot that gave its place away has no cells.
-  return { cols: clamp(cols, 1, Math.max(1, area.cols)), rows: clamp(rows, 1, Math.max(1, area.rows)) };
+  // A slot that gave its place away has no cells, and one may end within a cell.
+  return {
+    cols: clamp(cols, 1, Math.max(1, area.cols)),
+    rows: clamp(rows, 1, Math.max(1, Math.floor(area.rows))),
+  };
 }
 
 const number = (blocks: ReturnType<typeof blocksOfSlot>) =>

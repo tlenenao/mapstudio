@@ -8,6 +8,7 @@ import {
   type Rect,
   type RichText,
   rectOf,
+  roleOf,
   snap,
 } from '@mapstudio/core';
 import { Button, Toolbar, Tooltip } from '@mapstudio/ui';
@@ -536,7 +537,7 @@ export function Canvas({
           <div className={styles.typing} style={placeStyle({ rect, rotation })}>
             <TextEditor
               text={block.text}
-              role={block.role}
+              role={roleOf(composition.definition, block.role)}
               theme={composition.document.theme}
               body={bodyOf(composition.definition, id, composition.layout.grid)}
               onChange={(text) => write(id, text)}

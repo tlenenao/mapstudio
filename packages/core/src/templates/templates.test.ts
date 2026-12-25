@@ -97,17 +97,20 @@ test.each(TEMPLATES)(
           format,
         );
         const { rows: rowCount } = gridOf(format, 'standard');
-        const seen = new Set<number>();
-        let count = 0;
-        for (const { col, row, cols, rows } of Object.values<Cells>(slots))
-          for (let c = col; c < col + cols; c++)
-            for (let r = row; r < row + rows; r++) {
-              seen.add(12 * r + c);
-              count++;
-              expect(c >= 0 && c < 12 && r >= 0 && r < rowCount).toBe(true);
-            }
         const at = `${format}, ${used.join(' ')}`;
-        expect([seen.size, count], at).toEqual([12 * rowCount, 12 * rowCount]);
+        // By twentieths of a row: a slot may end within a cell, never within a column.
+        const seen = new Set<string>();
+        let count = 0;
+        for (const { col, row, cols, rows } of Object.values<Cells>(slots)) {
+          expect([col, cols].every(Number.isInteger), at).toBe(true);
+          for (let c = col; c < col + cols; c++)
+            for (let r = Math.round(20 * row); r < Math.round(20 * (row + rows)); r++) {
+              seen.add(`${c} ${r}`);
+              count++;
+              expect(c >= 0 && c < 12 && r >= 0 && r < 20 * rowCount).toBe(true);
+            }
+        }
+        expect([seen.size, count], at).toEqual([240 * rowCount, 240 * rowCount]);
         // Nothing left for the empty ones, unless the page is blank.
         if (mask > 0)
           expect(

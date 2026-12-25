@@ -11,6 +11,7 @@ import {
 } from '@mapstudio/core';
 import { describe, expect, it } from 'vitest';
 import {
+  clampSpan,
   insertBlock,
   moveBlock,
   moveFreeBlock,
@@ -238,4 +239,11 @@ describe('reducedOf', () => {
     expect(layoutOf(full).unplaced).toEqual(['b']);
     expect(reducedOf(pageOf(full), layoutOf(full))).toEqual([]);
   });
+});
+
+it('a size is in whole rows, even where a slot ends within one', () => {
+  const definition = definitionOf(textBlock('a', 'hero', 0), textBlock('b', 'side', 0));
+  definition.template.ref = 'change@1';
+  definition.parameters.format = 'banner';
+  expect(clampSpan(definition, 'hero', { cols: 12, rows: 9 }).rows).toBe(1);
 });

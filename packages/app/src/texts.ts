@@ -390,6 +390,7 @@ export const texts = {
       event: 'Événement',
       callout: 'Commentaire',
     },
+    cutName: 'son nom est coupé. Raccourcissez-le, ou agrandissez le bloc.',
     hiddenMarks: (names: readonly string[], fix: 'room' | 'panels' | 'form') =>
       `${names.length > 1 ? 'des repères ne sont pas affichés' : 'un repère n’est pas affiché'} (${names.join(', ')}). ${
         {

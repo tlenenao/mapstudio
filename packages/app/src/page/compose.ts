@@ -13,6 +13,7 @@ import {
   type FontFamily,
   type FrozenParagraph,
   figureProblem,
+  type Grid,
   hiddenAnnotations,
   layoutPage,
   missingGlyphs,
@@ -23,10 +24,13 @@ import {
   pageOf,
   prepareBlocks,
   type Rect,
+  type RichText,
   readableText,
+  roleOf,
   type SvgNode,
   slotIdSchema,
   type Template,
+  type TextRole,
   tableProblem,
   templateIn,
   withinPage,
@@ -35,7 +39,7 @@ import { sourcesText } from '../blocks/sources.ts';
 import { inputIn, isData, markOf, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
-import { altOf, type BlockData, contentOf, spaceOf } from './content.ts';
+import { altOf, type BlockData, contentOf, needOf, spaceOf, titleTop } from './content.ts';
 import { layersOf } from './layers.ts';
 
 export type { BlockData } from './content.ts';
@@ -109,7 +113,7 @@ export function readingOrder(page: Page): Block[] {
 async function layOut(
   page: Page,
   template: Template,
-  { definition, theme }: ComposeInput,
+  { definition, theme, results }: ComposeInput,
   measurer: Measurer,
 ): Promise<PageLayout> {
   const heights = new Map<string, number>();
@@ -123,21 +127,44 @@ async function layOut(
       return { ...block, placement: { ...placement, rect: withinPage(format, placement.rect) } };
     }),
   };
-  for (;;) {
-    const unknown: { key: string; block: Block; width: number; body: number }[] = [];
-    const layout = layoutPage(inside, template, format, density, (block, width, grid) => {
-      if (block.type !== 'text') return 0;
-      const body = bodyOf(definition, block.id, grid);
-      const key = `${block.id} ${width} ${body}`;
-      const height = heights.get(key);
-      if (height === undefined) unknown.push({ key, block, width, body });
-      return height ?? 0;
-    });
-    if (unknown.length === 0) return layout;
-    for (const { key, block, width, body } of unknown) {
-      if (block.type !== 'text') continue;
+  const { even } = template;
+  type Asked = { text: RichText; role: TextRole; width: number; body: number; more: number };
+  const askedBy = (block: Block, width: number, grid: Grid): Asked | null => {
+    if (block.type === 'text') {
       const { text, role } = block;
-      heights.set(key, heightOf(await measurer.freeze({ text, role, width, theme, body })));
+      const more = even && role === 'takeaways' ? titleTop(theme, grid) : 0;
+      return { text, role: roleOf(definition, role), width, body: bodyOf(definition, block.id, grid), more };
+    }
+    if (!even || !isData(block)) return null;
+    return { ...needOf(block, results.get(block.id) ?? null, grid, width, theme), role: 'body' };
+  };
+  for (;;) {
+    const unknown: { key: string; asked: Asked }[] = [];
+    const layout = layoutPage(inside, template, format, density, (block, width, grid) => {
+      const key = `${block.id} ${width} ${grid.body}`;
+      const height = heights.get(key);
+      if (height !== undefined) return height;
+      const asked = askedBy(block, width, grid);
+      if (asked) unknown.push({ key, asked });
+      return 0;
+    });
+    if (unknown.length === 0) {
+      const texts = page.blocks.filter(({ type }) => type === 'text');
+      const rects = { ...layout.rects };
+      if (even)
+        for (const block of texts) {
+          const rect = rects[block.id];
+          if (!rect || block.type !== 'text' || block.role !== 'takeaways') continue;
+          const down = Math.min(titleTop(theme, layout.grid), rect.height / 2);
+          rects[block.id] = { ...rect, y: rect.y + down, height: rect.height - down };
+        }
+      // A drawing says by itself that it has no room.
+      const overflowing = layout.overflowing.filter((id) => texts.some((block) => block.id === id));
+      return { ...layout, rects, overflowing };
+    }
+    for (const { key, asked } of unknown) {
+      const { more, ...text } = asked;
+      heights.set(key, heightOf(await measurer.freeze({ ...text, theme })) + more);
     }
   }
 }
@@ -180,6 +207,12 @@ export function missingIn(content: ComputedBlock['content'], theme: PageTheme): 
   if (content.kind === 'drawing') walk(content.drawing, theme.fonts.body);
   return [...missing].join('');
 }
+
+const isCut = (content: ComputedBlock['content']): boolean => {
+  const ends = ({ children }: SvgNode): boolean =>
+    children.some((child) => (typeof child === 'string' ? child.endsWith('…') : ends(child)));
+  return content.kind === 'drawing' && ends(content.drawing);
+};
 
 /** Of all that a block shows: its other indicators and its reference may come from elsewhere. */
 function sourcesOf(data: BlockData | null): DataResult['source'][] {
@@ -298,7 +331,11 @@ export async function compose(
       ...{ rect, theme, data, measurer },
       grid: { ...layout.grid, body: bodyOf(definition, block.id, layout.grid) },
       // In the grid of the first pages, a figure keeps the size it had.
-      ...(template.even && { isHero: placement.mode === 'grid' && placement.slot === 'hero' }),
+      ...(template.even && {
+        isHero: placement.mode === 'grid' && placement.slot === 'hero',
+        isPoster: template.angle === 'figure',
+      }),
+      ...(block.type === 'text' && { role: roleOf(definition, block.role) }),
     });
     const next: ComputedBlock = {
       id: block.id,
@@ -325,6 +362,8 @@ export async function compose(
     const data = dataOf(block);
     const problem = data && dataProblem(block, data, contextOf(shown.content));
     if (problem) problems.push({ block: block.id, ...problem });
+    // Told as the marks that find no room.
+    else if (block.type === 'kpi' && isCut(shown.content)) add('annotation', texts.blocks.cutName);
     const missing = missingIn(shown.content, theme);
     if (missing) add('missing-glyph', missing);
     const pictured = shown.content.kind === 'drawing' || shown.content.kind === 'map';

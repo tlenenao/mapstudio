@@ -31,10 +31,12 @@ for (const { ref, name } of TEMPLATES)
         const skin = { typical: 'editorial@1', long: 'sober@1', sparse: 'institutional@1' }[content];
         const told = await show(page, { template: ref, format, density: 'auto', skin, content });
         const at = `${format}-${content}`;
-        // Long names in a low strip may be too much: the page says so.
         for (const { block, kind } of told.problems)
-          if (kind !== 'missing-source' && (content !== 'long' || kind === 'unplaced'))
+          if (kind !== 'missing-source' && !(content === 'long' && kind === 'chart'))
             wrong.push(`${at}: ${block} ${kind}`);
+        const written = await page.locator('#root').textContent();
+        expect(written).toContain('Les ateliers');
+        if (/trop petit|…/.test(written ?? '')) wrong.push(`${at}: something is cut or too small`);
         if (!SHOTS) continue;
         const { width, height } = FORMATS[format];
         await page.setViewportSize({ width: 1000, height: Math.ceil((1000 * height) / width) });

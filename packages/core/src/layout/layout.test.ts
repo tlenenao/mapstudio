@@ -829,3 +829,13 @@ test('snap: the moved rectangle always touches its guides', () => {
   }
   expect(guided).toBeGreaterThan(100);
 });
+
+test('without room for all, a drawing gets smaller before a text is cut', () => {
+  const template = later({ even: true });
+  const p = page(chart('c'), words('t', 1, 'main'));
+  const { rects, overflowing } = layoutPage(p, template, 'a4-portrait', 'dense', ({ type }) =>
+    type === 'text' ? 60 : 130,
+  );
+  expect(rects.t?.height).toBeCloseTo(60, 0);
+  expect(overflowing).not.toContain('t');
+});

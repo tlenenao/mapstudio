@@ -15,6 +15,7 @@ import {
   pageOf,
   type SlotId,
   slotIdSchema,
+  type TextRole,
 } from '../schema/index.ts';
 import { cols, rows, type Shapes, slotsFrom } from './cut.ts';
 
@@ -74,7 +75,7 @@ const column = (width: number, hero: number, isLeft: boolean, isAlone: boolean) 
 const figures = (hero: number) => cols(hero, 'hero', 0, 'side');
 /** Too low for a title over the rest. */
 const strip = (...body: Body[]) => cols(3, rows(0, 'banner', 1, 'footer'), ...body);
-const stripWithColumn = () => strip(0, 'main', 3, rows(2, 'hero', 0, 'side'));
+const stripWithColumn = () => strip(0, 'main', 3, rows(1.6, 'hero', 0, 'side'));
 
 // Published: a change makes `overview@2`, and the first one stays for the pages that use it.
 export const TEMPLATES: readonly Template[] = [
@@ -105,7 +106,7 @@ export const TEMPLATES: readonly Template[] = [
     'change',
     [6, 8, 10],
     {
-      tall: (_, count) => under(2, rows(0, 'main', count > 16 ? 4 : 3, figures(4))),
+      tall: () => under(2, rows(0, 'main', 3, figures(4))),
       square: () => under(2, rows(0, 'main', 3, figures(4))),
       wide: (isEmpty, count) => underLow(count, column(4, 2, false, isEmpty('side'))),
       strip: stripWithColumn,
@@ -126,7 +127,7 @@ export const TEMPLATES: readonly Template[] = [
       tall: (isEmpty) => under(2, column(4, 3, false, isEmpty('side'))),
       square: (isEmpty) => under(2, column(4, 3, false, isEmpty('side'))),
       wide: (isEmpty, count) => underLow(count, column(4, 2, false, isEmpty('side'))),
-      strip: stripWithColumn,
+      strip: () => strip(0, 'main', 2, 'hero', 3, 'side'),
     },
     [
       want('hero', 'figure'),
@@ -149,7 +150,7 @@ export const TEMPLATES: readonly Template[] = [
           ...[0, cols(4, rows(3, 'banner', 0, 'hero'), 0, rows(3, 'side', 0, 'main'))],
           ...[1, 'footer' as const],
         ),
-      strip: () => strip(3, 'hero', 0, rows(2, 'side', 0, 'main')),
+      strip: () => strip(3, 'hero', 3, 'side', 0, 'main'),
     },
     [
       maybe('hero', 'image'),
@@ -158,7 +159,7 @@ export const TEMPLATES: readonly Template[] = [
       maybe('main', 'chart', 'who-leads', 2),
       maybe('main', 'takeaways'),
     ],
-    TWO,
+    { ...TWO, square: 4, strip: 1.5 },
   ),
   template(
     'figure',
@@ -166,7 +167,7 @@ export const TEMPLATES: readonly Template[] = [
     'figure',
     [4, 5, 6],
     {
-      tall: (_, count) => under(2, rows(count > 16 ? 8 : 6, 'hero', 0, cols(0, 'main', 4, 'side'))),
+      tall: (_, count) => under(2, rows(count > 16 ? 12 : 9, 'hero', 0, cols(0, 'main', 4, 'side'))),
       square: () => under(2, rows(5, 'hero', 0, cols(0, 'main', 4, 'side'))),
       wide: (_, count) => underLow(count, cols(7, 'hero', 0, rows(0, 'main', 2, 'side'))),
       strip: () => strip(5, 'hero', 0, rows(0, 'main', 2, 'side')),
@@ -179,7 +180,9 @@ export const TEMPLATES: readonly Template[] = [
     'ranking',
     [5, 6, 8],
     {
-      tall: (isEmpty) => under(2, column(5, 3, true, isEmpty('side'))),
+      tall: (isEmpty, count) =>
+        // Few bars would not fill a column of a very high page.
+        under(2, count > 16 ? rows(3, 'hero', 0, 'main', 7, 'side') : column(5, 3, true, isEmpty('side'))),
       square: (isEmpty) => under(2, column(5, 3, true, isEmpty('side'))),
       wide: (isEmpty, count) => underLow(count, column(4, 2, true, isEmpty('side'))),
       strip: () => strip(0, 'main', 2, 'hero', 3, 'side'),
@@ -198,7 +201,9 @@ export const TEMPLATES: readonly Template[] = [
     'place',
     [5, 6, 8],
     {
-      tall: (_, count) => under(2, rows(0, 'main', count > 16 ? 4 : 3, figures(4))),
+      tall: (_, count) =>
+        // A map has the height of its width: on a very high page, the rest is under it, over the whole width.
+        under(2, count > 16 ? rows(0, 'main', 3, 'hero', 4, 'side') : rows(0, 'main', 3, figures(4))),
       square: () => under(2, rows(0, 'main', 3, figures(4))),
       wide: (_, count) =>
         rows(0, cols(4, rows(count > 8 ? 3 : 2, 'banner', 2, 'hero', 0, 'side'), 0, 'main'), 1, 'footer'),
@@ -218,7 +223,7 @@ export const TEMPLATES: readonly Template[] = [
     [8, 10, 14],
     {
       tall: () => under(2, rows(2, 'hero', 0, cols(0, 'main', 4, 'side'))),
-      square: () => under(2, rows(2, 'hero', 0, cols(0, 'main', 4, 'side'))),
+      square: () => under(2, rows(2.2, 'hero', 0, cols(0, 'main', 4, 'side'))),
       wide: (_, count) => underLow(count, cols(3, 'hero', 0, 'main', 3, 'side')),
       strip: () => strip(2, 'hero', 0, 'main', 2, 'side'),
     },
@@ -246,6 +251,10 @@ export const bodyOf = ({ template, pages }: Definition, id: string, { body }: Gr
   )
     ? LARGER * body
     : body;
+
+/** How a text is written: here, the title of the key points is that of a block, as beside them. */
+export const roleOf = (definition: Definition, role: TextRole): TextRole =>
+  role === 'takeaways' && templateIn(definition).even ? 'body' : role;
 
 export const templateOf = (ref: string): Template | null =>
   [...TEMPLATES, GRID_TEMPLATE].find((one) => one.ref === ref) ?? null;
