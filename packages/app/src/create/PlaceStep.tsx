@@ -7,7 +7,7 @@ import { OnDemand } from '../OnDemand.tsx';
 import { createTexts as say } from '../texts/create.ts';
 import { sentence, texts } from '../texts.ts';
 import styles from './create.module.css';
-import { type Flow, firstPeriod, PERIODS, type PeriodId, periodsFor, zoningsFor } from './flow.ts';
+import { type Flow, PERIODS, type PeriodId, periodFor, periodsFor, zoningsFor } from './flow.ts';
 
 const loadPicker = () => import('../data/EntityPicker.tsx');
 const { month, quarter, year } = texts.blocks.periods;
@@ -33,8 +33,7 @@ export function PlaceStep({
 }): ReactNode {
   const periods = useMemo(() => periodsFor(subject, entity, settings), [subject, entity, settings]);
   const zonings = useMemo(() => zoningsFor(subject, settings), [subject, settings]);
-  const wanted = chosen ?? firstPeriod(subject, settings);
-  const period = periods.includes(wanted) ? wanted : (periods[0] ?? wanted);
+  const period = periodFor(subject, entity, settings, chosen);
   const today = todayIn(settings.timeZone).toString();
   return (
     <>
