@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { thresholdsOf } from '../disclosure/threshold.ts';
 import { type DataRequest, neutralRequest, newDefinition } from '../schema/index.ts';
 import {
   type AtlasEntity,
@@ -24,9 +25,10 @@ const none: AtlasOptions = {
   indicator: 'repairs@1',
 };
 const indicatorOf = (id: string, disclosureThreshold: number | null = null, decimals = 0, version = 1) => ({
-  ...{ id, version, decimals, disclosureThreshold },
+  ...{ id, version, decimals, disclosureThreshold, references: [] },
+  source: { layerUrl: `https://sig.exemple.fr/arcgis/rest/services/${id}/FeatureServer/0`, label: id },
 });
-const catalogue = { indicators: [indicatorOf('repairs')] };
+const catalogue = { indicators: [indicatorOf('repairs')], thresholds: [] };
 const definition = newDefinition('page-1');
 const planAtlas = (
   entities: readonly AtlasEntity[],
@@ -208,7 +210,7 @@ test.each([
 ] as const)('data that have a threshold, no atlas at all: %s', (_, { ...request }, options) => {
   const base = { definition: reading(request as Partial<DataRequest>), catalogue };
   const plan = (indicators: (typeof catalogue)['indicators'], list = entities(3)) =>
-    planOf({ ...base, catalogue: { indicators } }, list, options, capacity);
+    planOf({ ...base, catalogue: { indicators, thresholds: [] } }, list, options, capacity);
   const { indicators } = catalogue;
   expect(plan([...indicators, indicatorOf('secret')])).toHaveLength(1);
   for (const list of [entities(3), []])
@@ -218,6 +220,16 @@ test.each([
   expect(() => plan([...indicators, indicatorOf('secret', null, 0, 2)])).toThrow('secret@1');
 });
 
+test('no atlas of a layer that another indicator of the catalogue protects', () => {
+  const guarded = { ...indicatorOf('secret', 5), source: indicatorOf('repairs').source };
+  const plan = (contents: unknown[]) =>
+    planOf(
+      { definition: reading({}), catalogue: { ...catalogue, thresholds: thresholdsOf(contents) } },
+      ...([entities(3), { ...none, indicator: null }, capacity] as const),
+    );
+  expect(plan([indicatorOf('repairs'), indicatorOf('secret', 5)])).toHaveLength(1);
+  expect(() => plan([indicatorOf('repairs'), guarded])).toThrow('threshold');
+});
 test('values are never shown without the name of their indicator', () => {
   const unnamed = { ...none, indicator: null };
   expect(planAtlas(entities(3), unnamed, capacity)).toHaveLength(1);
@@ -262,7 +274,12 @@ test('one printed figure, one rank, and then the order of the names', () => {
       synthesis: true,
     } as const;
     const indicators = [indicatorOf('repairs', null, decimals)];
-    const [volume] = planOf({ definition, catalogue: { indicators } }, list, options, capacity);
+    const [volume] = planOf(
+      { definition, catalogue: { indicators, thresholds: [] } },
+      list,
+      options,
+      capacity,
+    );
     expect(volume?.find(({ kind }) => kind === 'synthesis')).toMatchObject({ decimals });
     expect(ranksOf(volume).map(({ name }) => name)).toEqual(namesOf(volume));
     return ranksOf(volume).map(({ rank, name }) => `${rank}${name}`);
