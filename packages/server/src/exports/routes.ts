@@ -15,7 +15,8 @@ import type { Dependencies } from '../app.ts';
 import { idOf } from '../definitions/routes.ts';
 import type { createStore } from '../definitions/store.ts';
 import { ApiFailure, parse, reasonOf } from '../failure.ts';
-import { outline, readOnce } from './body.ts';
+import type { Judge } from '../maps/judge.ts';
+import { outline, piecesOf, readOnce, release } from './body.ts';
 
 const EXPORTS_PER_DAY = 30;
 // The memory of the service holds no more: scripts/pdf-checks/run.mjs measures it.
@@ -32,16 +33,19 @@ const TYPES: Record<ExportOutput, string> = {
   svg: 'image/svg+xml',
 };
 
-function read(body: unknown) {
-  if (!Buffer.isBuffer(body)) throw new ApiFailure('invalid');
+function read(body: Buffer) {
   const { output, document } = parse(exportRequestSchema, outline(body));
   // Not the document: the work that follows is long.
-  return { output, revision: document.metadata.revision };
+  const drawnMaps = document.pages.flatMap(({ blocks }) =>
+    blocks.flatMap(({ id, content }) => (content.kind === 'map' ? [id] : [])),
+  );
+  return { output, revision: document.metadata.revision, drawnMaps };
 }
 
 export const exportRoutes =
   (
     store: ReturnType<typeof createStore>,
+    judge: Judge,
     { database, config, fetch, now, newId }: Dependencies,
   ): ((app: FastifyInstance) => Promise<void>) =>
   async (app) => {
@@ -62,36 +66,29 @@ export const exportRoutes =
     }
 
     // The file as it comes: held here, two of them would not fit in the memory beside the requests.
-    async function render(request: FastifyRequest, signal: AbortSignal) {
+    async function render(body: Buffer, signal: AbortSignal) {
       const response = await fetch(new URL('/render', config.renderUrl), {
         method: 'POST',
         // Nothing of the request of the person but its body.
         headers: { 'content-type': 'application/json' },
-        // A stream: `fetch` would copy the 40 MB. Nothing else keeps them once they are sent.
-        body: new ReadableStream({
-          start(stream) {
-            stream.enqueue(request.body);
-            stream.close();
-            request.body = null;
-          },
-        }),
+        body: piecesOf(body),
         duplex: 'half',
         redirect: 'error',
         signal,
       } as RequestInit);
-      const { ok, status, headers, body } = response;
+      const { ok, status, headers, body: file } = response;
       // `fetch` fails when the file has another size.
       const size = Number(headers.get('content-length'));
-      if (ok && body && size > 0 && size <= MAX_FILE_BYTES)
-        return { body, size, warnings: exportWarningsOf(headers.get(EXPORT_WARNINGS_HEADER)) };
+      if (ok && file && size > 0 && size <= MAX_FILE_BYTES)
+        return { file, size, warnings: exportWarningsOf(headers.get(EXPORT_WARNINGS_HEADER)) };
       if (status === 422) {
         // Of its answer, only an identifier: its words may come from the file.
         const answer =
-          size > 0 && size <= 1000 ? await response.json().catch(() => null) : await body?.cancel();
+          size > 0 && size <= 1000 ? await response.json().catch(() => null) : await file?.cancel();
         const block = idSchema.safeParse(answer?.block);
         throw new ApiFailure('map-refused', block.success ? { block: block.data } : {});
       }
-      await body?.cancel();
+      await file?.cancel();
       // The same page would weigh as much the next time.
       if (status === 413 || (ok && size > MAX_FILE_BYTES)) throw new ApiFailure('too-large');
       // In a file, which only the renderer reads.
@@ -121,71 +118,82 @@ export const exportRoutes =
     // As received: the renderer reads the very same bytes, and nothing is written again.
     // The parser of plain text too: it takes several times the size of the body.
     app.removeAllContentTypeParsers();
-    app.addContentTypeParser('application/json', (request: FastifyRequest, stream: IncomingMessage) =>
-      readOnce(stream, request.headers['content-length'], MAX_EXPORT_BYTES),
+    // Read below, once the maps are judged: until then, 6 MB of it at most wait in the system.
+    app.addContentTypeParser(
+      'application/json',
+      async (_: FastifyRequest, stream: IncomingMessage) => stream,
     );
     app.post(
       '/definitions/:id/exports',
-      {
-        bodyLimit: MAX_EXPORT_BYTES,
-        config: { ownLimit: true },
-        // Before the body is read.
-        onRequest: async (request, { raw }) => {
-          const { username } = request.user;
-          // The client left while the Portal answered: no event will give the place back.
-          if (raw.closed) return;
-          // One for each person: the other place is for someone else, and the count of the day needs no more.
-          if (running.length >= EXPORTS_AT_ONCE || running.includes(username)) throw new ApiFailure('busy');
-          running.push(username);
-          raw.once('close', () => running.splice(running.indexOf(username), 1));
-          await store.revisionOf(request.user, idOf(request));
-          if ((await countToday(username)) >= EXPORTS_PER_DAY) throw new ApiFailure('export-quota');
-        },
-      },
+      { bodyLimit: MAX_EXPORT_BYTES, config: { ownLimit: true } },
       async (request, reply) => {
         const { user } = request;
+        const { username } = user;
         const id = idOf(request);
-        const { output, revision } = read(request.body);
-        // A file never tells a revision that does not exist, nor does its trace.
-        if (revision > (await store.revisionOf(user, id))) throw new ApiFailure('invalid');
         const { raw } = reply;
+        // The client left while the Portal answered: no event will give the place back.
+        if (raw.closed) throw new ApiFailure('unavailable', { reason: 'CLIENT_LEFT' });
+        // One for each person: the other place is for someone else, and the count of the day needs no more.
+        if (running.length >= EXPORTS_AT_ONCE || running.includes(username)) throw new ApiFailure('busy');
+        running.push(username);
         const stop = new AbortController();
         const stopFor = (reason: string) => stop.abort(new ApiFailure('unavailable', { reason }));
-        let timer = setTimeout(() => stopFor('RENDER_SILENT'), TIMEOUT_MS);
-        const leave = () => {
-          clearTimeout(timer);
-          stopFor('CLIENT_LEFT');
-        };
-        if (raw.closed) leave();
-        raw.once('close', leave);
-        const { body, size, warnings } = await render(request, stop.signal);
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          // The answer has started: nothing else tells why it stops.
-          request.log.error({ reason: 'FILE_NOT_TAKEN' }, 'request failed');
-          raw.destroy();
-        }, TAKING_MS);
-        const file = passOn(body, (sha256) => {
-          stop.signal.throwIfAborted();
-          // Only now: an export refused, failed or cancelled does not count.
-          // Except one that is cut while a slow database writes this line: it counts, though nobody has the file.
-          return database
-            .insertInto('exports')
-            .values({
-              ...{ id: newId(), definition_id: id, output, author: user.username, revision },
-              ...{ sha256, created_at: now() },
-            })
-            .execute();
+        let timer: NodeJS.Timeout | undefined;
+        const closed = new Promise<void>((resolve) => {
+          raw.once('close', () => {
+            clearTimeout(timer);
+            stopFor('CLIENT_LEFT');
+            resolve();
+          });
         });
-        if (warnings.length > 0) reply.header(EXPORT_WARNINGS_HEADER, warnings.join());
-        return (
-          reply
-            .type(TYPES[output])
-            .header('Content-Length', size)
-            // Never opened in a tab of the application.
-            .header('Content-Disposition', 'attachment')
-            .send(Readable.from(file))
-        );
+        let body: Buffer | undefined;
+        try {
+          const present = await store.read(user, id);
+          if ((await countToday(username)) >= EXPORTS_PER_DAY) throw new ApiFailure('export-quota');
+          const judged = await judge.forExport(request, present.definition);
+          stop.signal.throwIfAborted();
+          body = await readOnce(request.raw, request.headers['content-length'], MAX_EXPORT_BYTES);
+          const { output, revision, drawnMaps } = read(body);
+          // A file never tells a revision that does not exist, nor does its trace.
+          if (revision > present.revision) throw new ApiFailure('invalid');
+          // Not judged: the present one says nothing of it.
+          if (revision < present.revision) throw new ApiFailure('conflict', { revision: present.revision });
+          // Nobody could judge it.
+          if (drawnMaps.some((one) => !judged.has(one))) throw new ApiFailure('invalid');
+          timer = setTimeout(() => stopFor('RENDER_SILENT'), TIMEOUT_MS);
+          const { file, size, warnings } = await render(body, stop.signal);
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            // The answer has started: nothing else tells why it stops.
+            request.log.error({ reason: 'FILE_NOT_TAKEN' }, 'request failed');
+            raw.destroy();
+          }, TAKING_MS);
+          const parts = passOn(file, (sha256) => {
+            stop.signal.throwIfAborted();
+            // Only now: an export refused, failed or cancelled does not count.
+            // Except one that is cut while a slow database writes this line: it counts, though nobody has the file.
+            return database
+              .insertInto('exports')
+              .values({
+                ...{ id: newId(), definition_id: id, output, author: username, revision },
+                ...{ sha256, created_at: now() },
+              })
+              .execute();
+          });
+          if (warnings.length > 0) reply.header(EXPORT_WARNINGS_HEADER, warnings.join());
+          return (
+            reply
+              .type(TYPES[output])
+              .header('Content-Length', size)
+              // Never opened in a tab of the application.
+              .header('Content-Disposition', 'attachment')
+              .send(Readable.from(parts))
+          );
+        } finally {
+          release(body);
+          // The only place where one is given back: neither the body nor the connection is there any more.
+          void closed.then(() => running.splice(running.indexOf(username), 1));
+        }
       },
     );
   };

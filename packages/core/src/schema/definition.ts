@@ -156,7 +156,7 @@ export type Paint = z.infer<typeof paintSchema>;
 
 const MAX_TABLES = 10;
 const MAX_TABLES_LENGTH = 300_000;
-/** Of a page. */
+/** Of a page. The editor and the service refuse one more. Not the schema: what has more must still open. */
 export const MAX_MAPS = 4;
 // Of the drawings of all the layers, as JSON. Four maps with thirty styles of seven classes each hold in it.
 const MAX_RENDERERS_LENGTH = 200_000;
@@ -341,7 +341,6 @@ export const definitionSchema = bounded(
           if (seen.has(block.id)) refuse('duplicate block id', [...path, 'id']);
           seen.add(block.id);
           if (block.type === 'map') {
-            if (block === maps[MAX_MAPS]) refuse('too many maps', path);
             const { link } = block;
             // Never a chain: each map is linked to one that stands by itself.
             if (link && !maps.some((map) => map !== block && map.id === link.block && !map.link))

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { DEFAULT_THEME, type ExportOutput } from '@mapstudio/core';
+import { DEFAULT_THEME, type ExportOutput, newMapBlock } from '@mapstudio/core';
 import { afterEach, expect, test, vi } from 'vitest';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
 import { fakePortal, open, startService, titled } from '../testing/service.ts';
@@ -55,8 +55,10 @@ describeWithDatabase('the exports', () => {
   const asked: Asked[] = [];
   const make = async (_: Asked): Promise<Response> => fileOf(FILE);
   const renderer = { answer: make };
+  const early: { answer: (() => Promise<Response>) | null } = { answer: null };
   const fetch = async (url: URL | string, init: RequestInit) => {
     if (!String(url).startsWith('http://render.example')) return portal.fetch(url, init);
+    if (early.answer) return early.answer();
     const { signal, headers, body } = init;
     const request = {
       url: String(url),
@@ -70,6 +72,7 @@ describeWithDatabase('the exports', () => {
   const service = startService(database, { fetch });
   afterEach(() => {
     renderer.answer = make;
+    early.answer = null;
     asked.length = 0;
   });
   // Never answers, until the request is given up.
@@ -377,6 +380,89 @@ describeWithDatabase('the exports', () => {
     expect(await rows(username)).toEqual([]);
   });
 
+  test('a client that leaves while the Portal is slow keeps its place until its export is over', async () => {
+    const { app, start } = await connected();
+    const blocks = [newMapBlock('map', { mode: 'grid', slot: 'main', order: 0, span: null }, 'a'.repeat(32))];
+    const definition = { ...titled('Carte'), pages: [{ id: 'page-1', blocks }] };
+    const people = Array.from({ length: 2 }, () => `person-${randomUUID()}`);
+    const urls = await Promise.all(people.map((one) => open(service.as(one), definition)));
+    const portalSays = Promise.withResolvers<Response>();
+    const item = vi.spyOn(portal, 'item').mockImplementation(async () => (await portalSays.promise).clone());
+    const leaving = people.map((one, i) => start(one, urls[i] as string));
+    await vi.waitFor(() => expect(item).toHaveBeenCalledTimes(2));
+    const closed = leaving.map((one) => new Promise((done) => one.on('close', done)));
+    for (const one of leaving) one.destroy();
+    await Promise.all(closed);
+    const other = await person();
+    const status = async () => {
+      const sent = start(other.username, other.url);
+      const [response] = (await once(sent, 'response')) as [IncomingMessage];
+      response.resume();
+      return response.statusCode;
+    };
+    expect(await status()).toBe(503);
+    portalSays.resolve(Response.json({ operationalLayers: [] }));
+    await vi.waitFor(async () => expect(await status()).toBe(200));
+    await app.close();
+  });
+  test('a body gives its memory back once it is sent, or as soon as the renderer refuses it', async () => {
+    const { username, url } = await person();
+    const alloc = vi.spyOn(Buffer, 'allocUnsafeSlow');
+    const payload = requestOf(heavy(3 * MB));
+    // The first one: `inject` makes its own after it.
+    const bodyOf = () =>
+      alloc.mock.results[alloc.mock.calls.findIndex(([size]) => size === Buffer.byteLength(payload))]?.value;
+    // The renderer has it all: the page takes 60 seconds more.
+    renderer.answer = async () => {
+      expect(bodyOf().length).toBe(0);
+      return fileOf(FILE);
+    };
+    expect((await send(username, url, payload)).statusCode).toBe(200);
+    expect(asked[0]?.body).toBe(payload);
+    // It refuses before it has read anything.
+    alloc.mockClear();
+    early.answer = async () => new Response(null, { status: 503 });
+    expect((await send(username, url, payload)).statusCode).toBe(503);
+    expect(bodyOf().length).toBe(0);
+  });
+  test('the pieces of a body give their memory back as they come, even those of a refused request', async () => {
+    const { app, start } = await connected();
+    const { username, url } = await person();
+    const { transfer } = ArrayBuffer.prototype;
+    let dropped = 0;
+    vi.spyOn(ArrayBuffer.prototype, 'transfer').mockImplementation(function (this: ArrayBuffer, size) {
+      dropped += this.byteLength;
+      return transfer.call(this, size);
+    });
+    const taken = start(username, url, requestOf(heavy(3 * MB)));
+    const [file] = (await once(taken, 'response')) as [IncomingMessage];
+    file.resume();
+    expect(file.statusCode).toBe(200);
+    // The body too.
+    expect(dropped).toBeGreaterThan(6 * MB);
+    dropped = 0;
+    // As a proxy does: the connection serves again.
+    const headers = { connection: 'keep-alive' };
+    const address = `/api/definitions/${randomUUID()}`;
+    const refused = start(username, address, 'x'.repeat(3 * MB), headers);
+    const [response] = (await once(refused, 'response')) as [IncomingMessage];
+    expect(response.statusCode).toBe(404);
+    await vi.waitFor(() => expect(dropped).toBe(3 * MB));
+    refused.destroy();
+    // Four at once, whose end never comes: the connection of one more is closed.
+    const more = { ...headers, 'content-length': MB };
+    const closes: unknown[] = [];
+    const unfinished: ReturnType<typeof start>[] = [];
+    for (let i = 0; i < 5; i++) {
+      const waiting = start(username, address, null, more);
+      const [{ headers: answer }] = (await once(waiting, 'response')) as [IncomingMessage];
+      closes.push(answer.connection);
+      unfinished.push(waiting);
+    }
+    expect(closes).toEqual([...Array(4).fill('keep-alive'), 'close']);
+    for (const waiting of unfinished) waiting.destroy();
+    await app.close();
+  });
   test('refuses a body that is not JSON without reading it', async () => {
     const { app, start } = await connected();
     const { username, url } = await person();

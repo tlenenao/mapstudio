@@ -17,12 +17,15 @@ import { type Kysely, sql, type Transaction } from 'kysely';
 import type { Database } from '../database.ts';
 import { ApiFailure } from '../failure.ts';
 import type { User } from '../identity.ts';
+import { drawsOther } from '../maps/check.ts';
 
 const LOCK_MS = 15 * 60_000;
 /** Of a request, and of a definition once stored. */
 export const MAX_BYTES = 2 * 1024 * 1024;
 
-type Change = { id: string; label: string; patches: JsonPatch[] };
+type Change = { id: string; label: string; patches: JsonPatch[]; assistant: boolean };
+/** Throws when a change may not be written. */
+type Check = (before: Definition, now: Definition) => Promise<void>;
 type Row = { id: string; revision: number; definition: unknown; layout: FrozenLayout | null };
 
 // A failure here is that of the service, never `invalid`: the person sent nothing wrong. The log names the row, and
@@ -119,6 +122,7 @@ export function createStore({
         revision,
         change_id: change.id,
         author: user.username,
+        assistant: change.assistant,
         label: change.label,
         patches: JSON.stringify(change.patches),
         created_at: at,
@@ -134,9 +138,43 @@ export function createStore({
     return row.revision;
   }
 
-  return {
-    revisionOf,
+  /** The new revision, or the new definition when it must be judged first: nothing is written then. */
+  const attempt = (user: User, id: string, tab: string, request: ChangeRequest, check: Check | null) =>
+    writing(user, id, async (trx, revision): Promise<number | { next: Definition }> => {
+      // First: a change whose answer was lost is sent again, perhaps after others or from a tab that lost the lock.
+      const known = await trx
+        .selectFrom('definition_changes')
+        .select('revision')
+        .where('definition_id', '=', id)
+        .where('change_id', '=', request.changeId)
+        .executeTakeFirst();
+      if (known) return known.revision;
+      await requireLock(trx, user, id, tab);
+      // Patches written for another form of the definition: a page left open since before an update. It then reads
+      // the definition again, and asks to be reloaded.
+      if (request.schemaVersion !== SCHEMA_VERSION || revision !== request.baseRevision)
+        throw new ApiFailure('conflict', { revision });
+      const { definition } = await trx
+        .selectFrom('definitions')
+        .select('definition')
+        .where('id', '=', id)
+        .executeTakeFirstOrThrow();
+      const base = readStored(id, definition);
+      let next: Definition;
+      try {
+        next = applyPatches(base, request.patches);
+      } catch (error) {
+        throw error instanceof DefinitionError ? new ApiFailure('invalid') : error;
+      }
+      if (check) await check(base, next);
+      else if (drawsOther(base, next)) return { next };
+      const { changeId, label, patches, assistant } = request;
+      const change = { id: changeId, label, patches, assistant };
+      await writeRevision(trx, user, id, revision + 1, change, next, request.layout ?? undefined);
+      return revision + 1;
+    });
 
+  return {
     async list(
       user: User,
       { limit, before }: { limit: number; before?: Date | undefined },
@@ -179,37 +217,21 @@ export function createStore({
       return recordOf(row, row.updated_at);
     },
 
-    change: (user: User, id: string, tab: string, request: ChangeRequest): Promise<number> =>
-      writing(user, id, async (trx, revision) => {
-        // First: a change whose answer was lost is sent again, perhaps after others or from a tab that lost the lock.
-        const known = await trx
-          .selectFrom('definition_changes')
-          .select('revision')
-          .where('definition_id', '=', id)
-          .where('change_id', '=', request.changeId)
-          .executeTakeFirst();
-        if (known) return known.revision;
-        await requireLock(trx, user, id, tab);
-        // Patches written for another form of the definition: a page left open since before an update. It then reads
-        // the definition again, and asks to be reloaded.
-        if (request.schemaVersion !== SCHEMA_VERSION || revision !== request.baseRevision)
-          throw new ApiFailure('conflict', { revision });
-        const { definition } = await trx
-          .selectFrom('definitions')
-          .select('definition')
-          .where('id', '=', id)
-          .executeTakeFirstOrThrow();
-        const base = readStored(id, definition);
-        let next: Definition;
-        try {
-          next = applyPatches(base, request.patches);
-        } catch (error) {
-          throw error instanceof DefinitionError ? new ApiFailure('invalid') : error;
-        }
-        const change = { id: request.changeId, label: request.label, patches: request.patches };
-        await writeRevision(trx, user, id, revision + 1, change, next, request.layout ?? undefined);
-        return revision + 1;
-      }),
+    /** `judge`: only called when a map draws something else. It reads the Portal, and holds no row meanwhile. */
+    async change(
+      user: User,
+      id: string,
+      tab: string,
+      request: ChangeRequest,
+      judge: (next: Definition) => Promise<Check>,
+    ): Promise<number> {
+      const result = await attempt(user, id, tab, request, null);
+      if (typeof result === 'number') return result;
+      const written = await attempt(user, id, tab, request, await judge(result.next));
+      // Never: it was judged.
+      if (typeof written !== 'number') throw new ApiFailure('unavailable');
+      return written;
+    },
 
     // Marked only: the bin is task 4.9.
     remove: (user: User, id: string): Promise<void> =>
@@ -267,7 +289,7 @@ export function createStore({
         const patches = Object.entries(parts).map(
           ([key, value]) => ({ op: 'replace', path: `/${key}`, value }) as JsonPatch,
         );
-        const change = { id: newId(), label: version.name, patches };
+        const change = { id: newId(), label: version.name, patches, assistant: false };
         const revision = current + 1;
         const at = await writeRevision(trx, user, id, revision, change, definition, version.layout);
         return { id, revision, updatedAt: at.toISOString(), definition, layout: version.layout };

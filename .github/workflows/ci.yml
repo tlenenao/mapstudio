@@ -76,7 +76,8 @@ jobs:
     timeout-minutes: 10
     strategy:
       fail-fast: false
-      matrix: { part: [1, 2] }
+      # Two halves, then what measures a time, with nothing beside it.
+      matrix: { part: [1, 2, speed] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -89,7 +90,10 @@ jobs:
       # Until the editor shows them. Their join to it removes the option.
       - if: matrix.part == 1
         run: node scripts/weights.mjs packages/app/dist --pending src/icons/data.json
-      - run: pnpm exec playwright test --shard=${{ matrix.part }}/2
+      - if: matrix.part != 'speed'
+        run: pnpm exec playwright test --project=parts --project=scenarios --shard=${{ matrix.part }}/2
+      - if: matrix.part == 'speed'
+        run: pnpm exec playwright test --project=speed
   # Required check. Without its condition, it would be skipped after a failure, and GitHub counts a skipped job as passing.
   browser:
     needs: browser-tests

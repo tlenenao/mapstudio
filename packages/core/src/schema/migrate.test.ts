@@ -8,7 +8,6 @@ import {
   type DefinitionError,
   dataPointSchema,
   dataResultSchema,
-  MAX_MAPS,
   migrate,
   neutralOptions,
   neutralRequest,
@@ -235,10 +234,9 @@ test('a map is linked to another map of the page, that is linked to none', () =>
     '/pages/0/blocks/1/link/block',
   ]);
 });
-test('a page holds four maps at most', () => {
-  const maps = (count: number) => holding([], ...Array.from({ length: count }, (_, i) => map(`m${i}`)));
-  expect(() => parseDefinition(maps(MAX_MAPS))).not.toThrow();
-  expect(refusal(maps(MAX_MAPS + 1))).toEqual([`/pages/0/blocks/${MAX_MAPS}`]);
+test('an infographic of version 2 with more maps than the editor allows is still read', () => {
+  const maps = Array.from({ length: 6 }, (_, i) => oldMap({ id: `m${i}` }));
+  expect(parseDefinition(version2(...maps)).pages[0]?.blocks).toHaveLength(6);
 });
 test('a layer of a map: one for each key, and an address without a secret', () => {
   const layer = (key: string, url = 'https://maps.example/rest/services/Zones/FeatureServer/0') =>
