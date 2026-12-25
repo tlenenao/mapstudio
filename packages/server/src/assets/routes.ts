@@ -111,7 +111,9 @@ export async function readDrawing(
 }
 
 export const assetRoutes =
-  (assets: Omit<ReturnType<typeof createAssets>, 'copyTo'>): ((app: FastifyInstance) => Promise<void>) =>
+  (
+    assets: Omit<ReturnType<typeof createAssets>, 'copyTo' | 'give'>,
+  ): ((app: FastifyInstance) => Promise<void>) =>
   async (app) => {
     const takeUpload = createPlaces(1, UPLOADS_AT_ONCE);
     const takeRead = createPlaces(READS_AT_ONCE);

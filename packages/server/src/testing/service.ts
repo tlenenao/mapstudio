@@ -127,10 +127,21 @@ export const titled = (text: string): Definition => ({
   ...newDefinition('page-1'),
   title: { mode: 'locked', text },
 });
-export const layoutOf = (key: string) => ({
+/** With these texts, each in its block: only their lines are saved. */
+export function written(title: string, ...texts: string[]): Definition {
+  const definition = titled(title);
+  const blocks = texts.map((text, order) => ({
+    ...{ id: `text-${order}`, type: 'text', role: 'body', mode: 'locked', alt: null },
+    text: [{ kind: 'body', align: 'left', runs: [{ text }] }],
+    placement: { mode: 'grid', slot: 'main', order, span: null },
+  }));
+  definition.pages[0]?.blocks.push(...(blocks as Definition['pages'][number]['blocks']));
+  return definition;
+}
+export const layoutOf = (key: string, text = 'a') => ({
   version: 1 as const,
   paragraphs: [
-    { key, height: 5, lines: [{ runs: [{ text: 'a' }], x: 0, width: 9, baseline: 4, wordSpacing: -0.1 }] },
+    { key, height: 5, lines: [{ runs: [{ text }], x: 0, width: 9, baseline: 4, wordSpacing: -0.1 }] },
   ],
 });
 export const retitle = (text: string, baseRevision: number, changes: object = {}) => ({

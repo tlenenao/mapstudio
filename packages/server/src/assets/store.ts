@@ -50,18 +50,32 @@ export function createAssets({
       .executeTakeFirst();
 
   /**
-   * The images of the owner of an infographic, and of whoever changed it. Without this, naming the image of a
-   * stranger in one's own infographic would open it.
+   * Those of this person, and those that their own owner put in the infographic. Without this, naming the image of
+   * someone else in an infographic would open it.
    */
   const imagesFor = (db: Kysely<Database>, user: User, definition: string) =>
     reachable(db, user, definition, 'read')
       .innerJoin('assets', (join) => join.onTrue())
       .where(
-        sql<boolean>`(assets.owner = definitions.owner or exists (select from definition_changes
-          where definition_id = definitions.id and author = assets.owner))`,
+        sql<boolean>`(assets.owner = ${user.username} or exists (select from definition_assets
+          where definition_id = definitions.id and asset_id = assets.id))`,
       );
 
   return {
+    /** This person puts these images in the infographic: whoever reads it may see those that are theirs. */
+    async give(
+      db: Kysely<Database>,
+      user: User,
+      definition: string,
+      named: readonly string[],
+    ): Promise<void> {
+      const ids = named.filter((id) => z.uuid().safeParse(id).success);
+      if (ids.length === 0) return;
+      await sql`insert into definition_assets (definition_id, asset_id)
+        select ${definition}::uuid, id from assets where owner = ${user.username} and id = any(${ids}::uuid[])
+        on conflict do nothing`.execute(db);
+    },
+
     /** The same image gives the same identifier. */
     add: (user: User, { type, width, height, bytes }: NewAsset): Promise<AssetResponse> =>
       database.transaction().execute(async (trx) => {

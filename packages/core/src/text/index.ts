@@ -2,6 +2,7 @@ export { missingGlyphs } from './glyphs.ts';
 export { hyphenate, prepare } from './hyphenate.ts';
 export { textIdentity, textKey } from './key.ts';
 export {
+  authoredLayout,
   BULLET,
   canReuse,
   drawnRuns,

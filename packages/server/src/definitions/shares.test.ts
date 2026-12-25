@@ -2,7 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { expect, test } from 'vitest';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
-import { type Call, open, retitle, startService, titled, withImages } from '../testing/service.ts';
+import {
+  type Call,
+  layoutOf,
+  open,
+  retitle,
+  startService,
+  titled,
+  withImages,
+  written,
+} from '../testing/service.ts';
 
 const [ONE, TWO, LEFT] = ['1'.repeat(32), '2'.repeat(32), '3'.repeat(32)];
 const MINUTE = 60_000;
@@ -109,6 +118,50 @@ describeWithDatabase('sharing', () => {
       const { items } = (await call('GET', '/api/definitions?scope=shared&limit=100')).body;
       expect(items.map(({ id }: { id: string }) => id)).not.toContain(idOf(url));
     }
+  });
+
+  test('no answer holds a line that the page wrote from the data, whatever was sent or stored', async () => {
+    const SECRET = 'Zone 0 : 4217 dossiers';
+    const sent = layoutOf('own', 'Bilan');
+    sent.paragraphs.push(...layoutOf('auto', SECRET).paragraphs);
+    const definition = written('Un', 'Bilan');
+    const raw = async (method: 'GET' | 'POST', path: string, tab?: string) =>
+      (
+        await service.app.inject({
+          ...{ method, url: path },
+          headers: { 'x-esri-authorization': 'Bearer token-ruby', ...(tab && { 'x-tab': tab }) },
+        })
+      ).body;
+    service.clock.now += MINUTE;
+    const { body: created } = await amber('POST', '/api/definitions', { definition, layout: sent });
+    expect(created.layout).toEqual(layoutOf('own', 'Bilan'));
+    const url = `/api/definitions/${created.id}`;
+    await share(url, [ONE, true], [TWO, false]);
+    await jade('PUT', `${url}/lock`, {});
+    expect((await jade('PATCH', url, retitle('Deux', 1, { layout: sent }))).status).toBe(200);
+    const stored = async () =>
+      JSON.stringify(
+        (
+          await sql`select layout from definitions union all select layout from definition_versions
+            union all select patches from definition_changes`.execute(database)
+        ).rows,
+      );
+    expect(await stored()).not.toContain('4217');
+    // As an older service may have left them.
+    const { body: version } = await jade('POST', `${url}/versions`, { name: 'V' });
+    for (const table of ['definitions', 'definition_versions'])
+      await sql`update ${sql.table(table)} set layout = ${JSON.stringify(sent)}::jsonb
+        where ${sql.ref(table === 'definitions' ? 'id' : 'definition_id')} = ${created.id}::uuid`.execute(
+        database,
+      );
+    const copy = JSON.parse(await raw('POST', `${url}/copy`)).id;
+    for (const path of [url, `${url}/versions/${version.id}`, `/api/definitions/${copy}`]) {
+      const body = await raw('GET', path);
+      expect(body).toContain('"key":"own"');
+      expect(body).not.toContain('4217');
+    }
+    const { body: restored } = await jade('POST', `${url}/versions/${version.id}/restore`);
+    expect(restored.layout).toEqual(layoutOf('own', 'Bilan'));
   });
 
   test('every answer that holds an infographic says the right, the owner and who changes it', async () => {
@@ -256,6 +309,26 @@ describeWithDatabase('sharing', () => {
     expect((await imagesOf('jade')).map(({ content }) => content)).toEqual(['by jade']);
   });
 
+  test('an editor who names an image that the owner kept for themselves opens nothing', async () => {
+    const [shown, kept] = [await image('amber', 'shown'), await image('amber', 'kept')];
+    const url = await shared(withImages('a', [shown, 'not-a-uuid']));
+    await amber('DELETE', `${url}/lock`);
+    await jade('PUT', `${url}/lock`, {});
+    expect((await jade('PATCH', url, place(1, kept))).status).toBe(200);
+    for (const who of ['jade', 'ruby']) expect(await see(who, url, kept)).toBe(404);
+    const { body } = await jade('POST', `${url}/copy`);
+    expect(await see('jade', `/api/definitions/${body.id}`, kept)).toBe(404);
+    // Another change of the owner does not give it either.
+    await jade('DELETE', `${url}/lock`);
+    await amber('PUT', `${url}/lock`, {});
+    await amber('PATCH', url, retitle('b', 2));
+    expect(await see('jade', url, kept)).toBe(404);
+    // What the owner had shown comes back when it is put back, by an editor too.
+    await amber('DELETE', `${url}/lock`);
+    await jade('PUT', `${url}/lock`, {});
+    await jade('PATCH', url, place(3, shown));
+    for (const who of ['jade', 'ruby']) expect(await see(who, url, shown)).toBe('shown');
+  });
   test('a reader copies the infographic with its images, which outlive the first one', async () => {
     const contents = ['a', 'b', 'c'];
     const assets = [];
@@ -344,6 +417,31 @@ describeWithDatabase('sharing', () => {
     expect(await found('')).toHaveLength(5);
     for (const query of ['search=%00', `search=${'a'.repeat(201)}`, 'scope=all', 'search=a&search=b'])
       expect(await lena('GET', `/api/definitions?${query}`)).toMatchObject({ status: 400 });
+  });
+  test('a search needs neither the accents nor the right apostrophe', async () => {
+    service.clock.now += MINUTE;
+    const nora = service.as('nora');
+    const titles = ['École', 'ecole', 'NFD e\u0301cole', 'L’été', "L'été", 'Œuvre', 'ÇA\u00a0ET LÀ', '％'];
+    for (const title of titles)
+      await nora('POST', '/api/definitions', { definition: titled(title), layout: null });
+    const found = async (search: string) =>
+      (await nora('GET', `/api/definitions?search=${encodeURIComponent(search)}`)).body.items
+        .map(({ title }: { title: string }) => title)
+        .sort();
+    for (const search of ['ecole', 'École', 'ÉCOLE', 'e\u0301cole'])
+      expect(await found(search)).toEqual(['NFD e\u0301cole', 'ecole', 'École']);
+    for (const search of ["L'été", 'L’ete', "l'ÉTÉ"]) expect(await found(search)).toEqual(["L'été", 'L’été']);
+    for (const search of ['œuvre', 'oeuvre', 'ŒUVRE']) expect(await found(search)).toEqual(['Œuvre']);
+    expect(await found('ca et la')).toEqual(['ÇA\u00a0ET LÀ']);
+    // Not a pattern, once folded either.
+    expect(await found('％')).toEqual(['％']);
+    expect(await found("'; drop")).toEqual([]);
+    await sql`insert into definitions (id, owner, revision, title, format, definition, created_at, updated_at)
+      select gen_random_uuid(), 'nora', 1, 'Fiche été ' || i, 'a4-portrait', '{}', now(), now()
+      from generate_series(1, 5000) i`.execute(database);
+    const start = performance.now();
+    expect(await found('zzz')).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(500);
   });
   test('512 groups and 200 shared infographics: one short query', async () => {
     service.clock.now += MINUTE;

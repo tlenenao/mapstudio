@@ -1,6 +1,7 @@
 import {
   type Access,
   applyPatches,
+  authoredLayout,
   type ChangeRequest,
   type CopyResponse,
   type CreateRequest,
@@ -59,20 +60,35 @@ function readStored(id: string, definition: unknown): Definition {
     throw new ApiFailure('unreadable', { reason: `unreadable definition ${id}` });
   }
 }
-const recordOf = (row: Row, updatedAt: Date): DefinitionRecord => ({
-  id: row.id,
-  revision: row.revision,
-  updatedAt: updatedAt.toISOString(),
-  definition: readStored(row.id, row.definition),
-  layout: row.layout,
-  access: row.access,
-  owner: row.owner,
-  editor: row.editor,
-  editingSince: row.editing_since?.toISOString() ?? null,
-});
+/** Whatever a browser sent, or the row holds: these lines are read by others than the person they come from. */
+const linesOf = (definition: Definition, layout: FrozenLayout | null) =>
+  layout && authoredLayout(definition, layout);
+function recordOf(row: Row, updatedAt: Date): DefinitionRecord {
+  const definition = readStored(row.id, row.definition);
+  return {
+    id: row.id,
+    revision: row.revision,
+    updatedAt: updatedAt.toISOString(),
+    definition,
+    // Again: a text that the author removed since stays in the row until the next lines.
+    layout: linesOf(definition, row.layout),
+    access: row.access,
+    owner: row.owner,
+    editor: row.editor,
+    editingSince: row.editing_since?.toISOString() ?? null,
+  };
+}
 // Read in the library beside the first one, in the language of the application.
 const COPY = ' (copie)';
 const copyTitle = (title: string) => `${title.slice(0, 200 - COPY.length).toWellFormed()}${COPY}`;
+const imagesOf = ({ pages }: Definition): string[] =>
+  pages.flatMap(({ blocks }) =>
+    blocks.flatMap((block) => (block.type === 'image' && block.asset !== null ? [block.asset] : [])),
+  );
+// Whatever its case and its accents, and with either apostrophe. In the database, which needs no extension for it.
+const folded = (text: unknown) =>
+  sql`replace(replace(lower(translate(regexp_replace(normalize(${text}, NFKD), '[\\u0300-\\u036f]', '', 'g'),
+    '’ŒÆ', '''œæ')), 'œ', 'oe'), 'æ', 'ae')`;
 function contentOf(definition: Definition) {
   const text = JSON.stringify(definition);
   // Without this, small changes add up to a definition that no longer fits in the memory of the service.
@@ -121,9 +137,10 @@ export function createStore({
   async function insert(
     db: Kysely<Database>,
     user: User,
-    { definition, layout }: Pick<CreateRequest, 'definition' | 'layout'>,
-  ): Promise<{ id: string; at: Date }> {
+    { definition, layout: sent }: Pick<CreateRequest, 'definition' | 'layout'>,
+  ): Promise<{ id: string; at: Date; layout: FrozenLayout | null }> {
     const [id, at] = [newId(), now()];
+    const layout = linesOf(definition, sent);
     await db
       .insertInto('definitions')
       .values({
@@ -136,7 +153,8 @@ export function createStore({
         updated_at: at,
       })
       .execute();
-    return { id, at };
+    await assets.give(db, user, id, imagesOf(definition));
+    return { id, at, layout };
   }
 
   // Expired but taken by nobody, the lock is still that of its tab: a long pause does not stop the work.
@@ -152,7 +170,7 @@ export function createStore({
     if (!held) throw new ApiFailure('locked');
   }
 
-  /** `layout`: absent, unchanged. */
+  /** `sent`: absent, unchanged. */
   async function writeRevision(
     trx: Transaction<Database>,
     user: User,
@@ -160,9 +178,10 @@ export function createStore({
     revision: number,
     change: Change,
     definition: Definition,
-    layout?: FrozenLayout | null,
+    sent?: FrozenLayout | null,
   ): Promise<Date> {
     const at = now();
+    const layout = sent && linesOf(definition, sent);
     await trx
       .updateTable('definitions')
       .set({
@@ -227,6 +246,14 @@ export function createStore({
       else if (drawsOther(base, next)) return { next };
       const change = { id: request.changeId, label: request.label, patches: request.patches };
       await writeRevision(trx, user, id, revision + 1, change, next, request.layout ?? undefined);
+      // Only what this change names: another person may have named one of theirs before, which opens nothing.
+      const before = new Set(imagesOf(base));
+      await assets.give(
+        trx,
+        user,
+        id,
+        imagesOf(next).filter((image) => !before.has(image)),
+      );
       return revision + 1;
     });
 
@@ -246,13 +273,17 @@ export function createStore({
         // With those of the same date as the last one: the next page starts strictly before that date.
         .fetch(limit, 'with ties');
       if (before) query = query.where('updated_at', '<', before);
-      if (search) query = query.where('title', 'ilike', `%${search.replace(/[\\%_]/g, '\\$&')}%`);
+      if (search)
+        query = query.where(
+          sql<boolean>`strpos(${folded(sql.ref('title'))}, ${folded(sql`${search}::text`)}) > 0`,
+        );
       const rows = await query.execute();
       return rows.map(({ updated_at, ...row }) => ({ ...row, updatedAt: updated_at.toISOString() }));
     },
 
-    async create(user: User, { definition, layout }: CreateRequest): Promise<DefinitionRecord> {
-      const { id, at } = await insert(database, user, { definition, layout });
+    async create(user: User, request: CreateRequest): Promise<DefinitionRecord> {
+      const { id, at, layout } = await database.transaction().execute((trx) => insert(trx, user, request));
+      const { definition } = request;
       const mine = { access: 'own', owner: user.username, editor: null, editingSince: null } as const;
       return { id, revision: 1, updatedAt: at.toISOString(), definition, layout, ...mine };
     },
@@ -266,10 +297,7 @@ export function createStore({
         if (!row) throw new ApiFailure('not-found');
         const definition = readStored(id, row.definition);
         definition.title.text = copyTitle(definition.title.text);
-        const named = definition.pages.flatMap(({ blocks }) =>
-          blocks.flatMap((block) => (block.type === 'image' && block.asset !== null ? [block.asset] : [])),
-        );
-        const copies = await assets.copyTo(trx, user, id, named);
+        const copies = await assets.copyTo(trx, user, id, imagesOf(definition));
         for (const { blocks } of definition.pages)
           for (const block of blocks)
             if (block.type === 'image' && block.asset !== null)
@@ -385,7 +413,8 @@ export function createStore({
         const access = owner === user.username ? 'own' : 'edit';
         // This tab holds the lock.
         const rights = { access, owner, editor: null, editingSince: null } as const;
-        return { id, revision, updatedAt: at.toISOString(), definition, layout: version.layout, ...rights };
+        const layout = linesOf(definition, version.layout);
+        return { id, revision, updatedAt: at.toISOString(), definition, layout, ...rights };
       }),
 
     lock: (user: User, id: string, tab: string, takeOver: boolean): Promise<LockResponse> =>

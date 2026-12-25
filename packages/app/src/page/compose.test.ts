@@ -9,6 +9,7 @@ import {
   DEFAULT_THEME,
   type Definition,
   formatIdSchema,
+  frozenLayoutOf,
   type Indicator,
   neutralOptions,
   neutralRequest,
@@ -553,6 +554,15 @@ describe('the automatic texts', () => {
     const second = await composedAfter(ready(compared(160)), first);
     expect(wordsOf(second, 'takeaways')?.[1]).toContain('50\u202f%');
     expect(wordsOf(second, 't')).toEqual(['Texte t']);
+  });
+  it('leave no line to save, unlike those of the author', async () => {
+    const { document, definition } = await composedAfter(ready(compared(200)), null);
+    // The measurer of these tests gives one key to all.
+    for (const { id, content } of document.pages[0]?.blocks ?? [])
+      if (content.kind === 'text')
+        content.paragraphs = content.paragraphs.map((one, i) => ({ ...one, key: `${id}-${i}` }));
+    expect(wordsOf({ document } as Composition, 'takeaways')?.join()).toMatch(/\d/);
+    expect(frozenLayoutOf(document, definition).paragraphs.map(({ key }) => key)).toEqual(['t-0']);
   });
   it('stay, pale, while their data load, and are empty before the first ones', async () => {
     expect(wordsOf(await composedAfter({ status: 'loading' }, null), 'takeaways')).toEqual([]);

@@ -5,6 +5,7 @@ import { createStore } from './definitions/store.ts';
 import { migrate } from './migrate.ts';
 import { migrations } from './migrations/index.ts';
 import { asAdmin, describeWithDatabase, useDatabase } from './testing/database.ts';
+import { layoutOf, withImages } from './testing/service.ts';
 
 const user = { username: 'amber', rights: [], groups: [] };
 
@@ -81,6 +82,60 @@ describeWithDatabase('migrations', () => {
     await migrate(context.url, 'up');
     expect(await store.read(user, created.id)).toEqual(created);
     expect((await policy.execute(database)).rows).toEqual([{ content: { id: 'repairs' } }]);
+  });
+  test('the shares take away the lines saved until then: 5,000 infographics and their versions', async () => {
+    await migrate(context.url, 'down');
+    const layout = JSON.stringify(layoutOf('k', 'Zone 0 : 4217'));
+    await sql`with made as (insert into definitions
+        (id, owner, revision, title, format, definition, layout, created_at, updated_at)
+        select gen_random_uuid(), 'many', 1, 'n' || i, 'a4-portrait', '{"a":1}', ${layout}::jsonb, now(), now()
+        from generate_series(1, 5000) i returning *)
+      insert into definition_versions (id, definition_id, revision, name, author, definition, layout, created_at)
+      select gen_random_uuid(), id, 1, 'V', owner, definition, layout, now() from made`.execute(database);
+    const kept = async () =>
+      (
+        await sql`select count(*)::int as count, count(d.layout)::int + count(v.layout)::int as lines,
+          md5(string_agg(d.title || d.definition || d.updated_at || v.definition, '' order by d.id)) as rest
+          from definitions d join definition_versions v on v.definition_id = d.id where owner = 'many'`.execute(
+          database,
+        )
+      ).rows[0] as { count: number; lines: number; rest: string };
+    const before = await kept();
+    expect(before).toMatchObject({ count: 5000, lines: 10_000 });
+    for (const _ of [1, 2]) {
+      await migrate(context.url, 'up');
+      expect(await kept()).toEqual({ ...before, lines: 0 });
+      await migrate(context.url, 'down');
+    }
+    expect(await kept()).toEqual({ ...before, lines: 0 });
+    await migrate(context.url, 'up');
+    await sql`delete from definitions where owner = 'many'`.execute(database);
+  });
+  test('the shares keep the images that the owner of an infographic put in it, in a version too', async () => {
+    await migrate(context.url, 'down');
+    const [now, before, strange, definition] = Array.from({ length: 4 }, () => crypto.randomUUID());
+    for (const [id, owner] of [
+      [now, 'nell'],
+      [before, 'nell'],
+      [strange, 'stranger'],
+    ])
+      await sql`insert into assets (id, owner, type, width, height, bytes, sha256, created_at)
+        values (${id}::uuid, ${owner}, 'image/png', 1, 1, 'x', ${id}, now())`.execute(database);
+    const named = (...ids: (string | undefined)[]) => JSON.stringify(withImages('a', ids as string[]));
+    await sql`insert into definitions (id, owner, revision, title, format, definition, created_at, updated_at) values
+      (${definition}::uuid, 'nell', 1, 'a', 'a4-portrait', ${named(now, strange, 'x')}::jsonb, now(), now())`.execute(
+      database,
+    );
+    await sql`insert into definition_versions (id, definition_id, revision, name, author, definition, created_at) values
+      (gen_random_uuid(), ${definition}::uuid, 1, 'V', 'nell', ${named(before, now)}::jsonb, now())`.execute(
+      database,
+    );
+    await migrate(context.url, 'up');
+    const { rows } = await sql<{ id: string }>`select asset_id as id from definition_assets
+      where definition_id = ${definition}::uuid`.execute(database);
+    expect(rows.map(({ id }) => id).sort()).toEqual([now, before].sort());
+    await sql`delete from definitions where owner = 'nell'`.execute(database);
+    await sql`delete from assets`.execute(database);
   });
   test('a migration that fails halfway leaves nothing behind, and the next start repairs it', async () => {
     const broken = {

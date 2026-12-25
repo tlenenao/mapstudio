@@ -61,7 +61,7 @@ const Page = memo(function Page({
     // The page of an older definition, or without the lines of its data yet: what is saved is better.
     const isPartial = composition.problems.some((problem) => problem.kind === 'loading' || mayWork(problem));
     if (isPartial || composition.definition !== store.getState().history.definition) return;
-    saving.composed(frozenLayoutOf(composition.document));
+    saving.composed(frozenLayoutOf(composition.document, composition.definition));
   });
   return (
     <EditorScreen

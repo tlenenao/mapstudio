@@ -12,7 +12,7 @@ import { sql } from 'kysely';
 import { expect, test } from 'vitest';
 import { VERSION_1, version1 } from '../../core/src/schema/testing/version-1.ts';
 import { describeWithDatabase, useDatabase } from './testing/database.ts';
-import { layoutOf, open, retitle, startService, titled } from './testing/service.ts';
+import { layoutOf, open, retitle, startService, titled, written } from './testing/service.ts';
 
 type Table = Definition['tables'][number];
 const table = (id: string, cell: string | number | null, rows = 500, columns = 20): Table => ({
@@ -51,7 +51,7 @@ describeWithDatabase('definitions', () => {
     ).rows;
 
   test('creates, then reads the same thing', async () => {
-    const definition = titled('Bilan');
+    const definition = written('Bilan', 'a');
     const created = await amber('POST', '/api/definitions', { definition, layout: layoutOf('a') });
     expect(created.status).toBe(201);
     expect(created.body).toEqual({
@@ -120,7 +120,7 @@ describeWithDatabase('definitions', () => {
       });
   });
   test('keeps the lines through a change without lines, a version and a restoration', async () => {
-    const url = await open(amber);
+    const url = await open(amber, written('Un', 'a'));
     const layout = async () => (await amber('GET', url)).body.layout;
     await amber('PATCH', url, retitle('Deux', 1, { layout: layoutOf('a') }));
     await amber('PATCH', url, retitle('Trois', 2));

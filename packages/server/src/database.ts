@@ -50,6 +50,8 @@ export type Database = {
   };
   /** The groups of the Portal that reach an infographic, beside its owner. */
   definition_shares: SharesTable;
+  /** The images that their own owner put in an infographic, even if it no longer names them: a version may. */
+  definition_assets: { definition_id: string; asset_id: string };
   /** One row for each file given: its trace, and the count of the day. */
   exports: {
     id: string;
