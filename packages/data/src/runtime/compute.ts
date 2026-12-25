@@ -13,6 +13,7 @@ import {
   type SplitBy,
   type TimeUnit,
 } from '@mapstudio/core/schema';
+import type { LayerCapabilities } from '../planner/capabilities.ts';
 import { DataError, type Plan, type PlannedQuery, SPREAD } from '../planner/plan.ts';
 import { crossDisclose } from './cross.ts';
 import { disclose } from './disclosure.ts';
@@ -27,6 +28,7 @@ export type ComputeInput = {
   tables: readonly Table[];
   updatedAt: string | null;
   queriedAt: string;
+  domains?: LayerCapabilities['domains'];
   // Of the groups to show, whatever their size: those of another indicator, to lay both side by side. The rest
   // goes to the others. Only for the groups of a dimension.
   keys?: readonly string[];
@@ -267,6 +269,7 @@ export function compute({
   tables,
   updatedAt,
   queriedAt,
+  domains,
   keys: chosen,
 }: ComputeInput): DataResult {
   const { groupBy, splitBy, compare } = request;
@@ -337,7 +340,8 @@ export function compute({
     const key = code === null ? NONE : String(code);
     const labelField = field(roles[1]);
     const label = labelField === undefined ? null : cellOf(row, labelField);
-    const shown = String(label ?? code ?? '');
+    const named = (cell: Cell, name = '') => domains?.get(name)?.get(String(cell)) ?? cell;
+    const shown = code === null ? '' : String(named(label, labelField) ?? named(code, dimension));
     const text = shown.trim() ? shown : 'Non renseigné';
     const known = labels.get(key) ?? new Map<string, number>();
     labels.set(key, known.set(text, (known.get(text) ?? 0) + n));

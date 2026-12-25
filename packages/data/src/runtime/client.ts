@@ -376,7 +376,8 @@ export function createDataClient({
         if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
         const tables = await load(url, layer, plan.queries, inner);
         const queriedAt = new Date(now()).toISOString();
-        return { indicator, request, plan, tables, updatedAt: updatedAt(layer), queriedAt };
+        const { domains } = layer;
+        return { indicator, request, plan, tables, domains, updatedAt: updatedAt(layer), queriedAt };
       }),
     );
   }

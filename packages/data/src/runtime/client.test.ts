@@ -842,6 +842,21 @@ describe('what real servers answer', () => {
     expect(points[0]?.spread?.q1).toBeCloseTo(1);
   });
 
+  test('the codes of a field are shown with the names that the layer gives them', async () => {
+    const fields = (description.fields as Json[]).map((field) =>
+      field.name === 'zone_code'
+        ? { ...field, domain: { type: 'codedValue', codedValues: [{ code: 'Z0', name: 'Slate' }, {}] } }
+        : field,
+    );
+    serve(layerOf(make(3), { ...description, fields }));
+    const bare = { id: 'zone', name: 'Zone', field: 'zone_code', zoning: null };
+    const { points } = await run({ ...REPAIRS, dimensions: [bare] }, byZone);
+    expect(points.map(({ key, label }) => [key, label])).toEqual([
+      ['Z0', 'Slate'],
+      ['Z1', 'Z1'],
+      ['Z2', 'Z2'],
+    ]);
+  });
   test('a code made of spaces is not a nameless group', async () => {
     serve(layerOf(make(1).map((row) => ({ ...row, zone_code: ' ', zone_name: ' ' }))));
     const { points } = await run(REPAIRS, byZone);
