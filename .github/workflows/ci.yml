@@ -35,9 +35,16 @@ jobs:
         with: { persist-credentials: false }
       - uses: ./.github/actions/setup
       - run: pnpm types
-  unit:
+  # On two machines: on a slow one, the whole suite no longer fits in the time. Each measures the packages it tests.
+  unit-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { project: application, measured: "packages/{core,data}/src/**/*.ts" }
+          - { project: service, measured: "packages/render/src/**/*.ts" }
     env:
       TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
     services:
@@ -51,8 +58,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: ./.github/actions/setup
-      - run: pnpm test --coverage
-      - run: node --test scripts/*.test.mjs
+      - run: pnpm test --project ${{ matrix.project }} --coverage --coverage.include '${{ matrix.measured }}'
+      - if: matrix.project == 'service'
+        run: node --test scripts/*.test.mjs
+  # Required check, for the same reason as `browser` below.
+  unit:
+    needs: unit-tests
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env: { RESULT: "${{ needs.unit-tests.result }}" }
   # On two machines: the whole suite no longer fits in the time of one.
   browser-tests:
     runs-on: ubuntu-latest

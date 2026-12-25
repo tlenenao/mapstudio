@@ -4,23 +4,29 @@ import {
   commit,
   createHistory,
   type Definition,
+  formatIdSchema,
   GRID_TEMPLATE,
   layoutPage,
   pageOf,
   type SlotId,
+  slotIdSchema,
+  TEMPLATES,
 } from '@mapstudio/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  clampSpan,
   insertBlock,
   moveBlock,
   moveFreeBlock,
   reducedOf,
   removeBlocks,
   resizeBlock,
+  roomFor,
   stepBlock,
 } from './placement.ts';
 import { definitionOf, freeBlock, textBlock } from './testing.ts';
 
+vi.mock('@mapstudio/core', { spy: true });
 const info = {
   id: 'c1',
   at: '2026-01-15T09:00:00.000Z',
@@ -111,6 +117,46 @@ describe('stepBlock', () => {
     expect(ids(step('s', -1), 'main')).toEqual(['a', 'b', 'c', 's']);
     expect(ids(step('a', -1), 'hero')).toEqual(['a']);
   });
+  it('follows the page: the figures of a place are over its chart', () => {
+    const start = definitionOf(
+      textBlock('k', 'hero', 0),
+      textBlock('a', 'main', 0),
+      textBlock('s', 'side', 0),
+    );
+    start.template.ref = 'portrait@1';
+    const slotAfter = (id: string, by: 1 | -1) =>
+      blockOf(run(start, (draft) => stepBlock(draft, id, by)).next, id).placement;
+    expect(slotAfter('k', 1)).toMatchObject({ slot: 'side' });
+    expect(slotAfter('a', -1)).toMatchObject({ slot: 'side' });
+  });
+  it('goes through every slot once in each direction, whatever the empty ones', () => {
+    for (const template of [GRID_TEMPLATE, ...TEMPLATES])
+      for (const format of formatIdSchema.options) {
+        const order = template.order(format);
+        // Alone, or with a block in every other slot.
+        for (const others of [[], slotIdSchema.options])
+          for (const from of slotIdSchema.options)
+            for (const by of [1, -1] as const) {
+              const draft = definitionOf(
+                textBlock('a', from, 0),
+                ...others.filter((slot) => slot !== from).map((slot) => textBlock(slot, slot, 0)),
+              );
+              draft.template.ref = template.ref;
+              draft.parameters.format = format;
+              const seen: SlotId[] = [from];
+              // At most two steps in each slot.
+              for (let i = 0; i < 12; i++) {
+                stepBlock(draft, 'a', by);
+                const { placement } = blockOf(draft, 'a');
+                if (placement.mode === 'grid' && placement.slot !== seen.at(-1)) seen.push(placement.slot);
+              }
+              const way = by > 0 ? order : order.toReversed();
+              expect(seen, `${template.ref}, ${format}, ${from}, ${by}`).toEqual(
+                way.slice(way.indexOf(from)),
+              );
+            }
+      }
+  });
   it('stops at both ends of the page', () => {
     const ends = definitionOf(textBlock('a', 'banner', 0), textBlock('z', 'footer', 0));
     expect(run(ends, (draft) => stepBlock(draft, 'a', -1)).patches).toEqual([]);
@@ -130,6 +176,22 @@ describe('resizeBlock', () => {
       resizeBlock(draft, 'a', { cols, rows }),
     );
     expect(blockOf(next, 'a').placement).toMatchObject({ span: { cols: expected[0], rows: expected[1] } });
+  });
+  it('goes to the edges of the slots of its template, and of the place that the empty ones left', () => {
+    const inTemplate = (ref: string, ...blocks: Block[]) => {
+      const definition = definitionOf(...blocks);
+      return { ...definition, template: { ...definition.template, ref } };
+    };
+    const largest = (definition: Definition) => {
+      const { next } = run(definition, (draft) => resizeBlock(draft, 'a', { cols: 99, rows: 99 }));
+      const { placement } = blockOf(next, 'a');
+      return placement.mode === 'grid' && placement.span;
+    };
+    const [a, side] = [textBlock('a', 'main', 0), textBlock('s', 'side', 0)];
+    expect(largest(inTemplate('comparison@1', a, side))).toEqual({ cols: 8, rows: 16 });
+    expect(largest(inTemplate('comparison@1', a))).toEqual({ cols: 12, rows: 16 });
+    // One that is gone is the grid.
+    expect(largest(inTemplate('gone@1', a))).toEqual({ cols: 8, rows: 10 });
   });
   it('writes nothing for the same size, a free block or an unknown one', () => {
     const start = definitionOf(sized(textBlock('a', 'main', 0), 4, 2), freeBlock('f', 0, 0));
@@ -176,6 +238,32 @@ describe('insertBlock and removeBlocks', () => {
   });
 });
 
+describe('roomFor', () => {
+  const full = (id: string, slot: SlotId, order: number) => sized(textBlock(id, slot, order), 12, 1);
+  it('gives the first slot that takes the block and loses no other', () => {
+    const page = definitionOf(full('a', 'footer', 0), full('lost', 'footer', 1));
+    expect(roomFor(page)(blockOf(page, 'lost'))).toBe('main');
+  });
+  it('gives nothing when every slot is full', () => {
+    const rows = { banner: 2, hero: 3, main: 10, side: 10, footer: 2 };
+    const page = definitionOf(
+      ...Object.entries(rows).flatMap(([slot, count]) =>
+        Array.from({ length: count }, (_, i) => full(`${slot}-${i}`, slot as SlotId, i)),
+      ),
+    );
+    expect(roomFor(page)(blockOf(page, 'footer-1'))).toBeNull();
+  });
+});
+
+it('answers for many blocks without computing the page for each', () => {
+  const full = (_: unknown, i: number) => sized(textBlock(`t${i}`, 'footer', i), 12, 1);
+  const crowded = definitionOf(...Array.from({ length: 200 }, full));
+  vi.mocked(layoutPage).mockClear();
+  const roomOf = roomFor(crowded);
+  for (const block of pageOf(crowded).blocks.slice(1)) expect(roomOf(block)).toBe('main');
+  expect(vi.mocked(layoutPage).mock.calls.length).toBeLessThan(10);
+});
+
 describe('reducedOf', () => {
   const layoutOf = (definition: Definition) =>
     layoutPage(pageOf(definition), GRID_TEMPLATE, 'a4-portrait', 'standard', () => 0);
@@ -202,4 +290,11 @@ describe('reducedOf', () => {
     expect(layoutOf(full).unplaced).toEqual(['b']);
     expect(reducedOf(pageOf(full), layoutOf(full))).toEqual([]);
   });
+});
+
+it('a size is in whole rows, even where a slot ends within one', () => {
+  const definition = definitionOf(textBlock('a', 'hero', 0), textBlock('b', 'side', 0));
+  definition.template.ref = 'change@1';
+  definition.parameters.format = 'banner';
+  expect(clampSpan(definition, 'hero', { cols: 12, rows: 9 }).rows).toBe(1);
 });

@@ -1,4 +1,4 @@
-import { pageOf, type Rect } from '@mapstudio/core';
+import type { Rect } from '@mapstudio/core';
 import { type Composition, readingOrder } from '../page/compose.ts';
 import { texts } from '../texts.ts';
 import { blockOf, nameOf, placeOf } from './announce.ts';
@@ -88,7 +88,7 @@ export function runCommand(
       announce(text);
       return;
     }
-    const order = readingOrder(pageOf(definition)).map((other) => other.id);
+    const order = readingOrder(definition).map((other) => other.id);
     const left = order.filter((other) => blockOf(current(), other));
     const next = left.find((other) => order.indexOf(other) > order.indexOf(id)) ?? left.at(-1) ?? null;
     select(next === null ? [] : [next]);

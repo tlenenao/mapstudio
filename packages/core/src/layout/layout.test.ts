@@ -18,15 +18,14 @@ import {
 } from '../schema/index.ts';
 import {
   blocksOfSlot,
-  type Cells,
   GRID_TEMPLATE,
   gridOf,
   layoutPage,
-  preferredOf,
   rectOf,
   slotsOf,
   snap,
   type Template,
+  withinPage,
 } from './index.ts';
 
 type Span = Extract<Placement, { mode: 'grid' }>['span'];
@@ -455,7 +454,7 @@ test('a page of the first template keeps its rectangles', () => {
     ]
   `);
 });
-const options = { preferred: preferredOf, stacked: slotIdSchema.options, reclaims: true };
+const options = { stacked: slotIdSchema.options };
 test.each([GRID_TEMPLATE, { ...GRID_TEMPLATE, ref: 'test@1', ...options }])(
   'any page in $ref: every block is placed once, in its slot, without overlap, or named',
   (template) => {
@@ -549,99 +548,99 @@ const words = (id: string, order: number, slot: SlotId = 'banner', span: Span = 
 });
 const later = (more: Partial<Template>): Template => ({ ...GRID_TEMPLATE, ref: 'test@1', ...more });
 
-test('an empty side gives its columns to the main slot', () => {
-  const template = later({ reclaims: true });
-  const { slots, rects } = layoutPage(page(chart('a')), template, 'a4-portrait', 'standard', () => 0);
-  expect(slots.main).toEqual({ col: 0, row: 2, cols: 12, rows: 14 });
+// `side` leaves its columns to `main`.
+const giving: Template['slots'] = (format, isEmpty) => {
+  const slots = GRID_TEMPLATE.slots(format);
+  if (!isEmpty?.('side')) return slots;
+  return { ...slots, main: { ...slots.main, cols: 12 }, side: { ...slots.side, cols: 0, rows: 0 } };
+};
+test('a template says who takes the place of an empty slot', () => {
+  const template = later({ slots: giving });
+  const run = (p: Page) => layoutPage(p, template, 'a4-portrait', 'standard', () => 0);
+  const { slots, rects } = run(page(chart('a')));
+  expect(slots.main).toEqual({ col: 0, row: 5, cols: 12, rows: 10 });
   expect(rects.a?.width).toBeCloseTo(210 - 2 * gridOf('a4-portrait', 'standard').margin, 1);
-  // Without the option, nothing moves.
+  // The place depends on the blocks, not on their content. A blank page shows every slot.
+  expect(run(page(chart('a'), words('empty', 0, 'side'))).slots.side.cols).toBe(4);
+  expect(run(page()).slots.side.cols).toBe(4);
+  // `grid@1` moves nothing.
   expect(layout(page(chart('a'))).slots).toEqual(GRID_TEMPLATE.slots('a4-portrait'));
 });
-test('a slot grows only into a neighbour of the same extent', () => {
-  const grown = (p: Page, format: FormatId = 'a4-portrait') => slotsOf(p, later({ reclaims: true }), format);
-  const before = GRID_TEMPLATE.slots('a4-portrait');
-  // `hero` and `footer` are wider than `main` beside an occupied `side`.
-  expect(grown(page(chart('a'), chart('b', 0, 'side')))).toEqual(before);
-  expect(grown(page(chart('a'), kpi('b'), words('c', 0, 'footer')))).toEqual({
-    ...before,
-    main: { ...before.main, cols: 12 },
-    side: { ...before.side, cols: 0, rows: 0 },
-  });
-  // Side by side in a banner: columns, not rows.
-  expect(grown(page(chart('a'), chart('b', 0, 'side')), 'banner').main).toEqual({
-    col: 0,
-    row: 1,
-    cols: 9,
-    rows: 2,
-  });
-});
-test('a hero above the side alone goes to the side', () => {
-  const slots = {
-    banner: { col: 0, row: 0, cols: 12, rows: 2 },
-    hero: { col: 8, row: 2, cols: 4, rows: 3 },
-    main: { col: 0, row: 2, cols: 8, rows: 13 },
-    side: { col: 8, row: 5, cols: 4, rows: 10 },
-    footer: { col: 0, row: 15, cols: 12, rows: 1 },
-  };
-  const template = later({ reclaims: true, slots: () => slots });
-  const grown = (p: Page) => layoutPage(p, template, 'a4-portrait', 'standard', () => 0).slots;
-  expect(grown(page(chart('a'), chart('b', 0, 'side'))).side).toEqual({ col: 8, row: 2, cols: 4, rows: 13 });
-  // Both empty: neither has the extent of `main`, and an empty slot takes nothing.
-  expect(grown(page(chart('a')))).toEqual(slots);
-});
-test('with any slots empty, the others cover the grid once and every block is inside', () => {
-  const template = later({ reclaims: true });
-  for (const format of formatIdSchema.options)
-    for (let mask = 0; mask < 32; mask++) {
-      const used = slotIdSchema.options.filter((_, i) => mask & (1 << i));
-      const p = page(...used.map((slot) => kpi(slot, 0, slot)));
-      const { grid, slots, rects } = layoutPage(p, template, format, 'standard', () => 0);
-      const at = `${format}, ${used.join(' ')}`;
-      const seen = new Set<string>();
-      let count = 0;
-      for (const { col, row, cols, rows } of Object.values<Cells>(slots))
-        for (let c = col; c < col + cols; c++)
-          for (let r = row; r < row + rows; r++) {
-            seen.add(`${c}/${r}`);
-            count++;
-            expect(c >= 0 && c < 12 && r >= 0 && r < grid.rows, at).toBe(true);
-          }
-      expect([seen.size, count], at).toEqual([12 * grid.rows, 12 * grid.rows]);
-      for (const slot of used) expect(rects[slot], at).toEqual(rectOf(grid, slots[slot]));
-    }
-});
-test('the place depends on the blocks, not on their content', () => {
-  const p = page(chart('a'), words('empty', 0, 'side'));
-  const { slots } = layoutPage(p, later({ reclaims: true }), 'a4-portrait', 'standard', () => 0);
-  expect(slots.side.cols).toBe(4);
-});
-
 test('the slots are known without a layout', () => {
   const p = page(chart('a'));
-  for (const reclaims of [false, true]) {
-    const template = later({ reclaims });
-    const { slots } = layoutPage(p, template, 'a4-portrait', 'dense', () => 0);
-    expect(slotsOf(p, template, 'a4-portrait')).toEqual(slots);
-  }
+  for (const template of [GRID_TEMPLATE, later({ slots: giving })])
+    expect(slotsOf(p, template, 'a4-portrait')).toEqual(
+      layoutPage(p, template, 'a4-portrait', 'dense', () => 0).slots,
+    );
 });
-test('a slot that a format does not have takes no place, and its blocks are named', () => {
-  for (const absent of [
+test('the blocks of a slot that a format does not have are named', () => {
+  for (const side of [
     { col: 0, row: 0, cols: 0, rows: 0 },
     { col: 8, row: 5, cols: 0, rows: 3 },
   ]) {
-    const slots = {
-      banner: { col: 0, row: 0, cols: 12, rows: 2 },
-      hero: { col: 0, row: 2, cols: 12, rows: 3 },
-      main: { col: 0, row: 5, cols: 12, rows: 10 },
-      side: absent,
-      footer: { col: 0, row: 15, cols: 12, rows: 1 },
-    };
-    const template = later({ reclaims: true, slots: () => slots });
-    const run = (p: Page) => layoutPage(p, template, 'a4-portrait', 'standard', () => 0);
-    const { slots: now, unplaced } = run(page(chart('a', 0, 'side'), words('t', 0), words('s', 0, 'footer')));
-    expect([now.side, now.main, unplaced]).toEqual([absent, { col: 0, row: 2, cols: 12, rows: 13 }, ['a']]);
-    expect(run(page(chart('a'))).slots.main).toEqual({ col: 0, row: 2, cols: 12, rows: 14 });
+    const template = later({ slots: (format) => ({ ...GRID_TEMPLATE.slots(format), side }) });
+    const p = page(chart('a', 0, 'side'), words('t', 0));
+    expect(layoutPage(p, template, 'a4-portrait', 'standard', () => 0).unplaced).toEqual(['a']);
   }
+});
+
+test('blocks of one kind share a slot in equal parts, the fuller shelves first', () => {
+  const template = later({ even: true, preferred: () => ({ cols: 4, rows: 2 }) });
+  const run = (count: number, slot: SlotId) => {
+    const p = page(...Array.from({ length: count }, (_, i) => kpi(`k-${i}`, i, slot)));
+    const { grid, slots, rects } = layoutPage(p, template, 'a4-portrait', 'standard', () => 0);
+    const all = Object.values(rects);
+    const last = all.at(-1) as Rect;
+    const area = rectOf(grid, slots[slot]);
+    // Down to the corner of the slot.
+    expect(last.x + last.width).toBeCloseTo(area.x + area.width, 6);
+    expect(last.y + last.height).toBeCloseTo(area.y + area.height, 6);
+    expect(new Set(all.map(({ height }) => round(height))).size).toBe(1);
+    return [...new Set(all.map(({ y }) => y))].map((y) => all.filter((one) => one.y === y).length);
+  };
+  expect([2, 3, 4, 5, 6].map((count) => run(count, 'hero'))).toEqual([[2], [3], [2, 2], [3, 2], [3, 3]]);
+  // Of 13 columns for 5: no block a cell wider than another.
+  const five = page(...[0, 1, 2, 3, 4].map((i) => kpi(`k-${i}`, i)));
+  const narrow = later({ even: true, preferred: () => ({ cols: 2, rows: 2 }) });
+  const { rects } = layoutPage(five, narrow, 'a4-portrait', 'standard', () => 0);
+  expect(new Set(Object.values(rects).map(({ width }) => round(width))).size).toBe(1);
+});
+
+test('texts of a stack whose heights are known follow each other', () => {
+  const template = later({ stacked: ['banner'] });
+  const heading = page(words('title', 0), words('subtitle', 1));
+  const run = (height: number) => layoutPage(heading, template, 'a4-portrait', 'standard', () => height);
+  const { grid, rects } = run(10);
+  expect(rects.subtitle?.y).toBeCloseTo((rects.title?.y ?? 0) + 10 + 0.4 * grid.gutter, 6);
+  expect(rects.title?.height).toBe(10);
+  // Not known yet: a row each. Too high together: they share the slot, and are said to be too long.
+  expect(run(0).rects.title?.height).toBeCloseTo(grid.cellHeight, 6);
+  const { rects: cut, slots, overflowing } = run(20);
+  const area = rectOf(grid, slots.banner);
+  expect((cut.subtitle?.y ?? 0) + (cut.subtitle?.height ?? 0)).toBeCloseTo(area.y + area.height, 6);
+  expect(overflowing).toEqual(['title', 'subtitle']);
+});
+test('a text has the rows that it needs, and the rest goes to what can use them', () => {
+  const template = later({ even: true });
+  const p = page(chart('c'), words('t', 1, 'main'));
+  const rowsOf = (height: number) => {
+    const { grid, rects, overflowing } = layoutPage(p, template, 'a4-portrait', 'standard', ({ type }) =>
+      type === 'text' ? height : 0,
+    );
+    const rows = ({ height }: Rect) => Math.round((height + grid.gutter) / (grid.cellHeight + grid.gutter));
+    return [rows(rects.c as Rect), rows(rects.t as Rect), overflowing.length];
+  };
+  expect([5, 40, 80].map(rowsOf)).toEqual([
+    [9, 1, 0],
+    [7, 3, 0],
+    [5, 5, 0],
+  ]);
+});
+
+test('a rectangle out of the page is brought back, and one that is inside does not move', () => {
+  const at = (x: number, y: number) => withinPage('a4-portrait', { x, y, width: 40, height: 20 });
+  expect(at(1000, 5000)).toEqual({ x: 190, y: 287, width: 40, height: 20 });
+  expect(at(10.12345, -3)).toEqual({ x: 10.12345, y: -3, width: 40, height: 20 });
 });
 
 test('texts of a stacked slot take one row each, over the whole width', () => {
@@ -675,87 +674,6 @@ test('texts of a stacked slot take one row each, over the whole width', () => {
   expect(cellsOf(sized, 'a4-portrait', stacked)).toEqual([
     [0, 0, 4, 1],
     [4, 0, 8, 1],
-  ]);
-});
-
-test('a chart grows with its width, not to the bottom of its slot', () => {
-  const template = later({ preferred: preferredOf });
-  const [figure, text] = [kpi('b', 1, 'main'), words('c', 1, 'main')];
-  // 4 rows for 6 columns: 6 for 8. The rows left stay empty.
-  expect(cellsOf(page(chart('a')), 'a4-portrait', template)).toEqual([[0, 5, 8, 6]]);
-  // They go to a block that can use them.
-  expect(cellsOf(page(chart('a'), text), 'a4-portrait', template)).toEqual([
-    [0, 5, 8, 6],
-    [0, 11, 8, 4],
-  ]);
-  // Beside such a block, the bottoms stay aligned.
-  expect(cellsOf(page(chart('a', 0, 'hero'), figure, kpi('d', 1)), 'a4-portrait', template)[0]).toEqual([
-    0, 2, 7, 3,
-  ]);
-  // A narrow chart keeps its preferred height, and a chosen size wins.
-  expect(cellsOf(page(chart('a', 0, 'side')), 'a4-portrait', template)).toEqual([[8, 5, 4, 4]]);
-  const tall: Block = {
-    ...chart('a'),
-    placement: { mode: 'grid', slot: 'main', order: 0, span: { cols: 5, rows: 9 } },
-  };
-  expect(cellsOf(page(tall), 'a4-portrait', template)).toEqual([[0, 5, 5, 9]]);
-  expect(cellsOf(page(tall, chart('b', 1)), 'a4-portrait', template)).toEqual([
-    [0, 5, 5, 9],
-    [5, 5, 3, 9],
-  ]);
-});
-
-const around = [words('title', 0), kpi('figure'), words('sources', 0, 'footer')];
-const shapes: FormatId[] = ['a4-portrait', 'a4-landscape', 'square', 'story'];
-// `side` is empty: `main` has the 12 columns.
-const modern = later({ preferred: preferredOf, reclaims: true });
-test('charts alone in a slot leave no hole that they could fill', () => {
-  // The part of the height of the page that is blank at the bottom of `main`, in per cent.
-  const holes = (count: number) =>
-    shapes.map((format) => {
-      const charts = Array.from({ length: count }, (_, i) => chart(`c-${i}`, i));
-      const { grid, slots, rects } = layoutPage(
-        page(...around, ...charts),
-        modern,
-        format,
-        'standard',
-        () => 0,
-      );
-      const bottom = Math.max(...charts.map(({ id }) => (rects[id]?.y ?? 0) + (rects[id]?.height ?? 0)));
-      const main = rectOf(grid, slots.main);
-      return Math.abs(Math.round((100 * (main.y + main.height - bottom)) / FORMATS[format].height));
-    });
-  expect([2, 3, 4, 5, 6].map(holes)).toEqual([2, 3, 4, 5, 6].map(() => [0, 0, 0, 0]));
-});
-test('only the rows of charts that the hole needs are cut', () => {
-  const four = page(...around, ...[0, 1, 2, 3].map((i) => chart(`c-${i}`, i)));
-  expect(cellsOf(four, 'a4-portrait', modern).slice(3)).toEqual([
-    [0, 5, 6, 4],
-    [6, 5, 6, 4],
-    [0, 9, 12, 3],
-    [0, 12, 12, 3],
-  ]);
-  // A size chosen by the author keeps its neighbour.
-  const sized: Block = {
-    ...chart('a'),
-    placement: { mode: 'grid', slot: 'main', order: 0, span: { cols: 6, rows: 4 } },
-  };
-  expect(cellsOf(page(...around, sized, chart('b', 1)), 'a4-portrait', modern).slice(3)).toEqual([
-    [0, 5, 6, 4],
-    [6, 5, 6, 4],
-  ]);
-});
-test('beside a block that stretches, a chart keeps its proportions if another row can take the rest', () => {
-  const beside = [chart('a'), words('b', 1, 'main')];
-  expect(cellsOf(page(...around, ...beside, words('c', 2, 'main')), 'a4-portrait', modern).slice(3)).toEqual([
-    [0, 5, 6, 4],
-    [6, 5, 6, 4],
-    [0, 9, 12, 6],
-  ]);
-  // Nothing else can: no hole.
-  expect(cellsOf(page(...around, ...beside), 'a4-portrait', modern).slice(3)).toEqual([
-    [0, 5, 6, 10],
-    [6, 5, 6, 10],
   ]);
 });
 
@@ -828,4 +746,14 @@ test('snap: the moved rectangle always touches its guides', () => {
     }
   }
   expect(guided).toBeGreaterThan(100);
+});
+
+test('without room for all, a drawing gets smaller before a text is cut', () => {
+  const template = later({ even: true });
+  const p = page(chart('c'), words('t', 1, 'main'));
+  const { rects, overflowing } = layoutPage(p, template, 'a4-portrait', 'dense', ({ type }) =>
+    type === 'text' ? 60 : 130,
+  );
+  expect(rects.t?.height).toBeCloseTo(60, 0);
+  expect(overflowing).not.toContain('t');
 });

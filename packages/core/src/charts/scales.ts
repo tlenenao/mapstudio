@@ -44,6 +44,20 @@ export function axisOf(
   }
   return null;
 }
+/** Of values far from zero, where the labels of a usual axis would not fit: only its two ends. */
+export function endsOf(
+  pen: Pen,
+  { low, high }: Domain,
+  unit: number,
+  length: number,
+  text: (value: number) => string,
+): Axis | null {
+  if (length < 1.3 * pen.line) return null;
+  const step = Math.max(tickStep(low, high, 3), unit);
+  const ends = [Math.floor(low / step) * step, Math.ceil(high / step) * step] as const;
+  const ticks = ends.map((value) => ({ value, text: text(value) }));
+  return { low: ends[0], high: ends[1], ticks, width: max(ticks.map((tick) => pen.measure(tick.text))) };
+}
 // `right` is the right end of the labels; the grid goes from there to `end`.
 export function drawAxis(
   pen: Pen,

@@ -61,8 +61,14 @@ function expected(input: CheckInput, fix: Fix): CheckInput | null {
   const { density: asked } = definition.template;
   const density = asked === 'auto' ? layout.density : asked;
   const before = new Map(document.pages[0]?.blocks.map((block) => [block.id, block]));
-  // Heights only tell what overflows.
-  const next = layoutPage(page, template, definition.parameters.format, density, () => 0);
+  // As high as now: a height places the texts of a stack, and tells what overflows.
+  const next = layoutPage(
+    page,
+    template,
+    definition.parameters.format,
+    density,
+    ({ id }) => layout.rects[id]?.height ?? 0,
+  );
   if (next.unplaced.some((id) => !layout.unplaced.includes(id))) return null;
   const blocks: ComputedBlock[] = [];
   for (const block of ordered(page)) {

@@ -14,11 +14,13 @@ import {
   type Grid,
   type PageTheme,
   type Rect,
+  type RichText,
   readable,
   renderChart,
   renderFigure,
   renderTable,
   type SvgNode,
+  type TextRole,
 } from '@mapstudio/core';
 import { type BlockData, type DataBlock, inputIn, isData, type Loaded, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
@@ -31,6 +33,14 @@ export type ContentContext = {
   theme: PageTheme;
   data: BlockData | null;
   measurer: Measurer;
+  // Of a text, when its template writes it as another one.
+  role?: TextRole;
+  // The figure that stands out is as large as its frame allows, and the others of one row have one size.
+  isHero?: boolean;
+  // The smallest text that is read, in points: for a name that would be cut.
+  least?: number;
+  // Nothing beside it: larger, and in the middle.
+  isPoster?: boolean;
 };
 /** The drawing of a block: how it was made, and where it is in the frame. */
 export type Space = { context: DrawContext; x: number; y: number };
@@ -149,10 +159,13 @@ function figureOf(
   height: number | null,
   em: number,
   color: string,
+  // Beside others, it is near the top of a high frame as they are.
+  isMiddle: boolean,
 ): SvgNode[] {
   const isText = (node: SvgNode | string): node is SvgNode => typeof node !== 'string' && node.tag === 'text';
   const foot = Math.max(0, ...drawing.children.filter(isText).map(({ attributes: { y } }) => y ?? 0));
-  const down = theme.panel === 'none' || height === null ? 0 : Math.max(0, (height - foot - 0.3 * em) / 2);
+  const middle = height === null ? 0 : Math.max(0, (height - foot - 0.3 * em) / 2);
+  const down = isMiddle ? middle : theme.panel === 'none' ? 0 : Math.min(middle, 2 * em);
   const children = drawing.children.map((node) =>
     isText(node) && node.attributes['font-weight'] === 700
       ? {
@@ -171,7 +184,7 @@ function figureOf(
 
 async function dataContent(
   block: DataBlock,
-  { rect, grid: { body }, theme, data, measurer }: ContentContext,
+  { rect, grid: { body }, theme, data, measurer, isHero, least, isPoster = false }: ContentContext,
 ): Promise<ComputedBlock['content']> {
   const { width, height } = rect;
   const isFirst = theme.ref === DEFAULT_THEME.ref;
@@ -184,16 +197,21 @@ async function dataContent(
   const em = Math.min(convert(body, 'pt', 'mm'), width / 12, height / 6);
   const { side, top, after, bottom } = roomOf(theme, isFirst ? convert(body, 'pt', 'mm') : em, isTitled);
   const { colors } = theme;
-  const lines = await measurer.freeze({
-    text: words ? [{ kind: result ? 'heading' : 'body', align: 'left', runs: [{ text: words }] }] : [],
-    role: result && isFirst ? 'subtitle' : 'body',
-    ...{ width: width - 2 * side, body },
-    // On its band, a title is written as on paper, in the colour that is read there.
-    theme:
-      isTitled && isSolid
-        ? { ...theme, panel: 'none', colors: { ...colors, text: colors.onPrimary } }
-        : theme,
-  });
+  const titleAt = (size: number) =>
+    measurer.freeze({
+      text: words ? [{ kind: result ? 'heading' : 'body', align: 'left', runs: [{ text: words }] }] : [],
+      role: result && isFirst ? 'subtitle' : 'body',
+      ...{ width: width - 2 * side, body: size },
+      // On its band, a title is written as on paper, in the colour that is read there.
+      theme:
+        isTitled && isSolid
+          ? { ...theme, panel: 'none', colors: { ...colors, text: colors.onPrimary } }
+          : theme,
+    });
+  let lines = await titleAt(body);
+  // A long title leaves room for the drawing: as small as the text around it, not less.
+  if (isHero !== undefined && result && heightOf(lines) > TITLE_SHARE * height)
+    lines = await titleAt(SMALL_TITLE * body);
   const mentions = loaded ? mentionsOf(block, loaded) : '';
   const note = await measurer.freeze({
     text: mentions ? [{ kind: 'body', align: 'left', runs: [{ text: mentions }] }] : [],
@@ -220,11 +238,21 @@ async function dataContent(
   };
   const isFigure = block.type === 'kpi' && !isFirst && !!result && result.total !== null;
   const { measureText } = measurer;
+  // Room for a value of a few digits, its label and its change.
+  const largest = convert(Math.min(size.height / 9.5, size.width / 13), 'mm', 'pt');
   const context: DrawContext = {
-    ...{ size, body },
+    size,
+    isRoomy: isHero !== undefined,
+    ...(least !== undefined && { least }),
+    body:
+      isHero && block.type === 'kpi' ? Math.min(Math.max(largest, body), (isPoster ? 4 : 3) * body) : body,
     // As `figureOf` writes it.
     measureText: isFigure
-      ? (text, font) => measureText(text, font.weight === 700 ? { ...font, family: theme.fonts.title } : font)
+      ? (text, font) => {
+          if (font.weight !== 700) return measureText(text, font);
+          const width = (text: string) => measureText(text, { ...font, family: theme.fonts.title });
+          return isHero === undefined ? width(text) : Math.max(width(text), width(USUAL));
+        }
       : measureText,
     theme: data?.status === 'loading' ? paler(drawn) : drawn,
   };
@@ -252,6 +280,8 @@ async function dataContent(
         block.kind === 'figure' ? size.height : null,
         em,
         readable(own, context.theme.colors.background, 4.5),
+        // On the grid, as it has always been.
+        isHero === undefined ? theme.panel !== 'none' : isPoster,
       )
     : drawing.children;
   const band = isTitled ? top + heightOf(lines) + BAND * em : STRIPE * em;
@@ -268,11 +298,45 @@ async function dataContent(
   return { kind: 'drawing', caption, drawingRect: { x: 0, y: 0, width, height }, drawing: whole };
 }
 
+const TITLE_SHARE = 0.2;
+const SMALL_TITLE = 0.8;
+
+/** What a block asks for in a template that shares the room by need: a text to measure, and what goes around it. */
+export function needOf(
+  block: DataBlock,
+  data: BlockData | null,
+  { body }: Grid,
+  width: number,
+  theme: PageTheme,
+): { text: RichText; width: number; body: number; more: number } {
+  const em = convert(body, 'pt', 'mm');
+  const loaded = shownIn(data);
+  const isFigure = block.type === 'kpi';
+  const words = loaded ? (isFigure ? block.label || loaded.result.name : titleOf(block, loaded.result)) : '';
+  const { side, top, after, bottom } = roomOf(theme, em, !isFigure);
+  // Under its title, a line for each group, and those of an axis or of a key.
+  const rows = Math.min(loaded?.result.points.length ?? 0, 12);
+  const drawing = isFigure ? FIGURE_ROOM : Math.max(7, 0.95 * rows + 2.5) + after / em;
+  return {
+    text: words ? [{ kind: isFigure ? 'body' : 'heading', align: 'left', runs: [{ text: words }] }] : [],
+    ...{ width: width - 2 * side, body: isFigure ? body : SMALL_TITLE * body },
+    more: top + bottom + drawing * em,
+  };
+}
+// A value well above the size of its name, and its change.
+const FIGURE_ROOM = 5;
+/** From the top of a block to its title, for a text beside it to begin on the same line. */
+export const titleTop = (theme: PageTheme, { body }: Grid): number =>
+  roomOf(theme, convert(body, 'pt', 'mm'), true).top;
+
+// As wide as most values.
+const USUAL = '88,8 %';
 const isPlain = (shape: BlockOf<'shape'>['shape']) => shape === 'rectangle' || shape === 'line';
 export async function contentOf(block: Block, context: ContentContext): Promise<ComputedBlock['content']> {
-  const { rect, grid, theme, measurer } = context;
+  const { rect, grid, theme, measurer, role: shown } = context;
   if (block.type === 'text') {
-    const { text, role } = block;
+    const { text, role: own } = block;
+    const role = shown ?? own;
     const paragraphs = await measurer.freeze({ text, role, width: rect.width, theme, body: grid.body });
     return { kind: 'text', paragraphs: [...paragraphs] };
   }

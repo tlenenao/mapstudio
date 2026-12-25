@@ -2,6 +2,7 @@ import {
   type Block,
   type BlockOf,
   blocksOfSlot,
+  bodyOf,
   type ChartInput,
   type ComputedBlock,
   type ComputedDocument,
@@ -9,13 +10,14 @@ import {
   type DataResult,
   type Definition,
   type DrawContext,
+  FORMATS,
   type FontFamily,
   type FrozenParagraph,
   figureProblem,
-  GRID_TEMPLATE,
   type Grid,
   hiddenAnnotations,
   layoutPage,
+  MIN_BODY,
   missingGlyphs,
   type Page,
   type PageLayout,
@@ -24,16 +26,24 @@ import {
   pageOf,
   prepareBlocks,
   type Rect,
+  type RichText,
   readableText,
+  roleOf,
+  type SlotId,
   type SvgNode,
   slotIdSchema,
+  slotOrderOf,
+  type Template,
+  type TextRole,
   tableProblem,
+  templateIn,
+  withinPage,
 } from '@mapstudio/core';
 import { sourcesText } from '../blocks/sources.ts';
 import { inputIn, isData, markOf, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
-import { altOf, type BlockData, contentOf, spaceOf } from './content.ts';
+import { altOf, type BlockData, contentOf, needOf, spaceOf, titleTop } from './content.ts';
 import { layersOf } from './layers.ts';
 
 export type { BlockData } from './content.ts';
@@ -93,11 +103,17 @@ export type Composition = {
   problems: readonly BlockProblem[];
 };
 
-// The slots one after the other, then the free blocks from the lowest to the highest.
-export function readingOrder(page: Page): Block[] {
+// Of the slots, whatever the template and the format: the colours and the sources do not depend on them.
+export const slotAfterSlot = (page: Page): Block[] => inOrder(page, slotIdSchema.options);
+/** For whoever reads the page or goes through it: as the blocks are on it, then the free ones from the lowest to the highest. */
+export const readingOrder = (definition: Definition): Block[] => {
+  const page = pageOf(definition);
+  return inOrder(page, slotOrderOf(page, templateIn(definition), definition.parameters.format));
+};
+function inOrder(page: Page, slots: readonly SlotId[]): Block[] {
   const z = ({ placement }: Block) => (placement.mode === 'free' ? placement.z : -1);
   return [
-    ...slotIdSchema.options.flatMap((slot) => blocksOfSlot(page, slot)),
+    ...slots.flatMap((slot) => blocksOfSlot(page, slot)),
     ...page.blocks.filter(({ placement }) => placement.mode === 'free').toSorted((a, b) => z(a) - z(b)),
   ];
 }
@@ -106,30 +122,59 @@ export function readingOrder(page: Page): Block[] {
 // per density tried, and the texts of a density that is not tried are never measured.
 async function layOut(
   page: Page,
-  { definition, theme }: ComposeInput,
+  template: Template,
+  { definition, theme, results }: ComposeInput,
   measurer: Measurer,
 ): Promise<PageLayout> {
   const heights = new Map<string, number>();
-  for (;;) {
-    const unknown: { key: string; block: Block; width: number; grid: Grid }[] = [];
-    const layout = layoutPage(
-      page,
-      GRID_TEMPLATE,
-      definition.parameters.format,
-      definition.template.density,
-      (block, width, grid) => {
-        if (block.type !== 'text') return 0;
-        const key = `${block.id} ${width} ${grid.body}`;
-        const height = heights.get(key);
-        if (height === undefined) unknown.push({ key, block, width, grid });
-        return height ?? 0;
-      },
-    );
-    if (unknown.length === 0) return layout;
-    for (const { key, block, width, grid } of unknown) {
-      if (block.type !== 'text') continue;
+  // Placed in a larger format, a free block could be out of this one: it is shown at the edge.
+  const { format, density } = { ...definition.parameters, ...definition.template };
+  const inside = {
+    ...page,
+    blocks: page.blocks.map((block): Block => {
+      const { placement } = block;
+      if (placement.mode !== 'free') return block;
+      return { ...block, placement: { ...placement, rect: withinPage(format, placement.rect) } };
+    }),
+  };
+  const { even } = template;
+  type Asked = { text: RichText; role: TextRole; width: number; body: number; more: number };
+  const askedBy = (block: Block, width: number, grid: Grid): Asked | null => {
+    if (block.type === 'text') {
       const { text, role } = block;
-      heights.set(key, heightOf(await measurer.freeze({ text, role, width, theme, body: grid.body })));
+      const more = even && role === 'takeaways' ? titleTop(theme, grid) : 0;
+      return { text, role: roleOf(definition, role), width, body: bodyOf(definition, block.id, grid), more };
+    }
+    if (!even || !isData(block)) return null;
+    return { ...needOf(block, results.get(block.id) ?? null, grid, width, theme), role: 'body' };
+  };
+  for (;;) {
+    const unknown: { key: string; asked: Asked }[] = [];
+    const layout = layoutPage(inside, template, format, density, (block, width, grid) => {
+      const key = `${block.id} ${width} ${grid.body}`;
+      const height = heights.get(key);
+      if (height !== undefined) return height;
+      const asked = askedBy(block, width, grid);
+      if (asked) unknown.push({ key, asked });
+      return 0;
+    });
+    if (unknown.length === 0) {
+      const texts = page.blocks.filter(({ type }) => type === 'text');
+      const rects = { ...layout.rects };
+      if (even)
+        for (const block of texts) {
+          const rect = rects[block.id];
+          if (!rect || block.type !== 'text' || block.role !== 'takeaways') continue;
+          const down = Math.min(titleTop(theme, layout.grid), rect.height / 2);
+          rects[block.id] = { ...rect, y: rect.y + down, height: rect.height - down };
+        }
+      // A drawing says by itself that it has no room.
+      const overflowing = layout.overflowing.filter((id) => texts.some((block) => block.id === id));
+      return { ...layout, rects, overflowing };
+    }
+    for (const { key, asked } of unknown) {
+      const { more, ...text } = asked;
+      heights.set(key, heightOf(await measurer.freeze({ ...text, theme })) + more);
     }
   }
 }
@@ -171,6 +216,14 @@ export function missingIn(content: ComputedBlock['content'], theme: PageTheme): 
   for (const paragraph of paragraphs) look(textOf([paragraph]), paragraph.style.family);
   if (content.kind === 'drawing') walk(content.drawing, theme.fonts.body);
   return [...missing].join('');
+}
+
+// Not a name that ends so by itself: it is there as a whole.
+function isCut(content: ComputedBlock['content'], name: string): boolean {
+  const textsIn = ({ children }: SvgNode): string[] =>
+    children.flatMap((child) => (typeof child === 'string' ? [child] : textsIn(child)));
+  const all = content.kind === 'drawing' ? textsIn(content.drawing) : [];
+  return all.some((text) => text.endsWith('…')) && !letters(all.join('')).includes(letters(name));
 }
 
 /** Of all that a block shows: its other indicators and its reference may come from elsewhere. */
@@ -261,7 +314,7 @@ export async function compose(
   const dataOf = (block: Block): BlockData | null =>
     isData(block) ? (results.get(block.id) ?? { status: 'loading' }) : null;
   const written = pageOf(definition);
-  const sources = readingOrder(written).flatMap((block) => sourcesOf(dataOf(block)));
+  const sources = slotAfterSlot(written).flatMap((block) => sourcesOf(dataOf(block)));
   // The definition does not hold the text of the automatic sources: it comes with the data.
   const page: Page = {
     ...written,
@@ -273,8 +326,12 @@ export async function compose(
   };
   // Without its file, a form says that it is not loaded: the rest of the page is still there.
   await prepareBlocks(page.blocks).catch(() => {});
-  const layout = await layOut(page, input, measurer);
-  const placed = readingOrder(page).filter(({ id }) => Object.hasOwn(layout.rects, id));
+  const template = templateIn(definition);
+  const layout = await layOut(page, template, input, measurer);
+  const texted = new Map(page.blocks.map((block) => [block.id, block]));
+  const placed = readingOrder(definition).flatMap(({ id }) =>
+    Object.hasOwn(layout.rects, id) ? (texted.get(id) ?? []) : [],
+  );
 
   const before = new Map(previous?.document.pages[0]?.blocks.map((block) => [block.id, block]));
   const contextOf = (content: ComputedBlock['content']) =>
@@ -284,7 +341,18 @@ export async function compose(
     const old = before.get(block.id);
     const rect = layout.rects[block.id] as Rect;
     const data = dataOf(block);
-    const content = await contentOf(block, { rect, grid: layout.grid, theme, data, measurer });
+    const { placement } = block;
+    const content = await contentOf(block, {
+      ...{ rect, theme, data, measurer },
+      grid: { ...layout.grid, body: bodyOf(definition, block.id, layout.grid) },
+      // In the grid of the first pages, a figure keeps the size it had.
+      ...(template.even && {
+        isHero: placement.mode === 'grid' && placement.slot === 'hero',
+        isPoster: template.angle === 'figure',
+        least: MIN_BODY[FORMATS[definition.parameters.format].medium],
+      }),
+      ...(block.type === 'text' && { role: roleOf(definition, block.role) }),
+    });
     const next: ComputedBlock = {
       id: block.id,
       rect: { ...rect },
@@ -310,6 +378,9 @@ export async function compose(
     const data = dataOf(block);
     const problem = data && dataProblem(block, data, contextOf(shown.content));
     if (problem) problems.push({ block: block.id, ...problem });
+    // Told as the marks that find no room.
+    else if (block.type === 'kpi' && isCut(shown.content, block.label || (shownIn(data)?.result.name ?? '')))
+      add('annotation', texts.blocks.cutName);
     const missing = missingIn(shown.content, theme);
     if (missing) add('missing-glyph', missing);
     const pictured = shown.content.kind === 'drawing' || shown.content.kind === 'map';
