@@ -2,7 +2,6 @@ import type { Auth } from '@mapstudio/auth';
 import type { AppConfig, AppSettings } from '@mapstudio/core';
 import { createDataClient, type DataClient, DataError } from '@mapstudio/data';
 import { QueryClient } from '@tanstack/react-query';
-import { learnSkins } from '../theme.ts';
 
 export type DataSession = {
   auth: Auth;
@@ -18,7 +17,6 @@ const passes = (error: unknown) =>
 
 /** Only for `openSession`, which loads this module on demand: the library does without it. */
 export function openData(auth: Auth, config: AppConfig, settings: AppSettings): DataSession {
-  learnSkins([...settings.skins, ...settings.ownSkins]);
   const cache = new QueryClient({
     defaultOptions: {
       queries: {

@@ -18,7 +18,7 @@ import { SaveStatus } from '../save/SaveStatus.tsx';
 import { isKept } from '../save/status.ts';
 import type { Session } from '../session.ts';
 import { texts } from '../texts.ts';
-import { readSkin, skinTheme } from '../theme.ts';
+import { learnSkins, readSkin, skinTheme } from '../theme.ts';
 
 /** One definition, from its opening to the next one, which takes a new `key`. Not rendered at each step of a save. */
 const Page = memo(function Page({
@@ -101,6 +101,8 @@ function useSkin(ref: string | undefined, auth: Session['auth']): boolean {
 function Opened({ id, session: { auth }, data }: { id: string; session: Session; data: DataSession }) {
   const [, navigate] = useLocation();
   const { saving, view } = useSync(id, auth);
+  // Before the first page. Learning them again changes nothing.
+  useState(() => learnSkins([...data.settings.skins, ...data.settings.ownSkins]));
   const hasSkin = useSkin(view?.content?.definition.parameters.theme, auth);
   const state = auth.getState();
   const kept = !view || isKept(view.state);
