@@ -135,7 +135,7 @@ function figureOf(drawing: SvgNode, theme: PageTheme, height: number, em: number
           ...node,
           attributes: {
             ...node.attributes,
-            'font-family': `'${theme.fonts.title}'`,
+            'font-family': `'${theme.fonts.title}'` as const,
             'font-weight': theme.titleWeight,
             fill: color,
           },
