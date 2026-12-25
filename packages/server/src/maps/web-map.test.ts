@@ -2,6 +2,9 @@ import { describe, expect, test, vi } from 'vitest';
 import { FORBIDDEN_ITEM, INVALID_TOKEN, json, MISSING_ITEM } from '../testing/service.ts';
 import { createMapReader, type WebMap, webMapOf } from './web-map.ts';
 
+const turns = async () => {
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+};
 const HOST = 'https://server.example/arcgis/rest/services';
 const ITEM = 'c'.repeat(32);
 const layer = (more: object) => ({ id: 'a', title: 'A', visibility: true, opacity: 1, ...more });
@@ -388,24 +391,32 @@ test.each<[string, object, string]>([
   await read(amber, ITEM, true);
   expect(fetch).toHaveBeenCalledTimes(2);
 });
-test('one map at once for each person, 3 for the service: the others wait their turn', async () => {
-  const release = Promise.withResolvers<void>();
+test('one map at once for each person, and 3 answers received at once for the service', async () => {
+  const [release, end] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   let [now, most] = [0, 0];
   const { fetch, read } = reading(async () => {
-    most = Math.max(most, ++now);
     await release.promise;
-    now--;
-    return json(mapWith());
+    const received = async function* () {
+      most = Math.max(most, ++now);
+      await end.promise;
+      now--;
+      yield Buffer.from(JSON.stringify(mapWith()));
+    };
+    return { status: 200, body: received() } as unknown as Response;
   });
   const ask = (username: string, maps: number) =>
     Array.from({ length: maps }, (_, i) => read({ ...amber, username }, i.toString(16).padStart(32, '0')));
   const all = ask('amber', 40);
-  await new Promise(setImmediate);
+  await turns();
   expect(fetch).toHaveBeenCalledTimes(1);
+  // A slow Portal takes no place: ten people more are heard at once.
   for (let i = 0; i < 10; i++) all.push(...ask(`person-${i}`, 10));
-  await new Promise(setImmediate);
-  expect(fetch).toHaveBeenCalledTimes(3);
+  await turns();
+  expect(fetch).toHaveBeenCalledTimes(11);
   release.resolve();
+  await turns();
+  expect(now).toBe(3);
+  end.resolve();
   expect((await Promise.all(all)).filter(Boolean)).toHaveLength(140);
   expect(most).toBe(3);
 });

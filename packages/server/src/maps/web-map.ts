@@ -32,8 +32,8 @@ const MAX_ITEMS = 10;
 const MAX_KEPT = 100_000;
 const KEPT_MAPS = 200;
 const KEPT_BY_PERSON = 40;
-/** For the service: the two exports and the writes already take most of its 300 MB. */
-const MAPS_AT_ONCE = 3;
+/** Answers in memory, for the service: the two exports and the writes already take most of its 300 MB. */
+const ANSWERS_AT_ONCE = 3;
 /** For a turn, then for the items of one map. */
 const MAX_WAIT_MS = 10_000;
 
@@ -379,21 +379,21 @@ function createReading() {
   };
 }
 
-/** One map at a time for each person, so that many maps delay nobody else, and `MAPS_AT_ONCE` for the service. */
-function createTurns() {
-  const reading = new Set<string>();
-  const waiting: { person: string; start: () => void }[] = [];
+/** One turn at a time for each owner, so that many maps of a person delay nobody else, and `atOnce` in all. */
+function createTurns(atOnce: number) {
+  const reading = new Set<unknown>();
+  const waiting: { owner: unknown; start: () => void }[] = [];
   const next = () => {
-    const at = waiting.findIndex(({ person }) => !reading.has(person));
-    if (at < 0 || reading.size >= MAPS_AT_ONCE) return;
-    for (const { person, start } of waiting.splice(at, 1)) {
-      reading.add(person);
+    const at = waiting.findIndex(({ owner }) => !reading.has(owner));
+    if (at < 0 || reading.size >= atOnce) return;
+    for (const { owner, start } of waiting.splice(at, 1)) {
+      reading.add(owner);
       start();
     }
   };
-  return async <T>(person: string, ask: () => Promise<T>): Promise<T> => {
+  return async <T>(owner: unknown, ask: () => Promise<T>): Promise<T> => {
     const { promise, resolve, reject } = Promise.withResolvers<void>();
-    const one = { person, start: resolve };
+    const one = { owner, start: resolve };
     const timer = setTimeout(() => {
       waiting.splice(waiting.indexOf(one), 1);
       reject(new ApiFailure('unavailable', { reason: 'PORTAL_BUSY' }));
@@ -404,7 +404,7 @@ function createTurns() {
     try {
       return await ask();
     } finally {
-      reading.delete(person);
+      reading.delete(owner);
       next();
     }
   };
@@ -426,8 +426,11 @@ export function createMapReader(portal: {
     ...{ now: portal.now, answers: KEPT_MAPS, atOnce: Number.POSITIVE_INFINITY },
     share: { answers: KEPT_BY_PERSON, of: (key) => key.slice(key.indexOf('/')) },
   });
-  const inTurn = createTurns();
-  const reading = createReading();
+  const inTurn = createTurns(Number.POSITIVE_INFINITY);
+  // Not while the Portal is thinking: three people whose maps are slow would keep the others from theirs.
+  const receiving = createTurns(ANSWERS_AT_ONCE);
+  const readNext = createReading();
+  const reading: typeof readNext = (response, read) => receiving(response, () => readNext(response, read));
 
   /** Judged with the token that shows the map: what the person cannot see is not known. */
   async function open(token: string, { drawn, item, kind, own }: InItem): Promise<void> {

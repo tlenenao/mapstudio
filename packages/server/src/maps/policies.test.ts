@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_THEME, type Definition, type LayerPolicy, newDefinition } from '@mapstudio/core';
 import { sql } from 'kysely';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
 import { type Call, config, open, retitle, startService, titled } from '../testing/service.ts';
 
@@ -251,26 +251,26 @@ describeWithDatabase('the policies of the layers', () => {
     expect((await exported(reader, one, 1, [{ ...drawn, id: 'map-2' }])).status).toBe(400);
     expect((await exported(reader, one, 1, [drawn])).status).toBe(200);
   });
-  test('the export of a named version is judged by that version', async () => {
-    await publish(dana, indicator(), 'indicator');
-    const { body } = await reader('POST', '/api/definitions', {
-      definition: withMap(SECRET_MAP),
-      layout: null,
-    });
-    const url = `/api/definitions/${body.id}`;
-    await reader('PUT', `${url}/lock`, {});
-    await reader('POST', `${url}/versions`, { name: 'Avant' });
-    const patches = [{ op: 'remove', path: '/pages/0/blocks/0' }];
-    expect((await reader('PATCH', url, retitle('', 1, { patches }))).body).toEqual({ revision: 2 });
-    expect((await exported(reader, url, 1)).status).toBe(422);
-    expect((await exported(reader, url, 2)).status).toBe(200);
-  });
-  test('an old revision that was not kept is not exported: the present one says nothing of it', async () => {
+  test('an old revision is not exported, even with a name: the present one says nothing of it', async () => {
     const url = await open(reader, withMap(SECRET_MAP));
+    await reader('POST', `${url}/versions`, { name: 'Avant' });
     const patches = [{ op: 'remove', path: '/pages/0/blocks/0' }];
     expect((await reader('PATCH', url, retitle('', 1, { patches }))).body).toEqual({ revision: 2 });
     expect(await exported(reader, url, 1)).toEqual({ status: 409, body: { error: 'conflict', revision: 2 } });
     expect((await exported(reader, url, 2)).status).toBe(200);
+  });
+  test('the maps are judged before the body is read: none waits for the Portal', async () => {
+    const alloc = vi.spyOn(Buffer, 'allocUnsafeSlow');
+    await publish(dana, indicator(), 'indicator');
+    const url = await open(reader, withMap(SECRET_MAP));
+    // Not JSON: a service that had read it would say so.
+    const { statusCode } = await service.app.inject({
+      ...{ method: 'POST', url: `${url}/exports`, payload: 'x'.repeat(100_003) },
+      headers: { 'x-esri-authorization': 'Bearer token-rita', 'content-type': 'application/json' },
+    });
+    expect(statusCode).toBe(422);
+    expect(alloc).not.toHaveBeenCalledWith(100_003);
+    alloc.mockRestore();
   });
   test('4 maps in a page: the others are refused, and those that are there can be removed', async () => {
     const maps = (from: number, count: number) =>

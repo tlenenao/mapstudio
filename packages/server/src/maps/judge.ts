@@ -69,16 +69,15 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
         await refuse(now, rules, before);
       };
     },
-    /** `drawnMaps`: the blocks of the file that hold a map. The web maps are read again: they may have changed. */
-    async forExport(asked: Asked, definition: Definition, drawnMaps: readonly string[]): Promise<void> {
+    /** Gives the blocks that it judged. The web maps are read again: they may have changed. */
+    async forExport(asked: Asked, definition: Definition): Promise<Set<string>> {
       const maps = new Set(mapsOf(definition).map(({ id }) => id));
-      // Nobody could judge it.
-      if (drawnMaps.some((id) => !maps.has(id))) throw new ApiFailure('invalid');
-      if (maps.size === 0) return;
+      if (maps.size === 0) return maps;
       refuseMany(definition, null);
       const rules = await rulesFor(asked, definition, true);
       if (!rules.isWhole) throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
       await refuse(definition, rules, null);
+      return maps;
     },
   };
 }

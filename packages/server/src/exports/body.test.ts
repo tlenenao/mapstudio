@@ -59,5 +59,6 @@ test('a refused body gives its memory back at once', () => {
   const body = Buffer.allocUnsafeSlow(1000);
   release(body);
   expect(body.length).toBe(0);
+  release(body);
   release(undefined);
 });

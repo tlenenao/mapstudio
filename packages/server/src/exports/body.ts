@@ -1,11 +1,29 @@
+import { IncomingMessage } from 'node:http';
 import { ApiFailure } from '../failure.ts';
 
 // Two bodies of 40 MB must fit in the 300 MB of the service (scripts/pdf-checks/run.mjs measures it). Fastify holds a
 // body twice while it joins its pieces, and one accent makes a text of 80 MB of it.
 
-/** Gives its memory back now. Only before the body goes to the renderer: Node may still be sending it. */
-export function release(body: unknown): void {
-  if (Buffer.isBuffer(body)) (body.buffer as ArrayBuffer).transfer(0);
+/** Gives its memory back now: until it is cleaned, a body that nobody reads any more takes the room of another. */
+export function release(body: Buffer | undefined): void {
+  // Never a piece of a memory that others use. Once: a second time is an error.
+  if (body?.length && body.length === body.buffer.byteLength) (body.buffer as ArrayBuffer).transfer(0);
+}
+
+const PIECE = 64 * 1024;
+/** The body for the renderer, released once it is sent. Copies: Node may still be sending one after `release`. */
+export function piecesOf(body: Buffer): ReadableStream<Uint8Array> {
+  let at = 0;
+  return new ReadableStream({
+    pull(stream) {
+      if (body.length === 0) return stream.error(new Error('released'));
+      stream.enqueue(Buffer.from(body.subarray(at, at + PIECE)));
+      at += PIECE;
+      if (at < body.length) return;
+      release(body);
+      stream.close();
+    },
+  });
 }
 
 /** The body, held only once. Its size must be told, as browsers and proxies that wait for the whole body do. */
@@ -24,6 +42,8 @@ export async function readOnce(
       if (read + part.length > size) throw new ApiFailure('invalid');
       body.set(part, read);
       read += part.length;
+      // Node gives each piece of a request a memory of its own. Another stream may still need its pieces.
+      if (stream instanceof IncomingMessage) release(part);
     }
     // Never the rest of the memory that was there.
     if (read !== size) throw new ApiFailure('invalid');
