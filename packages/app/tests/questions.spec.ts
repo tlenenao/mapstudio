@@ -422,6 +422,82 @@ test('a bullet chart is given its target from the forms', async ({ page }) => {
   }
   await button(page, 'Donner un objectif').click();
   await expect(field(page, 'Objectif')).toBeFocused();
+  // Its form is chosen with it, or nothing would change on the page.
+  await page.keyboard.type('40');
+  await expect(drawing(page, /^Barre avec objectif.*Objectif : 40/)).toBeVisible();
+  await expect(field(page, 'Objectif')).toBeFocused();
+  await expect(field(page, 'Objectif')).toHaveValue('40');
+  await form(page, 'Barres groupées').click();
+  await field(page, 'Objectif').fill('50');
+  await expect(drawing(page, /^Graphique en barres groupées/)).toBeVisible();
+});
+for (const small of ['Z01', 'Z02'])
+  test(`a second grouping that hides two indicators says so, and what to do: ${small}`, async ({
+    page,
+    portal,
+  }) => {
+    portal.indicators = [
+      { ...REPAIRS, disclosureThreshold: 5 },
+      { ...PARTS, disclosureThreshold: 5 },
+    ];
+    portal.tables[REPAIRS.source.layerUrl] = repairsIn([
+      ['Z04', 60],
+      ['Z05', 50],
+      ['Z01', small === 'Z01' ? 15 : 40],
+      ['Z02', small === 'Z02' ? 15 : 40],
+    ]);
+    await open(page);
+    await ask(page, 'Qui est devant ?', 'Barres');
+    await choose(page, 'Second regroupement', 'Issue');
+    await choose(page, 'Deuxième indicateur', 'Pièces changées');
+    await expect(drawing(page, /Donnée protégée/)).toBeVisible();
+    await expect(
+      settings(page).getByText(
+        'Tout est masqué : avec deux indicateurs, ce que l’un protège l’est pour l’autre, et un second regroupement fait de petits groupes. Retirez le « Second regroupement ».',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expectAccessible(page);
+    await choose(page, 'Second regroupement', 'Aucun');
+    await expect(drawing(page, /^Graphique en barres.*Indigo, 60/)).toBeVisible();
+    await expect(settings(page).getByText('Tout est masqué')).toHaveCount(0);
+  });
+test('the picture of a form is never the words of a frame that is too small', async ({ page, portal }) => {
+  portal.indicators = [REPAIRS, PARTS, { ...PARTS, id: 'third', name: 'Troisième' }];
+  portal.tables[REPAIRS.source.layerUrl] = [2023, 2024].flatMap((year) =>
+    repairsIn([
+      ['Z04', 51],
+      ['Z05', 45],
+      ['Z03', 37],
+      ['Z06', 33],
+      ['Z02', 29],
+      ['Z01', 25],
+      ['Z07', 20],
+    ]).map((row, i) => ({ ...row, OBJECTID: year * 1000 + i, repaired_on: Date.UTC(year, i % 12, 1) })),
+  );
+  await open(page);
+  await ask(page, 'Qui est devant ?', 'Barres');
+  await settings(page).getByText('Autres formes', { exact: true }).click();
+  const picture = (name: string) =>
+    settings(page)
+      .getByRole('listitem')
+      .filter({ has: button(page, name) })
+      .locator('svg');
+  const isDrawn = async (name: string) => {
+    await expect(picture(name)).toBeVisible();
+    await expect(picture(name)).not.toContainText('Cadre');
+    // It is there, with its groups.
+    await expect(picture(name)).toContainText('Z07');
+  };
+  await choose(page, 'Comparaison', 'Même période, un an avant');
+  await isDrawn('Pentes');
+  await choose(page, 'Comparaison', 'Aucune');
+  await choose(page, 'Second regroupement', 'Issue');
+  await isDrawn('Carte de chaleur');
+  await choose(page, 'Second regroupement', 'Aucun');
+  await choose(page, 'Deuxième indicateur', 'Pièces changées');
+  await choose(page, 'Troisième indicateur', 'Troisième');
+  await isDrawn('Bulles');
 });
 
 test.describe('speed', () => {

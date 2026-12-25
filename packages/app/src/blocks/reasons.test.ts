@@ -49,6 +49,7 @@ const CATALOGUE: Indicator[] = [
   { ...REPAIRS, id: 'one-way', dimensions: [ZONE] },
   { ...REPAIRS, id: 'alone', dimensions: [OUTCOME], date: null },
   { ...REPAIRS, id: 'time-only', dimensions: [] },
+  { ...REPAIRS, id: 'aged', dimensions: [{ ...OUTCOME, id: 'age', name: 'Âge', field: 'age' }, OUTCOME] },
   {
     ...REPAIRS,
     id: 'yearly',
@@ -92,8 +93,10 @@ function keysOf(by: By, indicator: Indicator, page: OfPage): string[] {
 function load(request: DataRequest, page: OfPage): Loaded {
   const own = pageFor({ data: { from: 'catalogue', request } }, page);
   const compute = (indicator: Indicator, asked: DataRequest): DataResult => {
+    // Only some groups are slices.
+    const isAge = asked.groupBy.kind === 'dimension' && asked.groupBy.dimension === 'age';
     const point = (key: string, i: number): DataPoint => ({
-      ...{ key, label: key, value: 10 + i },
+      ...{ key, label: isAge ? `${5 * i}–${5 * i + 4} ans` : key, value: 10 + i },
       ...(asked.compare !== 'none' && { previous: 8 + i }),
       ...(asked.spread && { spread: { low: 1, q1: 2, median: 3, q3: 4, high: 5 } }),
     });

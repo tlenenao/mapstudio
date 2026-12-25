@@ -406,8 +406,13 @@ export function ChartOptionsFields({
         <TargetFields
           target={options.target}
           onChange={(target, field) =>
-            change((options) => {
-              options.target = target;
+            edit((block) => {
+              if (block.type !== 'chart') return;
+              const isNew = isAiming && !block.options.target;
+              block.options.target = target;
+              // Asked for by the form that draws it. It only lacked its target.
+              if (isNew && input && !chartRefusal('bullet', { ...input, options: block.options }))
+                block.kind = 'bullet';
             }, field)
           }
         />

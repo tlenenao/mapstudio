@@ -187,7 +187,11 @@ test.each(KINDS)('%s: a hidden total, or nothing at all, takes the place of the 
 test('each form says what it needs', () => {
   const plain = inputOf(resultOf());
   expect(chartProblems('box-plot', plain)).toEqual(['needs-spread']);
-  expect(chartProblems('pyramid', plain)).toEqual(['needs-series']);
+  // At once, before the second grouping that would change nothing.
+  expect(chartProblems('pyramid', plain)).toEqual(['unread-slices']);
+  const { result: aged } = ages();
+  const { split: _, series: __, ...uncut } = aged;
+  expect(chartProblems('pyramid', inputOf(uncut))).toEqual(['needs-series']);
   expect(chartProblems('heatmap', plain)).toEqual(['needs-series']);
   // Every column is protected: none is given.
   for (const kind of ['pyramid', 'heatmap'] as const) {

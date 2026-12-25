@@ -6,8 +6,8 @@ import {
   type DrawContext,
   type Indicator,
   missingCharts,
+  pictureOf,
   questionOf,
-  renderChart,
   type SvgNode,
 } from '@mapstudio/core';
 import { Button, Select } from '@mapstudio/ui';
@@ -74,13 +74,15 @@ function Thumbnail({
   useEffect(() => {
     if (!loaded || isLate) return;
     let mounted = true;
-    const draw = (space: Space | undefined) => {
+    const draw = (space: Space | undefined, scale = 1) => {
       if (!mounted || !space) return;
+      // Some forms need more room for the same words: a larger frame, seen from further.
+      const size = { width: SIZE.width * scale, height: SIZE.height * scale };
+      const context: DrawContext = { ...space.context, size, body: 7 };
       stop = whenIdle(() => {
-        const input = chartInputOf(loaded, JSON.parse(options));
-        const context: DrawContext = { ...space.context, size: SIZE, body: 7 };
-        // Before the data that this form asks for, there is nothing to show.
-        setDrawing(chartRefusal(kind, input) ? null : renderChart(kind, input, context));
+        const node = pictureOf(kind, chartInputOf(loaded, JSON.parse(options)), context);
+        if (node || scale > 3) setDrawing(node);
+        else draw(space, scale * 2);
       });
     };
     // Not at once: the page is only asked for these data after this effect, and would answer with the last ones.
@@ -235,6 +237,14 @@ export function FormFields({
         // Its file did not come, or it is not delivered: nothing says what it answers.
         <p>{`${texts.blocks.kinds[kind]}. ${noteOf(kind, missingCharts().includes(kind) ? 'not-loaded' : 'unavailable')}`}</p>
       )}
+      {/* From what is asked only: nothing tells which group is protected. */}
+      {loaded &&
+        binding.from === 'catalogue' &&
+        binding.request.splitBy &&
+        binding.request.with.length > 0 &&
+        chartRefusal(kind, chartInputOf(loaded, options)) === 'all-masked' && (
+          <p className={styles.note}>{say.maskedTogether}</p>
+        )}
       {isLeft && chosen?.problem && (
         <p className={styles.note}>{say.now(texts.blocks.kinds[kind], noteOf(kind, chosen.problem))}</p>
       )}

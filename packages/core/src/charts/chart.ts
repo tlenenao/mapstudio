@@ -32,10 +32,13 @@ export function chartMessage(kind: ChartKind, input: ChartInput): string | null 
   return null;
 }
 
+/** Without any words instead. Null: it cannot be drawn, or not in this frame. */
+export const pictureOf = (kind: ChartKind, input: ChartInput, context: DrawContext): SvgNode | null =>
+  chartMessage(kind, input) === null ? fitChart(context, formOf(kind, input)) : null;
 export function renderChart(kind: ChartKind, input: ChartInput, context: DrawContext): SvgNode {
   const instead = chartMessage(kind, input);
   if (instead) return message(context, instead);
-  return fitChart(context, formOf(kind, input)) ?? message(context, 'Cadre trop petit pour ce graphique');
+  return pictureOf(kind, input, context) ?? message(context, 'Cadre trop petit pour ce graphique');
 }
 
 export const NO_FIGURE = 'Ce chiffre n’a pas pu être chargé';
