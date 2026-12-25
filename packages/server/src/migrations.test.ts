@@ -10,7 +10,7 @@ const user = { username: 'amber', rights: [], groups: [] };
 
 describeWithDatabase('migrations', () => {
   const context = useDatabase(false);
-  const { database } = context.open();
+  const { database, pool } = context.open();
   const catalogue = async () =>
     (
       await sql`select table_name, column_name, data_type, is_nullable, column_default from information_schema.columns
@@ -127,6 +127,8 @@ describeWithDatabase('migrations', () => {
       },
     };
     await expect(migrate(context.url, 'up', cut)).rejects.toThrow();
+    // The connection of this test is cut too: it must be dropped before the next request.
+    await expect.poll(() => pool.idleCount).toBe(0);
     expect(await catalogue()).toEqual(before);
     await migrate(context.url, 'up');
   });

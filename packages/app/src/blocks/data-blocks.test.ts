@@ -298,3 +298,18 @@ describe('no grouping', () => {
     expect(blocksOf(store)).toEqual([block]);
   });
 });
+
+it('a new block goes where the template expects it', () => {
+  const definition = { ...definitionOf(), template: { ref: 'overview@1', density: 'auto' as const } };
+  for (const id of ['one', 'two', 'three']) append(definition, dataBlock('kpi', id, REPAIRS));
+  append(definition, emptyText('body', 'note'));
+  append(definition, emptyText('title', 'title'));
+  const slots = pageOf(definition).blocks.map(({ id, placement }) => [
+    id,
+    placement.mode === 'grid' && [placement.slot, placement.order],
+  ]);
+  expect(Object.fromEntries(slots)).toEqual({
+    ...{ one: ['hero', 0], two: ['side', 0], three: ['side', 1] },
+    ...{ note: ['main', 0], title: ['banner', 0] },
+  });
+});
