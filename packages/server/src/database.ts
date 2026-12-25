@@ -55,7 +55,7 @@ export type Database = {
     layout: ColumnType<FrozenLayout | null, string | null, string | null>;
     created_at: Date;
   };
-  /** One row for each file given: its trace, and the count of the day. */
+  /** One row for each file given: its trace. The count of the day is in the audit. */
   exports: {
     id: string;
     definition_id: string;

@@ -340,9 +340,10 @@ describeWithDatabase('the frozen editions', () => {
     expect(second).toMatchObject({ status: 503, body: { error: 'busy' } });
     release.resolve(fileOf(PDF));
     expect((await first).status).toBe(201);
-    await sql`insert into exports (id, definition_id, output, author, revision, sha256, created_at)
-      select gen_random_uuid(), ${someone.id}::uuid, 'pdf', ${someone.username}, 1, '', ${new Date(clock.now)}
-      from generate_series(1, 29)`.execute(database);
+    await sql`insert into audit (at, actor, action, detail)
+      select ${new Date(clock.now)}::timestamptz, ${someone.username}, 'export', '{}' from generate_series(1, 29)`.execute(
+      database,
+    );
     expect(await freeze(someone)).toMatchObject({ status: 429, body: { error: 'export-quota' } });
   });
 

@@ -97,16 +97,18 @@ export const exportRoutes =
     }
     const files = createFiles({ database, now, newId });
 
+    // In the audit, where each file has one line, written with it: the trace goes with its infographic, not this.
     async function countToday(username: string): Promise<number> {
       const at = now();
       const lately = await database
-        .selectFrom('exports')
-        .select('created_at')
-        .where('author', '=', username)
+        .selectFrom('audit')
+        .select('at')
+        .where('actor', '=', username)
+        .where('action', 'in', ['export', 'edition'])
         // The longest day, when the clocks go back.
-        .where('created_at', '>', new Date(at.getTime() - 25 * 3_600_000))
+        .where('at', '>', new Date(at.getTime() - 25 * 3_600_000))
         .execute();
-      return lately.filter(({ created_at }) => dayOf.format(created_at) === dayOf.format(at)).length;
+      return lately.filter((line) => dayOf.format(line.at) === dayOf.format(at)).length;
     }
 
     // The file as it comes: held here, two of them would not fit in the memory beside the requests.
