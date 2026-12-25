@@ -130,6 +130,20 @@ test.each(TEMPLATES)('$ref: all that it expects has a place in every format and 
     }
   expect(layoutPage(page, template, 'a4-portrait', 'dense', () => 0).crowded).toBe(false);
 });
+test.each(TEMPLATES)('$ref: a text far too long covers nothing else', (template) => {
+  for (const format of formatIdSchema.options)
+    for (const density of densitySchema.options) {
+      const page = pageOf(definitionOf(typical(template.wants), template.ref, format));
+      const { rects } = layoutPage(page, template, format, density, () => 5000);
+      const all = Object.entries(rects);
+      for (const [i, [a, one]] of all.entries())
+        for (const [b, other] of all.slice(i + 1)) {
+          const across = Math.min(one.x + one.width, other.x + other.width) - Math.max(one.x, other.x);
+          const down = Math.min(one.y + one.height, other.y + other.height) - Math.max(one.y, other.y);
+          expect(Math.min(across, down), `${format} ${density}: ${a}, ${b}`).toBeLessThan(0.01);
+        }
+    }
+});
 test.each(TEMPLATES)('$ref: each block of its own content goes to the slot that expects it', (template) => {
   const there: Block[] = [];
   for (const { block: kind, slot, count } of template.wants)
