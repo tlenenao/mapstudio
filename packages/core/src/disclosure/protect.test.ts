@@ -1068,6 +1068,21 @@ describe('means', () => {
     expect(maskedIn(whole)).not.toEqual({});
   });
 
+  test('a former total that is not given is not one without rows', () => {
+    const versus = { compare: 'previous-year', period: { from: '2020-03-01', to: '2020-03-31' } } as const;
+    const former = (total: number | null, from: string, to: string) =>
+      figure(REPAIRS, total, { period: { from, to } });
+    const page = (given: Partial<DataResult>) => ({
+      quarter: former(15, '2019-01-01', '2019-03-31'),
+      january: former(8, '2019-01-01', '2019-01-31'),
+      february: former(null, '2019-02-01', '2019-02-28'),
+      march: figure(mean, 12, { ...versus, ...given }),
+    });
+    // Nothing in March: 7 in February.
+    expect(maskedIn(page({ previousTotal: null }))).not.toEqual({});
+    expect(maskedIn(page({}))).toEqual({});
+  });
+
   test('a zone without repairs is in the others for nothing', () => {
     const page = {
       costs: block(sum, { points: zones({ A: 40, B: null, C: null }), total: 90 }),
