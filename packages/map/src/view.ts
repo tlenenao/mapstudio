@@ -52,22 +52,28 @@ const LONGEST = 20_000;
 const STILL = 150;
 const WEB_MERCATOR = 3857;
 
-const views = new WeakMap<OpenMap, () => MapView>();
+const views = new WeakMap<OpenMap, () => { view: MapView; state: MapState | null }>();
 /** For the other files of this package: never given out of it. */
 export function viewOf(map: OpenMap): MapView {
-  const view = views.get(map);
-  if (!view) throw new Error('Not an open map');
-  return view();
+  return shownBy(map).view;
+}
+/** With its state, which is another object after each change. Null once closed. */
+export function shownBy(map: OpenMap): { view: MapView; state: MapState | null } {
+  const shown = views.get(map);
+  if (!shown) throw new Error('Not an open map');
+  return shown();
 }
 
-/** Waits for what the signal of the caller, and the longest time, allow. */
+/** Waits for what the signal of the caller, and the longest time, allow. `count`: what counts this time. */
 export async function within<T>(
   signal: AbortSignal,
   waiting: () => string | null,
   work: (all: AbortSignal) => Promise<T>,
+  longest = LONGEST,
+  count: (delay: number, act: () => void) => () => void = afterSeen,
 ) {
   const limit = new AbortController();
-  const stopCounting = afterSeen(LONGEST, () => limit.abort());
+  const stopCounting = count(longest, () => limit.abort());
   const all = AbortSignal.any([signal, limit.signal]);
   const { promise: stopped, reject } = Promise.withResolvers<never>();
   const stop = () => reject(all.reason);
@@ -75,7 +81,7 @@ export async function within<T>(
   // The SDK waits for ever for a file that is not there.
   const asking = setTimeout(async () => {
     if (await lacksFiles(all)) reject(new MapError('sdk-missing'));
-  }, LONGEST / 2);
+  }, longest / 2);
   try {
     signal.throwIfAborted();
     return await Promise.race([work(all), stopped]);
@@ -403,7 +409,7 @@ export async function openMap(
       live.root.remove();
     },
   };
-  views.set(map, () => live.view);
+  views.set(map, () => ({ view: live.view, state: closed.signal.aborted ? null : applied }));
   sayBackground();
   return map;
 }
