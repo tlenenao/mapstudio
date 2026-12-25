@@ -2,6 +2,7 @@ import { beforeAll, expect, test } from 'vitest';
 import {
   type ChartKind,
   type ChartOptions,
+  chartKindSchema,
   contrastRatio,
   type DataPoint,
   type DataResult,
@@ -31,6 +32,7 @@ import {
   resultOf,
   textsOf,
 } from './testing/index.ts';
+import { TERRITORY } from './testing/zones.ts';
 
 type Annotation = ChartOptions['annotations'][number];
 beforeAll(() => prepareCharts(['bar']));
@@ -406,4 +408,154 @@ test('a chart that does not fit shows none of its annotations, and says it', () 
   expect(describeChart('bar', input, context)).toMatch(/Repères non affichés : Objectif\u00a0: 5\.$/);
   // Without a frame, it is not the fault of the data.
   expect(chartProblems('bar', input)).toEqual([]);
+});
+
+// Data that each form accepts, with these groups: two are protected, and `secret` is what must never be read.
+type Secret = { value: number; hide: readonly string[] };
+const SPLIT = { kind: 'dimension', dimension: 'side', name: 'Côté' } as const;
+const spreadAt = (middle: number) => ({
+  ...{ low: middle - 2, q1: middle - 1, median: middle, q3: middle + 2, high: middle + 3 },
+});
+function sampleOf(kind: ChartKind, { value: secret, hide }: Secret): DataResult[] {
+  const overTime = ['line', 'area', 'timeline', 'stacked-area'].includes(kind);
+  const names = kind === 'pyramid' ? ['0–4 ans', '5–9 ans', '10–14 ans', '15–19 ans', '20–24 ans'] : null;
+  const point = (i: number, value: number): DataPoint => {
+    const key = overTime
+      ? `2020-0${i + 1}`
+      : kind === 'histogram'
+        ? `${10 * i}`
+        : (TERRITORY.zones[i]?.code ?? '');
+    const label = names?.[i] ?? `Zone ${i}`;
+    const at = hide.includes(`${i}`) ? { value: secret, masked: true as const } : { value };
+    return { key, label, ...at, previous: at.value - 1, spread: spreadAt(at.value) };
+  };
+  const [first, second, third] = [
+    [10, 20, 30, 24, 17],
+    [12, 9, 14, 11, 10],
+    [40, 90, 60, 20, 70],
+  ].map((values) => values.map((value, i) => point(i, value))) as [DataPoint[], DataPoint[], DataPoint[]];
+  const result = resultOf({
+    points: first,
+    total: 200,
+    compare: 'previous-year',
+    ...(overTime && { grouping: { kind: 'time', unit: 'month' } as const }),
+    ...(['pyramid', 'heatmap', 'stacked-area'].includes(kind) && {
+      split: SPLIT,
+      series: [
+        { key: 'A', label: 'Ville', points: first },
+        { key: 'B', label: 'Route', points: second },
+      ],
+    }),
+  });
+  // The others hide the same groups, or the first does not hide any.
+  const other = (points: DataPoint[]) => resultOf({ points, total: null, additivity: 'none' });
+  return [result, other(second), other(third)];
+}
+const shownBy = (kind: ChartKind, [result, ...others]: DataResult[], ...annotations: Annotation[]) => {
+  const opening = kind === 'timeline' ? [event('2020-02', 'Ouverture')] : [];
+  const reference = kind === 'reference-bar' ? resultOf({ points: [], total: 15 }) : null;
+  const target = kind === 'bullet' ? { target: { value: 220, label: 'Objectif' } } : {};
+  const place = kind === 'locator-map' ? { highlight: TERRITORY.zones[0]?.code ?? null } : {};
+  const input = inputOf(result as DataResult, {
+    ...{ others, reference, shapes: TERRITORY },
+    options: { ...neutralOptions(), ...target, ...place, annotations: [...opening, ...annotations] },
+  });
+  const drawing = renderChart(kind, input, contextOf(180, 120));
+  return {
+    texts: textsOf(drawing).join(' '),
+    words: describeChart(kind, input),
+    problems: chartProblems(kind, input),
+    all: JSON.stringify([drawing, describeChart(kind, input), chartProblems(kind, input)]),
+  };
+};
+const NEVER = ['scatter', 'bubble', 'box-plot'] as const;
+const MEANS = ['bar', 'histogram', 'line', 'area', 'grouped-bar', 'lollipop', 'dumbbell', 'ranking'];
+const WITH_MEAN: readonly string[] = [...MEANS, 'timeline', 'slope', 'reference-bar'];
+test.each(chartKindSchema.options)(
+  '%s: a protected value changes nothing, the mean included',
+  async (kind) => {
+    await prepareCharts([kind]);
+    const everything = [line('mean'), line(20, 'Objectif'), previous, callout('2020-02', 'Fête')];
+    // It must be a real drawing, for the test to say something.
+    const usual = shownBy(kind, sampleOf(kind, { value: 0, hide: [] }), ...everything);
+    if (!['pictograms', 'donut', 'waffle', 'stacked-100'].includes(kind))
+      expect(usual.problems.filter((problem) => problem !== 'annotation-hidden')).toEqual([]);
+    for (const hide of [['3'], ['3', '4']]) {
+      const results = [0, 21, 25, 9000].map((value) =>
+        shownBy(kind, sampleOf(kind, { value, hide }), ...everything),
+      );
+      expect(new Set(results.map(({ all }) => all)).size, hide.join()).toBe(1);
+      // Two are protected: 10, 20 and 30 are left. One would be found with the mean.
+      const { texts, words } = results[0] as (typeof results)[number];
+      const said = WITH_MEAN.includes(kind) && hide.length === 2;
+      expect(texts.includes('Moyenne des valeurs affichées\u00a0: 20'), hide.join()).toBe(said);
+      expect(words.includes('Moyenne des valeurs affichées\u00a0: 20'), hide.join()).toBe(said);
+      expect(`${texts} ${words}`.match(/Moyenne des valeurs affichées\u00a0: (?!20)/)).toBeNull();
+    }
+  },
+);
+test.each(NEVER)('%s: no mean, which is kept and said to be impossible, without its value', async (kind) => {
+  await prepareCharts([kind]);
+  const results = sampleOf(kind, { value: 0, hide: [] });
+  for (const [label, name] of [
+    ['', 'Moyenne des valeurs affichées'],
+    ['Niveau moyen', 'Niveau moyen'],
+  ] as const) {
+    const { texts, words, problems } = shownBy(kind, results, line('mean', label));
+    expect(problems).toEqual(['annotation-hidden']);
+    expect(texts).not.toContain(name);
+    expect(words).toMatch(
+      new RegExp(`Repères non affichés : ${name} \\(pas possible sur cette forme\\)\\.$`),
+    );
+  }
+  // Another line is still drawn.
+  expect(shownBy(kind, results, line(20, 'Objectif')).texts).toContain('Objectif\u00a0: 20');
+});
+test('without a drawing of these values, their mean has no value in words', async () => {
+  await prepareCharts(chartKindSchema.options);
+  for (const kind of ['donut', 'heatmap', 'pyramid', 'bullet', 'schematic-map'] as const) {
+    const { words } = shownBy(kind, sampleOf(kind, { value: 0, hide: [] }), line('mean'));
+    if (words.includes('Repères'))
+      expect(words, kind).toMatch(/Repères non affichés : Moyenne des valeurs affichées\.$/);
+  }
+  // Too small a frame.
+  const input = inputWith(resultOf({ points: groups(8, 7, 6, 5, 4, 3, 2, 1) }), line('mean'));
+  expect(describeChart('bar', input, contextOf(40, 15))).toMatch(
+    /affichés : Moyenne des valeurs affichées\.$/,
+  );
+});
+test('the mean of a stack or of slopes is only that of what they draw', async () => {
+  await prepareCharts(['stacked-area', 'slope']);
+  const base = byMonth([22, 29, 44, 35]);
+  const layer = (key: string, ...values: (number | null)[]) => ({
+    ...{ key, label: key },
+    points: values.map((value, i) => ({ ...(base.points[i] as DataPoint), value })),
+  });
+  const layers = { split: SPLIT, series: [layer('A', 10, 20, null, 25), layer('B', 12, 9, 14, 10)] };
+  // The third period is not drawn: (22 + 29 + 35) / 3.
+  const stack = inputWith({ ...base, ...layers }, line('mean'));
+  expect(textsOf(renderChart('stacked-area', stack, contextOf(180, 120))).join(' ')).toContain(
+    'Moyenne des valeurs affichées\u00a0: 28,7',
+  );
+  // Nor that of totals which hold more than the layers.
+  const more = { ...base, points: base.points.map((point) => ({ ...point, value: 33 })), ...layers };
+  expect(describeChart('stacked-area', inputWith(more, line('mean')))).toMatch(
+    /non affichés : Moyenne[^:]+$/,
+  );
+  // Both ends of a slope are drawn, not their sum.
+  const years = ['2023', '2024'].map((key, i) => ({
+    ...{ key, label: key },
+    points: groups(10 + i, 20 + i, 30 + i),
+  }));
+  const [from, to] = years as [(typeof years)[0], (typeof years)[0]];
+  // Even when the first year adds nothing to the sum.
+  for (const [points, first] of [
+    [groups(21, 41, 61), from],
+    [to.points, { ...from, points: groups(0, 0, 0) }],
+  ] as const) {
+    const split = { kind: 'time', unit: 'year' } as const;
+    const slope = inputWith(resultOf({ points: [...points], split, series: [first, to] }), line('mean'));
+    expect(textsOf(renderChart('slope', slope, contextOf(180, 120))).join(' ')).not.toContain('Moyenne');
+    expect(describeChart('slope', slope)).toMatch(/Repères non affichés : Moyenne des valeurs affichées\.$/);
+  }
 });

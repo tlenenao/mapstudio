@@ -221,14 +221,17 @@ function describeBoxes({ result }: ChartInput): string {
     const spread = spreads.get(key);
     return spread ? [{ label: clean(label, 40), spread }] : [];
   });
-  const widest = shown.reduce((a, b) => (b.spread.q3 - b.spread.q1 > a.spread.q3 - a.spread.q1 ? b : a));
+  const extent = ({ spread }: (typeof shown)[number]) => spread.q3 - spread.q1;
+  const widest = shown.reduce((a, b) => (extent(b) > extent(a) ? b : a));
+  const equal =
+    shown.filter((one) => write(extent(one), result) === write(extent(widest), result)).length > 1;
   const { q1, q3 } = widest.spread;
   const masked = marks.filter((mark) => mark.masked).length;
   const absent = marks.length - masked - shown.length;
   const unit = short(result.unit);
   return [
     `Médianes${unit ? ` (${unit})` : ''} : ${shown.map(({ label, spread }) => `${label}, ${readingOf(result).format(spread.median)}`).join(' ; ')}.`,
-    `Moitié centrale la plus étendue : ${widest.label}, de ${write(q1, result)} à ${write(q3, result)}.`,
+    `Moitié centrale la plus étendue${equal ? ', à égalité' : ''} : ${widest.label}, de ${write(q1, result)} à ${write(q3, result)}.`,
     ...(masked ? [`${count(masked, 'valeur protégée', 'valeurs protégées')}.`] : []),
     ...(absent ? [`${count(absent, 'dispersion non disponible', 'dispersions non disponibles')}.`] : []),
   ].join(' ');
@@ -272,47 +275,71 @@ const countsOf = (marks: readonly Mark[]): string[] => {
   ];
 };
 
-// "5–9 ans", "De 5 à 9", "Moins de 5 ans", "65 et plus", "12 ans": a range and its units. Null: anything else.
+// "5–9 ans", "De 5 à moins de 10", "Moins de 5 ans", "65 et plus", "12 ans révolus": a range and its units. Null:
+// anything else.
 const NUMBER = String.raw`([-−]?\d+(?:\s\d{3})*(?:[.,]\d+)?)\s*([\p{L}%€]*?)`;
 const RANGE = new RegExp(
-  String.raw`^\s*(?:(moins de|avant|<)|(plus de|après|>)|(à partir de|≥)|de|entre)?\s*${NUMBER}(?:\s*(?:[-–—]|à|et)\s*${NUMBER})?\s*(?:(\+|(?:et|ou) (?:plus|\+)|et au-delà)|((?:et|ou) moins))?\s*$`,
+  String.raw`^\s*(?:(moins de|avant|<)|(plus de|après|>)|(à partir de|≥)|de|entre)?\s*${NUMBER}(?:\s*(?:[-–—]|à|et)\s*(moins de|<)?\s*${NUMBER})?(?:\s*(?:inclus(?:es?)?|révolue?s?))?\s*(?:(\+|(?:et|ou) (?:plus|\+)|et au-delà)|((?:et|ou) moins))?\s*$`,
   'iu',
 );
-function rangeOf(label: string): { low: number; high: number; units: string[] } | null {
+// Both ends are included, except those of "moins de" and "plus de". `step`: between two numbers written like these.
+type Range = { low: number; high: number; without: { low: boolean; high: boolean }; step: number };
+function rangeOf(label: string): (Range & { units: string[] }) | null {
   const found = RANGE.exec(label.replace(/\s/g, ' '));
   if (!found) return null;
-  const [, under, over, since, first = '', unit = '', second = first, other = '', more, less] = found;
+  const [, under, over, since, first = '', unit = '', below, second = first, other = '', more, less] = found;
   const [from, to] = [first, second].map((one) =>
     Number(one.replaceAll(' ', '').replace('−', '-').replace(',', '.')),
   ) as [number, number];
-  if (to < from) return null;
   const units = [unit, other].flatMap((one) => one.toLowerCase().replace(/s$/, '') || []);
-  // Both ends are included, except those of "moins de" and "plus de".
-  const low = under || less ? Number.NEGATIVE_INFINITY : over ? from + 1 : from;
-  const high = over || since || more ? Number.POSITIVE_INFINITY : under ? to - 1 : to;
-  return { low, high, units };
+  // "6 mois–2 ans" is read, for its units to be told.
+  if ((to < from || (below && to === from)) && new Set(units).size < 2) return null;
+  const decimals = [first, second].map((one) => one.split(/[.,]/)[1]?.length ?? 0);
+  return {
+    low: under || less ? Number.NEGATIVE_INFINITY : from,
+    high: over || since || more ? Number.POSITIVE_INFINITY : to,
+    without: { low: Boolean(over), high: Boolean(under || below) },
+    ...{ step: 10 ** -Math.max(...decimals), units },
+  };
 }
-type Slice = Line & { low: number; high: number };
-function slicesOf(rows: readonly Line[]): Slice[] | null {
+type Slice = Line & Range;
+function slicesOf(rows: readonly Line[]): Slice[] | 'unread-slices' | 'mixed-slices' {
   const named = rows.filter(({ key }) => key !== NONE);
   const units = new Set<string>();
   const slices = named.flatMap((row) => {
     const range = row.key === OTHERS ? null : rangeOf(row.label);
     for (const unit of range?.units ?? []) units.add(unit);
-    return range ? [{ ...row, low: range.low, high: range.high }] : [];
+    return range ? [{ ...row, ...range }] : [];
   });
-  if (slices.length === 0 || slices.length < named.length || units.size > 1) return null;
+  if (slices.length === 0 || slices.length < named.length) return 'unread-slices';
+  if (units.size > 1) return 'mixed-slices';
   // Not a number between two open ends, which their other ends then order.
   return slices.sort((a, b) => a.low - b.low || a.high - b.high);
 }
 // The length of a bar says nothing of the extent of its slice, nor of those that are not there.
 function unevenOf(slices: readonly Slice[]): string[] {
-  const extents = slices.map(({ low, high }) => high - low).filter(Number.isFinite);
-  const missing = slices.some(({ low }, i) => i > 0 && low > (slices[i - 1]?.high ?? low) + 1);
+  const finest = Math.min(...slices.map(({ step }) => step));
+  const extents = slices
+    .map(({ low, high, without }) => high - low - (without.high ? finest : 0))
+    .filter(Number.isFinite);
+  let [missing, twice] = [false, false];
+  // The one that goes the highest so far.
+  let top = slices[0] as Slice;
+  for (const slice of slices.slice(1)) {
+    const step = Math.min(slice.step, top.step);
+    const from = slice.low + (slice.without.low ? step : 0);
+    const to = top.high - (top.without.high ? step : 0);
+    if (from > to + 1.5 * step) missing = true;
+    // "0–5" then "5–10" only share a limit.
+    const isPoint = slice.low === slice.high || top.low === top.high;
+    if (from < to + step / 2 && (slice.low !== top.high || isPoint)) twice = true;
+    if (slice.high > top.high || (slice.high === top.high && top.without.high)) top = slice;
+  }
   return [
     ...(extents.some((extent) => Math.abs(extent - (extents[0] ?? 0)) > 1e-6)
       ? ['Tranches d’étendues différentes']
       : []),
+    ...(twice ? ['Tranches qui se chevauchent'] : []),
     ...(missing ? ['Tranches manquantes'] : []),
   ];
 }
@@ -462,7 +489,7 @@ function pyramid({ result, options: { highlight } }: ChartInput) {
 }
 function describePyramid({ result }: ChartInput): string {
   const { rows, columns } = gridOf(result);
-  const slices = slicesOf(rows) ?? [];
+  const slices = slicesOf(rows) as Slice[];
   const none = unnamed(rows, columns, result);
   return [
     `${count(slices.length, 'tranche', 'tranches')}.`,
@@ -475,7 +502,9 @@ function describePyramid({ result }: ChartInput): string {
       if (!first) return [];
       const { label: slice, value } = shown.reduce((a, b) => (b.value > a.value ? b : a), first);
       const among = slices.some(({ cells }) => cells[side]?.masked) ? ' affiché' : '';
-      return [`${short(label)} : maximum${among} ${write(value, result)} (${short(slice)}).`];
+      const text = write(value, result);
+      const equal = shown.filter((one) => write(one.value, result) === text).length > 1;
+      return [`${short(label)} : maximum${among} ${text} (${short(slice)}${equal ? ', à égalité' : ''}).`];
     }),
     ...[...unevenOf(slices), ...(none === null ? [] : [none])].map((one) => `${one}.`),
     ...countsOf(cellsOf(slices)),
@@ -733,7 +762,11 @@ function join({ result, others }: ChartInput, sized: boolean): Joined {
       else dots.push({ key, label: marks[0]?.label ?? key, values });
     }
   }
+  // Whatever the frame, so that the text says the same as the drawing.
+  const largest = sized ? max(dots.map(({ values }) => values[2] as number)) : 0;
+  const tiny = dots.filter(({ values }) => sized && (values[2] as number) < largest / 1000).length;
   const notes = [
+    ...(tiny ? [count(tiny, 'bulle à peine visible', 'bulles à peine visibles')] : []),
     ...(masked ? [count(masked, 'groupe protégé', 'groupes protégés')] : []),
     ...(missing ? [count(missing, 'groupe sans donnée', 'groupes sans donnée')] : []),
     ...(flat ? [`${count(flat, 'groupe', 'groupes')} de taille nulle ou négative`] : []),
@@ -910,7 +943,11 @@ const relation = (sized: boolean) => (input: ChartInput) => {
 
       const [cropX, cropY] = [isCropped(x.axis), isCropped(axisY)];
       const placed = dots.map(({ key, label, values }): Dot => {
-        const r = sized ? radiusOf(values[2] as number) : key === highlight ? 1.5 * radius : radius;
+        const r = sized
+          ? Math.max(radiusOf(values[2] as number), 0.1)
+          : key === highlight
+            ? 1.5 * radius
+            : radius;
         return { key, label, x: x.at(values[0] as number), y: y(values[1] as number), r };
       });
       const texts = nameDots(
@@ -1026,8 +1063,9 @@ export const RELATIONS: Family = {
     ...{ name: 'Pyramide', question: 'how-spread', score: () => 0.9 },
     problems: ({ result }) => {
       if (result.series?.length !== 2) return ['needs-series'];
-      const slices = result.grouping.kind === 'dimension' ? slicesOf(gridOf(result).rows) : null;
-      if (!slices) return ['not-ordered'];
+      if (result.grouping.kind !== 'dimension') return ['unread-slices'];
+      const slices = slicesOf(gridOf(result).rows);
+      if (typeof slices === 'string') return [slices];
       const cells = cellsOf(slices);
       return valuesOf(cells).some((value) => value < 0) ? ['negative-values'] : lacking(cells);
     },

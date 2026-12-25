@@ -19,6 +19,8 @@ export const PROBLEMS = {
   'too-large': 'valeur trop grande pour être dessinée',
   'too-many-zones': 'il faut un découpage en zones moins nombreuses',
   'too-many-maps': 'il faut moins de petites cartes, ou des zones moins nombreuses',
+  'unread-slices': 'un nom de groupe n’est pas une tranche lisible, comme « 5–9 ans »',
+  'mixed-slices': 'les tranches n’ont pas toutes la même unité',
   'not-two-periods': 'il faut deux périodes',
   'not-enough-points': 'pas assez de valeurs pour cette forme de graphique',
   'not-a-share': 'ces valeurs ne sont pas les parts d’un tout',

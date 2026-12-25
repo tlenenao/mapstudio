@@ -338,13 +338,13 @@ function pairsIn({ result }: ChartInput): { heads: [string, string]; pairs: Pair
   if (compare === 'none' || grouping.kind !== 'dimension') return null;
   return {
     heads: [readingOf(result).compared, 'Période affichée'],
-    pairs: points.map((point) => ({
-      ...{ key: point.key, label: labelOf(point) },
-      ends: [
-        { value: finite(point.previous ?? null), masked: isMasked(point) || point.previousMasked === true },
-        endOf(point),
-      ],
-    })),
+    pairs: points.map((point) => {
+      const masked = isMasked(point) || point.previousMasked === true;
+      return {
+        ...{ key: point.key, label: labelOf(point) },
+        ends: [{ value: masked ? null : finite(point.previous ?? null), masked }, endOf(point)],
+      };
+    }),
   };
 }
 const isWhole = ({ ends }: Pair) => ends.every(({ value }) => value !== null);

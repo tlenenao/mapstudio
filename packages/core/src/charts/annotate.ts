@@ -27,13 +27,25 @@ type Segment = [Point, Point];
 const annotationsOf = (kind: ChartKind, { options }: ChartInput): Annotation[] =>
   options.annotations.filter((annotation) => kind !== 'timeline' || annotation.kind !== 'event');
 
-/** The mean of the groups shown. Null when a single one is masked: the mean would help to find it. */
-export function meanOf(marks: readonly Mark[]): number | null {
-  if (marks.filter(({ masked }) => masked).length === 1) return null;
-  // Several groups in one, and those without a name, are not one more group.
-  const values = marks.flatMap(({ key, value }) =>
-    value === null || key === NONE || key === OTHERS ? [] : [value],
-  );
+// They show more than one value for each group, or one that may be left out because of another indicator.
+const WITHOUT_MEAN: readonly ChartKind[] = ['scatter', 'bubble', 'box-plot'];
+/**
+ * The mean of the groups drawn. Null when a single one is masked, as the mean would help to find it, and when the
+ * form does not draw these values.
+ */
+function meanOf(kind: ChartKind, { result }: ChartInput, { anchors, valueAt, along }: Drawn): number | null {
+  // Slopes between two series draw these, not their sums.
+  if (WITHOUT_MEAN.includes(kind) || (kind === 'slope' && result.series)) return null;
+  const marks = marksOf(result);
+  if (!anchors || !valueAt || !along || marks.filter(({ masked }) => masked).length === 1) return null;
+  const values: number[] = [];
+  for (const { key, value } of marks) {
+    const at = anchors.get(key)?.[along];
+    // Several groups in one, and those without a name, are not one more group.
+    if (value === null || at === undefined || key === NONE || key === OTHERS) continue;
+    if (Math.abs(valueAt(value) - at) > 0.02) return null;
+    values.push(value);
+  }
   return values.length === 0 ? null : values.reduce((sum, value) => sum + value / values.length, 0);
 }
 const MEAN = 'Moyenne des valeurs affichées';
@@ -64,15 +76,15 @@ export function annotate(
   kind: ChartKind,
   draw: (pen: Pen) => Drawn | null,
   input: ChartInput,
-): ((pen: Pen) => { nodes: SvgNode[]; hidden: Hidden[] } | null) | null {
+): ((pen: Pen) => { nodes: SvgNode[]; hidden: Hidden[]; mean: number | null } | null) | null {
   const annotations = annotationsOf(kind, input);
   if (annotations.length === 0) return null;
   const marks = marksOf(input.result);
-  const mean = meanOf(marks);
-  const named = annotations.map((annotation) => ({ annotation, text: wordsOf(annotation, input, mean) }));
   return (pen) => {
     const plain = draw(pen);
     if (!plain) return null;
+    const mean = meanOf(kind, input, plain);
+    const named = annotations.map((annotation) => ({ annotation, text: wordsOf(annotation, input, mean) }));
     const upright = plain.along === 'y';
     const are = (...kinds: Annotation['kind'][]) =>
       named.filter(({ annotation: { kind }, text }) => text !== '' && kinds.includes(kind));
@@ -94,11 +106,11 @@ export function annotate(
       const drawn = margin + top > 0 ? draw({ ...pen, width: pen.width - margin, head: top }) : plain;
       // Narrower, the bars may have turned.
       if (!drawn || drawn.along !== plain.along) continue;
-      const placed = place(drawn, named, marks, input, { ...pen, head: top });
+      const placed = place(drawn, named, marks, mean, input, { ...pen, head: top });
       if (!best || placed.hidden.length < best.hidden.length) best = placed;
       if (best.hidden.length === 0) break;
     }
-    return best;
+    return best && { ...best, mean };
   };
 }
 // Of a name on the right, on three lines at most.
@@ -204,6 +216,7 @@ function place(
   drawn: Drawn,
   named: readonly { annotation: Annotation; text: string }[],
   marks: readonly Mark[],
+  mean: number | null,
   { result }: ChartInput,
   pen: Pen,
 ): { nodes: SvgNode[]; hidden: Hidden[] } {
@@ -346,7 +359,7 @@ function place(
         ];
 
   const drawLine = (annotation: Extract<Annotation, { kind: 'line' }>, text: string): Hidden | null => {
-    const value = annotation.at === 'mean' ? meanOf(marks) : annotation.at;
+    const value = annotation.at === 'mean' ? mean : annotation.at;
     const at = value === null ? Number.NaN : valueAt(value);
     if (!within(at)) return { annotation, room: false };
     const segment = acrossPlot(at);
@@ -561,23 +574,27 @@ function around([a, b]: Segment, texts: readonly Box[], margin: number): Segment
   return pieces;
 }
 
-function hiddenIn(kind: ChartKind, input: ChartInput, context: DrawContext): Hidden[] {
+function hiddenIn(
+  kind: ChartKind,
+  input: ChartInput,
+  context: DrawContext,
+): { hidden: Hidden[]; mean: number | null } {
   const annotations = annotationsOf(kind, input);
-  if (annotations.length === 0 || chartRefusal(kind, input) || isTooLarge(input)) return [];
+  if (annotations.length === 0 || chartRefusal(kind, input) || isTooLarge(input))
+    return { hidden: [], mean: null };
   const draw = formOf(kind, input) as ReturnType<typeof annotate>;
-  let hidden: Hidden[] = [];
-  const fitted = fitChart(context, (pen) => {
-    const drawn = draw?.(pen) ?? null;
-    hidden = drawn?.hidden ?? [];
-    return drawn;
+  let last: ReturnType<NonNullable<typeof draw>> = null;
+  fitChart(context, (pen) => {
+    last = draw?.(pen) ?? null;
+    return last;
   });
-  // The frame is too small for the whole chart.
-  return fitted ? hidden : annotations.map((annotation) => ({ annotation, room: true }));
+  // Null: the frame is too small for the whole chart.
+  return last ?? { hidden: annotations.map((annotation) => ({ annotation, room: true })), mean: null };
 }
 /** See the function of the same name in `registry.ts`, which loads this one. */
 export const hiddenAnnotations = (kind: ChartKind, input: ChartInput, context?: DrawContext): Annotation[] =>
   hiddenIn(kind, input, context ?? LARGE)
-    .filter(({ room }) => context !== undefined || !room)
+    .hidden.filter(({ room }) => context !== undefined || !room)
     .map(({ annotation }) => annotation);
 
 /** In words, for the text alternative: also those that are not drawn, which are said to be hidden. */
@@ -588,11 +605,13 @@ export function describeAnnotations(
 ): string {
   const annotations = annotationsOf(kind, input);
   if (annotations.length === 0) return '';
-  const hidden = hiddenIn(kind, input, context).map(({ annotation }) => annotation);
+  const found = hiddenIn(kind, input, context);
+  const hidden = found.hidden.map(({ annotation }) => annotation);
   const marks = marksOf(input.result);
-  const mean = meanOf(marks);
   const say = (annotation: Annotation) => {
-    const text = wordsOf(annotation, input, mean) || clean(annotation.label, 120) || MEAN;
+    const text = wordsOf(annotation, input, found.mean) || clean(annotation.label, 120) || MEAN;
+    if (annotation.kind === 'line' && annotation.at === 'mean' && WITHOUT_MEAN.includes(kind))
+      return `${text} (pas possible sur cette forme)`;
     if (annotation.kind !== 'event' && annotation.kind !== 'callout') return text;
     const own = marks.find(({ key }) => key === annotation.key)?.label ?? formatPeriodKey(annotation.key);
     return `${clean(own, 60)}, ${text}`;

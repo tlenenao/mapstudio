@@ -205,7 +205,7 @@ test('each form says what it needs', () => {
     chartProblems('pyramid', split(AGES, { A: [1, 2, 3, 4], B: [1, 2, 3, 4], C: [1, 2, 3, 4] })),
   ).toEqual(['needs-series']);
   expect(chartProblems('pyramid', ages([1, -2, 3, 4]))).toEqual(['negative-values']);
-  expect(chartProblems('pyramid', crossed([1, 2], [3, 4]))).toEqual(['not-ordered']);
+  expect(chartProblems('pyramid', crossed([1, 2], [3, 4]))).toEqual(['unread-slices']);
   // Nobody is on both sides.
   const apart = related(
     zones(1, 2),
@@ -333,6 +333,48 @@ test('a name does not touch the point of another group', () => {
     }
   }
 });
+test('a slice inside another hides no gap, and makes none', () => {
+  const notes = (...labels: string[]) =>
+    textsOf(draw('pyramid', sliced(...labels), 180, 120))
+      .join(' ')
+      .match(/Tranches (?:manquantes|qui se chevauchent|d’étendues différentes)/g);
+  const [uneven, over, missing] = [
+    'Tranches d’étendues différentes',
+    'Tranches qui se chevauchent',
+    'Tranches manquantes',
+  ];
+  expect(notes('0–20', '5–9', '15–25')).toEqual([uneven, over]);
+  expect(notes('0–20', '5–9', '30–40')).toEqual([uneven, over, missing]);
+  // Not a limit that two slices share: 5 is in both.
+  expect(notes('0–5', '5')).toEqual([uneven, over]);
+  expect(notes('5', '5–10')).toEqual([uneven, over]);
+  // 10 is in the second one, even if it is not in the first.
+  expect(notes('0 à moins de 10', '5–10', '11–15')).toEqual([uneven, over]);
+});
+test('equal highest values and equal boxes are said', () => {
+  expect(describeChart('pyramid', ages([50, 10, 50, 3]))).toMatch(
+    /Ville : maximum 50 \([^()]+, à égalité\)\. Route : maximum 40 \(10–14 ans\)\./,
+  );
+  const boxes = (...points: DataPoint[]) => describeChart('box-plot', inputOf(resultOf({ points })));
+  const [first, second] = spreads(51, 45) as [DataPoint, DataPoint];
+  expect(boxes(first, second)).toContain('la plus étendue, à égalité : Indigo, de 48 à 55.');
+  const wider = { ...second, spread: { ...spread(45), q3: 58 } };
+  expect(boxes(first, wider)).toContain('la plus étendue : Cobalt, de 42 à 58.');
+});
+test('a bubble that can hardly be seen is said, in the drawing and in the text', () => {
+  const sized = (size: number) => related(zones(1, 2, 3, 4), zones(4, 2, 3, 1), zones(1e9, 5e8, 2e8, size));
+  for (const size of [1, 1e5]) {
+    const input = sized(size);
+    expect(textsOf(draw('bubble', input))).toContain('1 bulle à peine visible');
+    expect(describeChart('bubble', input)).toContain('4 groupes placés. 1 bulle à peine visible.');
+    for (const { r } of discsOf('bubble', input)) expect(r).toBeGreaterThanOrEqual(0.1);
+  }
+  expect(`${textsOf(draw('bubble', sized(1e8)))} ${describeChart('bubble', sized(1e8))}`).not.toMatch(
+    /à peine/,
+  );
+  // The size is not shown there.
+  expect(describeChart('scatter', sized(1))).not.toMatch(/à peine/);
+});
 test('points without a name are counted', () => {
   const points = (step: number) => groups(...Array.from({ length: 40 }, (_, i) => (i * step) % 41));
   const texts = textsOf(draw('scatter', related(points(7), points(11)), 180, 120));
@@ -440,13 +482,22 @@ const sliced = (...labels: string[]) =>
     { A: labels.map((_, i) => i + 1), B: labels.map((_, i) => i + 2) },
   );
 test.each([
-  ['names with a number', ['Atelier 1', 'Atelier 2', 'Atelier 3']],
-  ['two units', ['6–11 mois', '1–4 ans', '5–9 ans']],
-  ['two units in one label', ['6 mois–2 ans', '3–4 ans']],
-  ['an address', ['5 rue haute', '6 rue haute']],
-  ['a range that goes back', ['9–5 ans', '10–14 ans']],
-])('not a pyramid: %s', (_, labels) => {
-  expect(chartProblems('pyramid', sliced(...labels))).toEqual(['not-ordered']);
+  ['names with a number', ['Atelier 1', 'Atelier 2', 'Atelier 3'], 'unread-slices'],
+  ['a name that is not a slice', ['[0;5[', '[5;10['], 'unread-slices'],
+  ['two units', ['6–11 mois', '1–4 ans', '5–9 ans'], 'mixed-slices'],
+  ['two units in one label', ['6 mois–2 ans', '3–4 ans'], 'mixed-slices'],
+  ['an address', ['5 rue haute', '6 rue haute'], 'unread-slices'],
+  ['a range that goes back', ['9–5 ans', '10–14 ans'], 'unread-slices'],
+  ['a range without anything', ['5 à moins de 5 ans', '5–9 ans'], 'unread-slices'],
+] as const)('not a pyramid, for the reason that is said: %s', (_, labels, problem) => {
+  const input = sliced(...labels);
+  expect(chartProblems('pyramid', input)).toEqual([problem]);
+  const reason = {
+    'unread-slices': 'Un nom de groupe n’est pas une tranche lisible, comme « 5–9 ans »',
+    'mixed-slices': 'Les tranches n’ont pas toutes la même unité',
+  }[problem];
+  expect(textsOf(draw('pyramid', input)).join(' ')).toBe(reason);
+  expect(describeChart('pyramid', input)).toContain(`${reason}.`);
 });
 test.each([
   ['Moins de 5', '5–9', '10–14', '15 et plus'],
@@ -455,6 +506,13 @@ test.each([
   ['0 à 10 000 km', '10 000 à 20 000 km', 'Plus de 20 000 km'],
   ['De −5 à 0', 'De 0 à 5', 'De 5 à 10'],
   ['4 ans et moins', 'de 5 à 9 ans', 'à partir de 10 ans'],
+  ['De 0 à moins de 5 ans', 'De 5 à moins de 10 ans', 'De 10 à moins de 15 ans'],
+  ['0-4 ans inclus', '5-9 ans inclus', '10 ans révolus et plus'],
+  ['10 à 14 ans révolus', '15 à 19 ans révolus', '20 à 24 ans révolus'],
+  ['Moins de 5 ans', 'De 5 à moins de 10 ans', '10–14 ans', 'Plus de 14 ans'],
+  ['0,0–0,4', '0,5–0,9', '1,0–1,4'],
+  ['Moins de 0,5', 'De 0,5 à moins de 1', 'De 1 à moins de 1,5', '1,5 et plus'],
+  ['0 à 1 h', '1 h à 2 h', '2 h à 3 h'],
 ])('ranges that follow each other need no note: %s, %s…', (...labels) => {
   const input = sliced(...labels.toReversed());
   expect(chartProblems('pyramid', input)).toEqual([]);
@@ -468,6 +526,13 @@ test.each([
   ['Tranches manquantes', ['0–4 ans', '10–14 ans', '15 ans et plus']],
   ['Tranches manquantes', ['Moins de 5 ans', '6–10 ans']],
   ['Tranches manquantes', ['0–4 ans', '65 ans et plus']],
+  ['Tranches manquantes', ['0,0–0,4', '0,9–1,3']],
+  ['Tranches manquantes', ['Moins de 5 ans', 'Plus de 5 ans']],
+  ['Tranches manquantes', ['De 0 à moins de 5 ans', 'De 6 à moins de 11 ans']],
+  ['Tranches qui se chevauchent', ['0–10 ans', '5–15 ans']],
+  ['Tranches qui se chevauchent', ['Moins de 5 ans', '4–8 ans']],
+  ['Tranches qui se chevauchent', ['0,0–0,5', '0,4–0,9']],
+  ['Tranches qui se chevauchent', ['65 ans et plus', '70–74 ans']],
 ])('%s: said in the drawing and in the text', (note, labels) => {
   const input = sliced(...labels);
   const texts = textsOf(draw('pyramid', input));
