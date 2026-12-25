@@ -24,7 +24,7 @@ const NOT_DRAWN: Record<BlockType, boolean> = {
   kpi: false,
   chart: false,
   map: false,
-  table: true,
+  table: false,
   pictogram: true,
   image: true,
   shape: false,
@@ -135,10 +135,12 @@ export function preflight(
   const problems = found.filter(({ kind }) => file === 'pdf' || kind !== 'map-overlap');
   const drawn = new Map(document.pages[0]?.blocks.map(({ id, content }) => [id, content]));
   const told = new Set(problems.filter(({ kind }) => !WARNINGS.includes(kind)).map(({ block }) => block));
-  const undrawn = pageOf(definition).blocks.flatMap(({ id, type }): BlockProblem[] => {
+  const undrawn = pageOf(definition).blocks.flatMap((block): BlockProblem[] => {
+    const { id, type } = block;
     const content = drawn.get(id);
     if (!content || told.has(id)) return [];
-    if (NOT_DRAWN[type] || (type === 'shape' && content.kind === 'drawing'))
+    const isTyped = block.type === 'table' && block.data.from === 'table';
+    if (NOT_DRAWN[type] || isTyped || (type === 'shape' && content.kind === 'drawing'))
       return [{ block: id, kind: 'not-drawn', detail: '' }];
     if (type !== 'map') return [];
     return content.kind === 'map' && content.files[file] !== null

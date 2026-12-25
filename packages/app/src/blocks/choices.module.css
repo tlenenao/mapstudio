@@ -1,0 +1,116 @@
+.questions,
+.forms,
+.group,
+.notes {
+  display: grid;
+  gap: var(--ms-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  list-style: none;
+}
+.label {
+  margin: 0;
+  padding: 0;
+  font-size: var(--ms-text-small);
+  font-weight: 700;
+}
+.choice {
+  display: grid;
+  gap: 0 var(--ms-space-3);
+  align-content: center;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--ms-space-2) var(--ms-space-3);
+  border: 1px solid var(--ms-color-control);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-surface);
+  color: var(--ms-color-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--ms-color-hover);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ms-color-focus);
+    outline-offset: 2px;
+  }
+  /* A frame, and not only a colour. */
+  &[aria-pressed="true"] {
+    border-color: var(--ms-color-primary);
+    background: var(--ms-color-selected);
+    box-shadow: inset 0 0 0 1px var(--ms-color-primary);
+  }
+  /* Still readable: its reason is what matters. */
+  &[aria-disabled="true"] {
+    border-style: dashed;
+    background: var(--ms-color-background);
+    color: var(--ms-color-muted);
+    cursor: not-allowed;
+  }
+}
+.name {
+  font-weight: 700;
+}
+.note {
+  margin: 0;
+  color: var(--ms-color-muted);
+  font-size: var(--ms-text-small);
+}
+/* The picture on the left, what it is called on the right. */
+.form {
+  grid-template: 1fr auto auto 1fr / 7rem minmax(0, 1fr);
+
+  & .name {
+    grid-area: 2 / 2;
+  }
+  & .note {
+    grid-area: 3 / 2;
+  }
+}
+.thumbnail {
+  grid-area: 1 / 1 / -1;
+  align-self: center;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  border: 1px solid var(--ms-color-line);
+
+  & svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+}
+.all {
+  & summary {
+    padding: var(--ms-space-1) 0;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  & summary:focus-visible {
+    outline: 2px solid var(--ms-color-focus);
+    outline-offset: 2px;
+  }
+}
+.check {
+  display: flex;
+  gap: var(--ms-space-2);
+  align-items: center;
+  min-height: 1.75rem;
+  cursor: pointer;
+}
+.mark {
+  display: grid;
+  gap: var(--ms-space-2);
+  padding: var(--ms-space-2);
+  border: 1px solid var(--ms-color-line);
+  border-radius: var(--ms-radius);
+}
+.adds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ms-space-2);
+}

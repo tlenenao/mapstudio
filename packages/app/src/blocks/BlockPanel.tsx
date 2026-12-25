@@ -1,25 +1,27 @@
 import { memo } from 'react';
 import { shallow } from 'zustand/shallow';
+import type { DataBlock } from '../data/bindings.ts';
 import type { BlockData } from '../page/content.ts';
-import { ChartPanel } from './ChartPanel.tsx';
+import { ChartPanel, type ChartSettings } from './ChartPanel.tsx';
 import type { SettingsProps } from './DataFields.tsx';
-import type { DataBlock } from './data-blocks.ts';
 import { KpiPanel } from './KpiPanel.tsx';
 
 type BlockPanelProps = SettingsProps & {
   block: DataBlock;
   data: BlockData | null;
+  /** Null for a key figure. */
+  chart: ChartSettings | null;
   /** How many forms of chart are loaded: the panel reads their list, which grows when a file comes late. */
   forms: number;
 };
 // The place of the block changes at each press of an arrow, and shows nowhere here.
 const isSame = (before: BlockPanelProps, after: BlockPanelProps) =>
-  shallow({ ...before, block: null }, { ...after, block: null }) &&
+  shallow({ ...before, block: null, chart: null }, { ...after, block: null, chart: null }) &&
+  shallow(before.chart, after.chart) &&
   shallow({ ...before.block, placement: null }, { ...after.block, placement: null });
-export const BlockPanel = memo(function BlockPanel({ block, forms: _, ...shared }: BlockPanelProps) {
-  return block.type === 'kpi' ? (
-    <KpiPanel block={block} {...shared} />
-  ) : (
-    <ChartPanel block={block} {...shared} />
-  );
+export const BlockPanel = memo(function BlockPanel({ block, forms: _, chart, ...shared }: BlockPanelProps) {
+  if (block.type === 'kpi') return <KpiPanel block={block} {...shared} />;
+  if (!chart) return null;
+  if (block.type === 'chart') return <ChartPanel block={block} {...shared} {...chart} />;
+  return <chart.choices.TablePanel block={block} {...shared} />;
 }, isSame);

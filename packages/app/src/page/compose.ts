@@ -10,6 +10,7 @@ import {
   type DrawContext,
   type FontFamily,
   type FrozenParagraph,
+  figureProblem,
   GRID_TEMPLATE,
   type Grid,
   layoutPage,
@@ -24,11 +25,12 @@ import {
   readableText,
   type SvgNode,
   slotIdSchema,
+  tableProblem,
 } from '@mapstudio/core';
 import { sourcesText } from '../blocks/sources.ts';
-import { chartInputOf, shownIn } from '../data/bindings.ts';
+import { inputIn, isData, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
-import { altOf, type BlockData, contentOf } from './content.ts';
+import { altOf, type BlockData, contentOf, spaceOf } from './content.ts';
 import { layersOf } from './layers.ts';
 
 export type { BlockData } from './content.ts';
@@ -170,8 +172,6 @@ function sourcesOf(data: BlockData | null): DataResult['source'][] {
   return [result, ...others, reference].flatMap((one) => (one ? [one.source] : []));
 }
 
-const isData = (block: Block) => block.type === 'kpi' || block.type === 'chart';
-
 function dataProblem(
   block: Block,
   data: BlockData,
@@ -186,10 +186,20 @@ function dataProblem(
   // Before the form of a chart, which would only say that it lacks what failed.
   if (failed) return { kind: 'partial', detail: failed.join(' '), ...lasting };
   if (block.type === 'chart') {
-    const input = chartInputOf(loaded, block.options);
+    const input = inputIn(block, loaded);
     const problem = chartRefusal(block.kind, input) ?? chartProblems(block.kind, input, context)[0];
     if (!problem) return null;
     return problem === 'no-data' ? { kind: 'no-data', detail: '' } : { kind: 'chart', detail: problem };
+  }
+  if (block.type === 'kpi') {
+    const problem = figureProblem(block.kind, inputIn(block, loaded));
+    if (problem) return { kind: 'chart', detail: problem };
+  }
+  if (block.type === 'table') {
+    const problem = tableProblem();
+    if (problem) return { kind: 'chart', detail: problem };
+    // Its rows are there, even without a total.
+    if (result.points.length > 0) return null;
   }
   return result.total === null && !result.totalMasked ? { kind: 'no-data', detail: '' } : null;
 }
@@ -238,9 +248,7 @@ export async function compose(
 
   const before = new Map(previous?.document.pages[0]?.blocks.map((block) => [block.id, block]));
   const contextOf = (content: ComputedBlock['content']) =>
-    content.kind === 'drawing'
-      ? { size: content.drawingRect, theme, body: layout.grid.body, measureText: measurer.measureText }
-      : undefined;
+    content.kind === 'drawing' ? spaceOf(content.drawing)?.context : undefined;
   const computed: { block: Block; shown: ComputedBlock }[] = [];
   for (const block of placed) {
     const old = before.get(block.id);

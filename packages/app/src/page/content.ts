@@ -8,17 +8,19 @@ import {
   DEFAULT_THEME,
   type DrawContext,
   describeChart,
-  describeKpi,
+  describeFigure,
+  describeTable,
   formatNumber,
   type Grid,
   type PageTheme,
   type Rect,
   readable,
   renderChart,
-  renderKpi,
+  renderFigure,
+  renderTable,
   type SvgNode,
 } from '@mapstudio/core';
-import { type BlockData, chartInputOf, type Loaded, shownIn } from '../data/bindings.ts';
+import { type BlockData, type DataBlock, inputIn, isData, type Loaded, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
 
@@ -30,7 +32,10 @@ export type ContentContext = {
   data: BlockData | null;
   measurer: Measurer;
 };
-type DataBlock = BlockOf<'kpi' | 'chart'>;
+/** The drawing of a block: how it was made, and where it is in the frame. */
+export type Space = { context: DrawContext; x: number; y: number };
+const spaces = new WeakMap<SvgNode, Space>();
+export const spaceOf = (drawing: SvgNode): Space | undefined => spaces.get(drawing);
 
 const surface = ({ width, height }: Pick<Rect, 'width' | 'height'>, theme: PageTheme): SvgNode => ({
   tag: 'rect',
@@ -137,10 +142,17 @@ function panelOf({ width, height }: Rect, band: number, theme: PageTheme): SvgNo
 }
 
 /** A key figure in the colour of its indicator, as its charts, in the font and the weight of the titles, and in the middle of its panel. */
-function figureOf(drawing: SvgNode, theme: PageTheme, height: number, em: number, color: string): SvgNode[] {
+function figureOf(
+  drawing: SvgNode,
+  theme: PageTheme,
+  // Null: it already takes the whole height.
+  height: number | null,
+  em: number,
+  color: string,
+): SvgNode[] {
   const isText = (node: SvgNode | string): node is SvgNode => typeof node !== 'string' && node.tag === 'text';
   const foot = Math.max(0, ...drawing.children.filter(isText).map(({ attributes: { y } }) => y ?? 0));
-  const down = theme.panel === 'none' ? 0 : Math.max(0, (height - foot - 0.3 * em) / 2);
+  const down = theme.panel === 'none' || height === null ? 0 : Math.max(0, (height - foot - 0.3 * em) / 2);
   const children = drawing.children.map((node) =>
     isText(node) && node.attributes['font-weight'] === 700
       ? {
@@ -224,28 +236,36 @@ async function dataContent(
           children: theme.panel === 'none' ? [surface(size, theme)] : [],
         }
       : block.type === 'kpi'
-        ? renderKpi(block.label ?? '', result, context)
-        : renderChart(block.kind, chartInputOf(loaded, block.options), context);
-  if (isFirst) return { kind: 'drawing', caption, drawingRect: { x: 0, y, ...size }, drawing };
+        ? renderFigure(block.kind, block.label ?? '', inputIn(block, loaded), context)
+        : block.type === 'chart'
+          ? renderChart(block.kind, inputIn(block, loaded), context)
+          : renderTable(inputIn(block, loaded), block.decor, context);
+  if (isFirst) {
+    spaces.set(drawing, { context, x: 0, y: 0 });
+    return { kind: 'drawing', caption, drawingRect: { x: 0, y, ...size }, drawing };
+  }
   const [own = colors.text] = context.theme.series;
   const children = isFigure
-    ? figureOf(drawing, theme, size.height, em, readable(own, context.theme.colors.background, 4.5))
+    ? figureOf(
+        drawing,
+        theme,
+        block.kind === 'figure' ? size.height : null,
+        em,
+        readable(own, context.theme.colors.background, 4.5),
+      )
     : drawing.children;
   const band = isTitled ? top + heightOf(lines) + BAND * em : STRIPE * em;
-  return {
-    kind: 'drawing',
-    caption,
-    // The whole block, for what is behind.
-    drawingRect: { x: 0, y: 0, width, height },
-    drawing: {
-      tag: 'svg',
-      attributes: { ...drawing.attributes, viewBox: `0 0 ${width} ${height}` },
-      children: [
-        ...panelOf(rect, band, theme),
-        { tag: 'g', attributes: { transform: `translate(${side} ${y})` }, children },
-      ],
-    },
+  const whole: SvgNode = {
+    tag: 'svg',
+    attributes: { ...drawing.attributes, viewBox: `0 0 ${width} ${height}` },
+    children: [
+      ...panelOf(rect, band, theme),
+      { tag: 'g', attributes: { transform: `translate(${side} ${y})` }, children },
+    ],
   };
+  spaces.set(whole, { context, x: side, y });
+  // The whole block, for what is behind.
+  return { kind: 'drawing', caption, drawingRect: { x: 0, y: 0, width, height }, drawing: whole };
 }
 
 const isPlain = (shape: BlockOf<'shape'>['shape']) => shape === 'rectangle' || shape === 'line';
@@ -258,8 +278,8 @@ export async function contentOf(block: Block, context: ContentContext): Promise<
   }
   if (block.type === 'shape' && block.paint.kind === 'solid' && isPlain(block.shape))
     return { kind: 'shape', shape: block.shape, fill: block.paint.color ?? theme.colors.line };
-  if (block.type === 'kpi' || block.type === 'chart') return dataContent(block, context);
-  // Until its own task draws it: the name of the type in a frame.
+  if (isData(block)) return dataContent(block, context);
+  // Until its own task draws it, a table typed on the page for example: the name of the type in a frame.
   const { width, height } = rect;
   return {
     kind: 'drawing',
@@ -290,13 +310,15 @@ export async function contentOf(block: Block, context: ContentContext): Promise<
 /** `context`: of the drawing, where an annotation may find no room. Null for a text, which speaks for itself, and for a figure that is not there. */
 export function altOf(block: Block, data: BlockData | null, context?: DrawContext): string | null {
   if (block.type === 'text') return null;
-  if (block.type !== 'kpi' && block.type !== 'chart') return block.alt;
+  if (!isData(block)) return block.alt;
   const loaded = shownIn(data);
   if (!loaded) return null;
-  const alt =
-    block.alt ??
-    (block.type === 'kpi'
-      ? describeKpi(block.label ?? '', loaded.result)
-      : describeChart(block.kind, chartInputOf(loaded, block.options), context));
+  const describe = () => {
+    const input = inputIn(block, loaded);
+    if (block.type === 'kpi') return describeFigure(block.kind, block.label ?? '', input);
+    if (block.type === 'chart') return describeChart(block.kind, input, context);
+    return describeTable(titleOf(block, loaded.result), input, block.decor, context);
+  };
+  const alt = block.alt ?? describe();
   return data?.status === 'loading' ? texts.blocks.updating(alt) : alt;
 }

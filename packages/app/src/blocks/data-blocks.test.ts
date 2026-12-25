@@ -9,6 +9,7 @@ import {
 import { PARTS, REPAIRS } from '@mapstudio/data/testing';
 import type { ReactElement, ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
+import type { DataBlock } from '../data/bindings.ts';
 import { createEditorStore } from '../editor/store.ts';
 import { definitionOf, textBlock } from '../editor/testing.ts';
 import { DataFields } from './DataFields.tsx';
@@ -16,7 +17,6 @@ import {
   addSources,
   append,
   changeIndicator,
-  type DataBlock,
   dataBlock,
   emptyText,
   hasAutoSources,

@@ -12,7 +12,8 @@ import {
 } from '@mapstudio/core';
 import { LOCATED, PARTS, repairsIn, SECTOR_ROWS, SECTORS, ZONE_ROWS, ZONES } from '@mapstudio/data/testing';
 import type { Locator, Page } from '@playwright/test';
-import { type DataBlock, dataBlock } from '../src/blocks/data-blocks.ts';
+import { dataBlock } from '../src/blocks/data-blocks.ts';
+import type { DataBlock } from '../src/data/bindings.ts';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { texts } from '../src/texts.ts';
 import { test } from './definitions.ts';

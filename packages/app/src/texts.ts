@@ -257,6 +257,7 @@ export const texts = {
     insert: 'Insérer',
     kpi: 'Chiffre clé',
     chart: 'Graphique',
+    table: 'Tableau',
     title: 'Titre',
     subtitle: 'Sous-titre',
     body: 'Texte',
@@ -285,7 +286,9 @@ export const texts = {
       indicator: 'Indicateur',
       others: ['Deuxième indicateur', 'Troisième indicateur'],
       noOther: 'Aucun',
-      othersDrawnBy: 'Dessiné par les formes « Haltères », « Nuage de points » et « Bulles ».',
+      othersDrawnBy: 'Dessiné par « Haltères », « Nuage de points », « Bulles » et les tableaux.',
+      wholeFirst:
+        'Mettez l’effectif total en premier : avec un petit effectif en premier, tout le bloc est souvent masqué.',
       newer: 'Une version plus récente existe.',
       update: 'Mettre à jour',
       reference: 'Comparer à une référence',

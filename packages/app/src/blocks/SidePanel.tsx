@@ -2,6 +2,7 @@ import {
   type AppSettings,
   availableCharts,
   chartKindSchema,
+  type Definition,
   missingCharts,
   pageOf,
   prepareCharts,
@@ -10,24 +11,26 @@ import type { DataClient } from '@mapstudio/data';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import { type DataBlock, isData } from '../data/bindings.ts';
 import type { VersionState } from '../data/useBlockData.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import type { EditorStore } from '../editor/store.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import type { BlockData, BlockProblem } from '../page/compose.ts';
 import { texts } from '../texts.ts';
+import { ranked } from '../theme.ts';
 import styles from './blocks.module.css';
 import type { Edit } from './DataFields.tsx';
 import {
   addSources,
   append,
-  type DataBlock,
   dataBlock,
   emptyText,
   hasAutoSources,
   insertData,
   isAutoSources,
 } from './data-blocks.ts';
+import type { SpaceOf } from './FormFields.tsx';
 import { type Insertion, InsertMenu } from './InsertMenu.tsx';
 
 const DATA = ['kpi', 'chart'] as const;
@@ -40,13 +43,15 @@ export const mayWork = ({ kind, detail, isLasting }: BlockProblem) =>
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 
 // On demand: the lists and the fields weigh more than the page, which is shown first.
-const loadPanel = () => import('./BlockPanel.tsx');
+type Panel = typeof import('./BlockPanel.tsx') & { choices: typeof import('./choices.ts') | null };
+const loadPanel = async (): Promise<Panel> => ({ ...(await import('./BlockPanel.tsx')), choices: null });
+const loadChoices = () => import('./choices.ts');
 // With every form of chart, or the panel would change once shown. When a file does not come, the panel says so.
-const loadChartPanel = async () => {
+const loadChartPanel = async (): Promise<Panel> => {
   const forms = prepareCharts(chartKindSchema.options).catch(() => {});
-  const panel = await loadPanel();
+  const [panel, choices] = await Promise.all([loadPanel(), loadChoices()]);
   await forms;
-  return panel;
+  return { ...panel, choices };
 };
 const loadPagePanel = () => import('../panel/PagePanel.tsx');
 
@@ -59,6 +64,7 @@ export function SidePanel({
   results,
   problems,
   onRetry,
+  spaceOf,
   announce,
   children,
 }: {
@@ -69,6 +75,7 @@ export function SidePanel({
   results: ReadonlyMap<string, BlockData>;
   problems: readonly BlockProblem[];
   onRetry: () => void;
+  spaceOf: SpaceOf;
   announce: (text: string) => void;
   // The warnings, before the buttons that solve them.
   children: ReactNode;
@@ -80,6 +87,9 @@ export function SidePanel({
   const side = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const inserted = useRef(false);
+  // A new chart starts with a question, asked until a block is selected.
+  const [choosing, setChoosing] = useState<{ selected: string | undefined } | null>(null);
+  const isChoosing = choosing !== null && choosing.selected === selected && !readOnly;
   // Ready before the first block is selected, or the Tab key would find nothing after its heading. A failure is told then.
   // Without the forms of chart, which many pages never need.
   useEffect(() => void loadPanel().catch(() => {}), []);
@@ -107,23 +117,21 @@ export function SidePanel({
 
   const { actions, announce: says } = texts.editor;
   const { change, select, edit: write } = store.getState();
-  const insert = useCallback(
-    (type: Insertion) => {
+  /** `recipe` adds the block that it is given the name of. */
+  const add = useCallback(
+    (recipe: (draft: Definition, id: string) => void) => {
       const id = crypto.randomUUID();
-      const [indicator] = indicators;
       try {
-        change(actions.insert, (draft) => {
-          if (type !== 'kpi' && type !== 'chart') append(draft, emptyText(type, id));
-          else if (indicator) insertData(draft, dataBlock(type, id, indicator), crypto.randomUUID());
-        });
+        change(actions.insert, (draft) => recipe(draft, id));
       } catch {
         // Over a limit of the definition.
         announce(texts.blocks.notInserted);
         return;
       }
-      select([id]);
       const block = blockOf(store.getState().history.definition, id);
       if (!block) return;
+      setChoosing(null);
+      select([id]);
       // The next step after a text is to write it.
       if (block.type === 'text') {
         // Until the page is there to take it: on the button, a space would insert again.
@@ -132,7 +140,23 @@ export function SidePanel({
       } else inserted.current = true;
       announce(says.inserted(nameOf(block)));
     },
-    [store, indicators, announce],
+    [store, announce],
+  );
+  const insert = useCallback(
+    (type: Insertion) => {
+      if (type === 'chart') {
+        // Its heading takes the focus.
+        inserted.current = true;
+        setChoosing({ selected: store.getState().selection[0] });
+        return;
+      }
+      const [indicator] = indicators;
+      add((draft, id) => {
+        if (type !== 'kpi') append(draft, emptyText(type, id));
+        else if (indicator) insertData(draft, dataBlock(type, id, indicator), crypto.randomUUID());
+      });
+    },
+    [store, indicators, add],
   );
   // Slow to render, and the same at each press of a key on the page.
   const menu = useMemo(
@@ -146,7 +170,7 @@ export function SidePanel({
         actions.edit,
         (draft) => {
           const target = blockOf(draft, selected ?? '');
-          if (target?.type === 'kpi' || target?.type === 'chart') recipe(target);
+          if (isData(target)) recipe(target);
         },
         field && `block-${selected}-${field}`,
       ),
@@ -169,16 +193,19 @@ export function SidePanel({
       {settings}
     </section>
   );
+  // What gives its colours to a chart: the skin, and the rank of its indicator.
+  const lookOf = ({ id }: DataBlock) =>
+    `${definition.parameters.theme} ${ranked(definition, results).get(id)?.rank}`;
   const panelOf = (block: DataBlock) =>
     section(
       block.id,
       texts.blocks[block.type],
       <OnDemand
         key={tries}
-        load={block.type === 'chart' ? loadChartPanel : loadPanel}
+        load={block.type === 'kpi' ? loadPanel : loadChartPanel}
         notLoaded={texts.blocks.notLoaded}
       >
-        {({ BlockPanel }) => (
+        {({ BlockPanel, choices }) => (
           <>
             {block.type === 'chart' && missingCharts().length > 0 && (
               <>
@@ -204,9 +231,29 @@ export function SidePanel({
               entities={entities}
               pageEntity={definition.parameters.entity}
               edit={edit}
+              chart={choices && { choices, page: definition.parameters, look: lookOf(block), spaceOf }}
               forms={availableCharts().length}
             />
           </>
+        )}
+      </OnDemand>,
+    );
+  const picker = () =>
+    section(
+      'question',
+      texts.blocks.chart,
+      <OnDemand load={loadChoices} notLoaded={texts.blocks.notLoaded}>
+        {({ QuestionPicker, blockFor }) => (
+          <QuestionPicker
+            indicators={indicators}
+            onChoose={(question, indicator) =>
+              add((draft, id) => {
+                const block = blockFor(question, id, indicator, draft.parameters);
+                if (block) insertData(draft, block, crypto.randomUUID());
+              })
+            }
+            onCancel={solve(() => setChoosing(null))}
+          />
         )}
       </OnDemand>,
     );
@@ -241,8 +288,9 @@ export function SidePanel({
           {texts.blocks.addSources}
         </Button>
       )}
-      {!readOnly && !block && pagePanel()}
-      {!readOnly && (block?.type === 'kpi' || block?.type === 'chart') && panelOf(block)}
+      {isChoosing && picker()}
+      {!readOnly && !isChoosing && !block && pagePanel()}
+      {!readOnly && !isChoosing && isData(block) && panelOf(block)}
     </aside>
   );
 }
