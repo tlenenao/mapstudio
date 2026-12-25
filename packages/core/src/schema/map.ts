@@ -57,6 +57,8 @@ export const layerSettingSchema = z
         from: refSchema.nullable(),
         spec: styleSpecSchema.nullable(),
         renderer: rendererSchema,
+        // Symbols were changed by hand since `spec` drew them: drawing it again loses that.
+        edited: z.boolean(),
       })
       .refine(
         ({ spec, renderer }) =>
@@ -69,7 +71,8 @@ export const layerSettingSchema = z
         { error: 'too many classes or categories', path: ['renderer'] },
       )
       .nullable(),
-    labels: labelSchema.nullable(),
+    // Null: as in the web map.
+    labels: z.union([z.literal('none'), labelSchema]).nullable(),
   })
   .refine(({ url, added, filters, style, labels }) => url || !(added || filters.length || style || labels), {
     error: 'only a feature layer can be added, filtered, drawn or labelled',

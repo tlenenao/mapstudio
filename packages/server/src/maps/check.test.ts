@@ -26,7 +26,7 @@ const SIMPLE: Renderer = {
 };
 const styled = (type: 'single' | 'heatmap', more: Partial<LayerSetting> = {}): LayerSetting => ({
   ...neutralLayer('repairs', REPAIRS),
-  style: { from: null, spec: neutralSpec(type), renderer: SIMPLE },
+  style: { from: null, spec: neutralSpec(type), renderer: SIMPLE, edited: false },
   ...more,
 });
 const feature = (key: string, url: string) => ({ key, facts: { url, sublayers: [] } });

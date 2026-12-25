@@ -164,7 +164,7 @@ test('a map stored by version 2 is drawn as before, and one of version 3 with it
   own.layers = [
     {
       ...neutralLayer('zones', ADDRESSES.zones),
-      style: { from: null, spec: neutralSpec('single'), renderer },
+      style: { from: null, spec: neutralSpec('single'), renderer, edited: false },
     },
   ];
   // As the first application with maps wrote it.

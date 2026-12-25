@@ -412,7 +412,7 @@ test('every type of block survives JSON', () => {
             ...neutralLayer('zones', 'https://maps.example/rest/services/Zones/FeatureServer/0'),
             filters: [{ field: 'code', test: { is: 'entity' } }],
             style: {
-              ...{ from: 'plain@1', spec: neutralSpec('single') },
+              ...{ from: 'plain@1', spec: neutralSpec('single'), edited: true },
               renderer: {
                 type: 'simple',
                 symbol: { type: 'esriSFS', style: 'esriSFSSolid', color: [31, 90, 150, 255] },

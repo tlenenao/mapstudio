@@ -1,4 +1,4 @@
-import { LIMITS_MESSAGE, withinLimits } from './common.ts';
+import { LIMITS_MESSAGE, MAX_DEFINITION_VALUES, withinLimits } from './common.ts';
 import { type Definition, definitionSchema, SCHEMA_VERSION } from './definition.ts';
 
 type Json = Record<string, unknown>;
@@ -63,14 +63,18 @@ function toVersion2(definition: Json): Json {
     tables,
   };
 }
+// Version 2 took any number. Beyond this, no map shows anything.
+const isFar = (value: unknown) => typeof value === 'number' && Math.abs(value) > 1e9;
 const toVersion3 = (definition: Json): Json => ({
   ...definition,
   pages: withBlocks(definition.pages, (block) => {
     if (!isObject(block) || block.type !== 'map') return block;
     // A style named an item of a library that never existed: nothing was ever drawn with it.
     const { style: _, ...rest } = block;
+    const { extent } = rest;
     return {
       ...rest,
+      ...(isObject(extent) && (isFar(extent.x) || isFar(extent.y)) && { extent: 'auto' }),
       ...{ rotation: 0, projection: 'web-map', link: null, layers: [] },
       // As version 2 drew them.
       basemap: {
@@ -108,7 +112,8 @@ export function migrate(
     throw new DefinitionError('invalid');
   if (version > target) throw new DefinitionError('too-recent');
   // After the version: a more recent application may allow more than this one.
-  if (!withinLimits(input)) throw new DefinitionError('invalid', [{ path: '/', message: LIMITS_MESSAGE }]);
+  if (!withinLimits(input, MAX_DEFINITION_VALUES))
+    throw new DefinitionError('invalid', [{ path: '/', message: LIMITS_MESSAGE }]);
   for (; version < target; version++) {
     const step = steps[version];
     if (!step) throw new DefinitionError('invalid');

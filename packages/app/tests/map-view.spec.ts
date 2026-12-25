@@ -74,7 +74,7 @@ const STATE: MapState = {
 };
 const drawn = (color: Colour, changes: Partial<LayerSetting> = {}): LayerSetting => ({
   ...neutralLayer('zones', zones),
-  style: { from: null, spec: neutralSpec('single'), renderer: area(color) },
+  style: { from: null, spec: neutralSpec('single'), renderer: area(color), edited: false },
   ...changes,
 });
 const CLOSE = { x: CENTER[0], y: CENTER[1], wkid: 3857, scale: 400_000 };
@@ -599,7 +599,7 @@ test('a range of scales is that of the paper, at any zoom', async ({ page, maps 
     }
     // That of a style replaces it.
     const spec = { ...neutralSpec('single'), scales: { min: null, max: 899_000 } };
-    const styled = drawn(RED, { style: { from: null, spec, renderer: area(RED) } });
+    const styled = drawn(RED, { style: { from: null, spec, renderer: area(RED), edited: false } });
     await view.update(at(899_000, [styled]));
     expect(await shareOf(page, RED)).toBeGreaterThan(0.1);
   }

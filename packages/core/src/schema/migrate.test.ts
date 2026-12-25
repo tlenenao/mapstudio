@@ -15,6 +15,7 @@ import {
   parseDefinition,
   type Renderer,
   SCHEMA_VERSION,
+  withinLimits,
 } from './index.ts';
 import { TWO_TABLES, VERSION_1, version1 } from './testing/version-1.ts';
 
@@ -236,6 +237,33 @@ test('a map is linked to another map of the page, that is linked to none', () =>
     '/pages/0/blocks/1/link/block',
   ]);
 });
+test('an extent of version 2 that no map can show becomes automatic, and the map still opens', () => {
+  const at = (x: number, y: number) => ({ x, y, wkid: 3857, scale: 25_000 });
+  const extents = [at(2e9, 0), at(0, -2e9), at(1e9, -1e9)];
+  const maps = extents.map((extent, i) => oldMap({ id: `m${i}`, extent }));
+  const blocks = parseDefinition(version2(...maps)).pages[0]?.blocks as BlockOf<'map'>[];
+  expect(blocks.map(({ extent }) => extent)).toEqual(['auto', 'auto', extents[2]]);
+});
+test('what an older version held within its limits still opens, and is still read once migrated', () => {
+  const maps = Array.from({ length: 200 }, (_, i) => oldMap({ id: `m${i}` }));
+  const old = version2(...maps);
+  const columns = Array.from({ length: 20 }, (_, i) => ({ name: `c${i}`, kind: 'number' }));
+  const rows = (count: number) => Array.from({ length: count }, () => Array(20).fill(1));
+  const tables = (last: number) =>
+    [500, 500, 500, 500, last].map((count, i) => ({
+      ...{ id: `t${i}`, name: 'T', source: 's', date: '2026-01-31' },
+      ...{ columns, rows: rows(count) },
+    }));
+  let last = 500;
+  while (last > 0 && !withinLimits({ ...old, tables: tables(last) })) last--;
+  const full = { ...old, tables: tables(last) };
+  // Not one row more: it is at the limit.
+  expect(last).toBeGreaterThan(0);
+  expect(withinLimits({ ...old, tables: tables(last + 1) })).toBe(false);
+  const after = parseDefinition(full);
+  expect(withinLimits(after)).toBe(false);
+  expect(parseDefinition(after)).toEqual(after);
+});
 test('an infographic of version 2 with more maps than the editor allows is still read', () => {
   const maps = Array.from({ length: 6 }, (_, i) => oldMap({ id: `m${i}` }));
   expect(parseDefinition(version2(...maps)).pages[0]?.blocks).toHaveLength(6);
@@ -265,7 +293,7 @@ test('the drawings of the layers are not too long together, and the first one to
   const layers = (count: number) =>
     Array.from({ length: count }, (_, i) => ({
       ...neutralLayer(`l${i}`, `https://maps.example/rest/services/Zones/FeatureServer/${i}`),
-      style: { from: null, spec: null, renderer: renderer() },
+      style: { from: null, spec: null, renderer: renderer(), edited: false },
     }));
   expect(() => parseDefinition(holding([], map('a', { layers: layers(2) })))).not.toThrow();
   expect(refusal(holding([], map('a', { layers: layers(2) }), map('b', { layers: layers(1) })))).toEqual([

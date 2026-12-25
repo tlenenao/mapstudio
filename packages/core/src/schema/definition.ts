@@ -3,6 +3,7 @@ import {
   hexColorSchema,
   idSchema,
   isoDateSchema,
+  MAX_DEFINITION_VALUES,
   rectSchema,
   refSchema,
   rotationSchema,
@@ -158,7 +159,7 @@ const MAX_TABLES = 10;
 const MAX_TABLES_LENGTH = 300_000;
 /** Of a page. The editor and the service refuse one more. Not the schema: what has more must still open. */
 export const MAX_MAPS = 4;
-// Of the drawings of all the layers, as JSON. Four maps with thirty styles of seven classes each hold in it.
+// Of the drawings of all the layers, as JSON: some hundred styles of seven classes.
 const MAX_RENDERERS_LENGTH = 200_000;
 // Entered by hand: the only data allowed in a definition. Its source and its date are required.
 export const typedTableSchema = z.strictObject({
@@ -374,6 +375,7 @@ export const definitionSchema = bounded(
         });
       });
     }),
+  MAX_DEFINITION_VALUES,
 );
 export type Definition = z.infer<typeof definitionSchema>;
 
