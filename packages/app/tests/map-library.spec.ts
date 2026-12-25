@@ -11,6 +11,7 @@ import {
   newMapBlock,
   type Renderer,
   rendererSchema,
+  type StyleList,
 } from '@mapstudio/core';
 import type { Page } from '@playwright/test';
 import { ADDRESSES, GROUPS, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
@@ -19,7 +20,7 @@ import { expect, expectAccessible } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
-type Library = { styles: { style: MapStyle; mine: boolean }[]; asked: number };
+type Library = { styles: StyleList['items']; asked: number };
 const test = served.extend<{ maps: Maps; library: Library }>({
   maps: [async ({ context, portal }, use) => use(await simulateMaps(context, portal)), { auto: true }],
   // The routes of the service, in memory: the last version of each style.
@@ -46,7 +47,7 @@ const test = served.extend<{ maps: Maps; library: Library }>({
         if (last !== base) return route.fulfill({ status: 409, json: { error: 'conflict', revision: last } });
         library.styles = library.styles.filter((one) => one.style.id !== id);
         if (!pathname.endsWith('/retire'))
-          library.styles.unshift({ style: mapStyleSchema.parse(body.content), mine: true });
+          library.styles.unshift({ style: mapStyleSchema.parse(body.content), mine: true, owner: 'demo' });
         return route.fulfill({ json: { version: (base ?? 0) + 1 } });
       });
       await use(library);
@@ -73,7 +74,8 @@ test.afterEach(async ({ page, portal }) => {
   await expectNoLeak(page, portal);
 });
 
-const spec = { ...neutralSpec('classes'), field: 'ratio', breaks: 'fixed' as const };
+const specOfClasses = { ...neutralSpec('classes'), field: 'ratio', breaks: 'fixed' as const };
+const spec = specOfClasses;
 const drawing = (red: number): Renderer => ({
   ...{ type: 'classBreaks', field: 'ratio', minValue: 0 },
   classBreakInfos: [30, 60].map((classMaxValue) => ({
@@ -83,7 +85,7 @@ const drawing = (red: number): Renderer => ({
 });
 const styleOf = (changes: Partial<MapStyle> = {}): MapStyle => ({
   ...{ id: 'red', version: 1, name: 'Rouge', layer: ADDRESSES.zones, spec, renderer: drawing(214) },
-  ...{ labels: null, groups: [], ...changes },
+  ...{ edited: false, labels: null, groups: [], ...changes },
 });
 const mapWith = (style: NonNullable<BlockOf<'map'>['layers'][number]['style']> | null) => ({
   ...newMapBlock('map', { mode: 'grid', slot: 'main', order: 0, span: null }, WEBMAPS.simple),
@@ -127,12 +129,16 @@ test('a style that is kept, then taken after a reload by another map: the same d
   library,
 }) => {
   const OTHER = ID.replace(/1$/, '2');
+  const spec = { ...specOfClasses, breaks: 'recompute' as const };
   service.seed(ID, pageOf(mapWith({ from: null, spec, renderer: drawing(214), edited: true })));
   service.seed(OTHER, pageOf(mapWith(null)));
   await open(page);
   expect(library.asked).toBe(0);
   await unfold(page);
-  await button(page, 'Enregistrer ce style').click();
+  await button(page, 'Enregistrer ce style').focus();
+  await page.keyboard.press('Enter');
+  // The button is gone: the keyboard goes on in the form.
+  await expect(settings(page).getByRole('textbox', { name: 'Nom du style' })).toBeFocused();
   await button(page, 'Enregistrer').click();
   await expect(settings(page).getByRole('alert')).toContainText('Écrivez un nom');
   await settings(page).getByRole('textbox', { name: 'Nom du style' }).fill('Rouge');
@@ -148,13 +154,64 @@ test('a style that is kept, then taken after a reload by another map: the same d
   await button(page, 'Rouge').click();
   await expect(announced(page)).toHaveText('Style appliqué : Rouge');
   const from = `${library.styles[0]?.style.id}@1`;
-  await kept(page, service, OTHER).toEqual({ from, spec, renderer: drawing(214), edited: false });
+  await kept(page, service, OTHER).toEqual({ from, spec, renderer: drawing(214), edited: true });
   expect(JSON.stringify(layerOf(service, OTHER)?.style?.renderer)).toBe(
     JSON.stringify(layerOf(service)?.style?.renderer),
   );
   await expect(button(page, 'Rouge')).toHaveAttribute('aria-pressed', 'true');
+  // Changed by hand: said again where the style is taken, before another drawing erases it.
+  await expect(settings(page)).toContainText('retouchés à la main');
+  await expect(button(page, 'Actualiser et effacer les retouches')).toBeVisible();
   await page.keyboard.press('Control+z');
   await expect(announced(page)).toHaveText('Annulé : appliquer un style de la bibliothèque');
+});
+
+test('a style published meanwhile is read again: the next try replaces it', async ({
+  page,
+  service,
+  library,
+}) => {
+  service.seed(ID, pageOf(mapWith({ from: 'red@1', spec, renderer: drawing(214), edited: false })));
+  library.styles = [{ style: styleOf(), mine: true, owner: 'demo' }];
+  await open(page);
+  await button(page, 'Enregistrer ce style').click();
+  await expect(
+    settings(page).getByRole('button', { name: /^Une nouvelle version de « Rouge »/ }),
+  ).toBeFocused();
+  // By another tab.
+  library.styles = [{ style: styleOf({ version: 2, renderer: drawing(120) }), mine: true, owner: 'demo' }];
+  await button(page, 'Enregistrer').click();
+  await expect(settings(page).getByRole('alert')).toContainText('Ce style a changé entre-temps');
+  await button(page, 'Enregistrer').click();
+  await expect(announced(page)).toHaveText('Style enregistré : Rouge');
+  expect(library.styles.map(({ style }) => style)).toEqual([styleOf({ version: 3 })]);
+});
+
+test('a style whose answer was lost is not a conflict, and is kept once', async ({
+  page,
+  service,
+  library,
+  context,
+}) => {
+  service.seed(ID, pageOf(mapWith({ from: null, spec, renderer: drawing(214), edited: false })));
+  let isLost = false;
+  await context.route('**/api/styles', async (route) => {
+    if (route.request().method() !== 'POST' || isLost) return route.fallback();
+    isLost = true;
+    const style = mapStyleSchema.parse(route.request().postDataJSON().content);
+    library.styles.unshift({ style, mine: true, owner: 'demo' });
+    await route.abort();
+  });
+  await open(page);
+  await unfold(page);
+  await button(page, 'Enregistrer ce style').click();
+  await settings(page).getByRole('textbox', { name: 'Nom du style' }).fill('Neuf');
+  await button(page, 'Enregistrer').click();
+  await expect(settings(page).getByRole('alert')).toContainText('Vous pouvez recommencer');
+  await button(page, 'Enregistrer').click();
+  await expect(announced(page)).toHaveText('Style enregistré : Neuf');
+  await expect(button(page, 'Neuf')).toBeVisible();
+  expect(library.styles.map(({ style }) => [style.name, style.version])).toEqual([['Neuf', 1]]);
 });
 
 test('a new version of a style changes nothing by itself: it is offered', async ({
@@ -164,7 +221,7 @@ test('a new version of a style changes nothing by itself: it is offered', async 
 }) => {
   const old = { from: 'red@1', spec, renderer: drawing(214), edited: false };
   service.seed(ID, pageOf(mapWith(old)));
-  library.styles = [{ style: styleOf({ version: 2, renderer: drawing(120) }), mine: false }];
+  library.styles = [{ style: styleOf({ version: 2, renderer: drawing(120) }), mine: false, owner: 'jade' }];
   await open(page);
   // Unfolded: the layer has a style of the library.
   await expect(settings(page)).toContainText('Nouvelle version : « Rouge », version 2.');
@@ -188,14 +245,37 @@ test('a style that a policy refuses, or that lacks its field, is there and says 
   portal.settings = () => ({ indicators: [], policies: [policy] });
   service.seed(ID, pageOf(mapWith(null)));
   library.styles = [
-    { style: styleOf({ id: 'one', name: 'Un seul', spec: neutralSpec('single') }), mine: true },
+    {
+      style: styleOf({ id: 'one', name: 'Un seul', spec: neutralSpec('single') }),
+      mine: true,
+      owner: 'demo',
+    },
     {
       style: styleOf({ id: 'gone', name: 'Ancien', spec: { ...spec, field: 'old_ratio' } }),
-      mine: false,
+      ...{ mine: false, owner: 'jade' },
     },
   ];
+  const marker: Renderer = {
+    type: 'uniqueValue',
+    field1: 'ratio',
+    uniqueValueInfos: [{ value: '1', symbol: { type: 'esriSFS', style: 'esriSFSSolid', color: null } }],
+  };
+  const heat: Renderer = {
+    ...{ type: 'heatmap', field: null, radius: 20, minDensity: 0, maxDensity: 1 },
+    colorStops: [0, 1].map((ratio) => ({ ratio, color: [255, 0, 0, 255 * ratio] })),
+  };
+  library.styles.push(
+    { style: styleOf({ id: 'odd', name: 'Autre dessin', renderer: marker }), mine: false, owner: 'jade' },
+    {
+      style: styleOf({ id: 'heat', name: 'Chaleur', spec: neutralSpec('heatmap'), renderer: heat }),
+      ...{ mine: false, owner: 'jade' },
+    },
+  );
   await open(page);
   await unfold(page);
+  await expect(button(page, 'Autre dessin')).toHaveAccessibleDescription(/Partagé par jade.*écrit à la main/);
+  await expect(button(page, 'Chaleur')).toHaveAttribute('aria-disabled', 'true');
+  await expect(button(page, 'Chaleur')).toHaveAccessibleDescription(/une autre forme/);
   await expect(button(page, 'Un seul')).toHaveAttribute('aria-disabled', 'true');
   await expect(button(page, 'Un seul')).toHaveAccessibleDescription(/la politique de la couche/);
   await expect(button(page, 'Ancien')).toHaveAccessibleDescription(/n’a plus un champ/);
