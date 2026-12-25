@@ -52,6 +52,8 @@ export type Pen = {
   line: number;
   // Last resort before no drawing at all: names that clash are cut in the middle.
   cutMiddle?: boolean;
+  // First of all: smaller letters rather than a cut name, when several groups share one number.
+  wantsGroups?: boolean;
   isRoomy?: boolean;
   // Room left free above the marks, between the legend and the plot, for the annotations.
   head?: number;
@@ -121,6 +123,7 @@ export function fitChart(
 ): SvgNode | null {
   const from = context.body * 0.9;
   return (
+    fit(context, from, (pen) => draw({ ...pen, wantsGroups: true })?.nodes ?? null) ??
     fit(context, from, (pen) => draw(pen)?.nodes ?? null) ??
     fit(context, from, (pen) => draw({ ...pen, cutMiddle: true })?.nodes ?? null)
   );
@@ -170,6 +173,9 @@ function beginning(text: string, width: number, measure: Measure, end = ''): str
 }
 export function shorten(text: string, width: number, measure: Measure): string {
   if (measure(text) <= width) return text;
+  // Without this word, the number of several groups would be read as that of the first one.
+  const group = text.endsWith(' ensemble') && middleCut(text, width, measure);
+  if (group) return group.join('');
   const start = beginning(text, width, measure, '…').trimEnd();
   return start !== '' || measure('…') <= width ? `${start}…` : '';
 }

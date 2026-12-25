@@ -191,7 +191,11 @@ function horizontal(
   const end = direct ? height : height - line - 0.4 * em;
   const row = Math.min((end - top) / marks.length, line * (pen.isRoomy ? 6.2 : pair ? 3.4 : 2.4));
   if (row < line * (pair && direct ? 2.4 : 1)) return null;
-  const labelWidth = Math.min(max(marks.map(({ label }) => pen.measure(label))), 0.42 * width);
+  const isGrouped = marks.some(({ members }) => members);
+  const labelWidth = Math.min(
+    max(marks.map(({ label }) => pen.measure(label))),
+    (isGrouped ? 0.6 : 0.42) * width,
+  );
   const names = namesOf(
     marks.map(({ label }) => label),
     labelWidth,
@@ -199,6 +203,8 @@ function horizontal(
     pen,
   );
   if (!names) return null;
+  const isCut = names.some((lines, i) => marks[i]?.members && lines.join(' ') !== marks[i]?.label);
+  if (isCut && pen.wantsGroups) return null;
   const entries = entriesOf(marks, pair);
   const texts = entries.map(({ value }) => format(value));
   const values = entries.map(({ value }) => value);

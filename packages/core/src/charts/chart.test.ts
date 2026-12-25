@@ -518,6 +518,15 @@ test('a low frame keeps the axis of a high one: a curve far from zero is not fla
   }
 });
 
+test('a group in a narrow frame is written smaller, and once cut still says that it is one', () => {
+  const shared = { key: 'G1', label: 'Émeraude et Indigo ensemble', value: 12, members: ['G1', 'G2'] };
+  const result = resultOf({ points: [...groups(30, 20, 25), shared], total: 87 });
+  const texts = (width: number) => textsOf(draw('bar', result, width, 40)).join(' ');
+  expect(texts(60)).toContain(shared.label);
+  shared.label = 'Émeraude, Indigo, Ochre et Turquoise ensemble';
+  expect(texts(34)).not.toContain(shared.label);
+  expect(texts(34)).toMatch(/Émer.*… ensemble/);
+});
 test('several groups that share a value are one mark, with their label', () => {
   const shared = { key: 'G1', label: 'B et C ensemble', value: 12, members: ['G1', 'G2'] };
   const result = resultOf({ points: [...groups(30), shared], total: 42 });
