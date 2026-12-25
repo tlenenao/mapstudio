@@ -326,4 +326,43 @@ describeWithDatabase('the policies of the layers', () => {
     expect((await exported(reader, url, 2)).status).toBe(200);
     expect(asked).toBe(0);
   });
+
+  const documentWith = (blocks: object[]) => ({
+    ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
+    pages: [{ format: 'square', blocks }],
+    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+  });
+  const freeze = (url: string, blocks: object[] = []) =>
+    reader('POST', `${url}/editions`, { name: 'Janvier', results: [], document: documentWith(blocks) });
+  test('an edition does not get round the policies, when it is frozen or later', async () => {
+    const url = await open(reader, withMap(SECRET_MAP));
+    const early = await freeze(url, [drawn]);
+    expect(early.status).toBe(201);
+    await publish(dana, indicator(), 'indicator');
+    rendered.length = 0;
+    const no = refused({ kind: 'protected', layer: 'one' });
+    expect(await freeze(url, [drawn])).toMatchObject(no);
+    // Frozen before: what it holds stays, but nothing new is drawn from it.
+    const more = `/api/editions/${early.body.id}/files`;
+    expect(await reader('POST', more, { output: 'png' })).toMatchObject(no);
+    expect(await reader('POST', more, { output: 'pdf-accessible' })).toMatchObject({ status: 200 });
+    expect(rendered).toEqual([]);
+    // A decision: its owner already had them.
+    for (const { id } of early.body.files) {
+      const headers = { 'x-esri-authorization': 'Bearer token-rita' };
+      expect((await service.app.inject({ url: `/api/files/${id}`, headers })).statusCode).toBe(200);
+    }
+    expect((await reader('GET', `${url}/editions`)).body.items).toHaveLength(1);
+    // A refusal is no export of the day.
+    const { rows } =
+      await sql`select 1 from exports where definition_id = ${url.split('/').at(-1)}::uuid`.execute(database);
+    expect(rows).toHaveLength(1);
+    await publish(ada, policy(REPAIRS, { showsProtected: [{ indicator: 'repairs', threshold: 5 }] }));
+    expect((await reader('POST', more, { output: 'png' })).status).toBe(201);
+  });
+  test('an edition cannot hold a map that the infographic has not', async () => {
+    const url = await open(reader);
+    expect(await freeze(url, [drawn])).toMatchObject({ status: 400, body: { error: 'invalid' } });
+    expect(rendered).toEqual([]);
+  });
 });
