@@ -125,7 +125,7 @@ test.describe('the access', () => {
     await page.goto('/');
     await signIn(page);
     await expect(heading(page, 'Bibliothèque')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Gérer les sujets et les indicateurs' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /^Gérer les/ })).toHaveCount(0);
     await page.goto('/admin');
     await expect(heading(page, 'Vous n’avez pas accès à cet écran')).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(0);
@@ -757,5 +757,74 @@ test.describe('the versions', () => {
     await press(page, 'Réessayer');
     await expect(row(page, 'Atelier')).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+});
+
+test.describe('the policies of the layers', () => {
+  const LAYER = REPAIRS.source.layerUrl;
+  test.beforeEach(async ({ catalogue, context }) => {
+    catalogue.rights = ['settings'];
+    const headers = { 'access-control-allow-origin': '*' };
+    const SERVICE = LAYER.replace(/\/\d+$/, '');
+    const id = '0123456789abcdef0123456789abcdef';
+    const item = {
+      ...{ id, type: 'Feature Service' },
+      title: 'Repair workshops',
+      owner: 'demo',
+      url: SERVICE,
+    };
+    await context.route('**/sharing/rest/search*', (route) =>
+      route.fulfill({ headers, json: { total: 1, results: [item] } }),
+    );
+  });
+  test('only for who may change the settings, from the library too', async ({ page }) => {
+    await page.goto('/');
+    await signIn(page);
+    await page.getByRole('link', { name: 'Gérer les politiques des couches' }).click();
+    await expect(page.getByRole('tab')).toHaveText(['Politiques des couches']);
+    await says(page, /^Aucune politique pour l’instant/);
+  });
+  test('its fields come from the layer, each limit is asked for, and it is published', async ({
+    page,
+    portal,
+    catalogue,
+  }) => {
+    await page.goto('/admin');
+    await signIn(page);
+    await press(page, 'Créer une politique');
+    await press(page, 'Chercher');
+    await press(page, 'Repair workshops');
+    // The service is written: only the number of the layer is left to type.
+    await expect(field(page, 'Adresse de la couche')).toBeFocused();
+    await expect(field(page, 'Adresse de la couche')).toHaveValue(LAYER.replace(/\/\d+$/, ''));
+    await expectAccessible(page);
+    await says(page, /^Il manque le numéro de la couche/);
+    await field(page, 'Adresse de la couche').press('End');
+    await page.keyboard.type(`/${LAYER.split('/').at(-1)}`);
+    await says(page, /^Couche lue/);
+    await field(page, 'Identifiant').fill('repairs');
+    await press(page, 'Publier la version 1');
+    await says(page, 'Remplissez ce champ.');
+    await expectAccessible(page);
+    const limit = (name: string) => page.getByRole('group', { name, exact: true });
+    await limit('Types de style').getByRole('radio', { name: 'Seulement ceux-ci' }).check();
+    await limit('Types de style').getByRole('checkbox', { name: 'Classes de couleurs' }).check();
+    await limit('Couleurs').getByRole('radio', { name: 'Aucune limite' }).check();
+    await limit('Taille des symboles').getByRole('radio', { name: 'Aucune limite' }).check();
+    await limit('Champs des étiquettes').getByRole('radio', { name: 'Aucune limite' }).check();
+    await limit('Champs des filtres').getByRole('radio', { name: 'Seulement ceux-ci' }).check();
+    await limit('Champs des filtres')
+      .getByRole('checkbox', { name: /^outcome / })
+      .check();
+    await expectAccessible(page);
+    await press(page, 'Publier la version 1');
+    await says(page, /« repairs » : version 1 publiée/);
+    expect(last(catalogue, 'repairs')?.content).toEqual({
+      ...{ id: 'repairs', version: 1, layer: LAYER, types: ['classes'], palettes: null, size: null },
+      ...{ labelFields: null, filterFields: ['outcome'], expert: false, showsProtected: [] },
+    });
+    await press(page, 'Modifier « repairs »');
+    await expect(heading(page, 'Modifier « repairs »')).toBeFocused();
+    await expectNoLeak(page, portal);
   });
 });

@@ -32,6 +32,11 @@ export const panelTexts = {
     opaque: (share: number) => `opacité ${share} %`,
     outline: (width: string) => `contour ${width} pt`,
   },
+  /** The rest is in map-library.ts. */
+  library: {
+    title: 'Bibliothèque de styles',
+    notLoaded: 'La bibliothèque de styles n’a pas pu être chargée.',
+  },
   types: {
     single: 'Symbole unique',
     categories: 'Catégories',

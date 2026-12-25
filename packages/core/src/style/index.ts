@@ -8,7 +8,7 @@ export {
   readsElsewhere,
 } from './labels.ts';
 export * from './neutral.ts';
-export { colorsOf } from './palette.ts';
+export { colorsOf, rgbOf } from './palette.ts';
 export * from './policy.ts';
 export * from './printable.ts';
 export { needsOf, resolve, type Statistics, type StatisticsRequest, StyleRefusal } from './resolve.ts';

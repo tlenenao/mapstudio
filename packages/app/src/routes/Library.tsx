@@ -35,6 +35,9 @@ export default function Library({
 }): ReactNode {
   const [api] = useState(() => createApiClient({ auth, fetch, tab: crypto.randomUUID() }));
   const [, navigate] = useLocation();
+  // The link says what the person finds there.
+  const [indicators, policies] = [rights.includes('indicators'), rights.includes('settings')];
+  const managed = indicators && policies ? 'all' : indicators ? 'indicators' : policies && 'policies';
   const [items, setItems] = useState<readonly DefinitionSummary[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [message, setMessage] = useState<Message & { count: number }>({ text: '', tone: 'info', count: 0 });
@@ -160,7 +163,7 @@ export default function Library({
         <Button variant="primary" onPress={() => void create()}>
           {say.create}
         </Button>
-        {rights.includes('indicators') && <Link href="/admin">{say.manage}</Link>}
+        {managed && <Link href="/admin">{say.manage[managed]}</Link>}
       </div>
       {/* Always mounted: a region added with its text may not be announced. */}
       <div className={text && tone === 'info' ? '' : styles.hidden}>
