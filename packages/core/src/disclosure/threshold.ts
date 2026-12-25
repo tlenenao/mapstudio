@@ -4,7 +4,7 @@ import { type Indicator, layerId, MIN_PROTECTED_SPREAD_ROWS } from '../schema/in
  * One threshold for each layer of a page: the highest that an indicator of this page has holds for all those that
  * read the layer, whatever their conditions. Beside a rule, an indicator without any tells what the rule hides: the
  * mean of two rows, or their rank. To call before the results are computed, with every indicator of the page, those
- * of a block with several included; `compute` applies the threshold that it is given, and `protect` checks it.
+ * of a block with several included; the groups of the page are made with the threshold that this gives.
  *
  * `spread`: whether the request asks for one. A group that is shown without its spread has fewer rows than a spread
  * needs, and one that is hidden for this has more than the threshold: with a threshold, what a spread needs is one for

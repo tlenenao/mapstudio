@@ -81,23 +81,44 @@ test('two maps of one zoning: one reading of the contours, which a bar chart nev
   portal,
   service,
 }) => {
-  const definition = pageWith(['schematic-map'], ['bar'], ['locator-map'], ['schematic-map']);
-  const located = pageOf(definition).blocks[2];
-  if (located?.type === 'chart') located.options.highlight = 'Z04';
-  service.seed(ID, definition);
-  await open(page);
-  await expect(map(page, /^Carte schématique\. .* 2 zones regroupées, une valeur par groupe\.$/)).toHaveCount(
-    2,
+  portal.indicators = [LOCATED];
+  service.seed(
+    ID,
+    pageWith(
+      ['schematic-map'],
+      ['bar'],
+      ['locator-map', { entity: { level: 'zone', code: 'Z04' } }],
+      ['schematic-map'],
+    ),
   );
+  await open(page);
+  await expect(map(page, /^Carte schématique\. .* 1 zone non disponible\.$/)).toHaveCount(2);
   await expect(map(page, /^Carte de localisation\. .*Indigo, parmi 4 zones\.$/)).toBeVisible();
-  // The map says it too, and nothing says the 2 repairs of the seventh zone.
-  await expect(sheet(page).getByText(GROUPED).first()).toBeVisible();
-  await expect(sheet(page).getByText('2', { exact: true })).toHaveCount(0);
+  // A zone without data is neither a zero nor a blank.
+  await expect(
+    sheet(page)
+      .getByText(/^Non disponible/)
+      .first(),
+  ).toBeVisible();
   for (const params of contours(portal))
     expect(params).toMatchObject({ outSR: '3035', outFields: 'OBJECTID,code,name' });
   // The two maps of everything, then the one of a zone among its neighbours.
   expect(contours(portal).map(({ where }) => where)).toHaveLength(2);
   for (const { returnGeometry } of figures(portal)) expect(returnGeometry).toBe('false');
+  await expectAccessible(page);
+});
+test('a zone with too few cases is shown with its neighbour, and the map says so', async ({
+  page,
+  service,
+}) => {
+  service.seed(ID, pageWith(['schematic-map']));
+  await open(page);
+  await expect(
+    map(page, /^Carte schématique\. .* 2 zones regroupées, une valeur par groupe\. Total : 87\.$/),
+  ).toBeVisible();
+  await expect(sheet(page).getByText(GROUPED).first()).toBeVisible();
+  // Nothing says the 2 repairs of the seventh zone.
+  await expect(sheet(page).getByText('2', { exact: true })).toHaveCount(0);
   await expectAccessible(page);
 });
 test('a page without a map reads no contours', async ({ page, portal, service }) => {
@@ -114,6 +135,8 @@ test('contours that did not come: the block says so, and a new try reads only th
 }) => {
   const table = portal.tables[ZONES.source.layerUrl] ?? null;
   portal.tables[ZONES.source.layerUrl] = null;
+  // The list of zones is the public list of a threshold: without one, only the contours fail.
+  portal.indicators = [LOCATED];
   service.seed(ID, pageWith(['schematic-map']));
   await open(page);
   await select(page);
@@ -129,7 +152,7 @@ test('contours that did not come: the block says so, and a new try reads only th
   const before = figures(portal).length;
   portal.tables[ZONES.source.layerUrl] = table;
   await press(page, 'Réessayer');
-  await expect(sheet(page).getByText(GROUPED).first()).toBeVisible();
+  await expect(map(page, /^Carte schématique\. .* 1 zone non disponible/)).toBeVisible();
   expect(contours(portal)).toHaveLength(1);
   expect(figures(portal)).toHaveLength(before);
 });
@@ -156,7 +179,7 @@ test('another entity: never its figures over the contours of the one before', as
   await expect(sheet(page).getByText('Indigo').first()).toBeVisible();
   await expect(sheet(page).getByText('Ochre')).toHaveCount(0);
 });
-/** As many zones as in a real zoning, in uneven rows. The first ones have too few repairs to be shown. */
+/** As many zones as in a real zoning, in uneven rows. The first ones have too few repairs to be shown alone. */
 function manyZones(portal: Portal, count: number, few: number) {
   const width = Math.ceil(Math.sqrt(count * 1.4));
   const corner = (x: number, y: number) => [
@@ -246,7 +269,7 @@ for (const count of [300, 800])
     service.seed(ID, pageWith(['schematic-map']));
     await open(page);
     const says = new RegExp(
-      `^Carte schématique\\. .* ${count}.valeurs\\. .* 4.zones regroupées, une valeur par groupe\\.$`,
+      `^Carte schématique\\. .* ${count}.valeurs\\. .* 8.zones regroupées, une valeur par groupe\\. Total : [\\d\\s]+\\.$`,
     );
     await expect(map(page, says)).toBeVisible();
     const alt = (await map(page, says).getAttribute('aria-label')) ?? '';
@@ -346,6 +369,7 @@ test('contours that failed: the setting that the map of one zone names is there'
   service,
 }) => {
   portal.tables[ZONES.source.layerUrl] = null;
+  portal.indicators = [LOCATED];
   service.seed(ID, pageWith(['schematic-map']));
   await open(page);
   await select(page);
@@ -388,6 +412,7 @@ test('codes written in another way: the map says so, with one of each side', asy
 }) => {
   const table = drawn(ZONE_ROWS).map((row) => ({ ...row, code: String(row.code).replace('Z0', '') }));
   portal.tables[ZONES.source.layerUrl] = table;
+  portal.indicators = [LOCATED];
   service.seed(ID, pageWith(['schematic-map']));
   await open(page);
   await expect(
