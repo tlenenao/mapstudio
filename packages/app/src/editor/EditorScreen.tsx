@@ -1,5 +1,5 @@
 import type { AppSettings, ComputedDocument, FrozenLayout } from '@mapstudio/core';
-import { type ChartProblem, DEFAULT_THEME, pageOf } from '@mapstudio/core';
+import { type ChartProblem, pageOf } from '@mapstudio/core';
 import { Banner } from '@mapstudio/ui';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -10,6 +10,7 @@ import { createComposer } from '../page/compose.ts';
 import type { Saving } from '../persistence/useSync.ts';
 import { createMeasurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
+import { pageThemeOf, ranked } from '../theme.ts';
 import { blockOf, nameOf } from './announce.ts';
 import { Canvas } from './Canvas.tsx';
 import styles from './editor.module.css';
@@ -132,7 +133,8 @@ export function EditorScreen({
     if (composerRef) composerRef.current = composer;
     const ask = () => {
       const { definition } = store.getState().history;
-      composer.request({ definition, theme: DEFAULT_THEME, results, metadata, timeZone });
+      const { theme } = pageThemeOf(definition);
+      composer.request({ definition, theme, results: ranked(definition, results), metadata, timeZone });
       composer.settled().catch(() => setFailed(true));
     };
     ask();
@@ -144,6 +146,7 @@ export function EditorScreen({
 
   const warnings = [
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
+    ...(composition && pageThemeOf(composition.definition).unknown ? [texts.page.goneSkin] : []),
     ...(composition ? warningsOf(composition) : []),
   ];
   return (

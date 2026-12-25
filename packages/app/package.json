@@ -9,6 +9,7 @@
     "@mapstudio/auth": "workspace:*",
     "@mapstudio/core": "workspace:*",
     "@mapstudio/data": "workspace:*",
+    "@mapstudio/map": "workspace:*",
     "@mapstudio/ui": "workspace:*",
     "@tanstack/react-query": "5.108.9",
     "@tiptap/core": "3.35.3",

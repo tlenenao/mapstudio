@@ -1,6 +1,7 @@
 import {
   type BlockOf,
   computedBlockSchema,
+  contrastRatio,
   type DataResult,
   DEFAULT_THEME,
   describeChart,
@@ -9,8 +10,12 @@ import {
   inputOf,
   neutralOptions,
   neutralRequest,
+  type PageTheme,
   prepareCharts,
   type Rect,
+  SKINS,
+  type SvgNode,
+  themeOf,
 } from '@mapstudio/core';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { masked, resultOf, textsOf, ZONES } from '../../../core/src/charts/testing/index.ts';
@@ -43,11 +48,16 @@ const ready = (result: DataResult): BlockData => ({ status: 'ready', result });
 const RECT = { x: 10, y: 20, width: 80, height: 50 };
 
 /** Always one that the schema of the document accepts. */
-async function drawn(block: BlockOf<'kpi' | 'chart'>, data: BlockData, rect: Rect = RECT) {
+async function drawn(
+  block: BlockOf<'kpi' | 'chart'>,
+  data: BlockData,
+  rect: Rect = RECT,
+  theme: PageTheme = DEFAULT_THEME,
+) {
   const content = await contentOf(block, {
     rect,
     grid: gridOf('a4-portrait', 'standard'),
-    theme: DEFAULT_THEME,
+    theme,
     data,
     measurer: fakeMeasurer().measurer,
   });
@@ -166,5 +176,84 @@ describe('without a value', () => {
     expect(altOf(kpi, loading)).toBe(alt);
     // Neither does the text of the author claim that it is current.
     expect(altOf({ ...kpi, alt: 'Deux cent quarante' }, loading)).toMatch(/^Mise à jour en cours\./);
+  });
+});
+
+describe('a skin', () => {
+  const themes = SKINS.map(({ id }) => themeOf(`${id}@1`, SKINS) as PageTheme);
+  const themed = (id: string) => themes.find(({ ref }) => ref === `${id}@1`) as PageTheme;
+  const all = (node: SvgNode): SvgNode[] => [
+    node,
+    ...node.children.flatMap((child) => (typeof child === 'string' ? [] : all(child))),
+  ];
+  const paintsOf = (node: SvgNode) => new Set(all(node).flatMap(({ attributes: a }) => [a.fill, a.stroke]));
+  const at = (id: string, block: BlockOf<'kpi' | 'chart'>, data: BlockData, rect = RECT) =>
+    drawn(block, data, rect, themed(id));
+
+  it('puts a panel behind the figures, or a line above them', async () => {
+    for (const block of [kpi, chart]) {
+      const data = ready(block === kpi ? single : resultOf());
+      const [editorial, institutional, sober] = await Promise.all(
+        ['editorial', 'institutional', 'sober'].map((id) => at(id, block, data)),
+      );
+      expect(paintsOf(editorial?.drawing as SvgNode)).not.toContain(themed('editorial').colors.surface);
+      for (const [id, shown] of [
+        ['institutional', institutional],
+        ['sober', sober],
+      ] as const)
+        expect(shown?.drawing.children[0]).toMatchObject({
+          attributes: { fill: themed(id).colors.surface },
+        });
+      expect(paintsOf(institutional?.drawing as SvgNode)).toContain(themed('institutional').colors.primary);
+    }
+  });
+  it('writes a title that is read on its band', async () => {
+    const { caption, drawingRect } = await at('institutional', chart, ready(resultOf()));
+    const { primary, onPrimary } = themed('institutional').colors;
+    expect(caption[0]?.style.color).toBe(onPrimary);
+    expect(contrastRatio(onPrimary, primary)).toBeGreaterThanOrEqual(4.5);
+    // Inside its panel, on both sides.
+    const [line] = caption[0]?.lines ?? [];
+    expect(line?.x).toBeGreaterThan(1);
+    expect((line?.x ?? 0) + (line?.width ?? 0)).toBeLessThan(RECT.width - 1);
+    expect(drawingRect).toEqual({ x: 0, y: 0, width: RECT.width, height: RECT.height });
+  });
+  it('gives an indicator its colour, by its rank on the page', async () => {
+    for (const { ref, series } of themes) {
+      const [id = ''] = ref.split('@');
+      for (const rank of [0, 1, 8]) {
+        const { drawing } = await at(id, chart, { ...ready(resultOf()), rank });
+        const own = series[rank % 8] as string;
+        // Without its panel, which has the colour of the page.
+        const paints = paintsOf(drawing.children.at(-1) as SvgNode);
+        expect(paints).toContain(own);
+        for (const other of series.filter((color) => color !== own)) expect(paints).not.toContain(other);
+      }
+    }
+  });
+  it('writes a figure in the colour of its indicator, still read when it is pale', async () => {
+    for (const { ref, titleWeight } of themes)
+      for (const data of [ready(single), { status: 'loading', previous: single } as const]) {
+        const { drawing } = await at(ref.split('@')[0] as string, kpi, { ...data, rank: 1 });
+        const figure = all(drawing).find(({ children }) => children[0] === '240');
+        expect(figure?.attributes['font-weight']).toBe(titleWeight);
+        expect(contrastRatio(figure?.attributes.fill ?? '', '#ffffff')).toBeGreaterThan(4.5);
+      }
+  });
+  it('stays valid in any frame', async () => {
+    for (const { ref } of themes)
+      for (const [width, height] of [
+        [80, 5],
+        [4, 60],
+        [1, 1],
+      ] as const)
+        for (const block of [kpi, chart])
+          for (const data of [ready(single), { status: 'loading' }, { status: 'error', message: 'Refusé' }])
+            await at(ref.split('@')[0] as string, block, data as BlockData, { ...RECT, width, height });
+  });
+  it('pales every colour of a drawing that is being read again, but not its panel', async () => {
+    const now = await at('sober', kpi, { status: 'loading', previous: single });
+    expect(now.drawing.children[0]).toMatchObject({ attributes: { fill: themed('sober').colors.surface } });
+    expect(now.drawing.attributes.fill).not.toBe('#000000');
   });
 });

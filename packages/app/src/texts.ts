@@ -4,6 +4,7 @@ import {
   type ChartProblem,
   type FormatId,
   PROBLEMS,
+  type SkinBase,
   type SlotId,
 } from '@mapstudio/core';
 
@@ -347,7 +348,8 @@ export const texts = {
       'not-ordered': 'ces groupes ne se suivent pas dans un ordre',
       ...PROBLEMS,
     } satisfies Record<ChartProblem, string>,
-    impossible: (reason: string, kinds: string) => `Impossible, ${reason} : ${kinds}.`,
+    impossible: 'Formes impossibles avec ces données :',
+    impossibleOne: (kind: string, reason: string) => `${kind} : ${reason}.`,
     errors: {
       number: (min: number, max: number) => `Un nombre entier de ${min} à ${max}.`,
       tooLong: (max: number) => `${max} caractères au plus.`,
@@ -355,6 +357,22 @@ export const texts = {
       day: 'Un jour de 1900 à 2200.',
       order: 'Le dernier jour doit suivre le premier.',
     },
+  },
+  page: {
+    title: 'Apparence',
+    skin: 'Habillage',
+    // By the look they start from.
+    skins: {
+      editorial: 'Titres à empattements, une couleur et des gris',
+      institutional: 'Bandeaux pleins, plusieurs couleurs',
+      sober: 'Titres fins, une couleur sur fond pâle',
+    } satisfies Record<SkinBase, string>,
+    // The label of the history.
+    chosen: (skin: string) => `Habillage : ${skin}`,
+    firstSkin:
+      'Cette infographie garde son habillage d’origine. En choisir un autre change toute la page, sans toucher aux textes ni aux données.',
+    goneSkin: 'L’habillage de cette infographie n’est plus disponible. Voici l’habillage Éditorial.',
+    notLoaded: 'Les réglages de la page n’ont pas pu être chargés.',
   },
   export: {
     open: 'Exporter…',
