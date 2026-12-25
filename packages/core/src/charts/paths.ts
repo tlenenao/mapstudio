@@ -41,6 +41,13 @@ export function ringPath(from: number, to: number, inner: number, outer: number)
   }
   // Too thin for an arc.
   if (angle <= 1e-6) return `M${at(from, outer)}L${at(to, inner)}Z`;
+  // Almost the whole: once rounded, its two ends may be one point, between which no arc is drawn. Two halves again.
+  if (angle > 1.9 * Math.PI) {
+    const middle = from + angle / 2;
+    const there = [middle, to].map((end) => arc(outer, false, true, end)).join('');
+    const back = [middle, from].map((end) => arc(inner, false, false, end)).join('');
+    return `M${at(from, outer)}${there}L${at(to, inner)}${back}Z`;
+  }
   const large = angle >= Math.PI;
   return `M${at(from, outer)}${arc(outer, large, true, to)}L${at(to, inner)}${arc(inner, large, false, from)}Z`;
 }
