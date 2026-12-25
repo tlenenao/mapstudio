@@ -3,9 +3,11 @@ import {
   availableCharts,
   chartKindSchema,
   type Definition,
+  loadedFigures,
   missingCharts,
   pageOf,
   prepareCharts,
+  tableProblem,
 } from '@mapstudio/core';
 import type { DataClient } from '@mapstudio/data';
 import { Button } from '@mapstudio/ui';
@@ -232,7 +234,9 @@ export function SidePanel({
               pageEntity={definition.parameters.entity}
               edit={edit}
               chart={choices && { choices, page: definition.parameters, look: lookOf(block), spaceOf }}
-              forms={availableCharts().length}
+              forms={
+                availableCharts().length + Number(tableProblem() === null) + Number(loadedFigures() !== null)
+              }
             />
           </>
         )}
@@ -273,7 +277,7 @@ export function SidePanel({
         <>
           {menu}
           {indicators.length === 0 && <p>{texts.blocks.noIndicator}</p>}
-          {pageOf(definition).blocks.length === 0 && <p>{texts.blocks.empty}</p>}
+          {pageOf(definition).blocks.length === 0 && !isChoosing && <p>{texts.blocks.empty}</p>}
           {block?.type === 'text' && editing !== block.id && (
             <p>{isAutoSources(block) ? texts.blocks.automatic : texts.blocks.write}</p>
           )}

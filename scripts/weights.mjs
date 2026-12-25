@@ -12,12 +12,17 @@ const otherCharts = ['amounts', 'time', 'relations', 'dots', 'maps'].map(
   (family) => `${shapes}/${family}.ts`,
 );
 // The highlight, the annotations and the small multiples.
+const tables = '../core/src/charts/table.ts';
+const figures = '../core/src/charts/figures.ts';
+// The questions, the forms with their thumbnails, and the options, once a chart is asked for or selected.
+const choices = 'src/blocks/choices.ts';
 const chartOptions = '../core/src/charts/annotate.ts';
 const editor = [
   ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/blocks/BlockPanel.tsx'],
   ...['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx', 'src/panel/PagePanel.tsx'],
 ];
 // The modules of each screen, with their static imports and the Workers they start. A module loaded on demand counts only if named here.
+// `with`: what is there before, and is not counted.
 const budgets = [
   { screen: 'library', limit: 150, modules: ['index.html', 'src/routes/Library.tsx'] },
   { screen: 'editor', limit: 350, modules: editor },
@@ -34,6 +39,24 @@ const budgets = [
     screen: 'editor, with every chart',
     limit: Number.POSITIVE_INFINITY,
     modules: [...editor, basicCharts, chartOptions, ...otherCharts],
+  },
+  {
+    screen: 'editor, with the choice of a chart',
+    limit: Number.POSITIVE_INFINITY,
+    modules: [...editor, basicCharts, choices],
+  },
+  // A page that has them all, beyond the editor.
+  {
+    screen: 'chart forms',
+    limit: 40,
+    modules: [...otherCharts, tables],
+    with: [...editor, basicCharts, chartOptions],
+  },
+  {
+    screen: 'key figures',
+    limit: Number.POSITIVE_INFINITY,
+    modules: [figures],
+    with: [...editor, basicCharts],
   },
   // Once a page or a block is about an entity. Only told, too.
   {
@@ -121,7 +144,7 @@ if (Object.hasOwn(manifest, maps)) {
   console.log(`maps SDK: ${total.toFixed(1)} KB, no limit`);
 } else console.log('maps SDK: not in this build');
 
-for (const { screen, limit, modules } of budgets) {
+for (const { screen, limit, modules, with: before = [] } of budgets) {
   const files = new Map();
   for (const module of modules) {
     if (Object.hasOwn(manifest, module)) addFiles(module, files);
@@ -135,6 +158,9 @@ for (const { screen, limit, modules } of budgets) {
     console.error(`${screen}: ${pictograms} must load on demand`);
     process.exitCode = 1;
   }
+  const there = new Map();
+  for (const module of before) if (Object.hasOwn(manifest, module)) addFiles(module, there);
+  for (const file of there.keys()) files.delete(file);
   const weights = [...files].map(([file, module]) => ({ module, weight: kilobytes(file) }));
   const total = weights.reduce((sum, { weight }) => sum + weight, 0);
   const allowed = Number.isFinite(limit) ? ` of ${limit}` : ', no limit';

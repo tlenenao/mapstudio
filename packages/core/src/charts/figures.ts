@@ -1,5 +1,5 @@
-import type { DataResult, PageTheme, SvgNode } from '../schema/index.ts';
-import { readable, tint } from '../theme/colors.ts';
+import type { SvgNode } from '../schema/index.ts';
+import { tint } from '../theme/colors.ts';
 import { describeKpi } from './describe.ts';
 import {
   ASCENT,
@@ -25,12 +25,10 @@ import { marksOf, valuesOf } from './points.ts';
 import { axisOf, domainOf } from './scales.ts';
 import { type ChartInput, PROBLEMS } from './shape.ts';
 import { notesOf, readingOf } from './shapes/reading.ts';
+import { formatTarget, HALO, isTooLarge } from './target.ts';
 
 export type FigureKind = 'figure' | 'sparkline' | 'gauge' | 'progress';
 const capital = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
-
-// As for the values of a chart: beyond, a difference or a margin would not be a number.
-export const isTooLarge = (value: number | null | undefined) => Math.abs(value ?? 0) > 1e300;
 
 /** Why this figure cannot be drawn. A total that is not there is said by the figure. */
 export function figureProblem(
@@ -67,10 +65,6 @@ export function renderFigure(
     return (kind === 'sparkline' ? sparkline : progress)(pen, input, above);
   });
 }
-
-// On the paper, and on the panel that may be behind the block.
-export const onPage = ({ colors }: PageTheme, color: string): string =>
-  readable(readable(color, colors.surface, 3), colors.background, 3);
 
 // The shape of a series, from zero, without an axis. Its last value is marked.
 function sparkline(pen: Pen, { result }: ChartInput, above: Above): SvgNode[] | null {
@@ -132,14 +126,6 @@ function sparkline(pen: Pen, { result }: ChartInput, above: Above): SvgNode[] | 
   ];
 }
 
-// Around a line that crosses marks of any colour.
-export const HALO = 0.25;
-// What a person typed keeps its own decimals: it is not a measure. At most 6, as in an indicator.
-export function formatTarget(value: number, { decimals, unit }: DataResult): string {
-  let own = decimals;
-  while (own < 6 && Number(value.toFixed(own)) !== value) own++;
-  return formatNumber(value, { decimals: own, unit: unit === '%' ? '%' : '' });
-}
 const targetName = (label: string) => clean(label) || 'Objectif';
 
 // Never rounded up to a target that is not reached.

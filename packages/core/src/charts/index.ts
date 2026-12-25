@@ -13,6 +13,7 @@ export {
   hiddenAnnotations,
   inputOf,
   isAdvice,
+  loadedFigures,
   loadFigures,
   loadTable,
   markAt,

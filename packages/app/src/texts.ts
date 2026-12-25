@@ -286,7 +286,8 @@ export const texts = {
       indicator: 'Indicateur',
       others: ['Deuxième indicateur', 'Troisième indicateur'],
       noOther: 'Aucun',
-      othersDrawnBy: 'Dessiné par « Haltères », « Nuage de points », « Bulles » et les tableaux.',
+      othersDrawnBy:
+        'Dessiné par «\u00a0Haltères\u00a0», «\u00a0Nuage de points\u00a0», «\u00a0Bulles\u00a0» et les tableaux.',
       wholeFirst:
         'Mettez l’effectif total en premier : avec un petit effectif en premier, tout le bloc est souvent masqué.',
       newer: 'Une version plus récente existe.',
@@ -295,7 +296,8 @@ export const texts = {
       noReference: 'Aucune',
       goneReference: 'Référence supprimée',
       needsEntity: 'Choisissez un territoire : la référence est plus large que lui.',
-      drawnBy: 'Dessinée par les formes « Barres avec référence » et « Barres avec objectif ».',
+      drawnBy:
+        'Dessinée par les formes «\u00a0Barres avec référence\u00a0» et «\u00a0Barres avec objectif\u00a0».',
       gone: 'Indicateur supprimé',
       unread: 'Indicateur non lu',
       numbered: (name: string, version: number) => `${name} (version ${version})`,

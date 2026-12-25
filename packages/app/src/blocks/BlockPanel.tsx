@@ -11,7 +11,7 @@ type BlockPanelProps = SettingsProps & {
   data: BlockData | null;
   /** Null for a key figure. */
   chart: ChartSettings | null;
-  /** How many forms of chart are loaded: the panel reads their list, which grows when a file comes late. */
+  /** How many forms are loaded, tables and key figures too: the panel reads them, and a file may come late. */
   forms: number;
 };
 // The place of the block changes at each press of an arrow, and shows nowhere here.

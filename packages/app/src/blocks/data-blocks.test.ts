@@ -16,11 +16,13 @@ import { DataFields } from './DataFields.tsx';
 import {
   addSources,
   append,
+  canSplit,
   changeIndicator,
   dataBlock,
   emptyText,
   hasAutoSources,
   insertData,
+  tidy,
   updateIndicators,
 } from './data-blocks.ts';
 
@@ -39,6 +41,38 @@ const insert = (store: Store, id: string, type: 'kpi' | 'chart' = 'kpi') =>
   store
     .getState()
     .change('insérer', (draft) => insertData(draft, dataBlock(type, id, REPAIRS), `sources-${id}`));
+
+describe('what the client can answer', () => {
+  const zone = { kind: 'dimension', dimension: 'zone', limit: 10 } as const;
+  const outcome = { kind: 'dimension', dimension: 'outcome', limit: 4 } as const;
+  const request = (more: Partial<DataRequest>): DataRequest => ({
+    ...neutralRequest(),
+    ...{ indicator: 'repairs@1', groupBy: zone, compare: 'none' },
+    ...more,
+  });
+  it('two groupings of different fields', () => {
+    expect(canSplit(REPAIRS, zone, outcome)).toBe(true);
+    expect(canSplit(REPAIRS, zone, zone)).toBe(false);
+    expect(canSplit(REPAIRS, { kind: 'none' }, outcome)).toBe(false);
+    expect(canSplit(undated, zone, { kind: 'time', unit: 'month' })).toBe(false);
+  });
+  it('what became impossible is taken away, and the rest stays', () => {
+    const same = request({ splitBy: zone });
+    tidy(same, REPAIRS);
+    expect(same.splitBy).toBeNull();
+    const other = request({ splitBy: outcome });
+    tidy(other, REPAIRS);
+    expect(other.splitBy).toEqual(outcome);
+    const mean = request({ normaliseBy: 'residents' });
+    tidy(mean, { ...REPAIRS, measure: { kind: 'mean', field: 'wait_min' } });
+    expect(mean.normaliseBy).toBeNull();
+  });
+  it('a new table is one that the definition accepts', () => {
+    expect(blockSchema.parse(dataBlock('table', 't', plain))).toMatchObject({
+      ...{ type: 'table', title: null, data: { request: { groupBy: { kind: 'none' } } } },
+    });
+  });
+});
 
 describe('inserting data', () => {
   it('adds the sources with the first block, in one step, and only then', () => {

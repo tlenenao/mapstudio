@@ -25,25 +25,25 @@ export function Choice({
 }): ReactNode {
   const id = useId();
   return (
-    <button
-      type="button"
-      className={`${styles.choice} ${picture === undefined ? '' : styles.form}`}
-      aria-labelledby={`${id}-name`}
-      aria-describedby={note ? `${id}-note` : undefined}
-      aria-disabled={isRefused || undefined}
-      aria-pressed={isChosen}
-      onClick={() => isRefused || onChoose()}
-    >
+    // The button covers all of it, and is only called by its name.
+    <div className={`${styles.choice} ${picture === undefined ? '' : styles.form}`}>
       {picture}
-      <span id={`${id}-name`} className={styles.name}>
+      <button
+        type="button"
+        className={styles.name}
+        aria-describedby={note ? id : undefined}
+        aria-disabled={isRefused || undefined}
+        aria-pressed={isChosen}
+        onClick={() => isRefused || onChoose()}
+      >
         {name}
-      </span>
+      </button>
       {note && (
-        <span id={`${id}-note`} className={styles.note}>
+        <span id={id} className={styles.note}>
           {note}
         </span>
       )}
-    </button>
+    </div>
   );
 }
 

@@ -116,7 +116,13 @@ export function FormFields({
     <li key={form}>
       <Choice
         name={texts.blocks.kinds[form]}
-        note={problem ? say.refused[problem] : ''}
+        note={
+          !problem
+            ? ''
+            : form === 'bullet' && problem === 'needs-reference'
+              ? say.noLevel
+              : say.refused[problem]
+        }
         isRefused={problem !== null && form !== kind}
         isChosen={form === kind}
         onChoose={() =>
@@ -125,9 +131,7 @@ export function FormFields({
           })
         }
         picture={
-          problem ? (
-            <span className={styles.thumbnail} />
-          ) : (
+          problem ? undefined : (
             <Thumbnail {...{ id: block.id, kind: form, loaded, options: drawn, look, spaceOf }} />
           )
         }

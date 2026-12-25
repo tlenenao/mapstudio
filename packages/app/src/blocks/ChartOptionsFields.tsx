@@ -59,8 +59,10 @@ function Value({
 export function TargetFields({
   target,
   onChange,
+  description = say.noTarget,
 }: {
   target: Target;
+  description?: string;
   onChange: (target: Target, field: string) => void;
 }): ReactNode {
   return (
@@ -74,7 +76,7 @@ export function TargetFields({
           const value = numberIn(text);
           onChange(value === null ? null : { value, label: target?.label ?? say.target }, 'target');
         }}
-        description={say.noTarget}
+        description={description}
       />
       {target && (
         <Checked
@@ -141,7 +143,7 @@ function newAnnotation(name: AnnotationName, points: Points): Annotation {
     case 'event':
       return { kind: 'event', key, label: say.kinds.event };
     case 'callout':
-      return { kind: 'callout', key, label: '' };
+      return { kind: 'callout', key, label: say.kinds.callout };
   }
 }
 
@@ -239,7 +241,7 @@ function AnnotationFields({
         <Checked
           label={say.words}
           value={label}
-          check={(kind === 'event' ? required : words)(kind === 'callout' ? 120 : 80)}
+          check={(kind === 'event' || kind === 'callout' ? required : words)(kind === 'callout' ? 120 : 80)}
           onChange={(text) =>
             onChange((one) => {
               one.label = text;
@@ -330,16 +332,15 @@ export function ChartOptionsFields({
   const isSplit = block.data.from === 'catalogue' && block.data.request.splitBy !== null;
   return (
     <>
-      {(kind === 'bullet' || options.target) && (
-        <TargetFields
-          target={options.target}
-          onChange={(target, field) =>
-            change((options) => {
-              options.target = target;
-            }, field)
-          }
-        />
-      )}
+      <TargetFields
+        target={options.target}
+        description={say.targetDrawnBy}
+        onChange={(target, field) =>
+          change((options) => {
+            options.target = target;
+          }, field)
+        }
+      />
       {(isSplit || options.multiples) && PANELS.includes(kind) && (
         <label className={styles.check}>
           <input
