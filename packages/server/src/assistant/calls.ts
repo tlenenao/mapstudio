@@ -4,6 +4,8 @@ import { ApiFailure } from '../failure.ts';
 import type { Usage } from './gateway.ts';
 
 const KEPT_MS = 90 * 24 * 3_600_000;
+// Far more than the longest call.
+const LOST_MS = 10 * 60_000;
 
 type Call = Omit<
   Database['assistant_calls'],
@@ -34,6 +36,13 @@ export function createCalls(
       await database
         .deleteFrom('assistant_calls')
         .where('created_at', '<', new Date(start.getTime() - KEPT_MS))
+        .execute();
+      // The database did not answer at their end, or the service was cut.
+      await database
+        .updateTable('assistant_calls')
+        .set({ status: 'unavailable' })
+        .where('status', '=', 'open')
+        .where('created_at', '<', new Date(start.getTime() - LOST_MS))
         .execute();
       const id = newId();
       const unknown = { input_tokens: null, output_tokens: null, ms: null };

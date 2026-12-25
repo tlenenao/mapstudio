@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import { type TurnEvent, turnRequestSchema } from '@mapstudio/core';
+import { holdsAddress, type TurnEvent, turnRequestSchema, withoutAddress } from '@mapstudio/core';
 import type { FastifyInstance } from 'fastify';
 import type { Dependencies } from '../app.ts';
 import { ApiFailure, parse, reasonOf } from '../failure.ts';
@@ -13,12 +13,13 @@ import { createSimulated } from './simulated.ts';
 export type AssistantConfig = AssistantSettings & { perDay: number };
 
 const CALLS_AT_ONCE = 10;
-const MAX_BYTES = 128 * 1024;
+// The largest context, answer to repair and history, with three bytes for each sign.
+const MAX_BYTES = 384 * 1024;
 // The browser gives up after 20 seconds without a line.
 const BEAT_MS = 5000;
 const LEFT = 'CLIENT_LEFT';
-// Pasted by mistake. `%3D`: inside another address.
-const SECRET = /token(=|%3D)\S|\bBearer\s+\S/i;
+// A JSON pointer in an answer: letters, never a value.
+const POINTER = /^[\w/-]*$/;
 
 const line = (event: TurnEvent) => `${JSON.stringify(event)}\n`;
 
@@ -48,23 +49,42 @@ export function assistantRoutes(app: FastifyInstance, settings: AssistantConfig,
       : createProvider(settings, { ...dependencies, portalUrl });
   const calls = createCalls(dependencies, settings.perDay);
   // The person of each call in progress. In memory: one process only (ADR-30).
-  const running = new Set<string>();
+  const running = new Map<string, AbortController>();
 
   app.post('/assistant/turns', { bodyLimit: MAX_BYTES }, async ({ body, user, log }, reply) => {
     const { username } = user;
     const turn = parse(turnRequestSchema, body);
-    if (SECRET.test(turn.request)) throw new ApiFailure('invalid', { path: '/request' });
-    if (turn.history.some(({ request }) => SECRET.test(request)))
+    // Pasted by mistake. `assistContextSchema` refuses those of the context.
+    if (holdsAddress(turn.request)) throw new ApiFailure('invalid', { path: '/request' });
+    if (turn.history.some(({ request, say }) => holdsAddress(request) || holdsAddress(say)))
       throw new ApiFailure('invalid', { path: '/history' });
+    if (turn.repair?.problems.some(({ path }) => !POINTER.test(path)))
+      throw new ApiFailure('invalid', { path: '/repair' });
+    // Written by the model: its address is what is to be repaired.
+    const repair = turn.repair && { ...turn.repair, answer: withoutAddress(turn.repair.answer) };
     if (running.size >= CALLS_AT_ONCE || running.has(username)) throw new ApiFailure('busy');
-    running.add(username);
+    const stop = new AbortController();
+    running.set(username, stop);
+    // Not the place of a later call.
+    const release = () => {
+      if (running.get(username) === stop) running.delete(username);
+    };
+    let left = () => {};
+    const leave = () => {
+      stop.abort(new ApiFailure('unavailable', { reason: LEFT }));
+      release();
+      left();
+    };
+    reply.raw.once('close', leave);
+    // While the portal answered: no event will say it.
+    if (reply.raw.closed) leave();
     const close = await calls
       .open({
         ...{ author: username, provider: provider.name, model: provider.model },
-        ...{ prompt_version: PROMPT_VERSION, step: turn.step, repaired: turn.repair !== null },
+        ...{ prompt_version: PROMPT_VERSION, step: turn.step, repaired: repair !== null },
       })
       .catch((error) => {
-        running.delete(username);
+        release();
         throw error;
       });
 
@@ -73,25 +93,21 @@ export function assistantRoutes(app: FastifyInstance, settings: AssistantConfig,
     const end = async (status: Parameters<typeof close>[0], usage: Usage = null) => {
       if (isOver) return;
       isOver = true;
-      running.delete(username);
+      release();
       await close(status, usage).catch((error) =>
         log.error({ reason: reasonOf(error) }, 'assistant call not written'),
       );
     };
-    const stop = new AbortController();
-    const leave = () => {
-      stop.abort(new ApiFailure('unavailable', { reason: LEFT }));
-      void end('left');
-    };
-    reply.raw.once('close', leave);
-    // While the database answered: no event will say it.
-    if (reply.raw.closed) leave();
+    left = () => void end('left');
+    if (stop.signal.aborted) left();
 
     async function* lines() {
       try {
         // At once: the answer has started.
         yield line({ say: '' });
-        const pieces = withBeats(takeTurn({ ...turn, step: turn.step as 1 | 2 | 3 }, provider, stop.signal));
+        const pieces = withBeats(
+          takeTurn({ ...turn, repair, step: turn.step as 1 | 2 | 3 }, provider, stop.signal),
+        );
         let next = await pieces.next();
         for (; !next.done; next = await pieces.next()) yield line({ say: next.value });
         const { text, usage, isValid } = next.value;

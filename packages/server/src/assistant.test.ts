@@ -183,6 +183,9 @@ describeWithDatabase('the assistant', () => {
       'https://portal.example/#access_token=token-amber',
       'https://portal.example/?u=%3Ftoken%3Dtoken-amber',
       'avec Bearer token-amber',
+      ...['Bearer%20token-amber', 'Bearer: token-amber', '{"token":"token-amber"}', 'token: token-amber'],
+      ...['to\u200bken=token-amber', 'token%253Dtoken-amber', 'mot de passe: token-amber'],
+      'http://192.0.2.3:6080/arcgis/admin',
     ]) {
       const refused = { status: 400, text: '{"error":"invalid","path":"/request"}' };
       expect(await send(service, turnOf({ request }))).toEqual(refused);
@@ -192,7 +195,14 @@ describeWithDatabase('the assistant', () => {
         text: '{"error":"invalid","path":"/history"}',
       });
     }
-    expect((await send(service, turnOf({ context: 'x'.repeat(128 * 1024) }))).status).toBe(413);
+    for (const [changes, path] of [
+      [{ history: [{ request: 'a', say: 'x?token=token-amber' }] }, '/history'],
+      [{ repair: { answer: '{}', problems: [{ code: 'schema', path: 'token=token-amber' }] } }, '/repair'],
+    ] as const) {
+      const text = JSON.stringify({ error: 'invalid', path });
+      expect(await send(service, turnOf(changes))).toEqual({ status: 400, text });
+    }
+    expect((await send(service, turnOf({ context: 'x'.repeat(384 * 1024) }))).status).toBe(413);
     expect(asked).toEqual([]);
     expect(await rows()).toEqual([]);
   });
@@ -309,6 +319,74 @@ describeWithDatabase('the assistant', () => {
     expect(eventsOf(text).at(-1)).toEqual({ text: REPLY });
     expect(await rows()).toMatchObject([{ status: 'valid' }]);
     await service.app.close();
+  });
+  test('a refused answer goes back without the address or the token that it holds', async () => {
+    const repair = {
+      answer: '{"say": "Voir http://192.0.2.3/x?token=token-amber ici"}',
+      problems: [{ code: 'schema', path: '/say' }],
+    };
+    expect((await send(serviceOf(MODEL), turnOf({ repair }))).status).toBe(200);
+    expect(asked[0]?.body).toContain('Voir … ici');
+    expect(asked[0]?.body).not.toMatch(/token-amber|192\.0\.2\.3/);
+  });
+  test('the largest context goes through, with a repair, in signs of several bytes', async () => {
+    const page = sampleContext();
+    const [first] = page.offer.indicators;
+    const dimensions = Array.from({ length: 20 }, (_, j) => ({ key: `d${j}`, name: '€'.repeat(35) }));
+    const long = { ...first, name: '€'.repeat(120), about: '€'.repeat(200), dimensions };
+    const indicators = Array.from({ length: 40 }, (_, i) => ({ ...long, key: `i${i}@1` }));
+    const body = turnOf({
+      context: { ...page, offer: { ...page.offer, indicators } },
+      repair: { answer: '€'.repeat(16_000), problems: [{ code: 'schema', path: '/result/actions/0/block' }] },
+    });
+    expect(JSON.stringify(body.context).length).toBeGreaterThan(60_000);
+    expect((await send(serviceOf(MODEL), body)).status).toBe(200);
+  });
+  test('left while the database answers: the place is free at once', async () => {
+    const service = serviceOf(MODEL);
+    await service.app.listen({ host: '127.0.0.1', port: 0 });
+    const { port } = service.app.server.address() as AddressInfo;
+    const post = (signal: AbortSignal | null = null) =>
+      globalThis.fetch(`http://127.0.0.1:${port}${URL_OF_TURNS}`, {
+        ...{ method: 'POST', body: JSON.stringify(turnOf()), signal },
+        headers: { 'content-type': 'application/json', 'x-esri-authorization': 'Bearer token-amber' },
+      });
+    const waiting = async () => {
+      const { rows } = await sql`select 1 from pg_locks where not granted`.execute(database);
+      return rows.length;
+    };
+    const first = new AbortController();
+    let second: Promise<Response> | undefined;
+    await database.transaction().execute(async (locked) => {
+      await sql`lock table assistant_calls in access exclusive mode`.execute(locked);
+      const cut = post(first.signal).catch(() => {});
+      await expect.poll(waiting).toBe(1);
+      first.abort();
+      await cut;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      second = post();
+      await expect.poll(waiting).toBe(2);
+    });
+    const response = await second;
+    expect(response?.status).toBe(200);
+    expect(await response?.text()).toContain('Voici la page.');
+    // The first one never went to the provider.
+    expect(asked).toHaveLength(1);
+    await expect
+      .poll(async () => (await rows()).map(({ status }) => status).sort())
+      .toEqual(['left', 'valid']);
+    await service.app.close();
+  });
+  test('a row whose end was not written is closed by a later call', async () => {
+    const service = serviceOf(MODEL);
+    await send(service);
+    await database.updateTable('assistant_calls').set({ status: 'open' }).execute();
+    service.clock.now += 9 * 60_000;
+    await send(service, turnOf(), 'jade');
+    expect((await rows())[0]).toMatchObject({ status: 'open' });
+    service.clock.now += 2 * 60_000;
+    await send(service, turnOf(), 'jade');
+    expect((await rows())[0]).toMatchObject({ author: 'amber', status: 'unavailable' });
   });
   test('a base that does not answer: no call, and the place is free again', async () => {
     const service = serviceOf(MODEL);
