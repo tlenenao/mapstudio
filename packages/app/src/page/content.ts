@@ -53,6 +53,15 @@ const surface = ({ width, height }: Pick<Rect, 'width' | 'height'>, theme: PageT
   children: [],
 });
 
+/** An empty area, where something will be, or should have been. */
+export function blank({ width, height }: Rect, theme: PageTheme): ComputedBlock['content'] {
+  const attributes = { viewBox: `0 0 ${width} ${height}` };
+  return {
+    ...{ kind: 'drawing', caption: [], drawingRect: { x: 0, y: 0, width, height } },
+    drawing: { tag: 'svg', attributes, children: [surface({ width, height }, theme)] },
+  };
+}
+
 // "Zone" becomes "zone", but an acronym stays as it is.
 const lower = (name: string) =>
   /^\p{Lu}\p{Lu}/u.test(name) ? name : name.replace(/^./u, (first) => first.toLowerCase());
@@ -331,7 +340,7 @@ export const titleTop = (theme: PageTheme, { body }: Grid): number =>
 
 // As wide as most values.
 const USUAL = '88,8 %';
-const isPlain = (shape: BlockOf<'shape'>['shape']) => shape === 'rectangle' || shape === 'line';
+export const isPlain = (shape: BlockOf<'shape'>['shape']) => shape === 'rectangle' || shape === 'line';
 export async function contentOf(block: Block, context: ContentContext): Promise<ComputedBlock['content']> {
   const { rect, grid, theme, measurer, role: shown } = context;
   if (block.type === 'text') {

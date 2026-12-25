@@ -217,7 +217,7 @@ export function createFakeService() {
     if (name === 'POST versions') return [201, nameVersion(id, body)];
     if (name === 'GET version') {
       const { revision, createdAt, definition, layout } = versionOf(id, version);
-      return [200, { id, revision, updatedAt: createdAt, definition, layout }];
+      return [200, { ...recordOf(id), revision, updatedAt: createdAt, definition, layout }];
     }
     if (name === 'POST version') return [200, restore(id, version, tab)];
     const request = changeRequestSchema.safeParse(body);

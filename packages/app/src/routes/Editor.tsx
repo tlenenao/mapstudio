@@ -25,6 +25,7 @@ const Reader = lazy(() => import('../reader/Reader.tsx'));
 
 /** One definition, from its opening to the next one, which takes a new `key`. Not rendered at each step of a save. */
 const Page = memo(function Page({
+  id,
   saving,
   content,
   readOnly,
@@ -33,6 +34,7 @@ const Page = memo(function Page({
   account,
   onExportLost,
 }: {
+  id: string;
   saving: Saving;
   content: NonNullable<SaveView['content']>;
   readOnly: boolean;
@@ -68,6 +70,7 @@ const Page = memo(function Page({
   });
   return (
     <EditorScreen
+      definitionId={id}
       store={store}
       settings={data.settings}
       session={data}
@@ -120,6 +123,7 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
       {saving && view?.content ? (
         <Page
           key={view.content.key}
+          id={id}
           saving={saving}
           content={view.content}
           readOnly={view.state.readOnly}

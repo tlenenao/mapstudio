@@ -56,7 +56,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
   const versions = useVersions(data, definition);
   const { host, composer, composition, failed, again } = useComposition({
     ...{ store, settings: data.settings, entities: data.data.entities },
-    ...{ versions, results, metadata, saved: layout },
+    ...{ versions, results, metadata, saved: layout, images: { auth: data.auth, definition: id } },
   });
   const hasMap = pageOf(definition).blocks.some(({ type }) => type === 'map');
   const { maps, shown, ...ofMaps } = useMaps(data, hasMap);

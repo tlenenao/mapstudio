@@ -17,7 +17,7 @@ import {
 import { type DataBlock, isData } from '../data/bindings.ts';
 import { insertBlock } from '../editor/placement.ts';
 
-export type WrittenRole = Extract<BlockOf<'text'>['role'], 'title' | 'subtitle' | 'body' | 'takeaways'>;
+export type WrittenRole = BlockOf<'text'>['role'];
 export const refOf = ({ id, version }: Indicator) => `${id}@${version}`;
 
 function groupFor({ dimensions: [dimension], date }: Indicator): GroupBy {
@@ -52,7 +52,10 @@ export function dataBlock(type: DataBlock['type'], id: string, indicator: Indica
       };
 }
 
-const SLOTS = { title: 'banner', subtitle: 'banner', body: 'main', takeaways: 'side' } as const;
+const SLOTS: Record<WrittenRole, SlotId> = {
+  ...{ overline: 'banner', title: 'banner', subtitle: 'banner', standfirst: 'banner' },
+  ...{ body: 'main', quote: 'main', takeaways: 'side', note: 'footer', sources: 'footer' },
+};
 export const emptyText = (role: WrittenRole, id: string): Block => ({
   // The takeaways come from the data. The others are written by the author, who may ask for the automatic one.
   ...{ id, type: 'text', role, mode: role === 'takeaways' ? 'auto' : 'locked', alt: null, text: [] },

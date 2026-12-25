@@ -23,6 +23,18 @@
   align-self: center;
   font-weight: 700;
 }
+.family {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ms-space-2);
+  width: 100%;
+
+  & > span {
+    width: 100%;
+    color: var(--ms-color-muted);
+    font-size: var(--ms-text-small);
+  }
+}
 .lost {
   display: grid;
   gap: var(--ms-space-2);

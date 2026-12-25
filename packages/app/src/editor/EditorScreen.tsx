@@ -67,6 +67,7 @@ export function EditorScreen({
   store,
   settings,
   session,
+  definitionId,
   entities,
   versions,
   results,
@@ -79,9 +80,11 @@ export function EditorScreen({
   composerRef,
   onComposed,
   measurer,
-}: PageSource & {
+}: Omit<PageSource, 'images'> & {
   // For the maps. Without it, they are only a frame.
   session?: MapSession;
+  // Where it is stored: the images of someone else are read through it.
+  definitionId?: string;
   // Reads again the data that failed. The forms of chart are asked for again here.
   onRetry: () => void;
   // The session, at the top of the screen.
@@ -95,6 +98,7 @@ export function EditorScreen({
   const announce = useCallback((text: string) => setMessage(({ count }) => ({ text, count: count + 1 })), []);
   const { host, composer, composition, failed, again } = useComposition({
     ...{ store, settings, entities, versions, results, metadata, saved, composerRef, onComposed, measurer },
+    images: session && { auth: session.auth, definition: definitionId },
   });
   const blockSpace = useCallback(
     async (id: string) => {
@@ -161,6 +165,7 @@ export function EditorScreen({
           again();
         }}
         spaceOf={blockSpace}
+        layout={composition?.layout}
         announce={announce}
       >
         {/* Always mounted, as the other region: one added with its text may not be announced. */}

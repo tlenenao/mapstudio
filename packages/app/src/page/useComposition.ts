@@ -1,3 +1,4 @@
+import type { Auth } from '@mapstudio/auth';
 import type { AppSettings, ComputedDocument, Entity, FrozenLayout } from '@mapstudio/core';
 import type { DataClient } from '@mapstudio/data';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
@@ -25,6 +26,8 @@ export type PageSource = {
   // By identifier of block.
   results: ReadonlyMap<string, BlockData>;
   metadata: ComputedDocument['metadata'];
+  // Whose images, and the definition that opens those of someone else. Read when the screen opens, and only then.
+  images?: { auth: Auth; definition?: string | undefined } | undefined;
   // The lines saved with the definition. Read when the screen opens, and only then.
   saved: FrozenLayout | null;
   // For what works on the page shown: `settled` gives the last document.
@@ -43,6 +46,7 @@ export function useComposition({
   versions,
   results,
   metadata,
+  images,
   saved,
   composerRef,
   onComposed,
@@ -101,6 +105,17 @@ export function useComposition({
 
   // Another try composes the page again, which asks again for the forms that did not load.
   const [tries, setTries] = useState(0);
+  // An image came, or failed.
+  const [arrived, setArrived] = useState(0);
+  const [source] = useState(
+    () =>
+      images && {
+        key: images.auth,
+        read: async (id: string) =>
+          (await import('./assets.ts')).assetsOf(images.auth).read(id, images.definition),
+        again: () => setArrived((count) => count + 1),
+      },
+  );
   useEffect(() => {
     if (!composer) return;
     if (composerRef) composerRef.current = composer;
@@ -113,6 +128,7 @@ export function useComposition({
         results: ranked(definition, results),
         metadata,
         timeZone: settings.timeZone,
+        objects: source && { ...source, tries },
         about: { ...settings, versions, entityName, isBehind: questionOf(definition) !== question },
       });
       composer.settled().catch(() => setFailed(true));
@@ -122,7 +138,10 @@ export function useComposition({
     return store.subscribe((state, before) => {
       if (state.history !== before.history) ask();
     });
-  }, [composer, composerRef, store, results, metadata, settings, versions, tries, entityName, question]);
+  }, [
+    ...[composer, composerRef, store, results, metadata, settings, versions, tries, arrived, source],
+    ...[entityName, question],
+  ]);
   const again = useCallback(() => setTries((count) => count + 1), []);
   return { host, composer, composition, failed, again };
 }

@@ -1,4 +1,4 @@
-import { type ExportRequest, type Indicator, newDefinition, pageOf } from '@mapstudio/core';
+import { type Block, type ExportRequest, type Indicator, newDefinition, pageOf } from '@mapstudio/core';
 import { type LayerRow, REPAIRS } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
 import { addSources, dataBlock } from '../src/blocks/data-blocks.ts';
@@ -207,4 +207,29 @@ test('Edge and Chrome are told nothing', async ({ page, service }) => {
   await open(page);
   await expect(figure(page, 'Vélos : 201, année 2024.')).toBeVisible();
   await expect(page.getByText(/n’est garanti que/)).toHaveCount(0);
+});
+
+test('the image that someone else put in the page is read through it', async ({ page, service, images }) => {
+  seed(service, READER);
+  const asset = '00000000-0000-4000-8000-00000000000a';
+  const drawing = {
+    tag: 'svg',
+    attributes: { viewBox: '0 0 2 1' },
+    children: [{ tag: 'path', attributes: { d: 'M0 0H2V1H0Z' }, children: [] }],
+  };
+  images.shared.set(asset, { type: 'application/json', body: Buffer.from(JSON.stringify(drawing)) });
+  const logo: Block = {
+    id: 'logo',
+    mode: 'locked',
+    type: 'image',
+    asset,
+    crop: { x: 0, y: 0, width: 1, height: 1 },
+    tone: 'original',
+    alt: 'Emblème de l’atelier',
+    placement: { mode: 'free', rect: { x: 120, y: 15, width: 60, height: 30 }, rotation: 0, z: 9 },
+  };
+  pageOf(service.find(ID).definition).blocks.push(logo);
+  await open(page);
+  await expect(figure(page, 'Emblème de l’atelier')).toBeVisible();
+  await expect(figure(page, 'Emblème de l’atelier').locator('path')).toHaveAttribute('d', /^M/);
 });

@@ -3,6 +3,7 @@ import {
   type Block,
   blocksOfSlot,
   type ChartKind,
+  contextOf,
   type Definition,
   type Entity,
   edit,
@@ -21,6 +22,7 @@ import { REPAIRS } from '@mapstudio/data/testing';
 import { beforeAll, describe, expect, it, test } from 'vitest';
 import { draw } from '../blocks/advice.ts';
 import { append, dataBlock, emptyText, insertData, refOf } from '../blocks/data-blocks.ts';
+import { type ObjectKind, objectBlock } from '../blocks/objects.ts';
 import { chooseInPanel, panelOffers } from '../blocks/testing.ts';
 import type { DataBlock } from '../data/bindings.ts';
 import type { VersionState } from '../data/useBlockData.ts';
@@ -460,6 +462,55 @@ describe('an action that is refused', () => {
   it('would break a limit of the definition', () => {
     const full = definitionOf(...Array.from({ length: 200 }, (_, i) => textBlock(`t-${i}`, 'main', i)));
     expect(applierOf({ do: 'add-text', role: 'body' }, full, toolsOf())).toEqual(impossible);
+  });
+});
+
+describe('a pictogram, an image, a shape or a QR code', () => {
+  const KINDS: ObjectKind[] = ['pictogram', 'image', 'shape', 'qr'];
+  const objects = KINDS.map((kind) => ({
+    ...objectBlock(kind, `${kind}-1`, { icon: 'house', url: 'https://atelier.example/bilan' }),
+    alt: 'Une description',
+  }));
+  const page = edited(base, (draft) => void pageOf(draft).blocks.push(...objects));
+
+  it.each(KINDS)('%s: is moved, sized and removed, and keeps the rest', (kind) => {
+    const id = `${kind}-1`;
+    const { placement: _, ...rest } = blockOf(page, id) as Block;
+    const { recipe } = applied({ do: 'move', block: id, slot: 'side', index: 0 }, page);
+    const moved = edited(page, recipe);
+    expect(blockOf(moved, id)).toMatchObject({ ...rest, placement: { slot: 'side' } });
+    const sized = applied({ do: 'resize', block: id, cols: 2, rows: 2 }, moved);
+    expect(blockOf(edited(moved, sized.recipe), id)).toMatchObject(rest);
+    expect(blockOf(edited(page, applied({ do: 'remove', blocks: [id] }, page).recipe), id)).toBeUndefined();
+  });
+  it.each(KINDS)('%s: has no data to set', (kind) => {
+    const block = `${kind}-1`;
+    const actions: Action[] = [
+      { do: 'set-indicator', block, indicator: 'delays@2' },
+      { do: 'set-chart', block, kind: 'bar' },
+      { do: 'set-compare', block, compare: 'previous-year' },
+    ];
+    for (const action of actions)
+      expect(applierOf(action, page, toolsOf())).toEqual({ refused: 'impossible' });
+  });
+  it('is untouched by the other actions', () => {
+    // But for its rank, when a block takes a place before it.
+    const held = (definition: Definition) =>
+      objects.map(({ id }) => {
+        const { placement, ...rest } = blockOf(definition, id) as Block;
+        return { ...rest, slot: placement.mode === 'grid' && placement.slot };
+      });
+    for (const [, action] of CASES)
+      expect(held(edited(page, applied(action, page).recipe))).toEqual(held(page));
+  });
+  it('tells the assistant its type and its slot, never what it holds', () => {
+    const { context } = contextOf({
+      ...{ definition: page, selection: [], request: 'Range la page', can: APPLIED },
+      settings: { subjects: [], indicators, skins: [] },
+      ...{ entities: [], templates: [], kinds: [], facts: [] },
+    });
+    expect(context.blocks.map(({ type }) => type)).toEqual(expect.arrayContaining(KINDS));
+    expect(JSON.stringify(context)).not.toMatch(/atelier\.example|Une description|house/);
   });
 });
 
