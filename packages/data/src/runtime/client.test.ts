@@ -1,4 +1,4 @@
-import { type DataRequest, type Indicator, neutralRequest } from '@mapstudio/core';
+import { type DataRequest, type Indicator, MAX_ZONES, neutralRequest } from '@mapstudio/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DataError, DataScope } from '../planner/plan.ts';
 import { FAILURE_RATE, PARTS, REPAIRS, WAIT_P90, WAIT_TIME } from '../testing/indicators.ts';
@@ -389,6 +389,31 @@ describe('rows and pages', () => {
       [0, 0, 0],
     ]);
   });
+  describe('every zone of a map, 300 at a time', () => {
+    const rows = make(800).map((row, i) => ({ ...row, zone_code: `C${i}`, zone_name: `Zone ${i}` }));
+    const everyZone = { ...byZone, groupBy: { ...byZone.groupBy, limit: MAX_ZONES + 1 } } as DataRequest;
+    const paging = { supportsPaginationOnAggregatedQueries: true };
+    test('all the pages are read', async () => {
+      serve(layerOf(rows, describedAs({ maxRecordCount: 300 }, paging)));
+      const { points, total } = await run(REPAIRS, everyZone);
+      expect([new Set(points.map(({ key }) => key)).size, points.length, total]).toEqual([800, 800, 800]);
+      expect(queriesSent().map(({ resultOffset }) => resultOffset)).toEqual([
+        undefined,
+        '300',
+        '600',
+        undefined,
+      ]);
+    });
+    test('a layer that cannot give the next page is refused, whether it says that it cut or not', async () => {
+      serve(
+        layerOf(rows, describedAs({ maxRecordCount: 300 }, { supportsPaginationOnAggregatedQueries: false })),
+      );
+      expect(await errorOf(run(REPAIRS, everyZone))).toBe('refused: no-pagination');
+      const silent = (body: Json) => ({ ...body, exceededTransferLimit: false });
+      serve(layerOf(rows, describedAs({ maxRecordCount: 300 }, paging), silent));
+      expect(await errorOf(run(REPAIRS, everyZone))).toBe('changed');
+    });
+  });
   test('groups that never end', async () => {
     let next = 0;
     const described = describedAs({}, { supportsPaginationOnAggregatedQueries: true });
@@ -728,6 +753,11 @@ describe('where the computation runs', () => {
     serve(layerOf(make(501), described));
     expect((await run(REPAIRS, request)).total).toBe(501);
     expect(FakeWorker.made).toHaveLength(1);
+    // Few rows can be many zones: the time grows faster than their number.
+    const groupBy = { kind: 'dimension', dimension: 'zone', limit: MAX_ZONES + 1 } as const;
+    serve(layerOf(make(500), described));
+    expect((await run(REPAIRS, { ...request, groupBy })).total).toBe(500);
+    expect(FakeWorker.made).toHaveLength(2);
   });
   test.each<[string, (worker: FakeWorker) => void, string]>([
     [

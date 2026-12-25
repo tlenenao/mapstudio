@@ -2,7 +2,10 @@
  * Answers the planned queries from rows in memory, as Esri documents it. It reads the few forms of `where` that
  * the planner and the invented indicators write, and refuses any other: a filter is never silently ignored.
  */
-export type LayerRow = Record<string, string | number | null>;
+export type LayerRow = Record<string, string | number | null> & { [SHAPE]?: Geometry };
+/** Beside the fields of a row, which only hold what a query can filter. */
+export const SHAPE = Symbol('shape');
+export type Geometry = Readonly<Record<string, unknown>>;
 type Statistic = {
   statisticType: string;
   onStatisticField: string;
@@ -18,6 +21,7 @@ export type LayerOptions = {
 
 const DATE = "(TIMESTAMP|DATE) '([^']+)'";
 const DURING = new RegExp(`^(\\w+) >= ${DATE} AND \\1 < ${DATE}$`);
+const EQUAL = /^(\w+) = (?:'((?:[^']|'')*)'|(-?\d+))$/;
 
 function conditionOf(text: string, zone: string): (row: LayerRow) => boolean {
   if (text === '1=1') return () => true;
@@ -37,7 +41,13 @@ function conditionOf(text: string, zone: string): (row: LayerRow) => boolean {
     const inside = conditionOf(`${except[1]} = ${except[3]}`, zone);
     return (row) => !inside(row);
   }
-  const equal = /^(\w+) = (?:'((?:[^']|'')*)'|(-?\d+))$/.exec(text);
+  const equal = EQUAL.exec(text);
+  const either = text.split(' OR ');
+  // Several codes of one field. A code that holds this word is one text.
+  if (!equal && either.length > 1 && either.every((one) => EQUAL.test(one))) {
+    const tests = either.map((one) => conditionOf(one, zone));
+    return (row) => tests.some((test) => test(row));
+  }
   if (!equal) throw new Error(`The synthetic layer does not read this condition: ${text}`);
   const [, field = '', quoted, number] = equal;
   const expected = quoted === undefined ? Number(number) : quoted.replaceAll("''", "'");
@@ -69,17 +79,34 @@ function statistic({ statisticType, onStatisticField, statisticParameters }: Sta
 const compare = (a: string | number | null, b: string | number | null) =>
   a === b ? 0 : a === null ? 1 : b === null || a < b ? -1 : 1;
 
+/** Of the corners found. Over nothing, ArcGIS writes a text. */
+function extentOf(rows: readonly LayerRow[]) {
+  const points = rows.flatMap((row) => ((row[SHAPE]?.rings ?? []) as number[][][]).flat());
+  const side = (axis: 0 | 1, pick: (...values: number[]) => number) => {
+    const values = points.flatMap((point) => point[axis] ?? []).filter(Number.isFinite);
+    return values.length > 0 ? pick(...values) : 'NaN';
+  };
+  return {
+    ...{ xmin: side(0, Math.min), ymin: side(1, Math.min) },
+    ...{ xmax: side(0, Math.max), ymax: side(1, Math.max) },
+  };
+}
+
+type Answer =
+  | { count: number; extent?: ReturnType<typeof extentOf> }
+  | { features: { attributes: LayerRow; geometry?: Geometry }[]; exceededTransferLimit?: true };
 /** The body of the answer to a query, without the description of the fields. */
 export function answerQuery(
   rows: readonly LayerRow[],
   params: Readonly<Record<string, string>>,
   { objectIdField = 'OBJECTID', maxRecordCount, timeZone = 'UTC' }: LayerOptions,
-): { count: number } | { features: { attributes: LayerRow }[]; exceededTransferLimit?: true } {
+): Answer {
   const { where = '', outStatistics, groupByFieldsForStatistics, orderByFields, outFields } = params;
   const conditions = where === '1=1' ? [] : where.slice(1, -1).split(') AND (');
   const tests = conditions.map((condition) => conditionOf(condition, timeZone));
   const found = rows.filter((row) => tests.every((test) => test(row)));
-  if (params.returnCountOnly === 'true') return { count: found.length };
+  if (params.returnCountOnly === 'true')
+    return { count: found.length, ...(params.returnExtentOnly === 'true' && { extent: extentOf(found) }) };
 
   let table: LayerRow[] = found;
   if (outStatistics) {
@@ -105,6 +132,7 @@ export function answerQuery(
   return {
     features: page.map((row) => ({
       attributes: columns ? Object.fromEntries(columns.map((field) => [field, row[field] ?? null])) : row,
+      ...(params.returnGeometry === 'true' && row[SHAPE] && { geometry: row[SHAPE] }),
     })),
     ...(start + maxRecordCount < table.length ? { exceededTransferLimit: true as const } : {}),
   };

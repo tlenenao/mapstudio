@@ -208,6 +208,7 @@ function Manager({
       <main className={styles.screen}>
         <h1>{texts.title}</h1>
         <LostSession auth={auth} keeper={keeper} />
+        {session.lacksProjection && <Banner tone="info">{texts.noProjection}</Banner>}
         <div role="tablist" aria-label={texts.tabs} className={styles.tabs}>
           {tabs.map((tab, i) => (
             <button

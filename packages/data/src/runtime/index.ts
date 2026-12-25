@@ -3,6 +3,7 @@ export {
   createDataClient,
   type DataClient,
   type DataClientDeps,
+  type Dated,
   queryKey,
   referenceKey,
 } from './client.ts';

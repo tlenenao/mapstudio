@@ -1,4 +1,5 @@
-import type { DataRequest, DataResult, Entity, Indicator, Zoning } from '@mapstudio/core';
+import type { DataRequest, DataResult, Entity, Indicator, ZoneShapes, Zoning } from '@mapstudio/core';
+import { MAX_ZONES } from '@mapstudio/core/schema';
 import { type LayerCapabilities, parseCapabilities } from '../planner/capabilities.ts';
 import {
   DataError,
@@ -22,7 +23,7 @@ import {
   type Table,
 } from './compute.ts';
 import type { WorkerMessage } from './compute.worker.ts';
-import { abortable, createRequester, type Json, objectOf } from './request.ts';
+import { abortable, createRequester, isCut, type Json, objectOf } from './request.ts';
 import type { TokenSource } from './token.ts';
 
 /** Rejects or not when the signal aborts: its answer is then dropped. */
@@ -38,12 +39,14 @@ export type DataClientDeps = {
   // By default, a Worker beyond MAX_INLINE_ROWS.
   compute?: ComputeRunner;
 };
+/** What tells the layer to watch. A zoning has no date. */
+export type Dated = Pick<Indicator, 'source' | 'date'>;
 /** Once its signal aborts, a call sends nothing more and always rejects with `aborted`. */
 export type DataClient = {
   /** What a layer can do, read again each time. */
   describe(layerUrl: string, signal: AbortSignal): Promise<LayerCapabilities>;
   /** Changes when the layer does: a part of the key of the cache, never to be shown. */
-  fingerprint(indicator: Indicator, signal: AbortSignal): Promise<string>;
+  fingerprint(indicator: Dated, signal: AbortSignal): Promise<string>;
   /**
    * Normalised already, when the request has a `normaliseBy`. `keys`: of the groups to show, those of another
    * indicator, instead of the largest ones.
@@ -57,6 +60,17 @@ export type DataClient = {
   ): Promise<DataResult>;
   /** By name, in French. Read once for the session. */
   entities(zoning: Zoning, signal: AbortSignal): Promise<readonly EntityRow[]>;
+  /**
+   * The contours of the zones that the entity holds, or of the one that holds it. `around`: with its neighbours, to
+   * show where it is. `projection`: null for that of the layer. A contour that cannot be drawn is left empty.
+   */
+  shapes(
+    zoning: Zoning,
+    within: Entity | null,
+    projection: number | null,
+    signal: AbortSignal,
+    around?: boolean,
+  ): Promise<ZoneShapes>;
   /**
    * The total of the same indicator over the wider entity that `request.reference` names, under its label. Null:
    * no reference is asked, the request is about no entity, or this one has nothing wider at that level.
@@ -174,12 +188,13 @@ const runInWorker: ComputeRunner = async (input, signal) =>
   (await inWorker(input.tables, { input: { ...input, tables: [] } }, signal)).result;
 const runByDefault: ComputeRunner = async (input, signal) => {
   const rows = input.tables.reduce((sum, table) => sum + table.length, 0);
-  const most = input.request.splitBy ? MAX_INLINE_CROSSED_ROWS : MAX_INLINE_ROWS;
+  const { groupBy, splitBy } = input.request;
+  // Every zone of a map: 0.2 s for 500 rows, and seconds beyond.
+  const isEvery = groupBy.kind === 'dimension' && groupBy.limit > MAX_ZONES;
+  const most = !splitBy ? MAX_INLINE_ROWS : isEvery ? 0 : MAX_INLINE_CROSSED_ROWS;
   return rows > most ? runInWorker(input, signal) : compute(input);
 };
 
-const isCut = (page: Json) =>
-  page.exceededTransferLimit === true || objectOf(page.properties).exceededTransferLimit === true;
 function rowsOf(page: Json): Json[] {
   if (!Array.isArray(page.features)) throw new DataError('unexpected');
   return page.features.map((feature) => objectOf(objectOf(feature).attributes));
@@ -232,6 +247,7 @@ export function createDataClient({
   // A block and its reference ask for the same rows at once. What is shown is always read again.
   const shareRows = createShare<ComputeInput>(false);
   const shareEntities = createShare<readonly EntityRow[]>(true);
+  const shareShapes = createShare<ZoneShapes>(false);
 
   const trimmed = (layerUrl: string) => layerUrl.replace(/\/+$/, '');
   const addressOf = ({ source }: Pick<Indicator, 'source'>) => trimmed(source.layerUrl);
@@ -452,6 +468,22 @@ export function createDataClient({
         return normalise(result, rows, basis.denominator, one, codesIn(input));
       }),
     entities,
+    shapes: (zoning, within, projection, signal, around = false) =>
+      shareShapes(JSON.stringify([zoning, within, projection, around]), signal, (stop) =>
+        guarded(stop, async (inner) => {
+          // On demand: few pages have a map.
+          const { aimOf, readShapes } = await import('../zoning/shapes.ts').catch(() => {
+            throw new DataError('unreachable');
+          });
+          const aim = await aimOf(zoning, within, around, zonings, (path) => tablesOf(path, inner));
+          const url = addressOf(zoning);
+          return reading(url, inner, (layer, own) =>
+            readShapes({ zoning, aim, projection }, layer, everyRow(layer), (params, room) =>
+              send(`${url}/query`, params, own, room),
+            ),
+          );
+        }),
+      ),
     reference: (indicator, received, scope, signal) =>
       guarded(signal, async (stop) => {
         const request: DataRequest = { ...forReference(received), reference: null, normaliseBy: null };
