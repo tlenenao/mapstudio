@@ -100,17 +100,10 @@ export const UNUSED: [RegExp, (source: string) => string][] = [
         refuse(['hasNextPage', 'hasPreviousPage', 'infiniteQueryBehavior']),
       ),
   ],
-  // What ProseMirror does for the browsers where the editor is not guaranteed (ADR-25), and what is dropped in a text, which
-  // its editor refuses.
+  // What is dropped in a text, which its editor refuses.
   [
     /[/\\]prosemirror-view[/\\]dist[/\\]index\.js$/,
-    (source) =>
-      replaced(source, [
-        [/^const gecko = .*;$/m, 'const gecko = false;'],
-        [/^const safari = .*;$/m, 'const safari = false;'],
-        [/^const ios = .*;$/m, 'const ios = false;'],
-        [/^function handleDrop\([\s\S]*?^}/m, `function handleDrop() ${REFUSE}`],
-      ]),
+    (source) => instead(source, /^function handleDrop\([\s\S]*?^}/m, `function handleDrop() ${REFUSE}`),
   ],
   // The steps that change one attribute, or the marks of a whole node. The commands of TipTap write the node again.
   [
@@ -246,7 +239,11 @@ export function withoutUnused(unused = UNUSED): Plugin {
       const part = unused.find(([file]) => file.test(id));
       if (!part) return null;
       left.delete(part);
-      return part[1](readFileSync(id, 'utf8'));
+      try {
+        return part[1](readFileSync(id, 'utf8'));
+      } catch (error) {
+        throw new Error(`${id}: ${(error as Error).message}`, { cause: error });
+      }
     },
     transform(code, id) {
       if (!TALKATIVE.test(id)) return null;

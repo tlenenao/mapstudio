@@ -79,7 +79,7 @@ test.each([
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, 'export const other = 1;');
     const load = withoutUnused().load as (id: string) => string | null;
-    expect(() => load(file)).toThrow('Not once in this version');
+    expect(() => load(file)).toThrow(`${file}: Not once in this version`);
     expect(load(join(dir, 'other.js'))).toBeNull();
   } finally {
     rmSync(dir, { recursive: true });

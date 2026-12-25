@@ -289,6 +289,23 @@ test.describe('a conflict', () => {
       'Ma version',
     ]);
   });
+  test('a conflict after a newer version of the application was installed: the choice still opens', async ({
+    page,
+    service,
+  }) => {
+    const file = /\/assets\/ChoiceDialog-.*\.js/;
+    const loaded = page.waitForResponse(file);
+    await open(page);
+    await loaded;
+    await page.route(file, (route) => route.fulfill({ status: 404 }));
+    elsewhere(service);
+    await field(page).fill('Ma version');
+    await says(page, 'Enregistré sur cet appareil');
+    await online(page);
+    await press(page, 'Reprendre ici');
+    await button(page, 'Choisir la version à garder').press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Quelle version garder ?' })).toBeVisible();
+  });
   test('a choice that cannot be loaded: said, and the same button tries again', async ({ page, service }) => {
     const file = /\/assets\/ChoiceDialog-.*\.js/;
     await page.route(file, (route) => route.abort());

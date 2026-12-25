@@ -167,11 +167,11 @@ export function SaveStatus({
   // Otherwise the dialog would open on its own at the next conflict.
   if (isChoosing && !choice) setIsChoosing(false);
   if (loading === 'failed' && !choice) setLoading(null);
-  // Ready before the button is pressed. A failure is said then.
-  const mayChoose = choice !== null;
+  // At once, not at the first conflict: a newer version of the application may have replaced this file by then, and the
+  // changes that wait for the choice would be lost. A failure is said when the button is pressed.
   useEffect(() => {
-    if (mayChoose) loadDialog().catch(() => {});
-  }, [mayChoose]);
+    loadDialog().catch(() => {});
+  }, []);
 
   return (
     <div className={styles.save}>
