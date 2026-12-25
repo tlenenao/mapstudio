@@ -23,6 +23,9 @@ export const libraryTexts = {
   copy: 'Dupliquer',
   copyOne: (title: string) => `Dupliquer « ${title} »`,
   copying: 'Copie en cours…',
+  share: 'Partager',
+  shareOne: (title: string) => `Partager « ${title} »`,
+  opening: 'Ouverture…',
   remove: 'Supprimer',
   removeOne: (title: string) => `Supprimer « ${title} »`,
   removed: (title: string) => `« ${title} » : déplacée dans la corbeille.`,
@@ -34,6 +37,7 @@ export const libraryTexts = {
   notRemoved: (title: string, cause: string) => `« ${title} » n’a pas été supprimée : ${cause}.`,
   notRestored: (title: string, cause: string) => `« ${title} » est restée dans la corbeille : ${cause}.`,
   notCreated: (cause: string) => `L’infographie n’a pas été créée : ${cause}.`,
+  notShared: 'Le partage n’a pas pu s’ouvrir. Rechargez la page, puis réessayez.',
   notCopied: (cause: string) => `La copie n’a pas été créée : ${cause}.`,
   noRoom: 'vous n’avez plus de place pour ses images',
   perhapsCreated:

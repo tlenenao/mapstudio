@@ -9,6 +9,7 @@ import { codeOf, createApiClient, mayBeCreated } from '../persistence/api.ts';
 import { causeOf } from '../save/cause.ts';
 import { useNow } from '../save/moment.ts';
 import type { Session } from '../session.ts';
+import type ShareDialogComponent from '../share/ShareDialog.tsx';
 import { libraryTexts as say } from '../texts/library.ts';
 import { texts } from '../texts.ts';
 import styles from './library.module.css';
@@ -33,10 +34,11 @@ function problemOf(error: unknown, textOf: (cause: string) => string, action?: R
 
 /** Read from the service each time, and kept nowhere else. */
 export default function Library({
-  session: { auth, rights },
+  session,
 }: {
-  session: Pick<Session, 'auth' | 'rights'>;
+  session: Pick<Session, 'auth' | 'rights' | 'openData'>;
 }): ReactNode {
+  const { auth, rights } = session;
   const [api] = useState(() => createApiClient({ auth, fetch, tab: crypto.randomUUID() }));
   const [, navigate] = useLocation();
   const { scope, search } = placeOf(useSearch());
@@ -191,6 +193,27 @@ export default function Library({
       tell(text, 'error', action);
     }
   };
+  // On demand, with the client of the Portal.
+  const [sharing, setSharing] = useState<{ Dialog: typeof ShareDialogComponent; item: DefinitionSummary }>();
+  const share = async (item: DefinitionSummary) => {
+    if (busy.current) return;
+    busy.current = true;
+    tell(say.opening);
+    try {
+      const { default: Dialog } = await import('../share/ShareDialog.tsx');
+      if (!isShown.current) return;
+      tell('');
+      setSharing({ Dialog, item });
+    } catch {
+      tell(say.notShared, 'error');
+    } finally {
+      busy.current = false;
+    }
+  };
+  const mention = (id: string, shared: boolean) =>
+    setShown(
+      (old) => old && { ...old, items: old.items.map((one) => (one.id === id ? { ...one, shared } : one)) },
+    );
   // Of the other tab: neither its lines nor its silence belong here.
   const current = shown?.scope === scope ? shown : null;
   const items = current?.items.filter(({ id }) => !removed.has(id));
@@ -257,6 +280,7 @@ export default function Library({
               key={item.id}
               item={item}
               now={now}
+              onShare={() => void share(item)}
               onCopy={() => void open(say.copying, () => api.copy(item.id), say.notCopied)}
               onRemove={() => void remove(item)}
             />
@@ -267,6 +291,15 @@ export default function Library({
         <div>
           <Button onPress={() => void read(current.items.at(-1)?.updatedAt)}>{say.more}</Button>
         </div>
+      )}
+      {sharing && (
+        <sharing.Dialog
+          session={session}
+          id={sharing.item.id}
+          name={nameOf(sharing.item)}
+          onChanged={(isShared) => mention(sharing.item.id, isShared)}
+          onClose={() => setSharing(undefined)}
+        />
       )}
     </main>
   );

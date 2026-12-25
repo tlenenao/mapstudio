@@ -1,0 +1,55 @@
+.share {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ms-space-3);
+  width: min(34rem, 100%);
+
+  & :is(p, h3, ul) {
+    margin: 0;
+  }
+  & h3 {
+    outline: none;
+    font-size: var(--ms-text-body);
+  }
+  & ul {
+    padding: 0;
+    list-style: none;
+  }
+  & li {
+    display: grid;
+    /* The name, the right, the button. */
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--ms-space-2);
+    padding: var(--ms-space-2) 0;
+    border-bottom: 1px solid var(--ms-color-line);
+    overflow-wrap: anywhere;
+
+    @media (max-width: 30rem) {
+      grid-template-columns: minmax(0, 1fr) auto;
+
+      & > span:first-child {
+        grid-column: 1 / -1;
+      }
+    }
+  }
+}
+.reach {
+  grid-column: 1 / -1;
+  color: var(--ms-color-muted);
+  font-size: var(--ms-text-small);
+
+  &[data-lacking] {
+    color: var(--ms-color-text);
+    font-weight: 700;
+  }
+  &:empty {
+    display: none;
+  }
+}
+.field {
+  composes: field from "../routes/library.module.css";
+}
+.right {
+  composes: field from "../routes/library.module.css";
+}

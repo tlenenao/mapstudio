@@ -41,6 +41,8 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/admin/Admin.tsx': { imports: ['index.html'] },
     'src/admin/forms.tsx': { imports: ['index.html'] },
     'src/export/ExportDialog.tsx': { imports: ['_react.js'] },
+    'src/reader/Reader.tsx': { imports: ['_react.js'] },
+    'src/share/ShareDialog.tsx': { imports: ['_react.js'] },
     '../core/src/charts/annotate.ts': { imports: ['index.html'] },
     '../core/src/charts/shapes/basic.ts': { imports: ['index.html'] },
     '../core/src/charts/shapes/amounts.ts': { imports: ['index.html'] },

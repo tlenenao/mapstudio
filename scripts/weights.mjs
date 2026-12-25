@@ -25,6 +25,22 @@ const editor = [
 // `with`: what is there before, and is not counted.
 const budgets = [
   { screen: 'library', limit: 150, modules: ['index.html', 'src/routes/Library.tsx'] },
+  // On demand, but not free: over the library.
+  {
+    screen: 'the shares',
+    limit: 100,
+    modules: ['src/share/ShareDialog.tsx', 'src/data/open.ts'],
+    with: ['index.html', 'src/routes/Library.tsx'],
+  },
+  // Who only reads: neither the panels nor the editor of texts.
+  {
+    screen: 'reader',
+    limit: 350,
+    modules: [
+      ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/reader/Reader.tsx'],
+      ...['src/export/ExportDialog.tsx', basicCharts],
+    ],
+  },
   { screen: 'editor', limit: 350, modules: editor },
   // On demand, but not free: every chart is chosen there. It has the basic charts too.
   { screen: 'editor, with the choice of a chart', limit: 350, modules: [...editor, basicCharts, choices] },

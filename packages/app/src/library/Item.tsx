@@ -18,11 +18,13 @@ export const linkOf = (id: string) => `open-${id}`;
 export function Item({
   item,
   now,
+  onShare,
   onCopy,
   onRemove,
 }: {
   item: DefinitionSummary;
   now: Date;
+  onShare: () => void;
   onCopy: () => void;
   onRemove: () => void;
 }): ReactNode {
@@ -45,6 +47,11 @@ export function Item({
         <p className={styles.details}>{details.join(', ')}</p>
       </div>
       <div className={styles.actions}>
+        {isOwn && (
+          <Button aria-label={say.shareOne(name)} onPress={onShare}>
+            {say.share}
+          </Button>
+        )}
         <Button aria-label={say.copyOne(name)} onPress={onCopy}>
           {say.copy}
         </Button>
