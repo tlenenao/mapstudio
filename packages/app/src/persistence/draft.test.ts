@@ -9,7 +9,10 @@ const draftOf = (tab: string, username = 'demo', title = 'a'): Draft => {
   const definition: Definition = newDefinition('page-1');
   definition.title.text = title;
   return {
-    base: { id: ID, revision: 1, updatedAt: '2026-01-01T00:00:00.000Z', definition, layout: null },
+    base: {
+      ...{ id: ID, revision: 1, updatedAt: '2026-01-01T00:00:00.000Z', definition, layout: null },
+      ...{ access: 'own', owner: 'demo', editor: null },
+    },
     username,
     tab,
     pending: [],

@@ -64,7 +64,16 @@ test('the next page of the list', async () => {
   const fetch = vi.fn(async () =>
     Response.json({
       items: [
-        { id: ID, title: 'a', format: 'a4-portrait', revision: 1, updatedAt: '2026-01-01T00:00:00.000Z' },
+        {
+          ...{
+            id: ID,
+            title: 'a',
+            format: 'a4-portrait',
+            revision: 1,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+          ...{ access: 'own', owner: 'demo', shared: false },
+        },
       ],
     }),
   );
@@ -182,7 +191,10 @@ test.each([
   [0, 'unavailable'],
 ])('a definition of version %i', async (schemaVersion, code) => {
   const definition = { ...newDefinition('page-1'), schemaVersion } as unknown as Definition;
-  const record = { id: ID, revision: 1, updatedAt: '2026-01-01T00:00:00.000Z', definition, layout: null };
+  const record = {
+    ...{ id: ID, revision: 1, updatedAt: '2026-01-01T00:00:00.000Z', definition, layout: null },
+    ...{ access: 'own', owner: 'demo', editor: null },
+  };
   await expect(answering(() => Response.json(record)).read(ID)).rejects.toMatchObject({ code });
 });
 // A renewal takes seconds, and the page is going away.

@@ -32,6 +32,7 @@ describeWithDatabase('migrations', () => {
         { name: '0003-catalogue' },
         { name: '0004-assets' },
         { name: '0005-map-styles' },
+        { name: '0012-definition-shares' },
       ]);
       await sql`drop schema public cascade`.execute(database);
       await sql`create schema public`.execute(database);
@@ -51,7 +52,7 @@ describeWithDatabase('migrations', () => {
 
   const second = {
     ...migrations,
-    '0006-later': {
+    '0013-later': {
       up: async (db: typeof database) => {
         await sql`alter table definitions add column later text`.execute(db);
       },
@@ -63,7 +64,7 @@ describeWithDatabase('migrations', () => {
   test('an older service refuses a newer base, and starts again after down', async () => {
     const created = await store.create(user, { definition: newDefinition('page-1'), layout: null });
     await migrate(context.url, 'up', second);
-    await expect(migrate(context.url, 'up')).rejects.toThrow('0006-later is missing');
+    await expect(migrate(context.url, 'up')).rejects.toThrow('0013-later is missing');
     await migrate(context.url, 'down', second);
     await migrate(context.url, 'up');
     expect(await store.read(user, created.id)).toEqual(created);
@@ -75,7 +76,7 @@ describeWithDatabase('migrations', () => {
       values ('layer-policy', 'repairs', 1, '{"id":"repairs"}', false, now())`.execute(database);
     await migrate(context.url, 'down');
     expect(
-      (await catalogue()).some((row) => (row as { table_name: string }).table_name === 'map_styles'),
+      (await catalogue()).some((row) => (row as { table_name: string }).table_name === 'definition_shares'),
     ).toBe(false);
     await migrate(context.url, 'up');
     expect(await store.read(user, created.id)).toEqual(created);
@@ -84,16 +85,16 @@ describeWithDatabase('migrations', () => {
   test('a migration that fails halfway leaves nothing behind, and the next start repairs it', async () => {
     const broken = {
       ...migrations,
-      '0006-later': {
-        ...second['0006-later'],
+      '0013-later': {
+        ...second['0013-later'],
         up: async (db: typeof database) => {
-          await second['0006-later'].up(db);
+          await second['0013-later'].up(db);
           await sql`select 1 / 0`.execute(db);
         },
       },
     };
     const before = await catalogue();
-    await expect(migrate(context.url, 'up', broken)).rejects.toThrow('0006-later failed: 22012');
+    await expect(migrate(context.url, 'up', broken)).rejects.toThrow('0013-later failed: 22012');
     expect(await catalogue()).toEqual(before);
     await migrate(context.url, 'up', second);
     expect(await catalogue()).toContainEqual(expect.objectContaining({ column_name: 'later' }));
@@ -102,8 +103,8 @@ describeWithDatabase('migrations', () => {
   test('a migration may last longer than a request', async () => {
     const slow = {
       ...migrations,
-      '0006-later': {
-        ...second['0006-later'],
+      '0013-later': {
+        ...second['0013-later'],
         up: async (db: typeof database) => {
           await sql`select pg_sleep(6)`.execute(db);
         },
@@ -117,10 +118,10 @@ describeWithDatabase('migrations', () => {
     const before = await catalogue();
     const cut = {
       ...migrations,
-      '0006-later': {
-        ...second['0006-later'],
+      '0013-later': {
+        ...second['0013-later'],
         up: async (db: typeof database) => {
-          await second['0006-later'].up(db);
+          await second['0013-later'].up(db);
           await context.cut();
           await sql`select 1`.execute(db);
         },

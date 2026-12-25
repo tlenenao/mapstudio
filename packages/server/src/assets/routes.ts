@@ -8,13 +8,16 @@ import {
   type RawNode,
   type SvgNode,
 } from '@mapstudio/core';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import { idOf } from '../definitions/routes.ts';
 import { readOnce } from '../exports/body.ts';
 import { ApiFailure, parse } from '../failure.ts';
 import type { User } from '../identity.ts';
 import { cleanImage, headerOf, unsupported } from './sniff.ts';
 import type { createAssets, NewAsset } from './store.ts';
+
+const placeSchema = z.object({ id: z.uuid(), asset: z.uuid().toLowerCase() });
 
 // Type and size are known by then in a picture written by a browser, and in those of cameras.
 const HEAD_BYTES = 256 * 1024;
@@ -108,7 +111,7 @@ export async function readDrawing(
 }
 
 export const assetRoutes =
-  (assets: ReturnType<typeof createAssets>): ((app: FastifyInstance) => Promise<void>) =>
+  (assets: Omit<ReturnType<typeof createAssets>, 'copyTo'>): ((app: FastifyInstance) => Promise<void>) =>
   async (app) => {
     const takeUpload = createPlaces(1, UPLOADS_AT_ONCE);
     const takeRead = createPlaces(READS_AT_ONCE);
@@ -136,8 +139,12 @@ export const assetRoutes =
         return reply.code(201).send(await assets.add(request.user, request.body as NewAsset));
       },
     );
-    // Only for its owner. The images of the skins, and shared infographics, will open it to others.
-    app.get('/assets/:id', async (request, reply) => {
+    async function give(
+      request: FastifyRequest,
+      reply: FastifyReply,
+      id: string,
+      find: () => ReturnType<typeof assets.find>,
+    ) {
       const { raw } = reply;
       if (takeRead(request.user, raw)) {
         const timer = setTimeout(() => {
@@ -147,8 +154,7 @@ export const assetRoutes =
         }, TAKING_MS);
         raw.once('close', () => clearTimeout(timer));
       }
-      const id = idOf(request);
-      const { type, size } = await assets.find(request.user, id);
+      const { type, size } = await find();
       return (
         reply
           .type(type)
@@ -160,5 +166,15 @@ export const assetRoutes =
           // `Cache-Control` stays `no-store`: on a shared computer, a copy on the disk would open to the next person.
           .send(Readable.from(assets.pieces(id, size)))
       );
+    }
+    // Only for its owner. The images of the skins will open it to others.
+    app.get('/assets/:id', async (request, reply) => {
+      const id = idOf(request);
+      return give(request, reply, id, () => assets.find(request.user, id));
+    });
+    // For whoever reads the infographic that names it.
+    app.get('/definitions/:id/assets/:asset', async (request, reply) => {
+      const { id, asset } = parse(placeSchema, request.params, 'not-found');
+      return give(request, reply, asset, () => assets.findIn(request.user, id, asset));
     });
   };

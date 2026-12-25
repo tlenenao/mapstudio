@@ -3,11 +3,13 @@ import { z } from '../schema/zod.ts';
 import { refusalKindSchema } from '../style/policy.ts';
 import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
 import { revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.ts';
+import { accessSchema } from './sharing.ts';
 
 export * from './assets.ts';
 export * from './catalogue.ts';
 export * from './export.ts';
 export * from './requests.ts';
+export * from './sharing.ts';
 export * from './styles.ts';
 
 const momentSchema = z.iso.datetime();
@@ -41,6 +43,11 @@ export const definitionSummarySchema = z.strictObject({
   format: formatIdSchema,
   revision: revisionSchema,
   updatedAt: momentSchema,
+  // Of the person who asks.
+  access: accessSchema,
+  owner: z.string(),
+  /** With a group, at least. */
+  shared: z.boolean(),
 });
 export type DefinitionSummary = z.infer<typeof definitionSummarySchema>;
 
@@ -51,6 +58,10 @@ export const definitionRecordSchema = z.strictObject({
   updatedAt: momentSchema,
   definition: storedDefinitionSchema,
   layout: frozenLayoutSchema.nullable(),
+  access: accessSchema,
+  owner: z.string(),
+  // Who else changes it now. Null: nobody, or the person who asks.
+  editor: z.string().nullable(),
 });
 export type DefinitionRecord = z.infer<typeof definitionRecordSchema>;
 

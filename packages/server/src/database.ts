@@ -8,6 +8,7 @@ import type {
 } from '@mapstudio/core';
 import { type ColumnType, Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
+import type { SharesTable } from './definitions/shares.ts';
 
 // Read as it was stored, perhaps by another version of the service: to be parsed before use.
 // Written as text: the driver would turn a list into an array of PostgreSQL.
@@ -47,6 +48,8 @@ export type Database = {
     layout: ColumnType<FrozenLayout | null, string | null, string | null>;
     created_at: Date;
   };
+  /** The groups of the Portal that reach an infographic, beside its owner. */
+  definition_shares: SharesTable;
   /** One row for each file given: its trace, and the count of the day. */
   exports: {
     id: string;

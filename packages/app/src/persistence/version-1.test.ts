@@ -58,6 +58,7 @@ const OLD_FORM = [
 async function leave(changes: Partial<Draft> = {}): Promise<Draft> {
   const base: DefinitionRecord = {
     ...{ id: ID, revision: 1, updatedAt: '2025-12-31T09:00:00.000Z', definition: BEFORE, layout: null },
+    ...{ access: 'own', owner: 'demo', editor: null },
   };
   const draft = {
     ...{ base, username: 'demo', tab: OLD_TAB, pending: OLD_FORM, batch: null, layout: null },

@@ -1,6 +1,8 @@
 import {
+  type Access,
   applyPatches,
   type ChangeRequest,
+  type CopyResponse,
   type CreateRequest,
   type Definition,
   DefinitionError,
@@ -11,13 +13,17 @@ import {
   type LockResponse,
   parseDefinition,
   SCHEMA_VERSION,
+  type Share,
   type VersionSummary,
 } from '@mapstudio/core';
 import { type Kysely, sql, type Transaction } from 'kysely';
+import { createAssets } from '../assets/store.ts';
 import type { Database } from '../database.ts';
 import { ApiFailure } from '../failure.ts';
 import type { User } from '../identity.ts';
 import { drawsOther } from '../maps/check.ts';
+import { accessIn, accessOf, inScope, reachable } from './access.ts';
+import { replaceShares, sharesOf } from './shares.ts';
 
 const LOCK_MS = 15 * 60_000;
 /** Of a request, and of a definition once stored. */
@@ -26,7 +32,21 @@ export const MAX_BYTES = 2 * 1024 * 1024;
 type Change = { id: string; label: string; patches: JsonPatch[] };
 /** Throws when a change may not be written. */
 type Check = (before: Definition, now: Definition) => Promise<void>;
-type Row = { id: string; revision: number; definition: unknown; layout: FrozenLayout | null };
+type Row = {
+  id: string;
+  revision: number;
+  definition: unknown;
+  layout: FrozenLayout | null;
+  access: Access;
+  owner: string;
+  editor: string | null;
+};
+export type ListQuery = {
+  limit: number;
+  before?: Date | undefined;
+  scope: 'mine' | 'shared';
+  search: string;
+};
 
 // A failure here is that of the service, never `invalid`: the person sent nothing wrong. The log names the row, and
 // nothing that it holds. A more recent definition is not lost: another instance of the service reads it.
@@ -44,6 +64,9 @@ const recordOf = (row: Row, updatedAt: Date): DefinitionRecord => ({
   updatedAt: updatedAt.toISOString(),
   definition: readStored(row.id, row.definition),
   layout: row.layout,
+  access: row.access,
+  owner: row.owner,
+  editor: row.editor,
 });
 function contentOf(definition: Definition) {
   const text = JSON.stringify(definition);
@@ -61,25 +84,52 @@ export function createStore({
   now: () => Date;
   newId: () => string;
 }) {
-  /** The only way to an infographic: that of another person does not exist. */
-  const owned = (db: Kysely<Database>, user: User, id: string) =>
-    db
-      .selectFrom('definitions')
-      .where('definitions.id', '=', id)
-      .where('definitions.owner', '=', user.username)
-      .where('definitions.deleted_at', 'is', null);
+  const assets = createAssets({ database, now, newId });
 
   /** Every write on an infographic, its lock included, first takes its row: they follow one another. */
   const writing = <T>(
     user: User,
     id: string,
-    write: (trx: Transaction<Database>, revision: number) => Promise<T>,
+    access: 'edit' | 'own',
+    write: (trx: Transaction<Database>, row: { revision: number; owner: string }) => Promise<T>,
   ) =>
     database.transaction().execute(async (trx) => {
-      const row = await owned(trx, user, id).select('revision').forUpdate().executeTakeFirst();
+      const row = await reachable(trx, user, id, access)
+        .select(['revision', 'owner'])
+        .forUpdate()
+        .executeTakeFirst();
       if (!row) throw new ApiFailure('not-found');
-      return write(trx, row.revision);
+      // The wait for the row may have outlived the share. Now that it is held, no share changes.
+      if (row.owner !== user.username && (await accessOf(trx, user, id)) !== 'edit')
+        throw new ApiFailure('not-found');
+      return write(trx, row);
     });
+
+  /** Who else changes the infographic now. */
+  const editorFor = ({ username }: User) =>
+    sql<string | null>`(select holder from edit_locks where definition_id = definitions.id
+      and holder <> ${username} and expires_at > ${now()}::timestamptz)`;
+
+  async function insert(
+    db: Kysely<Database>,
+    user: User,
+    { definition, layout }: Pick<CreateRequest, 'definition' | 'layout'>,
+  ): Promise<{ id: string; at: Date }> {
+    const [id, at] = [newId(), now()];
+    await db
+      .insertInto('definitions')
+      .values({
+        ...contentOf(definition),
+        id,
+        owner: user.username,
+        revision: 1,
+        layout: layout && JSON.stringify(layout),
+        created_at: at,
+        updated_at: at,
+      })
+      .execute();
+    return { id, at };
+  }
 
   // Expired but taken by nobody, the lock is still that of its tab: a long pause does not stop the work.
   async function requireLock(trx: Transaction<Database>, user: User, id: string, tab: string): Promise<void> {
@@ -132,14 +182,14 @@ export function createStore({
 
   /** The current revision. */
   async function revisionOf(user: User, id: string): Promise<number> {
-    const row = await owned(database, user, id).select('revision').executeTakeFirst();
+    const row = await reachable(database, user, id, 'read').select('revision').executeTakeFirst();
     if (!row) throw new ApiFailure('not-found');
     return row.revision;
   }
 
   /** The new revision, or the new definition when it must be judged first: nothing is written then. */
   const attempt = (user: User, id: string, tab: string, request: ChangeRequest, check: Check | null) =>
-    writing(user, id, async (trx, revision): Promise<number | { next: Definition }> => {
+    writing(user, id, 'edit', async (trx, { revision }): Promise<number | { next: Definition }> => {
       // First: a change whose answer was lost is sent again, perhaps after others or from a tab that lost the lock.
       const known = await trx
         .selectFrom('definition_changes')
@@ -173,43 +223,56 @@ export function createStore({
     });
 
   return {
-    async list(
-      user: User,
-      { limit, before }: { limit: number; before?: Date | undefined },
-    ): Promise<DefinitionSummary[]> {
+    async list(user: User, { limit, before, scope, search }: ListQuery): Promise<DefinitionSummary[]> {
       let query = database
         .selectFrom('definitions')
-        .select(['id', 'title', 'format', 'revision', 'updated_at'])
-        .where('owner', '=', user.username)
+        .select(['id', 'title', 'format', 'revision', 'updated_at', 'owner', accessIn(user).as('access')])
+        .select(
+          sql<boolean>`exists (select from definition_shares where definition_id = definitions.id)`.as(
+            'shared',
+          ),
+        )
+        .where(inScope(user, scope))
         .where('deleted_at', 'is', null)
         .orderBy('updated_at', 'desc')
         // With those of the same date as the last one: the next page starts strictly before that date.
         .fetch(limit, 'with ties');
       if (before) query = query.where('updated_at', '<', before);
+      if (search) query = query.where('title', 'ilike', `%${search.replace(/[\\%_]/g, '\\$&')}%`);
       const rows = await query.execute();
       return rows.map(({ updated_at, ...row }) => ({ ...row, updatedAt: updated_at.toISOString() }));
     },
 
     async create(user: User, { definition, layout }: CreateRequest): Promise<DefinitionRecord> {
-      const [id, at] = [newId(), now()];
-      await database
-        .insertInto('definitions')
-        .values({
-          ...contentOf(definition),
-          id,
-          owner: user.username,
-          revision: 1,
-          layout: layout && JSON.stringify(layout),
-          created_at: at,
-          updated_at: at,
-        })
-        .execute();
-      return { id, revision: 1, updatedAt: at.toISOString(), definition, layout };
+      const { id, at } = await insert(database, user, { definition, layout });
+      const mine = { access: 'own', owner: user.username, editor: null } as const;
+      return { id, revision: 1, updatedAt: at.toISOString(), definition, layout, ...mine };
     },
 
+    /** As it is now, for whoever reads it: neither its shares nor its versions. */
+    copy: (user: User, id: string): Promise<CopyResponse> =>
+      database.transaction().execute(async (trx) => {
+        const row = await reachable(trx, user, id, 'read')
+          .select(['definition', 'layout'])
+          .executeTakeFirst();
+        if (!row) throw new ApiFailure('not-found');
+        const definition = readStored(id, row.definition);
+        const named = definition.pages.flatMap(({ blocks }) =>
+          blocks.flatMap((block) => (block.type === 'image' && block.asset !== null ? [block.asset] : [])),
+        );
+        const copies = await assets.copyTo(trx, user, id, named);
+        for (const { blocks } of definition.pages)
+          for (const block of blocks)
+            if (block.type === 'image' && block.asset !== null)
+              block.asset = copies.get(block.asset) ?? block.asset;
+        const copy = await insert(trx, user, { definition, layout: row.layout });
+        return { id: copy.id };
+      }),
+
     async read(user: User, id: string): Promise<DefinitionRecord> {
-      const row = await owned(database, user, id)
-        .select(['id', 'revision', 'definition', 'layout', 'updated_at'])
+      const row = await reachable(database, user, id, 'read')
+        .select(['id', 'revision', 'definition', 'layout', 'updated_at', 'owner'])
+        .select([accessIn(user).as('access'), editorFor(user).as('editor')])
         .executeTakeFirst();
       if (!row) throw new ApiFailure('not-found');
       return recordOf(row, row.updated_at);
@@ -233,7 +296,7 @@ export function createStore({
 
     // Marked only: the bin is task 4.9.
     remove: (user: User, id: string): Promise<void> =>
-      writing(user, id, async (trx) => {
+      writing(user, id, 'own', async (trx) => {
         await trx.updateTable('definitions').set({ deleted_at: now() }).where('id', '=', id).execute();
       }),
 
@@ -252,27 +315,47 @@ export function createStore({
     // One statement, inside the database: a version is always one whole revision.
     async createVersion(user: User, id: string, name: string): Promise<VersionSummary> {
       const [versionId, at] = [newId(), now()];
-      const { rows } = await sql<{ revision: number }>`
-        insert into definition_versions (id, definition_id, revision, name, author, definition, layout, created_at)
-        select ${versionId}::uuid, id, revision, ${name}, owner, definition, layout, ${at}::timestamptz
-        from definitions where id = ${id}::uuid and owner = ${user.username} and deleted_at is null
-        returning revision`.execute(database);
-      if (!rows[0]) throw new ApiFailure('not-found');
-      return { id: versionId, name, revision: rows[0].revision, createdAt: at.toISOString() };
+      const row = await database
+        .insertInto('definition_versions')
+        .columns(['id', 'definition_id', 'revision', 'name', 'author', 'definition', 'layout', 'created_at'])
+        .expression(
+          reachable(database, user, id, 'edit').select([
+            sql<string>`${versionId}::uuid`.as('id'),
+            'definitions.id as definition_id',
+            'revision',
+            sql<string>`${name}::text`.as('name'),
+            sql<string>`${user.username}::text`.as('author'),
+            'definition',
+            'layout',
+            sql<Date>`${at}::timestamptz`.as('created_at'),
+          ]),
+        )
+        .returning('revision')
+        .executeTakeFirst();
+      if (!row) throw new ApiFailure('not-found');
+      return { id: versionId, name, revision: row.revision, createdAt: at.toISOString() };
     },
 
     async version(user: User, id: string, versionId: string): Promise<DefinitionRecord> {
-      const row = await owned(database, user, id)
+      const row = await reachable(database, user, id, 'read')
         .innerJoin('definition_versions as v', 'v.definition_id', 'definitions.id')
         .where('v.id', '=', versionId)
-        .select(['definitions.id', 'v.revision', 'v.definition', 'v.layout', 'v.created_at'])
+        .select([
+          'definitions.id',
+          'definitions.owner',
+          'v.revision',
+          'v.definition',
+          'v.layout',
+          'v.created_at',
+        ])
+        .select([accessIn(user).as('access'), editorFor(user).as('editor')])
         .executeTakeFirst();
       if (!row) throw new ApiFailure('not-found');
       return recordOf(row, row.created_at);
     },
 
     restore: (user: User, id: string, versionId: string, tab: string): Promise<DefinitionRecord> =>
-      writing(user, id, async (trx, current) => {
+      writing(user, id, 'edit', async (trx, { revision: current, owner }) => {
         const version = await trx
           .selectFrom('definition_versions')
           .select(['name', 'definition', 'layout'])
@@ -290,11 +373,14 @@ export function createStore({
         const change = { id: newId(), label: version.name, patches };
         const revision = current + 1;
         const at = await writeRevision(trx, user, id, revision, change, definition, version.layout);
-        return { id, revision, updatedAt: at.toISOString(), definition, layout: version.layout };
+        const access = owner === user.username ? 'own' : 'edit';
+        // This tab holds the lock.
+        const rights = { access, owner, editor: null } as const;
+        return { id, revision, updatedAt: at.toISOString(), definition, layout: version.layout, ...rights };
       }),
 
     lock: (user: User, id: string, tab: string, takeOver: boolean): Promise<LockResponse> =>
-      writing(user, id, async (trx) => {
+      writing(user, id, 'edit', async (trx, { owner }) => {
         const at = now();
         const lock = await trx
           .selectFrom('edit_locks')
@@ -302,7 +388,9 @@ export function createStore({
           .where('definition_id', '=', id)
           .executeTakeFirst();
         const mine = lock?.holder === user.username && lock.tab === tab;
-        if (lock && !mine && !takeOver && lock.expires_at > at)
+        // From another tab of the same person, or for the owner. An editor waits for its end.
+        const mayTake = takeOver && (lock?.holder === user.username || owner === user.username);
+        if (lock && !mine && !mayTake && lock.expires_at > at)
           return { holder: 'other-tab', expiresAt: lock.expires_at.toISOString() };
         const held = { holder: user.username, tab, expires_at: new Date(at.getTime() + LOCK_MS) };
         await trx
@@ -315,7 +403,7 @@ export function createStore({
 
     // Without effect from another tab.
     unlock: (user: User, id: string, tab: string): Promise<void> =>
-      writing(user, id, async (trx) => {
+      writing(user, id, 'edit', async (trx) => {
         await trx
           .deleteFrom('edit_locks')
           .where('definition_id', '=', id)
@@ -323,5 +411,15 @@ export function createStore({
           .where('tab', '=', tab)
           .execute();
       }),
+
+    // For the owner alone: the groups of a person are not to be told.
+    async shares(user: User, id: string): Promise<Share[]> {
+      const row = await reachable(database, user, id, 'own').select('id').executeTakeFirst();
+      if (!row) throw new ApiFailure('not-found');
+      return sharesOf(database, id);
+    },
+
+    share: (user: User, id: string, shares: readonly Share[]): Promise<Share[]> =>
+      writing(user, id, 'own', (trx) => replaceShares(trx, user, id, shares, now())),
   };
 }

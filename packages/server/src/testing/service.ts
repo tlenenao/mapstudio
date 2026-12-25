@@ -148,3 +148,14 @@ export async function open(call: Call, definition = titled('Un')): Promise<strin
   await call('PUT', `/api/definitions/${body.id}/lock`, {});
   return `/api/definitions/${body.id}`;
 }
+/** With one image block for each of these. */
+export function withImages(title: string, assets: readonly string[]): Definition {
+  const definition = titled(title);
+  const blocks = assets.map((asset, order) => ({
+    ...{ id: `photo-${order}`, type: 'image', mode: 'locked', alt: 'Un atelier', asset, tone: 'original' },
+    placement: { mode: 'grid', slot: 'main', order, span: null },
+    crop: { x: 0, y: 0, width: 1, height: 1 },
+  }));
+  definition.pages[0]?.blocks.push(...(blocks as Definition['pages'][number]['blocks']));
+  return definition;
+}

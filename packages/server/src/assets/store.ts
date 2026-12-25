@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { AssetResponse } from '@mapstudio/core';
-import { type Kysely, sql } from 'kysely';
+import { type Kysely, sql, type Transaction } from 'kysely';
+import { z } from 'zod';
 import type { AssetType, Database } from '../database.ts';
+import { reachable } from '../definitions/access.ts';
 import { ApiFailure } from '../failure.ts';
 import type { User } from '../identity.ts';
 
@@ -36,21 +38,36 @@ export function createAssets({
     if (count >= MAX_ASSETS || total + size > MAX_TOTAL_BYTES) throw new ApiFailure('asset-quota');
   }
 
+  // One at a time for each person: two sent together would both take the last place.
+  const holdImages = ({ username }: User, trx: Kysely<Database>) =>
+    sql`select pg_advisory_xact_lock(hashtextextended(${`assets/${username}`}, 0))`.execute(trx);
+  const knownAs = ({ username }: User, sha256: string, trx: Kysely<Database>) =>
+    trx
+      .selectFrom('assets')
+      .select(['id', 'width', 'height'])
+      .where('owner', '=', username)
+      .where('sha256', '=', sha256)
+      .executeTakeFirst();
+
+  /**
+   * The images of the owner of an infographic, and of whoever changed it. Without this, naming the image of a
+   * stranger in one's own infographic would open it.
+   */
+  const imagesFor = (db: Kysely<Database>, user: User, definition: string) =>
+    reachable(db, user, definition, 'read')
+      .innerJoin('assets', (join) => join.onTrue())
+      .where(
+        sql<boolean>`(assets.owner = definitions.owner or exists (select from definition_changes
+          where definition_id = definitions.id and author = assets.owner))`,
+      );
+
   return {
     /** The same image gives the same identifier. */
     add: (user: User, { type, width, height, bytes }: NewAsset): Promise<AssetResponse> =>
       database.transaction().execute(async (trx) => {
-        // One at a time for each person: two sent together would both take the last place.
-        await sql`select pg_advisory_xact_lock(hashtextextended(${`assets/${user.username}`}, 0))`.execute(
-          trx,
-        );
+        await holdImages(user, trx);
         const sha256 = createHash('sha256').update(bytes).digest('hex');
-        const known = await trx
-          .selectFrom('assets')
-          .select(['id', 'width', 'height'])
-          .where('owner', '=', user.username)
-          .where('sha256', '=', sha256)
-          .executeTakeFirst();
+        const known = await knownAs(user, sha256, trx);
         if (known) return known;
         await requireRoom(user, bytes.length, trx);
         const id = newId();
@@ -73,7 +90,54 @@ export function createAssets({
       return row;
     },
 
-    /** After `find`, which checks the person. A row never changes. */
+    /** One that an infographic names, for whoever reads it. */
+    async findIn(user: User, definition: string, id: string): Promise<{ type: AssetType; size: number }> {
+      const row = await imagesFor(database, user, definition)
+        .where('assets.id', '=', id)
+        .where(
+          sql<boolean>`jsonb_path_exists(definitions.definition,
+            '$.pages[*].blocks[*] ? (@.type == "image" && @.asset == $id)', jsonb_build_object('id', ${id}::text))`,
+        )
+        .select(['assets.type', sql<number>`octet_length(bytes)`.as('size')])
+        .executeTakeFirst();
+      if (!row) throw new ApiFailure('not-found');
+      return row;
+    },
+
+    /**
+     * Gives this person their own copy of the images of an infographic, and tells the new identifier of each. Those
+     * that are theirs, or that the infographic may not show, are left out.
+     */
+    async copyTo(
+      trx: Transaction<Database>,
+      user: User,
+      definition: string,
+      named: readonly string[],
+    ): Promise<Map<string, string>> {
+      const copies = new Map<string, string>();
+      const ids = named.filter((id) => z.uuid().safeParse(id).success);
+      if (ids.length === 0) return copies;
+      const images = await imagesFor(trx, user, definition)
+        .where('assets.id', 'in', ids)
+        .where('assets.owner', '<>', user.username)
+        .select(['assets.id', 'assets.sha256', sql<number>`octet_length(bytes)`.as('size')])
+        .execute();
+      if (images.length > 0) await holdImages(user, trx);
+      for (const { id, sha256, size } of images) {
+        const known = await knownAs(user, sha256, trx);
+        if (!known) await requireRoom(user, size, trx);
+        const copy = known?.id ?? newId();
+        // Inside the database: the bytes do not go through the service.
+        if (!known)
+          await sql`insert into assets (id, owner, type, width, height, bytes, sha256, created_at)
+            select ${copy}::uuid, ${user.username}, type, width, height, bytes, sha256, ${now()}::timestamptz
+            from assets where id = ${id}::uuid`.execute(trx);
+        copies.set(id, copy);
+      }
+      return copies;
+    },
+
+    /** After `find` or `findIn`, which check the person. A row never changes. */
     async *pieces(id: string, size: number): AsyncGenerator<Buffer> {
       for (let start = 1; start <= size; start += PIECE) {
         const { piece } = await database

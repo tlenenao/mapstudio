@@ -93,9 +93,21 @@ Quand le seuil ou la source d'un indicateur change, `GET /api/signatures` donne 
 
 Un style enregistré pour une couche n'est vu que de son auteur, et des membres des groupes du Portal avec qui il le partage. Une infographie garde sa propre copie : retirer un style ne change aucune infographie.
 
+## Partage
+
+Une infographie appartient à la personne qui l'a créée. Elle peut l'ouvrir à des groupes du Portal dont elle est membre, 20 au plus, en lecture ou en modification. Personne d'autre ne l'atteint, administrateurs compris : le service répond comme si elle n'existait pas.
+
+| Droit | Permet |
+| --- | --- |
+| lecture | lire l'infographie, ses versions et ses images, l'exporter, la copier |
+| modification | en plus : la modifier, prendre le verrou, nommer ou restaurer une version |
+| propriétaire | en plus : la partager, la supprimer, reprendre le verrou d'une autre personne |
+
+Retirer un partage agit dès la requête suivante ; quitter un groupe, en 5 minutes au plus (voir « Accès »). Le nom du propriétaire et celui de la personne qui modifie sont montrés à qui peut lire. Une copie appartient à qui la fait, avec ses propres images, qui comptent dans son quota. Revenir à la version précédente du service (`migrate.ts down`) efface les partages, pas les infographies.
+
 ## Accès
 
-Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes. Un jeton révoqué ou un compte désactivé ouvre donc encore ses infographies pendant 5 minutes au plus ; redémarrer le service l'arrête aussitôt. Il en va de même du droit de publier d'une personne retirée de son groupe, et des styles partagés avec ce groupe. Les données ArcGIS ne sont pas concernées : ArcGIS contrôle le jeton à chaque requête. Le nom d'utilisateur est comparé tel que le Portal le donne : un compte renommé, même pour une majuscule, est une autre personne.
+Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes. Un jeton révoqué ou un compte désactivé ouvre donc encore ses infographies pendant 5 minutes au plus ; redémarrer le service l'arrête aussitôt. Il en va de même du droit de publier d'une personne retirée de son groupe, et des infographies et styles partagés avec ce groupe. Les données ArcGIS ne sont pas concernées : ArcGIS contrôle le jeton à chaque requête. Le nom d'utilisateur est comparé tel que le Portal le donne : un compte renommé, même pour une majuscule, est une autre personne.
 
 ## Isolation
 

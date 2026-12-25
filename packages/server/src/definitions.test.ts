@@ -60,6 +60,7 @@ describeWithDatabase('definitions', () => {
       updatedAt: '2026-01-15T10:00:00.000Z',
       definition,
       layout: layoutOf('a'),
+      ...{ access: 'own', owner: 'amber', editor: null },
     });
     const read = await amber('GET', `/api/definitions/${created.body.id}`);
     expect([read.status, read.body]).toEqual([200, created.body]);
@@ -289,7 +290,10 @@ describeWithDatabase('definitions', () => {
     }
     const first = (await jade('GET', '/api/definitions?limit=2')).body.items;
     expect(first).toEqual([
-      { id: ids[0], title: 'N4', format: 'a4-portrait', revision: 1, updatedAt: expect.any(String) },
+      {
+        ...{ id: ids[0], title: 'N4', format: 'a4-portrait', revision: 1, updatedAt: expect.any(String) },
+        ...{ access: 'own', owner: 'jade', shared: false },
+      },
       expect.objectContaining({ id: ids[1] }),
     ]);
     const next = (await jade('GET', `/api/definitions?limit=50&before=${first[1].updatedAt}`)).body.items;

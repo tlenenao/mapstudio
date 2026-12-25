@@ -61,7 +61,7 @@ export function createFakeService() {
   };
   const recordOf = (id: string) => {
     const { changes: _, lock: __, ...record } = find(id);
-    return { id, ...record };
+    return { id, ...record, access: 'own', owner: 'demo', editor: null };
   };
   function change(id: string, tab: string, request: ChangeRequest) {
     const stored = find(id);
@@ -100,7 +100,7 @@ export function createFakeService() {
   function list(before: string | null) {
     const all = [...definitions]
       .map(([id, { revision, updatedAt, definition }]) => ({
-        ...{ id, revision, updatedAt },
+        ...{ id, revision, updatedAt, access: 'own', owner: 'demo', shared: false },
         ...{ title: definition.title.text, format: definition.parameters.format },
       }))
       .filter(({ updatedAt }) => before === null || updatedAt < before)
