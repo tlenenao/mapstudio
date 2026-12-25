@@ -1,6 +1,7 @@
 import {
   type Bin,
   type BlockOf,
+  DefinitionError,
   type LayerFacts,
   type LayerSetting,
   neutralLayer,
@@ -45,46 +46,51 @@ type Props = {
   /** One step of undo. */
   edit: Edit;
 };
-const NOTHING: readonly LayerFacts[] = [];
 const NONE = ' ';
 // On demand: only once the library is unfolded.
 const loadLibrary = () => import('./StyleLibrary.tsx');
 
-/** What the map says of its layers, from the bottom to the top, and again each time it is drawn. */
-function useFacts({ live }: Maps, id: string): readonly LayerFacts[] {
-  const [facts, setFacts] = useState(NOTHING);
+/** What the map says of its layers, from the bottom to the top, and again each time it is drawn. Null: not yet. */
+function useFacts({ live }: Maps, id: string, webmap: string | null): readonly LayerFacts[] | null {
+  const [found, setFound] = useState<{ webmap: string | null; facts: readonly LayerFacts[] } | null>(null);
   const shown = useSyncExternalStore(live.subscribe, () => live.shownOf(id));
   const { isLive, lacks } = shown;
   useEffect(() => {
     if (!isLive) return;
     let isOpen = true;
     live
-      .withMap(id, async (map) => map.layers())
+      .withMap(id, async (map, version) => {
+        const data = live.dataOf(id);
+        // When the web map that the page asks for does not come, the one before is still there.
+        return data?.webmap === webmap && data.version === version ? { webmap, facts: map.layers() } : null;
+      })
       .then(
         (next) =>
-          isOpen && setFacts((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next)),
+          isOpen &&
+          next &&
+          setFound((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next)),
         // The map says it on the page.
         () => {},
       );
     return () => {
       isOpen = false;
     };
-  }, [live, id, isLive, lacks]);
-  return facts;
+  }, [live, id, webmap, isLive, lacks]);
+  return found && found.webmap === webmap ? found.facts : null;
 }
 
 /** The styles of a selected map. What it asks for is given up once it closes. */
 export function MapPanel(props: Props): ReactNode {
   const { maps, block } = props;
-  const facts = useFacts(maps, block.id);
+  const facts = useFacts(maps, block.id, block.webmap);
   const { problem } = useSyncExternalStore(maps.live.subscribe, () => maps.live.shownOf(block.id));
   const [key, setKey] = useState('');
+  if (!facts) return <p>{problem ? say.noMap : mapTexts.loading}</p>;
   // Only what has rows, and a shape.
   const known = facts.filter((layer) => layer.geometry !== null && addressOf(layer) !== null).toReversed();
   // At first the one that the person sees over the others.
   const chosen =
     known.find((layer) => layer.key === key) ?? known.find(({ visible }) => visible !== false) ?? known[0];
-  if (facts.length === 0) return <p>{problem ? say.noMap : mapTexts.loading}</p>;
   return (
     <div className={styles.panel}>
       {chosen ? (
@@ -148,16 +154,42 @@ function LayerPanel({
     });
   });
   const waiting = useSyncExternalStore(restyle.subscribe, () => restyle.waitingOf(id, key));
-  const closed = useRef(new AbortController());
+  // What is being computed for the person. Whatever they do next gives it up, here or on the page.
+  const current = useRef(new AbortController());
+  const isClosed = useRef(false);
   useEffect(() => {
-    closed.current = new AbortController();
-    return () => closed.current.abort();
-  }, []);
+    isClosed.current = false;
+    const stop = store.subscribe(({ history }, before) => {
+      if (history !== before.history) current.current.abort();
+    });
+    return () => {
+      stop();
+      isClosed.current = true;
+      current.current.abort();
+    };
+  }, [store]);
+  /** `isLast`: the person has asked for nothing else in this panel. */
+  const begin = () => {
+    const mine = new AbortController();
+    const before = current.current;
+    current.current = mine;
+    setError('');
+    setDropped(false);
+    return {
+      signal: mine.signal,
+      isLast: () => !isClosed.current && current.current === mine,
+      // Once the next one has read what was waiting.
+      giveUp: () => before.abort(),
+    };
+  };
 
   const spec = waiting?.spec ?? style?.spec ?? null;
   const [picked, setField] = useState<string | null | undefined>();
   const field = picked === undefined ? (spec?.field ?? null) : picked;
   const [error, setError] = useState('');
+  const [isDropped, setDropped] = useState(false);
+  // Read again once the data are.
+  const [readings, setReadings] = useState(0);
   // Fields that turned out to have values under zero.
   const [negative, setNegative] = useState<readonly string[]>([]);
   const context = useMemo(
@@ -169,15 +201,22 @@ function LayerPanel({
     [theme, freeColors, policies, hidden, chosen.url, indicators, field, negative],
   );
   const fail = (error: unknown) => {
-    if (closed.current.signal.aborted) return;
-    const isKnown = error instanceof StyleRefusal || (error as { code?: string } | null)?.code;
-    setError(isKnown ? whyNotStyled(error) : say.full);
+    if (!(error instanceof DefinitionError)) return setError(whyNotStyled(error));
+    const isLayers = error.issues.some(({ path }) => path.endsWith('/layers'));
+    setError(isLayers ? say.tooManyLayers : say.full);
   };
   const choose = (change: (spec: StyleSpec) => void, name = '') => {
-    setError('');
-    restyle.restyle(id, key, change, closed.current.signal).then(
-      (isDone) => isDone && name && !closed.current.signal.aborted && announce(say.applied(name)),
+    const { signal, isLast, giveUp } = begin();
+    const done = restyle.restyle(id, key, change, signal);
+    giveUp();
+    done.then(
+      (isDone) => {
+        if (!isLast()) return;
+        if (!isDone) setDropped(true);
+        else if (name) announce(say.applied(name));
+      },
       (error) => {
+        if (!isLast()) return;
         fail(error);
         if (error instanceof StyleRefusal && error.reason === 'negative' && field !== null)
           setNegative((before) => [...before, field]);
@@ -185,7 +224,7 @@ function LayerPanel({
     );
   };
   const onChange: MapSection['onChange'] = (label, recipe) => {
-    setError('');
+    begin().giveUp();
     try {
       edit(label, (block) => changeLayer(block, facts, key, recipe));
       return true;
@@ -202,17 +241,20 @@ function LayerPanel({
     });
   };
   const refresh = () => {
-    setError('');
+    const { signal, isLast, giveUp } = begin();
+    giveUp();
     const isEdited = style?.edited === true;
     // Its name changes with what it does.
     if (isEdited) focusHeading();
-    restyle
-      .refresh(id, key, closed.current.signal, isEdited)
-      .then(
-        (isNew) =>
-          closed.current.signal.aborted || announce(isNew ? say.settings.refreshed : say.settings.same),
-        fail,
-      );
+    restyle.refresh(id, key, signal, isEdited).then(
+      (isNew) => {
+        if (!isLast()) return;
+        if (!isNew && signal.aborted) return setDropped(true);
+        setReadings((count) => count + 1);
+        announce(isNew ? say.settings.refreshed : say.settings.same);
+      },
+      (error) => isLast() && fail(error),
+    );
   };
 
   const { renderer } = style ?? {};
@@ -221,7 +263,7 @@ function LayerPanel({
     ...{ id, key, mayRead: (layer) => refusal(layer) === undefined },
     wanted: isClassed && style?.spec ? { field: style.spec.field, normalise: style.spec.normalise } : null,
     // Other rows.
-    rows: JSON.stringify(layer?.filters ?? []),
+    rows: JSON.stringify([layer?.filters ?? [], readings]),
   });
 
   const refused = refusal(chosen);
@@ -279,13 +321,15 @@ function LayerPanel({
             ...fieldsShown.map(({ name, alias }) => ({ value: name, label: alias || name })),
           ]}
           onChange={(name) => {
-            setError('');
+            begin().giveUp();
             setField(name === NONE ? null : name);
           }}
         />
       </div>
       {/* Always there, or what comes in it may not be told. */}
-      <div role="status">{waiting?.isLong && <p>{mapStyleTexts.computing}</p>}</div>
+      <div role="status">
+        {waiting?.isLong ? <p>{mapStyleTexts.computing}</p> : isDropped && <p>{say.dropped}</p>}
+      </div>
       {error && (
         <p className={styles.alert} role="alert">
           {error}

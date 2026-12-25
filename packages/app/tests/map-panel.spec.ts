@@ -12,6 +12,7 @@ import {
 } from '@mapstudio/core';
 import { REPAIRS, WAIT_TIME } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
+import { layerAt } from './arcgis/layers.ts';
 import { ADDRESSES, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
@@ -422,5 +423,219 @@ test('is accessible, with every section unfolded, also at 200 %', async ({ page,
   await expectAccessible(page);
   await page.setViewportSize({ width: 640, height: 400 });
   await expectAccessible(page);
+  expect(await settings(page).evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
+});
+
+const textbox = (page: Page, name: string) => settings(page).getByRole('textbox', { name, exact: true });
+const tool = (page: Page, name: RegExp) =>
+  page.getByRole('toolbar', { name: 'Outils de la page' }).getByRole('button', { name });
+const CLASSES: StyleSpec = { ...neutralSpec('classes'), field: 'ratio' };
+const drawn = (field: string): Renderer => ({
+  ...{ type: 'classBreaks', field, minValue: 0 },
+  classBreakInfos: [15, 30, 40, 50, 60].map((classMaxValue) => ({ classMaxValue, label: '', symbol: FILL })),
+});
+/** The questions asked from now on about the values of the zones wait, until `free`. `release` lets them go. */
+function holdZones(maps: Maps) {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  maps.before = ({ pathname }) =>
+    /FeatureServer\/0\/(query|generateRenderer)/.test(pathname) ? promise : undefined;
+  return {
+    free: () => {
+      maps.before = () => undefined;
+    },
+    release: () => {
+      maps.before = () => undefined;
+      resolve();
+    },
+  };
+}
+
+test('what the person does next gives up the style that is being computed', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, pageOf(block()));
+  await open(page);
+  await pick(page, 'Champ à montrer', 'Repairs per 100 bicycles');
+  const original = holdZones(maps);
+  await button(page, 'Classes de couleurs 1').click();
+  await expect(settings(page)).toContainText('Calcul…');
+  await button(page, 'Rendu d’origine').click();
+  await expect(settings(page)).not.toContainText('Calcul…');
+  original.release();
+  await page.waitForTimeout(1500);
+  await expect(button(page, 'Rendu d’origine')).toHaveAttribute('aria-pressed', 'true');
+  expect(styleOf(service)).toBeNull();
+
+  // Elsewhere than in the styles: it is said.
+  const legend = holdZones(maps);
+  await pick(page, 'Champ à montrer', 'Repairs');
+  await button(page, 'Symboles proportionnels 1').click();
+  await expect(settings(page)).toContainText('Calcul…');
+  await pick(page, 'Légende', 'Sans légende');
+  await expect(settings(page)).toContainText('Le style demandé n’a pas été appliqué');
+  legend.release();
+  await page.waitForTimeout(1500);
+  await poll(page, () => mapOf(service)?.decor.legend).toBe('none');
+  expect(styleOf(service)).toBeNull();
+});
+
+test('two styles whose answers come in the wrong order: the last one chosen stays', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, pageOf(block()));
+  await open(page);
+  await pick(page, 'Champ à montrer', 'Repairs per 100 bicycles');
+  const first = holdZones(maps);
+  await button(page, 'Classes de couleurs 1').click();
+  await expect(settings(page)).toContainText('Calcul…');
+  first.free();
+  await button(page, 'Classes de couleurs 2').click();
+  await expect(announced(page)).toHaveText('Style appliqué : Classes de couleurs 2', { timeout: 15_000 });
+  first.release();
+  await page.waitForTimeout(1500);
+  await kept(page, service).toMatchObject({ method: 'quantile', classes: 4 });
+  await expect(announced(page)).toHaveText('Style appliqué : Classes de couleurs 2');
+  await expect(settings(page)).not.toContainText('n’a pas été appliqué');
+  // One step, taken back and made again.
+  await tool(page, /^Annuler/).click();
+  await poll(page, () => mapOf(service)?.layers).toEqual([]);
+  await tool(page, /^Rétablir/).click();
+  await kept(page, service).toMatchObject({ method: 'quantile', classes: 4 });
+  await expect(button(page, 'Classes de couleurs 2')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('what is typed follows an undo and a redo', async ({ page, service }) => {
+  service.seed(ID, pageOf(styled(CLASSES, drawn('ratio'))));
+  await open(page);
+  const [title, transparency] = [textbox(page, 'Titre de la légende'), textbox(page, 'Transparence (%)')];
+  await title.fill('Mon titre');
+  await title.press('Enter');
+  await transparency.fill('50');
+  await transparency.press('Enter');
+  await kept(page, service).toMatchObject({ title: 'Mon titre', opacity: 0.5 });
+  for (const [name, titled, percent] of [
+    [/^Annuler/, 'Mon titre', '0'],
+    [/^Annuler/, '', '0'],
+    [/^Rétablir/, 'Mon titre', '0'],
+    [/^Rétablir/, 'Mon titre', '50'],
+  ] as const) {
+    await tool(page, name).click();
+    await expect(title).toHaveValue(titled);
+    await expect(transparency).toHaveValue(percent);
+  }
+});
+
+test('the title and the unit of a measure do not go to another one', async ({ page, service }) => {
+  const named = { ...CLASSES, title: 'Repairs per 100', unit: '%' };
+  service.seed(ID, pageOf(styled(named, drawn('ratio'))));
+  await open(page);
+  await pick(page, 'Diviser par', 'Area');
+  await kept(page, service).toMatchObject({ normalise: { field: 'area_km2' }, title: null, unit: null });
+  await tool(page, /^Annuler/).click();
+  await kept(page, service).toMatchObject({ title: 'Repairs per 100', unit: '%' });
+  await pick(page, 'Champ à montrer', 'Area');
+  await pick(page, 'Type', 'Dégradé de couleurs');
+  await kept(page, service).toMatchObject({ field: 'area_km2', title: null, unit: null });
+});
+
+test('the counts of the values are read again with « Actualiser »', async ({ page, service }) => {
+  service.seed(ID, pageOf(styled({ ...CLASSES, field: 'repairs' }, drawn('repairs'))));
+  const rows = layerAt(ADDRESSES.zones).features.map(({ attributes }) => attributes);
+  const before = rows.map(({ repairs }) => repairs as number);
+  try {
+    await open(page);
+    await expect(slider(page, 4)).toBeVisible({ timeout: 20_000 });
+    rows.forEach((row, i) => {
+      row.repairs = (before[i] as number) * 100;
+    });
+    await button(page, 'Actualiser').click();
+    await expect(announced(page)).toHaveText('Style actualisé', { timeout: 20_000 });
+    await expect
+      .poll(async () => Number(await slider(page, 4).getAttribute('aria-valuemax')), { timeout: 20_000 })
+      .toBeGreaterThan(1000);
+    const places = await settings(page)
+      .getByRole('slider')
+      .evaluateAll((all) => all.map((one) => Number.parseFloat((one as HTMLElement).style.left)));
+    expect(places).toHaveLength(4);
+    expect(new Set(places).size).toBe(4);
+    expect(Math.max(...places)).toBeLessThan(100);
+  } finally {
+    rows.forEach((row, i) => {
+      row.repairs = before[i] as number;
+    });
+  }
+});
+
+test('a web map that no longer comes: no layer of the one before it is offered', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, pageOf(block()));
+  await open(page);
+  await button(page, 'Choisir une autre carte').click();
+  await button(page, 'Synthetic map: changed').click({ timeout: 20_000 });
+  await expect(settings(page)).toContainText('Champs changés', { timeout: 30_000 });
+  maps.fail.add('webmap');
+  await tool(page, /^Annuler/).click();
+  await expect(settings(page)).toContainText('Le style se choisit une fois la carte affichée', {
+    timeout: 30_000,
+  });
+  await expect(select(page, 'Couche')).toHaveCount(0);
+  await poll(page, () => mapOf(service)?.webmap).toBe(WEBMAPS.simple);
+  expect(mapOf(service)?.layers).toEqual([]);
+});
+
+test('too many layers, or none of its fields to filter: the true reason is said', async ({
+  page,
+  service,
+  maps,
+}) => {
+  const bare = maps.addLayer({ ...layerAt(ADDRESSES.zones), name: 'Bare', fields: [], nameField: '' });
+  const operationalLayers = Array.from({ length: 32 }, (_, i) => ({
+    ...{ id: `l${i}`, title: `Layer ${i}`, url: i === 31 ? bare : ADDRESSES.zones },
+    ...{ layerType: 'ArcGISFeatureLayer', visibility: i === 0, opacity: 1 },
+  }));
+  service.seed(ID, pageOf(block({}, maps.addWebMap('Many', { operationalLayers }))));
+  await open(page);
+  await pick(page, 'Couche', 'Layer 0');
+  await button(page, /^Symbole unique/)
+    .first()
+    .click();
+  await expect(settings(page).getByRole('alert')).toContainText('30 couches au plus par carte');
+  await pick(page, 'Couche', 'Layer 31');
+  await settings(page).getByText('Réglages avancés').click();
+  await settings(page).getByText('Filtres de la couche').click();
+  await expect(settings(page)).toContainText('Cette couche n’a pas de champ à filtrer.');
+  await expect(settings(page)).not.toContainText('politique');
+});
+
+test('at 200 %, a limit moves with the pointer and with the keyboard', async ({ page, service }) => {
+  service.seed(ID, pageOf(styled(CLASSES, drawn('ratio'))));
+  await open(page);
+  await page.setViewportSize({ width: 640, height: 400 });
+  await expect(slider(page, 2)).toBeVisible({ timeout: 20_000 });
+  await slider(page, 2).scrollIntoViewIfNeeded();
+  const box = await slider(page, 2).boundingBox();
+  if (!box) throw new Error('No cursor');
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y, { steps: 5 });
+  await page.mouse.up();
+  const limits = () => styleOf(service)?.spec?.limits ?? [];
+  await poll(page, () => limits()[1]).toBeGreaterThan(30);
+  expect(limits()[1]).toBeLessThan(40);
+  // Under the pointer.
+  const now = await slider(page, 2).boundingBox();
+  expect(Math.abs((now?.x ?? 0) + (now?.width ?? 0) / 2 - (x + 40))).toBeLessThan(6);
+  const [, moved = 0] = limits();
+  await slider(page, 2).press('ArrowRight');
+  await poll(page, () => limits()[1]).toBeGreaterThan(moved);
+  await expect(slider(page, 2)).toBeFocused();
   expect(await settings(page).evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
 });

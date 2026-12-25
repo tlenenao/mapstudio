@@ -18,6 +18,9 @@ export const panelTexts = {
   lost: 'Champs changés : cette couche n’a plus un champ de son style. Choisissez un autre champ, ou revenez au rendu d’origine.',
   otherField: 'Choisir un autre champ',
   full: 'Cette page contient trop d’éléments pour garder ce changement. Retirez un bloc, puis réessayez.',
+  tooManyLayers:
+    'MapStudio garde les réglages de 30 couches au plus par carte, avec celles placées au-dessus. Choisissez une couche plus haute, ou retirez des couches de la carte dans le Portal.',
+  dropped: 'Le style demandé n’a pas été appliqué : une autre action est venue avant la fin du calcul.',
   tooLong: (max: number) => `${max} caractères au plus.`,
   applied: (name: string) => `Style appliqué : ${name}`,
   suggestions: {
@@ -160,7 +163,8 @@ export const panelTexts = {
     remove: (what: string) => `Retirer le filtre : ${what}`,
     removeShort: 'Retirer',
     full: 'Cinq filtres au plus par couche.',
-    noField: 'La politique de cette couche ne permet aucun filtre.',
+    noField: 'Cette couche n’a pas de champ à filtrer.',
+    notAllowed: 'La politique de cette couche ne permet aucun filtre.',
     wrongNumber: 'Écrivez des nombres.',
     wrongOrder: 'La première borne dépasse la seconde.',
     wrongValues: 'Écrivez de 1 à 50 valeurs, de 200 caractères au plus.',
