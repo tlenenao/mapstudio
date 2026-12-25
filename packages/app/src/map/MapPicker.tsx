@@ -96,6 +96,7 @@ export function MapPicker({
         />
         {say.mine}
       </label>
+      <Button onPress={onCancel}>{say.cancel}</Button>
       <p role="status">
         {isSearching ? say.searching : found && 'items' in found && say.count(items.length)}
       </p>
@@ -126,7 +127,6 @@ export function MapPicker({
           </li>
         ))}
       </ul>
-      <Button onPress={onCancel}>{say.cancel}</Button>
     </>
   );
 }
