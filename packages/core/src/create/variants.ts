@@ -12,6 +12,7 @@ import {
   type Entity,
   type FormatId,
   type Indicator,
+  layerId,
   neutralOptions,
   newDefinition,
   type Period,
@@ -23,7 +24,7 @@ import {
   type Zoning,
 } from '../schema/index.ts';
 import { anglesOf } from './angles.ts';
-import { askFor, isAmongPeers, unitOf, usableOf } from './requests.ts';
+import { askFor, type Frame, framed, isAmongPeers, unitOf, usableOf } from './requests.ts';
 
 export type Choice = { subject: string; entity: Entity | null; period: Period; format: FormatId };
 export type Catalogue = {
@@ -119,6 +120,8 @@ function fill(
   const { entity } = choice;
   const asked = new Set<string>();
   const used = new Set<string>();
+  // By layer with a threshold.
+  const frames = new Map<string, Frame>();
   let fresh = elsewhere.size === 0 ? MAX_REQUESTS : MAX_MORE;
   const slots = template.wants.map((want) => ({ want, made: [] as Made[] }));
 
@@ -139,6 +142,12 @@ function fill(
       const isNew = !elsewhere.has(key);
       if (asked.has(key) || asked.size >= MAX_REQUESTS || (isNew && fresh === 0)) continue;
       if (!used.has(indicator.id) && used.size >= MAX_INDICATORS) continue;
+      if (indicator.disclosureThreshold !== null) {
+        const layer = layerId(indicator.source.layerUrl);
+        const frame = framed(frames.get(layer), request, indicator, entity);
+        if (!frame) continue;
+        frames.set(layer, frame);
+      }
       if (isNew) fresh--;
       asked.add(key);
       used.add(indicator.id);
@@ -308,6 +317,9 @@ function barsOf(block: Block): string | null {
  * `prepareCharts` before, with every form: only the loaded ones are chosen. The requests stay the same.
  */
 export function settle({ definition, wants }: Variant, results: ReadonlyMap<string, ChartInput>): Definition {
+  const figures = pageOf(definition).blocks.flatMap((block) =>
+    block.type === 'kpi' && block.data.from === 'catalogue' ? [block.data.request.indicator] : [],
+  );
   const settled = (block: Block): Block | null => {
     const role = Object.hasOwn(wants, block.id) ? wants[block.id] : undefined;
     if (!role || block.mode === 'locked' || !('data' in block) || block.data.from !== 'catalogue')
@@ -319,11 +331,12 @@ export function settle({ definition, wants }: Variant, results: ReadonlyMap<stri
     if (block.type === 'kpi') return input.result.total === null ? asIs : block;
     if (block.type === 'table' && valuesOf(marksOf(input.result)).length > 0) return block;
     // A figure does not say that it is that of every place, or of a longer period, as a chart does.
-    const { entity, period } = block.data.request;
-    const isOther = entity !== undefined || period !== undefined;
-    const kind = block.type === 'chart' ? formOf(role.question, input, isOther && !role.optional) : null;
+    const { entity, period, indicator } = block.data.request;
+    // Nor is the same figure written twice.
+    const isLeft = entity !== undefined || period !== undefined || figures.includes(indicator);
+    const kind = block.type === 'chart' ? formOf(role.question, input, isLeft && !role.optional) : null;
     if (block.type === 'chart' && kind) return { ...block, kind };
-    if (role.optional || givesAway(input) || isOther) return asIs;
+    if (role.optional || givesAway(input) || isLeft) return asIs;
     const { id, mode, alt, placement, data } = block;
     return { id, mode, alt, placement, ...figure(data) };
   };
