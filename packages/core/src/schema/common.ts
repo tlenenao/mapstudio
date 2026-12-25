@@ -3,6 +3,8 @@ import { z } from './zod.ts';
 const MAX_DEPTH = 40;
 // A table of 500 rows and 20 columns alone holds 10,500 values.
 const MAX_VALUES = 50_000;
+// A migration writes at most some 3,000 more, in 200 blocks: what an older version held must still open.
+export const MAX_DEFINITION_VALUES = MAX_VALUES + 5_000;
 // Zod makes up to six errors, each with its path, for one bad value: beyond this, only one is given.
 const MAX_DETAILED = 2_000;
 // PostgreSQL refuses NUL and lone surrogates; XML also refuses most control characters, U+FFFE and U+FFFF.
@@ -38,11 +40,11 @@ export const MAX_PATCHES = 500;
 export const withinLimits = (input: unknown, max?: number): boolean => countValues(input, max) !== null;
 
 // For whatever comes from outside. `validate` stops at the first error, so a large input is read twice when valid.
-export const bounded = <T extends z.ZodType>(schema: T) =>
+export const bounded = <T extends z.ZodType>(schema: T, max?: number) =>
   z
     .unknown()
     .superRefine((input, context) => {
-      const values = countValues(input);
+      const values = countValues(input, max);
       if (values === null) context.addIssue({ code: 'custom', message: LIMITS_MESSAGE });
       else if (values > MAX_DETAILED && !schema.validate(input))
         context.addIssue({ code: 'custom', message: 'invalid' });
