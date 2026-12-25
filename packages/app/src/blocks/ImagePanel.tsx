@@ -11,7 +11,6 @@ import { AltFields } from './AltFields.tsx';
 import type { ObjectSettings } from './ObjectPanel.tsx';
 import styles from './objects.module.css';
 import { between, cellsFor, filling, moved, resized, zoomed } from './objects.ts';
-import { readSvg } from './svg-file.ts';
 
 const say = objectTexts.image;
 type Crop = ObjectSettings<'image'>['block']['crop'];
@@ -30,6 +29,10 @@ async function readImage(file: File): Promise<{ asset: Blob | SvgNode; note: str
   // A drawing is known by its name or its type, and never shown as a file.
   if (file.type !== 'image/svg+xml' && !/\.svg$/i.test(file.name))
     return { asset: await preparedImage(file), note: '' };
+  // On demand: most images are photographs.
+  const { readSvg } = await import('./svg-file.ts').catch(() => {
+    throw new Said(say.failures.offline);
+  });
   const read = readSvg(await file.text());
   if ('problem' in read) throw new Said(say.drawing[read.problem]);
   return { asset: read.drawing, note: read.ignored.length > 0 ? say.ignored : '' };

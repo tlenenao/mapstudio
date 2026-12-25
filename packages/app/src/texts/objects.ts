@@ -22,6 +22,7 @@ export const objectTexts = {
     tooDetailed: 'les dessins de cette page ont trop de détails ensemble. Remplacez celui-ci par un PNG.',
     blurred: (density: number) =>
       `l’image n’a que ${density} points par pouce à cette taille : elle peut paraître floue. Réduisez son cadre, ou choisissez une image plus grande.`,
+    cut: 'une forme de ce dessin dépasse du cadrage : sa partie cachée reste dans le fichier exporté. Si personne ne doit la voir, choisissez plutôt un PNG.',
     smallQr:
       'le QR code est trop petit pour être lu facilement. Agrandissez le bloc, ou raccourcissez l’adresse.',
   },
@@ -115,6 +116,7 @@ export const objectTexts = {
     address: 'Adresse de la page',
     hint: 'Elle commence par https://. Vérifiez qu’elle peut être publique : tout le monde pourra la lire.',
     wrong: 'Écrivez l’adresse d’une page web, par exemple https://atelier.example/bilan.',
+    tooLong: 'Cette adresse est trop longue pour un QR code. Choisissez-en une plus courte.',
     add: 'Ajouter le QR code',
     cancel: 'Annuler',
     shown: 'Écrire l’adresse sous le QR code',

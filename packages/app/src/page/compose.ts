@@ -49,6 +49,7 @@ import type { About, AutoTexts } from './auto-text.ts';
 import {
   altOf,
   type BlockData,
+  blank,
   type ContentContext,
   contentOf,
   isPlain,
@@ -147,6 +148,8 @@ function inOrder(page: Page, slots: readonly SlotId[]): Block[] {
   ];
 }
 
+// Of a text that cannot be measured: enough to select it, in millimetres.
+const LOST_HEIGHT = 10;
 // `layoutPage` is synchronous, the texts are not. It runs until every height it asks for is known: once more
 // per density tried, and the texts of a density that is not tried are never measured.
 async function layOut(
@@ -203,7 +206,9 @@ async function layOut(
     }
     for (const { key, asked } of unknown) {
       const { more, ...text } = asked;
-      heights.set(key, heightOf(await measurer.freeze({ ...text, theme })) + more);
+      // It fails again once drawn, and says so there: only its frame counts here.
+      const height = await measurer.freeze({ ...text, theme }).then(heightOf, () => LOST_HEIGHT);
+      heights.set(key, height + more);
     }
   }
 }
@@ -372,9 +377,13 @@ export async function compose(
     return { page, layout: await layOut(page, template, input, measurer) };
   };
   const last = previous?.written ?? new Map();
-  const { now, isWaiting, page, layout } = auto
-    ? await auto.fitted(input, previous, inTurn.filter(isData), dataOf, dataProblem, layOutWith)
-    : { now: { texts: last, facts: [], said: new Map() }, isWaiting: false, ...(await layOutWith(last)) };
+  const { now, isWaiting, page, layout } = (await auto
+    // A block that fails has nothing to say. It says so in its frame.
+    ?.fitted(input, previous, inTurn.filter(isData), dataOf, dataProblem, layOutWith)
+    .catch(() => null)) ?? {
+    ...{ now: { texts: last, facts: [], said: new Map() }, isWaiting: false },
+    ...(await layOutWith(last)),
+  };
   const texted = new Map(page.blocks.map((block) => [block.id, block]));
   const placed = readingOrder(definition).flatMap(({ id }) =>
     Object.hasOwn(layout.rects, id) ? (texted.get(id) ?? []) : [],
@@ -401,15 +410,24 @@ export async function compose(
       }),
       ...(block.type === 'text' && { role: roleOf(definition, block.role) }),
     };
-    const object = needsObjects(block) ? await drawer?.draw(block, context) : undefined;
-    const content = object?.content ?? (await contentOf(block, context));
-    const problem = needsObjects(block)
-      ? drawer
-        ? (object?.problem ?? null)
-        : { kind: 'error' as const, detail: texts.blocks.objectsNotLoaded }
-      : null;
-    const alt =
-      (needsObjects(block) && objects?.altOfObject(block)) || altOf(block, data, contextOf(content));
+    const draw = async () => {
+      const object = needsObjects(block) ? await drawer?.draw(block, context) : undefined;
+      const content = object?.content ?? (await contentOf(block, context));
+      const problem = !needsObjects(block)
+        ? data && dataProblem(block, data, contextOf(content))
+        : drawer
+          ? (object?.problem ?? null)
+          : { kind: 'error' as const, detail: texts.blocks.objectsNotLoaded };
+      const alt =
+        (needsObjects(block) && objects?.altOfObject(block)) || altOf(block, data, contextOf(content));
+      return { content, problem, alt };
+    };
+    // Whatever fails, the page is there, and the block can still be changed or removed.
+    const { content, problem, alt } = await draw().catch(() => ({
+      content: blank(rect, theme),
+      problem: { kind: 'error' as const, detail: texts.blocks.objectsNotLoaded, isLasting: true as const },
+      alt: block.alt,
+    }));
     const more = now.said.get(block.id);
     const next: ComputedBlock = {
       id: block.id,
@@ -432,12 +450,11 @@ export async function compose(
     ...layout.unplaced.map((block) => ({ block, kind: 'unplaced' as const, detail: '' })),
     ...layout.overflowing.map((block) => ({ block, kind: 'too-long' as const, detail: '' })),
   ];
-  for (const { block, shown, problem: ofObject } of computed) {
+  for (const { block, shown, problem } of computed) {
     const add = (kind: BlockProblem['kind'], detail = '') => problems.push({ block: block.id, kind, detail });
     // Neither saved nor exported so.
     if (isWaiting && isAutoText(block)) add('loading');
     const data = dataOf(block);
-    const problem = ofObject ?? (data && dataProblem(block, data, contextOf(shown.content)));
     if (problem) problems.push({ block: block.id, ...problem });
     // Told as the marks that find no room.
     else if (block.type === 'kpi' && isCut(shown.content, block.label || (shownIn(data)?.result.name ?? '')))

@@ -455,6 +455,48 @@ describe('compose', () => {
   });
 });
 
+describe('a block that cannot be drawn', () => {
+  const failing = { kind: 'error', detail: texts.blocks.objectsNotLoaded, isLasting: true };
+  it('says so in its frame, whatever its type, and leaves the rest of the page', async () => {
+    const { contentOf: real } = await vi.importActual<typeof import('./content.ts')>('./content.ts');
+    const page = definitionOf(
+      kpi('k'),
+      { ...donut, id: 'd' },
+      textBlock('t', 'main', 0),
+      freeBlock('f', 10, 10, 1),
+      textBlock('good', 'side', 0),
+    );
+    vi.mocked(contentOf).mockImplementation(async (block, context) => {
+      if (block.id !== 'good') throw new Error('broken');
+      return real(block, context);
+    });
+    const composition = await composed(page, { k: ready(), d: ready() });
+    expect(blocksOf(composition).map(({ id }) => id)).toHaveLength(5);
+    expect(blocksOf(composition).find(({ id }) => id === 'good')?.content.kind).toBe('text');
+    for (const block of ['k', 'd', 't', 'f'])
+      expect(composition.problems.filter((one) => one.block === block && one.kind === 'error')).toEqual([
+        { block, ...failing },
+      ]);
+    expect(computedDocumentSchema.safeParse(composition.document).success).toBe(true);
+  });
+  it('a text that cannot be measured keeps a frame to select', async () => {
+    const { measurer } = fakeMeasurer();
+    const composition = await compose(
+      inputOf(definitionOf(textBlock('t', 'main', 0, 'broken'), textBlock('good', 'main', 1, 'good'))),
+      {
+        ...measurer,
+        freeze: async (input) => {
+          if (input.text[0]?.runs[0]?.text === 'broken') throw new Error('broken');
+          return measurer.freeze(input);
+        },
+      },
+      null,
+    );
+    expect(composition.problems).toEqual([{ block: 't', ...failing }]);
+    for (const { rect } of blocksOf(composition)) expect(rect.height).toBeGreaterThan(2);
+  });
+});
+
 describe('an automatic block of sources', () => {
   const auto: Block = {
     ...{ id: 'src', type: 'text', mode: 'auto', alt: null, role: 'sources', text: [] },
@@ -714,10 +756,9 @@ describe('createComposer', () => {
   });
   it('goes on after a failure, and gives it only to who waits for it', async () => {
     const { composer, published, next } = held();
-    composer.request(titled('1'));
-    const settled = composer.settled();
-    (await next()).reject(new Error('a font is missing'));
-    await expect(settled).rejects.toThrow('a font is missing');
+    // Of the page itself: a block that fails says so in its frame.
+    composer.request({ ...titled('1'), definition: { ...titled('1').definition, pages: [] } });
+    await expect(composer.settled()).rejects.toThrow();
     composer.request(titled('2'));
     (await next()).resolve();
     expect((await composer.settled()).document.title).toBe('2');

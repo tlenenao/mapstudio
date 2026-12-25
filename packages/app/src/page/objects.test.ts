@@ -178,6 +178,65 @@ describe('an image of the page', () => {
     expect([...colorsIn(drawingIn(other.page))]).not.toEqual([...colorsIn(drawingIn(page))]);
   });
 });
+describe('a cropped drawing', () => {
+  const node = (
+    tag: SvgNode['tag'],
+    attributes: SvgNode['attributes'],
+    children: SvgNode[] = [],
+  ): SvgNode => ({ tag, attributes, children });
+  const left = { x: 0, y: 0, width: 0.5, height: 1 };
+  const cropped = async (crop: object, ...children: SvgNode[]) => {
+    const { page } = await pageOf([image('a', 'x', { alt: 'b', crop })], async () =>
+      node('svg', { viewBox: '0 0 100 100' }, children),
+    );
+    return { drawing: drawingIn(page), said: said(page) };
+  };
+  it('leaves nothing of what is outside, however it is placed', async () => {
+    const secret = [
+      node('path', { d: 'M60 10L90 90L70 77z', fill: '#112233' }),
+      node('circle', { cx: 80, cy: 20, r: 10 }),
+      node('g', { transform: 'translate(60 0)' }, [node('rect', { x: 0, y: 0, width: 9, height: 9 })]),
+      node('path', { d: 'M70 10c5 5 5 10 0 20', stroke: '#112233', 'stroke-width': 2 }),
+    ];
+    const kept = node('rect', { x: 5, y: 5, width: 20, height: 20, fill: '#445566' });
+    const { drawing, said } = await cropped(left, kept, ...secret);
+    expect(drawing.children).toEqual([kept]);
+    expect(said).toEqual([]);
+    // Never seen, even before a crop.
+    const far = node('rect', { x: 200, y: 0, width: 10, height: 10 });
+    expect((await cropped(WHOLE, kept, far)).drawing.children).toEqual([kept]);
+  });
+  it('cuts the rectangles at its edge', async () => {
+    const { drawing, said } = await cropped(
+      left,
+      node('rect', { x: 0, y: 0, width: 100, height: 100, fill: '#112233' }),
+      node('g', { transform: 'scale(2)' }, [node('rect', { x: 10, y: 0, width: 40, height: 10 })]),
+    );
+    expect(all(drawing).flatMap(({ tag, attributes }) => (tag === 'rect' ? [attributes] : []))).toEqual([
+      { x: 0, y: 0, width: 50, height: 100, fill: '#112233' },
+      { x: 10, y: 0, width: 15, height: 10 },
+    ]);
+    expect(said).toEqual([]);
+  });
+  it('keeps the border of a rectangle that it cuts out of sight', async () => {
+    const { drawing } = await cropped(
+      left,
+      node('rect', { x: 0, y: 0, width: 100, height: 100, stroke: '#112233', 'stroke-width': 4 }),
+    );
+    const { width = 0 } = drawing.children[0] as unknown as { width?: number } & SvgNode;
+    const cut = (drawing.children[0] as SvgNode).attributes.width ?? width;
+    expect(cut).toBeGreaterThanOrEqual(52);
+    expect(cut).toBeLessThan(60);
+  });
+  it('says that a shape goes beyond, which it cannot cut', async () => {
+    const over = node('circle', { cx: 50, cy: 50, r: 20 });
+    const { drawing, said } = await cropped(left, over);
+    expect(drawing.children).toEqual([over]);
+    expect(said).toEqual([['annotation', expect.stringContaining('reste dans le fichier')]]);
+    // Nothing was cut by anyone.
+    expect((await cropped(WHOLE, node('circle', { cx: 100, cy: 50, r: 20 }))).said).toEqual([]);
+  });
+});
 describe('a pictogram', () => {
   it('is in the tint of the skin, which it follows', async () => {
     for (const theme of [

@@ -152,8 +152,21 @@ test('a hostile drawing runs nothing, opens no address, and is not sent', async 
     ],
     [
       '<!DOCTYPE svg [<!ENTITY a SYSTEM "https://spy.example/a">]><svg xmlns="http://www.w3.org/2000/svg">&a;</svg>',
-      /n’est pas un SVG lisible/,
+      /quelque chose ailleurs/,
     ],
+    // A part would be lost, and nobody told.
+    [
+      `<!DOCTYPE svg [<!ENTITY a SYSTEM "https://spy.example/a">]>${svg(`${shape}<g>&a;</g>`)}`,
+      /quelque chose ailleurs/,
+    ],
+    [
+      `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "https://spy.example/a.dtd">${svg(`${shape}&a;`)}`,
+      /quelque chose ailleurs/,
+    ],
+    [svg('<g/>'), /n’est pas un SVG lisible/],
+    [svg(`<g><g visibility="hidden">${shape}</g></g>`), /n’est pas un SVG lisible/],
+    [svg('<g fill="none"><rect width="10" height="10"/></g>'), /n’est pas un SVG lisible/],
+    [svg('<rect width="9" height="9" style="background:url(https://spy.example/a.png)"/>'), /ailleurs/],
     ['<svg', /n’est pas un SVG lisible/],
     [svg('<g>'.repeat(5) + shape + ' '.repeat(1_000_001) + '</g>'.repeat(5)), /trop de détails/],
   ];
@@ -233,6 +246,18 @@ test('an image is described, cropped with the keyboard and the pointer, and neve
   await expect(button(page, 'Décrire l’image')).toBeHidden();
 });
 
+test('an ordinary drawing with its own entities is taken', async ({ page }) => {
+  await open(page);
+  await insert(page, 'Image');
+  await give(
+    page,
+    'logo.svg',
+    'image/svg+xml',
+    `<!DOCTYPE svg [<!ENTITY ns "http://www.w3.org/2000/svg"><!ENTITY green "#0b6e4f">]><svg xmlns="&ns;" viewBox="0 0 9 9"><desc>A &amp; B &#233;</desc><rect width="9" height="9" fill="&green;"/></svg>`,
+  );
+  await expect(blocks(page).locator('svg rect')).toHaveAttribute('fill', '#0b6e4f');
+});
+
 test('a small image is told to be blurred, until its frame is reduced', async ({ page }) => {
   await open(page);
   await insert(page, 'Image');
@@ -276,6 +301,11 @@ test('the address of a QR code is only that of a web page', async ({ page }) => 
   await insertQr(page, 'javascript:alert(1)');
   const wrong = 'Écrivez l’adresse d’une page web';
   await expect(settings(page)).toContainText(wrong);
+  await expect(blocks(page)).toHaveCount(0);
+  // Few characters, but too many bytes.
+  await field(page, 'Adresse de la page').fill(`https://atelier.example/${'é'.repeat(450)}`);
+  await button(page, 'Ajouter le QR code').click();
+  await expect(settings(page)).toContainText('trop longue pour un QR code');
   await expect(blocks(page)).toHaveCount(0);
   await field(page, 'Adresse de la page').fill('atelier.example/bilan');
   await button(page, 'Ajouter le QR code').click();
@@ -444,4 +474,34 @@ test('one block is exported as an SVG', async ({ page }) => {
   await expect.poll(() => requests.length).toBe(1);
   const request = exportRequestSchema.parse(requests[0]);
   expect(request).toMatchObject({ output: 'svg', block: expect.any(String) });
+  await expect(dialog).toContainText('« QR code.svg »');
+  // Without its block, there is nothing to export.
+  await page.locator('[data-frame]').focus();
+  await page.keyboard.press('Delete');
+  await expect(blocks(page)).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+});
+
+test('a block that cannot be drawn says so, and can be removed', async ({ page }) => {
+  // No block is known to fail: this one is made to.
+  await page.addInitScript(() => {
+    const create = document.createTextNode;
+    document.createTextNode = function (text) {
+      if (text === 'Boum') throw new Error('broken');
+      return create.call(this, text);
+    };
+  });
+  await open(page);
+  await insert(page, 'Forme');
+  await expect(heading(page, 'Forme')).toBeFocused();
+  await insert(page, 'Note de méthode');
+  await field(page, 'Texte').fill('Boum');
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Bloc Boum : ce bloc n’a pas pu être dessiné.')).toBeVisible();
+  await expect(blocks(page)).toHaveCount(2);
+  await expectAccessible(page);
+  await button(page, 'Bloc Boum').focus();
+  await page.keyboard.press('Delete');
+  await expect(blocks(page)).toHaveCount(1);
+  await expect(page.getByText('n’a pas pu être dessiné')).toHaveCount(0);
 });

@@ -20,7 +20,7 @@ import { loadIcon } from '../icons/icons.ts';
 import { heightOf } from '../text/freeze.ts';
 import { objectTexts } from '../texts/objects.ts';
 import type { BlockProblem } from './compose.ts';
-import type { ContentContext } from './content.ts';
+import { blank, type ContentContext } from './content.ts';
 import { imageFor, type Pixels, toneOf } from './pixels.ts';
 
 const say = objectTexts.problems;
@@ -97,13 +97,6 @@ const drawn = (drawing: SvgNode, rect: Rect): Content => ({
   ...{ kind: 'drawing', caption: [], drawingRect: rect, drawing },
 });
 const inside = ({ width, height }: Rect): Rect => ({ x: 0, y: 0, width, height });
-/** An empty area, where something will be, or should have been. */
-const blank = (rect: Rect, theme: PageTheme): Content => {
-  const area: SvgNode = {
-    ...{ tag: 'rect', attributes: { ...inside(rect), fill: theme.colors.surface }, children: [] },
-  };
-  return drawn(svg(rect, [area]), inside(rect));
-};
 /** As large as the frame allows, in its middle. */
 function contained(size: Pick<Rect, 'width' | 'height'>, frame: Rect): Rect {
   const scale = Math.min(frame.width / size.width, frame.height / size.height);
@@ -149,23 +142,33 @@ export const boxOfDrawing = ({ attributes: { viewBox = '' } }: SvgNode): Rect =>
   const [x = 0, y = 0, width = 1, height = 1] = viewBox.split(/[\s,]+/).map(Number);
   return { x, y, width, height };
 };
-function cutDrawing({ crop, tone }: BlockOf<'image'>, drawing: SvgNode, { rect, theme }: ContentContext) {
+async function cutDrawing(
+  { crop, tone }: BlockOf<'image'>,
+  drawing: SvgNode,
+  { rect, theme }: ContentContext,
+): Promise<Shown> {
   const box = boxOfDrawing(drawing);
   const part = {
     ...{ x: box.x + crop.x * box.width, y: box.y + crop.y * box.height },
     ...{ width: crop.width * box.width, height: crop.height * box.height },
   };
-  const { children } = tone === 'monochrome' ? recolored(drawing, toneOf(theme.colors.primary)) : drawing;
+  const { cut } = await import('./cut.ts');
+  const { kept, isOver } = cut(drawing, part);
+  const { children } = tone === 'monochrome' ? recolored(kept, toneOf(theme.colors.primary)) : kept;
   const viewBox = `${part.x} ${part.y} ${part.width} ${part.height}`;
-  return drawn({ tag: 'svg', attributes: { viewBox }, children }, contained(part, rect));
+  return {
+    content: drawn({ tag: 'svg', attributes: { viewBox }, children }, contained(part, rect)),
+    ...(isOver &&
+      crop.width * crop.height < 1 && { problem: { kind: 'annotation' as const, detail: say.cut } }),
+  };
 }
 
-function image(
+async function image(
   block: BlockOf<'image'>,
   context: ContentContext,
   source: ObjectSource | undefined,
   least: number,
-): Shown {
+): Promise<Shown> {
   const { rect, theme } = context;
   const { id, asset, crop, tone } = block;
   const without = (kind: 'loading' | 'error', detail: string, more: Partial<Problem> = {}): Shown => ({
@@ -206,7 +209,11 @@ function image(
         problem: { kind: 'annotation', detail: say.blurred(Math.floor(density)) },
       }),
     };
-  } else shown = { content: cutDrawing(block, value, context) };
+  } else {
+    const cut = await cutDrawing(block, value, context).catch(() => null);
+    if (!cut) return lost(false);
+    shown = cut;
+  }
   last.set(id, shown);
   return shown;
 }
@@ -353,7 +360,7 @@ export function drawer(source: ObjectSource | undefined, format: FormatId) {
         problem: { kind: 'error', detail, isLasting: true },
       });
       if (block.asset !== null && ++asked > MAX_IMAGES) return refuse(say.tooManyImages);
-      const shown = image(block, context, source, least);
+      const shown = await image(block, context, source, least);
       const { file, content } = shown;
       if (file) {
         const bytes = [...used.values(), ...(used.has(file.id) ? [] : [file])].reduce(
