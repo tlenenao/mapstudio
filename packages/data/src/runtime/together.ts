@@ -12,6 +12,7 @@ const groupsOf = ({ points, series, seriesMasked }: DataResult, mask: Mask) =>
     : [points, ...(series ?? []).map((one) => one.points)].flatMap((some) => hiddenIn(some, mask));
 const OTHERS = '__others__';
 const isOthers = ({ key }: DataPoint) => key === OTHERS;
+const named = (points: readonly DataPoint[]) => points.filter((point) => !isOthers(point));
 const differ = (all: readonly unknown[]) => new Set(all).size > 1;
 
 /**
@@ -52,7 +53,13 @@ export function maskTogether<T extends Shown>(shown: T): T {
   // Nor is « Autres » shown without the first one: it would say that there are more groups than the limit, or a 0.
   const others = hasOthers
     ? shown.others
-    : shown.others.map((one) => ({ ...one, points: one.points.filter((point) => !isOthers(point)) }));
+    : shown.others.map((one) => ({
+        ...one,
+        points: named(one.points),
+        ...(one.series && {
+          series: one.series.map((column) => ({ ...column, points: named(column.points) })),
+        }),
+      }));
   const without = (one: DataResult): DataResult => {
     const isCompared = one.compare !== 'none';
     const blank = isCompared ? { previous: null } : {};

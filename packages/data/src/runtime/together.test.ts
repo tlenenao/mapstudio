@@ -234,6 +234,16 @@ describe('the indicators of one block', () => {
     const shown = together([counts([50, 60, 70]), { ...extra, points: [...extra.points, last] }]);
     expect(shown[0]?.points).toEqual(extra.points);
   });
+  test('without « Autres », the cells of a crossed table go with their row', () => {
+    const byOutcome = { splitBy: { kind: 'dimension', dimension: 'outcome', limit: 4 } } as const;
+    const first = resultsOf(REPAIRS, 5, byOutcome)([2, 30, 0], [3, 40, 0]);
+    const other = resultsOf(REPAIRS, 5, byOutcome, ['A', 'B', OTHERS])([2, 30, 9], [3, 40, 11]);
+    expect(other.series?.[0]?.points.at(-1)).toMatchObject({ key: OTHERS });
+    for (const one of together([first, other])) {
+      expect(dataResultSchema.parse(one)).toEqual(one);
+      expect(JSON.stringify(one)).not.toContain(OTHERS);
+    }
+  });
 });
 
 test('more zones than the limit, all protected: the others of a single indicator do not tell it', () => {
