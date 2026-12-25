@@ -16,7 +16,6 @@ import { dataBlock } from '../src/blocks/data-blocks.ts';
 import type { DataBlock } from '../src/data/bindings.ts';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { texts } from '../src/texts.ts';
-import { simulateMaps } from './arcgis.ts';
 import { test } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { draftsOf, type Portal, signIn } from './portal.ts';
@@ -428,7 +427,8 @@ test('no value of the data is saved, neither by the service nor on this device',
   portal,
   service,
 }) => {
-  await simulateMaps(context, portal);
+  // The services of the maps are not here: the map says so, and the rest of the page is whole.
+  await context.route('**/sharing/rest/portals/self?*', (route) => route.fulfill({ status: 503 }));
   portal.tables[REPAIRS.source.layerUrl] = repairsIn([
     ['Z01', 137],
     ['Z02', 211],
