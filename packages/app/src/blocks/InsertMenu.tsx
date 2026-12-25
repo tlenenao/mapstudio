@@ -4,16 +4,18 @@ import type { DataBlock } from '../data/bindings.ts';
 import { texts } from '../texts.ts';
 import styles from './blocks.module.css';
 import type { WrittenRole } from './data-blocks.ts';
+import type { ObjectKind } from './objects.ts';
 
 /** A table is one of the answers of a chart. */
-export type Insertion = Exclude<DataBlock['type'], 'table'> | 'map' | WrittenRole;
+export type Insertion = Exclude<DataBlock['type'], 'table'> | 'map' | WrittenRole | ObjectKind;
 
 export function InsertMenu({
-  types,
+  groups,
   refused,
   insert,
 }: {
-  types: readonly Insertion[];
+  // By family, in the order of the menu.
+  groups: Readonly<Record<string, readonly Insertion[]>>;
   // The one that the page is full of. Said beside the buttons.
   refused: Insertion | null;
   insert: (type: Insertion) => void;
@@ -21,11 +23,20 @@ export function InsertMenu({
   return (
     <Toolbar label={texts.blocks.insert}>
       <span className={styles.name}>{texts.blocks.insert}</span>
-      {types.map((type) => (
-        <Button key={type} isDisabled={type === refused} onPress={() => insert(type)}>
-          {texts.blocks[type]}
-        </Button>
-      ))}
+      {Object.entries(groups).map(
+        ([name, types]) =>
+          types.length > 0 && (
+            // biome-ignore lint/a11y/useSemanticElements: a fieldset is for fields.
+            <div key={name} role="group" aria-label={name} className={styles.family}>
+              <span aria-hidden="true">{name}</span>
+              {types.map((type) => (
+                <Button key={type} isDisabled={type === refused} onPress={() => insert(type)}>
+                  {texts.blocks[type]}
+                </Button>
+              ))}
+            </div>
+          ),
+      )}
     </Toolbar>
   );
 }

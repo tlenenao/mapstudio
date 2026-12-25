@@ -5,9 +5,9 @@ export type SolidPaint =
   | { kind: 'pattern'; pattern: 'lines' | 'dots'; color: string }
   | { kind: 'gradient'; from: string; to: string; direction: 'down' | 'right' };
 
-// Millimetres. The bands overlap, or a renderer would let the background show between two of them.
+// Each band goes on under the whole of the next one, or a renderer would let the background show between them,
+// all the more on a small screen.
 const BANDS = 48;
-const OVERLAP = 0.05;
 const mix = (from: string, to: string, share: number) =>
   `#${[1, 3, 5]
     .map((at) => {
@@ -33,7 +33,7 @@ export function paintNodes(paint: SolidPaint, box: { width: number; height: numb
     const length = down ? height : width;
     return Array.from({ length: BANDS }, (_, i) => {
       const start = (length * i) / BANDS;
-      const size = Math.min(length / BANDS + OVERLAP, length - start);
+      const size = Math.min((2 * length) / BANDS, length - start);
       const fill = mix(paint.from, paint.to, i / (BANDS - 1));
       return rect(down ? { y: start, height: size, fill } : { x: start, width: size, fill });
     });

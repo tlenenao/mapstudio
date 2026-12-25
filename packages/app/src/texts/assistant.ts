@@ -8,11 +8,17 @@ const { kinds, units, periods } = texts.blocks;
 const long = new Intl.DateTimeFormat('fr', { dateStyle: 'long', timeZone: 'UTC' });
 const dayOf = (day: string) => long.format(Date.parse(day)).replace(/^1 /, '1er ');
 export const into = (kind: ChartKind) => `en ${kinds[kind].toLowerCase()}`;
+// With their article.
 const written: Record<WrittenRole, string> = {
-  title: 'titre',
-  subtitle: 'sous-titre',
-  body: 'texte',
-  takeaways: 'à retenir',
+  overline: 'un sur-titre',
+  title: 'un titre',
+  subtitle: 'un sous-titre',
+  standfirst: 'un chapô',
+  body: 'un texte',
+  takeaways: 'un à retenir',
+  quote: 'une citation',
+  note: 'une note de méthode',
+  sources: 'des sources',
 };
 
 function periodText(period: Period): string {
@@ -32,7 +38,7 @@ function periodText(period: Period): string {
 export const labels = {
   addData: (type: DataBlock['type'], indicator: string, kind: ChartKind | null) =>
     `Ajouter le ${type === 'kpi' ? 'chiffre clé' : 'graphique'} « ${indicator} »${kind ? ` ${into(kind)}` : ''}`,
-  addText: (role: WrittenRole) => `Ajouter un ${written[role]}`,
+  addText: (role: WrittenRole) => `Ajouter ${written[role]}`,
   remove: (name: string) => `Supprimer « ${name} »`,
   removeSeveral: (count: number) => `Supprimer ${count} blocs`,
   move: (name: string, slot: SlotId) => `Déplacer « ${name} » dans l’emplacement ${slots[slot]}`,

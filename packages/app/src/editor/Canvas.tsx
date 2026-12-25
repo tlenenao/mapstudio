@@ -498,24 +498,30 @@ export function Canvas({
     },
     [onExportLost],
   );
-  const openExport = useCallback(() => {
-    exporting.current = true;
-    onExportLost?.(false);
-    // Its toolbar would cover the dialog.
-    store.getState().edit(null);
-    if (ExportDialog) return document.querySelector('dialog')?.focus();
-    announce(texts.loading);
-    loadExportDialog().then(
-      (loaded) => {
-        setExportDialog(() => loaded.default);
-        announce('');
-      },
-      () => {
-        exporting.current = false;
-        announce(texts.export.notLoaded);
-      },
-    );
-  }, [store, announce, onExportLost, ExportDialog]);
+  // A block alone, or the page.
+  const [exported, setExported] = useState<string>();
+  const openExport = useCallback(
+    (block?: string) => {
+      exporting.current = true;
+      setExported(block);
+      onExportLost?.(false);
+      // Its toolbar would cover the dialog.
+      store.getState().edit(null);
+      if (ExportDialog) return document.querySelector('dialog')?.focus();
+      announce(texts.loading);
+      loadExportDialog().then(
+        (loaded) => {
+          setExportDialog(() => loaded.default);
+          announce('');
+        },
+        () => {
+          exporting.current = false;
+          announce(texts.export.notLoaded);
+        },
+      );
+    },
+    [store, announce, onExportLost, ExportDialog],
+  );
 
   const typed = TextEditor && editing;
   const invitation = composition.problems.some(({ kind }) => kind === 'error')
@@ -601,6 +607,7 @@ export function Canvas({
       return <maps.LiveMap {...{ live: maps.live, block, rect, zoom }} onDone={() => focus(id)} />;
     });
   // Slow to render, and the same at each press of a key on the page.
+  const alone = selection.length === 1 ? selection[0] : undefined;
   const toolbar = useMemo(() => {
     const { zoom: labels, tools } = texts.editor;
     // Never disabled: a button that goes out under the focus loses it.
@@ -631,23 +638,30 @@ export function Canvas({
         {zoomButton('fit', 'Ctrl+0', '⤢')}
         {saving && (
           <div className={styles.end}>
-            <Button ref={opener} onPress={openExport}>
+            {/* Of the block selected: the bar of the page is the one it has. */}
+            {alone !== undefined && (
+              <Button onPress={() => openExport(alone)}>{texts.export.openBlock}</Button>
+            )}
+            <Button ref={opener} onPress={() => openExport()}>
               {texts.export.open}
             </Button>
           </div>
         )}
       </Toolbar>
     );
-  }, [run, zoomBy, zoom, saving, openExport]);
+  }, [run, zoomBy, zoom, saving, openExport, alone]);
   return (
     <>
       {toolbar}
       {ExportDialog && saving && (
         <ExportDialog
+          // Another choice starts again.
+          key={exported}
+          block={exported}
           composition={composition}
           settled={settled}
           saving={saving}
-          opener={opener}
+          {...(exported === undefined && { opener })}
           // The bar of an open text would cover it.
           onFocus={() => store.getState().edit(null)}
           onSelect={(id) => {

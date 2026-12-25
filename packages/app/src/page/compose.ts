@@ -46,8 +46,20 @@ import { inputIn, isData, markOf, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
 import type { About, AutoTexts } from './auto-text.ts';
-import { altOf, type BlockData, contentOf, needOf, paler, spaceOf, titleTop } from './content.ts';
+import {
+  altOf,
+  type BlockData,
+  blank,
+  type ContentContext,
+  contentOf,
+  isPlain,
+  needOf,
+  paler,
+  spaceOf,
+  titleTop,
+} from './content.ts';
 import { layersOf } from './layers.ts';
+import type { ObjectBlock, ObjectSource } from './objects.ts';
 
 export type { BlockData } from './content.ts';
 export type ComposeInput = {
@@ -60,6 +72,8 @@ export type ComposeInput = {
   timeZone: string;
   // For the texts that the page writes by itself.
   about?: About & Pick<AppSettings, 'licences' | 'defaultLicence'>;
+  // For the images. Without it, they are only a frame.
+  objects?: ObjectSource | undefined;
 };
 export type BlockProblem = {
   block: string;
@@ -81,7 +95,7 @@ export type BlockProblem = {
     | 'missing-map'
     // Over a map and under a later one: no layer can show it. Move it, or change the order.
     | 'map-overlap'
-    // A type that MapStudio cannot draw yet: remove the block.
+    // A type that MapStudio could not draw: remove the block.
     | 'not-drawn'
     // Only for the PDF for a printer, from `preflight`: it touches the edge of the page and cannot go on in the bleed.
     | 'no-bleed'
@@ -114,6 +128,11 @@ export type Composition = {
   isWaiting: boolean;
 };
 
+// A plain rectangle or line needs no drawing.
+const needsObjects = (block: Block): block is ObjectBlock =>
+  ['pictogram', 'image', 'qr'].includes(block.type) ||
+  (block.type === 'shape' && !(block.paint.kind === 'solid' && isPlain(block.shape)));
+
 // Of the slots, whatever the template and the format: the colours and the sources do not depend on them.
 export const slotAfterSlot = (page: Page): Block[] => inOrder(page, slotIdSchema.options);
 /** For whoever reads the page or goes through it: as the blocks are on it, then the free ones from the lowest to the highest. */
@@ -129,6 +148,13 @@ function inOrder(page: Page, slots: readonly SlotId[]): Block[] {
   ];
 }
 
+// The simplest text there is. When even this one cannot be measured, no block is to blame.
+const PROBE = {
+  text: [{ kind: 'body', align: 'left', runs: [{ text: 'a' }] }] satisfies RichText,
+  ...{ role: 'body' as const, width: 100, body: 10 },
+};
+// Of a text that cannot be measured: enough to select it, in millimetres.
+const LOST_HEIGHT = 10;
 // `layoutPage` is synchronous, the texts are not. It runs until every height it asks for is known: once more
 // per density tried, and the texts of a density that is not tried are never measured.
 async function layOut(
@@ -185,7 +211,9 @@ async function layOut(
     }
     for (const { key, asked } of unknown) {
       const { more, ...text } = asked;
-      heights.set(key, heightOf(await measurer.freeze({ ...text, theme })) + more);
+      // It fails again once drawn, and says so there: only its frame counts here.
+      const height = await measurer.freeze({ ...text, theme }).then(heightOf, () => LOST_HEIGHT);
+      heights.set(key, height + more);
     }
   }
 }
@@ -338,6 +366,9 @@ export async function compose(
   const template = templateIn(definition);
   // Without its file, the page is there without these texts.
   const auto = written.blocks.some(isAutoText) ? await import('./auto-text.ts').catch(() => null) : null;
+  // Without its file, their frames are there, and another try may bring it.
+  const objects = written.blocks.some(needsObjects) ? await import('./objects.ts').catch(() => null) : null;
+  const drawer = objects?.drawer(input.objects, definition.parameters.format);
   const layOutWith = async (texts: AutoTexts['texts']) => {
     // The definition does not hold these texts: they come with the data.
     const textOf = (block: BlockOf<'text'>) =>
@@ -351,9 +382,13 @@ export async function compose(
     return { page, layout: await layOut(page, template, input, measurer) };
   };
   const last = previous?.written ?? new Map();
-  const { now, isWaiting, page, layout } = auto
-    ? await auto.fitted(input, previous, inTurn.filter(isData), dataOf, dataProblem, layOutWith)
-    : { now: { texts: last, facts: [], said: new Map() }, isWaiting: false, ...(await layOutWith(last)) };
+  const { now, isWaiting, page, layout } = (await auto
+    // A block that fails has nothing to say. It says so in its frame.
+    ?.fitted(input, previous, inTurn.filter(isData), dataOf, dataProblem, layOutWith)
+    .catch(() => null)) ?? {
+    ...{ now: { texts: last, facts: [], said: new Map() }, isWaiting: false },
+    ...(await layOutWith(last)),
+  };
   const texted = new Map(page.blocks.map((block) => [block.id, block]));
   const placed = readingOrder(definition).flatMap(({ id }) =>
     Object.hasOwn(layout.rects, id) ? (texted.get(id) ?? []) : [],
@@ -362,13 +397,13 @@ export async function compose(
   const before = new Map(previous?.document.pages[0]?.blocks.map((block) => [block.id, block]));
   const contextOf = (content: ComputedBlock['content']) =>
     content.kind === 'drawing' ? spaceOf(content.drawing)?.context : undefined;
-  const computed: { block: Block; shown: ComputedBlock }[] = [];
+  const computed: { block: Block; shown: ComputedBlock; problem: Omit<BlockProblem, 'block'> | null }[] = [];
   for (const block of placed) {
     const old = before.get(block.id);
     const rect = layout.rects[block.id] as Rect;
     const data = dataOf(block);
     const { placement } = block;
-    const content = await contentOf(block, {
+    const context: ContentContext = {
       ...{ rect, data, measurer },
       theme: isWaiting && isAutoText(block) ? paler(theme) : theme,
       grid: { ...layout.grid, body: bodyOf(definition, block.id, layout.grid) },
@@ -379,8 +414,29 @@ export async function compose(
         least: MIN_BODY[FORMATS[definition.parameters.format].medium],
       }),
       ...(block.type === 'text' && { role: roleOf(definition, block.role) }),
+    };
+    const draw = async () => {
+      const object = needsObjects(block) ? await drawer?.draw(block, context) : undefined;
+      const content = object?.content ?? (await contentOf(block, context));
+      const problem = !needsObjects(block)
+        ? data && dataProblem(block, data, contextOf(content))
+        : drawer
+          ? (object?.problem ?? null)
+          : { kind: 'error' as const, detail: texts.blocks.objectsNotLoaded };
+      const alt =
+        (needsObjects(block) && objects?.altOfObject(block)) || altOf(block, data, contextOf(content));
+      return { content, problem, alt };
+    };
+    // A block that fails leaves the page, and can still be changed or removed.
+    const { content, problem, alt } = await draw().catch(async () => {
+      // Without any measure, the whole page fails: the last one is better than one of empty frames.
+      await measurer.freeze({ ...PROBE, theme });
+      return {
+        content: blank(rect, theme),
+        problem: { kind: 'error' as const, detail: texts.blocks.objectsNotLoaded, isLasting: true as const },
+        alt: block.alt,
+      };
     });
-    const alt = altOf(block, data, contextOf(content));
     const more = now.said.get(block.id);
     const next: ComputedBlock = {
       id: block.id,
@@ -390,7 +446,7 @@ export async function compose(
       alt: alt && more && !block.alt ? `${alt} ${more}` : alt,
       content,
     };
-    computed.push({ block, shown: old && same(old, next) ? old : next });
+    computed.push({ block, shown: old && same(old, next) ? old : next, problem });
   }
 
   // ponytail: a label found inside a longer one counts as cited. Compare whole entries if that hides a source.
@@ -403,21 +459,23 @@ export async function compose(
     ...layout.unplaced.map((block) => ({ block, kind: 'unplaced' as const, detail: '' })),
     ...layout.overflowing.map((block) => ({ block, kind: 'too-long' as const, detail: '' })),
   ];
-  for (const { block, shown } of computed) {
+  for (const { block, shown, problem } of computed) {
     const add = (kind: BlockProblem['kind'], detail = '') => problems.push({ block: block.id, kind, detail });
     // Neither saved nor exported so.
     if (isWaiting && isAutoText(block)) add('loading');
     const data = dataOf(block);
-    const problem = data && dataProblem(block, data, contextOf(shown.content));
     if (problem) problems.push({ block: block.id, ...problem });
     // Told as the marks that find no room.
     else if (block.type === 'kpi' && isCut(shown.content, block.label || (shownIn(data)?.result.name ?? '')))
       add('annotation', texts.blocks.cutName);
     const missing = missingIn(shown.content, theme);
     if (missing) add('missing-glyph', missing);
-    const pictured = shown.content.kind === 'drawing' || shown.content.kind === 'map';
-    // A block of data describes itself, once they are there.
-    if (pictured && shown.alt === null && !data) add('missing-alt');
+    const pictured = shown.content.kind !== 'text' && shown.content.kind !== 'shape';
+    // A block of data describes itself, once they are there. `auto` is the choice of the author for an ornament.
+    const isOrnament =
+      block.type === 'shape' || (['pictogram', 'image'].includes(block.type) && block.mode === 'auto');
+    if (pictured && shown.alt === null && !data && !isOrnament && problem?.kind !== 'error')
+      add('missing-alt');
     if (!data) continue;
     // Without data yet: a source that nobody can name.
     const labels = new Set(resultsOf(data).map(({ source }) => source.label));
@@ -436,7 +494,7 @@ export async function compose(
       bleed: definition.export.bleed,
       theme,
       pages: [drawn],
-      files: [],
+      files: drawer?.files() ?? [],
       metadata,
     },
     layout,
