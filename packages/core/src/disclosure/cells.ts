@@ -38,8 +38,9 @@ export type Cell = {
   value: number | undefined;
   // Masked somewhere on the page.
   hidden: boolean;
-  // Masked elsewhere than in a table of two groupings, which may hide a zero.
-  present: boolean;
+  // The fewest rows that it has: it is masked elsewhere than in a table of two groupings, which may hide a zero, or it
+  // is named by a list.
+  least: number;
   // Empty when this one is.
   inside: Cell[];
   // Where it is written, or something that would help to find it.
@@ -186,7 +187,7 @@ export function hide({ cells, equations, isPartial }: Model, places: Iterable<Pl
   for (const { says, series } of all)
     for (const cell of says) {
       cell.hidden = true;
-      if (series === null) cell.present = true;
+      if (series === null) cell.least ||= 1;
       if (!isSaid(cell)) cell.value = undefined;
     }
   return { cells, equations: equations.filter(({ quotient }) => !quotient || isSaid(quotient)), isPartial };
@@ -226,7 +227,7 @@ export function modelOf(
       layer,
       value: undefined,
       hidden: false,
-      present: false,
+      least: 0,
       inside: [],
       places: [],
       parts,
@@ -452,7 +453,7 @@ export function modelOf(
       if (at.masked) {
         for (const cell of place.says) {
           cell.hidden = true;
-          if (at.series === null) cell.present = true;
+          if (at.series === null) cell.least ||= 1;
         }
         return place;
       }
@@ -543,6 +544,37 @@ export function modelOf(
     result.series?.forEach(({ points }, series) => {
       putPoints(points, series, columns?.parts[series] as readonly [Part, Part]);
     });
+
+    // A list only names what has rows, in one of the two periods. « Others » are two groups or more.
+    const rowsOf = (part: Part, previous: boolean) => {
+      const slot = slotOf(measure.kind === 'rate' ? measure.denominator : measure, previous, [part]);
+      return slot && cellAt(count, alone(slot));
+    };
+    const leastOf = (part: Part) => (part && 'value' in part && typeof part.value !== 'string' ? 2 : 1);
+    if (!compared)
+      for (const { field, parts } of columns ? [rows, columns] : [rows])
+        for (const [part] of field === null ? [] : parts) {
+          const cell = rowsOf(part, false);
+          if (cell) cell.least = Math.max(cell.least, leastOf(part));
+        }
+    else if (columns && columns.field !== null)
+      result.series?.forEach(({ points }, series) => {
+        // The points of a list tell it themselves.
+        if (points.some(({ value, previous }) => value || previous)) return;
+        const [part] = columns.parts[series] as readonly [Part, Part];
+        const both = [rowsOf(part, false), rowsOf(part, true)].flatMap((cell) => cell ?? []);
+        const slot = { layer, from, range: null, where: new Map() };
+        const [one, more] = ['one', 'more'].map((name) =>
+          newCell(`${name} ${JSON.stringify([block, series])}`, slot, 'other'),
+        ) as [Cell, Cell];
+        one.value = 1;
+        const terms = [
+          ...both.map((cell) => ({ cell, by: 1 })),
+          { cell: more, by: -1 },
+          { cell: one, by: -1 },
+        ];
+        equations.push({ terms, total: null, quotient: null });
+      });
 
     // With neither "others" nor everything hidden, every group is named.
     if (isHiddenWhole) continue;

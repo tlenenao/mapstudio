@@ -3,6 +3,8 @@
 export type Unknown = {
   // The least that it can be.
   low: number;
+  // The same, as long as the others allow it.
+  more?: number;
   // It is a multiple of this. 0: any number.
   step: number;
 };
@@ -133,7 +135,10 @@ function answerOf(
   const read = sized(given, all);
   if (!read) return null;
   const { units, rows } = read;
-  const some = given.map(({ low, step }, rank) => ({ low, step, unit: units[rank] as number }));
+  const some = given.map(({ low, more = 0, step }, rank) => ({
+    ...{ low, more, step },
+    unit: units[rank] as number,
+  }));
   const tableOf = (unknowns: readonly Measured[], of: readonly Sized[]): Table =>
     of.map(({ terms, value, unit }) => {
       const line = new Float64Array(width + 1);
@@ -152,7 +157,9 @@ function answerOf(
     const bounded = rows.filter(({ value }) => !Number.isNaN(value));
     // The mean of whole values has at least the denominator of its fraction; with other values, only 1. And when the
     // least values cannot all be right, some of them are 0.
-    const whole = some.map((one) => (one.low > 0 ? { ...one, low: Math.max(one.low, one.step) } : one));
+    const whole = some.map((one) =>
+      one.low > 0 ? { ...one, low: Math.max(one.low, one.more, one.step) } : one,
+    );
     const solved = (of: readonly Sized[]) => {
       for (const least of [whole, some, zeros]) {
         const next = pinnedTogether(least, tableOf(least, of), budget);

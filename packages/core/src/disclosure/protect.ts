@@ -213,8 +213,8 @@ function toMask(
   const isUseful = usefulOf(cells);
   // A rate or a mean that is shown, even 0, was divided by something. So was one that is masked.
   const divisors = new Set(
-    cells.flatMap(({ parts, value, present }) =>
-      parts && (value !== undefined || present) ? [parts.below] : [],
+    cells.flatMap(({ parts, value, least }) =>
+      parts && (value !== undefined || least) ? [parts.below] : [],
     ),
   );
   // Nor are there minutes without repairs.
@@ -417,10 +417,12 @@ function solve(
         leasts.set(cell, equation.quotient?.parts?.top.kind === 'count' ? (steps.get(cell) as number) : 1);
       });
   // Zeros are shown, except in a table of two groupings.
-  const isPresent = (cell: Cell) => cell.kind === 'count' && (divisors.has(cell) || cell.present);
+  const leastOf = (cell: Cell) =>
+    cell.kind === 'count' ? Math.max(cell.least, divisors.has(cell) ? 1 : 0) : 0;
   const { found, unchecked } = pinned(
     inside.map((cell) => ({
-      low: leasts.get(cell) ?? (isPresent(cell) ? 1 : 0),
+      low: leasts.get(cell) ?? Math.min(1, leastOf(cell)),
+      more: leastOf(cell),
       step: cell.kind === 'count' ? (steps.get(cell) ?? 1) : 0,
     })),
     useful.map(({ equation, unknowns }) => ({

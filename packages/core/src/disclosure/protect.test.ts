@@ -459,6 +459,52 @@ describe('what a mask changes', () => {
   });
 });
 
+describe('a group that is named has rows', () => {
+  const at3 = (one: Indicator): Indicator => ({ ...one, disclosureThreshold: 3 });
+  /** One type, by zone. */
+  const table = (kind: Record<string, number | null>, columns: Record<string, DataPoint>, total: number) =>
+    block(free(REPAIRS), {
+      ...{ grouping: KIND, split: ZONE, points: zones(kind), total },
+      series: Object.entries(columns).map(([key, point]) => ({ key, label: key, points: [point] })),
+    });
+  const x = (value: number | null): DataPoint => zones({ x: value })[0] as DataPoint;
+
+  test('a column of a table', () => {
+    const count = figure(at3(REPAIRS), 13);
+    // 3 repairs in 3 zones.
+    const page = { count, table: table({ x: 13 }, { A: x(10), B: x(null), C: x(null), D: x(null) }, 13) };
+    expect(maskedIn(page)).not.toEqual({});
+    // One more, and nobody knows which zone has 2 of them.
+    const more = {
+      count: figure(at3(REPAIRS), 14),
+      table: table({ x: 14 }, { A: x(10), B: x(null), C: x(null), D: x(null) }, 14),
+    };
+    expect(maskedIn(more)).toEqual({});
+  });
+
+  test('« Autres » are two groups at least', () => {
+    const table3 = (total: number) =>
+      table({ x: total }, { A: x(10), B: x(null), __others__: x(null) }, total);
+    expect(maskedIn({ count: figure(at3(REPAIRS), 13), table: table3(13) })).not.toEqual({});
+    expect(maskedIn({ count: figure(at3(REPAIRS), 14), table: table3(14) })).toEqual({});
+  });
+
+  test('a column of a comparison, in one of the two periods', () => {
+    const versus = { compare: 'previous-year', period: YEAR } as const;
+    const hidden = { ...x(null), previous: null };
+    const page = (before: DataPoint) => {
+      const shown = table({ x: 13 }, { A: { ...x(10), previous: 5 }, B: before, C: before, D: before }, 13);
+      const points = [{ ...(x(13) as DataPoint), previous: 5 }];
+      return {
+        count: figure(at3(REPAIRS), 13, { ...versus, previousTotal: 5 }),
+        table: { ...shown, result: { ...shown.result, ...versus, points, previousTotal: 5 } },
+      };
+    };
+    // Nothing was there the year before: 1, 1 and 1.
+    expect(maskedIn(page(hidden))).not.toEqual({});
+  });
+});
+
 test('blocks computed at different moments may contradict each other', () => {
   const list = block(REPAIRS, { points: zones({ C: 40, A: null, B: null }), total: 30 });
   expect(maskedIn({ list })).toEqual({});
