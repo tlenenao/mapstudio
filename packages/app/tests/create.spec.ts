@@ -4,7 +4,6 @@ import type { Locator, Page } from '@playwright/test';
 import { test } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { expectNoLeak, type Portal, signIn } from './portal.ts';
-import { listen, slowDown } from './scenarios/measure.ts';
 import { openWorkshop, WORKSHOP } from './workshop.ts';
 
 const LAYER = LOCATED.source.layerUrl;
@@ -268,56 +267,4 @@ test('nothing moves for who asks for less movement', async ({ page, portal }) =>
   await toVariants(page);
   await ready(page);
   expect(await page.evaluate(() => (window as unknown as { moves: string[] }).moves)).toEqual([]);
-});
-
-test.describe('on a slow network', () => {
-  // The clock of the tests replaces the images by a timer.
-  test.use({ fixedClock: false });
-  for (const isSlow of [true, false])
-    test(`the pages come soon${isSlow ? ', on a slow computer' : ' and leave the screen free'}`, async ({
-      page,
-      portal,
-    }) => {
-      test.setTimeout(60_000);
-      openWorkshop(portal, new Date());
-      portal.before = () => wait(300);
-      await listen(page);
-      await open(page);
-      if (isSlow) await slowDown(page);
-      await link(page, /Atelier vélo/).click();
-      await button(page, 'Suivant').click();
-      await expect(link(page, 'Suivant')).toBeVisible();
-      await page.evaluate(() => {
-        const { seen } = window as unknown as { seen: { tasks: number[] } };
-        const times: number[] = [];
-        let start = Number.NaN;
-        addEventListener(
-          'click',
-          ({ timeStamp }) => {
-            start = timeStamp;
-            seen.tasks = [];
-          },
-          { capture: true, once: true },
-        );
-        const look = () => {
-          const count = document.querySelectorAll('main li [inert]').length;
-          while (times.length < count) times.push(performance.now() - start);
-          requestAnimationFrame(look);
-        };
-        look();
-        Object.assign(window, { times });
-      });
-      await link(page, 'Suivant').click();
-      await expect(drawn(page)).toHaveCount(3, { timeout: 20_000 });
-      await page.waitForTimeout(500);
-      const { times, tasks } = await page.evaluate(() => {
-        const { times, seen } = window as unknown as { times: number[]; seen: { tasks: number[] } };
-        return { times, tasks: seen.tasks };
-      });
-      const description = JSON.stringify({ isSlow, times: times.map(Math.round), tasks });
-      test.info().annotations.push({ type: 'timing', description });
-      expect(times[0]).toBeLessThan(2000);
-      expect(times[2]).toBeLessThan(5000);
-      if (!isSlow) expect(tasks.filter((duration) => duration > 50)).toEqual([]);
-    });
 });

@@ -8,7 +8,7 @@ const serve = (port: number, mode = '', env = '') => ({
   url: `http://127.0.0.1:${port}`,
 });
 
-const SPEED = '**/map-performance.spec.ts';
+const SPEED = '**/*-performance.spec.ts';
 
 export default defineConfig({
   testDir: 'packages/app/tests',

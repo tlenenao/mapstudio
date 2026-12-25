@@ -18,6 +18,7 @@ import type { FakeService } from '../src/persistence/testing/service.ts';
 import { test } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { type Portal, signIn } from './portal.ts';
+import { openWorkshop } from './workshop.ts';
 
 // What a tool can see, on each screen and in each state: part of the faults only. It does not replace an audit.
 
@@ -311,6 +312,32 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
       await check(page, 'the administration');
       entries.resolve();
       await expect(page.getByRole('list', { name: 'Sujets' })).toBeVisible();
+    },
+  ],
+  [
+    '/new',
+    'the creation',
+    async ({ page, portal }) => {
+      await enter(page, '/new');
+      await says(page, /^Aucun sujet/);
+      await check(page, 'no subject');
+      openWorkshop(portal);
+      await page.reload();
+      await titled(page, 'Ce que vous voulez montrer');
+      await check(page, 'the subjects');
+      await page.getByRole('link', { name: /Atelier vélo/ }).click();
+      await titled(page, 'Où et quand');
+      await check(page, 'the place');
+      await press(page, 'Suivant');
+      await titled(page, 'Sur quel support');
+      await check(page, 'the formats');
+      await page.getByRole('link', { name: 'Suivant' }).click();
+      await says(page, '3 points de départ sont prêts.');
+      await check(page, 'the pages');
+      portal.down.layers = true;
+      await page.reload();
+      await says(page, /^Non disponible/);
+      await check(page, 'without the figures');
     },
   ],
   [
