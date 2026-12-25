@@ -38,6 +38,12 @@ test('a change that does not say its version comes from the first application', 
   expect(accepts({ schemaVersion: '2' })).toBe(false);
   expect(accepts({ schemaVersion: 1.5 })).toBe(false);
 });
+test('a change that does not say who proposed it is that of the person', () => {
+  expect(changeRequestSchema.parse(change).assistant).toBe(false);
+  expect(changeRequestSchema.parse({ ...change, assistant: true }).assistant).toBe(true);
+  expect(accepts({ assistant: 'oui' })).toBe(false);
+  expect(accepts({ assistant: null })).toBe(false);
+});
 test('a label of 200 characters leaves room for the prefix of an undo or a redo', () => {
   expect(accepts({ label: `Annuler : ${'a'.repeat(200)}` })).toBe(true);
   expect(accepts({ label: `Rétablir : ${'a'.repeat(200)}` })).toBe(true);

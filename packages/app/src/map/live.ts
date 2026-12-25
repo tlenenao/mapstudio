@@ -37,6 +37,10 @@ type Entry = {
   drawn: string | null;
   failed: string | null;
   map: OpenMap | null;
+  /** Another number at each change of the web map, of the filters, or of the data: never one that was used before. */
+  version: number;
+  /** That of the live map. */
+  drawnVersion: number;
 };
 type Job = () => Promise<void>;
 
@@ -47,7 +51,8 @@ const composing = () => new Promise<void>((resolve) => setTimeout(resolve, 100))
 const NOTHING: Shown = { picture: null, isLive: false, problem: null, lacks: [], lacksBackground: false };
 const keyOf = ({ wanted }: Entry) => JSON.stringify(wanted);
 // A picture is the same at any zoom of the page.
-const liveKeyOf = (entry: Entry) => `${entry.zoom} ${keyOf(entry)}`;
+// A filter put back is drawn again: the live map then always gets the last version.
+const liveKeyOf = (entry: Entry) => `${entry.zoom} ${entry.version} ${keyOf(entry)}`;
 const codeOf = (error: unknown): MapProblem => {
   const { code } = (error ?? {}) as { code?: string };
   return code && Object.hasOwn(mapTexts.problems, code) ? (code as MapProblem) : 'unreachable';
@@ -82,6 +87,7 @@ export function createLive({
   let mover: { id: string } | null = null;
   // Of the last one that asked to be moved.
   let turn = 0;
+  let versions = 0;
   // What is being done, and what gives it up.
   let doing: { entry: Entry; isDrawing: boolean; stop: AbortController } | null = null;
   // Resolved after each thing done.
@@ -231,6 +237,7 @@ export function createLive({
     during(entry, true, async (signal) => {
       const key = keyOf(entry);
       const drawn = liveKeyOf(entry);
+      const drawnVersion = entry.version;
       const before = entry.map;
       fit(entry.places.live, entry.wanted, entry.zoom);
       try {
@@ -242,7 +249,7 @@ export function createLive({
         }
         // Shut meanwhile, to be opened again.
         if (!entry.map) return;
-        Object.assign(entry, { drawn, failed: null });
+        Object.assign(entry, { drawn, drawnVersion, failed: null });
         look(entry, entry.map);
         say(entry, { ...lacksOf(entry.map), isLive: true, problem: null });
       } catch (error) {
@@ -315,6 +322,8 @@ export function createLive({
       // Nobody waits for the web map before.
       const isOther = entry.wanted.webmap !== wanted.webmap;
       if (doing?.entry === entry && isOther) doing.stop.abort();
+      const dataOf = ({ webmap, where }: Place) => JSON.stringify([webmap, where]);
+      if (dataOf(entry.wanted) !== dataOf(wanted)) entry.version = ++versions;
       const before = keyOf(entry);
       Object.assign(entry, { places, wanted, zoom });
       if (keyOf(entry) !== before) drop(entry);
@@ -327,6 +336,7 @@ export function createLive({
       entries.set(id, {
         ...{ id, places, wanted, zoom, shown: NOTHING, seen: null, spot: '' },
         ...{ pictured: null, drawn: null, failed: null, map: null },
+        ...{ version: ++versions, drawnVersion: 0 },
       });
     void run();
   }
@@ -345,6 +355,11 @@ export function createLive({
     /** Makes a map live, or keeps it so. Resolves once it is, or has failed: the other maps may not be ready. */
     activate,
     shownOf: (id: string): Shown => entries.get(id)?.shown ?? NOTHING,
+    /** What the page asks for, drawn or not yet. `version` changes with the data. Undefined: the block is gone. */
+    dataOf(id: string): { webmap: string | null; version: number } | undefined {
+      const entry = entries.get(id);
+      return entry && { webmap: entry.wanted.webmap, version: entry.version };
+    },
     /** By block. The same one until something changes. */
     all: () => all,
     /** By block, what each map says of itself, once it was open. The same one until something changes. */
@@ -375,9 +390,10 @@ export function createLive({
         if (!entry) return;
         const { wanted } = entry;
         const extent = { x, y, wkid, scale };
-        // Before the page asks for it: the map is there already.
+        // Before the page asks for it: the map is there already. It may still lack another change of the page.
+        const hasAll = entry.drawn === liveKeyOf(entry);
         entry.wanted = { ...wanted, extent };
-        entry.drawn = liveKeyOf(entry);
+        if (hasAll) entry.drawn = liveKeyOf(entry);
         if (onMove(extent)) return drop(entry);
         entry.wanted = wanted;
         void run();
@@ -389,7 +405,7 @@ export function createLive({
       const entry = entries.get(id);
       if (!entry) return;
       shut(entry);
-      Object.assign(entry, { failed: null, pictured: null });
+      Object.assign(entry, { failed: null, pictured: null, version: ++versions });
       say(entry, { isLive: false, problem: null, lacks: [], lacksBackground: false });
       await run();
     },
@@ -417,13 +433,17 @@ export function createLive({
     settle(): void {
       if (mover) entries.get(mover.id)?.map?.settle();
     },
-    /** The live map of a block, or one opened for this work only, at its turn. */
-    withMap<T>(id: string, use: (map: OpenMap) => Promise<T>): Promise<T> {
+    /** The live map of a block, or one opened for this work only, at its turn. `version`: that of its data. */
+    withMap<T>(id: string, use: (map: OpenMap, version: number) => Promise<T>): Promise<T> {
       const { promise, resolve, reject } = Promise.withResolvers<T>();
       const work = async () => {
         const entry = entries.get(id);
         if (!entry) return reject(new Error('No such map'));
-        await (entry.map ? use(entry.map) : borrow(entry, closed.signal, use)).then(resolve, reject);
+        const { map, version, drawnVersion } = entry;
+        await (map
+          ? use(map, drawnVersion)
+          : borrow(entry, closed.signal, (opened) => use(opened, version))
+        ).then(resolve, reject);
       };
       borrowers.push(work);
       void run();
