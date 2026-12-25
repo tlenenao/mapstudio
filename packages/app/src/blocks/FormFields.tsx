@@ -2,7 +2,6 @@ import {
   type BlockOf,
   type ChartKind,
   type ChartProblem,
-  chartRefusal,
   type DrawContext,
   type Indicator,
   missingCharts,
@@ -255,12 +254,6 @@ export function FormFields({
         // Its file did not come, or it is not delivered: nothing says what it answers.
         <p>{`${texts.blocks.kinds[kind]}. ${noteOf(kind, missingCharts().includes(kind) ? 'not-loaded' : 'unavailable')}`}</p>
       )}
-      {/* From what is asked only: nothing tells which group is protected. */}
-      {loaded?.result.split &&
-        loaded.others.length > 0 &&
-        chartRefusal(kind, chartInputOf(loaded, options)) === 'all-masked' && (
-          <p className={styles.note}>{say.maskedTogether}</p>
-        )}
       {isLeft && chosen?.problem && (
         <p className={styles.note}>{say.now(texts.blocks.kinds[kind], noteOf(kind, chosen.problem))}</p>
       )}

@@ -293,8 +293,6 @@ function formOf(question: Question, input: ChartInput): ChartKind | null {
   const plain = grouping.kind === 'time' ? 'over-time' : 'who-leads';
   return adviseCharts(question, input)[0] ?? adviseCharts(plain, input)[0] ?? null;
 }
-// The data show the total, but it is that of the only masked group.
-const givesAway = ({ result }: ChartInput) => result.points.filter(({ masked }) => masked).length === 1;
 
 /**
  * The page once every answer is there, by identifier of block; one that is missing has failed. Await
@@ -316,7 +314,7 @@ export function settle({ definition, wants }: Variant, results: ReadonlyMap<stri
     // A figure does not say that it is that of every place, or of a longer period, as a chart does.
     const { entity, period } = block.data.request;
     const isOther = entity !== undefined || period !== undefined;
-    if (role.optional || givesAway(input) || isOther) return asIs;
+    if (role.optional || isOther) return asIs;
     const { id, mode, alt, placement, data } = block;
     return { id, mode, alt, placement, ...figure(data) };
   };

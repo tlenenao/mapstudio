@@ -2,7 +2,7 @@ import { type DataRequest, dataResultSchema, type Indicator, neutralRequest } fr
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { parseCapabilities } from '../planner/capabilities.ts';
 import { type DataError, planRequest } from '../planner/plan.ts';
-import { FAILURE_RATE, PARTS, REPAIRS, WAIT_P90 } from '../testing/indicators.ts';
+import { PARTS, REPAIRS, WAIT_P90 } from '../testing/indicators.ts';
 import { answerQuery, type LayerRow } from '../testing/layer.ts';
 import {
   LOCATED,
@@ -52,7 +52,7 @@ function resultOf(indicator: Indicator, request: DataRequest, keys?: string[], g
   return result;
 }
 const shownIn = ({ points }: ReturnType<typeof resultOf>) =>
-  Object.fromEntries(points.map(({ key, value, masked }) => [key, masked ? '?' : value]));
+  Object.fromEntries(points.map(({ key, value }) => [key, value]));
 const partsIn = (...zones: string[]) =>
   rows
     .filter(({ zone_code }) => zones.includes(String(zone_code)))
@@ -97,71 +97,6 @@ describe('the keys of another indicator', () => {
   });
 });
 
-test.each([REPAIRS, FAILURE_RATE])('chosen elsewhere, they give no small count away: $id', (model) => {
-  const threshold = 3;
-  const indicator = { ...model, disclosureThreshold: threshold };
-  const isRate = model.measure.kind === 'rate';
-  const codes = ['A', 'B', 'C', 'D'];
-  // A rate: failures among 4, 5, 6 and 7 rows, which a reader may know.
-  const of = [4, 5, 6, 7];
-  const base = isRate ? 0 : 6;
-  const sizes = codes.map((_, k) => (isRate ? (of[k] as number) + 1 : base));
-  const count = sizes.reduce((product, size) => product * size, 1);
-  let small = 0;
-  for (const keys of [['A'], ['A', OTHERS], ['B', 'C', OTHERS], ['A', 'B', 'C'], ['D', 'B', 'E']]) {
-    const possible = new Map<string, Set<number>[]>();
-    const seen: { counts: number[]; view: string }[] = [];
-    // All the groups, as this indicator alone would show them: what a reader may already know.
-    const alone = new Map<string, Set<number>[]>();
-    const note = (sets: typeof possible, view: string, counts: number[]) => {
-      const found = sets.get(view) ?? codes.map(() => new Set<number>());
-      for (const [k, one] of counts.entries()) found[k]?.add(one);
-      sets.set(view, found);
-    };
-    for (let i = 0; i < count; i++) {
-      let left = i;
-      const counts = sizes.map((size) => {
-        const one = left % size;
-        left = Math.floor(left / size);
-        return one;
-      });
-      const tableOf = (numbers: number[]): Table =>
-        numbers.flatMap((n, k) =>
-          n > 0 ? [{ zone_code: codes[k] as string, zone_name: codes[k] as string, n }] : [],
-        );
-      const tables = isRate ? [tableOf(counts), tableOf(of)] : [tableOf(counts)];
-      const full = JSON.stringify(shapeOf(resultOfTables(indicator, tables)));
-      const keyed = JSON.stringify(shapeOf(resultOfTables(indicator, tables, keys)));
-      const view = `${full} ${keyed}`;
-      note(alone, full, counts);
-      note(possible, view, counts);
-      seen.push({ counts, view: `${full}|${view}` });
-    }
-    for (const { counts, view } of seen) {
-      const [full = '', both = ''] = view.split('|');
-      counts.forEach((one, k) => {
-        const isSmall = (n: number) => n > 0 && n < threshold;
-        if (!isSmall(one) && !(isRate && isSmall((of[k] as number) - one))) return;
-        if (alone.get(full)?.[k]?.size === 1) return;
-        small++;
-        if (possible.get(both)?.[k]?.size === 1) throw new Error(`${keys}: ${counts} gives ${codes[k]}`);
-      });
-    }
-  }
-  expect(small).toBeGreaterThan(500);
-});
-const shapeOf = ({ points, total, totalMasked }: ReturnType<typeof compute>) => [
-  points.map(({ key, value, masked }) => [key, masked ? '?' : value]).sort(),
-  totalMasked ? '?' : total,
-];
-function resultOfTables(indicator: Indicator, tables: readonly Table[], keys?: string[]) {
-  const request = byZone(9);
-  const plan = planRequest(indicator, request, layer, scope);
-  if (plan.kind === 'refused') throw new Error(plan.reason);
-  const input = { indicator, request, plan, tables, updatedAt: null, queriedAt: '' };
-  return compute({ ...input, ...(keys ? { keys } : {}) });
-}
-
 describe('through the client', () => {
   let asked: string[] = [];
   const serve = (data: LayerRow[]) => {
@@ -183,6 +118,7 @@ describe('through the client', () => {
   });
   const client = () =>
     createDataClient({
+      thresholds: [],
       tokens: { freshToken: async () => ({ token: 't' }), refresh: async () => ({ token: 't' }) },
       trustedUrls: [],
       now: () => 0,
@@ -195,22 +131,18 @@ describe('through the client', () => {
     const found = await client().run(PARTS, byZone(3), scope, never, ['Z06', OTHERS]);
     expect(found.points.map(({ key }) => key)).toEqual(['Z06', OTHERS]);
   });
-  test('a block and its reference, at once, ask for the same rows only once', async () => {
+  test('the same thing, asked twice at once, is read only once', async () => {
     serve(rows);
-    const guarded = { ...LOCATED, disclosureThreshold: 5 };
-    const zone = { level: 'zone', code: 'Z02' };
-    const page = { ...scope, entity: zone };
-    const request = byZone(9, { groupBy: { kind: 'none' } });
     const session = client();
-    const [own, reference] = await Promise.all([
-      session.run(guarded, request, page, never),
+    const zone = { level: 'zone', code: 'Z02' };
+    const request = byZone(9, { groupBy: { kind: 'none' } });
+    const found = await Promise.all([
+      session.run(LOCATED, request, { ...scope, entity: zone }, never),
       // The same thing, said otherwise.
-      session.reference(guarded, { ...request, entity: zone, reference: 'sector' }, page, never),
+      session.run(LOCATED, { ...request, entity: zone }, scope, never),
     ]);
-    expect([own.total, reference?.total]).toEqual([20, 60]);
-    // The zone, its sector, and the sector without it.
-    expect(asked).toHaveLength(3);
-    expect(new Set(asked).size).toBe(3);
+    expect(found.map(({ total }) => total)).toEqual([20, 20]);
+    expect(asked).toHaveLength(1);
   });
   test('asked again later, they are read again', async () => {
     serve(rows);
@@ -244,6 +176,7 @@ describe('through the client', () => {
     expect(await about('zone', 'Z99')).toBe('refused unknown-entity');
     expect(await about('sector', 'S9')).toBe('refused unknown-entity');
     const without = createDataClient({
+      thresholds: [],
       tokens: { freshToken: async () => ({ token: 't' }), refresh: async () => ({ token: 't' }) },
       ...{ trustedUrls: [], now: () => 0, zonings: [SECTORS] },
     });

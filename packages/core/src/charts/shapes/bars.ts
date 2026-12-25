@@ -6,7 +6,6 @@ import {
   crosses,
   element,
   HOLLOW,
-  hatch,
   hollowBar,
   inset,
   legend,
@@ -44,9 +43,9 @@ const entriesOf = (marks: readonly Mark[], pair: boolean): Entry[] =>
     ...(pair && previous !== null ? [{ index, side: 1, value: previous }] : []),
   ]);
 const missingOf = (marks: readonly Mark[], pair: boolean) =>
-  marks.flatMap(({ value, previous, masked }, index) => [
-    ...(value === null && !masked ? [{ index, side: 0 }] : []),
-    ...(pair && previous === null && !masked ? [{ index, side: 1 }] : []),
+  marks.flatMap(({ value, previous }, index) => [
+    ...(value === null ? [{ index, side: 0 }] : []),
+    ...(pair && previous === null ? [{ index, side: 1 }] : []),
   ]);
 const drawBaseline = (d: string, color: string) =>
   element('path', { d, fill: 'none', stroke: color, 'stroke-width': 0.25 });
@@ -153,24 +152,11 @@ function vertical(
     const box = { x: start(index, side), y: from, width: thickness, height: to - from };
     return { side, box, accent: isAccent(marks, index, accent) };
   });
-  const masked = marks.flatMap(({ masked }, index) =>
-    masked
-      ? [
-          {
-            x: start(index, 0),
-            y: top + above,
-            width: thickness * (pair ? 2 : 1),
-            height: bottom - top - above,
-          },
-        ]
-      : [],
-  );
   const missing = missingOf(marks, pair).map(({ index, side }) =>
     cross(start(index, side) + thickness / 2, y(0) - 0.5 * em, Math.min(em, 2 * thickness)),
   );
   const nodes = [
     ...(axis ? drawAxis(pen, axis, y, axis.width, width) : []),
-    ...(masked.length > 0 ? [hatch(masked, muted)] : []),
     ...drawBars(pen, rectangles, joined && step > 1),
     drawBaseline(`M${round(left)},${round(y(0))}H${round(width)}`, muted),
     ...(missing.length > 0 ? [crosses(missing.join(''), muted)] : []),
@@ -236,9 +222,6 @@ function horizontal(
     const box = { x: from, y: start(index, side), width: to - from, height: thickness };
     return { side, box, accent: isAccent(marks, index, accent) };
   });
-  const masked = marks.flatMap(({ masked }, index) =>
-    masked ? [{ x: left, y: start(index, 0), width: length, height: thickness * (pair ? 2 : 1) }] : [],
-  );
   const missing = missingOf(marks, pair).map(({ index, side }) =>
     cross(x(0) + 0.6 * em, start(index, side) + thickness / 2, em),
   );
@@ -252,7 +235,6 @@ function horizontal(
     ...ticks.map(({ value, text }) =>
       pen.write(x(value), bottom + 0.4 * em + ASCENT * em, text, { anchor: 'middle', fill: muted }),
     ),
-    ...(masked.length > 0 ? [hatch(masked, muted)] : []),
     ...drawBars(pen, rectangles, false),
     drawBaseline(`M${round(x(0))},${round(top)}V${round(bottom)}`, muted),
     ...(missing.length > 0 ? [crosses(missing.join(''), muted)] : []),

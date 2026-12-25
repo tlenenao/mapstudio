@@ -1,10 +1,20 @@
-import { type Indicator, layerId, MIN_PROTECTED_SPREAD_ROWS } from '../schema/index.ts';
+import { type Indicator, layerId, MIN_PROTECTED_SPREAD_ROWS, sameLayer } from '../schema/index.ts';
+import { z } from '../schema/zod.ts';
+
+/** The threshold that the whole catalogue gives to a layer. */
+export const layerThresholdSchema = z.strictObject({ layer: z.string(), threshold: z.int() });
+export type LayerThreshold = z.infer<typeof layerThresholdSchema>;
+type Reader = Pick<Indicator, 'disclosureThreshold'> & {
+  source: { layerUrl: string };
+  references: readonly { source: { layerUrl: string } | null }[];
+};
 
 /**
- * One threshold for each layer of a page: the highest that an indicator of this page has holds for all those that
- * read the layer, whatever their conditions. Beside a rule, an indicator without any tells what the rule hides: the
- * mean of two rows, or their rank. To call before the results are computed, with every indicator of the page, those
- * of a block with several included; `compute` applies the threshold that it is given, and `protect` checks it.
+ * One threshold for each layer: the highest that an indicator has holds for all those that read the layer, whatever
+ * their conditions. Beside a rule, an indicator without any tells what the rule hides: the mean of two rows, or their
+ * rank. `published`: what `thresholdsOf` gives for the whole catalogue, so that a page does not depend on the
+ * indicators that it happens to name, nor on their versions. To call before the results are computed, with every
+ * indicator of the page; the groups of the page are made with the threshold that this gives.
  *
  * `spread`: whether the request asks for one. A group that is shown without its spread has fewer rows than a spread
  * needs, and one that is hidden for this has more than the threshold: with a threshold, what a spread needs is one for
@@ -12,18 +22,24 @@ import { type Indicator, layerId, MIN_PROTECTED_SPREAD_ROWS } from '../schema/in
  *
  * An indicator reads the layers of its references too: these layers then share their threshold.
  *
- * Same layer: same address, written in any way (see `layerId`). Two services, two layers or two views of one table
- * have two addresses, and nothing here can tell that their rows are the same.
+ * Same layer: same address, written in any way. In doubt, `published` protects (see `sameLayer`). Two services, two
+ * layers or two views of one table have two addresses, and nothing here can tell that their rows are the same.
  */
-export function withPageThreshold(asked: readonly { indicator: Indicator; spread: boolean }[]): Indicator[] {
-  const all = asked.map(({ indicator, spread }) => ({
-    indicator,
-    spread,
-    layers: [indicator.source, ...indicator.references.map(({ source }) => source)].flatMap((source) =>
-      source ? [layerId(source.layerUrl)] : [],
-    ),
-  }));
+export function withPageThreshold<T extends Reader>(
+  asked: readonly { indicator: T; spread: boolean }[],
+  published: readonly LayerThreshold[],
+): T[] {
   const highest = new Map<string, number>();
+  const all = asked.map(({ indicator, spread }) => {
+    const urls = [indicator.source, ...indicator.references.map(({ source }) => source)].flatMap((source) =>
+      source ? [source.layerUrl] : [],
+    );
+    for (const url of urls) {
+      const own = published.filter(({ layer }) => sameLayer(layer, url)).map(({ threshold }) => threshold);
+      highest.set(layerId(url), Math.max(highest.get(layerId(url)) ?? 0, ...own));
+    }
+    return { indicator, spread, layers: urls.map(layerId) };
+  });
   const thresholdOf = (layers: readonly string[]) => Math.max(...layers.map((one) => highest.get(one) ?? 0));
   // Until nothing goes up: a reference leads from one layer to the next.
   for (let more = true; more; ) {
@@ -44,4 +60,32 @@ export function withPageThreshold(asked: readonly { indicator: Indicator; spread
       ? indicator
       : { ...indicator, disclosureThreshold };
   });
+}
+
+const linkSchema = z.object({ source: z.object({ layerUrl: z.string() }) });
+const readerSchema = z.object({
+  ...linkSchema.shape,
+  references: z.unknown().optional(),
+  disclosureThreshold: z.int().nullable(),
+});
+/**
+ * The layers that the catalogue protects, once each. `contents`: of every published version of every indicator, offered
+ * or not. Only what counts here is read: a version that nothing else can read protects its layer all the same.
+ */
+export function thresholdsOf(contents: readonly unknown[]): LayerThreshold[] {
+  const readers = contents.flatMap((content) => {
+    const { data } = readerSchema.safeParse(content);
+    if (!data) return [];
+    const links = Array.isArray(data.references) ? data.references : [];
+    return { ...data, references: links.flatMap((one) => linkSchema.safeParse(one).data ?? []) };
+  });
+  const raised = withPageThreshold(
+    readers.map((indicator) => ({ indicator, spread: false })),
+    [],
+  );
+  const found = new Map<string, LayerThreshold>();
+  for (const { source, references, disclosureThreshold: threshold } of raised)
+    for (const one of [source, ...references.map(({ source }) => source)])
+      if (one && threshold !== null) found.set(layerId(one.layerUrl), { layer: one.layerUrl, threshold });
+  return [...found.values()];
 }

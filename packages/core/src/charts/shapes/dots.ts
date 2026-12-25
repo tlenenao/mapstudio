@@ -21,7 +21,6 @@ import { type Reading, readingOf } from './reading.ts';
 
 type Joined = {
   dots: { key: string; label: string; values: number[] }[];
-  masked: number;
   notes: string[];
 };
 // A group is placed if every indicator shows it. The others are counted, by reason, without their name.
@@ -31,11 +30,10 @@ function join({ result, others }: ChartInput, sized: boolean): Joined {
   // It is not made of the same groups in each result, and holds some of those that are missing.
   const rest = keys.delete(OTHERS);
   const dots: Joined['dots'] = [];
-  let [masked, missing, flat] = [0, 0, 0];
+  let [missing, flat] = [0, 0];
   for (const key of keys) {
     const marks = sides.map((side) => side.get(key));
-    if (marks.some((mark) => mark?.masked)) masked++;
-    else if (sides.some((side) => !side.has(key) && side.has(OTHERS))) continue;
+    if (sides.some((side) => !side.has(key) && side.has(OTHERS))) continue;
     else {
       const values = marks.flatMap((mark) => mark?.value ?? []);
       if (values.length < sides.length) missing++;
@@ -48,12 +46,11 @@ function join({ result, others }: ChartInput, sized: boolean): Joined {
   const tiny = dots.filter(({ values }) => sized && (values[2] as number) < largest / 1000).length;
   const notes = [
     ...(tiny ? [count(tiny, 'bulle à peine visible', 'bulles à peine visibles')] : []),
-    ...(masked ? [count(masked, 'groupe protégé', 'groupes protégés')] : []),
     ...(missing ? [count(missing, 'groupe sans donnée', 'groupes sans donnée')] : []),
     ...(flat ? [`${count(flat, 'groupe', 'groupes')} de taille nulle ou négative`] : []),
     ...(rest ? ['Groupes de « Autres » non placés'] : []),
   ];
-  return { dots, masked, notes };
+  return { dots, notes };
 }
 const unrelated =
   (sized: boolean) =>
@@ -61,9 +58,7 @@ const unrelated =
     const others = input.others.slice(0, sized ? 2 : 1);
     if (others.length < (sized ? 2 : 1)) return [sized ? 'needs-three-measures' : 'needs-two-measures'];
     if (others.some(({ totalMasked }) => totalMasked)) return ['all-masked'];
-    const { dots, masked } = join(input, sized);
-    if (dots.length > 1) return [];
-    return [dots.length === 0 && masked > 0 ? 'all-masked' : 'not-enough-points'];
+    return join(input, sized).dots.length > 1 ? [] : ['not-enough-points'];
   };
 const RANKS = ['Premier indicateur', 'Deuxième indicateur', 'Troisième indicateur'];
 const titlesOf = (measures: readonly DataResult[]) =>

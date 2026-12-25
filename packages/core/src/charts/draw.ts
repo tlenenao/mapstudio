@@ -241,21 +241,6 @@ export function message(context: DrawContext, text: string): SvgNode {
 }
 
 type Box = { x: number; y: number; width: number; height: number };
-// "No reading here": thin slanted lines, cut at the edges by computation, as a drawing has no clipping.
-// The spacing grows with the surface, so that the path never exceeds what a document accepts.
-export function hatch(boxes: readonly Box[], color: string): SvgNode {
-  const length = boxes.reduce((sum, { width, height }) => sum + width + height, 0);
-  const spacing = Math.max(1, length / 1500);
-  let d = '';
-  for (const { x, y, width, height } of boxes) {
-    const last = x + y + width + height;
-    for (let c = (Math.floor((x + y) / spacing) + 1) * spacing; c < last; c += spacing) {
-      const [from, to] = [Math.max(x, c - y - height), Math.min(x + width, c - y)];
-      d += `M${round(from)},${round(c - from)}L${round(to)},${round(c - to)}`;
-    }
-  }
-  return element('path', { d, fill: 'none', stroke: color, 'stroke-width': 0.15 });
-}
 export const cross = (x: number, y: number, em: number) => {
   const r = 0.2 * em;
   const [left, right, top, bottom] = [round(x - r), round(x + r), round(y - r), round(y + r)];
@@ -264,7 +249,7 @@ export const cross = (x: number, y: number, em: number) => {
 export const crosses = (d: string, color: string) =>
   element('path', { d, fill: 'none', stroke: color, 'stroke-width': 0.25 });
 
-export type LegendItem = { mark: 'none' | 'solid' | 'hollow' | 'hatch' | 'cross'; label: string };
+export type LegendItem = { mark: 'none' | 'solid' | 'hollow' | 'cross'; label: string };
 export const HOLLOW = 0.3;
 // Items on as few lines as possible, from the top left corner. Null: one of them does not fit.
 export function legend(pen: Pen, items: readonly LegendItem[]): { height: number; nodes: SvgNode[] } | null {
@@ -282,7 +267,6 @@ export function legend(pen: Pen, items: readonly LegendItem[]): { height: number
     const box = { x, y: baseline - side, width: side, height: side };
     if (mark === 'solid') nodes.push(bar(box, color));
     if (mark === 'hollow') nodes.push(hollowBar(box, color, theme.colors.background));
-    if (mark === 'hatch') nodes.push(hatchedBox(box, muted));
     if (mark === 'cross') nodes.push(crosses(cross(x + side / 2, baseline - side / 2, em), muted));
     nodes.push(pen.write(x + before, baseline, label, { fill: muted }));
     x += width + 1.2 * em;
@@ -303,15 +287,3 @@ export const inset = ({ x, y, width, height }: Box): Box => ({
   width: width - HOLLOW,
   height: height - HOLLOW,
 });
-// Small enough for the usual spacing to leave it empty.
-const hatchedBox = ({ x, y, width: s }: Box, color: string) => {
-  const [left, right, top, bottom, h] = [x, x + s, y, y + s, s / 2].map(round) as [
-    number,
-    number,
-    number,
-    number,
-    number,
-  ];
-  const d = `M${left},${top}H${right}V${bottom}H${left}ZM${left},${round(top + h)}L${round(left + h)},${top}M${left},${bottom}L${right},${top}M${round(left + h)},${bottom}L${right},${round(top + h)}`;
-  return element('path', { d, fill: 'none', stroke: color, 'stroke-width': 0.15 });
-};

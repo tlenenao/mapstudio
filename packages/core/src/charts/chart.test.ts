@@ -7,6 +7,7 @@ import {
   type DataResult,
   DEFAULT_THEME,
   dataResultSchema,
+  neutralOptions,
   svgNodeSchema,
   withinLimits,
 } from '../schema/index.ts';
@@ -20,7 +21,7 @@ import {
   contextOf,
   faults,
   groups,
-  masked,
+  missing,
   nodesOf,
   pathPoints,
   read,
@@ -40,7 +41,7 @@ const draw = (kind: ChartKind, result: DataResult, width = 90, height = 60) =>
 const color = DEFAULT_THEME.series[0];
 const barsOf = (drawing: ReturnType<typeof draw>) =>
   nodesOf(drawing, 'rect').filter(({ attributes }) => attributes.fill === color);
-const others = (value: number | null): DataPoint => ({ key: '__others__', label: 'Autres', value });
+const _others = (value: number | null): DataPoint => ({ key: '__others__', label: 'Autres', value });
 const compared = (points: DataPoint[], previous: (number | null)[]) =>
   resultOf({
     compare: 'previous-period',
@@ -87,8 +88,8 @@ test.each<[string, ChartKind, DataResult, string[]]>([
   ['classes sorted by count', 'histogram', classes('10', '0', '20'), []],
   ['a class without a key', 'histogram', classes('', '1'), ['not-ordered']],
   ['nothing', 'bar', resultOf({ points: [], total: null }), ['no-data']],
-  ['only masked points', 'bar', resultOf({ points: [masked('A'), masked('B')] }), ['all-masked']],
-  ['a masked total', 'bar', resultOf({ points: groups(0), total: null, totalMasked: true }), ['all-masked']],
+  ['only missing points', 'bar', resultOf({ points: groups(null, null) }), ['no-data']],
+  ['a masked total', 'bar', resultOf({ points: [], total: null, totalMasked: true }), ['all-masked']],
   ['one value, without groups', 'bar', resultOf({ grouping: { kind: 'none' }, points: [] }), []],
 ])('problems: %s', (_, kind, result, problems) => {
   expect(chartProblems(kind, result)).toEqual(problems);
@@ -102,7 +103,7 @@ test('nothing to draw is said, never an empty drawing', () => {
   for (const kind of KINDS) {
     expect(textsOf(draw(kind, empty)).join(' ')).toBe('Aucune donnée pour cette période');
     expect(textsOf(draw(kind, { ...empty, period: null })).join(' ')).toBe('Aucune donnée');
-    const hidden = textsOf(draw(kind, resultOf({ total: null, totalMasked: true }))).join(' ');
+    const hidden = textsOf(draw(kind, { ...empty, totalMasked: true })).join(' ');
     expect(hidden).toBe('Donnée protégée');
   }
   expect(textsOf(draw('donut', resultOf({ points: groups(0, 0), total: 0 })))).toEqual(['Total : 0']);
@@ -133,13 +134,10 @@ test('a line may leave zero out, and then says so', () => {
   expect(textsOf(narrow)).not.toContain(note);
   expect(nodesOf(narrow, 'path').some(({ attributes: a }) => a['stroke-width'] === 0.25)).toBe(true);
 });
-test('zero, a missing value and a masked one do not look alike', () => {
-  const points = [...groups(20, 0, null), masked('G8'), masked('G9')];
-  const drawing = draw('bar', resultOf({ points }));
+test('zero and a missing value do not look alike', () => {
+  const drawing = draw('bar', resultOf({ points: groups(20, 0, null) }));
   const texts = textsOf(drawing);
-  expect(texts).toEqual(
-    expect.arrayContaining(['20', '0', 'Donnée protégée', 'Non disponible', 'Zone 2', 'Zone G8']),
-  );
+  expect(texts).toEqual(expect.arrayContaining(['20', '0', 'Non disponible', 'Zone 2']));
   expect(barsOf(drawing)).toHaveLength(2);
 });
 test('a comparison is an outline, distinct without any colour', () => {
@@ -166,15 +164,6 @@ test('shares are written on the bar when they all fit, once', () => {
   expect(texts(50, 50).filter((text) => text.includes('%'))).toHaveLength(2);
   expect(texts(99, 1).filter((text) => text.includes('%'))).toHaveLength(2);
 });
-test('"Donnée protégée" is never cut', () => {
-  const result = resultOf({ points: [...groups(50, 20), masked('G8'), masked('G9')], total: 100 });
-  for (const kind of ['donut', 'stacked-bar-100', 'bar'] as const)
-    for (const width of [30, 40, 50, 60]) {
-      const texts = textsOf(draw(kind, result, width, 42)).join(' ');
-      expect(texts).toMatch(/Donnée protégée|Cadre trop petit/);
-    }
-  expect(textsOf(draw('donut', result, 60, 42))).toContain('Donnée protégée');
-});
 test('values that do not fit beside their bars give way to an axis', () => {
   const drawing = draw('grouped-bar', compared(ZONES, [40, 40, 36, 38, 39, 35, 8]), 60, 42);
   expect(textsOf(drawing)).toEqual(expect.arrayContaining(['Non renseigné', '0', '20', '40', '60']));
@@ -198,19 +187,6 @@ test('with values on the line, the dates follow the zero line', () => {
   expect(Number(date?.attributes.y) - zero).toBeLessThan(6);
   const lowest = Math.max(...paths.flatMap((d) => pathPoints(d).map(([, y]) => y)));
   expect(lowest).toBeCloseTo(zero, 2);
-});
-test('a protected slice does not overlap the slices beside it', () => {
-  const points = [...groups(50, 20), masked('G8'), masked('G9')];
-  const drawing = draw('donut', resultOf({ points, total: 100 }), 90, 55);
-  const paths = nodesOf(drawing, 'path').map(({ attributes }) => attributes);
-  const reach = (fill: boolean) =>
-    Math.max(
-      ...paths
-        .filter((path) => String(path.d).startsWith('M') && (path.fill === 'none') !== fill)
-        .slice(0, 1)
-        .flatMap((path) => pathPoints(String(path.d)).map(([x, y]) => Math.hypot(x, y))),
-    );
-  expect(reach(false)).toBeCloseTo(reach(true), 2);
 });
 test('classes are drawn in the order of their keys, however the groups arrive', () => {
   const drawing = draw('histogram', classes('10', '0', '20'));
@@ -329,7 +305,7 @@ test('a stacked bar is in the middle of a tall frame', () => {
 });
 test('what carries information stands out from the background', () => {
   const { background, text } = DEFAULT_THEME.colors;
-  const points = [...groups(20, 0, null), masked('G8'), masked('G9')];
+  const points = groups(20, 0, null);
   const results: [ChartKind, DataResult][] = [
     ['bar', resultOf({ points })],
     ['line', byMonth([1, null, 5])],
@@ -346,52 +322,6 @@ test('what carries information stands out from the background', () => {
   }
   expect(contrastRatio(text, tint(color as string, background))).toBeGreaterThan(7);
   expect(tint('#000000', '#ffffff')).toBe('#bfbfbf');
-});
-
-test('the place of a masked group tells nothing', () => {
-  const [a, b, c] = [masked('A'), masked('B'), masked('C')];
-  const [x, y] = groups(50, 20) as [DataPoint, DataPoint];
-  const orders = [
-    [x, a, y, b, c, others(7)],
-    [x, y, c, b, a, others(7)],
-    [b, x, y, others(7), a, c],
-  ];
-  for (const kind of ['bar', 'grouped-bar', 'donut', 'stacked-bar-100'] as const) {
-    const results = orders.map((points) => ({
-      ...resultOf({ points, total: 100 }),
-      compare: 'previous-year' as const,
-    }));
-    const withPrevious = results.map((result) => ({
-      ...result,
-      points: result.points.map((point) => (point.masked ? point : { ...point, previous: 9 })),
-    }));
-    expect(new Set(withPrevious.map((result) => JSON.stringify(draw(kind, result)))).size).toBe(1);
-    expect(new Set(withPrevious.map((result) => describeChart(kind, result))).size).toBe(1);
-  }
-  // Classes stay in the order of their keys, masked ones included.
-  const byClass = [10, 0, 20].map(
-    (key): DataPoint =>
-      key === 10 ? { ...masked('10') } : { key: `${key}`, label: `${key}`, value: key + 1 },
-  );
-  expect(
-    chartProblems('histogram', resultOf({ points: [byClass[1], byClass[2], byClass[0]] as DataPoint[] })),
-  ).toEqual([]);
-});
-test('masked parts are one part without a figure; a single one would be the rest', () => {
-  for (const kind of ['donut', 'stacked-bar-100'] as const) {
-    const two = resultOf({ points: [...groups(50, 20), masked('G8'), masked('G9')], total: 100 });
-    const texts = textsOf(draw(kind, two));
-    expect(texts).toEqual(expect.arrayContaining(['50,0\u202f%', '20,0\u202f%', 'Donnée protégée']));
-    expect(texts).not.toContain('30,0\u202f%');
-    for (const unsafe of [
-      { ...two, points: [...groups(50, 20), masked('G8')] },
-      { ...two, total: null },
-      { ...two, total: 70 },
-    ]) {
-      expect(chartProblems(kind, unsafe)).toEqual(['all-masked']);
-      expect(textsOf(draw(kind, unsafe)).join(' ')).toBe('Donnée protégée');
-    }
-  }
 });
 
 // Park-Miller, exact in a double.
@@ -451,8 +381,7 @@ function randomResult(seed: number): DataResult {
     const key = grouping.kind === 'time' ? keys[grouping.unit] : `${i}`;
     const label = named ? `Zone ${i}` : pick(LABELS);
     const state = holes ? next(holes) : 2;
-    if (state === 0) return { key, label, value: null, masked: true };
-    if (state === 1) return { key, label, value: null };
+    if (state < 2) return { key, label, value: null };
     return { key, label, value: series(next) + 0, previous: next(5) ? series(next) + 0 : null };
   });
   const totalMasked = next(12) === 0;
@@ -461,7 +390,7 @@ function randomResult(seed: number): DataResult {
     ...resultOf(),
     grouping,
     compare,
-    points,
+    points: totalMasked ? [] : points,
     unit: pick(['', '%', 'min', 'kilomètres parcourus par jour ouvré', '\u0000']),
     decimals: next(4),
     additivity: pick(['sum', 'sum', 'ratio']),
@@ -532,7 +461,7 @@ test('the forms of phase 1 are the same as in phase 1, to the byte', () => {
   const cases = [
     resultOf(),
     resultOf({ points: groups(117, 51), total: 168 }),
-    resultOf({ points: [...groups(50, 20), masked('G8'), masked('G9')], total: 100 }),
+    resultOf({ points: [...groups(50, 20), missing('G8'), missing('G9')], total: 100 }),
     resultOf({ points: groups(0, 0), total: 0 }),
     resultOf({ points: groups(3, -2, null), unit: 'min', total: 1 }),
     resultOf({ points: groups(1e301, 2), total: 1e301 }),
@@ -553,13 +482,13 @@ test('the forms of phase 1 are the same as in phase 1, to the byte', () => {
   });
   expect(digests).toMatchInlineSnapshot(`
     [
-      "bar 6cb20733484ba3ec",
-      "grouped-bar 7a8deba261358826",
-      "stacked-bar-100 9dfc894934c72ea5",
-      "line d17e8fb85da78983",
-      "area 714282c285a0bba8",
-      "donut b4722b831ad2c7c4",
-      "histogram ecda351dd6e82987",
+      "bar 7f853eb90b32f8bd",
+      "grouped-bar f29a6d1473c62aa3",
+      "stacked-bar-100 280031ba31a62845",
+      "line 7b49b357d752112a",
+      "area 2ce400cabc6c4134",
+      "donut 31ac13c1ce55c154",
+      "histogram b9d44fb534214570",
     ]
   `);
 }, 60_000);
@@ -587,4 +516,26 @@ test('a low frame keeps the axis of a high one: a curve far from zero is not fla
     expect(textsOf(drawing), `${height} mm`).not.toContain('0');
     expect(faults(drawing, 60, height)).toEqual([]);
   }
+});
+
+test('several groups that share a value are one mark, with their label', () => {
+  const shared = { key: 'G1', label: 'B et C ensemble', value: 12, members: ['G1', 'G2'] };
+  const result = resultOf({ points: [...groups(30), shared], total: 42 });
+  expect(textsOf(draw('bar', result)).join(' ')).toContain('B et C ensemble');
+  expect(describeChart('bar', result)).toContain('Minimum : B et C ensemble');
+  // What was put forward is in a group: the group is.
+  const options = { ...neutralOptions(), highlight: 'G2' };
+  expect(inputOf(result, { options }).options.highlight).toBe('G1');
+  // Months: the label of the group, not that of its first one.
+  const months = byMonth([30, 12]);
+  const [first] = months.points as [DataPoint];
+  const two = {
+    key: '2020-02',
+    label: 'février et mars 2020 ensemble',
+    value: 12,
+    members: ['2020-02', '2020-03'],
+  };
+  expect(describeChart('line', { ...months, points: [first, two] })).toContain(
+    'février et mars 2020 ensemble',
+  );
 });

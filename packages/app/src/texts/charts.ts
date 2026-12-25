@@ -43,8 +43,6 @@ export const chartTexts = {
   unread: 'Questions indisponibles : l’indicateur de ce bloc n’est plus proposé.',
   impossible: (question: string, reason: string) => `${question} ${reason}`,
   forms: 'Formes conseillées',
-  maskedTogether:
-    'Tout est masqué : avec deux indicateurs, ce que l’un protège l’est pour l’autre, et un second regroupement fait de petits groupes. Retirez le « Second regroupement ».',
   allForms: 'Autres formes',
   refused: 'Formes impossibles avec ces données',
   now: (form: string, reason: string) => `Forme actuelle : ${form}. ${reason}`,

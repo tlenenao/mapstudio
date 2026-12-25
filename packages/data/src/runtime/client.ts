@@ -1,5 +1,18 @@
-import type { DataRequest, DataResult, Entity, Indicator, ZoneShapes, Zoning } from '@mapstudio/core';
-import { MAX_ZONES } from '@mapstudio/core/schema';
+import {
+  type DataRequest,
+  type DataResult,
+  type Entity,
+  formatPeriodKey,
+  type Indicator,
+  type LayerThreshold,
+  neutralRequest,
+  withPageThreshold,
+  type ZoneShapes,
+  type Zoning,
+} from '@mapstudio/core';
+import { bucketsOf, type DayRange } from '@mapstudio/core/schema';
+import { type Member, type SharedGroup, sharedGroups } from '../disclosure/groups.ts';
+import { admit, type Frame } from '../disclosure/page.ts';
 import { type LayerCapabilities, parseCapabilities } from '../planner/capabilities.ts';
 import {
   DataError,
@@ -8,17 +21,18 @@ import {
   MAX_ROWS,
   type PlannedQuery,
   planRequest,
+  rangesOf,
 } from '../planner/plan.ts';
 import { entitiesOf, entityQuery, MAX_ENTITIES } from '../zoning/entities.ts';
 import { type Basis, basisOf, normalise } from '../zoning/normalise.ts';
-import { broader, closeTo, type EntityRow, inside, maskedLike, pathTo } from '../zoning/reference.ts';
+import { broader, type EntityRow, inside, pathTo } from '../zoning/reference.ts';
 import {
   type ComputeInput,
   cellOf,
   columnsOf,
   compute,
   countOf,
-  denominatorsOf,
+  countsOf,
   NONE,
   type Table,
 } from './compute.ts';
@@ -33,6 +47,8 @@ export type DataClientDeps = {
   // The portal and its federated servers, from the configuration. Any other server is asked without a token.
   trustedUrls: readonly string[];
   now: () => number;
+  // Of the whole catalogue: they hold for whatever is asked here, that of a page or not.
+  thresholds: readonly LayerThreshold[];
   // Those of the configuration. Without them nothing is normalised, only everything is a reference, and no entity
   // is looked for.
   zonings?: readonly Zoning[];
@@ -49,7 +65,8 @@ export type DataClient = {
   fingerprint(indicator: Dated, signal: AbortSignal): Promise<string>;
   /**
    * Normalised already, when the request has a `normaliseBy`. `keys`: of the groups to show, those of another
-   * indicator, instead of the largest ones.
+   * indicator, instead of the largest ones. `frame`: for an indicator with a threshold, what `judgePage` gives for
+   * the whole page. Without it, the request is a page of its own.
    */
   run(
     indicator: Indicator,
@@ -57,6 +74,7 @@ export type DataClient = {
     scope: DataScope,
     signal: AbortSignal,
     keys?: readonly string[],
+    frame?: Frame | null,
   ): Promise<DataResult>;
   /** By name, in French. Read once for the session. */
   entities(zoning: Zoning, signal: AbortSignal): Promise<readonly EntityRow[]>;
@@ -84,8 +102,6 @@ export type DataClient = {
 };
 
 const MAX_INLINE_ROWS = 2000;
-// Masking over two groupings takes longer.
-const MAX_INLINE_CROSSED_ROWS = 500;
 const SLICE_ROWS = 20_000;
 // For all the queries of one request: a layer whose answers never end must not hold the page.
 const MAX_PAGES = 1000;
@@ -96,8 +112,13 @@ export const queryKey = (
   scope: DataScope,
   fingerprint: string,
   keys?: readonly string[],
-): readonly unknown[] => ['data', indicator, request, scope, fingerprint, ...(keys ? [keys] : [])];
-/** What a reference ignores. The groups count: they may mask the total of the entity. */
+  frame?: Frame | null,
+): readonly unknown[] => [
+  ...['data', indicator, request, scope, fingerprint],
+  ...(keys || frame ? [keys ?? null] : []),
+  ...(frame ? [frame] : []),
+];
+/** What a reference ignores. */
 const forReference = (request: DataRequest): DataRequest => ({
   ...request,
   ...{ splitBy: null, with: [], spread: false },
@@ -188,11 +209,7 @@ const runInWorker: ComputeRunner = async (input, signal) =>
   (await inWorker(input.tables, { input: { ...input, tables: [] } }, signal)).result;
 const runByDefault: ComputeRunner = async (input, signal) => {
   const rows = input.tables.reduce((sum, table) => sum + table.length, 0);
-  const { groupBy, splitBy } = input.request;
-  // Every zone of a map: 0.2 s for 500 rows, and seconds beyond.
-  const isEvery = groupBy.kind === 'dimension' && groupBy.limit > MAX_ZONES;
-  const most = !splitBy ? MAX_INLINE_ROWS : isEvery ? 0 : MAX_INLINE_CROSSED_ROWS;
-  return rows > most ? runInWorker(input, signal) : compute(input);
+  return rows > MAX_INLINE_ROWS ? runInWorker(input, signal) : compute(input);
 };
 
 function rowsOf(page: Json): Json[] {
@@ -236,6 +253,7 @@ export function createDataClient({
   tokens,
   trustedUrls,
   now,
+  thresholds,
   zonings: configured,
   compute: runner = runByDefault,
 }: DataClientDeps): DataClient {
@@ -244,7 +262,7 @@ export function createDataClient({
   // What the layers can do, in memory only. `fingerprint` reads it again each time.
   const known = new Map<string, LayerCapabilities>();
   const shareLayer = createShare<LayerCapabilities>(false);
-  // A block and its reference ask for the same rows at once. What is shown is always read again.
+  // Two blocks may ask for the same rows at once. What is shown is always read again.
   const shareRows = createShare<ComputeInput>(false);
   const shareEntities = createShare<readonly EntityRow[]>(true);
   const shareShapes = createShare<ZoneShapes>(false);
@@ -358,7 +376,6 @@ export function createDataClient({
     asked: DataRequest,
     scope: DataScope,
     signal: AbortSignal,
-    except: Entity | null = null,
   ): Promise<ComputeInput> {
     const url = addressOf(indicator);
     // Said in one way, and without what changes nothing to the rows.
@@ -369,10 +386,10 @@ export function createDataClient({
       ...{ with: [], reference: null, normaliseBy: null },
     };
     const { today, timeZone } = scope;
-    const key = JSON.stringify([indicator, request, today, timeZone, except]);
+    const key = JSON.stringify([indicator, request, today, timeZone]);
     return shareRows(key, signal, (stop) =>
       reading(url, stop, async (layer, inner) => {
-        const plan = planRequest(indicator, request, layer, scope, except);
+        const plan = planRequest(indicator, request, layer, scope);
         if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
         const tables = await load(url, layer, plan.queries, inner);
         const queriedAt = new Date(now()).toISOString();
@@ -432,6 +449,71 @@ export function createDataClient({
     return codesIn(await gather({ ...indicator, dimensions }, { ...request, groupBy }, scope, stop));
   }
 
+  /** The members of the grouping of a page, in an order that says nothing: the same for everyone. */
+  async function membersOf(
+    { groupBy }: Frame,
+    period: DayRange,
+    entity: Entity | null,
+    stop: AbortSignal,
+  ): Promise<Member[]> {
+    if (groupBy?.kind === 'time')
+      return bucketsOf(period, groupBy.unit).map(({ key }) => ({ key, name: formatPeriodKey(key) }));
+    // Every row has a place, or the total would tell how many have none.
+    const outside = { key: NONE, name: 'Non renseigné ou hors liste' };
+    if (!groupBy) return [outside];
+    const { zoning: level, values = [] } = groupBy;
+    if (level === null) return [...values.map(({ code, label }) => ({ key: code, name: label })), outside];
+    const zoning = zonings.find(({ id }) => id === level);
+    if (!zoning) throw new DataError('refused', 'protected-list');
+    const isApart = entity !== null && pathTo(level, entity.level, zonings) === null;
+    const rows = await entitiesIn(zoning, isApart ? null : entity, stop);
+    return [...rows.map(({ code, name }) => ({ key: code, name })), outside];
+  }
+  /** The groups that are safe for the whole page, counted for all the conditions that it asks. */
+  async function groupsFor(
+    indicator: Indicator,
+    frame: Frame,
+    scope: DataScope,
+    stop: AbortSignal,
+  ): Promise<SharedGroup[] | null> {
+    const { conditions, groupBy, compare } = frame;
+    const named = conditions.filter(Boolean);
+    const sets = [
+      ...(conditions.includes('') ? [[]] : []),
+      ...named.map((one) => [one]),
+      ...(named.length > 1 ? [named] : []),
+    ];
+    const by = groupBy?.kind === 'dimension' ? groupBy.field : null;
+    const request: DataRequest = {
+      ...neutralRequest(),
+      ...{ indicator: `${indicator.id}@${indicator.version}`, compare },
+      groupBy:
+        by !== null
+          ? { kind: 'dimension', dimension: 'members', limit: 2 }
+          : groupBy?.kind === 'time'
+            ? groupBy
+            : { kind: 'none' },
+    };
+    const [members, inputs] = await Promise.all([
+      membersOf(frame, rangesOf(indicator, request, scope).period, scope.entity, stop),
+      Promise.all(
+        sets.map((of) => {
+          const { where: _, ...plain } = indicator;
+          const counted: Indicator = {
+            ...plain,
+            ...(of.length > 0 && { where: of.join(' AND ') }),
+            measure: { kind: 'count' },
+            dimensions: by === null ? [] : [{ id: 'members', name: 'members', field: by, zoning: null }],
+          };
+          return gather(counted, request, scope, stop);
+        }),
+      ),
+    ]);
+    const keys = members.map(({ key }) => key);
+    const tables = sets.map((of, i) => ({ of, counts: countsOf(inputs[i] as ComputeInput, keys) }));
+    return sharedGroups(conditions, tables, members, indicator.disclosureThreshold ?? Number.NaN);
+  }
+
   return {
     describe: (layerUrl, signal) => guarded(signal, (stop) => describe(trimmed(layerUrl), stop)),
     fingerprint: (indicator, signal) =>
@@ -453,19 +535,44 @@ export function createDataClient({
         const cells = project(row, ['n', 'latest']);
         return `rows ${countOf(cells, 'n')}, latest ${cells.latest}`;
       }),
-    run: (indicator, request, scope, signal, keys) =>
+    run: (received, request, scope, signal, keys, frame = null) =>
       guarded(signal, async (stop) => {
+        const [raised = received] = withPageThreshold(
+          [{ indicator: received, spread: request.spread }],
+          thresholds,
+        );
+        const isFree = raised.disclosureThreshold === null;
+        const judged = isFree ? null : admit(frame, { indicator: raised, request }, scope);
+        if (judged && 'reason' in judged) throw new DataError('refused', judged.reason);
+        // What the page was judged with holds this request already.
+        if (judged && frame && JSON.stringify(judged.frame) !== JSON.stringify(frame))
+          throw new DataError('unexpected');
+        // Names come from the public list, not from the rows.
+        const dimensions = raised.dimensions.map(({ labelField: _, ...one }) => one);
+        const indicator = judged ? { ...raised, dimensions } : raised;
+
         const entity = entityOf(request, scope);
         const basis = dividedBy(indicator, request, entity);
-        const [input, rows] = await Promise.all([
+        const [input, rows, shared] = await Promise.all([
           gather(indicator, request, scope, stop),
           basis && entitiesIn(basis.zoning, entity, stop),
+          judged ? groupsFor(indicator, judged.frame, scope, stop) : undefined,
           find(entity, stop),
         ]);
-        const result = await computed(keys ? { ...input, keys } : input, stop);
+        const result = await computed(
+          { ...input, ...(keys && { keys }), ...(shared !== undefined && { shared }) },
+          stop,
+        );
         if (!basis || !rows) return result;
         const one = basis.each ? null : (entity?.code ?? null);
-        return normalise(result, rows, basis.denominator, one, codesIn(input));
+        // With a threshold, codes that the table does not have are not said to be there. The others can be divided
+        // if nothing but listed entities is among them, and that is only said of a group that is empty for the page.
+        const rest = shared?.find(({ key }) => key === NONE);
+        const isEmpty = !!rest && Object.values(rest.counts).every((count) => count === 0);
+        return normalise(
+          ...([result, rows, basis.denominator, one] as const),
+          judged ? (isEmpty ? [] : [NONE]) : codesIn(input),
+        );
       }),
     entities,
     shapes: (zoning, within, projection, signal, around = false) =>
@@ -484,19 +591,18 @@ export function createDataClient({
           );
         }),
       ),
-    reference: (indicator, received, scope, signal) =>
+    reference: (asked, received, scope, signal) =>
       guarded(signal, async (stop) => {
+        if (received.reference === null) return null;
+        const [indicator = asked] = withPageThreshold([{ indicator: asked, spread: false }], thresholds);
+        // The rest of a wider entity is a number that the page does not show.
+        if (indicator.disclosureThreshold !== null) throw new DataError('refused', 'protected-reference');
         const request: DataRequest = { ...forReference(received), reference: null, normaliseBy: null };
         const own = entityOf(request, scope);
-        if (received.reference === null || !own) return null;
+        if (!own) return null;
         const found = indicator.references.find(({ id }) => id === received.reference);
         if (!found) throw new DataError('refused');
         const { label: name, level } = found;
-        const threshold = indicator.disclosureThreshold;
-        // At once, with those of the block itself, which asks for them too.
-        const ofOwn = threshold === null ? null : gather(indicator, request, scope, stop);
-        // Unused when there is nothing wider.
-        ofOwn?.catch(() => {});
         let wide: Entity | null = null;
         if (level !== null) {
           const path = pathTo(own.level, level, zonings);
@@ -506,28 +612,11 @@ export function createDataClient({
         const basis = dividedBy(indicator, forReference(received), own);
         const there = { ...indicator, name, source: found.source ?? indicator.source };
         // One value to compare with: groups would not be the same at another scale.
-        const asked: DataRequest = { ...request, entity: wide, groupBy: { kind: 'none' } };
-        const totalOf = async () => {
-          const [input, mine, left] = await Promise.all([
-            gather(there, asked, scope, stop),
-            ofOwn,
-            threshold === null ? null : gather(there, asked, scope, stop, own),
-          ]);
-          const total = await computed(input, stop);
-          if (threshold === null || !mine || !left) return total;
-          const [block, rest] = await Promise.all([computed(mine, stop), computed(left, stop)]);
-          const close = closeTo(threshold, block, codesIn(mine).length);
-          const near = await computed(
-            { ...input, indicator: { ...there, disclosureThreshold: close } },
-            stop,
-          );
-          const [all, others] = [denominatorsOf(input), denominatorsOf(left)];
-          return maskedLike(total, { own: block, rest, near, all, others }, indicator);
-        };
+        const whole: DataRequest = { ...request, entity: wide, groupBy: { kind: 'none' } };
         const [total, rows, codes] = await Promise.all([
-          totalOf(),
+          gather(there, whole, scope, stop).then((input) => computed(input, stop)),
           basis && entitiesIn(basis.zoning, wide, stop),
-          basis && codesOf(there, asked, basis, scope, stop),
+          basis && codesOf(there, whole, basis, scope, stop),
         ]);
         return basis && rows && codes ? normalise(total, rows, basis.denominator, null, codes) : total;
       }),

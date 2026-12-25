@@ -4,10 +4,8 @@ import {
   contrastRatio,
   type DataResult,
   DEFAULT_THEME,
-  describeChart,
   describeKpi,
   gridOf,
-  inputOf,
   loadFigures,
   loadTable,
   neutralOptions,
@@ -20,7 +18,7 @@ import {
   themeOf,
 } from '@mapstudio/core';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { masked, resultOf, textsOf, ZONES } from '../../../core/src/charts/testing/index.ts';
+import { resultOf, textsOf } from '../../../core/src/charts/testing/index.ts';
 import { texts } from '../texts.ts';
 import { altOf, type BlockData, contentOf } from './content.ts';
 import { fakeMeasurer, ready } from './testing.ts';
@@ -105,13 +103,11 @@ describe('a table and a key figure with its drawing', () => {
     expect((await drawn(progress, ready(single))).labels.join(' ')).toMatch(/240.*Objectif/);
     expect(altOf(progress, ready(single))).toMatch(/^Réparations : 240.*Objectif/);
   });
-  it('a protected group is said, and its value cannot be found', async () => {
-    const [first, ...others] = ZONES;
-    const result = resultOf({ points: [...others, masked(first?.key ?? '')] });
+  it('a protected total is said', async () => {
+    const result = resultOf({ points: [], total: null, totalMasked: true });
     const { labels } = await drawn(table, ready(result));
-    const said = `${labels.join(' ')} ${altOf(table, ready(result))}`;
-    expect(said).toContain('protégé');
-    expect(said).not.toMatch(/\b(51|240)\b/);
+    expect(labels.join(' ')).toContain('Donnée protégée');
+    expect(altOf(table, ready(result))).toContain('Donnée protégée');
   });
 });
 
@@ -135,13 +131,6 @@ describe('a chart', () => {
     const { drawingRect } = await drawn(chart, ready(resultOf()), { ...RECT, height: 5 });
     expect(drawingRect.height).toBeGreaterThan(0);
   });
-  it('never lets a protected value be found from its description', () => {
-    const [first, ...others] = ZONES;
-    const result = resultOf({ points: [...others, masked(first?.key ?? '')] });
-    const alt = altOf(chart, ready(result));
-    expect(alt).toBe(describeChart('bar', inputOf(result)));
-    expect(alt).not.toMatch(/240|51/);
-  });
 });
 
 describe('beside a value', () => {
@@ -155,11 +144,6 @@ describe('beside a value', () => {
   it('a chart does not write the value of its reference, which could give a hidden group away', async () => {
     const { words } = await drawn(chart, ready(resultOf(), { reference: sector }));
     expect(words).toBe('Par zone');
-  });
-  it('a masked reference is said to be, without its value', async () => {
-    const reference: DataResult = { ...sector, total: null, totalMasked: true };
-    for (const block of [kpi, chart])
-      expect((await drawn(block, ready(single, { reference }))).words).toMatch(/Référence masquée$/);
   });
   it('says once that some of the data are provisional, whichever they are', async () => {
     const provisional: DataResult = { ...sector, provisional: true };

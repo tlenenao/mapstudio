@@ -253,16 +253,27 @@ test('a reference beside a figure: its value, that it is masked, or that it is m
       .filter(({ where = '' }) => where.includes("'Z02'")),
   ).toEqual([]);
 });
-test('a protected reference is said to be masked', async ({ page, portal, service }) => {
+test('a saved page that asks too much of a layer with a threshold loses nothing, and says why', async ({
+  page,
+  portal,
+  service,
+}) => {
   portal.indicators = [{ ...REPAIRS, disclosureThreshold: 11 }];
   portal.tables[REPAIRS.source.layerUrl] = repairsIn([
     ['Z01', 9],
     ['Z04', 12],
   ]);
-  service.seed(ID, pageWith({ entity: { level: 'zone', code: 'Z01' }, reference: 'sector' }));
+  const saved = pageWith({ entity: { level: 'zone', code: 'Z01' }, reference: 'sector' });
+  service.seed(ID, saved);
   await open(page);
-  await expect(mention(page, 'Référence masquée')).toBeVisible();
+  await expect(
+    sheet(page)
+      .getByText(/Ces données protègent les petits effectifs/)
+      .first(),
+  ).toBeAttached();
   expect(await sheet(page).innerText()).not.toMatch(/\b9\b/);
+  expect(asked(portal).filter(({ where = '' }) => where.includes("'Z01'"))).toEqual([]);
+  expect(service.find(ID).definition).toEqual(saved);
 });
 test('a second indicator, under the groups of the first', async ({ page, service }) => {
   service.seed(ID, pageWith({ type: 'chart' }));
@@ -436,7 +447,12 @@ test('no value of the data is saved, neither by the service nor on this device',
     ['Z03', 3],
     ['Z04', 313],
   ]);
-  const protectedParts = { ...LOCATED_PARTS, id: 'few', name: 'Peu de cas', disclosureThreshold: 5 };
+  const own = { ...LOCATED_PARTS.source, layerUrl: LOCATED_PARTS.source.layerUrl.replace(/0$/, '9') };
+  portal.tables[own.layerUrl] = portal.tables[REPAIRS.source.layerUrl] ?? null;
+  const protectedParts = {
+    ...{ ...LOCATED_PARTS, id: 'few', name: 'Peu de cas' },
+    ...{ source: own, disclosureThreshold: 5 },
+  };
   portal.indicators = [
     REPAIRS,
     LOCATED_PARTS,
@@ -447,7 +463,7 @@ test('no value of the data is saved, neither by the service nor on this device',
   const definition = pageWith(
     { reference: 'sector' },
     { type: 'chart', entity: null, groupBy: by, with: ['parts@1'] },
-    // Hidden, partly missing, and gone.
+    // Refused, partly missing, and gone.
     { type: 'chart', entity: null, groupBy: by, indicator: 'few@1' },
     { type: 'chart', entity: null, groupBy: by, with: ['plain@1'] },
     { entity: { level: 'zone', code: 'Z99' } },

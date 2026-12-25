@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from 'vitest';
 import { describeChart as describeInput, describeKpi } from './describe.ts';
 import { inputOf, prepareCharts } from './registry.ts';
-import { byMonth, groups, masked, resultOf, ZONES } from './testing/index.ts';
+import { byMonth, groups, missing, resultOf, ZONES } from './testing/index.ts';
 
 beforeAll(() => prepareCharts(['bar']));
 const describeChart = (kind: Parameters<typeof describeInput>[0], result: ReturnType<typeof resultOf>) =>
@@ -34,7 +34,13 @@ test('key figure', () => {
   );
 });
 test('a masked total gives neither a figure nor a change', () => {
-  const hidden = resultOf({ total: null, totalMasked: true, compare: 'previous-period', previousTotal: 200 });
+  const hidden = resultOf({
+    points: [],
+    total: null,
+    totalMasked: true,
+    compare: 'previous-period',
+    previousTotal: 200,
+  });
   expect(describeKpi('Réparations', hidden)).toBe('Réparations, année 2024. Donnée protégée.');
   expect(describeChart('bar', hidden)).toBe(
     'Graphique en barres. Réparations par zone, année 2024. Donnée protégée.',
@@ -55,7 +61,7 @@ test('"Autres" may hold the highest value of an average, and holds the lowest', 
   expect(describeChart('bar', resultOf({ points }))).toBe(
     'Graphique en barres. Réparations par zone, année 2024, 3 valeurs. Maximum affiché : Indigo, 51. Autres : 107. Total : 240.',
   );
-  const hidden = [...ZONES.slice(0, 3), { ...masked('__others__'), label: 'Autres' }];
+  const hidden = [...ZONES.slice(0, 3), { ...missing('__others__'), label: 'Autres' }];
   expect(describeChart('bar', resultOf({ points: hidden }))).not.toContain('Minimum');
 });
 test.each([
@@ -75,14 +81,6 @@ test('periods, an average, a comparison', () => {
   expect(describeChart('grouped-bar', resultOf({ points, total: 10, compare: 'previous-year' }))).toContain(
     'Réparations par zone, année 2024, par rapport à la même période de l’année précédente, 2 valeurs.',
   );
-});
-test('one masked value: no total, which would give it by subtraction', () => {
-  const points = [...groups(20, 40), masked('G9')];
-  expect(describeChart('bar', resultOf({ points, total: 67 }))).toBe(
-    'Graphique en barres. Réparations par zone, année 2024, 2 valeurs. Maximum affiché : Zone 1, 40. Minimum affiché : Zone 0, 20. 1 valeur protégée.',
-  );
-  const two = resultOf({ points: [...points, masked('G8')], total: 90 });
-  expect(describeChart('bar', two)).toContain('2 valeurs protégées. Total : 90.');
 });
 test('no problem of the drawing is hidden', () => {
   expect(describeChart('donut', resultOf())).toMatch(/Trop de parts pour cette forme de graphique\.$/);

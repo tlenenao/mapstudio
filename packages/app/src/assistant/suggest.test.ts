@@ -18,7 +18,7 @@ import {
   replySchemaFor,
 } from '@mapstudio/core';
 import { beforeAll, expect, test, vi } from 'vitest';
-import { byMonth, groups, masked, resultOf } from '../../../core/src/charts/testing/index.ts';
+import { byMonth, groups, resultOf } from '../../../core/src/charts/testing/index.ts';
 import { INDICATORS, subjectOf, ZONINGS } from '../../../core/src/create/testing/index.ts';
 import { dataBlock, emptyText } from '../blocks/data-blocks.ts';
 import type { Loaded } from '../data/bindings.ts';
@@ -95,7 +95,7 @@ test('no form is proposed that cannot show these data', () => {
     ratio: resultOf({ additivity: 'ratio' }),
     many: resultOf({ points: groups(...Array.from({ length: 30 }, (_, i) => i + 1)) }),
     negative: resultOf({ points: groups(3, -2, 5) }),
-    hidden: resultOf({ points: [...groups(8, 9), masked('G9')], total: null, totalMasked: true }),
+    hidden: resultOf({ points: [], total: null, totalMasked: true }),
     empty: resultOf({ points: [], total: null }),
   };
   let seen = 0;
@@ -215,7 +215,7 @@ test('another form never loses what is shown', () => {
     ...{ key: `s${i}`, label, points: months.points },
   }));
   const cut = {
-    ...{ ...months, series, seriesMasked: false },
+    ...{ ...months, series },
     split: { kind: 'dimension', dimension: 'kind' },
   } as unknown as DataResult;
   // The total alone.

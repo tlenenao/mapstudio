@@ -31,6 +31,7 @@ afterEach(() => {
 const never = new AbortController().signal;
 const client = () =>
   createDataClient({
+    thresholds: [],
     tokens: { freshToken: async () => ({ token: 't' }), refresh: async () => ({ token: 't' }) },
     trustedUrls: [],
     now: () => 0,
@@ -260,7 +261,7 @@ test('a request that asks for a denominator is normalised, or refused before any
   const pointsOf = async (more: Partial<DataRequest>, threshold: number | null = null) => {
     const indicator = { ...LOCATED, disclosureThreshold: threshold };
     const result = await session.run(indicator, { ...request, ...more }, scope, never);
-    return [result.total, ...result.points.map(({ key, value, masked }) => [key, masked ?? value])];
+    return [result.total, ...result.points.map(({ key, value }) => [key, value])];
   };
   expect(await pointsOf({})).toEqual([
     (106 * 1000) / 12_500,
@@ -272,10 +273,16 @@ test('a request that asks for a denominator is normalised, or refused before any
   const others = { groupBy: { kind: 'dimension', dimension: 'zone', limit: 3 } } as const;
   // Two repairs without a zone are among them.
   expect((await pointsOf(others)).at(-1)).toEqual(['__others__', null]);
-  // By label: « Non renseigné » first.
-  expect((await pointsOf({}, 5)).slice(3)).toEqual([
-    ['__none__', true],
-    ['Z01', true],
+  // With a threshold, by name: Amber, Cobalt, Émeraude, Indigo, Ochre, Slate, Z07, and the two repairs without any.
+  // Nobody knows how many live out of the list, nor whether the two repairs are of a zone without any.
+  expect(await pointsOf({}, 5)).toEqual([
+    (106 * 1000) / 12_500,
+    ['Z04', 25],
+    ['Z05', 25],
+    ['Z01', null],
+    ['Z02', null],
+    ['Z03', null],
+    ['Z06', null],
   ]);
   const one = { entity: { level: 'zone', code: 'Z04' }, groupBy: { kind: 'none' } } as const;
   expect(await pointsOf(one)).toEqual([25]);

@@ -64,9 +64,9 @@ const TEXT = [
 const MONTHS = byMonth([3, 5, 4, 8, 9, 7, 11, 12, 10, 14, 13, 16], {
   ...{ period: { from: '2020-01-01', to: '2020-12-31' }, total: 112 },
 });
-// One of the zones is protected.
-const MASKED = resultOf({
-  points: ZONES.map((point) => (point.key === 'Z03' ? { ...point, value: null, masked: true } : point)),
+// One of the zones has no value.
+const MISSING = resultOf({
+  points: ZONES.map((point) => (point.key === 'Z03' ? { ...point, value: null } : point)),
 });
 const REPAIRS = resultOf({ total: 1_234_567 });
 
@@ -190,7 +190,7 @@ async function landscape() {
     await text('left', at(15, 40, 120, 240), 'body', TEXT),
     await text('right', at(285, 40, 120, 240), 'body', TEXT),
     kpi('kpi', at(145, 40, 130, 40)),
-    await chart('bars', at(145, 90, 130, 90), 'bar', 'Par zone, en 2024', MASKED),
+    await chart('bars', at(145, 90, 130, 90), 'bar', 'Par zone, en 2024', MISSING),
     await chart('line', at(145, 190, 130, 90), 'line', 'Par mois', MONTHS),
   ]);
 }

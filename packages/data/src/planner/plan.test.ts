@@ -262,20 +262,6 @@ describe('entity', () => {
     const dated = withType('zone_code', 'esriFieldTypeDate');
     expect(planRequest(REPAIRS, alone, dated, at('1'))).toMatchObject({ reason: 'unknown-zoning' });
   });
-  test('everything but one entity: the rows without any code are kept', () => {
-    const [wide, own] = [
-      { ...scope, entity: null },
-      { level: 'zone', code: "' OR 1=1 --" },
-    ];
-    const plan = planRequest(REPAIRS, alone, layer, wide, own);
-    expect(plan.kind === 'queries' && plan.queries.map(({ params }) => params.where)).toEqual([
-      `(zone_code IS NULL OR zone_code <> ''' OR 1=1 --') AND ${YEAR}`,
-    ]);
-    const refused = { kind: 'refused', reason: 'unknown-zoning' };
-    expect(planRequest(REPAIRS, alone, layer, wide, { level: 'gone', code: 'A' })).toEqual(refused);
-    const numeric = withType('zone_code', 'esriFieldTypeInteger');
-    expect(planRequest(REPAIRS, alone, numeric, wide, { level: 'zone', code: 'A' })).toEqual(refused);
-  });
   test('the entity of the request wins, and null means none', () => {
     const own = { ...alone, entity: { level: 'zone', code: 'Z02' } };
     expect(wheres(REPAIRS, own, layer, at('Z01'))).toEqual([`(zone_code = 'Z02') AND ${YEAR}`]);
