@@ -650,6 +650,8 @@ export const texts = {
       timeout: 'Le serveur de données met trop de temps à répondre.',
       token: 'Votre session ne permet plus de lire ces données.',
       denied: 'Vous n’avez pas accès à ces données.',
+      'sign-in-needed':
+        'Le serveur de ces données demande une connexion, et MapStudio ne lui envoie pas la vôtre. Demandez à la personne qui gère MapStudio de vérifier ses réglages.',
       query: 'Le serveur de données a refusé la demande.',
       unexpected: 'La réponse du serveur de données est inattendue.',
       changed: 'Les données ont changé pendant la lecture.',

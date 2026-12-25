@@ -290,7 +290,16 @@ test('only a passing failure is asked again, once', async () => {
     return calls;
   };
   const retryOf = () => cache.getDefaultOptions().queries?.retry ?? false;
-  for (const code of ['refused', 'denied', 'aborted', 'changed', 'token', 'query', 'unexpected'] as const)
+  for (const code of [
+    'refused',
+    'denied',
+    'sign-in-needed',
+    'aborted',
+    'changed',
+    'token',
+    'query',
+    'unexpected',
+  ] as const)
     expect(await count(new DataError(code)), code).toBe(1);
   for (const code of ['unreachable', 'timeout'] as const)
     expect(await count(new DataError(code)), code).toBe(2);
