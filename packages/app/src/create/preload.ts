@@ -3,7 +3,6 @@ import {
   type DataRequest,
   type Definition,
   loadTable,
-  newDefinition,
   pageOf,
   prepareCharts,
   type Variant,
@@ -34,19 +33,13 @@ export function loadVariants(): ReturnType<typeof load> {
   return loading;
 }
 
-/** One page that asks for all that the variants show: the first one, then the others. The figures first in each. */
-export function dataOf(variants: readonly Variant[]): Definition {
-  const [first] = variants;
-  const definition = first ? structuredClone(first.definition) : newDefinition('page-1');
-  const blocks = variants.flatMap(({ definition }, i) =>
-    pageOf(definition)
-      .blocks.filter(isData)
-      .map((block) => {
-        const rank = 2 * Number(i > 0) + Number(block.type !== 'kpi');
-        return { rank, block: { ...block, id: `${i}-${block.id}` } };
-      }),
-  );
-  pageOf(definition).blocks = blocks.toSorted((a, b) => a.rank - b.rank).map(({ block }) => block);
+/** The data of a variant, the figures first. One page for each: with a threshold, a page is judged as a whole. */
+export function dataOf({ definition: own }: Variant): Definition {
+  const definition = structuredClone(own);
+  const page = pageOf(definition);
+  page.blocks = page.blocks
+    .filter(isData)
+    .toSorted((a, b) => Number(a.type !== 'kpi') - Number(b.type !== 'kpi'));
   return definition;
 }
 /** The state of the layers, before what is asked of them is known. */

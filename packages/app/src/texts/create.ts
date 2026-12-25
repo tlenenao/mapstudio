@@ -31,6 +31,7 @@ export const createTexts = {
   period: 'Période',
   lastMonths: 'Les 12 derniers mois',
   everywhere: 'Sans choix, toute l’étendue des données est prise.',
+  unknownPlace: 'Le lieu demandé par ce lien n’existe pas ici : toute l’étendue des données est prise.',
   notLoaded: 'Les points de départ n’ont pas pu être préparés.',
   preparing: 'Préparation en cours…',
   ready: (count: number) =>

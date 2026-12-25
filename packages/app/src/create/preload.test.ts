@@ -23,23 +23,20 @@ const catalogue = catalogueOf({
 const variantsIn = (format: FormatId, entity: { level: string; code: string } | null) =>
   variantsOf({ subject, entity, period: { kind: 'last-complete', unit: 'year' }, format }, catalogue);
 
-test('all the variants ask in one page, the first one first, whatever the format', () => {
+test('each variant asks in its own page, the figures first, whatever the format', () => {
   for (const entity of [null, { level: ZONES.id, code: 'Z01' }]) {
-    const page = dataOf(variantsIn('a4-portrait', entity));
-    const { blocks } = pageOf(page);
-    // In each part, the figures first.
-    const parts = blocks.map(({ id, type }) => 2 * Number(!id.startsWith('0-')) + Number(type !== 'kpi'));
-    expect(parts).toEqual(parts.toSorted());
-    expect(new Set(parts)).toEqual(new Set([0, 1, 2, 3]));
-    expect(new Set(blocks.map(({ id }) => id)).size).toBe(blocks.length);
-    const asked = requestsIn(page).map((request) => JSON.stringify(request));
+    const pages = variantsIn('a4-portrait', entity).map(dataOf);
+    expect(pages).toHaveLength(3);
+    for (const page of pages) {
+      const parts = pageOf(page).blocks.map(({ type }) => Number(type !== 'kpi'));
+      expect(parts).toEqual(parts.toSorted());
+      expect(new Set(parts)).toEqual(new Set([0, 1]));
+    }
+    const asked = pages.flatMap(requestsIn).map((request) => JSON.stringify(request));
     for (const format of formatIdSchema.options)
       for (const { definition } of variantsIn(format, entity)) {
-        expect(definition.parameters).toMatchObject({ entity, period: page.parameters.period });
+        expect(definition.parameters).toMatchObject({ entity, period: pages[0]?.parameters.period });
         for (const request of requestsIn(definition)) expect(asked).toContain(JSON.stringify(request));
       }
   }
-});
-test('without a variant, nothing is asked', () => {
-  expect(pageOf(dataOf([])).blocks).toEqual([]);
 });

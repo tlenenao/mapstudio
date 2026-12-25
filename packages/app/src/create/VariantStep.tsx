@@ -21,6 +21,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { Link, useLocation } from 'wouter';
 import { type BlockData, inputIn, isData } from '../data/bindings.ts';
@@ -29,7 +30,7 @@ import { retryFailed, useBlockData, useVersions } from '../data/useBlockData.ts'
 import { focusHeading } from '../focus.ts';
 import { type Composition, compose } from '../page/compose.ts';
 import { PageView } from '../page/PageView.tsx';
-import { createApiClient, mayBeCreated } from '../persistence/api.ts';
+import { ApiFailure, createApiClient, mayBeCreated } from '../persistence/api.ts';
 import { problemOf } from '../save/cause.tsx';
 import { createMeasurer, type Measurer } from '../text/freeze.ts';
 import { createTexts as say } from '../texts/create.ts';
@@ -75,11 +76,13 @@ type Page = {
   entityName: string | undefined;
   metadata: Composition['document']['metadata'];
   measurer: Measurer | null;
+  // Nothing can be asked again before a new sign-in.
+  isLost: boolean;
   inTurn: ReturnType<typeof createTurns>;
 };
 const Card = memo(function Card({
   variant,
-  page: { session, entityName, metadata, measurer, inTurn },
+  page: { session, entityName, metadata, measurer, isLost, inTurn },
   onDrawn,
   onChoose,
 }: {
@@ -161,7 +164,7 @@ const Card = memo(function Card({
       {(problem || failed) && (
         <div className={styles.problem}>
           <p>{problem ? say.missing(problem.message) : say.notDrawn}</p>
-          {problem && !problem.isLasting && (
+          {problem && !problem.isLasting && !isLost && (
             <Button
               aria-label={say.retryOne(name)}
               onPress={() => {
@@ -204,6 +207,8 @@ export function VariantStep({
   const host = useRef<HTMLDivElement>(null);
   const [measurer, setMeasurer] = useState<Measurer | null>(null);
   const [message, setMessage] = useState<{ text: string; action?: ReactNode } | null>(null);
+  const isLost = useSyncExternalStore(auth.subscribe, auth.getState).status === 'lost';
+  const shown = isLost ? problemOf(new ApiFailure('unauthenticated'), texts.library.notCreated) : message;
   const [isCreating, setIsCreating] = useState(false);
   const [drawn, setDrawn] = useState(0);
   const onDrawn = useCallback(() => setDrawn((count) => count + 1), []);
@@ -245,8 +250,8 @@ export function VariantStep({
     [api, navigate],
   );
   const page = useMemo(
-    () => ({ session, entityName, metadata, measurer, inTurn }),
-    [session, entityName, metadata, measurer, inTurn],
+    () => ({ session, entityName, metadata, measurer, isLost, inTurn }),
+    [session, entityName, metadata, measurer, isLost, inTurn],
   );
   const { width, height } = FORMATS[choice.format];
   if (variants.length === 0)
@@ -263,9 +268,9 @@ export function VariantStep({
       <p role="status" className={styles.note}>
         {isCreating ? say.creating : drawn < variants.length ? say.preparing : say.ready(variants.length)}
       </p>
-      {message && (
-        <Banner tone="error" action={message.action}>
-          {message.text}
+      {shown && (
+        <Banner tone="error" action={shown.action}>
+          {shown.text}
         </Banner>
       )}
       <ul

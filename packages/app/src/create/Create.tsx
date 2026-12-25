@@ -63,6 +63,7 @@ function Steps({ session }: { session: DataSession }): ReactNode {
   const [, navigate] = useLocation();
   const flow = useMemo(() => readFlow(search, settings), [search, settings]);
   const { subject, entity, format } = flow;
+  const isPlaceLeftOut = !entity && ['level', 'code'].some((key) => new URLSearchParams(search).has(key));
   const { entities, name, isWaiting } = useEntityName(data, settings.zonings, entity);
   const isKnown = entity === null || name !== undefined;
   const last = !isKnown && !isWaiting ? 'place' : stepOf({ ...flow, back: null });
@@ -84,11 +85,11 @@ function Steps({ session }: { session: DataSession }): ReactNode {
     [subject, entity, flow.period, settings],
   );
   // The forms first: a map asks for more groups than bars.
-  const definition = useMemo(
+  const pages = useMemo(
     () =>
       isLoaded && choice && isKnown
-        ? dataOf(variantsOf({ ...choice, format: 'a4-portrait' }, catalogueOf(settings)))
-        : null,
+        ? variantsOf({ ...choice, format: 'a4-portrait' }, catalogueOf(settings)).map(dataOf)
+        : [],
     [isLoaded, choice, isKnown, settings],
   );
   // Without waiting for the forms: they change neither the indicators nor their layers.
@@ -158,11 +159,13 @@ function Steps({ session }: { session: DataSession }): ReactNode {
               {say.titles[step]}
             </h1>
             <p className={styles.hint}>{say.hints[step]}</p>
+            {subject && isPlaceLeftOut && <p>{say.unknownPlace}</p>}
           </div>
           {shown()}
         </>
       )}
-      {definition && isPlaced && <Preload session={session} definition={definition} />}
+      {isPlaced &&
+        pages.map((page) => <Preload key={page.template.ref} session={session} definition={page} />)}
     </main>
   );
 }

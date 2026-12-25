@@ -222,7 +222,10 @@ test('what is unknown in the address is left out, and never sent', async ({ page
       await expect(heading(page)).toHaveText('Où et quand');
       await expect(button(page, 'Suivant')).toBeDisabled();
       await expectAccessible(page);
-    } else await ready(page);
+    } else {
+      await ready(page);
+      await expect(page.getByText(/^Le lieu demandé par ce lien n’existe pas ici/)).toBeVisible();
+    }
   }
   expect(portal.queries.length).toBeGreaterThan(0);
   expect(JSON.stringify(portal.queries)).not.toContain('OR 1');
@@ -267,4 +270,48 @@ test('nothing moves for who asks for less movement', async ({ page, portal }) =>
   await toVariants(page);
   await ready(page);
   expect(await page.evaluate(() => (window as unknown as { moves: string[] }).moves)).toEqual([]);
+});
+
+test('after a cut, the button asks again for what did not come', async ({
+  page,
+  portal,
+  context,
+  problems,
+}) => {
+  openWorkshop(portal);
+  await open(page);
+  await context.setOffline(true);
+  await link(page, /Atelier vélo/).click();
+  await expect(button(page, 'Suivant')).toBeVisible();
+  await expect(button(page, 'Réessayer')).toBeVisible();
+  await button(page, 'Suivant').click();
+  await link(page, 'Suivant').click();
+  await expect(page.getByText('Les points de départ n’ont pas pu être préparés.')).toBeVisible();
+  await context.setOffline(false);
+  await button(page, 'Réessayer').click();
+  await ready(page);
+  await expect(drawn(page)).toHaveCount(3);
+  // Nor is a page drawn without its style.
+  const unread = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]')]
+      .filter(({ sheet }) => !sheet)
+      .map(({ href }) => href),
+  );
+  expect(unread).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+test('a session that ends before the data leads to the sign-in', async ({ page, portal }) => {
+  openWorkshop(portal);
+  await open(page, `/new?subject=${WORKSHOP}`);
+  await expect(button(page, 'Suivant')).toBeEnabled();
+  portal.oauth.accessTokens.clear();
+  portal.oauth.options.failure = 'refused';
+  await button(page, 'Suivant').click();
+  await link(page, 'Suivant').click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Votre session a expiré.' })).toBeVisible();
+  await expect(button(page, 'Se connecter')).toHaveCount(1);
+  // It would fail again.
+  await expect(button(page, /^Réessayer/)).toHaveCount(0);
+  await expectAccessible(page);
 });
