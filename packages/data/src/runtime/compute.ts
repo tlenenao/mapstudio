@@ -131,7 +131,10 @@ function tallyOf(row: Table[number], { shape, measure, spread }: PlannedQuery): 
   else tally.p = tally.c === 0 ? null : statistic;
   if (spread && tally.c > 0) {
     tally.spread = Object.keys(SPREAD).map((column) => numberOf(row, column) ?? Number.NaN);
-    if (!tally.spread.every((value, i, all) => value >= (all[i - 1] ?? -Infinity))) throw unexpected();
+    // Interpolated one by one: two equal ones may differ by their last digit.
+    const isAfter = (value: number, last: number) => value >= last - Math.abs(last) * 1e-9;
+    if (!tally.spread.every((value, i, all) => isAfter(value, all[i - 1] ?? value))) throw unexpected();
+    tally.spread = tally.spread.map((_, i, all) => Math.max(...all.slice(0, i + 1)));
   }
   return tally;
 }

@@ -820,3 +820,25 @@ describe('where the computation runs', () => {
     expect(FakeWorker.made).toMatchObject([{ terminated: 1 }]);
   });
 });
+
+describe('what real servers answer', () => {
+  const values = (cells: readonly (number | null)[]): LayerRow[] =>
+    make(cells.length).map((row, rank) => ({
+      ...{ ...row, zone_code: 'Z1', zone_name: 'Slate' },
+      wait_min: cells[rank] ?? null,
+    }));
+  const byZoneSpread: DataRequest = { ...byZone, spread: true };
+
+  // ArcGIS Online: 123.80000000000001, then 123.8.
+  test('percentiles that only the rounding puts out of order are read', async () => {
+    serve(
+      layerOf(values(Array(8).fill(1)), description, (body) => {
+        for (const { attributes } of (body.features ?? []) as { attributes: Json }[])
+          if ('p05' in attributes) attributes.p05 = 1.0000000000000002;
+        return body;
+      }),
+    );
+    const { points } = await run(WAIT_TIME, byZoneSpread);
+    expect(points[0]?.spread?.q1).toBeCloseTo(1);
+  });
+});
