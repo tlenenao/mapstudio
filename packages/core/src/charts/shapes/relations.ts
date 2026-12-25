@@ -719,7 +719,7 @@ export const RELATIONS: Family = {
     ...{ draw: pyramid, describe: describePyramid },
   },
   heatmap: {
-    ...{ name: 'Matrice', question: 'related' },
+    ...{ name: 'Carte de chaleur', question: 'related' },
     score: ({ result: { grouping, split } }) =>
       grouping.kind === 'time' || split?.kind === 'time' ? 0.75 : 0.5,
     problems: ({ result }) => {

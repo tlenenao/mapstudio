@@ -3,7 +3,7 @@ import { Button, Select } from '@mapstudio/ui';
 import { type ReactNode, useId, useState } from 'react';
 import { chartTexts as say } from '../texts/charts.ts';
 import { texts } from '../texts.ts';
-import { type Asked, obstacleTo, QUESTIONS } from './advice.ts';
+import { type Asked, type OfPage, obstacleTo, QUESTIONS } from './advice.ts';
 import styles from './choices.module.css';
 import { refOf } from './data-blocks.ts';
 
@@ -50,10 +50,12 @@ export function Choice({
 /** The first step of a new chart: what it should tell. Nothing is on the page until a question is chosen. */
 export function QuestionPicker({
   indicators,
+  page,
   onChoose,
   onCancel,
 }: {
   indicators: readonly Indicator[];
+  page: OfPage;
   onChoose: (question: Asked, indicator: Indicator) => void;
   onCancel: () => void;
 }): ReactNode {
@@ -74,7 +76,7 @@ export function QuestionPicker({
       </h3>
       <ul className={styles.questions} aria-labelledby={id}>
         {QUESTIONS.map((question) => {
-          const obstacle = obstacleTo(question, indicator);
+          const obstacle = obstacleTo(question, indicator, page);
           return (
             <li key={question}>
               <Choice

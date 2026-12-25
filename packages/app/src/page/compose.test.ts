@@ -319,8 +319,14 @@ describe('compose', () => {
       // Above the lowest bar, but not above the highest one.
       expect(kinds(await composed(definitionOf(named('c'), cited), results))).toEqual([]);
       expect(kinds(await composed(definitionOf(named('a'), cited), results))).toEqual([
-        ['d', 'chart', 'annotation-hidden'],
+        [
+          ...['d', 'annotation'],
+          'un repère n’est pas affiché (Neuf). Agrandissez le bloc, ou raccourcissez le texte du repère.',
+        ],
       ]);
+      // No frame would show it: another form, or another place.
+      const [found] = (await composed(definitionOf(named('gone'), cited), results)).problems;
+      expect(found?.detail).toContain('Changez de forme, ou corrigez le repère');
     });
     it('a form without what it needs, which stops neither the page nor its other blocks', async () => {
       const map: Block = { ...donut, kind: 'locator-map' };

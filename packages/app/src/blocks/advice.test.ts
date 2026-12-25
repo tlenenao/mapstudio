@@ -2,6 +2,7 @@ import {
   type BlockOf,
   blockSchema,
   chartKindSchema,
+  type DataRequest,
   type DataResult,
   type Indicator,
   prepareCharts,
@@ -29,26 +30,26 @@ test('each question gives a valid block, or says why it cannot', () => {
   for (const indicator of [REPAIRS, mean, bare, { ...REPAIRS, date: null }]) {
     for (const question of QUESTIONS) {
       const block = blockFor(question, 'one', indicator, PAGE);
-      expect(block === null).toBe(obstacleTo(question, indicator) !== null);
+      expect(block === null).toBe(obstacleTo(question, indicator, PAGE) !== null);
       if (block) expect(blockSchema.safeParse(block).success).toBe(true);
     }
   }
 });
 test('the reasons, from the indicator alone', () => {
   const of = (indicator: Indicator) =>
-    Object.fromEntries(QUESTIONS.map((question) => [question, obstacleTo(question, indicator)]));
+    Object.fromEntries(QUESTIONS.map((question) => [question, obstacleTo(question, indicator, PAGE)]));
   expect(of(REPAIRS)).toEqual({ ...of(REPAIRS), where: 'maps', 'over-time': null, 'what-share': null });
   expect(of(bare)).toEqual({
     ...{ 'how-much': null, 'over-time': 'no-date', 'who-leads': 'no-group', 'what-share': 'no-group' },
     ...{ 'how-spread': 'no-group', related: 'no-group', where: 'maps', against: 'no-group' },
     detail: 'no-group',
   });
-  expect(obstacleTo('what-share', mean)).toBe('no-share');
+  expect(obstacleTo('what-share', mean, PAGE)).toBe('no-share');
   const [zone] = REPAIRS.dimensions;
   const undated: Indicator = { ...REPAIRS, date: null, dimensions: zone ? [zone] : [] };
-  expect(obstacleTo('over-time', undated)).toBe('no-date');
-  expect(obstacleTo('against', undated)).toBe('nothing-beside');
-  expect(obstacleTo('related', undated)).toBe('one-group');
+  expect(obstacleTo('over-time', undated, PAGE)).toBe('no-date');
+  expect(obstacleTo('against', undated, PAGE)).toBe('nothing-beside');
+  expect(obstacleTo('related', undated, PAGE)).toBe('one-group');
 });
 test('a figure, a chart or a table', () => {
   expect(blockFor('how-much', 'a', REPAIRS, PAGE)).toMatchObject({ type: 'kpi', kind: 'figure' });
@@ -118,4 +119,29 @@ test('another question asks for what it lacks, and keeps what was chosen beside'
   // The comparison is not there: it is asked for.
   askAgain(block, 'against', REPAIRS, PAGE, loadedOf(resultOf()));
   expect(block).toMatchObject({ kind: 'grouped-bar', data: { request: { compare: 'previous-year' } } });
+});
+test('another question keeps the period and the entity of the block, not those of the page', () => {
+  const page = { ...PAGE, entity: { level: 'zone', code: 'Z01' } } as const;
+  const own = { period: { kind: 'year', year: 2020 }, entity: { level: 'zone', code: 'Z02' } } as const;
+  const block = chartFor('over-time');
+  for (const question of ['who-leads', 'what-share', 'related', 'against', 'over-time'] as const) {
+    if (block.data.from !== 'catalogue') throw new Error('typed');
+    Object.assign(block.data.request, own);
+    askAgain(block, question, REPAIRS, page, undefined);
+    expect(block, question).toMatchObject({ data: { request: own } });
+  }
+});
+test('small charts stay when the new groups can be cut the same way, and only then', () => {
+  const multiplesOf = (splitBy: DataRequest['splitBy']) => {
+    const block = chartFor('who-leads');
+    if (block.data.from !== 'catalogue') throw new Error('typed');
+    block.options.multiples = true;
+    block.data.request.splitBy = splitBy;
+    askAgain(block, 'over-time', REPAIRS, PAGE, undefined);
+    return [block.options.multiples, block.data.request.splitBy];
+  };
+  const outcome = { kind: 'dimension', dimension: 'outcome', limit: 5 } as const;
+  expect(multiplesOf(outcome)).toEqual([true, outcome]);
+  expect(multiplesOf({ kind: 'time', unit: 'year' })).toEqual([false, null]);
+  expect(multiplesOf(null)).toEqual([false, null]);
 });

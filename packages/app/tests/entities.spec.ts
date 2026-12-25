@@ -269,7 +269,7 @@ test('a second indicator, under the groups of the first', async ({ page, service
   await select(page, 0);
   await choose(page, 'Deuxième indicateur', 'Pièces changées');
   await expect(list(page, 'Troisième indicateur')).toHaveCount(0);
-  await settings(page).getByText('Toutes les formes').click();
+  await settings(page).getByText('Autres formes', { exact: true }).click();
   await press(page, 'Haltères');
   await expect(sheet(page).getByRole('img', { name: /Pièces changées/ })).toBeVisible();
   await press(page, 'Annuler (Ctrl+Z)');
@@ -529,6 +529,7 @@ test('no value is saved with a key figure and its drawing, nor by a choice in th
   await choose(page, 'Mettre en avant', 'Indigo');
   for (const name of ['moyenne', 'ligne'])
     await press(page, `Ajouter ${name === 'ligne' ? 'une' : 'la'} ${name}`);
+  await press(page, 'Ajouter ce repère');
   await press(page, 'Ajouter un commentaire');
   await choose(page, 'Emplacement', 'Émeraude');
   await expect(sheet(page).getByText('Commentaire').first()).toBeVisible();

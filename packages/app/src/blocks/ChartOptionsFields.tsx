@@ -7,10 +7,11 @@ import {
   PANELS,
 } from '@mapstudio/core';
 import { Button, Select, TextField } from '@mapstudio/ui';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { type BlockData, chartInputOf, shownIn } from '../data/bindings.ts';
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type BlockData, chartInputOf, markOf, shownIn } from '../data/bindings.ts';
 import { focusHeading } from '../focus.ts';
 import { chartTexts as say } from '../texts/charts.ts';
+import { texts } from '../texts.ts';
 import styles from './choices.module.css';
 import { Checked, type Edit, words } from './DataFields.tsx';
 import type { SpaceOf } from './FormFields.tsx';
@@ -59,10 +60,8 @@ function Value({
 export function TargetFields({
   target,
   onChange,
-  description = say.noTarget,
 }: {
   target: Target;
-  description?: string;
   onChange: (target: Target, field: string) => void;
 }): ReactNode {
   return (
@@ -76,7 +75,7 @@ export function TargetFields({
           const value = numberIn(text);
           onChange(value === null ? null : { value, label: target?.label ?? say.target }, 'target');
         }}
-        description={description}
+        description={say.noTarget}
       />
       {target && (
         <Checked
@@ -122,29 +121,83 @@ function PointSelect({
   );
 }
 
-type AnnotationName = keyof typeof say.kinds;
-const nameOf = (annotation: Annotation): AnnotationName => {
-  if (annotation.kind === 'line') return annotation.at === 'mean' ? 'mean' : 'value';
-  if (annotation.kind === 'band') return annotation.at === 'previous' ? 'previous' : 'band';
-  return annotation.kind;
-};
-function newAnnotation(name: AnnotationName, points: Points): Annotation {
+const { marks } = texts.blocks;
+type AnnotationName = keyof typeof marks;
+/** The place of a line or of a zone is not in the data: the author writes it. */
+type Typed = 'value' | 'band';
+function newAnnotation(name: Exclude<AnnotationName, Typed>, points: Points): Annotation {
   const key = points[0]?.key ?? '';
   switch (name) {
     case 'mean':
       return { kind: 'line', at: 'mean', label: '' };
     case 'previous':
       return { kind: 'band', at: 'previous', label: '' };
-    // Never a value of the data, which would then be saved: the author writes the right one.
-    case 'value':
-      return { kind: 'line', at: 0, label: '' };
-    case 'band':
-      return { kind: 'band', at: { from: 0, to: 0 }, label: '' };
     case 'event':
-      return { kind: 'event', key, label: say.kinds.event };
+      return { kind: 'event', key, label: marks.event };
     case 'callout':
-      return { kind: 'callout', key, label: say.kinds.callout };
+      return { kind: 'callout', key, label: marks.callout };
   }
+}
+/** Round values among those that are shown, so that a line or a zone is seen, and away from the axis. */
+export function placeIn(values: readonly number[]): { from: number; at: number; to: number } {
+  const high = values.length > 0 ? Math.max(...values) : 2;
+  const low = Math.min(high, ...values);
+  // Of a single value, the bar from the axis.
+  const [middle, span] = high === low ? [high / 2, Math.abs(high) || 1] : [(low + high) / 2, high - low];
+  // As many decimals as can be typed.
+  const step = Math.max(10 ** Math.floor(Math.log10(span / 2)), 1e-6);
+  const clean = (value: number) => Number(value.toFixed(6));
+  // Zero is the axis.
+  const near = clean(Math.round(middle / step) * step) || step;
+  const at = values.includes(near) ? clean(near + step / 2) : near;
+  return { from: clean(at - step), at, to: clean(at + step) };
+}
+
+/** A line or a zone, before it is on the chart: what is proposed is not saved until the author accepts it. */
+function NewMark({
+  name,
+  values,
+  onAdd,
+  onCancel,
+}: {
+  name: Typed;
+  values: readonly number[];
+  onAdd: (annotation: Annotation) => void;
+  onCancel: () => void;
+}) {
+  const [{ from, at, to }] = useState(() => placeIn(values));
+  const [typed, setTyped] = useState(name === 'value' ? [writtenIn(at)] : [writtenIn(from), writtenIn(to)]);
+  const [low, high] = typed.map(numberIn);
+  const isReversed = low != null && high != null && low > high;
+  const add = () => {
+    if (low == null || high === null || isReversed) return;
+    onAdd(
+      high === undefined
+        ? { kind: 'line', at: low, label: '' }
+        : { kind: 'band', at: { from: low, to: high }, label: '' },
+    );
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    add();
+  };
+  return (
+    <form className={styles.mark} aria-label={marks[name]} onSubmit={submit}>
+      <p className={styles.label}>{marks[name]}</p>
+      {typed.map((text, i) => (
+        <TextField
+          key={i === 0 ? 'low' : 'high'}
+          label={typed.length === 1 ? say.at : i === 0 ? say.from : say.to}
+          value={text}
+          error={numberIn(text) === null ? say.number : i === 1 && isReversed ? say.between : null}
+          onChange={(next) => setTyped(typed.map((one, j) => (j === i ? next : one)))}
+          {...(i === 0 && { description: say.suggested })}
+        />
+      ))}
+      <Button onPress={add}>{say.place}</Button>
+      <Button onPress={onCancel}>{say.cancel}</Button>
+    </form>
+  );
 }
 
 /** Written together: a zone does not end before its start. */
@@ -200,7 +253,7 @@ function AnnotationFields({
   onRemove: () => void;
 }) {
   const { kind, label } = annotation;
-  const name = say.kinds[nameOf(annotation)];
+  const name = marks[markOf(annotation)];
   return (
     <li className={styles.mark}>
       <fieldset className={styles.group}>
@@ -261,13 +314,18 @@ export function ChartOptionsFields({
   data,
   spaceOf,
   edit,
+  isAiming,
 }: {
   block: BlockOf<'chart'>;
   data: BlockData | null;
   spaceOf: SpaceOf;
   edit: Edit;
+  /** A target was asked for, to choose the form that draws it. */
+  isAiming: boolean;
 }): ReactNode {
   const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const [typing, setTyping] = useState<Typed | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const added = useRef(false);
   const { kind, options } = block;
@@ -315,12 +373,23 @@ export function ChartOptionsFields({
     return () => document.removeEventListener('dblclick', choose);
   }, [block.id, spaceOf]);
 
-  const add = (name: AnnotationName) => {
+  const push = (annotation: Annotation) => {
     added.current = true;
     change((options) => {
-      options.annotations.push(newAnnotation(name, points));
+      options.annotations.push(annotation);
     });
   };
+  const add = (name: AnnotationName) => {
+    if (name === 'value' || name === 'band') setTyping(name);
+    else push(newAnnotation(name, points));
+  };
+  // What was asked for takes the focus.
+  useEffect(() => {
+    if (isAiming) root.current?.querySelector('input')?.focus();
+  }, [isAiming]);
+  useEffect(() => {
+    if (typing) root.current?.querySelector<HTMLElement>('form input')?.focus();
+  }, [typing]);
   const isTime = input?.result.grouping.kind === 'time';
   const offered: AnnotationName[] = [
     'mean',
@@ -331,16 +400,18 @@ export function ChartOptionsFields({
   ];
   const isSplit = block.data.from === 'catalogue' && block.data.request.splitBy !== null;
   return (
-    <>
-      <TargetFields
-        target={options.target}
-        description={say.targetDrawnBy}
-        onChange={(target, field) =>
-          change((options) => {
-            options.target = target;
-          }, field)
-        }
-      />
+    <div ref={root} className={styles.fields}>
+      {/* Only one form draws it. */}
+      {(kind === 'bullet' || options.target || isAiming) && (
+        <TargetFields
+          target={options.target}
+          onChange={(target, field) =>
+            change((options) => {
+              options.target = target;
+            }, field)
+          }
+        />
+      )}
       {(isSplit || options.multiples) && PANELS.includes(kind) && (
         <label className={styles.check}>
           <input
@@ -397,6 +468,21 @@ export function ChartOptionsFields({
             ))}
           </ul>
         )}
+        {typing && (
+          <NewMark
+            key={typing}
+            name={typing}
+            values={points.length > 0 ? (input?.result.points.flatMap(({ value }) => value ?? []) ?? []) : []}
+            onAdd={(annotation) => {
+              setTyping(null);
+              push(annotation);
+            }}
+            onCancel={() => {
+              focusHeading();
+              setTyping(null);
+            }}
+          />
+        )}
         {annotations.length < MAX ? (
           <div className={styles.adds}>
             {offered.map((name) => (
@@ -409,6 +495,6 @@ export function ChartOptionsFields({
           <p className={styles.note}>{say.full(MAX)}</p>
         )}
       </div>
-    </>
+    </div>
   );
 }

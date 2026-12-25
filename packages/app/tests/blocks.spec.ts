@@ -49,10 +49,13 @@ async function ask(page: Page, question: string) {
   await button(page, question).click();
   await expect(form(page, 'Barres')).toHaveAttribute('aria-pressed', 'true');
 }
-/** The first one with this name: the whole list repeats those that are advised. */
 const form = (page: Page, name: string) =>
-  settings(page).getByRole('listitem').getByRole('button', { name, exact: true }).first();
-const allForms = (page: Page) => settings(page).getByText('Toutes les formes', { exact: true });
+  settings(page).getByRole('listitem').getByRole('button', { name, exact: true });
+/** Every form that is not advised, even those that these data cannot draw. */
+async function allForms(page: Page) {
+  await settings(page).getByText('Autres formes', { exact: true }).click();
+  await settings(page).getByText('Formes impossibles avec ces données', { exact: true }).click();
+}
 /** A new block, on the recorded year. */
 async function insert(page: Page, type: 'Chiffre clé' | 'Graphique') {
   await button(page, type).click();
@@ -87,7 +90,7 @@ test('a chart by zone keeps four groups, and refuses the forms that cannot show 
   for (const text of ['Indigo', '51', 'Cobalt', '45', 'Ochre', '37', 'Autres', '107'])
     await expect(chart.getByText(text, { exact: true })).toHaveCount(1);
   await expect(sheet(page).getByRole('heading', { name: 'Réparations par zone' })).toBeVisible();
-  await allForms(page).click();
+  await allForms(page);
   await expect(form(page, 'Barres groupées')).toHaveAccessibleDescription('Choisissez une comparaison.');
   await expect(form(page, 'Courbe')).toHaveAttribute('aria-disabled', 'true');
   await expectAccessible(page);

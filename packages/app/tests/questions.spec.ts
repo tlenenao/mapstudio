@@ -1,20 +1,28 @@
 import { type Indicator, newDefinition, pageOf } from '@mapstudio/core';
-import { PARTS, REPAIRS, repairsIn } from '@mapstudio/data/testing';
+import { LOCATED, PARTS, REPAIRS, repairsIn, SECTOR_ROWS, SECTORS } from '@mapstudio/data/testing';
 import type { Locator, Page } from '@playwright/test';
+import { texts } from '../src/texts.ts';
 import { test } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
+/** The words on a chart that cannot be drawn. */
+const PROBLEM = new RegExp(`\\. (${Object.values(texts.blocks.problems).join('|')})`, 'i');
+const INK = '#000000';
 const sheet = (page: Page) => page.getByRole('region', { name: 'Page' });
 const settings = (page: Page) => page.getByRole('complementary', { name: 'Réglages' });
 const drawing = (page: Page, name: RegExp) => sheet(page).getByRole('img', { name });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true });
 const blocks = (page: Page) => page.locator('[data-block]');
-/** The first one with this name: the whole list repeats those that are advised. */
 const form = (page: Page, name: string) =>
-  settings(page).getByRole('listitem').getByRole('button', { name, exact: true }).first();
+  settings(page).getByRole('listitem').getByRole('button', { name, exact: true });
+/** Every form that is not advised, even those that these data cannot draw. */
+async function allForms(page: Page) {
+  await settings(page).getByText('Autres formes', { exact: true }).click();
+  await settings(page).getByText('Formes impossibles avec ces données', { exact: true }).click();
+}
 const advised = (page: Page) => settings(page).getByRole('list', { name: 'Formes conseillées' });
 const title = (page: Page, name: string) => page.getByRole('heading', { level: 2, name });
 async function choose(page: Page, label: string, option: string) {
@@ -131,7 +139,7 @@ test('the share of nine groups: the bar first, and the ring refused with what to
   await open(page);
   await ask(page, 'Quelle part ?', 'Barre empilée à 100 %');
   await expect(advised(page).getByRole('button').first()).toHaveAccessibleName('Barre empilée à 100 %');
-  await settings(page).getByText('Toutes les formes').click();
+  await allForms(page);
   await choose(page, 'Regroupement', 'Zone');
   await field(page, 'Nombre de groupes, « Autres » compris').fill('9');
   await isRefused(form(page, 'Anneau'));
@@ -139,7 +147,9 @@ test('the share of nine groups: the bar first, and the ring refused with what to
   await expect(form(page, 'Anneau')).toHaveAccessibleDescription(
     'Trop de parts. Réduisez le nombre de groupes.',
   );
-  await expect(form(page, 'Nuage de points')).toHaveAccessibleDescription('Choisissez un second indicateur.');
+  await expect(form(page, 'Nuage de points')).toHaveAccessibleDescription(
+    'Il faut un second indicateur. Choisissez un « Deuxième indicateur ».',
+  );
   await expectAccessible(page);
   await field(page, 'Nombre de groupes, « Autres » compris').fill('4');
   await expect(form(page, 'Anneau')).not.toHaveAttribute('aria-disabled', 'true');
@@ -156,7 +166,7 @@ test('another form keeps the data and the options, and asks for nothing', async 
   await expect(settings(page).getByRole('button', { name: /Emplacement$/ })).toBeFocused();
   await field(page, 'Texte du repère').fill('Fête');
   await expect(sheet(page).getByText('Fête').first()).toBeVisible();
-  await settings(page).getByText('Toutes les formes').click();
+  await settings(page).getByText('Autres formes', { exact: true }).click();
   const before = portal.queries.length;
   await form(page, 'Barres').click();
   await expect(drawing(page, /^Graphique en barres/)).toBeVisible();
@@ -266,6 +276,152 @@ test('a second grouping, and small charts', async ({ page }) => {
   await settings(page).getByRole('checkbox', { name: 'Un petit graphique par série' }).check();
   await expect(drawing(page, /^Graphique en barres/)).toBeVisible();
   await expect(settings(page).getByRole('alert')).toHaveCount(0);
+  // The next question has other groups: the small charts stay when they can, and the chart is never empty.
+  await choose(page, 'Question', 'Comment ça évolue ?');
+  await expect(drawing(page, /^Courbe\. Réparations par mois/)).toBeVisible();
+  await expect(sheet(page).getByRole('img', { name: PROBLEM })).toHaveCount(0);
+  await expect(sheet(page).getByText('fixed').first()).toBeVisible();
+});
+test('another question keeps the period and the territory of the block', async ({ page, portal }) => {
+  portal.indicators = [LOCATED];
+  portal.settings = () => ({ zonings: [SECTORS] });
+  portal.tables[SECTORS.source.layerUrl] = SECTOR_ROWS;
+  portal.tables[REPAIRS.source.layerUrl] = repairsIn([
+    ['Z01', 25],
+    ['Z02', 29],
+    ['Z05', 45],
+  ]).map((row, i) => ({ ...row, repaired_on: Date.UTC(2023, i % 12, 1) }));
+  await open(page);
+  await button(page, 'Graphique').click();
+  await button(page, 'Qui est devant ?').click();
+  await choose(page, 'Période', 'Une année');
+  await field(page, 'Année').fill('2023');
+  await expect(drawing(page, /^Graphique en barres\. Réparations par zone, année 2023/)).toBeVisible();
+  // The page has no territory: the block has its own.
+  await choose(page, 'Territoire', 'Un territoire choisi');
+  await choose(page, 'Découpage', 'Secteur');
+  const sector = settings(page).getByRole('combobox', { name: 'Secteur' });
+  await sector.fill('nor');
+  await page.getByRole('option').click();
+  const bars = drawing(page, /^Graphique en barres/);
+  await expect(bars.getByText('Cobalt', { exact: true })).toHaveCount(0);
+  await expect(bars.getByText('29', { exact: true })).toBeVisible();
+  const kept = await sector.inputValue();
+  await choose(page, 'Question', 'Comment ça évolue ?');
+  // The two zones of the sector only: 54 repairs in twelve months.
+  await expect(drawing(page, /^Courbe\. Réparations par mois, année 2023/)).toBeVisible();
+  await expect(sheet(page).getByText('9', { exact: true })).toHaveCount(0);
+  await expect(field(page, 'Année')).toHaveValue('2023');
+  await expect(sector).toHaveValue(kept);
+});
+test('a question left and taken again has its settings back', async ({ page }) => {
+  await open(page);
+  await ask(page, 'Qui est devant ?', 'Barres');
+  await form(page, 'Sucettes').click();
+  await field(page, 'Nombre de groupes, « Autres » compris').fill('4');
+  await expect(drawing(page, /^Graphique en sucettes/).getByText('Autres', { exact: true })).toBeVisible();
+  await choose(page, 'Question', 'Comment ça évolue ?');
+  await expect(drawing(page, /^Courbe/)).toBeVisible();
+  await choose(page, 'Question', 'Qui est devant ?');
+  await expect(drawing(page, /^Graphique en sucettes/).getByText('Autres', { exact: true })).toBeVisible();
+  await expect(field(page, 'Nombre de groupes, « Autres » compris')).toHaveValue('4');
+});
+test('the question of a new chart does not come back on another block', async ({ page }) => {
+  await open(page);
+  await button(page, 'Chiffre clé').click();
+  await button(page, 'Chiffre clé').click();
+  const frames = page.locator('[data-frame]');
+  await frames.nth(0).click();
+  await button(page, 'Graphique').click();
+  await expect(button(page, 'Le détail')).toBeVisible();
+  await frames.nth(1).click();
+  await expect(button(page, 'Le détail')).toHaveCount(0);
+  await frames.nth(0).click();
+  await expect(field(page, 'Libellé')).toBeVisible();
+  await expect(button(page, 'Le détail')).toHaveCount(0);
+});
+test('a part of a bar or of a ring is put forward from the chart', async ({ page }) => {
+  await open(page);
+  await ask(page, 'Quelle part ?', 'Barre empilée à 100 %');
+  // Few enough parts for a ring.
+  await field(page, 'Nombre de groupes, « Autres » compris').fill('4');
+  const chosen = settings(page).getByRole('button', { name: /Mettre en avant$/ });
+  for (const [name, x, y] of [
+    ['Barre empilée à 100 %', 0.1, 0.5],
+    ['Anneau', 0.5, 0.5],
+  ] as const) {
+    if (name === 'Anneau') await form(page, name).click();
+    await expect(form(page, name)).toHaveAttribute('aria-pressed', 'true');
+    await expect(chosen).toContainText('Rien');
+    // Somewhere on the drawing there is a part: its place depends on the legend.
+    const box = await page.locator('[data-frame]').first().boundingBox();
+    if (!box) throw new Error('no block');
+    await expect(async () => {
+      for (let i = 1; i < 20 && (await chosen.innerText()).includes('Rien'); i++)
+        await page.mouse.dblclick(
+          box.x + box.width * (name === 'Anneau' ? i / 20 : x),
+          box.y + box.height * (name === 'Anneau' ? y : i / 20),
+        );
+      await expect(chosen).not.toContainText('Rien', { timeout: 1000 });
+    }).toPass();
+    await choose(page, 'Mettre en avant', 'Rien');
+  }
+});
+test('the pictures of the forms have the colours of the page, once late data are there', async ({
+  page,
+  portal,
+}) => {
+  await open(page);
+  portal.before = ({ pathname }) =>
+    pathname.endsWith('/query') ? new Promise((done) => setTimeout(done, 300)) : undefined;
+  await button(page, 'Graphique').click();
+  await button(page, 'Qui est devant ?').click();
+  const fills = (root: Locator) =>
+    root.evaluateAll((all) => [...new Set(all.map((one) => one.getAttribute('fill')))]);
+  for (const [question, name] of [
+    ['Comment ça évolue ?', /^Courbe/],
+    ['Qui est devant ?', /^Graphique en barres/],
+    ['Quelle part ?', /^Barre empilée/],
+  ] as const) {
+    await choose(page, 'Question', question);
+    await expect(drawing(page, name)).toBeVisible();
+    await expect(advised(page).locator('svg').first()).toBeVisible();
+    await expect.poll(() => fills(advised(page).locator('svg'))).toEqual([INK]);
+  }
+});
+test('a line is proposed where it is seen, and is on the chart only once accepted', async ({
+  page,
+  service,
+}) => {
+  await open(page);
+  await ask(page, 'Qui est devant ?', 'Barres');
+  await expect(settings(page).getByRole('textbox', { name: 'Objectif' })).toHaveCount(0);
+  const saved = () => JSON.stringify(pageOf(service.find(ID).definition).blocks);
+  await button(page, 'Ajouter une ligne').click();
+  await expect(field(page, 'Valeur')).toBeFocused();
+  await expect(field(page, 'Valeur')).toHaveValue('40');
+  await expectAccessible(page);
+  await page.evaluate(() => void dispatchEvent(new Event('online')));
+  await expect.poll(saved).toContain('"kind":"bar"');
+  expect(saved()).toContain('"annotations":[]');
+  await field(page, 'Valeur').fill('30');
+  await page.keyboard.press('Enter');
+  await expect(field(page, 'Texte du repère')).toBeVisible();
+  await expect(drawing(page, /^Graphique en barres.*30/)).toBeVisible();
+  await button(page, 'Ajouter une zone').click();
+  await settings(page).getByRole('button', { name: 'Annuler', exact: true }).click();
+  await expect(button(page, 'Ajouter ce repère')).toHaveCount(0);
+});
+test('a bullet chart is given its target from the forms', async ({ page }) => {
+  await open(page);
+  await ask(page, 'Par rapport à qui ?', 'Barres groupées');
+  const group = settings(page).getByText('Formes impossibles avec ces données', { exact: true });
+  if ((await button(page, 'Donner un objectif').count()) === 0) {
+    await settings(page).getByText('Autres formes', { exact: true }).click();
+    await group.click();
+  }
+  await button(page, 'Donner un objectif').click();
+  await expect(field(page, 'Objectif')).toBeFocused();
 });
 
 test.describe('speed', () => {
@@ -273,6 +429,9 @@ test.describe('speed', () => {
   test('the drawings of the forms never hold the page, and a letter draws none again', async ({ page }) => {
     await open(page);
     await ask(page, 'Qui est devant ?', 'Barres');
+    // More forms can be drawn with it.
+    await field(page, 'Nombre de groupes, « Autres » compris').fill('4');
+    await choose(page, 'Deuxième indicateur', 'Pièces changées');
     await expect(advised(page).locator('svg')).toHaveCount(3);
     await page.evaluate(() => {
       const long: number[] = [];
@@ -281,7 +440,7 @@ test.describe('speed', () => {
       }).observe({ type: 'longtask' });
       Object.assign(window, { long });
     });
-    await settings(page).getByText('Toutes les formes').click();
+    await settings(page).getByText('Autres formes', { exact: true }).click();
     await expect.poll(() => settings(page).locator('details svg').count()).toBe(4);
     const longest = await page.evaluate(async () => {
       const { long } = window as unknown as { long: number[] };

@@ -1,6 +1,8 @@
 import {
   type BlockOf,
   type ChartKind,
+  type ChartProblem,
+  chartRefusal,
   type DrawContext,
   type Indicator,
   missingCharts,
@@ -8,18 +10,29 @@ import {
   renderChart,
   type SvgNode,
 } from '@mapstudio/core';
-import { Select } from '@mapstudio/ui';
-import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
+import { Button, Select } from '@mapstudio/ui';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { type BlockData, chartInputOf, type Loaded, shownIn } from '../data/bindings.ts';
 import type { Space } from '../page/content.ts';
 import { Drawing } from '../page/Drawing.tsx';
 import { chartTexts as say } from '../texts/charts.ts';
-import { texts } from '../texts.ts';
-import { type Advice, adviceFor, askAgain, type OfPage, obstacleTo, QUESTIONS } from './advice.ts';
+import { sentence, texts } from '../texts.ts';
+import {
+  type Advice,
+  type Answers,
+  adviceFor,
+  changeQuestion,
+  draw,
+  type OfPage,
+  obstacleTo,
+  pageFor,
+  QUESTIONS,
+} from './advice.ts';
 import styles from './choices.module.css';
-import type { Edit } from './DataFields.tsx';
+import type { SettingsProps } from './DataFields.tsx';
 import { refOf } from './data-blocks.ts';
 import { Choice } from './QuestionPicker.tsx';
+import { reasonOf } from './reasons.ts';
 
 /** How a block is drawn on the page, once its last change is there. The same function for the life of the screen. */
 export type SpaceOf = (id: string) => Promise<Space | undefined>;
@@ -41,6 +54,7 @@ function Thumbnail({
   id,
   kind,
   loaded,
+  isLate,
   options,
   look,
   spaceOf,
@@ -48,6 +62,8 @@ function Thumbnail({
   id: string;
   kind: ChartKind;
   loaded: Loaded | undefined;
+  /** The page shows its last data in pale colours, until the next ones are there. */
+  isLate: boolean;
   /** As JSON: a change elsewhere in the block draws nothing again. */
   options: string;
   /** What changes the colours of the page. */
@@ -56,24 +72,26 @@ function Thumbnail({
 }): ReactNode {
   const [drawing, setDrawing] = useState<SvgNode | null>(null);
   useEffect(() => {
-    if (!loaded) return;
-    let stop = () => {};
+    if (!loaded || isLate) return;
     let mounted = true;
     const draw = (space: Space | undefined) => {
       if (!mounted || !space) return;
       stop = whenIdle(() => {
+        const input = chartInputOf(loaded, JSON.parse(options));
         const context: DrawContext = { ...space.context, size: SIZE, body: 7 };
-        setDrawing(renderChart(kind, chartInputOf(loaded, JSON.parse(options)), context));
+        // Before the data that this form asks for, there is nothing to show.
+        setDrawing(chartRefusal(kind, input) ? null : renderChart(kind, input, context));
       });
     };
+    // Not at once: the page is only asked for these data after this effect, and would answer with the last ones.
     // Without a page there is nothing to imitate: the name of the form is enough.
-    spaceOf(id).then(draw, () => {});
+    let stop = whenIdle(() => void spaceOf(id).then(draw, () => {}));
     return () => {
       mounted = false;
       stop();
     };
     // `look` is read through the page.
-  }, [id, kind, loaded, options, look, spaceOf]);
+  }, [id, kind, loaded, isLate, options, look, spaceOf]);
   return <span className={styles.thumbnail}>{drawing && <Drawing node={drawing} alt={null} />}</span>;
 }
 
@@ -82,21 +100,25 @@ export function FormFields({
   block,
   data,
   indicators,
+  zonings,
   page,
   look,
   spaceOf,
   edit,
-}: {
+  onAim,
+}: Pick<SettingsProps, 'indicators' | 'zonings' | 'edit'> & {
   block: BlockOf<'chart'>;
   data: BlockData | null;
-  indicators: readonly Indicator[];
   page: OfPage;
   look: string;
   spaceOf: SpaceOf;
-  edit: Edit;
+  /** Asks for a target, which a form lacks. */
+  onAim: () => void;
 }): ReactNode {
   const id = useId();
+  const root = useRef<HTMLDivElement>(null);
   const [isOpen, setOpen] = useState(false);
+  const answers = useRef<Answers>({ byQuestion: new Map(), asked: null });
   const { kind, options, data: binding } = block;
   const ready = data?.status === 'ready' ? data.loaded : undefined;
   // While the next data load, the forms stay those of the last ones.
@@ -107,51 +129,72 @@ export function FormFields({
       ? indicators.find((one) => refOf(one) === binding.request.indicator)
       : undefined;
   const advice = useMemo(
-    () => (question ? adviceFor(question, { data: binding, options }, loaded) : []),
-    [question, binding, options, loaded],
+    () => (question ? adviceFor(question, { kind, data: binding, options }, loaded, indicator) : []),
+    [question, kind, binding, options, loaded, indicator],
   );
+  const own = pageFor(block, page);
+  const noteOf = (form: ChartKind, problem: ChartProblem) => {
+    const { why, fix } =
+      indicator && loaded && binding.from === 'catalogue'
+        ? reasonOf(form, problem, binding.request, chartInputOf(loaded, options), {
+            ...{ indicator, indicators, zonings, entity: own.entity },
+          })
+        : {};
+    const said = why ? say.why[why] : `${sentence(texts.blocks.problems[problem])}.`;
+    return fix ? `${said} ${say.fixes[fix]}` : said;
+  };
+  // What is chosen in a list may move to another one: the focus follows.
+  const isMoving = useRef(false);
+  useEffect(() => {
+    if (!isMoving.current) return;
+    isMoving.current = false;
+    if (document.activeElement === document.body)
+      root.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+  });
   // The annotations have no room there, and are what is typed the most.
   const drawn = JSON.stringify(kind === 'timeline' ? options : { ...options, annotations: [] });
   const show = ({ kind: form, problem }: Advice) => (
     <li key={form}>
       <Choice
         name={texts.blocks.kinds[form]}
-        note={
-          !problem
-            ? ''
-            : form === 'bullet' && problem === 'needs-reference'
-              ? say.noLevel
-              : say.refused[problem]
-        }
+        note={problem ? noteOf(form, problem) : ''}
         isRefused={problem !== null && form !== kind}
         isChosen={form === kind}
-        onChoose={() =>
+        onChoose={() => {
+          isMoving.current = true;
           edit((block) => {
-            if (block.type === 'chart') block.kind = form;
-          })
-        }
+            if (block.type === 'chart') draw(block, form, indicator);
+          });
+        }}
         picture={
           problem ? undefined : (
-            <Thumbnail {...{ id: block.id, kind: form, loaded, options: drawn, look, spaceOf }} />
+            <Thumbnail
+              {...{ id: block.id, kind: form, loaded, options: drawn, look, spaceOf }}
+              isLate={data?.status === 'loading'}
+            />
           )
         }
       />
+      {form === 'bullet' && problem === 'needs-reference' && (
+        <Button onPress={onAim}>{say.giveTarget}</Button>
+      )}
     </li>
   );
-  // The chosen form is always there, even when another one was found in the whole list.
+  // The chosen form is there too, unless it cannot be drawn while three others can.
   const first = advice.slice(0, 3);
   const chosen = advice.find((one) => one.kind === kind);
-  if (chosen && !first.includes(chosen)) first[2] = chosen;
+  const isLeft = chosen?.problem && first.length === 3 && first.every(({ problem }) => !problem);
+  if (chosen && !first.includes(chosen) && !isLeft) first[2] = chosen;
 
   const asked = QUESTIONS.filter((one) => one !== 'detail' && (one !== 'how-much' || question === one));
   const obstacles = indicator
     ? asked.flatMap((one) => {
-        const obstacle = one === question ? null : obstacleTo(one, indicator);
+        const obstacle = one === question ? null : obstacleTo(one, indicator, own);
         return obstacle ? [{ question: one, obstacle }] : [];
       })
     : [];
   return (
-    <>
+    <div ref={root} className={styles.fields}>
       {question && (
         <Select
           label={say.question}
@@ -170,8 +213,13 @@ export function FormFields({
           )}
           onChange={(next) => {
             if (!indicator || next === question) return;
+            const changed = structuredClone(block);
+            changeQuestion(answers.current, changed, next, indicator, page, ready);
             edit((block) => {
-              if (block.type === 'chart') askAgain(block, next, indicator, page, ready);
+              if (block.type !== 'chart') return;
+              block.kind = changed.kind;
+              block.data = changed.data;
+              block.options.multiples = changed.options.multiples;
             });
           }}
           description={
@@ -185,7 +233,10 @@ export function FormFields({
       )}
       {!question && (
         // Its file did not come, or it is not delivered: nothing says what it answers.
-        <p>{`${texts.blocks.kinds[kind]}. ${say.refused[missingCharts().includes(kind) ? 'not-loaded' : 'unavailable']}`}</p>
+        <p>{`${texts.blocks.kinds[kind]}. ${noteOf(kind, missingCharts().includes(kind) ? 'not-loaded' : 'unavailable')}`}</p>
+      )}
+      {isLeft && chosen?.problem && (
+        <p className={styles.note}>{say.now(texts.blocks.kinds[kind], noteOf(kind, chosen.problem))}</p>
       )}
       {first.length > 0 && (
         <div>
@@ -199,39 +250,56 @@ export function FormFields({
       )}
       <details className={styles.all} onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary>{say.allForms}</summary>
-        {isOpen && <AllForms {...{ block, loaded, show }} />}
+        {isOpen && <OtherForms {...{ block, loaded, indicator, show }} without={first} />}
       </details>
-    </>
+    </div>
   );
 }
 
-/** Each question with its forms, those that cannot be drawn too. */
-function AllForms({
+/** Each question with the forms that are not advised, then those that cannot be drawn. */
+function OtherForms({
   block,
   loaded,
+  indicator,
   show,
+  without,
 }: {
   block: BlockOf<'chart'>;
   loaded: Loaded | undefined;
+  indicator: Indicator | undefined;
   show: (advice: Advice) => ReactNode;
+  without: readonly Advice[];
 }): ReactNode {
   const id = useId();
+  const others = QUESTIONS.map((question) => ({
+    question,
+    advice: (question === 'detail' ? [] : adviceFor(question, block, loaded, indicator)).filter(
+      ({ kind }) => !without.some((one) => one.kind === kind),
+    ),
+  }));
+  const refused = others.flatMap(({ advice }) => advice.filter(({ problem }) => problem));
   return (
     <div className={styles.forms}>
-      {QUESTIONS.flatMap((question) => {
-        const advice = question === 'detail' ? [] : adviceFor(question, block, loaded);
-        if (advice.length === 0) return [];
+      {others.flatMap(({ question, advice }) => {
+        const possible = advice.filter(({ problem }) => !problem);
+        if (possible.length === 0) return [];
         return [
           <div key={question}>
             <h4 id={`${id}-${question}`} className={styles.label}>
               {say.questions[question]}
             </h4>
             <ul className={styles.forms} aria-labelledby={`${id}-${question}`}>
-              {advice.map(show)}
+              {possible.map(show)}
             </ul>
           </div>,
         ];
       })}
+      {refused.length > 0 && (
+        <details className={styles.all}>
+          <summary>{say.refused}</summary>
+          <ul className={styles.forms}>{refused.map(show)}</ul>
+        </details>
+      )}
     </div>
   );
 }

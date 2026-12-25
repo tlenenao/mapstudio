@@ -1,9 +1,10 @@
 import {
   type Block,
+  type BlockOf,
   blocksOfSlot,
+  type ChartInput,
   type ComputedBlock,
   type ComputedDocument,
-  chartProblems,
   chartRefusal,
   type DataResult,
   type Definition,
@@ -13,6 +14,7 @@ import {
   figureProblem,
   GRID_TEMPLATE,
   type Grid,
+  hiddenAnnotations,
   layoutPage,
   missingGlyphs,
   type Page,
@@ -28,8 +30,9 @@ import {
   tableProblem,
 } from '@mapstudio/core';
 import { sourcesText } from '../blocks/sources.ts';
-import { inputIn, isData, shownIn } from '../data/bindings.ts';
+import { inputIn, isData, markOf, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
+import { texts } from '../texts.ts';
 import { altOf, type BlockData, contentOf, spaceOf } from './content.ts';
 import { layersOf } from './layers.ts';
 
@@ -51,6 +54,8 @@ export type BlockProblem = {
     | 'missing-glyph'
     | 'no-data'
     | 'chart'
+    // The chart is there, without some of its annotations. `detail` says which ones, and what to do.
+    | 'annotation'
     | 'loading'
     | 'error'
     // Shown without its reference, or without another of its indicators.
@@ -172,6 +177,21 @@ function sourcesOf(data: BlockData | null): DataResult['source'][] {
   return [result, ...others, reference].flatMap((one) => (one ? [one.source] : []));
 }
 
+// The names of the annotations that are not drawn. A larger frame would only show some of them.
+function annotationProblem(
+  { kind, options }: BlockOf<'chart'>,
+  input: ChartInput,
+  context: DrawContext | undefined,
+): Omit<BlockProblem, 'block'> | null {
+  // The usual case: nothing to draw again.
+  if (options.annotations.length === 0) return null;
+  const never = hiddenAnnotations(kind, input);
+  const hidden = never.length > 0 ? never : hiddenAnnotations(kind, input, context);
+  if (hidden.length === 0) return null;
+  const names = hidden.map((one) => one.label.trim() || texts.blocks.marks[markOf(one)]);
+  return { kind: 'annotation', detail: texts.blocks.hiddenMarks(names, never.length === 0) };
+}
+
 function dataProblem(
   block: Block,
   data: BlockData,
@@ -187,8 +207,8 @@ function dataProblem(
   if (failed) return { kind: 'partial', detail: failed.join(' '), ...lasting };
   if (block.type === 'chart') {
     const input = inputIn(block, loaded);
-    const problem = chartRefusal(block.kind, input) ?? chartProblems(block.kind, input, context)[0];
-    if (!problem) return null;
+    const problem = chartRefusal(block.kind, input);
+    if (!problem) return annotationProblem(block, input, context);
     return problem === 'no-data' ? { kind: 'no-data', detail: '' } : { kind: 'chart', detail: problem };
   }
   if (block.type === 'kpi') {

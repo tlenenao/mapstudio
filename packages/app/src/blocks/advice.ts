@@ -9,12 +9,15 @@ import {
   type DataRequest,
   type Definition,
   type Indicator,
+  monthsOf,
+  PANELS,
   type Question,
   questionOf,
   requestFor,
 } from '@mapstudio/core';
 import { chartInputOf, type DataBlock, type Loaded } from '../data/bindings.ts';
-import { dataBlock } from './data-blocks.ts';
+import { canSplit, dataBlock } from './data-blocks.ts';
+import { canSpread, isCutByOwn } from './reasons.ts';
 
 /** What the author may ask: the questions that a form answers, and every value in a table. */
 export type Asked = Question | 'detail';
@@ -22,27 +25,78 @@ export const QUESTIONS: readonly Asked[] = [
   ...(['how-much', 'over-time', 'who-leads', 'what-share', 'how-spread'] as const),
   ...(['related', 'where', 'against', 'detail'] as const),
 ];
-/** Why a question cannot be asked. From the indicator only: no data is needed. */
-export type Obstacle = 'maps' | 'no-date' | 'no-group' | 'one-group' | 'no-share' | 'nothing-beside';
-/** What the requests of a page have in common. */
+/** Why a question cannot be asked: no data is needed. */
+export type Obstacle =
+  | ('maps' | 'no-date' | 'no-group' | 'one-group' | 'no-share' | 'nothing-beside')
+  | ('one-period' | 'no-entity');
+/** What the requests of a page have in common. For a block, its own come first. */
 export type OfPage = Pick<Definition['parameters'], 'period' | 'entity'>;
 
-export function obstacleTo(question: Asked, indicator: Indicator): Obstacle | null {
+export function obstacleTo(question: Asked, indicator: Indicator, page: OfPage): Obstacle | null {
   const { date, dimensions, additivity } = indicator;
   // No screen reads the shapes of the zones yet.
   if (question === 'where') return 'maps';
   if (question === 'detail') return date || dimensions.length > 0 ? null : 'no-group';
-  if (requestFor(question, null, indicator)) return null;
+  if (requestOf(question, indicator, page)) return null;
+  // The indicator could: what it is asked for is too narrow.
+  if (requestFor(question, null, indicator)) {
+    if (question === 'related') return 'one-period';
+    if (question === 'how-spread') return 'no-date';
+    return page.entity ? 'one-group' : 'no-entity';
+  }
   if (question === 'over-time') return 'no-date';
   if (question === 'what-share' && additivity !== 'sum') return 'no-share';
   if (dimensions.length === 0) return 'no-group';
   return question === 'against' ? 'nothing-beside' : 'one-group';
 }
 
-/** What to ask for. Null: this indicator cannot answer. */
-function requestOf(question: Question, indicator: Indicator, page: OfPage): DataRequest | null {
-  // With a period of its own when that of the page holds a single point. Otherwise, the page says what is missing.
-  return askFor(question, indicator, page) ?? requestFor(question, null, indicator);
+const UNITS = { month: 1, quarter: 3, year: 12 };
+/** Crossed with periods: from two to twelve of them. */
+function crossed(request: DataRequest, { period }: OfPage): DataRequest | null {
+  const { splitBy } = request;
+  if (splitBy?.kind !== 'time') return request;
+  const months = monthsOf(period);
+  // A quarter or a year cut by the start of the period would look like a fall.
+  if (period.kind === 'last-months' && splitBy.unit === 'month' && months > 12)
+    return { ...request, period: { kind: 'last-months', count: 12 } };
+  const units = (['month', 'quarter', 'year'] as const).filter((unit) => UNITS[unit] >= UNITS[splitBy.unit]);
+  const unit = units.find((unit) => months <= 12 * UNITS[unit]);
+  if (unit && months >= 2 * UNITS[unit]) return { ...request, splitBy: { kind: 'time', unit } };
+  // A single quarter: those of its year.
+  return splitBy.unit === 'quarter' && period.kind === 'last-complete'
+    ? { ...request, period: { kind: 'last-complete', unit: 'year' } }
+    : null;
+}
+/** What to ask for. Null: this indicator cannot answer, or not here. `isKept`: the entity was chosen for the block. */
+function requestOf(
+  question: Question,
+  indicator: Indicator,
+  page: OfPage,
+  isKept = false,
+): DataRequest | null {
+  const { entity } = page;
+  const { dimensions } = indicator;
+  // An entity is alone in the groups of its level.
+  const inside = entity && {
+    ...indicator,
+    dimensions: dimensions.filter((by) => by.zoning !== entity.level),
+  };
+  const ways = [inside && isKept && inside, indicator, inside, { ...indicator, references: [] }];
+  let everywhere: DataRequest | null = null;
+  for (const one of ways) {
+    if (!one) continue;
+    const plain = requestFor(question, null, one);
+    // With a period of its own when that of the page holds a single point.
+    const request = askFor(question, one, page) ?? (plain && crossed(plain, page));
+    // A reference is wider than an entity: without one, nothing would be compared.
+    // Nothing says before the data that these groups follow each other.
+    if (question === 'how-spread' && request && !request.spread && request.groupBy.kind !== 'time') continue;
+    if (!request || (request.reference !== null && (request.entity === null || !entity))) continue;
+    const own = request.entity === undefined ? entity : null;
+    if (![request.groupBy, request.splitBy].some((by) => isCutByOwn(by, indicator, own))) return request;
+    everywhere ??= { ...request, entity: null };
+  }
+  return everywhere;
 }
 
 /** The form that `requestFor` had in mind. */
@@ -69,7 +123,7 @@ function firstForm(question: Question, { spread, reference }: DataRequest): Char
 
 /** The new block that answers a question. Null: nothing can. */
 export function blockFor(question: Asked, id: string, indicator: Indicator, page: OfPage): DataBlock | null {
-  if (obstacleTo(question, indicator)) return null;
+  if (obstacleTo(question, indicator, page)) return null;
   if (question === 'detail') return dataBlock('table', id, indicator);
   const request = requestOf(question, indicator, page);
   if (!request) return null;
@@ -83,8 +137,9 @@ export type Advice = { kind: ChartKind; problem: ChartProblem | null };
 /** The loaded forms that answer a question: those that can be drawn, the best first, then the others with their problem. */
 export function adviceFor(
   question: Question,
-  { data, options }: Pick<BlockOf<'chart'>, 'data' | 'options'>,
+  { kind: chosen, data, options }: Pick<BlockOf<'chart'>, 'kind' | 'data' | 'options'>,
   loaded: Loaded | undefined,
+  indicator?: Indicator,
 ): Advice[] {
   const forms = availableCharts().filter((kind) => questionOf(kind) === question);
   const first = data.from === 'catalogue' ? firstForm(question, data.request) : null;
@@ -97,12 +152,38 @@ export function adviceFor(
   if (lack === 'no-data' || lack === 'all-masked')
     return firstOf(forms).map((kind) => ({ kind, problem: null }));
   const advised = firstOf(adviseCharts(question, input));
-  const refused = forms.filter((kind) => !advised.includes(kind));
+  const others = forms.flatMap((kind) => {
+    if (advised.includes(kind)) return [];
+    const problem = chartRefusal(kind, input);
+    // Choosing it asks for the spread.
+    const isEnough = problem === 'needs-spread' && kind !== chosen && data.from === 'catalogue';
+    return [{ kind, problem: isEnough && mayAskSpread(data.request, indicator) ? null : problem }];
+  });
   return [
     ...advised.map((kind) => ({ kind, problem: null })),
-    ...refused.map((kind) => ({ kind, problem: chartRefusal(kind, input) })),
+    ...others.toSorted((a, b) => Number(a.problem !== null) - Number(b.problem !== null)),
   ];
 }
+const mayAskSpread = ({ groupBy, splitBy, normaliseBy, spread }: DataRequest, indicator?: Indicator) =>
+  !spread &&
+  indicator !== undefined &&
+  canSpread(indicator) &&
+  groupBy.kind !== 'none' &&
+  splitBy === null &&
+  normaliseBy === null;
+/** Another form, with the same data. */
+export function draw(block: BlockOf<'chart'>, kind: ChartKind, indicator: Indicator | undefined): void {
+  block.kind = kind;
+  if (kind === 'box-plot' && block.data.from === 'catalogue' && mayAskSpread(block.data.request, indicator))
+    block.data.request.spread = true;
+}
+
+/** What the block asks for by itself comes before the page. */
+export const pageFor = ({ data }: Pick<BlockOf<'chart'>, 'data'>, page: OfPage): OfPage => {
+  if (data.from !== 'catalogue') return page;
+  const { period = page.period, entity = page.entity } = data.request;
+  return { period, entity };
+};
 
 /** Another question on the same chart. What was chosen beside its data stays. */
 export function askAgain(
@@ -114,7 +195,7 @@ export function askAgain(
 ): void {
   if (block.data.from !== 'catalogue') return;
   const now = block.data.request;
-  const next = requestOf(question, indicator, page);
+  const next = requestOf(question, indicator, pageFor(block, page), now.entity !== undefined);
   if (!next) return;
   // The data on the page may answer already.
   if (loaded && next.groupBy.kind === now.groupBy.kind) {
@@ -126,11 +207,54 @@ export function askAgain(
   }
   const isSameGroups = JSON.stringify(now.groupBy) === JSON.stringify(next.groupBy);
   block.kind = firstForm(question, next);
+  const { multiples } = block.options;
+  // The small charts stay when these groups can be cut the same way. Otherwise there would be none at all.
+  const isSplit =
+    multiples &&
+    PANELS.includes(block.kind) &&
+    now.splitBy !== null &&
+    !isCutByOwn(now.splitBy, indicator, pageFor(block, page).entity) &&
+    canSplit(indicator, next.groupBy, now.splitBy);
+  block.options.multiples = isSplit;
   block.data.request = {
     ...next,
+    ...(isSplit && { splitBy: now.splitBy }),
     ...(next.period === undefined && now.period && { period: now.period }),
     ...(next.entity === undefined && now.entity !== undefined && { entity: now.entity }),
     // They were chosen for these groups.
     ...(isSameGroups && { with: now.with, normaliseBy: next.spread ? null : now.normaliseBy }),
   };
+}
+
+/** How each question was answered, while the settings of a block are open. */
+export type Answers = {
+  byQuestion: Map<Question, Pick<BlockOf<'chart'>, 'kind'> & { multiples: boolean; request: DataRequest }>;
+  /** The period and the entity after the last question. Others mean that the author chose them since. */
+  asked: string | null;
+};
+const ownOf = ({ period, entity }: DataRequest) => JSON.stringify([period, entity]);
+/** `askAgain`, or the answer that this question had before. */
+export function changeQuestion(
+  answers: Answers,
+  block: BlockOf<'chart'>,
+  question: Question,
+  indicator: Indicator,
+  page: OfPage,
+  loaded: Loaded | undefined,
+): void {
+  if (block.data.from !== 'catalogue') return;
+  const { byQuestion, asked } = answers;
+  const now = structuredClone(block.data.request);
+  if (asked !== null && asked !== ownOf(now)) byQuestion.clear();
+  const current = questionOf(block.kind);
+  // Not what could not be drawn.
+  if (current && loaded && chartRefusal(block.kind, chartInputOf(loaded, block.options)) === null)
+    byQuestion.set(current, { kind: block.kind, multiples: block.options.multiples, request: now });
+  const before = byQuestion.get(question);
+  if (before && before.request.indicator === now.indicator) {
+    block.kind = before.kind;
+    block.options.multiples = before.multiples;
+    block.data.request = structuredClone(before.request);
+  } else askAgain(block, question, indicator, page, loaded);
+  answers.asked = ownOf(block.data.request);
 }

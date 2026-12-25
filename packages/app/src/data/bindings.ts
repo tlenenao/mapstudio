@@ -93,6 +93,13 @@ export function asksOf(
   ];
 }
 
+/** What the author calls an annotation: a line and a zone are of two kinds. */
+export const markOf = (one: ChartOptions['annotations'][number]) => {
+  if (one.kind === 'line') return one.at === 'mean' ? 'mean' : 'value';
+  if (one.kind === 'band') return one.at === 'previous' ? 'previous' : 'band';
+  return one.kind;
+};
+
 export const chartInputOf = ({ result, others, reference }: Loaded, options: ChartOptions): ChartInput =>
   inputOf(result, { others, reference, options });
 /** What a block draws: only a chart has every option, and the target of a key figure is one of them. */

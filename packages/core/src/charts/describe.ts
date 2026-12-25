@@ -116,9 +116,11 @@ export function describeChart(kind: ChartKind, input: ChartInput, context?: Draw
 }
 
 export function describeFigure(kind: FigureKind, label: string, input: ChartInput): string {
-  const said = describeKpi(label, input.result);
-  if (kind === 'figure') return said;
-  return loadedFigures()?.describeFigure(kind, label, input) ?? `${said} ${NO_FIGURE}.`;
+  const { result } = input;
+  if (kind === 'figure') return describeKpi(label, result);
+  // As the page, which does not show the value without its drawing.
+  const about = join([clean(label, 200) || clean(result.name, 200), periodOf(result.period)], ', ');
+  return loadedFigures()?.describeFigure(kind, label, input) ?? `${about}. ${NO_FIGURE}.`;
 }
 
 /** With the context of the drawing, only the lines that it shows. */

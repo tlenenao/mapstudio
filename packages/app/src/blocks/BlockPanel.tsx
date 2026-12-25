@@ -22,6 +22,7 @@ const isSame = (before: BlockPanelProps, after: BlockPanelProps) =>
 export const BlockPanel = memo(function BlockPanel({ block, forms: _, chart, ...shared }: BlockPanelProps) {
   if (block.type === 'kpi') return <KpiPanel block={block} {...shared} />;
   if (!chart) return null;
-  if (block.type === 'chart') return <ChartPanel block={block} {...shared} {...chart} />;
-  return <chart.choices.TablePanel block={block} {...shared} />;
+  const { others, ...forChart } = chart;
+  if (block.type === 'chart') return <ChartPanel block={block} {...shared} {...forChart} />;
+  return others && <others.TablePanel block={block} {...shared} />;
 }, isSame);

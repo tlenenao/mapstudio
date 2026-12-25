@@ -6,7 +6,6 @@ import {
   type ExportOutput,
   FORMATS,
   type FrozenParagraph,
-  isAdvice,
   pageOf,
   type Rect,
   remotePictureMap,
@@ -17,7 +16,7 @@ import type { BlockProblem, Composition } from '../page/compose.ts';
 import { covers, shapeOf } from '../page/layers.ts';
 
 // The others stop the export: something is missing on the page, or it would tell something false.
-const WARNINGS: readonly BlockProblem['kind'][] = ['no-data', 'missing-alt'];
+const WARNINGS: readonly BlockProblem['kind'][] = ['no-data', 'annotation', 'missing-alt'];
 // The page only shows a frame with their name: `contentOf`. The task that draws one changes its line.
 const NOT_DRAWN: Record<BlockType, boolean> = {
   text: false,
@@ -165,9 +164,7 @@ export function preflight(
     ...(remote ? [{ block: remote, kind: 'remote-picture', detail: '' } as const] : []),
     ...(isAccessible && page ? unheard(page, needsTitle).filter((problem) => !isTold(problem)) : []),
   ];
-  const isWarning = ({ kind, detail }: BlockProblem) =>
-    kind === 'chart'
-      ? isAdvice(detail)
-      : WARNINGS.includes(kind) && !(kind === 'missing-alt' && isAccessible);
+  const isWarning = ({ kind }: BlockProblem) =>
+    WARNINGS.includes(kind) && !(kind === 'missing-alt' && isAccessible);
   return { blocking: all.filter((problem) => !isWarning(problem)), warnings: all.filter(isWarning) };
 }

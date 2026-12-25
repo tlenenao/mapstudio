@@ -16,6 +16,8 @@ const tables = '../core/src/charts/table.ts';
 const figures = '../core/src/charts/figures.ts';
 // The questions, the forms with their thumbnails, and the options, once a chart is asked for or selected.
 const choices = 'src/blocks/choices.ts';
+// The settings of a table, and of the drawing beside a key figure.
+const others = 'src/blocks/others.ts';
 const chartOptions = '../core/src/charts/annotate.ts';
 const editor = [
   ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/blocks/BlockPanel.tsx'],
@@ -26,9 +28,14 @@ const editor = [
 const budgets = [
   { screen: 'library', limit: 150, modules: ['index.html', 'src/routes/Library.tsx'] },
   { screen: 'editor', limit: 350, modules: editor },
-  // Most pages have one: on demand, but not free.
-  { screen: 'editor, with a basic chart', limit: 350, modules: [...editor, basicCharts] },
+  // On demand, but not free: every chart is chosen there. It has the basic charts too.
+  { screen: 'editor, with the choice of a chart', limit: 350, modules: [...editor, basicCharts, choices] },
   // Only told: few pages ask for them.
+  {
+    screen: 'editor, with the settings of a table',
+    limit: Number.POSITIVE_INFINITY,
+    modules: [...editor, basicCharts, tables, choices, others],
+  },
   {
     screen: 'editor, with a basic chart and its options',
     limit: Number.POSITIVE_INFINITY,
@@ -39,11 +46,6 @@ const budgets = [
     screen: 'editor, with every chart',
     limit: Number.POSITIVE_INFINITY,
     modules: [...editor, basicCharts, chartOptions, ...otherCharts],
-  },
-  {
-    screen: 'editor, with the choice of a chart',
-    limit: Number.POSITIVE_INFINITY,
-    modules: [...editor, basicCharts, choices],
   },
   // A page that has them all, beyond the editor.
   {

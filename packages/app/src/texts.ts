@@ -37,7 +37,7 @@ const formats: Record<FormatId, string> = {
   banner: 'Bandeau, 1500 × 500',
 };
 const changes = (count: number) => (count > 1 ? `${count} modifications` : 'Une modification');
-const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const size = ({ cols, rows }: { cols: number; rows: number }) =>
   `${cols} colonne${cols > 1 ? 's' : ''} sur ${rows} rangée${rows > 1 ? 's' : ''}`;
 
@@ -370,8 +370,21 @@ export const texts = {
       'not-ordered': 'ces groupes ne se suivent pas dans un ordre',
       ...PROBLEMS,
     } satisfies Record<ChartProblem, string>,
-    impossible: 'Formes impossibles avec ces données :',
-    impossibleOne: (kind: string, reason: string) => `${kind} : ${reason}.`,
+    /** The annotations of a chart. */
+    marks: {
+      mean: 'Moyenne',
+      value: 'Ligne',
+      band: 'Zone',
+      previous: 'Période précédente',
+      event: 'Événement',
+      callout: 'Commentaire',
+    },
+    hiddenMarks: (names: readonly string[], isRoom: boolean) =>
+      `${names.length > 1 ? 'des repères ne sont pas affichés' : 'un repère n’est pas affiché'} (${names.join(', ')}). ${
+        isRoom
+          ? 'Agrandissez le bloc, ou raccourcissez le texte du repère.'
+          : 'Changez de forme, ou corrigez le repère dans les réglages du bloc.'
+      }`,
     errors: {
       number: (min: number, max: number) => `Un nombre entier de ${min} à ${max}.`,
       tooLong: (max: number) => `${max} caractères au plus.`,

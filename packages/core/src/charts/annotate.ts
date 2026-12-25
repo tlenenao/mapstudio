@@ -630,7 +630,8 @@ export function markAt(kind: ChartKind, input: ChartInput, context: DrawContext,
     last = draw(pen);
     return last;
   });
-  const { plot, anchors, along } = (last as Drawn | null) ?? {};
+  const { plot, anchors, along, keyAt } = (last as Drawn | null) ?? {};
+  if (keyAt) return keyAt({ x, y });
   if (!plot || !anchors) return null;
   // Beside the marks, in their row or their column: a short bar is easier to choose. Not in the legend.
   const isIn = {

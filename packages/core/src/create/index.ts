@@ -1,4 +1,4 @@
-export { askFor, requestFor, requestsIn } from './requests.ts';
+export { askFor, monthsOf, requestFor, requestsIn } from './requests.ts';
 export {
   asksFor,
   type Catalogue,

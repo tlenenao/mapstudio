@@ -166,7 +166,8 @@ test('a key figure is only loaded in the forms that need more, and says when it 
   expect(charts.figureProblem('progress', aimed)).toBe('not-loaded');
   const said = 'Ce chiffre n’a pas pu être chargé';
   expect(textsOf(charts.renderFigure('progress', '', aimed, contextOf(90, 60))).join(' ')).toBe(said);
-  expect(charts.describeFigure('progress', '', aimed)).toContain(`${said}.`);
+  // As the page, which does not show the value either.
+  expect(charts.describeFigure('progress', 'Vélos', aimed)).toBe(`Vélos, année 2024. ${said}.`);
   await charts.prepareBlocks([block('progress')]);
   expect(charts.figureProblem('progress', aimed)).toBeNull();
   expect(charts.describeFigure('progress', '', aimed)).toContain('But : 30.');

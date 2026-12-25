@@ -32,6 +32,7 @@ function warningsOf({ definition, layout, problems }: Composition): string[] {
       switch (kind) {
         case 'error':
         case 'partial':
+        case 'annotation':
           return say(detail);
         case 'no-data':
           return say(`${texts.blocks.problems['no-data']}.`);

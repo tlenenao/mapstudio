@@ -774,7 +774,7 @@ test('a hidden cell is hatched, an empty one has a cross', () => {
   const texts = textsOf(draw('heatmap', input));
   expect(texts).toEqual(expect.arrayContaining(['Donnée protégée', 'Non disponible']));
   expect(describeChart('heatmap', input)).toBe(
-    'Matrice. Réparations par zone, année 2024. 3 lignes et 2 colonnes. ' +
+    'Carte de chaleur. Réparations par zone, année 2024. 3 lignes et 2 colonnes. ' +
       'Maximum affiché : 31 (Émeraude, Issue 1). Minimum affiché : 12 (Indigo, Issue 1). ' +
       '1 valeur protégée. 1 valeur non disponible.',
   );

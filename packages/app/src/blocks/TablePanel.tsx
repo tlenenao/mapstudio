@@ -1,7 +1,7 @@
 import type { BlockOf } from '@mapstudio/core';
 import type { ReactNode } from 'react';
 import type { BlockData } from '../page/content.ts';
-import { chartTexts as say } from '../texts/charts.ts';
+import { otherTexts as own } from '../texts/others.ts';
 import styles from './choices.module.css';
 import { DataFields, OtherFields, type SettingsProps, WordFields } from './DataFields.tsx';
 import { RequestFields } from './RequestFields.tsx';
@@ -16,8 +16,8 @@ export function TablePanel({
   const { edit } = settings;
   const request = block.data.from === 'catalogue' ? block.data.request : null;
   const needs = [
-    ...(block.decor.arrows && request?.compare === 'none' ? [say.decorNeeds.arrows] : []),
-    ...(block.decor.sparkline && request?.splitBy?.kind !== 'time' ? [say.decorNeeds.sparkline] : []),
+    ...(block.decor.arrows && request?.compare === 'none' ? [own.decorNeeds.arrows] : []),
+    ...(block.decor.sparkline && request?.splitBy?.kind !== 'time' ? [own.decorNeeds.sparkline] : []),
   ];
   return (
     <>
@@ -25,8 +25,8 @@ export function TablePanel({
       <RequestFields data={block.data} {...settings} />
       <OtherFields data={block.data} {...settings} />
       <fieldset className={styles.group}>
-        <legend className={styles.label}>{say.decor}</legend>
-        {(Object.entries(say.decors) as [Decor, string][]).map(([name, label]) => (
+        <legend className={styles.label}>{own.decor}</legend>
+        {(Object.entries(own.decors) as [Decor, string][]).map(([name, label]) => (
           <label key={name} className={styles.check}>
             <input
               type="checkbox"
