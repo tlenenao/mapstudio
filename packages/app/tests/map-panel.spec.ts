@@ -120,6 +120,29 @@ test('nothing of the panel is asked for before a map is selected', async ({ page
   await expect.poll(ofPanel).toBeGreaterThan(0);
 });
 
+test('a map selected before it is drawn: the panel says so, then comes without another click', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, pageOf(block()));
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  maps.before = ({ pathname }) => (/\/content\/items\/\w+\/data$/.test(pathname) ? held : undefined);
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  const frame = page.getByRole('button', { name: 'Bloc Zones', exact: true });
+  await expect(frame).toBeVisible({ timeout: 30_000 });
+  await frame.click();
+  await expect(frame).toHaveAttribute('aria-pressed', 'true');
+  await expect(settings(page)).toContainText('La carte arrive…', { timeout: 30_000 });
+  await expect(select(page, 'Couche')).toHaveCount(0);
+  release();
+  await expect(select(page, 'Couche')).toBeVisible({ timeout: 30_000 });
+});
+
 test('a field, a suggestion: the map is styled, in one step of undo', async ({ page, service }) => {
   service.seed(ID, pageOf(block()));
   await open(page);
