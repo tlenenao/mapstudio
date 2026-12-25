@@ -1,6 +1,7 @@
 import { type LayerPolicy, neutralSpec, styleSpecSchema, styleTypeSchema } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import {
+  forOtherMeasure,
   isLost,
   moveLimit,
   paletteKeyOf,
@@ -36,6 +37,21 @@ test('another type keeps what it knows, and varies its sizes', () => {
   const sizes = toType(classes, 'size', 'repairs', 'point', ALL);
   expect(sizes).toMatchObject({ opacity: 0.5, method: 'natural-breaks', limits: null });
   expect(sizes.size.max).toBeGreaterThan(sizes.size.min);
+});
+test('the title, the unit, the limits and the centre of a measure do not go to another one', () => {
+  const old = {
+    ...toLimits({ ...neutralSpec('classes'), field: 'ratio', title: 'Ratio', unit: '%' }, [10, 20]),
+    palette: { kind: 'diverging', reversed: false, center: 15 } as const,
+  };
+  const bare = { title: null, unit: null, method: 'natural-breaks', limits: null, palette: { center: 0 } };
+  expect(toType(old, 'classes', 'repairs', 'polygon', ALL)).toMatchObject(bare);
+  expect(forOtherMeasure(old)).toMatchObject(bare);
+  expect(toType(old, 'single', 'ratio', 'polygon', ALL)).toMatchObject({ title: null, unit: null });
+  // The same one, divided or not.
+  expect(toType(old, 'gradient', 'ratio', 'polygon', ALL)).toMatchObject({ title: 'Ratio', unit: '%' });
+  const divided = { ...old, normalise: { by: 'field', field: 'area' } as const };
+  expect(toType(divided, 'size', 'ratio', 'polygon', ALL)).toMatchObject({ title: 'Ratio', unit: '%' });
+  expect(toType(divided, 'dot-density', 'ratio', 'polygon', ALL)).toMatchObject({ title: null, unit: null });
 });
 test('a type, a palette or a size that the policy refuses is never offered', () => {
   const allowed = {

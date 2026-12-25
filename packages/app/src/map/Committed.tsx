@@ -18,9 +18,14 @@ export function Committed({
   onCommit: (text: string) => void;
   description?: string;
 }): ReactNode {
-  const [typed, setTyped] = useState({ text: value, over: value });
-  // Once the value changes elsewhere, by an undo for example, that one is shown.
-  const text = typed.over === value ? typed.text : value;
+  const [over, setOver] = useState(value);
+  const [typed, setTyped] = useState<string | null>(null);
+  // Once the value changes, here or by an undo, that one is shown.
+  if (over !== value) {
+    setOver(value);
+    setTyped(null);
+  }
+  const text = typed ?? value;
   const error = text === value ? null : check(text);
   return (
     <TextField
@@ -28,7 +33,7 @@ export function Committed({
       value={text}
       error={error}
       {...(description !== undefined && { description })}
-      onChange={(next) => setTyped({ text: next, over: value })}
+      onChange={setTyped}
       onCommit={() => {
         if (text !== value && error === null) onCommit(text);
       }}

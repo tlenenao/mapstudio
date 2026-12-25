@@ -83,15 +83,25 @@ export const sizesOf = (policy: LayerPolicy | null) => ({
   min: Math.max(0.25, policy?.size?.min ?? 0),
   max: Math.min(100, policy?.size?.max ?? 100),
 });
+/** What was chosen for a measure, and does not fit another one. */
+export const forOtherMeasure = ({ method, palette }: StyleSpec): Partial<StyleSpec> => ({
+  ...{ title: null, unit: null },
+  ...(method === 'manual' && { method: 'natural-breaks', limits: null }),
+  ...(palette.kind === 'diverging' && { palette: { ...palette, center: 0 } }),
+});
 /** The same style as another type, for this field. What the new type does not know is left behind. */
 export function toType(
-  spec: StyleSpec,
+  before: StyleSpec,
   type: StyleType,
-  field: string | null,
+  chosen: string | null,
   geometry: LayerFacts['geometry'],
   allowed: Allowed,
 ): StyleSpec {
   const neutral = neutralSpec(type);
+  const field = type === 'single' ? null : chosen;
+  const normalise = DIVIDED.includes(type) && before.field === field ? before.normalise : null;
+  const isSame = before.field === field && before.normalise?.field === normalise?.field;
+  const spec: StyleSpec = isSame ? before : { ...before, ...forOtherMeasure(before) };
   const varies = VARYING.includes(type);
   // One size for all says nothing of how they would vary.
   const size =
@@ -113,9 +123,9 @@ export function toType(
   return {
     ...spec,
     type,
-    field: type === 'single' ? null : field,
+    field,
     second: type === 'color-size' ? field : null,
-    normalise: DIVIDED.includes(type) && spec.field === field ? spec.normalise : null,
+    normalise,
     ...(!isClassed && { method: 'natural-breaks', limits: null }),
     size: { min: within(size.min), max: within(size.max) },
     palette: keys.includes(key) ? palette : paletteOf(keys[0] ?? key, palette, () => ['#808080']),

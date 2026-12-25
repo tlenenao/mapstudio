@@ -114,7 +114,7 @@ export function FilterFields({ layer, chosen, policy, onChange }: MapSection): R
       {filters.length >= MOST ? (
         <p>{say.full}</p>
       ) : known.length === 0 ? (
-        <p>{say.noField}</p>
+        <p>{policy?.filterFields ? say.notAllowed : say.noField}</p>
       ) : (
         <>
           <Select

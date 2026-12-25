@@ -16,6 +16,7 @@ import { Committed, NumberField } from './Committed.tsx';
 import styles from './map-panel.module.css';
 import {
   DIVIDED,
+  forOtherMeasure,
   paletteKeyOf,
   paletteOf,
   palettesFor,
@@ -211,8 +212,7 @@ export function StyleFields({
           onChange={(name) =>
             write({
               normalise: name === NONE ? null : { by: 'field', field: name },
-              // Those of another measure.
-              ...(spec.method === 'manual' && { method: 'natural-breaks', limits: null }),
+              ...forOtherMeasure(spec),
             })
           }
         />
