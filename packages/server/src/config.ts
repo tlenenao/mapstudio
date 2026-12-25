@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { bounded, type Indicator, indicatorSchema, securityHeaders } from '@mapstudio/core';
 import { z } from 'zod';
+import type { AssistantConfig } from './assistant/routes.ts';
 import { type Deployment, deploymentSchema } from './deployment.ts';
 
 export type Config = {
@@ -16,6 +17,8 @@ export type Config = {
   dataGroupId: string | null;
   deployment: Deployment;
   appDir: string;
+  /** Null: off. */
+  assistant: AssistantConfig | null;
 };
 
 export class ConfigurationError extends Error {}
@@ -68,6 +71,11 @@ const groupSchema = z
   .nullable()
   .default(null);
 
+const list = z
+  .string()
+  .default('')
+  .transform((value) => (value === '' ? [] : value.split(',').map((address) => address.trim())));
+
 const envSchema = z.object({
   DATABASE_URL: databaseUrlSchema,
   RENDER_URL: required.refine((value) => /^https?:\/\//.test(value) && URL.canParse(value), {
@@ -82,11 +90,9 @@ const envSchema = z.object({
     .transform(Number),
   PORTAL_URL: required.refine(isAddress, { error: ADDRESS }).transform(withoutEnd),
   OAUTH_CLIENT_ID: required,
-  TRUSTED_URLS: z
-    .string()
-    .default('')
-    .transform((value) => (value === '' ? [] : value.split(',').map((address) => address.trim())))
-    .refine((addresses) => addresses.every(isAddress), { error: `each address, between commas, ${ADDRESS}` }),
+  TRUSTED_URLS: list.refine((addresses) => addresses.every(isAddress), {
+    error: `each address, between commas, ${ADDRESS}`,
+  }),
   TIME_ZONE: required.refine((value) => passes(() => new Intl.DateTimeFormat('en', { timeZone: value })), {
     error: 'must be an IANA time zone, such as Etc/UTC',
   }),
@@ -96,7 +102,38 @@ const envSchema = z.object({
   APP_DIR: required.refine((value) => existsSync(resolve(value, 'index.html')), {
     error: 'must be the folder of the built application',
   }),
+  ASSISTANT: z.literal('on', { error: 'must be "on", or empty' }).optional(),
 });
+
+const PROVIDERS = ['simulated', 'mistral-free', 'ollama', 'production'] as const;
+// Only read when the assistant is on. `createProvider` checks what each provider needs.
+const assistantSchema = z.object({
+  ASSISTANT_PROVIDER: z
+    .enum(PROVIDERS, { error: `must be one of ${PROVIDERS.join(', ')}` })
+    .default('simulated'),
+  ASSISTANT_URL: z.string().nullable().default(null),
+  ASSISTANT_MODEL: z.string().default(''),
+  ASSISTANT_KEY: z.string().nullable().default(null),
+  ASSISTANT_OPEN_PORTALS: list,
+  ASSISTANT_AGREEMENT: z.literal('signed', { error: 'must be "signed", or empty' }).optional(),
+  ASSISTANT_PER_DAY: z
+    .string()
+    .default('200')
+    .refine((value) => /^[1-9]\d{0,4}$/.test(value), { error: 'must be from 1 to 99999' })
+    .transform(Number),
+});
+function loadAssistant(env: NodeJS.ProcessEnv): AssistantConfig {
+  const values = read(assistantSchema, env);
+  return {
+    provider: values.ASSISTANT_PROVIDER,
+    url: values.ASSISTANT_URL,
+    key: values.ASSISTANT_KEY,
+    model: values.ASSISTANT_MODEL,
+    openPortals: values.ASSISTANT_OPEN_PORTALS,
+    agreement: values.ASSISTANT_AGREEMENT === 'signed',
+    perDay: values.ASSISTANT_PER_DAY,
+  };
+}
 
 function read<T extends z.ZodType>(schema: T, env: NodeJS.ProcessEnv): z.output<T> {
   // Compose gives an empty text for a variable that is not set.
@@ -142,5 +179,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     dataGroupId: values.DATA_GROUP_ID,
     deployment: values.DEPLOYMENT_FILE ?? deploymentSchema.parse({}),
     appDir: resolve(values.APP_DIR),
+    assistant: values.ASSISTANT ? loadAssistant(env) : null,
   };
 }

@@ -36,6 +36,7 @@ export const config: Config = {
     maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
   },
   appDir: resolve(import.meta.dirname, 'app'),
+  assistant: null,
 };
 
 export const json = (body: unknown, status = 200) => Response.json(body, { status });

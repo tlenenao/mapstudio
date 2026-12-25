@@ -35,6 +35,8 @@ export const appSettingsSchema = z.strictObject({
   ...deploymentFields,
   // Those of the person who asks.
   rights: z.array(rightSchema),
+  // Null: off, and nothing on the screen speaks of it. `simulated`: no model answers.
+  assistant: z.strictObject({ provider: z.enum(['simulated', 'model']) }).nullable(),
 });
 export type AppSettings = z.infer<typeof appSettingsSchema>;
 
@@ -89,10 +91,12 @@ export const apiErrorCodeSchema = z.enum([
   'unreadable',
   // The exports of the day are spent.
   'export-quota',
+  // The calls of the assistant of the day are spent.
+  'assistant-quota',
   // No room for one more image of the person: too many megabytes, which a quota sets, or too many images.
   'asset-quota',
   'asset-count',
-  // Too many exports at this moment: try again soon.
+  // Too many exports, or calls of the assistant, at this moment: try again soon.
   'busy',
   // The page took too long to make: it would again.
   'export-timeout',

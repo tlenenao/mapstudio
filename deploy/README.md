@@ -141,6 +141,27 @@ Depuis PostgreSQL 18, les données sont dans un dossier par version majeure : le
 
 Sans réglage, une personne fait 30 exports par jour et dépose 200 Mo d'images. Avec le droit `settings`, `GET /api/quotas` montre les réglages et `PUT /api/quotas` en change un : `{"username": "", "kind": "exports", "value": 10}` pour tout le monde, le même avec un nom pour une seule personne, dont le réglage passe avant. Genres : `exports` et `storage-mb`. Zéro interdit, `null` retire le réglage. Le nombre d'images, 200 par personne, n'est pas réglable. Baisser un quota n'efface rien. Le service accepte un nom inconnu du Portal : vérifier son écriture. Monter `storage-mb` agrandit la base et chaque sauvegarde.
 
+## Assistant
+
+Il est **éteint par défaut**, et rien à l'écran n'en parle alors. `ASSISTANT=on` dans `deploy/.env` l'ouvre, avec des réponses enregistrées : aucun modèle, aucun réseau. Pour un vrai modèle, choisir `ASSISTANT_PROVIDER` :
+
+| Fournisseur | Ce qu'il demande | Pour quoi |
+| --- | --- | --- |
+| `simulated` | rien | essayer l'écran |
+| `ollama` | `ASSISTANT_URL`, `ASSISTANT_MODEL` | un modèle dans un conteneur voisin, sous un nom sans point |
+| `mistral-free` | `ASSISTANT_KEY`, et l'adresse du Portal dans `ASSISTANT_OPEN_PORTALS` | un essai, avec un Portal dont tout le contenu est public |
+| `production` | `ASSISTANT_URL` en `https://`, `ASSISTANT_MODEL`, `ASSISTANT_KEY`, `ASSISTANT_AGREEMENT=signed` | l'usage réel |
+
+**Avant `production`**, signer avec le fournisseur un accord de sous-traitance qui dit où les données sont traitées, combien de temps elles sont gardées, et qu'elles n'entraînent aucun modèle. La personne qui l'a signé écrit alors `signed`.
+
+Ce qui part au fournisseur : la demande telle que la personne l'écrit, les derniers échanges, la composition de la page, et **les textes du catalogue écrits par l'administrateur** (noms des sujets, des dimensions et des thèmes, noms et définitions des indicateurs), avec des noms de territoires. Ne rien écrire de confidentiel dans ces textes. Ne partent ni les textes de la page, ni les chiffres. Ne partent ni le jeton, ni le nom de la personne : le service n'a pas de champ pour eux, et refuse une demande où un jeton a été collé.
+
+La clé est un secret : elle vit dans `deploy/.env`, que Git ignore, et le service ne l'écrit dans aucun message.
+
+Une personne fait 200 appels par jour (`ASSISTANT_PER_DAY`), un à la fois, et le service dix en tout. Une demande prend quatre appels au plus. Le fournisseur peut recevoir jusqu'à trois requêtes pour un appel, quand il est occupé ou refuse le schéma : poser aussi une limite de dépense chez lui.
+
+La table `assistant_calls` garde 90 jours, par appel : la personne, le fournisseur, le modèle, l'issue, le nombre de jetons du modèle et la durée. **Aucun texte**, ni demande, ni réponse. Les lignes plus anciennes partent à l'appel suivant. Un proxy ne doit pas retenir la réponse : le service envoie `X-Accel-Buffering: no`, que nginx suit.
+
 ## Mesures anonymes
 
 La table `counters` garde, par jour, combien de fois chaque durée est tombée dans chaque tranche, et combien d'erreurs chaque type d'écran a eues, pendant 400 jours : ni personne, ni adresse, ni heure, ni infographie. Le journal du service garde en plus le fichier, la ligne et la colonne de l'erreur dans le code de l'application, jamais son message, avec 100 lignes par heure au plus.

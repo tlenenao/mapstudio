@@ -51,6 +51,7 @@ test('reads the variables', () => {
       maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
     },
     appDir: env.APP_DIR,
+    assistant: null,
   });
   const more = {
     ...env,
@@ -156,4 +157,44 @@ test('says what is wrong with an address', () => {
   expect(() => loadIndicators({ ...env, INDICATORS_FILE: indicators })).toThrow(
     'INDICATORS_FILE: invalid at 1.version',
   );
+});
+
+const free = { ASSISTANT: 'on', ASSISTANT_PROVIDER: 'mistral-free' };
+test('the assistant: off without its variable, and then nothing else of it is read', () => {
+  expect(
+    loadConfig({ ...env, ASSISTANT: '', ASSISTANT_KEY: 'k', ASSISTANT_PER_DAY: 'x' }).assistant,
+  ).toBeNull();
+});
+test('the assistant: simulated when it is only on', () => {
+  expect(loadConfig({ ...env, ASSISTANT: 'on' }).assistant).toEqual({
+    ...{ provider: 'simulated', url: null, key: null, model: '', openPortals: [], agreement: false },
+    perDay: 200,
+  });
+});
+test('the assistant: every variable', () => {
+  const values = {
+    ...{ ASSISTANT: 'on', ASSISTANT_PROVIDER: 'production', ASSISTANT_URL: 'https://model.example/v1' },
+    ...{
+      ASSISTANT_MODEL: 'large',
+      ASSISTANT_KEY: 'k',
+      ASSISTANT_AGREEMENT: 'signed',
+      ASSISTANT_PER_DAY: '50',
+    },
+    ASSISTANT_OPEN_PORTALS: ' https://a.example , https://b.example ',
+  };
+  expect(loadConfig({ ...env, ...values }).assistant).toEqual({
+    ...{ provider: 'production', url: 'https://model.example/v1', model: 'large', key: 'k', agreement: true },
+    ...{ openPortals: ['https://a.example', 'https://b.example'], perDay: 50 },
+  });
+});
+test.each([
+  ['ASSISTANT', { ASSISTANT: 'hidden' }],
+  ['ASSISTANT_PROVIDER', { ...free, ASSISTANT_PROVIDER: 'hidden' }],
+  ['ASSISTANT_AGREEMENT', { ...free, ASSISTANT_AGREEMENT: 'hidden' }],
+  ['ASSISTANT_PER_DAY', { ...free, ASSISTANT_PER_DAY: 'hidden' }],
+  ['ASSISTANT_PER_DAY', { ...free, ASSISTANT_PER_DAY: '0' }],
+])('the assistant: %s refused, without its value', (name, values) => {
+  const load = () => loadConfig({ ...env, ...values });
+  expect(load).toThrow(`${name}: `);
+  expect(load).not.toThrow('hidden');
 });

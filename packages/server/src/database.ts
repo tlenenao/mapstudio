@@ -1,4 +1,5 @@
 import type {
+  ApiErrorCode,
   CatalogueKind,
   Definition,
   ExportOutput,
@@ -103,6 +104,22 @@ export type Database = {
   counters: { day: ColumnType<Date, string, never>; name: string; bucket: number; count: number };
   /** What was changed only. An empty name: everyone. */
   quotas: { username: string; kind: QuotaKind; value: number };
+  /** One row for each call of the assistant: its trace, and the count of the day. No text of anyone. */
+  assistant_calls: {
+    id: string;
+    author: string;
+    provider: string;
+    model: string;
+    prompt_version: string;
+    step: number;
+    repaired: boolean;
+    /** `open`: in progress, or cut with the service. `valid`, `invalid`: the answer. `left`: the person. */
+    status: 'open' | 'valid' | 'invalid' | 'left' | ApiErrorCode;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    ms: number | null;
+    created_at: Date;
+  };
   edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date };
 };
 

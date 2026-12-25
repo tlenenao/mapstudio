@@ -18,7 +18,7 @@ import type { createStore } from '../definitions/store.ts';
 import { ApiFailure, parse, reasonOf } from '../failure.ts';
 import type { Judge } from '../maps/judge.ts';
 import type { Counters } from '../ops/counters.ts';
-import type { QuotaStore } from '../quotas/store.ts';
+import { createDayCount, type QuotaStore } from '../quotas/store.ts';
 import { outline, piecesOf, readOnce, release } from './body.ts';
 
 // The memory of the service holds no more: scripts/pdf-checks/run.mjs measures it.
@@ -65,7 +65,7 @@ export const exportRoutes =
     quotas: QuotaStore,
   ): ((app: FastifyInstance) => Promise<void>) =>
   async (app) => {
-    const dayOf = new Intl.DateTimeFormat('en', { timeZone: config.timeZone, dateStyle: 'short' });
+    const countToday = createDayCount(database, config.timeZone);
     // An error in the middle of a file may also reach the hook: once is enough.
     const counted = new WeakSet<object>();
     function failed(error: unknown): void {
@@ -78,18 +78,6 @@ export const exportRoutes =
       // Of a body cut because the client left, the code says « invalid ».
       if (!raw.closed) failed(error);
     });
-
-    async function countToday(username: string): Promise<number> {
-      const at = now();
-      const lately = await database
-        .selectFrom('exports')
-        .select('created_at')
-        .where('author', '=', username)
-        // The longest day, when the clocks go back.
-        .where('created_at', '>', new Date(at.getTime() - 25 * 3_600_000))
-        .execute();
-      return lately.filter(({ created_at }) => dayOf.format(created_at) === dayOf.format(at)).length;
-    }
 
     // The file as it comes: held here, two of them would not fit in the memory beside the requests.
     async function render(body: Buffer, signal: AbortSignal) {
@@ -181,7 +169,7 @@ export const exportRoutes =
           const quota = await quotas.of(username, 'exports');
           // Tomorrow would change nothing.
           if (quota === 0) throw new ApiFailure('forbidden');
-          if ((await countToday(username)) >= quota) throw new ApiFailure('export-quota');
+          if ((await countToday('exports', username, now())) >= quota) throw new ApiFailure('export-quota');
           const judged = await judge.forExport(request, present.definition);
           stop.signal.throwIfAborted();
           body = await readOnce(request.raw, request.headers['content-length'], MAX_EXPORT_BYTES);

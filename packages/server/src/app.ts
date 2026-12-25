@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import type { Kysely } from 'kysely';
 import { assetRoutes } from './assets/routes.ts';
 import { createAssets } from './assets/store.ts';
+import { assistantRoutes } from './assistant/routes.ts';
 import { catalogueRoutes } from './catalogue/routes.ts';
 import { createCatalogue } from './catalogue/store.ts';
 import type { Config } from './config.ts';
@@ -110,8 +111,11 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const catalogue = createCatalogue(dependencies);
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
         const { trustedUrls, timeZone, deployment } = config;
+        const assistant = config.assistant && {
+          provider: config.assistant.provider === 'simulated' ? ('simulated' as const) : ('model' as const),
+        };
         const offered = await catalogue.offered(log);
-        return { trustedUrls, timeZone, ...offered, ...deployment, rights: user.rights };
+        return { trustedUrls, timeZone, ...offered, ...deployment, rights: user.rights, assistant };
       });
       catalogueRoutes(api, catalogue, config.deployment);
       const store = createStore(dependencies);
@@ -127,6 +131,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       measureRoutes(api, counters, dependencies);
       quotaRoutes(api, quotas);
       opsRoutes(api, running, dependencies);
+      if (config.assistant) assistantRoutes(api, config.assistant, dependencies);
     },
     { prefix: '/api' },
   );
