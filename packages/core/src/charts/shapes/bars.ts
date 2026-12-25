@@ -18,6 +18,7 @@ import {
 } from '../draw.ts';
 import type { Mark } from '../points.ts';
 import { axisOf, domainOf, drawAxis, drawLabels, labelRows } from '../scales.ts';
+import type { Drawn } from '../shape.ts';
 import { notesOf, type Reading } from './reading.ts';
 
 export type BarOptions = {
@@ -27,9 +28,15 @@ export type BarOptions = {
   joined: boolean;
   // Periods or classes: always side by side, and some labels may be left out.
   ordered: boolean;
+  // Key of the bar in the accent colour.
+  accent?: string | null;
 };
 type Entry = { index: number; side: number; value: number };
-type Rectangle = { side: number; box: { x: number; y: number; width: number; height: number } };
+type Rectangle = {
+  side: number;
+  accent: boolean;
+  box: { x: number; y: number; width: number; height: number };
+};
 
 const entriesOf = (marks: readonly Mark[], pair: boolean): Entry[] =>
   marks.flatMap(({ value, previous }, index) => [
@@ -44,13 +51,17 @@ const missingOf = (marks: readonly Mark[], pair: boolean) =>
 const drawBaseline = (d: string, color: string) =>
   element('path', { d, fill: 'none', stroke: color, 'stroke-width': 0.25 });
 
+const isAccent = (marks: readonly Mark[], index: number, accent?: string | null) =>
+  accent != null && marks[index]?.key === accent;
+
 // Beyond this, the bars of a series are a single path: a document accepts a limited number of values.
 const MANY = 40;
 function drawBars(pen: Pen, rectangles: readonly Rectangle[], separated: boolean): SvgNode[] {
-  const color = pen.theme.series[0] as string;
-  const { background } = pen.theme.colors;
+  const { background, accent: strong } = pen.theme.colors;
+  const colorOf = (accent: boolean) => (accent ? strong : (pen.theme.series[0] as string));
   if (rectangles.length <= MANY) {
-    return rectangles.map(({ box, side }) => {
+    return rectangles.map(({ box, side, accent }) => {
+      const color = colorOf(accent);
       if (side === 1) return hollowBar(box, color, background);
       const node = bar(box, color);
       // A thin gap, so that equal neighbours stay distinct.
@@ -62,9 +73,13 @@ function drawBars(pen: Pen, rectangles: readonly Rectangle[], separated: boolean
   const drawn = rectangles.filter(({ box }) => round(box.width) > 0 && round(box.height) > 0);
   // Too thin to be hollow: filled.
   const isHollow = ({ side, box }: Rectangle) => side === 1 && Math.min(box.width, box.height) > 2 * HOLLOW;
-  return [false, true].flatMap((outline) => {
-    const boxes = drawn.filter((rectangle) => isHollow(rectangle) === outline).map(({ box }) => box);
+  return [0, 1, 2, 3].flatMap((group) => {
+    const [outline, accent] = [group % 2 === 1, group > 1];
+    const boxes = drawn
+      .filter((rectangle) => isHollow(rectangle) === outline && rectangle.accent === accent)
+      .map(({ box }) => box);
     if (boxes.length === 0) return [];
+    const color = colorOf(accent);
     const d = boxes
       .map((box) => (outline ? inset(box) : box))
       .map(({ x, y, width, height }) => {
@@ -81,21 +96,16 @@ function drawBars(pen: Pen, rectangles: readonly Rectangle[], separated: boolean
   });
 }
 
-export function bars(
-  pen: Pen,
-  marks: readonly Mark[],
-  reading: Reading,
-  options: BarOptions,
-): SvgNode[] | null {
+export function bars(pen: Pen, marks: readonly Mark[], reading: Reading, options: BarOptions): Drawn | null {
   const notes = legend(pen, notesOf(marks, reading, options.pair));
   if (!notes) return null;
-  const drawing =
+  const drawn =
     vertical(pen, marks, reading, options, notes.height) ??
     (options.ordered
       ? null
-      : (horizontal(pen, marks, reading, options.pair, notes.height, true) ??
-        horizontal(pen, marks, reading, options.pair, notes.height, false)));
-  return drawing && [...notes.nodes, ...drawing];
+      : (horizontal(pen, marks, reading, options, notes.height, true) ??
+        horizontal(pen, marks, reading, options, notes.height, false)));
+  return drawn && { ...drawn, nodes: [...notes.nodes, ...drawn.nodes] };
 }
 
 // Null: a label does not fit under its bar, or the frame is too small.
@@ -103,10 +113,11 @@ function vertical(
   pen: Pen,
   marks: readonly Mark[],
   { unit, format }: Reading,
-  { pair, joined, ordered }: BarOptions,
-  top: number,
-): SvgNode[] | null {
-  const { em, line, width, height } = pen;
+  { pair, joined, ordered, accent }: BarOptions,
+  notes: number,
+): Drawn | null {
+  const { em, line, width, height, head = 0 } = pen;
+  const top = notes + head;
   // Below the axis, clear of the figure written beside its lowest tick.
   const gap = 0.6 * em;
   const widest = ordered ? 0 : max(marks.map(({ label }) => pen.measure(label))) + gap;
@@ -139,7 +150,8 @@ function vertical(
   const { muted } = pen.theme.colors;
   const rectangles = entries.map(({ index, side, value }) => {
     const [from, to] = [Math.min(y(0), y(value)), Math.max(y(0), y(value))];
-    return { side, box: { x: start(index, side), y: from, width: thickness, height: to - from } };
+    const box = { x: start(index, side), y: from, width: thickness, height: to - from };
+    return { side, box, accent: isAccent(marks, index, accent) };
   });
   const masked = marks.flatMap(({ masked }, index) =>
     masked
@@ -156,7 +168,7 @@ function vertical(
   const missing = missingOf(marks, pair).map(({ index, side }) =>
     cross(start(index, side) + thickness / 2, y(0) - 0.5 * em, Math.min(em, 2 * thickness)),
   );
-  return [
+  const nodes = [
     ...(axis ? drawAxis(pen, axis, y, axis.width, width) : []),
     ...(masked.length > 0 ? [hatch(masked, muted)] : []),
     ...drawBars(pen, rectangles, joined && step > 1),
@@ -172,17 +184,23 @@ function vertical(
           pen.write(left + (index + 0.5) * step, bottom + gap + ASCENT * em, label, { anchor: 'middle' }),
         )),
   ];
+  const plot = { x: left, y: notes, width: width - left, height: bottom - notes };
+  const anchors = new Map(
+    marks.map(({ key, value }, index) => [key, { x: start(index, 0) + thickness / 2, y: y(value ?? 0) }]),
+  );
+  return { nodes, plot, anchors, valueAt: y, along: 'y' };
 }
 
 function horizontal(
   pen: Pen,
   marks: readonly Mark[],
   { unit, format }: Reading,
-  pair: boolean,
-  top: number,
+  { pair, accent }: BarOptions,
+  notes: number,
   direct: boolean,
-): SvgNode[] | null {
-  const { em, line, width, height } = pen;
+): Drawn | null {
+  const { em, line, width, height, head = 0 } = pen;
+  const top = notes + head;
   const gap = 0.5 * em;
   const end = direct ? height : height - line - 0.4 * em;
   const row = Math.min((end - top) / marks.length, line * (pair ? 3.4 : 2.4));
@@ -215,7 +233,8 @@ function horizontal(
   const { muted } = pen.theme.colors;
   const rectangles = entries.map(({ index, side, value }) => {
     const [from, to] = [Math.min(x(0), x(value)), Math.max(x(0), x(value))];
-    return { side, box: { x: from, y: start(index, side), width: to - from, height: thickness } };
+    const box = { x: from, y: start(index, side), width: to - from, height: thickness };
+    return { side, box, accent: isAccent(marks, index, accent) };
   });
   const masked = marks.flatMap(({ masked }, index) =>
     masked ? [{ x: left, y: start(index, 0), width: length, height: thickness * (pair ? 2 : 1) }] : [],
@@ -226,7 +245,7 @@ function horizontal(
   const bottom = top + row * marks.length;
   const ticks = axis?.ticks ?? [];
   const grid = ticks.map(({ value }) => `M${round(x(value))},${round(top)}V${round(bottom)}`).join('');
-  return [
+  const nodes = [
     ...(axis
       ? [element('path', { d: grid, fill: 'none', stroke: pen.theme.colors.line, 'stroke-width': 0.15 })]
       : []),
@@ -250,4 +269,9 @@ function horizontal(
       return lines.map((text, i) => pen.write(0, first + i * line, text));
     }),
   ];
+  const plot = { x: left, y: notes, width: width - left, height: bottom - notes };
+  const anchors = new Map(
+    marks.map(({ key, value }, index) => [key, { x: x(value ?? 0), y: start(index, 0) + thickness / 2 }]),
+  );
+  return { nodes, plot, anchors, valueAt: x, along: 'x' };
 }

@@ -151,8 +151,8 @@ export async function contentOf(block: Block, context: ContentContext): Promise<
   };
 }
 
-/** Null for a text, which speaks for itself, and for a figure that is not there. */
-export function altOf(block: Block, data: BlockData | null): string | null {
+/** `context`: of the drawing, where an annotation may find no room. Null for a text, which speaks for itself, and for a figure that is not there. */
+export function altOf(block: Block, data: BlockData | null, context?: DrawContext): string | null {
   if (block.type === 'text') return null;
   if (block.type !== 'kpi' && block.type !== 'chart') return block.alt;
   const result = shownResult(data);
@@ -161,6 +161,6 @@ export function altOf(block: Block, data: BlockData | null): string | null {
     block.alt ??
     (block.type === 'kpi'
       ? describeKpi(block.label ?? '', result)
-      : describeChart(block.kind, inputOf(result, { options: block.options })));
+      : describeChart(block.kind, inputOf(result, { options: block.options }), context));
   return data?.status === 'loading' ? texts.blocks.updating(alt) : alt;
 }

@@ -42,6 +42,8 @@ export type Pen = {
   line: number;
   // Last resort before no drawing at all: names that clash are cut in the middle.
   cutMiddle?: boolean;
+  // Room left free above the marks, between the legend and the plot, for the annotations.
+  head?: number;
   measure(text: string, weight?: 400 | 700, size?: number): number;
   write(x: number, baseline: number, text: string, options?: TextOptions): SvgNode;
 };
@@ -96,6 +98,17 @@ export function fit(
     if (nodes) return frame(pen, nodes);
     if (size <= smallest) return null;
   }
+}
+// A chart, whose names are cut only when it does not fit otherwise.
+export function fitChart(
+  context: DrawContext,
+  draw: (pen: Pen) => { nodes: SvgNode[] } | null,
+): SvgNode | null {
+  const from = context.body * 0.9;
+  return (
+    fit(context, from, (pen) => draw(pen)?.nodes ?? null) ??
+    fit(context, from, (pen) => draw({ ...pen, cutMiddle: true })?.nodes ?? null)
+  );
 }
 export const frame = ({ theme, width, height, em }: Pen, children: SvgNode[]): SvgNode =>
   element(
