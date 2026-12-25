@@ -10,3 +10,7 @@ declare module '@arcgis/core/request/config.js' {
     afterFetch?: (response: Response) => void;
   };
 }
+declare module '@arcgis/core/request/preferredHosts.js' {
+  /** The address, with the host that its server named in an answer. */
+  export function getPreferredUrl(url: string): string;
+}
