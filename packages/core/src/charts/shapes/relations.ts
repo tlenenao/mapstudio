@@ -310,7 +310,7 @@ const unnamed = (rows: readonly Line[], columns: readonly Mark[], result: DataRe
     const value = cell?.masked ? 'donnée protégée' : cell?.value == null ? 'non disponible' : null;
     return `${short(columns[i]?.label ?? '')}, ${value ?? write(cell?.value ?? 0, result)}`;
   });
-  return said ? `Non renseigné : ${said.join(' ; ')}` : null;
+  return said ? `${row?.label} : ${said.join(' ; ')}` : null;
 };
 // Many bars are a single path: a document accepts a limited number of values.
 const solid = (boxes: readonly Box[], fill: string): SvgNode[] => {

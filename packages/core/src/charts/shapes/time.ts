@@ -24,7 +24,17 @@ import {
   wrap,
 } from '../draw.ts';
 import { formatNumber, formatPeriodKey } from '../numbers.ts';
-import { type Mark, marksOf, NONE, OTHERS, type Part, PROTECTED, partsOf, valuesOf } from '../points.ts';
+import {
+  labelIn,
+  type Mark,
+  marksOf,
+  NONE,
+  OTHERS,
+  type Part,
+  PROTECTED,
+  partsOf,
+  valuesOf,
+} from '../points.ts';
 import { axisOf, domainOf, drawAxis, drawLabels, labelRows } from '../scales.ts';
 import type { ChartInput, ChartProblem, Drawn, Family } from '../shape.ts';
 import { notesOf, readingOf } from './reading.ts';
@@ -278,7 +288,7 @@ function describeStack(input: ChartInput): string {
   const [layers, say] = [layersOf(input), write(input)];
   const stack = stackOf(layers);
   const [first, last] = [stack.findIndex(Boolean), stack.findLastIndex(Boolean)];
-  const period = (index: number) => formatPeriodKey(input.result.points[index]?.key ?? '');
+  const period = (index: number) => labelIn(input.result, input.result.points[index] as DataPoint);
   const gaps = stack.filter((sums) => !sums).length;
   const change = (values: readonly (number | null)[]) =>
     `${say(values[first] ?? 0)}, puis ${say(values[last] ?? 0)}`;
@@ -311,8 +321,7 @@ function pairsOf(input: ChartInput): { heads: [string, string]; pairs: Pair[] } 
 }
 function pairsIn({ result }: ChartInput): { heads: [string, string]; pairs: Pair[] } | null {
   const { grouping, split, series, points, compare } = result;
-  const labelOf = ({ key, label }: { key: string; label: string }) =>
-    grouping.kind === 'time' ? formatPeriodKey(key) : nameOf({ key, label });
+  const labelOf = (point: DataPoint) => (grouping.kind === 'time' ? labelIn(result, point) : nameOf(point));
   if (series && split?.kind === 'time' && series.length === 2) {
     const [from, to] = series.toSorted((a, b) => (a.key < b.key ? -1 : 1)) as [
       (typeof series)[0],
@@ -328,7 +337,7 @@ function pairsIn({ result }: ChartInput): { heads: [string, string]; pairs: Pair
   }
   if (series && split?.kind === 'dimension' && grouping.kind === 'time' && points.length === 2) {
     return {
-      heads: points.map(({ key }) => formatPeriodKey(key)) as [string, string],
+      heads: points.map(labelOf) as [string, string],
       pairs: series.map((one) => ({
         ...{ key: one.key, label: nameOf(one) },
         ends: one.points.map(endOf) as [End, End],

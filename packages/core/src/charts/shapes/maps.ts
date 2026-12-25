@@ -269,8 +269,12 @@ const count = (n: number, one: string, many: string) => `${n} ${n < 2 ? one : ma
 function absentOf(input: ChartInput, panel: Panel): string[] {
   const { zones, unreadable, partial } = contoursOf(input);
   const drawn = new Set(zones.map(({ code }) => code)).union(unreadable);
-  const outside = [...panel.marks.keys()].filter((key) => !drawn.has(key)).length;
+  // Nothing that is out of the list is not a figure.
+  const isOutside = ({ key, value }: Mark) => !drawn.has(key) && !(key === NONE && value === 0);
+  const outside = [...panel.marks.values()].filter(isOutside).length;
+  const shared = [...panel.marks.values()].filter(({ key, members }) => members && drawn.has(key)).length;
   return [
+    ...(shared > 0 ? [`${count(shared, 'zone regroupée', 'zones regroupées')}, une valeur par groupe`] : []),
     ...(outside > 0 ? [count(outside, 'donnée hors de la carte', 'données hors de la carte')] : []),
     ...(unreadable.size > 0 ? [count(unreadable.size, 'contour illisible', 'contours illisibles')] : []),
     ...(partial > 0 ? [count(partial, 'zone dessinée en partie', 'zones dessinées en partie')] : []),
@@ -283,10 +287,12 @@ function panelsOf(input: ChartInput): Panel[] {
     title,
     marks: new Map(
       // As they are written: two zones that read the same must look the same.
-      marksOf({ ...result, points }).map((mark) => [
-        mark.key,
-        { ...mark, value: mark.value === null ? null : written(mark.value, result.decimals) },
-      ]),
+      marksOf({ ...result, points }).flatMap((mark) => {
+        const value = mark.value === null ? null : written(mark.value, result.decimals);
+        // Each zone of a group, with the value that they share.
+        const keys = mark.members?.filter((key) => key !== NONE) ?? [mark.key];
+        return keys.map((key) => [key, { ...mark, key, value }] as const);
+      }),
     ),
   });
   if (!isSplit(input)) return [read('', result.points)];
@@ -1195,7 +1201,7 @@ function describeMaps(input: ChartInput): string {
   const below = shown.filter(({ value }) => value < (reference ?? 0)).length;
   const forward = zones.find(({ code }) => code === options.highlight);
   const own = forward && panels.length === 1 ? first.marks.get(forward.code) : undefined;
-  const none = panels.length === 1 ? first.marks.get(NONE)?.value : null;
+  const none = panels.length === 1 ? first.marks.get(NONE) : null;
   const sentences = [
     panels.length > 1 && `${panels.length} cartes : ${panels.map(({ title }) => title).join(' ; ')}.`,
     `${count(shown.length, 'valeur', 'valeurs')}.`,
@@ -1204,7 +1210,7 @@ function describeMaps(input: ChartInput): string {
     own &&
       `${forward?.name} : ${own.masked ? PROTECTED.toLowerCase() : own.value === null ? MISSING.toLowerCase() : write(own.value)}.`,
     reference !== null && `Référence : ${write(reference)} ; ${above} au-dessus, ${below} en dessous.`,
-    none != null && `Non renseigné : ${write(none)}.`,
+    none?.value != null && `${none.label} : ${write(none.value)}.`,
     masked > 0 && `${count(masked, 'valeur protégée', 'valeurs protégées')}.`,
     missing > 0 && `${count(missing, 'zone non disponible', 'zones non disponibles')}.`,
     ...[...protectedIn(input), ...absent].map((text) => `${text}.`),
@@ -1219,10 +1225,13 @@ function describeMaps(input: ChartInput): string {
 
 // ---- Where the entity is
 
+// Nothing that is out of the list is not an entity.
+const namedIn = ({ result }: ChartInput) =>
+  result.points.filter(({ key, value }) => key !== NONE || value !== 0);
 // The one put forward, or the only one of the data.
 function entityOf(input: ChartInput): Zone | undefined {
-  const { result, options } = input;
-  const code = options.highlight ?? (result.points.length === 1 ? result.points[0]?.key : null);
+  const [one, ...others] = namedIn(input);
+  const code = input.options.highlight ?? (one && !one.members && others.length === 0 ? one.key : null);
   return zonesOf(input).find((zone) => zone.code.trim() === code?.trim());
 }
 const drawLocator = (input: ChartInput) => {
@@ -1305,7 +1314,7 @@ export const MAPS: Family = {
       const problems = contourProblems(input, 1);
       if (problems.length > 0 || entityOf(input)) return problems;
       // An entity without any row: nothing in the data names it.
-      const { length } = input.result.points;
+      const { length } = namedIn(input);
       if (input.options.highlight !== null || length > 1) return ['needs-entity'];
       return [length === 0 ? 'no-data' : lackIn(input)];
     },

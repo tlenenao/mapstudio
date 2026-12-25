@@ -6,11 +6,8 @@ import {
   neutralRequest,
 } from '@mapstudio/core';
 import { describe, expect, test } from 'vitest';
-import { parseCapabilities } from '../planner/capabilities.ts';
-import { planRequest } from '../planner/plan.ts';
-import { compute, type Table } from '../runtime/compute.ts';
-import { FAILURE_RATE, PARTS, REPAIRS, WAIT_P90, WAIT_TIME } from '../testing/indicators.ts';
-import { LOCATED, layerAnswer, repairsIn, SECTORS, ZONES } from '../testing/zonings.ts';
+import { FAILURE_RATE, PARTS, WAIT_P90, WAIT_TIME } from '../testing/indicators.ts';
+import { LOCATED, SECTORS, ZONES } from '../testing/zonings.ts';
 import { basisOf, normalise } from './normalise.ts';
 import type { EntityRow } from './reference.ts';
 
@@ -197,54 +194,16 @@ describe('what can be normalised', () => {
   });
 });
 
-test('a normalised result never pins down a small count that the result alone leaves open', () => {
-  const threshold = 3;
-  const indicator = { ...REPAIRS, disclosureThreshold: threshold };
-  const scope = {
-    period: { kind: 'year', year: 2024 },
-    entity: null,
-    today: '2026-01-15',
-    timeZone: 'UTC',
-  } as const;
-  const codes = ['A', 'B', 'C', null];
-  const layer = parseCapabilities(layerAnswer(repairsIn([['Z01', 1]]), {}, false));
-  const rows = [row('A', 1000), row('B', 700), row('C', 300)];
-  let small = 0;
-  for (const limit of [2, 3, 4]) {
-    // By what is shown: for each group, the counts that it may have.
-    const [plain, both] = [new Map<string, Set<number>[]>(), new Map<string, Set<number>[]>()];
-    const seen: { counts: number[]; views: [string, string] }[] = [];
-    const request: DataRequest = { ...alone, groupBy: { kind: 'dimension', dimension: 'zone', limit } };
-    const plan = planRequest(indicator, request, layer, scope);
-    if (plan.kind === 'refused') throw new Error(plan.reason);
-    for (let i = 0; i < 6 ** 4; i++) {
-      const counts = codes.map((_, k) => Math.floor(i / 6 ** k) % 6);
-      const table: Table = counts.flatMap((n, k) =>
-        n > 0 ? [{ zone_code: codes[k] ?? null, zone_name: codes[k] ?? null, n }] : [],
-      );
-      const input = { indicator, request, plan, tables: [table], updatedAt: null, queriedAt: '' };
-      const result = compute(input);
-      const known = table.map(({ zone_code }) => String(zone_code ?? '__none__'));
-      const normalised = normalise(result, rows, residents, null, known);
-      expect(normalised.points.map(({ masked }) => masked)).toEqual(
-        result.points.map(({ masked }) => masked),
-      );
-      const views: [string, string] = [JSON.stringify(result), JSON.stringify([result, normalised])];
-      for (const [rank, possible] of [plain, both].entries()) {
-        const sets = possible.get(views[rank] as string) ?? codes.map(() => new Set<number>());
-        counts.forEach((count, k) => {
-          sets[k]?.add(count);
-        });
-        possible.set(views[rank] as string, sets);
-      }
-      seen.push({ counts, views });
-    }
-    for (const { counts, views } of seen)
-      counts.forEach((count, k) => {
-        if (count === 0 || count >= threshold || plain.get(views[0])?.[k]?.size === 1) return;
-        small++;
-        expect(both.get(views[1])?.[k]?.size, `${limit}: ${counts}`).toBeGreaterThan(1);
-      });
-  }
-  expect(small).toBeGreaterThan(1000);
+test('zones that share one value are divided by all their residents; without a list, there is no denominator', () => {
+  const result = resultOf({
+    points: [
+      point('A', 30, { members: ['A', 'B'] }),
+      point('C', 4),
+      point('D', 9, { members: ['D', '__none__'] }),
+    ],
+  });
+  const rows = [row('A', 1000), row('B', 2000), row('C', 1000), row('D', 1000)];
+  const found = normalise(result, rows, residents, null, ['__none__']);
+  expect(found.points).toMatchObject([{ value: 10, members: ['A', 'B'] }, { value: 4 }, { value: null }]);
+  expect(normalise(result, rows.slice(1), residents, null).points[0]?.value).toBe(null);
 });

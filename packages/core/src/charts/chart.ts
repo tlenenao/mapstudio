@@ -57,5 +57,6 @@ export function renderFigure(
 export const NO_TABLE = 'Ce tableau n’a pas pu être chargé';
 export function renderTable(input: ChartInput, decor: TableDecor, context: DrawContext): SvgNode {
   const table = loadedTable();
+  if (input.result.totalMasked && input.result.points.length === 0) return message(context, PROTECTED);
   return table ? table.renderTable(table.tableOf(input, decor), context) : message(context, NO_TABLE);
 }

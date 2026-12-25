@@ -53,7 +53,9 @@ Les sujets, les indicateurs et les habillages sont dans la base, par versions : 
 
 Une infographie lit toujours la version exacte de ses indicateurs, même ancienne ou retirée. Publier une version d'un indicateur ou le retirer ne change donc aucune infographie existante : seuls les nouveaux blocs prennent la dernière version, celle que l'application connaissait à l'ouverture de l'onglet, et retirer un indicateur cesse seulement de le proposer. Un `INDICATORS_FILE` peut contenir plusieurs versions d'un même identifiant.
 
-**Ne pas déployer pour l'instant avec un indicateur qui a un seuil (`disclosureThreshold`).** Le masquage est jugé bloc par bloc : une valeur masquée dans un bloc peut se retrouver en combinant plusieurs blocs de la page, par exemple un total, ses autres groupes et une référence. MapStudio ne contrôle pas encore la page entière et n'avertit pas la personne qui la compose. Tant que ce contrôle n'existe pas, ne publier que des indicateurs dont toutes les valeurs peuvent être diffusées, avec `disclosureThreshold` à `null`.
+**Ne pas déployer pour l'instant avec un indicateur qui a un seuil (`disclosureThreshold`).** MapStudio juge maintenant la page entière et réunit les groupes trop petits ([ADR-76](../docs/adr/0076-one-grouping-per-page.md), qui dit aussi ce qu'il ne couvre pas). Ce code attend une relecture : d'ici là, ne publier que des indicateurs dont toutes les valeurs peuvent être diffusées, avec `disclosureThreshold` à `null`.
+
+Avec un seuil, un regroupement qui n'est pas un zonage doit donner la liste de ses valeurs (`values`, 50 au plus), dans un ordre où deux voisines peuvent être montrées ensemble.
 
 **Changer `disclosureThreshold` ne corrige pas les infographies existantes** : chacune garde le seuil de la version qu'elle lit, jusqu'à ce qu'une personne choisisse la nouvelle version dans les réglages de chaque bloc.
 

@@ -55,7 +55,9 @@ export function normalise(
   entity: string | null,
   seen: readonly string[] = [],
 ): DataResult {
-  const shown = new Set(result.points.map(({ key }) => key));
+  // Several entities may share one value: it is divided by all of them.
+  const membersOf = ({ key, members = [key] }: DataPoint) => members;
+  const shown = new Set(result.points.flatMap(membersOf));
   // Only those of the points and of the entity, in one pass: a zoning may have 40,000 rows.
   const known = new Map<string, number | null>();
   const unknown = new Set(seen);
@@ -83,8 +85,9 @@ export function normalise(
     return Number.isFinite(found) ? found : null;
   };
   const isEach = entity === null && result.grouping.kind === 'dimension';
+  const ofGroup = (point: DataPoint) => membersOf(point).map(of).reduce(plus, 0);
   const pointOf = ({ spread: _, ...point }: DataPoint): DataPoint => {
-    const by = !isEach ? whole : point.key === OTHERS ? others : of(point.key);
+    const by = !isEach ? whole : point.key === OTHERS ? others : ofGroup(point);
     return {
       ...point,
       value: divide(point.value, by),

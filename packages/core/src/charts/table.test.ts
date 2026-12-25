@@ -10,6 +10,7 @@ import {
   svgNodeSchema,
 } from '../schema/index.ts';
 import { SKINS, themeOf } from '../theme/index.ts';
+import * as charts from './index.ts';
 import { inputOf } from './registry.ts';
 import { describeTable, fitTable, renderTable, type TableDecor, type TableView, tableOf } from './table.ts';
 import {
@@ -381,4 +382,11 @@ test.each([400, 700])('the ten digits of the font have one width, weight %d', (w
   const widths = digitsOf(weight);
   expect(widths[0]).toBeGreaterThan(300);
   expect(new Set(widths).size).toBe(1);
+});
+
+test('a table without any total or group to show says that it is protected, not that it is empty', async () => {
+  const given = inputOf(resultOf({ points: [], total: null, totalMasked: true }));
+  await charts.loadTable();
+  expect(textsOf(charts.renderTable(given, NONE, contextOf(90, 60))).join(' ')).toBe('Donnée protégée');
+  expect(charts.describeTable('Zones', given, NONE)).toBe('Tableau « Zones ». Donnée protégée.');
 });

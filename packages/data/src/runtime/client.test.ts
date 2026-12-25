@@ -741,24 +741,6 @@ describe('where the computation runs', () => {
     expect(FakeWorker.made).toMatchObject([{ options: { type: 'module' }, terminated: 1 }]);
     expect(FakeWorker.made[0]?.address).toMatch(/\/compute\.worker\.ts$/);
   });
-  test('two groupings take longer to mask: in a Worker beyond 500 rows', async () => {
-    FakeWorker.act = (worker, input) => worker.onmessage?.({ data: { result: compute(input) } });
-    const request: DataRequest = {
-      ...byZone,
-      splitBy: { kind: 'dimension', dimension: 'outcome', limit: 3 },
-    };
-    serve(layerOf(make(500), described));
-    expect((await run(REPAIRS, request)).total).toBe(500);
-    expect(FakeWorker.made).toEqual([]);
-    serve(layerOf(make(501), described));
-    expect((await run(REPAIRS, request)).total).toBe(501);
-    expect(FakeWorker.made).toHaveLength(1);
-    // Few rows can be many zones: the time grows faster than their number.
-    const groupBy = { kind: 'dimension', dimension: 'zone', limit: MAX_ZONES + 1 } as const;
-    serve(layerOf(make(500), described));
-    expect((await run(REPAIRS, { ...request, groupBy })).total).toBe(500);
-    expect(FakeWorker.made).toHaveLength(2);
-  });
   test.each<[string, (worker: FakeWorker) => void, string]>([
     [
       'a refusal',

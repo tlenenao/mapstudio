@@ -25,10 +25,11 @@ import { test } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { type Portal, signIn } from './portal.ts';
 
+const GROUPED = /zones regroupées/;
 const ID = '00000000-0000-4000-8000-000000000001';
 const REPAIRS: Indicator = { ...LOCATED, disclosureThreshold: 5 };
 const AREAS = { ...ZONES, hasShapes: true };
-// The fifth zone has no repairs, the seventh too few to be shown.
+// The fifth zone has no repairs, the seventh too few to be shown alone.
 const ROWS = repairsIn([
   ['Z01', 10],
   ['Z02', 20],
@@ -80,27 +81,18 @@ test('two maps of one zoning: one reading of the contours, which a bar chart nev
   portal,
   service,
 }) => {
-  service.seed(
-    ID,
-    pageWith(
-      ['schematic-map'],
-      ['bar'],
-      ['locator-map', { entity: { level: 'zone', code: 'Z04' } }],
-      ['schematic-map'],
-    ),
-  );
+  const definition = pageWith(['schematic-map'], ['bar'], ['locator-map'], ['schematic-map']);
+  const located = pageOf(definition).blocks[2];
+  if (located?.type === 'chart') located.options.highlight = 'Z04';
+  service.seed(ID, definition);
   await open(page);
-  await expect(
-    map(page, /^Carte schématique\. .* 2 valeurs protégées\. 1 zone non disponible\.$/),
-  ).toHaveCount(2);
+  await expect(map(page, /^Carte schématique\. .* 2 zones regroupées, une valeur par groupe\.$/)).toHaveCount(
+    2,
+  );
   await expect(map(page, /^Carte de localisation\. .*Indigo, parmi 4 zones\.$/)).toBeVisible();
-  // A protected value, and a zone without data, are neither a zero nor a blank.
-  await expect(sheet(page).getByText('Donnée protégée').first()).toBeVisible();
-  await expect(
-    sheet(page)
-      .getByText(/^Non disponible/)
-      .first(),
-  ).toBeVisible();
+  // The map says it too, and nothing says the 2 repairs of the seventh zone.
+  await expect(sheet(page).getByText(GROUPED).first()).toBeVisible();
+  await expect(sheet(page).getByText('2', { exact: true })).toHaveCount(0);
   for (const params of contours(portal))
     expect(params).toMatchObject({ outSR: '3035', outFields: 'OBJECTID,code,name' });
   // The two maps of everything, then the one of a zone among its neighbours.
@@ -137,7 +129,7 @@ test('contours that did not come: the block says so, and a new try reads only th
   const before = figures(portal).length;
   portal.tables[ZONES.source.layerUrl] = table;
   await press(page, 'Réessayer');
-  await expect(sheet(page).getByText('Donnée protégée').first()).toBeVisible();
+  await expect(sheet(page).getByText(GROUPED).first()).toBeVisible();
   expect(contours(portal)).toHaveLength(1);
   expect(figures(portal)).toHaveLength(before);
 });
@@ -208,7 +200,7 @@ test('« Où ? »: from the question to a map, to bars, and back without undoing
   );
   expect(contours(portal)).toEqual([]);
   await press(page, 'Où ?');
-  const drawn = map(page, /^Carte schématique\. Réparations par zone, .* 2 valeurs protégées\./);
+  const drawn = map(page, /^Carte schématique\. Réparations par zone, .* 2 zones regroupées/);
   await expect(drawn).toBeVisible();
   const choice = (name: string) => form(page, name).getByRole('button', { name, exact: true });
   await expect(choice('Carte schématique')).toHaveAttribute('aria-pressed', 'true');
@@ -253,10 +245,12 @@ for (const count of [300, 800])
     manyZones(portal, count, 4);
     service.seed(ID, pageWith(['schematic-map']));
     await open(page);
-    const says = new RegExp(`^Carte schématique\\. .* ${count - 4}.valeurs\\. .* 4.valeurs protégées\\.$`);
+    const says = new RegExp(
+      `^Carte schématique\\. .* ${count}.valeurs\\. .* 4.zones regroupées, une valeur par groupe\\.$`,
+    );
     await expect(map(page, says)).toBeVisible();
     const alt = (await map(page, says).getAttribute('aria-label')) ?? '';
-    expect(alt).not.toMatch(/Autres|non disponible/);
+    expect(alt).not.toMatch(/Autres|non disponible|protégée/);
     expect(alt.length).toBeLessThan(400);
     await expectAccessible(page);
     await select(page);
@@ -295,13 +289,15 @@ test('bars that become a map, with slow contours: a wait, and never a lack', asy
   await expect(map(page, /^Graphique en barres\. /)).toHaveCount(0);
   await expect(page.getByText(/contour des zones/)).toHaveCount(0);
   late.resolve();
-  await expect(map(page, /^Carte schématique\. .* 2 valeurs protégées\./)).toBeVisible();
+  await expect(map(page, /^Carte schématique\. .* 2 zones regroupées/)).toBeVisible();
 });
 test('one small map for each series of 2,000 zones: refused at once, without reading the figures', async ({
   page,
   portal,
   service,
 }) => {
+  // With a threshold, its second grouping is refused before.
+  portal.indicators = [LOCATED];
   manyZones(portal, 2000, 4);
   const definition = pageWith([
     'schematic-map',
@@ -325,7 +321,7 @@ test('one small map for each series of 2,000 zones: refused at once, without rea
   await expectAccessible(page);
   // Followed: one map, which asks for its zones only. The second grouping stays for another form.
   await settings(page).getByText('Un petit graphique par série', { exact: true }).click();
-  await expect(map(page, /^Carte schématique\. .* 1996.valeurs\./)).toBeVisible();
+  await expect(map(page, /^Carte schématique\. .* 2.?000.valeurs\./)).toBeVisible();
   expect(figures(portal).length).toBeGreaterThan(0);
   expect(JSON.stringify(figures(portal))).not.toContain('outcome');
   await expect(settings(page).getByRole('button', { name: /Second regroupement$/ })).toContainText('Issue');
@@ -442,7 +438,7 @@ const tagsIn = (node: SvgNode): string[] => [
 test('exported, a map is made of contours and of words, without any image', async ({ page, service }) => {
   service.seed(ID, pageWith(['schematic-map']));
   await open(page);
-  await expect(sheet(page).getByText('Donnée protégée').first()).toBeVisible();
+  await expect(sheet(page).getByText(GROUPED).first()).toBeVisible();
   await press(page, 'Ajouter les sources');
   const asked = page.waitForRequest((request) => request.url().endsWith('/exports'));
   await page.route('**/api/definitions/*/exports', (route) =>

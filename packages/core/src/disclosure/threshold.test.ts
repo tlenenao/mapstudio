@@ -1,12 +1,19 @@
 import { expect, test } from 'vitest';
 import type { Indicator } from '../schema/index.ts';
-import { FAILURE_RATE, REPAIRS } from './testing/index.ts';
 import { withPageThreshold } from './threshold.ts';
 
+const REPAIRS: Indicator = {
+  ...{ id: 'repairs', version: 1, subject: 'workshop', name: 'Réparations' },
+  ...{ definition: 'Nombre de réparations.', keywords: [], icon: null, updateEvery: null },
+  source: { layerUrl: 'https://portal.example/repairs/0', label: 'Atelier' },
+  measure: { kind: 'count' },
+  ...{ date: null, entityFields: {}, dimensions: [], references: [], sentence: null },
+  ...{ unit: '', decimals: 0, additivity: 'sum', direction: 'neutral', disclosureThreshold: 5 },
+};
 const LAYER = 'https://portal.example/server/rest/services/Repairs/FeatureServer/0';
 const OTHER = 'https://portal.example/server/rest/services/Bikes/FeatureServer/0';
 const at = (layerUrl: string, disclosureThreshold: number | null, changes: Partial<Indicator> = {}) => ({
-  ...FAILURE_RATE,
+  ...REPAIRS,
   source: { layerUrl, label: 'Atelier' },
   disclosureThreshold,
   ...changes,

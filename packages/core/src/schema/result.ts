@@ -8,6 +8,8 @@ export const dataPointSchema = z
   .strictObject({
     key: z.string(),
     label: z.string(),
+    // Several groups that share one value, `key` being the first of them: too few rows to show them apart.
+    members: z.array(z.string()).min(2).optional(),
     value: z.number().nullable(),
     previous: z.number().nullable().optional(),
     // Hidden by the disclosure threshold of the indicator. `value` and `previous` are then null.
@@ -66,8 +68,6 @@ export const dataResultSchema = z
     previousTotalMasked: z.literal(true).optional(),
     // The period asked is not over.
     provisional: z.literal(true).optional(),
-    // The threshold that it was computed with. Absent: none.
-    disclosureThreshold: z.int().positive().optional(),
     // From a typed table: `indicator` is then `typed@1`.
     typed: z.literal(true).optional(),
     split: z

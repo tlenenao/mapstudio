@@ -156,11 +156,6 @@ describe('beside a value', () => {
     const { words } = await drawn(chart, ready(resultOf(), { reference: sector }));
     expect(words).toBe('Par zone');
   });
-  it('a masked reference is said to be, without its value', async () => {
-    const reference: DataResult = { ...sector, total: null, totalMasked: true };
-    for (const block of [kpi, chart])
-      expect((await drawn(block, ready(single, { reference }))).words).toMatch(/Référence masquée$/);
-  });
   it('says once that some of the data are provisional, whichever they are', async () => {
     const provisional: DataResult = { ...sector, provisional: true };
     for (const more of [{ others: [provisional] }, { reference: provisional }, {}]) {

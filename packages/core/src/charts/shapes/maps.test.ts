@@ -873,3 +873,19 @@ test('a contour of a hundred thousand points is thinned until it is accepted', (
   expect(svgNodeSchema.safeParse(hidden).success).toBe(true);
   expect(nodesOf(hidden, 'path').filter(({ attributes: a }) => a.stroke === colors.muted)).toHaveLength(2);
 });
+
+test('zones that share a value are all painted with it, and the map says so', () => {
+  const [first, second, ...rest] = POINTS as [DataPoint, DataPoint];
+  const shared = { ...first, value: 57, label: 'Amber et Cobalt ensemble', members: [first.key, second.key] };
+  const none = { key: '__none__', label: 'Hors liste', value: 0 };
+  const given = input({ ...COUNT, points: [shared, ...rest, none] });
+  const said = describeChart('schematic-map', given);
+  expect(said).toContain('2 zones regroupées, une valeur par groupe');
+  // Nothing out of the list is not a figure out of the map.
+  expect(said).not.toContain('hors de la carte');
+  expect(said).toContain('12 valeurs');
+  // Where an entity is: a group does not say which one.
+  const located = input({ ...COUNT, points: [shared, none] });
+  expect(chartProblems('locator-map', located)).not.toEqual([]);
+  expect(chartProblems('locator-map', input({ ...COUNT, points: [second, none] }))).toEqual([]);
+});
