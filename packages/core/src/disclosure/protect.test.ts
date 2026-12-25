@@ -858,6 +858,25 @@ describe('means', () => {
     expect(january).toEqual({ key: '2020-01', label: '1', value: null, previous: null, masked: true });
   });
 
+  test('a sum that is not 0 has rows', () => {
+    const half = { from: '2020-01-01', to: '2020-06-30' };
+    const points = [
+      { key: '2020-Q1', label: 'Q1', value: 210 },
+      { key: '2020-Q2', label: 'Q2', value: 20 },
+    ];
+    const page = {
+      quarter: figure(REPAIRS, 10, { period: QUARTER_1 }),
+      half: figure(REPAIRS, 11, { period: half }),
+      // At most 1 repair in April and May, and not 0.
+      costs: block(sum, {
+        ...{ grouping: { kind: 'time', unit: 'quarter' }, points, total: 230 },
+        period: { from: '2020-02-01', to: '2020-05-31' },
+      }),
+    };
+    expect(maskedIn(page)).toEqual({ costs: ['2020-Q1', '2020-Q2'] });
+    expect(maskedIn({ ...page, half: figure(REPAIRS, 40, { period: half }) })).toEqual({});
+  });
+
   test('without any row, the sum is 0', () => {
     const costs = months([{ value: null, masked: true }, { value: 510 }, { value: null, masked: true }]);
     const page = {

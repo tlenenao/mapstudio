@@ -217,6 +217,8 @@ function toMask(
       parts && (value !== undefined || present) ? [parts.below] : [],
     ),
   );
+  // Nor are there minutes without repairs.
+  for (const cell of cells) if (cell.inside.some(({ value }) => value)) divisors.add(cell);
   const { known, via, unchecked } = solve(equations, isUseful, divisors, budget);
   const whole = new Set(
     unchecked.flatMap(({ terms, quotient }) =>
