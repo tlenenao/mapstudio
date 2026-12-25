@@ -1,7 +1,7 @@
 import { ASCENT, createPen, type DrawContext, element, frame, max, message, round } from '../charts/draw.ts';
-import { formatNumber } from '../charts/numbers.ts';
+import { drawnAt, written } from '../map/legend.ts';
 import type { Renderer, SvgNode } from '../schema/index.ts';
-import { between, colorStops, opaque } from './thumbnail.ts';
+import { colorStops, opaque } from './thumbnail.ts';
 
 export type Bin = { from: number; to: number; count: number };
 
@@ -10,26 +10,19 @@ function colorAt(renderer: Renderer, value: number): readonly number[] | null | 
   if (renderer.type === 'dotDensity') return renderer.attributes[0]?.color;
   if (renderer.type === 'uniqueValue') return renderer.defaultSymbol?.color;
   const tint = renderer.visualVariables?.find((one) => one.type === 'colorInfo');
-  if (renderer.type === 'simple')
-    return tint ? between(colorStops(tint), value).map(Math.round) : renderer.symbol.color;
+  if (renderer.type === 'simple') return tint ? drawnAt(colorStops(tint), value) : renderer.symbol.color;
   // The colour may tell another field than the one that is counted here.
   const own = tint?.field === renderer.field && tint.normalizationField === renderer.normalizationField;
-  if (tint && own) return between(colorStops(tint), value).map(Math.round);
+  if (tint && own) return drawnAt(colorStops(tint), value);
   const { classBreakInfos: all } = renderer;
   return (all.find(({ classMaxValue }) => value <= classMaxValue) ?? all.at(-1))?.symbol.color;
-}
-// As few decimals as possible, for a thousandth of the range.
-function written(value: number, range: number): string {
-  const allowed = (range || Math.abs(value) || 1) / 1000;
-  let decimals = 0;
-  while (decimals < 20 && Math.abs(Number(value.toFixed(decimals)) - value) > allowed) decimals++;
-  return formatNumber(value, { decimals, unit: '' });
 }
 
 /**
  * How many features have each value, in the colours of the drawing, with a line at each limit between classes.
  * `bins`: in order, of what the drawing classifies: the ratio, when it divides. The values take the whole width,
  * from the start of the first bin to the end of the last one: a cursor is placed by the same share.
+ * These are real counts, with the lowest and the highest value: only for a layer that `policyProblems` accepts.
  */
 export function drawHistogram(bins: readonly Bin[], renderer: Renderer, context: DrawContext): SvgNode {
   const most = max(bins.map(({ count }) => count));

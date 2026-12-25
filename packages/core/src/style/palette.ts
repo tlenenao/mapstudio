@@ -32,7 +32,7 @@ const LAB = [
   0.2104542553, 0.793617785, -0.0040720468, 1.9779984951, -2.428592205, 0.4505937099, 0.0259040371,
   0.7827717662, -0.808675766,
 ];
-const sightsOf = (hex: string) => {
+const seen = (hex: string) => {
   const linear = rgbOf(hex).map((channel) => {
     const c = channel / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -42,16 +42,7 @@ const sightsOf = (hex: string) => {
     return times(LAB, times(CONES, light).map(Math.cbrt));
   });
 };
-type Seen = ReturnType<typeof sightsOf>;
-// The same few colours are compared thousands of times.
-const known = new Map<string, Seen>();
-function seen(hex: string): Seen {
-  const sights = known.get(hex) ?? sightsOf(hex);
-  // Someone may try colours for hours.
-  if (known.size >= 1000) known.clear();
-  known.set(hex, sights);
-  return sights;
-}
+type Seen = ReturnType<typeof seen>;
 const far = (a: readonly number[], b: readonly number[]) =>
   Math.hypot(...a.map((c, i) => c - (b[i] as number)));
 const apart = (x: Seen, y: Seen) => Math.min(...x.map((color, i) => far(color, y[i] as number[])));

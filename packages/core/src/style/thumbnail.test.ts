@@ -9,15 +9,11 @@ import {
   svgNodeSchema,
 } from '../schema/index.ts';
 import { neutralSpec, resolve, sampleOf, suggest, thumbnail } from './index.ts';
+import { hexOf } from './palette.ts';
 import { isRatio, LINES, POINTS, ZONES } from './testing.ts';
 
 const drawn = (spec: StyleSpec, layer = ZONES) =>
   thumbnail(resolve(spec, sampleOf(spec), layer, DEFAULT_THEME), layer, DEFAULT_THEME);
-const hexOf = (color: readonly number[] | null | undefined) =>
-  `#${(color ?? [])
-    .slice(0, 3)
-    .map((c) => c.toString(16).padStart(2, '0'))
-    .join('')}`;
 const fills = (root: SvgNode) =>
   new Set(
     [...nodesOf(root, 'path'), ...nodesOf(root, 'circle')].map(({ attributes }) => attributes.fill as string),
@@ -53,7 +49,7 @@ test('twelve zones, twenty points, and the real colours', () => {
   const zones = thumbnail(renderer, ZONES, DEFAULT_THEME);
   expect(nodesOf(zones, 'path')).toHaveLength(12);
   const { classBreakInfos } = renderer as Extract<Renderer, { type: 'classBreaks' }>;
-  expect(fills(zones)).toEqual(new Set(classBreakInfos.map((info) => hexOf(info.symbol.color))));
+  expect(fills(zones)).toEqual(new Set(classBreakInfos.map((info) => hexOf(info.symbol.color ?? []))));
   expect(nodesOf(drawn(neutralSpec('single'), POINTS), 'circle')).toHaveLength(20);
 });
 

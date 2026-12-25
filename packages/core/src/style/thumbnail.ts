@@ -1,5 +1,6 @@
 import { element, max, round } from '../charts/draw.ts';
 import type { LayerFacts } from '../map/index.ts';
+import { blend, drawnAt, hexOf, type Stop, sizeStops } from '../map/legend.ts';
 import {
   convert,
   type MapSymbol,
@@ -9,34 +10,19 @@ import {
   type SvgNode,
   type VisualVariable,
 } from '../schema/index.ts';
-import { hexOf, mix } from './palette.ts';
 
 // ---- What a renderer draws
 
 /** A drawing has no transparency: the colour mixed with the page. */
 export const opaque = (color: readonly number[], { colors }: PageTheme): string =>
-  mix(colors.background, hexOf(color), (color[3] ?? 255) / 255);
+  hexOf(blend(color as Parameters<typeof blend>[0], 1, colors.background));
 
-type Stop = { value: number; draws: readonly number[] };
-type Info<T extends VisualVariable['type']> = Extract<VisualVariable, { type: T }>;
-/** Between two stops in proportion, and the ends beyond them. */
-export function between(stops: readonly Stop[], value: number): number[] {
-  const next = stops.findIndex((stop) => stop.value > value);
-  const after = stops[next] ?? (stops.at(-1) as Stop);
-  const before = next < 0 ? after : (stops[next - 1] ?? after);
-  const share = after === before ? 0 : (value - before.value) / (after.value - before.value);
-  return before.draws.map((from, i) => from + ((after.draws[i] as number) - from) * share);
-}
-export const colorStops = ({ stops }: Info<'colorInfo'>): Stop[] =>
+type ColorInfo = Extract<VisualVariable, { type: 'colorInfo' }>;
+export const colorStops = ({ stops }: ColorInfo): Stop<number[]>[] =>
   stops.map(({ value, color }) => ({ value, draws: color }));
-const sizeStops = ({ stops, minDataValue, maxDataValue, minSize, maxSize }: Info<'sizeInfo'>): Stop[] =>
-  stops?.map(({ value, size }) => ({ value, draws: [size] })) ?? [
-    { value: minDataValue as number, draws: [minSize as number] },
-    { value: maxDataValue as number, draws: [maxSize as number] },
-  ];
-const along = (stops: readonly Stop[], share: number) => {
-  const [first, last] = [stops[0], stops.at(-1)] as [Stop, Stop];
-  return between(stops, first.value + (last.value - first.value) * share);
+const along = (stops: readonly Stop<number[]>[], share: number) => {
+  const [first, last] = [stops[0], stops.at(-1)] as [Stop<number[]>, Stop<number[]>];
+  return drawnAt(stops, first.value + (last.value - first.value) * share);
 };
 
 type Drawn = Exclude<Renderer, { type: 'heatmap' | 'dotDensity' }>;
@@ -149,7 +135,7 @@ export function thumbnail(
     const share = rank(7);
     const symbol = symbols[Math.min(Math.floor(share * symbols.length), symbols.length - 1)];
     if (!symbol) return [];
-    const color = tints ? along(tints, share).map(Math.round) : symbol.color;
+    const color = tints ? along(tints, share) : symbol.color;
     const own = {
       esriSMS: 'size' in symbol ? symbol.size : 0,
       esriSLS: 'width' in symbol ? symbol.width : 0,

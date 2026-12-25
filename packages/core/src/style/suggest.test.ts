@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { LayerFacts } from '../map/index.ts';
 import {
   contrastRatio,
@@ -19,6 +19,7 @@ import {
   neutralSpec,
   policyProblems,
   printableProblems,
+  protectedLayers,
   resolve,
   type Statistics,
   type SuggestContext,
@@ -37,7 +38,14 @@ const CONTEXT: SuggestContext = {
   protectedLayers: [],
 };
 const URL = ZONES.url as string;
-const PROTECTED = { url: URL, indicator: 'repairs', name: 'Réparations', threshold: 5 };
+// What the catalogue says of an indicator that reads this layer and hides what is under its threshold.
+const hiding = (layerUrl: string, disclosureThreshold: number | null = 5) =>
+  protectedLayers([
+    {
+      ...{ id: 'repairs', name: 'Réparations', references: [], disclosureThreshold },
+      source: { layerUrl, label: 'Zones' },
+    },
+  ]);
 const POLICY: LayerPolicy = {
   id: 'zones',
   version: 1,
@@ -111,6 +119,23 @@ test.each(THEMES)('the other categories, almost white, are seen by their outline
     }
 });
 
+test.each(THEMES)(
+  'areas of one colour do not melt together, and dots are as dark as they can: $ref',
+  (theme) => {
+    for (const spec of suggest(ZONES, null, { ...CONTEXT, theme })) {
+      const { symbol } = resolve(spec, sampleOf(spec), ZONES, theme) as { symbol: MapSymbol };
+      const { color, outline } = symbol as Extract<MapSymbol, { type: 'esriSFS' }>;
+      const [fill, line] = [color, outline?.color].map((one) => opaque(one as number[], theme)) as [
+        string,
+        string,
+      ];
+      expect(contrastRatio(fill, line), JSON.stringify(spec)).toBeGreaterThan(1.5);
+    }
+    const dots = suggest(ZONES, 'repairs', { ...CONTEXT, theme }).find(({ type }) => type === 'dot-density');
+    expect(dots?.palette).toEqual({ kind: 'series' });
+  },
+);
+
 test('what cannot be drawn has no style', () => {
   expect(suggest({ ...ZONES, geometry: null }, 'rate', CONTEXT)).toEqual([]);
   for (const field of ['opened', 'unknown']) expect(suggest(ZONES, field, CONTEXT)).toEqual([]);
@@ -135,11 +160,50 @@ test('the policy of the layer limits the styles', () => {
   expect(offer({ layer: other, types: [] })).toEqual(suggest(ZONES, 'rate', CONTEXT));
 });
 
-test('a protected layer has no style to offer, unless its policy is signed', () => {
-  const context = { ...CONTEXT, protectedLayers: [PROTECTED] };
-  expect(suggest(ZONES, 'rate', context)).toEqual([]);
-  const signed = { ...POLICY, showsProtected: [{ indicator: 'repairs', threshold: 5 }] };
-  expect(suggest(ZONES, 'rate', { ...context, policies: [signed] })).toEqual(suggest(ZONES, 'rate', CONTEXT));
+test('a smallest size leaves proportional symbols among the styles', () => {
+  const policies = [{ ...POLICY, size: { min: 5, max: 20 } }];
+  const offered = typesOf(suggest(POINTS, 'repairs', { ...CONTEXT, policies }));
+  for (const type of ['size', 'color-size']) expect(offered).toContain(type);
+});
+
+test('a protected layer has no style to offer, by any of its doors, unless its policy is signed', () => {
+  const doors = [
+    URL,
+    URL.replace('FeatureServer', 'MapServer'),
+    URL.replace('https', 'http').toUpperCase(),
+    `${URL}/`,
+  ];
+  for (const door of doors)
+    for (const layer of [ZONES, POINTS, LINES])
+      for (const field of ['repairs', 'rate', 'name', null])
+        expect(suggest(layer, field, { ...CONTEXT, protectedLayers: hiding(door) }), door).toEqual([]);
+  const open = suggest(ZONES, 'rate', CONTEXT);
+  expect(suggest(ZONES, 'rate', { ...CONTEXT, protectedLayers: hiding(URL, null) })).toEqual(open);
+  const signed = (threshold: number) =>
+    suggest(ZONES, 'rate', {
+      ...{ ...CONTEXT, protectedLayers: hiding(URL) },
+      policies: [{ ...POLICY, showsProtected: [{ indicator: 'repairs', threshold }] }],
+    });
+  expect(signed(5)).toEqual(open);
+  // Signed for less than what is hidden now.
+  expect(signed(4)).toEqual([]);
+});
+
+test('what is known of the values of a protected layer is not read', () => {
+  const read = vi.fn();
+  const context: SuggestContext = {
+    ...{ ...CONTEXT, protectedLayers: hiding(URL) },
+    get negative() {
+      read('negative');
+      return true;
+    },
+    get categories() {
+      read('categories');
+      return 3;
+    },
+  };
+  for (const field of ['repairs', 'rate', 'name', null]) expect(suggest(ZONES, field, context)).toEqual([]);
+  expect(read).not.toHaveBeenCalled();
 });
 
 test('the example values draw every type, on both sides of a centre', () => {
@@ -245,7 +309,7 @@ test('whatever the field, the policy and the values: what is offered has no faul
       freeColors: random() < 0.5,
       isRatio: (name) => known[name] ?? null,
       policies: policies ?? [],
-      protectedLayers: random() < 0.2 ? [PROTECTED] : [],
+      protectedLayers: random() < 0.2 ? hiding(URL) : [],
       negative,
       ...(random() < 0.5 && { categories: Math.floor(random() * 15) }),
     };

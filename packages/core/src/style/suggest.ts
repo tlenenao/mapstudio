@@ -1,5 +1,6 @@
 import type { LayerFacts } from '../map/index.ts';
 import {
+  type LayerSetting,
   type PageTheme,
   type Palette,
   type StyleSpec,
@@ -92,14 +93,18 @@ function candidates(layer: LayerFacts, field: string | null, context: SuggestCon
     ? { kind: 'diverging', reversed: false, center: 0 }
     : { kind: 'sequential', reversed: false };
   if (field === null) {
-    const [usual] = looks;
-    const edge = geometry === 'polygon' ? { color: theme.colors.background, width: 1 } : null;
-    return [
+    const all: Change[] = [
       ...looks,
-      // A line has no outline.
-      ...(geometry === 'line' ? [] : [{ ...usual, outline: edge }]),
-      { ...usual, palette: { kind: 'sequential', reversed: false } as const },
-    ].map((look) => make('single', look));
+      ...(geometry === 'point' ? [{ ...looks[0], outline: null }] : []),
+      { ...looks[0], palette: { kind: 'sequential', reversed: false } },
+    ];
+    if (geometry !== 'polygon') return all.map((look) => make('single', look));
+    // Between two areas of one colour, the usual grey may not be seen: that of the page is.
+    return all.map((look) => {
+      const spec = make('single', look);
+      const { color, width } = spec.outline as NonNullable<StyleSpec['outline']>;
+      return { ...spec, outline: { color: color ?? theme.colors.background, width } };
+    });
   }
 
   const kind = layer.fields.find(({ name }) => name === field)?.kind;
@@ -128,7 +133,8 @@ function candidates(layer: LayerFacts, field: string | null, context: SuggestCon
     make('size'),
     classes,
     make('color-size', colored, { second: field }),
-    ...(geometry === 'polygon' ? [make('dot-density')] : []),
+    // Dots are small: the strongest colour.
+    ...(geometry === 'polygon' ? [make('dot-density', { palette: { kind: 'series' } })] : []),
     gradient,
     make('size', { opacity: 0.6, size: { min, max: 1.6 * max } }),
     ...others,
@@ -140,12 +146,19 @@ export function suggest(layer: LayerFacts, field: string | null, context: Sugges
   const { theme, freeColors, policies, protectedLayers } = context;
   const limits = layer.url === null ? null : policyFor(layer.url, policies)?.size;
   const within = (points: number) => (limits ? Math.min(Math.max(points, limits.min), limits.max) : points);
+  const settings = { freeColors, labelFonts: [], protectedLayers };
+  const isAllowed = (style: LayerSetting['style']) =>
+    policyProblems(
+      { setting: { ...neutralLayer(layer.key, layer.url), style }, facts: layer },
+      policies,
+      settings,
+    ).length === 0;
+  // Such as a layer whose small numbers are hidden: what is known of its values is not even read.
+  if (!isAllowed(null)) return [];
   const isSound = (spec: StyleSpec) => {
     if (!styleSpecSchema.safeParse(spec).success || diagnose(spec, layer, context).length > 0) return false;
     const renderer = resolve(spec, sampleOf(spec), layer, theme);
-    const setting = { ...neutralLayer(layer.key, layer.url), style: { from: null, spec, renderer } };
-    const settings = { freeColors, labelFonts: [], protectedLayers };
-    return policyProblems({ setting, facts: layer }, policies, settings).length === 0;
+    return isAllowed({ from: null, spec, renderer });
   };
   const all = candidates(layer, field, context).map((spec) => ({
     ...spec,
