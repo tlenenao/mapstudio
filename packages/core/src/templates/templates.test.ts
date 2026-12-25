@@ -99,15 +99,19 @@ test.each(TEMPLATES)(
         const { rows: rowCount } = gridOf(format, 'standard');
         const at = `${format}, ${used.join(' ')}`;
         // By twentieths of a row: a slot may end within a cell, never within a column.
-        const seen = new Set<string>();
+        const seen = new Set<number>();
         let count = 0;
         for (const { col, row, cols, rows } of Object.values<Cells>(slots)) {
           expect([col, cols].every(Number.isInteger), at).toBe(true);
+          // Not at each cell: these are hundreds of thousands.
+          expect(
+            col >= 0 && col + cols <= 12 && row >= 0 && Math.round(20 * (row + rows)) <= 20 * rowCount,
+            at,
+          ).toBe(true);
           for (let c = col; c < col + cols; c++)
             for (let r = Math.round(20 * row); r < Math.round(20 * (row + rows)); r++) {
-              seen.add(`${c} ${r}`);
+              seen.add(12 * r + c);
               count++;
-              expect(c >= 0 && c < 12 && r >= 0 && r < 20 * rowCount).toBe(true);
             }
         }
         expect([seen.size, count], at).toEqual([240 * rowCount, 240 * rowCount]);
