@@ -17,7 +17,13 @@ const layer = parseCapabilities(layerAnswer(repairsIn([['Z01', 1]]), {}, false))
 const CODES = 'ABC';
 const OUTCOMES = ['failed', 'fixed'];
 /** The result over these counts by zone, one list for each query, or for each outcome. Computed once. */
-function resultsOf(model: Indicator, disclosureThreshold: number, more: Partial<DataRequest> = {}) {
+function resultsOf(
+  model: Indicator,
+  disclosureThreshold: number,
+  more: Partial<DataRequest> = {},
+  // The groups of the first indicator of a block, given to the others.
+  keys?: readonly string[],
+) {
   const indicator = { ...model, disclosureThreshold };
   const request: DataRequest = {
     ...neutralRequest(),
@@ -43,7 +49,7 @@ function resultsOf(model: Indicator, disclosureThreshold: number, more: Partial<
     const found =
       known.get(key) ??
       compute({
-        ...{ indicator, request, plan, tables },
+        ...{ indicator, request, plan, tables, ...(keys && { keys }) },
         updatedAt: null,
         queriedAt: '2026-01-15T10:00:00Z',
       });
@@ -54,13 +60,15 @@ function resultsOf(model: Indicator, disclosureThreshold: number, more: Partial<
 /** What a reader sees of each indicator, in order. */
 const listOf = (points: DataResult['points']) =>
   points.map(({ key, value, masked }) => `${key}${masked ? '?' : value}`).join();
-const viewOf = ({ points, total, totalMasked, series = [] }: DataResult) =>
-  `${listOf(points)} ${totalMasked ? '?' : total}${series.map((one) => ` ${one.key} ${listOf(one.points)}`).join('')}`;
+const viewOf = ({ points, total, totalMasked, series = [], seriesMasked }: DataResult) =>
+  `${listOf(points)} ${totalMasked ? '?' : total}${series.map((one) => ` ${one.key} ${listOf(one.points)}`).join('')}${seriesMasked ? ' S?' : ''}`;
 /** The groups that a result protects, be it a single cell. */
-const protectedIn = ({ points, series = [] }: DataResult) =>
-  [points, ...series.map((one) => one.points)].flatMap((some) =>
-    some.flatMap(({ key, masked }) => (masked ? [key] : [])),
-  );
+const protectedIn = ({ points, series, seriesMasked }: DataResult) =>
+  seriesMasked
+    ? points.map(({ key }) => key)
+    : [points, ...(series ?? []).map((one) => one.points)].flatMap((some) =>
+        some.flatMap(({ key, masked }) => (masked ? [key] : [])),
+      );
 const together = ([result, ...others]: DataResult[]) => {
   const shown = maskTogether({ result: result as DataResult, others, reference: null });
   return [shown.result, ...shown.others];
@@ -77,15 +85,50 @@ describe('the indicators of one block', () => {
     expect(shown.map(viewOf)).toEqual(['C70,A?,B? ?', 'C40,A?,B? ?']);
     for (const one of shown) expect(dataResultSchema.safeParse(one).error?.issues).toBe(undefined);
   });
-  test('the same groups hidden everywhere, or none: nothing changes', () => {
+  test('the same groups hidden everywhere: the totals go too, or what they leave would be compared', () => {
+    const small = resultsOf(REPAIRS, 3);
+    // Eleven less 5 are 6 repairs in B and C, four less none are 4 failures: one repair of each did not fail.
+    const [repairs, failures] = [small([5, 4, 2]), small([0, 3, 1])];
+    expect([repairs, failures].map(viewOf)).toEqual(['A5,B?,C? 11', 'B?,C? 4']);
+    expect(together([repairs, failures]).map(viewOf)).toEqual(['A5,B?,C? ?', 'B?,C? ?']);
+  });
+  test('a zone that the first one does not have: the others of the next one would say that it is a 0', () => {
+    // Zone C has 2 repairs and no failure. A alone visible would then give 4 repairs to B, of which 3 failed.
+    const failures = resultsOf(REPAIRS, 3)([5, 3, 0]);
+    const rate = resultsOf(FAILURE_RATE, 3, {}, ['A', 'B'])([5, 3, 0], [5, 4, 2]);
+    expect([failures, rate].map(viewOf)).toEqual([
+      'A5,B3 8',
+      expect.stringContaining('A100,B?,__others__? '),
+    ]);
+    expect(together([failures, rate]).map(viewOf)).toEqual(['A?,B? ?', 'A?,B? ?']);
+  });
+  test('« Autres » hidden for the year before with a total: the whole comparison goes, not the period', () => {
+    const others = { key: OTHERS, label: 'Autres', value: 9, previous: null, previousMasked: true as const };
+    const one: DataResult = {
+      ...counts([50]),
+      ...{ compare: 'previous-year', previousTotal: null, previousTotalMasked: true },
+      points: [{ key: 'A', label: 'A', value: 50, previous: 40 }, others],
+    };
+    const whole: DataResult = {
+      ...one,
+      ...{ previousTotal: 90, previousTotalMasked: undefined },
+      points: one.points.map(({ key, label, value }) => ({ key, label, value, previous: 45 })),
+    };
+    for (const { points } of together([one, whole]))
+      expect(points).toMatchObject([50, 9].map((value) => ({ value, previous: null, previousMasked: true })));
+  });
+  test('no row at all in a crossed table hides nothing beside it', () => {
+    const byOutcome = { splitBy: { kind: 'dimension', dimension: 'outcome', limit: 4 } } as const;
+    const empty = resultsOf(REPAIRS, 5, byOutcome)([], []);
+    const shown = { result: empty, others: [counts([40, 0, 0])], reference: null };
+    expect(empty.series).toEqual([]);
+    expect(maskTogether(shown)).toBe(shown);
+  });
+  test('no group hidden: nothing changes', () => {
     for (const lists of [
       [
         [50, 60, 70],
         [20, 30, 40],
-      ],
-      [
-        [2, 6, 70],
-        [3, 7, 40],
       ],
     ]) {
       const [result, other] = lists.map((list) => counts(list)) as [DataResult, DataResult];
@@ -175,22 +218,68 @@ describe('the indicators of one block', () => {
   });
 });
 
-/** Every case: the small numbers behind a hidden group that the whole block makes certain. */
+test('more zones than the limit, all protected: the others of a single indicator do not tell it', () => {
+  const groupBy = { kind: 'dimension', dimension: 'zone', limit: 2 } as const;
+  const all = resultsOf(REPAIRS, 3, { groupBy });
+  const beside = resultsOf(REPAIRS, 3, { groupBy }, ['A', 'B']);
+  const block = (repairs: number[], failed: number[]) =>
+    together([all(repairs), beside(failed), beside(repairs.map((n, i) => n - (failed[i] ?? 0)))]).map(viewOf);
+  // Two repairs in each zone, of which one failed.
+  expect(block([2, 2, 2], [1, 1, 1])).toEqual(Array(3).fill('A?,B? ?'));
+  expect(block([2, 2, 2], [1, 1, 1])).toEqual(block([2, 2, 0], [1, 1, 0]));
+});
+
+const BLOCKS = [
+  ...(['all, failed', 'failed, all', 'all, rate', 'rate, failed', 'failed, rate'] as const),
+  ...(['all, failed, rate', 'all, failed, fixed'] as const),
+  ...(['crossed, all', 'crossed, failed', 'crossed, rate', 'crossed, failed, rate'] as const),
+];
+const isLong = !!process.env.DISCLOSURE_LONG;
+/** Every case up to these sizes: the small numbers behind a hidden group that the whole block makes certain. */
 test.each(
   [
     { threshold: 3, groups: 2, most: 10, inside: 5 },
-    { threshold: 3, groups: 3, most: 6, inside: 4 },
+    // Inside: large enough for a visible group beside two hidden ones.
+    { threshold: 3, groups: 3, most: 6, inside: 5 },
     { threshold: 5, groups: 2, most: 14, inside: 8 },
-  ].flatMap((sizes) => [
-    { ...sizes, first: 'plain' },
-    { ...sizes, first: 'crossed' },
-  ]),
+    // Minutes: DISCLOSURE_LONG=1 pnpm exec vitest run together.test.ts
+    ...(isLong
+      ? [
+          { threshold: 3, groups: 3, most: 9, inside: 7 },
+          { threshold: 4, groups: 3, most: 8, inside: 7 },
+          { threshold: 5, groups: 3, most: 9, inside: 8 },
+          { threshold: 5, groups: 2, most: 18, inside: 13 },
+        ]
+      : []),
+  ].flatMap((sizes) =>
+    (sizes.groups === 3 ? [9, 2] : [9]).flatMap((limit) =>
+      BLOCKS.filter((name) => isLong || limit === 9 || !name.startsWith('crossed')).map((name) => ({
+        ...sizes,
+        limit,
+        name,
+      })),
+    ),
+  ),
 )(
-  'threshold $threshold, $groups groups, the first indicator $first: the block gives no small count away',
+  'threshold $threshold, $groups groups, at most $limit shown, $name: the block gives no small count away',
   (sizes) => {
-    const { threshold, groups, most, inside, first } = sizes;
-    const [count, rate] = [resultsOf(REPAIRS, threshold), resultsOf(FAILURE_RATE, threshold)];
+    const { threshold, groups, most, inside, limit, name } = sizes;
+    const groupBy = { kind: 'dimension', dimension: 'zone', limit } as const;
+    const known = new Map<string, ReturnType<typeof resultsOf>>();
+    /** Over these groups when they are given: those of the first indicator. */
+    const over = (model: Indicator, keys?: string[]) => {
+      const name = `${model.id} ${keys}`;
+      const found = known.get(name) ?? resultsOf(model, threshold, { groupBy }, keys);
+      known.set(name, found);
+      return found;
+    };
+    const besides = (main: DataResult, ...others: (readonly [Indicator, ...number[][]])[]) => {
+      const keys = main.points.map(({ key }) => key);
+      return [main, ...others.map(([model, ...lists]) => over(model, keys)(...lists))];
+    };
+    const count = over(REPAIRS);
     const byOutcome = resultsOf(REPAIRS, threshold, {
+      groupBy,
       splitBy: { kind: 'dimension', dimension: 'outcome', limit: 4 },
     });
     const fixedOf = (all: number[], some: number[]) => all.map((n, i) => n - (some[i] ?? 0));
@@ -198,58 +287,61 @@ test.each(
     const states = Array.from({ length: most + 1 }, (_, all) =>
       Array.from({ length: all + 1 }, (_, some) => [all, some] as const),
     ).flat();
-    const blocks: Record<string, (all: number[], some: number[]) => DataResult[]> = {
-      'all, failed': (all, some) => [count(all), count(some)],
-      'all, rate': (all, some) => [count(all), rate(some, all)],
-      'failed, rate': (all, some) => [count(some), rate(some, all)],
-      'all, failed, rate': (all, some) => [count(all), count(some), rate(some, all)],
-      'all, failed, fixed': (all, some) => [count(all), count(some), count(fixedOf(all, some))],
+    const blocks: Record<(typeof BLOCKS)[number], (all: number[], some: number[]) => DataResult[]> = {
+      'all, failed': (all, some) => besides(count(all), [REPAIRS, some]),
+      'all, rate': (all, some) => besides(count(all), [FAILURE_RATE, some, all]),
+      // A zone without a failure is not in the first one.
+      'failed, all': (all, some) => besides(count(some), [REPAIRS, all]),
+      'rate, failed': (all, some) => besides(over(FAILURE_RATE)(some, all), [REPAIRS, some]),
+      'failed, rate': (all, some) => besides(count(some), [FAILURE_RATE, some, all]),
+      'all, failed, rate': (all, some) => besides(count(all), [REPAIRS, some], [FAILURE_RATE, some, all]),
+      'all, failed, fixed': (all, some) =>
+        besides(count(all), [REPAIRS, some], [REPAIRS, fixedOf(all, some)]),
       // What a crossed table protects in its cells, the others may give back.
-      'crossed, all': (all, some) => [byOutcome(some, fixedOf(all, some)), count(all)],
-      'crossed, failed': (all, some) => [byOutcome(some, fixedOf(all, some)), count(some)],
-      'crossed, rate': (all, some) => [byOutcome(some, fixedOf(all, some)), rate(some, all)],
-      'crossed, failed, rate': (all, some) => [
-        ...[byOutcome(some, fixedOf(all, some)), count(some), rate(some, all)],
-      ],
+      'crossed, all': (all, some) => besides(byOutcome(some, fixedOf(all, some)), [REPAIRS, all]),
+      'crossed, failed': (all, some) => besides(byOutcome(some, fixedOf(all, some)), [REPAIRS, some]),
+      'crossed, rate': (all, some) => besides(byOutcome(some, fixedOf(all, some)), [FAILURE_RATE, some, all]),
+      'crossed, failed, rate': (all, some) =>
+        besides(byOutcome(some, fixedOf(all, some)), [REPAIRS, some], [FAILURE_RATE, some, all]),
     };
-    for (const [name, block] of Object.entries(blocks)) {
-      if (name.startsWith('crossed') !== (first === 'crossed')) continue;
-      const possible = new Map<string, Set<number>[]>();
-      // By what the crossed table says alone: this is checked with `compute`.
-      const known = new Map<string, Set<number>[]>();
-      const seen: { view: string; alone: string; secrets: boolean[] }[] = [];
-      for (let i = 0; i < states.length ** groups; i++) {
-        const zones = Array.from(
-          { length: groups },
-          (_, k) => states[Math.floor(i / states.length ** k) % states.length] as (typeof states)[number],
-        );
-        const results = block(
-          zones.map(([all]) => all),
-          zones.map(([, some]) => some),
-        );
-        const view = together(results).map(viewOf).join(' | ');
-        const values = zones.flatMap(([all, some]) => [all, some, all - some]);
-        const alone = first === 'crossed' ? viewOf(results[0] as DataResult) : '';
-        for (const [found, key] of [[possible, view] as const, [known, alone] as const]) {
-          const sets = found.get(key) ?? values.map(() => new Set<number>());
-          for (const [k, value] of values.entries()) sets[k]?.add(value);
-          found.set(key, sets);
-        }
-        // At the edge of the enumeration a single case is left, whatever is shown.
-        if (zones.some(([all]) => all > inside)) continue;
-        const hidden = new Set(results.flatMap(protectedIn));
-        const isSecret = (value: number, k: number) =>
-          value > 0 && value < threshold && hidden.has(CODES[Math.floor(k / 3)] as string);
-        seen.push({ view, alone, secrets: values.map(isSecret) });
-      }
-      expect(seen.filter(({ secrets }) => secrets.includes(true)).length).toBeGreaterThan(100);
-      const leaks = seen.filter(({ view, alone, secrets }) =>
-        secrets.some(
-          (isSecret, k) =>
-            isSecret && possible.get(view)?.[k]?.size === 1 && known.get(alone)?.[k]?.size !== 1,
-        ),
+    const block = blocks[name];
+    const possible = new Map<string, Set<number>[]>();
+    const seen: { view: string; secrets: boolean[] }[] = [];
+    for (let i = 0; i < states.length ** groups; i++) {
+      const zones = Array.from(
+        { length: groups },
+        (_, k) => states[Math.floor(i / states.length ** k) % states.length] as (typeof states)[number],
       );
-      expect(leaks.map(({ view }) => `${name}: ${view}`)).toEqual([]);
+      const results = block(
+        zones.map(([all]) => all),
+        zones.map(([, some]) => some),
+      );
+      const view = together(results).map(viewOf).join(' | ');
+      const values = zones.flatMap(([all, some]) => [all, some, all - some]);
+      const sets = possible.get(view) ?? values.map(() => new Set<number>());
+      for (const [k, value] of values.entries()) sets[k]?.add(value);
+      possible.set(view, sets);
+      // At the edge of the enumeration a single case is left, whatever is shown.
+      if (zones.some(([all]) => all > inside)) continue;
+      const hidden = new Set(
+        results.flatMap((one) => {
+          const keys = protectedIn(one);
+          const folded = [...CODES].filter((code) => !one.points.some(({ key }) => key === code));
+          return keys.includes(OTHERS) ? [...keys, ...folded] : keys;
+        }),
+      );
+      const isSecret = (value: number, k: number) =>
+        value > 0 && value < threshold && hidden.has(CODES[Math.floor(k / 3)] as string);
+      seen.push({ view, secrets: values.map(isSecret) });
     }
+    expect(seen.filter(({ secrets }) => secrets.includes(true)).length).toBeGreaterThan(100);
+    // Known, see ADR 73: beyond the limit, a block that shows no value at all can still tell equal zones.
+    const isBlank = (view: string) => limit < groups && !/\d/.test(view);
+    const leaks = seen.filter(
+      ({ view, secrets }) =>
+        !isBlank(view) && secrets.some((isSecret, k) => isSecret && possible.get(view)?.[k]?.size === 1),
+    );
+    expect(leaks.map(({ view }) => `${name}: ${view}`)).toEqual([]);
   },
+  isLong ? 1_200_000 : 15_000,
 );

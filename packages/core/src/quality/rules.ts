@@ -240,7 +240,7 @@ const masked: Rule = ({ items, input }) =>
     if (!result) return [];
     const count =
       pointsOf(result).filter((point) => point.masked || point.previousMasked).length +
-      Number(result.totalMasked || result.previousTotalMasked || false);
+      Number(result.totalMasked || result.previousTotalMasked || result.seriesMasked);
     return count > 0 ? [inform('masked', item, { count })] : [];
   });
 const provisional: Rule = ({ items, input }) =>

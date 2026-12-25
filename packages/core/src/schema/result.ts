@@ -75,6 +75,8 @@ export const dataResultSchema = z
       )
       .max(12)
       .optional(),
+    // All of it protected: `series` is then empty, as it is when there is no row at all.
+    seriesMasked: z.literal(true).optional(),
     source: z.strictObject({
       label: z.string(),
       updatedAt: z.iso.datetime().nullable(),
@@ -84,6 +86,9 @@ export const dataResultSchema = z
   .refine((result) => !result.totalMasked || result.total === null, { error: 'a masked total must be null' })
   .refine((result) => !result.previousTotalMasked || result.previousTotal == null, {
     error: 'a masked total must be null',
+  })
+  .refine((result) => !result.seriesMasked || result.series?.length === 0, {
+    error: 'masked series must be empty',
   })
   .refine(
     ({ points, series }) =>

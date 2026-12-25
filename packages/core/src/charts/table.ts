@@ -65,7 +65,7 @@ export function tableOf(input: ChartInput, decor: TableDecor): TableView {
   const longest = max(values.map(Math.abs));
   const [low, high] = [Math.min(...values), Math.max(...values)];
   const compared = result.compare !== 'none';
-  const lines = decor.sparkline && split?.kind === 'time' && !result.totalMasked ? (series ?? []) : [];
+  const lines = decor.sparkline && split?.kind === 'time' && !result.totalMasked ? series : undefined;
   const first =
     grouping.kind === 'time'
       ? UNITS[grouping.unit]
@@ -82,7 +82,7 @@ export function tableOf(input: ChartInput, decor: TableDecor): TableView {
       ...(compared
         ? [{ name: 'Évolution', align: 'right', kind: decor.arrows ? 'change' : 'number' } as const]
         : []),
-      ...(lines.length > 0 ? [{ name: 'Tendance', align: 'left', kind: 'spark' } as const] : []),
+      ...(lines ? [{ name: 'Tendance', align: 'left', kind: 'spark' } as const] : []),
       ...others.map((other) => ({ name: headOf(other), align: 'right', kind: 'number' }) as const),
     ],
     rows: marks.map(({ key, label, value, previous, masked }) => {
@@ -92,14 +92,14 @@ export function tableOf(input: ChartInput, decor: TableDecor): TableView {
       const word = !change ? null : change.amount > 0 ? 'hausse' : change.amount < 0 ? 'baisse' : 'stable';
       const good = (word === 'hausse') === (direction === 'up-is-good');
       // Added up, the values of a protected row would give it away.
-      const months = masked ? [] : lines.map((one) => one.points.find((point) => point.key === key));
+      const months = masked ? [] : (lines ?? []).map((one) => one.points.find((point) => point.key === key));
       const spark = months.map((month) => month?.value ?? null);
       const hatched = months.flatMap((month, i) => (month?.masked ? [i] : []));
       const ends = spark.filter((one) => one !== null);
       const trend =
         ends.length > 0
           ? `de ${write(ends[0] as number, result)} à ${write(ends.at(-1) as number, result)}${hatched.length > 0 ? ` (${PROTECTED})` : ''}`
-          : hatched.length > 0
+          : hatched.length > 0 || (lines && result.seriesMasked && !masked)
             ? 'protégé'
             : null;
       return {
@@ -117,7 +117,7 @@ export function tableOf(input: ChartInput, decor: TableDecor): TableView {
                       : MISSING,
               ]
             : []),
-          ...(lines.length > 0 ? [trend] : []),
+          ...(lines ? [trend] : []),
           ...beside.map(({ textOf }) => textOf(key)),
         ],
         ...(decor.bars && value !== null ? { bar: longest === 0 ? 0 : value / longest } : {}),

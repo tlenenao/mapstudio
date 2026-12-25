@@ -572,16 +572,38 @@ export function compute({
     if (!request.spread || point.masked || key === OTHERS) return point;
     return { ...point, ...spreadOf(groupsOf('current', 'value').rows.get(key) ?? nothing, threshold) };
   });
-  function seriesOf(by: SplitBy, axis: Axis, arranged: typeof rows): Pick<DataResult, 'split' | 'series'> {
+  function seriesOf(
+    by: SplitBy,
+    axis: Axis,
+    arranged: typeof rows,
+  ): Pick<DataResult, 'split' | 'series' | 'seriesMasked'> {
     const [cells, compared] = [cellValues('current'), cellValues('previous')];
-    return {
-      split: groupingOf(by),
-      series: orderOf(arranged, axis).map(({ key, rank }) => ({
-        key,
-        label: labelOf(key, axis.labels.get(key)),
-        points: pointsOf(cells(rank), compared(rank)),
-      })),
-    };
+    const all = orderOf(arranged, axis).map(({ key, rank }) => ({
+      key,
+      label: labelOf(key, axis.labels.get(key)),
+      points: pointsOf(cells(rank), compared(rank)),
+    }));
+    const split = groupingOf(by);
+    if (all.length === 0) return { split, series: all };
+    // A column is there because it is not empty, and a visible 0 says that the hidden cells beside it are not: with
+    // nothing else in a period, three hidden cells and a total of 3 are 1, 1 and 1.
+    const cellsOf = all.flatMap(({ points }) => points);
+    const tells = cellsOf.some(({ masked }) => masked) && !cellsOf.some(({ value }) => value);
+    const tellsBefore =
+      cellsOf.some(({ previousMasked }) => previousMasked) && !cellsOf.some(({ previous }) => previous);
+    // The whole comparison is then hidden, with the columns that only the year before has. Those of time are always there.
+    const series = tellsBefore
+      ? all
+          .filter(({ points }) => by.kind === 'time' || points.some(({ value, masked }) => value || masked))
+          .map((one) => ({
+            ...one,
+            points: one.points.map((point) => ({ ...point, previous: null, previousMasked: true as const })),
+          }))
+      : all;
+    // The others alone say no more than the rows, but would be hidden for some values of the other period only.
+    if (tells || (threshold !== null && series.every(({ key }) => key === OTHERS)))
+      return { split, series: [], seriesMasked: true };
+    return { split, series };
   }
   const totalOf = (series: Series) =>
     rows[series]?.totalHidden ? undefined : ratio((term) => groupsOf(series, term).total);
