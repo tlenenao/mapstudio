@@ -54,3 +54,8 @@ export const documentOf = (
     metadata: { author: 'Zoé (Exemple) <équipe>', date: '2025-01-15T10:20:30.000Z', revision: 7 },
     ...changes,
   });
+// Not parsed: the schema only takes one page.
+export const documentOfPages = (...pages: ComputedBlock[][]): ComputedDocument => ({
+  ...documentOf(),
+  pages: pages.flatMap((blocks) => documentOf(blocks).pages),
+});

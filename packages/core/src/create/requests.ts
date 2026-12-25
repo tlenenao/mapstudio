@@ -7,7 +7,6 @@ import {
   type Indicator,
   neutralRequest,
   type Period,
-  pageOf,
   type SplitBy,
   type TimeUnit,
 } from '../schema/index.ts';
@@ -207,8 +206,10 @@ export function askFor(
   return { ...request, ...own, ...(isPeers ? { entity: null } : {}) };
 }
 
-/** Those of the blocks of the page, in their order. */
-export const requestsIn = (definition: Definition): DataRequest[] =>
-  pageOf(definition).blocks.flatMap((block) =>
-    'data' in block && block.data.from === 'catalogue' ? [block.data.request] : [],
+/** Those of the blocks of every page, in their order. */
+export const requestsIn = ({ pages }: Definition): DataRequest[] =>
+  pages.flatMap(({ blocks }) =>
+    blocks.flatMap((block) =>
+      'data' in block && block.data.from === 'catalogue' ? [block.data.request] : [],
+    ),
   );
