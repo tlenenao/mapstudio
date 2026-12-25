@@ -163,6 +163,14 @@ export function adviceFor(
         kind === 'locator-map' && options.highlight === null && loaded.result.points.length > 1;
       return [{ kind, problem: lacksEntity ? ('needs-entity' as const) : null }];
     }
+    // A single map does not read the second grouping.
+    if (
+      problem === 'needs-series' &&
+      data.from === 'catalogue' &&
+      data.request.splitBy &&
+      !loaded.result.split
+    )
+      return [{ kind, problem: null }];
     // Choosing it asks for the spread.
     const isEnough = problem === 'needs-spread' && kind !== chosen && data.from === 'catalogue';
     return [{ kind, problem: isEnough && mayAskSpread(data.request, indicator) ? null : problem }];

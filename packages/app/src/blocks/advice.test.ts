@@ -196,6 +196,24 @@ test('from a map to bars and back, without what the contours were', () => {
     data: { request: { groupBy: { dimension: 'zone' } } },
   });
 });
+test('from a map that did not read the second grouping, no form is refused for the lack of it', () => {
+  const block = chartFor('where');
+  if (block.data.from !== 'catalogue') throw new Error('typed');
+  const problemOf = () =>
+    adviceFor('related', block, few, REPAIRS, DRAWN).find(({ kind }) => kind === 'heatmap')?.problem;
+  expect(problemOf()).toBe('needs-series');
+  const splitBy = { kind: 'dimension', dimension: 'outcome', limit: 5 } as const;
+  block.data.request.splitBy = splitBy;
+  expect(problemOf()).toBeNull();
+  // Read, and there is none.
+  const split = { kind: 'dimension', dimension: 'outcome', name: 'Issue' } as const;
+  const none = loadedOf({ ...few.result, split, series: [] });
+  expect(
+    adviceFor('related', block, none, REPAIRS, DRAWN).find(({ kind }) => kind === 'heatmap')?.problem,
+  ).toBe('no-data');
+  askAgain(block, 'who-leads', REPAIRS, PAGE, few);
+  expect(block).toMatchObject({ data: { request: { splitBy } } });
+});
 test('a map takes the first grouping that has contours', () => {
   const [zone] = REPAIRS.dimensions as [Indicator['dimensions'][number]];
   const sector = { ...zone, id: 'sector', zoning: 'sector', field: 'sector_code' };

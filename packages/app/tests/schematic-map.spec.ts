@@ -323,6 +323,12 @@ test('one small map for each series of 2,000 zones: refused at once, without rea
   const box = settings(page).getByRole('checkbox', { name: 'Un petit graphique par série' });
   await expect(box).toBeChecked();
   await expectAccessible(page);
+  // Followed: one map, which asks for its zones only. The second grouping stays for another form.
+  await settings(page).getByText('Un petit graphique par série', { exact: true }).click();
+  await expect(map(page, /^Carte schématique\. .* 1996.valeurs\./)).toBeVisible();
+  expect(figures(portal).length).toBeGreaterThan(0);
+  expect(JSON.stringify(figures(portal))).not.toContain('outcome');
+  await expect(settings(page).getByRole('button', { name: /Second regroupement$/ })).toContainText('Issue');
 });
 test('a map of one zone, before it is chosen: the setting that it names is there', async ({
   page,
@@ -337,6 +343,20 @@ test('a map of one zone, before it is chosen: the setting that it names is there
     .click();
   await page.getByRole('option', { name: 'Indigo', exact: true }).click();
   await expect(map(page, /Indigo, parmi \d zones\.$/)).toBeVisible();
+});
+test('contours that failed: the setting that the map of one zone names is there', async ({
+  page,
+  portal,
+  service,
+}) => {
+  portal.tables[ZONES.source.layerUrl] = null;
+  service.seed(ID, pageWith(['schematic-map']));
+  await open(page);
+  await select(page);
+  await expect(
+    form(page, 'Carte de situation').getByRole('button', { name: 'Carte de situation' }),
+  ).toHaveAccessibleDescription(/Mettre en avant/);
+  await expect(settings(page).getByRole('button', { name: /Mettre en avant$/ })).toBeVisible();
 });
 test('too many zones: a sentence, and no part of a map', async ({ page, portal, service }) => {
   portal.tables[ZONES.source.layerUrl] = Array.from({ length: 2001 }, (_, i) => ({

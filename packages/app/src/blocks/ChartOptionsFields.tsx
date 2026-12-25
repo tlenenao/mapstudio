@@ -335,11 +335,11 @@ export function ChartOptionsFields({
     edit((block) => {
       if (block.type === 'chart') recipe(block.options);
     }, field);
-  // No more than what the chart shows: a protected group is not told from the others when none is drawn.
+  // A protected group is not told from the others when that is why none is drawn. Refused for another reason, the chart
+  // may only lack the one that is chosen here.
   const refusal = input && chartRefusal(kind, input);
-  // Refused until one is chosen: it is chosen here.
   const points =
-    input && (!refusal || refusal === 'needs-entity')
+    input && refusal !== 'all-masked' && refusal !== 'masked-values'
       ? input.result.points.flatMap(({ key, label, value }) => (value === null ? [] : [{ key, label }]))
       : [];
   const hidden = input ? hiddenAnnotations(kind, input) : [];

@@ -95,6 +95,20 @@ test('a map asks for every zone, whatever limit is saved: the other forms keep t
   );
   expect(series?.request.groupBy).toEqual({ kind: 'time', unit: 'month' });
 });
+test('a single map does not ask for the second grouping, which stays in the block', () => {
+  const splitBy = { kind: 'dimension', dimension: 'outcome', limit: 5 } as const;
+  const chart = block({ groupBy: { kind: 'dimension', dimension: 'zone', limit: 4 }, splitBy });
+  const splits = (kind: string, multiples: boolean) =>
+    asksOf({ ...chart, kind, options: { ...neutralOptions(), multiples } } as Block, page(), known).map(
+      ({ request }) => request.splitBy,
+    );
+  expect(splits('schematic-map', false)).toEqual([null]);
+  expect(splits('schematic-map', true)).toEqual([splitBy]);
+  // It never draws several.
+  expect(splits('locator-map', true)).toEqual([null]);
+  expect(splits('bar', false)).toEqual([splitBy]);
+  expect(chart).toMatchObject({ data: { request: { splitBy } } });
+});
 test('an indicator that is not read yet has its ask all the same', () => {
   const [main, other] = asksOf(block({ with: ['parts@1'] }), page(), new Map());
   expect([main?.indicator, other?.indicator, other?.ref]).toEqual([undefined, undefined, 'parts@1']);

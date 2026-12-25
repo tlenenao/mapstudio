@@ -78,6 +78,12 @@ export function asksOf(
   // A zone left out of a map would look like one without data: they are all asked for, and the rows without a zone.
   if (block.type === 'chart' && block.kind === 'schematic-map' && asked.groupBy.kind === 'dimension')
     asked.groupBy = { ...asked.groupBy, limit: MAX_ZONES + 1 };
+  // The one of a single map draws nothing: crossed with every zone, it would take long, and protect more of them.
+  if (
+    block.type === 'chart' &&
+    (block.kind === 'locator-map' || (block.kind === 'schematic-map' && !block.options.multiples))
+  )
+    asked.splitBy = null;
   const ask = (role: Ask['role'], ref: string, changes: Partial<DataRequest> = {}): Ask => ({
     ...{ role, ref, period, entity, indicator: indicators.get(ref) },
     request: { ...asked, indicator: ref, with: [], reference: null, ...changes },

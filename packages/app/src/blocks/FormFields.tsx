@@ -256,10 +256,8 @@ export function FormFields({
         <p>{`${texts.blocks.kinds[kind]}. ${noteOf(kind, missingCharts().includes(kind) ? 'not-loaded' : 'unavailable')}`}</p>
       )}
       {/* From what is asked only: nothing tells which group is protected. */}
-      {loaded &&
-        binding.from === 'catalogue' &&
-        binding.request.splitBy &&
-        binding.request.with.length > 0 &&
+      {loaded?.result.split &&
+        loaded.others.length > 0 &&
         chartRefusal(kind, chartInputOf(loaded, options)) === 'all-masked' && (
           <p className={styles.note}>{say.maskedTogether}</p>
         )}

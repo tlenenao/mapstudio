@@ -645,6 +645,14 @@ describe('in a page', async () => {
       resolve(north);
       await tab.expectShown({ status: 'ready', loaded: { result: { total: 240 }, shapes: north } });
     });
+    test('a map that becomes bars waits too: its figures are not those of the bars', async () => {
+      tab.shapes.mockResolvedValue(contours('north'));
+      tab.show(map(2024));
+      await tab.expectShown({ status: 'ready' });
+      tab.run.mockImplementation(never);
+      tab.show(map(2024, {}, 'grouped-bar'));
+      await vi.waitFor(() => expect(tab.last()).toEqual({ status: 'loading' }));
+    });
     describe('one small map for each series', () => {
       const many = (count: number): ZoneShapes => ({
         zoning: 'zone',

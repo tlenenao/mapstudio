@@ -71,8 +71,8 @@ function same(a: BlockData | undefined, b: BlockData): boolean {
 }
 /**
  * `before` itself when nothing changed: the editor composes the page again at each new Map.
- * `now`: the block, its data, and the reference of its indicator, whose last value alone can wait there. `isMap`: not
- * one without contours, which would be said to be missing while they are read.
+ * `now`: the block, its data, and the reference of its indicator, whose last value alone can wait there. Nor
+ * from a map to another form, or back: what the first one did not read would be said to be missing.
  */
 export function follow(
   before: Results,
@@ -83,7 +83,7 @@ export function follow(
       const old = before.get(id);
       const previous = data.status === 'loading' ? shownIn(old) : undefined;
       const next: BlockData =
-        previous?.result.indicator === indicator && (!isMap || previous.shapes)
+        previous?.result.indicator === indicator && !isMap === !previous.shapes
           ? { status: 'loading', previous }
           : data;
       return [id, old && same(old, next) ? old : next] as const;
