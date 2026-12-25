@@ -8,12 +8,14 @@ export function Dialog({
   onClose,
   children,
   actions,
+  isWide = false,
 }: {
   title: string;
   isOpen: boolean;
   onClose: () => void;
   children: ReactNode;
   actions: ReactNode;
+  isWide?: boolean;
 }): ReactNode {
   return (
     <ModalOverlay
@@ -23,7 +25,7 @@ export function Dialog({
         if (!open) onClose();
       }}
     >
-      <Modal className={`${styles.modal}`}>
+      <Modal className={`${styles.modal} ${isWide ? styles.wide : ''}`}>
         <AriaDialog className={`${styles.dialog}`}>
           <Heading slot="title" className={`${styles.title}`}>
             {title}

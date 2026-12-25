@@ -61,6 +61,8 @@ export const versionSummarySchema = z.strictObject({
   id: uuidSchema,
   name: z.string(),
   revision: revisionSchema,
+  // The username of who named it.
+  author: z.string(),
   createdAt: momentSchema,
 });
 export type VersionSummary = z.infer<typeof versionSummarySchema>;

@@ -42,6 +42,8 @@ export function TextField({
       onKeyDown={(event) => {
         // While a character is being composed, Enter only accepts it.
         if (event.key === 'Enter' && !event.nativeEvent.isComposing) commit();
+        // React Aria keeps every key heard here: the dialog around would not close.
+        if (event.key === 'Escape') event.continuePropagation();
       }}
     >
       <Label className={`${styles.label}`}>{label}</Label>

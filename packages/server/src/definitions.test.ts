@@ -155,7 +155,7 @@ describeWithDatabase('definitions', () => {
   test('restores revision 1 from revision 5 as revision 6, without erasing anything', async () => {
     const url = await open(amber);
     const version = await amber('POST', `${url}/versions`, { name: 'Première' });
-    expect(version).toMatchObject({ status: 201, body: { name: 'Première', revision: 1 } });
+    expect(version).toMatchObject({ status: 201, body: { name: 'Première', revision: 1, author: 'amber' } });
     for (let i = 1; i < 5; i++) await amber('PATCH', url, retitle(`Titre ${i}`, i));
     const before = await changesOf(url);
     service.clock.now += 1000;
