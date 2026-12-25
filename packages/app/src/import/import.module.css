@@ -134,3 +134,6 @@
   width: 3rem;
   color: var(--ms-color-muted);
 }
+.kept {
+  min-height: 1lh;
+}

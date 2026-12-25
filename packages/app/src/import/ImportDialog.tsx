@@ -102,6 +102,7 @@ export function ImportDialog({
   // On the page, the steps are those of its history: only those that were made here are undone here.
   const [before] = useState(() => store.getState().history.past.length);
   const undone = useRef(0);
+  const written = useRef<HTMLDivElement>(null);
   // What follows once the person gives up the table.
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const [form, setForm] = useState<Form>('table');
@@ -217,9 +218,17 @@ export function ImportDialog({
     event.preventDefault();
     travel(command.kind === 'undo');
   };
+  /** What a cell refused is still in it: the person goes back to it and its reason, and nothing else happens. */
+  const goToRefused = (): boolean => {
+    const cell = written.current?.querySelector<HTMLElement>('td [aria-invalid=true]');
+    cell?.focus();
+    return !!cell;
+  };
   /** Asks first when something was written. */
   const leave = (go: () => void) => {
-    if (draft && !draft.isKept && steps.current.past.length > 0) setLeaving(() => go);
+    const isRefused = goToRefused();
+    if (kept && isRefused) return;
+    if (!kept && draft && !draft.isKept && (isRefused || steps.current.past.length > 0)) setLeaving(() => go);
     else go();
   };
   const change = (action: Action, recipe: (draft: Definition) => void, field?: string) => {
@@ -352,7 +361,7 @@ export function ImportDialog({
   const isReused = draft?.isKept === true;
   const editor = table && (
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys of what is inside, wherever the focus is.
-    <div className={styles.stack} onKeyDown={onKeyDown}>
+    <div ref={written} className={styles.stack} onKeyDown={onKeyDown}>
       {read && (
         <>
           {sheetOf(read)}
@@ -441,7 +450,7 @@ export function ImportDialog({
         onClose={() => leave(onClose)}
         actions={
           kept ? (
-            <Button variant="primary" onPress={onClose}>
+            <Button variant="primary" onPress={() => leave(onClose)}>
               {say.close}
             </Button>
           ) : draft ? (
@@ -462,6 +471,7 @@ export function ImportDialog({
                 variant="primary"
                 isDisabled={missing.length > 0 || isTooLong}
                 onPress={() => {
+                  if (goToRefused()) return;
                   if (onAdd(draft.table, chosen)) onClose();
                   else setError(say.notAdded);
                 }}

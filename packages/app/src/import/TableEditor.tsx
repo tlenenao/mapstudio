@@ -258,8 +258,9 @@ export function TableEditor({
           <tbody>{shown.map(line)}</tbody>
         </table>
       </div>
-      {/* Always mounted: a region added with its text may not be announced. */}
-      <p role="alert" className={styles.error}>
+      {/* Always mounted: a region added with its text may not be announced. Its line too, or the button being pressed would
+      move away from the pointer when the text comes. */}
+      <p role="alert" className={`${styles.error} ${styles.kept}`}>
         {error}
       </p>
       <div className={styles.row}>

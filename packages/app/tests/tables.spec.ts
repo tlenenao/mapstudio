@@ -226,6 +226,12 @@ test('nothing that was there goes away without a word', async ({ page, service }
   await expect(dialog(page).getByRole('alert').filter({ hasText: 'Écrivez un nombre' })).toBeVisible();
   await expect(cell(page, 2, 3).getByRole('textbox')).toBeFocused();
   await expect(cell(page, 2, 3).getByRole('textbox')).toHaveValue('1e400');
+  // Nor is the table added without it.
+  await add(page).click();
+  await expect(cell(page, 2, 3).getByRole('textbox')).toBeFocused();
+  await expect(cell(page, 2, 3).getByRole('textbox')).toHaveValue('1e400');
+  await expect(dialog(page).getByRole('alert').filter({ hasText: 'Écrivez un nombre' })).toBeVisible();
+  await expect(blocks(page)).toHaveCount(0);
   // The first Escape is for the cell, the second one for the dialog.
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
@@ -248,6 +254,10 @@ test('nothing that was there goes away without a word', async ({ page, service }
   await expect(cell(page, 1, 3)).toHaveText('1,234');
   await page.keyboard.press('Control+z');
   await expect(cell(page, 1, 3)).toHaveText('1,234');
+  await page.keyboard.type('douze');
+  await dialog(page).getByRole('button', { name: 'Fermer' }).click();
+  await expect(cell(page, 2, 3).getByRole('textbox')).toBeFocused();
+  await page.keyboard.press('Escape');
   await dialog(page).getByRole('button', { name: 'Fermer' }).click();
   await expect(blocks(page)).toHaveCount(2);
 
