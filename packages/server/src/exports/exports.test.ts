@@ -238,7 +238,10 @@ describeWithDatabase('the exports', () => {
     const { username, url } = await person();
     await sql`alter table audit rename to audit_away`.execute(database);
     try {
-      expect(await send(username, url)).toMatchObject({ statusCode: 503, payload: '{"error":"unavailable"}' });
+      expect(await send(username, url)).toMatchObject({
+        statusCode: 503,
+        payload: '{"error":"unavailable"}',
+      });
     } finally {
       await sql`alter table audit_away rename to audit`.execute(database);
     }

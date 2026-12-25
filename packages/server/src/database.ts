@@ -77,7 +77,7 @@ export type Database = {
     created_by: ColumnType<string | null, string | null | undefined>;
     created_at: Date;
   };
-  /** The images of each person. A row never changes. */
+  /** The images of each person. Of a row, only `unused_since` ever changes. */
   assets: {
     id: string;
     owner: string;
@@ -89,7 +89,11 @@ export type Database = {
     /** Of the bytes, in hexadecimal. */
     sha256: string;
     created_at: Date;
+    /** Marked by the purge. Null: in use, or not looked at yet. */
+    unused_since: ColumnType<Date | null, never, Date | null>;
   };
+  /** One row at most. */
+  purge_clock: { single: ColumnType<true, never, never>; trusted_at: Date; seen_at: Date };
   audit: AuditTable;
   notifications: NotificationTable;
   edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date };

@@ -5,6 +5,8 @@ import type { Kysely } from 'kysely';
 import { assetRoutes } from './assets/routes.ts';
 import { createAssets } from './assets/store.ts';
 import { auditRoutes } from './audit.ts';
+import { binRoutes } from './bin/routes.ts';
+import { createBin } from './bin/store.ts';
 import { catalogueRoutes } from './catalogue/routes.ts';
 import { createCatalogue } from './catalogue/store.ts';
 import type { Config } from './config.ts';
@@ -103,6 +105,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       fileRoutes(api, createFiles(dependencies), store);
       auditRoutes(api, dependencies.database);
       noticeRoutes(api, dependencies);
+      binRoutes(api, createBin(dependencies));
     },
     { prefix: '/api' },
   );

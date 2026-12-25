@@ -584,6 +584,7 @@ export const texts = {
         'Vous n’avez pas le droit de faire cet export. Demandez-le à la personne qui gère MapStudio.',
       'not-found': 'Cette infographie n’existe plus. Revenez à la bibliothèque.',
       conflict: 'Cette infographie a été modifiée ailleurs. Rechargez l’application, puis réessayez.',
+      'in-use': 'Cette infographie sert encore ailleurs. Rechargez l’application, puis réessayez.',
       locked: 'Cette infographie est ouverte ailleurs. Reprenez-la ici, puis réessayez.',
       'too-large':
         'Le fichier est trop lourd. Retirez une carte ou une image, ou simplifiez-la, puis exportez de nouveau.',

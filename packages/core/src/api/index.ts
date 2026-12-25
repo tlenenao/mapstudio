@@ -4,6 +4,7 @@ import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
 import { revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.ts';
 
 export * from './assets.ts';
+export * from './bin.ts';
 export * from './catalogue.ts';
 export * from './editions.ts';
 export * from './export.ts';
@@ -78,6 +79,8 @@ export const apiErrorCodeSchema = z.enum([
   'forbidden',
   'not-found',
   'conflict',
+  // Something else still needs it: it only goes when the person asks for both.
+  'in-use',
   'locked',
   'too-large',
   'quota',

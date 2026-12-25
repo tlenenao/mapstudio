@@ -82,25 +82,29 @@ Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes
 
 ## Images
 
-Chaque personne dépose 200 images et 200 Mo au plus, que la base garde. Pour 15 personnes, prévoir 3 Go dans le volume, et autant dans chaque sauvegarde : une image est déjà compressée. Le service n'en efface aucune pour l'instant, même celle que plus aucune infographie n'utilise ; le nettoyage automatique viendra avec la phase 4.
+Chaque personne dépose 200 images et 200 Mo au plus, que la base garde. Pour 15 personnes, prévoir 3 Go dans le volume, et autant dans chaque sauvegarde : une image est déjà compressée.
 
-Voir la place que prend chaque personne :
+Le service efface de lui-même les images qui ne servent plus : voir « Corbeille et nettoyage ». Il n'y a rien à faire à la main. Une personne qui a atteint sa limite retrouve de la place 30 jours au moins après avoir cessé d'utiliser des images. Une infographie à la corbeille garde les siennes : la supprimer définitivement avance ce délai.
 
-```sh
-docker compose -f deploy/compose.yaml exec -T database psql --username mapstudio <<'SQL'
-select owner, count(*), pg_size_pretty(sum(octet_length(bytes))) from assets group by owner order by owner;
-SQL
-```
+## Corbeille et nettoyage
 
-Quand une personne a atteint sa limite, MapStudio lui dit de prévenir la personne qui le gère. Le seul moyen est alors d'effacer **toutes** ses images : ses infographies les perdent, et elle devra redéposer celles qu'elle veut garder. Sauvegarder d'abord (voir plus bas), puis écrire le nom tel que la première commande le donne :
+Une infographie supprimée reste 30 jours à la corbeille, où seule la personne à qui elle appartient la voit et la restaure, avec ses versions. Au démarrage, puis toutes les 24 heures, le service efface **définitivement** :
 
-```sh
-docker compose -f deploy/compose.yaml exec -T database psql --username mapstudio --variable owner='nom.utilisateur' <<'SQL'
-delete from assets where owner = :'owner';
-SQL
-```
+| Quoi | Quand |
+| --- | --- |
+| Une infographie à la corbeille, sans édition figée | 30 jours après sa suppression |
+| Une infographie qui a une édition figée | jamais, sauf si la personne à qui elle appartient le demande |
+| Une copie d'export | 90 jours |
+| Une image que rien ne nomme plus | 30 jours après que le service l'a constaté, si c'est toujours vrai |
+| Une notification | 30 jours après sa lecture, ou 90 jours sans lecture |
+| Une ligne du journal d'audit | 12 mois |
 
-PostgreSQL réutilise ensuite cette place, mais le volume ne rétrécit pas. Les images effacées restent dans les sauvegardes déjà faites.
+- **Images.** Une image sert si une infographie la nomme, corbeille comprise, ou une version, une édition, tout autre contenu de la base, ou une modification de moins de 30 jours. Une image tout juste déposée est donc gardée au moins 30 jours, même si rien ne la nomme encore. L'enregistrer dans une infographie, la déposer de nouveau ou l'afficher fait repartir le délai. Seule limite : un brouillon resté sur un ordinateur, jamais envoyé ni rouvert pendant plus de 30 jours, peut perdre une image que rien d'autre ne nomme.
+- **« images not cleaned: a definition cannot be read »** dans le journal : une définition est illisible, ou plus récente que le service. Aucune image n'est effacée tant que c'est le cas, car le service ne sait pas ce que cette définition utilise. Le reste du nettoyage continue. Le journal donne la table et l'identifiant.
+- **« purge behind the clock »** : l'horloge a sauté en avant, ou le service est resté longtemps arrêté. Le nettoyage n'avance alors que de deux jours à la fois : tout est gardé plus longtemps. **Si l'horloge du serveur est fausse, la corriger vite** : d'ici là, les délais s'écoulent deux fois trop vite.
+- Chaque nettoyage écrit au journal « purge done » avec ce qu'il a compté, sans rien nommer. `kept` : les infographies dont les 30 jours sont passés, mais qu'une édition retient.
+
+PostgreSQL réutilise la place rendue, mais le volume ne rétrécit pas. **Ce qui est effacé reste dans les sauvegardes déjà faites, jusqu'à ce qu'elles soient elles-mêmes supprimées.**
 
 ## Fichiers gardés et éditions
 
@@ -113,9 +117,9 @@ La base garde aussi des fichiers, en morceaux de 64 Ko :
 
 Chaque personne a 2 Go en tout. Au-delà, un export lui est remis mais n'est pas gardé, et une édition est refusée. La trace des exports dit si une copie a été gardée : `file_id` y est vide sinon. Une copie interrompue n'est jamais servie.
 
-Une édition ne change jamais, même par son auteur : la base refuse toute modification. Une infographie qui a une édition ne peut pas être effacée sans que ses éditions le soient d'abord. Le PDF d'une édition est accessible ; ce n'est pas encore un format d'archive.
+Une édition ne change jamais, même par son auteur : la base refuse toute modification. Une infographie qui a une édition reste à la corbeille sans limite de temps ; la personne à qui elle appartient peut demander à tout effacer. Le PDF d'une édition est accessible ; ce n'est pas encore un format d'archive.
 
-**Place.** Pour 15 personnes, prévoir jusqu'à 30 Go dans le volume, et autant dans chaque sauvegarde : ces fichiers sont déjà compressés. Une copie de plus de 90 jours n'est plus servie ni comptée ; rien ne l'efface encore du volume, le nettoyage automatique viendra avec la phase 4. **Une sauvegarde contient tout** : infographies, images, copies d'export et éditions. La garder comme les données elles-mêmes, et penser qu'un fichier expiré y reste jusqu'à la fin de cette sauvegarde.
+**Place.** Pour 15 personnes, prévoir jusqu'à 30 Go dans le volume, et autant dans chaque sauvegarde : ces fichiers sont déjà compressés. Une copie de plus de 90 jours n'est plus servie ni comptée, et le nettoyage l'efface. **Une sauvegarde contient tout** : infographies, images, copies d'export et éditions. La garder comme les données elles-mêmes, et penser qu'un fichier expiré y reste jusqu'à la fin de cette sauvegarde.
 
 Voir la place que prend chaque personne :
 
@@ -155,7 +159,7 @@ Une ancienne image refuse de démarrer sur une base plus récente (« previously
 
 4. Démarrer l'ancienne image.
 
-Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire la migration `editions` efface toutes les éditions figées et leurs fichiers ; défaire la migration `files`, toutes les copies d'export. Défaire la migration `audit` efface le journal d'audit, et `notifications` les notifications. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
+Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire la migration `editions` efface toutes les éditions figées et leurs fichiers ; défaire la migration `files`, toutes les copies d'export. Défaire la migration `audit` efface le journal d'audit, et `notifications` les notifications. Défaire `bin` ne perd aucun travail : une ancienne image n'efface rien, et la montée de version suivante redonne 30 jours à toute la corbeille. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
 
 ```sh
 docker compose -f deploy/compose.yaml exec -T database pg_restore --username mapstudio --dbname postgres --clean --if-exists --create < mapstudio.dump

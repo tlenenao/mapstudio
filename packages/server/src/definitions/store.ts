@@ -211,10 +211,11 @@ export function createStore({
         return revision + 1;
       }),
 
-    // Marked only: the bin is task 4.9.
+    // Marked only: see bin/purge.ts. Never dated before the last purge: a clock in the past would shorten its days.
     remove: (user: User, id: string): Promise<void> =>
       writing(user, id, async (trx) => {
-        await trx.updateTable('definitions').set({ deleted_at: now() }).where('id', '=', id).execute();
+        const deleted_at = sql<Date>`greatest(${now()}::timestamptz, (select trusted_at from purge_clock))`;
+        await trx.updateTable('definitions').set({ deleted_at }).where('id', '=', id).execute();
       }),
 
     async versions(user: User, id: string): Promise<VersionSummary[]> {

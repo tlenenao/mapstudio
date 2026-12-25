@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { KeptOutput } from '@mapstudio/core';
-import { type Kysely, sql } from 'kysely';
+import { type Kysely, type SelectQueryBuilder, sql } from 'kysely';
 import type { Dependencies } from '../app.ts';
 import type { Database } from '../database.ts';
 import { ApiFailure } from '../failure.ts';
@@ -11,8 +11,8 @@ const MAX_TOTAL_BYTES = 2 * 1024 ** 3;
 const PIECE = 64 * 1024;
 // Longer than any file takes to be written.
 const UNFINISHED_MS = 3_600_000;
-// Removed in one statement, which has 4 seconds: a file has up to a thousand pieces.
-const REMOVED_AT_ONCE = 20;
+// Removed in one statement, which has 4 seconds: two of 64 MB take about one.
+const REMOVED_AT_ONCE = 2;
 
 export type FileTables = {
   files: {
@@ -49,6 +49,14 @@ export type StoredFile = Pick<NewFile, 'owner' | 'definition' | 'type'> & {
   sha256: string;
 };
 export type KeptFile = { id: string; sha256: string; size: number };
+
+type Files = SelectQueryBuilder<Database, 'files', { id: string }>;
+/** A few of those that `which` keeps. Returns their number: to ask again until there are none. */
+export async function removeFiles(db: Kysely<Database>, which: (files: Files) => Files): Promise<number> {
+  const some = which(db.selectFrom('files').select('id')).limit(REMOVED_AT_ONCE);
+  const { numDeletedRows } = await db.deleteFrom('files').where('id', 'in', some).executeTakeFirstOrThrow();
+  return Number(numDeletedRows);
+}
 
 export function createFiles({ database, now, newId }: Pick<Dependencies, 'database' | 'now' | 'newId'>) {
   /** Neither unfinished nor expired. */
@@ -211,17 +219,13 @@ export function createFiles({ database, now, newId }: Pick<Dependencies, 'databa
     },
 
     /** Those that a stopped service left unfinished too. Returns their number. */
-    async removeExpired(): Promise<number> {
-      for (let removed = 0; ; ) {
-        const rows = await database
-          .deleteFrom('files')
-          .where('id', 'in', (select) =>
-            select.selectFrom('files').select('id').where('expires_at', '<=', now()).limit(REMOVED_AT_ONCE),
-          )
-          .returning('id')
-          .execute();
-        removed += rows.length;
-        if (rows.length < REMOVED_AT_ONCE) return removed;
+    async removeExpired(signal?: AbortSignal): Promise<number> {
+      const at = now();
+      for (let total = 0; ; ) {
+        signal?.throwIfAborted();
+        const removed = await removeFiles(database, (files) => files.where('expires_at', '<=', at));
+        if (removed === 0) return total;
+        total += removed;
       }
     },
   };

@@ -13,7 +13,7 @@ import type { createStore } from './store.ts';
 const uuidSchema = z.uuid();
 const paramsSchema = z.object({ id: uuidSchema });
 const versionParamsSchema = z.object({ id: uuidSchema, version: uuidSchema });
-const listSchema = z.strictObject({
+export const listSchema = z.strictObject({
   limit: z
     .string()
     .regex(/^[1-9]\d{0,2}$/)
