@@ -75,6 +75,8 @@ const errorOf = (run: () => unknown) => {
 };
 const values = (result: DataResult) => result.points.map(({ value }) => value);
 const byKey = (result: DataResult) => Object.fromEntries(result.points.map(({ key, value }) => [key, value]));
+const shown = (result: DataResult) =>
+  result.points.map(({ key, value, masked }) => [key, masked ? 'masked' : value]);
 const close = (value: number) => expect.closeTo(value, 9);
 const strict = (indicator: Indicator, disclosureThreshold = 10): Indicator => ({
   ...indicator,
@@ -423,8 +425,6 @@ describe('comparison', () => {
 });
 
 describe('disclosure', () => {
-  const shown = (result: DataResult) =>
-    result.points.map(({ key, value, masked }) => [key, masked ? 'masked' : value]);
   test('the corpus: the smallest group and the next one', () => {
     const result = resultOf(strict(REPAIRS), byZone(7));
     expect(shown(result)).toEqual([
@@ -1642,7 +1642,8 @@ describe('spread', () => {
   test.each([
     [4, null, false],
     [5, null, true],
-    // The mean and five percentiles of six values give each of them.
+    // The mean and five percentiles of six values give each of them. The zone is then hidden: a value without any
+    // spread would tell that it has few rows.
     [6, 3, false],
     [7, 3, true],
     [9, 10, false],
@@ -1656,7 +1657,7 @@ describe('spread', () => {
     const points = resultOf(indicator, byZone(3, { spread }), { rows }).points;
     const point = points.find(({ key }) => key === 'A');
     expect(point?.spread !== undefined).toBe(shown);
-    expect(point?.masked).toBe(count === 9 ? true : undefined);
+    expect(point?.masked).toBe(shown || threshold === null ? undefined : true);
   });
   test('by the layer and from the rows, the same to 1e-9', () => {
     for (const indicator of [WAIT_TIME, PARTS, WAIT_P90])
@@ -1715,5 +1716,66 @@ describe('a period under way', () => {
   test('the last complete year is not provisional', () => {
     const period = { kind: 'last-complete', unit: 'year' } as const;
     expect(resultOf(REPAIRS, byZone(3, { period }))).not.toHaveProperty('provisional');
+  });
+});
+
+describe('what an indicator with a threshold tells besides its values', () => {
+  const T = 5;
+  const failing = (zone: string, count: number, failures: number) =>
+    make(zone, count, (rank) => ({ outcome: rank < failures ? 'failed' : 'fixed' }));
+  test('the order of the rates does not follow the number of rows once a group is hidden', () => {
+    const rows = [
+      ...failing('A', 40, 10),
+      ...failing('B', 30, 15),
+      ...failing('C', 12, 2),
+      ...failing('D', 13, 9),
+    ];
+    const keys = (one: Indicator) => resultOf(one, byZone(7), { rows }).points.map(({ key }) => key);
+    expect(shown(resultOf(strict(FAILURE_RATE, T), byZone(7), { rows }))).toEqual([
+      ...[
+        ['B', 50],
+        ['A', 25],
+      ],
+      ...['C', 'D'].map((key) => [key, 'masked']),
+    ]);
+    // Without a threshold, or with nothing to hide, the largest zones first.
+    expect(keys(FAILURE_RATE)).toEqual(['A', 'B', 'D', 'C']);
+    expect(keys(strict(FAILURE_RATE, 2))).toEqual(['A', 'B', 'D', 'C']);
+  });
+  test('hidden groups are in the order of their labels', () => {
+    const rows = [
+      ...make('1', 2, () => ({ zone_name: 'Verger' })),
+      ...make('2', 4, () => ({ zone_name: 'Écluse' })),
+      ...make('3', 3, () => ({ zone_name: 'Moulin' })),
+      ...make('4', 30),
+    ];
+    expect(shown(resultOf(strict(REPAIRS, T), byZone(7), { rows })).map(([key]) => key)).toEqual([
+      ...['4', '2', '3', '1'],
+    ]);
+  });
+  test('the order of the columns of a table does not tell which one has the most rows', () => {
+    const counts = [
+      [10, 2, 30, 12],
+      [11, 20, 40, 13],
+      [12, 21, 50, 14],
+    ];
+    const rows = counts.flatMap((line, i) =>
+      line.flatMap((count, j) => make(`Z${i}`, count, () => ({ outcome: `o${j}` }))),
+    );
+    const request = byZone(7, { splitBy: { ...byOutcome, limit: 7 } });
+    const keysOf = (one: Indicator) => resultOf(one, request, { rows }).series?.map(({ key }) => key);
+    expect(keysOf(strict(REPAIRS, T))).toEqual(['o0', 'o1', 'o2', 'o3']);
+    expect(keysOf(REPAIRS)).toEqual(['o2', 'o1', 'o3', 'o0']);
+  });
+  test('whether a zone has a spread does not tell that it has few rows: it is hidden', () => {
+    const rows = [...make('A', 6), ...make('B', 7), ...make('C', 30), ...make('D', 40)];
+    const points = resultOf(strict(WAIT_TIME, T), byZone(7, { spread: true }), { rows }).points;
+    for (const { masked, spread } of points) expect(masked === true).toBe(spread === undefined);
+    expect(points.map(({ masked }) => masked === true)).toEqual([false, false, true, true]);
+    // Nothing changes when it is not asked for.
+    expect(shown(resultOf(strict(WAIT_TIME, T), byZone(7), { rows }))).toHaveLength(4);
+    expect(resultOf(strict(WAIT_TIME, T), byZone(7), { rows }).points.some(({ masked }) => masked)).toBe(
+      false,
+    );
   });
 });

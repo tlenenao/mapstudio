@@ -14,7 +14,7 @@ import { compute, OTHERS, type Table } from './compute.ts';
 import { maskTogether } from './together.ts';
 
 const layer = parseCapabilities(layerAnswer(repairsIn([['Z01', 1]]), {}, false));
-const CODES = 'ABC';
+const CODES = 'ABCD';
 const OUTCOMES = ['failed', 'fixed'];
 /** The result over these counts by zone, one list for each query, or for each outcome. Computed once. */
 function resultsOf(
@@ -124,6 +124,13 @@ describe('the indicators of one block', () => {
     expect(empty.series).toEqual([]);
     expect(maskTogether(shown)).toBe(shown);
   });
+  test('once a group is hidden, rates no longer follow the number of rows, nor does what is beside them', () => {
+    const rates = resultsOf(FAILURE_RATE, 5)([10, 15, 9, 8], [40, 30, 20, 18]);
+    const repairs = resultsOf(REPAIRS, 5, {}, ['A', 'B', 'C', 'D'])([50, 60, 2, 4]);
+    expect(rates.points.map(({ key }) => key).join('')).toBe('ABCD');
+    for (const { points } of together([rates, repairs]))
+      expect(points.map(({ key, masked }) => `${key}${masked ? '?' : ''}`).join('')).toBe('BAC?D?');
+  });
   test('no group hidden: nothing changes', () => {
     for (const lists of [
       [
@@ -224,8 +231,8 @@ describe('the indicators of one block', () => {
       { key: 'B', label: 'B', value: 50, previous: 40 },
     ]);
     expect(shown[0]).toMatchObject({ previousTotalMasked: true });
-    // Nothing to compare: nothing is said about it.
-    expect(shown[2]?.points).toEqual(plain.points);
+    // Nothing to compare: nothing is said about it. In the order of the first one.
+    expect(shown[2]?.points).toEqual(plain.points.toSorted((a, b) => (a.key < b.key ? -1 : 1)));
     expect(shown[2]).not.toHaveProperty('previousTotalMasked');
   });
   test('the others that one of them alone has do not hide more groups', () => {

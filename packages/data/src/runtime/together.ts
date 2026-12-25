@@ -1,4 +1,4 @@
-import type { DataPoint, DataResult } from '@mapstudio/core/schema';
+import { type DataPoint, type DataResult, orderShown } from '@mapstudio/core/schema';
 
 type Shown = { result: DataResult; others: readonly DataResult[]; reference: DataResult | null };
 
@@ -68,26 +68,36 @@ export function maskTogether<T extends Shown>(shown: T): T {
       if (hidden.has(key)) return { key, label, value: null, ...blank, masked: true };
       return isCompared && uncompared.has(key) ? { ...point, previous: null, previousMasked: true } : point;
     };
-    const listOf = (points: readonly DataPoint[]) => {
-      if (one.grouping.kind !== 'dimension') return points.map(mask);
-      // The rank of a hidden group would tell its size: they come last.
-      const last = points.filter(({ key }) => hidden.has(key)).sort((a, b) => (a.key < b.key ? -1 : 1));
-      return [...points.filter(({ key }) => !hidden.has(key)), ...last].map(mask);
-    };
     return {
       ...one,
-      points: listOf(one.points),
+      points: one.points.map(mask),
       ...(one.series && {
-        series: one.series.map((column) => ({ ...column, points: listOf(column.points) })),
+        series: one.series.map((column) => ({ ...column, points: column.points.map(mask) })),
       }),
       ...{ total: null, totalMasked: true },
       ...(isCompared ? { previousTotal: null, previousTotalMasked: true } : {}),
     };
   };
+  const first = orderShown(without(result));
+  const ranks = new Map(first.points.map(({ key }, rank) => [key, rank]));
+  const rankOf = ({ key }: DataPoint) => ranks.get(key) ?? ranks.size;
+  const alike = (points: readonly DataPoint[]) => points.toSorted((a, b) => rankOf(a) - rankOf(b));
   return {
     ...shown,
-    result: without(result),
-    others: others.map(without),
+    result: first,
+    // In the same order, which their own values do not explain.
+    others: others.map(without).map((one) =>
+      orderShown(
+        {
+          ...one,
+          points: alike(one.points),
+          ...(one.series && {
+            series: one.series.map((column) => ({ ...column, points: alike(column.points) })),
+          }),
+        },
+        true,
+      ),
+    ),
     reference: reference && without(reference),
   };
 }
