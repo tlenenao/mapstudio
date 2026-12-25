@@ -19,6 +19,7 @@ import {
   compute,
   countOf,
   denominatorsOf,
+  isBlank,
   NONE,
   type Table,
 } from './compute.ts';
@@ -58,7 +59,7 @@ export type DataClient = {
     signal: AbortSignal,
     keys?: readonly string[],
   ): Promise<DataResult>;
-  /** By name, in French. Read once for the session. */
+  /** By name, in French, those without a code included. Read once for the session. */
   entities(zoning: Zoning, signal: AbortSignal): Promise<readonly EntityRow[]>;
   /**
    * The contours of the zones that the entity holds, or of the one that holds it. `around`: with its neighbours, to
@@ -222,10 +223,23 @@ function codesIn({ plan, tables }: ComputeInput): string[] {
   for (const [rank, { groupFields }] of plan.queries.entries()) {
     const field = groupFields.find(({ role }) => role === 'dimension')?.field;
     if (field === undefined) continue;
-    for (const row of tables[rank] ?? []) codes.add(String(cellOf(row, field) ?? NONE));
+    for (const row of tables[rank] ?? []) {
+      const code = cellOf(row, field);
+      codes.add(isBlank(code) ? NONE : String(code));
+    }
   }
   return [...codes];
 }
+/** Whether the layer gave its percentiles for two parts of one group, without a code and with a blank one. */
+const splitsBlank = ({ shape, measure, spread, groupFields }: PlannedQuery, table: Table = []) => {
+  if (shape !== 'groups' || (measure.kind !== 'percentile' && !spread)) return false;
+  const codes = groupFields.filter(({ role }) => role === 'dimension' || role === 'split');
+  const names = table
+    .map((row) => codes.map(({ field }) => cellOf(row, field)))
+    .filter((cells) => cells.some(isBlank))
+    .map((cells) => JSON.stringify(cells.map((cell) => (isBlank(cell) ? null : cell))));
+  return new Set(names).size < names.length;
+};
 /** The date comes from the server. Null: it is not one that a result can hold. */
 const updatedAt = ({ lastEditDate }: LayerCapabilities) =>
   lastEditDate !== null && lastEditDate >= 0 && lastEditDate < Date.UTC(10_000, 0, 1)
@@ -451,9 +465,14 @@ export function createDataClient({
           if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
           return plan;
         };
-        const read = async (able: LayerCapabilities) => {
+        type Read = Pick<ComputeInput, 'plan' | 'tables'>;
+        const read = async (able: LayerCapabilities): Promise<Read> => {
           const plan = planFor(able);
-          return { plan, tables: await loadCounted(url, able, plan.queries, inner) };
+          const tables = await loadCounted(url, able, plan.queries, inner);
+          // Two percentiles cannot be merged: from the rows.
+          return plan.queries.some((query, rank) => splitsBlank(query, tables[rank]))
+            ? read({ ...able, percentiles: false })
+            : { plan, tables };
         };
         const { plan, tables } = await read(layer).catch(async (error: DataError) => {
           const asked = planFor(layer).queries.some(({ params }) =>
@@ -502,7 +521,8 @@ export function createDataClient({
     if (!entity || !configured) return;
     const zoning = zonings.find(({ id }) => id === entity.level);
     const rows = zoning ? await entities(zoning, stop) : [];
-    if (!rows.some(({ code }) => code === entity.code)) throw new DataError('refused', 'unknown-entity');
+    if (!rows.some(({ code }) => code !== '' && code === entity.code))
+      throw new DataError('refused', 'unknown-entity');
   }
   function dividedBy(indicator: Indicator, request: DataRequest, entity: Entity | null) {
     if (request.normaliseBy === null) return null;

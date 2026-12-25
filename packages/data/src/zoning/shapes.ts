@@ -34,7 +34,10 @@ export async function aimOf(
   if (down?.length && parent) {
     const above = down.slice(1);
     const holders = above.length > 0 && inside(within.code, above, await tablesOf(above));
-    return { field: parent.field, codes: holders ? holders.map(({ code }) => code) : [within.code] };
+    return {
+      field: parent.field,
+      codes: holders ? holders.map(({ code }) => code).filter(Boolean) : [within.code],
+    };
   }
   const up = pathTo(within.level, zoning.id, zonings);
   if (!up) return null;

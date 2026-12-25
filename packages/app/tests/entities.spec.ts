@@ -85,6 +85,20 @@ test.beforeEach(({ portal }) => {
   };
 });
 
+test('a zone without a code is not in the list, which says so', async ({ page, portal, service }) => {
+  const nameless = { OBJECTID: 99, code: ' ', name: 'Perdue', sector_code: 'S1', residents: 10 };
+  portal.tables[ZONES.source.layerUrl] = [...ZONE_ROWS, nameless];
+  service.seed(ID, pageWith({}));
+  await open(page);
+  await choose(page, 'Territoire', 'Un territoire choisi');
+  await choose(page, 'Découpage', 'Zone');
+  await expect(settings(page).getByText('1 zone sans code n’est pas affichée.')).toBeVisible();
+  const field = page.getByRole('combobox', { name: 'Zone' });
+  await field.fill('perdue');
+  await expect(page.getByText('Aucun territoire ne correspond.')).toBeVisible();
+  await field.fill('emer');
+  await expect(page.getByRole('option')).toHaveText(['Émeraude']);
+});
 test('the territory of the page: the blocks that follow it change together, with one question', async ({
   page,
   portal,

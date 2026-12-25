@@ -428,6 +428,10 @@ export const texts = {
     goneZoning: 'Ce découpage n’est plus disponible.',
     goneEntity: (code: string) => `Le territoire « ${code} » n’est plus dans cette liste.`,
     empty: 'Ce découpage ne contient aucun territoire.',
+    withoutCode: (count: number) =>
+      count === 1
+        ? '1 zone sans code n’est pas affichée.'
+        : `${count} zones sans code ne sont pas affichées.`,
     list: {
       none: 'Aucun territoire ne correspond.',
       more: (shown: number, count: number) =>
