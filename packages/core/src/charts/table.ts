@@ -99,7 +99,7 @@ export function tableOf(input: ChartInput, decor: TableDecor): TableView {
       const trend =
         ends.length > 0
           ? `de ${write(ends[0] as number, result)} à ${write(ends.at(-1) as number, result)}${hatched.length > 0 ? ` (${PROTECTED})` : ''}`
-          : hatched.length > 0 || (lines?.length === 0 && !masked)
+          : hatched.length > 0 || (lines && result.seriesMasked && !masked)
             ? 'protégé'
             : null;
       return {

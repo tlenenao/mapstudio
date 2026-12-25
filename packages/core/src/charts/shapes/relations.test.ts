@@ -192,7 +192,9 @@ test('each form says what it needs', () => {
   // Every column is protected: none is given.
   for (const kind of ['pyramid', 'heatmap'] as const) {
     const { result } = crossed([1, 2], [3, 4]);
-    expect(chartProblems(kind, inputOf({ ...result, series: [] }))).toEqual(['all-masked']);
+    const none = { ...result, series: [] };
+    expect(chartProblems(kind, inputOf({ ...none, seriesMasked: true }))).toEqual(['all-masked']);
+    expect(chartProblems(kind, inputOf(none))).toEqual(['no-data']);
   }
   expect(chartProblems('scatter', plain)).toEqual(['needs-two-measures']);
   const two = related();

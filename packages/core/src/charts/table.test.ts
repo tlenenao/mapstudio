@@ -293,7 +293,7 @@ test('small lines: their scale is said, and so are protected months', () => {
     'protégé',
   ]);
   // Every month protected: none is given.
-  const none = tableOf(inputOf(timed({ series: [] })), { ...NONE, sparkline: true });
+  const none = tableOf(inputOf(timed({ series: [], seriesMasked: true })), { ...NONE, sparkline: true });
   expect(none.rows.map(({ cells }) => cells[2])).toEqual(['protégé', 'protégé', 'protégé']);
   const drawing = renderTable(view, contextOf(90, 60));
   expect(textsOf(drawing)).toEqual(
