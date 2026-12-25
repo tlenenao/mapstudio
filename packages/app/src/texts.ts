@@ -597,6 +597,7 @@ export const texts = {
         'Vous n’avez pas le droit de faire cet export. Demandez-le à la personne qui gère MapStudio.',
       'not-found': 'Cette infographie n’existe plus. Revenez à la bibliothèque.',
       conflict: 'Cette infographie a été modifiée ailleurs. Rechargez l’application, puis réessayez.',
+      'in-use': 'Cette infographie sert encore ailleurs. Rechargez l’application, puis réessayez.',
       locked: 'Cette infographie est ouverte ailleurs. Reprenez-la ici, puis réessayez.',
       'too-large':
         'Le fichier est trop lourd. Retirez une carte ou une image, ou simplifiez-la, puis exportez de nouveau.',
@@ -609,6 +610,8 @@ export const texts = {
         'Vos images prennent toute la place permise. Prévenez la personne qui gère MapStudio : elle peut l’agrandir.',
       'asset-count':
         'Vous avez déposé 200 images, le plus possible. Prévenez la personne qui gère MapStudio : elle peut les effacer.',
+      'storage-quota':
+        'Vos fichiers gardés prennent toute la place permise. Prévenez la personne qui gère MapStudio.',
       busy: 'Un autre export est en cours, le vôtre ou celui d’une autre personne. Réessayez dans quelques secondes.',
       'export-timeout':
         'La page est trop longue à dessiner. Retirez des blocs ou choisissez un format plus petit, puis réessayez.',
@@ -618,6 +621,8 @@ export const texts = {
       // Without a block: the maps together. With one: `mapRefused`.
       'map-refused':
         'Les cartes de la page sont trop lourdes pour le fichier. Simplifiez-les ou retirez-en une, puis réessayez.',
+      'job-running': 'Un travail long est déjà en cours. Attendez sa fin ou annulez-le, puis réessayez.',
+      'jobs-off': 'Les travaux longs ne sont pas activés. Demandez-les à la personne qui gère MapStudio.',
       'style-refused':
         'Une carte montre une couche d’une façon que son gestionnaire ne permet pas, ou une couche que MapStudio n’a pas pu vérifier. Changez son style ou retirez-la, puis réessayez.',
       'too-recent': 'Cette infographie demande une version plus récente. Rechargez l’application.',

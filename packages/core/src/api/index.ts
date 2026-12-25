@@ -5,9 +5,13 @@ import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
 import { revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.ts';
 
 export * from './assets.ts';
+export * from './bin.ts';
 export * from './catalogue.ts';
+export * from './editions.ts';
 export * from './export.ts';
+export * from './jobs.ts';
 export * from './measures.ts';
+export * from './notices.ts';
 export * from './ops.ts';
 export * from './quotas.ts';
 export * from './requests.ts';
@@ -37,6 +41,8 @@ export const appSettingsSchema = z.strictObject({
   rights: z.array(rightSchema),
   // Null: off, and nothing on the screen speaks of it. `simulated`: no model answers.
   assistant: z.strictObject({ provider: z.enum(['simulated', 'model']) }).nullable(),
+  // Whether this service takes long jobs.
+  jobs: z.boolean(),
 });
 export type AppSettings = z.infer<typeof appSettingsSchema>;
 
@@ -83,6 +89,8 @@ export const apiErrorCodeSchema = z.enum([
   'forbidden',
   'not-found',
   'conflict',
+  // Something else still needs it: it only goes when the person asks for both.
+  'in-use',
   'locked',
   'too-large',
   'quota',
@@ -96,6 +104,8 @@ export const apiErrorCodeSchema = z.enum([
   // No room for one more image of the person: too many megabytes, which a quota sets, or too many images.
   'asset-quota',
   'asset-count',
+  // No room for one more file of the person.
+  'storage-quota',
   // Too many exports, or calls of the assistant, at this moment: try again soon.
   'busy',
   // The page took too long to make: it would again.
@@ -104,6 +114,10 @@ export const apiErrorCodeSchema = z.enum([
   'unsupported',
   // The file of a map cannot be laid on the page: it would fail again.
   'map-refused',
+  // The person already has a job in progress.
+  'job-running',
+  // This service takes no long job: it has no key to keep their tokens.
+  'jobs-off',
   // A layer of a map is not drawn as its policy allows, or may show what an indicator hides.
   'style-refused',
 ]);

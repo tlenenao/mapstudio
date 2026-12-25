@@ -7,6 +7,12 @@ import * as mapStyles from './0005-map-styles.ts';
 import * as assistantChanges from './0006-assistant-changes.ts';
 import * as counters from './0007-counters.ts';
 import * as quotas from './0008-quotas.ts';
+import * as files from './0009-files.ts';
+import * as editions from './0010-editions.ts';
+import * as audit from './0011-audit.ts';
+import * as notifications from './0012-notifications.ts';
+import * as bin from './0013-bin.ts';
+import * as jobs from './0014-jobs.ts';
 import * as assistantCalls from './0018-assistant-calls.ts';
 
 // By hand: a folder read at run time would also take the tests and any file left there.
@@ -19,5 +25,11 @@ export const migrations: Record<string, Migration> = {
   '0006-assistant-changes': assistantChanges,
   '0007-counters': counters,
   '0008-quotas': quotas,
+  '0009-files': files,
+  '0010-editions': editions,
+  '0011-audit': audit,
+  '0012-notifications': notifications,
+  '0013-bin': bin,
+  '0014-jobs': jobs,
   '0018-assistant-calls': assistantCalls,
 };

@@ -5,6 +5,9 @@ import type { Kysely } from 'kysely';
 import { assetRoutes } from './assets/routes.ts';
 import { createAssets } from './assets/store.ts';
 import { assistantRoutes } from './assistant/routes.ts';
+import { auditRoutes } from './audit.ts';
+import { binRoutes } from './bin/routes.ts';
+import { createBin } from './bin/store.ts';
 import { catalogueRoutes } from './catalogue/routes.ts';
 import { createCatalogue } from './catalogue/store.ts';
 import type { Config } from './config.ts';
@@ -14,9 +17,15 @@ import { createStore, MAX_BYTES } from './definitions/store.ts';
 import { release } from './exports/body.ts';
 import { exportRoutes } from './exports/routes.ts';
 import { ApiFailure, reasonOf } from './failure.ts';
+import { fileRoutes } from './files/routes.ts';
+import { createFiles } from './files/store.ts';
 import { createIdentity } from './identity.ts';
+import { jobRoutes } from './jobs/routes.ts';
+import { createJobs, type Grants } from './jobs/store.ts';
+import { createWorker, type JobKinds } from './jobs/worker.ts';
 import { createJudge } from './maps/judge.ts';
 import { createMapReader } from './maps/web-map.ts';
+import { noticeRoutes } from './notifications/routes.ts';
 import { createCounters } from './ops/counters.ts';
 import { measureRoutes } from './ops/measures.ts';
 import { opsRoutes } from './ops/routes.ts';
@@ -55,6 +64,10 @@ export type Dependencies = {
   fetch: typeof fetch;
   now: () => Date;
   newId: () => string;
+  /** What the long jobs make. None yet. */
+  jobKinds?: JobKinds;
+  /** The vault of their tokens. Without it, no long job. */
+  grants?: Grants;
 };
 
 export function buildServer(dependencies: Dependencies, logger: object | false = false): FastifyInstance {
@@ -109,13 +122,15 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
         return { portalUrl: config.portalUrl, clientId: config.clientId };
       });
       const catalogue = createCatalogue(dependencies);
+      const { grants, jobKinds: kinds = {} } = dependencies;
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
         const { trustedUrls, timeZone, deployment } = config;
         const assistant = config.assistant && {
           provider: config.assistant.provider === 'simulated' ? ('simulated' as const) : ('model' as const),
         };
         const offered = await catalogue.offered(log);
-        return { trustedUrls, timeZone, ...offered, ...deployment, rights: user.rights, assistant };
+        const { rights } = user;
+        return { trustedUrls, timeZone, ...offered, ...deployment, rights, assistant, jobs: !!grants };
       });
       catalogueRoutes(api, catalogue, config.deployment);
       const store = createStore(dependencies);
@@ -132,6 +147,16 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       quotaRoutes(api, quotas);
       opsRoutes(api, running, dependencies);
       if (config.assistant) assistantRoutes(api, config.assistant, dependencies);
+      fileRoutes(api, createFiles(dependencies), store);
+      auditRoutes(api, dependencies.database);
+      noticeRoutes(api, dependencies);
+      binRoutes(api, createBin(dependencies));
+      if (!grants) return jobRoutes(api, null);
+      const jobs = createJobs({ ...dependencies, destroy: (trx, job) => grants.destroy(trx, job) });
+      const worker = createWorker({ jobs, lease: grants.lease, log: app.log, kinds });
+      app.addHook('onListen', async () => worker.start());
+      app.addHook('preClose', () => worker.stop());
+      jobRoutes(api, { jobs, grants, worker, kinds, store });
     },
     { prefix: '/api' },
   );

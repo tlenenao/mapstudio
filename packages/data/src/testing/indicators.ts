@@ -96,4 +96,5 @@ export const SETTINGS: AppSettings = {
   maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
   rights: [],
   assistant: null,
+  jobs: false,
 };

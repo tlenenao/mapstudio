@@ -43,6 +43,7 @@ services:
       ASSISTANT_OPEN_PORTALS: ${ASSISTANT_OPEN_PORTALS:-}
       ASSISTANT_AGREEMENT: ${ASSISTANT_AGREEMENT:-}
       ASSISTANT_PER_DAY: ${ASSISTANT_PER_DAY:-}
+      JOBS_KEY: ${JOBS_KEY:-}
     # The service migrates the database when it starts. Not required: Docker calls a database unhealthy for up
     # to 30 s after a pause, and that must not prevent the service from starting.
     depends_on:

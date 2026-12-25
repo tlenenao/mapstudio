@@ -4,21 +4,6 @@ import type { Database } from '../database.ts';
 
 const EVERYONE = '';
 
-/** How many rows of a person are of today, in this time zone. */
-export function createDayCount(database: Kysely<Database>, timeZone: string) {
-  const dayOf = new Intl.DateTimeFormat('en', { timeZone, dateStyle: 'short' });
-  return async (table: 'exports' | 'assistant_calls', username: string, at: Date): Promise<number> => {
-    const lately = await database
-      .selectFrom(table)
-      .select('created_at')
-      .where('author', '=', username)
-      // The longest day, when the clocks go back.
-      .where('created_at', '>', new Date(at.getTime() - 25 * 3_600_000))
-      .execute();
-    return lately.filter(({ created_at }) => dayOf.format(created_at) === dayOf.format(at)).length;
-  };
-}
-
 export type QuotaStore = ReturnType<typeof createQuotas>;
 export function createQuotas(database: Kysely<Database>) {
   return {

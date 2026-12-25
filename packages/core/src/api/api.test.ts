@@ -153,6 +153,7 @@ test('the other messages accept what they describe, and nothing more', () => {
       policies: [],
       rights: ['indicators'],
       assistant: { provider: 'simulated' },
+      jobs: false,
     },
     ...{ zonings: [], licences: [], defaultLicence: null, projection: null, charter: null },
     maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },

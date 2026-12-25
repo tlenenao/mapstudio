@@ -35,6 +35,7 @@ export const config: Config = {
     charter: null,
     maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
   },
+  jobsKey: null,
   appDir: resolve(import.meta.dirname, 'app'),
   assistant: null,
 };
