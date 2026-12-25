@@ -35,7 +35,8 @@ export function maskTogether<T extends Shown>(shown: T): T {
     return shown;
   const hasOthers = result.points.some(isOthers);
   // With « Autres » hidden, what stays visible can tell the groups that it holds: one that the first indicator does not
-  // list is a 0 there, and few values make a total hidden. Both are rare.
+  // list is a 0 there, and few values make a total hidden. With a small count
+  // first, a whole block is often hidden this way: the count of all the rows is a better first indicator.
   const widen = (keys: Set<string>, hasNoTotal: boolean) => {
     if (!keys.has(OTHERS) || !(hasNoTotal || (!hasOthers && keys.size > 1))) return;
     for (const { points } of all) for (const { key } of points) keys.add(key);
