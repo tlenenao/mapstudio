@@ -157,18 +157,13 @@ test('a block between two maps only stops the files where the maps are laid over
     expect(preflight(compositionOf([found]), output)).toEqual({ blocking, warnings: [] });
   }
   // The other files still tell what else is wrong with it.
-  const image: Block = {
-    id: 'one',
-    type: 'image',
-    mode,
-    placement,
-    alt: 'Photo',
-    asset: 'photo',
-    crop: { x: 0, y: 0, width: 1, height: 1 },
-    tone: 'original',
+  const typed: Block = {
+    ...{ id: 'one', type: 'table', mode, placement, alt: 'Tableau', title: null },
+    data: { from: 'table', table: 't', columns: [0] },
+    decor: { bars: false, arrows: false, heat: false, sparkline: false },
   };
   const drawn = [computed('one', { kind: 'shape', shape: 'rectangle', fill: '#eeeeee' })];
-  expect(preflight(compositionOf([found], { blocks: [image], drawn }), 'svg').blocking).toEqual([
+  expect(preflight(compositionOf([found], { blocks: [typed], drawn }), 'svg').blocking).toEqual([
     problem('not-drawn'),
   ]);
 });
@@ -197,22 +192,6 @@ test.each<[string, Block]>([
       ...{ id: 'one', type: 'table', mode, placement, alt: 'Tableau', title: null },
       data: { from: 'table', table: 't', columns: [0] },
       decor: { bars: false, arrows: false, heat: false, sparkline: false },
-    },
-  ],
-  ['pictogram', { id: 'one', type: 'pictogram', mode, placement, alt: 'Roue', icon: 'wheel', tint: 'text' }],
-  [
-    'image',
-    {
-      ...{ id: 'one', type: 'image', mode, placement, alt: 'Photo', asset: 'photo' },
-      ...{ crop: { x: 0, y: 0, width: 1, height: 1 }, tone: 'original' },
-    },
-  ],
-  ['qr', { id: 'one', type: 'qr', mode, placement, alt: 'Lien', url: 'https://workshop.example/' }],
-  [
-    'shape with an arrow',
-    {
-      ...{ id: 'one', type: 'shape', mode, placement, alt: null },
-      ...{ shape: 'arrow', paint: { kind: 'solid', color: null } },
     },
   ],
 ])('a %s is only a frame with its name so far: it stops every export', (_type, block) => {
@@ -382,4 +361,44 @@ test('what stops at the edge of the page is told for a printer only, before the 
   });
   for (const output of ['pdf', 'png'] as const)
     expect(preflight(page, output)).toEqual({ blocking: [], warnings: [] });
+});
+
+test.each<[string, Block]>([
+  ['pictogram', { id: 'one', type: 'pictogram', mode, placement, alt: 'Roue', icon: 'wheel', tint: 'text' }],
+  [
+    'image',
+    {
+      ...{ id: 'one', type: 'image', mode, placement, alt: 'Photo', asset: 'photo' },
+      ...{ crop: { x: 0, y: 0, width: 1, height: 1 }, tone: 'original' },
+    },
+  ],
+  ['qr', { id: 'one', type: 'qr', mode, placement, alt: 'Lien', url: 'https://workshop.example/' }],
+  [
+    'shape with an arrow',
+    {
+      ...{ id: 'one', type: 'shape', mode, placement, alt: null },
+      ...{ shape: 'arrow', paint: { kind: 'solid', color: null } },
+    },
+  ],
+])('a %s is drawn: it stops no export', (_type, block) => {
+  const attributes = { x: 0, y: 0, width: 10, height: 10, fill: '#112233' };
+  const drawing = {
+    tag: 'svg' as const,
+    attributes: {},
+    children: [{ tag: 'rect' as const, attributes, children: [] }],
+  };
+  const drawingRect = { x: 0, y: 0, width: 10, height: 10 };
+  const drawn = [
+    textBlock('title', ['h1', 'Titre']),
+    computed('one', { kind: 'drawing', caption: [], drawingRect, drawing }),
+  ];
+  for (const output of OUTPUTS)
+    expect(preflight(compositionOf([], { blocks: [block], drawn }), output).blocking).toEqual([]);
+});
+test('one block alone is only stopped by what is wrong with it', () => {
+  const other: BlockProblem = { block: 'two', kind: 'loading', detail: '' };
+  expect(preflight(compositionOf([problem('loading'), other]), 'svg', 'one').blocking).toEqual([
+    problem('loading'),
+  ]);
+  expect(preflight(compositionOf([other]), 'svg', 'one')).toEqual({ blocking: [], warnings: [] });
 });

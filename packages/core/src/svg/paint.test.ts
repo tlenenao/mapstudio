@@ -21,7 +21,12 @@ test.each([
   expect(nodes[47]?.attributes.fill).toBe('#ff8000');
   const end = (node: SvgNode) => Number(node.attributes[start]) + Number(node.attributes[size]);
   nodes.slice(1).forEach((node, i) => {
-    expect(end(nodes[i] as SvgNode) - Number(node.attributes[start])).toBeCloseTo(0.05, 6);
+    // Its left edge has a whole band beneath it.
+    expect(end(nodes[i] as SvgNode)).toBeCloseTo(
+      end(nodes[i + 1] as SvgNode) - (i < 46 ? length / 48 : 0),
+      9,
+    );
+    expect(end(nodes[i] as SvgNode)).toBeGreaterThan(Number(node.attributes[start]) + length / 96);
   });
   expect(end(nodes[47] as SvgNode)).toBeCloseTo(length, 9);
 });

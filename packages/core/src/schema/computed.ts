@@ -88,6 +88,8 @@ const contentSchema = z.discriminatedUnion('kind', [
     files: z.strictObject({ pdf: idSchema.nullable(), svg: idSchema.nullable() }),
     background: hexColorSchema,
   }),
+  // A PNG or a JPEG of the document, already cut, in its tint and at its size: laid whole in the middle of the block.
+  z.strictObject({ kind: z.literal('image'), file: idSchema }),
   z.strictObject({ kind: z.literal('shape'), shape: z.enum(['rectangle', 'line']), fill: hexColorSchema }),
 ]);
 
@@ -123,7 +125,7 @@ export const computedDocumentSchema = bounded(
         .array(
           z.strictObject({
             id: idSchema,
-            type: z.enum(['application/pdf', 'image/svg+xml']),
+            type: z.enum(['application/pdf', 'image/svg+xml', 'image/png', 'image/jpeg']),
             base64: z.base64().min(1),
           }),
         )
@@ -149,6 +151,8 @@ export const computedDocumentSchema = bounded(
           const path = ['pages', p, 'blocks', b];
           if (seen.has(id)) issue('duplicate block id', [...path, 'id']);
           seen.add(id);
+          if (content.kind === 'image' && !/^image\/(?:png|jpeg)$/.test(types.get(content.file) ?? ''))
+            issue('file missing or of another type', [...path, 'content', 'file']);
           if (content.kind !== 'map') return;
           const { pdf, svg } = content.files;
           const check = (use: 'pdf' | 'svg', file: string | null, type: string) => {

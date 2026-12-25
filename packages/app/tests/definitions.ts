@@ -1,21 +1,50 @@
+import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { text } from 'node:stream/consumers';
+import { buffer } from 'node:stream/consumers';
 import { createFakeService, type FakeService } from '../src/persistence/testing/service.ts';
 import { expect, test as guarded } from './fixtures.ts';
 import { type Portal, simulatePortal } from './portal.ts';
 
-type Front = { service: FakeService; portal: Portal | null; application: string; origin: string };
+type Asset = { type: string; body: Buffer<ArrayBuffer> };
+/** What was sent, by identifier. `sent`: each time. */
+export type Images = { stored: Map<string, Asset>; sent: string[] };
+type Front = {
+  service: FakeService;
+  images: Images;
+  portal: Portal | null;
+  application: string;
+  origin: string;
+};
 
-async function answer({ service, portal, application }: Front, request: IncomingMessage): Promise<Response> {
+/** As the service does: the same image has the same identifier. */
+function serveImage({ stored, sent }: Images, method: string, url: string, asset: Asset): Response {
+  if (method === 'GET') {
+    const found = stored.get(url.replace('/api/assets/', ''));
+    if (!found) return Response.json({ error: 'not-found' }, { status: 404 });
+    return new Response(found.body, { headers: { 'content-type': found.type } });
+  }
+  const hash = createHash('sha256').update(asset.body).digest('hex');
+  const id = [hash.slice(0, 8), hash.slice(8, 12), `4${hash.slice(13, 16)}`, `8${hash.slice(17, 20)}`];
+  const name = [...id, hash.slice(20, 32)].join('-');
+  stored.set(name, asset);
+  sent.push(asset.type);
+  return Response.json({ id: name, width: 1, height: 1 }, { status: 201 });
+}
+
+async function answer(front: Front, request: IncomingMessage): Promise<Response> {
+  const { service, images, portal, application } = front;
   const { method = 'GET', url = '/' } = request;
-  if (!url.startsWith('/api/definitions')) return fetch(application + url, { method });
+  if (!/^\/api\/(?:definitions|assets)/.test(url)) return fetch(application + url, { method });
   if (portal?.down.service) throw new TypeError('down');
   const headers = new Headers(request.headers as Record<string, string>);
   const token = (headers.get('x-esri-authorization') ?? '').replace(/^Bearer /, '');
-  const body = await text(request);
+  const sent = await buffer(request);
   if (!portal?.oauth.accessTokens.has(token))
     return Response.json({ error: 'unauthenticated' }, { status: 401 });
+  if (url.startsWith('/api/assets'))
+    return serveImage(images, method, url, { type: headers.get('content-type') ?? '', body: sent });
+  const body = sent.toString();
   return service.fetch(url, { method, headers, ...(body ? { body } : {}) });
 }
 async function send(response: Response, to: ServerResponse): Promise<void> {
@@ -32,10 +61,16 @@ async function send(response: Response, to: ServerResponse): Promise<void> {
  * `context.route`: Playwright loses the requests of a page that closes, the last change and the lock given back.
  * Only the tokens of `portal` are taken, and `portal.down.service` silences the definitions too.
  */
-export const test = guarded.extend<{ front: Front; portal: Portal; service: FakeService }>({
+export const test = guarded.extend<{
+  front: Front;
+  portal: Portal;
+  service: FakeService;
+  images: Images;
+}>({
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the names of the fixtures here.
   front: async ({}, use) => {
-    const front: Front = { service: createFakeService(), portal: null, application: '', origin: '' };
+    const images: Images = { stored: new Map(), sent: [] };
+    const front: Front = { service: createFakeService(), images, portal: null, application: '', origin: '' };
     const server = createServer((request, to) => {
       // Unreachable, or an answer lost.
       answer(front, request).then(
@@ -58,6 +93,9 @@ export const test = guarded.extend<{ front: Front; portal: Portal; service: Fake
     expect(problems).toEqual([]);
     front.portal = await simulatePortal(context);
     await use(front.portal);
+  },
+  images: async ({ front }, use) => {
+    await use(front.images);
   },
   service: async ({ front, portal: _ }, use) => {
     await use(front.service);

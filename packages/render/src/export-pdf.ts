@@ -45,7 +45,7 @@ export type PrintOptions = {
   layer?: Layer | undefined;
   // In place of the size of the format.
   sheet?: Sheet | undefined;
-  // Those that the page draws. Playwright copies them several times on their way to Chromium.
+  // Those of the maps that the page draws, beside its images. Playwright copies them several times on their way to Chromium.
   files?: ComputedDocument['files'] | undefined;
   // Millimetres: the band of the crop marks, for a printer. The bleed goes with it.
   marks?: number;
@@ -76,7 +76,10 @@ export async function printPage(
       return damaged;
     },
     {
-      document: { ...document, files },
+      document: {
+        ...document,
+        files: [...files, ...document.files.filter(({ type }) => /^image\/(?:png|jpeg)$/.test(type))],
+      },
       layer,
       marks,
       // The band of the marks stays white.

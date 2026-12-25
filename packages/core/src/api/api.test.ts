@@ -161,6 +161,24 @@ test('an export asks for one known kind of file, from a computed document', () =
   expect(isValid({ output: 'jpeg', document })).toBe(false);
   expect(isValid({ output: 'pdf', document: { ...document, pages: [] } })).toBe(false);
   expect(isValid({ output: 'pdf', document, token: 'x' })).toBe(false);
+  // A block alone: one of the page, and only as a drawing.
+  const withBlock = {
+    ...document,
+    pages: [
+      {
+        ...document.pages[0],
+        blocks: [
+          {
+            ...{ id: 'chart-1', rect: { x: 0, y: 0, width: 40, height: 30 }, rotation: 0, alt: null },
+            content: { kind: 'shape', shape: 'rectangle', fill: '#112233' },
+          },
+        ],
+      },
+    ],
+  };
+  expect(isValid({ output: 'svg', document: withBlock, block: 'chart-1' })).toBe(true);
+  expect(isValid({ output: 'pdf', document: withBlock, block: 'chart-1' })).toBe(false);
+  expect(isValid({ output: 'svg', document: withBlock, block: 'chart-2' })).toBe(false);
   // Refused as a whole: nothing counts the values beside the document.
   expect(isValid({ output: 'pdf', document, more: Array.from({ length: 200_000 }, () => 1) })).toBe(false);
 });
