@@ -31,6 +31,8 @@ export type ContentContext = {
   theme: PageTheme;
   data: BlockData | null;
   measurer: Measurer;
+  // The figure that stands out: as large as its frame allows.
+  isHero?: boolean;
 };
 /** The drawing of a block: how it was made, and where it is in the frame. */
 export type Space = { context: DrawContext; x: number; y: number };
@@ -171,7 +173,7 @@ function figureOf(
 
 async function dataContent(
   block: DataBlock,
-  { rect, grid: { body }, theme, data, measurer }: ContentContext,
+  { rect, grid: { body }, theme, data, measurer, isHero }: ContentContext,
 ): Promise<ComputedBlock['content']> {
   const { width, height } = rect;
   const isFirst = theme.ref === DEFAULT_THEME.ref;
@@ -220,8 +222,11 @@ async function dataContent(
   };
   const isFigure = block.type === 'kpi' && !isFirst && !!result && result.total !== null;
   const { measureText } = measurer;
+  // Room for a value of a few digits, its label and its change.
+  const largest = convert(Math.min(size.height / 9.5, size.width / 13), 'mm', 'pt');
   const context: DrawContext = {
-    ...{ size, body },
+    size,
+    body: isHero && block.type === 'kpi' ? Math.min(Math.max(largest, body), 3 * body) : body,
     // As `figureOf` writes it.
     measureText: isFigure
       ? (text, font) => measureText(text, font.weight === 700 ? { ...font, family: theme.fonts.title } : font)

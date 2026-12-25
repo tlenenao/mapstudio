@@ -140,6 +140,12 @@ describe('compose', () => {
     expect(await titleOf(definitionOf(main('one', 0, `${'a'.repeat(199)}🔧`)))).toBe('a'.repeat(199));
     expect(await titleOf(definitionOf(textBlock('text', 'banner', 0)))).toBe('Sans titre');
   });
+  it('shows a free block of a larger format at the edge, and leaves the definition as it is', async () => {
+    const page = definitionOf(freeBlock('far', 900, 10), freeBlock('near', 1.23456, 5));
+    const { layout, definition } = await composed(page);
+    expect(layout.rects).toMatchObject({ far: { x: 190, y: 10 }, near: { x: 1.23456, y: 5 } });
+    expect(definition).toBe(page);
+  });
   it('freezes the texts at the width of each density tried, and only then', async () => {
     const { measurer, frozen } = fakeMeasurer();
     const page = definitionOf(

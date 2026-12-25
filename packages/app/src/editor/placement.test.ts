@@ -17,6 +17,7 @@ import {
   reducedOf,
   removeBlocks,
   resizeBlock,
+  roomFor,
   stepBlock,
 } from './placement.ts';
 import { definitionOf, freeBlock, textBlock } from './testing.ts';
@@ -131,6 +132,22 @@ describe('resizeBlock', () => {
     );
     expect(blockOf(next, 'a').placement).toMatchObject({ span: { cols: expected[0], rows: expected[1] } });
   });
+  it('goes to the edges of the slots of its template, and of the place that the empty ones left', () => {
+    const inTemplate = (ref: string, ...blocks: Block[]) => {
+      const definition = definitionOf(...blocks);
+      return { ...definition, template: { ...definition.template, ref } };
+    };
+    const largest = (definition: Definition) => {
+      const { next } = run(definition, (draft) => resizeBlock(draft, 'a', { cols: 99, rows: 99 }));
+      const { placement } = blockOf(next, 'a');
+      return placement.mode === 'grid' && placement.span;
+    };
+    const [a, side] = [textBlock('a', 'main', 0), textBlock('s', 'side', 0)];
+    expect(largest(inTemplate('comparison@1', a, side))).toEqual({ cols: 8, rows: 16 });
+    expect(largest(inTemplate('comparison@1', a))).toEqual({ cols: 12, rows: 16 });
+    // One that is gone is the grid.
+    expect(largest(inTemplate('gone@1', a))).toEqual({ cols: 8, rows: 10 });
+  });
   it('writes nothing for the same size, a free block or an unknown one', () => {
     const start = definitionOf(sized(textBlock('a', 'main', 0), 4, 2), freeBlock('f', 0, 0));
     for (const id of ['a', 'f', 'constructor'])
@@ -173,6 +190,25 @@ describe('insertBlock and removeBlocks', () => {
   it('removes several blocks', () => {
     const { next } = run(page, (draft) => removeBlocks(draft, ['a', 'f', 'constructor']));
     expect(pageOf(next).blocks.map(({ id }) => id)).toEqual(['b', 'c', 's', 't']);
+  });
+});
+
+describe('roomFor', () => {
+  const full = (id: string, slot: SlotId, order: number) => sized(textBlock(id, slot, order), 12, 1);
+  it('gives the first slot that takes the block and loses no other', () => {
+    const page = definitionOf(full('a', 'footer', 0), full('lost', 'footer', 1));
+    expect(roomFor(page, 'lost')).toBe('main');
+    const { next } = run(page, (draft) => moveBlock(draft, 'lost', 'main', 99));
+    expect(roomFor(next, 'constructor')).toBeNull();
+  });
+  it('gives nothing when every slot is full', () => {
+    const rows = { banner: 2, hero: 3, main: 10, side: 10, footer: 2 };
+    const page = definitionOf(
+      ...Object.entries(rows).flatMap(([slot, count]) =>
+        Array.from({ length: count }, (_, i) => full(`${slot}-${i}`, slot as SlotId, i)),
+      ),
+    );
+    expect(roomFor(page, 'footer-1')).toBeNull();
   });
 });
 

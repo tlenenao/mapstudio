@@ -12,7 +12,6 @@ import {
   type FontFamily,
   type FrozenParagraph,
   figureProblem,
-  GRID_TEMPLATE,
   type Grid,
   hiddenAnnotations,
   layoutPage,
@@ -27,7 +26,10 @@ import {
   readableText,
   type SvgNode,
   slotIdSchema,
+  type Template,
   tableProblem,
+  templateIn,
+  withinPage,
 } from '@mapstudio/core';
 import { sourcesText } from '../blocks/sources.ts';
 import { inputIn, isData, markOf, shownIn } from '../data/bindings.ts';
@@ -104,25 +106,30 @@ export function readingOrder(page: Page): Block[] {
 // per density tried, and the texts of a density that is not tried are never measured.
 async function layOut(
   page: Page,
+  template: Template,
   { definition, theme }: ComposeInput,
   measurer: Measurer,
 ): Promise<PageLayout> {
   const heights = new Map<string, number>();
+  // Placed in a larger format, a free block could be out of this one: it is shown at the edge.
+  const { format, density } = { ...definition.parameters, ...definition.template };
+  const inside = {
+    ...page,
+    blocks: page.blocks.map((block): Block => {
+      const { placement } = block;
+      if (placement.mode !== 'free') return block;
+      return { ...block, placement: { ...placement, rect: withinPage(format, placement.rect) } };
+    }),
+  };
   for (;;) {
     const unknown: { key: string; block: Block; width: number; grid: Grid }[] = [];
-    const layout = layoutPage(
-      page,
-      GRID_TEMPLATE,
-      definition.parameters.format,
-      definition.template.density,
-      (block, width, grid) => {
-        if (block.type !== 'text') return 0;
-        const key = `${block.id} ${width} ${grid.body}`;
-        const height = heights.get(key);
-        if (height === undefined) unknown.push({ key, block, width, grid });
-        return height ?? 0;
-      },
-    );
+    const layout = layoutPage(inside, template, format, density, (block, width, grid) => {
+      if (block.type !== 'text') return 0;
+      const key = `${block.id} ${width} ${grid.body}`;
+      const height = heights.get(key);
+      if (height === undefined) unknown.push({ key, block, width, grid });
+      return height ?? 0;
+    });
     if (unknown.length === 0) return layout;
     for (const { key, block, width, grid } of unknown) {
       if (block.type !== 'text') continue;
@@ -271,7 +278,8 @@ export async function compose(
   };
   // Without its file, a form says that it is not loaded: the rest of the page is still there.
   await prepareBlocks(page.blocks).catch(() => {});
-  const layout = await layOut(page, input, measurer);
+  const template = templateIn(definition);
+  const layout = await layOut(page, template, input, measurer);
   const placed = readingOrder(page).filter(({ id }) => Object.hasOwn(layout.rects, id));
 
   const before = new Map(previous?.document.pages[0]?.blocks.map((block) => [block.id, block]));
@@ -282,7 +290,9 @@ export async function compose(
     const old = before.get(block.id);
     const rect = layout.rects[block.id] as Rect;
     const data = dataOf(block);
-    const content = await contentOf(block, { rect, grid: layout.grid, theme, data, measurer });
+    // In the grid of the first pages, a figure keeps the size it had.
+    const isHero = template.even && block.placement.mode === 'grid' && block.placement.slot === 'hero';
+    const content = await contentOf(block, { rect, grid: layout.grid, theme, data, measurer, isHero });
     const next: ComputedBlock = {
       id: block.id,
       rect: { ...rect },

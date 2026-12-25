@@ -31,13 +31,14 @@ export type Template = {
   // Shown to people.
   name: string;
   angle: Angle;
-  // They cover the whole grid and never overlap. A slot that the format does not have is 0 × 0.
-  slots(format: FormatId): Slots;
+  // They cover the whole grid and never overlap. A slot that the format does not have is 0 × 0, as an empty one that
+  // gave its place to its neighbours. `isEmpty` is only read by the templates that do so.
+  slots(format: FormatId, isEmpty?: (slot: SlotId) => boolean): Slots;
   preferred(block: Block, shape: PageShape): Preferred;
   // Here each text takes a row of its own, if there are enough rows.
   stacked: readonly SlotId[];
-  // An empty `side`, `hero` or `footer` gives its place to `main` or `side`.
-  reclaims: boolean;
+  // Blocks of one kind share the width and the rows of their slot in equal parts, which may be parts of a cell.
+  even: boolean;
   // Blocks of content. Beyond it, `PageLayout.crowded`.
   maxBlocks: Readonly<Record<Density, number>>;
   wants: readonly Want[];
@@ -50,7 +51,7 @@ export const GRID_TEMPLATE: Template = {
   angle: 'overview',
   preferred: ({ type }) => GRID_SIZES[type],
   stacked: [],
-  reclaims: false,
+  even: false,
   maxBlocks: { airy: Infinity, standard: Infinity, dense: Infinity },
   wants: [],
   slots: (format) => {

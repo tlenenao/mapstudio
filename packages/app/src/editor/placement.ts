@@ -2,15 +2,17 @@ import {
   type Block,
   blocksOfSlot,
   type Definition,
-  FORMATS,
-  GRID_TEMPLATE,
   type Grid,
+  layoutPage,
   type Page,
   type PageLayout,
   pageOf,
   type Rect,
   type SlotId,
   slotIdSchema,
+  slotsOf,
+  templateIn,
+  withinPage,
 } from '@mapstudio/core';
 
 export type Span = { cols: number; rows: number };
@@ -19,8 +21,9 @@ const find = (draft: Definition, id: string) => pageOf(draft).blocks.find((block
 
 // Beyond its slot, a size would change nothing on the page.
 export function clampSpan(definition: Definition, slot: SlotId, { cols, rows }: Span): Span {
-  const area = GRID_TEMPLATE.slots(definition.parameters.format)[slot];
-  return { cols: clamp(cols, 1, area.cols), rows: clamp(rows, 1, area.rows) };
+  const area = slotsOf(pageOf(definition), templateIn(definition), definition.parameters.format)[slot];
+  // A slot that gave its place away has no cells.
+  return { cols: clamp(cols, 1, Math.max(1, area.cols)), rows: clamp(rows, 1, Math.max(1, area.rows)) };
 }
 
 const number = (blocks: ReturnType<typeof blocksOfSlot>) =>
@@ -63,6 +66,22 @@ export function stepBlock(draft: Definition, id: string, by: 1 | -1): void {
   if (next) place(draft, block, next, by > 0 ? 0 : count(next));
 }
 
+/** Where a block without a place would have one, the largest slot first. Null: nowhere. */
+export function roomFor(definition: Definition, id: string): SlotId | null {
+  const { density } = definition.template;
+  const lostIn = (now: Definition) =>
+    layoutPage(pageOf(now), templateIn(now), now.parameters.format, density, () => 0).unplaced;
+  const before = lostIn(definition).length;
+  return (
+    (['main', 'side', 'hero', 'footer', 'banner'] as const).find((slot) => {
+      const next = structuredClone(definition);
+      moveBlock(next, id, slot, Number.POSITIVE_INFINITY);
+      // Not at the cost of another one.
+      return lostIn(next).length < before;
+    }) ?? null
+  );
+}
+
 export function resizeBlock(draft: Definition, id: string, span: Span): void {
   const block = find(draft, id);
   if (block?.placement.mode !== 'grid') return;
@@ -71,12 +90,9 @@ export function resizeBlock(draft: Definition, id: string, span: Span): void {
   if (now?.cols !== next.cols || now.rows !== next.rows) block.placement.span = next;
 }
 
-// The centre stays on the page: a block can never get lost.
-export function clampFree(definition: Definition, rect: Rect): Rect {
-  const page = FORMATS[definition.parameters.format];
-  const along = (value: number, size: number, length: number) =>
-    Math.round(clamp(value, -size / 2, length - size / 2) * 1000) / 1000;
-  return { ...rect, x: along(rect.x, rect.width, page.width), y: along(rect.y, rect.height, page.height) };
+export function clampFree({ parameters }: Definition, rect: Rect): Rect {
+  const { x, y } = withinPage(parameters.format, rect);
+  return { ...rect, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
 }
 
 export function moveFreeBlock(draft: Definition, id: string, x: number, y: number): void {

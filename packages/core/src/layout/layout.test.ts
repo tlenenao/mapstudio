@@ -18,7 +18,6 @@ import {
 } from '../schema/index.ts';
 import {
   blocksOfSlot,
-  type Cells,
   GRID_TEMPLATE,
   gridOf,
   layoutPage,
@@ -27,6 +26,7 @@ import {
   slotsOf,
   snap,
   type Template,
+  withinPage,
 } from './index.ts';
 
 type Span = Extract<Placement, { mode: 'grid' }>['span'];
@@ -455,7 +455,7 @@ test('a page of the first template keeps its rectangles', () => {
     ]
   `);
 });
-const options = { preferred: preferredOf, stacked: slotIdSchema.options, reclaims: true };
+const options = { preferred: preferredOf, stacked: slotIdSchema.options };
 test.each([GRID_TEMPLATE, { ...GRID_TEMPLATE, ref: 'test@1', ...options }])(
   'any page in $ref: every block is placed once, in its slot, without overlap, or named',
   (template) => {
@@ -549,99 +549,79 @@ const words = (id: string, order: number, slot: SlotId = 'banner', span: Span = 
 });
 const later = (more: Partial<Template>): Template => ({ ...GRID_TEMPLATE, ref: 'test@1', ...more });
 
-test('an empty side gives its columns to the main slot', () => {
-  const template = later({ reclaims: true });
-  const { slots, rects } = layoutPage(page(chart('a')), template, 'a4-portrait', 'standard', () => 0);
-  expect(slots.main).toEqual({ col: 0, row: 2, cols: 12, rows: 14 });
+// `side` leaves its columns to `main`.
+const giving: Template['slots'] = (format, isEmpty) => {
+  const slots = GRID_TEMPLATE.slots(format);
+  if (!isEmpty?.('side')) return slots;
+  return { ...slots, main: { ...slots.main, cols: 12 }, side: { ...slots.side, cols: 0, rows: 0 } };
+};
+test('a template says who takes the place of an empty slot', () => {
+  const template = later({ slots: giving });
+  const run = (p: Page) => layoutPage(p, template, 'a4-portrait', 'standard', () => 0);
+  const { slots, rects } = run(page(chart('a')));
+  expect(slots.main).toEqual({ col: 0, row: 5, cols: 12, rows: 10 });
   expect(rects.a?.width).toBeCloseTo(210 - 2 * gridOf('a4-portrait', 'standard').margin, 1);
-  // Without the option, nothing moves.
+  // The place depends on the blocks, not on their content. A blank page shows every slot.
+  expect(run(page(chart('a'), words('empty', 0, 'side'))).slots.side.cols).toBe(4);
+  expect(run(page()).slots.side.cols).toBe(4);
+  // `grid@1` moves nothing.
   expect(layout(page(chart('a'))).slots).toEqual(GRID_TEMPLATE.slots('a4-portrait'));
 });
-test('a slot grows only into a neighbour of the same extent', () => {
-  const grown = (p: Page, format: FormatId = 'a4-portrait') => slotsOf(p, later({ reclaims: true }), format);
-  const before = GRID_TEMPLATE.slots('a4-portrait');
-  // `hero` and `footer` are wider than `main` beside an occupied `side`.
-  expect(grown(page(chart('a'), chart('b', 0, 'side')))).toEqual(before);
-  expect(grown(page(chart('a'), kpi('b'), words('c', 0, 'footer')))).toEqual({
-    ...before,
-    main: { ...before.main, cols: 12 },
-    side: { ...before.side, cols: 0, rows: 0 },
-  });
-  // Side by side in a banner: columns, not rows.
-  expect(grown(page(chart('a'), chart('b', 0, 'side')), 'banner').main).toEqual({
-    col: 0,
-    row: 1,
-    cols: 9,
-    rows: 2,
-  });
-});
-test('a hero above the side alone goes to the side', () => {
-  const slots = {
-    banner: { col: 0, row: 0, cols: 12, rows: 2 },
-    hero: { col: 8, row: 2, cols: 4, rows: 3 },
-    main: { col: 0, row: 2, cols: 8, rows: 13 },
-    side: { col: 8, row: 5, cols: 4, rows: 10 },
-    footer: { col: 0, row: 15, cols: 12, rows: 1 },
-  };
-  const template = later({ reclaims: true, slots: () => slots });
-  const grown = (p: Page) => layoutPage(p, template, 'a4-portrait', 'standard', () => 0).slots;
-  expect(grown(page(chart('a'), chart('b', 0, 'side'))).side).toEqual({ col: 8, row: 2, cols: 4, rows: 13 });
-  // Both empty: neither has the extent of `main`, and an empty slot takes nothing.
-  expect(grown(page(chart('a')))).toEqual(slots);
-});
-test('with any slots empty, the others cover the grid once and every block is inside', () => {
-  const template = later({ reclaims: true });
-  for (const format of formatIdSchema.options)
-    for (let mask = 0; mask < 32; mask++) {
-      const used = slotIdSchema.options.filter((_, i) => mask & (1 << i));
-      const p = page(...used.map((slot) => kpi(slot, 0, slot)));
-      const { grid, slots, rects } = layoutPage(p, template, format, 'standard', () => 0);
-      const at = `${format}, ${used.join(' ')}`;
-      const seen = new Set<string>();
-      let count = 0;
-      for (const { col, row, cols, rows } of Object.values<Cells>(slots))
-        for (let c = col; c < col + cols; c++)
-          for (let r = row; r < row + rows; r++) {
-            seen.add(`${c}/${r}`);
-            count++;
-            expect(c >= 0 && c < 12 && r >= 0 && r < grid.rows, at).toBe(true);
-          }
-      expect([seen.size, count], at).toEqual([12 * grid.rows, 12 * grid.rows]);
-      for (const slot of used) expect(rects[slot], at).toEqual(rectOf(grid, slots[slot]));
-    }
-});
-test('the place depends on the blocks, not on their content', () => {
-  const p = page(chart('a'), words('empty', 0, 'side'));
-  const { slots } = layoutPage(p, later({ reclaims: true }), 'a4-portrait', 'standard', () => 0);
-  expect(slots.side.cols).toBe(4);
-});
-
 test('the slots are known without a layout', () => {
   const p = page(chart('a'));
-  for (const reclaims of [false, true]) {
-    const template = later({ reclaims });
-    const { slots } = layoutPage(p, template, 'a4-portrait', 'dense', () => 0);
-    expect(slotsOf(p, template, 'a4-portrait')).toEqual(slots);
-  }
+  for (const template of [GRID_TEMPLATE, later({ slots: giving })])
+    expect(slotsOf(p, template, 'a4-portrait')).toEqual(
+      layoutPage(p, template, 'a4-portrait', 'dense', () => 0).slots,
+    );
 });
-test('a slot that a format does not have takes no place, and its blocks are named', () => {
-  for (const absent of [
+test('the blocks of a slot that a format does not have are named', () => {
+  for (const side of [
     { col: 0, row: 0, cols: 0, rows: 0 },
     { col: 8, row: 5, cols: 0, rows: 3 },
   ]) {
-    const slots = {
-      banner: { col: 0, row: 0, cols: 12, rows: 2 },
-      hero: { col: 0, row: 2, cols: 12, rows: 3 },
-      main: { col: 0, row: 5, cols: 12, rows: 10 },
-      side: absent,
-      footer: { col: 0, row: 15, cols: 12, rows: 1 },
-    };
-    const template = later({ reclaims: true, slots: () => slots });
-    const run = (p: Page) => layoutPage(p, template, 'a4-portrait', 'standard', () => 0);
-    const { slots: now, unplaced } = run(page(chart('a', 0, 'side'), words('t', 0), words('s', 0, 'footer')));
-    expect([now.side, now.main, unplaced]).toEqual([absent, { col: 0, row: 2, cols: 12, rows: 13 }, ['a']]);
-    expect(run(page(chart('a'))).slots.main).toEqual({ col: 0, row: 2, cols: 12, rows: 14 });
+    const template = later({ slots: (format) => ({ ...GRID_TEMPLATE.slots(format), side }) });
+    const p = page(chart('a', 0, 'side'), words('t', 0));
+    expect(layoutPage(p, template, 'a4-portrait', 'standard', () => 0).unplaced).toEqual(['a']);
   }
+});
+
+test('blocks of one kind share a slot in equal parts, the fuller shelves last', () => {
+  const template = later({ even: true, preferred: () => ({ cols: 4, rows: 2 }) });
+  const run = (count: number, slot: SlotId) => {
+    const p = page(...Array.from({ length: count }, (_, i) => kpi(`k-${i}`, i, slot)));
+    const { grid, slots, rects } = layoutPage(p, template, 'a4-portrait', 'standard', () => 0);
+    const all = Object.values(rects);
+    const last = all.at(-1) as Rect;
+    const area = rectOf(grid, slots[slot]);
+    // Down to the corner of the slot.
+    expect(last.x + last.width).toBeCloseTo(area.x + area.width, 6);
+    expect(last.y + last.height).toBeCloseTo(area.y + area.height, 6);
+    expect(new Set(all.map(({ height }) => round(height))).size).toBe(1);
+    return [...new Set(all.map(({ y }) => y))].map((y) => all.filter((one) => one.y === y).length);
+  };
+  expect([2, 3, 4, 5, 6].map((count) => run(count, 'hero'))).toEqual([[2], [3], [2, 2], [2, 3], [3, 3]]);
+  // Of 13 columns for 5: no block a cell wider than another.
+  const five = page(...[0, 1, 2, 3, 4].map((i) => kpi(`k-${i}`, i)));
+  const narrow = later({ even: true, preferred: () => ({ cols: 2, rows: 2 }) });
+  const { rects } = layoutPage(five, narrow, 'a4-portrait', 'standard', () => 0);
+  expect(new Set(Object.values(rects).map(({ width }) => round(width))).size).toBe(1);
+});
+
+test('texts of a stack whose heights are known follow each other', () => {
+  const template = later({ stacked: ['banner'] });
+  const heading = page(words('title', 0), words('subtitle', 1));
+  const run = (height: number) => layoutPage(heading, template, 'a4-portrait', 'standard', () => height);
+  const { grid, rects } = run(10);
+  expect(rects.subtitle?.y).toBeCloseTo((rects.title?.y ?? 0) + 10 + 0.4 * grid.gutter, 6);
+  expect(rects.title?.height).toBe(10);
+  // Too high together, or not known yet: a row each.
+  for (const height of [20, 0]) expect(run(height).rects.title?.height).toBeCloseTo(grid.cellHeight, 6);
+});
+
+test('a rectangle out of the page is brought back, and one that is inside does not move', () => {
+  const at = (x: number, y: number) => withinPage('a4-portrait', { x, y, width: 40, height: 20 });
+  expect(at(1000, 5000)).toEqual({ x: 190, y: 287, width: 40, height: 20 });
+  expect(at(10.12345, -3)).toEqual({ x: 10.12345, y: -3, width: 40, height: 20 });
 });
 
 test('texts of a stacked slot take one row each, over the whole width', () => {
@@ -708,7 +688,7 @@ test('a chart grows with its width, not to the bottom of its slot', () => {
 const around = [words('title', 0), kpi('figure'), words('sources', 0, 'footer')];
 const shapes: FormatId[] = ['a4-portrait', 'a4-landscape', 'square', 'story'];
 // `side` is empty: `main` has the 12 columns.
-const modern = later({ preferred: preferredOf, reclaims: true });
+const modern = later({ preferred: preferredOf, slots: giving });
 test('charts alone in a slot leave no hole that they could fill', () => {
   // The part of the height of the page that is blank at the bottom of `main`, in per cent.
   const holes = (count: number) =>

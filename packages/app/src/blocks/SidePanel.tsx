@@ -1,6 +1,7 @@
 import {
   type AppSettings,
   availableCharts,
+  type Block,
   chartKindSchema,
   type Definition,
   loadedFigures,
@@ -16,6 +17,7 @@ import { useStore } from 'zustand';
 import { type DataBlock, isData } from '../data/bindings.ts';
 import type { VersionState } from '../data/useBlockData.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
+import { moveBlock, removeBlocks, roomFor } from '../editor/placement.ts';
 import type { EditorStore } from '../editor/store.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import type { BlockData, BlockProblem } from '../page/compose.ts';
@@ -272,6 +274,34 @@ export function SidePanel({
         {({ PagePanel }) => <PagePanel {...{ definition, change, zonings, entities }} />}
       </OnDemand>,
     );
+  const lost = problems.flatMap(({ block: id, kind }) =>
+    kind === 'unplaced' ? (blockOf(definition, id) ?? []) : [],
+  );
+  const lostOne = (block: Block) => {
+    const name = nameOf(block);
+    const slot = roomFor(definition, block.id);
+    return (
+      <li key={block.id}>
+        {name}{' '}
+        {slot && (
+          <Button
+            aria-label={texts.blocks.placeOne(name)}
+            onPress={solve(() =>
+              change(actions.move, (draft) => moveBlock(draft, block.id, slot, Number.POSITIVE_INFINITY)),
+            )}
+          >
+            {texts.blocks.place}
+          </Button>
+        )}{' '}
+        <Button
+          aria-label={texts.blocks.removeOne(name)}
+          onPress={solve(() => change(actions.remove, (draft) => removeBlocks(draft, [block.id])))}
+        >
+          {texts.blocks.remove}
+        </Button>
+      </li>
+    );
+  };
   return (
     <aside ref={side} tabIndex={-1} className={styles.side} aria-label={texts.blocks.side} data-panel>
       {readOnly ? (
@@ -287,6 +317,15 @@ export function SidePanel({
         </>
       )}
       {children}
+      {lost.length > 0 && !readOnly && (
+        <section aria-labelledby="lost-blocks">
+          <h2 id="lost-blocks" className={styles.title}>
+            {texts.blocks.lost(lost.length)}
+          </h2>
+          <p>{texts.blocks.lostHint}</p>
+          <ul className={styles.lost}>{lost.map(lostOne)}</ul>
+        </section>
+      )}
       {problems.some(mayWork) && <Button onPress={solve(onRetry)}>{texts.blocks.retry}</Button>}
       {problems.some(isUncited) && !hasAutoSources(definition) && !readOnly && (
         <Button
