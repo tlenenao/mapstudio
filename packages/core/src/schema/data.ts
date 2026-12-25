@@ -89,6 +89,3 @@ export const dataBindingSchema = z.discriminatedUnion('from', [
   }),
 ]);
 export type DataBinding = z.infer<typeof dataBindingSchema>;
-
-/** Beside a threshold: five percentiles and a mean give every value of six rows or fewer. */
-export const MIN_PROTECTED_SPREAD_ROWS = 7;
