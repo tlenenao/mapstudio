@@ -108,6 +108,8 @@ export async function runThread<Result>(
       () => child.stdin?.destroy(),
     );
     const answer = await receive<Answer<Result>>(child.stdout).catch(() => null);
+    // What it could still say would fill the pipe, which then never closes.
+    child.stdout?.destroy();
     if (answer) stop();
     const killed = await ended;
     signal.throwIfAborted();

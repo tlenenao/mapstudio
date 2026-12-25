@@ -1,4 +1,5 @@
 // A module that `runThread` runs in its tests.
+import { writeSync } from 'node:fs';
 import { failure } from '../failure.ts';
 
 const SECRET = 'a piece of the file';
@@ -18,6 +19,9 @@ const tasks = {
     throw Object.assign(failure(422, 'Map 4f: damaged'), { block: '4f' });
   },
   environment: () => ({ ...process.env }),
+  flood: () => {
+    for (;;) writeSync(1, Buffer.alloc(1_000_000));
+  },
   forever: () => {
     for (;;);
   },

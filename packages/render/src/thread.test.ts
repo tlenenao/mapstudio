@@ -63,6 +63,10 @@ test('refuses to send what is neither plain nor a file', async () => {
   await expect(run('echo', new Float64Array(2))).rejects.toThrow('cut short');
 });
 
+test('one that says much more than its answer does not hold its place for ever', async () => {
+  await expect(run('flood', undefined, AbortSignal.timeout(3_000))).rejects.toThrow();
+});
+
 test('has no variable of ours', async () => {
   vi.stubEnv('DATABASE_PASSWORD', 'secret');
   expect(await run('environment')).toEqual({});
