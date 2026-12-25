@@ -232,13 +232,49 @@ describe('a skin', () => {
     }
   });
   it('writes a figure in the colour of its indicator, still read when it is pale', async () => {
-    for (const { ref, titleWeight } of themes)
+    for (const { ref, titleWeight, panel, colors } of themes)
       for (const data of [ready(single), { status: 'loading', previous: single } as const]) {
         const { drawing } = await at(ref.split('@')[0] as string, kpi, { ...data, rank: 1 });
         const figure = all(drawing).find(({ children }) => children[0] === '240');
         expect(figure?.attributes['font-weight']).toBe(titleWeight);
-        expect(contrastRatio(figure?.attributes.fill ?? '', '#ffffff')).toBeGreaterThan(4.5);
+        // What is really behind it: its panel, or the page.
+        const behind = panel === 'none' ? colors.background : colors.surface;
+        if (panel !== 'none') expect(paintsOf(drawing)).toContain(behind);
+        expect(contrastRatio(figure?.attributes.fill ?? '', behind)).toBeGreaterThanOrEqual(4.5);
       }
+  });
+  it('writes only the figure in the font of the titles, and measures it so', async () => {
+    const { title, body } = themed('editorial').fonts;
+    expect(title).not.toBe(body);
+    const compared = resultOf({
+      grouping: { kind: 'none' },
+      points: [],
+      compare: 'previous-year',
+      previousTotal: 200,
+    });
+    const { measurer } = fakeMeasurer();
+    const measured = new Map<string, string>();
+    const content = await contentOf(kpi, {
+      ...{ rect: RECT, grid: gridOf('a4-portrait', 'standard'), theme: themed('editorial') },
+      data: ready(compared),
+      measurer: {
+        ...measurer,
+        measureText: (text, font) => {
+          measured.set(text, font.family);
+          return measurer.measureText(text, font);
+        },
+      },
+    });
+    if (content.kind !== 'drawing') throw new Error(content.kind);
+    expect(content.drawing.attributes['font-family']).toBe(`'${body}'`);
+    const written = all(content.drawing).filter(({ tag }) => tag === 'text');
+    // The figure, its label and its change.
+    expect(written.length).toBeGreaterThan(2);
+    for (const { attributes, children } of written) {
+      const text = String(children[0]);
+      expect(attributes['font-family']).toBe(text === '240' ? `'${title}'` : undefined);
+      expect(measured.get(text)).toBe(text === '240' ? title : body);
+    }
   });
   it('stays valid in any frame', async () => {
     for (const { ref } of themes)

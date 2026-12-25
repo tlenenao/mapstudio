@@ -124,14 +124,22 @@ function panelOf({ width, height }: Rect, band: number, theme: PageTheme): SvgNo
   ];
 }
 
-/** A key figure in the colour of its indicator, as its charts, in the weight of the titles, and in the middle of its panel. */
+/** A key figure in the colour of its indicator, as its charts, in the font and the weight of the titles, and in the middle of its panel. */
 function figureOf(drawing: SvgNode, theme: PageTheme, height: number, em: number, color: string): SvgNode[] {
   const isText = (node: SvgNode | string): node is SvgNode => typeof node !== 'string' && node.tag === 'text';
   const foot = Math.max(0, ...drawing.children.filter(isText).map(({ attributes: { y } }) => y ?? 0));
   const down = theme.panel === 'none' ? 0 : Math.max(0, (height - foot - 0.3 * em) / 2);
   const children = drawing.children.map((node) =>
     isText(node) && node.attributes['font-weight'] === 700
-      ? { ...node, attributes: { ...node.attributes, 'font-weight': theme.titleWeight, fill: color } }
+      ? {
+          ...node,
+          attributes: {
+            ...node.attributes,
+            'font-family': `'${theme.fonts.title}'`,
+            'font-weight': theme.titleWeight,
+            fill: color,
+          },
+        }
       : node,
   );
   return [{ tag: 'g', attributes: { transform: `translate(0 ${down})` }, children }];
@@ -176,11 +184,15 @@ async function dataContent(
     series: theme.series.map((_, i) => colorOfIndicator(theme, (data?.rank ?? 0) + i)),
     // What is hollow shows what is behind.
     colors: { ...colors, background: theme.panel === 'none' ? colors.background : colors.surface },
-    // A large figure is written as a title.
-    fonts: block.type === 'kpi' && !isFirst ? { ...theme.fonts, body: theme.fonts.title } : theme.fonts,
   };
+  const isFigure = block.type === 'kpi' && !isFirst && !!result && result.total !== null;
+  const { measureText } = measurer;
   const context: DrawContext = {
-    ...{ size, body, measureText: measurer.measureText },
+    ...{ size, body },
+    // As `figureOf` writes it.
+    measureText: isFigure
+      ? (text, font) => measureText(text, font.weight === 700 ? { ...font, family: theme.fonts.title } : font)
+      : measureText,
     theme: data?.status === 'loading' ? paler(drawn) : drawn,
   };
   const drawing: SvgNode = !result
@@ -194,10 +206,9 @@ async function dataContent(
       : renderChart(block.kind, inputOf(result, { options: block.options }), context);
   if (isFirst) return { kind: 'drawing', caption, drawingRect: { x: 0, y, ...size }, drawing };
   const [own = colors.text] = context.theme.series;
-  const children =
-    block.type === 'kpi' && result && result.total !== null
-      ? figureOf(drawing, theme, size.height, em, readable(own, context.theme.colors.background, 4.5))
-      : drawing.children;
+  const children = isFigure
+    ? figureOf(drawing, theme, size.height, em, readable(own, context.theme.colors.background, 4.5))
+    : drawing.children;
   const band = isTitled ? top + heightOf(lines) + BAND * em : STRIPE * em;
   return {
     kind: 'drawing',
