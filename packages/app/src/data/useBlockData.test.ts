@@ -11,9 +11,18 @@ import { type DataClient, DataError, type DataScope } from '@mapstudio/data';
 import { REPAIRS, SETTINGS, WAIT_TIME } from '@mapstudio/data/testing';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { ApiFailure } from '../persistence/api.ts';
 import { texts } from '../texts.ts';
 import { openData } from './open.ts';
-import { type BlockData, follow, messageOf, useBlockData } from './useBlockData.ts';
+import {
+  type BlockData,
+  follow,
+  messageOf,
+  retryFailed,
+  useBlockData,
+  useVersions,
+  type VersionState,
+} from './useBlockData.ts';
 
 const result = (total: number) => ({ indicator: 'x@1', total, period: null }) as DataResult;
 const ready = (value: DataResult): BlockData => ({ status: 'ready', result: value });
@@ -66,6 +75,8 @@ test('every failure has its sentence, which quotes nobody', () => {
     'Cette période n’a pas encore commencé.',
   );
   expect(messageOf(new DataError('refused'))).toBe(texts.data.errors.refused);
+  expect(messageOf(new ApiFailure('offline'))).toBe(texts.data.unread);
+  expect(messageOf(new ApiFailure('unauthenticated'))).toBe(texts.data.errors.token);
   expect(messageOf(new Error('select * from secret'))).toBe(texts.data.errors.unexpected);
 });
 
@@ -105,7 +116,12 @@ describe('in a page', async () => {
       pages: [{ ...pageOf(definition), blocks: [block] }],
     };
   };
-  const auth = { subscribe: () => () => {}, getState: () => ({ status: 'signed-in' }) } as unknown as Auth;
+  const token = async () => ({ token: 't', expiresAt: Number.POSITIVE_INFINITY });
+  const auth = {
+    ...{ subscribe: () => () => {}, getState: () => ({ status: 'signed-in' }) },
+    ...{ freshToken: token, refresh: token },
+  } as unknown as Auth;
+  const unknown = () => Response.json({ error: 'not-found' }, { status: 404 });
   const never = () => new Promise<never>(() => {});
   function open() {
     const settings = { ...SETTINGS, indicators: [REPAIRS, WAIT_TIME] };
@@ -114,19 +130,30 @@ describe('in a page', async () => {
       async (indicator: Indicator, _request: unknown, _scope: DataScope) =>
         ({ indicator: `${indicator.id}@${indicator.version}`, total: 240 }) as DataResult,
     );
+    const service = vi.fn(async (_path: string, _init?: RequestInit) => unknown());
+    vi.stubGlobal('fetch', service);
     const session = {
       ...openData(auth, { portalUrl: 'https://portal.example/portal', clientId: 'x' }, settings),
       data: { fingerprint, run } as unknown as DataClient,
     };
     const root = createRoot(node(1, { ownerDocument: doc }) as unknown as Element);
     let shown: BlockData | undefined;
+    let all: ReadonlyMap<string, BlockData> = new Map();
+    let versions: ReadonlyMap<string, VersionState> = new Map();
     const Shown = ({ definition }: { definition: Definition }) => {
-      shown = useBlockData(session, definition).get('a');
+      all = useBlockData(session, definition);
+      versions = useVersions(session, definition);
+      shown = all.get('a');
       return null;
     };
     return {
       fingerprint,
       run,
+      service,
+      retry: () => retryFailed(session),
+      all: () => all,
+      version: (ref: string) => versions.get(ref),
+      versions: () => versions,
       show: (definition: Definition) => root.render(createElement(Shown, { definition })),
       expectShown: (expected: unknown) =>
         vi.waitFor(() => expect(shown).toMatchObject(expected as object), 3000),
@@ -255,6 +282,105 @@ describe('in a page', async () => {
     tab.show(page(WAIT_TIME, 2023));
     await vi.waitFor(() => expect(tab.run).toHaveBeenCalledTimes(3));
     expect(tab.last()).toEqual({ status: 'loading' });
+  });
+  describe('a version that the settings do not offer', () => {
+    // What was published since hides nothing: the rule of masking is that of the version read.
+    const OLD: Indicator = { ...REPAIRS, version: 7, name: 'Ancien nom', disclosureThreshold: 5 };
+    const entry = (content: unknown, retired = false) => Response.json({ content, retired });
+    test('is read once for ten blocks, and its data are asked with its own rules', async () => {
+      const { promise, resolve } = Promise.withResolvers<Response>();
+      tab.service.mockReturnValue(promise);
+      const definition = page(OLD, 2024);
+      const { blocks } = pageOf(definition);
+      const [block] = blocks;
+      if (!block) throw new Error('no block');
+      for (let i = 0; i < 9; i++) blocks.push({ ...block, id: `b${i}` });
+      tab.show(definition);
+      await tab.expectShown({ status: 'loading' });
+      expect(tab.fingerprint).not.toHaveBeenCalled();
+      resolve(entry(OLD, true));
+      await tab.expectShown(total(240));
+      expect([...tab.all().values()].map(({ status }) => status)).toEqual(Array(10).fill('ready'));
+      expect(tab.version('repairs@7')).toEqual({ status: 'ready', indicator: OLD, retired: true });
+      expect(tab.service.mock.calls.map(([path]) => path)).toEqual(['/api/catalogue/indicator/repairs/7']);
+      expect(tab.service.mock.calls[0]?.[1]?.headers).toMatchObject({ 'X-Esri-Authorization': 'Bearer t' });
+      expect(tab.run.mock.calls.map(([indicator]) => indicator)).toEqual([OLD]);
+      // Neither the return to the tab nor another page asks again: a version never changes.
+      tab.show(page(REPAIRS, 2024));
+      await vi.waitFor(() => expect(tab.version('repairs@7')).toBeUndefined());
+      vi.setSystemTime(Date.now() + 3_600_000);
+      see('hidden');
+      see('visible');
+      tab.show(definition);
+      await vi.waitFor(() => expect(tab.version('repairs@7')).toMatchObject({ status: 'ready' }));
+      expect(tab.service).toHaveBeenCalledTimes(1);
+    });
+    test('beside another version of the same indicator, each block keeps its own', async () => {
+      const older = { ...OLD, version: 6, disclosureThreshold: null };
+      tab.service.mockImplementation(async (path) => entry(path.endsWith('/7') ? OLD : older));
+      const definition = page(OLD, 2024);
+      const [other] = pageOf(page(older, 2024)).blocks;
+      if (!other) throw new Error('no block');
+      pageOf(definition).blocks.push({ ...other, id: 'b' });
+      tab.show(definition);
+      await vi.waitFor(() =>
+        expect([...tab.all()]).toMatchObject([
+          ['a', { status: 'ready', result: { indicator: 'repairs@7' } }],
+          ['b', { status: 'ready', result: { indicator: 'repairs@6' } }],
+        ]),
+      );
+      expect(tab.run.mock.calls.map(([indicator]) => indicator)).toEqual([OLD, older]);
+    });
+    test.each([
+      ['offered', REPAIRS],
+      ['read', OLD],
+    ])(
+      '%s, keeps the same Map while the page is edited: the settings do not render again',
+      async (_, one) => {
+        tab.service.mockImplementation(async () => entry(OLD));
+        tab.show(page(one, 2024));
+        await tab.expectShown(total(240));
+        const before = tab.versions();
+        tab.show(page(one, 2023));
+        await settle();
+        expect(tab.versions()).toBe(before);
+      },
+    );
+    test('offered, is not asked to the service', async () => {
+      tab.show(page(REPAIRS, 2024));
+      await tab.expectShown(total(240));
+      expect(tab.version('repairs@1')).toEqual({ status: 'ready', indicator: REPAIRS, retired: false });
+      expect(tab.service).not.toHaveBeenCalled();
+    });
+    test('unknown to the service, says so and is never asked again', async () => {
+      tab.show(page(OLD, 2024));
+      await tab.expectShown({ status: 'error', message: texts.data.unknownIndicator });
+      vi.setSystemTime(Date.now() + 3_600_000);
+      see('hidden');
+      see('visible');
+      await tab.retry();
+      await settle();
+      expect(tab.service).toHaveBeenCalledTimes(1);
+      expect(tab.fingerprint).not.toHaveBeenCalled();
+    });
+    // Only the service can say that a version does not exist.
+    test.each<[string, () => Response]>([
+      ['the page of a proxy', () => new Response('<html>', { status: 404 })],
+      ['something else', () => new Response('<html>')],
+      ['another shape', () => entry({ id: 'repairs' })],
+      ['no content', () => entry(null)],
+      ['another version', () => entry({ ...OLD, version: 6 })],
+      ['a failure', () => Response.json({ error: 'unavailable' }, { status: 503 })],
+    ])('answered by %s, says that it was not read, and is asked again on demand', async (_, answer) => {
+      tab.service.mockImplementation(async () => answer());
+      tab.show(page(OLD, 2024));
+      await tab.expectShown({ status: 'error', message: texts.data.unread });
+      // The second attempt is made alone, and there is no third.
+      expect(tab.service).toHaveBeenCalledTimes(2);
+      tab.service.mockImplementation(async () => entry(OLD));
+      await tab.retry();
+      await tab.expectShown(total(240));
+    });
   });
   test('a block with its own period and entity ignores those of the page', async () => {
     const own = { period: { kind: 'year', year: 2020 }, entity: null };

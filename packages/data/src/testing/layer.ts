@@ -31,6 +31,12 @@ function conditionOf(text: string, zone: string): (row: LayerRow) => boolean {
     const [low, high] = [read(from), read(to)];
     return (row) => row[field] != null && (row[field] as string) >= low && (row[field] as string) < high;
   }
+  // Everything but one entity: a row without any code is in it.
+  const except = /^(\w+) IS NULL OR (\1) <> (.+)$/s.exec(text);
+  if (except) {
+    const inside = conditionOf(`${except[1]} = ${except[3]}`, zone);
+    return (row) => !inside(row);
+  }
   const equal = /^(\w+) = (?:'((?:[^']|'')*)'|(-?\d+))$/.exec(text);
   if (!equal) throw new Error(`The synthetic layer does not read this condition: ${text}`);
   const [, field = '', quoted, number] = equal;

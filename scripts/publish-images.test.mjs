@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { publish } from './publish-images.mjs';
+import { ADR, isAccepted, publish, QUESTIONS } from './publish-images.mjs';
 
 const tag = 'a'.repeat(40);
 const isPrivate = (name) => ({ status: 200, body: { name, visibility: 'private' } });
@@ -9,7 +10,13 @@ const status = (code) => () => ({ status: code, body: {} });
 const linkedTo = (repository) => answers('private', { repository });
 
 // Each package answers with its list in order, then keeps repeating the last answer.
-async function run({ server = [isPrivate], render = [isPrivate], failing = () => false, ...options } = {}) {
+async function run({
+  server = [isPrivate],
+  render = [isPrivate],
+  failing = () => false,
+  labels = {},
+  ...options
+} = {}) {
   const script = { 'mapstudio-server': [...server], 'mapstudio-render': [...render] };
   const calls = [];
   const requests = [];
@@ -20,6 +27,7 @@ async function run({ server = [isPrivate], render = [isPrivate], failing = () =>
     user: 'someone',
     token: 'not-a-real-token',
     tag,
+    sdkAccepted: false,
     fetch: async (url, { headers }) => {
       requests.push({ url, headers });
       const name = url.split('/').at(-1);
@@ -34,6 +42,7 @@ async function run({ server = [isPrivate], render = [isPrivate], failing = () =>
       if (args[0] === 'login') assert.equal(input, 'not-a-real-token');
       if (failing(call)) throw new Error('docker failed');
       if (args[0] === 'compose') return `container-${args.at(-1)}`;
+      if (call.includes('.Config.Labels')) return labels[/server|render/.exec(call)[0]] ?? 'absent';
       if (args[0] === 'inspect') return `sha256:${args.at(-1)}`;
       return '';
     },
@@ -120,4 +129,59 @@ test('does not push to a package that stopped being confirmed private just befor
 
 test('refuses a tag that is not a full commit SHA', async () => {
   for (const bad of ['latest', 'abc1234', undefined]) await assert.rejects(run({ tag: bad }), /commit SHA/);
+});
+
+for (const service of ['server', 'render']) {
+  for (const [label, value] of Object.entries({ included: 'included', missing: '', unknown: '<no value>' })) {
+    test(`publishes nothing when the label of ${service} is ${label}`, async () => {
+      const { calls, failed, lines } = await run({ labels: { [service]: value } });
+      assert.equal(failed, true);
+      assert.deepEqual(
+        calls.filter((call) => /^(login|tag|push)/.test(call)),
+        [],
+      );
+      assert.match(lines.join('\n'), new RegExp(`Nothing was published.*ADR-74.*mapstudio-${service}`, 's'));
+    });
+  }
+}
+test('publishes the maps once the decision on their rights is accepted', async () => {
+  const { failed, pushes } = await run({ labels: { server: 'included' }, sdkAccepted: true });
+  assert.equal(failed, false);
+  assert.deepEqual(pushes, real);
+});
+const decision = { status: 'acceptée', publication: 'autorisée', answers: ['non', 'oui', 'oui, privée'] };
+const adr = (changes) => {
+  const { status, publication, answers } = { ...decision, ...changes };
+  const rows = answers.map((answer, i) => `| Question ${i} ? | Parce que. | ${answer} |`).join('\n');
+  return `# ADR-74\n\n- **Statut** : ${status}\n- **Publication du SDK** : ${publication}\n\n| Question | Pourquoi | Réponse |\n| --- | --- | --- |\n${rows}\n`;
+};
+test('opens the publication with every condition', () => {
+  assert.equal(isAccepted(adr({})), true);
+  assert.equal(isAccepted(adr({ status: 'acceptée ; réponse écrite' })), true);
+});
+for (const changes of [
+  { status: 'proposée' },
+  { status: 'proposée ; deviendra acceptée' },
+  { status: 'non acceptée' },
+  { publication: 'non autorisée' },
+  { publication: 'autorisée sous réserve' },
+  { publication: 'Autorisée' },
+  { publication: '' },
+  { answers: ['oui', 'oui', 'aucune'] },
+  { answers: ['Aucune', 'oui', 'oui'] },
+  { answers: ['oui', '', 'oui'] },
+  { answers: ['oui', 'oui'] },
+]) {
+  test(`keeps the publication closed with ${JSON.stringify(changes)}`, () => {
+    assert.equal(isAccepted(adr(changes)), false);
+  });
+}
+test('keeps it closed without the line on the publication', () => {
+  assert.equal(isAccepted(adr({}).replace(/^- .*Publication.*\n/m, '')), false);
+});
+test('finds each condition in the decision itself', () => {
+  const text = readFileSync(ADR, 'utf8');
+  assert.match(text, /^- \*\*Statut\*\* : (proposée|acceptée)/m);
+  assert.match(text, /^- \*\*Publication du SDK\*\* : (non )?autorisée$/m);
+  assert.equal(text.match(QUESTIONS).length, 3);
 });

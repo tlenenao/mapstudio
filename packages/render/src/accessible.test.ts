@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
+import { getEventListeners } from 'node:events';
 import { readFileSync } from 'node:fs';
+import thisProcess from 'node:process';
+import type { Worker } from 'node:worker_threads';
 import type { ComputedBlock } from '@mapstudio/core';
 import {
   decodePDFRawStream,
@@ -13,7 +16,8 @@ import {
   type PDFRef,
 } from 'pdf-lib';
 import { expect, test } from 'vitest';
-import { makeAccessible, markArtifacts } from './accessible.ts';
+import { accessible, makeAccessible, markArtifacts } from './accessible.ts';
+import { failure } from './failure.ts';
 import { blockOf, documentOf, lineOf, paragraphOf, textOf } from './testing/documents.ts';
 
 const name = PDFName.of;
@@ -341,13 +345,13 @@ test.each([
 ])('refuses a page that lost %s', async (_label, block) => {
   await expect(process({}, documentOf([block]))).rejects.toThrow('1 of the 2 texts');
 });
-test('does not ask for the tag of a text that has no words', async () => {
+test('asks for the tag of a text made of spaces, as Chromium makes one, not of an empty one', async () => {
   const blank = [paragraph('p'), paragraph('p', ['\n']), paragraph('h2', ['\u00a0 '])];
   const document = documentOf([blockOf(textOf(paragraph('h1', ['Titre']), ...blank))]);
-  expect(tagsOf(await process({}, document))).toEqual([text('H1', 0)]);
-  // Chromium makes a tag of the last one.
   const tags = [text('H1', 0), text('H2', 1)];
   expect(tagsOf(await process({ tags }, document))).toEqual(tags);
+  // Otherwise the tag of the spaces could stand for that of lost words.
+  await expect(process({}, document)).rejects.toThrow('1 of the 2 texts');
 });
 test('refuses a tag whose words are not on the page', async () => {
   const tags = [text('H1', 0), text('P', 1)];
@@ -394,8 +398,22 @@ test('says that a word cut at the end of a line is one word', async () => {
     tag('L', tag('LI', tag('LBody', ...item.map((leaf, i) => (i === 2 ? softened(leaf) : leaf))))),
   ]);
 });
+test('does not ask for the piece of a line break, and still finds the words that are cut', async () => {
+  const lines = [['Une au', '-'], ['tre', '\n'], ['\n'], ['fin']];
+  const document = documentOf([blockOf(textOf(paragraph('h1', ['Titre']), paragraph('p', ...lines)))]);
+  const words = leaves(1, 4);
+  const pdf = await process({ tags: [text('H1', 0), tag('P', ...words)] }, document);
+  expect(tagsOf(pdf)[1]).toEqual(tag('P', ...words.map((leaf, i) => (i === 1 ? softened(leaf) : leaf))));
+});
+test('refuses a text that lost some of its pieces', async () => {
+  const lines = [paragraph('h1', ['Titre']), paragraph('p', ...cutLines)];
+  const tags = [text('H1', 0), tag('P', ...leaves(1, 7))];
+  await expect(process({ tags }, documentOf([blockOf(textOf(...lines))]))).rejects.toThrow(
+    'only has 7 of its 8 pieces',
+  );
+});
 test.each([
-  ['the pieces of a paragraph', [tag('P', ...leaves(1, 7))]],
+  ['the pieces of a paragraph', [tag('P', ...leaves(1, 9))]],
   ['the paragraphs', [tag('P', ...leaves(1, 8)), text('P', 9)]],
   ['the types', [tag('H2', ...leaves(1, 8))]],
 ])('leaves the cut words when %s do not match', async (_label, rest) => {
@@ -469,4 +487,60 @@ test('gives the same bytes twice, with an identifier of its own', async () => {
   expect(await idOf(first)).toMatch(/^\[ <([\da-f]{32})> <\1> \]$/);
   const other = await makeAccessible(pdf, documentOf([], { title: 'Autre' }));
   expect(await idOf(other)).not.toBe(await idOf(first));
+});
+
+const NEVER = new AbortController().signal;
+// Of these bytes, before the page itself: none paints.
+const heavy = (megabytes: number) => `${'0 0 m n\n'.repeat(megabytes * 131_072)}${PAGE}`;
+const drawn = (id: string, bytes: number) => ({
+  block: blockOf({ kind: 'map', files: { pdf: null, svg: id }, background: '#dfe7ec' }, { id }),
+  file: { id, type: 'image/svg+xml' as const, base64: 'AAAA'.repeat(bytes / 3) },
+});
+test('stops its thread at the signal, and answers meanwhile', async () => {
+  const content = await printed({ content: heavy(30) });
+  const started = new Promise<Worker>((resolve) => thisProcess.once('worker', resolve));
+  const stop = new AbortController();
+  const late = failure(504, 'too long');
+  setTimeout(() => stop.abort(late), 300);
+  const start = performance.now();
+  await expect(accessible(content, documentOf(), stop.signal)).rejects.toBe(late);
+  expect(performance.now() - start).toBeLessThan(1000);
+  expect((await started).threadId).toBe(-1);
+  // Already stopped, it starts nothing.
+  await expect(accessible(content, documentOf(), stop.signal)).rejects.toBe(late);
+});
+test('says so when its thread ends by itself', async () => {
+  thisProcess.once('worker', (worker) => worker.terminate());
+  await expect(accessible(await printed(), documentOf(), NEVER)).rejects.toThrow(
+    'The thread of the accessible PDF stopped',
+  );
+});
+test('leaves nothing on a signal that goes on', async () => {
+  const { signal } = new AbortController();
+  await accessible(await printed(), documentOf(), signal);
+  await expect(accessible(await printed({ tags: null }), documentOf(), signal)).rejects.toThrow(
+    'The page has no tags',
+  );
+  expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+});
+test('gives the same file from its thread, which leaves the print as it was', async () => {
+  const pdf = await printed();
+  const before = pdf.slice();
+  const file = await accessible(pdf, documentOf(), NEVER);
+  expect(Buffer.from(file).equals(await makeAccessible(pdf, documentOf()))).toBe(true);
+  expect(pdf).toEqual(before);
+});
+// Tens of megabytes to unpack, in a run that is slowed down by the measure of coverage.
+const HEAVY_MS = 60_000;
+test('refuses a page too heavy once unpacked, with its heaviest map', { timeout: HEAVY_MS }, async () => {
+  const [light, most] = [drawn('1a', 30), drawn('4f', 300)];
+  const document = documentOf([light.block, most.block], { files: [light.file, most.file] });
+  const refused = { statusCode: 422, block: '4f' };
+  const inPage = await printed({ content: heavy(40) });
+  await expect(accessible(inPage, document, NEVER)).rejects.toMatchObject(refused);
+});
+test('refuses forms that are too heavy together, not each', { timeout: HEAVY_MS }, async () => {
+  const forms = { One: { content: heavy(20) }, Two: { content: heavy(20) } };
+  const inForms = await printed({ content: `${PAGE}/One Do\n/Two Do\n`, forms });
+  await expect(accessible(inForms, documentOf(), NEVER)).rejects.toMatchObject({ statusCode: 422 });
 });

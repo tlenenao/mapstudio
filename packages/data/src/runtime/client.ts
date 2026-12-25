@@ -1,7 +1,26 @@
-import type { DataRequest, DataResult, Indicator } from '@mapstudio/core';
+import type { DataRequest, DataResult, Entity, Indicator, Zoning } from '@mapstudio/core';
 import { type LayerCapabilities, parseCapabilities } from '../planner/capabilities.ts';
-import { DataError, type DataScope, MAX_ROWS, type PlannedQuery, planRequest } from '../planner/plan.ts';
-import { type ComputeInput, columnsOf, compute, countOf, type Table } from './compute.ts';
+import {
+  DataError,
+  type DataScope,
+  entityOf,
+  MAX_ROWS,
+  type PlannedQuery,
+  planRequest,
+} from '../planner/plan.ts';
+import { entitiesOf, entityQuery, MAX_ENTITIES } from '../zoning/entities.ts';
+import { type Basis, basisOf, normalise } from '../zoning/normalise.ts';
+import { broader, closeTo, type EntityRow, inside, maskedLike, pathTo } from '../zoning/reference.ts';
+import {
+  type ComputeInput,
+  cellOf,
+  columnsOf,
+  compute,
+  countOf,
+  denominatorsOf,
+  NONE,
+  type Table,
+} from './compute.ts';
 import type { WorkerMessage } from './compute.worker.ts';
 import { abortable, createRequester, type Json, objectOf } from './request.ts';
 import type { TokenSource } from './token.ts';
@@ -13,17 +32,36 @@ export type DataClientDeps = {
   // The portal and its federated servers, from the configuration. Any other server is asked without a token.
   trustedUrls: readonly string[];
   now: () => number;
+  // Those of the configuration. Without them nothing is normalised, and only everything is a reference.
+  zonings?: readonly Zoning[];
   // By default, a Worker beyond MAX_INLINE_ROWS.
   compute?: ComputeRunner;
 };
 /** Once its signal aborts, a call sends nothing more and always rejects with `aborted`. */
 export type DataClient = {
+  /** What a layer can do, read again each time. */
+  describe(layerUrl: string, signal: AbortSignal): Promise<LayerCapabilities>;
   /** Changes when the layer does: a part of the key of the cache, never to be shown. */
   fingerprint(indicator: Indicator, signal: AbortSignal): Promise<string>;
+  /** Normalised already, when the request has a `normaliseBy`. */
   run(indicator: Indicator, request: DataRequest, scope: DataScope, signal: AbortSignal): Promise<DataResult>;
+  /** By name, in French. Read once for the session. */
+  entities(zoning: Zoning, signal: AbortSignal): Promise<readonly EntityRow[]>;
+  /**
+   * The total of the same indicator over the wider entity that `request.reference` names, under its label. Null:
+   * no reference is asked, the request is about no entity, or this one has nothing wider at that level.
+   */
+  reference(
+    indicator: Indicator,
+    request: DataRequest,
+    scope: DataScope,
+    signal: AbortSignal,
+  ): Promise<DataResult | null>;
 };
 
 const MAX_INLINE_ROWS = 2000;
+// Masking over two groupings takes longer.
+const MAX_INLINE_CROSSED_ROWS = 500;
 const SLICE_ROWS = 20_000;
 // For all the queries of one request: a layer whose answers never end must not hold the page.
 const MAX_PAGES = 1000;
@@ -34,39 +72,99 @@ export const queryKey = (
   scope: DataScope,
   fingerprint: string,
 ): readonly unknown[] => ['data', indicator, request, scope, fingerprint];
+/** What a reference ignores. The groups count: they may mask the total of the entity. */
+const forReference = (request: DataRequest): DataRequest => ({
+  ...request,
+  ...{ splitBy: null, with: [], spread: false },
+});
+/** `fingerprint`: that of the layer of the reference, which may have its own. */
+export const referenceKey = (
+  indicator: Indicator,
+  request: DataRequest,
+  scope: DataScope,
+  fingerprint: string,
+): readonly unknown[] => ['reference', indicator, forReference(request), scope, fingerprint];
+
+/**
+ * One work for all those who ask for the same thing at once: it only stops when the last of them leaves. `keep`: its
+ * result serves for the session. A failure never does.
+ */
+function createShare<T>(keep: boolean) {
+  const works = new Map<string, { result: Promise<T>; stop: AbortController; users: number }>();
+  return async (key: string, signal: AbortSignal, start: (stop: AbortSignal) => Promise<T>): Promise<T> => {
+    if (signal.aborted) throw new DataError('aborted');
+    let work = works.get(key);
+    if (!work) {
+      const stop = new AbortController();
+      work = { result: start(stop.signal), stop, users: 0 };
+      works.set(key, work);
+    }
+    const { result, stop } = work;
+    const forget = () => {
+      if (works.get(key) === work) works.delete(key);
+    };
+    work.users++;
+    try {
+      const found = await abortable(signal, () => result);
+      // Whoever leaves now, it is over.
+      work.users = Number.POSITIVE_INFINITY;
+      if (!keep) forget();
+      return found;
+    } catch (error) {
+      if (--work.users === 0 || (error as DataError).code !== 'aborted') {
+        stop.abort();
+        forget();
+      }
+      throw error;
+    }
+  };
+}
 
 /** Copying 100,000 rows at once holds a slow page for 100 ms. */
-async function sendInSlices(worker: Worker, input: ComputeInput, signal: AbortSignal) {
+async function sendInSlices(
+  worker: Worker,
+  tables: readonly Table[],
+  last: WorkerMessage,
+  signal: AbortSignal,
+) {
   const post = (message: WorkerMessage) => worker.postMessage(message);
-  for (const [rank, table] of input.tables.entries()) {
+  for (const [rank, table] of tables.entries()) {
     for (let from = 0; from < table.length; from += SLICE_ROWS) {
       post({ table: rank, rows: table.slice(from, from + SLICE_ROWS) });
       await new Promise((resolve) => setTimeout(resolve));
       if (signal.aborted) return;
     }
   }
-  post({ input: { ...input, tables: [] } });
+  post(last);
 }
-const runInWorker: ComputeRunner = async (input, signal) => {
+/** The result of a computation, or the entities, which come in slices. */
+async function inWorker(tables: readonly Table[], last: WorkerMessage, signal: AbortSignal) {
   let worker: Worker | undefined;
   try {
     return await abortable(signal, () => {
       const started = new Worker(new URL('./compute.worker.ts', import.meta.url), { type: 'module' });
       worker = started;
-      return new Promise<DataResult>((resolve, reject) => {
-        started.onmessage = ({ data }) =>
-          data.result ? resolve(data.result) : reject(new DataError(data.code, data.reason));
+      const entities: EntityRow[] = [];
+      return new Promise<{ result: DataResult; entities: readonly EntityRow[] }>((resolve, reject) => {
+        started.onmessage = ({ data }) => {
+          if (data.entities) for (const one of data.entities) entities.push(one);
+          else if (data.code) reject(new DataError(data.code, data.reason));
+          else resolve({ result: data.result, entities });
+        };
         started.onerror = started.onmessageerror = () => reject(new DataError('unexpected'));
-        sendInSlices(started, input, signal).catch(() => reject(new DataError('unexpected')));
+        sendInSlices(started, tables, last, signal).catch(() => reject(new DataError('unexpected')));
       });
     });
   } finally {
     worker?.terminate();
   }
-};
+}
+const runInWorker: ComputeRunner = async (input, signal) =>
+  (await inWorker(input.tables, { input: { ...input, tables: [] } }, signal)).result;
 const runByDefault: ComputeRunner = async (input, signal) => {
   const rows = input.tables.reduce((sum, table) => sum + table.length, 0);
-  return rows > MAX_INLINE_ROWS ? runInWorker(input, signal) : compute(input);
+  const most = input.request.splitBy ? MAX_INLINE_CROSSED_ROWS : MAX_INLINE_ROWS;
+  return rows > most ? runInWorker(input, signal) : compute(input);
 };
 
 const isCut = (page: Json) =>
@@ -86,6 +184,22 @@ function project(row: Json, columns: readonly string[]): Table[number] {
     }),
   );
 }
+// As in the planner: without the second one some feature services refuse every query.
+const everyRow = ({ timeZones }: LayerCapabilities): PlannedQuery['params'] => ({
+  where: '1=1',
+  returnGeometry: 'false',
+  ...([...timeZones.values()].includes('unknown') ? { timeReferenceUnknownClient: 'true' } : {}),
+});
+/** The keys of the groups found, those that the result folds into the others included. */
+function codesIn({ plan, tables }: ComputeInput): string[] {
+  const codes = new Set<string>();
+  for (const [rank, { groupFields }] of plan.queries.entries()) {
+    const field = groupFields.find(({ role }) => role === 'dimension')?.field;
+    if (field === undefined) continue;
+    for (const row of tables[rank] ?? []) codes.add(String(cellOf(row, field) ?? NONE));
+  }
+  return [...codes];
+}
 /** The date comes from the server. Null: it is not one that a result can hold. */
 const updatedAt = ({ lastEditDate }: LayerCapabilities) =>
   lastEditDate !== null && lastEditDate >= 0 && lastEditDate < Date.UTC(10_000, 0, 1)
@@ -96,13 +210,17 @@ export function createDataClient({
   tokens,
   trustedUrls,
   now,
+  zonings = [],
   compute: runner = runByDefault,
 }: DataClientDeps): DataClient {
   const send = createRequester(tokens, trustedUrls);
   // What the layers can do, in memory only. `fingerprint` reads it again each time.
   const known = new Map<string, LayerCapabilities>();
+  const shareLayer = createShare<LayerCapabilities>(false);
+  const shareEntities = createShare<readonly EntityRow[]>(true);
 
-  const addressOf = ({ source }: Indicator) => source.layerUrl.replace(/\/+$/, '');
+  const trimmed = (layerUrl: string) => layerUrl.replace(/\/+$/, '');
+  const addressOf = ({ source }: Pick<Indicator, 'source'>) => trimmed(source.layerUrl);
   async function describe(url: string, signal: AbortSignal) {
     const layer = parseCapabilities(await send(url, {}, signal));
     known.set(url, layer);
@@ -128,6 +246,7 @@ export function createDataClient({
     layer: LayerCapabilities,
     queries: readonly PlannedQuery[],
     signal: AbortSignal,
+    most = MAX_ROWS,
   ): Promise<Table[]> {
     const count = async ({ params }: PlannedQuery) => {
       const {
@@ -143,7 +262,7 @@ export function createDataClient({
       );
     };
     const counts = await Promise.all(queries.map((query) => (query.shape === 'rows' ? count(query) : null)));
-    if (counts.reduce((sum: number, rows) => sum + (rows ?? 0), 0) > MAX_ROWS)
+    if (counts.reduce((sum: number, rows) => sum + (rows ?? 0), 0) > most)
       throw new DataError('refused', 'too-many-rows');
 
     let pages = 0;
@@ -160,7 +279,7 @@ export function createDataClient({
         const page = await send(`${url}/query`, { ...query.params, ...next }, signal);
         const rows = rowsOf(page);
         loaded += rows.length;
-        if (loaded > MAX_ROWS) throw new DataError('refused', 'too-many-rows');
+        if (loaded > most) throw new DataError('refused', 'too-many-rows');
         for (const row of rows) {
           table.push(project(row, columns));
           const id = expected === null ? query.groupFields.map(({ field }) => field) : [layer.objectIdField];
@@ -188,20 +307,87 @@ export function createDataClient({
     return Promise.all(queries.map(read));
   }
 
+  /** Once more if the layer changes meanwhile, but only once: one that is edited all the time must not hold the page. */
+  async function reading<T>(
+    url: string,
+    stop: AbortSignal,
+    work: (layer: LayerCapabilities, inner: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    /** In a guard of its own: a reading that fails stops its other requests. */
+    const read = (layerOf: (inner: AbortSignal) => LayerCapabilities | Promise<LayerCapabilities>) =>
+      guarded(stop, async (inner) => work(await layerOf(inner), inner));
+    return read((inner) => known.get(url) ?? shareLayer(url, inner, (shared) => describe(url, shared))).catch(
+      (error: DataError) => {
+        if (error.code !== 'changed') throw error;
+        return read((inner) => describe(url, inner));
+      },
+    );
+  }
+  function gather(
+    indicator: Indicator,
+    request: DataRequest,
+    scope: DataScope,
+    stop: AbortSignal,
+    except: Entity | null = null,
+  ): Promise<ComputeInput> {
+    const url = addressOf(indicator);
+    return reading(url, stop, async (layer, inner) => {
+      const plan = planRequest(indicator, request, layer, scope, except);
+      if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
+      const tables = await load(url, layer, plan.queries, inner);
+      const queriedAt = new Date(now()).toISOString();
+      return { indicator, request, plan, tables, updatedAt: updatedAt(layer), queriedAt };
+    });
+  }
+  const computed = (input: ComputeInput, stop: AbortSignal) => abortable(stop, () => runner(input, stop));
+
+  const entities = (zoning: Zoning, signal: AbortSignal) =>
+    shareEntities(JSON.stringify(zoning), signal, (stop) => {
+      const url = addressOf(zoning);
+      return reading(url, stop, async (layer, inner) => {
+        const query = entityQuery(zoning, layer, everyRow(layer));
+        const [found = []] = await load(url, layer, [query], inner, MAX_ENTITIES);
+        if (found.length <= MAX_INLINE_ROWS) return entitiesOf(zoning, found);
+        return (await inWorker([found], { zoning }, inner)).entities;
+      });
+    });
+  const tablesOf = async (path: readonly Zoning[], stop: AbortSignal) =>
+    new Map(await Promise.all(path.map(async (one) => [one.id, await entities(one, stop)] as const)));
+  /** The entities of a zoning that are in this one, or all of them. */
+  async function entitiesIn(zoning: Zoning, entity: Entity | null, stop: AbortSignal) {
+    const path = entity ? pathTo(zoning.id, entity.level, zonings) : [];
+    if (entity && path?.length) return inside(entity.code, path, await tablesOf(path, stop));
+    const all = await entities(zoning, stop);
+    return entity ? all.filter(({ code }) => code === entity.code) : all;
+  }
+  function dividedBy(indicator: Indicator, request: DataRequest, entity: Entity | null) {
+    if (request.normaliseBy === null) return null;
+    const basis = basisOf(indicator, request, entity, zonings);
+    if (!basis) throw new DataError('refused', 'not-normalisable');
+    return basis;
+  }
+
+  /** The codes of the zoning found in the data of an entity: some may be missing from its table. */
+  async function codesOf(
+    indicator: Indicator,
+    request: DataRequest,
+    { zoning, field }: Basis,
+    scope: DataScope,
+    stop: AbortSignal,
+  ) {
+    const dimensions = [{ id: 'codes', name: zoning.singular, field, zoning: null }];
+    const groupBy = { kind: 'dimension', dimension: 'codes', limit: 2 } as const;
+    return codesIn(await gather({ ...indicator, dimensions }, { ...request, groupBy }, scope, stop));
+  }
+
   return {
+    describe: (layerUrl, signal) => guarded(signal, (stop) => describe(trimmed(layerUrl), stop)),
     fingerprint: (indicator, signal) =>
       guarded(signal, async (stop) => {
         const url = addressOf(indicator);
         const layer = await describe(url, stop);
         if (layer.lastEditDate !== null) return `edited ${layer.lastEditDate}`;
-        const params = {
-          where: '1=1',
-          returnGeometry: 'false',
-          // As in the planner: without it some feature services refuse every query.
-          ...([...layer.timeZones.values()].includes('unknown')
-            ? { timeReferenceUnknownClient: 'true' }
-            : {}),
-        };
+        const params = everyRow(layer);
         const date = indicator.date?.field;
         if (!layer.statistics || date === undefined || !layer.fields.has(date)) {
           const answer = await send(`${url}/query`, { ...params, returnCountOnly: 'true' }, stop);
@@ -217,23 +403,60 @@ export function createDataClient({
       }),
     run: (indicator, request, scope, signal) =>
       guarded(signal, async (stop) => {
-        const url = addressOf(indicator);
-        /** In a guard of its own: a reading that fails stops its other requests. */
-        const read = (described?: LayerCapabilities) =>
-          guarded(stop, async (inner) => {
-            const layer = described ?? (await describe(url, inner));
-            const plan = planRequest(indicator, request, layer, scope);
-            if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
-            const tables = await load(url, layer, plan.queries, inner);
-            const queriedAt = new Date(now()).toISOString();
-            return { indicator, request, plan, tables, updatedAt: updatedAt(layer), queriedAt };
-          });
-        const input = await read(known.get(url)).catch((error: DataError) => {
-          if (error.code !== 'changed') throw error;
-          // Once only: a layer that is edited all the time must not hold the page.
-          return read();
-        });
-        return abortable(stop, () => runner(input, stop));
+        const entity = entityOf(request, scope);
+        const basis = dividedBy(indicator, request, entity);
+        const [input, rows] = await Promise.all([
+          gather(indicator, request, scope, stop),
+          basis && entitiesIn(basis.zoning, entity, stop),
+        ]);
+        const result = await computed(input, stop);
+        if (!basis || !rows) return result;
+        const one = basis.each ? null : (entity?.code ?? null);
+        return normalise(result, rows, basis.denominator, one, codesIn(input));
+      }),
+    entities,
+    reference: (indicator, received, scope, signal) =>
+      guarded(signal, async (stop) => {
+        const request: DataRequest = { ...forReference(received), reference: null, normaliseBy: null };
+        const own = entityOf(request, scope);
+        if (received.reference === null || !own) return null;
+        const found = indicator.references.find(({ id }) => id === received.reference);
+        if (!found) throw new DataError('refused');
+        const { label: name, level } = found;
+        let wide: Entity | null = null;
+        if (level !== null) {
+          const path = pathTo(own.level, level, zonings);
+          wide = path && broader(own, level, zonings, await tablesOf(path, stop));
+          if (!wide) return null;
+        }
+        const basis = dividedBy(indicator, forReference(received), own);
+        const there = { ...indicator, name, source: found.source ?? indicator.source };
+        // One value to compare with: groups would not be the same at another scale.
+        const asked: DataRequest = { ...request, entity: wide, groupBy: { kind: 'none' } };
+        const threshold = indicator.disclosureThreshold;
+        const totalOf = async () => {
+          const [input, mine, left] = await Promise.all([
+            gather(there, asked, scope, stop),
+            threshold === null ? null : gather(indicator, request, scope, stop),
+            threshold === null ? null : gather(there, asked, scope, stop, own),
+          ]);
+          const total = await computed(input, stop);
+          if (threshold === null || !mine || !left) return total;
+          const [block, rest] = await Promise.all([computed(mine, stop), computed(left, stop)]);
+          const close = closeTo(threshold, block, codesIn(mine).length);
+          const near = await computed(
+            { ...input, indicator: { ...there, disclosureThreshold: close } },
+            stop,
+          );
+          const [all, others] = [denominatorsOf(input), denominatorsOf(left)];
+          return maskedLike(total, { own: block, rest, near, all, others }, indicator);
+        };
+        const [total, rows, codes] = await Promise.all([
+          totalOf(),
+          basis && entitiesIn(basis.zoning, wide, stop),
+          basis && codesOf(there, asked, basis, scope, stop),
+        ]);
+        return basis && rows && codes ? normalise(total, rows, basis.denominator, null, codes) : total;
       }),
   };
 }

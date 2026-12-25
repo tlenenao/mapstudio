@@ -7,6 +7,7 @@ import { createServer } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { checkImage } from './map-resources.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const healthy = { status: 'ok', database: 'ok', render: 'ok' };
@@ -247,6 +248,10 @@ await check('Chromium ends with the process that started it, even one that is ki
     });`;
   assert.equal(probe('render', script, 15_000), 'killed');
 });
+await check('both images say whether they hold the SDK of the maps', () => {
+  for (const service of ['server', 'render'])
+    console.log(`  ${service}: ${checkImage(inspect(service, '{{.Image}}'))}`);
+});
 await check('both images run the Node version of the repository', () => {
   const version = `v${readFileSync(resolve(root, '.nvmrc'), 'utf8').trim()}`;
   for (const service of ['server', 'render']) assert.equal(run(service, 'node', '--version'), version);
@@ -281,7 +286,7 @@ await check('the export engine makes a PDF and a PNG from a test page, and finds
   const page = `<body style="margin: 0"><script>
     window.mapstudioRender = ({ title }) => {
       document.body.textContent = title;
-      window.mapstudioReady = document.fonts.ready;
+      window.mapstudioReady = document.fonts.ready.then(() => undefined);
     };
   </script>`;
   const script = `(async () => {

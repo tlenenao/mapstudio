@@ -25,13 +25,39 @@ export default function Render() {
       // The application stops such an export. Printed, the block would be over both maps, without a word.
       const conflicts = layer ? layersOf(page).conflicts : [];
       if (conflicts.length > 0) throw new Error(`Between two maps: ${conflicts.join(', ')}`);
+      const drawings = new Map(
+        page.blocks.flatMap(({ id, content }) => {
+          const file = content.kind === 'map' && computed.files.find((file) => file.id === content.files.svg);
+          if (!file) return [];
+          // Never released: the page goes with its export.
+          const bytes = new Blob([Uint8Array.fromBase64(file.base64)], { type: file.type });
+          return [[id, URL.createObjectURL(bytes)] as const];
+        }),
+      );
       flushSync(() =>
-        root.render(<PageView page={page} document={computed} edges="trim" printing layer={layer} />),
+        root.render(
+          <PageView
+            page={page}
+            document={computed}
+            edges="trim"
+            printing
+            layer={layer}
+            drawings={drawings}
+          />,
+        ),
       );
       if (failure) throw (failure as { error: unknown }).error;
       // The layout asks for the fonts: before it, none is awaited.
       main.current?.getBoundingClientRect();
       await document.fonts.ready;
+      for (const image of main.current?.querySelectorAll('img') ?? []) {
+        const isDrawn = await image.decode().then(
+          () => true,
+          () => false,
+        );
+        if (!isDrawn) return image.closest<HTMLElement>('[data-block]')?.dataset.block;
+      }
+      return undefined;
     };
     window.mapstudioRender = (computed, layer) => {
       window.mapstudioReady = draw(computed, layer);

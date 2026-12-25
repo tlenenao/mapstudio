@@ -61,19 +61,26 @@ jobs:
         with: { persist-credentials: false }
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install --with-deps chromium
+      # With the SDK of the maps, to weigh it and to see that no screen loads it at first. It stays on this machine.
       - run: pnpm exec vite build packages/app
+        env: { MAP_RESOURCES: included }
       # Until the editor shows them. Their join to it removes the option.
       - run: node scripts/weights.mjs packages/app/dist --pending src/icons/data.json
       - run: pnpm exec playwright test
   hadolint:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: docker run --rm --volume "$PWD/deploy:/deploy:ro" "$HADOLINT" hadolint /deploy/server.Dockerfile /deploy/render.Dockerfile
         env:
           HADOLINT: hadolint/hadolint:v2.17.0@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569
+      # The image with the maps, that a deployer builds. Never pushed: ADR-74. The other jobs build it without them.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc }
+      - run: docker build --build-arg MAP_RESOURCES=included --file deploy/server.Dockerfile --tag with-maps .
+      - run: node scripts/map-resources.mjs with-maps included
   # Required check. GitHub counts a skipped job as passing: this condition must stay true on every pull request.
   smoke:
     if: github.event_name == 'pull_request'
@@ -98,6 +105,13 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: docker compose up --detach --wait
       - run: node scripts/pdf-checks/run.mjs pdf-checks
+      # What a screen reader is told, then the automatic checks of the standards. No person has listened to these files.
+      - run: node scripts/pdf-checks/tags.mjs pdf-checks/accessible/{a4,a3,square,maps}.pdf
+        if: ${{ !cancelled() }}
+      - run: >-
+          node scripts/pdf-checks/verapdf.mjs pdf-checks/accessible/{a4,a3,square,maps}.pdf
+          --refused pdf-checks/accessible/raw.pdf
+        if: ${{ !cancelled() }}
       - run: cat pdf-checks/summary.md >> "$GITHUB_STEP_SUMMARY"
         if: always()
       # Invented data only: anyone can download them.

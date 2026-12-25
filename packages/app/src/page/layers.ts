@@ -13,7 +13,11 @@ export const lineSize = ({ width, height }: Pick<Rect, 'width' | 'height'>): [nu
 
 type Point = readonly [x: number, y: number];
 type Shape = { center: Point; axes: readonly [Point, Point]; half: Point };
-function shapeOf({ rect: { x, y, width, height }, rotation, content }: ComputedBlock): Shape {
+export function shapeOf({
+  rect: { x, y, width, height },
+  rotation,
+  content,
+}: Pick<ComputedBlock, 'rect' | 'rotation' | 'content'>): Shape {
   const line = content.kind === 'shape' && content.shape === 'line';
   const [w, h] = line ? lineSize({ width, height }) : [width, height];
   const angle = (rotation * Math.PI) / 180;
@@ -31,7 +35,7 @@ const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1];
 const reach = ({ axes, half }: Shape, axis: Point) =>
   half[0] * Math.abs(dot(axes[0], axis)) + half[1] * Math.abs(dot(axes[1], axis));
 // Two rectangles are apart when they are apart along a side of one of them.
-function covers(a: Shape, b: Shape): boolean {
+export function covers(a: Shape, b: Shape): boolean {
   const between: Point = [b.center[0] - a.center[0], b.center[1] - a.center[1]];
   return [...a.axes, ...b.axes].every(
     (axis) => Math.abs(dot(between, axis)) < reach(a, axis) + reach(b, axis) - TOLERANCE,

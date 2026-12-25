@@ -17,8 +17,10 @@ const budgets = [
       ...['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx'],
     ],
   },
+  { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];
+const maps = '../map/src/index.ts';
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -26,7 +28,10 @@ const { positionals, values } = parseArgs({
 });
 const dist = positionals[0];
 if (!dist) throw new Error('Usage: node scripts/weights.mjs <dist> [--pending <module>]...');
-const manifest = JSON.parse(readFileSync(join(dist, '.vite/manifest.json'), 'utf8'));
+const readJson = (name) => JSON.parse(readFileSync(join(dist, '.vite', name), 'utf8'));
+const manifest = readJson('manifest.json');
+// The files that hold a part of the SDK of the maps, written by the build.
+const sdk = new Set(readJson('sdk.json'));
 
 // The build writes no Brotli file when it would be larger: the source is then what is sent.
 function kilobytes(file) {
@@ -53,6 +58,38 @@ function addFiles(module, files) {
     else files.set(asset, asset);
   }
 }
+
+// The static imports from a module to the SDK, or null.
+function pathToSdk(module, seen = new Set()) {
+  seen.add(module);
+  if (sdk.has(manifest[module].file)) return [module];
+  for (const imported of manifest[module].imports ?? []) {
+    const path = seen.has(imported) ? null : pathToSdk(imported, seen);
+    if (path) return [module, ...path];
+  }
+  return null;
+}
+
+const screens = Object.keys(manifest).filter(
+  (name) => name === 'index.html' || name.startsWith('src/routes/'),
+);
+for (const module of new Set([...screens, ...budgets.flatMap(({ modules }) => modules)])) {
+  const path = Object.hasOwn(manifest, module) && pathToSdk(module);
+  if (!path) continue;
+  console.error(`${module}: the SDK of the maps must load on demand: ${path.join(' > ')}`);
+  process.exitCode = 1;
+}
+if (Object.hasOwn(manifest, maps)) {
+  // Over the first page, and without what the SDK loads by itself when it draws.
+  const first = new Map();
+  addFiles('index.html', first);
+  const files = new Map(first);
+  addFiles(maps, files);
+  const total = [...files.keys()]
+    .filter((file) => !first.has(file))
+    .reduce((sum, file) => sum + kilobytes(file), 0);
+  console.log(`maps SDK: ${total.toFixed(1)} KB, no limit`);
+} else console.log('maps SDK: not in this build');
 
 for (const { screen, limit, modules } of budgets) {
   const files = new Map();

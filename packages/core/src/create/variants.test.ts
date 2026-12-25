@@ -1,0 +1,423 @@
+import { beforeAll, expect, test } from 'vitest';
+import { availableCharts, type ChartInput, chartRefusal, inputOf, prepareCharts } from '../charts/index.ts';
+import { byMonth, groups, masked, resultOf } from '../charts/testing/index.ts';
+import type { Template } from '../layout/index.ts';
+import {
+  type Block,
+  chartKindSchema,
+  type Definition,
+  definitionSchema,
+  FORMATS,
+  type FormatId,
+  type Indicator,
+  pageOf,
+} from '../schema/index.ts';
+import {
+  asksFor,
+  type Catalogue,
+  type Choice,
+  defaultsFor,
+  requestsIn,
+  settle,
+  type Variant,
+  variantsOf,
+} from './index.ts';
+import { CATALOGUE, CHOICE, indicatorOf, templateOf, want } from './testing/index.ts';
+
+beforeAll(() => prepareCharts(chartKindSchema.options));
+
+const blocksOf = (definition: Definition) => pageOf(definition).blocks;
+const anglesIn = (choice: Partial<Choice>, catalogue: Partial<Catalogue> = {}) =>
+  variantsOf({ ...CHOICE, ...choice }, { ...CATALOGUE, ...catalogue }).map(({ angle }) => angle);
+const indicatorsIn = (definition: Definition) =>
+  new Set(requestsIn(definition).map(({ indicator }) => indicator));
+const SECTOR = { level: 'sector', code: 'S1' };
+const CHOICES: Choice[] = ['repairs', 'stock', 'members'].flatMap((subject) =>
+  [null, SECTOR, { level: 'zone', code: 'Z1' }].map((entity) => ({ ...CHOICE, subject, entity })),
+);
+
+test('the three variants tell three different things', () => {
+  const variants = variantsOf(CHOICE, CATALOGUE);
+  expect(variants).toHaveLength(3);
+  expect(new Set(variants.map(({ angle }) => angle)).size).toBe(3);
+  for (const { definition } of variants) expect(definitionSchema.safeParse(definition).success).toBe(true);
+});
+test('the format does not change what is asked', () => {
+  const { format: _, ...rest } = CHOICE;
+  const asked = new Set(asksFor(rest, CATALOGUE).map((request) => JSON.stringify(request)));
+  for (const format of Object.keys(FORMATS) as FormatId[])
+    for (const { definition } of variantsOf({ ...rest, format }, CATALOGUE))
+      for (const request of requestsIn(definition)) expect(asked).toContain(JSON.stringify(request));
+});
+
+test('every variant of every choice is whole', () => {
+  for (const choice of CHOICES) {
+    const variants = variantsOf(choice, CATALOGUE);
+    expect(variants.length).toBeGreaterThan(0);
+    for (const { definition, wants, template } of variants) {
+      expect(definitionSchema.safeParse(definition).success).toBe(true);
+      const { subject, entity, period, format } = definition.parameters;
+      expect({ subject, entity, period, format }).toEqual(choice);
+      expect(definition.template.ref).toBe(template);
+      const blocks = blocksOf(definition);
+      expect(blocks.every(({ mode }) => mode === 'auto')).toBe(true);
+      expect(blocks.filter((block) => block.type === 'text' && block.role === 'sources')).toHaveLength(1);
+      const inHero = ({ type, placement }: Block) =>
+        type === 'kpi' && placement.mode === 'grid' && placement.slot === 'hero';
+      expect(blocks.filter(inHero)).toHaveLength(1);
+      expect(blocks.filter((block) => 'data' in block).map(({ id }) => id)).toEqual(Object.keys(wants));
+    }
+  }
+});
+
+test('the first indicator is the hero, with its version', () => {
+  for (const { definition } of variantsOf(CHOICE, CATALOGUE))
+    expect(requestsIn(definition)[0]?.indicator).toBe('repairs@2');
+});
+
+test('identifiers come from the slot and the rank', () => {
+  const ids = blocksOf((variantsOf(CHOICE, CATALOGUE)[0] as Variant).definition).map(({ id }) => id);
+  expect(ids).toEqual(['banner-1', 'banner-2', 'hero-1', 'main-1', 'main-2', 'side-1', 'side-2', 'footer-1']);
+});
+
+test('without a date, no change', () => {
+  const angles = anglesIn({ subject: 'stock' });
+  expect(angles).not.toContain('change');
+  expect(angles.length).toBeGreaterThan(0);
+});
+test('one indicator without a dimension: one figure', () => {
+  expect(anglesIn({ subject: 'members' })).toEqual(['figure']);
+  // Without a direction, no angle but the overview: it is shown even if its chart cannot be.
+  const members = indicatorOf('members', { subject: 'members' });
+  expect(anglesIn({ subject: 'members' }, { indicators: [members] })).toEqual(['overview']);
+});
+test('nothing to show', () => {
+  expect(anglesIn({ subject: 'unknown' })).toEqual([]);
+  expect(anglesIn({}, { indicators: [] })).toEqual([]);
+  expect(anglesIn({}, { templates: [] })).toEqual([]);
+  // Its subject was retired.
+  expect(anglesIn({}, { subjects: [] })).toEqual([]);
+});
+
+test('fifteen indicators: a bounded number of requests', () => {
+  const indicators = Array.from({ length: 15 }, (_, i) => ({
+    ...(CATALOGUE.indicators[i % 7] as Indicator),
+    id: `i${i}`,
+  }));
+  // Each with a question of its own, and as many blocks as it is given.
+  const questions = {
+    overview: 'what-share',
+    change: 'over-time',
+    comparison: 'against',
+    portrait: 'who-leads',
+  } as const;
+  const templates = (['overview', 'change', 'comparison', 'portrait'] as const).map((angle) =>
+    templateOf(angle, [
+      ...[want('hero', 'figure'), want('side', 'figure', { count: 20 })],
+      ...(['how-spread', questions[angle]] as const).map((question) =>
+        want('main', 'chart', { question, count: 9 }),
+      ),
+    ]),
+  );
+  for (const entity of [null, SECTOR]) {
+    const variants = variantsOf({ ...CHOICE, entity }, { ...CATALOGUE, indicators, templates });
+    expect(variants).toHaveLength(3);
+    for (const { definition } of variants) {
+      expect(requestsIn(definition).length).toBeLessThanOrEqual(8);
+      expect(indicatorsIn(definition).size).toBeLessThanOrEqual(6);
+      // The required ones go before the many optional ones.
+      expect(blocksOf(definition).filter(({ type }) => type === 'chart').length).toBeGreaterThanOrEqual(2);
+    }
+    expect(
+      asksFor({ ...CHOICE, entity }, { ...CATALOGUE, indicators, templates }).length,
+    ).toBeLessThanOrEqual(16);
+  }
+});
+
+test('the figures are asked first, and nothing twice', () => {
+  const asks = asksFor(CHOICE, CATALOGUE);
+  const figures = asks.map(({ groupBy }) => groupBy.kind === 'none');
+  expect(figures.lastIndexOf(true)).toBeLessThan(figures.indexOf(false));
+  expect(new Set(asks.map((ask) => JSON.stringify(ask))).size).toBe(asks.length);
+});
+
+test('the same inputs give the same bytes, and the inputs stay as they are', () => {
+  const { templates, ...rest } = CATALOGUE;
+  const before = JSON.stringify([CHOICE, rest]);
+  const variants = variantsOf(CHOICE, CATALOGUE);
+  expect(JSON.stringify(variantsOf(structuredClone(CHOICE), { ...structuredClone(rest), templates }))).toBe(
+    JSON.stringify(variants),
+  );
+  expect(JSON.stringify([CHOICE, rest])).toBe(before);
+  // Recipes change a definition in place.
+  expect(variants[0]?.definition.parameters.period).not.toBe(CHOICE.period);
+});
+
+test('eight formats, the same indicators', () => {
+  const of = (format: FormatId) =>
+    variantsOf({ ...CHOICE, format }, CATALOGUE).map(({ definition }) => [...indicatorsIn(definition)]);
+  for (const format of Object.keys(FORMATS) as FormatId[]) expect(of(format)).toEqual(of('a4-portrait'));
+});
+test('a slot that the format does not have gets nothing, but the sources stay', () => {
+  const none = { col: 0, row: 0, cols: 0, rows: 0 };
+  const short = (template: Template): Template => ({
+    ...template,
+    slots: (format) => ({
+      ...template.slots(format),
+      ...(format === 'story' ? { side: none, footer: none } : {}),
+    }),
+  });
+  const templates = CATALOGUE.templates.map(short);
+  const catalogue = { ...CATALOGUE, templates };
+  const asked = asksFor(CHOICE, catalogue).map((request) => JSON.stringify(request));
+  for (const { definition, wants } of variantsOf({ ...CHOICE, format: 'story' }, catalogue)) {
+    const blocks = blocksOf(definition);
+    const slots = blocks.map(({ placement }) => placement.mode === 'grid' && placement.slot);
+    expect(slots).not.toContain('side');
+    expect(slots).not.toContain('footer');
+    expect(blocks.at(-1)).toMatchObject({ role: 'sources', placement: { slot: 'main' } });
+    expect(Object.keys(wants).filter((id) => id.startsWith('side'))).toEqual([]);
+    for (const request of requestsIn(definition)) expect(asked).toContain(JSON.stringify(request));
+  }
+});
+
+test('a retired indicator is not in the catalogue, and never offered', () => {
+  const indicators = CATALOGUE.indicators.filter(({ id }) => id !== 'delay');
+  expect(JSON.stringify(variantsOf(CHOICE, CATALOGUE))).toContain('delay@2');
+  expect(JSON.stringify(variantsOf(CHOICE, { ...CATALOGUE, indicators }))).not.toContain('delay@');
+});
+
+test('the entity stands out among its peers', () => {
+  const variants = variantsOf({ ...CHOICE, entity: SECTOR }, CATALOGUE);
+  const charts = variants
+    .flatMap(({ definition }) => blocksOf(definition))
+    .filter((block) => block.type === 'chart');
+  const peers = charts.filter(({ data }) => data.from === 'catalogue' && data.request.entity === null);
+  expect(peers.length).toBeGreaterThan(0);
+  for (const { options } of peers) expect(options.highlight).toBe('S1');
+  for (const chart of charts.filter((one) => !peers.includes(one)))
+    expect(chart.options.highlight).toBeNull();
+});
+
+const only = (wants: Template['wants'], choice: Partial<Choice> = {}, changes = {}) =>
+  variantsOf(
+    { ...CHOICE, ...choice },
+    { ...CATALOGUE, templates: [templateOf('overview', [...wants])], ...changes },
+  );
+const first = (...args: Parameters<typeof only>) => only(...args)[0] as Variant;
+const dataOf = (definition: Definition) => blocksOf(definition).filter((block) => 'data' in block);
+
+test('the content of each want', () => {
+  const variant = first([
+    ...[want('side', 'pictogram'), want('side', 'image'), want('side', 'image', { optional: true })],
+    ...[want('side', 'note'), want('main', 'table'), want('hero', 'figure', { count: 4 })],
+  ]);
+  expect(definitionSchema.safeParse(variant.definition).success).toBe(true);
+  const [pictogram, image, note] = blocksOf(variant.definition).slice(2);
+  expect(pictogram).toMatchObject({ icon: 'wrench', alt: 'Indicateur repairs' });
+  expect(image).toMatchObject({ type: 'image', asset: null });
+  expect(JSON.stringify(note)).toContain('Ce que compte repairs.');
+  // One figure in the hero, whatever is asked.
+  expect(dataOf(variant.definition).map(({ type }) => type)).toEqual(['table', 'kpi']);
+});
+test('the icon of the subject, or none', () => {
+  const pictogram = want('side', 'pictogram', { optional: true });
+  const [subject] = CATALOGUE.subjects;
+  const indicators = [indicatorOf('a')];
+  const icons = (icon: string | null) =>
+    blocksOf(
+      first([want('hero', 'figure'), pictogram], {}, { indicators, subjects: [{ ...subject, icon }] })
+        .definition,
+    ).filter(({ type }) => type === 'pictogram');
+  expect(icons('tools')).toMatchObject([{ icon: 'tools', alt: 'Réparations' }]);
+  expect(icons(null)).toEqual([]);
+});
+test('a required chart that cannot be asked for is a figure; a map is sorted bars', () => {
+  const stock = first([want('hero', 'figure'), want('main', 'chart', { question: 'over-time' })], {
+    subject: 'stock',
+  });
+  expect(dataOf(stock.definition).map(({ type }) => type)).toEqual(['kpi', 'kpi']);
+  const indicators = CATALOGUE.indicators.filter(({ id }) => id === 'items');
+  const map = first([want('main', 'map')], { subject: 'stock' }, { indicators });
+  expect(dataOf(map.definition)).toMatchObject([{ kind: 'bar' }]);
+});
+test('sources are added to a template without them', () => {
+  const [template] = CATALOGUE.templates as [Template];
+  const wants = template.wants.filter(({ block }) => block !== 'sources');
+  const [variant] = variantsOf(CHOICE, { ...CATALOGUE, templates: [{ ...template, wants }] });
+  expect(blocksOf((variant as Variant).definition).at(-1)).toMatchObject({ id: 'footer-1', role: 'sources' });
+});
+
+const share = (optional: boolean) => first([want('main', 'chart', { question: 'what-share', optional })]);
+const settled = (variant: Variant, input: ChartInput | null) =>
+  dataOf(settle(variant, new Map(input ? [['main-1', input]] : [])));
+
+test('nine categories: never a donut', () => {
+  for (const count of [6, 9]) {
+    const values = Array.from({ length: count }, (_, i) => 20 - i);
+    const input = inputOf(resultOf({ points: groups(...values), total: values.reduce((a, b) => a + b) }));
+    const [block] = settled(share(false), input);
+    expect(block).toMatchObject({ type: 'chart' });
+    expect(['donut', 'waffle', 'pictograms']).not.toContain(block?.type === 'chart' && block.kind);
+    expect(block?.type === 'chart' && chartRefusal(block.kind, input)).toBeNull();
+  }
+  expect(settled(share(false), inputOf(resultOf({ points: groups(60, 40), total: 100 })))).toMatchObject([
+    { kind: 'donut' },
+  ]);
+});
+test('wholly masked: gone if optional, else a protected figure', () => {
+  const input = inputOf(resultOf({ points: [masked('a'), masked('b')], total: null, totalMasked: true }));
+  expect(settled(share(true), input)).toEqual([]);
+  expect(settled(share(false), input)).toMatchObject([{ id: 'main-1', type: 'kpi', kind: 'figure' }]);
+});
+test('a total that would give the only masked value is not made a figure', () => {
+  const input = inputOf(resultOf({ points: [masked('a')], total: 3 }));
+  expect(settled(share(false), input)).toMatchObject([{ type: 'chart' }]);
+  expect(settled(share(true), input)).toEqual([]);
+});
+test('one masked part: bars, which do not give it away', () => {
+  const input = inputOf(resultOf({ points: [...groups(60, 40), masked('c')], total: 103 }));
+  const [block] = settled(share(false), input);
+  expect(block?.type === 'chart' && ['donut', 'stacked-bar-100', 'waffle'].includes(block.kind)).toBe(false);
+  expect(block?.type).toBe('chart');
+});
+test('without an answer, or with a single group', () => {
+  expect(settled(share(true), null)).toEqual([]);
+  expect(settled(share(false), null)).toMatchObject([{ type: 'chart' }]);
+  const alone = inputOf(resultOf({ points: groups(12), total: 12 }));
+  expect(settled(share(true), alone)).toEqual([]);
+  expect(settled(share(false), alone)).toMatchObject([{ type: 'kpi' }]);
+});
+test('figures, tables and curves', () => {
+  const variant = first([
+    ...[want('main', 'figure'), want('main', 'figure', { optional: true })],
+    ...[
+      want('main', 'table'),
+      want('main', 'table', { optional: true }),
+      want('main', 'chart', { question: 'over-time' }),
+    ],
+  ]);
+  const empty = inputOf(resultOf({ points: [], total: null }));
+  const full = inputOf(resultOf());
+  const all = (input: ChartInput) => new Map([1, 2, 3, 4, 5].map((i) => [`main-${i}`, input]));
+  const typesOf = (input: ChartInput) =>
+    dataOf(settle(variant, all(input))).map(({ id, type }) => `${id} ${type}`);
+  // The curve has a period of its own.
+  expect(typesOf(empty)).toEqual(['main-1 kpi', 'main-3 kpi', 'main-5 chart']);
+  expect(typesOf(full)).toEqual(['main-1 kpi', 'main-2 kpi', 'main-3 table', 'main-4 table', 'main-5 chart']);
+  const curve = dataOf(settle(variant, all(inputOf(byMonth([3, 4, 5]))))).at(-1);
+  expect(curve).toMatchObject({ kind: 'line' });
+});
+test('settling changes neither the variant nor its requests, and the page stays valid', () => {
+  for (const choice of CHOICES)
+    for (const variant of variantsOf(choice, CATALOGUE)) {
+      const before = JSON.stringify(variant);
+      const asked = requestsIn(variant.definition).map((request) => JSON.stringify(request));
+      for (const result of [resultOf(), resultOf({ points: [], total: null }), byMonth([1, 2])]) {
+        const results = new Map(Object.keys(variant.wants).map((id) => [id, inputOf(result)]));
+        const definition = settle(variant, results);
+        expect(definitionSchema.safeParse(definition).success).toBe(true);
+        for (const request of requestsIn(definition)) expect(asked).toContain(JSON.stringify(request));
+        for (const block of blocksOf(definition)) {
+          if (block.type !== 'chart' || block.data.from !== 'catalogue') continue;
+          if (chartRefusal(block.kind, inputOf(result)) === null) continue;
+          // Only a required one, whose total would be that of another place or period.
+          const { entity, period } = block.data.request;
+          expect(variant.wants[block.id]?.optional).toBe(false);
+          expect(entity === null || period !== undefined).toBe(true);
+        }
+      }
+      expect(JSON.stringify(variant)).toBe(before);
+    }
+});
+test('only forms that are loaded', () => {
+  for (const { definition } of variantsOf(CHOICE, CATALOGUE))
+    for (const block of blocksOf(definition))
+      if (block.type === 'chart') expect(availableCharts()).toContain(block.kind);
+});
+
+test('the last whole period of the first indicator', () => {
+  const finest = (unit: 'day' | 'month' | 'quarter' | 'year') =>
+    defaultsFor(
+      'repairs',
+      {
+        ...CATALOGUE,
+        indicators: [indicatorOf('a', { date: { field: 'day', precision: 'day', finest: unit } })],
+      },
+      '2026-03-10',
+    ).period;
+  expect(finest('day')).toEqual({ kind: 'last-complete', unit: 'month' });
+  expect(finest('month')).toEqual({ kind: 'last-complete', unit: 'month' });
+  expect(finest('quarter')).toEqual({ kind: 'last-complete', unit: 'quarter' });
+  expect(finest('year')).toEqual({ kind: 'last-complete', unit: 'year' });
+  expect(defaultsFor('members', CATALOGUE, '2026-03-10')).toEqual({
+    subject: 'members',
+    entity: null,
+    period: { kind: 'last-complete', unit: 'year' },
+  });
+  for (const { id } of CATALOGUE.subjects)
+    expect(
+      variantsOf({ ...defaultsFor(id, CATALOGUE, '2026-03-10'), format: 'square' }, CATALOGUE),
+    ).not.toEqual([]);
+});
+
+test.each([
+  ['of all the places', 'who-leads', { entity: SECTOR }, 'entity'],
+  ['of another period', 'over-time', {}, 'period'],
+] as const)('a chart does not become a figure %s', (_, question, choice, own) => {
+  const variant = first([want('hero', 'figure'), want('main', 'chart', { question })], choice);
+  expect(requestsIn(variant.definition)[1]).toHaveProperty(own);
+  for (const result of [
+    resultOf({ points: groups(240), total: 240 }),
+    resultOf({ points: [masked('a'), masked('b')], total: 240 }),
+  ])
+    expect(settled(variant, inputOf(result)).at(-1)).toMatchObject({ id: 'main-1', type: 'chart' });
+});
+
+test('a masked result has no map, not even that of a place', () => {
+  const variant = first([want('main', 'map', { optional: true })], { entity: SECTOR });
+  const rings: [number, number][][] = [
+    [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 0],
+    ],
+  ];
+  const zones = ['S1', 'S2'].map((code) => ({ code, name: code, rings }));
+  const options = { ...inputOf(resultOf()).options, highlight: 'S1' };
+  const input = inputOf(resultOf({ points: ['S1', 'S2'].map(masked), total: 240 }), {
+    ...{ shapes: { zoning: 'sector', zones }, options },
+  });
+  expect(settled(variant, input)).toEqual([]);
+});
+
+test('a locked block stays as it is', () => {
+  const variant = share(true);
+  for (const block of blocksOf(variant.definition)) block.mode = 'locked';
+  expect(settled(variant, null)).toHaveLength(1);
+  const input = inputOf(resultOf({ points: groups(60, 40), total: 100 }));
+  expect(settled(variant, input)).toEqual(dataOf(variant.definition));
+});
+
+const anglesWith = (
+  wants: Partial<Record<'change' | 'comparison' | 'overview' | 'figure', Template['wants']>>,
+) =>
+  anglesIn(
+    {},
+    { templates: Object.entries(wants).map(([angle, own]) => templateOf(angle as 'change', [...own])) },
+  );
+test('never two pages with the same data, nor one inside another', () => {
+  const hero = want('hero', 'figure');
+  const curve = want('main', 'chart', { question: 'over-time' });
+  const parts = want('main', 'chart', { question: 'what-share' });
+  expect(anglesWith({ change: [hero, curve], comparison: [curve, hero] })).toEqual(['change']);
+  expect(anglesWith({ change: [hero, curve, parts], comparison: [hero, parts] })).toEqual(['change']);
+  expect(anglesWith({ change: [hero, curve], comparison: [hero, curve, parts] })).toEqual([
+    'change',
+    'comparison',
+  ]);
+  // A single figure is another page, but not twice.
+  expect(anglesWith({ change: [hero, curve], figure: [hero] })).toEqual(['change', 'figure']);
+  expect(anglesWith({ change: [hero], figure: [hero] })).toEqual(['change']);
+});

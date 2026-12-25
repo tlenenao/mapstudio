@@ -2,8 +2,15 @@
 // Passing the automatic checks does not make a page accessible: only a person with a screen reader can tell.
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { deflateSync } from 'node:zlib';
-import { type ComputedDocument, type FrozenParagraph, isCut, svgToString } from '@mapstudio/core';
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
+import { deflateSync, inflateSync } from 'node:zlib';
+import {
+  type ComputedDocument,
+  type FrozenParagraph,
+  heaviestMap,
+  isCut,
+  svgToString,
+} from '@mapstudio/core';
 import {
   decodePDFRawStream,
   PDFArray,
@@ -16,10 +23,16 @@ import {
   PDFRef,
   PDFString,
 } from 'pdf-lib';
+import { failure } from './failure.ts';
 import { element, setPdfMetadata } from './metadata.ts';
 import { OPERATORS } from './overlay.ts';
 
 const name = PDFName.of;
+// All that the page is made of, together. Read at about 10 MB per second.
+const MAX_UNPACKED = 32 * 1024 * 1024;
+// Without effect if Node is started with an option that sets the size of its heap.
+const MAX_HEAP_MB = 256;
+const TOO_HEAVY = new Set(['ERR_WORKER_OUT_OF_MEMORY', 'ERR_BUFFER_TOO_LARGE'] as (string | undefined)[]);
 
 type Operator = { name: string; operands: string[]; start: number; end: number };
 // White space and comments, start of a string, dictionary, hexadecimal string, bracket, name, word.
@@ -123,6 +136,15 @@ function markPage(page: PDFDict): Set<string> {
   const pieces = new Set<string>();
   // Whether each one holds tags. Null: its reading is not over.
   const read = new Map<PDFRef, boolean | null>();
+  let left = MAX_UNPACKED;
+  const unpack = (stream: PDFRawStream) => {
+    const bytes =
+      stream.dict.get(name('Filter')) === name('FlateDecode')
+        ? inflateSync(stream.contents, { maxOutputLength: Math.max(left, 1) })
+        : decodePDFRawStream(stream).decode();
+    left -= bytes.length;
+    return bytes;
+  };
   const mark = (ref: PDFObject | undefined, dict: PDFDict): boolean => {
     const stream = context.lookup(ref);
     if (stream instanceof PDFArray) throw new Error('The content of the page is in several pieces');
@@ -132,7 +154,7 @@ function markPage(page: PDFDict): Set<string> {
     if (known === null) throw new Error('A drawing that draws itself');
     if (known !== undefined) return known;
     read.set(ref, null);
-    const source = Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1');
+    const source = Buffer.from(unpack(stream)).toString('latin1');
     const { content, tagged, ...marked } = markArtifacts(source, (key) => {
       const drawings = dict.lookup(name('Resources'), PDFDict).lookup(name('XObject'), PDFDict);
       const drawing = drawings.lookup(name(key));
@@ -211,24 +233,23 @@ function readTexts(tags: PDFDict[], document: ComputedDocument): void {
     .flatMap(({ content }): readonly FrozenParagraph[] =>
       content.kind === 'text' ? content.paragraphs : content.kind === 'drawing' ? content.caption : [],
     );
-  const holds = (pattern: RegExp) =>
-    paragraphs.filter(({ lines }) => lines.some(({ runs }) => runs.some(({ text }) => pattern.test(text))));
-  // Chromium makes a tag of a text made of spaces, but not of an empty one, nor of a line break.
-  // ponytail: lines lost inside a text that has its tag are not seen. scripts/pdf-checks/tags.mjs compares the words.
-  const needed = holds(/\S/).length;
-  if (found.length < needed)
-    throw new Error(`The page only has the tags of ${found.length} of the ${needed} texts`);
-  const written = holds(/[^\n]/);
-  if (found.length !== written.length) return;
+  // Chromium makes a tag of spaces, but not of a line break.
+  const isPrinted = ({ text }: { text: string }) => /[^\n]/.test(text);
+  const written = paragraphs.filter(({ lines }) => lines.some(({ runs }) => runs.some(isPrinted)));
+  if (found.length < written.length)
+    throw new Error(`The page only has the tags of ${found.length} of the ${written.length} texts`);
+  if (found.length > written.length) return;
   written.forEach(({ tag, lines }, i) => {
     const text = found[i] as PDFDict;
     if (typeOf(text) !== tag.toUpperCase()) return;
     // Chromium gives a tag of its own to each run.
     const pieces = tagsIn(text).filter((piece) => kidsOf(piece).every((kid) => !tagOf(kid, piece)));
     const runs = lines.flatMap(({ runs }, j) =>
-      runs.map((_run, k) => k === runs.length - 1 && isCut(runs, lines[j + 1])),
+      runs.flatMap((run, k) => (isPrinted(run) ? [k === runs.length - 1 && isCut(runs, lines[j + 1])] : [])),
     );
-    if (pieces.length !== runs.length) return;
+    if (pieces.length < runs.length)
+      throw new Error(`Text ${i + 1} only has ${pieces.length} of its ${runs.length} pieces`);
+    if (pieces.length > runs.length) return;
     pieces.forEach((piece, j) => {
       if (!runs[j]) return;
       piece.set(name('S'), name('Span'));
@@ -347,4 +368,43 @@ export async function makeAccessible(pdf: Uint8Array, document: ComputedDocument
   const id = createHash('sha256').update(JSON.stringify(document)).digest('hex').slice(0, 32);
   context.trailerInfo.ID = context.obj([PDFHexString.of(id), PDFHexString.of(id)]);
   return file.save();
+}
+
+/**
+ * `makeAccessible` in a thread of its own: a heavy map would hold the service for seconds. `signal` is the only limit on
+ * its time: rejects with its reason, once the thread has ended. Too heavy, names the heaviest map.
+ */
+export async function accessible(
+  pdf: Uint8Array,
+  document: ComputedDocument,
+  signal: AbortSignal,
+): Promise<Uint8Array> {
+  signal.throwIfAborted();
+  const { promise, resolve, reject } = Promise.withResolvers<Uint8Array>();
+  const worker = new Worker(new URL(import.meta.url), {
+    workerData: { accessible: { pdf, document } },
+    resourceLimits: { maxOldGenerationSizeMb: MAX_HEAP_MB },
+  });
+  const stopped = () => reject(signal.reason);
+  signal.addEventListener('abort', stopped);
+  worker.once('message', resolve);
+  worker.once('error', (error: NodeJS.ErrnoException) =>
+    reject(
+      TOO_HEAVY.has(error.code)
+        ? Object.assign(failure(422, 'The page is too heavy to describe'), { block: heaviestMap(document) })
+        : error,
+    ),
+  );
+  // Without effect after a result or an error.
+  worker.once('exit', () => reject(new Error('The thread of the accessible PDF stopped')));
+  try {
+    return await promise;
+  } finally {
+    signal.removeEventListener('abort', stopped);
+    await worker.terminate();
+  }
+}
+if (!isMainThread && workerData?.accessible) {
+  const { pdf, document } = workerData.accessible;
+  parentPort?.postMessage(await makeAccessible(pdf, document));
 }

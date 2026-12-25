@@ -28,6 +28,11 @@ test('the library loads neither the data client nor its cache', () => {
   expect(library).toContain(resolve(import.meta.dirname, 'persistence/api.ts'));
   expect(library).not.toContain(resolve(import.meta.dirname, 'persistence/sync.ts'));
 });
+test('the management screen loads nothing of the editor', () => {
+  const admin = [...loadedBy(['admin/Admin.tsx'])];
+  expect(admin).toContain(resolve(import.meta.dirname, 'admin/SchemaForm.tsx'));
+  expect(admin.filter((module) => /\/editor\/|@tiptap/.test(module))).toEqual([]);
+});
 // `loadedBy` does not enter the packages: this only looks at the part of core made for the service. If the
 // library takes Immer another way, only its weight says so (scripts/weights.mjs).
 test('core/src/api, taken alone, does not load Immer', () => {

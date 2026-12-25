@@ -14,7 +14,7 @@ export function fileNameOf(title: string, output: FileOutput): string {
   // Hidden with a dot before; a dot or a space after is lost by some systems.
   const trim = (text: string) => text.replace(/^[ .]+|[ .]+$/g, '');
   const name = trim([...trim(clean)].slice(0, MAX_LETTERS).join('')) || 'infographie';
-  return `${RESERVED.test(name) ? '_' : ''}${name}.${output}`;
+  return `${RESERVED.test(name) ? '_' : ''}${name}.${output.replace(/-.*/, '')}`;
 }
 
 export function download(file: Blob, name: string): void {
