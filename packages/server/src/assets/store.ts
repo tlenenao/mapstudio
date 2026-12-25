@@ -4,9 +4,10 @@ import { type Kysely, sql } from 'kysely';
 import type { AssetType, Database } from '../database.ts';
 import { ApiFailure } from '../failure.ts';
 import type { User } from '../identity.ts';
+import type { QuotaStore } from '../quotas/store.ts';
 
 const MAX_ASSETS = 200;
-const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
+const MB = 1024 * 1024;
 // The driver receives bytes as a text twice as long: a page of 20 images, each in one piece, would not fit in the
 // memory of the service. Nor would 20 pieces of 512 KB beside two exports: scripts/pdf-checks/run.mjs measures it.
 const PIECE = 64 * 1024;
@@ -18,10 +19,12 @@ export function createAssets({
   database,
   now,
   newId,
+  quotas,
 }: {
   database: Kysely<Database>;
   now: () => Date;
   newId: () => string;
+  quotas: QuotaStore;
 }) {
   /** Refuses one more image of this size. */
   async function requireRoom(user: User, size: number, db: Kysely<Database>): Promise<void> {
@@ -33,7 +36,9 @@ export function createAssets({
       ])
       .where('owner', '=', user.username)
       .executeTakeFirstOrThrow();
-    if (count >= MAX_ASSETS || total + size > MAX_TOTAL_BYTES) throw new ApiFailure('asset-quota');
+    const room = (await quotas.of(user.username, 'storage-mb', db)) * MB;
+    if (count >= MAX_ASSETS) throw new ApiFailure('asset-count');
+    if (total + size > room) throw new ApiFailure('asset-quota');
   }
 
   return {

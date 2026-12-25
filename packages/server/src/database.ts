@@ -5,6 +5,7 @@ import type {
   FormatId,
   FrozenLayout,
   JsonPatch,
+  QuotaKind,
 } from '@mapstudio/core';
 import { type ColumnType, Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
@@ -98,6 +99,10 @@ export type Database = {
     sha256: string;
     created_at: Date;
   };
+  /** How many times, for each day. Nothing else: neither who, nor when, nor on what. */
+  counters: { day: ColumnType<Date, string, never>; name: string; bucket: number; count: number };
+  /** What was changed only. An empty name: everyone. */
+  quotas: { username: string; kind: QuotaKind; value: number };
   edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date };
 };
 
