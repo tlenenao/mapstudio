@@ -443,10 +443,11 @@ export function compute({
     const previous = compare === 'none' ? null : judge(axis, 'previous', codes);
     const arranged = (keys: readonly string[], cut = false) => ({
       cut,
+      folded: 0,
       current: { ...current, keys },
       previous: previous && { ...previous, keys },
     });
-    if (by.kind !== 'dimension') return { cut: false, current, previous };
+    if (by.kind !== 'dimension') return { cut: false, folded: 0, current, previous };
     const rest = codes.length > wanted.length;
     if (given ? !rest && !given.includes(OTHERS) : codes.length <= by.limit) return arranged(given ?? codes);
     // Nothing can be shown, not even together: "others" would tell that there are more groups than the limit,
@@ -489,7 +490,7 @@ export function compute({
       if (partial || isSmall(others, simple) || (totalHidden && judged(others, simple).some(Boolean)))
         hidden.add(OTHERS);
     }
-    return arranged([...top, OTHERS]);
+    return { ...arranged([...top, OTHERS]), folded: codes.length - kept.size };
   }
   const rows = arrange(rowAxis);
   const columns = columnAxis && arrange(columnAxis);
@@ -646,6 +647,7 @@ export function compute({
     ...(previousTotal === undefined ? { previousTotalMasked: true as const } : {}),
     ...(plan.provisional ? { provisional: true as const } : {}),
     ...(threshold === null ? {} : { disclosureThreshold: threshold }),
+    ...(threshold === null && rows.folded > 0 ? { foldedGroups: rows.folded } : {}),
     ...(splitBy && columnAxis && columns ? seriesOf(splitBy, columnAxis, columns) : {}),
     source: { label: indicator.source.label, updatedAt, queriedAt },
   };

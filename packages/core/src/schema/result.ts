@@ -70,6 +70,8 @@ export const dataResultSchema = z
     disclosureThreshold: z.int().positive().optional(),
     // Zones without a code, which are no point: the total counts them.
     uncodedZones: z.int().positive().optional(),
+    // How many groups « Autres » holds. Absent with a threshold: with their sum, it could give a small value away.
+    foldedGroups: z.int().positive().optional(),
     // From a typed table: `indicator` is then `typed@1`.
     typed: z.literal(true).optional(),
     split: z

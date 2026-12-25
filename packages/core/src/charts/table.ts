@@ -36,9 +36,13 @@ export type TableView = {
     hatched?: number[];
     change?: TableChange;
     masked?: true;
+    // « Autres »: how many groups it holds. 0: not known, or not to be told.
+    holds?: number;
   }[];
-  // Rows that are not there.
+  // Groups that are not there, those of « Autres » included.
   cut: number;
+  // « Autres » is not there, and holds nobody knows how many.
+  cutOthers?: true;
   // Sentences under the rows, without a full stop.
   notes?: string[];
 };
@@ -132,6 +136,7 @@ export function tableOf(input: ChartInput, decor: TableDecor): TableView {
             }
           : {}),
         ...(masked ? { masked } : {}),
+        ...(key === OTHERS ? { holds: result.foldedGroups ?? 0 } : {}),
       };
     }),
     cut: 0,
@@ -168,8 +173,22 @@ const classOf = (value: number, low: number, high: number) =>
   (high > low ? Math.min(4, Math.floor(((value - low) / (high - low)) * 5)) : 2) as 0 | 1 | 2 | 3 | 4;
 
 const count = (n: number, one: string, many: string) => `${n} ${n < 2 ? one : many}`;
-export const cutText = (cut: number): string =>
-  count(cut, 'ligne n’est pas affichée', 'lignes ne sont pas affichées');
+type Cut = Pick<TableView, 'cut' | 'cutOthers'>;
+/** What is left out of a table that only shows its first rows. */
+function cutAfter({ rows, cut, cutOthers }: TableView, shown: number): Cut {
+  const left = rows.slice(shown);
+  return {
+    cut: left.reduce((sum, { holds = 1 }) => sum + holds, cut),
+    ...(cutOthers || left.some(({ holds }) => holds === 0) ? { cutOthers: true } : {}),
+  };
+}
+const OTHERS_TOO = '«\u00a0Autres\u00a0»';
+function cutText({ cut, cutOthers }: Cut): string | null {
+  if (!cutOthers)
+    return cut > 0 ? count(cut, 'ligne n’est pas affichée', 'lignes ne sont pas affichées') : null;
+  if (cut === 0) return `${OTHERS_TOO} n’est pas affiché`;
+  return `${count(cut, 'ligne', 'lignes')} et ${OTHERS_TOO} ne sont pas affichées`;
+}
 
 // Capitals at the size of small ones. What is between parentheses is a unit, whose case has a meaning.
 const HEAD = 0.8;
@@ -199,7 +218,8 @@ function partsOf(head: string): [string, string] {
   return at < 0 ? [head, ''] : [head.slice(0, at), head.slice(at + 1)];
 }
 // Last resort before no table at all: `cutHeads`.
-function layOut(pen: Pen, { columns, rows, cut, notes }: TableView, cutHeads: boolean): Layout | null {
+function layOut(pen: Pen, view: TableView, cutHeads: boolean): Layout | null {
+  const { columns, rows, notes } = view;
   const { em, line, width, height, size } = pen;
   const gap = 1.4 * em;
   const measureHead = (text: string) => pen.measure(text, 700, HEAD * size);
@@ -272,7 +292,7 @@ function layOut(pen: Pen, { columns, rows, cut, notes }: TableView, cutHeads: bo
       bottom += heights[shown++] as number;
     return shown;
   };
-  const foot = (shown: number) => footOf(pen, rows.slice(0, shown), rows.length - shown + cut, notes);
+  const foot = (shown: number) => footOf(pen, rows.slice(0, shown), cutAfter(view, shown), notes);
   let shown = until(height);
   // The note takes the place of a row, which adds one to what it says.
   for (;;) {
@@ -289,7 +309,8 @@ function layOut(pen: Pen, { columns, rows, cut, notes }: TableView, cutHeads: bo
 }
 const SCALE = 'Tendance : échelle propre à chaque ligne';
 // What the reader must know under the rows. Null: it does not fit.
-function footOf(pen: Pen, rows: TableView['rows'], cut: number, sentences: readonly string[] = []) {
+function footOf(pen: Pen, rows: TableView['rows'], cut: Cut, sentences: readonly string[] = []) {
+  const missing = cutText(cut);
   const said = [...(rows.some(({ spark }) => spark) ? [SCALE] : []), ...sentences];
   const wrapped = said.map((one) => wrap(one, pen.width, 5, pen.measure));
   if (wrapped.some((lines, i) => lines.join(' ') !== said[i])) return null;
@@ -297,7 +318,7 @@ function footOf(pen: Pen, rows: TableView['rows'], cut: number, sentences: reado
     ...(rows.some(({ masked, hatched }) => masked || hatched)
       ? [{ mark: 'hatch', label: PROTECTED } as const]
       : []),
-    ...(cut > 0 ? [{ mark: 'none', label: cutText(cut) } as const] : []),
+    ...(missing ? [{ mark: 'none', label: missing } as const] : []),
     ...wrapped.flat().map((label) => ({ mark: 'none', label }) as const),
   ]);
   // A thinner space than above a drawing: here it is above the notes.
@@ -317,7 +338,7 @@ const fitted = (context: DrawContext, view: TableView) => {
 /** The table as it is drawn in this frame: whole rows, and the number of those that are left out. */
 export function fitTable(view: TableView, context: DrawContext): TableView {
   const shown = fitted(context, view).layout?.count ?? 0;
-  return { ...view, rows: view.rows.slice(0, shown), cut: view.cut + view.rows.length - shown };
+  return { ...view, rows: view.rows.slice(0, shown), ...cutAfter(view, shown) };
 }
 export function renderTable(view: TableView, context: DrawContext): SvgNode {
   if (view.rows.length === 0) return message(context, 'Aucune donnée');
@@ -434,7 +455,7 @@ function draw(pen: Pen, view: TableView, layout: Layout): SvgNode[] {
     }
   }
   if (hidden.length > 0) nodes.push(hatch(hidden, muted));
-  const notes = footOf(pen, rows, view.rows.length - count + view.cut, view.notes);
+  const notes = footOf(pen, rows, cutAfter(view, count), view.notes);
   if (notes && notes.nodes.length > 0)
     nodes.push(element('g', { transform: `translate(0 ${round(bottom + 0.3 * em)})` }, notes.nodes));
   return [...rules, ...nodes];
@@ -482,11 +503,13 @@ function arrow(word: TableChange['word'], x: number, middle: number, em: number)
 // Below the 2,000 characters of a text alternative.
 const LONGEST = 1900;
 /** Give it the table of `fitTable`: it reads the rows that are there. */
-export function describeTable(title: string, { columns, rows, cut, notes = [] }: TableView): string {
+export function describeTable(title: string, view: TableView): string {
+  const { columns, rows, cut, notes = [] } = view;
+  const missing = cutText(view);
   const name = clean(title);
   const names = columns.map((column) => clean(column.name, 60));
   const about = `Tableau${name ? ` « ${name} »` : ''}. ${count(rows.length + cut, 'ligne', 'lignes')}, ${count(columns.length, 'colonne', 'colonnes')}.`;
-  const end = [...(cut > 0 ? [cutText(cut)] : []), ...notes].map((note) => ` ${note}.`).join('');
+  const end = [...(missing ? [missing] : []), ...notes].map((note) => ` ${note}.`).join('');
   let text = about;
   for (const [i, { cells, change, masked }] of rows.entries()) {
     const said = cells.flatMap((cell, c) => {
@@ -498,7 +521,9 @@ export function describeTable(title: string, { columns, rows, cut, notes = [] }:
     const first = columns[0]?.kind === 'text' ? `${clean(cells[0] ?? '', 100) || '—'} : ` : '';
     const sentence = ` ${first}${said.join(', ')}.`.replace(/\.\.$/, '.');
     if (text.length + sentence.length + end.length > LONGEST) {
-      const rest = ` Et ${count(rows.length - i + cut, 'autre ligne', 'autres lignes')}.`;
+      const left = cutAfter(view, i);
+      const more = left.cut > 0 ? [count(left.cut, 'autre ligne', 'autres lignes')] : [];
+      const rest = ` Et ${[...more, ...(left.cutOthers ? [OTHERS_TOO] : [])].join(' et ')}.`;
       return `${text}${rest}${notes.map((note) => ` ${note}.`).join('')}`;
     }
     text += sentence;

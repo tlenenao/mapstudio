@@ -376,6 +376,15 @@ describe('the largest groups', () => {
       ...['Few', 'B', 'C', 'E', 'F', 'Z'],
     ]);
   });
+  test('the result says how many groups the others hold, unless some values are protected', () => {
+    const count = { ...REPAIRS, disclosureThreshold: null };
+    const all = resultOf(count, byZone(50));
+    const some = resultOf(count, byZone(4));
+    expect(some.points).toHaveLength(4);
+    expect(some.foldedGroups).toBe(all.points.length - 3);
+    expect(all).not.toHaveProperty('foldedGroups');
+    expect(resultOf({ ...REPAIRS, disclosureThreshold: 2 }, byZone(4))).not.toHaveProperty('foldedGroups');
+  });
   test('for a mean and a rate, those of the most rows', () => {
     expect(keysOf(WAIT_TIME)).toEqual(['B', 'C', 'E', '__others__']);
     expect(keysOf(FAILURE_RATE)).toEqual(['B', 'C', 'E', '__others__']);

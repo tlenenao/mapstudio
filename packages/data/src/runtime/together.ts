@@ -68,8 +68,9 @@ export function maskTogether<T extends Shown>(shown: T): T {
       if (hidden.has(key)) return { key, label, value: null, ...blank, masked: true };
       return isCompared && uncompared.has(key) ? { ...point, previous: null, previousMasked: true } : point;
     };
+    const { foldedGroups: _, ...rest } = one;
     return {
-      ...one,
+      ...rest,
       points: one.points.map(mask),
       ...(one.series && {
         series: one.series.map((column) => ({ ...column, points: column.points.map(mask) })),

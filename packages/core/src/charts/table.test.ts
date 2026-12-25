@@ -74,6 +74,38 @@ test('forty rows in the same frame: whole ones, and the number of the others', (
     '1 ligne n’est pas affichée',
   );
 });
+test('« Autres » left out counts for the groups that it holds, not for one row', () => {
+  const points = [...rowsOf(9), { key: '__others__', label: 'Autres', value: 9 }].map(
+    ({ key, label, value }) => ({ key, label, value }),
+  );
+  const small = contextOf(90, 30);
+  const look = (more: object) => {
+    const view = tableOf(inputOf(resultOf({ points, ...more })), NONE);
+    const shown = fitTable(view, small);
+    expect(faults(renderTable(view, small), 90, 30)).toEqual([]);
+    return {
+      rows: shown.rows.length,
+      drawn: textsOf(renderTable(view, small)).filter((text) => /affiché/.test(text)),
+      told: describeTable('', shown),
+      whole: describeTable('', view),
+    };
+  };
+  // 18 groups: 9 of their own, and 9 together.
+  const { rows, drawn, told, whole } = look({ foldedGroups: 9 });
+  expect(rows).toBeLessThan(9);
+  expect(drawn).toEqual([`${18 - rows} lignes ne sont pas affichées`]);
+  expect(told).toContain(`${18 - rows} lignes ne sont pas affichées.`);
+  expect(told).toContain('18 lignes, 2 colonnes');
+  expect(whole).not.toContain('affiché');
+  // How many it holds is not known, or must not be told.
+  const unknown = look({});
+  expect(unknown.drawn).toEqual([`${9 - rows} lignes et «\u00a0Autres\u00a0» ne sont pas affichées`]);
+  expect(unknown.told).toContain(`${9 - rows} lignes et «\u00a0Autres\u00a0» ne sont pas affichées.`);
+  const last = tableOf(inputOf(resultOf({ points: points.slice(-2) })), NONE);
+  expect(describeTable('', { ...last, rows: last.rows.slice(0, 1), cut: 0, cutOthers: true })).toContain(
+    '«\u00a0Autres\u00a0» n’est pas affiché.',
+  );
+});
 test('rows are at least one and a half times as high as the text', () => {
   const { texts } = read(renderTable(fiveOf(12), context));
   const tops = texts.filter(({ text }) => text.startsWith('Zone ')).map(({ top }) => top);
