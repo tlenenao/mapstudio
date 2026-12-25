@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { type MapError, mapError } from './errors.ts';
+import { MapError, mapError } from './errors.ts';
 import { guard, type MapSetup, type Request, signing } from './guards.ts';
 
 const PORTAL = 'https://portal.example/portal';
@@ -160,6 +160,56 @@ test('a request refused twice fails', async () => {
   expect(auth.refreshed).toEqual(['old']);
   expect(request).toHaveBeenCalledTimes(2);
 });
+test('a server that always refuses costs one renewal, and another one is not held back by it', async () => {
+  const { auth, request, send } = sending(['1', '2', '3', '4']);
+  const other = LAYER.replace('Atlas', 'Other');
+  let dead = ['1'];
+  request.mockImplementation(async (url, { headers }) => {
+    if (url === LAYER || dead.some((token) => headers?.['X-Esri-Authorization'] === `Bearer ${token}`))
+      throw refusal(498);
+    return { data: 'answer' };
+  });
+  for (let i = 0; i < 5; i++) await expect(send(LAYER)).rejects.toThrow('498');
+  expect(auth.refreshed).toEqual(['1']);
+  expect(request).toHaveBeenCalledTimes(6);
+  dead = ['1', '2'];
+  await expect(send(other)).resolves.toMatchObject({ data: 'answer' });
+  expect(auth.refreshed).toEqual(['1', '2']);
+  // Two servers that refuse do not take turns.
+  await expect(send(LAYER)).rejects.toThrow('498');
+  expect(auth.refreshed).toHaveLength(2);
+});
+test('a server that accepts a token again may have the next one renewed', async () => {
+  const { auth, request, send } = sending(['1', '2', '3', '4']);
+  let accepted = '';
+  request.mockImplementation(async (_url, { headers }) => {
+    if (headers?.['X-Esri-Authorization'] !== `Bearer ${accepted}`) throw refusal(498);
+    return { data: 'answer' };
+  });
+  await expect(send(LAYER)).rejects.toThrow('498');
+  // The token came to its end, and the session took another one by itself.
+  await auth.refresh();
+  accepted = '3';
+  await expect(send(LAYER)).resolves.toMatchObject({ data: 'answer' });
+  accepted = '4';
+  await expect(send(LAYER)).resolves.toMatchObject({ data: 'answer' });
+  expect(auth.refreshed).toEqual(['1', undefined, '3']);
+});
+test('a portal that always refuses is asked for one token of a server, not for one each time', async () => {
+  const auth = fakeAuth({ tokens: ['old', 'old', 'old'] });
+  const sdk = identity();
+  guard(sdk, { ...SETUP, auth });
+  for (let i = 0; i < 3; i++)
+    await expect(sdk.generateToken(LAYER_SERVER, null, { token: 'old' })).rejects.toThrow('498');
+  expect(auth.refreshed).toHaveLength(1);
+});
+test('a request that a Worker sends itself follows no redirection', async () => {
+  const { request, send } = sending(['good']);
+  request.mockResolvedValue({ data: { url: LAYER, redirect: 'follow' } });
+  await expect(send(LAYER, { responseType: 'native-request-init' })).resolves.toMatchObject({
+    data: { url: LAYER, redirect: 'error' },
+  });
+});
 test('a failure keeps the token out of what the SDK then writes in its log', async () => {
   const params = { url: `${LAYER}?token=other`, requestOptions: { headers: { Accept: '*/*' } } };
   const { sdk, auth } = sending(['good']);
@@ -260,6 +310,7 @@ test.each([
   [{ details: { httpStatus: 400, url: item } }, 'not-found'],
   [{ details: { httpStatus: 400, url: LAYER } }, 'unreachable'],
   [{ details: { httpStatus: 500 } }, 'unreachable'],
+  [{ details: { httpStatus: 0, raw: new MapError('redirected') } }, 'redirected'],
   [{ details: { raw: { code: 'session-lost' } } }, 'session-lost'],
   [{ details: { raw: { details: { error: { details: { httpStatus: 403 } } } } } }, 'forbidden'],
   [new TypeError('Failed to fetch'), 'unreachable'],

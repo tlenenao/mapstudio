@@ -40,8 +40,8 @@ export async function move(x: number): Promise<void> {
   await view.goTo([(view.center.longitude ?? 0) + x, view.center.latitude ?? 0], { animate: false });
 }
 /** One request of the SDK, as any of its modules makes them. */
-export const ask = (url: string): Promise<string> =>
-  esriRequest(url, { query: { f: 'json' } }).then(
+export const ask = (url: string, options: Parameters<typeof esriRequest>[1] = {}): Promise<string> =>
+  esriRequest(url, { query: { f: 'json' }, ...options }).then(
     () => 'ok',
     (error: unknown) => mapError(error).code,
   );
