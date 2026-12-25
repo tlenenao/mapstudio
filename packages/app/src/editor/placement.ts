@@ -9,7 +9,6 @@ import {
   pageOf,
   type Rect,
   type SlotId,
-  slotOrderOf,
   slotsOf,
   templateIn,
   withinPage,
@@ -65,7 +64,8 @@ export function stepBlock(draft: Definition, id: string, by: 1 | -1): void {
     place(draft, block, slot, index);
     return;
   }
-  const slots = slotOrderOf(pageOf(draft), templateIn(draft), draft.parameters.format);
+  // Of all the slots, filled or not: a step that empties one must not change the way.
+  const slots = templateIn(draft).order(draft.parameters.format);
   const next = slots[slots.indexOf(slot) + by];
   if (next) place(draft, block, next, by > 0 ? 0 : count(next));
 }

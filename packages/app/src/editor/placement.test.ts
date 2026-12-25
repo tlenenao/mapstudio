@@ -4,10 +4,13 @@ import {
   commit,
   createHistory,
   type Definition,
+  formatIdSchema,
   GRID_TEMPLATE,
   layoutPage,
   pageOf,
   type SlotId,
+  slotIdSchema,
+  TEMPLATES,
 } from '@mapstudio/core';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -125,6 +128,34 @@ describe('stepBlock', () => {
       blockOf(run(start, (draft) => stepBlock(draft, id, by)).next, id).placement;
     expect(slotAfter('k', 1)).toMatchObject({ slot: 'side' });
     expect(slotAfter('a', -1)).toMatchObject({ slot: 'side' });
+  });
+  it('goes through every slot once in each direction, whatever the empty ones', () => {
+    for (const template of [GRID_TEMPLATE, ...TEMPLATES])
+      for (const format of formatIdSchema.options) {
+        const order = template.order(format);
+        // Alone, or with a block in every other slot.
+        for (const others of [[], slotIdSchema.options])
+          for (const from of slotIdSchema.options)
+            for (const by of [1, -1] as const) {
+              const draft = definitionOf(
+                textBlock('a', from, 0),
+                ...others.filter((slot) => slot !== from).map((slot) => textBlock(slot, slot, 0)),
+              );
+              draft.template.ref = template.ref;
+              draft.parameters.format = format;
+              const seen: SlotId[] = [from];
+              // At most two steps in each slot.
+              for (let i = 0; i < 12; i++) {
+                stepBlock(draft, 'a', by);
+                const { placement } = blockOf(draft, 'a');
+                if (placement.mode === 'grid' && placement.slot !== seen.at(-1)) seen.push(placement.slot);
+              }
+              const way = by > 0 ? order : order.toReversed();
+              expect(seen, `${template.ref}, ${format}, ${from}, ${by}`).toEqual(
+                way.slice(way.indexOf(from)),
+              );
+            }
+      }
   });
   it('stops at both ends of the page', () => {
     const ends = definitionOf(textBlock('a', 'banner', 0), textBlock('z', 'footer', 0));
