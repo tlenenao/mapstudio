@@ -1,10 +1,11 @@
 import type { ChartKind, DataResult } from '../schema/index.ts';
-import { chartMessage } from './chart.ts';
-import { clean } from './draw.ts';
+import { chartMessage, NO_TABLE } from './chart.ts';
+import { clean, type DrawContext } from './draw.ts';
 import { changeOf, formatAmount, formatNumber, formatRange } from './numbers.ts';
 import { marksOf, NONE, noData, OTHERS, PROTECTED } from './points.ts';
-import { shapeOf } from './registry.ts';
+import { annotationsText, hasPanels, loadedTable, panelsText, shapeOf } from './registry.ts';
 import type { ChartInput } from './shape.ts';
+import type { TableDecor } from './table.ts';
 
 const UNITS = { year: 'année', quarter: 'trimestre', month: 'mois' };
 const COMPARED = {
@@ -54,7 +55,8 @@ export function describeKpi(label: string, result: DataResult): string {
   );
 }
 
-export function describeChart(kind: ChartKind, input: ChartInput): string {
+/** With the context of the drawing, also says which annotations find no room in it. */
+export function describeChart(kind: ChartKind, input: ChartInput, context?: DrawContext): string {
   const { result } = input;
   const shape = shapeOf(kind);
   const form = shape?.name ?? 'Graphique';
@@ -70,7 +72,9 @@ export function describeChart(kind: ChartKind, input: ChartInput): string {
   // The same sentence as in the drawing.
   const instead = chartMessage(kind, input);
   if (instead) return `${form}. ${join(about, ', ')}. ${instead}.`;
-  if (shape?.describe) return `${form}. ${join(about, ', ')}. ${shape.describe(input)}`;
+  const annotations = annotationsText(kind, input, context);
+  const special = hasPanels(kind, input) ? panelsText(input) : shape?.describe?.(input);
+  if (special !== undefined) return join([`${form}. ${join(about, ', ')}. ${special}`, annotations], ' ');
 
   const marks = marksOf(result);
   const own = marks.filter(({ key }) => key !== NONE && key !== OTHERS);
@@ -104,7 +108,22 @@ export function describeChart(kind: ChartKind, input: ChartInput): string {
       masked > 0 && `${count(masked, 'valeur protégée', 'valeurs protégées')}.`,
       missing > 0 && `${count(missing, 'valeur non disponible', 'valeurs non disponibles')}.`,
       total !== null && `${additivity === 'sum' ? 'Total' : 'Ensemble'} : ${write(total, result)}.`,
+      annotations,
     ],
     ' ',
   );
+}
+
+/** With the context of the drawing, only the lines that it shows. */
+export function describeTable(
+  title: string,
+  input: ChartInput,
+  decor: TableDecor,
+  context?: DrawContext,
+): string {
+  const table = loadedTable();
+  const name = clean(title);
+  if (!table) return `Tableau${name && ` « ${name} »`}. ${NO_TABLE}.`;
+  const view = table.tableOf(input, decor);
+  return table.describeTable(title, context ? table.fitTable(view, context) : view);
 }

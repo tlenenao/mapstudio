@@ -1,7 +1,7 @@
-import { arc } from 'd3-shape';
 import { contrastRatio, type SvgNode } from '../../schema/index.ts';
 import { bar, element, hatch, MIDDLE, max, namesOf, type Pen, round } from '../draw.ts';
 import { formatNumber } from '../numbers.ts';
+import { ringPath } from '../paths.ts';
 import { type Part, PROTECTED } from '../points.ts';
 
 const percent = (tenths: number) => formatNumber(tenths / 10, { decimals: 1, unit: '%' });
@@ -113,10 +113,6 @@ export function donut(pen: Pen, parts: readonly Part[]): SvgNode[] | null {
   if (!lines || outer - inner < 1.4 * em) return null;
   const [cx, cy] = [beside ? size / 2 : width / 2, beside ? height / 2 : size / 2];
   const total = parts.reduce((sum, { weight }) => sum + weight, 0);
-  const ring = arc<{ startAngle: number; endAngle: number }>()
-    .innerRadius(inner)
-    .outerRadius(outer)
-    .digits(3);
   const { background, muted } = theme.colors;
   const middle = (outer + inner) / 2;
   const point = (at: number, radius: number) =>
@@ -139,7 +135,7 @@ export function donut(pen: Pen, parts: readonly Part[]): SvgNode[] | null {
       });
       return [element('path', { d: lines.join(''), fill: 'none', stroke: muted, 'stroke-width': 0.15 })];
     }
-    const d = ring({ startAngle: from, endAngle: to }) ?? '';
+    const d = ringPath(from, to, inner, outer);
     const at = (from + to) / 2;
     const [x, y] = [Math.sin(at) * middle, -Math.cos(at) * middle];
     const slice = element('path', { d, fill: colorOf(pen, i) });

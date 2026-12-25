@@ -151,6 +151,28 @@ test.each(['editorial', 'sober'])('%s has one colour, and neighbours that differ
   expect(new Set(series).size).toBe(8);
   for (const grey of series.slice(1)) expect(saturation(grey)).toBeLessThan(40);
 });
+test.each(['editorial', 'sober'])('every two series of %s differ without their hue', (id) => {
+  const greys = Array.from({ length: 64 }, (_, i) => `#${(4 * i).toString(16).padStart(2, '0').repeat(3)}`);
+  const colors = [...HARD_COLORS, '#1f5a96', ...greys];
+  const own = colors.map((color) => ({
+    ...DEFAULT_CHARTER,
+    colors: { ...DEFAULT_CHARTER.colors, primary: color, accent: color },
+  }));
+  for (const charter of [...CHARTERS, ...own]) {
+    const { series, colors } = themed(id, charter);
+    const least = (count: number) =>
+      Math.min(
+        ...series
+          .slice(0, count)
+          .flatMap((one, i) => series.slice(i + 1, count).map((other) => contrastRatio(one, other))),
+      );
+    // Most charts have four series or fewer.
+    expect(least(4)).toBeGreaterThanOrEqual(1.5);
+    expect(least(8)).toBeGreaterThanOrEqual(1.2);
+    for (const paper of [colors.background, colors.surface])
+      for (const color of series) expect(contrastRatio(color, paper)).toBeGreaterThanOrEqual(3);
+  }
+});
 test('each skin has its own look', () => {
   expect(themed('editorial')).toMatchObject({
     fonts: { title: 'Source Serif 4', body: 'Source Sans 3' },

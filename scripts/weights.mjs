@@ -8,7 +8,11 @@ import { brotliCompressSync } from 'node:zlib';
 const pictograms = 'src/icons/data.json';
 const shapes = '../core/src/charts/shapes';
 const basicCharts = `${shapes}/basic.ts`;
-const otherCharts = ['amounts', 'time', 'relations', 'maps'].map((family) => `${shapes}/${family}.ts`);
+const otherCharts = ['amounts', 'time', 'relations', 'dots', 'maps'].map(
+  (family) => `${shapes}/${family}.ts`,
+);
+// The highlight, the annotations and the small multiples.
+const chartOptions = '../core/src/charts/annotate.ts';
 const editor = [
   ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/blocks/BlockPanel.tsx'],
   ...['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx', 'src/panel/PagePanel.tsx'],
@@ -19,11 +23,17 @@ const budgets = [
   { screen: 'editor', limit: 350, modules: editor },
   // Most pages have one: on demand, but not free.
   { screen: 'editor, with a basic chart', limit: 350, modules: [...editor, basicCharts] },
+  // Only told: few pages ask for them.
+  {
+    screen: 'editor, with a basic chart and its options',
+    limit: Number.POSITIVE_INFINITY,
+    modules: [...editor, basicCharts, chartOptions],
+  },
   // Once a chart is selected. Only told: what a page needs is above.
   {
     screen: 'editor, with every chart',
     limit: Number.POSITIVE_INFINITY,
-    modules: [...editor, basicCharts, ...otherCharts],
+    modules: [...editor, basicCharts, chartOptions, ...otherCharts],
   },
   { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
   // Asked for as soon as the list is there: on demand, but not free.

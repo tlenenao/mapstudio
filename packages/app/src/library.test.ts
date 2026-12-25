@@ -44,9 +44,9 @@ test('the editor loads the panels, the dialog and the writing of a text on deman
   expect([...loadedBy(['routes/Editor.tsx'])].filter((module) => heavy.test(module))).toEqual([]);
 });
 test('no form of chart is loaded before a page has it', () => {
-  const drawings = /charts\/shapes\/|^d3-shape/;
+  const drawings = /charts\/shapes\/|charts\/paths/;
   expect([...loadedBy(['../../core/src/charts/shapes/basic.ts'])].filter((m) => drawings.test(m))).toContain(
-    'd3-shape',
+    resolve(import.meta.dirname, '../../core/src/charts/paths.ts'),
   );
   expect([...loadedBy(['../../core/src/index.ts'])].filter((m) => drawings.test(m))).toEqual([]);
 });
