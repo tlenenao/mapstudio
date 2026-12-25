@@ -45,6 +45,7 @@ function adviceOf({ kind, detail }: BlockProblem): string {
     case 'missing-glyph':
       return say.problems.missingGlyph(texts.editor.missingGlyphs(detail));
     case 'chart':
+      if (detail === 'not-loaded') return say.problems.notLoaded;
       return detail === 'no-comparison'
         ? say.problems.noComparison
         : say.problems.chart(texts.blocks.problems[detail as ChartProblem]);

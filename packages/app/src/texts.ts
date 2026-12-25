@@ -4,6 +4,7 @@ import {
   type ChartProblem,
   type FormatId,
   PROBLEMS,
+  type SkinBase,
   type SlotId,
 } from '@mapstudio/core';
 
@@ -268,6 +269,8 @@ export const texts = {
     addSources: 'Ajouter les sources',
     retry: 'Réessayer',
     notLoaded: 'Les réglages n’ont pas pu être chargés.',
+    formsNotLoaded: 'Certaines formes n’ont pas pu être chargées.',
+    reloadForms: 'Recharger les formes',
     notInserted:
       'Le bloc n’a pas pu être inséré : l’infographie est trop lourde. Supprimez un bloc ou raccourcissez un texte, puis réessayez.',
     updating: (alt: string) => `Mise à jour en cours. Dernière valeur : ${alt}`,
@@ -347,7 +350,8 @@ export const texts = {
       'not-ordered': 'ces groupes ne se suivent pas dans un ordre',
       ...PROBLEMS,
     } satisfies Record<ChartProblem, string>,
-    impossible: (reason: string, kinds: string) => `Impossible, ${reason} : ${kinds}.`,
+    impossible: 'Formes impossibles avec ces données :',
+    impossibleOne: (kind: string, reason: string) => `${kind} : ${reason}.`,
     errors: {
       number: (min: number, max: number) => `Un nombre entier de ${min} à ${max}.`,
       tooLong: (max: number) => `${max} caractères au plus.`,
@@ -355,6 +359,22 @@ export const texts = {
       day: 'Un jour de 1900 à 2200.',
       order: 'Le dernier jour doit suivre le premier.',
     },
+  },
+  page: {
+    title: 'Apparence',
+    skin: 'Habillage',
+    // By the look they start from.
+    skins: {
+      editorial: 'Titres à empattements, une couleur et des gris',
+      institutional: 'Bandeaux pleins, plusieurs couleurs',
+      sober: 'Titres fins, une couleur sur fond pâle',
+    } satisfies Record<SkinBase, string>,
+    // The label of the history.
+    chosen: (skin: string) => `Habillage : ${skin}`,
+    firstSkin:
+      'Cette infographie garde son habillage d’origine. En choisir un autre change toute la page, sans toucher aux textes ni aux données.',
+    goneSkin: 'L’habillage de cette infographie n’est plus disponible. Voici l’habillage Éditorial.',
+    notLoaded: 'Les réglages de la page n’ont pas pu être chargés.',
   },
   export: {
     open: 'Exporter…',
@@ -400,6 +420,8 @@ export const texts = {
       unplaced: 'il n’y a pas de place pour lui sur la page. Déplacez-le, ou réduisez les autres blocs.',
       missingGlyph: (problem: string) => `${problem} Remplacez ces caractères.`,
       chart: (problem: string) => `${problem}. Choisissez une autre forme ou un autre regroupement.`,
+      notLoaded:
+        'ce graphique n’a pas pu être chargé. Appuyez sur « Réessayer » dans les réglages, ou rechargez l’application.',
       noComparison:
         'il faut une comparaison. Ajoutez-la dans les données du bloc, ou choisissez une autre forme.',
       loading: 'ses données arrivent. Attendez un instant.',

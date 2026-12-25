@@ -1,5 +1,6 @@
 import {
   convert,
+  DEFAULT_THEME,
   type FontFamily,
   type PageTheme,
   type SvgAttributes,
@@ -97,6 +98,24 @@ export function fit(
     if (size <= smallest) return null;
   }
 }
+// The first forms write the widths of `default@1`: each stands for the one of the theme.
+const { hairline, line: thin, accent } = DEFAULT_THEME.strokes;
+function withStrokes(nodes: readonly SvgNode[], { strokes }: PageTheme): SvgNode[] {
+  const widths = new Map([
+    [hairline, strokes.hairline],
+    [thin, strokes.line],
+    [accent, strokes.accent],
+  ]);
+  const visit = (node: SvgNode): SvgNode => {
+    const width = widths.get(node.attributes['stroke-width'] ?? 0);
+    return {
+      ...node,
+      attributes: width === undefined ? node.attributes : { ...node.attributes, 'stroke-width': width },
+      children: node.children.map((child) => (typeof child === 'string' ? child : visit(child))),
+    };
+  };
+  return nodes.map(visit);
+}
 export const frame = ({ theme, width, height, em }: Pen, children: SvgNode[]): SvgNode =>
   element(
     'svg',
@@ -106,7 +125,7 @@ export const frame = ({ theme, width, height, em }: Pen, children: SvgNode[]): S
       'font-size': round(em),
       fill: theme.colors.text,
     },
-    children,
+    withStrokes(children, theme),
   );
 
 type Measure = (text: string) => number;

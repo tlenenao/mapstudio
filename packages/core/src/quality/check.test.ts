@@ -1,5 +1,6 @@
 import { produce } from 'immer';
 import { describe, expect, test } from 'vitest';
+import { prepareCharts } from '../charts/index.ts';
 import { byMonth, masked, resultOf } from '../charts/testing/index.ts';
 import { GRID_TEMPLATE, type Template } from '../layout/index.ts';
 import {
@@ -32,6 +33,9 @@ import {
   shapeBlock,
   textBlock,
 } from './testing/index.ts';
+
+// Not `beforeAll`: the lists of cases are composed before it.
+await prepareCharts(['bar']);
 
 const pageIn = (format: FormatId, blocks: Block[]) =>
   pageWith(blocks, (definition) => {
