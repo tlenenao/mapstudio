@@ -1,17 +1,21 @@
-import type { AppSettings, ComputedDocument, FrozenLayout } from '@mapstudio/core';
+import type { AppSettings, ComputedDocument, Entity, FrozenLayout } from '@mapstudio/core';
 import { type ChartProblem, pageOf, templateOf } from '@mapstudio/core';
 import type { DataClient } from '@mapstudio/data';
 import { Banner } from '@mapstudio/ui';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { useStore } from 'zustand';
 import { isUncited, SidePanel } from '../blocks/SidePanel.tsx';
+import { questionOf } from '../data/bindings.ts';
 import type { VersionState } from '../data/useBlockData.ts';
+import type { MapSession } from '../map/open.ts';
+import { useMaps } from '../map/useMaps.ts';
 import type { BlockData, Composer, Composition } from '../page/compose.ts';
 import { createComposer } from '../page/compose.ts';
 import { spaceOf } from '../page/content.ts';
 import type { Saving } from '../persistence/useSync.ts';
 import { createMeasurer } from '../text/freeze.ts';
-import { texts } from '../texts.ts';
+import { sentence, texts } from '../texts.ts';
 import { pageThemeOf, ranked } from '../theme.ts';
 import { blockOf, nameOf } from './announce.ts';
 import { Canvas } from './Canvas.tsx';
@@ -22,7 +26,7 @@ import type { EditorStore } from './store.ts';
 const MAX_WARNINGS = 3;
 
 // The problems, then what the author asked for and the layout could not give.
-function warningsOf({ definition, layout, problems }: Composition): string[] {
+function warningsOf({ definition, layout, problems }: Composition, ofMaps: string[]): string[] {
   const { reduced, unplaced, tooLong, crowded, others, problem, missingGlyphs, missingAlt, missingSources } =
     texts.editor;
   const all = [
@@ -46,6 +50,7 @@ function warningsOf({ definition, layout, problems }: Composition): string[] {
           return [];
       }
     }),
+    ...ofMaps,
     ...(problems.some(isUncited) ? [missingSources] : []),
     ...layout.unplaced.flatMap((id) => {
       const block = blockOf(definition, id);
@@ -68,6 +73,7 @@ function warningsOf({ definition, layout, problems }: Composition): string[] {
 export function EditorScreen({
   store,
   settings,
+  session,
   entities,
   versions,
   results,
@@ -82,7 +88,12 @@ export function EditorScreen({
   measurer = createMeasurer,
 }: {
   store: EditorStore;
-  settings: Pick<AppSettings, 'indicators' | 'timeZone' | 'zonings'>;
+  settings: Pick<
+    AppSettings,
+    'indicators' | 'timeZone' | 'zonings' | 'subjects' | 'licences' | 'defaultLicence'
+  >;
+  // For the maps. Without it, they are only a frame.
+  session?: MapSession;
   // Of a zoning, to choose one. The same function for the life of the screen.
   entities: DataClient['entities'];
   // By reference, the indicators of the blocks: `settings` only holds those of a new one.
@@ -144,7 +155,31 @@ export function EditorScreen({
     [composer],
   );
 
-  const { timeZone } = settings;
+  const question = useStore(store, ({ history }) => questionOf(history.definition));
+  const entity = useStore(store, ({ history }) => history.definition.parameters.entity);
+  const [named, setNamed] = useState<{ entity: Entity; name: string } | null>(null);
+  const entityName = named?.entity === entity ? named?.name : undefined;
+  const { zonings } = settings;
+  useEffect(() => {
+    if (!entity) return;
+    let isLast = true;
+    const zoning = zonings.find(({ id }) => id === entity.level);
+    // Read once for the session: the data of an entity need the same list. Without it, its code names it.
+    const rows = zoning ? entities(zoning, new AbortController().signal) : Promise.resolve([]);
+    rows
+      .catch(() => [])
+      .then((rows) => {
+        const name =
+          rows.find(({ code }) => code === entity.code)?.name ??
+          sentence(`${zoning?.singular ?? ''} ${entity.code}`.trim());
+        if (isLast) setNamed((old) => (old?.entity === entity && old.name === name ? old : { entity, name }));
+      });
+    return () => {
+      isLast = false;
+    };
+    // With new results, a list that failed may be there.
+  }, [entity, entities, zonings, results]);
+
   // Another try composes the page again, which asks again for the forms that did not load.
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -153,7 +188,14 @@ export function EditorScreen({
     const ask = () => {
       const { definition } = store.getState().history;
       const { theme } = pageThemeOf(definition);
-      composer.request({ definition, theme, results: ranked(definition, results), metadata, timeZone });
+      composer.request({
+        definition,
+        theme,
+        results: ranked(definition, results),
+        metadata,
+        timeZone: settings.timeZone,
+        about: { ...settings, versions, entityName, isBehind: questionOf(definition) !== question },
+      });
       composer.settled().catch(() => setFailed(true));
     };
     ask();
@@ -161,13 +203,20 @@ export function EditorScreen({
     return store.subscribe((state, before) => {
       if (state.history !== before.history) ask();
     });
-  }, [composer, composerRef, store, results, metadata, timeZone, tries]);
+  }, [composer, composerRef, store, results, metadata, settings, versions, tries, entityName, question]);
 
+  const hasMap = useStore(store, ({ history }) =>
+    pageOf(history.definition).blocks.some(({ type }) => type === 'map'),
+  );
+  const { maps, shown, ...ofMaps } = useMaps(session, hasMap);
   const warnings = [
+    ...(ofMaps.failed ? [texts.blocks.mapsNotLoaded] : []),
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
     ...(composition && pageThemeOf(composition.definition).unknown ? [texts.page.goneSkin] : []),
     ...(composition && !templateOf(composition.definition.template.ref) ? [texts.page.goneTemplate] : []),
-    ...(composition ? warningsOf(composition) : []),
+    ...(composition
+      ? warningsOf(composition, maps?.warningsOf(pageOf(composition.definition).blocks, shown) ?? [])
+      : []),
   ];
   return (
     <main className={styles.screen}>
@@ -176,7 +225,10 @@ export function EditorScreen({
         {account}
       </header>
       {composer && composition ? (
-        <Canvas {...{ store, composition, saving, onExportLost, announce }} settled={composer.settled} />
+        <Canvas
+          {...{ store, composition, saving, onExportLost, maps, announce }}
+          settled={composer.settled}
+        />
       ) : (
         // The other region says what failed.
         <p>{failed ? '' : texts.loading}</p>
@@ -196,7 +248,12 @@ export function EditorScreen({
         versions={versions}
         results={results}
         problems={composition?.problems ?? []}
+        session={session}
+        maps={maps}
+        reopenable={maps ? [...shown.values()].filter(maps.mayReopen).length : 0}
+        mayRetry={ofMaps.failed}
         onRetry={() => {
+          if (ofMaps.failed) ofMaps.retry();
           onRetry();
           setTries(tries + 1);
         }}

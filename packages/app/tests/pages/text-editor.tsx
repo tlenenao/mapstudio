@@ -75,6 +75,7 @@ function App(): ReactNode {
       <h1>Édition des textes</h1>
       <button
         type="button"
+        style={{ height: '1.5rem' }}
         onClick={() => {
           editing = true;
           draw();

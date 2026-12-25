@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { MapError, mapError } from './errors.ts';
-import { guard, lastCheck, type MapSetup, type Request, signing } from './guards.ts';
+import { guard, lastCheck, type MapSetup, type Request, signing, watchTraffic } from './guards.ts';
 
 const PORTAL = 'https://portal.example/portal';
 const LAYER = 'https://portal.example/server/rest/services/Atlas/FeatureServer/0';
@@ -470,4 +470,40 @@ test.each([
 test('an error does not repeat the one of the SDK, which holds addresses', () => {
   const error = mapError(Object.assign(new Error(`${LAYER}?token=good`), { details: { httpStatus: 403 } }));
   expect(JSON.stringify([error, error.message, error.stack])).not.toContain('good');
+});
+
+// When a map takes too long.
+const trafficAt = () => {
+  let time = 0;
+  const watched = watchTraffic(() => time);
+  const answers: (() => void)[] = [];
+  const ask = () =>
+    watched.during(() => new Promise<void>((resolve) => answers.push(resolve))).catch(() => {});
+  return { traffic: watched, ask, answers, at: (seconds: number) => (time = seconds * 1000) };
+};
+test('a server that has not answered for a while is the one to blame', async () => {
+  const { traffic, ask, answers, at } = trafficAt();
+  const first = ask();
+  void ask();
+  at(1);
+  answers[0]?.();
+  await first;
+  at(20);
+  expect(traffic.isSilent()).toBe(true);
+});
+test('requests that are still answered are those of a heavy map', async () => {
+  const { traffic, ask, answers, at } = trafficAt();
+  const first = ask();
+  void ask();
+  at(18);
+  answers[0]?.();
+  await first;
+  at(20);
+  expect(traffic.isSilent()).toBe(false);
+});
+test('nothing is awaited: the drawing itself is slow', async () => {
+  const { traffic, at } = trafficAt();
+  await expect(traffic.during(() => Promise.reject(new Error('refused')))).rejects.toThrow('refused');
+  at(20);
+  expect(traffic.isSilent()).toBe(false);
 });

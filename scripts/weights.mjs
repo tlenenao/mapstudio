@@ -53,6 +53,13 @@ const budgets = [
     modules: [figures],
     with: [...editor, basicCharts],
   },
+  // The facts and their sentences, with the first text that the page writes by itself.
+  {
+    screen: 'automatic texts',
+    limit: 12,
+    modules: ['src/page/auto-text.ts'],
+    with: [...editor, basicCharts],
+  },
   // Once a page or a block is about an entity. Only told, too.
   {
     screen: 'editor, with the choice of an entity',
@@ -65,6 +72,13 @@ const budgets = [
     screen: 'admin, a form open',
     limit: 200,
     modules: ['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+  },
+  // Once the page has a map, without the SDK, which comes after it.
+  {
+    screen: 'maps without the SDK',
+    limit: 15,
+    modules: ['src/map/open.ts'],
+    with: [...editor, basicCharts, choices],
   },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];

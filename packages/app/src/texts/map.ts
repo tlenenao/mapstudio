@@ -1,6 +1,8 @@
 import type { LayerFacts } from '@mapstudio/core';
 import type { MapErrorCode } from '@mapstudio/map';
 
+/** Those of the SDK, then those of the place where it runs. */
+export type MapProblem = MapErrorCode | 'absent' | 'no-webgl';
 type LayerProblem = NonNullable<LayerFacts['problem']>;
 const layerProblems: Record<LayerProblem, string> = {
   forbidden:
@@ -15,6 +17,39 @@ const layerProblems: Record<LayerProblem, string> = {
 };
 /** The maps: loaded on demand, with them. */
 export const mapTexts = {
+  loading: 'La carte arrive…',
+  background: 'Le fond de carte manque ou est incomplet. Rouvrez la carte dans un instant.',
+  /** Beside the page, for the selected map. */
+  settings: {
+    move: 'Déplacer la carte',
+    done: 'Finir le déplacement',
+    keys: 'Faites glisser la carte, ou utilisez les flèches. Les touches + et − changent l’échelle. Échap pour finir.',
+    pick: 'Choisir une autre carte',
+    // Labels of the history.
+    moved: 'déplacer la carte',
+    picked: 'choisir une autre carte',
+    scale: (scale: string) => `Carte déplacée, échelle 1 : ${scale}`,
+  },
+  picker: {
+    search: 'Chercher une carte du Portal',
+    mine: 'Seulement mes cartes',
+    searching: 'Recherche en cours…',
+    count: (count: number) =>
+      count === 0
+        ? 'Aucune carte trouvée. Essayez un autre mot.'
+        : count === 30
+          ? 'Voici les 30 premières cartes. Écrivez un mot pour trouver la vôtre.'
+          : `${count} carte${count > 1 ? 's' : ''}`,
+    failed: 'Le Portal ne répond pas. Attendez un instant, puis réessayez.',
+    denied: 'Le Portal refuse cette recherche. Demandez l’accès à la personne qui le gère.',
+    lost: 'Votre session est terminée. Reconnectez-vous pour choisir une carte.',
+    retry: 'Réessayer',
+    blank: 'Carte vierge',
+    blankNote: 'Le fond de carte de votre organisation, sans couche.',
+    untitled: 'Carte sans titre',
+    by: (owner: string) => owner && `Par ${owner}`,
+    cancel: 'Annuler',
+  },
   /** Why a map is not shown. */
   problems: {
     'session-lost': 'Votre session est terminée. Reconnectez-vous pour revoir la carte.',
@@ -23,7 +58,10 @@ export const mapTexts = {
     redirected:
       'Le serveur de cette carte renvoie vers une autre adresse, que MapStudio ne suit pas. Demandez à la personne qui gère MapStudio de mettre l’adresse finale dans ses réglages.',
     'not-found': 'Cette carte n’existe plus dans le Portal. Choisissez une autre carte.',
-    unreachable: 'La carte ne répond pas. Réessayez dans un instant.',
+    unreachable: 'La carte ne répond pas. Rouvrez-la dans un instant.',
+    'too-heavy':
+      'Cette carte est trop lourde pour s’afficher ici. Dans le Portal, retirez des couches ou masquez les moins utiles, puis rouvrez-la.',
+    'context-lost': 'Le navigateur a cessé de dessiner cette carte. Rouvrez-la.',
     unsupported:
       'MapStudio ne peut pas donner une échelle à cette carte, ou ne connaît pas sa version. Choisissez une carte en deux dimensions, dans une projection locale en mètres ou en Web Mercator.',
     'sdk-missing':
@@ -31,7 +69,11 @@ export const mapTexts = {
     'print-failed': 'La carte n’a pas pu être imprimée. Réessayez dans un instant.',
     'print-size':
       'La carte imprimée n’a pas la taille demandée. Réessayez, puis prévenez la personne qui gère MapStudio.',
-  } satisfies Record<MapErrorCode, string>,
+    absent:
+      'Ce MapStudio est installé sans les cartes. Demandez-les à la personne qui gère MapStudio. Le reste de la page se modifie comme d’habitude.',
+    'no-webgl':
+      'Ce navigateur ne peut pas afficher les cartes. Activez l’accélération graphique dans ses réglages, ou demandez de l’aide à votre service informatique.',
+  } satisfies Record<MapProblem, string>,
   /** Which layer is missing, or not whole, and why. */
   layer: (title: string, problem: LayerProblem) =>
     `La couche « ${title || 'sans nom'} » manque ou est incomplète : ${layerProblems[problem]}`,

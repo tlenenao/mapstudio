@@ -423,9 +423,12 @@ async function expectNoneSaved(page: Page, service: FakeService, values: RegExp)
 }
 test('no value of the data is saved, neither by the service nor on this device', async ({
   page,
+  context,
   portal,
   service,
 }) => {
+  // The services of the maps are not here: the map says so, and the rest of the page is whole.
+  await context.route('**/sharing/rest/portals/self?*', (route) => route.fulfill({ status: 503 }));
   portal.tables[REPAIRS.source.layerUrl] = repairsIn([
     ['Z01', 137],
     ['Z02', 211],

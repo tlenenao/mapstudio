@@ -25,7 +25,8 @@ export type Fact = {
   // rank: rank, of, tied (how many have this rank), entity; gap: gap, reference; share: category, share, breakdown (the
   // name of the dimension), and shown (how many categories are named) when "Autres" may hold a larger one: say
   // "among the categories shown"; record: value, period, periods (how many before it are lower);
-  // concentration: categories, share, breakdown. Never write it as "the fewest": "Autres" may hold larger ones.
+  // concentration: categories, share, breakdown. `among`, of a share or a concentration: the parts are those of
+  // everything, on the page of one entity. Never write it as "the fewest": "Autres" may hold larger ones.
   values: Readonly<Record<string, FactValue>>;
   provisional: boolean;
   score: number;
@@ -292,6 +293,7 @@ function shareFrom(input: FactInput): Found | null {
       share: shareOf(largest, input.result, parts.total),
       breakdown: parts.breakdown,
       ...(asLarge(others) ? { shown: count(parts.named.length) } : {}),
+      ...among(input),
     },
     size: largest.value / parts.total,
     figures: parts.values,
@@ -317,11 +319,15 @@ function concentrationFrom(input: FactInput): Found | null {
       categories: count(categories),
       share: percent(reached, parts.total),
       breakdown: parts.breakdown,
+      ...among(input),
     },
     size: 1 - categories / parts.named.length,
     figures: parts.values,
   };
 }
+
+// On the page of one entity, "of the total" would be read as of its own.
+const among = ({ self }: FactInput) => (self === null ? {} : { among: name('tous territoires confondus') });
 
 const FINDERS: Record<FactKind, (input: FactInput) => Found | null> = {
   change: changeFrom,
@@ -368,11 +374,20 @@ export function candidatesOf(input: FactInput): Candidate[] {
 }
 
 const FIRST = 5;
+// A page is written again at each of its changes, most often from the same inputs. The angle comes after.
+const known = new WeakMap<FactInput, Candidate[]>();
+function knownOf(input: FactInput): Candidate[] {
+  const found = known.get(input) ?? candidatesOf(input);
+  known.set(input, found);
+  return found;
+}
 const byText = (a: string, b: string) => (a < b ? -1 : Number(a > b));
-/** What is worth saying, the best first, whatever the order of the inputs. */
+/** What is worth saying, the best first, whatever the order of the inputs, which must not change afterwards. */
 export function factsOf(inputs: readonly FactInput[], angle: Angle): Fact[] {
   const sorted = inputs
-    .flatMap(candidatesOf)
+    .flatMap(knownOf)
+    // From 1 to 0 is no trend: a count this small moves by chance.
+    .filter(({ fact, few }) => fact.kind !== 'trend' || !few)
     .map(({ fact, size, few }): Fact => ({ ...fact, score: scoreOf(fact, size, few, angle) }))
     .filter(({ score }) => score >= MIN_SCORE)
     .sort((a, b) => b.score - a.score || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || byText(a.id, b.id));

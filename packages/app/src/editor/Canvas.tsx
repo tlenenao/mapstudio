@@ -25,10 +25,12 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { useStore } from 'zustand';
-import { isAutoSources } from '../blocks/data-blocks.ts';
+import { isAutoSources, isAutoText } from '../blocks/data-blocks.ts';
 import { writeText } from '../blocks/rich-text.ts';
 import type TextEditorComponent from '../blocks/TextEditor.tsx';
+import { questionOf } from '../data/bindings.ts';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
+import type { PageMaps } from '../map/useMaps.ts';
 import type { Composition } from '../page/compose.ts';
 import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
 import type { Saving } from '../persistence/useSync.ts';
@@ -85,6 +87,7 @@ export function Canvas({
   settled,
   saving,
   onExportLost,
+  maps,
   announce,
 }: {
   store: EditorStore;
@@ -94,6 +97,8 @@ export function Canvas({
   // For the export.
   saving: Saving | undefined;
   onExportLost: ((isLost: boolean) => void) | undefined;
+  // Null until they are loaded.
+  maps: PageMaps | null;
   announce: (text: string) => void;
 }): ReactNode {
   const definition = useStore(store, ({ history }) => history.definition);
@@ -206,12 +211,14 @@ export function Canvas({
     const wheel = (event: WheelEvent) => {
       if (!event.ctrlKey) return;
       event.preventDefault();
+      // Not for the map under the pointer.
+      event.stopPropagation();
       const step = Math.min(Math.max(event.deltaY, -100), 100);
       zoomTo(shown.current.zoom * Math.exp(-step / 400), { x: event.clientX, y: event.clientY });
     };
     // A drag that ends beside the page is no click there.
     let beside = false;
-    const isBeside = ({ target }: Event) => !(target as Element).closest('[data-frame]');
+    const isBeside = ({ target }: Event) => !(target as Element).closest('[data-frame], [data-map]');
     const pointerdown = (event: Event) => {
       beside = isBeside(event);
     };
@@ -225,7 +232,9 @@ export function Canvas({
       if (!command) return;
       const anywhere = command.kind === 'zoom' || command.kind === 'undo' || command.kind === 'redo';
       // Elsewhere, the arrows belong to the toolbars, and the focus stays.
-      const onPage = target === document.body || !!view?.contains(target);
+      // A map that is moved has its own arrows, and keeps the focus.
+      const inMap = !!target.closest('[data-map]');
+      const onPage = !inMap && (target === document.body || !!view?.contains(target));
       if (!anywhere && !onPage) return;
       // Without a selection, they scroll the page.
       if (!anywhere && store.getState().selection.length === 0) return;
@@ -241,12 +250,12 @@ export function Canvas({
       }
     };
     // React would make it passive.
-    view?.addEventListener('wheel', wheel, { passive: false });
+    view?.addEventListener('wheel', wheel, { passive: false, capture: true });
     view?.addEventListener('pointerdown', pointerdown);
     view?.addEventListener('click', click);
     addEventListener('keydown', keydown);
     return () => {
-      view?.removeEventListener('wheel', wheel);
+      view?.removeEventListener('wheel', wheel, { capture: true });
       view?.removeEventListener('pointerdown', pointerdown);
       view?.removeEventListener('click', click);
       removeEventListener('keydown', keydown);
@@ -283,6 +292,13 @@ export function Canvas({
   const [TextEditor, setTextEditor] = useState<typeof TextEditorComponent | null>(null);
   const isWaiting = editing !== null && !TextEditor;
   const [first] = selection;
+  // The one chosen is live, and moves only while it is chosen.
+  const isMap = first !== undefined && blockOf(definition, first)?.type === 'map';
+  useEffect(() => {
+    if (!maps) return;
+    if (readOnly || !isMap) void maps.live.move(null);
+    if (isMap) void maps.live.activate(first);
+  }, [maps, readOnly, isMap, first]);
   // From the selection on, so that the editor is there when it is asked for.
   const mayEdit = !readOnly && first !== undefined && blockOf(definition, first)?.type === 'text';
   useEffect(() => {
@@ -331,6 +347,15 @@ export function Canvas({
   // False when nothing was written: read only, or over a limit of the definition.
   const write = (id: string, text: RichText): boolean => {
     const { history, change } = store.getState();
+    const { composition } = shown.current;
+    const written = blockOf(history.definition, id);
+    // Nor in the instant before the page is composed again.
+    if (
+      written &&
+      isAutoText(written) &&
+      (composition.isWaiting || questionOf(history.definition) !== questionOf(composition.definition))
+    )
+      return false;
     try {
       change(
         texts.editor.actions.edit,
@@ -493,18 +518,30 @@ export function Canvas({
   }, [store, announce, onExportLost, ExportDialog]);
 
   const typed = TextEditor && editing;
-  const frameOf = ({ id, rect, rotation }: ComputedBlock) => {
+  const invitation = composition.problems.some(({ kind }) => kind === 'error')
+    ? texts.blocks.noFacts
+    : texts.blocks.nothingToSay;
+  const frameOf = ({ id, rect, rotation, content }: ComputedBlock) => {
     const block = blockOf(definition, id);
     if (!block) return null;
     const isSelected = selection.includes(id);
-    const isTyped = id === typed;
+    const isAuto = isAutoText(block);
+    // The words of older data cannot be taken up: it opens with the next ones.
+    const isTyped = id === typed && !(isAuto && composition.isWaiting);
+    const written = composition.written.get(id)?.text ?? [];
+    const isBlank =
+      isAuto &&
+      !isTyped &&
+      !composition.isWaiting &&
+      content.kind === 'text' &&
+      content.paragraphs.length === 0;
     const frame = (
       <button
         type="button"
         data-frame={id}
         className={styles.frame}
         style={placeStyle({ rect, rotation })}
-        aria-label={texts.editor.announce.block(nameOf(block))}
+        aria-label={[texts.editor.announce.block(nameOf(block)), ...(isBlank ? [invitation] : [])].join('. ')}
         aria-pressed={isSelected}
         // The editor laid over it takes its place.
         tabIndex={isTyped ? -1 : undefined}
@@ -518,6 +555,7 @@ export function Canvas({
         }}
         onPointerDown={(event) => begin(event, id, 'move')}
       >
+        {isBlank && <span className={styles.invitation}>{invitation}</span>}
         {isSelected && !isTyped && !readOnly && block.placement.mode === 'grid' && (
           <span
             className={styles.handle}
@@ -536,7 +574,7 @@ export function Canvas({
         {isTyped && TextEditor && block.type === 'text' && (
           <div className={styles.typing} style={placeStyle({ rect, rotation })}>
             <TextEditor
-              text={block.text}
+              text={isAuto ? written : block.text}
               role={roleOf(composition.definition, block.role)}
               theme={composition.document.theme}
               body={bodyOf(composition.definition, id, composition.layout.grid)}
@@ -555,6 +593,13 @@ export function Canvas({
     );
   };
 
+  const renderMap =
+    maps &&
+    (({ id, rect }: ComputedBlock) => {
+      const block = blockOf(definition, id) ?? blockOf(composition.definition, id);
+      if (block?.type !== 'map') return null;
+      return <maps.LiveMap {...{ live: maps.live, block, rect, zoom }} onDone={() => focus(id)} />;
+    });
   // Slow to render, and the same at each press of a key on the page.
   const toolbar = useMemo(() => {
     const { zoom: labels, tools } = texts.editor;
@@ -636,6 +681,7 @@ export function Canvas({
                 document={composition.document}
                 edges="trim"
                 typed={typed}
+                renderMap={renderMap ?? undefined}
                 overlay={
                   // An application: a screen reader leaves the arrows to the blocks.
                   <div

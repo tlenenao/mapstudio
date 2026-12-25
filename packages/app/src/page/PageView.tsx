@@ -39,7 +39,7 @@ function shapeStyle(rect: Rect, shape: 'rectangle' | 'line'): CSSProperties {
   return boxOf({ x: (rect.width - width) / 2, y: (rect.height - height) / 2, width, height });
 }
 
-type Shown = { block: ComputedBlock; printing: boolean; drawing?: string | undefined };
+type Shown = { block: ComputedBlock; printing: boolean; drawing?: string | undefined; map?: ReactNode };
 function Content({ block, printing, drawing }: Shown): ReactNode {
   const { content, alt, rect } = block;
   const named = alt === null ? { 'aria-hidden': true } : { role: 'img', 'aria-label': alt };
@@ -88,6 +88,7 @@ const BlockView = memo(function BlockView({
   block,
   printing,
   drawing,
+  map,
   isEmpty,
 }: Shown & { isEmpty: boolean }) {
   return (
@@ -97,7 +98,7 @@ const BlockView = memo(function BlockView({
       className={styles.block}
       style={drawing ? drawingPlace(block) : placeStyle(block)}
     >
-      {!isEmpty && <Content block={block} printing={printing} drawing={drawing} />}
+      {!isEmpty && (map ?? <Content block={block} printing={printing} drawing={drawing} />)}
     </div>
   );
 });
@@ -115,6 +116,7 @@ export function PageView({
   marks = 0,
   under,
   bleeds,
+  renderMap,
 }: {
   page: ComputedPage;
   document: ComputedDocument;
@@ -134,6 +136,8 @@ export function PageView({
   under?: ReactNode;
   // With `marks`: what continues each block in the bleed, to paint under it.
   bleeds?: ReadonlyMap<string, ReactNode>;
+  // In the editor: what takes the place of the content of a map. Null for any other block.
+  renderMap?: ((block: ComputedBlock) => ReactNode) | undefined;
 }): ReactNode {
   const layers = layer && layersOf(page).layer;
   const { width, height } = FORMATS[page.format];
@@ -175,6 +179,7 @@ export function PageView({
                 block={block}
                 printing={printing}
                 drawing={drawings?.get(block.id)}
+                map={renderMap?.(block)}
                 isEmpty={block.id === typed}
               />
             </Fragment>

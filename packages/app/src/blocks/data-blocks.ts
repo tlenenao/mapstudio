@@ -17,7 +17,7 @@ import {
 import { type DataBlock, isData } from '../data/bindings.ts';
 import { insertBlock } from '../editor/placement.ts';
 
-export type WrittenRole = Extract<BlockOf<'text'>['role'], 'title' | 'subtitle' | 'body'>;
+export type WrittenRole = Extract<BlockOf<'text'>['role'], 'title' | 'subtitle' | 'body' | 'takeaways'>;
 export const refOf = ({ id, version }: Indicator) => `${id}@${version}`;
 
 function groupFor({ dimensions: [dimension], date }: Indicator): GroupBy {
@@ -52,10 +52,16 @@ export function dataBlock(type: DataBlock['type'], id: string, indicator: Indica
       };
 }
 
+const SLOTS = { title: 'banner', subtitle: 'banner', body: 'main', takeaways: 'side' } as const;
 export const emptyText = (role: WrittenRole, id: string): Block => ({
-  ...{ id, type: 'text', role, mode: 'locked', alt: null, text: [] },
-  placement: { mode: 'grid', slot: role === 'body' ? 'main' : 'banner', order: 0, span: null },
+  // The takeaways come from the data. The others are written by the author, who may ask for the automatic one.
+  ...{ id, type: 'text', role, mode: role === 'takeaways' ? 'auto' : 'locked', alt: null, text: [] },
+  placement: { mode: 'grid', slot: SLOTS[role], order: 0, span: null },
 });
+/** Those that the page can write from its facts. */
+export const canBeAuto = (block: Block): block is BlockOf<'text'> =>
+  block.type === 'text' && ['title', 'subtitle', 'takeaways'].includes(block.role);
+export const isAutoText = (block: Block): boolean => canBeAuto(block) && block.mode === 'auto';
 
 /** At the end of the slot where the template expects it, or of its own. */
 export function append(draft: Definition, block: Block): void {
