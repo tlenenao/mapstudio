@@ -570,7 +570,10 @@ describe('tables of two groupings inside a region', () => {
     );
   };
 
-  test.each([['with', tables], ['without', []]])('a zone is the sum of its types: %s the zones', (_, some) => {
+  test.each([
+    ['with', tables],
+    ['without', []],
+  ])('a zone is the sum of its types: %s the zones', (_, some) => {
     const crossed = table(free(REPAIRS), { k1: { B: 57, A: 40, C: 3 } });
     // C is small, A goes with it: neither may be left in the only type.
     expect(maskedIn({ crossed, other: figure(FAILURES, 0, february) }, some)).toEqual({
@@ -578,7 +581,10 @@ describe('tables of two groupings inside a region', () => {
     });
   });
 
-  test.each([['with', tables], ['without', []]])('beside the list of all the zones: %s the zones', (_, some) => {
+  test.each([
+    ['with', tables],
+    ['without', []],
+  ])('beside the list of all the zones: %s the zones', (_, some) => {
     const list = block(
       { ...REPAIRS, disclosureThreshold: 3 },
       { points: zones({ A: 8, B: null, C: null }), total: 16 },
@@ -593,10 +599,14 @@ describe('tables of two groupings inside a region', () => {
     const REGION = { kind: 'dimension', dimension: 'region', name: 'Région' } as const;
     const region = { id: 'region', name: 'Région', field: 'region_code', zoning: 'region' };
     const repairs = { ...REPAIRS, dimensions: [...REPAIRS.dimensions, region] };
-    const alone = block(repairs, { grouping: REGION, points: zones({ R1: null }), total: 40 }, {
-      level: 'zone',
-      code: 'A',
-    });
+    const alone = block(
+      repairs,
+      { grouping: REGION, points: zones({ R1: null }), total: 40 },
+      {
+        level: 'zone',
+        code: 'A',
+      },
+    );
     // The masked point is the total itself.
     expect(maskedIn({ alone }, tables)).toEqual({ alone: ['*'] });
   });
@@ -633,6 +643,20 @@ test('a rate of 0 still has a denominator', () => {
   const rate = block(at3, { points: zones({ D: 50, B: 100 / 3, A: 0 }), total: 37.5 });
   const failures = figure({ ...FAILURES, disclosureThreshold: 3 }, 3);
   expect(maskedIn({ rate, failures })).not.toEqual({});
+});
+
+test('two rates are hidden rather than the many rows that they divide', () => {
+  // 8 failures in 291 repairs of one region, and 12 in all: 4 in the other region.
+  const at5 = (one: Indicator): Indicator => ({ ...one, disclosureThreshold: 5 });
+  const R1 = { level: 'region', code: 'R1' };
+  const repairs = block(at5(REPAIRS), { points: zones({ A: 98, B: 91, C: 102 }), total: 291 }, R1);
+  const rate = block(at5(FAILURE_RATE), { ...NONE, points: [], total: 800 / 291 }, R1);
+  const page = {
+    ...{ repairs, rate },
+    allRepairs: figure(at5(REPAIRS), 562),
+    allRates: figure(at5(FAILURE_RATE), 1200 / 562),
+  };
+  expect(maskedIn(page)).toEqual({ rate: ['*'], allRates: ['*'] });
 });
 
 describe('means', () => {
@@ -808,6 +832,36 @@ test('groups that no block shows neither slow a page down nor mask it', () => {
     [900, 901, 902, 903].reduce((sum, size) => sum + total(size), 0),
   );
   expect(protect(new Map([...page, ['year', year]]))).toMatchObject({ unchecked: [], added: [] });
+});
+
+test('what several groups have together, when no block shows them, is not known of one of them', () => {
+  const at5 = (one: Indicator): Indicator => ({ ...one, disclosureThreshold: 5 });
+  const HALF = { from: '2020-01-01', to: '2020-06-30' };
+  const months = {
+    '2020-01': null,
+    '2020-02': null,
+    '2020-03': 0,
+    '2020-04': null,
+    '2020-05': 0,
+    '2020-06': 0,
+  };
+  const page = {
+    repairs: figure(at5(REPAIRS), 12, { period: HALF }),
+    failures: figure(at5(FAILURES), 0, { period: HALF }),
+    region: block(
+      at5(REPAIRS),
+      { grouping: { kind: 'time', unit: 'month' }, points: zones(months), total: 12, period: HALF },
+      { level: 'region', code: 'R1' },
+    ),
+    spring: block(at5(REPAIRS), {
+      grouping: { kind: 'time', unit: 'quarter' },
+      points: zones({ '2020-Q1': null, '2020-Q2': null }),
+      total: 10,
+      period: { from: '2020-02-01', to: '2020-05-31' },
+    }),
+  };
+  // January and June are 2 together, too few to be told from the 10 others, whatever the failures are.
+  expect(maskedIn(page)).toEqual({ repairs: ['*'], failures: ['*'], region: ['*'] });
 });
 
 test('conditions are compared as texts', () => {

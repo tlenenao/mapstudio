@@ -151,13 +151,17 @@ export function fractionOf(value: number): [number, number] | null {
     [0, 1],
     [1, 0],
   ] as [[number, number], [number, number]];
+  // What the last digits of the value leave in doubt.
+  const doubt = 1e-14 * Math.max(1, value);
   let rest = value;
   for (let i = 0; i < 40; i++) {
     const whole = Math.floor(rest + 1e-9);
     const next: [number, number] = [whole * high[0] + low[0], whole * high[1] + low[1]];
     if (next[1] > 1e6) return null;
     [low, high] = [high, next];
-    if (Math.abs(next[0] / next[1] - value) <= 1e-13 * Math.max(1, value)) return next;
+    // Two fractions with such denominators may be as near: neither is sure.
+    if (2 * next[1] ** 2 * doubt >= 1) return null;
+    if (Math.abs(next[0] / next[1] - value) <= doubt) return next;
     rest = 1 / (rest - whole);
   }
   return null;
@@ -183,6 +187,8 @@ export function modelOf(
   zonings: readonly Zones[] = [],
 ): Model {
   const above = aboveOf(zonings);
+  // The same, and the zones that a block lists inside its entity, when the tables do not tell.
+  const holders = aboveOf(zonings);
   // By layer, then by field: the zoning whose codes it holds.
   const levels = new Map<string, Map<string, string>>();
   const count: SimpleMeasure = { kind: 'count' };
@@ -206,7 +212,36 @@ export function modelOf(
     `${measureId(measure)} ${rangeId(slot)} ${whereId(slot)}`;
   const kindOf = ({ kind }: SimpleMeasure): Cell['kind'] =>
     kind === 'count' || kind === 'distinct' || kind === 'sum' ? kind : 'other';
+  const levelIn = ({ from }: Slot, field: string) => levels.get(from)?.get(field) ?? '';
+  const isHeld = (slot: Slot, field: string, code: string, wider: string, holder?: string) => {
+    const found = holders.get(levelIn(slot, field))?.get(levelIn(slot, wider))?.get(code);
+    return found !== undefined && (holder === undefined || found === holder);
+  };
+  /** A zone inside a larger one is the same zone alone: the field of the larger one, and that of the zone. */
+  function widerIn(slot: Slot): { field: string; code: string; wider: string } | null {
+    for (const [field, code] of slot.where)
+      for (const [wider, holder] of slot.where)
+        if (
+          typeof code === 'string' &&
+          typeof holder === 'string' &&
+          isHeld(slot, field, code, wider, holder)
+        )
+          return { field, code, wider };
+    return null;
+  }
+  /** Every cell and every line has a single name: that of the zone alone. */
+  function alone(slot: Slot): Slot {
+    const found = slot.where.size > 1 ? widerIn(slot) : null;
+    return found ? alone(without(slot, found.wider)) : slot;
+  }
   function cellAt(measure: SimpleMeasure, slot: Slot): Cell {
+    const found = slot.where.size > 1 ? widerIn(slot) : null;
+    if (found) {
+      const cell = cellAt(measure, without(slot, found.wider));
+      // The zone is also one of those of the larger one.
+      if (isAdditive(measure)) join(measure, without(slot, found.field), found.field, found.code, cell);
+      return cell;
+    }
     const id = cellId(measure, slot);
     const known = cells.get(id);
     if (known) return known;
@@ -226,7 +261,8 @@ export function modelOf(
   const lineId = (measure: SimpleMeasure, slot: Slot, field: string) =>
     JSON.stringify([field, cellId(measure, slot)]);
   /** The groups of one field, among the rows of `slot`. */
-  function lineOf(measure: SimpleMeasure, slot: Slot, field: string): Line {
+  function lineOf(measure: SimpleMeasure, within: Slot, field: string): Line {
+    const slot = alone(within);
     const id = lineId(measure, slot, field);
     const known = lines.get(id);
     if (known) return known;
@@ -246,11 +282,49 @@ export function modelOf(
     if (typeof value === 'string') line.named.set(value, cell);
     else line.others.set(cell, value);
   }
+  /** These groups are all of them. */
+  function complete(measure: SimpleMeasure, slot: Slot, field: string, lists: Line['lists']) {
+    // Not what holds a zone: it has a single one, which says nothing more.
+    if ([...slot.where].some(([one, code]) => typeof code === 'string' && isHeld(slot, one, code, field)))
+      return;
+    const line = lineOf(measure, slot, field);
+    line.lists.push(...lists);
+    for (const list of lists)
+      for (const key of list) {
+        const part = restrict(line.slot, { field, value: key });
+        if (part && !line.named.has(key)) cellAt(measure, part);
+      }
+  }
+
+  for (const [, { indicator, entity }] of blocks) {
+    const from = fromOf(indicator);
+    const levelOf = levels.get(from) ?? new Map<string, string>();
+    levels.set(from, levelOf);
+    for (const [id, field] of Object.entries(indicator.entityFields)) levelOf.set(field, id);
+    for (const { field, zoning } of indicator.dimensions) if (zoning) levelOf.set(field, zoning);
+    if (entity) levelOf.set(entityFieldOf(indicator, entity), entity.level);
+  }
+  for (const [, { result, indicator, entity }] of blocks)
+    for (const [by, keys] of [
+      [result.grouping, result.points.map(({ key }) => key)],
+      [result.split, (result.series ?? []).map(({ key }) => key)],
+    ] as const) {
+      const zoning =
+        by?.kind === 'dimension' && indicator.dimensions.find(({ id }) => id === by.dimension)?.zoning;
+      if (!zoning || !entity || zoning === entity.level) continue;
+      // Without their tables, the zones of a list are supposed to be inside the entity of the block.
+      if (above.has(zoning) && above.has(entity.level)) continue;
+      const wider = holders.get(zoning) ?? new Map<string, Map<string, string>>();
+      holders.set(zoning, wider);
+      const codes = wider.get(entity.level) ?? new Map<string, string>();
+      wider.set(entity.level, codes);
+      for (const key of keys) if (key !== OTHERS) codes.set(key, entity.code);
+    }
 
   for (const [block, { result, indicator, entity }] of blocks) {
-    const { measure, date } = indicator;
+    const { measure } = indicator;
     const layer = indicator.source.layerUrl;
-    const from = JSON.stringify([layer, date?.field ?? null]);
+    const from = fromOf(indicator);
     const compared = comparedRange(result);
     // Divided by a number of the zoning.
     const isNormalised = result.additivity === 'ratio' && isAdditive(measure as SimpleMeasure);
@@ -261,7 +335,7 @@ export function modelOf(
       );
 
     // Every point of a grouping, then of the same in the period compared.
-    type Axis = { parts: readonly (readonly [Part, Part])[]; field: string | null; zoned: boolean };
+    type Axis = { parts: readonly (readonly [Part, Part])[]; field: string | null };
     function axisOf(by: DataResult['grouping'], keys: readonly string[]): Axis {
       if (by.kind === 'time') {
         const [now, before] = [result.period, compared].map((range) =>
@@ -273,9 +347,9 @@ export function modelOf(
           const [range, other] = [now?.[rank], before?.[rank]];
           return [range ? { range } : null, other ? { range: other } : null];
         });
-        return { parts, field: null, zoned: false };
+        return { parts, field: null };
       }
-      if (by.kind === 'none') return { parts: [], field: null, zoned: false };
+      if (by.kind === 'none') return { parts: [], field: null };
       const dimension = indicator.dimensions.find(({ id }) => id === by.dimension);
       const field = dimension?.field ?? by.dimension;
       const names = keys.filter((key) => key !== OTHERS).sort();
@@ -283,7 +357,7 @@ export function modelOf(
         const part = { field, value: key === OTHERS ? names : key };
         return [part, part];
       });
-      return { parts, field, zoned: dimension?.zoning != null };
+      return { parts, field };
     }
     for (const simple of measure.kind === 'rate' ? [measure.numerator, measure.denominator] : [measure]) {
       const all = { layer, from, range: null, where: conditionsOf([indicator.where, simple.where]) };
@@ -300,19 +374,7 @@ export function modelOf(
         (result.series ?? []).map(({ key }) => key),
       );
 
-    const levelOf = levels.get(from) ?? new Map<string, string>();
-    levels.set(from, levelOf);
-    for (const [id, field] of Object.entries(indicator.entityFields)) levelOf.set(field, id);
-    for (const { field, zoning } of indicator.dimensions) if (zoning) levelOf.set(field, zoning);
-    const level = entity?.level;
-    const entityField =
-      level === undefined
-        ? null
-        : Object.hasOwn(indicator.entityFields, level)
-          ? (indicator.entityFields[level] as string)
-          : level;
-    if (level !== undefined && entityField) levelOf.set(entityField, level);
-
+    const entityField = entity && entityFieldOf(indicator, entity);
     function slotOf(simple: SimpleMeasure, previous: boolean, parts: readonly Part[]): Slot | null {
       const range = previous ? compared : result.period;
       if (previous && !range) return null;
@@ -321,54 +383,24 @@ export function modelOf(
       for (const part of all) slot = slot && part && restrict(slot, part);
       return slot;
     }
-    /** A zone inside a larger one is the same zone alone. */
-    function cellIn(simple: SimpleMeasure, slot: Slot, axes: readonly Axis[]): Cell {
-      const codes = [...slot.where].flatMap(([field, code]) => {
-        const one = levelOf.get(field);
-        return one !== undefined && typeof code === 'string' ? [{ field, code, level: one }] : [];
-      });
-      for (const one of codes)
-        for (const other of codes)
-          if (above.get(one.level)?.get(other.level)?.get(one.code) === other.code)
-            return alone(simple, slot, one.field, other.field, axes);
-      const zone = axes.find(
-        ({ zoned, field }) => zoned && typeof slot.where.get(field as string) === 'string',
-      )?.field;
-      if (!zone || !entityField || zone === entityField || !slot.where.has(entityField))
-        return cellAt(simple, slot);
-      // Without their tables, the zones of a list are supposed to be inside the entity of the block.
-      const isKnown = [zone, entityField].every((field) => above.has(levelOf.get(field) ?? ''));
-      return isKnown ? cellAt(simple, slot) : alone(simple, slot, zone, entityField, axes);
-    }
-    function alone(
-      simple: SimpleMeasure,
-      slot: Slot,
-      field: string,
-      wider: string,
-      axes: readonly Axis[],
-    ): Cell {
-      const cell = cellIn(simple, without(slot, wider), axes);
-      if (isAdditive(simple))
-        join(simple, without(slot, field), field, slot.where.get(field) as string, cell);
-      return cell;
-    }
-
     type At = Omit<Place, 'says' | 'compared'>;
-    function put(at: At, value: number | null, parts: readonly Part[], axes: readonly Axis[]): Place | null {
+    function put(at: At, value: number | null, parts: readonly Part[]): Place | null {
       const simples = measure.kind === 'rate' ? [measure.numerator, measure.denominator] : [measure];
-      const slots = simples.map((simple) => slotOf(simple, at.previous, parts));
+      const slots = simples.map((simple) => {
+        const slot = slotOf(simple, at.previous, parts);
+        return slot && alone(slot);
+      });
       const [slot, slotBelow = slot] = slots;
       if (!slot || !slotBelow) return null;
       const [first, below = count] = simples as [SimpleMeasure, SimpleMeasure?];
-      const main = cellIn(first, slot, axes);
+      const main = cellAt(first, slot);
       // Nothing else is shown of rows whose number is hidden.
-      const needs = new Set([main, cellIn(count, slot, axes)]);
+      const needs = new Set([main, cellAt(count, slot)]);
       let own = main;
       if (measure.kind === 'rate' || measure.kind === 'mean') {
-        const over = cellIn(below, slotBelow, axes);
-        needs.add(over).add(cellIn(count, slotBelow, axes));
-        const top =
-          measure.kind === 'mean' ? cellIn({ kind: 'sum', field: measure.field }, slot, axes) : main;
+        const over = cellAt(below, slotBelow);
+        needs.add(over).add(cellAt(count, slotBelow));
+        const top = measure.kind === 'mean' ? cellAt({ kind: 'sum', field: measure.field }, slot) : main;
         needs.add(top);
         const id = `${measure.kind === 'rate' ? `rate ${measure.per}` : 'mean'} ${cellId(first, slot)} / ${cellId(below, slotBelow)}`;
         own =
@@ -445,31 +477,28 @@ export function modelOf(
       series: number | null,
       by: readonly [Part, Part] | null,
     ) {
-      const axes = columns && by ? [rows, columns] : [rows];
       points.forEach((one, point) => {
         const part = rows.parts[point] as readonly [Part, Part];
         const at = { block, series, point };
         const partsOf = (rank: 0 | 1) => (by ? [part[rank], by[rank]] : [part[rank]]);
         const masked = one.masked === true;
-        const now = put({ ...at, previous: false, masked }, one.value, partsOf(0), axes);
+        const now = put({ ...at, previous: false, masked }, one.value, partsOf(0));
         if (one.previousMasked || one.previous != null) {
           const before = put(
             { ...at, previous: true, masked: one.previousMasked === true },
             one.previous ?? null,
             partsOf(1),
-            axes,
           );
           if (now) now.compared = before;
         }
       });
     }
     const at = { block, series: null, point: null };
-    const now = put({ ...at, previous: false, masked: result.totalMasked === true }, result.total, [], []);
+    const now = put({ ...at, previous: false, masked: result.totalMasked === true }, result.total, []);
     if (result.previousTotalMasked || result.previousTotal != null) {
       const before = put(
         { ...at, previous: true, masked: result.previousTotalMasked === true },
         result.previousTotal ?? null,
-        [],
         [],
       );
       if (now) now.compared = before;
@@ -481,10 +510,16 @@ export function modelOf(
 
     // With neither "others" nor everything hidden, every group is named.
     if (isHiddenWhole) continue;
-    const terms = (measure.kind === 'rate' ? [measure.numerator, measure.denominator] : [measure]).filter(
-      isAdditive,
-    ) as SimpleMeasure[];
-    const complete = (axis: Axis, inside: readonly Part[], previous: boolean) => {
+    // A group without rows is in no list, whatever the list says of the others.
+    const terms = (measure.kind === 'rate' ? [measure.numerator, measure.denominator] : [measure]).flatMap(
+      (simple): SimpleMeasure[] => {
+        const { kind, where } = simple;
+        const rows: SimpleMeasure = where === undefined ? count : { kind: 'count', where };
+        if (kind === 'sum') return [simple, rows];
+        return kind === 'mean' ? [{ ...simple, kind: 'sum' }, rows] : [rows];
+      },
+    );
+    const completeIn = (axis: Axis, inside: readonly Part[], previous: boolean) => {
       // Something may be left out of the list, and then of the total too.
       if (previous ? result.previousTotalMasked : result.totalMasked) return;
       const { field, parts } = axis;
@@ -493,22 +528,18 @@ export function modelOf(
       for (const simple of terms) {
         const slot = slotOf(simple, previous, inside);
         if (!slot || slot.where.has(field)) continue;
-        // A masked point no longer has the one that it was compared with.
-        for (const [part] of parts) {
-          const named = part && restrict(slot, part);
-          if (named) cellIn(simple, named, [axis]);
-        }
-        lineOf(simple, slot, field).lists.push(
-          new Set(parts.flatMap(([part]) => (part && 'value' in part ? [part.value as string] : []))),
-        );
+        const names = parts.flatMap(([part]) => (part && 'value' in part ? [part.value as string] : []));
+        // A masked point no longer has the one that it was compared with: this names it too.
+        complete(simple, slot, field, [new Set(names)]);
       }
     };
     for (const [rank, previous] of [false, true].entries()) {
       if (previous && !compared) continue;
-      complete(rows, [], previous);
+      completeIn(rows, [], previous);
       if (!columns) continue;
-      for (const part of columns.parts) complete(rows, [part[rank] as Part], previous);
-      for (const part of rows.parts) complete(columns, [part[rank] as Part], previous);
+      completeIn(columns, [], previous);
+      for (const part of columns.parts) completeIn(rows, [part[rank] as Part], previous);
+      for (const part of rows.parts) completeIn(columns, [part[rank] as Part], previous);
     }
   }
 
@@ -535,8 +566,7 @@ export function modelOf(
   for (const slot of [...counted]) for (const part of within(slot)) cellAt(count, part);
   for (const { slot, measure, field, lists } of [...lines.values()])
     if (lists.length > 0 && measure.kind === 'count')
-      for (const part of within(slot))
-        if (!part.where.has(field)) lineOf(count, part, field).lists.push(...lists);
+      for (const part of within(slot)) if (!part.where.has(field)) complete(count, part, field, lists);
 
   // A larger zone is the sum of those that it holds.
   const childrenOf = new Map<string, Set<string>>();
@@ -549,23 +579,37 @@ export function modelOf(
       childrenOf.set(id, (childrenOf.get(id) ?? new Set()).add(code));
     }
   // Those that this adds are looked at in turn.
-  for (const { measure, slot } of childrenOf.size > 0 ? added : [])
-    for (const [field, code] of slot.where)
-      for (const [narrow, level] of levels.get(slot.from) ?? []) {
-        const holders = above.get(level)?.get(levels.get(slot.from)?.get(field) ?? '');
-        if (!holders || typeof code !== 'string' || slot.where.has(narrow)) continue;
-        const outside = without(slot, field);
-        const shown = childrenOf.get(siblings(measure, outside, narrow)) ?? [];
-        const inside = new Set([...shown].filter((one) => holders.get(one) === code));
-        if (inside.size === 0) continue;
-        for (const child of inside) {
-          const where = new Map(outside.where).set(narrow, child);
-          join(measure, slot, narrow, child, cellAt(measure, { ...outside, where }));
+  let looked = 0;
+  function addZones(): void {
+    for (; childrenOf.size > 0 && looked < added.length; looked++) {
+      const { measure, slot } = added[looked] as (typeof added)[number];
+      for (const [field, code] of slot.where)
+        for (const [narrow, level] of levels.get(slot.from) ?? []) {
+          // What holds this zone is shown, maybe for other days: it is there for these ones too.
+          const outer = typeof code === 'string' && above.get(levelIn(slot, field))?.get(level)?.get(code);
+          const beside = without(slot, field);
+          if (
+            outer &&
+            !slot.where.has(narrow) &&
+            childrenOf.get(siblings(measure, beside, narrow))?.has(outer)
+          )
+            cellAt(measure, { ...beside, where: new Map(beside.where).set(narrow, outer) });
+          const holders = above.get(level)?.get(levelIn(slot, field));
+          if (!holders || typeof code !== 'string' || slot.where.has(narrow)) continue;
+          const shown = childrenOf.get(siblings(measure, beside, narrow)) ?? [];
+          const inside = new Set([...shown].filter((one) => holders.get(one) === code));
+          if (inside.size === 0) continue;
+          for (const child of inside) {
+            const where = new Map(beside.where).set(narrow, child);
+            join(measure, slot, narrow, child, cellAt(measure, { ...beside, where }));
+          }
+          const isListed = lines.get(lineId(measure, beside, narrow))?.lists.length;
+          if (isListed || [...holders].every(([one, holder]) => holder !== code || inside.has(one)))
+            lineOf(measure, slot, narrow).lists.push(inside);
         }
-        const isListed = lines.get(lineId(measure, outside, narrow))?.lists.length;
-        if (isListed || [...holders].every(([one, holder]) => holder !== code || inside.has(one)))
-          lineOf(measure, slot, narrow).lists.push(inside);
-      }
+    }
+  }
+  addZones();
 
   // A period is the sum of the shortest ones that the page cuts it into. The most detailed populations first:
   // each period that they add is one for the totals too.
@@ -586,11 +630,28 @@ export function modelOf(
       }
     }
 
+  // The larger zones have new periods.
+  addZones();
+
   for (const { slot, measure, field, named, others } of [...lines.values()])
     for (const key of [...others.values()].flat())
       if (!named.has(key))
         named.set(key, cellAt(measure, { ...slot, where: new Map(slot.where).set(field, key) }));
+  // The groups shown have all the rows: the others have no failures either, and nothing to add up.
+  const full = new Map<string, string[]>();
+  const nameOf = (slot: Slot, field: string) => `${field} ${rangeId(slot)} ${whereId(slot)}`;
+  for (const { slot, measure, field, named } of lines.values()) {
+    if (measure.kind !== 'count') continue;
+    const left = [...named.values()].reduce(
+      (sum, { value = Number.NaN }) => sum - value,
+      cellAt(count, slot).value ?? Number.NaN,
+    );
+    if (left === 0)
+      for (const one of [slot, ...within(slot)])
+        if (!one.where.has(field)) full.set(nameOf(one, field), [...named.keys()]);
+  }
   for (const { slot, measure, field, named, others, lists } of [...lines.values()]) {
+    if (full.get(nameOf(slot, field))?.every((key) => named.has(key))) lists.push(new Set(named.keys()));
     const rest = { ...slot, where: new Map(slot.where).set(field, [...named.keys()].sort()) };
     const restId = cellId(measure, rest);
     const outside = lists.length > 0 ? null : (cells.get(restId) ?? newCell(restId, slot, kindOf(measure)));
@@ -612,6 +673,10 @@ export function modelOf(
 
 const isSame = (a: string | readonly string[] | undefined, b: string | readonly string[]) =>
   a === b || (typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
+
+const fromOf = ({ source, date }: Indicator) => JSON.stringify([source.layerUrl, date?.field ?? null]);
+const entityFieldOf = ({ entityFields }: Indicator, { level }: Entity): string =>
+  Object.hasOwn(entityFields, level) ? (entityFields[level] as string) : level;
 
 /** By zoning, then by each one above it: the code of the entity that holds each of its own. */
 function aboveOf(zonings: readonly Zones[]): Map<string, Map<string, Map<string, string>>> {

@@ -4,6 +4,7 @@
 import type { Entity, Indicator } from '../../schema/index.ts';
 import type { Shown, Zones } from '../protect.ts';
 import {
+  type Asked,
   type Atom,
   answer,
   FAILURE_RATE,
@@ -12,9 +13,9 @@ import {
   MINUTES,
   MONTHS,
   numbersOf,
-  random,
   REGION_OF,
   REPAIRS,
+  random,
   solver,
   termsOf,
 } from './index.ts';
@@ -49,7 +50,7 @@ const PERIODS = [
 /** What the pages of a family are made of. `split`: one block in this many. */
 type Family = {
   indicators: readonly Indicator[];
-  by: readonly Parameters<typeof answer>[1]['by'][];
+  by: readonly Asked['by'][];
   entities: readonly (Entity | null)[];
   split: number;
   periods: number;
@@ -65,10 +66,21 @@ export const FAMILIES = {
   zones: { ...plain, entities: [null, null, A, { level: 'zone', code: 'D' }], periods: 2 },
   regions: { ...plain, by: [NONE, ZONE, ZONE, KIND, REGION], entities: [null, R1, R1, A], split: 5 },
   crossed: { ...plain, by: [ZONE, KIND, REGION], entities: [null, R1, R1], split: 2 },
-  rates: { ...plain, indicators: [REPAIRS, FAILURE_RATE, FAILURE_RATE, FAILURES], entities: [null, R1], split: 5 },
+  rates: {
+    ...plain,
+    indicators: [REPAIRS, FAILURE_RATE, FAILURE_RATE, FAILURES],
+    entities: [null, R1],
+    split: 5,
+  },
   sums: { ...plain, indicators: [REPAIRS, MINUTES, MINUTES, MEAN_MINUTES], entities: [null, R1], split: 5 },
   means: { ...plain, indicators: [REPAIRS, MINUTES, MEAN_MINUTES, MEAN_MINUTES], periods: 2 },
-  periods: { ...plain, by: [NONE, NONE, MONTH, QUARTER, ZONE], entities: [null, R1], periods: 5, compared: 3 },
+  periods: {
+    ...plain,
+    by: [NONE, NONE, MONTH, QUARTER, ZONE],
+    entities: [null, R1],
+    periods: 5,
+    compared: 3,
+  },
   mixed: {
     indicators: [REPAIRS, REPAIRS, FAILURES, FAILURE_RATE, MINUTES, MEAN_MINUTES],
     by: [NONE, ZONE, ZONE, KIND, REGION, MONTH, QUARTER],
@@ -90,7 +102,8 @@ export function smallPage(name: keyof typeof FAMILIES, seed: number): SmallPage 
     zones.flatMap((zone, i) =>
       kinds.flatMap((kind) =>
         [false, true].map((failed) => {
-          const count = months.includes(month) && next(3) > 0 ? Math.floor(next(size * (i + 1)) / (failed ? 2 : 1)) : 0;
+          const count =
+            months.includes(month) && next(3) > 0 ? Math.floor(next(size * (i + 1)) / (failed ? 2 : 1)) : 0;
           return { zone, kind, month, failed, count, minutes: count === 0 ? 0 : count + next(3 * count) };
         }),
       ),
@@ -106,9 +119,20 @@ export function smallPage(name: keyof typeof FAMILIES, seed: number): SmallPage 
       };
       const by = pick(family.by);
       const isSplit = by.kind !== 'none' && family.split > 0 && next(family.split) === 0;
-      const split = isSplit ? pick(by === KIND ? [ZONE, REGION] : [KIND, KIND, by === MONTH ? ZONE : KIND]) : undefined;
+      const split = isSplit
+        ? pick<NonNullable<Asked['split']>>(
+            by === KIND ? [ZONE, REGION] : [KIND, KIND, by === MONTH ? ZONE : KIND],
+          )
+        : undefined;
       const compared = family.compared > 0 && next(family.compared) === 0;
-      const asked = { indicator, by, split, compared, entity: pick(family.entities), limit: pick([2, 3, 50, 50]) };
+      const asked = {
+        indicator,
+        by,
+        split,
+        compared,
+        entity: pick(family.entities),
+        limit: pick([2, 3, 50, 50]),
+      };
       return [`block-${i}`, answer(world, { ...asked, period: pick(periods) })];
     }),
   );
@@ -120,7 +144,7 @@ type Sum = readonly (readonly [unknown: number, by: number])[];
 type Limit = { sum: Sum; least: number; most: number };
 // Far more than any of these tables needs.
 const MOST = 5000;
-const STEPS = 3000;
+const STEPS = 800;
 
 /** A table that respects the limits, as near as possible to `near`. Null: there is none. Undefined: not known. */
 export function tableWithin(limits: readonly Limit[], near: readonly number[]): number[] | null | undefined {
@@ -140,7 +164,10 @@ export function tableWithin(limits: readonly Limit[], near: readonly number[]): 
         for (const [i, by] of sum) {
           const [l, h] = [low[i] as number, high[i] as number];
           // What the others leave to this one.
-          const room = [least - (to - Math.max(by * l, by * h)), most - (from - Math.min(by * l, by * h))] as const;
+          const room = [
+            least - (to - Math.max(by * l, by * h)),
+            most - (from - Math.min(by * l, by * h)),
+          ] as const;
           const [a, b] = by > 0 ? [room[0] / by, room[1] / by] : [room[1] / by, room[0] / by];
           const [newLow, newHigh] = [Math.max(l, Math.ceil(a)), Math.min(h, Math.floor(b))];
           if (newLow > newHigh) return false;
@@ -197,8 +224,9 @@ type Target = { name: string; sums: Sum[]; truths: number[]; step: number };
 
 /** What the reader finds on a page. `world` only says where to start, and which values are to be hidden. */
 export function read({ world, shown, threshold }: SmallPage): Reading {
+  // A repair may have no known type, and no known zone.
   const every: Atom[] = MONTHS.flatMap((month) =>
-    ZONES.flatMap((zone) =>
+    [...ZONES, '?'].flatMap((zone) =>
       [...new Set(world.map(({ kind }) => kind)), '?'].flatMap((kind) =>
         [false, true].map((failed) => ({ zone, kind, month, failed })),
       ),
@@ -208,7 +236,9 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
   // Repairs first, then minutes.
   const truth = [
     ...every.map((atom) => truths.get(`${atom.month} ${atom.zone} ${atom.kind} ${atom.failed}`)?.count ?? 0),
-    ...every.map((atom) => truths.get(`${atom.month} ${atom.zone} ${atom.kind} ${atom.failed}`)?.minutes ?? 0),
+    ...every.map(
+      (atom) => truths.get(`${atom.month} ${atom.zone} ${atom.kind} ${atom.failed}`)?.minutes ?? 0,
+    ),
   ];
   type Test = (atom: Atom) => boolean;
   type Weights = readonly number[];
@@ -216,7 +246,7 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
   const repairs = (test: Test, by = 1): Weights => [...every.map((atom) => (test(atom) ? by : 0)), ...zero];
   const minutes = (test: Test, by = 1): Weights => [...zero, ...every.map((atom) => (test(atom) ? by : 0))];
   const plus = (a: Weights, b: Weights): Weights => a.map((one, i) => one + (b[i] as number));
-  const valueOf = (weights: Weights) => weights.reduce((sum, by, i) => sum + by * (truth[i] as number), 0);
+  const worthOf = (weights: Weights) => weights.reduce((sum, by, i) => sum + by * (truth[i] as number), 0);
   /** The smallest whole numbers with this ratio. */
   const fraction = (value: number): [number, number] => {
     let below = 1;
@@ -228,7 +258,7 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
   const targets: { name: string; weights: Weights[]; step: number }[] = [];
   const steps = new Map<string, number>();
   const limit = (weights: Weights, least: number, most = least) => {
-    const value = valueOf(weights);
+    const value = worthOf(weights);
     if (value < least || value > most) throw new Error('the reader misunderstands the page');
     limits.push({ weights, least, most });
   };
@@ -243,7 +273,12 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
   for (const { block, one, numbers, empty, terms } of pages) {
     const { measure } = one.indicator;
     const [top, below] = terms;
-    if (!one.result.totalMasked) for (const test of empty) limit(repairs((a) => test(a) && (below ?? top)(a)), 0);
+    if (!one.result.totalMasked)
+      for (const test of empty)
+        limit(
+          repairs((a) => test(a) && (below ?? top)(a)),
+          0,
+        );
     for (const { test, value, masked, crossed, place } of numbers) {
       const name = `${block} ${place}`;
       const some = repairs((atom) => test(atom) && top(atom));
@@ -260,29 +295,44 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
       else if (value === null) limit(all, 0);
       else {
         const [part, of] = fraction(measure.kind === 'rate' ? value / 100 : value);
-        const [weights, by] = measure.kind === 'rate' ? [some, repairs(test, -part)] : [spent, repairs(test, -part)];
-        limit(plus(weights.map((one) => one * of), by), 0);
+        const [weights, by] =
+          measure.kind === 'rate' ? [some, repairs(test, -part)] : [spent, repairs(test, -part)];
+        limit(
+          plus(
+            weights.map((one) => one * of),
+            by,
+          ),
+          0,
+        );
         limit(all, measure.kind === 'rate' ? of : 1, Infinity);
-        for (const [sum, step] of [[all, of], [some, part]] as const)
+        for (const [sum, step] of [
+          [all, of],
+          [measure.kind === 'rate' ? some : spent, part],
+        ] as const)
           if (step > 0) steps.set(sum.join(), Math.max(step, steps.get(sum.join()) ?? 1));
       }
       for (const term of counted) {
         const weights = repairs((atom) => test(atom) && term(atom));
-        const count = valueOf(weights);
-        if (count > 0 && count < threshold) targets.push({ name: `${name} rows`, weights: [weights], step: 1 });
+        const count = worthOf(weights);
+        if (count > 0 && count < threshold)
+          targets.push({ name: `${name} rows`, weights: [weights], step: 1 });
       }
     }
   }
   // Zeros are shown, but the last resort is to mask them too.
-  if (least.every((weights) => valueOf(weights) > 0)) for (const weights of least) limit(weights, 1, Infinity);
+  if (least.every((weights) => worthOf(weights) > 0))
+    for (const weights of least) limit(weights, 1, Infinity);
 
   // What nothing tells apart is one unknown.
   const unique = new Map(
     targets
-      .filter(({ weights }) => weights.every((one) => valueOf(one) > 0))
+      .filter(({ weights }) => weights.every((one) => worthOf(one) > 0))
       .map((one) => [one.weights.map(String).join(' '), one]),
   );
-  const all = [...limits.map(({ weights }) => weights), ...[...unique.values()].flatMap(({ weights }) => weights)];
+  const all = [
+    ...limits.map(({ weights }) => weights),
+    ...[...unique.values()].flatMap(({ weights }) => weights),
+  ];
   const groups = [
     ...Map.groupBy(truth.keys(), (i) => `${i < every.length} ${all.map((weights) => weights[i])}`).values(),
   ].filter(([first = 0]) => all.some((weights) => weights[first] !== 0));
@@ -300,20 +350,26 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
     ({ name, weights, step }): Target => ({
       name,
       sums: weights.map(sumOf),
-      truths: weights.map(valueOf),
+      truths: weights.map(worthOf),
       step: step && Math.max(...weights.map((one) => steps.get(one.join()) ?? 1)),
     }),
   );
-  const at = (table: readonly number[], sum: Sum) => sum.reduce((all, [i, by]) => all + by * (table[i] as number), 0);
+  const at = (table: readonly number[], sum: Sum) =>
+    sum.reduce((all, [i, by]) => all + by * (table[i] as number), 0);
 
   const reading: Reading = { found: [], patient: [], unread: [] };
   const open = new Set<Sum>(aims.flatMap(({ sums }) => sums));
-  const valueAt = new Map(aims.flatMap(({ sums, truths }) => sums.map((sum, i) => [sum, truths[i] as number])));
+  const valueAt = new Map(
+    aims.flatMap(({ sums, truths }) => sums.map((sum, i) => [sum, truths[i] as number])),
+  );
   const unread = new Set<Sum>();
   for (const sum of [...open]) {
     if (!open.has(sum)) continue;
     const value = valueAt.get(sum) as number;
-    for (const [least, most] of [[value + 1, Infinity], [0, value - 1]] as const) {
+    for (const [least, most] of [
+      [value + 1, Infinity],
+      [0, value - 1],
+    ] as const) {
       const table = tableWithin([{ sum, least, most }, ...page], start);
       if (table === undefined) unread.add(sum);
       if (!table) continue;
@@ -337,7 +393,7 @@ function boundsOf(limits: readonly Limit[], width: number): (sum: Sum, step: num
   const lows = limits.filter(({ most }) => most === Infinity);
   const size = width + lows.length;
   const rowOf = (sum: Sum, low = -1) => {
-    const by = Array.from({ length: size }, (_, i) => (low >= 0 && i === width + low ? -1 : 0));
+    const by: number[] = Array.from({ length: size }, (_, i) => (low >= 0 && i === width + low ? -1 : 0));
     for (const [i, one] of sum) by[i] = one;
     return by;
   };

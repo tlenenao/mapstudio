@@ -13,6 +13,7 @@ const EPSILON = 1e-9;
 const QUICK_PIVOTS = 1000;
 // Beyond, a rounding error may be larger than what tells two numbers apart.
 const MAX_SIZE = 1e7;
+const MIN_SIZE = 1e-6;
 
 /** What may still be computed, in numbers read or written: the same on every machine, unlike a time. */
 export type Budget = { left: number; answers: Map<string, ReadonlyMap<number, number> | null> };
@@ -78,37 +79,99 @@ export function pinned(
   return { found, unchecked };
 }
 
+type Sized = Row & { unit: number };
+/**
+ * Sums of money are thousands of times larger than the counts beside them, so that a rounding error on them would be
+ * large for a count. Each sum is read in a unit near the largest mean of its field: it is then the size of a count.
+ * Units are powers of 2, which round nothing. Null: some of the numbers are still too far apart.
+ */
+function sized(some: readonly Unknown[], rows: readonly Row[]): { units: number[]; rows: Sized[] } | null {
+  const isCount = (rank: number) => (some[rank] as Unknown).step > 0;
+  // Only compared with one another.
+  if (!some.some((_, rank) => isCount(rank)))
+    return { units: some.map(() => 1), rows: rows.map((row) => ({ ...row, unit: 1 })) };
+  const units = some.map(() => 1);
+  // The size of a count beside a sum: the mean.
+  const means = rows.flatMap(({ terms }) => {
+    const sum = terms.find(([rank]) => !isCount(rank));
+    return terms.flatMap(([rank, by]) =>
+      sum && isCount(rank) ? [[sum[0], Math.abs(by / sum[1])] as const] : [],
+    );
+  });
+  for (const [sum, mean] of means)
+    units[sum] = Math.max(units[sum] as number, 2 ** Math.floor(Math.log2(Math.max(1, mean))));
+  const unitOf = ({ terms }: Row) => Math.max(1, ...terms.map(([rank]) => units[rank] as number));
+  // The sums of one row are of the same field.
+  for (let more = true; more; ) {
+    more = false;
+    for (const row of rows) {
+      const unit = unitOf(row);
+      for (const [rank] of row.terms)
+        if (!isCount(rank) && units[rank] !== unit) {
+          units[rank] = unit;
+          more = true;
+        }
+    }
+  }
+  const isApart = means.some(([sum, mean]) => {
+    const unit = units[sum] as number;
+    return unit > 1 && mean > 0 && mean / unit < MIN_SIZE;
+  });
+  const all = rows.map((row) => ({ ...row, unit: unitOf(row) }));
+  return isApart || all.some(({ value, unit }) => Math.abs(value) / unit > MAX_SIZE)
+    ? null
+    : { units, rows: all };
+}
+
 /** Null: not checked. */
 function answerOf(
-  some: readonly Unknown[],
-  rows: readonly Row[],
+  given: readonly Unknown[],
+  all: readonly Row[],
   budget: Budget,
 ): Map<number, number> | null {
-  const width = some.length;
-  // Sums are only compared with one another, but a count must be told from the next one.
-  const isLarge = some.some(({ step }) => step > 0) && rows.some(({ value }) => Math.abs(value) > MAX_SIZE);
-  const tableOf = (unknowns: readonly Unknown[], of: readonly Row[]): Table =>
-    of.map(({ terms, value }) => {
+  const width = given.length;
+  const read = sized(given, all);
+  if (!read) return null;
+  const { units, rows } = read;
+  const some = given.map(({ low, step }, rank) => ({ low, step, unit: units[rank] as number }));
+  const tableOf = (unknowns: readonly Measured[], of: readonly Sized[]): Table =>
+    of.map(({ terms, value, unit }) => {
       const line = new Float64Array(width + 1);
-      line[width] = value;
+      line[width] = value / unit;
       for (const [rank, by] of terms) {
-        line[rank] = (line[rank] as number) + by;
-        line[width] = (line[width] as number) - by * (unknowns[rank] as Unknown).low;
+        const own = unknowns[rank] as Measured;
+        line[rank] = (line[rank] as number) + by * (own.unit / unit);
+        line[width] = (line[width] as number) - by * (own.low / unit);
       }
       return line;
     });
   try {
-    if (isLarge) return null;
     spend(budget, rows.length * width);
-    const zeros = some.map(({ step }) => ({ low: 0, step }));
+    const zeros = some.map((one) => ({ ...one, low: 0 }));
     // A value that only readers know has no bounds for us, and must not hide those of the others.
     const bounded = rows.filter(({ value }) => !Number.isNaN(value));
-    // When the least values cannot all be right, some of them are 0.
-    const answer =
-      pinnedTogether(some, tableOf(some, bounded), budget) ??
-      pinnedTogether(zeros, tableOf(zeros, bounded), budget);
-    const isExact = answer !== null && bounded.length === rows.length;
-    return new Map([...(isExact ? [] : determined(tableOf(zeros, rows), budget)), ...(answer ?? [])]);
+    // The mean of whole values has at least the denominator of its fraction; with other values, only 1. And when the
+    // least values cannot all be right, some of them are 0.
+    const whole = some.map((one) => (one.low > 0 ? { ...one, low: Math.max(one.low, one.step) } : one));
+    const solved = (of: readonly Sized[]) => {
+      for (const least of [whole, some, zeros]) {
+        const next = pinnedTogether(least, tableOf(least, of), budget);
+        if (next) return next;
+      }
+      return null;
+    };
+    const sure = [...bounded];
+    let answer: Map<number, number> | null = null;
+    // A single multiple between two bounds is a value to go on with.
+    for (let next = solved(sure); next; next = solved(sure)) {
+      answer = next.found;
+      if (next.rounded.length === 0) break;
+      for (const rank of next.rounded)
+        sure.push({ terms: [[rank, 1]], value: answer.get(rank) as number, unit: 1 });
+    }
+    const isExact = answer !== null && rows.every(({ value }) => !Number.isNaN(value));
+    const found = [...(isExact ? [] : determined(tableOf(zeros, rows), budget)), ...(answer ?? [])];
+    return new Map(found.map(([rank, value]) => [rank, value * (units[rank] as number)]));
   } catch (error) {
     if (error !== SPENT) throw error;
     return null;
@@ -120,6 +183,8 @@ function spend(budget: Budget, work: number): void {
   if (budget.left < 0) throw SPENT;
 }
 
+// What is found is in this unit, `low` is not. A count has a unit of 1.
+type Measured = Unknown & { unit: number };
 // Unknowns counted from their least value; the last column is the value of each row.
 type Table = Float64Array[];
 function pivot(
@@ -196,10 +261,10 @@ function determined(table: Table, budget: Budget): Map<number, number> {
 
 /** The simplex method, with the rule of Bland, which never turns in circles. Null: no values are possible. */
 function pinnedTogether(
-  unknowns: readonly Unknown[],
+  unknowns: readonly Measured[],
   table: Table,
   budget: Budget,
-): Map<number, number> | null {
+): { found: Map<number, number>; rounded: number[] } | null {
   const { width, at, basis, tolerance, possible } = eliminate(table, budget);
   if (!possible) return null;
   let pivots = 0;
@@ -232,6 +297,8 @@ function pinnedTogether(
   }
 
   const found = new Map<number, number>();
+  // Those that only their step leaves alone.
+  const rounded: number[] = [];
   // The least and the greatest values met: every value between them is possible too.
   const least = new Float64Array(width).fill(Infinity);
   const most = new Float64Array(width).fill(-Infinity);
@@ -250,19 +317,45 @@ function pinnedTogether(
     }
     spend(budget, width);
   };
-  /** Its first possible value, or null if it has several. */
-  function onlyValue(column: number): number | null {
-    const { low, step } = unknowns[column] as Unknown;
-    const [from, to] = [low + (least[column] as number), low + (most[column] as number)];
-    if (step === 0) return to - from > 1e-6 * Math.max(1, Math.abs(to)) ? null : from;
+  /** Its possible values: the first and the last multiple of its step. */
+  function multiplesOf(column: number, step: number): [first: number, last: number] {
+    const { low } = unknowns[column] as Measured;
     const margin = Math.max(tolerance, 1e-6) / step;
-    const first = Math.ceil(from / step - margin);
-    return Math.floor(to / step + margin) > first ? null : first * step;
+    return [
+      Math.ceil((low + (least[column] as number)) / step - margin),
+      Math.floor((low + (most[column] as number)) / step + margin),
+    ];
+  }
+  /** Whether it has several possible values. */
+  function isOpen(column: number): boolean {
+    const { low, step, unit } = unknowns[column] as Measured;
+    if (step > 0) {
+      const [first, last] = multiplesOf(column, step);
+      return last > first;
+    }
+    const [from, to] = [low / unit + (least[column] as number), low / unit + (most[column] as number)];
+    return to - from > Math.max(1e-6 * Math.max(1 / unit, Math.abs(to)), unit > 1 ? tolerance : 0);
+  }
+  /** Its only possible value, or null. */
+  function onlyValue(column: number): number | null {
+    if (isOpen(column)) return null;
+    const { low, step, unit } = unknowns[column] as Measured;
+    if (step === 0) {
+      const [from, to] = [low / unit + (least[column] as number), low / unit + (most[column] as number)];
+      // Nearly alone is not nothing.
+      return to * unit > 1e-6 ? to : from;
+    }
+    const [first, last] = multiplesOf(column, step);
+    if (first === last) return first * step;
+    // The values of a mean are not whole after all: its fraction says nothing of their number.
+    const [one, other] = multiplesOf(column, 1);
+    // None at all: two blocks contradict each other, and it is said to be known.
+    return other > one ? null : one;
   }
   meetAll();
   for (let target = 0; target < width; target++) {
     for (const up of [true, false]) {
-      while (onlyValue(target) !== null) {
+      while (!isOpen(target)) {
         const row = basis.indexOf(target);
         // Not in the basis, it is at its least.
         if (row < 0 && !up) break;
@@ -293,7 +386,10 @@ function pinnedTogether(
       }
     }
     const value = onlyValue(target);
-    if (value !== null) found.set(target, value);
+    if (value === null) continue;
+    found.set(target, value);
+    const isWide = (most[target] as number) - (least[target] as number) > Math.max(tolerance, 1e-6);
+    if (isWide && (unknowns[target] as Measured).step > 0) rounded.push(target);
   }
-  return found;
+  return { found, rounded };
 }

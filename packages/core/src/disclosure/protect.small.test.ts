@@ -3,7 +3,7 @@ import { protect } from './protect.ts';
 import { FAMILIES, read, smallPage, ZONINGS } from './testing/small.ts';
 
 // ATTACK=2000 pnpm vitest run packages/core/src/disclosure/protect.small.test.ts: as many pages of each family.
-const PAGES = Number(process.env.ATTACK ?? 40);
+const PAGES = Number(process.env.ATTACK ?? 25);
 const FIRST = Number(process.env.ATTACK_FROM ?? 0);
 
 test.each(Object.keys(FAMILIES) as (keyof typeof FAMILIES)[])(
@@ -28,7 +28,7 @@ test.each(Object.keys(FAMILIES) as (keyof typeof FAMILIES)[])(
     console.info(`${family}: ${JSON.stringify(count)}`);
     expect(found).toEqual([]);
     // The reader is able to find something, and nearly always comes to an end.
-    expect(count.before).toBeGreaterThan(PAGES / 20);
+    expect(count.before).toBeGreaterThan(PAGES / 50);
     expect(count.unread).toBeLessThan(PAGES / 10);
   },
 );

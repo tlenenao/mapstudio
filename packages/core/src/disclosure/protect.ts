@@ -39,14 +39,15 @@ const WORK = 30_000_000;
  *
  * What it does not see:
  * - another page, and what a reader knows from elsewhere;
- * - groups that neither the page nor `zonings` says to be all of them, such as one figure for each type;
+ * - groups that no block lists, such as one figure for each type, or for each region: rows may have none of them;
  * - two groupings of one rate, when no block gives its denominator by both: a reader who knows that a group of
  *   both is empty may find a small numerator. With this count among the blocks, even if it is not drawn, it is seen;
  * - what a group of two blocks at once would hold, when no block shows this group;
  * - conditions that are the same but written otherwise, and those after the third;
  * - the order of the points;
  * - a reader who knows this rule and tries every table that it could have masked so;
- * - whole numbers, beyond a single multiple left between two bounds: several fractions together may leave one answer;
+ * - whole numbers, beyond a single multiple left between two bounds, and what follows from it: several fractions
+ *   together may leave one answer;
  * - a mean of values some of which are missing: it is supposed to count every row;
  * - the bounds, when two blocks contradict each other because the data changed between them.
  */
@@ -187,11 +188,22 @@ function toMask(
     const small = isCount(cell) && cell.value !== undefined && isSmall(cell.value, cell);
     if (cell.hidden || small) maskAll(cell);
   }
+  // The same number written for other rows: the only type of a zone is the zone.
+  for (const { terms } of equations) {
+    const [one, other] = terms;
+    if (terms.length !== 2 || !one || !other || one.by !== -other.by) continue;
+    if (one.cell.hidden && other.cell.value !== 0) maskAll(other.cell);
+    if (other.cell.hidden && one.cell.value !== 0) maskAll(one.cell);
+  }
   if (found.size > 0) return { found, whole: new Set() };
 
   budget.left -= equations.reduce((work, { terms }) => work + terms.length, 0);
   const isUseful = usefulOf(cells);
-  const { known, via, unchecked } = solve(equations, isUseful, budget);
+  // A rate or a mean that is shown, even 0, was divided by something.
+  const divisors = new Set(
+    cells.flatMap(({ parts, value }) => (parts && value !== undefined ? [parts.below] : [])),
+  );
+  const { known, via, unchecked } = solve(equations, isUseful, divisors, budget);
   const whole = new Set(
     unchecked.flatMap(({ terms, quotient }) =>
       [...terms.map(({ cell }) => cell), ...(quotient ? [quotient] : [])].flatMap(({ places }) =>
@@ -245,8 +257,7 @@ function toMask(
         seen.add(equation);
         const { terms, total, quotient } = equation;
         const unknowns = terms.filter(({ cell }) => isUnknown(cell)).length;
-        if (quotient && visible(quotient).length > 0)
-          choices.push({ unknowns, value: Infinity, cell: quotient });
+        if (quotient && visible(quotient).length > 0) choices.push({ unknowns, value: 0, cell: quotient });
         for (const { cell } of terms) {
           if (cell.value === undefined) {
             const reason = via.get(cell);
@@ -299,7 +310,12 @@ function usefulOf(cells: readonly Cell[]): (cell: Cell) => boolean {
 
 const divisorOf = (a: number, b: number): number => (b === 0 ? a : divisorOf(b, a % b));
 /** What a reader finds. `via`: the equation that gives a value, when all the rest of it is known. */
-function solve(equations: readonly Equation[], isUseful: (cell: Cell) => boolean, budget: Budget) {
+function solve(
+  equations: readonly Equation[],
+  isUseful: (cell: Cell) => boolean,
+  divisors: ReadonlySet<Cell>,
+  budget: Budget,
+) {
   const known = new Map<Cell, number>();
   const via = new Map<Cell, Equation>();
   const readerOf = (cell: Cell) => cell.value ?? known.get(cell);
@@ -376,10 +392,12 @@ function solve(equations: readonly Equation[], isUseful: (cell: Cell) => boolean
         // The values of a mean may not be whole.
         leasts.set(cell, equation.quotient?.parts?.top.kind === 'count' ? (steps.get(cell) as number) : 1);
       });
+  // Zeros are shown, except in a table of two groupings.
+  const isPresent = (cell: Cell) =>
+    cell.kind === 'count' && (divisors.has(cell) || (cell.hidden && !cell.crossed));
   const { found, unchecked } = pinned(
     inside.map((cell) => ({
-      // Zeros are shown, except in a table of two groupings.
-      low: leasts.get(cell) ?? (cell.kind === 'count' && cell.hidden && !cell.crossed ? 1 : 0),
+      low: leasts.get(cell) ?? (isPresent(cell) ? 1 : 0),
       step: cell.kind === 'count' ? (steps.get(cell) ?? 1) : 0,
     })),
     useful.map(({ equation, unknowns }) => ({

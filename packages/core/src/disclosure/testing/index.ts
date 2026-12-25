@@ -217,14 +217,15 @@ export function answer(
   const threshold = indicator.disclosureThreshold;
   const [top, below] = termsOf(indicator);
   const terms = below ? [top, below, (atom: Atom) => !top(atom)] : [top];
-  const inside: Test = (atom) => (!entity || codeOf(atom, entity.level) === entity.code) && isIn(atom.month, period);
+  const inside: Test = (atom) =>
+    (!entity || codeOf(atom, entity.level) === entity.code) && isIn(atom.month, period);
   const before: Test = (atom) =>
     atom.month < '2024' && inside({ ...atom, month: `2024${atom.month.slice(4)}` });
   const countsOf = (test: Test, base: Test) =>
     terms.map((term) =>
       world.reduce((sum, atom) => (term(atom) && base(atom) && test(atom) ? sum + atom.count : sum), 0),
     );
-  const valueOf = (test: Test, base: Test) => {
+  const worthOf = (test: Test, base: Test) => {
     const [some = 0, all = 0] = countsOf(test, base);
     if (below) return all === 0 ? null : (some / all) * 100;
     if (indicator.measure.kind === 'count') return some;
@@ -248,7 +249,9 @@ export function answer(
     const size = (key: string) =>
       countsOf((atom) => codeOf(atom, field) === key, inside).at(below ? 1 : 0) as number;
     const past = (key: string) => (compared ? countsOf((atom) => codeOf(atom, field) === key, before)[0] : 0);
-    const all = [...new Set(world.map((atom) => codeOf(atom, field) as string))].filter((key) => size(key) || past(key));
+    const all = [...new Set(world.map((atom) => codeOf(atom, field) as string))].filter(
+      (key) => size(key) || past(key),
+    );
     return all.sort((a, b) => size(b) - size(a) || (a < b ? -1 : 1));
   }
   /** What to hide of one grouping, in one period. */
@@ -292,10 +295,10 @@ export function answer(
       const past: Test = (atom) => test({ ...atom, month: `2024${atom.month.slice(4)}` });
       if (hidden(i))
         return { key, label: key, value: null, ...(compared ? { previous: null } : {}), masked: true };
-      const point: DataPoint = { key, label: key, value: valueOf(test, inside) };
+      const point: DataPoint = { key, label: key, value: worthOf(test, inside) };
       if (!compared) return point;
       if (hiddenBefore(i)) return { ...point, previous: null, previousMasked: true };
-      return { ...point, previous: valueOf(past, before) };
+      return { ...point, previous: worthOf(past, before) };
     });
   const points = pointsOf(
     () => true,
@@ -313,12 +316,12 @@ export function answer(
     grouping: by,
     compare: compared ? 'previous-year' : 'none',
     points,
-    total: rows.whole || rows.judged.total ? null : valueOf(() => true, inside),
+    total: rows.whole || rows.judged.total ? null : worthOf(() => true, inside),
     ...(rows.whole || rows.judged.total ? { totalMasked: true as const } : {}),
     source: { label: 'Atelier', updatedAt: null, queriedAt: '2025-01-15T10:00:00Z' },
   };
   if (compared) {
-    result.previousTotal = rows.past.total ? null : valueOf(() => true, before);
+    result.previousTotal = rows.past.total ? null : worthOf(() => true, before);
     if (rows.past.total) result.previousTotalMasked = true;
   }
   if (split) {
