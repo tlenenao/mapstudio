@@ -317,7 +317,9 @@ export function answer(
   function judge(some: DataResult['grouping'], keys: readonly string[], base: Test) {
     if (threshold === null) return { hidden: new Set<number>(), total: false };
     const tests = some.kind === 'none' ? [() => true] : keys.map((key) => groupTest(some, key, keys));
-    const counts = tests.map((test) => countsOf(test, base));
+    // One year before, periods have other keys.
+    const moved = (atom: Atom) => (base === before ? { ...atom, month: `2024${atom.month.slice(4)}` } : atom);
+    const counts = tests.map((test) => countsOf((atom) => test(moved(atom)), base));
     const found = terms.map((_, term) =>
       hide(
         counts.map((one) => one[term] as number),

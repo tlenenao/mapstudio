@@ -39,6 +39,8 @@ const KIND = { kind: 'dimension', dimension: 'kind', name: 'Type' } as const;
 const REGION = { kind: 'dimension', dimension: 'region', name: 'Région' } as const;
 const R1: Entity = { level: 'region', code: 'R1' };
 const A: Entity = { level: 'zone', code: 'A' };
+// From the first month compared with to the last one shown.
+const LONG = { from: '2023-01-01', to: '2024-06-30' };
 const HALF = { from: '2024-01-01', to: '2024-06-30' };
 const PERIODS = [
   HALF,
@@ -58,6 +60,10 @@ type Family = {
   compared: number;
   // Repairs of 0 minutes too.
   isFree?: boolean;
+  // One list of minutes in this many asks for a spread.
+  spread?: number;
+  // Some blocks cover both a period and the one that it is compared with.
+  isLong?: boolean;
 };
 const plain: Family = {
   indicators: [REPAIRS, REPAIRS, FAILURES],
@@ -103,6 +109,18 @@ export const FAMILIES = {
     entities: [null, null, R1, A],
     ...{ split: 4, periods: 5, compared: 5 },
   },
+  spreads: {
+    indicators: [REPAIRS, REPAIRS, FAILURES, MINUTES, MEAN_MINUTES, MEAN_MINUTES],
+    by: [NONE, ZONE, ZONE, REGION, KIND, MONTH],
+    entities: [null, null, R1, A],
+    ...{ split: 8, periods: 2, compared: 2, spread: 2, isLong: true },
+  },
+  versus: {
+    indicators: [REPAIRS, REPAIRS, FAILURES, FAILURE_RATE, MINUTES],
+    by: [NONE, ZONE, ZONE, REGION, KIND],
+    entities: [null, null, R1, A],
+    ...{ split: 4, periods: 2, compared: 2, isLong: true },
+  },
 } satisfies Record<string, Family>;
 
 export type SmallPage = { world: World; shown: Map<string, Shown>; threshold: number };
@@ -144,14 +162,23 @@ export function smallPage(name: keyof typeof FAMILIES, seed: number, engine: Eng
         )
       : undefined;
     const compared = family.compared > 0 && next(family.compared) === 0;
-    return {
+    const one = {
       ...{ indicator, by, split, compared },
       entity: pick(family.entities),
       limit: pick([2, 3, 50, 50]),
       period: pick(periods),
     };
+    const ofMinutes = indicator.measure.kind === 'sum' || indicator.measure.kind === 'mean';
+    if (family.spread && ofMinutes && !split && by.kind !== 'none' && next(family.spread) === 0)
+      return { ...one, spread: true };
+    if (family.isLong && by.kind !== 'time' && next(3) === 0)
+      return { ...one, period: LONG, compared: false };
+    return one;
   });
-  return { world, shown: answers(world, asked, engine), threshold };
+  const shown = answers(world, asked, engine);
+  // That of the page, where a spread asks for more.
+  const [first] = shown.values();
+  return { world, shown, threshold: first?.indicator.disclosureThreshold ?? threshold };
 }
 
 // A sum of unknowns, between two limits.
@@ -159,11 +186,17 @@ type Sum = readonly (readonly [unknown: number, by: number])[];
 type Limit = { sum: Sum; least: number; most: number };
 // Far more than any of these tables needs.
 const MOST = 5000;
-const STEPS = 800;
+// Enough to clear most values at once. The solver judges the others.
+const QUICK = 10;
+// What the solver finds is tried again: its rounding errors have raised false alarms.
+const PATIENT = 5000;
 
 /** A table that respects the limits, as near as possible to `near`. Null: there is none. Undefined: not known. */
-export function tableWithin(limits: readonly Limit[], near: readonly number[]): number[] | null | undefined {
-  let steps = STEPS;
+export function tableWithin(
+  limits: readonly Limit[],
+  near: readonly number[],
+  steps = QUICK,
+): number[] | null | undefined {
   function narrow(low: number[], high: number[]): boolean {
     let more = true;
     for (let pass = 0; more && pass < 60; pass++) {
@@ -230,17 +263,19 @@ export function tableWithin(limits: readonly Limit[], near: readonly number[]): 
 export type Reading = {
   // Values that the page hides, or small counts, that a reader finds with sums and bounds.
   found: string[];
-  // Only by trying whole numbers one after the other: a known limit.
+  // Only by trying whole numbers one after the other, and quickly: a known limit.
   patient: string[];
-  // Too long to tell.
+  // The solver lost its digits.
   unread: string[];
 };
 type Target = { name: string; sums: Sum[]; truths: number[]; step: number };
 
-/** What the reader finds on a page. `world` only says where to start, and which values are to be hidden. */
-export function read({ world, shown, threshold }: SmallPage): Reading {
+/** What the reader finds on a page. `patience`: how long to look for a false alarm. `world` only says where to start, and which values are to be hidden. */
+export function read({ world, shown, threshold }: SmallPage, patience = PATIENT): Reading {
   // A repair may have no known type. It has a zone: the reader knows them all.
-  const every: Atom[] = MONTHS.flatMap((month) =>
+  // The other months of 2023 are one: nothing tells them apart.
+  const isLong = [...shown.values()].some(({ result }) => result.period?.from === LONG.from);
+  const every: Atom[] = [...MONTHS, ...(isLong ? ['2023-09'] : [])].flatMap((month) =>
     ZONES.flatMap((zone) =>
       [...new Set(world.map(({ kind }) => kind)), '?'].flatMap((kind) =>
         [false, true].map((failed) => ({ zone, kind, month, failed })),
@@ -312,13 +347,13 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
         least,
         Infinity,
       );
-    for (const { test, value, masked, crossed, place } of numbers) {
+    for (const { test, value, masked, beside, crossed, place } of numbers) {
       const name = `${block} ${place}`;
       const some = repairs((atom) => test(atom) && top(atom));
       const all = repairs(test);
       const spent = minutes(test);
       if (masked) {
-        if (!crossed) least.push(measure.kind === 'count' ? some : all);
+        if (!crossed && !beside) least.push(measure.kind === 'count' ? some : all);
         if (measure.kind === 'count') targets.push({ name, weights: [some], step: 1 });
         else if (measure.kind === 'sum') targets.push({ name, weights: [spent], step: 0 });
         else targets.push({ name, weights: measure.kind === 'mean' ? [spent, all] : [some, all], step: 1 });
@@ -420,22 +455,21 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
   const valueAt = new Map(
     aims.flatMap(({ sums, truths }) => sums.map((sum, i) => [sum, truths[i] as number])),
   );
-  const unread = new Set<Sum>();
-  for (const sum of [...open]) {
-    if (!open.has(sum)) continue;
+  const isUnsure = new Set<Sum>();
+  /** Looks for a table with another value. It may answer for the other sums too. */
+  function tryOthers(sum: Sum, steps?: number): void {
     const value = valueAt.get(sum) as number;
     for (const [least, most] of [
       [value + 1, Infinity],
       [0, value - 1],
     ] as const) {
-      const table = tableWithin([{ sum, least, most }, ...page], start);
-      if (table === undefined) unread.add(sum);
-      if (!table) continue;
-      // It may answer for the others too.
-      for (const one of [...open]) if (at(table, one) !== valueAt.get(one)) open.delete(one);
-      break;
+      if (!open.has(sum)) return;
+      const table = tableWithin([{ sum, least, most }, ...page], start, steps);
+      if (table === undefined) isUnsure.add(sum);
+      if (table) for (const one of [...open]) if (at(table, one) !== valueAt.get(one)) open.delete(one);
     }
   }
+  for (const sum of [...open]) tryOthers(sum);
   const isBounded = boundsOf(page, groups.length);
   for (const { name, sums, truths, step } of aims) {
     if (!sums.every((sum) => open.has(sum))) continue;
@@ -447,9 +481,10 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
       reading.unread.push(name);
       continue;
     }
+    if (isFound) for (const sum of sums) tryOthers(sum, patience);
+    if (!sums.every((sum) => open.has(sum))) continue;
     if (isFound) reading.found.push(`${name} = ${truths.join('/')}`);
-    else if (sums.some((sum) => unread.has(sum))) reading.unread.push(name);
-    else reading.patient.push(`${name} = ${truths.join('/')}`);
+    else if (!sums.some((sum) => isUnsure.has(sum))) reading.patient.push(`${name} = ${truths.join('/')}`);
   }
   return reading;
 }

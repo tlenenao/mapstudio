@@ -46,7 +46,7 @@ function rowsOf(world: World, regionOf: Readonly<Record<string, string>>): Layer
 
 export const computedAnswer =
   (regionOf: Readonly<Record<string, string>>) =>
-  (world: World, { indicator, period, by, split, limit, entity, compared }: Asked) => {
+  (world: World, { indicator, period, by, split, limit, entity, compared, spread = false }: Asked) => {
     const grouped = (some: Asked['by']) =>
       some.kind === 'dimension' ? { kind: some.kind, dimension: some.dimension, limit } : some;
     const request = {
@@ -55,6 +55,7 @@ export const computedAnswer =
       groupBy: grouped(by),
       splitBy: split ? grouped(split) : null,
       compare: compared ? 'previous-year' : 'none',
+      spread,
     } as Parameters<typeof planRequest>[1];
     const scope = {
       period: { kind: 'between', ...period },

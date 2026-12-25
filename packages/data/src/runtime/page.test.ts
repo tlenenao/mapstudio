@@ -1,50 +1,69 @@
 import { protect } from '@mapstudio/core';
-import { expect, test } from 'vitest';
-import { MINUTES, REGION_OF } from '../../../core/src/disclosure/testing/index.ts';
+import { describe, expect, test } from 'vitest';
+import { hunt, randomSeeds } from '../../../core/src/disclosure/testing/hunt.ts';
 import {
-  FAMILIES,
-  read,
-  smallPage,
-  type World,
-  ZONINGS,
-} from '../../../core/src/disclosure/testing/small.ts';
+  answers,
+  MEAN_MINUTES,
+  MINUTES,
+  REGION_OF,
+  REPAIRS,
+} from '../../../core/src/disclosure/testing/index.ts';
+import { FAMILIES, type World, ZONINGS } from '../../../core/src/disclosure/testing/small.ts';
 import { computedAnswer } from '../testing/page.ts';
 
-// ATTACK=2000 pnpm vitest run packages/data/src/runtime/page.test.ts: as many pages of each family.
-const PAGES = Number(process.env.ATTACK ?? 25);
-const FIRST = Number(process.env.ATTACK_FROM ?? 50_000);
 const engine = computedAnswer(REGION_OF);
+type Family = keyof typeof FAMILIES;
 
-let teeth = 0;
-test.each(Object.keys(FAMILIES) as (keyof typeof FAMILIES)[])(
-  'a reader of computed results finds nothing that a page hides: %s',
-  { timeout: 60_000 + PAGES * 2000 },
-  (family) => {
-    const count = { pages: PAGES, before: 0, unread: 0 };
-    const found: string[] = [];
-    for (let seed = FIRST; seed < FIRST + PAGES; seed++) {
-      const page = smallPage(family, seed, engine);
-      if (read(page).found.length > 0) count.before++;
-      const { results } = protect(page.shown, ZONINGS);
-      const shown = new Map(
-        [...page.shown].map(([id, one]) => [id, { ...one, result: results.get(id) ?? one.result }]),
-      );
-      const reading = read({ ...page, shown });
-      if (reading.found.length > 0) found.push(`${seed}: ${reading.found.join(', ')}`);
-      if (reading.unread.length > 0) count.unread++;
-    }
-    console.info(`${family}: ${JSON.stringify(count)}`);
+// Pages that give something away before they are protected.
+const TELLING: Record<Family, number[]> = {
+  zones: [50258, 50427, 50476, 50541, 50549],
+  regions: [50015, 50019, 50128, 50166, 50177],
+  crossed: [50000, 50029, 50040, 50055, 50075],
+  rates: [50055, 50128, 50131, 50166, 50197],
+  sums: [50038, 50046, 50055, 50072, 50119],
+  means: [],
+  periods: [50035, 50097, 50122, 50217, 50219],
+  costs: [50006, 50066, 50252, 50317, 50320],
+  tables: [50099, 50134, 50166, 50212, 50268],
+  mixed: [50135, 50136, 50344, 50498, 50508],
+  spreads: [50015, 50100, 50231, 50333, 50629],
+  versus: [50124, 50138, 50154, 50276, 50333],
+};
+test.each(Object.entries(TELLING) as [Family, number[]][])(
+  'pages that gave something away no longer do: %s',
+  (family, seeds) => {
+    const { before, found } = hunt(family, seeds, engine);
+    // The reader is able to find something.
+    expect(before).toEqual(seeds);
     expect(found).toEqual([]);
-    teeth += count.before;
-    // The reader nearly always comes to an end.
-    expect(count.unread).toBeLessThan(PAGES / 5);
   },
 );
 
-// With one threshold for a layer, few pages give something away: not one of 25 in some families.
-test('this reader is able to find something', () => {
-  expect(teeth).toBeGreaterThan(PAGES / 5);
+// Pages that `protect` left open one day. One threshold for each layer has closed some of them since.
+test.each([
+  ['zones', [500049]],
+  ['crossed', [500919, 501520]],
+  ['rates', [111345, 502577]],
+  ['sums', [100309, 220125, 500711, 501445]],
+  ['costs', [800733]],
+  ['mixed', [200090]],
+] as [Family, number[]][])('pages that were left open are closed: %s', (family, seeds) => {
+  expect(hunt(family, seeds, engine).found).toEqual([]);
 });
+
+// ATTACK=2000 ATTACK_FROM=1000000 pnpm vitest run packages/data/src/runtime/page.test.ts: as many pages of each family.
+const SEEDS = randomSeeds(51_000, process.env);
+test.each(Object.keys(FAMILIES) as Family[])(
+  'a reader of computed results finds nothing that a page hides: %s',
+  { timeout: 60_000 + SEEDS.length * 2000 },
+  (family) => {
+    const { before, found, patient, unread } = hunt(family, SEEDS, engine);
+    if (process.env.ATTACK) console.info(family, { before: before.length, patient, unread });
+    expect(found).toEqual([]);
+    // The reader nearly always comes to an end.
+    expect(unread).toBeLessThanOrEqual(SEEDS.length / 50);
+  },
+);
 
 test('a month hidden twice does not come back from the year before', () => {
   const at = (month: string, count: number, minutes: number) => ({
@@ -67,4 +86,52 @@ test('a month hidden twice does not come back from the year before', () => {
   expect(shown.get('months')?.result.points.map(({ masked }) => masked)).toEqual([true, true, undefined]);
   expect(shown.get('february')?.result).toMatchObject({ totalMasked: true, previousTotal: 200 });
   expect(protect(shown).added).not.toEqual([]);
+});
+
+describe('two blocks that gave a single table away', () => {
+  const some = (zone: string, month: string, count: number) => ({
+    ...{ zone, kind: 'x', month, failed: false },
+    ...{ count, minutes: 12 * count },
+  });
+  const plain = { split: undefined, limit: 50, entity: null, compared: false };
+  const none = { kind: 'none' } as const;
+  const by = (dimension: string) => ({ kind: 'dimension', dimension, name: dimension }) as const;
+
+  test('a spread asks for 7 rows, and the count beside it for 5', () => {
+    const period = { from: '2024-02-01', to: '2024-02-29' };
+    // Hidden in the list, and the only region with 5 repairs or more: the other one has 1 of the « fewer than 7 ».
+    const shown = answers(
+      [some('A', '2024-02', 5), some('D', '2024-02', 1)],
+      [
+        { ...plain, indicator: REPAIRS, by: none, period, entity: { level: 'region', code: 'R1' } },
+        { ...plain, indicator: MEAN_MINUTES, by: by('region'), period, spread: true },
+      ],
+      engine,
+    );
+    const [count, means] = [...shown.values()].map(({ result }) => result);
+    expect(count).toMatchObject({ total: null, totalMasked: true, disclosureThreshold: 7 });
+    expect(means?.points.map(({ masked }) => masked)).toEqual([true, true]);
+  });
+
+  test('each zone of a list has a repair, in one of the two periods', () => {
+    const page = (...world: World) =>
+      protect(
+        answers(
+          world,
+          [
+            { ...plain, indicator: at3, by: none, period: { from: '2023-01-01', to: '2024-06-30' } },
+            {
+              ...{ ...plain, indicator: at3, by: by('zone'), compared: true },
+              period: { from: '2024-02-01', to: '2024-02-29' },
+            },
+          ],
+          engine,
+        ),
+        ZONINGS,
+      ).added;
+    const at3 = { ...REPAIRS, disclosureThreshold: 3 };
+    const three = [some('A', '2023-02', 1), some('B', '2024-02', 1), some('C', '2024-02', 1)];
+    expect(page(...three)).toEqual([{ block: 'block-0', keys: ['*'] }]);
+    expect(page(...three, some('A', '2024-05', 1))).toEqual([]);
+  });
 });
