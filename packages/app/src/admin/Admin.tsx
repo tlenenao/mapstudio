@@ -41,6 +41,11 @@ const HOME = '/';
 const PANEL = 'admin-panel';
 const tabId = (kind: string) => `admin-tab-${kind}`;
 
+// Always the same one, or each render would take the focus back.
+const takeFocus = (element: HTMLElement | null) => {
+  if (document.activeElement === document.body) element?.focus();
+};
+
 function LostSession({ auth, keeper }: Pick<Session, 'auth'> & { keeper: Keeper }): ReactNode {
   const { status } = useSyncExternalStore(auth.subscribe, auth.getState);
   const isKept = useSyncExternalStore(keeper.subscribe, keeper.isKept);
@@ -110,6 +115,7 @@ function Manager({
   );
   useEffect(load, []);
   const isLoaded = forms !== null && forms !== 'failed';
+  const isWaiting = edited !== null && forms === null;
 
   const open = (next: Edited, isKept = false) => {
     if (forms === 'failed') {
@@ -135,7 +141,11 @@ function Manager({
     else if (confirm(texts.leave.text)) go();
   };
   const choose = (next: number) => {
-    if (next === rank) return;
+    if (next === rank) {
+      // From a form, or from what says that it did not load, its own tab leads back to the list.
+      if (edited) leave(() => close(null));
+      return;
+    }
     leave(() => {
       close(null);
       setIsBack(false);
@@ -159,6 +169,7 @@ function Manager({
     const next = Object.hasOwn(to, event.key) ? to[event.key] : undefined;
     if (next === undefined) return;
     event.preventDefault();
+    if (next === rank) return;
     choose(next);
   };
   const edit = async ({ kind, id, version, content }: Entry) => {
@@ -217,11 +228,17 @@ function Manager({
         </div>
         <div role="tabpanel" id={PANEL} aria-labelledby={tabId(current.kind)} className={styles.panel}>
           {edited && forms === 'failed' && (
-            <Banner tone="error" action={reloading}>
-              {texts.form.notLoaded}
-            </Banner>
+            // The button that asked for the form is gone.
+            <div ref={takeFocus} tabIndex={-1}>
+              <Banner tone="error" action={reloading}>
+                {texts.form.notLoaded}
+              </Banner>
+            </div>
           )}
-          {edited && forms === null && <p role="status">{common.loading}</p>}
+          {/* Always there: a region added with its text may not be announced. */}
+          <p role="status" className={isWaiting ? '' : styles.hidden}>
+            {isWaiting && common.loading}
+          </p>
           {edited && Form && (
             <Form
               session={session}
