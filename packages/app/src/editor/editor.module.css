@@ -186,6 +186,12 @@
   grid-row: 4;
   overflow: auto;
   height: 2.5rem;
+
+  /* The screen scrolls, and the page is above: all of it is seen, where the keyboard could not scroll it. */
+  @media (max-width: 45rem) {
+    height: auto;
+    min-height: 2.5rem;
+  }
 }
 .empty {
   position: absolute;
