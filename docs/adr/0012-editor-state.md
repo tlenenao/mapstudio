@@ -5,6 +5,7 @@
 - **Décision** : la définition JSON est le seul état de l'éditeur. Zustand la porte et Immer produit les patchs qui la modifient.
 - **Conséquences** : annuler/rétablir, sauvegarde incrémentale et assistant exploitent tous le même flux de patchs.
 - **Écartées** : Redux Toolkit ; Jotai.
+- **Depuis le 2026-12-25** : `packages/core/src/history/draft.ts` produit ces patchs à la place d'Immer, pour alléger l'éditeur. Immer ne sert plus qu'aux tests, qui comparent les deux.
 
 ## Résultat du spike S6 (2026-12-24)
 
