@@ -38,9 +38,13 @@ export const onAnswer = listenIn(readers);
 const traffic = watchTraffic(Date.now);
 /** Whether a request is still waiting for a server that says nothing. */
 export const { isSilent } = traffic;
-// What was read of the layers for this person, by question, until another one comes.
+// What was read of the layers for this person, by question, until it is forgotten.
 let answers = new Map<string, unknown>();
 export const answersOfNow = () => answers;
+/** Every layer is read again when next asked. A computation under way starts again too. */
+export function forgetStatistics(): void {
+  answers = new Map();
+}
 let unsubscribe: (() => void) | undefined;
 
 function install(setup: MapSetup): void {
@@ -60,7 +64,7 @@ export async function startMaps(setup: MapSetup): Promise<void> {
   const from = (address: string) => new URL(address, location.href).href;
   const absolute = { ...setup, assetsUrl: from(setup.assetsUrl), fontsUrl: from(setup.fontsUrl) };
   delete current.onProblem;
-  answers = new Map();
+  forgetStatistics();
   Object.assign(current, absolute);
   if (!installed) install(current);
   installed = true;
@@ -77,7 +81,7 @@ export async function startMaps(setup: MapSetup): Promise<void> {
     const away = auth.getState().status !== 'signed-in';
     if (away) {
       identity.destroyCredentials();
-      answers = new Map();
+      forgetStatistics();
     }
     // What was asked in the meantime has failed, and the person may be another one.
     else if (wasAway) for (const redraw of returns) redraw();

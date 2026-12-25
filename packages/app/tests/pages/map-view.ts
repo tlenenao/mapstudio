@@ -94,6 +94,7 @@ const view = {
     ask(key, (maps, source, signal) => maps.binsOf(opened(), source, request, signal)),
   counts: (key: string, renderer: Parameters<typeof countsOf>[2]) =>
     ask(key, (maps, source, signal) => maps.countsOf(opened(), source, renderer, signal)),
+  forget: async () => (await import('@mapstudio/map')).forgetStatistics(),
   /** Ends the question that waits. */
   giveUp: () => asking.abort(),
   hide: (layers: ProtectedLayer[]) => {

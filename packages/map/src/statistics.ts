@@ -4,7 +4,7 @@ import type { Bin, LayerFacts, Renderer, Statistics, StatisticsRequest } from '@
 import { MapError, mapError } from './errors.ts';
 import { answersOfNow, onAnswer } from './session.ts';
 import { plainAddress } from './state.ts';
-import { type OpenMap, viewOf } from './view.ts';
+import { type OpenMap, viewOf, within } from './view.ts';
 
 /** The layer of an open map whose values are read. */
 export type StatisticsSource = {
@@ -31,15 +31,29 @@ const BINS = 30;
 // The SDK keeps six decimals of a limit.
 const NARROWEST = 1e-4;
 
-async function read<T>(
+/** As long as the map itself at most. The requests end with it. */
+const read = <T>(
   map: OpenMap,
   source: StatisticsSource,
   signal: AbortSignal,
   work: (reading: Reading) => Promise<T>,
+): Promise<T> =>
+  within(
+    signal,
+    () => source.key,
+    (all) => attempt(map, source, all, work),
+  );
+
+async function attempt<T>(
+  map: OpenMap,
+  source: StatisticsSource,
+  all: AbortSignal,
+  work: (reading: Reading) => Promise<T>,
 ): Promise<T> {
-  signal.throwIfAborted();
+  all.throwIfAborted();
   const { key, mayRead } = source;
-  const facts = map.layers().find((layer) => layer.key === key);
+  const factsOf = () => map.layers().find((layer) => layer.key === key);
+  const facts = factsOf();
   if (!facts) throw new MapError('not-found', key);
   if (!mayRead(facts)) throw new MapError('forbidden', key, 'policy');
   const view = viewOf(map);
@@ -51,12 +65,20 @@ async function read<T>(
   // With the filter that the map has now.
   const rowsOf = () => JSON.stringify([url, layer.createQuery()]);
   const rows = rowsOf();
-  const isSame = () => viewOf(map) === view && rowsOf() === rows;
-  let failure: unknown;
-  const stopListening = onAnswer((address, _query, error) => {
-    // The drawing gives up some of its requests when the map moves.
-    if (!error || (error as Error).name === 'AbortError') return;
-    if (plainAddress(address, null)?.startsWith(`${url}/`)) failure ??= error;
+  const isSame = () => {
+    if (answersOfNow() !== answers || viewOf(map) !== view || view.map?.findLayerById(key) !== layer)
+      return false;
+    const now = factsOf();
+    return !!now && mayRead(now) && rowsOf() === rows;
+  };
+  // The first failure ends the rest: the SDK would then look at the view, or at some of the features, and not say it.
+  const failed = new AbortController();
+  const signal = AbortSignal.any([all, failed.signal]);
+  const stopListening = onAnswer((address, query, error, asker) => {
+    if (!error) return;
+    // The SDK gives no signal with this one, which only samples for a density ask for.
+    const isSample = query?.returnIdsOnly && plainAddress(address, null)?.startsWith(`${url}/`);
+    if (asker === signal || isSample) failed.abort(error);
   });
   try {
     const found = await work({
@@ -65,34 +87,41 @@ async function read<T>(
         const known = fields.find(({ name }) => name.toLowerCase() === field?.toLowerCase());
         if (!known || known.kind === 'date' || (isNumber && known.kind !== 'number'))
           throw new MapError('unsupported', key, 'wrong field');
+        // The SDK would read some of the features only.
+        if (!layer.capabilities?.query.supportsStatistics)
+          throw new MapError('unsupported', key, 'no statistics');
         return known.name;
       },
       // ponytail: two questions at the same time are two requests. To share when a screen does so.
       async once<T>(question: readonly unknown[], ask: () => Promise<T>) {
+        signal.throwIfAborted();
+        if (!isSame()) throw new Error('changed');
         const name = rows + JSON.stringify(question);
         if (answers.has(name)) return answers.get(name) as T;
         const answer = await ask();
         signal.throwIfAborted();
-        // The SDK then looks at the view, or finds no value, and does not say it.
-        if (failure) throw failure;
         if (isSame()) answers.set(name, answer);
         return answer;
       },
     });
-    signal.throwIfAborted();
-    // Another filter came meanwhile.
-    return isSame() ? found : await read(map, source, signal, work);
+    all.throwIfAborted();
+    if (isSame()) return found;
   } catch (error) {
-    signal.throwIfAborted();
-    // What the SDK says then is that it has no view.
-    if (failure) throw mapError(failure, key);
-    const { name = '' } = error as Partial<Error>;
-    throw /:(not-supported|invalid|insufficient)/.test(name)
-      ? new MapError('unsupported', key)
-      : mapError(error, key);
+    all.throwIfAborted();
+    if (isSame()) {
+      if (failed.signal.aborted) throw mapError(failed.signal.reason, key);
+      const { name = '' } = error as Partial<Error>;
+      throw /:(not-supported|invalid|insufficient)/.test(name)
+        ? new MapError('unsupported', key)
+        : mapError(error, key);
+    }
   } finally {
     stopListening();
+    // What another request of the same question still waits for.
+    failed.abort();
   }
+  // Another filter, map, person or policy came meanwhile.
+  return attempt(map, source, all, work);
 }
 
 function finite(value: unknown): number {
@@ -100,13 +129,18 @@ function finite(value: unknown): number {
     throw new MapError('unreachable', null, 'not a number');
   return value;
 }
-const valueIn = ({ named }: Reading, { field, normalise }: Value) => ({
-  field: named(field),
-  ...(normalise && {
+function valueIn({ layer, named }: Reading, { field, normalise }: Value) {
+  if (!normalise) return { field: named(field) };
+  needSql(layer);
+  return {
+    ...{ field: named(field), normalizationField: named(normalise.field) },
     normalizationType: 'field' as const,
-    normalizationField: named(normalise.field),
-  }),
-});
+  };
+}
+/** Without it, the SDK takes the range of a ratio from rounded classes. */
+function needSql(layer: FeatureLayer): void {
+  if (!layer.capabilities?.query.supportsSqlExpression) throw new MapError('unsupported', null, 'no SQL');
+}
 /** Null: every value is missing. */
 function extentOf(reading: Reading, wanted: Value): Promise<(Range & { count: number }) | null> {
   const { layer, signal, once } = reading;
@@ -149,11 +183,14 @@ async function categoriesOf({ layer, signal, named, once }: Reading, wanted: str
   const field = named(wanted, false);
   return once(['values', field], async () => {
     const { default: uniqueValues } = await import('@arcgis/core/smartMapping/statistics/uniqueValues.js');
-    const { uniqueValueInfos } = await uniqueValues({ layer, field, signal });
-    // The server cuts its answer there, in no order: the most frequent value is perhaps not in it.
-    if (uniqueValueInfos.length >= (layer.capabilities?.query.maxRecordCount ?? Number.POSITIVE_INFINITY))
-      throw new MapError('unsupported', null, 'too many values');
-    return uniqueValueInfos.map(({ value, count }) => ({ value: value ?? '', count: finite(count) }));
+    const [{ uniqueValueInfos }, features] = await Promise.all([
+      uniqueValues({ layer, field, signal }),
+      layer.queryFeatureCount(layer.createQuery() as never, { signal }),
+    ]);
+    // A server with too many values cuts its answer, in no order: the most frequent one is perhaps not in it.
+    if (uniqueValueInfos.reduce((total, { count }) => total + finite(count), 0) !== finite(features))
+      throw new MapError('unsupported', null, 'not every value');
+    return uniqueValueInfos.map(({ value, count }) => ({ value: value ?? '', count }));
   });
 }
 
@@ -272,7 +309,8 @@ export const countsOf = (
   { field, normalizationField, minValue, classBreakInfos }: Extract<Renderer, { type: 'classBreaks' }>,
   signal: AbortSignal,
 ): Promise<number[]> =>
-  read(map, source, signal, ({ layer, named, once }) => {
+  read(map, source, signal, async ({ layer, named, once, signal }) => {
+    needSql(layer);
     const [own, by] = [named(field), normalizationField ? named(normalizationField) : null];
     const value = by ? `CASE WHEN ${by} <> 0 THEN CAST(${own} AS FLOAT) / ${by} ELSE NULL END` : own;
     const limits = classBreakInfos.map(({ classMaxValue }) => classMaxValue);

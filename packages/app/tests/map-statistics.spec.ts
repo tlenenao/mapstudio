@@ -57,10 +57,11 @@ const test = base.extend<{ portal: Portal; maps: Maps; view: Remote }>({
     await view.start();
     await use(view);
     await expectNoLeak(page, portal);
-    // Nor a token, nor what was read, nor where.
-    expect((await view.logged()).filter((text) => /access-\d|server-\d|portal\.example/.test(text))).toEqual(
-      [],
-    );
+    // Nor a token, nor where, but for a tile that the drawing did not get: the SDK writes its address, without a token.
+    const logged = await view.logged();
+    expect(logged.filter((text) => /access-\d|server-\d/.test(text))).toEqual([]);
+    const where = (text: string) => /portal\.example/.test(text) && !/Failed to load tile/.test(text);
+    expect(logged.filter(where)).toEqual([]);
   },
 });
 test.use({
@@ -108,7 +109,7 @@ const near = (values: readonly number[]) => values.map((value) => expect.closeTo
 const asked = (maps: Maps) =>
   maps.requests.filter(({ url, params }) => url.endsWith('/generateRenderer') || params.outStatistics);
 /** A layer of these rows, beside the web map. */
-function addRows(maps: Maps, own: readonly Row[]): LayerSetting {
+function addRows(maps: Maps, own: readonly Row[], changes: Partial<Layer> = {}): LayerSetting {
   const double = (name: string) => ({ name, type: 'esriFieldTypeDouble', alias: name });
   const url = maps.addLayer({
     ...layerAt(ADDRESSES.workshops),
@@ -122,6 +123,7 @@ function addRows(maps: Maps, own: readonly Row[]): LayerSetting {
       attributes: { OBJECTID: i + 1, label: null, amount: null, base: null, ...row },
       geometry: { x: CENTER[0] + 100 * i, y: CENTER[1] },
     })),
+    ...changes,
   } satisfies Omit<Layer, 'id'>);
   return { ...neutralLayer('mine', url), added: true };
 }
@@ -228,12 +230,37 @@ test('categories come with their counts, the missing ones too', async ({ view, m
     { value: '', count: 2 },
     { value: 'b', count: 2 },
   ]);
-  // As many as an answer may hold: some are perhaps not in it.
-  const many = maps.addLayer({ ...layerAt(ADDRESSES.workshops), maxRecordCount: 14 });
-  await view.update({ ...STATE, layers: [{ ...neutralLayer('many', many), added: true }] });
-  expect(await view.statistics('many', need('categories', { field: 'trade' }))).toEqual({
-    failure: { code: 'unsupported', layer: 'many' },
+  // The answer holds 14 of the 20, and the SDK makes one of the three missing ones: the most frequent is not there.
+  const cut = [null, '', ' ', ...Array.from({ length: 16 }, (_, i) => `a${i}`), ...Array(9).fill('z')];
+  const many = addRows(
+    maps,
+    cut.map((label) => ({ label })),
+    { maxRecordCount: 14 },
+  );
+  await view.update({ ...STATE, layers: [many] });
+  expect(await view.statistics('mine', need('categories', { field: 'label' }))).toEqual({
+    failure: { code: 'unsupported', layer: 'mine' },
   });
+});
+test('a server that cannot compute is not replaced by a part of its features', async ({ view, maps }) => {
+  await view.open(STATE);
+  const failure = { code: 'unsupported', layer: 'mine' };
+  const amount = { field: 'amount', normalise: null };
+  const ratio = { field: 'amount', normalise: { by: 'field', field: 'base' } } as const;
+  const list = Array.from({ length: 300 }, (_, i) => ({ amount: i + 1, base: 2, label: `${i % 5}` }));
+  const without = async (...cannot: NonNullable<Layer['cannot']>) =>
+    view.update({ ...STATE, layers: [addRows(maps, list, { maxRecordCount: 100, cannot })] });
+  await without('supportsStatistics');
+  for (const type of ['gradient', 'classes', 'heatmap'] as const)
+    expect(await view.statistics('mine', need(type, amount)), type).toEqual({ failure });
+  expect(await view.statistics('mine', need('categories', { field: 'label' }))).toEqual({ failure });
+  expect(await view.bins('mine', amount)).toEqual({ failure });
+  await without('supportsSqlExpression');
+  expect(await view.statistics('mine', need('gradient', amount))).toEqual({
+    found: { kind: 'range', min: 1, max: 300 },
+  });
+  expect(await view.statistics('mine', need('gradient', ratio))).toEqual({ failure });
+  expect(await view.bins('mine', ratio)).toEqual({ failure });
 });
 test('the filter of the map is that of the statistics, even one that comes meanwhile', async ({
   page,
@@ -301,6 +328,123 @@ test('a question that is given up ends its request, and gives nothing later', as
   expect(await answer).toEqual({ failure: 'AbortError' });
   held.resolve();
   expect(await view.statistics('zones', classes)).toMatchObject({ found: { kind: 'classes' } });
+});
+test('a server that says nothing is left after twenty seconds, and asked nothing more', async ({
+  page,
+  view,
+  maps,
+}) => {
+  await view.open(STATE);
+  const held = Promise.withResolvers<void>();
+  maps.before = (url) => (/query|generateRenderer/.test(url.pathname) ? held.promise : undefined);
+  const start = Date.now();
+  const answer = await view.statistics('zones', need('categories', { field: 'size' }));
+  expect(answer).toEqual({ failure: { code: 'unreachable', layer: 'zones' } });
+  expect(Date.now() - start).toBeLessThan(25_000);
+  let later = 0;
+  page.on('request', (request) => {
+    if (/FeatureServer\/0\//.test(request.url())) later++;
+  });
+  held.resolve();
+  maps.before = () => undefined;
+  await page.waitForTimeout(1000);
+  // Nor after a refusal: the SDK has other ways to ask, or looks at the view.
+  maps.fail.add('layer');
+  expect(await view.statistics('zones', need('gradient', { field: 'repairs' }))).toMatchObject({
+    failure: { code: 'unreachable' },
+  });
+  expect(later).toBe(1);
+});
+test('a failure of the drawing is not that of the computation', async ({ page, view, maps }) => {
+  await view.open(STATE);
+  const held = Promise.withResolvers<void>();
+  maps.before = (url) => (url.pathname.endsWith('/generateRenderer') ? held.promise : undefined);
+  await page.route('**/FeatureServer/0/query*', (route) =>
+    new URL(route.request().url()).searchParams.has('geometry')
+      ? route.fulfill({
+          headers: { 'access-control-allow-origin': '*' },
+          json: { error: { code: 500, message: 'no', details: [] } },
+        })
+      : route.fallback(),
+  );
+  const waiting = page.waitForRequest(/generateRenderer/);
+  const answer = view.statistics('zones', need('classes', { field: 'repairs' }));
+  await waiting;
+  const failed = page.waitForEvent('requestfinished', (request) => request.url().includes('geometry='));
+  const moved = { x: CENTER[0] + 30_000, y: CENTER[1], wkid: 3857, scale: 20_000 };
+  const drawn = view.update({ ...STATE, extent: moved });
+  await failed;
+  await drawn;
+  held.resolve();
+  expect(await answer).toMatchObject({ found: { kind: 'classes' } });
+});
+test('what changes meanwhile is asked again: the person, the policies, the map', async ({
+  page,
+  view,
+  maps,
+}) => {
+  await view.open(STATE);
+  const during = async (type: 'gradient' | 'classes', change: () => Promise<unknown>) => {
+    await view.start();
+    const held = Promise.withResolvers<void>();
+    maps.before = (url) =>
+      /generateRenderer/.test(url.pathname) || (type === 'gradient' && url.searchParams.has('outStatistics'))
+        ? held.promise
+        : undefined;
+    const waiting = page.waitForRequest(type === 'classes' ? /generateRenderer/ : /outStatistics/);
+    const answer = view.statistics('zones', need(type, { field: 'repairs' }));
+    await waiting;
+    await change();
+    const before = asked(maps).length;
+    held.resolve();
+    maps.before = () => undefined;
+    return { answer: await answer, again: asked(maps).length - before };
+  };
+  // The one that was held, and that of the other person.
+  expect(await during('gradient', () => view.start())).toMatchObject({
+    ...{ answer: { found: { kind: 'range' } }, again: 2 },
+  });
+  const layers = [{ ...neutralLayer('zones', zones), added: true }];
+  expect(
+    (await during('classes', () => view.update({ ...STATE, webmap: null, layers }))).answer,
+  ).toMatchObject({ found: { kind: 'classes', ...rangeOf(valuesOf(field('repairs'))) } });
+  const refused = [{ url: zones, indicator: 'repairs', name: 'Repairs', threshold: 5 }];
+  expect(await during('gradient', () => view.hide(refused))).toEqual({
+    ...{ answer: { failure: { code: 'forbidden', layer: 'zones' } }, again: 1 },
+  });
+});
+test('what is forgotten is read again, even by a question asked before', async ({ page, view, maps }) => {
+  const rows = [{ amount: 1 }, { amount: 5 }];
+  const list = rows.map((attributes) => ({ attributes, geometry: { x: CENTER[0], y: CENTER[1] } }));
+  const mine = addRows(maps, [], { features: list });
+  await view.open({ ...STATE, layers: [mine] });
+  const max = (value: number) => ({ found: { kind: 'range', min: 1, max: value } });
+  const ask = () => view.statistics('mine', need('gradient', { field: 'amount' }));
+  expect(await ask()).toEqual(max(5));
+  Object.assign(rows[1] as Row, { amount: 7 });
+  expect(await ask()).toEqual(max(5));
+  await view.forget();
+  expect(await ask()).toEqual(max(7));
+  await view.forget();
+  // This one has its answer from before, and gets it after.
+  const held = Promise.withResolvers<void>();
+  const old = { features: [{ attributes: { min_value: 1, max_value: 7, count_value: 2 } }] };
+  await page.route(
+    /outStatistics/,
+    async (route) => {
+      await held.promise;
+      await route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: old });
+    },
+    { times: 1 },
+  );
+  const waiting = page.waitForRequest(/outStatistics/);
+  const answer = ask();
+  await waiting;
+  Object.assign(rows[1] as Row, { amount: 9 });
+  await view.forget();
+  held.resolve();
+  expect(await answer).toEqual(max(9));
+  expect(await ask()).toEqual(max(9));
 });
 test('nothing is asked of a layer that the policies refuse', async ({ view, maps }) => {
   await view.open(STATE);
