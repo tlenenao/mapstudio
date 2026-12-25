@@ -1,5 +1,5 @@
 import type { Auth } from '@mapstudio/auth';
-import type { AppSettings, ComputedDocument, Entity, FrozenLayout } from '@mapstudio/core';
+import type { AppSettings, Entity, FrozenLayout } from '@mapstudio/core';
 import type { DataClient } from '@mapstudio/data';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -25,7 +25,7 @@ export type PageSource = {
   versions: ReadonlyMap<string, VersionState>;
   // By identifier of block.
   results: ReadonlyMap<string, BlockData>;
-  metadata: ComputedDocument['metadata'];
+  metadata: ComposeInput['metadata'];
   // What the open maps say, and where the entity of the page is. Without them, a map is only a frame.
   maps?: ComposeInput['maps'];
   place?: ComposeInput['place'];

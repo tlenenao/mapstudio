@@ -79,14 +79,14 @@ const files: ComputedDocument['files'] = [
   { id: 'map-1-svg', type: 'image/svg+xml', base64: 'PHN2Zz4=' },
 ];
 const documentOf = (blocks: ComputedBlock[], changes: Partial<ComputedDocument> = {}): ComputedDocument => ({
-  version: 1,
+  version: 2,
   title: 'Bilan',
   language: 'fr',
   bleed: 3,
   theme: DEFAULT_THEME,
-  pages: [{ format: 'a4-portrait', blocks }],
+  pages: [{ title: 'Bilan', format: 'a4-portrait', blocks }],
   files,
-  metadata: { author: 'a', date: '2026-01-15T10:00:00Z', revision: 1 },
+  metadata: { author: 'a', date: '2026-01-15T10:00:00Z', revision: 1, sources: [], dataDate: null },
   ...changes,
 });
 const drawing = (root: unknown): ComputedDocument =>
@@ -168,7 +168,7 @@ test('counts the holes of a sparse array', () => {
 test('checks a definition before migrating it, but names a more recent version first', () => {
   const definition = withTables(table([wide] as never));
   expect(() => parseDefinition(definition)).toThrow(`definition invalid at /: ${TOO_LARGE}`);
-  expect(() => parseDefinition({ ...definition, schemaVersion: 4 })).toThrow('definition too-recent');
+  expect(() => parseDefinition({ ...definition, schemaVersion: 5 })).toThrow('definition too-recent');
 });
 test.each(['\u0000', '\u0008', '\u001b', '\u007f', '\ud800', '\udc00', '\uffff'])(
   'refuses the text %j, which PostgreSQL or XML cannot store',
@@ -520,6 +520,23 @@ test.each([
   ],
 ])('refuses %s', (_, input, message) => {
   expect(messages(computedDocumentSchema.safeParse(input))).toEqual([message]);
+});
+test('a computed document has up to ten pages, one identifier each, and forty files', () => {
+  const pages = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      ...{ title: `Page ${i + 1}`, format: 'a4-portrait' as const },
+      blocks: [{ ...line, id: `line-${i}` }],
+    }));
+  const at = (changes: Partial<ComputedDocument>) =>
+    computedDocumentSchema.safeParse(documentOf([], changes)).error?.issues.map(({ path }) => path.join('/'));
+  expect(at({ pages: pages(10) })).toBeUndefined();
+  expect(at({ pages: pages(11) })).toEqual(['pages']);
+  expect(at({ pages: [] })).toEqual(['pages']);
+  expect(at({ pages: [...pages(1), ...pages(1)] })).toEqual(['pages/1/blocks/0/id']);
+  const more = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ ...(files[0] as (typeof files)[number]), id: `f${i}` }));
+  expect(at({ files: more(40) })).toBeUndefined();
+  expect(at({ files: more(41) })).toEqual(['files']);
 });
 test('refuses an empty file', () => {
   const empty = [{ ...(files[0] as (typeof files)[number]), base64: '' }];

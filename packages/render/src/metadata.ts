@@ -5,15 +5,12 @@ import { PDFDict, type PDFDocument, PDFHexString, PDFName } from 'pdf-lib';
 // Every exported file tells its author, its date and its revision (ADR-45). All of it comes from the document: the
 // same document gives the same file.
 type Described = Pick<ComputedDocument, 'title' | 'metadata'>;
-// What an archive also tells. `dataDate`: ISO 8601.
-export type ArchiveFacts = { sources: readonly string[]; dataDate: string | null };
-export type Archived = { metadata: Partial<ArchiveFacts> };
 
 export const SOURCES_BETWEEN = ' ; ';
 // Empty without a source.
-export const sourcesText = (metadata: Archived['metadata']) => (metadata.sources ?? []).join(SOURCES_BETWEEN);
+export const sourcesText = ({ sources }: ComputedDocument['metadata']) => sources.join(SOURCES_BETWEEN);
 
-export function setPdfMetadata(pdf: PDFDocument, { title, metadata }: Described & Archived): void {
+export function setPdfMetadata(pdf: PDFDocument, { title, metadata }: Described): void {
   const date = new Date(metadata.date);
   pdf.setTitle(title);
   pdf.setAuthor(metadata.author);

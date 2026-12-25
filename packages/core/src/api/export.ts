@@ -12,11 +12,16 @@ export const MAX_IMAGES_BYTES = 12 * 1024 * 1024;
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 export const exportOutputSchema = z.enum(['pdf', 'png', 'svg', 'pdf-accessible', 'pdf-printer']);
 export type ExportOutput = z.infer<typeof exportOutputSchema>;
+// The renderer draws one page: of several, the others would be missing without a word.
+export const drawnDocumentSchema = computedDocumentSchema.refine(({ pages }) => pages.length === 1, {
+  path: ['pages'],
+  error: 'several pages cannot be exported yet',
+});
 export const exportRequestSchema = request(
   z
     .strictObject({
       output: exportOutputSchema,
-      document: computedDocumentSchema,
+      document: drawnDocumentSchema,
       // This one alone, at its own size.
       block: idSchema.optional(),
     })

@@ -17,7 +17,8 @@ import {
 import { type DataBlock, isData } from '../data/bindings.ts';
 import { insertBlock } from '../editor/placement.ts';
 
-export type WrittenRole = BlockOf<'text'>['role'];
+/** The summary and the method of a publication are not written block by block. */
+export type WrittenRole = Exclude<BlockOf<'text'>['role'], 'summary' | 'method'>;
 export const refOf = ({ id, version }: Indicator) => `${id}@${version}`;
 
 function groupFor({ dimensions: [dimension], date }: Indicator): GroupBy {

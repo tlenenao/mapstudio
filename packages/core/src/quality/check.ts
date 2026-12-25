@@ -33,6 +33,8 @@ export type Finding = {
 export type CheckInput = {
   definition: Definition;
   document: ComputedDocument;
+  // The rank of the page to check, which `layout` is of. Without it, the first one.
+  page?: number;
   layout: PageLayout;
   // The one that laid the page out.
   template: Template;

@@ -31,7 +31,7 @@ const styleKey = (family: Quoted, weight: number, italic: boolean) => `${family}
  * identifier of a block, alone, straight and at its size.
  */
 export function documentToSvg(document: ComputedDocument, fonts: FontFiles, only?: string): string {
-  // Exactly one: see the schema.
+  // Exactly one: see `drawnDocumentSchema`.
   const page = document.pages[0] as ComputedDocument['pages'][0];
   const alone = page.blocks.find(({ id }) => id === only);
   const { width, height } = alone?.rect ?? FORMATS[page.format];

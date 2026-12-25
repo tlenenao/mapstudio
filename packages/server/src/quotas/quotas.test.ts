@@ -12,9 +12,9 @@ const PDF = () => new Response('%PDF-file', { headers: { 'content-length': '9' }
 const exportBody = {
   output: 'pdf',
   document: {
-    ...{ version: 1, title: 'Bilan', language: 'fr', bleed: 0, theme: DEFAULT_THEME },
-    ...{ pages: [{ format: 'square', blocks: [] }], files: [] },
-    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+    ...{ version: 2, title: 'Bilan', language: 'fr', bleed: 0, theme: DEFAULT_THEME },
+    ...{ pages: [{ title: 'Page 1', format: 'square', blocks: [] }], files: [] },
+    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1, sources: [], dataDate: null },
   },
 };
 

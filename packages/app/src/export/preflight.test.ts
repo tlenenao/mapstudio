@@ -39,10 +39,12 @@ const compositionOf = (
   // Its own title, so that the page needs none.
   definition: { ...definitionOf(...blocks), title: { mode: 'locked', text: 'Titre' } },
   document: {
-    ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
+    ...{ version: 2, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
     // Without a word, there is no accessible PDF.
-    pages: [{ format: 'a4-portrait', blocks: drawn ?? [textBlock('title', ['h1', 'Titre'])] }],
-    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+    pages: [
+      { title: 'Page 1', format: 'a4-portrait', blocks: drawn ?? [textBlock('title', ['h1', 'Titre'])] },
+    ],
+    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1, sources: [], dataDate: null },
   },
   layout: {} as Composition['layout'],
   problems,
