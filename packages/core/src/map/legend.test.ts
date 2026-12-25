@@ -266,6 +266,16 @@ test('one value for all: its symbol has a name', () => {
   expect(labels(drawn({ type: 'gradient' }, equal).legend)).toEqual(names);
   expect(labels(drawn({}, { kind: 'classes', limits: [], min: 5, max: 5 }).legend)).toEqual(names);
 });
+test('outside the scales of the web map, an original drawing says nothing', () => {
+  const facts = { ...ZONES, scales: { min: 10_000, max: 50_000 } };
+  const at = (scale: number | null, style: Partial<StyleSpec> | null | undefined) =>
+    legendOf({ setting: withRenderer(LIMITS_10_20_40, style), facts, original: null }, DEFAULT_THEME, scale);
+  // The drawing of an expert has no range of its own.
+  for (const scale of [9_999, 50_001]) expect(at(scale, null)).toBeNull();
+  for (const scale of [10_000, 50_000, null]) expect(at(scale, null)).not.toBeNull();
+  // That of the author replaces it.
+  expect(at(9_999, {})).not.toBeNull();
+});
 test('outside its scales, a style draws nothing and says nothing', () => {
   const scales = { min: 10_000, max: 50_000 };
   const at = (scale?: number) => drawn({ type: 'gradient', scales }, RANGE, ZONES, scale).legend;

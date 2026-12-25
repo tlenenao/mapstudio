@@ -4,8 +4,8 @@ import identityManager from '@arcgis/core/identity/IdentityManager.js';
 import { requestConfig } from '@arcgis/core/request/config.js';
 import { getPreferredUrl } from '@arcgis/core/request/preferredHosts.js';
 import esriRequest from '@arcgis/core/request.js';
-import { mapError } from './errors.ts';
-import { guard, type Identity, lastCheck, type MapSetup, register, signing } from './guards.ts';
+import { type MapError, mapError } from './errors.ts';
+import { guard, type Identity, lastCheck, type MapSetup, register, signing, type Told } from './guards.ts';
 
 export type { MapSetup } from './guards.ts';
 
@@ -13,6 +13,19 @@ const identity = identityManager as unknown as Identity;
 // One object for the life of the page: the guards hold it.
 const current = {} as MapSetup;
 let installed = false;
+let wasAway = false;
+const returns = new Set<() => void>();
+const readers = new Set<Told>();
+const listenIn =
+  <T>(listeners: Set<T>) =>
+  (listener: T) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+/** When the person has signed in again. Returns what stops it. */
+export const onReturn = listenIn(returns);
+/** At the end of each request of the SDK: a view says nothing of those that fail. Returns what stops it. */
+export const onAnswer = listenIn(readers);
 let unsubscribe: (() => void) | undefined;
 
 function install(setup: MapSetup): void {
@@ -20,7 +33,9 @@ function install(setup: MapSetup): void {
   has.add('esri-csp-restrictions', true, false, true);
   Object.assign(requestConfig, lastCheck(setup, getPreferredUrl));
   guard(identity, setup);
-  const interceptor = signing(identity, setup, esriRequest as never);
+  const interceptor = signing(identity, setup, esriRequest as never, (...answer) => {
+    for (const read of readers) read(...answer);
+  });
   config.request.interceptors.push(interceptor as never);
 }
 
@@ -42,9 +57,27 @@ export async function startMaps(setup: MapSetup): Promise<void> {
   unsubscribe?.();
   // The maps keep their last image. The SDK asks the token again before its next request.
   unsubscribe = auth.subscribe(() => {
-    if (auth.getState().status !== 'signed-in') identity.destroyCredentials();
+    const away = auth.getState().status !== 'signed-in';
+    if (away) identity.destroyCredentials();
+    // What was asked in the meantime has failed, and the person may be another one.
+    else if (wasAway) for (const redraw of returns) redraw();
+    wasAway = away;
   });
   await renewCredentials();
+}
+
+/** A failure that stops nothing. */
+export const tell = (problem: MapError) => current.onProblem?.(problem);
+
+// Those of every map. Without one, the SDK waits for ever.
+const NEEDED = ['esri/core/workers/RemoteClient.js', 'esri/core/libs/libtess/libtess-f32.wasm'];
+/** Whether the server lacks a file of the SDK. One that does not answer lacks nothing. */
+export async function lacksFiles(signal: AbortSignal): Promise<boolean> {
+  const lacks = async (file: string) => {
+    const { ok, headers } = await fetch(new URL(file, current.assetsUrl), { method: 'HEAD', signal });
+    return !ok || !!headers.get('content-type')?.includes('html');
+  };
+  return (await Promise.all(NEEDED.map((file) => lacks(file).catch(() => false)))).includes(true);
 }
 
 /** The SDK writes the tokens of the layers in a print: to call just before it does. */
