@@ -20,7 +20,8 @@ export type EditorState = {
   readOnly: boolean;
 };
 export type EditorActions = {
-  change(label: string, recipe: (draft: Definition) => void, mergeKey?: string): void;
+  /** `author`: the person, unless said. To undo is always a gesture of the person. */
+  change(label: string, recipe: (draft: Definition) => void, mergeKey?: string, author?: Author): void;
   undo(): void;
   redo(): void;
   select(ids: readonly string[]): void;
@@ -58,9 +59,9 @@ export function createEditorStore(definition: Definition, deps: EditorDeps): Edi
       selection: [],
       editing: null,
       readOnly: false,
-      change(label, recipe, mergeKey) {
+      change(label, recipe, mergeKey, author = deps.author) {
         if (get().readOnly) return;
-        apply(commit(get().history, { ...info(), label, ...(mergeKey && { mergeKey }) }, recipe));
+        apply(commit(get().history, { ...info(), author, label, ...(mergeKey && { mergeKey }) }, recipe));
       },
       undo() {
         if (!get().readOnly) apply(undo(get().history, info()));

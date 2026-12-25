@@ -5,6 +5,7 @@ import type {
   FormatId,
   FrozenLayout,
   JsonPatch,
+  QuotaKind,
 } from '@mapstudio/core';
 import { type ColumnType, Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
@@ -33,6 +34,8 @@ export type Database = {
     revision: number;
     change_id: string;
     author: string;
+    /** The author accepted what the assistant proposed. */
+    assistant: ColumnType<boolean, boolean | undefined>;
     label: string;
     patches: Json<JsonPatch[]>;
     created_at: Date;
@@ -71,6 +74,18 @@ export type Database = {
     created_by: ColumnType<string | null, string | null | undefined>;
     created_at: Date;
   };
+  /** One row for each version. Only `retired` ever changes. */
+  map_styles: {
+    id: string;
+    version: number;
+    owner: string;
+    layer: string;
+    /** Those of the content: a column, so that a list finds them. */
+    groups: string[];
+    content: Json<unknown>;
+    retired: boolean;
+    created_at: Date;
+  };
   /** The images of each person. A row never changes. */
   assets: {
     id: string;
@@ -84,6 +99,10 @@ export type Database = {
     sha256: string;
     created_at: Date;
   };
+  /** How many times, for each day. Nothing else: neither who, nor when, nor on what. */
+  counters: { day: ColumnType<Date, string, never>; name: string; bucket: number; count: number };
+  /** What was changed only. An empty name: everyone. */
+  quotas: { username: string; kind: QuotaKind; value: number };
   edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date };
 };
 

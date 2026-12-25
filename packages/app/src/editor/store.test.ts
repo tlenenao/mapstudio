@@ -37,6 +37,23 @@ describe('createEditorStore', () => {
     ]);
     expect(changes[0]).toMatchObject({ at: '2026-01-15T09:00:00.000Z', author: { name: 'Amber' } });
   });
+  it('signs what the assistant proposed, and what the person then undoes', () => {
+    const { store, changes } = setup();
+    store.getState().change('Changer le graphique', drop, undefined, { kind: 'assistant' });
+    expect(store.getState().history.past.at(-1)?.author).toEqual({ kind: 'assistant' });
+    store.getState().undo();
+    store.getState().redo();
+    store.getState().change('déplacer', (d) => moveFreeBlock(d, 'f', 11, 10));
+    expect(changes.map(({ author }) => author.kind)).toEqual(['assistant', 'person', 'person', 'person']);
+  });
+  it('never merges two authors into one step', () => {
+    const { store } = setup();
+    const move = (x: number) => (d: Definition) => moveFreeBlock(d, 'f', x, 10);
+    store.getState().change('déplacer', move(11), 'move-f');
+    store.getState().change('déplacer', move(12), 'move-f', { kind: 'assistant' });
+    store.getState().change('déplacer', move(13), 'move-f');
+    expect(store.getState().history.past).toHaveLength(3);
+  });
   it('is already up to date when it emits', () => {
     const seen: number[] = [];
     const store = createEditorStore(start, {
