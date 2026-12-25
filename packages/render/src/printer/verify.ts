@@ -56,8 +56,25 @@ const byteLength = (text: string): number =>
         .replace(/\\(\r\n|[0-7]{1,3}|[\s\S])/g, (_, escaped) => (/[\r\n]/.test(escaped) ? '' : '.')).length
     : Math.ceil(text.replace(/[^0-9A-Fa-f]/g, '').length / 2);
 
+// A space, or nothing. Of two bytes: the space of Unicode, or the glyph that has this place in most fonts.
+function isBlank(text: string, codeSize: number): boolean {
+  const written = text.startsWith('(')
+    ? text.slice(1, -1).replace(/\\(\r\n|[0-7]{1,3}|[\s\S])/g, (_, escaped) => {
+        if (/^[0-7]/.test(escaped)) return String.fromCharCode(Number.parseInt(escaped, 8));
+        return /[\r\n]/.test(escaped) ? '' : /[nrtbf]/.test(escaped) ? ' ' : escaped;
+      })
+    : text
+        .replace(/[^0-9A-Fa-f]/g, '')
+        .replace(/..?/g, (pair) => String.fromCharCode(Number.parseInt(pair.padEnd(2, '0'), 16)));
+  return codeSize === 2
+    ? written.replaceAll('\0 ', '').replaceAll('\0\u0003', '') === ''
+    : written.trim() === '';
+}
+
 type Matrix = [number, number, number, number, number, number];
-type Place = { matrix: Matrix; clip: Box; mode: number; isOff: boolean };
+type Place = { matrix: Matrix; clip: Box; mode: number; isOff: boolean; cut: Cut | null };
+// The texts that cut what comes next, and whether something was painted through them.
+type Cut = { isUsed: boolean };
 const PLAIN: Matrix = [1, 0, 0, 1, 0, 0];
 // First `inner`, then `outer`.
 const compose = (inner: Matrix, outer: Matrix): Matrix => {
@@ -117,6 +134,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
   const page = pageDrawing(pdf);
   const total: Counts = { fills: 0, lines: 0, pictures: 0, glyphs: 0 };
   const isOff = layersOff(pdf);
+  const cuts = new Set<Cut>();
   let read = 0;
 
   const draw = ({ source, resources }: Drawing, place: Place, depth: number): void => {
@@ -136,6 +154,10 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
     // For each mark that is open, whether it is that of a layer that is off.
     const marks: boolean[] = [];
     const isUnseen = () => place.isOff || marks.includes(true);
+    const paint = () => {
+      if (isUnseen()) total.isHidden = true;
+      else if (state.cut) state.cut.isUsed = true;
+    };
     const patternOf = (operand: string) => {
       if (!operand.startsWith('/')) return 0;
       const kind = dictOf(resource(resources, 'Pattern', operand.slice(1)))?.lookup(name('PatternType'));
@@ -145,7 +167,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
       if ((allGlyphs && kind === 'glyphs') || seen(box, state.clip, margin)) total[kind] += count;
     };
     const addPicture = () => {
-      if (isUnseen()) total.isHidden = true;
+      paint();
       if (!isFlat(state.matrix)) add('pictures', aroundBox(NOWHERE, state.matrix, [0, 0, 1, 1]));
     };
     const newLine = (x: number, y: number) => {
@@ -248,12 +270,13 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
         case 'Tj':
         case 'TJ': {
           if (operator === "'" || operator === '"') newLine(0, -state.leading);
-          // 3: neither filled nor drawn. 7: it only cuts what follows.
-          if (
-            (state.mode % 4 === 3 || isUnseen()) &&
-            operands.some(({ text }) => /^[(<]/.test(text) && byteLength(text) > 0)
-          )
-            total.isHidden = true;
+          const isWritten = operands.some(({ text }) => /^[(<]/.test(text) && !isBlank(text, state.codeSize));
+          // 3: neither filled nor drawn. 7: it only cuts what comes next.
+          if (isWritten && (state.mode === 3 || isUnseen())) total.isHidden = true;
+          else if (isWritten && state.mode === 7) {
+            state.cut ??= { isUsed: false };
+            cuts.add(state.cut);
+          } else if (isWritten) paint();
           // Ghostscript draws the letters of a gradient in another way.
           if (state.fill === 2) break;
           const matrix = compose(line, state.matrix);
@@ -264,7 +287,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           break;
         }
         case 'sh':
-          if (isUnseen()) total.isHidden = true;
+          paint();
           add('pictures', state.clip);
           break;
         case 'ID':
@@ -286,7 +309,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           const clip = box ? shared(state.clip, aroundBox(NOWHERE, matrix, box)) : state.clip;
           draw(
             drawingOf(object, page),
-            { matrix, clip, mode: state.mode, isOff: isUnseen() || isLeftOut },
+            { matrix, clip, mode: state.mode, isOff: isUnseen() || isLeftOut, cut: state.cut },
             depth + 1,
           );
           break;
@@ -297,7 +320,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
       const [a, b, c, d] = state.matrix;
       const margin = (state.width / 2) * Math.max(Math.hypot(a, b), Math.hypot(c, d));
       if (path !== NOWHERE) {
-        if (operator !== 'n' && isUnseen()) total.isHidden = true;
+        if (operator !== 'n') paint();
         if (FILLS.has(operator)) add(state.fill === 2 ? 'pictures' : 'fills', path);
         if (LINES.has(operator) && state.stroke !== 2) add('lines', path, 1, margin);
       }
@@ -307,7 +330,8 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
       from = null;
     }
   };
-  draw(page, { matrix: PLAIN, clip: boxOf(pdf, 'MediaBox') ?? NOWHERE, mode: 0, isOff: false }, 0);
+  draw(page, { matrix: PLAIN, clip: boxOf(pdf, 'MediaBox') ?? NOWHERE, mode: 0, isOff: false, cut: null }, 0);
+  if ([...cuts].some(({ isUsed }) => !isUsed)) total.isHidden = true;
   return total;
 }
 

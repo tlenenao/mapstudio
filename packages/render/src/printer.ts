@@ -50,6 +50,13 @@ function removeLinks(pdf: PDFDocument): void {
     if (annots?.lookupMaybe(i, PDFDict)?.lookup(name('Subtype')) === name('Link')) annots.remove(i);
 }
 
+// Whether the four inks that replace a spot colour are the black one alone, as strong as it. Its greys then stay in it.
+function isBlackInk(space: PDFArray): boolean {
+  const tint = space.lookup(3);
+  if (space.lookup(2) !== name('DeviceCMYK') || !(tint instanceof PDFDict)) return false;
+  const is = (key: string, value: string) => String(tint.lookup(name(key))) === value;
+  return is('FunctionType', '2') && is('N', '1') && is('C0', '[ 0 0 0 0 ]') && is('C1', '[ 0 0 0 1 ]');
+}
 // A spot colour would ask for a fifth ink. Ghostscript converts a list of inks (DeviceN), and leaves a single one
 // (Separation) as it is. It takes a list with one of the four for something else, black for cyan: all get other names.
 // ponytail: under a palette, it converts neither. `verifyPrinterPdf` then refuses the file.
@@ -60,10 +67,10 @@ function mixSpotColours(pdf: PDFDocument): void {
     if (family !== name('Separation') && family !== name('DeviceN')) continue;
     const names = inks instanceof PDFArray ? inks.asArray().map((_, i) => inks.lookup(i)) : [inks];
     const [first] = names;
-    const isOurs = names.length === 1 && INKS.has(first);
+    const isOurs = names.length === 1 && (INKS.has(first) || isBlackInk(space));
     space.set(0, name(isOurs ? 'Separation' : 'DeviceN'));
     const renamed = names.map((ink, i) => (ink === name('None') ? 'None' : `Ink${i}`));
-    space.set(1, isOurs ? (first as PDFName) : pdf.context.obj(renamed));
+    space.set(1, isOurs ? (INKS.has(first) ? (first as PDFName) : name('Black')) : pdf.context.obj(renamed));
     // What it says of each ink, by its name.
     if (space.size() > 4) space.remove(4);
   }

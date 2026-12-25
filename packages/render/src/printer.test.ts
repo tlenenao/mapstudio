@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { Worker } from 'node:worker_threads';
 import { deflateSync } from 'node:zlib';
 import { convert, MAX_FILE_BYTES } from '@mapstudio/core';
-import { PDFArray, PDFDict, PDFDocument, PDFName, type PDFRef, PDFString } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, type PDFRef, PDFString } from 'pdf-lib';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { blackenPdf, pageDrawing } from './printer/black.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
@@ -119,9 +119,29 @@ test.each([
   ['a text that only cuts', 'BT /F1 9 Tf 7 Tr (A) Tj ET', ['hidden-content']],
   ['a text painted again', 'BT /F1 9 Tf 3 Tr 0 Tr (A) Tj ET', []],
   ['a text painted after a state', 'q 3 Tr Q BT /F1 9 Tf (A) Tj ET', []],
+  // Letters filled with a gradient or a picture: the text is the clip of what comes next.
+  ['a text that cuts an area', 'q BT /F1 9 Tf 7 Tr (A) Tj ET 0 0 9 9 re f Q', []],
+  ['a text that cuts a picture, in another state', 'q BT /F1 9 Tf 7 Tr (A) Tj ET q /Im0 Do Q Q', []],
+  [
+    'a text that cuts nothing before it is over',
+    'q BT /F1 9 Tf 7 Tr (A) Tj ET Q 0 0 9 9 re f',
+    ['hidden-content'],
+  ],
+  ['a space', 'BT /F1 9 Tf 3 Tr ( ) Tj [(\\040) 9 <20 A0>] TJ ET', []],
+  ['a space beside a letter', 'BT /F1 9 Tf 3 Tr [( ) (A)] TJ ET', ['hidden-content']],
+  ['a space of two bytes', 'BT /F2 9 Tf 3 Tr <00200003> Tj ET', []],
+  ['two bytes', 'BT /F2 9 Tf 3 Tr <0020> Tj <2041> Tj ET', ['hidden-content']],
   ['an empty text', 'BT /F1 9 Tf 3 Tr () Tj ET', []],
 ])('tells of what the printer would get and nobody sees: %s', async (_label, form, expected) => {
   const sheet = await sheetPdf({ size, form });
+  // As Chromium and most programs write their fonts.
+  const { context } = sheet;
+  for (const [, object] of context.enumerateIndirectObjects())
+    if (object instanceof PDFRawStream && object.dict.lookup(name('Subtype')) === name('Form')) {
+      const own = object.dict.lookup(name('Resources'), PDFDict);
+      own.lookup(name('Font'), PDFDict).set(name('F2'), context.obj({ Type: 'Font', Subtype: 'Type0' }));
+      own.set(name('XObject'), sheet.getPage(0).node.Resources()?.lookup(name('XObject')) as PDFDict);
+    }
   expect((await prepared(sheet)).warnings).toEqual(expected);
 });
 // `Off` is not shown, `On` is. `Both` and `None` are shown with one of their layers.
@@ -180,6 +200,9 @@ test('a spot colour becomes the four inks: only a list of inks is converted', as
     ['DeviceN', ['Black', 'Orange', 'None'], 'DeviceCMYK', tint],
     // The same as the ink alone, which stays black.
     ['DeviceN', ['Black'], 'DeviceCMYK', tint],
+    ['Separation', 'Text', 'DeviceCMYK', { ...tint, C1: [0, 0, 0, 1] }],
+    // Lighter at its most than the black ink.
+    ['Separation', 'Text', 'DeviceCMYK', { ...tint, C1: [0, 0, 0, 0.5] }],
     ['Pattern', ['Separation', 'Orange', 'DeviceRGB', tint]],
   ].map((space) => context.register(context.obj(space as never)));
   const { pdf } = await prepared(sheet);
@@ -190,6 +213,8 @@ test('a spot colour becomes the four inks: only a list of inks is converted', as
     '[ /Separation /None /DeviceCMYK',
     '[ /DeviceN [ /Ink0 /Ink1 /None ] /DeviceCMYK',
     '[ /Separation /Black /DeviceCMYK',
+    '[ /Separation /Black /DeviceCMYK',
+    '[ /DeviceN [ /Ink0 ] /DeviceCMYK',
     '[ /Pattern [ /DeviceN [ /Ink0 ] /DeviceRGB',
   ]);
 });
