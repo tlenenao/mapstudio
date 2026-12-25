@@ -1,0 +1,114 @@
+import { formatNumber } from '../charts/numbers.ts';
+
+// Null: the data have nothing about it. Its page is there, and the synthesis says so.
+export type AtlasEntity = { code: string; name: string; value: number | null };
+export type AtlasOrder = { by: 'name' | 'code' } | { by: 'value'; direction: 'asc' | 'desc' };
+// `decimals`: those of the printed values. The ranks follow what a reader sees.
+export type AtlasOptions = {
+  order: AtlasOrder;
+  summary: boolean;
+  index: boolean;
+  synthesis: boolean;
+  decimals: number;
+};
+// Lines on one page.
+export type AtlasCapacity = { summary: number; index: number; synthesis: number };
+export type AtlasPage =
+  | { kind: 'cover'; volume: number; volumes: number }
+  | { kind: 'summary' | 'index'; rows: readonly { name: string; page: number }[] }
+  | { kind: 'synthesis'; rows: readonly { rank: number | null; name: string; value: number | null }[] }
+  | { kind: 'entity'; entity: AtlasEntity };
+
+export const MAX_VOLUME_PAGES = 300;
+
+const alphabet = new Intl.Collator('fr', { numeric: true });
+// "9" and "09" are the same number.
+const byCode = (a: AtlasEntity, b: AtlasEntity) =>
+  alphabet.compare(a.code, b.code) || Number(a.code > b.code) - Number(a.code < b.code);
+const byName = (a: AtlasEntity, b: AtlasEntity) => alphabet.compare(a.name, b.name) || byCode(a, b);
+
+type Ranked = { entity: AtlasEntity; rank: number | null };
+/** By value, those without one last. One printed figure is one rank, and there the names decide. */
+function ranked(entities: readonly AtlasEntity[], direction: 'asc' | 'desc', decimals: number): Ranked[] {
+  const sign = direction === 'asc' ? 1 : -1;
+  const known = entities.flatMap((entity) =>
+    entity.value === null ? [] : [{ entity, value: entity.value }],
+  );
+  let [rank, before] = [0, ''];
+  const list: Ranked[] = known
+    .sort((a, b) => sign * (a.value - b.value))
+    .map(({ entity, value }, i) => {
+      const printed = formatNumber(value, { decimals, unit: '' });
+      if (printed !== before) [rank, before] = [i + 1, printed];
+      return { entity, rank };
+    });
+  for (const entity of entities) if (entity.value === null) list.push({ entity, rank: null });
+  const last = entities.length + 1;
+  return list.sort((a, b) => (a.rank ?? last) - (b.rank ?? last) || byName(a.entity, b.entity));
+}
+
+const cut = <T>(rows: readonly T[], size: number): T[][] =>
+  Array.from({ length: Math.ceil(rows.length / size) }, (_, i) => rows.slice(i * size, (i + 1) * size));
+
+/**
+ * One list for each volume: cover, summary, synthesis, entities, index. Pages are numbered from 1 in each volume.
+ * The synthesis, in the first one only, holds every entity: a RangeError if it leaves no room for the rest, or if two
+ * entities have one code.
+ */
+export function planAtlas(
+  entities: readonly AtlasEntity[],
+  { order, summary, index, synthesis, decimals }: AtlasOptions,
+  capacity: AtlasCapacity,
+): readonly (readonly AtlasPage[])[] {
+  const count = entities.length;
+  if (count === 0) return [];
+  // Read twice, by a service that gives its rows in pages.
+  if (new Set(entities.map(({ code }) => code)).size < count)
+    throw new RangeError('an entity is there twice');
+  const ranking = ranked(entities, order.by === 'value' ? order.direction : 'desc', decimals);
+  const lines = ranking.map(({ entity: { name, value }, rank }) => ({ rank, name, value }));
+  const table: AtlasPage[] = synthesis
+    ? cut(lines, capacity.synthesis).map((rows) => ({ kind: 'synthesis', rows }))
+    : [];
+  const summaryPages = (size: number) => (summary ? Math.ceil(size / capacity.summary) : 0);
+  const indexPages = (size: number) => (index ? Math.ceil(size / capacity.index) : 0);
+  // The first volume is the longest: it has the synthesis, and one entity more when the shares are not equal.
+  const fits = (size: number) =>
+    1 + summaryPages(size) + table.length + size + indexPages(size) <= MAX_VOLUME_PAGES;
+  let volumes = 1;
+  while (!fits(Math.ceil(count / volumes))) {
+    if (volumes >= count) throw new RangeError('the synthesis is longer than a volume');
+    volumes++;
+  }
+
+  const sorted =
+    order.by === 'value'
+      ? ranking.map(({ entity }) => entity)
+      : entities.toSorted(order.by === 'name' ? byName : byCode);
+  let start = 0;
+  return Array.from({ length: volumes }, (_, v): AtlasPage[] => {
+    const size = Math.floor(count / volumes) + (v < count % volumes ? 1 : 0);
+    const own = sorted.slice(start, start + size);
+    start += size;
+    const middle = v === 0 ? table : [];
+    const first = 1 + summaryPages(size) + middle.length + 1;
+    const placed = own.map((entity, i) => ({ entity, page: first + i }));
+    const pagesOf = (kind: 'summary' | 'index', lines: typeof placed): AtlasPage[] =>
+      cut(
+        lines.map(({ entity: { name }, page }) => ({ name, page })),
+        capacity[kind],
+      ).map((rows) => ({ kind, rows }));
+    return [
+      { kind: 'cover', volume: v + 1, volumes },
+      ...(summary ? pagesOf('summary', placed) : []),
+      ...middle,
+      ...own.map((entity): AtlasPage => ({ kind: 'entity', entity })),
+      ...(index
+        ? pagesOf(
+            'index',
+            placed.toSorted((a, b) => byName(a.entity, b.entity)),
+          )
+        : []),
+    ];
+  });
+}
