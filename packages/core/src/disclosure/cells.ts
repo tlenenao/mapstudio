@@ -581,6 +581,10 @@ export function modelOf(
         }
       });
     }
+    const isNothing = (value: number | null | undefined) =>
+      value === null
+        ? !result.previousTotalMasked
+        : value === 0 && (measure.kind === 'count' || measure.kind === 'distinct');
     const at = { block, series: null, point: null };
     const now = put({ ...at, previous: false, masked: result.totalMasked === true }, result.total, []);
     if (result.previousTotalMasked || result.previousTotal !== undefined) {
@@ -589,7 +593,8 @@ export function modelOf(
         result.previousTotal ?? null,
         [],
       );
-      if (now) now.compared = before;
+      // Nothing is said to be nothing, even beside a masked total: a masked number has rows.
+      if (now && !isNothing(result.previousTotal)) now.compared = before;
     }
     putPoints(result.points, null, null);
     result.series?.forEach(({ points }, series) => {
@@ -617,8 +622,7 @@ export function modelOf(
         // A number that is shown tells it itself.
         if (points.some(({ value, previous }) => value || previous)) return;
         const both = [now, rowsOf(part, true)].flatMap((cell) => cell ?? []);
-        // Of no layer: its number is not one that a page may show.
-        const slot = { layer: '', from, range: null, where: new Map() };
+        const slot = { layer, from, range: null, where: new Map() };
         const either = newCell(`${name} ${JSON.stringify([block, rank])}`, slot, 'count');
         either.least = leastOf(part);
         const terms = [...both.map((cell) => ({ cell, by: 1 })), { cell: either, by: -1 }];

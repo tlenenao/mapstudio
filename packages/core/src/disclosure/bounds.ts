@@ -3,8 +3,10 @@
 export type Unknown = {
   // The least that it can be.
   low: number;
-  // The same, as long as the others allow it: what the numbers that are shown say, then what is only supposed.
+  // The same, as long as the others allow it: what the numbers that are shown say, then what the names of a list say,
+  // then what is only supposed.
   more?: number;
+  named?: number;
   supposed?: number;
   // It is a multiple of this. 0: any number.
   step: number;
@@ -136,8 +138,9 @@ function answerOf(
   const read = sized(given, all);
   if (!read) return null;
   const { units, rows } = read;
-  const some = given.map(({ low, more = 0, supposed = 0, step }, rank) => ({
-    ...{ low, more: Math.max(low, more), supposed: Math.max(low, more, supposed), step },
+  const some = given.map(({ low, more = 0, named = 0, supposed = 0, step }, rank) => ({
+    ...{ low, more: Math.max(low, more), named: Math.max(low, more, named), step },
+    supposed: Math.max(low, more, named, supposed),
     unit: units[rank] as number,
   }));
   const tableOf = (unknowns: readonly Measured[], of: readonly Sized[]): Table =>
@@ -162,10 +165,12 @@ function answerOf(
       ...one,
       low: one.supposed > 0 ? Math.max(one.supposed, one.step) : 0,
     }));
+    // A number may hide that there is nothing: this must not cost what the names say.
+    const named = some.map((one) => ({ ...one, low: one.named > 0 ? Math.max(one.named, one.step) : 0 }));
     const sure = some.map((one) => ({ ...one, low: one.more }));
     const ones = some.map((one) => ({ ...one, low: Math.max(one.low, Math.min(1, one.supposed)) }));
     const solved = (of: readonly Sized[]) => {
-      for (const least of [whole, sure, ones, zeros]) {
+      for (const least of [whole, named, sure, ones, zeros]) {
         const next = pinnedTogether(least, tableOf(least, of), budget);
         if (next) return next;
       }

@@ -301,7 +301,8 @@ export function answer(
     const field = some.dimension;
     const size = (key: string) =>
       countsOf((atom) => codeOf(atom, field) === key, inside).at(below ? 1 : 0) as number;
-    const past = (key: string) => (compared ? countsOf((atom) => codeOf(atom, field) === key, before)[0] : 0);
+    const past = (key: string) =>
+      compared ? countsOf((atom) => codeOf(atom, field) === key, before).at(below ? 1 : 0) : 0;
     const all = [...new Set(world.map((atom) => codeOf(atom, field) as string))].filter(
       (key) => size(key) || past(key),
     );

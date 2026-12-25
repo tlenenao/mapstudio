@@ -622,6 +622,20 @@ describe('a group that is named has rows', () => {
     expect(maskedIn({ list, count: figure(at3(REPAIRS), 3) })).not.toEqual({});
   });
 
+  test('nothing the year before is still told beside a total that the page hides', () => {
+    const february = { period: { from: '2020-02-01', to: '2020-02-29' }, compare: 'previous-year' } as const;
+    const after = (previousTotal: number) => {
+      // 2 repairs in January and March.
+      const page = new Map([
+        ['quarter', figure(at3(REPAIRS), 12, { period: QUARTER_1 })],
+        ['february', figure(at3(REPAIRS), 10, { ...february, previousTotal })],
+      ]);
+      return protect(page).results.get('february');
+    };
+    expect(after(0)).toMatchObject({ total: null, totalMasked: true, previousTotal: 0 });
+    expect(after(8)).toMatchObject({ total: null, totalMasked: true, previousTotalMasked: true });
+  });
+
   const HALF = { from: '2020-01-01', to: '2020-06-30' };
   const inJanuary = { period: { from: '2020-01-01', to: '2020-01-31' } };
   const costs = (...values: (number | null)[]) =>

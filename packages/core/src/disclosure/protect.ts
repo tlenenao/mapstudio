@@ -94,7 +94,7 @@ export function protect(shown: ReadonlyMap<string, Shown>, zonings: readonly Zon
     const next = blank(result);
     // Its own answer may come back.
     if (JSON.stringify(next) === JSON.stringify(result)) continue;
-    keys.set(id, new Set(placesOf(id, result).map((place) => nameOf(result, place))));
+    keys.set(id, namesOf(result, placesOf(id, result)));
     results.set(id, next);
   }
   // Even without any number, some cannot be read.
@@ -114,7 +114,10 @@ export function protect(shown: ReadonlyMap<string, Shown>, zonings: readonly Zon
     // Until nothing more is found; then once more from the results.
     for (let more = true; more; ) {
       const next = toMask(model, thresholds, budget);
-      for (const place of next.found) found.add(place);
+      for (const place of next.found) {
+        found.add(place);
+        if (place.point === null && place.compared) found.add(place.compared);
+      }
       for (const block of next.whole) {
         unchecked.add(block);
         for (const place of placesOf(block, results.get(block) as DataResult)) found.add(place);
@@ -133,7 +136,7 @@ export function protect(shown: ReadonlyMap<string, Shown>, zonings: readonly Zon
       const result = results.get(block) as DataResult;
       const names = keys.get(block) ?? new Set();
       keys.set(block, names);
-      for (const place of places) names.add(nameOf(result, place));
+      for (const name of namesOf(result, places)) names.add(name);
       results.set(block, mask(result, places));
     }
   }
@@ -218,11 +221,18 @@ function placesOf(block: string, result: DataResult): At[] {
     points.flatMap(({ masked }, point) => (masked ? [] : [{ ...at, series, point }]));
   return [
     ...(result.totalMasked ? [] : [at]),
+    ...(result.previousTotal == null ? [] : [{ ...at, previous: true }]),
     ...inside(result.points, null),
     ...(result.series ?? []).flatMap(({ points }, series) => inside(points, series)),
   ];
 }
 
+/** The comparison of a total goes with it, and is not named then. */
+function namesOf(result: DataResult, places: readonly At[]): Set<string> {
+  const names = new Set(places.map((place) => nameOf(result, place)));
+  if (names.has('*')) names.delete('previous:*');
+  return names;
+}
 function nameOf({ points, series }: DataResult, place: At): string {
   const column = place.series === null ? undefined : series?.[place.series];
   const point = place.point === null ? '*' : ((column?.points ?? points)[place.point]?.key as string);
@@ -251,9 +261,10 @@ function mask(result: DataResult, places: readonly At[]): DataResult {
     changed.series = result.series.map((one, i) => ({ ...one, points: maskIn(one.points, i) }));
   for (const { point, previous } of places) {
     if (point !== null) continue;
-    if (!previous) Object.assign(changed, { total: null, totalMasked: true });
-    if (previous || changed.previousTotal != null)
-      Object.assign(changed, { previousTotal: null, previousTotalMasked: true });
+    Object.assign(
+      changed,
+      previous ? { previousTotal: null, previousTotalMasked: true } : { total: null, totalMasked: true },
+    );
   }
   return orderShown(changed);
 }
@@ -360,7 +371,12 @@ function toMask(
         seen.add(equation);
         const { terms, total, quotient } = equation;
         const unknowns = terms.filter(({ cell }) => isUnknown(cell)).length;
-        if (quotient && visible(quotient).length > 0) choices.push({ unknowns, value: 0, cell: quotient });
+        // « No rows » is a zero.
+        if (quotient && visible(quotient).length > 0) {
+          if (terms.length === 1 && terms[0]?.cell === (quotient.parts?.below ?? terms[0]?.cell))
+            nearZeros.push(quotient);
+          else choices.push({ unknowns, value: 0, cell: quotient });
+        }
         for (const { cell } of terms) {
           if (cell.value === undefined) {
             const reason = via.get(cell);
@@ -461,15 +477,19 @@ function solve(
   peel();
   const { rows, loose } = withoutEmpty(left, sumOf);
 
-  // A total that nothing else limits says nothing of its parts. Nor do several sums of one total, when each of them
-  // has a rest of its own: whatever the parts are, the total may be larger, and each rest is what is missing.
+  // A total that nothing else limits, not even a least number of rows, says nothing of its parts. Nor do several sums
+  // of one total, when each of them has a rest of its own: whatever the parts are, the total may be larger, and each
+  // rest is what is missing.
   const uses = new Map<Cell, Set<Part>>();
   for (const one of rows)
     for (const { cell } of one.unknowns) uses.set(cell, (uses.get(cell) ?? new Set()).add(one));
   const isFree = (cell: Cell) => !cell.hidden && readerOf(cell) === undefined;
   const hasRest = ({ equation: { total }, unknowns }: Part) =>
     unknowns.some(({ cell, by }) => cell !== total && by > 0 && isFree(cell) && uses.get(cell)?.size === 1);
-  const totals = new Set(rows.flatMap(({ equation: { total } }) => (total && isFree(total) ? [total] : [])));
+  const hasLeast = (cell: Cell) => (rowsOf.get(cell) ?? 0) > 0 || (supposed.get(cell) ?? 0) > 0;
+  const totals = new Set(
+    rows.flatMap(({ equation: { total } }) => (total && isFree(total) && !hasLeast(total) ? [total] : [])),
+  );
   const dropped = new Set<Part>();
   for (let before = -1; before !== dropped.size; ) {
     before = dropped.size;
@@ -508,6 +528,7 @@ function solve(
     inside.map((cell) => ({
       low: leasts.get(cell) ?? 0,
       more: (cell.kind === 'count' && rowsOf.get(cell)) || 0,
+      named: cell.kind === 'count' ? cell.least : 0,
       supposed: (cell.kind === 'count' && supposed.get(cell)) || 0,
       step: cell.kind === 'count' ? (steps.get(cell) ?? 1) : 0,
     })),
@@ -544,7 +565,7 @@ type Part = { equation: Equation; unknowns: Equation['terms'] };
 function withoutEmpty(left: readonly Part[], sumOf: (equation: Equation) => number) {
   const uses = new Map<Cell, number>();
   for (const { unknowns } of left) for (const { cell } of unknowns) uses.set(cell, (uses.get(cell) ?? 0) + 1);
-  const isApart = ({ hidden, places }: Cell) => !hidden && places.length === 0;
+  const isApart = ({ hidden, least, places }: Cell) => !hidden && least === 0 && places.length === 0;
   const empty = new Set([...uses.keys()].filter(isApart));
   const all = left.map((one) => ({ ...one, value: sumOf(one.equation) }));
   const restOf = ({ equation: { total, quotient }, unknowns }: Part) =>

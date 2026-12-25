@@ -1,8 +1,9 @@
-import { protect } from '@mapstudio/core';
+import { type Indicator, protect } from '@mapstudio/core';
 import { describe, expect, test } from 'vitest';
 import { hunt, randomSeeds } from '../../../core/src/disclosure/testing/hunt.ts';
 import {
   answers,
+  FAILURE_RATE,
   MEAN_MINUTES,
   MINUTES,
   REGION_OF,
@@ -28,6 +29,7 @@ const TELLING: Record<Family, number[]> = {
   mixed: [50135, 50136, 50344, 50498, 50508],
   spreads: [50015, 50100, 50231, 50333, 50629],
   versus: [50124, 50138, 50154, 50276, 50333],
+  few: [20, 27, 51, 74, 91],
 };
 test.each(Object.entries(TELLING) as [Family, number[]][])(
   'pages that gave something away no longer do: %s',
@@ -47,6 +49,7 @@ test.each([
   ['sums', [100309, 220125, 500711, 501445]],
   ['costs', [800733]],
   ['mixed', [200090]],
+  ['few', [587]],
 ] as [Family, number[]][])('pages that were left open are closed: %s', (family, seeds) => {
   expect(hunt(family, seeds, engine).found).toEqual([]);
 });
@@ -113,15 +116,24 @@ describe('two blocks that gave a single table away', () => {
     expect(means?.points.map(({ masked }) => masked)).toEqual([true, true]);
   });
 
-  test('each zone of a list has a repair, in one of the two periods', () => {
+  const at3 = (indicator: Indicator) => ({ ...indicator, disclosureThreshold: 3 });
+  // Beside the number of repairs of everything, or of the region: that is what a reference shows.
+  test.each(
+    [REPAIRS, MINUTES, MEAN_MINUTES, FAILURE_RATE].flatMap((indicator) =>
+      [null, { level: 'region', code: 'R1' }].map((entity) => [indicator.id, entity, indicator] as const),
+    ),
+  )('each zone of a list has a repair, in one of the two periods: %s, %o', (_, entity, indicator) => {
     const page = (...world: World) =>
       protect(
         answers(
           world,
           [
-            { ...plain, indicator: at3, by: none, period: { from: '2023-01-01', to: '2024-06-30' } },
             {
-              ...{ ...plain, indicator: at3, by: by('zone'), compared: true },
+              ...{ ...plain, indicator: at3(REPAIRS), by: none, entity },
+              period: { from: '2023-01-01', to: '2024-06-30' },
+            },
+            {
+              ...{ ...plain, indicator: at3(indicator), by: by('zone'), compared: true },
               period: { from: '2024-02-01', to: '2024-02-29' },
             },
           ],
@@ -129,9 +141,15 @@ describe('two blocks that gave a single table away', () => {
         ),
         ZONINGS,
       ).added;
-    const at3 = { ...REPAIRS, disclosureThreshold: 3 };
-    const three = [some('A', '2023-02', 1), some('B', '2024-02', 1), some('C', '2024-02', 1)];
-    expect(page(...three)).toEqual([{ block: 'block-0', keys: ['*'] }]);
-    expect(page(...three, some('A', '2024-05', 1))).toEqual([]);
+    // 3 repairs in 3 zones, wherever the empty period is.
+    for (const months of [
+      ['2023-02', '2024-02', '2024-02'],
+      ['2023-02', '2023-02', '2023-02'],
+      ['2024-02', '2024-02', '2024-02'],
+    ]) {
+      const three = ['A', 'B', 'C'].map((zone, i) => some(zone, months[i] as string, 1));
+      expect(page(...three)).toContainEqual({ block: 'block-0', keys: ['*'] });
+      expect(page(...three, some('A', '2024-05', 2))).toEqual([]);
+    }
   });
 });

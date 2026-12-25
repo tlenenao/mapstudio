@@ -17,6 +17,7 @@ const TELLING: Record<Family, number[]> = {
   mixed: [19, 43, 60, 74],
   spreads: [27, 36, 57, 74],
   versus: [39, 74, 105, 121],
+  few: [12, 27, 57, 70],
 };
 test.each(Object.entries(TELLING) as [Family, number[]][])(
   'pages that gave something away no longer do: %s',

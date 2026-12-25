@@ -64,6 +64,8 @@ type Family = {
   spread?: number;
   // Some blocks cover both a period and the one that it is compared with.
   isLong?: boolean;
+  // One row or two for each zone, and the number of rows of the longer period.
+  isFew?: boolean;
 };
 const plain: Family = {
   indicators: [REPAIRS, REPAIRS, FAILURES],
@@ -121,6 +123,13 @@ export const FAMILIES = {
     entities: [null, null, R1, A],
     ...{ split: 4, periods: 2, compared: 2, isLong: true },
   },
+  // One or two repairs for each zone, in compared lists, beside their number in a period that has both.
+  few: {
+    indicators: [MINUTES, MEAN_MINUTES, FAILURE_RATE, REPAIRS],
+    by: [NONE, ZONE, ZONE, ZONE, REGION, KIND],
+    entities: [null, null, null, R1],
+    ...{ split: 0, periods: 2, compared: 1, isLong: true, isFew: true },
+  },
 } satisfies Record<string, Family>;
 
 export type SmallPage = { world: World; shown: Map<string, Shown>; threshold: number };
@@ -134,12 +143,25 @@ export function smallPage(name: keyof typeof FAMILIES, seed: number, engine: Eng
   const kinds = ['x', 'y', 'z'].slice(0, 1 + next(3));
   const months = ['2024-02', '2024-01', '2024-04', '2023-02', '2023-04'].slice(0, family.periods > 1 ? 5 : 1);
   const size = pick([2, 4, 9]);
+  const few =
+    family.isFew &&
+    new Set(
+      zones.flatMap((zone) =>
+        Array.from({ length: next(4) === 0 ? 2 : 1 }, () =>
+          [pick(months), zone, pick(kinds), next(2) === 0].join(),
+        ),
+      ),
+    );
   const world = MONTHS.flatMap((month) =>
     zones.flatMap((zone, i) =>
       kinds.flatMap((kind) =>
         [false, true].map((failed) => {
-          const count =
-            months.includes(month) && next(3) > 0 ? Math.floor(next(size * (i + 1)) / (failed ? 2 : 1)) : 0;
+          const isSome = !few && months.includes(month) && next(3) > 0;
+          const count = few
+            ? Number(few.has([month, zone, kind, failed].join()))
+            : isSome
+              ? Math.floor(next(size * (i + 1)) / (failed ? 2 : 1))
+              : 0;
           const least = family.isFree ? 0 : count;
           const minutes = count === 0 ? 0 : least + next(3 * count);
           return { zone, kind, month, failed, count, minutes };
@@ -171,7 +193,15 @@ export function smallPage(name: keyof typeof FAMILIES, seed: number, engine: Eng
     const ofMinutes = indicator.measure.kind === 'sum' || indicator.measure.kind === 'mean';
     if (family.spread && ofMinutes && !split && by.kind !== 'none' && next(family.spread) === 0)
       return { ...one, spread: true };
-    if (family.isLong && by.kind !== 'time' && next(3) === 0)
+    if (few && i === 0)
+      return {
+        ...one,
+        indicator: { ...REPAIRS, disclosureThreshold: threshold },
+        by: NONE,
+        period: LONG,
+        compared: false,
+      };
+    if (family.isLong && !few && by.kind !== 'time' && next(3) === 0)
       return { ...one, period: LONG, compared: false };
     return one;
   });
@@ -341,12 +371,13 @@ export function read({ world, shown, threshold }: SmallPage, patience = PATIENT)
           repairs((a) => test(a) && (below ?? top)(a)),
           0,
         );
-    for (const { test, least } of named)
-      limit(
-        repairs((a) => test(a) && (below ?? top)(a)),
-        least,
-        Infinity,
-      );
+    for (const { test, least } of named) {
+      const weights = repairs((a) => test(a) && (below ?? top)(a));
+      limit(weights, least, Infinity);
+      // In both periods together, when the list is compared: no number of the page has this one.
+      const count = worthOf(weights);
+      if (count < threshold) targets.push({ name: `${block} named`, weights: [weights], step: 1 });
+    }
     for (const { test, value, masked, beside, crossed, place } of numbers) {
       const name = `${block} ${place}`;
       const some = repairs((atom) => test(atom) && top(atom));
