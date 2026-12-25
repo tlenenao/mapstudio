@@ -1,3 +1,4 @@
+import { withPageThreshold } from '../disclosure/threshold.ts';
 import type { LayerFacts } from '../map/layer.ts';
 import {
   canReadAddress,
@@ -5,6 +6,7 @@ import {
   hostOf,
   isVectorTiles,
   isWholeService,
+  layerId,
   sameLayer,
   sameTarget,
   type Target,
@@ -50,15 +52,31 @@ type Reader = Pick<Indicator, 'id' | 'name' | 'disclosureThreshold'> & {
   source: { layerUrl: string };
   references: readonly { source: { layerUrl: string } | null }[];
 };
-/** The layers whose rows an indicator reads while it hides its small numbers. Every version counts: see `readersOf`. */
-export const protectedLayers = (indicators: readonly Reader[]): ProtectedLayer[] =>
-  indicators.flatMap(({ id, name, source, references, disclosureThreshold: threshold }) =>
-    threshold === null
-      ? []
-      : [source, ...references.map((reference) => reference.source)].flatMap((one) =>
-          one ? [{ url: one.layerUrl, indicator: id, name, threshold }] : [],
-        ),
+/**
+ * The layers whose rows an indicator reads while it hides its small numbers. Every version counts: see `readersOf`.
+ * An indicator without a threshold has one for its figures when it is compared to a protected layer: the map of its
+ * own layer then follows the same rule. It is the one to sign for, unless the layer has as much by itself.
+ */
+export function protectedLayers(indicators: readonly Reader[]): ProtectedLayer[] {
+  const raised = withPageThreshold(
+    indicators.map((indicator) => ({ indicator, spread: false })),
+    [],
   );
+  const all = indicators.map(({ id, name, source, references, disclosureThreshold: own }, i) => ({
+    ...{ id, name, own: own ?? 0, shared: raised[i]?.disclosureThreshold ?? 0 },
+    urls: [source, ...references.map((one) => one.source)].flatMap((one) => (one ? [one.layerUrl] : [])),
+  }));
+  const highest = new Map<string, number>();
+  for (const { own, urls } of all)
+    for (const url of urls) highest.set(layerId(url), Math.max(highest.get(layerId(url)) ?? 0, own));
+  return all.flatMap(({ id, name, own, shared, urls }) => {
+    const isLinked = new Set(urls.map(layerId)).size > 1;
+    return urls.flatMap((url) => {
+      const threshold = isLinked && (highest.get(layerId(url)) ?? 0) < shared ? shared : own;
+      return threshold > 0 ? [{ url, indicator: id, name, threshold }] : [];
+    });
+  });
+}
 
 /** A signature that no longer opens what it was given for. */
 export const signatureSchema = z.strictObject({

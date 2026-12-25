@@ -22,6 +22,7 @@
   - Une infographie déjà enregistrée s'ouvre sans rien perdre. Un bloc refusé dit ce qu'il faut retirer de la page, et l'export attend.
   - Un regroupement qui n'est pas un zonage a besoin de la liste de ses valeurs dans le catalogue.
   - Un bloc ne peut pas réunir les groupes d'une source protégée et ceux d'une autre source.
+  - **La carte d'une couche suit la règle de ses chiffres.** Une couche qui sert dans un indicateur dont les chiffres sont protégés est protégée, même si elle n'y est qu'une référence ou un dénominateur, et même si l'indicateur n'a pas de seuil à lui : `Outils` sans seuil, comparé à `Réparations` au seuil 5, ferme la carte des deux couches. Une signature de l'indicateur qui apporte le seuil l'ouvre. La couche d'un zonage, qui donne les contours et la population, n'est la source d'aucun indicateur et reste ouverte.
   - Sur une couche, un seuil ne baisse plus : une valeur saisie trop haut y reste. Il en est de même pour les cartes : toutes les versions publiées protègent leur couche, et seule une signature l'ouvre. L'administration dit combien d'autres indicateurs sont touchés. Un seuil publié vaut pour une page déjà ouverte à sa prochaine ouverture.
   - Si l'adresse d'un indicateur protégé est illisible, son seuil vaut pour toutes les couches.
   - Le centile de « Autres » est calculé sur les lignes, donc jamais refusé d'après les données.

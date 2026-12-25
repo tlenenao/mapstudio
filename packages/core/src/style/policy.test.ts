@@ -407,6 +407,50 @@ test('an indicator that hides small numbers protects its layer and those it is c
   expect(protectedLayers([{ ...indicator, disclosureThreshold: null }])).toEqual([]);
 });
 
+test('the map of a layer follows the rule of its figures: a reference to a protected layer protects it', () => {
+  const FAR = URL.replace('Repairs', 'Far');
+  const reading = (id: string, threshold: number | null, ...urls: string[]) => {
+    const [source, ...references] = urls.map((layerUrl) => ({ layerUrl, label: '' }));
+    return {
+      ...{
+        id,
+        name: id,
+        disclosureThreshold: threshold,
+        source: source as { layerUrl: string; label: string },
+      },
+      references: references.map((one) => ({ id: 'r', label: 'R', level: null, source: one })),
+    };
+  };
+  const at = (url: string, indicator: string, threshold: number) => ({
+    url,
+    indicator,
+    name: indicator,
+    threshold,
+  });
+  const pannes = reading('pannes', 5, URL);
+  const linked = reading('linked', null, OTHER, URL);
+  expect(protectedLayers([pannes, linked, reading('plain', null, OTHER), reading('far', null, FAR)])).toEqual(
+    [
+      // One signature opens each layer: nothing more to sign for the first one.
+      ...[at(URL, 'pannes', 5), at(OTHER, 'linked', 5)],
+    ],
+  );
+  // From one layer to the next, and up to the highest threshold.
+  const low = reading('low', 3, FAR, OTHER);
+  expect(protectedLayers([low, linked, pannes])).toEqual([
+    ...[at(FAR, 'low', 5), at(OTHER, 'low', 5), at(OTHER, 'linked', 5), at(URL, 'pannes', 5)],
+  ]);
+  const problems = (policies: LayerPolicy[]) =>
+    policyProblems({ setting: neutralLayer('one', OTHER), facts: 'map-not-seen' }, policies, {
+      ...SETTINGS,
+      protectedLayers: protectedLayers([pannes, linked]),
+    });
+  expect(problems([])).toEqual([{ path: 'url', kind: 'protected' }]);
+  const signed = { ...OPEN, layer: OTHER, showsProtected: [{ indicator: 'linked', threshold: 5 }] };
+  expect(problems([signed])).toEqual([]);
+  expect(signaturesToReview([signed], [pannes, linked])).toEqual([]);
+});
+
 test('a policy is closed', () => {
   for (const good of [OPEN, SIGNED]) expect(layerPolicySchema.parse(good)).toEqual(good);
   const { showsProtected: _, ...unsigned } = OPEN;

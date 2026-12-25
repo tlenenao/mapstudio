@@ -235,6 +235,18 @@ describeWithDatabase('the policies of the layers', () => {
     await publish(dana, indicator({ version: 2 }), 'indicator');
     expect((await exported(reader, url, 2)).status).toBe(200);
   });
+  test('a layer compared to a protected one is protected too, until it is signed', async () => {
+    const url = await open(reader, withMap(PLAIN_MAP));
+    await publish(dana, indicator(), 'indicator');
+    expect((await exported(reader, url)).status).toBe(200);
+    const [source, compared] = [TOOLS, REPAIRS].map((layerUrl) => ({ layerUrl, label: 'Suivi' }));
+    const references = [{ id: 'all', label: 'Tout', level: null, source: compared }];
+    const tools = indicator({ ...{ id: 'tools', disclosureThreshold: null }, source, references });
+    await publish(dana, tools, 'indicator');
+    expect(await exported(reader, url)).toEqual(refused({ kind: 'protected', layer: 'one' }));
+    await publish(ada, policy(TOOLS, { showsProtected: [{ indicator: 'tools', threshold: 5 }] }));
+    expect((await exported(reader, url)).status).toBe(200);
+  });
   test('retiring an indicator does not open its layer', async () => {
     await publish(dana, indicator(), 'indicator');
     const url = await open(reader, withMap(SECRET_MAP));

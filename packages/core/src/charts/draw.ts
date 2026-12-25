@@ -34,11 +34,19 @@ export const element = (
 // Control characters make a document invalid, and direction overrides would reverse what follows.
 const UNWANTED = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069\ufffe\uffff ]+/gu;
 const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
+/** Ends the name of several groups that share one number. */
+export const TOGETHER = ' ensemble';
 // One line of readable text, of a length that can be measured many times.
 export function clean(text: string, limit = 200): string {
-  const line = text.slice(0, limit).replace(UNWANTED, ' ').trim();
+  const isCut = text.length > limit;
+  // Without this word, the number of several groups would be read as that of the first one.
+  const end = isCut && text.endsWith(TOGETHER) ? TOGETHER : '';
+  const line = text
+    .slice(0, limit - end.length)
+    .replace(UNWANTED, ' ')
+    .trim();
   if (!VISIBLE.test(line)) return '';
-  return text.length > limit ? `${line}…` : line;
+  return isCut ? `${line}…${end}` : line;
 }
 
 export type TextOptions = { size?: number; weight?: 400 | 700; fill?: string; anchor?: 'middle' | 'end' };
@@ -171,11 +179,9 @@ function beginning(text: string, width: number, measure: Measure, end = ''): str
   }
   return parts.slice(0, low).join('');
 }
-/** Ends the name of several groups that share one number. */
-export const TOGETHER = ' ensemble';
 export function shorten(text: string, width: number, measure: Measure): string {
   if (measure(text) <= width) return text;
-  // Without this word, the number of several groups would be read as that of the first one.
+  // As in `clean`.
   const group = text.endsWith(TOGETHER) && middleCut(text, width, measure, 1);
   if (group) return group.join('');
   const start = beginning(text, width, measure, '…').trimEnd();
