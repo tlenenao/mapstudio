@@ -22,7 +22,7 @@ import { type Portal, signIn } from './portal.ts';
 // What a tool can see, on each screen and in each state: part of the faults only. It does not replace an audit.
 
 // A window of 1280 × 800 at a zoom of 200 %, for a person who asked for less motion.
-// Each on its own, so that the machines of the CI share them.
+// Each on its own, so that the workers of a machine share them.
 test.describe.configure({ mode: 'parallel' });
 test.use({ viewport: { width: 640, height: 400 }, contextOptions: { reducedMotion: 'reduce' } });
 
