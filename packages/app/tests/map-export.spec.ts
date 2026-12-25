@@ -67,8 +67,11 @@ async function open(page: Page, count: number) {
 async function bodiesOf(page: Page) {
   const bodies: ExportRequest[] = [];
   await page.route('**/api/definitions/*/exports', (route) => {
-    bodies.push(route.request().postDataJSON() as ExportRequest);
-    return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' });
+    const body = route.request().postDataJSON() as ExportRequest;
+    bodies.push(body);
+    return body.output === 'svg'
+      ? route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' })
+      : route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' });
   });
   return bodies;
 }
@@ -102,7 +105,8 @@ test('three maps are printed once for the same page, and the body names no layer
   // The same map, at the same place, whatever the file.
   const placeOf = (at: number) => {
     const { mapOptions, exportOptions } = maps.prints[at]?.webMap ?? {};
-    return { mapOptions, exportOptions };
+    // The SDK asks for the tags of a PDF only.
+    return { mapOptions, dpi: exportOptions?.dpi, size: exportOptions?.outputSize };
   };
   expect(placeOf(3)).toEqual(placeOf(0));
 
