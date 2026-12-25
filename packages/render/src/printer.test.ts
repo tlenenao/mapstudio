@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { Worker } from 'node:worker_threads';
 import { deflateSync } from 'node:zlib';
 import { convert, MAX_FILE_BYTES } from '@mapstudio/core';
-import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, type PDFRef, PDFString } from 'pdf-lib';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { blackenPdf, pageDrawing } from './printer/black.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
@@ -115,17 +115,52 @@ test('warns of a gradient and of transparency, wherever they are', async () => {
   expect(await warningsFor({ G: { ca: 1, CA: 1, BM: 'Normal', SMask: 'None' } })).toEqual([]);
 });
 test.each([
-  ['a layer that is off', { OFF: ['layer'] }, undefined, ['hidden-content']],
-  ['layers that are all shown', { OFF: [] }, undefined, []],
-  ['a text that is not painted', null, 'BT /F1 9 Tf 3 Tr (A) Tj ET', ['hidden-content']],
-  ['a text that only cuts', null, 'BT /F1 9 Tf 7 Tr (A) Tj ET', ['hidden-content']],
-  ['a text painted again', null, 'BT /F1 9 Tf 3 Tr 0 Tr (A) Tj ET', []],
-  ['a text painted after a state', null, 'q 3 Tr Q BT /F1 9 Tf (A) Tj ET', []],
-  ['an empty text', null, 'BT /F1 9 Tf 3 Tr () Tj ET', []],
-])('tells of what the printer would get and nobody sees: %s', async (_label, state, form, expected) => {
-  const sheet = await sheetPdf({ size, ...(form ? { form } : {}) });
-  if (state) sheet.catalog.set(name('OCProperties'), sheet.context.obj({ OCGs: [], D: state }));
+  ['a text that is not painted', 'BT /F1 9 Tf 3 Tr (A) Tj ET', ['hidden-content']],
+  ['a text that only cuts', 'BT /F1 9 Tf 7 Tr (A) Tj ET', ['hidden-content']],
+  ['a text painted again', 'BT /F1 9 Tf 3 Tr 0 Tr (A) Tj ET', []],
+  ['a text painted after a state', 'q 3 Tr Q BT /F1 9 Tf (A) Tj ET', []],
+  ['an empty text', 'BT /F1 9 Tf 3 Tr () Tj ET', []],
+])('tells of what the printer would get and nobody sees: %s', async (_label, form, expected) => {
+  const sheet = await sheetPdf({ size, form });
   expect((await prepared(sheet)).warnings).toEqual(expected);
+});
+// `Off` is not shown, `On` is. `Both` and `None` are shown with one of their layers.
+const layered = async (content: string, off = true) => {
+  const sheet = await sheetPdf({ size, content });
+  const { context } = sheet;
+  const [Off, On] = ['Notes', 'Roads'].map((label) =>
+    context.register(context.obj({ Type: 'OCG', Name: PDFString.of(label) })),
+  ) as [PDFRef, PDFRef];
+  const Both = { Type: 'OCMD', OCGs: [Off, On] };
+  const None = { Type: 'OCMD', OCGs: Off };
+  const own = sheet.getPage(0).node.Resources() as PDFDict;
+  own.set(name('Properties'), context.obj({ Off, On, Both, None }));
+  const drawings = own.lookup(name('XObject'), PDFDict);
+  const stream = context.stream('0 0 9 9 re f', { Type: 'XObject', Subtype: 'Form', OC: Off });
+  drawings.set(name('Fm1'), context.register(stream));
+  drawings.set(
+    name('Im1'),
+    context.register(context.stream('', { Type: 'XObject', Subtype: 'Image', OC: Off })),
+  );
+  sheet.catalog.set(name('OCProperties'), context.obj({ OCGs: [Off, On], D: { OFF: off ? [Off] : [] } }));
+  return (await prepared(sheet)).warnings;
+};
+test.each([
+  ['an area', '/OC /Off BDC 0 0 9 9 re f EMC', true],
+  ['a line', '/OC /Off BDC 0 0 m 9 9 l S EMC', true],
+  ['a picture', '/OC /Off BDC /Im0 Do EMC', true],
+  ['a text in a form', '/OC /Off BDC /Fm0 Do EMC', true],
+  ['what is inside a layer that is shown', '/OC /Off BDC /OC /On BDC 0 0 9 9 re f EMC EMC', true],
+  ['a form that is in the layer', '/Fm1 Do', true],
+  ['a picture that is in the layer', '/Im1 Do', true],
+  ['a group whose layers are all off', '/OC /None BDC 0 0 9 9 re f EMC', true],
+  ['a group with a layer that is shown', '/OC /Both BDC 0 0 9 9 re f EMC', false],
+  // As exports write the layers that they leave out.
+  ['nothing', '/OC /Off BDC q 0 0 9 9 re W n Q EMC 0 0 9 9 re f', false],
+  ['nothing, after a tag', '/P BMC EMC /OC /On BDC 0 0 9 9 re f EMC', false],
+])('a layer that is off is told when it holds something: %s', async (_label, content, isTold) => {
+  expect(await layered(content)).toEqual(isTold ? ['hidden-content'] : []);
+  expect(await layered(content, false)).toEqual([]);
 });
 test('a text drawn in a form takes the way to paint of what draws it', async () => {
   const sheet = await sheetPdf({ size, content: '3 Tr /Fm0 Do' });

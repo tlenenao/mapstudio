@@ -42,7 +42,7 @@ export function* everything(pdf: PDFDocument): Generator<PDFDict | PDFArray> {
 }
 
 const KINDS = ['fills', 'lines', 'pictures', 'glyphs'] as const;
-// `isHidden`: a text that is written without being painted.
+// `isHidden`: something is there that nobody sees: a text without paint, or what a layer that is off holds.
 type Counts = Record<(typeof KINDS)[number], number> & { isHidden?: true };
 const FILLS = new Set(['f', 'F', 'f*', 'B', 'B*', 'b', 'b*']);
 const LINES = new Set(['S', 's', 'B', 'B*', 'b', 'b*']);
@@ -57,7 +57,7 @@ const byteLength = (text: string): number =>
     : Math.ceil(text.replace(/[^0-9A-Fa-f]/g, '').length / 2);
 
 type Matrix = [number, number, number, number, number, number];
-type Place = { matrix: Matrix; clip: Box; mode: number };
+type Place = { matrix: Matrix; clip: Box; mode: number; isOff: boolean };
 const PLAIN: Matrix = [1, 0, 0, 1, 0, 0];
 // First `inner`, then `outer`.
 const compose = (inner: Matrix, outer: Matrix): Matrix => {
@@ -93,6 +93,20 @@ const numbersOf = <T extends number[]>(list: PDFObject | undefined, size: number
     ? (list.asArray().map((_, i) => list.lookup(i, PDFNumber).asNumber()) as T)
     : null;
 
+/** Whether a layer, or a group of layers, is not shown. `overlay` lists each layer that is off. */
+function layersOff(pdf: PDFDocument): (layer: PDFObject | undefined) => boolean {
+  const state = dictOf(dictOf(pdf.catalog.lookup(name('OCProperties')))?.lookup(name('D')));
+  const listOf = (list: PDFObject | undefined) =>
+    list instanceof PDFArray ? list.asArray().map((_, i) => list.lookup(i)) : [list];
+  const off = new Set(listOf(state?.lookup(name('OFF'))).filter(Boolean));
+  return (layer) => {
+    if (off.size === 0 || !layer) return false;
+    // ponytail: a group is shown with any of its layers, its usual rule. The others (P, VE) are not read.
+    const group = dictOf(layer)?.lookup(name('OCGs'));
+    return group ? listOf(group).every((one) => off.has(one)) : off.has(layer);
+  };
+}
+
 /**
  * What the page paints, forms included, as often as they are drawn, except what is wholly outside the sheet or its
  * clip: Ghostscript leaves it out. A gradient counts as the picture it becomes. `allGlyphs` counts the hidden ones too:
@@ -102,6 +116,7 @@ const numbersOf = <T extends number[]>(list: PDFObject | undefined, size: number
 export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
   const page = pageDrawing(pdf);
   const total: Counts = { fills: 0, lines: 0, pictures: 0, glyphs: 0 };
+  const isOff = layersOff(pdf);
   let read = 0;
 
   const draw = ({ source, resources }: Drawing, place: Place, depth: number): void => {
@@ -118,6 +133,9 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
     let from: [number, number] | null = null;
     let clips = false;
     let line = PLAIN;
+    // For each mark that is open, whether it is that of a layer that is off.
+    const marks: boolean[] = [];
+    const isUnseen = () => place.isOff || marks.includes(true);
     const patternOf = (operand: string) => {
       if (!operand.startsWith('/')) return 0;
       const kind = dictOf(resource(resources, 'Pattern', operand.slice(1)))?.lookup(name('PatternType'));
@@ -127,6 +145,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
       if ((allGlyphs && kind === 'glyphs') || seen(box, state.clip, margin)) total[kind] += count;
     };
     const addPicture = () => {
+      if (isUnseen()) total.isHidden = true;
       if (!isFlat(state.matrix)) add('pictures', aroundBox(NOWHERE, state.matrix, [0, 0, 1, 1]));
     };
     const newLine = (x: number, y: number) => {
@@ -142,6 +161,13 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           break;
         case 'Q':
           state = stack.pop() ?? state;
+          break;
+        case 'BMC':
+        case 'BDC':
+          marks.push(operands[0]?.text === '/OC' && isOff(resource(resources, 'Properties', last.slice(1))));
+          break;
+        case 'EMC':
+          marks.pop();
           break;
         case 'cm':
           state.matrix = compose([0, 1, 2, 3, 4, 5].map(number) as Matrix, state.matrix);
@@ -223,7 +249,10 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
         case 'TJ': {
           if (operator === "'" || operator === '"') newLine(0, -state.leading);
           // 3: neither filled nor drawn. 7: it only cuts what follows.
-          if (state.mode % 4 === 3 && operands.some(({ text }) => /^[(<]/.test(text) && byteLength(text) > 0))
+          if (
+            (state.mode % 4 === 3 || isUnseen()) &&
+            operands.some(({ text }) => /^[(<]/.test(text) && byteLength(text) > 0)
+          )
             total.isHidden = true;
           // Ghostscript draws the letters of a gradient in another way.
           if (state.fill === 2) break;
@@ -235,6 +264,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           break;
         }
         case 'sh':
+          if (isUnseen()) total.isHidden = true;
           add('pictures', state.clip);
           break;
         case 'ID':
@@ -242,7 +272,9 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           break;
         case 'Do': {
           const object = resource(resources, 'XObject', last.slice(1));
+          const isLeftOut = object instanceof PDFRawStream && isOff(object.dict.lookup(name('OC')));
           if (!(object instanceof PDFRawStream && isDrawing(object))) {
+            if (isLeftOut) total.isHidden = true;
             addPicture();
             break;
           }
@@ -252,7 +284,11 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           );
           const box = numbersOf<Box>(object.dict.lookup(name('BBox')), 4);
           const clip = box ? shared(state.clip, aroundBox(NOWHERE, matrix, box)) : state.clip;
-          draw(drawingOf(object, page), { matrix, clip, mode: state.mode }, depth + 1);
+          draw(
+            drawingOf(object, page),
+            { matrix, clip, mode: state.mode, isOff: isUnseen() || isLeftOut },
+            depth + 1,
+          );
           break;
         }
       }
@@ -261,6 +297,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
       const [a, b, c, d] = state.matrix;
       const margin = (state.width / 2) * Math.max(Math.hypot(a, b), Math.hypot(c, d));
       if (path !== NOWHERE) {
+        if (operator !== 'n' && isUnseen()) total.isHidden = true;
         if (FILLS.has(operator)) add(state.fill === 2 ? 'pictures' : 'fills', path);
         if (LINES.has(operator) && state.stroke !== 2) add('lines', path, 1, margin);
       }
@@ -270,7 +307,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
       from = null;
     }
   };
-  draw(page, { matrix: PLAIN, clip: boxOf(pdf, 'MediaBox') ?? NOWHERE, mode: 0 }, 0);
+  draw(page, { matrix: PLAIN, clip: boxOf(pdf, 'MediaBox') ?? NOWHERE, mode: 0, isOff: false }, 0);
   return total;
 }
 

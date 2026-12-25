@@ -72,9 +72,6 @@ function mixSpotColours(pdf: PDFDocument): void {
 // What changes although the conversion succeeds. Our own drawings hold neither: they come from a map.
 function warningsOf(pdf: PDFDocument): ExportWarning[] {
   const warnings = new Set<ExportWarning>();
-  // `overlay` writes there each layer that is not shown.
-  const layers = pdf.catalog.lookupMaybe(name('OCProperties'), PDFDict)?.lookupMaybe(name('D'), PDFDict);
-  if (layers?.lookupMaybe(name('OFF'), PDFArray)?.size()) warnings.add('hidden-content');
   const plain = [undefined, name('Normal'), name('Compatible')];
   for (const dict of everything(pdf)) {
     if (dict instanceof PDFArray) continue;
@@ -104,7 +101,7 @@ export async function prepare(printed: Uint8Array, document: ComputedDocument) {
   const before = await source.save();
   // What is too long to check is refused now, not after Ghostscript.
   const { isHidden } = countObjects(await PDFDocument.load(before, { updateMetadata: false }));
-  if (isHidden && !warnings.includes('hidden-content')) warnings.push('hidden-content');
+  if (isHidden) warnings.push('hidden-content');
   return { before, warnings: warnings.sort() };
 }
 
