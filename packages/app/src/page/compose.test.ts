@@ -8,17 +8,20 @@ import {
   type DataResult,
   DEFAULT_THEME,
   type Definition,
+  formatIdSchema,
   neutralOptions,
   neutralRequest,
   pageOf,
   type SlotId,
   type SvgNode,
+  TEMPLATES,
 } from '@mapstudio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { moveBlock, removeBlocks } from '../editor/placement.ts';
 import { createEditorStore } from '../editor/store.ts';
 import { definitionOf, freeBlock, textBlock } from '../editor/testing.ts';
+import { texts } from '../texts.ts';
 import {
   type BlockData,
   type ComposeInput,
@@ -26,6 +29,7 @@ import {
   compose,
   createComposer,
   missingIn,
+  readingOrder,
 } from './compose.ts';
 import { contentOf } from './content.ts';
 import { fakeMeasurer, ready as readyWith } from './testing.ts';
@@ -108,6 +112,30 @@ describe('compose', () => {
       ...['title', 'k', 'constructor', 'm2', 'side', 'foot', 'low', 'high'],
     ]);
     expect(document).toMatchObject({ title: 'Sans titre', bleed: 3, metadata: { author: 'Amber' } });
+  });
+  it('follows the place of the blocks in every template and format, for the document as for the keyboard', async () => {
+    for (const { ref } of TEMPLATES)
+      for (const format of formatIdSchema.options) {
+        const definition = definitionOf(
+          textBlock('foot', 'footer', 0),
+          textBlock('side', 'side', 0),
+          { ...donut, id: 'chart', placement: grid('main', 0) },
+          kpi('k'),
+          textBlock('title', 'banner', 0),
+        );
+        definition.template.ref = ref;
+        definition.parameters.format = format;
+        const composition = await composed(definition, { k: ready(), chart: ready() });
+        const read = blocksOf(composition).map(({ id }) => id);
+        const keyboard = readingOrder(definition).map(({ id }) => id);
+        expect(read, `${ref}, ${format}`).toEqual(keyboard.filter((id) => read.includes(id)));
+        blocksOf(composition).forEach(({ id, rect: a }, i, all) => {
+          for (const { id: next, rect: b } of all.slice(i + 1)) {
+            const isUnder = a.y >= b.y + b.height - 0.01 && a.x < b.x + b.width && b.x < a.x + a.width;
+            expect(isUnder, `${ref}, ${format}: ${id} is read before ${next}`).toBe(false);
+          }
+        });
+      }
   });
   it('is called by its first main title, unless the author named it', async () => {
     const main = (id: string, order: number, ...words: string[]): Block => ({
@@ -217,6 +245,18 @@ describe('compose', () => {
   });
 
   describe('finds the problems', () => {
+    it('a name that is cut, but not one that ends with the same mark', async () => {
+      const told = async (label: string) =>
+        kinds(
+          await composed(definitionOf({ ...kpi('k'), label } as Block, sources('Atelier d’exemple')), {
+            k: ready(),
+          }),
+        );
+      expect(await told('Réparations, visites…')).toEqual([]);
+      expect(await told('Réparations de tous les ateliers '.repeat(30))).toEqual([
+        ['k', 'annotation', texts.blocks.cutName],
+      ]);
+    });
     const cited = sources('Source : Atelier d’exemple');
     it('none on a page without a fault', async () => {
       expect(kinds(await composed(definitionOf(kpi('k'), cited), { k: ready() }))).toEqual([]);

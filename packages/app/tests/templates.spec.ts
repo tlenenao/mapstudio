@@ -163,12 +163,12 @@ test('the keyboard moves a block into a slot that had given its place', async ({
   pageOf(start).blocks = [text('title', 'banner', 0, 'title'), text('a', 'main', 0), text('b', 'main', 1)];
   service.seed(ID, start);
   await open(page);
-  await page.locator('[data-frame="b"]').focus();
-  // From `main`, `side` is the next one.
-  await page.keyboard.press('ArrowDown');
+  await page.locator('[data-frame="a"]').focus();
+  // On this page, `side` is over `main`.
+  await page.keyboard.press('ArrowUp');
   await online(page);
   await expect
-    .poll(() => pageOf(service.find(ID).definition).blocks[2]?.placement)
+    .poll(() => pageOf(service.find(ID).definition).blocks[1]?.placement)
     .toMatchObject({ slot: 'side', order: 0 });
   await expect.poll(() => frames(page)).toEqual(['a', 'b', 'title']);
 });

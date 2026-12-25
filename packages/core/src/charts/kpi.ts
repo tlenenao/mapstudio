@@ -8,7 +8,7 @@ export const LARGEST = 4;
 const SMALLEST = 1.5;
 
 // `bottom`: where what is written ends.
-type Written = { nodes: SvgNode[]; bottom: number };
+type Written = { nodes: SvgNode[]; bottom: number; isCut: boolean };
 /** Draws a figure and its words, leaving `room` under them. Null: they do not fit. */
 export type Above = (room: number) => Written | null;
 
@@ -21,19 +21,28 @@ export function renderWith(
 ): SvgNode {
   const instead = result.total !== null ? null : result.totalMasked ? PROTECTED : noData(result.period);
   const trend = instead === null ? trendOf(result) : null;
-  const at = (change: Trend | null, isCut: boolean) =>
-    fit(context, context.body, (pen) => {
-      const above = (room: number) =>
-        draw({ ...pen, height: pen.height - room }, label, result, instead, change, isCut);
-      return add && instead === null ? add(pen, above) : (above(0)?.nodes ?? null);
-    });
-  // A smaller name rather than one cut short. The change goes before the text becomes too small.
-  return (
-    at(trend, false) ??
-    at(trend, true) ??
-    (trend && at(null, true)) ??
-    message(context, instead ?? 'Cadre trop petit pour ce chiffre')
-  );
+  // Of the last one drawn.
+  let last = { size: 0, isCut: false, change: trend };
+  const at = (change: Trend | null, most: 2 | 3, smallest?: number) =>
+    fit(
+      context,
+      context.body,
+      (pen) => {
+        const above = (room: number) => {
+          const written = draw({ ...pen, height: pen.height - room }, label, result, instead, change, most);
+          if (written) last = { size: pen.size, isCut: written.isCut, change };
+          return written;
+        };
+        return add && instead === null ? add(pen, above) : (above(0)?.nodes ?? null);
+      },
+      smallest,
+    );
+  // The change goes before the text becomes too small.
+  const drawn = at(trend, 2) ?? (trend && at(null, 2));
+  if (!drawn) return message(context, instead ?? 'Cadre trop petit pour ce chiffre');
+  // A name cut short has a third line. All the others are as they have always been.
+  const least = Math.min(last.size, context.least ?? Infinity);
+  return (last.isCut && at(last.change, 3, least)) || drawn;
 }
 export const renderKpi = (label: string, result: DataResult, context: DrawContext): SvgNode =>
   renderWith(label, result, context);
@@ -44,7 +53,7 @@ function draw(
   result: DataResult,
   instead: string | null,
   trend: Trend | null,
-  isCut: boolean,
+  most: 2 | 3,
 ): Written | null {
   const { total, decimals } = result;
   const { size, em, line, width, height } = pen;
@@ -58,8 +67,9 @@ function draw(
     value = formatNumber(total, { decimals, unit: '' });
     below = clean(`${name} (${unit})`, 260);
   }
-  const lines = wrap(below, width, isCut ? 2 : 3, pen.measure);
-  if (!isCut && lines.at(-1)?.endsWith('…') && !below.endsWith('…')) return null;
+  const lines = wrap(below, width, most, pen.measure);
+  const isCut = lines.join('').replaceAll(' ', '') !== below.replaceAll(' ', '');
+  if (isCut && most === 3) return null;
   const direction = trend && trendLines(pen, trend, result);
   const rest = (count: number) => lines.length * line + (count > 0 ? 0.3 * em + count * line : 0);
   for (const change of direction ? [direction.long, direction.short] : [[]]) {
@@ -79,7 +89,7 @@ function draw(
           (text, i) => void nodes.push(pen.write(1.1 * em, start + i * line + ASCENT * em, text, { fill })),
         );
       }
-      return { nodes, bottom: top + rest(change.length) };
+      return { nodes, bottom: top + rest(change.length), isCut };
     }
   }
   return null;

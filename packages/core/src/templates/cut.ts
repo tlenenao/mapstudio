@@ -1,5 +1,5 @@
 import { COLUMNS, gridOf, type PageShape, type Slots, shapeOfFormat } from '../layout/index.ts';
-import type { FormatId, SlotId } from '../schema/index.ts';
+import { type FormatId, type SlotId, slotIdSchema } from '../schema/index.ts';
 
 type Part = SlotId | Cut;
 /** Parts one under the other, or side by side. Their size comes before each: in cells, or 0 for what is left. */
@@ -16,6 +16,18 @@ export const cols = (...all: (number | Part)[]): Cut => cut(false, all);
 type IsEmpty = (slot: SlotId) => boolean;
 /** `rowCount`: of the grid. */
 export type Shapes = Record<PageShape, (isEmpty: IsEmpty, rowCount: number) => Cut>;
+
+/** The parts from the top left, one after the other. One that this cut leaves out comes after its neighbour in the first template. */
+export function orderFrom(shapes: Shapes, format: FormatId, isEmpty: IsEmpty = () => false): SlotId[] {
+  const slotsIn = (part: Part): SlotId[] =>
+    typeof part === 'string' ? [part] : part.parts.flatMap(([, one]) => slotsIn(one));
+  const { rows: count } = gridOf(format, 'standard');
+  const all = slotsIn(shapes[shapeOfFormat(format)](isEmpty, count));
+  slotIdSchema.options.forEach((slot, i, usual) => {
+    if (!all.includes(slot)) all.splice(all.indexOf(usual[i - 1] as SlotId) + 1, 0, slot);
+  });
+  return all;
+}
 
 /** The parts cover the page by themselves. An empty one leaves its place to those beside it in its cut. */
 export function slotsFrom(shapes: Shapes, format: FormatId, isEmpty: IsEmpty = () => false): Slots {

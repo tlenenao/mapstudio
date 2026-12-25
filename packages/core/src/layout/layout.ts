@@ -12,7 +12,7 @@ import {
   type TextRole,
 } from '../schema/index.ts';
 import { type Cells, type Grid, gridOf, rectOf } from './grid.ts';
-import { type Preferred, shapeOfFormat } from './preferred.ts';
+import { type Span, shapeOfFormat } from './preferred.ts';
 import type { Slots, Template } from './template.ts';
 
 type GridBlock = Block & { placement: Extract<Placement, { mode: 'grid' }> };
@@ -51,7 +51,7 @@ function share(items: readonly Part[], total: number): number[] {
   );
 }
 
-type Item = Preferred & { block: Block; id: string; fixed: boolean; narrow: number; alone: boolean };
+type Item = Span & { block: Block; id: string; fixed: boolean; narrow: number; alone: boolean };
 
 // Fills one row after the other, without going back to an earlier one. An automatic block counts for its narrow
 // width in a row that holds an explicit block, whichever comes first, and in every row when `tight`.
@@ -89,7 +89,7 @@ const isAbsent = ({ cols, rows }: Cells) => cols === 0 || rows === 0;
 function fillSlot(
   blocks: readonly GridBlock[],
   area: Cells,
-  preferred: (block: Block) => Preferred,
+  preferred: (block: Block) => Span,
   stacked: boolean,
   // Of a text, for this many columns. Null: the blocks do not share in equal parts.
   neededRows: ((block: Block, cols: number) => number) | null,
@@ -99,7 +99,7 @@ function fillSlot(
   if (isAbsent(area)) return new Map();
   const items = blocks.map((block): Item => {
     const fixed = block.placement.span !== null;
-    const span: Preferred = block.placement.span ?? preferred(block);
+    const span: Span = block.placement.span ?? preferred(block);
     return {
       ...span,
       block,
@@ -131,19 +131,15 @@ function fillSlot(
           shelf.map((item) => (item.fixed ? { floor: item.cols, grow: 0 } : { floor: 1, grow: item.cols })),
           area.cols,
         );
-  const isHeld = (item: Item) => !item.fixed && item.stretches === false;
-  const canStretch = (item: Item) => !item.fixed && item.stretches !== false;
-  // `mixed`: a block that stretches takes its whole shelf along, the bottoms stay aligned.
-  const heightsOf = (rows: readonly Item[][], mixed: boolean) =>
+  const heightsOf = (rows: readonly Item[][]) =>
     share(
       rows.map((shelf) => {
         const floor = floorOf(shelf);
-        const widths = widthsOf(shelf);
-        const held = shelf.flatMap((item, i) =>
-          isHeld(item) ? [Math.ceil(item.rows * Math.max(1, (widths[i] as number) / item.cols))] : [],
-        );
-        const free = shelf.some(canStretch) && (mixed || held.length === 0);
-        return { floor, grow: tallest(shelf, false), most: free ? area.rows : Math.max(floor, ...held) };
+        return {
+          floor,
+          grow: tallest(shelf, false),
+          most: shelf.every(({ fixed }) => fixed) ? floor : area.rows,
+        };
       }),
       area.rows,
     );
@@ -164,9 +160,14 @@ function fillSlot(
       const isFirm = (i: number) => (rows[i] as Item[]).some(isText);
       const firm = needs.reduce((sum, one, i) => sum + (isFirm(i) ? one : 0), 0);
       const ratio = (area.rows - firm) / (total - firm);
-      return ratio > 0.5
-        ? needs.map((one, i) => (isFirm(i) ? one : one * ratio))
-        : needs.map((one) => (one * area.rows) / total);
+      const parts = needs.map((one, i) =>
+        ratio > 0.5 ? (isFirm(i) ? one : one * ratio) : (one * area.rows) / total,
+      );
+      if (parts.every((one) => one >= 1)) return parts;
+      // As everywhere, at least a row for each: there are no more shelves than rows.
+      const over = needs.map((one) => Math.max(0, one - 1));
+      const spare = (area.rows - rows.length) / over.reduce((sum, one) => sum + one, 0);
+      return over.map((one) => 1 + one * spare);
     }
     // A figure or a text gains nothing by a much higher frame.
     const isShort = (item: Item) => isText(item) || item.block.type === 'kpi';
@@ -178,11 +179,11 @@ function fillSlot(
       const isHeld = shelf.every(isMap) && rows.at(-1)?.every(isText);
       return isHeld ? Math.max(need, (MAP_RATIO * square * area.cols) / shelf.length) : area.rows;
     });
-    const heights: (number | null)[] = rows.map(() => null);
-    for (;;) {
+    // A chosen size does not grow.
+    const heights = rows.map((shelf, i) => (tallest(shelf, false) > 0 ? null : (needs[i] as number)));
+    while (heights.includes(null)) {
       const left = heights.reduce((sum: number, one) => sum - (one ?? 0), area.rows);
       const grow = rows.reduce((sum, shelf, i) => sum + (heights[i] === null ? tallest(shelf, false) : 0), 0);
-      if (grow === 0) break;
       const parts = rows.map((shelf) => (left * tallest(shelf, false)) / grow);
       const isOut = (i: number, low: boolean) =>
         heights[i] === null &&
@@ -198,19 +199,7 @@ function fillSlot(
     const spare = heights.reduce((sum: number, one) => sum - (one ?? 0), area.rows);
     return heights.map((one, i) => (one ?? 0) + (i === rows.length - 1 ? spare : 0));
   }
-  const holeOf = (rows: readonly number[]) => rows.reduce((left, one) => left - one, area.rows);
-  let heights = neededRows ? evenHeights(shelves, neededRows) : heightsOf(shelves, false);
-  if (!neededRows && holeOf(heights) > 0 && shelves.flat().some(canStretch))
-    heights = heightsOf(shelves, true);
-  // Wider, so taller, one by one: from the last shelf, and no more of them than the hole needs.
-  for (let s = shelves.length - 1; s >= 0 && holeOf(heights) > 0; s--) {
-    const shelf = shelves[s] as Item[];
-    if (!shelf.every(isHeld)) continue;
-    const split = shelves.toSpliced(s, 1, ...shelf.map((item) => [item]));
-    if (!fits(split)) continue;
-    const taller = heightsOf(split, false);
-    if (holeOf(taller) < holeOf(heights)) [shelves, heights] = [split, taller];
-  }
+  const heights = neededRows ? evenHeights(shelves, neededRows) : heightsOf(shelves);
   const cells = new Map<string, Cells>();
   let row = area.row;
   shelves.forEach((shelf, s) => {
@@ -227,10 +216,14 @@ function fillSlot(
 }
 
 // Where the slots of the page are in this format, without laying the blocks out.
-export function slotsOf(page: Page, template: Template, format: FormatId): Slots {
+export const slotsOf = (page: Page, template: Template, format: FormatId): Slots =>
+  template.slots(format, emptyIn(page));
+export const slotOrderOf = (page: Page, template: Template, format: FormatId): readonly SlotId[] =>
+  template.order(format, emptyIn(page));
+function emptyIn(page: Page): (slot: SlotId) => boolean {
   const used = new Set(page.blocks.filter(inGrid).map(({ placement }) => placement.slot));
   // A blank page shows every slot.
-  return template.slots(format, (slot) => used.size > 0 && !used.has(slot));
+  return (slot) => used.size > 0 && !used.has(slot);
 }
 
 export type PageLayout = {

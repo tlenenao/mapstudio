@@ -10,12 +10,14 @@ import {
   type DataResult,
   type Definition,
   type DrawContext,
+  FORMATS,
   type FontFamily,
   type FrozenParagraph,
   figureProblem,
   type Grid,
   hiddenAnnotations,
   layoutPage,
+  MIN_BODY,
   missingGlyphs,
   type Page,
   type PageLayout,
@@ -27,8 +29,10 @@ import {
   type RichText,
   readableText,
   roleOf,
+  type SlotId,
   type SvgNode,
   slotIdSchema,
+  slotOrderOf,
   type Template,
   type TextRole,
   tableProblem,
@@ -99,11 +103,17 @@ export type Composition = {
   problems: readonly BlockProblem[];
 };
 
-// The slots one after the other, then the free blocks from the lowest to the highest.
-export function readingOrder(page: Page): Block[] {
+// Of the slots, whatever the template and the format: the colours and the sources do not depend on them.
+export const slotAfterSlot = (page: Page): Block[] => inOrder(page, slotIdSchema.options);
+/** For whoever reads the page or goes through it: as the blocks are on it, then the free ones from the lowest to the highest. */
+export const readingOrder = (definition: Definition): Block[] => {
+  const page = pageOf(definition);
+  return inOrder(page, slotOrderOf(page, templateIn(definition), definition.parameters.format));
+};
+function inOrder(page: Page, slots: readonly SlotId[]): Block[] {
   const z = ({ placement }: Block) => (placement.mode === 'free' ? placement.z : -1);
   return [
-    ...slotIdSchema.options.flatMap((slot) => blocksOfSlot(page, slot)),
+    ...slots.flatMap((slot) => blocksOfSlot(page, slot)),
     ...page.blocks.filter(({ placement }) => placement.mode === 'free').toSorted((a, b) => z(a) - z(b)),
   ];
 }
@@ -208,11 +218,13 @@ export function missingIn(content: ComputedBlock['content'], theme: PageTheme): 
   return [...missing].join('');
 }
 
-const isCut = (content: ComputedBlock['content']): boolean => {
-  const ends = ({ children }: SvgNode): boolean =>
-    children.some((child) => (typeof child === 'string' ? child.endsWith('…') : ends(child)));
-  return content.kind === 'drawing' && ends(content.drawing);
-};
+// Not a name that ends so by itself: it is there as a whole.
+function isCut(content: ComputedBlock['content'], name: string): boolean {
+  const textsIn = ({ children }: SvgNode): string[] =>
+    children.flatMap((child) => (typeof child === 'string' ? [child] : textsIn(child)));
+  const all = content.kind === 'drawing' ? textsIn(content.drawing) : [];
+  return all.some((text) => text.endsWith('…')) && !letters(all.join('')).includes(letters(name));
+}
 
 /** Of all that a block shows: its other indicators and its reference may come from elsewhere. */
 function sourcesOf(data: BlockData | null): DataResult['source'][] {
@@ -302,7 +314,7 @@ export async function compose(
   const dataOf = (block: Block): BlockData | null =>
     isData(block) ? (results.get(block.id) ?? { status: 'loading' }) : null;
   const written = pageOf(definition);
-  const sources = readingOrder(written).flatMap((block) => sourcesOf(dataOf(block)));
+  const sources = slotAfterSlot(written).flatMap((block) => sourcesOf(dataOf(block)));
   // The definition does not hold the text of the automatic sources: it comes with the data.
   const page: Page = {
     ...written,
@@ -316,7 +328,10 @@ export async function compose(
   await prepareBlocks(page.blocks).catch(() => {});
   const template = templateIn(definition);
   const layout = await layOut(page, template, input, measurer);
-  const placed = readingOrder(page).filter(({ id }) => Object.hasOwn(layout.rects, id));
+  const texted = new Map(page.blocks.map((block) => [block.id, block]));
+  const placed = readingOrder(definition).flatMap(({ id }) =>
+    Object.hasOwn(layout.rects, id) ? (texted.get(id) ?? []) : [],
+  );
 
   const before = new Map(previous?.document.pages[0]?.blocks.map((block) => [block.id, block]));
   const contextOf = (content: ComputedBlock['content']) =>
@@ -334,6 +349,7 @@ export async function compose(
       ...(template.even && {
         isHero: placement.mode === 'grid' && placement.slot === 'hero',
         isPoster: template.angle === 'figure',
+        least: MIN_BODY[FORMATS[definition.parameters.format].medium],
       }),
       ...(block.type === 'text' && { role: roleOf(definition, block.role) }),
     });
@@ -363,7 +379,8 @@ export async function compose(
     const problem = data && dataProblem(block, data, contextOf(shown.content));
     if (problem) problems.push({ block: block.id, ...problem });
     // Told as the marks that find no room.
-    else if (block.type === 'kpi' && isCut(shown.content)) add('annotation', texts.blocks.cutName);
+    else if (block.type === 'kpi' && isCut(shown.content, block.label || (shownIn(data)?.result.name ?? '')))
+      add('annotation', texts.blocks.cutName);
     const missing = missingIn(shown.content, theme);
     if (missing) add('missing-glyph', missing);
     const pictured = shown.content.kind === 'drawing' || shown.content.kind === 'map';

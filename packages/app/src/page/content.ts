@@ -37,6 +37,8 @@ export type ContentContext = {
   role?: TextRole;
   // The figure that stands out is as large as its frame allows, and the others of one row have one size.
   isHero?: boolean;
+  // The smallest text that is read, in points: for a name that would be cut.
+  least?: number;
   // Nothing beside it: larger, and in the middle.
   isPoster?: boolean;
 };
@@ -157,13 +159,13 @@ function figureOf(
   height: number | null,
   em: number,
   color: string,
-  isPoster: boolean,
+  // Beside others, it is near the top of a high frame as they are.
+  isMiddle: boolean,
 ): SvgNode[] {
   const isText = (node: SvgNode | string): node is SvgNode => typeof node !== 'string' && node.tag === 'text';
   const foot = Math.max(0, ...drawing.children.filter(isText).map(({ attributes: { y } }) => y ?? 0));
   const middle = height === null ? 0 : Math.max(0, (height - foot - 0.3 * em) / 2);
-  // In a high frame, near the top as what is beside it.
-  const down = isPoster ? middle : theme.panel === 'none' ? 0 : Math.min(middle, 2 * em);
+  const down = isMiddle ? middle : theme.panel === 'none' ? 0 : Math.min(middle, 2 * em);
   const children = drawing.children.map((node) =>
     isText(node) && node.attributes['font-weight'] === 700
       ? {
@@ -182,7 +184,7 @@ function figureOf(
 
 async function dataContent(
   block: DataBlock,
-  { rect, grid: { body }, theme, data, measurer, isHero, isPoster = false }: ContentContext,
+  { rect, grid: { body }, theme, data, measurer, isHero, least, isPoster = false }: ContentContext,
 ): Promise<ComputedBlock['content']> {
   const { width, height } = rect;
   const isFirst = theme.ref === DEFAULT_THEME.ref;
@@ -241,6 +243,7 @@ async function dataContent(
   const context: DrawContext = {
     size,
     isRoomy: isHero !== undefined,
+    ...(least !== undefined && { least }),
     body:
       isHero && block.type === 'kpi' ? Math.min(Math.max(largest, body), (isPoster ? 4 : 3) * body) : body,
     // As `figureOf` writes it.
@@ -277,7 +280,8 @@ async function dataContent(
         block.kind === 'figure' ? size.height : null,
         em,
         readable(own, context.theme.colors.background, 4.5),
-        isPoster,
+        // On the grid, as it has always been.
+        isHero === undefined ? theme.panel !== 'none' : isPoster,
       )
     : drawing.children;
   const band = isTitled ? top + heightOf(lines) + BAND * em : STRIPE * em;

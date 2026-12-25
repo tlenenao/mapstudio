@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { DEFAULT_THEME, svgNodeSchema } from '../schema/index.ts';
 import { renderFigure } from './figures.ts';
@@ -114,4 +115,53 @@ test('a long name is whole on three lines, or smaller, before it is cut', () => 
   expect(written(40, 40)).toContain(name);
   expect(written(40, 40)).toContain('%');
   expect(written(24, 15)).toContain('…');
+});
+
+// The mark was recorded with the drawing of the pages of phase 1.
+test('a third line only for a name that two would cut, in letters of the same size', () => {
+  const names = [
+    'Réparations',
+    'Délai moyen entre le dépôt et le retour de l’objet',
+    'Part des objets réparés sans nouvelle panne sous un an',
+  ];
+  const hash = createHash('sha256');
+  let [same, longer] = [0, 0];
+  for (const name of names)
+    for (let width = 20; width <= 90; width += 5)
+      for (let height = 12; height <= 60; height += 4)
+        for (const compare of ['none', 'previous-year'] as const) {
+          const given = resultOf({
+            ...{ total: 12_480, points: [], grouping: { kind: 'none' }, compare },
+            ...(compare !== 'none' && { previousTotal: 11_000 }),
+          });
+          const drawing = renderKpi(name, given, contextOf(width, height));
+          const texts = textsOf(drawing);
+          const lines = texts.filter((text) => name.includes(text)).length;
+          expect(lines).toBeLessThan(4);
+          if (lines === 3) longer++;
+          else if (!texts.some((text) => text.endsWith('…'))) {
+            same++;
+            hash.update(JSON.stringify(drawing));
+          }
+        }
+  expect([same, longer, hash.digest('hex').slice(0, 16)]).toEqual([849, 141, '8613ad52e61bff78']);
+});
+
+test('in a template, that name also takes smaller letters, down to the limit and no less', () => {
+  const name = 'Part des objets réparés sans nouvelle panne sous un an';
+  const written = (least?: number) => {
+    const drawing = renderKpi(name, compared(200), { ...contextOf(34, 24, 12), ...(least && { least }) });
+    const sizes = nodesOf(drawing, 'text').flatMap(
+      ({ attributes }) => attributes['font-size'] ?? drawing.attributes['font-size'] ?? [],
+    );
+    return {
+      isCut: textsOf(drawing).some((text) => text.endsWith('…')),
+      size: (Math.min(...sizes) * 72) / 25.4,
+    };
+  };
+  expect(written().isCut).toBe(true);
+  expect(written(7).isCut).toBe(false);
+  expect(written(7).size).toBeGreaterThan(8);
+  // Not under the limit for one line more.
+  expect(written(9)).toEqual(written());
 });

@@ -9,7 +9,7 @@ import {
   pageOf,
   type SlotId,
 } from '@mapstudio/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   clampSpan,
   insertBlock,
@@ -23,6 +23,7 @@ import {
 } from './placement.ts';
 import { definitionOf, freeBlock, textBlock } from './testing.ts';
 
+vi.mock('@mapstudio/core', { spy: true });
 const info = {
   id: 'c1',
   at: '2026-01-15T09:00:00.000Z',
@@ -113,6 +114,18 @@ describe('stepBlock', () => {
     expect(ids(step('s', -1), 'main')).toEqual(['a', 'b', 'c', 's']);
     expect(ids(step('a', -1), 'hero')).toEqual(['a']);
   });
+  it('follows the page: the figures of a place are over its chart', () => {
+    const start = definitionOf(
+      textBlock('k', 'hero', 0),
+      textBlock('a', 'main', 0),
+      textBlock('s', 'side', 0),
+    );
+    start.template.ref = 'portrait@1';
+    const slotAfter = (id: string, by: 1 | -1) =>
+      blockOf(run(start, (draft) => stepBlock(draft, id, by)).next, id).placement;
+    expect(slotAfter('k', 1)).toMatchObject({ slot: 'side' });
+    expect(slotAfter('a', -1)).toMatchObject({ slot: 'side' });
+  });
   it('stops at both ends of the page', () => {
     const ends = definitionOf(textBlock('a', 'banner', 0), textBlock('z', 'footer', 0));
     expect(run(ends, (draft) => stepBlock(draft, 'a', -1)).patches).toEqual([]);
@@ -198,9 +211,7 @@ describe('roomFor', () => {
   const full = (id: string, slot: SlotId, order: number) => sized(textBlock(id, slot, order), 12, 1);
   it('gives the first slot that takes the block and loses no other', () => {
     const page = definitionOf(full('a', 'footer', 0), full('lost', 'footer', 1));
-    expect(roomFor(page, 'lost')).toBe('main');
-    const { next } = run(page, (draft) => moveBlock(draft, 'lost', 'main', 99));
-    expect(roomFor(next, 'constructor')).toBeNull();
+    expect(roomFor(page)(blockOf(page, 'lost'))).toBe('main');
   });
   it('gives nothing when every slot is full', () => {
     const rows = { banner: 2, hero: 3, main: 10, side: 10, footer: 2 };
@@ -209,8 +220,17 @@ describe('roomFor', () => {
         Array.from({ length: count }, (_, i) => full(`${slot}-${i}`, slot as SlotId, i)),
       ),
     );
-    expect(roomFor(page, 'footer-1')).toBeNull();
+    expect(roomFor(page)(blockOf(page, 'footer-1'))).toBeNull();
   });
+});
+
+it('answers for many blocks without computing the page for each', () => {
+  const full = (_: unknown, i: number) => sized(textBlock(`t${i}`, 'footer', i), 12, 1);
+  const crowded = definitionOf(...Array.from({ length: 200 }, full));
+  vi.mocked(layoutPage).mockClear();
+  const roomOf = roomFor(crowded);
+  for (const block of pageOf(crowded).blocks.slice(1)) expect(roomOf(block)).toBe('main');
+  expect(vi.mocked(layoutPage).mock.calls.length).toBeLessThan(10);
 });
 
 describe('reducedOf', () => {

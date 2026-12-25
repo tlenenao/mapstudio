@@ -1,8 +1,8 @@
 import type { Question } from '../charts/shape.ts';
 import type { Angle } from '../facts/score.ts';
-import type { Block, Density, FormatId, SlotId } from '../schema/index.ts';
+import { type Block, type Density, type FormatId, type SlotId, slotIdSchema } from '../schema/index.ts';
 import { type Cells, COLUMNS, gridOf } from './grid.ts';
-import { GRID_SIZES, type PageShape, type Preferred, shapeOfFormat } from './preferred.ts';
+import { GRID_SIZES, type PageShape, type Span, shapeOfFormat } from './preferred.ts';
 
 export type Slots = Readonly<Record<SlotId, Cells>>;
 // What a template expects in a slot. Whoever fills it leaves out the wants of a slot that the format does not have.
@@ -34,7 +34,9 @@ export type Template = {
   // They cover the whole grid and never overlap. A slot that the format does not have is 0 × 0, as an empty one that
   // gave its place to its neighbours. `isEmpty` is only read by the templates that do so.
   slots(format: FormatId, isEmpty?: (slot: SlotId) => boolean): Slots;
-  preferred(block: Block, shape: PageShape): Preferred;
+  // As they are read on the page: each one before those under it and on its right. All of them, even the empty ones.
+  order(format: FormatId, isEmpty?: (slot: SlotId) => boolean): readonly SlotId[];
+  preferred(block: Block, shape: PageShape): Span;
   // Here each text takes a row of its own, if there are enough rows.
   stacked: readonly SlotId[];
   // Blocks of one kind share the width and the rows of their slot in equal parts, which may be parts of a cell, and
@@ -55,6 +57,7 @@ export const GRID_TEMPLATE: Template = {
   even: false,
   maxBlocks: { airy: Infinity, standard: Infinity, dense: Infinity },
   wants: [],
+  order: () => slotIdSchema.options,
   slots: (format) => {
     const { rows } = gridOf(format, 'standard');
     if (shapeOfFormat(format) === 'strip') {

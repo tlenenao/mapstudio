@@ -21,7 +21,6 @@ import {
   GRID_TEMPLATE,
   gridOf,
   layoutPage,
-  preferredOf,
   rectOf,
   slotsOf,
   snap,
@@ -455,7 +454,7 @@ test('a page of the first template keeps its rectangles', () => {
     ]
   `);
 });
-const options = { preferred: preferredOf, stacked: slotIdSchema.options };
+const options = { stacked: slotIdSchema.options };
 test.each([GRID_TEMPLATE, { ...GRID_TEMPLATE, ref: 'test@1', ...options }])(
   'any page in $ref: every block is placed once, in its slot, without overlap, or named',
   (template) => {
@@ -675,87 +674,6 @@ test('texts of a stacked slot take one row each, over the whole width', () => {
   expect(cellsOf(sized, 'a4-portrait', stacked)).toEqual([
     [0, 0, 4, 1],
     [4, 0, 8, 1],
-  ]);
-});
-
-test('a chart grows with its width, not to the bottom of its slot', () => {
-  const template = later({ preferred: preferredOf });
-  const [figure, text] = [kpi('b', 1, 'main'), words('c', 1, 'main')];
-  // 4 rows for 6 columns: 6 for 8. The rows left stay empty.
-  expect(cellsOf(page(chart('a')), 'a4-portrait', template)).toEqual([[0, 5, 8, 6]]);
-  // They go to a block that can use them.
-  expect(cellsOf(page(chart('a'), text), 'a4-portrait', template)).toEqual([
-    [0, 5, 8, 6],
-    [0, 11, 8, 4],
-  ]);
-  // Beside such a block, the bottoms stay aligned.
-  expect(cellsOf(page(chart('a', 0, 'hero'), figure, kpi('d', 1)), 'a4-portrait', template)[0]).toEqual([
-    0, 2, 7, 3,
-  ]);
-  // A narrow chart keeps its preferred height, and a chosen size wins.
-  expect(cellsOf(page(chart('a', 0, 'side')), 'a4-portrait', template)).toEqual([[8, 5, 4, 4]]);
-  const tall: Block = {
-    ...chart('a'),
-    placement: { mode: 'grid', slot: 'main', order: 0, span: { cols: 5, rows: 9 } },
-  };
-  expect(cellsOf(page(tall), 'a4-portrait', template)).toEqual([[0, 5, 5, 9]]);
-  expect(cellsOf(page(tall, chart('b', 1)), 'a4-portrait', template)).toEqual([
-    [0, 5, 5, 9],
-    [5, 5, 3, 9],
-  ]);
-});
-
-const around = [words('title', 0), kpi('figure'), words('sources', 0, 'footer')];
-const shapes: FormatId[] = ['a4-portrait', 'a4-landscape', 'square', 'story'];
-// `side` is empty: `main` has the 12 columns.
-const modern = later({ preferred: preferredOf, slots: giving });
-test('charts alone in a slot leave no hole that they could fill', () => {
-  // The part of the height of the page that is blank at the bottom of `main`, in per cent.
-  const holes = (count: number) =>
-    shapes.map((format) => {
-      const charts = Array.from({ length: count }, (_, i) => chart(`c-${i}`, i));
-      const { grid, slots, rects } = layoutPage(
-        page(...around, ...charts),
-        modern,
-        format,
-        'standard',
-        () => 0,
-      );
-      const bottom = Math.max(...charts.map(({ id }) => (rects[id]?.y ?? 0) + (rects[id]?.height ?? 0)));
-      const main = rectOf(grid, slots.main);
-      return Math.abs(Math.round((100 * (main.y + main.height - bottom)) / FORMATS[format].height));
-    });
-  expect([2, 3, 4, 5, 6].map(holes)).toEqual([2, 3, 4, 5, 6].map(() => [0, 0, 0, 0]));
-});
-test('only the rows of charts that the hole needs are cut', () => {
-  const four = page(...around, ...[0, 1, 2, 3].map((i) => chart(`c-${i}`, i)));
-  expect(cellsOf(four, 'a4-portrait', modern).slice(3)).toEqual([
-    [0, 5, 6, 4],
-    [6, 5, 6, 4],
-    [0, 9, 12, 3],
-    [0, 12, 12, 3],
-  ]);
-  // A size chosen by the author keeps its neighbour.
-  const sized: Block = {
-    ...chart('a'),
-    placement: { mode: 'grid', slot: 'main', order: 0, span: { cols: 6, rows: 4 } },
-  };
-  expect(cellsOf(page(...around, sized, chart('b', 1)), 'a4-portrait', modern).slice(3)).toEqual([
-    [0, 5, 6, 4],
-    [6, 5, 6, 4],
-  ]);
-});
-test('beside a block that stretches, a chart keeps its proportions if another row can take the rest', () => {
-  const beside = [chart('a'), words('b', 1, 'main')];
-  expect(cellsOf(page(...around, ...beside, words('c', 2, 'main')), 'a4-portrait', modern).slice(3)).toEqual([
-    [0, 5, 6, 4],
-    [6, 5, 6, 4],
-    [0, 9, 12, 6],
-  ]);
-  // Nothing else can: no hole.
-  expect(cellsOf(page(...around, ...beside), 'a4-portrait', modern).slice(3)).toEqual([
-    [0, 5, 6, 10],
-    [6, 5, 6, 10],
   ]);
 });
 

@@ -17,7 +17,7 @@ import {
   slotIdSchema,
   type TextRole,
 } from '../schema/index.ts';
-import { cols, rows, type Shapes, slotsFrom } from './cut.ts';
+import { cols, orderFrom, rows, type Shapes, slotsFrom } from './cut.ts';
 
 const want = (slot: SlotId, block: Want['block'], question: Question | null = null, count = 1): Want => ({
   ...{ slot, block, question, count },
@@ -49,6 +49,7 @@ const template = (
   maxBlocks: { airy, standard, dense } satisfies Record<Density, number>,
   wants: [title, subtitle, ...wants, sources],
   slots: (format, isEmpty) => slotsFrom(shapes, format, isEmpty),
+  order: (format, isEmpty) => orderFrom(shapes, format, isEmpty),
   preferred: (block, shape) => {
     // Narrow enough for three figures beside the hero.
     if (block.type === 'kpi') return { cols: shape === 'strip' ? 1.5 : 2.5, rows: 2 };
@@ -223,7 +224,7 @@ export const TEMPLATES: readonly Template[] = [
     [8, 10, 14],
     {
       tall: () => under(2, rows(2, 'hero', 0, cols(0, 'main', 4, 'side'))),
-      square: () => under(2, rows(2.2, 'hero', 0, cols(0, 'main', 4, 'side'))),
+      square: () => under(2, cols(0, 'main', 4, rows(3.5, 'hero', 0, 'side'))),
       wide: (_, count) => underLow(count, cols(3, 'hero', 0, 'main', 3, 'side')),
       strip: () => strip(2, 'hero', 0, 'main', 2, 'side'),
     },

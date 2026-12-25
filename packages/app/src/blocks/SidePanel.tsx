@@ -277,9 +277,10 @@ export function SidePanel({
   const lost = problems.flatMap(({ block: id, kind }) =>
     kind === 'unplaced' ? (blockOf(definition, id) ?? []) : [],
   );
+  const roomOf = lost.length > 0 ? roomFor(definition) : () => null;
   const lostOne = (block: Block) => {
     const name = nameOf(block);
-    const slot = roomFor(definition, block.id);
+    const slot = roomOf(block);
     return (
       <li key={block.id}>
         {name}{' '}

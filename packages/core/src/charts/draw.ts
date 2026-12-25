@@ -17,6 +17,8 @@ export type DrawContext = {
   measureText: MeasureText;
   // Bars fill a high frame. Not in the grid, whose pages keep the ones they have.
   isRoomy?: boolean;
+  // Points: a name cut short may take smaller letters, down to these. Without it, it keeps their size.
+  least?: number;
 };
 
 // `+ 0`: no negative zero, which JSON would not give back.
@@ -103,8 +105,8 @@ export function fit(
   context: DrawContext,
   from: number,
   draw: (pen: Pen) => SvgNode[] | null,
+  smallest = Math.min(SMALLEST, context.body),
 ): SvgNode | null {
-  const smallest = Math.min(SMALLEST, context.body);
   for (let size = from; ; size *= 0.92) {
     const pen = createPen(context, Math.max(size, smallest));
     const nodes = draw(pen);

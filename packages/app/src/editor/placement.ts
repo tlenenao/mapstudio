@@ -9,7 +9,7 @@ import {
   pageOf,
   type Rect,
   type SlotId,
-  slotIdSchema,
+  slotOrderOf,
   slotsOf,
   templateIn,
   withinPage,
@@ -65,24 +65,47 @@ export function stepBlock(draft: Definition, id: string, by: 1 | -1): void {
     place(draft, block, slot, index);
     return;
   }
-  const next = slotIdSchema.options[slotIdSchema.options.indexOf(slot) + by];
+  const slots = slotOrderOf(pageOf(draft), templateIn(draft), draft.parameters.format);
+  const next = slots[slots.indexOf(slot) + by];
   if (next) place(draft, block, next, by > 0 ? 0 : count(next));
 }
 
 /** Where a block without a place would have one, the largest slot first. Null: nowhere. */
-export function roomFor(definition: Definition, id: string): SlotId | null {
-  const { density } = definition.template;
-  const lostIn = (now: Definition) =>
-    layoutPage(pageOf(now), templateIn(now), now.parameters.format, density, () => 0).unplaced;
-  const before = lostIn(definition).length;
-  return (
-    (['main', 'side', 'hero', 'footer', 'banner'] as const).find((slot) => {
-      const next = structuredClone(definition);
-      moveBlock(next, id, slot, Number.POSITIVE_INFINITY);
-      // Not at the cost of another one.
-      return lostIn(next).length < before;
-    }) ?? null
-  );
+export function roomFor(definition: Definition): (block: Block) => SlotId | null {
+  const page = pageOf(definition);
+  const template = templateIn(definition);
+  const lostWith = (blocks: Block[]) =>
+    layoutPage(
+      { ...page, blocks },
+      template,
+      definition.parameters.format,
+      definition.template.density,
+      () => 0,
+    ).unplaced.length;
+  const before = lostWith(page.blocks);
+  // Many blocks alike have the same answer.
+  const known = new Map<string, SlotId | null>();
+  return (block) => {
+    const { placement } = block;
+    if (placement.mode !== 'grid') return null;
+    const key = JSON.stringify([
+      block.type,
+      block.type === 'chart' && block.kind,
+      placement.slot,
+      placement.span,
+    ]);
+    const answer = known.get(key);
+    if (answer !== undefined) return answer;
+    const others = page.blocks.filter(({ id }) => id !== block.id);
+    const room =
+      (['main', 'side', 'hero', 'footer', 'banner'] as const).find((slot) => {
+        const moved = { ...block, placement: { ...placement, slot, order: Number.POSITIVE_INFINITY } };
+        // Not at the cost of another one.
+        return lostWith([...others, moved]) < before;
+      }) ?? null;
+    known.set(key, room);
+    return room;
+  };
 }
 
 export function resizeBlock(draft: Definition, id: string, span: Span): void {

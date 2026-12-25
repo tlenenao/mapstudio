@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { commit, createHistory, undo } from '../history/index.ts';
-import { type Cells, gridOf, layoutPage, slotsOf, type Want } from '../layout/index.ts';
+import { type Cells, gridOf, layoutPage, slotOrderOf, slotsOf, type Want } from '../layout/index.ts';
 import {
   type Block,
   type Definition,
@@ -215,4 +215,118 @@ test('an empty side leaves no blank band: the hero goes over the main slot', () 
     const { hero, main } = slotsOf(page, of(id), 'a4-portrait');
     expect([hero.cols, main.cols], id).toEqual([12, 12]);
   }
+});
+
+test('two charts of a chosen size, which do not fill their slot, both keep it', () => {
+  for (const { ref } of TEMPLATES) {
+    const sized = (id: string, order: number): Block => ({
+      ...block('chart', id, 'main', order),
+      placement: { mode: 'grid', slot: 'main', order, span: { cols: 12, rows: 3 } },
+    });
+    const { grid, rects } = layoutPage(
+      pageOf(definitionOf([block('title', 't', 'banner'), sized('a', 0), sized('b', 1)])),
+      of(ref.slice(0, -2)),
+      'a4-portrait',
+      'standard',
+      () => 0,
+    );
+    const height = 3 * grid.cellHeight + 2 * grid.gutter;
+    expect([rects.a?.height, rects.b?.height], ref).toEqual([height, height]);
+  }
+});
+
+test('any page, in any template and format: a rectangle for each block, or its name, and never one over another', () => {
+  // The same pages each time.
+  let seed = 7;
+  const random = (count: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return Math.floor((seed / 2147483648) * count);
+  };
+  const pick = <T>(all: readonly T[]): T => all[random(all.length)] as T;
+  const kinds = [
+    ...(['figure', 'chart', 'map', 'table', 'image', 'pictogram'] as const),
+    ...(['title', 'subtitle', 'takeaways', 'note', 'sources'] as const),
+  ];
+  for (let n = 0; n < 400; n++) {
+    const sized = pick([0, 3, 10]);
+    const blocks = Array.from({ length: pick([1, 2, 3, 5, 9, 20, 45]) }, (_, i): Block => {
+      const one = block(pick(kinds), `b${i}`);
+      const span = random(10) < sized ? { cols: 1 + random(12), rows: 1 + random(9) } : null;
+      return {
+        ...one,
+        placement: { mode: 'grid', slot: pick(slotIdSchema.options), order: i % 7, span },
+      } as Block;
+    });
+    for (const template of TEMPLATES) {
+      const [format, density] = [pick(formatIdSchema.options), pick(densitySchema.options)];
+      const need = pick([0, 8, 40, 90]);
+      const { grid, rects, unplaced, slots } = layoutPage(
+        pageOf(definitionOf(blocks)),
+        template,
+        format,
+        density,
+        ({ type }, width) => (type === 'text' ? need + 300 / width : need),
+      );
+      const at = `page ${n}, ${template.ref}, ${format}, ${density}, ${need}`;
+      expect([...Object.keys(rects), ...unplaced].toSorted(), at).toEqual(
+        blocks.map(({ id }) => id).toSorted(),
+      );
+      const all = Object.entries(rects);
+      for (const [id, { x, y, width, height }] of all) {
+        const { placement, type } = blocks.find((one) => one.id === id) as Block;
+        if (placement.mode !== 'grid') continue;
+        const area = slots[placement.slot];
+        const [left, top] = [
+          area.col * (grid.cellWidth + grid.gutter),
+          area.row * (grid.cellHeight + grid.gutter),
+        ];
+        expect(width, `${at}, ${id}`).toBeGreaterThan(1);
+        // Texts that are one under the other are cut in the same way.
+        const least = type === 'text' ? 0.1 : 0.99 * Math.min(need || Infinity, grid.cellHeight);
+        expect(height, `${at}, ${id}`).toBeGreaterThan(least);
+        expect(x - grid.margin, `${at}, ${id}`).toBeGreaterThan(left - 0.01);
+        expect(y - grid.margin, `${at}, ${id}`).toBeGreaterThan(top - 0.01);
+        const bottom = (area.row + area.rows) * (grid.cellHeight + grid.gutter) - grid.gutter;
+        expect(y + height - grid.margin, `${at}, ${id}`).toBeLessThan(bottom + 0.01);
+      }
+      all.forEach(([id, a], i) => {
+        for (const [other, b] of all.slice(i + 1)) {
+          const isOver =
+            Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0.01 &&
+            Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0.01;
+          expect(isOver, `${at}: ${id} and ${other}`).toBe(false);
+        }
+      });
+    }
+  }
+}, 60_000);
+
+test('the slots are read as they are on the page: down, then to the right', () => {
+  const orders = TEMPLATES.flatMap((template) =>
+    formatIdSchema.options.flatMap((format) =>
+      // Every set of slots with a block.
+      Array.from({ length: 32 }, (_, set) => {
+        const used = slotIdSchema.options.filter((_, i) => set & (1 << i));
+        const page = pageOf(definitionOf(used.map((slot) => block('chart', slot, slot))));
+        const slots = slotsOf(page, template, format);
+        const order = slotOrderOf(page, template, format);
+        const at = `${template.ref}, ${format}, ${used}`;
+        expect(order.toSorted(), at).toEqual(slotIdSchema.options.toSorted());
+        const shown = order.map((slot) => slots[slot]).filter(({ rows }) => rows > 0);
+        shown.forEach((a, i) => {
+          for (const b of shown.slice(i + 1)) {
+            const isUnder =
+              a.row >= b.row + b.rows - 0.001 && a.col < b.col + b.cols && b.col < a.col + a.cols;
+            const isRight = a.col >= b.col + b.cols && a.row < b.row + b.rows && b.row < a.row + a.rows;
+            expect(isUnder || isRight, at).toBe(false);
+          }
+        });
+        return order;
+      }),
+    ),
+  );
+  expect(orders).toHaveLength(8 * formatIdSchema.options.length * 32);
+  // The figures of a place are over its chart.
+  const { order } = of('portrait');
+  expect(order('a4-portrait').indexOf('hero')).toBeLessThan(order('a4-portrait').indexOf('main'));
 });
