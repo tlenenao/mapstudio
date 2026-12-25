@@ -564,24 +564,29 @@ test.describe('the library', () => {
     page,
     service,
   }) => {
-    const [late, asked] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const [late, asked, answered] = Array.from({ length: 3 }, () => Promise.withResolvers<void>()) as [
+      PromiseWithResolvers<void>,
+      PromiseWithResolvers<void>,
+      PromiseWithResolvers<void>,
+    ];
     let first = true;
-    await page.route('**/api/definitions', async (route) => {
+    await page.route(/\/api\/definitions(\?|$)/, async (route) => {
       if (route.request().method() !== 'GET' || !first) return route.fallback();
       first = false;
       const response = await route.fetch();
       asked.resolve();
       await late.promise;
-      await route.fulfill({ response });
+      // The page may have given it up for the newer one.
+      await route.fulfill({ response }).catch(() => {});
+      answered.resolve();
     });
     await signedIn(page);
     await asked.promise;
     service.fate = ({ name }) => (name === 'POST /' ? 'lost' : 'served');
     await press(page, 'Nouvelle infographie');
     await expect(page.getByRole('link', { name: 'Sans titre' })).toBeVisible();
-    const answered = page.waitForResponse((response) => response.request().method() === 'GET');
     late.resolve();
-    await (await answered).finished();
+    await answered.promise;
     await page.waitForTimeout(200);
     await expect(page.getByRole('alert')).toContainText('existe peut-être déjà');
     await expect(page.getByRole('link', { name: 'Sans titre' })).toBeVisible();

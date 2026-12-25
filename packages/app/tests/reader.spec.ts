@@ -1,7 +1,7 @@
 import { type ExportRequest, type Indicator, newDefinition, pageOf } from '@mapstudio/core';
 import { type LayerRow, REPAIRS } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
-import { dataBlock } from '../src/blocks/data-blocks.ts';
+import { addSources, dataBlock } from '../src/blocks/data-blocks.ts';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { test } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
@@ -36,6 +36,8 @@ function seed(service: FakeService, changes: object = {}): void {
         ...{ rotation: 0, z: i },
       },
     });
+  // Without them, a page is not exported.
+  addSources(definition, 'sources');
   service.seed(ID, definition);
   Object.assign(service.find(ID), changes);
 }
@@ -89,7 +91,7 @@ test('reads the page with their own rights: what is refused is told, and stops t
   await expect(dialog(page).getByRole('list')).toContainText(DENIED);
   await expect(dialog(page).getByRole('list')).toContainText('Demandez l’accès');
   await dialog(page).getByRole('button', { name: 'Exporter', exact: true }).click();
-  await expect(dialog(page).getByRole('status')).toContainText('bloqué');
+  await expect(dialog(page).getByRole('status')).toContainText('Export non lancé');
   await expectAccessible(page);
   await shot(page, 'refused-export');
   // The lock asked for once, and refused: nothing else was ever sent to write.
@@ -121,6 +123,7 @@ test('exports and duplicates what they read', async ({ page, service }) => {
 test('hides from each one what their own counts are too small to show', async ({ page, portal, service }) => {
   // The view of this person keeps few rows.
   portal.tables = { ...portal.tables, [layer(0)]: rows(3) };
+  portal.indicators = indicators.map((one) => ({ ...one, disclosureThreshold: 5 }));
   seed(service, READER);
   await open(page);
   await expect(figure(page, 'Vélos : 201, année 2024.')).toBeVisible();
@@ -136,12 +139,13 @@ test('of one that the person does not reach, nothing is told', async ({ page, se
   await expect(page.getByText(/Bilan|amber/)).toHaveCount(0);
 });
 
-const HELD = { editor: 'jade', editingSince: new Date(2026, 0, 14, 10, 4).toISOString() };
+// 10:04 where the browser of the tests is.
+const HELD = { editor: 'jade', editingSince: '2026-01-14T09:04:00.000Z' };
 const held = (service: FakeService, changes: object) =>
   seed(service, { ...HELD, lock: { tab: 'theirs', expires: Date.now() + 3_600_000 }, ...changes });
 test('someone else is at work: an editor reads, and sends nothing', async ({ page, service }) => {
   held(service, { owner: 'amber', access: 'edit', shared: true });
-  await page.clock.setFixedTime(new Date(2026, 0, 14, 10, 30));
+  await page.clock.setFixedTime(new Date('2026-01-14T09:30:00.000Z'));
   await open(page);
   const banner = page.getByRole('status').filter({ hasText: 'jade modifie cette infographie depuis 10:04.' });
   await expect(banner).toHaveCount(1);
@@ -166,6 +170,8 @@ test('the owner takes over, and the other tab says who did', async ({ page, serv
   await expect(page.getByText(/^jade modifie/)).toHaveCount(0);
   await expect(page.getByText(/^Enregistré/).first()).toBeVisible();
   await page.getByRole('button', { name: 'Bloc chiffre clé' }).first().press('Delete');
+  // Sends now.
+  await page.evaluate(() => void dispatchEvent(new Event('online')));
   await expect.poll(() => service.find(ID).revision).toBe(2);
 
   // The other way round: this page loses its place while it has a change to send.

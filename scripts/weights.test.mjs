@@ -53,6 +53,7 @@ function weigh(kilobytes, changes = {}, ...args) {
     '../core/src/charts/table.ts': { imports: ['index.html'] },
     '../core/src/charts/figures.ts': { imports: ['index.html'] },
     'src/blocks/choices.ts': { imports: ['src/blocks/BlockPanel.tsx'] },
+    'src/blocks/options.ts': { imports: ['src/blocks/BlockPanel.tsx'] },
     'src/panel/PagePanel.tsx': {},
     'src/data/EntityPicker.tsx': {},
     'src/Map.tsx': {},
