@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import type { Kysely } from 'kysely';
 import { assetRoutes } from './assets/routes.ts';
 import { createAssets } from './assets/store.ts';
+import { assistantRoutes } from './assistant/routes.ts';
 import { auditRoutes } from './audit.ts';
 import { binRoutes } from './bin/routes.ts';
 import { createBin } from './bin/store.ts';
@@ -125,6 +126,9 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const { grants, jobKinds: kinds = {} } = dependencies;
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
         const { trustedUrls, timeZone, deployment } = config;
+        const assistant = config.assistant && {
+          provider: config.assistant.provider === 'simulated' ? ('simulated' as const) : ('model' as const),
+        };
         const offered = await catalogue.offered(log);
         return {
           trustedUrls,
@@ -132,6 +136,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
           ...offered,
           ...deployment,
           rights: user.rights,
+          assistant,
           jobs: !!grants && Object.keys(kinds).length > 0,
         };
       });
@@ -149,6 +154,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       measureRoutes(api, counters, dependencies);
       quotaRoutes(api, quotas);
       opsRoutes(api, running, dependencies);
+      if (config.assistant) assistantRoutes(api, config.assistant, dependencies);
       fileRoutes(api, createFiles(dependencies), store);
       auditRoutes(api, dependencies.database);
       noticeRoutes(api, dependencies);

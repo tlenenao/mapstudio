@@ -35,6 +35,14 @@ services:
       DATA_GROUP_ID: ${DATA_GROUP_ID:-}
       DEPLOYMENT_FILE: ${DEPLOYMENT_FILE:-}
       INDICATORS_FILE: ${INDICATORS_FILE:-}
+      ASSISTANT: ${ASSISTANT:-}
+      ASSISTANT_PROVIDER: ${ASSISTANT_PROVIDER:-}
+      ASSISTANT_URL: ${ASSISTANT_URL:-}
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
+      ASSISTANT_KEY: ${ASSISTANT_KEY:-}
+      ASSISTANT_OPEN_PORTALS: ${ASSISTANT_OPEN_PORTALS:-}
+      ASSISTANT_AGREEMENT: ${ASSISTANT_AGREEMENT:-}
+      ASSISTANT_PER_DAY: ${ASSISTANT_PER_DAY:-}
       JOBS_KEY: ${JOBS_KEY:-}
       PUBLIC_URL: ${PUBLIC_URL:-}
     # The service migrates the database when it starts. Not required: Docker calls a database unhealthy for up

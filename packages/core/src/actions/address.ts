@@ -7,7 +7,7 @@ const VALUE = String.raw`["']?\s*(?:[=:]\s*)?(?:"[^"]*"?|'[^']*'?|\S+)`;
 // French typography puts a space before a colon: « Secret : dossiers » is a name, "secret: dossiers" is not.
 const SECRETS = [
   String.raw`authorization["']?\s*[=:].*`,
-  String.raw`(?<!\p{L})bearer(?:\s*[=:]|\s)\s*\S*`,
+  String.raw`(?<!\p{L})bearer(?:\s*[=:]|\s|%20|\+)\s*\S*`,
   String.raw`(?<!\p{L})(?:basic|negotiate)\s*[ :]\s*\S{4,}`,
   String.raw`(?:token|password|passwd|mot de passe|api[ _-]?key)(?=["']?\s*[=:])${VALUE}`,
   String.raw`(?<!\p{L})(?:pwd|mdp|jeton|key|cl[ée]|sig|signature|secret|user(?:name)?|login)(?=["']?(?:\s*=|:))${VALUE}`,

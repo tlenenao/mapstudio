@@ -38,6 +38,7 @@ export const config: Config = {
   jobsKey: null,
   publicUrl: null,
   appDir: resolve(import.meta.dirname, 'app'),
+  assistant: null,
 };
 
 export const json = (body: unknown, status = 200) => Response.json(body, { status });

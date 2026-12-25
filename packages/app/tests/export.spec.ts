@@ -448,6 +448,7 @@ test.describe('a failure', () => {
     unavailable: /Réessayez dans un instant/,
     unreadable: /Signalez-la/,
     'export-quota': /Revenez demain/,
+    'assistant-quota': /Revenez demain/,
     'asset-quota': /place permise.* Prévenez la personne/,
     'asset-count': /200 images.* Prévenez la personne/,
     busy: /Réessayez dans quelques secondes/,
