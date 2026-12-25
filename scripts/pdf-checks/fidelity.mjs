@@ -107,11 +107,40 @@ export async function operatorsOf(data) {
 /** The first page as a PNG, drawn by another program than the one that made it. */
 export async function drawPdf(data, dpi) {
   const { page, close } = await openPdf(data);
-  const viewport = page.getViewport({ scale: dpi / 72 });
-  const canvas = createCanvas(Math.round(viewport.width), Math.round(viewport.height));
-  await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport }).promise;
+  const canvas = await draw(page, dpi);
   await close();
   return canvas.toBuffer('image/png');
+}
+async function draw(page, dpi, operationsFilter = null) {
+  const viewport = page.getViewport({ scale: dpi / 72 });
+  const canvas = createCanvas(Math.round(viewport.width), Math.round(viewport.height));
+  const canvasContext = canvas.getContext('2d');
+  await page.render({ canvas, canvasContext, viewport, operationsFilter }).promise;
+  return canvas;
+}
+export const SCALE = 5;
+/**
+ * The pixels of the format, `SCALE` in a millimetre, for `crossCheck`. `margin`: millimetres around it. Without the
+ * text of the maps: it has not the same place in the two files of a map.
+ */
+export async function pictureOf(data, margin = 0) {
+  const { page, close } = await openPdf(data);
+  const { fnArray, argsArray } = await page.getOperatorList();
+  // The operator of each character: one can draw a word, or a letter.
+  const owners = [];
+  let text = '';
+  for (const [i, code] of fnArray.entries()) {
+    if (code !== OPS.showText) continue;
+    for (const { unicode = '' } of argsArray[i][0]) text += unicode;
+    while (owners.length < text.length) owners.push(i);
+  }
+  const left = new Set();
+  for (let at = text.indexOf(LABEL); at >= 0; at = text.indexOf(LABEL, at + 1))
+    for (const i of owners.slice(at, at + LABEL.length)) left.add(i);
+  const canvas = await draw(page, SCALE * 25.4, (i) => !left.has(i));
+  await close();
+  const edge = SCALE * margin;
+  return canvas.getContext('2d').getImageData(edge, edge, canvas.width - 2 * edge, canvas.height - 2 * edge);
 }
 
 // Thin crosses: one of the pixels around the middle is wholly covered.

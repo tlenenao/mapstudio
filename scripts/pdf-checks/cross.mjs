@@ -1,6 +1,55 @@
 // One page, three files: the PDF to share, the accessible one and the one for a printer.
 import assert from 'node:assert/strict';
-import { compare, wrongInks } from './fidelity.mjs';
+import { compare, SCALE, wrongInks } from './fidelity.mjs';
+
+// Millimetres. Squares, not pixels: an edge does not fall on the pixels in the same way in two files.
+const SIDE = 2;
+// The mean colour of each square of a picture, `columns` by `rows`.
+function squaresOf({ width, data }, columns, rows) {
+  const size = SIDE * SCALE;
+  return Array.from({ length: columns * rows }, (_, i) => {
+    const sums = [0, 0, 0];
+    const start = Math.floor(i / columns) * size * width + (i % columns) * size;
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++)
+        for (let channel = 0; channel < 3; channel++)
+          sums[channel] += data[(start + y * width + x) * 4 + channel];
+    return sums.map((sum) => sum / size ** 2);
+  });
+}
+/**
+ * What is drawn, shapes, charts and maps, against the standard file: `pictures`, by name, are those of `pictureOf`.
+ * ponytail: for a printer, a pale shape or a close colour can go unseen, as inks do not give the same colours back. To
+ * see them, convert the standard file with Ghostscript too, and compare with that.
+ */
+export function comparePictures({ standard, ...others }) {
+  const [columns, rows] = [standard.width, standard.height].map((side) => Math.floor(side / SCALE / SIDE));
+  const wanted = squaresOf(standard, columns, rows);
+  const rangeOf = (values) => Math.max(...values) - Math.min(...values);
+  // A grey changes by 17 at most in inks, a bright colour by more.
+  const inInks = (i) => 20 + 0.25 * rangeOf(wanted[i]);
+  // Chromium moves the edge of a map by a pixel at most, 0.26 mm: a share of what differs between it and what is around.
+  const onScreen = (i) => {
+    const around = [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => wanted[i + y * columns + x] ?? wanted[i]));
+    return 3 + 0.25 * Math.max(...[0, 1, 2].map((channel) => rangeOf(around.map((one) => one[channel]))));
+  };
+  for (const [name, picture] of Object.entries(others)) {
+    // The sizes of the pages are rounded.
+    for (const side of ['width', 'height'])
+      assert.ok(Math.abs(picture[side] - standard[side]) <= 1, `${name}: ${side}`);
+    const wrong = squaresOf(picture, columns, rows).flatMap((colour, i) => {
+      const gap = Math.max(...colour.map((value, channel) => Math.abs(value - wanted[i][channel])));
+      if (gap <= 3 || gap <= (name === 'printer' ? inInks : onScreen)(i)) return [];
+      const [seen, expected] = [colour, wanted[i]].map((one) => one.map(Math.round).join(' '));
+      return [`${(i % columns) * SIDE}, ${Math.floor(i / columns) * SIDE} mm: ${seen}, not ${expected}`];
+    });
+    assert.equal(
+      wrong.length,
+      0,
+      `${name}: ${wrong.length} squares drawn otherwise, the first at ${wrong[0]}`,
+    );
+  }
+}
 
 /**
  * The same texts and figures at the same places, in millimetres of the trimmed page: less than 0.5 from the document,

@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { crossCheck } from './pdf-checks/cross.mjs';
+import { comparePictures, crossCheck } from './pdf-checks/cross.mjs';
 import { checkTags, outlineOf, readTags } from './pdf-checks/tags.mjs';
 
 const { PDFDocument, PDFHexString, PDFName } = createRequire(
@@ -131,4 +131,31 @@ test('compares the lines of three files of one page: with the document, then wit
   assert.throws(() => crossCheck(document, files(parts(0.6))), /printer: .*from the document/);
   assert.throws(() => crossCheck(document, files(parts(0.1, 'de 1 235'))), /printer: .*1 235/);
   assert.throws(() => crossCheck(document, files(parts(0.1), '#112234')), /accessible: colours of the texts/);
+});
+
+test('compares the drawings of three files of one page', () => {
+  // 20 mm by 10, with a square of 6 mm.
+  const picture = (colour = [30, 90, 150], left = 4) => {
+    const [width, height] = [100, 50];
+    const data = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (let y = 10; y < 40; y++)
+      for (let x = left * 5; x < left * 5 + 30; x++) data.set(colour, (y * width + x) * 4);
+    return { width, height, data };
+  };
+  const compare = (accessible, printer) => comparePictures({ standard: picture(), accessible, printer });
+  // Inks give another blue.
+  const inks = [55, 100, 140];
+  compare(picture(), picture(inks));
+  const none = [255, 255, 255];
+  assert.throws(
+    () => compare(picture(none), picture(inks)),
+    /accessible: 9 squares .* 4, 2 mm: 255 255 255, not/,
+  );
+  assert.throws(() => compare(picture(), picture(none)), /printer: 9 squares/);
+  // A pixel is 0.2 mm.
+  compare(picture(undefined, 4.2), picture(inks));
+  assert.throws(() => compare(picture(undefined, 5), picture(inks)), /accessible: 6 squares/);
+  assert.throws(() => compare(picture(inks), picture(inks)), /accessible: 1 squares .* 6, 4 mm/);
+  assert.throws(() => compare(picture(), picture([30, 150, 90])), /printer: 9 squares/);
+  assert.throws(() => compare(picture(), picture(inks, 5)), /printer: 6 squares/);
 });

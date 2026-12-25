@@ -48,4 +48,6 @@ Polices et transparences sont conservées. Les mélanges transparents changent t
 
 Le PDF imprimeur porte les mêmes lignes figées que le PDF standard, à 0,005 mm au plus, la boîte de coupe servant d'origine. Sur les pages de référence, le texte noir ne dépose que de l'encre noire. Douze pages tirées d'une graine fixe passent aussi, sans avertissement : un défaut de lecture qui refusait environ une page sur cent n'avait été vu par aucun contrôle, faute de variété.
 
+Les pages sont aussi comparées en image, par carrés de 2 mm : une forme absente, déplacée ou recolorée se voit. L'encre ne rend pas la même couleur, donc un écart est accepté : 20 niveaux sur 255 pour un gris, jusqu'à 84 pour une couleur vive. **Limite** : une forme très pâle qui manque, ou une couleur proche d'une autre, peut passer inaperçue dans ce fichier.
+
 **Toujours non vérifié** : l'avis d'un imprimeur, un outil de prépresse, Acrobat.

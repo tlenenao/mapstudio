@@ -12,8 +12,8 @@ import { promisify } from 'node:util';
 import { crc32 } from 'node:zlib';
 import { chromium } from '@playwright/test';
 import { FORMATS, newDefinition } from '../../packages/core/src/index.ts';
-import { crossCheck } from './cross.mjs';
-import { coloursOf, compare, drawPdf, mapColoursOf, operatorsOf, readPdf } from './fidelity.mjs';
+import { comparePictures, crossCheck } from './cross.mjs';
+import { coloursOf, compare, drawPdf, mapColoursOf, operatorsOf, pictureOf, readPdf } from './fidelity.mjs';
 import { readReferences } from './fixtures.mjs';
 import {
   crossesOf,
@@ -249,7 +249,7 @@ try {
   });
 
   /** In a picture drawn by Ghostscript, at 1200 dpi. `margin`: millimetres around the format, in inks. */
-  async function checkCrosses(file, margin, hasLayers = true) {
+  async function checkCrosses(file, margin) {
     const dpi = 1200;
     // Without smoothing. In a file: Ghostscript goes back and forth in a PDF.
     const command = `cat > /tmp/maps.pdf && gs -q -dSAFER -dBATCH -dNOPAUSE -sDEVICE=png16m -r${dpi} \
@@ -263,9 +263,7 @@ try {
     drawing.child.stdin.end(file);
     const { stdout: picture } = await drawing;
     const pixels = (questions) => pixelsOf(picture, questions);
-    let crosses = crossesOf(references.maps).filter(
-      ({ name, forbidden }) => !forbidden && (hasLayers || !name.endsWith('shown')),
-    );
+    let crosses = crossesOf(references.maps).filter(({ forbidden }) => !forbidden);
     if (margin > 0) {
       crosses = crosses.map((cross) => ({ ...cross, x: cross.x + margin, y: cross.y + margin }));
       // Inks do not give the same colour back: the one in the middle of each cross, which must then have its shape.
@@ -445,14 +443,25 @@ try {
         return `${operators.length} operators, ${Math.round(file.length / 1024)} KB`;
       },
     );
+  const checkPictures = async (standard, accessible, printer) =>
+    comparePictures({
+      standard: await pictureOf(standard),
+      accessible: await pictureOf(accessible),
+      printer: await pictureOf(printer, MARGIN),
+    });
   for (const name of names)
     await check(
-      `${name}: the same texts and figures in the three files`,
-      '< 0.5 mm from the document, 0.1 mm from the standard',
-      () => {
+      `${name}: the same page in the three files`,
+      'texts < 0.5 mm from the document, 0.1 mm from the standard; same drawing',
+      async () => {
         assert.deepEqual(Object.keys(three[name]).sort(), ['accessible', 'printer', 'standard']);
         assert.equal(JSON.stringify(documents[name]), sent[name], 'not the same document');
         const { lines, gaps } = crossCheck(documents[name], three[name]);
+        await checkPictures(
+          files[name].pdf,
+          accessible[name],
+          readFileSync(resolve(forPrinter, `${name}.pdf`)),
+        );
         const figures = Object.entries(gaps).map(([file, gap]) => `${file} ${gap.toFixed(3)} mm`);
         return `${lines} lines, ${figures.join(', ')} at most`;
       },
@@ -465,7 +474,7 @@ try {
       const { format, blocks } = document.pages[0];
       await check(
         `varied-${i}, ${format}: the three files`,
-        'made, without a warning; same lines',
+        'made, without a warning; same lines, same drawing',
         async () => {
           const before = JSON.stringify(document);
           writeFileSync(resolve(read, `varied-${i}.json`), before);
@@ -473,6 +482,7 @@ try {
           for (const output of ['pdf', 'pdf-accessible', 'pdf-printer'])
             made[output] = await exportOf(document, output, who);
           assert.equal(JSON.stringify(document), before);
+          writeFileSync(resolve(folder, `varied-${i}.pdf`), made.pdf.file);
           writeFileSync(resolve(read, `varied-${i}.pdf`), made['pdf-accessible'].file);
           writeFileSync(resolve(forPrinter, `varied-${i}.pdf`), made['pdf-printer'].file);
           assert.equal(made['pdf-printer'].warnings, null);
@@ -485,6 +495,7 @@ try {
           });
           const seconds = Object.values(made).map((one) => one.seconds.toFixed(1));
           const figures = Object.entries(gaps).map(([file, gap]) => `${file} ${gap.toFixed(3)} mm`);
+          await checkPictures(made.pdf.file, made['pdf-accessible'].file, made['pdf-printer'].file);
           return `${blocks.length} blocks, ${lines} lines, ${figures.join(', ')}; ${seconds.join(' + ')} s`;
         },
       );
@@ -494,12 +505,11 @@ try {
     ...['seventh', 'eighth'].map(crossPages),
     // Long: at the same time.
     check('maps: distance of the crosses in the accessible PDF', '0.1 mm', () =>
-      checkCrosses(accessible.maps, 0, false),
+      checkCrosses(accessible.maps, 0),
     ),
   ]);
   await check('maps: colours in the accessible PDF', 'the maps, what is under and over them', async () => {
-    // The drawings have no layers.
-    const points = mapColoursOf(references.maps).filter(({ name }) => !/shown|hidden/.test(name));
+    const points = mapColoursOf(references.maps);
     assert.deepEqual(await wrongColours(points, await drawPdf(accessible.maps, DPI)), []);
     return `${points.length} points`;
   });

@@ -707,6 +707,36 @@ for (const [width, height] of [
       await wheel(30, () => isAt('Exporter'));
       await wheel(30, () => isAt('Fermer'));
     });
+    test('keeps in view the button that was pressed', async ({ page }) => {
+      const { routes } = await exportsOf(page);
+      await inside(page, 'Exporter').focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => routes.length).toBe(1);
+      // Its seconds and its message are there: the button is lower.
+      await expect(dialog(page).getByText('Temps écoulé')).toBeVisible();
+      await expect(inside(page, 'Exporter')).toBeInViewport({ ratio: 1 });
+      // The end takes them away, or puts others: nobody has scrolled, the button stays.
+      await give(routes[0] as Route);
+      await expect(said(page)).toContainText('a commencé');
+      await expect(inside(page, 'Exporter')).toBeInViewport({ ratio: 1 });
+    });
+    test('leaves alone who has scrolled away during the export', async ({ page }) => {
+      const { routes } = await exportsOf(page);
+      await inside(page, 'Exporter').focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => routes.length).toBe(1);
+      await expect(dialog(page).getByText('Temps écoulé')).toBeVisible();
+      const button = async () => Math.round((await inside(page, 'Exporter').boundingBox())?.y ?? 0);
+      // Its top is cut, the rest of the dialog is still there.
+      await page.mouse.move(5, height - 5);
+      await page.mouse.wheel(0, (await button()) + 12);
+      await expect.poll(button).toBe(-12);
+      await expect(dialog(page)).toBeInViewport();
+      await give(routes[0] as Route);
+      await expect(said(page)).toContainText('a commencé');
+      // The browser makes up for what goes away above.
+      expect(Math.abs((await button()) + 12)).toBeLessThanOrEqual(2);
+    });
   });
 
 test('the panel of a text says how to open it, and no longer once it is open', async ({ page }) => {
