@@ -25,13 +25,21 @@ export const placeStyle = ({ rect, rotation }: Pick<ComputedBlock, 'rect' | 'rot
   transform: rotation === 0 ? '' : `rotate(${rotation}deg)`,
 });
 
+// Chromium moves the edges of an image to whole pixels, or 0.13 mm. The drawing of a map must be under the labels and
+// the shapes laid over it: placed by a transform, which moves nothing, and drawn larger, so that a pixel is small.
+const FINE = 16;
+const drawingPlace = ({ rect, rotation }: ComputedBlock) => ({
+  ...boxOf({ ...rect, x: 0, y: 0 }),
+  transform: `translate(${px(rect.x)}, ${px(rect.y)}) rotate(${rotation}deg)`,
+});
+
 function shapeStyle(rect: Rect, shape: 'rectangle' | 'line'): CSSProperties {
   if (shape === 'rectangle') return { inset: 0 };
   const [width, height] = lineSize(rect);
   return boxOf({ x: (rect.width - width) / 2, y: (rect.height - height) / 2, width, height });
 }
 
-type Shown = { block: ComputedBlock; printing: boolean; drawing?: string | undefined };
+type Shown = { block: ComputedBlock; printing: boolean; drawing?: string | undefined; map?: ReactNode };
 function Content({ block, printing, drawing }: Shown): ReactNode {
   const { content, alt, rect } = block;
   const named = alt === null ? { 'aria-hidden': true } : { role: 'img', 'aria-label': alt };
@@ -53,7 +61,11 @@ function Content({ block, printing, drawing }: Shown): ReactNode {
       return drawing ? (
         <img
           className={styles.fill}
-          style={{ width: '100%', height: '100%', objectFit: 'contain', background: content.background }}
+          style={{
+            ...{ inset: '0 auto auto 0', width: `${100 * FINE}%`, height: `${100 * FINE}%` },
+            ...{ transform: `scale(${1 / FINE})`, transformOrigin: '0 0' },
+            ...{ objectFit: 'contain', background: content.background },
+          }}
           src={drawing}
           alt={alt ?? ''}
         />
@@ -76,6 +88,7 @@ const BlockView = memo(function BlockView({
   block,
   printing,
   drawing,
+  map,
   isEmpty,
 }: Shown & { isEmpty: boolean }) {
   return (
@@ -83,9 +96,9 @@ const BlockView = memo(function BlockView({
       data-block={block.id}
       data-line-shape={isLine(block) || undefined}
       className={styles.block}
-      style={placeStyle(block)}
+      style={drawing ? drawingPlace(block) : placeStyle(block)}
     >
-      {!isEmpty && <Content block={block} printing={printing} drawing={drawing} />}
+      {!isEmpty && (map ?? <Content block={block} printing={printing} drawing={drawing} />)}
     </div>
   );
 });
@@ -103,6 +116,7 @@ export function PageView({
   marks = 0,
   under,
   bleeds,
+  renderMap,
 }: {
   page: ComputedPage;
   document: ComputedDocument;
@@ -122,6 +136,8 @@ export function PageView({
   under?: ReactNode;
   // With `marks`: what continues each block in the bleed, to paint under it.
   bleeds?: ReadonlyMap<string, ReactNode>;
+  // In the editor: what takes the place of the content of a map. Null for any other block.
+  renderMap?: ((block: ComputedBlock) => ReactNode) | undefined;
 }): ReactNode {
   const layers = layer && layersOf(page).layer;
   const { width, height } = FORMATS[page.format];
@@ -143,8 +159,15 @@ export function PageView({
       <div
         className={styles.trim}
         style={{
-          ...boxOf({ x: margin, y: margin, width, height }),
-          ...(marks > 0 ? { overflow: 'clip', overflowClipMargin: px(bleed) } : {}),
+          ...boxOf({ x: marks > 0 ? 0 : margin, y: marks > 0 ? 0 : margin, width, height }),
+          // Chromium moves each text to a whole pixel: from the corner of the format, as without marks.
+          ...(marks > 0
+            ? {
+                transform: `translate(${px(margin)}, ${px(margin)})`,
+                overflow: 'clip',
+                overflowClipMargin: px(bleed),
+              }
+            : {}),
         }}
       >
         {page.blocks
@@ -156,6 +179,7 @@ export function PageView({
                 block={block}
                 printing={printing}
                 drawing={drawings?.get(block.id)}
+                map={renderMap?.(block)}
                 isEmpty={block.id === typed}
               />
             </Fragment>

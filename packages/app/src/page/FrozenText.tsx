@@ -1,4 +1,10 @@
-import { type FrozenLine, type FrozenParagraph, readableText, type TextRun } from '@mapstudio/core';
+import {
+  drawnRuns,
+  type FrozenLine,
+  type FrozenParagraph,
+  readableText,
+  type TextRun,
+} from '@mapstudio/core';
 import type { CSSProperties, ReactNode } from 'react';
 import styles from './frozen-text.module.css';
 
@@ -14,7 +20,7 @@ function Line({ line: { runs, x, width, baseline, wordSpacing } }: { line: Froze
   };
   return (
     <span className={styles.line} style={style} data-line="">
-      {runs.map((run, i) => (
+      {drawnRuns(runs).map((run, i) => (
         <span key={i} className={runClass(run)}>
           {run.text}
         </span>

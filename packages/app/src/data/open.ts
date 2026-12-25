@@ -5,6 +5,7 @@ import { QueryClient } from '@tanstack/react-query';
 
 export type DataSession = {
   auth: Auth;
+  portalUrl: string;
   settings: AppSettings;
   data: DataClient;
   // In memory only.
@@ -45,5 +46,5 @@ export function openData(auth: Auth, config: AppConfig, settings: AppSettings): 
     now: Date.now,
     zonings: settings.zonings,
   });
-  return { auth, settings, data, cache };
+  return { auth, portalUrl: config.portalUrl, settings, data, cache };
 }

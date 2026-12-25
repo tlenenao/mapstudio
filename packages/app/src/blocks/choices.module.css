@@ -58,6 +58,7 @@
   font: inherit;
   font-weight: 700;
   text-align: start;
+  overflow-wrap: anywhere;
   cursor: pointer;
 
   &:focus-visible {

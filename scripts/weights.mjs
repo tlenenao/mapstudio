@@ -73,6 +73,13 @@ const budgets = [
     limit: 200,
     modules: ['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
   },
+  // Once the page has a map, without the SDK, which comes after it.
+  {
+    screen: 'maps without the SDK',
+    limit: 15,
+    modules: ['src/map/open.ts'],
+    with: [...editor, basicCharts, choices],
+  },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];
 const maps = '../map/src/index.ts';

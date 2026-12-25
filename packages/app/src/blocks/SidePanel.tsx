@@ -2,6 +2,7 @@ import {
   type AppSettings,
   availableCharts,
   type Block,
+  type BlockOf,
   chartKindSchema,
   type Definition,
   loadedFigures,
@@ -19,6 +20,8 @@ import type { VersionState } from '../data/useBlockData.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import { moveBlock, removeBlocks, roomFor } from '../editor/placement.ts';
 import type { EditorStore } from '../editor/store.ts';
+import type { MapSession } from '../map/open.ts';
+import { loadMaps, type PageMaps } from '../map/useMaps.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import type { BlockData, BlockProblem } from '../page/compose.ts';
 import { texts } from '../texts.ts';
@@ -38,9 +41,11 @@ import {
 import type { SpaceOf } from './FormFields.tsx';
 import { type Insertion, InsertMenu } from './InsertMenu.tsx';
 
+// Written by the build: false without the SDK of the maps, which would only be a frame.
+declare const WITH_MAPS: boolean;
+const MAX_MAPS = 4;
 const DATA = ['kpi', 'chart'] as const;
 const WRITTEN = ['title', 'subtitle', 'body'] as const;
-const TYPES = [...DATA, ...WRITTEN, 'takeaways'] as const;
 
 /** Data or a form of chart that did not come, and that another try may bring. */
 export const mayWork = ({ kind, detail, isLasting }: BlockProblem) =>
@@ -69,6 +74,10 @@ export function SidePanel({
   versions,
   results,
   problems,
+  session,
+  maps,
+  reopenable,
+  mayRetry,
   onRetry,
   spaceOf,
   announce,
@@ -80,6 +89,14 @@ export function SidePanel({
   versions: ReadonlyMap<string, VersionState>;
   results: ReadonlyMap<string, BlockData>;
   problems: readonly BlockProblem[];
+  // For the maps: without it, none can be inserted.
+  session: MapSession | undefined;
+  // Null until they are loaded.
+  maps: PageMaps | null;
+  // How many maps lack something that may come.
+  reopenable: number;
+  // Something else than the data did not come.
+  mayRetry: boolean;
   onRetry: () => void;
   spaceOf: SpaceOf;
   announce: (text: string) => void;
@@ -93,8 +110,13 @@ export function SidePanel({
   const side = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const inserted = useRef(false);
-  // A new chart starts with a question, asked until a block is selected.
-  const [choosing, setChoosing] = useState<{ selected: string | undefined } | null>(null);
+  // A new chart starts with a question, a map with its web map: asked until a block is selected. `into`: the block that
+  // takes another web map.
+  const [choosing, setChoosing] = useState<{
+    type: 'chart' | 'map';
+    selected: string | undefined;
+    into?: string;
+  } | null>(null);
   const isChoosing = choosing !== null && choosing.selected === selected && !readOnly;
   // Or it would be asked again once the first block is selected again.
   if (choosing !== null && choosing.selected !== selected) setChoosing(null);
@@ -152,10 +174,10 @@ export function SidePanel({
   );
   const insert = useCallback(
     (type: Insertion) => {
-      if (type === 'chart') {
+      if (type === 'chart' || type === 'map') {
         // Its heading takes the focus.
         inserted.current = true;
-        setChoosing({ selected: store.getState().selection[0] });
+        setChoosing({ type, selected: store.getState().selection[0] });
         return;
       }
       const [indicator] = indicators;
@@ -166,10 +188,22 @@ export function SidePanel({
     },
     [store, indicators, add],
   );
+  const isFull = pageOf(definition).blocks.filter(({ type }) => type === 'map').length >= MAX_MAPS;
   // Slow to render, and the same at each press of a key on the page.
   const menu = useMemo(
-    () => <InsertMenu types={indicators.length > 0 ? TYPES : WRITTEN} insert={insert} />,
-    [indicators, insert],
+    () => (
+      <InsertMenu
+        types={[
+          ...(indicators.length > 0 ? DATA : []),
+          ...(session && WITH_MAPS ? (['map'] as const) : []),
+          ...WRITTEN,
+          ...(indicators.length > 0 ? (['takeaways'] as const) : []),
+        ]}
+        refused={isFull ? 'map' : null}
+        insert={insert}
+      />
+    ),
+    [indicators, session, isFull, insert],
   );
   const block = selected === undefined ? undefined : blockOf(definition, selected);
   const edit: Edit = useCallback(
@@ -268,6 +302,41 @@ export function SidePanel({
         )}
       </OnDemand>,
     );
+  const mapPicker = (session: MapSession, into: string | undefined) =>
+    section(
+      'web-map',
+      texts.blocks.map,
+      <OnDemand load={loadMaps} notLoaded={texts.blocks.mapsNotLoaded}>
+        {({ MapPicker, mapBlock, pickMap }) => (
+          <MapPicker
+            session={session}
+            onChoose={(webmap, title) => {
+              if (into === undefined) return add((draft, id) => append(draft, mapBlock(id, webmap, title)));
+              side.current?.focus();
+              setChoosing(null);
+              pickMap(store, into, webmap, title);
+            }}
+            onCancel={solve(() => setChoosing(null))}
+          />
+        )}
+      </OnDemand>,
+    );
+  const mapPanel = (block: BlockOf<'map'>) =>
+    section(
+      block.id,
+      texts.blocks.map,
+      maps ? (
+        <maps.MapSettings
+          {...{ live: maps.live, store, block, announce }}
+          onPick={() => {
+            inserted.current = true;
+            setChoosing({ type: 'map', selected, into: block.id });
+          }}
+        />
+      ) : (
+        <p>{mayRetry ? '' : texts.loading}</p>
+      ),
+    );
   const pagePanel = () =>
     section(
       'page',
@@ -312,6 +381,7 @@ export function SidePanel({
       ) : (
         <>
           {menu}
+          {isFull && <p>{texts.blocks.fullOfMaps}</p>}
           {indicators.length === 0 && <p>{texts.blocks.noIndicator}</p>}
           {pageOf(definition).blocks.length === 0 && !isChoosing && <p>{texts.blocks.empty}</p>}
           {block?.type === 'text' && editing !== block.id && (
@@ -342,7 +412,12 @@ export function SidePanel({
           <ul className={styles.lost}>{lost.map(lostOne)}</ul>
         </section>
       )}
-      {problems.some(mayWork) && <Button onPress={solve(onRetry)}>{texts.blocks.retry}</Button>}
+      {(mayRetry || problems.some(mayWork)) && <Button onPress={solve(onRetry)}>{texts.blocks.retry}</Button>}
+      {maps && reopenable > 0 && (
+        <Button onPress={solve(() => void maps.live.reopenFailed())}>
+          {texts.blocks.reopen(reopenable)}
+        </Button>
+      )}
       {problems.some(isUncited) && !hasAutoSources(definition) && !readOnly && (
         <Button
           onPress={solve(() => change(actions.sources, (draft) => addSources(draft, crypto.randomUUID())))}
@@ -350,9 +425,11 @@ export function SidePanel({
           {texts.blocks.addSources}
         </Button>
       )}
-      {isChoosing && picker()}
+      {isChoosing && choosing.type === 'chart' && picker()}
+      {isChoosing && choosing.type === 'map' && session && mapPicker(session, choosing.into)}
       {!readOnly && !isChoosing && !block && pagePanel()}
       {!readOnly && !isChoosing && isData(block) && panelOf(block)}
+      {!readOnly && !isChoosing && session && block?.type === 'map' && mapPanel(block)}
     </aside>
   );
 }
