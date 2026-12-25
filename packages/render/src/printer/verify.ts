@@ -42,7 +42,8 @@ export function* everything(pdf: PDFDocument): Generator<PDFDict | PDFArray> {
 }
 
 const KINDS = ['fills', 'lines', 'pictures', 'glyphs'] as const;
-type Counts = Record<(typeof KINDS)[number], number>;
+// `isHidden`: a text that is written without being painted.
+type Counts = Record<(typeof KINDS)[number], number> & { isHidden?: true };
 const FILLS = new Set(['f', 'F', 'f*', 'B', 'B*', 'b', 'b*']);
 const LINES = new Set(['S', 's', 'B', 'B*', 'b', 'b*']);
 const PAINTS = new Set([...FILLS, ...LINES, 'n']);
@@ -56,7 +57,7 @@ const byteLength = (text: string): number =>
     : Math.ceil(text.replace(/[^0-9A-Fa-f]/g, '').length / 2);
 
 type Matrix = [number, number, number, number, number, number];
-type Place = { matrix: Matrix; clip: Box };
+type Place = { matrix: Matrix; clip: Box; mode: number };
 const PLAIN: Matrix = [1, 0, 0, 1, 0, 0];
 // First `inner`, then `outer`.
 const compose = (inner: Matrix, outer: Matrix): Matrix => {
@@ -122,7 +123,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
       const kind = dictOf(resource(resources, 'Pattern', operand.slice(1)))?.lookup(name('PatternType'));
       return kind instanceof PDFNumber ? kind.asNumber() : 0;
     };
-    const add = (kind: keyof Counts, box: Box, count = 1, margin = 0) => {
+    const add = (kind: (typeof KINDS)[number], box: Box, count = 1, margin = 0) => {
       if ((allGlyphs && kind === 'glyphs') || seen(box, state.clip, margin)) total[kind] += count;
     };
     const addPicture = () => {
@@ -194,6 +195,9 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
         case 'Tm':
           line = [0, 1, 2, 3, 4, 5].map(number) as Matrix;
           break;
+        case 'Tr':
+          state.mode = number(0);
+          break;
         case 'TL':
           state.leading = number(0);
           break;
@@ -218,6 +222,9 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
         case 'Tj':
         case 'TJ': {
           if (operator === "'" || operator === '"') newLine(0, -state.leading);
+          // 3: neither filled nor drawn. 7: it only cuts what follows.
+          if (state.mode % 4 === 3 && operands.some(({ text }) => /^[(<]/.test(text) && byteLength(text) > 0))
+            total.isHidden = true;
           // Ghostscript draws the letters of a gradient in another way.
           if (state.fill === 2) break;
           const matrix = compose(line, state.matrix);
@@ -245,7 +252,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           );
           const box = numbersOf<Box>(object.dict.lookup(name('BBox')), 4);
           const clip = box ? shared(state.clip, aroundBox(NOWHERE, matrix, box)) : state.clip;
-          draw(drawingOf(object, page), { matrix, clip }, depth + 1);
+          draw(drawingOf(object, page), { matrix, clip, mode: state.mode }, depth + 1);
           break;
         }
       }
@@ -263,7 +270,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
       from = null;
     }
   };
-  draw(page, { matrix: PLAIN, clip: boxOf(pdf, 'MediaBox') ?? NOWHERE }, 0);
+  draw(page, { matrix: PLAIN, clip: boxOf(pdf, 'MediaBox') ?? NOWHERE, mode: 0 }, 0);
   return total;
 }
 
@@ -337,6 +344,17 @@ function intentProblems(pdf: PDFDocument): string[] {
 }
 const textOf = (stream: PDFRawStream) => drawingOf(stream, { source: '', resources: undefined }).source;
 
+/** The four of a printer, and none at all. */
+export const INKS = new Set<unknown>(['Cyan', 'Magenta', 'Yellow', 'Black', 'None'].map(name));
+// A colour space that asks for another ink.
+function isSpot(space: PDFArray): boolean {
+  if (space.size() < 4) return false;
+  const [family, inks] = [space.lookup(0), space.lookup(1)];
+  if (family === name('Separation')) return !INKS.has(inks);
+  return (
+    family === name('DeviceN') && !(inks instanceof PDFArray && inks.asArray().every((ink) => INKS.has(ink)))
+  );
+}
 const RGB_IMAGE = new Set(['/RGB', '/DeviceRGB']);
 function contentProblems(pdf: PDFDocument): string[] {
   const problems = new Set<string>();
@@ -346,7 +364,10 @@ function contentProblems(pdf: PDFDocument): string[] {
     const values = object instanceof PDFArray ? object.asArray() : object.values();
     if (values.includes(name('DeviceRGB')) || (object instanceof PDFArray && isRgbSpace(object)))
       problems.add('A colour space is still RGB');
-    if (object instanceof PDFArray) continue;
+    if (object instanceof PDFArray) {
+      if (isSpot(object)) problems.add('A colour has an ink of its own');
+      continue;
+    }
     if (object.has(name('JS')) || object.lookup(name('S')) === name('JavaScript')) problems.add('A script');
     const subtype = object.lookup(name('Subtype'));
     if (object.lookup(name('Type')) !== name('Font') || subtype === name('Type0')) continue;

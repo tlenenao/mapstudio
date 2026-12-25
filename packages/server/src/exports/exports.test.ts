@@ -252,7 +252,9 @@ describeWithDatabase('the exports', () => {
     // The same page would take as long the next time.
     ['takes too long', 504, 'export-timeout', async () => new Response(null, { status: 504 })],
     ['fails', 503, 'unavailable', async () => new Response(null, { status: 500 })],
-    ['gives too large a file', 503, 'unavailable', async () => fileOf(FILE, 65 * MB)],
+    // The same page would weigh as much the next time.
+    ['gives too large a file', 413, 'too-large', async () => fileOf(FILE, 65 * MB)],
+    ['made too large a file', 413, 'too-large', async () => new Response(null, { status: 413 })],
     ['does not tell the size of its file', 503, 'unavailable', async () => new Response(FILE)],
     [
       'dies before the first bytes',

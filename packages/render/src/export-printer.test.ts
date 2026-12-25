@@ -113,6 +113,12 @@ test('a map that is already named is not looked for', async () => {
   await expect(exportPrinterPdf(makingOf(), documentWith('one', '4f'))).rejects.toBe(refused);
   expect(sheets).toEqual([]);
 });
+test('a file that is too large blames no map: the service says what to do', async () => {
+  const large = failure(413, 'too large');
+  const sheets = convertWhen(() => large);
+  await expect(exportPrinterPdf(makingOf(), documentWith('one', 'two'))).rejects.toBe(large);
+  expect(sheets).toHaveLength(1);
+});
 test('out of time, stops at once; while it looks for the map, still says that the maps are refused', async () => {
   const late = failure(504, 'The export took too long');
   for (const [stopAt, expected, count] of [

@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Worker } from 'node:worker_threads';
 import { deflateSync } from 'node:zlib';
-import { convert } from '@mapstudio/core';
-import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
+import { convert, MAX_FILE_BYTES } from '@mapstudio/core';
+import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { blackenPdf, pageDrawing } from './printer/black.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
@@ -114,6 +114,50 @@ test('warns of a gradient and of transparency, wherever they are', async () => {
     expect(await warningsFor({ G: state })).toEqual(['transparency-shift']);
   expect(await warningsFor({ G: { ca: 1, CA: 1, BM: 'Normal', SMask: 'None' } })).toEqual([]);
 });
+test.each([
+  ['a layer that is off', { OFF: ['layer'] }, undefined, ['hidden-content']],
+  ['layers that are all shown', { OFF: [] }, undefined, []],
+  ['a text that is not painted', null, 'BT /F1 9 Tf 3 Tr (A) Tj ET', ['hidden-content']],
+  ['a text that only cuts', null, 'BT /F1 9 Tf 7 Tr (A) Tj ET', ['hidden-content']],
+  ['a text painted again', null, 'BT /F1 9 Tf 3 Tr 0 Tr (A) Tj ET', []],
+  ['a text painted after a state', null, 'q 3 Tr Q BT /F1 9 Tf (A) Tj ET', []],
+  ['an empty text', null, 'BT /F1 9 Tf 3 Tr () Tj ET', []],
+])('tells of what the printer would get and nobody sees: %s', async (_label, state, form, expected) => {
+  const sheet = await sheetPdf({ size, ...(form ? { form } : {}) });
+  if (state) sheet.catalog.set(name('OCProperties'), sheet.context.obj({ OCGs: [], D: state }));
+  expect((await prepared(sheet)).warnings).toEqual(expected);
+});
+test('a text drawn in a form takes the way to paint of what draws it', async () => {
+  const sheet = await sheetPdf({ size, content: '3 Tr /Fm0 Do' });
+  expect((await prepared(sheet)).warnings).toEqual(['hidden-content']);
+});
+test('a spot colour becomes the four inks: only a list of inks is converted', async () => {
+  const sheet = await sheetPdf({ size });
+  const { context } = sheet;
+  const tint = { FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: [0, 0.6, 1, 0], N: 1 };
+  const refs = [
+    ['Separation', 'Orange', 'DeviceCMYK', tint],
+    ['Separation', 'All', 'DeviceCMYK', tint],
+    // Already one of the four inks, or nothing.
+    ['Separation', 'Black', 'DeviceCMYK', tint],
+    ['Separation', 'None', 'DeviceCMYK', tint],
+    // Ghostscript 10.08.1 prints this black as cyan.
+    ['DeviceN', ['Black', 'Orange', 'None'], 'DeviceCMYK', tint],
+    // The same as the ink alone, which stays black.
+    ['DeviceN', ['Black'], 'DeviceCMYK', tint],
+    ['Pattern', ['Separation', 'Orange', 'DeviceRGB', tint]],
+  ].map((space) => context.register(context.obj(space as never)));
+  const { pdf } = await prepared(sheet);
+  expect(refs.map((ref) => String(pdf.context.lookup(ref, PDFArray)).split(' <<')[0])).toEqual([
+    '[ /DeviceN [ /Ink0 ] /DeviceCMYK',
+    '[ /DeviceN [ /Ink0 ] /DeviceCMYK',
+    '[ /Separation /Black /DeviceCMYK',
+    '[ /Separation /None /DeviceCMYK',
+    '[ /DeviceN [ /Ink0 /Ink1 /None ] /DeviceCMYK',
+    '[ /Separation /Black /DeviceCMYK',
+    '[ /Pattern [ /DeviceN [ /Ink0 ] /DeviceRGB',
+  ]);
+});
 test('a file in which something was lost is not given', async () => {
   await answer(await printerPdf({ form: 'BT /F1 9 Tf (A) Tj ET' }));
   const error = await toPrinterPdf(making, await (await sheetPdf({ size })).save(), document).catch(
@@ -192,7 +236,7 @@ test('a form drawn too often is refused before Ghostscript, with what to reduce'
   });
   expect(await readdir(folder)).not.toContain('args');
 });
-test('a result that Ghostscript made too long is refused, packed or by its size, with its own message', async () => {
+test('a result that Ghostscript made too long is refused, packed or by its size', async () => {
   const refusal = {
     message:
       'Once converted for a printer, the page is too long to check: remove the gradients along the lines of the maps, or show fewer objects',
@@ -201,8 +245,9 @@ test('a result that Ghostscript made too long is refused, packed or by its size,
   const printed = await (await sheetPdf({ size })).save();
   await answer(await printerPdf({ content: ' '.repeat(100_000_000) }));
   await expect(toPrinterPdf(making, printed, document)).rejects.toMatchObject(refusal);
-  await truncate(join(folder, 'answer.pdf'), 129 * 1024 * 1024);
-  await expect(toPrinterPdf(making, printed, document)).rejects.toMatchObject(refusal);
+  // The same limit as that of the service.
+  await truncate(join(folder, 'answer.pdf'), MAX_FILE_BYTES + 1);
+  await expect(toPrinterPdf(making, printed, document)).rejects.toMatchObject({ statusCode: 413 });
   expect(await readdir(join(folder, 'tmp'))).toEqual([]);
 }, 60_000);
 test('stops its thread at the signal', async () => {

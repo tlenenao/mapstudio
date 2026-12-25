@@ -16,9 +16,23 @@ export async function withTempFolder<T>(use: (folder: string) => Promise<T>): Pr
   }
 }
 
+// Those of PostScript: a name of the page may stand in the same place.
+const ERRORS =
+  'configurationerror|dictfull|dictstackoverflow|dictstackunderflow|execstackoverflow|interrupt|invalidaccess|invalidexit|invalidfileaccess|invalidfont|invalidrestore|ioerror|limitcheck|nocurrentpoint|rangecheck|stackoverflow|stackunderflow|syntaxerror|timeout|typecheck|undefined|undefinedfilename|undefinedresource|undefinedresult|unmatchedmark|unregistered|VMerror';
+const REASON = new RegExp(
+  `^\\s*(?:\\*{4} Error: ([\\w ]+)|Error: /(${ERRORS}) in |GPL Ghostscript [\\d.]+: ERROR: (${ERRORS})\\b|Last OS error: ([\\w ]+))`,
+  'gm',
+);
+// Of what Ghostscript says, its own words only: its stacks hold those of the page.
+function reasonIn(log: string): string[] {
+  return [...log.matchAll(REASON)]
+    .slice(0, 5)
+    .map((words) => (words.slice(1).find(Boolean) ?? '').slice(0, 80));
+}
+
 const run = promisify(execFile);
 // Without a shell. Ghostscript also exits with 0 after an error, a lost text or an ignored option: any message is
-// a failure. Never give it a value of a document. What it says stays in `cause`, for the log of the service only.
+// a failure. Never give it a value of a document.
 export async function runGhostscript(args: readonly string[], signal: AbortSignal): Promise<void> {
   // Its own temporary files stay behind when it is killed.
   await withTempFolder(async (folder) => {
@@ -37,8 +51,11 @@ export async function runGhostscript(args: readonly string[], signal: AbortSigna
     signal.removeEventListener('abort', stop);
     signal.throwIfAborted();
     const log = `${stdout}${stderr}`.trim();
-    if (error || log !== '')
-      throw new Error('Ghostscript failed', { cause: new Error((log || error.message).slice(0, 2000)) });
+    if (!error && log === '') return;
+    const { code, signal: killed } = error ?? {};
+    const ending = killed ?? (typeof code === 'number' ? `exit ${code}` : code);
+    const reasons = [...reasonIn(log), ending ?? 'a message'];
+    throw new Error(`Ghostscript failed: ${reasons.join(', ')}`);
   });
 }
 

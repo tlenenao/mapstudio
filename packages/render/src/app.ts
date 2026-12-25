@@ -3,12 +3,13 @@ import {
   EXPORT_WARNINGS_HEADER,
   exportRequestSchema,
   MAX_EXPORT_BYTES,
+  MAX_FILE_BYTES,
   securityHeaders,
 } from '@mapstudio/core';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Browsers } from './browsers.ts';
 import { exportFile, exportPrinterFile } from './export.ts';
-import { failure } from './failure.ts';
+import { failure, tooLarge } from './failure.ts';
 import { readFonts } from './files.ts';
 import { documentToSvg } from './svg.ts';
 
@@ -34,6 +35,7 @@ export function buildRender(
     const { statusCode = 500, block } = error as { statusCode?: number; block?: string };
     if (statusCode >= 500) request.log.error({ err: error }, 'request failed');
     // A map: our own words. Those of the parser, in `cause`, can hold a piece of the file.
+    if (statusCode === 413) request.log.warn({ reason: (error as Error).message }, 'file refused');
     if (statusCode === 422) request.log.warn({ reason: (error as Error).message }, 'map refused');
     return reply.code(statusCode).send({ statusCode, block });
   });
@@ -81,8 +83,11 @@ export function buildRender(
     // 499, as nginx: nobody reads it, and it is no failure of the renderer.
     reply.raw.once('close', () => left.abort(failure(499, 'The client left')));
     reply.type('application/octet-stream');
-    if (output !== 'pdf-printer') return exportFile(browsers, document, output, left.signal);
-    const { pdf, warnings } = await exportPrinterFile(browsers, document, left.signal, profile);
+    const { pdf, warnings } =
+      output === 'pdf-printer'
+        ? await exportPrinterFile(browsers, document, left.signal, profile)
+        : { pdf: await exportFile(browsers, document, output, left.signal), warnings: [] };
+    if (pdf.length > MAX_FILE_BYTES) throw tooLarge();
     if (warnings.length > 0) reply.header(EXPORT_WARNINGS_HEADER, warnings.join());
     return pdf;
   });

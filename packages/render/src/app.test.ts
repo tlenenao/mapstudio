@@ -3,6 +3,7 @@ import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MAX_FILE_BYTES } from '@mapstudio/core';
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { buildRender } from './app.ts';
 import type { Browsers } from './browsers.ts';
@@ -156,6 +157,38 @@ test('takes 40 MB, and no more', async () => {
   const MB = 1024 * 1024;
   expect((await send(appOf(), file(39 * MB))).statusCode).toBe(200);
   expect((await send(appOf(), file(41 * MB))).statusCode).toBe(413);
+});
+test('a file that the service would refuse is refused here, as too large', async () => {
+  const document = documentOf();
+  const { logger, log } = logged();
+  const app = appOf(undefined, logger);
+  const answers = async (bytes: number) => {
+    const pdf = Buffer.alloc(bytes);
+    vi.mocked(exportFile).mockResolvedValue(pdf);
+    vi.mocked(exportPrinterFile).mockResolvedValue({ pdf, warnings: [] });
+    return Promise.all(
+      (['png', 'pdf-printer'] as const).map(
+        async (output) => (await send(app, { output, document })).statusCode,
+      ),
+    );
+  };
+  expect(await answers(MAX_FILE_BYTES)).toEqual([200, 200]);
+  expect(await answers(MAX_FILE_BYTES + 1)).toEqual([413, 413]);
+  expect(log()).toContain('file refused');
+});
+test('a fault of Ghostscript is told in the log, without a word of the page', async () => {
+  const cause = new Error('Zoé');
+  for (const [error, status] of [
+    [new Error('Ghostscript failed: ioerror'), 500],
+    [Object.assign(failure(422, 'Ghostscript failed: ioerror'), { cause, block: '4f' }), 422],
+  ] as const) {
+    vi.mocked(exportPrinterFile).mockRejectedValue(error);
+    const { logger, log } = logged();
+    const response = await send(appOf(undefined, logger), { output: 'pdf-printer', document: documentOf() });
+    expect(response.statusCode).toBe(status);
+    expect(log()).toContain('Ghostscript failed: ioerror');
+    expect(log()).not.toContain('Zoé');
+  }
 });
 test.each([
   ['a full queue', failure(503, 'Too many exports: secret'), 503],
