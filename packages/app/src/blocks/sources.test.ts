@@ -9,7 +9,10 @@ const source = (label: string, updatedAt: string | null, queriedAt = '2026-01-15
   queriedAt,
 });
 const read = (sources: Source[], timeZone = 'Europe/Berlin') =>
-  sourcesText(sources, timeZone).map(({ runs }) => runs.map(({ text }) => text).join(''));
+  sourcesText(
+    sources.map((source) => ({ source })),
+    timeZone,
+  ).map(({ runs }) => runs.map(({ text }) => text).join(''));
 
 test('names the source with the date of its data', () => {
   expect(read([source('Suivi des réparations', '2025-01-02T09:30:00.000Z')])).toEqual([
@@ -24,7 +27,8 @@ test('says when the data were asked for if the layer has no date', () => {
 test('gives each label once, in the order of the page', () => {
   const [b, a] = [source('B', '2025-03-01T09:00:00.000Z'), source('A', null)];
   expect(read([b, a, b, a])).toEqual([
-    'Sources : B (données du 1er mars 2025) ; A (données interrogées le 15 janvier 2026).',
+    'Source : B (données du 1er mars 2025).',
+    'Source : A (données interrogées le 15 janvier 2026).',
   ]);
 });
 // Never fresher than one of the blocks that cite it.
@@ -53,5 +57,20 @@ test('no source gives no text', () => {
 });
 test('a page full of long and distinct labels gives a text that the schema accepts', () => {
   const sources = Array.from({ length: 200 }, (_, i) => source(`${i} `.padEnd(200, 'x'), null));
-  expect(richTextSchema.safeParse(sourcesText(sources, 'Etc/UTC')).success).toBe(true);
+  expect(
+    richTextSchema.safeParse(
+      sourcesText(
+        sources.map((source) => ({ source })),
+        'Etc/UTC',
+      ),
+    ).success,
+  ).toBe(true);
+});
+test('says last what holds for all of them', () => {
+  const results = [{ source: source('A', null), provisional: true as const }, { source: source('B', null) }];
+  const lines = sourcesText(results, 'Etc/UTC', ['Licence Exemple', 'Sans les annulations']);
+  expect(lines.map(({ runs }) => runs.map(({ text }) => text).join(''))[2]).toBe(
+    'Données provisoires. Licence Exemple. Sans les annulations.',
+  );
+  expect(sourcesText([], 'Etc/UTC', ['Licence Exemple'])).toEqual([]);
 });

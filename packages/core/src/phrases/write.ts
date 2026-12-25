@@ -123,6 +123,7 @@ function phrase(fact: Fact, wording = 0): Phrase {
     moves: (up ? ['augmente', 'augmentent'] : ['recule', 'reculent'])[number] as string,
     each,
     before,
+    total: values.among?.kind === 'name' ? `du total, ${values.among.text}` : 'du total',
   };
 
   let text = '';
@@ -142,6 +143,8 @@ function phrase(fact: Fact, wording = 0): Phrase {
     text += written;
     spans.push({ start, end: text.length, fact: id, value: about ? 'subject' : piece });
   }
+  // The catalogue writes the subject as inside a sentence; a name alone is copied as it is.
+  if (sentence) text = text.replace(/^\p{Ll}/u, (letter) => letter.toUpperCase());
   return { text: provisional ? `${text} (données provisoires)` : text, spans };
 }
 
@@ -188,7 +191,8 @@ export function titleFrom(
     const title = assemble('heading', facts.slice(0, 1), '', wording);
     if (title.text.length > 0 && plainText(title.text).length <= MAX_TITLE) return title;
   }
-  const text = aboutOf([subject, entity], period, MAX_TITLE);
+  // Alone, the name of an entity is never cut: two of them may begin with the same words.
+  const text = aboutOf([subject, entity], period, subject ? MAX_TITLE : undefined);
   return {
     text: text ? [{ kind: 'heading', align: 'left', runs: [{ text }] }] : [],
     facts: [],

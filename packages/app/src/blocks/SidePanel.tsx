@@ -31,6 +31,7 @@ import type { Edit } from './DataFields.tsx';
 import {
   addSources,
   append,
+  canBeAuto,
   dataBlock,
   emptyText,
   hasAutoSources,
@@ -162,7 +163,7 @@ export function SidePanel({
       setChoosing(null);
       select([id]);
       // The next step after a text is to write it.
-      if (block.type === 'text') {
+      if (block.type === 'text' && block.mode !== 'auto') {
         // Until the page is there to take it: on the button, a space would insert again.
         side.current?.focus();
         write(id);
@@ -196,6 +197,7 @@ export function SidePanel({
           ...(indicators.length > 0 ? DATA : []),
           ...(session && WITH_MAPS ? (['map'] as const) : []),
           ...WRITTEN,
+          ...(indicators.length > 0 ? (['takeaways'] as const) : []),
         ]}
         refused={isFull ? 'map' : null}
         insert={insert}
@@ -384,6 +386,19 @@ export function SidePanel({
           {pageOf(definition).blocks.length === 0 && !isChoosing && <p>{texts.blocks.empty}</p>}
           {block?.type === 'text' && editing !== block.id && (
             <p>{isAutoSources(block) ? texts.blocks.automatic : texts.blocks.write}</p>
+          )}
+          {block && canBeAuto(block) && block.mode !== 'auto' && (
+            <Button
+              onPress={solve(() => {
+                write(null);
+                change(actions.edit, (draft) => {
+                  const target = blockOf(draft, block.id);
+                  if (target?.type === 'text') Object.assign(target, { mode: 'auto', text: [] });
+                });
+              })}
+            >
+              {texts.blocks.toAutomatic}
+            </Button>
           )}
         </>
       )}

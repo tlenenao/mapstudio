@@ -53,6 +53,13 @@ const budgets = [
     modules: [figures],
     with: [...editor, basicCharts],
   },
+  // The facts and their sentences, with the first text that the page writes by itself.
+  {
+    screen: 'automatic texts',
+    limit: 12,
+    modules: ['src/page/auto-text.ts'],
+    with: [...editor, basicCharts],
+  },
   // Once a page or a block is about an entity. Only told, too.
   {
     screen: 'editor, with the choice of an entity',

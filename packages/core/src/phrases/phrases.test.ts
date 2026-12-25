@@ -312,8 +312,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     share(),
     REPAIRS,
     [
-      'Pour les réparations, dans la répartition par zone, la plus grande catégorie est «~Indigo~», avec 21,3_% du total.',
-      'Pour les réparations, dans la répartition par zone, «~Indigo~» est la plus grande catégorie, avec 21,3_% du total.',
+      'Pour les réparations, dans la répartition par zone, «~Indigo~» arrive en tête, avec 21,3_% du total.',
+      'Pour les réparations, dans la répartition par zone, «~Indigo~» est en tête, avec 21,3_% du total.',
     ],
   ],
   [
@@ -323,8 +323,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     share(),
     null,
     [
-      'Réparations, répartition par zone~: la plus grande catégorie est «~Indigo~», avec 21,3_% du total.',
-      'Réparations, répartition par zone~: «~Indigo~» est la plus grande catégorie, avec 21,3_% du total.',
+      'Réparations, répartition par zone~: «~Indigo~» arrive en tête, avec 21,3_% du total.',
+      'Réparations, répartition par zone~: «~Indigo~» est en tête, avec 21,3_% du total.',
     ],
   ],
   [
@@ -334,8 +334,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     share({ shown: count(6) }),
     REPAIRS,
     [
-      'Pour les réparations, dans la répartition par zone, parmi les 6~catégories affichées, la plus grande est «~Indigo~», avec 21,3_% du total.',
-      'Pour les réparations, dans la répartition par zone, «~Indigo~» est la plus grande des 6~catégories affichées, avec 21,3_% du total.',
+      'Pour les réparations, dans la répartition par zone, parmi les 6~catégories affichées, «~Indigo~» arrive en tête, avec 21,3_% du total.',
+      'Pour les réparations, dans la répartition par zone, «~Indigo~» arrive en tête parmi les 6~catégories affichées, avec 21,3_% du total.',
     ],
   ],
   [
@@ -345,8 +345,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     share({ shown: count(6) }),
     null,
     [
-      'Réparations, répartition par zone~: parmi les 6~catégories affichées, la plus grande est «~Indigo~», avec 21,3_% du total.',
-      'Réparations, répartition par zone~: «~Indigo~» est la plus grande des 6~catégories affichées, avec 21,3_% du total.',
+      'Réparations, répartition par zone~: parmi les 6~catégories affichées, «~Indigo~» arrive en tête, avec 21,3_% du total.',
+      'Réparations, répartition par zone~: «~Indigo~» arrive en tête parmi les 6~catégories affichées, avec 21,3_% du total.',
     ],
   ],
   [
@@ -749,7 +749,6 @@ test('a title that says what the page is about has at most 90 characters, and it
   for (const [subject, entity] of [
     [long, long],
     [long, null],
-    ['', long],
   ] as const) {
     const title = titleOf(subject, entity);
     expect(title).toHaveLength(90);
@@ -759,6 +758,9 @@ test('a title that says what the page is about has at most 90 characters, and it
   expect(titleOf(long, 'Cobalt')).toMatch(/^x+…, Cobalt, du 28/);
   expect(titleOf('Réparations', long)).toMatch(/^Réparations, x+…, du 28/);
   expect(titleOf(long, 'Cobalt')).toHaveLength(90);
+  // Alone, the name of an entity is whole: it is the only one on the page.
+  const name = 'x'.repeat(120);
+  expect(titleOf('', name)).toBe(`${name}, ${period}`);
 });
 test('a title that is only a period begins with a capital, and each part is one line of text', () => {
   expect(read(titleFrom([], { subject: '\u0000', entity: null, period: 'année 2024' }))).toBe('Année 2024');
@@ -772,4 +774,17 @@ test('a subtitle', () => {
   // It begins with the period: with a capital.
   expect(subtitleFrom({ ...context, entity: null })).toBe('Année 2024');
   expect(subtitleFrom({ entity: null, period: '', provisional: true })).toBe('(données provisoires)');
+});
+test('on the page of one entity, a share of the whole says so', () => {
+  const values = { category: name('Indigo'), share: number(21.3), breakdown: name('Zone') };
+  const all = name('tous territoires confondus');
+  expect(wordings(factOf('share', null, { ...values, among: all })).join()).toMatch(
+    /avec 21,3_% du total, tous territoires confondus\./,
+  );
+});
+test('a subject begins with a small letter in the catalogue, and a sentence with a capital', () => {
+  const names = { subject: 'les réparations', plural: true };
+  const { text, spans } = phraseOf(factOf('change', 'up', change(20), names));
+  expect(plainText(text)).toMatch(/^Les réparations /);
+  expect(spans[0]).toMatchObject({ start: 0, end: names.subject.length });
 });

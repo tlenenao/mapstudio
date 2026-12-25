@@ -195,6 +195,7 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
         category: named.find(({ value }) => value === largest)?.label ?? '',
         share: part(named.find(({ value }) => value === largest)?.key) ?? (100 * largest) / whole,
         breakdown,
+        ...(self !== null && { among: 'tous territoires confondus' }),
         ...(others !== null && written(others, result) >= written(largest, result)
           ? { shown: sizes.length }
           : {}),
@@ -213,6 +214,7 @@ export function expectedOf({ result, trend, self, reference }: FactInput): Expec
         categories: count,
         share: (100 * (best[count - 1] ?? 0)) / whole,
         breakdown,
+        ...(self !== null && { among: 'tous territoires confondus' }),
       });
   }
 

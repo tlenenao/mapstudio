@@ -1,8 +1,6 @@
 import type { DataResult, RichText } from '@mapstudio/core';
 import { texts } from '../texts.ts';
 
-type Source = DataResult['source'];
-
 /** The day of the oldest moment. */
 function dayOf(moments: readonly string[], timeZone: string): string {
   const oldest = Math.min(...moments.map((moment) => Date.parse(moment)));
@@ -10,13 +8,25 @@ function dayOf(moments: readonly string[], timeZone: string): string {
   return day.replace(/^1 /, '1er ');
 }
 
-/** The text of an automatic block of sources: each label once, with the date of its data, never fresher than it is. */
-export function sourcesText(sources: readonly Source[], timeZone: string): RichText {
-  const entries = [...Map.groupBy(sources, ({ label }) => label)].map(([label, cited]) => {
+/**
+ * The text of an automatic block of sources: a line for each label, with the date of its data, never fresher than it is.
+ * `mentions`: what holds for all of them.
+ */
+export function sourcesText(
+  results: readonly Pick<DataResult, 'source' | 'provisional'>[],
+  timeZone: string,
+  mentions: readonly string[] = [],
+): RichText {
+  const line = (texts: readonly string[]): RichText[number] => ({
+    ...{ kind: 'body', align: 'left', runs: texts.map((text) => ({ text })) },
+  });
+  const entries = [...Map.groupBy(results, ({ source }) => source.label)].map(([label, them]) => {
+    const cited = them.map(({ source }) => source);
     const updates = cited.flatMap(({ updatedAt }) => updatedAt ?? []);
+    const { updated, queried } = texts.sources;
     return updates.length === cited.length
-      ? texts.sources.updated(label, dayOf(updates, timeZone))
-      : texts.sources.queried(
+      ? updated(label, dayOf(updates, timeZone))
+      : queried(
           label,
           dayOf(
             cited.map(({ queriedAt }) => queriedAt),
@@ -25,9 +35,16 @@ export function sourcesText(sources: readonly Source[], timeZone: string): RichT
         );
   });
   if (entries.length === 0) return [];
-  // One run for each entry: a run holds 5,000 characters at most.
-  const runs = entries.map((entry, i) => ({
-    text: `${i === 0 ? texts.sources.start(entries.length) : ' ; '}${entry}${i === entries.length - 1 ? '.' : ''}`,
-  }));
-  return [{ kind: 'body', align: 'left', runs }];
+  const last = [
+    ...(results.some(({ provisional }) => provisional) ? [texts.blocks.mentions.provisional] : []),
+    ...mentions,
+  ];
+  return [
+    // More lines than a text can hold: one after the other.
+    ...(entries.length > MAX_LINES
+      ? [line(entries.map((entry) => `${entry} `))]
+      : entries.map((entry) => line([entry]))),
+    ...(last.length > 0 ? [line([last.map((one) => one.replace(/\.?$/, '.')).join(' ')])] : []),
+  ];
 }
+const MAX_LINES = 50;
