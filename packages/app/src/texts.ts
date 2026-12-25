@@ -263,7 +263,7 @@ export const texts = {
     subtitle: 'Sous-titre',
     body: 'Texte',
     empty: 'La page est vide. Commencez par insérer un bloc.',
-    noIndicator: 'Aucun indicateur n’est configuré : seuls des textes peuvent être insérés.',
+    noIndicator: 'Aucun indicateur n’est configuré : ni chiffre clé ni graphique ne peuvent être insérés.',
     write: 'Pour modifier ce texte, double-cliquez dessus ou appuyez sur Entrée.',
     automatic: 'Les sources s’écrivent automatiquement à partir des données.',
     side: 'Réglages',
