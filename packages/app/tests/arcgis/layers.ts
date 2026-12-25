@@ -17,6 +17,8 @@ export type Layer = {
   features: Feature[];
   maxRecordCount: number;
   forbidden?: true;
+  /** What its server cannot do, instead of all that the others can. */
+  cannot?: readonly ('supportsStatistics' | 'supportsSqlExpression')[];
 };
 
 export const SERVER = 'https://portal.example/server';
@@ -646,6 +648,7 @@ export function generateRenderer(layer: Layer, params: Record<string, string>): 
 }
 
 export function describeLayer(layer: Layer): object {
+  const lacking = Object.fromEntries((layer.cannot ?? []).map((name) => [name, false]));
   return {
     currentVersion: 11.5,
     id: layer.id,
@@ -701,7 +704,9 @@ export function describeLayer(layer: Layer): object {
       supportsReturningQueryExtent: true,
       supportsQueryWithDistance: false,
       supportsSqlExpression: true,
+      ...lacking,
     },
+    ...lacking,
     dateFieldsTimeReference: { timeZone: 'UTC', respectsDaylightSaving: false },
   };
 }

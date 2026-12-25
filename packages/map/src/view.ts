@@ -53,7 +53,7 @@ export function viewOf(map: OpenMap): MapView {
 }
 
 /** Waits for what the signal of the caller, and the longest time, allow. */
-async function within<T>(
+export async function within<T>(
   signal: AbortSignal,
   waiting: () => string | null,
   work: (all: AbortSignal) => Promise<T>,
