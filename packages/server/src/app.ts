@@ -5,6 +5,7 @@ import type { Kysely } from 'kysely';
 import { assetRoutes } from './assets/routes.ts';
 import { createAssets } from './assets/store.ts';
 import { catalogueRoutes } from './catalogue/routes.ts';
+import { skinRoutes } from './catalogue/skins.ts';
 import { createCatalogue } from './catalogue/store.ts';
 import type { Config } from './config.ts';
 import type { Database } from './database.ts';
@@ -111,11 +112,14 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
         const { trustedUrls, timeZone, deployment } = config;
         const offered = await catalogue.offered(log);
-        return { trustedUrls, timeZone, ...offered, ...deployment, rights: user.rights };
+        const ownSkins = await catalogue.ownSkins(user, log);
+        return { trustedUrls, timeZone, ...offered, ownSkins, ...deployment, rights: user.rights };
       });
-      catalogueRoutes(api, catalogue, config.deployment);
-      const store = createStore(dependencies);
       const quotas = createQuotas(dependencies.database);
+      const assets = createAssets({ ...dependencies, quotas });
+      catalogueRoutes(api, catalogue, config.deployment, assets);
+      skinRoutes(api, catalogue, dependencies.newId);
+      const store = createStore(dependencies);
       const judge = createJudge(catalogue, config.deployment);
       definitionRoutes(api, store, judge);
       styleRoutes(api, createStyles(dependencies));
@@ -123,7 +127,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       // The person of each export in progress. In memory: one process only (ADR-30).
       const running: string[] = [];
       api.register(exportRoutes(store, judge, dependencies, counters, running, quotas));
-      api.register(assetRoutes(createAssets({ ...dependencies, quotas })));
+      api.register(assetRoutes(assets));
       measureRoutes(api, counters, dependencies);
       quotaRoutes(api, quotas);
       opsRoutes(api, running, dependencies);

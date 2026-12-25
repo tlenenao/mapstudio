@@ -136,7 +136,7 @@ export const assetRoutes =
         return reply.code(201).send(await assets.add(request.user, request.body as NewAsset));
       },
     );
-    // Only for its owner. The images of the skins, and shared infographics, will open it to others.
+    // For its owner, and for everyone when it is the logo of a skin. Shared infographics will open it to others.
     app.get('/assets/:id', async (request, reply) => {
       const { raw } = reply;
       if (takeRead(request.user, raw)) {

@@ -66,13 +66,16 @@ export function createAssets({
         return { id, width, height };
       }),
 
-    /** That of another person does not exist. */
+    /** That of another person does not exist, unless it is the logo of a skin of the organisation. */
     async find(user: User, id: string): Promise<{ type: AssetType; size: number }> {
       const row = await database
         .selectFrom('assets')
         .select(['type', sql<number>`octet_length(bytes)`.as('size')])
         .where('id', '=', id)
-        .where('owner', '=', user.username)
+        .where(
+          sql<boolean>`(owner = ${user.username} or exists (select from catalogue_entries as skin
+            where skin.kind = 'skin' and skin.owner is null and skin.content ->> 'logo' = ${id}::text))`,
+        )
         .executeTakeFirst();
       if (!row) throw new ApiFailure('not-found');
       return row;

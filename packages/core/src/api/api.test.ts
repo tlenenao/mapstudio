@@ -150,6 +150,7 @@ test('the other messages accept what they describe, and nothing more', () => {
       subjects: [],
       indicators: [],
       skins: [],
+      ownSkins: [],
       policies: [],
       rights: ['indicators'],
     },

@@ -19,7 +19,9 @@ const { pool, database } = openDatabase(config.databaseUrl);
 
 const now = () => new Date();
 // On failure the process stops, as above.
-await createCatalogue({ database, now }).seed(() => loadIndicators(process.env));
+const catalogue = createCatalogue({ database, now });
+await catalogue.seed(() => loadIndicators(process.env));
+if (config.deployment.charter) await catalogue.seedCharter(config.deployment.charter);
 
 const app = buildServer(
   {

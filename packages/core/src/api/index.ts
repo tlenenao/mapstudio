@@ -32,6 +32,8 @@ export const appSettingsSchema = z.strictObject({
   // An unknown one throws at each use.
   timeZone: z.string().refine(isTimeZone),
   ...catalogueFields,
+  // Of the person who asks, and offered to no one else.
+  ownSkins: catalogueFields.skins,
   ...deploymentFields,
   // Those of the person who asks.
   rights: z.array(rightSchema),
