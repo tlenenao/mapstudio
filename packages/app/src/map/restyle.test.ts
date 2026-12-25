@@ -9,7 +9,7 @@ import {
 import type { OpenMap } from '@mapstudio/map';
 import { expect, test, vi } from 'vitest';
 import { mapStyleTexts, whyNotStyled } from '../texts/map-style.ts';
-import type { Shown } from './live.ts';
+import type { Place, Shown } from './live.ts';
 import { createRestyle, type LayerStyle } from './restyle.ts';
 
 const FACTS: LayerFacts = {
@@ -51,6 +51,7 @@ function world(first: LayerStyle | null = null) {
       style: first,
       isRead: true,
       isLive: true,
+      wanted: { webmap: 'first', where: {} } as Pick<Place, 'webmap' | 'where'> | undefined,
       theme: DEFAULT_THEME as PageTheme,
       set,
       asked,
@@ -71,6 +72,7 @@ function world(first: LayerStyle | null = null) {
     live: {
       activate: async () => {},
       shownOf: () => ({ isLive: it.isLive, problem: it.isLive ? null : 'too-heavy' }) as Shown,
+      wantedOf: () => it.wanted as Place | undefined,
       withMap: async (_, use) => {
         await quiet;
         return use({} as OpenMap);
@@ -202,6 +204,39 @@ test.each<[string, (it: World, stop: AbortController) => unknown]>([
   expect(it.set).not.toHaveBeenCalled();
   expect(it.style).toBe(style);
   expect(it.waitingOf('map', 'zones')).toBeNull();
+});
+test.each<[string, (it: World) => Promise<boolean>]>([
+  ['a choice', (it) => it.apply(quantiles)],
+  ['a refresh', (it) => it.refresh('map', 'zones', NEVER)],
+])('%s whose answer waits for a calm person is for what the page then shows', async (_, start) => {
+  const it = world();
+  await drawnWith(it);
+  const { style } = it;
+  const change = async (wanted: World['wanted']) => {
+    it.wanted = { webmap: 'first', where: {} };
+    it.asked.length = 0;
+    const done = start(it);
+    await settled();
+    const release = it.gesture();
+    it.asked[0]?.answer({ ...CLASSES, limits: [50] });
+    await settled();
+    it.wanted = wanted;
+    release();
+    await settled();
+    return done;
+  };
+  expect(await change(undefined)).toBe(false);
+  expect(await change({ webmap: 'second', where: {} })).toBe(false);
+  expect(it.set).not.toHaveBeenCalled();
+  expect(it.style).toBe(style);
+  // The entity: the choice is kept, with its own values.
+  const done = change({ webmap: 'first', where: { zones: 'city = 2' } });
+  await vi.waitFor(() => expect(it.asked).toHaveLength(2));
+  expect(it.set).not.toHaveBeenCalled();
+  it.asked[1]?.answer({ ...CLASSES, limits: [30, 70] });
+  expect(await done).toBe(true);
+  expect(it.set).toHaveBeenCalledOnce();
+  expect(limitsOf(it.style)).toHaveLength(3);
 });
 test('an undo takes back the statistics of the drawing too', async () => {
   const it = world();

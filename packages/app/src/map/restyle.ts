@@ -84,7 +84,7 @@ export function createRestyle({
   theme,
   styles,
 }: {
-  live: Pick<Live, 'activate' | 'shownOf' | 'withMap'>;
+  live: Pick<Live, 'activate' | 'shownOf' | 'wantedOf' | 'withMap'>;
   calm: Pick<Calm, 'whenCalm'> & Hold;
   statisticsOf: typeof statisticsOf;
   forgetStatistics: () => void;
@@ -114,6 +114,36 @@ export function createRestyle({
   function needLive(block: string): void {
     const { isLive, problem } = live.shownOf(block);
     if (!isLive) throw failure(problem ?? 'context-lost');
+  }
+  /**
+   * Asks, then waits for the person to be calm. What the page shows may have changed by then: asked again with another
+   * filter. Null: the block is gone, or has another web map. `note`: called with the map, before the question.
+   */
+  async function askOfPage(
+    block: string,
+    key: string,
+    signal: AbortSignal,
+    question: (note: () => void) => Promise<Statistics>,
+  ): Promise<Statistics | null> {
+    const webmap = live.wantedOf(block)?.webmap;
+    const isThere = () => webmap !== undefined && live.wantedOf(block)?.webmap === webmap;
+    const filter = () => live.wantedOf(block)?.where[key];
+    try {
+      for (;;) {
+        let asked: string | undefined;
+        const statistics = await question(() => {
+          asked = filter();
+        });
+        await calm.whenCalm(signal);
+        signal.throwIfAborted();
+        if (!isThere()) return null;
+        if (filter() === asked) return statistics;
+      }
+    } catch (error) {
+      // It then fails for a reason that is not its own.
+      if (!signal.aborted && !isThere()) return null;
+      throw error;
+    }
   }
   function specOf(block: string, key: string, change: Change): StyleSpec {
     const chosen = computing.get(idOf(block, key)) ?? styles.get(block, key);
@@ -156,15 +186,18 @@ export function createRestyle({
     const stopListening = styles.onUndo(() => stop.abort());
     all.addEventListener('abort', forget, { once: true });
     try {
-      await live.activate(block);
-      all.throwIfAborted();
-      needLive(block);
-      // Only taken in its turn: a server that does not answer must not hold the other maps.
-      const map = await live.withMap(block, async (map) => map);
-      const statistics = await ask(map, { key, mayRead }, needsOf(spec), all);
-      await calm.whenCalm(all);
-      all.throwIfAborted();
-      if (!same(styles.get(block, key), before)) return false;
+      const statistics = await askOfPage(block, key, all, async (note) => {
+        await live.activate(block);
+        all.throwIfAborted();
+        needLive(block);
+        // Only taken in its turn: a server that does not answer must not hold the other maps.
+        const map = await live.withMap(block, async (map) => {
+          note();
+          return map;
+        });
+        return ask(map, { key, mayRead }, needsOf(spec), all);
+      });
+      if (!statistics || !same(styles.get(block, key), before)) return false;
       const renderer = resolve(spec, statistics, factsOf(block, key), theme());
       choose(block, key, spec, renderer, statistics);
       return true;
@@ -214,12 +247,14 @@ export function createRestyle({
       forgetStatistics();
       try {
         // ponytail: it holds the other maps meanwhile. To lend a map without its turn if that is felt.
-        const statistics = await live.withMap(block, (map) => {
-          const all = AbortSignal.any([signal, AbortSignal.timeout(LONGEST_REFRESH)]);
-          return ask(map, { key, mayRead }, needsOf(asked), all);
-        });
-        await calm.whenCalm(signal);
-        signal.throwIfAborted();
+        const statistics = await askOfPage(block, key, signal, (note) =>
+          live.withMap(block, (map) => {
+            note();
+            const all = AbortSignal.any([signal, AbortSignal.timeout(LONGEST_REFRESH)]);
+            return ask(map, { key, mayRead }, needsOf(asked), all);
+          }),
+        );
+        if (!statistics) return false;
         const now = styles.get(block, key);
         // A choice that waits brings its own.
         if (computing.has(idOf(block, key)) || now?.spec?.breaks !== 'recompute') return false;

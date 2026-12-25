@@ -276,6 +276,8 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
     /** Makes a map live, or keeps it so. Resolves once it is, or has failed: the other maps may not be ready. */
     activate,
     shownOf: (id: string): Shown => entries.get(id)?.shown ?? NOTHING,
+    /** What the page asks for, drawn or not yet. Undefined: the block is gone. */
+    wantedOf: (id: string): Place | undefined => entries.get(id)?.wanted,
     /** By block. The same one until something changes. */
     all: () => all,
     pictureOf: (id: string): string | null => entries.get(id)?.shown.picture ?? null,
