@@ -64,6 +64,7 @@ test('for a printer, paints the bleed and black marks around it, and nothing in 
       return [x, y, width, height].map(mm);
     };
     const [bleed, marks] = ['rect', 'path'].map((tag) => sheet.querySelector(`svg ${tag}`) as SVGElement);
+    const format = sheet.querySelector('[data-block]')?.parentElement as HTMLElement;
     return {
       sheet: box(sheet),
       bleed: box(bleed as Element),
@@ -73,6 +74,8 @@ test('for a printer, paints the bleed and black marks around it, and nothing in 
       view: marks?.closest('svg')?.getAttribute('viewBox'),
       hidden: marks?.closest('svg')?.getAttribute('aria-hidden'),
       block: box(sheet.querySelector('[data-block]') as Element),
+      // Whole pixels from there: the texts are moved as without marks.
+      corner: [format.offsetLeft, format.offsetTop],
       // The block starts at -20 mm of the sheet: cut at the bleed.
       inBand:
         document.elementFromPoint((6.5 * 96) / 25.4, (55 * 96) / 25.4)?.closest('[data-block]') !== null,
@@ -85,7 +88,7 @@ test('for a printer, paints the bleed and black marks around it, and nothing in 
     view: '0 0 230 317',
     hidden: 'true',
   });
-  expect(drawn).toMatchObject({ block: [-20, 50, 60, 20], inBand: false, inBleed: true });
+  expect(drawn).toMatchObject({ block: [-20, 50, 60, 20], corner: [0, 0], inBand: false, inBleed: true });
   // Two by corner, on the edges of the format, outside the bleed.
   const lines = [...(drawn.marks ?? '').matchAll(/M([\d.]+) ([\d.]+)([HV])([\d.]+)/g)].map(
     ([, x, y, axis, to]) => {

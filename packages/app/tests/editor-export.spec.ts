@@ -636,6 +636,39 @@ for (const [width, height] of [
     expect(shown.bottom).toBeLessThanOrEqual(height);
   });
 
+test('in a narrow window, the dialog hides no block that the Tab key reaches', async ({ page, service }) => {
+  seed(
+    service,
+    ['intro', 'one', 'two', 'three', 'four'].map((id, order) => text(id, order, LONG, 4)),
+  );
+  // A window of 1280 × 800 at 200 %.
+  await page.setViewportSize({ width: 640, height: 400 });
+  await open(page);
+  await openDialog(page);
+  const seen: string[] = [];
+  for (let i = 0; i < 60 && seen.length < 5; i++) {
+    await page.keyboard.press('Tab');
+    const stop = await page.evaluate(() => {
+      const focused = document.activeElement as HTMLElement;
+      if (focused.dataset.frame === undefined) return null;
+      const { left, right, top, bottom } = focused.getBoundingClientRect();
+      // Every part of it in the window: a dialog over a corner hides it too.
+      const [first, last] = [Math.max(top, 0), Math.min(bottom, innerHeight)];
+      const points = [left + 3, (left + right) / 2, right - 3].flatMap((x) =>
+        [first + 3, (first + last) / 2, last - 3].map((y) => [x, y] as const),
+      );
+      const covers = points
+        .map(([x, y]) => document.elementFromPoint(x, y)?.closest('dialog, [role="dialog"]'))
+        .filter(Boolean);
+      return { id: focused.dataset.frame, isShown: last > first, hidden: covers.length };
+    });
+    if (!stop) continue;
+    expect(stop).toMatchObject({ isShown: true, hidden: 0 });
+    seen.push(stop.id);
+  }
+  expect(seen).toEqual(['intro', 'one', 'two', 'three', 'four']);
+});
+
 test('the panel of a text says how to open it, and no longer once it is open', async ({ page }) => {
   await open(page);
   const hint = page.getByText('double-cliquez dessus');

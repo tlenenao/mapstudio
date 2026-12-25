@@ -194,11 +194,19 @@ export function mapColoursOf(document) {
   ];
 }
 
-/** Lines that are missing, different or foreign to the document, and the largest distances of the others. */
+/** Lines that are missing, different or foreign to the document, the largest distances of the others and their places. */
 export function compare(document, parts) {
   const different = [];
   const used = new Set();
   const worst = { start: 0, end: 0, baseline: 0, label: 0 };
+  const places = [];
+  const place = (text, found) =>
+    places.push({
+      text,
+      start: found[0].start,
+      end: Math.max(...found.map(({ end }) => end)),
+      baseline: found[0].baseline,
+    });
   const note = (key, distance) => {
     worst[key] = Math.max(worst[key], Math.abs(distance));
   };
@@ -217,8 +225,9 @@ export function compare(document, parts) {
         different.push(`${line.text} | ${text}`);
         continue;
       }
+      place(line.text, found);
       note('start', found[0].start - line.start);
-      note('end', Math.max(...found.map(({ end }) => end)) - line.end);
+      note('end', places.at(-1).end - line.end);
       // The first part is never raised nor lowered in the references.
       note('baseline', found[0].baseline - line.baseline);
     }
@@ -243,11 +252,12 @@ export function compare(document, parts) {
         different.push(`label ${label.text}`);
         continue;
       }
+      place(label.text, nearest.found);
       for (const part of nearest.found) used.add(part);
       note('label', nearest.distance);
     }
   }
   // Nothing else is written on the page.
   different.push(...parts.filter((part) => !used.has(part)).map(({ text }) => `| ${text}`));
-  return { count, different, worst };
+  return { count, different, worst, places };
 }

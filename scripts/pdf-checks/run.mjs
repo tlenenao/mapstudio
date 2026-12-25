@@ -11,6 +11,7 @@ import { resolve } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { chromium } from '@playwright/test';
 import { FORMATS, newDefinition } from '../../packages/core/src/index.ts';
+import { crossCheck } from './cross.mjs';
 import { coloursOf, compare, drawPdf, mapColoursOf, operatorsOf, readPdf } from './fidelity.mjs';
 import { readReferences } from './fixtures.mjs';
 import {
@@ -244,7 +245,7 @@ try {
   });
 
   /** In a picture drawn by Ghostscript, at 1200 dpi. `margin`: millimetres around the format, in inks. */
-  async function checkCrosses(file, margin) {
+  async function checkCrosses(file, margin, hasLayers = true) {
     const dpi = 1200;
     // Without smoothing. In a file: Ghostscript goes back and forth in a PDF.
     const command = `cat > /tmp/maps.pdf && gs -q -dSAFER -dBATCH -dNOPAUSE -sDEVICE=png16m -r${dpi} \
@@ -255,7 +256,9 @@ try {
       maxBuffer: 256 * MB,
     });
     const pixels = (questions) => pixelsOf(picture, questions);
-    let crosses = crossesOf(references.maps).filter(({ forbidden }) => !forbidden);
+    let crosses = crossesOf(references.maps).filter(
+      ({ name, forbidden }) => !forbidden && (hasLayers || !name.endsWith('shown')),
+    );
     if (margin > 0) {
       crosses = crosses.map((cross) => ({ ...cross, x: cross.x + margin, y: cross.y + margin }));
       // Inks do not give the same colour back: the one in the middle of each cross, which must then have its shape.
@@ -340,14 +343,20 @@ try {
   mkdirSync(forPrinter, { recursive: true });
   // printer.mjs writes there, as the user of the image.
   chmodSync(forPrinter, 0o777);
+  // The same document for the three files: each one takes what it needs from it.
+  const documents = Object.fromEntries(
+    names.map((name) => [name, { ...withDrawings(references[name]), bleed: BLEED }]),
+  );
+  const parts = Object.fromEntries(names.map((name) => [name, {}]));
   for (const name of names) {
-    const document = { ...references[name], bleed: BLEED };
+    const document = documents[name];
     const { width, height, id } = FORMATS[document.pages[0].format];
     const limit = id.startsWith('a3') ? 60 : 15;
-    await check(`${name}: the PDF for a printer`, `the same lines; no warning; ${limit} s`, async () => {
+    await check(`${name}: the PDF for a printer`, `its size; no warning; ${limit} s`, async () => {
       const { file, warnings, seconds } = await exportOf(document, 'pdf-printer', 'fifth');
       writeFileSync(resolve(forPrinter, `${name}.pdf`), file);
       writeFileSync(resolve(forPrinter, `${name}-standard.pdf`), files[name].pdf);
+      writeFileSync(resolve(forPrinter, `${name}.json`), JSON.stringify(document));
       const pdf = await readPdf(file);
       const size = `${pdf.pages} page, ${pdf.width.toFixed(2)} x ${pdf.height.toFixed(2)} mm`;
       assert.equal(pdf.pages, 1);
@@ -356,15 +365,9 @@ try {
         [pdf.height, height],
       ])
         assert.ok(Math.abs(seen - format - 2 * MARGIN) < 0.05, size);
-      const parts = pdf.parts.map(({ text, start, end, baseline }) => ({
+      parts[name].printer = pdf.parts.map(({ text, start, end, baseline }) => ({
         ...{ text, start: start - MARGIN, end: end - MARGIN, baseline: baseline - MARGIN },
       }));
-      const { different, worst } = compare(document, parts);
-      assert.deepEqual(different, []);
-      assert.ok(
-        Object.values(worst).every((value) => value < 0.5),
-        JSON.stringify(worst),
-      );
       // Our own drawings hold neither a gradient nor a transparency, and nothing became a picture.
       assert.equal(warnings, null);
       const pictures = (await operatorsOf(file)).filter((operator) =>
@@ -403,7 +406,7 @@ try {
       `${name}: the accessible PDF`,
       'vectors only; the standard one is the same with and without drawings',
       async () => {
-        const document = withDrawings(references[name]);
+        const document = documents[name];
         const { file } = await exportOf(document, 'pdf-accessible', 'fourth');
         accessible[name] = file;
         writeFileSync(resolve(read, `${name}.pdf`), file);
@@ -418,10 +421,29 @@ try {
           [],
         );
         const standard = await exportOf(document, 'pdf', 'fourth');
-        assert.ok(standard.file.equals(files[name].pdf), 'the drawings changed the standard PDF');
+        assert.ok(
+          standard.file.equals(files[name].pdf),
+          'the drawings or the bleed changed the standard PDF',
+        );
+        parts[name].accessible = (await readPdf(file)).parts;
+        parts[name].standard = (await readPdf(standard.file)).parts;
         return `${operators.length} operators, ${Math.round(file.length / 1024)} KB`;
       },
     );
+  for (const name of names)
+    await check(
+      `${name}: the same texts and figures in the three files`,
+      '< 0.5 mm from the document, 0.1 mm from the standard',
+      () => {
+        assert.deepEqual(Object.keys(parts[name]).sort(), ['accessible', 'printer', 'standard']);
+        const { lines, gaps } = crossCheck(documents[name], parts[name]);
+        const figures = Object.entries(gaps).map(([file, gap]) => `${file} ${gap.toFixed(3)} mm`);
+        return `${lines} lines, ${figures.join(', ')} at most`;
+      },
+    );
+  await check('maps: distance of the crosses in the accessible PDF', '0.1 mm', () =>
+    checkCrosses(accessible.maps, 0, false),
+  );
   await check('maps: colours in the accessible PDF', 'the maps, what is under and over them', async () => {
     // The drawings have no layers.
     const points = mapColoursOf(references.maps).filter(({ name }) => !/shown|hidden/.test(name));

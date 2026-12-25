@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { crossCheck } from './pdf-checks/cross.mjs';
 import { checkTags, outlineOf, readTags } from './pdf-checks/tags.mjs';
 
 const { PDFDocument, PDFHexString, PDFName } = createRequire(
@@ -105,4 +106,24 @@ test('veraPDF: asks for a file to accept and one to refuse, all there and all di
   } finally {
     rmSync(folder, { recursive: true });
   }
+});
+
+test('compares the lines of three files of one page: with the document, then with each other', () => {
+  const Xs = { style: { size: 10 }, y: 0 };
+  const row = (text, baseline) => ({ runs: [{ text }], x: 0, width: 40, baseline, wordSpacing: 0 });
+  const paragraphs = [{ ...Xs, lines: [row('Un total', 5), row('de 1 234', 15)] }];
+  const document = {
+    pages: [{ blocks: [{ rect: { x: 10, y: 10 }, content: { kind: 'text', paragraphs } }] }],
+  };
+  const parts = (x = 0, last = 'de 1 234') =>
+    [
+      ['Un total', 15],
+      [last, 25],
+    ].map(([text, baseline]) => ({ text, start: 10 + x, end: 50 + x, baseline }));
+  const files = (printer) => ({ standard: parts(0.1), accessible: parts(0.1), printer });
+  assert.equal(crossCheck(document, files(parts(0.15))).lines, 2);
+  // Each one is near enough to the document, but not to the other.
+  assert.throws(() => crossCheck(document, files(parts(-0.1))), /printer: 0\.200 mm from the standard/);
+  assert.throws(() => crossCheck(document, files(parts(0.6))), /printer: .*from the document/);
+  assert.throws(() => crossCheck(document, files(parts(0.1, 'de 1 235'))), /printer: .*1 235/);
 });

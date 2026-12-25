@@ -120,11 +120,11 @@ function draughtsman(theme: PageTheme, body: number) {
         content,
       } satisfies ComputedBlock;
     },
-    kpi: (id: string, rect: Rect): ComputedBlock => ({
-      ...{ id, rect, rotation: 0, alt: describeKpi('Réparations', REPAIRS) },
+    kpi: (id: string, rect: Rect, label = 'Réparations', result = REPAIRS): ComputedBlock => ({
+      ...{ id, rect, rotation: 0, alt: describeKpi(label, result) },
       content: {
         ...{ kind: 'drawing', caption: [], drawingRect: at(0, 0, rect.width, rect.height) },
-        drawing: renderKpi('Réparations', REPAIRS, context(rect.width, rect.height)),
+        drawing: renderKpi(label, result, context(rect.width, rect.height)),
       },
     }),
   };
@@ -146,9 +146,14 @@ async function portrait() {
     await text('title', at(12, 10, 186, 16), 'title', [
       par('body', 'left', 'Réparations à l’atelier : +12,5 %'),
     ]),
+    await text('subtitle', at(12, 20, 170, 8), 'subtitle', [
+      par('body', 'left', 'Une année d’ateliers « sans rendez-vous »'),
+    ]),
     shape('rule', at(12, 27, 186, 4), 'line', '#b4470f'),
     await text('text', at(12, 34, 87, 160), 'body', TEXT),
-    kpi('kpi', at(111, 34, 87, 34)),
+    kpi('kpi', at(111, 34, 87, 17)),
+    kpi('kpi-2', at(111, 53, 42, 15), 'Ateliers', resultOf({ total: 1_204 })),
+    kpi('kpi-3', at(156, 53, 42, 15), 'Bénévoles', resultOf({ total: 98 })),
     await chart('bars', at(111, 72, 87, 60), 'bar', 'Par zone, en 2024', resultOf()),
     await chart('line', at(12, 200, 87, 60), 'line', 'Par mois', MONTHS),
     await chart(
@@ -159,6 +164,9 @@ async function portrait() {
       resultOf({ points: ZONES.slice(0, 4), total: 170 }),
     ),
     map('map', at(111, 200, 87, 60), 'Ateliers ouverts cette année'),
+    await text('sources', at(12, 278, 186, 10), 'sources', [
+      par('body', 'left', 'Sources : registre des ateliers, 2024 ; données inventées.'),
+    ]),
     shape('turned', at(188, 12, 8, 8), 'rectangle', '#7a4fa3', 30),
     // Thinner than the point of a line. The first one is where a line cut by its block was lost.
     shape('thin-1', at(12, 274.5069, 186, 0.1), 'line', '#000000'),
