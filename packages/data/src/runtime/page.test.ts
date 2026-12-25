@@ -15,6 +15,7 @@ const PAGES = Number(process.env.ATTACK ?? 25);
 const FIRST = Number(process.env.ATTACK_FROM ?? 50_000);
 const engine = computedAnswer(REGION_OF);
 
+let teeth = 0;
 test.each(Object.keys(FAMILIES) as (keyof typeof FAMILIES)[])(
   'a reader of computed results finds nothing that a page hides: %s',
   { timeout: 60_000 + PAGES * 2000 },
@@ -34,11 +35,16 @@ test.each(Object.keys(FAMILIES) as (keyof typeof FAMILIES)[])(
     }
     console.info(`${family}: ${JSON.stringify(count)}`);
     expect(found).toEqual([]);
-    // The reader is able to find something, and nearly always comes to an end.
-    expect(count.before).toBeGreaterThan(0);
+    teeth += count.before;
+    // The reader nearly always comes to an end.
     expect(count.unread).toBeLessThan(PAGES / 5);
   },
 );
+
+// With one threshold for a layer, few pages give something away: not one of 25 in some families.
+test('this reader is able to find something', () => {
+  expect(teeth).toBeGreaterThan(PAGES / 5);
+});
 
 test('a month hidden twice does not come back from the year before', () => {
   const at = (month: string, count: number, minutes: number) => ({

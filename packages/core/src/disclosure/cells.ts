@@ -465,7 +465,7 @@ export function modelOf(
       const under = cellAt(count, slotBelow);
       const rows = at.masked
         ? rowsHidden({ series: at.series, below: under })
-        : rowsShown(value, at.series !== null, cellAt(count, slot), under);
+        : rowsShown(value, at.series !== null, cellAt(count, slot), under, own.parts?.rest);
       const place: Place = {
         ...{ ...at, says: isNormalised ? [own, main] : [own] },
         ...{ below: under, rows, compared: null },
@@ -485,19 +485,30 @@ export function modelOf(
       if (own.value === undefined || Number.isNaN(own.value)) own.value = shown;
       return place;
     }
-    /** What a number says of its rows, and of those that it is divided by. */
-    function rowsShown(value: number | null, isCrossed: boolean, all: Cell, below: Cell): Place['rows'] {
+    /**
+     * What a number says of its rows, of those that it is divided by, and of the rest of them. With fewer rows than the
+     * threshold, it would be hidden.
+     */
+    function rowsShown(
+      value: number | null,
+      isCrossed: boolean,
+      all: Cell,
+      below: Cell,
+      rest?: Cell | null,
+    ): Place['rows'] {
       // Counts are cells, and say it themselves.
       if (value === null || (measure.kind === 'count' && !isNormalised)) return [];
+      const least = indicator.disclosureThreshold ?? 1;
       if (value !== 0)
         return [
-          [all, measure.kind === 'distinct' ? value : 1],
-          ...(all === below ? [] : [[below, 1] as const]),
+          [all, measure.kind === 'distinct' ? Math.max(value, least) : least],
+          ...(all === below ? [] : [[below, least] as const]),
+          ...(rest && value !== (measure.kind === 'rate' && measure.per) ? [[rest, least] as const] : []),
         ];
       // A table of two groupings writes 0 for no sum at all.
       const isNone =
         measure.kind === 'sum' ? isCrossed : measure.kind === 'count' || measure.kind === 'distinct';
-      return isNone ? [] : [[below, 1]];
+      return isNone ? [] : [[below, least]];
     }
     /** Null, unless both terms count rows and the numerator only adds conditions. */
     function restOf(top: Cell, below: Cell, slot: Slot, slotBelow: Slot): Cell | null {
@@ -692,6 +703,7 @@ export function modelOf(
   // Those that this adds are looked at in turn.
   let looked = 0;
   function addZones(): void {
+    const isCrossed = added.some(({ slot }) => slot.where.size > 1);
     for (; childrenOf.size > 0 && looked < added.length; looked++) {
       const { measure, slot } = added[looked] as (typeof added)[number];
       for (const [field, code] of slot.where)
@@ -703,16 +715,18 @@ export function modelOf(
             cellAt(measure, { ...beside, where: new Map(beside.where).set(narrow, outer) });
           const holders = above.get(level)?.get(levelIn(slot, field));
           if (!holders || typeof code !== 'string' || slot.where.has(narrow)) continue;
-          const shown = childrenOf.get(siblings(measure, beside, narrow)) ?? [];
-          const inside = new Set([...shown].filter((one) => holders.get(one) === code));
+          const shown = childrenOf.get(siblings(measure, beside, narrow)) ?? new Set();
+          const all = [...holders].flatMap(([one, holder]) => (holder === code ? [one] : []));
+          let inside = new Set(all.filter((one) => shown.has(one)));
           if (inside.size === 0) continue;
+          // Those that no block names limit the others, by what they have of each type.
+          if (isCrossed && all.length <= MAX_ALIKE) inside = new Set(all);
           for (const child of inside) {
             const where = new Map(beside.where).set(narrow, child);
             join(measure, slot, narrow, child, cellAt(measure, { ...beside, where }));
           }
           const isListed = lines.get(lineId(measure, beside, narrow))?.lists.length;
-          if (isListed || [...holders].every(([one, holder]) => holder !== code || inside.has(one)))
-            lineOf(measure, slot, narrow).lists.push(inside);
+          if (isListed || inside.size === all.length) lineOf(measure, slot, narrow).lists.push(inside);
         }
     }
   }

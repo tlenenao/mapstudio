@@ -6,6 +6,7 @@ import { FAMILIES, read, smallPage, ZONINGS } from './testing/small.ts';
 const PAGES = Number(process.env.ATTACK ?? 25);
 const FIRST = Number(process.env.ATTACK_FROM ?? 0);
 
+let teeth = 0;
 test.each(Object.keys(FAMILIES) as (keyof typeof FAMILIES)[])(
   'a reader who tries all the small tables finds nothing that a page hides: %s',
   { timeout: 60_000 + PAGES * 2000 },
@@ -27,8 +28,13 @@ test.each(Object.keys(FAMILIES) as (keyof typeof FAMILIES)[])(
     count.found = found.length;
     console.info(`${family}: ${JSON.stringify(count)}`);
     expect(found).toEqual([]);
-    // The reader is able to find something, and nearly always comes to an end.
-    expect(count.before).toBeGreaterThan(PAGES / 50);
+    teeth += count.before;
+    // The reader nearly always comes to an end.
     expect(count.unread).toBeLessThan(PAGES / 10);
   },
 );
+
+// With one threshold for a layer, few pages of means give something away.
+test('this reader is able to find something', () => {
+  expect(teeth).toBeGreaterThan(PAGES / 2);
+});

@@ -3,6 +3,7 @@
 // one for each zone, kind, month and outcome, and what every visible number of the page says of their sums.
 import type { DataPoint, DataResult, Entity, Indicator } from '../../schema/index.ts';
 import type { Shown } from '../protect.ts';
+import { withPageThreshold } from '../threshold.ts';
 
 export const REPAIRS: Indicator = {
   id: 'repairs',
@@ -197,7 +198,31 @@ export function numbersOf({ result, entity }: Shown) {
           return { test, least: key === OTHERS ? 2 : 1 };
         }),
   );
-  return { numbers: found, empty, named, isNamed: !isCompared && named.length > 0 };
+  // Each group and the next one, « Autres » apart. Once a number is hidden, the order follows what is shown.
+  const isHidden = (point: DataPoint) => point.masked || point.previousMasked;
+  const isBySize = !(
+    totalMasked ||
+    result.previousTotalMasked ||
+    result.seriesMasked ||
+    [points, ...(series ?? []).map((one) => one.points)].some((some) => some.some(isHidden))
+  );
+  const ordered = (
+    [
+      [grouping, keys],
+      [split, others],
+    ] as const
+  ).flatMap(([by, names]) => {
+    if (by?.kind !== 'dimension' || !isBySize) return [];
+    const tests = names
+      .filter((key) => key !== OTHERS)
+      .map(
+        (key): Test =>
+          (atom) =>
+            inside(atom) && codeOf(atom, by.dimension) === key,
+      );
+    return tests.slice(1).map((test, i) => [tests[i] as Test, test] as const);
+  });
+  return { numbers: found, empty, named, ordered, isNamed: !isCompared && named.length > 0 };
 }
 /** What an indicator counts: the first two terms are those of a rate. */
 export const termsOf = ({ measure }: Indicator): readonly [Test, Test | null] => {
@@ -276,7 +301,13 @@ export function answer(
     const all = [...new Set(world.map((atom) => codeOf(atom, field) as string))].filter(
       (key) => size(key) || past(key),
     );
-    return all.sort((a, b) => size(b) - size(a) || (a < b ? -1 : 1));
+    const minutesOf = (key: string) =>
+      world.reduce(
+        (sum, atom) => sum + (inside(atom) && codeOf(atom, field) === key ? (atom.minutes ?? 0) : 0),
+        0,
+      );
+    const rankOf = indicator.measure.kind === 'sum' ? minutesOf : size;
+    return all.sort((a, b) => rankOf(b) - rankOf(a) || (a < b ? -1 : 1));
   }
   /** What to hide of one grouping, in one period. */
   function judge(some: DataResult['grouping'], keys: readonly string[], base: Test) {
@@ -369,6 +400,18 @@ export function answer(
   return { result, indicator, entity };
 }
 
+/** The blocks of one page: they have one threshold. */
+export function answers<T extends World>(
+  world: T,
+  asked: readonly Asked[],
+  engine: (world: T, asked: Asked) => Shown = answer,
+): Map<string, Shown> {
+  const indicators = withPageThreshold(asked.map(({ indicator }) => indicator));
+  return new Map(
+    asked.map((one, i) => [`block-${i}`, engine(world, { ...one, indicator: indicators[i] as Indicator })]),
+  );
+}
+
 export type Page = { world: World; shown: Map<string, Shown> };
 /** A few blocks about the same small table, so that they often meet. */
 export function randomPage(seed: number): Page {
@@ -392,21 +435,19 @@ export function randomPage(seed: number): Page {
   const quarters = { kind: 'time', unit: 'quarter' } as const;
   const zone = { kind: 'dimension', dimension: 'zone', name: 'Zone' } as const;
   const kind = { kind: 'dimension', dimension: 'kind', name: 'Type' } as const;
-  const shown = new Map(
-    Array.from({ length: 2 + next(4) }, (_, i): [string, Shown] => {
-      const indicator = {
-        ...pick([REPAIRS, REPAIRS, FAILURES, FAILURE_RATE]),
-        disclosureThreshold: i === 0 ? strict : pick([strict, strict, null, 3]),
-      };
-      const by = pick([{ kind: 'none' } as const, months, quarters, zone, zone, kind]);
-      const split = by.kind === 'none' || next(4) > 0 ? undefined : by === zone ? pick([kind, months]) : zone;
-      const entity =
-        by !== zone && split !== zone && next(4) === 0 ? { level: 'zone', code: pick(zones) } : null;
-      const asked = { indicator, by, split, entity, limit: pick([2, 3, 4, 50]), compared: next(4) === 0 };
-      return [`block-${i}`, answer(world, { ...asked, period: pick(PERIODS) })];
-    }),
-  );
-  return { world, shown };
+  const all = Array.from({ length: 2 + next(4) }, (_, i): Asked => {
+    const indicator = {
+      ...pick([REPAIRS, REPAIRS, FAILURES, FAILURE_RATE]),
+      disclosureThreshold: i === 0 ? strict : pick([strict, strict, null, 3]),
+    };
+    const by = pick([{ kind: 'none' } as const, months, quarters, zone, zone, kind]);
+    const split = by.kind === 'none' || next(4) > 0 ? undefined : by === zone ? pick([kind, months]) : zone;
+    const entity =
+      by !== zone && split !== zone && next(4) === 0 ? { level: 'zone', code: pick(zones) } : null;
+    const asked = { indicator, by, split, entity, limit: pick([2, 3, 4, 50]), compared: next(4) === 0 };
+    return { ...asked, period: pick(PERIODS) };
+  });
+  return { world, shown: answers(world, all) };
 }
 
 /** One rate, or its numerator, by zone and by kind or month, beside the repairs by both, where some groups are empty. */

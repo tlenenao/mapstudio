@@ -423,6 +423,18 @@ describe('rates', () => {
   });
 });
 
+describe('the terms of a rate that is shown', () => {
+  const rates = (A: number, total: number) =>
+    block(FAILURE_RATE, { points: zones({ A, B: null }), total: total * 100 });
+  test('each of them is 0, or not small', () => {
+    // Five failures at least in A: one in B.
+    expect(maskedIn({ all: figure(REPAIRS, 12), rates: rates(50, 6 / 12) })).not.toEqual({});
+    expect(maskedIn({ all: figure(REPAIRS, 14), rates: rates(50, 7 / 14) })).toEqual({});
+    // Five repairs at least without a failure in A: one in B.
+    expect(maskedIn({ all: figure(REPAIRS, 36), rates: rates(500 / 6, 30 / 36) })).not.toEqual({});
+  });
+});
+
 describe('what a mask changes', () => {
   test('the value, its comparison and its spread, then its rank', () => {
     const spread = { low: 1, q1: 2, median: 3, q3: 4, high: 5 };
@@ -571,20 +583,22 @@ describe('a group that is named has rows', () => {
 
   test('without any sum there are no rows', () => {
     const hidden = { value: null, masked: true } as const;
-    const page = (march: number | null) => {
+    const page = (count: number, march: number | null) => {
       const one = costs(60, null, march);
       const [january, february, last] = one.result.points as [DataPoint, DataPoint, DataPoint];
       const points = [january, { ...february, ...hidden }, last];
       return {
-        quarter: figure(at3(REPAIRS), 12, { period: QUARTER_1 }),
+        quarter: figure(at3(REPAIRS), count, { period: QUARTER_1 }),
         january: figure(at3(REPAIRS), 8, inJanuary),
         february: figure(at3(REPAIRS), null, { period: { from: '2020-02-01', to: '2020-02-29' } }),
         costs: { ...one, result: { ...one.result, points, total: null, totalMasked: true as const } },
       };
     };
     // The 4 others are all in February.
-    expect(maskedIn(page(null))).not.toEqual({});
-    expect(maskedIn(page(0))).toEqual({});
+    expect(maskedIn(page(12, null))).not.toEqual({});
+    // Three of them at least are in March, and one in February.
+    expect(maskedIn(page(12, 0))).not.toEqual({});
+    expect(maskedIn(page(13, 0))).toEqual({});
   });
 
   test('what is hidden of a sum is not a sum of nothing', () => {
@@ -769,13 +783,30 @@ describe('zones and what holds them', () => {
       region: { ...block(REPAIRS, { ...kinds, points: zones({ y: 9 }, 4), total: 13 }), entity: first },
     };
     expect(maskedIn(page, tables)).not.toEqual({});
-    // 4 failures of 15 repairs, or 8 of 30: these would leave 3 failures elsewhere, but no repairs.
+    // 5 failures of 16 repairs, or 10 of 32: these would leave 7 failures elsewhere, but no repairs.
     const rates = {
-      all: figure(REPAIRS, 30),
-      failures: figure(FAILURES, 11),
-      region: { ...figure(FAILURE_RATE, (4 / 15) * 100), entity: first },
+      all: figure(REPAIRS, 32),
+      failures: figure(FAILURES, 17),
+      second: { ...figure(FAILURE_RATE, null), entity: { level: 'region', code: 'R2' } },
+      region: { ...figure(FAILURE_RATE, (5 / 16) * 100), entity: first },
     };
     expect(maskedIn(rates, tables)).not.toEqual({});
+  });
+
+  test('a zone that no block names is one too, when its region has few of them', () => {
+    const [first, second] = ['R1', 'R2'].map((code) => ({ level: 'region', code }));
+    const byKind = (one: Indicator, values: Record<string, number>, total: number) =>
+      block(one, { grouping: KIND, points: zones(values), total });
+    const page = {
+      zones: block(REPAIRS, { points: zones({ E: 59, C: 38 }, 37), total: 134 }),
+      e: { ...byKind(REPAIRS, { x: 46, y: 13 }, 59), entity: { level: 'zone', code: 'E' } },
+      region: { ...figure(REPAIRS, 70), entity: second as Entity },
+      failures: { ...byKind(FAILURES, { y: 24, x: 6 }, 30), entity: second as Entity },
+      first: { ...figure(REPAIRS, 64), entity: first as Entity },
+      rates: block(FAILURE_RATE, { points: zones({ C: null, E: null }), total: null, totalMasked: true }),
+    };
+    // 13 failures of y at most in E, and 11 at most in D, which has 11 repairs: 24 are all of them.
+    expect(maskedIn(page, tables)).not.toEqual({});
   });
 
   test('where this is false, nothing else comes back', () => {
@@ -1024,6 +1055,29 @@ describe('means', () => {
       count: figure(REPAIRS, 73, { period: QUARTER_1 }),
     };
     expect(maskedIn(page)).not.toEqual({});
+  });
+
+  test('a value that is shown has as many rows as the threshold', () => {
+    const page = (count: number) => ({
+      count: figure(REPAIRS, count),
+      list: block(mean, { points: zones({ A: 12, B: null }), total: 13 }),
+    });
+    // Five at least in A, and one in B.
+    expect(maskedIn(page(6))).not.toEqual({});
+    expect(maskedIn(page(7))).toEqual({});
+  });
+
+  test('a sum that is found has rows', () => {
+    const first = { level: 'region', code: 'R1' };
+    const page = (count: number) => ({
+      count: figure(REPAIRS, count),
+      cost: figure(sum, 80),
+      first: { ...figure(sum, 70), entity: first },
+      mean: { ...figure(mean, null), entity: first },
+    });
+    // The 10 minutes elsewhere are those of one repair, since 5 are in the region.
+    expect(maskedIn(page(6))).not.toEqual({});
+    expect(maskedIn(page(7))).toEqual({});
   });
 
   const MONTH = { grouping: { kind: 'time', unit: 'month' }, period: QUARTER_1 } as const;

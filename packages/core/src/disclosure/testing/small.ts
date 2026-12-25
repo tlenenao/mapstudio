@@ -7,6 +7,7 @@ import {
   type Asked,
   type Atom,
   answer,
+  answers,
   FAILURE_RATE,
   FAILURES,
   MEAN_MINUTES,
@@ -130,32 +131,27 @@ export function smallPage(name: keyof typeof FAMILIES, seed: number, engine: Eng
   );
   const threshold = pick([3, 3, 5]);
   const periods = Array.from({ length: family.periods }, () => pick(PERIODS));
-  const shown = new Map(
-    Array.from({ length: 2 + next(4) }, (_, i): [string, Shown] => {
-      const indicator = {
-        ...pick(family.indicators),
-        disclosureThreshold: i === 0 ? threshold : pick([threshold, null]),
-      };
-      const by = pick(family.by);
-      const isSplit = by.kind !== 'none' && family.split > 0 && next(family.split) === 0;
-      const split = isSplit
-        ? pick<NonNullable<Asked['split']>>(
-            by === KIND ? [ZONE, REGION] : [KIND, KIND, by === MONTH ? ZONE : KIND],
-          )
-        : undefined;
-      const compared = family.compared > 0 && next(family.compared) === 0;
-      const asked = {
-        indicator,
-        by,
-        split,
-        compared,
-        entity: pick(family.entities),
-        limit: pick([2, 3, 50, 50]),
-      };
-      return [`block-${i}`, engine(world, { ...asked, period: pick(periods) })];
-    }),
-  );
-  return { world, shown, threshold };
+  const asked = Array.from({ length: 2 + next(4) }, (_, i): Asked => {
+    const indicator = {
+      ...pick(family.indicators),
+      disclosureThreshold: i === 0 ? threshold : pick([threshold, null]),
+    };
+    const by = pick(family.by);
+    const isSplit = by.kind !== 'none' && family.split > 0 && next(family.split) === 0;
+    const split = isSplit
+      ? pick<NonNullable<Asked['split']>>(
+          by === KIND ? [ZONE, REGION] : [KIND, KIND, by === MONTH ? ZONE : KIND],
+        )
+      : undefined;
+    const compared = family.compared > 0 && next(family.compared) === 0;
+    return {
+      ...{ indicator, by, split, compared },
+      entity: pick(family.entities),
+      limit: pick([2, 3, 50, 50]),
+      period: pick(periods),
+    };
+  });
+  return { world, shown: answers(world, asked, engine), threshold };
 }
 
 // A sum of unknowns, between two limits.
@@ -289,9 +285,21 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
   }));
   const counted = pages.flatMap(({ terms: [top] }): Test[] => [top, (atom) => !top(atom)]);
   const least: Weights[] = [];
-  for (const { block, one, numbers, empty, named, isNamed, terms } of pages) {
+  for (const { block, one, numbers, empty, named, isNamed, ordered, terms } of pages) {
     const { measure } = one.indicator;
     const [top, below] = terms;
+    // The largest groups first, by what they add up or by their rows.
+    const sizeOf = (test: Test) =>
+      measure.kind === 'sum' ? minutes(test) : repairs((atom) => test(atom) && (below ?? top)(atom));
+    for (const [first, second] of ordered)
+      limit(
+        plus(
+          sizeOf(first),
+          sizeOf(second).map((one) => -one),
+        ),
+        0,
+        Infinity,
+      );
     if (!one.result.totalMasked)
       for (const test of empty)
         limit(
@@ -319,7 +327,7 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
         limit(spent, value ?? 0);
         // No sum is not a sum of 0, which a table of two groupings writes for both.
         if (value === null && !isNamed) limit(all, 0);
-        if (value === 0 && !crossed) limit(all, 1, Infinity);
+        if (value || (value === 0 && !crossed)) limit(all, threshold, Infinity);
       } else if (value === null) limit(all, 0);
       else {
         const [part, of] = fraction(measure.kind === 'rate' ? value / 100 : value);
@@ -332,7 +340,20 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
           ),
           0,
         );
-        limit(all, measure.kind === 'rate' ? of : 1, Infinity);
+        // Fewer rows, or fewer of what is counted, or that is left out, would be hidden.
+        limit(all, Math.max(threshold, measure.kind === 'rate' ? of : 1), Infinity);
+        if (measure.kind === 'rate') {
+          if (part > 0) limit(some, threshold, Infinity);
+          if (part < of)
+            limit(
+              plus(
+                all,
+                some.map((one) => -one),
+              ),
+              threshold,
+              Infinity,
+            );
+        }
         for (const [sum, step] of [
           [all, of],
           [measure.kind === 'rate' ? some : spent, part],

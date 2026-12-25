@@ -1,4 +1,11 @@
-import { bucketsOf, type DataPoint, type DataResult, layerId, previousRange } from '../schema/index.ts';
+import {
+  bucketsOf,
+  type DataPoint,
+  type DataResult,
+  layerId,
+  orderShown,
+  previousRange,
+} from '../schema/index.ts';
 import { type Budget, pinned } from './bounds.ts';
 import {
   type Cell,
@@ -189,14 +196,13 @@ function blank(result: DataResult): DataResult {
       masked: true,
     }),
   );
-  const order = grouping.kind === 'dimension' ? maskedLast(some, () => true) : [...some.keys()];
-  return {
+  return orderShown({
     ...result,
-    points: grouping.kind === 'none' ? [] : order.map((rank) => some[rank] as DataPoint),
+    points: grouping.kind === 'none' ? [] : some,
     ...{ total: null, totalMasked: true },
     ...(isCompared ? { previousTotal: null, previousTotalMasked: true } : {}),
     ...(series ? { series: [], seriesMasked: true } : {}),
-  };
+  });
 }
 
 /** All that a result still shows. */
@@ -234,37 +240,16 @@ function mask(result: DataResult, places: readonly At[]): DataResult {
     }
     return kept;
   };
-  const points = maskIn(result.points, null);
-  // The rank of a masked group would tell its size.
-  const isGrouped = result.grouping.kind === 'dimension';
-  const order = isGrouped ? maskedLast(points, ({ masked }) => masked === true) : [...points.keys()];
-  const sorted = (some: readonly DataPoint[]) => order.map((rank) => some[rank] as DataPoint);
-  changed.points = sorted(points);
-  if (result.series) {
-    const series = result.series.map((one, i) => ({ ...one, points: sorted(maskIn(one.points, i)) }));
-    const isWhole = (one: (typeof series)[number]) => one.points.every(({ masked }) => masked);
-    changed.series =
-      result.split?.kind === 'dimension'
-        ? maskedLast(series, isWhole).map((rank) => series[rank] as (typeof series)[number])
-        : series;
-  }
+  changed.points = maskIn(result.points, null);
+  if (result.series)
+    changed.series = result.series.map((one, i) => ({ ...one, points: maskIn(one.points, i) }));
   for (const { point, previous } of places) {
     if (point !== null) continue;
     if (!previous) Object.assign(changed, { total: null, totalMasked: true });
     if (previous || changed.previousTotal != null)
       Object.assign(changed, { previousTotal: null, previousTotalMasked: true });
   }
-  return changed;
-}
-/** Ranks in the new order. */
-function maskedLast<T extends { key: string }>(all: readonly T[], isMasked: (one: T) => boolean): number[] {
-  const ranks = [...all.keys()];
-  const keyOf = (rank: number) => (all[rank] as T).key;
-  const hidden = ranks.filter((rank) => isMasked(all[rank] as T));
-  return [
-    ...ranks.filter((rank) => !hidden.includes(rank)),
-    ...hidden.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1)),
-  ];
+  return orderShown(changed);
 }
 
 /** What to mask next. Everything found at once is masked at once: no order matters. */
@@ -302,7 +287,20 @@ function toMask(
   for (const { places } of cells)
     for (const { rows } of places)
       for (const [cell, least] of rows) leasts.set(cell, Math.max(least, leasts.get(cell) ?? cell.least));
-  const { known, via, unchecked } = solve(equations, isUseful, leasts, budget);
+  let solved = solve(equations, isUseful, leasts, budget);
+  // What is found to have a value has rows.
+  for (let more = true; more; ) {
+    more = false;
+    const foundOf = (cell: Cell) => cell.value ?? solved.known.get(cell);
+    for (const cell of cells) {
+      if (foundOf(cell) !== undefined || (leasts.get(cell) ?? cell.least) > 0) continue;
+      if (!cell.inside.some((one) => (foundOf(one) ?? 0) !== 0)) continue;
+      leasts.set(cell, 1);
+      more = true;
+    }
+    if (more) solved = solve(equations, isUseful, leasts, budget);
+  }
+  const { known, via, unchecked } = solved;
   const whole = new Set(
     unchecked.flatMap(({ terms, quotient }) =>
       [...terms.map(({ cell }) => cell), ...(quotient ? [quotient] : [])].flatMap(({ places }) =>
