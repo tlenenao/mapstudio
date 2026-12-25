@@ -1,0 +1,362 @@
+import { expect, test, vi } from 'vitest';
+import { MapError, mapError } from './errors.ts';
+import { guard, lastCheck, type MapSetup, type Request, signing } from './guards.ts';
+
+const PORTAL = 'https://portal.example/portal';
+const LAYER = 'https://portal.example/server/rest/services/Atlas/FeatureServer/0';
+const SETUP = {
+  portalUrl: PORTAL,
+  trustedUrls: ['https://portal.example/server'],
+  assetsUrl: 'https://app.example/sdk/',
+  fontsUrl: 'https://app.example/glyphs/',
+};
+const LAYER_SERVER = { server: 'https://portal.example/server' };
+const LATER = 2_000_000_000_000;
+const refusal = (httpStatus: number) =>
+  Object.assign(new Error(`${httpStatus}`), { details: { httpStatus } });
+
+// The first token is the current one, the next ones come from a refresh.
+function fakeAuth({ tokens, username = 'demo' }: { tokens: string[]; username?: string }) {
+  const left = [...tokens];
+  const given: string[] = [];
+  const refreshed: (string | undefined)[] = [];
+  const fresh = () => ({ token: left[0] ?? '', expiresAt: LATER, username });
+  const auth = {
+    given,
+    refreshed,
+    lost: false,
+    async freshToken() {
+      if (auth.lost) throw Object.assign(new Error('auth: session-lost'), { code: 'session-lost' });
+      given.push(left[0] ?? '');
+      return fresh();
+    },
+    async refresh(rejected?: string) {
+      refreshed.push(rejected);
+      left.shift();
+      return fresh();
+    },
+    subscribe: () => () => {},
+    getState: () => ({ status: 'signed-in' as const, username }),
+  } satisfies MapSetup['auth'] & Record<string, unknown>;
+  return auth;
+}
+const identity = () => {
+  const calls: string[] = [];
+  const credentials = new Map<string, { token: string; userId: string }>();
+  return {
+    calls,
+    registerToken: ({ server, token, userId }: { server: string; token: string; userId: string }) => {
+      calls.push(`register ${token}`);
+      credentials.set(server, { token, userId });
+    },
+    findCredential: (url: string) => credentials.get(url),
+    destroyCredentials: () => {
+      calls.push('destroy');
+      credentials.clear();
+    },
+    generateToken: async (_server: unknown, _user: unknown, options?: { token?: string }) => {
+      if (options?.token === 'old') throw refusal(498);
+      return { token: `layer-${options?.token}`, expires: LATER };
+    },
+    signIn: async (_url: string, _server?: unknown): Promise<unknown> => {
+      throw new Error('a window opened');
+    },
+  };
+};
+
+test('a token refused early is refreshed once, and the request goes on', async () => {
+  const auth = fakeAuth({ tokens: ['old', 'new'] });
+  const sdk = identity();
+  guard(sdk, { ...SETUP, auth });
+  await expect(sdk.generateToken(LAYER_SERVER, null, { token: 'old' })).resolves.toMatchObject({
+    token: 'layer-new',
+  });
+  expect(auth.refreshed).toEqual(['old']);
+});
+test('a second refusal is an error, not a loop', async () => {
+  const auth = fakeAuth({ tokens: ['old', 'old'] });
+  const sdk = identity();
+  guard(sdk, { ...SETUP, auth });
+  await expect(sdk.generateToken(LAYER_SERVER, null, { token: 'old' })).rejects.toThrow();
+  expect(auth.refreshed).toHaveLength(1);
+});
+test('another failure is not a reason to refresh', async () => {
+  const auth = fakeAuth({ tokens: ['good'] });
+  const sdk = { ...identity(), generateToken: (..._: unknown[]) => Promise.reject(refusal(500)) };
+  guard(sdk, { ...SETUP, auth });
+  await expect(sdk.generateToken(LAYER_SERVER, null)).rejects.toThrow('500');
+  expect(auth.refreshed).toEqual([]);
+});
+test.each(['generateToken', 'signIn'] as const)('%s gives nothing to a foreign server', async (method) => {
+  const auth = fakeAuth({ tokens: ['good'] });
+  const sdk = identity();
+  guard(sdk, { ...SETUP, auth });
+  await expect(sdk[method]({ server: 'https://foreign.example' } as never, null as never)).rejects.toThrow(
+    'foreign',
+  );
+  expect(auth.given).toEqual([]);
+});
+test('a token is not made for a foreign service that a known server names', async () => {
+  const sdk = identity();
+  guard(sdk, { ...SETUP, auth: fakeAuth({ tokens: ['good'] }) });
+  const options = { token: 'good', serverUrl: 'https://foreign.example/server' };
+  await expect(sdk.generateToken(LAYER_SERVER, null, options)).rejects.toThrow('foreign');
+});
+test('signs in to a known server with the current token, without a window', async () => {
+  const sdk = identity();
+  guard(sdk, { ...SETUP, auth: fakeAuth({ tokens: ['good'] }) });
+  await expect(sdk.signIn(LAYER, LAYER_SERVER)).resolves.toMatchObject({
+    token: 'good',
+  });
+});
+
+// The request of the SDK: refuses the token `old`, and answers with the one it got.
+function sending(tokens: string[], status = 498) {
+  const auth = fakeAuth({ tokens });
+  const sdk = identity();
+  const problems: MapError[] = [];
+  const setup = { ...SETUP, auth, onProblem: (error: MapError) => problems.push(error) };
+  const request = vi.fn<Request>(async (_url, options) => {
+    if (options.headers?.['X-Esri-Authorization'] === 'Bearer old') throw refusal(status);
+    return { data: 'answer' };
+  });
+  const { before, error } = signing(sdk, setup, request);
+  const send = (url: string, options: Parameters<Request>[1] = {}) => {
+    const params = { url, requestOptions: options };
+    return before(params).then((data) => ({ data, ...params }));
+  };
+  return { auth, sdk, problems, request, send, error };
+}
+
+test.each([`${PORTAL}/sharing/rest/content/items/a1`, LAYER])(
+  'the token of %s goes in a header, and in no address',
+  async (url) => {
+    const { request, send } = sending(['good']);
+    await expect(
+      send(`${url}?token=other&f=json`, { query: { token: 'other', x: 1 } }),
+    ).resolves.toMatchObject({
+      data: 'answer',
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    const [address, options] = request.mock.calls[0] ?? [];
+    expect(address).toBe(`${url}?f=json`);
+    expect(options).toMatchObject({
+      authMode: 'anonymous',
+      withCredentials: false,
+      headers: { 'X-Esri-Authorization': 'Bearer good' },
+    });
+    expect(options?.query).toEqual({ x: 1 });
+  },
+);
+test('a token refused by a layer is renewed once, and the request goes on', async () => {
+  const { auth, request, send } = sending(['old', 'new']);
+  await expect(send(LAYER)).resolves.toMatchObject({ data: 'answer' });
+  expect(auth.refreshed).toEqual(['old']);
+  expect(request).toHaveBeenCalledTimes(2);
+});
+test('a request refused twice fails', async () => {
+  const { auth, request, send } = sending(['old', 'old', 'new']);
+  await expect(send(LAYER)).rejects.toThrow('498');
+  expect(auth.refreshed).toEqual(['old']);
+  expect(request).toHaveBeenCalledTimes(2);
+});
+test('a server that always refuses costs one renewal, and another one is not held back by it', async () => {
+  const { auth, request, send } = sending(['1', '2', '3', '4']);
+  const other = LAYER.replace('Atlas', 'Other');
+  let dead = ['1'];
+  request.mockImplementation(async (url, { headers }) => {
+    if (url === LAYER || dead.some((token) => headers?.['X-Esri-Authorization'] === `Bearer ${token}`))
+      throw refusal(498);
+    return { data: 'answer' };
+  });
+  for (let i = 0; i < 5; i++) await expect(send(LAYER)).rejects.toThrow('498');
+  expect(auth.refreshed).toEqual(['1']);
+  expect(request).toHaveBeenCalledTimes(6);
+  dead = ['1', '2'];
+  await expect(send(other)).resolves.toMatchObject({ data: 'answer' });
+  expect(auth.refreshed).toEqual(['1', '2']);
+  // Two servers that refuse do not take turns.
+  await expect(send(LAYER)).rejects.toThrow('498');
+  expect(auth.refreshed).toHaveLength(2);
+});
+test('a layer that refuses alone costs one renewal, whatever its neighbours accept', async () => {
+  const { auth, request, send } = sending(['1', '2', '3', '4', '5', '6', '7']);
+  const near = LAYER.replace(/0$/, '1');
+  let dead: string[] = [];
+  request.mockImplementation(async (url, { headers }) => {
+    if (url === LAYER || dead.some((token) => headers?.['X-Esri-Authorization'] === `Bearer ${token}`))
+      throw refusal(498);
+    return { data: 'answer' };
+  });
+  for (let i = 0; i < 5; i++) {
+    await expect(send(LAYER)).rejects.toThrow('498');
+    await expect(send(near)).resolves.toMatchObject({ data: 'answer' });
+  }
+  expect(auth.refreshed).toEqual(['1']);
+  // The token really dies: its neighbour has it renewed.
+  dead = ['1', '2'];
+  await expect(send(near)).resolves.toMatchObject({ data: 'answer' });
+  expect(auth.refreshed).toEqual(['1', '2']);
+});
+test('a server that accepts a token again may have the next one renewed', async () => {
+  const { auth, request, send } = sending(['1', '2', '3', '4']);
+  let accepted = '';
+  request.mockImplementation(async (_url, { headers }) => {
+    if (headers?.['X-Esri-Authorization'] !== `Bearer ${accepted}`) throw refusal(498);
+    return { data: 'answer' };
+  });
+  await expect(send(LAYER)).rejects.toThrow('498');
+  // The token came to its end, and the session took another one by itself.
+  await auth.refresh();
+  accepted = '3';
+  await expect(send(LAYER)).resolves.toMatchObject({ data: 'answer' });
+  accepted = '4';
+  await expect(send(LAYER)).resolves.toMatchObject({ data: 'answer' });
+  expect(auth.refreshed).toEqual(['1', undefined, '3']);
+});
+test('a portal that always refuses is asked for one token of a server, not for one each time', async () => {
+  const auth = fakeAuth({ tokens: ['old', 'old', 'old'] });
+  const sdk = identity();
+  guard(sdk, { ...SETUP, auth });
+  for (let i = 0; i < 3; i++)
+    await expect(sdk.generateToken(LAYER_SERVER, null, { token: 'old' })).rejects.toThrow('498');
+  expect(auth.refreshed).toHaveLength(1);
+});
+test('a request that a Worker sends itself follows no redirection', async () => {
+  const { request, send } = sending(['good']);
+  request.mockResolvedValue({ data: { url: LAYER, redirect: 'follow' } });
+  await expect(send(LAYER, { responseType: 'native-request-init' })).resolves.toMatchObject({
+    data: { url: LAYER, redirect: 'error' },
+  });
+});
+test('a request that a Worker would send to another address is refused', async () => {
+  const { request, send } = sending(['good']);
+  request.mockResolvedValue({ data: { url: 'https://portal.example/other/FeatureServer/0' } });
+  await expect(send(LAYER, { responseType: 'native-request-init' })).rejects.toThrow('foreign');
+});
+test.each([
+  [LAYER, LAYER, true],
+  [LAYER, LAYER.replace('/server/', '/other/'), false],
+  [LAYER, LAYER.replace('portal.', 'evil.'), false],
+  ['https://proxy.example/?https://portal.example/server', 'https://proxy.example/', false],
+  ['https://app.example/glyphs/a.pbf', 'https://app.example/glyphs/a.pbf', true],
+  ['data:,a', 'data:,a', true],
+])('the last check of %s, sent to %s: %s', (url, final, passes) => {
+  const setup = { ...SETUP, auth: fakeAuth({ tokens: ['good'] }) };
+  const check = () => lastCheck(setup, () => final).beforeFetch(url, {});
+  if (passes) expect(check).not.toThrow();
+  else expect(check).toThrow('foreign');
+});
+test('a failure keeps the token out of what the SDK then writes in its log', async () => {
+  const params = { url: `${LAYER}?token=other`, requestOptions: { headers: { Accept: '*/*' } } };
+  const { sdk, auth } = sending(['good']);
+  const { before } = signing(sdk, { ...SETUP, auth }, () => Promise.reject(refusal(500)));
+  await expect(before(params)).rejects.toThrow('500');
+  expect(params).toEqual({ url: LAYER, requestOptions: { headers: { Accept: '*/*' } } });
+});
+// 499: the server saw no token at all, another one would not help.
+test.each([403, 499])('a refusal %i does not renew the token', async (status) => {
+  const { auth, send } = sending(['old', 'new'], status);
+  await expect(send(LAYER)).rejects.toThrow(`${status}`);
+  expect(auth.refreshed).toEqual([]);
+});
+test.each([
+  'https://foreign.example/server/rest/services/A/FeatureServer/0',
+  'https://portal.example/other/rest/services/A/FeatureServer/0',
+  'https://portal.example/server2/rest/info',
+  'https://portal.example/server/../other/rest/info',
+  'https://portal.example.foreign.example/server/rest/info',
+  'https://portal.example@foreign.example/server/rest/info',
+  'http://portal.example/server/rest/info',
+  'https://portal.example:8443/server/rest/info',
+  'https://portal.example/server/..%2fother/rest/info',
+  '//foreign.example/server',
+  'not an address',
+])('nothing is sent to %s', async (url) => {
+  const { auth, request, send } = sending(['good']);
+  await expect(send(url)).rejects.toThrow('foreign');
+  expect(auth.given).toEqual([]);
+  expect(request).not.toHaveBeenCalled();
+});
+test.each(['data:text/plain,a', 'blob:https://app.example/1', 'https://app.example/sdk/esri/a.json'])(
+  'the own file %s goes without a token',
+  async (url) => {
+    const { auth, request, send } = sending(['good']);
+    await expect(send(url)).resolves.toEqual({ data: undefined, url, requestOptions: {} });
+    expect(auth.given).toEqual([]);
+    expect(request).not.toHaveBeenCalled();
+  },
+);
+test('its own request passes a second time through the guard, untouched', async () => {
+  const { auth, request, send } = sending(['good']);
+  request.mockImplementation(async (url, options) => ({ data: (await send(url, options)).data ?? 'answer' }));
+  await expect(send(LAYER)).resolves.toMatchObject({ data: 'answer' });
+  expect(auth.given).toEqual(['good']);
+});
+test('a print goes in a body: its map holds the tokens of the layers', async () => {
+  const { request, send } = sending(['good']);
+  await send('https://portal.example/server/rest/services/Print/GPServer/Export/execute', {
+    query: { Web_Map_as_JSON: '{}' },
+  });
+  expect(request.mock.calls[0]?.[1]).toMatchObject({ method: 'post' });
+});
+test('the credential of a service follows the token, for the print', async () => {
+  const { auth, sdk, send } = sending(['good', 'next']);
+  const service = LAYER.replace('/0', '');
+  await send(LAYER);
+  expect(sdk.findCredential(service)).toMatchObject({ token: 'good', userId: 'demo' });
+  await send(LAYER);
+  expect(sdk.calls.filter((call) => call === 'register good')).toHaveLength(2);
+  await auth.refresh('good');
+  await send(`${PORTAL}/sharing/rest/portals/self`);
+  expect(sdk.findCredential(service)).toMatchObject({ token: 'next' });
+});
+test('the credentials of a person go before the first token of the next one', async () => {
+  const { sdk, send } = sending(['good']);
+  sdk.registerToken({ server: `${PORTAL}/sharing/rest`, token: 'other', userId: 'someone' });
+  sdk.calls.length = 0;
+  await send(LAYER);
+  expect(sdk.calls[0]).toBe('destroy');
+});
+test('a lost session sends nothing', async () => {
+  const { auth, request, send } = sending(['good']);
+  auth.lost = true;
+  const error = await send(LAYER).catch((thrown: unknown) => thrown);
+  expect(mapError(error)).toMatchObject({ code: 'session-lost' });
+  expect(request).not.toHaveBeenCalled();
+});
+test('a missing font is reported once', () => {
+  const { problems, error } = sending(['good']);
+  const fail = (url: string, httpStatus = 404) => error({ details: { url, httpStatus } });
+  for (const range of ['0-255', '256-511']) fail(`${SETUP.fontsUrl}Some%20Font/${range}.pbf`);
+  fail(`${SETUP.fontsUrl}woff2/Other.woff2`);
+  fail(`${SETUP.fontsUrl}Third/0-255.pbf`, 500);
+  fail(LAYER);
+  expect(problems.map(({ code, message }) => [code, message])).toEqual([
+    ['not-found', 'map: not-found, font Some Font'],
+    ['not-found', 'map: not-found, font Other'],
+  ]);
+});
+
+const item = `${PORTAL}/sharing/rest/content/items/a1`;
+test.each([
+  [{ details: { httpStatus: 403 } }, 'forbidden'],
+  [{ details: { httpStatus: 499 } }, 'forbidden'],
+  [{ name: 'identity-manager:not-authorized' }, 'forbidden'],
+  [{ details: { httpStatus: 404 } }, 'not-found'],
+  [{ details: { httpStatus: 400, url: item } }, 'not-found'],
+  [{ details: { httpStatus: 400, url: LAYER } }, 'unreachable'],
+  [{ details: { httpStatus: 500 } }, 'unreachable'],
+  [{ details: { httpStatus: 0, raw: { ...new MapError('forbidden') } } }, 'forbidden'],
+  [{ details: { httpStatus: 0, raw: { ...new MapError('redirected') } } }, 'redirected'],
+  [{ details: { raw: { code: 'session-lost' } } }, 'session-lost'],
+  [{ details: { raw: { details: { error: { details: { httpStatus: 403 } } } } } }, 'forbidden'],
+  [new TypeError('Failed to fetch'), 'unreachable'],
+  [undefined, 'unreachable'],
+])('says of %j: %s', (error, code) => {
+  expect(mapError(error, 'Zones')).toMatchObject({ code, layer: 'Zones' });
+});
+test('an error does not repeat the one of the SDK, which holds addresses', () => {
+  const error = mapError(Object.assign(new Error(`${LAYER}?token=good`), { details: { httpStatus: 403 } }));
+  expect(JSON.stringify([error, error.message, error.stack])).not.toContain('good');
+});

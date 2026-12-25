@@ -12,19 +12,33 @@ test('sends the production headers, with the addresses the browser may call', ()
   expect(headers['X-Content-Type-Options']).toBe('nosniff');
   expect(headers['Content-Security-Policy']?.split('; ')).toEqual([
     "default-src 'none'",
-    "script-src 'self'",
+    // Never 'unsafe-eval' nor 'unsafe-inline'.
+    "script-src 'self' 'wasm-unsafe-eval'",
     expect.stringMatching(/^style-src 'self'( 'sha256-[\w+/]{43}=')*$/),
+    expect.stringMatching(/^style-src-attr 'unsafe-hashes'( 'sha256-[\w+/]{43}='){2}$/),
     "font-src 'self'",
     "img-src 'self' data: blob:",
-    "worker-src 'self'",
+    "worker-src 'self' blob:",
     "connect-src 'self' https://portal.example https://server.example:6443",
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",
   ]);
 });
-test('allows only its own origin without an address', () => {
-  expect(securityHeaders([])['Content-Security-Policy']).toContain("connect-src 'self';");
+// The page of the render: it calls no portal, and opens no map.
+test('allows only its own origin without an address, and nothing for the maps', () => {
+  expect(securityHeaders([])['Content-Security-Policy']?.split('; ')).toEqual([
+    "default-src 'none'",
+    "script-src 'self'",
+    expect.stringMatching(/^style-src 'self'( 'sha256-[\w+/]{43}=')*$/),
+    "font-src 'self'",
+    "img-src 'self' data: blob:",
+    "worker-src 'self'",
+    "connect-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ]);
 });
 // A source with a path would allow that very path only, and none of the requests below it.
 test.each([
