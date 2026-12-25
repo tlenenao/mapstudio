@@ -24,6 +24,8 @@ import { preflight } from './preflight.ts';
 const say = texts.export;
 // Typed here: a new code without its text does not compile.
 const FAILURES: Record<FailureCode, string> = say.failures;
+// By the reason of the service. The other ones are changed in the settings of the map.
+const STYLE_REFUSED: Partial<Record<string, string>> = say.styleRefused;
 const OUTPUTS = (['pdf', 'pdf-accessible', 'pdf-printer', 'png', 'svg'] satisfies ExportOutput[]).map(
   (value) => ({
     value,
@@ -341,15 +343,17 @@ export default function ExportDialog({
       end(stop, { said: said.join(' ') });
     } catch (error) {
       if (!(error instanceof ApiFailure)) return end(stop, { failed: say.notMade });
-      const { code, block } = error;
+      const { code, block, kind } = error;
       const printer: Partial<Record<FailureCode, string>> =
         output === 'pdf-printer' ? say.printer.failures : {};
       const failed =
         block === null
           ? (printer[code] ?? FAILURES[code])
-          : output === 'pdf-printer'
-            ? say.printer.mapRefused
-            : say.problems.mapRefused;
+          : code === 'style-refused'
+            ? (STYLE_REFUSED[kind ?? ''] ?? say.styleRefused.other)
+            : output === 'pdf-printer'
+              ? say.printer.mapRefused
+              : say.problems.mapRefused;
       end(stop, { failed, block });
     }
   }

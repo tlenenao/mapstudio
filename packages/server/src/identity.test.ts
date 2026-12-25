@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 test('asks the Portal who holds the token, which goes in a header only', async () => {
-  expect(await identify()('secret-token')).toEqual({ username: 'amber', rights: [] });
+  expect(await identify()('secret-token')).toEqual({ username: 'amber', rights: [], groups: [] });
   const [url, init] = fetchPortal.mock.calls[0] ?? [];
   expect(url).toBe('https://portal.example/portal/sharing/rest/community/self?f=json');
   expect(init).toMatchObject({
@@ -62,7 +62,7 @@ test('a revoked token is refused at the first question after the 5 minutes', asy
   await whoIs('a');
   fetchPortal.mockImplementation(async () => json(INVALID_TOKEN));
   now += 5 * MINUTE - 1;
-  expect(await whoIs('a')).toEqual({ username: 'amber', rights: [] });
+  expect(await whoIs('a')).toEqual({ username: 'amber', rights: [], groups: [] });
   now += 1;
   expect(await whoIs('a')).toBe(null);
   expect(await whoIs('a')).toBe(null);
@@ -73,7 +73,7 @@ test('never mixes two tokens', async () => {
     json({ username: new Headers(init?.headers).get('X-Esri-Authorization')?.slice(-1) }),
   );
   expect(await Promise.all(['a', 'b', 'a', 'b'].map(whoIs))).toEqual(
-    ['a', 'b', 'a', 'b'].map((username) => ({ username, rights: [] })),
+    ['a', 'b', 'a', 'b'].map((username) => ({ username, rights: [], groups: [] })),
   );
   // The same token asked twice at once is one question.
   expect(fetchPortal).toHaveBeenCalledTimes(2);
@@ -82,7 +82,7 @@ test('does not keep a refusal', async () => {
   const whoIs = identify();
   fetchPortal.mockImplementationOnce(async () => json(INVALID_TOKEN));
   expect(await whoIs('a')).toBe(null);
-  expect(await whoIs('a')).toEqual({ username: 'amber', rights: [] });
+  expect(await whoIs('a')).toEqual({ username: 'amber', rights: [], groups: [] });
 });
 test('keeps 1,000 answers, and forgets the oldest', async () => {
   const whoIs = identify();
@@ -100,13 +100,13 @@ test('many unknown tokens at once neither flood the Portal nor push out those al
   const flood = Array.from({ length: 5000 }, (_, i) => whoIs(`bad-${i}`).catch((error) => error.code));
   await vi.waitFor(() => expect(answers.length).toBeGreaterThan(0));
   expect(answers.length).toBeLessThanOrEqual(50);
-  expect(await whoIs('known')).toEqual({ username: 'amber', rights: [] });
+  expect(await whoIs('known')).toEqual({ username: 'amber', rights: [], groups: [] });
   for (const answer of answers) answer(json(INVALID_TOKEN));
   const results = await Promise.all(flood);
   expect(new Set(results)).toEqual(new Set([null, 'unavailable']));
   // The places are free again.
   fetchPortal.mockImplementation(async () => json({ username: 'jade' }));
-  expect(await whoIs('late')).toEqual({ username: 'jade', rights: [] });
+  expect(await whoIs('late')).toEqual({ username: 'jade', rights: [], groups: [] });
 });
 
 const group = (id: unknown) => ({ id, title: 'Atelier', userMembership: { memberType: 'member' } });
@@ -129,8 +129,28 @@ test.each<[string, unknown, string[]]>([
   ['one good group among anything else', [null, 1, 'x', [], group(dataGroupId)], ['indicators']],
 ])('rights from %s', async (_, groups, rights) => {
   fetchPortal.mockImplementation(async () => json({ username: 'amber', groups }));
-  // Exactly: nothing else of the groups is kept.
-  expect(await identify()('a')).toEqual({ username: 'amber', rights });
+  const user = await identify()('a');
+  expect(user).toEqual({ username: 'amber', rights, groups: expect.any(Array) });
+  // Nothing else of the groups is kept.
+  expect(user?.groups.every((id) => /^[0-9a-f]{32}$/.test(id))).toBe(true);
+});
+test('of the groups, 512 identifiers at most, well formed and once each', async () => {
+  const groupsOf = async (groups: unknown) => {
+    fetchPortal.mockImplementation(async () => json({ username: 'amber', groups }));
+    return (await identify()('a'))?.groups;
+  };
+  const id = (n: number) => n.toString(16).padStart(32, '0');
+  expect(await groupsOf([group(id(1)), group(id(2)), group(id(1))])).toEqual([id(1), id(2)]);
+  const wrong = ['', 'b'.repeat(31), 'B'.repeat(32), `${id(1)}\n`, [id(1)], 1, null].map(group);
+  expect(await groupsOf([...wrong, null, 'x', [], id(1), group(other)])).toEqual([other]);
+  expect(await groupsOf({ 0: group(other), length: 1 })).toEqual([]);
+  const many = Array.from({ length: 10_000 }, (_, n) => group(id(n)));
+  expect(await groupsOf(many)).toEqual(Array.from({ length: 512 }, (_, n) => id(n)));
+  // The rights do not depend on the place of their group.
+  fetchPortal.mockImplementation(async () =>
+    json({ username: 'amber', groups: [...many, group(dataGroupId)] }),
+  );
+  expect((await identify()('a'))?.rights).toEqual(['indicators']);
 });
 test('a group that is not set gives no right, whatever the Portal says', async () => {
   const groups = [null, '', 'null', 'undefined', undefined].map(group);
@@ -139,7 +159,7 @@ test('a group that is not set gives no right, whatever the Portal says', async (
     ...{ portalUrl, fetch: fetchPortal, now: () => new Date(now) },
     ...{ adminGroupId: null, dataGroupId: null },
   });
-  expect(await whoIs('a')).toEqual({ username: 'amber', rights: [] });
+  expect(await whoIs('a')).toEqual({ username: 'amber', rights: [], groups: [] });
 });
 test('a right is lost 5 minutes after the group, at most', async () => {
   const whoIs = identify();
@@ -186,7 +206,7 @@ test.each(['Amber', 'h\u00e9l', 'he\u0301l', 'someone@example.com', ' a'])(
   'keeps the username %j as it is',
   async (username) => {
     fetchPortal.mockImplementation(async () => json({ username }));
-    expect(await identify()('a')).toEqual({ username, rights: [] });
+    expect(await identify()('a')).toEqual({ username, rights: [], groups: [] });
   },
 );
 

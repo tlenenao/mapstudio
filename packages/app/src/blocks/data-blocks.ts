@@ -136,6 +136,18 @@ export function tidy(data: DataRequest, indicator: Indicator): void {
   if (groupBy.kind === 'none' || ['count', 'distinct', 'rate'].includes(kind)) data.spread = false;
 }
 
+/** Keeps what the new groups can still answer. */
+export function changeGrouping(data: DataRequest, groupBy: GroupBy, indicator: Indicator): void {
+  const zoningOf = (by: GroupBy) =>
+    by.kind === 'dimension' ? indicator.dimensions.find(({ id }) => id === by.dimension)?.zoning : null;
+  const zoning = zoningOf(data.groupBy);
+  // What enters a definition is frozen.
+  data.groupBy = { ...groupBy };
+  tidy(data, indicator);
+  // A denominator belongs to a zoning.
+  if (zoningOf(groupBy) !== zoning) data.normaliseBy = null;
+}
+
 /** Keeps what the new indicator can still answer. */
 export function changeIndicator(data: DataRequest, indicator: Indicator): void {
   data.indicator = refOf(indicator);

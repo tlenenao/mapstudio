@@ -33,6 +33,8 @@ export type Auth = {
   signOut(): Promise<void>;
   /** A valid token. Close to its end it is renewed in the background, then, closer still, before the answer. */
   freshToken(): Promise<FreshToken>;
+  /** The token in memory while it works, or null. Never renews: for what must not end the session. */
+  heldToken(): FreshToken | null;
   /** Forced renewal, after a server refused `rejected`. */
   refresh(rejected?: string): Promise<FreshToken>;
   getState(): AuthState;
@@ -297,6 +299,11 @@ export function createAuth(config: AuthConfig, deps: AuthDeps): Auth {
       await revoked;
     },
     freshToken,
+    heldToken() {
+      if (!current || deps.now() >= current.expiresAt) return null;
+      const { token, username, expiresAt } = current;
+      return { token, username, expiresAt };
+    },
     async refresh(rejected) {
       // Another caller already renewed the token that was refused.
       if (rejected !== undefined && current && current.token !== rejected) return freshToken();

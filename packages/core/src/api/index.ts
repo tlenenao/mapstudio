@@ -1,12 +1,17 @@
 import { formatIdSchema, frozenLayoutSchema, idSchema } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
+import { refusalKindSchema } from '../style/policy.ts';
 import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
 import { revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.ts';
 
 export * from './assets.ts';
 export * from './catalogue.ts';
 export * from './export.ts';
+export * from './measures.ts';
+export * from './ops.ts';
+export * from './quotas.ts';
 export * from './requests.ts';
+export * from './styles.ts';
 
 const momentSchema = z.iso.datetime();
 
@@ -84,8 +89,9 @@ export const apiErrorCodeSchema = z.enum([
   'unreadable',
   // The exports of the day are spent.
   'export-quota',
-  // No room for one more image of the person.
+  // No room for one more image of the person: too many megabytes, which a quota sets, or too many images.
   'asset-quota',
+  'asset-count',
   // Too many exports at this moment: try again soon.
   'busy',
   // The page took too long to make: it would again.
@@ -94,14 +100,21 @@ export const apiErrorCodeSchema = z.enum([
   'unsupported',
   // The file of a map cannot be laid on the page: it would fail again.
   'map-refused',
+  // A layer of a map is not drawn as its policy allows, or may show what an indicator hides.
+  'style-refused',
 ]);
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
-// `revision`: the current one, with `conflict` only. `block`: that of the map, with `map-refused` only, if it is known.
+// `revision`: the current one, with `conflict` only. `block`: that of the map, with `map-refused`, if it is known, and
+// `style-refused`.
 export const apiErrorSchema = z.strictObject({
   error: apiErrorCodeSchema,
-  // Of what is refused in the body, with `invalid` only: a JSON Pointer.
+  // A JSON Pointer. With `invalid`, of what is refused in the body. With `style-refused`, inside the block:
+  // `/layers/2/style/spec/type`, or `/webmap` and `/basemap` for what they bring.
   path: z.string().optional(),
   revision: revisionSchema.optional(),
   block: idSchema.optional(),
+  // With `style-refused` only: why, and the key of the layer in its web map, if there is one.
+  kind: refusalKindSchema.optional(),
+  layer: z.string().max(100).optional(),
 });
 export type ApiError = z.infer<typeof apiErrorSchema>;

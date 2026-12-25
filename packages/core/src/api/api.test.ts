@@ -38,6 +38,12 @@ test('a change that does not say its version comes from the first application', 
   expect(accepts({ schemaVersion: '2' })).toBe(false);
   expect(accepts({ schemaVersion: 1.5 })).toBe(false);
 });
+test('a change that does not say who proposed it is that of the person', () => {
+  expect(changeRequestSchema.parse(change).assistant).toBe(false);
+  expect(changeRequestSchema.parse({ ...change, assistant: true }).assistant).toBe(true);
+  expect(accepts({ assistant: 'oui' })).toBe(false);
+  expect(accepts({ assistant: null })).toBe(false);
+});
 test('a label of 200 characters leaves room for the prefix of an undo or a redo', () => {
   expect(accepts({ label: `Annuler : ${'a'.repeat(200)}` })).toBe(true);
   expect(accepts({ label: `Rétablir : ${'a'.repeat(200)}` })).toBe(true);
@@ -125,6 +131,15 @@ test('the other messages accept what they describe, and nothing more', () => {
   const refused = { error: 'map-refused', block: 'map-1' };
   expect(apiErrorSchema.parse(refused)).toEqual(refused);
   expect(apiErrorSchema.safeParse({ ...refused, block: 'Map 4f: damaged' }).success).toBe(false);
+  const style = {
+    error: 'style-refused',
+    block: 'map-1',
+    path: '/layers/0/url',
+    kind: 'protected',
+    layer: 'a',
+  };
+  expect(apiErrorSchema.parse(style)).toEqual(style);
+  expect(apiErrorSchema.safeParse({ ...style, kind: 'a sentence' }).success).toBe(false);
   const config = { portalUrl: 'https://portal.example', clientId: 'app' };
   expect(appConfigSchema.parse(config)).toEqual(config);
   expect(appConfigSchema.safeParse({ ...config, trustedUrls: [] }).success).toBe(false);
@@ -135,9 +150,11 @@ test('the other messages accept what they describe, and nothing more', () => {
       subjects: [],
       indicators: [],
       skins: [],
+      policies: [],
       rights: ['indicators'],
     },
     ...{ zonings: [], licences: [], defaultLicence: null, projection: null, charter: null },
+    maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
   };
   expect(appSettingsSchema.parse(settings)).toEqual(settings);
   // It would throw at each use, and leave an empty page.
