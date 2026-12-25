@@ -1,6 +1,18 @@
 import type { DataResult, SvgNode } from '../../schema/index.ts';
 import { tint } from '../../theme/colors.ts';
-import { ASCENT, clean, element, legend, MIDDLE, max, namesOf, type Pen, round, shorten } from '../draw.ts';
+import {
+  ASCENT,
+  clean,
+  element,
+  legend,
+  MIDDLE,
+  max,
+  namesOf,
+  type Pen,
+  round,
+  shorten,
+  TOGETHER,
+} from '../draw.ts';
 import { OTHERS } from '../points.ts';
 import { drawAxis } from '../scales.ts';
 import type { ChartInput, ChartProblem, Drawn, Family } from '../shape.ts';
@@ -128,9 +140,14 @@ function nameDots(
     const { x, y, r, key, label } = dot;
     const weight = key === highlight ? 700 : 400;
     const text = shorten(label, 0.4 * w, (one) => measure(one, weight));
-    const start = text.slice(0, -1);
-    // Once cut, it could be another one.
-    if (text !== label && (start === '' || dots.some((o) => o.key !== key && o.label.startsWith(start))))
+    const start = text.slice(0, text.lastIndexOf('…'));
+    // Once cut, it could be another one, or several could read as one.
+    if (
+      text !== label &&
+      (start === '' ||
+        dots.some((o) => o.key !== key && o.label.startsWith(start)) ||
+        (label.endsWith(TOGETHER) && !text.endsWith(TOGETHER)))
+    )
       continue;
     const [width, beside] = [measure(text, weight), r + 0.4 * em];
     const centered = Math.max(area.left, Math.min(x - width / 2, area.right - width));

@@ -1130,6 +1130,8 @@ function nearOf(input: ChartInput, zones: readonly Zone[], panels: readonly Pane
   );
 }
 
+// Zones that share one value are named together.
+const nameIn = (zone: Zone, { members, label }: Mark) => (members ? label : zone.name);
 function describeMaps(input: ChartInput): string {
   const { result, options } = input;
   const [zones, panels] = [zonesOf(input), panelsOf(input)];
@@ -1139,9 +1141,11 @@ function describeMaps(input: ChartInput): string {
   const marks = panels.flatMap((panel) =>
     zones.map((zone) => ({ panel, zone, mark: panel.marks.get(zone.code) })),
   );
-  const shown = marks.flatMap(({ panel, zone, mark }) =>
-    mark?.value == null ? [] : [{ value: mark.value, name: zone.name + (panel.title && `, ${panel.title}`) }],
-  );
+  const shown = marks.flatMap(({ panel, zone, mark }) => {
+    if (mark?.value == null) return [];
+    const name = nameIn(zone, mark) + (panel.title && `, ${panel.title}`);
+    return [{ value: mark.value, name, members: mark.members }];
+  });
   const missing = marks.filter(({ mark }) => mark?.value == null).length;
   const absent = absentOf(input, first);
   const near = nearOf(input, zones, panels);
@@ -1150,7 +1154,9 @@ function describeMaps(input: ChartInput): string {
   const extreme = (word: string, sign: 1 | -1) => {
     const value = sign * shown.reduce((best, one) => Math.max(best, sign * one.value), -Infinity) + 0;
     const [one, ...others] = shown.filter((other) => other.value === value);
-    return `${word}${among} : ${one?.name}, ${write(value)}${others.length > 0 ? ' (à égalité)' : ''}.`;
+    // The zones of one group are not equal: they share one value.
+    const isEqual = others.some(({ members }) => !members || members !== one?.members);
+    return `${word}${among} : ${one?.name}, ${write(value)}${isEqual ? ' (à égalité)' : ''}.`;
   };
   const reference = referenceOf(input);
   const above = shown.filter(({ value }) => value > (reference ?? 0)).length;
@@ -1163,7 +1169,9 @@ function describeMaps(input: ChartInput): string {
     `${count(shown.length, 'valeur', 'valeurs')}.`,
     extreme('Maximum', 1),
     extreme('Minimum', -1),
-    own && `${forward?.name} : ${own.value === null ? MISSING.toLowerCase() : write(own.value)}.`,
+    own &&
+      forward &&
+      `${nameIn(forward, own)} : ${own.value === null ? MISSING.toLowerCase() : write(own.value)}.`,
     reference !== null && `Référence : ${write(reference)} ; ${above} au-dessus, ${below} en dessous.`,
     none?.value != null && `${none.label} : ${write(none.value)}.`,
     missing > 0 && `${count(missing, 'zone non disponible', 'zones non disponibles')}.`,
