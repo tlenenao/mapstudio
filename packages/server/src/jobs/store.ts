@@ -40,10 +40,23 @@ export type Lease = {
   freshToken(): Promise<{ token: string }>;
   refresh(rejected?: string): Promise<{ token: string }>;
 };
+/** `unavailable`: the Portal did not answer, and the job still waits. */
+export type Authorisation = {
+  job: string;
+  outcome: 'granted' | 'unavailable' | Extract<JobFailure, 'not-authorised' | 'other-person' | 'too-short'>;
+};
 export type Grants = {
   /** With the job, in its transaction. The cookie leaves in the answer; only its hash stays. */
   prepare(trx: Kysely<Database>, job: string): Promise<{ cookie: string }>;
-  /** For the worker. */
+  /** The address of the Portal where the browser goes. Null: refused. */
+  begin(job: string, cookie: string): Promise<string | null>;
+  /** The return of the Portal. `code` missing: the person refused. Null: nothing here waits for it. */
+  finish(
+    query: { state: string | undefined; code: string | undefined },
+    cookieFor: (job: string) => string | undefined,
+    jobs: Pick<Jobs, 'queue' | 'end'>,
+  ): Promise<Authorisation | null>;
+  /** For the worker. Its functions reject with `JobFailed` once the Portal refuses. */
   lease(job: string): Promise<Lease>;
   /** In the transaction that ends the job. */
   destroy(trx: Kysely<Database>, job: string): Promise<void>;

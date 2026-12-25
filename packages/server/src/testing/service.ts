@@ -36,6 +36,7 @@ export const config: Config = {
     maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
   },
   jobsKey: null,
+  publicUrl: null,
   appDir: resolve(import.meta.dirname, 'app'),
 };
 

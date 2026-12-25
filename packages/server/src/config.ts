@@ -18,6 +18,8 @@ export type Config = {
   deployment: Deployment;
   /** Closes the tokens of the long jobs. An object that never shows its bytes. Null: no long job. */
   jobsKey: KeyObject | null;
+  /** Of this service, as browsers see it: the Portal comes back there. Set with `jobsKey`. */
+  publicUrl: string | null;
   appDir: string;
 };
 
@@ -105,6 +107,18 @@ const envSchema = z.object({
     })
     .transform((value) => createSecretKey(value, 'base64'))
     .optional(),
+  PUBLIC_URL: z
+    .string()
+    .transform(withoutEnd)
+    // The cookie of a job only travels over TLS, or on the machine itself.
+    .refine(
+      (value) =>
+        isAddress(value) &&
+        new URL(value).pathname === '/' &&
+        /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:|$))/.test(value),
+      { error: 'must be the https address of the application, without a folder' },
+    )
+    .optional(),
   APP_DIR: required.refine((value) => existsSync(resolve(value, 'index.html')), {
     error: 'must be the folder of the built application',
   }),
@@ -142,6 +156,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     throw new ConfigurationError(
       'Configuration refused\nDEPLOYMENT_FILE: invalid at maps.printUrl: not under one of TRUSTED_URLS',
     );
+  if (!values.JOBS_KEY !== !values.PUBLIC_URL)
+    throw new ConfigurationError(
+      `Configuration refused\n${values.JOBS_KEY ? 'PUBLIC_URL' : 'JOBS_KEY'}: missing, the long jobs need both JOBS_KEY and PUBLIC_URL, or neither`,
+    );
   return {
     databaseUrl: values.DATABASE_URL,
     renderUrl: values.RENDER_URL,
@@ -154,6 +172,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     dataGroupId: values.DATA_GROUP_ID,
     deployment: values.DEPLOYMENT_FILE ?? deploymentSchema.parse({}),
     jobsKey: values.JOBS_KEY ?? null,
+    publicUrl: values.PUBLIC_URL ?? null,
     appDir: resolve(values.APP_DIR),
   };
 }

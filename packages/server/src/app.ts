@@ -120,7 +120,14 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
         const { trustedUrls, timeZone, deployment } = config;
         const offered = await catalogue.offered(log);
-        return { trustedUrls, timeZone, ...offered, ...deployment, rights: user.rights, jobs: !!grants };
+        return {
+          trustedUrls,
+          timeZone,
+          ...offered,
+          ...deployment,
+          rights: user.rights,
+          jobs: !!grants && Object.keys(kinds).length > 0,
+        };
       });
       catalogueRoutes(api, catalogue, config.deployment);
       const store = createStore(dependencies);

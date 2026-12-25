@@ -52,6 +52,7 @@ test('reads the variables', () => {
       maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
     },
     jobsKey: null,
+    publicUrl: null,
     appDir: env.APP_DIR,
   });
   const more = {
@@ -103,7 +104,7 @@ test('an empty variable counts as a missing one', () => {
 });
 test('the key of the jobs never shows, even when it is refused', () => {
   const text = Buffer.alloc(32, 7).toString('base64');
-  const { jobsKey } = loadConfig({ ...env, JOBS_KEY: text });
+  const { jobsKey } = loadConfig({ ...env, JOBS_KEY: text, PUBLIC_URL: 'https://studio.example' });
   expect(jobsKey?.export()).toEqual(Buffer.alloc(32, 7));
   expect(`${inspect(jobsKey, { depth: 9, showHidden: true })}${JSON.stringify(jobsKey)}`).not.toMatch(
     /BwcH|0707|07 07|7, 7/,
@@ -113,6 +114,25 @@ test('the key of the jobs never shows, even when it is refused', () => {
     expect(start).toThrow('JOBS_KEY: must be 32 bytes in base64');
     expect(start).not.toThrow(wrong);
   }
+});
+test('the long jobs need their key and the address of the application, or neither', () => {
+  const JOBS_KEY = Buffer.alloc(32, 7).toString('base64');
+  expect(() => loadConfig({ ...env, JOBS_KEY })).toThrow('PUBLIC_URL: missing');
+  expect(() => loadConfig({ ...env, PUBLIC_URL: 'https://studio.example' })).toThrow('JOBS_KEY: missing');
+  for (const [given, read] of [
+    ['https://studio.example/', 'https://studio.example'],
+    ['https://studio.example:8443', 'https://studio.example:8443'],
+    ['http://localhost:21000', 'http://localhost:21000'],
+  ] as const)
+    expect(loadConfig({ ...env, JOBS_KEY, PUBLIC_URL: given }).publicUrl).toBe(read);
+  // The cookie would not travel, or the routes would not be there.
+  for (const wrong of [
+    'http://studio.example',
+    'http://localhost.example',
+    'https://studio.example/maps',
+    'studio',
+  ])
+    expect(() => loadConfig({ ...env, JOBS_KEY, PUBLIC_URL: wrong })).toThrow('PUBLIC_URL: must be');
 });
 test('names every variable at fault at once', () => {
   expect(() => loadConfig({})).toThrow(

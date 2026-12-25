@@ -10,6 +10,7 @@ import * as audit from './0011-audit.ts';
 import * as notifications from './0012-notifications.ts';
 import * as bin from './0013-bin.ts';
 import * as jobs from './0014-jobs.ts';
+import * as jobGrants from './0016-job-grants.ts';
 
 // By hand: a folder read at run time would also take the tests and any file left there.
 export const migrations: Record<string, Migration> = {
@@ -24,4 +25,5 @@ export const migrations: Record<string, Migration> = {
   '0012-notifications': notifications,
   '0013-bin': bin,
   '0014-jobs': jobs,
+  '0016-job-grants': jobGrants,
 };

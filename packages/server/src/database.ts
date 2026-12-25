@@ -11,6 +11,7 @@ import pg from 'pg';
 import type { AuditTable } from './audit.ts';
 import type { EditionTables } from './editions/store.ts';
 import type { FileTables } from './files/store.ts';
+import type { JobGrantsTable } from './jobs/grants.ts';
 import type { JobsTable } from './jobs/store.ts';
 import type { NotificationTable } from './notifications/store.ts';
 
@@ -111,6 +112,7 @@ export type Database = {
   notifications: NotificationTable;
   /** The long jobs: one row for each, that its author reads and cancels. */
   jobs: JobsTable;
+  job_grants: JobGrantsTable;
   edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date };
 } & FileTables &
   EditionTables;
