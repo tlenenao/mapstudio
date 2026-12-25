@@ -144,8 +144,11 @@ jobs:
       # What a screen reader is told, then the automatic checks of the standards. No person has listened to these files.
       - run: node scripts/pdf-checks/tags.mjs pdf-checks/accessible/{a4,a3,square,maps}.pdf
         if: ${{ !cancelled() }}
+      # An atlas of a hundred pages: veraPDF does not see the tags that a joining loses.
+      - run: node scripts/pdf-checks/join.mjs pdf-checks/accessible/atlas.pdf 100 pdf-checks/accessible/{a4,maps,a3,square}.pdf
+        if: ${{ !cancelled() }}
       - run: >-
-          node scripts/pdf-checks/verapdf.mjs pdf-checks/accessible/{a4,a3,square,maps,varied-*}.pdf
+          node scripts/pdf-checks/verapdf.mjs pdf-checks/accessible/{a4,a3,square,maps,atlas,varied-*}.pdf
           --refused pdf-checks/accessible/raw.pdf
         if: ${{ !cancelled() }}
       - run: cat pdf-checks/summary.md >> "$GITHUB_STEP_SUMMARY"

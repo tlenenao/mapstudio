@@ -15,6 +15,7 @@ import { FORMATS, newDefinition, newMapBlock } from '../../packages/core/src/ind
 import { comparePictures, crossCheck } from './cross.mjs';
 import { coloursOf, compare, drawPdf, mapColoursOf, operatorsOf, pictureOf, readPdf } from './fidelity.mjs';
 import { readReferences } from './fixtures.mjs';
+import { heaviestParts, joinDuring } from './join.mjs';
 import {
   crossesOf,
   gapsOf,
@@ -32,8 +33,8 @@ const folder = resolve(process.argv[2] ?? 'pdf-checks');
 mkdirSync(folder, { recursive: true });
 
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
-const compose = (...args) =>
-  docker('compose', '-f', resolve(import.meta.dirname, '../../deploy/compose.yaml'), ...args);
+const composeFile = resolve(import.meta.dirname, '../../deploy/compose.yaml');
+const compose = (...args) => docker('compose', '-f', composeFile, ...args);
 const inside = (service, ...command) => compose('exec', '-T', service, ...command);
 const cgroup = (service, file) => inside(service, 'cat', `/sys/fs/cgroup/${file}`);
 const origin = `http://${compose('port', 'server', '21000')}`;
@@ -716,6 +717,23 @@ try {
     await check(`memory, two A3 for a printer with ${label} at once`, PRINTER_LIMITS, async () =>
       printing(await withMaps(heavy, ({ rect }) => heavyMap(rect, points, noise)), null),
     );
+  // A joining takes the place of an export: there is never more than one beside it.
+  await check(
+    'memory, the heaviest files joined beside an A3 for a printer with 40 MB of maps',
+    '1336 MB: 200 MB are left, no restart',
+    async () => {
+      const parts = await heaviestParts(Object.values(accessible));
+      const document = await withMaps(heavy, ({ rect }) => heavyMap(rect, 5e6, true));
+      const exec = ['docker', 'compose', '-f', composeFile, 'exec', '-T', 'render'];
+      const printed = exportOf({ ...document, bleed: BLEED }, 'pdf-printer', 'seventh');
+      const { result, sizes } = await joinDuring(exec, parts, printed);
+      const peak = Math.round(peakOf('render'));
+      const weight = Math.round(Math.min(...sizes) / MB);
+      const figures = `renderer ${peak} MB, ${sizes.length} times ${weight} MB, export in ${result.seconds.toFixed(1)} s`;
+      assert.ok(peak < 1336 && weight >= 70, figures);
+      return figures;
+    },
+  );
   // Drawn by Ghostscript for longer than a page of this size may take.
   await check('maps too long to draw, two A4 png at once', '422, 300 and 1536 MB', async () => {
     const document = await manyMaps(references.a4);
