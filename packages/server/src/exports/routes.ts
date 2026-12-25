@@ -152,7 +152,7 @@ export const exportRoutes =
         await check(request);
         if ((await countToday(username)) >= EXPORTS_PER_DAY) throw new ApiFailure('export-quota');
       };
-    editionRoutes(app, store, { database, now, newId }, { files, takePlace, render, types: TYPES });
+    editionRoutes(app, store, { database, config, now, newId }, { files, takePlace, render, types: TYPES });
     app.post(
       '/definitions/:id/exports',
       {

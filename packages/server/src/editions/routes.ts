@@ -29,6 +29,7 @@ import type { createStore } from '../definitions/store.ts';
 import { memberOf, outline } from '../exports/body.ts';
 import { ApiFailure, parse } from '../failure.ts';
 import type { createFiles, NewFile } from '../files/store.ts';
+import { createDue } from './due.ts';
 import { createEditions } from './store.ts';
 
 // For the whole: the renderer gives itself 60 seconds, and a proxy waits for 90.
@@ -84,7 +85,7 @@ function requireBlocks(definition: Definition, results: EditionResults): void {
 export function editionRoutes(
   app: FastifyInstance,
   store: ReturnType<typeof createStore>,
-  dependencies: Pick<Dependencies, 'database' | 'now' | 'newId'>,
+  dependencies: Pick<Dependencies, 'database' | 'config' | 'now' | 'newId'>,
   { files, takePlace, render, types }: Making,
 ): void {
   const editions = createEditions(dependencies);
@@ -113,6 +114,8 @@ export function editionRoutes(
     return sourcesOf(definition, indicators);
   }
 
+  const due = createDue(dependencies);
+  app.get('/refreshes', async ({ user, log }) => ({ items: await due(user, log) }));
   app.get('/definitions/:id/editions', async (request) => {
     const id = idOf(request);
     await store.revisionOf(request.user, id);
