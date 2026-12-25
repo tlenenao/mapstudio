@@ -9,12 +9,14 @@
     min-height: 2.75rem;
   }
 }
-.status {
+.news {
+  display: grid;
+  gap: var(--ms-space-2);
   outline: none;
-
-  &:empty {
-    position: absolute;
-  }
+}
+.silent {
+  position: absolute;
+  outline: none;
 }
 .name {
   display: grid;
@@ -38,6 +40,10 @@
     gap: var(--ms-space-2);
     padding: var(--ms-space-2) 0;
     border-top: 1px solid var(--ms-color-line);
+  }
+  /* On a line of its own, below the buttons. */
+  & li > .news {
+    flex: 1 1 100%;
   }
   & li > :first-child {
     flex: 1 1 12rem;

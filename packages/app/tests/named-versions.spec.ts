@@ -149,6 +149,7 @@ test('two versions are compared side by side', async ({ page, service }) => {
   const old = dialog(page).getByRole('figure', { name: /^Janvier, le / });
   await expect(now).toContainText('Bilan de février');
   await expect(old).toContainText('Bilan de janvier');
+  await expect(dialog(page)).toContainText('calculées avec les données du jour');
   const [left, right] = [await now.boundingBox(), await old.boundingBox()];
   expect(left?.y).toBe(right?.y);
   expect((left?.x ?? 0) + (left?.width ?? 0)).toBeLessThanOrEqual(right?.x ?? 0);
@@ -184,4 +185,104 @@ test('says that the menu could not be loaded, then loads it', async ({ page, ser
   await page.unroute('**/ActionsMenu*');
   await openVersions(page);
   await expect(page.getByText('Le menu n’a pas pu être chargé')).toHaveCount(0);
+});
+
+function many(service: FakeService, count: number) {
+  service.find(ID).versions = Array.from({ length: count }, (_, i) => ({
+    ...{ id: crypto.randomUUID(), name: `Version ${i}`, revision: 1, author: 'demo', layout: null },
+    createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, count - i)).toISOString(),
+    definition: saying(`Bilan ${i}`),
+  }));
+}
+for (const viewport of [
+  { width: 1280, height: 800 },
+  // The same screen at 200 %.
+  { width: 640, height: 400 },
+])
+  test(`in a long list, what became of a version is said in its row: ${viewport.width} px`, async ({
+    page,
+    service,
+  }) => {
+    await page.setViewportSize(viewport);
+    many(service, 60);
+    await open(page);
+    await openVersions(page);
+    await expect(items(page)).toHaveCount(60);
+    const restore = (name: string) => button(dialog(page), new RegExp(`^Rétablir la version « ${name} »`));
+    const row = (name: string) =>
+      items(page).filter({ has: button(page, new RegExp(`^Rétablir la version « ${name} »`)) });
+    await restore('Version 40').press('Enter');
+    const told = row('Version 40').getByRole('status');
+    await expect(told).toContainText('est rétablie');
+    await expect(sheet(page)).toContainText('Bilan 40');
+    await expect(items(page)).toHaveCount(61);
+    await expect(row('Version 40').locator(':focus')).toContainText('est rétablie');
+    await expect(told).toBeInViewport({ ratio: 1 });
+    await expect(button(row('Version 40'), 'Annuler')).toBeInViewport({ ratio: 1 });
+    await expectAccessible(page);
+    // The next stop of the keyboard.
+    await page.keyboard.press('Tab');
+    await expect(button(row('Version 40'), 'Annuler')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(told).toHaveText('La restauration est annulée.');
+    await expect(told).toBeInViewport({ ratio: 1 });
+    await expect(row('Version 40').locator(':focus')).toHaveCount(1);
+
+    service.find(ID).lock = { tab: 'elsewhere', expires: Date.now() + 1e6 };
+    await restore('Version 41').press('Enter');
+    const alert = row('Version 41').getByRole('alert');
+    await expect(alert).toContainText('rien n’a changé');
+    await expect(row('Version 41').locator(':focus')).toContainText('rien n’a changé');
+    await expect(alert).toBeInViewport({ ratio: 1 });
+    // Nothing was written.
+    await expect(items(page)).toHaveCount(61);
+    expect(service.find(ID).versions).toHaveLength(61);
+  });
+
+test('a version named before the list is there is made, and the whole list is shown', async ({
+  page,
+  service,
+}) => {
+  many(service, 3);
+  await open(page);
+  const { promise, resolve } = Promise.withResolvers<'served'>();
+  let held = 0;
+  service.fate = (call) => (call.name === 'GET versions' && ++held === 1 ? promise : 'served');
+  await openVersions(page);
+  await name(page, 'Vite');
+  await expect(items(page)).toHaveCount(4);
+  await expect(field(page)).toHaveValue('');
+  // Older than what is shown.
+  resolve('served');
+  await expect(dialog(page).getByRole('status').first()).toContainText('« Vite » est enregistrée');
+  await expect(items(page)).toHaveCount(4);
+});
+
+test('a list that failed is read again with the next version', async ({ page, service }) => {
+  many(service, 3);
+  await open(page);
+  service.fate = ({ name }) => (name === 'GET versions' ? 503 : 'served');
+  await openVersions(page);
+  await expect(dialog(page).getByRole('alert')).toContainText('ne peuvent pas être lues');
+  service.fate = () => 'served';
+  await name(page, 'Nouvelle');
+  await expect(items(page)).toHaveCount(4);
+  await expect(dialog(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('the answer of a restoration is lost: the copy is listed, with « Annuler »', async ({
+  page,
+  service,
+}) => {
+  many(service, 1);
+  await open(page);
+  await openVersions(page);
+  service.fate = ({ name }) => (name === 'POST version' ? 'lost' : 'served');
+  await button(dialog(page), /^Rétablir la version « Version 0 »/).click();
+  await expect(dialog(page).getByRole('alert')).toContainText('n’a pas été confirmée');
+  await expect(sheet(page)).toContainText('Bilan 0');
+  await expect(items(page)).toHaveCount(2);
+  service.fate = () => 'served';
+  await button(dialog(page), 'Annuler').click();
+  await expect(sheet(page)).toContainText('Bilan de janvier');
 });

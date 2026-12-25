@@ -2,7 +2,7 @@ export const texts = {
   actions: 'Actions',
   panelNotLoaded: 'Cette fenêtre n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.',
   title: 'Versions',
-  help: 'Une version garde la page telle qu’elle est maintenant. Vous pourrez la revoir ou la rétablir.',
+  help: 'Une version garde la composition de la page et ses réglages, pour la revoir ou la rétablir. Les chiffres de vos données ne sont pas gardés : ils sont toujours recalculés avec les données du jour.',
   name: 'Nom de la version',
   create: 'Nommer cette version',
   noName: 'Donnez un nom à cette version.',
@@ -26,10 +26,15 @@ export const texts = {
     `La version « ${name} » est rétablie. La page d’avant est gardée sous le nom « Avant restauration ».`,
   undone: 'La restauration est annulée.',
   compared: (name: string) => `Comparaison avec la version « ${name} ».`,
+  today:
+    'Les deux pages sont calculées avec les données du jour. Les chiffres affichés à la date de la version ont pu être différents.',
   noMaps: 'Les cartes ne sont pas montrées dans la comparaison : seul leur cadre est à sa place.',
   notDrawn: 'Cette page n’a pas pu être affichée.',
   locked:
     'Ouverte dans un autre onglet ou sur un autre appareil : rien n’a changé. Fermez cette fenêtre, puis choisissez « Reprendre ici » en haut de la page.',
+  changed:
+    'La page a été modifiée ailleurs : rien n’a changé ici. Fermez cette fenêtre et regardez la page avant de recommencer.',
+  readOnly: 'Cette page est en lecture seule : rien n’a changé.',
   offline: {
     list: 'Les versions ne peuvent pas être lues hors ligne.',
     create: 'Impossible de nommer une version hors ligne. Vos modifications restent sur cet appareil.',

@@ -37,12 +37,11 @@ export function entryUrl(base: string, { layer, entity, filter, ignored = [] }: 
 /** Why the button cannot open this address, or null. */
 export function addressProblem(address: string): 'empty' | 'malformed' | 'insecure' | null {
   if (address.trim() === '') return 'empty';
-  // Neither user, query nor fragment.
-  if (/[?#@\\]/.test(address)) return 'malformed';
+  // Whole: a browser would repair `https:host`. Neither user, query, fragment nor space.
+  if (!/^https?:\/\/[^/?#@\\\s][^?#@\\\s]*$/i.test(address)) return 'malformed';
   try {
     const { protocol, hostname } = new URL(address);
     if (protocol === 'https:') return null;
-    if (protocol !== 'http:') return 'malformed';
     return /^(localhost|127\.0\.0\.1|\[::1\])$/.test(hostname) ? null : 'insecure';
   } catch {
     return 'malformed';

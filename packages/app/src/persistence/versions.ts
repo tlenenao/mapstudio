@@ -1,10 +1,11 @@
 import {
   type DefinitionRecord,
   definitionRecordSchema,
+  lockResponseSchema,
   type VersionSummary,
   versionSummarySchema,
 } from '@mapstudio/core';
-import { ApiFailure, mayBeCreated, type SignedRequest } from './api.ts';
+import { ApiFailure, codeOf, mayBeCreated, type SignedRequest } from './api.ts';
 import type { Saving } from './useSync.ts';
 
 export type Versions = {
@@ -13,6 +14,8 @@ export type Versions = {
   /** Of what the service holds: see `nameVersion`. */
   create(id: string, name: string): Promise<VersionSummary>;
   read(id: string, version: string): Promise<DefinitionRecord>;
+  /** The revision of the service, once this tab has the lock. Rejects with `locked` when another one has it. */
+  hold(id: string): Promise<number>;
   /** Writes a new revision, with the lock of the tab of `request`. The editor must then open it. */
   restore(id: string, version: string): Promise<DefinitionRecord>;
 };
@@ -41,6 +44,11 @@ export function createVersions(request: SignedRequest): Versions {
     list: (id) => ask(itemsSchema, 'GET', `${id}/versions`),
     create: (id, name) => ask(versionSummarySchema, 'POST', `${id}/versions`, { name }),
     read: (id, version) => ask(definitionRecordSchema, 'GET', `${id}/versions/${version}`),
+    async hold(id) {
+      const { holder } = await ask(lockResponseSchema, 'PUT', `${id}/lock`);
+      if (holder !== 'you') throw new ApiFailure('locked');
+      return (await ask(definitionRecordSchema, 'GET', id)).revision;
+    },
     restore: (id, version) => ask(definitionRecordSchema, 'POST', `${id}/versions/${version}/restore`),
   };
 }
@@ -50,8 +58,9 @@ export async function store(saving: Saving): Promise<void> {
   await saving.flush();
   const { phase, failure, state } = saving.getView();
   if (state.status === 'locked') throw new ApiFailure('locked');
-  if (phase !== 'open' || state.readOnly || state.status !== 'saved' || state.pending > 0)
-    throw new ApiFailure(failure ?? state.failure ?? 'offline');
+  const known = failure ?? state.failure;
+  if (phase !== 'open' || state.readOnly) throw new ApiFailure(known ?? 'forbidden');
+  if (state.status !== 'saved' || state.pending > 0) throw new ApiFailure(known ?? 'offline');
 }
 
 export async function nameVersion(versions: Versions, saving: Saving, name: string): Promise<VersionSummary> {
@@ -60,23 +69,35 @@ export async function nameVersion(versions: Versions, saving: Saving, name: stri
 }
 
 /**
- * The page becomes that of `version`, in a new revision. `keepAs`: first, the present one is named so, and
- * returned: restoring it undoes this. When the answer is lost, the page shows what the service holds.
+ * The page becomes that of `version`, in a new revision. `keep`: first, the present one is named so, and given to
+ * `kept`: restoring it undoes this. When the answer is lost, the page shows what the service holds. Rejects with
+ * `locked` or `conflict` before anything is written: the page was changed elsewhere, and shows it.
  */
 export async function restoreVersion(
   versions: Versions,
   saving: Saving,
   version: string,
-  keepAs?: string,
-): Promise<VersionSummary | null> {
+  keep?: { as: string; kept(version: VersionSummary): void },
+): Promise<void> {
   await store(saving);
-  const kept = keepAs === undefined ? null : await versions.create(saving.id, keepAs);
+  const { id } = saving;
   try {
-    await versions.restore(saving.id, version);
+    const revision = await versions.hold(id);
+    if (revision !== saving.getView().state.revision) throw new ApiFailure('conflict');
+    if (keep) {
+      // The one of a try that failed after it serves again.
+      const isKept = (one: VersionSummary) => one.name === keep.as && one.revision === revision;
+      keep.kept((await versions.list(id)).find(isKept) ?? (await versions.create(id, keep.as)));
+    }
   } catch (error) {
-    if (mayBeCreated(error)) await saving.open();
+    if (['locked', 'conflict'].includes(codeOf(error))) await saving.open();
+    throw error;
+  }
+  try {
+    await versions.restore(id, version);
+  } catch (error) {
+    if (mayBeCreated(error) || codeOf(error) === 'locked') await saving.open();
     throw error;
   }
   await saving.open();
-  return kept;
 }

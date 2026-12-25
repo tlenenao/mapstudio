@@ -1,4 +1,4 @@
-import { type Definition, newDefinition, parseDefinition } from '@mapstudio/core';
+import { type Definition, newDefinition, parseDefinition, type VersionSummary } from '@mapstudio/core';
 import { IDBFactory } from 'fake-indexeddb';
 import { createStore } from 'idb-keyval';
 import { beforeEach, expect, test, vi } from 'vitest';
@@ -9,7 +9,7 @@ import { savings } from './leave.ts';
 import { createFakeService, type FakeService, type Fate } from './testing/service.ts';
 import { ID, openTab, settle, titled } from './testing/tab.ts';
 import { openSaving, type Saving } from './useSync.ts';
-import { createVersions, nameVersion, restoreVersion } from './versions.ts';
+import { createVersions, nameVersion, restoreVersion, store, type Versions } from './versions.ts';
 
 const AUTHOR = 'demo';
 let service: FakeService;
@@ -42,6 +42,12 @@ async function write(saving: Saving, title: string): Promise<void> {
   const shown = saving.getView().content?.definition as Definition;
   await saving.add(titled(title), { ...shown, title: { ...shown.title, text: title } });
 }
+/** As the panel does. Gives the copy of the page before. */
+async function restore(versions: Versions, saving: Saving, id: string, copies: VersionSummary[] = []) {
+  await restoreVersion(versions, saving, id, { as: 'Avant restauration', kept: (copy) => copies.push(copy) });
+  return copies[0];
+}
+const namesOf = async (versions: Versions) => (await versions.list(ID)).map(({ name }) => name);
 const titleOf = () => service.find(ID).definition.title.text;
 const shownIn = (saving: Saving) => saving.getView().content?.definition.title.text;
 const fail = (name: string, fate: Fate) => {
@@ -100,7 +106,7 @@ test('restoring keeps the present one as a version, and shows the old one in a n
   await write(saving, 'Un');
   const old = await nameVersion(versions, saving, 'Première');
   await write(saving, 'Deux');
-  const back = await restoreVersion(versions, saving, old.id, 'Avant restauration');
+  const back = await restore(versions, saving, old.id);
   expect([titleOf(), shownIn(saving)]).toEqual(['Un', 'Un']);
   expect(service.find(ID).revision).toBe(4);
   // The change that waited is in it too.
@@ -117,8 +123,8 @@ test('restored, then undone: the same content, two revisions later, without anot
   await write(saving, 'Deux');
   await saving.flush();
   const { definition, revision } = service.find(ID);
-  const back = await restoreVersion(versions, saving, old.id, 'Avant restauration');
-  expect(await restoreVersion(versions, saving, back?.id ?? '')).toBeNull();
+  const back = await restore(versions, saving, old.id);
+  await restoreVersion(versions, saving, back?.id ?? '');
   expect(service.find(ID)).toMatchObject({ definition, revision: revision + 2 });
   expect(shownIn(saving)).toBe('Deux');
   expect(await versions.list(ID)).toHaveLength(2);
@@ -129,20 +135,22 @@ test('while another tab has the lock, nothing is restored', async () => {
   await openTab(service).sync.open({ takeOver: true });
   const before = service.find(ID).revision;
   // Not known here yet: the service says it.
-  expect(await codeOf(restoreVersion(versions, saving, old.id, 'Avant restauration'))).toBe('locked');
-  await write(saving, 'Perdu');
-  await saving.flush();
+  expect(await codeOf(restore(versions, saving, old.id))).toBe('locked');
+  // The page says it too, with the way to take over.
+  expect(saving.getView().state.status).toBe('locked');
   const calls = service.calls.length;
-  expect(await codeOf(restoreVersion(versions, saving, old.id, 'Avant restauration'))).toBe('locked');
+  expect(await codeOf(restore(versions, saving, old.id))).toBe('locked');
   expect(await codeOf(nameVersion(versions, saving, 'Autre'))).toBe('locked');
   expect(service.calls).toHaveLength(calls);
   expect(service.find(ID).revision).toBe(before);
+  // Not even a copy, whatever the number of tries.
+  expect(await namesOf(versions)).toEqual(['Première']);
 });
 test('without its safety copy, nothing is restored', async () => {
   const { saving, versions } = await begin();
   const old = await nameVersion(versions, saving, 'Première');
   fail('POST versions', 503);
-  expect(await codeOf(restoreVersion(versions, saving, old.id, 'Avant restauration'))).toBe('unavailable');
+  expect(await codeOf(restore(versions, saving, old.id))).toBe('unavailable');
   expect(service.names()).not.toContain('POST version');
 });
 test('a restoration whose answer was lost is shown all the same', async () => {
@@ -151,8 +159,40 @@ test('a restoration whose answer was lost is shown all the same', async () => {
   const old = await nameVersion(versions, saving, 'Première');
   await write(saving, 'Deux');
   fail('POST version', 'lost');
-  expect(await codeOf(restoreVersion(versions, saving, old.id, 'Avant restauration'))).toBe('offline');
+  const copies: VersionSummary[] = [];
+  expect(await codeOf(restore(versions, saving, old.id, copies))).toBe('offline');
+  // With the way back.
+  expect(copies).toMatchObject([{ name: 'Avant restauration' }]);
   await settle();
   // Otherwise the next change would be in conflict with it.
   expect([titleOf(), shownIn(saving)]).toEqual(['Un', 'Un']);
+});
+test('changed elsewhere, then left: the page shows it, and nothing is restored before it was seen', async () => {
+  const { saving, versions } = await begin();
+  const old = await nameVersion(versions, saving, 'Première');
+  service.elsewhere(ID, titled('Ailleurs').patches);
+  expect(await codeOf(restore(versions, saving, old.id))).toBe('conflict');
+  expect([titleOf(), shownIn(saving)]).toEqual(['Ailleurs', 'Ailleurs']);
+  expect(await namesOf(versions)).toEqual(['Première']);
+  await restore(versions, saving, old.id);
+  expect(titleOf()).not.toBe('Ailleurs');
+});
+test.each([
+  // The copy is made: only its answer is lost.
+  ['POST versions', 'lost', 1],
+  ['POST version', 503, 3],
+] as const)('a try after one that failed (%s, %s) makes no other copy', async (name, fate, tries) => {
+  const { saving, versions } = await begin();
+  const old = await nameVersion(versions, saving, 'Première');
+  fail(name, fate);
+  for (let i = 0; i < tries; i++) expect(await codeOf(restore(versions, saving, old.id))).not.toBe('done');
+  service.fate = () => 'served';
+  await restore(versions, saving, old.id);
+  expect(await namesOf(versions)).toEqual(['Avant restauration', 'Première']);
+});
+test('a page that can only be read is not said to be offline', async () => {
+  const state = { status: 'saved', failure: null, readOnly: true, pending: 0 };
+  const view = { phase: 'open', failure: null, state };
+  const reader = { flush: async () => {}, getView: () => view } as unknown as Saving;
+  expect(await codeOf(store(reader))).toBe('forbidden');
 });
