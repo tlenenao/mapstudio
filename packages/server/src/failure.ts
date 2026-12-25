@@ -14,6 +14,7 @@ const STATUS: Record<ApiErrorCode, number> = {
   quota: 429,
   'export-quota': 429,
   'asset-quota': 409,
+  'asset-count': 409,
   unreadable: 500,
   unsupported: 501,
   busy: 503,

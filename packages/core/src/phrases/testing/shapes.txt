@@ -1,0 +1,989 @@
+# change
+
+## up, Les réparations
+Les réparations augmentent de 1_% par rapport à la période précédente.
+Les réparations sont en hausse de 1_% par rapport à la période précédente.
+Les réparations~: hausse de 1_% par rapport à la période précédente.
+Les réparations~: en hausse de 1_% par rapport à la période précédente.
+Les réparations~: une hausse de 1_% par rapport à la période précédente.
+Pour les réparations, la hausse est de 1_% par rapport à la période précédente.
+Une hausse de 1_% pour les réparations par rapport à la période précédente.
+
+## up, Le taux de retour
+Le taux de retour augmente de 1_% par rapport à la période précédente.
+Le taux de retour est en hausse de 1_% par rapport à la période précédente.
+Le taux de retour~: hausse de 1_% par rapport à la période précédente.
+Le taux de retour~: en hausse de 1_% par rapport à la période précédente.
+Le taux de retour~: une hausse de 1_% par rapport à la période précédente.
+Pour le taux de retour, la hausse est de 1_% par rapport à la période précédente.
+Une hausse de 1_% pour le taux de retour par rapport à la période précédente.
+
+## up, La part des vélos
+La part des vélos augmente de 1_% par rapport à la période précédente.
+La part des vélos est en hausse de 1_% par rapport à la période précédente.
+La part des vélos~: hausse de 1_% par rapport à la période précédente.
+La part des vélos~: en hausse de 1_% par rapport à la période précédente.
+La part des vélos~: une hausse de 1_% par rapport à la période précédente.
+Pour la part des vélos, la hausse est de 1_% par rapport à la période précédente.
+Une hausse de 1_% pour la part des vélos par rapport à la période précédente.
+
+## up, L’hôpital des vélos
+L’hôpital des vélos augmente de 1_% par rapport à la période précédente.
+L’hôpital des vélos est en hausse de 1_% par rapport à la période précédente.
+L’hôpital des vélos~: hausse de 1_% par rapport à la période précédente.
+L’hôpital des vélos~: en hausse de 1_% par rapport à la période précédente.
+L’hôpital des vélos~: une hausse de 1_% par rapport à la période précédente.
+Pour l’hôpital des vélos, la hausse est de 1_% par rapport à la période précédente.
+Une hausse de 1_% pour l’hôpital des vélos par rapport à la période précédente.
+
+## up, name only
+Réparations~: hausse de 1_% par rapport à la période précédente.
+Réparations~: en hausse de 1_% par rapport à la période précédente.
+Réparations~: une hausse de 1_% par rapport à la période précédente.
+
+## up, Les réparations
+Les réparations augmentent de 1,5~point par rapport à la période précédente.
+Les réparations sont en hausse de 1,5~point par rapport à la période précédente.
+Les réparations~: hausse de 1,5~point par rapport à la période précédente.
+Les réparations~: en hausse de 1,5~point par rapport à la période précédente.
+Les réparations~: une hausse de 1,5~point par rapport à la période précédente.
+Pour les réparations, la hausse est de 1,5~point par rapport à la période précédente.
+Une hausse de 1,5~point pour les réparations par rapport à la période précédente.
+
+## up, Le taux de retour
+Le taux de retour augmente de 1,5~point par rapport à la période précédente.
+Le taux de retour est en hausse de 1,5~point par rapport à la période précédente.
+Le taux de retour~: hausse de 1,5~point par rapport à la période précédente.
+Le taux de retour~: en hausse de 1,5~point par rapport à la période précédente.
+Le taux de retour~: une hausse de 1,5~point par rapport à la période précédente.
+Pour le taux de retour, la hausse est de 1,5~point par rapport à la période précédente.
+Une hausse de 1,5~point pour le taux de retour par rapport à la période précédente.
+
+## up, La part des vélos
+La part des vélos augmente de 1,5~point par rapport à la période précédente.
+La part des vélos est en hausse de 1,5~point par rapport à la période précédente.
+La part des vélos~: hausse de 1,5~point par rapport à la période précédente.
+La part des vélos~: en hausse de 1,5~point par rapport à la période précédente.
+La part des vélos~: une hausse de 1,5~point par rapport à la période précédente.
+Pour la part des vélos, la hausse est de 1,5~point par rapport à la période précédente.
+Une hausse de 1,5~point pour la part des vélos par rapport à la période précédente.
+
+## up, L’hôpital des vélos
+L’hôpital des vélos augmente de 1,5~point par rapport à la période précédente.
+L’hôpital des vélos est en hausse de 1,5~point par rapport à la période précédente.
+L’hôpital des vélos~: hausse de 1,5~point par rapport à la période précédente.
+L’hôpital des vélos~: en hausse de 1,5~point par rapport à la période précédente.
+L’hôpital des vélos~: une hausse de 1,5~point par rapport à la période précédente.
+Pour l’hôpital des vélos, la hausse est de 1,5~point par rapport à la période précédente.
+Une hausse de 1,5~point pour l’hôpital des vélos par rapport à la période précédente.
+
+## up, name only
+Réparations~: hausse de 1,5~point par rapport à la période précédente.
+Réparations~: en hausse de 1,5~point par rapport à la période précédente.
+Réparations~: une hausse de 1,5~point par rapport à la période précédente.
+
+## down, Les réparations
+Les réparations reculent de 3,2_% par rapport à la période précédente.
+Les réparations sont en baisse de 3,2_% par rapport à la période précédente.
+Les réparations~: baisse de 3,2_% par rapport à la période précédente.
+Les réparations~: en baisse de 3,2_% par rapport à la période précédente.
+Les réparations~: une baisse de 3,2_% par rapport à la période précédente.
+Pour les réparations, la baisse est de 3,2_% par rapport à la période précédente.
+Une baisse de 3,2_% pour les réparations par rapport à la période précédente.
+
+## down, Le taux de retour
+Le taux de retour recule de 3,2_% par rapport à la période précédente.
+Le taux de retour est en baisse de 3,2_% par rapport à la période précédente.
+Le taux de retour~: baisse de 3,2_% par rapport à la période précédente.
+Le taux de retour~: en baisse de 3,2_% par rapport à la période précédente.
+Le taux de retour~: une baisse de 3,2_% par rapport à la période précédente.
+Pour le taux de retour, la baisse est de 3,2_% par rapport à la période précédente.
+Une baisse de 3,2_% pour le taux de retour par rapport à la période précédente.
+
+## down, La part des vélos
+La part des vélos recule de 3,2_% par rapport à la période précédente.
+La part des vélos est en baisse de 3,2_% par rapport à la période précédente.
+La part des vélos~: baisse de 3,2_% par rapport à la période précédente.
+La part des vélos~: en baisse de 3,2_% par rapport à la période précédente.
+La part des vélos~: une baisse de 3,2_% par rapport à la période précédente.
+Pour la part des vélos, la baisse est de 3,2_% par rapport à la période précédente.
+Une baisse de 3,2_% pour la part des vélos par rapport à la période précédente.
+
+## down, L’hôpital des vélos
+L’hôpital des vélos recule de 3,2_% par rapport à la période précédente.
+L’hôpital des vélos est en baisse de 3,2_% par rapport à la période précédente.
+L’hôpital des vélos~: baisse de 3,2_% par rapport à la période précédente.
+L’hôpital des vélos~: en baisse de 3,2_% par rapport à la période précédente.
+L’hôpital des vélos~: une baisse de 3,2_% par rapport à la période précédente.
+Pour l’hôpital des vélos, la baisse est de 3,2_% par rapport à la période précédente.
+Une baisse de 3,2_% pour l’hôpital des vélos par rapport à la période précédente.
+
+## down, name only
+Réparations~: baisse de 3,2_% par rapport à la période précédente.
+Réparations~: en baisse de 3,2_% par rapport à la période précédente.
+Réparations~: une baisse de 3,2_% par rapport à la période précédente.
+
+## down, Les réparations
+Les réparations reculent de 1_234,5_% par rapport à la même période de l’année précédente.
+Les réparations sont en baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+Les réparations~: baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+Les réparations~: en baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+Les réparations~: une baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+Pour les réparations, la baisse est de 1_234,5_% par rapport à la même période de l’année précédente.
+Une baisse de 1_234,5_% pour les réparations par rapport à la même période de l’année précédente.
+
+## down, Le taux de retour
+Le taux de retour recule de 1_234,5_% par rapport à la même période de l’année précédente.
+Le taux de retour est en baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+Le taux de retour~: baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+Le taux de retour~: en baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+Le taux de retour~: une baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+Pour le taux de retour, la baisse est de 1_234,5_% par rapport à la même période de l’année précédente.
+Une baisse de 1_234,5_% pour le taux de retour par rapport à la même période de l’année précédente.
+
+## down, La part des vélos
+La part des vélos recule de 1_234,5_% par rapport à la même période de l’année précédente.
+La part des vélos est en baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+La part des vélos~: baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+La part des vélos~: en baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+La part des vélos~: une baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+Pour la part des vélos, la baisse est de 1_234,5_% par rapport à la même période de l’année précédente.
+Une baisse de 1_234,5_% pour la part des vélos par rapport à la même période de l’année précédente.
+
+## down, L’hôpital des vélos
+L’hôpital des vélos recule de 1_234,5_% par rapport à la même période de l’année précédente.
+L’hôpital des vélos est en baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+L’hôpital des vélos~: baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+L’hôpital des vélos~: en baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+L’hôpital des vélos~: une baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+Pour l’hôpital des vélos, la baisse est de 1_234,5_% par rapport à la même période de l’année précédente.
+Une baisse de 1_234,5_% pour l’hôpital des vélos par rapport à la même période de l’année précédente.
+
+## down, name only
+Réparations~: baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+Réparations~: en baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+Réparations~: une baisse de 1_234,5_% par rapport à la même période de l’année précédente.
+
+## stable, Les réparations
+Les réparations restent stables par rapport à la période précédente.
+Les réparations sont stables par rapport à la période précédente.
+Les réparations~: niveau stable par rapport à la période précédente.
+Les réparations~: stabilité par rapport à la période précédente.
+Les réparations~: un niveau stable par rapport à la période précédente.
+Pour les réparations, le niveau est stable par rapport à la période précédente.
+Un niveau stable pour les réparations par rapport à la période précédente.
+
+## stable, Le taux de retour
+Le taux de retour reste stable par rapport à la période précédente.
+Le taux de retour est stable par rapport à la période précédente.
+Le taux de retour~: niveau stable par rapport à la période précédente.
+Le taux de retour~: stabilité par rapport à la période précédente.
+Le taux de retour~: un niveau stable par rapport à la période précédente.
+Pour le taux de retour, le niveau est stable par rapport à la période précédente.
+Un niveau stable pour le taux de retour par rapport à la période précédente.
+
+## stable, La part des vélos
+La part des vélos reste stable par rapport à la période précédente.
+La part des vélos est stable par rapport à la période précédente.
+La part des vélos~: niveau stable par rapport à la période précédente.
+La part des vélos~: stabilité par rapport à la période précédente.
+La part des vélos~: un niveau stable par rapport à la période précédente.
+Pour la part des vélos, le niveau est stable par rapport à la période précédente.
+Un niveau stable pour la part des vélos par rapport à la période précédente.
+
+## stable, L’hôpital des vélos
+L’hôpital des vélos reste stable par rapport à la période précédente.
+L’hôpital des vélos est stable par rapport à la période précédente.
+L’hôpital des vélos~: niveau stable par rapport à la période précédente.
+L’hôpital des vélos~: stabilité par rapport à la période précédente.
+L’hôpital des vélos~: un niveau stable par rapport à la période précédente.
+Pour l’hôpital des vélos, le niveau est stable par rapport à la période précédente.
+Un niveau stable pour l’hôpital des vélos par rapport à la période précédente.
+
+## stable, name only
+Réparations~: niveau stable par rapport à la période précédente.
+Réparations~: stabilité par rapport à la période précédente.
+Réparations~: un niveau stable par rapport à la période précédente.
+
+# trend
+
+## up, Les réparations
+Les réparations suivent une tendance à la hausse sur 5~mois, entre avril 2024 et août 2024.
+Entre avril 2024 et août 2024, les réparations affichent une tendance à la hausse.
+Entre avril 2024 et août 2024, la tendance est à la hausse pour les réparations.
+Les réparations~: tendance à la hausse sur 5~mois, entre avril 2024 et août 2024.
+Les réparations~: tendance à la hausse entre avril 2024 et août 2024.
+Tendance à la hausse pour les réparations, entre avril 2024 et août 2024.
+
+## up, Le taux de retour
+Le taux de retour suit une tendance à la hausse sur 5~mois, entre avril 2024 et août 2024.
+Entre avril 2024 et août 2024, le taux de retour affiche une tendance à la hausse.
+Entre avril 2024 et août 2024, la tendance est à la hausse pour le taux de retour.
+Le taux de retour~: tendance à la hausse sur 5~mois, entre avril 2024 et août 2024.
+Le taux de retour~: tendance à la hausse entre avril 2024 et août 2024.
+Tendance à la hausse pour le taux de retour, entre avril 2024 et août 2024.
+
+## up, La part des vélos
+La part des vélos suit une tendance à la hausse sur 5~mois, entre avril 2024 et août 2024.
+Entre avril 2024 et août 2024, la part des vélos affiche une tendance à la hausse.
+Entre avril 2024 et août 2024, la tendance est à la hausse pour la part des vélos.
+La part des vélos~: tendance à la hausse sur 5~mois, entre avril 2024 et août 2024.
+La part des vélos~: tendance à la hausse entre avril 2024 et août 2024.
+Tendance à la hausse pour la part des vélos, entre avril 2024 et août 2024.
+
+## up, L’hôpital des vélos
+L’hôpital des vélos suit une tendance à la hausse sur 5~mois, entre avril 2024 et août 2024.
+Entre avril 2024 et août 2024, l’hôpital des vélos affiche une tendance à la hausse.
+Entre avril 2024 et août 2024, la tendance est à la hausse pour l’hôpital des vélos.
+L’hôpital des vélos~: tendance à la hausse sur 5~mois, entre avril 2024 et août 2024.
+L’hôpital des vélos~: tendance à la hausse entre avril 2024 et août 2024.
+Tendance à la hausse pour l’hôpital des vélos, entre avril 2024 et août 2024.
+
+## up, name only
+Réparations~: tendance à la hausse sur 5~mois, entre avril 2024 et août 2024.
+Réparations~: tendance à la hausse entre avril 2024 et août 2024.
+
+## down, Les réparations
+Les réparations suivent une tendance à la baisse sur 5~trimestres, entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+Entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024, les réparations affichent une tendance à la baisse.
+Entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024, la tendance est à la baisse pour les réparations.
+Les réparations~: tendance à la baisse sur 5~trimestres, entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+Les réparations~: tendance à la baisse entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+Tendance à la baisse pour les réparations, entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+
+## down, Le taux de retour
+Le taux de retour suit une tendance à la baisse sur 5~trimestres, entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+Entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024, le taux de retour affiche une tendance à la baisse.
+Entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024, la tendance est à la baisse pour le taux de retour.
+Le taux de retour~: tendance à la baisse sur 5~trimestres, entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+Le taux de retour~: tendance à la baisse entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+Tendance à la baisse pour le taux de retour, entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+
+## down, La part des vélos
+La part des vélos suit une tendance à la baisse sur 5~trimestres, entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+Entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024, la part des vélos affiche une tendance à la baisse.
+Entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024, la tendance est à la baisse pour la part des vélos.
+La part des vélos~: tendance à la baisse sur 5~trimestres, entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+La part des vélos~: tendance à la baisse entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+Tendance à la baisse pour la part des vélos, entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+
+## down, L’hôpital des vélos
+L’hôpital des vélos suit une tendance à la baisse sur 5~trimestres, entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+Entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024, l’hôpital des vélos affiche une tendance à la baisse.
+Entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024, la tendance est à la baisse pour l’hôpital des vélos.
+L’hôpital des vélos~: tendance à la baisse sur 5~trimestres, entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+L’hôpital des vélos~: tendance à la baisse entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+Tendance à la baisse pour l’hôpital des vélos, entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+
+## down, name only
+Réparations~: tendance à la baisse sur 5~trimestres, entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+Réparations~: tendance à la baisse entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.
+
+## stable, Les réparations
+Les réparations restent globalement stables sur 5~années, entre 2020 et 2024.
+Entre 2020 et 2024, les réparations restent globalement stables.
+Entre 2020 et 2024, la tendance est stable pour les réparations.
+Les réparations~: tendance stable sur 5~années, entre 2020 et 2024.
+Les réparations~: tendance stable entre 2020 et 2024.
+Tendance stable pour les réparations, entre 2020 et 2024.
+
+## stable, Le taux de retour
+Le taux de retour reste globalement stable sur 5~années, entre 2020 et 2024.
+Entre 2020 et 2024, le taux de retour reste globalement stable.
+Entre 2020 et 2024, la tendance est stable pour le taux de retour.
+Le taux de retour~: tendance stable sur 5~années, entre 2020 et 2024.
+Le taux de retour~: tendance stable entre 2020 et 2024.
+Tendance stable pour le taux de retour, entre 2020 et 2024.
+
+## stable, La part des vélos
+La part des vélos reste globalement stable sur 5~années, entre 2020 et 2024.
+Entre 2020 et 2024, la part des vélos reste globalement stable.
+Entre 2020 et 2024, la tendance est stable pour la part des vélos.
+La part des vélos~: tendance stable sur 5~années, entre 2020 et 2024.
+La part des vélos~: tendance stable entre 2020 et 2024.
+Tendance stable pour la part des vélos, entre 2020 et 2024.
+
+## stable, L’hôpital des vélos
+L’hôpital des vélos reste globalement stable sur 5~années, entre 2020 et 2024.
+Entre 2020 et 2024, l’hôpital des vélos reste globalement stable.
+Entre 2020 et 2024, la tendance est stable pour l’hôpital des vélos.
+L’hôpital des vélos~: tendance stable sur 5~années, entre 2020 et 2024.
+L’hôpital des vélos~: tendance stable entre 2020 et 2024.
+Tendance stable pour l’hôpital des vélos, entre 2020 et 2024.
+
+## stable, name only
+Réparations~: tendance stable sur 5~années, entre 2020 et 2024.
+Réparations~: tendance stable entre 2020 et 2024.
+
+# rank
+
+## highest, Les réparations
+Pour les réparations, «~Hôpital~» occupe la première~place sur 8, par ordre décroissant.
+Pour les réparations, «~Hôpital~» arrive en première~position sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la première~place sur 8 pour les réparations.
+Les réparations~: «~Hôpital~» occupe la première~place sur 8, par ordre décroissant.
+Les réparations~: «~Hôpital~» arrive en première~position sur 8, par ordre décroissant.
+Les réparations~: première~place sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## highest, Le taux de retour
+Pour le taux de retour, «~Hôpital~» occupe la première~place sur 8, par ordre décroissant.
+Pour le taux de retour, «~Hôpital~» arrive en première~position sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la première~place sur 8 pour le taux de retour.
+Le taux de retour~: «~Hôpital~» occupe la première~place sur 8, par ordre décroissant.
+Le taux de retour~: «~Hôpital~» arrive en première~position sur 8, par ordre décroissant.
+Le taux de retour~: première~place sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## highest, La part des vélos
+Pour la part des vélos, «~Hôpital~» occupe la première~place sur 8, par ordre décroissant.
+Pour la part des vélos, «~Hôpital~» arrive en première~position sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la première~place sur 8 pour la part des vélos.
+La part des vélos~: «~Hôpital~» occupe la première~place sur 8, par ordre décroissant.
+La part des vélos~: «~Hôpital~» arrive en première~position sur 8, par ordre décroissant.
+La part des vélos~: première~place sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## highest, L’hôpital des vélos
+Pour l’hôpital des vélos, «~Hôpital~» occupe la première~place sur 8, par ordre décroissant.
+Pour l’hôpital des vélos, «~Hôpital~» arrive en première~position sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la première~place sur 8 pour l’hôpital des vélos.
+L’hôpital des vélos~: «~Hôpital~» occupe la première~place sur 8, par ordre décroissant.
+L’hôpital des vélos~: «~Hôpital~» arrive en première~position sur 8, par ordre décroissant.
+L’hôpital des vélos~: première~place sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## highest, name only
+Réparations~: «~Hôpital~» occupe la première~place sur 8, par ordre décroissant.
+Réparations~: «~Hôpital~» arrive en première~position sur 8, par ordre décroissant.
+Réparations~: première~place sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## -, Les réparations
+Pour les réparations, «~Hôpital~» occupe la 3ᵉ~place sur 8, par ordre décroissant.
+Pour les réparations, «~Hôpital~» arrive en 3ᵉ~position sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la 3ᵉ~place sur 8 pour les réparations.
+Les réparations~: «~Hôpital~» occupe la 3ᵉ~place sur 8, par ordre décroissant.
+Les réparations~: «~Hôpital~» arrive en 3ᵉ~position sur 8, par ordre décroissant.
+Les réparations~: 3ᵉ~place sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## -, Le taux de retour
+Pour le taux de retour, «~Hôpital~» occupe la 3ᵉ~place sur 8, par ordre décroissant.
+Pour le taux de retour, «~Hôpital~» arrive en 3ᵉ~position sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la 3ᵉ~place sur 8 pour le taux de retour.
+Le taux de retour~: «~Hôpital~» occupe la 3ᵉ~place sur 8, par ordre décroissant.
+Le taux de retour~: «~Hôpital~» arrive en 3ᵉ~position sur 8, par ordre décroissant.
+Le taux de retour~: 3ᵉ~place sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## -, La part des vélos
+Pour la part des vélos, «~Hôpital~» occupe la 3ᵉ~place sur 8, par ordre décroissant.
+Pour la part des vélos, «~Hôpital~» arrive en 3ᵉ~position sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la 3ᵉ~place sur 8 pour la part des vélos.
+La part des vélos~: «~Hôpital~» occupe la 3ᵉ~place sur 8, par ordre décroissant.
+La part des vélos~: «~Hôpital~» arrive en 3ᵉ~position sur 8, par ordre décroissant.
+La part des vélos~: 3ᵉ~place sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## -, L’hôpital des vélos
+Pour l’hôpital des vélos, «~Hôpital~» occupe la 3ᵉ~place sur 8, par ordre décroissant.
+Pour l’hôpital des vélos, «~Hôpital~» arrive en 3ᵉ~position sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la 3ᵉ~place sur 8 pour l’hôpital des vélos.
+L’hôpital des vélos~: «~Hôpital~» occupe la 3ᵉ~place sur 8, par ordre décroissant.
+L’hôpital des vélos~: «~Hôpital~» arrive en 3ᵉ~position sur 8, par ordre décroissant.
+L’hôpital des vélos~: 3ᵉ~place sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## -, name only
+Réparations~: «~Hôpital~» occupe la 3ᵉ~place sur 8, par ordre décroissant.
+Réparations~: «~Hôpital~» arrive en 3ᵉ~position sur 8, par ordre décroissant.
+Réparations~: 3ᵉ~place sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## highest, Les réparations
+Pour les réparations, «~Hôpital~» occupe la première~place ex æquo sur 8, par ordre décroissant.
+Pour les réparations, «~Hôpital~» arrive en première~position ex æquo sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la première~place ex æquo sur 8 pour les réparations.
+Les réparations~: «~Hôpital~» occupe la première~place ex æquo sur 8, par ordre décroissant.
+Les réparations~: «~Hôpital~» arrive en première~position ex æquo sur 8, par ordre décroissant.
+Les réparations~: première~place ex æquo sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## highest, Le taux de retour
+Pour le taux de retour, «~Hôpital~» occupe la première~place ex æquo sur 8, par ordre décroissant.
+Pour le taux de retour, «~Hôpital~» arrive en première~position ex æquo sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la première~place ex æquo sur 8 pour le taux de retour.
+Le taux de retour~: «~Hôpital~» occupe la première~place ex æquo sur 8, par ordre décroissant.
+Le taux de retour~: «~Hôpital~» arrive en première~position ex æquo sur 8, par ordre décroissant.
+Le taux de retour~: première~place ex æquo sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## highest, La part des vélos
+Pour la part des vélos, «~Hôpital~» occupe la première~place ex æquo sur 8, par ordre décroissant.
+Pour la part des vélos, «~Hôpital~» arrive en première~position ex æquo sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la première~place ex æquo sur 8 pour la part des vélos.
+La part des vélos~: «~Hôpital~» occupe la première~place ex æquo sur 8, par ordre décroissant.
+La part des vélos~: «~Hôpital~» arrive en première~position ex æquo sur 8, par ordre décroissant.
+La part des vélos~: première~place ex æquo sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## highest, L’hôpital des vélos
+Pour l’hôpital des vélos, «~Hôpital~» occupe la première~place ex æquo sur 8, par ordre décroissant.
+Pour l’hôpital des vélos, «~Hôpital~» arrive en première~position ex æquo sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la première~place ex æquo sur 8 pour l’hôpital des vélos.
+L’hôpital des vélos~: «~Hôpital~» occupe la première~place ex æquo sur 8, par ordre décroissant.
+L’hôpital des vélos~: «~Hôpital~» arrive en première~position ex æquo sur 8, par ordre décroissant.
+L’hôpital des vélos~: première~place ex æquo sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## highest, name only
+Réparations~: «~Hôpital~» occupe la première~place ex æquo sur 8, par ordre décroissant.
+Réparations~: «~Hôpital~» arrive en première~position ex æquo sur 8, par ordre décroissant.
+Réparations~: première~place ex æquo sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## -, Les réparations
+Pour les réparations, «~Hôpital~» occupe la 3ᵉ~place ex æquo sur 8, par ordre décroissant.
+Pour les réparations, «~Hôpital~» arrive en 3ᵉ~position ex æquo sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la 3ᵉ~place ex æquo sur 8 pour les réparations.
+Les réparations~: «~Hôpital~» occupe la 3ᵉ~place ex æquo sur 8, par ordre décroissant.
+Les réparations~: «~Hôpital~» arrive en 3ᵉ~position ex æquo sur 8, par ordre décroissant.
+Les réparations~: 3ᵉ~place ex æquo sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## -, Le taux de retour
+Pour le taux de retour, «~Hôpital~» occupe la 3ᵉ~place ex æquo sur 8, par ordre décroissant.
+Pour le taux de retour, «~Hôpital~» arrive en 3ᵉ~position ex æquo sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la 3ᵉ~place ex æquo sur 8 pour le taux de retour.
+Le taux de retour~: «~Hôpital~» occupe la 3ᵉ~place ex æquo sur 8, par ordre décroissant.
+Le taux de retour~: «~Hôpital~» arrive en 3ᵉ~position ex æquo sur 8, par ordre décroissant.
+Le taux de retour~: 3ᵉ~place ex æquo sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## -, La part des vélos
+Pour la part des vélos, «~Hôpital~» occupe la 3ᵉ~place ex æquo sur 8, par ordre décroissant.
+Pour la part des vélos, «~Hôpital~» arrive en 3ᵉ~position ex æquo sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la 3ᵉ~place ex æquo sur 8 pour la part des vélos.
+La part des vélos~: «~Hôpital~» occupe la 3ᵉ~place ex æquo sur 8, par ordre décroissant.
+La part des vélos~: «~Hôpital~» arrive en 3ᵉ~position ex æquo sur 8, par ordre décroissant.
+La part des vélos~: 3ᵉ~place ex æquo sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## -, L’hôpital des vélos
+Pour l’hôpital des vélos, «~Hôpital~» occupe la 3ᵉ~place ex æquo sur 8, par ordre décroissant.
+Pour l’hôpital des vélos, «~Hôpital~» arrive en 3ᵉ~position ex æquo sur 8, par ordre décroissant.
+Par ordre décroissant, «~Hôpital~» occupe la 3ᵉ~place ex æquo sur 8 pour l’hôpital des vélos.
+L’hôpital des vélos~: «~Hôpital~» occupe la 3ᵉ~place ex æquo sur 8, par ordre décroissant.
+L’hôpital des vélos~: «~Hôpital~» arrive en 3ᵉ~position ex æquo sur 8, par ordre décroissant.
+L’hôpital des vélos~: 3ᵉ~place ex æquo sur 8 pour «~Hôpital~», par ordre décroissant.
+
+## -, name only
+Réparations~: «~Hôpital~» occupe la 3ᵉ~place ex æquo sur 8, par ordre décroissant.
+Réparations~: «~Hôpital~» arrive en 3ᵉ~position ex æquo sur 8, par ordre décroissant.
+Réparations~: 3ᵉ~place ex æquo sur 8 pour «~Hôpital~», par ordre décroissant.
+
+# share
+
+## -, Les réparations
+Pour les réparations, dans la répartition par zone, «~Indigo~» arrive en tête, avec 21,3_% du total.
+Les réparations, répartition par zone~: «~Indigo~» arrive en tête, avec 21,3_% du total.
+Pour les réparations, «~Indigo~» représente 21,3_% du total.
+Pour les réparations, dans la répartition par zone, «~Indigo~» représente 21,3_% du total.
+Les réparations~: «~Indigo~» représente 21,3_% du total.
+Les réparations, répartition par zone~: «~Indigo~» représente 21,3_% du total.
+
+## -, Le taux de retour
+Pour le taux de retour, dans la répartition par zone, «~Indigo~» arrive en tête, avec 21,3_% du total.
+Le taux de retour, répartition par zone~: «~Indigo~» arrive en tête, avec 21,3_% du total.
+Pour le taux de retour, «~Indigo~» représente 21,3_% du total.
+Pour le taux de retour, dans la répartition par zone, «~Indigo~» représente 21,3_% du total.
+Le taux de retour~: «~Indigo~» représente 21,3_% du total.
+Le taux de retour, répartition par zone~: «~Indigo~» représente 21,3_% du total.
+
+## -, La part des vélos
+Pour la part des vélos, dans la répartition par zone, «~Indigo~» arrive en tête, avec 21,3_% du total.
+La part des vélos, répartition par zone~: «~Indigo~» arrive en tête, avec 21,3_% du total.
+Pour la part des vélos, «~Indigo~» représente 21,3_% du total.
+Pour la part des vélos, dans la répartition par zone, «~Indigo~» représente 21,3_% du total.
+La part des vélos~: «~Indigo~» représente 21,3_% du total.
+La part des vélos, répartition par zone~: «~Indigo~» représente 21,3_% du total.
+
+## -, L’hôpital des vélos
+Pour l’hôpital des vélos, dans la répartition par zone, «~Indigo~» arrive en tête, avec 21,3_% du total.
+L’hôpital des vélos, répartition par zone~: «~Indigo~» arrive en tête, avec 21,3_% du total.
+Pour l’hôpital des vélos, «~Indigo~» représente 21,3_% du total.
+Pour l’hôpital des vélos, dans la répartition par zone, «~Indigo~» représente 21,3_% du total.
+L’hôpital des vélos~: «~Indigo~» représente 21,3_% du total.
+L’hôpital des vélos, répartition par zone~: «~Indigo~» représente 21,3_% du total.
+
+## -, name only
+Réparations, répartition par zone~: «~Indigo~» arrive en tête, avec 21,3_% du total.
+Réparations~: «~Indigo~» représente 21,3_% du total.
+Réparations, répartition par zone~: «~Indigo~» représente 21,3_% du total.
+
+## -, Les réparations
+Pour les réparations, dans la répartition par zone, «~Hôpital~» arrive en tête parmi les 6~catégories affichées, avec moins de 0,1_% du total.
+Les réparations, répartition par zone~: «~Hôpital~» arrive en tête parmi les 6~catégories affichées, avec moins de 0,1_% du total.
+Pour les réparations, «~Hôpital~» représente moins de 0,1_% du total.
+Pour les réparations, dans la répartition par zone, «~Hôpital~» représente moins de 0,1_% du total.
+Les réparations~: «~Hôpital~» représente moins de 0,1_% du total.
+Les réparations, répartition par zone~: «~Hôpital~» représente moins de 0,1_% du total.
+
+## -, Le taux de retour
+Pour le taux de retour, dans la répartition par zone, «~Hôpital~» arrive en tête parmi les 6~catégories affichées, avec moins de 0,1_% du total.
+Le taux de retour, répartition par zone~: «~Hôpital~» arrive en tête parmi les 6~catégories affichées, avec moins de 0,1_% du total.
+Pour le taux de retour, «~Hôpital~» représente moins de 0,1_% du total.
+Pour le taux de retour, dans la répartition par zone, «~Hôpital~» représente moins de 0,1_% du total.
+Le taux de retour~: «~Hôpital~» représente moins de 0,1_% du total.
+Le taux de retour, répartition par zone~: «~Hôpital~» représente moins de 0,1_% du total.
+
+## -, La part des vélos
+Pour la part des vélos, dans la répartition par zone, «~Hôpital~» arrive en tête parmi les 6~catégories affichées, avec moins de 0,1_% du total.
+La part des vélos, répartition par zone~: «~Hôpital~» arrive en tête parmi les 6~catégories affichées, avec moins de 0,1_% du total.
+Pour la part des vélos, «~Hôpital~» représente moins de 0,1_% du total.
+Pour la part des vélos, dans la répartition par zone, «~Hôpital~» représente moins de 0,1_% du total.
+La part des vélos~: «~Hôpital~» représente moins de 0,1_% du total.
+La part des vélos, répartition par zone~: «~Hôpital~» représente moins de 0,1_% du total.
+
+## -, L’hôpital des vélos
+Pour l’hôpital des vélos, dans la répartition par zone, «~Hôpital~» arrive en tête parmi les 6~catégories affichées, avec moins de 0,1_% du total.
+L’hôpital des vélos, répartition par zone~: «~Hôpital~» arrive en tête parmi les 6~catégories affichées, avec moins de 0,1_% du total.
+Pour l’hôpital des vélos, «~Hôpital~» représente moins de 0,1_% du total.
+Pour l’hôpital des vélos, dans la répartition par zone, «~Hôpital~» représente moins de 0,1_% du total.
+L’hôpital des vélos~: «~Hôpital~» représente moins de 0,1_% du total.
+L’hôpital des vélos, répartition par zone~: «~Hôpital~» représente moins de 0,1_% du total.
+
+## -, name only
+Réparations, répartition par zone~: «~Hôpital~» arrive en tête parmi les 6~catégories affichées, avec moins de 0,1_% du total.
+Réparations~: «~Hôpital~» représente moins de 0,1_% du total.
+Réparations, répartition par zone~: «~Hôpital~» représente moins de 0,1_% du total.
+
+## -, Les réparations
+Pour les réparations, dans la répartition par zone, «~avril 2024~», seule catégorie affichée, représente plus de 99,9_% du total.
+Les réparations, répartition par zone~: «~avril 2024~», seule catégorie affichée, représente plus de 99,9_% du total.
+Pour les réparations, «~avril 2024~» représente plus de 99,9_% du total.
+Pour les réparations, dans la répartition par zone, «~avril 2024~» représente plus de 99,9_% du total.
+Les réparations~: «~avril 2024~» représente plus de 99,9_% du total.
+Les réparations, répartition par zone~: «~avril 2024~» représente plus de 99,9_% du total.
+
+## -, Le taux de retour
+Pour le taux de retour, dans la répartition par zone, «~avril 2024~», seule catégorie affichée, représente plus de 99,9_% du total.
+Le taux de retour, répartition par zone~: «~avril 2024~», seule catégorie affichée, représente plus de 99,9_% du total.
+Pour le taux de retour, «~avril 2024~» représente plus de 99,9_% du total.
+Pour le taux de retour, dans la répartition par zone, «~avril 2024~» représente plus de 99,9_% du total.
+Le taux de retour~: «~avril 2024~» représente plus de 99,9_% du total.
+Le taux de retour, répartition par zone~: «~avril 2024~» représente plus de 99,9_% du total.
+
+## -, La part des vélos
+Pour la part des vélos, dans la répartition par zone, «~avril 2024~», seule catégorie affichée, représente plus de 99,9_% du total.
+La part des vélos, répartition par zone~: «~avril 2024~», seule catégorie affichée, représente plus de 99,9_% du total.
+Pour la part des vélos, «~avril 2024~» représente plus de 99,9_% du total.
+Pour la part des vélos, dans la répartition par zone, «~avril 2024~» représente plus de 99,9_% du total.
+La part des vélos~: «~avril 2024~» représente plus de 99,9_% du total.
+La part des vélos, répartition par zone~: «~avril 2024~» représente plus de 99,9_% du total.
+
+## -, L’hôpital des vélos
+Pour l’hôpital des vélos, dans la répartition par zone, «~avril 2024~», seule catégorie affichée, représente plus de 99,9_% du total.
+L’hôpital des vélos, répartition par zone~: «~avril 2024~», seule catégorie affichée, représente plus de 99,9_% du total.
+Pour l’hôpital des vélos, «~avril 2024~» représente plus de 99,9_% du total.
+Pour l’hôpital des vélos, dans la répartition par zone, «~avril 2024~» représente plus de 99,9_% du total.
+L’hôpital des vélos~: «~avril 2024~» représente plus de 99,9_% du total.
+L’hôpital des vélos, répartition par zone~: «~avril 2024~» représente plus de 99,9_% du total.
+
+## -, name only
+Réparations, répartition par zone~: «~avril 2024~», seule catégorie affichée, représente plus de 99,9_% du total.
+Réparations~: «~avril 2024~» représente plus de 99,9_% du total.
+Réparations, répartition par zone~: «~avril 2024~» représente plus de 99,9_% du total.
+
+# gap
+
+## above, Les réparations
+Les réparations se situent 1~point au-dessus de la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», les réparations se situent 1~point plus haut.
+Pour les réparations, le niveau est 1~point au-dessus de la référence «~Ensemble~».
+Les réparations~: 1~point au-dessus de la référence «~Ensemble~».
+Les réparations~: 1~point de plus que la référence «~Ensemble~».
+Les réparations, par rapport à la référence «~Ensemble~»~: 1~point de plus.
+
+## above, Le taux de retour
+Le taux de retour se situe 1~point au-dessus de la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», le taux de retour se situe 1~point plus haut.
+Pour le taux de retour, le niveau est 1~point au-dessus de la référence «~Ensemble~».
+Le taux de retour~: 1~point au-dessus de la référence «~Ensemble~».
+Le taux de retour~: 1~point de plus que la référence «~Ensemble~».
+Le taux de retour, par rapport à la référence «~Ensemble~»~: 1~point de plus.
+
+## above, La part des vélos
+La part des vélos se situe 1~point au-dessus de la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», la part des vélos se situe 1~point plus haut.
+Pour la part des vélos, le niveau est 1~point au-dessus de la référence «~Ensemble~».
+La part des vélos~: 1~point au-dessus de la référence «~Ensemble~».
+La part des vélos~: 1~point de plus que la référence «~Ensemble~».
+La part des vélos, par rapport à la référence «~Ensemble~»~: 1~point de plus.
+
+## above, L’hôpital des vélos
+L’hôpital des vélos se situe 1~point au-dessus de la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», l’hôpital des vélos se situe 1~point plus haut.
+Pour l’hôpital des vélos, le niveau est 1~point au-dessus de la référence «~Ensemble~».
+L’hôpital des vélos~: 1~point au-dessus de la référence «~Ensemble~».
+L’hôpital des vélos~: 1~point de plus que la référence «~Ensemble~».
+L’hôpital des vélos, par rapport à la référence «~Ensemble~»~: 1~point de plus.
+
+## above, name only
+Réparations~: 1~point au-dessus de la référence «~Ensemble~».
+Réparations~: 1~point de plus que la référence «~Ensemble~».
+Réparations, par rapport à la référence «~Ensemble~»~: 1~point de plus.
+
+## above, Les réparations
+Les réparations se situent 1,5~point au-dessus de la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», les réparations se situent 1,5~point plus haut.
+Pour les réparations, le niveau est 1,5~point au-dessus de la référence «~Ensemble~».
+Les réparations~: 1,5~point au-dessus de la référence «~Ensemble~».
+Les réparations~: 1,5~point de plus que la référence «~Ensemble~».
+Les réparations, par rapport à la référence «~Ensemble~»~: 1,5~point de plus.
+
+## above, Le taux de retour
+Le taux de retour se situe 1,5~point au-dessus de la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», le taux de retour se situe 1,5~point plus haut.
+Pour le taux de retour, le niveau est 1,5~point au-dessus de la référence «~Ensemble~».
+Le taux de retour~: 1,5~point au-dessus de la référence «~Ensemble~».
+Le taux de retour~: 1,5~point de plus que la référence «~Ensemble~».
+Le taux de retour, par rapport à la référence «~Ensemble~»~: 1,5~point de plus.
+
+## above, La part des vélos
+La part des vélos se situe 1,5~point au-dessus de la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», la part des vélos se situe 1,5~point plus haut.
+Pour la part des vélos, le niveau est 1,5~point au-dessus de la référence «~Ensemble~».
+La part des vélos~: 1,5~point au-dessus de la référence «~Ensemble~».
+La part des vélos~: 1,5~point de plus que la référence «~Ensemble~».
+La part des vélos, par rapport à la référence «~Ensemble~»~: 1,5~point de plus.
+
+## above, L’hôpital des vélos
+L’hôpital des vélos se situe 1,5~point au-dessus de la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», l’hôpital des vélos se situe 1,5~point plus haut.
+Pour l’hôpital des vélos, le niveau est 1,5~point au-dessus de la référence «~Ensemble~».
+L’hôpital des vélos~: 1,5~point au-dessus de la référence «~Ensemble~».
+L’hôpital des vélos~: 1,5~point de plus que la référence «~Ensemble~».
+L’hôpital des vélos, par rapport à la référence «~Ensemble~»~: 1,5~point de plus.
+
+## above, name only
+Réparations~: 1,5~point au-dessus de la référence «~Ensemble~».
+Réparations~: 1,5~point de plus que la référence «~Ensemble~».
+Réparations, par rapport à la référence «~Ensemble~»~: 1,5~point de plus.
+
+## below, Les réparations
+Les réparations se situent 3~points au-dessous de la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», les réparations se situent 3~points plus bas.
+Pour les réparations, le niveau est 3~points au-dessous de la référence «~Ensemble~».
+Les réparations~: 3~points au-dessous de la référence «~Ensemble~».
+Les réparations~: 3~points de moins que la référence «~Ensemble~».
+Les réparations, par rapport à la référence «~Ensemble~»~: 3~points de moins.
+
+## below, Le taux de retour
+Le taux de retour se situe 3~points au-dessous de la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», le taux de retour se situe 3~points plus bas.
+Pour le taux de retour, le niveau est 3~points au-dessous de la référence «~Ensemble~».
+Le taux de retour~: 3~points au-dessous de la référence «~Ensemble~».
+Le taux de retour~: 3~points de moins que la référence «~Ensemble~».
+Le taux de retour, par rapport à la référence «~Ensemble~»~: 3~points de moins.
+
+## below, La part des vélos
+La part des vélos se situe 3~points au-dessous de la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», la part des vélos se situe 3~points plus bas.
+Pour la part des vélos, le niveau est 3~points au-dessous de la référence «~Ensemble~».
+La part des vélos~: 3~points au-dessous de la référence «~Ensemble~».
+La part des vélos~: 3~points de moins que la référence «~Ensemble~».
+La part des vélos, par rapport à la référence «~Ensemble~»~: 3~points de moins.
+
+## below, L’hôpital des vélos
+L’hôpital des vélos se situe 3~points au-dessous de la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», l’hôpital des vélos se situe 3~points plus bas.
+Pour l’hôpital des vélos, le niveau est 3~points au-dessous de la référence «~Ensemble~».
+L’hôpital des vélos~: 3~points au-dessous de la référence «~Ensemble~».
+L’hôpital des vélos~: 3~points de moins que la référence «~Ensemble~».
+L’hôpital des vélos, par rapport à la référence «~Ensemble~»~: 3~points de moins.
+
+## below, name only
+Réparations~: 3~points au-dessous de la référence «~Ensemble~».
+Réparations~: 3~points de moins que la référence «~Ensemble~».
+Réparations, par rapport à la référence «~Ensemble~»~: 3~points de moins.
+
+## stable, Les réparations
+Les réparations se situent au même niveau que la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», les réparations se situent au même niveau.
+Pour les réparations, le niveau est le même que celui de la référence «~Ensemble~».
+Les réparations~: au même niveau que la référence «~Ensemble~».
+Les réparations~: même niveau que la référence «~Ensemble~».
+Les réparations, par rapport à la référence «~Ensemble~»~: même niveau.
+
+## stable, Le taux de retour
+Le taux de retour se situe au même niveau que la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», le taux de retour se situe au même niveau.
+Pour le taux de retour, le niveau est le même que celui de la référence «~Ensemble~».
+Le taux de retour~: au même niveau que la référence «~Ensemble~».
+Le taux de retour~: même niveau que la référence «~Ensemble~».
+Le taux de retour, par rapport à la référence «~Ensemble~»~: même niveau.
+
+## stable, La part des vélos
+La part des vélos se situe au même niveau que la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», la part des vélos se situe au même niveau.
+Pour la part des vélos, le niveau est le même que celui de la référence «~Ensemble~».
+La part des vélos~: au même niveau que la référence «~Ensemble~».
+La part des vélos~: même niveau que la référence «~Ensemble~».
+La part des vélos, par rapport à la référence «~Ensemble~»~: même niveau.
+
+## stable, L’hôpital des vélos
+L’hôpital des vélos se situe au même niveau que la référence «~Ensemble~».
+Par rapport à la référence «~Ensemble~», l’hôpital des vélos se situe au même niveau.
+Pour l’hôpital des vélos, le niveau est le même que celui de la référence «~Ensemble~».
+L’hôpital des vélos~: au même niveau que la référence «~Ensemble~».
+L’hôpital des vélos~: même niveau que la référence «~Ensemble~».
+L’hôpital des vélos, par rapport à la référence «~Ensemble~»~: même niveau.
+
+## stable, name only
+Réparations~: au même niveau que la référence «~Ensemble~».
+Réparations~: même niveau que la référence «~Ensemble~».
+Réparations, par rapport à la référence «~Ensemble~»~: même niveau.
+
+# record
+
+## highest, Les réparations
+Les réparations atteignent 1_240 en avril 2024.
+Les réparations atteignent 1_240 en avril 2024, plus que lors de chacun des 3~mois précédents.
+Avec 1_240 en avril 2024, les réparations dépassent leur niveau de chacun des 3~mois précédents.
+Pour les réparations, le niveau est de 1_240 en avril 2024.
+Pour les réparations, le niveau est de 1_240 en avril 2024, plus que lors de chacun des 3~mois précédents.
+Les réparations~: 1_240 en avril 2024.
+Les réparations~: 1_240 en avril 2024, plus que lors de chacun des 3~mois précédents.
+Les réparations~: 1_240 en avril 2024, au-dessus du niveau de chacun des 3~mois précédents.
+Les réparations, niveau atteint en avril 2024~: 1_240.
+Les réparations, niveau atteint en avril 2024~: 1_240, plus que lors de chacun des 3~mois précédents.
+
+## highest, Le taux de retour
+Le taux de retour atteint 1_240 en avril 2024.
+Le taux de retour atteint 1_240 en avril 2024, plus que lors de chacun des 3~mois précédents.
+Avec 1_240 en avril 2024, le taux de retour dépasse son niveau de chacun des 3~mois précédents.
+Pour le taux de retour, le niveau est de 1_240 en avril 2024.
+Pour le taux de retour, le niveau est de 1_240 en avril 2024, plus que lors de chacun des 3~mois précédents.
+Le taux de retour~: 1_240 en avril 2024.
+Le taux de retour~: 1_240 en avril 2024, plus que lors de chacun des 3~mois précédents.
+Le taux de retour~: 1_240 en avril 2024, au-dessus du niveau de chacun des 3~mois précédents.
+Le taux de retour, niveau atteint en avril 2024~: 1_240.
+Le taux de retour, niveau atteint en avril 2024~: 1_240, plus que lors de chacun des 3~mois précédents.
+
+## highest, La part des vélos
+La part des vélos atteint 1_240 en avril 2024.
+La part des vélos atteint 1_240 en avril 2024, plus que lors de chacun des 3~mois précédents.
+Avec 1_240 en avril 2024, la part des vélos dépasse son niveau de chacun des 3~mois précédents.
+Pour la part des vélos, le niveau est de 1_240 en avril 2024.
+Pour la part des vélos, le niveau est de 1_240 en avril 2024, plus que lors de chacun des 3~mois précédents.
+La part des vélos~: 1_240 en avril 2024.
+La part des vélos~: 1_240 en avril 2024, plus que lors de chacun des 3~mois précédents.
+La part des vélos~: 1_240 en avril 2024, au-dessus du niveau de chacun des 3~mois précédents.
+La part des vélos, niveau atteint en avril 2024~: 1_240.
+La part des vélos, niveau atteint en avril 2024~: 1_240, plus que lors de chacun des 3~mois précédents.
+
+## highest, L’hôpital des vélos
+L’hôpital des vélos atteint 1_240 en avril 2024.
+L’hôpital des vélos atteint 1_240 en avril 2024, plus que lors de chacun des 3~mois précédents.
+Avec 1_240 en avril 2024, l’hôpital des vélos dépasse son niveau de chacun des 3~mois précédents.
+Pour l’hôpital des vélos, le niveau est de 1_240 en avril 2024.
+Pour l’hôpital des vélos, le niveau est de 1_240 en avril 2024, plus que lors de chacun des 3~mois précédents.
+L’hôpital des vélos~: 1_240 en avril 2024.
+L’hôpital des vélos~: 1_240 en avril 2024, plus que lors de chacun des 3~mois précédents.
+L’hôpital des vélos~: 1_240 en avril 2024, au-dessus du niveau de chacun des 3~mois précédents.
+L’hôpital des vélos, niveau atteint en avril 2024~: 1_240.
+L’hôpital des vélos, niveau atteint en avril 2024~: 1_240, plus que lors de chacun des 3~mois précédents.
+
+## highest, name only
+Réparations~: 1_240 en avril 2024.
+Réparations~: 1_240 en avril 2024, plus que lors de chacun des 3~mois précédents.
+Réparations~: 1_240 en avril 2024, au-dessus du niveau de chacun des 3~mois précédents.
+Réparations, niveau atteint en avril 2024~: 1_240.
+Réparations, niveau atteint en avril 2024~: 1_240, plus que lors de chacun des 3~mois précédents.
+
+## highest, Les réparations
+Les réparations atteignent 1,5~h au 2ᵉ trim. 2024.
+Les réparations atteignent 1,5~h au 2ᵉ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Avec 1,5~h au 2ᵉ trim. 2024, les réparations dépassent leur niveau de chacun des 3~trimestres précédents.
+Pour les réparations, le niveau est de 1,5~h au 2ᵉ trim. 2024.
+Pour les réparations, le niveau est de 1,5~h au 2ᵉ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Les réparations~: 1,5~h au 2ᵉ trim. 2024.
+Les réparations~: 1,5~h au 2ᵉ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Les réparations~: 1,5~h au 2ᵉ trim. 2024, au-dessus du niveau de chacun des 3~trimestres précédents.
+Les réparations, niveau atteint au 2ᵉ trim. 2024~: 1,5~h.
+Les réparations, niveau atteint au 2ᵉ trim. 2024~: 1,5~h, plus que lors de chacun des 3~trimestres précédents.
+
+## highest, Le taux de retour
+Le taux de retour atteint 1,5~h au 2ᵉ trim. 2024.
+Le taux de retour atteint 1,5~h au 2ᵉ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Avec 1,5~h au 2ᵉ trim. 2024, le taux de retour dépasse son niveau de chacun des 3~trimestres précédents.
+Pour le taux de retour, le niveau est de 1,5~h au 2ᵉ trim. 2024.
+Pour le taux de retour, le niveau est de 1,5~h au 2ᵉ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Le taux de retour~: 1,5~h au 2ᵉ trim. 2024.
+Le taux de retour~: 1,5~h au 2ᵉ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Le taux de retour~: 1,5~h au 2ᵉ trim. 2024, au-dessus du niveau de chacun des 3~trimestres précédents.
+Le taux de retour, niveau atteint au 2ᵉ trim. 2024~: 1,5~h.
+Le taux de retour, niveau atteint au 2ᵉ trim. 2024~: 1,5~h, plus que lors de chacun des 3~trimestres précédents.
+
+## highest, La part des vélos
+La part des vélos atteint 1,5~h au 2ᵉ trim. 2024.
+La part des vélos atteint 1,5~h au 2ᵉ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Avec 1,5~h au 2ᵉ trim. 2024, la part des vélos dépasse son niveau de chacun des 3~trimestres précédents.
+Pour la part des vélos, le niveau est de 1,5~h au 2ᵉ trim. 2024.
+Pour la part des vélos, le niveau est de 1,5~h au 2ᵉ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+La part des vélos~: 1,5~h au 2ᵉ trim. 2024.
+La part des vélos~: 1,5~h au 2ᵉ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+La part des vélos~: 1,5~h au 2ᵉ trim. 2024, au-dessus du niveau de chacun des 3~trimestres précédents.
+La part des vélos, niveau atteint au 2ᵉ trim. 2024~: 1,5~h.
+La part des vélos, niveau atteint au 2ᵉ trim. 2024~: 1,5~h, plus que lors de chacun des 3~trimestres précédents.
+
+## highest, L’hôpital des vélos
+L’hôpital des vélos atteint 1,5~h au 2ᵉ trim. 2024.
+L’hôpital des vélos atteint 1,5~h au 2ᵉ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Avec 1,5~h au 2ᵉ trim. 2024, l’hôpital des vélos dépasse son niveau de chacun des 3~trimestres précédents.
+Pour l’hôpital des vélos, le niveau est de 1,5~h au 2ᵉ trim. 2024.
+Pour l’hôpital des vélos, le niveau est de 1,5~h au 2ᵉ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+L’hôpital des vélos~: 1,5~h au 2ᵉ trim. 2024.
+L’hôpital des vélos~: 1,5~h au 2ᵉ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+L’hôpital des vélos~: 1,5~h au 2ᵉ trim. 2024, au-dessus du niveau de chacun des 3~trimestres précédents.
+L’hôpital des vélos, niveau atteint au 2ᵉ trim. 2024~: 1,5~h.
+L’hôpital des vélos, niveau atteint au 2ᵉ trim. 2024~: 1,5~h, plus que lors de chacun des 3~trimestres précédents.
+
+## highest, name only
+Réparations~: 1,5~h au 2ᵉ trim. 2024.
+Réparations~: 1,5~h au 2ᵉ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Réparations~: 1,5~h au 2ᵉ trim. 2024, au-dessus du niveau de chacun des 3~trimestres précédents.
+Réparations, niveau atteint au 2ᵉ trim. 2024~: 1,5~h.
+Réparations, niveau atteint au 2ᵉ trim. 2024~: 1,5~h, plus que lors de chacun des 3~trimestres précédents.
+
+## highest, Les réparations
+Les réparations atteignent −1~°C en 2024.
+Les réparations atteignent −1~°C en 2024, plus que lors de chacune des 3~années précédentes.
+Avec −1~°C en 2024, les réparations dépassent leur niveau de chacune des 3~années précédentes.
+Pour les réparations, le niveau est de −1~°C en 2024.
+Pour les réparations, le niveau est de −1~°C en 2024, plus que lors de chacune des 3~années précédentes.
+Les réparations~: −1~°C en 2024.
+Les réparations~: −1~°C en 2024, plus que lors de chacune des 3~années précédentes.
+Les réparations~: −1~°C en 2024, au-dessus du niveau de chacune des 3~années précédentes.
+Les réparations, niveau atteint en 2024~: −1~°C.
+Les réparations, niveau atteint en 2024~: −1~°C, plus que lors de chacune des 3~années précédentes.
+
+## highest, Le taux de retour
+Le taux de retour atteint −1~°C en 2024.
+Le taux de retour atteint −1~°C en 2024, plus que lors de chacune des 3~années précédentes.
+Avec −1~°C en 2024, le taux de retour dépasse son niveau de chacune des 3~années précédentes.
+Pour le taux de retour, le niveau est de −1~°C en 2024.
+Pour le taux de retour, le niveau est de −1~°C en 2024, plus que lors de chacune des 3~années précédentes.
+Le taux de retour~: −1~°C en 2024.
+Le taux de retour~: −1~°C en 2024, plus que lors de chacune des 3~années précédentes.
+Le taux de retour~: −1~°C en 2024, au-dessus du niveau de chacune des 3~années précédentes.
+Le taux de retour, niveau atteint en 2024~: −1~°C.
+Le taux de retour, niveau atteint en 2024~: −1~°C, plus que lors de chacune des 3~années précédentes.
+
+## highest, La part des vélos
+La part des vélos atteint −1~°C en 2024.
+La part des vélos atteint −1~°C en 2024, plus que lors de chacune des 3~années précédentes.
+Avec −1~°C en 2024, la part des vélos dépasse son niveau de chacune des 3~années précédentes.
+Pour la part des vélos, le niveau est de −1~°C en 2024.
+Pour la part des vélos, le niveau est de −1~°C en 2024, plus que lors de chacune des 3~années précédentes.
+La part des vélos~: −1~°C en 2024.
+La part des vélos~: −1~°C en 2024, plus que lors de chacune des 3~années précédentes.
+La part des vélos~: −1~°C en 2024, au-dessus du niveau de chacune des 3~années précédentes.
+La part des vélos, niveau atteint en 2024~: −1~°C.
+La part des vélos, niveau atteint en 2024~: −1~°C, plus que lors de chacune des 3~années précédentes.
+
+## highest, L’hôpital des vélos
+L’hôpital des vélos atteint −1~°C en 2024.
+L’hôpital des vélos atteint −1~°C en 2024, plus que lors de chacune des 3~années précédentes.
+Avec −1~°C en 2024, l’hôpital des vélos dépasse son niveau de chacune des 3~années précédentes.
+Pour l’hôpital des vélos, le niveau est de −1~°C en 2024.
+Pour l’hôpital des vélos, le niveau est de −1~°C en 2024, plus que lors de chacune des 3~années précédentes.
+L’hôpital des vélos~: −1~°C en 2024.
+L’hôpital des vélos~: −1~°C en 2024, plus que lors de chacune des 3~années précédentes.
+L’hôpital des vélos~: −1~°C en 2024, au-dessus du niveau de chacune des 3~années précédentes.
+L’hôpital des vélos, niveau atteint en 2024~: −1~°C.
+L’hôpital des vélos, niveau atteint en 2024~: −1~°C, plus que lors de chacune des 3~années précédentes.
+
+## highest, name only
+Réparations~: −1~°C en 2024.
+Réparations~: −1~°C en 2024, plus que lors de chacune des 3~années précédentes.
+Réparations~: −1~°C en 2024, au-dessus du niveau de chacune des 3~années précédentes.
+Réparations, niveau atteint en 2024~: −1~°C.
+Réparations, niveau atteint en 2024~: −1~°C, plus que lors de chacune des 3~années précédentes.
+
+## highest, Les réparations
+Les réparations sont à 0 au 1ᵉʳ trim. 2024.
+Les réparations sont à 0 au 1ᵉʳ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Avec 0 au 1ᵉʳ trim. 2024, les réparations dépassent leur niveau de chacun des 3~trimestres précédents.
+Pour les réparations, le niveau est de 0 au 1ᵉʳ trim. 2024.
+Pour les réparations, le niveau est de 0 au 1ᵉʳ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Les réparations~: 0 au 1ᵉʳ trim. 2024.
+Les réparations~: 0 au 1ᵉʳ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Les réparations~: 0 au 1ᵉʳ trim. 2024, au-dessus du niveau de chacun des 3~trimestres précédents.
+Les réparations, niveau au 1ᵉʳ trim. 2024~: 0.
+Les réparations, niveau au 1ᵉʳ trim. 2024~: 0, plus que lors de chacun des 3~trimestres précédents.
+
+## highest, Le taux de retour
+Le taux de retour est à 0 au 1ᵉʳ trim. 2024.
+Le taux de retour est à 0 au 1ᵉʳ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Avec 0 au 1ᵉʳ trim. 2024, le taux de retour dépasse son niveau de chacun des 3~trimestres précédents.
+Pour le taux de retour, le niveau est de 0 au 1ᵉʳ trim. 2024.
+Pour le taux de retour, le niveau est de 0 au 1ᵉʳ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Le taux de retour~: 0 au 1ᵉʳ trim. 2024.
+Le taux de retour~: 0 au 1ᵉʳ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Le taux de retour~: 0 au 1ᵉʳ trim. 2024, au-dessus du niveau de chacun des 3~trimestres précédents.
+Le taux de retour, niveau au 1ᵉʳ trim. 2024~: 0.
+Le taux de retour, niveau au 1ᵉʳ trim. 2024~: 0, plus que lors de chacun des 3~trimestres précédents.
+
+## highest, La part des vélos
+La part des vélos est à 0 au 1ᵉʳ trim. 2024.
+La part des vélos est à 0 au 1ᵉʳ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Avec 0 au 1ᵉʳ trim. 2024, la part des vélos dépasse son niveau de chacun des 3~trimestres précédents.
+Pour la part des vélos, le niveau est de 0 au 1ᵉʳ trim. 2024.
+Pour la part des vélos, le niveau est de 0 au 1ᵉʳ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+La part des vélos~: 0 au 1ᵉʳ trim. 2024.
+La part des vélos~: 0 au 1ᵉʳ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+La part des vélos~: 0 au 1ᵉʳ trim. 2024, au-dessus du niveau de chacun des 3~trimestres précédents.
+La part des vélos, niveau au 1ᵉʳ trim. 2024~: 0.
+La part des vélos, niveau au 1ᵉʳ trim. 2024~: 0, plus que lors de chacun des 3~trimestres précédents.
+
+## highest, L’hôpital des vélos
+L’hôpital des vélos est à 0 au 1ᵉʳ trim. 2024.
+L’hôpital des vélos est à 0 au 1ᵉʳ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Avec 0 au 1ᵉʳ trim. 2024, l’hôpital des vélos dépasse son niveau de chacun des 3~trimestres précédents.
+Pour l’hôpital des vélos, le niveau est de 0 au 1ᵉʳ trim. 2024.
+Pour l’hôpital des vélos, le niveau est de 0 au 1ᵉʳ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+L’hôpital des vélos~: 0 au 1ᵉʳ trim. 2024.
+L’hôpital des vélos~: 0 au 1ᵉʳ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+L’hôpital des vélos~: 0 au 1ᵉʳ trim. 2024, au-dessus du niveau de chacun des 3~trimestres précédents.
+L’hôpital des vélos, niveau au 1ᵉʳ trim. 2024~: 0.
+L’hôpital des vélos, niveau au 1ᵉʳ trim. 2024~: 0, plus que lors de chacun des 3~trimestres précédents.
+
+## highest, name only
+Réparations~: 0 au 1ᵉʳ trim. 2024.
+Réparations~: 0 au 1ᵉʳ trim. 2024, plus que lors de chacun des 3~trimestres précédents.
+Réparations~: 0 au 1ᵉʳ trim. 2024, au-dessus du niveau de chacun des 3~trimestres précédents.
+Réparations, niveau au 1ᵉʳ trim. 2024~: 0.
+Réparations, niveau au 1ᵉʳ trim. 2024~: 0, plus que lors de chacun des 3~trimestres précédents.
+
+# concentration
+
+## -, Les réparations
+Pour les réparations, dans la répartition par état, 2~catégories réunissent 55,0_% du total.
+Pour les réparations, dans la répartition par état, 2~catégories représentent ensemble 55,0_% du total.
+Dans la répartition par état, pour les réparations, 2~catégories réunissent 55,0_% du total.
+Dans la répartition par état, pour les réparations, 2~catégories représentent ensemble 55,0_% du total.
+Les réparations, répartition par état~: 2~catégories réunissent 55,0_% du total.
+Les réparations, répartition par état~: 2~catégories représentent ensemble 55,0_% du total.
+
+## -, Le taux de retour
+Pour le taux de retour, dans la répartition par état, 2~catégories réunissent 55,0_% du total.
+Pour le taux de retour, dans la répartition par état, 2~catégories représentent ensemble 55,0_% du total.
+Dans la répartition par état, pour le taux de retour, 2~catégories réunissent 55,0_% du total.
+Dans la répartition par état, pour le taux de retour, 2~catégories représentent ensemble 55,0_% du total.
+Le taux de retour, répartition par état~: 2~catégories réunissent 55,0_% du total.
+Le taux de retour, répartition par état~: 2~catégories représentent ensemble 55,0_% du total.
+
+## -, La part des vélos
+Pour la part des vélos, dans la répartition par état, 2~catégories réunissent 55,0_% du total.
+Pour la part des vélos, dans la répartition par état, 2~catégories représentent ensemble 55,0_% du total.
+Dans la répartition par état, pour la part des vélos, 2~catégories réunissent 55,0_% du total.
+Dans la répartition par état, pour la part des vélos, 2~catégories représentent ensemble 55,0_% du total.
+La part des vélos, répartition par état~: 2~catégories réunissent 55,0_% du total.
+La part des vélos, répartition par état~: 2~catégories représentent ensemble 55,0_% du total.
+
+## -, L’hôpital des vélos
+Pour l’hôpital des vélos, dans la répartition par état, 2~catégories réunissent 55,0_% du total.
+Pour l’hôpital des vélos, dans la répartition par état, 2~catégories représentent ensemble 55,0_% du total.
+Dans la répartition par état, pour l’hôpital des vélos, 2~catégories réunissent 55,0_% du total.
+Dans la répartition par état, pour l’hôpital des vélos, 2~catégories représentent ensemble 55,0_% du total.
+L’hôpital des vélos, répartition par état~: 2~catégories réunissent 55,0_% du total.
+L’hôpital des vélos, répartition par état~: 2~catégories représentent ensemble 55,0_% du total.
+
+## -, name only
+Réparations, répartition par état~: 2~catégories réunissent 55,0_% du total.
+Réparations, répartition par état~: 2~catégories représentent ensemble 55,0_% du total.
