@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { afterEach, expect, test, vi } from 'vitest';
-import { outline, readOnce } from './body.ts';
+import { outline, readOnce, release } from './body.ts';
 
 afterEach(() => void vi.restoreAllMocks());
 const MB = 1024 * 1024;
@@ -54,4 +54,11 @@ test('a body tells its size, which is the size it has', async () => {
   await expect(readOnce(stream('a'), '2', 10)).rejects.toThrow(invalid);
   await expect(readOnce(stream('abc'), '2', 10)).rejects.toThrow(invalid);
   await expect(readOnce(stream('a'), '11', 10)).rejects.toMatchObject({ code: 'too-large' });
+});
+test('a refused body gives its memory back at once', () => {
+  const body = Buffer.allocUnsafeSlow(1000);
+  release(body);
+  expect(body.length).toBe(0);
+  release(body);
+  release(undefined);
 });

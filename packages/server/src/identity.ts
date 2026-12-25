@@ -1,26 +1,26 @@
 import { createHash } from 'node:crypto';
 import { type Right, withinLimits } from '@mapstudio/core';
-import { ApiFailure, reasonOf } from './failure.ts';
+import { ApiFailure } from './failure.ts';
+import { askPortal, createMemory } from './portal.ts';
 
-export type User = { username: string; rights: Right[] };
+/** `groups`: the identifiers of those of the person, 512 at most. */
+export type User = { username: string; rights: Right[]; groups: string[] };
 
-// What it means: a token revoked, or an account disabled, still opens the infographics of that person here for
-// 5 minutes at most. So does a right, for someone who left its group. ArcGIS checks the token itself at each request for data.
-const KEPT_MS = 5 * 60_000;
+// Kept 5 minutes. What it means: a token revoked, or an account disabled, still opens the infographics of that person
+// here for 5 minutes at most. So does a right, or a style shared with a group, for someone who left the group.
+// ArcGIS checks the token itself at each request for data.
 const KEPT_ANSWERS = 1000;
-const TIMEOUT_MS = 5000;
-// Unknown tokens asked at the same time. Beyond, 503: a flood must not reach the Portal.
 const MAX_QUESTIONS = 50;
+// What the Portal allows to one person.
+const MAX_GROUPS = 512;
 
 type Answer = { username?: unknown; groups?: unknown; error?: { code?: number } } | null;
 
 /** Null: the Portal refused the token. */
 export function createIdentity({
-  portalUrl,
-  fetch,
-  now,
   adminGroupId,
   dataGroupId,
+  ...portal
 }: {
   portalUrl: string;
   fetch: typeof globalThis.fetch;
@@ -30,28 +30,23 @@ export function createIdentity({
   dataGroupId: string | null;
 }): (token: string) => Promise<User | null> {
   // By fingerprint of the token. The token itself is kept nowhere.
-  const kept = new Map<string, { user: User; at: number }>();
-  const asked = new Map<string, Promise<User | null>>();
+  const remember = createMemory<User>({ now: portal.now, answers: KEPT_ANSWERS, atOnce: MAX_QUESTIONS });
 
-  // Of the groups, only the rights are kept. Whatever is not a group with an identifier counts for nothing.
-  function rightsOf(groups: unknown): Right[] {
-    const isIn = (wanted: string | null) =>
-      wanted !== null && Array.isArray(groups) && groups.some((group) => group?.id === wanted);
-    if (isIn(adminGroupId)) return ['indicators', 'settings'];
-    return isIn(dataGroupId) ? ['indicators'] : [];
+  // Whatever is not a group with an identifier counts for nothing.
+  function membershipOf(groups: unknown): Pick<User, 'rights' | 'groups'> {
+    const ids = new Set<unknown>(Array.isArray(groups) ? groups.map((group) => group?.id) : []);
+    const isIn = (wanted: string | null) => wanted !== null && ids.has(wanted);
+    const rights: Right[] = isIn(adminGroupId)
+      ? ['indicators', 'settings']
+      : isIn(dataGroupId)
+        ? ['indicators']
+        : [];
+    const isItem = (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id);
+    return { rights, groups: [...ids].filter(isItem).slice(0, MAX_GROUPS) };
   }
 
   async function ask(token: string): Promise<User | null> {
-    const response = await fetch(`${portalUrl}/sharing/rest/community/self?f=json`, {
-      headers: { 'X-Esri-Authorization': `Bearer ${token}` },
-      // A redirection would carry the token to another server.
-      redirect: 'error',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (response.status >= 500 || response.status === 429) {
-      await response.body?.cancel();
-      throw new ApiFailure('unavailable', { reason: `PORTAL_HTTP_${response.status}` });
-    }
+    const response = await askPortal(portal, token, 'community/self');
     const body = (await response.json()) as Answer;
     // ArcGIS gives its errors with status 200.
     if (body?.error) {
@@ -64,33 +59,8 @@ export function createIdentity({
       throw new ApiFailure('unavailable', { reason: 'PORTAL_ANSWER' });
     // As it is, neither folded nor normalised: some identity stores tell two accounts apart by the case alone,
     // and merging them would give one the work of the other.
-    return { username, rights: rightsOf(body?.groups) };
+    return { username, ...membershipOf(body?.groups) };
   }
 
-  return async (token) => {
-    const key = createHash('sha256').update(token).digest('base64');
-    const start = now().getTime();
-    const known = kept.get(key);
-    // Negative when the clock went back.
-    const age = known ? start - known.at : -1;
-    if (known && age >= 0 && age < KEPT_MS) return known.user;
-    kept.delete(key);
-    const current = asked.get(key);
-    if (current) return current;
-    if (asked.size >= MAX_QUESTIONS) throw new ApiFailure('unavailable', { reason: 'PORTAL_BUSY' });
-    const question = ask(token)
-      .catch((error) => {
-        // Without the message, which may hold anything the Portal sent.
-        throw new ApiFailure('unavailable', { reason: reasonOf(error) });
-      })
-      .finally(() => asked.delete(key));
-    asked.set(key, question);
-    const user = await question;
-    if (user) {
-      kept.set(key, { user, at: start });
-      // The oldest first: a Map keeps the order of insertion.
-      if (kept.size > KEPT_ANSWERS) kept.delete(kept.keys().next().value as string);
-    }
-    return user;
-  };
+  return (token) => remember(createHash('sha256').update(token).digest('base64'), () => ask(token));
 }

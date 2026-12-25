@@ -1,11 +1,13 @@
 import { licenceSchema, subjectSchema, zoningSchema } from '../schema/catalogue.ts';
 import { bounded, idSchema, indicatorSchema } from '../schema/index.ts';
+import { mapSettingsSchema } from '../schema/map.ts';
 import { z } from '../schema/zod.ts';
+import { layerPolicySchema } from '../style/policy.ts';
 import { charterSchema, skinSchema } from '../theme/skins.ts';
 
-export const catalogueKindSchema = z.enum(['subject', 'indicator', 'skin']);
+export const catalogueKindSchema = z.enum(['subject', 'indicator', 'skin', 'layer-policy']);
 export type CatalogueKind = z.infer<typeof catalogueKindSchema>;
-// `indicators`: publish subjects and indicators. `settings`: publish skins.
+// `indicators`: publish subjects and indicators. `settings`: publish skins and the policies of the layers.
 export const rightSchema = z.enum(['indicators', 'settings']);
 export type Right = z.infer<typeof rightSchema>;
 
@@ -13,6 +15,7 @@ export const catalogueContentSchemas = {
   subject: bounded(subjectSchema),
   indicator: bounded(indicatorSchema),
   skin: skinSchema,
+  'layer-policy': bounded(layerPolicySchema),
 };
 export type CatalogueContent = {
   [Kind in CatalogueKind]: z.infer<(typeof catalogueContentSchemas)[Kind]>;
@@ -52,10 +55,12 @@ export const deploymentFields = {
   // A number of the spatial references of ArcGIS. Null: that of the layer.
   projection: z.int().min(1).max(999_999).nullable(),
   charter: charterSchema.nullable(),
+  maps: mapSettingsSchema,
 };
 // Each entry within the limits, not all together: a long catalogue must not take the settings down.
 export const catalogueFields = {
   subjects: z.array(catalogueContentSchemas.subject),
   indicators: z.array(catalogueContentSchemas.indicator),
   skins: z.array(catalogueContentSchemas.skin),
+  policies: z.array(catalogueContentSchemas['layer-policy']),
 };
