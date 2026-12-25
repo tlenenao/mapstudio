@@ -48,7 +48,8 @@ const kindOf = (type: string) =>
 
 export const addressOf = (layer: AnyLayer): string | null => {
   const { serviceUrl, styleUrl } = layer.currentStyleInfo ?? {};
-  return plainAddress(layer.url ?? serviceUrl ?? styleUrl, layer.type === 'feature' ? layer.layerId : null);
+  // The `url` of vector tiles is perhaps that of their style.
+  return plainAddress(serviceUrl ?? layer.url ?? styleUrl, layer.type === 'feature' ? layer.layerId : null);
 };
 
 // Those that draw nothing but themselves.

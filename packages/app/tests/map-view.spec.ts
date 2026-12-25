@@ -4,6 +4,7 @@ import { PORTAL } from '@mapstudio/auth/testing';
 import { type LayerSetting, neutralLayer, neutralSpec, type Renderer } from '@mapstudio/core';
 import type { MapState } from '@mapstudio/map';
 import type { CDPSession, Page } from '@playwright/test';
+import { STYLE, VECTOR_TILES } from './arcgis/basemaps.ts';
 import { ADDRESSES, BASEMAPS, CENTER, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as base, expect } from './fixtures.ts';
 import type { MapViewPage } from './pages/map-view.ts';
@@ -63,7 +64,6 @@ const drawn = (color: Colour, changes: Partial<LayerSetting> = {}): LayerSetting
 });
 const CLOSE = { x: CENTER[0], y: CENTER[1], wkid: 3857, scale: 400_000 };
 
-type Harness = { view: MapViewPage };
 type Remote = {
   [Name in keyof MapViewPage]: MapViewPage[Name] extends (...args: infer Args) => infer Result
     ? (...args: Args) => Promise<Awaited<Result>>
@@ -72,19 +72,20 @@ type Remote = {
 /** The functions of the page, called from here. */
 const remote = (page: Page) =>
   new Proxy({} as Remote, {
-    get:
-      (_, name: string) =>
-      (...args: unknown[]) =>
-        page.evaluate(
-          ([name, args]) =>
-            (
-              (window as unknown as Harness).view as unknown as Record<
-                string,
-                (...args: unknown[]) => unknown
-              >
-            )[name]?.(...args),
-          [name, args] as const,
-        ),
+    // Not a promise, for `await`.
+    get: (_, name: string) =>
+      name === 'then'
+        ? undefined
+        : (...args: unknown[]) =>
+            page.evaluate(
+              ([name, args]) => {
+                const { view } = window as unknown as {
+                  view: Record<string, (...args: unknown[]) => unknown>;
+                };
+                return view[name]?.(...args);
+              },
+              [name, args] as const,
+            ),
   });
 async function begin(page: Page, frame: [number, number] = [180, 120]): Promise<Remote> {
   await page.setViewportSize({ width: 1100, height: 760 });
@@ -269,6 +270,13 @@ test('tiles that are redirected are said to be those of the background', async (
   await moved(page, /\/VectorTileServer\/tile\//);
   expect(await view.open(STATE)).toBe('done');
   expect(await view.told()).toEqual([['redirected', null]]);
+});
+test('vector tiles among the layers have the address of their service', async ({ page, maps }) => {
+  const view = await begin(page);
+  const tiles = { id: 'tiles', title: 'Tiles', layerType: 'VectorTileLayer', styleUrl: STYLE };
+  const webmap = maps.addWebMap('With vector tiles', { operationalLayers: [tiles] });
+  expect(await view.open({ ...STATE, webmap, extent: CLOSE })).toBe('done');
+  expect(await facts(view, 'tiles')).toMatchObject({ url: VECTOR_TILES, sublayers: [], problem: null });
 });
 test('a web map that cannot be read fails at once, and leaves nothing', async ({ page, maps }) => {
   const view = await begin(page);
