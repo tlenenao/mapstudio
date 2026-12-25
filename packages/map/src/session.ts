@@ -5,7 +5,16 @@ import { requestConfig } from '@arcgis/core/request/config.js';
 import { getPreferredUrl } from '@arcgis/core/request/preferredHosts.js';
 import esriRequest from '@arcgis/core/request.js';
 import { type MapError, mapError } from './errors.ts';
-import { guard, type Identity, lastCheck, type MapSetup, register, signing, type Told } from './guards.ts';
+import {
+  guard,
+  type Identity,
+  lastCheck,
+  type MapSetup,
+  register,
+  signing,
+  type Told,
+  watchTraffic,
+} from './guards.ts';
 
 export type { MapSetup } from './guards.ts';
 
@@ -26,6 +35,9 @@ const listenIn =
 export const onReturn = listenIn(returns);
 /** At the end of each request of the SDK: a view says nothing of those that fail. Returns what stops it. */
 export const onAnswer = listenIn(readers);
+const traffic = watchTraffic(Date.now);
+/** Whether a request is still waiting for a server that says nothing. */
+export const { isSilent } = traffic;
 let unsubscribe: (() => void) | undefined;
 
 function install(setup: MapSetup): void {
@@ -36,7 +48,8 @@ function install(setup: MapSetup): void {
   const interceptor = signing(identity, setup, esriRequest as never, (...answer) => {
     for (const read of readers) read(...answer);
   });
-  config.request.interceptors.push(interceptor as never);
+  const before: typeof interceptor.before = (params) => traffic.during(() => interceptor.before(params));
+  config.request.interceptors.push({ ...interceptor, before } as never);
 }
 
 /** Once for the page, before any other call. A second call with another person replaces the first. */

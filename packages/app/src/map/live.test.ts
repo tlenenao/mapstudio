@@ -144,8 +144,8 @@ test('another zoom of the page is drawn again when live, and not for a picture',
 });
 test('the map that is chosen does not wait for the pictures', async () => {
   const { live, calls, gates, opened } = liveWith(3);
-  gates.set('a', new Promise((resolve) => setTimeout(resolve, 20)));
-  await Promise.resolve();
+  gates.set('a', new Promise((resolve) => setTimeout(resolve, 30)));
+  await settled();
   await live.activate('b');
   expect(opened()).toEqual(['b']);
   expect(calls.filter((call) => call.startsWith('open'))[1]).toBe('open b');

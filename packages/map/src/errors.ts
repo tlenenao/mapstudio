@@ -4,6 +4,8 @@ export type MapErrorCode =
   | 'redirected'
   | 'not-found'
   | 'unreachable'
+  // Every server answers, and the map is still not drawn.
+  | 'too-heavy'
   | 'unsupported'
   | 'sdk-missing'
   | 'print-failed'

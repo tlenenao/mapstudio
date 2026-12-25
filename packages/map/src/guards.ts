@@ -190,6 +190,27 @@ export function guard(identity: Identity, setup: MapSetup): void {
   };
 }
 
+// The browser sends a few requests at once: one of a heavy map may wait for its turn, while others are answered.
+const SILENT = 5000;
+/** Tells a server that does not answer from a map with too much to ask, or to draw. */
+export function watchTraffic(now: () => number) {
+  let waiting = 0;
+  let last = now();
+  return {
+    async during<T>(send: () => Promise<T>): Promise<T> {
+      waiting++;
+      last = now();
+      try {
+        return await send();
+      } finally {
+        waiting--;
+        last = now();
+      }
+    },
+    isSilent: () => waiting > 0 && now() - last > SILENT,
+  };
+}
+
 /** `error` null: it was answered. */
 export type Told = (url: string, query: Options['query'], error: unknown) => void;
 

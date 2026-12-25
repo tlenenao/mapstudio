@@ -10,7 +10,7 @@ import { groundFactor, type LayerFacts, type MapExtent, type PrintFacts, viewSca
 import { MapError, mapError } from './errors.ts';
 import type { AnyLayer } from './facts.ts';
 import { openSheet, type Sheet, writtenOf } from './layers.ts';
-import { lacksFiles, onReturn, tell } from './session.ts';
+import { isSilent, lacksFiles, onReturn, tell } from './session.ts';
 import { fittingScale, isTrueToScale, type MapState } from './state.ts';
 
 export type OpenMap = {
@@ -22,6 +22,8 @@ export type OpenMap = {
   movable(onMove: ((extent: MapExtent) => void) | null): void;
   /** From the bottom to the top, groups included, then those of the state that are not there. */
   layers(): readonly LayerFacts[];
+  /** False: it has one, which is not there or not whole. */
+  hasBackground(): boolean;
   /** `drawingInfo.renderer` of the web map, or of the service. Null: none. */
   original(key: string): unknown;
   printFacts(): PrintFacts;
@@ -66,7 +68,8 @@ async function within<T>(
   } catch (error) {
     signal.throwIfAborted();
     if (!limit.aborted) throw mapError(error);
-    throw new MapError('unreachable', waiting(), 'too long');
+    // No layer is to blame for the weight of them all.
+    throw isSilent() ? new MapError('unreachable', waiting(), 'too long') : new MapError('too-heavy');
   } finally {
     clearTimeout(asking);
     all.removeEventListener('abort', stop);
@@ -320,6 +323,7 @@ export async function openMap(
       if (listener) live.view.focus();
     },
     layers: () => live.sheet.facts(),
+    hasBackground: () => live.sheet.backgroundProblem() === null,
     original: (key) => live.sheet.original(key),
     printFacts: () => live.sheet.printFacts(),
     attributions: () => live.view.attributionItems.map(({ text }) => text),
