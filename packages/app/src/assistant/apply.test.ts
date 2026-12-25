@@ -1,6 +1,7 @@
 import {
   type Action,
   type Block,
+  blocksOfSlot,
   type ChartKind,
   type Definition,
   type Entity,
@@ -10,6 +11,9 @@ import {
   pageOf,
   parseDefinition,
   prepareCharts,
+  slotIdSchema,
+  TEMPLATES,
+  templateOf,
   type Zoning,
 } from '@mapstudio/core';
 import { HOSTILE } from '@mapstudio/core/testing';
@@ -275,6 +279,37 @@ describe('a table of the catalogue', () => {
     });
   });
 });
+describe('new data in the slot that is asked for', () => {
+  const REFS = ['grid@1', ...TEMPLATES.map(({ ref }) => ref)];
+  const bare = parseDefinition(definitionOf(textBlock('text-1', 'banner', 0)));
+  test.each(REFS)('%s: every slot, first and after others', (ref) => {
+    expect(templateOf(ref)).not.toBeNull();
+    for (const from of [bare, base])
+      for (const as of ['kpi', 'chart'] as const)
+        for (const slot of slotIdSchema.options) {
+          const page = parseDefinition({ ...from, template: { ...from.template, ref } });
+          const action: Action = { do: 'add-data', as, indicator: 'delays@2', slot, kind: null };
+          const next = edited(page, applied(action, page).recipe);
+          const there = blocksOfSlot(pageOf(next), slot).filter(
+            (block) => !(block.type === 'text' && block.role === 'sources'),
+          );
+          expect(there.at(-1)?.id, `${as} in ${slot}`).toBe('new-1');
+          // Each slot still counts from 0, without a gap.
+          for (const one of slotIdSchema.options) {
+            const orders = blocksOfSlot(pageOf(next), one).map(({ placement }) => placement.order);
+            expect(orders).toEqual(orders.map((_, i) => i));
+          }
+        }
+  });
+  test.each(REFS)('%s: without one, where the button puts it', (ref) => {
+    const page = parseDefinition({ ...base, template: { ...base.template, ref } });
+    const action: Action = { do: 'add-data', as: 'chart', indicator: 'delays@2', slot: null, kind: null };
+    expect(edited(page, applied(action, page).recipe)).toEqual(
+      edited(page, (draft) => insertData(draft, dataBlock('chart', 'new-1', DELAYS), 'new-2')),
+    );
+  });
+});
+
 describe('limits', () => {
   it('brings the sources with the first data, and leaves them after the last', () => {
     const add: Action = { do: 'add-data', as: 'kpi', indicator: 'repairs@1', slot: null, kind: null };

@@ -99,8 +99,9 @@ const APPLIERS: { [N in ActionName]?: Applier<Named<N>> } = {
       recipe: (draft) => {
         const block = dataBlock(as, id, indicator);
         if (form && block.type === 'chart') draw(block, form, indicator);
-        if (slot && block.placement.mode === 'grid') block.placement.slot = slot;
         insertData(draft, block, sourcesId);
+        // The template chose the slot of the block: the one that was asked for comes after, as by hand.
+        if (slot) moveBlock(draft, id, slot, Number.POSITIVE_INFINITY);
       },
     };
   },
