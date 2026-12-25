@@ -2,6 +2,7 @@ import {
   type Block,
   type BlockOf,
   blocksOfSlot,
+  bodyOf,
   type ChartInput,
   type ComputedBlock,
   type ComputedDocument,
@@ -12,7 +13,6 @@ import {
   type FontFamily,
   type FrozenParagraph,
   figureProblem,
-  type Grid,
   hiddenAnnotations,
   layoutPage,
   missingGlyphs,
@@ -122,19 +122,20 @@ async function layOut(
     }),
   };
   for (;;) {
-    const unknown: { key: string; block: Block; width: number; grid: Grid }[] = [];
+    const unknown: { key: string; block: Block; width: number; body: number }[] = [];
     const layout = layoutPage(inside, template, format, density, (block, width, grid) => {
       if (block.type !== 'text') return 0;
-      const key = `${block.id} ${width} ${grid.body}`;
+      const body = bodyOf(definition, block.id, grid);
+      const key = `${block.id} ${width} ${body}`;
       const height = heights.get(key);
-      if (height === undefined) unknown.push({ key, block, width, grid });
+      if (height === undefined) unknown.push({ key, block, width, body });
       return height ?? 0;
     });
     if (unknown.length === 0) return layout;
-    for (const { key, block, width, grid } of unknown) {
+    for (const { key, block, width, body } of unknown) {
       if (block.type !== 'text') continue;
       const { text, role } = block;
-      heights.set(key, heightOf(await measurer.freeze({ text, role, width, theme, body: grid.body })));
+      heights.set(key, heightOf(await measurer.freeze({ text, role, width, theme, body })));
     }
   }
 }
@@ -290,9 +291,13 @@ export async function compose(
     const old = before.get(block.id);
     const rect = layout.rects[block.id] as Rect;
     const data = dataOf(block);
-    // In the grid of the first pages, a figure keeps the size it had.
-    const isHero = template.even && block.placement.mode === 'grid' && block.placement.slot === 'hero';
-    const content = await contentOf(block, { rect, grid: layout.grid, theme, data, measurer, isHero });
+    const { placement } = block;
+    const content = await contentOf(block, {
+      ...{ rect, theme, data, measurer },
+      grid: { ...layout.grid, body: bodyOf(definition, block.id, layout.grid) },
+      // In the grid of the first pages, a figure keeps the size it had.
+      ...(template.even && { isHero: placement.mode === 'grid' && placement.slot === 'hero' }),
+    });
     const next: ComputedBlock = {
       id: block.id,
       rect: { ...rect },

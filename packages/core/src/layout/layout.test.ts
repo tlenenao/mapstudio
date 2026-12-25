@@ -614,8 +614,28 @@ test('texts of a stack whose heights are known follow each other', () => {
   const { grid, rects } = run(10);
   expect(rects.subtitle?.y).toBeCloseTo((rects.title?.y ?? 0) + 10 + 0.4 * grid.gutter, 6);
   expect(rects.title?.height).toBe(10);
-  // Too high together, or not known yet: a row each.
-  for (const height of [20, 0]) expect(run(height).rects.title?.height).toBeCloseTo(grid.cellHeight, 6);
+  // Not known yet: a row each. Too high together: they share the slot, and are said to be too long.
+  expect(run(0).rects.title?.height).toBeCloseTo(grid.cellHeight, 6);
+  const { rects: cut, slots, overflowing } = run(20);
+  const area = rectOf(grid, slots.banner);
+  expect((cut.subtitle?.y ?? 0) + (cut.subtitle?.height ?? 0)).toBeCloseTo(area.y + area.height, 6);
+  expect(overflowing).toEqual(['title', 'subtitle']);
+});
+test('a text has the rows that it needs, and the rest goes to what can use them', () => {
+  const template = later({ even: true });
+  const p = page(chart('c'), words('t', 1, 'main'));
+  const rowsOf = (height: number) => {
+    const { grid, rects, overflowing } = layoutPage(p, template, 'a4-portrait', 'standard', ({ type }) =>
+      type === 'text' ? height : 0,
+    );
+    const rows = ({ height }: Rect) => Math.round((height + grid.gutter) / (grid.cellHeight + grid.gutter));
+    return [rows(rects.c as Rect), rows(rects.t as Rect), overflowing.length];
+  };
+  expect([5, 40, 80].map(rowsOf)).toEqual([
+    [9, 1, 0],
+    [7, 3, 0],
+    [5, 5, 0],
+  ]);
 });
 
 test('a rectangle out of the page is brought back, and one that is inside does not move', () => {

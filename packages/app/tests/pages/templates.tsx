@@ -125,12 +125,11 @@ function contentOf({ template, content }: Shown): { blocks: Block[]; results: Ma
     const [short, long, total, unit, decimals] = FIGURES[rank % FIGURES.length] as (typeof FIGURES)[number];
     const name = isLong ? long : short;
     if (kind === 'figure') {
-      const before = { period: { from: '2023-01-01', to: '2023-12-31' }, total: total * 0.92, points: [] };
       give(
         resultOf({
           ...{ name, total, unit, decimals, points: [], grouping: { kind: 'none' }, direction: 'up-is-good' },
-          ...{ compare: 'previous-year', previous: before },
-        } as Partial<DataResult>),
+          ...{ compare: 'previous-year', previousTotal: total * 0.92 },
+        }),
       );
       blocks.push({
         ...base,

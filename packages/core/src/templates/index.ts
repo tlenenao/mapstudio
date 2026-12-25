@@ -3,14 +3,13 @@ import type { Angle } from '../facts/index.ts';
 import {
   blocksOfSlot,
   GRID_TEMPLATE,
-  type Preferred,
-  preferredOf,
+  type Grid,
+  type PageShape,
   type Template,
   type Want,
 } from '../layout/index.ts';
 import {
   type Block,
-  type BlockType,
   type Definition,
   type Density,
   pageOf,
@@ -31,7 +30,10 @@ const [title, subtitle, sources] = [
 ];
 
 type Most = [airy: number, standard: number, dense: number];
-type Sizes = Partial<Record<BlockType, Preferred>>;
+/** Columns of a chart or of a table. */
+type Widths = Record<PageShape, number>;
+const TWO: Widths = { tall: 6, square: 6, wide: 4, strip: 2 };
+const ONE: Widths = { tall: 12, square: 12, wide: 12, strip: 12 };
 const template = (
   id: string,
   name: string,
@@ -39,17 +41,23 @@ const template = (
   [airy, standard, dense]: Most,
   shapes: Shapes,
   wants: Want[],
-  sizes: Sizes = {},
+  widths: Widths = ONE,
 ): Template => ({
   ref: `${id}@1`,
   ...{ name, angle, stacked: ['banner'], even: true },
   maxBlocks: { airy, standard, dense } satisfies Record<Density, number>,
   wants: [title, subtitle, ...wants, sources],
   slots: (format, isEmpty) => slotsFrom(shapes, format, isEmpty),
-  // Narrow enough for three figures beside the hero.
-  preferred: ({ type }, shape) =>
-    sizes[type] ??
-    (type === 'kpi' ? { cols: shape === 'strip' ? 2 : 2.5, rows: 2 } : preferredOf({ type }, shape)),
+  preferred: (block, shape) => {
+    // Narrow enough for three figures beside the hero.
+    if (block.type === 'kpi') return { cols: shape === 'strip' ? 1.5 : 2.5, rows: 2 };
+    const { cols, rows } = GRID_TEMPLATE.preferred(block, shape);
+    const width = widths[shape];
+    return {
+      cols: block.type === 'text' ? Math.min(shape === 'strip' ? 2 : 5, width) : cols < 6 ? cols : width,
+      rows,
+    };
+  },
 });
 
 type Body = Parameters<typeof rows>[number];
@@ -66,7 +74,7 @@ const column = (width: number, hero: number, isLeft: boolean, isAlone: boolean) 
 const figures = (hero: number) => cols(hero, 'hero', 0, 'side');
 /** Too low for a title over the rest. */
 const strip = (...body: Body[]) => cols(3, rows(0, 'banner', 1, 'footer'), ...body);
-const stripWithColumn = () => strip(0, 'main', 4, rows(2, 'hero', 0, 'side'));
+const stripWithColumn = () => strip(0, 'main', 3, rows(2, 'hero', 0, 'side'));
 
 // Published: a change makes `overview@2`, and the first one stays for the pages that use it.
 export const TEMPLATES: readonly Template[] = [
@@ -89,6 +97,7 @@ export const TEMPLATES: readonly Template[] = [
       maybe('main', 'chart', 'over-time'),
       maybe('main', 'takeaways'),
     ],
+    TWO,
   ),
   template(
     'change',
@@ -97,8 +106,8 @@ export const TEMPLATES: readonly Template[] = [
     [6, 8, 10],
     {
       tall: (_, count) => under(2, rows(0, 'main', count > 16 ? 6 : 4, figures(4))),
-      square: () => under(2, rows(0, 'main', 3, figures(4))),
-      wide: (isEmpty, count) => underLow(count, column(3, 3, false, isEmpty('side'))),
+      square: () => under(2, rows(0, 'main', 4, figures(4))),
+      wide: (isEmpty, count) => underLow(count, column(4, 2, false, isEmpty('side'))),
       strip: stripWithColumn,
     },
     [
@@ -107,7 +116,6 @@ export const TEMPLATES: readonly Template[] = [
       maybe('side', 'figure'),
       maybe('side', 'takeaways'),
     ],
-    { chart: { cols: 12, rows: 6 } },
   ),
   template(
     'comparison',
@@ -126,7 +134,6 @@ export const TEMPLATES: readonly Template[] = [
       maybe('side', 'map', 'where'),
       maybe('side', 'takeaways'),
     ],
-    { chart: { cols: 8, rows: 4 } },
   ),
   template(
     'portrait',
@@ -134,11 +141,12 @@ export const TEMPLATES: readonly Template[] = [
     'portrait',
     [8, 10, 12],
     {
-      tall: (_, count) => under(2, rows(count > 16 ? 7 : 6, figures(6), 0, 'main')),
-      square: () => under(2, rows(5, figures(6), 0, 'main')),
-      wide: (_, count) =>
+      tall: (isEmpty, count) =>
+        under(2, rows(isEmpty('hero') ? 3 : count > 16 ? 7 : 6, figures(6), 0, 'main')),
+      square: (isEmpty) => under(2, rows(isEmpty('hero') ? 3 : 5, figures(6), 0, 'main')),
+      wide: () =>
         rows(
-          ...[0, cols(4, rows(3, 'banner', 0, 'hero'), 0, rows(count > 8 ? 4 : 3, 'side', 0, 'main'))],
+          ...[0, cols(4, rows(3, 'banner', 0, 'hero'), 0, rows(3, 'side', 0, 'main'))],
           ...[1, 'footer' as const],
         ),
       strip: () => strip(3, 'hero', 0, rows(2, 'side', 0, 'main')),
@@ -150,6 +158,7 @@ export const TEMPLATES: readonly Template[] = [
       maybe('main', 'chart', 'who-leads', 2),
       maybe('main', 'takeaways'),
     ],
+    TWO,
   ),
   template(
     'figure',
@@ -157,8 +166,8 @@ export const TEMPLATES: readonly Template[] = [
     'figure',
     [4, 5, 6],
     {
-      tall: (_, count) => under(2, rows(0, 'hero', count > 16 ? 6 : 5, cols(0, 'main', 4, 'side'))),
-      square: () => under(2, rows(0, 'hero', 4, cols(0, 'main', 4, 'side'))),
+      tall: (_, count) => under(2, rows(count > 16 ? 8 : 6, 'hero', 0, cols(0, 'main', 4, 'side'))),
+      square: () => under(2, rows(5, 'hero', 0, cols(0, 'main', 4, 'side'))),
       wide: (_, count) => underLow(count, cols(7, 'hero', 0, rows(0, 'main', 2, 'side'))),
       strip: () => strip(5, 'hero', 0, rows(0, 'main', 2, 'side')),
     },
@@ -180,9 +189,8 @@ export const TEMPLATES: readonly Template[] = [
       want('main', 'chart', 'who-leads'),
       maybe('side', 'map', 'where'),
       maybe('side', 'takeaways'),
-      maybe('side', 'note'),
+      maybe('footer', 'note'),
     ],
-    { chart: { cols: 12, rows: 6 } },
   ),
   template(
     'map',
@@ -190,8 +198,8 @@ export const TEMPLATES: readonly Template[] = [
     'place',
     [5, 6, 8],
     {
-      tall: () => under(2, rows(0, 'main', 3, figures(6))),
-      square: () => under(2, rows(0, 'main', 3, figures(6))),
+      tall: () => under(2, rows(0, 'main', 4, figures(4))),
+      square: () => under(2, rows(0, 'main', 4, figures(4))),
       wide: () => rows(0, cols(4, rows(3, 'banner', 2, 'hero', 0, 'side'), 0, 'main'), 1, 'footer'),
       strip: stripWithColumn,
     },
@@ -201,7 +209,6 @@ export const TEMPLATES: readonly Template[] = [
       maybe('side', 'figure'),
       maybe('side', 'takeaways'),
     ],
-    { chart: { cols: 12, rows: 6 }, map: { cols: 12, rows: 6 } },
   ),
   template(
     'report',
@@ -212,7 +219,7 @@ export const TEMPLATES: readonly Template[] = [
       tall: () => under(2, rows(2, 'hero', 0, cols(0, 'main', 4, 'side'))),
       square: () => under(2, rows(2, 'hero', 0, cols(0, 'main', 4, 'side'))),
       wide: (_, count) => underLow(count, cols(3, 'hero', 0, 'main', 3, 'side')),
-      strip: () => strip(3, 'hero', 0, 'main', 2, 'side'),
+      strip: () => strip(2, 'hero', 0, 'main', 2, 'side'),
     },
     [
       want('hero', 'takeaways'),
@@ -221,11 +228,23 @@ export const TEMPLATES: readonly Template[] = [
       maybe('main', 'chart', 'who-leads'),
       maybe('main', 'table', 'who-leads'),
       maybe('side', 'figure', null, 3),
-      maybe('side', 'note'),
+      maybe('footer', 'note'),
     ],
-    { chart: { cols: 4, rows: 3 }, table: { cols: 4, rows: 3 } },
+    { tall: 4, square: 4, wide: 3, strip: 2.5 },
   ),
 ];
+
+// Large enough beside a figure that takes half of the page.
+const LARGER = 1.5;
+/** The size of a text, which this template may write larger. */
+export const bodyOf = ({ template, pages }: Definition, id: string, { body }: Grid): number =>
+  template.ref === 'figure@1' &&
+  pages[0]?.blocks.some(
+    ({ id: one, type, placement }) =>
+      one === id && type === 'text' && placement.mode === 'grid' && placement.slot === 'main',
+  )
+    ? LARGER * body
+    : body;
 
 export const templateOf = (ref: string): Template | null =>
   [...TEMPLATES, GRID_TEMPLATE].find((one) => one.ref === ref) ?? null;

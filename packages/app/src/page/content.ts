@@ -31,7 +31,7 @@ export type ContentContext = {
   theme: PageTheme;
   data: BlockData | null;
   measurer: Measurer;
-  // The figure that stands out: as large as its frame allows.
+  // The figure that stands out is as large as its frame allows, and the others of one row have one size.
   isHero?: boolean;
 };
 /** The drawing of a block: how it was made, and where it is in the frame. */
@@ -229,7 +229,11 @@ async function dataContent(
     body: isHero && block.type === 'kpi' ? Math.min(Math.max(largest, body), 3 * body) : body,
     // As `figureOf` writes it.
     measureText: isFigure
-      ? (text, font) => measureText(text, font.weight === 700 ? { ...font, family: theme.fonts.title } : font)
+      ? (text, font) => {
+          if (font.weight !== 700) return measureText(text, font);
+          const width = (text: string) => measureText(text, { ...font, family: theme.fonts.title });
+          return isHero === undefined ? width(text) : Math.max(width(text), width(USUAL));
+        }
       : measureText,
     theme: data?.status === 'loading' ? paler(drawn) : drawn,
   };
@@ -273,6 +277,8 @@ async function dataContent(
   return { kind: 'drawing', caption, drawingRect: { x: 0, y: 0, width, height }, drawing: whole };
 }
 
+// As wide as most values.
+const USUAL = '88,8 %';
 const isPlain = (shape: BlockOf<'shape'>['shape']) => shape === 'rectangle' || shape === 'line';
 export async function contentOf(block: Block, context: ContentContext): Promise<ComputedBlock['content']> {
   const { rect, grid, theme, measurer } = context;

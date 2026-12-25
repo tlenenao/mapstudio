@@ -1,4 +1,5 @@
 import {
+  bodyOf,
   type ComputedBlock,
   convert,
   type Definition,
@@ -537,7 +538,7 @@ export function Canvas({
               text={block.text}
               role={block.role}
               theme={composition.document.theme}
-              body={composition.layout.grid.body}
+              body={bodyOf(composition.definition, id, composition.layout.grid)}
               onChange={(text) => write(id, text)}
               onUndo={() => run({ kind: 'undo' }, true)}
               onRedo={() => run({ kind: 'redo' }, true)}

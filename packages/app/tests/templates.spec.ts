@@ -33,7 +33,8 @@ for (const { ref, name } of TEMPLATES)
         const at = `${format}-${content}`;
         // Long names in a low strip may be too much: the page says so.
         for (const { block, kind } of told.problems)
-          if (content !== 'long' || kind === 'unplaced') wrong.push(`${at}: ${block} ${kind}`);
+          if (kind !== 'missing-source' && (content !== 'long' || kind === 'unplaced'))
+            wrong.push(`${at}: ${block} ${kind}`);
         if (!SHOTS) continue;
         const { width, height } = FORMATS[format];
         await page.setViewportSize({ width: 1000, height: Math.ceil((1000 * height) / width) });

@@ -37,7 +37,8 @@ export type Template = {
   preferred(block: Block, shape: PageShape): Preferred;
   // Here each text takes a row of its own, if there are enough rows.
   stacked: readonly SlotId[];
-  // Blocks of one kind share the width and the rows of their slot in equal parts, which may be parts of a cell.
+  // Blocks of one kind share the width and the rows of their slot in equal parts, which may be parts of a cell, and
+  // a text has at least the rows that it needs.
   even: boolean;
   // Blocks of content. Beyond it, `PageLayout.crowded`.
   maxBlocks: Readonly<Record<Density, number>>;
