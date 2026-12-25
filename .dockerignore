@@ -10,7 +10,10 @@
 !packages/render
 !packages/server
 !packages/ui
+!packages/map
 !scripts/licenses.mjs
+!scripts/sdk-assets.mjs
+packages/app/public/sdk
 **/node_modules
 **/*.test.ts
 **/dist

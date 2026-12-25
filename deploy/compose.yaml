@@ -17,7 +17,10 @@ services:
   server:
     <<: *hardened
     image: mapstudio-server
-    build: { context: .., dockerfile: deploy/server.Dockerfile }
+    build:
+      context: ..
+      dockerfile: deploy/server.Dockerfile
+      args: { MAP_RESOURCES: "${MAP_RESOURCES:-absent}" }
     environment:
       PORT: "21000"
       DATABASE_URL: postgres://mapstudio@database:5432/mapstudio

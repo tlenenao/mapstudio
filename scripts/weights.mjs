@@ -6,20 +6,45 @@ import { parseArgs } from 'node:util';
 import { brotliCompressSync } from 'node:zlib';
 
 const pictograms = 'src/icons/data.json';
+const shapes = '../core/src/charts/shapes';
+const basicCharts = `${shapes}/basic.ts`;
+const otherCharts = ['amounts', 'time', 'relations', 'dots', 'maps'].map(
+  (family) => `${shapes}/${family}.ts`,
+);
+// The highlight, the annotations and the small multiples.
+const chartOptions = '../core/src/charts/annotate.ts';
+const editor = [
+  ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/blocks/BlockPanel.tsx'],
+  ...['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx', 'src/panel/PagePanel.tsx'],
+];
 // The modules of each screen, with their static imports and the Workers they start. A module loaded on demand counts only if named here.
 const budgets = [
   { screen: 'library', limit: 150, modules: ['index.html', 'src/routes/Library.tsx'] },
+  { screen: 'editor', limit: 350, modules: editor },
+  // Most pages have one: on demand, but not free.
+  { screen: 'editor, with a basic chart', limit: 350, modules: [...editor, basicCharts] },
+  // Only told: few pages ask for them.
   {
-    screen: 'editor',
-    limit: 350,
-    modules: [
-      ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/blocks/BlockPanel.tsx'],
-      ...['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx'],
-    ],
+    screen: 'editor, with a basic chart and its options',
+    limit: Number.POSITIVE_INFINITY,
+    modules: [...editor, basicCharts, chartOptions],
+  },
+  // Once a chart is selected. Only told: what a page needs is above.
+  {
+    screen: 'editor, with every chart',
+    limit: Number.POSITIVE_INFINITY,
+    modules: [...editor, basicCharts, chartOptions, ...otherCharts],
   },
   { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
+  // Asked for as soon as the list is there: on demand, but not free.
+  {
+    screen: 'admin, a form open',
+    limit: 200,
+    modules: ['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+  },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];
+const maps = '../map/src/index.ts';
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -27,7 +52,10 @@ const { positionals, values } = parseArgs({
 });
 const dist = positionals[0];
 if (!dist) throw new Error('Usage: node scripts/weights.mjs <dist> [--pending <module>]...');
-const manifest = JSON.parse(readFileSync(join(dist, '.vite/manifest.json'), 'utf8'));
+const readJson = (name) => JSON.parse(readFileSync(join(dist, '.vite', name), 'utf8'));
+const manifest = readJson('manifest.json');
+// The files that hold a part of the SDK of the maps, written by the build.
+const sdk = new Set(readJson('sdk.json'));
 
 // The build writes no Brotli file when it would be larger: the source is then what is sent.
 function kilobytes(file) {
@@ -55,6 +83,38 @@ function addFiles(module, files) {
   }
 }
 
+// The static imports from a module to the SDK, or null.
+function pathToSdk(module, seen = new Set()) {
+  seen.add(module);
+  if (sdk.has(manifest[module].file)) return [module];
+  for (const imported of manifest[module].imports ?? []) {
+    const path = seen.has(imported) ? null : pathToSdk(imported, seen);
+    if (path) return [module, ...path];
+  }
+  return null;
+}
+
+const screens = Object.keys(manifest).filter(
+  (name) => name === 'index.html' || name.startsWith('src/routes/'),
+);
+for (const module of new Set([...screens, ...budgets.flatMap(({ modules }) => modules)])) {
+  const path = Object.hasOwn(manifest, module) && pathToSdk(module);
+  if (!path) continue;
+  console.error(`${module}: the SDK of the maps must load on demand: ${path.join(' > ')}`);
+  process.exitCode = 1;
+}
+if (Object.hasOwn(manifest, maps)) {
+  // Over the first page, and without what the SDK loads by itself when it draws.
+  const first = new Map();
+  addFiles('index.html', first);
+  const files = new Map(first);
+  addFiles(maps, files);
+  const total = [...files.keys()]
+    .filter((file) => !first.has(file))
+    .reduce((sum, file) => sum + kilobytes(file), 0);
+  console.log(`maps SDK: ${total.toFixed(1)} KB, no limit`);
+} else console.log('maps SDK: not in this build');
+
 for (const { screen, limit, modules } of budgets) {
   const files = new Map();
   for (const module of modules) {
@@ -71,7 +131,8 @@ for (const { screen, limit, modules } of budgets) {
   }
   const weights = [...files].map(([file, module]) => ({ module, weight: kilobytes(file) }));
   const total = weights.reduce((sum, { weight }) => sum + weight, 0);
-  const summary = `${screen}: ${total.toFixed(1)} KB of ${limit}`;
+  const allowed = Number.isFinite(limit) ? ` of ${limit}` : ', no limit';
+  const summary = `${screen}: ${total.toFixed(1)} KB${allowed}`;
   if (total <= limit) {
     console.log(summary);
     continue;

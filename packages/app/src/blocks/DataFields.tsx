@@ -227,6 +227,8 @@ function GroupFields({
         onChange={(key) =>
           edit((data) => {
             data.groupBy = groupOf(key, data.groupBy.kind === 'dimension' ? data.groupBy.limit : 10);
+            // The second grouping needs a first one.
+            if (data.groupBy.kind === 'none') data.splitBy = null;
           })
         }
       />

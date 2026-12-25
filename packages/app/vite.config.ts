@@ -1,17 +1,75 @@
+import { execFileSync } from 'node:child_process';
 import { globSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { securityHeaders } from '@mapstudio/core';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { compress } from './compress.ts';
 
 const root = import.meta.dirname;
+
+// `included` puts the SDK of the maps in the build, by the choice of who builds it: its rights are not settled (ADR-74).
+const resources = process.env.MAP_RESOURCES ?? 'absent';
+if (!['absent', 'included'].includes(resources)) throw new Error('MAP_RESOURCES must be absent or included');
+const included = resources === 'included';
+
+const holds = (packages: RegExp, { moduleIds }: { moduleIds: string[] }) =>
+  moduleIds.some((id) => packages.test(id));
+// What is under the licence of Esri, and amCharts, which comes with it.
+const ESRI = /[/\\](@arcgis|@esri[/\\]calcite-components)[/\\]/;
+const AMCHARTS = /[/\\]@amcharts[/\\]/;
+
+function maps(): Plugin {
+  return {
+    name: 'maps',
+    enforce: 'pre',
+    // Served under /sdk, like all of `public`.
+    buildStart() {
+      if (included)
+        execFileSync(process.execPath, [resolve(root, '../../scripts/sdk-assets.mjs'), `${root}/public/sdk`]);
+    },
+    // Without the maps, their package is an empty module: `'openMap' in module` tells the two apart.
+    resolveId: (id) => (!included && id === '@mapstudio/map' ? '\0no-maps' : null),
+    load: (id) => (id === '\0no-maps' ? 'export {};' : null),
+    // Read by scripts/weights.mjs.
+    generateBundle(_options, bundle) {
+      const files = Object.values(bundle).filter(
+        (file) => file.type === 'chunk' && (holds(ESRI, file) || holds(AMCHARTS, file)),
+      );
+      const source = JSON.stringify(files.map(({ fileName }) => fileName));
+      this.emitFile({ type: 'asset', fileName: '.vite/sdk.json', source });
+    },
+  };
+}
+
+// Zod can also write its schemas in JSON Schema. The application never asks, and it was 2.4 KB of every screen.
+const TO_JSON_SCHEMA = /[/\\]zod[/\\]v4[/\\]core[/\\]to-json-schema\.js$/;
+const withoutJsonSchema: Plugin = {
+  name: 'without-json-schema',
+  enforce: 'pre',
+  load(id) {
+    if (!TO_JSON_SCHEMA.test(id)) return null;
+    // What its other files import: another name, in another version of Zod, stops the build.
+    const names = ['createStandardJSONSchemaMethod', 'createToJSONSchemaMethod', 'extractDefs', 'finalize'];
+    names.push('handleUnrepresentable', 'initializeContext', 'processSchema');
+    // The first two make a method, for whoever only validates too.
+    const throws = '() => () => { throw new Error("not in this build"); }';
+    return names.map((name) => `export const ${name} = ${throws};`).join('\n');
+  },
+};
 
 export default defineConfig(({ mode }) => {
   const testing = mode === 'test';
   return {
     root,
-    plugins: [react(), { name: 'compress', writeBundle: ({ dir }) => dir && compress(dir) }],
+    // Only the files of the maps are there. Those left by another build must not go into one without the maps.
+    publicDir: included && 'public',
+    plugins: [
+      maps(),
+      withoutJsonSchema,
+      react(),
+      { name: 'compress', writeBundle: ({ dir }) => dir && compress(dir) },
+    ],
     build: {
       target: 'chrome158',
       // The security policy forbids data: addresses for scripts and fonts.
@@ -20,11 +78,28 @@ export default defineConfig(({ mode }) => {
       manifest: true,
       outDir: testing ? 'dist-test' : 'dist',
       rolldownOptions: {
-        input: ['index.html', ...(testing ? globSync('tests/pages/*.html', { cwd: root }) : [])].map((page) =>
-          resolve(root, page),
-        ),
+        input: [
+          'index.html',
+          ...(testing ? globSync('tests/pages/*.html', { cwd: root }) : []),
+          // Weighed before a screen asks for it. The first one that does removes this line, and the 0.4 KB that it costs.
+          ...(included ? ['../map/src/index.ts'] : []),
+        ].map((page) => resolve(root, page)),
+        // The minifier removes the notice of each file, which both licences ask to keep.
+        output: {
+          postBanner: (chunk) =>
+            [
+              holds(ESRI, chunk) && '/* COPYRIGHT Esri - /sdk/LICENSE.md */',
+              holds(AMCHARTS, chunk) && '/* amCharts, free amCharts license - /sdk/amcharts5/LICENSE */',
+            ]
+              .filter(Boolean)
+              .join('\n'),
+        },
       },
     },
     preview: { headers: securityHeaders(['https://portal.example/portal']) },
+    // React Aria speaks 34 languages, the application only one: whatever the browser asks for, it answers in French.
+    resolve: {
+      alias: [{ find: /(\/intl(?:\/.+)?)\/[a-z]{2}-[A-Z]{2}\.mjs$/, replacement: '$1/fr-FR.mjs' }],
+    },
   };
 });

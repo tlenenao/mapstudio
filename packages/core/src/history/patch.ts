@@ -1,14 +1,11 @@
 import { applyPatches as applyImmer, enablePatches, type Patch, produceWithPatches } from 'immer';
 import { type Definition, DefinitionError, MAX_PATCHES, parseDefinition } from '../schema/index.ts';
-import type { JsonPatch } from './patch-schema.ts';
+import { type JsonPatch, pointerOf } from './patch-schema.ts';
 
 enablePatches();
 
 type Json = Extract<JsonPatch, { op: 'add' }>['value'];
 
-/** The JSON Pointer of a path. */
-export const pointerOf = (path: readonly PropertyKey[]) =>
-  path.map((key) => `/${String(key).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
 const decode = (pointer: string) =>
   pointer
     .split('/')

@@ -122,7 +122,12 @@ export function frozenLayoutOf(document: ComputedDocument): FrozenLayout {
     .flatMap((page) => page.blocks)
     .flatMap(({ content }) => {
       if (content.kind === 'text') return content.paragraphs;
-      return content.kind === 'drawing' ? content.caption : [];
+      if (content.kind !== 'drawing') return [];
+      // Always aligned to the left: only its panel moves it, and may change.
+      return content.caption.map(({ lines, ...caption }) => ({
+        ...caption,
+        lines: lines.map((line) => ({ ...line, x: 0 })),
+      }));
     });
   const byKey = new Map(paragraphs.map(({ key, height, lines }) => [key, { key, height, lines }]));
   return { version: 1, paragraphs: [...byKey.values()].slice(0, MAX_PARAGRAPHS) };

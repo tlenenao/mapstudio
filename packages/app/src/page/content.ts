@@ -2,8 +2,10 @@ import {
   type Block,
   type BlockOf,
   type ComputedBlock,
+  colorOfIndicator,
   convert,
   type DataResult,
+  DEFAULT_THEME,
   type DrawContext,
   describeChart,
   describeKpi,
@@ -11,6 +13,7 @@ import {
   inputOf,
   type PageTheme,
   type Rect,
+  readable,
   renderChart,
   renderKpi,
   type SvgNode,
@@ -68,6 +71,11 @@ function paler(theme: PageTheme): PageTheme {
   return {
     ...theme,
     series: theme.series.map(mix),
+    neutrals: theme.neutrals.map(mix),
+    palettes: {
+      sequential: theme.palettes.sequential.map(mix),
+      diverging: theme.palettes.diverging.map(mix),
+    },
     colors: {
       ...colors,
       ...{ surface: mix(colors.surface), text: mix(colors.text), muted: mix(colors.muted) },
@@ -77,38 +85,144 @@ function paler(theme: PageTheme): PageTheme {
   };
 }
 
+type Room = { side: number; top: number; after: number; bottom: number };
+/** Around the title and the drawing, in shares of the text size. `after`: between the two. */
+function roomOf({ ref, panel, space, strokes }: PageTheme, em: number, isTitled: boolean): Room {
+  if (ref === DEFAULT_THEME.ref) return { side: 0, top: 0, after: em / 2, bottom: 0 };
+  const pad = space * em;
+  if (panel === 'none') return { side: 0, top: strokes.accent + 0.4 * pad, after: 0.5 * pad, bottom: 0 };
+  if (panel === 'surface') return { side: pad, top: 0.8 * pad, after: 0.6 * pad, bottom: 0.8 * pad };
+  return isTitled
+    ? { side: pad, top: BAND * em, after: BAND * em + 0.7 * pad, bottom: 0.7 * pad }
+    : { side: pad, top: (STRIPE + 0.7) * pad, after: 0.5 * pad, bottom: 0.7 * pad };
+}
+// Of a solid panel, in shares of the text size: above and below the title, and the thickness without one.
+const BAND = 0.4;
+const STRIPE = 0.4;
+
+// Corners rounded at the top, or everywhere. A drawing has no other way to say it.
+function rounded(width: number, height: number, radius: number, isWhole: boolean, fill: string): SvgNode {
+  const r = Math.min(radius, width / 2, height / (isWhole ? 2 : 1));
+  const arc = (x: number, y: number) => `A${r},${r} 0 0 1 ${x},${y}`;
+  const foot = isWhole ? `V${height - r}${arc(width - r, height)}H${r}${arc(0, height - r)}` : `V${height}H0`;
+  const d = `M0,${r}${arc(r, 0)}H${width - r}${arc(width, r)}${foot}Z`;
+  return { tag: 'path', attributes: { d, fill }, children: [] };
+}
+/** What is behind the title and the drawing. `band`: the height of the one of the title. */
+function panelOf({ width, height }: Rect, band: number, theme: PageTheme): SvgNode[] {
+  const { panel, colors, strokes, radius } = theme;
+  const area = (height: number, fill: string): SvgNode => ({
+    tag: 'rect',
+    attributes: { x: 0, y: 0, width, height, fill },
+    children: [],
+  });
+  if (panel === 'none') return [area(Math.min(strokes.accent, height), colors.text)];
+  if (panel === 'surface') return [area(height, colors.surface)];
+  return [
+    rounded(width, height, radius, true, colors.surface),
+    rounded(width, Math.min(band, height), radius, false, colors.primary),
+  ];
+}
+
+/** A key figure in the colour of its indicator, as its charts, in the font and the weight of the titles, and in the middle of its panel. */
+function figureOf(drawing: SvgNode, theme: PageTheme, height: number, em: number, color: string): SvgNode[] {
+  const isText = (node: SvgNode | string): node is SvgNode => typeof node !== 'string' && node.tag === 'text';
+  const foot = Math.max(0, ...drawing.children.filter(isText).map(({ attributes: { y } }) => y ?? 0));
+  const down = theme.panel === 'none' ? 0 : Math.max(0, (height - foot - 0.3 * em) / 2);
+  const children = drawing.children.map((node) =>
+    isText(node) && node.attributes['font-weight'] === 700
+      ? {
+          ...node,
+          attributes: {
+            ...node.attributes,
+            'font-family': `'${theme.fonts.title}'` as const,
+            'font-weight': theme.titleWeight,
+            fill: color,
+          },
+        }
+      : node,
+  );
+  return [{ tag: 'g', attributes: { transform: `translate(0 ${down})` }, children }];
+}
+
 async function dataContent(
   block: DataBlock,
-  { rect: { width, height }, grid: { body }, theme, data, measurer }: ContentContext,
+  { rect, grid: { body }, theme, data, measurer }: ContentContext,
 ): Promise<ComputedBlock['content']> {
+  const { width, height } = rect;
+  const isFirst = theme.ref === DEFAULT_THEME.ref;
+  const isSolid = theme.panel === 'solid';
   const result = shownResult(data);
   const words = result ? titleOf(block, result) : data?.status === 'error' ? data.message : texts.loading;
-  const caption = await measurer.freeze({
+  const isTitled = result !== undefined && words !== '';
+  // Less room in a small frame.
+  const em = Math.min(convert(body, 'pt', 'mm'), width / 12, height / 6);
+  const { side, top, after, bottom } = roomOf(theme, isFirst ? convert(body, 'pt', 'mm') : em, isTitled);
+  const { colors } = theme;
+  const lines = await measurer.freeze({
     text: words ? [{ kind: result ? 'heading' : 'body', align: 'left', runs: [{ text: words }] }] : [],
-    role: result ? 'subtitle' : 'body',
-    ...{ width, theme, body },
+    role: result && isFirst ? 'subtitle' : 'body',
+    ...{ width: width - 2 * side, body },
+    // On its band, a title is written as on paper, in the colour that is read there.
+    theme:
+      isTitled && isSolid
+        ? { ...theme, panel: 'none', colors: { ...colors, text: colors.onPrimary } }
+        : theme,
   });
-  const above = caption.length > 0 ? heightOf(caption) + convert(body / 2, 'pt', 'mm') : 0;
+  const caption = lines.map((paragraph) => ({
+    ...paragraph,
+    y: paragraph.y + top,
+    lines: paragraph.lines.map((line) => ({ ...line, x: line.x + side })),
+  }));
+  const above = top + (caption.length > 0 ? heightOf(lines) + after : 0);
   // A frame lower than its title keeps a drawing, which says that it is too small.
   const y = Math.min(above, height * 0.9);
-  const size = { width, height: height - y };
-  const context: DrawContext = {
-    ...{ size, body, measureText: measurer.measureText },
-    theme: data?.status === 'loading' ? paler(theme) : theme,
+  const size = { width: width - 2 * side, height: height - y - Math.min(bottom, (height - y) / 2) };
+  const drawn: PageTheme = {
+    ...theme,
+    // The colour of its indicator comes first.
+    series: theme.series.map((_, i) => colorOfIndicator(theme, (data?.rank ?? 0) + i)),
+    // What is hollow shows what is behind.
+    colors: { ...colors, background: theme.panel === 'none' ? colors.background : colors.surface },
   };
+  const isFigure = block.type === 'kpi' && !isFirst && !!result && result.total !== null;
+  const { measureText } = measurer;
+  const context: DrawContext = {
+    ...{ size, body },
+    // As `figureOf` writes it.
+    measureText: isFigure
+      ? (text, font) => measureText(text, font.weight === 700 ? { ...font, family: theme.fonts.title } : font)
+      : measureText,
+    theme: data?.status === 'loading' ? paler(drawn) : drawn,
+  };
+  const drawing: SvgNode = !result
+    ? {
+        tag: 'svg',
+        attributes: { viewBox: `0 0 ${width} ${size.height}` },
+        children: theme.panel === 'none' ? [surface(size, theme)] : [],
+      }
+    : block.type === 'kpi'
+      ? renderKpi(block.label ?? '', result, context)
+      : renderChart(block.kind, inputOf(result, { options: block.options }), context);
+  if (isFirst) return { kind: 'drawing', caption, drawingRect: { x: 0, y, ...size }, drawing };
+  const [own = colors.text] = context.theme.series;
+  const children = isFigure
+    ? figureOf(drawing, theme, size.height, em, readable(own, context.theme.colors.background, 4.5))
+    : drawing.children;
+  const band = isTitled ? top + heightOf(lines) + BAND * em : STRIPE * em;
   return {
     kind: 'drawing',
-    caption: [...caption],
-    drawingRect: { x: 0, y, ...size },
-    drawing: !result
-      ? {
-          tag: 'svg',
-          attributes: { viewBox: `0 0 ${width} ${size.height}` },
-          children: [surface(size, theme)],
-        }
-      : block.type === 'kpi'
-        ? renderKpi(block.label ?? '', result, context)
-        : renderChart(block.kind, inputOf(result, { options: block.options }), context),
+    caption,
+    // The whole block, for what is behind.
+    drawingRect: { x: 0, y: 0, width, height },
+    drawing: {
+      tag: 'svg',
+      attributes: { ...drawing.attributes, viewBox: `0 0 ${width} ${height}` },
+      children: [
+        ...panelOf(rect, band, theme),
+        { tag: 'g', attributes: { transform: `translate(${side} ${y})` }, children },
+      ],
+    },
   };
 }
 
@@ -151,8 +265,8 @@ export async function contentOf(block: Block, context: ContentContext): Promise<
   };
 }
 
-/** Null for a text, which speaks for itself, and for a figure that is not there. */
-export function altOf(block: Block, data: BlockData | null): string | null {
+/** `context`: of the drawing, where an annotation may find no room. Null for a text, which speaks for itself, and for a figure that is not there. */
+export function altOf(block: Block, data: BlockData | null, context?: DrawContext): string | null {
   if (block.type === 'text') return null;
   if (block.type !== 'kpi' && block.type !== 'chart') return block.alt;
   const result = shownResult(data);
@@ -161,6 +275,6 @@ export function altOf(block: Block, data: BlockData | null): string | null {
     block.alt ??
     (block.type === 'kpi'
       ? describeKpi(block.label ?? '', result)
-      : describeChart(block.kind, inputOf(result, { options: block.options })));
+      : describeChart(block.kind, inputOf(result, { options: block.options }), context));
   return data?.status === 'loading' ? texts.blocks.updating(alt) : alt;
 }
