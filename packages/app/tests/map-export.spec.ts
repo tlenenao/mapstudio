@@ -2,7 +2,7 @@
 import { type Block, type ExportRequest, newDefinition, newMapBlock } from '@mapstudio/core';
 import { ZONES } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
-import { ADDRESSES, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
+import { ADDRESSES, CENTER, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
@@ -87,7 +87,7 @@ async function exportAs(page: Page, output?: string) {
   await file;
 }
 
-test('three maps are printed once for the same page, and the body names no layer', async ({
+test('three maps are printed at each export, and the body names no layer', async ({
   page,
   service,
   maps,
@@ -99,16 +99,16 @@ test('three maps are printed once for the same page, and the body names no layer
   await exportAs(page);
   expect(maps.prints.map(({ format }) => format)).toEqual(['PDF', 'PDF', 'PDF']);
   await exportAs(page);
-  expect(maps.prints).toHaveLength(3);
+  expect(maps.prints).toHaveLength(6);
   await exportAs(page, 'SVG, un dessin vectoriel');
-  expect(maps.prints.map(({ format }) => format).slice(3)).toEqual(['SVG', 'SVG', 'SVG']);
+  expect(maps.prints.map(({ format }) => format).slice(6)).toEqual(['SVG', 'SVG', 'SVG']);
   // The same map, at the same place, whatever the file.
   const placeOf = (at: number) => {
     const { mapOptions, exportOptions } = maps.prints[at]?.webMap ?? {};
     // The SDK asks for the tags of a PDF only.
     return { mapOptions, dpi: exportOptions?.dpi, size: exportOptions?.outputSize };
   };
-  expect(placeOf(3)).toEqual(placeOf(0));
+  expect(placeOf(6)).toEqual(placeOf(0));
 
   const [pdf, again, svg] = bodies;
   expect(pdf?.document.files.map(({ type }) => type)).toEqual(Array(3).fill('application/pdf'));
@@ -122,7 +122,7 @@ test('three maps are printed once for the same page, and the body names no layer
   await expect(pictures(page)).toHaveCount(3);
 });
 
-test('a failed map is named, then only it and the next ones are printed', async ({ page, service, maps }) => {
+test('a failed map is named, and another try prints the page', async ({ page, service, maps }) => {
   service.seed(ID, pageOf(WEBMAPS.simple, WEBMAPS.simple));
   const bodies = await bodiesOf(page);
   await open(page, 2);
@@ -138,6 +138,81 @@ test('a failed map is named, then only it and the next ones are printed', async 
   await inside(page, 'Réessayer').click();
   await file;
   expect(maps.prints).toHaveLength(2);
+});
+
+const centerOf = (job: Maps['prints'][number] | undefined) => {
+  const { extent } = (job?.webMap.mapOptions ?? {}) as { extent?: Record<string, number> };
+  return Math.round(((extent?.xmin ?? Number.NaN) + (extent?.xmax ?? Number.NaN)) / 2);
+};
+test('a map moved during its print, then put back, is always the one of the page', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, pageOf(WEBMAPS.simple));
+  const bodies = await bodiesOf(page);
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  await expect(pictures(page)).toHaveCount(1, { timeout: 60_000 });
+  await page.getByRole('button', { name: 'Bloc Carte nord', exact: true }).click();
+  await page.getByRole('button', { name: 'Déplacer la carte', exact: true }).click();
+  await expect(page.locator('[data-moving] :focus')).toHaveCount(1, { timeout: 60_000 });
+  await page.getByRole('button', { name: 'Exporter…', exact: true }).click();
+  const gate = Promise.withResolvers<void>();
+  let held = 0;
+  maps.before = (url) => {
+    if (!/GPServer.*(execute|submitJob)$/.test(url.pathname)) return;
+    held++;
+    return gate.promise;
+  };
+  const file = page.waitForEvent('download', { timeout: 90_000 });
+  await inside(page, 'Exporter').click();
+  await expect.poll(() => held, { timeout: 60_000 }).toBe(1);
+  const box = await page.locator('[data-map="live"]').boundingBox();
+  if (!box) throw new Error('no map');
+  await page.mouse.move(box.x + 60, box.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 140, box.y + 80, { steps: 6 });
+  await page.waitForTimeout(400);
+  await page.mouse.up();
+  const undo = page.getByRole('button', { name: /^Annuler \(/ });
+  await expect(undo).toBeEnabled();
+  await page.waitForTimeout(500);
+  gate.resolve();
+  await file;
+  // The one that it left, then the one of the file.
+  await expect.poll(() => maps.prints.length).toBe(2);
+  const [first, moved] = maps.prints.map(centerOf);
+  expect(moved).not.toBe(first);
+  await undo.click();
+  await exportAs(page);
+  expect(maps.prints.map(centerOf)).toEqual([first, moved, first]);
+  expect(bodies).toHaveLength(2);
+  expect(bodies[1]?.document.files).not.toEqual(bodies[0]?.document.files);
+});
+
+test('a web map saved at another place is not printed before the page shows it', async ({
+  page,
+  service,
+  maps,
+}) => {
+  const at = (x: number) => ({
+    ...{ xmin: x - 5000, xmax: x + 5000, ymin: CENTER[1] - 5000, ymax: CENTER[1] + 5000 },
+    spatialReference: { wkid: 102100, latestWkid: 3857 },
+  });
+  const viewpoint = { targetGeometry: at(CENTER[0]) };
+  service.seed(ID, pageOf(maps.addWebMap('Moved', { initialState: { viewpoint } })));
+  const bodies = await bodiesOf(page);
+  await open(page, 1);
+  viewpoint.targetGeometry = at(CENTER[0] + 200_000);
+  await inside(page, 'Exporter').click();
+  await expect(dialog(page).getByRole('alert')).toContainText('a changé dans le Portal', { timeout: 30_000 });
+  expect([maps.prints, bodies]).toEqual([[], []]);
+  await expect(pictures(page)).toHaveCount(1, { timeout: 60_000 });
+  const file = page.waitForEvent('download', { timeout: 60_000 });
+  await inside(page, 'Réessayer').click();
+  await file;
+  expect(maps.prints.map(centerOf)).toEqual([Math.round(CENTER[0] + 200_000)]);
 });
 
 test('cancelled during a print, nothing more is asked and the dialog is ready', async ({

@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { blockOf, nameOf } from '../editor/announce.ts';
-import type { Prints } from '../map/prints.ts';
+import type { KeptPrints, Prints } from '../map/prints.ts';
 import type { BlockProblem, Composition } from '../page/compose.ts';
 import { ApiFailure, type FailureCode } from '../persistence/api.ts';
 import type { SaveView, Saving } from '../persistence/useSync.ts';
@@ -80,7 +80,7 @@ function adviceOf({ kind, detail, isLasting }: BlockProblem): string {
     case 'remote-picture':
       return say.problems.remotePicture;
     case 'map-overlap':
-      return say.problems.mapOverlap;
+      return detail || say.problems.mapOverlap;
     case 'not-drawn':
       return say.problems.notDrawn;
     case 'no-data':
@@ -230,7 +230,7 @@ export default function ExportDialog({
   const [failure, setFailure] = useState('');
   // The map to blame for this failure.
   const [refused, setRefused] = useState<string | null>(null);
-  // Of a map: the others are kept, so that another try is short.
+  // Of a map: only when another try may do better.
   const [mayRetry, setMayRetry] = useState(false);
 
   // The block selected from here last: the closing goes back to it.
@@ -342,6 +342,8 @@ export default function ExportDialog({
     setIsRunning(true);
     setMessage('');
     setFailure('');
+    // Of this export only: another one prints its maps again.
+    const kept: KeptPrints = new Map();
     try {
       let page: Composition;
       let document: Composition['document'];
@@ -362,10 +364,13 @@ export default function ExportDialog({
             output,
             (at, of) => step(printTexts.steps.map(at, of)),
             stop.signal,
+            kept,
           );
           if (stop.signal.aborted) return;
-          if ('failed' in printed)
-            return end(stop, { failed: printed.failed.detail, block: printed.failed.block, retry: true });
+          if ('failed' in printed) {
+            const { block, detail, mayRetry } = printed.failed;
+            return end(stop, { failed: detail, block, retry: mayRetry });
+          }
           if ('late' in printed) {
             await new Promise((resolve) => setTimeout(resolve, PAUSE));
             continue;

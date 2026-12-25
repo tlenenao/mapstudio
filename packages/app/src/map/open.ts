@@ -54,7 +54,7 @@ export function openPageMaps(session: MapSession) {
     ...settings.maps,
   });
   const prints = createPrints({
-    ...{ live, settings, now: Date.now, locks: navigator.locks },
+    ...{ live, settings, locks: navigator.locks },
     // Null on a server that is not trusted: the map holds the tokens of its layers.
     service: async (signal) => (await contents.readGallery(signal)).printUrl,
     printMap: async (...given) => (await start()).printMap(...given),

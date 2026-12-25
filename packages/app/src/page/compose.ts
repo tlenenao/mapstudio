@@ -144,6 +144,8 @@ export type Composition = {
   extents: ReadonlyMap<string, MapExtent | null>;
   // The filters of their layers, as their services read them.
   wheres: ReadonlyMap<string, Record<string, string>>;
+  // Where what is around each map draws something, in the block of the map. Absent: perhaps everywhere.
+  decors?: ReadonlyMap<string, readonly Rect[]>;
   // What the maps said of themselves when the page was composed.
   maps?: ReadonlyMap<string, SeenMap> | undefined;
 };
@@ -413,6 +415,7 @@ export async function compose(
   };
   const extents = new Map<string, MapExtent | null>();
   const wheres = new Map<string, Record<string, string>>();
+  const decors = new Map<string, readonly Rect[]>();
   const ofMaps: BlockProblem[] = [];
   const { entity, period } = definition.parameters;
   const today =
@@ -442,6 +445,7 @@ export async function compose(
     composed.set(block.id, map);
     if (map.extent !== undefined) extents.set(block.id, map.extent);
     wheres.set(block.id, map.where);
+    decors.set(block.id, map.boxes);
   }
   for (const block of placed) {
     const whole = layout.rects[block.id] as Rect;
@@ -533,7 +537,7 @@ export async function compose(
     facts: now.facts,
     written: now.texts,
     isWaiting,
-    ...{ extents, wheres, maps },
+    ...{ extents, wheres, decors, maps },
   };
 }
 

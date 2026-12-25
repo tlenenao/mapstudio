@@ -3,6 +3,7 @@ import {
   type BlockOf,
   DEFAULT_THEME,
   type LayerFacts,
+  type MapExtent,
   neutralLayer,
   newMapBlock,
   type PrintFacts,
@@ -29,6 +30,8 @@ const drawing = (changes = {}): PrintFacts['layers'][number] => ({
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 const rect = { x: 0, y: 0, width: 100, height: 60 };
 const step = () => {};
+const A = { x: 1, y: 1, wkid: 3857, scale: 1000 };
+const B = { ...A, x: 9 };
 const never = new AbortController().signal;
 
 /** A page of maps, which nobody has ever opened, and what a print of them asks for. */
@@ -45,14 +48,31 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
   const open = new Set<string>();
   const asked: { name: string; state: MapState; request: PrintRequest }[] = [];
   const world = {
-    ...{ asked, open, now: 0, bytes: 10, printed: drawing(), told: facts, url: 'https://print.example' },
+    ...{
+      asked,
+      open,
+      bytes: 10,
+      written: 'one',
+      printed: drawing(),
+      told: facts,
+      url: 'https://print.example',
+    },
     /** Waited for by each print. */
     gate: Promise.resolve() as Promise<unknown>,
+    /** Waited for by each opening. */
+    openGate: Promise.resolve() as Promise<unknown>,
     fails: new Set<string>(),
+    /** Of the web map in the Portal. */
+    home: { x: 0, y: 0, wkid: 3857, width: 10, height: 10, scale: 1000 },
+    /** What a print is told to show, in place of what it was asked. */
+    slips: null as Partial<MapState> | null,
+    /** Told of a gesture on the live map. */
+    onMove: null as ((extent: MapExtent) => void) | null,
   };
   const states = new WeakMap<OpenMap, { name: string; state: MapState }>();
   const openMap = async (_: unknown, state: MapState): Promise<OpenMap> => {
     const name = String(state.webmap)[0] as string;
+    await world.openGate;
     open.add(name);
     const map = {
       update: async (next: MapState) => void states.set(map, { name, state: next }),
@@ -61,8 +81,12 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
         ...{ rotation: 0, basemap: { raster: false, grey: false } },
         layers: [world.printed],
       }),
-      ...{ background: () => [], attributions: () => [], home: () => null, original: () => null },
-      ...{ hasBackground: () => true, isLost: () => false, settle() {}, movable() {} },
+      ...{ background: () => [], attributions: () => [], home: () => world.home, original: () => null },
+      ...{ hasBackground: () => true, isLost: () => false, settle() {} },
+      written: () => world.written,
+      movable: (listener: typeof world.onMove) => {
+        world.onMove = listener;
+      },
       picture: async () => new Blob([name]),
       close: () => void open.delete(name),
     } as unknown as OpenMap;
@@ -74,7 +98,8 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
     calm: { whenCalm: async () => {}, close() {} },
     composed: async () => {},
   });
-  const places = { live: { style: {} }, picture: { style: {} } } as Places;
+  const element = () => ({ style: {}, cloneNode: element, after() {}, remove() {} });
+  const places = { live: element(), picture: element() } as unknown as Places;
   const show = () => {
     for (const block of blocks)
       live.show(block.id, places, placeOf(block, null, rect, wheres.get(block.id) ?? {}), 1);
@@ -105,15 +130,16 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
     ...given,
   };
   const prints = createPrints({
-    ...{ live, settings, now: () => world.now, locks: navigator.locks },
+    ...{ live, settings, locks: navigator.locks },
     service: async () => world.url,
     printMap: async (map, request, signal) => {
-      const { name, state } = states.get(map) as { name: string; state: MapState };
+      const { name, state: own } = states.get(map) as { name: string; state: MapState };
+      const state = { ...own, ...world.slips };
       asked.push({ name, state, request });
       await world.gate;
       signal.throwIfAborted();
       if (world.fails.has(name)) throw Object.assign(new Error(), { code: 'print-failed', layer: 'zones' });
-      return new Uint8Array(world.bytes);
+      return { bytes: new Uint8Array(world.bytes), state };
     },
   });
   const change = (id: string, changes: Partial<BlockOf<'map'>>, where: Record<string, string> = {}) => {
@@ -137,7 +163,7 @@ const protects = (name: string) =>
   }) as unknown as Partial<AppSettings>;
 const namesOf = ({ asked }: { asked: { name: string }[] }) => asked.map(({ name }) => name).join('');
 
-test('three maps never chosen are printed once, and no view is left', async () => {
+test('three maps never chosen are printed at each export, and no view is left', async () => {
   const page = pageWith(['a', 'b', 'c']);
   await settled();
   const steps: string[] = [];
@@ -152,38 +178,103 @@ test('three maps never chosen are printed once, and no view is left', async () =
   });
   expect(page.open.size).toBe(0);
   await expect(page.prints.print(page.compose(), 'png', step, never)).resolves.toEqual(first);
-  expect(page.asked).toHaveLength(3);
+  expect(namesOf(page)).toBe('abcabc');
   // A drawing is another file, of the same place.
   await expect(page.prints.print(page.compose(), 'svg', step, never)).resolves.toMatchObject({
     document: { files: [{ type: 'image/svg+xml' }, {}, {}] },
   });
-  expect(page.asked[3]).toEqual({
+  expect(page.asked[6]).toEqual({
     ...page.asked[0],
     request: { ...page.asked[0]?.request, format: 'svg' },
   });
   expect(page.asked[0]?.request).toEqual({
     ...{ widthMm: 100, heightMm: 60, dpi: 300, format: 'pdf', url: 'https://print.example' },
   });
-  page.now = 11 * 60_000;
-  await page.prints.print(page.compose(), 'pdf', step, never);
-  expect(page.asked).toHaveLength(9);
 });
-test('one other style is one print, and a filter put back is never an old map', async () => {
+test('the turns of one export print again only what changed, and never give an old filter', async () => {
   const page = pageWith(['a', 'b']);
   await settled();
-  await page.prints.print(page.compose(), 'pdf', step, never);
-  page.change('a', { layers: [{ ...neutralLayer('zones', URL_OF('a')), opacity: 0.5 }] });
-  await settled();
-  await page.prints.print(page.compose(), 'pdf', step, never);
-  expect(namesOf(page)).toBe('aba');
+  const kept = new Map();
+  await page.prints.print(page.compose(), 'pdf', step, never, kept);
   page.change('a', {}, { zones: 'n = 1' });
   // Composed before the filter: the page no longer shows that.
   const before = { ...page.compose(), wheres: new Map() };
   await settled();
-  await expect(page.prints.print(before, 'pdf', step, never)).resolves.toEqual({ late: true });
-  await page.prints.print(page.compose(), 'pdf', step, never);
+  await expect(page.prints.print(before, 'pdf', step, never, kept)).resolves.toEqual({ late: true });
+  await page.prints.print(page.compose(), 'pdf', step, never, kept);
   expect(page.asked.at(-1)?.state.where).toEqual({ zones: 'n = 1' });
-  expect(namesOf(page)).toBe('abaa');
+  expect(namesOf(page)).toBe('aba');
+  // Without end otherwise.
+  page.change('a', {}, { zones: 'n = 2' });
+  await settled();
+  await expect(page.prints.print(page.compose(), 'pdf', step, never, kept)).resolves.toEqual({
+    failed: { block: 'a', detail: printTexts.moving, mayRetry: true },
+  });
+});
+test('a map moved during its print, then put back, is printed where the page shows it', async () => {
+  const page = pageWith(['a', 'b']);
+  page.change('a', { extent: { ...A, name: '' } as never });
+  await settled();
+  await page.live.move('a', (extent) => {
+    page.change('a', { extent: extent as never });
+    return true;
+  });
+  const gate = Promise.withResolvers<void>();
+  page.gate = gate.promise;
+  const kept = new Map();
+  const printing = page.prints.print(page.compose(), 'pdf', step, never, kept);
+  await settled();
+  page.onMove?.(B);
+  gate.resolve();
+  // Not the file of a place that the page no longer shows.
+  await expect(printing).resolves.toEqual({ late: true });
+  page.change('a', { extent: A as never });
+  await settled();
+  await expect(page.prints.print(page.compose(), 'pdf', step, never, kept)).resolves.toHaveProperty(
+    'document',
+  );
+  expect(page.asked.map(({ state }) => state.extent)).toEqual([A, null]);
+});
+test('a style changed then put back while the map opens is printed as it was asked', async () => {
+  const page = pageWith(['a']);
+  const own = (opacity: number) => ({ layers: [{ ...neutralLayer('zones', URL_OF('a')), opacity }] });
+  page.change('a', own(1));
+  await settled();
+  const gate = Promise.withResolvers<void>();
+  page.openGate = gate.promise;
+  const printing = page.prints.print(page.compose(), 'pdf', step, never);
+  await settled();
+  page.change('a', own(0.2));
+  await settled();
+  page.change('a', own(1));
+  gate.resolve();
+  await expect(printing).resolves.toHaveProperty('document');
+  expect(page.asked.map(({ state }) => state.layers[0]?.opacity)).toEqual([1]);
+});
+test('a print of another state than the one asked is tried once again, then told', async () => {
+  const page = pageWith(['a']);
+  await settled();
+  const kept = new Map();
+  const print = () => page.prints.print(page.compose(), 'pdf', step, never, kept);
+  page.slips = { extent: B };
+  for (const _ of ['first', 'again']) await expect(print()).resolves.toEqual({ late: true });
+  await expect(print()).resolves.toMatchObject({ failed: { detail: printTexts.moving } });
+  expect(namesOf(page)).toBe('aa');
+});
+test('a print holds nothing up: another map becomes live meanwhile, also while it waits its turn', async () => {
+  const page = pageWith(['a', 'b']);
+  const others = [pageWith(['a']), pageWith(['b'])];
+  await settled();
+  const gate = Promise.withResolvers<void>();
+  for (const one of [page, ...others]) one.gate = gate.promise;
+  const all = [...others, page].map((one) => one.prints.print(one.compose(), 'pdf', step, never));
+  await settled();
+  expect(page.asked).toEqual([]);
+  await page.live.activate('b');
+  expect(page.live.shownOf('b').isLive).toBe(true);
+  gate.resolve();
+  await Promise.all(all);
+  expect(namesOf(page)).toBe('ab');
 });
 test('a map that has said nothing yet, or changed during its turn, is composed again first', async () => {
   const page = pageWith(['a']);
@@ -206,26 +297,27 @@ test('never more than two prints at once, whatever the tabs', async () => {
   await Promise.all(all);
   expect(tabs.flatMap(({ asked }) => asked)).toHaveLength(6);
 });
-test('cancelled during the second map: nothing more is asked, and the first one is kept', async () => {
+test('cancelled during the second map: nothing more is asked, and no view is left', async () => {
   const page = pageWith(['a', 'b', 'c']);
   await settled();
   const stop = new AbortController();
   const printing = page.prints.print(page.compose(), 'pdf', (at) => at === 2 && stop.abort(), stop.signal);
   await expect(printing).rejects.toThrow('abort');
   expect(namesOf(page)).toBe('a');
-  await page.prints.print(page.compose(), 'pdf', step, never);
-  expect(namesOf(page)).toBe('abc');
+  await settled();
   expect(page.open.size).toBe(0);
 });
-test('a failed map is named with its layer, and only it is printed again', async () => {
+test('a failed map is named with its layer, and may be tried again', async () => {
   const page = pageWith(['a', 'b']);
   await settled();
   page.fails.add('b');
   const failed = await page.prints.print(page.compose(), 'pdf', step, never);
-  expect(failed).toMatchObject({ failed: { block: 'b', detail: expect.stringContaining('« Zones b »') } });
+  expect(failed).toMatchObject({
+    failed: { block: 'b', detail: expect.stringContaining('« Zones b »'), mayRetry: true },
+  });
   page.fails.clear();
   await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toHaveProperty('document');
-  expect(namesOf(page)).toBe('abb');
+  expect(namesOf(page)).toBe('abab');
 });
 test('a protected layer stops the print, even hidden, in the background, or found at the last moment', async () => {
   const page = pageWith(['a'], protects('a'));
@@ -239,7 +331,9 @@ test('a protected layer stops the print, even hidden, in the background, or foun
   ]);
   // Hiding it would not help.
   expect(problem).not.toHaveProperty('layer');
-  await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toHaveProperty('failed');
+  await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toMatchObject({
+    failed: { mayRetry: false },
+  });
   const composition = page.compose();
   const seen = composition.maps?.get('a');
   if (!seen) throw new Error('not seen');
@@ -258,41 +352,79 @@ test('what a print would lose is told with its layer, which can be hidden', asyn
   await page.live.reopen('a');
   expect(page.prints.problemsOf(page.compose())).toMatchObject([{ kind: 'map-image' }]);
 });
-test('a map that changed in the Portal, or without a service of trust, is not printed', async () => {
+test.each<[string, (page: ReturnType<typeof pageWith>) => void]>([
+  ['another title', (page) => Object.assign(page, { told: () => ({ ...facts('a'), title: 'Autre' }) })],
+  ['another place', (page) => Object.assign(page, { home: { ...page.home, x: 200_000 } })],
+  ['another filter of a layer', (page) => Object.assign(page, { written: 'two' })],
+])('a map saved in the Portal with %s is not printed: the page shows it first', async (_, save) => {
   const page = pageWith(['a']);
   await settled();
-  page.told = (name) => ({ ...facts(name), title: 'Autre' });
+  save(page);
   const print = () => page.prints.print(page.compose(), 'pdf', step, never);
-  await expect(print()).resolves.toEqual({ failed: { block: 'a', detail: printTexts.changed } });
+  await expect(print()).resolves.toEqual({
+    failed: { block: 'a', detail: printTexts.changed, mayRetry: true },
+  });
+  expect(page.asked).toEqual([]);
   await settled();
   // Opened again, the page shows the new one.
-  page.url = null as never;
-  await expect(print()).resolves.toEqual({ failed: { block: 'a', detail: printTexts.noService } });
-  expect(page.asked).toEqual([]);
-  page.url = 'https://print.example';
   await expect(print()).resolves.toHaveProperty('document');
 });
-test('a block over a map and under a later one is told, and not what is around a map', async () => {
+test('a map that is being opened again is not compared with what it was', async () => {
+  const page = pageWith(['a']);
+  await settled();
+  const gate = Promise.withResolvers<void>();
+  page.openGate = gate.promise;
+  page.written = 'two';
+  void page.live.reopen('a');
+  const print = () => page.prints.print(page.compose(), 'pdf', step, never);
+  await expect(print()).resolves.toEqual({ late: true });
+  gate.resolve();
+  await settled();
+  await expect(print()).resolves.toHaveProperty('document');
+});
+test('without a service of trust, nothing is printed, and another try is not offered', async () => {
+  const page = pageWith(['a']);
+  await settled();
+  page.url = null as never;
+  await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toEqual({
+    failed: { block: 'a', detail: printTexts.noService, mayRetry: false },
+  });
+  expect(page.asked).toEqual([]);
+});
+test('what the file could not show in its order is told: a block, or what is around a map', async () => {
   const page = pageWith(['a', 'b']);
   await settled();
   const composition = page.compose();
   const [sheet] = composition.document.pages;
   const [a, b] = sheet?.blocks ?? [];
   if (!sheet || !a || !b) throw new Error('no block');
-  const over = (id: string) => ({
-    ...composition.document,
-    pages: [{ ...sheet, blocks: [a, { ...a, id }, b] }],
+  const laid = (id: string, box = b.rect) => ({
+    ...composition,
+    document: {
+      ...composition.document,
+      pages: [{ ...sheet, blocks: [a, { ...a, id }, { ...b, rect: box }] }],
+    },
   });
-  expect(page.prints.problemsOf({ ...composition, document: over('note') })).toEqual([
-    { block: 'note', kind: 'map-overlap', detail: '' },
-  ]);
-  expect(page.prints.problemsOf({ ...composition, document: over('a-decor') })).toEqual([]);
+  expect(page.prints.problemsOf(laid('note'))).toEqual([{ block: 'note', kind: 'map-overlap', detail: '' }]);
+  const legend = [{ block: 'a', kind: 'map-overlap', detail: printTexts.around }];
+  expect(page.prints.problemsOf(laid('a-decor'))).toEqual(legend);
+  // At the bottom of its block: only a map laid there covers it.
+  const decors = new Map([['a', [{ x: 0, y: 50, width: 40, height: 10 }]]]);
+  const corner = (x: number, y: number) =>
+    page.prints.problemsOf({ ...laid('a-decor', { x, y, width: 20, height: 20 }), decors });
+  expect(corner(0, 40)).toEqual(legend);
+  expect(corner(0, 0)).toEqual([]);
+  expect(corner(60, 40)).toEqual([]);
 });
-test('maps too heavy together are named before anything is sent', async () => {
-  const page = pageWith(['a', 'b']);
-  page.bytes = 16 * 1024 * 1024;
+test('a map too heavy is told with its weight', async () => {
+  const page = pageWith(['a']);
+  page.bytes = 2 * 1024 * 1024;
   await settled();
-  const printed = await page.prints.print(page.compose(), 'pdf', step, never);
-  expect(printed).toMatchObject({ failed: { detail: expect.stringMatching(/43 Mo.*21 Mo/) } });
+  const print = () => page.prints.print(page.compose(), 'pdf', step, never);
+  await expect(print()).resolves.toHaveProperty('document');
+  page.bytes++;
+  await expect(print()).resolves.toMatchObject({
+    failed: { block: 'a', detail: expect.stringMatching(/2,1 Mo.*2 Mo/), mayRetry: false },
+  });
 });
 vi.setConfig({ testTimeout: 20_000 });

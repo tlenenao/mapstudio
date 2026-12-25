@@ -81,6 +81,7 @@ function liveWith(count: number) {
       ...{ original: () => null, printFacts: () => ({}) as never },
       attributions: () => world.credits.get(name)?.(state) ?? [],
       home: () => null,
+      written: () => '',
       picture: async () => {
         calls.push(`picture ${name}`);
         return new Blob([name]);

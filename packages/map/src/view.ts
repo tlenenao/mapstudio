@@ -35,6 +35,8 @@ export type OpenMap = {
   isLost(): boolean;
   /** `drawingInfo.renderer` of the web map, or of the service. Null: none. */
   original(key: string): unknown;
+  /** Another text when the web map was saved with anything else. Says nothing of it. */
+  written(): string;
   printFacts(): PrintFacts;
   attributions(): readonly string[];
   picture(): Promise<Blob>;
@@ -378,6 +380,7 @@ export async function openMap(
     hasBackground: () => live.sheet.backgroundProblem() === null,
     isLost: () => !!live.view.fatalError,
     original: (key) => live.sheet.original(key),
+    written: () => live.sheet.written,
     printFacts: () => live.sheet.printFacts(),
     // Words only: some services write them in HTML.
     attributions: () =>
