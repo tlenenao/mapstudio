@@ -278,7 +278,11 @@ export const blockSchema = z.discriminatedUnion('type', [
           return !username && !password;
         },
         { error: 'an address without credentials' },
-      ),
+      )
+      // What `qrOf` can draw: an accented letter takes two bytes or more.
+      .refine((url) => encodeURIComponent(url.toWellFormed()).replace(/%../g, '%').length <= 560, {
+        error: 'too long for a QR code',
+      }),
   }),
 ]);
 export type Block = z.infer<typeof blockSchema>;

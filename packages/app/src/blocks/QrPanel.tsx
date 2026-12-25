@@ -7,7 +7,12 @@ import type { ObjectSettings } from './ObjectPanel.tsx';
 import { addressOf } from './objects.ts';
 
 const say = objectTexts.qr;
-const check = (text: string) => (addressOf(text) === null ? say.wrong : null);
+function check(text: string): string | null {
+  if (addressOf(text) !== null) return null;
+  // Its beginning would do.
+  const start = text.trim().slice(0, 200);
+  return start !== text.trim() && addressOf(start) !== null ? say.tooLong : say.wrong;
+}
 
 export function QrPanel({ block, edit }: ObjectSettings<'qr'>): ReactNode {
   return (
@@ -65,7 +70,7 @@ export function NewQr({
         label={say.address}
         description={say.hint}
         value={text}
-        error={isAsked && url === null ? say.wrong : null}
+        error={isAsked ? check(text) : null}
         onChange={setText}
         onCommit={() => setAsked(text !== '')}
       />

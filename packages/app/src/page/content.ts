@@ -54,6 +54,15 @@ const surface = ({ width, height }: Pick<Rect, 'width' | 'height'>, theme: PageT
   children: [],
 });
 
+/** An empty area, where something will be, or should have been. */
+export function blank({ width, height }: Rect, theme: PageTheme): ComputedBlock['content'] {
+  const attributes = { viewBox: `0 0 ${width} ${height}` };
+  return {
+    ...{ kind: 'drawing', caption: [], drawingRect: { x: 0, y: 0, width, height } },
+    drawing: { tag: 'svg', attributes, children: [surface({ width, height }, theme)] },
+  };
+}
+
 // "Zone" becomes "zone", but an acronym stays as it is.
 const lower = (name: string) =>
   /^\p{Lu}\p{Lu}/u.test(name) ? name : name.replace(/^./u, (first) => first.toLowerCase());

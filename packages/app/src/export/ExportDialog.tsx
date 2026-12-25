@@ -273,6 +273,11 @@ export default function ExportDialog({
   // Otherwise they cannot be sent: the export says why.
   const waits = !state.readOnly && state.pending > 0 && ['saving', 'offline'].includes(state.status);
   const { definition } = composition;
+  // The block may be removed while the dialog is open: nothing is left to export.
+  const isLost = block !== undefined && !blockOf(definition, block);
+  useLayoutEffect(() => {
+    if (isLost) onClose();
+  }, [isLost, onClose]);
   const shown = useRef(definition);
   useLayoutEffect(() => {
     shown.current = definition;
@@ -314,6 +319,7 @@ export default function ExportDialog({
       for (;;) {
         page = await settled();
         if (stop.signal.aborted) return;
+        if (block !== undefined && !blockOf(page.definition, block)) return onClose();
         if (preflight(page, output, block).blocking.length > 0) return end(stop, { said: say.refused });
         const view = saving.getView();
         if (isSaved(view)) break;
@@ -333,7 +339,7 @@ export default function ExportDialog({
       const request = { output, document: { ...document, metadata }, ...(block !== undefined && { block }) };
       const { file, warnings } = await saving.exportFile(request, stop.signal);
       if (stop.signal.aborted) return;
-      const name = fileNameOf(document.title, output);
+      const name = fileNameOf(block === undefined ? document.title : nameIn(page.definition, block), output);
       download(file, name);
       const said = [say.done(name), ...warnings.map((warning) => say.printer.warnings[warning])];
       if (shown.current !== page.definition) said.push(say.changed);
