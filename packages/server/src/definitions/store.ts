@@ -23,6 +23,7 @@ import type { Database } from '../database.ts';
 import { ApiFailure } from '../failure.ts';
 import type { User } from '../identity.ts';
 import { drawsOther } from '../maps/check.ts';
+import { createQuotas } from '../quotas/store.ts';
 import { accessIn, accessOf, inScope, reachable } from './access.ts';
 import { replaceShares, sharesOf } from './shares.ts';
 
@@ -30,7 +31,7 @@ const LOCK_MS = 15 * 60_000;
 /** Of a request, and of a definition once stored. */
 export const MAX_BYTES = 2 * 1024 * 1024;
 
-type Change = { id: string; label: string; patches: JsonPatch[] };
+type Change = { id: string; label: string; patches: JsonPatch[]; assistant: boolean };
 /** Throws when a change may not be written. */
 type Check = (before: Definition, now: Definition) => Promise<void>;
 type Row = {
@@ -105,7 +106,7 @@ export function createStore({
   now: () => Date;
   newId: () => string;
 }) {
-  const assets = createAssets({ database, now, newId });
+  const assets = createAssets({ database, now, newId, quotas: createQuotas(database) });
 
   /** Every write on an infographic, its lock included, first takes its row: they follow one another. */
   const writing = <T>(
@@ -199,6 +200,7 @@ export function createStore({
         revision,
         change_id: change.id,
         author: user.username,
+        assistant: change.assistant,
         label: change.label,
         patches: JSON.stringify(change.patches),
         created_at: at,
@@ -244,7 +246,8 @@ export function createStore({
       }
       if (check) await check(base, next);
       else if (drawsOther(base, next)) return { next };
-      const change = { id: request.changeId, label: request.label, patches: request.patches };
+      const { changeId, label, patches, assistant } = request;
+      const change = { id: changeId, label, patches, assistant };
       await writeRevision(trx, user, id, revision + 1, change, next, request.layout ?? undefined);
       // Only what this change names: another person may have named one of theirs before, which opens nothing.
       const before = new Set(imagesOf(base));
@@ -258,6 +261,8 @@ export function createStore({
     });
 
   return {
+    revisionOf,
+
     async list(user: User, { limit, before, scope, search }: ListQuery): Promise<DefinitionSummary[]> {
       let query = database
         .selectFrom('definitions')
@@ -331,10 +336,11 @@ export function createStore({
       return written;
     },
 
-    // Marked only: the bin is task 4.9.
+    // Marked only: see bin/purge.ts. Never dated before the last purge: a clock in the past would shorten its days.
     remove: (user: User, id: string): Promise<void> =>
       writing(user, id, 'own', async (trx) => {
-        await trx.updateTable('definitions').set({ deleted_at: now() }).where('id', '=', id).execute();
+        const deleted_at = sql<Date>`greatest(${now()}::timestamptz, (select trusted_at from purge_clock))`;
+        await trx.updateTable('definitions').set({ deleted_at }).where('id', '=', id).execute();
       }),
 
     async versions(user: User, id: string): Promise<VersionSummary[]> {
@@ -407,7 +413,7 @@ export function createStore({
         const patches = Object.entries(parts).map(
           ([key, value]) => ({ op: 'replace', path: `/${key}`, value }) as JsonPatch,
         );
-        const change = { id: newId(), label: version.name, patches };
+        const change = { id: newId(), label: version.name, patches, assistant: false };
         const revision = current + 1;
         const at = await writeRevision(trx, user, id, revision, change, definition, version.layout);
         const access = owner === user.username ? 'own' : 'edit';

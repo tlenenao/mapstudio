@@ -214,6 +214,7 @@ export function createFakeService() {
         baseRevision: find(id).revision,
         schemaVersion: SCHEMA_VERSION,
         label: 'elsewhere',
+        assistant: false,
         patches,
         layout: null,
       });

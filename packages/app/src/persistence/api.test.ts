@@ -32,6 +32,7 @@ const request = (changeId = crypto.randomUUID()) => ({
   baseRevision: 1,
   schemaVersion: SCHEMA_VERSION,
   label: 'titre',
+  assistant: false,
   patches: [{ op: 'replace' as const, path: '/title/text', value: 'Autre' }],
   layout: null,
 });

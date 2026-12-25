@@ -130,6 +130,17 @@ test('the joined change keeps the identifier and the label of the last one', asy
   expect(base.definition.schemaVersion).toBe(SCHEMA_VERSION);
   expect(pending).toMatchObject([{ id, label }]);
 });
+test.each([
+  ['person', 'the last one only', OLD_FORM.length - 1],
+  ['assistant', 'all of them', 0],
+])('the joined change is of the %s when the assistant proposed %s', async (kind, _, first) => {
+  const pending = OLD_FORM.map((change, i) =>
+    i < first ? change : { ...change, author: { kind: 'assistant' as const } },
+  );
+  await leave({ pending });
+  await openTab(service).sync.open();
+  expect((await stored()).pending).toMatchObject([{ author: { kind } }]);
+});
 
 describe('a send that had left before the update', () => {
   test('never arrived: asked again as it was, then sent in the new form', async () => {

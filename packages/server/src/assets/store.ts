@@ -6,9 +6,10 @@ import type { AssetType, Database } from '../database.ts';
 import { reachable } from '../definitions/access.ts';
 import { ApiFailure } from '../failure.ts';
 import type { User } from '../identity.ts';
+import type { QuotaStore } from '../quotas/store.ts';
 
 const MAX_ASSETS = 200;
-const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
+const MB = 1024 * 1024;
 // The driver receives bytes as a text twice as long: a page of 20 images, each in one piece, would not fit in the
 // memory of the service. Nor would 20 pieces of 512 KB beside two exports: scripts/pdf-checks/run.mjs measures it.
 const PIECE = 64 * 1024;
@@ -20,10 +21,12 @@ export function createAssets({
   database,
   now,
   newId,
+  quotas,
 }: {
   database: Kysely<Database>;
   now: () => Date;
   newId: () => string;
+  quotas: QuotaStore;
 }) {
   /** Refuses one more image of this size. */
   async function requireRoom(user: User, size: number, db: Kysely<Database>): Promise<void> {
@@ -35,7 +38,9 @@ export function createAssets({
       ])
       .where('owner', '=', user.username)
       .executeTakeFirstOrThrow();
-    if (count >= MAX_ASSETS || total + size > MAX_TOTAL_BYTES) throw new ApiFailure('asset-quota');
+    const room = (await quotas.of(user.username, 'storage-mb', db)) * MB;
+    if (count >= MAX_ASSETS) throw new ApiFailure('asset-count');
+    if (total + size > room) throw new ApiFailure('asset-quota');
   }
 
   // One at a time for each person: two sent together would both take the last place.
@@ -43,10 +48,12 @@ export function createAssets({
     sql`select pg_advisory_xact_lock(hashtextextended(${`assets/${username}`}, 0))`.execute(trx);
   const knownAs = ({ username }: User, sha256: string, trx: Kysely<Database>) =>
     trx
-      .selectFrom('assets')
-      .select(['id', 'width', 'height'])
+      // Used again: from here on, the purge can no longer delete it.
+      .updateTable('assets')
+      .set({ unused_since: null })
       .where('owner', '=', username)
       .where('sha256', '=', sha256)
+      .returning(['id', 'width', 'height'])
       .executeTakeFirst();
 
   /**
@@ -96,12 +103,16 @@ export function createAssets({
     async find(user: User, id: string): Promise<{ type: AssetType; size: number }> {
       const row = await database
         .selectFrom('assets')
-        .select(['type', sql<number>`octet_length(bytes)`.as('size')])
+        .select(['type', 'unused_since', sql<number>`octet_length(bytes)`.as('size')])
         .where('id', '=', id)
         .where('owner', '=', user.username)
         .executeTakeFirst();
       if (!row) throw new ApiFailure('not-found');
-      return row;
+      const { unused_since, ...asset } = row;
+      // Someone looks at it: perhaps in a draft that has not reached the service yet.
+      if (unused_since)
+        await database.updateTable('assets').set({ unused_since: null }).where('id', '=', id).execute();
+      return asset;
     },
 
     /** One that an infographic names, for whoever reads it. */
@@ -151,7 +162,7 @@ export function createAssets({
       return copies;
     },
 
-    /** After `find` or `findIn`, which check the person. A row never changes. */
+    /** After `find` or `findIn`, which check the person. Its bytes never change. */
     async *pieces(id: string, size: number): AsyncGenerator<Buffer> {
       for (let start = 1; start <= size; start += PIECE) {
         const { piece } = await database

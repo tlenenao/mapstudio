@@ -26,7 +26,7 @@ type Shown = { scope: string; search: string; items: readonly DefinitionSummary[
 
 function problemOf(error: unknown, textOf: (cause: string) => string, action?: ReactNode) {
   const code = codeOf(error);
-  if (code === 'asset-quota') return { text: textOf(say.noRoom), action };
+  if (code === 'asset-quota' || code === 'asset-count') return { text: textOf(say.noRoom), action };
   if (code !== 'unauthenticated') return { text: textOf(causeOf(code)), action };
   // Nothing to lose here: loading the page again leads to the sign-in.
   const signIn = <Button onPress={() => location.reload()}>{texts.session.signIn}</Button>;

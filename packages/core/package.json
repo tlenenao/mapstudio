@@ -7,7 +7,8 @@
   ],
   "exports": {
     ".": "./src/index.ts",
-    "./schema": "./src/schema/index.ts"
+    "./schema": "./src/schema/index.ts",
+    "./testing": "./src/testing/index.ts"
   },
   "dependencies": {
     "hyphen": "1.14.1",

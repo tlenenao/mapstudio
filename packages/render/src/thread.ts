@@ -11,13 +11,23 @@ export async function runThread<Result>(
   module: string,
   workerData: object,
   signal: AbortSignal,
-  // `refuse`: what to say of an error of this code, if there is something better.
-  { label, refuse }: { label: string; refuse: (code: string | undefined) => Error | undefined },
+  // `refuse`: what to say of an error of this code, if there is something better. `transfer`: what goes to the thread
+  // without a copy, and is empty here afterwards.
+  {
+    label,
+    refuse,
+    transfer = [],
+  }: {
+    label: string;
+    refuse: (code: string | undefined) => Error | undefined;
+    transfer?: ArrayBuffer[];
+  },
 ): Promise<Result> {
   signal.throwIfAborted();
   const { promise, resolve, reject } = Promise.withResolvers<Result>();
   const worker = new Worker(new URL(module), {
     workerData,
+    transferList: transfer,
     resourceLimits: { maxOldGenerationSizeMb: MAX_HEAP_MB },
   });
   const stopped = () => reject(signal.reason);

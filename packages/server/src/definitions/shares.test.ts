@@ -387,13 +387,13 @@ describeWithDatabase('sharing', () => {
         )
       ).rows;
     const before = await count();
-    expect(await jade('POST', `${url}/copy`)).toMatchObject({ status: 409, body: { error: 'asset-quota' } });
+    expect(await jade('POST', `${url}/copy`)).toMatchObject({ status: 409, body: { error: 'asset-count' } });
     expect(await count()).toEqual(before);
   });
   test('each person spends their own exports, on the infographic of someone else too', async () => {
     const url = await shared();
-    await sql`insert into exports (id, definition_id, output, author, revision, sha256, created_at)
-      select gen_random_uuid(), ${idOf(url)}::uuid, 'pdf', 'amber', 1, '', ${new Date(service.clock.now)}::timestamptz
+    await sql`insert into audit (at, actor, action, target, detail)
+      select ${new Date(service.clock.now)}::timestamptz, 'amber', 'export', ${idOf(url)}::uuid, '{}'
       from generate_series(1, 30)`.execute(database);
     expect(await amber('POST', `${url}/exports`, {})).toMatchObject({ body: { error: 'export-quota' } });
     // Past the quota: the body is read, and refused.

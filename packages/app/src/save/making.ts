@@ -24,5 +24,6 @@ export async function makeOnce(
 export function copyFailure(error: unknown): string {
   if (mayBeCreated(error)) return say.perhapsCopied;
   const code = codeOf(error);
-  return say.notCopied(code === 'asset-quota' ? say.noRoom : causeOf(code));
+  const isFull = code === 'asset-quota' || code === 'asset-count';
+  return say.notCopied(isFull ? say.noRoom : causeOf(code));
 }

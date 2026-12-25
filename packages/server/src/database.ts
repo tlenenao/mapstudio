@@ -5,14 +5,20 @@ import type {
   FormatId,
   FrozenLayout,
   JsonPatch,
+  QuotaKind,
 } from '@mapstudio/core';
 import { type ColumnType, Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
+import type { AuditTable } from './audit.ts';
 import type { SharesTable } from './definitions/shares.ts';
+import type { EditionTables } from './editions/store.ts';
+import type { FileTables } from './files/store.ts';
+import type { JobsTable } from './jobs/store.ts';
+import type { NotificationTable } from './notifications/store.ts';
 
 // Read as it was stored, perhaps by another version of the service: to be parsed before use.
 // Written as text: the driver would turn a list into an array of PostgreSQL.
-type Json<T> = ColumnType<T, string, string>;
+export type Json<T> = ColumnType<T, string, string>;
 
 export type AssetType = 'image/png' | 'image/jpeg' | 'application/json';
 
@@ -34,6 +40,8 @@ export type Database = {
     revision: number;
     change_id: string;
     author: string;
+    /** The author accepted what the assistant proposed. */
+    assistant: ColumnType<boolean, boolean | undefined>;
     label: string;
     patches: Json<JsonPatch[]>;
     created_at: Date;
@@ -52,7 +60,7 @@ export type Database = {
   definition_shares: SharesTable;
   /** The images that their own owner put in an infographic, even if it no longer names them: a version may. */
   definition_assets: { definition_id: string; asset_id: string };
-  /** One row for each file given: its trace, and the count of the day. */
+  /** One row for each file given: its trace. The count of the day is in the audit. */
   exports: {
     id: string;
     definition_id: string;
@@ -62,6 +70,8 @@ export type Database = {
     /** Of the file, in hexadecimal. */
     sha256: string;
     created_at: Date;
+    /** Of its copy, even once it has expired. Null: none was kept. */
+    file_id: ColumnType<string | null, string | null | undefined>;
   };
   /** One row for each version. Only `retired` ever changes. */
   catalogue_entries: {
@@ -88,7 +98,7 @@ export type Database = {
     retired: boolean;
     created_at: Date;
   };
-  /** The images of each person. A row never changes. */
+  /** The images of each person. Of a row, only `unused_since` ever changes. */
   assets: {
     id: string;
     owner: string;
@@ -100,9 +110,22 @@ export type Database = {
     /** Of the bytes, in hexadecimal. */
     sha256: string;
     created_at: Date;
+    /** Marked by the purge. Null: in use, or not looked at yet. */
+    unused_since: ColumnType<Date | null, never, Date | null>;
   };
+  /** How many times, for each day. Nothing else: neither who, nor when, nor on what. */
+  counters: { day: ColumnType<Date, string, never>; name: string; bucket: number; count: number };
+  /** What was changed only. An empty name: everyone. */
+  quotas: { username: string; kind: QuotaKind; value: number };
+  /** One row at most. */
+  purge_clock: { single: ColumnType<true, never, never>; trusted_at: Date; date: Date; seen_at: Date };
+  audit: AuditTable;
+  notifications: NotificationTable;
+  /** The long jobs: one row for each, that its author reads and cancels. */
+  jobs: JobsTable;
   edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date; since: Date };
-};
+} & FileTables &
+  EditionTables;
 
 // Each limit is under the next one, so that PostgreSQL gives up before the driver, and the connection stays usable.
 const REQUEST_LIMITS: pg.PoolConfig = {

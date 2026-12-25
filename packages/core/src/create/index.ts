@@ -1,4 +1,5 @@
-export { askFor, isAmongPeers, monthsOf, requestFor, requestsIn } from './requests.ts';
+export { askFor, isAmongPeers, monthsOf, requestFor, requestsIn, usableOf } from './requests.ts';
+export { indicatorsOf, sourcesOf } from './sources.ts';
 export {
   asksFor,
   type Catalogue,
