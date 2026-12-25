@@ -762,8 +762,20 @@ test.describe('the versions', () => {
 
 test.describe('the policies of the layers', () => {
   const LAYER = REPAIRS.source.layerUrl;
-  test.beforeEach(({ catalogue }) => {
+  test.beforeEach(async ({ catalogue, context }) => {
     catalogue.rights = ['settings'];
+    const headers = { 'access-control-allow-origin': '*' };
+    const SERVICE = LAYER.replace(/\/\d+$/, '');
+    const id = '0123456789abcdef0123456789abcdef';
+    const item = {
+      ...{ id, type: 'Feature Service' },
+      title: 'Repair workshops',
+      owner: 'demo',
+      url: SERVICE,
+    };
+    await context.route('**/sharing/rest/search*', (route) =>
+      route.fulfill({ headers, json: { total: 1, results: [item] } }),
+    );
   });
   test('only for who may change the settings, from the library too', async ({ page }) => {
     await page.goto('/');
@@ -780,7 +792,15 @@ test.describe('the policies of the layers', () => {
     await page.goto('/admin');
     await signIn(page);
     await press(page, 'Créer une politique');
-    await field(page, 'Adresse de la couche').fill(LAYER);
+    await press(page, 'Chercher');
+    await press(page, 'Repair workshops');
+    // The service is written: only the number of the layer is left to type.
+    await expect(field(page, 'Adresse de la couche')).toBeFocused();
+    await expect(field(page, 'Adresse de la couche')).toHaveValue(LAYER.replace(/\/\d+$/, ''));
+    await expectAccessible(page);
+    await says(page, /^Il manque le numéro de la couche/);
+    await field(page, 'Adresse de la couche').press('End');
+    await page.keyboard.type(`/${LAYER.split('/').at(-1)}`);
     await says(page, /^Couche lue/);
     await field(page, 'Identifiant').fill('repairs');
     await press(page, 'Publier la version 1');

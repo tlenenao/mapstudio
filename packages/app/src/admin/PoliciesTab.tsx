@@ -126,7 +126,11 @@ export function PolicyForm({ data, ...props }: FormProps & { data: DataSession }
       notes={{
         layer: (
           <>
-            <LayerState layer={layer} onRetry={retry} />
+            {layer.status === 'unnumbered' ? (
+              <p role="status">{say.unnumbered}</p>
+            ) : (
+              <LayerState layer={layer} onRetry={retry} />
+            )}
             {!base && <LayerSearch data={data} onChoose={take} />}
           </>
         ),

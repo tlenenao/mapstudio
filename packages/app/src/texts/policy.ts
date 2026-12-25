@@ -6,7 +6,7 @@ const all = 'Aucune limite';
 export const policyLabels: Labels = {
   layer: {
     label: 'Adresse de la couche',
-    help: 'Une politique par couche. Cherchez la couche dans le Portal, ou copiez son adresse : elle se termine par un numéro, …/FeatureServer/0.',
+    help: 'Une politique par couche. Copiez son adresse, ou cherchez son service dans le Portal puis ajoutez le numéro de la couche : …/FeatureServer/0.',
     invalid:
       'Une adresse complète, qui commence par https:// et se termine par le numéro de la couche, sans « ? » ni « # ».',
   },
@@ -74,12 +74,14 @@ export const policyLabels: Labels = {
   },
 };
 export const policyTexts = {
-  search: 'Chercher une couche dans le Portal',
+  search: 'Chercher un service dans le Portal',
   find: 'Chercher',
   searching: 'Recherche…',
   found: (count: number) =>
-    count === 0 ? 'Aucune couche trouvée.' : `${count} ${count > 1 ? 'services trouvés' : 'service trouvé'}.`,
+    count === 0 ? 'Aucun service trouvé.' : `${count} ${count > 1 ? 'services trouvés' : 'service trouvé'}.`,
   notFound: 'Le Portal n’a pas répondu. Réessayez, ou copiez l’adresse de la couche.',
+  unnumbered:
+    'Il manque le numéro de la couche : ajoutez-le à la fin de l’adresse, par exemple /0. Il termine l’adresse de la page de la couche.',
   untitled: 'Service sans titre',
   by: (owner: string) => `de ${owner}`,
   protected: (name: string, threshold: number) => `${name} (seuil ${threshold})`,
