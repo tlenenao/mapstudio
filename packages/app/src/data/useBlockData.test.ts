@@ -381,7 +381,7 @@ describe('in a page', async () => {
     });
     test('unknown to the service, says so and is never asked again', async () => {
       tab.show(page(OLD, 2024));
-      await tab.expectShown({ status: 'error', message: texts.data.unknownIndicator });
+      await tab.expectShown({ status: 'error', message: texts.data.unknownIndicator, isLasting: true });
       vi.setSystemTime(Date.now() + 3_600_000);
       see('hidden');
       see('visible');
@@ -566,7 +566,11 @@ describe('in a page', async () => {
       data: { from: 'table', table: 't', label: 0, value: 1, previous: null, with: [] },
     });
     tab.show(definition);
-    await tab.expectShown({ status: 'error', message: 'Ce tableau ne peut pas encore être affiché.' });
+    await tab.expectShown({
+      status: 'error',
+      message: 'Ce tableau ne peut pas encore être affiché.',
+      isLasting: true,
+    });
     expect([tab.fingerprint.mock.calls, tab.run.mock.calls]).toEqual([[], []]);
   });
   test('the day is that of the configured time zone, and follows midnight on return to the tab', async () => {
