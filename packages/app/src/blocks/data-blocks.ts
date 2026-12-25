@@ -101,18 +101,30 @@ export const knows = ({ date, dimensions }: Indicator, by: GroupBy | SplitBy): b
   by.kind === 'none' ||
   (by.kind === 'time' ? date !== null : dimensions.some(({ id }) => id === by.dimension));
 
+/** Keeps what the new indicator can still answer. */
 export function changeIndicator(data: DataRequest, indicator: Indicator): void {
-  const { groupBy, splitBy, entity, reference } = data;
+  const { dimensions, date, measure, references, entityFields } = indicator;
+  // What two groupings must not share.
+  const fieldOf = (by: GroupBy | SplitBy) =>
+    by.kind === 'dimension' ? dimensions.find(({ id }) => id === by.dimension)?.field : by.kind;
   data.indicator = refOf(indicator);
-  if (!knows(indicator, groupBy)) data.groupBy = groupFor(indicator);
-  if (splitBy && (!knows(indicator, splitBy) || data.groupBy.kind === 'none')) data.splitBy = null;
-  if (!indicator.date) data.compare = 'none';
-  // Those of the page stay: the block says that it cannot follow them.
-  if (entity && !Object.hasOwn(indicator.entityFields, entity.level)) delete data.entity;
-  if (!indicator.references.some(({ id }) => id === reference)) data.reference = null;
-  // As the client refuses them.
-  const { kind } = indicator.measure;
-  if (kind !== 'count' && kind !== 'sum') data.normaliseBy = null;
-  if (kind === 'count' || kind === 'distinct' || kind === 'rate') data.spread = false;
   data.with = data.with.filter((ref) => idOf(ref) !== indicator.id);
+  if (!knows(indicator, data.groupBy)) {
+    data.groupBy = groupFor(indicator);
+    // They were chosen for the groups of before: nothing says that they have the new ones.
+    data.with = [];
+  }
+  const { groupBy, splitBy, entity, reference } = data;
+  if (
+    splitBy &&
+    (groupBy.kind === 'none' || !knows(indicator, splitBy) || fieldOf(splitBy) === fieldOf(groupBy))
+  )
+    data.splitBy = null;
+  if (!date) data.compare = 'none';
+  // Those of the page stay: the block says that it cannot follow them.
+  if (entity && !Object.hasOwn(entityFields, entity.level)) delete data.entity;
+  if (!references.some(({ id }) => id === reference)) data.reference = null;
+  // As the client refuses them.
+  if (!['count', 'sum'].includes(measure.kind)) data.normaliseBy = null;
+  if (groupBy.kind === 'none' || ['count', 'distinct', 'rate'].includes(measure.kind)) data.spread = false;
 }

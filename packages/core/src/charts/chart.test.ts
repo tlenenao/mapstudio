@@ -10,11 +10,11 @@ import {
   svgNodeSchema,
   withinLimits,
 } from '../schema/index.ts';
+import { tint } from '../theme/colors.ts';
 import { renderChart } from './chart.ts';
 import { describeChart as describeInput } from './describe.ts';
 import { namesOf } from './draw.ts';
 import { inputOf, prepareCharts, chartProblems as problemsOf } from './registry.ts';
-import { tint } from './shapes/line.ts';
 import {
   byMonth,
   contextOf,

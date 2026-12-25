@@ -7,6 +7,7 @@ import {
   chartRefusal,
   type DataResult,
   type Definition,
+  type DrawContext,
   type FontFamily,
   type FrozenParagraph,
   GRID_TEMPLATE,
@@ -18,7 +19,7 @@ import {
   type PageTheme,
   type Paragraph,
   pageOf,
-  prepareCharts,
+  prepareBlocks,
   type Rect,
   readableText,
   type SvgNode,
@@ -171,7 +172,12 @@ function sourcesOf(data: BlockData | null): DataResult['source'][] {
 
 const isData = (block: Block) => block.type === 'kpi' || block.type === 'chart';
 
-function dataProblem(block: Block, data: BlockData): Omit<BlockProblem, 'block'> | null {
+function dataProblem(
+  block: Block,
+  data: BlockData,
+  // Of the drawing: an annotation may find no room in it.
+  context: DrawContext | undefined,
+): Omit<BlockProblem, 'block'> | null {
   if (data.status === 'loading') return { kind: 'loading', detail: '' };
   const lasting = data.isLasting && { isLasting: data.isLasting };
   if (data.status === 'error') return { kind: 'error', detail: data.message, ...lasting };
@@ -181,7 +187,7 @@ function dataProblem(block: Block, data: BlockData): Omit<BlockProblem, 'block'>
   if (failed) return { kind: 'partial', detail: failed.join(' '), ...lasting };
   if (block.type === 'chart') {
     const input = chartInputOf(loaded, block.options);
-    const problem = chartRefusal(block.kind, input) ?? chartProblems(block.kind, input)[0];
+    const problem = chartRefusal(block.kind, input) ?? chartProblems(block.kind, input, context)[0];
     if (!problem) return null;
     return problem === 'no-data' ? { kind: 'no-data', detail: '' } : { kind: 'chart', detail: problem };
   }
@@ -226,30 +232,27 @@ export async function compose(
     ),
   };
   // Without its file, a form says that it is not loaded: the rest of the page is still there.
-  await prepareCharts(page.blocks.flatMap((block) => (block.type === 'chart' ? [block.kind] : []))).catch(
-    () => {},
-  );
+  await prepareBlocks(page.blocks).catch(() => {});
   const layout = await layOut(page, input, measurer);
   const placed = readingOrder(page).filter(({ id }) => Object.hasOwn(layout.rects, id));
 
   const before = new Map(previous?.document.pages[0]?.blocks.map((block) => [block.id, block]));
+  const contextOf = (content: ComputedBlock['content']) =>
+    content.kind === 'drawing'
+      ? { size: content.drawingRect, theme, body: layout.grid.body, measureText: measurer.measureText }
+      : undefined;
   const computed: { block: Block; shown: ComputedBlock }[] = [];
   for (const block of placed) {
     const old = before.get(block.id);
     const rect = layout.rects[block.id] as Rect;
     const data = dataOf(block);
+    const content = await contentOf(block, { rect, grid: layout.grid, theme, data, measurer });
     const next: ComputedBlock = {
       id: block.id,
       rect: { ...rect },
       rotation: block.placement.mode === 'free' ? block.placement.rotation : 0,
-      alt: altOf(block, data),
-      content: await contentOf(block, {
-        rect,
-        grid: layout.grid,
-        theme,
-        data,
-        measurer,
-      }),
+      alt: altOf(block, data, contextOf(content)),
+      content,
     };
     computed.push({ block, shown: old && same(old, next) ? old : next });
   }
@@ -267,7 +270,7 @@ export async function compose(
   for (const { block, shown } of computed) {
     const add = (kind: BlockProblem['kind'], detail = '') => problems.push({ block: block.id, kind, detail });
     const data = dataOf(block);
-    const problem = data && dataProblem(block, data);
+    const problem = data && dataProblem(block, data, contextOf(shown.content));
     if (problem) problems.push({ block: block.id, ...problem });
     const missing = missingIn(shown.content, theme);
     if (missing) add('missing-glyph', missing);

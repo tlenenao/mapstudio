@@ -1,8 +1,9 @@
-import { area as areaOf, line as lineOf } from 'd3-shape';
-import type { SvgNode } from '../../schema/index.ts';
+import { tint } from '../../theme/colors.ts';
 import { ASCENT, cross, crosses, element, hatch, legend, type Pen, round } from '../draw.ts';
+import { areaPath, linePath } from '../paths.ts';
 import type { Mark } from '../points.ts';
 import { axisOf, croppedDomain, type Domain, domainOf, drawAxis, drawLabels, labelRows } from '../scales.ts';
+import type { Drawn } from '../shape.ts';
 import { notesOf, type Reading } from './reading.ts';
 
 const CROPPED = 'Axe ne partant pas de zéro';
@@ -13,12 +14,23 @@ const WEIGHT = 0.5;
 type Point = { index: number; x: number; y: number };
 type Label = { x: number; top: number; text: string };
 
-export function line(pen: Pen, marks: readonly Mark[], reading: Reading, filled: boolean): SvgNode[] | null {
-  const values = marks.flatMap(({ value }) => value ?? []);
-  const cropped = filled ? null : croppedDomain(values, reading.unit);
+export type LineOptions = {
+  // The surface down to zero is filled.
+  filled: boolean;
+  // Room for the values of the comparison, which are a surface: from zero too.
+  previous?: boolean;
+  // Key of the point in the accent colour.
+  accent?: string | null;
+};
+export function line(pen: Pen, marks: readonly Mark[], reading: Reading, options: LineOptions): Drawn | null {
+  const values = marks.flatMap(({ value, previous }) => [
+    ...(value === null ? [] : [value]),
+    ...(options.previous && previous !== null ? [previous] : []),
+  ]);
+  const cropped = options.filled || options.previous ? null : croppedDomain(values, reading.unit);
   return (
-    (cropped && draw(pen, marks, reading, filled, cropped, true)) ??
-    draw(pen, marks, reading, filled, domainOf(values, reading.unit), false)
+    (cropped && draw(pen, marks, reading, options, cropped, true)) ??
+    draw(pen, marks, reading, options, domainOf(values, reading.unit), false)
   );
 }
 
@@ -26,17 +38,17 @@ function draw(
   pen: Pen,
   marks: readonly Mark[],
   reading: Reading,
-  filled: boolean,
+  { filled, accent }: LineOptions,
   domain: Domain,
   cropped: boolean,
-): SvgNode[] | null {
-  const { em, line: lineHeight, width, height } = pen;
+): Drawn | null {
+  const { em, line: lineHeight, width, height, head = 0 } = pen;
   // Clear of the figure written beside the lowest tick.
   const gap = 0.6 * em;
   const items = notesOf(marks, reading, false);
   const notes = legend(pen, cropped ? [...items, { mark: 'none', label: CROPPED }] : items);
   if (!notes) return null;
-  const top = notes.height;
+  const top = notes.height + head;
   const bottom = height - labelRows(marks) * lineHeight - gap;
 
   const placeIn = (left: number, from: number, to: number, { low, high }: Domain) => {
@@ -76,17 +88,6 @@ function draw(
 
   const color = pen.theme.series[0] as string;
   const { muted, background } = pen.theme.colors;
-  const outline = lineOf<Point | null>()
-    .defined((point) => point !== null)
-    .x((point) => point?.x ?? 0)
-    .y((point) => point?.y ?? 0)
-    .digits(3);
-  const surface = areaOf<Point | null>()
-    .defined((point) => point !== null)
-    .x((point) => point?.x ?? 0)
-    .y0(zero ?? bottom)
-    .y1((point) => point?.y ?? 0)
-    .digits(3);
   // A point without neighbours has no line to show it.
   const dots = points.filter(
     (point): point is Point => !!point && (!axis || (!points[point.index - 1] && !points[point.index + 1])),
@@ -103,32 +104,36 @@ function draw(
   const nodes = [...notes.nodes];
   if (axis) nodes.push(...drawAxis(pen, axis, place.y, axis.width, width));
   if (bands.length > 0) nodes.push(hatch(bands, muted));
-  if (filled) nodes.push(element('path', { d: surface(points) ?? '', fill: tint(color, background) }));
+  if (filled)
+    nodes.push(element('path', { d: areaPath(points, zero ?? bottom), fill: tint(color, background) }));
   if (zero !== null) {
     const d = `M${round(left)},${round(zero)}H${round(width)}`;
     nodes.push(element('path', { d, fill: 'none', stroke: muted, 'stroke-width': 0.25 }));
   }
-  nodes.push(element('path', { d: outline(points) ?? '', ...stroke, 'stroke-width': WEIGHT }));
+  nodes.push(element('path', { d: linePath(points), ...stroke, 'stroke-width': WEIGHT }));
   if (dots.length > 0) {
     // Round ends make a dot of an empty line.
     const d = dots.map((point) => `M${round(point.x)},${round(point.y)}h0`).join('');
     nodes.push(element('path', { d, ...stroke, 'stroke-width': 3 * WEIGHT }));
   }
+  const strong =
+    accent == null ? undefined : points.find((point) => point && marks[point.index]?.key === accent);
+  if (strong) {
+    const d = `M${round(strong.x)},${round(strong.y)}h0`;
+    nodes.push(
+      element('path', { d, ...stroke, stroke: pen.theme.colors.accent, 'stroke-width': 4 * WEIGHT }),
+    );
+  }
   if (missing.length > 0) nodes.push(crosses(missing.join(''), muted));
   for (const label of labels) {
     nodes.push(pen.write(label.x, label.top + ASCENT * em, label.text, { anchor: 'middle' }));
   }
-  return [...nodes, ...drawLabels(pen, marks, x, bottom + gap)];
-}
-
-// A quarter of the colour on the background. Opaque: transparency would change once printed.
-export function tint(color: string, background: string): string {
-  const mixed = [1, 3, 5].map((at) => {
-    const channel = (hex: string) => Number.parseInt(hex.slice(at, at + 2), 16);
-    const value = Math.round(0.25 * channel(color) + 0.75 * channel(background));
-    return value.toString(16).padStart(2, '0');
-  });
-  return `#${mixed.join('')}`;
+  nodes.push(...drawLabels(pen, marks, x, bottom + gap));
+  const plot = { x: left, y: notes.height, width: width - left, height: bottom - notes.height };
+  const anchors = new Map(
+    marks.map(({ key }, index) => [key, { x: x(index), y: points[index]?.y ?? bottom }]),
+  );
+  return { nodes, plot, anchors, valueAt: place.y, along: 'y' };
 }
 
 // Above a summit, below a hollow. Null: one of them would cross the line, zero, another label, a band or the dates.

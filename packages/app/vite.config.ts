@@ -100,5 +100,9 @@ export default defineConfig(({ mode }) => {
       },
     },
     preview: { headers: securityHeaders(['https://portal.example/portal']) },
+    // React Aria speaks 34 languages, the application only one: whatever the browser asks for, it answers in French.
+    resolve: {
+      alias: [{ find: /(\/intl(?:\/.+)?)\/[a-z]{2}-[A-Z]{2}\.mjs$/, replacement: '$1/fr-FR.mjs' }],
+    },
   };
 });

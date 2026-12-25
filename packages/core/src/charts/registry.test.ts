@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { chartKindSchema } from '../schema/index.ts';
+import { type Block, chartKindSchema, neutralOptions } from '../schema/index.ts';
 import type { ChartInput, Family, Shape } from './shape.ts';
 import { contextOf, groups, resultOf, textsOf } from './testing/index.ts';
 
@@ -22,7 +22,8 @@ beforeEach(async () => {
   // Not `mock`: its families would be kept from one test to the next.
   vi.doMock('./shapes/time.ts', () => family('TIME', { waffle: shape('Gaufre'), slope: shape('Pente') }));
   vi.doMock('./shapes/amounts.ts', () => family('AMOUNTS', { lollipop: shape('Sucettes') }));
-  vi.doMock('./shapes/relations.ts', () => family('RELATIONS', { scatter: shape('Nuage') }));
+  vi.doMock('./shapes/relations.ts', () => family('RELATIONS', {}));
+  vi.doMock('./shapes/dots.ts', () => family('DOTS', { scatter: shape('Nuage') }));
   vi.doMock('./shapes/maps.ts', () => family('MAPS', {}));
   loads.length = 0;
   charts = await import('./index.ts');
@@ -57,7 +58,7 @@ test('every form has a family, none is there before it is asked for', async () =
   expect(charts.missingCharts()).toEqual(chartKindSchema.options.slice(7));
   await charts.prepareCharts(chartKindSchema.options);
   expect(charts.missingCharts()).toEqual([]);
-  expect(loads.sort()).toEqual(['AMOUNTS', 'MAPS', 'RELATIONS', 'TIME']);
+  expect(loads.sort()).toEqual(['AMOUNTS', 'DOTS', 'MAPS', 'RELATIONS', 'TIME']);
 });
 test('a family that fails says so, and hides none of the others', async () => {
   vi.doMock('./shapes/amounts.ts', () => {
@@ -121,6 +122,39 @@ test('advises the forms that answer the question, the best first', async () => {
   expect(charts.adviseCharts('what-share', input())).toEqual(['stacked-bar-100', 'slope', 'waffle']);
   expect(charts.adviseCharts('over-time', input())).toEqual([]);
   expect(charts.adviseCharts('who-leads', input())).toEqual(['bar']);
+});
+test('what the options need is only loaded for a page that uses them', async () => {
+  const block = (options: Partial<ChartInput['options']>) =>
+    ({ type: 'chart', kind: 'bar', options: { ...neutralOptions(), ...options } }) as Block;
+  const highlighted = input({}, { options: { ...neutralOptions(), highlight: 'Z03' } });
+  await charts.prepareBlocks([block({})]);
+  expect(charts.chartProblems('bar', input())).toEqual([]);
+  // Not drawn as if it had no option.
+  expect(charts.chartProblems('bar', highlighted)).toEqual(['not-loaded']);
+  expect(charts.missingCharts()).toContain('bar');
+  await charts.prepareBlocks([block({}), block({ highlight: 'Z03' })]);
+  expect(charts.chartProblems('bar', highlighted)).toEqual([]);
+  expect(charts.missingCharts()).not.toContain('bar');
+});
+test('a table that is not loaded says so as a form does, until another call brings it', async () => {
+  const decor = { bars: false, arrows: false, heat: false, sparkline: false };
+  const said = 'Ce tableau n’a pas pu être chargé';
+  const block = { type: 'table' } as Block;
+  const draw = () => textsOf(charts.renderTable(input(five), decor, contextOf(90, 60))).join(' ');
+  await charts.prepareBlocks([]);
+  expect(charts.tableProblem()).toBe('not-loaded');
+  expect(draw()).toBe(said);
+  expect(charts.describeTable('Prix', input(five), decor)).toBe(`Tableau « Prix ». ${said}.`);
+  vi.doMock('./table.ts', () => {
+    throw new Error('offline');
+  });
+  await expect(charts.prepareBlocks([block])).rejects.toThrow();
+  expect(charts.tableProblem()).toBe('not-loaded');
+  vi.doUnmock('./table.ts');
+  await charts.prepareBlocks([block]);
+  expect(charts.tableProblem()).toBeNull();
+  expect(draw()).toContain('Zone 0');
+  expect(charts.describeTable('Prix', input(five), decor)).toMatch(/^Tableau « Prix »\. 5 lignes/);
 });
 test('an input is whole, whatever is given', () => {
   const result = resultOf();

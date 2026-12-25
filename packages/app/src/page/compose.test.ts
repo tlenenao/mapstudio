@@ -308,11 +308,25 @@ describe('compose', () => {
         { block: 'd', kind: 'error', detail: 'x' },
       ]);
     });
-    it('a form that nobody can draw yet, which stops neither the page nor its other blocks', async () => {
+    it('an annotation without room in this frame, which would be shown in a larger one', async () => {
+      const points = ['a', 'b', 'c'].map((key, i) => ({ key, label: key, value: 9 - 4 * i }));
+      const named = (key: string): Block => ({
+        ...donut,
+        kind: 'bar',
+        options: { ...neutralOptions(), annotations: [{ kind: 'callout', key, label: 'Neuf' }] },
+      });
+      const results = { d: ready({ grouping: { kind: 'dimension', dimension: 'z', name: 'Zone' }, points }) };
+      // Above the lowest bar, but not above the highest one.
+      expect(kinds(await composed(definitionOf(named('c'), cited), results))).toEqual([]);
+      expect(kinds(await composed(definitionOf(named('a'), cited), results))).toEqual([
+        ['d', 'chart', 'annotation-hidden'],
+      ]);
+    });
+    it('a form without what it needs, which stops neither the page nor its other blocks', async () => {
       const map: Block = { ...donut, kind: 'locator-map' };
       const page = definitionOf(map, kpi('k'), cited);
       const composition = await composed(page, { d: ready(), k: ready() });
-      expect(kinds(composition)).toEqual([['d', 'chart', 'unavailable']]);
+      expect(kinds(composition)).toEqual([['d', 'chart', 'needs-zones']]);
       expect(blocksOf(composition).map(({ id }) => id)).toContain('k');
     });
     it('missing-alt, not for a decorative shape, a text nor data, which describe themselves', async () => {

@@ -101,6 +101,9 @@ test.describe('the pointer', () => {
     const [from, to] = [await pointOf(frame(page, 'repairs')), await pointOf(frame(page, 'note'))];
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
+    // The press selects the block, whose settings come on demand: only what the drag changes is looked at.
+    const settings = page.getByRole('complementary', { name: 'Réglages' });
+    await expect(settings.getByRole('button', { name: 'Forme' })).toBeVisible();
     await image(page);
     const requests: string[] = [];
     page.on('request', (request) => requests.push(request.url()));
