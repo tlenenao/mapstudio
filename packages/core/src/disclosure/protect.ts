@@ -393,8 +393,7 @@ function solve(
         leasts.set(cell, equation.quotient?.parts?.top.kind === 'count' ? (steps.get(cell) as number) : 1);
       });
   // Zeros are shown, except in a table of two groupings.
-  const isPresent = (cell: Cell) =>
-    cell.kind === 'count' && (divisors.has(cell) || (cell.hidden && !cell.crossed));
+  const isPresent = (cell: Cell) => cell.kind === 'count' && (divisors.has(cell) || cell.present);
   const { found, unchecked } = pinned(
     inside.map((cell) => ({
       low: leasts.get(cell) ?? (isPresent(cell) ? 1 : 0),

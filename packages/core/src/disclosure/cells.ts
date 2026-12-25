@@ -38,8 +38,8 @@ export type Cell = {
   value: number | undefined;
   // Masked somewhere on the page.
   hidden: boolean;
-  // Masked in a table of two groupings, which may hide a zero.
-  crossed: boolean;
+  // Masked elsewhere than in a table of two groupings, which may hide a zero.
+  present: boolean;
   // Where it is written, or something that would help to find it.
   places: Place[];
   // Those of a rate or of a mean. `rest`: the rows of the denominator that the numerator leaves out.
@@ -175,7 +175,7 @@ export function hide({ cells, equations }: Model, places: Iterable<Place>): Mode
   for (const { says, series } of all)
     for (const cell of says) {
       cell.hidden = true;
-      if (series !== null && cell === says[0]) cell.crossed = true;
+      if (series === null) cell.present = true;
       if (!isSaid(cell)) cell.value = undefined;
     }
   return { cells, equations: equations.filter(({ quotient }) => !quotient || isSaid(quotient)) };
@@ -204,7 +204,7 @@ export function modelOf(
   const added: { measure: SimpleMeasure; slot: Slot }[] = [];
 
   function newCell(id: string, { layer }: Slot, kind: Cell['kind'], parts: Cell['parts'] = null): Cell {
-    const cell: Cell = { kind, layer, value: undefined, hidden: false, crossed: false, places: [], parts };
+    const cell: Cell = { kind, layer, value: undefined, hidden: false, present: false, places: [], parts };
     cells.set(id, cell);
     return cell;
   }
@@ -417,8 +417,10 @@ export function modelOf(
       const place: Place = { ...at, says: isNormalised ? [own, main] : [own], compared: null };
       for (const cell of needs) cell.places.push(place);
       if (at.masked) {
-        for (const cell of place.says) cell.hidden = true;
-        if (at.series !== null) own.crossed = true;
+        for (const cell of place.says) {
+          cell.hidden = true;
+          if (at.series === null) cell.present = true;
+        }
         return place;
       }
       // The sum of nothing.

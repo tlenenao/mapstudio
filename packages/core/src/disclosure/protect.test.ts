@@ -637,6 +637,27 @@ describe('tables of two groupings inside a region', () => {
   });
 });
 
+test('a table of two groupings does not make a hidden month empty', () => {
+  // Three hidden months, none of them empty: one repair each.
+  const months = { '2020-01': null, '2020-02': null, '2020-03': 0, '2020-04': null };
+  const points = zones(months);
+  const page = {
+    months: block(
+      { ...REPAIRS, disclosureThreshold: 3 },
+      {
+        grouping: { kind: 'time', unit: 'month' },
+        split: ZONE,
+        points,
+        series: [{ key: 'A', label: 'A', points }],
+        total: 3,
+        period: { from: '2020-01-01', to: '2020-04-30' },
+      },
+      { level: 'zone', code: 'A' },
+    ),
+  };
+  expect(maskedIn(page)).toEqual({ months: ['*'] });
+});
+
 test('a rate of 0 still has a denominator', () => {
   // Failures: 3 in 8. 2 or 4 repairs in D, 3 or 6 in B: only 4, 3 and 1 leave some for A.
   const at3 = { ...FAILURE_RATE, disclosureThreshold: 3 };
