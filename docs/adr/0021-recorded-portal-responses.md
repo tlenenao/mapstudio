@@ -6,5 +6,6 @@
 - **Conséquences** :
   - L'accès anonyme ne couvre ni l'authentification ni les droits : la CI utilise un serveur OAuth simulé, et une recette manuelle se fait sur le Portal cible.
   - Le contrôle nocturne ne bloque jamais. Son volume est limité et ses requêtes s'identifient par leur en-tête.
+  - Chaque nuit aussi, `scripts/nightly-public.mjs` calcule quelques chiffres avec le code de l'application sur des couches publiques, et les recalcule à partir de leurs lignes.
   - La licence de toute donnée enregistrée est vérifiée. Si le portail tiers change, les enregistrements font foi.
 - **Écartées** : Portal réservé aux tests ; données synthétiques uniquement.

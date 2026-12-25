@@ -27,3 +27,14 @@ jobs:
           NIGHTLY_PORTAL_URL: ${{ secrets.NIGHTLY_PORTAL_URL }}
           NIGHTLY_REQUESTS: ${{ secrets.NIGHTLY_REQUESTS }}
           GITHUB_TOKEN: ${{ github.token }}
+  # The figures of the application on a few public layers, against their rows. Without a secret or a permission to write.
+  public-layers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: node scripts/nightly-public.mjs
