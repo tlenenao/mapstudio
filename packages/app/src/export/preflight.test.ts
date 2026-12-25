@@ -49,6 +49,7 @@ const compositionOf = (
   facts: [],
   written: new Map(),
   isWaiting: false,
+  extents: new Map(),
 });
 const problem = (kind: BlockProblem['kind'], detail = ''): BlockProblem => ({ block: 'one', kind, detail });
 
@@ -402,4 +403,16 @@ test('one block alone is only stopped by what is wrong with it', () => {
     problem('loading'),
   ]);
   expect(preflight(compositionOf([other]), 'svg', 'one')).toEqual({ blocking: [], warnings: [] });
+});
+test('what is wrong around a map is told of the map, once', () => {
+  const rect = { x: 10, y: 10, width: 40, height: 20 };
+  const map: Block = { ...newMapBlock('one', { mode: 'free', rect, rotation: 0, z: 1 }, null), alt: 'Carte' };
+  const out = { rect: { x: 900, y: 10, width: 40, height: 20 } };
+  const drawn = [
+    textBlock('title', ['h1', 'Titre']),
+    { ...textBlock('one', ['p', 'Carte']), ...out },
+    { ...textBlock('one-decor', ['p', 'Légende']), ...out },
+  ];
+  const { blocking } = preflight(compositionOf([], { blocks: [map], drawn }), 'pdf-accessible');
+  expect(blocking.filter(({ kind }) => kind === 'off-sheet')).toEqual([problem('off-sheet', 'text')]);
 });

@@ -19,6 +19,8 @@ export type OpenMap = {
   update(state: MapState, signal: AbortSignal): Promise<void>;
   /** What is shown. Changes only by `update`, or by the person while `movable`. */
   extent(): MapExtent;
+  /** Where its web map is by itself. Null: it does not say, or not for this projection. */
+  home(): MapHome | null;
   /** Lets the person move it, with the pointer and the keyboard. `onMove`: once, when they stop. */
   movable(onMove: ((extent: MapExtent) => void) | null): void;
   /** Ends a move that still slides, and tells it now. */
@@ -36,8 +38,14 @@ export type OpenMap = {
   picture(): Promise<Blob>;
   close(): void;
 };
-// `width`: in pixels, when the place was last given.
-type Live = { root: HTMLDivElement; view: MapView; sheet: Sheet; width: number };
+/** Where a web map is by itself: a box to hold, or a point, without a size, and its scale. Metres of map. */
+export type MapHome = Pick<MapExtent, 'x' | 'y' | 'wkid'> & {
+  width: number;
+  height: number;
+  scale: number | null;
+};
+// `size`: in pixels, when the place was last given.
+type Live = { root: HTMLDivElement; view: MapView; sheet: Sheet; size: string; home: MapHome | null };
 
 const LONGEST = 20_000;
 // One gesture may stop and go on, as the steps of a wheel.
@@ -107,9 +115,10 @@ async function placeOf(state: MapState, sheet: Sheet, view: MapView): Promise<Ma
     throw new MapError('unsupported', null, 'no such place');
   return place;
 }
-async function wantedPlace(state: MapState, { map }: Sheet, view: MapView): Promise<MapExtent> {
+const wkidOf = ({ spatialReference: { latestWkid, wkid } }: MapView) => latestWkid ?? wkid ?? WEB_MERCATOR;
+async function wantedPlace(state: MapState, sheet: Sheet, view: MapView): Promise<MapExtent> {
   const { spatialReference } = view;
-  const wkid = spatialReference.latestWkid ?? spatialReference.wkid ?? WEB_MERCATOR;
+  const wkid = wkidOf(view);
   if (state.extent) {
     const { x, y, wkid: from, scale } = state.extent;
     const own = new SpatialReference({ wkid: from });
@@ -120,6 +129,13 @@ async function wantedPlace(state: MapState, { map }: Sheet, view: MapView): Prom
     // The same size on the ground.
     return { ...there, scale: (scale * groundFactor(state.extent)) / groundFactor(there) };
   }
+  const { width, height, ...home } = await homeOf(sheet, view);
+  const frame = { width: state.widthMm, height: (state.widthMm * view.height) / view.width };
+  return { ...home, scale: home.scale ?? fittingScale({ width, height }, frame) };
+}
+const WHOLE = { width: 0, height: 0, scale: 50_000_000 };
+async function homeOf({ map }: Sheet, view: MapView): Promise<MapHome> {
+  const wkid = wkidOf(view);
   const viewpoint = (map as WebMap).initialViewProperties?.viewpoint;
   // The SDK reads as 0 what is not a number, and shows another place.
   const written = Object.entries(writtenOf(map).initialState?.viewpoint?.targetGeometry ?? {});
@@ -127,18 +143,19 @@ async function wantedPlace(state: MapState, { map }: Sheet, view: MapView): Prom
     throw new MapError('unsupported', null, 'no such place');
   const layers = map.layers as unknown as Iterable<AnyLayer>;
   const target = viewpoint?.targetGeometry ?? [...layers].find(({ fullExtent }) => fullExtent)?.fullExtent;
-  if (!target) return { x: 0, y: 0, wkid, scale: 50_000_000 };
-  const place = await projected(target as Geometry, spatialReference);
+  if (!target) return { x: 0, y: 0, wkid, ...WHOLE };
+  const place = await projected(target as Geometry, view.spatialReference);
   if (place.type === 'point') {
     const { x, y } = place as Point;
-    return { x, y, wkid, scale: viewpoint?.scale || 50_000_000 };
+    return { x, y, wkid, ...WHOLE, scale: viewpoint?.scale || WHOLE.scale };
   }
   const extent = place.extent;
   if (!extent) throw new MapError('unsupported', null, 'no such place in this projection');
-  const frame = { width: state.widthMm, height: (state.widthMm * view.height) / view.width };
+  const { width, height } = extent;
   const { x, y } = extent.center;
-  return { x, y, wkid, scale: fittingScale(extent, frame) || 50_000_000 };
+  return { x, y, wkid, ...WHOLE, ...(width || height ? { width, height, scale: null } : {}) };
 }
+const sizeOf = ({ width, height }: MapView) => `${width} ${height}`;
 const ratioOf = (extent: MapExtent, widthMm: number, { width }: MapView) =>
   viewScale({ ...extent, scale: 1 }, widthMm, width);
 function go(view: MapView, sheet: Sheet, extent: MapExtent, { rotation, widthMm }: MapState): void {
@@ -211,9 +228,11 @@ async function openLive(container: HTMLElement, state: MapState, signal: AbortSi
             () => tell(new MapError('context-lost')),
           ),
         );
+        const home = await homeOf(opened, made).catch(() => null);
+        signal.throwIfAborted();
         const lacking = [...failed.values()].map((error) => mapError(error));
         for (const error of lacking) if (error.code === 'sdk-missing') throw error;
-        return { live: { root, view: made, sheet: opened, width: made.width }, place };
+        return { live: { root, view: made, sheet: opened, size: sizeOf(made), home }, place };
       },
     );
   } catch (error) {
@@ -302,16 +321,20 @@ export async function openMap(
         async (signal) => {
           const apply = await sheet.prepare(state, signal);
           const changes = (from: MapState) => JSON.stringify([from.extent, from.rotation, from.widthMm]);
-          // The element may have been given another size just before: the view sees it between two images.
-          for (let image = 0; image < 2; image++) await new Promise(requestAnimationFrame);
-          const stays = changes(state) === changes(applied) && view.width === live.width;
+          // The element may have been given another size just before: the view sees it between two images, or later
+          // when the machine is busy.
+          const { root } = live;
+          const isBehind = () => view.width !== root.clientWidth || view.height !== root.clientHeight;
+          for (let image = 0; image < 2 || (image < 120 && isBehind()); image++)
+            await new Promise(requestAnimationFrame);
+          const stays = changes(state) === changes(applied) && sizeOf(view) === live.size;
           const place = stays ? null : await placeOf(state, sheet, view);
           signal.throwIfAborted();
           apply();
           applied = state;
           if (place) {
             shown = place;
-            live.width = view.width;
+            live.size = sizeOf(view);
             go(view, sheet, place, state);
           }
           await drawn(view, signal);
@@ -329,6 +352,7 @@ export async function openMap(
   const map: OpenMap = {
     update,
     extent: () => shown,
+    home: () => live.home,
     movable(listener) {
       if (onMove) report();
       onMove = listener;
@@ -346,7 +370,11 @@ export async function openMap(
     isLost: () => !!live.view.fatalError,
     original: (key) => live.sheet.original(key),
     printFacts: () => live.sheet.printFacts(),
-    attributions: () => live.view.attributionItems.map(({ text }) => text),
+    // Words only: some services write them in HTML.
+    attributions: () =>
+      live.view.attributionItems.map(
+        ({ text }) => new DOMParser().parseFromString(text, 'text/html').body.textContent,
+      ),
     async picture() {
       const { view, sheet } = live;
       return within(

@@ -118,6 +118,13 @@ const budgets = [
     modules: ['src/blocks/ObjectPanel.tsx'],
     with: [...editor, basicCharts],
   },
+  // Comes with them: the legend, the scale bar, the north and the locator.
+  {
+    screen: 'what is around a map',
+    limit: 12,
+    modules: ['src/page/maps.ts'],
+    with: [...editor, basicCharts, choices, 'src/map/open.ts'],
+  },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];
 const maps = '../map/src/index.ts';

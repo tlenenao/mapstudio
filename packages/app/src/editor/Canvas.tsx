@@ -31,7 +31,7 @@ import type TextEditorComponent from '../blocks/TextEditor.tsx';
 import { questionOf } from '../data/bindings.ts';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
 import type { PageMaps } from '../map/useMaps.ts';
-import type { Composition } from '../page/compose.ts';
+import { type Composition, decorIdOf } from '../page/compose.ts';
 import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
 import type { Saving } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';
@@ -125,21 +125,30 @@ export function Canvas({
 
   // Shows a block elsewhere than on the page, or back on it. The only styles that a gesture writes.
   const put = useCallback((id: string, at: Rect | null) => {
-    const block = shown.current.composition.document.pages[0]?.blocks.find((other) => other.id === id);
+    const { document, layout } = shown.current.composition;
+    const block = document.pages[0]?.blocks.find((other) => other.id === id);
     if (!block) return;
-    const base = placeStyle(block);
-    const style = at
-      ? {
-          transform: `translate(${(at.x - block.rect.x) * PX_PER_MM}px, ${(at.y - block.rect.y) * PX_PER_MM}px) ${base.transform}`,
-          width: boxOf(at).width,
-          height: boxOf(at).height,
-          willChange: 'transform',
-          zIndex: '1',
-        }
-      : { ...base, willChange: '', zIndex: '' };
-    const both = `[data-block="${id}"], [data-frame="${id}"]`;
-    for (const element of scroller.current?.querySelectorAll<HTMLElement>(both) ?? [])
+    // What is drawn around a map moves with it. The size of both only changes with the next page.
+    const decor = decorIdOf(id);
+    const whole = { ...block, rect: layout.rects[id] ?? block.rect };
+    const isApart = document.pages[0]?.blocks.some((other) => other.id === decor);
+    const all = `[data-block="${id}"], [data-block="${decor}"], [data-frame="${id}"]`;
+    for (const element of scroller.current?.querySelectorAll<HTMLElement>(all) ?? []) {
+      const base = placeStyle(element.dataset.block === id ? block : whole);
+      const style = at
+        ? {
+            ...base,
+            transform: `translate(${(at.x - whole.rect.x) * PX_PER_MM}px, ${(at.y - whole.rect.y) * PX_PER_MM}px) ${base.transform}`,
+            ...((!isApart || element.dataset.frame) && {
+              width: boxOf(at).width,
+              height: boxOf(at).height,
+            }),
+            willChange: 'transform',
+            zIndex: '1',
+          }
+        : { ...base, willChange: '', zIndex: '' };
       Object.assign(element.style, style);
+    }
   }, []);
   // Before the new page is painted.
   useLayoutEffect(() => {
@@ -527,9 +536,11 @@ export function Canvas({
   const invitation = composition.problems.some(({ kind }) => kind === 'error')
     ? texts.blocks.noFacts
     : texts.blocks.nothingToSay;
-  const frameOf = ({ id, rect, rotation, content }: ComputedBlock) => {
+  const frameOf = ({ id, rotation, content, ...shown }: ComputedBlock) => {
     const block = blockOf(definition, id);
     if (!block) return null;
+    // A map is smaller than its block.
+    const rect = composition.layout.rects[id] ?? shown.rect;
     const isSelected = selection.includes(id);
     const isAuto = isAutoText(block);
     // The words of older data cannot be taken up: it opens with the next ones.
@@ -601,10 +612,17 @@ export function Canvas({
 
   const renderMap =
     maps &&
-    (({ id, rect }: ComputedBlock) => {
+    (({ id, rect, alt }: ComputedBlock) => {
       const block = blockOf(definition, id) ?? blockOf(composition.definition, id);
       if (block?.type !== 'map') return null;
-      return <maps.LiveMap {...{ live: maps.live, block, rect, zoom }} onDone={() => focus(id)} />;
+      return (
+        <maps.LiveMap
+          {...{ live: maps.live, block, rect, alt, zoom }}
+          extent={composition.extents.get(id)}
+          background={composition.document.theme.colors.background}
+          onDone={() => focus(id)}
+        />
+      );
     });
   // Slow to render, and the same at each press of a key on the page.
   const alone = selection.length === 1 ? selection[0] : undefined;

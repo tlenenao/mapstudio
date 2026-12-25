@@ -30,6 +30,7 @@ function warningsOf({ definition, layout, problems }: Composition, ofMaps: strin
         case 'error':
         case 'partial':
         case 'annotation':
+        case 'map-legend':
           return say(detail);
         case 'no-data':
           return say(`${texts.blocks.problems['no-data']}.`);
@@ -80,7 +81,7 @@ export function EditorScreen({
   composerRef,
   onComposed,
   measurer,
-}: Omit<PageSource, 'images'> & {
+}: Omit<PageSource, 'images' | 'maps' | 'place'> & {
   // For the maps. Without it, they are only a frame.
   session?: MapSession;
   // Where it is stored: the images of someone else are read through it.
@@ -96,7 +97,13 @@ export function EditorScreen({
 }): ReactNode {
   const [message, setMessage] = useState({ text: '', count: 0 });
   const announce = useCallback((text: string) => setMessage(({ count }) => ({ text, count: count + 1 })), []);
+  const hasMap = useStore(store, ({ history }) =>
+    pageOf(history.definition).blocks.some(({ type }) => type === 'map'),
+  );
+  const entity = useStore(store, ({ history }) => history.definition.parameters.entity);
+  const { maps, shown, seen, place, ...ofMaps } = useMaps(session, hasMap, entity);
   const { host, composer, composition, failed, again } = useComposition({
+    ...{ maps: maps ? seen : undefined, place },
     ...{ store, settings, entities, versions, results, metadata, saved, composerRef, onComposed, measurer },
     images: session && { auth: session.auth, definition: definitionId },
   });
@@ -109,10 +116,6 @@ export function EditorScreen({
     [composer],
   );
 
-  const hasMap = useStore(store, ({ history }) =>
-    pageOf(history.definition).blocks.some(({ type }) => type === 'map'),
-  );
-  const { maps, shown, ...ofMaps } = useMaps(session, hasMap);
   const warnings = [
     ...(ofMaps.failed ? [texts.blocks.mapsNotLoaded] : []),
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
@@ -160,7 +163,7 @@ export function EditorScreen({
         reopenable={maps ? [...shown.values()].filter(maps.mayReopen).length : 0}
         mayRetry={ofMaps.failed}
         onRetry={() => {
-          if (ofMaps.failed) ofMaps.retry();
+          ofMaps.retry();
           onRetry();
           again();
         }}

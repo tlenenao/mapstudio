@@ -54,12 +54,13 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
   });
   const results = useBlockData(data, definition);
   const versions = useVersions(data, definition);
+  const hasMap = pageOf(definition).blocks.some(({ type }) => type === 'map');
+  const { maps, shown, seen, place, ...ofMaps } = useMaps(data, hasMap, definition.parameters.entity);
   const { host, composer, composition, failed, again } = useComposition({
+    ...{ maps: maps ? seen : undefined, place },
     ...{ store, settings: data.settings, entities: data.data.entities },
     ...{ versions, results, metadata, saved: layout, images: { auth: data.auth, definition: id } },
   });
-  const hasMap = pageOf(definition).blocks.some(({ type }) => type === 'map');
-  const { maps, shown, ...ofMaps } = useMaps(data, hasMap);
 
   const canvas = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
@@ -171,7 +172,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
             mayRetry && (
               <Button
                 onPress={() => {
-                  if (ofMaps.failed) ofMaps.retry();
+                  ofMaps.retry();
                   void retryFailed(data);
                   again();
                 }}
@@ -208,11 +209,16 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
                   page={page}
                   document={composition.document}
                   edges="trim"
-                  renderMap={({ id, rect }) => {
+                  renderMap={({ id, rect, alt }) => {
                     const block = blockOf(definition, id);
                     if (!maps || block?.type !== 'map') return null;
                     return (
-                      <maps.LiveMap {...{ live: maps.live, block, rect, zoom }} onDone={() => select(id)} />
+                      <maps.LiveMap
+                        {...{ live: maps.live, block, rect, alt, zoom }}
+                        extent={composition.extents.get(id)}
+                        background={composition.document.theme.colors.background}
+                        onDone={() => select(id)}
+                      />
                     );
                   }}
                 />

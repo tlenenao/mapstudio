@@ -56,6 +56,8 @@ function adviceOf({ kind, detail, isLasting }: BlockProblem): string {
         ? say.problems.noComparison
         : say.problems.chart(texts.blocks.problems[detail as ChartProblem]);
     case 'annotation':
+    case 'map-source':
+    case 'map-legend':
       return detail;
     case 'loading':
       return say.problems.loading;

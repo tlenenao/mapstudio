@@ -10,7 +10,7 @@ import type { EditorStore } from '../editor/store.ts';
 import { createMeasurer } from '../text/freeze.ts';
 import { sentence } from '../texts.ts';
 import { pageThemeOf, ranked } from '../theme.ts';
-import type { BlockData, Composer, Composition } from './compose.ts';
+import type { BlockData, ComposeInput, Composer, Composition } from './compose.ts';
 import { createComposer } from './compose.ts';
 
 export type PageSource = {
@@ -26,6 +26,9 @@ export type PageSource = {
   // By identifier of block.
   results: ReadonlyMap<string, BlockData>;
   metadata: ComputedDocument['metadata'];
+  // What the open maps say, and where the entity of the page is. Without them, a map is only a frame.
+  maps?: ComposeInput['maps'];
+  place?: ComposeInput['place'];
   // Whose images, and the definition that opens those of someone else. Read when the screen opens, and only then.
   images?: { auth: Auth; definition?: string | undefined } | undefined;
   // The lines saved with the definition. Read when the screen opens, and only then.
@@ -46,6 +49,8 @@ export function useComposition({
   versions,
   results,
   metadata,
+  maps,
+  place = null,
   images,
   saved,
   composerRef,
@@ -129,6 +134,8 @@ export function useComposition({
         metadata,
         timeZone: settings.timeZone,
         objects: source && { ...source, tries },
+        maps,
+        place,
         about: { ...settings, versions, entityName, isBehind: questionOf(definition) !== question },
       });
       composer.settled().catch(() => setFailed(true));
@@ -140,7 +147,7 @@ export function useComposition({
     });
   }, [
     ...[composer, composerRef, store, results, metadata, settings, versions, tries, arrived, source],
-    ...[entityName, question],
+    ...[entityName, question, maps, place],
   ]);
   const again = useCallback(() => setTries((count) => count + 1), []);
   return { host, composer, composition, failed, again };
