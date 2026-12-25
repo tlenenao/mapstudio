@@ -405,6 +405,12 @@ test('does not ask for the piece of a line break, and still finds the words that
   const pdf = await process({ tags: [text('H1', 0), tag('P', ...words)] }, document);
   expect(tagsOf(pdf)[1]).toEqual(tag('P', ...words.map((leaf, i) => (i === 1 ? softened(leaf) : leaf))));
 });
+test('does not ask for the piece of a space at the end of a line, in a style of its own', async () => {
+  const lines = [['Un ', 'deux', ' '], ['trois']];
+  const document = documentOf([blockOf(textOf(paragraph('h1', ['Titre']), paragraph('p', ...lines)))]);
+  const tags = [text('H1', 0), tag('P', ...leaves(1, 3))];
+  expect(tagsOf(await process({ tags }, document))).toEqual(tags);
+});
 test('refuses a text that lost some of its pieces', async () => {
   const lines = [paragraph('h1', ['Titre']), paragraph('p', ...cutLines)];
   const tags = [text('H1', 0), tag('P', ...leaves(1, 7))];

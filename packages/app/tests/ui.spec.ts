@@ -179,6 +179,15 @@ test.describe('Select', () => {
 });
 
 test.describe('Dialog', () => {
+  test('is reached whole in a window of 320 × 120', async ({ page }) => {
+    // Lower than one of 1280 × 800 at 400 %.
+    await page.setViewportSize({ width: 320, height: 120 });
+    await button(page, 'Ouvrir').click();
+    const dialog = page.getByRole('dialog', { name: 'Supprimer la page ?' });
+    for (const name of ['Confirmer', 'Garder'])
+      await dialog.getByRole('button', { name }).click({ trial: true });
+    await dialog.getByRole('heading').click({ trial: true });
+  });
   test('keeps the focus, closes with Escape and gives the focus back', async ({ page }) => {
     await button(page, 'Ouvrir').press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Supprimer la page ?' });

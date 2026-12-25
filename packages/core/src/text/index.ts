@@ -4,6 +4,7 @@ export { textIdentity, textKey } from './key.ts';
 export {
   BULLET,
   canReuse,
+  drawnRuns,
   frozenLayoutOf,
   indentOf,
   isCut,
