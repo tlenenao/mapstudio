@@ -198,6 +198,13 @@ test('what needs an empty list is not offered', () => {
     without('set-indicator', 'set-grouping', 'set-compare'),
   );
 });
+test('a key figure has no groups, a table of the catalogue has some', () => {
+  const [block] = sampleContext().blocks.slice(2);
+  const rows = { ...block, id: 'rows-1', type: 'table', kind: null } as AssistContext['blocks'][number];
+  const context = sampleContext({ blocks: [...sampleContext().blocks, rows] });
+  expect(accepts({ ...ACTIONS['set-grouping'], block: 'rows-1' }, context)).toBe(true);
+  expect(accepts({ ...ACTIONS['set-grouping'], block: 'kpi-1' }, context)).toBe(false);
+});
 test('without a dimension, a grouping is by time', () => {
   const { offer } = sampleContext();
   const indicators = offer.indicators.map((one) => ({ ...one, dimensions: [] }));

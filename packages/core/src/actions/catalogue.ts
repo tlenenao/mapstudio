@@ -162,8 +162,8 @@ function actionsFor({ blocks, offer }: AssistContext) {
   const all = idsOf(() => true);
   const charts = idsOf(({ type }) => type === 'chart');
   const data = idsOf(({ indicator }) => indicator !== null);
-  // A table typed by hand has nothing to group by.
-  const grouped = idsOf(({ type, indicator }) => type === 'chart' && indicator !== null);
+  // A key figure only shows a total, and a table typed by hand has nothing to group by.
+  const grouped = idsOf(({ type, indicator }) => type !== 'kpi' && indicator !== null);
   const subjects = keysOf(offer.subjects);
   const indicators = keysOf(offer.indicators);
   const entities = keysOf(offer.entities);
