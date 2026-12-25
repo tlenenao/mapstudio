@@ -141,7 +141,14 @@ test('four maps become pictures one after the other, and the two chosen last are
   await expect.poll(sizeOf).toBeGreaterThan(before + 20);
 });
 
-test('a map is chosen, moved with the keyboard, and undone in one step', async ({ page, service, sdk }) => {
+test('a map is chosen, moved with the keyboard, and undone in one step', async ({
+  page,
+  service,
+  maps,
+  sdk,
+}) => {
+  // A name without a space stays in its frame.
+  maps.addWebMap(`simple_${'without_a_space_'.repeat(5)}`, {});
   service.seed(ID, pageOf());
   await open(page);
   await button(page, 'Texte').click();
@@ -155,6 +162,8 @@ test('a map is chosen, moved with the keyboard, and undone in one step', async (
   await page.getByRole('textbox', { name: 'Chercher une carte du Portal' }).fill('nothing like it');
   await expect(settings(page)).toContainText('Aucune carte trouvée');
   await page.getByRole('textbox', { name: 'Chercher une carte du Portal' }).fill('simple');
+  await expect(settings(page).getByText('without_a_space')).toBeVisible();
+  expect(await settings(page).evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
   await button(page, 'Synthetic map: simple').press('Enter');
   await expect(announced(page)).toHaveText('Bloc Synthetic map: simple inséré');
   await expect(inState(page, 'live')).toHaveCount(1, { timeout: 30_000 });
@@ -200,4 +209,54 @@ test('a map that fails says why, keeps the page usable, and opens again', async 
   await expect(warnings(page)).toContainText('Bloc Rondes : La couche');
   await expect(warnings(page)).not.toContainText('Zones');
   await expect(button(page, 'Rouvrir la carte')).toBeVisible();
+});
+
+test('an undo right after a drag takes back that drag, and a map that the browser drops opens again', async ({
+  page,
+  service,
+}) => {
+  await page.addInitScript(() => {
+    const contexts: WebGL2RenderingContext[] = [];
+    const own = HTMLCanvasElement.prototype.getContext as (...given: unknown[]) => unknown;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...given: unknown[]) {
+      const context = own.apply(this, given);
+      if (context instanceof WebGL2RenderingContext) contexts.push(context);
+      return context;
+    } as never;
+    const dropAll = () => {
+      for (const context of contexts) context.getExtension('WEBGL_lose_context')?.loseContext();
+    };
+    Object.assign(window, { dropAll });
+  });
+  service.seed(ID, pageOf(map('Zones', WEBMAPS.simple, 0)));
+  await open(page);
+  await frame(page, 'Zones').click();
+  await button(page, 'Déplacer la carte').click();
+  await expect(page.locator('[data-moving] :focus')).toHaveCount(1, { timeout: 30_000 });
+  const box = await mapIn(page, 'Zones').boundingBox();
+  if (!box) throw new Error('No map');
+  const drag = async () => {
+    await page.mouse.move(box.x + 60, box.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 100, box.y + 50, { steps: 6 });
+    await page.mouse.up();
+  };
+  await drag();
+  await expect(announced(page)).toContainText('Carte déplacée');
+  // It still slides.
+  await drag();
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(1000);
+  // Two steps, and nothing was added after the first undo.
+  await expect(announced(page)).toContainText('Annulé : déplacer la carte');
+  await page.keyboard.press('Control+z');
+  await expect(announced(page)).toContainText('Annulé : déplacer la carte');
+  await page.keyboard.press('Control+z');
+  await expect(announced(page)).toContainText('Rien à annuler');
+
+  await page.evaluate(() => (window as unknown as { dropAll: () => void }).dropAll());
+  await expect(inState(page, 'failed')).toHaveCount(1);
+  await expect(warnings(page)).toContainText('Bloc Zones : Le navigateur a cessé de dessiner cette carte');
+  await button(page, 'Rouvrir la carte').click();
+  await expect(inState(page, 'live')).toHaveCount(1, { timeout: 30_000 });
 });

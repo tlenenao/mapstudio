@@ -37,6 +37,18 @@ export function LiveMap({
       live.show(id, { live: screen.current, picture: paper.current }, placeOf(block, rect), zoom);
   });
   useEffect(() => () => live.show(id, null), [live, id]);
+  // Before the page undoes something: a move that still slides is not in the history yet.
+  useEffect(() => {
+    if (!isMoving) return;
+    const stop = new AbortController();
+    const settle = (event: KeyboardEvent | PointerEvent) => {
+      const isOutside = !screen.current?.contains(event.target as Node);
+      if (event.type === 'keydown' ? event.ctrlKey || event.metaKey : isOutside) live.settle();
+    };
+    for (const type of ['keydown', 'pointerdown'] as const)
+      document.addEventListener(type, settle, { capture: true, signal: stop.signal });
+    return () => stop.abort();
+  }, [live, isMoving]);
   const says = problem ? mapTexts.problems[problem] : !picture && !isLive && mapTexts.loading;
   return (
     <div

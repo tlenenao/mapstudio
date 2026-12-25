@@ -25,6 +25,8 @@ function liveWith(count: number) {
     /** By name, the opening that waits for it. */
     gates: new Map<string, Promise<void>>(),
     moved: new Map<string, (extent: MapExtent) => void>(),
+    /** By name: their browser has stopped drawing them. */
+    lost: new Set<string>(),
     opened: () => [...open.values()],
     most: () => most,
     /** The person starts something, until what it returns is called. */
@@ -48,7 +50,9 @@ function liveWith(count: number) {
     open.set(key, name);
     most = Math.max(most, open.size);
     try {
-      await world.gates.get(name);
+      const { promise: stopped, reject } = Promise.withResolvers<never>();
+      signal.addEventListener('abort', () => reject(signal.reason));
+      await Promise.race([world.gates.get(name), stopped]);
       signal.throwIfAborted();
       if (world.fails.has(name)) throw world.fails.get(name);
     } catch (error) {
@@ -64,6 +68,8 @@ function liveWith(count: number) {
       },
       layers: () => [{ title: 'Zones', problem: world.lacking.get(name) ?? null }] as unknown as LayerFacts[],
       hasBackground: () => true,
+      isLost: () => world.lost.has(name),
+      settle: () => void calls.push(`settle ${name}`),
       ...{ original: () => null, printFacts: () => ({}) as never, attributions: () => [] },
       picture: async () => {
         calls.push(`picture ${name}`);
@@ -156,6 +162,7 @@ test('the map that is chosen does not wait for the pictures', async () => {
   expect(opened()).toEqual(['b']);
   expect(calls.filter((call) => call.startsWith('open'))[1]).toBe('open b');
   // Stopped, then drawn: that is no failure.
+  await vi.waitFor(() => expect(live.pictureOf('a')).not.toBeNull());
   expect(live.shownOf('a')).toMatchObject({ problem: null });
   expect(live.pictureOf('a')).not.toBeNull();
 });
@@ -195,6 +202,7 @@ test('a map moves until another one is chosen, and says where it is', async () =
   const { live, moved, show, calls } = liveWith(2);
   const told = vi.fn(() => true);
   await live.move('a', told);
+  await settled();
   expect(live.moving()).toBe('a');
   calls.length = 0;
   moved.get('a')?.(EXTENT);
@@ -243,10 +251,76 @@ test('nothing stays open when the editor closes during an opening', async () => 
 test('a block that goes takes its map and its picture', async () => {
   const { live, opened } = liveWith(2);
   await live.activate('a');
+  await settled();
   const revoked = vi.spyOn(URL, 'revokeObjectURL');
   live.show('a', null);
   live.show('b', null);
   await settled();
   expect(opened()).toEqual([]);
   expect(revoked).toHaveBeenCalled();
+});
+test('a map that never answers does not hold the next one chosen, and is tried again after it', async () => {
+  const { live, gates, calls } = liveWith(2);
+  gates.set('a', new Promise(() => {}));
+  void live.activate('a');
+  await settled();
+  void live.activate('b');
+  await settled();
+  expect(live.shownOf('b')).toMatchObject({ isLive: true, problem: null });
+  expect(live.shownOf('a').problem).toBeNull();
+  expect(calls).toEqual(['open a', 'open b', 'open a']);
+});
+test('a map that never answers holds nothing once it is gone, or has another web map', async () => {
+  const { live, show, gates } = liveWith(2);
+  gates.set('a', new Promise(() => {}));
+  void live.activate('a');
+  await settled();
+  show('a', { webmap: 'c'.repeat(32) });
+  await settled();
+  expect(live.shownOf('a').isLive).toBe(true);
+  show('a', { webmap: 'a'.repeat(32) });
+  live.show('a', null);
+  await settled();
+  expect(live.pictureOf('b')).not.toBeNull();
+});
+test('a map moves at once, whatever the pictures of the others', async () => {
+  const { live, gates } = liveWith(3);
+  await live.activate('a');
+  for (const name of ['b', 'c']) gates.set(name, new Promise(() => {}));
+  void live.reopenFailed();
+  void live.reopen('b');
+  await settled();
+  const answer = Promise.race([live.move('a', () => true), settled().then(() => 'late')]);
+  expect(await answer).toBe(true);
+});
+test('a map that the browser no longer draws says so, and opens again when asked', async () => {
+  const { live, lost, opened } = liveWith(1);
+  await live.move('a', () => true);
+  lost.add('a');
+  live.refresh();
+  expect(live.shownOf('a')).toMatchObject({ isLive: false, problem: 'context-lost' });
+  expect([live.moving(), opened()]).toEqual([null, []]);
+  lost.clear();
+  await live.reopen('a');
+  expect(live.shownOf('a')).toMatchObject({ isLive: true, problem: null });
+});
+test('the picture of a map that was live is taken again at the size of the paper', async () => {
+  const { live, show, calls } = liveWith(3);
+  await settled();
+  show('a', {}, 0.4);
+  await live.activate('a');
+  show('a', { widthMm: 120 }, 0.4);
+  await settled();
+  calls.length = 0;
+  await live.activate('b');
+  await live.activate('c');
+  await settled();
+  // The one of the screen first, so that the frame is never out of date.
+  expect(calls.filter((call) => call.endsWith(' a'))).toEqual([
+    'picture a',
+    'close a',
+    'open a',
+    'picture a',
+    'close a',
+  ]);
 });

@@ -67,7 +67,10 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
   let mover: { id: string } | null = null;
   // Of the last one that asked to be moved.
   let turn = 0;
-  let photographing: AbortController | null = null;
+  // What is being done, and what gives it up.
+  let doing: { entry: Entry; isDrawing: boolean; stop: AbortController } | null = null;
+  // Resolved after each thing done.
+  let step = Promise.withResolvers<void>();
   let running: Promise<void> | null = null;
 
   let all: ReadonlyMap<string, Shown> = new Map();
@@ -78,6 +81,12 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
   const say = (entry: Entry, changes: Partial<Shown>) => {
     entry.shown = { ...entry.shown, ...changes };
     notify();
+  };
+  /** Nothing is left to do for it, or it is no longer chosen. */
+  const isSettled = (id: string) => {
+    const entry = entries.get(id);
+    if (!entry || !active.includes(id)) return true;
+    return entry.failed === keyOf(entry) || (!!entry.map && entry.drawn === liveKeyOf(entry));
   };
   const isThere = (entry: Entry) => entries.get(entry.id) === entry;
   const forget = ({ shown }: Entry) => shown.picture && URL.revokeObjectURL(shown.picture);
@@ -111,66 +120,84 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
     entry.failed = null;
     say(entry, { ...lacksOf(map), picture, problem: null });
   }
+  /** Does this for a map, until something more urgent gives it up: it begins again later. */
+  async function during(
+    entry: Entry,
+    isDrawing: boolean,
+    work: (signal: AbortSignal) => Promise<void>,
+  ): Promise<void> {
+    const stop = new AbortController();
+    doing = { entry, isDrawing, stop };
+    try {
+      await work(AbortSignal.any([stop.signal, closed.signal]));
+    } finally {
+      doing = null;
+    }
+  }
   /** Opens a map for this work only. */
   async function borrow<T>(entry: Entry, signal: AbortSignal, use: (map: OpenMap) => Promise<T>): Promise<T> {
     fit(entry.places.picture, entry.wanted, 1);
     const map = await maps.openMap(entry.places.picture, entry.wanted, signal);
+    // What waits for it then ends.
+    signal.addEventListener('abort', map.close, { once: true });
     try {
       signal.throwIfAborted();
       return await use(map);
     } finally {
+      signal.removeEventListener('abort', map.close);
       map.close();
     }
   }
 
-  const takePicture = (entry: Entry) => async () => {
-    const key = keyOf(entry);
-    const stop = new AbortController();
-    photographing = stop;
-    const signal = AbortSignal.any([stop.signal, closed.signal]);
-    try {
-      await borrow(entry, signal, (map) => photograph(entry, map, key));
-    } catch (error) {
-      if (!signal.aborted) fail(entry, error, key);
-    } finally {
-      photographing = null;
-    }
-  };
-  const retire = (entry: Entry) => async () => {
-    const key = keyOf(entry);
-    // Without a picture of its own, it is opened again for one.
-    if (entry.map && entry.pictured !== key && entry.drawn === liveKeyOf(entry))
-      await photograph(entry, entry.map, key).catch(() => {});
-    shut(entry);
-    say(entry, { isLive: false });
-  };
-  const draw = (entry: Entry) => async () => {
-    const key = keyOf(entry);
-    const drawn = liveKeyOf(entry);
-    const before = entry.map;
-    fit(entry.places.live, entry.wanted, entry.zoom);
-    try {
-      if (before) await before.update(entry.wanted, closed.signal);
-      else {
-        const map = await maps.openMap(entry.places.live, entry.wanted, closed.signal);
-        if (closed.signal.aborted || !isThere(entry)) return map.close();
-        entry.map = map;
+  const takePicture = (entry: Entry) => () =>
+    during(entry, false, async (signal) => {
+      const key = keyOf(entry);
+      try {
+        await borrow(entry, signal, (map) => photograph(entry, map, key));
+      } catch (error) {
+        if (!signal.aborted) fail(entry, error, key);
       }
-      // Shut meanwhile, to be opened again.
-      if (!entry.map) return;
-      Object.assign(entry, { drawn, failed: null });
-      say(entry, { ...lacksOf(entry.map), isLive: true, problem: null });
-    } catch (error) {
-      if (!closed.signal.aborted && isThere(entry) && entry.map === before) fail(entry, error, key);
-    }
-  };
+    });
+  const retire = (entry: Entry) => () =>
+    during(entry, false, async (signal) => {
+      const key = keyOf(entry);
+      signal.addEventListener('abort', () => shut(entry), { once: true });
+      // Without a picture of its own, it is opened again for one.
+      if (entry.map && entry.pictured !== key && entry.drawn === liveKeyOf(entry)) {
+        await photograph(entry, entry.map, key).catch(() => {});
+        // Smaller than on paper: only until a whole one is taken.
+        if (entry.zoom < 1) entry.pictured = null;
+      }
+      shut(entry);
+      say(entry, { isLive: false });
+    });
+  const draw = (entry: Entry) => () =>
+    during(entry, true, async (signal) => {
+      const key = keyOf(entry);
+      const drawn = liveKeyOf(entry);
+      const before = entry.map;
+      fit(entry.places.live, entry.wanted, entry.zoom);
+      try {
+        if (before) await before.update(entry.wanted, signal);
+        else {
+          const map = await maps.openMap(entry.places.live, entry.wanted, signal);
+          if (signal.aborted || !isThere(entry)) return map.close();
+          entry.map = map;
+        }
+        // Shut meanwhile, to be opened again.
+        if (!entry.map) return;
+        Object.assign(entry, { drawn, failed: null });
+        say(entry, { ...lacksOf(entry.map), isLive: true, problem: null });
+      } catch (error) {
+        if (!signal.aborted && isThere(entry) && entry.map === before) fail(entry, error, key);
+      }
+    });
   function nextJob(): Job | null {
     const known = [...entries.values()];
     const old = known.find(({ id, map }) => map && !active.includes(id));
     if (old) return retire(old);
-    const chosen = known
-      .filter(({ id }) => active.includes(id))
-      .find((entry) => entry.failed !== keyOf(entry) && entry.drawn !== liveKeyOf(entry));
+    // The last one chosen comes first.
+    const chosen = entries.get(active.findLast((id) => !isSettled(id)) ?? '');
     if (chosen) return draw(chosen);
     const [borrower] = borrowers;
     if (borrower)
@@ -191,11 +218,15 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
         await calm.whenCalm(closed.signal);
         // What is wanted may have changed meanwhile.
         await nextJob()?.();
+        step.resolve();
+        step = Promise.withResolvers();
       }
     } catch (error) {
       if (!closed.signal.aborted) throw error;
     } finally {
       running = null;
+      step.resolve();
+      step = Promise.withResolvers();
     }
   }
   /** Resolves once nothing is left to do. */
@@ -213,13 +244,17 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
       if (!entry) return;
       entries.delete(id);
       active = active.filter((other) => other !== id);
+      if (doing?.entry === entry) doing.stop.abort();
       shut(entry);
       forget(entry);
       notify();
       return;
     }
-    if (entry) Object.assign(entry, { places, wanted, zoom });
-    else
+    if (entry) {
+      // Nobody waits for the web map before.
+      if (doing?.entry === entry && entry.wanted.webmap !== wanted.webmap) doing.stop.abort();
+      Object.assign(entry, { places, wanted, zoom });
+    } else
       entries.set(id, {
         ...{ id, places, wanted, zoom, shown: NOTHING },
         ...{ pictured: null, drawn: null, failed: null, map: null },
@@ -229,15 +264,16 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
   async function activate(id: string): Promise<void> {
     if (mover?.id !== id) stopMoving();
     active = [...active.filter((other) => other !== id), id].slice(-MOST);
-    // It begins again later: a server that does not answer must not hold the map that the person wants.
-    photographing?.abort();
-    await run();
+    // A server that does not answer must not hold the map that the person wants.
+    if (doing && (doing.entry.id !== id || !doing.isDrawing)) doing.stop.abort();
+    void run();
+    while (!closed.signal.aborted && !isSettled(id)) await step.promise;
   }
 
   return {
     /** Of a block, at each change of it. `places` null: it is gone. */
     show,
-    /** Makes a map live, or keeps it so. */
+    /** Makes a map live, or keeps it so. Resolves once it is, or has failed: the other maps may not be ready. */
     activate,
     shownOf: (id: string): Shown => entries.get(id)?.shown ?? NOTHING,
     /** By block. The same one until something changes. */
@@ -294,7 +330,18 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
     },
     /** Something failed since a map was drawn. */
     refresh(): void {
-      for (const entry of entries.values()) if (entry.map) say(entry, lacksOf(entry.map));
+      for (const entry of entries.values()) {
+        if (!entry.map) continue;
+        if (entry.map.isLost()) {
+          shut(entry);
+          say(entry, { isLive: false });
+          fail(entry, { code: 'context-lost' }, keyOf(entry));
+        } else say(entry, lacksOf(entry.map));
+      }
+    },
+    /** A move that still slides ends now, before what comes next. */
+    settle(): void {
+      if (mover) entries.get(mover.id)?.map?.settle();
     },
     /** The live map of a block, or one opened for this work only, at its turn. */
     withMap<T>(id: string, use: (map: OpenMap) => Promise<T>): Promise<T> {

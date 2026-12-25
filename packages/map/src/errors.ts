@@ -6,6 +6,8 @@ export type MapErrorCode =
   | 'unreachable'
   // Every server answers, and the map is still not drawn.
   | 'too-heavy'
+  // The browser has stopped drawing it: the graphics card began again, or has too much to hold.
+  | 'context-lost'
   | 'unsupported'
   | 'sdk-missing'
   | 'print-failed'

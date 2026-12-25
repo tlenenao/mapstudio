@@ -10,6 +10,7 @@ import { groundFactor, type LayerFacts, type MapExtent, type PrintFacts, viewSca
 import { MapError, mapError } from './errors.ts';
 import type { AnyLayer } from './facts.ts';
 import { openSheet, type Sheet, writtenOf } from './layers.ts';
+import { afterSeen } from './seen.ts';
 import { isSilent, lacksFiles, onReturn, tell } from './session.ts';
 import { fittingScale, isTrueToScale, type MapState } from './state.ts';
 
@@ -20,10 +21,14 @@ export type OpenMap = {
   extent(): MapExtent;
   /** Lets the person move it, with the pointer and the keyboard. `onMove`: once, when they stop. */
   movable(onMove: ((extent: MapExtent) => void) | null): void;
+  /** Ends a move that still slides, and tells it now. */
+  settle(): void;
   /** From the bottom to the top, groups included, then those of the state that are not there. */
   layers(): readonly LayerFacts[];
   /** False: it has one, which is not there or not whole. */
   hasBackground(): boolean;
+  /** The browser no longer draws it: `onProblem` has just said so. To be closed. */
+  isLost(): boolean;
   /** `drawingInfo.renderer` of the web map, or of the service. Null: none. */
   original(key: string): unknown;
   printFacts(): PrintFacts;
@@ -53,8 +58,9 @@ async function within<T>(
   waiting: () => string | null,
   work: (all: AbortSignal) => Promise<T>,
 ) {
-  const limit = AbortSignal.timeout(LONGEST);
-  const all = AbortSignal.any([signal, limit]);
+  const limit = new AbortController();
+  const stopCounting = afterSeen(LONGEST, () => limit.abort());
+  const all = AbortSignal.any([signal, limit.signal]);
   const { promise: stopped, reject } = Promise.withResolvers<never>();
   const stop = () => reject(all.reason);
   all.addEventListener('abort', stop, { once: true });
@@ -67,10 +73,11 @@ async function within<T>(
     return await Promise.race([work(all), stopped]);
   } catch (error) {
     signal.throwIfAborted();
-    if (!limit.aborted) throw mapError(error);
+    if (!limit.signal.aborted) throw mapError(error);
     // No layer is to blame for the weight of them all.
     throw isSilent() ? new MapError('unreachable', waiting(), 'too long') : new MapError('too-heavy');
   } finally {
+    stopCounting();
     clearTimeout(asking);
     all.removeEventListener('abort', stop);
   }
@@ -147,7 +154,7 @@ async function drawn(view: MapView, signal: AbortSignal): Promise<void> {
   // A change is only seen by the view at its next image.
   await new Promise(requestAnimationFrame);
   await reactiveUtils.whenOnce(() => view.fatalError || !view.updating, signal);
-  if (view.fatalError) throw view.fatalError;
+  if (view.fatalError) throw new MapError('context-lost');
 }
 const busy = (view: MapView, sheet: Sheet) =>
   sheet.waiting() ?? view.allLayerViews.find(({ updating }) => updating)?.layer.id ?? null;
@@ -198,6 +205,12 @@ async function openLive(container: HTMLElement, state: MapState, signal: AbortSi
         await made.when();
         go(made, opened, place, state);
         await drawn(made, signal);
+        made.addHandles(
+          reactiveUtils.when(
+            () => made.fatalError,
+            () => tell(new MapError('context-lost')),
+          ),
+        );
         const lacking = [...failed.values()].map((error) => mapError(error));
         for (const error of lacking) if (error.code === 'sdk-missing') throw error;
         return { live: { root, view: made, sheet: opened, width: made.width }, place };
@@ -322,8 +335,15 @@ export async function openMap(
       listen();
       if (listener) live.view.focus();
     },
+    settle() {
+      if (!onMove) return;
+      report();
+      // The same place again: the view stops there.
+      live.view.viewpoint = live.view.viewpoint.clone() as never;
+    },
     layers: () => live.sheet.facts(),
     hasBackground: () => live.sheet.backgroundProblem() === null,
+    isLost: () => !!live.view.fatalError,
     original: (key) => live.sheet.original(key),
     printFacts: () => live.sheet.printFacts(),
     attributions: () => live.view.attributionItems.map(({ text }) => text),

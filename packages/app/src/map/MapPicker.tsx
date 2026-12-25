@@ -10,6 +10,8 @@ import type { MapSession } from './open.ts';
 const say = mapTexts.picker;
 // Between two letters.
 const PAUSE = 300;
+// A search is quick: after this long, the Portal is silent.
+const LONGEST = 10_000;
 type Found = { items: readonly PortalItem[] } | { failed: string } | null;
 
 function Thumbnail({ contents, item }: { contents: PortalContents; item: PortalItem }): ReactNode {
@@ -56,6 +58,8 @@ export function MapPicker({
       }),
     [auth, portalUrl, settings],
   );
+  // The SDK comes while the person chooses. If it fails, the map says so.
+  useEffect(() => void import('@mapstudio/map').catch(() => {}), []);
   const [asked, setAsked] = useState({ text: '', mine: false, tries: 0 });
   // Those of before stay until the next ones are there.
   const [found, setFound] = useState<Found>(null);
@@ -63,13 +67,16 @@ export function MapPicker({
   useEffect(() => {
     const stop = new AbortController();
     setSearching(true);
-    const search = () =>
-      contents.findItems({ kind: 'web-map', text: asked.text.trim(), mine: asked.mine }, stop.signal).then(
+    const search = () => {
+      const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(LONGEST)]);
+      const wanted = { kind: 'web-map', text: asked.text.trim(), mine: asked.mine } as const;
+      return contents.findItems(wanted, signal).then(
         (items) => ({ items }),
         ({ code }: { code?: string }) => ({
           failed: code === 'token' ? say.lost : code === 'denied' ? say.denied : say.failed,
         }),
       );
+    };
     const timer = setTimeout(
       async () => {
         const answer = await search();

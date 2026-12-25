@@ -61,6 +61,7 @@ export const mapTexts = {
     unreachable: 'La carte ne répond pas. Rouvrez-la dans un instant.',
     'too-heavy':
       'Cette carte est trop lourde pour s’afficher ici. Dans le Portal, retirez des couches ou masquez les moins utiles, puis rouvrez-la.',
+    'context-lost': 'Le navigateur a cessé de dessiner cette carte. Rouvrez-la.',
     unsupported:
       'MapStudio ne peut pas donner une échelle à cette carte, ou ne connaît pas sa version. Choisissez une carte en deux dimensions, dans une projection locale en mètres ou en Web Mercator.',
     'sdk-missing':
