@@ -4,6 +4,7 @@ import type { LayerSetting } from '../schema/map.ts';
 import { layerSettingSchema } from '../schema/map.ts';
 import type { MapSymbol, Renderer } from '../schema/renderer.ts';
 import type { Label, StyleSpec, StyleType } from '../schema/style.ts';
+import { DEFAULT_THEME } from '../schema/theme.ts';
 import { neutralLayer, neutralSpec } from './neutral.ts';
 import {
   type LayerPolicy,
@@ -13,6 +14,8 @@ import {
   policyProblems,
   protectedLayers,
 } from './policy.ts';
+import { resolve, type Statistics } from './resolve.ts';
+import { POINTS } from './testing.ts';
 
 const URL = 'https://gis.example/server/rest/services/Atelier/Repairs/FeatureServer/3';
 const OTHER = 'https://gis.example/server/rest/services/Atelier/Tools/FeatureServer/3';
@@ -132,6 +135,42 @@ test.each<[string, LayerSetting, Partial<LayerPolicy>, string[]]>([
 ])('a policy refuses %s, and names the exact place', (_, setting, change, expected) => {
   expect(found(setting, { ...OPEN, ...change })).toEqual(expected);
   expect(found(setting, OPEN)).toEqual([]);
+});
+
+test('the smallest size does not refuse symbols that grow from zero, the largest one does', () => {
+  for (const type of ['size', 'color-size'] as const) {
+    const amount = { min: 0, max: 90 };
+    const statistics: Statistics =
+      type === 'size' ? { kind: 'range', ...amount } : { kind: 'two-ranges', size: amount, color: amount };
+    const chosen = spec(type, { size: { min: 5, max: 20 } });
+    const renderer = resolve(chosen, statistics, POINTS, DEFAULT_THEME);
+    expect(found(styled(chosen, renderer), { ...OPEN, size: { min: 5, max: 20 } })).toEqual([]);
+    expect(found(styled(chosen, renderer), { ...OPEN, size: { min: 5, max: 19 } })).toEqual([
+      'size style.spec.size.max',
+    ]);
+  }
+  // Two numbers instead of stops, in proportion too.
+  const four = styled(spec('size', { size: { min: 5, max: 20 } }), proportional(0, 20));
+  expect(found(four, { ...OPEN, size: { min: 5, max: 20 } })).toEqual([]);
+  // From zero, but by steps: small symbols for most of the values.
+  const steps: Renderer = {
+    ...(simple(8) as Extract<Renderer, { type: 'simple' }>),
+    visualVariables: [
+      {
+        ...{ type: 'sizeInfo', field: 'cost' },
+        stops: [
+          { value: 0, size: 0 },
+          { value: 1, size: 0.5 },
+          { value: 100, size: 0.5 },
+          { value: 101, size: 20 },
+        ],
+      },
+    ],
+  };
+  expect(found(styled(null, steps), { ...OPEN, size: { min: 5, max: 20 } })).toEqual(['size style.renderer']);
+  // That of a scale which starts elsewhere is judged.
+  const small = styled(spec('size', { size: { min: 5, max: 20 } }), proportional(1, 20));
+  expect(found(small, { ...OPEN, size: { min: 5, max: 20 } })).toEqual(['size style.renderer']);
 });
 
 test('sizes that a style does not use are not judged', () => {
