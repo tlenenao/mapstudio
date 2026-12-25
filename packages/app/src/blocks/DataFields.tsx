@@ -18,7 +18,7 @@ import { todayIn, type VersionState } from '../data/useBlockData.ts';
 import { focusHeading } from '../focus.ts';
 import { altOf, type BlockData } from '../page/content.ts';
 import { texts } from '../texts.ts';
-import { changeIndicator, knows, newerOf, refOf, tidy, updateIndicators } from './data-blocks.ts';
+import { changeGrouping, changeIndicator, knows, newerOf, refOf, updateIndicators } from './data-blocks.ts';
 
 const { fields, errors, units, periods, compare: comparisons } = texts.blocks;
 
@@ -230,8 +230,6 @@ function GroupFields({
   edit: EditRequest;
   everyGroup: boolean;
 }) {
-  const zoningOf = (by: GroupBy) =>
-    by.kind === 'dimension' ? indicator.dimensions.find(({ id }) => id === by.dimension)?.zoning : null;
   const known = [
     { value: 'none', label: fields.noGroup },
     ...indicator.dimensions.map(({ id, name }) => ({ value: `dimension ${id}`, label: name })),
@@ -251,11 +249,8 @@ function GroupFields({
         options={options}
         onChange={(key) =>
           edit((data) => {
-            const zoning = zoningOf(data.groupBy);
-            data.groupBy = groupOf(key, data.groupBy.kind === 'dimension' ? data.groupBy.limit : 10);
-            tidy(data, indicator);
-            // A denominator belongs to a zoning.
-            if (zoningOf(data.groupBy) !== zoning) data.normaliseBy = null;
+            const limit = data.groupBy.kind === 'dimension' ? data.groupBy.limit : 10;
+            changeGrouping(data, groupOf(key, limit), indicator);
           })
         }
       />

@@ -9,7 +9,7 @@ import {
   type SlotId,
 } from '@mapstudio/core';
 
-const slots: Record<SlotId, string> = {
+export const slots: Record<SlotId, string> = {
   banner: 'bandeau',
   hero: 'chiffre',
   main: 'principal',
@@ -39,7 +39,7 @@ const formats: Record<FormatId, string> = {
 };
 const changes = (count: number) => (count > 1 ? `${count} modifications` : 'Une modification');
 export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const size = ({ cols, rows }: { cols: number; rows: number }) =>
+export const size = ({ cols, rows }: { cols: number; rows: number }) =>
   `${cols} colonne${cols > 1 ? 's' : ''} sur ${rows} rangée${rows > 1 ? 's' : ''}`;
 
 // Every text of the interface.

@@ -78,6 +78,15 @@ describeWithDatabase('migrations', () => {
     expect(await store.read(user, created.id)).toEqual(created);
     expect((await policy.execute(database)).rows).toEqual([{ content: { id: 'repairs' } }]);
   });
+  test('the changes stored before keep their rows, and are those of the person', async () => {
+    const { id } = await store.create(user, { definition: newDefinition('page-1'), layout: null });
+    await sql`insert into definition_changes (definition_id, revision, change_id, author, label, patches, created_at)
+      values (${id}::uuid, 2, ${crypto.randomUUID()}::uuid, 'amber', 'Avant', '[]', now())`.execute(database);
+    for (const direction of ['down', 'up'] as const) await migrate(context.url, direction);
+    const { rows } = await sql`select author, label, assistant from definition_changes
+      where definition_id = ${id}::uuid`.execute(database);
+    expect(rows).toEqual([{ author: 'amber', label: 'Avant', assistant: false }]);
+  });
   test('a migration that fails halfway leaves nothing behind, and the next start repairs it', async () => {
     const broken = {
       ...migrations,

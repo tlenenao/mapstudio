@@ -40,6 +40,8 @@ export function commit(history: History, info: ChangeInfo, recipe: (draft: Defin
     history.future.length === 0 &&
     info.mergeKey !== undefined &&
     last.mergeKey === info.mergeKey &&
+    // One step has one author.
+    last.author.kind === info.author.kind &&
     last.patches.length + patches.length <= MERGE_PATCHES &&
     elapsed >= 0 &&
     elapsed < MERGE_WINDOW_MS;
