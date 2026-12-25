@@ -502,7 +502,7 @@ test('a contour that cannot be read is said, and its value is not counted as out
     expect(text).not.toContain('hors de la carte');
   }
 });
-test('without contours, or without any that suits the data, it says so', () => {
+test('without contours, or without any that can be read, it says so', () => {
   const shapes: (ZoneShapes | null)[] = [
     null,
     { zoning: 'areas', zones: [] },
@@ -529,7 +529,6 @@ test('without contours, or without any that suits the data, it says so', () => {
         [0, 2],
       ],
     ]),
-    shapesOf(['X', square(0, 0, 10)]),
   ];
   for (const one of shapes) {
     expect(chartProblems('schematic-map', input(RATE, { shapes: one }))).toEqual(['needs-zones']);
@@ -537,6 +536,96 @@ test('without contours, or without any that suits the data, it says so', () => {
   }
   expect(chartProblems('locator-map', input(RATE, { shapes: null }))).toEqual(['needs-zones']);
   expect(chartProblems('schematic-map', input(RATE))).toEqual([]);
+});
+const PAIR = shapesOf(['01', square(0, 0, 100)], ['02', square(100, 0, 100)]);
+const NOWHERE = { key: '__none__', label: 'Non renseigné', value: 7 };
+const valued = (key: string, value: number | null): DataPoint => ({ key, label: `Zone ${key}`, value });
+const onPair = (points: DataPoint[], shapes = PAIR, options = {}) =>
+  input({ ...RATE, points }, { shapes }, options);
+test('the spaces around a code are ignored, on both sides', () => {
+  const plain = onPair([valued('01', 10), valued('02', 20)]);
+  const spaced = shapesOf([' 01', square(0, 0, 100)], ['02  ', square(100, 0, 100)]);
+  const names = { ...spaced, zones: spaced.zones.map((zone, i) => ({ ...zone, name: `Zone 0${i + 1}` })) };
+  for (const given of [
+    onPair([valued('01 ', 10), valued(' 02', 20)]),
+    onPair([valued('01', 10), valued('02', 20)], names),
+    onPair([valued('01  ', 10), valued('02', 20)], names),
+  ]) {
+    expect(chartProblems('schematic-map', given)).toEqual([]);
+    expect(draw(given)).toEqual(draw(plain));
+    expect(describeChart('schematic-map', given)).toBe(describeChart('schematic-map', plain));
+  }
+  // Put forward by the key of its group.
+  const forward = (key: string) =>
+    draw(onPair([valued(key, 10), valued('02', 20)], PAIR, { highlight: key }));
+  expect(forward('01 ')).toEqual(forward('01'));
+  const located = onPair([valued('01 ', 10)], names, { highlight: '01' });
+  expect(chartProblems('locator-map', located)).toEqual([]);
+});
+test('of two groups whose codes differ by spaces only, one is on the map and the other is said', () => {
+  for (const points of [
+    [valued('01', 10), valued('01 ', 90)],
+    [valued('01 ', 90), valued('01', 10)],
+  ]) {
+    const said = describeChart('schematic-map', onPair(points));
+    expect(said).toContain('1 donnée hors de la carte');
+    expect(said).toContain('Maximum affiché : Zone 01, 10');
+  }
+});
+test('codes that differ are told, with one of each side, and no zero is guessed', () => {
+  const given = onPair([valued('1', 10), valued('2', 20), NOWHERE]);
+  expect(chartProblems('schematic-map', given)).toEqual(['codes-differ']);
+  const sentence = 'Aucune donnée n’a le code d’une zone de la carte. Données : « 1 ». Carte : « 01 ».';
+  expect(describeChart('schematic-map', given)).toContain(sentence);
+  expect(textsOf(draw(given)).join(' ')).toContain('« 1 »');
+  // The contour is there, and cannot be read.
+  const lost = shapesOf(['01', []], ['02', square(0, 0, 10)]);
+  for (const kind of ['schematic-map', 'locator-map'] as const)
+    expect(chartProblems(kind, onPair([valued('01', 10)], lost))).toEqual(['needs-zones']);
+  const alone = onPair([valued('1', 10)]);
+  expect(chartProblems('locator-map', alone)).toEqual(['codes-differ']);
+  expect(describeChart('locator-map', alone)).toContain(sentence);
+});
+test('the example of a code never names a protected group, nor a zone without a code', () => {
+  const said = (given: ChartInput) => describeChart('schematic-map', given);
+  const hidden = said(onPair([NOWHERE, masked('1'), masked('2')]));
+  expect(hidden).toContain('Aucune donnée n’a le code d’une zone de la carte.');
+  expect(hidden).not.toContain('«');
+  expect(said(onPair([masked('1'), valued('2', 20)]))).toContain('Données : « 2 »');
+  // Protected in one of the maps only.
+  const points = [valued('1', 10), valued('2', 20)];
+  const series = [
+    { key: 'a', label: 'A', points },
+    { key: 'b', label: 'B', points: [masked('1'), valued('2', 5)] },
+  ];
+  const split = { kind: 'dimension' as const, dimension: 'type', name: 'Type' };
+  const crossed = input(
+    { ...RATE, points, series, split } as DataResult,
+    { shapes: PAIR },
+    { multiples: true },
+  );
+  expect(said(crossed)).toContain('Données : « 2 »');
+  const nameless = said(onPair(points, shapesOf(['__zone 4__', square(0, 0, 100)])));
+  expect(nameless).toContain('Aucune donnée');
+  expect(nameless).not.toContain('«');
+});
+test('zones that are all protected are told as such, beside a value without a zone', () => {
+  const given = onPair([NOWHERE, masked('01'), masked('02')]);
+  expect(chartProblems('schematic-map', given)).toEqual(['all-masked']);
+  expect(words(draw(given))).toContain('Donnée protégée');
+  // In the data, and without a value.
+  expect(chartProblems('schematic-map', onPair([NOWHERE, valued('01', null)]))).toEqual(['no-data']);
+});
+test('a zone in two rows, one of which cannot be read, is told as drawn in part', () => {
+  const [first, second] = PAIR.zones;
+  const zones = [first, second, { ...first, rings: [] }] as ZoneShapes['zones'];
+  for (const given of [zones, zones.toReversed()]) {
+    const map = onPair([valued('01', 10), valued('02', 20)], { ...PAIR, zones: given });
+    for (const text of [words(draw(map)), describeChart('schematic-map', map)]) {
+      expect(text).toContain('1 zone dessinée en partie');
+      expect(text).not.toContain('illisible');
+    }
+  }
 });
 test('a name never leaves its zone, except that of the zone put forward, always written', () => {
   const drawing = draw(input(RATE, {}, { highlight: 'Z07' }), 180, 120);
