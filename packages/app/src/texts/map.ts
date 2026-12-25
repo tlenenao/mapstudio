@@ -30,6 +30,16 @@ export const mapTexts = {
     picked: 'choisir une autre carte',
     scale: (scale: string) => `Carte déplacée, échelle 1 : ${scale}`,
   },
+  /** What is around a map on the page. */
+  page: {
+    credits: (names: string) => `Cartes : ${names.replace(/\.$/, '')}.`,
+    refused: (title: string) => `Vous n’avez pas accès à cette source : ${title || 'sans nom'}.`,
+    noRoom:
+      'Le cadre est trop petit : une partie de la légende, l’échelle, le nord ou la carte de localisation manque. Agrandissez le bloc.',
+    placeFailed: 'La carte n’a pas pu être cadrée sur le territoire de la page : il n’a pas été lu.',
+    noPlace:
+      'Le territoire de la page n’a pas de contour : la carte garde son propre cadrage. Déplacez-la si besoin.',
+  },
   picker: {
     search: 'Chercher une carte du Portal',
     mine: 'Seulement mes cartes',

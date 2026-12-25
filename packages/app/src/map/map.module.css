@@ -11,6 +11,8 @@
 }
 .picture {
   display: block;
+  /* That of another size, until the next one. */
+  object-fit: cover;
 }
 /* Sized by `live.ts`, which gives it as many pixels as on the screen. */
 .screen,

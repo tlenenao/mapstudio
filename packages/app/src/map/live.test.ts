@@ -71,6 +71,7 @@ function liveWith(count: number) {
       isLost: () => world.lost.has(name),
       settle: () => void calls.push(`settle ${name}`),
       ...{ original: () => null, printFacts: () => ({}) as never, attributions: () => [] },
+      home: () => null,
       picture: async () => {
         calls.push(`picture ${name}`);
         return new Blob([name]);
@@ -81,7 +82,7 @@ function liveWith(count: number) {
       },
     };
   };
-  const live = createLive({ maps: { openMap }, calm });
+  const live = createLive({ maps: { openMap }, calm, composed: async () => {} });
   const names = ['a', 'b', 'c', 'd'].slice(0, count);
   const places = { live: { style: {} }, picture: { style: {} } } as Places;
   const show = (name: string, changes: Partial<Place> = {}, zoom = 1) =>
@@ -323,4 +324,20 @@ test('the picture of a map that was live is taken again at the size of the paper
     'picture a',
     'close a',
   ]);
+});
+test('a map that makes the page change is photographed once, at its last size', async () => {
+  const { live, show, calls } = liveWith(0);
+  // The page makes room for a legend as soon as it knows of it.
+  live.subscribe(() => live.seen().has('a') && show('a', { heightMm: 40 }));
+  show('a');
+  await settled();
+  expect(live.pictureOf('a')).not.toBeNull();
+  expect(calls).toEqual(['open a', 'update a', 'picture a', 'close a']);
+  const seen = live.seen();
+  // Nothing new to compose with.
+  await live.activate('a');
+  expect(live.seen()).toBe(seen);
+  // Another web map: what the first one said is forgotten.
+  show('a', { webmap: 'z'.repeat(32) });
+  expect(live.seen().has('a')).toBe(false);
 });

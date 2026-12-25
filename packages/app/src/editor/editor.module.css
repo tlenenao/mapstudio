@@ -163,6 +163,11 @@
   border: calc(2px / var(--ms-zoom)) solid var(--ms-color-primary);
   background: var(--ms-color-surface);
 }
+/* What is drawn around the map lies over it. Inside, nothing comes from around: see frozen-text.module.css. */
+.scaled:has([data-moving]) [data-block$="-decor"],
+.scaled:has([data-moving]) [data-block$="-decor"] * {
+  pointer-events: none;
+}
 /* The map that is moved goes up to its own corner. */
 .scaled:has([data-moving]) .handle {
   display: none;

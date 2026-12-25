@@ -48,6 +48,7 @@ const compositionOf = (
   facts: [],
   written: new Map(),
   isWaiting: false,
+  extents: new Map(),
 });
 const problem = (kind: BlockProblem['kind'], detail = ''): BlockProblem => ({ block: 'one', kind, detail });
 
@@ -382,4 +383,18 @@ test('what stops at the edge of the page is told for a printer only, before the 
   });
   for (const output of ['pdf', 'png'] as const)
     expect(preflight(page, output)).toEqual({ blocking: [], warnings: [] });
+});
+test('what is wrong around a map is told of the map, once', () => {
+  const map: Block = {
+    ...{ id: 'one', type: 'map', mode: 'locked', alt: 'Carte', webmap: null, style: null, extent: 'auto' },
+    placement: { mode: 'free', rect: { x: 10, y: 10, width: 40, height: 20 }, rotation: 0, z: 1 },
+  };
+  const out = { rect: { x: 900, y: 10, width: 40, height: 20 } };
+  const drawn = [
+    textBlock('title', ['h1', 'Titre']),
+    { ...textBlock('one', ['p', 'Carte']), ...out },
+    { ...textBlock('one-decor', ['p', 'Légende']), ...out },
+  ];
+  const { blocking } = preflight(compositionOf([], { blocks: [map], drawn }), 'pdf-accessible');
+  expect(blocking.filter(({ kind }) => kind === 'off-sheet')).toEqual([problem('off-sheet', 'text')]);
 });

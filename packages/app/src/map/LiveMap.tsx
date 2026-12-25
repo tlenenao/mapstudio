@@ -1,12 +1,16 @@
-import type { BlockOf, Rect } from '@mapstudio/core';
+import type { BlockOf, MapExtent, Rect } from '@mapstudio/core';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { mapTexts } from '../texts/map.ts';
 import type { Live, Place } from './live.ts';
 import styles from './map.module.css';
 
-const placeOf = ({ webmap, extent }: BlockOf<'map'>, { width, height }: Rect): Place => ({
+const placeOf = (
+  { webmap, extent }: BlockOf<'map'>,
+  framed: MapExtent | null,
+  { width, height }: Rect,
+): Place => ({
   ...{ webmap, rotation: 0, wkid: null, widthMm: width, heightMm: height, layers: [], where: {} },
-  extent: extent === 'auto' ? null : { x: extent.x, y: extent.y, wkid: extent.wkid, scale: extent.scale },
+  extent: extent === 'auto' ? framed : { x: extent.x, y: extent.y, wkid: extent.wkid, scale: extent.scale },
   basemap: { source: { from: webmap === null ? 'default' : 'web-map' }, opacity: 1, grey: false },
 });
 
@@ -15,6 +19,8 @@ export function LiveMap({
   live,
   block,
   rect,
+  alt,
+  extent,
   zoom,
   onDone,
 }: {
@@ -22,6 +28,10 @@ export function LiveMap({
   block: BlockOf<'map'>;
   /** Of the page shown: not the one of a gesture, which would make the map draw at each step. */
   rect: Rect;
+  /** With what the map shows, once it is known. */
+  alt: string | null;
+  /** Of an automatic one. Null: that of its web map. Undefined: not known yet, the map stays as it is. */
+  extent: MapExtent | null | undefined;
   zoom: number;
   /** The person has finished moving it, from the keyboard. */
   onDone: () => void;
@@ -33,8 +43,13 @@ export function LiveMap({
   const isMoving = useSyncExternalStore(live.subscribe, () => live.moving() === id);
   // After each render: the same place asks for nothing.
   useLayoutEffect(() => {
-    if (screen.current && paper.current)
-      live.show(id, { live: screen.current, picture: paper.current }, placeOf(block, rect), zoom);
+    if (screen.current && paper.current && (extent !== undefined || block.extent !== 'auto'))
+      live.show(
+        id,
+        { live: screen.current, picture: paper.current },
+        placeOf(block, extent ?? null, rect),
+        zoom,
+      );
   });
   useEffect(() => () => live.show(id, null), [live, id]);
   // Before the page undoes something: a move that still slides is not in the history yet.
@@ -65,7 +80,7 @@ export function LiveMap({
       }}
     >
       <div ref={paper} className={styles.paper} aria-hidden="true" />
-      {picture && <img className={styles.picture} src={picture} alt={block.alt ?? ''} />}
+      {picture && <img className={styles.picture} src={picture} alt={alt ?? ''} />}
       <div ref={screen} className={styles.screen} />
       {says && <p className={styles.says}>{says}</p>}
     </div>

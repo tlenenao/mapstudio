@@ -1,6 +1,7 @@
 import type { LayerFacts, MapExtent } from '@mapstudio/core';
 import { convert } from '@mapstudio/core';
 import type { MapState, OpenMap, openMap } from '@mapstudio/map';
+import type { SeenMap } from '../page/maps.ts';
 import { type MapProblem, mapTexts } from '../texts/map.ts';
 import type { Calm } from './calm.ts';
 
@@ -27,6 +28,8 @@ type Entry = {
   /** Of the page on the screen. */
   zoom: number;
   shown: Shown;
+  /** What it says of itself, since it was first open. The same one until something changes. */
+  seen: SeenMap | null;
   /** Of what is in the picture, then in the live map, then of what failed. */
   pictured: string | null;
   drawn: string | null;
@@ -37,6 +40,8 @@ type Job = () => Promise<void>;
 
 /** ADR-71: with more of them, a gesture is no longer smooth. */
 const MOST = 2;
+/** For the page to be composed with what a map says. Later than that, the map is only photographed twice. */
+const composing = () => new Promise<void>((resolve) => setTimeout(resolve, 100));
 const NOTHING: Shown = { picture: null, isLive: false, problem: null, lacks: [], lacksBackground: false };
 const keyOf = ({ wanted }: Entry) => JSON.stringify(wanted);
 // A picture is the same at any zoom of the page.
@@ -57,7 +62,15 @@ export type Live = ReturnType<typeof createLive>;
  * The maps of a page: at most two are live, those that the person chose last, and the others are pictures. One thing is
  * done at a time, and only when the person has finished what they are doing.
  */
-export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; calm: Calm }) {
+export function createLive({
+  maps,
+  calm,
+  composed = composing,
+}: {
+  maps: { openMap: typeof openMap };
+  calm: Calm;
+  composed?: () => Promise<void>;
+}) {
   const closed = new AbortController();
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
@@ -74,8 +87,11 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
   let running: Promise<void> | null = null;
 
   let all: ReadonlyMap<string, Shown> = new Map();
+  let seen: ReadonlyMap<string, SeenMap> = new Map();
   const notify = () => {
     all = new Map([...entries].map(([id, { shown }]) => [id, shown]));
+    const now = new Map([...entries].flatMap(([id, { seen }]) => (seen ? [[id, seen] as const] : [])));
+    if (now.size !== seen.size || [...now].some(([id, one]) => seen.get(id) !== one)) seen = now;
     for (const listener of listeners) listener();
   };
   const say = (entry: Entry, changes: Partial<Shown>) => {
@@ -94,6 +110,17 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
     lacks: map.layers().flatMap(({ title, problem }) => (problem ? [{ title, problem }] : [])),
     lacksBackground: !map.hasBackground(),
   });
+  /** True: it says something new. Told with the next change of what is shown. */
+  function look(entry: Entry, map: OpenMap): boolean {
+    const now: SeenMap = {
+      layers: map.layers().map((facts) => ({ facts, original: map.original(facts.key) })),
+      attributions: map.attributions(),
+      home: map.home(),
+    };
+    if (JSON.stringify(now) === JSON.stringify(entry.seen)) return false;
+    entry.seen = now;
+    return true;
+  }
   const fail = (entry: Entry, error: unknown, key: string) => {
     entry.failed = key;
     say(entry, { problem: codeOf(error) });
@@ -151,9 +178,22 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
 
   const takePicture = (entry: Entry) => () =>
     during(entry, false, async (signal) => {
-      const key = keyOf(entry);
+      let key = keyOf(entry);
       try {
-        await borrow(entry, signal, (map) => photograph(entry, map, key));
+        await borrow(entry, signal, async (map) => {
+          if (look(entry, map)) {
+            // The page makes room for the legend: the map is drawn at that size before its picture is taken.
+            notify();
+            await composed();
+            signal.throwIfAborted();
+          }
+          if (keyOf(entry) !== key) {
+            key = keyOf(entry);
+            fit(entry.places.picture, entry.wanted, 1);
+            await map.update(entry.wanted, signal);
+          }
+          await photograph(entry, map, key);
+        });
       } catch (error) {
         if (!signal.aborted) fail(entry, error, key);
       }
@@ -187,6 +227,7 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
         // Shut meanwhile, to be opened again.
         if (!entry.map) return;
         Object.assign(entry, { drawn, failed: null });
+        look(entry, entry.map);
         say(entry, { ...lacksOf(entry.map), isLive: true, problem: null });
       } catch (error) {
         if (!signal.aborted && isThere(entry) && entry.map === before) fail(entry, error, key);
@@ -252,11 +293,17 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
     }
     if (entry) {
       // Nobody waits for the web map before.
-      if (doing?.entry === entry && entry.wanted.webmap !== wanted.webmap) doing.stop.abort();
+      const isOther = entry.wanted.webmap !== wanted.webmap;
+      if (doing?.entry === entry && isOther) doing.stop.abort();
       Object.assign(entry, { places, wanted, zoom });
+      if (isOther && entry.seen) {
+        // What the one before said would lie.
+        entry.seen = null;
+        notify();
+      }
     } else
       entries.set(id, {
-        ...{ id, places, wanted, zoom, shown: NOTHING },
+        ...{ id, places, wanted, zoom, shown: NOTHING, seen: null },
         ...{ pictured: null, drawn: null, failed: null, map: null },
       });
     void run();
@@ -278,6 +325,8 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
     shownOf: (id: string): Shown => entries.get(id)?.shown ?? NOTHING,
     /** By block. The same one until something changes. */
     all: () => all,
+    /** By block, what each map says of itself, once it was open. The same one until something changes. */
+    seen: () => seen,
     pictureOf: (id: string): string | null => entries.get(id)?.shown.picture ?? null,
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
@@ -336,7 +385,10 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
           shut(entry);
           say(entry, { isLive: false });
           fail(entry, { code: 'context-lost' }, keyOf(entry));
-        } else say(entry, lacksOf(entry.map));
+        } else {
+          look(entry, entry.map);
+          say(entry, lacksOf(entry.map));
+        }
       }
     },
     /** A move that still slides ends now, before what comes next. */
