@@ -62,6 +62,8 @@ describe('the address of a QR code', () => {
     ['https://amber:secret@atelier.example/', null],
     ['', null],
     [`https://atelier.example/${'a'.repeat(600)}`, null],
+    // Few characters, but too many bytes.
+    [`https://atelier.example/${'é'.repeat(450)}`, null],
   ])('%s gives %s', (typed, address) => {
     expect(addressOf(typed)).toBe(address);
   });

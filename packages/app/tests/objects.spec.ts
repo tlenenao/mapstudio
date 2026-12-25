@@ -482,8 +482,8 @@ test('one block is exported as an SVG', async ({ page }) => {
   await expect(dialog).toHaveCount(0);
 });
 
-test('a block that cannot be drawn says so, and can be removed', async ({ page }) => {
-  // No block is known to fail: this one is made to.
+test('a saved block that cannot be drawn says so, and can be removed', async ({ page, service }) => {
+  // No text is known to fail: this one is made to.
   await page.addInitScript(() => {
     const create = document.createTextNode;
     document.createTextNode = function (text) {
@@ -491,17 +491,40 @@ test('a block that cannot be drawn says so, and can be removed', async ({ page }
       return create.call(this, text);
     };
   });
-  await open(page);
-  await insert(page, 'Forme');
-  await expect(heading(page, 'Forme')).toBeFocused();
-  await insert(page, 'Note de méthode');
-  await field(page, 'Texte').fill('Boum');
-  await page.keyboard.press('Escape');
+  const definition = newDefinition('page-1');
+  // Saved before the editor refused such a long address.
+  const url = `https://atelier.example/${'é'.repeat(450)}`;
+  service.seed(ID, {
+    ...definition,
+    pages: [
+      {
+        id: 'page-1',
+        blocks: [
+          {
+            ...at('shape', 10, 90, 50, 30),
+            type: 'shape',
+            shape: 'rectangle',
+            paint: { kind: 'solid', color: null },
+          },
+          { ...at('qr', 80, 10, 50, 60), type: 'qr', url },
+          {
+            ...{ ...at('text', 10, 10, 50, 30), type: 'text', role: 'body' },
+            text: [{ kind: 'body', align: 'left', runs: [{ text: 'Boum' }] }],
+          },
+        ],
+      },
+    ],
+  });
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
   await expect(page.getByText('Bloc Boum : ce bloc n’a pas pu être dessiné.')).toBeVisible();
-  await expect(blocks(page)).toHaveCount(2);
+  await expect(page.getByText(/Bloc QR code.* : ce bloc n’a pas pu être dessiné\./)).toBeVisible();
+  await expect(blocks(page)).toHaveCount(3);
   await expectAccessible(page);
-  await button(page, 'Bloc Boum').focus();
-  await page.keyboard.press('Delete');
-  await expect(blocks(page)).toHaveCount(1);
+  for (const [i, id] of ['text', 'qr'].entries()) {
+    await page.locator(`[data-frame="${id}"]`).focus();
+    await page.keyboard.press('Delete');
+    await expect(blocks(page)).toHaveCount(2 - i);
+  }
   await expect(page.getByText('n’a pas pu être dessiné')).toHaveCount(0);
 });

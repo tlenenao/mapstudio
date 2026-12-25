@@ -206,9 +206,8 @@ test.each([
   ['https://:secret@workshop.example', false],
   ['https://workshop.example/@amber?to=a@b.example', true],
   ['workshop.example', false],
-  // Of two bytes each: no QR code holds them.
-  [`https://workshop.example/${'é'.repeat(267)}`, true],
-  [`https://workshop.example/${'é'.repeat(268)}`, false],
+  // Of two bytes each: no QR code holds them, and the editor refuses them. A page that has them still opens.
+  [`https://workshop.example/${'é'.repeat(450)}`, true],
   ['', false],
 ])('address of a QR code %s: %s', (url, accepted) => {
   const definition = holding([], { ...base('q'), type: 'qr', url });
