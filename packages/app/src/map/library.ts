@@ -4,11 +4,13 @@ import {
   type LayerSetting,
   type MapStyle,
   mapStyleSchema,
+  needsOf,
   neutralLayer,
   type PolicyProblem,
   type Renderer,
   rgbOf,
   type StyleList,
+  type StyleSpec,
   styleListSchema,
 } from '@mapstudio/core';
 import { ApiFailure, type SignedRequest } from '../persistence/api.ts';
@@ -39,24 +41,22 @@ export function createStyleClient(request: SignedRequest) {
   };
 }
 
-/**
- * The style of a layer, to be kept. That its symbols were changed by hand is not: they are the drawing itself.
- * Null: there is nothing to keep, or it does not fit.
- */
+/** The style of a layer, to be kept. Null: there is nothing to keep, or it does not fit. */
 export function styleFrom(
   layer: LayerSetting | null,
   about: Pick<MapStyle, 'id' | 'version' | 'name' | 'groups'>,
 ): MapStyle | null {
   if (!layer?.style || layer.url === null) return null;
-  const { spec, renderer } = layer.style;
+  const { spec, renderer, edited } = layer.style;
   const labels = layer.labels === 'none' ? null : layer.labels;
-  return mapStyleSchema.safeParse({ ...about, layer: layer.url, spec, renderer, labels }).data ?? null;
+  const style = { ...about, layer: layer.url, spec, renderer, edited, labels };
+  return mapStyleSchema.safeParse(style).data ?? null;
 }
 const refOf = ({ id, version }: Pick<MapStyle, 'id' | 'version'>) => `${id}@${version}`;
 /** A copy: a later version of the style changes no infographic. */
 export function applyStyle(setting: LayerSetting, style: MapStyle): void {
-  const { spec, renderer, labels } = structuredClone(style);
-  setting.style = { from: refOf(style), spec, renderer, edited: false };
+  const { spec, renderer, edited, labels } = structuredClone(style);
+  setting.style = { from: refOf(style), spec, renderer, edited };
   if (labels) setting.labels = labels;
 }
 export const isFrom = (from: string | null, style: MapStyle): boolean => from === refOf(style);
@@ -75,13 +75,42 @@ function fieldsOf(renderer: Renderer): string[] {
   });
   return found;
 }
+const VARIABLES: Partial<Record<StyleSpec['type'], readonly string[]>> = {
+  gradient: ['colorInfo'],
+  size: ['sizeInfo'],
+  'color-size': ['colorInfo', 'sizeInfo'],
+};
+const DRAWN: Partial<Record<StyleSpec['type'], Renderer['type']>> = {
+  ...{ single: 'simple', categories: 'uniqueValue', 'dot-density': 'dotDensity', heatmap: 'heatmap' },
+};
+/**
+ * Whether a drawing shows what its settings say, and nothing else. Its colours are not compared: they follow the
+ * skin of the page where the style was made, and may be changed by hand.
+ */
+function isDrawnFrom(spec: StyleSpec, renderer: Renderer): boolean {
+  const variables = ('visualVariables' in renderer && renderer.visualVariables) || [];
+  // One symbol: a layer without any value.
+  if (renderer.type === 'simple') return variables.length === 0;
+  if (renderer.type !== (DRAWN[spec.type] ?? 'classBreaks')) return false;
+  if (variables.some(({ type }) => !VARIABLES[spec.type]?.includes(type))) return false;
+  if (renderer.type === 'classBreaks' && /Log|Total/.test(renderer.normalizationType ?? '')) return false;
+  const { field, second, normalise } = needsOf(spec);
+  const read = fieldsOf(renderer);
+  // The colour of two variables may have one value only: neither `second` nor its divisor is then read.
+  const isRead = (name: string | null | undefined) => !name || read.includes(name);
+  return (
+    read.every((name) => [field, second, normalise?.field].includes(name)) &&
+    isRead(field) &&
+    (second !== null || isRead(normalise?.field))
+  );
+}
 type Refusal = PolicyProblem['kind'];
 /** Why this layer cannot take a style. Null: it can. `judge`: what the policies say of a setting. */
 export function obstacleOf(
-  { spec, renderer, labels }: MapStyle,
+  { spec, renderer, edited, labels }: MapStyle,
   layer: LayerFacts,
   judge: (setting: LayerSetting) => Refusal | undefined,
-): 'field' | Refusal | null {
+): 'field' | 'geometry' | Refusal | null {
   const names = new Set(layer.fields.map(({ name }) => name.toLowerCase()));
   const read = [
     ...[spec?.field, spec?.second, spec?.normalise?.field, ...fieldsOf(renderer)],
@@ -89,8 +118,14 @@ export function obstacleOf(
     labels?.text.from === 'field' ? labels.text.field : null,
   ];
   if (read.some((name) => name && !names.has(name.toLowerCase()))) return 'field';
-  const style = { from: null, spec, renderer, edited: false };
-  return judge({ ...neutralLayer(layer.key, layer.url), style, labels }) ?? null;
+  if (layer.geometry && layer.geometry !== shapeOf(renderer)) return 'geometry';
+  const judged = (from: StyleSpec | null) =>
+    judge({
+      ...neutralLayer(layer.key, layer.url),
+      ...{ style: { from: null, spec: from, renderer, edited }, labels },
+    });
+  // A drawing that its settings do not say was written by hand, whatever it tells.
+  return judged(spec) ?? (spec && !isDrawnFrom(spec, renderer) ? judged(null) : null) ?? null;
 }
 
 type Shape = 'point' | 'line' | 'polygon';

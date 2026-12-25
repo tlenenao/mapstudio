@@ -289,6 +289,7 @@ function Nullable({ field, at, value, onChange, words, title }: ControlProps & {
               <Fields fields={field.fields} at={at} value={value} onChange={onChange} words={words} />
             )
           )}
+          {label.empty && <p role="status">{linesOf(value).length === 0 && label.empty}</p>}
         </div>
       )}
       {radio(label.none, value === null, false)}

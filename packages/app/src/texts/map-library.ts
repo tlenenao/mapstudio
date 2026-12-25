@@ -9,17 +9,20 @@ export const libraryTexts = {
   notLoaded: (cause: string) => `Les styles enregistrés n’ont pas pu être lus : ${cause}.`,
   retry: 'Réessayer',
   version: (version: number) => `Version ${version}`,
+  by: (owner: string, note: string) => `Partagé par ${owner}. ${note}`,
   newer: (name: string, version: number) =>
     `Nouvelle version : « ${name} », version ${version}. Votre carte garde l’ancienne tant que vous ne changez rien.`,
   takeNewer: 'Appliquer la nouvelle version',
   obstacles: {
     field: 'Ne s’applique pas : la couche n’a plus un champ de ce style.',
+    geometry:
+      'Ne s’applique pas : ce style est fait pour une autre forme (points, lignes ou zones) que celle de la couche.',
     type: 'Ne s’applique pas : la politique de la couche ne permet pas ce type de style.',
     palette: 'Ne s’applique pas : ses couleurs ne sont pas permises pour cette couche.',
     size: 'Ne s’applique pas : la taille de ses symboles n’est pas permise pour cette couche.',
     label: 'Ne s’applique pas : ses étiquettes ne sont pas permises pour cette couche.',
     expert: 'Ne s’applique pas : un rendu écrit à la main n’est pas permis pour cette couche.',
-  } satisfies Partial<Record<PolicyProblem['kind'] | 'field', string>>,
+  } satisfies Partial<Record<PolicyProblem['kind'] | 'field' | 'geometry', string>>,
   otherObstacle: 'Ne s’applique pas : une règle de MapStudio protège cette couche.',
   retire: 'Retirer',
   retireOne: (name: string) => `Retirer « ${name} »`,

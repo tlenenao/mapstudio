@@ -16,9 +16,15 @@ export const policyLabels: Labels = {
     invalid:
       'Des lettres minuscules sans accent, des chiffres et des tirets, 64 caractères au plus. Le premier est une lettre ou un chiffre.',
   },
-  types: { label: 'Types de style', none: all, some: 'Seulement ceux-ci' },
+  types: {
+    ...{ label: 'Types de style', none: all, some: 'Seulement ceux-ci' },
+    empty: 'Aucun type choisi : tous les types de style sont interdits.',
+  },
   'types.*': { label: 'Type', options: panelTexts.types },
-  palettes: { label: 'Couleurs', none: all, some: 'Seulement celles-ci' },
+  palettes: {
+    ...{ label: 'Couleurs', none: all, some: 'Seulement celles-ci' },
+    empty: 'Aucun choix : toutes les couleurs sont interdites.',
+  },
   'palettes.*': {
     label: 'Couleurs',
     options: {
@@ -41,6 +47,7 @@ export const policyLabels: Labels = {
     help: 'Avec une limite, les étiquettes écrites par une formule sont refusées.',
     none: all,
     some: 'Seulement ceux-ci',
+    empty: 'Aucun champ : aucune étiquette n’est permise.',
     inner: 'Noms des champs, un par ligne',
     isLong: true,
   },
@@ -50,9 +57,9 @@ export const policyLabels: Labels = {
   },
   filterFields: {
     label: 'Champs des filtres',
-    help: 'Avec une limite et aucun champ choisi, la couche ne peut pas être filtrée.',
     none: all,
     some: 'Seulement ceux-ci',
+    empty: 'Aucun champ : la couche ne peut pas être filtrée.',
     inner: 'Noms des champs, un par ligne',
     isLong: true,
   },

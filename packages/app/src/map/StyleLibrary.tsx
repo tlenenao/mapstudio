@@ -1,9 +1,10 @@
 import type { LayerSetting, MapStyle, PolicyProblem } from '@mapstudio/core';
-import { createPortalContents, type PortalGroup } from '@mapstudio/data';
+import type { PortalGroup } from '@mapstudio/data';
 import { Button, Select, TextField } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Choice } from '../blocks/Choice.tsx';
 import choices from '../blocks/choices.module.css';
+import { contentsOf } from '../data/contents.ts';
 import { download, fileNameOf } from '../export/file.ts';
 import { focusHeading } from '../focus.ts';
 import { codeOf, createRequest } from '../persistence/api.ts';
@@ -26,13 +27,14 @@ import type { MapSession } from './open.ts';
 import type { MapSection } from './section.ts';
 
 const NEW = ' ';
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const MAX_GROUPS = 20;
 const LONGEST = 10_000;
 const reasonOf = (kind: NonNullable<ReturnType<typeof obstacleOf>>): string =>
   Object.hasOwn(say.obstacles, kind) ? say.obstacles[kind as keyof typeof say.obstacles] : say.otherObstacle;
 
 function SaveForm({
-  session: { auth, portalUrl, settings },
+  session,
   layer,
   mine,
   onSave,
@@ -45,28 +47,31 @@ function SaveForm({
   onSave: (base: MapStyle | null, style: MapStyle) => Promise<string | null>;
   onCancel: () => void;
 }) {
-  const from = layer.style?.from?.split('@')[0];
-  const [base, setBase] = useState(() => mine.find(({ id }) => id === from) ?? null);
+  // Of a new style, the same at each try: an answer that was lost must not make a second one.
+  const [id, setId] = useState(() => {
+    const from = layer.style?.from?.split('@')[0];
+    return mine.some((one) => one.id === from) ? (from as string) : crypto.randomUUID();
+  });
+  // The last version, read again after a conflict.
+  const base = mine.find((one) => one.id === id) ?? null;
   const [name, setName] = useState(base?.name ?? '');
   const [chosen, setChosen] = useState<readonly string[]>(base?.groups ?? []);
-  // The same at each try: an answer that was lost must not make a second style.
-  const [newId] = useState(() => crypto.randomUUID());
   const [groups, setGroups] = useState<readonly PortalGroup[] | 'failed' | null>(null);
   const [problem, setProblem] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const form = useRef<HTMLDivElement>(null);
+  // The button that opened it is gone.
+  useEffect(() => form.current?.querySelector<HTMLElement>('button, input')?.focus(), []);
   useEffect(() => {
     const stop = new AbortController();
-    const contents = createPortalContents({
-      ...{ tokens: auth, portalUrl, trustedUrls: [portalUrl, ...settings.trustedUrls] },
-      // Only for the backgrounds, which are not asked for here.
-      ...{ basemap: null, printUrl: null },
-    });
-    contents.readGroups(AbortSignal.any([stop.signal, AbortSignal.timeout(LONGEST)])).then(
-      (found) => stop.signal.aborted || setGroups(found),
-      () => stop.signal.aborted || setGroups('failed'),
-    );
+    contentsOf(session)
+      .readGroups(AbortSignal.any([stop.signal, AbortSignal.timeout(LONGEST)]))
+      .then(
+        (found) => stop.signal.aborted || setGroups(found),
+        () => stop.signal.aborted || setGroups('failed'),
+      );
     return () => stop.abort();
-  }, [auth, portalUrl, settings]);
+  }, [session]);
 
   const save = async () => {
     if (isSaving) return;
@@ -76,7 +81,7 @@ function SaveForm({
     const kept = Array.isArray(groups) ? chosen.filter((id) => groups.some((one) => one.id === id)) : chosen;
     if (kept.length > MAX_GROUPS) return setProblem(say.save.tooManyGroups);
     const style = styleFrom(layer, {
-      ...{ id: base?.id ?? newId, version: (base?.version ?? 0) + 1 },
+      ...{ id, version: (base?.version ?? 0) + 1 },
       ...{ name: title, groups: [...kept] },
     });
     if (!style) return setProblem(say.save.unfit);
@@ -88,7 +93,7 @@ function SaveForm({
     setIsSaving(false);
   };
   return (
-    <div className={styles.group}>
+    <div className={styles.group} ref={form}>
       {mine.length > 0 && (
         <Select
           label={say.save.as}
@@ -97,9 +102,9 @@ function SaveForm({
             { value: NEW, label: say.save.asNew },
             ...mine.map(({ id, name }) => ({ value: id, label: say.save.asVersion(name) })),
           ]}
-          onChange={(id) => {
-            const next = mine.find((one) => one.id === id) ?? null;
-            setBase(next);
+          onChange={(value) => {
+            const next = mine.find((one) => one.id === value) ?? null;
+            setId(next?.id ?? crypto.randomUUID());
             setName(next?.name ?? '');
             setChosen(next?.groups ?? []);
           }}
@@ -164,14 +169,17 @@ export function StyleLibrary({
   const [isSaving, setIsSaving] = useState(false);
   const isOpen = useRef(true);
   const reads = useRef(0);
-  const read = useCallback(async () => {
+  /** Null: not read. */
+  const read = useCallback(async (): Promise<readonly Shared[] | null> => {
     const turn = ++reads.current;
     const isLast = () => isOpen.current && turn === reads.current;
     try {
       const next = await client.list(address);
       if (isLast()) setItems(next);
+      return next;
     } catch (error) {
       if (isLast()) setProblem(say.notLoaded(causeOf(codeOf(error))));
+      return null;
     }
   }, [client, address]);
   useEffect(() => {
@@ -193,8 +201,10 @@ export function StyleLibrary({
     } catch (error) {
       const code = codeOf(error);
       if (code !== 'conflict' && code !== 'not-found') return say.save.notSaved(causeOf(code));
-      await read();
-      return say.changed;
+      const kept = await read();
+      if (!kept) return say.save.notSaved(causeOf('unavailable'));
+      // The answer of an earlier try was lost.
+      if (!kept.some((one) => one.mine && same(one.style, style))) return say.changed;
     }
     if (!isOpen.current) return null;
     announce(say.save.saved(style.name));
@@ -228,13 +238,14 @@ export function StyleLibrary({
         <p>{none}</p>
       ) : (
         <ul className={choices.questions} aria-label={title}>
-          {shown.map(({ style, mine }) => {
+          {shown.map(({ style, mine, owner }) => {
             const obstacle = obstacleOf(style, chosen, judge);
+            const note = obstacle ? reasonOf(obstacle) : say.version(style.version);
             return (
               <li key={style.id} className={styles.group}>
                 <Choice
                   name={style.name}
-                  note={obstacle ? reasonOf(obstacle) : say.version(style.version)}
+                  note={mine ? note : say.by(owner, note)}
                   isRefused={obstacle !== null}
                   isChosen={isFrom(from, style)}
                   onChoose={() => apply(style)}
