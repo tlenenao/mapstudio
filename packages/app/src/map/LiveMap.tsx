@@ -4,7 +4,8 @@ import { mapTexts } from '../texts/map.ts';
 import type { Live, Place } from './live.ts';
 import styles from './map.module.css';
 
-const placeOf = (
+/** What a block asks of its map, on the screen and in a file. `block`: from `followed`. `rect`: of the map alone. */
+export const placeOf = (
   { webmap, extent, rotation, basemap, layers }: BlockOf<'map'>,
   framed: MapExtent | null,
   { width, height }: Rect,
