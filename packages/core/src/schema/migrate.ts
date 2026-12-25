@@ -77,7 +77,8 @@ const toVersion3 = (definition: Json): Json => ({
         source: { from: block.webmap === null ? 'default' : 'web-map' },
         ...{ opacity: 1, grey: false },
       },
-      decor: { legend: 'below', scaleBar: true, north: false, locator: false },
+      // Version 2 drew nothing around a map: only new ones have it.
+      decor: { legend: 'none', scaleBar: false, north: false, locator: false },
     };
   }),
 });

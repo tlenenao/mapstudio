@@ -152,8 +152,10 @@ test('a map of version 2 becomes a map of version 3 that shows the same thing', 
     // Version 2 always drew the background of the web map.
     basemap: { source: { from: 'web-map' }, opacity: 1, grey: false },
     layers: [],
-    decor: { legend: 'below', scaleBar: true, north: false, locator: false },
+    // Nor anything around it, as a new map has.
+    decor: { legend: 'none', scaleBar: false, north: false, locator: false },
   });
+  expect(newMapBlock('n', placement).decor).toMatchObject({ legend: 'below', scaleBar: true });
 });
 test('a blank map of version 2 keeps the background of the organisation, and a moved one its place', () => {
   const extent = { x: 1.5, y: -2, wkid: 3857, scale: 25_000 };
