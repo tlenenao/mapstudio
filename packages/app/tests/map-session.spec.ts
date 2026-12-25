@@ -55,11 +55,11 @@ const state = (page: Page) => page.evaluate(() => (window as unknown as Harness)
 const signIn = (page: Page) => page.evaluate(() => (window as unknown as Harness).session.signIn());
 const picture = (page: Page) => page.locator('#map').screenshot();
 
-async function start(page: Page): Promise<void> {
+async function start(page: Page, trustedUrls?: string[]): Promise<void> {
   await page.goto('/tests/pages/map-session.html');
   await page.waitForFunction(() => 'session' in window);
   await signIn(page);
-  await page.evaluate(() => (window as unknown as Harness).session.start());
+  await page.evaluate((urls) => (window as unknown as Harness).session.start(urls), trustedUrls);
 }
 
 test.afterEach(async ({ page, context, baseURL, portal, maps }) => {
@@ -238,6 +238,53 @@ test('the queries of a Worker are not redirected either', async ({ page }) => {
   const followed = await redirecting(page, /\/FeatureServer\/0\/query/);
   expect(await show(page, WEBMAPS.simple).catch(() => [])).not.toEqual([ZONES]);
   expect(followed).toEqual([]);
+});
+test('a server that names another host for its answers does not send the token out of what is allowed', async ({
+  page,
+  context,
+  portal,
+}) => {
+  const { origin, host } = new URL(PORTAL);
+  const data = 'https://data.example';
+  const service = `${data}/gis/rest/services/A/FeatureServer/0`;
+  // As if the settings named this server too.
+  await page.route('**/map-session.html', async (route) => {
+    const response = await route.fetch();
+    const policy = response.headers()['content-security-policy'] ?? '';
+    const more = policy.replace("connect-src 'self'", `connect-src 'self' ${data}`);
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': more } });
+  });
+  const answer = { json: { preferredHost: host }, headers: { 'access-control-allow-origin': '*' } };
+  await context.route(`${data}/**`, (route) => route.fulfill(answer));
+  const received: string[] = [];
+  await context.route(`${origin}/gis/**`, (route) => {
+    received.push(`${route.request().method()} ${route.request().url()}`);
+    return route.fulfill(answer);
+  });
+  const askAll = async () => [
+    await ask(page, service),
+    await ask(page, `${service}/query`, { method: 'post' }),
+    await ask(page, `${service}/images/a`, { responseType: 'image' }),
+    await ask(page, `${service}/query`, { responseType: 'native' }),
+    // What a Worker asks for, to send it by itself.
+    await ask(page, `${service}/query`, { responseType: 'native-request-init' }),
+  ];
+  await start(page, [`${data}/gis`]);
+  expect(await ask(page, service)).toBe('ok');
+  const refused = await askAll();
+  expect(received).toEqual([]);
+  expect(refused).toEqual(Array(5).fill('forbidden'));
+
+  // The same host, once its path is allowed.
+  await page.evaluate(
+    (urls) => (window as unknown as Harness).session.start(urls),
+    [`${data}/gis`, `${origin}/gis`],
+  );
+  expect(await ask(page, service)).toBe('ok');
+  expect(await ask(page, `${service}/query`, { method: 'post' })).toBe('ok');
+  expect(received).toHaveLength(2);
+  // The other tests reach the portal only.
+  portal.addresses.splice(0, Infinity, ...portal.addresses.filter((address) => !address.startsWith(data)));
 });
 // The guard of fixtures.ts sees that nothing was sent to it.
 test('a layer of a foreign server fails alone', async ({ page }) => {
