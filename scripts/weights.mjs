@@ -14,8 +14,9 @@ const otherCharts = ['amounts', 'time', 'relations', 'dots', 'maps'].map(
 // The highlight, the annotations and the small multiples.
 const tables = '../core/src/charts/table.ts';
 const figures = '../core/src/charts/figures.ts';
-// The questions, the forms with their thumbnails, and the options, once a chart is asked for or selected.
+// The questions and the forms with their thumbnails, once a chart is asked for. Its options, once it is selected.
 const choices = 'src/blocks/choices.ts';
+const options = 'src/blocks/options.ts';
 const chartOptions = '../core/src/charts/annotate.ts';
 const editor = [
   ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/blocks/BlockPanel.tsx'],
@@ -25,6 +26,22 @@ const editor = [
 // `with`: what is there before, and is not counted.
 const budgets = [
   { screen: 'library', limit: 150, modules: ['index.html', 'src/routes/Library.tsx'] },
+  // On demand, but not free: over the library.
+  {
+    screen: 'the shares',
+    limit: 100,
+    modules: ['src/share/ShareDialog.tsx', 'src/data/open.ts'],
+    with: ['index.html', 'src/routes/Library.tsx'],
+  },
+  // Who only reads: neither the panels nor the editor of texts.
+  {
+    screen: 'reader',
+    limit: 350,
+    modules: [
+      ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/reader/Reader.tsx'],
+      ...['src/export/ExportDialog.tsx', basicCharts],
+    ],
+  },
   { screen: 'editor', limit: 350, modules: editor },
   // On demand, but not free: every chart is chosen there. It has the basic charts too.
   { screen: 'editor, with the choice of a chart', limit: 350, modules: [...editor, basicCharts, choices] },
@@ -32,13 +49,20 @@ const budgets = [
   {
     screen: 'editor, with a basic chart and its options',
     limit: Number.POSITIVE_INFINITY,
-    modules: [...editor, basicCharts, chartOptions],
+    modules: [...editor, basicCharts, choices, options, chartOptions],
   },
   // Once a chart is selected. Only told: what a page needs is above.
   {
     screen: 'editor, with every chart',
     limit: Number.POSITIVE_INFINITY,
-    modules: [...editor, basicCharts, chartOptions, ...otherCharts],
+    modules: [...editor, basicCharts, choices, options, chartOptions, ...otherCharts],
+  },
+  // What the panel of a selected chart adds to the editor, beside the forms, which have their own limit.
+  {
+    screen: 'a selected chart',
+    limit: 25,
+    modules: [choices, options, chartOptions],
+    with: [...editor, basicCharts],
   },
   // A page that has them all, beyond the editor.
   {

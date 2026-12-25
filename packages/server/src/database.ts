@@ -10,6 +10,7 @@ import type {
 import { type ColumnType, Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import type { AuditTable } from './audit.ts';
+import type { SharesTable } from './definitions/shares.ts';
 import type { EditionTables } from './editions/store.ts';
 import type { FileTables } from './files/store.ts';
 import type { JobsTable } from './jobs/store.ts';
@@ -55,6 +56,10 @@ export type Database = {
     layout: ColumnType<FrozenLayout | null, string | null, string | null>;
     created_at: Date;
   };
+  /** The groups of the Portal that reach an infographic, beside its owner. */
+  definition_shares: SharesTable;
+  /** The images that their own owner put in an infographic, even if it no longer names them: a version may. */
+  definition_assets: { definition_id: string; asset_id: string };
   /** One row for each file given: its trace. The count of the day is in the audit. */
   exports: {
     id: string;
@@ -118,7 +123,7 @@ export type Database = {
   notifications: NotificationTable;
   /** The long jobs: one row for each, that its author reads and cancels. */
   jobs: JobsTable;
-  edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date };
+  edit_locks: { definition_id: string; holder: string; tab: string; expires_at: Date; since: Date };
 } & FileTables &
   EditionTables;
 

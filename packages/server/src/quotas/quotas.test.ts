@@ -31,7 +31,7 @@ describeWithDatabase('the quotas', () => {
   const set = (username: string, value: unknown, kind = 'exports') =>
     as('jade')('PUT', URL, { username, kind, value });
   const quotas = createQuotas(database);
-  afterEach(async () => void (await sql`truncate quotas, exports, assets`.execute(database)));
+  afterEach(async () => void (await sql`truncate quotas, exports, assets cascade`.execute(database)));
 
   test('without any setting, those of the code', async () => {
     const { status, body } = await as('jade')('GET', URL);

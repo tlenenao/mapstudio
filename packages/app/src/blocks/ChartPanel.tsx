@@ -8,7 +8,7 @@ import type { SpaceOf } from './FormFields.tsx';
 /** What the fields of a chart need beside those of every block. */
 export type ChartSettings = {
   // On demand, and there before this panel is shown.
-  choices: typeof import('./choices.ts');
+  choices: typeof import('./choices.ts') & typeof import('./options.ts');
   page: Omit<OfPage, 'zonings'>;
   /** What changes the colours of the page. */
   look: string;

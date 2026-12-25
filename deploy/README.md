@@ -66,7 +66,9 @@ Une infographie lit toujours la version exacte de ses indicateurs, même ancienn
 
 **Ne pas déployer pour l'instant avec un indicateur qui a un seuil (`disclosureThreshold`).** Le masquage est jugé bloc par bloc : une valeur masquée dans un bloc peut se retrouver en combinant plusieurs blocs de la page, par exemple un total, ses autres groupes et une référence. MapStudio ne contrôle pas encore la page entière et n'avertit pas la personne qui la compose. Tant que ce contrôle n'existe pas, ne publier que des indicateurs dont toutes les valeurs peuvent être diffusées, avec `disclosureThreshold` à `null`.
 
-**Changer `disclosureThreshold` ne corrige pas les infographies existantes** : chacune garde le seuil de la version qu'elle lit, jusqu'à ce qu'une personne choisisse la nouvelle version dans les réglages de chaque bloc.
+**Seule exception : relever `disclosureThreshold` s'applique tout de suite, partout.** Le service donne une ancienne version avec le plus élevé de deux seuils, le sien et celui de la dernière version publiée, même si l'indicateur est retiré. Aucune infographie n'est réécrite, et l'éditeur prévient l'auteur. Un seuil **abaissé** ou enlevé ne vaut que pour les blocs où une personne choisit la nouvelle version.
+
+Deux choses restent hors d'atteinte : un onglet déjà ouvert garde l'ancien seuil jusqu'à son rechargement, et les fichiers déjà exportés ne changent pas. Une signature donnée pour l'ancien seuil est à revoir (« Cartes »).
 
 **Ordre de mise à jour : le service d'abord, l'application ensuite.** L'image du service contient l'application : les mettre à jour ensemble suffit. Si l'application est servie à part, attendre que le nouveau service réponde : un service sans catalogue ferait passer les anciennes versions pour supprimées. Ne rien publier ni retirer avant que les deux soient en place, et recharger les onglets restés ouverts : l'ancienne application ne connaît que la dernière version de chaque indicateur non retiré.
 
@@ -95,9 +97,21 @@ Quand le seuil ou la source d'un indicateur change, `GET /api/signatures` donne 
 
 Un style enregistré pour une couche n'est vu que de son auteur, et des membres des groupes du Portal avec qui il le partage. Une infographie garde sa propre copie : retirer un style ne change aucune infographie.
 
+## Partage
+
+Une infographie appartient à la personne qui l'a créée. Elle peut l'ouvrir à des groupes du Portal dont elle est membre, 20 au plus, en lecture ou en modification. Personne d'autre ne l'atteint, administrateurs compris : le service répond comme si elle n'existait pas.
+
+| Droit | Permet |
+| --- | --- |
+| lecture | lire l'infographie, ses versions et ses images, l'exporter, la copier |
+| modification | en plus : la modifier, prendre le verrou, nommer ou restaurer une version |
+| propriétaire | en plus : la partager, la supprimer, reprendre le verrou d'une autre personne |
+
+Retirer un partage agit dès la requête suivante ; quitter un groupe, en 5 minutes au plus (voir « Accès »). Le nom du propriétaire et celui de la personne qui modifie sont montrés à qui peut lire. Une copie appartient à qui la fait, avec ses propres images, qui comptent dans son quota. Revenir à la version précédente du service (`migrate.ts down`) efface les partages, pas les infographies.
+
 ## Accès
 
-Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes. Un jeton révoqué ou un compte désactivé ouvre donc encore ses infographies pendant 5 minutes au plus ; redémarrer le service l'arrête aussitôt. Il en va de même du droit de publier d'une personne retirée de son groupe, et des styles partagés avec ce groupe. Les données ArcGIS ne sont pas concernées : ArcGIS contrôle le jeton à chaque requête. Le nom d'utilisateur est comparé tel que le Portal le donne : un compte renommé, même pour une majuscule, est une autre personne.
+Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes. Un jeton révoqué ou un compte désactivé ouvre donc encore ses infographies pendant 5 minutes au plus ; redémarrer le service l'arrête aussitôt. Il en va de même du droit de publier d'une personne retirée de son groupe, et des infographies et styles partagés avec ce groupe. Les données ArcGIS ne sont pas concernées : ArcGIS contrôle le jeton à chaque requête. Le nom d'utilisateur est comparé tel que le Portal le donne : un compte renommé, même pour une majuscule, est une autre personne.
 
 ## Travaux longs
 
@@ -173,7 +187,7 @@ La base garde aussi des fichiers, en morceaux de 64 Ko :
 
 | Ce qui est gardé | Combien de temps |
 | --- | --- |
-| Une copie de chaque export réussi | 90 jours |
+| Une copie de chaque export réussi, du propriétaire seul : l'export d'une personne avec qui l'infographie est partagée n'est pas gardé | 90 jours |
 | Chaque édition figée : la définition, les chiffres (des agrégats déjà masqués, jamais une ligne d'une couche), les adresses des couches lues, le document calculé, le PDF accessible et les autres formats demandés | sans limite |
 
 Chaque personne a 2 Go en tout, ce que `PUT /api/quotas` ne change pas. Au-delà, un export lui est remis mais n'est pas gardé, et une édition est refusée. La trace des exports dit si une copie a été gardée : `file_id` y est vide sinon. Une copie interrompue n'est jamais servie.

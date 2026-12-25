@@ -283,16 +283,19 @@ export const exportRoutes =
             raw.destroy();
           }, TAKING_MS);
           // The person has the file even when its copy cannot be kept.
-          const copy = (await files.hasRoom(username, size).catch(() => false))
-            ? files.open(
-                {
-                  ...{ owner: username, definition: id, edition: null, job: null },
-                  ...{ output, type: TYPES[output] },
-                  expiresAt: new Date(now().getTime() + KEPT_MS),
-                },
-                size,
-              )
-            : null;
+          // One who only reads could not ask for it: see files/routes.ts.
+          const isOwner = present.access === 'own';
+          const copy =
+            isOwner && (await files.hasRoom(username, size).catch(() => false))
+              ? files.open(
+                  {
+                    ...{ owner: username, definition: id, edition: null, job: null },
+                    ...{ output, type: TYPES[output] },
+                    expiresAt: new Date(now().getTime() + KEPT_MS),
+                  },
+                  size,
+                )
+              : null;
           const parts = passOn(file, copy, async (sha256) => {
             const trace = async (trx: Kysely<Database>, file_id: string | null) => {
               place.signal.throwIfAborted();
@@ -310,10 +313,10 @@ export const exportRoutes =
               await audit(trx, { at, actor: username, action: 'export', target: id, detail });
             };
             try {
-              if (!copy) throw new ApiFailure('storage-quota');
+              if (isOwner && !copy) throw new ApiFailure('storage-quota');
               await database.transaction().execute(async (trx) => {
-                await copy.finish(trx);
-                await trace(trx, copy.id);
+                await copy?.finish(trx);
+                await trace(trx, copy?.id ?? null);
               });
             } catch (error) {
               request.log.warn({ reason: reasonOf(error) }, 'export not kept');

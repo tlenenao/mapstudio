@@ -29,9 +29,9 @@ export function fileRoutes(
       raw.once('close', () => clearTimeout(timer));
     }
     const { owner, definition, type, size } = await files.find(id);
-    // That of another person does not exist, nor does one whose infographic can no longer be reached.
+    // That of another person does not exist, nor does one of an infographic in the bin, or only shared with them.
     if (owner !== user.username) throw new ApiFailure('not-found');
-    if (definition) await store.revisionOf(user, definition);
+    if (definition) await store.requireAccess(user, definition, 'own');
     return (
       reply
         .type(type)

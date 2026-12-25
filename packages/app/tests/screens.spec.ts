@@ -329,10 +329,7 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
       await expect(button(page, /^Supprimer/)).toBeVisible();
       await check(page, 'full');
       await press(page, /^Supprimer/);
-      await expect(page.getByRole('dialog')).toBeVisible();
-      await check(page, 'before a removal');
-      await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
-      await says(page, /est supprimée\.$/);
+      await says(page, /déplacée dans la corbeille\.$/);
       await check(page, 'after a removal');
       for (let i = 10; i < 61; i++) seed(service, undefined, ID.replace(/01$/, `${i}`));
       await page.reload();

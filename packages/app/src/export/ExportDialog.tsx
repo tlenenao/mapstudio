@@ -38,6 +38,7 @@ const ADVICE: Partial<Record<string, string>> = {
   [texts.data.unknownIndicator]: say.problems.unknownIndicator,
   [texts.data.typedTable]: say.problems.typedTable,
   [texts.data.errors.token]: say.problems.token,
+  [texts.data.errors.denied]: say.problems.denied,
   [texts.data.refusals['unknown-entity']]: say.problems.unknownEntity,
 };
 

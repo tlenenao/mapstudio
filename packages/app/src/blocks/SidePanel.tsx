@@ -28,6 +28,7 @@ import type { BlockData, BlockProblem } from '../page/compose.ts';
 import { texts } from '../texts.ts';
 import { ranked } from '../theme.ts';
 import styles from './blocks.module.css';
+import type { ChartSettings } from './ChartPanel.tsx';
 import type { Edit } from './DataFields.tsx';
 import {
   addSources,
@@ -54,15 +55,15 @@ export const mayWork = ({ kind, detail, isLasting }: BlockProblem) =>
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 
 // On demand: the lists and the fields weigh more than the page, which is shown first.
-type Panel = typeof import('./BlockPanel.tsx') & { choices: typeof import('./choices.ts') | null };
+type Panel = typeof import('./BlockPanel.tsx') & { choices: ChartSettings['choices'] | null };
 const loadPanel = async (): Promise<Panel> => ({ ...(await import('./BlockPanel.tsx')), choices: null });
 const loadChoices = () => import('./choices.ts');
 // With every form of chart, or the panel would change once shown. When a file does not come, the panel says so.
 const loadChartPanel = async (): Promise<Panel> => {
   const forms = prepareCharts(chartKindSchema.options).catch(() => {});
-  const [panel, choices] = await Promise.all([loadPanel(), loadChoices()]);
+  const [panel, choices, options] = await Promise.all([loadPanel(), loadChoices(), import('./options.ts')]);
   await forms;
-  return { ...panel, choices };
+  return { ...panel, choices: { ...choices, ...options } };
 };
 const loadPagePanel = () => import('../panel/PagePanel.tsx');
 

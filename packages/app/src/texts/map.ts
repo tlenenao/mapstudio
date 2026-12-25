@@ -6,7 +6,7 @@ export type MapProblem = MapErrorCode | 'absent' | 'no-webgl';
 type LayerProblem = NonNullable<LayerFacts['problem']>;
 const layerProblems: Record<LayerProblem, string> = {
   forbidden:
-    'vous n’y avez pas accès, ou son serveur n’est pas autorisé dans MapStudio. Demandez l’accès à la personne qui gère la couche ou MapStudio.',
+    'vous n’avez pas accès à cette source, ou son serveur n’est pas autorisé dans MapStudio. Demandez l’accès à la personne qui gère la couche ou MapStudio.',
   redirected:
     'son serveur renvoie vers une autre adresse, que MapStudio ne suit pas. Demandez à la personne qui gère la carte d’y mettre l’adresse finale du service.',
   missing:
@@ -54,7 +54,7 @@ export const mapTexts = {
   problems: {
     'session-lost': 'Votre session est terminée. Reconnectez-vous pour revoir la carte.',
     forbidden:
-      'Vous n’avez pas accès à cette carte. Demandez-le à la personne qui la gère, ou choisissez une autre carte.',
+      'Vous n’avez pas accès à cette source. Demandez l’accès à la personne qui gère la carte, ou choisissez une autre carte.',
     redirected:
       'Le serveur de cette carte renvoie vers une autre adresse, que MapStudio ne suit pas. Demandez à la personne qui gère MapStudio de mettre l’adresse finale dans ses réglages.',
     'not-found': 'Cette carte n’existe plus dans le Portal. Choisissez une autre carte.',

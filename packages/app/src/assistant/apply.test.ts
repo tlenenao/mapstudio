@@ -40,7 +40,7 @@ const PLAIN: Indicator = { ...STOCK, id: 'plain', name: 'Total', dimensions: [] 
 const OLD: Indicator = { ...REPAIRS, id: 'old', name: 'Ancien' };
 const indicators = [REPAIRS, DELAYS, STOCK, PLAIN];
 const versions = new Map<string, VersionState>([
-  ['old@1', { status: 'ready', indicator: OLD, retired: true }],
+  ['old@1', { status: 'ready', indicator: OLD, retired: true, isRaised: false }],
 ]);
 const ZONE_A: Entity = { level: 'zone', code: 'A' };
 

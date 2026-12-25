@@ -1,5 +1,5 @@
 import type { Auth } from '@mapstudio/auth';
-import type { Change, Definition, ExportRequest, FrozenLayout } from '@mapstudio/core';
+import type { Change, Definition, DefinitionRecord, ExportRequest, FrozenLayout } from '@mapstudio/core';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ApiFailure, codeOf, createApiClient, type ExportedFile, type FailureCode } from './api.ts';
 import { createDrafts } from './draft.ts';
@@ -42,6 +42,10 @@ export type Saving = {
    * then. Rejects with an `ApiFailure`: `mayBeCreated` tells whether the copy may exist all the same.
    */
   copy(): Promise<string>;
+  /** What the service has, whoever may write it. */
+  read(): Promise<DefinitionRecord>;
+  /** What the service has becomes another infographic, with its images: `ApiClient.copy`. */
+  duplicate(): Promise<string>;
   dropUnreadable(): Promise<void>;
   flush(): Promise<void>;
   /** `ApiClient.exportFile`, for this infographic. */
@@ -146,6 +150,8 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
       if (status === 'conflict' || status === 'rejected') await discard();
       return copy;
     },
+    read: () => deps.api.read(id),
+    duplicate: () => deps.api.copy(id),
     dropUnreadable: sync.dropUnreadable,
     flush: sync.flush,
     exportFile: (request, signal) => deps.api.exportFile(id, request, signal),

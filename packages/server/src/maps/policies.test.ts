@@ -218,6 +218,12 @@ describeWithDatabase('the policies of the layers', () => {
     expect(await exported(reader, await made('repairs@1'))).toEqual(
       refused({ kind: 'protected', layer: 'one' }),
     );
+    // Raised, then retired: a page on a version without a threshold is protected too.
+    await publish(dana, indicator({ version: 3 }), 'indicator');
+    await dana('POST', '/api/catalogue/indicator/repairs/retire', { base: 3, retired: true });
+    expect(await exported(reader, await made('repairs@2'))).toEqual(
+      refused({ kind: 'protected', layer: 'one' }),
+    );
   });
   test('an indicator that cannot be read may protect any layer: no export of a map, and no work is lost', async () => {
     await publish(dana, indicator(), 'indicator');

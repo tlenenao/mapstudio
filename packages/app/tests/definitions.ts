@@ -9,7 +9,7 @@ type Front = { service: FakeService; portal: Portal | null; application: string;
 
 async function answer({ service, portal, application }: Front, request: IncomingMessage): Promise<Response> {
   const { method = 'GET', url = '/' } = request;
-  if (!url.startsWith('/api/definitions')) return fetch(application + url, { method });
+  if (!/^\/api\/(definitions|bin)/.test(url)) return fetch(application + url, { method });
   if (portal?.down.service) throw new TypeError('down');
   const headers = new Headers(request.headers as Record<string, string>);
   const token = (headers.get('x-esri-authorization') ?? '').replace(/^Bearer /, '');
