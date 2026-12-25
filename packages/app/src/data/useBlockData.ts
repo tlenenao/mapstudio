@@ -23,6 +23,7 @@ import {
 import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { shallow } from 'zustand/shallow';
+import { note } from '../measures.ts';
 import { ApiFailure, createRequest } from '../persistence/api.ts';
 import { texts } from '../texts.ts';
 import { type Ask, asksOf, type BlockData, isData, type Loaded, shownIn } from './bindings.ts';
@@ -288,10 +289,14 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
       queryKey: isReference
         ? referenceKey(indicator, request, scope, fingerprint)
         : queryKey(indicator, request, scope, fingerprint, keys, frame),
-      queryFn: ({ signal }) =>
-        isReference
-          ? data.reference(indicator, request, scope, signal)
-          : data.run(indicator, request, scope, signal, keys, frame),
+      queryFn: async ({ signal }) => {
+        const start = performance.now();
+        const answer = isReference
+          ? await data.reference(indicator, request, scope, signal)
+          : await data.run(indicator, request, scope, signal, keys, frame);
+        note('query', performance.now() - start);
+        return answer;
+      },
       // The fingerprint is a part of the key: it alone says that a result is out of date.
       staleTime: Number.POSITIVE_INFINITY,
     };
