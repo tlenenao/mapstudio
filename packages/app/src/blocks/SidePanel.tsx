@@ -27,7 +27,7 @@ import { loadMaps, type PageMaps } from '../map/useMaps.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import type { BlockData, BlockProblem } from '../page/compose.ts';
 import { texts } from '../texts.ts';
-import { ranked } from '../theme.ts';
+import { logoOf, ranked } from '../theme.ts';
 import styles from './blocks.module.css';
 import type { Edit } from './DataFields.tsx';
 import {
@@ -369,12 +369,14 @@ export function SidePanel({
         <p>{mayRetry ? '' : texts.loading}</p>
       ),
     );
-  const objectPanel = (block: BlockOf<ObjectKind>, auth: MapSession['auth']) =>
+  const objectPanel = (block: BlockOf<ObjectKind>, { auth, settings: { skins } }: MapSession) =>
     section(
       block.id,
       texts.blocks[block.type],
       <OnDemand load={loadObjects} notLoaded={texts.blocks.notLoaded}>
-        {({ ObjectPanel }) => <ObjectPanel {...{ store, block, auth, layout, describe }} />}
+        {({ ObjectPanel }) => (
+          <ObjectPanel {...{ store, block, auth, layout, describe }} logo={logoOf(skins)} />
+        )}
       </OnDemand>,
     );
   const newQr = () =>
@@ -398,7 +400,7 @@ export function SidePanel({
       'page',
       texts.page.title,
       <OnDemand load={loadPagePanel} notLoaded={texts.page.notLoaded}>
-        {({ PagePanel }) => <PagePanel {...{ definition, change, zonings, entities }} />}
+        {({ PagePanel }) => <PagePanel {...{ definition, change, zonings, entities, session }} />}
       </OnDemand>,
     );
   const lost = problems.flatMap(({ block: id, kind }) =>
@@ -498,7 +500,7 @@ export function SidePanel({
       {!readOnly && !isChoosing && !block && pagePanel()}
       {!readOnly && !isChoosing && isData(block) && panelOf(block)}
       {!readOnly && !isChoosing && session && block?.type === 'map' && mapPanel(block)}
-      {!readOnly && !isChoosing && session && isObjectBlock(block) && objectPanel(block, session.auth)}
+      {!readOnly && !isChoosing && session && isObjectBlock(block) && objectPanel(block, session)}
     </aside>
   );
 }

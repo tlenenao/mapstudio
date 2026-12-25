@@ -52,7 +52,7 @@ export const texts = {
     formats,
     create: 'Nouvelle infographie',
     creating: 'Création en cours…',
-    manage: 'Gérer les sujets et les indicateurs',
+    manage: 'Gérer le catalogue',
     empty: 'Aucune infographie pour l’instant. Choisissez un format, puis créez la première.',
     list: 'Vos infographies',
     changed: (at: string) => `modifiée ${at}`,
@@ -485,6 +485,9 @@ export const texts = {
       institutional: 'Bandeaux pleins, plusieurs couleurs',
       sober: 'Titres fins, une couleur sur fond pâle',
     } satisfies Record<SkinBase, string>,
+    olderSkin: 'Une version plus récente existe.',
+    importedSkin: 'Importé, visible dans votre liste seulement',
+    importSkin: 'Importer un thème…',
     // The label of the history.
     chosen: (skin: string) => `Habillage : ${skin}`,
     firstSkin:

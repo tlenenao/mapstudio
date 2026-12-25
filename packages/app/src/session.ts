@@ -1,5 +1,11 @@
 import { type Auth, AuthError, claimWithLocks, createAuth, randomText } from '@mapstudio/auth';
-import { type AppConfig, appConfigSchema, appSettingsSchema, type Right } from '@mapstudio/core';
+import {
+  type AppConfig,
+  appConfigSchema,
+  appSettingsSchema,
+  CHARTER_SKIN,
+  type Right,
+} from '@mapstudio/core';
 import type { DataSession } from './data/open.ts';
 
 export type Started = {
@@ -15,6 +21,8 @@ export type Session = {
   rights: readonly Right[];
   /** The zonings have contours, and nothing says in which projection to draw them. */
   lacksProjection: boolean;
+  /** The skin of a new infographic: the charter of the organisation, if there is one. */
+  firstSkin: string;
   /** Loads the data client and its cache, once. Rejects after a sign-out, even one that came meanwhile. */
   openData: () => Promise<DataSession>;
 };
@@ -95,7 +103,10 @@ export async function openSession({ auth, config }: Pick<Started, 'auth' | 'conf
     });
     return opening;
   };
-  const { rights, projection, zonings } = settings;
+  const { rights, projection, zonings, skins } = settings;
+  const charter = skins.find(({ id }) => id === CHARTER_SKIN);
+  // In words: the skins themselves would weigh on the library.
+  const firstSkin = charter ? `${charter.id}@${charter.version}` : 'editorial@1';
   const lacksProjection = projection === null && zonings.some(({ hasShapes }) => hasShapes);
-  return { auth, rights, lacksProjection, openData };
+  return { auth, rights, lacksProjection, firstSkin, openData };
 }

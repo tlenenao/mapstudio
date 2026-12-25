@@ -41,10 +41,12 @@ type Props<T> = FormProps & {
   labels: Labels;
   /** To make before a publication, or to pass over explicitly. Rejects with an `Error` whose message is shown. */
   trial?: (content: T, signal: AbortSignal) => Promise<string>;
+  /** After the questions. */
+  children?: ReactNode;
 } & Pick<ComponentProps<typeof SchemaForm>, 'choices' | 'notes'>;
 
 const SHOWN_VERSIONS = 100;
-const HIDDEN = ['version', 'icon'];
+const HIDDEN = ['version', 'icon', 'logo'];
 
 const isSame = (one: object | null, other: object) => one !== null && changedFields(one, other).length === 0;
 /** An identifier is not enough: someone else may have taken it. */
@@ -132,6 +134,7 @@ export function EntryForm<T extends { id: string; name: string }>({
   trial,
   choices,
   notes,
+  children,
 }: Props<T>): ReactNode {
   const { kind, base, draft, aside, unsure } = edited;
   const next = (base?.version ?? 0) + 1;
@@ -357,10 +360,12 @@ export function EntryForm<T extends { id: string; name: string }>({
           errors={errors}
           onChange={change}
           hidden={HIDDEN}
-          locked={base ? ['id'] : []}
+          // Also the one that the application chose.
+          locked={base || edited.key === `${kind}:${draft.id}` ? ['id'] : []}
           {...(choices ? { choices } : {})}
           {...(notes ? { notes } : {})}
         />
+        {children}
         {base && (
           <History
             key={base.version}

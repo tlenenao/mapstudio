@@ -1,4 +1,5 @@
 import {
+  CHARTER_SKIN,
   changeTemplate,
   type Definition,
   type Density,
@@ -8,9 +9,10 @@ import {
   formatIdSchema,
   GRID_TEMPLATE,
   gridOf,
-  type PageTheme,
+  OWN_SKIN,
   rectOf,
   SKINS,
+  type Skin,
   slotIdSchema,
   TEMPLATES,
   type Template,
@@ -18,49 +20,38 @@ import {
   type Zoning,
 } from '@mapstudio/core';
 import type { DataClient } from '@mapstudio/data';
-import { type ReactNode, useId } from 'react';
+import { Button } from '@mapstudio/ui';
+import { type ReactNode, useId, useState } from 'react';
 import { EntityFields } from '../data/EntityFields.tsx';
 import type { EditorActions } from '../editor/store.ts';
+import type { MapSession } from '../map/open.ts';
+import { OnDemand } from '../OnDemand.tsx';
 import { texts } from '../texts.ts';
-import { skinTheme } from '../theme.ts';
+import { learnSkins, skinOf, skinTheme } from '../theme.ts';
 import styles from './panel.module.css';
+import { Thumbnail } from './Thumbnail.tsx';
 
 const say = texts.page;
+const loadImport = () => import('../themes/ThemeImport.tsx');
 
-/** A page in small, in the colours, the fonts and the panels of the skin. */
-function Thumbnail({ theme }: { theme: PageTheme }): ReactNode {
-  const { colors, fonts, panel, radius, strokes, titleWeight } = theme;
-  const isSolid = panel === 'solid';
-  const block = (x: number, width: number) => (
-    <>
-      {panel !== 'none' && <rect x={x} y="21" width={width} height="28" rx={radius} fill={colors.surface} />}
-      <rect
-        {...{ x, width }}
-        y="21"
-        height={isSolid ? 6 : strokes.accent * 2}
-        fill={isSolid ? colors.primary : panel === 'none' ? colors.text : 'none'}
-      />
-    </>
-  );
-  return (
-    <svg viewBox="0 0 80 54" aria-hidden="true" className={styles.thumbnail}>
-      <rect width="80" height="54" fill={colors.background} />
-      <text
-        {...{ x: 5, y: 15, fontSize: 13, fontFamily: `'${fonts.title}'`, fontWeight: titleWeight }}
-        fill={isSolid ? colors.primary : colors.text}
-      >
-        Titre
-      </text>
-      {block(5, 40)}
-      {block(49, 26)}
-      {[17, 12, 8, 14].map((height, i) => (
-        <rect key={height} x={9 + 9 * i} y={46 - height} width="6" height={height} fill={theme.series[0]} />
-      ))}
-      {[16, 10, 13].map((width, i) => (
-        <rect key={width} x="53" y={31 + 5 * i} width={width} height="2.5" fill={theme.series[1]} />
-      ))}
-    </svg>
-  );
+/** The charter of the organisation, those of the application, the other ones, then those of the person. */
+function skinsFor(session: MapSession | undefined, chosen: string): { skin: Skin; isOld: boolean }[] {
+  const { skins = [], ownSkins = [] } = session?.settings ?? {};
+  const isCharter = ({ id }: Skin) => id === CHARTER_SKIN;
+  const offered = [
+    ...skins.filter(isCharter),
+    ...SKINS,
+    ...skins.filter((skin) => !isCharter(skin)),
+    ...ownSkins,
+  ];
+  const all = offered.map((skin) => ({ skin, isOld: false }));
+  const own = skinOf(chosen);
+  // The one of the page is always there: an earlier version, or the skin of someone else.
+  if (!own || offered.some(({ id, version }) => id === own.id && version === own.version)) return all;
+  return [
+    ...all,
+    { skin: own, isOld: offered.some(({ id, version }) => id === own.id && version > own.version) },
+  ];
 }
 
 type Look = { template: Template; format: FormatId; density: Density };
@@ -126,13 +117,18 @@ export function PagePanel({
   change,
   zonings,
   entities,
+  session,
 }: {
   definition: Definition;
   change: EditorActions['change'];
   zonings: readonly Zoning[];
   entities: DataClient['entities'];
+  /** Without it, only the skins of the application. */
+  session?: MapSession | undefined;
 }): ReactNode {
   const id = useId();
+  const [isImporting, setImporting] = useState(false);
+  const [, refresh] = useState(0);
   const { theme: chosen, entity, format } = definition.parameters;
   const { ref, density } = definition.template;
   const look: Look = {
@@ -140,10 +136,17 @@ export function PagePanel({
     format,
     density: density === 'auto' ? 'standard' : density,
   };
-  const skins = SKINS.flatMap((skin) => {
+  const skins = skinsFor(session, chosen).flatMap(({ skin, isOld }) => {
     const theme = skinTheme(`${skin.id}@${skin.version}`);
-    return theme ? [{ ...skin, theme }] : [];
+    const isImported = skin.id.startsWith(OWN_SKIN);
+    return theme
+      ? [{ ...skin, theme, note: isOld ? say.olderSkin : isImported ? say.importedSkin : '' }]
+      : [];
   });
+  const choose = (name: string, ref: string) =>
+    change(say.chosen(name), (draft) => {
+      draft.parameters.theme = ref;
+    });
   return (
     <>
       {(zonings.length > 0 || entity) && (
@@ -199,7 +202,7 @@ export function PagePanel({
           {say.skin}
         </h3>
         {chosen === 'default@1' && <p className={styles.note}>{say.firstSkin}</p>}
-        {skins.map(({ name, base, theme }) => (
+        {skins.map(({ name, base, theme, note }) => (
           // Native: the arrows go from one to the next, and choose it.
           <label key={theme.ref} className={styles.skin}>
             <input
@@ -208,22 +211,41 @@ export function PagePanel({
               aria-labelledby={`${id}-${theme.ref}`}
               aria-describedby={`${id}-${theme.ref}-look`}
               checked={theme.ref === chosen}
-              onChange={() =>
-                change(say.chosen(name), (draft) => {
-                  draft.parameters.theme = theme.ref;
-                })
-              }
+              onChange={() => choose(name, theme.ref)}
             />
             <Thumbnail theme={theme} />
             <span id={`${id}-${theme.ref}`} className={styles.name}>
               {name}
             </span>
             <span id={`${id}-${theme.ref}-look`} className={styles.note}>
-              {say.skins[base]}
+              {note || say.skins[base]}
             </span>
           </label>
         ))}
       </div>
+      {session && <Button onPress={() => setImporting(true)}>{say.importSkin}</Button>}
+      {session && isImporting && (
+        <OnDemand load={loadImport} notLoaded={say.notLoaded}>
+          {({ ThemeImport }) => (
+            <ThemeImport
+              session={session}
+              onImported={(skin) => {
+                // The settings are read once: this list goes on with them.
+                session.settings.ownSkins.push(skin);
+                learnSkins([skin]);
+                setImporting(false);
+                choose(skin.name, `${skin.id}@${skin.version}`);
+              }}
+              onRemoved={(gone) => {
+                const { settings } = session;
+                settings.ownSkins = settings.ownSkins.filter(({ id }) => id !== gone);
+                refresh((count) => count + 1);
+              }}
+              onClose={() => setImporting(false)}
+            />
+          )}
+        </OnDemand>
+      )}
     </>
   );
 }

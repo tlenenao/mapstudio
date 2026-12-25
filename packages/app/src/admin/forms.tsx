@@ -1,6 +1,7 @@
 import { type CatalogueKind, catalogueContentSchemas } from '@mapstudio/core';
 import { Banner, Button, Dialog } from '@mapstudio/ui';
 import type { ComponentType, ReactNode } from 'react';
+import { OnDemand } from '../OnDemand.tsx';
 import { useAnswer } from '../SignedIn.tsx';
 import { texts } from '../texts/admin.ts';
 import { labels } from '../texts/admin-labels.ts';
@@ -24,10 +25,18 @@ function IndicatorPanel(props: FormProps): ReactNode {
   );
 }
 
+const loadSkinForm = () => import('../themes/SkinForm.tsx');
+const SkinPanel = (props: FormProps) => (
+  <OnDemand load={loadSkinForm} notLoaded={texts.form.notLoaded}>
+    {({ default: SkinForm }) => <SkinForm {...props} />}
+  </OnDemand>
+);
+
 /** That of each tab. This module loads on demand: `Admin` only shows the lists at first. */
 export const FORMS: Partial<Record<CatalogueKind, ComponentType<FormProps>>> = {
   subject: SubjectForm,
   indicator: IndicatorPanel,
+  skin: SkinPanel,
 };
 
 export const LeaveDialog = ({

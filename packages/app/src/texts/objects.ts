@@ -46,6 +46,7 @@ export const objectTexts = {
   image: {
     choose: 'Choisir une image',
     replace: 'Remplacer l’image',
+    logo: 'Mettre le logo de l’organisation',
     kinds: 'PNG, JPEG, WebP ou SVG.',
     sending: 'Envoi de l’image…',
     sent: 'L’image est prête.',

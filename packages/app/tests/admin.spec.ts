@@ -125,7 +125,7 @@ test.describe('the access', () => {
     await page.goto('/');
     await signIn(page);
     await expect(heading(page, 'Bibliothèque')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Gérer les sujets et les indicateurs' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Gérer le catalogue' })).toHaveCount(0);
     await page.goto('/admin');
     await expect(heading(page, 'Vous n’avez pas accès à cet écran')).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(0);
@@ -135,7 +135,7 @@ test.describe('the access', () => {
   test('from the library, and back', async ({ page, portal }) => {
     await page.goto('/');
     await signIn(page);
-    await page.getByRole('link', { name: 'Gérer les sujets et les indicateurs' }).click();
+    await page.getByRole('link', { name: 'Gérer le catalogue' }).click();
     await expect(heading(page, 'Gestion du catalogue')).toBeVisible();
     await page.getByRole('link', { name: 'Revenir à la bibliothèque' }).click();
     await expect(heading(page, 'Bibliothèque')).toBeVisible();
@@ -509,7 +509,7 @@ test.describe('what is typed is never lost', () => {
   test('an answer that comes once the screen is gone changes nothing', async ({ page, catalogue }) => {
     await page.goto('/');
     await signIn(page);
-    await page.getByRole('link', { name: 'Gérer les sujets et les indicateurs' }).click();
+    await page.getByRole('link', { name: 'Gérer le catalogue' }).click();
     await press(page, 'Modifier « Atelier »');
     await field(page, 'Nom').fill('Ma saisie');
     const release = hold(catalogue);
@@ -658,7 +658,7 @@ test.describe('what is typed is never lost', () => {
   test('a reload, then the button « Back »', async ({ page }) => {
     await page.goto('/');
     await signIn(page);
-    await page.getByRole('link', { name: 'Gérer les sujets et les indicateurs' }).click();
+    await page.getByRole('link', { name: 'Gérer le catalogue' }).click();
     await press(page, 'Créer un sujet');
     await field(page, 'Nom').fill('Ma saisie');
     await page.reload();

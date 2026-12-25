@@ -52,12 +52,15 @@ export function ObjectPanel({
   auth,
   layout,
   describe,
+  logo,
 }: {
   store: EditorStore;
   block: BlockOf<ObjectKind>;
   auth: MapSession['auth'];
   layout: PageLayout | undefined;
   describe: number;
+  /** That of the organisation. */
+  logo?: string | undefined;
 }): ReactNode {
   const { change, history } = store.getState();
   const { definition } = history;
@@ -95,7 +98,7 @@ export function ObjectPanel({
     case 'pictogram':
       return <PictogramPanel {...shared} block={block} />;
     case 'image':
-      return <ImagePanel {...shared} block={block} />;
+      return <ImagePanel {...shared} block={block} logo={logo} />;
     case 'shape':
       return <ShapePanel {...shared} block={block} />;
     case 'qr':

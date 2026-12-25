@@ -1,4 +1,4 @@
-import type { CatalogueKind, Right } from '@mapstudio/core';
+import { type CatalogueKind, CHARTER_SKIN, DEFAULT_CHARTER, type Right } from '@mapstudio/core';
 import { Banner, Button } from '@mapstudio/ui';
 import {
   type KeyboardEvent,
@@ -34,9 +34,11 @@ export const TABS: readonly {
 }[] = [
   { kind: 'subject', right: 'indicators' },
   { kind: 'indicator', right: 'indicators' },
+  { kind: 'skin', right: 'settings' },
 ];
 
 const UNTOUCHED = { aside: [], isTyped: false, isDirty: false, unsure: null };
+const NEW_SKIN: Draft = { base: 'institutional', charter: DEFAULT_CHARTER };
 const HOME = '/';
 const PANEL = 'admin-panel';
 const tabId = (kind: string) => `admin-tab-${kind}`;
@@ -183,7 +185,16 @@ function Manager({
   };
   const create = () => {
     const key = `${current.kind}:new:${crypto.randomUUID()}`;
-    open({ key, kind: current.kind, base: null, draft: {}, ...UNTOUCHED });
+    // Colours to change, rather than twenty to write.
+    const draft = current.kind === 'skin' ? NEW_SKIN : {};
+    open({ key, kind: current.kind, base: null, draft, ...UNTOUCHED });
+  };
+  const createCharter = async () => {
+    const key = `skin:${CHARTER_SKIN}`;
+    const kept = await keeper.read(key);
+    if (kept) return open(kept, true);
+    const draft = { ...NEW_SKIN, id: CHARTER_SKIN, name: texts.charter.name };
+    open({ key, kind: 'skin', base: null, draft, ...UNTOUCHED });
   };
   const Form = isLoaded ? forms.FORMS[current.kind] : undefined;
   return (
@@ -264,6 +275,7 @@ function Manager({
               message={message}
               takesFocus={isBack}
               onCreate={create}
+              onCreateCharter={() => void createCharter()}
               onEdit={(entry) => void edit(entry)}
             />
           )}

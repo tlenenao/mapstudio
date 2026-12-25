@@ -1,5 +1,5 @@
 import { frozenLayoutOf, pageOf, prepareBlocks } from '@mapstudio/core';
-import { memo, type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
+import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useLocation, useParams } from 'wouter';
 import { useStore } from 'zustand';
 import { mayWork } from '../blocks/SidePanel.tsx';
@@ -11,12 +11,14 @@ import styles from '../editor/editor.module.css';
 import { createEditorStore } from '../editor/store.ts';
 import { noteOpen } from '../measures.ts';
 import type { Composition } from '../page/compose.ts';
+import { createRequest } from '../persistence/api.ts';
 import { type SaveView, type Saving, useSync } from '../persistence/useSync.ts';
 import { Unavailable, useAnswer } from '../SignedIn.tsx';
 import { SaveStatus } from '../save/SaveStatus.tsx';
 import { isKept } from '../save/status.ts';
 import type { Session } from '../session.ts';
 import { texts } from '../texts.ts';
+import { readSkin, skinTheme } from '../theme.ts';
 
 /** One definition, from its opening to the next one, which takes a new `key`. Not rendered at each step of a save. */
 const Page = memo(function Page({
@@ -80,9 +82,26 @@ const Page = memo(function Page({
   );
 });
 
+/** False while the skin of the definition is read. Not found, the page says so and has another one. */
+function useSkin(ref: string | undefined, auth: Session['auth']): boolean {
+  const [tried, setTried] = useState<string>();
+  const isReady = ref === undefined || ref === tried || skinTheme(ref) !== null;
+  useEffect(() => {
+    if (isReady) return;
+    let isCurrent = true;
+    const end = () => isCurrent && setTried(ref);
+    readSkin(createRequest({ auth, fetch, tab: crypto.randomUUID() }), ref).then(end, end);
+    return () => {
+      isCurrent = false;
+    };
+  }, [ref, isReady, auth]);
+  return isReady;
+}
+
 function Opened({ id, session: { auth }, data }: { id: string; session: Session; data: DataSession }) {
   const [, navigate] = useLocation();
   const { saving, view } = useSync(id, auth);
+  const hasSkin = useSkin(view?.content?.definition.parameters.theme, auth);
   const state = auth.getState();
   const kept = !view || isKept(view.state);
   const account = useMemo(() => <Account auth={auth} isKept={kept} />, [auth, kept]);
@@ -97,7 +116,7 @@ function Opened({ id, session: { auth }, data }: { id: string; session: Session;
         message={isExportLost ? texts.export.lost : ''}
         onMessageClosed={() => setExportLost(false)}
       />
-      {saving && view?.content ? (
+      {saving && view?.content && hasSkin ? (
         <Page
           key={view.content.key}
           saving={saving}

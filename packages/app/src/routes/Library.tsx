@@ -13,8 +13,6 @@ import styles from './library.module.css';
 const say = texts.library;
 // That of the service, which gives more when several have the date of the last one.
 const PAGE = 50;
-// In words: the skins themselves would weigh here.
-const FIRST_SKIN = 'editorial@1';
 
 type Message = { text: string; tone: 'info' | 'error'; action?: ReactNode };
 
@@ -29,9 +27,9 @@ function problemOf(error: unknown, textOf: (cause: string) => string, action?: R
 
 /** Read from the service each time, and kept nowhere else. */
 export default function Library({
-  session: { auth, rights },
+  session: { auth, rights, firstSkin },
 }: {
-  session: Pick<Session, 'auth' | 'rights'>;
+  session: Pick<Session, 'auth' | 'rights' | 'firstSkin'>;
 }): ReactNode {
   const [api] = useState(() => createApiClient({ auth, fetch, tab: crypto.randomUUID() }));
   const [, navigate] = useLocation();
@@ -104,7 +102,7 @@ export default function Library({
     act(async () => {
       tell(say.creating);
       const definition = newDefinition('page-1', format);
-      definition.parameters.theme = FIRST_SKIN;
+      definition.parameters.theme = firstSkin;
       try {
         const { id } = await api.create(definition, null);
         if (isShown.current) navigate(`/e/${id}`);
@@ -160,7 +158,7 @@ export default function Library({
         <Button variant="primary" onPress={() => void create()}>
           {say.create}
         </Button>
-        {rights.includes('indicators') && <Link href="/admin">{say.manage}</Link>}
+        {rights.length > 0 && <Link href="/admin">{say.manage}</Link>}
       </div>
       {/* Always mounted: a region added with its text may not be announced. */}
       <div className={text && tone === 'info' ? '' : styles.hidden}>
