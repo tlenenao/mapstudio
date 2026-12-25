@@ -301,6 +301,20 @@ describe('a skin', () => {
       }
     }
   });
+  it('keeps a figure of the grid in the middle of a high frame, and near the top in the templates', async () => {
+    const theme = themeOf('institutional@1', SKINS) as PageTheme;
+    const shifts = await Promise.all(
+      [{}, { isHero: false, isPoster: false }].map(async (more) => {
+        const content = await contentOf(kpi, {
+          ...{ rect: { ...RECT, height: 120 }, grid: gridOf('a4-portrait', 'standard'), theme, ...more },
+          ...{ data: ready(single), measurer: fakeMeasurer().measurer },
+        });
+        const all = [...JSON.stringify(content).matchAll(/translate\(0 ([\d.]+)\)/g)];
+        return Number(all.at(-1)?.[1]);
+      }),
+    );
+    expect(shifts[0]).toBeGreaterThan(3 * (shifts[1] as number));
+  });
   it('writes a figure in the colour of its indicator, still read when it is pale', async () => {
     for (const { ref, titleWeight, panel, colors } of themes)
       for (const data of [

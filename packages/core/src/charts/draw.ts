@@ -10,7 +10,16 @@ import {
 export type TextFont = { family: FontFamily; size: number; weight: 400 | 700 }; // points
 export type MeasureText = (text: string, font: TextFont) => number; // width in mm
 export type DrawingSize = { width: number; height: number }; // mm
-export type DrawContext = { size: DrawingSize; theme: PageTheme; body: number; measureText: MeasureText };
+export type DrawContext = {
+  size: DrawingSize;
+  theme: PageTheme;
+  body: number;
+  measureText: MeasureText;
+  // Bars fill a high frame. Not in the grid, whose pages keep the ones they have.
+  isRoomy?: boolean;
+  // Points: a name cut short may take smaller letters, down to these. Without it, it keeps their size.
+  least?: number;
+};
 
 // `+ 0`: no negative zero, which JSON would not give back.
 export const round = (value: number): number => Math.round(value * 1000) / 1000 + 0;
@@ -43,6 +52,7 @@ export type Pen = {
   line: number;
   // Last resort before no drawing at all: names that clash are cut in the middle.
   cutMiddle?: boolean;
+  isRoomy?: boolean;
   // Room left free above the marks, between the legend and the plot, for the annotations.
   head?: number;
   measure(text: string, weight?: 400 | 700, size?: number): number;
@@ -54,7 +64,10 @@ const LINE = 1.2;
 // From the middle of a capital or a figure down to the baseline.
 export const MIDDLE = 0.33;
 
-export function createPen({ size: frame, theme, measureText }: DrawContext, size: number): Pen {
+export function createPen(
+  { size: frame, theme, measureText, isRoomy = false }: DrawContext,
+  size: number,
+): Pen {
   const family = theme.fonts.body;
   // Measured at the size that is written: rounding it afterwards would widen a long text.
   const written = (points: number) => round(convert(points, 'pt', 'mm'));
@@ -66,6 +79,7 @@ export function createPen({ size: frame, theme, measureText }: DrawContext, size
     size,
     em,
     line: em * LINE,
+    isRoomy,
     measure: (text, weight = 400, at = size) =>
       measureText(text, { family, size: convert(written(at), 'mm', 'pt'), weight }),
     // The family, the usual size and the usual colour are on the root: a drawing must hold few values.
@@ -91,8 +105,8 @@ export function fit(
   context: DrawContext,
   from: number,
   draw: (pen: Pen) => SvgNode[] | null,
+  smallest = Math.min(SMALLEST, context.body),
 ): SvgNode | null {
-  const smallest = Math.min(SMALLEST, context.body);
   for (let size = from; ; size *= 0.92) {
     const pen = createPen(context, Math.max(size, smallest));
     const nodes = draw(pen);

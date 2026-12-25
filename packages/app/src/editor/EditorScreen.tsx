@@ -1,5 +1,5 @@
 import type { AppSettings, ComputedDocument, FrozenLayout } from '@mapstudio/core';
-import { type ChartProblem, pageOf } from '@mapstudio/core';
+import { type ChartProblem, pageOf, templateOf } from '@mapstudio/core';
 import type { DataClient } from '@mapstudio/data';
 import { Banner } from '@mapstudio/ui';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
@@ -26,7 +26,7 @@ const MAX_WARNINGS = 3;
 
 // The problems, then what the author asked for and the layout could not give.
 function warningsOf({ definition, layout, problems }: Composition, ofMaps: string[]): string[] {
-  const { reduced, unplaced, tooLong, others, problem, missingGlyphs, missingAlt, missingSources } =
+  const { reduced, unplaced, tooLong, crowded, others, problem, missingGlyphs, missingAlt, missingSources } =
     texts.editor;
   const all = [
     ...problems.flatMap(({ block: id, kind, detail }) => {
@@ -63,6 +63,7 @@ function warningsOf({ definition, layout, problems }: Composition, ofMaps: strin
       const block = blockOf(definition, id);
       return block ? [reduced(nameOf(block), wanted, obtained)] : [];
     }),
+    ...(layout.crowded ? [crowded] : []),
   ];
   const left = all.length - MAX_WARNINGS;
   return left > 0 ? [...all.slice(0, MAX_WARNINGS), others(left)] : all;
@@ -177,6 +178,7 @@ export function EditorScreen({
     ...(ofMaps.failed ? [texts.blocks.mapsNotLoaded] : []),
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
     ...(composition && pageThemeOf(composition.definition).unknown ? [texts.page.goneSkin] : []),
+    ...(composition && !templateOf(composition.definition.template.ref) ? [texts.page.goneTemplate] : []),
     ...(composition
       ? warningsOf(composition, maps?.warningsOf(pageOf(composition.definition).blocks, shown) ?? [])
       : []),

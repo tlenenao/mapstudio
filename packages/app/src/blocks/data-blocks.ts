@@ -11,6 +11,8 @@ import {
   pageOf,
   type SlotId,
   type SplitBy,
+  slotFor,
+  templateIn,
 } from '@mapstudio/core';
 import { type DataBlock, isData } from '../data/bindings.ts';
 import { insertBlock } from '../editor/placement.ts';
@@ -55,12 +57,15 @@ export const emptyText = (role: WrittenRole, id: string): Block => ({
   placement: { mode: 'grid', slot: role === 'body' ? 'main' : 'banner', order: 0, span: null },
 });
 
-/** At the end of its slot. */
+/** At the end of the slot where the template expects it, or of its own. */
 export function append(draft: Definition, block: Block): void {
   const { placement } = block;
   if (placement.mode !== 'grid') return;
-  const order = blocksOfSlot(pageOf(draft), placement.slot).length;
-  insertBlock(draft, { ...block, placement: { ...placement, order } });
+  const page = pageOf(draft);
+  const template = templateIn(draft);
+  const slot = template.wants.length > 0 ? slotFor(template, block, page.blocks) : placement.slot;
+  const order = blocksOfSlot(page, slot).length;
+  insertBlock(draft, { ...block, placement: { ...placement, slot, order } });
 }
 
 /** Automatic: the composition writes their text from the data of the page. */

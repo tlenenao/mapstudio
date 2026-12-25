@@ -2,7 +2,16 @@ import { tint } from '../../theme/colors.ts';
 import { ASCENT, cross, crosses, element, hatch, legend, type Pen, round } from '../draw.ts';
 import { areaPath, linePath } from '../paths.ts';
 import type { Mark } from '../points.ts';
-import { axisOf, croppedDomain, type Domain, domainOf, drawAxis, drawLabels, labelRows } from '../scales.ts';
+import {
+  axisOf,
+  croppedDomain,
+  type Domain,
+  domainOf,
+  drawAxis,
+  drawLabels,
+  endsOf,
+  labelRows,
+} from '../scales.ts';
 import type { Drawn } from '../shape.ts';
 import { notesOf, type Reading } from './reading.ts';
 
@@ -76,7 +85,9 @@ function draw(
   let place = placeIn(0, top + inner, domain.low === 0 ? bottom : bottom - inner, domain);
   let labels = bottom - top > 4.5 * lineHeight ? labelsOf(pen, marks, reading, place, bottom) : null;
   if (!labels) {
-    axis = axisOf(pen, domain, reading.unit, bottom - top - 0.6 * em, reading.format);
+    const scale = [pen, domain, reading.unit, bottom - top - 0.6 * em, reading.format] as const;
+    axis = axisOf(...scale);
+    if (cropped && (!axis || axis.low <= 0)) axis = endsOf(...scale);
     // An axis that starts from zero after all: the note would be false.
     if (!axis || bottom - top < 2 * lineHeight || (cropped && axis.low <= 0)) return null;
     const left = axis.width + 0.8 * em;

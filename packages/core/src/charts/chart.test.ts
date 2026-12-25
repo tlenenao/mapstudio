@@ -563,3 +563,28 @@ test('the forms of phase 1 are the same as in phase 1, to the byte', () => {
     ]
   `);
 }, 60_000);
+
+test('bars fill a high frame only where they are asked to', () => {
+  const heights = (isRoomy?: boolean) =>
+    nodesOf(
+      renderChart('bar', inputOf(resultOf({ points: groups(9, 8, 7, 6, 5, 4, 3, 2, 1), total: 45 })), {
+        ...contextOf(50, 200),
+        ...(isRoomy && { isRoomy }),
+      }),
+      'rect',
+    )
+      .filter(({ attributes }) => attributes.fill === color)
+      .map(({ attributes: { y, height } }) => Number(y) + Number(height));
+  expect(Math.max(...heights())).toBeLessThan(120);
+  expect(Math.max(...heights(true))).toBeGreaterThan(180);
+});
+
+test('a low frame keeps the axis of a high one: a curve far from zero is not flat', () => {
+  const result = byMonth([800, 930, 830, 1100, 1000, 1080]);
+  for (const height of [90, 34, 28]) {
+    const drawing = draw('line', result, 60, height);
+    expect(textsOf(drawing), `${height} mm`).toContain('Axe ne partant pas de zéro');
+    expect(textsOf(drawing), `${height} mm`).not.toContain('0');
+    expect(faults(drawing, 60, height)).toEqual([]);
+  }
+});

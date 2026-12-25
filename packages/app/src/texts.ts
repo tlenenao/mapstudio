@@ -1,4 +1,5 @@
 import {
+  type Angle,
   type BlockType,
   type ChartKind,
   type ChartProblem,
@@ -246,6 +247,7 @@ export const texts = {
     unplaced: (name: string, slot: SlotId) =>
       `Bloc ${name} : aucune place dans l’emplacement ${slots[slot]}, il n’est pas affiché.`,
     tooLong: (name: string) => `Bloc ${name} : le texte est trop long pour son cadre.`,
+    crowded: 'La page est chargée pour ce gabarit. Choisissez une densité plus forte, ou retirez un bloc.',
     problem: (name: string, problem: string) => `Bloc ${name} : ${problem}`,
     missingGlyphs: (glyphs: string) =>
       `aucune police de la page ne contient ${[...glyphs].map((glyph) => `« ${glyph} »`).join(', ')}.`,
@@ -265,6 +267,15 @@ export const texts = {
     empty: 'La page est vide. Commencez par insérer un bloc.',
     noIndicator: 'Aucun indicateur n’est configuré : ni chiffre clé ni graphique ne peuvent être insérés.',
     write: 'Pour modifier ce texte, double-cliquez dessus ou appuyez sur Entrée.',
+    lost: (count: number) =>
+      count > 1
+        ? `${count} blocs n’ont pas de place sur cette page`
+        : 'Un bloc n’a pas de place sur cette page',
+    lostHint: 'Ils sont gardés. Déplacez-les, retirez-les, ou choisissez un format plus grand.',
+    place: 'Placer ailleurs',
+    placeOne: (name: string) => `Placer ailleurs le bloc ${name}`,
+    remove: 'Supprimer',
+    removeOne: (name: string) => `Supprimer le bloc ${name}`,
     automatic: 'Les sources s’écrivent automatiquement à partir des données.',
     side: 'Réglages',
     sources: 'sources',
@@ -383,6 +394,7 @@ export const texts = {
       event: 'Événement',
       callout: 'Commentaire',
     },
+    cutName: 'son nom est coupé. Raccourcissez-le, ou agrandissez le bloc.',
     hiddenMarks: (names: readonly string[], fix: 'room' | 'panels' | 'form') =>
       `${names.length > 1 ? 'des repères ne sont pas affichés' : 'un repère n’est pas affiché'} (${names.join(', ')}). ${
         {
@@ -422,6 +434,26 @@ export const texts = {
   },
   page: {
     title: 'Réglages généraux',
+    template: 'Gabarit',
+    templates: {
+      overview: 'Tout un thème en une page',
+      change: 'Une tendance, sur une grande courbe',
+      comparison: 'Un territoire face aux autres',
+      portrait: 'Un territoire et ses chiffres',
+      figure: 'Un seul message fort',
+      ranking: 'Du premier au dernier',
+      place: 'Une grande carte, deux chiffres',
+      reference: 'Un document complet',
+    } satisfies Record<Angle, string>,
+    grid: 'La mise en page de départ',
+    templateHint: 'Changer de gabarit garde tous vos blocs et les replace. « Annuler » revient en arrière.',
+    goneTemplate:
+      'Le gabarit de cette infographie n’est plus disponible. Voici ses blocs dans la grille simple.',
+    format: 'Format',
+    density: 'Densité',
+    densities: { auto: 'Automatique', airy: 'Aérée', standard: 'Standard', dense: 'Dense' },
+    // The label of the history.
+    set: (what: string, name: string) => `${what} : ${name}`,
     skin: 'Habillage',
     // By the look they start from.
     skins: {
