@@ -12,7 +12,8 @@ import {
 } from '@mapstudio/core';
 import { LOCATED, PARTS, repairsIn, SECTOR_ROWS, SECTORS, ZONE_ROWS, ZONES } from '@mapstudio/data/testing';
 import type { Locator, Page } from '@playwright/test';
-import { type DataBlock, dataBlock } from '../src/blocks/data-blocks.ts';
+import { dataBlock } from '../src/blocks/data-blocks.ts';
+import type { DataBlock } from '../src/data/bindings.ts';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { texts } from '../src/texts.ts';
 import { test } from './definitions.ts';
@@ -61,7 +62,9 @@ const mention = (page: Page, text: string) => sheet(page).getByText(text).first(
 const settings = (page: Page) => page.getByRole('complementary', { name: 'Réglages' });
 const figure = (page: Page, value: number) =>
   sheet(page).getByRole('img', { name: `Réparations : ${value}, année 2024.` });
-const list = (page: Page, name: string) => settings(page).getByRole('button', { name });
+/** By the end of its name, which starts with what is chosen: « Second regroupement » is another list. */
+const list = (page: Page, name: string) =>
+  settings(page).getByRole('button', { name: new RegExp(`${name}$`) });
 async function choose(page: Page, name: string, option: string) {
   await list(page, name).click();
   await page.getByRole('option', { name: option, exact: true }).click();
@@ -266,7 +269,8 @@ test('a second indicator, under the groups of the first', async ({ page, service
   await select(page, 0);
   await choose(page, 'Deuxième indicateur', 'Pièces changées');
   await expect(list(page, 'Troisième indicateur')).toHaveCount(0);
-  await choose(page, 'Forme', 'Haltères');
+  await settings(page).getByText('Autres formes', { exact: true }).click();
+  await press(page, 'Haltères');
   await expect(sheet(page).getByRole('img', { name: /Pièces changées/ })).toBeVisible();
   await press(page, 'Annuler (Ctrl+Z)');
   await press(page, 'Annuler (Ctrl+Z)');
@@ -446,13 +450,17 @@ test('no value of the data is saved, neither by the service nor on this device',
     { type: 'chart', entity: null, groupBy: by, compare: 'previous-year' },
   );
   definition.parameters.entity = EMERALD;
-  const request = { ...neutralRequest(), indicator: 'repairs@1', groupBy: by, compare: 'none' as const };
+  const request = {
+    ...{ ...neutralRequest(), indicator: 'repairs@1', groupBy: by, compare: 'none' as const },
+    entity: null,
+  };
   const others: Block[] = [
     written(),
     { ...at(1), type: 'text', role: 'sources', mode: 'auto', text: [] },
     { ...at(2), type: 'map', webmap: null, style: null, extent: 'auto' },
     {
       ...{ ...at(3), type: 'table', title: null, data: { from: 'catalogue', request } },
+      placement: { ...at(3).placement, rect: { x: 15, y: 250, width: 80, height: 40 } },
       decor: { bars: true, arrows: false, heat: false, sparkline: false },
     },
     { ...at(4), type: 'pictogram', icon: 'wrench', tint: 'text' },
@@ -480,7 +488,58 @@ test('no value of the data is saved, neither by the service nor on this device',
   ).toBeVisible();
   const values =
     /(?<![\w.,-])(137|211|313|351|664|3)(?![\w.,-])|Slate|Émeraude|Indigo|Ochre|introuvable|secteur/;
+  // The table is drawn, and not only its frame.
+  await expect(
+    page.locator('[data-block="other-3"]').getByText('313', { exact: true }).first(),
+  ).toBeVisible();
   // It sees them where they are.
+  expect(await sheet(page).innerText()).toMatch(values);
+  await expectNoneSaved(page, service, values);
+});
+
+test('no value is saved with a key figure and its drawing, nor by a choice in the settings', async ({
+  page,
+  portal,
+  service,
+}) => {
+  portal.tables[REPAIRS.source.layerUrl] = repairsIn([
+    ['Z01', 137],
+    ['Z02', 211],
+    ['Z03', 81],
+    ['Z04', 313],
+  ]);
+  const by = { kind: 'dimension', dimension: 'zone', limit: 10 } as const;
+  const definition = pageWith(
+    { type: 'chart', groupBy: by },
+    { groupBy: { kind: 'time', unit: 'month' } },
+    ...[{}, {}],
+  );
+  const { blocks } = pageOf(definition);
+  (['sparkline', 'gauge', 'progress'] as const).forEach((kind, i) => {
+    const block = blocks[i + 1];
+    if (block?.type !== 'kpi') throw new Error('a key figure is expected');
+    block.kind = kind;
+    if (kind !== 'sparkline') block.target = { value: 900, label: 'But' };
+  });
+  blocks.push(written(), removable());
+  service.seed(ID, definition);
+  await open(page);
+  await expect(sheet(page).getByRole('img', { name: /^Réparations : 742.*But : 900/ })).toHaveCount(2);
+  await select(page, 0);
+  await choose(page, 'Mettre en avant', 'Indigo');
+  for (const name of ['moyenne', 'ligne'])
+    await press(page, `Ajouter ${name === 'ligne' ? 'une' : 'la'} ${name}`);
+  await press(page, 'Ajouter ce repère');
+  await press(page, 'Ajouter un commentaire');
+  await choose(page, 'Emplacement', 'Émeraude');
+  await expect(sheet(page).getByText('Commentaire').first()).toBeVisible();
+  await expect(
+    sheet(page)
+      .getByText(/Moyenne simple/)
+      .first(),
+  ).toBeVisible();
+  const values =
+    /(?<![\w.,-])(137|211|81|313|742|185,5|64|60)(?![\w.,-])|Slate|Émeraude|Ochre|Indigo|Moyenne simple/;
   expect(await sheet(page).innerText()).toMatch(values);
   await expectNoneSaved(page, service, values);
 });

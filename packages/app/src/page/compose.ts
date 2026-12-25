@@ -1,17 +1,20 @@
 import {
   type Block,
+  type BlockOf,
   blocksOfSlot,
+  type ChartInput,
   type ComputedBlock,
   type ComputedDocument,
-  chartProblems,
   chartRefusal,
   type DataResult,
   type Definition,
   type DrawContext,
   type FontFamily,
   type FrozenParagraph,
+  figureProblem,
   GRID_TEMPLATE,
   type Grid,
+  hiddenAnnotations,
   layoutPage,
   missingGlyphs,
   type Page,
@@ -24,11 +27,13 @@ import {
   readableText,
   type SvgNode,
   slotIdSchema,
+  tableProblem,
 } from '@mapstudio/core';
 import { sourcesText } from '../blocks/sources.ts';
-import { chartInputOf, shownIn } from '../data/bindings.ts';
+import { inputIn, isData, markOf, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
-import { altOf, type BlockData, contentOf } from './content.ts';
+import { texts } from '../texts.ts';
+import { altOf, type BlockData, contentOf, spaceOf } from './content.ts';
 import { layersOf } from './layers.ts';
 
 export type { BlockData } from './content.ts';
@@ -49,6 +54,8 @@ export type BlockProblem = {
     | 'missing-glyph'
     | 'no-data'
     | 'chart'
+    // The chart is there, without some of its annotations. `detail` says which ones, and what to do.
+    | 'annotation'
     | 'loading'
     | 'error'
     // Shown without its reference, or without another of its indicators.
@@ -170,7 +177,28 @@ function sourcesOf(data: BlockData | null): DataResult['source'][] {
   return [result, ...others, reference].flatMap((one) => (one ? [one.source] : []));
 }
 
-const isData = (block: Block) => block.type === 'kpi' || block.type === 'chart';
+// The names of the annotations that are not drawn. A larger frame would only show some of them.
+function annotationProblem(
+  { kind, options }: BlockOf<'chart'>,
+  input: ChartInput,
+  context: DrawContext | undefined,
+): Omit<BlockProblem, 'block'> | null {
+  // The usual case: nothing to draw again.
+  if (options.annotations.length === 0) return null;
+  const never = hiddenAnnotations(kind, input);
+  const hidden = never.length > 0 ? never : hiddenAnnotations(kind, input, context);
+  if (hidden.length === 0) return null;
+  const names = hidden.map((one) => one.label.trim() || texts.blocks.marks[markOf(one)]);
+  // Small charts have no room for any.
+  const inOne = { ...input, options: { ...options, multiples: false } };
+  const fix =
+    never.length === 0
+      ? 'room'
+      : options.multiples && hiddenAnnotations(kind, inOne).length < never.length
+        ? 'panels'
+        : 'form';
+  return { kind: 'annotation', detail: texts.blocks.hiddenMarks(names, fix) };
+}
 
 function dataProblem(
   block: Block,
@@ -186,10 +214,20 @@ function dataProblem(
   // Before the form of a chart, which would only say that it lacks what failed.
   if (failed) return { kind: 'partial', detail: failed.join(' '), ...lasting };
   if (block.type === 'chart') {
-    const input = chartInputOf(loaded, block.options);
-    const problem = chartRefusal(block.kind, input) ?? chartProblems(block.kind, input, context)[0];
-    if (!problem) return null;
+    const input = inputIn(block, loaded);
+    const problem = chartRefusal(block.kind, input);
+    if (!problem) return annotationProblem(block, input, context);
     return problem === 'no-data' ? { kind: 'no-data', detail: '' } : { kind: 'chart', detail: problem };
+  }
+  if (block.type === 'kpi') {
+    const problem = figureProblem(block.kind, inputIn(block, loaded));
+    if (problem) return { kind: 'chart', detail: problem };
+  }
+  if (block.type === 'table') {
+    const problem = tableProblem();
+    if (problem) return { kind: 'chart', detail: problem };
+    // Its rows are there, even without a total.
+    if (result.points.length > 0) return null;
   }
   return result.total === null && !result.totalMasked ? { kind: 'no-data', detail: '' } : null;
 }
@@ -238,9 +276,7 @@ export async function compose(
 
   const before = new Map(previous?.document.pages[0]?.blocks.map((block) => [block.id, block]));
   const contextOf = (content: ComputedBlock['content']) =>
-    content.kind === 'drawing'
-      ? { size: content.drawingRect, theme, body: layout.grid.body, measureText: measurer.measureText }
-      : undefined;
+    content.kind === 'drawing' ? spaceOf(content.drawing)?.context : undefined;
   const computed: { block: Block; shown: ComputedBlock }[] = [];
   for (const block of placed) {
     const old = before.get(block.id);

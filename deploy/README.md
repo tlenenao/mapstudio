@@ -12,7 +12,7 @@ Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TL
 
 ## Réglages
 
-`deploy/.env.example` décrit chaque variable. Une valeur refusée arrête le service au démarrage : `docker compose -f deploy/compose.yaml logs server` nomme la variable, jamais sa valeur. `PORTAL_URL` et `TRUSTED_URLS` commencent par `http://` ou `https://` en minuscules, puis un nom d'hôte ou une adresse IPv4 : la politique de sécurité ne sait pas écrire une adresse IPv6.
+`deploy/.env.example` décrit chaque variable. Une valeur refusée arrête le service au démarrage : `docker compose -f deploy/compose.yaml logs server` nomme la variable, jamais sa valeur. `PORTAL_URL` et `TRUSTED_URLS` commencent par `http://` ou `https://` en minuscules, puis un nom d'hôte ou une adresse IPv4 : la politique de sécurité ne sait pas écrire une adresse IPv6. Écrire l'adresse finale de chaque serveur : l'application ne suit aucune redirection, qui emporterait le jeton de la personne vers une adresse non prévue.
 
 `INDICATORS_FILE` et `DEPLOYMENT_FILE` sont des chemins **dans** le conteneur. Monter ces fichiers par un second fichier de composition, passé après le premier avec `-f` :
 

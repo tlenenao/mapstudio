@@ -12,12 +12,13 @@ import {
 import type { DataClient } from '@mapstudio/data';
 import { Button, Select, TextField } from '@mapstudio/ui';
 import { type ReactNode, useState } from 'react';
+import type { DataBlock } from '../data/bindings.ts';
 import { EntityFields } from '../data/EntityFields.tsx';
 import { todayIn, type VersionState } from '../data/useBlockData.ts';
 import { focusHeading } from '../focus.ts';
 import { altOf, type BlockData } from '../page/content.ts';
 import { texts } from '../texts.ts';
-import { changeIndicator, type DataBlock, knows, newerOf, refOf, updateIndicators } from './data-blocks.ts';
+import { changeIndicator, knows, newerOf, refOf, tidy, updateIndicators } from './data-blocks.ts';
 
 const { fields, errors, units, periods, compare: comparisons } = texts.blocks;
 
@@ -35,21 +36,24 @@ export type SettingsProps = {
   pageEntity: Entity | null;
   edit: Edit;
 };
-type EditRequest = (recipe: (data: DataRequest) => void, field?: string) => void;
+export type EditRequest = (recipe: (data: DataRequest) => void, field?: string) => void;
 
 /** What is typed stays as it is, with its error. Only a valid value is written. */
-function Checked({
+export function Checked({
   label,
   value,
   check,
   onChange,
   description,
+  normal = (text) => text,
 }: {
   label: string;
   value: string;
   check: (text: string) => string | null;
   onChange: (text: string) => void;
   description?: string;
+  /** What `value` becomes once this is written, when it is not the same words. */
+  normal?: (text: string) => string;
 }): ReactNode {
   const [typed, setTyped] = useState({ text: value, written: value });
   // Once the value changes elsewhere, by an undo for example, that one is shown.
@@ -62,18 +66,18 @@ function Checked({
       {...(description !== undefined && { description })}
       onChange={(next) => {
         const isValid = check(next) === null;
-        setTyped({ text: next, written: isValid ? next : value });
+        setTyped({ text: next, written: isValid ? normal(next) : value });
         if (isValid) onChange(next);
       }}
     />
   );
 }
-const words = (max: number) => (text: string) => {
+export const words = (max: number) => (text: string) => {
   if (text.length > max) return errors.tooLong(max);
   // Refused by the definition, as a whole.
   return withinLimits(text) ? null : errors.unreadable;
 };
-function Whole({
+export function Whole({
   min,
   max,
   onChange,
@@ -224,6 +228,8 @@ function GroupFields({
   indicator: Indicator;
   edit: EditRequest;
 }) {
+  const zoningOf = (by: GroupBy) =>
+    by.kind === 'dimension' ? indicator.dimensions.find(({ id }) => id === by.dimension)?.zoning : null;
   const known = [
     { value: 'none', label: fields.noGroup },
     ...indicator.dimensions.map(({ id, name }) => ({ value: `dimension ${id}`, label: name })),
@@ -243,9 +249,11 @@ function GroupFields({
         options={options}
         onChange={(key) =>
           edit((data) => {
+            const zoning = zoningOf(data.groupBy);
             data.groupBy = groupOf(key, data.groupBy.kind === 'dimension' ? data.groupBy.limit : 10);
-            // The second grouping needs a first one.
-            if (data.groupBy.kind === 'none') data.splitBy = null;
+            tidy(data, indicator);
+            // A denominator belongs to a zoning.
+            if (zoningOf(data.groupBy) !== zoning) data.normaliseBy = null;
           })
         }
       />
@@ -278,7 +286,7 @@ function labelOf(version: VersionState | undefined, offered: readonly Indicator[
   return (isOlder ? fields.older : fields.numbered)(indicator.name, indicator.version);
 }
 
-const requestEdit =
+export const requestEdit =
   (edit: Edit): EditRequest =>
   (recipe, field) =>
     edit((block) => {
@@ -368,7 +376,11 @@ export function OtherFields({
             data.with.splice(i, 1, ...(next === none ? [] : [next]));
           })
         }
-        description={i === 0 ? fields.othersDrawnBy : ''}
+        description={
+          i > 0
+            ? ''
+            : [fields.othersDrawnBy, others.length > 0 ? fields.wholeFirst : ''].filter(Boolean).join('\n')
+        }
       />
     );
   });

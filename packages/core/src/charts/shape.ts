@@ -71,6 +71,8 @@ export type Drawn = {
   // Place on the axis of the values, and the direction of that axis.
   valueAt?: (value: number) => number;
   along?: 'x' | 'y';
+  // For the forms whose marks are areas: the key of the one drawn there.
+  keyAt?: (point: { x: number; y: number }) => string | null;
 };
 export type Shape = {
   // For the text alternative: « Graphique en barres ».

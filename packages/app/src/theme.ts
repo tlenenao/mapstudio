@@ -1,5 +1,5 @@
 import { DEFAULT_THEME, type Definition, type PageTheme, pageOf, SKINS, themeOf } from '@mapstudio/core';
-import type { BlockData } from './data/bindings.ts';
+import { type BlockData, isData } from './data/bindings.ts';
 import { readingOrder } from './page/compose.ts';
 
 const FALLBACK = 'editorial@1';
@@ -27,7 +27,7 @@ export function ranked(
   const ranks = new Map<string, number>();
   const all = new Map(results);
   for (const block of readingOrder(pageOf(definition))) {
-    if ((block.type !== 'kpi' && block.type !== 'chart') || block.data.from !== 'catalogue') continue;
+    if (!isData(block) || block.data.from !== 'catalogue') continue;
     // Whatever its version.
     const [id = ''] = block.data.request.indicator.split('@');
     const rank = ranks.get(id) ?? ranks.size;

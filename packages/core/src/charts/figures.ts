@@ -1,5 +1,5 @@
-import type { DataResult, PageTheme, SvgNode } from '../schema/index.ts';
-import { readable, tint } from '../theme/colors.ts';
+import type { SvgNode } from '../schema/index.ts';
+import { tint } from '../theme/colors.ts';
 import { describeKpi } from './describe.ts';
 import {
   ASCENT,
@@ -25,25 +25,30 @@ import { marksOf, valuesOf } from './points.ts';
 import { axisOf, domainOf } from './scales.ts';
 import { type ChartInput, PROBLEMS } from './shape.ts';
 import { notesOf, readingOf } from './shapes/reading.ts';
+import { formatTarget, HALO, isTooLarge } from './target.ts';
 
 export type FigureKind = 'figure' | 'sparkline' | 'gauge' | 'progress';
 const capital = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
 
-// As for the values of a chart: beyond, a difference or a margin would not be a number.
-export const isTooLarge = (value: number | null | undefined) => Math.abs(value ?? 0) > 1e300;
-
-/** Why this figure cannot be drawn, in a sentence without its end. A total that is not there is said by the figure. */
-function refusalOf(kind: FigureKind, { result, options: { target } }: ChartInput): string | null {
+/** Why this figure cannot be drawn. A total that is not there is said by the figure. */
+export function figureProblem(
+  kind: FigureKind,
+  { result, options: { target } }: ChartInput,
+): keyof typeof PROBLEMS | null {
   if (result.total === null || kind === 'figure') return null;
   const drawn = kind === 'sparkline' ? valuesOf(marksOf(result)) : [target?.value];
-  if ([result.total, ...drawn].some(isTooLarge)) return capital(PROBLEMS['too-large']);
+  if ([result.total, ...drawn].some(isTooLarge)) return 'too-large';
   const known = () => marksOf(result).filter(({ value }) => value !== null).length;
-  if (kind === 'sparkline' && (result.grouping.kind !== 'time' || known() < 3))
-    return capital(PROBLEMS['not-enough-points']);
+  if (kind === 'sparkline' && (result.grouping.kind !== 'time' || known() < 3)) return 'not-enough-points';
   const needsTarget =
     (kind === 'gauge' && !target && result.unit !== '%') ||
     (kind === 'progress' && !(target && target.value > 0));
-  return needsTarget ? capital(PROBLEMS['needs-target']) : null;
+  return needsTarget ? 'needs-target' : null;
+}
+/** In a sentence, without its end. */
+function refusalOf(kind: FigureKind, input: ChartInput): string | null {
+  const problem = figureProblem(kind, input);
+  return problem && capital(PROBLEMS[problem]);
 }
 
 export function renderFigure(
@@ -60,10 +65,6 @@ export function renderFigure(
     return (kind === 'sparkline' ? sparkline : progress)(pen, input, above);
   });
 }
-
-// On the paper, and on the panel that may be behind the block.
-export const onPage = ({ colors }: PageTheme, color: string): string =>
-  readable(readable(color, colors.surface, 3), colors.background, 3);
 
 // The shape of a series, from zero, without an axis. Its last value is marked.
 function sparkline(pen: Pen, { result }: ChartInput, above: Above): SvgNode[] | null {
@@ -125,14 +126,6 @@ function sparkline(pen: Pen, { result }: ChartInput, above: Above): SvgNode[] | 
   ];
 }
 
-// Around a line that crosses marks of any colour.
-export const HALO = 0.25;
-// What a person typed keeps its own decimals: it is not a measure. At most 6, as in an indicator.
-export function formatTarget(value: number, { decimals, unit }: DataResult): string {
-  let own = decimals;
-  while (own < 6 && Number(value.toFixed(own)) !== value) own++;
-  return formatNumber(value, { decimals: own, unit: unit === '%' ? '%' : '' });
-}
 const targetName = (label: string) => clean(label) || 'Objectif';
 
 // Never rounded up to a target that is not reached.

@@ -1,5 +1,6 @@
 import {
   type Block,
+  type BlockOf,
   type ChartInput,
   type ChartOptions,
   type DataRequest,
@@ -8,8 +9,16 @@ import {
   type Entity,
   type Indicator,
   inputOf,
+  neutralOptions,
   type Period,
 } from '@mapstudio/core';
+
+/** A block that asks for data. Not a table typed on the page, which no screen draws yet. */
+export type DataBlock = BlockOf<'kpi' | 'chart' | 'table'>;
+export const isData = (block: Block | undefined): block is DataBlock =>
+  block?.type === 'kpi' ||
+  block?.type === 'chart' ||
+  (block?.type === 'table' && block.data.from === 'catalogue');
 
 /** What a block shows. */
 export type Loaded = {
@@ -54,7 +63,7 @@ export function asksOf(
   { parameters }: Definition,
   indicators: ReadonlyMap<string, Indicator>,
 ): Ask[] {
-  if ((block.type !== 'kpi' && block.type !== 'chart') || block.data.from !== 'catalogue') return [];
+  if (!isData(block) || block.data.from !== 'catalogue') return [];
   const {
     period = parameters.period,
     entity = parameters.entity,
@@ -84,5 +93,20 @@ export function asksOf(
   ];
 }
 
+/** What the author calls an annotation: a line and a zone are of two kinds. */
+export const markOf = (one: ChartOptions['annotations'][number]) => {
+  if (one.kind === 'line') return one.at === 'mean' ? 'mean' : 'value';
+  if (one.kind === 'band') return one.at === 'previous' ? 'previous' : 'band';
+  return one.kind;
+};
+
 export const chartInputOf = ({ result, others, reference }: Loaded, options: ChartOptions): ChartInput =>
   inputOf(result, { others, reference, options });
+/** What a block draws: only a chart has every option, and the target of a key figure is one of them. */
+export const inputIn = (block: DataBlock, loaded: Loaded): ChartInput =>
+  chartInputOf(
+    loaded,
+    block.type === 'chart'
+      ? block.options
+      : { ...neutralOptions(), ...(block.type === 'kpi' && { target: block.target }) },
+  );
