@@ -56,6 +56,8 @@ export const dataResultSchema = z
       z.strictObject({ kind: z.literal('dimension'), dimension: idSchema, name: z.string() }),
     ]),
     compare: compareSchema,
+    // What it is compared with. A period under way is compared with as many days, not with a whole one.
+    previousPeriod: z.strictObject({ from: isoDateSchema, to: isoDateSchema }).optional(),
     points: pointsSchema,
     total: z.number().nullable(),
     // As for a point: `total` is then null.
@@ -64,6 +66,8 @@ export const dataResultSchema = z
     previousTotalMasked: z.literal(true).optional(),
     // The period asked is not over.
     provisional: z.literal(true).optional(),
+    // The threshold that it was computed with. Absent: none.
+    disclosureThreshold: z.int().positive().optional(),
     // From a typed table: `indicator` is then `typed@1`.
     typed: z.literal(true).optional(),
     split: z

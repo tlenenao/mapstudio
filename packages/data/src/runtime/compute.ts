@@ -7,6 +7,8 @@ import {
   type GroupBy,
   type Indicator,
   MAX_ZONES,
+  MIN_PROTECTED_SPREAD_ROWS,
+  orderShown,
   type SimpleMeasure,
   type SplitBy,
   type TimeUnit,
@@ -34,9 +36,7 @@ export const NONE = '__none__';
 export const OTHERS = '__others__';
 // The most periods in a result.
 const MAX_PERIODS = 1000;
-// Five percentiles and a mean give every value of six rows or fewer.
 const MIN_SPREAD_ROWS = 5;
-const MIN_PROTECTED_SPREAD_ROWS = 7;
 
 const unexpected = () => new DataError('unexpected');
 
@@ -172,8 +172,7 @@ function resultOf(tally: Tally, measure: SimpleMeasure): number | null {
       return tally.p !== undefined ? tally.p : percentileOf(tally.values, measure.percentile);
   }
 }
-function spreadOf({ c, spread, values }: Tally, threshold: number | null): Pick<DataPoint, 'spread'> {
-  const least = threshold === null ? MIN_SPREAD_ROWS : Math.max(threshold, MIN_PROTECTED_SPREAD_ROWS);
+function spreadOf({ c, spread, values }: Tally, least: number): Pick<DataPoint, 'spread'> {
   if (c < least || spread === null) return {};
   const found = spread ?? Object.values(SPREAD).map((percentile) => percentileOf(values, percentile));
   const [low, q1, median, q3, high] = found as [number, number, number, number, number];
@@ -269,7 +268,8 @@ export function compute({
 }: ComputeInput): DataResult {
   const { groupBy, splitBy, compare } = request;
   const { measure } = indicator;
-  const threshold = indicator.disclosureThreshold;
+  // That of the page, see `withPageThreshold`.
+  const { disclosureThreshold: threshold } = indicator;
   const terms: { term: string; simple: SimpleMeasure }[] =
     measure.kind === 'rate'
       ? [
@@ -547,23 +547,15 @@ export function compute({
     };
   }
 
-  /** The rank of a masked group would tell its size: they come last. */
-  const orderOf = ({ current }: typeof rows, { by }: Axis) => {
-    const all = current.keys.map((key, rank) => ({ key, rank }));
-    if (by.kind !== 'dimension') return all;
-    const masked = all.filter(({ key }) => isHidden(current, key)).sort((a, b) => (a.key < b.key ? -1 : 1));
-    return [...all.filter(({ key }) => !isHidden(current, key)), ...masked];
-  };
-  const order = orderOf(rows, rowAxis);
   const pointsOf = (values: Values, compared: Values) =>
-    order.map(({ key, rank }): DataPoint => {
+    rows.current.keys.map((key, rank): DataPoint => {
       const value = values(rank);
       const before = value === undefined ? null : compared(rank);
       return {
         key,
         label: labelOf(key, rowAxis.labels.get(key)),
         value: value ?? null,
-        // A masked point loses its comparison.
+        // A masked point loses its comparison, whatever it was: to say that it was small would tell something.
         ...(compare === 'none' ? {} : { previous: before ?? null }),
         ...(before === undefined ? { previousMasked: true as const } : {}),
         ...(value === undefined ? { masked: true as const } : {}),
@@ -571,10 +563,12 @@ export function compute({
     });
   const [current, previous] = [valuesOf('current'), valuesOf('previous')];
   const points = pointsOf(current, previous).map((point, i): DataPoint => {
-    const key = order[i]?.key as string;
+    const key = rows.current.keys[i] as string;
     // The others are not one group.
     if (!request.spread || point.masked || key === OTHERS) return point;
-    return { ...point, ...spreadOf(groupsOf('current', 'value').rows.get(key) ?? nothing, threshold) };
+    // With the threshold of the page, a group that is shown is never too small for its spread.
+    const least = threshold === null ? MIN_SPREAD_ROWS : MIN_PROTECTED_SPREAD_ROWS;
+    return { ...point, ...spreadOf(groupsOf('current', 'value').rows.get(key) ?? nothing, least) };
   });
   function seriesOf(
     by: SplitBy,
@@ -582,7 +576,7 @@ export function compute({
     arranged: typeof rows,
   ): Pick<DataResult, 'split' | 'series' | 'seriesMasked'> {
     const [cells, compared] = [cellValues('current'), cellValues('previous')];
-    const all = orderOf(arranged, axis).map(({ key, rank }) => ({
+    const all = arranged.current.keys.map((key, rank) => ({
       key,
       label: labelOf(key, axis.labels.get(key)),
       points: pointsOf(cells(rank), compared(rank)),
@@ -601,7 +595,9 @@ export function compute({
           .filter(({ points }) => by.kind === 'time' || points.some(({ value, masked }) => value || masked))
           .map((one) => ({
             ...one,
-            points: one.points.map((point) => ({ ...point, previous: null, previousMasked: true as const })),
+            points: one.points.map((point) =>
+              point.masked ? point : { ...point, previous: null, previousMasked: true as const },
+            ),
           }))
       : all;
     // The others alone say no more than the rows, but would be hidden for some values of the other period only.
@@ -620,7 +616,7 @@ export function compute({
     return { kind: 'dimension' as const, dimension, name };
   }
 
-  return {
+  const result: DataResult = {
     indicator: `${indicator.id}@${indicator.version}`,
     name: indicator.name,
     unit: indicator.unit,
@@ -631,15 +627,18 @@ export function compute({
     period: indicator.date ? plan.period : null,
     grouping: groupingOf(groupBy),
     compare,
+    ...(indicator.date && plan.previous ? { previousPeriod: plan.previous } : {}),
     points,
     total: total ?? null,
     ...(total === undefined ? { totalMasked: true as const } : {}),
     ...(compare === 'none' ? {} : { previousTotal: previousTotal ?? null }),
     ...(previousTotal === undefined ? { previousTotalMasked: true as const } : {}),
     ...(plan.provisional ? { provisional: true as const } : {}),
+    ...(threshold === null ? {} : { disclosureThreshold: threshold }),
     ...(splitBy && columnAxis && columns ? seriesOf(splitBy, columnAxis, columns) : {}),
     source: { label: indicator.source.label, updatedAt, queriedAt },
   };
+  return orderShown(result, chosen !== undefined);
 }
 
 function labelOf(key: string, labels: ReadonlyMap<string, number> | undefined): string {
