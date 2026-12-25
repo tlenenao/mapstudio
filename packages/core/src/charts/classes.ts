@@ -1,4 +1,4 @@
-import { quantileSorted } from 'd3-array';
+import { quantile } from './steps.ts';
 
 export type Classes = {
   // Between two classes, going up: a value on a limit is in the class above.
@@ -16,17 +16,17 @@ export function classesFor(values: readonly number[], count: number): Classes {
     { length: count - 1 },
     (_, i) =>
       2 *
-      (quantileSorted(
+      quantile(
         sorted.map((value) => value / 2),
         (i + 1) / count,
-      ) ?? 0),
+      ),
   );
   const [first, last] = [sorted[0] ?? 0, sorted.at(-1) ?? 0];
   const limits: number[] = [];
   // 17 digits write any number exactly. The last value is a limit in case the quantiles are all the lowest one.
   for (let digits = 2; count > 1 && digits <= 17 && limits.length === 0 && first < last; digits++) {
-    for (const quantile of digits < 17 ? quantiles : [last]) {
-      const limit = Number(quantile.toPrecision(digits));
+    for (const exact of digits < 17 ? quantiles : [last]) {
+      const limit = Number(exact.toPrecision(digits));
       const below = limits.at(-1) ?? Number.NEGATIVE_INFINITY;
       // At least one value on each side, up to the limits beside it.
       if (limit <= last && sorted.some((value) => value >= below && value < limit)) limits.push(limit);

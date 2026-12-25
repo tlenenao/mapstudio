@@ -8,19 +8,6 @@ import {
 } from '@mapstudio/core';
 import { Toolbar } from '@mapstudio/ui';
 import { Editor, Extension } from '@tiptap/core';
-import { Bold } from '@tiptap/extension-bold';
-import { Document } from '@tiptap/extension-document';
-import { HardBreak } from '@tiptap/extension-hard-break';
-import { Heading } from '@tiptap/extension-heading';
-import { Italic } from '@tiptap/extension-italic';
-// Not through the index: its other lists would come too.
-import { BulletList } from '@tiptap/extension-list/bullet-list';
-import { ListItem } from '@tiptap/extension-list/item';
-import { Paragraph } from '@tiptap/extension-paragraph';
-import { Subscript } from '@tiptap/extension-subscript';
-import { Superscript } from '@tiptap/extension-superscript';
-import { Text as TextNode } from '@tiptap/extension-text';
-import { TextAlign } from '@tiptap/extension-text-align';
 import { type Node, DOMParser as SchemaParser, Slice } from '@tiptap/pm/model';
 import { type EditorState, Plugin, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
@@ -33,12 +20,12 @@ import {
   useRef,
   useState,
 } from 'react';
-import { runClass } from '../page/FrozenText.tsx';
 import frozen from '../page/frozen-text.module.css';
 import { createRuler, type Ruler } from '../text/measure.ts';
 import { texts } from '../texts.ts';
 import { fits, fromDocument, limited, MAX_PARAGRAPHS, read, toDocument, withoutMarks } from './rich-text.ts';
 import styles from './text-editor.module.css';
+import { ALIGNMENTS, alignText, TEXT_EXTENSIONS } from './text-extensions.ts';
 
 const paragraphsOf = (doc: Node): { node: Node; at: number }[] => {
   const found: { node: Node; at: number }[] = [];
@@ -142,28 +129,8 @@ const guard = (tell: Tell) =>
       ];
     },
   });
-const classed = (run: Parameters<typeof runClass>[0]) => ({ HTMLAttributes: { class: runClass(run) } });
 
-export const createExtensions = (tell: Tell) => [
-  Document,
-  TextNode,
-  Paragraph,
-  // Their shortcuts: see `toggleKind`.
-  Heading.extend({ addKeyboardShortcuts: () => ({}) }).configure({ levels: [2] }),
-  BulletList.extend({ addKeyboardShortcuts: () => ({}) }),
-  // One level and one paragraph per item, as in the schema. Without Tab: Shift+Tab must reach the toolbar.
-  ListItem.extend({ content: 'paragraph', addKeyboardShortcuts: () => ({}) }),
-  // The feed as it was written.
-  HardBreak.extend({ addAttributes: () => ({ text: { default: '\n', rendered: false } }) }),
-  Bold.configure(classed({ text: '', bold: true })),
-  Italic.configure(classed({ text: '', italic: true })),
-  Superscript.extend({ excludes: 'superscript subscript' }).configure(
-    classed({ text: '', position: 'super' }),
-  ),
-  Subscript.extend({ excludes: 'superscript subscript' }).configure(classed({ text: '', position: 'sub' })),
-  TextAlign.configure({ types: ['heading', 'paragraph'], defaultAlignment: 'left' }),
-  guard(tell),
-];
+export const createExtensions = (tell: Tell) => [...TEXT_EXTENSIONS, guard(tell)];
 
 // Not with the commands of TipTap: with one paragraph per item, they cannot list several paragraphs at once, and they
 // lose the alignment of the headings.
@@ -235,7 +202,6 @@ function shiftOf(ruler: Ruler, { family, size, weight, lineHeight }: TextStyle):
   return convert(size * (lineHeight / 2 + ruler.baselineOf(family)), 'pt', 'px') - baseline;
 }
 
-const ALIGNMENTS = ['left', 'center', 'right', 'justify'] as const;
 const LINES = {
   left: [2, 14, 2, 9],
   center: [2, 14, 4.5, 11.5],
@@ -446,25 +412,31 @@ export default function TextEditor({
       {/* Above everything: a page cuts what goes out of it, and is scaled. */}
       <div ref={tools} popover="manual" className={styles.tools}>
         <Toolbar label={labels.tools}>
-          {button(labels.bold, editor.isActive('bold'), () => editor.commands.toggleBold(), <b>G</b>, 'B')}
+          {button(
+            labels.bold,
+            editor.isActive('bold'),
+            () => editor.commands.toggleMark('bold'),
+            <b>G</b>,
+            'B',
+          )}
           {button(
             labels.italic,
             editor.isActive('italic'),
-            () => editor.commands.toggleItalic(),
+            () => editor.commands.toggleMark('italic'),
             <i>I</i>,
             'I',
           )}
           {button(
             labels.superscript,
             editor.isActive('superscript'),
-            () => editor.commands.toggleSuperscript(),
+            () => editor.commands.toggleMark('superscript'),
             <Icon path={SUPERSCRIPT} />,
             '.',
           )}
           {button(
             labels.subscript,
             editor.isActive('subscript'),
-            () => editor.commands.toggleSubscript(),
+            () => editor.commands.toggleMark('subscript'),
             <Icon path={SUBSCRIPT} />,
             ',',
           )}
@@ -487,7 +459,7 @@ export default function TextEditor({
               {button(
                 labels.align[align],
                 editor.isActive({ textAlign: align }),
-                () => editor.commands.setTextAlign(align),
+                () => alignText(editor, align),
                 <Icon path={alignPath(align)} />,
               )}
             </span>
