@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { globSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { securityHeaders } from '@mapstudio/core';
 import react from '@vitejs/plugin-react';
@@ -42,22 +42,68 @@ function maps(): Plugin {
   };
 }
 
-// Zod can also write its schemas in JSON Schema. The application never asks, and it was 2.4 KB of every screen.
-const TO_JSON_SCHEMA = /[/\\]zod[/\\]v4[/\\]core[/\\]to-json-schema\.js$/;
-export const withoutJsonSchema: Plugin = {
-  name: 'without-json-schema',
+// Parts of packages that the application never asks for, and that the build cannot leave out by itself. Whoever asks for
+// one is told so at once. Another version that no longer has them, or not under these names, stops the build.
+const REFUSE = '{ throw new Error("not in this build"); }';
+const refuse = (names: string[]) => names.map((name) => `export function ${name}() ${REFUSE}`).join('\n');
+/** The file, with this instead of the one part that `what` finds. */
+function instead(source: string, what: RegExp, by: string): string {
+  if (source.split(what).length !== 2) throw new Error(`Not once in this version: ${what}`);
+  return source.replace(what, () => by);
+}
+const UNUSED: [RegExp, (source: string) => string][] = [
+  // Zod can also write its schemas in JSON Schema. The first two make a method, for whoever only validates too: that
+  // method throws.
+  [
+    /[/\\]zod[/\\]v4[/\\]core[/\\]to-json-schema\.js$/,
+    () =>
+      [
+        ...['createStandardJSONSchemaMethod', 'createToJSONSchemaMethod'].map(
+          (name) => `export const ${name} = () => () => ${REFUSE};`,
+        ),
+        refuse(['extractDefs', 'finalize', 'handleUnrepresentable', 'initializeContext', 'processSchema']),
+      ].join('\n'),
+  ],
+  [
+    /[/\\]zod[/\\]v4[/\\]core[/\\]json-schema-processors\.js$/,
+    (source) =>
+      refuse([...source.matchAll(/^export (?:const|function) (\w+)/gm)].map(([, name = '']) => name)),
+  ],
+  // Its messages in English, which no screen shows: the name of the problem is enough.
+  [
+    /[/\\]zod[/\\]v4[/\\]locales[/\\]en\.js$/,
+    () => 'export default () => ({ localeError: ({ code }) => code });',
+  ],
+  // Its schemas of objects that write their own code. `jitless`, in core, already turns them into the plain ones.
+  [
+    /[/\\]zod[/\\]v4[/\\]classic[/\\]schemas\.js$/,
+    (source) => instead(source, /core\.\$ZodObjectJIT\.init\(/, 'core.$ZodObject.init('),
+  ],
+  // The history of ProseMirror. TipTap marks its steps after a rule of typing, but the editor of a text has neither.
+  [
+    /[/\\]prosemirror-history[/\\]dist[/\\]index\.js$/,
+    () => 'export const closeHistory = (change) => change;',
+  ],
+  // The rules of typing and of pasting, and the <style> element: the editor of a text turns them off. Its lists are its own.
+  [
+    /[/\\]@tiptap[/\\]core[/\\]dist[/\\]index\.js$/,
+    (source) =>
+      [
+        ...['inputRulesPlugin', 'pasteRulesPlugin', 'createStyleTag'].map(
+          (name) =>
+            [new RegExp(`^function ${name}\\([\\s\\S]*?^}`, 'm'), `function ${name}() ${REFUSE}`] as const,
+        ),
+        [/^const toggleList = [\s\S]*?^};/m, `const toggleList = () => ${REFUSE};`] as const,
+        [/^const style = `[^`]*`;/m, 'const style = "";'] as const,
+      ].reduce((text, [what, by]) => instead(text, what, by), source),
+  ],
+];
+export const withoutUnused: Plugin = {
+  name: 'without-unused',
   enforce: 'pre',
   load(id) {
-    if (!TO_JSON_SCHEMA.test(id)) return null;
-    // What its other files import: another name, in another version of Zod, stops the build. The first two make a
-    // method, for whoever only validates too: that method throws.
-    const makers = ['createStandardJSONSchemaMethod', 'createToJSONSchemaMethod'];
-    const names = ['extractDefs', 'finalize', 'handleUnrepresentable', 'initializeContext', 'processSchema'];
-    const throws = '() => { throw new Error("not in this build"); }';
-    return [
-      ...makers.map((name) => `export const ${name} = () => ${throws};`),
-      ...names.map((name) => `export const ${name} = ${throws};`),
-    ].join('\n');
+    const [, replace] = UNUSED.find(([file]) => file.test(id)) ?? [];
+    return replace ? replace(readFileSync(id, 'utf8')) : null;
   },
 };
 
@@ -69,7 +115,7 @@ export default defineConfig(({ mode }) => {
     publicDir: included && 'public',
     plugins: [
       maps(),
-      withoutJsonSchema,
+      withoutUnused,
       react(),
       { name: 'compress', writeBundle: ({ dir }) => dir && compress(dir) },
     ],
@@ -77,6 +123,8 @@ export default defineConfig(({ mode }) => {
       target: 'chrome158',
       // The security policy forbids data: addresses for scripts and fonts.
       assetsInlineLimit: 0,
+      // Every browser of this age has it.
+      modulePreload: { polyfill: false },
       // Read by scripts/weights.mjs.
       manifest: true,
       outDir: testing ? 'dist-test' : 'dist',

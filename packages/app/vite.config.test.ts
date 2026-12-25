@@ -1,7 +1,9 @@
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { build, type Rolldown } from 'vite';
 import { expect, test } from 'vitest';
-import { withoutJsonSchema } from './vite.config.ts';
+import { withoutUnused } from './vite.config.ts';
 
 // Zod is a dependency of `core` alone.
 const ZOD = join(import.meta.dirname, '../core/src/schema/zod.ts');
@@ -13,7 +15,7 @@ async function built(): Promise<typeof import('../core/src/schema/zod.ts')> {
     configFile: false,
     logLevel: 'silent',
     plugins: [
-      withoutJsonSchema,
+      withoutUnused,
       {
         name: 'entry',
         resolveId: (id) => (id === ENTRY ? id : null),
@@ -30,12 +32,31 @@ async function built(): Promise<typeof import('../core/src/schema/zod.ts')> {
 }
 
 test('the build still validates, and throws at once when a JSON Schema is asked for', async () => {
+  // As in a browser: the tests share the messages of the whole Zod.
+  Reflect.deleteProperty(globalThis, '__zod_globalConfig');
   const { z } = await built();
   const schema = z.object({ size: z.number().min(2) });
   expect(schema.safeParse({ size: 3 }).success).toBe(true);
-  expect(schema.safeParse({ size: 1 }).success).toBe(false);
+  const { error } = schema.safeParse({ size: 1 });
+  expect(error?.issues).toMatchObject([{ code: 'too_small', path: ['size'], message: 'too_small' }]);
+  // Our own messages stay.
+  expect(z.string().max(2, 'ours').safeParse('abc').error?.issues[0]?.message).toBe('ours');
   const refusal = 'not in this build';
   expect(() => z.toJSONSchema(schema)).toThrow(refusal);
   expect(() => schema.toJSONSchema()).toThrow(refusal);
   expect(() => schema['~standard'].jsonSchema?.input({ target: 'draft-2020-12' })).toThrow(refusal);
+});
+
+test('a version without the part to leave out stops the build', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'unused-'));
+  const file = join(dir, 'zod/v4/classic/schemas.js');
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, 'export const other = 1;');
+    const load = withoutUnused.load as (id: string) => string | null;
+    expect(() => load(file)).toThrow('Not once in this version');
+    expect(load(join(dir, 'schemas.js'))).toBeNull();
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });
