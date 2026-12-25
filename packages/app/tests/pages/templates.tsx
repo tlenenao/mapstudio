@@ -38,12 +38,11 @@ export type Shown = {
   content: Content;
 };
 
-const zones = (values: (number | null)[], masked = false): DataPoint[] =>
+const zones = (values: (number | null)[], lacking = false): DataPoint[] =>
   values.map((value, i) => ({
     key: codeOf(i),
     label: NAMES[i] as string,
-    value: masked && i % 4 === 3 ? null : value,
-    ...(masked && i % 4 === 3 && { masked: true }),
+    value: lacking && i % 4 === 3 ? null : value,
   }));
 const FIGURES: [short: string, long: string, total: number, unit: string, decimals: number][] = [
   ['Réparations', 'Réparations terminées et rendues à leur propriétaire', 12_480, '', 0],

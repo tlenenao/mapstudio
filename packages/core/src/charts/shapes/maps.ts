@@ -18,7 +18,7 @@ import {
   shorten,
 } from '../draw.ts';
 import { formatPeriodKey } from '../numbers.ts';
-import { type Mark, marksOf, NONE, OTHERS, PROTECTED } from '../points.ts';
+import { type Mark, marksOf, NONE, OTHERS } from '../points.ts';
 import type { Box, ChartInput, ChartProblem, Drawn, Family, ZoneShapes } from '../shape.ts';
 import { type Reading, readingOf } from './reading.ts';
 
@@ -518,20 +518,16 @@ function itemsOf(
     if (values.some((value) => value < 0))
       items.push({ mark: 'solid', label: 'Valeur positive' }, { mark: 'hollow', label: 'Valeur négative' });
   }
-  if (found.some((mark) => mark?.masked)) items.push({ mark: 'hatch', label: PROTECTED });
   // The smallest groups are inside "Autres": their zones have data, that are not known one by one.
-  if (found.some((mark) => !mark?.masked && mark?.value == null)) {
+  if (found.some((mark) => mark?.value == null)) {
     const among = panels.some(({ marks }) => marks.has(OTHERS));
     items.push({ mark: 'cross', label: among ? `${MISSING} ou dans « Autres »` : MISSING });
   }
   const plain = (label: string): LegendItem => ({ mark: 'none', label });
   const near = hidden > 0 ? [nearText(hidden)] : [];
-  const beside = [...protectedIn(input), ...absentOf(input, panels[0] as Panel), ...near];
+  const beside = [...absentOf(input, panels[0] as Panel), ...near];
   return [...texts.map(plain), ...items, ...beside.map(plain)];
 }
-// One map for each series was asked for. Neither their number nor their names.
-const protectedIn = ({ result, options }: ChartInput) =>
-  options.multiples && result.seriesMasked ? ['Séries protégées : carte de l’ensemble'] : [];
 
 // ---- Page
 
@@ -665,43 +661,6 @@ const surfaces = (
           zones.map((zone) => element('path', { d: pathOf(zone.rings), fill: fillOf(zone) })),
         ),
       ];
-
-// Slanted lines, as in the other charts, cut at the borders of the zones.
-function hatched(zones: readonly Zone[], color: string, wider = 1): SvgNode[] {
-  if (zones.length === 0) return [];
-  // Once turned by an eighth, each of these lines is horizontal.
-  const turned = zones.map(({ rings, dot, center: [x, y] }) => ({
-    rings: (dot ? [dot] : rings).map((ring) => ring.map(([x, y]): Point => [x - y, x + y])),
-    middle: x + y,
-  }));
-  const ranges = turned.map(({ rings }) => edgesOf(rings.flat()));
-  const length = ranges.reduce((sum, { top, bottom }) => sum + bottom - top, 0);
-  const spacing = wider * Math.max(1, length / 1500);
-  const lineAt = (c: number, found: readonly Point[]) =>
-    found
-      .map(
-        ([from, to]) =>
-          `M${[from + c, c - from].map((n) => round(n / 2))}L${[to + c, c - to].map((n) => round(n / 2))}`,
-      )
-      .join('');
-  const d = turned.map(({ rings, middle }, i) => {
-    const { top, bottom } = ranges[i] as Edges;
-    let lines = '';
-    for (let c = (Math.floor(top / spacing) + 1) * spacing; c < bottom; c += spacing) {
-      // Shorter pieces do not show, and a very jagged zone has thousands of them.
-      lines += lineAt(
-        c,
-        spans(rings, c).filter(([from, to]) => to - from > 0.4),
-      );
-    }
-    // A small zone between two lines still has one.
-    const own = lines ? undefined : widest(spans(rings, middle));
-    return own ? lineAt(middle, [own]) : lines;
-  });
-  const all = d.join('');
-  if (all.length > LONGEST) return hatched(zones, color, 2 * wider);
-  return [element('path', { d: all, fill: 'none', stroke: color, 'stroke-width': 0.15 })];
-}
 
 type Disc = { x: number; y: number; r: number };
 // `fill`: what is under the name, null when nothing can be read there. `below`: under the reference.
@@ -1052,9 +1011,8 @@ function drawMaps(input: ChartInput) {
     const anchors = new Map<string, { x: number; y: number }>();
     const nodes = maps.flatMap((drawn, p): SvgNode[] => {
       const [panel, box] = [panels[p] as Panel, boxes[p] as Box];
-      const isMasked = ({ code }: Zone) => panel.marks.get(code)?.masked === true;
       const isKnown = (zone: Zone) => valueIn(panel, zone) !== null;
-      const isMissing = (zone: Zone) => !isKnown(zone) && !isMasked(zone);
+      const isMissing = (zone: Zone) => !isKnown(zone);
       const fillOf = (zone: Zone) => (colors ? colors.of(valueIn(panel, zone) as number) : some);
       const accented = Math.min(theme.strokes.accent, 0.15 * em);
       const { small, discs, hidden } = marks[p] as Marks;
@@ -1081,7 +1039,6 @@ function drawMaps(input: ChartInput) {
             own.filter((zone) => !isKnown(zone)),
             () => none,
           ),
-          ...hatched(shown.filter(isMasked), muted),
           ...(crossed.length > 0
             ? [crosses(crossed.map(({ x, y, r }) => cross(x, y, 5 * r)).join(''), muted)]
             : []),
@@ -1089,7 +1046,7 @@ function drawMaps(input: ChartInput) {
       };
       const forward = drawn.find(({ code }) => code === options.highlight);
       const labels = drawn.map((zone): Label => {
-        if (!isKnown(zone)) return { zone, fill: isMasked(zone) ? null : none };
+        if (!isKnown(zone)) return { zone, fill: none };
         const below = flat && pivot !== null && (valueIn(panel, zone) as number) < pivot;
         return { zone, fill: fillOf(zone), below };
       });
@@ -1185,12 +1142,11 @@ function describeMaps(input: ChartInput): string {
   const shown = marks.flatMap(({ panel, zone, mark }) =>
     mark?.value == null ? [] : [{ value: mark.value, name: zone.name + (panel.title && `, ${panel.title}`) }],
   );
-  const masked = panels.flatMap((panel) => [...panel.marks.values()]).filter((mark) => mark.masked).length;
-  const missing = marks.filter(({ mark }) => !mark?.masked && mark?.value == null).length;
+  const missing = marks.filter(({ mark }) => mark?.value == null).length;
   const absent = absentOf(input, first);
   const near = nearOf(input, zones, panels);
-  // The highest of all may be a protected value, or be outside of the map.
-  const among = masked + absent.length > 0 ? ' affiché' : '';
+  // The highest of all may be outside of the map.
+  const among = absent.length > 0 ? ' affiché' : '';
   const extreme = (word: string, sign: 1 | -1) => {
     const value = sign * shown.reduce((best, one) => Math.max(best, sign * one.value), -Infinity) + 0;
     const [one, ...others] = shown.filter((other) => other.value === value);
@@ -1207,17 +1163,13 @@ function describeMaps(input: ChartInput): string {
     `${count(shown.length, 'valeur', 'valeurs')}.`,
     extreme('Maximum', 1),
     extreme('Minimum', -1),
-    own &&
-      `${forward?.name} : ${own.masked ? PROTECTED.toLowerCase() : own.value === null ? MISSING.toLowerCase() : write(own.value)}.`,
+    own && `${forward?.name} : ${own.value === null ? MISSING.toLowerCase() : write(own.value)}.`,
     reference !== null && `Référence : ${write(reference)} ; ${above} au-dessus, ${below} en dessous.`,
     none?.value != null && `${none.label} : ${write(none.value)}.`,
-    masked > 0 && `${count(masked, 'valeur protégée', 'valeurs protégées')}.`,
     missing > 0 && `${count(missing, 'zone non disponible', 'zones non disponibles')}.`,
-    ...[...protectedIn(input), ...absent].map((text) => `${text}.`),
+    ...absent.map((text) => `${text}.`),
     near > 0 && `Au moins ${nearText(near)}.`,
-    // One protected value would be the total minus the others.
-    masked === 0 &&
-      result.total !== null &&
+    result.total !== null &&
       `${result.additivity === 'sum' ? 'Total' : 'Ensemble'} : ${write(result.total)}.`,
   ];
   return sentences.filter(Boolean).join(' ');
@@ -1276,27 +1228,22 @@ const contourProblems = (input: ChartInput, maps: number): ChartProblem[] => {
   if (zones.length > MAX_SHAPES) return ['too-many-zones'];
   return zones.length * maps > MAX_SHAPES ? ['too-many-maps'] : [];
 };
-const isHidden = (point: ReturnType<typeof pointsOf>[number]) => 'masked' in point && point.masked === true;
 // Why no zone has a value to show, when some groups have one.
 function lackIn(input: ChartInput): ChartProblem {
   const { zones, unreadable } = contoursOf(input);
   const drawn = new Set(zones.map(({ code }) => code));
   const found = pointsOf(input).filter(({ key }) => drawn.has(key));
-  if (found.some(isHidden)) return 'all-masked';
   // With a threshold every zone has a point, and none of them has a value when all of it is out of the list.
   const isElsewhere = pointsOf(input).some(({ key, value }) => key === NONE && value !== null);
   if (found.length > 0) return isElsewhere ? 'codes-differ' : 'no-data';
   return pointsOf(input).some(({ key }) => unreadable.has(key)) ? 'needs-zones' : 'codes-differ';
 }
-// Never the code of a protected group, even if it is protected in one map only, nor a code that no layer has.
+// Never a code that no layer has.
 function codesIn(input: ChartInput): string {
-  const points = pointsOf(input);
-  const hidden = new Set(points.filter(isHidden).map(({ key }) => key));
   // A zone that has a point of its own has the right code.
   const drawn = new Set(zonesOf(input).map(({ code }) => code));
-  const isTold = ({ key }: { key: string }) =>
-    key !== NONE && key !== OTHERS && !hidden.has(key) && !drawn.has(key);
-  const ours = clean(points.find(isTold)?.key ?? '', 20);
+  const isTold = ({ key }: { key: string }) => key !== NONE && key !== OTHERS && !drawn.has(key);
+  const ours = clean(pointsOf(input).find(isTold)?.key ?? '', 20);
   const theirs = clean(zonesOf(input).find(({ code }) => !code.startsWith('__zone '))?.code ?? '', 20);
   return ours && theirs && `. Données : « ${ours} ». Carte : « ${theirs} »`;
 }

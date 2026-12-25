@@ -105,21 +105,12 @@ describe('normalise', () => {
       expect(found).toMatchObject({ total: null, previousTotal: null });
     }
   });
-  test('a masked value stays masked, whatever its denominator, and leaves no trace of it', () => {
-    const masked = point('A', null, { masked: true, previous: null });
-    const before = point('B', 20, { previous: null, previousMasked: true });
-    const result = resultOf({
-      compare: 'previous-year',
-      points: [before, masked],
-      totalMasked: true,
-      previousTotal: null,
-      previousTotalMasked: true,
-    });
-    for (const value of [1, 1000, 0, null]) {
-      const found = normalise(result, [row('A', value), row('B', 1000)], residents, null);
-      expect(found.points).toEqual([before, masked]);
-      expect(found).toMatchObject({ total: null, totalMasked: true, previousTotalMasked: true });
-    }
+  test('a protected total stays protected, whatever its denominator', () => {
+    const result = resultOf({ points: [], total: null, totalMasked: true });
+    for (const value of [1, 1000, 0, null])
+      expect(normalise(result, [row('A', value), row('B', 1000)], residents, null)).toMatchObject({
+        ...{ points: [], total: null, totalMasked: true },
+      });
   });
   test('a comparison has the same denominator on both sides', () => {
     const result = resultOf({
@@ -144,12 +135,10 @@ describe('normalise', () => {
     const crossed = resultOf({
       points: [point('A', 30), point('B', 10)],
       split: { kind: 'time', unit: 'year' },
-      series: [{ key: '2024', label: '2024', points: [point('A', 10), point('B', null, { masked: true })] }],
+      series: [{ key: '2024', label: '2024', points: [point('A', 10), point('B', null)] }],
     });
     const found = normalise(crossed, [row('A', 2000), row('B', 1000)], residents, null);
-    expect(found.series).toEqual([
-      { key: '2024', label: '2024', points: [point('A', 5), point('B', null, { masked: true })] },
-    ]);
+    expect(found.series).toEqual([{ key: '2024', label: '2024', points: [point('A', 5), point('B', null)] }]);
   });
 });
 

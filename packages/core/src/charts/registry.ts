@@ -194,15 +194,12 @@ function problemsOf(kind: ChartKind, input: ChartInput): ChartProblem[] {
   if (!extras && needsExtras(input.options)) return ['not-loaded'];
   // It shows where a place is, not a value.
   if (kind !== 'locator-map') {
-    // Added up, the groups would give a masked total away: none of them is shown.
     if (input.result.totalMasked) return ['all-masked'];
-    const marks = marksOf(input.result);
-    if (valuesOf(marks).length === 0) return [marks.some(({ masked }) => masked) ? 'all-masked' : 'no-data'];
+    if (valuesOf(marksOf(input.result)).length === 0) return ['no-data'];
   }
-  const { split, series = [], seriesMasked } = input.result;
-  // Asked, but all of it is protected, or there is no row.
-  const none = seriesMasked ? 'all-masked' : 'no-data';
-  const lacking = split && series.length === 0 ? none : 'needs-series';
+  const { split, series = [] } = input.result;
+  // Asked, but there is no row.
+  const lacking = split && series.length === 0 ? 'no-data' : 'needs-series';
   const problems = shape.problems(input).map((problem) => (problem === 'needs-series' ? lacking : problem));
   if (!hasPanels(kind, input) || problems.some((problem) => !isAdvice(problem))) return problems;
   return series.length < 2 ? [lacking] : problems;

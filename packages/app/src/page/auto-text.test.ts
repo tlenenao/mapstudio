@@ -10,7 +10,7 @@ import {
   type RichText,
 } from '@mapstudio/core';
 import { expect, test } from 'vitest';
-import { byMonth, groups, masked, resultOf } from '../../../core/src/charts/testing/index.ts';
+import { byMonth, groups, missing, resultOf } from '../../../core/src/charts/testing/index.ts';
 import type { BlockData, DataBlock } from '../data/bindings.ts';
 import { definitionOf, textBlock } from '../editor/testing.ts';
 import { autoTexts } from './auto-text.ts';
@@ -117,7 +117,7 @@ test('nothing that is worth a sentence: no takeaways', () => {
 
 const CODE = { level: 'area', code: 'G1' };
 const PEERS = { dimensions: [{ id: 'zone', zoning: 'area' }] } as unknown as Partial<Indicator>;
-test('the entity of the page among its peers: its rank, unless it is protected', () => {
+test('the entity of the page among its peers: its rank, unless it has no value', () => {
   const { points } = zones;
   const among = (result: DataResult) =>
     write([[chart('c', { entity: null }), result]], { entity: CODE }, PEERS);
@@ -126,7 +126,7 @@ test('the entity of the page among its peers: its rank, unless it is protected',
   expect(page.subtitle).toBe('Zone 1, année 2024');
   // The groups are those of the whole, on a page about one entity.
   expect(page.takeaways).toContain('du total, tous territoires confondus.');
-  const hidden = among({ ...zones, points: points.map((one) => (one.key === 'G1' ? masked('G1') : one)) });
+  const hidden = among({ ...zones, points: points.map((one) => (one.key === 'G1' ? missing('G1') : one)) });
   expect(hidden.facts.map(({ kind }) => kind)).not.toContain('rank');
   expect(`${hidden.title}${hidden.takeaways}`).not.toMatch(/Zone (1|G1)/);
   expect(hidden.subtitle).toBe('Zone 1, année 2024');

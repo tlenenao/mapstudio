@@ -236,13 +236,11 @@ test('a band goes from the lowest to the highest', () => {
   expect(refusal(band(3, 2))).toEqual(['/pages/0/blocks/0/options/annotations/0/at']);
 });
 
-test('a hidden comparison and a spread hold together, or are refused', () => {
+test('a spread goes from the lowest to the highest, or is refused', () => {
   const point = { key: 'a', label: 'A', value: 3 };
   const accepts = (more: object) => dataPointSchema.safeParse({ ...point, ...more }).success;
   const spread = { low: 1, q1: 2, median: 3, q3: 4, high: 5 };
-  expect(accepts({ previous: null, previousMasked: true, spread })).toBe(true);
-  expect(accepts({ previous: 2, previousMasked: true })).toBe(false);
-  expect(accepts({ value: null, masked: true, spread })).toBe(false);
+  expect(accepts({ spread })).toBe(true);
   expect(accepts({ spread: { ...spread, q1: 6 } })).toBe(false);
 });
 test('the series of a result have the same keys as its points', () => {
@@ -259,9 +257,4 @@ test('the series of a result have the same keys as its points', () => {
   expect(accepts({ series: [one] })).toBe(true);
   expect(accepts({ series: Array.from({ length: 13 }, () => one) })).toBe(false);
   expect(accepts({ series: [{ ...one, points: points.slice(1) }] })).toBe(false);
-  expect(accepts({ series: [], seriesMasked: true })).toBe(true);
-  expect(accepts({ series: [one], seriesMasked: true })).toBe(false);
-  expect(accepts({ seriesMasked: true })).toBe(false);
-  expect(accepts({ previousTotal: null, previousTotalMasked: true })).toBe(true);
-  expect(accepts({ previousTotal: 1, previousTotalMasked: true })).toBe(false);
 });

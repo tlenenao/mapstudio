@@ -498,7 +498,7 @@ export function compute({
     ...(shared === null
       ? {
           ...{ points: [], total: null, totalMasked: true },
-          ...(compare === 'none' ? {} : { previousTotal: null, previousTotalMasked: true }),
+          ...(compare === 'none' ? {} : { previousTotal: null }),
         }
       : {
           ...{ points, total: totalOf('current') },

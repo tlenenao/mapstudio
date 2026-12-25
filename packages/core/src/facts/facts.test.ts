@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { marksOf, partsOf } from '../charts/points.ts';
-import { byMonth, groups, masked, resultOf } from '../charts/testing/index.ts';
+import { byMonth, groups, missing, resultOf } from '../charts/testing/index.ts';
 import type { DataResult } from '../schema/index.ts';
 import { candidatesOf, type FactInput, type FactKind, factsOf } from './facts.ts';
 import { expectedOf, inputOf, kindsOf, months, plainOf, randomInput } from './testing/index.ts';
@@ -39,8 +39,6 @@ test.each<[string, Partial<DataResult>]>([
   ['the previous total is negative', { previousTotal: -20 }],
   ['the total is null', { total: null, previousTotal: 20 }],
   ['the total is masked', { total: null, totalMasked: true, previousTotal: 20 }],
-  // The total minus the others would give it.
-  ['one value is masked', { points: [...groups(100, 50), masked('9')], previousTotal: 200 }],
 ])('no change when %s', (_, changes) => {
   expect(found('change', inputOf(changes))).toBeUndefined();
 });
@@ -95,10 +93,7 @@ test.each<[string, (number | null)[]]>([
 ])('no trend when %s', (_, values) => {
   expect(trendOf(values)).toBeUndefined();
 });
-test('no trend when a period or the total is masked', () => {
-  const series = months([10, 12, 14, 16]);
-  const points = series.points.map((point, i) => (i === 1 ? masked(point.key) : point));
-  expect(found('trend', inputOf({ trend: { ...series, points } }))).toBeUndefined();
+test('no trend when the total is masked', () => {
   expect(trendOf([10, 12, 14, 16], { total: null, totalMasked: true })).toBeUndefined();
   expect(found('trend', inputOf({ trend: resultOf({ points: groups(10, 12, 14) }) }))).toBeUndefined();
 });
@@ -143,11 +138,8 @@ test.each<[string, (number | null)[]]>([
 ])('no record when %s', (_, values) => {
   expect(recordOf(values)).toBeUndefined();
 });
-test('no record when a masked period ends the run, or when the total is masked', () => {
-  const series = months([90, 10, 20, 30, 40]);
-  const points = series.points.map((point, i) => (i === 0 ? masked(point.key) : point));
-  expect(found('record', inputOf({ trend: series }))).toBeDefined();
-  expect(found('record', inputOf({ trend: { ...series, points } }))).toBeUndefined();
+test('no record when the total is masked', () => {
+  expect(recordOf([10, 20, 30, 40])).toBeDefined();
   expect(recordOf([10, 20, 30, 40], { total: null, totalMasked: true })).toBeUndefined();
 });
 
@@ -158,7 +150,7 @@ const years = (values: (number | null)[], total: number | null, changes: Partial
     period: { from: '2021-01-01', to: '2024-12-31' },
     points: values.map((value, i) => {
       const key = `${2021 + i}`;
-      return value === null ? { ...masked(key), label: key } : { key, label: key, value };
+      return { key, label: key, value };
     }),
     total,
     ...changes,
@@ -167,9 +159,7 @@ const kindsIn = (input: FactInput) => kindsOf(candidatesOf(input).map(({ fact })
 test('the periods do not give a masked total', () => {
   // Two zones of 4 repairs in 2024: "the highest, 8" would give both.
   const trend = years([5, 6, 7, 8], 26);
-  const points = [masked('A'), masked('B')];
-  expect(kindsIn(inputOf({ points, total: null, totalMasked: true, trend }))).toEqual([]);
-  expect(kindsIn(inputOf({ points: [...groups(9, 9), masked('A')], total: 22, trend }))).toEqual([]);
+  expect(kindsIn(inputOf({ points: [], total: null, totalMasked: true, trend }))).toEqual([]);
   expect(kindsIn(inputOf({ points: [], total: 8, trend }))).toEqual(['trend', 'record']);
 });
 test('the periods do not give a masked comparison', () => {
@@ -184,7 +174,7 @@ test('the periods do not give a masked comparison', () => {
   expect(kindsIn(inputOf({ ...changes, previousTotal: null }))).toEqual([]);
   expect(kindsIn(inputOf({ ...changes, previousTotal: 8 }))).toEqual(['change', 'trend', 'record']);
 });
-test('a total does not give a masked period', () => {
+test('a total does not give a protected series', () => {
   const period = { from: '2023-01-01', to: '2023-12-31' };
   const compared: Partial<DataResult> = {
     points: [],
@@ -193,33 +183,9 @@ test('a total does not give a masked period', () => {
     previousTotal: 40,
     compare: 'previous-year',
   };
-  // 3 repairs in 2021, 40 in 2022: 153 - 60 - 50, and "+25 %", would give the 3.
-  expect(kindsIn(inputOf({ ...compared, trend: years([null, null, 50, 60], 153) }))).toEqual([]);
   const hidden = years([9, 40, 50, 60], null, { totalMasked: true });
   expect(kindsIn(inputOf({ ...compared, trend: hidden }))).toEqual([]);
   expect(kindsIn(inputOf({ ...compared, trend: years([9, 40, 50, 60], 159) }))).toContain('change');
-});
-test('neither a gap nor a share gives the total of a masked period', () => {
-  const period = { from: '2022-01-01', to: '2022-12-31' };
-  const wait = { additivity: 'ratio', unit: 'min', decimals: 1, period } as const;
-  const reference = { label: 'Ensemble', result: resultOf({ ...wait, points: [], total: 4 }) };
-  const waits = (first: number | null) =>
-    years([first, first, 5, 5], 5, { additivity: 'ratio', unit: 'min' });
-  const gap = (first: number | null) =>
-    kindsIn(inputOf({ ...wait, points: [], total: 5, reference, trend: waits(first) }));
-  expect(gap(null)).toEqual([]);
-  expect(gap(5)).toContain('gap');
-  const parts = (first: number | null) =>
-    kindsIn(
-      inputOf({
-        period,
-        points: groups(14, 9, 6, 5, 3, 3),
-        total: 40,
-        trend: years([first, first, 50, 60], 153),
-      }),
-    );
-  expect(parts(null)).toEqual([]);
-  expect(parts(40)).toEqual(expect.arrayContaining(['share', 'concentration']));
 });
 
 test.each<[string, Partial<DataResult>]>([
@@ -286,13 +252,6 @@ test('peers are equal when their values are written the same', () => {
     tied: { value: 2 },
   });
 });
-test('a masked peer gives no rank', () => {
-  const points = [...groups(50, 40, 30, 20, 10), masked('9')];
-  expect(kindsOf(factsOf([inputOf({ points, self: 'G1' })], 'ranking'))).not.toContain('rank');
-  expect(kindsOf(factsOf([inputOf({ points: points.slice(0, 5), self: 'G1' })], 'ranking'))).toContain(
-    'rank',
-  );
-});
 const other = (key: '__none__' | '__others__', value: number) => ({ key, label: key, value });
 test.each<[string, Partial<DataResult> & { self: string | null }]>([
   ['the entity is not known', { points: groups(5, 4, 3, 2, 1), self: null }],
@@ -335,15 +294,15 @@ test('no largest category when as much is not known', () => {
   expect(kinds(50.8)).not.toContain('share');
   expect(kinds(50.8, 1)).toContain('share');
 });
-test('a masked group gives no share, whatever its size: its absence says nothing of it', () => {
+test('a group without a value gives no share', () => {
   for (const key of ['__none__', '__others__', 'G9'])
-    expect(kindsIn(inputOf({ points: [...groups(51, 40, 30), masked(key)], total: 400 }))).toEqual([]);
+    expect(kindsIn(inputOf({ points: [...groups(51, 40, 30), missing(key)], total: 400 }))).toEqual([]);
 });
 test('the share is the one that a donut writes', () => {
   // 33.44 and twice 33.28: 33.4, 33.3 and 33.3 add up to 100.
   const points = groups(1, 1, 1).map((point, i) => ({ ...point, value: [2, 1.99, 1.99][i] as number }));
   const input = inputOf({ points, total: 5.98, decimals: 2 });
-  const [part] = partsOf(marksOf(input.result), 5.98) ?? [];
+  const [part] = partsOf(marksOf(input.result));
   expect(found('share', input)?.values.share).toEqual(number((part?.tenths ?? 0) / 10, '%'));
   // Not when it would be written 0 or 100.
   const most = inputOf({ points: groups(99990, 1, 1), total: 99992 });
@@ -361,8 +320,6 @@ test.each<[string, Partial<DataResult>]>([
   ['the total is null', { total: null }],
   ['the total is masked', { total: null, totalMasked: true }],
   ['the total is 0', { points: groups(0, 0, 0, 0, 0, 0), total: 0 }],
-  ['a category is masked', { points: [...groups(90, 80, 5, 5, 5, 5), masked('9')] }],
-  ['two categories are masked', { points: [...groups(90, 80, 5, 5, 5, 5), masked('8'), masked('9')] }],
   ['a category has no value', { points: groups(90, 80, 5, 5, 5, 5, null) }],
   ['a value is negative', { points: groups(90, 80, 5, 5, 5, -5) }],
   ['the values are more than the total', { points: groups(90, 80, 5, 5, 5, 5), total: 100 }],
@@ -443,7 +400,6 @@ test.each<[string, Partial<DataResult>, ReturnType<typeof against> | null]>([
   ['there is no reference', rate, null],
   ['the reference has no value', rate, against(null)],
   ['the reference is masked', rate, against(null, { totalMasked: true })],
-  ['the reference has one masked value', rate, against(20, { points: [masked('9')] })],
   ['the units differ', rate, against(20, { unit: 'j' })],
   ['the values add up', { ...rate, additivity: 'sum' }, against(20)],
   ['the values of the reference add up', rate, against(20, { additivity: 'sum' })],

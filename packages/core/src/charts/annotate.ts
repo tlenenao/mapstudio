@@ -2,7 +2,7 @@ import { type ChartKind, type ChartOptions, DEFAULT_THEME, type SvgNode } from '
 import { readable } from '../theme/colors.ts';
 import { ASCENT, clean, type DrawContext, element, fitChart, type Pen, round, wrap } from './draw.ts';
 import { formatNumber, formatPeriodKey } from './numbers.ts';
-import { type Mark, marksOf, NONE, OTHERS, PROTECTED } from './points.ts';
+import { type Mark, marksOf, NONE, OTHERS } from './points.ts';
 import { chartRefusal, formOf, isTooLarge } from './registry.ts';
 import type { Box, ChartInput, Drawn } from './shape.ts';
 import { readingOf } from './shapes/reading.ts';
@@ -30,14 +30,13 @@ const annotationsOf = (kind: ChartKind, { options }: ChartInput): Annotation[] =
 // They show more than one value for each group, or one that may be left out because of another indicator.
 const WITHOUT_MEAN: readonly ChartKind[] = ['scatter', 'bubble', 'box-plot'];
 /**
- * The mean of the groups drawn. Null when a single one is masked, as the mean would help to find it, and when the
- * form does not draw these values.
+ * The mean of the groups drawn. Null when the form does not draw these values.
  */
 function meanOf(kind: ChartKind, { result }: ChartInput, { anchors, valueAt, along }: Drawn): number | null {
   // Slopes between two series draw these, not their sums.
   if (WITHOUT_MEAN.includes(kind) || (kind === 'slope' && result.series)) return null;
   const marks = marksOf(result);
-  if (!anchors || !valueAt || !along || marks.filter(({ masked }) => masked).length === 1) return null;
+  if (!anchors || !valueAt || !along) return null;
   const values: number[] = [];
   for (const { key, value } of marks) {
     const at = anchors.get(key)?.[along];
@@ -75,8 +74,7 @@ function wordsOf(annotation: Annotation, input: ChartInput, mean: number | null,
   if (annotation.kind !== 'band') return label;
   const { at } = annotation;
   if (at !== 'previous') return label || `De ${typed(at.from)} à ${typed(at.to)}`;
-  const name = label || readingOf(result).compared;
-  return result.points.some(({ previousMasked }) => previousMasked) ? `${name} (${PROTECTED})` : name;
+  return label || readingOf(result).compared;
 }
 
 /** Draws a form with its annotations, if it has any: they ask for some room, then for less when the form does not fit. */
@@ -417,9 +415,7 @@ function place(
     });
     const known = points.filter((point) => point !== null);
     const lost = marks.some(({ previous }, i) => previous !== null && !points[i]);
-    // Added up, they would give a masked total away.
-    const hides = result.previousTotalMasked;
-    if (!upright || result.grouping.kind !== 'time' || known.length === 0 || lost || hides)
+    if (!upright || result.grouping.kind !== 'time' || known.length === 0 || lost)
       return { annotation, room: false };
     const base = Math.min(valueAt(0), bottom);
     const runs: Point[][] = [[]];

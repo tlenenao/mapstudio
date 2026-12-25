@@ -469,7 +469,7 @@ test('a map says what to do in the settings that are there, or whom to ask', () 
     );
   const [seen, hidden] = [
     { key: 'Z1', label: 'Z1', value: 9 },
-    { key: 'Z2', label: 'Z2', value: null, masked: true as const },
+    { key: 'Z2', label: 'Z2', value: null },
   ];
   expect(reason('schematic-map', 'codes-differ', [seen])).toEqual({ fix: 'codes' });
   expect(reason('locator-map', 'needs-entity', [seen, hidden])).toEqual({ why: 'shown', fix: 'highlight' });

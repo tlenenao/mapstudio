@@ -52,7 +52,7 @@ function resultOf(indicator: Indicator, request: DataRequest, keys?: string[], g
   return result;
 }
 const shownIn = ({ points }: ReturnType<typeof resultOf>) =>
-  Object.fromEntries(points.map(({ key, value, masked }) => [key, masked ? '?' : value]));
+  Object.fromEntries(points.map(({ key, value }) => [key, value]));
 const partsIn = (...zones: string[]) =>
   rows
     .filter(({ zone_code }) => zones.includes(String(zone_code)))
