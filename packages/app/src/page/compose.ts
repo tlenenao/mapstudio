@@ -214,7 +214,7 @@ export async function compose(
         : block,
     ),
   };
-  // Without its file, a form says that it is not available: the rest of the page is still there.
+  // Without its file, a form says that it is not loaded: the rest of the page is still there.
   await prepareCharts(page.blocks.flatMap((block) => (block.type === 'chart' ? [block.kind] : []))).catch(
     () => {},
   );

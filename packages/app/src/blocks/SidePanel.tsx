@@ -1,4 +1,11 @@
-import { type AppSettings, availableCharts, chartKindSchema, pageOf, prepareCharts } from '@mapstudio/core';
+import {
+  type AppSettings,
+  availableCharts,
+  chartKindSchema,
+  missingCharts,
+  pageOf,
+  prepareCharts,
+} from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
@@ -25,15 +32,16 @@ import { type Insertion, InsertMenu } from './InsertMenu.tsx';
 const DATA = ['kpi', 'chart'] as const;
 const WRITTEN = ['title', 'subtitle', 'body'] as const;
 
-/** Failed data, that another try may bring: these would fail the same way. */
+/** Data or a form of chart that did not come, and that another try may bring: these would fail the same way. */
 const LASTING: readonly string[] = [texts.data.unknownIndicator, texts.data.typedTable];
-export const mayWork = ({ kind, detail }: BlockProblem) => kind === 'error' && !LASTING.includes(detail);
+export const mayWork = ({ kind, detail }: BlockProblem) =>
+  kind === 'error' ? !LASTING.includes(detail) : kind === 'chart' && detail === 'not-loaded';
 /** A figure on the page without its source. One that is not there yet has nothing to cite. */
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 
 // On demand: the lists and the fields weigh more than the page, which is shown first.
 const loadPanel = () => import('./BlockPanel.tsx');
-// With every form of chart, or the panel would change once shown. One whose file does not come is not offered.
+// With every form of chart, or the panel would change once shown. When a file does not come, the panel says so.
 const loadChartPanel = async () => {
   const forms = prepareCharts(chartKindSchema.options).catch(() => {});
   const panel = await loadPanel();
@@ -190,15 +198,31 @@ export function SidePanel({
         retry={retry}
       >
         {({ BlockPanel }) => (
-          <BlockPanel
-            block={block}
-            data={results.get(block.id) ?? null}
-            indicators={indicators}
-            versions={versions}
-            timeZone={timeZone}
-            edit={edit}
-            forms={availableCharts().length}
-          />
+          <>
+            {block.type === 'chart' && missingCharts().length > 0 && (
+              <>
+                <p role="alert">{texts.blocks.formsNotLoaded}</p>
+                <Button
+                  onPress={() => {
+                    retry();
+                    // The page may miss the same file.
+                    onRetry();
+                  }}
+                >
+                  {texts.blocks.reloadForms}
+                </Button>
+              </>
+            )}
+            <BlockPanel
+              block={block}
+              data={results.get(block.id) ?? null}
+              indicators={indicators}
+              versions={versions}
+              timeZone={timeZone}
+              edit={edit}
+              forms={availableCharts().length}
+            />
+          </>
         )}
       </OnDemand>,
     );

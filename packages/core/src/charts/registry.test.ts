@@ -30,12 +30,12 @@ beforeEach(async () => {
 const input = (changes = {}, more: Partial<ChartInput> = {}) => charts.inputOf(resultOf(changes), more);
 const five = { points: groups(5, 4, 3, 2, 1), total: 15 };
 
-test('a form that is not there yet says so, in the drawing and in its description', () => {
-  expect(charts.chartProblems('waffle', input())).toEqual(['unavailable']);
+test('a form that is not loaded says so, in the drawing and in its description', () => {
+  expect(charts.chartProblems('waffle', input())).toEqual(['not-loaded']);
   const drawing = charts.renderChart('waffle', input(), contextOf(90, 60));
-  expect(textsOf(drawing).join(' ')).toBe('Ce graphique n’est pas encore disponible');
+  expect(textsOf(drawing).join(' ')).toBe('Ce graphique n’a pas pu être chargé');
   expect(charts.describeChart('waffle', input())).toBe(
-    'Graphique. Réparations par zone, année 2024. Ce graphique n’est pas encore disponible.',
+    'Graphique. Réparations par zone, année 2024. Ce graphique n’a pas pu être chargé.',
   );
 });
 test('a family is loaded once, and only for the forms asked', async () => {
@@ -50,11 +50,13 @@ test('a family is loaded once, and only for the forms asked', async () => {
 });
 test('every form has a family, none is there before it is asked for', async () => {
   const basic = chartKindSchema.options.slice(0, 7);
-  for (const kind of basic) expect(charts.chartProblems(kind, input())).toEqual(['unavailable']);
+  for (const kind of basic) expect(charts.chartProblems(kind, input())).toEqual(['not-loaded']);
   await charts.prepareCharts(['bar']);
   expect(loads).toEqual([]);
-  for (const kind of basic) expect(charts.chartProblems(kind, input())).not.toContain('unavailable');
+  for (const kind of basic) expect(charts.chartProblems(kind, input())).not.toContain('not-loaded');
+  expect(charts.missingCharts()).toEqual(chartKindSchema.options.slice(7));
   await charts.prepareCharts(chartKindSchema.options);
+  expect(charts.missingCharts()).toEqual([]);
   expect(loads.sort()).toEqual(['AMOUNTS', 'MAPS', 'RELATIONS', 'TIME']);
 });
 test('a family that fails says so, and hides none of the others', async () => {
@@ -66,7 +68,9 @@ test('a family that fails says so, and hides none of the others', async () => {
     return family('TIME', { waffle: shape('Gaufre') });
   });
   await expect(charts.prepareCharts(['lollipop', 'waffle', 'scatter'])).rejects.toThrow();
-  expect(charts.chartProblems('lollipop', input())).toEqual(['unavailable']);
+  expect(charts.chartProblems('lollipop', input())).toEqual(['not-loaded']);
+  expect(charts.missingCharts()).toContain('lollipop');
+  expect(charts.missingCharts()).not.toContain('waffle');
   for (const kind of ['waffle', 'scatter'] as const) expect(charts.chartProblems(kind, input())).toEqual([]);
 });
 test('the forms to offer are those that are there', async () => {

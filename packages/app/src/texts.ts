@@ -269,6 +269,8 @@ export const texts = {
     addSources: 'Ajouter les sources',
     retry: 'Réessayer',
     notLoaded: 'Les réglages n’ont pas pu être chargés.',
+    formsNotLoaded: 'Certaines formes n’ont pas pu être chargées.',
+    reloadForms: 'Recharger les formes',
     notInserted:
       'Le bloc n’a pas pu être inséré : l’infographie est trop lourde. Supprimez un bloc ou raccourcissez un texte, puis réessayez.',
     updating: (alt: string) => `Mise à jour en cours. Dernière valeur : ${alt}`,
@@ -418,6 +420,8 @@ export const texts = {
       unplaced: 'il n’y a pas de place pour lui sur la page. Déplacez-le, ou réduisez les autres blocs.',
       missingGlyph: (problem: string) => `${problem} Remplacez ces caractères.`,
       chart: (problem: string) => `${problem}. Choisissez une autre forme ou un autre regroupement.`,
+      notLoaded:
+        'ce graphique n’a pas pu être chargé. Appuyez sur « Réessayer » dans les réglages, ou rechargez l’application.',
       noComparison:
         'il faut une comparaison. Ajoutez-la dans les données du bloc, ou choisissez une autre forme.',
       loading: 'ses données arrivent. Attendez un instant.',

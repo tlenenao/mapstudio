@@ -11,6 +11,7 @@ export {
   chartRefusal,
   inputOf,
   isAdvice,
+  missingCharts,
   prepareCharts,
 } from './registry.ts';
 export type {

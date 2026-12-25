@@ -36,12 +36,19 @@ const FAMILIES: Record<ChartKind, () => Promise<Family>> = {
 };
 
 const loaded: Family = {};
-/** Before drawing, checking or describing these forms, which is synchronous. Without it, they are `unavailable`. */
+const families = new Set<() => Promise<Family>>();
+/**
+ * Before drawing, checking or describing these forms, which is synchronous. Without it, they are `not-loaded`. Fails
+ * when a file does not come: another call asks for it again.
+ */
 export async function prepareCharts(kinds: Iterable<ChartKind>): Promise<void> {
   const needed = new Set(Array.from(kinds, (kind) => FAMILIES[kind]));
   // Modules are only read once, whatever the number of calls.
   const answers = await Promise.allSettled(
-    [...needed].map(async (load) => Object.assign(loaded, await load())),
+    [...needed].map(async (load) => {
+      Object.assign(loaded, await load());
+      families.add(load);
+    }),
   );
   // Once the others are there.
   for (const answer of answers) if (answer.status === 'rejected') throw answer.reason;
@@ -49,6 +56,10 @@ export async function prepareCharts(kinds: Iterable<ChartKind>): Promise<void> {
 export const shapeOf = (kind: ChartKind): Shape | undefined => loaded[kind];
 /** Those that can be offered. All of them, once `prepareCharts` has been given every form. */
 export const availableCharts = (): ChartKind[] => chartKindSchema.options.filter(shapeOf);
+
+/** Those whose file is not there, or not yet. */
+export const missingCharts = (): ChartKind[] =>
+  chartKindSchema.options.filter((kind) => !families.has(FAMILIES[kind]));
 
 export const inputOf = (result: DataResult, more: Partial<ChartInput> = {}): ChartInput => ({
   ...{ result, others: [], reference: null, shapes: null, icon: null, options: neutralOptions() },
@@ -58,7 +69,7 @@ export const inputOf = (result: DataResult, more: Partial<ChartInput> = {}): Cha
 /** What is wrong with these data in this form. See `chartRefusal` for what takes the place of the drawing. */
 export function chartProblems(kind: ChartKind, input: ChartInput): ChartProblem[] {
   const shape = shapeOf(kind);
-  if (!shape) return ['unavailable'];
+  if (!shape) return [families.has(FAMILIES[kind]) ? 'unavailable' : 'not-loaded'];
   // It shows where a place is, not a value.
   if (kind !== 'locator-map') {
     // Added up, the groups would give a masked total away: none of them is shown.

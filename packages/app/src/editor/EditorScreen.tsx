@@ -81,7 +81,7 @@ export function EditorScreen({
   versions: ReadonlyMap<string, VersionState>;
   // By identifier of block.
   results: ReadonlyMap<string, BlockData>;
-  // Reads again the data that failed.
+  // Reads again the data that failed. The forms of chart are asked for again here.
   onRetry: () => void;
   metadata: ComputedDocument['metadata'];
   // The lines saved with the definition. Read when the screen opens, and only then.
@@ -128,6 +128,8 @@ export function EditorScreen({
   }, [measurer, opened, onComposed]);
 
   const { timeZone } = settings;
+  // Another try composes the page again, which asks again for the forms that did not load.
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!composer) return;
     if (composerRef) composerRef.current = composer;
@@ -142,7 +144,7 @@ export function EditorScreen({
     return store.subscribe((state, before) => {
       if (state.history !== before.history) ask();
     });
-  }, [composer, composerRef, store, results, metadata, timeZone]);
+  }, [composer, composerRef, store, results, metadata, timeZone, tries]);
 
   const warnings = [
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
@@ -175,7 +177,10 @@ export function EditorScreen({
         versions={versions}
         results={results}
         problems={composition?.problems ?? []}
-        onRetry={onRetry}
+        onRetry={() => {
+          onRetry();
+          setTries(tries + 1);
+        }}
         announce={announce}
       >
         {/* Always mounted, as the other region: one added with its text may not be announced. */}

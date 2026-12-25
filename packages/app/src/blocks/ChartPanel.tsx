@@ -26,7 +26,8 @@ function refusalsOf(
   // What even bars cannot show is a lack of data, not a matter of form.
   if (data?.status !== 'ready') return new Map();
   const input = inputOf(data.result, { options });
-  if (chartRefusal('bar', input)) return new Map();
+  const bars = chartRefusal('bar', input);
+  if (bars && bars !== 'not-loaded') return new Map();
   return new Map(
     offered.flatMap((kind) => {
       const problem = chartRefusal(kind, input);
