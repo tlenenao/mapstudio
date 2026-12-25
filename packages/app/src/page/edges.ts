@@ -114,6 +114,8 @@ export function missingOf(
 /** Whether something that is seen stops at the edge of the page, where `bleedOf` (bleed.ts) cannot continue it. */
 export function stopsAtEdge(block: ComputedBlock, format: ComputedPage['format'], bleed: number): boolean {
   const { width, height } = block.rect;
-  const shapes = block.content.kind === 'map' ? [{ x: 0, y: 0, width, height }] : paintedBy(block).others;
+  const shapes = ['map', 'image'].includes(block.content.kind)
+    ? [{ x: 0, y: 0, width, height }]
+    : paintedBy(block).others;
   return shapes.some((area) => missingOf(block, area, format, bleed).some((missing) => missing > TOLERANCE));
 }

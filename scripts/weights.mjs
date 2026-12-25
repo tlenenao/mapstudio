@@ -80,6 +80,13 @@ const budgets = [
     modules: ['src/map/open.ts'],
     with: [...editor, basicCharts, choices],
   },
+  // Once the page has one of them, and once one is selected.
+  {
+    screen: 'pictograms, images, shapes and QR codes',
+    limit: 20,
+    modules: ['src/page/objects.ts', 'src/blocks/ObjectPanel.tsx'],
+    with: [...editor, basicCharts],
+  },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];
 const maps = '../map/src/index.ts';

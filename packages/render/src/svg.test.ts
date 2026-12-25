@@ -237,6 +237,26 @@ test('a map is an image over its frame, and an empty frame without its file', ()
   ]);
   expect(all(svg, 'script')).toEqual([]);
 });
+test('an image is inside the file, whole in its frame', () => {
+  const svg = svgOf([blockOf({ kind: 'image', file: 'photo' }, { alt: 'Un atelier' })], {
+    files: [{ id: 'photo', type: 'image/jpeg', base64: 'AAAA' }],
+  });
+  expect(all(svg, 'image').map(({ attributes }) => attributes)).toEqual([
+    { width: '100', height: '50', href: 'data:image/jpeg;base64,AAAA' },
+  ]);
+  expect(all(svg, 'g')[0]?.attributes).toMatchObject({ role: 'img', 'aria-label': 'Un atelier' });
+});
+test('one block alone, straight, at its own size', () => {
+  const blocks = [
+    blockOf(textOf(paragraphOf()), { id: 'text', rotation: 30 }),
+    blockOf({ kind: 'shape', shape: 'rectangle', fill: '#112233' }, { id: 'band' }),
+  ];
+  const svg = parse(documentToSvg(documentOf(blocks), FONTS, 'text'));
+  expect(svg.attributes).toMatchObject({ viewBox: '0 0 100 50', width: '100mm', height: '50mm' });
+  expect(all(svg, 'g').map(({ attributes }) => attributes.transform)).toEqual(['translate(0 0)']);
+  expect(all(svg, 'text')).not.toEqual([]);
+  expect(facesOf(svg)).not.toEqual([]);
+});
 test('holds no address and gives the same bytes twice', () => {
   const document = documentOf([blockOf(textOf(paragraphOf()))]);
   const svg = documentToSvg(document, FONTS);

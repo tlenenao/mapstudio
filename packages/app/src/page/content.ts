@@ -331,7 +331,7 @@ export const titleTop = (theme: PageTheme, { body }: Grid): number =>
 
 // As wide as most values.
 const USUAL = '88,8 %';
-const isPlain = (shape: BlockOf<'shape'>['shape']) => shape === 'rectangle' || shape === 'line';
+export const isPlain = (shape: BlockOf<'shape'>['shape']) => shape === 'rectangle' || shape === 'line';
 export async function contentOf(block: Block, context: ContentContext): Promise<ComputedBlock['content']> {
   const { rect, grid, theme, measurer, role: shown } = context;
   if (block.type === 'text') {

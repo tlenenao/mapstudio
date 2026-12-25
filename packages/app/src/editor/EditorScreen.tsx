@@ -182,6 +182,16 @@ export function EditorScreen({
 
   // Another try composes the page again, which asks again for the forms that did not load.
   const [tries, setTries] = useState(0);
+  // An image came, or failed.
+  const [arrived, setArrived] = useState(0);
+  const [source] = useState(
+    () =>
+      session && {
+        key: session.auth,
+        read: async (id: string) => (await import('../page/assets.ts')).assetsOf(session.auth).read(id),
+        again: () => setArrived((count) => count + 1),
+      },
+  );
   useEffect(() => {
     if (!composer) return;
     if (composerRef) composerRef.current = composer;
@@ -194,6 +204,7 @@ export function EditorScreen({
         results: ranked(definition, results),
         metadata,
         timeZone: settings.timeZone,
+        objects: source && { ...source, tries },
         about: { ...settings, versions, entityName, isBehind: questionOf(definition) !== question },
       });
       composer.settled().catch(() => setFailed(true));
@@ -203,7 +214,10 @@ export function EditorScreen({
     return store.subscribe((state, before) => {
       if (state.history !== before.history) ask();
     });
-  }, [composer, composerRef, store, results, metadata, settings, versions, tries, entityName, question]);
+  }, [
+    ...[composer, composerRef, store, results, metadata, settings, versions, tries, arrived, source],
+    ...[entityName, question],
+  ]);
 
   const hasMap = useStore(store, ({ history }) =>
     pageOf(history.definition).blocks.some(({ type }) => type === 'map'),
@@ -258,6 +272,7 @@ export function EditorScreen({
           setTries(tries + 1);
         }}
         spaceOf={blockSpace}
+        layout={composition?.layout}
         announce={announce}
       >
         {/* Always mounted, as the other region: one added with its text may not be announced. */}

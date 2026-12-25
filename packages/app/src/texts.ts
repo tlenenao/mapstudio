@@ -265,6 +265,22 @@ export const texts = {
     subtitle: 'Sous-titre',
     body: 'Texte',
     takeaways: 'À retenir',
+    overline: 'Sur-titre',
+    standfirst: 'Chapô',
+    quote: 'Citation',
+    note: 'Note de méthode',
+    pictogram: 'Pictogramme',
+    image: 'Image',
+    shape: 'Forme',
+    qr: 'QR code',
+    families: {
+      data: 'Chiffres et graphiques',
+      written: 'Textes',
+      pictures: 'Images et pictogrammes',
+      shapes: 'Formes',
+      codes: 'QR code',
+    },
+    describe: 'Décrire l’image',
     empty: 'La page est vide. Commencez par insérer un bloc.',
     noIndicator: 'Aucun indicateur n’est configuré : ni chiffre clé ni graphique ne peuvent être insérés.',
     write: 'Pour modifier ce texte, double-cliquez dessus ou appuyez sur Entrée.',
@@ -289,6 +305,7 @@ export const texts = {
     mapsNotLoaded: 'Les cartes n’ont pas pu être chargées. Vérifiez votre connexion, puis réessayez.',
     fullOfMaps: 'Quatre cartes au plus par page. Supprimez-en une pour en insérer une autre.',
     notLoaded: 'Les réglages n’ont pas pu être chargés.',
+    objectsNotLoaded: 'ce bloc n’a pas pu être dessiné.',
     formsNotLoaded: 'Certaines formes n’ont pas pu être chargées.',
     reloadForms: 'Recharger les formes',
     notInserted:
@@ -473,6 +490,9 @@ export const texts = {
     notLoaded: 'Les réglages de la page n’ont pas pu être chargés.',
   },
   export: {
+    openBlock: 'Exporter ce bloc en SVG',
+    blockTitle: 'Exporter un bloc',
+    ofBlock: (name: string) => `Le bloc « ${name} » seul, en SVG, à sa taille et avec son texte.`,
     open: 'Exporter…',
     notLoaded: 'La fenêtre d’export n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.',
     title: 'Exporter la page',
@@ -491,7 +511,7 @@ export const texts = {
         'gradient-rasterized':
           'Un dégradé d’une carte est devenu une image : ses bords peuvent être moins nets une fois imprimés.',
         'transparency-shift':
-          'Une carte a une transparence : ses couleurs peuvent un peu changer, et le noir placé dessous peut s’imprimer en plusieurs encres.',
+          'Une carte ou une image a une transparence : ses couleurs peuvent un peu changer, et le noir placé dessous peut s’imprimer en plusieurs encres.',
         'hidden-content':
           'Une carte a des calques masqués ou du texte invisible. Ils sont dans le fichier : l’imprimeur peut les voir. Retirez-les de la carte avant d’envoyer le fichier, s’ils ne doivent pas sortir.',
       },
