@@ -61,7 +61,12 @@ function noticesOf(
   if (!own) return [];
   // The names of the columns are not one of the rows.
   const rows = (own.cut?.rows ?? 0) + Math.max(0, own.rows.length - Number(read.isHeader) - MAX_ROWS);
-  const unsure = own.ambiguous.filter((rank) => columns[rank]?.kind === 'number');
+  // Among texts, those that are kept as they were written cannot be misread.
+  const unsure = own.ambiguous.filter(
+    (rank) =>
+      columns[rank]?.kind === 'number' ||
+      (own.texts ?? own.rows).some((row) => typeof row[rank] === 'number'),
+  );
   const { notices } = say;
   const has = (kind: 'time' | 'duration') => own.lost.some((one) => one.kind === kind);
   return [

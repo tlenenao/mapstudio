@@ -3,7 +3,7 @@ export type Sheet = {
   name: string;
   /** All of the same length. The rows without any value are left out. */
   rows: Cell[][];
-  /** The same cells as they were written, when `rows` holds numbers that were read in texts. */
+  /** The same cells as they were written, when `rows` holds numbers that were read in texts, or percentages. */
   texts?: Cell[][];
   /** What was there beyond the limits. */
   cut: { rows: number; columns: number } | null;

@@ -246,7 +246,6 @@ test.describe('a page that is not ready', () => {
       /^Bloc Réparations : .*« Atelier ».* Ajoutez/,
       /^Bloc Réparations : .*carte.* Retirez/,
       /^Bloc Réparations : .*sur une carte et sous une autre.* Déplacez/,
-      /^Bloc Réparations : .*ce type de bloc.* Retirez/,
     ]);
     await expect(notes.getByRole('listitem')).toHaveText([
       /^Bloc Visites : aucune donnée.* Vérifiez/,

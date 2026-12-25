@@ -352,6 +352,29 @@ test('a workbook without its header, and a text that is too long', async ({ page
     .setInputFiles({ name: 'classeur.xlsx', mimeType: '', buffer: Buffer.from(file) });
   await expect(cell(page, 1, 2)).toHaveText('3');
   await dialog(page).getByRole('button', { name: 'Choisir un autre fichier' }).click();
+  // Percentages beside a text stay as they were, and what cannot be told apart is said.
+  const text = (value: string) => `<c t="inlineStr"><is><t>${value}</t></is></c>`;
+  const shares = zip(
+    workbook({
+      styles: `<numFmts><numFmt numFmtId="200" formatCode="0# ##"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="9"/><xf numFmtId="200"/></cellXfs>`,
+      sheets: {
+        Parts: `<row>${text('Part')}${text('Code')}</row><row><c s="1"><v>0.12</v></c><c s="2"><v>612</v></c></row><row>${text('n.d.')}${text('aucun')}</row>`,
+      },
+    }),
+  );
+  await dialog(page)
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'parts.xlsx', mimeType: '', buffer: Buffer.from(shares) });
+  await expect(cell(page, 1, 1)).toHaveText('12 %');
+  await expect(cell(page, 2, 1)).toHaveText('n.d.');
+  await expect(dialog(page).getByText('peuvent se lire de deux façons : Code.')).toBeVisible();
+  // More columns than a table can have.
+  await cell(page, 1, 1).click();
+  await paste(page, Array.from({ length: 25 }, (_, c) => `${c + 1}`).join('\t'));
+  await expect(cell(page, 1, 20)).toHaveText('20');
+  await expect(said(page, 'Ce qui dépasse 500 lignes ou 20 colonnes n’a pas été collé.')).toBeVisible();
+  await dialog(page).getByRole('button', { name: 'Choisir un autre fichier' }).click();
+  await button(page, 'Abandonner').click();
   await paste(page, `Nom\tTexte\n${Array.from({ length: 500 }, () => `a\t${'é'.repeat(499)}`).join('\n')}`);
   await describe(page, 'Premier');
   await add(page).click();

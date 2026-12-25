@@ -164,7 +164,8 @@ export function TableEditor({
         next.count > 0 ? say.pasted(next.count) : '',
         next.less > 0 ? say.pastedLess(next.less) : '',
         unsure.length > 0 ? say.notices.ambiguous(unsure.join(', ')) : '',
-        next.isCut ? say.pastedCut : '',
+        // The reading leaves out what is beyond the limits before anything is pasted.
+        next.isCut || sheet.cut ? say.pastedCut : '',
       ]
         .filter(Boolean)
         .join(' '),
