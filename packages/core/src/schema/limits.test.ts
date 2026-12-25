@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { neutralLayer, neutralSpec, newMapBlock } from '../style/index.ts';
 import {
   type Block,
   type ComputedBlock,
@@ -167,7 +168,7 @@ test('counts the holes of a sparse array', () => {
 test('checks a definition before migrating it, but names a more recent version first', () => {
   const definition = withTables(table([wide] as never));
   expect(() => parseDefinition(definition)).toThrow(`definition invalid at /: ${TOO_LARGE}`);
-  expect(() => parseDefinition({ ...definition, schemaVersion: 3 })).toThrow('definition too-recent');
+  expect(() => parseDefinition({ ...definition, schemaVersion: 4 })).toThrow('definition too-recent');
 });
 test.each(['\u0000', '\u0008', '\u001b', '\u007f', '\ud800', '\udc00', '\uffff'])(
   'refuses the text %j, which PostgreSQL or XML cannot store',
@@ -404,11 +405,21 @@ test('every type of block survives JSON', () => {
         },
       },
       {
-        ...common('map-1', 3),
-        type: 'map',
-        webmap: '0123456789abcdef0123456789abcdef',
-        style: 'plain@1',
+        ...newMapBlock('map-1', grid(3), '0123456789abcdef0123456789abcdef'),
         extent: { x: 1.5, y: -2, wkid: 3857, scale: 25_000 },
+        layers: [
+          {
+            ...neutralLayer('zones', 'https://maps.example/rest/services/Zones/FeatureServer/0'),
+            filters: [{ field: 'code', test: { is: 'entity' } }],
+            style: {
+              ...{ from: 'plain@1', spec: neutralSpec('single'), edited: true },
+              renderer: {
+                type: 'simple',
+                symbol: { type: 'esriSFS', style: 'esriSFSSolid', color: [31, 90, 150, 255] },
+              },
+            },
+          },
+        ],
       },
       {
         ...common('table-1', 4),

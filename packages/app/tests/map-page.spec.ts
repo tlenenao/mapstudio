@@ -1,5 +1,5 @@
 // What is around a map on the page, against the fake services: its place, legend, credits, and what is missing.
-import { type Block, newDefinition } from '@mapstudio/core';
+import { type Block, newDefinition, newMapBlock } from '@mapstudio/core';
 import { ZONES } from '@mapstudio/data/testing';
 import type { Locator, Page } from '@playwright/test';
 import { ADDRESSES, CENTER, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
@@ -39,8 +39,12 @@ test.afterEach(async ({ page, portal, maps }) => {
 });
 
 const map = (webmap: string): Block => ({
-  ...{ id: 'zones', type: 'map', mode: 'locked', alt: 'Zones', webmap, style: null, extent: 'auto' },
-  placement: { mode: 'free', rect: { x: 15, y: 40, width: 120, height: 120 }, rotation: 0, z: 1 },
+  ...newMapBlock(
+    'zones',
+    { mode: 'free', rect: { x: 15, y: 40, width: 120, height: 120 }, rotation: 0, z: 1 },
+    webmap,
+  ),
+  ...{ alt: 'Zones', decor: { legend: 'below', scaleBar: true, north: true, locator: true } },
 });
 const SOURCES: Block = {
   ...{ id: 'sources', type: 'text', role: 'sources', mode: 'locked', alt: null },

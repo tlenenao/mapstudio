@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { DEFAULT_THEME, type Definition, type ExportOutput } from '@mapstudio/core';
+import { DEFAULT_THEME, type ExportOutput, newMapBlock } from '@mapstudio/core';
 import { afterEach, expect, test, vi } from 'vitest';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
 import { fakePortal, open, startService, titled } from '../testing/service.ts';
@@ -382,13 +382,8 @@ describeWithDatabase('the exports', () => {
 
   test('a client that leaves while the Portal is slow keeps its place until its export is over', async () => {
     const { app, start } = await connected();
-    const blocks = [
-      {
-        ...{ id: 'map', mode: 'auto', alt: null, type: 'map', webmap: 'a'.repeat(32), style: null },
-        ...{ extent: 'auto', placement: { mode: 'grid', slot: 'main', order: 0, span: null } },
-      },
-    ];
-    const definition = { ...titled('Carte'), pages: [{ id: 'page-1', blocks }] } as Definition;
+    const blocks = [newMapBlock('map', { mode: 'grid', slot: 'main', order: 0, span: null }, 'a'.repeat(32))];
+    const definition = { ...titled('Carte'), pages: [{ id: 'page-1', blocks }] };
     const people = Array.from({ length: 2 }, () => `person-${randomUUID()}`);
     const urls = await Promise.all(people.map((one) => open(service.as(one), definition)));
     const portalSays = Promise.withResolvers<Response>();

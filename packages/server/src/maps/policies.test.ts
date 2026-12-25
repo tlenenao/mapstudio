@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { DEFAULT_THEME, type Definition, type LayerPolicy, newDefinition } from '@mapstudio/core';
+import {
+  DEFAULT_THEME,
+  type Definition,
+  type LayerPolicy,
+  newDefinition,
+  newMapBlock,
+} from '@mapstudio/core';
 import { sql } from 'kysely';
 import { afterEach, expect, test, vi } from 'vitest';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
@@ -22,12 +28,12 @@ const indicator = (changes: object = {}) => ({
   ...{ entityFields: {}, dimensions: [], unit: '', decimals: 0, additivity: 'sum', direction: 'neutral' },
   ...{ disclosureThreshold: 5, ...changes },
 });
-const block = (webmap: string | null) => ({
-  ...{ id: 'map-1', mode: 'auto', alt: null, type: 'map', webmap, style: null, extent: 'auto' },
-  placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+const block = (webmap: string | null) =>
+  newMapBlock('map-1', { mode: 'grid', slot: 'main', order: 0, span: null }, webmap);
+const withMap = (webmap: string | null): Definition => ({
+  ...newDefinition('page-1'),
+  pages: [{ id: 'page-1', blocks: [block(webmap)] }],
 });
-const withMap = (webmap: string | null): Definition =>
-  ({ ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks: [block(webmap)] }] }) as Definition;
 const addMap = (webmap: string, baseRevision: number) =>
   retitle('', baseRevision, {
     label: 'Ajouter une carte',
