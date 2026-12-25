@@ -12,7 +12,6 @@ import {
   MAX_ZONES,
   neutralOptions,
   type Period,
-  pageOf,
   type ZoneShapes,
 } from '@mapstudio/core';
 
@@ -23,13 +22,14 @@ export const isData = (block: Block | undefined): block is DataBlock =>
   block?.type === 'chart' ||
   (block?.type === 'table' && block.data.from === 'catalogue');
 
-/** All that decides of the results of a page. */
+/** Of all the pages. */
+export const dataBlocksOf = (definition: Definition): DataBlock[] =>
+  definition.pages.flatMap(({ blocks }) => blocks.filter(isData));
+
+/** All that decides of the results of the pages. */
 export const questionOf = (definition: Definition): string => {
   const { period, entity } = definition.parameters;
-  return JSON.stringify([
-    ...[period, entity],
-    ...pageOf(definition).blocks.flatMap((block) => (isData(block) ? [block.data] : [])),
-  ]);
+  return JSON.stringify([...[period, entity], ...dataBlocksOf(definition).map(({ data }) => data)]);
 };
 
 /** What a block shows. */

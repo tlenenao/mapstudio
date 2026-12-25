@@ -1,4 +1,4 @@
-import { frozenLayoutOf, pageOf, prepareBlocks } from '@mapstudio/core';
+import { frozenLayoutOf, prepareBlocks } from '@mapstudio/core';
 import { memo, type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
 import { useLocation, useParams } from 'wouter';
 import { useStore } from 'zustand';
@@ -45,7 +45,7 @@ const Page = memo(function Page({
     });
     created.getState().setReadOnly(readOnly);
     // Meanwhile come the data and the fonts: the first page does not wait for its drawings after them.
-    prepareBlocks(pageOf(content.definition).blocks).catch(() => {});
+    prepareBlocks(content.definition.pages.flatMap(({ blocks }) => blocks)).catch(() => {});
     return created;
   });
   useLayoutEffect(() => store.getState().setReadOnly(readOnly), [store, readOnly]);

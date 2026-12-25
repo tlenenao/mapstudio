@@ -1,2 +1,2 @@
 export * from './method.ts';
-export { folioOf, type PageEntry, summaryText } from './summary.ts';
+export { folioBlock, folioOf, type PageEntry, summaryText } from './summary.ts';

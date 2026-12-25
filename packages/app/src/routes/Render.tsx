@@ -80,12 +80,12 @@ export default function Render() {
     });
     const draw = async (computed: ComputedDocument, layer?: Layer, marks = 0) => {
       failure = null;
-      const page = computed.pages[0] as ComputedPage;
       // The application stops such an export. Printed, the block would be over both maps, without a word.
-      const conflicts = layer ? layersOf(page).conflicts : [];
+      const conflicts = layer ? computed.pages.flatMap((page) => layersOf(page).conflicts) : [];
       if (conflicts.length > 0) throw new Error(`Between two maps: ${conflicts.join(', ')}`);
+      const blocks = computed.pages.flatMap((page) => page.blocks);
       const drawings = new Map(
-        page.blocks.flatMap(({ id, content }) => {
+        blocks.flatMap(({ id, content }) => {
           const file = content.kind === 'map' && computed.files.find((file) => file.id === content.files.svg);
           if (!file) return [];
           // Never released: the page goes with its export.
@@ -93,25 +93,30 @@ export default function Render() {
           return [[id, URL.createObjectURL(bytes)] as const];
         }),
       );
-      const bleeds = new Map(
-        (marks > 0 ? page.blocks : []).flatMap((block) => {
-          const areas = bleedOf(block, page.format, computed.bleed);
-          return areas.length > 0 ? [[block.id, <Bleed key={block.id} block={block} areas={areas} />]] : [];
-        }),
-      );
+      const bleedsOf = ({ blocks, format }: ComputedPage) =>
+        new Map(
+          (marks > 0 ? blocks : []).flatMap((block) => {
+            const areas = bleedOf(block, format, computed.bleed);
+            return areas.length > 0 ? [[block.id, <Bleed key={block.id} block={block} areas={areas} />]] : [];
+          }),
+        );
       flushSync(() =>
         root.render(
-          <PageView
-            page={page}
-            document={computed}
-            edges={marks > 0 ? 'bleed' : 'trim'}
-            marks={marks}
-            under={marks > 0 && layer !== 'above' && <Band page={page} document={computed} marks={marks} />}
-            bleeds={bleeds}
-            printing
-            layer={layer}
-            drawings={drawings}
-          />,
+          computed.pages.map((page, i) => (
+            <PageView
+              key={i}
+              page={page}
+              document={computed}
+              number={i + 1}
+              edges={marks > 0 ? 'bleed' : 'trim'}
+              marks={marks}
+              under={marks > 0 && layer !== 'above' && <Band page={page} document={computed} marks={marks} />}
+              bleeds={bleedsOf(page)}
+              printing
+              layer={layer}
+              drawings={drawings}
+            />
+          )),
         ),
       );
       if (failure) throw (failure as { error: unknown }).error;

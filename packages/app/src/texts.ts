@@ -438,6 +438,8 @@ export const texts = {
     notLoaded: 'Le choix du territoire n’a pas pu être chargé.',
   },
   page: {
+    // Of several, one without a title.
+    numbered: (page: number) => `Page ${page}`,
     title: 'Réglages généraux',
     template: 'Gabarit',
     templates: {
@@ -668,6 +670,7 @@ export const texts = {
       changed: 'Les données ont changé pendant la lecture.',
       refused: 'Cette demande ne peut pas être calculée.',
     },
+    allPages: 'Toutes les pages du document comptent ensemble, comme une seule.',
     refusals: {
       'unknown-field': 'Un champ de cet indicateur n’existe pas dans la couche.',
       'unknown-dimension': 'Ce regroupement n’existe pas pour cet indicateur.',

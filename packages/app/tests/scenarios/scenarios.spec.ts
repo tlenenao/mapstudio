@@ -123,11 +123,17 @@ const BLOCKS: Block[] = [
   ...many(10, (i) => kpi(`side-${i}`, at('side', i, 2, 2))),
   ...many(12, (i) => kpi(`main-${i}`, at('main', i + 2, 2, 2))),
 ];
-const seed = (service: FakeService, count: number, id = ID, title = 'Bilan') => {
+// With several `pages`, others of 12 blocks behind the first one, which the editor shows.
+const seed = (service: FakeService, count: number, id = ID, title = 'Bilan', pages = 1) => {
   const definition = newDefinition('page-1');
   definition.title = { mode: 'locked', text: title };
   definition.parameters.period = { kind: 'year', year: 2024 };
   definition.pages = [{ id: 'page-1', blocks: BLOCKS.slice(0, count) }];
+  for (let i = 2; i <= pages; i++)
+    definition.pages.push({
+      id: `page-${i}`,
+      blocks: BLOCKS.slice(0, 12).map((block) => ({ ...block, id: `${block.id}-${i}` })),
+    });
   service.seed(id, definition);
 };
 const saved = (service: FakeService, id: string) => {
@@ -161,7 +167,8 @@ async function openEditor(page: Page, count: number): Promise<void> {
   await signIn(page);
   await untilShown(page, shows(count));
   await expect(button(page, 'Chiffre clé')).toBeVisible();
-  await expect(page.locator('[data-block]')).toHaveCount(count);
+  // Of several pages, each one has its number too.
+  await expect(page.locator('[data-block]:not([data-block^="folio-"])')).toHaveCount(count);
   await isSaved(page);
   await calm(page);
 }
@@ -326,56 +333,60 @@ test('10 moves and resizes a block with the keyboard', async ({ page, service })
   await expect.poll(() => saved(service, 'chart-0')).toMatchObject({ order: 1, span: { cols: 4, rows: 3 } });
 });
 
-test('11 types 200 characters in a text', async ({ page, service }) => {
-  seed(service, 2);
-  await openEditor(page, 2);
-  const words = 'Les ateliers ont rendu les objets en une semaine '.repeat(5).slice(0, 200);
-  await button(page, 'Texte').click();
-  const box = page.getByRole('textbox', { name: 'Texte', exact: true });
-  await expect(box).toBeFocused();
-  // ProseMirror puts the cursor back during the 200 ms that follow the focus.
-  await page.waitForTimeout(250);
-  await measure(page, '11 Type 200 characters in a text, longest interaction', 200, async () => {
-    const count = () => page.evaluate(() => performance.interactionCount);
-    const before = await count();
-    // As a fast typist.
-    await page.keyboard.type(words, { delay: isTimed ? 60 : 0 });
-    await calm(page);
-    // Otherwise a browser that tells nothing would look fast.
-    if (isTimed) expect((await count()) - before).toBeGreaterThanOrEqual(words.length);
-    return longestInteraction(page);
+// The same budgets, whatever the number of the pages.
+for (const pages of [1, 4]) {
+  const of = pages > 1 ? `, ${pages} pages` : '';
+  test(`11 types 200 characters in a text${of}`, async ({ page, service }) => {
+    seed(service, 2, ID, 'Bilan', pages);
+    await openEditor(page, 2);
+    const words = 'Les ateliers ont rendu les objets en une semaine '.repeat(5).slice(0, 200);
+    await button(page, 'Texte').click();
+    const box = page.getByRole('textbox', { name: 'Texte', exact: true });
+    await expect(box).toBeFocused();
+    // ProseMirror puts the cursor back during the 200 ms that follow the focus.
+    await page.waitForTimeout(250);
+    await measure(page, `11 Type 200 characters in a text, longest interaction${of}`, 200, async () => {
+      const count = () => page.evaluate(() => performance.interactionCount);
+      const before = await count();
+      // As a fast typist.
+      await page.keyboard.type(words, { delay: isTimed ? 60 : 0 });
+      await calm(page);
+      // Otherwise a browser that tells nothing would look fast.
+      if (isTimed) expect((await count()) - before).toBeGreaterThanOrEqual(words.length);
+      return longestInteraction(page);
+    });
+    await expect(box).toHaveText(words);
+    await online(page);
+    await expect.poll(() => JSON.stringify(service.find(ID).definition.pages[0]?.blocks)).toContain(words);
   });
-  await expect(box).toHaveText(words);
-  await online(page);
-  await expect.poll(() => JSON.stringify(service.find(ID).definition.pages[0]?.blocks)).toContain(words);
-});
 
-test('12 undoes then redoes 20 times', async ({ page, service }) => {
-  // Sixty presses, each followed by up to one second of `calm`.
-  test.slow();
-  seed(service, 30);
-  await openEditor(page, 30);
-  await frame(page, 'chart-0').click();
-  const moved = '[data-block="chart-0"]';
-  const place = () => block(page, 'chart-0').getAttribute('style');
-  const first = await place();
-  // Each step changes the place or the size, so that a press without effect is seen.
-  await longestPress(
-    page,
-    [...Array(19).keys()].map((i) => (i % 2 ? 'ArrowLeft' : 'ArrowRight')),
-    moved,
-  );
-  await longestPress(page, ['Control+ArrowUp'], moved);
-  const last = await place();
-  expect(last).not.toBe(first);
-  await measure(page, '12 Undo then redo 20 times, longest press', 100, async () => {
-    const undo = await longestPress(page, Array(20).fill('Control+z'), moved);
-    expect(await place()).toBe(first);
-    const redo = await longestPress(page, Array(20).fill('Control+Shift+z'), moved);
-    return Math.max(undo, redo);
+  test(`12 undoes then redoes 20 times${of}`, async ({ page, service }) => {
+    // Sixty presses, each followed by up to one second of `calm`.
+    test.slow();
+    seed(service, 30, ID, 'Bilan', pages);
+    await openEditor(page, 30);
+    await frame(page, 'chart-0').click();
+    const moved = '[data-block="chart-0"]';
+    const place = () => block(page, 'chart-0').getAttribute('style');
+    const first = await place();
+    // Each step changes the place or the size, so that a press without effect is seen.
+    await longestPress(
+      page,
+      [...Array(19).keys()].map((i) => (i % 2 ? 'ArrowLeft' : 'ArrowRight')),
+      moved,
+    );
+    await longestPress(page, ['Control+ArrowUp'], moved);
+    const last = await place();
+    expect(last).not.toBe(first);
+    await measure(page, `12 Undo then redo 20 times, longest press${of}`, 100, async () => {
+      const undo = await longestPress(page, Array(20).fill('Control+z'), moved);
+      expect(await place()).toBe(first);
+      const redo = await longestPress(page, Array(20).fill('Control+Shift+z'), moved);
+      return Math.max(undo, redo);
+    });
+    expect(await place()).toBe(last);
   });
-  expect(await place()).toBe(last);
-});
+}
 
 test('13 changes the format, A4 to A3 landscape', async ({ page, service }) => {
   seed(service, 12);

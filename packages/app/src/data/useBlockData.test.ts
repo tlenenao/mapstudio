@@ -572,6 +572,29 @@ describe('in a page', async () => {
       // What the whole page asks goes with the only request.
       expect(tab.run.mock.calls[0]?.[5]).toMatchObject({ groupBy: { zoning: 'zone' } });
     });
+    test('the pages of a document are judged together, as one', async () => {
+      const definition = both(zone, month);
+      const [first, second] = pageOf(definition).blocks;
+      definition.pages = [
+        { id: 'p', blocks: [first as never] },
+        { id: 'q', blocks: [second as never] },
+      ];
+      tab.show(definition);
+      await tab.expectShown(total(240));
+      expect(tab.all().get('b')).toEqual({
+        ...{ status: 'error', isLasting: true },
+        message: `${texts.data.refusals['protected-grouping']} ${texts.data.allPages}`,
+      });
+      expect(tab.run).toHaveBeenCalledTimes(1);
+      // The same question on two pages is one request.
+      definition.pages = [
+        definition.pages[0] as never,
+        { id: 'q', blocks: [{ ...first, id: 'b' } as never] },
+      ];
+      tab.show({ ...definition });
+      await vi.waitFor(() => expect(tab.all().get('b')).toMatchObject(total(240)));
+      expect(tab.run).toHaveBeenCalledTimes(1);
+    });
     test('the thresholds of the catalogue count, without any indicator of the page that has one', async () => {
       tab.settings.indicators[0] = REPAIRS;
       tab.settings.thresholds = [{ layer: REPAIRS.source.layerUrl, threshold: 11 }];

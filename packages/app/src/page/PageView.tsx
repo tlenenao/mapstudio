@@ -108,6 +108,7 @@ export function PageView({
   page,
   document,
   edges,
+  number,
   overlay,
   printing = false,
   typed = null,
@@ -121,6 +122,8 @@ export function PageView({
   page: ComputedPage;
   document: ComputedDocument;
   edges: 'trim' | 'bleed';
+  // In /render, from 1: each page is on its own sheet.
+  number?: number;
   overlay?: ReactNode;
   // In /render: see FrozenText. The renderer paints the sheet, or leaves it transparent.
   printing?: boolean;
@@ -146,6 +149,7 @@ export function PageView({
   const [sheetWidth, sheetHeight] = [width + 2 * margin, height + 2 * margin];
   return (
     <div
+      data-page={number}
       className={styles.page}
       lang={document.language}
       style={{
@@ -153,6 +157,7 @@ export function PageView({
         height: px(sheetHeight),
         background: printing ? undefined : document.theme.colors.background,
         color: document.theme.colors.text,
+        breakBefore: number && number > 1 ? 'page' : undefined,
       }}
     >
       {under}

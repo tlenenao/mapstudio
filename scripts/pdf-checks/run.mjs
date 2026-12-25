@@ -120,7 +120,17 @@ try {
     references: { heavy, ...references },
     varied,
     raw,
+    report,
   } = await readReferences(browser, 21068, { seed: 4, count: 12 });
+  writeFileSync(resolve(folder, 'report.pdf'), report.file);
+  for (const [i, picture] of report.pictures.entries())
+    writeFileSync(resolve(folder, `report-${i + 1}.png`), picture);
+  await check('report: pages that Chromium prints', '3', async () => {
+    const { pages } = await readPdf(report.file);
+    assert.equal(pages, 3);
+    assert.equal(report.pictures.length, 3);
+    return `${pages} pages`;
+  });
   const names = Object.keys(references);
   const files = {};
   for (const name of names) {
