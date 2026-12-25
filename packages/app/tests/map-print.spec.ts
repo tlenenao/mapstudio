@@ -290,6 +290,80 @@ for (const [name, fail, url, code] of [
     expect(sentTo(maps, url === PRINT.sync ? '/execute' : '/submitJob')).toHaveLength(1);
   });
 
+test('a map changed while the service is described leaves whole, as it is now', async ({ page, maps }) => {
+  await show(page);
+  const asked = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  maps.before = ({ pathname }) => {
+    if (!/\/GPServer$/.test(pathname)) return;
+    asked.resolve();
+    return gate.promise;
+  };
+  const printing = print(page);
+  await asked.promise;
+  const extent = { x: CENTER[0] + 10_000, y: CENTER[1], wkid: 3857, scale: SCALE };
+  await page.evaluate((state) => (window as unknown as Harness).view.update(state), {
+    ...STATE,
+    ...{ extent, where: { zones: 'ratio > 44' }, layers: [neutralLayer('zones', zones)] },
+  });
+  gate.resolve();
+  expect(await printing).toHaveProperty('file');
+  const { mapOptions, operationalLayers } = mapOf(maps);
+  expect(Math.round((mapOptions.extent.xmin + mapOptions.extent.xmax) / 2)).toBe(Math.round(extent.x));
+  const layer = operationalLayers.find(({ url }) => url === zones);
+  expect(layer?.layerDefinition?.definitionExpression).toContain('ratio > 44');
+});
+test('a closed map is not printed empty', async ({ page, maps }) => {
+  await show(page);
+  await page.evaluate(() => (window as unknown as Harness).view.close());
+  expect(await print(page)).toMatchObject({ failure: { code: 'print-failed' } });
+  expect(maps.prints).toEqual([]);
+});
+test('a job that nobody waits for while it is sent is cancelled once it is known', async ({ page, maps }) => {
+  await show(page);
+  maps.before = ({ pathname }) =>
+    /\/submitJob$/.test(pathname) ? new Promise((resolve) => setTimeout(resolve, 4000)) : undefined;
+  expect(await print(page, { url: PRINT.async }, 3000)).toMatchObject({ failure: 'AbortError' });
+  await expect.poll(() => sentTo(maps, '/cancel').length).toBe(1);
+});
+for (const [name, body] of [
+  ['nothing', ''],
+  ['null', 'null'],
+  ['no file', '{"results":[{"paramName":"Output_File","dataType":"GPDataFile","value":null}],"messages":[]}'],
+] as const)
+  test(`an answer with ${name} is not asked for again`, async ({ page }) => {
+    await show(page);
+    let asked = 0;
+    await page.route(/\/GPServer\/[^/]+\/execute$/, (route) => {
+      asked++;
+      const headers = { 'access-control-allow-origin': '*', 'content-type': 'application/json' };
+      return route.fulfill({ headers, body });
+    });
+    expect(await print(page)).toMatchObject({ failure: { code: 'print-failed' } });
+    expect(asked).toBe(1);
+  });
+test('a file cut on its way is refused', async ({ page }) => {
+  await show(page);
+  await page.route(/\/arcgisoutput\//, (route) =>
+    route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      body: '%PDF-1.4 /MediaBox [0 0 255.12 170.16]',
+    }),
+  );
+  expect(await print(page)).toMatchObject({ failure: { code: 'print-failed' } });
+});
+test('a hidden page does not wait for ever for a service that says nothing', async ({ page, maps }) => {
+  await show(page);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const gate = Promise.withResolvers<void>();
+  maps.before = ({ pathname }) => (/\/execute$/.test(pathname) ? gate.promise : undefined);
+  expect(await print(page)).toMatchObject({ failure: { code: 'unreachable' } });
+  gate.resolve();
+});
+
 test('a server that cannot read a layer: the layer is named', async ({ page }) => {
   await show(page);
   await page.route(/\/GPServer\/[^/]+\/execute$/, (route) =>

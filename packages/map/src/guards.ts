@@ -1,4 +1,4 @@
-import { MapError, statusOf } from './errors.ts';
+import { MapError, NOT_ASKED, statusOf } from './errors.ts';
 
 type Session = { token: string; expiresAt: number; username: string };
 /** `Auth` of @mapstudio/auth, of which this package takes nothing else. */
@@ -67,21 +67,27 @@ const isOwn = ({ assetsUrl, fontsUrl }: MapSetup, url: string) =>
   /^(data|blob):/.test(url) || isUnder(url, [assetsUrl, fontsUrl]);
 // The SDK writes the token in some addresses, even in one that it gives to another service: that of a KML file. Out of
 // there before anything else, for a request that is refused goes whole into its errors, and its log.
+const isToken = (name: string) => name.toLowerCase() === 'token';
 const withoutToken = (address: string): string => {
   const url = URL.parse(address);
+  if (!url) return address;
+  const names = [...url.searchParams.keys()].filter(isToken);
+  const inHash = /(^#|[?&])token=/i.test(url.hash);
   // Not without need: it would write the whole query again.
-  if (!url?.searchParams.has('token')) return address;
-  url.searchParams.delete('token');
+  if (names.length === 0 && !inHash) return address;
+  for (const name of names) url.searchParams.delete(name);
+  if (inHash) url.hash = '';
   return url.href;
 };
 const cleaned = ({ query, ...options }: Options): Options => {
   if (!query) return options;
-  const { token: _, ...rest } = query;
   const clean = (value: unknown) =>
     typeof value === 'string' && /^https?:/i.test(value) ? withoutToken(value) : value;
   return {
     ...options,
-    query: Object.fromEntries(Object.entries(rest).map(([name, value]) => [name, clean(value)])),
+    query: Object.fromEntries(
+      Object.entries(query).flatMap(([name, value]) => (isToken(name) ? [] : [[name, clean(value)]])),
+    ),
   };
 };
 /**
@@ -90,16 +96,19 @@ const cleaned = ({ query, ...options }: Options): Options => {
  */
 export function withTokens(map: string, setup: MapSetup, token: string | null): string {
   // The token of the parts of a layer is beside no address: it is for that of the layer.
-  const clean = (value: unknown, address?: unknown): unknown => {
+  const clean = (value: unknown, addresses: unknown[] = []): unknown => {
     if (typeof value === 'string') return /^https?:/i.test(value) ? withoutToken(value) : value;
-    if (Array.isArray(value)) return value.map((one) => clean(one, address));
+    if (Array.isArray(value)) return value.map((one) => clean(one, addresses));
     if (typeof value !== 'object' || value === null) return value;
     const { styleUrl, url } = value as Record<string, unknown>;
-    const own = styleUrl ?? url ?? address;
+    const named = [styleUrl, url].filter((one) => one != null);
+    // All of them: the token of the style would leave for the other one too.
+    const own = named.length > 0 ? named : addresses;
+    const isKnown = own.length > 0 && own.every((one) => known(setup, one));
     return Object.fromEntries(
       Object.entries(value).flatMap(([name, part]) => {
-        if (name.toLowerCase() !== 'token') return [[name, clean(part, own)]];
-        return token !== null && known(setup, own) ? [[name, token]] : [];
+        if (!isToken(name)) return [[name, clean(part, own)]];
+        return token !== null && isKnown ? [[name, token]] : [];
       }),
     );
   };
@@ -276,8 +285,7 @@ export function signing(identity: Identity, setup: MapSetup, request: Request, t
         const { data } = await renewing(identity, setup, { url, token: session.token }, (renewed = session) =>
           send(renewed),
         );
-        if (!(await isAsked(url, options, data)))
-          throw new MapError('unreachable', null, 'not what was asked');
+        if (!(await isAsked(url, options, data))) throw new MapError('unreachable', null, NOT_ASKED);
         // A Worker sends this one by itself, to the address that is in it: `lastCheck` does not see it.
         if (options.responseType === 'native-request-init') {
           if (!known(setup, (data as RequestInit & { url?: unknown }).url)) throw foreign();

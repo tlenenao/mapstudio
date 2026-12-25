@@ -14,6 +14,15 @@ const START: Record<PrintFormat, RegExp> = {
 /** Whether it is the file that was asked, and not a page or an error. */
 export const isOfFormat = (text: string, format: PrintFormat): boolean => START[format].test(text);
 
+const END: Record<PrintFormat, RegExp> = {
+  // The specification wants it within the last 1024 bytes.
+  pdf: /%%EOF[\s\S]{0,1024}$/,
+  svg: /(?:<\/svg\s*|\/)>\s*(?:<!--[\s\S]*?-->\s*)*$/i,
+  png: /IEND[\s\S]{4}$/,
+};
+/** Whether it came whole: a file cut on its way still has its start. */
+export const isWhole = (text: string, format: PrintFormat): boolean => END[format].test(text.slice(-2048));
+
 /** One character for each byte, whatever the file is. */
 export const readable = (bytes: Uint8Array): string => new TextDecoder('latin1').decode(bytes);
 

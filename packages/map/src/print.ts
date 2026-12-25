@@ -5,11 +5,11 @@ import { getGpPrintParams, getMode, getPrintCache } from '@arcgis/core/rest/prin
 import PrintParameters from '@arcgis/core/rest/support/PrintParameters.js';
 import PrintTemplate from '@arcgis/core/rest/support/PrintTemplate.js';
 import type MapView from '@arcgis/core/views/MapView.js';
-import { MapError, type MapErrorCode, mapError, statusOf } from './errors.ts';
-import { isOfFormat, type PrintFormat, pixelsOf, readable, sizeOf, unpacked } from './print-size.ts';
+import { MapError, type MapErrorCode, mapError, NOT_ASKED, statusOf } from './errors.ts';
+import { isOfFormat, isWhole, type PrintFormat, pixelsOf, readable, sizeOf, unpacked } from './print-size.ts';
 import { renewCredentials } from './session.ts';
 import { plainAddress } from './state.ts';
-import { type OpenMap, viewOf, within } from './view.ts';
+import { type OpenMap, shownBy, viewOf, within } from './view.ts';
 
 /** `url`: of the task that prints, on a server of the settings. */
 export type PrintRequest = {
@@ -22,6 +22,8 @@ export type PrintRequest = {
 
 const LONGEST = 60_000;
 const PAUSE = 1000;
+// More than an export takes. ponytail: known once received; to be read by parts if a trusted server ever sends more.
+const HEAVIEST = 40 * 1024 * 1024;
 // Millimetres.
 const TOLERANCE = 0.5;
 const FORMATS = { pdf: 'pdf', svg: 'svg', png: 'png32' } as const;
@@ -67,20 +69,38 @@ function finished(written: string): string {
   return JSON.stringify({ ...map, mapOptions: { ...mapOptions, background: { color: [0, 0, 0, 0] } } });
 }
 
+/** The map as it is at one moment: written again when it changes meanwhile. */
+async function writtenFor(
+  map: OpenMap,
+  request: PrintRequest,
+  service: Awaited<ReturnType<typeof getPrintCache>>,
+): Promise<Awaited<ReturnType<typeof getGpPrintParams>>> {
+  for (;;) {
+    const { state } = shownBy(map);
+    // An empty page would come back for it.
+    if (state === null) throw new MapError('print-failed', null, 'a closed map');
+    const parameters = await getGpPrintParams(parametersOf(map, request), service);
+    if (shownBy(map).state === state) return parameters;
+  }
+}
+
 type Answer = { results?: { value?: unknown }[] };
 /** Runs the task, and gives the address of the file. A job that nobody waits for any more is cancelled. */
 async function run(map: OpenMap, request: PrintRequest, signal: AbortSignal): Promise<string> {
   const { url } = request;
-  const parameters = await getGpPrintParams(parametersOf(map, request), await getPrintCache(url, { signal }));
+  const service = await getPrintCache(url, { signal });
+  const parameters = await writtenFor(map, request, service);
   parameters.Web_Map_as_JSON = finished(String(parameters.Web_Map_as_JSON));
   signal.throwIfAborted();
   let value: unknown;
   if ((await getMode(url)) === 'sync')
     value = ((await execute(url, parameters, undefined, { signal })) as Answer).results?.[0]?.value;
   else {
-    const job = await submitJob(url, parameters, undefined, { signal });
+    // Without the signal: a job that the server has taken could no longer be cancelled.
+    const job = await submitJob(url, parameters);
     let isDone = false;
     try {
+      signal.throwIfAborted();
       await job.waitForJobCompletion({ interval: PAUSE, signal });
       isDone = true;
     } finally {
@@ -91,7 +111,7 @@ async function run(map: OpenMap, request: PrintRequest, signal: AbortSignal): Pr
     ({ value } = await job.fetchResultData('Output_File', undefined, { signal }));
   }
   const file = (value as { url?: unknown } | undefined)?.url;
-  if (typeof file !== 'string') throw new MapError('print-failed', null, 'no file');
+  if (typeof file !== 'string' || /^data:/i.test(file)) throw new MapError('print-failed', null, 'no file');
   return file;
 }
 
@@ -99,6 +119,7 @@ async function checkFile(bytes: Uint8Array, request: PrintRequest, tokens: reado
   const { format, dpi, widthMm, heightMm } = request;
   const text = readable(bytes);
   if (!isOfFormat(text, format)) throw new MapError('print-failed', null, 'another file');
+  if (!isWhole(text, format)) throw new MapError('print-failed', null, 'a file cut short');
   const parts = format === 'pdf' ? await unpacked(bytes, text) : [];
   if (parts === null) throw new MapError('print-failed', null, 'too large');
   const all = [text, ...parts];
@@ -134,9 +155,11 @@ function printError(map: OpenMap, error: unknown): { error: MapError; isPassing:
   const known = mapError(error);
   if (KEPT.includes(known.code)) return { error: new MapError(known.code, layer), isPassing: false };
   const status = statusOf(error) ?? 0;
-  const { jobStatus, message = '' } = (error ?? {}) as { jobStatus?: unknown; message?: string };
+  const { details, message = '' } = (error ?? {}) as { details?: unknown; message?: string };
   // A page where JSON is awaited: of what the browser said, the SDK keeps the message only. Each one names JSON in it.
-  const isAnswered = typeof jobStatus === 'string' || status > 0 || /\bJSON\b/.test(message);
+  const isUnreadable = /\bJSON\b/.test(message) || known.message.includes(NOT_ASKED);
+  // Only a request that failed has details: the SDK also fails to read an answer without a file, or a job.
+  const isAnswered = !details || status > 0 || isUnreadable;
   const isPassing = !isAnswered || [502, 503, 504].includes(status);
   return { error: new MapError(isPassing ? 'unreachable' : 'print-failed', layer), isPassing };
 }
@@ -146,6 +169,7 @@ async function printOnce(map: OpenMap, request: PrintRequest, signal: AbortSigna
   const address = await run(map, request, signal);
   // With the token of now, in a header, and only to a server of the settings.
   const { data } = await esriRequest(address, { responseType: 'array-buffer', signal });
+  if ((data as ArrayBuffer).byteLength > HEAVIEST) throw new MapError('print-failed', null, 'too large');
   const bytes = new Uint8Array(data as ArrayBuffer);
   // It may have been renewed on the way.
   await checkFile(bytes, request, [before, await renewCredentials()]);
@@ -178,5 +202,10 @@ export function printMap(map: OpenMap, request: PrintRequest, signal: AbortSigna
       }
     },
     LONGEST,
+    // Also in a hidden page: the service prints, not the browser.
+    (delay, act) => {
+      const timer = setTimeout(act, delay);
+      return () => clearTimeout(timer);
+    },
   );
 }
