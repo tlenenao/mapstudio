@@ -308,6 +308,18 @@ test('figures, tables and curves', () => {
   const curve = dataOf(settle(variant, all(inputOf(byMonth([3, 4, 5]))))).at(-1);
   expect(curve).toMatchObject({ kind: 'line' });
 });
+test('a single place among others is drawn in a form that its data allow', () => {
+  const variant = first([want('hero', 'figure'), want('main', 'chart', { question: 'against' })], {
+    entity: SECTOR,
+  });
+  const input = inputOf(resultOf({ points: groups(240), total: 240 }));
+  // As when the forms were not loaded yet: this one needs a comparison.
+  for (const block of blocksOf(variant.definition)) if (block.type === 'chart') block.kind = 'grouped-bar';
+  expect(chartRefusal('grouped-bar', input)).not.toBeNull();
+  const chart = settled(variant, input).at(-1);
+  expect(chart).toMatchObject({ type: 'chart' });
+  expect(chart?.type === 'chart' && chartRefusal(chart.kind, input)).toBeNull();
+});
 test('settling changes neither the variant nor its requests, and the page stays valid', () => {
   for (const choice of CHOICES)
     for (const variant of variantsOf(choice, CATALOGUE)) {

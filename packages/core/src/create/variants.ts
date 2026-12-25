@@ -281,15 +281,15 @@ export function asksFor(choice: Omit<Choice, 'format'>, catalogue: Catalogue): D
   return [...new Map([...requestsOf(true), ...requestsOf(false)]).values()];
 }
 
-/** The best form for these data. Null: none, not even bars or a curve. */
-function formOf(question: Question, input: ChartInput): ChartKind | null {
+/** The best form for these data. Null: none, not even bars or a curve. `mayBeAlone`: a figure cannot replace it. */
+function formOf(question: Question, input: ChartInput, mayBeAlone: boolean): ChartKind | null {
   const { grouping } = input.result;
   const marks = marksOf(input.result);
   // Some forms only show where a place is, whatever the values.
   if (valuesOf(marks).length === 0) return null;
   if (grouping.kind === 'none') return adviseCharts(question, input)[0] ?? null;
   // A single group says no more than a figure.
-  if (marks.length < 2) return null;
+  if (marks.length < 2 && !mayBeAlone) return null;
   const plain = grouping.kind === 'time' ? 'over-time' : 'who-leads';
   return adviseCharts(question, input)[0] ?? adviseCharts(plain, input)[0] ?? null;
 }
@@ -311,11 +311,11 @@ export function settle({ definition, wants }: Variant, results: ReadonlyMap<stri
     if (!input) return asIs;
     if (block.type === 'kpi') return input.result.total === null ? asIs : block;
     if (block.type === 'table' && valuesOf(marksOf(input.result)).length > 0) return block;
-    const kind = block.type === 'chart' ? formOf(role.question, input) : null;
-    if (block.type === 'chart' && kind) return { ...block, kind };
     // A figure does not say that it is that of every place, or of a longer period, as a chart does.
     const { entity, period } = block.data.request;
     const isOther = entity !== undefined || period !== undefined;
+    const kind = block.type === 'chart' ? formOf(role.question, input, isOther && !role.optional) : null;
+    if (block.type === 'chart' && kind) return { ...block, kind };
     if (role.optional || givesAway(input) || isOther) return asIs;
     const { id, mode, alt, placement, data } = block;
     return { id, mode, alt, placement, ...figure(data) };
