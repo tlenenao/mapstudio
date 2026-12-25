@@ -5,13 +5,12 @@ import type { Live, Place } from './live.ts';
 import styles from './map.module.css';
 
 const placeOf = (
-  { webmap, extent }: BlockOf<'map'>,
+  { webmap, extent, rotation, basemap, layers }: BlockOf<'map'>,
   framed: MapExtent | null,
   { width, height }: Rect,
 ): Place => ({
-  ...{ webmap, rotation: 0, wkid: null, widthMm: width, heightMm: height, layers: [], where: {} },
+  ...{ webmap, rotation, basemap, layers, wkid: null, widthMm: width, heightMm: height, where: {} },
   extent: extent === 'auto' ? framed : { x: extent.x, y: extent.y, wkid: extent.wkid, scale: extent.scale },
-  basemap: { source: { from: webmap === null ? 'default' : 'web-map' }, opacity: 1, grey: false },
 });
 
 /** In the frame of a block, under what is laid over it: the live map, or its picture. */

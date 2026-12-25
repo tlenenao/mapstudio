@@ -6,6 +6,7 @@ import {
   DEFAULT_THEME,
   type Entity,
   type LayerFacts,
+  newMapBlock,
   type SvgNode,
 } from '@mapstudio/core';
 import { expect, test } from 'vitest';
@@ -16,9 +17,12 @@ import { fakeMeasurer } from './testing.ts';
 
 const NORTH = { level: 'zone', code: 'N' };
 const mapBlock = (changes: Partial<BlockOf<'map'>> = {}): Block => ({
-  ...{ id: 'm', type: 'map', mode: 'locked', alt: 'Ateliers', webmap: 'a'.repeat(32), style: null },
-  extent: 'auto',
-  placement: { mode: 'free', rect: { x: 20, y: 40, width: 120, height: 100 }, rotation: 0, z: 1 },
+  ...newMapBlock(
+    'm',
+    { mode: 'free', rect: { x: 20, y: 40, width: 120, height: 100 }, rotation: 0, z: 1 },
+    'a'.repeat(32),
+  ),
+  alt: 'Ateliers',
   ...changes,
 });
 const symbol = {

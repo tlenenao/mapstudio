@@ -322,7 +322,7 @@ export function policyProblems(
     }
   }
 
-  if (labels) {
+  if (labels && labels !== 'none') {
     const { text, font } = labels;
     if (!settings.labelFonts.includes(font)) refuse('label', 'labels.font');
     if (policy?.labelFields) {

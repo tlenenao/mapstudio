@@ -1,0 +1,60 @@
+import { expect, test } from 'vitest';
+import { extentSchema, jobPlanSchema, jobViewSchema } from '../index.ts';
+
+const definition = '00000000-0000-4000-8000-000000000001';
+const withTemplate = (template: string) => ({
+  ...{ kind: 'export', definition, revision: 3, output: 'pdf' },
+  prints: [{ block: 'map-1', template }],
+});
+const extent = { xmin: 0, ymin: 0, xmax: 10, ymax: 10, wkid: 3857 };
+const entity = { entity: { level: 'zone', code: 'Z1' }, name: 'Zone 1', extent };
+const series = (count: number) => ({
+  ...{ kind: 'series', definition, revision: 1, prints: [] },
+  entities: Array.from({ length: count }, () => entity),
+});
+const accepts = (plan: unknown) => jobPlanSchema.safeParse(plan).success;
+
+test('a plan is kept as it was sent', () => {
+  const plan = withTemplate('{ "mapOptions": {}, "token": "", "layers": [{"token":null}] }');
+  expect(jobPlanSchema.parse(plan)).toEqual(plan);
+  expect(jobPlanSchema.parse(series(30))).toEqual(series(30));
+});
+test.each([
+  ['at the top', '{"token":"abc"}'],
+  ['deep inside', '{"a":[{"b":{"token":"abc"}}]}'],
+  ['of another type', '{"token":{"value":1}}'],
+  ['with a name written in codes', '{"\\u0074oken":"abc"}'],
+  ['under another case', '{"Token":"abc"}'],
+  ['given twice, the last one empty', '{"token":"abc","token":""}'],
+  ['in an address', '{"url":"https://server.example/arcgis?f=json&token=abc"}'],
+  ['in a JSON text inside', JSON.stringify({ layer: '{"token":"abc"}' })],
+  ['for OAuth', '{"access_token":"abc"}'],
+])('refuses a token %s, without repeating it', (_, template) => {
+  const { error } = jobPlanSchema.safeParse(withTemplate(template));
+  expect(error).toBeDefined();
+  expect(JSON.stringify(error)).not.toContain('abc');
+});
+test('refuses a template that is no JSON object, or too long', () => {
+  for (const template of ['', '{', '[]', 'null', '"a"', `{"a":"${'b'.repeat(1_000_000)}"}`])
+    expect(accepts(withTemplate(template)), template.slice(0, 9)).toBe(false);
+});
+test('a template as deep as its length allows does not stop the service', () => {
+  const depth = 400_000;
+  expect(accepts(withTemplate(`{"a":${'['.repeat(depth)}${']'.repeat(depth)}}`))).toBe(true);
+});
+test('limits the plan', () => {
+  expect([accepts(series(0)), accepts(series(31))]).toEqual([false, false]);
+  expect(accepts({ ...series(1), token: '' })).toBe(false);
+  expect(accepts({ ...withTemplate('{}'), prints: Array(5).fill({ block: 'a', template: '{}' }) })).toBe(
+    false,
+  );
+  expect(extentSchema.safeParse({ ...extent, xmax: 0 }).success).toBe(false);
+});
+test('the view of a job holds no plan', () => {
+  const view = {
+    ...{ id: definition, kind: 'export', state: 'done', title: 'Titre', done: 1, total: 1, step: null },
+    ...{ failure: null, createdAt: '2026-01-15T10:00:00.000Z', endedAt: null, result: { file: definition } },
+  };
+  expect(jobViewSchema.parse(view)).toEqual(view);
+  expect(jobViewSchema.safeParse({ ...view, plan: {} }).success).toBe(false);
+});

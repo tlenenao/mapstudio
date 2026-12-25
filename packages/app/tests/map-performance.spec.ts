@@ -1,5 +1,5 @@
 // Records, without a graphics card: how smooth a gesture is beside live maps, and how long the first map takes.
-import { type Block, newDefinition } from '@mapstudio/core';
+import { type Block, newDefinition, newMapBlock } from '@mapstudio/core';
 import type { Page } from '@playwright/test';
 import { simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test } from './definitions.ts';
@@ -22,8 +22,8 @@ const ID = '00000000-0000-4000-8000-000000000001';
 const placed = (order: number, slot: 'main' | 'side') =>
   ({ placement: { mode: 'grid', slot, order, span: null } }) as const;
 const map = (id: string, webmap: string, order: number): Block => ({
-  ...{ id, type: 'map', mode: 'locked', alt: id, webmap, style: null, extent: 'auto' },
-  ...placed(order, 'main'),
+  ...newMapBlock(id, placed(order, 'main').placement, webmap),
+  alt: id,
 });
 const NOTE: Block = {
   ...{ id: 'note', type: 'text', role: 'body', mode: 'locked', alt: null },
