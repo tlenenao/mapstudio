@@ -1,5 +1,16 @@
 // What a page for a printer needs around it: the cut is never exact to the millimetre, so colours must go beyond it.
-import { type ComputedBlock, type ComputedPage, FORMATS, type Rect, type SvgNode } from '@mapstudio/core';
+import {
+  apply,
+  boxOf,
+  type ComputedBlock,
+  type ComputedPage,
+  FORMATS,
+  type Matrix,
+  type Rect,
+  ringsIn,
+  type SvgNode,
+  transformed,
+} from '@mapstudio/core';
 import { lineSize } from './layers.ts';
 
 /** From the corner of the block, before it is turned. */
@@ -10,53 +21,65 @@ type Sides = [top: number, right: number, bottom: number, left: number];
 
 // Millimetres, too little to be seen.
 const TOLERANCE = 0.1;
+// Around a shape, so that the thinnest line has an area.
+const REACH = 0.15;
 
 // The panel of a block with round corners, as `rounded` in content.ts writes it.
-const ROUNDED = /^M0,([\d.]+)A[^H]*H([\d.]+)A[^V]*V([\d.]+)(A?)/;
-/** The areas of one colour, in painting order. Those that are turned or scaled are left out. */
-function plainOf({ rect, content }: ComputedBlock): Plain[] {
+const ROUNDED = /^M0,([\d.]+)A[^H]*H[\d.]+A[^V]*V[\d.]+(A?)/;
+/**
+ * What a block paints: its areas of one colour, in painting order, then the boxes around the other shapes. A word
+ * is known by its first or last point: nothing measures it here.
+ */
+function paintedBy({ rect, content }: ComputedBlock): { plain: Plain[]; others: Rect[] } {
   if (content.kind === 'shape') {
     const [width, height] = content.shape === 'line' ? lineSize(rect) : [rect.width, rect.height];
     const [x, y] = [(rect.width - width) / 2, (rect.height - height) / 2];
-    return [{ x, y, width, height, fill: content.fill, corners: [0, 0] }];
+    return { plain: [{ x, y, width, height, fill: content.fill, corners: [0, 0] }], others: [] };
   }
-  if (content.kind !== 'drawing') return [];
+  if (content.kind !== 'drawing') return { plain: [], others: [] };
   const { drawingRect: frame } = content;
-  const found: Plain[] = [];
-  const add = (
-    x: number,
-    y: number,
-    right: number,
-    bottom: number,
-    fill: string,
-    corners: Plain['corners'],
-  ) => {
-    // The frame cuts what goes beyond it.
+  const plain: Plain[] = [];
+  const others: Rect[] = [];
+  // Null: beyond the frame, which cuts it.
+  const inFrame = ({ x, y, width, height }: Rect): Rect | null => {
     const [left, top] = [Math.max(x, 0), Math.max(y, 0)];
-    const width = Math.min(right, frame.width) - left;
-    const height = Math.min(bottom, frame.height) - top;
-    if (width > 0 && height > 0)
-      found.push({ x: frame.x + left, y: frame.y + top, width, height, fill, corners });
+    const size = {
+      width: Math.min(x + width, frame.width) - left,
+      height: Math.min(y + height, frame.height) - top,
+    };
+    return size.width > 0 && size.height > 0 ? { x: frame.x + left, y: frame.y + top, ...size } : null;
   };
-  const visit = ({ tag, attributes, children }: SvgNode, dx: number, dy: number, inherited: string) => {
-    const { transform, fill = inherited, d = '' } = attributes;
-    const moved = /^translate\(([-\d.]+) ([-\d.]+)\)$/.exec(transform ?? 'translate(0 0)');
-    if (!moved) return;
-    const [x, y] = [dx + Number(moved[1]), dy + Number(moved[2])];
-    if (fill !== 'none' && tag === 'rect') {
-      const [left, top] = [x + (attributes.x ?? 0), y + (attributes.y ?? 0)];
-      add(left, top, left + (attributes.width ?? 0), top + (attributes.height ?? 0), fill, [0, 0]);
+  const visit = (node: SvgNode, inherited: SvgNode['attributes'], outer: Matrix) => {
+    const { tag, attributes, children } = node;
+    const own = { ...inherited, ...attributes };
+    const matrix = transformed(outer, attributes.transform);
+    const { fill = '#000000', stroke = 'none' } = own;
+    const isFilled = fill !== 'none' && tag !== 'line';
+    const isWord = children.some((child) => typeof child === 'string');
+    const points = isWord ? [[own.x ?? 0, own.y ?? 0] as const] : ringsIn(node).flat();
+    const box = boxOf(points.map((point) => apply(matrix, point)));
+    // Neither turned nor scaled.
+    const isStraight = matrix.slice(0, 4).join() === '1,0,0,1';
+    const round = tag === 'path' ? ROUNDED.exec(attributes.d ?? '') : null;
+    if (isFilled && stroke === 'none' && isStraight && (tag === 'rect' || round)) {
+      const area = inFrame(box);
+      const radius = Number(round?.[1] ?? 0);
+      if (area) plain.push({ ...area, fill, corners: [radius, round?.[2] ? radius : 0] });
+    } else if (isFilled || stroke !== 'none') {
+      const reach = Math.max(REACH, stroke === 'none' ? 0 : (own['stroke-width'] ?? 1) / 2);
+      const { x, y, width, height } = box;
+      const area = inFrame({
+        ...{ x: x - reach, y: y - reach, width: width + 2 * reach, height: height + 2 * reach },
+      });
+      if (area) others.push(area);
     }
-    const round = fill !== 'none' && tag === 'path' && ROUNDED.exec(d);
-    if (round) {
-      const [radius, right, bottom] = [Number(round[1]), Number(round[2]), Number(round[3])];
-      const foot = round[4] ? radius : 0;
-      add(x, y, x + right + radius, y + bottom + foot, fill, [radius, foot]);
-    }
-    for (const child of children) if (typeof child !== 'string') visit(child, x, y, fill);
+    for (const child of children) if (typeof child !== 'string') visit(child, own, matrix);
   };
-  visit(content.drawing, 0, 0, '#000000');
-  return found;
+  visit(content.drawing, {}, [1, 0, 0, 1, 0, 0]);
+  // On their baseline: the height of a line goes above its letters.
+  for (const { y, lines } of content.caption)
+    for (const { x, width, baseline } of lines) others.push({ x, y: y + baseline, width, height: 0 });
+  return { plain, others };
 }
 
 /** What is missing on each side of an area of the block, up to the end of the bleed. 0 where it is not at the edge. */
@@ -93,7 +116,7 @@ function missingOf(
  * inside the page, they are only where it already has their colour.
  */
 export function bleedOf(block: ComputedBlock, format: ComputedPage['format'], bleed: number): Area[] {
-  return plainOf(block).flatMap(({ corners: [head, foot], fill, ...area }) => {
+  return paintedBy(block).plain.flatMap(({ corners: [head, foot], fill, ...area }) => {
     const [top, right, bottom, left] = missingOf(block, area, format, bleed);
     const { x, y, width, height } = area;
     const across = { x: x - left, width: width + left + right };
@@ -109,21 +132,9 @@ export function bleedOf(block: ComputedBlock, format: ComputedPage['format'], bl
   });
 }
 
-/** Whether something of the block may stop at the edge of the page, where `bleedOf` cannot continue it. */
+/** Whether something that is seen stops at the edge of the page, where `bleedOf` cannot continue it. */
 export function stopsAtEdge(block: ComputedBlock, format: ComputedPage['format'], bleed: number): boolean {
-  const { rect, content } = block;
-  // A text has no background, and a shape is plain.
-  if (content.kind === 'text' || content.kind === 'shape') return false;
-  const { width, height } = rect;
-  // Of each side: those that a plain area continues over its whole length, but its round corners.
-  const continued = plainOf(block).map((area) => {
-    const isWide = area.width > width - TOLERANCE;
-    const isHigh = area.height > height - TOLERANCE;
-    return missingOf(block, area, format, bleed).map(
-      (missing, side) => missing > 0 && (side % 2 ? isHigh : isWide),
-    );
-  });
-  return missingOf(block, { x: 0, y: 0, width, height }, format, bleed).some(
-    (missing, side) => missing > TOLERANCE && !continued.some((sides) => sides[side]),
-  );
+  const { width, height } = block.rect;
+  const shapes = block.content.kind === 'map' ? [{ x: 0, y: 0, width, height }] : paintedBy(block).others;
+  return shapes.some((area) => missingOf(block, area, format, bleed).some((missing) => missing > TOLERANCE));
 }

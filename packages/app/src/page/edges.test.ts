@@ -6,6 +6,7 @@ import {
   neutralRequest,
   type Rect,
   SKINS,
+  type SvgNode,
   themeOf,
 } from '@mapstudio/core';
 import { expect, test } from 'vitest';
@@ -103,7 +104,7 @@ test('the panel and the band of the institutional look grow in their own colours
   expect([x + width / 2, height]).toEqual([expect.closeTo(105, 6), expect.closeTo(3 + x, 6)]);
   expect(stopsAtEdge(block, FORMAT, 3)).toBe(false);
 });
-test('the rule of the editorial look goes up; at the sides, nothing plain covers the edge, which is told', async () => {
+test('the rule of the editorial look goes up; at the sides, its words are at the edge, which is told', async () => {
   const top = await figure('editorial@1', { x: 20, y: 0, width: 80, height: 50 });
   expect(bleedOf(top.block, FORMAT, 3)).toEqual([
     {
@@ -137,6 +138,41 @@ test('a plain part inside a drawing grows from its own place, cut by the drawing
   });
   expect(grown(block)).toEqual([[-3, 15, 18, 10]]);
   expect(stopsAtEdge(block, FORMAT, 3)).toBe(true);
+});
+
+const shape = (tag: SvgNode['tag'], attributes: SvgNode['attributes'], ...children: SvgNode['children']) => ({
+  ...{ tag, attributes, children },
+});
+test.each<[boolean, string, SvgNode]>([
+  [true, 'a line', shape('line', { x1: 0, y1: 9, x2: 30, y2: 9, stroke: RED })],
+  [
+    true,
+    'half of a thick line',
+    shape('line', { x1: 1, y1: 9, x2: 1, y2: 19, stroke: RED, 'stroke-width': 2 }),
+  ],
+  [true, 'a circle', shape('circle', { cx: 4, cy: 9, r: 4, fill: RED })],
+  [true, 'a curve', shape('path', { d: 'M9 1C-3 1 -3 9 9 9', fill: RED })],
+  [true, 'a border', shape('rect', { x: 0, y: 9, width: 9, height: 9, fill: 'none', stroke: RED })],
+  [
+    true,
+    'a scaled area',
+    shape('g', { transform: 'scale(2)' }, shape('rect', { x: 0, y: 1, width: 9, height: 9 })),
+  ],
+  [true, 'a word', shape('text', { x: 0, y: 9, 'font-size': 3 }, 'Zone')],
+  [false, 'a plain area, which goes on', shape('rect', { x: 0, y: 9, width: 9, height: 9, fill: RED })],
+  [false, 'a line away from it', shape('line', { x1: 1, y1: 9, x2: 30, y2: 9, stroke: RED })],
+  [false, 'what is not painted', shape('rect', { x: 0, y: 9, width: 9, height: 9, fill: 'none' })],
+  [false, 'what the frame cuts whole', shape('circle', { cx: -9, cy: 9, r: 4, fill: RED })],
+  [false, 'nothing', shape('g', {})],
+])('%j: at the left edge, a drawing has %s', (expected, _label, node) => {
+  const block = blockOf(
+    { x: 0, y: 20, width: 50, height: 40 },
+    {
+      ...{ kind: 'drawing', caption: [], drawingRect: { x: 0, y: 0, width: 50, height: 40 } },
+      drawing: shape('svg', { viewBox: '0 0 50 40' }, node),
+    },
+  );
+  expect(stopsAtEdge(block, FORMAT, 3)).toBe(expected);
 });
 
 const MAP: ComputedBlock['content'] = {
