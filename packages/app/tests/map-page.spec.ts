@@ -1,5 +1,12 @@
 // What is around a map on the page, against the fake services: its place, legend, credits, and what is missing.
-import { type Block, newDefinition, newMapBlock } from '@mapstudio/core';
+import {
+  type Block,
+  type BlockOf,
+  DEFAULT_THEME,
+  neutralLayer,
+  newDefinition,
+  newMapBlock,
+} from '@mapstudio/core';
 import { ZONES } from '@mapstudio/data/testing';
 import type { Locator, Page } from '@playwright/test';
 import { ADDRESSES, CENTER, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
@@ -56,10 +63,10 @@ function pageOf(code: string | null, ...blocks: Block[]) {
   definition.parameters.entity = code ? { level: 'zone', code } : null;
   return { ...definition, pages: [{ id: 'page-1', blocks }] };
 }
-async function open(page: Page) {
+async function open(page: Page, count = 1) {
   await page.goto(`/e/${ID}`);
   await signIn(page);
-  await expect(inState(page, 'picture')).toHaveCount(1, { timeout: 60_000 });
+  await expect(inState(page, 'picture')).toHaveCount(count, { timeout: 60_000 });
 }
 const inState = (page: Page, state: string) => page.locator(`[data-map="${state}"]`);
 const settings = (page: Page) => page.getByRole('complementary', { name: 'Réglages' });
@@ -172,4 +179,72 @@ test('a layer that is seen through has the colour of its legend, as a picture an
   await page.locator('[data-frame="zones"]').click();
   await expect(inState(page, 'live')).toHaveCount(1, { timeout: 30_000 });
   expect(await colourOf(drawn(page, 'zones'))).toEqual(told);
+});
+
+test('two linked maps show the same place, each in its own period, and one shows where a third one is', async ({
+  page,
+  service,
+  maps,
+}) => {
+  const during = (year: number): Partial<BlockOf<'map'>> => ({
+    layers: [
+      {
+        ...neutralLayer('zones', ADDRESSES.zones),
+        filters: [{ field: 'surveyed_on', test: { is: 'period', period: { kind: 'year', year } } }],
+      },
+    ],
+  });
+  const at = (id: string, x: number, y: number, changes: Partial<BlockOf<'map'>>): Block => ({
+    ...(map(WEBMAPS.simple) as BlockOf<'map'>),
+    ...{ id, alt: id, decor: { legend: 'below', scaleBar: true, north: false, locator: false } },
+    placement: { mode: 'free', rect: { x, y, width: 85, height: 85 }, rotation: 0, z: 1 },
+    ...changes,
+  });
+  const close = { x: CENTER[0] + 20_000, y: CENTER[1], wkid: 3857, scale: 250_000 };
+  service.seed(
+    ID,
+    pageOf(
+      null,
+      at('before', 15, 40, during(2024)),
+      at('after', 110, 40, { ...during(2025), link: { block: 'before', as: 'same' } }),
+      at('inset', 15, 135, { extent: close, link: { block: 'before', as: 'inset' } }),
+      {
+        ...SOURCES,
+        placement: { mode: 'free', rect: { x: 15, y: 230, width: 150, height: 25 }, rotation: 0, z: 2 },
+      },
+    ),
+  );
+  await open(page, 3);
+  const altOf = async (id: string) => (await drawn(page, id).getByRole('img').getAttribute('alt')) ?? '';
+  const scaleOf = async (id: string) => /1:[\d\s]+/.exec(await altOf(id))?.[0];
+  await expect.poll(() => altOf('before')).toContain('Période : année 2024.');
+  await expect.poll(() => altOf('after')).toContain('Période : année 2025.');
+  await expect.poll(() => scaleOf('after')).toBe(await scaleOf('before'));
+  const asked = (from: string) =>
+    maps.requests.some(({ params }) => params.where?.includes(`surveyed_on >= TIMESTAMP '${from}`));
+  expect([asked('2024'), asked('2025')]).toEqual([true, true]);
+  // The frame of the third one, over the first one only.
+  const accent = (id: string) =>
+    drawn(page, `${id}-decor`).locator(`path[stroke="${DEFAULT_THEME.colors.accent}"]`);
+  await expect(accent('before')).toHaveCount(1);
+  await expect(accent('after')).toHaveCount(0);
+
+  // The second one is moved: the first one goes with it.
+  const scale = await scaleOf('before');
+  await page.locator('[data-frame="after"]').click();
+  await page.getByRole('button', { name: 'Déplacer la carte' }).press('Enter');
+  await expect(page.locator('[data-moving] :focus')).toHaveCount(1, { timeout: 30_000 });
+  await page.keyboard.press('+');
+  await expect.poll(() => scaleOf('before'), { timeout: 30_000 }).not.toBe(scale);
+  await expect.poll(() => scaleOf('after')).toBe(await scaleOf('before'));
+  await page.evaluate(() => void dispatchEvent(new Event('online')));
+  await expect
+    .poll(() => service.find(ID).definition.pages[0]?.blocks[0])
+    .toMatchObject({ extent: { wkid: 3857 } });
+  expect(service.find(ID).definition.pages[0]?.blocks[1]).toMatchObject({ extent: 'auto' });
+  await page.keyboard.press('Escape');
+  // One step.
+  await page.getByRole('button', { name: /^Annuler/ }).click();
+  await expect.poll(() => scaleOf('before'), { timeout: 30_000 }).toBe(scale);
+  await expect.poll(() => scaleOf('after'), { timeout: 30_000 }).toBe(scale);
 });

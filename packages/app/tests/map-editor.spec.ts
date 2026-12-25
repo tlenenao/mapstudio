@@ -262,6 +262,23 @@ test('a map is chosen, moved with the keyboard, and undone in one step', async (
   await expect(frame(page, 'Synthetic map: simple')).toBeFocused();
 });
 
+test('an undo that brings back a map while another one is chosen: never five', async ({ page, service }) => {
+  service.seed(
+    ID,
+    pageOf(map('Un', null, 0), map('Deux', null, 1), map('Trois', null, 2), map('Quatre', null, 3)),
+  );
+  await open(page);
+  await frame(page, 'Quatre').click();
+  await page.keyboard.press('Delete');
+  await button(page, 'Carte').click();
+  await expect(button(page, 'Synthetic map: simple')).toBeVisible();
+  await button(page, /^Annuler/).click();
+  await expect(page.locator('[data-map]')).toHaveCount(4);
+  await button(page, 'Synthetic map: simple').click();
+  await expect(announced(page)).toContainText('Quatre cartes au plus');
+  await expect(page.locator('[data-map]')).toHaveCount(4);
+});
+
 test('a map that fails says why, keeps the page usable, and opens again', async ({ page, service, maps }) => {
   service.seed(ID, pageOf(map('Zones', WEBMAPS.simple, 0), map('Rondes', WEBMAPS.foreign, 1)));
   maps.fail.add('webmap');

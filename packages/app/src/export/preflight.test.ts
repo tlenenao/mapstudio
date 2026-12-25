@@ -49,7 +49,7 @@ const compositionOf = (
   facts: [],
   written: new Map(),
   isWaiting: false,
-  extents: new Map(),
+  ...{ extents: new Map(), wheres: new Map() },
 });
 const problem = (kind: BlockProblem['kind'], detail = ''): BlockProblem => ({ block: 'one', kind, detail });
 

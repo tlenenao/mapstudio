@@ -8,8 +8,9 @@ const placeOf = (
   { webmap, extent, rotation, basemap, layers }: BlockOf<'map'>,
   framed: MapExtent | null,
   { width, height }: Rect,
+  where: Place['where'],
 ): Place => ({
-  ...{ webmap, rotation, basemap, layers, wkid: null, widthMm: width, heightMm: height, where: {} },
+  ...{ webmap, rotation, basemap, layers, wkid: null, widthMm: width, heightMm: height, where },
   extent: extent === 'auto' ? framed : { x: extent.x, y: extent.y, wkid: extent.wkid, scale: extent.scale },
 });
 
@@ -20,6 +21,7 @@ export function LiveMap({
   rect,
   alt,
   extent,
+  where,
   background,
   zoom,
   onDone,
@@ -32,6 +34,8 @@ export function LiveMap({
   alt: string | null;
   /** Of an automatic one. Null: that of its web map. Undefined: not known yet, the map stays as it is. */
   extent: MapExtent | null | undefined;
+  /** The filters, by layer. Without its own, a filtered layer shows nothing. */
+  where: Place['where'];
   /** Of the page: seen through a map, as in its file. */
   background: string;
   zoom: number;
@@ -49,7 +53,7 @@ export function LiveMap({
       live.show(
         id,
         { live: screen.current, picture: paper.current },
-        placeOf(block, extent ?? null, rect),
+        placeOf(block, extent ?? null, rect, where),
         zoom,
       );
   });

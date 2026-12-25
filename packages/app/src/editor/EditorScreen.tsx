@@ -7,7 +7,7 @@ import { flushSync } from 'react-dom';
 import { useStore } from 'zustand';
 import { isUncited, SidePanel } from '../blocks/SidePanel.tsx';
 import { questionOf } from '../data/bindings.ts';
-import type { VersionState } from '../data/useBlockData.ts';
+import { todayIn, type VersionState } from '../data/useBlockData.ts';
 import type { MapSession } from '../map/open.ts';
 import { useMaps } from '../map/useMaps.ts';
 import type { BlockData, Composer, Composition } from '../page/compose.ts';
@@ -201,6 +201,7 @@ export function EditorScreen({
         metadata,
         timeZone: settings.timeZone,
         about: { ...settings, versions, entityName, isBehind: questionOf(definition) !== question },
+        today: todayIn(settings.timeZone).toString(),
         maps: ofPage,
         place,
       });

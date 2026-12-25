@@ -1,22 +1,29 @@
 import {
   type BlockOf,
   type ComputedBlock,
+  type DecorInput,
   describeMap,
   drawDecor,
   type Entity,
+  formatRange,
   groundFactor,
   type LayerFacts,
+  type LayerSetting,
   legendOf,
   type MapExtent,
   neutralLayer,
   type PageTheme,
   type Rect,
   type RichText,
+  resolvePeriod,
   type SvgNode,
+  sameExactAddress,
   type ZoneShapes,
 } from '@mapstudio/core';
 import type { ZoneExtent } from '@mapstudio/data';
 import type { MapHome } from '@mapstudio/map';
+// Apart: the SDK does not come with it.
+import { type FilterContext, whereOf } from '@mapstudio/map/where';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { mapTexts } from '../texts/map.ts';
 import type { BlockProblem } from './compose.ts';
@@ -123,11 +130,13 @@ function locatorOf({ zones }: ZoneShapes, { code }: Entity, { colors }: PageThem
   };
 }
 
-// ponytail: the definition cannot hold a choice of them yet. When it does, it replaces this.
-const DECOR = { legend: 'below', scaleBar: true, north: true, locator: true } as const;
 // Between the map and its credits. Millimetres.
 const GAP = 1;
 const LONGEST_ALT = 2000;
+/** Of this layer of the map. One made for another address does nothing. */
+const isOf = ({ key, url }: LayerSetting, facts: LayerFacts) =>
+  key === facts.key &&
+  (url === null || facts.url === null ? url === facts.url : sameExactAddress(url, facts.url));
 /** The words of the author, then those of the map: whole sentences, as many as there is room for. */
 function altOf(own: string | null, name: string | undefined, told: string): string {
   const all = [own, name].flatMap((text) => (text?.trim() ? [text.trim().replace(/([^.!?…])$/, '$1.')] : []));
@@ -142,18 +151,25 @@ export type ComposedMap = {
   decor: ComputedBlock['content'] | null;
   /** Null: that of the block. */
   alt: string | null;
-  /** Of an automatic one. Null: that of the web map. Undefined: not known yet, the map waits. */
+  /** Null: that of the web map. Undefined: not known yet, the map waits. */
   extent: MapExtent | null | undefined;
+  /** The same one, with that of the web map once it has said it. */
+  shows: MapExtent | null;
+  /** The filters, by layer. Without its own, a filtered layer shows nothing. */
+  where: Record<string, string>;
   problems: Omit<BlockProblem, 'block'>[];
 };
 /** A map with what is around it. `credits`: only when no block of sources gives them. */
 export async function composeMap(
-  { alt, extent: chosen, placement }: BlockOf<'map'>,
+  { alt, extent: chosen, placement, rotation, layers, decor: choice }: BlockOf<'map'>,
   rect: Rect,
   {
     seen,
     entity,
     place,
+    period,
+    today,
+    insets,
     credits,
     theme,
     body,
@@ -162,6 +178,10 @@ export async function composeMap(
     seen: SeenMap | undefined;
     entity: Entity | null;
     place: EntityPlace | null;
+    period: FilterContext['period'];
+    today: string;
+    /** The maps that this one situates. */
+    insets: DecorInput['insets'];
     credits: RichText;
     theme: PageTheme;
     body: number;
@@ -174,7 +194,7 @@ export async function composeMap(
   const problems: ComposedMap['problems'] = [];
   const isFailed = isPlaced && place.status === 'failed';
   if (chosen === 'auto' && isFailed) problems.push({ kind: 'error', detail: say.placeFailed });
-  else if (isFailed || (ready?.area && !ready.shapes))
+  else if (choice.locator && (isFailed || (ready?.area && !ready.shapes)))
     problems.push({ kind: 'annotation', detail: say.noLocator });
   if (chosen === 'auto' && ready && !ready.area) problems.push({ kind: 'annotation', detail: say.noPlace });
   const extentIn = (frame: Size): MapExtent | null => {
@@ -186,9 +206,47 @@ export async function composeMap(
     const fitting = Math.max(width / frame.width, height / frame.height) * 1000;
     return { x, y, wkid, scale: scale ?? fitting };
   };
-  const extentFor = (frame: Size) => (isWaiting ? undefined : ready?.area ? around(ready.area, frame) : null);
-  const bare = { rect, decor: null, alt: null, extent: extentFor(rect), problems };
-  if (!seen || (chosen === 'auto' && isWaiting) || !extentIn(rect)) return bare;
+  const isLate = chosen === 'auto' && isWaiting;
+  const extentFor = (frame: Size) =>
+    isLate ? undefined : chosen !== 'auto' || ready?.area ? extentIn(frame) : null;
+
+  const where: ComposedMap['where'] = {};
+  const periods = new Set<string>();
+  const shown = (seen?.layers ?? []).map(({ facts, original }) => {
+    const own = layers.find((setting) => isOf(setting, facts)) ?? neutralLayer(facts.key, facts.url);
+    const { visible = null, opacity = null } = facts;
+    return {
+      ...{ facts, original },
+      setting: { ...own, visible: own.visible ?? visible, opacity: own.opacity ?? opacity },
+    };
+  });
+  for (const { setting, facts } of shown) {
+    const { filters, visible } = setting;
+    const tell = (kind: 'map-source' | 'map-fields', detail: string) => {
+      if (visible !== false) problems.push({ kind, detail });
+    };
+    if (facts.problem === 'forbidden') tell('map-source', say.refused(facts.title));
+    else if (facts.problem)
+      // Its fields were read: one of its drawing is gone.
+      tell(
+        setting.style && facts.problem === 'missing' && facts.fields.length > 0 ? 'map-fields' : 'map-source',
+        mapTexts.layer(facts.title, facts.problem),
+      );
+    if (filters.length === 0 || (facts.problem && facts.fields.length === 0)) continue;
+    try {
+      where[facts.key] = whereOf(filters, facts.fields, { entity: entity?.code ?? null, period, today });
+    } catch {
+      tell('map-fields', say.badFilter(facts.title));
+      continue;
+    }
+    for (const { test } of visible === false ? [] : filters) {
+      const asked = test.is === 'period' && (test.period ?? period);
+      if (asked) periods.add(formatRange(resolvePeriod(asked, today)));
+    }
+  }
+  const shows = isLate ? null : extentIn(rect);
+  const bare = { rect, decor: null, alt: null, extent: extentFor(rect), shows, where, problems };
+  if (!seen || !shows) return bare;
 
   const note = await measurer.freeze({ text: credits, role: 'note', width: rect.width, theme, body });
   const noted = note.length > 0 ? heightOf(note) + GAP : 0;
@@ -196,20 +254,15 @@ export async function composeMap(
   const size = { width: rect.width, height: Math.max(rect.height - noted, rect.height / 2) };
   const locator = ready?.shapes ? locatorOf(ready.shapes, ready.entity, theme) : null;
   const legendsAt = (scale: number) =>
-    seen.layers.flatMap(({ facts, original }) => {
-      // Groups, tiles and images have no drawing to tell.
-      if (facts.geometry === null) return [];
-      const { key, url, visible = null, opacity = null } = facts;
-      const setting = { ...neutralLayer(key, url), visible, opacity };
-      return legendOf({ setting, facts, original }, theme, scale) ?? [];
-    });
+    // Groups, tiles and images have no drawing to tell.
+    shown.flatMap((one) => (one.facts.geometry === null ? [] : (legendOf(one, theme, scale) ?? [])));
   const drawnIn = (frame: Size, legends?: ReturnType<typeof legendsAt>) => {
     const extent = extentIn(frame) as MapExtent;
     // In the projection of the web map, where the same ground has another scale.
     const there = { ...extent, wkid: seen.home?.wkid ?? extent.wkid };
     const told = legends ?? legendsAt((extent.scale * groundFactor(extent)) / groundFactor(there));
     const drawn = drawDecor({
-      ...{ size, body, legends: told, decor: DECOR, extent, rotation: 0, insets: [], locator, theme },
+      ...{ size, body, legends: told, decor: choice, extent, rotation, insets, locator, theme },
       measurer: measurer.measureText,
     });
     return { ...drawn, legends: told, extent };
@@ -218,15 +271,6 @@ export async function composeMap(
   const second = drawnIn(drawnIn(size).frame);
   const { frame, decor, overflow, legends, extent } = drawnIn(second.frame, second.legends);
 
-  for (const { facts } of seen.layers)
-    if (facts.problem && facts.visible !== false)
-      problems.push({
-        kind: 'map-source',
-        detail:
-          facts.problem === 'forbidden'
-            ? say.refused(facts.title)
-            : mapTexts.layer(facts.title, facts.problem),
-      });
   if (overflow || rect.height - noted < size.height)
     problems.push({ kind: 'map-legend', detail: say.noRoom });
 
@@ -254,8 +298,11 @@ export async function composeMap(
             },
           }
         : null,
-    alt: altOf(alt, name, describeMap(legends, { extent, rotation: 0 })),
-    extent: extentFor(frame),
-    problems,
+    alt: altOf(
+      alt,
+      name,
+      `${periods.size > 0 ? `${say.period([...periods].join(' ; '))} ` : ''}${describeMap(legends, { extent, rotation })}`,
+    ),
+    ...{ extent: extentFor(frame), shows: extent, where, problems },
   };
 }

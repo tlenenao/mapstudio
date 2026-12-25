@@ -50,6 +50,8 @@ const MOST = 2;
 const composing = () => new Promise<void>((resolve) => setTimeout(resolve, 100));
 const NOTHING: Shown = { picture: null, isLive: false, problem: null, lacks: [], lacksBackground: false };
 const keyOf = ({ wanted }: Entry) => JSON.stringify(wanted);
+/** Where, and of which data. With only another style, or another background, the picture stays until the next one. */
+const spotOf = ({ layers, basemap, ...place }: Place) => JSON.stringify(place);
 // A picture is the same at any zoom of the page.
 // A filter put back is drawn again: the live map then always gets the last version.
 const liveKeyOf = (entry: Entry) => `${entry.zoom} ${entry.version} ${keyOf(entry)}`;
@@ -135,7 +137,7 @@ export function createLive({
     entry.seen = now;
     return true;
   }
-  /** The page is already drawn for another place: under it, this picture would lie. */
+  /** The page is already drawn for another place, or for other data: under it, this picture would lie. */
   function drop(entry: Entry): void {
     if (!entry.shown.picture) return;
     forget(entry);
@@ -324,9 +326,9 @@ export function createLive({
       if (doing?.entry === entry && isOther) doing.stop.abort();
       const dataOf = ({ webmap, where }: Place) => JSON.stringify([webmap, where]);
       if (dataOf(entry.wanted) !== dataOf(wanted)) entry.version = ++versions;
-      const before = keyOf(entry);
+      const before = spotOf(entry.wanted);
       Object.assign(entry, { places, wanted, zoom });
-      if (keyOf(entry) !== before) drop(entry);
+      if (spotOf(wanted) !== before) drop(entry);
       if (isOther && entry.seen) {
         // What the one before said would lie.
         entry.seen = null;
