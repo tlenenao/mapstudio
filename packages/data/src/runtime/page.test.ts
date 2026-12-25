@@ -49,7 +49,7 @@ test.each([
   ['sums', [100309, 220125, 500711, 501445]],
   ['costs', [800733]],
   ['mixed', [200090]],
-  ['few', [587]],
+  ['few', [587, 8000674, 8002454]],
 ] as [Family, number[]][])('pages that were left open are closed: %s', (family, seeds) => {
   expect(hunt(family, seeds, engine).found).toEqual([]);
 });

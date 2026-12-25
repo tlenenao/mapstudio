@@ -209,7 +209,7 @@ export function hide({ cells, equations, isPartial }: Model, places: Iterable<Pl
 /**
  * `blocks` in the order of their identifiers, so that the result does not depend on that of the page. `everywhere`:
  * each row is in one of the entities of each zoning, and in one of the columns of a table that shows no cell; those
- * that are in no zone are in no region.
+ * that are in no zone are in no region; and a compared list left nothing out, though its total is hidden.
  */
 export function modelOf(
   blocks: readonly (readonly [id: string, Shown])[],
@@ -643,6 +643,12 @@ export function modelOf(
     const completeIn = (axis: Axis, inside: readonly Part[], previous: boolean) => {
       // Something may be left out of the list, and then of the total too.
       if (previous ? result.previousTotalMasked : result.totalMasked) return;
+      // The total of the period compared stays beside a masked one, though some groups may be left out. A reader may
+      // suppose that there are none.
+      if (result.totalMasked && !everywhere) {
+        isPartial = true;
+        return;
+      }
       const { field, parts } = axis;
       if (field === null || parts.some(([part]) => part && 'value' in part && typeof part.value !== 'string'))
         return;
