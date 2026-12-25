@@ -18,6 +18,6 @@ export type LayerFacts = {
   opacity?: number;
   // Denominators: 1:`min` is the closest. Null: no limit.
   scales?: { min: number | null; max: number | null };
-  // Why it could not be read.
-  problem: 'forbidden' | 'missing' | 'unreachable' | null;
+  // Why it could not be read, or not drawn whole.
+  problem: 'forbidden' | 'redirected' | 'missing' | 'unreachable' | 'unsupported' | null;
 };

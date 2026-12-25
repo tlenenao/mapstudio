@@ -1,7 +1,7 @@
 // `openMap`, without the application: the test drives it from its own side.
 import type { MapExtent } from '@mapstudio/core';
 import type { MapErrorCode, MapState, OpenMap } from '@mapstudio/map';
-import { auth, problems, signIn, start } from './person.ts';
+import { auth, signIn, start, told } from './person.ts';
 
 const page = document.getElementById('page') as HTMLDivElement;
 const container = document.getElementById('map') as HTMLDivElement;
@@ -25,7 +25,9 @@ const opened = () => {
 };
 
 const view = {
-  ...{ problems, signIn, start, moves },
+  ...{ signIn, start },
+  told: () => told,
+  moved: () => moves,
   status: () => auth.getState().status,
   /** The frame, in millimetres of the page, and the zoom of the page or of the element itself. */
   frame(widthMm: number, heightMm: number, zoom: { page?: number; element?: number } = {}) {
@@ -38,7 +40,7 @@ const view = {
     const { openMap } = await import('@mapstudio/map');
     map?.close();
     map = undefined;
-    const signal = abortAfter === undefined ? NEVER : AbortSignal.any([aborted(abortAfter)]);
+    const signal = abortAfter === undefined ? NEVER : aborted(abortAfter);
     return ended(
       openMap(container, state, signal).then((next) => {
         map = next;
@@ -59,8 +61,42 @@ const view = {
     return { width: bitmap.width, height: bitmap.height };
   },
   close: () => map?.close(),
+  /** All that the errors of the layers hold, for whoever looks for a token there. */
+  async errors(): Promise<string> {
+    // Not given out of its package.
+    const { viewOf } = await import('../../../map/src/view.ts');
+    return whole(
+      viewOf(opened())
+        .map?.allLayers.toArray()
+        .map(({ loadError }) => loadError),
+    );
+  },
+  logged: () => logged,
   left: () => container.childElementCount,
 };
+/** The texts of an object, whatever its depth. */
+function whole(value: unknown, seen = new Set<unknown>()): string {
+  if (typeof value !== 'object' || value === null)
+    return `${typeof value === 'function' ? '' : String(value)} `;
+  if (seen.has(value) || value instanceof Node) return '';
+  seen.add(value);
+  // Those of an error are not enumerable.
+  const names = new Set([
+    ...Object.keys(value),
+    ...(value instanceof Error ? ['name', 'message', 'stack'] : []),
+  ]);
+  return [...names]
+    .map((name) => `${name}: ${whole((value as Record<string, unknown>)[name], seen)}`)
+    .join('');
+}
+const logged: string[] = [];
+for (const level of ['error', 'warn', 'log', 'info', 'debug'] as const) {
+  const write = console[level].bind(console);
+  console[level] = (...args: unknown[]) => {
+    logged.push(whole(args));
+    write(...args);
+  };
+}
 function aborted(after: number): AbortSignal {
   const controller = new AbortController();
   setTimeout(() => controller.abort(), after);

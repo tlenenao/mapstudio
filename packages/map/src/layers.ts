@@ -8,13 +8,19 @@ import type { LayerFacts, LayerSetting, PrintFacts } from '@mapstudio/core';
 import { isLayerAddress, rendererSchema, sameExactAddress } from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
 import { type AnyLayer, addressOf, factsOf, type Original, printFactsOf } from './facts.ts';
-import { differences, fieldsOf, type MapState, whereIn } from './state.ts';
+import { onAnswer, tell } from './session.ts';
+import { differences, fieldsOf, type MapState, plainAddress, whereIn } from './state.ts';
 
 /** A map of the SDK with the settings of a state. The web map is never saved. */
 export type Sheet = {
   map: SdkMap;
   /** Loads what a state needs, and changes nothing. What it returns applies it, at once and whole. */
   prepare(state: MapState, signal: AbortSignal): Promise<() => void>;
+  /**
+   * The ranges of scales are those of the paper, and a view has another scale at another zoom. `ratio`: from the first
+   * to the second.
+   */
+  fit(ratio: number): void;
   /** The layers that the view could not draw. */
   failed: Map<unknown, unknown>;
   facts(): LayerFacts[];
@@ -31,6 +37,8 @@ const childrenOf = (layers: Iterable<AnyLayer>): AnyLayer[] =>
   [...layers].flatMap((layer) => [layer, ...(layer.type === 'group' ? childrenOf(layer.layers ?? []) : [])]);
 const fieldIn = (layer: AnyLayer, wanted: string) =>
   (layer.fields ?? []).some(({ name }) => name.toLowerCase() === wanted.toLowerCase());
+// What a view asks for to draw. Its other requests are optional, or a layer fails with them.
+const DRAWING = /\/(query|export|exportImage|tile\/.+)$/i;
 const hasFields = (layer: AnyLayer, renderer: unknown) =>
   fieldsOf(renderer).every((field) => fieldIn(layer, field));
 
@@ -65,9 +73,15 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   const originals = new Map<AnyLayer, Original>();
   const added = new Map<string, AnyLayer>();
   const failed = new Map<unknown, unknown>();
+  // The requests that a view made for a layer, and that failed: it draws what it has, and says nothing.
+  // ponytail: kept until the same one is answered, so a layer that is whole elsewhere is still said to lack something.
+  const unanswered = new Map<AnyLayer, Map<string, MapError>>();
   // Styles that read a field which is gone, or that are not ones.
   const broken = new Set<string>();
   const looks = new Map<object, { opacity: number; effect: unknown }>();
+  // Of the paper: closest, then farthest. 0: no limit.
+  const ranges = new Map<AnyLayer, [number, number]>();
+  let ratio = 1;
   let backgroundError: unknown = null;
   let applied: MapState = {
     ...first,
@@ -76,6 +90,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   let loaded = false;
 
   function remember(layer: AnyLayer, place: number): void {
+    ranges.set(layer, [layer.maxScale ?? 0, layer.minScale ?? 0]);
     originals.set(layer, {
       visible: layer.visible,
       opacity: layer.opacity,
@@ -103,6 +118,30 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     return url !== null && sameExactAddress(url, address) ? layer : null;
   }
 
+  const stopListening = onAnswer((url, query = {}, error) => {
+    if ((error === null && unanswered.size === 0) || (error as Error | null)?.name === 'AbortError') return;
+    const path = plainAddress(url, null);
+    // Statistics are not drawn: whoever asks for them sees them fail.
+    if (!path || !DRAWING.test(path) || 'outStatistics' in query) return;
+    const asked = `${path}?${JSON.stringify(query)}`;
+    const failure = error === null ? null : mapError(error);
+    // A hole in the tiles is not a failure. A lost session is said by itself.
+    if (failure?.code === 'session-lost' || (failure?.code === 'not-found' && /\/tile\//i.test(path))) return;
+    for (const layer of [...all(), ...basesOf()]) {
+      const address = addressOf(layer);
+      if (!address || !path.startsWith(`${address}/`)) continue;
+      const missing = unanswered.get(layer) ?? new Map<string, MapError>();
+      if (failure === null) {
+        missing.delete(asked);
+        if (missing.size === 0) unanswered.delete(layer);
+        continue;
+      }
+      if (missing.size === 0)
+        tell(new MapError(failure.code, own.includes(layer) || added.has(layer.id) ? layer.id : null));
+      unanswered.set(layer, missing.set(asked, failure));
+    }
+  });
+
   function draw(layer: AnyLayer, setting: LayerSetting | undefined): void {
     const original = originals.get(layer);
     if (layer.type !== 'feature' || !original || layer.loadStatus !== 'loaded') return;
@@ -113,6 +152,13 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     if (wanted && !good) broken.add(layer.id);
     layer.renderer = good ? (fromJSON(read.data) as never) : (original.renderer ?? null);
   }
+  function setRange(layer: AnyLayer): void {
+    const [closest, farthest] = ranges.get(layer) ?? [0, 0];
+    // At its limit, a layer is shown, whatever the rounding.
+    const wanted = { maxScale: closest * ratio * (1 - 1e-6), minScale: farthest * ratio * (1 + 1e-6) };
+    // Not without need: tiles have limits of their own.
+    if (closest || farthest || layer.maxScale || layer.minScale) Object.assign(layer, wanted);
+  }
   function dress(layer: AnyLayer, setting: LayerSetting | undefined, state: MapState): void {
     const original = originals.get(layer);
     if (!original) return;
@@ -120,8 +166,8 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     layer.visible = setting?.visible ?? original.visible;
     layer.opacity = setting?.opacity ?? original.opacity;
     if (layer.type !== 'feature') return;
-    layer.maxScale = scales ? (scales.min ?? 0) : original.maxScale;
-    layer.minScale = scales ? (scales.max ?? 0) : original.minScale;
+    ranges.set(layer, scales ? [scales.min ?? 0, scales.max ?? 0] : [original.maxScale, original.minScale]);
+    setRange(layer);
     const where = setting ? whereIn(state, setting) : '';
     const both = [original.filter, where].filter(Boolean);
     // Without its filter, a layer would show too much.
@@ -142,8 +188,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     }
   }
   function look({ opacity, grey }: MapState['basemap']): void {
-    const { baseLayers, referenceLayers } = map.basemap ?? {};
-    for (const layer of [...(baseLayers ?? []), ...(referenceLayers ?? [])] as AnyLayer[]) {
+    for (const layer of basesOf()) {
       const before = looks.get(layer) ?? { opacity: layer.opacity, effect: layer.effect };
       looks.set(layer, before);
       layer.opacity = before.opacity * opacity;
@@ -209,6 +254,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       for (const [key, layer] of added) {
         if (next.get(key) === layer) continue;
         map.remove(layer as never);
+        ranges.delete(layer);
         layer.destroy();
       }
       added.clear();
@@ -227,7 +273,8 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       }
       if (background !== undefined) {
         const old = map.basemap;
-        map.basemap = background;
+        // Its type refuses its own class under `exactOptionalPropertyTypes`, as in view.ts.
+        map.basemap = background as never;
         if (old !== ownBackground && old !== background) old?.destroy();
         backgroundError = problem;
       }
@@ -237,10 +284,13 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   }
 
   function problemOf(layer: AnyLayer): LayerFacts['problem'] {
-    const error = layer.loadError ?? failed.get(layer);
+    const error = layer.loadError ?? failed.get(layer) ?? unanswered.get(layer)?.values().next().value;
     if (error) {
       const { code } = mapError(error);
-      return code === 'forbidden' ? code : code === 'not-found' ? 'missing' : 'unreachable';
+      // Read by a service of Esri, on a server that the settings do not name.
+      if (layer.type === 'kml') return 'unsupported';
+      if (code === 'forbidden' || code === 'redirected' || code === 'unsupported') return code;
+      return code === 'not-found' ? 'missing' : 'unreachable';
     }
     // The drawing of the web map may read a field that is gone, as that of a style.
     const lost = layer.type === 'feature' && !hasFields(layer, layer.renderer?.toJSON());
@@ -256,9 +306,16 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     return layer.visible && (!parent || !originals.has(parent) || shown(parent));
   };
   const all = () => childrenOf(map.layers as unknown as Iterable<AnyLayer>);
+  const basesOf = () =>
+    [...(map.basemap?.baseLayers ?? []), ...(map.basemap?.referenceLayers ?? [])] as AnyLayer[];
 
   return {
     ...{ map, prepare, failed },
+    fit(next) {
+      if (next === ratio) return;
+      ratio = next;
+      for (const layer of ranges.keys()) setRange(layer);
+    },
     facts() {
       const known = all().map((layer) =>
         factsOf(layer, layer.id, originals.get(layer), parentsOf(layer), problemOf(layer)),
@@ -275,7 +332,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       return known;
     },
     printFacts() {
-      const bases = [...(map.basemap?.baseLayers ?? []), ...(map.basemap?.referenceLayers ?? [])];
+      const bases = basesOf();
       return {
         rotation: applied.rotation,
         layers: all()
@@ -292,13 +349,13 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       return (layer && originals.get(layer)?.renderer?.toJSON()) ?? null;
     },
     backgroundProblem() {
-      const layers = [...(map.basemap?.baseLayers ?? []), ...(map.basemap?.referenceLayers ?? [])];
-      const errors = [backgroundError, ...layers.map((layer) => layer.loadError ?? failed.get(layer))];
+      const errors = [backgroundError, ...basesOf().map((layer) => layer.loadError ?? failed.get(layer))];
       const error = errors.find(Boolean);
       return error ? new MapError(mapError(error).code, null, 'background') : null;
     },
     waiting: () => all().find(({ loadStatus }) => loadStatus === 'loading')?.id ?? null,
     destroy() {
+      stopListening();
       map.destroy();
       ownBackground?.destroy();
     },

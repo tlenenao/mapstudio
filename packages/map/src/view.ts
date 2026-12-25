@@ -29,7 +29,8 @@ export type OpenMap = {
   picture(): Promise<Blob>;
   close(): void;
 };
-type Live = { root: HTMLDivElement; view: MapView; sheet: Sheet };
+// `width`: in pixels, when the place was last given.
+type Live = { root: HTMLDivElement; view: MapView; sheet: Sheet; width: number };
 
 const LONGEST = 20_000;
 // One gesture may stop and go on, as the steps of a wheel.
@@ -73,13 +74,21 @@ async function projected<T extends Geometry>(geometry: T, to: SpatialReference):
   if (!found) throw new MapError('unsupported', null, 'no such place in this projection');
   return found as unknown as T;
 }
+/** « Cette carte ne peut pas être imprimée à une échelle. » */
+function refuseWithoutScale({ latestWkid, wkid, isGeographic, metersPerUnit }: SpatialReference): void {
+  if (!isTrueToScale({ wkid: latestWkid ?? wkid ?? null, isGeographic, metersPerUnit }))
+    throw new MapError('unsupported', null, 'no true scale');
+}
 /** Where a state is, in the projection of the view. */
 async function placeOf(state: MapState, { map }: Sheet, view: MapView): Promise<MapExtent> {
   const { spatialReference } = view;
   const wkid = spatialReference.latestWkid ?? spatialReference.wkid ?? WEB_MERCATOR;
   if (state.extent) {
     const { x, y, wkid: from, scale } = state.extent;
-    const point = await projected(new Point({ x, y, spatialReference: { wkid: from } }), spatialReference);
+    const own = new SpatialReference({ wkid: from });
+    // Its scale would mean nothing on the ground.
+    refuseWithoutScale(own);
+    const point = await projected(new Point({ x, y, spatialReference: own }), spatialReference);
     const there = { x: point.x, y: point.y, wkid, scale };
     // The same size on the ground.
     return { ...there, scale: (scale * groundFactor(state.extent)) / groundFactor(there) };
@@ -99,10 +108,14 @@ async function placeOf(state: MapState, { map }: Sheet, view: MapView): Promise<
   const { x, y } = extent.center;
   return { x, y, wkid, scale: fittingScale(extent, frame) || 50_000_000 };
 }
-function go(view: MapView, extent: MapExtent, { rotation, widthMm }: MapState): void {
+const ratioOf = (extent: MapExtent, widthMm: number, { width }: MapView) =>
+  viewScale({ ...extent, scale: 1 }, widthMm, width);
+function go(view: MapView, sheet: Sheet, extent: MapExtent, { rotation, widthMm }: MapState): void {
+  sheet.fit(ratioOf(extent, widthMm, view));
   const { x, y } = extent;
   const targetGeometry = new Point({ x, y, spatialReference: view.spatialReference });
-  view.viewpoint = new Viewpoint({ targetGeometry, scale: viewScale(extent, widthMm, view.width), rotation });
+  const scale = viewScale(extent, widthMm, view.width);
+  view.viewpoint = new Viewpoint({ targetGeometry, scale, rotation }) as never;
 }
 
 /** Resolves when the view has nothing more to draw. */
@@ -138,11 +151,7 @@ async function openLive(container: HTMLElement, state: MapState, signal: AbortSi
         const own = (map as WebMap).initialViewProperties?.spatialReference;
         const wkid = state.wkid ?? state.extent?.wkid ?? WEB_MERCATOR;
         const spatialReference = state.wkid === null && own ? own : new SpatialReference({ wkid });
-        const { latestWkid, isGeographic, metersPerUnit } = spatialReference;
-        const number = latestWkid ?? spatialReference.wkid ?? null;
-        // « Cette carte ne peut pas être imprimée à une échelle. »
-        if (!isTrueToScale({ wkid: number, isGeographic, metersPerUnit }))
-          throw new MapError('unsupported', null, 'no true scale');
+        refuseWithoutScale(spatialReference);
         const apply = await opened.prepare(state, signal);
         signal.throwIfAborted();
         apply();
@@ -159,13 +168,13 @@ async function openLive(container: HTMLElement, state: MapState, signal: AbortSi
         await reactiveUtils.whenOnce(() => made.width > 0 && made.height > 0, signal);
         const place = await placeOf(state, opened, made);
         signal.throwIfAborted();
-        go(made, place, state);
+        go(made, opened, place, state);
         // Not in the constructor: its type refuses a WebMap under `exactOptionalPropertyTypes`.
         (made as { map: unknown }).map = map;
         await made.when();
-        go(made, place, state);
+        go(made, opened, place, state);
         await drawn(made, signal);
-        return { live: { root, view: made, sheet: opened }, place };
+        return { live: { root, view: made, sheet: opened, width: made.width }, place };
       },
     );
   } catch (error) {
@@ -198,9 +207,9 @@ export async function openMap(
 
   function report(): void {
     clearTimeout(timer);
-    const { center, scale, width } = live.view;
+    const { center, scale } = live.view;
     if (!center) return;
-    const nominal = scale / viewScale({ ...shown, scale: 1 }, applied.widthMm, width);
+    const nominal = scale / ratioOf(shown, applied.widthMm, live.view);
     // A hundredth of a millimetre on paper: less is not a move.
     const least = nominal / 100_000;
     const moved =
@@ -254,13 +263,17 @@ export async function openMap(
         async (signal) => {
           const apply = await sheet.prepare(state, signal);
           const changes = (from: MapState) => JSON.stringify([from.extent, from.rotation, from.widthMm]);
-          const place = changes(state) === changes(applied) ? null : await placeOf(state, sheet, view);
+          // The element may have been given another size just before: the view sees it between two images.
+          for (let image = 0; image < 2; image++) await new Promise(requestAnimationFrame);
+          const stays = changes(state) === changes(applied) && view.width === live.width;
+          const place = stays ? null : await placeOf(state, sheet, view);
           signal.throwIfAborted();
           apply();
           applied = state;
           if (place) {
             shown = place;
-            go(view, place, state);
+            live.width = view.width;
+            go(view, sheet, place, state);
           }
           await drawn(view, signal);
         },

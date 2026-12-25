@@ -65,6 +65,25 @@ const known = ({ portalUrl, trustedUrls }: MapSetup, address: unknown) =>
 // What needs no token: what the page holds, and the files of the application.
 const isOwn = ({ assetsUrl, fontsUrl }: MapSetup, url: string) =>
   /^(data|blob):/.test(url) || isUnder(url, [assetsUrl, fontsUrl]);
+// The SDK writes the token in some addresses, even in one that it gives to another service: that of a KML file. Out of
+// there before anything else, for a request that is refused goes whole into its errors, and its log.
+const withoutToken = (address: string): string => {
+  const url = URL.parse(address);
+  // Not without need: it would write the whole query again.
+  if (!url?.searchParams.has('token')) return address;
+  url.searchParams.delete('token');
+  return url.href;
+};
+const cleaned = ({ query, ...options }: Options): Options => {
+  if (!query) return options;
+  const { token: _, ...rest } = query;
+  const clean = (value: unknown) =>
+    typeof value === 'string' && /^https?:/i.test(value) ? withoutToken(value) : value;
+  return {
+    ...options,
+    query: Object.fromEntries(Object.entries(rest).map(([name, value]) => [name, clean(value)])),
+  };
+};
 const portalOf = ({ portalUrl }: MapSetup) => `${portalUrl}/sharing/rest`;
 const serviceOf = (url: string) => /^[^?]+?\/rest\/services\/[^?]+?\/\w+Server(?=[/?]|$)/i.exec(url)?.[0];
 
@@ -154,28 +173,29 @@ export function guard(identity: Identity, setup: MapSetup): void {
   };
 }
 
-/** The interceptor of every request of the SDK, those of its Workers included. */
-export function signing(identity: Identity, setup: MapSetup, request: Request) {
+/** `error` null: it was answered. */
+export type Told = (url: string, query: Options['query'], error: unknown) => void;
+
+/** The interceptor of every request of the SDK, those of its Workers included. `told`: how each one ended. */
+export function signing(identity: Identity, setup: MapSetup, request: Request, told?: Told) {
   // The requests made here come back here.
   const signed = new WeakSet<object>();
   const missing = new Set<string>();
   return {
     /** Sends the request itself, and returns its data: only so can it try again with another token. */
     async before(params: { url: string; requestOptions: Options }): Promise<unknown> {
-      const { url, requestOptions: options } = params;
-      if (options.headers && signed.has(options.headers)) return;
-      if (isOwn(setup, url)) return;
-      if (!known(setup, url)) throw foreign();
-      const address = new URL(url);
-      // Not without need: it would write the whole query again.
-      if (address.searchParams.has('token')) address.searchParams.delete('token');
-      const { token: _, ...query } = options.query ?? {};
+      const { headers } = params.requestOptions;
+      if (headers && signed.has(headers)) return;
+      if (isOwn(setup, params.url)) return;
+      const url = withoutToken(params.url);
+      const options = cleaned(params.requestOptions);
+      Object.assign(params, { url, requestOptions: options });
+      const { query = {} } = options;
       const send = (session: Session) => {
         register(identity, setup, session, url);
         const headers = { ...options.headers, 'X-Esri-Authorization': `Bearer ${session.token}` };
         signed.add(headers);
         // Also for the SDK, which sends the request itself when the answer is empty.
-        params.url = address.href;
         params.requestOptions = {
           ...options,
           query,
@@ -185,10 +205,11 @@ export function signing(identity: Identity, setup: MapSetup, request: Request) {
           // The map of a print holds the tokens of its layers.
           ...('Web_Map_as_JSON' in query ? { method: 'post' } : {}),
         };
-        return request(params.url, params.requestOptions);
+        return request(url, params.requestOptions);
       };
-      const session = await setup.auth.freshToken();
       try {
+        if (!known(setup, url)) throw foreign();
+        const session = await setup.auth.freshToken();
         const { data } = await renewing(identity, setup, { url, token: session.token }, (renewed = session) =>
           send(renewed),
         );
@@ -197,10 +218,12 @@ export function signing(identity: Identity, setup: MapSetup, request: Request) {
           if (!known(setup, (data as RequestInit & { url?: unknown }).url)) throw foreign();
           Object.assign(data as object, { redirect: 'error' });
         }
+        told?.(url, query, null);
         return data;
       } catch (error) {
         // The SDK writes its errors in the log, with these options.
         params.requestOptions = options;
+        told?.(url, query, error);
         throw error;
       }
     },

@@ -31,8 +31,9 @@ export function mapError(error: unknown, layer: string | null = null): MapError 
     // Of `Auth`, which this package does not import, and of `lastCheck`, of which the SDK makes a plain copy.
     if (code === 'session-lost' || code === 'redirected' || code === 'forbidden')
       return new MapError(code, layer);
-    // A scene, or anything else that is not a flat map.
-    if (name === 'webmap:invalid-portal-item') return new MapError('unsupported', layer);
+    // A scene, or anything else that is not a flat map; then a kind of layer that the SDK does not know.
+    if (name === 'webmap:invalid-portal-item' || /^layer:un\w+-layer-type$/.test(name ?? ''))
+      return new MapError('unsupported', layer);
     if (name === 'identity-manager:not-authorized') return new MapError('forbidden', layer);
     const status = details?.httpStatus;
     if (status && [401, 403, 498, 499].includes(status)) return new MapError('forbidden', layer);

@@ -5,7 +5,7 @@ import { requestConfig } from '@arcgis/core/request/config.js';
 import { getPreferredUrl } from '@arcgis/core/request/preferredHosts.js';
 import esriRequest from '@arcgis/core/request.js';
 import { type MapError, mapError } from './errors.ts';
-import { guard, type Identity, lastCheck, type MapSetup, register, signing } from './guards.ts';
+import { guard, type Identity, lastCheck, type MapSetup, register, signing, type Told } from './guards.ts';
 
 export type { MapSetup } from './guards.ts';
 
@@ -15,11 +15,17 @@ const current = {} as MapSetup;
 let installed = false;
 let wasAway = false;
 const returns = new Set<() => void>();
+const readers = new Set<Told>();
+const listenIn =
+  <T>(listeners: Set<T>) =>
+  (listener: T) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
 /** When the person has signed in again. Returns what stops it. */
-export function onReturn(redraw: () => void): () => void {
-  returns.add(redraw);
-  return () => returns.delete(redraw);
-}
+export const onReturn = listenIn(returns);
+/** At the end of each request of the SDK: a view says nothing of those that fail. Returns what stops it. */
+export const onAnswer = listenIn(readers);
 let unsubscribe: (() => void) | undefined;
 
 function install(setup: MapSetup): void {
@@ -27,7 +33,9 @@ function install(setup: MapSetup): void {
   has.add('esri-csp-restrictions', true, false, true);
   Object.assign(requestConfig, lastCheck(setup, getPreferredUrl));
   guard(identity, setup);
-  const interceptor = signing(identity, setup, esriRequest as never);
+  const interceptor = signing(identity, setup, esriRequest as never, (...answer) => {
+    for (const read of readers) read(...answer);
+  });
   config.request.interceptors.push(interceptor as never);
 }
 

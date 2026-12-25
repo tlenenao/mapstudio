@@ -254,6 +254,51 @@ test('a failure keeps the token out of what the SDK then writes in its log', asy
   await expect(before(params)).rejects.toThrow('500');
   expect(params).toEqual({ url: LAYER, requestOptions: { headers: { Accept: '*/*' } } });
 });
+// kmlUtils.js of the SDK writes the token in the address that it gives to the KML service of Esri.
+test.each([
+  ['https://kml.example/sharing/kml', 'foreign'],
+  [`${PORTAL}/sharing/kml`, '500'],
+])('an address given to %s holds no token, sent or refused', async (url, reason) => {
+  const item = `${PORTAL}/sharing/rest/content/items/a1/data`;
+  const { sdk, auth } = sending(['good']);
+  const request = vi.fn<Request>(() => Promise.reject(refusal(500)));
+  const params = {
+    url: `${url}?token=other`,
+    requestOptions: { query: { url: `${item}?a=1&token=good`, token: 'good', model: 'simple' } },
+  };
+  await expect(signing(sdk, { ...SETUP, auth }, request).before(params)).rejects.toThrow(reason);
+  expect(params).toEqual({ url, requestOptions: { query: { url: `${item}?a=1`, model: 'simple' } } });
+  expect(JSON.stringify(request.mock.calls.map(([url, { query }]) => [url, query]))).not.toMatch(
+    /good|other/,
+  );
+});
+test('each answer is told with its request, except what is sent again with its token', async () => {
+  const { sdk, auth } = sending(['good']);
+  const answers: [string, unknown, string | null][] = [];
+  const told = (url: string, query: unknown, error: unknown) =>
+    answers.push([url, query, error === null ? null : `${error}`]);
+  let failing = true;
+  const { before } = signing(
+    sdk,
+    { ...SETUP, auth },
+    async () => {
+      if (failing) throw refusal(500);
+      return { data: 'answer' };
+    },
+    told,
+  );
+  const query = { where: '1=1' };
+  const ask = (url: string) => before({ url, requestOptions: { query } });
+  await expect(ask(`${LAYER}/query`)).rejects.toThrow('500');
+  failing = false;
+  await ask(`${LAYER}/query`);
+  await expect(ask('https://foreign.example/a')).rejects.toThrow('foreign');
+  expect(answers).toEqual([
+    [`${LAYER}/query`, query, 'Error: 500'],
+    [`${LAYER}/query`, query, null],
+    ['https://foreign.example/a', query, 'MapError: map: forbidden, foreign server'],
+  ]);
+});
 // 499: the server saw no token at all, another one would not help.
 test.each([403, 499])('a refusal %i does not renew the token', async (status) => {
   const { auth, send } = sending(['old', 'new'], status);

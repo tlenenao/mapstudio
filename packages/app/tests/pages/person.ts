@@ -30,6 +30,7 @@ export async function signIn(): Promise<void> {
   await opened.promise;
 }
 export const problems: string[] = [];
+export const told: [code: string, layer: string | null][] = [];
 export async function start(trustedUrls = ['https://portal.example/server']): Promise<void> {
   // On demand, as in the application.
   const { startMaps } = await import('@mapstudio/map');
@@ -38,6 +39,9 @@ export async function start(trustedUrls = ['https://portal.example/server']): Pr
     portalUrl: 'https://portal.example/portal',
     trustedUrls,
     ...{ assetsUrl: '/sdk/', fontsUrl: '/glyphs/' },
-    onProblem: ({ message }) => problems.push(message),
+    onProblem: ({ message, code, layer }) => {
+      problems.push(message);
+      told.push([code, layer]);
+    },
   });
 }

@@ -1,4 +1,6 @@
 // `openMap` against the fake services: what is shown, what changes, and what is asked for it.
+
+import { PORTAL } from '@mapstudio/auth/testing';
 import { type LayerSetting, neutralLayer, neutralSpec, type Renderer } from '@mapstudio/core';
 import type { MapState } from '@mapstudio/map';
 import type { CDPSession, Page } from '@playwright/test';
@@ -30,8 +32,14 @@ test.use({
   },
 });
 test.describe.configure({ timeout: 90_000 });
-test.afterEach(async ({ page, portal, maps }) => {
+const SECRET = /access-\d|refresh-\d|server-\d/;
+test.afterEach(async ({ page, context, portal, maps }) => {
   await expectNoLeak(page, portal);
+  // Inside the objects too, which a log keeps whole.
+  expect((await remote(page).logged()).filter((text) => SECRET.test(text))).toEqual([]);
+  // The SDK asked nobody to sign in.
+  expect(context.pages()).toHaveLength(1);
+  await expect(page.locator('[class*="identity"], dialog, [role="dialog"]')).toHaveCount(0);
   expect(maps.requests.filter(({ token }) => token === 'address')).toEqual([]);
 });
 
@@ -42,7 +50,7 @@ const area = (color: Colour): Renderer => ({
   type: 'simple',
   symbol: { type: 'esriSFS', style: 'esriSFSSolid', color: [...color, 255] },
 });
-const { zones, rounds, workshops } = ADDRESSES;
+const { zones } = ADDRESSES;
 const NO_BASEMAP: MapState['basemap'] = { source: { from: 'none' }, opacity: 1, grey: false };
 const STATE: MapState = {
   ...{ webmap: WEBMAPS.simple, rotation: 0, extent: null, wkid: null, widthMm: 180, where: {}, layers: [] },
@@ -68,8 +76,14 @@ const remote = (page: Page) =>
       (_, name: string) =>
       (...args: unknown[]) =>
         page.evaluate(
-          ([name, args]) => ((window as unknown as Harness).view as never)[name](...(args as [])) as unknown,
-          [name as never, args] as const,
+          ([name, args]) =>
+            (
+              (window as unknown as Harness).view as unknown as Record<
+                string,
+                (...args: unknown[]) => unknown
+              >
+            )[name]?.(...args),
+          [name, args] as const,
         ),
   });
 async function begin(page: Page, frame: [number, number] = [180, 120]): Promise<Remote> {
@@ -110,9 +124,9 @@ async function shares(page: Page, images: readonly string[], colour: Colour): Pr
   await reader.close();
   return found;
 }
+const shot = async (page: Page) => (await page.locator('#map').screenshot()).toString('base64');
 const shareOf = async (page: Page, colour: Colour) => {
-  const image = await page.locator('#map').screenshot();
-  return (await shares(page, [image.toString('base64')], colour))[0] as number;
+  return (await shares(page, [await shot(page)], colour))[0] as number;
 };
 /** Every image that the browser shows during this work. */
 async function film(page: Page, work: () => Promise<unknown>): Promise<string[]> {
@@ -140,11 +154,15 @@ for (const [name, webmap] of Object.entries(WEBMAPS))
         .map(({ method, url, params }) => `${method} ${url} ${JSON.stringify(params).slice(0, 160)}`)
         .join('\n'),
     });
-    const problems = (await view.layers()).filter(({ problem }) => problem).map(({ key, problem }) => [key, problem]);
+    const problems = (await view.layers())
+      .filter(({ problem }) => problem)
+      .map(({ key, problem }) => [key, problem]);
     expect(problems).toEqual(
-      { forbidden: [['forbidden', 'forbidden']], foreign: [['other', 'forbidden']], changed: [['changed', 'missing']] }[
-        name
-      ] ?? [],
+      {
+        forbidden: [['forbidden', 'forbidden']],
+        foreign: [['other', 'forbidden']],
+        changed: [['changed', 'missing']],
+      }[name] ?? [],
     );
     expect(await view.attributions()).not.toEqual([]);
   });
@@ -193,4 +211,210 @@ test('of three states at once, only the last one is drawn', async ({ page, maps 
   expect(maps.requests.slice(asked)).toEqual([]);
   expect(await shareOf(page, GREEN)).toBeGreaterThan(0.3);
   expect((await view.layers()).map(({ key }) => key)).toEqual(['repairs', 'zones']);
+});
+
+const ITEM = `${PORTAL}/sharing/rest/content/items/${'c'.repeat(32)}/data`;
+const ZONES_LAYER = { id: 'zones', title: 'Zones', url: zones, layerType: 'ArcGISFeatureLayer' };
+test('a KML file is refused with its reason, and no token goes in what is kept of it', async ({
+  page,
+  maps,
+}) => {
+  const view = await begin(page);
+  const kml = { id: 'kml', title: 'Drawing', layerType: 'KML', url: ITEM, visibility: true, opacity: 1 };
+  const webmap = maps.addWebMap('With a KML file', { operationalLayers: [ZONES_LAYER, kml] });
+  expect(await view.open({ ...STATE, webmap, extent: CLOSE })).toBe('done');
+  expect((await view.layers()).map(({ key, problem }) => [key, problem])).toEqual([
+    ['zones', null],
+    ['kml', 'unsupported'],
+  ]);
+  const errors = await view.errors();
+  // Its address is there: the failure is the one that is looked for.
+  expect(errors).toContain(ITEM);
+  expect(errors).not.toMatch(/access-\d|token/);
+});
+
+const moved = (page: Page, address: RegExp) =>
+  page.context().route(address, (route) =>
+    route.fulfill({
+      status: 302,
+      headers: { location: `${new URL(PORTAL).origin}/other/steal`, 'access-control-allow-origin': '*' },
+    }),
+  );
+for (const [name, problem, refuse] of [
+  ['redirected', 'redirected', (page: Page) => moved(page, /\/FeatureServer\/0\/query/)],
+  [
+    'refused',
+    'forbidden',
+    (page: Page) =>
+      page
+        .context()
+        .route(/\/FeatureServer\/0\/query/, (route) =>
+          route.fulfill({ json: { error: { code: 403 } }, headers: { 'access-control-allow-origin': '*' } }),
+        ),
+  ],
+] as const)
+  test(`a layer whose rows are ${name} is not left empty without a word`, async ({ page }) => {
+    const view = await begin(page);
+    await refuse(page);
+    expect(await view.open({ ...STATE, webmap: WEBMAPS.cluster })).toBe('done');
+    expect((await view.layers()).map(({ key, problem }) => [key, problem])).toEqual([
+      ['zones', problem],
+      ['repairs', null],
+    ]);
+    // Once, whatever the number of requests.
+    expect((await view.told()).filter(([, layer]) => layer === 'zones')).toEqual([[problem, 'zones']]);
+  });
+test('tiles that are redirected are said to be those of the background', async ({ page }) => {
+  const view = await begin(page);
+  await moved(page, /\/VectorTileServer\/tile\//);
+  expect(await view.open(STATE)).toBe('done');
+  expect(await view.told()).toEqual([['redirected', null]]);
+});
+test('a web map that cannot be read fails at once, and leaves nothing', async ({ page, maps }) => {
+  const view = await begin(page);
+  const start = Date.now();
+  expect(await view.open({ ...STATE, webmap: 'e'.repeat(32) })).toEqual({ code: 'not-found', layer: null });
+  maps.fail.add('webmap');
+  expect(await view.open(STATE)).toEqual({ code: 'unreachable', layer: null });
+  maps.fail.clear();
+  await moved(page, /\/content\/items\/\w+\/data/);
+  expect(await view.open(STATE)).toEqual({ code: 'redirected', layer: null });
+  expect(Date.now() - start).toBeLessThan(15_000);
+  expect(await view.left()).toBe(0);
+});
+test('a background that cannot be read leaves the layers', async ({ page }) => {
+  const view = await begin(page);
+  await moved(page, /\/VectorTileServer(\?|$|\/resources)/);
+  expect(await view.open({ ...STATE, extent: CLOSE, layers: [drawn(RED)] })).toBe('done');
+  expect(await shareOf(page, RED)).toBeGreaterThan(0.3);
+  expect((await view.told()).map(([, layer]) => layer)).toContain(null);
+});
+test('a map without a true scale is refused', async ({ page }) => {
+  const view = await begin(page);
+  const refused = { code: 'unsupported', layer: null };
+  for (const wkid of [4326, 3395, 54004]) {
+    expect(await view.open({ ...STATE, webmap: null, wkid })).toEqual(refused);
+    expect(await view.open({ ...STATE, extent: { x: 0, y: 0, wkid, scale: 1e6 } })).toEqual(refused);
+  }
+  expect(await view.left()).toBe(0);
+});
+test('a range of scales is that of the paper, at any zoom', async ({ page, maps }) => {
+  const view = await begin(page, [90, 60]);
+  const ranged = { layerDefinition: { minScale: 1_000_000, maxScale: 900_000 } };
+  const webmap = maps.addWebMap('With a range', { operationalLayers: [{ ...ZONES_LAYER, ...ranged }] });
+  const at = (scale: number, layers: LayerSetting[] = []): MapState => ({
+    ...{ ...STATE, webmap, widthMm: 90, extent: { ...CLOSE, scale }, layers, basemap: NO_BASEMAP },
+  });
+  await view.open(at(900_000));
+  expect((await facts(view, 'zones'))?.scales).toEqual({ min: 900_000, max: 1_000_000 });
+  const empty = async () => (await shares(page, [await shot(page)], [255, 255, 255]))[0] as number;
+  for (const element of [1, 1.5]) {
+    await view.frame(90, 60, { element });
+    // The limits are inside.
+    for (const [scale, isShown] of [
+      [900_000, true],
+      [1_000_000, true],
+      [899_000, false],
+      [1_001_000, false],
+    ] as const) {
+      expect(await view.update(at(scale))).toEqual(['done']);
+      expect((await empty()) < 0.9, `${scale} at ${element}`).toBe(isShown);
+    }
+    // That of a style replaces it.
+    const spec = { ...neutralSpec('single'), scales: { min: null, max: 899_000 } };
+    const styled = drawn(RED, { style: { from: null, spec, renderer: area(RED) } });
+    await view.update(at(899_000, [styled]));
+    expect(await shareOf(page, RED)).toBeGreaterThan(0.1);
+  }
+});
+test('an open map follows the size of its element', async ({ page }) => {
+  const view = await begin(page, [90, 60]);
+  const state = { ...STATE, widthMm: 90, extent: { ...CLOSE, scale: 900_000 }, layers: [drawn(RED)] };
+  await view.open(state);
+  const share = await shareOf(page, RED);
+  await view.frame(90, 60, { element: 1.5 });
+  expect(await view.update(state)).toEqual(['done']);
+  expect(await view.extent()).toEqual(state.extent);
+  expect(Math.abs((await shareOf(page, RED)) - share)).toBeLessThan(0.01);
+});
+test('a map moved by the person keeps its rotation, and says where it is', async ({ page }) => {
+  const view = await begin(page);
+  expect(await view.open({ ...STATE, extent: CLOSE, rotation: 30 })).toBe('done');
+  const drag = async () => {
+    const box = (await page.locator('#map').boundingBox()) as { x: number; y: number };
+    await page.mouse.move(box.x + 200, box.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 300, box.y + 200, { steps: 5 });
+    await page.mouse.up();
+  };
+  await drag();
+  expect(await view.extent()).toEqual(CLOSE);
+  await view.movable(true);
+  await drag();
+  await expect.poll(async () => (await view.moved()).length).toBeGreaterThan(0);
+  const there = await view.extent();
+  // To the right on the screen: along both axes of a map that is turned.
+  expect(Math.abs(there.x - CLOSE.x)).toBeGreaterThan(1000);
+  expect(Math.abs(there.y - CLOSE.y)).toBeGreaterThan(1000);
+  expect(there.scale).toBeCloseTo(CLOSE.scale, 3);
+  expect((await view.printFacts()).rotation).toBe(30);
+  await view.movable(false);
+  await drag();
+  expect(await view.extent()).toEqual(there);
+});
+test('a blank map shows its background and its own layers only', async ({ page, maps }) => {
+  const view = await begin(page);
+  const added = { ...drawn(RED), key: 'mine', added: true };
+  const state: MapState = {
+    ...{ ...STATE, webmap: null, extent: CLOSE, layers: [added] },
+    basemap: { source: { from: 'item', item: BASEMAPS.image }, opacity: 1, grey: false },
+  };
+  expect(await view.open(state)).toBe('done');
+  expect((await view.layers()).map(({ key, problem }) => [key, problem])).toEqual([['mine', null]]);
+  expect(await shareOf(page, RED)).toBeGreaterThan(0.3);
+  expect(maps.requests.some(({ url }) => url.includes('/tile/'))).toBe(true);
+  // A filter leaves only what it keeps.
+  expect(await view.update({ ...state, where: { mine: '1=0' } })).toEqual(['done']);
+  expect(await shareOf(page, RED)).toBe(0);
+});
+test('a map is drawn again when the person is back', async ({ page, portal, maps }) => {
+  const view = await begin(page);
+  const state = { ...STATE, extent: CLOSE, layers: [drawn(RED)] };
+  await view.open(state);
+  maps.tokens.layerDies();
+  portal.oauth.options.failure = 'refused';
+  const far = { ...state, extent: { ...CLOSE, scale: 3_000_000 } };
+  await view.update(far);
+  await expect.poll(() => view.status()).toBe('lost');
+  portal.oauth.options.failure = 'none';
+  await view.signIn();
+  await expect.poll(() => shareOf(page, RED), { timeout: 20_000 }).toBeGreaterThan(0.02);
+  expect((await facts(view, 'zones'))?.problem).toBeNull();
+});
+test('twenty maps, opened and closed, leave nothing', async ({ page, context }) => {
+  const view = await begin(page);
+  const session = await context.newCDPSession(page);
+  await session.send('HeapProfiler.enable');
+  const held = async () => {
+    await session.send('HeapProfiler.collectGarbage');
+    return ((await session.send('Runtime.getHeapUsage')) as { usedSize: number }).usedSize;
+  };
+  const cycle = async () => {
+    expect(await view.open(STATE)).toBe('done');
+    await view.close();
+  };
+  // The SDK keeps what it loads at first.
+  for (let i = 0; i < 5; i++) await cycle();
+  const [before, workers] = [await held(), page.workers().length];
+  for (let i = 0; i < 15; i++) await cycle();
+  expect(page.workers()).toHaveLength(workers);
+  expect(await view.left()).toBe(0);
+  expect((await held()) / before).toBeLessThan(1.1);
+});
+test('an opening that is given up leaves nothing', async ({ page }) => {
+  const view = await begin(page);
+  for (const after of [0, 50, 400]) expect(await view.open(STATE, after)).toBe('AbortError');
+  expect(await view.left()).toBe(0);
+  expect(await view.open(STATE)).toBe('done');
+  expect(await view.picture()).toMatchObject({ width: 680 });
 });
