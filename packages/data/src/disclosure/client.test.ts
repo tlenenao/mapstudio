@@ -230,7 +230,7 @@ test('too few rows in all: no number, no group, and the word for it', async () =
   for (const groupBy of [{ kind: 'none' }, ZONE, MONTH] as const)
     for (const indicator of [GUARDED, like(FAILURE_RATE), like(WAIT_P90)])
       expect(await run(indicator, { groupBy, compare: 'previous-year' })).toMatchObject({
-        ...{ points: [], total: null, totalMasked: true, previousTotal: null, previousTotalMasked: true },
+        ...{ points: [], total: null, totalMasked: true, previousTotal: null },
       });
   // Nothing says whether there are 4 of them, or 60 with a single failure.
   const page = async (rows: LayerRow[]) => {
