@@ -6,6 +6,7 @@ import {
   type DataResult,
   type GroupBy,
   type Indicator,
+  MAX_ZONES,
   MIN_PROTECTED_SPREAD_ROWS,
   orderShown,
   type SimpleMeasure,
@@ -33,8 +34,8 @@ export type ComputeInput = {
 
 export const NONE = '__none__';
 export const OTHERS = '__others__';
-// The most a DataResult can hold.
-const MAX_POINTS = 1000;
+// The most periods in a result.
+const MAX_PERIODS = 1000;
 const MIN_SPREAD_ROWS = 5;
 
 const unexpected = () => new DataError('unexpected');
@@ -283,7 +284,7 @@ export function compute({
     const range = ranges[series];
     if (by.kind !== 'time' || !range) return [];
     const keys = bucketsOf(range, by.unit).map(({ key }) => key);
-    if (keys.length > MAX_POINTS) throw new DataError('refused', 'too-many-rows');
+    if (keys.length > MAX_PERIODS) throw new DataError('refused', 'too-many-rows');
     return keys;
   }
 
@@ -424,6 +425,9 @@ export function compute({
       const [first, second] = [sizeOf(a), sizeOf(b)];
       return first === second ? (a < b ? -1 : 1) : second - first;
     });
+    // A map without some of its zones, or with others together, would be a wrong one.
+    if (by.kind === 'dimension' && by.limit > MAX_ZONES && codes.length > by.limit)
+      throw new DataError('refused', 'too-detailed');
     const current = judge(axis, 'current', codes);
     const previous = compare === 'none' ? null : judge(axis, 'previous', codes);
     const arranged = (keys: readonly string[], cut = false) => ({

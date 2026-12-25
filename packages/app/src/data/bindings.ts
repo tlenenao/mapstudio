@@ -9,8 +9,10 @@ import {
   type Entity,
   type Indicator,
   inputOf,
+  MAX_ZONES,
   neutralOptions,
   type Period,
+  type ZoneShapes,
 } from '@mapstudio/core';
 
 /** A block that asks for data. Not a table typed on the page, which no screen draws yet. */
@@ -27,6 +29,8 @@ export type Loaded = {
   others: readonly DataResult[];
   // Named after what it is: « Son secteur ». Null: none is asked, there is nothing wider, or it failed.
   reference: DataResult | null;
+  // The contours of the zones of a map. Without them: it is not one, or they failed.
+  shapes?: ZoneShapes;
 };
 
 export type BlockData =
@@ -71,6 +75,15 @@ export function asksOf(
     reference,
     ...asked
   } = block.data.request;
+  // A zone left out of a map would look like one without data: they are all asked for, and the rows without a zone.
+  if (block.type === 'chart' && block.kind === 'schematic-map' && asked.groupBy.kind === 'dimension')
+    asked.groupBy = { ...asked.groupBy, limit: MAX_ZONES + 1 };
+  // The one of a single map draws nothing: crossed with every zone, it would take long, and protect more of them.
+  if (
+    block.type === 'chart' &&
+    (block.kind === 'locator-map' || (block.kind === 'schematic-map' && !block.options.multiples))
+  )
+    asked.splitBy = null;
   const ask = (role: Ask['role'], ref: string, changes: Partial<DataRequest> = {}): Ask => ({
     ...{ role, ref, period, entity, indicator: indicators.get(ref) },
     request: { ...asked, indicator: ref, with: [], reference: null, ...changes },
@@ -100,8 +113,10 @@ export const markOf = (one: ChartOptions['annotations'][number]) => {
   return one.kind;
 };
 
-export const chartInputOf = ({ result, others, reference }: Loaded, options: ChartOptions): ChartInput =>
-  inputOf(result, { others, reference, options });
+export const chartInputOf = (
+  { result, others, reference, shapes }: Loaded,
+  options: ChartOptions,
+): ChartInput => inputOf(result, { others, reference, shapes: shapes ?? null, options });
 /** What a block draws: only a chart has every option, and the target of a key figure is one of them. */
 export const inputIn = (block: DataBlock, loaded: Loaded): ChartInput =>
   chartInputOf(

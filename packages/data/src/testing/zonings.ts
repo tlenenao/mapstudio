@@ -1,7 +1,7 @@
 /** Two invented zonings: seven zones in two sectors, and the repairs made there. */
 import type { Indicator, Zoning } from '@mapstudio/core';
 import { REPAIRS } from './indicators.ts';
-import { answerQuery, type LayerRow } from './layer.ts';
+import { answerQuery, type LayerRow, SHAPE } from './layer.ts';
 
 const SERVICES = 'https://portal.example/server/rest/services/Synthetic';
 const RESIDENTS = {
@@ -50,6 +50,26 @@ export const SECTOR_ROWS: LayerRow[] = [
   { OBJECTID: 1, code: 'S1', name: 'Nord' },
   { OBJECTID: 2, code: 'S2', name: 'Sud' },
 ];
+/** The same rows with a square each, 10 km wide, three to a line. */
+export const drawn = (rows: readonly LayerRow[]): LayerRow[] =>
+  rows.map((row, i) => {
+    const [x, y] = [600_000 + 10_000 * (i % 3), 200_000 + 10_000 * Math.floor(i / 3)];
+    const [right, top] = [x + 10_000, y + 10_000];
+    return {
+      ...row,
+      [SHAPE]: {
+        rings: [
+          [
+            [x, y],
+            [x, top],
+            [right, top],
+            [right, y],
+            [x, y],
+          ],
+        ],
+      },
+    };
+  });
 
 /** The repairs, with their sector, which may be compared with that of the zone or with everything. */
 export const LOCATED: Indicator = {

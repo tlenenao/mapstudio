@@ -73,8 +73,9 @@ test('a chart starts with a question, and one step takes it away', async ({ page
   await expect(button(page, 'Qui est devant ?')).toBeVisible();
   await expect(blocks(page)).toHaveCount(0);
   await isRefused(button(page, 'Où ?'));
+  // The zoning of these groups has no contours.
   await expect(button(page, 'Où ?')).toHaveAccessibleDescription(
-    'Les cartes ne sont pas encore disponibles.',
+    /n’a pas de contours.* Choisissez un autre indicateur/,
   );
   await button(page, 'Où ?').click({ force: true });
   await expect(blocks(page)).toHaveCount(0);

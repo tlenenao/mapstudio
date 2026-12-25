@@ -29,3 +29,4 @@ export * from './style.ts';
 export * from './text.ts';
 export * from './theme.ts';
 export * from './units.ts';
+export * from './zones.ts';
