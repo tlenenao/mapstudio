@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { request as httpRequest, type IncomingMessage } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { DEFAULT_THEME, type Definition, type ExportOutput } from '@mapstudio/core';
 import { sql } from 'kysely';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -295,6 +297,43 @@ describeWithDatabase('the exports', () => {
     );
     expect(await warned('transparency-shift,secret detail')).toBe('transparency-shift');
     expect(await warned('secret detail')).toBeUndefined();
+  });
+
+  test('the whole file, though the answer of the renderer is collected before the file is read', async () => {
+    const { username, url } = await person();
+    const file = Buffer.alloc(200_000, 1);
+    const server = createServer((_, response) => response.setHeader('content-length', file.length).end(file));
+    await once(server.listen(0, '127.0.0.1'), 'listening');
+    const { port } = server.address() as AddressInfo;
+    let held: Promise<unknown> = Promise.resolve();
+    renderer.answer = async () => {
+      // The service looks for room before it reads the file: it waits here.
+      await new Promise<void>((locked) => {
+        held = database.transaction().execute(async (trx) => {
+          await sql`lock table files in access exclusive mode`.execute(trx);
+          locked();
+          await sql`select pg_sleep(0.2)`.execute(trx);
+        });
+      });
+      return globalThis.fetch(`http://127.0.0.1:${port}`);
+    };
+    setFlagsFromString('--expose-gc');
+    const collecting = setInterval(runInNewContext('gc'), 1);
+    try {
+      const { statusCode, rawPayload } = await send(username, url);
+      expect([statusCode, rawPayload.length]).toEqual([200, file.length]);
+      await held;
+    } finally {
+      clearInterval(collecting);
+      setFlagsFromString('--no-expose-gc');
+      server.close();
+    }
+  });
+  test('an empty file is a failure, and leaves no trace', async () => {
+    const { username, url } = await person();
+    renderer.answer = async () => fileOf(Buffer.alloc(0), 9);
+    expect((await send(username, url)).statusCode).toBe(503);
+    expect(await rows(username)).toEqual([]);
   });
 
   test('30 exports a day for each person', async () => {
