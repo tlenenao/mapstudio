@@ -196,6 +196,7 @@ export function hide({ cells, equations, isPartial }: Model, places: Iterable<Pl
     place.masked = true;
     place.rows = rowsHidden(place);
   }
+  for (const { compared } of all) if (compared) compared.rows = [];
   const isSaid = (cell: Cell) => cell.places.some(({ masked, says }) => !masked && says.includes(cell));
   for (const { says } of all)
     for (const cell of says) {
@@ -575,6 +576,8 @@ export function modelOf(
             partsOf(1),
           );
           if (now) now.compared = before;
+          // Hidden with its point, even when there was nothing.
+          if (masked && before) before.rows = [];
         }
       });
     }
@@ -599,28 +602,26 @@ export function modelOf(
       return slot && cellAt(count, alone(slot));
     };
     const leastOf = (part: Part) => (part && 'value' in part && typeof part.value !== 'string' ? 2 : 1);
-    if (!compared)
-      for (const { field, parts } of columns ? [rows, columns] : [rows])
-        for (const [part] of field === null ? [] : parts) {
-          const cell = rowsOf(part, false);
-          if (cell) cell.least = Math.max(cell.least, leastOf(part));
+    for (const [name, axis, cells] of [
+      ['row', rows, result.points.map((point) => [point])],
+      ['column', columns, (result.series ?? []).map(({ points }) => points)],
+    ] as const)
+      cells.forEach((points, rank) => {
+        const part = axis?.parts[rank]?.[0];
+        if (!axis || axis.field === null || !part) return;
+        const now = rowsOf(part, false);
+        if (!compared) {
+          if (now) now.least = Math.max(now.least, leastOf(part));
+          return;
         }
-    else if (columns && columns.field !== null)
-      result.series?.forEach(({ points }, series) => {
-        // The points of a list tell it themselves.
+        // A number that is shown tells it itself.
         if (points.some(({ value, previous }) => value || previous)) return;
-        const [part] = columns.parts[series] as readonly [Part, Part];
-        const both = [rowsOf(part, false), rowsOf(part, true)].flatMap((cell) => cell ?? []);
-        const slot = { layer, from, range: null, where: new Map() };
-        const [one, more] = ['one', 'more'].map((name) =>
-          newCell(`${name} ${JSON.stringify([block, series])}`, slot, 'other'),
-        ) as [Cell, Cell];
-        one.value = leastOf(part);
-        const terms = [
-          ...both.map((cell) => ({ cell, by: 1 })),
-          { cell: more, by: -1 },
-          { cell: one, by: -1 },
-        ];
+        const both = [now, rowsOf(part, true)].flatMap((cell) => cell ?? []);
+        // Of no layer: its number is not one that a page may show.
+        const slot = { layer: '', from, range: null, where: new Map() };
+        const either = newCell(`${name} ${JSON.stringify([block, rank])}`, slot, 'count');
+        either.least = leastOf(part);
+        const terms = [...both.map((cell) => ({ cell, by: 1 })), { cell: either, by: -1 }];
         equations.push({ terms, total: null, quotient: null });
       });
 

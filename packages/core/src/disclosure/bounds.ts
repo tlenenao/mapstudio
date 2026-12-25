@@ -3,8 +3,9 @@
 export type Unknown = {
   // The least that it can be.
   low: number;
-  // The same, as long as the others allow it.
+  // The same, as long as the others allow it: what the numbers that are shown say, then what is only supposed.
   more?: number;
+  supposed?: number;
   // It is a multiple of this. 0: any number.
   step: number;
 };
@@ -135,8 +136,8 @@ function answerOf(
   const read = sized(given, all);
   if (!read) return null;
   const { units, rows } = read;
-  const some = given.map(({ low, more = 0, step }, rank) => ({
-    ...{ low, more, step },
+  const some = given.map(({ low, more = 0, supposed = 0, step }, rank) => ({
+    ...{ low, more: Math.max(low, more), supposed: Math.max(low, more, supposed), step },
     unit: units[rank] as number,
   }));
   const tableOf = (unknowns: readonly Measured[], of: readonly Sized[]): Table =>
@@ -157,24 +158,27 @@ function answerOf(
     const bounded = rows.filter(({ value }) => !Number.isNaN(value));
     // The mean of whole values has at least the denominator of its fraction; with other values, only 1. And when the
     // least values cannot all be right, some of them are 0.
-    const whole = some.map((one) =>
-      one.low > 0 ? { ...one, low: Math.max(one.low, one.more, one.step) } : one,
-    );
+    const whole = some.map((one) => ({
+      ...one,
+      low: one.supposed > 0 ? Math.max(one.supposed, one.step) : 0,
+    }));
+    const sure = some.map((one) => ({ ...one, low: one.more }));
+    const ones = some.map((one) => ({ ...one, low: Math.max(one.low, Math.min(1, one.supposed)) }));
     const solved = (of: readonly Sized[]) => {
-      for (const least of [whole, some, zeros]) {
+      for (const least of [whole, sure, ones, zeros]) {
         const next = pinnedTogether(least, tableOf(least, of), budget);
         if (next) return next;
       }
       return null;
     };
-    const sure = [...bounded];
+    const learnt = [...bounded];
     let answer: Map<number, number> | null = null;
     // A single multiple between two bounds is a value to go on with.
-    for (let next = solved(sure); next; next = solved(sure)) {
+    for (let next = solved(learnt); next; next = solved(learnt)) {
       answer = next.found;
       if (next.rounded.length === 0) break;
       for (const rank of next.rounded)
-        sure.push({ terms: [[rank, 1]], value: answer.get(rank) as number, unit: 1 });
+        learnt.push({ terms: [[rank, 1]], value: answer.get(rank) as number, unit: 1 });
     }
     const isExact = answer !== null && rows.every(({ value }) => !Number.isNaN(value));
     const found = [...(isExact ? [] : determined(tableOf(zeros, rows), budget)), ...(answer ?? [])];

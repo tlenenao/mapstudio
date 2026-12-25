@@ -285,21 +285,26 @@ function toMask(
   const isUseful = usefulOf(cells);
   // The fewest rows that readers know of.
   const leasts = new Map<Cell, number>();
+  // The same that they suppose: in a block of several indicators, what is named or hidden for one of them may be a 0 of
+  // another one.
+  const supposed = new Map(cells.map((cell) => [cell, cell.least]));
   for (const { places } of cells)
-    for (const { rows } of places)
-      for (const [cell, least] of rows) leasts.set(cell, Math.max(least, leasts.get(cell) ?? cell.least));
-  let solved = solve(equations, isUseful, leasts, budget);
+    for (const { rows, masked } of places) {
+      const known = masked ? supposed : leasts;
+      for (const [cell, least] of rows) known.set(cell, Math.max(least, known.get(cell) ?? 0));
+    }
+  let solved = solve(equations, isUseful, leasts, supposed, budget);
   // What is found to have a value has rows.
   for (let more = true; more; ) {
     more = false;
     const foundOf = (cell: Cell) => cell.value ?? solved.known.get(cell);
     for (const cell of cells) {
-      if (foundOf(cell) !== undefined || (leasts.get(cell) ?? cell.least) > 0) continue;
+      if (foundOf(cell) !== undefined || (leasts.get(cell) ?? 0) > 0) continue;
       if (!cell.inside.some((one) => (foundOf(one) ?? 0) !== 0)) continue;
       leasts.set(cell, 1);
       more = true;
     }
-    if (more) solved = solve(equations, isUseful, leasts, budget);
+    if (more) solved = solve(equations, isUseful, leasts, supposed, budget);
   }
   const { known, via, unchecked } = solved;
   const whole = new Set(
@@ -407,6 +412,7 @@ function solve(
   equations: readonly Equation[],
   isUseful: (cell: Cell) => boolean,
   rowsOf: ReadonlyMap<Cell, number>,
+  supposed: ReadonlyMap<Cell, number>,
   budget: Budget,
 ) {
   const known = new Map<Cell, number>();
@@ -493,11 +499,11 @@ function solve(
         // The values of a mean may not be whole.
         leasts.set(cell, equation.quotient?.parts?.top.kind === 'count' ? (steps.get(cell) as number) : 1);
       });
-  const leastOf = (cell: Cell) => (cell.kind === 'count' ? (rowsOf.get(cell) ?? cell.least) : 0);
   const { found, unchecked } = pinned(
     inside.map((cell) => ({
-      low: leasts.get(cell) ?? Math.min(1, leastOf(cell)),
-      more: leastOf(cell),
+      low: leasts.get(cell) ?? 0,
+      more: (cell.kind === 'count' && rowsOf.get(cell)) || 0,
+      supposed: (cell.kind === 'count' && supposed.get(cell)) || 0,
       step: cell.kind === 'count' ? (steps.get(cell) ?? 1) : 0,
     })),
     useful.map(({ equation, unknowns }) => ({

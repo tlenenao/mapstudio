@@ -562,6 +562,40 @@ describe('a group that is named has rows', () => {
     expect(maskedIn(page(hidden))).not.toEqual({});
   });
 
+  test('a row of a comparison, in one of the two periods', () => {
+    const february = { from: '2020-02-01', to: '2020-02-29' };
+    const january = { from: '2020-01-01', to: '2020-01-31' };
+    const hidden = { value: null, previous: null, masked: true } as const;
+    const list = (...keys: string[]) =>
+      block(at3(REPAIRS), {
+        ...{ compare: 'previous-period', period: february, previousPeriod: january },
+        ...{ total: null, totalMasked: true, previousTotal: null, previousTotalMasked: true },
+        points: [
+          { key: 'A', label: 'A', value: 0, previous: null, previousMasked: true },
+          ...keys.map((key) => ({ key, label: key, ...hidden })),
+        ],
+      });
+    const page = (count: number, ...keys: string[]) => ({
+      list: list(...keys),
+      quarter: figure(at3(REPAIRS), count, { period: QUARTER_1 }),
+    });
+    // 3 repairs in 3 zones: A in January, B and C in February, nothing in March.
+    expect(maskedIn(page(3, 'B', 'C'))).not.toEqual({});
+    expect(maskedIn(page(4, 'B', 'C'))).toEqual({});
+    // « Autres » are two of them.
+    expect(maskedIn(page(4, 'B', '__others__'))).not.toEqual({});
+  });
+
+  test('what a hidden point is compared with may be nothing', () => {
+    const hidden = { value: null, previous: null, masked: true } as const;
+    const points = ['A', 'B', 'C'].map((key) => ({ key, label: key, ...hidden }));
+    const versus = { compare: 'previous-year', period: YEAR } as const;
+    const totals = { total: null, totalMasked: true, previousTotal: 0 } as const;
+    // 1, 1 and 1, none of them in 2019: to suppose the reverse must not hide the rest.
+    const list = block(at3(REPAIRS), { ...versus, ...totals, points });
+    expect(maskedIn({ list, count: figure(at3(REPAIRS), 3) })).not.toEqual({});
+  });
+
   const HALF = { from: '2020-01-01', to: '2020-06-30' };
   const inJanuary = { period: { from: '2020-01-01', to: '2020-01-31' } };
   const costs = (...values: (number | null)[]) =>
