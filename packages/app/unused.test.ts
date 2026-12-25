@@ -60,6 +60,7 @@ test('a part to leave out that is in no file stops the build', async () => {
 test.each([
   'zod/v4/classic/schemas.js',
   'zod/v4/locales/en.js',
+  'zod/v4/core/errors.js',
   'prosemirror-history/dist/index.js',
   '@tanstack/query-core/build/modern/mutationCache.js',
   '@tanstack/query-core/build/modern/infiniteQueryBehavior.js',

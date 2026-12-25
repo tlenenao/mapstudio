@@ -18,7 +18,7 @@ const replaced = (source: string, parts: readonly Part[]): string =>
   parts.reduce((text, [what, by]) => instead(text, what, by), source);
 // The methods of the schemas of Zod that no schema of ours calls. The formats also have their function: `z.uuid()`.
 const METHODS =
-  'and catch exactOptional nonoptional prefault readonly describe meta exactPartial required encode decode encodeAsync decodeAsync safeEncode safeDecode safeEncodeAsync safeDecodeAsync email jwt emoji guid uuid uuidv4 uuidv6 uuidv7 nanoid cuid cuid2 ulid base64 base64url xid ksuid ipv4 ipv6 cidrv4 cidrv6 e164 datetime duration'.split(
+  'and catch exactOptional nonoptional prefault readonly describe meta exactPartial required encode decode encodeAsync decodeAsync safeEncode safeDecode safeEncodeAsync safeDecodeAsync email jwt emoji guid uuid uuidv4 uuidv6 uuidv7 nanoid cuid cuid2 ulid base64 base64url xid ksuid ipv4 ipv6 cidrv4 cidrv6 e164 datetime duration time lowercase uppercase normalize toUpperCase slugify includes startsWith endsWith isOptional isNullable nullish or with apply brand register overwrite parseAsync safeParseAsync validateAsync keyof passthrough loose strict strip catchall merge safeExtend omit rest step safe finite'.split(
     ' ',
   );
 // The commands of TipTap that neither its keys nor ours ask for.
@@ -52,6 +52,20 @@ export const UNUSED: [RegExp, (source: string) => string][] = [
         source,
         /^export default function \(\) \{\s*return \{\s*localeError: error\(\),\s*\};\s*\}/m,
         'export default () => ({ localeError: ({ code }) => code });',
+      ),
+  ],
+  // Its two other forms of the problems: ours reads the list.
+  [
+    /[/\\]zod[/\\]v4[/\\]core[/\\]errors\.js$/,
+    (source) =>
+      replaced(
+        source,
+        ['flattenError', 'formatError'].map(
+          (name): Part => [
+            new RegExp(`^export function ${name}\\([\\s\\S]*?^}`, 'm'),
+            `export function ${name}() ${REFUSE}`,
+          ],
+        ),
       ),
   ],
   // Its schemas of objects that write their own code: `jitless`, in core, already turns them into the plain ones. And what
@@ -119,8 +133,8 @@ export const UNUSED: [RegExp, (source: string) => string][] = [
         ),
       ]),
   ],
-  // The options of the older versions of ArcGIS REST JS, and the servers that want the cookies of the browser: the data
-  // client uses neither.
+  // Requests of the REST library: only `rawRequest` is called, with none of its former options, and the list of the servers
+  // that need a first request for their cookies, which only `request` fills, stays empty.
   [
     /[/\\]arcgis-rest-request[/\\]dist[/\\]esm[/\\]utils[/\\]warn-deprecated-request-options\.js$/,
     (source) =>
@@ -144,8 +158,12 @@ export const UNUSED: [RegExp, (source: string) => string][] = [
     (source) =>
       only(
         source,
-        /^export function isNoCorsRequestRequired\(/m,
-        `export const isNoCorsDomain = () => false;\nexport const isNoCorsRequestRequired = () => false;\n${refuse(['sendNoCorsRequest', 'registerNoCorsDomains', 'getRegisteredNoCorsDomains'])}`,
+        /^export function isNoCorsDomain\(/m,
+        [
+          'export const isNoCorsDomain = () => false;',
+          'export const isNoCorsRequestRequired = () => false;',
+          refuse(['getRegisteredNoCorsDomains', 'registerNoCorsDomains', 'sendNoCorsRequest']),
+        ].join('\n'),
       ),
   ],
   // What React Aria does for a list whose lines are dragged, or that asks for more of them at its end: ours have neither. And
