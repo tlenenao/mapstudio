@@ -6,6 +6,7 @@ import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { deflateSync, inflateSync } from 'node:zlib';
 import {
   type ComputedDocument,
+  drawnRuns,
   type FrozenParagraph,
   heaviestMap,
   isCut,
@@ -244,7 +245,9 @@ function readTexts(tags: PDFDict[], document: ComputedDocument): void {
     // Chromium gives a tag of its own to each run.
     const pieces = tagsIn(text).filter((piece) => kidsOf(piece).every((kid) => !tagOf(kid, piece)));
     const runs = lines.flatMap(({ runs }, j) =>
-      runs.flatMap((run, k) => (isPrinted(run) ? [k === runs.length - 1 && isCut(runs, lines[j + 1])] : [])),
+      drawnRuns(runs).flatMap((run, k, { length }) =>
+        isPrinted(run) ? [k === length - 1 && isCut(runs, lines[j + 1])] : [],
+      ),
     );
     if (pieces.length < runs.length)
       throw new Error(`Text ${i + 1} only has ${pieces.length} of its ${runs.length} pieces`);

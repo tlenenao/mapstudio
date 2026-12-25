@@ -1,6 +1,6 @@
 // Checks the printer profile on a page of Chromium, with the real Ghostscript, both of the render image:
 //   node scripts/pdf-checks/printer.mjs [folder for the files] [name of an export in this folder]...
-// Each export is there twice: `<name>.pdf` for a printer, `<name>-standard.pdf`. See run.mjs.
+// Beside each `<name>.pdf`: `<name>-standard.pdf`, the PDF to share, and `<name>.json`, their document. See run.mjs.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -255,6 +255,27 @@ for (const name of process.argv.slice(3)) {
       );
     assert.ok(inked < 0.02, `${(100 * inked).toFixed(1)} % of the band`);
     return `${marks.length} marks`;
+  });
+  const document = JSON.parse(readFileSync(join(folder, `${name}.json`), 'utf8'));
+  check(`${name}: black text uses the black ink alone`, () => {
+    const lines = document.pages[0].blocks.flatMap(({ rect, content }) =>
+      (content.kind === 'text' ? content.paragraphs : (content.caption ?? []))
+        .filter(({ style }) => style.color === '#000000')
+        .flatMap(({ y, style, lines }) =>
+          lines.map(({ x, width, baseline }) => {
+            // The height of a small letter.
+            const height = 0.45 * style.size * (25.4 / 72);
+            return [rect.x + x, rect.y + y + baseline - height, width, height];
+          }),
+        ),
+    );
+    for (const line of lines) {
+      const seen = inks.inside(line);
+      // Some texts are over a colour.
+      const dark = seen.filter(([, , , k]) => k > 50);
+      assert.ok(dark.length > 0 && dark.every(([c, m, y]) => c + m + y === 0), `at ${line}`);
+    }
+    return `${lines.length} lines`;
   });
   check(`${name}: the background goes to the edge of the bleed`, () =>
     near(inks.at([-BLEED, -BLEED, 1, 1]), inks.at([1, 1, 1, 1])),

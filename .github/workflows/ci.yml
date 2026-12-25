@@ -141,7 +141,7 @@ jobs:
       - run: node scripts/pdf-checks/tags.mjs pdf-checks/accessible/{a4,a3,square,maps}.pdf
         if: ${{ !cancelled() }}
       - run: >-
-          node scripts/pdf-checks/verapdf.mjs pdf-checks/accessible/{a4,a3,square,maps}.pdf
+          node scripts/pdf-checks/verapdf.mjs pdf-checks/accessible/{a4,a3,square,maps,varied-*}.pdf
           --refused pdf-checks/accessible/raw.pdf
         if: ${{ !cancelled() }}
       - run: cat pdf-checks/summary.md >> "$GITHUB_STEP_SUMMARY"

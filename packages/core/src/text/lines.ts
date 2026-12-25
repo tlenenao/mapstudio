@@ -32,6 +32,19 @@ export function isCut(runs: readonly TextRun[], next: FrozenLine | undefined): b
     /^\p{L}/u.test(next.runs[0]?.text ?? '')
   );
 }
+/**
+ * The runs of a line as they are drawn: the spaces at its end go with the run before them, whatever their marks. Alone,
+ * they can be wholly outside the frame of the text: Chromium then leaves them out of a PDF, and their tag with them.
+ */
+export function drawnRuns(runs: readonly TextRun[]): TextRun[] {
+  const drawn = [...runs];
+  while (drawn.length > 1 && drawn.at(-1)?.text.trim() === '') {
+    const { text } = drawn.pop() as TextRun;
+    const before = drawn.pop() as TextRun;
+    drawn.push({ ...before, text: before.text + text });
+  }
+  return drawn;
+}
 // Lines put end to end, words whole again.
 const joinLines = (lines: readonly FrozenLine[]): TextRun[] =>
   lines.flatMap(({ runs }, i) => (isCut(runs, lines[i + 1]) ? runs.slice(0, -1) : runs));

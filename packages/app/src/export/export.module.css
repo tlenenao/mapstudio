@@ -20,12 +20,12 @@
   color: var(--ms-color-text);
 
   @media (max-width: 45rem) {
-    /* The whole screen scrolls: it takes its own room after the bar, and follows. */
-    position: sticky;
-    inset: var(--ms-space-3) auto;
+    /* The whole screen scrolls, and this with it: in view all the time, it would hide the page of a small window. */
+    position: static;
     flex: none;
     align-self: flex-end;
-    max-height: calc(100vh - 6rem);
+    /* Under the bar, or nearly the whole of a very low window. */
+    max-height: max(100vh - 6rem, min(16rem, 100vh - 1rem));
   }
   & p,
   & h2,

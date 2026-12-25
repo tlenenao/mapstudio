@@ -31,3 +31,11 @@
 Quand aucun navigateur n'est ouvert, [ADR-68](0068-line-breaks-without-browser.md) s'applique.
 
 **Non vérifié** : poste Windows 11 réel (l'essai a tourné sur un Windows Server hébergé) ; avant-dernières versions d'Edge et de Chrome ; polices de la charte, italique, chiffres tabulaires ; césure par motifs, les césures d'essai étant écrites à la main ; texte des graphiques, cartes et tableaux ; balisage du PDF et conversion PDF/X-4 d'un document figé ; image de rendu complète.
+
+## Contrôle croisé (tâche 1.18)
+
+Un même document est exporté en PDF standard, accessible et imprimeur : quatre pages de référence et douze pages tirées d'une graine fixe, à chaque passage de la CI. Les lignes figées portent le même texte dans les trois fichiers. Chacune est à moins de 0,5 mm du document et à 0,1 mm au plus du PDF standard ; écart mesuré : 0,005 mm au plus pour l'imprimeur, 0,000 mm pour l'accessible.
+
+Chromium cale chaque texte sur un pixel entier : un format décalé d'un nombre non entier de pixels déplace les textes de 0,212 mm. Le format se déplace donc par une transformation.
+
+**Toujours non vérifié** : poste Windows 11 réel, lecture dans Acrobat.
