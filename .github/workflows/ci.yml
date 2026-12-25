@@ -70,14 +70,14 @@ jobs:
     steps:
       - run: test "$RESULT" = success
         env: { RESULT: "${{ needs.unit-tests.result }}" }
-  # On two machines: the whole suite no longer fits in the time of one.
+  # On three machines: the whole suite no longer fits in the time of two.
   browser-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
-      # Two halves, then what measures a time, with nothing beside it.
-      matrix: { part: [1, 2, speed] }
+      # Three thirds, then what measures a time, with nothing beside it.
+      matrix: { part: [1, 2, 3, speed] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -91,7 +91,7 @@ jobs:
       - if: matrix.part == 1
         run: node scripts/weights.mjs packages/app/dist --pending src/icons/data.json
       - if: matrix.part != 'speed'
-        run: pnpm exec playwright test --project=parts --project=scenarios --shard=${{ matrix.part }}/2
+        run: pnpm exec playwright test --project=parts --project=scenarios --shard=${{ matrix.part }}/3
       - if: matrix.part == 'speed'
         run: pnpm exec playwright test --project=speed --workers=1
   # Required check. Without its condition, it would be skipped after a failure, and GitHub counts a skipped job as passing.
