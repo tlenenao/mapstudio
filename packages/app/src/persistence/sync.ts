@@ -155,7 +155,9 @@ function upgrade(found: Draft, count = 0, revision = found.base.revision): Known
     .map((key) => ({ op: 'replace', path: `/${key}`, value: definition[key] }) as JsonPatch);
   const last = pending.at(-1);
   // Its identifier too: `persist` recognises by it the draft that this one replaces.
-  const waiting = last && patches.length > 0 ? [{ ...last, patches }] : [];
+  // Of the assistant only when all of them are: the person made at least a part of a mixed change.
+  const { author } = pending.slice(count).find(({ author }) => author?.kind !== 'assistant') ?? last ?? {};
+  const waiting = last && patches.length > 0 ? [{ ...last, author: author ?? last.author, patches }] : [];
   return { draft: { ...rest, base, pending: waiting, batch: null }, definition, found };
 }
 /** What the storage holds, when it is a draft that still gives a definition. */
@@ -328,11 +330,13 @@ export function createSync(
     return writes;
   }
 
-  /** As many changes as one request takes. A change too large alone leaves alone: never cut. */
+  /** As many changes of one author as one request takes. A change too large alone leaves alone: never cut. */
   function prepare(): void {
     if (left) return;
     let count = Math.min(1, pending.length);
-    while (count < pending.length && fits(pending.slice(0, count + 1))) count++;
+    const isSame = ({ author }: Waiting) => author.kind === pending[0]?.author.kind;
+    while (count < pending.length && isSame(pending[count] as Waiting) && fits(pending.slice(0, count + 1)))
+      count++;
     // One identifier for one content, always: the service answers a known one without looking at the changes.
     if (count !== (batch?.count ?? 0)) batch = count === 0 ? null : { changeId: newId(), count };
   }
@@ -358,6 +362,8 @@ export function createSync(
       schemaVersion: definition.schemaVersion,
       // `toWellFormed`: the cut may fall inside a character, and the service would refuse the half.
       label: (changes.at(-1) as Waiting).label.slice(0, MAX_LABEL).toWellFormed(),
+      // A draft of the storage may lack an author.
+      assistant: changes[0]?.author?.kind === 'assistant',
       patches: patchesOf(changes),
       layout: sent,
     };

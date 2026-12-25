@@ -23,6 +23,8 @@ export const changeRequestSchema = request(
     schemaVersion: z.int().default(1),
     // 200 characters, and room for « Annuler : » or « Rétablir : ».
     label: textSchema(240),
+    // The assistant proposed it, and the person accepted it. An application that is already open does not say it.
+    assistant: z.boolean().default(false),
     patches: z.array(patchSchema).min(1).max(MAX_PATCHES, { abort: true }),
     // Null: unchanged.
     layout: frozenLayoutSchema.nullable(),

@@ -33,6 +33,8 @@ export type Database = {
     revision: number;
     change_id: string;
     author: string;
+    /** The author accepted what the assistant proposed. */
+    assistant: ColumnType<boolean, boolean | undefined>;
     label: string;
     patches: Json<JsonPatch[]>;
     created_at: Date;
