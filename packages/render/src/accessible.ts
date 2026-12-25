@@ -6,6 +6,7 @@ import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { deflateSync, inflateSync } from 'node:zlib';
 import {
   type ComputedDocument,
+  type ComputedPage,
   drawnRuns,
   type FrozenParagraph,
   heaviestMap,
@@ -19,6 +20,7 @@ import {
   PDFHexString,
   PDFName,
   type PDFObject,
+  type PDFPage,
   PDFRawStream,
   PDFRef,
   PDFString,
@@ -32,7 +34,7 @@ import { runThread } from './thread.ts';
 export type { ArchiveFacts };
 
 const name = PDFName.of;
-// All that the page is made of, together. Read at about 10 MB per second.
+// All that the pages are made of, together. Read at about 10 MB per second.
 const MAX_UNPACKED = 32 * 1024 * 1024;
 const TOO_HEAVY = new Set(['ERR_WORKER_OUT_OF_MEMORY', 'ERR_BUFFER_TOO_LARGE'] as (string | undefined)[]);
 
@@ -132,19 +134,17 @@ export function markArtifacts(
   return { content: content + source.slice(copied), tagged, pieces };
 }
 // The page, and the drawings it is made of. Without tags, a drawing is an artifact as a whole: it stays as it is.
-// Gives the pieces that the tags can name, with the stream that holds each.
-function markPage(page: PDFDict): Set<string> {
+// Gives the pieces that the tags can name, with the stream that holds each. `read` and `size` are those of all the pages.
+// `read`: whether each drawing holds tags. Null: its reading is not over.
+function markPage(page: PDFDict, read: Map<PDFRef, boolean | null>, size: { left: number }): Set<string> {
   const { context } = page;
   const pieces = new Set<string>();
-  // Whether each one holds tags. Null: its reading is not over.
-  const read = new Map<PDFRef, boolean | null>();
-  let left = MAX_UNPACKED;
   const unpack = (stream: PDFRawStream) => {
     const bytes =
       stream.dict.get(name('Filter')) === name('FlateDecode')
-        ? inflateSync(stream.contents, { maxOutputLength: Math.max(left, 1) })
+        ? inflateSync(stream.contents, { maxOutputLength: Math.max(size.left, 1) })
         : decodePDFRawStream(stream).decode();
-    left -= bytes.length;
+    size.left -= bytes.length;
     return bytes;
   };
   const mark = (ref: PDFObject | undefined, dict: PDFDict): boolean => {
@@ -214,27 +214,54 @@ function wrapBody(item: PDFDict): void {
   item.set(name('K'), context.obj([...kidsOf(item).filter((kid) => !lines.includes(kid)), ref]));
 }
 
-// Each tag must hold what it names: Chromium says nothing of what it drops.
-function checkPieces(tags: PDFDict[], pieces: Set<string>, page: PDFDict): void {
-  for (const tag of tags)
+// As Chromium writes them. The only tags that can hold several pages.
+const GROUPS = ['Document', 'NonStruct'];
+/**
+ * Each tag must hold what it names, on the page that it says: Chromium says nothing of what it drops. A tag without a
+ * page is on that of its parent. Gives the number of the page of each tag, from 0: the first one for a group.
+ */
+function placeTags(root: PDFDict, pages: PDFPage[], pieces: Set<string>[]): Map<PDFDict, number> {
+  const places = new Map<PDFDict, number>();
+  let last = 0;
+  const place = (tag: PDFDict, inherited?: PDFObject): Set<number> => {
+    const own = tag.get(name('Pg')) ?? inherited;
+    const held = new Set<number>();
+    let isGroup = GROUPS.includes(typeOf(tag));
     for (const kid of kidsOf(tag)) {
-      if (tagOf(kid, tag)) continue;
+      const child = tagOf(kid, tag);
+      if (child) {
+        for (const at of place(child, own)) held.add(at);
+        continue;
+      }
+      isGroup = false;
       const piece = tag.context.lookup(kid);
-      const [holder, number] =
+      const [ref, stream, number] =
         piece instanceof PDFDict
-          ? [piece.get(name('Stm')) ?? page.get(name('Contents')), piece.get(name('MCID'))]
-          : [page.get(name('Contents')), piece];
-      if (!pieces.has(`${holder} ${number}`)) throw new Error('A tag without its content');
+          ? [piece.get(name('Pg')) ?? own, piece.get(name('Stm')), piece.get(name('MCID'))]
+          : [own, undefined, piece];
+      const at = pages.length === 1 ? 0 : pages.findIndex((page) => page.ref === ref);
+      const holder = stream ?? pages[at]?.node.get(name('Contents'));
+      if (!pieces[at]?.has(`${holder} ${number}`)) throw new Error('A tag without its content');
+      if (at < last) throw new Error('The tags are not in the order of the pages');
+      last = at;
+      held.add(at);
     }
+    if (held.size > 1 && !isGroup) throw new Error('A tag on several pages');
+    places.set(tag, Math.min(...(held.size > 0 ? held : [last])));
+    return held;
+  };
+  for (const kid of kidsOf(root)) {
+    const tag = tagOf(kid, root);
+    if (tag) place(tag);
+  }
+  return places;
 }
-// The texts of the document against the tags. Also makes whole, for a reader, the words cut at the end of a line.
-function readTexts(tags: PDFDict[], document: ComputedDocument): void {
+// The texts of a page of the document against its tags. Also makes whole, for a reader, the words cut at the end of a line.
+function readTexts(tags: PDFDict[], { blocks }: ComputedPage): void {
   const found = tags.filter((tag) => /^(H\d|P|LI)$/.test(typeOf(tag)));
-  const paragraphs = document.pages
-    .flatMap(({ blocks }) => blocks)
-    .flatMap(({ content }): readonly FrozenParagraph[] =>
-      content.kind === 'text' ? content.paragraphs : content.kind === 'drawing' ? content.caption : [],
-    );
+  const paragraphs = blocks.flatMap(({ content }): readonly FrozenParagraph[] =>
+    content.kind === 'text' ? content.paragraphs : content.kind === 'drawing' ? content.caption : [],
+  );
   // Chromium makes a tag of spaces, but not of a line break.
   const isPrinted = ({ text }: { text: string }) => /[^\n]/.test(text);
   const written = paragraphs.filter(({ lines }) => lines.some(({ runs }) => runs.some(isPrinted)));
@@ -264,14 +291,12 @@ function readTexts(tags: PDFDict[], document: ComputedDocument): void {
 
 const words = (text: string | undefined) => text?.replace(/\s+/g, ' ').trim();
 // Chromium drops, without a word, the figure of a drawing that paints nothing or whose text it does not find.
-function checkFigures(tags: PDFDict[], document: ComputedDocument): void {
+function checkFigures(tags: PDFDict[], { blocks }: ComputedPage): void {
   const found = tags
     .filter((tag) => typeOf(tag) === 'Figure')
     .map((tag) => words(tag.lookupMaybe(name('Alt'), PDFString, PDFHexString)?.decodeText()));
   // The page does not use the alternative of a text.
-  const drawn = document.pages
-    .flatMap(({ blocks }) => blocks)
-    .filter(({ alt, content }) => alt !== null && content.kind !== 'text');
+  const drawn = blocks.filter(({ alt, content }) => alt !== null && content.kind !== 'text');
   drawn.forEach(({ id, alt }, i) => {
     if (found[i] === undefined || found[i] === '' || found[i] !== words(alt as string))
       throw new Error(`Block ${id}: its figure or its alternative text is missing`);
@@ -338,7 +363,7 @@ function xmpOf({ title, language, metadata }: ComputedDocument & Archived): stri
 }
 
 /**
- * `pdf`: the only page of `document`, printed by Chromium with its tags. The same two give the same bytes.
+ * `pdf`: the pages of `document`, printed by Chromium with its tags. The same two give the same bytes.
  * Refuses what it does not expect, rather than give a file that would not pass the checks.
  * `facts`: until the document holds them.
  */
@@ -350,17 +375,23 @@ export async function makeAccessible(
   const described = { ...document, metadata: { ...document.metadata, ...facts } };
   const file = await loadPdf(pdf, { throwOnInvalidObject: true });
   const { catalog, context } = file;
-  if (file.getPageCount() !== 1) throw new Error(`${file.getPageCount()} pages instead of one`);
+  const pages = file.getPages();
+  if (pages.length !== document.pages.length)
+    throw new Error(`${pages.length} pages instead of ${document.pages.length}`);
   const root = catalog.lookup(name('StructTreeRoot'));
   if (!(root instanceof PDFDict)) throw new Error('The page has no tags');
-  const { node } = file.getPage(0);
   // A document has none. Each one would need a description.
-  if (node.has(name('Annots'))) throw new Error('The page has links');
+  if (pages.some(({ node }) => node.has(name('Annots')))) throw new Error('The page has links');
 
   const tags = tagsIn(root);
-  checkFigures(tags, document);
-  readTexts(tags, document);
-  checkPieces(tags, markPage(node), node);
+  const [read, size] = [new Map<PDFRef, boolean | null>(), { left: MAX_UNPACKED }];
+  const pieces = pages.map(({ node }) => markPage(node, read, size));
+  const places = placeTags(root, pages, pieces);
+  document.pages.forEach((page, i) => {
+    const own = tags.filter((tag) => places.get(tag) === i);
+    checkFigures(own, page);
+    readTexts(own, page);
+  });
   for (const tag of tags) if (typeOf(tag) === 'LI') wrapBody(tag);
   // The first title must be of the first level, and the blocks can be in any order: raises those before the main one.
   for (const title of tags.filter((tag) => /^H\d$/.test(typeOf(tag)))) {

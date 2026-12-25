@@ -19,14 +19,17 @@ import { getDocument, VerbosityLevel } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { expect, test } from 'vitest';
 import { type ArchiveFacts, accessible, makeAccessible, markArtifacts } from './accessible.ts';
 import { failure } from './failure.ts';
-import { blockOf, documentOf, lineOf, paragraphOf, textOf } from './testing/documents.ts';
+import { blockOf, documentOf, documentOfPages, lineOf, paragraphOf, textOf } from './testing/documents.ts';
 
 const name = PDFName.of;
 // As Chromium writes them: a tag holds others, or the number of a piece of the page.
-type Tag = { type: string; alt?: string; actual?: string; kids: (Tag | number)[] };
+// `page`: the number of the page of its pieces and of those of its children, from 0.
+type Tag = { type: string; alt?: string; actual?: string; kids: (Tag | number)[]; page?: number };
 const tag = (type: string, ...kids: Tag['kids']): Tag => ({ type, kids });
 const text = (type: string, id: number) => tag(type, tag('NonStruct', id));
 const figure = (alt: string, id: number): Tag => ({ type: 'Figure', alt, kids: [id] });
+
+const onPage = (page: number, ...kids: Tag[]): Tag => ({ ...tag('NonStruct', ...kids), page });
 
 const PAGE = `q
 0 0 795 1123 re
@@ -41,8 +44,16 @@ EMC
 `;
 const idsIn = ({ kids }: Tag): number[] =>
   kids.flatMap((kid) => (typeof kid === 'number' ? [kid] : idsIn(kid)));
+const contentFor = (tags: Tag[], page = 0) =>
+  `${PAGE}${tags
+    .filter((tag) => (tag.page ?? page) === page)
+    .flatMap(idsIn)
+    .filter((id) => id > 0)
+    .map((id) => `/P <</MCID ${id}>>BDC (a) Tj EMC\n`)
+    .join('')}`;
 type Printed = {
-  content?: string;
+  // The same on all the pages, or that of each.
+  content?: string | string[];
   tags?: Tag[] | null;
   forms?: Record<string, { content: string; forms?: Printed['forms'] }>;
   pages?: number;
@@ -61,27 +72,25 @@ function resourcesOf(context: PDFContext, forms: Printed['forms'] = {}): PDFDict
 }
 async function printed({
   tags = [text('H1', 0)],
-  // All the pieces that the tags name.
-  content = `${PAGE}${(tags ?? [])
-    .flatMap(idsIn)
-    .filter((id) => id > 0)
-    .map((id) => `/P <</MCID ${id}>>BDC (a) Tj EMC\n`)
-    .join('')}`,
   forms,
   pages = 1,
+  // All the pieces that the tags name.
+  content = Array.from({ length: pages }, (_page, i) => contentFor(tags ?? [], i)),
   change,
 }: Printed = {}): Promise<Uint8Array> {
   const pdf = await PDFDocument.create({ updateMetadata: false });
   const { context } = pdf;
   for (let i = 0; i < pages; i++) {
     const { node } = pdf.addPage([596, 842]);
-    node.set(name('Contents'), context.register(context.flateStream(content)));
+    const source = typeof content === 'string' ? content : (content[i] ?? '');
+    node.set(name('Contents'), context.register(context.flateStream(source)));
     node.set(name('Resources'), resourcesOf(context, forms));
   }
-  const write = ({ type, alt, kids }: Tag, parent: PDFRef): PDFRef => {
+  const write = ({ type, alt, kids, page }: Tag, parent: PDFRef): PDFRef => {
     const ref = context.nextRef();
     const node = context.obj({ Type: 'StructElem', S: type, P: parent });
     if (alt !== undefined) node.set(name('Alt'), PDFHexString.fromText(alt));
+    if (page !== undefined) node.set(name('Pg'), pdf.getPage(page).ref);
     const written = kids.map((kid) => (typeof kid === 'number' ? context.obj(kid) : write(kid, ref)));
     // One child is not in a list.
     node.set(name('K'), written.length === 1 ? (written[0] as PDFRef) : context.obj(written));
@@ -103,7 +112,7 @@ const process = async (options?: Printed, document = documentOf()) =>
 
 const contentOf = (stream: unknown) =>
   Buffer.from(decodePDFRawStream(stream as PDFRawStream).decode()).toString('latin1');
-const pageOf = (pdf: PDFDocument) => contentOf(pdf.getPage(0).node.Contents());
+const pageOf = (pdf: PDFDocument, page = 0) => contentOf(pdf.getPage(page).node.Contents());
 function formOf(pdf: PDFDocument, ...path: string[]): PDFRawStream {
   let holder = pdf.getPage(0).node as PDFDict;
   let form: PDFRawStream | undefined;
@@ -483,6 +492,94 @@ test('reads each drawing once, however many times it is drawn', { timeout: 2000 
   await process({ content: `${PAGE}/Decor Do`, forms, change });
 });
 
+// Two pages, each with a title and a paragraph. Chromium counts the pieces of each page from 0.
+const written = (title: 'h1' | 'h2') => blockOf(textOf(paragraph(title, ['Titre']), paragraph('p', ['Un'])));
+const twoPages = documentOfPages([written('h1')], [written('h2')]);
+const twoSheets = [onPage(0, text('H1', 0), text('P', 1)), onPage(1, text('H2', 0), text('P', 1))];
+const two = (options: Printed = {}, document = twoPages) =>
+  process({ pages: 2, tags: twoSheets, ...options }, document);
+test('describes several pages, one after the other', async () => {
+  const pdf = await two();
+  expect(tagsOf(pdf)).toEqual(twoSheets.map(({ page, ...sheet }) => sheet));
+  for (const page of [0, 1]) expect(pageOf(pdf, page)).toContain(artifact('0 0 795 1123 re\nf'));
+});
+test('raises the titles before the main one, whatever their page', async () => {
+  const sheets = (...[first, second, third]: string[]) => [
+    onPage(0, text(first as string, 0)),
+    onPage(1, text(second as string, 0), text(third as string, 1)),
+  ];
+  const pdf = await two({ tags: sheets('H2', 'H1', 'H2') }, documentOfPages([], []));
+  expect(tagsOf(pdf)).toEqual(sheets('H1', 'H1', 'H2').map(({ page, ...sheet }) => sheet));
+});
+test('marks and reads a drawing of two pages once', async () => {
+  const change = (pdf: PDFDocument) =>
+    pdf.getPage(1).node.set(name('Resources'), pdf.getPage(0).node.get(name('Resources')) as PDFRef);
+  const forms = { Half: { content: '/P <</MCID 9>>BDC (a) Tj EMC 0 0 1 1 re f' } };
+  const content = [0, 1].map((page) => `${contentFor(twoSheets, page)}/Half Do`);
+  const pdf = await two({ content, forms, change });
+  expect(contentOf(formOf(pdf, 'Half'))).toBe(`/P <</MCID 9>>BDC (a) Tj EMC ${artifact('0 0 1 1 re f')}`);
+});
+test('says that a word cut at the end of a line is one word, on each page', async () => {
+  const cut = blockOf(textOf(paragraph('p', ['au', '-'], ['tre'])));
+  const tags = [0, 1].map((page) => onPage(page, tag('P', ...leaves(1, 3))));
+  const pdf = await two({ tags }, documentOfPages([cut], [cut]));
+  expect(tagsOf(pdf)).toEqual(
+    [0, 1].map(() =>
+      tag('NonStruct', tag('P', ...leaves(1, 3).map((leaf, i) => (i === 1 ? softened(leaf) : leaf)))),
+    ),
+  );
+});
+test.each<[string, Printed, string]>([
+  [
+    'whose text is only on the other page',
+    { content: [`${PAGE}/P <</MCID 1>>BDC (a) Tj EMC`, PAGE] },
+    'A tag without its content',
+  ],
+  [
+    'with all its texts on one page',
+    { tags: [onPage(0, text('H1', 0), text('P', 1), text('H2', 2), text('P', 3))] },
+    'the tags of 0 of the 2 texts',
+  ],
+  [
+    'with a text on two pages',
+    {
+      tags: [
+        onPage(0, text('H1', 0)),
+        tag('P', { ...tag('NonStruct', 1), page: 0 }, { ...tag('NonStruct', 1), page: 1 }),
+        onPage(1, text('H2', 0)),
+      ],
+      content: [0, 1].map(() => `${PAGE}/P <</MCID 1>>BDC (a) Tj EMC`),
+    },
+    'A tag on several pages',
+  ],
+  ['whose pages are told in another order', { tags: twoSheets.toReversed() }, 'order of the pages'],
+  [
+    'with a tag that does not say its page',
+    { tags: [tag('NonStruct', text('H1', 0))], content: PAGE },
+    'A tag without its content',
+  ],
+  ['with a page too many', { pages: 3 }, '3 pages instead of 2'],
+  ['with a page missing', { pages: 1, tags: twoSheets.slice(0, 1) }, '1 pages instead of 2'],
+  [
+    'with links on its second page',
+    { change: (pdf) => pdf.getPage(1).node.set(name('Annots'), pdf.context.obj([{ Subtype: 'Link' }])) },
+    'links',
+  ],
+])('refuses a file of two pages %s', async (_label, options, message) => {
+  await expect(two(options)).rejects.toThrow(message);
+});
+test('refuses a figure on the wrong page', async () => {
+  const sheets = (first: Tag[], second: Tag[]) => [
+    onPage(0, text('H1', 0), ...first),
+    onPage(1, text('H2', 0), ...second),
+  ];
+  const document = documentOfPages([map('first', 'Carte')], [map('last', 'Fin')]);
+  const right = sheets([figure('Carte', 1)], [figure('Fin', 1)]);
+  await expect(two({ tags: right }, document)).resolves.toBeDefined();
+  const wrong = sheets([figure('Carte', 1), figure('Fin', 2)], []);
+  await expect(two({ tags: wrong }, document)).rejects.toThrow('unexpected figure');
+});
+
 test.each<[string, Printed, string]>([
   ['without tags', { tags: null }, 'no tags'],
   ['of two pages', { pages: 2 }, '2 pages'],
@@ -591,4 +688,22 @@ test('refuses forms that are too heavy together, not each', { timeout: HEAVY_MS 
   const forms = { One: { content: heavy(20) }, Two: { content: heavy(20) } };
   const inForms = await printed({ content: `${PAGE}/One Do\n/Two Do\n`, forms });
   await expect(accessible(inForms, documentOf(), NEVER)).rejects.toMatchObject({ statusCode: 422 });
+});
+test('refuses pages that are too heavy together, not each', { timeout: HEAVY_MS }, async () => {
+  const content = [0, 1].map((page) => `${heavy(20)}${contentFor(twoSheets, page)}`);
+  const pdf = await printed({ pages: 2, tags: twoSheets, content });
+  await expect(accessible(pdf, twoPages, NEVER)).rejects.toMatchObject({ statusCode: 422 });
+});
+// The pages of an atlas, by lots of ten. As heavy as those of the reference: 26 pieces and 100 KB each.
+test('describes ten pages in less than 5 s, within the memory of its thread', {
+  timeout: HEAVY_MS,
+}, async () => {
+  const lines = Array.from({ length: 25 }, (_line, i) => paragraph('p', [`Ligne ${i}`]));
+  const document = documentOfPages(...Array.from({ length: 10 }, () => [blockOf(textOf(...lines))]));
+  const tags = document.pages.map((_page, i) => onPage(i, ...lines.map((_line, id) => text('P', id + 1))));
+  const content = tags.map((_tag, i) => `${heavy(0.1)}${contentFor(tags, i)}`);
+  const pdf = await printed({ pages: 10, tags, content });
+  const start = performance.now();
+  await accessible(pdf, document, NEVER);
+  expect(performance.now() - start).toBeLessThan(5000);
 });
