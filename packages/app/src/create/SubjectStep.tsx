@@ -32,16 +32,24 @@ function Badge({ subject: { name, icon: id } }: { subject: Subject }): ReactNode
 }
 
 export function SubjectStep({ offered, flow }: { offered: Offered; flow: Flow }): ReactNode {
-  const { subject: chosen, format } = flow;
+  const { subject: chosen, layer } = flow;
   // What was chosen after it stays with the same subject only.
   const after = addressOf({ ...flow, back: 'place' });
   return (
     <>
       <ul className={styles.subjects}>
-        {subjectsOf(offered).map((subject) => (
+        {subjectsOf(offered, layer).map((subject) => (
           <li key={subject.id}>
             <Link
-              href={subject.id === chosen ? after : addressOf({ subject: subject.id, format })}
+              href={
+                subject.id === chosen
+                  ? after
+                  : addressOf({
+                      ...{ ...flow, subject: subject.id, period: null, back: null },
+                      // That of a map comes before any subject.
+                      entity: chosen === null ? flow.entity : null,
+                    })
+              }
               aria-current={subject.id === chosen || undefined}
               className={`${styles.card} ${styles.subject}`}
             >
@@ -52,6 +60,12 @@ export function SubjectStep({ offered, flow }: { offered: Offered; flow: Flow })
           </li>
         ))}
       </ul>
+      {layer !== null && (
+        <p className={styles.hint}>
+          {say.ofLayer}{' '}
+          <Link href={addressOf({ ...flow, layer: null, back: 'subject' })}>{say.allSubjects}</Link>
+        </p>
+      )}
       {chosen && (
         <Link href={after} className={styles.next}>
           {say.next}
