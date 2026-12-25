@@ -2,12 +2,13 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { type ComputedDocument, type ExportWarning, MAX_FILE_BYTES } from '@mapstudio/core';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFString } from 'pdf-lib';
+import { PDFArray, PDFDict, type PDFDocument, PDFName, PDFNumber, PDFString } from 'pdf-lib';
 import type { Making } from './browsers.ts';
 import { formatOf } from './export-pdf.ts';
 import { failure, tooLarge } from './failure.ts';
 import { runGhostscript, withTempFolder } from './files.ts';
 import { setPdfMetadata } from './metadata.ts';
+import { loadPdf } from './pdf.ts';
 import { blackenPdf } from './printer/black.ts';
 import { type Box, MARKS, pageBoxes } from './printer/boxes.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
@@ -96,7 +97,7 @@ function warningsOf(pdf: PDFDocument): ExportWarning[] {
 
 /** What Ghostscript gets, from a sheet as printed. */
 export async function prepare(printed: Uint8Array, document: ComputedDocument) {
-  const source = await PDFDocument.load(printed, { updateMetadata: false });
+  const source = await loadPdf(printed);
   if (source.getPageCount() !== 1) throw new Error(`${source.getPageCount()} pages to convert`);
   const warnings = warningsOf(source);
   mixSpotColours(source);
@@ -107,7 +108,7 @@ export async function prepare(printed: Uint8Array, document: ComputedDocument) {
   setPdfMetadata(source, document);
   const before = await source.save();
   // What is too long to check is refused now, not after Ghostscript.
-  const { isHidden } = countObjects(await PDFDocument.load(before, { updateMetadata: false }));
+  const { isHidden } = countObjects(await loadPdf(before));
   if (isHidden) warnings.push('hidden-content');
   return { before, warnings: warnings.sort() };
 }

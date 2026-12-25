@@ -127,6 +127,13 @@ test.each([
     'q BT /F1 9 Tf 7 Tr (A) Tj ET Q 0 0 9 9 re f',
     ['hidden-content'],
   ],
+  [
+    'a text that cuts nothing but what is elsewhere',
+    'q BT /F1 9 Tf 7 Tr (A) Tj ET 50 50 9 9 re f Q',
+    ['hidden-content'],
+  ],
+  ['a text cut in its last letter', 'q BT /F1 9 Tf 7 Tr (AAA) Tj [(A) -900 (A)] TJ ET 35 0 5 9 re f Q', []],
+  ['a text cut on its second line', 'q BT /F1 9 Tf 7 Tr (A) Tj 0 -40 Td (A) Tj ET 0 -40 9 9 re f Q', []],
   ['a space', 'BT /F1 9 Tf 3 Tr ( ) Tj [(\\040) 9 <20 A0>] TJ ET', []],
   ['a space beside a letter', 'BT /F1 9 Tf 3 Tr [( ) (A)] TJ ET', ['hidden-content']],
   ['a space of two bytes', 'BT /F2 9 Tf 3 Tr <00200003> Tj ET', []],

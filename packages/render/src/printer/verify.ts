@@ -1,13 +1,14 @@
 import {
   PDFArray,
   type PDFDict,
-  PDFDocument,
+  type PDFDocument,
   PDFName,
   PDFNumber,
   type PDFObject,
   PDFRawStream,
 } from 'pdf-lib';
 import { failure } from '../failure.ts';
+import { loadPdf } from '../pdf.ts';
 import {
   type Drawing,
   dictOf,
@@ -23,7 +24,7 @@ import {
 import type { Box } from './boxes.ts';
 
 const name = PDFName.of;
-const LOAD = { updateMetadata: false, ignoreEncryption: true };
+const LOAD = { ignoreEncryption: true };
 
 /** Every dictionary of the file, those inside others included, and every colour space written as a list. */
 export function* everything(pdf: PDFDocument): Generator<PDFDict | PDFArray> {
@@ -73,8 +74,8 @@ function isBlank(text: string, codeSize: number): boolean {
 
 type Matrix = [number, number, number, number, number, number];
 type Place = { matrix: Matrix; clip: Box; mode: number; isOff: boolean; cut: Cut | null };
-// The texts that cut what comes next, and whether something was painted through them.
-type Cut = { isUsed: boolean };
+// The texts that cut what comes next, where they are, and whether something was painted through them.
+type Cut = { box: Box; isUsed: boolean };
 const PLAIN: Matrix = [1, 0, 0, 1, 0, 0];
 // First `inner`, then `outer`.
 const compose = (inner: Matrix, outer: Matrix): Matrix => {
@@ -94,6 +95,12 @@ const around = (box: Box, matrix: Matrix, x: number, y: number): Box => {
 };
 const aroundBox = (box: Box, matrix: Matrix, [x0, y0, x1, y1]: Box): Box =>
   [x0, x1].reduce((all, x) => around(around(all, matrix, x, y0), matrix, x, y1), box);
+const joined = (a: Box, b: Box): Box => [
+  Math.min(a[0], b[0]),
+  Math.min(a[1], b[1]),
+  Math.max(a[2], b[2]),
+  Math.max(a[3], b[3]),
+];
 const shared = (a: Box, b: Box): Box => [
   Math.max(a[0], b[0]),
   Math.max(a[1], b[1]),
@@ -144,19 +151,21 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
     if (read > MAX_READ) throw tooLong();
     if (depth > 100) throw failure(422, 'Drawings nested without end');
     // `fill` and `stroke`: the kind of pattern they paint with, 0 for none. `codeSize`: bytes of a glyph.
-    let state = { ...place, width: 1, fill: 0, stroke: 0, codeSize: 1, leading: 0 };
+    let state = { ...place, width: 1, fill: 0, stroke: 0, size: 0, codeSize: 1, leading: 0 };
     const stack: (typeof state)[] = [];
     let path = NOWHERE;
     // Where the next segment starts: alone, it paints nothing.
     let from: [number, number] | null = null;
     let clips = false;
     let line = PLAIN;
+    // Letters written since the line started, in font sizes: each is taken as wide as it is high.
+    let written = 0;
     // For each mark that is open, whether it is that of a layer that is off.
     const marks: boolean[] = [];
     const isUnseen = () => place.isOff || marks.includes(true);
-    const paint = () => {
+    const paint = (box: Box) => {
       if (isUnseen()) total.isHidden = true;
-      else if (state.cut) state.cut.isUsed = true;
+      else if (state.cut && seen(box, state.cut.box)) state.cut.isUsed = true;
     };
     const patternOf = (operand: string) => {
       if (!operand.startsWith('/')) return 0;
@@ -167,11 +176,13 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
       if ((allGlyphs && kind === 'glyphs') || seen(box, state.clip, margin)) total[kind] += count;
     };
     const addPicture = () => {
-      paint();
-      if (!isFlat(state.matrix)) add('pictures', aroundBox(NOWHERE, state.matrix, [0, 0, 1, 1]));
+      const box = aroundBox(NOWHERE, state.matrix, [0, 0, 1, 1]);
+      paint(box);
+      if (!isFlat(state.matrix)) add('pictures', box);
     };
     const newLine = (x: number, y: number) => {
       line = moved(line, x, y);
+      written = 0;
     };
 
     for (const { name: operator, operands } of operators(source)) {
@@ -239,9 +250,11 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           break;
         case 'BT':
           line = PLAIN;
+          written = 0;
           break;
         case 'Tm':
           line = [0, 1, 2, 3, 4, 5].map(number) as Matrix;
+          written = 0;
           break;
         case 'Tr':
           state.mode = number(0);
@@ -261,6 +274,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           break;
         case 'Tf': {
           const font = dictOf(resource(resources, 'Font', operands[0]?.text.slice(1) ?? ''));
+          state.size = Math.abs(number(1));
           // ponytail: every composite font seen has codes of two bytes.
           state.codeSize = font?.lookup(name('Subtype')) === name('Type0') ? 2 : 1;
           break;
@@ -271,15 +285,24 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
         case 'TJ': {
           if (operator === "'" || operator === '"') newLine(0, -state.leading);
           const isWritten = operands.some(({ text }) => /^[(<]/.test(text) && !isBlank(text, state.codeSize));
+          const matrix = compose(line, state.matrix);
+          // A number moves what follows, in thousandths.
+          for (const { text } of operands)
+            written += /^[(<]/.test(text)
+              ? Math.floor(byteLength(text) / state.codeSize)
+              : Math.max(0, -Number(text) / 1000 || 0);
+          // ponytail: wider than the text, as widths are not read: what is painted just beside a cut counts.
+          const { size } = state;
+          const box = aroundBox(NOWHERE, matrix, [0, -size, written * size, size]);
           // 3: neither filled nor drawn. 7: it only cuts what comes next.
           if (isWritten && (state.mode === 3 || isUnseen())) total.isHidden = true;
           else if (isWritten && state.mode === 7) {
-            state.cut ??= { isUsed: false };
+            state.cut ??= { box, isUsed: false };
+            state.cut.box = joined(state.cut.box, box);
             cuts.add(state.cut);
-          } else if (isWritten) paint();
+          } else if (isWritten) paint(box);
           // Ghostscript draws the letters of a gradient in another way.
           if (state.fill === 2) break;
-          const matrix = compose(line, state.matrix);
           if (isFlat(matrix)) break;
           const start = around(NOWHERE, matrix, 0, 0);
           for (const { text } of operands)
@@ -287,7 +310,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
           break;
         }
         case 'sh':
-          paint();
+          paint(state.clip);
           add('pictures', state.clip);
           break;
         case 'ID':
@@ -320,7 +343,7 @@ export function countObjects(pdf: PDFDocument, allGlyphs = false): Counts {
       const [a, b, c, d] = state.matrix;
       const margin = (state.width / 2) * Math.max(Math.hypot(a, b), Math.hypot(c, d));
       if (path !== NOWHERE) {
-        if (operator !== 'n') paint();
+        if (operator !== 'n') paint(path);
         if (FILLS.has(operator)) add(state.fill === 2 ? 'pictures' : 'fills', path);
         if (LINES.has(operator) && state.stroke !== 2) add('lines', path, 1, margin);
       }
@@ -474,9 +497,9 @@ export const resultTooLong = () =>
  * This is not a validation of PDF/X-4: only what is read here is known.
  */
 export async function verifyPrinterPdf(before: Uint8Array, after: Uint8Array): Promise<string[]> {
-  const source = await PDFDocument.load(before, LOAD);
+  const source = await loadPdf(before, LOAD);
   const had = countObjects(source);
-  const result = await PDFDocument.load(after, LOAD);
+  const result = await loadPdf(after, LOAD);
   // Its texts and streams cannot be read.
   if (result.isEncrypted) return ['The file is encrypted'];
   if (result.getPageCount() !== 1) return [`${result.getPageCount()} pages instead of one`];

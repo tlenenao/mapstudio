@@ -6,7 +6,7 @@ import {
   remotePictureMap,
   tooHeavyMap,
 } from '@mapstudio/core';
-import { PDFDocument } from 'pdf-lib';
+import type { PDFDocument } from 'pdf-lib';
 import type { Page } from 'playwright';
 import { accessible } from './accessible.ts';
 import { fixApostrophes } from './apostrophe.ts';
@@ -14,6 +14,7 @@ import type { Making } from './browsers.ts';
 import { failure } from './failure.ts';
 import { setPdfMetadata } from './metadata.ts';
 import { type MapFrame, overlay } from './overlay.ts';
+import { loadPdf } from './pdf.ts';
 
 // What the page to print offers. `mapstudioRender` exists as soon as the page can draw. It sets `mapstudioReady`,
 // which resolves once the document is drawn with its fonts, and rejects when it cannot be. With the block of a map
@@ -91,7 +92,7 @@ export async function printPage(
     outline: true,
     preferCSSPageSize: false,
   });
-  const pdf = await PDFDocument.load(printed, { updateMetadata: false });
+  const pdf = await loadPdf(printed);
   if (pdf.getPageCount() !== 1) throw new Error(`Chromium printed ${pdf.getPageCount()} pages`);
   const printedSheet = pdf.getPage(0);
   // From the top, where the page starts.
