@@ -3,6 +3,7 @@ import { type Definition, type JsonPatch, pageOf } from '@mapstudio/core';
 import { sql } from 'kysely';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createAssets } from '../assets/store.ts';
+import { audit } from '../audit.ts';
 import type { User } from '../identity.ts';
 import { notify } from '../notifications/store.ts';
 import { addEdition } from '../testing/bin.ts';
@@ -406,6 +407,50 @@ describeWithDatabase('the purge', () => {
     expect(await infographics()).toEqual([id]);
     expect(await imageOf(image)).toBeDefined();
     expect(await days(13)).toMatchObject({ infographics: 1, images: 1 });
+  });
+  test('a first start far in the future, then set right: nothing of today is lost, and the purge goes on', async () => {
+    clock.now = START + 500 * DAY;
+    await run();
+    clock.now = START;
+    const day = new Date(START);
+    const [person, old] = ['amber', new Date(START - 400 * DAY)];
+    for (const at of [day, old]) {
+      await audit(database, {
+        at,
+        actor: person,
+        action: 'export',
+        target: null,
+        detail: { output: 'pdf', revision: 1 },
+      });
+      await notify(database, { id: randomUUID(), person, kind: 'job-done', target: null, at });
+      await sql`insert into files (id, owner, output, type, size, sha256, created_at, expires_at)
+        values (gen_random_uuid(), ${person}, 'pdf', 'application/pdf', 1, 'a', ${at}, ${new Date(at.getTime() + 90 * DAY)})`.execute(
+        database,
+      );
+      await sql`insert into jobs (id, author, kind, title, state, plan, total, created_at, ended_at)
+        values (gen_random_uuid(), ${person}, 'series', 'a', 'done', '{}', 1, ${at}, ${at})`.execute(
+        database,
+      );
+    }
+    const id = await makeDeleted();
+    // What is really old goes at once.
+    clock.now += HOUR;
+    const one = { ...NOTHING, files: 1, jobs: 1, notifications: 1, audit: 1 };
+    expect(await run()).toEqual(one);
+    expect(written).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        line: { days: 500 },
+        text: expect.stringMatching(/^the clock went back/),
+      }),
+    );
+    expect(await days(89)).toEqual(NOTHING);
+    expect(await infographics()).toEqual([id]);
+    // Then what is of today, on its own day.
+    expect(await days(1)).toEqual({ ...one, audit: 0 });
+    expect(await days(276)).toEqual({ ...NOTHING, audit: 1 });
+    // Not one day behind the others: the bin counted from the wrong date.
+    expect(await infographics()).toEqual([id]);
   });
   test('an infographic deleted while the clock was far in the past keeps its thirty days', async () => {
     await run();

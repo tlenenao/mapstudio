@@ -25,14 +25,8 @@ describeWithDatabase('the kept files', () => {
   async function* parts(bytes: Buffer, size = 50_001) {
     for (let at = 0; at < bytes.length; at += size) yield bytes.subarray(at, at + size);
   }
-  /** Reads to the end, with what the generator returns. */
-  async function drain<T>(given: AsyncGenerator<Uint8Array, T>) {
-    const read: Uint8Array[] = [];
-    for (;;) {
-      const { done, value } = await given.next();
-      if (done) return { bytes: Buffer.concat(read), kept: value };
-      read.push(value);
-    }
+  async function drain(given: AsyncIterable<Uint8Array>) {
+    return Buffer.concat(await Array.fromAsync(given));
   }
   const count = async (table: 'files' | 'file_pieces') =>
     (
@@ -58,16 +52,24 @@ describeWithDatabase('the kept files', () => {
       url: `/api/files/${id}`,
       headers: { 'x-esri-authorization': `Bearer token-${username}` },
     });
+  async function write(file: NewFile, bytes: Buffer) {
+    const copy = files.open(file);
+    try {
+      for await (const part of parts(bytes)) await copy.add(part);
+      return await database.transaction().execute((trx) => copy.finish(trx));
+    } finally {
+      await copy.drop();
+    }
+  }
   const keep = async (owner: string, bytes = Buffer.from('%PDF-file'), changes: Partial<NewFile> = {}) =>
-    (await drain(files.keep(fileOf(owner, changes), parts(bytes)))).kept.id;
+    (await write(fileOf(owner, changes), bytes)).id;
 
-  test('passes the parts on, and gives the same bytes back', async () => {
+  test('gives the same bytes back', async () => {
     const owner = person();
     const bytes = Buffer.alloc(300_000, 'abcdefg');
-    const { bytes: passed, kept } = await drain(files.keep(fileOf(owner), parts(bytes)));
-    expect(passed.equals(bytes)).toBe(true);
+    const kept = await write(fileOf(owner), bytes);
     expect(kept).toEqual({ id: expect.any(String), sha256: sha256(bytes), size: bytes.length });
-    expect((await drain(files.pieces(kept.id))).bytes.equals(bytes)).toBe(true);
+    expect((await drain(files.pieces(kept.id))).equals(bytes)).toBe(true);
     expect(await files.used(owner)).toBe(bytes.length);
     expect(await files.find(kept.id)).toMatchObject({ owner, output: 'pdf', size: bytes.length });
     // By 64 KB, whatever the size of the parts.
@@ -75,30 +77,14 @@ describeWithDatabase('the kept files', () => {
       where file_id = ${kept.id}::uuid order by n`.execute(database);
     expect(rows).toEqual([65_536, 65_536, 65_536, 65_536, 37_856].map((size) => ({ size })));
   });
-  test('nobody has the whole file before it is kept', async () => {
-    const owner = person();
-    const given = files.keep(fileOf(owner), parts(Buffer.alloc(100_000), 50_000));
-    await given.next();
-    expect(await files.used(owner)).toBe(0);
-    await given.next();
-    expect(await files.used(owner)).toBe(100_000);
-    await given.return(undefined as never);
-    expect(await files.used(owner)).toBe(100_000);
-  });
-  test('a file that stops midway leaves nothing', async () => {
+  test('a file given up midway, or empty, leaves nothing', async () => {
     const before = await counts();
-    async function* cut() {
-      yield Buffer.alloc(200_000);
-      throw new TypeError('cut');
-    }
-    await expect(drain(files.keep(fileOf(person()), cut()))).rejects.toThrow('cut');
-    // Given up by the one who reads.
-    const given = files.keep(fileOf(person()), parts(Buffer.alloc(300_000)));
-    for (let i = 0; i < 3; i++) await given.next();
+    const copy = files.open(fileOf(person()));
+    await copy.add(Buffer.alloc(200_000));
     expect(await counts()).not.toEqual(before);
-    await given.return(undefined as never);
+    await copy.drop();
     expect(await counts()).toEqual(before);
-    await expect(drain(files.keep(fileOf(person()), parts(Buffer.alloc(0))))).rejects.toThrow();
+    await expect(write(fileOf(person()), Buffer.alloc(0))).rejects.toThrow();
     expect(await counts()).toEqual(before);
   });
   test('a file of another size than the one told is not kept', async () => {
@@ -120,7 +106,7 @@ describeWithDatabase('the kept files', () => {
     clock.now += 3_600_000;
     expect(await files.removeExpired()).toBeGreaterThan(0);
     await expect(database.transaction().execute((trx) => copy.finish(trx))).rejects.toThrow();
-    expect((await drain(files.keep(fileOf(owner), parts(Buffer.alloc(5))))).kept.size).toBe(5);
+    expect((await write(fileOf(owner), Buffer.alloc(5))).size).toBe(5);
   });
   test('a file with a piece missing or changed is cut, never shown as whole', async () => {
     const owner = person();

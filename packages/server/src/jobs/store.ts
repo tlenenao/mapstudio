@@ -84,6 +84,10 @@ export function createJobs({
   newId: () => string;
   destroy: Grants['destroy'];
 }) {
+  // The signs of life go by the clock of PostgreSQL, the same for every service: with two clocks a minute apart, one
+  // service would take a job that the other is making.
+  const beat_at = sql<Date>`clock_timestamp()`;
+  const silent = sql<Date>`clock_timestamp() - ${SILENT_MS} * interval '1 millisecond'`;
   const ago = (ms: number) => new Date(now().getTime() - ms);
 
   /**
@@ -121,7 +125,7 @@ export function createJobs({
 
   /** Ends the jobs that nothing else will, and erases what an unfinished one had already made. */
   async function sweep(): Promise<void> {
-    const [prepared, limit, silent] = [ago(PREPARED_MS), ago(LIMIT_MS), ago(SILENT_MS)];
+    const [prepared, limit] = [ago(PREPARED_MS), ago(LIMIT_MS)];
     const due = await database
       .selectFrom('jobs')
       .select(['id', 'state', 'run', 'started_at'])
@@ -219,13 +223,13 @@ export function createJobs({
     async take(kinds: readonly string[]): Promise<TakenJob | null> {
       if (kinds.length === 0) return null;
       const { rows } = await sql<TakenJob>`
-        update jobs set state = 'running', run = ${newId()}::uuid, beat_at = ${now()}::timestamptz,
+        update jobs set state = 'running', run = ${newId()}::uuid, beat_at = ${beat_at},
           attempts = attempts + (state = 'running')::int
         where id = (
           select id from jobs
           where kind = any(${kinds}::text[])
             and (state = 'queued'
-              or (state = 'running' and beat_at < ${ago(SILENT_MS)}::timestamptz and attempts < ${LIVES - 1}))
+              or (state = 'running' and beat_at < ${silent} and attempts < ${LIVES - 1}))
           order by started_at, id limit 1 for update skip locked
         )
         returning id, run, author, plan, done`.execute(database);
@@ -237,7 +241,7 @@ export function createJobs({
       if (runs.length === 0) return new Set();
       const rows = await database
         .updateTable('jobs')
-        .set({ beat_at: now() })
+        .set({ beat_at })
         .where('run', 'in', runs)
         .returning('run')
         .execute();
@@ -248,7 +252,7 @@ export function createJobs({
     async step(run: string, done: number, step: JobStep): Promise<boolean> {
       const row = await database
         .updateTable('jobs')
-        .set({ done, step, beat_at: now() })
+        .set({ done, step, beat_at })
         .where('run', '=', run)
         .returning('id')
         .executeTakeFirst();

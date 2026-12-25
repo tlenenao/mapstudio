@@ -175,27 +175,6 @@ export function createFiles({ database, now, newId }: Pick<Dependencies, 'databa
     hasRoom: async (owner: string, size: number): Promise<boolean> =>
       (await used(owner)) + size <= MAX_TOTAL_BYTES,
 
-    /** Passes the parts on, the last one once the file is whole: it exists only then. */
-    async *keep(
-      file: NewFile,
-      parts: AsyncIterable<Uint8Array>,
-    ): AsyncGenerator<Uint8Array, KeptFile, undefined> {
-      const copy = open(file);
-      let last: Uint8Array | null = null;
-      try {
-        for await (const part of parts) {
-          await copy.add(part);
-          if (last) yield last;
-          last = part;
-        }
-        const kept = await database.transaction().execute((trx) => copy.finish(trx));
-        if (last) yield last;
-        return kept;
-      } finally {
-        await copy.drop();
-      }
-    },
-
     /** The bytes, the last ones once all are checked: a damaged file is cut, never whole. */
     async *pieces(id: string): AsyncGenerator<Buffer> {
       const { sha256 } = await find(id);

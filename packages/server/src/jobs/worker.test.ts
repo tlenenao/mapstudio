@@ -44,6 +44,13 @@ describeWithDatabase('the worker of the long jobs', () => {
     lines.length = 0;
   });
 
+  /** As if the processes at work had given no sign of life for so long. */
+  const silence = (ms: number) =>
+    pool.query(
+      "update jobs set beat_at = beat_at - $1 * interval '1 millisecond' where beat_at is not null",
+      [ms],
+    );
+
   test('two jobs at once, the third waits its turn', async () => {
     const { runs, kinds } = held();
     const ids: string[] = [];
@@ -139,8 +146,8 @@ describeWithDatabase('the worker of the long jobs', () => {
     await new Promise((done) => setTimeout(done, 100));
     await early.stop();
     expect(await row(id)).toMatchObject({ state: 'running', done: 7, attempts: 0 });
-    const later = jobsFor(database, () => new Date(Date.now() + 61_000));
-    work(kinds, { jobs: later.jobs });
+    await silence(61_000);
+    work(kinds, { jobs: real.jobs });
     await reaches(id, { state: 'done', done: 20, attempts: 1, result: { series: id } });
     expect(pages[0]).toBe(8);
     const { rows } = await pool.query('select n from pages where job = $1 order by n', [id]);
@@ -151,17 +158,26 @@ describeWithDatabase('the worker of the long jobs', () => {
     for (const attempts of [0, 1, 2]) {
       expect(await jobs.take(['series'])).toMatchObject({ id });
       expect(await row(id)).toMatchObject({ state: 'running', attempts });
-      clock.now += MINUTE + 1;
+      await silence(MINUTE + 1);
       await jobs.sweep();
     }
     expect(await row(id)).toMatchObject({ state: 'failed', failure: 'lost' });
     expect(grants.destroyed).toContain(id);
     expect(await jobs.take(['series'])).toBeNull();
   });
+  test('a service whose clock is ahead does not take the job that another one is making', async () => {
+    const id = await queued('amber');
+    const taken = await jobs.take(['series']);
+    const ahead = jobsFor(database, () => new Date(clock.now + 70_000)).jobs;
+    await ahead.sweep();
+    expect(await ahead.take(['series'])).toBeNull();
+    expect(await jobs.step(taken?.run as string, 1, 'page')).toBe(true);
+    expect(await row(id)).toMatchObject({ state: 'running', attempts: 0 });
+  });
   test('a process that froze cannot write over the one that took its job again', async () => {
     const id = await queued('amber');
     const frozen = await jobs.take(['series']);
-    clock.now += MINUTE + 1;
+    await silence(MINUTE + 1);
     const next = await jobs.take(['series']);
     expect([frozen?.id, next?.id]).toEqual([id, id]);
     const [old, current] = [frozen?.run as string, next?.run as string];

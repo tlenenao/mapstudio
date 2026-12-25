@@ -4,12 +4,12 @@ import * as exports from './0002-exports.ts';
 import * as catalogue from './0003-catalogue.ts';
 import * as assets from './0004-assets.ts';
 import * as mapStyles from './0005-map-styles.ts';
-import * as files from './0006-files.ts';
-import * as editions from './0007-editions.ts';
-import * as audit from './0008-audit.ts';
-import * as notifications from './0009-notifications.ts';
-import * as bin from './0010-bin.ts';
-import * as jobs from './0011-jobs.ts';
+import * as files from './0009-files.ts';
+import * as editions from './0010-editions.ts';
+import * as audit from './0011-audit.ts';
+import * as notifications from './0012-notifications.ts';
+import * as bin from './0013-bin.ts';
+import * as jobs from './0014-jobs.ts';
 
 // By hand: a folder read at run time would also take the tests and any file left there.
 export const migrations: Record<string, Migration> = {
@@ -18,10 +18,10 @@ export const migrations: Record<string, Migration> = {
   '0003-catalogue': catalogue,
   '0004-assets': assets,
   '0005-map-styles': mapStyles,
-  '0006-files': files,
-  '0007-editions': editions,
-  '0008-audit': audit,
-  '0009-notifications': notifications,
-  '0010-bin': bin,
-  '0011-jobs': jobs,
+  '0009-files': files,
+  '0010-editions': editions,
+  '0011-audit': audit,
+  '0012-notifications': notifications,
+  '0013-bin': bin,
+  '0014-jobs': jobs,
 };

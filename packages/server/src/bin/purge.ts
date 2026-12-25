@@ -43,8 +43,13 @@ const daysBefore = (date: Date, days: number) => new Date(date.getTime() - days 
  * The date that the purge goes by: that of the clock, but never more than two days after the run before, nor more than
  * twice the time gone by since. A clock that jumps ahead, even over many restarts, leaves days to see it. After a long
  * stop, things are kept longer. It never goes back.
+ *
+ * `trusted`: for what the bin and the images date by it. `date`: the clock, if it is behind. For what the clock itself has
+ * dated: after a first start far in the future, the files and the lines of today are not old.
+ * ponytail: until the clock has caught up with `trusted`, a new jump ahead is only held back by `trusted`.
  */
-async function trustedDate(db: Kysely<Database>, clock: Date, log: Log): Promise<Date> {
+type Dates = { trusted: Date; date: Date };
+async function datesOf(db: Kysely<Database>, clock: Date, log: Log): Promise<Dates> {
   const last = await db.selectFrom('purge_clock').selectAll().executeTakeFirst();
   let trusted = clock;
   if (last) {
@@ -57,13 +62,18 @@ async function trustedDate(db: Kysely<Database>, clock: Date, log: Log): Promise
       { days: Math.ceil((clock.getTime() - trusted.getTime()) / DAY_MS) },
       'purge behind the clock: it jumped ahead, or the service was stopped for long',
     );
+  if (clock < trusted)
+    log.warn(
+      { days: Math.ceil((trusted.getTime() - clock.getTime()) / DAY_MS) },
+      'the clock went back: the bin and the unused images wait until it has caught up',
+    );
   const dates = { trusted_at: trusted, seen_at: clock };
   await db
     .insertInto('purge_clock')
     .values(dates)
     .onConflict((conflict) => conflict.column('single').doUpdateSet(dates))
     .execute();
-  return trusted;
+  return { trusted, date: clock < trusted ? clock : trusted };
 }
 
 // Still referred to, or held by someone for longer than a request may wait: for another day.
@@ -179,8 +189,7 @@ export const purge = ({ database, now, log, signal }: PurgeDeps): Promise<PurgeC
     if (!rows[0]?.taken) return null;
     try {
       signal?.throwIfAborted();
-      const date = await trustedDate(db, now(), log);
-      const count = await purgeAt(db, date, log, signal);
+      const count = await purgeAt(db, await datesOf(db, now(), log), log, signal);
       log.info(count, 'purge done');
       return count;
     } finally {
@@ -190,7 +199,7 @@ export const purge = ({ database, now, log, signal }: PurgeDeps): Promise<PurgeC
 
 async function purgeAt(
   db: Kysely<Database>,
-  date: Date,
+  { trusted, date }: Dates,
   log: Log,
   signal: AbortSignal | undefined,
 ): Promise<PurgeCount> {
@@ -201,7 +210,7 @@ async function purgeAt(
 
   // Its versions, its history, its lock and the trace of its exports go with it.
   async function infographics() {
-    const limit = daysBefore(date, BIN_DAYS);
+    const limit = daysBefore(trusted, BIN_DAYS);
     const read = (after: string) =>
       db
         .selectFrom('definitions')
@@ -292,7 +301,7 @@ async function purgeAt(
   // save, an upload or a reading that needs it takes the mark off, in its own transaction.
   async function images() {
     const used = await usedImages(db, daysBefore(date, RECENT_PATCH_DAYS), signal);
-    const limit = daysBefore(date, UNUSED_DAYS);
+    const limit = daysBefore(trusted, UNUSED_DAYS);
     const mark = (id: string, unused_since: Date | null) =>
       changed(db.updateTable('assets').set({ unused_since }).where('id', '=', id));
     const read = (after: string) =>
@@ -308,7 +317,7 @@ async function purgeAt(
         signal?.throwIfAborted();
         if (used.has(id)) {
           if (unused_since) count.unmarked += await mark(id, null);
-        } else if (!unused_since) count.marked += await mark(id, date);
+        } else if (!unused_since) count.marked += await mark(id, trusted);
         else if (unused_since <= limit)
           // The mark again: PostgreSQL waits for a save that holds this row, then reads it anew.
           count.images += await changed(

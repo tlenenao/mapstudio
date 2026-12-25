@@ -347,6 +347,11 @@ describeWithDatabase('the policies of the layers', () => {
     expect(await reader('POST', more, { output: 'png' })).toMatchObject(no);
     expect(await reader('POST', more, { output: 'pdf-accessible' })).toMatchObject({ status: 200 });
     expect(rendered).toEqual([]);
+    // A decision: its owner already had them.
+    for (const { id } of early.body.files) {
+      const headers = { 'x-esri-authorization': 'Bearer token-rita' };
+      expect((await service.app.inject({ url: `/api/files/${id}`, headers })).statusCode).toBe(200);
+    }
     expect((await reader('GET', `${url}/editions`)).body.items).toHaveLength(1);
     // A refusal is no export of the day.
     const { rows } =
