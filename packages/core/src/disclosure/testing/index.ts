@@ -19,6 +19,7 @@ export const REPAIRS: Indicator = {
   entityFields: { zone: 'zone_code', region: 'region_code' },
   dimensions: [
     { id: 'zone', name: 'Zone', field: 'zone_code', zoning: 'zone' },
+    { id: 'region', name: 'Région', field: 'region_code', zoning: 'region' },
     { id: 'kind', name: 'Type', field: 'kind', zoning: null },
   ],
   references: [],
@@ -50,8 +51,23 @@ export const FAILURE_RATE: Indicator = {
   additivity: 'ratio',
 };
 
+export const MINUTES: Indicator = {
+  ...REPAIRS,
+  id: 'minutes',
+  name: 'Minutes',
+  measure: { kind: 'sum', field: 'minutes' },
+};
+export const MEAN_MINUTES: Indicator = {
+  ...REPAIRS,
+  id: 'mean-minutes',
+  name: 'Minutes par réparation',
+  measure: { kind: 'mean', field: 'minutes' },
+  additivity: 'ratio',
+};
+export const REGION_OF: Record<string, string> = { A: 'R1', B: 'R1', C: 'R1', D: 'R2', E: 'R2' };
+
 // Park-Miller, exact in a double.
-function random(seed: number) {
+export function random(seed: number) {
   let state = seed;
   const next = (limit: number) => {
     state = (state * 48271) % 2147483647;
@@ -61,10 +77,11 @@ function random(seed: number) {
 }
 
 // One for each zone, kind, month and outcome.
-type Atom = { zone: string; kind: string; month: string; failed: boolean };
-type World = readonly (Atom & { count: number })[];
+export type Atom = { zone: string; kind: string; month: string; failed: boolean };
+// `minutes`: of all these repairs together.
+type World = readonly (Atom & { count: number; minutes?: number })[];
 type Test = (atom: Atom) => boolean;
-const MONTHS = Array.from(
+export const MONTHS = Array.from(
   { length: 12 },
   (_, i) => `${i < 6 ? 2023 : 2024}-${String((i % 6) + 1).padStart(2, '0')}`,
 );
@@ -79,6 +96,8 @@ const PERIODS = [
   { from: '2024-02-01', to: '2024-05-31' },
 ];
 const OTHERS = '__others__';
+const codeOf = (atom: Atom, dimension: string) =>
+  dimension === 'region' ? REGION_OF[atom.zone] : atom[dimension as 'zone' | 'kind'];
 const isIn = (month: string, { from, to }: { from: string; to: string }) =>
   month >= from.slice(0, 7) && month <= to.slice(0, 7);
 
@@ -88,14 +107,16 @@ function groupTest(by: DataResult['grouping'], key: string, keys: readonly strin
     if (by.unit === 'month') return ({ month }) => month === key;
     return ({ month }) => `${month.slice(0, 4)}-Q${Math.ceil(Number(month.slice(5)) / 3)}` === key;
   }
-  const field = by.dimension as 'zone' | 'kind';
-  return (atom) => (key === OTHERS ? !keys.includes(atom[field]) : atom[field] === key);
+  return (atom) => {
+    const code = codeOf(atom, by.dimension) as string;
+    return key === OTHERS ? !keys.includes(code) : code === key;
+  };
 }
 /** Every number that a result holds, and the rows it is about. `previous`: one year before. */
 export function numbersOf({ result, entity }: Shown) {
   const { period, points, grouping, split, series, total, totalMasked } = result;
   const inside: Test = (atom) =>
-    (!entity || atom.zone === entity.code) && (!period || isIn(atom.month, period));
+    (!entity || codeOf(atom, entity.level) === entity.code) && (!period || isIn(atom.month, period));
   type Shape = {
     test: Test;
     value: number | null;
@@ -151,7 +172,7 @@ export function numbersOf({ result, entity }: Shown) {
     [split, others],
   ] as const)
     if (by?.kind === 'dimension' && !names.includes(OTHERS) && found.some(({ masked }) => !masked))
-      empty.push((atom) => inside(atom) && !names.includes(atom[by.dimension as 'zone' | 'kind']));
+      empty.push((atom) => inside(atom) && !names.includes(codeOf(atom, by.dimension) as string));
   return { numbers: found, empty };
 }
 /** What an indicator counts: the first two terms are those of a rate. */
@@ -196,15 +217,23 @@ export function answer(
   const threshold = indicator.disclosureThreshold;
   const [top, below] = termsOf(indicator);
   const terms = below ? [top, below, (atom: Atom) => !top(atom)] : [top];
-  const inside: Test = (atom) => (!entity || atom.zone === entity.code) && isIn(atom.month, period);
+  const inside: Test = (atom) => (!entity || codeOf(atom, entity.level) === entity.code) && isIn(atom.month, period);
   const before: Test = (atom) =>
     atom.month < '2024' && inside({ ...atom, month: `2024${atom.month.slice(4)}` });
   const countsOf = (test: Test, base: Test) =>
     terms.map((term) =>
       world.reduce((sum, atom) => (term(atom) && base(atom) && test(atom) ? sum + atom.count : sum), 0),
     );
-  const shownOf = ([some = 0, all = 0]: readonly number[]) =>
-    !below ? some : all === 0 ? null : (some / all) * 100;
+  const valueOf = (test: Test, base: Test) => {
+    const [some = 0, all = 0] = countsOf(test, base);
+    if (below) return all === 0 ? null : (some / all) * 100;
+    if (indicator.measure.kind === 'count') return some;
+    const minutes = world.reduce(
+      (sum, atom) => sum + (base(atom) && test(atom) ? (atom.minutes ?? 0) : 0),
+      0,
+    );
+    return some === 0 ? null : indicator.measure.kind === 'sum' ? minutes : minutes / some;
+  };
 
   function keysOf(some: DataResult['grouping']): string[] {
     if (some.kind === 'none') return [];
@@ -215,10 +244,11 @@ export function answer(
         ...new Set(months.map((month) => `${month.slice(0, 4)}-Q${Math.ceil(Number(month.slice(5)) / 3)}`)),
       ];
     }
-    const field = some.dimension as 'zone' | 'kind';
-    const size = (key: string) => countsOf((atom) => atom[field] === key, inside).at(below ? 1 : 0) as number;
-    const past = (key: string) => (compared ? countsOf((atom) => atom[field] === key, before)[0] : 0);
-    const all = [...new Set(world.map((atom) => atom[field]))].filter((key) => size(key) || past(key));
+    const field = some.dimension;
+    const size = (key: string) =>
+      countsOf((atom) => codeOf(atom, field) === key, inside).at(below ? 1 : 0) as number;
+    const past = (key: string) => (compared ? countsOf((atom) => codeOf(atom, field) === key, before)[0] : 0);
+    const all = [...new Set(world.map((atom) => codeOf(atom, field) as string))].filter((key) => size(key) || past(key));
     return all.sort((a, b) => size(b) - size(a) || (a < b ? -1 : 1));
   }
   /** What to hide of one grouping, in one period. */
@@ -262,10 +292,10 @@ export function answer(
       const past: Test = (atom) => test({ ...atom, month: `2024${atom.month.slice(4)}` });
       if (hidden(i))
         return { key, label: key, value: null, ...(compared ? { previous: null } : {}), masked: true };
-      const point: DataPoint = { key, label: key, value: shownOf(countsOf(test, inside)) };
+      const point: DataPoint = { key, label: key, value: valueOf(test, inside) };
       if (!compared) return point;
       if (hiddenBefore(i)) return { ...point, previous: null, previousMasked: true };
-      return { ...point, previous: shownOf(countsOf(past, before)) };
+      return { ...point, previous: valueOf(past, before) };
     });
   const points = pointsOf(
     () => true,
@@ -283,12 +313,12 @@ export function answer(
     grouping: by,
     compare: compared ? 'previous-year' : 'none',
     points,
-    total: rows.whole || rows.judged.total ? null : shownOf(countsOf(() => true, inside)),
+    total: rows.whole || rows.judged.total ? null : valueOf(() => true, inside),
     ...(rows.whole || rows.judged.total ? { totalMasked: true as const } : {}),
     source: { label: 'Atelier', updatedAt: null, queriedAt: '2025-01-15T10:00:00Z' },
   };
   if (compared) {
-    result.previousTotal = rows.past.total ? null : shownOf(countsOf(() => true, before));
+    result.previousTotal = rows.past.total ? null : valueOf(() => true, before);
     if (rows.past.total) result.previousTotalMasked = true;
   }
   if (split) {

@@ -548,6 +548,93 @@ describe('zones and what holds them', () => {
   });
 });
 
+describe('tables of two groupings inside a region', () => {
+  const inR1 = { level: 'region', code: 'R1' };
+  const tables: Zones[] = [
+    { id: 'zone', parent: 'region', entities: ['A', 'B', 'C'].map((code) => ({ code, parent: 'R1' })) },
+    { id: 'region', parent: null, entities: [{ code: 'R1', parent: null }] },
+  ];
+  const february = { period: { from: '2020-02-01', to: '2020-02-29' } };
+  const table = (indicator: Indicator, series: Record<string, Record<string, number | null>>) => {
+    const all = Object.values(series);
+    const sums = Object.keys(all[0] ?? {}).map((zone): [string, number] => [
+      zone,
+      all.reduce((sum, points) => sum + (points[zone] ?? 0), 0),
+    ]);
+    const kinds = Object.entries(series).map(([key, points]) => ({ key, label: key, points: zones(points) }));
+    const total = sums.reduce((sum, [, value]) => sum + value, 0);
+    return block(
+      indicator,
+      { points: zones(Object.fromEntries(sums)), total, split: KIND, series: kinds },
+      inR1,
+    );
+  };
+
+  test.each([['with', tables], ['without', []]])('a zone is the sum of its types: %s the zones', (_, some) => {
+    const crossed = table(free(REPAIRS), { k1: { B: 57, A: 40, C: 3 } });
+    // C is small, A goes with it: neither may be left in the only type.
+    expect(maskedIn({ crossed, other: figure(FAILURES, 0, february) }, some)).toEqual({
+      crossed: ['A', 'C', 'k1/A', 'k1/C'],
+    });
+  });
+
+  test.each([['with', tables], ['without', []]])('beside the list of all the zones: %s the zones', (_, some) => {
+    const list = block(
+      { ...REPAIRS, disclosureThreshold: 3 },
+      { points: zones({ A: 8, B: null, C: null }), total: 16 },
+    );
+    const crossed = table(free(REPAIRS), { k1: { A: 3, B: 3, C: 2 }, k2: { A: 5, B: 3, C: 0 } });
+    // B is 3 + 3, and C is what is left of 16.
+    const found = maskedIn({ list, crossed }, some).crossed ?? [];
+    expect(found.some((key) => key === 'k1/B' || key === 'k2/B')).toBe(true);
+  });
+
+  test('a region that holds the only zone of a block says nothing more of it', () => {
+    const REGION = { kind: 'dimension', dimension: 'region', name: 'Région' } as const;
+    const region = { id: 'region', name: 'Région', field: 'region_code', zoning: 'region' };
+    const repairs = { ...REPAIRS, dimensions: [...REPAIRS.dimensions, region] };
+    const alone = block(repairs, { grouping: REGION, points: zones({ R1: null }), total: 40 }, {
+      level: 'zone',
+      code: 'A',
+    });
+    // The masked point is the total itself.
+    expect(maskedIn({ alone }, tables)).toEqual({ alone: ['*'] });
+  });
+
+  test('the failures of a region are those of its zones, though only the repairs are listed', () => {
+    const at = (code: string, total: number | null) => ({
+      ...figure(FAILURES, total),
+      entity: { level: 'zone', code },
+    });
+    const repairs = block(REPAIRS, { points: zones({ A: 40, B: 30, C: 30 }), total: 100 }, inR1);
+    const page = {
+      repairs: { ...repairs, result: { ...repairs.result } },
+      failures: { ...figure(FAILURES, 15), entity: inR1 },
+      ...{ a: at('A', 6), b: at('B', null), c: at('C', 0) },
+      all: block(FAILURES, { points: zones({ A: 6, B: null, C: 0 }), total: null, totalMasked: true }, inR1),
+    };
+    for (const some of [tables, []]) expect(maskedIn(page, some)).not.toEqual({});
+  });
+
+  test('a rate hidden in a region is not shown by the figure of its zone', () => {
+    const rates = block(
+      FAILURE_RATE,
+      { points: zones({ A: 40, B: null, C: null }), total: null, totalMasked: true },
+      inR1,
+    );
+    const one = { ...figure(FAILURE_RATE, 30), entity: { level: 'zone', code: 'B' } };
+    for (const some of [tables, []]) expect(maskedIn({ rates, one }, some)).toEqual({ one: ['*'] });
+  });
+});
+
+test('a rate of 0 still has a denominator', () => {
+  // Failures: 3 in 8. 2 or 4 repairs in D, 3 or 6 in B: only 4, 3 and 1 leave some for A.
+  const at3 = { ...FAILURE_RATE, disclosureThreshold: 3 };
+  const rate = block(at3, { points: zones({ D: 50, B: 100 / 3, A: 0 }), total: 37.5 });
+  const failures = figure({ ...FAILURES, disclosureThreshold: 3 }, 3);
+  expect(maskedIn({ rate, failures })).not.toEqual({});
+});
+
 describe('means', () => {
   const mean: Indicator = {
     ...REPAIRS,
@@ -567,6 +654,23 @@ describe('means', () => {
       count: figure(REPAIRS, 73, { period: QUARTER_1 }),
     };
     expect(maskedIn(page)).not.toEqual({});
+  });
+
+  test('a large sum is checked like a small one', () => {
+    // 180 repairs of 60 000 minutes.
+    const counts = { A: 70, B: 60, C: 46, D: 4 };
+    const minutes = { A: 60_000, B: 61_000, C: 59_500.5, D: 60_100.25 };
+    const total = (['A', 'B', 'C', 'D'] as const).reduce((all, key) => all + counts[key] * minutes[key], 0);
+    const cost = figure(sum, total);
+    const costs = block(mean, { points: zones({ ...minutes, C: null, D: null }), total: total / 180 });
+    const shown = new Map(Object.entries({ cost, costs, count: figure(REPAIRS, 180) }));
+    expect(protect(shown)).toMatchObject({ added: [], unchecked: [] });
+    // Beside the sums and the counts of A and B, C and D are not large enough to hide each other.
+    const sums = block(sum, { points: zones({ A: 4_200_000, B: 3_660_000, C: null, D: null }), total });
+    const list = block(REPAIRS, { points: zones({ A: 70, B: 60, C: 46, D: null }), total: 180 });
+    const found = maskedIn({ cost, costs, sums, list });
+    expect(found.list).toBeDefined();
+    expect(protect(new Map(Object.entries({ cost, costs, sums, list }))).unchecked).toEqual([]);
   });
 
   test('one mean is no limit to the values of other blocks', () => {
