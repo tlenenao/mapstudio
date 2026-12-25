@@ -122,7 +122,7 @@ export type Database = {
     prompt_version: string;
     step: number;
     repaired: boolean;
-    /** `open`: in progress, or cut with the service. `valid`, `invalid`: the answer. `left`: the person. */
+    /** `open`: in progress, or cut a moment ago. `valid`, `invalid`: the answer. `left`: the person. */
     status: 'open' | 'valid' | 'invalid' | 'left' | ApiErrorCode;
     input_tokens: number | null;
     output_tokens: number | null;
