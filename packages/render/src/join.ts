@@ -1,6 +1,5 @@
 // Joins PDF files into one, with their tags: `copyPages` of pdf-lib leaves the tags behind.
 import { createHash } from 'node:crypto';
-import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { svgToString } from '@mapstudio/core';
 import {
   decodePDFRawStream,
@@ -372,7 +371,7 @@ export async function joinPdfs(parts: readonly Uint8Array[], title: string): Pro
 
 let joining = false;
 /**
- * `joinPdfs` in a thread of its own, for the renderer only: the service has not this memory. It takes the place of an
+ * `joinPdfs` in a process of its own, for the renderer only: the service has not this memory. It takes the place of an
  * export, so that there is never more than one beside it. A second one is refused with 503: waiting, it would hold its
  * parts. The parts are empty afterwards.
  */
@@ -390,7 +389,7 @@ export async function joinFiles(
       ({ signal }) => {
         // Node keeps small buffers in one block, that cannot leave.
         const own = parts.map((part) => (part.length < Buffer.poolSize ? new Uint8Array(part) : part));
-        return runThread<Uint8Array>(import.meta.url, { join: { parts: own, title } }, signal, {
+        return runThread<Uint8Array>(import.meta.url, { parts: own, title }, signal, {
           label: 'the joining',
           refuse: (code) =>
             code === 'ERR_WORKER_OUT_OF_MEMORY' ? failure(413, 'The files are too heavy to join') : undefined,
@@ -403,8 +402,5 @@ export async function joinFiles(
     joining = false;
   }
 }
-if (!isMainThread && workerData?.join) {
-  const { parts, title } = workerData.join;
-  const joined = await joinPdfs(parts, title);
-  parentPort?.postMessage(joined, [joined.buffer as ArrayBuffer]);
-}
+// For `runThread`.
+export const apart = ({ parts, title }: { parts: Uint8Array[]; title: string }) => joinPdfs(parts, title);
