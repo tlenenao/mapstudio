@@ -18,9 +18,9 @@ import type { createStore } from '../definitions/store.ts';
 import { ApiFailure, parse, reasonOf } from '../failure.ts';
 import type { Judge } from '../maps/judge.ts';
 import type { Counters } from '../ops/counters.ts';
+import type { QuotaStore } from '../quotas/store.ts';
 import { outline, piecesOf, readOnce, release } from './body.ts';
 
-const EXPORTS_PER_DAY = 30;
 // The memory of the service holds no more: scripts/pdf-checks/run.mjs measures it.
 const EXPORTS_AT_ONCE = 2;
 // The renderer gives itself 60 seconds for an A3 page. It answers before this.
@@ -61,6 +61,7 @@ export const exportRoutes =
     { database, config, fetch, now, newId }: Dependencies,
     counters: Counters,
     running: string[],
+    quotas: QuotaStore,
   ): ((app: FastifyInstance) => Promise<void>) =>
   async (app) => {
     const dayOf = new Intl.DateTimeFormat('en', { timeZone: config.timeZone, dateStyle: 'short' });
@@ -176,7 +177,8 @@ export const exportRoutes =
         let body: Buffer | undefined;
         try {
           const present = await store.read(user, id);
-          if ((await countToday(username)) >= EXPORTS_PER_DAY) throw new ApiFailure('export-quota');
+          if ((await countToday(username)) >= (await quotas.of(username, 'exports')))
+            throw new ApiFailure('export-quota');
           const judged = await judge.forExport(request, present.definition);
           stop.signal.throwIfAborted();
           body = await readOnce(request.raw, request.headers['content-length'], MAX_EXPORT_BYTES);

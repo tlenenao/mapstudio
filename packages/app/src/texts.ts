@@ -602,7 +602,8 @@ export const texts = {
         'Le fichier est trop lourd. Retirez une carte ou une image, ou simplifiez-la, puis exportez de nouveau.',
       quota: 'Trop de demandes à la suite. Attendez une minute, puis réessayez.',
       unavailable: 'MapStudio n’a pas pu faire le fichier. Réessayez dans un instant.',
-      'export-quota': 'Vous avez fait tous les exports permis aujourd’hui. Revenez demain.',
+      'export-quota':
+        'Vous avez fait tous les exports permis aujourd’hui. Revenez demain, ou prévenez la personne qui gère MapStudio.',
       'asset-quota': 'Vous avez déposé toutes les images permises. Prévenez la personne qui gère MapStudio.',
       busy: 'Un autre export est en cours, le vôtre ou celui d’une autre personne. Réessayez dans quelques secondes.',
       'export-timeout':

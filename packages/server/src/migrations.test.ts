@@ -64,12 +64,13 @@ describeWithDatabase('migrations', () => {
     await migrate(context.url, 'up');
     expect(await store.read(user, created.id)).toEqual(created);
   });
-  test('the last migration undone and done again leaves the work of everyone as it was', async () => {
+  test('the styles of the maps undone, with all that follows, and done again leave the work of everyone as it was', async () => {
     const created = await store.create(user, { definition: newDefinition('page-1'), layout: null });
     const policy = sql`select content from catalogue_entries where kind = 'layer-policy'`;
     await sql`insert into catalogue_entries (kind, id, version, content, retired, created_at)
       values ('layer-policy', 'repairs', 1, '{"id":"repairs"}', false, now())`.execute(database);
-    await migrate(context.url, 'down');
+    const names = Object.keys(migrations);
+    for (const _ of names.slice(names.indexOf('0005-map-styles'))) await migrate(context.url, 'down');
     expect(
       (await catalogue()).some((row) => (row as { table_name: string }).table_name === 'map_styles'),
     ).toBe(false);

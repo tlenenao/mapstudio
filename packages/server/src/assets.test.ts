@@ -14,6 +14,7 @@ import { createAssets } from './assets/store.ts';
 import { openDatabase } from './database.ts';
 import type { ApiFailure } from './failure.ts';
 import type { User } from './identity.ts';
+import { createQuotas } from './quotas/store.ts';
 import { createSecurity } from './security.ts';
 import { describeWithDatabase, useDatabase } from './testing/database.ts';
 import { config, startService } from './testing/service.ts';
@@ -534,7 +535,12 @@ describeWithDatabase('the images of a person', () => {
     await fill('bruno', 197, 1);
     const { body } = await send('bruno', png(4, 4));
     // By the store itself: the route takes one at a time, but forgets a person who leaves.
-    const assets = createAssets({ database, now: () => new Date(), newId: () => randomUUID() });
+    const assets = createAssets({
+      database,
+      now: () => new Date(),
+      newId: () => randomUUID(),
+      quotas: createQuotas(database),
+    });
     const answers = await Promise.allSettled(
       [1, 2, 3, 4].map((seed) =>
         assets.add({ username: 'bruno' } as User, {

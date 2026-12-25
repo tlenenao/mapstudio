@@ -20,7 +20,7 @@ export const texts = {
     kept: {
       title: 'Ce que MapStudio garde',
       items: [
-        'Votre nom d’utilisateur du Portal, à côté de ce que vous créez, modifiez, déposez ou publiez. Votre mot de passe n’est jamais transmis à MapStudio.',
+        'Votre nom d’utilisateur du Portal, à côté de ce que vous créez, modifiez, déposez ou publiez, et des limites réglées pour vous. Votre mot de passe n’est jamais transmis à MapStudio.',
         'Vos infographies, avec les textes et les tableaux que vous y écrivez, leurs versions, et la date de chaque modification.',
         'Les images que vous déposez.',
         'Une trace de chaque export réussi : le type de fichier, la date, la révision, votre nom d’utilisateur et une empreinte. Le fichier n’est pas gardé.',
