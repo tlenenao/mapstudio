@@ -4,6 +4,7 @@ import { guard, lastCheck, type MapSetup, type Request, signing } from './guards
 
 const PORTAL = 'https://portal.example/portal';
 const LAYER = 'https://portal.example/server/rest/services/Atlas/FeatureServer/0';
+const SERVICE_OF_TILES = 'https://portal.example/server/rest/services/Plain/MapServer';
 const SETUP = {
   portalUrl: PORTAL,
   trustedUrls: ['https://portal.example/server'],
@@ -254,6 +255,108 @@ test('a failure keeps the token out of what the SDK then writes in its log', asy
   await expect(before(params)).rejects.toThrow('500');
   expect(params).toEqual({ url: LAYER, requestOptions: { headers: { Accept: '*/*' } } });
 });
+// kmlUtils.js of the SDK writes the token in the address that it gives to the KML service of Esri.
+test.each([
+  ['https://kml.example/sharing/kml', 'foreign'],
+  [`${PORTAL}/sharing/kml`, '500'],
+])('an address given to %s holds no token, sent or refused', async (url, reason) => {
+  const item = `${PORTAL}/sharing/rest/content/items/a1/data`;
+  const { sdk, auth } = sending(['good']);
+  const request = vi.fn<Request>(() => Promise.reject(refusal(500)));
+  const params = {
+    url: `${url}?token=other`,
+    requestOptions: { query: { url: `${item}?a=1&token=good`, token: 'good', model: 'simple' } },
+  };
+  await expect(signing(sdk, { ...SETUP, auth }, request).before(params)).rejects.toThrow(reason);
+  expect(params).toEqual({ url, requestOptions: { query: { url: `${item}?a=1`, model: 'simple' } } });
+  expect(JSON.stringify(request.mock.calls.map(([url, { query }]) => [url, query]))).not.toMatch(
+    /good|other/,
+  );
+});
+test('each answer is told with its request, except what is sent again with its token', async () => {
+  const { sdk, auth } = sending(['good']);
+  const answers: [string, unknown, string | null][] = [];
+  const told = (url: string, query: unknown, error: unknown) =>
+    answers.push([url, query, error === null ? null : `${error}`]);
+  let failing = true;
+  const { before } = signing(
+    sdk,
+    { ...SETUP, auth },
+    async () => {
+      if (failing) throw refusal(500);
+      return { data: 'answer' };
+    },
+    told,
+  );
+  const query = { where: '1=1' };
+  const ask = (url: string) => before({ url, requestOptions: { query } });
+  await expect(ask(`${LAYER}/query`)).rejects.toThrow('500');
+  failing = false;
+  await ask(`${LAYER}/query`);
+  await expect(ask('https://foreign.example/a')).rejects.toThrow('foreign');
+  expect(answers).toEqual([
+    [`${LAYER}/query`, query, 'Error: 500'],
+    [`${LAYER}/query`, query, null],
+    ['https://foreign.example/a', query, 'MapError: map: forbidden, foreign server'],
+  ]);
+});
+// A page of sign-in, or a proxy, answers 200 with something else: the SDK draws nothing, and says nothing.
+const HTML = '<!doctype html><title>Sign in</title>';
+const PBF = '\x1a\x05tile';
+const bytes = (text: string) => new TextEncoder().encode(text).buffer;
+const TILE = `${SERVICE_OF_TILES}/tile/9/1/2`;
+test.each<[string, string, unknown, object, boolean]>([
+  ['rows', `${LAYER}/query`, bytes('{"features":[]}'), { query: { f: 'json' } }, true],
+  ['rows whose format is in the address', `${LAYER}/query?f=json`, bytes('{"features":[]}'), {}, true],
+  ['a page for rows', `${LAYER}/query`, bytes(` \n${HTML}`), { query: { f: 'json' } }, false],
+  ['nothing for rows', `${LAYER}/query`, bytes(''), { query: { f: 'json' } }, false],
+  ['nothing for rows read by the SDK', `${LAYER}/query`, null, { query: { f: 'json' } }, false],
+  ['a long error for rows', `${LAYER}/query`, bytes('{ "error": {} }'), { query: { f: 'json' } }, false],
+  ['binary rows', `${LAYER}/query`, bytes(PBF), { query: { f: 'pbf' } }, true],
+  ['a page for binary rows', `${LAYER}/query`, bytes(HTML), { query: { f: 'pbf' } }, false],
+  ['nothing for binary rows', `${LAYER}/query`, bytes(''), { query: { f: 'pbf' } }, false],
+  ['a tile', TILE, new Blob(['\x89PNG']), {}, true],
+  ['an empty tile', TILE, new Blob([]), {}, true],
+  ['a page for a tile', TILE, new Blob([HTML]), {}, false],
+  [
+    'a WMTS',
+    `${SERVICE_OF_TILES}/WMTS/1.0.0/WMTSCapabilities.xml`,
+    '<?xml version="1.0"?><Capabilities/>',
+    {},
+    true,
+  ],
+  ['a WMTS on a line of its own', `${SERVICE_OF_TILES}/WMTS`, '\n<Capabilities>', {}, true],
+  ['a KML', `${SERVICE_OF_TILES}/generateKml`, '<kml xmlns="x"/>', {}, true],
+  ['a style read as text', `${SERVICE_OF_TILES}/resources/styles/root.json`, '{"version":8}', {}, true],
+  ['places of a sprite', `${SERVICE_OF_TILES}/resources/sprites/sprite.json`, bytes('{}'), {}, true],
+  ['a drawn picture', `${SERVICE_OF_TILES}/images/a`, new Blob(['<svg xmlns="x"/>']), {}, true],
+  ['glyphs without a sign', `${SERVICE_OF_TILES}/resources/fonts/A/0-255.pbf`, bytes(''), {}, true],
+  ['a page for a WMTS', `${SERVICE_OF_TILES}/WMTS`, HTML, {}, false],
+  [
+    'a page in XML',
+    `${SERVICE_OF_TILES}/WMTS`,
+    '<?xml version="1.0"?>\n<!-- a -->\n<html xmlns="x">',
+    {},
+    false,
+  ],
+  ['an error for a tile', TILE, new Blob(['{"error":{"code":500}}']), {}, false],
+  ['a page for vector tiles', `${TILE}.pbf`, bytes(HTML), {}, false],
+  ['an empty vector tile', `${TILE}.pbf`, bytes(''), {}, true],
+  ['a page for an image', `${SERVICE_OF_TILES}/export`, new Blob([HTML]), { query: { f: 'image' } }, false],
+  ['an item without data', `${PORTAL}/sharing/rest/content/items/a1/data`, null, {}, true],
+])('%s: %#', async (_, url, data, options, good) => {
+  const { sdk, auth } = sending(['good']);
+  const told: (string | null)[] = [];
+  const answers = (_url: string, _query: unknown, error: unknown) =>
+    told.push(error === null ? null : mapError(error).code);
+  const { before } = signing(sdk, { ...SETUP, auth }, async () => ({ data }), answers);
+  const kind = typeof data === 'string' ? 'text' : 'array-buffer';
+  const responseType = data instanceof Blob ? 'blob' : data === null ? undefined : kind;
+  const asked = before({ url, requestOptions: { ...options, ...(responseType && { responseType }) } });
+  if (good) await expect(asked).resolves.toBe(data);
+  else await expect(asked).rejects.toThrow('unreachable');
+  expect(told).toEqual([good ? null : 'unreachable']);
+});
 // 499: the server saw no token at all, another one would not help.
 test.each([403, 499])('a refusal %i does not renew the token', async (status) => {
   const { auth, send } = sending(['old', 'new'], status);
@@ -350,7 +453,15 @@ test.each([
   [{ details: { httpStatus: 0, raw: { ...new MapError('forbidden') } } }, 'forbidden'],
   [{ details: { httpStatus: 0, raw: { ...new MapError('redirected') } } }, 'redirected'],
   [{ details: { raw: { code: 'session-lost' } } }, 'session-lost'],
+  [{ name: 'webmap:invalid-portal-item' }, 'unsupported'],
+  [{ name: 'layer:unsupported-layer-type' }, 'unsupported'],
+  [{ name: 'layer:unknown-layer-type' }, 'unsupported'],
   [{ details: { raw: { details: { error: { details: { httpStatus: 403 } } } } } }, 'forbidden'],
+  [{ name: 'webmap:unsupported-version' }, 'unsupported'],
+  [{ name: 'webmap:invalid-version' }, 'unsupported'],
+  [new WebAssembly.RuntimeError('Aborted'), 'sdk-missing'],
+  [{ name: 'RuntimeError', message: 'Aborted' }, 'sdk-missing'],
+  [new TypeError('Failed to fetch dynamically imported module: a.js'), 'sdk-missing'],
   [new TypeError('Failed to fetch'), 'unreachable'],
   [undefined, 'unreachable'],
 ])('says of %j: %s', (error, code) => {

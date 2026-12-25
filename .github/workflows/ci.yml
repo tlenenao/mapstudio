@@ -53,20 +53,35 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm test --coverage
       - run: node --test scripts/*.test.mjs
-  browser:
+  # On two machines: the whole suite no longer fits in the time of one.
+  browser-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install --with-deps chromium
       # With the SDK of the maps, to weigh it and to see that no screen loads it at first. It stays on this machine.
-      - run: pnpm exec vite build packages/app
+      - if: matrix.part == 1
+        run: pnpm exec vite build packages/app
         env: { MAP_RESOURCES: included }
       # Until the editor shows them. Their join to it removes the option.
-      - run: node scripts/weights.mjs packages/app/dist --pending src/icons/data.json
-      - run: pnpm exec playwright test
+      - if: matrix.part == 1
+        run: node scripts/weights.mjs packages/app/dist --pending src/icons/data.json
+      - run: pnpm exec playwright test --shard=${{ matrix.part }}/2
+  # Required check. Without its condition, it would be skipped after a failure, and GitHub counts a skipped job as passing.
+  browser:
+    needs: browser-tests
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env: { RESULT: "${{ needs.browser-tests.result }}" }
   hadolint:
     runs-on: ubuntu-latest
     timeout-minutes: 10

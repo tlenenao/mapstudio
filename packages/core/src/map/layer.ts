@@ -13,6 +13,11 @@ export type LayerFacts = {
   // A group given as the layer itself has its leaves too, or null: never empty, which would say a feature layer.
   // Empty for a layer that draws no other: features, vector tiles. For an image, tiled or not, empty is not known.
   sublayers: readonly string[] | null;
-  // Why it could not be read.
-  problem: 'forbidden' | 'missing' | 'unreachable' | null;
+  // As in the web map, its groups included, whatever its setting says. Absent: shown, opaque, at every scale.
+  visible?: boolean;
+  opacity?: number;
+  // Denominators: 1:`min` is the closest. Null: no limit.
+  scales?: { min: number | null; max: number | null };
+  // Why it could not be read, or not drawn whole.
+  problem: 'forbidden' | 'redirected' | 'missing' | 'unreachable' | 'unsupported' | null;
 };
