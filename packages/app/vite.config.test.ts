@@ -3,19 +3,19 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { build, type Rolldown } from 'vite';
 import { expect, test } from 'vitest';
-import { withoutUnused } from './vite.config.ts';
+import { UNUSED, withoutUnused } from './vite.config.ts';
 
 // Zod is a dependency of `core` alone.
 const ZOD = join(import.meta.dirname, '../core/src/schema/zod.ts');
 const ENTRY = '\0entry';
 
 /** What the build makes of Zod, run as the browser would. */
-async function built(): Promise<typeof import('../core/src/schema/zod.ts')> {
+async function built(unused = UNUSED): Promise<typeof import('../core/src/schema/zod.ts')> {
   const output = (await build({
     configFile: false,
     logLevel: 'silent',
     plugins: [
-      withoutUnused,
+      withoutUnused(unused),
       {
         name: 'entry',
         resolveId: (id) => (id === ENTRY ? id : null),
@@ -34,7 +34,7 @@ async function built(): Promise<typeof import('../core/src/schema/zod.ts')> {
 test('the build still validates, and throws at once when a JSON Schema is asked for', async () => {
   // As in a browser: the tests share the messages of the whole Zod.
   Reflect.deleteProperty(globalThis, '__zod_globalConfig');
-  const { z } = await built();
+  const { z } = await built(UNUSED.filter(([file]) => file.source.includes('zod')));
   const schema = z.object({ size: z.number().min(2) });
   expect(schema.safeParse({ size: 3 }).success).toBe(true);
   const { error } = schema.safeParse({ size: 1 });
@@ -47,15 +47,24 @@ test('the build still validates, and throws at once when a JSON Schema is asked 
   expect(() => schema['~standard'].jsonSchema?.input({ target: 'draft-2020-12' })).toThrow(refusal);
 });
 
-test('a version without the part to leave out stops the build', () => {
+test('a part to leave out that is in no file stops the build', async () => {
+  await expect(built()).rejects.toThrow(/In no file of this build: .*prosemirror-history.*@tiptap/s);
+});
+
+test.each([
+  'zod/v4/classic/schemas.js',
+  'zod/v4/locales/en.js',
+  'prosemirror-history/dist/index.js',
+  '@tiptap/core/dist/index.js',
+])('a version of %s without the part to leave out stops the build', (path) => {
   const dir = mkdtempSync(join(tmpdir(), 'unused-'));
-  const file = join(dir, 'zod/v4/classic/schemas.js');
+  const file = join(dir, path);
   try {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, 'export const other = 1;');
-    const load = withoutUnused.load as (id: string) => string | null;
+    const load = withoutUnused().load as (id: string) => string | null;
     expect(() => load(file)).toThrow('Not once in this version');
-    expect(load(join(dir, 'schemas.js'))).toBeNull();
+    expect(load(join(dir, 'other.js'))).toBeNull();
   } finally {
     rmSync(dir, { recursive: true });
   }

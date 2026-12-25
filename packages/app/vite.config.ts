@@ -43,7 +43,8 @@ function maps(): Plugin {
 }
 
 // Parts of packages that the application never asks for, and that the build cannot leave out by itself. Whoever asks for
-// one is told so at once. Another version that no longer has them, or not under these names, stops the build.
+// one is told so at once. The build stops when a file no longer holds what is left out of it, and when it has no such file.
+// Only the build leaves them out: `vite dev` and Vitest keep the whole Zod, whose own messages are then in English.
 const REFUSE = '{ throw new Error("not in this build"); }';
 const refuse = (names: string[]) => names.map((name) => `export function ${name}() ${REFUSE}`).join('\n');
 /** The file, with this instead of the one part that `what` finds. */
@@ -51,7 +52,9 @@ function instead(source: string, what: RegExp, by: string): string {
   if (source.split(what).length !== 2) throw new Error(`Not once in this version: ${what}`);
   return source.replace(what, () => by);
 }
-const UNUSED: [RegExp, (source: string) => string][] = [
+/** This instead of the whole file, which must have the one part that `what` finds. */
+const only = (source: string, what: RegExp, by: string): string => instead(source, what, '') && by;
+export const UNUSED: [RegExp, (source: string) => string][] = [
   // Zod can also write its schemas in JSON Schema. The first two make a method, for whoever only validates too: that
   // method throws.
   [
@@ -72,7 +75,12 @@ const UNUSED: [RegExp, (source: string) => string][] = [
   // Its messages in English, which no screen shows: the name of the problem is enough.
   [
     /[/\\]zod[/\\]v4[/\\]locales[/\\]en\.js$/,
-    () => 'export default () => ({ localeError: ({ code }) => code });',
+    (source) =>
+      only(
+        source,
+        /^export default function \(\) \{\s*return \{\s*localeError: error\(\),\s*\};\s*\}/m,
+        'export default () => ({ localeError: ({ code }) => code });',
+      ),
   ],
   // Its schemas of objects that write their own code. `jitless`, in core, already turns them into the plain ones.
   [
@@ -82,7 +90,12 @@ const UNUSED: [RegExp, (source: string) => string][] = [
   // The history of ProseMirror. TipTap marks its steps after a rule of typing, but the editor of a text has neither.
   [
     /[/\\]prosemirror-history[/\\]dist[/\\]index\.js$/,
-    () => 'export const closeHistory = (change) => change;',
+    (source) =>
+      only(
+        source,
+        /^function closeHistory\(tr\) \{\s*return tr\.setMeta\(closeHistoryKey, true\);\s*\}/m,
+        'export const closeHistory = (change) => change;',
+      ),
   ],
   // The rules of typing and of pasting, and the <style> element: the editor of a text turns them off. Its lists are its own.
   [
@@ -98,14 +111,23 @@ const UNUSED: [RegExp, (source: string) => string][] = [
       ].reduce((text, [what, by]) => instead(text, what, by), source),
   ],
 ];
-export const withoutUnused: Plugin = {
-  name: 'without-unused',
-  enforce: 'pre',
-  load(id) {
-    const [, replace] = UNUSED.find(([file]) => file.test(id)) ?? [];
-    return replace ? replace(readFileSync(id, 'utf8')) : null;
-  },
-};
+export function withoutUnused(unused = UNUSED): Plugin {
+  const left = new Set(unused);
+  return {
+    name: 'without-unused',
+    enforce: 'pre',
+    load(id) {
+      const part = unused.find(([file]) => file.test(id));
+      if (!part) return null;
+      left.delete(part);
+      return part[1](readFileSync(id, 'utf8'));
+    },
+    generateBundle() {
+      if (left.size > 0)
+        throw new Error(`In no file of this build: ${[...left].map(([file]) => file.source).join(', ')}`);
+    },
+  };
+}
 
 export default defineConfig(({ mode }) => {
   const testing = mode === 'test';
@@ -115,7 +137,7 @@ export default defineConfig(({ mode }) => {
     publicDir: included && 'public',
     plugins: [
       maps(),
-      withoutUnused,
+      withoutUnused(),
       react(),
       { name: 'compress', writeBundle: ({ dir }) => dir && compress(dir) },
     ],
