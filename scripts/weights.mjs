@@ -8,7 +8,9 @@ import { brotliCompressSync } from 'node:zlib';
 const pictograms = 'src/icons/data.json';
 const shapes = '../core/src/charts/shapes';
 const basicCharts = `${shapes}/basic.ts`;
-const otherCharts = ['amounts', 'time', 'relations', 'maps'].map((family) => `${shapes}/${family}.ts`);
+const otherCharts = ['amounts', 'time', 'relations', 'dots', 'maps'].map(
+  (family) => `${shapes}/${family}.ts`,
+);
 // The highlight, the annotations and the small multiples.
 const chartOptions = '../core/src/charts/annotate.ts';
 const editor = [

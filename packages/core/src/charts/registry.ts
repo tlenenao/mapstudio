@@ -14,6 +14,7 @@ const basic = () => import('./shapes/basic.ts').then(({ BASIC }): Family => BASI
 const amounts = () => import('./shapes/amounts.ts').then(({ AMOUNTS }): Family => AMOUNTS);
 const time = () => import('./shapes/time.ts').then(({ TIME }): Family => TIME);
 const relations = () => import('./shapes/relations.ts').then(({ RELATIONS }): Family => RELATIONS);
+const dots = () => import('./shapes/dots.ts').then(({ DOTS }): Family => DOTS);
 const maps = () => import('./shapes/maps.ts').then(({ MAPS }): Family => MAPS);
 // The file of each form: loaded on demand.
 const FAMILIES: Record<ChartKind, () => Promise<Family>> = {
@@ -36,8 +37,8 @@ const FAMILIES: Record<ChartKind, () => Promise<Family>> = {
   pictograms: time,
   'box-plot': relations,
   pyramid: relations,
-  scatter: relations,
-  bubble: relations,
+  scatter: dots,
+  bubble: dots,
   heatmap: relations,
   'schematic-map': maps,
   'locator-map': maps,

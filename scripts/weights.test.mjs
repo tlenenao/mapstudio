@@ -46,6 +46,7 @@ function weigh(kilobytes, changes = {}, ...args) {
     '../core/src/charts/shapes/amounts.ts': { imports: ['index.html'] },
     '../core/src/charts/shapes/time.ts': { imports: ['index.html'] },
     '../core/src/charts/shapes/relations.ts': { imports: ['index.html'] },
+    '../core/src/charts/shapes/dots.ts': { imports: ['index.html'] },
     '../core/src/charts/shapes/maps.ts': { imports: ['index.html'] },
     'src/panel/PagePanel.tsx': {},
     'src/Map.tsx': {},

@@ -22,7 +22,8 @@ beforeEach(async () => {
   // Not `mock`: its families would be kept from one test to the next.
   vi.doMock('./shapes/time.ts', () => family('TIME', { waffle: shape('Gaufre'), slope: shape('Pente') }));
   vi.doMock('./shapes/amounts.ts', () => family('AMOUNTS', { lollipop: shape('Sucettes') }));
-  vi.doMock('./shapes/relations.ts', () => family('RELATIONS', { scatter: shape('Nuage') }));
+  vi.doMock('./shapes/relations.ts', () => family('RELATIONS', {}));
+  vi.doMock('./shapes/dots.ts', () => family('DOTS', { scatter: shape('Nuage') }));
   vi.doMock('./shapes/maps.ts', () => family('MAPS', {}));
   loads.length = 0;
   charts = await import('./index.ts');
@@ -57,7 +58,7 @@ test('every form has a family, none is there before it is asked for', async () =
   expect(charts.missingCharts()).toEqual(chartKindSchema.options.slice(7));
   await charts.prepareCharts(chartKindSchema.options);
   expect(charts.missingCharts()).toEqual([]);
-  expect(loads.sort()).toEqual(['AMOUNTS', 'MAPS', 'RELATIONS', 'TIME']);
+  expect(loads.sort()).toEqual(['AMOUNTS', 'DOTS', 'MAPS', 'RELATIONS', 'TIME']);
 });
 test('a family that fails says so, and hides none of the others', async () => {
   vi.doMock('./shapes/amounts.ts', () => {

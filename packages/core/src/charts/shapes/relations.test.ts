@@ -30,6 +30,7 @@ import {
   resultOf,
   textsOf,
 } from '../testing/index.ts';
+import { DOTS } from './dots.ts';
 import { RELATIONS } from './relations.ts';
 
 const KINDS = ['box-plot', 'pyramid', 'scatter', 'bubble', 'heatmap'] as const;
@@ -39,7 +40,7 @@ beforeAll(() => prepareCharts(KINDS));
 const draw = (kind: ChartKind, input: ChartInput, width = 90, height = 60, body = 10) =>
   renderChart(kind, input, contextOf(width, height, body));
 const drawn = (kind: Kind, input: ChartInput, width = 90, height = 60) =>
-  (RELATIONS[kind] as Shape).draw(input)(createPen(contextOf(width, height), 8)) as Drawn;
+  (({ ...RELATIONS, ...DOTS })[kind] as Shape).draw(input)(createPen(contextOf(width, height), 8)) as Drawn;
 const place = (key: string, label: string, value: number | null, more: Partial<DataPoint> = {}) => ({
   ...{ key, label, value },
   ...more,
