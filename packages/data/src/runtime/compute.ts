@@ -337,7 +337,8 @@ export function compute({
     const key = code === null ? NONE : String(code);
     const labelField = field(roles[1]);
     const label = labelField === undefined ? null : cellOf(row, labelField);
-    const text = code === null ? 'Non renseigné' : String(label ?? code);
+    const shown = String(label ?? code ?? '');
+    const text = shown.trim() ? shown : 'Non renseigné';
     const known = labels.get(key) ?? new Map<string, number>();
     labels.set(key, known.set(text, (known.get(text) ?? 0) + n));
     return key;

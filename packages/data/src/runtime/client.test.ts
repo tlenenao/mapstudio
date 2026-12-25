@@ -841,4 +841,10 @@ describe('what real servers answer', () => {
     const { points } = await run(WAIT_TIME, byZoneSpread);
     expect(points[0]?.spread?.q1).toBeCloseTo(1);
   });
+
+  test('a code made of spaces is not a nameless group', async () => {
+    serve(layerOf(make(1).map((row) => ({ ...row, zone_code: ' ', zone_name: ' ' }))));
+    const { points } = await run(REPAIRS, byZone);
+    expect(points).toMatchObject([{ key: ' ', label: 'Non renseigné' }]);
+  });
 });
