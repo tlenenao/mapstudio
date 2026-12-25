@@ -1,12 +1,13 @@
 // Checks a running composition from the outside:
 //   docker compose -f deploy/compose.yaml up --detach && node scripts/smoke.mjs
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { networkInterfaces } from 'node:os';
-import { resolve } from 'node:path';
+import { networkInterfaces, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import { checkImage } from './map-resources.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -394,4 +395,53 @@ await check('the service stops by itself while the database is frozen', async ()
     compose('start', 'server');
   }
   await waitForHealth(200, healthy);
+});
+
+// The rows of the present data come back too: the file is written a few seconds before.
+await check('a backup is restored: beside the service, then in place of the data', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'mapstudio smoke '));
+  const sql = (statement) =>
+    run('database', 'psql', '--username', 'mapstudio', '--tuples-only', '--no-align', '--command', statement);
+  const script = async (name, ...args) => {
+    const start = performance.now();
+    const { stdout } = await promisify(execFile)('sh', [resolve(root, 'deploy', name), ...args]);
+    console.log(`  ${name} ${args[0]}: ${Math.round(performance.now() - start)} ms`);
+    return stdout;
+  };
+  // One megabyte of any bytes.
+  const addImage = (owner) =>
+    sql(`insert into assets select gen_random_uuid(), '${owner}', 'image/png', 1, 1, bytes, encode(sha256(bytes), 'hex'), now()
+      from (select string_agg(sha256(i::text::bytea), '') as bytes from generate_series(1, 32768) i)`);
+  const images = () =>
+    sql(`select id, owner, encode(sha256(bytes), 'hex') = sha256, sha256 from assets order by id`);
+  const databases = () => sql('select datname from pg_database order by 1').split('\n');
+  try {
+    addImage('smoke-kept');
+    const before = images();
+    assert.match(before, /\|smoke-kept\|t\|/);
+    await script('backup.sh', folder);
+    const file = join(folder, 'daily', readdirSync(join(folder, 'daily'))[0]);
+
+    let over = false;
+    const checking = script('restore.sh', 'check', file).finally(() => {
+      over = true;
+    });
+    checking.catch(() => {}); // Seen below, once the loop is over.
+    while (!over) {
+      assert.equal((await health()).code, 200);
+      await sleep(100);
+    }
+    assert.match(await checking, new RegExp(`^assets ${before.split('\n').length}$`, 'm'));
+    assert.ok(!databases().includes('mapstudio_check'));
+
+    sql(`delete from assets where owner = 'smoke-kept'`);
+    addImage('smoke-added');
+    await script('restore.sh', 'replace', file, '--yes');
+    assert.equal(images(), before);
+    assert.deepEqual(databases(), ['mapstudio', 'postgres', 'template0', 'template1']);
+    await waitForHealth(200, healthy);
+  } finally {
+    sql(`delete from assets where owner in ('smoke-kept', 'smoke-added')`);
+    rmSync(folder, { recursive: true });
+  }
 });

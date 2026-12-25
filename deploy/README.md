@@ -8,6 +8,8 @@ docker compose -f deploy/compose.yaml up --build --detach
 node scripts/smoke.mjs                # contrôle de bout en bout ; arrête et fige un instant chaque conteneur
 ```
 
+`smoke.mjs` sauvegarde aussi la base, l'efface et la restaure : jamais sur une installation en service.
+
 Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TLS, le publie. Le régler pour qu'il reçoive chaque corps en entier avant de le transmettre (`proxy_request_buffering on` pour nginx, sa valeur par défaut) : des clients lents ne retiennent alors ni les 30 Mo de corps que le service accepte à la fois, ni les deux places d'export, dont le corps va jusqu'à 40 Mo chacun. Il faut donc laisser passer des corps de 40 Mo (`client_max_body_size 40m`) et attendre la réponse d'un export plus de 75 s (`proxy_read_timeout 90s`). Il doit aussi prendre la réponse sans attendre le navigateur (`proxy_buffering on`, la valeur par défaut de nginx) : un fichier d'export ou une image qui n'est pas pris en 60 s perd sa connexion. Le proxy doit aussi laisser passer `Accept-Encoding` vers le service et `Content-Encoding` vers le navigateur : le service envoie des fichiers déjà compressés. Les réponses de l'API, elles, ne le sont pas, et les réglages peuvent dépasser 1 Mo avec un long catalogue : les faire compresser par le proxy (`gzip on; gzip_types application/json;` pour nginx).
 
 ## Réglages
@@ -115,7 +117,7 @@ select owner, count(*), pg_size_pretty(sum(octet_length(bytes))) from assets gro
 SQL
 ```
 
-Quand une personne a atteint sa limite, MapStudio lui dit de prévenir la personne qui le gère. Le seul moyen est alors d'effacer **toutes** ses images : ses infographies les perdent, et elle devra redéposer celles qu'elle veut garder. Sauvegarder d'abord (voir plus bas), puis écrire le nom tel que la première commande le donne :
+Quand une personne a atteint sa limite, MapStudio lui dit de prévenir la personne qui le gère. Le seul moyen est alors d'effacer **toutes** ses images : ses infographies les perdent, et elle devra redéposer celles qu'elle veut garder. Sauvegarder d'abord (voir « Sauvegardes »), puis écrire le nom tel que la première commande le donne :
 
 ```sh
 docker compose -f deploy/compose.yaml exec -T database psql --username mapstudio --variable owner='nom.utilisateur' <<'SQL'
@@ -135,18 +137,78 @@ L'inventaire de ce que le projet ajoute (paquets npm, polices, données et Ghost
 
 Depuis PostgreSQL 18, les données sont dans un dossier par version majeure : le volume se monte sur `/var/lib/postgresql`, pas sur `/var/lib/postgresql/data`. `DATABASE_PASSWORD` n'est lu qu'à la création du volume ; ensuite, changer aussi le mot de passe dans PostgreSQL.
 
-## Montée de version et retour arrière
+## Sauvegardes
 
-Le service met la base à jour à son démarrage : tout ou rien, et un seul service à la fois. Avant chaque montée de version, sauvegarder :
+Tout est dans la base, images comprises : un fichier suffit. `deploy/.env` et les fichiers de réglages n'y sont pas, à garder à part. Les scripts ne demandent que Docker et les commandes ordinaires d'un Linux.
 
 ```sh
-docker compose -f deploy/compose.yaml exec -T database pg_dump --username mapstudio --format custom mapstudio > mapstudio.dump
+sh deploy/backup.sh /sauvegardes/mapstudio    # le dossier doit exister : un disque non monté est ainsi refusé
+```
+
+- Elle écrit `daily/2026-12-24.dump.gz` : un `pg_dump` au format `custom`, dans un `gzip` dont la somme de contrôle couvre tout le fichier. Une seconde sauvegarde le même jour remplace la première. La première du mois est aussi copiée dans `monthly/2026-12.dump.gz`.
+- Un fichier à son nom est entier : il est écrit sous un autre nom, relu jusqu'au bout, puis renommé. En cas d'échec, le code de sortie n'est pas 0, rien n'est ajouté et rien n'est effacé.
+- Elle garde les 30 dernières quotidiennes et les 12 dernières mensuelles, par leur nombre et non par leur âge, et ne touche à aucun autre fichier. Prévoir donc 42 fois la place d'une sauvegarde.
+- Le fichier contient des noms de personnes et leur travail : seul le compte qui lance le script peut le lire. Les jetons des travaux longs n'y sont pas.
+- Deux sauvegardes à la fois : la seconde s'arrête. Après une coupure de la machine en pleine sauvegarde, elle s'arrête aussi, et dit quel dossier `.lock` retirer.
+
+La lancer chaque nuit, avec un compte qui a droit à Docker, par exemple dans `/etc/cron.d/mapstudio` :
+
+```
+MAILTO=exploitation@organisation.example
+15 2 * * * mapstudio sh /opt/mapstudio/deploy/backup.sh /sauvegardes/mapstudio
+```
+
+**Être prévenu quand le code n'est pas 0**, et **copier le dossier hors de la machine** avec le système de sauvegarde en place : sans cette copie, une panne de disque emporte tout.
+
+### Essai de chaque trimestre
+
+Reprendre un fichier depuis la copie hors de la machine, puis :
+
+```sh
+sh deploy/restore.sh check 2026-12-24.dump.gz
+```
+
+Le fichier est restauré en entier dans une base à part, `mapstudio_check`, ses lignes sont comptées table par table, puis cette base est effacée. Le service continue, et les données présentes ne sont pas touchées. L'essai demande, sur le disque de la base, la place du fichier décompressé et 1 Go ; il s'arrête avant de commencer si elle manque. S'il a été coupé net, `mapstudio_check` reste et l'essai suivant le dit. Vérifier qu'aucun autre n'est en cours, puis l'effacer :
+
+```sh
+docker compose -f deploy/compose.yaml exec -T database dropdb --username mapstudio mapstudio_check
+```
+
+### Restaurer
+
+```sh
+sh deploy/restore.sh replace 2026-12-24.dump.gz
+```
+
+**Tout ce qui est dans la base est remplacé par le contenu du fichier.** Le script restaure d'abord le fichier à côté : un fichier tronqué, altéré ou illisible est refusé sans rien arrêter. Il dit ensuite combien de lignes il va effacer et demande de taper le nom de la base ; `--yes` s'en passe. Alors seulement il arrête le service, échange les deux bases, redémarre le service, attend `/health` et efface les anciennes données. Un service déjà arrêté le reste.
+
+Si le service ne revient pas, les anciennes données sont encore dans la base `mapstudio_replaced`, que le `replace` suivant effacera. Pour les reprendre :
+
+```sh
+docker compose -f deploy/compose.yaml stop server
+docker compose -f deploy/compose.yaml exec -T database psql --username mapstudio --dbname postgres --set ON_ERROR_STOP=1 <<'SQL'
+alter database mapstudio rename to mapstudio_check;
+alter database mapstudio_replaced rename to mapstudio;
+drop database mapstudio_check;
+SQL
+docker compose -f deploy/compose.yaml start server
+```
+
+Sur une machine neuve : démarrer la composition, avec une image au moins aussi récente que la sauvegarde, puis `replace`.
+
+## Montée de version et retour arrière
+
+Le service met la base à jour à son démarrage : tout ou rien, et un seul service à la fois. Avant chaque montée de version, sauvegarder dans un dossier à part, que ni la sauvegarde de la nuit ni celle de l'étape 2 ne remplacent :
+
+```sh
+mkdir -p /sauvegardes/mapstudio/avant-mise-a-jour
+sh deploy/backup.sh /sauvegardes/mapstudio/avant-mise-a-jour
 ```
 
 Une ancienne image refuse de démarrer sur une base plus récente (« previously executed migration … is missing »). Pour revenir en arrière, dans cet ordre :
 
 1. Arrêter le service : `docker compose -f deploy/compose.yaml stop server`.
-2. Sauvegarder, comme ci-dessus : `down` perd ce que contenaient les colonnes et les tables qu'il retire.
+2. Sauvegarder dans un **autre** dossier, comme `/sauvegardes/mapstudio/avant-retour` : `down` perd ce que contenaient les colonnes et les tables qu'il retire.
 3. Avec la **nouvelle** image, une fois par migration ajoutée depuis l'ancienne version :
 
    ```sh
@@ -155,10 +217,10 @@ Une ancienne image refuse de démarrer sur une base plus récente (« previously
 
 4. Démarrer l'ancienne image.
 
-Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire `0005-map-styles` efface tous les styles enregistrés, partagés ou non ; les infographies gardent leur copie. Les règles des couches restent dans le catalogue, mais une version du service qui ne les connaît pas ne les applique plus : **elle laisse exporter les couches protégées**. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
+Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire `0005-map-styles` efface tous les styles enregistrés, partagés ou non ; les infographies gardent leur copie. Les règles des couches restent dans le catalogue, mais une version du service qui ne les connaît pas ne les applique plus : **elle laisse exporter les couches protégées**. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde d'avant la montée de version, service arrêté, puis démarrer l'ancienne image :
 
 ```sh
-docker compose -f deploy/compose.yaml exec -T database pg_restore --username mapstudio --dbname postgres --clean --if-exists --create < mapstudio.dump
+sh deploy/restore.sh replace /sauvegardes/mapstudio/avant-mise-a-jour/daily/2026-12-24.dump.gz
 ```
 
 ## Images publiées
