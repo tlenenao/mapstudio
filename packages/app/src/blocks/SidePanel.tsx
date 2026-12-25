@@ -6,6 +6,7 @@ import {
   chartKindSchema,
   type Definition,
   loadedFigures,
+  MAX_MAPS,
   missingCharts,
   pageOf,
   prepareCharts,
@@ -43,7 +44,6 @@ import { type Insertion, InsertMenu } from './InsertMenu.tsx';
 
 // Written by the build: false without the SDK of the maps, which would only be a frame.
 declare const WITH_MAPS: boolean;
-const MAX_MAPS = 4;
 const DATA = ['kpi', 'chart'] as const;
 const WRITTEN = ['title', 'subtitle', 'body'] as const;
 

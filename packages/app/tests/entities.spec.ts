@@ -8,6 +8,7 @@ import {
   type Indicator,
   neutralRequest,
   newDefinition,
+  newMapBlock,
   pageOf,
 } from '@mapstudio/core';
 import { LOCATED, PARTS, repairsIn, SECTOR_ROWS, SECTORS, ZONE_ROWS, ZONES } from '@mapstudio/data/testing';
@@ -460,7 +461,7 @@ test('no value of the data is saved, neither by the service nor on this device',
   const others: Block[] = [
     written(),
     { ...at(1), type: 'text', role: 'sources', mode: 'auto', text: [] },
-    { ...at(2), type: 'map', webmap: null, style: null, extent: 'auto' },
+    { ...newMapBlock('', at(2).placement), ...at(2) },
     {
       ...{ ...at(3), type: 'table', title: null, data: { from: 'catalogue', request } },
       placement: { ...at(3).placement, rect: { x: 15, y: 250, width: 80, height: 40 } },

@@ -4,6 +4,7 @@ import {
   type Block,
   type Definition,
   type JsonPatch,
+  migrate,
   newDefinition,
   parseDefinition,
   SCHEMA_VERSION,
@@ -194,7 +195,10 @@ describeWithDatabase('definitions', () => {
       'is one too many',
       Array.from({ length: 501 }, () => ({ op: 'replace', path: '/title/text', value: 'a' })),
     ],
-    ['raises the version of the schema', [{ op: 'replace', path: '/schemaVersion', value: 3 }]],
+    [
+      'raises the version of the schema',
+      [{ op: 'replace', path: '/schemaVersion', value: SCHEMA_VERSION + 1 }],
+    ],
   ])('refuses a patch that %s, and keeps the revision', async (_, patches) => {
     const url = await open(amber);
     const answer = await amber('PATCH', url, retitle('Deux', 1, { patches }));
@@ -255,7 +259,10 @@ describeWithDatabase('definitions', () => {
   test.each([
     ['a token among the properties', { definition: { ...titled('a'), token: 'x' }, layout: null }],
     ['no layout', { definition: titled('a') }],
-    ['a more recent definition', { definition: { ...titled('a'), schemaVersion: 3 }, layout: null }],
+    [
+      'a more recent definition',
+      { definition: { ...titled('a'), schemaVersion: SCHEMA_VERSION + 1 }, layout: null },
+    ],
     ['a text', 'x'],
     ['nothing', undefined],
     ['a list', []],
@@ -515,7 +522,8 @@ describeWithDatabase('definitions', () => {
       ).rows[0]?.definition;
 
     test('is read as the current version, several at a time, and the row stays as it was', async () => {
-      for (const definition of Object.values(VERSION_1)) {
+      const second = migrate(VERSION_1['every-type'], undefined, 2) as Definition;
+      for (const definition of [...Object.values(VERSION_1), second]) {
         const url = await stored(definition);
         const answers = await Promise.all([coral('GET', url), coral('GET', url), coral('GET', url)]);
         for (const { status, body } of answers)
@@ -543,7 +551,9 @@ describeWithDatabase('definitions', () => {
       const { schemaVersion: _, ...old } = retitle('Deux', 1);
       const conflict = { status: 409, body: { error: 'conflict', revision: 1 } };
       expect(await coral('PATCH', url, old)).toMatchObject(conflict);
-      expect(await coral('PATCH', url, { ...old, schemaVersion: 3 })).toMatchObject(conflict);
+      expect(await coral('PATCH', url, { ...old, schemaVersion: SCHEMA_VERSION + 1 })).toMatchObject(
+        conflict,
+      );
       expect(await rowOf(url)).toEqual(version1());
       expect(await changesOf(url)).toEqual([]);
     });
