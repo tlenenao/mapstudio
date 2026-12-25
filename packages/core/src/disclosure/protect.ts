@@ -139,8 +139,9 @@ function mask(result: DataResult, places: readonly At[]): DataResult {
     for (const { point, previous, ...place } of places) {
       if (place.series !== series || point === null) continue;
       const one = kept[point] as DataPoint;
-      if (one.masked && !previous) continue;
-      const { spread, ...rest } = one;
+      if (one.masked) continue;
+      // Every masked point looks the same: a mark on some of them would say which comparisons are small.
+      const { spread, previousMasked, ...rest } = one;
       kept[point] = previous
         ? { ...one, previous: null, previousMasked: true }
         : { ...rest, value: null, ...('previous' in one ? { previous: null } : {}), masked: true };

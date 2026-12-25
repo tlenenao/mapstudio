@@ -360,8 +360,12 @@ export function modelOf(
         points.every(({ masked }) => masked),
       );
 
-    // With too many small columns, only some of them are named, and no cell is shown. A reader may suppose the reverse.
-    const isCut = result.series?.every(({ points }) => points.every(({ masked }) => masked)) === true;
+    // With too many small columns, only some of them are named, and no cell is shown. Those that only the year before
+    // has are left out when all of its cells are hidden. A reader may suppose the reverse.
+    const isCut = (previous: boolean) =>
+      result.series?.every(({ points }) =>
+        points.every(({ masked, previousMasked }) => masked || (previous && previousMasked)),
+      ) === true;
 
     // Every point of a grouping, then of the same in the period compared.
     type Axis = { parts: readonly (readonly [Part, Part])[]; field: string | null };
@@ -514,10 +518,10 @@ export function modelOf(
         const partsOf = (rank: 0 | 1) => (by ? [part[rank], by[rank]] : [part[rank]]);
         const masked = one.masked === true;
         const now = put({ ...at, previous: false, masked }, one.value, partsOf(0));
-        // Without any row, there is no mean. A masked point has no comparison either: this says nothing.
-        if (one.previousMasked || (masked ? one.previous != null : one.previous !== undefined)) {
+        // Without any row, there is no mean. A masked point lost its comparison, that may be small: all are protected.
+        if (masked ? result.compare !== 'none' : one.previous !== undefined || one.previousMasked) {
           const before = put(
-            { ...at, previous: true, masked: one.previousMasked === true },
+            { ...at, previous: true, masked: masked || one.previousMasked === true },
             one.previous ?? null,
             partsOf(1),
           );
@@ -570,7 +574,9 @@ export function modelOf(
       completeIn(rows, [], previous);
       if (!columns) continue;
       for (const part of columns.parts) completeIn(rows, [part[rank] as Part], previous);
-      if (isCut && !everywhere) {
+      // No column is named at all.
+      if (result.seriesMasked) continue;
+      if (isCut(previous) && !everywhere) {
         isPartial = true;
         continue;
       }

@@ -58,10 +58,8 @@ export function maskTogether<T extends Shown>(shown: T): T {
     const blank = isCompared ? { previous: null } : {};
     const mask = (point: DataPoint): DataPoint => {
       const { key, label } = point;
-      const before =
-        isCompared && uncompared.has(key) ? { previous: null, previousMasked: true as const } : {};
-      if (hidden.has(key)) return { key, label, value: null, ...blank, ...before, masked: true };
-      return { ...point, ...before };
+      if (hidden.has(key)) return { key, label, value: null, ...blank, masked: true };
+      return isCompared && uncompared.has(key) ? { ...point, previous: null, previousMasked: true } : point;
     };
     const listOf = (points: readonly DataPoint[]) => {
       if (one.grouping.kind !== 'dimension') return points.map(mask);

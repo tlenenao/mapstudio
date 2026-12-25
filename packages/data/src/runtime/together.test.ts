@@ -170,7 +170,7 @@ describe('the indicators of one block', () => {
     expect(shown.series?.[0]?.points).toEqual([point('C', 7), hidden('A'), hidden('B')]);
     expect(shown).toMatchObject({ previousTotal: null, previousTotalMasked: true });
   });
-  test('a hidden group still says that its comparison was hidden', () => {
+  test('a hidden group does not say whether its comparison was hidden', () => {
     const versus = { compare: 'previous-year', previousTotal: null, previousTotalMasked: true } as const;
     const [large, small] = [counts([50, 60, 70]), counts([2, 30, 40])];
     const points = small.points.map((point) =>
@@ -182,7 +182,7 @@ describe('the indicators of one block', () => {
     const marks = ({ points }: DataResult) => points.map(({ key, previousMasked }) => [key, previousMasked]);
     expect(marks(second)).toEqual([
       ['C', undefined],
-      ['A', true],
+      ['A', undefined],
       ['B', undefined],
     ]);
     // The other one is not compared.

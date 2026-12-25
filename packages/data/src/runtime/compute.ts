@@ -554,14 +554,13 @@ export function compute({
   const pointsOf = (values: Values, compared: Values) =>
     order.map(({ key, rank }): DataPoint => {
       const value = values(rank);
-      const before = compared(rank);
+      const before = value === undefined ? null : compared(rank);
       return {
         key,
         label: labelOf(key, rowAxis.labels.get(key)),
         value: value ?? null,
-        // A masked point loses its comparison. It still says when this was masked too: the page needs to know it, to
-        // hide it from the other blocks.
-        ...(compare === 'none' ? {} : { previous: value === undefined ? null : (before ?? null) }),
+        // A masked point loses its comparison, whatever it was: to say that it was small would tell something.
+        ...(compare === 'none' ? {} : { previous: before ?? null }),
         ...(before === undefined ? { previousMasked: true as const } : {}),
         ...(value === undefined ? { masked: true as const } : {}),
       };
@@ -598,7 +597,9 @@ export function compute({
           .filter(({ points }) => by.kind === 'time' || points.some(({ value, masked }) => value || masked))
           .map((one) => ({
             ...one,
-            points: one.points.map((point) => ({ ...point, previous: null, previousMasked: true as const })),
+            points: one.points.map((point) =>
+              point.masked ? point : { ...point, previous: null, previousMasked: true as const },
+            ),
           }))
       : all;
     // The others alone say no more than the rows, but would be hidden for some values of the other period only.

@@ -1397,6 +1397,33 @@ describe('disclosure over two groupings', () => {
       expect(found).toEqual([]);
     }
   });
+  // The value and the year before are hidden each for its own reason: small, beside a small one, or not at all.
+  test.each([
+    { split: true, width: 3, threshold: 3, most: 7 },
+    { split: true, width: 2, threshold: 4, most: 13 },
+    { split: false, width: 3, threshold: 3, most: 7 },
+    { split: false, width: 2, threshold: 4, most: 13 },
+  ])('both periods unknown, $width groups up to $most, threshold $threshold, crossed: $split', (some) => {
+    const { split, width, threshold, most } = some;
+    const lines = [...tablesUpTo(1, width, most)].flat();
+    const years = lines.flatMap((now) => lines.map((before) => [now, before]));
+    const indicator = strict(REPAIRS, threshold);
+    const request = byZone(4, { compare: 'previous-year', ...(split ? { splitBy: byOutcome } : {}) });
+    const plan = planOf(indicator, request);
+    // The columns of one zone, or zones.
+    const tablesOf = (counts: number[][]) =>
+      counts.map((line) => groupsOf(split ? [line] : line.map((n) => [n])));
+    expect(provenBy(years, { indicator, request, tablesOf })).toEqual([]);
+    // A masked point says nothing of the year before, not even that it was small.
+    const looks = new Set<string>();
+    for (const counts of years) {
+      const input = { indicator, request, plan, tables: tablesOf(counts), updatedAt: null, queriedAt: '' };
+      const { points, series = [] } = compute(input);
+      for (const { key, label, ...point } of [points, ...series.map((one) => one.points)].flat())
+        if (point.masked) looks.add(JSON.stringify(point));
+    }
+    expect([...looks]).toEqual(['{"value":null,"previous":null,"masked":true}']);
+  });
   test.each(['none', 'previous-year'] as const)('quarters, where a 0 is visible, compared: %s', (compare) => {
     const request = byZone(4, { splitBy: { kind: 'time', unit: 'quarter' }, compare });
     const indicator = strict(REPAIRS, 3);
@@ -1600,22 +1627,6 @@ test('a masked comparison says so, a missing one does not', () => {
   const period = { kind: 'between', from: '2024-02-15', to: '2024-03-14' } as const;
   const uneven = resultOf(strict(REPAIRS), byTime('month', { compare: 'previous-period', period }), { rows });
   for (const point of uneven.points) expect(point.previousMasked).toBe(undefined);
-});
-
-test('a masked point says that its comparison is masked too, and shows no value', () => {
-  const past = () => ({ repaired_on: Date.UTC(2023, 5, 1) });
-  const rows = [
-    ...[...make('A', 40), ...make('B', 2), ...make('C', 3), ...make('D', 30)],
-    ...[...make('A', 50, past), ...make('B', 4, past), ...make('C', 70, past), ...make('D', 60, past)],
-  ];
-  const { points } = resultOf(strict(REPAIRS), byZone(9, { compare: 'previous-year' }), { rows });
-  const hidden = (key: string) => ({ key, label: key, value: null, previous: null, masked: true });
-  // C has 70, of which nothing is said; D is masked for B, and the comparison of B is hidden with that of A.
-  expect(points.filter(({ masked }) => masked)).toEqual([
-    { ...hidden('B'), previousMasked: true },
-    hidden('C'),
-    hidden('D'),
-  ]);
 });
 
 describe('spread', () => {

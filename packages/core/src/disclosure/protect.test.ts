@@ -756,6 +756,25 @@ test('a table without any visible cell may not have all its columns', () => {
   expect(maskedIn(page)).toEqual({ x: ['*'], y: ['*'] });
 });
 
+test('a hidden comparison may leave out columns of the year before', () => {
+  const past = { from: '2019-01-01', to: '2019-12-31' };
+  const year = { period: { from: '2020-01-01', to: '2020-12-31' }, previousPeriod: past };
+  const hidden = { previous: null, previousMasked: true } as const;
+  const series = ['x', 'y'].map((key) => ({
+    ...{ key, label: key },
+    points: zones({ A: 45, B: 35 }).map((point) => ({ ...point, ...hidden })),
+  }));
+  const points = zones({ A: 90, B: 70 }).map((point, i) => ({ ...point, previous: i ? 7 : 9 }));
+  const changes = { ...year, compare: 'previous-year', points, total: 160, previousTotal: 16 } as const;
+  const of = (key: string) => figure({ ...REPAIRS, where: `kind = '${key}'` }, 6, { period: past });
+  const table = block(REPAIRS, { ...changes, split: KIND, series });
+  // In 2019, 4 were neither x nor y.
+  expect(maskedIn({ table, x: of('x'), y: of('y') })).toEqual({ x: ['*'], y: ['*'] });
+  // With the whole table hidden, no column is named, and 16 is not 0.
+  const none = block(REPAIRS, { ...changes, split: KIND, series: [], seriesMasked: true });
+  expect(maskedIn({ none, x: of('x'), y: of('y') })).toEqual({ x: ['*'], y: ['*'] });
+});
+
 test('a rate of 0 still has a denominator', () => {
   // Failures: 3 in 8. 2 or 4 repairs in D, 3 or 6 in B: only 4, 3 and 1 leave some for A.
   const at3 = { ...FAILURE_RATE, disclosureThreshold: 3 };
@@ -805,9 +824,9 @@ describe('means', () => {
     points.map((one, i): DataPoint => ({ key: `2020-0${i + 1}`, label: `${i + 1}`, ...one }));
   const february = { period: { from: '2020-02-01', to: '2020-02-29' } };
 
-  test('a masked month still says that the year before is hidden', () => {
+  test('the year before a masked month is hidden too', () => {
     const hidden = { value: null, previous: null, masked: true } as const;
-    const costs = [{ ...hidden, previousMasked: true } as const, hidden, { value: 300, previous: 250 }];
+    const costs = [hidden, hidden, { value: 300, previous: 250 }];
     const page = {
       list: block(sum, { ...MONTH, ...versus, points: months(costs), total: 900, previousTotal: 480 }),
       february: figure(sum, null, { ...versus, ...february, previousTotal: 200 }),
@@ -816,13 +835,15 @@ describe('means', () => {
     expect(maskedIn(page)).not.toEqual({});
   });
 
-  test('a point keeps the mark of its comparison when it is masked here', () => {
+  test('a masked point does not say whether its comparison was small', () => {
     const one = { value: 40, previous: null, previousMasked: true } as const;
     const points = months([one, { value: 50, previous: 60 }, { value: 70, previous: 80 }]);
     const list = block(REPAIRS, { ...MONTH, ...versus, points, total: null, totalMasked: true });
     const january = figure(REPAIRS, null, { period: { from: '2020-01-01', to: '2020-01-31' } });
     const { results } = protect(new Map(Object.entries({ list, january })));
-    expect(results.get('list')?.points[0]).toMatchObject({ masked: true, previousMasked: true });
+    const [first] = results.get('list')?.points ?? [];
+    expect(first).toMatchObject({ value: null, previous: null, masked: true });
+    expect(first).not.toHaveProperty('previousMasked');
   });
 
   test('a point and its comparison, both small, are masked together', () => {
@@ -834,7 +855,7 @@ describe('means', () => {
     const list = block(free(REPAIRS), { ...MONTH, ...versus, points, total: 90, previousTotal: 99 });
     const { results } = protect(new Map(Object.entries({ list, year: figure(REPAIRS, 400) })));
     const [january] = results.get('list')?.points ?? [];
-    expect(january).toMatchObject({ value: null, previous: null, masked: true, previousMasked: true });
+    expect(january).toEqual({ key: '2020-01', label: '1', value: null, previous: null, masked: true });
   });
 
   test('without any row, the sum is 0', () => {

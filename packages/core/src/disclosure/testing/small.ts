@@ -89,6 +89,13 @@ export const FAMILIES = {
     entities: [null, null, R1, { level: 'region', code: 'R2' }],
     ...{ split: 6, periods: 5, compared: 2, isFree: true },
   },
+  // Many are so small that the whole table, or its comparison, is hidden.
+  tables: {
+    indicators: [REPAIRS, REPAIRS, FAILURES, MINUTES],
+    by: [NONE, ZONE, KIND, REGION, MONTH],
+    entities: [null, null, R1],
+    ...{ split: 1, periods: 2, compared: 2 },
+  },
   mixed: {
     indicators: [REPAIRS, REPAIRS, FAILURES, FAILURE_RATE, MINUTES, MEAN_MINUTES],
     by: [NONE, ZONE, ZONE, KIND, REGION, MONTH, QUARTER],

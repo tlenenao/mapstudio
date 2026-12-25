@@ -133,14 +133,14 @@ export function numbersOf({ result, entity }: Shown) {
   ) => {
     const all: Test = (atom) => inside(atom) && test(atom);
     found.push({ test: all, value, masked: masked === true, crossed, place });
-    // Nothing to compare with, unless this was hidden with the point: a total always says it.
-    if (previous === undefined || (previous === null && !previousMasked && masked && place !== '*')) return;
+    if (previous === undefined) return;
     const before: Test = (atom) =>
       atom.month < '2024' && all({ ...atom, month: `2024${atom.month.slice(4)}` });
     found.push({
       test: before,
       value: previous ?? null,
-      masked: previousMasked === true,
+      // A point is hidden with its comparison; a total is not.
+      masked: previousMasked === true || (masked === true && place !== '*'),
       crossed,
       place: `previous:${place}`,
     });
@@ -299,13 +299,8 @@ export function answer(
       const test: Test = (atom) => row(atom) && inColumn(atom);
       // One year before, periods have other keys.
       const past: Test = (atom) => test({ ...atom, month: `2024${atom.month.slice(4)}` });
-      if (hidden(i)) {
-        const before = compared && hiddenBefore(i) ? { previousMasked: true as const } : {};
-        return {
-          ...{ key, label: key, value: null, ...(compared ? { previous: null } : {}) },
-          ...{ ...before, masked: true },
-        };
-      }
+      if (hidden(i))
+        return { key, label: key, value: null, ...(compared ? { previous: null } : {}), masked: true };
       const point: DataPoint = { key, label: key, value: worthOf(test, inside) };
       if (!compared) return point;
       if (hiddenBefore(i)) return { ...point, previous: null, previousMasked: true };
