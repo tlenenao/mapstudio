@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
-import { signIn } from './portal.ts';
+import { draftsOf, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const HOLDER = `/tests/pages/save.html?id=${ID}`;
@@ -27,21 +27,6 @@ const titleIn = (service: FakeService, id = ID) => service.find(id).definition.t
 const elsewhere = (service: FakeService) =>
   service.elsewhere(ID, [{ op: 'replace', path: '/title/text', value: 'Changé ailleurs' }]);
 const count = (service: FakeService, name: string) => service.names().filter((each) => each === name).length;
-const draftsOf = (page: Page) =>
-  page.evaluate(
-    () =>
-      new Promise<unknown[]>((resolve, reject) => {
-        const opening = indexedDB.open('mapstudio');
-        opening.onerror = () => reject(opening.error);
-        opening.onsuccess = () => {
-          const reading = opening.result.transaction('drafts').objectStore('drafts').getAll();
-          reading.onsuccess = () => {
-            opening.result.close();
-            resolve(reading.result);
-          };
-        };
-      }),
-  );
 
 async function signedIn(page: Page): Promise<void> {
   await page.goto('/');

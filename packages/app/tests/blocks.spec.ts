@@ -1,5 +1,6 @@
-import { newDefinition } from '@mapstudio/core';
-import type { Page } from '@playwright/test';
+import { type ChartKind, neutralOptions, neutralRequest, newDefinition } from '@mapstudio/core';
+import type { Locator, Page } from '@playwright/test';
+import type { FakeService } from '../src/persistence/testing/service.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
@@ -39,13 +40,27 @@ async function open(page: Page) {
   await expect(button(page, 'Chiffre clé')).toBeVisible();
 }
 async function choose(page: Page, label: string, option: string) {
-  await page.getByRole('button', { name: label }).click();
+  // Its value, then its label: « Indicateur » is not « Deuxième indicateur ».
+  await page.getByRole('button', { name: new RegExp(`${label}$`) }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
+}
+/** What a new chart starts with. Its settings are there after it. */
+async function ask(page: Page, question: string) {
+  await button(page, question).click();
+  await expect(form(page, 'Barres')).toHaveAttribute('aria-pressed', 'true');
+}
+const form = (page: Page, name: string) =>
+  settings(page).getByRole('listitem').getByRole('button', { name, exact: true });
+/** Every form that is not advised, even those that these data cannot draw. */
+async function allForms(page: Page) {
+  await settings(page).getByText('Autres formes', { exact: true }).click();
+  await settings(page).getByText('Formes impossibles avec ces données', { exact: true }).click();
 }
 /** A new block, on the recorded year. */
 async function insert(page: Page, type: 'Chiffre clé' | 'Graphique') {
   await button(page, type).click();
   await expect(page.getByRole('heading', { level: 2, name: type })).toBeFocused();
+  if (type === 'Graphique') await ask(page, 'Qui est devant ?');
   await choose(page, 'Période', 'Une année');
   await field(page, 'Année').fill('2024');
 }
@@ -75,12 +90,13 @@ test('a chart by zone keeps four groups, and refuses the forms that cannot show 
   for (const text of ['Indigo', '51', 'Cobalt', '45', 'Ochre', '37', 'Autres', '107'])
     await expect(chart.getByText(text, { exact: true })).toHaveCount(1);
   await expect(sheet(page).getByRole('heading', { name: 'Réparations par zone' })).toBeVisible();
-  const form = page.getByRole('button', { name: 'Forme' });
-  await expect(form).toHaveAccessibleDescription(/il faut une comparaison : Barres groupées\./);
-  await form.click();
-  await expect(page.getByRole('option', { name: 'Courbe' })).toHaveAttribute('aria-disabled', 'true');
+  await allForms(page);
+  await expect(form(page, 'Barres groupées')).toHaveAccessibleDescription(
+    'Il faut une comparaison. Choisissez une « Comparaison ».',
+  );
+  await expect(form(page, 'Courbe')).toHaveAttribute('aria-disabled', 'true');
   await expectAccessible(page);
-  await page.getByRole('option', { name: 'Anneau' }).click();
+  await form(page, 'Anneau').click();
   await expect(drawing(page, /^Graphique en anneau/)).toBeVisible();
 });
 test('the sources come with the first figure, once, and can be added again', async ({ page }) => {
@@ -107,6 +123,8 @@ test('a text is written on the page, saved, and read again', async ({ page, serv
   const text = page.getByRole('textbox', { name: 'Texte', exact: true });
   await expect(text).toBeFocused();
   await page.keyboard.type('Bilan : 12 %');
+  // Sends now what waits.
+  await page.evaluate(() => void dispatchEvent(new Event('online')));
   await expect
     .poll(() => JSON.stringify(service.find(ID).definition.pages[0]?.blocks))
     .toContain('"runs":[{"text":"Bilan : 12 %"}]');
@@ -306,12 +324,13 @@ test.describe('the settings', () => {
     portal.indicators = [repairs, { ...repairs, id: 'stock', name: 'Stock', date: null }];
     await open(page);
     await button(page, 'Graphique').click();
+    await ask(page, 'Qui est devant ?');
     portal.before = ({ pathname }) => (pathname.endsWith('/query') ? new Promise(() => {}) : undefined);
     await choose(page, 'Regroupement', 'mois');
     await choose(page, 'Indicateur', 'Stock');
     await expect(settings(page)).toContainText('Cet indicateur n’a pas de date');
     await expect(page.getByRole('button', { name: 'Période' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Regroupement' }).click();
+    await page.getByRole('button', { name: /Regroupement$/ }).click();
     await expect(page.getByRole('option')).toHaveText(['Aucun, le total seul', 'Zone', 'Issue']);
   });
   test('keep the block selected, and the focus when an undo takes it away', async ({ page }) => {
@@ -477,6 +496,143 @@ test('says that the data client did not load, and tries again', async ({ page, p
   await button(page, 'Réessayer').click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Éditeur');
 });
+/** A chart of the whole width, by zone, on the recorded year. */
+function seedChart(service: FakeService, kind: ChartKind) {
+  const definition = newDefinition('page-1');
+  definition.pages = [
+    {
+      id: 'page-1',
+      blocks: [
+        {
+          ...{ id: 'chart', type: 'chart', kind, mode: 'auto', alt: null, title: null },
+          placement: { mode: 'grid', slot: 'main', order: 0, span: { cols: 12, rows: 4 } },
+          options: neutralOptions(),
+          data: {
+            from: 'catalogue',
+            request: {
+              ...{ ...neutralRequest(), indicator: 'repairs@1', compare: 'none' },
+              groupBy: { kind: 'dimension', dimension: 'zone', limit: 10 },
+              period: { kind: 'year', year: 2024 },
+            },
+          },
+        },
+      ],
+    },
+  ];
+  service.seed(ID, definition);
+}
+test('a form whose file comes late is offered as soon as the page draws it', async ({ page, service }) => {
+  seedChart(service, 'lollipop');
+  const file = /\/assets\/amounts-.*\.js/;
+  await page.route(file, (route) => route.abort());
+  await open(page);
+  await page.locator('[data-frame="chart"]').click();
+  const alt = field(page, 'Texte alternatif');
+  await expect(alt).toHaveAccessibleDescription(/n’a pas pu être chargé/);
+  await page.unroute(file);
+  await page.keyboard.press('Control+ArrowUp');
+  const drawn = drawing(page, /Réparations par zone.* Total : 240\./);
+  await expect(drawn).toBeVisible();
+  await expect(alt).toHaveAccessibleDescription(
+    `Automatique si vide : ${await drawn.getAttribute('aria-label')}`,
+  );
+  await expect(form(page, 'Sucettes')).toBeVisible();
+  await expect(form(page, 'Sucettes')).not.toHaveAttribute('aria-disabled', 'true');
+});
+test('a chart whose file did not come says so, here and to the export, and another try draws it', async ({
+  page,
+  service,
+}) => {
+  seedChart(service, 'bar');
+  const file = /\/assets\/basic-.*\.js/;
+  await page.route(file, (route) => route.abort());
+  await open(page);
+  await expect(warnings(page)).toContainText('ce graphique n’a pas pu être chargé.');
+  await expect(sheet(page)).toContainText('Ce graphique n’a pas pu être chargé');
+  await page.getByRole('button', { name: 'Exporter…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Exporter la page' });
+  await expect(dialog).toContainText('ce graphique n’a pas pu être chargé. Appuyez sur « Réessayer »');
+  await expect(dialog).not.toContainText('Choisissez une autre forme');
+  await expectAccessible(page);
+  // Still refused: the same words, and the button stays.
+  await button(page, 'Réessayer').click();
+  await expect(settings(page)).toBeFocused();
+  await expect(warnings(page)).toContainText('ce graphique n’a pas pu être chargé.');
+  await page.unroute(file);
+  await button(page, 'Réessayer').click();
+  await expect(drawing(page, /^Graphique en barres\. Réparations par zone/)).toBeVisible();
+  await expect(warnings(page)).not.toContainText('chargé');
+  await expect(dialog).not.toContainText('chargé');
+  await expect(button(page, 'Réessayer')).toHaveCount(0);
+});
+test('the forms whose file did not come are said, and asked for again', async ({ page, service }) => {
+  seedChart(service, 'bar');
+  const file = /\/assets\/amounts-.*\.js/;
+  await page.route(file, (route) => route.abort());
+  await open(page);
+  await page.locator('[data-frame="chart"]').click();
+  await expect(settings(page).getByRole('alert')).toHaveText('Certaines formes n’ont pas pu être chargées.');
+  await expect(drawing(page, /^Graphique en barres/)).toBeVisible();
+  await expectAccessible(page);
+  await page.unroute(file);
+  await button(page, 'Recharger les formes').click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Graphique' })).toBeFocused();
+  await expect(button(page, 'Recharger les formes')).toHaveCount(0);
+  await expect(form(page, 'Sucettes')).toBeVisible();
+});
+test('a page asks only for the forms that it draws, until a chart is selected', async ({ page, service }) => {
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    const [, family] = /\/assets\/(basic|amounts|time|relations|maps)-/.exec(request.url()) ?? [];
+    if (family) asked.push(family);
+  });
+  await open(page);
+  await expect(page.getByRole('radiogroup', { name: 'Habillage' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(asked).toEqual([]);
+  seedChart(service, 'bar');
+  await page.reload();
+  await expect(drawing(page, /^Graphique en barres/)).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(asked).toEqual(['basic']);
+  await page.locator('[data-frame="chart"]').click();
+  await expect(form(page, 'Barres')).toBeVisible();
+  expect(asked.sort()).toEqual(['amounts', 'basic', 'maps', 'relations', 'time']);
+});
+// Their renders were half of the time of a press.
+test('ten new sizes of a block render neither the toolbars nor its settings again', async ({
+  page,
+  service,
+}) => {
+  seedChart(service, 'bar');
+  await open(page);
+  await page.locator('[data-frame="chart"]').click();
+  await expect(field(page, 'Titre')).toBeVisible();
+  await expect(drawing(page, /Total : 240\./)).toBeVisible();
+  // React gives an element a new object of properties at each render of what holds it.
+  const buttons = [
+    ...['Annuler (Ctrl+Z)', 'Chiffre clé', 'Question'].map((name) => page.getByRole('button', { name })),
+    form(page, 'Barres'),
+  ];
+  const propertiesOf = (one: Locator) =>
+    one.evaluateHandle((element) => {
+      const key = Object.keys(element).find((name) => name.startsWith('__reactProps$'));
+      if (!key) throw new Error('not rendered by React');
+      return (element as unknown as Record<string, unknown>)[key];
+    });
+  const first = await Promise.all(buttons.map(propertiesOf));
+  const block = page.locator('[data-block="chart"]');
+  for (let i = 0; i < 10; i++) {
+    const before = await block.getAttribute('style');
+    await page.keyboard.press(i % 2 ? 'Control+ArrowDown' : 'Control+ArrowUp');
+    await expect(block).not.toHaveAttribute('style', before ?? '');
+  }
+  const last = await Promise.all(buttons.map(propertiesOf));
+  for (const [i, before] of first.entries())
+    expect
+      .soft(await page.evaluate(([one, other]) => one === other, [before, last[i]]), `${buttons[i]}`)
+      .toBe(true);
+});
 test('keeps the page when the settings did not load, and tries again', async ({ page }) => {
   await page.route(/\/assets\/BlockPanel-.*\.js/, (route) => route.abort());
   await open(page);
@@ -487,4 +643,26 @@ test('keeps the page when the settings did not load, and tries again', async ({ 
   await button(page, 'Réessayer').click();
   await expect(field(page, 'Libellé')).toBeVisible();
   await expect(page.getByRole('heading', { level: 2 })).toBeFocused();
+});
+test('only the settings of a chart wait for the other forms of chart', async ({ page }) => {
+  let come = () => {};
+  const forms = new Promise<void>((resolve) => {
+    come = resolve;
+  });
+  let held = 0;
+  await page.route(/\/assets\/(amounts|time|relations|maps)-.*\.js/, async (route) => {
+    held++;
+    await forms;
+    await route.continue();
+  });
+  await open(page);
+  await button(page, 'Chiffre clé').click();
+  await expect(field(page, 'Libellé')).toBeVisible();
+  expect(held).toBe(0);
+  await button(page, 'Graphique').click();
+  await button(page, 'Qui est devant ?').click();
+  await expect(settings(page).getByText('Chargement…')).toBeVisible();
+  await expect.poll(() => held).toBe(4);
+  come();
+  await expect(form(page, 'Barres')).toBeVisible();
 });

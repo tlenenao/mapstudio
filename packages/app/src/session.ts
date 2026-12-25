@@ -1,5 +1,5 @@
 import { type Auth, AuthError, claimWithLocks, createAuth, randomText } from '@mapstudio/auth';
-import { type AppConfig, appConfigSchema, appSettingsSchema } from '@mapstudio/core';
+import { type AppConfig, appConfigSchema, appSettingsSchema, type Right } from '@mapstudio/core';
 import type { DataSession } from './data/open.ts';
 
 export type Started = {
@@ -11,6 +11,10 @@ export type Started = {
 /** Of one person: a new one is opened for the next, so that no result passes from one to the other. */
 export type Session = {
   auth: Auth;
+  /** What this person may publish. The service checks it again. */
+  rights: readonly Right[];
+  /** The zonings have contours, and nothing says in which projection to draw them. */
+  lacksProjection: boolean;
   /** Loads the data client and its cache, once. Rejects after a sign-out, even one that came meanwhile. */
   openData: () => Promise<DataSession>;
 };
@@ -91,5 +95,7 @@ export async function openSession({ auth, config }: Pick<Started, 'auth' | 'conf
     });
     return opening;
   };
-  return { auth, openData };
+  const { rights, projection, zonings } = settings;
+  const lacksProjection = projection === null && zonings.some(({ hasShapes }) => hasShapes);
+  return { auth, rights, lacksProjection, openData };
 }

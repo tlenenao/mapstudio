@@ -1,4 +1,4 @@
-import { type DataRequest, type Indicator, neutralRequest } from '@mapstudio/core';
+import { type DataRequest, type Indicator, MAX_ZONES, neutralRequest } from '@mapstudio/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DataError, DataScope } from '../planner/plan.ts';
 import { FAILURE_RATE, PARTS, REPAIRS, WAIT_P90, WAIT_TIME } from '../testing/indicators.ts';
@@ -229,6 +229,17 @@ describe('fingerprint', () => {
     expect((await run(REPAIRS, alone, never, client)).source.updatedAt).toBe('2025-01-02T09:30:00.000Z');
     expect(calls.filter((call) => !isQuery(call))).toHaveLength(2);
   });
+  test('simultaneous requests read the layer once; one that leaves does not stop the other', async () => {
+    serve(layerOf(make(5)));
+    const client = setup();
+    const leaving = new AbortController();
+    const first = errorOf(run(REPAIRS, alone, leaving.signal, client));
+    const others = [run(REPAIRS, alone, never, client), run(PARTS, alone, never, client)];
+    leaving.abort();
+    expect(await first).toBe('aborted');
+    expect((await Promise.all(others)).map(({ total }) => total)).toEqual([5, 5]);
+    expect(calls.filter((call) => !isQuery(call))).toHaveLength(1);
+  });
   test('a feature service whose time zone is unknown is told that it is understood', async () => {
     const indicator = {
       ...REPAIRS,
@@ -354,6 +365,54 @@ describe('rows and pages', () => {
     }));
     serve((call) => (isQuery(call) ? { features } : description));
     expect(await errorOf(run(REPAIRS, byZone))).toBe('refused: too-many-rows');
+  });
+  test('100,001 rows for two groupings: refused after the count, and no value comes out', async () => {
+    const splitBy = { kind: 'dimension', dimension: 'outcome', limit: 3 } as const;
+    serve(paged(100_001, [rowsPage([1])]));
+    const failure = run(REPAIRS, { ...byZone, splitBy });
+    await expect(failure).rejects.toMatchObject({ code: 'refused', reason: 'too-many-rows' });
+    expect(queriesSent()).toHaveLength(1);
+  });
+  test('two groupings, page by page', async () => {
+    const splitBy = { kind: 'time', unit: 'quarter' } as const;
+    const described = describedAs({ maxRecordCount: 2 }, { supportsPaginationOnAggregatedQueries: true });
+    serve(layerOf(make(30), described));
+    const request = { ...byZone, splitBy, period: { kind: 'between', from: '2024-04-01', to: '2024-09-30' } };
+    const instants: Indicator = {
+      ...REPAIRS,
+      date: { field: 'repaired_on', precision: 'instant', finest: 'day' },
+    };
+    const { points, series } = await run(instants, request as DataRequest);
+    expect(points.map(({ value }) => value)).toEqual([10, 10, 10]);
+    expect(series?.map((one) => one.points.map(({ value }) => value))).toEqual([
+      [10, 10, 10],
+      [0, 0, 0],
+    ]);
+  });
+  describe('every zone of a map, 300 at a time', () => {
+    const rows = make(800).map((row, i) => ({ ...row, zone_code: `C${i}`, zone_name: `Zone ${i}` }));
+    const everyZone = { ...byZone, groupBy: { ...byZone.groupBy, limit: MAX_ZONES + 1 } } as DataRequest;
+    const paging = { supportsPaginationOnAggregatedQueries: true };
+    test('all the pages are read', async () => {
+      serve(layerOf(rows, describedAs({ maxRecordCount: 300 }, paging)));
+      const { points, total } = await run(REPAIRS, everyZone);
+      expect([new Set(points.map(({ key }) => key)).size, points.length, total]).toEqual([800, 800, 800]);
+      expect(queriesSent().map(({ resultOffset }) => resultOffset)).toEqual([
+        undefined,
+        '300',
+        '600',
+        undefined,
+      ]);
+    });
+    test('a layer that cannot give the next page is refused, whether it says that it cut or not', async () => {
+      serve(
+        layerOf(rows, describedAs({ maxRecordCount: 300 }, { supportsPaginationOnAggregatedQueries: false })),
+      );
+      expect(await errorOf(run(REPAIRS, everyZone))).toBe('refused: no-pagination');
+      const silent = (body: Json) => ({ ...body, exceededTransferLimit: false });
+      serve(layerOf(rows, describedAs({ maxRecordCount: 300 }, paging), silent));
+      expect(await errorOf(run(REPAIRS, everyZone))).toBe('changed');
+    });
   });
   test('groups that never end', async () => {
     let next = 0;
@@ -536,6 +595,19 @@ describe('failures', () => {
   });
 });
 
+describe('describe', () => {
+  test('the fields of a layer, whatever the end of its address', async () => {
+    serve(() => description);
+    const { fields } = await setup().describe(`${REPAIRS.source.layerUrl}/`, never);
+    expect(fields.get('repaired_on')).toBe('esriFieldTypeDate');
+    expect(calls.map(({ url }) => url)).toEqual([REPAIRS.source.layerUrl]);
+  });
+  test('a layer that is not one', async () => {
+    serve(() => ({ name: 'Repairs' }));
+    expect(await errorOf(setup().describe(REPAIRS.source.layerUrl, never))).toBe('unexpected');
+  });
+});
+
 describe('cancellation', () => {
   /** Cancels when the nth request arrives; it is then never answered. */
   const cancelAt = async (rank: number, start: (signal: AbortSignal) => Promise<unknown>, answer: Answer) => {
@@ -669,6 +741,24 @@ describe('where the computation runs', () => {
     expect(FakeWorker.made).toMatchObject([{ options: { type: 'module' }, terminated: 1 }]);
     expect(FakeWorker.made[0]?.address).toMatch(/\/compute\.worker\.ts$/);
   });
+  test('two groupings take longer to mask: in a Worker beyond 500 rows', async () => {
+    FakeWorker.act = (worker, input) => worker.onmessage?.({ data: { result: compute(input) } });
+    const request: DataRequest = {
+      ...byZone,
+      splitBy: { kind: 'dimension', dimension: 'outcome', limit: 3 },
+    };
+    serve(layerOf(make(500), described));
+    expect((await run(REPAIRS, request)).total).toBe(500);
+    expect(FakeWorker.made).toEqual([]);
+    serve(layerOf(make(501), described));
+    expect((await run(REPAIRS, request)).total).toBe(501);
+    expect(FakeWorker.made).toHaveLength(1);
+    // Few rows can be many zones: the time grows faster than their number.
+    const groupBy = { kind: 'dimension', dimension: 'zone', limit: MAX_ZONES + 1 } as const;
+    serve(layerOf(make(500), described));
+    expect((await run(REPAIRS, { ...request, groupBy })).total).toBe(500);
+    expect(FakeWorker.made).toHaveLength(2);
+  });
   test.each<[string, (worker: FakeWorker) => void, string]>([
     [
       'a refusal',
@@ -705,7 +795,8 @@ describe('where the computation runs', () => {
     vi.spyOn(FakeWorker.prototype, 'postMessage').mockImplementation(function (this: FakeWorker, message) {
       between.push(turns);
       if ('rows' in message) this.slices.push(message);
-      else this.onmessage?.({ data: { result: compute({ ...message.input, tables: this.tables() }) } });
+      else if ('input' in message)
+        this.onmessage?.({ data: { result: compute({ ...message.input, tables: this.tables() }) } });
     });
     serve(layerOf(make(50_000), { ...ROWS_ONLY, maxRecordCount: 50_000 }));
     expect((await run(REPAIRS)).total).toBe(50_000);

@@ -8,11 +8,11 @@ docker compose -f deploy/compose.yaml up --build --detach
 node scripts/smoke.mjs                # contrôle de bout en bout ; arrête et fige un instant chaque conteneur
 ```
 
-Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TLS, le publie. Le régler pour qu'il reçoive chaque corps en entier avant de le transmettre (`proxy_request_buffering on` pour nginx, sa valeur par défaut) : des clients lents ne retiennent alors ni les 30 Mo de corps que le service accepte à la fois, ni les deux places d'export, dont le corps va jusqu'à 40 Mo chacun. Il faut donc laisser passer des corps de 40 Mo (`client_max_body_size 40m`) et attendre la réponse d'un export plus de 75 s (`proxy_read_timeout 90s`). Il doit aussi prendre la réponse sans attendre le navigateur (`proxy_buffering on`, la valeur par défaut de nginx) : un fichier d'export qui n'est pas pris en 60 s perd sa connexion. Le proxy doit aussi laisser passer `Accept-Encoding` vers le service et `Content-Encoding` vers le navigateur : le service envoie des fichiers déjà compressés. Les réponses de l'API, elles, ne le sont pas, et les réglages peuvent dépasser 1 Mo avec un long catalogue : les faire compresser par le proxy (`gzip on; gzip_types application/json;` pour nginx).
+Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TLS, le publie. Le régler pour qu'il reçoive chaque corps en entier avant de le transmettre (`proxy_request_buffering on` pour nginx, sa valeur par défaut) : des clients lents ne retiennent alors ni les 30 Mo de corps que le service accepte à la fois, ni les deux places d'export, dont le corps va jusqu'à 40 Mo chacun. Il faut donc laisser passer des corps de 40 Mo (`client_max_body_size 40m`) et attendre la réponse d'un export plus de 75 s (`proxy_read_timeout 90s`). Il doit aussi prendre la réponse sans attendre le navigateur (`proxy_buffering on`, la valeur par défaut de nginx) : un fichier d'export ou une image qui n'est pas pris en 60 s perd sa connexion. Le proxy doit aussi laisser passer `Accept-Encoding` vers le service et `Content-Encoding` vers le navigateur : le service envoie des fichiers déjà compressés. Les réponses de l'API, elles, ne le sont pas, et les réglages peuvent dépasser 1 Mo avec un long catalogue : les faire compresser par le proxy (`gzip on; gzip_types application/json;` pour nginx).
 
 ## Réglages
 
-`deploy/.env.example` décrit chaque variable. Une valeur refusée arrête le service au démarrage : `docker compose -f deploy/compose.yaml logs server` nomme la variable, jamais sa valeur. `PORTAL_URL` et `TRUSTED_URLS` commencent par `http://` ou `https://` en minuscules, puis un nom d'hôte ou une adresse IPv4 : la politique de sécurité ne sait pas écrire une adresse IPv6.
+`deploy/.env.example` décrit chaque variable. Une valeur refusée arrête le service au démarrage : `docker compose -f deploy/compose.yaml logs server` nomme la variable, jamais sa valeur. `PORTAL_URL` et `TRUSTED_URLS` commencent par `http://` ou `https://` en minuscules, puis un nom d'hôte ou une adresse IPv4 : la politique de sécurité ne sait pas écrire une adresse IPv6. Écrire l'adresse finale de chaque serveur : l'application ne suit aucune redirection, qui emporterait le jeton de la personne vers une adresse non prévue.
 
 `INDICATORS_FILE` et `DEPLOYMENT_FILE` sont des chemins **dans** le conteneur. Monter ces fichiers par un second fichier de composition, passé après le premier avec `-f` :
 
@@ -24,13 +24,40 @@ services:
       - /chemin/indicators.json:/etc/mapstudio/indicators.json:ro
 ```
 
-`DEPLOYMENT_FILE` porte ce que le catalogue ne porte pas : les zonages, les licences proposées et celle par défaut, la projection des petites cartes (son numéro ArcGIS) et la charte. Partir de [`deployment.example.json`](deployment.example.json), qui décrit un atelier fictif. Chaque partie est facultative. Une erreur arrête le service au démarrage et le journal dit où elle est : `DEPLOYMENT_FILE: invalid at zonings.0.parent.zoning: no such zoning`.
+`DEPLOYMENT_FILE` porte ce que le catalogue ne porte pas : les zonages, les licences proposées et celle par défaut, la projection des petites cartes (son numéro ArcGIS) et la charte. Ce fichier n'a pas de versions : quand les infographies utiliseront les dénominateurs d'un zonage, en changer un ici changera aussi celles qui existent. Partir de [`deployment.example.json`](deployment.example.json), qui décrit un atelier fictif. Chaque partie est facultative. Une erreur arrête le service au démarrage et le journal dit où elle est : `DEPLOYMENT_FILE: invalid at zonings.0.parent.zoning: no such zoning`.
+
+`PRINTER_ICC_FILE` est le profil ICC, en quatre encres, que demande l'imprimeur. Vide, le PDF pour un imprimeur utilise FOGRA39 (papier couché). C'est un chemin dans le conteneur du **rendu** :
+
+```yaml
+services:
+  render:
+    volumes:
+      - /chemin/imprimeur.icc:/etc/mapstudio/imprimeur.icc:ro
+```
+
+Les tons directs d'une carte importée deviennent les quatre encres du profil : leur teinte peut changer un peu. Si une teinte doit être exacte, la donner en quatre encres dans la carte. Un dégradé dans un ton direct noir passe lui aussi en quatre encres, et non en noir seul.
+
+Un profil illisible, ou qui n'est pas celui d'un imprimeur en quatre encres, n'arrête pas le rendu : seuls ces exports échouent, et `docker compose -f deploy/compose.yaml logs render` dit pourquoi. L'application contrôle une partie seulement de ce que demande PDF/X-4 : faire valider le premier fichier par l'imprimeur avant de compter dessus.
+
+La liste des territoires d'un zonage est lue une fois par ouverture de l'application. Un territoire recodé, renommé ou supprimé dans la couche pendant ce temps n'est vu qu'après un rechargement de la page.
+
+## Cartes
+
+L'image se construit par défaut **sans les cartes** (`MAP_RESOURCES=absent`), et l'image publiée est toujours ainsi : le droit de redistribuer le SDK des cartes n'est pas établi ([ADR-74](../docs/adr/0074-map-sdk-redistribution.md)).
+
+Pour les avoir, mettre `MAP_RESOURCES=included` dans `deploy/.env`, puis construire l'image ici, avec `up --build`. **En choisissant `included`, vous téléchargez `@arcgis/core` et le mettez dans votre image sous votre propre accord-cadre avec Esri, dont vous acceptez les conditions** ; vous acceptez aussi la licence d'amCharts, qui vient avec. Ne transmettez cette image à personne sans avoir vérifié que votre accord le permet. Les mentions sont dans `/usr/share/doc/mapstudio/licenses.txt`, et aussi sous `/sdk/LICENSE.md` pour Esri et `/sdk/amcharts5/LICENSE` pour amCharts. L'image pèse une cinquantaine de mégaoctets de plus et demande une à deux minutes de construction de plus. Prévoir 1,5 Go de mémoire libre pour la construire.
 
 ## Catalogue
 
 Les sujets, les indicateurs et les habillages sont dans la base, par versions : publier écrit une nouvelle version et garde les anciennes dans la base. `INDICATORS_FILE` ne sert qu'à remplir un catalogue vide, au démarrage et en une fois. Ensuite, le service ne le lit plus : modifier le fichier ne change rien.
 
-**Avant la version qui apporte l'écran de gestion du catalogue, ne rien publier, ne rien retirer, et ne pas installer cette version avec un `INDICATORS_FILE` qui contient plusieurs versions d'un même identifiant.** L'application ne connaît pour l'instant que la dernière version de chaque indicateur non retiré. Une infographie qui en utilise une autre perd ses chiffres et affiche « Cet indicateur n'est plus disponible », même si l'ancienne version est encore dans la base.
+Une infographie lit toujours la version exacte de ses indicateurs, même ancienne ou retirée. Publier une version d'un indicateur ou le retirer ne change donc aucune infographie existante : seuls les nouveaux blocs prennent la dernière version, celle que l'application connaissait à l'ouverture de l'onglet, et retirer un indicateur cesse seulement de le proposer. Un `INDICATORS_FILE` peut contenir plusieurs versions d'un même identifiant.
+
+**Ne pas déployer pour l'instant avec un indicateur qui a un seuil (`disclosureThreshold`).** Le masquage est jugé bloc par bloc : une valeur masquée dans un bloc peut se retrouver en combinant plusieurs blocs de la page, par exemple un total, ses autres groupes et une référence. MapStudio ne contrôle pas encore la page entière et n'avertit pas la personne qui la compose. Tant que ce contrôle n'existe pas, ne publier que des indicateurs dont toutes les valeurs peuvent être diffusées, avec `disclosureThreshold` à `null`.
+
+**Changer `disclosureThreshold` ne corrige pas les infographies existantes** : chacune garde le seuil de la version qu'elle lit, jusqu'à ce qu'une personne choisisse la nouvelle version dans les réglages de chaque bloc.
+
+**Ordre de mise à jour : le service d'abord, l'application ensuite.** L'image du service contient l'application : les mettre à jour ensemble suffit. Si l'application est servie à part, attendre que le nouveau service réponde : un service sans catalogue ferait passer les anciennes versions pour supprimées. Ne rien publier ni retirer avant que les deux soient en place, et recharger les onglets restés ouverts : l'ancienne application ne connaît que la dernière version de chaque indicateur non retiré.
 
 Un nouveau bloc prend le premier indicateur dans l'ordre des identifiants, et non plus dans celui du fichier. Au plus 100 dimensions et 100 niveaux de zonage par indicateur, 100 zonages, 100 licences, et 100 dénominateurs par zonage.
 
@@ -52,6 +79,28 @@ Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes
 - **Réseau.** Le rendu ne joint que le service, et PostgreSQL n'est joint que par lui : deux réseaux internes distincts. Le mode `isolated` retire aussi l'adresse de l'hôte sur ces réseaux, qu'un réseau interne laisse sinon accessible.
 - **Processus.** Aucun n'est root. Partout : système de fichiers en lecture seule, aucune capacité, `no-new-privileges`.
 - **Bac à sable de Chromium.** Il reste actif. Il crée ses propres espaces de noms, ce que le profil seccomp par défaut de Docker refuse. `chromium-seccomp.json` est le profil de Docker 28.0.4, sans les règles liées à une capacité, avec trois appels de plus : `chroot`, `clone` et `unshare`. Sans bac à sable, Chromium refuse de démarrer et `/health` répond 503. À chaque montée de version de Docker, comparer de nouveau ce fichier au profil par défaut.
+
+## Images
+
+Chaque personne dépose 200 images et 200 Mo au plus, que la base garde. Pour 15 personnes, prévoir 3 Go dans le volume, et autant dans chaque sauvegarde : une image est déjà compressée. Le service n'en efface aucune pour l'instant, même celle que plus aucune infographie n'utilise ; le nettoyage automatique viendra avec la phase 4.
+
+Voir la place que prend chaque personne :
+
+```sh
+docker compose -f deploy/compose.yaml exec -T database psql --username mapstudio <<'SQL'
+select owner, count(*), pg_size_pretty(sum(octet_length(bytes))) from assets group by owner order by owner;
+SQL
+```
+
+Quand une personne a atteint sa limite, MapStudio lui dit de prévenir la personne qui le gère. Le seul moyen est alors d'effacer **toutes** ses images : ses infographies les perdent, et elle devra redéposer celles qu'elle veut garder. Sauvegarder d'abord (voir plus bas), puis écrire le nom tel que la première commande le donne :
+
+```sh
+docker compose -f deploy/compose.yaml exec -T database psql --username mapstudio --variable owner='nom.utilisateur' <<'SQL'
+delete from assets where owner = :'owner';
+SQL
+```
+
+PostgreSQL réutilise ensuite cette place, mais le volume ne rétrécit pas. Les images effacées restent dans les sauvegardes déjà faites.
 
 ## Ghostscript
 
@@ -83,7 +132,7 @@ Une ancienne image refuse de démarrer sur une base plus récente (« previously
 
 4. Démarrer l'ancienne image.
 
-Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
+Défaire `0002-exports` efface la trace des exports et remet à zéro le compte du jour. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde, service arrêté :
 
 ```sh
 docker compose -f deploy/compose.yaml exec -T database pg_restore --username mapstudio --dbname postgres --clean --if-exists --create < mapstudio.dump
@@ -91,7 +140,7 @@ docker compose -f deploy/compose.yaml exec -T database pg_restore --username map
 
 ## Images publiées
 
-Après chaque fusion sur `main`, la CI publie les images qu'elle vient de tester, étiquetées par le SHA complet du commit : `mapstudio-server` et `mapstudio-render`. Elle ne crée jamais de paquet et ne publie rien tant que l'API ne confirme pas que les deux existent et sont privés ; le résumé de l'exécution dit pourquoi.
+Après chaque fusion sur `main`, la CI publie les images qu'elle vient de tester, étiquetées par le SHA complet du commit : `mapstudio-server` et `mapstudio-render`. Elle ne publie que des images sans les cartes : une autre met le job en échec tant que l'[ADR-74](../docs/adr/0074-map-sdk-redistribution.md) n'autorise pas la publication du SDK. Elle ne crée jamais de paquet et ne publie rien tant que l'API ne confirme pas que les deux existent et sont privés ; le résumé de l'exécution dit pourquoi.
 
 **Avant la première publication**, le propriétaire, dans cet ordre :
 

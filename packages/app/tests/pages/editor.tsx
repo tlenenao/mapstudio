@@ -109,7 +109,10 @@ const measurer: typeof createMeasurer = async (...from) => {
   };
 };
 const results = new Map<string, BlockData>();
-const settings = { indicators: [REPAIRS], timeZone: 'Europe/Berlin' };
+const settings = { indicators: [REPAIRS], timeZone: 'Europe/Berlin', zonings: [] };
+const entities = async () => [];
+// Every indicator of the page is offered.
+const versions = new Map<string, never>();
 const composer = createRef<Composer>();
 const metadata = { author: '', date: new Date().toISOString(), revision: 1 };
 // The page as it is now, composed after `previous`.
@@ -130,6 +133,8 @@ function Demo() {
       <EditorScreen
         store={store}
         settings={settings}
+        entities={entities}
+        versions={versions}
         results={results}
         onRetry={() => {}}
         metadata={metadata}

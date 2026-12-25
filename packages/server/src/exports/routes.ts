@@ -1,7 +1,15 @@
 import { createHash } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
-import { type ExportOutput, exportRequestSchema, idSchema, MAX_EXPORT_BYTES } from '@mapstudio/core';
+import {
+  EXPORT_WARNINGS_HEADER,
+  type ExportOutput,
+  exportRequestSchema,
+  exportWarningsOf,
+  idSchema,
+  MAX_EXPORT_BYTES,
+  MAX_FILE_BYTES,
+} from '@mapstudio/core';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Dependencies } from '../app.ts';
 import { idOf } from '../definitions/routes.ts';
@@ -16,11 +24,10 @@ const EXPORTS_AT_ONCE = 2;
 const TIMEOUT_MS = 75_000;
 // To take the file. A proxy takes it at once; without a limit, one person would keep both places.
 const TAKING_MS = 60_000;
-// An A3 page of noise at 300 dpi is a PNG of 52 MB. Nothing holds the whole file.
-const MAX_FILE_BYTES = 64 * 1024 * 1024;
-// Those that the renderer can make.
-const TYPES: Partial<Record<ExportOutput, string>> = {
+const TYPES: Record<ExportOutput, string> = {
   pdf: 'application/pdf',
+  'pdf-accessible': 'application/pdf',
+  'pdf-printer': 'application/pdf',
   png: 'image/png',
   svg: 'image/svg+xml',
 };
@@ -75,7 +82,8 @@ export const exportRoutes =
       const { ok, status, headers, body } = response;
       // `fetch` fails when the file has another size.
       const size = Number(headers.get('content-length'));
-      if (ok && body && size > 0 && size <= MAX_FILE_BYTES) return { body, size };
+      if (ok && body && size > 0 && size <= MAX_FILE_BYTES)
+        return { body, size, warnings: exportWarningsOf(headers.get(EXPORT_WARNINGS_HEADER)) };
       if (status === 422) {
         // Of its answer, only an identifier: its words may come from the file.
         const answer =
@@ -84,6 +92,8 @@ export const exportRoutes =
         throw new ApiFailure('map-refused', block.success ? { block: block.data } : {});
       }
       await body?.cancel();
+      // The same page would weigh as much the next time.
+      if (status === 413 || (ok && size > MAX_FILE_BYTES)) throw new ApiFailure('too-large');
       // In a file, which only the renderer reads.
       if (status === 400) throw new ApiFailure('invalid');
       if (status === 503) throw new ApiFailure('busy', { reason: 'RENDER_BUSY' });
@@ -138,8 +148,6 @@ export const exportRoutes =
         const { output, revision } = read(request.body);
         // A file never tells a revision that does not exist, nor does its trace.
         if (revision > (await store.revisionOf(user, id))) throw new ApiFailure('invalid');
-        const type = TYPES[output];
-        if (!type) throw new ApiFailure('unsupported');
         const { raw } = reply;
         const stop = new AbortController();
         const stopFor = (reason: string) => stop.abort(new ApiFailure('unavailable', { reason }));
@@ -150,7 +158,7 @@ export const exportRoutes =
         };
         if (raw.closed) leave();
         raw.once('close', leave);
-        const { body, size } = await render(request, stop.signal);
+        const { body, size, warnings } = await render(request, stop.signal);
         clearTimeout(timer);
         timer = setTimeout(() => {
           // The answer has started: nothing else tells why it stops.
@@ -169,9 +177,10 @@ export const exportRoutes =
             })
             .execute();
         });
+        if (warnings.length > 0) reply.header(EXPORT_WARNINGS_HEADER, warnings.join());
         return (
           reply
-            .type(type)
+            .type(TYPES[output])
             .header('Content-Length', size)
             // Never opened in a tab of the application.
             .header('Content-Disposition', 'attachment')

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 import {
   type ChartKind,
   contrastRatio,
@@ -10,11 +10,11 @@ import {
   svgNodeSchema,
   withinLimits,
 } from '../schema/index.ts';
+import { tint } from '../theme/colors.ts';
 import { renderChart } from './chart.ts';
 import { describeChart as describeInput } from './describe.ts';
 import { namesOf } from './draw.ts';
-import { inputOf, chartProblems as problemsOf } from './registry.ts';
-import { tint } from './shapes/line.ts';
+import { inputOf, prepareCharts, chartProblems as problemsOf } from './registry.ts';
 import {
   byMonth,
   contextOf,
@@ -29,9 +29,10 @@ import {
   ZONES,
 } from './testing/index.ts';
 
-// Those of phase 1, always there.
+// Those of phase 1.
 const KINDS = ['bar', 'grouped-bar', 'stacked-bar-100', 'line', 'area', 'donut', 'histogram'] as const;
 type Basic = (typeof KINDS)[number];
+beforeAll(() => prepareCharts(KINDS));
 const chartProblems = (kind: ChartKind, result: DataResult) => problemsOf(kind, inputOf(result));
 const describeChart = (kind: ChartKind, result: DataResult) => describeInput(kind, inputOf(result));
 const draw = (kind: ChartKind, result: DataResult, width = 90, height = 60) =>
@@ -552,8 +553,8 @@ test('the forms of phase 1 are the same as in phase 1, to the byte', () => {
   });
   expect(digests).toMatchInlineSnapshot(`
     [
-      "bar 2eaa06756ea97157",
-      "grouped-bar 72c809342e0c13a9",
+      "bar 6cb20733484ba3ec",
+      "grouped-bar 7a8deba261358826",
       "stacked-bar-100 9dfc894934c72ea5",
       "line d17e8fb85da78983",
       "area 714282c285a0bba8",

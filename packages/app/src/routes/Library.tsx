@@ -13,6 +13,8 @@ import styles from './library.module.css';
 const say = texts.library;
 // That of the service, which gives more when several have the date of the last one.
 const PAGE = 50;
+// In words: the skins themselves would weigh here.
+const FIRST_SKIN = 'editorial@1';
 
 type Message = { text: string; tone: 'info' | 'error'; action?: ReactNode };
 
@@ -26,7 +28,11 @@ function problemOf(error: unknown, textOf: (cause: string) => string, action?: R
 }
 
 /** Read from the service each time, and kept nowhere else. */
-export default function Library({ session: { auth } }: { session: Pick<Session, 'auth'> }): ReactNode {
+export default function Library({
+  session: { auth, rights },
+}: {
+  session: Pick<Session, 'auth' | 'rights'>;
+}): ReactNode {
   const [api] = useState(() => createApiClient({ auth, fetch, tab: crypto.randomUUID() }));
   const [, navigate] = useLocation();
   const [items, setItems] = useState<readonly DefinitionSummary[] | null>(null);
@@ -97,8 +103,10 @@ export default function Library({ session: { auth } }: { session: Pick<Session, 
   const create = () =>
     act(async () => {
       tell(say.creating);
+      const definition = newDefinition('page-1', format);
+      definition.parameters.theme = FIRST_SKIN;
       try {
-        const { id } = await api.create(newDefinition('page-1', format), null);
+        const { id } = await api.create(definition, null);
         if (isShown.current) navigate(`/e/${id}`);
       } catch (error) {
         if (!mayBeCreated(error)) return fail(error, say.notCreated);
@@ -152,6 +160,7 @@ export default function Library({ session: { auth } }: { session: Pick<Session, 
         <Button variant="primary" onPress={() => void create()}>
           {say.create}
         </Button>
+        {rights.includes('indicators') && <Link href="/admin">{say.manage}</Link>}
       </div>
       {/* Always mounted: a region added with its text may not be announced. */}
       <div className={text && tone === 'info' ? '' : styles.hidden}>

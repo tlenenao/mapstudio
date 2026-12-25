@@ -4,14 +4,17 @@ import { describe, expect, test } from 'vitest';
 import {
   type ComputedDocument,
   computedDocumentSchema,
+  contrastRatio,
   DEFAULT_THEME,
   type FrozenLine,
   type FrozenParagraph,
   frozenLayoutSchema,
+  type PageTheme,
   type Paragraph,
   type TextRole,
   type TextRun,
 } from '../schema/index.ts';
+import { DEFAULT_CHARTER, SKINS, themeOf } from '../theme/index.ts';
 import {
   canReuse,
   frozenLayoutOf,
@@ -326,6 +329,27 @@ describe('styleOf', () => {
     // As the sources: still readable once printed.
     expect(styleOf('note', 'body', DEFAULT_THEME, 8).style.size).toBe(7);
   });
+  test('takes the weight of the titles from the theme, and their colour from the band of the panels', () => {
+    const sober = themeOf('sober@1', SKINS) as PageTheme;
+    const institutional = themeOf('institutional@1', SKINS) as PageTheme;
+    for (const [role, kind] of [
+      ['title', 'body'],
+      ['body', 'heading'],
+    ] as const) {
+      expect(styleOf(role, kind, sober, 10).style).toMatchObject({ weight: 400, color: '#000000' });
+      expect(styleOf(role, kind, institutional, 10).style.weight).toBe(700);
+    }
+    expect(styleOf('overline', 'body', sober, 10).style.weight).toBe(700);
+    // The colour of a charter may be too light to be read.
+    for (const primary of ['#1f5a96', '#ffe14a']) {
+      const { colors } = DEFAULT_CHARTER;
+      const charter = { ...DEFAULT_CHARTER, colors: { ...colors, primary } };
+      const theme = themeOf('institutional@1', SKINS, charter) as PageTheme;
+      const { color } = styleOf('title', 'body', theme, 10).style;
+      expect(contrastRatio(color, '#ffffff')).toBeGreaterThanOrEqual(4.5);
+      expect(color).not.toBe('#000000');
+    }
+  });
   test('sources are never under 7 points', () => {
     expect(styleOf('sources', 'body', DEFAULT_THEME, 10)).toMatchObject({ tag: 'p', style: { size: 8 } });
     expect(styleOf('sources', 'body', DEFAULT_THEME, 8).style.size).toBe(7);
@@ -531,7 +555,7 @@ describe('frozenLayoutOf', () => {
             alt: null,
             content: {
               kind: 'drawing',
-              caption: paragraphs.slice(0, 1).map((p) => ({ ...p, key: 'caption' })),
+              caption: paragraphs.slice(0, 1).map((p) => ({ ...p, tag: 'h2' as const, key: 'caption' })),
               drawing: { tag: 'svg', attributes: {}, children: [] },
               drawingRect: { x: 0, y: 0, width: 80, height: 30 },
             },
@@ -556,6 +580,25 @@ describe('frozenLayoutOf', () => {
     expect(layout.paragraphs.map(({ key }) => key)).toEqual(['k1', 'k2', 'caption']);
     expect(layout.paragraphs[0]).toEqual({ key: 'k1', ...frozen });
     expect(frozenLayoutSchema.parse(layout)).toEqual(layout);
+  });
+  test('saves the title of a drawing, and never what is said beside its values', () => {
+    const document = withParagraphs([one('k1')]);
+    const { content } = document.pages[0]?.blocks[1] ?? {};
+    if (content?.kind !== 'drawing') throw new Error(content?.kind);
+    // « Son secteur : 35 », or the message of an error.
+    content.caption.push(one('note'));
+    expect(frozenLayoutOf(document).paragraphs.map(({ key }) => key)).toEqual(['k1', 'caption']);
+  });
+  test('saves the lines of a caption without the room that its panel leaves beside them', () => {
+    const plain = withParagraphs([one('k1')]);
+    const moved = structuredClone(plain);
+    const { content } = moved.pages[0]?.blocks[1] ?? {};
+    if (content?.kind !== 'drawing') throw new Error(content?.kind);
+    content.caption = content.caption.map((caption) => ({
+      ...caption,
+      lines: caption.lines.map((line) => ({ ...line, x: line.x + 4.2 })),
+    }));
+    expect(frozenLayoutOf(moved)).toEqual(frozenLayoutOf(plain));
   });
   test('stays within what can be saved', () => {
     const many = Array.from({ length: 2500 }, (_, i) => ({ ...one(`k${i}`), lines: [] }));

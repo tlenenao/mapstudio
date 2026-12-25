@@ -1,10 +1,10 @@
-import { frozenLayoutOf } from '@mapstudio/core';
+import { frozenLayoutOf, pageOf, prepareBlocks } from '@mapstudio/core';
 import { memo, type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
 import { useLocation, useParams } from 'wouter';
 import { useStore } from 'zustand';
 import { mayWork } from '../blocks/SidePanel.tsx';
 import type { DataSession } from '../data/open.ts';
-import { retryFailed, useBlockData } from '../data/useBlockData.ts';
+import { retryFailed, useBlockData, useVersions } from '../data/useBlockData.ts';
 import { Account } from '../editor/Account.tsx';
 import { EditorScreen } from '../editor/EditorScreen.tsx';
 import styles from '../editor/editor.module.css';
@@ -43,6 +43,8 @@ const Page = memo(function Page({
       onChange: (change) => void saving.add(change, created.getState().history.definition),
     });
     created.getState().setReadOnly(readOnly);
+    // Meanwhile come the data and the fonts: the first page does not wait for its drawings after them.
+    prepareBlocks(pageOf(content.definition).blocks).catch(() => {});
     return created;
   });
   useLayoutEffect(() => store.getState().setReadOnly(readOnly), [store, readOnly]);
@@ -50,6 +52,7 @@ const Page = memo(function Page({
   const definition = useStore(store, ({ history }) => history.definition);
   // As it is: another Map composes the page again.
   const results = useBlockData(data, definition);
+  const versions = useVersions(data, definition);
   const [onComposed] = useState(() => (composition: Composition) => {
     // The page of an older definition, or without the lines of its data yet: what is saved is better.
     const isPartial = composition.problems.some((problem) => problem.kind === 'loading' || mayWork(problem));
@@ -60,6 +63,8 @@ const Page = memo(function Page({
     <EditorScreen
       store={store}
       settings={data.settings}
+      entities={data.data.entities}
+      versions={versions}
       results={results}
       onRetry={() => void retryFailed(data)}
       metadata={metadata}

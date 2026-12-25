@@ -3,6 +3,8 @@ import {
   apiErrorSchema,
   appConfigSchema,
   appSettingsSchema,
+  assetDrawingSchema,
+  assetResponseSchema,
   changeRequestSchema,
   createRequestSchema,
   DEFAULT_THEME,
@@ -161,4 +163,21 @@ test('an export asks for one known kind of file, from a computed document', () =
   expect(isValid({ output: 'pdf', document, token: 'x' })).toBe(false);
   // Refused as a whole: nothing counts the values beside the document.
   expect(isValid({ output: 'pdf', document, more: Array.from({ length: 200_000 }, () => 1) })).toBe(false);
+});
+
+test('a drawing sent alone is as closed as in a page', () => {
+  const drawing = { tag: 'svg', attributes: { viewBox: '0 0 1 1' }, children: [] };
+  expect(assetDrawingSchema.parse(drawing)).toEqual(drawing);
+  for (const bad of [
+    { ...drawing, tag: 'script' },
+    { ...drawing, attributes: { onload: 'x' } },
+    { ...drawing, tag: 'g' },
+    { ...drawing, children: Array.from({ length: 50_001 }, () => 'a') },
+    '<svg/>',
+  ])
+    expect(assetDrawingSchema.safeParse(bad).success).toBe(false);
+});
+test('an asset has a size', () => {
+  expect(assetResponseSchema.safeParse({ id: uuid, width: 0.5, height: 2 }).success).toBe(true);
+  expect(assetResponseSchema.safeParse({ id: uuid, width: 0, height: 2 }).success).toBe(false);
 });

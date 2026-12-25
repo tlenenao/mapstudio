@@ -2,6 +2,8 @@ import fastifyStatic from '@fastify/static';
 import type { AppConfig, AppSettings } from '@mapstudio/core';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Kysely } from 'kysely';
+import { assetRoutes } from './assets/routes.ts';
+import { createAssets } from './assets/store.ts';
 import { catalogueRoutes } from './catalogue/routes.ts';
 import { createCatalogue } from './catalogue/store.ts';
 import type { Config } from './config.ts';
@@ -93,6 +95,7 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const store = createStore(dependencies);
       definitionRoutes(api, store);
       api.register(exportRoutes(store, dependencies));
+      api.register(assetRoutes(createAssets(dependencies)));
     },
     { prefix: '/api' },
   );
@@ -111,9 +114,10 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
   app.setNotFoundHandler(async (request, reply) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') return notFound();
     // The page to print belongs to the renderer. Whatever its case: the router of the page may ignore it.
-    // A compressed file is no address of the application either.
+    // A compressed file is no address of the application either, nor a file of the maps that is missing.
+    // A malformed address never comes here: the router refuses it.
     const [path = ''] = request.url.split('?');
-    if (/^\/render(\/|$)|\.(br|gz)$/i.test(decodeURI(path))) return notFound();
+    if (/^\/(render|sdk|glyphs)(\/|$)|\.(br|gz)$/i.test(decodeURI(path))) return notFound();
     return reply.sendFile('index.html');
   });
   return app;

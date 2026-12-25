@@ -1,7 +1,7 @@
-import { arc } from 'd3-shape';
 import { contrastRatio, type SvgNode } from '../../schema/index.ts';
 import { bar, element, hatch, MIDDLE, max, namesOf, type Pen, round } from '../draw.ts';
 import { formatNumber } from '../numbers.ts';
+import { ringPath } from '../paths.ts';
 import { type Part, PROTECTED } from '../points.ts';
 
 const percent = (tenths: number) => formatNumber(tenths / 10, { decimals: 1, unit: '%' });
@@ -99,7 +99,18 @@ const number = (pen: Pen, index: number, x: number, middle: number) =>
     fill: inkOf(pen, colorOf(pen, index)),
   });
 
-export function donut(pen: Pen, parts: readonly Part[]): SvgNode[] | null {
+// `partAt`: the rank of the part drawn there, or -1.
+type Shares = { nodes: SvgNode[]; partAt: (point: { x: number; y: number }) => number };
+/** The part that holds this share of the whole, from 0 to 1. */
+function partIn(parts: readonly Part[], total: number, share: number): number {
+  let end = 0;
+  return parts.findIndex(({ weight }) => {
+    end += weight / total;
+    return share < end;
+  });
+}
+
+export function donut(pen: Pen, parts: readonly Part[]): Shares | null {
   const { em, width, height, theme } = pen;
   const beside = width >= 1.2 * height;
   const size = beside ? Math.min(height, 0.42 * width, 80) : Math.min(width, 0.55 * height, 80);
@@ -113,10 +124,6 @@ export function donut(pen: Pen, parts: readonly Part[]): SvgNode[] | null {
   if (!lines || outer - inner < 1.4 * em) return null;
   const [cx, cy] = [beside ? size / 2 : width / 2, beside ? height / 2 : size / 2];
   const total = parts.reduce((sum, { weight }) => sum + weight, 0);
-  const ring = arc<{ startAngle: number; endAngle: number }>()
-    .innerRadius(inner)
-    .outerRadius(outer)
-    .digits(3);
   const { background, muted } = theme.colors;
   const middle = (outer + inner) / 2;
   const point = (at: number, radius: number) =>
@@ -139,7 +146,7 @@ export function donut(pen: Pen, parts: readonly Part[]): SvgNode[] | null {
       });
       return [element('path', { d: lines.join(''), fill: 'none', stroke: muted, 'stroke-width': 0.15 })];
     }
-    const d = ring({ startAngle: from, endAngle: to }) ?? '';
+    const d = ringPath(from, to, inner, outer);
     const at = (from + to) / 2;
     const [x, y] = [Math.sin(at) * middle, -Math.cos(at) * middle];
     const slice = element('path', { d, fill: colorOf(pen, i) });
@@ -153,11 +160,19 @@ export function donut(pen: Pen, parts: readonly Part[]): SvgNode[] | null {
   });
   // Around a whole ring there is nothing to separate.
   const drawn = starts.length > 1 ? [...slices, ...separators] : slices;
-  return [element('g', { transform: `translate(${round(cx)} ${round(cy)})` }, drawn), ...lines.nodes];
+  return {
+    nodes: [element('g', { transform: `translate(${round(cx)} ${round(cy)})` }, drawn), ...lines.nodes],
+    partAt: ({ x, y }) => {
+      const radius = Math.hypot(x - cx, y - cy);
+      if (radius < inner || radius > outer) return -1;
+      const turn = Math.atan2(x - cx, cy - y) / (2 * Math.PI);
+      return partIn(parts, total, turn < 0 ? turn + 1 : turn);
+    },
+  };
 }
 
 // One bar for the whole, as wide as the frame.
-export function stacked(pen: Pen, parts: readonly Part[]): SvgNode[] | null {
+export function stacked(pen: Pen, parts: readonly Part[]): Shares | null {
   const { em, width, height, theme } = pen;
   const thickness = Math.min(Math.max(0.3 * height, 2 * em), 14);
   const top = thickness + 0.8 * em;
@@ -198,5 +213,9 @@ export function stacked(pen: Pen, parts: readonly Part[]): SvgNode[] | null {
   });
   // In the middle of a tall frame.
   const shift = round((height - top - lines.height) / 2);
-  return [element('g', { transform: `translate(0 ${shift})` }, [...segments, ...lines.nodes])];
+  return {
+    nodes: [element('g', { transform: `translate(0 ${shift})` }, [...segments, ...lines.nodes])],
+    partAt: ({ x, y }) =>
+      x < 0 || y < shift || y > shift + thickness ? -1 : partIn(parts, total, x / width),
+  };
 }

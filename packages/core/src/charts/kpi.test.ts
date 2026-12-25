@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import { DEFAULT_THEME, svgNodeSchema } from '../schema/index.ts';
+import { renderFigure } from './figures.ts';
 import { renderKpi } from './kpi.ts';
+import { inputOf } from './registry.ts';
 import { contextOf, faults, nodesOf, resultOf, textsOf } from './testing/index.ts';
 
 const { good, bad, text } = DEFAULT_THEME.colors;
@@ -98,4 +100,10 @@ test.each([1.7e308, -123456789012345, 0, 5e-324])('%d, with awkward names, in ev
         expect(textsOf(drawing)[0]).not.toContain('…');
         if (width === 180) expect(textsOf(drawing).join(' ')).not.toContain('Cadre');
       }
+});
+test('a figure without anything else', () => {
+  const result = compared(200);
+  expect(renderFigure('figure', 'Réparations', inputOf(result), contextOf(60, 40))).toEqual(
+    renderKpi('Réparations', result, contextOf(60, 40)),
+  );
 });

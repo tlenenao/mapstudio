@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { apiErrorCodeSchema, exportRequestSchema } from '@mapstudio/core';
 import type { Page, Request, Route } from '@playwright/test';
+import { blockOf, lineOf, paragraphOf, textOf } from '../../render/src/testing/documents.ts';
 import { texts } from '../src/texts.ts';
 import { expect, expectAccessible, test } from './fixtures.ts';
 import type { Kit } from './pages/export.tsx';
@@ -15,10 +16,16 @@ const edit = (page: Page) => page.evaluate(() => (window as unknown as { kit: Ki
 const problem = (kind: string, detail = '', block = 'repairs') =>
   ({ block, kind, detail }) as NonNullable<Parameters<Kit['set']>[0]['problems']>[number];
 
-const TYPES = { pdf: 'application/pdf', png: 'image/png', svg: 'image/svg+xml' };
-const give = (route: Route, body = '%PDF-1.7') => {
+const TYPES = {
+  pdf: 'application/pdf',
+  'pdf-accessible': 'application/pdf',
+  'pdf-printer': 'application/pdf',
+  png: 'image/png',
+  svg: 'image/svg+xml',
+};
+const give = (route: Route, body = '%PDF-1.7', headers = {}) => {
   const { output } = route.request().postDataJSON() as { output: keyof typeof TYPES };
-  return route.fulfill({ contentType: TYPES[output], body });
+  return route.fulfill({ contentType: TYPES[output], body, headers });
 };
 /** A service that answers when the test says so. */
 async function holding(page: Page) {
@@ -83,19 +90,40 @@ test.describe('the file', () => {
     expect(files).toHaveLength(1);
     await expect.poll(() => openAddresses(page)).toBe(0);
   });
-  test('is one of the three that the service makes', async ({ page }) => {
+  test('is one of the five that the service makes', async ({ page }) => {
     const files = await watchFiles(page);
     await page.route(ROUTE, (route) => give(route));
     await dialog(page)
       .getByRole('button', { name: /Fichier/ })
       .click();
-    await expect(page.getByRole('option')).toHaveText([/^PDF/, /^PNG/, /^SVG/]);
+    await expect(page.getByRole('option')).toHaveText([
+      ...[/^PDF, pour/, /^PDF accessible/, /^PDF pour un imprimeur/, /^PNG/, /^SVG/],
+    ]);
     await page.getByRole('option', { name: /^PNG/ }).click();
     await button(page, 'Exporter').click();
     await expect.poll(() => files).toEqual(['Bilan ateliers 2025.png']);
     await choose(page, /^SVG/);
     await button(page, 'Exporter').click();
     await expect.poll(() => files).toEqual(['Bilan ateliers 2025.png', 'Bilan ateliers 2025.svg']);
+  });
+  test('for a printer, is to be approved by the printer, and says what changed', async ({ page }) => {
+    const note = dialog(page).getByText('à faire valider par l’imprimeur');
+    await expect(note).toBeHidden();
+    await choose(page, /^PDF pour un imprimeur/);
+    await expect(note).toBeVisible();
+    // The checks are partial.
+    await expect(dialog(page)).not.toContainText(/conforme|PDF\/X/);
+    let warnings = 'gradient-rasterized,transparency-shift,hidden-content';
+    await page.route(ROUTE, (route) => give(route, '%PDF-1.7', { 'x-export-warnings': warnings }));
+    await button(page, 'Exporter').click();
+    await expect(said(page)).toHaveText(
+      /« Bilan ateliers 2025\.pdf » a commencé\. .*dégradé.*image.* .*transparence.*couleurs.*noir.*plusieurs encres.* .*calques masqués.*texte invisible.*Retirez-les/,
+    );
+    await expectAccessible(page);
+    await page.screenshot({ path: test.info().outputPath('dialog.png') });
+    warnings = '';
+    await button(page, 'Exporter').click();
+    await expect(said(page)).toHaveText('Le téléchargement de « Bilan ateliers 2025.pdf » a commencé.');
   });
 });
 
@@ -170,6 +198,10 @@ test.describe('a page that is not ready', () => {
         problem('chart', 'no-comparison'),
         problem('error', texts.data.unknownIndicator),
         problem('error', texts.data.errors.token),
+        problem('error', texts.data.refusals['unknown-entity']),
+        { ...problem('error', texts.data.refusals['no-date-field']), isLasting: true },
+        problem('partial', 'L’indicateur « A » n’est pas affiché.'),
+        { ...problem('partial', 'L’indicateur « A » n’est pas affiché.'), isLasting: true },
         problem('too-long', '', 'gone'),
       ],
     });
@@ -178,6 +210,10 @@ test.describe('a page that is not ready', () => {
       /^Bloc Réparations : il faut une comparaison\. Ajoutez/,
       /^Bloc Réparations : Cet indicateur n’est plus disponible\. Choisissez-en un autre/,
       /^Bloc Réparations : Votre session ne permet plus de lire ces données\. Reconnectez-vous/,
+      /territoire est introuvable.* Choisissez un autre territoire, ou retirez le bloc\./,
+      /ni comparaison\. Changez les réglages du bloc, ou retirez-le\./,
+      /n’est pas affiché\. Réessayez, ou changez les réglages du bloc\./,
+      /n’est pas affiché\. Changez les réglages du bloc\./,
       // Never the identifier of a block, even of one that is not on the page.
       /^Bloc sans nom : le texte est trop long/,
     ]);
@@ -233,6 +269,58 @@ test.describe('a page that is not ready', () => {
     await expect(text).toBeHidden();
     await set(page, { isSaved: false });
     await expect(text).toBeVisible();
+  });
+  test('is told of what the ear would miss, for the accessible PDF only', async ({ page }) => {
+    const files = await watchFiles(page);
+    const routes = await holding(page);
+    const promise = dialog(page).getByText(
+      'Contrôlé automatiquement. Cela ne remplace pas un essai avec un lecteur d’écran.',
+    );
+    const stops = dialog(page).getByRole('listitem');
+    await expect(promise).toBeHidden();
+    await choose(page, /^PDF accessible/);
+    await expect(promise).toBeVisible();
+    // Of the page, not of a block: there is none to select.
+    await expect(stops).toHaveText([/^La page n’a rien à lire.* Ajoutez un titre/]);
+    await expect(stops.getByRole('button')).toHaveCount(0);
+    await button(page, 'Exporter').click();
+    await expect(said(page)).toHaveText(/^Export non lancé/);
+    expect(routes).toEqual([]);
+
+    const at = (id: string, y: number, tag: 'h1' | 'h2' = 'h2') =>
+      blockOf(textOf(paragraphOf({ tag })), { id, rect: { x: 10, y, width: 100, height: 50 } });
+    const blank = lineOf({ runs: [{ text: ' ' }] });
+    const visits = blockOf(textOf(paragraphOf({ tag: 'h1' }), paragraphOf({ tag: 'h2', lines: [blank] })));
+    const svg = { tag: 'svg' as const, attributes: {}, children: [] };
+    const drawingRect = { x: 0, y: 0, width: 100, height: 50 };
+    const empty = blockOf(
+      { kind: 'drawing', caption: [], drawing: svg, drawingRect },
+      { id: 'visits', alt: 'Visites' },
+    );
+    const lost = blockOf({ kind: 'shape', shape: 'rectangle', fill: '#112233' }, { alt: 'Cadre' });
+    const away = { ...lost, id: 'visits', rect: { ...lost.rect, x: 300 } };
+    await set(page, { blocks: [at('repairs', 296), { ...visits, id: 'visits' }, empty, away] });
+    await expect(stops).toHaveText([
+      /^Bloc Réparations : son texte est en tout ou partie hors de la feuille\. Déplacez/,
+      /^Bloc Réparations : .*avant le titre principal.* Déplacez/,
+      /^Bloc Visites : .*titre.*espaces.* Écrivez/,
+      /^Bloc Visites : .*vide.* retirez/,
+      /^Bloc Visites : il est hors de la feuille\. Déplacez/,
+    ]);
+    await expectAccessible(page);
+    await choose(page, /^PNG/);
+    await expect(stops).toHaveCount(0);
+    await expect(promise).toBeHidden();
+
+    await choose(page, /^PDF accessible/);
+    await set(page, { blocks: [at('repairs', 20)] });
+    await expect(stops).toHaveText([/^La page n’a pas de titre principal.* Insérez/]);
+    await expect(stops.getByRole('button')).toHaveCount(0);
+    await set(page, { blocks: [at('repairs', 20, 'h1')] });
+    await button(page, 'Exporter').click();
+    await expect.poll(() => routes.length).toBe(1);
+    await give(routes[0] as Route);
+    await expect.poll(() => files).toEqual(['Bilan ateliers 2025.pdf']);
   });
   test('that could not be composed gives no file', async ({ page }) => {
     const routes = await holding(page);
@@ -354,11 +442,13 @@ test.describe('a failure', () => {
     'not-found': /n’existe plus/,
     conflict: /Rechargez/,
     locked: /Reprenez/,
-    'too-large': /trop lourde.* Retirez/,
+    // Another try would give the same file.
+    'too-large': /^(?!.*[Rr]éessayez).*fichier est trop lourd.* Retirez/,
     quota: /une minute/,
     unavailable: /Réessayez dans un instant/,
     unreadable: /Signalez-la/,
     'export-quota': /Revenez demain/,
+    'asset-quota': /Prévenez la personne/,
     busy: /Réessayez dans quelques secondes/,
     'export-timeout': /Retirez des blocs/,
     unsupported: /Choisissez un autre/,
@@ -399,6 +489,22 @@ test.describe('a failure', () => {
     const alert = dialog(page).getByRole('alert');
     await expect(alert).toHaveText(/^Les cartes de la page sont trop lourdes/);
     await expect(alert.getByRole('button')).toHaveCount(0);
+  });
+  test('of the PDF for a printer says what to change, or what to do instead', async ({ page }) => {
+    await choose(page, /^PDF pour un imprimeur/);
+    let answer: object = { status: 422, json: { error: 'map-refused', block: 'visits' } };
+    await page.route(ROUTE, (route) => route.fulfill(answer));
+    const alert = dialog(page).getByRole('alert');
+    for (const [next, text] of [
+      [answer, /^Bloc Visites : la carte .*dégradés.*lignes.*transparences.*tons directs.*couches/],
+      [{ status: 422, json: { error: 'map-refused' } }, /^Les cartes .*dégradés.*retirez-en une/],
+      [{ status: 503, json: { error: 'unavailable' } }, /Réessayez.*« PDF, pour imprimer et partager »/],
+    ] as const) {
+      answer = next;
+      await button(page, 'Exporter').click();
+      await expect(alert).toHaveText(text);
+    }
+    await expectAccessible(page);
   });
   test('of the network says so, and the next export clears it', async ({ page }) => {
     await page.route(ROUTE, (route) => route.abort());

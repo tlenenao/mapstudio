@@ -17,7 +17,10 @@ services:
   server:
     <<: *hardened
     image: mapstudio-server
-    build: { context: .., dockerfile: deploy/server.Dockerfile }
+    build:
+      context: ..
+      dockerfile: deploy/server.Dockerfile
+      args: { MAP_RESOURCES: "${MAP_RESOURCES:-absent}" }
     environment:
       PORT: "21000"
       DATABASE_URL: postgres://mapstudio@database:5432/mapstudio
@@ -62,6 +65,7 @@ services:
     environment:
       PORT: "21001"
       HOME: /tmp
+      PRINTER_ICC_FILE: ${PRINTER_ICC_FILE:-}
     # Counted in the memory below. An A3 page takes a small part of it: a fault stops here, not with the whole service.
     tmpfs: ["/tmp:size=512m"]
     networks: [rendering]

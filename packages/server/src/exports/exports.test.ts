@@ -133,6 +133,8 @@ describeWithDatabase('the exports', () => {
 
   test.each([
     ['pdf', 'application/pdf'],
+    ['pdf-accessible', 'application/pdf'],
+    ['pdf-printer', 'application/pdf'],
     ['png', 'image/png'],
     ['svg', 'image/svg+xml'],
   ] as const)('gives the %s back, and keeps its fingerprint', async (output, type) => {
@@ -197,11 +199,21 @@ describeWithDatabase('the exports', () => {
     expect(await answer(url)).toBe(404);
     expect(asked).toEqual([]);
   });
-  test.each(['pdf-accessible', 'pdf-printer'] as const)('does not make a %s yet', async (output) => {
+  test('passes on what changed in the file, in the words of the contract only', async () => {
     const { username, url } = await person();
-    const response = await send(username, url, requestOf({}, output));
-    expect([response.statusCode, response.json()]).toEqual([501, { error: 'unsupported' }]);
-    expect(await rows(username)).toEqual([]);
+    const warned = async (value: string) => {
+      renderer.answer = async () => {
+        const response = fileOf(FILE);
+        response.headers.set('x-export-warnings', value);
+        return response;
+      };
+      return (await send(username, url, requestOf({}, 'pdf-printer'))).headers['x-export-warnings'];
+    };
+    expect(await warned('gradient-rasterized,transparency-shift')).toBe(
+      'gradient-rasterized,transparency-shift',
+    );
+    expect(await warned('transparency-shift,secret detail')).toBe('transparency-shift');
+    expect(await warned('secret detail')).toBeUndefined();
   });
 
   test('30 exports a day for each person', async () => {
@@ -240,7 +252,9 @@ describeWithDatabase('the exports', () => {
     // The same page would take as long the next time.
     ['takes too long', 504, 'export-timeout', async () => new Response(null, { status: 504 })],
     ['fails', 503, 'unavailable', async () => new Response(null, { status: 500 })],
-    ['gives too large a file', 503, 'unavailable', async () => fileOf(FILE, 65 * MB)],
+    // The same page would weigh as much the next time.
+    ['gives too large a file', 413, 'too-large', async () => fileOf(FILE, 65 * MB)],
+    ['made too large a file', 413, 'too-large', async () => new Response(null, { status: 413 })],
     ['does not tell the size of its file', 503, 'unavailable', async () => new Response(FILE)],
     [
       'dies before the first bytes',

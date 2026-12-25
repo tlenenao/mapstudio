@@ -4,6 +4,7 @@ import { createDataClient, type DataClient, DataError } from '@mapstudio/data';
 import { QueryClient } from '@tanstack/react-query';
 
 export type DataSession = {
+  auth: Auth;
   settings: AppSettings;
   data: DataClient;
   // In memory only.
@@ -42,6 +43,7 @@ export function openData(auth: Auth, config: AppConfig, settings: AppSettings): 
     // The settings only name the servers beside the Portal.
     trustedUrls: [config.portalUrl, ...settings.trustedUrls],
     now: Date.now,
+    zonings: settings.zonings,
   });
-  return { settings, data, cache };
+  return { auth, settings, data, cache };
 }

@@ -1,6 +1,7 @@
-import { apportion, type DataResult } from '../schema/index.ts';
+import { apportion, type DataResult, orderShown } from '../schema/index.ts';
 import { clean } from './draw.ts';
 import { periodParts } from './numbers.ts';
+import type { ChartInput, ChartProblem } from './shape.ts';
 
 // Keys given by `packages/data` to the groups that are not a value of the dimension.
 export const NONE = '__none__';
@@ -15,11 +16,12 @@ export type Mark = {
   masked: boolean;
 };
 
-const byKey = (a: Mark, b: Mark) => (a.key < b.key ? -1 : Number(a.key > b.key));
-export function marksOf({ grouping, points, name, total, previousTotal }: DataResult): Mark[] {
+/** In the order of `orderShown`, whoever made the result: among values sorted by size, a masked one would tell its size. */
+export function marksOf(result: DataResult): Mark[] {
+  const { grouping, points, name, total, previousTotal } = orderShown(result, true);
   const single = grouping.kind === 'none' && points.length === 0 && total !== null;
   const given = single ? [{ key: '', label: name, value: total, previous: previousTotal }] : points;
-  const marks = given.map((point): Mark => {
+  return given.map((point): Mark => {
     const masked = 'masked' in point && point.masked === true;
     const period = grouping.kind === 'time' ? periodParts(point.key)?.long : undefined;
     return {
@@ -30,15 +32,6 @@ export function marksOf({ grouping, points, name, total, previousTotal }: DataRe
       masked,
     };
   });
-  if (grouping.kind !== 'dimension') return marks;
-  // Among values sorted by size, the place of a masked one would tell its size.
-  const others = marks.filter(({ key }) => key === OTHERS);
-  const rest = marks.filter(({ key }) => key !== OTHERS);
-  return [
-    ...rest.filter(({ masked }) => !masked),
-    ...rest.filter(({ masked }) => masked).sort(byKey),
-    ...others,
-  ];
 }
 export const valuesOf = (marks: readonly Mark[]): number[] => marks.flatMap(({ value }) => value ?? []);
 
@@ -72,6 +65,20 @@ export function partsOf(marks: readonly Mark[], total: number | null): Part[] | 
   );
   return parts.map((part, i) => ({ ...part, tenths: tenths[i] as number }));
 }
+
+/** Why these data do not make a whole of `max` parts at most. Here, not with the drawings: the facts need it at once. */
+export const share =
+  (max: number) =>
+  ({ result }: Pick<ChartInput, 'result'>): ChartProblem[] => {
+    const marks = marksOf(result);
+    if (result.additivity !== 'sum') return ['not-additive'];
+    if (valuesOf(marks).some((value) => value < 0)) return ['negative-values'];
+    const parts = partsOf(marks, result.total);
+    if (!parts) return ['all-masked'];
+    return parts.length > max ? ['too-many-slices'] : [];
+  };
+/** The most parts of a stacked bar. */
+export const MAX_PARTS = 8;
 
 // "T4 2023" for a period, whose long name could be cut before the year.
 function shortPeriod(key: string, label: string): string {

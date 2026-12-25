@@ -1,27 +1,14 @@
-import { applyPatches as applyImmer, enablePatches, type Patch, produceWithPatches } from 'immer';
 import { type Definition, DefinitionError, MAX_PATCHES, parseDefinition } from '../schema/index.ts';
-import type { JsonPatch } from './patch-schema.ts';
-
-enablePatches();
+import { changesOf, produce } from './draft.ts';
+import { type JsonPatch, pointerOf } from './patch-schema.ts';
 
 type Json = Extract<JsonPatch, { op: 'add' }>['value'];
 
-/** The JSON Pointer of a path. */
-export const pointerOf = (path: readonly PropertyKey[]) =>
-  path.map((key) => `/${String(key).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
 const decode = (pointer: string) =>
   pointer
     .split('/')
     .slice(1)
     .map((key) => key.replaceAll('~1', '/').replaceAll('~0', '~'));
-
-// Immer writes "replace by undefined" when an optional field is emptied. JSON would lose that value.
-const toJson = (patches: Patch[]): JsonPatch[] =>
-  patches.map(({ op, path, value }) =>
-    op === 'remove' || value === undefined
-      ? { op: 'remove', path: pointerOf(path) }
-      : { op, path: pointerOf(path), value: value as Json },
-  );
 
 // One patch for each part of the definition that differs.
 const replaceParts = (from: Definition, to: Definition): JsonPatch[] =>
@@ -32,24 +19,14 @@ const replaceParts = (from: Definition, to: Definition): JsonPatch[] =>
 export type Edited = { next: Definition; patches: JsonPatch[]; inverse: JsonPatch[] };
 
 export function edit(base: Definition, recipe: (draft: Definition) => void): Edited {
-  const [next, ...both] = produceWithPatches(base, (draft) => {
-    recipe(draft as Definition);
-  });
-  const [patches, inverse] = both.map(toJson) as [JsonPatch[], JsonPatch[]];
-  // Immer writes as many patches both ways. The same ones: a value written over its equal, or an absent field emptied.
+  const next = produce(base, recipe);
+  const { patches, inverse } = changesOf(base, next);
+  // The same ones both ways: a value written over its equal.
   if (JSON.stringify(patches) === JSON.stringify(inverse)) return { next: base, patches: [], inverse: [] };
   // A change cut in two could be invalid halfway, and the service would refuse it for good.
   if (patches.length > MAX_PATCHES)
     return { next, patches: replaceParts(base, next), inverse: replaceParts(next, base) };
   return { next, patches, inverse };
-}
-
-// For patches made by this module: the blocks they do not touch keep their identity, so React skips them.
-export function replay(base: Definition, patches: readonly JsonPatch[]): Definition {
-  return applyImmer(
-    base,
-    patches.map((patch) => ({ ...patch, path: decode(patch.path) })),
-  );
 }
 
 const clone = (value: unknown) => JSON.parse(JSON.stringify(value));
@@ -86,8 +63,14 @@ function applyOne(root: unknown, patch: JsonPatch): void {
   else target[last] = value;
 }
 
+// For patches made by this module: the blocks they do not touch keep their identity, so React skips them.
+export const replay = (base: Definition, patches: readonly JsonPatch[]): Definition =>
+  produce(base, (draft) => {
+    for (const patch of patches) applyOne(draft, patch);
+  });
+
 // For patches received from elsewhere. Throws DefinitionError; `base` is never modified.
-// Not through Immer: 500 patches on a huge array would hold the service for 15 seconds.
+// Not through a draft: 500 patches on a huge array would hold the service for long.
 export function applyPatches(base: Definition, patches: readonly JsonPatch[]): Definition {
   const next = clone(base);
   for (const patch of patches) {

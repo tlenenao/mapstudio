@@ -1,9 +1,15 @@
 import fastifyStatic from '@fastify/static';
-import { exportRequestSchema, MAX_EXPORT_BYTES, securityHeaders } from '@mapstudio/core';
+import {
+  EXPORT_WARNINGS_HEADER,
+  exportRequestSchema,
+  MAX_EXPORT_BYTES,
+  MAX_FILE_BYTES,
+  securityHeaders,
+} from '@mapstudio/core';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Browsers } from './browsers.ts';
-import { exportFile } from './export.ts';
-import { failure } from './failure.ts';
+import { exportFile, exportPrinterFile } from './export.ts';
+import { failure, tooLarge } from './failure.ts';
 import { readFonts } from './files.ts';
 import { documentToSvg } from './svg.ts';
 
@@ -11,11 +17,15 @@ const TIMEOUT_MS = 2000;
 // Each check prints. A good answer serves for this time, so that callers cannot keep Chromium busy.
 const REUSE_MS = 3000;
 
-/** `appDir`: the build of the application, whose page `/render` is opened by Chromium. */
+/**
+ * `appDir`: the build of the application, whose page `/render` is opened by Chromium. `profile`: the ICC profile of the
+ * PDF for a printer, in place of ours.
+ */
 export function buildRender(
   browsers: Browsers,
   appDir: string,
   logger: FastifyServerOptions['logger'] = false,
+  profile?: string,
 ): FastifyInstance {
   const app = Fastify({ logger });
   const headers = securityHeaders([]);
@@ -25,6 +35,7 @@ export function buildRender(
     const { statusCode = 500, block } = error as { statusCode?: number; block?: string };
     if (statusCode >= 500) request.log.error({ err: error }, 'request failed');
     // A map: our own words. Those of the parser, in `cause`, can hold a piece of the file.
+    if (statusCode === 413) request.log.warn({ reason: (error as Error).message }, 'file refused');
     if (statusCode === 422) request.log.warn({ reason: (error as Error).message }, 'map refused');
     return reply.code(statusCode).send({ statusCode, block });
   });
@@ -68,13 +79,17 @@ export function buildRender(
     if (!success) throw failure(400, 'Not a document');
     const { output, document } = data;
     if (output === 'svg') return documentToSvg(document, await readFonts());
-    if (output !== 'pdf' && output !== 'png') throw failure(501, 'This kind of file does not exist yet');
     const left = new AbortController();
     // 499, as nginx: nobody reads it, and it is no failure of the renderer.
     reply.raw.once('close', () => left.abort(failure(499, 'The client left')));
-    return reply
-      .type('application/octet-stream')
-      .send(await exportFile(browsers, document, output, left.signal));
+    reply.type('application/octet-stream');
+    const { pdf, warnings } =
+      output === 'pdf-printer'
+        ? await exportPrinterFile(browsers, document, left.signal, profile)
+        : { pdf: await exportFile(browsers, document, output, left.signal), warnings: [] };
+    if (pdf.length > MAX_FILE_BYTES) throw tooLarge();
+    if (warnings.length > 0) reply.header(EXPORT_WARNINGS_HEADER, warnings.join());
+    return pdf;
   });
   return app;
 }

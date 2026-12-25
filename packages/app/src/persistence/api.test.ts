@@ -1,6 +1,12 @@
-import { DEFAULT_THEME, type Definition, newDefinition, SCHEMA_VERSION } from '@mapstudio/core';
+import {
+  DEFAULT_THEME,
+  type Definition,
+  type ExportRequest,
+  newDefinition,
+  SCHEMA_VERSION,
+} from '@mapstudio/core';
 import { afterEach, expect, test, vi } from 'vitest';
-import { ApiFailure, createApiClient, createRequest, type FileRequest, mayBeCreated } from './api.ts';
+import { ApiFailure, createApiClient, createRequest, mayBeCreated } from './api.ts';
 import { createFakeService } from './testing/service.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -203,7 +209,7 @@ test('after a failed creation, what may exist all the same', () => {
   expect(refused.map(mayBeCreated)).toEqual([false, false, false, false]);
 });
 
-const toExport: FileRequest = {
+const toExport: ExportRequest = {
   output: 'pdf',
   document: {
     ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
@@ -225,11 +231,14 @@ function exporting(...responses: (() => Response | Promise<Response>)[]) {
 
 test.each([
   ['pdf', 'application/pdf'],
+  ['pdf-accessible', 'application/pdf'],
+  ['pdf-printer', 'application/pdf'],
   ['png', 'image/png'],
   ['svg', 'image/svg+xml; charset=utf-8'],
 ] as const)('an export sends the document, and gives the file: %s', async (output, type) => {
   const { fetch, api } = exporting(() => fileOf(type, 'abc'));
-  const file = await api.exportFile(ID, { ...toExport, output }, never());
+  const { file, warnings } = await api.exportFile(ID, { ...toExport, output }, never());
+  expect(warnings).toEqual([]);
   expect(await file.text()).toBe('abc');
   const [url, init] = fetch.mock.calls[0] ?? [];
   expect(url).toBe(`/api/definitions/${ID}/exports`);
@@ -239,6 +248,15 @@ test.each([
   expect(headers.get('x-esri-authorization')).toBe('Bearer first');
   // A text, never a stream: the browser announces its size, which the service requires.
   expect(init?.body).toBe(JSON.stringify({ ...toExport, output }));
+});
+test('an export tells what changed in the file', async () => {
+  const { api } = exporting(() => {
+    const response = fileOf();
+    response.headers.set('x-export-warnings', 'gradient-rasterized,transparency-shift');
+    return response;
+  });
+  const { warnings } = await api.exportFile(ID, { ...toExport, output: 'pdf-printer' }, never());
+  expect(warnings).toEqual(['gradient-rasterized', 'transparency-shift']);
 });
 test('an export waits longer than the service, the other calls do not', async () => {
   const limit = vi.spyOn(AbortSignal, 'timeout');

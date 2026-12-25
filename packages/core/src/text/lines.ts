@@ -116,13 +116,17 @@ export function savedLines(saved: unknown): Map<string, FrozenLayout['paragraphs
 
 // Largest number of paragraphs in the schema. Beyond it, the others are measured again.
 const MAX_PARAGRAPHS = 2000;
-// One entry for each key, to save next to the definition.
+// One entry for each key, to save next to the definition. Never a value of the data, nor what is said of them.
 export function frozenLayoutOf(document: ComputedDocument): FrozenLayout {
   const paragraphs = document.pages
     .flatMap((page) => page.blocks)
     .flatMap(({ content }) => {
       if (content.kind === 'text') return content.paragraphs;
-      return content.kind === 'drawing' ? content.caption : [];
+      if (content.kind !== 'drawing') return [];
+      // Its title alone. Always aligned to the left: only its panel moves it, and may change.
+      return content.caption.flatMap(({ lines, ...caption }) =>
+        caption.tag === 'p' ? [] : [{ ...caption, lines: lines.map((line) => ({ ...line, x: 0 })) }],
+      );
     });
   const byKey = new Map(paragraphs.map(({ key, height, lines }) => [key, { key, height, lines }]));
   return { version: 1, paragraphs: [...byKey.values()].slice(0, MAX_PARAGRAPHS) };

@@ -4,6 +4,7 @@ import {
   type ChartProblem,
   type FormatId,
   PROBLEMS,
+  type SkinBase,
   type SlotId,
 } from '@mapstudio/core';
 
@@ -36,7 +37,7 @@ const formats: Record<FormatId, string> = {
   banner: 'Bandeau, 1500 × 500',
 };
 const changes = (count: number) => (count > 1 ? `${count} modifications` : 'Une modification');
-const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const size = ({ cols, rows }: { cols: number; rows: number }) =>
   `${cols} colonne${cols > 1 ? 's' : ''} sur ${rows} rangée${rows > 1 ? 's' : ''}`;
 
@@ -49,6 +50,7 @@ export const texts = {
     formats,
     create: 'Nouvelle infographie',
     creating: 'Création en cours…',
+    manage: 'Gérer les sujets et les indicateurs',
     empty: 'Aucune infographie pour l’instant. Choisissez un format, puis créez la première.',
     list: 'Vos infographies',
     changed: (at: string) => `modifiée ${at}`,
@@ -255,6 +257,7 @@ export const texts = {
     insert: 'Insérer',
     kpi: 'Chiffre clé',
     chart: 'Graphique',
+    table: 'Tableau',
     title: 'Titre',
     subtitle: 'Sous-titre',
     body: 'Texte',
@@ -267,14 +270,39 @@ export const texts = {
     addSources: 'Ajouter les sources',
     retry: 'Réessayer',
     notLoaded: 'Les réglages n’ont pas pu être chargés.',
+    formsNotLoaded: 'Certaines formes n’ont pas pu être chargées.',
+    reloadForms: 'Recharger les formes',
     notInserted:
       'Le bloc n’a pas pu être inséré : l’infographie est trop lourde. Supprimez un bloc ou raccourcissez un texte, puis réessayez.',
     updating: (alt: string) => `Mise à jour en cours. Dernière valeur : ${alt}`,
     by: (name: string, group: string) => `${name} par ${group}`,
     units: { year: 'année', quarter: 'trimestre', month: 'mois' },
+    mentions: {
+      provisional: 'Données provisoires',
+      masked: 'Référence masquée',
+      against: (name: string, value: string) => `${name} : ${value}`,
+    },
     fields: {
       indicator: 'Indicateur',
+      others: ['Deuxième indicateur', 'Troisième indicateur'],
+      noOther: 'Aucun',
+      othersDrawnBy:
+        'Dessiné par «\u00a0Haltères\u00a0», «\u00a0Nuage de points\u00a0», «\u00a0Bulles\u00a0» et les tableaux.',
+      wholeFirst:
+        'Mettez l’effectif total en premier : avec un petit effectif en premier, tout le bloc est souvent masqué.',
+      newer: 'Une version plus récente existe.',
+      update: 'Mettre à jour',
+      reference: 'Comparer à une référence',
+      noReference: 'Aucune',
+      goneReference: 'Référence supprimée',
+      needsEntity: 'Choisissez un territoire : la référence est plus large que lui.',
+      drawnBy:
+        'Dessinée par les formes «\u00a0Barres avec référence\u00a0» et «\u00a0Barres avec objectif\u00a0».',
       gone: 'Indicateur supprimé',
+      unread: 'Indicateur non lu',
+      numbered: (name: string, version: number) => `${name} (version ${version})`,
+      older: (name: string, version: number) => `${name} (version ${version}, ancienne)`,
+      retired: (name: string, version: number) => `${name} (version ${version}, indicateur retiré)`,
       kind: 'Forme',
       groupBy: 'Regroupement',
       goneGroup: 'Dimension supprimée',
@@ -295,7 +323,7 @@ export const texts = {
     kinds: {
       bar: 'Barres',
       'grouped-bar': 'Barres groupées',
-      'stacked-bar-100': 'Barre empilée à 100 %',
+      'stacked-bar-100': 'Barre empilée à 100\u00a0%',
       line: 'Courbe',
       area: 'Aires',
       donut: 'Anneau',
@@ -342,7 +370,23 @@ export const texts = {
       'not-ordered': 'ces groupes ne se suivent pas dans un ordre',
       ...PROBLEMS,
     } satisfies Record<ChartProblem, string>,
-    impossible: (reason: string, kinds: string) => `Impossible, ${reason} : ${kinds}.`,
+    /** The annotations of a chart. */
+    marks: {
+      mean: 'Moyenne',
+      value: 'Ligne',
+      band: 'Zone',
+      previous: 'Période précédente',
+      event: 'Événement',
+      callout: 'Commentaire',
+    },
+    hiddenMarks: (names: readonly string[], fix: 'room' | 'panels' | 'form') =>
+      `${names.length > 1 ? 'des repères ne sont pas affichés' : 'un repère n’est pas affiché'} (${names.join(', ')}). ${
+        {
+          room: 'Agrandissez le bloc, ou raccourcissez le texte du repère.',
+          panels: 'Décochez « Un petit graphique par série » dans les réglages du bloc.',
+          form: 'Changez de forme, ou corrigez le repère dans les réglages du bloc.',
+        }[fix]
+      }`,
     errors: {
       number: (min: number, max: number) => `Un nombre entier de ${min} à ${max}.`,
       tooLong: (max: number) => `${max} caractères au plus.`,
@@ -351,6 +395,43 @@ export const texts = {
       order: 'Le dernier jour doit suivre le premier.',
     },
   },
+  entities: {
+    field: 'Territoire',
+    asPage: 'Comme la page',
+    none: 'Aucun, toute l’étendue',
+    own: 'Un territoire choisi',
+    // The label of the history.
+    changed: 'Territoire de la page',
+    zoning: 'Découpage',
+    noZoning: 'Aucun',
+    unknownZoning: 'Découpage supprimé',
+    goneZoning: 'Ce découpage n’est plus disponible.',
+    goneEntity: (code: string) => `Le territoire « ${code} » n’est plus dans cette liste.`,
+    empty: 'Ce découpage ne contient aucun territoire.',
+    list: {
+      none: 'Aucun territoire ne correspond.',
+      more: (shown: number, count: number) =>
+        `${shown} territoires affichés sur ${count}. Écrivez quelques lettres pour trouver le vôtre.`,
+    },
+    unread: 'La liste des territoires n’a pas pu être lue.',
+    notLoaded: 'Le choix du territoire n’a pas pu être chargé.',
+  },
+  page: {
+    title: 'Réglages généraux',
+    skin: 'Habillage',
+    // By the look they start from.
+    skins: {
+      editorial: 'Titres à empattements, une couleur et des gris',
+      institutional: 'Bandeaux pleins, plusieurs couleurs',
+      sober: 'Titres fins, une couleur sur fond pâle',
+    } satisfies Record<SkinBase, string>,
+    // The label of the history.
+    chosen: (skin: string) => `Habillage : ${skin}`,
+    firstSkin:
+      'Cette infographie garde son habillage d’origine. En choisir un autre change toute la page, sans toucher aux textes ni aux données.',
+    goneSkin: 'L’habillage de cette infographie n’est plus disponible. Voici l’habillage Éditorial.',
+    notLoaded: 'Les réglages de la page n’ont pas pu être chargés.',
+  },
   export: {
     open: 'Exporter…',
     notLoaded: 'La fenêtre d’export n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.',
@@ -358,8 +439,30 @@ export const texts = {
     output: 'Fichier',
     outputs: {
       pdf: 'PDF, pour imprimer et partager',
+      'pdf-accessible': 'PDF accessible, pour les lecteurs d’écran',
+      'pdf-printer': 'PDF pour un imprimeur, en quatre encres',
       png: 'PNG, une image',
       svg: 'SVG, un dessin vectoriel',
+    },
+    accessible: 'Contrôlé automatiquement. Cela ne remplace pas un essai avec un lecteur d’écran.',
+    printer: {
+      note: 'Avec fond perdu et traits de coupe. Conversion contrôlée par l’application, à faire valider par l’imprimeur.',
+      warnings: {
+        'gradient-rasterized':
+          'Un dégradé d’une carte est devenu une image : ses bords peuvent être moins nets une fois imprimés.',
+        'transparency-shift':
+          'Une carte a une transparence : ses couleurs peuvent un peu changer, et le noir placé dessous peut s’imprimer en plusieurs encres.',
+        'hidden-content':
+          'Une carte a des calques masqués ou du texte invisible. Ils sont dans le fichier : l’imprimeur peut les voir. Retirez-les de la carte avant d’envoyer le fichier, s’ils ne doivent pas sortir.',
+      },
+      mapRefused:
+        'la carte ne peut pas être mise dans le fichier pour l’imprimeur. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, simplifiez-la : retirez ses dégradés, surtout le long des lignes, puis ses transparences, ses tons directs ou des couches.',
+      failures: {
+        'map-refused':
+          'Les cartes de la page, ensemble, sont trop lourdes pour le fichier de l’imprimeur. Retirez leurs dégradés, surtout le long des lignes, ou retirez-en une, puis réessayez.',
+        unavailable:
+          'MapStudio n’a pas pu faire le fichier pour l’imprimeur. Réessayez dans un instant. Si cela recommence, prévenez la personne qui gère MapStudio, ou choisissez « PDF, pour imprimer et partager ».',
+      },
     },
     start: 'Exporter',
     cancel: 'Annuler l’export',
@@ -393,23 +496,45 @@ export const texts = {
       unplaced: 'il n’y a pas de place pour lui sur la page. Déplacez-le, ou réduisez les autres blocs.',
       missingGlyph: (problem: string) => `${problem} Remplacez ces caractères.`,
       chart: (problem: string) => `${problem}. Choisissez une autre forme ou un autre regroupement.`,
+      notLoaded:
+        'ce graphique n’a pas pu être chargé. Appuyez sur « Réessayer » dans les réglages, ou rechargez l’application.',
       noComparison:
         'il faut une comparaison. Ajoutez-la dans les données du bloc, ou choisissez une autre forme.',
       loading: 'ses données arrivent. Attendez un instant.',
-      error: (problem: string, advice = 'Réessayez la lecture, ou retirez le bloc.') =>
-        `${problem} ${advice}`,
+      error: (problem: string, advice: string | undefined | false) =>
+        `${problem} ${advice || 'Réessayez la lecture, ou retirez le bloc.'}`,
+      lasting: 'Changez les réglages du bloc, ou retirez-le.',
+      partial: (problem: string, isLasting = false) =>
+        `${problem} ${isLasting ? 'Changez' : 'Réessayez, ou changez'} les réglages du bloc.`,
       unknownIndicator: 'Choisissez-en un autre, ou retirez le bloc.',
       typedTable: 'Retirez le bloc pour l’instant.',
+      unknownEntity: 'Choisissez un autre territoire, ou retirez le bloc.',
       token: 'Reconnectez-vous, puis exportez de nouveau.',
       missingSource: (source: string) =>
         `${source ? `la source « ${source} » n’est pas citée` : 'aucune source n’est citée'} sur la page. Ajoutez les sources.`,
       missingMap: 'la carte ne peut pas être exportée. Retirez le bloc pour l’instant.',
+      heavyMap:
+        'les cartes sont trop lourdes pour ce fichier, celle-ci surtout. Simplifiez-la ou retirez-la.',
+      remotePicture:
+        'la carte utilise une image qui n’est pas dans son fichier : cette image manquerait. Retirez-la de la carte, ou retirez le bloc.',
       mapOverlap: 'il est sur une carte et sous une autre. Déplacez-le, ou changez l’ordre des blocs.',
       mapRefused:
         'la carte ne peut pas être mise dans le fichier. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, elle est endommagée ou trop lourde : simplifiez-la ou retirez-la.',
       notDrawn: 'MapStudio ne dessine pas encore ce type de bloc. Retirez-le pour l’instant.',
       noData: 'aucune donnée pour cette période. Vérifiez la période : le bloc sera exporté ainsi.',
+      noBleed:
+        'il touche le bord de la page, et ce qu’il dessine s’arrête là où l’imprimeur coupe : un filet blanc peut apparaître. Faites-le dépasser de la page de 3 mm, ou éloignez-le du bord.',
       missingAlt: 'il manque un texte alternatif. Ajoutez-le pour les personnes qui ne voient pas la page.',
+      nothingToRead: 'La page n’a rien à lire : ni texte, ni bloc décrit. Ajoutez un titre ou un texte.',
+      noTitle:
+        'La page n’a pas de titre principal, qui donne son nom au fichier. Insérez un bloc « Titre » et écrivez-le.',
+      emptyDrawing: 'il est vide, et sa description serait perdue. Remplissez-le ou retirez-le.',
+      textOffSheet:
+        'son texte est en tout ou partie hors de la feuille. Déplacez-le dans la page, ou raccourcissez-le.',
+      offSheet: 'il est hors de la feuille. Déplacez-le dans la page.',
+      titleOrder:
+        'son titre serait lu avant le titre principal. Déplacez-le après lui. Si le titre principal est posé librement, retirez-le, puis insérez un bloc « Titre » : il ira dans le bandeau.',
+      blankTitle: 'un titre n’est fait que d’espaces. Écrivez-le, ou retirez-le.',
     },
     notMade: 'La page n’a pas pu être préparée. Rechargez l’application, puis réessayez.',
     failures: {
@@ -420,10 +545,12 @@ export const texts = {
       'not-found': 'Cette infographie n’existe plus. Revenez à la bibliothèque.',
       conflict: 'Cette infographie a été modifiée ailleurs. Rechargez l’application, puis réessayez.',
       locked: 'Cette infographie est ouverte ailleurs. Reprenez-la ici, puis réessayez.',
-      'too-large': 'La page est trop lourde. Retirez une carte ou une image, puis réessayez.',
+      'too-large':
+        'Le fichier est trop lourd. Retirez une carte ou une image, ou simplifiez-la, puis exportez de nouveau.',
       quota: 'Trop de demandes à la suite. Attendez une minute, puis réessayez.',
       unavailable: 'MapStudio n’a pas pu faire le fichier. Réessayez dans un instant.',
       'export-quota': 'Vous avez fait tous les exports permis aujourd’hui. Revenez demain.',
+      'asset-quota': 'Vous avez déposé toutes les images permises. Prévenez la personne qui gère MapStudio.',
       busy: 'Un autre export est en cours, le vôtre ou celui d’une autre personne. Réessayez dans quelques secondes.',
       'export-timeout':
         'La page est trop longue à dessiner. Retirez des blocs ou choisissez un format plus petit, puis réessayez.',
@@ -460,7 +587,19 @@ export const texts = {
   },
   data: {
     unknownIndicator: 'Cet indicateur n’est plus disponible.',
+    unread: 'MapStudio n’a pas pu lire la définition de cet indicateur.',
     typedTable: 'Ce tableau ne peut pas encore être affiché.',
+    // Then the cause, a whole sentence.
+    noReference: (cause: string) => `La référence n’a pas pu être calculée. ${cause}`,
+    noOther: (name: string | undefined, cause: string) =>
+      `${name ? `L’indicateur « ${name} »` : 'Un indicateur associé'} n’est pas affiché. ${cause}`,
+    noShapes: (cause: string) => `Les contours de la carte n’ont pas pu être lus. ${cause}`,
+    noContours: 'Ce découpage n’a pas de contours : il ne peut pas être dessiné sur une carte.',
+    askContours:
+      'Ce découpage n’a pas de contours. Choisissez un autre regroupement, ou demandez ces contours à la personne qui gère MapStudio.',
+    tooManyMaps:
+      'Il y a trop de zones pour un petit graphique par série. Décochez cette case, ou choisissez un regroupement en zones moins nombreuses.',
+    notZones: 'Une carte se dessine à partir de zones : choisissez un regroupement par territoire.',
     errors: {
       aborted: 'La lecture des données a été interrompue.',
       unreachable: 'Le serveur de données ne répond pas.',
@@ -476,13 +615,23 @@ export const texts = {
       'unknown-field': 'Un champ de cet indicateur n’existe pas dans la couche.',
       'unknown-dimension': 'Ce regroupement n’existe pas pour cet indicateur.',
       'unknown-zoning': 'Cet indicateur ne peut pas être limité à cette entité.',
+      'unknown-entity': 'Ce territoire est introuvable : il a été supprimé, ou son code a changé.',
       'no-date-field': 'Cet indicateur n’a pas de date : ni évolution, ni comparaison.',
       'period-not-started': 'Cette période n’a pas encore commencé.',
       'unknown-time-zone': 'Le fuseau horaire de la couche n’est pas reconnu.',
       'no-pagination': 'La couche ne peut pas donner toutes ses données.',
       'too-many-queries': 'Cette demande est trop détaillée. Choisissez une période plus courte.',
       'too-many-rows': 'Cette demande porte sur trop de données. Choisissez une période plus courte.',
+      'too-many-entities':
+        'La liste des territoires est trop longue pour être lue. Choisissez un autre découpage.',
+      'too-detailed':
+        'Ce découpage est trop détaillé pour une carte schématique. Choisissez un regroupement en zones moins nombreuses.',
+      'entities-denied': 'Vous n’avez pas accès à la liste des territoires.',
       'others-not-computable': 'Le groupe « Autres » ne peut pas être calculé. Augmentez la limite.',
+      'split-not-computable': 'Ce croisement ne peut pas être calculé. Choisissez une autre répartition.',
+      'spread-not-computable': 'La dispersion ne peut pas être calculée ici. Retirez-la de la demande.',
+      'not-normalisable':
+        'Cette valeur ne peut pas être rapportée à ce dénominateur. Choisissez une entité, ou un regroupement par entité.',
     },
   },
   sources: {

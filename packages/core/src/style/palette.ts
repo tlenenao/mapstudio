@@ -42,19 +42,16 @@ const sightsOf = (hex: string) => {
     return times(LAB, times(CONES, light).map(Math.cbrt));
   });
 };
+type Seen = ReturnType<typeof sightsOf>;
 // The same few colours are compared thousands of times.
-const known = new Map<string, number[][]>();
-function seen(hex: string): number[][] {
-  let sights = known.get(hex);
-  if (!sights) {
-    // Someone may try colours for hours.
-    if (known.size >= 1000) known.clear();
-    sights = sightsOf(hex);
-    known.set(hex, sights);
-  }
+const known = new Map<string, Seen>();
+function seen(hex: string): Seen {
+  const sights = known.get(hex) ?? sightsOf(hex);
+  // Someone may try colours for hours.
+  if (known.size >= 1000) known.clear();
+  known.set(hex, sights);
   return sights;
 }
-type Seen = ReturnType<typeof seen>;
 const far = (a: readonly number[], b: readonly number[]) =>
   Math.hypot(...a.map((c, i) => c - (b[i] as number)));
 const apart = (x: Seen, y: Seen) => Math.min(...x.map((color, i) => far(color, y[i] as number[])));

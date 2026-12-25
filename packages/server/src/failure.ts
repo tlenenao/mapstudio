@@ -12,6 +12,7 @@ const STATUS: Record<ApiErrorCode, number> = {
   locked: 423,
   quota: 429,
   'export-quota': 429,
+  'asset-quota': 409,
   unreadable: 500,
   unsupported: 501,
   busy: 503,
@@ -24,19 +25,23 @@ export class ApiFailure extends Error {
   override name = 'ApiFailure';
   readonly code: ApiErrorCode;
   readonly body: ApiError;
+  readonly status: number;
   /** For the log only. */
   readonly reason: string;
   constructor(
     code: ApiErrorCode,
-    { reason = code, ...details }: Omit<ApiError, 'error'> & { reason?: string } = {},
+    // `status`: when that of the code is not the right one.
+    {
+      reason = code,
+      status = STATUS[code],
+      ...details
+    }: Omit<ApiError, 'error'> & { reason?: string; status?: number } = {},
   ) {
     super(code);
     this.code = code;
     this.reason = reason;
+    this.status = status;
     this.body = { error: code, ...details };
-  }
-  get status(): number {
-    return STATUS[this.code];
   }
 }
 

@@ -1,8 +1,9 @@
-import type { ComputedBlock } from '@mapstudio/core';
+import { type ComputedBlock, MAX_DRAWINGS_BYTES } from '@mapstudio/core';
 import { PDFDocument } from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { Page } from 'playwright';
 import { afterEach, expect, test, vi } from 'vitest';
+import { accessible } from './accessible.ts';
 import { fixApostrophes } from './apostrophe.ts';
 import type { Making } from './browsers.ts';
 import { exportPdf, printPage } from './export-pdf.ts';
@@ -10,6 +11,7 @@ import { overlay } from './overlay.ts';
 import { blockOf, documentOf } from './testing/documents.ts';
 import { LABEL, mapPdf } from './testing/map-pdf.ts';
 
+vi.mock('./accessible.ts', { spy: true });
 vi.mock('./apostrophe.ts', { spy: true });
 vi.mock('./overlay.ts', { spy: true });
 afterEach(() => {
@@ -19,11 +21,18 @@ afterEach(() => {
 
 // Stands for Chromium and for the page of the application. The page can only draw after a while, then takes some
 // time to be ready. Chromium rounds the size of a page: the file never has exactly the size asked for.
-function pageOf({ pages = 1, ready = async () => {}, fonts = ['loaded', 'unloaded'] } = {}) {
-  const drawn: { drawn: unknown; layer: unknown }[] = [];
+function pageOf({
+  pages = 1,
+  // The block of a map that cannot be drawn, if any.
+  ready = async (): Promise<string | undefined> => undefined,
+  fonts = ['loaded', 'unloaded'],
+  size = [600, 847] as [number, number],
+} = {}) {
+  const drawn: { drawn: unknown; layer: unknown; marks: unknown }[] = [];
   const prints: {
     drawn?: unknown;
     layer?: unknown;
+    marks?: unknown;
     background: string;
     options: Parameters<Page['pdf']>[0];
   }[] = [];
@@ -33,10 +42,13 @@ function pageOf({ pages = 1, ready = async () => {}, fonts = ['loaded', 'unloade
   };
   const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
   setTimeout(() => {
-    window.mapstudioRender = (document: unknown, layer: unknown) => {
+    window.mapstudioRender = (document: unknown, layer: unknown, marks: unknown) => {
       window.mapstudioReady = tick()
         .then(ready)
-        .then(() => drawn.push({ drawn: document, layer }));
+        .then((refused) => {
+          drawn.push({ drawn: document, layer, marks });
+          return refused;
+        });
     };
   }, 5);
   vi.stubGlobal('window', window);
@@ -51,7 +63,7 @@ function pageOf({ pages = 1, ready = async () => {}, fonts = ['loaded', 'unloade
     pdf: async (options: Parameters<Page['pdf']>[0]) => {
       prints.push({ ...drawn.at(-1), background: style.background, options });
       const pdf = await PDFDocument.create();
-      for (let i = 0; i < pages; i++) pdf.addPage([600, 847]);
+      for (let i = 0; i < pages; i++) pdf.addPage(size);
       return Buffer.from(await pdf.save());
     },
   } as unknown as Page;
@@ -90,11 +102,23 @@ test('the same page is printed again, above the maps: without its background', a
   const { page, prints } = pageOf();
   const [below, above] = [documentOf([], { title: 'below' }), documentOf([], { title: 'above' })];
   await printPage(page, below);
-  await printPage(page, above, 'above');
+  await printPage(page, above, { layer: 'above' });
   expect(prints).toMatchObject([
     { drawn: below, layer: undefined, background: below.theme.colors.background },
     { drawn: above, layer: 'above', background: 'transparent', options: { printBackground: true } },
   ]);
+});
+test('with marks, the sheet has room for them and the bleed, and the page paints it itself', async () => {
+  const { page, prints } = pageOf({ size: [660, 905] });
+  const document = documentOf([], { bleed: 3 });
+  const sheet = (await printPage(page, document, { marks: 7 })).getPage(0).getMediaBox();
+  expect(prints).toMatchObject([
+    { marks: 7, background: 'transparent', options: { width: '230mm', height: '317mm' } },
+  ]);
+  expect((sheet.width / 72) * 25.4).toBeCloseTo(230, 3);
+  expect((sheet.height / 72) * 25.4).toBeCloseTo(317, 3);
+  // From the top, where the page starts.
+  expect(sheet.y + sheet.height).toBeCloseTo(905, 3);
 });
 test.each([
   [
@@ -141,11 +165,6 @@ test('corrects the apostrophes of the file it gives', async () => {
 });
 test('refuses a page that spills over a second sheet', async () => {
   await expect(exportPdf(pageOf({ pages: 2 }).making, documentOf(), 'standard')).rejects.toThrow('2 pages');
-});
-test('does not pass a standard PDF off as an accessible one', async () => {
-  const { making, prints } = pageOf();
-  await expect(exportPdf(making, documentOf(), 'accessible')).rejects.toMatchObject({ statusCode: 501 });
-  expect(prints).toEqual([]);
 });
 
 const MAP = { x: 20, y: 30, width: 90, height: 60 };
@@ -213,4 +232,72 @@ test('a map that is refused gives the identifier of its block', async () => {
   await expect(exportPdf(pageOf().making, document, 'standard')).rejects.toMatchObject({
     ...{ statusCode: 422, block: '4f' },
   });
+});
+
+const svgOf = (id: string) => ({ id, type: 'image/svg+xml' as const, base64: 'PHN2Zy8+' });
+test('an accessible PDF is one print, with the drawings of its maps and no other file', async () => {
+  vi.mocked(accessible).mockImplementationOnce(async (pdf) => pdf);
+  vi.mocked(fixApostrophes).mockImplementationOnce((pdf) => pdf.setSubject('corrected'));
+  const { making, prints } = pageOf();
+  const map = mapOf('one', 'a', {
+    alt: 'Ateliers ouverts',
+    content: { kind: 'map', files: { pdf: 'a', svg: 'b' }, background: '#dfe7ec' },
+  });
+  const files = [fileOf('a', await mapPdf(MAP)), svgOf('b'), svgOf('other')];
+  const document = documentOf([map], { files });
+  const file = await exportPdf(making, document, 'accessible');
+  expect(prints).toEqual([
+    expect.objectContaining({ drawn: { ...document, files: [svgOf('b')] }, layer: undefined }),
+  ]);
+  expect(overlay).not.toHaveBeenCalled();
+  expect(accessible).toHaveBeenCalledExactlyOnceWith(
+    expect.anything(),
+    // The other files would only fill the memory of its thread.
+    { ...document, files: [svgOf('b')] },
+    making.signal,
+  );
+  // Before the tags are written: their texts come from the file.
+  expect((await PDFDocument.load(file)).getSubject()).toBe('corrected');
+});
+test('a standard PDF does not go through the accessible profile', async () => {
+  await exportPdf(pageOf().making, documentOf(), 'standard');
+  expect(accessible).not.toHaveBeenCalled();
+});
+test('a map without its drawing stops the accessible PDF, and gives its block', async () => {
+  const { making, prints } = pageOf();
+  const document = documentOf([mapOf('4f', 'a')], { files: [fileOf('a', await mapPdf(MAP))] });
+  await expect(exportPdf(making, document, 'accessible')).rejects.toMatchObject({
+    ...{ statusCode: 422, block: '4f' },
+  });
+  expect(prints).toEqual([]);
+});
+test('drawings that would fill the memory are refused before the page, with the heaviest map', async () => {
+  const { making, prints } = pageOf();
+  const mapWith = (id: string, svg: string) =>
+    mapOf(id, 'a', { content: { kind: 'map', files: { pdf: null, svg }, background: '#dfe7ec' } });
+  const heavy = { ...svgOf('d'), base64: 'AAAA'.repeat(MAX_DRAWINGS_BYTES / 3) };
+  const document = documentOf([mapWith('1a', 'b'), mapWith('4f', 'd')], { files: [svgOf('b'), heavy] });
+  await expect(exportPdf(making, document, 'accessible')).rejects.toMatchObject({
+    ...{ statusCode: 422, block: '4f' },
+  });
+  expect(prints).toEqual([]);
+});
+test('a picture that a map takes from elsewhere is refused before the page, with the map', async () => {
+  const { making, prints } = pageOf();
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://map.example/tile.png"/></svg>';
+  const map = mapOf('4f', 'a', {
+    content: { kind: 'map', files: { pdf: null, svg: 'b' }, background: '#dfe7ec' },
+  });
+  const files = [{ ...svgOf('b'), base64: Buffer.from(svg).toString('base64') }];
+  await expect(exportPdf(making, documentOf([map], { files }), 'accessible')).rejects.toMatchObject({
+    ...{ statusCode: 422, block: '4f' },
+  });
+  expect(prints).toEqual([]);
+});
+test('a map that the page cannot draw stops the print, and gives its block', async () => {
+  const { making, prints } = pageOf({ ready: async () => '4f' });
+  await expect(exportPdf(making, documentOf(), 'accessible')).rejects.toMatchObject({
+    ...{ statusCode: 422, block: '4f' },
+  });
+  expect(prints).toEqual([]);
 });

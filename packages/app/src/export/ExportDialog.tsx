@@ -1,4 +1,4 @@
-import type { ChartProblem } from '@mapstudio/core';
+import type { ChartProblem, ExportOutput } from '@mapstudio/core';
 import { Banner, Button, Select } from '@mapstudio/ui';
 import {
   type ReactNode,
@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import type { BlockProblem, Composition } from '../page/compose.ts';
-import { ApiFailure, type FailureCode, type FileOutput } from '../persistence/api.ts';
+import { ApiFailure, type FailureCode } from '../persistence/api.ts';
 import type { SaveView, Saving } from '../persistence/useSync.ts';
 import { causeOf } from '../save/cause.ts';
 import { isGone } from '../save/status.ts';
@@ -24,19 +24,22 @@ import { preflight } from './preflight.ts';
 const say = texts.export;
 // Typed here: a new code without its text does not compile.
 const FAILURES: Record<FailureCode, string> = say.failures;
-const OUTPUTS = (['pdf', 'png', 'svg'] satisfies FileOutput[]).map((value) => ({
-  value,
-  label: say.outputs[value],
-}));
+const OUTPUTS = (['pdf', 'pdf-accessible', 'pdf-printer', 'png', 'svg'] satisfies ExportOutput[]).map(
+  (value) => ({
+    value,
+    label: say.outputs[value],
+  }),
+);
 
 // For the causes that another reading does not solve.
 const ADVICE: Partial<Record<string, string>> = {
   [texts.data.unknownIndicator]: say.problems.unknownIndicator,
   [texts.data.typedTable]: say.problems.typedTable,
   [texts.data.errors.token]: say.problems.token,
+  [texts.data.refusals['unknown-entity']]: say.problems.unknownEntity,
 };
 
-function adviceOf({ kind, detail }: BlockProblem): string {
+function adviceOf({ kind, detail, isLasting }: BlockProblem): string {
   switch (kind) {
     case 'too-long':
       return say.problems.tooLong;
@@ -45,25 +48,48 @@ function adviceOf({ kind, detail }: BlockProblem): string {
     case 'missing-glyph':
       return say.problems.missingGlyph(texts.editor.missingGlyphs(detail));
     case 'chart':
+      if (detail === 'not-loaded') return say.problems.notLoaded;
       return detail === 'no-comparison'
         ? say.problems.noComparison
         : say.problems.chart(texts.blocks.problems[detail as ChartProblem]);
+    case 'annotation':
+      return detail;
     case 'loading':
       return say.problems.loading;
     case 'error':
-      return say.problems.error(detail, ADVICE[detail]);
+      return say.problems.error(detail, ADVICE[detail] ?? (isLasting && say.problems.lasting));
+    case 'partial':
+      return say.problems.partial(detail, isLasting);
     case 'missing-source':
       return say.problems.missingSource(detail);
     case 'missing-map':
       return say.problems.missingMap;
+    case 'heavy-map':
+      return say.problems.heavyMap;
+    case 'remote-picture':
+      return say.problems.remotePicture;
     case 'map-overlap':
       return say.problems.mapOverlap;
     case 'not-drawn':
       return say.problems.notDrawn;
     case 'no-data':
       return say.problems.noData;
+    case 'no-bleed':
+      return say.problems.noBleed;
     case 'missing-alt':
       return say.problems.missingAlt;
+    case 'nothing-to-read':
+      return say.problems.nothingToRead;
+    case 'no-title':
+      return say.problems.noTitle;
+    case 'empty-drawing':
+      return say.problems.emptyDrawing;
+    case 'off-sheet':
+      return detail === 'text' ? say.problems.textOffSheet : say.problems.offSheet;
+    case 'title-order':
+      return say.problems.titleOrder;
+    case 'blank-title':
+      return say.problems.blankTitle;
   }
 }
 
@@ -113,14 +139,17 @@ function Problems({
       <h3 id={id}>{title}</h3>
       <ul className={styles.problems} aria-labelledby={id}>
         {problems.map((problem, i) => {
-          const name = nameIn(definition, problem.block);
+          // Empty: a problem of the page.
+          const name = problem.block && nameIn(definition, problem.block);
           const same = keys.slice(0, i).filter((key) => key === keys[i]).length;
           return (
             <li key={`${keys[i]} ${same}`} ref={keepFocus}>
-              <span>{texts.editor.problem(name, adviceOf(problem))}</span>
-              <Button aria-label={say.selectOne(name)} onPress={() => onSelect(problem.block)}>
-                {say.select}
-              </Button>
+              <span>{name ? texts.editor.problem(name, adviceOf(problem)) : adviceOf(problem)}</span>
+              {name && (
+                <Button aria-label={say.selectOne(name)} onPress={() => onSelect(problem.block)}>
+                  {say.select}
+                </Button>
+              )}
             </li>
           );
         })}
@@ -166,7 +195,7 @@ export default function ExportDialog({
 }): ReactNode {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [output, setOutput] = useState<FileOutput>('pdf');
+  const [output, setOutput] = useState<ExportOutput>('pdf');
   // The export on its way. Read before the next render too: a second press must not start another.
   const running = useRef<AbortController>(null);
   const [isRunning, setIsRunning] = useState(false);
@@ -267,15 +296,26 @@ export default function ExportDialog({
       const { document } = page;
       const { revision } = saving.getView().state;
       const metadata = { ...document.metadata, date: new Date().toISOString(), revision };
-      const file = await saving.exportFile({ output, document: { ...document, metadata } }, stop.signal);
+      const request = { output, document: { ...document, metadata } };
+      const { file, warnings } = await saving.exportFile(request, stop.signal);
       if (stop.signal.aborted) return;
       const name = fileNameOf(document.title, output);
       download(file, name);
-      end(stop, { said: say.done(name) + (shown.current === page.definition ? '' : ` ${say.changed}`) });
+      const said = [say.done(name), ...warnings.map((warning) => say.printer.warnings[warning])];
+      if (shown.current !== page.definition) said.push(say.changed);
+      end(stop, { said: said.join(' ') });
     } catch (error) {
       if (!(error instanceof ApiFailure)) return end(stop, { failed: say.notMade });
       const { code, block } = error;
-      end(stop, { failed: block === null ? FAILURES[code] : say.problems.mapRefused, block });
+      const printer: Partial<Record<FailureCode, string>> =
+        output === 'pdf-printer' ? say.printer.failures : {};
+      const failed =
+        block === null
+          ? (printer[code] ?? FAILURES[code])
+          : output === 'pdf-printer'
+            ? say.printer.mapRefused
+            : say.problems.mapRefused;
+      end(stop, { failed, block });
     }
   }
 
@@ -295,6 +335,8 @@ export default function ExportDialog({
         {say.title}
       </h2>
       <Select label={say.output} value={output} options={OUTPUTS} onChange={setOutput} />
+      {output === 'pdf-accessible' && <p>{say.accessible}</p>}
+      {output === 'pdf-printer' && <p>{say.printer.note}</p>}
       <Problems definition={definition} onSelect={select} title={say.blocking} problems={blocking} />
       <Problems definition={definition} onSelect={select} title={say.warnings} problems={warnings} />
       {waits && <p>{say.unsaved}</p>}

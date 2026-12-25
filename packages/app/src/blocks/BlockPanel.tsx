@@ -1,22 +1,27 @@
-import type { Indicator } from '@mapstudio/core';
-import type { ReactNode } from 'react';
+import { memo } from 'react';
+import { shallow } from 'zustand/shallow';
+import type { DataBlock } from '../data/bindings.ts';
 import type { BlockData } from '../page/content.ts';
-import { ChartPanel } from './ChartPanel.tsx';
-import type { Edit } from './DataFields.tsx';
-import type { DataBlock } from './data-blocks.ts';
+import { ChartPanel, type ChartSettings } from './ChartPanel.tsx';
+import type { SettingsProps } from './DataFields.tsx';
 import { KpiPanel } from './KpiPanel.tsx';
 
-export type BlockPanelProps = {
+type BlockPanelProps = SettingsProps & {
   block: DataBlock;
   data: BlockData | null;
-  indicators: readonly Indicator[];
-  timeZone: string;
-  edit: Edit;
+  /** Null for a key figure. */
+  chart: ChartSettings | null;
+  /** How many forms are loaded, tables and key figures too: the panel reads them, and a file may come late. */
+  forms: number;
 };
-export function BlockPanel({ block, ...shared }: BlockPanelProps): ReactNode {
-  return block.type === 'kpi' ? (
-    <KpiPanel block={block} {...shared} />
-  ) : (
-    <ChartPanel block={block} {...shared} />
-  );
-}
+// The place of the block changes at each press of an arrow, and shows nowhere here.
+const isSame = (before: BlockPanelProps, after: BlockPanelProps) =>
+  shallow({ ...before, block: null, chart: null }, { ...after, block: null, chart: null }) &&
+  shallow(before.chart, after.chart) &&
+  shallow({ ...before.block, placement: null }, { ...after.block, placement: null });
+export const BlockPanel = memo(function BlockPanel({ block, forms: _, chart, ...shared }: BlockPanelProps) {
+  if (block.type === 'kpi') return <KpiPanel block={block} {...shared} />;
+  if (!chart) return null;
+  if (block.type === 'chart') return <ChartPanel block={block} {...shared} {...chart} />;
+  return <chart.choices.TablePanel block={block} {...shared} />;
+}, isSame);

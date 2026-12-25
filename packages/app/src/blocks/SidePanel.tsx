@@ -1,71 +1,83 @@
-import { type AppSettings, chartKindSchema, pageOf, prepareCharts } from '@mapstudio/core';
+import {
+  type AppSettings,
+  availableCharts,
+  chartKindSchema,
+  type Definition,
+  loadedFigures,
+  missingCharts,
+  pageOf,
+  prepareCharts,
+  tableProblem,
+} from '@mapstudio/core';
+import type { DataClient } from '@mapstudio/data';
 import { Button } from '@mapstudio/ui';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import { type DataBlock, isData } from '../data/bindings.ts';
+import type { VersionState } from '../data/useBlockData.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import type { EditorStore } from '../editor/store.ts';
+import { OnDemand } from '../OnDemand.tsx';
 import type { BlockData, BlockProblem } from '../page/compose.ts';
-import { useAnswer } from '../SignedIn.tsx';
 import { texts } from '../texts.ts';
-import type { BlockPanelProps } from './BlockPanel.tsx';
+import { ranked } from '../theme.ts';
 import styles from './blocks.module.css';
 import type { Edit } from './DataFields.tsx';
 import {
   addSources,
   append,
-  type DataBlock,
   dataBlock,
   emptyText,
   hasAutoSources,
   insertData,
   isAutoSources,
 } from './data-blocks.ts';
+import type { SpaceOf } from './FormFields.tsx';
 import { type Insertion, InsertMenu } from './InsertMenu.tsx';
 
 const DATA = ['kpi', 'chart'] as const;
 const WRITTEN = ['title', 'subtitle', 'body'] as const;
 
-/** Failed data, that another try may bring: these would fail the same way. */
-const LASTING: readonly string[] = [texts.data.unknownIndicator, texts.data.typedTable];
-export const mayWork = ({ kind, detail }: BlockProblem) => kind === 'error' && !LASTING.includes(detail);
+/** Data or a form of chart that did not come, and that another try may bring. */
+export const mayWork = ({ kind, detail, isLasting }: BlockProblem) =>
+  kind === 'partial' || kind === 'error' ? !isLasting : kind === 'chart' && detail === 'not-loaded';
 /** A figure on the page without its source. One that is not there yet has nothing to cite. */
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 
 // On demand: the lists and the fields weigh more than the page, which is shown first.
-// With every form of chart, or the panel would change once shown. One whose file does not come is not offered.
-const loadPanel = async () => {
+type Panel = typeof import('./BlockPanel.tsx') & { choices: typeof import('./choices.ts') | null };
+const loadPanel = async (): Promise<Panel> => ({ ...(await import('./BlockPanel.tsx')), choices: null });
+const loadChoices = () => import('./choices.ts');
+// With every form of chart, or the panel would change once shown. When a file does not come, the panel says so.
+const loadChartPanel = async (): Promise<Panel> => {
   const forms = prepareCharts(chartKindSchema.options).catch(() => {});
-  const panel = await import('./BlockPanel.tsx');
+  const [panel, choices] = await Promise.all([loadPanel(), loadChoices()]);
   await forms;
-  return panel;
+  return { ...panel, choices };
 };
-function Panel({ retry, ...shown }: BlockPanelProps & { retry: () => void }) {
-  const loaded = useAnswer(loadPanel);
-  if (loaded === 'waiting') return <p role="status">{texts.loading}</p>;
-  if (!loaded.failed) return <loaded.value.BlockPanel {...shown} />;
-  return (
-    <>
-      <p role="alert">{texts.blocks.notLoaded}</p>
-      <Button onPress={retry}>{texts.blocks.retry}</Button>
-    </>
-  );
-}
+const loadPagePanel = () => import('../panel/PagePanel.tsx');
 
 /** Beside the page, never over it: what to insert, the settings of the selected block, and what is wrong. */
 export function SidePanel({
   store,
-  settings: { indicators, timeZone },
+  settings: { indicators, timeZone, zonings },
+  entities,
+  versions,
   results,
   problems,
   onRetry,
+  spaceOf,
   announce,
   children,
 }: {
   store: EditorStore;
-  settings: Pick<AppSettings, 'indicators' | 'timeZone'>;
+  settings: Pick<AppSettings, 'indicators' | 'timeZone' | 'zonings'>;
+  entities: DataClient['entities'];
+  versions: ReadonlyMap<string, VersionState>;
   results: ReadonlyMap<string, BlockData>;
   problems: readonly BlockProblem[];
   onRetry: () => void;
+  spaceOf: SpaceOf;
   announce: (text: string) => void;
   // The warnings, before the buttons that solve them.
   children: ReactNode;
@@ -77,7 +89,13 @@ export function SidePanel({
   const side = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const inserted = useRef(false);
+  // A new chart starts with a question, asked until a block is selected.
+  const [choosing, setChoosing] = useState<{ selected: string | undefined } | null>(null);
+  const isChoosing = choosing !== null && choosing.selected === selected && !readOnly;
+  // Or it would be asked again once the first block is selected again.
+  if (choosing !== null && choosing.selected !== selected) setChoosing(null);
   // Ready before the first block is selected, or the Tab key would find nothing after its heading. A failure is told then.
+  // Without the forms of chart, which many pages never need.
   useEffect(() => void loadPanel().catch(() => {}), []);
   const [tries, setTries] = useState(0);
   // The next step after an insertion is the first field of the new block.
@@ -103,75 +121,166 @@ export function SidePanel({
 
   const { actions, announce: says } = texts.editor;
   const { change, select, edit: write } = store.getState();
-  const insert = (type: Insertion) => {
-    const id = crypto.randomUUID();
-    const [indicator] = indicators;
-    try {
-      change(actions.insert, (draft) => {
-        if (type !== 'kpi' && type !== 'chart') append(draft, emptyText(type, id));
+  /** `recipe` adds the block that it is given the name of. */
+  const add = useCallback(
+    (recipe: (draft: Definition, id: string) => void) => {
+      const id = crypto.randomUUID();
+      try {
+        change(actions.insert, (draft) => recipe(draft, id));
+      } catch {
+        // Over a limit of the definition.
+        announce(texts.blocks.notInserted);
+        return;
+      }
+      const block = blockOf(store.getState().history.definition, id);
+      if (!block) return;
+      setChoosing(null);
+      select([id]);
+      // The next step after a text is to write it.
+      if (block.type === 'text') {
+        // Until the page is there to take it: on the button, a space would insert again.
+        side.current?.focus();
+        write(id);
+      } else inserted.current = true;
+      announce(says.inserted(nameOf(block)));
+    },
+    [store, announce],
+  );
+  const insert = useCallback(
+    (type: Insertion) => {
+      if (type === 'chart') {
+        // Its heading takes the focus.
+        inserted.current = true;
+        setChoosing({ selected: store.getState().selection[0] });
+        return;
+      }
+      const [indicator] = indicators;
+      add((draft, id) => {
+        if (type !== 'kpi') append(draft, emptyText(type, id));
         else if (indicator) insertData(draft, dataBlock(type, id, indicator), crypto.randomUUID());
       });
-    } catch {
-      // Over a limit of the definition.
-      announce(texts.blocks.notInserted);
-      return;
-    }
-    select([id]);
-    const block = blockOf(store.getState().history.definition, id);
-    if (!block) return;
-    // The next step after a text is to write it.
-    if (block.type === 'text') {
-      // Until the page is there to take it: on the button, a space would insert again.
-      side.current?.focus();
-      write(id);
-    } else inserted.current = true;
-    announce(says.inserted(nameOf(block)));
-  };
+    },
+    [store, indicators, add],
+  );
+  // Slow to render, and the same at each press of a key on the page.
+  const menu = useMemo(
+    () => <InsertMenu types={indicators.length > 0 ? [...DATA, ...WRITTEN] : WRITTEN} insert={insert} />,
+    [indicators, insert],
+  );
   const block = selected === undefined ? undefined : blockOf(definition, selected);
-  const edit: Edit = (recipe, field) =>
-    change(
-      actions.edit,
-      (draft) => {
-        const target = blockOf(draft, selected ?? '');
-        if (target?.type === 'kpi' || target?.type === 'chart') recipe(target);
-      },
-      field && `block-${selected}-${field}`,
-    );
+  const edit: Edit = useCallback(
+    (recipe, field) =>
+      change(
+        actions.edit,
+        (draft) => {
+          const target = blockOf(draft, selected ?? '');
+          if (isData(target)) recipe(target);
+        },
+        field && `block-${selected}-${field}`,
+      ),
+    [store, selected],
+  );
   // The button goes away once it has worked: the focus must not go with it.
   const solve = (action: () => void) => () => {
     side.current?.focus();
     action();
   };
-  const panelOf = (block: DataBlock) => {
-    return (
-      <section key={block.id} className={styles.panel} aria-labelledby="block-settings">
-        <h2 id="block-settings" ref={heading} tabIndex={-1} className={styles.title}>
-          {texts.blocks[block.type]}
-        </h2>
-        <Panel
-          key={tries}
-          block={block}
-          data={results.get(block.id) ?? null}
-          indicators={indicators}
-          timeZone={timeZone}
-          edit={edit}
-          retry={() => {
-            heading.current?.focus();
-            setTries(tries + 1);
-          }}
-        />
-      </section>
-    );
+  const retry = () => {
+    heading.current?.focus();
+    setTries(tries + 1);
   };
+  const section = (key: string, title: string, settings: ReactNode) => (
+    <section key={key} className={styles.panel} aria-labelledby="block-settings">
+      <h2 id="block-settings" ref={heading} tabIndex={-1} className={styles.title}>
+        {title}
+      </h2>
+      {settings}
+    </section>
+  );
+  // What gives its colours to a chart: the skin, and the rank of its indicator.
+  const lookOf = ({ id }: DataBlock) =>
+    `${definition.parameters.theme} ${ranked(definition, results).get(id)?.rank}`;
+  const panelOf = (block: DataBlock) =>
+    section(
+      block.id,
+      texts.blocks[block.type],
+      <OnDemand
+        key={tries}
+        load={block.type === 'kpi' ? loadPanel : loadChartPanel}
+        notLoaded={texts.blocks.notLoaded}
+      >
+        {({ BlockPanel, choices }) => (
+          <>
+            {block.type === 'chart' && missingCharts().length > 0 && (
+              <>
+                <p role="alert">{texts.blocks.formsNotLoaded}</p>
+                <Button
+                  onPress={() => {
+                    retry();
+                    // The page may miss the same file.
+                    onRetry();
+                  }}
+                >
+                  {texts.blocks.reloadForms}
+                </Button>
+              </>
+            )}
+            <BlockPanel
+              block={block}
+              data={results.get(block.id) ?? null}
+              indicators={indicators}
+              versions={versions}
+              timeZone={timeZone}
+              zonings={zonings}
+              entities={entities}
+              pageEntity={definition.parameters.entity}
+              edit={edit}
+              chart={choices && { choices, page: definition.parameters, look: lookOf(block), spaceOf }}
+              forms={
+                availableCharts().length + Number(tableProblem() === null) + Number(loadedFigures() !== null)
+              }
+            />
+          </>
+        )}
+      </OnDemand>,
+    );
+  const picker = () =>
+    section(
+      'question',
+      texts.blocks.chart,
+      <OnDemand load={loadChoices} notLoaded={texts.blocks.notLoaded}>
+        {({ QuestionPicker, blockFor }) => (
+          <QuestionPicker
+            indicators={indicators}
+            page={{ ...definition.parameters, zonings }}
+            onChoose={(question, indicator) =>
+              add((draft, id) => {
+                const block = blockFor(question, id, indicator, { ...draft.parameters, zonings });
+                if (block) insertData(draft, block, crypto.randomUUID());
+              })
+            }
+            onCancel={solve(() => setChoosing(null))}
+          />
+        )}
+      </OnDemand>,
+    );
+  const pagePanel = () =>
+    section(
+      'page',
+      texts.page.title,
+      <OnDemand load={loadPagePanel} notLoaded={texts.page.notLoaded}>
+        {({ PagePanel }) => <PagePanel {...{ definition, change, zonings, entities }} />}
+      </OnDemand>,
+    );
   return (
     <aside ref={side} tabIndex={-1} className={styles.side} aria-label={texts.blocks.side} data-panel>
       {readOnly ? (
         <p>{says.readOnly}.</p>
       ) : (
         <>
-          <InsertMenu types={indicators.length > 0 ? [...DATA, ...WRITTEN] : WRITTEN} insert={insert} />
+          {menu}
           {indicators.length === 0 && <p>{texts.blocks.noIndicator}</p>}
-          {pageOf(definition).blocks.length === 0 && <p>{texts.blocks.empty}</p>}
+          {pageOf(definition).blocks.length === 0 && !isChoosing && <p>{texts.blocks.empty}</p>}
           {block?.type === 'text' && editing !== block.id && (
             <p>{isAutoSources(block) ? texts.blocks.automatic : texts.blocks.write}</p>
           )}
@@ -186,7 +295,9 @@ export function SidePanel({
           {texts.blocks.addSources}
         </Button>
       )}
-      {!readOnly && (block?.type === 'kpi' || block?.type === 'chart') && panelOf(block)}
+      {isChoosing && picker()}
+      {!readOnly && !isChoosing && !block && pagePanel()}
+      {!readOnly && !isChoosing && isData(block) && panelOf(block)}
     </aside>
   );
 }

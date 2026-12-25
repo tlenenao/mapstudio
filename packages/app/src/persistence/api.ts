@@ -10,16 +10,25 @@ import {
   type DefinitionSummary,
   definitionRecordSchema,
   definitionSummarySchema,
+  EXPORT_WARNINGS_HEADER,
+  type ExportOutput,
   type ExportRequest,
+  type ExportWarning,
+  exportWarningsOf,
   type FrozenLayout,
   type LockResponse,
   lockResponseSchema,
 } from '@mapstudio/core';
 
-/** Those that the service makes today: the others of `ExportOutput` are answered `unsupported`. */
-const FILE_TYPES = { pdf: 'application/pdf', png: 'image/png', svg: 'image/svg+xml' } as const;
-export type FileOutput = keyof typeof FILE_TYPES;
-export type FileRequest = ExportRequest & { output: FileOutput };
+const FILE_TYPES: Record<ExportOutput, string> = {
+  pdf: 'application/pdf',
+  'pdf-accessible': 'application/pdf',
+  'pdf-printer': 'application/pdf',
+  png: 'image/png',
+  svg: 'image/svg+xml',
+};
+/** `warnings`: what changed in it although it was made. */
+export type ExportedFile = { file: Blob; warnings: ExportWarning[] };
 
 export type ApiClient = {
   list(before?: string): Promise<DefinitionSummary[]>;
@@ -31,7 +40,7 @@ export type ApiClient = {
   unlock(id: string): Promise<void>;
   remove(id: string): Promise<void>;
   /** The whole file, or a failure: also when its connection is cut midway. `signal`: the person gave up. */
-  exportFile(id: string, request: FileRequest, signal: AbortSignal): Promise<Blob>;
+  exportFile(id: string, request: ExportRequest, signal: AbortSignal): Promise<ExportedFile>;
 };
 
 /**
@@ -47,11 +56,19 @@ export class ApiFailure extends Error {
   readonly revision: number | null;
   /** That of the map, with `map-refused` only. Null when it is not known. */
   readonly block: string | null;
-  constructor(code: FailureCode, revision: number | null = null, block: string | null = null) {
+  /** What the service refuses, as a JSON Pointer in the body. */
+  readonly path: string | null;
+  constructor(
+    code: FailureCode,
+    revision: number | null = null,
+    block: string | null = null,
+    path: string | null = null,
+  ) {
     super(`api: ${code}`);
     this.code = code;
     this.revision = revision;
     this.block = block;
+    this.path = path;
   }
 }
 
@@ -65,8 +82,8 @@ const EXPORT_TIMEOUT_MS = 180_000;
 async function failureOf(response: Response): Promise<ApiFailure> {
   const body = apiErrorSchema.safeParse(await response.json().catch(() => null));
   if (body.success) {
-    const { error, revision = null, block = null } = body.data;
-    return new ApiFailure(error, revision, block);
+    const { error, revision = null, block = null, path = null } = body.data;
+    return new ApiFailure(error, revision, block, path);
   }
   // A proxy answered, not the service. Only the size would be refused again.
   return new ApiFailure(response.status === 413 ? 'too-large' : 'unavailable');
@@ -79,6 +96,7 @@ const UNSURE = new Set<FailureCode>(['offline', 'unavailable', 'too-recent']);
 export const mayBeCreated = (error: unknown) => !(error instanceof ApiFailure) || UNSURE.has(error.code);
 
 type RequestDeps = { auth: Pick<Auth, 'freshToken' | 'refresh'>; fetch: typeof fetch; tab: string };
+/** `body`: a `Blob` leaves as it is, under its own type. Anything else is written in JSON. */
 export type RequestOptions = { body?: unknown; keepalive?: boolean; signal?: AbortSignal };
 /** Resolves with an accepted answer only. Rejects with an `ApiFailure`. `path`: from the root, `/api/…`. */
 export type SignedRequest = (method: string, path: string, options?: RequestOptions) => Promise<Response>;
@@ -97,6 +115,8 @@ export function createRequest(deps: RequestDeps): SignedRequest {
 
   return async (method, path, options = {}) => {
     const { body, keepalive = false, signal } = options;
+    const isFile = body instanceof Blob;
+    const content = isFile ? body : JSON.stringify(body);
     const send = async (fresh: Promise<{ token: string }>) => {
       const { token } = await fresh.catch((error: AuthError) => {
         throw new ApiFailure(error.code === 'session-lost' ? 'unauthenticated' : 'offline');
@@ -107,9 +127,9 @@ export function createRequest(deps: RequestDeps): SignedRequest {
           'X-Esri-Authorization': `Bearer ${token}`,
           'X-Tab': tab,
           // Only with a body: the service refuses an empty one that says it is JSON.
-          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(body === undefined ? {} : { 'Content-Type': isFile ? body.type : 'application/json' }),
         },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(body === undefined ? {} : { body: content }),
         signal: signal ?? AbortSignal.timeout(TIMEOUT_MS),
         redirect: 'error',
         keepalive,
@@ -179,7 +199,7 @@ export function createApiClient(deps: RequestDeps): ApiClient {
       // Not from the service: under its name, it would only look like a broken file.
       if (file.size === 0 || !file.type.startsWith(FILE_TYPES[request.output]))
         throw new ApiFailure('unavailable');
-      return file;
+      return { file, warnings: exportWarningsOf(response.headers.get(EXPORT_WARNINGS_HEADER)) };
     },
   };
 }
