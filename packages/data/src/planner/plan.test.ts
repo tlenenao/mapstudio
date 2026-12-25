@@ -251,7 +251,7 @@ describe('entity', () => {
   test('a number is written without quotes, and nothing else is accepted', () => {
     const numeric = withType('zone_code', 'esriFieldTypeInteger');
     expect(wheres(REPAIRS, alone, numeric, at('-12'))).toEqual([`(zone_code = -12) AND ${YEAR}`]);
-    for (const code of ['1 OR 1=1', '1.5', '1e3', '', '--1', '1\n', '١', 'A']) {
+    for (const code of ['1 OR 1=1', '1.5', '1e3', '', '--1', '1\n', '١', 'A', '01', '-0', '-']) {
       expect(planRequest(REPAIRS, alone, numeric, at(code))).toEqual({
         kind: 'refused',
         reason: 'unknown-zoning',
@@ -261,6 +261,20 @@ describe('entity', () => {
   test('a field that holds neither text nor numbers identifies no entity', () => {
     const dated = withType('zone_code', 'esriFieldTypeDate');
     expect(planRequest(REPAIRS, alone, dated, at('1'))).toMatchObject({ reason: 'unknown-zoning' });
+  });
+  test('everything but one entity: the rows without any code are kept', () => {
+    const [wide, own] = [
+      { ...scope, entity: null },
+      { level: 'zone', code: "' OR 1=1 --" },
+    ];
+    const plan = planRequest(REPAIRS, alone, layer, wide, own);
+    expect(plan.kind === 'queries' && plan.queries.map(({ params }) => params.where)).toEqual([
+      `(zone_code IS NULL OR zone_code <> ''' OR 1=1 --') AND ${YEAR}`,
+    ]);
+    const refused = { kind: 'refused', reason: 'unknown-zoning' };
+    expect(planRequest(REPAIRS, alone, layer, wide, { level: 'gone', code: 'A' })).toEqual(refused);
+    const numeric = withType('zone_code', 'esriFieldTypeInteger');
+    expect(planRequest(REPAIRS, alone, numeric, wide, { level: 'zone', code: 'A' })).toEqual(refused);
   });
   test('the entity of the request wins, and null means none', () => {
     const own = { ...alone, entity: { level: 'zone', code: 'Z02' } };
@@ -602,4 +616,209 @@ test('an error tells its code and its reason, nothing else', () => {
   });
   expect(new DataError('query')).toMatchObject({ reason: null, message: 'query' });
   expect(MAX_ROWS).toBe(100_000);
+});
+
+describe('two groupings', () => {
+  const COUNT = { statisticType: 'count', onStatisticField: 'OBJECTID', outStatisticFieldName: 'n' };
+  const splitBy = { kind: 'dimension', dimension: 'outcome', limit: 3 } as const;
+  const byQuarter = { kind: 'time', unit: 'quarter' } as const;
+  const crossed = { ...byZone, splitBy };
+  const reason = (...args: Parameters<typeof planRequest>) => {
+    const plan = planRequest(...args);
+    return plan.kind === 'refused' ? plan.reason : plan.queries.length;
+  };
+  test('two dimensions: one query, by both fields', () => {
+    const plan = valid(planRequest(REPAIRS, crossed, layer, scope));
+    expect(plan.queries).toEqual([
+      {
+        ...{ series: 'current', term: 'value', measure: { kind: 'count' }, bucket: null, shape: 'groups' },
+        groupFields: [
+          { field: 'zone_code', role: 'dimension' },
+          { field: 'zone_name', role: 'label' },
+          { field: 'outcome', role: 'split' },
+        ],
+        params: {
+          where: YEAR,
+          groupByFieldsForStatistics: 'zone_code,zone_name,outcome',
+          outStatistics: JSON.stringify([COUNT]),
+          orderByFields: 'n DESC,zone_code,zone_name,outcome',
+          returnGeometry: 'false',
+        },
+      },
+    ]);
+    expect(plan).not.toHaveProperty('provisional');
+  });
+  test('the label of the second dimension is asked too', () => {
+    const request = { ...byOutcome, splitBy: { ...splitBy, dimension: 'zone' } };
+    expect(queries(REPAIRS, request, layer, scope)[0]?.groupFields).toEqual([
+      { field: 'outcome', role: 'dimension' },
+      { field: 'zone_code', role: 'split' },
+      { field: 'zone_name', role: 'split-label' },
+    ]);
+  });
+  test('time and a dimension, whichever comes first: the same slices of days', () => {
+    const [first] = queries(REPAIRS, { ...byMonth, splitBy }, layer, scope);
+    expect(queries(REPAIRS, { ...byMonth, splitBy }, layer, scope)).toHaveLength(4);
+    expect(first?.params).toMatchObject({
+      where:
+        "(repaired_on >= TIMESTAMP '2024-01-01 00:00:00' AND repaired_on < TIMESTAMP '2024-04-10 00:00:00')",
+      groupByFieldsForStatistics: 'repaired_on,outcome',
+      orderByFields: 'repaired_on,outcome',
+    });
+    const other = queries(REPAIRS, { ...byOutcome, splitBy: byQuarter }, layer, scope);
+    expect(other).toHaveLength(4);
+    expect(other[0]?.groupFields).toEqual([
+      { field: 'repaired_on', role: 'day' },
+      { field: 'outcome', role: 'dimension' },
+    ]);
+  });
+  test('moments: one query per period', () => {
+    const found = queries(instant(REPAIRS), { ...byZone, splitBy: byQuarter }, layer, scope);
+    expect(found.map(({ bucket }) => bucket)).toEqual(['2024-Q1', '2024-Q2', '2024-Q3', '2024-Q4']);
+    expect(found[0]?.params.groupByFieldsForStatistics).toBe('zone_code,zone_name');
+  });
+  test('a percentile of the layer: the cells, then the groups, then the whole', () => {
+    const fields = (request: DataRequest) =>
+      queries(WAIT_P90, request, layer, scope).map(
+        ({ bucket, params }) => [bucket, params.groupByFieldsForStatistics] as const,
+      );
+    expect(fields(crossed)).toEqual([
+      [null, 'zone_code,zone_name,outcome'],
+      [null, 'zone_code,zone_name'],
+      [null, undefined],
+    ]);
+    expect(fields({ ...byOutcome, splitBy: { ...byQuarter, unit: 'year' } })).toEqual([
+      ['2024', 'outcome'],
+      [null, 'outcome'],
+      [null, undefined],
+    ]);
+    expect(queries(WAIT_P90, crossed, { ...layer, percentiles: false }, scope)).toHaveLength(1);
+  });
+  test('rows: the fields of both groupings', () => {
+    const [query] = queries(REPAIRS, crossed, { ...layer, statistics: false }, scope);
+    expect(query).toMatchObject({
+      shape: 'rows',
+      params: { outFields: 'OBJECTID,zone_code,zone_name,outcome' },
+    });
+  });
+  test('distinct values keep their own field', () => {
+    const [query] = queries(
+      { ...REPAIRS, measure: { kind: 'distinct', field: 'parts' } },
+      crossed,
+      layer,
+      scope,
+    );
+    expect(query?.params.groupByFieldsForStatistics).toBe('zone_code,zone_name,outcome,parts');
+  });
+  test.each<[string, Indicator, DataRequest, string | number]>([
+    ['the same dimension', REPAIRS, { ...byOutcome, splitBy }, 'split-not-computable'],
+    [
+      'the same field under two names',
+      {
+        ...REPAIRS,
+        dimensions: [...REPAIRS.dimensions, { id: 'state', name: 'État', field: 'outcome', zoning: null }],
+      },
+      { ...byOutcome, splitBy: { ...splitBy, dimension: 'state' } },
+      'split-not-computable',
+    ],
+    ['time by time', REPAIRS, { ...byMonth, splitBy: byQuarter }, 'split-not-computable'],
+    ['nothing to split', REPAIRS, { ...alone, splitBy }, 'split-not-computable'],
+    [
+      'an unknown dimension',
+      REPAIRS,
+      { ...byZone, splitBy: { ...splitBy, dimension: 'gone' } },
+      'unknown-dimension',
+    ],
+    ['no date', { ...REPAIRS, date: null }, { ...byZone, splitBy: byQuarter }, 'no-date-field'],
+    [
+      'a field that the layer does not have',
+      {
+        ...REPAIRS,
+        dimensions: [
+          REPAIRS.dimensions[0] as never,
+          { id: 'outcome', name: 'Issue', field: 'gone', zoning: null },
+        ],
+      },
+      crossed,
+      'unknown-field',
+    ],
+    [
+      '13 periods in series',
+      REPAIRS,
+      {
+        ...{ ...byZone, splitBy: { kind: 'time', unit: 'month' } },
+        period: { kind: 'between', from: '2024-01-01', to: '2025-01-31' },
+      },
+      'split-not-computable',
+    ],
+    ['12 periods in series', REPAIRS, { ...byZone, splitBy: { kind: 'time', unit: 'month' } }, 4],
+  ])('%s', (_, indicator, request, expected) => {
+    expect(reason(indicator, request, layer, scope)).toBe(expected);
+  });
+  test('the number of queries stays bounded', () => {
+    const request: DataRequest = {
+      ...{ ...byMonth, splitBy, compare: 'previous-year' },
+      period: { kind: 'last-months', count: 30 },
+    };
+    expect(reason(WAIT_P90, request, layer, scope)).toBe('too-many-queries');
+  });
+});
+
+describe('spread', () => {
+  const spread = true;
+  const FIVE = ['p05', 'p25', 'p50', 'p75', 'p95'];
+  test('five percentiles beside the statistics of the measure', () => {
+    const [query, ...others] = queries(WAIT_TIME, { ...byZone, spread }, layer, scope);
+    expect(others).toEqual([]);
+    expect(query?.spread).toBe(true);
+    expect(stats(query?.params ?? {})).toEqual(['n', 's', 'c', ...FIVE]);
+    expect(JSON.parse(query?.params.outStatistics ?? '')[3]).toEqual({
+      statisticType: 'PERCENTILE_CONT',
+      statisticParameters: { value: 0.05 },
+      onStatisticField: 'wait_min',
+      outStatisticFieldName: 'p05',
+    });
+  });
+  test('over time, days cannot be added up: one query per period', () => {
+    const found = queries(WAIT_TIME, { ...byMonth, spread }, layer, scope);
+    expect(found.map(({ bucket }) => bucket)).toHaveLength(12);
+  });
+  test('the comparison has none', () => {
+    const found = queries(WAIT_TIME, { ...byZone, spread, compare: 'previous-year' }, layer, scope);
+    expect(found.map((query) => [query.series, query.spread, stats(query.params).length])).toEqual([
+      ['current', true, 8],
+      ['previous', undefined, 3],
+    ]);
+  });
+  test('without percentiles in the layer, its rows', () => {
+    const [query] = queries(PARTS, { ...byZone, spread }, { ...layer, percentiles: false }, scope);
+    expect(query).toMatchObject({
+      shape: 'rows',
+      params: { outFields: 'OBJECTID,zone_code,zone_name,parts' },
+    });
+  });
+  test.each<[string, Indicator, DataRequest]>([
+    ['a count', REPAIRS, byZone],
+    ['distinct values', DISTINCT_ZONES, byOutcome],
+    ['a rate', FAILURE_RATE, byZone],
+    ['no group to hold it', WAIT_TIME, alone],
+    [
+      'two groupings',
+      WAIT_TIME,
+      { ...byZone, splitBy: { kind: 'dimension', dimension: 'outcome', limit: 5 } },
+    ],
+  ])('%s: refused', (_, indicator, request) => {
+    expect(planRequest(indicator, { ...request, spread }, layer, scope)).toEqual({
+      kind: 'refused',
+      reason: 'spread-not-computable',
+    });
+  });
+});
+
+test('a period under way is provisional, unless nothing depends on it', () => {
+  const plan = (indicator: Indicator, today: string) =>
+    valid(planRequest(indicator, byZone, layer, { ...scope, today })).provisional;
+  expect(plan(REPAIRS, '2024-03-14')).toBe(true);
+  expect(plan(REPAIRS, '2024-12-31')).toBe(undefined);
+  expect(plan({ ...REPAIRS, date: null }, '2024-03-14')).toBe(undefined);
 });

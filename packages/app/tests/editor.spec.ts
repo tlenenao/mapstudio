@@ -101,6 +101,9 @@ test.describe('the pointer', () => {
     const [from, to] = [await pointOf(frame(page, 'repairs')), await pointOf(frame(page, 'note'))];
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
+    // The press selects the block, whose settings come on demand: only what the drag changes is looked at.
+    const settings = page.getByRole('complementary', { name: 'Réglages' });
+    await expect(settings.getByRole('button', { name: 'Forme' })).toBeVisible();
     await image(page);
     const requests: string[] = [];
     page.on('request', (request) => requests.push(request.url()));
@@ -897,16 +900,19 @@ test('names a dimension that the indicator lost', async ({ page }) => {
 });
 test('only offers to try again what can work', async ({ page }) => {
   await open(page);
-  const fail = (message: string) =>
-    page.evaluate((message) => {
-      const { store, results } = (window as unknown as Demo).editor;
-      results.set('visits', { status: 'error', message });
-      store.getState().change(message, (draft) => void draft.pages[0]?.blocks.pop());
-    }, message);
+  const fail = (message: string, more: { isLasting?: true } = {}) =>
+    page.evaluate(
+      ([message, more]) => {
+        const { store, results } = (window as unknown as Demo).editor;
+        results.set('visits', { status: 'error', message, ...more });
+        store.getState().change(message, (draft) => void draft.pages[0]?.blocks.pop());
+      },
+      [message, more] as const,
+    );
   const retry = page.getByRole('button', { name: 'Réessayer' });
   await fail('Le serveur de données ne répond pas.');
   await expect(retry).toBeVisible();
-  await fail('Cet indicateur n’est plus disponible.');
+  await fail('Cet indicateur n’est plus disponible.', { isLasting: true });
   await expect(warning(page)).toContainText('Cet indicateur n’est plus disponible.');
   await expect(retry).toHaveCount(0);
 });

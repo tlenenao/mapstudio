@@ -34,9 +34,10 @@ const ADVICE: Partial<Record<string, string>> = {
   [texts.data.unknownIndicator]: say.problems.unknownIndicator,
   [texts.data.typedTable]: say.problems.typedTable,
   [texts.data.errors.token]: say.problems.token,
+  [texts.data.refusals['unknown-entity']]: say.problems.unknownEntity,
 };
 
-function adviceOf({ kind, detail }: BlockProblem): string {
+function adviceOf({ kind, detail, isLasting }: BlockProblem): string {
   switch (kind) {
     case 'too-long':
       return say.problems.tooLong;
@@ -45,13 +46,16 @@ function adviceOf({ kind, detail }: BlockProblem): string {
     case 'missing-glyph':
       return say.problems.missingGlyph(texts.editor.missingGlyphs(detail));
     case 'chart':
+      if (detail === 'not-loaded') return say.problems.notLoaded;
       return detail === 'no-comparison'
         ? say.problems.noComparison
         : say.problems.chart(texts.blocks.problems[detail as ChartProblem]);
     case 'loading':
       return say.problems.loading;
     case 'error':
-      return say.problems.error(detail, ADVICE[detail]);
+      return say.problems.error(detail, ADVICE[detail] ?? (isLasting && say.problems.lasting));
+    case 'partial':
+      return say.problems.partial(detail, isLasting);
     case 'missing-source':
       return say.problems.missingSource(detail);
     case 'missing-map':

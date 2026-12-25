@@ -40,7 +40,8 @@ async function open(page: Page) {
   await expect(button(page, 'Chiffre clé')).toBeVisible();
 }
 async function choose(page: Page, label: string, option: string) {
-  await page.getByRole('button', { name: label }).click();
+  // Its value, then its label: « Indicateur » is not « Deuxième indicateur ».
+  await page.getByRole('button', { name: new RegExp(`${label}$`) }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
 }
 /** A new block, on the recorded year. */
@@ -77,7 +78,7 @@ test('a chart by zone keeps four groups, and refuses the forms that cannot show 
     await expect(chart.getByText(text, { exact: true })).toHaveCount(1);
   await expect(sheet(page).getByRole('heading', { name: 'Réparations par zone' })).toBeVisible();
   const form = page.getByRole('button', { name: 'Forme' });
-  await expect(form).toHaveAccessibleDescription(/il faut une comparaison : Barres groupées\./);
+  await expect(form).toHaveAccessibleDescription(/Barres groupées : il faut une comparaison\./);
   await form.click();
   await expect(page.getByRole('option', { name: 'Courbe' })).toHaveAttribute('aria-disabled', 'true');
   await expectAccessible(page);
@@ -512,7 +513,7 @@ test('a form whose file comes late is offered as soon as the page draws it', asy
   await open(page);
   await page.locator('[data-frame="chart"]').click();
   const alt = field(page, 'Texte alternatif');
-  await expect(alt).toHaveAccessibleDescription(/n’est pas encore disponible/);
+  await expect(alt).toHaveAccessibleDescription(/n’a pas pu être chargé/);
   await page.unroute(file);
   await page.keyboard.press('Control+ArrowUp');
   const drawn = drawing(page, /Réparations par zone.* Total : 240\./);
@@ -522,6 +523,67 @@ test('a form whose file comes late is offered as soon as the page draws it', asy
   );
   await page.getByRole('button', { name: 'Forme' }).click();
   await expect(page.getByRole('option', { name: 'Sucettes' })).not.toHaveAttribute('aria-disabled', 'true');
+});
+test('a chart whose file did not come says so, here and to the export, and another try draws it', async ({
+  page,
+  service,
+}) => {
+  seedChart(service, 'bar');
+  const file = /\/assets\/basic-.*\.js/;
+  await page.route(file, (route) => route.abort());
+  await open(page);
+  await expect(warnings(page)).toContainText('ce graphique n’a pas pu être chargé.');
+  await expect(sheet(page)).toContainText('Ce graphique n’a pas pu être chargé');
+  await page.getByRole('button', { name: 'Exporter…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Exporter la page' });
+  await expect(dialog).toContainText('ce graphique n’a pas pu être chargé. Appuyez sur « Réessayer »');
+  await expect(dialog).not.toContainText('Choisissez une autre forme');
+  await expectAccessible(page);
+  // Still refused: the same words, and the button stays.
+  await button(page, 'Réessayer').click();
+  await expect(settings(page)).toBeFocused();
+  await expect(warnings(page)).toContainText('ce graphique n’a pas pu être chargé.');
+  await page.unroute(file);
+  await button(page, 'Réessayer').click();
+  await expect(drawing(page, /^Graphique en barres\. Réparations par zone/)).toBeVisible();
+  await expect(warnings(page)).not.toContainText('chargé');
+  await expect(dialog).not.toContainText('chargé');
+  await expect(button(page, 'Réessayer')).toHaveCount(0);
+});
+test('the forms whose file did not come are said, and asked for again', async ({ page, service }) => {
+  seedChart(service, 'bar');
+  const file = /\/assets\/amounts-.*\.js/;
+  await page.route(file, (route) => route.abort());
+  await open(page);
+  await page.locator('[data-frame="chart"]').click();
+  await expect(settings(page).getByRole('alert')).toHaveText('Certaines formes n’ont pas pu être chargées.');
+  await expect(drawing(page, /^Graphique en barres/)).toBeVisible();
+  await expectAccessible(page);
+  await page.unroute(file);
+  await button(page, 'Recharger les formes').click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Graphique' })).toBeFocused();
+  await expect(button(page, 'Recharger les formes')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Forme' }).click();
+  await expect(page.getByRole('option', { name: 'Sucettes' })).toBeVisible();
+});
+test('a page asks only for the forms that it draws, until a chart is selected', async ({ page, service }) => {
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    const [, family] = /\/assets\/(basic|amounts|time|relations|maps)-/.exec(request.url()) ?? [];
+    if (family) asked.push(family);
+  });
+  await open(page);
+  await expect(page.getByRole('radiogroup', { name: 'Habillage' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(asked).toEqual([]);
+  seedChart(service, 'bar');
+  await page.reload();
+  await expect(drawing(page, /^Graphique en barres/)).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(asked).toEqual(['basic']);
+  await page.locator('[data-frame="chart"]').click();
+  await expect(page.getByRole('button', { name: 'Forme' })).toBeVisible();
+  expect(asked.sort()).toEqual(['amounts', 'basic', 'maps', 'relations', 'time']);
 });
 // Their renders were half of the time of a press.
 test('ten new sizes of a block render neither the toolbars nor its settings again', async ({
@@ -581,9 +643,10 @@ test('only the settings of a chart wait for the other forms of chart', async ({ 
   await open(page);
   await button(page, 'Chiffre clé').click();
   await expect(field(page, 'Libellé')).toBeVisible();
-  expect(held).toBe(4);
+  expect(held).toBe(0);
   await button(page, 'Graphique').click();
   await expect(settings(page).getByText('Chargement…')).toBeVisible();
+  await expect.poll(() => held).toBe(4);
   come();
   await expect(page.getByRole('button', { name: 'Forme' })).toBeVisible();
 });

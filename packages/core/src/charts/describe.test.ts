@@ -1,8 +1,9 @@
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 import { describeChart as describeInput, describeKpi } from './describe.ts';
-import { inputOf } from './registry.ts';
+import { inputOf, prepareCharts } from './registry.ts';
 import { byMonth, groups, masked, resultOf, ZONES } from './testing/index.ts';
 
+beforeAll(() => prepareCharts(['bar']));
 const describeChart = (kind: Parameters<typeof describeInput>[0], result: ReturnType<typeof resultOf>) =>
   describeInput(kind, inputOf(result));
 

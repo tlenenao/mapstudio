@@ -127,13 +127,43 @@ function build(ref: string, base: SkinBase, { colors, series, fonts }: Charter):
   };
 }
 
-// Contrast of the greys with the surface. Between the two lists, always more than 1.5:1.
-const LIGHT = [3.1, 4.6, 3.8, 3.4];
-const DEEP = [15, 10.7, 12.7, 11.6];
-// One colour, then light and dark greys in turn: neighbours differ without their hue.
+// Contrast of the greys with the surface.
+const [LEAST, MOST] = [3.1, 15.9];
+/**
+ * One colour and seven greys, in equal steps of contrast on both sides of it: every two differ without their hue. Each
+ * is as far as possible from those before it, and two steps from its neighbour.
+ */
 function alternate(lead: string, surface: string, grey: (ratio: number) => string): string[] {
-  const [like, unlike] = contrastRatio(lead, surface) > 7 ? [DEEP, LIGHT] : [LIGHT, DEEP];
-  return unlike.flatMap((ratio, i) => [i === 0 ? lead : grey(like[i - 1] as number), grey(ratio)]);
+  const own = contrastRatio(lead, surface);
+  // For `lighter` greys on one side.
+  const steps = (lighter: number) => [
+    lighter === 0 ? 0 : Math.log(own / LEAST) / lighter,
+    lighter === 7 ? 0 : Math.log(MOST / own) / (7 - lighter),
+  ];
+  const least = (lighter: number) =>
+    Math.min(...steps(lighter).filter((step, i) => step || lighter !== 7 * i));
+  const lighter = [0, 1, 2, 3, 4, 5, 6, 7].reduce((a, b) => (least(b) > least(a) ? b : a));
+  const [down = 0, up = 0] = steps(lighter);
+  const ratios = Array.from(
+    { length: 8 },
+    (_, i) => own * Math.exp((i - lighter) * (i < lighter ? down : up)),
+  );
+  const far = (a: number, b: number) => Math.abs(Math.log((ratios[a] as number) / (ratios[b] as number)));
+  const order = (found: readonly number[]): readonly number[] | null => {
+    const last = found.at(-1) as number;
+    // The cycle starts again after the last one.
+    if (found.length === 8) return Math.abs(last - lighter) > 1 ? found : null;
+    const near = (i: number) => Math.min(...found.map((other) => far(i, other)));
+    // The first four, which most charts stop at, are all two steps apart.
+    const isClose = (i: number) => (found.length < 4 ? found : [last]).some((one) => Math.abs(i - one) < 2);
+    const left = ratios.flatMap((_, i) => (found.includes(i) || isClose(i) ? [] : [i]));
+    for (const next of left.sort((a, b) => near(b) - near(a))) {
+      const rest = order([...found, next]);
+      if (rest) return rest;
+    }
+    return null;
+  };
+  return (order([lighter]) as number[]).map((i) => (i === lighter ? lead : grey(ratios[i] as number)));
 }
 
 /** `rank`: the order in which the indicators first appear on the page, from 0. */

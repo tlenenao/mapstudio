@@ -4,6 +4,7 @@ import {
   type ChartProblem,
   type FormatId,
   PROBLEMS,
+  type SkinBase,
   type SlotId,
 } from '@mapstudio/core';
 
@@ -268,13 +269,30 @@ export const texts = {
     addSources: 'Ajouter les sources',
     retry: 'Réessayer',
     notLoaded: 'Les réglages n’ont pas pu être chargés.',
+    formsNotLoaded: 'Certaines formes n’ont pas pu être chargées.',
+    reloadForms: 'Recharger les formes',
     notInserted:
       'Le bloc n’a pas pu être inséré : l’infographie est trop lourde. Supprimez un bloc ou raccourcissez un texte, puis réessayez.',
     updating: (alt: string) => `Mise à jour en cours. Dernière valeur : ${alt}`,
     by: (name: string, group: string) => `${name} par ${group}`,
     units: { year: 'année', quarter: 'trimestre', month: 'mois' },
+    mentions: {
+      provisional: 'Données provisoires',
+      masked: 'Référence masquée',
+      against: (name: string, value: string) => `${name} : ${value}`,
+    },
     fields: {
       indicator: 'Indicateur',
+      others: ['Deuxième indicateur', 'Troisième indicateur'],
+      noOther: 'Aucun',
+      othersDrawnBy: 'Dessiné par les formes « Haltères », « Nuage de points » et « Bulles ».',
+      newer: 'Une version plus récente existe.',
+      update: 'Mettre à jour',
+      reference: 'Comparer à une référence',
+      noReference: 'Aucune',
+      goneReference: 'Référence supprimée',
+      needsEntity: 'Choisissez un territoire : la référence est plus large que lui.',
+      drawnBy: 'Dessinée par les formes « Barres avec référence » et « Barres avec objectif ».',
       gone: 'Indicateur supprimé',
       unread: 'Indicateur non lu',
       numbered: (name: string, version: number) => `${name} (version ${version})`,
@@ -347,7 +365,8 @@ export const texts = {
       'not-ordered': 'ces groupes ne se suivent pas dans un ordre',
       ...PROBLEMS,
     } satisfies Record<ChartProblem, string>,
-    impossible: (reason: string, kinds: string) => `Impossible, ${reason} : ${kinds}.`,
+    impossible: 'Formes impossibles avec ces données :',
+    impossibleOne: (kind: string, reason: string) => `${kind} : ${reason}.`,
     errors: {
       number: (min: number, max: number) => `Un nombre entier de ${min} à ${max}.`,
       tooLong: (max: number) => `${max} caractères au plus.`,
@@ -355,6 +374,43 @@ export const texts = {
       day: 'Un jour de 1900 à 2200.',
       order: 'Le dernier jour doit suivre le premier.',
     },
+  },
+  entities: {
+    field: 'Territoire',
+    asPage: 'Comme la page',
+    none: 'Aucun, toute l’étendue',
+    own: 'Un territoire choisi',
+    // The label of the history.
+    changed: 'Territoire de la page',
+    zoning: 'Découpage',
+    noZoning: 'Aucun',
+    unknownZoning: 'Découpage supprimé',
+    goneZoning: 'Ce découpage n’est plus disponible.',
+    goneEntity: (code: string) => `Le territoire « ${code} » n’est plus dans cette liste.`,
+    empty: 'Ce découpage ne contient aucun territoire.',
+    list: {
+      none: 'Aucun territoire ne correspond.',
+      more: (shown: number, count: number) =>
+        `${shown} territoires affichés sur ${count}. Écrivez quelques lettres pour trouver le vôtre.`,
+    },
+    unread: 'La liste des territoires n’a pas pu être lue.',
+    notLoaded: 'Le choix du territoire n’a pas pu être chargé.',
+  },
+  page: {
+    title: 'Réglages généraux',
+    skin: 'Habillage',
+    // By the look they start from.
+    skins: {
+      editorial: 'Titres à empattements, une couleur et des gris',
+      institutional: 'Bandeaux pleins, plusieurs couleurs',
+      sober: 'Titres fins, une couleur sur fond pâle',
+    } satisfies Record<SkinBase, string>,
+    // The label of the history.
+    chosen: (skin: string) => `Habillage : ${skin}`,
+    firstSkin:
+      'Cette infographie garde son habillage d’origine. En choisir un autre change toute la page, sans toucher aux textes ni aux données.',
+    goneSkin: 'L’habillage de cette infographie n’est plus disponible. Voici l’habillage Éditorial.',
+    notLoaded: 'Les réglages de la page n’ont pas pu être chargés.',
   },
   export: {
     open: 'Exporter…',
@@ -400,13 +456,19 @@ export const texts = {
       unplaced: 'il n’y a pas de place pour lui sur la page. Déplacez-le, ou réduisez les autres blocs.',
       missingGlyph: (problem: string) => `${problem} Remplacez ces caractères.`,
       chart: (problem: string) => `${problem}. Choisissez une autre forme ou un autre regroupement.`,
+      notLoaded:
+        'ce graphique n’a pas pu être chargé. Appuyez sur « Réessayer » dans les réglages, ou rechargez l’application.',
       noComparison:
         'il faut une comparaison. Ajoutez-la dans les données du bloc, ou choisissez une autre forme.',
       loading: 'ses données arrivent. Attendez un instant.',
-      error: (problem: string, advice = 'Réessayez la lecture, ou retirez le bloc.') =>
-        `${problem} ${advice}`,
+      error: (problem: string, advice: string | undefined | false) =>
+        `${problem} ${advice || 'Réessayez la lecture, ou retirez le bloc.'}`,
+      lasting: 'Changez les réglages du bloc, ou retirez-le.',
+      partial: (problem: string, isLasting = false) =>
+        `${problem} ${isLasting ? 'Changez' : 'Réessayez, ou changez'} les réglages du bloc.`,
       unknownIndicator: 'Choisissez-en un autre, ou retirez le bloc.',
       typedTable: 'Retirez le bloc pour l’instant.',
+      unknownEntity: 'Choisissez un autre territoire, ou retirez le bloc.',
       token: 'Reconnectez-vous, puis exportez de nouveau.',
       missingSource: (source: string) =>
         `${source ? `la source « ${source} » n’est pas citée` : 'aucune source n’est citée'} sur la page. Ajoutez les sources.`,
@@ -484,6 +546,10 @@ export const texts = {
     unknownIndicator: 'Cet indicateur n’est plus disponible.',
     unread: 'MapStudio n’a pas pu lire la définition de cet indicateur.',
     typedTable: 'Ce tableau ne peut pas encore être affiché.',
+    // Then the cause, a whole sentence.
+    noReference: (cause: string) => `La référence n’a pas pu être calculée. ${cause}`,
+    noOther: (name: string | undefined, cause: string) =>
+      `${name ? `L’indicateur « ${name} »` : 'Un indicateur associé'} n’est pas affiché. ${cause}`,
     errors: {
       aborted: 'La lecture des données a été interrompue.',
       unreachable: 'Le serveur de données ne répond pas.',
@@ -499,13 +565,21 @@ export const texts = {
       'unknown-field': 'Un champ de cet indicateur n’existe pas dans la couche.',
       'unknown-dimension': 'Ce regroupement n’existe pas pour cet indicateur.',
       'unknown-zoning': 'Cet indicateur ne peut pas être limité à cette entité.',
+      'unknown-entity': 'Ce territoire est introuvable : il a été supprimé, ou son code a changé.',
       'no-date-field': 'Cet indicateur n’a pas de date : ni évolution, ni comparaison.',
       'period-not-started': 'Cette période n’a pas encore commencé.',
       'unknown-time-zone': 'Le fuseau horaire de la couche n’est pas reconnu.',
       'no-pagination': 'La couche ne peut pas donner toutes ses données.',
       'too-many-queries': 'Cette demande est trop détaillée. Choisissez une période plus courte.',
       'too-many-rows': 'Cette demande porte sur trop de données. Choisissez une période plus courte.',
+      'too-many-entities':
+        'La liste des territoires est trop longue pour être lue. Choisissez un autre découpage.',
+      'entities-denied': 'Vous n’avez pas accès à la liste des territoires.',
       'others-not-computable': 'Le groupe « Autres » ne peut pas être calculé. Augmentez la limite.',
+      'split-not-computable': 'Ce croisement ne peut pas être calculé. Choisissez une autre répartition.',
+      'spread-not-computable': 'La dispersion ne peut pas être calculée ici. Retirez-la de la demande.',
+      'not-normalisable':
+        'Cette valeur ne peut pas être rapportée à ce dénominateur. Choisissez une entité, ou un regroupement par entité.',
     },
   },
   sources: {

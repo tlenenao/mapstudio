@@ -259,6 +259,9 @@ test('the series of a result have the same keys as its points', () => {
   expect(accepts({ series: [one] })).toBe(true);
   expect(accepts({ series: Array.from({ length: 13 }, () => one) })).toBe(false);
   expect(accepts({ series: [{ ...one, points: points.slice(1) }] })).toBe(false);
+  expect(accepts({ series: [], seriesMasked: true })).toBe(true);
+  expect(accepts({ series: [one], seriesMasked: true })).toBe(false);
+  expect(accepts({ seriesMasked: true })).toBe(false);
   expect(accepts({ previousTotal: null, previousTotalMasked: true })).toBe(true);
   expect(accepts({ previousTotal: 1, previousTotalMasked: true })).toBe(false);
 });

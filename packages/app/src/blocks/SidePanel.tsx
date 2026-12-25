@@ -1,14 +1,21 @@
-import { type AppSettings, availableCharts, chartKindSchema, pageOf, prepareCharts } from '@mapstudio/core';
+import {
+  type AppSettings,
+  availableCharts,
+  chartKindSchema,
+  missingCharts,
+  pageOf,
+  prepareCharts,
+} from '@mapstudio/core';
+import type { DataClient } from '@mapstudio/data';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { VersionState } from '../data/useBlockData.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import type { EditorStore } from '../editor/store.ts';
+import { OnDemand } from '../OnDemand.tsx';
 import type { BlockData, BlockProblem } from '../page/compose.ts';
-import { useAnswer } from '../SignedIn.tsx';
 import { texts } from '../texts.ts';
-import type { BlockPanelProps } from './BlockPanel.tsx';
 import styles from './blocks.module.css';
 import type { Edit } from './DataFields.tsx';
 import {
@@ -26,37 +33,28 @@ import { type Insertion, InsertMenu } from './InsertMenu.tsx';
 const DATA = ['kpi', 'chart'] as const;
 const WRITTEN = ['title', 'subtitle', 'body'] as const;
 
-/** Failed data, that another try may bring: these would fail the same way. */
-const LASTING: readonly string[] = [texts.data.unknownIndicator, texts.data.typedTable];
-export const mayWork = ({ kind, detail }: BlockProblem) => kind === 'error' && !LASTING.includes(detail);
+/** Data or a form of chart that did not come, and that another try may bring. */
+export const mayWork = ({ kind, detail, isLasting }: BlockProblem) =>
+  kind === 'partial' || kind === 'error' ? !isLasting : kind === 'chart' && detail === 'not-loaded';
 /** A figure on the page without its source. One that is not there yet has nothing to cite. */
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 
 // On demand: the lists and the fields weigh more than the page, which is shown first.
 const loadPanel = () => import('./BlockPanel.tsx');
-// With every form of chart, or the panel would change once shown. One whose file does not come is not offered.
+// With every form of chart, or the panel would change once shown. When a file does not come, the panel says so.
 const loadChartPanel = async () => {
   const forms = prepareCharts(chartKindSchema.options).catch(() => {});
   const panel = await loadPanel();
   await forms;
   return panel;
 };
-function Panel({ retry, ...shown }: BlockPanelProps & { retry: () => void }) {
-  const loaded = useAnswer(shown.block.type === 'chart' ? loadChartPanel : loadPanel);
-  if (loaded === 'waiting') return <p role="status">{texts.loading}</p>;
-  if (!loaded.failed) return <loaded.value.BlockPanel {...shown} />;
-  return (
-    <>
-      <p role="alert">{texts.blocks.notLoaded}</p>
-      <Button onPress={retry}>{texts.blocks.retry}</Button>
-    </>
-  );
-}
+const loadPagePanel = () => import('../panel/PagePanel.tsx');
 
 /** Beside the page, never over it: what to insert, the settings of the selected block, and what is wrong. */
 export function SidePanel({
   store,
-  settings: { indicators, timeZone },
+  settings: { indicators, timeZone, zonings },
+  entities,
   versions,
   results,
   problems,
@@ -65,7 +63,8 @@ export function SidePanel({
   children,
 }: {
   store: EditorStore;
-  settings: Pick<AppSettings, 'indicators' | 'timeZone'>;
+  settings: Pick<AppSettings, 'indicators' | 'timeZone' | 'zonings'>;
+  entities: DataClient['entities'];
   versions: ReadonlyMap<string, VersionState>;
   results: ReadonlyMap<string, BlockData>;
   problems: readonly BlockProblem[];
@@ -82,7 +81,8 @@ export function SidePanel({
   const heading = useRef<HTMLHeadingElement>(null);
   const inserted = useRef(false);
   // Ready before the first block is selected, or the Tab key would find nothing after its heading. A failure is told then.
-  useEffect(() => void loadChartPanel().catch(() => {}), []);
+  // Without the forms of chart, which many pages never need.
+  useEffect(() => void loadPanel().catch(() => {}), []);
   const [tries, setTries] = useState(0);
   // The next step after an insertion is the first field of the new block.
   useEffect(() => {
@@ -157,29 +157,67 @@ export function SidePanel({
     side.current?.focus();
     action();
   };
-  const panelOf = (block: DataBlock) => {
-    return (
-      <section key={block.id} className={styles.panel} aria-labelledby="block-settings">
-        <h2 id="block-settings" ref={heading} tabIndex={-1} className={styles.title}>
-          {texts.blocks[block.type]}
-        </h2>
-        <Panel
-          key={tries}
-          block={block}
-          data={results.get(block.id) ?? null}
-          indicators={indicators}
-          versions={versions}
-          timeZone={timeZone}
-          edit={edit}
-          forms={availableCharts().length}
-          retry={() => {
-            heading.current?.focus();
-            setTries(tries + 1);
-          }}
-        />
-      </section>
-    );
+  const retry = () => {
+    heading.current?.focus();
+    setTries(tries + 1);
   };
+  const section = (key: string, title: string, settings: ReactNode) => (
+    <section key={key} className={styles.panel} aria-labelledby="block-settings">
+      <h2 id="block-settings" ref={heading} tabIndex={-1} className={styles.title}>
+        {title}
+      </h2>
+      {settings}
+    </section>
+  );
+  const panelOf = (block: DataBlock) =>
+    section(
+      block.id,
+      texts.blocks[block.type],
+      <OnDemand
+        key={tries}
+        load={block.type === 'chart' ? loadChartPanel : loadPanel}
+        notLoaded={texts.blocks.notLoaded}
+      >
+        {({ BlockPanel }) => (
+          <>
+            {block.type === 'chart' && missingCharts().length > 0 && (
+              <>
+                <p role="alert">{texts.blocks.formsNotLoaded}</p>
+                <Button
+                  onPress={() => {
+                    retry();
+                    // The page may miss the same file.
+                    onRetry();
+                  }}
+                >
+                  {texts.blocks.reloadForms}
+                </Button>
+              </>
+            )}
+            <BlockPanel
+              block={block}
+              data={results.get(block.id) ?? null}
+              indicators={indicators}
+              versions={versions}
+              timeZone={timeZone}
+              zonings={zonings}
+              entities={entities}
+              pageEntity={definition.parameters.entity}
+              edit={edit}
+              forms={availableCharts().length}
+            />
+          </>
+        )}
+      </OnDemand>,
+    );
+  const pagePanel = () =>
+    section(
+      'page',
+      texts.page.title,
+      <OnDemand load={loadPagePanel} notLoaded={texts.page.notLoaded}>
+        {({ PagePanel }) => <PagePanel {...{ definition, change, zonings, entities }} />}
+      </OnDemand>,
+    );
   return (
     <aside ref={side} tabIndex={-1} className={styles.side} aria-label={texts.blocks.side} data-panel>
       {readOnly ? (
@@ -203,6 +241,7 @@ export function SidePanel({
           {texts.blocks.addSources}
         </Button>
       )}
+      {!readOnly && !block && pagePanel()}
       {!readOnly && (block?.type === 'kpi' || block?.type === 'chart') && panelOf(block)}
     </aside>
   );

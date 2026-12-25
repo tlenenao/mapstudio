@@ -4,7 +4,7 @@ import { expect, test } from 'vitest';
 import { byMonth, resultOf } from '../../../core/src/charts/testing/index.ts';
 import { VERSION_1 } from '../../../core/src/schema/testing/version-1.ts';
 import { compose } from './compose.ts';
-import { fakeMeasurer } from './testing.ts';
+import { fakeMeasurer, ready } from './testing.ts';
 
 // Recorded with the application of version 1.
 test('a page of version 1 is the same document, to the byte', async () => {
@@ -16,7 +16,7 @@ test('a page of version 1 is the same document, to the byte', async () => {
       {
         definition,
         theme: DEFAULT_THEME,
-        results: new Map(pageOf(definition).blocks.map(({ id }) => [id, { status: 'ready', result }])),
+        results: new Map(pageOf(definition).blocks.map(({ id }) => [id, ready(result)])),
         metadata: { author: '', date: '2026-01-15T09:00:00.000Z', revision: 1 },
         timeZone: 'Europe/Berlin',
       },

@@ -13,6 +13,8 @@ import styles from './library.module.css';
 const say = texts.library;
 // That of the service, which gives more when several have the date of the last one.
 const PAGE = 50;
+// In words: the skins themselves would weigh here.
+const FIRST_SKIN = 'editorial@1';
 
 type Message = { text: string; tone: 'info' | 'error'; action?: ReactNode };
 
@@ -101,8 +103,10 @@ export default function Library({
   const create = () =>
     act(async () => {
       tell(say.creating);
+      const definition = newDefinition('page-1', format);
+      definition.parameters.theme = FIRST_SKIN;
       try {
-        const { id } = await api.create(newDefinition('page-1', format), null);
+        const { id } = await api.create(definition, null);
         if (isShown.current) navigate(`/e/${id}`);
       } catch (error) {
         if (!mayBeCreated(error)) return fail(error, say.notCreated);

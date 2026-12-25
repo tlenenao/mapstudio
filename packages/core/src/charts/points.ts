@@ -1,6 +1,7 @@
 import { apportion, type DataResult } from '../schema/index.ts';
 import { clean } from './draw.ts';
 import { periodParts } from './numbers.ts';
+import type { ChartInput, ChartProblem } from './shape.ts';
 
 // Keys given by `packages/data` to the groups that are not a value of the dimension.
 export const NONE = '__none__';
@@ -72,6 +73,20 @@ export function partsOf(marks: readonly Mark[], total: number | null): Part[] | 
   );
   return parts.map((part, i) => ({ ...part, tenths: tenths[i] as number }));
 }
+
+/** Why these data do not make a whole of `max` parts at most. Here, not with the drawings: the facts need it at once. */
+export const share =
+  (max: number) =>
+  ({ result }: Pick<ChartInput, 'result'>): ChartProblem[] => {
+    const marks = marksOf(result);
+    if (result.additivity !== 'sum') return ['not-additive'];
+    if (valuesOf(marks).some((value) => value < 0)) return ['negative-values'];
+    const parts = partsOf(marks, result.total);
+    if (!parts) return ['all-masked'];
+    return parts.length > max ? ['too-many-slices'] : [];
+  };
+/** The most parts of a stacked bar. */
+export const MAX_PARTS = 8;
 
 // "T4 2023" for a period, whose long name could be cut before the year.
 function shortPeriod(key: string, label: string): string {

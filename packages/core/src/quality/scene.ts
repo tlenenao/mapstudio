@@ -183,8 +183,9 @@ function drawnBy(shown: ComputedBlock, { type }: Block, isJudged: boolean): Draw
   const { content } = shown;
   if (content.kind === 'text') addText(drawn, content.paragraphs);
   if (content.kind === 'drawing' && isJudged) {
-    addText(drawn, content.caption);
+    // The band of a panel is behind its title.
     addDrawing(drawn, content.drawing, content.drawingRect, !WORDLESS.includes(type));
+    addText(drawn, content.caption);
   }
   if (content.kind === 'shape' || content.kind === 'map') {
     const color = content.kind === 'map' ? content.background : content.fill;

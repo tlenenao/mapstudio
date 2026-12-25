@@ -10,6 +10,7 @@ import {
   neutralRequest,
   pageOf,
   type SlotId,
+  type SplitBy,
 } from '@mapstudio/core';
 import { insertBlock } from '../editor/placement.ts';
 
@@ -81,14 +82,49 @@ export function insertData(draft: Definition, block: DataBlock, sourcesId: strin
   if (alone) addSources(draft, sourcesId);
 }
 
+const idOf = (ref: string) => ref.slice(0, ref.lastIndexOf('@'));
+/** The version offered, when it was published after this one. */
+export const newerOf = (ref: string, offered: readonly Indicator[]): Indicator | undefined =>
+  offered.find(({ id, version }) => id === idOf(ref) && version > Number(ref.slice(id.length + 1)));
+/** Everything that a block names, at once: one step to undo. */
+export function updateIndicators(data: DataRequest, offered: readonly Indicator[]): void {
+  const main = newerOf(data.indicator, offered);
+  if (main) changeIndicator(data, main);
+  data.with = data.with.map((ref) => {
+    const newer = newerOf(ref, offered);
+    return newer ? refOf(newer) : ref;
+  });
+}
+
+/** Whether it can be cut that way. */
+export const knows = ({ date, dimensions }: Indicator, by: GroupBy | SplitBy): boolean =>
+  by.kind === 'none' ||
+  (by.kind === 'time' ? date !== null : dimensions.some(({ id }) => id === by.dimension));
+
+/** Keeps what the new indicator can still answer. */
 export function changeIndicator(data: DataRequest, indicator: Indicator): void {
-  const { groupBy } = data;
+  const { dimensions, date, measure, references, entityFields } = indicator;
+  // What two groupings must not share.
+  const fieldOf = (by: GroupBy | SplitBy) =>
+    by.kind === 'dimension' ? dimensions.find(({ id }) => id === by.dimension)?.field : by.kind;
   data.indicator = refOf(indicator);
-  const known =
-    groupBy.kind === 'none' ||
-    (groupBy.kind === 'time'
-      ? indicator.date !== null
-      : indicator.dimensions.some(({ id }) => id === groupBy.dimension));
-  if (!known) data.groupBy = groupFor(indicator);
-  if (!indicator.date) data.compare = 'none';
+  data.with = data.with.filter((ref) => idOf(ref) !== indicator.id);
+  if (!knows(indicator, data.groupBy)) {
+    data.groupBy = groupFor(indicator);
+    // They were chosen for the groups of before: nothing says that they have the new ones.
+    data.with = [];
+  }
+  const { groupBy, splitBy, entity, reference } = data;
+  if (
+    splitBy &&
+    (groupBy.kind === 'none' || !knows(indicator, splitBy) || fieldOf(splitBy) === fieldOf(groupBy))
+  )
+    data.splitBy = null;
+  if (!date) data.compare = 'none';
+  // Those of the page stay: the block says that it cannot follow them.
+  if (entity && !Object.hasOwn(entityFields, entity.level)) delete data.entity;
+  if (!references.some(({ id }) => id === reference)) data.reference = null;
+  // As the client refuses them.
+  if (!['count', 'sum'].includes(measure.kind)) data.normaliseBy = null;
+  if (groupBy.kind === 'none' || ['count', 'distinct', 'rate'].includes(measure.kind)) data.spread = false;
 }

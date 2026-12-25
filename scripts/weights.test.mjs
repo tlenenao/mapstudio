@@ -39,7 +39,17 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/blocks/BlockPanel.tsx': { imports: ['_react.js'] },
     'src/data/open.ts': {},
     'src/admin/Admin.tsx': { imports: ['index.html'] },
+    'src/admin/forms.tsx': { imports: ['index.html'] },
     'src/export/ExportDialog.tsx': { imports: ['_react.js'] },
+    '../core/src/charts/annotate.ts': { imports: ['index.html'] },
+    '../core/src/charts/shapes/basic.ts': { imports: ['index.html'] },
+    '../core/src/charts/shapes/amounts.ts': { imports: ['index.html'] },
+    '../core/src/charts/shapes/time.ts': { imports: ['index.html'] },
+    '../core/src/charts/shapes/relations.ts': { imports: ['index.html'] },
+    '../core/src/charts/shapes/dots.ts': { imports: ['index.html'] },
+    '../core/src/charts/shapes/maps.ts': { imports: ['index.html'] },
+    'src/panel/PagePanel.tsx': {},
+    'src/data/EntityPicker.tsx': {},
     'src/Map.tsx': {},
     'src/icons/data.json': {},
     ...changes,
@@ -79,12 +89,12 @@ test('counts a shared import once, and what loads on demand in the editor', () =
   });
   assert.equal(status, 0);
   assert.match(stdout, /^library: 102\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 214\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 215\.\d KB of 350$/m);
 });
 test('ignores a dynamic import that is not on the list', () => {
   const { status, stdout } = weigh({ 'src/Map.tsx': 900 });
   assert.equal(status, 0);
-  assert.match(stdout, /^editor: 8\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 9\.\d KB of 350$/m);
 });
 test('counts the script of a Worker, once, with the screens that start it', () => {
   const worker = { assets: ['assets/compute.worker-x.js', 'assets/font.woff2'] };
@@ -97,7 +107,7 @@ test('counts the script of a Worker, once, with the screens that start it', () =
   );
   assert.equal(status, 0);
   assert.match(stdout, /^library: 4\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 108\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 109\.\d KB of 350$/m);
 });
 test('counts a Worker started by a Worker, and what they import', () => {
   const { status, stdout } = weigh(
@@ -112,7 +122,7 @@ test('counts a Worker started by a Worker, and what they import', () => {
   );
   assert.equal(status, 0);
   assert.match(stdout, /^library: 4\.\d KB of 150$/m);
-  assert.match(stdout, /^editor: 159\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 160\.\d KB of 350$/m);
 });
 test('fails above a budget, and names the ten largest modules', () => {
   const imports = Array.from({ length: 12 }, (_, i) => `_part${i}.js`);
@@ -139,11 +149,36 @@ test('fails above the budget of the editor alone', () => {
   assert.match(stderr, /editor/);
   assert.doesNotMatch(stderr, /library/);
 });
+test('counts the basic charts, which load on demand, on a line of their own', () => {
+  const { status, stdout, stderr } = weigh({
+    'src/blocks/TextEditor.tsx': 300,
+    '../core/src/charts/shapes/basic.ts': 60,
+  });
+  assert.equal(status, 1);
+  assert.match(stdout, /^editor: 30\d\.\d KB of 350$/m);
+  assert.match(stderr, /^editor, with a basic chart: 36\d\.\d KB of 350, over budget/m);
+});
+test('tells the weight of the options of a chart, without a limit', () => {
+  const { status, stdout } = weigh({ '../core/src/charts/annotate.ts': 400 });
+  assert.equal(status, 0);
+  assert.match(stdout, /^editor, with a basic chart: 1\d\.\d KB of 350$/m);
+  assert.match(stdout, /^editor, with a basic chart and its options: 41\d\.\d KB, no limit$/m);
+});
+test('tells the weight with every form of chart, without a limit', () => {
+  const { status, stdout } = weigh({ '../core/src/charts/shapes/time.ts': 400 });
+  assert.equal(status, 0);
+  assert.match(stdout, /^editor, with every chart: 41\d\.\d KB, no limit$/m);
+});
+test('tells the weight with the choice of an entity, without a limit', () => {
+  const { status, stdout } = weigh({ 'src/data/EntityPicker.tsx': 400 });
+  assert.equal(status, 0);
+  assert.match(stdout, /^editor, with the choice of an entity: 41\d\.\d KB, no limit$/m);
+});
 test('weighs the pictograms alone', () => {
   const { status, stdout } = weigh({ 'src/icons/data.json': 40 });
   assert.equal(status, 0);
   assert.match(stdout, /^pictograms: 40\.\d KB of 45$/m);
-  assert.match(stdout, /^editor: 8\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 9\.\d KB of 350$/m);
   const heavy = weigh({ 'src/icons/data.json': 46 });
   assert.equal(heavy.status, 1);
   assert.match(heavy.stderr, /^pictograms: 46\.\d KB of 45, over budget/m);
@@ -207,7 +242,7 @@ test('accepts the SDK behind a dynamic import', () => {
     },
   );
   assert.equal(status, 0);
-  assert.match(stdout, /^editor: 8\.\d KB of 350$/m);
+  assert.match(stdout, /^editor: 9\.\d KB of 350$/m);
 });
 test('refuses the SDK in what a screen loads at first, and names the path', () => {
   const imports = ['index.html', '_shared.js', 'src/Map.tsx'];

@@ -176,6 +176,10 @@ test.describe('a page that is not ready', () => {
         problem('chart', 'no-comparison'),
         problem('error', texts.data.unknownIndicator),
         problem('error', texts.data.errors.token),
+        problem('error', texts.data.refusals['unknown-entity']),
+        { ...problem('error', texts.data.refusals['no-date-field']), isLasting: true },
+        problem('partial', 'L’indicateur « A » n’est pas affiché.'),
+        { ...problem('partial', 'L’indicateur « A » n’est pas affiché.'), isLasting: true },
         problem('too-long', '', 'gone'),
       ],
     });
@@ -184,6 +188,10 @@ test.describe('a page that is not ready', () => {
       /^Bloc Réparations : il faut une comparaison\. Ajoutez/,
       /^Bloc Réparations : Cet indicateur n’est plus disponible\. Choisissez-en un autre/,
       /^Bloc Réparations : Votre session ne permet plus de lire ces données\. Reconnectez-vous/,
+      /territoire est introuvable.* Choisissez un autre territoire, ou retirez le bloc\./,
+      /ni comparaison\. Changez les réglages du bloc, ou retirez-le\./,
+      /n’est pas affiché\. Réessayez, ou changez les réglages du bloc\./,
+      /n’est pas affiché\. Changez les réglages du bloc\./,
       // Never the identifier of a block, even of one that is not on the page.
       /^Bloc sans nom : le texte est trop long/,
     ]);

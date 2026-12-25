@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
@@ -27,7 +35,7 @@ test('writes the inventory of allowed licences', () => {
   assert.equal(status, 0);
   assert.match(
     stdout,
-    /^a-font 5\.3\.2 OFL-1\.1\ncldr-core 49\.1\.0 Unicode-3\.0\ncompact-icc-profiles bdd8466 CC0-1\.0\nghostscript 10\.08\.1 AGPL-3\.0-only\nhyph-fr 2\.13 MIT\nicc-profiles-basiccolor-printing2009 1\.2\.0 Zlib\nkind 1\.0\.0, 2\.0\.0 MIT\nlucide-static 1\.96\.0 \(ISC AND MIT\)\n/,
+    /^@tiptap\/extension-\* 3\.35\.3 MIT\na-font 5\.3\.2 OFL-1\.1\ncldr-core 49\.1\.0 Unicode-3\.0\ncompact-icc-profiles bdd8466 CC0-1\.0\nd3-array 3\.2\.5 ISC\nd3-path 3\.1\.1 ISC\nd3-shape 3\.2\.1 ISC\nghostscript 10\.08\.1 AGPL-3\.0-only\nhyph-fr 2\.13 MIT\nicc-profiles-basiccolor-printing2009 1\.2\.0 Zlib\nkind 1\.0\.0, 2\.0\.0 MIT\nlucide-static 1\.96\.0 \(ISC AND MIT\)\n/,
   );
 });
 test('takes the version of Ghostscript that the image holds', () => {
@@ -39,6 +47,24 @@ test('takes the version of the pictograms that is installed', () => {
   const manifest = readFileSync(join(import.meta.dirname, '../package.json'), 'utf8');
   const version = JSON.parse(manifest).devDependencies['lucide-static'];
   assert.ok(check({ MIT: [mit] }).stdout.includes(`\nlucide-static ${version} (ISC AND MIT)\n`));
+});
+// The code written after a package keeps its notice, which must be that of the version said to be its origin.
+test('gives the notices of the code that comes from packages, as those have them', () => {
+  const { stdout } = check({ MIT: [mit] });
+  const modules = join(import.meta.dirname, '../packages');
+  const shape = realpathSync(join(modules, 'core/node_modules/d3-shape'));
+  for (const [name, folder, notice] of [
+    ['d3-array', join(modules, 'core/node_modules/d3-array'), 'LICENSE'],
+    ['d3-shape', shape, 'LICENSE'],
+    ['d3-path', join(shape, '../d3-path'), 'LICENSE'],
+    ['@tiptap/extension-*', join(modules, 'app/node_modules/@tiptap/core'), 'LICENSE.md'],
+  ]) {
+    const { version } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
+    const text = readFileSync(join(folder, notice), 'utf8').trim();
+    assert.match(text, /Copyright/);
+    assert.ok(stdout.includes(`\n===== ${name} ${version}\n\n${text}\n`), name);
+  }
+  assert.match(stdout, /\n===== hyph-fr 2\.13\n[^=]*Copyright \(C\) 1994-2002 Daniel Flipo/);
 });
 test('accepts several licences together when each one is allowed', () => {
   const { status, stdout } = check({ '(MIT AND Zlib)': [mit] });

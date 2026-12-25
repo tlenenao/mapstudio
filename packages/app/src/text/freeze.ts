@@ -6,6 +6,7 @@ import {
   type FrozenLine,
   type FrozenParagraph,
   indentOf,
+  isHeading,
   type MeasureText,
   type PageTheme,
   type Paragraph,
@@ -58,12 +59,12 @@ function breakParagraph(
   { kind, align, runs }: Paragraph,
   style: TextStyle,
   width: number,
+  isTitle: boolean,
 ): Broken {
   const indent = indentOf(kind, style);
   const column = Math.max(0, width - indent);
   const row = em(style) * style.lineHeight;
   const baseline = (index: number) => round((index + 0.5) * row + ruler.baselineOf(style.family) * em(style));
-  const isTitle = style.weight === 700;
   // In a title, only the words wider than the column are hyphenated.
   let measured = ruler.lines(prepare(runs, isTitle ? [] : undefined), style, column);
   const cuts = isTitle ? cutsOf(measured) : [];
@@ -121,6 +122,7 @@ export async function createMeasurer(host: HTMLElement, saved: FrozenLayout | nu
     const paragraphs: FrozenParagraph[] = [];
     for (const paragraph of text) {
       const { tag, style } = styleOf(role, paragraph.kind, theme, body);
+      const isTitle = isHeading(role, paragraph.kind) || style.weight === 700;
       const before = paragraphs.at(-1);
       const gap = (tag === 'li' && before?.tag === 'li' ? LIST_GAP : GAP) * em(style);
       const y = before ? round(before.y + before.height + gap) : 0;
@@ -138,7 +140,7 @@ export async function createMeasurer(host: HTMLElement, saved: FrozenLayout | nu
           canReuse(entry, paragraph, style, width) &&
           entry.lines.every((line) => isWideEnough(line, style, measureText));
         // Another call may have measured it in the meantime.
-        found = known() ?? (isSafe ? entry : breakParagraph(ruler, paragraph, style, width));
+        found = known() ?? (isSafe ? entry : breakParagraph(ruler, paragraph, style, width, isTitle));
       }
       let frozen = cache.get(place);
       if (!frozen) {
