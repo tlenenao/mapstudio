@@ -749,6 +749,22 @@ test('a draft that is opened again still says what the assistant proposed', asyn
     [true, 1],
   ]);
 });
+test('a draft whose changes lack an author opens, and is that of the person', async () => {
+  const tab = await edited('a', 'b');
+  await tab.sync.add(proposed('c'));
+  tab.kill();
+  const { pending, ...draft } = await stored();
+  const old = pending.map(({ author, ...rest }) => (author.kind === 'person' ? rest : { author, ...rest }));
+  await spy().write({ ...draft, pending: old as Draft['pending'], batch: null });
+  const again = openTab(service);
+  expect(await again.sync.open({ takeOver: true })).toMatchObject({ recovered: 3 });
+  await again.sync.flush();
+  expect(authors()).toEqual([
+    [false, 2],
+    [true, 1],
+  ]);
+  expect(title()).toBe('c');
+});
 // A database put back from a copy: same number, other content.
 test('the same revision, but changes that no longer apply: conflict', async () => {
   patches('lost');

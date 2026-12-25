@@ -100,6 +100,8 @@ type Known = { draft: Draft; definition: Definition; found: Draft };
 const FINAL = new Set<FailureCode>([
   ...(['invalid', 'too-large', 'not-found', 'too-recent', 'unreadable', 'style-refused'] as const),
 ]);
+// A draft of the storage may lack an author: it is then that of the person.
+const isProposed = ({ author }: Waiting) => author?.kind === 'assistant';
 const patchesOf = (changes: readonly Waiting[]) => changes.flatMap(({ patches }) => patches);
 
 const encoder = new TextEncoder();
@@ -156,7 +158,7 @@ function upgrade(found: Draft, count = 0, revision = found.base.revision): Known
   const last = pending.at(-1);
   // Its identifier too: `persist` recognises by it the draft that this one replaces.
   // Of the assistant only when all of them are: the person made at least a part of a mixed change.
-  const { author } = pending.slice(count).find(({ author }) => author?.kind !== 'assistant') ?? last ?? {};
+  const { author } = pending.slice(count).find((change) => !isProposed(change)) ?? last ?? {};
   const waiting = last && patches.length > 0 ? [{ ...last, author: author ?? last.author, patches }] : [];
   return { draft: { ...rest, base, pending: waiting, batch: null }, definition, found };
 }
@@ -334,7 +336,7 @@ export function createSync(
   function prepare(): void {
     if (left) return;
     let count = Math.min(1, pending.length);
-    const isSame = ({ author }: Waiting) => author.kind === pending[0]?.author.kind;
+    const isSame = (change: Waiting) => isProposed(change) === isProposed(pending[0] as Waiting);
     while (count < pending.length && isSame(pending[count] as Waiting) && fits(pending.slice(0, count + 1)))
       count++;
     // One identifier for one content, always: the service answers a known one without looking at the changes.
@@ -362,8 +364,7 @@ export function createSync(
       schemaVersion: definition.schemaVersion,
       // `toWellFormed`: the cut may fall inside a character, and the service would refuse the half.
       label: (changes.at(-1) as Waiting).label.slice(0, MAX_LABEL).toWellFormed(),
-      // A draft of the storage may lack an author.
-      assistant: changes[0]?.author?.kind === 'assistant',
+      assistant: isProposed(changes[0] as Waiting),
       patches: patchesOf(changes),
       layout: sent,
     };
