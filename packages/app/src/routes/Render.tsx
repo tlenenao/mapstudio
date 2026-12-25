@@ -1,9 +1,33 @@
-import type { ComputedDocument, ComputedPage } from '@mapstudio/core';
-import { useEffect, useRef } from 'react';
+import type { ComputedBlock, ComputedDocument, ComputedPage } from '@mapstudio/core';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { type Area, bleedOf } from '../page/edges.ts';
 import { type Layer, layersOf } from '../page/layers.ts';
-import { PageView } from '../page/PageView.tsx';
+import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
+import styles from '../page/page.module.css';
+
+/** Placed as the block, and painted as it is: a shape is moved to whole pixels, a drawing is not. */
+const Bleed = ({ block, areas }: { block: ComputedBlock; areas: readonly Area[] }): ReactNode => (
+  <div aria-hidden className={styles.block} style={{ ...placeStyle(block), overflow: 'visible' }}>
+    {block.content.kind === 'shape' ? (
+      areas.map(({ fill, ...area }, i) => (
+        <div key={i} className={styles.fill} style={{ ...boxOf(area), background: fill }} />
+      ))
+    ) : (
+      <svg
+        aria-hidden
+        className={styles.fill}
+        viewBox={`0 0 ${block.rect.width} ${block.rect.height}`}
+        style={{ ...boxOf({ ...block.rect, x: 0, y: 0 }), overflow: 'visible' }}
+      >
+        {areas.map((area, i) => (
+          <rect key={i} {...area} />
+        ))}
+      </svg>
+    )}
+  </div>
+);
 
 // Only opened by the renderer, whose `printPage` says what `window` holds and paints the sheet.
 // No text of the interface here: this page is printed.
@@ -34,6 +58,12 @@ export default function Render() {
           return [[id, URL.createObjectURL(bytes)] as const];
         }),
       );
+      const bleeds = new Map(
+        (marks > 0 ? page.blocks : []).flatMap((block) => {
+          const areas = bleedOf(block, page.format, computed.bleed);
+          return areas.length > 0 ? [[block.id, <Bleed key={block.id} block={block} areas={areas} />]] : [];
+        }),
+      );
       flushSync(() =>
         root.render(
           <PageView
@@ -41,6 +71,7 @@ export default function Render() {
             document={computed}
             edges={marks > 0 ? 'bleed' : 'trim'}
             marks={marks}
+            bleeds={bleeds}
             printing
             layer={layer}
             drawings={drawings}

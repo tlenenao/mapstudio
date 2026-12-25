@@ -113,11 +113,11 @@ test.describe('the file', () => {
     await expect(note).toBeVisible();
     // The checks are partial.
     await expect(dialog(page)).not.toContainText(/conforme|PDF\/X/);
-    let warnings = 'gradient-rasterized,transparency-shift';
+    let warnings = 'gradient-rasterized,transparency-shift,hidden-content';
     await page.route(ROUTE, (route) => give(route, '%PDF-1.7', { 'x-export-warnings': warnings }));
     await button(page, 'Exporter').click();
     await expect(said(page)).toHaveText(
-      /« Bilan ateliers 2025\.pdf » a commencé\. .*dégradé.*image.* .*transparence.*couleurs.*noir.*plusieurs encres/,
+      /« Bilan ateliers 2025\.pdf » a commencé\. .*dégradé.*image.* .*transparence.*couleurs.*noir.*plusieurs encres.* .*calques masqués.*texte invisible.*Retirez-les/,
     );
     await expectAccessible(page);
     await page.screenshot({ path: test.info().outputPath('dialog.png') });
@@ -442,7 +442,8 @@ test.describe('a failure', () => {
     'not-found': /n’existe plus/,
     conflict: /Rechargez/,
     locked: /Reprenez/,
-    'too-large': /trop lourde.* Retirez/,
+    // Another try would give the same file.
+    'too-large': /^(?!.*[Rr]éessayez).*fichier est trop lourd.* Retirez/,
     quota: /une minute/,
     unavailable: /Réessayez dans un instant/,
     unreadable: /Signalez-la/,
@@ -495,7 +496,7 @@ test.describe('a failure', () => {
     await page.route(ROUTE, (route) => route.fulfill(answer));
     const alert = dialog(page).getByRole('alert');
     for (const [next, text] of [
-      [answer, /^Bloc Visites : la carte .*dégradés.*lignes.*transparences.*couches/],
+      [answer, /^Bloc Visites : la carte .*dégradés.*lignes.*transparences.*tons directs.*couches/],
       [{ status: 422, json: { error: 'map-refused' } }, /^Les cartes .*dégradés.*retirez-en une/],
       [{ status: 503, json: { error: 'unavailable' } }, /Réessayez.*« PDF, pour imprimer et partager »/],
     ] as const) {

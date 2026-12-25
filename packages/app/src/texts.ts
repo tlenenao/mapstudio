@@ -452,9 +452,11 @@ export const texts = {
           'Un dégradé d’une carte est devenu une image : ses bords peuvent être moins nets une fois imprimés.',
         'transparency-shift':
           'Une carte a une transparence : ses couleurs peuvent un peu changer, et le noir placé dessous peut s’imprimer en plusieurs encres.',
+        'hidden-content':
+          'Une carte a des calques masqués ou du texte invisible. Ils sont dans le fichier : l’imprimeur peut les voir. Retirez-les de la carte avant d’envoyer le fichier, s’ils ne doivent pas sortir.',
       },
       mapRefused:
-        'la carte ne peut pas être mise dans le fichier pour l’imprimeur. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, simplifiez-la : retirez ses dégradés, surtout le long des lignes, puis ses transparences ou des couches.',
+        'la carte ne peut pas être mise dans le fichier pour l’imprimeur. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, simplifiez-la : retirez ses dégradés, surtout le long des lignes, puis ses transparences, ses tons directs ou des couches.',
       failures: {
         'map-refused':
           'Les cartes de la page, ensemble, sont trop lourdes pour le fichier de l’imprimeur. Retirez leurs dégradés, surtout le long des lignes, ou retirez-en une, puis réessayez.',
@@ -520,6 +522,8 @@ export const texts = {
         'la carte ne peut pas être mise dans le fichier. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, elle est endommagée ou trop lourde : simplifiez-la ou retirez-la.',
       notDrawn: 'MapStudio ne dessine pas encore ce type de bloc. Retirez-le pour l’instant.',
       noData: 'aucune donnée pour cette période. Vérifiez la période : le bloc sera exporté ainsi.',
+      noBleed:
+        'il touche le bord de la page, et ce qu’il dessine s’arrête là où l’imprimeur coupe : un filet blanc peut apparaître. Faites-le dépasser de la page de 3 mm, ou éloignez-le du bord.',
       missingAlt: 'il manque un texte alternatif. Ajoutez-le pour les personnes qui ne voient pas la page.',
       nothingToRead: 'La page n’a rien à lire : ni texte, ni bloc décrit. Ajoutez un titre ou un texte.',
       noTitle:
@@ -541,7 +545,8 @@ export const texts = {
       'not-found': 'Cette infographie n’existe plus. Revenez à la bibliothèque.',
       conflict: 'Cette infographie a été modifiée ailleurs. Rechargez l’application, puis réessayez.',
       locked: 'Cette infographie est ouverte ailleurs. Reprenez-la ici, puis réessayez.',
-      'too-large': 'La page est trop lourde. Retirez une carte ou une image, puis réessayez.',
+      'too-large':
+        'Le fichier est trop lourd. Retirez une carte ou une image, ou simplifiez-la, puis exportez de nouveau.',
       quota: 'Trop de demandes à la suite. Attendez une minute, puis réessayez.',
       unavailable: 'MapStudio n’a pas pu faire le fichier. Réessayez dans un instant.',
       'export-quota': 'Vous avez fait tous les exports permis aujourd’hui. Revenez demain.',

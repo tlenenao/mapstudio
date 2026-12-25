@@ -74,6 +74,8 @@ function adviceOf({ kind, detail, isLasting }: BlockProblem): string {
       return say.problems.notDrawn;
     case 'no-data':
       return say.problems.noData;
+    case 'no-bleed':
+      return say.problems.noBleed;
     case 'missing-alt':
       return say.problems.missingAlt;
     case 'nothing-to-read':

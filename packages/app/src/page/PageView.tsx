@@ -6,7 +6,7 @@ import {
   FORMATS,
   type Rect,
 } from '@mapstudio/core';
-import { type CSSProperties, memo, type ReactNode } from 'react';
+import { type CSSProperties, Fragment, memo, type ReactNode } from 'react';
 import { Drawing } from './Drawing.tsx';
 import { FrozenText } from './FrozenText.tsx';
 import { type Layer, layersOf, lineSize } from './layers.ts';
@@ -113,6 +113,7 @@ export function PageView({
   layer,
   drawings,
   marks = 0,
+  bleeds,
 }: {
   page: ComputedPage;
   document: ComputedDocument;
@@ -129,6 +130,8 @@ export function PageView({
   // In /render, for a printer: millimetres of the band of the crop marks, around the bleed. The bleed is painted here,
   // under the lowest layer, and the band stays empty.
   marks?: number;
+  // With `marks`: what continues each block in the bleed, to paint under it.
+  bleeds?: ReadonlyMap<string, ReactNode>;
 }): ReactNode {
   const layers = layer && layersOf(page).layer;
   const { width, height } = FORMATS[page.format];
@@ -171,13 +174,15 @@ export function PageView({
         {page.blocks
           .filter(({ id }) => layers?.get(id) === layer)
           .map((block) => (
-            <BlockView
-              key={block.id}
-              block={block}
-              printing={printing}
-              drawing={drawings?.get(block.id)}
-              isEmpty={block.id === typed}
-            />
+            <Fragment key={block.id}>
+              {bleeds?.get(block.id)}
+              <BlockView
+                block={block}
+                printing={printing}
+                drawing={drawings?.get(block.id)}
+                isEmpty={block.id === typed}
+              />
+            </Fragment>
           ))}
         {overlay}
       </div>
