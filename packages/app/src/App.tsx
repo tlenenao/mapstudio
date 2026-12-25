@@ -11,6 +11,8 @@ const Admin = lazy(() => import('./admin/Admin.tsx'));
 const Render = lazy(() => import('./routes/Render.tsx'));
 const Callback = lazy(() => import('./routes/Callback.tsx'));
 const About = lazy(() => import('./about/About.tsx'));
+// ponytail: if its file does not come, the page works without it until the next load.
+const Progress = lazy(() => import('./jobs/Progress.tsx').catch(() => ({ default: () => null })));
 
 export function App() {
   return (
@@ -22,26 +24,33 @@ export function App() {
         <Route>
           <SignedIn>
             {(session) => (
-              <Switch>
-                <Route path="/">
-                  <header>
-                    <Link href="/a-propos">{texts.about}</Link> <SignOut auth={session.auth} />
-                  </header>
-                  <Library session={session} />
-                </Route>
-                <Route path="/e/:id">
-                  <Editor session={session} />
-                </Route>
-                <Route path="/admin">
-                  <Admin session={session} />
-                </Route>
-                <Route>
-                  <main>
-                    <h1>{texts.notFound.title}</h1>
-                    <Link href="/">{texts.notFound.home}</Link>
-                  </main>
-                </Route>
-              </Switch>
+              <>
+                {session.jobs && (
+                  <Suspense>
+                    <Progress auth={session.auth} />
+                  </Suspense>
+                )}
+                <Switch>
+                  <Route path="/">
+                    <header>
+                      <Link href="/a-propos">{texts.about}</Link> <SignOut auth={session.auth} />
+                    </header>
+                    <Library session={session} />
+                  </Route>
+                  <Route path="/e/:id">
+                    <Editor session={session} />
+                  </Route>
+                  <Route path="/admin">
+                    <Admin session={session} />
+                  </Route>
+                  <Route>
+                    <main>
+                      <h1>{texts.notFound.title}</h1>
+                      <Link href="/">{texts.notFound.home}</Link>
+                    </main>
+                  </Route>
+                </Switch>
+              </>
             )}
           </SignedIn>
         </Route>

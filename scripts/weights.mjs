@@ -80,6 +80,8 @@ const budgets = [
     modules: ['src/map/open.ts'],
     with: [...editor, basicCharts, choices],
   },
+  // Only where the service makes long jobs, whatever the screen.
+  { screen: 'long jobs', limit: 10, modules: ['src/jobs/Progress.tsx'], with: editor },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];
 const maps = '../map/src/index.ts';
