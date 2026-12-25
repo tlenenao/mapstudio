@@ -41,6 +41,7 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/admin/Admin.tsx': { imports: ['index.html'] },
     'src/admin/forms.tsx': { imports: ['index.html'] },
     'src/export/ExportDialog.tsx': { imports: ['_react.js'] },
+    '../core/src/charts/shapes/basic.ts': { imports: ['index.html'] },
     'src/Map.tsx': {},
     'src/icons/data.json': {},
     ...changes,
@@ -137,6 +138,15 @@ test('fails above the budget of the editor alone', () => {
   assert.equal(status, 1);
   assert.match(stderr, /editor/);
   assert.doesNotMatch(stderr, /library/);
+});
+test('counts the basic charts, which load on demand, on a line of their own', () => {
+  const { status, stdout, stderr } = weigh({
+    'src/blocks/TextEditor.tsx': 300,
+    '../core/src/charts/shapes/basic.ts': 60,
+  });
+  assert.equal(status, 1);
+  assert.match(stdout, /^editor: 30\d\.\d KB of 350$/m);
+  assert.match(stderr, /^editor, with a basic chart: 36\d\.\d KB of 350, over budget/m);
 });
 test('weighs the pictograms alone', () => {
   const { status, stdout } = weigh({ 'src/icons/data.json': 40 });

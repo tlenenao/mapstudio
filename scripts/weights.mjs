@@ -6,17 +6,17 @@ import { parseArgs } from 'node:util';
 import { brotliCompressSync } from 'node:zlib';
 
 const pictograms = 'src/icons/data.json';
+const basicCharts = '../core/src/charts/shapes/basic.ts';
+const editor = [
+  ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/blocks/BlockPanel.tsx'],
+  ...['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx'],
+];
 // The modules of each screen, with their static imports and the Workers they start. A module loaded on demand counts only if named here.
 const budgets = [
   { screen: 'library', limit: 150, modules: ['index.html', 'src/routes/Library.tsx'] },
-  {
-    screen: 'editor',
-    limit: 350,
-    modules: [
-      ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/blocks/BlockPanel.tsx'],
-      ...['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx'],
-    ],
-  },
+  { screen: 'editor', limit: 350, modules: editor },
+  // Most pages have one: on demand, but not free.
+  { screen: 'editor, with a basic chart', limit: 350, modules: [...editor, basicCharts] },
   { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
   // Asked for as soon as the list is there: on demand, but not free.
   {
