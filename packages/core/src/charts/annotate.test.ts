@@ -397,3 +397,13 @@ test('the events of a timeline are left to it, the other annotations are not', (
   expect(annotate('line', plain, inputWith(MONTHS, opening))).not.toBeNull();
   expect(describeAnnotations('timeline', inputWith(MONTHS, opening))).toBe('');
 });
+
+test('a chart that does not fit shows none of its annotations, and says it', () => {
+  const input = inputWith(resultOf({ points: groups(8, 7, 6, 5, 4, 3, 2, 1) }), line(5, 'Objectif'));
+  const context = contextOf(40, 15);
+  expect(textsOf(renderChart('bar', input, context)).join(' ')).toContain('Cadre trop petit');
+  expect(chartProblems('bar', input, context)).toEqual(['annotation-hidden']);
+  expect(describeChart('bar', input, context)).toMatch(/Repères non affichés : Objectif\u00a0: 5\.$/);
+  // Without a frame, it is not the fault of the data.
+  expect(chartProblems('bar', input)).toEqual([]);
+});

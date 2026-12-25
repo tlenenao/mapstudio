@@ -562,15 +562,17 @@ function around([a, b]: Segment, texts: readonly Box[], margin: number): Segment
 }
 
 function hiddenIn(kind: ChartKind, input: ChartInput, context: DrawContext): Hidden[] {
-  if (annotationsOf(kind, input).length === 0 || chartRefusal(kind, input) || isTooLarge(input)) return [];
+  const annotations = annotationsOf(kind, input);
+  if (annotations.length === 0 || chartRefusal(kind, input) || isTooLarge(input)) return [];
   const draw = formOf(kind, input) as ReturnType<typeof annotate>;
   let hidden: Hidden[] = [];
-  fitChart(context, (pen) => {
+  const fitted = fitChart(context, (pen) => {
     const drawn = draw?.(pen) ?? null;
     hidden = drawn?.hidden ?? [];
     return drawn;
   });
-  return hidden;
+  // The frame is too small for the whole chart.
+  return fitted ? hidden : annotations.map((annotation) => ({ annotation, room: true }));
 }
 /** See the function of the same name in `registry.ts`, which loads this one. */
 export const hiddenAnnotations = (kind: ChartKind, input: ChartInput, context?: DrawContext): Annotation[] =>
