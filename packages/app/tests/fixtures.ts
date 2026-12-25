@@ -75,11 +75,22 @@ export const test = base.extend<{ problems: string[]; fixedClock: boolean }>({
   ],
 });
 
-export async function expectAccessible(page: Page): Promise<void> {
+/** `except`: a rule that a test replaces by a check of its own, with the reason there. */
+export async function expectAccessible(page: Page, except: readonly string[] = []): Promise<void> {
   const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    // The last one is the size of the targets.
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .disableRules([...except])
     .analyze();
-  expect(
-    violations.map(({ id, help, nodes }) => ({ id, help, nodes: nodes.map(({ html }) => html) })),
-  ).toEqual([]);
+  const found = violations.map(({ id, help, nodes }) => ({
+    ...{ id, help },
+    // The frame of a block, and the text field that takes its place, have the size of the block on the drawn page, at
+    // the zoom that the person chose: WCAG leaves out a target whose size is essential. Nothing else is left out.
+    nodes: nodes
+      .map(({ html }) => html)
+      .filter(
+        (html) => id !== 'target-size' || !/^<(button [^>]*data-frame=|div [^>]*class="tiptap )/.test(html),
+      ),
+  }));
+  expect(found.filter(({ nodes }) => nodes.length > 0)).toEqual([]);
 }
