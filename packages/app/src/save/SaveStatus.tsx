@@ -1,12 +1,13 @@
-import { Banner, Button, Dialog } from '@mapstudio/ui';
+import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import { keepFocus } from '../focus.ts';
-import { codeOf, type FailureCode, mayBeCreated } from '../persistence/api.ts';
+import type { FailureCode } from '../persistence/api.ts';
 import type { SaveView, Saving } from '../persistence/useSync.ts';
 import { useHolder } from '../reader/holder.ts';
 import { readerTexts } from '../texts/reader.ts';
 import { texts } from '../texts.ts';
+import type { Choice, ChoiceDialog } from './ChoiceDialog.tsx';
 import { causeOf } from './cause.ts';
 import { copyFailure, makeOnce } from './making.ts';
 import { momentOf, useNow } from './moment.ts';
@@ -15,103 +16,13 @@ import { announcementOf, isAtRisk, isGone, stateText } from './status.ts';
 
 const say = texts.save;
 const reload = <Button onPress={() => location.reload()}>{say.reload}</Button>;
+// On demand: few saves need it, and it weighs more than all the rest here.
+const loadDialog = () => import('./ChoiceDialog.tsx');
 
-/**
- * `version`: the service has another one, or refuses this one. `take-over`: changes of this tab are written
- * nowhere, and taking over forgets them.
- */
-type Choice = 'version' | 'take-over';
 function choiceOf({ phase, state }: SaveView): Choice | null {
   if (phase !== 'open') return null;
   if (state.status === 'conflict' || state.status === 'rejected') return 'version';
   return state.status === 'locked' && state.unwritten > 0 ? 'take-over' : null;
-}
-
-function ChoiceDialog({
-  choice,
-  isRefused,
-  isOnlyCopy,
-  count,
-  saving,
-  onCopied,
-  onGiveUp,
-  onClose,
-}: {
-  choice: Choice;
-  /** The service refuses a map. */
-  isRefused: boolean;
-  /** Deleted elsewhere: nothing to take back. */
-  isOnlyCopy: boolean;
-  count: number;
-  saving: Saving;
-  onCopied: (id: string) => void;
-  /** Rejects when nothing was given up. */
-  onGiveUp: () => Promise<void>;
-  onClose: () => void;
-}): ReactNode {
-  // A second press makes a second copy, before the next render as well.
-  const busy = useRef(false);
-  const [work, setWork] = useState('');
-  const [failure, setFailure] = useState({ text: '', count: 0 });
-  const unlessBusy = (action: () => void) => () => {
-    if (!busy.current) action();
-  };
-  const run = async (name: string, action: () => Promise<void>, failed: (error: unknown) => string) => {
-    busy.current = true;
-    setWork(name);
-    try {
-      await action();
-    } catch (error) {
-      setFailure(({ count }) => ({ text: failed(error), count: count + 1 }));
-    } finally {
-      busy.current = false;
-      setWork('');
-    }
-  };
-  const copy = () =>
-    run(
-      say.copying,
-      async () => onCopied(await saving.copy()),
-      (error) => (mayBeCreated(error) ? say.perhapsCopied : say.notCopied(causeOf(codeOf(error)))),
-    );
-  const giveUp = () =>
-    run(choice === 'version' ? say.reading : '', onGiveUp, (error) =>
-      // Said by the dialog itself, which no longer offers it.
-      codeOf(error) === 'not-found' ? '' : say.notReverted(causeOf(codeOf(error))),
-    );
-  return (
-    <Dialog
-      title={isOnlyCopy ? say.keepTitle : choice === 'version' ? say.chooseTitle : say.takeOverTitle}
-      isOpen
-      onClose={unlessBusy(onClose)}
-      actions={
-        <>
-          <Button onPress={unlessBusy(onClose)}>{say.cancel}</Button>
-          {!isOnlyCopy && (
-            <Button variant="danger" onPress={unlessBusy(() => void giveUp())}>
-              {choice === 'version' ? say.revert : say.takeOverWithout}
-            </Button>
-          )}
-          <Button variant="primary" onPress={unlessBusy(() => void copy())}>
-            {say.copy}
-          </Button>
-        </>
-      }
-    >
-      {isRefused && <p>{say.styleRefused}</p>}
-      {choice === 'take-over' && <p>{say.takeOverText(count)}</p>}
-      {/* It replaces the other one while the dialog is open: read then. */}
-      <p role="status">{isOnlyCopy ? say.onlyCopy : say.copyMeans}</p>
-      {choice === 'version' && !isOnlyCopy && count > 0 && <p>{say.revertMeans(count)}</p>}
-      <p role="status">{work}</p>
-      {failure.text && !work && (
-        // A new element each time: the same one would not be read again.
-        <Banner key={failure.count} tone="error">
-          {failure.text}
-        </Banner>
-      )}
-    </Dialog>
-  );
 }
 
 function failureOf(code: FailureCode | null): { text: string; kind: 'retry' | 'reload' | 'home' } {
@@ -169,12 +80,27 @@ export function SaveStatus({
       (error) => setNotCopied(({ count }) => ({ text: copyFailure(error), count: count + 1 })),
     );
   const [isChoosing, setIsChoosing] = useState(false);
+  const [loading, setLoading] = useState<'waiting' | 'failed' | null>(null);
+  const [Choosing, setChoosing] = useState<typeof ChoiceDialog | null>(null);
   const [copied, setCopied] = useState('');
   const [closed, setClosed] = useState(0);
   const [said, setSaid] = useState('');
   useEffect(() => {
     if (view) setSaid((before) => announcementOf(before, view));
   }, [view]);
+
+  /** The same button tries again: it keeps the focus. */
+  const choose = () => {
+    setLoading('waiting');
+    loadDialog().then(
+      (loaded) => {
+        setChoosing(() => loaded.ChoiceDialog);
+        setLoading(null);
+        setIsChoosing(true);
+      },
+      () => setLoading('failed'),
+    );
+  };
 
   /** The button pressed is often gone afterwards: the keyboard goes on from the state, which is then read. */
   const act = async (action: () => unknown) => {
@@ -215,7 +141,7 @@ export function SaveStatus({
         <Banner
           key="version"
           tone="error"
-          action={<Button onPress={() => setIsChoosing(true)}>{gone ? say.keep : say.choose}</Button>}
+          action={<Button onPress={choose}>{gone ? say.keep : say.choose}</Button>}
         >
           {pending > 0 ? `${text} ${kept}` : empty}
         </Banner>,
@@ -224,7 +150,7 @@ export function SaveStatus({
     if (phase === 'open') {
       const takeOver = (label: string) =>
         choice ? (
-          <Button onPress={() => setIsChoosing(true)}>{label}</Button>
+          <Button onPress={choose}>{label}</Button>
         ) : (
           button(label, () => saving.open({ takeOver: true }))
         );
@@ -280,6 +206,12 @@ export function SaveStatus({
 
   // Otherwise the dialog would open on its own at the next conflict.
   if (isChoosing && !choice) setIsChoosing(false);
+  if (loading === 'failed' && !choice) setLoading(null);
+  // At once, not at the first conflict: a newer version of the application may have replaced this file by then, and the
+  // changes that wait for the choice would be lost. A failure is said when the button is pressed.
+  useEffect(() => {
+    loadDialog().catch(() => {});
+  }, []);
 
   return (
     <div className={styles.save}>
@@ -322,8 +254,12 @@ export function SaveStatus({
           {notCopied.text}
         </Banner>
       )}
-      {isChoosing && saving && view && choice && (
-        <ChoiceDialog
+      <p role="status" className={loading === 'waiting' ? '' : styles.hidden}>
+        {loading === 'waiting' && texts.loading}
+      </p>
+      {loading === 'failed' && <Banner tone="error">{say.notLoaded}</Banner>}
+      {isChoosing && Choosing && saving && view && choice && (
+        <Choosing
           choice={choice}
           isRefused={view.state.failure === 'style-refused'}
           isOnlyCopy={isGone(view)}

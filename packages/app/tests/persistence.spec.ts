@@ -289,6 +289,39 @@ test.describe('a conflict', () => {
       'Ma version',
     ]);
   });
+  test('a conflict after a newer version of the application was installed: the choice still opens', async ({
+    page,
+    service,
+  }) => {
+    const file = /\/assets\/ChoiceDialog-.*\.js/;
+    const loaded = page.waitForResponse(file);
+    await open(page);
+    await loaded;
+    await page.route(file, (route) => route.fulfill({ status: 404 }));
+    elsewhere(service);
+    await field(page).fill('Ma version');
+    await says(page, 'Enregistré sur cet appareil');
+    await online(page);
+    await press(page, 'Reprendre ici');
+    await button(page, 'Choisir la version à garder').press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Quelle version garder ?' })).toBeVisible();
+  });
+  test('a choice that cannot be loaded: said, and the same button tries again', async ({ page, service }) => {
+    const file = /\/assets\/ChoiceDialog-.*\.js/;
+    await page.route(file, (route) => route.abort());
+    await openInConflict(page, service);
+    const choose = button(page, 'Choisir la version à garder');
+    await choose.press('Enter');
+    await expect(page.getByRole('alert').last()).toContainText('Vérifiez votre connexion, puis réessayez');
+    await expect(choose).toBeFocused();
+    await expectAccessible(page);
+    await page.unroute(file);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Quelle version garder ?' })).toBeVisible();
+    await expect(page.getByText('Vérifiez votre connexion')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(choose).toBeFocused();
+  });
   test('a copy whose answer is lost: said as it is, and nothing is given up', async ({ page, service }) => {
     await openInConflict(page, service);
     service.fate = ({ name }) => (name === 'POST /' ? 'lost' : 'served');
