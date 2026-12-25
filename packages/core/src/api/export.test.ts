@@ -12,7 +12,7 @@ const mapOf = (id: string): ComputedBlock => ({
   content: { kind: 'map', files: { pdf: 'pdf', svg: id }, background: '#ffffff' },
 });
 const documentOf = (...drawings: string[]): ComputedDocument => ({
-  ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME },
+  ...{ version: 2, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME },
   pages: [{ title: 'Page 1', format: 'a4-portrait', blocks: drawings.map((_, i) => mapOf(`m${i}`)) }],
   files: drawings.map((svg, i) => ({
     id: `m${i}`,

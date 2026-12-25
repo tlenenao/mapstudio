@@ -447,7 +447,7 @@ export async function compose(
   return {
     definition,
     document: {
-      version: 1,
+      version: 2,
       title,
       language: 'fr',
       bleed: definition.export.bleed,

@@ -44,7 +44,7 @@ export const documentOf = (
   }: Partial<ComputedDocument> & { format?: ComputedDocument['pages'][0]['format'] } = {},
 ): ComputedDocument =>
   computedDocumentSchema.parse({
-    version: 1,
+    version: 2,
     title: 'Été (1) <à l’atelier> & \\ co',
     language: 'fr',
     bleed: 0,

@@ -181,7 +181,7 @@ describe('limits', () => {
   });
   test('as many levels as a page can hold', () => {
     const documentOf = (drawing: SvgNode) => ({
-      ...{ version: 1, title: 'A', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
+      ...{ version: 2, title: 'A', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
       metadata: { author: '', date: '2025-01-15T10:20:30.000Z', revision: 1, sources: [], dataDate: null },
       pages: [
         {

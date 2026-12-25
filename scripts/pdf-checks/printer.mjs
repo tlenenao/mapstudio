@@ -42,7 +42,7 @@ function check(label, body) {
 
 const documentOf = (format) =>
   computedDocumentSchema.parse({
-    version: 1,
+    version: 2,
     title: 'Été (1) & <essai>',
     language: 'fr',
     bleed: BLEED,

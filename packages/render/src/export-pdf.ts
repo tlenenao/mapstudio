@@ -31,7 +31,7 @@ declare global {
 type Layer = 'below' | 'above';
 export type PdfProfile = 'standard' | 'accessible';
 
-// Exactly one page: see the schema.
+// Exactly one page: see `drawnDocumentSchema`.
 export const formatOf = (document: ComputedDocument): Format =>
   FORMATS[(document.pages[0] as ComputedDocument['pages'][0]).format];
 

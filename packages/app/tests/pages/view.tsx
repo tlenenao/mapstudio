@@ -114,7 +114,7 @@ const blocks: ComputedBlock[] = [
   },
 ];
 const page: ComputedDocument = computedDocumentSchema.parse({
-  version: 1,
+  version: 2,
   title: 'Page',
   language: 'fr',
   bleed: 3,

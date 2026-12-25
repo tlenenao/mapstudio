@@ -37,7 +37,7 @@ let definition: Composition['definition'] = {
 const compositionOf = (title: string, problems: readonly BlockProblem[]): Composition => ({
   definition,
   document: {
-    ...{ version: 1, title, language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
+    ...{ version: 2, title, language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
     pages: [{ title: 'Page 1', format: 'a4-portrait', blocks: state.blocks }],
     metadata: { author: 'demo', date: '2026-01-15T09:00:00.000Z', revision: 1, sources: [], dataDate: null },
   },

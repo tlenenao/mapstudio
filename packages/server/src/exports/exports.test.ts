@@ -15,7 +15,7 @@ const FILE = Buffer.from('%PDF-file');
 const HOUR = 3_600_000;
 
 const documentOf = (changes: object = {}) => ({
-  version: 1,
+  version: 2,
   title: 'Titre',
   language: 'fr',
   bleed: 0,

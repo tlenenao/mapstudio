@@ -164,7 +164,7 @@ test('the other messages accept what they describe, and nothing more', () => {
 });
 test('an export asks for one known kind of file, from a computed document', () => {
   const document = {
-    version: 1,
+    version: 2,
     title: 'Titre',
     language: 'fr',
     bleed: 0,
