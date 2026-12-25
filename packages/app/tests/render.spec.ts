@@ -14,6 +14,18 @@ const draw = async (page: Page, document: ComputedDocument, layer?: 'below' | 'a
     { document, layer, marks },
   );
 };
+/** The colour painted at a place of the sheet, in millimetres. Null: nothing. */
+async function paintAt(page: Page, x: number, y: number): Promise<string | null> {
+  const clip = { x: Math.floor((x * 96) / 25.4), y: Math.floor((y * 96) / 25.4), width: 1, height: 1 };
+  const picture = await page.screenshot({ clip, omitBackground: true });
+  return page.evaluate(async (base64) => {
+    const image = await createImageBitmap(new Blob([Uint8Array.fromBase64(base64)]));
+    const pen = new OffscreenCanvas(1, 1).getContext('2d') as OffscreenCanvasRenderingContext2D;
+    pen.drawImage(image, 0, 0);
+    const [red, green, blue, alpha] = pen.getImageData(0, 0, 1, 1).data;
+    return alpha === 0 ? null : `rgb(${red}, ${green}, ${blue})`;
+  }, picture.toString('base64'));
+}
 const said = (text: string) => textOf(paragraphOf({ lines: [lineOf({ runs: [{ text }] })] }));
 
 test.beforeEach(({ page }) => page.goto('/render'));
@@ -76,10 +88,6 @@ test('for a printer, paints the bleed and black marks around it, and nothing in 
       block: box(sheet.querySelector('[data-block]') as Element),
       // Whole pixels from there: the texts are moved as without marks.
       corner: [format.offsetLeft, format.offsetTop],
-      // The block starts at -20 mm of the sheet: cut at the bleed.
-      inBand:
-        document.elementFromPoint((6.5 * 96) / 25.4, (55 * 96) / 25.4)?.closest('[data-block]') !== null,
-      inBleed: document.elementFromPoint((8 * 96) / 25.4, (55 * 96) / 25.4)?.closest('[data-block]') !== null,
     };
   });
   expect(drawn).toMatchObject({ sheet: [0, 0, 230, 317], bleed: [7, 7, 216, 303], stroke: '#000000' });
@@ -88,7 +96,10 @@ test('for a printer, paints the bleed and black marks around it, and nothing in 
     view: '0 0 230 317',
     hidden: 'true',
   });
-  expect(drawn).toMatchObject({ block: [-20, 50, 60, 20], corner: [0, 0], inBand: false, inBleed: true });
+  expect(drawn).toMatchObject({ block: [-20, 50, 60, 20], corner: [0, 0] });
+  // The block starts at -20 mm of the sheet: cut at the bleed.
+  expect(await paintAt(page, 6.5, 55)).toBeNull();
+  expect(await paintAt(page, 8, 55)).toBe('rgb(180, 71, 15)');
   // Two by corner, on the edges of the format, outside the bleed.
   const lines = [...(drawn.marks ?? '').matchAll(/M([\d.]+) ([\d.]+)([HV])([\d.]+)/g)].map(
     ([, x, y, axis, to]) => {
@@ -120,24 +131,16 @@ test('for a printer, a plain block that touches the edge goes on in the bleed, u
     shape('up', '#00ff00', 90, 0),
   ];
   const document = documentOf(shapes, { bleed: 3 });
-  // The colour painted at a place of the trimmed page, in millimetres.
-  const at = (margin: number, x: number, y: number) =>
-    page.evaluate(
-      ([x, y]) => {
-        const element = globalThis.document.elementFromPoint((x * 96) / 25.4, (y * 96) / 25.4) as Element;
-        const { backgroundColor } = getComputedStyle(element);
-        return backgroundColor === 'rgba(0, 0, 0, 0)' ? null : backgroundColor;
-      },
-      [margin + x, margin + y] as const,
-    );
+  // From the corner of the trimmed page.
+  const at = (margin: number, x: number, y: number) => paintAt(page, margin + x, margin + y);
   await draw(page, document, undefined, 7);
   const [red, green, blue] = ['rgb(255, 0, 0)', 'rgb(0, 255, 0)', 'rgb(0, 0, 255)'];
   expect(await at(10, -2.5, 45)).toBe(red);
   expect(await at(10, -2.5, 55)).toBe(blue);
   expect(await at(10, 100, -2.5)).toBe(green);
   expect(await at(10, -3.5, 45)).toBeNull();
-  // Neither beside, nor in the file that is not for a printer.
-  expect(await at(10, -2.5, 38)).toBeNull();
+  // Neither beside, where the background is, nor in the file that is not for a printer.
+  expect([red, green, blue, null]).not.toContain(await at(10, -2.5, 38));
   await draw(page, document);
   await expect(page.locator('main > div > div > *')).toHaveCount(shapes.length);
 });
