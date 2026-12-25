@@ -87,6 +87,20 @@ const cleaned = ({ query, ...options }: Options): Options => {
 const portalOf = ({ portalUrl }: MapSetup) => `${portalUrl}/sharing/rest`;
 const serviceOf = (url: string) => /^[^?]+?\/rest\/services\/[^?]+?\/\w+Server(?=[/?]|$)/i.exec(url)?.[0];
 
+// What the SDK would read as no row or no image, and never say: a page of sign-in, that of a proxy, an error. An empty
+// tile is one. Its own reading fails for the rest.
+async function isAsked(url: string, { query, responseType }: Options, data: unknown): Promise<boolean> {
+  if (!serviceOf(url)) return true;
+  if ((responseType ?? 'json') === 'json') return data != null;
+  if (!(data instanceof ArrayBuffer || data instanceof Blob || typeof data === 'string')) return true;
+  const start = await new Blob([data]).slice(0, 40).text();
+  if (start === '') return /\/tile\//i.test(url);
+  const format = String(query?.f ?? URL.parse(url)?.searchParams.get('f') ?? '');
+  if (/json$/i.test(format)) return /^\s*[[{]/.test(start) && !/^\s*\{\s*"error"/.test(start);
+  // No image and no binary answer of a service begins so.
+  return !/^\s*[<{[]/.test(start);
+}
+
 /** Gives the SDK the token of now. Its requests do not need it, but a print reads there the one of each layer. */
 export function register(identity: Identity, setup: MapSetup, session: Session, url = ''): void {
   const portal = identity.findCredential(portalOf(setup));
@@ -213,6 +227,8 @@ export function signing(identity: Identity, setup: MapSetup, request: Request, t
         const { data } = await renewing(identity, setup, { url, token: session.token }, (renewed = session) =>
           send(renewed),
         );
+        if (!(await isAsked(url, options, data)))
+          throw new MapError('unreachable', null, 'not what was asked');
         // A Worker sends this one by itself, to the address that is in it: `lastCheck` does not see it.
         if (options.responseType === 'native-request-init') {
           if (!known(setup, (data as RequestInit & { url?: unknown }).url)) throw foreign();

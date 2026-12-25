@@ -90,6 +90,23 @@ export const isTrueToScale = ({ wkid, isGeographic, metersPerUnit }: Projection)
   // All those of ArcGIS for the world, on a sphere then on the ellipsoid.
   !(wkid >= 53_000 && wkid < 54_100);
 
+type Place = { x: number; y: number } | null | undefined;
+/**
+ * Whether a projection shows the whole world in one image: its scale is then true on a line or two only. `equator`:
+ * four places on it, as far from each other. There, and there only, it is a straight line, divided evenly.
+ */
+export function isWholeWorld(equator: readonly Place[]): boolean {
+  const steps = equator.slice(1).map((place, i) => {
+    const before = equator[i];
+    return place && before ? { x: place.x - before.x, y: place.y - before.y } : { x: Number.NaN, y: 0 };
+  });
+  const [first = Number.NaN] = steps.map(({ x }) => Math.abs(x));
+  return (
+    first > 0 &&
+    steps.every(({ x, y }) => Math.abs(Math.abs(x) / first - 1) < 0.01 && Math.abs(y) < first / 100)
+  );
+}
+
 const FIELD = /^(field[123]?|normalizationField)$/;
 /** The fields that a renderer reads, in any JSON. Not those of its expressions. */
 export function fieldsOf(renderer: unknown): string[] {

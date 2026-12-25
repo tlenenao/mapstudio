@@ -1,6 +1,15 @@
 import { type LayerSetting, neutralLayer, neutralSpec, type Renderer } from '@mapstudio/core';
 import { expect, test } from 'vitest';
-import { differences, fieldsOf, fittingScale, isTrueToScale, type MapState, plainAddress } from './state.ts';
+import { isEmptyDrawing } from './facts.ts';
+import {
+  differences,
+  fieldsOf,
+  fittingScale,
+  isTrueToScale,
+  isWholeWorld,
+  type MapState,
+  plainAddress,
+} from './state.ts';
 
 const ZONES = 'https://maps.example/server/rest/services/z/FeatureServer/0';
 const drawing = (color: [number, number, number, number]): Renderer => ({
@@ -112,6 +121,33 @@ test('a scale is given only where a metre of map is one of ground, or can be cor
   expect(isTrueToScale({ wkid: 4326, isGeographic: true, metersPerUnit: 111_194 })).toBe(false);
   // Feet.
   expect(isTrueToScale({ wkid: 2263, isGeographic: false, metersPerUnit: 0.3048 })).toBe(false);
+});
+test('a drawing that has no symbol is told from one that the SDK knows by its name', () => {
+  const symbol = { type: 'esriSFS' };
+  for (const drawing of [
+    null,
+    { type: 'simple', symbol },
+    { type: 'uniqueValue', uniqueValueInfos: [{ symbol }] },
+    { type: 'uniqueValue', uniqueValueGroups: [{ classes: [{ symbol }] }] },
+    { type: 'uniqueValue', styleName: 'A style of the portal' },
+    { type: 'uniqueValue', styleUrl: 'https://portal.example/style' },
+    { type: 'classBreaks', classBreakInfos: [], defaultSymbol: symbol },
+    { type: 'heatmap' },
+  ])
+    expect(isEmptyDrawing(drawing), JSON.stringify(drawing)).toBe(false);
+  for (const type of ['simple', 'uniqueValue', 'classBreaks'])
+    expect(isEmptyDrawing({ type }), type).toBe(true);
+});
+test('a projection that divides the equator evenly is one of the whole world', () => {
+  const line = (...xs: number[]) => xs.map((x) => ({ x, y: 10 }));
+  expect(isWholeWorld(line(0, 2_226_000, 4_452_000, 6_678_000))).toBe(true);
+  // Transverse Mercator, whose central meridian is in the middle, then a conic one.
+  expect(isWholeWorld(line(-3_500_000, -1_124_000, 1_124_000, 3_500_000))).toBe(false);
+  expect(isWholeWorld([0, 1, 2, 3].map((i) => ({ x: i * 2e6, y: i ** 2 * 1e5 })))).toBe(false);
+  // Out of what a projection can show.
+  expect(isWholeWorld([null, ...line(1, 2, 3)])).toBe(false);
+  expect(isWholeWorld(line(0, 0, 0, 0))).toBe(false);
+  expect(isWholeWorld(line(Number.NaN, 1, 2, 3))).toBe(false);
 });
 test('the fields that a drawing reads, wherever they are', () => {
   expect(

@@ -9,9 +9,9 @@ import type WebMap from '@arcgis/core/WebMap.js';
 import { groundFactor, type LayerFacts, type MapExtent, type PrintFacts, viewScale } from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
 import type { AnyLayer } from './facts.ts';
-import { openSheet, type Sheet } from './layers.ts';
-import { onReturn, tell } from './session.ts';
-import { fittingScale, isTrueToScale, type MapState } from './state.ts';
+import { openSheet, type Sheet, writtenOf } from './layers.ts';
+import { lacksFiles, onReturn, tell } from './session.ts';
+import { fittingScale, isTrueToScale, isWholeWorld, type MapState } from './state.ts';
 
 export type OpenMap = {
   /** Resolves once drawn; the image before stays until then. A later call replaces one that waits. */
@@ -61,39 +61,67 @@ async function within<T>(
     return await Promise.race([work(all), stopped]);
   } catch (error) {
     signal.throwIfAborted();
-    throw limit.aborted ? new MapError('unreachable', waiting(), 'too long') : mapError(error);
+    if (!limit.aborted) throw mapError(error);
+    const layer = waiting();
+    throw (await lacksFiles()) ? new MapError('sdk-missing') : new MapError('unreachable', layer, 'too long');
   } finally {
     all.removeEventListener('abort', stop);
   }
 }
 
+/** Once `projectOperator` is loaded. It throws for a projection that it does not know. */
+function placesIn(geometries: Geometry[], to: SpatialReference): (Geometry | null | undefined)[] {
+  try {
+    return projectOperator.executeMany(geometries as never, to) as never;
+  } catch {
+    return [];
+  }
+}
 async function projected<T extends Geometry>(geometry: T, to: SpatialReference): Promise<T> {
   if (geometry.spatialReference.equals(to)) return geometry;
   await projectOperator.load();
-  const found = projectOperator.execute(geometry as never, to);
+  const [found] = placesIn([geometry], to);
   if (!found) throw new MapError('unsupported', null, 'no such place in this projection');
-  return found as unknown as T;
+  return found as T;
 }
 /** « Cette carte ne peut pas être imprimée à une échelle. » */
-function refuseWithoutScale({ latestWkid, wkid, isGeographic, metersPerUnit }: SpatialReference): void {
-  if (!isTrueToScale({ wkid: latestWkid ?? wkid ?? null, isGeographic, metersPerUnit }))
-    throw new MapError('unsupported', null, 'no true scale');
+async function refuseWithoutScale(own: SpatialReference): Promise<void> {
+  const { latestWkid, wkid, isGeographic, metersPerUnit, isWebMercator } = own;
+  const refusal = new MapError('unsupported', null, 'no true scale');
+  if (!isTrueToScale({ wkid: latestWkid ?? wkid ?? null, isGeographic, metersPerUnit })) throw refusal;
+  if (isWebMercator) return;
+  await projectOperator.load();
+  // Twice: the edge of the map may cut one of them.
+  for (const start of [0, 100]) {
+    const equator = [0, 20, 40, 60].map((step) => new Point({ longitude: start + step, latitude: 0 }));
+    if (isWholeWorld(placesIn(equator, own) as Point[])) throw refusal;
+  }
 }
 /** Where a state is, in the projection of the view. */
-async function placeOf(state: MapState, { map }: Sheet, view: MapView): Promise<MapExtent> {
+async function placeOf(state: MapState, sheet: Sheet, view: MapView): Promise<MapExtent> {
+  const place = await wantedPlace(state, sheet, view);
+  if (![place.x, place.y, place.scale].every(Number.isFinite) || place.scale <= 0)
+    throw new MapError('unsupported', null, 'no such place');
+  return place;
+}
+async function wantedPlace(state: MapState, { map }: Sheet, view: MapView): Promise<MapExtent> {
   const { spatialReference } = view;
   const wkid = spatialReference.latestWkid ?? spatialReference.wkid ?? WEB_MERCATOR;
   if (state.extent) {
     const { x, y, wkid: from, scale } = state.extent;
     const own = new SpatialReference({ wkid: from });
     // Its scale would mean nothing on the ground.
-    refuseWithoutScale(own);
+    await refuseWithoutScale(own);
     const point = await projected(new Point({ x, y, spatialReference: own }), spatialReference);
     const there = { x: point.x, y: point.y, wkid, scale };
     // The same size on the ground.
     return { ...there, scale: (scale * groundFactor(state.extent)) / groundFactor(there) };
   }
   const viewpoint = (map as WebMap).initialViewProperties?.viewpoint;
+  // The SDK reads as 0 what is not a number, and shows another place.
+  const written = Object.entries(writtenOf(map).initialState?.viewpoint?.targetGeometry ?? {});
+  if (written.some(([name, value]) => /^[xy](min|max)?$/.test(name) && !Number.isFinite(value ?? Number.NaN)))
+    throw new MapError('unsupported', null, 'no such place');
   const layers = map.layers as unknown as Iterable<AnyLayer>;
   const target = viewpoint?.targetGeometry ?? [...layers].find(({ fullExtent }) => fullExtent)?.fullExtent;
   if (!target) return { x: 0, y: 0, wkid, scale: 50_000_000 };
@@ -151,7 +179,7 @@ async function openLive(container: HTMLElement, state: MapState, signal: AbortSi
         const own = (map as WebMap).initialViewProperties?.spatialReference;
         const wkid = state.wkid ?? state.extent?.wkid ?? WEB_MERCATOR;
         const spatialReference = state.wkid === null && own ? own : new SpatialReference({ wkid });
-        refuseWithoutScale(spatialReference);
+        await refuseWithoutScale(spatialReference);
         const apply = await opened.prepare(state, signal);
         signal.throwIfAborted();
         apply();
@@ -174,6 +202,8 @@ async function openLive(container: HTMLElement, state: MapState, signal: AbortSi
         await made.when();
         go(made, opened, place, state);
         await drawn(made, signal);
+        const lacking = [...failed.values()].map((error) => mapError(error));
+        for (const error of lacking) if (error.code === 'sdk-missing') throw error;
         return { live: { root, view: made, sheet: opened, width: made.width }, place };
       },
     );

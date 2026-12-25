@@ -4,13 +4,27 @@ import { PORTAL } from '@mapstudio/auth/testing';
 import { type LayerSetting, neutralLayer, neutralSpec, type Renderer } from '@mapstudio/core';
 import type { MapState } from '@mapstudio/map';
 import type { CDPSession, Page } from '@playwright/test';
-import { STYLE, VECTOR_TILES } from './arcgis/basemaps.ts';
+import { IMAGE_TILES, STYLE, VECTOR_TILES } from './arcgis/basemaps.ts';
+import { MERCATOR } from './arcgis/layers.ts';
 import { ADDRESSES, BASEMAPS, CENTER, type Maps, simulateMaps, WEBMAPS } from './arcgis.ts';
 import { test as base, expect } from './fixtures.ts';
 import type { MapViewPage } from './pages/map-view.ts';
 import { expectNoLeak, type Portal, simulatePortal } from './portal.ts';
 
-const test = base.extend<{ portal: Portal; maps: Maps }>({
+const test = base.extend<{ portal: Portal; maps: Maps; missing: string[] }>({
+  // The files of the SDK that are not there. The server of the tests then gives a page.
+  missing: [
+    async ({ context }, use) => {
+      const missing: string[] = [];
+      context.on('response', (response) => {
+        const { pathname } = new URL(response.url());
+        const isPage = response.headers()['content-type']?.includes('html');
+        if (pathname.startsWith('/sdk/') && (!response.ok() || isPage)) missing.push(pathname);
+      });
+      await use(missing);
+    },
+    { auto: true },
+  ],
   portal: [
     async ({ context }, use) => {
       const portal = await simulatePortal(context);
@@ -34,7 +48,8 @@ test.use({
 });
 test.describe.configure({ timeout: 90_000 });
 const SECRET = /access-\d|refresh-\d|server-\d/;
-test.afterEach(async ({ page, context, portal, maps }) => {
+test.afterEach(async ({ page, context, portal, maps, missing }) => {
+  expect(missing).toEqual([]);
   await expectNoLeak(page, portal);
   // Inside the objects too, which a log keeps whole.
   expect((await remote(page).logged()).filter((text) => SECRET.test(text))).toEqual([]);
@@ -265,6 +280,57 @@ for (const [name, problem, refuse] of [
     // Once, whatever the number of requests.
     expect((await view.told()).filter(([, layer]) => layer === 'zones')).toEqual([[problem, 'zones']]);
   });
+// The page of a proxy or of a sign-in, with the status of a success.
+const answering = (page: Page, address: RegExp, body: string) =>
+  page
+    .context()
+    .route(address, (route) =>
+      route.fulfill({ body, contentType: 'text/html', headers: { 'access-control-allow-origin': '*' } }),
+    );
+const PAGE = '<!doctype html><title>Sign in</title>';
+for (const [name, body] of [
+  ['a page', PAGE],
+  ['nothing', ''],
+] as const)
+  test(`a layer whose rows are ${name} is said to have failed, at once or after a move`, async ({ page }) => {
+    const view = await begin(page);
+    const rows = /\/FeatureServer\/0\/query/;
+    const state = { ...STATE, webmap: WEBMAPS.cluster, extent: CLOSE };
+    const problems = async () => (await view.layers()).map(({ key, problem }) => [key, problem]);
+    expect(await view.open(state)).toBe('done');
+    expect(await problems()).toEqual([
+      ['zones', null],
+      ['repairs', null],
+    ]);
+    await answering(page, rows, body);
+    expect(await view.update({ ...state, extent: { ...CLOSE, scale: 3_000_000 } })).toEqual(['done']);
+    const failed = [
+      ['zones', 'unreachable'],
+      ['repairs', null],
+    ];
+    expect(await problems()).toEqual(failed);
+    expect(await view.told()).toEqual([['unreachable', 'zones']]);
+    expect(await view.open(state)).toBe('done');
+    expect(await problems()).toEqual(failed);
+  });
+for (const [name, address, item] of [
+  ['vector', /\/VectorTileServer\/tile\//, BASEMAPS.vector],
+  ['image', /\/MapServer\/tile\//, BASEMAPS.image],
+] as const)
+  test(`${name} tiles that are a page are a failure, not those that are empty`, async ({ page }) => {
+    const view = await begin(page);
+    const basemap: MapState['basemap'] = { source: { from: 'item', item }, opacity: 1, grey: false };
+    const state = { ...STATE, webmap: null, extent: CLOSE, basemap };
+    const { headers } = { headers: { 'access-control-allow-origin': '*' } };
+    for (const status of [204, 404]) {
+      await page.context().route(address, (route) => route.fulfill({ status, headers, body: '' }));
+      expect(await view.open(state)).toBe('done');
+      expect(await view.told(), `${status}`).toEqual([]);
+    }
+    await answering(page, address, PAGE);
+    expect(await view.open(state)).toBe('done');
+    expect(await view.told()).toEqual([['unreachable', null]]);
+  });
 test('tiles that are redirected are said to be those of the background', async ({ page }) => {
   const view = await begin(page);
   await moved(page, /\/VectorTileServer\/tile\//);
@@ -305,6 +371,128 @@ test('a map without a true scale is refused', async ({ page }) => {
     expect(await view.open({ ...STATE, extent: { x: 0, y: 0, wkid, scale: 1e6 } })).toEqual(refused);
   }
   expect(await view.left()).toBe(0);
+});
+// The same place, in Lambert-93, in UTM 31 North and in Web Mercator.
+const PLACES = {
+  2154: { x: 700_000, y: 6_655_530.86 },
+  32631: { x: 500_000, y: 5_205_164.11 },
+  3857: { x: 333_958.472, y: 5_942_074.072 },
+};
+test('a place goes from one projection to the other, with its scale on the ground', async ({
+  page,
+  maps,
+}) => {
+  const view = await begin(page);
+  const webmap = maps.addWebMap('Nothing', {});
+  const factor = Math.cos((47 * Math.PI) / 180);
+  const codes = [2154, 32631, 3857] as const;
+  for (const from of codes)
+    for (const to of codes) {
+      if (from === to) continue;
+      const state = { ...STATE, webmap, wkid: to, basemap: NO_BASEMAP };
+      const extent = { ...PLACES[from], wkid: from, scale: 50_000 };
+      expect(await view.open({ ...state, extent }), `${from} to ${to}`).toBe('done');
+      const there = await view.extent();
+      expect(there.wkid).toBe(to);
+      expect(Math.hypot(there.x - PLACES[to].x, there.y - PLACES[to].y)).toBeLessThan(5);
+      const ground = (wkid: number, scale: number) => scale * (wkid === 3857 ? factor : 1);
+      // The latitude on a sphere and on the ellipsoid: a little less than 0.5 %.
+      expect(ground(to, there.scale) / ground(from, 50_000)).toBeCloseTo(1, 2);
+    }
+});
+test('a projection of the whole world is refused, wherever its centre is', async ({ page }) => {
+  const view = await begin(page);
+  const refused = { code: 'unsupported', layer: null };
+  for (const wkid of [4087, 4088, 32662, 3349, 5641, 3832, 3994]) {
+    expect(await view.open({ ...STATE, webmap: null, wkid }), `${wkid}`).toEqual(refused);
+    const extent = { ...PLACES[3857], wkid: 3857, scale: 50_000 };
+    expect(await view.open({ ...STATE, webmap: null, wkid, extent }), `${wkid}`).toEqual(refused);
+  }
+  // Those of a country or of a zone.
+  for (const wkid of [2154, 3035, 2056, 27700, 32625, 32725, 2972, 3978])
+    expect(await view.open({ ...STATE, webmap: null, wkid, basemap: NO_BASEMAP }), `${wkid}`).toBe('done');
+});
+for (const file of ['RemoteClient.js', 'libtess-f32.wasm'])
+  test(`without ${file}, no map is drawn, and that is not the fault of a layer`, async ({
+    page,
+    missing,
+  }) => {
+    const view = await begin(page);
+    await page.context().route(`**/${file}`, (route) => route.fulfill({ status: 404, body: '' }));
+    expect(await view.open({ ...STATE, extent: CLOSE })).toEqual({ code: 'sdk-missing', layer: null });
+    expect(missing.splice(0)).not.toEqual([]);
+  });
+test('a file of the SDK that is missing has its own error', async ({ page, missing }) => {
+  const view = await begin(page);
+  await page.context().route('**/pe-wasm.wasm', (route) => route.fulfill({ status: 404, body: '' }));
+  const extent = { ...PLACES[2154], wkid: 2154, scale: 50_000 };
+  expect(await view.open({ ...STATE, extent })).toEqual({ code: 'sdk-missing', layer: null });
+  expect(missing.splice(0)).not.toEqual([]);
+});
+test('a web map that is not understood says so', async ({ page, maps }) => {
+  const view = await begin(page);
+  const unknown = { xmin: 0, ymin: 0, xmax: 1000, ymax: 1000, spatialReference: { wkid: 999_999 } };
+  for (const data of [
+    { version: '99.0' },
+    { initialState: { viewpoint: { targetGeometry: unknown } } },
+    {
+      initialState: { viewpoint: { targetGeometry: { ...unknown, xmax: 'x', spatialReference: MERCATOR } } },
+    },
+  ])
+    expect(await view.open({ ...STATE, webmap: maps.addWebMap('Strange', data) })).toEqual({
+      ...{ code: 'unsupported', layer: null },
+    });
+});
+test('a place that is not one is refused, and never drawn elsewhere', async ({ page }) => {
+  const view = await begin(page);
+  for (const wrong of [{ x: Number.NaN }, { scale: 0 }, { scale: Number.NaN }, { scale: -1 }])
+    expect(await view.open({ ...STATE, extent: { ...CLOSE, ...wrong } }), JSON.stringify(wrong)).toEqual({
+      ...{ code: 'unsupported', layer: null },
+    });
+});
+test('the parts of a service are not layers that the web map loses', async ({ page, maps }) => {
+  const view = await begin(page);
+  const service = {
+    id: 'service',
+    title: 'Service',
+    layerType: 'ArcGISTiledMapServiceLayer',
+    url: IMAGE_TILES,
+  };
+  const operationalLayers = [{ ...service, layers: [{ id: 1, name: 'Part' }] }];
+  const webmap = maps.addWebMap('Service', { operationalLayers });
+  expect(await view.open({ ...STATE, webmap, extent: CLOSE })).toBe('done');
+  expect((await view.layers()).map(({ key, problem }) => [key, problem])).toEqual([['service', null]]);
+});
+test('a layer that the web map loses, or that draws nothing, is said', async ({ page, maps }) => {
+  const view = await begin(page);
+  const drawnBy = (renderer: unknown) => ({
+    ...{ ...ZONES_LAYER, id: 'bad', title: 'Bad' },
+    layerDefinition: { drawingInfo: { renderer } },
+  });
+  const picture = { id: 'bad', title: 'Bad', layerType: 'MediaLayer', mediaType: 'image' };
+  const [x, y] = CENTER;
+  const georeference = {
+    ...{ topLeft: [x, y + 9e3], topRight: [x + 9e3, y + 9e3], bottomRight: [x + 9e3, y], bottomLeft: [x, y] },
+    ...{ width: 10, height: 10, spatialReference: { wkid: 102100 }, coefficients: [1, 0, 0, 1, 0, 0] },
+  };
+  for (const [name, bad, problem] of [
+    ['text', drawnBy({ type: 'uniqueValue', field1: 'name', uniqueValueInfos: 'x' }), 'missing'],
+    ['no symbol', drawnBy({ type: 'simple' }), 'missing'],
+    ['no class', drawnBy({ type: 'classBreaks', field: 'ratio', classBreakInfos: 'x' }), 'missing'],
+    ['foreign picture', { ...picture, url: 'https://elsewhere.example/a.png', georeference }, 'forbidden'],
+    ['no picture', { id: 'bad', title: 'Bad', layerType: 'MediaLayer', url: ITEM }, 'missing'],
+  ] as const) {
+    const group = { id: 'group', title: 'Group', layerType: 'GroupLayer', layers: [bad] };
+    for (const operationalLayers of [
+      [ZONES_LAYER, bad],
+      [ZONES_LAYER, group],
+    ]) {
+      const webmap = maps.addWebMap(name, { operationalLayers });
+      expect(await view.open({ ...STATE, webmap, extent: CLOSE })).toBe('done');
+      expect(await facts(view, 'bad'), name).toMatchObject({ title: 'Bad', problem });
+      expect((await facts(view, 'zones'))?.problem).toBeNull();
+    }
+  }
 });
 test('a range of scales is that of the paper, at any zoom', async ({ page, maps }) => {
   const view = await begin(page, [90, 60]);

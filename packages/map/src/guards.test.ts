@@ -4,6 +4,7 @@ import { guard, lastCheck, type MapSetup, type Request, signing } from './guards
 
 const PORTAL = 'https://portal.example/portal';
 const LAYER = 'https://portal.example/server/rest/services/Atlas/FeatureServer/0';
+const SERVICE_OF_TILES = 'https://portal.example/server/rest/services/Plain/MapServer';
 const SETUP = {
   portalUrl: PORTAL,
   trustedUrls: ['https://portal.example/server'],
@@ -299,6 +300,40 @@ test('each answer is told with its request, except what is sent again with its t
     ['https://foreign.example/a', query, 'MapError: map: forbidden, foreign server'],
   ]);
 });
+// A page of sign-in, or a proxy, answers 200 with something else: the SDK draws nothing, and says nothing.
+const HTML = '<!doctype html><title>Sign in</title>';
+const PBF = '\x1a\x05tile';
+const bytes = (text: string) => new TextEncoder().encode(text).buffer;
+const TILE = `${SERVICE_OF_TILES}/tile/9/1/2`;
+test.each<[string, string, unknown, object, boolean]>([
+  ['rows', `${LAYER}/query`, bytes('{"features":[]}'), { query: { f: 'json' } }, true],
+  ['rows whose format is in the address', `${LAYER}/query?f=json`, bytes('{"features":[]}'), {}, true],
+  ['a page for rows', `${LAYER}/query`, bytes(` \n${HTML}`), { query: { f: 'json' } }, false],
+  ['nothing for rows', `${LAYER}/query`, bytes(''), { query: { f: 'json' } }, false],
+  ['nothing for rows read by the SDK', `${LAYER}/query`, null, { query: { f: 'json' } }, false],
+  ['a long error for rows', `${LAYER}/query`, bytes('{ "error": {} }'), { query: { f: 'json' } }, false],
+  ['binary rows', `${LAYER}/query`, bytes(PBF), { query: { f: 'pbf' } }, true],
+  ['a page for binary rows', `${LAYER}/query`, bytes(HTML), { query: { f: 'pbf' } }, false],
+  ['nothing for binary rows', `${LAYER}/query`, bytes(''), { query: { f: 'pbf' } }, false],
+  ['a tile', TILE, new Blob(['\x89PNG']), {}, true],
+  ['an empty tile', TILE, new Blob([]), {}, true],
+  ['a page for a tile', TILE, new Blob([HTML]), {}, false],
+  ['a page for vector tiles', `${TILE}.pbf`, bytes(HTML), {}, false],
+  ['an empty vector tile', `${TILE}.pbf`, bytes(''), {}, true],
+  ['a page for an image', `${SERVICE_OF_TILES}/export`, new Blob([HTML]), { query: { f: 'image' } }, false],
+  ['an item without data', `${PORTAL}/sharing/rest/content/items/a1/data`, null, {}, true],
+])('%s: %#', async (_, url, data, options, good) => {
+  const { sdk, auth } = sending(['good']);
+  const told: (string | null)[] = [];
+  const answers = (_url: string, _query: unknown, error: unknown) =>
+    told.push(error === null ? null : mapError(error).code);
+  const { before } = signing(sdk, { ...SETUP, auth }, async () => ({ data }), answers);
+  const responseType = data instanceof Blob ? 'blob' : data === null ? undefined : 'array-buffer';
+  const asked = before({ url, requestOptions: { ...options, ...(responseType && { responseType }) } });
+  if (good) await expect(asked).resolves.toBe(data);
+  else await expect(asked).rejects.toThrow('unreachable');
+  expect(told).toEqual([good ? null : 'unreachable']);
+});
 // 499: the server saw no token at all, another one would not help.
 test.each([403, 499])('a refusal %i does not renew the token', async (status) => {
   const { auth, send } = sending(['old', 'new'], status);
@@ -399,6 +434,10 @@ test.each([
   [{ name: 'layer:unsupported-layer-type' }, 'unsupported'],
   [{ name: 'layer:unknown-layer-type' }, 'unsupported'],
   [{ details: { raw: { details: { error: { details: { httpStatus: 403 } } } } } }, 'forbidden'],
+  [{ name: 'webmap:unsupported-version' }, 'unsupported'],
+  [new WebAssembly.RuntimeError('Aborted'), 'sdk-missing'],
+  [{ name: 'RuntimeError', message: 'Aborted' }, 'sdk-missing'],
+  [new TypeError('Failed to fetch dynamically imported module: a.js'), 'sdk-missing'],
   [new TypeError('Failed to fetch'), 'unreachable'],
   [undefined, 'unreachable'],
 ])('says of %j: %s', (error, code) => {

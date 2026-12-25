@@ -7,7 +7,7 @@ import WebMap from '@arcgis/core/WebMap.js';
 import type { LayerFacts, LayerSetting, PrintFacts } from '@mapstudio/core';
 import { isLayerAddress, rendererSchema, sameExactAddress } from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
-import { type AnyLayer, addressOf, factsOf, type Original, printFactsOf } from './facts.ts';
+import { type AnyLayer, addressOf, factsOf, isEmptyDrawing, type Original, printFactsOf } from './facts.ts';
 import { onAnswer, tell } from './session.ts';
 import { differences, fieldsOf, type MapState, plainAddress, whereIn } from './state.ts';
 
@@ -35,8 +35,24 @@ export type Sheet = {
 
 const childrenOf = (layers: Iterable<AnyLayer>): AnyLayer[] =>
   [...layers].flatMap((layer) => [layer, ...(layer.type === 'group' ? childrenOf(layer.layers ?? []) : [])]);
+const picturesOf = (layer: AnyLayer) => [...(layer.effectiveSource?.elements ?? [])];
 const fieldIn = (layer: AnyLayer, wanted: string) =>
   (layer.fields ?? []).some(({ name }) => name.toLowerCase() === wanted.toLowerCase());
+type Written = { id?: string; title?: string; url?: string; layerType?: string; layers?: unknown };
+const writtenIn = (layers: unknown): Written[] =>
+  Array.isArray(layers)
+    ? layers.flatMap((layer: Written | null) =>
+        // Those of a service are its parts.
+        layer ? [layer, ...(layer.layerType === 'GroupLayer' ? writtenIn(layer.layers) : [])] : [],
+      )
+    : [];
+type WrittenMap = {
+  operationalLayers?: unknown;
+  initialState?: { viewpoint?: { targetGeometry?: Record<string, unknown> } };
+};
+/** A web map as its portal gives it: the SDK leaves out what it cannot read, and says it in its log only. */
+export const writtenOf = (map: SdkMap): WrittenMap =>
+  (map as { resourceInfo?: WrittenMap }).resourceInfo ?? {};
 // What a view asks for to draw. Its other requests are optional, or a layer fails with them.
 const DRAWING = /\/(query|export|exportImage|tile\/.+)$/i;
 const hasFields = (layer: AnyLayer, renderer: unknown) =>
@@ -69,6 +85,8 @@ export async function openSheet(state: MapState, signal: AbortSignal): Promise<S
 function createSheet(map: SdkMap, first: MapState): Sheet {
   const top = map.layers as unknown as Iterable<AnyLayer>;
   const own = childrenOf(top);
+  const { operationalLayers } = writtenOf(map);
+  const lost = writtenIn(operationalLayers).filter(({ id }) => id && !own.some((layer) => layer.id === id));
   const ownBackground = map.basemap ?? null;
   const originals = new Map<AnyLayer, Original>();
   const added = new Map<string, AnyLayer>();
@@ -100,11 +118,13 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   }
   async function loadAll(layers: AnyLayer[], signal: AbortSignal): Promise<void> {
     const ended = await Promise.allSettled(layers.map((layer) => layer.load({ signal })));
+    // The view loads those that it shows, and says nothing of one that fails.
+    await Promise.allSettled(layers.flatMap(picturesOf).map((picture) => picture.load()));
     signal.throwIfAborted();
-    // One refused layer leaves the others. A lost session refuses them all.
+    // One refused layer leaves the others. A lost session refuses them all, and so does a file that MapStudio lacks.
     for (const one of ended) {
       const error = one.status === 'rejected' ? mapError(one.reason) : null;
-      if (error?.code === 'session-lost') throw error;
+      if (error?.code === 'session-lost' || error?.code === 'sdk-missing') throw error;
     }
   }
   /** Of this key AND this address. */
@@ -284,7 +304,11 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   }
 
   function problemOf(layer: AnyLayer): LayerFacts['problem'] {
-    const error = layer.loadError ?? failed.get(layer) ?? unanswered.get(layer)?.values().next().value;
+    const error =
+      layer.loadError ??
+      failed.get(layer) ??
+      unanswered.get(layer)?.values().next().value ??
+      picturesOf(layer).find(({ loadError }) => loadError)?.loadError;
     if (error) {
       const { code } = mapError(error);
       // Read by a service of Esri, on a server that the settings do not name.
@@ -293,8 +317,12 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       return code === 'not-found' ? 'missing' : 'unreachable';
     }
     // The drawing of the web map may read a field that is gone, as that of a style.
-    const lost = layer.type === 'feature' && !hasFields(layer, layer.renderer?.toJSON());
-    return broken.has(layer.id) || lost ? 'missing' : null;
+    const json = layer.type === 'feature' ? layer.renderer?.toJSON() : null;
+    const isEmpty =
+      (layer.type === 'media' && picturesOf(layer).length === 0) ||
+      isEmptyDrawing(json) ||
+      !hasFields(layer, json);
+    return broken.has(layer.id) || isEmpty ? 'missing' : null;
   }
   const parentsOf = (layer: AnyLayer): Original[] => {
     const parent = layer.parent as AnyLayer | null;
@@ -320,11 +348,14 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       const known = all().map((layer) =>
         factsOf(layer, layer.id, originals.get(layer), parentsOf(layer), problemOf(layer)),
       );
+      const nothing = { title: '', geometry: null, fields: [], nameField: null, sublayers: null };
+      for (const { id = '', title = '', url } of lost)
+        known.push({ ...nothing, key: id, title, url: plainAddress(url, null), problem: 'missing' });
       for (const setting of applied.layers) {
         const { key, url } = setting;
         if (layerOf(setting)) continue;
         // Its key leads to another layer now, or to none.
-        const missing = { key, url, title: '', geometry: null, fields: [], nameField: null, sublayers: null };
+        const missing = { ...nothing, key, url };
         const at = known.findIndex((facts) => facts.key === key);
         if (at === -1) known.push({ ...missing, problem: 'missing' });
         else known[at] = { ...(known[at] as LayerFacts), problem: known[at]?.problem ?? 'missing' };

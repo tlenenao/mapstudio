@@ -3,6 +3,7 @@ import type { LayerFacts, PrintFacts } from '@mapstudio/core';
 import { cleanRenderer } from '@mapstudio/core';
 import { plainAddress } from './state.ts';
 
+type Picture = { loadError?: unknown; load(): Promise<unknown> };
 // What the layers of the SDK may have, and that `Layer` does not say.
 export type AnyLayer = Layer & {
   url?: string | null;
@@ -23,6 +24,8 @@ export type AnyLayer = Layer & {
   featureEffect?: unknown;
   featureReduction?: { type: string; renderer?: { type: string } | null } | null;
   pixelFilter?: unknown;
+  // The pictures of a layer that has no other content.
+  effectiveSource?: { elements?: Iterable<Picture> } | null;
   trackInfo?: { enabled?: boolean } | null;
   labelingInfo?: unknown[] | null;
   labelsVisible?: boolean;
@@ -51,6 +54,17 @@ export const addressOf = (layer: AnyLayer): string | null => {
   // The `url` of vector tiles is perhaps that of their style.
   return plainAddress(serviceUrl ?? layer.url ?? styleUrl, layer.type === 'feature' ? layer.layerId : null);
 };
+
+/** A drawing without a symbol: the SDK reads what it can of one that is not valid, and draws nothing. */
+export function isEmptyDrawing(json: unknown): boolean {
+  const { type, ...own } = (json ?? {}) as { type?: string } & Record<string, unknown>;
+  if (type === 'simple') return !own.symbol;
+  // The SDK gives a drawing of the portal by its name only.
+  const parts = [own.defaultSymbol, own.styleName, own.styleUrl];
+  const lists = [own.uniqueValueInfos, own.uniqueValueGroups, own.classBreakInfos];
+  const isClassed = type === 'uniqueValue' || type === 'classBreaks';
+  return isClassed && !parts.some(Boolean) && !lists.some((list) => Array.isArray(list) && list.length > 0);
+}
 
 // Those that draw nothing but themselves.
 const ALONE = ['feature', 'vector-tile', 'geojson', 'csv', 'graphics'];

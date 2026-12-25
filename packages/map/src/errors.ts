@@ -5,6 +5,7 @@ export type MapErrorCode =
   | 'not-found'
   | 'unreachable'
   | 'unsupported'
+  | 'sdk-missing'
   | 'print-failed'
   | 'print-size';
 /** What the rest of the application knows of a failure: never an error of the SDK, whose details hold addresses. */
@@ -19,6 +20,7 @@ export class MapError extends Error {
   }
 }
 type Details = { httpStatus?: number; url?: string; raw?: unknown; error?: unknown };
+type Coded = { code?: string; details?: Details };
 export const statusOf = (error: unknown): number | undefined =>
   (error as { details?: Details } | null)?.details?.httpStatus;
 
@@ -27,12 +29,18 @@ export function mapError(error: unknown, layer: string | null = null): MapError 
   // The SDK wraps what an interceptor throws, once or twice.
   for (let inner = error, depth = 0; inner && depth < 5; depth++) {
     if (inner instanceof MapError) return new MapError(inner.code, layer ?? inner.layer);
-    const { code, details, name } = inner as { code?: string; details?: Details; name?: string };
+    const { code, details, name = '', message = '' } = inner as Partial<Error> & Coded;
     // Of `Auth`, which this package does not import, and of `lastCheck`, of which the SDK makes a plain copy.
     if (code === 'session-lost' || code === 'redirected' || code === 'forbidden')
       return new MapError(code, layer);
-    // A scene, or anything else that is not a flat map; then a kind of layer that the SDK does not know.
-    if (name === 'webmap:invalid-portal-item' || /^layer:un\w+-layer-type$/.test(name ?? ''))
+    // A program of the SDK, or a part of its code, that did not come: it is not asked for again before the page is.
+    if (/^(Runtime|Compile)Error$/.test(name) || /dynamically imported module/i.test(message))
+      return new MapError('sdk-missing', layer);
+    // A scene, or anything else that is not a flat map; another version; then a kind of layer that the SDK does not know.
+    if (
+      /^webmap:(invalid-portal-item|unsupported-version)$/.test(name) ||
+      /^layer:un\w+-layer-type$/.test(name)
+    )
       return new MapError('unsupported', layer);
     if (name === 'identity-manager:not-authorized') return new MapError('forbidden', layer);
     const status = details?.httpStatus;
