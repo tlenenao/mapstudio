@@ -1,9 +1,11 @@
+import { setImmediate as pause } from 'node:timers/promises';
 import { type Definition, protectedLayers, refSchema } from '@mapstudio/core';
 import type { FastifyRequest } from 'fastify';
 import type { createCatalogue } from '../catalogue/store.ts';
 import type { Deployment } from '../deployment.ts';
 import { ApiFailure } from '../failure.ts';
 import { itemsOf, mapsOf, type Rules, refusalsOf } from './check.ts';
+import type { Drawn } from './web-map.ts';
 
 /** The exact versions of the indicators that a definition reads, wherever they are in it. */
 function indicatorsOf(value: unknown, found = new Set<string>()): Set<string> {
@@ -35,16 +37,24 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
     ]);
     return { policies, maps, isWhole, protectedLayers: protectedLayers(indicators), seen: new Map(seen) };
   }
-  function refuse(definition: Definition, rules: Rules, before: Definition | null): void {
-    // The first one: the others are found by the panel.
-    for (const { kind, ...place } of refusalsOf(definition, rules, before))
-      throw new ApiFailure('style-refused', { ...place, kind });
+  async function refuse(definition: Definition, rules: Rules, before: Definition | null): Promise<void> {
+    const passed = new Set<Drawn>();
+    for (const page of definition.pages)
+      for (const block of page.blocks) {
+        if (block.type !== 'map') continue;
+        const one = { ...definition, pages: [{ ...page, blocks: [block] }] };
+        // The first one: the others are found by the panel.
+        for (const { kind, ...place } of refusalsOf(one, rules, before, passed))
+          throw new ApiFailure('style-refused', { ...place, kind });
+        // Two hundred large maps would hold the service for a second.
+        await pause();
+      }
   }
   return {
     /** To call outside a transaction: it waits for the Portal. What it gives judges a change, inside one. */
     async forChange(asked: Asked, next: Definition) {
       const rules = await rulesFor(asked, next, false);
-      return (before: Definition, now: Definition): void => refuse(now, rules, before);
+      return (before: Definition, now: Definition): Promise<void> => refuse(now, rules, before);
     },
     /** `drawnMaps`: the blocks of the file that hold a map. The web maps are read again: they may have changed. */
     async forExport(asked: Asked, definition: Definition, drawnMaps: readonly string[]): Promise<void> {
@@ -54,7 +64,7 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
       if (maps.size === 0) return;
       const rules = await rulesFor(asked, definition, true);
       if (!rules.isWhole) throw new ApiFailure('unavailable', { reason: 'CATALOGUE_CONTENT' });
-      refuse(definition, rules, null);
+      await refuse(definition, rules, null);
     },
   };
 }

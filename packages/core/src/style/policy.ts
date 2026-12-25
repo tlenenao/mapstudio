@@ -1,11 +1,14 @@
 import type { LayerFacts } from '../map/layer.ts';
 import {
   canReadAddress,
+  exactLayer,
+  hostOf,
   isVectorTiles,
   isWholeService,
-  maybeSameHost,
-  sameExactAddress,
   sameLayer,
+  sameTarget,
+  type Target,
+  targetOf,
 } from '../schema/address.ts';
 import { idSchema } from '../schema/common.ts';
 import { fieldSchema, type Indicator } from '../schema/indicator.ts';
@@ -89,19 +92,45 @@ export const signaturesToReview = (
   );
 };
 
+// A list of the catalogue is read once for all the layers of a map, and not once for each.
+function readOnce<T, R>(read: (list: readonly T[]) => R): (list: readonly T[]) => R {
+  const known = new WeakMap<readonly T[], { read: R }>();
+  return (list) => {
+    const found = known.get(list) ?? { read: read(list) };
+    known.set(list, found);
+    return found.read;
+  };
+}
+const byAddress = readOnce((policies: readonly LayerPolicy[]) =>
+  Map.groupBy(policies, ({ layer }) => exactLayer(layer)),
+);
+const policiesAt = (address: string, policies: readonly LayerPolicy[]): readonly LayerPolicy[] => {
+  const exact = exactLayer(address);
+  return exact === null ? [] : (byAddress(policies).get(exact) ?? []);
+};
+const byService = readOnce((policies: readonly LayerPolicy[]) =>
+  Map.groupBy(policies, ({ layer }) => targetOf(layer)?.service),
+);
+const targetsOf = readOnce((layers: readonly ProtectedLayer[]) =>
+  layers.map((one) => ({ one, host: hostOf(one.url), target: targetOf(one.url) })),
+);
+
 /** The policy of the layer at this address: its own, or that of its other door. */
 export function policyFor(address: string, policies: readonly LayerPolicy[]): LayerPolicy | null {
-  if (!canReadAddress(address)) return null;
+  const target = targetOf(address);
+  if (!target) return null;
   return (
-    policies.find(({ layer }) => sameExactAddress(address, layer)) ??
-    policies.find(({ layer }) => canReadAddress(layer) && sameLayer(address, layer)) ??
+    policiesAt(address, policies)[0] ??
+    byService(policies)
+      .get(target.service)
+      ?.find(({ layer }) => sameLayer(address, layer)) ??
     null
   );
 }
 
 // By every policy of this exact address.
 function isSigned(address: string, one: ProtectedLayer, policies: readonly LayerPolicy[]): boolean {
-  const own = policies.filter(({ layer }) => sameExactAddress(address, layer));
+  const own = policiesAt(address, policies);
   return (
     own.length > 0 &&
     own.every(({ showsProtected }) =>
@@ -194,19 +223,32 @@ function sourceProblems(
   const noLeaves = map.sublayers === null || (image && !tiles && list.length === 0);
   const seen = map.url !== null && !tiles && !(image && list.length > 0) ? [map.url] : [];
   const addresses = [...(url === null ? [] : [url]), ...seen, ...list];
+  // A map may hold 1000 addresses, and the catalogue as many protected layers: each address is read once.
+  const services = new Map<string, { address: string; to: Target }[]>();
+  const hosts = new Set<string | null>();
+  for (const address of new Set(addresses)) {
+    const to = targetOf(address);
+    if (!to) hosts.add(hostOf(address));
+    else if (services.has(to.service)) services.get(to.service)?.push({ address, to });
+    else services.set(to.service, [{ address, to }]);
+  }
+  // A null host may be any of them.
+  if (noLeaves) hosts.add(map.url === null ? null : hostOf(map.url));
   let met = false;
   let unknown = false;
   const unreadable = new Map<string, PolicyProblem>();
-  for (const one of layers) {
-    for (const address of addresses) {
-      if (!canReadAddress(address)) unknown ||= maybeSameHost(address, one.url);
-      else if (sameLayer(address, one.url) && !isSigned(address, one, policies)) {
-        const { indicator, name } = one;
-        if (canReadAddress(one.url)) met = true;
-        else unreadable.set(indicator, { path: 'url', kind: 'unreadable-source', indicator, name });
-      }
+  for (const { one, host, target } of targetsOf(layers)) {
+    unknown ||= hosts.size > 0 && (host === null || hosts.has(null) || hosts.has(host));
+    if (target) {
+      met ||= (services.get(target.service) ?? []).some(
+        ({ address, to }) => sameTarget(to, target) && !isSigned(address, one, policies),
+      );
+      continue;
     }
-    if (noLeaves) unknown ||= map.url === null || maybeSameHost(map.url, one.url);
+    const { indicator, name } = one;
+    if (unreadable.has(indicator)) continue;
+    if ([...services.values()].some((all) => all.some(({ address }) => !isSigned(address, one, policies))))
+      unreadable.set(indicator, { path: 'url', kind: 'unreadable-source', indicator, name });
   }
   const problems: PolicyProblem[] = [];
   if (met) problems.push({ path: 'url', kind: 'protected' });

@@ -1,5 +1,4 @@
-import { sameLayer } from '@mapstudio/core';
-import { expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { FORBIDDEN_ITEM, INVALID_TOKEN, json, MISSING_ITEM } from '../testing/service.ts';
 import { createMapReader, webMapOf } from './web-map.ts';
 
@@ -50,12 +49,12 @@ test.each<[string, object, unknown]>([
   [
     'a WMS, whose images may come from elsewhere',
     { layerType: 'WMS', url: 'https://a.example/wms', mapUrl: 'https://b.example/wms' },
-    image('https://a.example/wms', 'https://b.example/wms'),
+    image('https://a.example', 'https://b.example'),
   ],
   [
     'an imagery service',
     { layerType: 'ArcGISImageServiceLayer', url: `${HOST}/Photo/ImageServer` },
-    image(`${HOST}/Photo/ImageServer`),
+    image('https://server.example'),
   ],
   [
     'tiles of several hosts',
@@ -63,10 +62,7 @@ test.each<[string, object, unknown]>([
       ...{ layerType: 'WebTiledLayer', subDomains: ['a', 'b'] },
       templateUrl: 'https://{subDomain}.tiles.example/{level}/{col}/{row}.png',
     },
-    image(
-      'https://a.tiles.example/{level}/{col}/{row}.png',
-      'https://b.tiles.example/{level}/{col}/{row}.png',
-    ),
+    image('https://a.tiles.example', 'https://b.tiles.example'),
   ],
   [
     'prepared tiles',
@@ -84,7 +80,7 @@ test.each<[string, object, unknown]>([
   [
     'drawings beside the address of a WMS',
     { layerType: 'WMS', featureCollection: {}, mapUrl: 'https://b.example/wms' },
-    image('https://b.example/wms'),
+    image('https://b.example'),
   ],
   [
     'drawings beside the address of tiles',
@@ -99,7 +95,7 @@ test.each<[string, object, unknown]>([
   [
     'tiles whose host is written in capitals',
     { layerType: 'WebTiledLayer', subDomains: ['a'], templateUrl: 'https://{SUBDOMAIN}.tiles.example/1' },
-    image('https://a.tiles.example/1'),
+    image('https://a.tiles.example'),
   ],
   [
     'tiles whose host is not said',
@@ -141,7 +137,7 @@ test.each<[string, object, unknown]>([
   [
     'tiles of an item, beside their address',
     { layerType: 'WebTiledLayer', itemId: ITEM, templateUrl: 'https://a.example/1' },
-    image('https://a.example/1'),
+    image('https://a.example'),
   ],
   [
     'a WMS whose images come from its item',
@@ -171,12 +167,70 @@ test.each<[string, object, unknown]>([
       url: 'https://a.example/a.csv',
       later: { from: [`${HOST}/Repairs/FeatureServer/0`] },
     },
-    image('https://a.example/a.csv', `${HOST}/Repairs/FeatureServer/0`),
+    image('https://a.example', `${HOST}/Repairs/FeatureServer/0`),
   ],
   [
     'an address behind a relay',
     { layerType: 'GeoJSON', url: `https://a.example/proxy?${HOST}/Repairs/FeatureServer/0` },
-    image('https://a.example/proxy', `${HOST}/Repairs/FeatureServer/0`),
+    image('https://a.example', `${HOST}/Repairs/FeatureServer/0`),
+  ],
+  [
+    'two addresses behind a relay',
+    { layerType: 'GeoJSON', url: `https://a.example/x?ref=https://b.example/&url=${HOST}/Repairs/MapServer` },
+    image('https://a.example', 'https://b.example', `${HOST}/Repairs/MapServer`),
+  ],
+  [
+    'an address in the path of a relay, or escaped',
+    {
+      layerType: 'GeoJSON',
+      url: `https://a.example/${HOST}/A/MapServer`,
+      more: [`https://a.example/?u=%2568ttps%3A%2F%2Fserver.example/rest/services/B/MapServer`],
+    },
+    image(
+      `https://a.example/${HOST}/A/MapServer`,
+      `${HOST}/A/MapServer`,
+      'https://a.example',
+      'https://server.example/rest/services/B/MapServer',
+    ),
+  ],
+  [
+    'a relay that wants no protocol, beside the file of a map server',
+    { layerType: 'WMS', mapUrl: 'https://a.example/?map=/srv/a.map&u=b.example/rest/services/B/MapServer' },
+    image('https://a.example', 'https://b.example/rest/services/B/MapServer'),
+  ],
+  ...['work\\u0073paceId', 'work%73paceId', 'WORK%2573paceId'].map((word): [string, object, unknown] => [
+    `a table of the server, written ${word}`,
+    {
+      ...{ layerType: 'ArcGISMapServiceLayer', url: `${HOST}/Tools/MapServer` },
+      customParameters: { dynamicLayers: `[{"source":{"dataSource":{"${word}":"w"}}}]` },
+    },
+    UNKNOWN,
+  ]),
+  [
+    'charts, which draw the rows of their layer',
+    {
+      url: `${HOST}/Tools/FeatureServer/0`,
+      charts: [{ series: [{ type: 'barSeries', dataSource: { type: 'layer' } }] }],
+    },
+    [feature(`${HOST}/Tools/FeatureServer/0`)],
+  ],
+  [
+    'a symbol that a service draws',
+    {
+      url: `${HOST}/Tools/FeatureServer/0`,
+      layerDefinition: {
+        drawingInfo: { renderer: { symbol: { url: `${HOST}/Repairs/Map%53erver/export?f=image` } } },
+      },
+    },
+    [feature(`${HOST}/Tools/FeatureServer/0`), ...image(`${HOST}/Repairs/Map%53erver/export`)],
+  ],
+  [
+    'a picture that the layer itself gives',
+    {
+      url: `${HOST}/Tools/FeatureServer/0`,
+      popupInfo: { mediaInfos: [{ value: { sourceURL: `${HOST}/Tools/FeatureServer/0/1/attachments/2` } }] },
+    },
+    [feature(`${HOST}/Tools/FeatureServer/0`)],
   ],
   [
     'pictures and links, which are not rows',
@@ -242,6 +296,17 @@ test.each<[string, unknown]>([
       })),
     ),
   ],
+  [
+    'more than 100 000 letters of addresses',
+    mapWith(
+      ...Array.from({ length: 60 }, (_, i) => layer({ url: `https://a${i}.example/${'a'.repeat(1900)}` })),
+    ),
+  ],
+  ['a layer too deep', mapWith(Array.from({ length: 200 }).reduce((deep) => ({ deep }), {}))],
+  [
+    'a group too deep',
+    mapWith(Array.from({ length: 200 }).reduce((one) => ({ layerType: 'GroupLayer', layers: [one] }), {})),
+  ],
   ['301 layers', mapWith(...Array.from({ length: 301 }, () => layer({})))],
 ])('%s is not a map that was seen', (_, input) => {
   expect(webMapOf(input)).toBe(null);
@@ -296,9 +361,6 @@ test.each<[string, () => Promise<Response>]>([
   ['status 503', async () => new Response('secret-token', { status: 503 })],
   ['the page of a proxy', async () => new Response('<html>secret-token')],
   ['an item without data', async () => new Response('')],
-  ['another kind of item', async () => json({ widgets: {} })],
-  ['more than 4 MB', async () => json({ ...mapWith(), more: 'a'.repeat(4 * 1024 * 1024) })],
-  ['an endless depth', async () => new Response(`{"operationalLayers":${'['.repeat(200_000)}`)],
   ['a failure of the network', async () => Promise.reject(new TypeError('secret-token'))],
 ])('after %s, the map is not seen, and asked again the next time', async (_, answer) => {
   const { fetch, read, warn } = reading(answer);
@@ -308,7 +370,21 @@ test.each<[string, () => Promise<Response>]>([
   expect(warn).toHaveBeenCalledTimes(2);
   expect(JSON.stringify(warn.mock.calls)).not.toMatch(/secret-token|amber/);
 });
-test('20 maps at once for each person: the others wait, and nobody waits for someone else', async () => {
+test.each<[string, object, string]>([
+  ['another kind of item', { widgets: {} }, 'NOT_A_WEB_MAP'],
+  ['more than 4 MB', { ...mapWith(), more: 'a'.repeat(4 * 1024 * 1024) }, 'MAP_TOO_LARGE'],
+  ['more than 100 000 values', { ...mapWith(), more: Array(100_000).fill(0) }, 'MAP_TOO_LARGE'],
+])('%s is not read again and again', async (_, content, reason) => {
+  const { fetch, read, warn } = reading(async () => json(content));
+  expect(await read()).toBe(null);
+  expect(await read()).toBe(null);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(warn).toHaveBeenLastCalledWith({ reason }, 'web map not seen');
+  // An export reads all again.
+  await read(amber, ITEM, true);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+test('5 maps at once for each person: the others wait, and nobody waits for someone else', async () => {
   const release = Promise.withResolvers<void>();
   const { fetch, read } = reading(async (url) => {
     if (!url.includes(ITEM)) await release.promise;
@@ -316,10 +392,10 @@ test('20 maps at once for each person: the others wait, and nobody waits for som
   });
   const all = Array.from({ length: 300 }, (_, i) => read(amber, i.toString(16).padStart(32, '0')));
   expect(await read({ ...amber, username: 'jade' })).not.toBe(null);
-  expect(fetch).toHaveBeenCalledTimes(21);
+  expect(fetch).toHaveBeenCalledTimes(6);
   release.resolve();
   // A flood is not kept waiting.
-  expect((await Promise.all(all)).filter(Boolean)).toHaveLength(220);
+  expect((await Promise.all(all)).filter(Boolean)).toHaveLength(205);
 });
 test('reads again what it keeps when asked to, and keeps the new answer', async () => {
   let layers: unknown[] = [];
@@ -331,22 +407,141 @@ test('reads again what it keeps when asked to, and keeps the new answer', async 
   expect((await read())?.layers).toHaveLength(1);
   expect(fetch).toHaveBeenCalledTimes(2);
 });
-// The service does nothing else meanwhile: 60 000 slashes took 3 seconds.
-test('an address made to be slow is not', () => {
-  const [slashes, dots, zeros] = ['/', '.', '0'].map((sign) => `${sign.repeat(1900)}x`);
-  const start = performance.now();
-  const long = { layerType: 'WebTiledLayer', templateUrl: 'https://{subDomain}', subDomains: [] as string[] };
-  expect(seen(layer({ ...long, subDomains: [`${'/'.repeat(60_000)}x`] }))).toEqual(UNKNOWN);
-  const urls = Array.from({ length: 290 }, (_, i) => [
-    `https://a${i}.example${slashes}`,
-    `https://a${i}${dots}`,
-    `https://a${i}.example/MapServer/${zeros}`,
-    `https://a${i}.example/%${'25'.repeat(900)}41`,
-  ]);
-  for (const kind of [0, 1, 2, 3]) {
-    const map = webMapOf(mapWith(...urls.map((all) => layer({ url: all[kind] }))));
-    for (const { facts } of map?.layers ?? [])
-      for (const url of facts.sublayers ?? []) sameLayer(url, `${HOST}/Repairs/FeatureServer/0`);
+test('an export does not take the answer of a question asked before it', async () => {
+  const release = Promise.withResolvers<void>();
+  let layers: unknown[] = [];
+  const { fetch, read } = reading(async () => {
+    const answer = json(mapWith(...layers));
+    if (layers.length === 0) await release.promise;
+    return answer;
+  });
+  const old = read();
+  layers = [layer({ url: `${HOST}/Repairs/FeatureServer/0` })];
+  expect((await read(amber, ITEM, true))?.layers).toHaveLength(1);
+  release.resolve();
+  expect((await old)?.layers).toHaveLength(0);
+  // The old answer came last, and does not replace the new one.
+  expect((await read())?.layers).toHaveLength(1);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+test('keeps 40 maps for each person', async () => {
+  const { fetch, read } = reading();
+  await read({ ...amber, username: 'jade' });
+  for (let i = 0; i < 41; i++) await read(amber, i.toString(16).padStart(32, '0'));
+  fetch.mockClear();
+  await read(amber, '1'.padStart(32, '0'));
+  await read({ ...amber, username: 'jade' });
+  expect(fetch).toHaveBeenCalledTimes(0);
+  await read(amber, '0'.repeat(32));
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+describe('a layer whose content is in an item', () => {
+  const OTHER = 'd'.repeat(32);
+  const notes = { type: 'Feature Collection', layerType: 'ArcGISFeatureLayer', itemId: OTHER };
+  const wms = { layerType: 'WMS', itemId: OTHER, url: 'https://a.example/wms' };
+  const drawings = { layers: [{ layerDefinition: {}, featureSet: {} }] };
+  test.each<[string, object, object, object, unknown]>([
+    ['drawings', notes, { type: 'Feature Collection', url: null }, drawings, image()],
+    [
+      'drawings beside an address',
+      { ...notes, url: `${HOST}/Tools/FeatureServer/0` },
+      { type: 'Feature Collection' },
+      { layers: [{ url: `${HOST}/Repairs/FeatureServer/0` }] },
+      image(`${HOST}/Tools/FeatureServer/0`, `${HOST}/Repairs/FeatureServer/0`),
+    ],
+    [
+      'drawings of a third item',
+      notes,
+      { type: 'Feature Collection' },
+      { layers: [{ itemId: ITEM }] },
+      UNKNOWN,
+    ],
+    ['a service instead of drawings', notes, { type: 'Feature Service' }, {}, UNKNOWN],
+    ['an item that is not shown', notes, FORBIDDEN_ITEM, FORBIDDEN_ITEM, UNKNOWN],
+    [
+      'a WMS',
+      wms,
+      { type: 'WMS', url: 'https://b.example/wms' },
+      { mapUrl: 'https://c.example/wms' },
+      image('https://a.example', 'https://b.example', 'https://c.example'),
+    ],
+    ['an item that is no identifier', { ...notes, itemId: '../../portals/self' }, {}, {}, UNKNOWN],
+  ])('%s', async (_, one, info, data, expected) => {
+    const { fetch, read } = reading(async (url) =>
+      json(url.includes(ITEM) ? mapWith(layer(one)) : url.includes('/data?') ? data : info),
+    );
+    expect((await read())?.layers).toEqual(expected);
+    for (const [url, init] of fetch.mock.calls) {
+      expect(String(url)).toMatch(
+        /^https:\/\/portal\.example\/portal\/sharing\/rest\/content\/items\/[cd]{32}/,
+      );
+      expect(init).toMatchObject({ redirect: 'error' });
+    }
+  });
+});
+
+// The service answers nobody else meanwhile: a map of 3.9 MB held it for 21 seconds.
+describe('the largest maps never hold the service', () => {
+  const many = <T>(length: number, make: (i: number) => T) => Array.from({ length }, (_, i) => make(i));
+  const file = (...layers: unknown[]) => JSON.stringify(mapWith(...layers));
+  const signs = ['?', '#', '/', '.', '0', '%25', '%2525', '\\', 'http', 'https:/', '{', '=//a&', '\ufdfa'];
+  const hosts = many(50, (i) => `h${i}`);
+  const cases: [string, string][] = [
+    ...signs.map((sign): [string, string] => [
+      `addresses of ${sign}`,
+      file(
+        ...many(50, (i) =>
+          layer({ url: `https://a${i}.example/MapServer/${sign.repeat(1900 / sign.length)}x` }),
+        ),
+      ),
+    ]),
+    [
+      'addresses for 50 hosts',
+      file(
+        ...many(105, (i) => ({
+          ...{ layerType: 'WebTiledLayer', templateUrl: 'https://a.example', subDomains: hosts },
+          urls: many(19, (j) => `https://{subDomain}.${i}x${j}.example/${'?'.repeat(1900)}`),
+        })),
+      ),
+    ],
+    ...['%2525', '%25', '\\u00', 'work', '/', ' ', 'a', '%41'].flatMap((sign): [string, string][] => {
+      const text = sign.repeat(3_900_000 / JSON.stringify(sign).length);
+      return [
+        [`a long text of ${sign}`, file(layer({ text }))],
+        [`a long picture of ${sign}`, file(layer({ popupInfo: `https://a.example/${text}` }))],
+      ];
+    }),
+    ['as many values as allowed', file(layer(Object.fromEntries(many(99_900, (i) => [`key${i}`, `/${i}`]))))],
+    [
+      'as many pictures as allowed',
+      file(layer({ popupInfo: many(99_000, (i) => `https://a.example/${i}/MapServe%7`) })),
+    ],
+    [
+      'groups in groups',
+      `{"operationalLayers":[${'{"layerType":"GroupLayer","layers":['.repeat(30_000)}${']}'.repeat(30_000)}]}`,
+    ],
+  ];
+  /** The longest time, in milliseconds, during which nothing else could run. */
+  async function held(body: string): Promise<number> {
+    const { read } = reading(async () => new Response(body));
+    let longest = 0;
+    let last = performance.now();
+    const look = () => {
+      const now = performance.now();
+      longest = Math.max(longest, now - last);
+      last = now;
+      timer = setImmediate(look);
+    };
+    let timer = setImmediate(look);
+    await read();
+    clearImmediate(timer);
+    return longest;
   }
-  expect(performance.now() - start).toBeLessThan(1000);
+  test.each(cases)('%s', async (_, body) => {
+    let time = await held(body);
+    // Another program may have slowed the first ones.
+    for (let again = 0; again < 2 && time >= 100; again++) time = Math.min(time, await held(body));
+    expect(time).toBeLessThan(100);
+  });
 });

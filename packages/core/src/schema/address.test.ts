@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { canReadAddress, isWholeService, maybeSameHost, sameExactAddress, sameLayer } from './address.ts';
+import { canReadAddress, hostOf, isWholeService, sameExactAddress, sameLayer } from './address.ts';
 
 const URL = 'https://gis.example/server/rest/services/Atelier/Repairs/FeatureServer/3';
 const OTHER = 'https://gis.example/server/rest/services/Atelier/Tools/FeatureServer/3';
@@ -99,14 +99,10 @@ test.each([
   expect(sameLayer(URL, address)).toBe(false);
 });
 test('hosts are compared for the addresses that cannot be read', () => {
-  const wms = 'https://GIS.example.:8443/wms?map=100%';
-  expect(maybeSameHost(wms, URL)).toBe(true);
-  expect(maybeSameHost('https://geo.example/wms', URL)).toBe(false);
+  expect(hostOf('https://GIS.example.:8443/wms?map=100%')).toBe(hostOf(URL));
+  expect(hostOf('https://geo.example/wms')).toBe('geo.example');
   // No host to compare: in doubt, the same.
-  for (const bad of ['', 'repairs', 'ftp://geo.example/wms']) {
-    expect(maybeSameHost(bad, URL)).toBe(true);
-    expect(maybeSameHost(URL, bad)).toBe(true);
-  }
+  for (const bad of ['', 'repairs', 'ftp://geo.example/wms']) expect(hostOf(bad)).toBe(null);
 });
 test('a service is not one of its layers', () => {
   expect(isWholeService(URL.replace('FeatureServer/3', 'MapServer'))).toBe(true);

@@ -25,7 +25,7 @@ export const MAX_BYTES = 2 * 1024 * 1024;
 
 type Change = { id: string; label: string; patches: JsonPatch[] };
 /** Throws when a change may not be written. */
-type Check = (before: Definition, now: Definition) => void;
+type Check = (before: Definition, now: Definition) => Promise<void>;
 type Row = { id: string; revision: number; definition: unknown; layout: FrozenLayout | null };
 
 // A failure here is that of the service, never `invalid`: the person sent nothing wrong. The log names the row, and
@@ -165,7 +165,7 @@ export function createStore({
       } catch (error) {
         throw error instanceof DefinitionError ? new ApiFailure('invalid') : error;
       }
-      if (check) check(base, next);
+      if (check) await check(base, next);
       else if (drawsOther(base, next)) return { next };
       const change = { id: request.changeId, label: request.label, patches: request.patches };
       await writeRevision(trx, user, id, revision + 1, change, next, request.layout ?? undefined);

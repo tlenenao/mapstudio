@@ -65,15 +65,15 @@ function onlyHides(setting: LayerSetting, old: LayerSetting | undefined, isSameM
  * What the policies refuse in the maps of a definition, one at a time.
  * `before`: the definition that a save changes. Only what is new is judged then: a policy that came later must not
  * stop the typing, and a map that was not seen loses no work. Null for an export, which judges everything.
+ * `passed`: many blocks may show one web map, and what passed once passes again.
  */
 export function* refusalsOf(
   definition: Definition,
   { policies, protectedLayers, maps, seen }: Rules,
   before: Definition | null,
+  passed = new Set<Drawn>(),
 ): Generator<Refusal> {
   const known = new Map(before && mapsOf(before).map((map) => [map.id, map]));
-  // Many blocks may show one web map: what passed once passes again.
-  const passed = new Set<Drawn>();
   for (const map of mapsOf(definition)) {
     const { id: block, webmap, layers = [] } = map;
     const old = known.get(block);

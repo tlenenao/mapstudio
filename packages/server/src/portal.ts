@@ -23,17 +23,21 @@ export async function askPortal(
 }
 
 /**
- * The answers of the Portal, kept 5 minutes. `answers`: how many. `atOnce`: questions at the same time. Beyond,
- * `unavailable`: a flood must not reach the Portal. `isFresh`: asks again, and keeps the new answer. Null is not kept, nor a failure, whose message stays here.
+ * The answers of the Portal, kept 5 minutes. `answers`: how many. `share`: how many of them for one owner.
+ * `atOnce`: questions at the same time. Beyond, `unavailable`: a flood must not reach the Portal.
+ * `isFresh`: asks again, even if a question is waiting, whose answer may be older.
+ * Null is not kept, nor a failure, whose message stays here.
  */
 export function createMemory<T>({
   now,
   answers,
   atOnce,
+  share,
 }: {
   now: () => Date;
   answers: number;
   atOnce: number;
+  share?: { answers: number; of: (key: string) => string };
 }): (key: string, ask: () => Promise<T | null>, isFresh?: boolean) => Promise<T | null> {
   const kept = new Map<string, { answer: T; at: number }>();
   const asked = new Map<string, Promise<T | null>>();
@@ -45,19 +49,26 @@ export function createMemory<T>({
     if (!isFresh && known && age >= 0 && age < KEPT_MS) return known.answer;
     kept.delete(key);
     const current = asked.get(key);
-    if (current) return current;
+    if (current && !isFresh) return current;
     if (asked.size >= atOnce) throw new ApiFailure('unavailable', { reason: 'PORTAL_BUSY' });
-    const question = ask()
+    let isLast = false;
+    const question: Promise<T | null> = ask()
       .catch((error) => {
         // Without the message, which may hold anything the Portal sent.
         throw new ApiFailure('unavailable', { reason: reasonOf(error) });
       })
-      .finally(() => asked.delete(key));
+      .finally(() => {
+        isLast = asked.get(key) === question;
+        if (isLast) asked.delete(key);
+      });
     asked.set(key, question);
     const answer = await question;
-    if (answer) {
+    if (answer && isLast) {
+      kept.delete(key);
       kept.set(key, { answer, at: start });
       // The oldest first: a Map keeps the order of insertion.
+      const mine = share ? [...kept.keys()].filter((one) => share.of(one) === share.of(key)) : [];
+      if (share && mine.length > share.answers) kept.delete(mine[0] as string);
       if (kept.size > answers) kept.delete(kept.keys().next().value as string);
     }
     return answer;

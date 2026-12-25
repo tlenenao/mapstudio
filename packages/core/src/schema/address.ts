@@ -44,8 +44,10 @@ export const isLayerAddress = (address: string): boolean => LAYER.test(address) 
 // Without looking back, the time would grow as the square of the length.
 const withoutDots = (host: string) => host.replace(/(?<!\.)\.+$/, '');
 
-// What an address leads to, or null when nobody can say.
-const target = remember((address: string): { service: string; layer: string | null } | null => {
+/** `layer`: null for the whole service. */
+export type Target = { service: string; layer: string | null };
+/** What an address leads to, or null when nobody can say. */
+export const targetOf = remember((address: string): Target | null => {
   if (address.length > MAX_LENGTH) return null;
   try {
     let text = address;
@@ -78,7 +80,7 @@ const target = remember((address: string): { service: string; layer: string | nu
 });
 
 /** Whether `sameLayer` knows what this address leads to: a service of maps or of features, or one of its layers. */
-export const canReadAddress = (address: string): boolean => target(address) !== null;
+export const canReadAddress = (address: string): boolean => targetOf(address) !== null;
 
 /**
  * One name for each layer, however its address is written: `http`, port, case, slashes, escapes, what comes before
@@ -86,19 +88,20 @@ export const canReadAddress = (address: string): boolean => target(address) !== 
  * address that cannot be read is only itself.
  */
 export function layerId(address: string): string {
-  const found = target(address);
+  const found = targetOf(address);
   return found ? `${found.service}/${found.layer ?? ''}` : address.replace(/(?<!\/)\/+$/, '');
 }
 
 /** Whether it is a service, or a door that shows all its layers. */
-export const isWholeService = (address: string): boolean => target(address)?.layer === null;
+export const isWholeService = (address: string): boolean => targetOf(address)?.layer === null;
 
 /** Whether it is a service of vector tiles, or its style, written plainly. */
 export const isVectorTiles = (address: string): boolean =>
   isPlainAddress(address) &&
   /\/rest\/services\/(?:[^/]+\/)+VectorTileServer(?:\/resources\/styles(?:\/root\.json)?)?$/i.test(address);
 
-const hostOf = remember((address: string): string | null => {
+/** The host of an address, readable or not, without its port. Null: it may be any host. */
+export const hostOf = remember((address: string): string | null => {
   try {
     const { protocol, hostname } = new URL(address);
     return /^https?:$/.test(protocol) ? withoutDots(hostname) : null;
@@ -106,12 +109,6 @@ const hostOf = remember((address: string): string | null => {
     return null;
   }
 });
-/** Whether two addresses, readable or not, may be on one host. In doubt, true. The port makes no difference. */
-export function maybeSameHost(a: string, b: string): boolean {
-  const [one, two] = [hostOf(a), hostOf(b)];
-  return one === null || two === null || one === two;
-}
-
 /**
  * Whether two addresses MAY lead to the same rows. To refuse, never to allow: in doubt, true.
  * `http`, port, case, slashes, escapes, query, what comes before `/services`, `MapServer` or `FeatureServer` make no
@@ -120,14 +117,19 @@ export function maybeSameHost(a: string, b: string): boolean {
  * name of the same host nor another service on the same data can be seen.
  */
 export function sameLayer(a: string, b: string): boolean {
-  const [one, two] = [target(a), target(b)];
-  if (!one || !two) return true;
-  return one.service === two.service && (one.layer === null || two.layer === null || one.layer === two.layer);
+  const [one, two] = [targetOf(a), targetOf(b)];
+  return !one || !two || sameTarget(one, two);
 }
+export const sameTarget = (one: Target, two: Target): boolean =>
+  one.service === two.service && (one.layer === null || two.layer === null || one.layer === two.layer);
+
+/** One writing for each address of a layer that a map may hold. Null for any other address. */
+export const exactLayer = (address: string): string | null =>
+  LAYER.test(address) ? canonical(address) : null;
 
 /**
  * Whether two addresses are one and the same, but for the case of the host, the default port and the escapes of
  * letters. For what a signature allows. False if one is not that of a layer that a map may hold.
  */
 export const sameExactAddress = (a: string, b: string): boolean =>
-  isLayerAddress(a) && isLayerAddress(b) && canonical(a) === canonical(b);
+  exactLayer(a) !== null && exactLayer(a) === exactLayer(b);

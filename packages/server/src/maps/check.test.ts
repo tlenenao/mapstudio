@@ -222,6 +222,31 @@ test('many maps, layers and indicators are judged at once', () => {
     'map-2',
   ]);
 });
+// One map holds the service until it is judged.
+test('the largest map is judged in less than 100 ms, whatever the catalogue', () => {
+  const many = <T>(length: number, make: (i: number) => T) => Array.from({ length }, (_, i) => make(i));
+  const address = (i: number) => `${HOST}/Large/FeatureServer/${i}`;
+  const readable = many(1500, (i) => ({
+    ...{ url: address(i < 200 ? i : 5000 + i), indicator: `i${i}`, name: 'Pannes', threshold: 5 },
+  }));
+  // Nobody can read the last ones: each may be any layer.
+  const unreadable = readable.map((one, i) => ({ ...one, url: `https://h${i}.example/x` }));
+  const showsProtected = many(50, (i) => ({ indicator: `i${i}`, threshold: 5 }));
+  const policies = many(500, (i) => ({ ...POLICY, layer: address(i), showsProtected }));
+  const maps = [
+    webMap([{ key: 'a', facts: { url: null, sublayers: many(1000, address) } }]),
+    webMap([{ key: 'a', facts: { url: null, sublayers: many(1000, (i) => `https://s${i}.example`) } }]),
+    webMap(many(300, (i) => feature(`k${i}`, address(i)))),
+  ];
+  for (const map of maps)
+    for (const protectedLayers of [readable, unreadable]) {
+      const asked = rules({ seen: new Map([[MAP, map]]), protectedLayers, policies });
+      const start = performance.now();
+      refusalsOf(page({}), asked, null).next();
+      const time = performance.now() - start;
+      expect(time).toBeLessThan(100);
+    }
+});
 test('a key is given back within the limits of an answer', () => {
   const long = new Map([[MAP, webMap([feature('é/~'.repeat(100), REPAIRS)])]]);
   const [refusal] = atExport(page({}), { seen: long, protectedLayers: PROTECTED });
