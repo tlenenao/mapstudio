@@ -842,6 +842,28 @@ describe('what real servers answer', () => {
     expect(points[0]?.spread?.q1).toBeCloseTo(1);
   });
 
+  // The data of a file, behind a map service: `count` of a field also counts the rows where it is empty.
+  test.each<[(number | null)[], number | null]>([
+    [[4, null, null, 2], 3],
+    [[null, null], null],
+    [[4, 2], 3],
+  ])('an empty value never enters a mean, whatever the server counts: %j', async (cells, mean) => {
+    const plain = describedAs({}, { supportsPercentileStatistics: undefined });
+    const rows = values(cells);
+    const answer = layerOf(rows, plain, (body, { params }) => {
+      if (params.outStatistics)
+        for (const { attributes } of body.features as { attributes: Json }[]) attributes.c = attributes.n;
+      return body;
+    });
+    serve((call, index) =>
+      call.params.where === 'wait_min IS NULL'
+        ? { features: [{ attributes: { c: cells.filter((cell) => cell === null).length } }] }
+        : answer(call, index),
+    );
+    const { total, points } = await run(WAIT_TIME, byZone);
+    expect([total, points[0]]).toEqual([mean, expect.objectContaining({ value: mean })]);
+  });
+
   test('the codes of a field are shown with the names that the layer gives them', async () => {
     const fields = (description.fields as Json[]).map((field) =>
       field.name === 'zone_code'

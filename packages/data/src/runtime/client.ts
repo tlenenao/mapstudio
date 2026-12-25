@@ -244,6 +244,7 @@ export function createDataClient({
   // What the layers can do, in memory only. `fingerprint` reads it again each time.
   const known = new Map<string, LayerCapabilities>();
   const shareLayer = createShare<LayerCapabilities>(false);
+  const shareEmpty = createShare<boolean>(true);
   // A block and its reference ask for the same rows at once. What is shown is always read again.
   const shareRows = createShare<ComputeInput>(false);
   const shareEntities = createShare<readonly EntityRow[]>(true);
@@ -353,6 +354,19 @@ export function createDataClient({
       },
     );
   }
+  /**
+   * Whether the server counts the empty values of a field too, as it does for the data of a file: a mean would be
+   * wrong without a sign. Asked once, and only of a layer without percentiles: a file has none.
+   */
+  const countsEmpty = (url: string, layer: LayerCapabilities, field: string, signal: AbortSignal) =>
+    shareEmpty(`${url} ${field}`, signal, async (stop) => {
+      const outStatistics = JSON.stringify([
+        { statisticType: 'count', onStatisticField: field, outStatisticFieldName: 'c' },
+      ]);
+      const params = { ...everyRow(layer), where: `${field} IS NULL`, outStatistics };
+      const [row] = rowsOf(await send(`${url}/query`, params, stop));
+      return row !== undefined && countOf(project(row, ['c']), 'c') > 0;
+    });
   function gather(
     indicator: Indicator,
     asked: DataRequest,
@@ -372,9 +386,23 @@ export function createDataClient({
     const key = JSON.stringify([indicator, request, today, timeZone, except]);
     return shareRows(key, signal, (stop) =>
       reading(url, stop, async (layer, inner) => {
-        const plan = planRequest(indicator, request, layer, scope, except);
-        if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
-        const tables = await load(url, layer, plan.queries, inner);
+        const planFor = (able: LayerCapabilities) => {
+          const plan = planRequest(indicator, request, able, scope, except);
+          if (plan.kind === 'refused') throw new DataError('refused', plan.reason);
+          return plan;
+        };
+        const read = async (able: LayerCapabilities) => {
+          const plan = planFor(able);
+          return { plan, tables: await load(url, able, plan.queries, inner) };
+        };
+        const { queries } = planFor(layer);
+        const averaged = queries.flatMap(({ shape, measure }) =>
+          shape !== 'rows' && (measure.kind === 'sum' || measure.kind === 'mean') ? measure.field : [],
+        );
+        const empty = layer.percentiles
+          ? []
+          : await Promise.all([...new Set(averaged)].map((field) => countsEmpty(url, layer, field, inner)));
+        const { plan, tables } = await read(empty.includes(true) ? { ...layer, statistics: false } : layer);
         const queriedAt = new Date(now()).toISOString();
         const { domains } = layer;
         return { indicator, request, plan, tables, domains, updatedAt: updatedAt(layer), queriedAt };
