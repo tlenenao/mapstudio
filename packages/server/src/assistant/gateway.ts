@@ -29,8 +29,6 @@ export type Provider = {
 export type Outcome = { text: string; usage: Usage; isValid: boolean };
 
 const MAX_TIME = 20_000;
-// Whoever writes sentences only has more freedom. The action comes with a later task.
-const isWriting = (can: readonly string[]) => can.length === 1 && can[0] === 'write-text';
 
 /**
  * One call of the provider. Yields the explanation as it comes, then returns the whole text as it was received: the
@@ -55,7 +53,7 @@ export async function* takeTurn(
   const pieces = provider.ask(
     {
       ...{ turn, messages: messagesOf(turn), schema: replyJsonSchema(context) },
-      temperature: isWriting(context.can) ? 0.4 : 0.1,
+      temperature: 0.1,
     },
     either,
   );

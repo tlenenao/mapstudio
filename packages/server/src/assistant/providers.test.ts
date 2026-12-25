@@ -9,15 +9,15 @@ const PORTAL = 'https://open.example/portal';
 const settings: Record<'free' | 'ollama' | 'production', AssistantSettings> = {
   free: {
     ...{ provider: 'mistral-free', url: null, key: KEY, model: '' },
-    ...{ openPortals: [PORTAL], agreement: false, perDay: 200 },
+    ...{ openPortals: [PORTAL], agreement: false },
   },
   ollama: {
     ...{ provider: 'ollama', url: 'http://localhost:11434/v1', key: null, model: 'model-1' },
-    ...{ openPortals: [], agreement: false, perDay: 200 },
+    ...{ openPortals: [], agreement: false },
   },
   production: {
     ...{ provider: 'production', url: 'https://model.example/v1', key: KEY, model: 'model-1' },
-    ...{ openPortals: [], agreement: true, perDay: 200 },
+    ...{ openPortals: [], agreement: true },
   },
 };
 type Name = keyof typeof settings;
@@ -134,6 +134,22 @@ test.each<[string, Partial<AssistantSettings>, string]>([
   for (const value of ['model.example', 'api.mistral.ai', 'secret', KEY])
     expect(message).not.toContain(value);
 });
+
+test.each([
+  ...['169.254.169.254', '169.254.0.1:8443', '2852039166', '0xa9fea9fe', '169.254.169.254.'],
+  ...['[fe80::1]', '[febf::1]', '[::ffff:169.254.169.254]'],
+])('production never asks an address of the link itself: %s', (host) => {
+  const message = refusal(() => made('production', { url: `https://${host}/v1` }));
+  expect(message).toContain('link-local');
+  expect(message).not.toContain(host);
+});
+test.each(['10.0.0.1', '192.168.1.7:8443', '169.253.1.1', '[fd00::1]', '[fec0::1]', 'model'])(
+  'production may be a server of the organisation: %s',
+  async (host) => {
+    const { url } = await send(made('production', { url: `https://${host}/v1` }));
+    expect(url).toBe(`https://${host}/v1/chat/completions`);
+  },
+);
 
 test.each(['http://localhost:11434/v1', 'http://127.0.0.1:11434/v1', 'http://ollama:11434/v1/'])(
   'a model on this machine: %s',

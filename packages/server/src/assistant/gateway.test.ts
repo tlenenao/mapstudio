@@ -200,9 +200,6 @@ test('what a provider receives: the turn, its messages, the schema of this page'
   const call = await callFor(turn);
   expect(call).toMatchObject({ turn, messages: messagesOf(turn), temperature: 0.1 });
   expect(JSON.stringify(call.schema)).toContain('"main-1"');
-  // Added to the actions by a later task.
-  const can = ['write-text'] as unknown as AssistContext['can'];
-  expect((await callFor(turnOf({ context: sampleContext({ can }) }))).temperature).toBe(0.4);
 });
 
 test('the messages of a turn: rules, exchanges, page, request', () => {

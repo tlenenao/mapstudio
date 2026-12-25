@@ -1,3 +1,4 @@
+import { BlockList, isIPv6 } from 'node:net';
 import { ConfigurationError } from '../config.ts';
 import { createChat } from './chat.ts';
 import type { Provider } from './gateway.ts';
@@ -11,7 +12,6 @@ export type AssistantSettings = {
   model: string;
   openPortals: readonly string[];
   agreement: boolean;
-  perDay: number;
 };
 
 const FREE_URL = 'https://api.mistral.ai/v1';
@@ -33,6 +33,16 @@ const isOnHere = (address: string) => {
   const { hostname } = new URL(address);
   // A name without a dot is a container beside this one. An IPv6 address has no dot either.
   return hostname === '127.0.0.1' || /^[a-z0-9_-]+$/.test(hostname);
+};
+// Those of the machine itself, as the one that gives the secrets of a server in a cloud. Never a model. A server of the
+// organisation, at a private address, may be one.
+const LINK_LOCAL = new BlockList();
+LINK_LOCAL.addSubnet('169.254.0.0', 16);
+LINK_LOCAL.addSubnet('fe80::', 10, 'ipv6');
+const isLinkLocal = (address: string) => {
+  // `URL` writes an IPv4 address in one way only, and an IPv6 one in brackets.
+  const host = new URL(address).hostname.replace(/^\[|\]$/g, '');
+  return LINK_LOCAL.check(host, isIPv6(host) ? 'ipv6' : 'ipv4');
 };
 // Any other sign is an error of `fetch` whose message holds the header.
 const isKey = (key: string | null): key is string => key !== null && /^[\x21-\x7e]+$/.test(key);
@@ -64,6 +74,7 @@ export function createProvider(
         refuse(
           'the address of the provider must start with https://, without credentials, query or fragment',
         );
+      if (isLinkLocal(place)) refuse('the address of the provider must not be link-local');
       if (!model) refuse('the provider needs the name of a model');
       if (!isKey(key)) refuse('the provider needs a key, in one word');
       return chat(place, key);

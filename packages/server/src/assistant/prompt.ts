@@ -2,7 +2,7 @@ import { type AssistContext, type Reply, shapesFor } from '@mapstudio/core';
 import type { Message, Turn } from './gateway.ts';
 
 /** Written in the log of each call: to be raised after any change of what follows. */
-export const PROMPT_VERSION = '3';
+export const PROMPT_VERSION = '4';
 
 type Actions = Extract<Reply['result'], { kind: 'act' }>['actions'];
 const act = (say: string, actions: Actions): Reply => ({
@@ -89,7 +89,7 @@ Chiffres et faits
 - Un choix est toujours un texte libre.
 - Si aucune phrase permise ne répond, dis en texte libre que les données de la page ne le disent pas.
 
-Si ta réponse est refusée, tu reçois la liste des problèmes : "code", et "path", l’endroit dans ta réponse. Corrige-la et renvoie l’objet entier. Codes : not-json, schema (clé ou valeur non permise), figure (nombre écrit dans un texte), unknown-hole (trou inconnu), unknown-dimension, no-date (indicateur sans date), claim (phrase sur les données qui n’est pas permise, ou mêlée à un texte libre), too-long.`;
+Si ta réponse est refusée, tu reçois la liste des problèmes : "code", et "path", l’endroit dans ta réponse. Corrige-la et renvoie l’objet entier. Codes : not-json, schema (clé ou valeur non permise), figure (nombre écrit dans un texte), unknown-hole (trou inconnu), unknown-dimension, no-date (indicateur sans date).`;
 
 // The same for every turn and every page: nothing of the data comes in it.
 const SYSTEM = [

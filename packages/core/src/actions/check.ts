@@ -15,8 +15,6 @@ export const replyProblemSchema = z.enum([
   'unknown-dimension',
   // A grouping by time, a period or a comparison, for an indicator without a date.
   'no-date',
-  'claim',
-  'too-long',
 ]);
 /** `path`: a JSON pointer. Never the text that was received: this goes back to the model. */
 export type Problem = { code: z.infer<typeof replyProblemSchema>; path: string };
