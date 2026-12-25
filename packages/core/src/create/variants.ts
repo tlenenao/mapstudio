@@ -296,6 +296,13 @@ function formOf(question: Question, input: ChartInput, mayBeAlone: boolean): Cha
 // The data show the total, but it is that of the only masked group.
 const givesAway = ({ result }: ChartInput) => result.points.filter(({ masked }) => masked).length === 1;
 
+/** What a chart that is not a map shows, and of which groups. */
+function barsOf(block: Block): string | null {
+  if (block.type !== 'chart' || block.data.from !== 'catalogue' || block.kind.endsWith('-map')) return null;
+  const { indicator, groupBy } = block.data.request;
+  return JSON.stringify([indicator, groupBy.kind === 'dimension' ? groupBy.dimension : groupBy.kind]);
+}
+
 /**
  * The page once every answer is there, by identifier of block; one that is missing has failed. Await
  * `prepareCharts` before, with every form: only the loaded ones are chosen. The requests stay the same.
@@ -322,7 +329,14 @@ export function settle({ definition, wants }: Variant, results: ReadonlyMap<stri
   };
   const page = pageOf(definition);
   const blocks = page.blocks.flatMap((block) => settled(block) ?? []);
-  return { ...definition, pages: [{ ...page, blocks }] };
+  // A map without contours became bars, as the chart beside it.
+  const repeats = (block: Block) => {
+    const role = Object.hasOwn(wants, block.id) ? wants[block.id] : undefined;
+    const bars = barsOf(block);
+    if (!role?.optional || role.question !== 'where' || bars === null) return false;
+    return blocks.some((other) => other !== block && barsOf(other) === bars);
+  };
+  return { ...definition, pages: [{ ...page, blocks: blocks.filter((block) => !repeats(block)) }] };
 }
 
 /** `today` is not needed: the last whole period is found again each time the page is opened. */

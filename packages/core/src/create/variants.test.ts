@@ -320,6 +320,20 @@ test('a single place among others is drawn in a form that its data allow', () =>
   expect(chart).toMatchObject({ type: 'chart' });
   expect(chart?.type === 'chart' && chartRefusal(chart.kind, input)).toBeNull();
 });
+test('a map without contours does not repeat the bars beside it', () => {
+  const variant = first([
+    want('hero', 'figure'),
+    want('main', 'chart', { question: 'against' }),
+    want('side', 'map', { question: 'where', optional: true }),
+  ]);
+  const input = inputOf(resultOf());
+  expect(dataOf(variant.definition).map(({ id }) => id)).toEqual(['hero-1', 'main-1', 'side-1']);
+  const definition = settle(variant, new Map(['hero-1', 'main-1', 'side-1'].map((id) => [id, input])));
+  expect(dataOf(definition).map(({ id }) => id)).toEqual(['hero-1', 'main-1']);
+  // Alone, it stays.
+  const alone = first([want('hero', 'figure'), want('side', 'map', { question: 'where', optional: true })]);
+  expect(dataOf(settle(alone, new Map([['side-1', input]]))).at(-1)).toMatchObject({ id: 'side-1' });
+});
 test('settling changes neither the variant nor its requests, and the page stays valid', () => {
   for (const choice of CHOICES)
     for (const variant of variantsOf(choice, CATALOGUE)) {
