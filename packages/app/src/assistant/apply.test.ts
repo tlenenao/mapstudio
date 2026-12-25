@@ -1,4 +1,5 @@
 import {
+  ACTION_NAMES,
   type Action,
   type Block,
   blocksOfSlot,
@@ -248,7 +249,10 @@ describe('an action does what the panel, the button or the keyboard does', () =>
     expect(store.getState().history.definition).toEqual(base);
   });
   it('covers every action that is applied', () => {
-    expect([...new Set(CASES.map(([, action]) => action.do))].sort()).toEqual([...APPLIED].sort());
+    const ofPage = ['create', 'set-template', 'set-density', 'set-theme', 'set-format'];
+    const tested = new Set([...CASES.map(([, action]) => action.do), ...ofPage]);
+    expect([...tested].sort()).toEqual([...ACTION_NAMES].sort());
+    expect([...APPLIED].sort()).toEqual([...ACTION_NAMES].sort());
   });
   it('changes nothing by itself, and names the blocks that it touches', () => {
     const before = structuredClone(base);
@@ -402,9 +406,9 @@ describe('an action that is refused', () => {
     ],
     ['an unknown entity', { do: 'set-entity', target: 'main-1', entity: 'e9' }],
     ['an entity that the indicator does not know', { do: 'set-entity', target: 'stock-1', entity: 'e1' }],
-    ['the page, not written yet', { do: 'set-period', target: 'page', period: { kind: 'year', year: 2024 } }],
-    ['the entity of the page', { do: 'set-entity', target: 'page', entity: 'e1' }],
-    ['the format', { do: 'set-format', format: 'square' }],
+    ['an unknown entity, for the page', { do: 'set-entity', target: 'page', entity: 'e9' }],
+    ['an unknown template', { do: 'set-template', template: 'nothing@1' }],
+    ['an unknown skin', { do: 'set-theme', theme: 'nothing@1' }],
   ])('%s', (_, action) => {
     expect(applierOf(action, base, toolsOf())).toEqual(impossible);
     // Nor with others.

@@ -12,6 +12,7 @@ import {
   type Fact,
   type Indicator,
   parseDefinition,
+  type Variant,
   withoutInvisible,
 } from '@mapstudio/core';
 import { draw } from '../blocks/advice.ts';
@@ -29,6 +30,7 @@ import type { VersionState } from '../data/useBlockData.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import { clampSpan, moveBlock, removeBlocks, resizeBlock } from '../editor/placement.ts';
 import { labels } from '../texts/assistant.ts';
+import { PAGE_APPLIERS, setPageEntity, setPagePeriod } from './page-actions.ts';
 
 /** What tells the name of a block. */
 export type Names = {
@@ -42,22 +44,24 @@ export type Tools = Names & {
   entities: ReadonlyMap<string, Entity>;
   facts: ReadonlyMap<string, Fact>;
   newId: () => string;
+  /** The form of each block once its data are there. Without it, the first form of each question. */
+  settle?: (variant: Variant) => Definition;
 };
 export type Applied = { label: string; blocks: readonly string[]; recipe: (draft: Definition) => void };
 export type Refused = { refused: 'gone' | 'impossible' };
 
-type Named<N extends ActionName> = Extract<Action, { do: N }>;
+export type Named<N extends ActionName> = Extract<Action, { do: N }>;
 // Null: impossible. The blocks that the action names are there.
-type Applier<A extends Action> = (action: A, definition: Definition, tools: Tools) => Applied | null;
+export type Applier<A extends Action> = (action: A, definition: Definition, tools: Tools) => Applied | null;
 
 const offered = (ref: string, { settings }: Names) => settings.indicators.find((one) => refOf(one) === ref);
-function indicatorOf(ref: string, tools: Names): Indicator | undefined {
+export function indicatorOf(ref: string, tools: Names): Indicator | undefined {
   const version = tools.versions?.get(ref);
   return offered(ref, tools) ?? (version?.status === 'ready' ? version.indicator : undefined);
 }
 // Undefined: the panel would not offer it, or `prepareCharts` did not load it yet.
 const formOf = (kind: string) => availableCharts().find((one) => one === kind);
-const clean = (text: string) => withoutInvisible(text).replace(/\s+/g, ' ').trim();
+export const clean = (text: string) => withoutInvisible(text).replace(/\s+/g, ' ').trim();
 // Without words that can be seen, a block of data is called by its indicator.
 export function named(block: Block, tools: Names): string {
   const bare: Block = JSON.parse(
@@ -86,7 +90,8 @@ const onRequest = (id: string, label: string, change: (request: DataRequest) => 
   },
 });
 
-const APPLIERS: { [N in ActionName]?: Applier<Named<N>> } = {
+const APPLIERS: { [N in ActionName]: Applier<Named<N>> } = {
+  ...PAGE_APPLIERS,
   'add-data': ({ as, indicator: ref, slot, kind }, _, tools) => {
     const indicator = offered(ref, tools);
     // A key figure has no form to choose.
@@ -185,8 +190,8 @@ const APPLIERS: { [N in ActionName]?: Applier<Named<N>> } = {
       request.compare = compare;
     });
   },
-  // Of a block only. `page` is not one.
   'set-period': ({ target, period }, definition, tools) => {
+    if (target === 'page') return setPagePeriod(period, definition, tools);
     const fields = fieldsOf(target, definition, tools);
     if (!fields?.indicator?.date) return null;
     return onRequest(target, labels.period(fields.name, period), (request) => {
@@ -194,6 +199,7 @@ const APPLIERS: { [N in ActionName]?: Applier<Named<N>> } = {
     });
   },
   'set-entity': ({ target, entity: key }, definition, tools) => {
+    if (target === 'page') return setPageEntity(key, definition, tools);
     const fields = fieldsOf(target, definition, tools);
     if (!fields?.indicator) return null;
     if (key === null)
@@ -246,8 +252,8 @@ const withoutRows = (definition: Definition): Definition => ({
  */
 export function applierOf(action: Action, definition: Definition, tools: Tools): Applied | Refused {
   if (blocksNamedBy(action).some((id) => !blockOf(definition, id))) return { refused: 'gone' };
-  const applier = APPLIERS[action.do] as Applier<Action> | undefined;
-  const applied = applier?.(action, definition, tools);
+  const applier = APPLIERS[action.do] as Applier<Action>;
+  const applied = applier(action, definition, tools);
   if (!applied) return { refused: 'impossible' };
   const { next, patches } = edit(definition, applied.recipe);
   if (patches.length === 0 || !isValid(withoutRows(next))) return { refused: 'impossible' };

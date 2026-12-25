@@ -1,4 +1,4 @@
-import type { ChartKind, Compare, GroupBy, Period, SlotId } from '@mapstudio/core';
+import type { Angle, ChartKind, Compare, GroupBy, Period, SlotId } from '@mapstudio/core';
 import type { WrittenRole } from '../blocks/data-blocks.ts';
 import type { DataBlock } from '../data/bindings.ts';
 import type { Span } from '../editor/placement.ts';
@@ -13,6 +13,17 @@ const written: Record<WrittenRole, string> = {
   subtitle: 'sous-titre',
   body: 'texte',
   takeaways: 'à retenir',
+};
+
+export const angles: Record<Angle, string> = {
+  overview: 'vue d’ensemble',
+  change: 'évolution',
+  comparison: 'comparaison',
+  ranking: 'classement',
+  place: 'répartition par lieu',
+  figure: 'chiffre clé',
+  portrait: 'portrait',
+  reference: 'référence complète',
 };
 
 function periodText(period: Period): string {
@@ -53,5 +64,11 @@ export const labels = {
   // Its name is not in the definition, and its code says nothing to a person.
   entity: (name: string) => `Changer l’entité de « ${name} »`,
   noEntity: (name: string) => `Ne plus limiter « ${name} » à une entité`,
+  pagePeriod: (period: Period) => `Période de la page : ${periodText(period)}`,
+  pageEntity: 'Changer l’entité de la page',
+  noPageEntity: 'Ne plus limiter la page à une entité',
+  // `missing`: the angle that was asked for, and that this subject cannot have.
+  create: (subject: string, angle: Angle, missing: Angle | null) =>
+    `Remplacer toute la page, textes compris, par « ${subject} » : ${angles[angle]}${missing ? ` (« ${angles[missing]} » n’est pas possible pour ce thème)` : ''}`,
   several: (count: number) => `${count} changements de l’assistant`,
 };
