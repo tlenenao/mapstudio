@@ -125,7 +125,7 @@ test.describe('the access', () => {
     await page.goto('/');
     await signIn(page);
     await expect(heading(page, 'Bibliothèque')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Gérer les sujets et les indicateurs' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /^Gérer les/ })).toHaveCount(0);
     await page.goto('/admin');
     await expect(heading(page, 'Vous n’avez pas accès à cet écran')).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(0);
@@ -768,7 +768,7 @@ test.describe('the policies of the layers', () => {
   test('only for who may change the settings, from the library too', async ({ page }) => {
     await page.goto('/');
     await signIn(page);
-    await page.getByRole('link', { name: 'Gérer les sujets et les indicateurs' }).click();
+    await page.getByRole('link', { name: 'Gérer les politiques des couches' }).click();
     await expect(page.getByRole('tab')).toHaveText(['Politiques des couches']);
     await says(page, /^Aucune politique pour l’instant/);
   });
