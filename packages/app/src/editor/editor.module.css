@@ -123,6 +123,10 @@
   outline: calc(2px / var(--ms-zoom)) solid var(--ms-color-focus);
   outline-offset: calc(2px / var(--ms-zoom));
 }
+/* The map under it takes the pointer. */
+.scaled:has([data-moving]) .frame[aria-pressed="true"] {
+  pointer-events: none;
+}
 .overlay[data-read-only] .frame {
   cursor: default;
 }
@@ -149,6 +153,10 @@
   inset: calc(7px / var(--ms-zoom));
   border: calc(2px / var(--ms-zoom)) solid var(--ms-color-primary);
   background: var(--ms-color-surface);
+}
+/* The map that is moved goes up to its own corner. */
+.scaled:has([data-moving]) .handle {
+  display: none;
 }
 .mark {
   position: absolute;
