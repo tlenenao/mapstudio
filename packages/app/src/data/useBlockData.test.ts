@@ -632,6 +632,70 @@ describe('in a page', async () => {
       resolve(south);
       await tab.expectShown({ status: 'ready', loaded: { result: { total: 7 }, shapes: south } });
     });
+    test('bars that become a map wait for them: nothing is said to be missing meanwhile', async () => {
+      tab.show(map(2024, {}, 'bar'));
+      await tab.expectShown(total(240));
+      const { promise, resolve } = Promise.withResolvers<ZoneShapes>();
+      tab.shapes.mockReturnValue(promise);
+      tab.show(map(2024));
+      await vi.waitFor(() => expect(tab.shapes).toHaveBeenCalled());
+      await settle();
+      expect(tab.last()).toEqual({ status: 'loading' });
+      const north = contours('north');
+      resolve(north);
+      await tab.expectShown({ status: 'ready', loaded: { result: { total: 240 }, shapes: north } });
+    });
+    describe('one small map for each series', () => {
+      const many = (count: number): ZoneShapes => ({
+        zoning: 'zone',
+        zones: Array.from({ length: count }, (_, i) => ({ code: `${i}`, name: '', rings: [[]] })),
+      });
+      const small = (splitBy: object = { kind: 'dimension', dimension: 'outcome', limit: 5 }) => {
+        const definition = map(2024, { splitBy });
+        const [block] = pageOf(definition).blocks;
+        if (block?.type === 'chart') block.options.multiples = true;
+        return definition;
+      };
+      const refused = { status: 'error', message: texts.data.tooManyMaps, isLasting: true };
+      const groupings = () =>
+        tab.run.mock.calls.map(([, request]) => (request as { groupBy: object }).groupBy);
+      test('too many zones for two of them: refused before any figure is read', async () => {
+        tab.shapes.mockResolvedValue(many(1501));
+        tab.show(small());
+        await tab.expectShown(refused);
+        expect(tab.run).not.toHaveBeenCalled();
+      });
+      test('too many series: they are counted alone first, and nothing else is read', async () => {
+        tab.shapes.mockResolvedValue(many(1001));
+        tab.run.mockResolvedValue({ points: [{}, {}, {}] } as DataResult);
+        tab.show(small({ kind: 'time', unit: 'month' }));
+        await tab.expectShown(refused);
+        expect(groupings()).toEqual([{ kind: 'time', unit: 'month' }]);
+      });
+      test('few enough: the figures follow, and a few zones need no count', async () => {
+        tab.shapes.mockResolvedValue(many(1500));
+        tab.show(small());
+        await tab.expectShown(total(240));
+        expect(groupings()).toMatchObject([{ dimension: 'outcome' }, { dimension: 'zone' }]);
+        tab.close();
+        tab = open();
+        tab.shapes.mockResolvedValue(many(250));
+        tab.show(small());
+        await tab.expectShown(total(240));
+        expect(groupings()).toMatchObject([{ dimension: 'zone' }]);
+      });
+      test('contours or a count that failed do not hold the figures', async () => {
+        tab.shapes.mockRejectedValue(new DataError('denied'));
+        tab.show(small());
+        await tab.expectShown({ ...total(240), failed: [texts.data.noShapes(texts.data.errors.denied)] });
+        tab.close();
+        tab = open();
+        tab.shapes.mockResolvedValue(many(1000));
+        tab.run.mockRejectedValueOnce(new DataError('refused'));
+        tab.show(small());
+        await tab.expectShown(total(240));
+      });
+    });
     test('that failed are said beside the figures, and are the only ones asked again', async () => {
       const { noShapes, errors } = texts.data;
       tab.shapes.mockRejectedValue(new DataError('denied'));
@@ -656,11 +720,12 @@ describe('in a page', async () => {
     test('too detailed: another try would change nothing', async () => {
       tab.shapes.mockRejectedValue(new DataError('refused', 'too-detailed'));
       tab.show(map(2024));
-      const message = 'Ce découpage est trop détaillé pour une carte schématique.';
+      const message =
+        'Ce découpage est trop détaillé pour une carte schématique. Choisissez un regroupement en zones moins nombreuses.';
       await tab.expectShown({ failed: [texts.data.noShapes(message)], isLasting: true });
     });
     test.each([
-      ['a zoning without contours', byZone, false, 'noContours'],
+      ['a zoning without contours', byZone, false, 'askContours'],
       [
         'groups that are not zones',
         { groupBy: { kind: 'dimension', dimension: 'outcome', limit: 5 } },

@@ -572,6 +572,10 @@ export const texts = {
       `${name ? `L’indicateur « ${name} »` : 'Un indicateur associé'} n’est pas affiché. ${cause}`,
     noShapes: (cause: string) => `Les contours de la carte n’ont pas pu être lus. ${cause}`,
     noContours: 'Ce découpage n’a pas de contours : il ne peut pas être dessiné sur une carte.',
+    askContours:
+      'Ce découpage n’a pas de contours. Choisissez un autre regroupement, ou demandez ces contours à la personne qui gère MapStudio.',
+    tooManyMaps:
+      'Il y a trop de zones pour un petit graphique par série. Décochez cette case, ou choisissez un regroupement en zones moins nombreuses.',
     notZones: 'Une carte se dessine à partir de zones : choisissez un regroupement par territoire.',
     errors: {
       aborted: 'La lecture des données a été interrompue.',
@@ -597,7 +601,8 @@ export const texts = {
       'too-many-rows': 'Cette demande porte sur trop de données. Choisissez une période plus courte.',
       'too-many-entities':
         'La liste des territoires est trop longue pour être lue. Choisissez un autre découpage.',
-      'too-detailed': 'Ce découpage est trop détaillé pour une carte schématique.',
+      'too-detailed':
+        'Ce découpage est trop détaillé pour une carte schématique. Choisissez un regroupement en zones moins nombreuses.',
       'entities-denied': 'Vous n’avez pas accès à la liste des territoires.',
       'others-not-computable': 'Le groupe « Autres » ne peut pas être calculé. Augmentez la limite.',
       'split-not-computable': 'Ce croisement ne peut pas être calculé. Choisissez une autre répartition.',

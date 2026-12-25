@@ -1,5 +1,5 @@
 // Small maps drawn like any other chart, from contours that are already projected and simplified.
-import { contrastRatio, type SvgNode } from '../../schema/index.ts';
+import { contrastRatio, MAX_SHAPES, type SvgNode } from '../../schema/index.ts';
 import { classesFor } from '../classes.ts';
 import {
   ASCENT,
@@ -520,8 +520,12 @@ function itemsOf(
   }
   const plain = (label: string): LegendItem => ({ mark: 'none', label });
   const near = hidden > 0 ? [nearText(hidden)] : [];
-  return [...texts.map(plain), ...items, ...[...absentOf(input, panels[0] as Panel), ...near].map(plain)];
+  const beside = [...protectedIn(input), ...absentOf(input, panels[0] as Panel), ...near];
+  return [...texts.map(plain), ...items, ...beside.map(plain)];
 }
+// One map for each series was asked for. Neither their number nor their names.
+const protectedIn = ({ result, options }: ChartInput) =>
+  options.multiples && result.seriesMasked ? ['Séries protégées : carte de l’ensemble'] : [];
 
 // ---- Page
 
@@ -1203,7 +1207,7 @@ function describeMaps(input: ChartInput): string {
     none != null && `Non renseigné : ${write(none)}.`,
     masked > 0 && `${count(masked, 'valeur protégée', 'valeurs protégées')}.`,
     missing > 0 && `${count(missing, 'zone non disponible', 'zones non disponibles')}.`,
-    ...absent.map((text) => `${text}.`),
+    ...[...protectedIn(input), ...absent].map((text) => `${text}.`),
     near > 0 && `Au moins ${nearText(near)}.`,
     // One protected value would be the total minus the others.
     masked === 0 &&
@@ -1257,13 +1261,11 @@ const drawLocator = (input: ChartInput) => {
   };
 };
 
-// Of all the maps of a chart: more would take a large part of what a document can hold.
-const MOST = 3000;
 const contourProblems = (input: ChartInput, maps: number): ChartProblem[] => {
   const zones = zonesOf(input);
   if (zones.length === 0) return ['needs-zones'];
-  if (zones.length > MOST) return ['too-many-zones'];
-  return zones.length * maps > MOST ? ['too-many-maps'] : [];
+  if (zones.length > MAX_SHAPES) return ['too-many-zones'];
+  return zones.length * maps > MAX_SHAPES ? ['too-many-maps'] : [];
 };
 const isHidden = (point: ReturnType<typeof pointsOf>[number]) => 'masked' in point && point.masked === true;
 // Why no zone has a value to show, when some groups have one.

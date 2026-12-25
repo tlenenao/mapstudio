@@ -728,6 +728,18 @@ test('one map for each period, with the same classes and one legend', () => {
   // Without a second grouping, the only map.
   expect(draw(input(RATE, {}, { multiples: true }))).toEqual(draw(input(RATE)));
 });
+test('one map for each series, all of them protected: the total says so, without their number', () => {
+  const hidden = { ...COUNT, split: { kind: 'time' as const, unit: 'month' as const }, series: [] };
+  const given = input({ ...hidden, seriesMasked: true }, {}, { multiples: true });
+  const says = 'Séries protégées : carte de l’ensemble';
+  expect(textsOf(draw(given))).toContain(says);
+  expect(describeChart('schematic-map', given)).toContain(`${says}.`);
+  // No series was asked for, or there is none.
+  for (const other of [input({ ...hidden, seriesMasked: true }), input(hidden, {}, { multiples: true })]) {
+    expect(words(draw(other))).not.toMatch(/Séries/);
+    expect(describeChart('schematic-map', other)).not.toMatch(/Séries/);
+  }
+});
 test('the forms of « where », flat colours first', () => {
   expect(adviseCharts('where', input(RATE, {}, { highlight: 'Z01' }))).toEqual([
     'schematic-map',

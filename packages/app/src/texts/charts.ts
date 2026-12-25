@@ -90,6 +90,7 @@ export const chartTexts = {
     highlight: 'Choisissez-le dans « Mettre en avant ».',
     event: 'Ajoutez-le dans « Repères ».',
     onePanel: 'Décochez « Un petit graphique par série ».',
+    codes: 'Demandez à la personne qui gère MapStudio d’accorder les codes des données et de la carte.',
     again: 'Choisissez de nouveau cette forme.',
     reload: 'Appuyez sur « Recharger les formes ».',
   },

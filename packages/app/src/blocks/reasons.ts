@@ -92,7 +92,15 @@ export function reasonOf(
     case 'masked-values':
       return { fix: date && 'longer' };
     case 'needs-entity':
-      return { why: 'shown', fix: 'highlight' };
+      return {
+        why: 'shown',
+        fix:
+          options.highlight !== null || result.points.some(({ value }) => value !== null)
+            ? 'highlight'
+            : date && 'longer',
+      };
+    case 'codes-differ':
+      return { fix: 'codes' };
     case 'too-many-maps':
       return { fix: 'onePanel' };
     case 'not-loaded':

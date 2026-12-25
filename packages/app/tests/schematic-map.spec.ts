@@ -271,6 +271,73 @@ for (const count of [300, 800])
     await expect(limit).toHaveValue('50');
     await expect(map(page, /^Graphique en barres\. .* 49.valeurs\. .*Autres : /)).toBeVisible();
   });
+test('bars that become a map, with slow contours: a wait, and never a lack', async ({
+  page,
+  portal,
+  service,
+}) => {
+  service.seed(ID, pageWith(['bar']));
+  await open(page);
+  await expect(map(page, /^Graphique en barres\. /)).toBeVisible();
+  const late = Promise.withResolvers<void>();
+  let isAsked = false;
+  portal.before = (_url, params) => {
+    if (params.returnGeometry !== 'true') return undefined;
+    isAsked = true;
+    return late.promise;
+  };
+  await select(page);
+  await settings(page)
+    .getByRole('button', { name: /Question$/ })
+    .click();
+  await page.getByRole('option', { name: 'Où ?', exact: true }).click();
+  await expect.poll(() => isAsked).toBe(true);
+  await expect(map(page, /^Graphique en barres\. /)).toHaveCount(0);
+  await expect(page.getByText(/contour des zones/)).toHaveCount(0);
+  late.resolve();
+  await expect(map(page, /^Carte schématique\. .* 2 valeurs protégées\./)).toBeVisible();
+});
+test('one small map for each series of 2,000 zones: refused at once, without reading the figures', async ({
+  page,
+  portal,
+  service,
+}) => {
+  manyZones(portal, 2000, 4);
+  const definition = pageWith([
+    'schematic-map',
+    { splitBy: { kind: 'dimension', dimension: 'outcome', limit: 5 } },
+  ]);
+  const [block] = pageOf(definition).blocks;
+  if (block?.type === 'chart') block.options.multiples = true;
+  service.seed(ID, definition);
+  await open(page);
+  await select(page);
+  await expect(settings(page).getByText(texts.data.tooManyMaps).first()).toBeVisible();
+  await expect(
+    sheet(page)
+      .getByText(/trop de zones/)
+      .first(),
+  ).toBeVisible();
+  expect(figures(portal)).toEqual([]);
+  // What to do is there.
+  const box = settings(page).getByRole('checkbox', { name: 'Un petit graphique par série' });
+  await expect(box).toBeChecked();
+  await expectAccessible(page);
+});
+test('a map of one zone, before it is chosen: the setting that it names is there', async ({
+  page,
+  service,
+}) => {
+  service.seed(ID, pageWith(['locator-map']));
+  await open(page);
+  await expect(map(page, /Il faut choisir l’entité à montrer/)).toBeVisible();
+  await select(page);
+  await settings(page)
+    .getByRole('button', { name: /Mettre en avant$/ })
+    .click();
+  await page.getByRole('option', { name: 'Indigo', exact: true }).click();
+  await expect(map(page, /Indigo, parmi \d zones\.$/)).toBeVisible();
+});
 test('too many zones: a sentence, and no part of a map', async ({ page, portal, service }) => {
   portal.tables[ZONES.source.layerUrl] = Array.from({ length: 2001 }, (_, i) => ({
     ...{ OBJECTID: i + 1, code: `C${i}`, name: `Zone ${i}`, sector_code: 'S1', residents: 1 },
@@ -295,7 +362,7 @@ test('a zoning without contours: the block says why, and nothing is asked', asyn
   service.seed(ID, pageWith(['schematic-map']));
   await open(page);
   await select(page);
-  await expect(settings(page).getByText(texts.data.noContours).first()).toBeVisible();
+  await expect(settings(page).getByText(texts.data.askContours).first()).toBeVisible();
   expect(contours(portal)).toEqual([]);
 });
 test('codes written in another way: the map says so, with one of each side', async ({
