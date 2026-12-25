@@ -523,9 +523,16 @@ test('a group in a narrow frame is written smaller, and once cut still says that
   const result = resultOf({ points: [...groups(30, 20, 25), shared], total: 87 });
   const texts = (width: number) => textsOf(draw('bar', result, width, 40)).join(' ');
   expect(texts(60)).toContain(shared.label);
+  // On two lines, although nine rows of two lines would not fit.
+  const nine = resultOf({ points: [...groups(9, 8, 7, 6, 5, 4, 3, 2), shared], total: 56 });
+  const narrow = draw('bar', nine, 38, 40);
+  expect(textsOf(narrow).join(' ')).toContain(shared.label);
+  expect(faults(narrow, 38, 40)).toEqual([]);
   shared.label = 'Émeraude, Indigo, Ochre et Turquoise ensemble';
   expect(texts(34)).not.toContain(shared.label);
-  expect(texts(34)).toMatch(/Émer.*… ensemble/);
+  expect(texts(34)).toMatch(/… ensemble/);
+  // Not even the last word fits: no drawing, rather than the number of four under the name of one.
+  expect(texts(20)).not.toMatch(/Éme/);
 });
 test('several groups that share a value are one mark, with their label', () => {
   const shared = { key: 'G1', label: 'B et C ensemble', value: 12, members: ['G1', 'G2'] };

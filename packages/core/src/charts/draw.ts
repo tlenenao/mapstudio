@@ -171,10 +171,12 @@ function beginning(text: string, width: number, measure: Measure, end = ''): str
   }
   return parts.slice(0, low).join('');
 }
+/** Ends the name of several groups that share one number. */
+export const TOGETHER = ' ensemble';
 export function shorten(text: string, width: number, measure: Measure): string {
   if (measure(text) <= width) return text;
   // Without this word, the number of several groups would be read as that of the first one.
-  const group = text.endsWith(' ensemble') && middleCut(text, width, measure);
+  const group = text.endsWith(TOGETHER) && middleCut(text, width, measure, 1);
   if (group) return group.join('');
   const start = beginning(text, width, measure, '…').trimEnd();
   return start !== '' || measure('…') <= width ? `${start}…` : '';
@@ -195,17 +197,17 @@ export function wrap(text: string, width: number, lines: number, measure: Measur
 }
 
 // "Atelier de… nord": the last word is often the one that differs. Null: under three letters before it.
-function middleCut(name: string, width: number, measure: Measure): string[] | null {
+function middleCut(name: string, width: number, measure: Measure, letters = 3): string[] | null {
   const end = `… ${name.slice(name.lastIndexOf(' ') + 1)}`;
   const start = beginning(name, width, measure, end).trimEnd();
-  return start.length < 3 ? null : [start + end];
+  return start.length < letters ? null : [start + end];
 }
-// Names on one line or more. Null: once cut, two different names would read the same.
+// Names on one line or more. Null: once cut, two different names would read the same, or a group as one zone.
 export function namesOf(
   names: readonly string[],
   width: number,
   lines: number,
-  { measure, cutMiddle }: Pick<Pen, 'measure' | 'cutMiddle'>,
+  { measure, cutMiddle, wantsGroups }: Pick<Pen, 'measure' | 'cutMiddle' | 'wantsGroups'>,
 ): string[][] | null {
   const clashing = (written: readonly string[][]) => {
     const read = written.map((name) => name.join('\n'));
@@ -217,6 +219,8 @@ export function namesOf(
   for (const [i, name] of names.entries()) {
     const shown = clashes[i] ? cutMiddle && middleCut(name, width, measure) : written[i];
     if (!shown) return null;
+    const read = shown.join(' ');
+    if (name.endsWith(TOGETHER) && (wantsGroups ? read !== name : !read.endsWith(TOGETHER))) return null;
     result.push(shown);
   }
   return clashing(result).includes(true) ? null : result;

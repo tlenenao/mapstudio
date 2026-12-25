@@ -191,20 +191,23 @@ function horizontal(
   const end = direct ? height : height - line - 0.4 * em;
   const row = Math.min((end - top) / marks.length, line * (pen.isRoomy ? 6.2 : pair ? 3.4 : 2.4));
   if (row < line * (pair && direct ? 2.4 : 1)) return null;
-  const isGrouped = marks.some(({ members }) => members);
-  const labelWidth = Math.min(
-    max(marks.map(({ label }) => pen.measure(label))),
-    (isGrouped ? 0.6 : 0.42) * width,
-  );
-  const names = namesOf(
-    marks.map(({ label }) => label),
-    labelWidth,
-    Math.min(2, Math.floor(row / line)),
-    pen,
-  );
+  const labels = marks.map(({ label }) => label);
+  // The name of a group is long: more room for it, if that keeps it whole.
+  const isGrouped = pen.wantsGroups && marks.some(({ members }) => members);
+  const most = Math.min(max(labels.map((label) => pen.measure(label))), (isGrouped ? 0.6 : 0.42) * width);
+  const names = namesOf(labels, most, isGrouped ? 2 : Math.min(2, Math.floor(row / line)), pen);
   if (!names) return null;
-  const isCut = names.some((lines, i) => marks[i]?.members && lines.join(' ') !== marks[i]?.label);
-  if (isCut && pen.wantsGroups) return null;
+  const labelWidth = isGrouped ? max(names.flat().map((text) => pen.measure(text))) : most;
+  // A name on two lines takes the room of the others when the rows are low.
+  const spare = (end - top - names.flat().length * line) / marks.length;
+  const isUneven = names.some((lines) => lines.length * line > row);
+  if (isUneven && spare < 0) return null;
+  const heights = names.map((lines) => (isUneven ? lines.length * line + spare : row));
+  const bottom = isUneven ? end : top + row * marks.length;
+  const middles = heights.map(
+    (own, i) => top + heights.slice(0, i).reduce((sum, one) => sum + one, 0) + own / 2,
+  );
+  const middleOf = (index: number) => (isUneven ? (middles[index] as number) : top + (index + 0.5) * row);
   const entries = entriesOf(marks, pair);
   const texts = entries.map(({ value }) => format(value));
   const values = entries.map(({ value }) => value);
@@ -219,8 +222,7 @@ function horizontal(
   const { low, high } = axis ?? domain;
   const x = (value: number) => left + ((value - low) / (high - low)) * length;
   const thickness = Math.min((pair ? 0.42 : 0.66) * row, pen.isRoomy && !pair ? 16 : 9);
-  const start = (index: number, side: number) =>
-    top + (index + 0.5) * row + (pair ? side - 1 : -0.5) * thickness;
+  const start = (index: number, side: number) => middleOf(index) + (pair ? side - 1 : -0.5) * thickness;
 
   const { muted } = pen.theme.colors;
   const rectangles = entries.map(({ index, side, value }) => {
@@ -231,7 +233,6 @@ function horizontal(
   const missing = missingOf(marks, pair).map(({ index, side }) =>
     cross(x(0) + 0.6 * em, start(index, side) + thickness / 2, em),
   );
-  const bottom = top + row * marks.length;
   const ticks = axis?.ticks ?? [];
   const grid = ticks.map(({ value }) => `M${round(x(value))},${round(top)}V${round(bottom)}`).join('');
   const nodes = [
@@ -253,7 +254,7 @@ function horizontal(
       ),
     ),
     ...names.flatMap((lines, index) => {
-      const first = top + (index + 0.5) * row - ((lines.length - 1) * line) / 2 + MIDDLE * em;
+      const first = middleOf(index) - ((lines.length - 1) * line) / 2 + MIDDLE * em;
       return lines.map((text, i) => pen.write(0, first + i * line, text));
     }),
   ];
