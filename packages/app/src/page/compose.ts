@@ -486,7 +486,7 @@ export async function composePage(
   return {
     definition,
     document: {
-      version: 1,
+      version: 2,
       title,
       language: 'fr',
       bleed: definition.export.bleed,

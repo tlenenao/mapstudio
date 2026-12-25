@@ -12,7 +12,6 @@ import {
   indicatorsOf,
   MAX_EXPORT_BYTES,
   MAX_RESULTS_BYTES,
-  pageOf,
   sourcesOf,
 } from '@mapstudio/core';
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -78,7 +77,7 @@ function readRequest(body: Buffer) {
   return { name, results, summary: summaryOf(document), document: memberOf(body, 'document') };
 }
 function requireBlocks(definition: Definition, results: EditionResults): void {
-  const blocks = new Set(pageOf(definition).blocks.map(({ id }) => id));
+  const blocks = new Set(definition.pages.flatMap(({ blocks }) => blocks.map(({ id }) => id)));
   if (!results.every(({ block }) => blocks.has(block))) throw new ApiFailure('invalid');
 }
 

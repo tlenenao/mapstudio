@@ -1,7 +1,7 @@
-import { bounded, computedDocumentSchema, dataResultSchema, idSchema } from '../schema/index.ts';
+import { bounded, dataResultSchema, idSchema } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { request, revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.ts';
-import { exportOutputSchema } from './export.ts';
+import { drawnDocumentSchema, exportOutputSchema } from './export.ts';
 
 // An edition: a page frozen with its figures. It never changes.
 
@@ -23,7 +23,7 @@ export const freezeRequestSchema = request(
   z.strictObject({
     name: z.string().trim().min(1).max(120),
     // Of the current revision.
-    document: computedDocumentSchema,
+    document: drawnDocumentSchema,
     results: editionResultsSchema,
   }),
 );

@@ -78,7 +78,7 @@ const files: ComputedDocument['files'] = [
   { id: 'map-1-svg', type: 'image/svg+xml', base64: 'PHN2Zz4=' },
 ];
 const documentOf = (blocks: ComputedBlock[], changes: Partial<ComputedDocument> = {}): ComputedDocument => ({
-  version: 1,
+  version: 2,
   title: 'Bilan',
   language: 'fr',
   bleed: 3,

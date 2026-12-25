@@ -10,7 +10,7 @@ const PDF = () => new Response('%PDF-file', { headers: { 'content-length': '9' }
 const exportOf = (output = 'pdf') => ({
   output,
   document: {
-    ...{ version: 1, title: 'Bilan', language: 'fr', bleed: 0, theme: DEFAULT_THEME },
+    ...{ version: 2, title: 'Bilan', language: 'fr', bleed: 0, theme: DEFAULT_THEME },
     ...{ pages: [{ title: 'Page 1', format: 'square', blocks: [] }], files: [] },
     metadata: {
       author: 'Zoé Exemple',
