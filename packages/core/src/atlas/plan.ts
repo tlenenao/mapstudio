@@ -1,4 +1,5 @@
 import { formatNumber } from '../charts/numbers.ts';
+import type { Indicator } from '../schema/index.ts';
 
 // Null: the data have nothing about it. Its page is there, and the synthesis says so.
 export type AtlasEntity = { code: string; name: string; value: number | null };
@@ -10,6 +11,8 @@ export type AtlasOptions = {
   index: boolean;
   synthesis: boolean;
   decimals: number;
+  // All those that its pages and its synthesis read.
+  indicators: readonly Pick<Indicator, 'disclosureThreshold'>[];
 };
 // Lines on one page.
 export type AtlasCapacity = { summary: number; index: number; synthesis: number };
@@ -18,6 +21,13 @@ export type AtlasPage =
   | { kind: 'summary' | 'index'; rows: readonly { name: string; page: number }[] }
   | { kind: 'synthesis'; rows: readonly { rank: number | null; name: string; value: number | null }[] }
   | { kind: 'entity'; entity: AtlasEntity };
+
+/**
+ * Whether an atlas of these indicators is refused. What hides a small count holds for one page alone (ADR-53): beside
+ * the other pages and their total, a subtraction gives it back. Nothing proves the contrary for a whole atlas.
+ */
+export const isAtlasRefused = (indicators: AtlasOptions['indicators']): boolean =>
+  indicators.some(({ disclosureThreshold }) => disclosureThreshold !== null);
 
 export const MAX_VOLUME_PAGES = 300;
 
@@ -57,9 +67,10 @@ const cut = <T>(rows: readonly T[], size: number): T[][] =>
  */
 export function planAtlas(
   entities: readonly AtlasEntity[],
-  { order, summary, index, synthesis, decimals }: AtlasOptions,
+  { order, summary, index, synthesis, decimals, indicators }: AtlasOptions,
   capacity: AtlasCapacity,
 ): readonly (readonly AtlasPage[])[] {
+  if (isAtlasRefused(indicators)) throw new RangeError('an atlas cannot show data that have a threshold');
   const count = entities.length;
   if (count === 0) return [];
   // Read twice, by a service that gives its rows in pages.

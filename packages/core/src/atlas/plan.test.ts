@@ -1,5 +1,12 @@
 import { expect, test } from 'vitest';
-import { type AtlasEntity, type AtlasOptions, type AtlasPage, MAX_VOLUME_PAGES, planAtlas } from './plan.ts';
+import {
+  type AtlasEntity,
+  type AtlasOptions,
+  type AtlasPage,
+  isAtlasRefused,
+  MAX_VOLUME_PAGES,
+  planAtlas,
+} from './plan.ts';
 
 const capacity = { summary: 40, index: 40, synthesis: 40 };
 const all: AtlasOptions = {
@@ -8,6 +15,7 @@ const all: AtlasOptions = {
   index: true,
   synthesis: false,
   decimals: 0,
+  indicators: [{ disclosureThreshold: null }],
 };
 const none: AtlasOptions = {
   order: { by: 'name' },
@@ -15,6 +23,7 @@ const none: AtlasOptions = {
   index: false,
   synthesis: false,
   decimals: 0,
+  indicators: [],
 };
 const entity = (name: string, value: number | null = null, code = name): AtlasEntity => ({
   code,
@@ -160,6 +169,14 @@ test('an entity without a value has its page, and the synthesis tells it from 0'
     { rank: 2, name: 'b', value: 0 },
     { rank: null, name: 'a', value: null },
   ]);
+});
+
+test('data that have a threshold: no atlas at all, even for one indicator of many and without a synthesis', () => {
+  const indicators = [{ disclosureThreshold: null }, { disclosureThreshold: 5 }];
+  expect(isAtlasRefused(indicators)).toBe(true);
+  expect(isAtlasRefused(all.indicators)).toBe(false);
+  for (const list of [entities(3), []])
+    expect(() => planAtlas(list, { ...none, indicators }, capacity)).toThrow('threshold');
 });
 
 test('an entity given twice is refused: its page would be too', () => {
