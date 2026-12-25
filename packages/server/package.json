@@ -6,6 +6,7 @@
   "dependencies": {
     "@fastify/static": "11.0.0",
     "@mapstudio/core": "workspace:*",
+    "@mapstudio/data": "workspace:*",
     "fastify": "5.12.10",
     "kysely": "0.29.10",
     "pg": "8.23.1",

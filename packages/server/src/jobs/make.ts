@@ -1,0 +1,141 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  type AppSettings,
+  type ComposeRequest,
+  type ComposeResponse,
+  composeRequestSchema,
+  composeResponseSchema,
+  type DataResult,
+  type Definition,
+  type FrozenLayout,
+  type Indicator,
+  type PageTheme,
+  SKINS,
+  themeOf,
+} from '@mapstudio/core';
+import type { FastifyBaseLogger } from 'fastify';
+import type { createCatalogue } from '../catalogue/store.ts';
+import type { Config } from '../config.ts';
+import { ApiFailure } from '../failure.ts';
+import { BlockFailed, readFigures, refsOf } from './data.ts';
+import { JobFailed, type Lease } from './store.ts';
+import type { JobRun } from './worker.ts';
+
+export type MakeDeps = {
+  catalogue: Pick<ReturnType<typeof createCatalogue>, 'offered' | 'read'>;
+  config: Pick<Config, 'portalUrl' | 'trustedUrls' | 'timeZone' | 'renderUrl' | 'deployment'>;
+  fetch: typeof fetch;
+  now: () => Date;
+  log: FastifyBaseLogger;
+  /** Between two tries, while the renderer has no place. */
+  waitMs?: number;
+};
+export type Made = Omit<ComposeResponse, 'definition'> & {
+  definition: Definition;
+  /** By block, its first indicator: aggregated and masked, as the page shows it. */
+  results: Record<string, DataResult>;
+};
+
+// The renderer gives itself 20 seconds, once an A3 page, 60 seconds at most, has left its place.
+const TIMEOUT_MS = 90_000;
+// Its places are those of the exports: 5 minutes of them at most.
+const TRIES = 150;
+// As the editor does for a skin that is gone.
+const FALLBACK = 'editorial@1';
+
+async function composed(request: ComposeRequest, signal: AbortSignal, deps: MakeDeps) {
+  const { config, waitMs = 2000 } = deps;
+  const body = JSON.stringify(request);
+  for (let left = TRIES; left > 0; left--) {
+    const response = await deps
+      .fetch(new URL('/compose', config.renderUrl), {
+        ...{ method: 'POST', headers: { 'content-type': 'application/json' }, body, redirect: 'error' },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
+      })
+      .catch(() => null);
+    signal.throwIfAborted();
+    if (response?.ok) {
+      const { success, data } = composeResponseSchema.safeParse(await response.json().catch(() => null));
+      signal.throwIfAborted();
+      if (success) return data;
+      break;
+    }
+    await response?.body?.cancel();
+    if (response?.status !== 503) break;
+    await sleep(waitMs, undefined, { signal });
+  }
+  throw new JobFailed('render');
+}
+
+/**
+ * A page made without a browser, with the token of the job. Nothing leaves for the renderer but the definition and the
+ * figures that the page shows. No partial page: a block that fails stops it, and names itself.
+ */
+export async function makePage(
+  { definition, layout, run }: { definition: Definition; layout: FrozenLayout | null; run: JobRun },
+  deps: MakeDeps,
+): Promise<Made> {
+  const { catalogue, config, log } = deps;
+  const { signal } = run;
+  const now = deps.now();
+  // The data client only says that there was no token, and the reason counts: the Portal ended the session.
+  let ended: JobFailed | null = null;
+  const noted = async (ask: () => Promise<{ token: string }>) => {
+    try {
+      return await ask();
+    } catch (error) {
+      if (error instanceof JobFailed) ended = error;
+      throw error;
+    }
+  };
+  const lease: Lease = {
+    freshToken: () => noted(() => run.lease.freshToken()),
+    refresh: (rejected) => noted(() => run.lease.refresh(rejected)),
+  };
+  try {
+    await run.step(run.done, 'data');
+    const { zonings, projection, licences, defaultLicence } = config.deployment;
+    // Of the whole catalogue: a page alone does not say what its layers protect.
+    const { thresholds, subjects } = await catalogue.offered(log);
+    const settings: Pick<AppSettings, 'zonings' | 'projection' | 'thresholds' | 'timeZone'> = {
+      ...{ zonings, projection, thresholds, timeZone: config.timeZone },
+    };
+    const indicators = new Map<string, Indicator>();
+    for (const ref of refsOf(definition)) {
+      const [id = '', version] = ref.split('@');
+      const entry = await catalogue.read('indicator', id, Number(version), log).catch((error) => {
+        // The block that names it will fail.
+        if (error instanceof ApiFailure) return null;
+        throw error;
+      });
+      if (entry?.content) indicators.set(ref, entry.content as Indicator);
+    }
+    signal.throwIfAborted();
+    const trustedUrls = [config.portalUrl, ...config.trustedUrls];
+    const { results, entityName } = await readFigures(definition, {
+      ...{ lease, trustedUrls, settings, indicators, now, signal },
+    });
+
+    await run.step(run.done, 'page');
+    const request = composeRequestSchema.parse({
+      ...{ definition, layout, results, timeZone: config.timeZone },
+      theme: themeOf(definition.parameters.theme, SKINS) ?? (themeOf(FALLBACK, SKINS) as PageTheme),
+      metadata: { author: run.author, date: now.toISOString(), revision: run.plan.revision },
+      about: {
+        indicators: [...indicators].map(([ref, { name, sentence, dimensions }]) => ({
+          ...{ ref, name, sentence },
+          dimensions: dimensions.map(({ id, zoning }) => ({ id, zoning })),
+        })),
+        subjects: subjects.map(({ id, name }) => ({ id, name })),
+        ...{ entityName, licences, defaultLicence },
+      },
+    });
+    const answer = await composed(request, signal, deps);
+    return { ...answer, results: Object.fromEntries(results.map(({ block, result }) => [block, result])) };
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof BlockFailed)
+      log.warn({ job: run.id, block: error.block, reason: error.code }, 'page not made');
+    throw ended ?? error;
+  }
+}

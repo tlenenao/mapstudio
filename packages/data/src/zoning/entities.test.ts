@@ -223,6 +223,10 @@ describe('beyond 2,000 entities, in the Worker', () => {
       ),
     );
     expect(made).toMatchObject([{ terminated: true }]);
+    // As in the service, which has none.
+    vi.stubGlobal('Worker', undefined);
+    expect(await read()).toHaveLength(12_000);
+    expect(made).toHaveLength(1);
   });
   test('a code given twice is refused there too', async () => {
     serve([...many(2500), { ...many(1)[0], OBJECTID: 9999 } as LayerRow], { maxRecordCount: 5000 });

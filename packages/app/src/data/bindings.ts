@@ -3,18 +3,15 @@ import {
   type BlockOf,
   type ChartInput,
   type ChartOptions,
-  type DataRequest,
   type DataResult,
   type Definition,
-  type Entity,
-  type Indicator,
   inputOf,
-  MAX_ZONES,
   neutralOptions,
-  type Period,
   pageOf,
   type ZoneShapes,
 } from '@mapstudio/core';
+
+export { type Ask, asksOf } from '@mapstudio/core';
 
 /** A block that asks for data. Not a table typed on the page, which no screen draws yet. */
 export type DataBlock = BlockOf<'kpi' | 'chart' | 'table'>;
@@ -58,63 +55,6 @@ export type BlockData =
 /** What is on the page: the last value while the next one loads. */
 export const shownIn = (data: BlockData | null | undefined): Loaded | undefined =>
   data?.status === 'ready' ? data.loaded : data?.status === 'loading' ? data.previous : undefined;
-
-export type Ask = {
-  role: 'main' | 'with' | 'reference';
-  /** `id@version`. */
-  ref: string;
-  /** Undefined: this version is not read yet. */
-  indicator: Indicator | undefined;
-  /** Without its period nor its entity: they are below, whoever says them. Two blocks that ask the same share it. */
-  request: DataRequest;
-  period: Period;
-  entity: Entity | null;
-};
-
-/** Everything that a block asks for: itself, its other indicators, its reference. */
-export function asksOf(
-  block: Block,
-  { parameters }: Definition,
-  indicators: ReadonlyMap<string, Indicator>,
-): Ask[] {
-  if (!isData(block) || block.data.from !== 'catalogue') return [];
-  const {
-    period = parameters.period,
-    entity = parameters.entity,
-    with: refs,
-    reference,
-    ...asked
-  } = block.data.request;
-  // A zone left out of a map would look like one without data: they are all asked for, and the rows without a zone.
-  if (block.type === 'chart' && block.kind === 'schematic-map' && asked.groupBy.kind === 'dimension')
-    asked.groupBy = { ...asked.groupBy, limit: MAX_ZONES + 1 };
-  // The one of a single map draws nothing: crossed with every zone, it would take long, and protect more of them.
-  if (
-    block.type === 'chart' &&
-    (block.kind === 'locator-map' || (block.kind === 'schematic-map' && !block.options.multiples))
-  )
-    asked.splitBy = null;
-  const ask = (role: Ask['role'], ref: string, changes: Partial<DataRequest> = {}): Ask => ({
-    ...{ role, ref, period, entity, indicator: indicators.get(ref) },
-    request: { ...asked, indicator: ref, with: [], reference: null, ...changes },
-  });
-  const others = refs.map((ref) => {
-    const { measure, date } = indicators.get(ref) ?? {};
-    return ask('with', ref, {
-      ...{ splitBy: null, spread: false },
-      ...(date === null ? { compare: 'none' } : {}),
-      // As the choice of a denominator: only what adds up.
-      ...(measure?.kind === 'count' || measure?.kind === 'sum' ? {} : { normaliseBy: null }),
-    });
-  });
-  const main = asked.indicator;
-  return [
-    ask('main', main),
-    ...others,
-    // Compared with something wider than an entity: without one there is nothing to compare.
-    ...(reference !== null && entity ? [ask('reference', main, { reference })] : []),
-  ];
-}
 
 /** What the author calls an annotation: a line and a zone are of two kinds. */
 export const markOf = (one: ChartOptions['annotations'][number]) => {

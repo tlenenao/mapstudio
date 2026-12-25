@@ -1,3 +1,4 @@
+export { type Ask, asksOf } from './asks.ts';
 export { askFor, isAmongPeers, monthsOf, requestFor, requestsIn, usableOf } from './requests.ts';
 export { indicatorsOf, sourcesOf } from './sources.ts';
 export {
