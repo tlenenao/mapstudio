@@ -37,7 +37,8 @@ export function createAssets({
       .where('owner', '=', user.username)
       .executeTakeFirstOrThrow();
     const room = (await quotas.of(user.username, 'storage-mb', db)) * MB;
-    if (count >= MAX_ASSETS || total + size > room) throw new ApiFailure('asset-quota');
+    if (count >= MAX_ASSETS) throw new ApiFailure('asset-count');
+    if (total + size > room) throw new ApiFailure('asset-quota');
   }
 
   return {

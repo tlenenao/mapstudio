@@ -89,7 +89,7 @@ describeWithDatabase('the quotas', () => {
       return [status, body?.error];
     };
     await set('amber', 0);
-    expect(await send()).toEqual([429, 'export-quota']);
+    expect(await send()).toEqual([403, 'forbidden']);
     await set('amber', 1);
     const file = Promise.withResolvers<Response>();
     const asked = vi.fn();

@@ -80,9 +80,15 @@ halted=
 if [ -n "$running" ]; then
   compose start server
   tries=60
-  until compose exec -T server node -e "fetch('http://127.0.0.1:21000/health', { signal: AbortSignal.timeout(5000) })
-    .then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" </dev/null 2>/dev/null; do
+  until state=$(compose exec -T server node -e "fetch('http://127.0.0.1:21000/health', { signal: AbortSignal.timeout(5000) })
+    .then(async (r) => { console.log(await r.text()); process.exit(r.ok ? 0 : 1); })
+    .catch(() => process.exit(1))" </dev/null 2>/dev/null); do
     tries=$((tries - 1))
+    case "$tries $state" in
+      '0 '*'"database":"ok"'*'"render":"down"'*)
+        fail 'the file is restored and the service reads it, but the renderer is down: start it, or read its log.' \
+          'The former data is still in the database mapstudio_replaced' ;;
+    esac
     [ "$tries" -gt 0 ] || fail 'the file is restored, but the service is not healthy: read its log. An image older' \
       'than the backup refuses to start. The former data is still in the database mapstudio_replaced'
     sleep 1

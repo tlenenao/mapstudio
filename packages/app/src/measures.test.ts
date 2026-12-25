@@ -70,7 +70,7 @@ const fail = (filename: string, message = 'Bilan') =>
 
 test('the page goes to the background: one request holds everything, and is only sent once', async () => {
   module.note('query', 12.5);
-  module.note('variants', 900);
+  module.note('open', 900);
   expect(sent).toEqual([]);
   await turn('hidden');
   expect(sent).toMatchObject([{ path: '/api/measures', init: { method: 'POST', keepalive: true } }]);
@@ -78,7 +78,7 @@ test('the page goes to the background: one request holds everything, and is only
   expect(body).toEqual({
     measures: [
       { name: 'query', ms: 12.5 },
-      { name: 'variants', ms: 900 },
+      { name: 'open', ms: 900 },
     ],
     errors: [],
   });

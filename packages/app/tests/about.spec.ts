@@ -31,6 +31,12 @@ test('says that no audit was made, and claims no conformity', async ({ page }) =
   );
 });
 
+test('says in each part what a person still has to write', async ({ page }) => {
+  await page.goto('/a-propos');
+  for (const [, name] of PARTS)
+    await expect(page.getByRole('region', { name })).toContainText('À compléter ou à relire par une personne');
+});
+
 test('says whom to ask, when no contact is configured', async ({ page }) => {
   await page.goto('/a-propos');
   await expect(page.getByText('Contact : voir la personne qui administre le service')).toBeVisible();

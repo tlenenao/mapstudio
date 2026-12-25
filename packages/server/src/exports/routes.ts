@@ -31,6 +31,7 @@ const LEFT = 'CLIENT_LEFT';
 // Refused as they should be: nothing for the person who looks after the service.
 const NOT_FAILED = new Set<ApiErrorCode>([
   'unauthenticated',
+  'forbidden',
   'not-found',
   'conflict',
   'style-refused',
@@ -177,8 +178,10 @@ export const exportRoutes =
         let body: Buffer | undefined;
         try {
           const present = await store.read(user, id);
-          if ((await countToday(username)) >= (await quotas.of(username, 'exports')))
-            throw new ApiFailure('export-quota');
+          const quota = await quotas.of(username, 'exports');
+          // Tomorrow would change nothing.
+          if (quota === 0) throw new ApiFailure('forbidden');
+          if ((await countToday(username)) >= quota) throw new ApiFailure('export-quota');
           const judged = await judge.forExport(request, present.definition);
           stop.signal.throwIfAborted();
           body = await readOnce(request.raw, request.headers['content-length'], MAX_EXPORT_BYTES);

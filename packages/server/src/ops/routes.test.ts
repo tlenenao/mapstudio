@@ -47,8 +47,8 @@ describeWithDatabase('the supervision', () => {
       databaseBytes: expect.any(Number),
     });
     expect(rest.databaseBytes).toBeGreaterThan(1_000_000);
-    expect(measures).toHaveLength(14);
-    expect(measures[2]).toEqual({ name: 'interaction', count: 0, budget: 200, within: null, p75: null });
+    expect(measures).toHaveLength(8);
+    expect(measures[1]).toEqual({ name: 'interaction', count: 0, budget: 200, within: null, p75: null });
   });
   test('100 measures, 80 of them within 200 ms, over 30 days', async () => {
     await sql`insert into counters values

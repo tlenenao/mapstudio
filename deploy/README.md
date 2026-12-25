@@ -107,7 +107,7 @@ Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes
 
 ## Images
 
-Chaque personne dépose 200 images et 200 Mo au plus (réglable, voir « Quotas »), que la base garde. Pour 15 personnes, prévoir 3 Go dans le volume, et autant dans chaque sauvegarde : une image est déjà compressée. Le service n'en efface aucune pour l'instant, même celle que plus aucune infographie n'utilise ; le nettoyage automatique viendra avec la phase 4.
+Chaque personne dépose 200 images et 200 Mo au plus. Le nombre d'images n'est pas réglable ; les Mo le sont (voir « Quotas »), que la base garde. Pour 15 personnes, prévoir 3 Go dans le volume, et autant dans chaque sauvegarde : une image est déjà compressée. Le service n'en efface aucune pour l'instant, même celle que plus aucune infographie n'utilise ; le nettoyage automatique viendra avec la phase 4.
 
 Voir la place que prend chaque personne :
 
@@ -117,7 +117,7 @@ select owner, count(*), pg_size_pretty(sum(octet_length(bytes))) from assets gro
 SQL
 ```
 
-Quand une personne a atteint sa limite, MapStudio lui dit de prévenir la personne qui le gère. Le seul moyen est alors d'effacer **toutes** ses images : ses infographies les perdent, et elle devra redéposer celles qu'elle veut garder. Sauvegarder d'abord (voir « Sauvegardes »), puis écrire le nom tel que la première commande le donne :
+Quand une personne a atteint sa limite, MapStudio lui dit laquelle, et de prévenir la personne qui le gère. Pour les Mo, relever `storage-mb` suffit (voir « Quotas »). Pour les 200 images, ou si le disque manque de place, il reste à effacer **toutes** ses images : ses infographies les perdent, et elle devra redéposer celles qu'elle veut garder. Sauvegarder d'abord (voir « Sauvegardes »), puis écrire le nom tel que la première commande le donne :
 
 ```sh
 docker compose -f deploy/compose.yaml exec -T database psql --username mapstudio --variable owner='nom.utilisateur' <<'SQL'
@@ -139,7 +139,7 @@ Depuis PostgreSQL 18, les données sont dans un dossier par version majeure : le
 
 ## Quotas
 
-Sans réglage, une personne fait 30 exports par jour et dépose 200 Mo d'images. Avec le droit `settings`, `GET /api/quotas` montre les réglages et `PUT /api/quotas` en change un : `{"username": "", "kind": "exports", "value": 10}` pour tout le monde, le même avec un nom pour une seule personne, dont le réglage passe avant. Genres : `exports` et `storage-mb`. Zéro interdit, `null` retire le réglage. Baisser un quota n'efface rien. Le service accepte un nom inconnu du Portal : vérifier son écriture. Monter `storage-mb` agrandit la base et chaque sauvegarde.
+Sans réglage, une personne fait 30 exports par jour et dépose 200 Mo d'images. Avec le droit `settings`, `GET /api/quotas` montre les réglages et `PUT /api/quotas` en change un : `{"username": "", "kind": "exports", "value": 10}` pour tout le monde, le même avec un nom pour une seule personne, dont le réglage passe avant. Genres : `exports` et `storage-mb`. Zéro interdit, `null` retire le réglage. Le nombre d'images, 200 par personne, n'est pas réglable. Baisser un quota n'efface rien. Le service accepte un nom inconnu du Portal : vérifier son écriture. Monter `storage-mb` agrandit la base et chaque sauvegarde.
 
 ## Mesures anonymes
 
@@ -191,6 +191,8 @@ sh deploy/restore.sh replace 2026-12-24.dump.gz
 ```
 
 **Tout ce qui est dans la base est remplacé par le contenu du fichier.** Le script restaure d'abord le fichier à côté : un fichier tronqué, altéré ou illisible est refusé sans rien arrêter. Il dit ensuite combien de lignes il va effacer et demande de taper le nom de la base ; `--yes` s'en passe. Alors seulement il arrête le service, échange les deux bases, redémarre le service, attend `/health` et efface les anciennes données. Un service déjà arrêté le reste.
+
+Si seul le rendu est arrêté, le script le dit : la restauration est faite et le service lit la base, mais les anciennes données sont gardées. Démarrer le rendu suffit : `docker compose -f deploy/compose.yaml up -d render`.
 
 Si le service ne revient pas, les anciennes données sont encore dans la base `mapstudio_replaced`, que le `replace` suivant effacera. Pour les reprendre :
 

@@ -14,15 +14,13 @@ export function bucketOf(ms?: number): number {
   return (rank < 0 ? EDGES.length : rank) + 1;
 }
 
-export const measureNameSchema = z.enum([
-  ...['open', 'first-map', 'interaction', 'feedback', 'cached', 'query'],
-  ...['map-style', 'first-variant', 'variants'],
-] as const);
+export const measureNameSchema = z.enum(['open', 'interaction', 'query']);
 export type MeasureName = z.infer<typeof measureNameSchema>;
 /** The time given to each one, in milliseconds. */
 export const BUDGETS: Record<MeasureName, (typeof EDGES)[number]> = {
-  ...{ open: 2000, 'first-map': 4000, interaction: 200, feedback: 100, cached: 300, query: 1500 },
-  ...{ 'map-style': 500, 'first-variant': 2000, variants: 5000 },
+  open: 2000,
+  interaction: 200,
+  query: 1500,
 };
 
 /** Where an error of our own code happened. Never its message, which may hold a text of the page. */

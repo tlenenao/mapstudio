@@ -24,6 +24,10 @@
   & p {
     margin: 0 0 var(--ms-space-3);
   }
+  & .todo {
+    padding: var(--ms-space-3);
+    border: 1px dashed currentcolor;
+  }
   & ul {
     margin: 0;
     padding-left: var(--ms-space-5);

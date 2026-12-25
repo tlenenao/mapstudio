@@ -43,7 +43,9 @@ case "$*" in
     esac ;;
   *' df '*) echo 'Filesystem 1024-blocks Used Available Capacity Mounted on'; echo "disk 9 9 \${FREE:-99999999} 9% /" ;;
   ps*) if ! broken stopped; then echo 0123abcd; fi ;;
-  *' node '*) if broken health; then exit 1; fi ;;
+  *' node '*)
+    if broken render; then echo '{"status":"down","database":"ok","render":"down"}'; exit 1; fi
+    if broken health; then exit 1; fi ;;
 esac
 `;
 
@@ -263,6 +265,14 @@ test('replace keeps the former data when the service does not come back', () => 
   const { status, stderr } = sh('restore.sh', ['replace', save(good), '--yes'], { BROKEN: 'health' });
   assert.notEqual(status, 0);
   assert.match(stderr, /mapstudio_replaced/);
+  assert.doesNotMatch(calls(), /drop database mapstudio_replaced;/);
+});
+
+test('replace with the renderer down says so, and accuses neither the file nor the image', () => {
+  const { status, stderr } = sh('restore.sh', ['replace', save(good), '--yes'], { BROKEN: 'render' });
+  assert.notEqual(status, 0);
+  assert.match(stderr, /restored and the service reads it, but the renderer is down/);
+  assert.doesNotMatch(stderr, /image/);
   assert.doesNotMatch(calls(), /drop database mapstudio_replaced;/);
 });
 

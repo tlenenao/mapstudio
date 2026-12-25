@@ -530,7 +530,7 @@ describeWithDatabase('the images of a person', () => {
     sql`insert into assets (id, owner, type, width, height, bytes, sha256, created_at)
       select gen_random_uuid(), ${owner}, 'image/png', 1, 1, convert_to(repeat('x', ${size}::int), 'utf8'), i::text, now()
       from generate_series(1, ${images}::int) i`.execute(database);
-  const full = { status: 409, body: { error: 'asset-quota' } };
+  const full = (error: string) => ({ status: 409, body: { error } });
   test('200 images, even sent together', async () => {
     await fill('bruno', 197, 1);
     const { body } = await send('bruno', png(4, 4));
@@ -558,7 +558,7 @@ describeWithDatabase('the images of a person', () => {
       'rejected',
     ]);
     expect(await count('bruno')).toBe(200);
-    expect(await send('bruno', png(7, 7))).toEqual(full);
+    expect(await send('bruno', png(7, 7))).toEqual(full('asset-count'));
     // One that is there already takes no place.
     expect(await send('bruno', png(4, 4))).toEqual({ status: 201, body });
     expect((await send('chloe', png(7, 7))).status).toBe(201);
@@ -572,6 +572,6 @@ describeWithDatabase('the images of a person', () => {
     // 100 bytes are left.
     expect(png().length).toBeLessThan(100);
     expect((await send('emile', png())).status).toBe(201);
-    expect(await send('emile', png(9, 9))).toEqual(full);
+    expect(await send('emile', png(9, 9))).toEqual(full('asset-quota'));
   });
 });

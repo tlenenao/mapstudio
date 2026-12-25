@@ -11,12 +11,16 @@ const PARTS = [
   ['licences', licences.title],
 ] as const;
 
-function Part({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+type PartProps = { id: string; title: string; todo: string; children: ReactNode };
+function Part({ id, title, todo, children }: PartProps) {
   return (
     <section aria-labelledby={id}>
       <h2 id={id} tabIndex={-1}>
         {title}
       </h2>
+      <p className={styles.todo}>
+        <strong>{texts.todo}</strong> {todo}
+      </p>
       {children}
     </section>
   );
@@ -41,12 +45,12 @@ export default function About(): ReactNode {
         </ul>
       </nav>
       <p>{texts.contact}</p>
-      <Part id="accessibilite" title={accessibility.title}>
+      <Part id="accessibilite" title={accessibility.title} todo={accessibility.todo}>
         {accessibility.paragraphs.map((text) => (
           <p key={text}>{text}</p>
         ))}
       </Part>
-      <Part id="donnees" title={data.title}>
+      <Part id="donnees" title={data.title} todo={data.todo}>
         <p>{data.intro}</p>
         {[data.kept, data.read, data.device, data.time].map(({ title, items }) => (
           <div key={title}>
@@ -59,7 +63,7 @@ export default function About(): ReactNode {
           </div>
         ))}
       </Part>
-      <Part id="licences" title={licences.title}>
+      <Part id="licences" title={licences.title} todo={licences.todo}>
         <p>{licences.intro}</p>
         <dl>
           {licences.items.map(([name, licence]) => (

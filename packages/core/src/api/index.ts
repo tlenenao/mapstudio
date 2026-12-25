@@ -89,8 +89,9 @@ export const apiErrorCodeSchema = z.enum([
   'unreadable',
   // The exports of the day are spent.
   'export-quota',
-  // No room for one more image of the person.
+  // No room for one more image of the person: too many megabytes, which a quota sets, or too many images.
   'asset-quota',
+  'asset-count',
   // Too many exports at this moment: try again soon.
   'busy',
   // The page took too long to make: it would again.

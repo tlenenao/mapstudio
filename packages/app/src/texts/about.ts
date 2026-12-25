@@ -4,8 +4,11 @@ export const texts = {
   intro: 'MapStudio compose des infographies à partir des données de votre Portal ArcGIS.',
   parts: 'Sur cette page',
   contact: 'Contact : voir la personne qui administre le service.',
+  // Only a person can write these. Remove each one once it is done.
+  todo: 'À compléter ou à relire par une personne :',
   accessibility: {
     title: 'Accessibilité',
+    todo: 'l’audit, la déclaration d’accessibilité, l’adresse où signaler un problème et les voies de recours.',
     paragraphs: [
       'L’audit de conformité n’a pas encore été fait. MapStudio ne déclare aucune conformité.',
       'L’objectif est de respecter les règles WCAG 2.1, niveau AA. C’est un objectif, pas un résultat.',
@@ -15,6 +18,7 @@ export const texts = {
   },
   data: {
     title: 'Données personnelles',
+    todo: 'le responsable du traitement, son but et sa base légale, qui reçoit les données, combien de temps elles sont gardées, comment exercer ses droits et à qui se plaindre. Cette partie est à faire relire par la personne chargée de la protection des données.',
     intro:
       'Cette partie décrit ce que fait le logiciel. Elle ne remplace pas l’information que votre organisation vous doit sur vos données.',
     kept: {
@@ -23,6 +27,7 @@ export const texts = {
         'Votre nom d’utilisateur du Portal, à côté de ce que vous créez, modifiez, déposez ou publiez, et des limites réglées pour vous. Votre mot de passe n’est jamais transmis à MapStudio.',
         'Vos infographies, avec les textes et les tableaux que vous y écrivez, leurs versions, et la date de chaque modification.',
         'Les images que vous déposez.',
+        'Les styles de cartes que vous enregistrez, et les groupes avec qui vous les partagez.',
         'Une trace de chaque export réussi : le type de fichier, la date, la révision, votre nom d’utilisateur et une empreinte. Le fichier n’est pas gardé.',
         'Des mesures anonymes : la durée de quelques actions, et l’endroit de notre code où une erreur est arrivée. Ni votre nom, ni un titre, ni une valeur n’en font partie. La base n’en garde que des nombres par jour.',
       ],
@@ -30,7 +35,8 @@ export const texts = {
     read: {
       title: 'Les données de vos couches',
       items: [
-        'Votre navigateur les lit avec vos droits. MapStudio enregistre quelles données montrer, pas leurs valeurs.',
+        'Votre navigateur les lit avec vos droits. MapStudio enregistre quelles données montrer, et non les données elles-mêmes.',
+        'Quelques valeurs restent pourtant dans l’infographie : celles que vous choisissez, par exemple dans un filtre, et, pour une carte, les bornes et les catégories de son style. Un style enregistré les garde aussi.',
         'Pendant un export, les valeurs affichées sur la page passent par MapStudio, qui ne les garde pas.',
         'Le fichier exporté porte votre nom d’utilisateur, la date et la révision dans ses propriétés : pensez-y avant de le diffuser.',
       ],
@@ -54,6 +60,7 @@ export const texts = {
   },
   licences: {
     title: 'Licences',
+    todo: 'la licence de MapStudio, et une relecture de cette liste.',
     intro: 'MapStudio s’appuie sur le travail d’autres personnes. Chaque élément garde sa licence.',
     items: [
       ['Polices Source Sans 3 et Source Serif 4', 'SIL Open Font License 1.1'],
