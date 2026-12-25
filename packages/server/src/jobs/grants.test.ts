@@ -319,6 +319,27 @@ describeWithDatabase('the authorisation of a job, and its tokens', () => {
     await expect((await otherKey.lease(one.id)).freshToken()).rejects.toMatchObject(failure);
     expect((await one.lease.freshToken()).token).toMatch(/^access-/);
   });
+  test('a new run does not take the token that the former run was still asking for', async () => {
+    const { lease, id, grants, oauth } = await granted();
+    const [ask, asked, answered] = [
+      oauth.fetch,
+      Promise.withResolvers<void>(),
+      Promise.withResolvers<void>(),
+    ];
+    oauth.fetch = (async (input, init) => {
+      asked.resolve();
+      await answered.promise;
+      return ask(input, init);
+    }) as typeof fetch;
+    const former = lease.freshToken();
+    await asked.promise;
+    await pool.query("update jobs set author = 'basil' where id = $1", [id]);
+    const next = grants.lease(id).then((run) => run.freshToken());
+    next.catch(() => {});
+    answered.resolve();
+    await former;
+    await expect(next).rejects.toMatchObject({ failure: 'session' });
+  });
   test('the author of the job changed in the database: its token does not open, nor stays in memory', async () => {
     const { lease, id, grants, oauth } = await granted();
     await lease.freshToken();
@@ -373,6 +394,25 @@ describeWithDatabase('the authorisation of a job, and its tokens', () => {
       [runs.id],
     );
     expect(rows).toEqual([{ person: 'amber', detail: { failure: 'switched-off' } }]);
+  });
+  test('started again without the key while the database is down: tried again until no token is left', async () => {
+    const { deps, view, secrets } = await granted();
+    const [select, later] = [database.selectFrom.bind(database), globalThis.setTimeout];
+    let isDown = true;
+    vi.spyOn(database, 'selectFrom').mockImplementation(((table: 'jobs') => {
+      if (isDown) throw new Error('down');
+      return select(table);
+    }) as typeof database.selectFrom);
+    // The minute between two tries.
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) =>
+      later(run, ms === MINUTE ? 20 : ms)) as typeof setTimeout);
+    const off = startService(database, { now: deps.now });
+    await off.app.listen({ port: 0, host: '127.0.0.1' });
+    await expect.poll(() => off.log()).toContain('jobs not stopped');
+    isDown = false;
+    await expect.poll(secrets).toEqual([]);
+    expect(await view()).toMatchObject({ state: 'failed', failure: 'switched-off' });
+    await off.app.close();
   });
   test.each([
     ['done', { state: 'done', result: {} }],
