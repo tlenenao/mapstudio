@@ -431,34 +431,41 @@ test('no line of the grid goes through a name when another place is free', () =>
     expect(lines.some((y) => y < (a.y ?? 0) - 0.1 && y > (a.y ?? 0) - 1.2)).toBe(false);
   }
 });
-test.each(['scatter', 'bubble'] as const)('%s: the grid stops around the names, under the marks', (kind) => {
-  const { nodes } = drawn(kind, related());
-  const root: SvgNode = { tag: 'g', attributes: {}, children: nodes };
-  const { background } = DEFAULT_THEME.colors;
-  const at = nodes.findIndex(
-    ({ tag, attributes: a }) => tag === 'path' && a.fill === background && !a.stroke,
-  );
-  const boxes = (nodes[at]?.attributes.d ?? '').split('Z').slice(0, -1).map(pathPoints);
-  const names = nodesOf(root, 'text').filter(({ children }) => NAMES.includes(children[0] as string));
-  expect(names.length).toBeGreaterThan(3);
-  for (const { attributes: a, children } of names) {
-    const [x, y] = [a.x as number, a.y as number];
-    const width = measureText(children[0] as string, { family: 'Source Sans 3', size: 8, weight: 400 });
-    const holds = boxes.some(
-      (box) =>
-        Math.min(...box.map(([left]) => left)) <= x + 0.01 &&
-        Math.max(...box.map(([right]) => right)) >= x + width - 0.01 &&
-        Math.min(...box.map(([, top]) => top)) < y - 1.5 &&
-        Math.max(...box.map(([, bottom]) => bottom)) > y,
+test.each(['scatter', 'bubble'] as const)(
+  '%s: the grid stops around the names, on any background',
+  (kind) => {
+    const { background, line } = DEFAULT_THEME.colors;
+    const root: SvgNode = { tag: 'g', attributes: {}, children: drawn(kind, related()).nodes };
+    // Nothing hides what is behind, such as a band.
+    expect(nodesOf(root, 'path').filter(({ attributes: a }) => a.fill === background && !a.stroke)).toEqual(
+      [],
     );
-    expect(holds, children[0] as string).toBe(true);
-  }
-  expect(at).toBeLessThan(
-    nodes.findIndex(
-      ({ attributes: a }) => a.fill === DEFAULT_THEME.series[0] || a.stroke === DEFAULT_THEME.series[0],
-    ),
-  );
-});
+    const d = nodesOf(root, 'path').map(({ attributes: a }) => (a.stroke === line ? a.d : ''));
+    const grid = [...d.join('').matchAll(/M([\d.]+),([\d.]+)([HV])([\d.]+)/g)].map(([, x, y, way, end]) => ({
+      ...{ left: Number(x), top: Number(y) },
+      ...(way === 'H'
+        ? { right: Number(end), bottom: Number(y) }
+        : { right: Number(x), bottom: Number(end) }),
+    }));
+    const names = nodesOf(root, 'text').filter(({ children }) => NAMES.includes(children[0] as string));
+    expect(names.length).toBeGreaterThan(3);
+    let stops = 0;
+    for (const { attributes: a, children } of names) {
+      const [x, y] = [a.x as number, a.y as number];
+      const width = measureText(children[0] as string, { family: 'Source Sans 3', size: 8, weight: 400 });
+      const crosses = grid.filter(
+        (o) => o.left < x + width && o.right > x && o.top < y && o.bottom > y - 1.5,
+      );
+      expect(crosses, children[0] as string).toEqual([]);
+      // It goes on after the name.
+      stops += grid.filter(
+        (o) => o.top === o.bottom && o.top < y && o.top > y - 2 && o.left > x + width,
+      ).length;
+      stops += grid.filter((o) => o.left === o.right && o.left > x && o.left < x + width && o.top > y).length;
+    }
+    expect(stops).toBeGreaterThan(0);
+  },
+);
 test('no word of cause, no line through the points', () => {
   for (const kind of ['scatter', 'bubble'] as const) {
     const said = describeChart(kind, related());
@@ -519,6 +526,11 @@ test.each([
   ['an address', ['5 rue haute', '6 rue haute'], 'unread-slices'],
   ['a range that goes back', ['9–5 ans', '10–14 ans'], 'unread-slices'],
   ['a range without anything', ['5 à moins de 5 ans', '5–9 ans'], 'unread-slices'],
+  ['postcodes', ['75001', '75002'], 'unread-slices'],
+  ['postcodes with a name', ['75001 Paris', '75002 Paris'], 'unread-slices'],
+  ['school years', ['3e', '4e', '5ème'], 'unread-slices'],
+  ['ranks', ['1er', '2nd', '3ᵉ'], 'unread-slices'],
+  ['months of a year', ['12-2020', '1-2021'], 'unread-slices'],
 ] as const)('not a pyramid, for the reason that is said: %s', (_, labels, problem) => {
   const input = sliced(...labels);
   expect(chartProblems('pyramid', input)).toEqual([problem]);
@@ -553,6 +565,12 @@ test.each([
   ['[0,5[', '[5,10[', '[10,15['],
   ['[0;0,5[', '[0,5;1[', '[1;1,5['],
   ['[0;4]', '[5;9]', '[10;['],
+  ['-18 ans', '18 à 64 ans', '65 ans et +'],
+  ['−6 mois', '6 à 11 mois', '12 mois et plus'],
+  ['- de 18 ans', '18 à 64 ans', '+ de 64 ans'],
+  ["- d'un an", '1 an et plus'],
+  ['-5 à 0', '0 à 5', '5 et plus'],
+  ['0 à 9 999', '10000 à 19999', '20 000 et plus'],
 ])('ranges that follow each other need no note: %s, %s…', (...labels) => {
   const input = sliced(...labels.toReversed());
   expect(chartProblems('pyramid', input)).toEqual([]);

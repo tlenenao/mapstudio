@@ -84,10 +84,12 @@ test('a line is where its value is', () => {
 test('the mean is that of the groups shown, and is refused beside a single masked one', () => {
   const others: DataPoint = { key: '__others__', label: 'Autres', value: 900 };
   expect(
-    textsOf(draw('bar', resultOf({ points: [...groups(10, 20), others] }), [line('mean')])).join(' '),
+    textsOf(draw('bar', resultOf({ points: [...groups(10, 20), others] }), [line('mean')], 180, 120)).join(
+      ' ',
+    ),
   ).toContain('Moyenne simple, non pondérée, des valeurs affichées, hors «\u00a0Autres\u00a0»\u00a0: 15');
   const two = resultOf({ points: [...groups(10, 20), masked('A'), masked('B')] });
-  expect(textsOf(draw('bar', two, [line('mean')])).join(' ')).toContain(
+  expect(textsOf(draw('bar', two, [line('mean')], 180, 120)).join(' ')).toContain(
     'Moyenne simple, non pondérée, des valeurs affichées\u00a0: 15',
   );
   const one = resultOf({ points: [...groups(10, 20), masked('A')], total: 45 });
@@ -105,11 +107,12 @@ test('a mean always says that it is a simple one, with a name or in a small fram
   expect(textsOf(draw('bar', result, own, 180, 120)).join(' ')).toContain(`Niveau moyen ${full}`);
   expect(describeChart('bar', inputWith(result, ...own))).toContain(`Niveau moyen ${full}`);
   // Shorter before it is hidden.
-  const small = draw('bar', resultOf(), [line('mean')], 50, 40);
-  expect(textsOf(small).join(' ')).toContain('Moyenne simple\u00a0: 39');
-  expect(faults(small, 50, 40)).toEqual([]);
-  const words = describeChart('bar', inputWith(resultOf(), line('mean')), contextOf(50, 40));
-  expect(words).toContain('Moyenne simple, non pondérée, des valeurs affichées\u00a0: 39');
+  const small = draw('bar', result, [line('mean')]);
+  expect(textsOf(small).join(' ')).toContain('Moyenne simple, hors «\u00a0Autres\u00a0»\u00a0: 15');
+  expect(faults(small, 90, 60)).toEqual([]);
+  expect(describeChart('bar', inputWith(result, line('mean')), contextOf(90, 60))).toContain(
+    `M${full.slice(2).replace(')', '')}`,
+  );
 });
 test('the previous period is a grey surface behind the line, with its name', () => {
   const result = compared(MONTHS);
@@ -548,17 +551,12 @@ test.each(chartKindSchema.options)(
       // Two are protected: 10, 20 and 30 are left. One would be found with the mean.
       const { texts, words } = results[0] as (typeof results)[number];
       const said = WITH_MEAN.includes(kind) && hide.length === 2;
-      expect(
-        texts.includes('Moyenne simple, non pondérée, des valeurs affichées\u00a0: 20'),
-        hide.join(),
-      ).toBe(said);
+      expect(/Moyenne simple[^:]*\u00a0: 20/.test(texts), hide.join()).toBe(said);
       expect(
         words.includes('Moyenne simple, non pondérée, des valeurs affichées\u00a0: 20'),
         hide.join(),
       ).toBe(said);
-      expect(
-        `${texts} ${words}`.match(/Moyenne simple, non pondérée, des valeurs affichées\u00a0: (?!20)/),
-      ).toBeNull();
+      expect(`${texts} ${words}`.match(/Moyenne simple[^:]*\u00a0: (?!20)/)).toBeNull();
     }
   },
 );

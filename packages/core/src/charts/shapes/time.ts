@@ -919,10 +919,10 @@ function fractionOf(value: number): Fraction {
   if (value > 95 && value < 100) return { count: 9.5, of: 10, told: 'plus de 9 sur 10' };
   const ends = value === 0 || value === 100 ? 0 : 1;
   let [best, gap] = [{ count: 0, of: 1 }, Number.POSITIVE_INFINITY];
-  for (const of of [2, 3, 4, 5, 10]) {
-    const count = Math.min(Math.max(Math.round((value * of) / 100), ends), of - ends);
-    const away = Math.abs((100 * count) / of - value);
-    if (away < gap - 1e-9) [best, gap] = [{ count, of }, away];
+  for (const parts of [2, 3, 4, 5, 10]) {
+    const count = Math.min(Math.max(Math.round((value * parts) / 100), ends), parts - ends);
+    const away = Math.abs((100 * count) / parts - value);
+    if (away < gap - 1e-9) [best, gap] = [{ count, of: parts }, away];
   }
   return { ...best, told: `${gap >= 0.5 - 1e-9 ? 'environ ' : ''}${best.count} sur ${best.of}` };
 }

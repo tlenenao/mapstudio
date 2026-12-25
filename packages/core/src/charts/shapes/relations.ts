@@ -284,13 +284,25 @@ const RANGE = new RegExp(
 // "[0;5[ ans", as statistics write it: a bracket that turns its back leaves its end out. "[75;+∞[" has only one.
 const END = String.raw`\s*(?:${NUMBER}|[-−+]?\s*∞)?\s*`;
 const INTERVAL = new RegExp(String.raw`^\s*([[\](])${END}[;,]${END}([[\])])\s*(\p{L}*)\s*$`, 'iu');
+// Numbers that do not measure: a postcode, "3e", "12-2020".
+// ponytail: from 1 to 12, then a year, is always a month. "1–2000 €" is still read.
+const NAMES = [
+  /^\s*\d{5,}(?:\s+\p{L}+)?\s*$/u,
+  /\d(?:e|è|ᵉ|er|ère|re|nde?|[eè]me)s?(?!\p{L})/iu,
+  /^\s*(?:0?[1-9]|1[0-2])\s*[-–/]\s*(?:19|20)\d\d\s*$/,
+];
 // Both ends are included, except those of "moins de" and "plus de". `step`: between two numbers written like these.
 type Range = { low: number; high: number; without: { low: boolean; high: boolean }; step: number };
 function rangeOf(label: string): (Range & { units: string[] }) | null {
   const text = label
     .replace(/\s/g, ' ')
     .replace(/d['’](une? |(?=\d))/i, (_, one) => (one ? 'de 1 ' : 'de '))
-    .replace(/^ *une? /i, '1 ');
+    .replace(/^ *une? /i, '1 ')
+    .replace(/^ *[-−–] ?de /i, 'moins de ')
+    .replace(/^ *\+ ?de /i, 'plus de ')
+    // Nobody is under zero years old.
+    .replace(/^ *[-−–] ?(?=\d+ ?(?:ans?|mois|semaines?|jours?) *$)/i, 'moins de ');
+  if (NAMES.some((name) => name.test(text))) return null;
   const [, open, start, unit1, end, unit2, close, unit3] = INTERVAL.exec(text) ?? [];
   const interval = (start || end) && {
     ...{ first: start || end, second: end || start, units: [unit1, unit2, unit3] },
@@ -845,7 +857,7 @@ function nameDots(
   dots: readonly Dot[],
   area: Area & { grid: readonly number[] },
   highlight: string | null,
-): { texts: SvgNode[]; under: SvgNode[] } {
+): { texts: SvgNode[]; boxes: Area[] } {
   const { em, line, measure } = pen;
   const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
   const [cx, cy] = [mean(dots.map(({ x }) => x)), mean(dots.map(({ y }) => y))];
@@ -897,16 +909,35 @@ function nameDots(
     placed.push(box);
     texts.push(pen.write(box.left, box.top + ASCENT * em, text, { weight }));
   }
-  // The grid stops around the names.
-  const d = placed
-    .map(({ left, right, top, bottom }) =>
-      [left - 0.15 * em, top + 0.1 * line, Math.min(right + 0.15 * em, area.right), bottom].map((one) =>
-        round(one),
-      ),
-    )
-    .map(([left, top, right, bottom]) => `M${left},${top}H${right}V${bottom}H${left}Z`)
-    .join('');
-  return { texts, under: d ? [element('path', { d, fill: pen.theme.colors.background })] : [] };
+  const boxes = placed.map(({ left, right, top, bottom }) => ({
+    ...{ left: left - 0.15 * em, right: right + 0.15 * em },
+    ...{ top: top + 0.1 * line, bottom },
+  }));
+  return { texts, boxes };
+}
+// The lines of a grid stop around the names: nothing is drawn over what may be behind.
+function cutGrid(nodes: readonly SvgNode[], boxes: readonly Area[], color: string): SvgNode[] {
+  const cut = (line: string, x: string, y: string, way: string, end: string) => {
+    const lies = way === 'H';
+    const [at, from, to] = (lies ? [y, x, end] : [x, y, end]).map(Number) as [number, number, number];
+    const holes = boxes
+      .filter((box) => (lies ? box.top < at && at < box.bottom : box.left < at && at < box.right))
+      .map((box) => (lies ? [box.left, box.right] : [box.top, box.bottom]).map(round) as [number, number])
+      .sort(([a], [b]) => a - b);
+    if (holes.length === 0) return line;
+    let [d, start] = ['', from];
+    for (const [low, high] of [...holes, [to, to] as const]) {
+      if (low > start) d += lies ? `M${start},${at}H${low}` : `M${at},${start}V${low}`;
+      start = Math.max(start, high);
+    }
+    return d;
+  };
+  return nodes.map((node) => {
+    const { d, stroke } = node.attributes;
+    if (!d || stroke !== color) return node;
+    const rest = d.replace(/M([-\d.]+),([-\d.]+)([HV])([-\d.]+)/g, cut);
+    return { ...node, attributes: { ...node.attributes, d: rest } };
+  });
 }
 
 const NOT_FROM_ZERO = {
@@ -980,7 +1011,7 @@ const relation = (sized: boolean) => (input: ChartInput) => {
             : radius;
         return { key, label, x: x.at(values[0] as number), y: y(values[1] as number), r };
       });
-      const { texts, under: clear } = nameDots(
+      const { texts, boxes } = nameDots(
         pen,
         placed,
         { left, right: width, top, bottom, grid: axisY.ticks.map(({ value }) => y(value)) },
@@ -1030,9 +1061,10 @@ const relation = (sized: boolean) => (input: ChartInput) => {
               pen.write(keyLeft + x + r + 0.3 * em, middle + MIDDLE * em, text, { fill: muted }),
             ),
             ...write(nameY, top - 0.3 * em - nameY.length * line),
-            ...drawAxis(pen, axisY, y, axisY.width, width),
-            ...x.draw(top, bottom),
-            ...clear,
+            ...cutGrid(
+              [...drawAxis(pen, axisY, y, axisY.width, width), ...x.draw(top, bottom)],
+              ...([boxes, theme.colors.line] as const),
+            ),
             ...nameX.map((text, i) =>
               pen.write(width, bottom + (1.5 + i) * line + (ASCENT - 0.1) * em, text, {
                 anchor: 'end',
