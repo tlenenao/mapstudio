@@ -5,7 +5,9 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { joinPdfs } from '../packages/render/src/join.ts';
 import { comparePictures, crossCheck } from './pdf-checks/cross.mjs';
+import { checkJoined } from './pdf-checks/join.mjs';
 import { checkTags, outlineOf, readTags } from './pdf-checks/tags.mjs';
 
 const { PDFDocument, PDFHexString, PDFName } = createRequire(
@@ -19,7 +21,7 @@ const documentOf = (...paragraphs) => ({
 const cut = { tag: 'p', lines: [line('Un mot cou', '-'), line('pé, est-'), line('ce lu ?')] };
 
 // A paragraph of three pieces, and words that no tag holds.
-async function printed({ tagged = true } = {}) {
+async function printed({ tagged = true, last = 'Seul' } = {}) {
   const pdf = await PDFDocument.create({ updateMetadata: false });
   const { context, catalog } = pdf;
   const { node } = pdf.addPage();
@@ -33,10 +35,10 @@ async function printed({ tagged = true } = {}) {
   const texts = ['Un mot cou', '-', 'p\\351'].map(
     (text, id) => `/P <</MCID ${id}>>BDC 1 0 0 1 9 ${700 - 20 * id} Tm (${text}) Tj EMC`,
   );
-  const content = `BT /F1 12 Tf ${texts.join('\n')} 1 0 0 1 9 99 Tm (Seul) Tj ET`;
+  const content = `BT /F1 12 Tf ${texts.join('\n')} 1 0 0 1 9 99 Tm (${last}) Tj ET`;
   node.set(PDFName.of('Contents'), context.register(context.flateStream(content)));
   if (!tagged) return pdf.save();
-  const [root, paragraph] = [context.nextRef(), context.nextRef()];
+  const [root, top, paragraph] = [context.nextRef(), context.nextRef(), context.nextRef()];
   const pieces = [0, 1, 2].map((id) =>
     context.register(
       context.obj({
@@ -51,9 +53,10 @@ async function printed({ tagged = true } = {}) {
       }),
     ),
   );
-  context.assign(paragraph, context.obj({ Type: 'StructElem', S: 'P', P: root, K: pieces }));
-  const ParentTree = { Nums: [0, pieces] };
-  context.assign(root, context.obj({ Type: 'StructTreeRoot', K: [paragraph], ParentTree }));
+  context.assign(paragraph, context.obj({ Type: 'StructElem', S: 'P', P: top, K: pieces }));
+  context.assign(top, context.obj({ Type: 'StructElem', S: 'Document', P: root, K: [paragraph] }));
+  const ParentTree = context.register(context.obj({ Nums: [0, pieces] }));
+  context.assign(root, context.obj({ Type: 'StructTreeRoot', K: top, ParentTree }));
   node.set(PDFName.of('StructParents'), context.obj(0));
   catalog.set(PDFName.of('StructTreeRoot'), root);
   catalog.set(PDFName.of('MarkInfo'), context.obj({ Marked: true }));
@@ -62,6 +65,17 @@ async function printed({ tagged = true } = {}) {
 
 test('reads cut words as one, and tells the words that no tag holds', async () => {
   assert.equal(outlineOf(await readTags(await printed())), 'P Un mot coupé\n(no tag) Seul');
+});
+test('sees, page by page, what a joining loses or moves', async () => {
+  const parts = await Promise.all(['Un', 'Deux', 'Trois'].map((last) => printed({ last })));
+  assert.equal(await checkJoined(await joinPdfs(parts, 'Atlas'), parts), 3);
+  const [first, second, third] = parts;
+  await assert.rejects(checkJoined(await joinPdfs([first, second], 'Atlas'), parts), /missing/);
+  await assert.rejects(checkJoined(await joinPdfs([first, third, second], 'Atlas'), parts), /page 2/);
+  // As pdf-lib joins: the tags of the second page are lost, and veraPDF accepts it.
+  const [file, other] = [await PDFDocument.load(first), await PDFDocument.load(second)];
+  file.addPage((await file.copyPages(other, [0]))[0]);
+  await assert.rejects(checkJoined(await file.save(), [first, second]), /page 2/);
 });
 test('refuses a file without tags', async () => {
   const tags = await readTags(await printed({ tagged: false }));
