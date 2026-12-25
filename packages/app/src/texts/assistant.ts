@@ -70,5 +70,7 @@ export const labels = {
   // `missing`: the angle that was asked for, and that this subject cannot have.
   create: (subject: string, angle: Angle, missing: Angle | null) =>
     `Remplacer toute la page, textes compris, par « ${subject} » : ${angles[angle]}${missing ? ` (« ${angles[missing]} » n’est pas possible pour ce thème)` : ''}`,
+  andOthers: (label: string, count: number) =>
+    `${label}, et ${count > 1 ? `${count} autres changements` : 'un autre changement'}`,
   several: (count: number) => `${count} changements de l’assistant`,
 };

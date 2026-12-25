@@ -3,9 +3,9 @@ import {
   type Definition,
   type Period,
   pageOf,
-  SKINS,
   TEMPLATES,
   templateOf,
+  type Variant,
   variantsOf,
 } from '@mapstudio/core';
 import { isData } from '../data/bindings.ts';
@@ -13,7 +13,8 @@ import { pageRecipes } from '../panel/PagePanel.tsx';
 import { labels } from '../texts/assistant.ts';
 import { texts } from '../texts.ts';
 import { skinTheme } from '../theme.ts';
-import { type Applied, type Applier, clean, indicatorOf, type Named, type Tools } from './apply.ts';
+import type { Applied, Applier, Named, Tools } from './apply.ts';
+import { clean, indicatorOf } from './names.ts';
 
 const say = texts.page;
 
@@ -52,9 +53,15 @@ export const PAGE_APPLIERS: { [N in OfPage]: Applier<Named<N>> } = {
     const variants = variantsOf({ subject, entity, period, format }, { ...settings, templates: TEMPLATES });
     const variant = variants.find((one) => one.angle === angle) ?? variants[0];
     if (!variant) return null;
-    const made = structuredClone(settle?.(variant) ?? variant.definition);
+    const definition = structuredClone(variant.definition);
+    const wants: Record<string, Variant['wants'][string]> = {};
     // Those of a variant are always the same: an action on a block of the page before would find a new one.
-    for (const block of pageOf(made).blocks) block.id = newId();
+    for (const block of pageOf(definition).blocks) {
+      const [role, id] = [variant.wants[block.id], newId()];
+      if (role) wants[id] = role;
+      block.id = id;
+    }
+    const made = settle({ ...variant, definition, wants });
     const missing = angle === variant.angle ? null : angle;
     return {
       label: labels.create(clean(made.title.text), variant.angle, missing),
@@ -80,8 +87,9 @@ export const PAGE_APPLIERS: { [N in OfPage]: Applier<Named<N>> } = {
     blocks: [],
     recipe: pageRecipes.density(density),
   }),
-  'set-theme': ({ theme: ref }) => {
-    const skin = SKINS.find(({ id, version }) => `${id}@${version}` === ref);
+  'set-theme': ({ theme: ref }, _, { settings }) => {
+    // Of the list that the context offers, and that this application can draw.
+    const skin = settings.skins.find(({ id, version }) => `${id}@${version}` === ref);
     if (!skin || !skinTheme(ref)) return null;
     return { label: say.chosen(skin.name), blocks: [], recipe: pageRecipes.theme(ref) };
   },

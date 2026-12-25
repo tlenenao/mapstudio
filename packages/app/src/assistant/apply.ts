@@ -3,17 +3,14 @@ import {
   type ActionName,
   type AppSettings,
   availableCharts,
-  type Block,
   type DataRequest,
   type Definition,
   DefinitionError,
   type Entity,
   edit,
   type Fact,
-  type Indicator,
   parseDefinition,
   type Variant,
-  withoutInvisible,
 } from '@mapstudio/core';
 import { draw } from '../blocks/advice.ts';
 import {
@@ -23,30 +20,41 @@ import {
   dataBlock,
   emptyText,
   insertData,
-  refOf,
 } from '../blocks/data-blocks.ts';
 import { isData } from '../data/bindings.ts';
-import type { VersionState } from '../data/useBlockData.ts';
-import { blockOf, nameOf } from '../editor/announce.ts';
+import { blockOf } from '../editor/announce.ts';
 import { clampSpan, moveBlock, removeBlocks, resizeBlock } from '../editor/placement.ts';
 import { labels } from '../texts/assistant.ts';
+import { clean, indicatorOf, type Names, named, offered } from './names.ts';
 import { PAGE_APPLIERS, setPageEntity, setPagePeriod } from './page-actions.ts';
 
-/** What tells the name of a block. */
-export type Names = {
-  settings: Pick<AppSettings, 'indicators'>;
-  // The indicators that the blocks name and that are no longer offered, as for the panels.
-  versions?: ReadonlyMap<string, VersionState>;
-};
 export type Tools = Names & {
   settings: Pick<AppSettings, 'subjects' | 'zonings' | 'skins' | 'timeZone'>;
   // What the short keys of the context stand for.
   entities: ReadonlyMap<string, Entity>;
   facts: ReadonlyMap<string, Fact>;
   newId: () => string;
-  /** The form of each block once its data are there. Without it, the first form of each question. */
-  settle?: (variant: Variant) => Definition;
+  /** The page of `create`, with the form of each block once its data are there. */
+  settle: (variant: Variant) => Definition;
 };
+/**
+ * For several actions. `idOf`: always the same identifier for the same key, as long as the proposal lives. The list is
+ * done again at each turn, and the model then names the blocks that it saw.
+ */
+export type ListTools = Omit<Tools, 'newId'> & { idOf: (key: string) => string };
+export function stableIds(newId: () => string): ListTools['idOf'] {
+  const ids = new Map<string, string>();
+  return (key) => {
+    const id = ids.get(key) ?? newId();
+    ids.set(key, id);
+    return id;
+  };
+}
+/** Those of the action of this rank. */
+export function toolsAt(index: number, { idOf, ...tools }: ListTools): Tools {
+  let count = 0;
+  return { ...tools, newId: () => idOf(`${index} ${count++}`) };
+}
 export type Applied = { label: string; blocks: readonly string[]; recipe: (draft: Definition) => void };
 export type Refused = { refused: 'gone' | 'impossible' };
 
@@ -54,26 +62,8 @@ export type Named<N extends ActionName> = Extract<Action, { do: N }>;
 // Null: impossible. The blocks that the action names are there.
 export type Applier<A extends Action> = (action: A, definition: Definition, tools: Tools) => Applied | null;
 
-const offered = (ref: string, { settings }: Names) => settings.indicators.find((one) => refOf(one) === ref);
-export function indicatorOf(ref: string, tools: Names): Indicator | undefined {
-  const version = tools.versions?.get(ref);
-  return offered(ref, tools) ?? (version?.status === 'ready' ? version.indicator : undefined);
-}
 // Undefined: the panel would not offer it, or `prepareCharts` did not load it yet.
 const formOf = (kind: string) => availableCharts().find((one) => one === kind);
-export const clean = (text: string) => withoutInvisible(text).replace(/\s+/g, ' ').trim();
-// Without words that can be seen, a block of data is called by its indicator.
-export function named(block: Block, tools: Names): string {
-  const bare: Block = JSON.parse(
-    JSON.stringify(block, (_, value) => (typeof value === 'string' ? clean(value) : value)),
-  );
-  if (!isData(bare) || bare.data.from !== 'catalogue') return nameOf(bare);
-  const name = clean(indicatorOf(bare.data.request.indicator, tools)?.name ?? '');
-  return nameOf(
-    bare.type === 'kpi' ? { ...bare, label: bare.label || name } : { ...bare, title: bare.title || name },
-  );
-}
-
 /** What the panel of a block shows. Null: it has no such fields, as for a typed table. */
 function fieldsOf(id: string, definition: Definition, tools: Tools) {
   const block = blockOf(definition, id);
@@ -269,20 +259,23 @@ export type Refusal = Refused & { index: number };
 export function applyActions(
   actions: readonly Action[],
   definition: Definition,
-  tools: Tools,
+  tools: ListTools,
 ): { applied: Applied | null; refused: readonly Refusal[] } {
   const done: Applied[] = [];
+  // Of a whole page that takes the place of this one: whatever comes with it, the person must read it.
+  let replaced: string | null = null;
   const refused: Refusal[] = [];
   const reasons = actions.map((): Refused['refused'] => 'impossible');
   let page = definition;
   actions.forEach((action, index) => {
-    const result = applierOf(action, page, tools);
+    const result = applierOf(action, page, toolsAt(index, tools));
     if ('refused' in result) {
       refused.push({ index, ...result });
       reasons[index] = result.refused;
       return;
     }
     done.push(result);
+    if (action.do === 'create') replaced = result.label;
     page = edit(page, result.recipe).next;
   });
   const [first] = done;
@@ -291,7 +284,7 @@ export function applyActions(
     return { applied: null, refused: reasons.map((reason, index) => ({ index, refused: reason })) };
   if (done.length === 1) return { applied: first, refused };
   const applied = {
-    label: labels.several(done.length),
+    label: cut(replaced ? labels.andOthers(replaced, done.length - 1) : labels.several(done.length)),
     blocks: [...new Set(done.flatMap(({ blocks }) => blocks))],
     recipe: (draft: Definition) => {
       for (const { recipe } of done) recipe(draft);

@@ -6,6 +6,7 @@ import {
   pageOf,
   parseDefinition,
   prepareCharts,
+  SKINS,
   type Subject,
   TEMPLATES,
   variantsOf,
@@ -14,7 +15,7 @@ import { REPAIRS } from '@mapstudio/data/testing';
 import { beforeAll, describe, expect, it, test } from 'vitest';
 import { dataBlock } from '../blocks/data-blocks.ts';
 import { definitionOf, textBlock } from '../editor/testing.ts';
-import { type Applied, applierOf, applyActions, type Tools } from './apply.ts';
+import { type Applied, applierOf, applyActions, type ListTools, stableIds, type Tools } from './apply.ts';
 
 beforeAll(() => prepareCharts(['bar', 'line']));
 
@@ -24,7 +25,7 @@ const settings = {
   indicators: [REPAIRS, STOCK],
   subjects: [SUBJECT],
   zonings: [],
-  skins: [],
+  skins: [...SKINS],
   timeZone: 'UTC',
 };
 const ZONE_A = { level: 'zone', code: 'A' };
@@ -33,9 +34,11 @@ function toolsOf(changes: Partial<Tools> = {}): Tools {
   return {
     ...{ settings, entities: new Map([['e1', ZONE_A]]), facts: new Map() },
     newId: () => `new-${++count}`,
+    settle: ({ definition }) => definition,
     ...changes,
   };
 }
+const listTools = (tools = toolsOf()): ListTools => ({ ...tools, idOf: stableIds(tools.newId) });
 const FIXED = dataBlock('chart', 'fixed-1', REPAIRS);
 if (FIXED.data.from === 'catalogue') {
   FIXED.data.request.period = { kind: 'year', year: 2020 };
@@ -90,12 +93,35 @@ describe('a whole page', () => {
     const { applied: change, refused } = applyActions(
       [create(), { do: 'set-chart', block: 'main-1', kind: 'line' }],
       base,
-      toolsOf(),
+      listTools(),
     );
     expect(refused).toEqual([{ index: 1, refused: 'gone' }]);
     expect(change?.blocks).toEqual(
       pageOf(edit(base, change?.recipe ?? (() => {})).next).blocks.map(({ id }) => id),
     );
+  });
+  it('keeps its blocks when the list is done again with another action, for the next turn', () => {
+    const tools = listTools();
+    const [first] = applyActions([create()], base, tools).applied?.blocks ?? [];
+    const { applied: both, refused } = applyActions(
+      [create(), { do: 'remove', blocks: [first as string] }],
+      base,
+      tools,
+    );
+    expect(refused).toEqual([]);
+    const { blocks } = pageOf(edit(base, both?.recipe ?? (() => {})).next);
+    expect(blocks.map(({ id }) => id)).not.toContain(first);
+  });
+  it('is said to take the place of the whole page, whatever comes with it', () => {
+    const { label } = applied(create());
+    const more: Action[] = [
+      { do: 'add-text', role: 'body' },
+      { do: 'set-format', format: 'banner' },
+    ];
+    const labelOf = (...list: Action[]) => applyActions(list, base, listTools()).applied?.label;
+    expect(labelOf(create(), ...more)).toBe(`${label}, et 2 autres changements`);
+    expect(labelOf(...more.slice(0, 1), create())).toBe(`${label}, et un autre changement`);
+    expect(labelOf(...more)).toBe('2 changements de l’assistant');
   });
   it('takes the forms of the data that are there', () => {
     const settle: Tools['settle'] = ({ definition }) => ({
@@ -103,6 +129,16 @@ describe('a whole page', () => {
       pages: [{ ...pageOf(definition), blocks: pageOf(definition).blocks.slice(0, 1) }],
     });
     expect(applied(create(), base, toolsOf({ settle })).blocks).toHaveLength(1);
+    const wanted = (tools: Partial<Tools>) => applied(create(), base, toolsOf(tools));
+    // Its wishes name the blocks that the page takes.
+    wanted({
+      settle: ({ definition, wants }) => {
+        const ids = pageOf(definition).blocks.map(({ id }) => id);
+        expect(Object.keys(wants).length).toBeGreaterThan(0);
+        expect(ids).toEqual(expect.arrayContaining(Object.keys(wants)));
+        return definition;
+      },
+    });
   });
   test.each([
     ['an unknown subject', { ...create(), subject: 'nothing' }],
@@ -113,6 +149,13 @@ describe('a whole page', () => {
 });
 
 describe('the settings of the page', () => {
+  it('take a skin of the catalogue only, as the context offers them', () => {
+    const none = toolsOf({ settings: { ...settings, skins: [] } });
+    const action: Action = { do: 'set-theme', theme: 'editorial@1' };
+    const plain = after({ do: 'set-theme', theme: `${SKINS.at(-1)?.id}@${SKINS.at(-1)?.version}` });
+    expect(applierOf(action, plain, none)).toEqual({ refused: 'impossible' });
+    expect(applied(action, plain).label).toBeTruthy();
+  });
   it('come back to the same definition with the first format', () => {
     const banner = after({ do: 'set-format', format: 'banner' });
     expect(banner.parameters.format).toBe('banner');

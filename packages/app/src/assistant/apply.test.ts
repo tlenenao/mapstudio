@@ -12,6 +12,7 @@ import {
   pageOf,
   parseDefinition,
   prepareCharts,
+  SKINS,
   slotIdSchema,
   TEMPLATES,
   templateOf,
@@ -30,7 +31,16 @@ import { moveBlock, removeBlocks, resizeBlock } from '../editor/placement.ts';
 import { createEditorStore } from '../editor/store.ts';
 import { definitionOf, freeBlock, textBlock } from '../editor/testing.ts';
 import { texts } from '../texts.ts';
-import { APPLIED, type Applied, applierOf, applyActions, type Refused, type Tools } from './apply.ts';
+import {
+  APPLIED,
+  type Applied,
+  applierOf,
+  applyActions,
+  type ListTools,
+  type Refused,
+  stableIds,
+  type Tools,
+} from './apply.ts';
 
 beforeAll(() => prepareCharts(['bar']));
 
@@ -48,14 +58,16 @@ const ZONE_A: Entity = { level: 'zone', code: 'A' };
 function toolsOf(changes: Partial<Tools> = {}): Tools {
   let count = 0;
   return {
-    settings: { indicators, subjects: [], zonings: [], skins: [], timeZone: 'UTC' },
+    settings: { indicators, subjects: [], zonings: [], skins: [...SKINS], timeZone: 'UTC' },
     entities: new Map([['e1', ZONE_A]]),
     facts: new Map(),
     versions,
     newId: () => `new-${++count}`,
+    settle: ({ definition }) => definition,
     ...changes,
   };
 }
+const listTools = (tools = toolsOf()): ListTools => ({ ...tools, idOf: stableIds(tools.newId) });
 const at = <T extends Block>(block: T, slot: 'hero' | 'main' | 'side', order: number): T => ({
   ...block,
   placement: { mode: 'grid', slot, order, span: null },
@@ -273,7 +285,7 @@ describe('a table of the catalogue', () => {
       { do: 'set-grouping', block: 'rows-1', by: { kind: 'time', unit: 'month' } },
       { do: 'set-compare', block: 'rows-1', compare: 'previous-year' },
     ];
-    const { applied: change, refused } = applyActions(actions, table, toolsOf());
+    const { applied: change, refused } = applyActions(actions, table, listTools());
     expect(refused).toEqual([]);
     expect(edited(table, change?.recipe ?? (() => {}))).toEqual(
       edited(table, panel('rows-1', [fields.groupBy, 'time month'], [fields.compare, 'previous-year'])),
@@ -412,7 +424,7 @@ describe('an action that is refused', () => {
   ])('%s', (_, action) => {
     expect(applierOf(action, base, toolsOf())).toEqual(impossible);
     // Nor with others.
-    expect(applyActions([action], base, toolsOf())).toEqual({
+    expect(applyActions([action], base, listTools())).toEqual({
       applied: null,
       refused: [{ index: 0, ...impossible }],
     });
@@ -476,7 +488,7 @@ describe('several actions', () => {
     { do: 'add-text', role: 'body' },
   ];
   const together = (list: readonly Action[], definition = base): Applied => {
-    const { applied } = applyActions(list, definition, toolsOf());
+    const { applied } = applyActions(list, definition, listTools());
     if (!applied) throw new Error('refused');
     return applied;
   };
@@ -510,7 +522,7 @@ describe('several actions', () => {
     });
   });
   it('tell which ones are refused, and why, even when others are applied', () => {
-    expect(applyActions(actions, base, toolsOf()).refused).toEqual([{ index: 2, ...gone }]);
+    expect(applyActions(actions, base, listTools()).refused).toEqual([{ index: 2, ...gone }]);
   });
   it('tell each refusal when none is left, the first and the last with their own reason', () => {
     const later = edited(base, (draft) => removeBlocks(draft, ['main-1']));
@@ -518,14 +530,14 @@ describe('several actions', () => {
       { do: 'set-chart', block: 'main-1', kind: 'line' },
       { do: 'set-chart', block: 'kpi-1', kind: 'line' },
     ];
-    expect(applyActions(both, later, toolsOf())).toEqual({
+    expect(applyActions(both, later, listTools())).toEqual({
       applied: null,
       refused: [
         { index: 0, ...gone },
         { index: 1, ...impossible },
       ],
     });
-    expect(applyActions(both.toReversed(), later, toolsOf()).refused).toEqual([
+    expect(applyActions(both.toReversed(), later, listTools()).refused).toEqual([
       { index: 0, ...impossible },
       { index: 1, ...gone },
     ]);
@@ -553,7 +565,7 @@ describe('several actions', () => {
     while (!fits(definitionWith(last))) last--;
     const full = definitionWith(last);
     const texts = Array.from({ length: 8 }, (): Action => ({ do: 'add-text', role: 'body' }));
-    const { applied: change, refused } = applyActions(texts, full, toolsOf());
+    const { applied: change, refused } = applyActions(texts, full, listTools());
     expect(change).toBeNull();
     expect(refused).toEqual(texts.map((_, index) => ({ index, ...impossible })));
   });
