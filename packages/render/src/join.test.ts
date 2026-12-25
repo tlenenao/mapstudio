@@ -252,7 +252,7 @@ test('refuses more than what its memory takes, before reading anything', async (
 const place = (signal = AbortSignal.timeout(30_000)) => ({
   make: <T>(file: (making: Making) => Promise<T>) => file({ signal } as Making),
 });
-test('in a thread: the same file, one joining at a time, and nothing copied', async () => {
+test('in a process: the same file, one joining at a time, and nothing copied', async () => {
   const heavy = xmpOf(' '.repeat(Buffer.poolSize) + ACCESSIBLE);
   const parts = [await partOf(['a'], { xmp: heavy }), await partOf(['b'])] as const;
   const expected = await joinPdfs(parts, TITLE);

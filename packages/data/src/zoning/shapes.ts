@@ -61,13 +61,40 @@ function ringsOf(geometry: Json): Ring[] | null {
   return read.every((ring) => ring !== null) ? read : null;
 }
 
-/** How far a contour may be moved, in the unit of the answer. Nothing without a usable extent. */
-function detailOf(extent: Json): PlannedQuery['params'] {
-  const { xmin, ymin, xmax, ymax } = extent;
+/** How far a contour may be moved, in the unit of the answer. Null without a usable extent. */
+function offsetOf({ xmin, ymin, xmax, ymax }: Json): number | null {
   const offset = Math.max(Number(xmax) - Number(xmin), Number(ymax) - Number(ymin)) / STEPS;
-  if (!(offset > 0 && offset < Number.POSITIVE_INFINITY)) return {};
+  return offset > 0 && offset < Number.POSITIVE_INFINITY ? offset : null;
+}
+function detailOf(offset: number | null): PlannedQuery['params'] {
+  if (offset === null) return {};
   const digits = Math.min(15, Math.max(0, 1 - Math.floor(Math.log10(offset))));
   return { maxAllowableOffset: String(offset), geometryPrecision: String(digits) };
+}
+
+/** On a grid of this step. Unlike `maxAllowableOffset`, no server ignores it. */
+const gridOf = (tolerance: number, extent: Json): PlannedQuery['params'] => ({
+  quantizationParameters: JSON.stringify({ mode: 'view', originPosition: 'upperLeft', tolerance, extent }),
+});
+/** From steps of the grid, each one from the point before it, without those that a straight line goes through. */
+function fromGrid(geometry: Json, transform: Json): Json {
+  const { scale, translate } = transform as { scale?: number[]; translate?: number[] };
+  if (!Array.isArray(geometry.rings) || !Array.isArray(scale) || !Array.isArray(translate)) return geometry;
+  const [[width = Number.NaN, height = Number.NaN], [left = Number.NaN, top = Number.NaN]] = [
+    scale,
+    translate,
+  ];
+  const rings = (geometry.rings as number[][][]).map((steps) => {
+    let [x, y] = [0, 0];
+    return steps.flatMap(([dx = Number.NaN, dy = Number.NaN], i) => {
+      [x, y] = [x + dx, y + dy];
+      const next = steps[i + 1];
+      if (i > 0 && next?.[0] === dx && next[1] === dy) return [];
+      return [[left + x * width, top - y * height]];
+    });
+  });
+  // The others are smaller than a step.
+  return { ...geometry, rings: rings.filter((ring) => ring.length >= 4) };
 }
 
 /** The only reading of contours: in the layer of a zoning, never in that of the data. */
@@ -78,7 +105,7 @@ export async function readShapes(
   ask: (params: PlannedQuery['params'], room: Room) => ReturnType<Send>,
 ): Promise<ZoneShapes> {
   const { codeField, nameField } = zoning;
-  const { fields, objectIdField } = layer;
+  const { fields } = layer;
   if (![codeField, nameField, aim?.field ?? codeField].every((field) => fields.has(field)))
     throw new DataError('refused', 'unknown-field');
   const none = { zoning: zoning.id, zones: [] };
@@ -101,12 +128,40 @@ export async function readShapes(
   if (expected > MAX_ZONES) throw tooDetailed();
   if (expected === 0) return none;
 
+  const extent = objectOf(found.extent);
+  const offset = offsetOf(extent);
+  const answer = { zoning, layer, params, expected, send };
+  const zones = await zonesOf({ ...answer, detail: detailOf(offset) }).catch((error) => {
+    // Too heavy: some layers are given whole, whatever the detail asked for.
+    if (room.left >= 0 || offset === null) throw error;
+    room.left = MAX_BYTES;
+    return zonesOf({ ...answer, detail: gridOf(offset, extent) });
+  });
+  return { zoning: zoning.id, zones };
+}
+
+async function zonesOf({
+  zoning: { codeField, nameField },
+  layer,
+  params,
+  detail,
+  expected,
+  send,
+}: {
+  zoning: Zoning;
+  layer: LayerCapabilities;
+  params: PlannedQuery['params'];
+  detail: PlannedQuery['params'];
+  expected: number;
+  send: (params: PlannedQuery['params']) => ReturnType<Send>;
+}): Promise<Zone[]> {
+  const { objectIdField } = layer;
   const zones: Zone[] = [];
   const ids = new Set<unknown>();
   for (let more = true; more; ) {
     const page = await send({
       ...params,
-      ...detailOf(objectOf(found.extent)),
+      ...detail,
       ...{ returnGeometry: 'true', returnTrueCurves: 'false' },
       outFields: [...new Set([objectIdField, codeField, nameField])].join(','),
       ...(layer.orderBy && { orderByFields: objectIdField }),
@@ -125,7 +180,7 @@ export async function readShapes(
         code: isNamed ? code : `__zone ${id}__`,
         name: String(cellOf(row, nameField) ?? '').trim() || code,
         // Without rings, a zone is told as one that cannot be drawn.
-        rings: ringsOf(objectOf(geometry)) ?? [],
+        rings: ringsOf(fromGrid(objectOf(geometry), objectOf(page.transform))) ?? [],
       });
     }
     more = isCut(page);
@@ -135,5 +190,5 @@ export async function readShapes(
   }
   // Some layers cut a list without saying so.
   if (zones.length !== expected) throw new DataError('changed');
-  return { zoning: zoning.id, zones };
+  return zones;
 }

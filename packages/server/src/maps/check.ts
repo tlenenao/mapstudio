@@ -4,16 +4,12 @@ import {
   type Definition,
   type LayerPolicy,
   type LayerSetting,
-  type MapContent,
   type MapSettings,
   neutralLayer,
   type ProtectedLayer,
   policyProblems,
 } from '@mapstudio/core';
 import type { Drawn, WebMap } from './web-map.ts';
-
-/** As the editor. It bounds what one request asks of the Portal: 4 maps and 4 basemaps, with 10 items each. */
-export const MAX_MAPS = 4;
 
 /** `seen`: the web maps by item. One that is null, or absent, was not seen. */
 export type Rules = {
@@ -25,16 +21,15 @@ export type Rules = {
 export type Refusal = Required<Pick<ApiError, 'block' | 'path' | 'kind'>> & Pick<ApiError, 'layer'>;
 
 type MapBlock = Extract<Definition['pages'][number]['blocks'][number], { type: 'map' }>;
-// ponytail: the layers and the basemap come with version 3 of the definition. Until then a map shows its web map.
-type ShownMap = Pick<MapBlock, 'id' | 'webmap'> & Partial<Pick<MapContent, 'layers' | 'basemap'>>;
+type ShownMap = Pick<MapBlock, 'id' | 'webmap' | 'layers' | 'basemap'>;
 
 export const mapsOf = ({ pages }: Definition): ShownMap[] =>
   pages.flatMap(({ blocks }) => blocks.filter((block) => block.type === 'map'));
 
 /** The item whose basemap this map shows, or null. */
 function basemapOf({ webmap, basemap }: ShownMap, { basemap: usual }: MapSettings): string | null {
-  const source = basemap?.source;
-  if (!source || source.from === 'web-map') return webmap;
+  const { source } = basemap;
+  if (source.from === 'web-map') return webmap;
   if (source.from === 'item') return source.item;
   return source.from === 'default' ? usual : null;
 }
@@ -49,8 +44,8 @@ export const itemsOf = (definition: Definition, settings: MapSettings) =>
     .filter(({ items }) => items.length > 0);
 
 // All that changes what a map draws, and nothing else: moving its block is not a reason to read the Portal.
-const drawingOf = ({ id, webmap, layers = [], basemap }: ShownMap) => ({
-  ...{ id, webmap, source: basemap?.source },
+const drawingOf = ({ id, webmap, layers, basemap }: ShownMap) => ({
+  ...{ id, webmap, source: basemap.source },
   layers: new Map(layers.map((layer) => [layer.key, layer])),
 });
 /** Whether a map of `now` draws something that it did not in `before`. */
@@ -79,11 +74,11 @@ export function* refusalsOf(
 ): Generator<Refusal> {
   const known = new Map(before && mapsOf(before).map((map) => [map.id, map]));
   for (const map of mapsOf(definition)) {
-    const { id: block, webmap, layers = [] } = map;
+    const { id: block, webmap, layers } = map;
     const old = known.get(block);
     const isSameMap = old !== undefined && old.webmap === webmap;
     const settings = new Map(layers.map((setting) => [setting.key, setting]));
-    const oldSettings = new Map(isSameMap ? old.layers?.map((setting) => [setting.key, setting]) : []);
+    const oldSettings = new Map(isSameMap ? old.layers.map((setting) => [setting.key, setting]) : []);
 
     function* judge(path: string, setting: LayerSetting, facts: Drawn['facts'] | 'map-not-seen') {
       for (const problem of policyProblems({ setting, facts }, policies, { ...maps, protectedLayers }))

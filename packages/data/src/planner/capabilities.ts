@@ -5,6 +5,8 @@ export type LayerCapabilities = {
   objectIdField: string;
   // Name, then Esri type. Only the names that can be written in a query as they are.
   fields: ReadonlyMap<string, string>;
+  /** For the fields whose codes have names: these, by code. */
+  domains: ReadonlyMap<string, ReadonlyMap<string, string>>;
   maxRecordCount: number;
   statistics: boolean;
   percentiles: boolean;
@@ -34,6 +36,18 @@ function readFields(json: Json): Map<string, string> {
     if (PLAIN_NAME.test(name)) fields.set(name, type);
   }
   return fields;
+}
+
+function readDomains({ fields }: Json): LayerCapabilities['domains'] {
+  const domains = new Map<string, ReadonlyMap<string, string>>();
+  for (const field of fields as unknown[]) {
+    const { name, domain } = objectOf(field);
+    const { codedValues } = objectOf(domain);
+    if (!Array.isArray(codedValues)) continue;
+    const named = codedValues.map(objectOf).filter((value) => typeof value.name === 'string');
+    domains.set(String(name), new Map(named.map((value) => [String(value.code), String(value.name)])));
+  }
+  return domains;
 }
 
 function readTimeZones(json: Json, fields: ReadonlyMap<string, string>): Map<string, string | null> {
@@ -72,6 +86,7 @@ export function parseCapabilities(json: unknown): LayerCapabilities {
   return {
     objectIdField,
     fields,
+    domains: readDomains(json),
     maxRecordCount: Number(maxRecordCount),
     statistics: (advanced.supportsStatistics ?? json.supportsStatistics) === true,
     percentiles: advanced.supportsPercentileStatistics === true,

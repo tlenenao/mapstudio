@@ -1,6 +1,6 @@
 import { licenceSchema, subjectSchema, zoningSchema } from '../schema/catalogue.ts';
 import { bounded, idSchema, indicatorSchema } from '../schema/index.ts';
-import { mapSettingsSchema } from '../schema/map.ts';
+import { mapSettingsSchema } from '../schema/map-settings.ts';
 import { z } from '../schema/zod.ts';
 import { layerPolicySchema } from '../style/policy.ts';
 import { charterSchema, skinSchema } from '../theme/skins.ts';
