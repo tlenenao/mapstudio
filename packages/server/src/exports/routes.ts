@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
 import {
+  type ApiErrorCode,
   EXPORT_WARNINGS_HEADER,
   type ExportOutput,
   exportRequestSchema,
@@ -16,6 +17,7 @@ import { idOf } from '../definitions/routes.ts';
 import type { createStore } from '../definitions/store.ts';
 import { ApiFailure, parse, reasonOf } from '../failure.ts';
 import type { Judge } from '../maps/judge.ts';
+import type { Counters } from '../ops/counters.ts';
 import { outline, piecesOf, readOnce, release } from './body.ts';
 
 const EXPORTS_PER_DAY = 30;
@@ -25,6 +27,16 @@ const EXPORTS_AT_ONCE = 2;
 const TIMEOUT_MS = 75_000;
 // To take the file. A proxy takes it at once; without a limit, one person would keep both places.
 const TAKING_MS = 60_000;
+const LEFT = 'CLIENT_LEFT';
+// Refused as they should be: nothing for the person who looks after the service.
+const NOT_FAILED = new Set<ApiErrorCode>([
+  'unauthenticated',
+  'not-found',
+  'conflict',
+  'style-refused',
+  'quota',
+  'export-quota',
+]);
 const TYPES: Record<ExportOutput, string> = {
   pdf: 'application/pdf',
   'pdf-accessible': 'application/pdf',
@@ -47,11 +59,23 @@ export const exportRoutes =
     store: ReturnType<typeof createStore>,
     judge: Judge,
     { database, config, fetch, now, newId }: Dependencies,
+    counters: Counters,
+    running: string[],
   ): ((app: FastifyInstance) => Promise<void>) =>
   async (app) => {
     const dayOf = new Intl.DateTimeFormat('en', { timeZone: config.timeZone, dateStyle: 'short' });
-    // The person of each export in progress. In memory: one process only (ADR-30).
-    const running: string[] = [];
+    // An error in the middle of a file may also reach the hook: once is enough.
+    const counted = new WeakSet<object>();
+    function failed(error: unknown): void {
+      const failure = error instanceof ApiFailure ? error : new ApiFailure('unavailable');
+      if (NOT_FAILED.has(failure.code) || failure.reason === LEFT || counted.has(failure)) return;
+      counted.add(failure);
+      void counters.add(`export-failed-${failure.code}`);
+    }
+    app.addHook('onError', async (_, { raw }, error) => {
+      // Of a body cut because the client left, the code says « invalid ».
+      if (!raw.closed) failed(error);
+    });
 
     async function countToday(username: string): Promise<number> {
       const at = now();
@@ -110,7 +134,9 @@ export const exportRoutes =
         await keep(hash.digest('hex'));
       } catch (error) {
         // Fastify writes it in the log.
-        throw new ApiFailure('unavailable', { reason: reasonOf(error) });
+        const failure = new ApiFailure('unavailable', { reason: reasonOf(error) });
+        failed(failure);
+        throw failure;
       }
       yield last;
     }
@@ -127,12 +153,13 @@ export const exportRoutes =
       '/definitions/:id/exports',
       { bodyLimit: MAX_EXPORT_BYTES, config: { ownLimit: true } },
       async (request, reply) => {
+        const start = now().getTime();
         const { user } = request;
         const { username } = user;
         const id = idOf(request);
         const { raw } = reply;
         // The client left while the Portal answered: no event will give the place back.
-        if (raw.closed) throw new ApiFailure('unavailable', { reason: 'CLIENT_LEFT' });
+        if (raw.closed) throw new ApiFailure('unavailable', { reason: LEFT });
         // One for each person: the other place is for someone else, and the count of the day needs no more.
         if (running.length >= EXPORTS_AT_ONCE || running.includes(username)) throw new ApiFailure('busy');
         running.push(username);
@@ -142,7 +169,7 @@ export const exportRoutes =
         const closed = new Promise<void>((resolve) => {
           raw.once('close', () => {
             clearTimeout(timer);
-            stopFor('CLIENT_LEFT');
+            stopFor(LEFT);
             resolve();
           });
         });
@@ -168,17 +195,19 @@ export const exportRoutes =
             request.log.error({ reason: 'FILE_NOT_TAKEN' }, 'request failed');
             raw.destroy();
           }, TAKING_MS);
-          const parts = passOn(file, (sha256) => {
+          const parts = passOn(file, async (sha256) => {
             stop.signal.throwIfAborted();
             // Only now: an export refused, failed or cancelled does not count.
             // Except one that is cut while a slow database writes this line: it counts, though nobody has the file.
-            return database
+            await database
               .insertInto('exports')
               .values({
                 ...{ id: newId(), definition_id: id, output, author: username, revision },
                 ...{ sha256, created_at: now() },
               })
               .execute();
+            // Nobody waits for it.
+            void counters.add(`export-${output}`, now().getTime() - start);
           });
           if (warnings.length > 0) reply.header(EXPORT_WARNINGS_HEADER, warnings.join());
           return (

@@ -141,6 +141,8 @@ Depuis PostgreSQL 18, les données sont dans un dossier par version majeure : le
 
 La table `counters` garde, par jour, combien de fois chaque durée est tombée dans chaque tranche, et combien d'erreurs chaque type d'écran a eues, pendant 400 jours : ni personne, ni adresse, ni heure, ni infographie. Le journal du service garde en plus le fichier, la ligne et la colonne de l'erreur dans le code de l'application, jamais son message, avec 100 lignes par heure au plus.
 
+`GET /api/ops`, avec le droit `settings`, résume les 30 derniers jours : le temps des actions et des exports, la part qui tient son budget, les échecs comptés par genre, les exports en cours et la taille de la base. Une personne qui annule un export, ou qui a épuisé ceux du jour, n'est pas un échec. Un service arrêté ne répond pas : `/health` est à interroger depuis une autre machine.
+
 ## Sauvegardes
 
 Tout est dans la base, images comprises : un fichier suffit. `deploy/.env` et les fichiers de réglages n'y sont pas, à garder à part. Les scripts ne demandent que Docker et les commandes ordinaires d'un Linux.

@@ -19,6 +19,11 @@ export const measureNameSchema = z.enum([
   ...['map-style', 'first-variant', 'variants'],
 ] as const);
 export type MeasureName = z.infer<typeof measureNameSchema>;
+/** The time given to each one, in milliseconds. */
+export const BUDGETS: Record<MeasureName, (typeof EDGES)[number]> = {
+  ...{ open: 2000, 'first-map': 4000, interaction: 200, feedback: 100, cached: 300, query: 1500 },
+  ...{ 'map-style': 500, 'first-variant': 2000, variants: 5000 },
+};
 
 /** Where an error of our own code happened. Never its message, which may hold a text of the page. */
 export const errorSchema = z.strictObject({

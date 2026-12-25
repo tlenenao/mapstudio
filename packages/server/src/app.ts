@@ -18,6 +18,7 @@ import { createJudge } from './maps/judge.ts';
 import { createMapReader } from './maps/web-map.ts';
 import { createCounters } from './ops/counters.ts';
 import { measureRoutes } from './ops/measures.ts';
+import { opsRoutes } from './ops/routes.ts';
 import { createSecurity, serializers } from './security.ts';
 import { styleRoutes } from './styles/routes.ts';
 import { createStyles } from './styles/store.ts';
@@ -115,9 +116,13 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       const judge = createJudge(catalogue, config.deployment);
       definitionRoutes(api, store, judge);
       styleRoutes(api, createStyles(dependencies));
-      api.register(exportRoutes(store, judge, dependencies));
+      const counters = createCounters(dependencies, app.log);
+      // The person of each export in progress. In memory: one process only (ADR-30).
+      const running: string[] = [];
+      api.register(exportRoutes(store, judge, dependencies, counters, running));
       api.register(assetRoutes(createAssets(dependencies)));
-      measureRoutes(api, createCounters(dependencies, app.log), dependencies);
+      measureRoutes(api, counters, dependencies);
+      opsRoutes(api, running, dependencies);
     },
     { prefix: '/api' },
   );
