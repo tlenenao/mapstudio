@@ -35,7 +35,16 @@ jobs:
         with: { persist-credentials: false }
       - uses: ./.github/actions/setup
       - run: pnpm types
-  unit:
+  # On two machines: on a slow one, the whole suite no longer fits in the time. Each measures the packages it tests.
+  unit-application:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: pnpm test --project application --coverage --coverage.include 'packages/{core,data}/src/**/*.ts'
+  unit-service:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -51,8 +60,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: ./.github/actions/setup
-      - run: pnpm test --coverage
+      - run: pnpm test --project service --coverage --coverage.include 'packages/render/src/**/*.ts'
       - run: node --test scripts/*.test.mjs
+  # Required check, for the same reason as `browser` below.
+  unit:
+    needs: [unit-application, unit-service]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULTS" = "success success"
+        env: { RESULTS: "${{ needs.unit-application.result }} ${{ needs.unit-service.result }}" }
   # On two machines: the whole suite no longer fits in the time of one.
   browser-tests:
     runs-on: ubuntu-latest
