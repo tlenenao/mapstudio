@@ -92,7 +92,7 @@ test('two maps of one zoning: one reading of the contours, which a bar chart nev
     ),
   );
   await open(page);
-  await expect(map(page, /^Carte schématique\. .* 1 zone non disponible\.$/)).toHaveCount(2);
+  await expect(map(page, /^Carte schématique\. .* 1 zone non disponible\. Total : 87\.$/)).toHaveCount(2);
   await expect(map(page, /^Carte de localisation\. .*Indigo, parmi 4 zones\.$/)).toBeVisible();
   // A zone without data is neither a zero nor a blank.
   await expect(

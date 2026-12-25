@@ -434,6 +434,15 @@ test.describe('an indicator', () => {
     await expect(page.getByRole('textbox', { name: 'Nom du regroupement' }).last()).toHaveValue(
       'Type de panne',
     );
+    // The values of a grouping are a list inside the list: each has its own button, and its own items.
+    const first = page.getByRole('group', { name: 'Regroupement 1' });
+    const last = page.getByRole('group', { name: 'Regroupement 2' });
+    for (const grouping of [first, last]) {
+      await grouping.getByRole('button', { name: 'Ajouter une valeur' }).click();
+      await expect(grouping.getByRole('textbox', { name: 'Valeur dans la couche' })).toBeFocused();
+    }
+    await last.getByRole('button', { name: 'Enlever : Valeur 1' }).click();
+    await expect(last.getByRole('button', { name: 'Ajouter une valeur' })).toBeFocused();
   });
 });
 

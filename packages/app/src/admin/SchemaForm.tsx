@@ -259,17 +259,18 @@ function List({
 }: ControlProps & { item: Field; title: string }) {
   const label = words.labels[field.path] ?? NO_LABEL;
   const items = listOf(value);
+  // Its own items and button, by their place: an item may hold another list.
   const box = useRef<HTMLDivElement>(null);
   // What a removed item kept must not go to the next one.
   const [turn, setTurn] = useState(0);
   const add = () => {
     onChange([...items, {}]);
-    focusIn(box, `[data-item="${items.length}"] :is(input, select)`);
+    focusIn(box, `[data-item="${at}/${items.length}"] :is(input, select)`);
   };
   const remove = (rank: number) => {
     onChange(items.filter((_, i) => i !== rank));
     setTurn(turn + 1);
-    focusIn(box, '[data-add] button');
+    focusIn(box, `[data-add="${at}"] button`);
   };
   return (
     <div ref={box}>
@@ -277,7 +278,7 @@ function List({
         {items.map((each, rank) => {
           const name = say.rank(label.item ?? '', rank + 1);
           return (
-            <fieldset key={`${turn}-${rank}`} data-item={rank} className={styles.group}>
+            <fieldset key={`${turn}-${rank}`} data-item={`${at}/${rank}`} className={styles.group}>
               <legend>{name}</legend>
               {item.type === 'object' && (
                 <Fields
@@ -296,7 +297,7 @@ function List({
             </fieldset>
           );
         })}
-        <div data-add="">
+        <div data-add={at}>
           <Button onPress={add}>{label.add}</Button>
         </div>
       </Group>
