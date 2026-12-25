@@ -1,4 +1,5 @@
 export * from './api/index.ts';
+export * from './atlas/pages.ts';
 export * from './atlas/plan.ts';
 export * from './charts/index.ts';
 export * from './create/index.ts';
