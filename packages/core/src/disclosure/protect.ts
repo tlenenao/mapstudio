@@ -129,7 +129,7 @@ export function protect(shown: ReadonlyMap<string, Shown>, zonings: readonly Zon
 function isOdd(result: DataResult): boolean {
   const { points, series, grouping, split, period, compare, total, previousTotal, seriesMasked } = result;
   const isNumber = (value: number | null | undefined) => value == null || Number.isFinite(value);
-  const isOddPoint = ({ value, previous, spread, masked, previousMasked }: DataPoint) =>
+  const isBrokenPoint = ({ value, previous, spread, masked, previousMasked }: DataPoint) =>
     !isNumber(value) ||
     !isNumber(previous) ||
     (masked && (value !== null || spread !== undefined)) ||
@@ -161,11 +161,11 @@ function isOdd(result: DataResult): boolean {
       !isNumber(previousTotal) ||
       (!!result.totalMasked && total !== null) ||
       (!!result.previousTotalMasked && previousTotal != null) ||
-      points.some(isOddPoint) ||
+      points.some(isBrokenPoint) ||
       !!series?.some(
         (one) =>
           one.points.length !== keys.length ||
-          one.points.some((point, i) => point.key !== keys[i] || isOddPoint(point)),
+          one.points.some((point, i) => point.key !== keys[i] || isBrokenPoint(point)),
       )
     );
   } catch {
