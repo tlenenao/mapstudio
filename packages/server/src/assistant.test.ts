@@ -143,7 +143,7 @@ describeWithDatabase('the assistant', () => {
       {
         ...{ id: expect.any(String), author: 'amber', provider: 'simulated', model: 'recordings' },
         ...{ prompt_version: expect.any(String), step: 1, repaired: false, status: 'valid' },
-        ...{ input_tokens: null, output_tokens: null, ms: 0, created_at: new Date(service.clock.now) },
+        ...{ input_units: null, output_units: null, ms: 0, created_at: new Date(service.clock.now) },
       },
     ]);
   });
@@ -158,7 +158,7 @@ describeWithDatabase('the assistant', () => {
     const { text } = await send(serviceOf(MODEL), turnOf({ step: 2, repair }));
     expect(eventsOf(text).at(-1)).toEqual({ text: '{"say":"Voici."}' });
     expect(await rows()).toMatchObject([
-      { step: 2, repaired: true, status: 'invalid', input_tokens: 70, output_tokens: 9 },
+      { step: 2, repaired: true, status: 'invalid', input_units: 70, output_units: 9 },
     ]);
   });
   test('refused before any call: a stranger, a field of too much, an address with a token', async () => {
