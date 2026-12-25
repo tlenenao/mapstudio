@@ -1,4 +1,4 @@
-import { isLayerAddress, isPlainAddress } from './address.ts';
+import { isLayerAddress } from './address.ts';
 import { idSchema, refSchema, rotationSchema } from './common.ts';
 import { periodSchema } from './data.ts';
 import { fieldSchema } from './indicator.ts';
@@ -128,14 +128,3 @@ export const mapContentSchema = z.strictObject({
   }),
 });
 export type MapContent = z.infer<typeof mapContentSchema>;
-
-// Of the deployment.
-export const mapSettingsSchema = z.strictObject({
-  // Null: the print service of the organisation. Neither credentials nor a query, as for the layers.
-  printUrl: z.string().refine(isPlainAddress, { error: 'not a plain https address' }).nullable(),
-  basemap: itemIdSchema.nullable(),
-  // On the print server AND served to the SDK. Empty: no labels.
-  labelFonts: z.array(z.string().min(1).max(60)).max(10),
-  freeColors: z.boolean(),
-});
-export type MapSettings = z.infer<typeof mapSettingsSchema>;

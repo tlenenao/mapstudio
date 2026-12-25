@@ -104,7 +104,7 @@ test.each<[string, unknown, string]>([
   ],
   ['a missing version', { title: 'x' }, 'definition invalid'],
   ['a list', [], 'definition invalid'],
-  ['a more recent version', { ...newDefinition('page-1'), schemaVersion: 3 }, 'definition too-recent'],
+  ['a more recent version', { ...newDefinition('page-1'), schemaVersion: 4 }, 'definition too-recent'],
 ])('refuses %s', (_, input, message) => {
   expect(() => parseDefinition(input)).toThrow(message);
 });

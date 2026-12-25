@@ -4,6 +4,7 @@ import {
   type Definition,
   type DefinitionRecord,
   type JsonPatch,
+  migrate,
   parseDefinition,
   SCHEMA_VERSION,
 } from '@mapstudio/core';
@@ -113,10 +114,38 @@ test('a draft written before the update keeps its waiting changes, and sends the
       .sort(),
   ).toEqual(['/pages', '/tables', '/title']);
   expect(tab.sync.getState()).toMatchObject({ status: 'saved', pending: 0, readOnly: false });
-  expect(await stored()).toMatchObject({ pending: [], base: { definition: { schemaVersion: 2 } } });
+  expect(await stored()).toMatchObject({
+    pending: [],
+    base: { definition: { schemaVersion: SCHEMA_VERSION } },
+  });
   await tab.sync.add(titled('Ensuite'));
   await tab.sync.flush();
   expect(service.find(ID).definition).toEqual({ ...expected(), title: { mode: 'auto', text: 'Ensuite' } });
+});
+test('a draft of version 2 keeps its maps, with the changes that wait on them', async () => {
+  const before = migrate(VERSION_1['every-type'], undefined, 2) as Definition;
+  const [map] = VERSION_1['every-type'].pages[0].blocks.filter(({ type }) => type === 'map');
+  const extent = { x: 9, y: 8, wkid: 3857, scale: 7000 };
+  const pending = [
+    waiting({ op: 'replace', path: '/pages/0/blocks/3/extent', value: extent }),
+    waiting({
+      op: 'add',
+      path: '/pages/0/blocks/9',
+      value: { ...map, id: 'map-2', style: null },
+    } as JsonPatch),
+  ];
+  service.seed(ID, before);
+  await leave({ base: { ...service.find(ID), id: ID }, pending });
+  const tab = openTab(service);
+  const { definition } = await tab.sync.open();
+  await tab.sync.flush();
+  expect(service.find(ID).definition).toEqual(definition);
+  expect(definition.schemaVersion).toBe(SCHEMA_VERSION);
+  const maps = definition.pages[0]?.blocks.filter(({ type }) => type === 'map');
+  expect(maps).toMatchObject([
+    { id: 'map-1', extent, layers: [] },
+    { id: 'map-2', extent: map?.extent, layers: [] },
+  ]);
 });
 test('the joined change keeps the identifier and the label of the last one', async () => {
   await leave();

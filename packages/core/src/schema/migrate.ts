@@ -11,6 +11,12 @@ const neutralRequest = { splitBy: null, with: [], reference: null, normaliseBy: 
 const neutralOptions = { highlight: null, annotations: [], target: null, multiples: false, icon: null };
 // Every value is written here, never taken from the current code: the result of a migration must not change with it.
 // A part of the wrong form is left as it is, or away: the schema then refuses it, with its place.
+const withBlocks = (pages: unknown, blockOf: (block: unknown) => unknown): unknown =>
+  !Array.isArray(pages)
+    ? pages
+    : pages.map((page) =>
+        isObject(page) && Array.isArray(page.blocks) ? { ...page, blocks: page.blocks.map(blockOf) } : page,
+      );
 function toVersion2(definition: Json): Json {
   const tables: Json[] = [];
   const blockOf = (block: unknown): unknown => {
@@ -50,19 +56,32 @@ function toVersion2(definition: Json): Json {
         return block;
     }
   };
-  const { pages } = definition;
   return {
     ...definition,
     mentions: { licence: 'default', note: null },
-    pages: !Array.isArray(pages)
-      ? pages
-      : pages.map((page) =>
-          isObject(page) && Array.isArray(page.blocks) ? { ...page, blocks: page.blocks.map(blockOf) } : page,
-        ),
+    pages: withBlocks(definition.pages, blockOf),
     tables,
   };
 }
-const migrations: Migrations = { 1: toVersion2 };
+const toVersion3 = (definition: Json): Json => ({
+  ...definition,
+  pages: withBlocks(definition.pages, (block) => {
+    if (!isObject(block) || block.type !== 'map') return block;
+    // A style named an item of a library that never existed: nothing was ever drawn with it.
+    const { style: _, ...rest } = block;
+    return {
+      ...rest,
+      ...{ rotation: 0, projection: 'web-map', link: null, layers: [] },
+      // As version 2 drew them.
+      basemap: {
+        source: { from: block.webmap === null ? 'default' : 'web-map' },
+        ...{ opacity: 1, grey: false },
+      },
+      decor: { legend: 'below', scaleBar: true, north: false, locator: false },
+    };
+  }),
+});
+const migrations: Migrations = { 1: toVersion2, 2: toVersion3 };
 
 export class DefinitionError extends Error {
   override name = 'DefinitionError';

@@ -17,6 +17,7 @@ import {
   periodSchema,
 } from './data.ts';
 import { formatIdSchema } from './format.ts';
+import { mapContentSchema } from './map.ts';
 import { richTextSchema, textRoleSchema } from './text.ts';
 import { z } from './zod.ts';
 
@@ -25,7 +26,7 @@ declare const URL: new (url: string) => { username: string; password: string };
 
 // Any added, changed or removed field raises this number and adds a migration: an older version of the
 // application then answers `too-recent` instead of `invalid`, and leaves the work untouched.
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const slotIdSchema = z.enum(['banner', 'hero', 'main', 'side', 'footer']);
 export type SlotId = z.infer<typeof slotIdSchema>;
@@ -155,6 +156,10 @@ export type Paint = z.infer<typeof paintSchema>;
 
 const MAX_TABLES = 10;
 const MAX_TABLES_LENGTH = 300_000;
+/** Of a page. */
+export const MAX_MAPS = 4;
+// Of the drawings of all the layers, as JSON. Four maps with thirty styles of seven classes each hold in it.
+const MAX_RENDERERS_LENGTH = 200_000;
 // Entered by hand: the only data allowed in a definition. Its source and its date are required.
 export const typedTableSchema = z.strictObject({
   id: idSchema,
@@ -210,21 +215,7 @@ export const blockSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...base,
     type: z.literal('map'),
-    // Item identifier of the web map in the target Portal.
-    webmap: z
-      .string()
-      .regex(/^[0-9a-f]{32}$/)
-      .nullable(),
-    style: refSchema.nullable(),
-    extent: z.union([
-      z.literal('auto'),
-      z.strictObject({
-        x: z.number(),
-        y: z.number(),
-        wkid: z.int().positive(),
-        scale: z.number().positive(),
-      }),
-    ]),
+    ...mapContentSchema.shape,
   }),
   z.strictObject({
     ...base,
@@ -342,11 +333,32 @@ export const definitionSchema = bounded(
       });
       if (length > MAX_TABLES_LENGTH) refuse('the tables are too long', ['tables']);
       const seen = new Set<string>();
+      let drawn = 0;
       definition.pages.forEach((page, p) => {
+        const maps = page.blocks.filter((block) => block.type === 'map');
         page.blocks.forEach((block, b) => {
           const path = ['pages', p, 'blocks', b];
           if (seen.has(block.id)) refuse('duplicate block id', [...path, 'id']);
           seen.add(block.id);
+          if (block.type === 'map') {
+            if (block === maps[MAX_MAPS]) refuse('too many maps', path);
+            const { link } = block;
+            // Never a chain: each map is linked to one that stands by itself.
+            if (link && !maps.some((map) => map !== block && map.id === link.block && !map.link))
+              refuse('not another map that is linked to none', [...path, 'link', 'block']);
+            block.layers.forEach(({ style }, l) => {
+              const before = drawn;
+              if (style) drawn += JSON.stringify(style.renderer).length;
+              if (before <= MAX_RENDERERS_LENGTH && drawn > MAX_RENDERERS_LENGTH)
+                refuse('the drawings of the layers are too long', [
+                  ...path,
+                  'layers',
+                  l,
+                  'style',
+                  'renderer',
+                ]);
+            });
+          }
           if (!('data' in block) || block.data.from !== 'table') return;
           const { data } = block;
           const table = tables.get(data.table);
