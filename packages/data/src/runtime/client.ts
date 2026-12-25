@@ -565,8 +565,14 @@ export function createDataClient({
         );
         if (!basis || !rows) return result;
         const one = basis.each ? null : (entity?.code ?? null);
-        // With a threshold, codes that the table does not have are not said to be there.
-        return normalise(result, rows, basis.denominator, one, judged ? [NONE] : codesIn(input));
+        // With a threshold, codes that the table does not have are not said to be there. The others can be divided
+        // if nothing but listed entities is among them, and that is only said of a group that is empty for the page.
+        const rest = shared?.find(({ key }) => key === NONE);
+        const isEmpty = !!rest && Object.values(rest.counts).every((count) => count === 0);
+        return normalise(
+          ...([result, rows, basis.denominator, one] as const),
+          judged ? (isEmpty ? [] : [NONE]) : codesIn(input),
+        );
       }),
     entities,
     shapes: (zoning, within, projection, signal, around = false) =>

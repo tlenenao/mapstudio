@@ -274,15 +274,15 @@ test('a request that asks for a denominator is normalised, or refused before any
   // Two repairs without a zone are among them.
   expect((await pointsOf(others)).at(-1)).toEqual(['__others__', null]);
   // With a threshold, by name: Amber, Cobalt, Émeraude, Indigo, Ochre, Slate, Z07, and the two repairs without any.
-  // Nobody knows how many live out of the list.
+  // Nobody knows how many live out of the list, nor whether the two repairs are of a zone without any.
   expect(await pointsOf({}, 5)).toEqual([
     (106 * 1000) / 12_500,
     ['Z04', 25],
     ['Z05', 25],
     ['Z01', null],
-    ['Z02', 0],
-    ['Z03', 0],
-    ['Z06', 0],
+    ['Z02', null],
+    ['Z03', null],
+    ['Z06', null],
   ]);
   const one = { entity: { level: 'zone', code: 'Z04' }, groupBy: { kind: 'none' } } as const;
   expect(await pointsOf(one)).toEqual([25]);

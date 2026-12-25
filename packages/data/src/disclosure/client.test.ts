@@ -89,7 +89,8 @@ test('neighbours of the list are put together, with empty zones and the rows tha
     ['Amber', 20],
     ['Slate, Z07 et hors liste ensemble', 11],
     ['Cobalt', 9],
-    ['Émeraude', 0],
+    // Some rows are out of the list: they may be of this zone.
+    ['Émeraude', null],
   ]);
   expect(result.points.map(({ members }) => members)).toEqual([
     ['Z04', 'Z03'],
@@ -101,6 +102,40 @@ test('neighbours of the list are put together, with empty zones and the rows tha
   expect(result.total).toBe(82);
   // A free indicator says what it finds, where it finds it.
   expect(shown(await run(LOCATED, { groupBy: ZONE }))).toHaveLength(7);
+});
+
+test('no zero is guessed: a zone without a row may have those that are out of the list', async () => {
+  const counts = [
+    ['Z01', 10],
+    ['Z02', 20],
+    ['Z03', 30],
+    ['Z04', 27],
+  ] as const;
+  const written = async (codeOf: (code: string) => string) => {
+    serve(repairsIn(counts.map(([code, count]) => [codeOf(code), count])));
+    const { points, total } = await run(GUARDED, { groupBy: ZONE });
+    expect(total).toBe(87);
+    return Object.fromEntries(points.map(({ key, value }) => [key, value]));
+  };
+  const none = { Z05: null, Z06: null, Z07: null };
+  // Every code, then a single one.
+  expect(await written((code) => code.replace('Z0', ''))).toEqual({
+    ...{ Z01: null, Z02: null, Z03: null, Z04: null, ...none, __none__: 87 },
+  });
+  expect(await written((code) => (code === 'Z03' ? 'z03' : code))).toEqual({
+    ...{ Z01: 10, Z02: 20, Z03: null, Z04: 27, ...none, __none__: 30 },
+  });
+  // Every row has its zone: a zero is one.
+  expect(await written((code) => code)).toEqual({
+    ...{ Z01: 10, Z02: 20, Z03: 30, Z04: 27, Z05: 0, Z06: 0, Z07: 0, __none__: 0 },
+  });
+});
+
+test('no zero is guessed in the year before either', async () => {
+  const before = repairsIn([['z03', 9]]).map((row) => ({ ...row, repaired_on: Date.UTC(2023, 5, 1) }));
+  serve([...repairsIn([['Z01', 9]]), ...before].map((row, i) => ({ ...row, OBJECTID: i })));
+  const { points } = await run(GUARDED, { groupBy: ZONE, compare: 'previous-year' });
+  expect(points.find(({ key }) => key === 'Z03')).toMatchObject({ value: 0, previous: null });
 });
 
 test('the thresholds of the catalogue hold for whatever is asked, alone or not', async () => {
@@ -124,6 +159,60 @@ test('the thresholds of the catalogue hold for whatever is asked, alone or not',
   expect(await errorOf(session.reference(LOCATED, wider, page, never))).toBe('refused: protected-reference');
   expect(await errorOf(session.run(LOCATED, wider, page, never))).toBe('refused: protected-reference');
   expect(queries).toEqual([]);
+});
+
+test('a percentile is never refused for the number of groups, that depends on the rows', async () => {
+  const others = async (counts: Parameters<typeof repairsIn>[0]) => {
+    serve(repairsIn(counts));
+    const { points } = await run(like(WAIT_P90), { groupBy: { ...ZONE, limit: 2 } });
+    return points.map(({ key }) => key);
+  };
+  expect(
+    await others([
+      ['Z01', 9],
+      ['Z02', 20],
+      ['Z03', 12],
+    ]),
+  ).toEqual(['Z02', '__others__']);
+  expect(await others([['Z01', 9]])).toHaveLength(2);
+  serve(
+    repairsIn([
+      ['Z01', 9],
+      ['Z02', 20],
+      ['Z03', 12],
+    ]),
+  );
+  const { points } = await run(like(WAIT_P90), { groupBy: { ...ZONE, limit: 2 } });
+  // That of the rows of all the others, together.
+  serve(
+    repairsIn([
+      ['Z01', 9],
+      ['Z02', 20],
+      ['Z03', 12],
+    ]).filter((row) => row.zone_code !== 'Z02'),
+  );
+  expect(points[1]?.value).toBe((await run(like(WAIT_P90))).total);
+});
+
+test('« Autres » for each inhabitant: only once the page has nothing out of the list', async () => {
+  const others = async (outside: number) => {
+    serve(
+      repairsIn([
+        ['Z01', 9],
+        ['Z02', 20],
+        ['Z03', 12],
+        ...(outside ? [[null, outside] as [null, number]] : []),
+      ]),
+    );
+    const { points } = await run(GUARDED, { groupBy: { ...ZONE, limit: 2 }, normaliseBy: 'residents' });
+    return points.find(({ key }) => key === '__others__')?.value;
+  };
+  const rest = ZONE_ROWS.filter(({ code }) => code !== 'Z02').map(({ residents }) => residents);
+  const residents = rest.reduce<number>((sum, one) => sum + Number(one), 0);
+  expect(await others(0)).toBeCloseTo((21 * 1000) / residents);
+  // Two rows, that are put together with a zone, or enough of them: they are divided by nobody.
+  expect(await others(2)).toBeNull();
+  expect(await others(9)).toBeNull();
 });
 
 test('a label never comes from the rows', async () => {

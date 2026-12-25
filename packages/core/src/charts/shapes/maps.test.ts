@@ -586,6 +586,16 @@ test('codes that differ are told, with one of each side, and no zero is guessed'
   expect(chartProblems('locator-map', alone)).toEqual(['codes-differ']);
   expect(describeChart('locator-map', alone)).toContain(sentence);
 });
+test('every zone without a value beside what is out of the list: the codes differ, and none is given as an example', () => {
+  const given = onPair([valued('01', null), valued('02', null), NOWHERE]);
+  expect(chartProblems('schematic-map', given)).toEqual(['codes-differ']);
+  const said = describeChart('schematic-map', given);
+  expect(said).toContain('Aucune donnée n’a le code d’une zone de la carte.');
+  expect(said).not.toContain('«');
+  // Nothing at all is only a lack of data.
+  const empty = onPair([valued('01', null), valued('02', null), { ...NOWHERE, value: null }]);
+  expect(chartProblems('schematic-map', empty)).toEqual(['no-data']);
+});
 test('the example of a code never names a protected group, nor a zone without a code', () => {
   const said = (given: ChartInput) => describeChart('schematic-map', given);
   const hidden = said(onPair([NOWHERE, masked('1'), masked('2')]));
@@ -613,8 +623,6 @@ test('zones that are all protected are told as such, beside a value without a zo
   const given = onPair([NOWHERE, masked('01'), masked('02')]);
   expect(chartProblems('schematic-map', given)).toEqual(['all-masked']);
   expect(words(draw(given))).toContain('Donnée protégée');
-  // In the data, and without a value.
-  expect(chartProblems('schematic-map', onPair([NOWHERE, valued('01', null)]))).toEqual(['no-data']);
 });
 test('a zone in two rows, one of which cannot be read, is told as drawn in part', () => {
   const [first, second] = PAIR.zones;

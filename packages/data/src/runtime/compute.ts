@@ -410,7 +410,8 @@ export function compute({
     const both = (keys: readonly string[]) => ({ current: keys, previous: keys });
     const rest = codes.length > wanted.length;
     if (given ? !rest && !given.includes(OTHERS) : codes.length <= by.limit) return both(given ?? codes);
-    if (rest && terms.some(({ simple }) => simple.kind === 'percentile'))
+    // With a threshold, a percentile always has its rows: see `planRequest`. No refusal says how many groups there are.
+    if (rest && !shared && terms.some(({ simple }) => simple.kind === 'percentile'))
       throw new DataError('refused', refusal);
     const top = given ? wanted : codes.slice(0, by.limit - 1);
     const kept = new Set(top);
@@ -441,7 +442,12 @@ export function compute({
     (series: Series): Values =>
     (rank) => {
       const key = rows[series][rank];
-      return key === undefined ? null : ratio((term) => groupsOf(series, term).rows.get(key) ?? nothing);
+      if (key === undefined) return null;
+      const value = ratio((term) => groupsOf(series, term).rows.get(key) ?? nothing);
+      // Rows without a known code may be of this very group, under another code: that zero would be read as a real
+      // figure. It only depends on two numbers of the page.
+      const unlisted = groupsOf(series, 'value').rows.get(groupOf.get(NONE)?.key ?? '')?.n ?? 0;
+      return measure.kind === 'count' && value === 0 && unlisted > 0 ? null : value;
     };
   const cellValues =
     (series: Series, column: number): Values =>

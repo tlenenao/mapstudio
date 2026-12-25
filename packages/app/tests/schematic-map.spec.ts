@@ -419,6 +419,14 @@ test('codes written in another way: the map says so, with one of each side', asy
     map(page, /Aucune donnée n’a le code d’une zone de la carte\. Données : « Z\d+ »\. Carte : « \d »\.$/),
   ).toBeVisible();
 });
+test('with a threshold too, no zone is said to have zero', async ({ page, portal, service }) => {
+  const table = drawn(ZONE_ROWS).map((row) => ({ ...row, code: String(row.code).replace('Z0', '') }));
+  portal.tables[ZONES.source.layerUrl] = table;
+  service.seed(ID, pageWith(['schematic-map']));
+  await open(page);
+  // Without the code of the data, that the public list does not have.
+  await expect(map(page, /Aucune donnée n’a le code d’une zone de la carte\.$/)).toBeVisible();
+});
 test('a contour that cannot be read, and figures of a zone without contour, are counted', async ({
   page,
   portal,

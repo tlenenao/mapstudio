@@ -1283,14 +1283,19 @@ function lackIn(input: ChartInput): ChartProblem {
   const drawn = new Set(zones.map(({ code }) => code));
   const found = pointsOf(input).filter(({ key }) => drawn.has(key));
   if (found.some(isHidden)) return 'all-masked';
-  if (found.length > 0) return 'no-data';
+  // With a threshold every zone has a point, and none of them has a value when all of it is out of the list.
+  const isElsewhere = pointsOf(input).some(({ key, value }) => key === NONE && value !== null);
+  if (found.length > 0) return isElsewhere ? 'codes-differ' : 'no-data';
   return pointsOf(input).some(({ key }) => unreadable.has(key)) ? 'needs-zones' : 'codes-differ';
 }
 // Never the code of a protected group, even if it is protected in one map only, nor a code that no layer has.
 function codesIn(input: ChartInput): string {
   const points = pointsOf(input);
   const hidden = new Set(points.filter(isHidden).map(({ key }) => key));
-  const isTold = ({ key }: { key: string }) => key !== NONE && key !== OTHERS && !hidden.has(key);
+  // A zone that has a point of its own has the right code.
+  const drawn = new Set(zonesOf(input).map(({ code }) => code));
+  const isTold = ({ key }: { key: string }) =>
+    key !== NONE && key !== OTHERS && !hidden.has(key) && !drawn.has(key);
   const ours = clean(points.find(isTold)?.key ?? '', 20);
   const theirs = clean(zonesOf(input).find(({ code }) => !code.startsWith('__zone '))?.code ?? '', 20);
   return ours && theirs && `. Données : « ${ours} ». Carte : « ${theirs} »`;
