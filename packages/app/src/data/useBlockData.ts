@@ -11,7 +11,14 @@ import {
   type ZoneShapes,
   type Zoning,
 } from '@mapstudio/core';
-import { DataError, type DataScope, type Dated, queryKey, referenceKey } from '@mapstudio/data';
+import {
+  type DataClient,
+  DataError,
+  type DataScope,
+  type Dated,
+  queryKey,
+  referenceKey,
+} from '@mapstudio/data';
 import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { shallow } from 'zustand/shallow';
@@ -211,6 +218,12 @@ function contoursOf(
   return { zoning, isAround: block.kind === 'locator-map' };
 }
 
+export const fingerprintQuery = (data: DataClient, indicator: Dated) => ({
+  queryKey: ['fingerprint', indicator],
+  queryFn: ({ signal }: { signal: AbortSignal }) => data.fingerprint(indicator, signal),
+  staleTime: FINGERPRINT_MS,
+});
+
 /** By identifier of block. The same session for the life of the component. */
 export function useBlockData(session: DataSession, definition: Definition): Results {
   const { settings, data } = session;
@@ -226,14 +239,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     asksOf(block, definition, known).map((ask) => ({ ...ask, block: block.id })),
   );
 
-  const printOf = (indicator: Dated | undefined) =>
-    indicator
-      ? {
-          queryKey: ['fingerprint', indicator],
-          queryFn: ({ signal }: { signal: AbortSignal }) => data.fingerprint(indicator, signal),
-          staleTime: FINGERPRINT_MS,
-        }
-      : null;
+  const printOf = (indicator: Dated | undefined) => (indicator ? fingerprintQuery(data, indicator) : null);
   const layers = asked.map(layerOf);
   // Of the block, then of its reference: what is masked there depends on both.
   const prints = useShared(session, [

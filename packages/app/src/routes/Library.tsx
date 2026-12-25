@@ -4,7 +4,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'wouter';
 import { keepFocus } from '../focus.ts';
 import { codeOf, createApiClient, mayBeCreated } from '../persistence/api.ts';
-import { causeOf } from '../save/cause.ts';
+import { problemOf } from '../save/cause.tsx';
 import { momentOf, useNow } from '../save/moment.ts';
 import type { Session } from '../session.ts';
 import { texts } from '../texts.ts';
@@ -19,13 +19,6 @@ const FIRST_SKIN = 'editorial@1';
 type Message = { text: string; tone: 'info' | 'error'; action?: ReactNode };
 
 const nameOf = ({ title }: DefinitionSummary) => title.trim() || say.untitled;
-function problemOf(error: unknown, textOf: (cause: string) => string, action?: ReactNode) {
-  const code = codeOf(error);
-  if (code !== 'unauthenticated') return { text: textOf(causeOf(code)), action };
-  // Nothing to lose here: loading the page again leads to the sign-in.
-  const signIn = <Button onPress={() => location.reload()}>{texts.session.signIn}</Button>;
-  return { text: texts.session.failures['session-lost'], action: signIn };
-}
 
 /** Read from the service each time, and kept nowhere else. */
 export default function Library({
@@ -146,6 +139,9 @@ export default function Library({
         {say.title}
       </h1>
       <div className={styles.create}>
+        <Button variant="primary" onPress={() => navigate('/new')}>
+          {say.create}
+        </Button>
         {/* Native: the one of `ui` weighs a third of what this screen may load. */}
         <label className={styles.format}>
           {say.format}
@@ -157,9 +153,7 @@ export default function Library({
             ))}
           </select>
         </label>
-        <Button variant="primary" onPress={() => void create()}>
-          {say.create}
-        </Button>
+        <Button onPress={() => void create()}>{say.empty}</Button>
         {rights.includes('indicators') && <Link href="/admin">{say.manage}</Link>}
       </div>
       {/* Always mounted: a region added with its text may not be announced. */}
@@ -179,7 +173,7 @@ export default function Library({
         </Banner>
       )}
       {items === null && !unread && <p>{texts.loading}</p>}
-      {items?.length === 0 && !hasMore && <p>{say.empty}</p>}
+      {items?.length === 0 && !hasMore && <p>{say.none}</p>}
       {items && items.length > 0 && (
         <ul aria-label={say.list} className={styles.list}>
           {items.map((item) => (

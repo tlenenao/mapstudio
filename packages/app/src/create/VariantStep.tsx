@@ -1,0 +1,284 @@
+import {
+  type AppSettings,
+  type Choice,
+  convert,
+  type Definition,
+  FORMATS,
+  frozenLayoutOf,
+  pageOf,
+  settle,
+  templateOf,
+  type Variant,
+  variantsOf,
+} from '@mapstudio/core';
+import { Banner, Button } from '@mapstudio/ui';
+import {
+  type CSSProperties,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Link, useLocation } from 'wouter';
+import { type BlockData, inputIn, isData } from '../data/bindings.ts';
+import type { DataSession } from '../data/open.ts';
+import { retryFailed, useBlockData, useVersions } from '../data/useBlockData.ts';
+import { focusHeading } from '../focus.ts';
+import { type Composition, compose } from '../page/compose.ts';
+import { PageView } from '../page/PageView.tsx';
+import { createApiClient, mayBeCreated } from '../persistence/api.ts';
+import { problemOf } from '../save/cause.tsx';
+import { createMeasurer, type Measurer } from '../text/freeze.ts';
+import { createTexts as say } from '../texts/create.ts';
+import { texts } from '../texts.ts';
+import { FIRST_SKIN, pageThemeOf, ranked } from '../theme.ts';
+import styles from './create.module.css';
+import { catalogueOf } from './flow.ts';
+
+type Results = ReadonlyMap<string, BlockData>;
+const isWaiting = (definition: Definition, results: Results) =>
+  pageOf(definition).blocks.some((block) => isData(block) && results.get(block.id)?.status === 'loading');
+
+/** The page with the best form for each of its data, once each has come or failed. Null: not yet. */
+function settledOf(variant: Variant, results: Results): Definition | null {
+  if (isWaiting(variant.definition, results)) return null;
+  const inputs = pageOf(variant.definition).blocks.flatMap((block) => {
+    const data = isData(block) && results.get(block.id);
+    return data && data.status === 'ready' && isData(block)
+      ? [[block.id, inputIn(block, data.loaded)] as const]
+      : [];
+  });
+  return settle(variant, new Map(inputs));
+}
+/** What the key figure says when it is not there. */
+function heroProblem(definition: Definition, results: Results) {
+  for (const block of pageOf(definition).blocks) {
+    const data = results.get(block.id);
+    if (block.type === 'kpi' && block.placement.mode === 'grid' && block.placement.slot === 'hero')
+      if (data?.status === 'error') return data;
+  }
+  return null;
+}
+
+/** One page after the other, and the main thread is free between two. */
+function createTurns() {
+  let last: Promise<unknown> = Promise.resolve();
+  return (work: () => Promise<void>) => {
+    last = last.then(work).then(() => scheduler.yield());
+  };
+}
+type Page = {
+  session: DataSession;
+  entityName: string | undefined;
+  metadata: Composition['document']['metadata'];
+  measurer: Measurer | null;
+  inTurn: ReturnType<typeof createTurns>;
+};
+const Card = memo(function Card({
+  variant,
+  page: { session, entityName, metadata, measurer, inTurn },
+  onDrawn,
+  onChoose,
+}: {
+  variant: Variant;
+  page: Page;
+  onDrawn: () => void;
+  onChoose: (composition: Composition) => void;
+}): ReactNode {
+  const { settings } = session;
+  const asked = useBlockData(session, variant.definition);
+  const definition = useMemo(() => {
+    const settled = settledOf(variant, asked);
+    return settled && { ...settled, parameters: { ...settled.parameters, theme: FIRST_SKIN } };
+  }, [variant, asked]);
+  // Another form may ask for more: a map wants its contours. What is the same is asked once.
+  const results = useBlockData(session, definition ?? variant.definition);
+  const versions = useVersions(session, definition ?? variant.definition);
+  const [composition, setComposition] = useState<Composition | null>(null);
+  const [failed, setFailed] = useState(false);
+  const isReady = definition !== null && !isWaiting(definition, results);
+  useEffect(() => {
+    if (!measurer || !isReady) return;
+    let isLast = true;
+    inTurn(async () => {
+      if (!isLast) return;
+      try {
+        const about = { ...settings, versions, entityName, isBehind: false };
+        const input = {
+          ...{ definition, metadata, about, timeZone: settings.timeZone },
+          ...{ theme: pageThemeOf(definition).theme, results: ranked(definition, results) },
+        };
+        const next = await compose(input, measurer, null);
+        if (isLast) setComposition(next);
+      } catch {
+        if (isLast) setFailed(true);
+      }
+      if (isLast) onDrawn();
+    });
+    return () => {
+      isLast = false;
+    };
+  }, [measurer, isReady, definition, results, versions, metadata, entityName, settings, inTurn, onDrawn]);
+
+  const { format } = variant.definition.parameters;
+  const { width, height } = FORMATS[format];
+  const name = templateOf(variant.template)?.name ?? '';
+  const problem = definition && isReady ? heroProblem(definition, results) : null;
+  const [drawn] = composition?.document.pages ?? [];
+  return (
+    <section className={`${styles.card} ${styles.variant}`}>
+      <div
+        className={styles.frame}
+        style={{ '--ratio': width / height, '--width': `${convert(width, 'mm', 'px')}px` } as CSSProperties}
+      >
+        {composition && drawn ? (
+          <div inert className={styles.page}>
+            <PageView page={drawn} document={composition.document} edges="trim" />
+          </div>
+        ) : (
+          <p>{failed ? '' : say.preparing}</p>
+        )}
+      </div>
+      <div className={styles.about}>
+        <div>
+          <h2 tabIndex={-1}>{name}</h2>
+          <p className={styles.note}>{texts.page.templates[variant.angle]}</p>
+        </div>
+        <div className={styles.choose}>
+          <Button
+            variant="primary"
+            aria-label={say.chooseOne(name)}
+            isDisabled={!composition}
+            onPress={() => composition && onChoose(composition)}
+          >
+            {say.choose}
+          </Button>
+        </div>
+      </div>
+      {(problem || failed) && (
+        <div className={styles.problem}>
+          <p>{problem ? say.missing(problem.message) : say.notDrawn}</p>
+          {problem && !problem.isLasting && (
+            <Button
+              aria-label={say.retryOne(name)}
+              onPress={() => {
+                focusHeading();
+                void retryFailed(session);
+              }}
+            >
+              {say.retry}
+            </Button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+});
+
+/** The pages to start from, each as it will open. A new one for each choice. */
+export function VariantStep({
+  session,
+  choice,
+  entityName,
+  back,
+}: {
+  session: DataSession;
+  choice: Choice;
+  entityName: string | undefined;
+  /** Where to choose another place or period. */
+  back: string;
+}): ReactNode {
+  const { auth, settings }: { auth: DataSession['auth']; settings: AppSettings } = session;
+  const [, navigate] = useLocation();
+  const [api] = useState(() => createApiClient({ auth, fetch, tab: crypto.randomUUID() }));
+  const [variants] = useState(() => variantsOf(choice, catalogueOf(settings)));
+  const [inTurn] = useState(createTurns);
+  const [metadata] = useState(() => {
+    const state = auth.getState();
+    const author = state.status === 'signed-out' ? '' : state.username;
+    return { author, date: new Date().toISOString(), revision: 1 };
+  });
+  const host = useRef<HTMLDivElement>(null);
+  const [measurer, setMeasurer] = useState<Measurer | null>(null);
+  const [message, setMessage] = useState<{ text: string; action?: ReactNode } | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+  const [drawn, setDrawn] = useState(0);
+  const onDrawn = useCallback(() => setDrawn((count) => count + 1), []);
+  // Before the next render as well: a second press would create a second infographic.
+  const busy = useRef(false);
+  const isShown = useRef(true);
+  useEffect(() => {
+    isShown.current = true;
+    createMeasurer(host.current as HTMLDivElement, null).then(
+      (made) => isShown.current && setMeasurer(made),
+      () => isShown.current && setMessage({ text: say.notLoaded }),
+    );
+    return () => {
+      isShown.current = false;
+    };
+  }, []);
+  const choose = useCallback(
+    async ({ definition, document, problems }: Composition) => {
+      if (busy.current) return;
+      busy.current = true;
+      setIsCreating(true);
+      setMessage(null);
+      try {
+        // The lines of a page that waits for some of its data are not worth keeping.
+        const isWhole = !problems.some(({ kind }) => kind === 'error' || kind === 'partial');
+        const { id } = await api.create(definition, isWhole ? frozenLayoutOf(document) : null);
+        if (isShown.current) navigate(`/e/${id}`);
+      } catch (error) {
+        const seeIt = <Link href="/">{say.toLibrary}</Link>;
+        setMessage(
+          mayBeCreated(error)
+            ? { text: say.perhapsCreated, action: seeIt }
+            : problemOf(error, texts.library.notCreated),
+        );
+      }
+      busy.current = false;
+      setIsCreating(false);
+    },
+    [api, navigate],
+  );
+  const page = useMemo(
+    () => ({ session, entityName, metadata, measurer, inTurn }),
+    [session, entityName, metadata, measurer, inTurn],
+  );
+  const { width, height } = FORMATS[choice.format];
+  if (variants.length === 0)
+    return (
+      <>
+        <p>{say.nothing}</p>
+        <p>
+          <Link href={back}>{say.change}</Link>
+        </p>
+      </>
+    );
+  return (
+    <>
+      <p role="status" className={styles.note}>
+        {isCreating ? say.creating : drawn < variants.length ? say.preparing : say.ready(variants.length)}
+      </p>
+      {message && (
+        <Banner tone="error" action={message.action}>
+          {message.text}
+        </Banner>
+      )}
+      <ul
+        className={styles.variants}
+        data-shape={width > 2 * height ? 'band' : width > height ? 'wide' : 'tall'}
+      >
+        {variants.map((variant) => (
+          <li key={variant.template}>
+            <Card {...{ variant, page, onDrawn }} onChoose={choose} />
+          </li>
+        ))}
+      </ul>
+      <div ref={host} className={styles.host} aria-hidden="true" />
+    </>
+  );
+}

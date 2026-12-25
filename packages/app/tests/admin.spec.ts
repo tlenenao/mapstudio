@@ -307,7 +307,7 @@ test.describe('an indicator', () => {
   /** What the editor offers, in a new infographic. */
   async function offers(page: Page, names: string[]) {
     await page.goto('/');
-    await press(page, 'Nouvelle infographie');
+    await press(page, 'Page vide');
     await press(page, 'Chiffre clé');
     await page.getByRole('button', { name: 'Indicateur' }).click();
     await expect(page.getByRole('option')).toHaveText(names);

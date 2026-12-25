@@ -5,7 +5,7 @@ import { keepFocus } from '../focus.ts';
 import { codeOf, type FailureCode, mayBeCreated } from '../persistence/api.ts';
 import type { SaveView, Saving } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';
-import { causeOf } from './cause.ts';
+import { causeOf } from './cause.tsx';
 import { useNow } from './moment.ts';
 import styles from './save.module.css';
 import { announcementOf, isAtRisk, isGone, stateText } from './status.ts';

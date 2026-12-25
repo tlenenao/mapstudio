@@ -7,6 +7,7 @@ import { texts } from './texts.ts';
 
 const Library = lazy(() => import('./routes/Library.tsx'));
 const Editor = lazy(() => import('./routes/Editor.tsx'));
+const Create = lazy(() => import('./create/Create.tsx'));
 const Admin = lazy(() => import('./admin/Admin.tsx'));
 const Render = lazy(() => import('./routes/Render.tsx'));
 const Callback = lazy(() => import('./routes/Callback.tsx'));
@@ -26,6 +27,9 @@ export function App() {
                     <SignOut auth={session.auth} />
                   </header>
                   <Library session={session} />
+                </Route>
+                <Route path="/new">
+                  <Create session={session} />
                 </Route>
                 <Route path="/e/:id">
                   <Editor session={session} />

@@ -50,9 +50,11 @@ export const texts = {
     format: 'Format',
     formats,
     create: 'Nouvelle infographie',
+    // With nothing on it, in the format chosen beside.
+    empty: 'Page vide',
     creating: 'Création en cours…',
     manage: 'Gérer les sujets et les indicateurs',
-    empty: 'Aucune infographie pour l’instant. Choisissez un format, puis créez la première.',
+    none: 'Aucune infographie pour l’instant.',
     list: 'Vos infographies',
     changed: (at: string) => `modifiée ${at}`,
     more: 'Afficher la suite',

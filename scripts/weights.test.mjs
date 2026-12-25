@@ -38,6 +38,8 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/blocks/TextEditor.tsx': { imports: ['_react.js'] },
     'src/blocks/BlockPanel.tsx': { imports: ['_react.js'] },
     'src/data/open.ts': {},
+    'src/create/Create.tsx': { imports: ['index.html'] },
+    'src/create/VariantStep.tsx': { imports: ['index.html'] },
     'src/admin/Admin.tsx': { imports: ['index.html'] },
     'src/admin/forms.tsx': { imports: ['index.html'] },
     'src/export/ExportDialog.tsx': { imports: ['_react.js'] },
@@ -189,9 +191,12 @@ test('tells the weight with every form of chart, without a limit', () => {
   assert.match(stdout, /^editor, with every chart: 43\d\.\d KB, no limit$/m);
 });
 test('tells the weight with the choice of an entity, without a limit', () => {
-  const { status, stdout } = weigh({ 'src/data/EntityPicker.tsx': 400 });
-  assert.equal(status, 0);
+  const { status, stdout, stderr } = weigh({ 'src/data/EntityPicker.tsx': 400 });
   assert.match(stdout, /^editor, with the choice of an entity: 41\d\.\d KB, no limit$/m);
+  assert.doesNotMatch(stderr, /editor/);
+  // The creation always offers it, within its own limit.
+  assert.equal(status, 1);
+  assert.match(stderr, /^creation: 40\d\.\d KB of 270, over budget/m);
 });
 test('weighs the pictograms alone', () => {
   const { status, stdout } = weigh({ 'src/icons/data.json': 40 });
