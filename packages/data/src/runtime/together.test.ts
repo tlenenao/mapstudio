@@ -127,6 +127,24 @@ describe('the indicators of one block', () => {
     expect(shown.series?.[0]?.points).toEqual([point('C', 7), hidden('A'), hidden('B')]);
     expect(shown).toMatchObject({ previousTotal: null, previousTotalMasked: true });
   });
+  test('a hidden group still says that its comparison was hidden', () => {
+    const versus = { compare: 'previous-year', previousTotal: null, previousTotalMasked: true } as const;
+    const [large, small] = [counts([50, 60, 70]), counts([2, 30, 40])];
+    const points = small.points.map((point) =>
+      point.key === 'A'
+        ? { ...point, previous: null, previousMasked: true as const }
+        : { ...point, previous: null },
+    );
+    const [first, second] = together([large, { ...small, ...versus, points }]) as [DataResult, DataResult];
+    const marks = ({ points }: DataResult) => points.map(({ key, previousMasked }) => [key, previousMasked]);
+    expect(marks(second)).toEqual([
+      ['C', undefined],
+      ['A', true],
+      ['B', undefined],
+    ]);
+    // The other one is not compared.
+    expect(marks(first).every(([, mark]) => mark === undefined)).toBe(true);
+  });
   test('a cell hidden in a crossed table hides its group in the block: another indicator may be this cell', () => {
     const byOutcome = { splitBy: { kind: 'dimension', dimension: 'outcome', limit: 4 } } as const;
     const crossed = resultsOf(REPAIRS, 5, byOutcome)([7, 20, 30], [2, 30, 40]);

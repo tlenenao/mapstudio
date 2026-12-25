@@ -554,13 +554,14 @@ export function compute({
   const pointsOf = (values: Values, compared: Values) =>
     order.map(({ key, rank }): DataPoint => {
       const value = values(rank);
-      const before = value === undefined ? null : compared(rank);
+      const before = compared(rank);
       return {
         key,
         label: labelOf(key, rowAxis.labels.get(key)),
         value: value ?? null,
-        // A masked point loses its comparison.
-        ...(compare === 'none' ? {} : { previous: before ?? null }),
+        // A masked point loses its comparison. It still says when this was masked too: the page needs to know it, to
+        // hide it from the other blocks.
+        ...(compare === 'none' ? {} : { previous: value === undefined ? null : (before ?? null) }),
         ...(before === undefined ? { previousMasked: true as const } : {}),
         ...(value === undefined ? { masked: true as const } : {}),
       };

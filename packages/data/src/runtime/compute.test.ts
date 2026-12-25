@@ -1413,6 +1413,22 @@ test('a masked comparison says so, a missing one does not', () => {
   for (const point of uneven.points) expect(point.previousMasked).toBe(undefined);
 });
 
+test('a masked point says that its comparison is masked too, and shows no value', () => {
+  const past = () => ({ repaired_on: Date.UTC(2023, 5, 1) });
+  const rows = [
+    ...[...make('A', 40), ...make('B', 2), ...make('C', 3), ...make('D', 30)],
+    ...[...make('A', 50, past), ...make('B', 4, past), ...make('C', 70, past), ...make('D', 60, past)],
+  ];
+  const { points } = resultOf(strict(REPAIRS), byZone(9, { compare: 'previous-year' }), { rows });
+  const hidden = (key: string) => ({ key, label: key, value: null, previous: null, masked: true });
+  // C has 70, of which nothing is said; D is masked for B, and the comparison of B is hidden with that of A.
+  expect(points.filter(({ masked }) => masked)).toEqual([
+    { ...hidden('B'), previousMasked: true },
+    hidden('C'),
+    hidden('D'),
+  ]);
+});
+
 describe('spread', () => {
   const spread = true;
   const waits = (...all: number[]) => make('A', all.length, (rank) => ({ wait_min: all[rank] as number }));
