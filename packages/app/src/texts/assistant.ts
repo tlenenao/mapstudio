@@ -1,0 +1,57 @@
+import type { ChartKind, Compare, GroupBy, Period, SlotId } from '@mapstudio/core';
+import type { WrittenRole } from '../blocks/data-blocks.ts';
+import type { DataBlock } from '../data/bindings.ts';
+import type { Span } from '../editor/placement.ts';
+import { size, slots, texts } from '../texts.ts';
+
+const { kinds, units, periods } = texts.blocks;
+const long = new Intl.DateTimeFormat('fr', { dateStyle: 'long', timeZone: 'UTC' });
+const dayOf = (day: string) => long.format(Date.parse(day)).replace(/^1 /, '1er ');
+export const into = (kind: ChartKind) => `en ${kinds[kind].toLowerCase()}`;
+const written: Record<WrittenRole, string> = {
+  title: 'titre',
+  subtitle: 'sous-titre',
+  body: 'texte',
+  takeaways: 'à retenir',
+};
+
+function periodText(period: Period): string {
+  switch (period.kind) {
+    case 'last-complete':
+      return periods[period.unit].toLowerCase();
+    case 'last-months':
+      return period.count > 1 ? `${period.count} derniers mois` : 'dernier mois';
+    case 'year':
+      return `année ${period.year}`;
+    case 'between':
+      return `du ${dayOf(period.from)} au ${dayOf(period.to)}`;
+  }
+}
+
+/** Labels of the history, 200 characters at most. Never a word of the model. */
+export const labels = {
+  addData: (type: DataBlock['type'], indicator: string, kind: ChartKind | null) =>
+    `Ajouter le ${type === 'kpi' ? 'chiffre clé' : 'graphique'} « ${indicator} »${kind ? ` ${into(kind)}` : ''}`,
+  addText: (role: WrittenRole) => `Ajouter un ${written[role]}`,
+  remove: (name: string) => `Supprimer « ${name} »`,
+  removeSeveral: (count: number) => `Supprimer ${count} blocs`,
+  move: (name: string, slot: SlotId) => `Déplacer « ${name} » dans l’emplacement ${slots[slot]}`,
+  resize: (name: string, span: Span) => `Redimensionner « ${name} » : ${size(span)}`,
+  indicator: (name: string, indicator: string) => `Passer « ${name} » à l’indicateur « ${indicator} »`,
+  chart: (name: string, kind: ChartKind) => `Passer « ${name} » ${into(kind)}`,
+  byDimension: (name: string, dimension: string, { limit }: Extract<GroupBy, { kind: 'dimension' }>) =>
+    `Regrouper « ${name} » par « ${dimension} », ${limit} groupes au plus`,
+  byTime: (name: string, { unit }: Extract<GroupBy, { kind: 'time' }>) =>
+    `Regrouper « ${name} » par ${units[unit]}`,
+  compare: (name: string, compare: Compare) =>
+    ({
+      none: `Retirer la comparaison de « ${name} »`,
+      'previous-period': `Comparer « ${name} » à la période précédente`,
+      'previous-year': `Comparer « ${name} » à la même période, un an avant`,
+    })[compare],
+  period: (name: string, period: Period) => `Période de « ${name} » : ${periodText(period)}`,
+  // Its name is not in the definition, and its code says nothing to a person.
+  entity: (name: string) => `Changer l’entité de « ${name} »`,
+  noEntity: (name: string) => `Ne plus limiter « ${name} » à une entité`,
+  several: (count: number) => `${count} changements de l’assistant`,
+};

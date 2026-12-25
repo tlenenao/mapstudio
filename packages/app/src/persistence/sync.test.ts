@@ -1,4 +1,5 @@
 import {
+  type Change,
   type ChangeRequest,
   type Definition,
   type FrozenLayout,
@@ -258,6 +259,8 @@ test('a send that never arrived, then another revision: conflict, draft untouche
 test.each([
   [400, () => changeOf([{ op: 'replace', path: '/pages/0/id', value: '?' }]), 'served' as Fate],
   [413, () => titled('a'), 413 as Fate],
+  // A style that the policy of its layer refuses.
+  [422, () => titled('a'), 422 as Fate],
   [500, () => titled('a'), 500 as Fate],
 ])('%i is final: one send, the draft stays, and what follows is still written', async (_, change, fate) => {
   patches(fate);
@@ -716,6 +719,51 @@ test('a change during a send waits for the next one', async () => {
   await pass(30_000);
   expect(sent().map(({ baseRevision }) => baseRevision)).toEqual([1, 2]);
   expect(title()).toBe('b');
+});
+const proposed = (text: string): Change => ({ ...titled(text), author: { kind: 'assistant' } });
+const authors = () => sent().map(({ assistant, patches }) => [assistant, patches.length]);
+test('one send never mixes the person and the assistant', async () => {
+  const tab = openTab(service);
+  await tab.sync.open();
+  for (const change of [titled('a'), titled('b'), proposed('c'), titled('d')]) await tab.sync.add(change);
+  await tab.sync.flush();
+  expect(authors()).toEqual([
+    [false, 2],
+    [true, 1],
+    [false, 1],
+  ]);
+  expect(title()).toBe('d');
+  expect(tab.sync.getState()).toMatchObject({ status: 'saved', pending: 0 });
+});
+test('a draft that is opened again still says what the assistant proposed', async () => {
+  const tab = openTab(service);
+  await tab.sync.open();
+  await tab.sync.add(titled('a'));
+  await tab.sync.add(proposed('b'));
+  tab.kill();
+  const again = openTab(service);
+  await again.sync.open({ takeOver: true });
+  await again.sync.flush();
+  expect(authors()).toEqual([
+    [false, 1],
+    [true, 1],
+  ]);
+});
+test('a draft whose changes lack an author opens, and is that of the person', async () => {
+  const tab = await edited('a', 'b');
+  await tab.sync.add(proposed('c'));
+  tab.kill();
+  const { pending, ...draft } = await stored();
+  const old = pending.map(({ author, ...rest }) => (author.kind === 'person' ? rest : { author, ...rest }));
+  await spy().write({ ...draft, pending: old as Draft['pending'], batch: null });
+  const again = openTab(service);
+  expect(await again.sync.open({ takeOver: true })).toMatchObject({ recovered: 3 });
+  await again.sync.flush();
+  expect(authors()).toEqual([
+    [false, 2],
+    [true, 1],
+  ]);
+  expect(title()).toBe('c');
 });
 // A database put back from a copy: same number, other content.
 test('the same revision, but changes that no longer apply: conflict', async () => {

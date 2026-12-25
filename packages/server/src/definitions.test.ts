@@ -46,7 +46,7 @@ describeWithDatabase('definitions', () => {
     (
       await sql<
         Record<string, unknown>
-      >`select revision, change_id, author, label, patches from definition_changes
+      >`select revision, change_id, author, assistant, label, patches from definition_changes
         where definition_id = ${url.split('/').at(-1)}::uuid order by revision`.execute(database)
     ).rows;
 
@@ -77,9 +77,21 @@ describeWithDatabase('definitions', () => {
         revision: 2,
         change_id: change.changeId,
         author: 'amber',
+        assistant: false,
         label: 'Changer le titre',
         patches: change.patches,
       },
+    ]);
+  });
+  test('says what the assistant proposed: the person still signs it', async () => {
+    const azure = service.as('azure');
+    const url = await open(azure);
+    await azure('PATCH', url, retitle('Deux', 1, { assistant: true }));
+    expect((await azure('PATCH', url, retitle('Trois', 2, { assistant: 'oui' }))).status).toBe(400);
+    await azure('PATCH', url, retitle('Trois', 2));
+    expect(await changesOf(url)).toMatchObject([
+      { revision: 2, author: 'azure', assistant: true },
+      { revision: 3, author: 'azure', assistant: false },
     ]);
   });
   test('stores the patches that the schema gave back, not those received', async () => {
@@ -155,6 +167,7 @@ describeWithDatabase('definitions', () => {
     expect(after.slice(0, -1)).toEqual(before);
     expect(after.at(-1)).toEqual({
       revision: 6,
+      assistant: false,
       change_id: expect.any(String),
       author: 'amber',
       label: 'Première',
