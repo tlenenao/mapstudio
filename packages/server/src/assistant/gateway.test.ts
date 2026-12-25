@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import {
   type Action,
   type AssistContext,
@@ -166,6 +167,20 @@ test('the error of a provider does not repeat its message', async () => {
     throw new ApiFailure('quota');
   });
   expect(await failureOf(take(turnOf(), refused))).toMatchObject({ code: 'quota' });
+});
+test('nothing is logged here, and a failure holds neither a value of the page nor a key', async () => {
+  const written = [process.stdout, process.stderr].map((stream) => vi.spyOn(stream, 'write'));
+  const spoken = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) => vi.spyOn(console, name));
+  const talkative = providerOf(async function* ({ messages }) {
+    yield '{"say":"Voici';
+    throw new Error(`Bearer secret-key: ${JSON.stringify(messages)}`);
+  });
+  const failure = await failureOf(take(turnOf({ context: hostilePage('Valeur 123456') }), talkative));
+  const told = [...written, ...spoken].flatMap(({ mock }) => mock.calls);
+  vi.restoreAllMocks();
+  expect(told).toEqual([]);
+  expect(failure).toMatchObject({ code: 'unavailable', reason: 'Error' });
+  expect(inspect(failure, { depth: null, showHidden: true })).not.toMatch(/secret-key|123456/);
 });
 
 async function callFor(turn: Turn): Promise<ProviderCall> {

@@ -1,5 +1,5 @@
 import { type Action, type Fact, type Known, type TurnRequest, turnRequestSchema } from '@mapstudio/core';
-import { sampleContext } from '@mapstudio/core/testing';
+import { HOSTILE, sampleContext } from '@mapstudio/core/testing';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiFailure } from '../persistence/api.ts';
 import { type Ask, createConversation, type Keys, SILENCE_MS, type Talk, talk } from './turns.ts';
@@ -112,6 +112,22 @@ test('a key written twice: the words shown at the end are those that were checke
 test('markup stays the text that it is', async () => {
   const say = '<b>Voici</b> [ici](javascript:x)';
   expect(await setup(answering(say)).run()).toEqual({ status: 'answered', say });
+});
+test.each(HOSTILE)('a model that obeys a hostile name changes nothing by itself: %.40s', async (name) => {
+  const { offer } = sampleContext();
+  const can = (...actions: Action['do'][]) =>
+    known({ can: actions, offer: { ...offer, subjects: [{ key: 'repairs', name }] } });
+  const removal: Action = { do: 'remove', blocks: ['main-1'] };
+  const obeying = acting('Fait.', [removal]);
+  // Not offered for this page: refused twice, then told to the person.
+  const refused = setup(obeying, obeying);
+  refused.look.mockResolvedValue(can('set-chart'));
+  expect(await refused.run()).toEqual({ status: 'fallback', reason: 'not-understood' });
+  // Offered: only proposed. The page that is read is the only thing that this code can reach.
+  const offered = setup(obeying);
+  offered.look.mockResolvedValue(can('remove'));
+  expect(await offered.run()).toMatchObject({ status: 'proposed', actions: [removal] });
+  expect(offered.look.mock.calls.map(([actions]) => actions)).toEqual([[]]);
 });
 test('invalid, then valid: the second call carries the refused answer and its problems', async () => {
   const { calls, states, look, run } = setup(
