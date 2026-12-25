@@ -112,7 +112,7 @@ test.each([
   expect(r.statusCode).toBe(status);
   expect(r.headers).toMatchObject({
     'content-security-policy': expect.stringContaining(
-      "connect-src 'self' https://portal.example https://server.example:6443;",
+      "connect-src 'self' https://portal.example https://server.example:6443 https://open.example;",
     ),
     'referrer-policy': 'no-referrer',
     'x-content-type-options': 'nosniff',

@@ -16,14 +16,14 @@ const failure = (code: MapProblem) => Object.assign(new Error(code), { code });
 
 /** The SDK, started for this person. It weighs more than the editor: only once a map is to be drawn. */
 export async function mapsOf(
-  { auth, portalUrl, settings: { trustedUrls } }: MapSession,
+  { auth, portalUrl, settings: { trustedUrls, publicUrls } }: MapSession,
   onProblem: () => void,
 ): Promise<Maps> {
   if (!new OffscreenCanvas(1, 1).getContext('webgl2')) throw failure('no-webgl');
   const maps = await import('@mapstudio/map').catch(() => Promise.reject(failure('sdk-missing')));
   if (!('openMap' in maps)) throw failure('absent');
   await maps.startMaps({
-    ...{ auth, portalUrl, trustedUrls, onProblem },
+    ...{ auth, portalUrl, trustedUrls, publicUrls, onProblem },
     ...{ assetsUrl: '/sdk/', fontsUrl: '/glyphs/' },
   });
   return maps;

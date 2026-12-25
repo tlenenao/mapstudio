@@ -83,6 +83,7 @@ export const FAILURE_RATE: Indicator = {
 /** What the service answers when nothing but one indicator is published. */
 export const SETTINGS: AppSettings = {
   trustedUrls: [],
+  publicUrls: [],
   timeZone: 'Europe/Berlin',
   subjects: [],
   indicators: [REPAIRS],

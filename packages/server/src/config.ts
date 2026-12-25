@@ -11,6 +11,7 @@ export type Config = {
   portalUrl: string;
   clientId: string;
   trustedUrls: string[];
+  publicUrls: string[];
   timeZone: string;
   adminGroupId: string | null;
   dataGroupId: string | null;
@@ -39,6 +40,18 @@ const ADDRESS =
 // What the security policy accepts: found at the start, not at the first page.
 const isAddress = (value: string) =>
   !/[?#]/.test(value) && URL.canParse(value) && passes(() => securityHeaders([value]));
+const addressesSchema = z
+  .string()
+  .default('')
+  .transform((value) => (value === '' ? [] : value.split(',').map((address) => address.trim())))
+  .refine((addresses) => addresses.every(isAddress), { error: `each address, between commas, ${ADDRESS}` });
+/** Whether one holds the other. In any case: a server may not tell one from the other. */
+const overlap = (a: string, b: string) => {
+  const [one = '', other = ''] = [a, b].map((address) =>
+    `${withoutEnd(new URL(address).href)}/`.toLowerCase(),
+  );
+  return one.startsWith(other) || other.startsWith(one);
+};
 const withoutEnd = (address: string) => address.replace(/\/+$/, '');
 
 const jsonFile = <T extends z.ZodType>(schema: T) =>
@@ -82,11 +95,8 @@ const envSchema = z.object({
     .transform(Number),
   PORTAL_URL: required.refine(isAddress, { error: ADDRESS }).transform(withoutEnd),
   OAUTH_CLIENT_ID: required,
-  TRUSTED_URLS: z
-    .string()
-    .default('')
-    .transform((value) => (value === '' ? [] : value.split(',').map((address) => address.trim())))
-    .refine((addresses) => addresses.every(isAddress), { error: `each address, between commas, ${ADDRESS}` }),
+  TRUSTED_URLS: addressesSchema,
+  PUBLIC_URLS: addressesSchema,
   TIME_ZONE: required.refine((value) => passes(() => new Intl.DateTimeFormat('en', { timeZone: value })), {
     error: 'must be an IANA time zone, such as Etc/UTC',
   }),
@@ -119,6 +129,14 @@ export const loadIndicators = (env: NodeJS.ProcessEnv): Indicator[] =>
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const values = read(envSchema, env);
+  for (const [name, addresses] of [
+    ['PORTAL_URL', [values.PORTAL_URL]],
+    ['TRUSTED_URLS', values.TRUSTED_URLS],
+  ] as const)
+    if (addresses.some((one) => values.PUBLIC_URLS.some((other) => overlap(one, other))))
+      throw new ConfigurationError(
+        `Configuration refused\nPUBLIC_URLS: an address is under ${name} too, which receives the token`,
+      );
   return {
     databaseUrl: values.DATABASE_URL,
     renderUrl: values.RENDER_URL,
@@ -126,6 +144,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     portalUrl: values.PORTAL_URL,
     clientId: values.OAUTH_CLIENT_ID,
     trustedUrls: values.TRUSTED_URLS,
+    publicUrls: values.PUBLIC_URLS,
     timeZone: values.TIME_ZONE,
     adminGroupId: values.ADMIN_GROUP_ID,
     dataGroupId: values.DATA_GROUP_ID,

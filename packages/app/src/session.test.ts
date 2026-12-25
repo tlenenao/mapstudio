@@ -25,6 +25,7 @@ beforeEach(() => {
       Response.json({
         ...SETTINGS,
         trustedUrls: ['https://portal.example/server'],
+        publicUrls: [],
         timeZone: 'Etc/UTC',
       }),
   };

@@ -95,7 +95,7 @@ function failureOf(error: unknown): ApiFailure {
 }
 
 export function createSecurity(config: Config) {
-  const headers = securityHeaders([config.portalUrl, ...config.trustedUrls]);
+  const headers = securityHeaders([config.portalUrl, ...config.trustedUrls, ...config.publicUrls]);
   // The body is that of ApiError, never a message of PostgreSQL, Zod or Fastify.
   function answerError(error: unknown, request: FastifyRequest, reply: FastifyReply) {
     const failure = failureOf(error);

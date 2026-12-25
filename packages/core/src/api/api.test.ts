@@ -131,6 +131,7 @@ test('the other messages accept what they describe, and nothing more', () => {
   const settings = {
     ...{
       trustedUrls: [],
+      publicUrls: [],
       timeZone: 'Etc/UTC',
       subjects: [],
       indicators: [],

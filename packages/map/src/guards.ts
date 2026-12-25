@@ -13,6 +13,8 @@ export type MapSetup = {
   portalUrl: string;
   /** The servers that may receive a token, beside the portal. */
   trustedUrls: readonly string[];
+  /** Those that maps may read too, always without a token or a cookie. */
+  publicUrls: readonly string[];
   /** Of this application: `/sdk/` and `/glyphs/`. */
   assetsUrl: string;
   fontsUrl: string;
@@ -60,8 +62,19 @@ const isUnder = (address: string, bases: readonly string[]) => {
 };
 // Without its address, which could hold anything.
 const foreign = () => new MapError('forbidden', null, 'foreign server');
-const known = ({ portalUrl, trustedUrls }: MapSetup, address: unknown) =>
-  typeof address === 'string' && isUnder(address, [portalUrl, ...trustedUrls]);
+const needsSignIn = () => new MapError('sign-in-needed');
+const isPublic = ({ publicUrls }: MapSetup, address: unknown) =>
+  typeof address === 'string' && isUnder(address, publicUrls);
+const isTrusted = (setup: MapSetup, address: unknown) =>
+  typeof address === 'string' &&
+  isUnder(address, [setup.portalUrl, ...setup.trustedUrls]) &&
+  !isPublic(setup, address);
+const SIGNED = 'X-Esri-Authorization';
+const unsigned = (headers: Record<string, string> = {}) =>
+  Object.fromEntries(Object.entries(headers).filter(([name]) => !/^(x-esri-)?authorization$/i.test(name)));
+/** Whether a request with these headers may go to this address. */
+const mayReceive = (setup: MapSetup, address: unknown, headers?: HeadersInit) =>
+  isTrusted(setup, address) || (isPublic(setup, address) && !new Headers(headers).has(SIGNED));
 // What needs no token: what the page holds, and the files of the application.
 const isOwn = ({ assetsUrl, fontsUrl }: MapSetup, url: string) =>
   /^(data|blob):/.test(url) || isUnder(url, [assetsUrl, fontsUrl]);
@@ -115,7 +128,7 @@ export function register(identity: Identity, setup: MapSetup, session: Session, 
   const { token, expiresAt: expires, username: userId } = session;
   // A setup may have changed since: only what is known now.
   for (const server of [portalOf(setup), ...services])
-    if (known(setup, server) && identity.findCredential(server)?.token !== token)
+    if (isTrusted(setup, server) && identity.findCredential(server)?.token !== token)
       identity.registerToken({ server, token, expires, userId, ssl: true });
 }
 const registered = new WeakMap<Identity, Set<string>>();
@@ -132,8 +145,9 @@ export const lastCheck = (setup: MapSetup, finalOf: (url: string) => string) => 
   beforeFetch(url: string, options: RequestInit): void {
     // Both: a host named since the SDK chose the address does not count yet.
     for (const address of [url, finalOf(url)])
-      if (!isOwn(setup, address) && !known(setup, address)) throw foreign();
+      if (!isOwn(setup, address) && !mayReceive(setup, address, options.headers)) throw foreign();
     options.redirect = 'manual';
+    if (isPublic(setup, finalOf(url))) options.credentials = 'omit';
   },
   afterFetch({ type }: Pick<Response, 'type'>): void {
     if (type === 'opaqueredirect') throw new MapError('redirected');
@@ -169,12 +183,16 @@ async function renewing<T>(
 // renews its token when it ends, and they are asked with that one.
 const refusals = new WeakMap<Identity, Set<string>>();
 
-/** Replaces what the SDK does to obtain a token: it never opens a window, and asks nothing for a foreign server. */
+/** Replaces what the SDK does to obtain a token: it never opens a window, and asks nothing for a foreign or a public server. */
 export function guard(identity: Identity, setup: MapSetup): void {
   const check = (...addresses: unknown[]) => {
     const named = addresses.filter((address) => address != null);
-    if (!named.length || !named.every((address) => known(setup, address))) throw foreign();
+    if (named.some((address) => isPublic(setup, address))) throw needsSignIn();
+    if (!named.length || !named.every((address) => isTrusted(setup, address))) throw foreign();
   };
+  // A print writes in its map the token found here for each layer.
+  const find = identity.findCredential.bind(identity);
+  identity.findCredential = (url) => (isPublic(setup, url) ? undefined : find(url));
   const generate = identity.generateToken.bind(identity);
   identity.generateToken = async (server, user, options) => {
     check(server?.server, options?.serverUrl);
@@ -229,9 +247,14 @@ export function signing(identity: Identity, setup: MapSetup, request: Request, t
       const options = cleaned(params.requestOptions);
       Object.assign(params, { url, requestOptions: options });
       const { query = {} } = options;
-      const send = (session: Session) => {
-        register(identity, setup, session, url);
-        const headers = { ...options.headers, 'X-Esri-Authorization': `Bearer ${session.token}` };
+      /** `session` null: for a public server. */
+      const send = (session: Session | null) => {
+        if (session) register(identity, setup, session, url);
+        // Without any header the SDK gives an image to the browser, which would follow a redirection. `Accept` asks for no
+        // preflight request, which many public servers refuse.
+        const headers: Record<string, string> = session
+          ? { ...options.headers, [SIGNED]: `Bearer ${session.token}` }
+          : { Accept: '*/*', ...unsigned(options.headers) };
         signed.add(headers);
         // Also for the SDK, which sends the request itself when the answer is empty.
         params.requestOptions = {
@@ -245,18 +268,31 @@ export function signing(identity: Identity, setup: MapSetup, request: Request, t
         };
         return request(url, params.requestOptions);
       };
-      try {
-        if (!known(setup, url)) throw foreign();
+      const sendSigned = async () => {
         const session = await setup.auth.freshToken();
-        const { data } = await renewing(identity, setup, { url, token: session.token }, (renewed = session) =>
-          send(renewed),
-        );
+        return renewing(identity, setup, { url, token: session.token }, (renewed = session) => send(renewed));
+      };
+      const sendPublic = () => {
+        // The map of a print holds the tokens of its layers.
+        if ('Web_Map_as_JSON' in query) throw foreign();
+        return send(null).catch((error: unknown) => {
+          throw [401, 498, 499].includes(statusOf(error) ?? 0) ? needsSignIn() : error;
+        });
+      };
+      try {
+        const isOpen = isPublic(setup, url);
+        if (!isOpen && !isTrusted(setup, url)) throw foreign();
+        const { data } = await (isOpen ? sendPublic() : sendSigned());
         if (!(await isAsked(url, options, data)))
           throw new MapError('unreachable', null, 'not what was asked');
         // A Worker sends this one by itself, to the address that is in it: `lastCheck` does not see it.
         if (options.responseType === 'native-request-init') {
-          if (!known(setup, (data as RequestInit & { url?: unknown }).url)) throw foreign();
-          Object.assign(data as object, { redirect: 'error' });
+          const { url: final, headers } = data as RequestInit & { url?: unknown };
+          if (!mayReceive(setup, final, headers)) throw foreign();
+          Object.assign(data as object, {
+            redirect: 'error',
+            ...(isPublic(setup, final) && { credentials: 'omit' }),
+          });
         }
         told?.(url, query, null);
         return data;

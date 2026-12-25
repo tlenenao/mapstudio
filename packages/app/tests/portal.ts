@@ -90,6 +90,7 @@ export async function simulatePortal(context: BrowserContext): Promise<Portal> {
       return json({
         ...SETTINGS,
         trustedUrls: [SERVER],
+        publicUrls: [],
         indicators,
         ...portal.settings(),
       } satisfies AppSettings);

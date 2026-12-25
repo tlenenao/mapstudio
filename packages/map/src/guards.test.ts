@@ -8,6 +8,7 @@ const SERVICE_OF_TILES = 'https://portal.example/server/rest/services/Plain/MapS
 const SETUP = {
   portalUrl: PORTAL,
   trustedUrls: ['https://portal.example/server'],
+  publicUrls: ['https://open.example/arcgis'],
   assetsUrl: 'https://app.example/sdk/',
   fontsUrl: 'https://app.example/glyphs/',
 };
@@ -248,6 +249,74 @@ test.each([
   if (passes) expect(check).not.toThrow();
   else expect(check).toThrow('foreign');
 });
+// Public servers: read by anyone, and never told who asks.
+const OPEN = 'https://open.example/arcgis/rest/services/Trees/MapServer/0';
+test('a public server is asked without a token, a cookie or a header that needs a preflight', async () => {
+  const { auth, sdk, request, send } = sending(['good']);
+  const options = { query: { token: 'other', x: 1 }, headers: { 'x-esri-authorization': 'Bearer good' } };
+  await expect(send(`${OPEN}?token=other`, options)).resolves.toMatchObject({ data: 'answer' });
+  expect(request.mock.calls).toEqual([
+    [
+      OPEN,
+      expect.objectContaining({ authMode: 'anonymous', withCredentials: false, headers: { Accept: '*/*' } }),
+    ],
+  ]);
+  expect(JSON.stringify(request.mock.calls)).not.toMatch(/good|other/);
+  expect([auth.given, sdk.calls]).toEqual([[], []]);
+});
+test.each([401, 498, 499])('a public server that answers %i needs a sign-in: no renewal', async (status) => {
+  const { auth, request, send } = sending(['good']);
+  request.mockRejectedValue(refusal(status));
+  const error = await send(OPEN).catch((thrown: unknown) => thrown);
+  expect(mapError(error)).toMatchObject({ code: 'sign-in-needed' });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect([auth.given, auth.refreshed]).toEqual([[], []]);
+});
+test.each(['generateToken', 'signIn'] as const)('%s gives nothing to a public server', async (method) => {
+  const auth = fakeAuth({ tokens: ['good'] });
+  const sdk = identity();
+  guard(sdk, { ...SETUP, auth });
+  const asked = method === 'signIn' ? sdk.signIn(OPEN) : sdk.generateToken({ server: OPEN }, null);
+  await expect(asked).rejects.toThrow('sign-in-needed');
+  expect([auth.given, sdk.calls]).toEqual([[], []]);
+});
+test('a print finds no token for a public layer, and does not go to a public server', async () => {
+  const { auth, sdk, request, send } = sending(['good']);
+  guard(sdk, { ...SETUP, auth });
+  // As the SDK would, if one of its own paths did it.
+  sdk.registerToken({ server: OPEN, token: 'good', userId: 'demo' });
+  expect(sdk.findCredential(OPEN)).toBeUndefined();
+  await expect(send(OPEN, { query: { Web_Map_as_JSON: '{}' } })).rejects.toThrow('foreign');
+  expect(request).not.toHaveBeenCalled();
+});
+test.each([
+  ['a public server', OPEN, OPEN, {}, true],
+  ['a public server, with a token', OPEN, OPEN, { 'x-esri-authorization': 'a' }, false],
+  ['a trusted server that names a public one', LAYER, OPEN, { 'X-Esri-Authorization': 'a' }, false],
+  ['a public server that names a trusted one', OPEN, LAYER, {}, true],
+  ['a public server that names a foreign one', OPEN, 'https://foreign.example/a', {}, false],
+])('the last check before %s', (_, url, final, headers, passes) => {
+  const setup = { ...SETUP, auth: fakeAuth({ tokens: ['good'] }) };
+  const options: RequestInit = { headers, credentials: 'same-origin' };
+  const check = () => lastCheck(setup, () => final).beforeFetch(url, options);
+  if (!passes) return expect(check).toThrow('foreign');
+  check();
+  expect(options).toMatchObject({
+    redirect: 'manual',
+    credentials: final === OPEN ? 'omit' : 'same-origin',
+  });
+});
+test.each([
+  [LAYER, OPEN, { 'X-Esri-Authorization': 'Bearer good' }, false],
+  [OPEN, 'https://foreign.example/a', {}, false],
+  [OPEN, OPEN, { Accept: '*/*' }, true],
+])('what a Worker sends itself, from %s to %s', async (url, final, headers, passes) => {
+  const { request, send } = sending(['good']);
+  request.mockResolvedValue({ data: { url: final, headers, credentials: 'include' } });
+  const sent = send(url, { responseType: 'native-request-init' });
+  if (passes) await expect(sent).resolves.toMatchObject({ data: { redirect: 'error', credentials: 'omit' } });
+  else await expect(sent).rejects.toThrow('foreign');
+});
 test('a failure keeps the token out of what the SDK then writes in its log', async () => {
   const params = { url: `${LAYER}?token=other`, requestOptions: { headers: { Accept: '*/*' } } };
   const { sdk, auth } = sending(['good']);
@@ -453,6 +522,7 @@ test.each([
   [{ details: { httpStatus: 0, raw: { ...new MapError('forbidden') } } }, 'forbidden'],
   [{ details: { httpStatus: 0, raw: { ...new MapError('redirected') } } }, 'redirected'],
   [{ details: { raw: { code: 'session-lost' } } }, 'session-lost'],
+  [{ details: { httpStatus: 0, raw: { ...new MapError('sign-in-needed') } } }, 'sign-in-needed'],
   [{ name: 'webmap:invalid-portal-item' }, 'unsupported'],
   [{ name: 'layer:unsupported-layer-type' }, 'unsupported'],
   [{ name: 'layer:unknown-layer-type' }, 'unsupported'],
