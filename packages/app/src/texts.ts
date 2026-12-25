@@ -45,6 +45,7 @@ const size = ({ cols, rows }: { cols: number; rows: number }) =>
 // Every text of the interface.
 export const texts = {
   loading: 'Chargement…',
+  about: 'À propos',
   library: {
     title: 'Bibliothèque',
     format: 'Format',
