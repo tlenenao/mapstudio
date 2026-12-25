@@ -1,4 +1,4 @@
-import type { ChartProblem, ExportOutput } from '@mapstudio/core';
+import { type ChartProblem, type ExportOutput, pageOf } from '@mapstudio/core';
 import { Banner, Button, Select } from '@mapstudio/ui';
 import {
   type ReactNode,
@@ -349,7 +349,7 @@ export default function ExportDialog({
       // Again when it has changed meanwhile: the file and its revision are those of one page.
       for (;;) {
         page = await settled();
-        const hasMaps = page.document.pages[0]?.blocks.some(({ content }) => content.kind === 'map');
+        const hasMaps = pageOf(page.definition).blocks.some(({ type }) => type === 'map');
         if (stop.signal.aborted) return;
         if (judge(page).blocking.length > 0) return end(stop, { said: say.refused });
         const view = saving.getView();
@@ -374,8 +374,8 @@ export default function ExportDialog({
           // Its maps are kept: another turn only prints what changed meanwhile.
           if ((await settled()) !== page || !isSaved(saving.getView())) continue;
           ({ document } = printed);
-          // Now that the files are there.
-          const [problem] = preflight({ ...page, document }, output, []).blocking;
+          // Now that the files are there: a map without its own stops here.
+          const [problem] = preflight({ ...page, document }, output).blocking;
           if (problem) return end(stop, { failed: adviceOf(problem), block: problem.block || null });
           break;
         }

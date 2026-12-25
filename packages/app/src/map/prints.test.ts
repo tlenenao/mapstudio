@@ -89,7 +89,8 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
           format: 'a4-portrait',
           blocks: blocks.map(({ id }) => ({
             ...{ id, rect, rotation: 0, alt: null },
-            content: { kind: 'map', files: { pdf: null, svg: null }, background: '#ffffff' },
+            // As the page writes it: the frame of a map that is not printed yet.
+            content: { kind: 'shape', shape: 'rectangle', fill: '#eeeeee' },
           })),
         },
       ],
@@ -270,6 +271,22 @@ test('a map that changed in the Portal, or without a service of trust, is not pr
   expect(page.asked).toEqual([]);
   page.url = 'https://print.example';
   await expect(print()).resolves.toHaveProperty('document');
+});
+test('a block over a map and under a later one is told, and not what is around a map', async () => {
+  const page = pageWith(['a', 'b']);
+  await settled();
+  const composition = page.compose();
+  const [sheet] = composition.document.pages;
+  const [a, b] = sheet?.blocks ?? [];
+  if (!sheet || !a || !b) throw new Error('no block');
+  const over = (id: string) => ({
+    ...composition.document,
+    pages: [{ ...sheet, blocks: [a, { ...a, id }, b] }],
+  });
+  expect(page.prints.problemsOf({ ...composition, document: over('note') })).toEqual([
+    { block: 'note', kind: 'map-overlap', detail: '' },
+  ]);
+  expect(page.prints.problemsOf({ ...composition, document: over('a-decor') })).toEqual([]);
 });
 test('maps too heavy together are named before anything is sent', async () => {
   const page = pageWith(['a', 'b']);

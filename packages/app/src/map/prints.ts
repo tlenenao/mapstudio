@@ -9,7 +9,8 @@ import {
 import type { OpenMap, printMap } from '@mapstudio/map';
 import { nameOf } from '../editor/announce.ts';
 import { fileOf } from '../export/preflight.ts';
-import { type BlockProblem, type Composition, followed } from '../page/compose.ts';
+import { type BlockProblem, type Composition, decorIdOf, followed } from '../page/compose.ts';
+import { layersOf } from '../page/layers.ts';
 import { mapTexts } from '../texts/map.ts';
 import { printTexts } from '../texts/print.ts';
 import { type CheckSettings, mapProblems, pageProblems } from './checks.ts';
@@ -29,6 +30,37 @@ type Failed = Pick<BlockProblem, 'block' | 'detail'>;
 export type Printed = { document: ComputedDocument } | { failed: Failed } | { late: true };
 type Outcome = { bytes: Uint8Array } | Exclude<Printed, { document: unknown }>;
 const LATE = { late: true } as const;
+
+type Files = ReadonlyMap<string, ComputedDocument['files'][number]>;
+const mapsOf = ({ definition }: Composition) =>
+  pageOf(definition).blocks.filter(({ type }) => type === 'map');
+/** The document with these files, by block, in place of the frames of the maps. */
+function withFiles({ document }: Composition, files: Files): ComputedDocument {
+  const { background } = document.theme.colors;
+  const pages = document.pages.map((page) => ({
+    ...page,
+    blocks: page.blocks.map((block) => {
+      const file = files.get(block.id);
+      if (!file) return block;
+      const use = file.type === 'application/pdf' ? 'pdf' : 'svg';
+      const names = { pdf: null, svg: null, [use]: file.id };
+      return { ...block, content: { kind: 'map' as const, files: names, background } };
+    }),
+  }));
+  return { ...document, pages, files: [...files.values()] };
+}
+/** What lies over a map and under a later one: the file could not show it. */
+function overlaps(composition: Composition): BlockProblem[] {
+  const maps = mapsOf(composition);
+  // As they will be.
+  const type = 'application/pdf' as const;
+  const files = new Map(maps.map(({ id }) => [id, { id, type, base64: '' }]));
+  const [page] = withFiles(composition, files).pages;
+  // What is around a map is laid over all of them, beside an inset: nothing is lost.
+  const around = maps.map(({ id }) => decorIdOf(id));
+  const found = page ? layersOf(page).conflicts.filter((id) => !around.includes(id)) : [];
+  return found.map((block) => ({ block, kind: 'map-overlap', detail: '' }));
+}
 
 /** Runs this in the first of the places that is free. */
 function inTurn<T>(locks: Pick<LockManager, 'request'>, signal: AbortSignal, work: () => Promise<T>) {
@@ -146,7 +178,10 @@ export function createPrints({
 
   return {
     /** What stops the print of the maps, and what to know of it. */
-    problemsOf: (composition: Composition) => pageProblems(composition, settings),
+    problemsOf: (composition: Composition) => [
+      ...pageProblems(composition, settings),
+      ...overlaps(composition),
+    ],
     /** The same document, with the file of each map. Rejects only once cancelled. `onStep`: from the first map, 1. */
     async print(
       composition: Composition,
@@ -157,9 +192,8 @@ export function createPrints({
       const { definition, document } = composition;
       const format = fileOf(output);
       const type = format === 'pdf' ? 'application/pdf' : 'image/svg+xml';
-      const maps = document.pages.flatMap(({ blocks }) =>
-        blocks.filter(({ content }) => content.kind === 'map'),
-      );
+      const ids = new Set(mapsOf(composition).map(({ id }) => id));
+      const maps = document.pages.flatMap(({ blocks }) => blocks.filter(({ id }) => ids.has(id)));
       const files = new Map<string, ComputedDocument['files'][number]>();
       for (const [i, { id, rect }] of maps.entries()) {
         onStep(i + 1, maps.length);
@@ -169,18 +203,7 @@ export function createPrints({
         // Not the name of the block: it may already be as long as a name can be.
         files.set(id, { id: `map-${i + 1}`, type, base64: outcome.bytes.toBase64() });
       }
-      const pages = document.pages.map((page) => ({
-        ...page,
-        blocks: page.blocks.map((block) => {
-          const file = files.get(block.id);
-          if (!file || block.content.kind !== 'map') return block;
-          return {
-            ...block,
-            content: { ...block.content, files: { pdf: null, svg: null, [format]: file.id } },
-          };
-        }),
-      }));
-      const whole = { ...document, pages, files: [...files.values()] };
+      const whole = withFiles(composition, files);
       const total = JSON.stringify(whole).length;
       if (total <= MAX_EXPORT_BYTES) return { document: whole };
       const heaviest = [...files].toSorted(([, a], [, b]) => b.base64.length - a.base64.length);
