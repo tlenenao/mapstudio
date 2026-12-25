@@ -9,7 +9,7 @@ import {
   type SlotId,
 } from '@mapstudio/core';
 
-const slots: Record<SlotId, string> = {
+export const slots: Record<SlotId, string> = {
   banner: 'bandeau',
   hero: 'chiffre',
   main: 'principal',
@@ -39,12 +39,13 @@ const formats: Record<FormatId, string> = {
 };
 const changes = (count: number) => (count > 1 ? `${count} modifications` : 'Une modification');
 export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const size = ({ cols, rows }: { cols: number; rows: number }) =>
+export const size = ({ cols, rows }: { cols: number; rows: number }) =>
   `${cols} colonne${cols > 1 ? 's' : ''} sur ${rows} rangée${rows > 1 ? 's' : ''}`;
 
 // Every text of the interface.
 export const texts = {
   loading: 'Chargement…',
+  about: 'À propos',
   library: {
     title: 'Bibliothèque',
     format: 'Format',
@@ -210,6 +211,8 @@ export const texts = {
     notShown: 'La page n’a pas pu être affichée. Rechargez l’application.',
     failed: 'La page n’a pas pu être mise à jour. Vos modifications sont conservées.',
     tools: 'Outils de la page',
+    menu: 'Actions',
+    menuNotLoaded: 'Le menu n’a pas pu être chargé. Vérifiez votre connexion, puis réessayez.',
     undo: 'Annuler',
     redo: 'Rétablir',
     zoom: {
@@ -603,8 +606,12 @@ export const texts = {
         'Le fichier est trop lourd. Retirez une carte ou une image, ou simplifiez-la, puis exportez de nouveau.',
       quota: 'Trop de demandes à la suite. Attendez une minute, puis réessayez.',
       unavailable: 'MapStudio n’a pas pu faire le fichier. Réessayez dans un instant.',
-      'export-quota': 'Vous avez fait tous les exports permis aujourd’hui. Revenez demain.',
-      'asset-quota': 'Vous avez déposé toutes les images permises. Prévenez la personne qui gère MapStudio.',
+      'export-quota':
+        'Vous avez fait tous les exports permis aujourd’hui. Revenez demain, ou prévenez la personne qui gère MapStudio.',
+      'asset-quota':
+        'Vos images prennent toute la place permise. Prévenez la personne qui gère MapStudio : elle peut l’agrandir.',
+      'asset-count':
+        'Vous avez déposé 200 images, le plus possible. Prévenez la personne qui gère MapStudio : elle peut les effacer.',
       busy: 'Un autre export est en cours, le vôtre ou celui d’une autre personne. Réessayez dans quelques secondes.',
       'export-timeout':
         'La page est trop longue à dessiner. Retirez des blocs ou choisissez un format plus petit, puis réessayez.',

@@ -24,6 +24,8 @@ export type SaveView = {
 };
 export type Saving = {
   id: string;
+  /** The one that holds the lock: what else writes on this infographic is refused under another. */
+  tab: string;
   /** With the definition that the change gives. */
   add(change: Change, definition: Definition): Promise<void>;
   /** At each composition: the lines that it froze. */
@@ -111,6 +113,7 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
 
   const saving: Saving = {
     id,
+    tab: deps.tab,
     add(change, next) {
       definition = next;
       return sync.add(change);

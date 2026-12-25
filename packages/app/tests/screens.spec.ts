@@ -515,6 +515,31 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
   ],
   [
     '/e/:id',
+    'the actions and the versions',
+    async ({ page, service }) => {
+      seed(service, (definition) => {
+        pageOf(definition).blocks = [written('first', 'main', 'Une ligne')];
+      });
+      await enter(page, EDITOR);
+      await press(page, 'Actions');
+      await expect(page.getByRole('menuitem', { name: 'Versions' })).toBeVisible();
+      await check(page, 'the open menu', { walks: false });
+      await page.getByRole('menuitem', { name: 'Versions' }).click();
+      await says(page, /^Aucune version/);
+      await press(page, 'Nommer cette version');
+      await says(page, 'Donnez un nom à cette version.');
+      await check(page, 'no version, with an error');
+      await field(page, 'Nom de la version').fill('Validée');
+      await press(page, 'Nommer cette version');
+      await expect(page.getByRole('dialog').getByRole('listitem')).toHaveCount(1);
+      await check(page, 'one version');
+      await press(page, /^Comparer la version/);
+      await expect(page.getByRole('figure', { name: 'Page actuelle' })).toBeVisible();
+      await check(page, 'two versions compared');
+    },
+  ],
+  [
+    '/e/:id',
     'the editor when something is gone or has no place',
     async ({ page, portal, service }) => {
       equip(portal);
@@ -645,6 +670,15 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
       await press(page, /^Publier/);
       await says(page, /^Votre session a expiré/);
       await check(page, 'a lost session');
+    },
+  ],
+  [
+    '/a-propos',
+    'the page about the application',
+    async ({ page }) => {
+      await page.goto('/a-propos');
+      await titled(page, 'À propos de MapStudio');
+      await check(page, 'read');
     },
   ],
   [

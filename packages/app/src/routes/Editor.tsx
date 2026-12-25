@@ -6,9 +6,11 @@ import { mayWork } from '../blocks/SidePanel.tsx';
 import type { DataSession } from '../data/open.ts';
 import { retryFailed, useBlockData, useVersions } from '../data/useBlockData.ts';
 import { Account } from '../editor/Account.tsx';
+import { ActionsButton } from '../editor/ActionsButton.tsx';
 import { EditorScreen } from '../editor/EditorScreen.tsx';
 import styles from '../editor/editor.module.css';
 import { createEditorStore } from '../editor/store.ts';
+import { noteOpen } from '../measures.ts';
 import type { Composition } from '../page/compose.ts';
 import { type SaveView, type Saving, useSync } from '../persistence/useSync.ts';
 import { Unavailable, useAnswer } from '../SignedIn.tsx';
@@ -54,6 +56,7 @@ const Page = memo(function Page({
   const results = useBlockData(data, definition);
   const versions = useVersions(data, definition);
   const [onComposed] = useState(() => (composition: Composition) => {
+    noteOpen();
     // The page of an older definition, or without the lines of its data yet: what is saved is better.
     const isPartial = composition.problems.some((problem) => problem.kind === 'loading' || mayWork(problem));
     if (isPartial || composition.definition !== store.getState().history.definition) return;
@@ -78,7 +81,8 @@ const Page = memo(function Page({
   );
 });
 
-function Opened({ id, session: { auth }, data }: { id: string; session: Session; data: DataSession }) {
+function Opened({ id, session, data }: { id: string; session: Session; data: DataSession }) {
+  const { auth } = session;
   const [, navigate] = useLocation();
   const { saving, view } = useSync(id, auth);
   const state = auth.getState();
@@ -88,13 +92,17 @@ function Opened({ id, session: { auth }, data }: { id: string; session: Session;
   const [isExportLost, setExportLost] = useState(false);
   return (
     <div className={styles.editor}>
-      <SaveStatus
-        saving={saving}
-        view={view}
-        onCopied={(copy) => navigate(`/e/${copy}`)}
-        message={isExportLost ? texts.export.lost : ''}
-        onMessageClosed={() => setExportLost(false)}
-      />
+      <div className={styles.top}>
+        <SaveStatus
+          saving={saving}
+          view={view}
+          onCopied={(copy) => navigate(`/e/${copy}`)}
+          message={isExportLost ? texts.export.lost : ''}
+          onMessageClosed={() => setExportLost(false)}
+        />
+        {/* Not in the page: a restoration opens it again, and its panel must stay to undo it. */}
+        {saving && view?.content && <ActionsButton key={id} id={id} session={session} saving={saving} />}
+      </div>
       {saving && view?.content ? (
         <Page
           key={view.content.key}

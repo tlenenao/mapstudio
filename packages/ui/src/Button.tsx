@@ -11,6 +11,8 @@ export function Button({
   variant?: 'primary' | 'plain' | 'danger';
   isDisabled?: boolean;
   'aria-label'?: string;
+  'aria-haspopup'?: 'menu';
+  'aria-expanded'?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }): ReactNode {
   return <AriaButton {...props} className={`${styles.button} ${styles[variant]}`} />;

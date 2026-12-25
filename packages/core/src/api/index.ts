@@ -7,6 +7,9 @@ import { revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.t
 export * from './assets.ts';
 export * from './catalogue.ts';
 export * from './export.ts';
+export * from './measures.ts';
+export * from './ops.ts';
+export * from './quotas.ts';
 export * from './requests.ts';
 export * from './styles.ts';
 
@@ -61,6 +64,8 @@ export const versionSummarySchema = z.strictObject({
   id: uuidSchema,
   name: z.string(),
   revision: revisionSchema,
+  // The username of who named it.
+  author: z.string(),
   createdAt: momentSchema,
 });
 export type VersionSummary = z.infer<typeof versionSummarySchema>;
@@ -86,8 +91,9 @@ export const apiErrorCodeSchema = z.enum([
   'unreadable',
   // The exports of the day are spent.
   'export-quota',
-  // No room for one more image of the person.
+  // No room for one more image of the person: too many megabytes, which a quota sets, or too many images.
   'asset-quota',
+  'asset-count',
   // Too many exports at this moment: try again soon.
   'busy',
   // The page took too long to make: it would again.
