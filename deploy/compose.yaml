@@ -36,6 +36,7 @@ services:
       DEPLOYMENT_FILE: ${DEPLOYMENT_FILE:-}
       INDICATORS_FILE: ${INDICATORS_FILE:-}
       JOBS_KEY: ${JOBS_KEY:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
     # The service migrates the database when it starts. Not required: Docker calls a database unhealthy for up
     # to 30 s after a pause, and that must not prevent the service from starting.
     depends_on:

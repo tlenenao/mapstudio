@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { idOf } from '../definitions/routes.ts';
 import type { createStore } from '../definitions/store.ts';
 import { ApiFailure, parse } from '../failure.ts';
+import { authorizeRoutes } from './authorize.ts';
 import { type Grants, type Jobs, PREPARED_MS } from './store.ts';
 import type { createWorker, JobKinds } from './worker.ts';
 
@@ -37,6 +38,7 @@ export function jobRoutes(app: FastifyInstance, deps: JobRoutesDeps | null): voi
   }
   const { jobs, grants, worker, kinds, store } = deps;
 
+  authorizeRoutes(app, { grants, jobs, wake: worker.wake });
   app.post('/jobs', { bodyLimit: MAX_PLAN_BYTES }, async ({ user, body }, reply) => {
     const plan = parse(jobPlanSchema, body);
     if (!kinds[plan.kind]) throw new ApiFailure('unsupported');

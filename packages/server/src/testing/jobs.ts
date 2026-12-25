@@ -17,6 +17,8 @@ export function fakeGrants() {
   const grants = {
     destroyed,
     prepare: async () => ({ cookie: 'cookie' }),
+    begin: async () => null,
+    finish: async () => null,
     lease: async () => ({
       freshToken: async () => ({ token: 'token-of-the-job' }),
       refresh: async () => ({ token: 'token-of-the-job' }),
@@ -25,7 +27,7 @@ export function fakeGrants() {
       destroyed.push(job);
     },
   };
-  return grants satisfies Pick<Grants, 'prepare' | 'lease' | 'destroy'>;
+  return grants satisfies Grants;
 }
 
 export function jobsFor(database: Kysely<Database>, now = () => new Date()) {

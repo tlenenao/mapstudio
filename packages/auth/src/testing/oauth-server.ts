@@ -10,6 +10,10 @@ export type OAuthOptions = {
   // denied: the person refuses, on the page of the Portal.
   failure: 'none' | 'http-500' | 'json-500' | 'refused' | 'network' | 'denied';
   expiresIn: number;
+  /** Who is signed in at the Portal. */
+  username: string;
+  /** The longest refresh token that the organisation allows, in minutes. */
+  maxMinutes: number;
 };
 export type OAuthCall = {
   path: string;
@@ -22,26 +26,34 @@ export type OAuthCall = {
 };
 
 export function createOAuthServer(initial: Partial<OAuthOptions> = {}) {
-  const options: OAuthOptions = { rotation: 'none', failure: 'none', expiresIn: 1800, ...initial };
+  const options: OAuthOptions = {
+    rotation: 'none',
+    failure: 'none',
+    expiresIn: 1800,
+    username: 'demo',
+    maxMinutes: 129_600,
+    ...initial,
+  };
   const calls: OAuthCall[] = [];
-  const codes = new Map<string, { challenge: string; redirectUri: string }>();
+  const codes = new Map<string, { challenge: string; redirectUri: string; minutes: number }>();
   const refreshTokens = new Set<string>();
   const accessTokens = new Set<string>();
   let count = 0;
 
   const error = (status: number, code: number) =>
     Response.json({ error: { code, error: 'invalid_request', message: 'refused', details: [] } }, { status });
-  const issue = (withRefresh: boolean) => {
+  const issue = (minutes: number | null) => {
     count += 1;
     const token = `access-${count}`;
     accessTokens.add(token);
     const body: Record<string, unknown> = {
       access_token: token,
       expires_in: options.expiresIn,
-      username: 'demo',
+      username: options.username,
       ssl: true,
     };
-    if (withRefresh) {
+    if (minutes !== null) {
+      body.refresh_token_expires_in = minutes * 60;
       body.refresh_token = `refresh-${count}`;
       refreshTokens.add(`refresh-${count}`);
     }
@@ -72,6 +84,8 @@ export function createOAuthServer(initial: Partial<OAuthOptions> = {}) {
       codes.set(`code-${count}`, {
         challenge: query.get('code_challenge') ?? '',
         redirectUri,
+        // Two weeks, unless asked otherwise.
+        minutes: Math.min(Number(query.get('expiration') ?? 20_160), options.maxMinutes),
       });
       back.search = new URLSearchParams({ code: `code-${count}`, state }).toString();
       return back.href;
@@ -99,7 +113,7 @@ export function createOAuthServer(initial: Partial<OAuthOptions> = {}) {
         const token = params.refresh_token ?? '';
         if (!refreshTokens.has(token)) return error(400, 400);
         if (options.rotation === 'strict') refreshTokens.delete(token);
-        return issue(options.rotation !== 'none');
+        return issue(options.rotation !== 'none' ? 130 : null);
       }
       if (params.grant_type !== 'authorization_code') return error(400, 400);
       const code = codes.get(params.code ?? '');
@@ -109,7 +123,7 @@ export function createOAuthServer(initial: Partial<OAuthOptions> = {}) {
       if (!code || code.challenge !== challenge || code.redirectUri !== params.redirect_uri) {
         return error(400, 400);
       }
-      return issue(true);
+      return issue(code.minutes);
     }) as typeof fetch,
   };
 }
