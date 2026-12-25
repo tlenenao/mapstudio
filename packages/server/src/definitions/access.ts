@@ -24,7 +24,12 @@ export const inScope = (person: Person, scope: 'mine' | 'shared'): RawBuilder<bo
  * The only way to an infographic: what this person cannot reach does not exist. Never one of the bin. The rights are
  * read each time: a share withdrawn counts at once, a group left once `createIdentity` has forgotten it.
  */
-export function reachable(db: Kysely<Database>, person: Person, id: string, access: Access) {
+export function reachable(
+  db: Kysely<Database>,
+  person: Person,
+  id: string | RawBuilder<string>,
+  access: Access,
+) {
   const shared = sql<boolean>`exists (select from ${sharesFor(person)} and (${access === 'read'} or can_edit))`;
   return db
     .selectFrom('definitions')

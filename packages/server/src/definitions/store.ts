@@ -209,11 +209,9 @@ export function createStore({
     return at;
   }
 
-  /** The current revision. */
-  async function revisionOf(user: User, id: string): Promise<number> {
-    const row = await reachable(database, user, id, 'read').select('revision').executeTakeFirst();
+  async function requireAccess(user: User, id: string, access: Access): Promise<void> {
+    const row = await reachable(database, user, id, access).select('id').executeTakeFirst();
     if (!row) throw new ApiFailure('not-found');
-    return row.revision;
   }
 
   /** The new revision, or the new definition when it must be judged first: nothing is written then. */
@@ -261,7 +259,7 @@ export function createStore({
     });
 
   return {
-    revisionOf,
+    requireAccess,
 
     async list(user: User, { limit, before, scope, search }: ListQuery): Promise<DefinitionSummary[]> {
       let query = database
@@ -311,8 +309,8 @@ export function createStore({
         return { id: copy.id };
       }),
 
-    async read(user: User, id: string): Promise<DefinitionRecord> {
-      const row = await reachable(database, user, id, 'read')
+    async read(user: User, id: string, access: Access = 'read'): Promise<DefinitionRecord> {
+      const row = await reachable(database, user, id, access)
         .select(['id', 'revision', 'definition', 'layout', 'updated_at', 'owner'])
         .select([accessIn(user).as('access'), ...editorFor(user)])
         .executeTakeFirst();
@@ -344,7 +342,7 @@ export function createStore({
       }),
 
     async versions(user: User, id: string): Promise<VersionSummary[]> {
-      await revisionOf(user, id);
+      await requireAccess(user, id, 'read');
       const rows = await database
         .selectFrom('definition_versions')
         .select(['id', 'name', 'revision', 'created_at'])
@@ -461,8 +459,7 @@ export function createStore({
 
     // For the owner alone: the groups of a person are not to be told.
     async shares(user: User, id: string): Promise<Share[]> {
-      const row = await reachable(database, user, id, 'own').select('id').executeTakeFirst();
-      if (!row) throw new ApiFailure('not-found');
+      await requireAccess(user, id, 'own');
       return sharesOf(database, id);
     },
 
