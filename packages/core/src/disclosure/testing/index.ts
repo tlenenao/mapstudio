@@ -179,7 +179,25 @@ export function numbersOf({ result, entity }: Shown) {
       found.some(({ masked, crossed }) => !masked && (crossed || !isCrossed))
     )
       empty.push((atom) => inside(atom) && !names.includes(codeOf(atom, by.dimension) as string));
-  return { numbers: found, empty };
+  // A list names what has rows, in one of the two periods. « Others » are two groups or more.
+  const isCompared = result.compare !== 'none';
+  const named = (
+    [
+      [grouping, keys],
+      [split, others],
+    ] as const
+  ).flatMap(([by, names]) =>
+    by?.kind !== 'dimension'
+      ? []
+      : names.map((key) => {
+          const now: Test = (atom) => inside(atom) && groupTest(by, key, names)(atom);
+          const test: Test = (atom) =>
+            now(atom) ||
+            (isCompared && atom.month < '2024' && now({ ...atom, month: `2024${atom.month.slice(4)}` }));
+          return { test, least: key === OTHERS ? 2 : 1 };
+        }),
+  );
+  return { numbers: found, empty, named, isNamed: !isCompared && named.length > 0 };
 }
 /** What an indicator counts: the first two terms are those of a rate. */
 export const termsOf = ({ measure }: Indicator): readonly [Test, Test | null] => {

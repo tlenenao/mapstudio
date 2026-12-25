@@ -289,7 +289,7 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
   }));
   const counted = pages.flatMap(({ terms: [top] }): Test[] => [top, (atom) => !top(atom)]);
   const least: Weights[] = [];
-  for (const { block, one, numbers, empty, terms } of pages) {
+  for (const { block, one, numbers, empty, named, isNamed, terms } of pages) {
     const { measure } = one.indicator;
     const [top, below] = terms;
     if (!one.result.totalMasked)
@@ -298,20 +298,29 @@ export function read({ world, shown, threshold }: SmallPage): Reading {
           repairs((a) => test(a) && (below ?? top)(a)),
           0,
         );
+    for (const { test, least } of named)
+      limit(
+        repairs((a) => test(a) && (below ?? top)(a)),
+        least,
+        Infinity,
+      );
     for (const { test, value, masked, crossed, place } of numbers) {
       const name = `${block} ${place}`;
       const some = repairs((atom) => test(atom) && top(atom));
       const all = repairs(test);
       const spent = minutes(test);
       if (masked) {
-        if (measure.kind === 'count') {
-          targets.push({ name, weights: [some], step: 1 });
-          if (!crossed) least.push(some);
-        } else if (measure.kind === 'sum') targets.push({ name, weights: [spent], step: 0 });
+        if (!crossed) least.push(measure.kind === 'count' ? some : all);
+        if (measure.kind === 'count') targets.push({ name, weights: [some], step: 1 });
+        else if (measure.kind === 'sum') targets.push({ name, weights: [spent], step: 0 });
         else targets.push({ name, weights: measure.kind === 'mean' ? [spent, all] : [some, all], step: 1 });
       } else if (measure.kind === 'count') limit(some, value as number);
-      else if (measure.kind === 'sum') limit(spent, value ?? 0);
-      else if (value === null) limit(all, 0);
+      else if (measure.kind === 'sum') {
+        limit(spent, value ?? 0);
+        // No sum is not a sum of 0, which a table of two groupings writes for both.
+        if (value === null && !isNamed) limit(all, 0);
+        if (value === 0 && !crossed) limit(all, 1, Infinity);
+      } else if (value === null) limit(all, 0);
       else {
         const [part, of] = fraction(measure.kind === 'rate' ? value / 100 : value);
         const [weights, by] =
