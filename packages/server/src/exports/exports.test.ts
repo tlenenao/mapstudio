@@ -17,9 +17,15 @@ const documentOf = (changes: object = {}) => ({
   language: 'fr',
   bleed: 0,
   theme: DEFAULT_THEME,
-  pages: [{ format: 'square', blocks: [] }],
+  pages: [{ title: 'Page 1', format: 'square', blocks: [] }],
   files: [],
-  metadata: { author: 'Zoé Exemple', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+  metadata: {
+    author: 'Zoé Exemple',
+    date: '2026-01-15T10:00:00.000Z',
+    revision: 1,
+    sources: [],
+    dataDate: null,
+  },
   ...changes,
 });
 // A document as heavy as asked.

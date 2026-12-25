@@ -539,6 +539,7 @@ describe('frozenLayoutOf', () => {
     theme: DEFAULT_THEME,
     pages: [
       {
+        title: 'Page 1',
         format: 'a4-portrait',
         blocks: [
           {
@@ -571,7 +572,7 @@ describe('frozenLayoutOf', () => {
       },
     ],
     files: [],
-    metadata: { author: '', date: '2026-01-15T10:00:00Z', revision: 1 },
+    metadata: { author: '', date: '2026-01-15T10:00:00Z', revision: 1, sources: [], dataDate: null },
   });
   const one = (key: string): FrozenParagraph => ({ tag: 'p', style: body, y: 0, key, ...frozen });
   test('keeps each key once, captions included', () => {

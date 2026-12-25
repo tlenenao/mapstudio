@@ -38,8 +38,8 @@ const compositionOf = (title: string, problems: readonly BlockProblem[]): Compos
   definition,
   document: {
     ...{ version: 1, title, language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
-    pages: [{ format: 'a4-portrait', blocks: state.blocks }],
-    metadata: { author: 'demo', date: '2026-01-15T09:00:00.000Z', revision: 1 },
+    pages: [{ title: 'Page 1', format: 'a4-portrait', blocks: state.blocks }],
+    metadata: { author: 'demo', date: '2026-01-15T09:00:00.000Z', revision: 1, sources: [], dataDate: null },
   },
   layout: {} as Composition['layout'],
   problems,

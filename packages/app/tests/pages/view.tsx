@@ -119,9 +119,9 @@ const page: ComputedDocument = computedDocumentSchema.parse({
   language: 'fr',
   bleed: 3,
   theme,
-  pages: [{ format: 'a4-portrait', blocks }],
+  pages: [{ title: 'Page 1', format: 'a4-portrait', blocks }],
   files: [],
-  metadata: { author: '', date: '2026-01-15T09:00:00.000Z', revision: 1 },
+  metadata: { author: '', date: '2026-01-15T09:00:00.000Z', revision: 1, sources: [], dataDate: null },
 });
 
 const root = document.getElementById('root');

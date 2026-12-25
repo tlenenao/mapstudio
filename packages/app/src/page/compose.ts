@@ -55,7 +55,8 @@ export type ComposeInput = {
   theme: PageTheme;
   // By identifier of block.
   results: ReadonlyMap<string, BlockData>;
-  metadata: ComputedDocument['metadata'];
+  // The rest of it comes from the data.
+  metadata: Omit<ComputedDocument['metadata'], 'sources' | 'dataDate'>;
   // Configured, never that of the browser: for the dates of the sources.
   timeZone: string;
   // For the texts that the page writes by itself.
@@ -298,6 +299,25 @@ function dataProblem(
   return result.total === null && !result.totalMasked ? { kind: 'no-data', detail: '' } : null;
 }
 
+// As long as the schema allows, without half a character.
+const cutTo = (text: string, length: number) =>
+  text
+    .slice(0, length)
+    .replace(/[\uD800-\uDBFF]$/, '')
+    .trim();
+
+/** For the archive: the page is no fresher than its oldest source. */
+function originOf(
+  results: readonly DataResult[],
+): Pick<ComputedDocument['metadata'], 'sources' | 'dataDate'> {
+  const names = results.map(({ source }) => cutTo(source.label, 300)).filter(Boolean);
+  const dates = results.flatMap(({ source }) => (source.updatedAt ? [Date.parse(source.updatedAt)] : []));
+  return {
+    sources: [...new Set(names)].slice(0, 50),
+    dataDate: dates.length > 0 ? new Date(Math.min(...dates)).toISOString() : null,
+  };
+}
+
 // Of the file. Automatic, that of the page: its first main title.
 function titleOf({ title }: Definition, blocks: readonly ComputedBlock[]): string {
   if (title.mode !== 'auto') return title.text;
@@ -306,13 +326,7 @@ function titleOf({ title }: Definition, blocks: readonly ComputedBlock[]): strin
     .filter(({ tag }) => tag === 'h1')
     .map((paragraph) => readableText(paragraph).replace(/\s+/g, ' ').trim())
     .find(Boolean);
-  // As long as the schema allows, without half a character.
-  return (
-    main
-      ?.slice(0, 200)
-      .replace(/[\uD800-\uDBFF]$/, '')
-      .trim() ?? title.text
-  );
+  return main ? cutTo(main, 200) : title.text;
 }
 
 export async function compose(
@@ -330,8 +344,9 @@ export async function compose(
   const { licence, note } = definition.mentions;
   const licenceId = licence === 'default' ? about?.defaultLicence : licence;
   const inTurn = slotAfterSlot(written);
+  const shownData = inTurn.flatMap((block) => resultsOf(dataOf(block)));
   const sources = sourcesText(
-    inTurn.flatMap((block) => resultsOf(dataOf(block))),
+    shownData,
     timeZone,
     [about?.licences.find(({ id }) => id === licenceId)?.name, note].flatMap((one) => one || []),
   );
@@ -424,20 +439,22 @@ export async function compose(
     for (const label of labels.size > 0 ? labels : [''])
       if (!cited.some((text) => text.includes(letters(label)))) add('missing-source', label);
   }
-  const drawn = { format: definition.parameters.format, blocks: computed.map(({ shown }) => shown) };
+  const blocks = computed.map(({ shown }) => shown);
+  const title = titleOf(definition, blocks);
+  const drawn = { title, format: definition.parameters.format, blocks };
   for (const block of layersOf(drawn).conflicts) problems.push({ block, kind: 'map-overlap', detail: '' });
 
   return {
     definition,
     document: {
       version: 1,
-      title: titleOf(definition, drawn.blocks),
+      title,
       language: 'fr',
       bleed: definition.export.bleed,
       theme,
       pages: [drawn],
       files: [],
-      metadata,
+      metadata: { ...metadata, ...originOf(shownData) },
     },
     layout,
     problems,

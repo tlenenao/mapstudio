@@ -23,7 +23,11 @@ test('a page of version 1 is the same document, to the byte', async () => {
       fakeMeasurer().measurer,
       null,
     );
-    const digest = createHash('sha256').update(JSON.stringify([document, problems]));
+    // Without what version 1 did not say.
+    const { sources: _sources, dataDate: _date, ...metadata } = document.metadata;
+    const pages = document.pages.map(({ title: _title, ...page }) => page);
+    const then = { ...document, pages, metadata };
+    const digest = createHash('sha256').update(JSON.stringify([then, problems]));
     digests.push(`${name} ${document.pages[0]?.blocks.length} ${digest.digest('hex').slice(0, 16)}`);
   }
   expect(digests).toMatchInlineSnapshot(`

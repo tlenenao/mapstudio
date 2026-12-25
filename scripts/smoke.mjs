@@ -311,8 +311,8 @@ await check('the export engine makes a PDF and a PNG from a test page, and finds
     const { computedDocumentSchema, DEFAULT_THEME } = await load('core/src/index');
     const document = computedDocumentSchema.parse({
       version: 1, title: 'MapStudio', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [],
-      pages: [{ format: 'square', blocks: [] }],
-      metadata: { author: '', date: '2025-01-15T10:20:30.000Z', revision: 1 },
+      pages: [{ title: 'Page 1', format: 'square', blocks: [] }],
+      metadata: { author: '', date: '2025-01-15T10:20:30.000Z', revision: 1, sources: [], dataDate: null },
     });
     const server = require('node:http').createServer((request, response) =>
       response.setHeader('content-type', 'text/html').end(${JSON.stringify(page)}));

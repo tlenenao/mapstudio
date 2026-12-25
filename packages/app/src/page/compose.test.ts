@@ -455,6 +455,37 @@ describe('compose', () => {
   });
 });
 
+describe('what the document tells of its data', () => {
+  const from = (label: string, updatedAt: string | null): BlockData =>
+    ready({ ...result, source: { ...result.source, label, updatedAt } });
+  const told = async (results: Record<string, BlockData>) => {
+    const definition = definitionOf(...Object.keys(results).map((id) => kpi(id)));
+    const { document } = await composed(definition, results);
+    const { sources, dataDate } = computedDocumentSchema.parse(document).metadata;
+    return { sources, dataDate, titles: document.pages.map(({ title }) => title) };
+  };
+  it('each source once, and the date of the oldest', async () => {
+    const results = {
+      a: from('Atelier', '2026-03-01T00:00:00Z'),
+      b: from('Enquête', '2026-01-15T00:00:00Z'),
+      c: from('Atelier', null),
+    };
+    expect(await told(results)).toEqual({
+      ...{ sources: ['Atelier', 'Enquête'], dataDate: '2026-01-15T00:00:00.000Z' },
+      titles: ['Sans titre'],
+    });
+  });
+  it('none without data, nor a date that no source has', async () => {
+    expect(await told({ a: { status: 'loading' } })).toMatchObject({ sources: [], dataDate: null });
+    expect(await told({ a: from('Atelier', null) })).toMatchObject({ sources: ['Atelier'], dataDate: null });
+  });
+  it('a name too long is cut, never in the middle of a character, and an empty one is not a source', async () => {
+    const long = `${'a'.repeat(299)}\u{1f527}`;
+    const results = { a: from(long, null), b: from('', null) };
+    expect((await told(results)).sources).toEqual(['a'.repeat(299)]);
+  });
+});
+
 describe('an automatic block of sources', () => {
   const auto: Block = {
     ...{ id: 'src', type: 'text', mode: 'auto', alt: null, role: 'sources', text: [] },

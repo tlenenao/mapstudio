@@ -103,6 +103,8 @@ export const computedBlockSchema = z.strictObject({
 export type ComputedBlock = z.infer<typeof computedBlockSchema>;
 
 export const computedPageSchema = z.strictObject({
+  // For the outline and the summary.
+  title: z.string().min(1).max(200),
   format: formatIdSchema,
   // Painting order, which is also the reading order.
   blocks: z.array(computedBlockSchema).max(200),
@@ -117,8 +119,8 @@ export const computedDocumentSchema = bounded(
       language: z.literal('fr'),
       bleed: z.number().min(0).max(10),
       theme: pageThemeSchema,
-      // Exactly one page until multi-page documents exist, as in the definition.
-      pages: z.array(computedPageSchema).length(1),
+      // More than a definition: an atlas is sent in lots.
+      pages: z.array(computedPageSchema).min(1).max(10),
       files: z
         .array(
           z.strictObject({
@@ -127,11 +129,14 @@ export const computedDocumentSchema = bounded(
             base64: z.base64().min(1),
           }),
         )
-        .max(20),
+        .max(40),
       metadata: z.strictObject({
         author: z.string().max(200),
         date: z.iso.datetime(),
         revision: z.int().min(1),
+        // Of the data: each source once, and the oldest of their dates. Null: none has any.
+        sources: z.array(z.string().min(1).max(300)).max(50),
+        dataDate: z.iso.datetime().nullable(),
       }),
     })
     .superRefine((document, context) => {

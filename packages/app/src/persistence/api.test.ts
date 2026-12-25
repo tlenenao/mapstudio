@@ -219,8 +219,8 @@ const toExport: ExportRequest = {
   output: 'pdf',
   document: {
     ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
-    pages: [{ format: 'square', blocks: [] }],
-    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 3 },
+    pages: [{ title: 'Page 1', format: 'square', blocks: [] }],
+    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 3, sources: [], dataDate: null },
   },
 };
 const fileOf = (type = 'application/pdf', body: BodyInit = '%PDF-') =>

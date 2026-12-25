@@ -139,8 +139,14 @@ const documentOf = (
 ): ComputedDocument =>
   computedDocumentSchema.parse({
     ...{ version: 1, title: 'Été (1) <à l’atelier> & co', language: 'fr', bleed: 0, theme, files: [] },
-    pages: [{ format, blocks }],
-    metadata: { author: 'Zoé Exemple', date: '2025-01-15T10:20:30.000Z', revision: 1 },
+    pages: [{ title: 'Page 1', format, blocks }],
+    metadata: {
+      author: 'Zoé Exemple',
+      date: '2025-01-15T10:20:30.000Z',
+      revision: 1,
+      sources: [],
+      dataDate: null,
+    },
   });
 
 async function portrait() {

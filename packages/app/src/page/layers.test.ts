@@ -19,7 +19,11 @@ const block = (id: string, kind: Kind, [x, y, width, height]: Box, rotation = 0)
   alt: null,
   content: CONTENT[kind],
 });
-const pageOf = (...blocks: ComputedBlock[]): ComputedPage => ({ format: 'a4-portrait', blocks });
+const pageOf = (...blocks: ComputedBlock[]): ComputedPage => ({
+  title: 'Page 1',
+  format: 'a4-portrait',
+  blocks,
+});
 const above = (...blocks: ComputedBlock[]) => {
   const { layer, conflicts } = layersOf(pageOf(...blocks));
   expect([...layer.keys()]).toEqual(blocks.map(({ id }) => id));

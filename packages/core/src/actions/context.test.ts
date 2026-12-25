@@ -108,7 +108,7 @@ const everyRequest = {
   ...{ with: ['delay@2'], reference: 'all', normaliseBy: 'people', spread: false },
 };
 const EVERY_DEFINITION: Definition = {
-  schemaVersion: 3,
+  schemaVersion: 4,
   title: { mode: 'locked', text: 'Bilan' },
   parameters: {
     ...{ theme: 'workshop@2', subject: 'workshop', entity: { level: 'zone', code: 'Z01' } },

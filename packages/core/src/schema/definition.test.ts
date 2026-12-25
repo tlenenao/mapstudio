@@ -11,6 +11,7 @@ import {
   migrate,
   neutralRequest,
   newDefinition,
+  pageOf,
   parseDefinition,
 } from './index.ts';
 import { z } from './zod.ts';
@@ -51,6 +52,15 @@ const withBlocks = (...blocks: Block[]): Definition => ({
   pages: [{ id: 'page-1', blocks }],
 });
 
+const withPages = (...pages: Block[][]): Definition => ({
+  ...newDefinition('page-1'),
+  pages: pages.map((blocks, i) => ({ id: `page-${i + 1}`, blocks })),
+});
+const written = (role: 'summary' | 'method', id: string): Block => ({
+  ...{ id, type: 'text', mode: 'auto', alt: null, role, text: [] },
+  placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+});
+
 const withTables = (...tables: Table[]): Definition => ({ ...newDefinition('page-1'), tables });
 
 test('a new definition is valid and survives JSON', () => {
@@ -70,17 +80,28 @@ test.each<[string, unknown, string]>([
   ['two blocks with one id', withBlocks(kpi('a'), kpi('a')), 'at /pages/0/blocks/1/id: duplicate block id'],
   ['a cell of the wrong kind', withTables(table([['Amber', '29']])), 'at /tables/0/rows/0'],
   ['a short row', withTables(table([['Amber']])), 'at /tables/0/rows/0'],
+  ['no page', withPages(), 'at /pages:'],
+  ['five pages', withPages([], [], [], [], []), 'at /pages:'],
   [
-    'two pages',
-    {
-      ...newDefinition('page-1'),
-      pages: [
-        { id: 'a', blocks: [] },
-        { id: 'b', blocks: [] },
-      ],
-    },
-    'at /pages',
+    'one id on two pages',
+    withPages([kpi('a')], [kpi('b'), kpi('a')]),
+    'at /pages/1/blocks/1/id: duplicate block id',
   ],
+  [
+    'two pages with one id',
+    { ...newDefinition('p'), pages: [...withPages([]).pages, ...withPages([]).pages] },
+    'at /pages/1/id: duplicate page id',
+  ],
+  [
+    'two summaries',
+    withPages([written('summary', 'a')], [], [written('method', 'b'), written('summary', 'c')]),
+    'at /pages/2/blocks/1/role: another summary',
+  ],
+  ...(['summary', 'method'] as const).map((role): [string, unknown, string] => [
+    `a ${role} written by hand`,
+    withBlocks({ ...written(role, 'a'), mode: 'locked' }),
+    'at /pages/0/blocks/0/role: only written by the application',
+  ]),
   [
     'a table without its source',
     withTables({ ...table([]), source: undefined } as unknown as Table),
@@ -104,9 +125,24 @@ test.each<[string, unknown, string]>([
   ],
   ['a missing version', { title: 'x' }, 'definition invalid'],
   ['a list', [], 'definition invalid'],
-  ['a more recent version', { ...newDefinition('page-1'), schemaVersion: 4 }, 'definition too-recent'],
+  ['a more recent version', { ...newDefinition('page-1'), schemaVersion: 5 }, 'definition too-recent'],
 ])('refuses %s', (_, input, message) => {
   expect(() => parseDefinition(input)).toThrow(message);
+});
+test('a definition has up to four pages, that share its typed tables', () => {
+  const shown = (id: string): Block => ({
+    ...{ id, mode: 'locked', alt: null, type: 'table', title: null },
+    placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+    data: { from: 'table', table: 'table-1', columns: [0] },
+    decor: { bars: false, arrows: false, heat: false, sparkline: false },
+  });
+  const definition = {
+    ...withPages([written('summary', 's')], [shown('a')], [shown('b'), written('method', 'm')], []),
+    tables: withTables(table([['Amber', 29]])).tables,
+  };
+  expect(parseDefinition(definition)).toEqual(definition);
+  expect(pageOf(definition)).toBe(definition.pages[0]);
+  expect(pageOf(definition, 2)).toBe(definition.pages[2]);
 });
 test('refuses rows of a layer: only a table entered by hand holds data', () => {
   const block = { ...kpi('kpi-1'), rows: [[1]] };
@@ -168,9 +204,10 @@ test('a computed document carries neither a script nor a remote address', () => 
     bleed: 3,
     theme: DEFAULT_THEME,
     files: [],
-    metadata: { author: 'a', date: '2026-01-15T10:00:00Z', revision: 1 },
+    metadata: { author: 'a', date: '2026-01-15T10:00:00Z', revision: 1, sources: [], dataDate: null },
     pages: [
       {
+        title: 'Bilan',
         format: 'a4-portrait',
         blocks: [
           {

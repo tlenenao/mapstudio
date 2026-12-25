@@ -48,8 +48,8 @@ const documentOf = (format) =>
     bleed: BLEED,
     theme: DEFAULT_THEME,
     files: [],
-    pages: [{ format, blocks: [] }],
-    metadata: { author: 'Zoé', date: '2025-01-15T10:20:30.000Z', revision: 1 },
+    pages: [{ title: 'Page 1', format, blocks: [] }],
+    metadata: { author: 'Zoé', date: '2025-01-15T10:20:30.000Z', revision: 1, sources: [], dataDate: null },
   });
 
 const fonts = (await readFonts())

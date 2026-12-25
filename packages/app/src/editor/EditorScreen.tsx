@@ -1,4 +1,4 @@
-import type { AppSettings, ComputedDocument, Entity, FrozenLayout } from '@mapstudio/core';
+import type { AppSettings, Entity, FrozenLayout } from '@mapstudio/core';
 import { type ChartProblem, pageOf, templateOf } from '@mapstudio/core';
 import type { DataClient } from '@mapstudio/data';
 import { Banner } from '@mapstudio/ui';
@@ -10,7 +10,7 @@ import { questionOf } from '../data/bindings.ts';
 import type { VersionState } from '../data/useBlockData.ts';
 import type { MapSession } from '../map/open.ts';
 import { useMaps } from '../map/useMaps.ts';
-import type { BlockData, Composer, Composition } from '../page/compose.ts';
+import type { BlockData, ComposeInput, Composer, Composition } from '../page/compose.ts';
 import { createComposer } from '../page/compose.ts';
 import { spaceOf } from '../page/content.ts';
 import type { Saving } from '../persistence/useSync.ts';
@@ -102,7 +102,7 @@ export function EditorScreen({
   results: ReadonlyMap<string, BlockData>;
   // Reads again the data that failed. The forms of chart are asked for again here.
   onRetry: () => void;
-  metadata: ComputedDocument['metadata'];
+  metadata: ComposeInput['metadata'];
   // The lines saved with the definition. Read when the screen opens, and only then.
   saved: FrozenLayout | null;
   // The session, at the top of the screen.

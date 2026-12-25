@@ -86,7 +86,9 @@ const toVersion3 = (definition: Json): Json => ({
     };
   }),
 });
-const migrations: Migrations = { 1: toVersion2, 2: toVersion3 };
+// Version 4 allows several pages: a definition of one page is already right. Its number tells an older application
+// that it cannot read them.
+const migrations: Migrations = { 1: toVersion2, 2: toVersion3, 3: (definition) => definition };
 
 export class DefinitionError extends Error {
   override name = 'DefinitionError';

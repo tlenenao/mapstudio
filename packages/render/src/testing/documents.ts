@@ -49,13 +49,18 @@ export const documentOf = (
     language: 'fr',
     bleed: 0,
     theme: DEFAULT_THEME,
-    pages: [{ format, blocks }],
+    pages: [{ title: 'Page 1', format, blocks }],
     files: [],
-    metadata: { author: 'Zoé (Exemple) <équipe>', date: '2025-01-15T10:20:30.000Z', revision: 7 },
+    metadata: {
+      ...{ author: 'Zoé (Exemple) <équipe>', date: '2025-01-15T10:20:30.000Z', revision: 7 },
+      ...{ sources: [], dataDate: null },
+    },
     ...changes,
   });
-// Not parsed: the schema only takes one page.
+// Not parsed: some tests give an identifier twice.
 export const documentOfPages = (...pages: ComputedBlock[][]): ComputedDocument => ({
   ...documentOf(),
-  pages: pages.flatMap((blocks) => documentOf(blocks).pages),
+  pages: pages.flatMap((blocks, i) =>
+    documentOf(blocks).pages.map((page) => ({ ...page, title: `Page ${i + 1}` })),
+  ),
 });

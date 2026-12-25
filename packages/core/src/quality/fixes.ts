@@ -55,12 +55,12 @@ function moved(block: Block, shown: ComputedBlock, rect: Rect, theme: CheckInput
 
 /** The page once the definition is changed, as far as it can be told without composing it. */
 function expected(input: CheckInput, fix: Fix): CheckInput | null {
-  const { document, layout, template } = input;
+  const { document, layout, template, page: rank = 0 } = input;
   const definition = produce(input.definition, fix);
-  const page = pageOf(definition);
+  const page = pageOf(definition, rank);
   const { density: asked } = definition.template;
   const density = asked === 'auto' ? layout.density : asked;
-  const before = new Map(document.pages[0]?.blocks.map((block) => [block.id, block]));
+  const before = new Map(document.pages[rank]?.blocks.map((block) => [block.id, block]));
   // As high as now: a height places the texts of a stack, and tells what overflows.
   const next = layoutPage(
     page,
@@ -79,21 +79,24 @@ function expected(input: CheckInput, fix: Fix): CheckInput | null {
     blocks.push(after);
   }
   const { format } = definition.parameters;
-  return { ...input, definition, layout: next, document: { ...document, pages: [{ format, blocks }] } };
+  const pages = document.pages.map((one, i) => (i === rank ? { ...one, format, blocks } : one));
+  return { ...input, definition, layout: next, document: { ...document, pages } };
 }
 
-const change = (draft: Definition, id: string, recipe: (block: Block) => void) => {
-  const block = pageOf(draft).blocks.find((one) => one.id === id);
-  if (block) recipe(block);
+const change = (draft: Definition, id: string, recipe: (block: Block, page: Page) => void) => {
+  // An identifier is that of a single block, whatever its page.
+  for (const page of draft.pages)
+    for (const block of page.blocks)
+      if (block.id === id) {
+        recipe(block, page);
+        return;
+      }
 };
 const toSlot =
   (id: string, slot: SlotId): Fix =>
   (draft) =>
-    change(draft, id, (block) => {
-      const order = Math.max(
-        -1,
-        ...blocksOfSlot(pageOf(draft), slot).map(({ placement }) => placement.order),
-      );
+    change(draft, id, (block, page) => {
+      const order = Math.max(-1, ...blocksOfSlot(page, slot).map(({ placement }) => placement.order));
       block.placement = { mode: 'grid', slot, order: Math.min(999, order + 1), span: null };
     });
 const place =
@@ -236,7 +239,7 @@ export function fixOf(finding: Finding, input: CheckInput): ((draft: Definition)
   else if (finding.rule === 'too-many-colors')
     ways = [
       (draft) => {
-        for (const block of pageOf(draft).blocks) recolor(block, () => null);
+        for (const block of pageOf(draft, input.page).blocks) recolor(block, () => null);
       },
     ];
   else if (finding.rule === 'crowded') {

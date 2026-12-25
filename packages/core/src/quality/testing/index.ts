@@ -142,8 +142,8 @@ export function composed(definition: Definition, extra: Extra = {}): CheckInput 
     ...{ definition, layout, template, results, images },
     document: {
       ...{ version: 1, title: 'Bilan', language: 'fr', bleed: 3, theme, files: [] },
-      pages: [{ format, blocks }],
-      metadata: { author: '', date: '2026-01-15T09:00:00.000Z', revision: 1 },
+      pages: [{ title: 'Bilan', format, blocks }],
+      metadata: { author: '', date: '2026-01-15T09:00:00.000Z', revision: 1, sources: [], dataDate: null },
     },
   };
 }
