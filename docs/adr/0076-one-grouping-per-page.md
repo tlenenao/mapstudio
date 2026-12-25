@@ -1,0 +1,24 @@
+# ADR-76 · Petits effectifs : une seule répartition par page, et des groupes réunis
+
+- **Statut** : acceptée ; remplace [ADR-73](0073-masking-over-two-groupings.md) et précise [ADR-53](0053-disclosure-threshold.md).
+- **Contexte** : masquer une valeur après l'autre ne tenait pas à l'échelle d'une page. Un total, un second regroupement, une autre période ou une référence redonnaient souvent ce qui était masqué, et le choix même des valeurs masquées renseignait sur elles.
+- **Décision** : pour une source dont un indicateur a un seuil, et pour elle seule :
+  - **La demande est jugée avant toute lecture de données**, pour toute la page, d'après une liste fermée. Ce qui n'y est pas est refusé, et le refus ne dépend jamais des données. Une page demande une seule période, celle de la page, qui s'arrête hier ; un seul territoire, celui de la page ; une seule répartition ; une seule comparaison, avec une période qui ne la chevauche pas. Ni second regroupement, ni référence, ni nombre de valeurs différentes. Deux conditions différentes au plus, par exemple un taux et son dénominateur.
+  - **La liste des groupes est publique et ordonnée** : les entités d'un zonage, les périodes, ou les valeurs écrites dans le catalogue. Une ligne qui n'est dans aucun groupe va dans un dernier groupe, « hors liste ». Un groupe vide reste montré.
+  - **Des groupes voisins sont réunis au lieu d'être masqués.** Les mêmes groupes servent à toute la page. La liste est coupée après un groupe seulement si, de chaque côté, chaque cas possible (période, et combinaison des conditions) compte zéro ligne ou au moins le seuil. Si le total lui-même ne le permet pas, rien n'est montré, sans dire pourquoi.
+  - **Tout le reste est calculé après ce regroupement** : ordre, « Autres », parts, phrases, textes de remplacement.
+  - **Un seul seuil par source** : le plus grand des indicateurs de la page, et au moins 7 si une étendue est demandée.
+- **Pourquoi cela suffit** : toute valeur montrée est une somme de groupes réunis. Échanger des lignes à l'intérieur d'un groupe réuni ne change ni les coupures ni ce qui est montré. Les tests rejouent la règle sur le vrai code, essaient toutes les petites tables, et trouvent une fuite dès qu'une des conditions est retirée.
+- **Ce que la règle ne couvre pas** :
+  - Comparer deux pages, ou la même page à deux dates.
+  - Deux tables jumelles, ou la même couche à deux adresses : ce sont deux sources.
+  - La somme d'un champ qui vaut 0 ou 1 : c'est un effectif caché, que rien ne signale. Le compter avec une condition.
+  - Une moyenne, une somme ou un centile d'un groupe assez grand : une valeur extrême peut s'y deviner.
+  - Des groupes réunis disent que l'un des voisins est petit, sans dire lequel ni combien. Un zéro et un « tous » restent montrés.
+  - L'habillage d'une carte qui dessinerait la couche elle-même.
+- **Conséquences** :
+  - Une infographie déjà enregistrée s'ouvre sans rien perdre. Un bloc refusé dit ce qu'il faut retirer de la page, et l'export attend.
+  - Un regroupement qui n'est pas un zonage a besoin de la liste de ses valeurs dans le catalogue.
+  - Un bloc ne peut pas réunir les groupes d'une source protégée et ceux d'une autre source.
+  - Les données sans seuil gardent toutes leurs possibilités.
+- **Écartées** : masquer des cellules (ADR-73) ; plusieurs répartitions par page, dont la preuve demande des conditions sur le catalogue que rien ne vérifie ; arrondir ou bruiter.

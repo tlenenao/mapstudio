@@ -151,6 +151,9 @@ test('the other messages accept what they describe, and nothing more', () => {
       indicators: [],
       skins: [],
       policies: [],
+      thresholds: [
+        { layer: 'https://portal.example/server/rest/services/Repairs/MapServer/0', threshold: 5 },
+      ],
       rights: ['indicators'],
       jobs: false,
     },

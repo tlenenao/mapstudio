@@ -82,7 +82,7 @@ export function describeChart(kind: ChartKind, input: ChartInput, context?: Draw
   const shown = own.flatMap(({ label, value }) =>
     value === null ? [] : [{ label: clean(label, 100), value }],
   );
-  const none = marks.find(({ key }) => key === NONE)?.value ?? null;
+  const none = marks.find(({ key }) => key === NONE);
   const others = marks.find(({ key }) => key === OTHERS);
   const masked = marks.filter((mark) => mark.masked).length;
   const missing = marks.filter((mark) => mark.value === null && !mark.masked).length;
@@ -104,7 +104,7 @@ export function describeChart(kind: ChartKind, input: ChartInput, context?: Draw
       shown.length > 0 && `Maximum${among} : ${place(highest)}.`,
       // The smallest groups are inside "Autres".
       shown.length > 0 && !others && `Minimum${among} : ${place(lowest)}.`,
-      none !== null && `Non renseigné : ${write(none, result)}.`,
+      none?.value != null && `${none.label} : ${write(none.value, result)}.`,
       others?.value != null && `Autres : ${write(others.value, result)}.`,
       masked > 0 && `${count(masked, 'valeur protégée', 'valeurs protégées')}.`,
       missing > 0 && `${count(missing, 'valeur non disponible', 'valeurs non disponibles')}.`,
@@ -133,6 +133,8 @@ export function describeTable(
   const table = loadedTable();
   const name = clean(title);
   if (!table) return `Tableau${name && ` « ${name} »`}. ${NO_TABLE}.`;
+  const { points, totalMasked } = input.result;
+  if (totalMasked && points.length === 0) return `Tableau${name && ` « ${name} »`}. ${PROTECTED}.`;
   const view = table.tableOf(input, decor);
   return table.describeTable(title, context ? table.fitTable(view, context) : view);
 }

@@ -515,3 +515,17 @@ test('a second, direct method finds the same facts', () => {
   for (const kind of ['change', 'trend', 'rank', 'share', 'gap', 'record', 'concentration'] as const)
     expect(seen.get(kind), kind).toBeGreaterThan(9);
 });
+
+test('groups that share a value say no rank, share, record or trend', () => {
+  const points = groups(50, 30, 20).map((one, i) => (i === 0 ? { ...one, members: ['G0', 'G9'] } : one));
+  const plain = months([90, 10, 12, 11, 15, 18]);
+  const trend = {
+    ...plain,
+    points: plain.points.map((one, i) => (i === 5 ? { ...one, members: [one.key, 'x'] } : one)),
+  };
+  const whole = kindsIn(inputOf({ points: groups(50, 30, 20), total: 100, trend: plain }));
+  const grouped = kindsIn(inputOf({ points, total: 100, trend }));
+  expect(whole.length).toBeGreaterThan(grouped.length);
+  for (const kind of ['trend', 'record', 'rank', 'share', 'concentration'])
+    expect(grouped).not.toContain(kind);
+});

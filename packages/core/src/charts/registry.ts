@@ -116,10 +116,24 @@ export const availableCharts = (): ChartKind[] => chartKindSchema.options.filter
 export const missingCharts = (): ChartKind[] =>
   chartKindSchema.options.filter((kind) => !extras || !families.has(FAMILIES[kind]));
 
-export const inputOf = (result: DataResult, more: Partial<ChartInput> = {}): ChartInput => ({
-  ...{ result, others: [], reference: null, shapes: null, icon: null, options: neutralOptions() },
-  ...more,
-});
+/** What a highlight or an annotation names may be in a group: the group stands for it, but on a map. */
+function withGroups(options: ChartOptions, { points }: DataResult): ChartOptions {
+  const groups = points.filter(({ members }) => members);
+  if (groups.length === 0) return options;
+  const keyOf = (key: string) => groups.find(({ members }) => members?.includes(key))?.key ?? key;
+  const annotations = options.annotations.map((one) =>
+    'key' in one ? { ...one, key: keyOf(one.key) } : one,
+  );
+  return { ...options, annotations, highlight: options.highlight && keyOf(options.highlight) };
+}
+export function inputOf(result: DataResult, more: Partial<ChartInput> = {}): ChartInput {
+  const { shapes = null, options = neutralOptions() } = more;
+  return {
+    ...{ result, others: [], reference: null, icon: null },
+    ...more,
+    ...{ shapes, options: shapes ? options : withGroups(options, result) },
+  };
+}
 
 /** The forms that can be drawn once for each series. For the others, the option waits for another form. */
 export const PANELS: readonly ChartKind[] = ['bar', 'line', 'area', 'lollipop'];

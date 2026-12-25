@@ -14,7 +14,14 @@ export type Mark = {
   value: number | null;
   previous: number | null;
   masked: boolean;
+  // Several groups that share one value, `key` being the first of them.
+  members?: readonly string[];
 };
+
+type Named = { key: string; label: string; members?: readonly string[] | undefined };
+/** Of a point, by time or not. Several periods that share one value have the label of their group. */
+export const labelIn = ({ grouping }: Pick<DataResult, 'grouping'>, { key, label, members }: Named): string =>
+  (grouping.kind === 'time' && !members && periodParts(key)?.long) || clean(label) || clean(key) || '—';
 
 /** In the order of `orderShown`, whoever made the result: among values sorted by size, a masked one would tell its size. */
 export function marksOf(result: DataResult): Mark[] {
@@ -23,13 +30,14 @@ export function marksOf(result: DataResult): Mark[] {
   const given = single ? [{ key: '', label: name, value: total, previous: previousTotal }] : points;
   return given.map((point): Mark => {
     const masked = 'masked' in point && point.masked === true;
-    const period = grouping.kind === 'time' ? periodParts(point.key)?.long : undefined;
+    const members = 'members' in point ? point.members : undefined;
     return {
       key: point.key,
-      label: period ?? (clean(point.label) || clean(point.key) || '—'),
+      label: labelIn(result, { ...point, members }),
       value: masked ? null : point.value,
       previous: masked ? null : (point.previous ?? null),
       masked,
+      ...(members && { members }),
     };
   });
 }

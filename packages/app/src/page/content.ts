@@ -65,13 +65,12 @@ function titleOf(block: DataBlock, { name, grouping }: DataResult): string {
   return by(name, grouping.kind === 'time' ? units[grouping.unit] : lower(grouping.name));
 }
 
-/** What must be said beside the values. One that is protected says that it is, instead of being left out. */
+/** What must be said beside the values. */
 function mentionsOf({ type }: DataBlock, { result, others, reference }: Loaded): string {
-  const { provisional, masked, against } = texts.blocks.mentions;
+  const { provisional, against } = texts.blocks.mentions;
   const isProvisional = [result, ...others, reference].some((one) => one?.provisional);
   return [
     isProvisional ? provisional : '',
-    reference?.totalMasked ? masked : '',
     // The forms of chart that compare draw it. Not the others: beside their groups, it could give a hidden one away.
     type === 'kpi' && reference && reference.total !== null
       ? against(reference.name, formatNumber(reference.total, reference))

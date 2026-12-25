@@ -1,3 +1,4 @@
+import { layerThresholdSchema } from '../disclosure/threshold.ts';
 import { formatIdSchema, frozenLayoutSchema, idSchema } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { refusalKindSchema } from '../style/policy.ts';
@@ -29,6 +30,8 @@ export const appSettingsSchema = z.strictObject({
   trustedUrls: z.array(z.string()),
   timeZone: timeZoneSchema,
   ...catalogueFields,
+  // Of the whole catalogue, for `withPageThreshold`: every version counts, those that are no longer offered too.
+  thresholds: z.array(layerThresholdSchema),
   ...deploymentFields,
   // Those of the person who asks.
   rights: z.array(rightSchema),

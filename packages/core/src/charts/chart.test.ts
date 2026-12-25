@@ -7,6 +7,7 @@ import {
   type DataResult,
   DEFAULT_THEME,
   dataResultSchema,
+  neutralOptions,
   svgNodeSchema,
   withinLimits,
 } from '../schema/index.ts';
@@ -587,4 +588,26 @@ test('a low frame keeps the axis of a high one: a curve far from zero is not fla
     expect(textsOf(drawing), `${height} mm`).not.toContain('0');
     expect(faults(drawing, 60, height)).toEqual([]);
   }
+});
+
+test('several groups that share a value are one mark, with their label', () => {
+  const shared = { key: 'G1', label: 'B et C ensemble', value: 12, members: ['G1', 'G2'] };
+  const result = resultOf({ points: [...groups(30), shared], total: 42 });
+  expect(textsOf(draw('bar', result)).join(' ')).toContain('B et C ensemble');
+  expect(describeChart('bar', result)).toContain('Minimum : B et C ensemble');
+  // What was put forward is in a group: the group is.
+  const options = { ...neutralOptions(), highlight: 'G2' };
+  expect(inputOf(result, { options }).options.highlight).toBe('G1');
+  // Months: the label of the group, not that of its first one.
+  const months = byMonth([30, 12]);
+  const [first] = months.points as [DataPoint];
+  const two = {
+    key: '2020-02',
+    label: 'février et mars 2020 ensemble',
+    value: 12,
+    members: ['2020-02', '2020-03'],
+  };
+  expect(describeChart('line', { ...months, points: [first, two] })).toContain(
+    'février et mars 2020 ensemble',
+  );
 });

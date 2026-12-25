@@ -93,8 +93,8 @@ export function drawLabels(
   x: (index: number) => number,
   top: number,
 ): SvgNode[] {
-  const texts = marks.map(({ key, label }) => {
-    const parts = periodParts(key);
+  const texts = marks.map(({ key, label, members }) => {
+    const parts = members ? null : periodParts(key);
     const short = shorten(parts?.short ?? label, pen.width, pen.measure);
     return { short, width: pen.measure(short), year: parts?.year ?? null };
   });

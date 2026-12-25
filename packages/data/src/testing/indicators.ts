@@ -88,6 +88,7 @@ export const SETTINGS: AppSettings = {
   indicators: [REPAIRS],
   skins: [],
   policies: [],
+  thresholds: [],
   zonings: [],
   licences: [],
   defaultLicence: null,

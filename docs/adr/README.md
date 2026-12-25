@@ -81,5 +81,7 @@ Nouvelle ADR : numéro suivant, fichier `NNNN-titre-en-anglais.md`, texte en fra
 | 70 | [Autorisation propre à chaque travail long](0070-separate-job-authorization.md) | acceptée, amende [ADR-60](0060-delegated-token-jobs.md) ; essayée en simulation seulement |
 | 71 | [Cartes vivantes dans l'éditeur](0071-live-maps-in-editor.md) | acceptée ; spike S6 : glisser tenu en CI, INP de 200 ms non atteint sur la session, poste type non mesuré ; style différé non essayé |
 | 72 | [Définition en version 2, et brouillons d'une version antérieure](0072-definition-version-2.md) | acceptée |
-| 73 | [Masquage des petits effectifs dans un tableau croisé](0073-masking-over-two-groupings.md) | acceptée, précise [ADR-53](0053-disclosure-threshold.md) ; complément d'un taux et minimum d'une étendue provisoires |
+| 73 | [Masquage des petits effectifs dans un tableau croisé](0073-masking-over-two-groupings.md) | remplacée par [ADR-76](0076-one-grouping-per-page.md) |
 | 74 | [Redistribution du SDK des cartes](0074-map-sdk-redistribution.md) | proposée ; attend la réponse du propriétaire, publication du SDK non autorisée |
+| 75 | [Appliquer un style sans gêner](0075-style-without-disturbing.md) | acceptée, précise [ADR-71](0071-live-maps-in-editor.md) ; poste type non mesuré |
+| 76 | [Petits effectifs : une seule répartition par page, et des groupes réunis](0076-one-grouping-per-page.md) | acceptée, remplace [ADR-73](0073-masking-over-two-groupings.md) |

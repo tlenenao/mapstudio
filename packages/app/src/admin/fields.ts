@@ -16,6 +16,8 @@ export type Field = Kind & {
   isNullable: boolean;
   /** May stay empty. */
   isOptional: boolean;
+  /** The schema wants nothing in the place of an empty list. */
+  canMiss?: true;
   /** Before any answer. */
   initial?: unknown;
 };
@@ -90,7 +92,7 @@ function fieldOf(schema: Schema, path: string, name: string): Field {
     case 'nullable':
       return { ...inner(), isNullable: true };
     case 'optional':
-      return { ...inner(), isOptional: true };
+      return { ...inner(), isOptional: true, canMiss: true };
     case 'default':
       return { ...inner(), isOptional: true, initial: def.defaultValue };
     case 'string':
@@ -166,6 +168,7 @@ function contentOf(field: Field, given: unknown): unknown {
           .split('\n')
           .map((line) => line.trim())
           .filter(Boolean);
+      if (field.canMiss && listOf(value).length === 0) return undefined;
       return listOf(value).map((item) => contentOf(field.item, item));
     case 'record':
       return Object.fromEntries(

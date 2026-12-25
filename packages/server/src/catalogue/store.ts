@@ -6,6 +6,7 @@ import {
   type Indicator,
   type LayerPolicy,
   sameExactAddress,
+  thresholdsOf,
 } from '@mapstudio/core';
 import type { FastifyBaseLogger } from 'fastify';
 import { type Kysely, type Selectable, sql, type Transaction } from 'kysely';
@@ -91,7 +92,22 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
 
     /** What the settings offer: neither retired nor unreadable. */
     async offered(log: FastifyBaseLogger) {
-      const rows = await latest();
+      const [rows, versions] = await Promise.all([
+        latest(),
+        database
+          .selectFrom('catalogue_entries')
+          // Of a long history, only what `thresholdsOf` reads.
+          .select(
+            sql<unknown>`jsonb_build_object('source', content->'source', 'references',
+              coalesce(content->'references', '[]'), 'disclosureThreshold', content->'disclosureThreshold')`.as(
+              'content',
+            ),
+          )
+          .distinct()
+          .where('kind', '=', 'indicator')
+          .where('owner', 'is', null)
+          .execute(),
+      ]);
       const of = <K extends CatalogueKind>(kind: K): CatalogueContent[K][] =>
         rows.flatMap((row) => {
           if (row.kind !== kind || row.retired) return [];
@@ -103,6 +119,7 @@ export function createCatalogue({ database, now }: { database: Kysely<Database>;
         indicators: of('indicator'),
         skins: of('skin'),
         policies: of('layer-policy'),
+        thresholds: thresholdsOf(versions.map(({ content }) => content)),
       };
     },
 

@@ -11,7 +11,15 @@ import {
   type ZoneShapes,
   type Zoning,
 } from '@mapstudio/core';
-import { DataError, type DataScope, type Dated, queryKey, referenceKey } from '@mapstudio/data';
+import {
+  DataError,
+  type DataScope,
+  type Dated,
+  type Frame,
+  judgePage,
+  queryKey,
+  referenceKey,
+} from '@mapstudio/data';
 import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { shallow } from 'zustand/shallow';
@@ -34,20 +42,6 @@ export function messageOf(error: unknown): string {
   if (!(error instanceof DataError)) return errors.unexpected;
   return error.reason ? refusals[error.reason] : errors[error.code];
 }
-
-// On demand: few blocks have several indicators, and no result of theirs is shown without it.
-const TOGETHER: Query<Pick<typeof import('./together.ts'), 'togetherOf'>> = {
-  queryKey: ['together'],
-  queryFn: () =>
-    import('./together.ts').then(
-      ({ togetherOf }) => ({ togetherOf }),
-      () => {
-        throw new DataError('unreachable');
-      },
-    ),
-  staleTime: Number.POSITIVE_INFINITY,
-  gcTime: Number.POSITIVE_INFINITY,
-};
 
 /** What is asked cannot be computed: the same question has the same answer. */
 const isLasting = (error: unknown) => error instanceof DataError && error.code === 'refused';
@@ -185,7 +179,48 @@ export function useVersions(session: DataSession, definition: Definition): Reado
   return now;
 }
 
-type Asked = Ask & { block: string };
+/** `frame`: what the whole page asks of its layer. Null: the layer has no threshold. */
+type Asked = Ask & { block: string; frame: Frame | null };
+/**
+ * What each block asks, or why it may not: with a threshold, that depends on the whole page. Nothing is asked while
+ * an indicator is not read yet: it could protect the layer of the others.
+ */
+function judgedIn(
+  blocks: ReturnType<typeof dataBlocksOf>,
+  definition: Definition,
+  versions: ReadonlyMap<string, VersionState>,
+  scope: DataScope,
+  thresholds: DataSession['settings']['thresholds'],
+) {
+  const all = [...versions];
+  const known = new Map(all.flatMap(([ref, one]) => (one.status === 'ready' ? [[ref, one.indicator]] : [])));
+  const isWhole = all.every(([, { status }]) => status !== 'loading');
+  const asks = blocks.map((block) => asksOf(block, definition, isWhole ? known : new Map()));
+  const verdicts = judgePage(
+    asks.map((some) =>
+      some.flatMap(({ ref, indicator, request, period, entity }) =>
+        indicator ? [{ ref, indicator, request: { ...request, period, entity } }] : [],
+      ),
+    ),
+    scope,
+    thresholds,
+  );
+  const refused = new Map<string, string>();
+  const asked = blocks.flatMap(({ id }, i): Asked[] => {
+    const verdict = verdicts[i];
+    if (verdict && 'reason' in verdict) refused.set(id, texts.data.refusals[verdict.reason]);
+    if (!verdict || 'reason' in verdict) return [];
+    let rank = 0;
+    return (asks[i] ?? []).map((ask) => {
+      const { indicator, frame } = (ask.indicator && verdict.asked[rank++]) || {
+        indicator: undefined,
+        frame: null,
+      };
+      return { ...ask, block: id, indicator, frame };
+    });
+  });
+  return { asked, refused };
+}
 /** The layer of a reference, when it has its own. */
 function layerOf({ role, indicator, request }: Asked): Indicator | undefined {
   if (role !== 'reference') return undefined;
@@ -219,13 +254,9 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   // Read at each render, and on return to the tab: midnight may have passed.
   const today = useSyncExternalStore(onVisibility, () => todayIn(timeZone).toString());
   const versions = useVersions(session, definition);
-  const known = new Map(
-    [...versions].flatMap(([ref, one]) => (one.status === 'ready' ? [[ref, one.indicator] as const] : [])),
-  );
   const blocks = dataBlocksOf(definition);
-  const asked = blocks.flatMap((block): Asked[] =>
-    asksOf(block, definition, known).map((ask) => ({ ...ask, block: block.id })),
-  );
+  const page = { ...definition.parameters, today, timeZone };
+  const { asked, refused } = judgedIn(blocks, definition, versions, page, settings.thresholds);
 
   const printOf = (indicator: Dated | undefined) =>
     indicator
@@ -236,7 +267,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
         }
       : null;
   const layers = asked.map(layerOf);
-  // Of the block, then of its reference: what is masked there depends on both.
+  // Of the block, then of its reference.
   const prints = useShared(session, [
     ...asked.map(({ indicator }) => printOf(indicator)),
     ...layers.map((layer) => printOf(layer)),
@@ -248,7 +279,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     keys?: readonly string[],
     request = (asked[i] as Asked).request,
   ): Query<Answer> | null => {
-    const { role, indicator, period, entity } = asked[i] as Asked;
+    const { role, indicator, period, entity, frame } = asked[i] as Asked;
     const known = printsOf(i).map((state) => state?.data);
     if (!indicator || known.includes(undefined)) return null;
     const scope: DataScope = { period, entity, today, timeZone };
@@ -257,12 +288,12 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     return {
       queryKey: isReference
         ? referenceKey(indicator, request, scope, fingerprint)
-        : queryKey(indicator, request, scope, fingerprint, keys),
+        : queryKey(indicator, request, scope, fingerprint, keys, frame),
       queryFn: async ({ signal }) => {
         const start = performance.now();
         const answer = isReference
           ? await data.reference(indicator, request, scope, signal)
-          : await data.run(indicator, request, scope, signal, keys);
+          : await data.run(indicator, request, scope, signal, keys, frame);
         note('query', performance.now() - start);
         return answer;
       },
@@ -346,8 +377,6 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     }),
   );
 
-  const [masking = null] = useShared(session, [asked.some(({ role }) => role === 'with') ? TOGETHER : null]);
-
   // A tab that stays visible: one screen must not show two states of a layer. What is asked is the key, not the
   // definition, which changes at each edit. One renewal on its way serves the next questions too.
   const question = hashKey(asked.map(({ request, period, entity }) => [request, period, entity]));
@@ -365,11 +394,9 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   }, [session, question]);
 
   const stateOf = (i: number): State['state'] => {
-    const { ref, role } = asked[i] as Asked;
+    const { ref } = asked[i] as Asked;
     const version = versions.get(ref);
     if (version?.status === 'error') return version;
-    if (role === 'with' && !masking?.data)
-      return masking?.error ? { message: messageOf(masking.error) } : null;
     const state = first[i] ?? second[i];
     if (state?.data !== undefined) return { answer: state.data };
     // Without a result, the failure is that of the fingerprint. A known one still serves when its renewal fails.
@@ -382,17 +409,14 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     const { id, data } = block;
     if (data.from === 'table')
       return [id, { status: 'error', message: texts.data.typedTable, isLasting: true }, ''];
+    const refusal = refused.get(id);
+    if (refusal) return [id, { status: 'error', message: refusal, isLasting: true }, ''];
     if (rooms.get(id) === 'none')
       return [id, { status: 'error', message: texts.data.tooManyMaps, isLasting: true }, ''];
     const states = asked.flatMap(({ block, role, indicator }, i) =>
       block === id ? [{ role, name: indicator?.name, state: stateOf(i) }] : [],
     );
-    return [
-      id,
-      blockDataOf(states, shapesOf(i), masking?.data?.togetherOf),
-      data.request.indicator,
-      isMap(block),
-    ];
+    return [id, blockDataOf(states, shapesOf(i)), data.request.indicator, isMap(block)];
   });
   const [held, setHeld] = useState<Results>(new Map());
   const next = follow(held, now);
@@ -408,12 +432,7 @@ type State = {
 /** Null: the block is not a map. */
 type Shapes = 'waiting' | { found: ZoneShapes } | { message: string; isLasting?: true } | null | undefined;
 /** The main ask decides. One of the others that failed leaves the block visible, and says so. */
-function blockDataOf(
-  [main, ...more]: readonly State[],
-  shapes: Shapes,
-  // There as soon as one of the others has its answer.
-  togetherOf: (loaded: Loaded) => Loaded = (loaded) => loaded,
-): BlockData {
+function blockDataOf([main, ...more]: readonly State[], shapes: Shapes): BlockData {
   const own = main?.state;
   if (own && 'message' in own) return { status: 'error', ...own };
   // Together: a chart drawn without its reference, then with it, would be two charts.
@@ -445,7 +464,7 @@ function blockDataOf(
   }
   return {
     status: 'ready',
-    loaded: { ...togetherOf(loaded), ...(shapes && 'found' in shapes && { shapes: shapes.found }) },
+    loaded: { ...loaded, ...(shapes && 'found' in shapes && { shapes: shapes.found }) },
     ...(failed.length > 0 && { failed, ...(!mayCome && { isLasting: true }) }),
   };
 }

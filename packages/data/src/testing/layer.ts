@@ -35,12 +35,8 @@ function conditionOf(text: string, zone: string): (row: LayerRow) => boolean {
     const [low, high] = [read(from), read(to)];
     return (row) => row[field] != null && (row[field] as string) >= low && (row[field] as string) < high;
   }
-  // Everything but one entity: a row without any code is in it.
-  const except = /^(\w+) IS NULL OR (\1) <> (.+)$/s.exec(text);
-  if (except) {
-    const inside = conditionOf(`${except[1]} = ${except[3]}`, zone);
-    return (row) => !inside(row);
-  }
+  const present = /^(\w+) IS NOT NULL$/.exec(text);
+  if (present) return (row) => row[present[1] ?? ''] != null;
   const equal = EQUAL.exec(text);
   const either = text.split(' OR ');
   // Several codes of one field. A code that holds this word is one text.
@@ -52,6 +48,25 @@ function conditionOf(text: string, zone: string): (row: LayerRow) => boolean {
   const [, field = '', quoted, number] = equal;
   const expected = quoted === undefined ? Number(number) : quoted.replaceAll("''", "'");
   return (row) => row[field] === expected;
+}
+
+/** The conditions that a `where` joins, each one in its own parentheses, which may hold others. */
+function partsOf(where: string): string[] {
+  const parts: string[] = [];
+  let [depth, start, end, isQuoted] = [0, 0, 0, false];
+  for (let i = 0; i < where.length; i++) {
+    if (where[i] === "'") isQuoted = !isQuoted;
+    if (isQuoted) continue;
+    if (where[i] === '(' && depth++ === 0) {
+      start = i + 1;
+      if (where.slice(end, i) !== (end === 0 ? '' : ' AND ')) return [where];
+    }
+    if (where[i] === ')' && --depth === 0) {
+      parts.push(...partsOf(where.slice(start, i)));
+      end = i + 1;
+    }
+  }
+  return end === where.length ? parts : [where];
 }
 
 /** Interpolated, like PERCENTILE_CONT. */
@@ -102,8 +117,7 @@ export function answerQuery(
   { objectIdField = 'OBJECTID', maxRecordCount, timeZone = 'UTC' }: LayerOptions,
 ): Answer {
   const { where = '', outStatistics, groupByFieldsForStatistics, orderByFields, outFields } = params;
-  const conditions = where === '1=1' ? [] : where.slice(1, -1).split(') AND (');
-  const tests = conditions.map((condition) => conditionOf(condition, timeZone));
+  const tests = partsOf(where).map((condition) => conditionOf(condition, timeZone));
   const found = rows.filter((row) => tests.every((test) => test(row)));
   if (params.returnCountOnly === 'true')
     return { count: found.length, ...(params.returnExtentOnly === 'true' && { extent: extentOf(found) }) };

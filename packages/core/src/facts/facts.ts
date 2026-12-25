@@ -132,10 +132,13 @@ function gapFrom(input: FactInput): Found | null {
   };
 }
 
+// Several groups share one value: a larger one would only be a longer one, and it has no single name.
+const isGrouped = ({ points }: DataResult) => points.some(({ members }) => members);
+
 const MONTHS = { year: 12, quarter: 3, month: 1 };
 // The periods that are over and that the period asked for does not cut, in order. The value may be unknown.
 function periodsOf(series: DataResult | null) {
-  if (series?.grouping.kind !== 'time' || series.totalMasked) return [];
+  if (series?.grouping.kind !== 'time' || series.totalMasked || isGrouped(series)) return [];
   const length = MONTHS[series.grouping.unit];
   // The day in the last time zone to reach it: the one of the data is not known here.
   const today = Temporal.Instant.from(series.source.queriedAt)
@@ -220,7 +223,7 @@ function recordFrom(input: FactInput): Found | null {
 
 // The groups of a dimension, the largest first. Null: one of them is masked or missing.
 function categoriesOf(result: DataResult): { all: Known[]; named: Known[]; breakdown: FactValue } | null {
-  if (result.grouping.kind !== 'dimension' || result.totalMasked) return null;
+  if (result.grouping.kind !== 'dimension' || result.totalMasked || isGrouped(result)) return null;
   const marks = marksOf(result);
   const all = marks.flatMap(({ key, label, value }) => (value === null ? [] : [{ key, label, value }]));
   if (all.length < marks.length) return null;

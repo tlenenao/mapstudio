@@ -53,6 +53,16 @@ test('a button released where the page could not see it is seen at the next move
   await pass(150);
   expect(drawn).toHaveBeenCalledOnce();
 });
+test('a choice that others may follow holds the redraw longer', async () => {
+  const { page, calm, drawn, wait } = begin();
+  calm.hold(300);
+  page.dispatchEvent(new Event('keydown'));
+  wait();
+  await pass(299);
+  expect(drawn).not.toHaveBeenCalled();
+  await pass(1);
+  expect(drawn).toHaveBeenCalledOnce();
+});
 test('who gives up is not told, and a closed one hears nothing more', async () => {
   const stop = new AbortController();
   const { page, calm, drawn, wait } = begin(stop.signal);
