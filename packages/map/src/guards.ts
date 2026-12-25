@@ -211,8 +211,8 @@ export function watchTraffic(now: () => number) {
   };
 }
 
-/** `error` null: it was answered. */
-export type Told = (url: string, query: Options['query'], error: unknown) => void;
+/** `error` null: it was answered. `signal`: that of who asked, which tells whose request it was. */
+export type Told = (url: string, query: Options['query'], error: unknown, signal: unknown) => void;
 
 /** The interceptor of every request of the SDK, those of its Workers included. `told`: how each one ended. */
 export function signing(identity: Identity, setup: MapSetup, request: Request, told?: Told) {
@@ -258,12 +258,12 @@ export function signing(identity: Identity, setup: MapSetup, request: Request, t
           if (!known(setup, (data as RequestInit & { url?: unknown }).url)) throw foreign();
           Object.assign(data as object, { redirect: 'error' });
         }
-        told?.(url, query, null);
+        told?.(url, query, null, options.signal);
         return data;
       } catch (error) {
         // The SDK writes its errors in the log, with these options.
         params.requestOptions = options;
-        told?.(url, query, error);
+        told?.(url, query, error, options.signal);
         throw error;
       }
     },
