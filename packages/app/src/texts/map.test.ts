@@ -21,6 +21,10 @@ test('a map that is too heavy is not a server that does not answer', () => {
   expect(mapTexts.problems['too-heavy']).not.toMatch(/[Rr]éessayez|instant|répond/);
   expect(mapTexts.problems.unreachable).toMatch(/ne répond pas.*Rouvrez/);
 });
+test('a map that did not come in time may be that of a slow server', () => {
+  expect(mapTexts.problems['too-slow']).toMatch(/serveurs.*Rouvrez/);
+  expect(mapTexts.problems['too-slow']).not.toMatch(/trop lourde/);
+});
 test('each failure says what to do, without an address', () => {
   for (const text of Object.values(mapTexts.problems)) {
     expect(text).toMatch(/[A-Z][a-zé]+ez\b|[a-z]+ez\b/);

@@ -6,7 +6,9 @@ export type MapErrorCode =
   | 'redirected'
   | 'not-found'
   | 'unreachable'
-  // Every server answers, and the map is still not drawn.
+  // Answers were still coming at the end of the time: a slow server, or a map that asks for much.
+  | 'too-slow'
+  // Every server has answered, and the map is still not drawn.
   | 'too-heavy'
   // The browser has stopped drawing it: the graphics card began again, or has too much to hold.
   | 'context-lost'

@@ -210,7 +210,11 @@ export function guard(identity: Identity, setup: MapSetup): void {
 
 // The browser sends a few requests at once: one of a heavy map may wait for its turn, while others are answered.
 const SILENT = 5000;
-/** Tells a server that does not answer from a map with too much to ask, or to draw. */
+/**
+ * Why a map is not there yet. `silent`: a server does not answer. `slow`: answers were still coming, whether the server is
+ * slow or the map asks for much. `idle`: all is there since a while, and the drawing itself takes the time.
+ */
+export type Traffic = 'silent' | 'slow' | 'idle';
 export function watchTraffic(now: () => number) {
   let waiting = 0;
   let last = now();
@@ -225,7 +229,7 @@ export function watchTraffic(now: () => number) {
         last = now();
       }
     },
-    isSilent: () => waiting > 0 && now() - last > SILENT,
+    state: (): Traffic => (now() - last <= SILENT ? 'slow' : waiting > 0 ? 'silent' : 'idle'),
   };
 }
 

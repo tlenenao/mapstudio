@@ -16,6 +16,8 @@ export const mapStyleTexts = {
       'Cette couche n’est plus dans la carte, ou son service n’existe plus. Choisissez une autre couche.',
     unreachable:
       'Le serveur de cette couche n’a pas répondu, ou pas ce qui était demandé. Le style n’a pas changé. Réessayez dans un instant.',
+    'too-slow':
+      'Un serveur de cette carte est lent, ou il y a beaucoup de données à lire. Le style n’a pas changé. Réessayez dans un instant.',
     'too-heavy':
       'Cette carte ou ce calcul a pris trop de temps. Le style n’a pas changé. Réessayez, ou choisissez un autre style.',
     unsupported:

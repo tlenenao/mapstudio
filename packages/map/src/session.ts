@@ -36,8 +36,8 @@ export const onReturn = listenIn(returns);
 /** At the end of each request of the SDK: a view says nothing of those that fail. Returns what stops it. */
 export const onAnswer = listenIn(readers);
 const traffic = watchTraffic(Date.now);
-/** Whether a request is still waiting for a server that says nothing. */
-export const { isSilent } = traffic;
+/** Of all the requests of the SDK. */
+export const { state: trafficNow } = traffic;
 // What was read of the layers for this person, by question, until it is forgotten.
 let answers = new Map<string, unknown>();
 export const answersOfNow = () => answers;

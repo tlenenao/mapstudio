@@ -63,6 +63,8 @@ export const mapTexts = {
       'Le serveur de cette carte renvoie vers une autre adresse, que MapStudio ne suit pas. Demandez à la personne qui gère MapStudio de mettre l’adresse finale dans ses réglages.',
     'not-found': 'Cette carte n’existe plus dans le Portal. Choisissez une autre carte.',
     unreachable: 'La carte ne répond pas. Rouvrez-la dans un instant.',
+    'too-slow':
+      'Cette carte n’est pas arrivée à temps : un de ses serveurs est lent, ou elle a beaucoup de données à charger. Rouvrez-la. Si cela continue, masquez des couches dans le Portal.',
     'too-heavy':
       'Cette carte est trop lourde pour s’afficher ici. Dans le Portal, retirez des couches ou masquez les moins utiles, puis rouvrez-la.',
     'context-lost': 'Le navigateur a cessé de dessiner cette carte. Rouvrez-la.',

@@ -11,7 +11,7 @@ import { MapError, mapError } from './errors.ts';
 import type { AnyLayer } from './facts.ts';
 import { openSheet, type Sheet, writtenOf } from './layers.ts';
 import { afterSeen } from './seen.ts';
-import { isSilent, lacksFiles, onReturn, tell } from './session.ts';
+import { lacksFiles, onReturn, tell, trafficNow } from './session.ts';
 import { fittingScale, isTrueToScale, type MapState } from './state.ts';
 
 export type OpenMap = {
@@ -74,8 +74,10 @@ export async function within<T>(
   } catch (error) {
     signal.throwIfAborted();
     if (!limit.signal.aborted) throw mapError(error);
+    const why = trafficNow();
+    if (why === 'silent') throw new MapError('unreachable', waiting(), 'too long');
     // No layer is to blame for the weight of them all.
-    throw isSilent() ? new MapError('unreachable', waiting(), 'too long') : new MapError('too-heavy');
+    throw new MapError(why === 'slow' ? 'too-slow' : 'too-heavy');
   } finally {
     stopCounting();
     clearTimeout(asking);
