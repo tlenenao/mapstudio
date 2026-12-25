@@ -68,7 +68,12 @@ const LAYER = /\/\d+\/?$/;
 const PAUSE_MS = 500;
 
 /** The fields of the layer at this address, once the person stops typing it. */
-function useLayer({ data }: DataSession, address: unknown): [Layer, () => void] {
+export function useLayer(
+  { data }: DataSession,
+  address: unknown,
+  /** The pointer of the address in its form. */
+  at: string,
+): [Layer, () => void] {
   const typed = typeof address === 'string' ? address.trim() : '';
   const isAddress = ADDRESS.test(typed);
   const url = isAddress && LAYER.test(typed) ? typed : null;
@@ -108,11 +113,11 @@ function useLayer({ data }: DataSession, address: unknown): [Layer, () => void] 
   const retry = () => {
     setTurn(turn + 1);
     // The button goes away.
-    focusAnswer('/source/layerUrl');
+    focusAnswer(at);
   };
   return [layer, retry];
 }
-function LayerState({ layer, onRetry }: { layer: Layer; onRetry: () => void }): ReactNode {
+export function LayerState({ layer, onRetry }: { layer: Layer; onRetry: () => void }): ReactNode {
   if (layer.status === 'failed')
     return (
       <Banner tone="warning" action={<Button onPress={onRetry}>{texts.retry}</Button>}>
@@ -151,7 +156,7 @@ function layerChoices(layer: Layer, measure: unknown): Record<string, readonly C
 export function IndicatorForm({ data, ...props }: FormProps & { data: DataSession }): ReactNode {
   const { api, edited } = props;
   const { draft } = edited;
-  const [layer, retry] = useLayer(data, own(own(draft, 'source'), 'layerUrl'));
+  const [layer, retry] = useLayer(data, own(own(draft, 'source'), 'layerUrl'), '/source/layerUrl');
   const [subjects, setSubjects] = useState<readonly Entry<'subject'>[] | 'reading' | 'failed'>('reading');
   const readSubjects = useCallback(
     () =>

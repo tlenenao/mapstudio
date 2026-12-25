@@ -160,7 +160,9 @@ export default function Library({
         <Button variant="primary" onPress={() => void create()}>
           {say.create}
         </Button>
-        {rights.includes('indicators') && <Link href="/admin">{say.manage}</Link>}
+        {(rights.includes('indicators') || rights.includes('settings')) && (
+          <Link href="/admin">{say.manage}</Link>
+        )}
       </div>
       {/* Always mounted: a region added with its text may not be announced. */}
       <div className={text && tone === 'info' ? '' : styles.hidden}>
