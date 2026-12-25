@@ -775,12 +775,12 @@ describe('zones and what holds them', () => {
     const zone = { level: 'zone', code: 'A' };
     const first = { level: 'region', code: 'R1' };
     const page = {
-      // x and y are 3 together; the region has 4 of x and z, so that x is 1.
+      // x and y are 6 together; the region has 8 of x and z, so that x is 1.
       zone: {
-        ...block(REPAIRS, { ...kinds, points: zones({ z: 3, x: null, y: null }), total: 6 }),
+        ...block(REPAIRS, { ...kinds, points: zones({ z: 7, x: null, y: null }), total: 13 }),
         entity: zone,
       },
-      region: { ...block(REPAIRS, { ...kinds, points: zones({ y: 9 }, 4), total: 13 }), entity: first },
+      region: { ...block(REPAIRS, { ...kinds, points: zones({ y: 9 }, 8), total: 17 }), entity: first },
     };
     expect(maskedIn(page, tables)).not.toEqual({});
     // 5 failures of 16 repairs, or 10 of 32: these would leave 7 failures elsewhere, but no repairs.

@@ -820,35 +820,6 @@ export function modelOf(
     add(cellAt(measure, slot), []);
     for (const [cell, excluded] of others) add(cell, excluded);
   }
-  // What a wider list leaves out has the groups that only a narrower one names, and what this one leaves out too.
-  for (const line of sorted) {
-    const { slot, measure, field, named } = line;
-    if (measure.kind !== 'count' || cellAt(measure, slot).value === 0) continue;
-    const wider = [...slot.where].flatMap(([one, code]) => {
-      const beside = without(slot, one);
-      const holders = [...(levels.get(slot.from) ?? [])].flatMap(([wide, level]) => {
-        const holder = typeof code === 'string' && above.get(levelIn(slot, one))?.get(level)?.get(code);
-        return holder ? [{ ...beside, where: new Map(beside.where).set(wide, holder) }] : [];
-      });
-      return [beside, ...holders];
-    });
-    const isOfZones =
-      levelIn(slot, field) !== '' && [...slot.where.keys()].every((one) => levelIn(slot, one) === '');
-    for (const one of wider) {
-      const found = lines.get(lineId(count, one, field));
-      const all = found && rests.get(found);
-      if (!all) continue;
-      const parts = [...named].flatMap(([key, cell]) => (found.named.has(key) ? [] : [cell]));
-      const outside = rests.get(line);
-      // Groups that no block shows would only link others: a page has many of them.
-      if (parts.length === 0 && !isOfZones) continue;
-      if (outside && [...found.named.keys()].every((key) => named.has(key))) parts.push(outside);
-      if (parts.length === 0 || parts.includes(all)) continue;
-      parts.push(newCell(`more ${lineId(count, slot, field)} ${cellId(count, one)}`, slot, 'count'));
-      const terms = [{ cell: all, by: -1 }, ...parts.map((cell) => ({ cell, by: 1 }))];
-      equations.push({ terms, total: all, quotient: null });
-    }
-  }
   // Without rows, the sum of their values is 0.
   for (const { measure, slot } of added)
     if (measure.kind === 'sum')

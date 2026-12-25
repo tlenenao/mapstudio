@@ -39,9 +39,9 @@ const WORK = 30_000_000;
  * masked alone.
  *
  * All that reads one layer has one threshold, that of `withPageThreshold`, given to `compute`: what has another one is
- * masked whole. Then a reader is supposed to solve every equation
- * that the page contains: groups and their total, periods, rates and means and their terms, zones and what holds
- * them, all of them together, knowing that no count is negative. While this gives a masked value, or a count too
+ * masked whole. Then a reader is supposed to solve every equation that the page contains: groups and their total,
+ * periods, rates and means and their terms, zones and what holds them, all of them together, knowing that no count is
+ * negative and that what is shown has as many rows as the threshold. While this gives a masked value, or a count too
  * small to be shown, one more number is masked. What cannot be checked is masked whole: see `unchecked`.
  *
  * `zonings`: the zones that the page may name, with what holds each of them; all of a zoning, or not this zoning.
@@ -55,7 +55,8 @@ const WORK = 30_000_000;
  *   both is empty may find a small numerator. With this count among the blocks, even if it is not drawn, it is seen;
  * - what a group of two blocks at once would hold, when no block shows this group;
  * - conditions that are the same but written otherwise, and those after the third;
- * - the order of the points;
+ * - the order of the groups while nothing is hidden: of two rates, the first one has the most rows. Once something is,
+ *   `orderShown` makes it say nothing;
  * - a reader who knows this rule and tries every table that it could have masked so;
  * - whole numbers, beyond a single multiple left between two bounds, and what follows from it: several fractions
  *   together may leave one answer;
@@ -314,18 +315,13 @@ function toMask(
   for (const [cell, value] of known)
     if ((cell.hidden && value !== 0) || (isCount(cell) && isSmall(value, cell))) exposed.add(cell);
   for (const cell of cells) {
-    if (!cell.parts) continue;
+    if (!cell.parts || !cell.hidden) continue;
     const { top, below, rest } = cell.parts;
     const [some, all] = [readerOf(top), readerOf(below)];
-    if (cell.hidden) {
-      // A rate of 0 or of 100 % needs no denominator to be found.
-      if (all === 0) continue;
-      if (some === 0 || (some !== undefined && all !== undefined)) exposed.add(top);
-      else if (rest && readerOf(rest) === 0) exposed.add(rest);
-    } else if (top.kind === 'sum' && below.kind === 'count' && some && cell.value) {
-      // Some values of the field may be missing: a mean gives their number, not that of the rows.
-      if (isSmall(Math.round(some / cell.value), cell)) maskAll(cell);
-    }
+    // A rate of 0 or of 100 % needs no denominator to be found.
+    if (all === 0) continue;
+    if (some === 0 || (some !== undefined && all !== undefined)) exposed.add(top);
+    else if (rest && readerOf(rest) === 0) exposed.add(rest);
   }
   // Shown, or beside something that gives it.
   for (const cell of exposed) maskAll(cell);
