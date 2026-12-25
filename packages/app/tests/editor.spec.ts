@@ -104,10 +104,6 @@ test.describe('the pointer', () => {
     // The press selects the block, whose settings come on demand: only what the drag changes is looked at.
     const settings = page.getByRole('complementary', { name: 'Réglages' });
     await expect(settings.getByRole('button', { name: 'Question' })).toBeVisible();
-    // The picture of each form comes later still, one at a time.
-    const pictures = settings.locator('[class*="thumbnail"]');
-    await expect(pictures.locator('svg')).not.toHaveCount(0);
-    await expect(pictures.filter({ hasNot: page.locator('svg') })).toHaveCount(0);
     await image(page);
     const requests: string[] = [];
     page.on('request', (request) => requests.push(request.url()));

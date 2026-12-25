@@ -450,13 +450,17 @@ test('no value of the data is saved, neither by the service nor on this device',
     { type: 'chart', entity: null, groupBy: by, compare: 'previous-year' },
   );
   definition.parameters.entity = EMERALD;
-  const request = { ...neutralRequest(), indicator: 'repairs@1', groupBy: by, compare: 'none' as const };
+  const request = {
+    ...{ ...neutralRequest(), indicator: 'repairs@1', groupBy: by, compare: 'none' as const },
+    entity: null,
+  };
   const others: Block[] = [
     written(),
     { ...at(1), type: 'text', role: 'sources', mode: 'auto', text: [] },
     { ...at(2), type: 'map', webmap: null, style: null, extent: 'auto' },
     {
       ...{ ...at(3), type: 'table', title: null, data: { from: 'catalogue', request } },
+      placement: { ...at(3).placement, rect: { x: 15, y: 250, width: 80, height: 40 } },
       decor: { bars: true, arrows: false, heat: false, sparkline: false },
     },
     { ...at(4), type: 'pictogram', icon: 'wrench', tint: 'text' },
@@ -485,9 +489,9 @@ test('no value of the data is saved, neither by the service nor on this device',
   const values =
     /(?<![\w.,-])(137|211|313|351|664|3)(?![\w.,-])|Slate|Émeraude|Indigo|Ochre|introuvable|secteur/;
   // The table is drawn, and not only its frame.
-  await expect(sheet(page).getByRole('img', { name: /^Tableau « Réparations par zone ».*313/ })).toHaveCount(
-    1,
-  );
+  await expect(
+    page.locator('[data-block="other-3"]').getByText('313', { exact: true }).first(),
+  ).toBeVisible();
   // It sees them where they are.
   expect(await sheet(page).innerText()).toMatch(values);
   await expectNoneSaved(page, service, values);
