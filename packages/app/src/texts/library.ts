@@ -1,0 +1,41 @@
+export const libraryTexts = {
+  title: 'Bibliothèque',
+  format: 'Format',
+  create: 'Nouvelle infographie',
+  creating: 'Création en cours…',
+  manage: 'Gérer les sujets et les indicateurs',
+  tabs: 'Infographies',
+  mine: 'Mes infographies',
+  shared: 'Partagées avec moi',
+  search: 'Rechercher un titre',
+  found: (count: number, hasMore: boolean) =>
+    count === 0
+      ? 'Aucun titre ne correspond à cette recherche.'
+      : `${count} ${count > 1 ? 'infographies trouvées' : 'infographie trouvée'}${hasMore ? ', et d’autres à afficher' : ''}.`,
+  empty: 'Aucune infographie pour l’instant. Choisissez un format, puis créez la première.',
+  emptyShared:
+    'Personne n’a encore partagé d’infographie avec vous. Pour partager, l’auteur choisit « Partager » dans sa bibliothèque, puis un groupe du Portal dont vous faites partie.',
+  changed: (at: string) => `modifiée ${at}`,
+  by: (owner: string) => `de ${owner}`,
+  isShared: 'partagée',
+  readOnly: 'lecture seule',
+  more: 'Afficher la suite',
+  copy: 'Dupliquer',
+  copyOne: (title: string) => `Dupliquer « ${title} »`,
+  copying: 'Copie en cours…',
+  remove: 'Supprimer',
+  removeOne: (title: string) => `Supprimer « ${title} »`,
+  removed: (title: string) => `« ${title} » : déplacée dans la corbeille.`,
+  undo: 'Annuler',
+  restored: (title: string) => `« ${title} » est de nouveau dans votre bibliothèque.`,
+  retry: 'Réessayer',
+  untitled: 'Sans titre',
+  notLoaded: (cause: string) => `La bibliothèque n’a pas pu être lue : ${cause}.`,
+  notRemoved: (title: string, cause: string) => `« ${title} » n’a pas été supprimée : ${cause}.`,
+  notRestored: (title: string, cause: string) => `« ${title} » est restée dans la corbeille : ${cause}.`,
+  notCreated: (cause: string) => `L’infographie n’a pas été créée : ${cause}.`,
+  notCopied: (cause: string) => `La copie n’a pas été créée : ${cause}.`,
+  noRoom: 'vous n’avez plus de place pour ses images',
+  perhapsCreated:
+    'MapStudio n’a pas confirmé la création : l’infographie existe peut-être déjà. Regardez la liste avant de recommencer.',
+} as const;

@@ -123,7 +123,13 @@ describeWithDatabase('sharing', () => {
     await amber('DELETE', `${url}/lock`);
     await jade('PUT', `${url}/lock`, {});
     const { body: version } = await jade('POST', `${url}/versions`, { name: 'V' });
-    expect((await amber('GET', url)).body).toMatchObject({ ...mine, editor: 'jade' });
+    const began = new Date(service.clock.now).toISOString();
+    expect((await amber('GET', url)).body).toMatchObject({ ...mine, editor: 'jade', editingSince: began });
+    // Still at work: the beginning stays.
+    service.clock.now += MINUTE;
+    await jade('PUT', `${url}/lock`, {});
+    expect((await amber('GET', url)).body.editingSince).toBe(began);
+    expect((await jade('GET', url)).body).toMatchObject({ editor: null, editingSince: null });
     expect((await ruby('GET', `${url}/versions/${version.id}`)).body).toMatchObject({
       ...{ access: 'read', owner: 'amber', editor: 'jade' },
     });
@@ -132,7 +138,7 @@ describeWithDatabase('sharing', () => {
     });
     // Expired: nobody is at work any more.
     service.clock.now += 15 * MINUTE;
-    expect((await amber('GET', url)).body.editor).toBeNull();
+    expect((await amber('GET', url)).body).toMatchObject({ editor: null, editingSince: null });
     const { rows } = await sql`select author from definition_versions where definition_id = ${idOf(url)}::uuid
       union all select author from definition_changes where definition_id = ${idOf(url)}::uuid`.execute(
       database,
@@ -267,7 +273,7 @@ describeWithDatabase('sharing', () => {
     expect(images.map(({ content }) => content)).toEqual(contents);
     expect(images[1]?.id).toBe(known);
     const ids = images.map(({ id }) => id);
-    expect(read.definition).toEqual(withImages('Un', [...ids, ids[0] as string]));
+    expect(read.definition).toEqual(withImages('Un (copie)', [...ids, ids[0] as string]));
     // Neither its shares nor its versions.
     expect((await ruby('GET', `${copy}/shares`)).body).toEqual({ shares: [] });
     expect((await ruby('GET', `${copy}/versions`)).body.items).toEqual([]);
@@ -275,6 +281,12 @@ describeWithDatabase('sharing', () => {
     await sql`delete from definitions where id = ${idOf(url)}::uuid`.execute(database);
     await sql`delete from assets where owner = 'amber'`.execute(database);
     expect(await see('ruby', copy, ids[0] as string)).toBe('a');
+  });
+  test('a copy of the longest title is still a title', async () => {
+    const url = await shared(titled('é'.repeat(200)));
+    const { body } = await ruby('POST', `${url}/copy`);
+    const { title } = (await ruby('GET', `/api/definitions/${body.id}`)).body.definition;
+    expect(title.text).toBe(`${'é'.repeat(192)} (copie)`);
   });
   test('the owner who copies keeps the same images, and gets those of an editor', async () => {
     const [mine, theirs] = [await image('amber', 'mine'), await image('coral', 'theirs')];

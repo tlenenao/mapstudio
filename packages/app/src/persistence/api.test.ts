@@ -78,7 +78,7 @@ test('the next page of the list', async () => {
     }),
   );
   const api = createApiClient({ auth: setup().auth, fetch, tab: TAB });
-  expect(await api.list('2026-01-02T00:00:00.000Z')).toHaveLength(1);
+  expect(await api.list({ before: '2026-01-02T00:00:00.000Z' })).toHaveLength(1);
   expect(fetch).toHaveBeenCalledWith(
     '/api/definitions?before=2026-01-02T00%3A00%3A00.000Z',
     expect.anything(),
@@ -193,7 +193,7 @@ test.each([
   const definition = { ...newDefinition('page-1'), schemaVersion } as unknown as Definition;
   const record = {
     ...{ id: ID, revision: 1, updatedAt: '2026-01-01T00:00:00.000Z', definition, layout: null },
-    ...{ access: 'own', owner: 'demo', editor: null },
+    ...{ access: 'own', owner: 'demo', editor: null, editingSince: null },
   };
   await expect(answering(() => Response.json(record)).read(ID)).rejects.toMatchObject({ code });
 });

@@ -1,4 +1,5 @@
 import {
+  type Access,
   type ApiError,
   applyPatches,
   type ChangeRequest,
@@ -10,9 +11,19 @@ import {
   type JsonPatch,
   parseDefinition,
   SCHEMA_VERSION,
+  type Share,
+  sharesSchema,
 } from '@mapstudio/core';
 
 type Stored = {
+  owner: string;
+  /** Of the person who asks. Null: this person does not reach it. */
+  access: Access | null;
+  shared: boolean;
+  shares: Share[];
+  /** Who else changes it now. */
+  editor: string | null;
+  editingSince: string | null;
   revision: number;
   updatedAt: string;
   definition: Definition;
@@ -49,6 +60,7 @@ class Refusal extends Error {
 /** The rules of `packages/server/src/definitions/store.ts`, in memory, behind `fetch`. */
 export function createFakeService() {
   const definitions = new Map<string, Stored>();
+  const bin = new Map<string, Stored>();
   const calls: Call[] = [];
   /** The patches stored, one entry for each revision. */
   const log: { id: string; tab: string; patches: JsonPatch[] }[] = [];
@@ -56,15 +68,21 @@ export function createFakeService() {
 
   const find = (id: string) => {
     const stored = definitions.get(id);
-    if (!stored) throw new Refusal(404, { error: 'not-found' });
+    if (!stored?.access) throw new Refusal(404, { error: 'not-found' });
     return stored;
   };
   const recordOf = (id: string) => {
-    const { changes: _, lock: __, ...record } = find(id);
-    return { id, ...record, access: 'own', owner: 'demo', editor: null };
+    const { changes: _, lock: __, shared: ___, shares: ____, ...record } = find(id);
+    return { id, ...record };
+  };
+  /** To write in it, as the service: whoever only reads it is told that it does not exist. */
+  const mine = (id: string, needed: 'edit' | 'own') => {
+    const stored = find(id);
+    if (stored.access === 'own' || stored.access === needed) return stored;
+    throw new Refusal(404, { error: 'not-found' });
   };
   function change(id: string, tab: string, request: ChangeRequest) {
-    const stored = find(id);
+    const stored = mine(id, 'edit');
     const known = stored.changes.get(request.changeId);
     if (known !== undefined) return { revision: known };
     if (stored.lock?.tab !== tab) throw new Refusal(423, { error: 'locked' });
@@ -89,20 +107,27 @@ export function createFakeService() {
     return { revision: stored.revision };
   }
   function lock(id: string, tab: string, takeOver: boolean) {
-    const stored = find(id);
+    const stored = mine(id, 'edit');
     const held = stored.lock;
-    if (held && held.tab !== tab && !takeOver && held.expires > Date.now())
+    // From someone else, only the owner takes it.
+    const mayTake = takeOver && (stored.access === 'own' || !stored.editor);
+    if (held && held.tab !== tab && !mayTake && held.expires > Date.now())
       return { holder: 'other-tab', expiresAt: new Date(held.expires).toISOString() };
+    Object.assign(stored, { editor: null, editingSince: null });
     stored.lock = { tab, expires: Date.now() + LOCK_MS };
     return { holder: 'you', expiresAt: new Date(stored.lock.expires).toISOString() };
   }
   /** Those of the same moment as the last one come with it. */
-  function list(before: string | null) {
+  function list(query: URLSearchParams) {
+    const before = query.get('before');
+    const [scope, search] = [query.get('scope') ?? 'mine', (query.get('search') ?? '').toLowerCase()];
     const all = [...definitions]
-      .map(([id, { revision, updatedAt, definition }]) => ({
-        ...{ id, revision, updatedAt, access: 'own', owner: 'demo', shared: false },
+      .map(([id, { revision, updatedAt, definition, access, owner, shared }]) => ({
+        ...{ id, revision, updatedAt, access, owner, shared },
         ...{ title: definition.title.text, format: definition.parameters.format },
       }))
+      .filter(({ access }) => access && (access === 'own') === (scope === 'mine'))
+      .filter(({ title }) => title.toLowerCase().includes(search))
       .filter(({ updatedAt }) => before === null || updatedAt < before)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return all.filter(({ updatedAt }, index) => index < PAGE || updatedAt === all[PAGE - 1]?.updatedAt);
@@ -112,9 +137,31 @@ export function createFakeService() {
     id: string,
     tab: string,
     body: unknown,
-    before: string | null,
+    query: URLSearchParams,
   ): [number, unknown] {
-    if (name === 'GET /') return [200, { items: list(before) }];
+    if (name === 'GET /') return [200, { items: list(query) }];
+    if (name === 'POST restore') {
+      const stored = bin.get(id);
+      if (!stored) throw new Refusal(404, { error: 'not-found' });
+      bin.delete(id);
+      definitions.set(id, stored);
+      return [204, null];
+    }
+    if (name === 'GET shares') return [200, { shares: mine(id, 'own').shares }];
+    if (name === 'PUT shares') {
+      const request = sharesSchema.safeParse(body);
+      if (!request.success) throw new Refusal(400, { error: 'invalid' });
+      const { shares } = request.data;
+      Object.assign(mine(id, 'own'), { shares, shared: shares.length > 0 });
+      return [200, { shares }];
+    }
+    if (name === 'POST copy') {
+      const { definition, layout } = find(id);
+      const copy = crypto.randomUUID();
+      const title = { ...definition.title, text: `${definition.title.text} (copie)` };
+      seed(copy, { ...definition, title }, layout);
+      return [201, { id: copy }];
+    }
     if (name === 'POST /') {
       const request = createRequestSchema.safeParse(body);
       if (!request.success) throw new Refusal(400, { error: 'invalid' });
@@ -124,7 +171,7 @@ export function createFakeService() {
     }
     if (name === 'GET') return [200, recordOf(id)];
     if (name === 'DELETE') {
-      find(id);
+      bin.set(id, mine(id, 'own'));
       definitions.delete(id);
       return [204, null];
     }
@@ -141,6 +188,7 @@ export function createFakeService() {
   }
   function seed(id: string, definition: Definition, layout: FrozenLayout | null = null) {
     definitions.set(id, {
+      ...{ owner: 'demo', access: 'own', shared: false, shares: [], editor: null, editingSince: null },
       revision: 1,
       updatedAt: now(),
       definition,
@@ -173,8 +221,9 @@ export function createFakeService() {
     },
     names: () => calls.map(({ name }) => name),
     fetch: (async (input: string, init: RequestInit = {}) => {
-      const [, id = '', part] = /^\/api\/definitions(?:\/([^/?]+))?(?:\/(lock))?/.exec(input) ?? [];
-      const before = new URL(input, 'http://service.example').searchParams.get('before');
+      const [, id = '', part] =
+        /^\/api\/(?:definitions|bin)(?:\/([^/?]+))?(?:\/(lock|copy|restore|shares))?/.exec(input) ?? [];
+      const query = new URL(input, 'http://service.example').searchParams;
       const headers = new Headers(init.headers);
       const name = [init.method, id ? part : '/'].filter(Boolean).join(' ');
       const body = typeof init.body === 'string' ? JSON.parse(init.body) : null;
@@ -187,7 +236,7 @@ export function createFakeService() {
       try {
         // Fastify refuses an empty body that says it is JSON.
         if (body === null && headers.has('content-type')) throw new Refusal(400, { error: 'invalid' });
-        const [status, content] = serve(name, id, call.tab, body, before);
+        const [status, content] = serve(name, id, call.tab, body, query);
         answer = status === 204 ? new Response(null, { status }) : Response.json(content, { status });
       } catch (error) {
         if (!(error instanceof Refusal)) throw error;
