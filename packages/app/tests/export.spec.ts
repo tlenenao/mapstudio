@@ -448,11 +448,17 @@ test.describe('a failure', () => {
     unavailable: /Réessayez dans un instant/,
     unreadable: /Signalez-la/,
     'export-quota': /Revenez demain/,
-    'asset-quota': /Prévenez la personne/,
+    'asset-quota': /place permise.* Prévenez la personne/,
+    'asset-count': /200 images.* Prévenez la personne/,
     busy: /Réessayez dans quelques secondes/,
     'export-timeout': /Retirez des blocs/,
     unsupported: /Choisissez un autre/,
     'map-refused': /cartes.* trop lourdes.* Simplifiez/,
+    'in-use': /sert encore ailleurs\. Rechargez/,
+    'storage-quota': /fichiers gardés.* Prévenez la personne/,
+    'job-running': /Attendez sa fin ou annulez-le/,
+    'jobs-off': /Demandez-les à la personne/,
+    'style-refused': /gestionnaire.* Changez son style ou retirez-la/,
   };
   test('says what to do next, for every code', async ({ page }) => {
     expect(Object.keys(NEXT).sort()).toEqual([...apiErrorCodeSchema.options].sort());
@@ -482,6 +488,25 @@ test.describe('a failure', () => {
     block = 'gone';
     await button(page, 'Exporter').click();
     await expect(alert).toHaveText(/^Bloc sans nom : la carte /);
+  });
+  test('of a layer names the block of the map, and says why', async ({ page }) => {
+    let kind = '';
+    await page.route(ROUTE, (route) =>
+      route.fulfill({
+        status: 422,
+        json: { error: 'style-refused', block: 'visits', path: '/webmap', kind },
+      }),
+    );
+    for (const [reason, text] of [
+      ['protected', /^Bloc Visites : la carte .*gestionnaire.*Changez son style ou retirez-la/],
+      ['map-not-seen', /^Bloc Visites : le Portal .*Réessayez/],
+      ['map-too-large', /^Bloc Visites : .*trop grande.*retirez-en des couches/],
+      ['too-many-maps', /^Bloc Visites : .*plus de quatre cartes\. Retirez/],
+    ] as const) {
+      kind = reason;
+      await button(page, 'Exporter').click();
+      await expect(dialog(page).getByRole('alert')).toHaveText(text);
+    }
   });
   test('of the maps together names none, and has nothing to select', async ({ page }) => {
     await page.route(ROUTE, (route) => route.fulfill({ status: 422, json: { error: 'map-refused' } }));

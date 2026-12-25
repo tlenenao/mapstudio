@@ -535,3 +535,17 @@ test('the stored session is only touched in one place', () => {
   expect(naming(/sessionStorage|mapstudio\.session/).sort()).toEqual(['packages/app/src/session.ts', store]);
   expect(naming(/localStorage/)).toEqual([]);
 });
+
+test('the held token is given as long as it works, and never renews anything', async () => {
+  const { auth, server, tab } = await signedIn();
+  const { token, expiresAt } = await auth.freshToken();
+  expect(auth.heldToken()?.token).toBe(token);
+  tab.now = expiresAt - 1;
+  expect(auth.heldToken()?.token).toBe(token);
+  tab.now = expiresAt;
+  expect(auth.heldToken()).toBeNull();
+  expect(renewals(server)).toBe(0);
+  tab.now = 0;
+  await auth.signOut();
+  expect(auth.heldToken()).toBeNull();
+});

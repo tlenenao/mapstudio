@@ -96,6 +96,11 @@ export async function simulatePortal(context: BrowserContext): Promise<Portal> {
       } satisfies AppSettings);
     }),
   );
+  // Sent by every signed-in page that goes away. measures.spec.ts looks at them.
+  await context.route(
+    '**/api/measures',
+    answering(() => new Response(null, { status: 204 })),
+  );
   await context.route(
     '**/api/catalogue/indicator/*/*',
     answering((url, _params, route) => {

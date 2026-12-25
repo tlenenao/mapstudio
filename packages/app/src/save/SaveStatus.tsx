@@ -26,6 +26,7 @@ function choiceOf({ phase, state }: SaveView): Choice | null {
 
 function ChoiceDialog({
   choice,
+  isRefused,
   isOnlyCopy,
   count,
   saving,
@@ -34,6 +35,8 @@ function ChoiceDialog({
   onClose,
 }: {
   choice: Choice;
+  /** The service refuses a map. */
+  isRefused: boolean;
   /** Deleted elsewhere: nothing to take back. */
   isOnlyCopy: boolean;
   count: number;
@@ -92,6 +95,7 @@ function ChoiceDialog({
         </>
       }
     >
+      {isRefused && <p>{say.styleRefused}</p>}
       {choice === 'take-over' && <p>{say.takeOverText(count)}</p>}
       {/* It replaces the other one while the dialog is open: read then. */}
       <p role="status">{isOnlyCopy ? say.onlyCopy : say.copyMeans}</p>
@@ -276,6 +280,7 @@ export function SaveStatus({
       {isChoosing && saving && view && choice && (
         <ChoiceDialog
           choice={choice}
+          isRefused={view.state.failure === 'style-refused'}
           isOnlyCopy={isGone(view)}
           count={choice === 'version' ? view.state.pending : view.state.unwritten}
           saving={saving}

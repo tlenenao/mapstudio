@@ -1,6 +1,7 @@
 import {
   changeRequestSchema,
   createRequestSchema,
+  type Definition,
   lockRequestSchema,
   tabSchema,
   versionRequestSchema,
@@ -8,12 +9,13 @@ import {
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { parse } from '../failure.ts';
+import type { Judge } from '../maps/judge.ts';
 import type { createStore } from './store.ts';
 
 const uuidSchema = z.uuid();
 const paramsSchema = z.object({ id: uuidSchema });
 const versionParamsSchema = z.object({ id: uuidSchema, version: uuidSchema });
-const listSchema = z.strictObject({
+export const listSchema = z.strictObject({
   limit: z
     .string()
     .regex(/^[1-9]\d{0,2}$/)
@@ -31,7 +33,11 @@ export const idOf = (request: FastifyRequest) => parse(paramsSchema, request.par
 const versionOf = (request: FastifyRequest) => parse(versionParamsSchema, request.params, 'not-found');
 const tabOf = (request: FastifyRequest) => parse(tabSchema, request.headers['x-tab']);
 
-export function definitionRoutes(app: FastifyInstance, store: ReturnType<typeof createStore>): void {
+export function definitionRoutes(
+  app: FastifyInstance,
+  store: ReturnType<typeof createStore>,
+  judge: Judge,
+): void {
   app.get('/definitions', async (request) => ({
     items: await store.list(request.user, parse(listSchema, request.query)),
   }));
@@ -41,7 +47,9 @@ export function definitionRoutes(app: FastifyInstance, store: ReturnType<typeof 
   app.get('/definitions/:id', async (request) => store.read(request.user, idOf(request)));
   app.patch('/definitions/:id', async (request) => {
     const [id, tab] = [idOf(request), tabOf(request)];
-    return { revision: await store.change(request.user, id, tab, parse(changeRequestSchema, request.body)) };
+    const change = parse(changeRequestSchema, request.body);
+    const judgeOf = (next: Definition) => judge.forChange(request, next);
+    return { revision: await store.change(request.user, id, tab, change, judgeOf) };
   });
   app.delete('/definitions/:id', async (request, reply) => {
     await store.remove(request.user, idOf(request));

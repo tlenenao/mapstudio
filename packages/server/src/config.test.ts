@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { inspect } from 'node:util';
 import { afterAll, expect, test } from 'vitest';
 import { loadConfig, loadIndicators } from './config.ts';
 
@@ -47,7 +48,11 @@ test('reads the variables', () => {
     timeZone: 'Etc/UTC',
     adminGroupId: null,
     dataGroupId: null,
-    deployment: { zonings: [], licences: [], defaultLicence: null, projection: null, charter: null },
+    deployment: {
+      ...{ zonings: [], licences: [], defaultLicence: null, projection: null, charter: null },
+      maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
+    },
+    jobsKey: null,
     appDir: env.APP_DIR,
   });
   const more = {
@@ -68,6 +73,26 @@ test('reads the variables', () => {
     deployment: { zonings: [], projection: 3857 },
   });
 });
+test('the print service is under a trusted address: it receives the token of the person', () => {
+  const load = (printUrl: string, trusted: string) =>
+    loadConfig({
+      ...{ ...env, TRUSTED_URLS: trusted },
+      DEPLOYMENT_FILE: fileOf('print.json', JSON.stringify({ maps: { printUrl } })),
+    }).deployment.maps.printUrl;
+  const print = 'https://a.example/arcgis/rest/services/Print/GPServer/Export';
+  expect(load(print, 'https://b.example,https://a.example/arcgis/')).toBe(print);
+  expect(load(print, 'https://A.example:443')).toBe(print);
+  for (const trusted of [
+    '',
+    'https://b.example',
+    'https://a.example/arc',
+    'http://a.example',
+    'https://a.example:6443',
+  ])
+    expect(() => load(print, trusted)).toThrow(
+      /^Configuration refused\nDEPLOYMENT_FILE: invalid at maps.printUrl: not under one of TRUSTED_URLS$/,
+    );
+});
 test('reads the indicators alone, when they are asked for', () => {
   expect(loadIndicators(env)).toEqual([]);
   const file = fileOf('indicators.json', JSON.stringify([indicator]));
@@ -78,6 +103,19 @@ test('reads the indicators alone, when they are asked for', () => {
 test('an empty variable counts as a missing one', () => {
   expect(loadConfig({ ...env, TRUSTED_URLS: '', INDICATORS_FILE: '', PORT: '' }).port).toBe(21000);
   expect(() => loadConfig({ ...env, TIME_ZONE: '' })).toThrow('TIME_ZONE');
+});
+test('the key of the jobs never shows, even when it is refused', () => {
+  const text = Buffer.alloc(32, 7).toString('base64');
+  const { jobsKey } = loadConfig({ ...env, JOBS_KEY: text });
+  expect(jobsKey?.export()).toEqual(Buffer.alloc(32, 7));
+  expect(`${inspect(jobsKey, { depth: 9, showHidden: true })}${JSON.stringify(jobsKey)}`).not.toMatch(
+    /BwcH|0707|07 07|7, 7/,
+  );
+  for (const wrong of [text.slice(4), `${text}AAAA`, `${text.slice(0, -2)}!=`, 'x'.repeat(44)]) {
+    const start = () => loadConfig({ ...env, JOBS_KEY: wrong });
+    expect(start).toThrow('JOBS_KEY: must be 32 bytes in base64');
+    expect(start).not.toThrow(wrong);
+  }
 });
 test('names every variable at fault at once', () => {
   expect(() => loadConfig({})).toThrow(

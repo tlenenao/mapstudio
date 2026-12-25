@@ -9,6 +9,7 @@ import { Account } from '../editor/Account.tsx';
 import { EditorScreen } from '../editor/EditorScreen.tsx';
 import styles from '../editor/editor.module.css';
 import { createEditorStore } from '../editor/store.ts';
+import { noteOpen } from '../measures.ts';
 import type { Composition } from '../page/compose.ts';
 import { type SaveView, type Saving, useSync } from '../persistence/useSync.ts';
 import { Unavailable, useAnswer } from '../SignedIn.tsx';
@@ -54,6 +55,7 @@ const Page = memo(function Page({
   const results = useBlockData(data, definition);
   const versions = useVersions(data, definition);
   const [onComposed] = useState(() => (composition: Composition) => {
+    noteOpen();
     // The page of an older definition, or without the lines of its data yet: what is saved is better.
     const isPartial = composition.problems.some((problem) => problem.kind === 'loading' || mayWork(problem));
     if (isPartial || composition.definition !== store.getState().history.definition) return;
