@@ -100,7 +100,7 @@ export type Database = {
     retired: boolean;
     created_at: Date;
   };
-  /** The images of each person. Of a row, only `unused_since` ever changes. */
+  /** The images of each person. Of a row, only `unused_since` ever changes, but for a transfer. */
   assets: {
     id: string;
     owner: string;
@@ -109,7 +109,7 @@ export type Database = {
     width: number;
     height: number;
     bytes: Buffer;
-    /** Of the bytes, in hexadecimal. */
+    /** Of the bytes, in hexadecimal. Followed by its identifier for a second one, that a transfer brought. */
     sha256: string;
     created_at: Date;
     /** Marked by the purge. Null: in use, or not looked at yet. */
@@ -136,6 +136,8 @@ export type Database = {
     ms: number | null;
     created_at: Date;
   };
+  /** Who has opened the application at least once. Their name, and nothing else: neither when, nor from where. */
+  people: { username: string };
   /** One row at most. */
   purge_clock: { single: ColumnType<true, never, never>; trusted_at: Date; date: Date; seen_at: Date };
   audit: AuditTable;

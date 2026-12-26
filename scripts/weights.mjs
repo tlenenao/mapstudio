@@ -25,13 +25,24 @@ const editor = [
 // The modules of each screen, with their static imports and the Workers they start. A module loaded on demand counts only if named here.
 // `with`: what is there before, and is not counted.
 const budgets = [
-  { screen: 'library', limit: 150, modules: ['index.html', 'src/routes/Library.tsx'] },
+  {
+    screen: 'library',
+    limit: 150,
+    modules: ['index.html', 'src/routes/Library.tsx', 'src/library/Notices.tsx'],
+  },
   // On demand, but not free: over the library.
   {
     screen: 'the shares',
     limit: 100,
     modules: ['src/share/ShareDialog.tsx', 'src/data/open.ts'],
-    with: ['index.html', 'src/routes/Library.tsx'],
+    with: ['index.html', 'src/routes/Library.tsx', 'src/library/Notices.tsx'],
+  },
+  {
+    // Nearly all of it is the dialog.
+    screen: 'the bin',
+    limit: 20,
+    modules: ['src/library/Bin.tsx'],
+    with: ['index.html', 'src/routes/Library.tsx', 'src/library/Notices.tsx'],
   },
   // Who only reads: neither the panels nor the editor of texts.
   {
@@ -135,6 +146,13 @@ const budgets = [
     screen: 'admin, a skin open',
     limit: 200,
     modules: ['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/themes/SkinForm.tsx'],
+  },
+  {
+    // With the dialog and the text field, which the forms have too.
+    screen: 'admin, the transfer and the audit',
+    limit: 25,
+    modules: ['src/admin/Transfer.tsx', 'src/admin/Audit.tsx'],
+    with: ['index.html', 'src/admin/Admin.tsx'],
   },
   // Once the page has a map, without the SDK, which comes after it.
   {

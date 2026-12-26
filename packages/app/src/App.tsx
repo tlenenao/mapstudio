@@ -13,8 +13,9 @@ const Admin = lazy(() => import('./admin/Admin.tsx'));
 const Render = lazy(() => import('./routes/Render.tsx'));
 const Callback = lazy(() => import('./routes/Callback.tsx'));
 const About = lazy(() => import('./about/About.tsx'));
-// ponytail: if its file does not come, the page works without it until the next load.
+// ponytail: if the file of one of them does not come, the page works without it until the next load.
 const Progress = lazy(() => import('./jobs/Progress.tsx').catch(() => ({ default: () => null })));
+const Notices = lazy(() => import('./library/Notices.tsx').catch(() => ({ default: () => null })));
 
 export function App() {
   return (
@@ -36,7 +37,10 @@ export function App() {
                   <Route path="/">
                     <header>
                       <Link href="/a-propos">{texts.about}</Link> <SignOut auth={session.auth} />{' '}
-                      <HelpButton auth={session.auth} isOffering />
+                      <HelpButton auth={session.auth} isOffering />{' '}
+                      <Suspense>
+                        <Notices auth={session.auth} />
+                      </Suspense>
                     </header>
                     <Library session={session} />
                   </Route>

@@ -10,7 +10,7 @@ import styles from './jobs.module.css';
 import type LeavingDialog from './Leaving.tsx';
 import type { Choice } from './Leaving.tsx';
 import { settleJob } from './settle.ts';
-import { isOver, jobNews, useJob } from './useJob.ts';
+import { isOver, jobNews, tellJobs, useJob } from './useJob.ts';
 
 const say = jobTexts.progress;
 const STEPS = ['data', 'maps', 'page', 'file'] as const;
@@ -106,7 +106,7 @@ export default function Progress({ auth }: { auth: Auth }): ReactNode {
   const close = () => {
     setId(null);
     // At worst, it is shown again next time.
-    client.close(job.id).catch(() => {});
+    client.close(job.id).then(tellJobs, () => {});
   };
   return (
     <>
