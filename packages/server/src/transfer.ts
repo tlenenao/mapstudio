@@ -92,8 +92,15 @@ export function transferRoutes(
       for (const table of TRANSFERRED)
         await trx.updateTable(table).set({ owner: to }).where('owner', '=', from).execute();
       const { definitions } = counts;
-      const notice = { id: newId(), person: to, target: null, at };
-      await notify(trx, { ...notice, kind: 'transferred-to-you', detail: { definitions } });
+      const told = { target: null, at };
+      await notify(trx, {
+        ...told,
+        id: newId(),
+        person: to,
+        kind: 'transferred-to-you',
+        detail: { definitions },
+      });
+      await notify(trx, { ...told, id: newId(), person: from, kind: 'transferred-from-you', detail: { to } });
       await audit(trx, { at, actor: user.username, action: 'transfer', target: null, detail: { from, to } });
       return counts;
     });

@@ -54,6 +54,8 @@ export const noticeDetailSchemas = {
       .max(40),
   }),
   'transferred-to-you': z.strictObject({ definitions: countSchema }),
+  // `to`: who has them now.
+  'transferred-from-you': z.strictObject({ to: accountSchema }),
 };
 export type NoticeKind = keyof typeof noticeDetailSchemas;
 export type NoticeDetail = { [Kind in NoticeKind]: z.infer<(typeof noticeDetailSchemas)[Kind]> };

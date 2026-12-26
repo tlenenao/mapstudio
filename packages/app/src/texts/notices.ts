@@ -23,6 +23,7 @@ export const noticeTexts = {
       : count > 1
         ? `${count} infographies vous ont été transférées.`
         : 'Une infographie vous a été transférée.',
+  given: (to: string) => `Vos contenus ont été transférés à « ${to} » par un administrateur.`,
   unknown: 'Une nouvelle de MapStudio, que cette page ne sait pas encore lire. Rechargez-la.',
   downloadOne: (title: string) => `Télécharger le PDF ${named(title)}`,
 } as const;

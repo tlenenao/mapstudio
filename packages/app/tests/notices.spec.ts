@@ -66,10 +66,11 @@ test('opening the centre marks its lines as read, and Escape closes it', async (
     notice({ target: JOB }),
     notice({ kind: 'job-failed', detail: { failure: 'print' }, result: { title: '', file: null } }),
     notice({ kind: 'transferred-to-you', detail: { definitions: 12 } }),
+    notice({ kind: 'transferred-from-you', detail: { to: 'basil' } }),
     notice({ kind: 'of-another-version', read: true }),
   );
   await open(page);
-  await expect(bell(page)).toHaveAccessibleName('Notifications, 4 non lues');
+  await expect(bell(page)).toHaveAccessibleName('Notifications, 5 non lues');
   await bell(page).click();
   const lines = centre(page).getByRole('listitem');
   await expect(lines).toHaveText([
@@ -78,6 +79,7 @@ test('opening the centre marks its lines as read, and Escape closes it', async (
     /Un travail est terminé\. Son résultat n’est plus gardé\./,
     /« Sans titre » : Une carte n’a pas pu être préparée/,
     /12 infographies vous ont été transférées\./,
+    /Vos contenus ont été transférés à « basil » par un administrateur\./,
     /Une nouvelle de MapStudio/,
   ]);
   await expect(lines.nth(1).getByRole('button')).toHaveCount(0);
@@ -85,7 +87,7 @@ test('opening the centre marks its lines as read, and Escape closes it', async (
   await expect(bell(page)).toHaveAccessibleName('Notifications');
   expect(jobs.notices.every(({ read }) => read)).toBe(true);
   // Still shown as new, until the centre is closed.
-  await expect(centre(page).getByText('Nouveau', { exact: true })).toHaveCount(4);
+  await expect(centre(page).getByText('Nouveau', { exact: true })).toHaveCount(5);
   await expectAccessible(page);
   await shoot(page, 'notifications');
   await page.keyboard.press('Escape');

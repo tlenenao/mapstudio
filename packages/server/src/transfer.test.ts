@@ -77,11 +77,15 @@ describeWithDatabase('the transfer of contents', () => {
     expect((await basil('PUT', `${first}/lock`, {})).body).toMatchObject({ holder: 'you' });
   });
 
-  test('tells who receives, and leaves one line in the audit', async () => {
+  test('tells who receives and who gives, and leaves one line in the audit', async () => {
     await open(amber);
     await ask();
     expect((await basil('GET', '/api/notifications')).body.items).toMatchObject([
       { kind: 'transferred-to-you', target: null, detail: { definitions: 1 }, read: false, result: null },
+    ]);
+    // Who gives learns it too: what they had is no longer in their library.
+    expect((await amber('GET', '/api/notifications')).body.items).toMatchObject([
+      { kind: 'transferred-from-you', target: null, detail: { to: 'basil' }, read: false },
     ]);
     expect(await database.selectFrom('audit').selectAll().execute()).toMatchObject([
       { actor: 'jade', action: 'transfer', target: null, detail: { from: 'amber', to: 'basil' } },

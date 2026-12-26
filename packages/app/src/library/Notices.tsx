@@ -27,6 +27,7 @@ function textOf({ kind, detail, result }: Notice): string {
     return say.failed(result?.title ?? null, cause);
   }
   if (kind === 'transferred-to-you') return say.transferred(Number(detail.definitions) || 0);
+  if (kind === 'transferred-from-you') return say.given(String(detail.to));
   return say.unknown;
 }
 
