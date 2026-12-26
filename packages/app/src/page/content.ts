@@ -207,7 +207,7 @@ function figureOf(
   color: string,
   // Beside others, it is near the top of a high frame as they are.
   isMiddle: boolean,
-): { children: SvgNode[]; figure: { baseline: number; free: number } } {
+): { children: SvgNode[]; figure?: { baseline: number; free: number } } {
   const isText = (node: SvgNode | string): node is SvgNode => typeof node !== 'string' && node.tag === 'text';
   const foot = Math.max(0, ...drawing.children.filter(isText).map(({ attributes: { y } }) => y ?? 0));
   const middle = height === null ? 0 : Math.max(0, (height - foot - 0.3 * em) / 2);
@@ -228,10 +228,13 @@ function figureOf(
   const value = drawing.children.filter(isText).find((node) => node.attributes['font-weight'] === 700);
   return {
     children: [{ tag: 'g', attributes: { transform: `translate(0 ${down})` }, children }],
-    figure: {
-      baseline: down + (value?.attributes.y ?? 0),
-      free: height === null ? 0 : Math.max(0, height - down - foot - 0.3 * em),
-    },
+    // None in a frame too small for it: its message stays where it is.
+    ...(value && {
+      figure: {
+        baseline: down + (value.attributes.y ?? 0),
+        free: height === null ? 0 : Math.max(0, height - down - foot - 0.3 * em),
+      },
+    }),
   };
 }
 

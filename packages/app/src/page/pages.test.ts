@@ -409,6 +409,27 @@ it('writes the key figures of one row on one line, even one that is smaller to f
   const [first, smaller] = await baselines('grid@1');
   expect(smaller?.y).toBeLessThan((first?.y as number) - 1);
 });
+it('leaves the message of a frame too small for its figure where it is', async () => {
+  const figures = ['a', 'b'].map((id, order) => ({ ...kpi(id), placement: place('side', order) }) as Block);
+  const { measurer } = fakeMeasurer();
+  // No frame has room for a figure of 72.
+  const real = {
+    ...measurer,
+    measureText: (text: string, font: { size: number }) =>
+      (text.startsWith('72') ? 99 : 0.2) * text.length * font.size,
+  };
+  const messageBeside = async (total: number) => {
+    const of = (own: number) => readyWith({ ...result, total: own, unit: '' });
+    const theme = themeOf('sober@1', SKINS) ?? DEFAULT_THEME;
+    const input = { ...inputOf(using(documentOf(figures), 'figure@1'), { a: of(total), b: of(72) }), theme };
+    const { document } = await compose(input, real, null);
+    return JSON.stringify(document.pages[0]?.blocks.find(({ id }) => id === 'b')?.content);
+  };
+  const beside = await messageBeside(50);
+  expect(beside).toContain('trop petit');
+  expect(beside).toBe(await messageBeside(72));
+});
+
 it('begins the list of the pages on the same line as what to remember, beside it', async () => {
   const take = { ...written('take', 'takeaways', 'Un fait'), placement: place('side') } as Block;
   const list = { ...auto('list', 'summary', 'side'), placement: place('side', 1) } as Block;
