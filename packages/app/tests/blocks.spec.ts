@@ -611,7 +611,8 @@ test('ten new sizes of a block render neither the toolbars nor its settings agai
   await expect(drawing(page, /Total : 240\./)).toBeVisible();
   // React gives an element a new object of properties at each render of what holds it.
   const buttons = [
-    ...['Annuler (Ctrl+Z)', 'Chiffre clé', 'Question'].map((name) => page.getByRole('button', { name })),
+    ...['Annuler (Ctrl+Z)', 'Chiffre clé'].map((name) => page.getByRole('button', { name })),
+    page.getByRole('combobox', { name: 'Question' }),
     form(page, 'Barres'),
   ];
   const propertiesOf = (one: Locator) =>

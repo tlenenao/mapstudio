@@ -345,7 +345,7 @@ export function ChartOptionsFields({
   useEffect(() => {
     if (!added.current) return;
     added.current = false;
-    list.current?.querySelector<HTMLElement>(':scope > :last-child :is(input, button)')?.focus();
+    list.current?.querySelector<HTMLElement>(':scope > :last-child :is(input, select)')?.focus();
   });
   // On the page: the frame of the block is above its drawing, and does not know what is under it.
   const latest = useRef({ kind, input, change, highlight });

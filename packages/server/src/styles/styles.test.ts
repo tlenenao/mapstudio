@@ -21,7 +21,7 @@ describeWithDatabase('the shared styles', () => {
       type: 'simple',
       symbol: { type: 'esriSMS', style: 'esriSMSCircle', color: [0, 0, 0, 255], size: 8 },
     },
-    ...{ labels: null, groups: [], ...changes },
+    ...{ edited: false, labels: null, groups: [], ...changes },
   });
   const publish = (call: Call, content: MapStyle) =>
     call('POST', '/api/styles', {
@@ -40,13 +40,16 @@ describeWithDatabase('the shared styles', () => {
   test('a style is seen by its author alone, then by the members of its groups', async () => {
     const one = style();
     expect(await publish(amber, one)).toMatchObject({ status: 200, body: { version: 1 } });
-    expect(await find(amber, one.id)).toEqual({ style: one, mine: true });
+    expect(await find(amber, one.id)).toEqual({ style: one, mine: true, owner: 'amber' });
     expect(await find(jade, one.id)).toBe(undefined);
     const shared = { ...one, version: 2, groups: [WORKSHOP, OFFICE] };
     expect(await publish(amber, shared)).toMatchObject({ status: 200, body: { version: 2 } });
-    expect(await find(amber, one.id)).toEqual({ style: shared, mine: true });
+    expect(await find(amber, one.id)).toEqual({ style: shared, mine: true, owner: 'amber' });
     // Without the groups that this member is not in.
-    expect(await find(jade, one.id)).toEqual({ style: { ...shared, groups: [WORKSHOP] }, mine: false });
+    expect(await find(jade, one.id)).toEqual({
+      style: { ...shared, groups: [WORKSHOP] },
+      ...{ mine: false, owner: 'amber' },
+    });
     expect(await find(rita, one.id)).toBe(undefined);
     // Shared no more: the older version does not come back.
     expect((await publish(amber, { ...one, version: 3 })).status).toBe(200);

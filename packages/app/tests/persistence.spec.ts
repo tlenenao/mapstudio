@@ -733,6 +733,40 @@ test.describe('the editor', () => {
     await expect(block(page, 'note')).toHaveCount(0);
     await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(2);
   });
+  // The browser orders nothing between the last requests of a page and the first ones of the next.
+  test('a reload whose last requests arrive late: the change is there, and the page is still editable', async ({
+    page,
+    service,
+  }) => {
+    await edit(page);
+    await says(page, /^Enregistré /);
+    const [change, unlock] = [Promise.withResolvers<'served'>(), Promise.withResolvers<'served'>()];
+    const held: string[] = [];
+    service.fate = ({ name }) => {
+      if (name === 'PATCH' && !held.includes(name)) {
+        held.push(name);
+        return change.promise;
+      }
+      if (name !== 'DELETE lock') return 'served';
+      held.push(name);
+      if (held.filter((each) => each === name).length === 1) return unlock.promise;
+      // Chromium sends no other change to an address before the answer of the one on its way.
+      change.resolve('served');
+      return 'served';
+    };
+    await remove(page, 'note');
+    await page.reload();
+    await expect(block(page, 'intro')).toBeVisible();
+    await expect(block(page, 'note')).toHaveCount(0);
+    await expect(page.getByText('Ouverte dans un autre onglet')).toHaveCount(0);
+    expect(held.toSorted()).toEqual(['DELETE lock', 'DELETE lock', 'PATCH']);
+    // Too late: the lock is no longer that of the page that is gone.
+    unlock.resolve('served');
+    await remove(page, 'end');
+    await online(page);
+    await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(1);
+    expect(service.log).toHaveLength(2);
+  });
   test('saves the lines of the page, and shows those saved', async ({ page, service }) => {
     await edit(page);
     const measured = await linesOf(page, 'intro');
