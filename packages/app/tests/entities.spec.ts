@@ -18,7 +18,7 @@ import type { DataBlock } from '../src/data/bindings.ts';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { texts } from '../src/texts.ts';
 import { test } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { draftsOf, type Portal, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -65,10 +65,10 @@ const figure = (page: Page, value: number) =>
   sheet(page).getByRole('img', { name: `Réparations : ${value}, année 2024.` });
 /** By the end of its name, which starts with what is chosen: « Second regroupement » is another list. */
 const list = (page: Page, name: string) =>
-  settings(page).getByRole('button', { name: new RegExp(`${name}$`) });
+  settings(page).getByRole('combobox', { name: new RegExp(`${name}$`) });
 async function choose(page: Page, name: string, option: string) {
   await list(page, name).click();
-  await page.getByRole('option', { name: option, exact: true }).click();
+  await listbox(page).getByRole('option', { name: option, exact: true }).click();
 }
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
 const select = (page: Page, i: number) => page.locator(`[data-frame="block-${i}"]`).click();
@@ -114,8 +114,8 @@ test('the territory of the page: the blocks that follow it change together, with
   await choose(page, 'Découpage', 'Zone');
   const field = page.getByRole('combobox', { name: 'Zone' });
   await field.fill('emer');
-  await expect(page.getByRole('option')).toHaveText(['Émeraude']);
-  await page.getByRole('option').click();
+  await expect(listbox(page).getByRole('option')).toHaveText(['Émeraude']);
+  await listbox(page).getByRole('option').click();
   await expect(figure(page, 20)).toHaveCount(3);
   await expect(figure(page, 12)).toHaveCount(1);
   expect(asked(portal).length - before).toBe(1);
@@ -130,7 +130,7 @@ test('the territory of the page: the blocks that follow it change together, with
   await expect.poll(() => service.find(ID).definition.parameters.entity).toEqual(EMERALD);
   // A block may leave it, and come back.
   await select(page, 0);
-  await expect(list(page, 'Territoire')).toContainText('Comme la page');
+  await expect(list(page, 'Territoire').locator('option:checked')).toHaveText('Comme la page');
   await choose(page, 'Territoire', 'Aucun, toute l’étendue');
   await expect(figure(page, 47)).toHaveCount(1);
   await choose(page, 'Territoire', 'Comme la page');
@@ -154,15 +154,20 @@ test('five thousand territories: found from the keyboard, a hundred at most in t
   await expect(settings(page).getByText('Le territoire « Z01 » n’est plus dans cette liste.')).toBeVisible();
   await field.focus();
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('option')).toHaveCount(100);
+  await expect(listbox(page).getByRole('option')).toHaveCount(100);
   await expect(settings(page).getByText(/^100 territoires affichés sur 5000\./)).toBeAttached();
   await page.keyboard.type('éme');
-  await expect(page.getByRole('option')).toHaveText(['Émeraude']);
+  await expect(listbox(page).getByRole('option')).toHaveText(['Émeraude']);
   // React gives an element a new object of properties at each render of what holds it.
-  const around = ['Annuler (Ctrl+Z)', 'Chiffre clé', 'Territoire', 'Découpage'].map((name) =>
-    // The open list hides them from a screen reader.
-    page.getByRole('button', { name, includeHidden: true }).last(),
-  );
+  // The open list hides them from a screen reader.
+  const around = [
+    ...['Annuler (Ctrl+Z)', 'Chiffre clé'].map((name) =>
+      page.getByRole('button', { name, includeHidden: true }).last(),
+    ),
+    ...['Territoire', 'Découpage'].map((name) =>
+      page.getByRole('combobox', { name, includeHidden: true }).last(),
+    ),
+  ];
   const propertiesOf = (one: Locator) =>
     one.evaluateHandle((element) => {
       const key = Object.keys(element).find((name) => name.startsWith('__reactProps$'));
@@ -183,9 +188,9 @@ test('five thousand territories: found from the keyboard, a hundred at most in t
         return performance.now() - start;
       }),
     );
-    await expect(page.getByRole('option')).toHaveCount(100);
+    await expect(listbox(page).getByRole('option')).toHaveCount(100);
     await field.fill('éme');
-    await expect(page.getByRole('option')).toHaveText(['Émeraude']);
+    await expect(listbox(page).getByRole('option')).toHaveText(['Émeraude']);
   }
   expect(Math.min(...times)).toBeLessThan(100);
   // What is typed renders the field and its list, and nothing around them.
@@ -222,7 +227,7 @@ for (const [how, keys] of Object.entries({
     await expect(field).toHaveValue('');
     await page.keyboard.type('indi', { delay: 30 });
     await expect(field).toHaveValue('indi');
-    await expect(page.getByRole('option')).toHaveText(['Indigo']);
+    await expect(listbox(page).getByRole('option')).toHaveText(['Indigo']);
     // The panel scrolls under the list: what is typed stays.
     await field.evaluate(
       (input) =>
@@ -232,7 +237,7 @@ for (const [how, keys] of Object.entries({
         }),
     );
     await expect(field).toHaveValue('indi');
-    await expect(page.getByRole('option')).toHaveText(['Indigo']);
+    await expect(listbox(page).getByRole('option')).toHaveText(['Indigo']);
     // Left there, it is still the one that was chosen.
     await page.keyboard.press('Escape');
     await page.keyboard.press('Tab');
@@ -255,7 +260,7 @@ test('a reference beside a figure: its value, that it is masked, or that it is m
   await choose(page, 'Territoire', 'Un territoire choisi');
   await choose(page, 'Découpage', 'Zone');
   await page.getByRole('combobox', { name: 'Zone' }).fill('emer');
-  await page.getByRole('option', { name: 'Émeraude' }).click();
+  await listbox(page).getByRole('option', { name: 'Émeraude' }).click();
   await choose(page, reference, 'Son secteur');
   await expect(mention(page, 'Son secteur : 35')).toBeVisible();
   await expectAccessible(page);
@@ -299,7 +304,7 @@ test('a second indicator, under the groups of the first', async ({ page, service
   await expect(sheet(page).getByRole('img', { name: /Pièces changées/ })).toBeVisible();
   await press(page, 'Annuler (Ctrl+Z)');
   await press(page, 'Annuler (Ctrl+Z)');
-  await expect(list(page, 'Deuxième indicateur')).toContainText('Aucun');
+  await expect(list(page, 'Deuxième indicateur').locator('option:checked')).toHaveText('Aucun');
 });
 test('a zoning that is gone, and a newer version: said, and changed only when asked', async ({
   page,
@@ -404,7 +409,7 @@ test('another indicator is offered only if it knows the groups of the block', as
   await expect(list(page, 'Deuxième indicateur')).toBeVisible();
   // Already there: said once, with its name, and without a try that would change nothing.
   await select(page, 1);
-  await expect(list(page, 'Deuxième indicateur')).toContainText('Pièces changées');
+  await expect(list(page, 'Deuxième indicateur').locator('option:checked')).toHaveText('Pièces changées');
   await expect(
     settings(page).getByText(
       'L’indicateur « Pièces changées » n’est pas affiché. Ce regroupement n’existe pas pour cet indicateur.',

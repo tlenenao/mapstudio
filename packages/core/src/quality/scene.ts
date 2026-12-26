@@ -196,10 +196,7 @@ function drawnBy(shown: ComputedBlock, { type }: Block, isJudged: boolean): Draw
   return drawn;
 }
 
-const needsData = (block: Block) =>
-  block.type === 'kpi' ||
-  block.type === 'chart' ||
-  (block.type === 'table' && block.data.from === 'catalogue');
+const needsData = (block: Block) => block.type === 'kpi' || block.type === 'chart' || block.type === 'table';
 
 export function sceneOf(input: CheckInput): Scene {
   const { definition, document, results, page = 0 } = input;

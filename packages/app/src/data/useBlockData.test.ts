@@ -770,17 +770,21 @@ describe('in a page', async () => {
       expect(tab.shapes).not.toHaveBeenCalled();
     });
   });
-  test('a typed table is not asked to the service: the block says that it cannot be shown yet', async () => {
+  test('a table typed on the page is shown, and nothing is asked to the service', async () => {
     const definition = page(REPAIRS, 2024);
+    definition.tables.push({
+      ...{ id: 't', name: 'Visites', source: 'Comptage', date: '2026-01-10' },
+      columns: [
+        { name: 'Atelier', kind: 'text' },
+        { name: 'Visites', kind: 'number' },
+      ],
+      rows: [['Nord', 1234.5]],
+    });
     Object.assign(pageOf(definition).blocks[0] ?? {}, {
       data: { from: 'table', table: 't', label: 0, value: 1, previous: null, with: [] },
     });
     tab.show(definition);
-    await tab.expectShown({
-      status: 'error',
-      message: 'Ce tableau ne peut pas encore être affiché.',
-      isLasting: true,
-    });
+    await tab.expectShown(total(1234.5));
     expect([tab.fingerprint.mock.calls, tab.run.mock.calls]).toEqual([[], []]);
   });
   test('the day is that of the configured time zone, and follows midnight on return to the tab', async () => {

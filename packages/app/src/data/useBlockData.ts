@@ -11,7 +11,14 @@ import {
   type ZoneShapes,
   type Zoning,
 } from '@mapstudio/core';
-import { DataError, type DataScope, type Dated, queryKey, referenceKey } from '@mapstudio/data';
+import {
+  type DataClient,
+  DataError,
+  type DataScope,
+  type Dated,
+  queryKey,
+  referenceKey,
+} from '@mapstudio/data';
 import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { shallow } from 'zustand/shallow';
@@ -47,6 +54,18 @@ const TOGETHER: Query<Pick<typeof import('./together.ts'), 'togetherOf'>> = {
     ),
   staleTime: Number.POSITIVE_INFINITY,
   gcTime: Number.POSITIVE_INFINITY,
+};
+
+// The same for the tables typed on the page, which few pages have.
+const TYPED: Query<Pick<typeof import('./typed.ts'), 'typedOf'>> = {
+  ...{ queryKey: ['typed'], staleTime: Number.POSITIVE_INFINITY, gcTime: Number.POSITIVE_INFINITY },
+  queryFn: () =>
+    import('./typed.ts').then(
+      ({ typedOf }) => ({ typedOf }),
+      () => {
+        throw new DataError('unreachable');
+      },
+    ),
 };
 
 /** What is asked cannot be computed: the same question has the same answer. */
@@ -212,6 +231,12 @@ function contoursOf(
   return { zoning, isAround: block.kind === 'locator-map' };
 }
 
+export const fingerprintQuery = (data: DataClient, indicator: Dated) => ({
+  queryKey: ['fingerprint', indicator],
+  queryFn: ({ signal }: { signal: AbortSignal }) => data.fingerprint(indicator, signal),
+  staleTime: FINGERPRINT_MS,
+});
+
 /** By identifier of block. The same session for the life of the component. */
 export function useBlockData(session: DataSession, definition: Definition): Results {
   const { settings, data } = session;
@@ -227,14 +252,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
     asksOf(block, definition, known).map((ask) => ({ ...ask, block: block.id })),
   );
 
-  const printOf = (indicator: Dated | undefined) =>
-    indicator
-      ? {
-          queryKey: ['fingerprint', indicator],
-          queryFn: ({ signal }: { signal: AbortSignal }) => data.fingerprint(indicator, signal),
-          staleTime: FINGERPRINT_MS,
-        }
-      : null;
+  const printOf = (indicator: Dated | undefined) => (indicator ? fingerprintQuery(data, indicator) : null);
   const layers = asked.map(layerOf);
   // Of the block, then of its reference: what is masked there depends on both.
   const prints = useShared(session, [
@@ -347,6 +365,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   );
 
   const [masking = null] = useShared(session, [asked.some(({ role }) => role === 'with') ? TOGETHER : null]);
+  const [typing] = useShared(session, [blocks.some(({ data }) => data.from === 'table') ? TYPED : null]);
 
   // A tab that stays visible: one screen must not show two states of a layer. What is asked is the key, not the
   // definition, which changes at each edit. One renewal on its way serves the next questions too.
@@ -380,8 +399,15 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   };
   const now = blocks.map((block, i): [string, BlockData, string, boolean?] => {
     const { id, data } = block;
-    if (data.from === 'table')
-      return [id, { status: 'error', message: texts.data.typedTable, isLasting: true }, ''];
+    if (data.from === 'table') {
+      const loaded = typing?.data?.typedOf(block, definition);
+      if (loaded) return [id, { status: 'ready', loaded }, loaded.result.indicator];
+      return [
+        id,
+        typing?.error ? { status: 'error', message: messageOf(typing.error) } : { status: 'loading' },
+        '',
+      ];
+    }
     if (rooms.get(id) === 'none')
       return [id, { status: 'error', message: texts.data.tooManyMaps, isLasting: true }, ''];
     const states = asked.flatMap(({ block, role, indicator }, i) =>

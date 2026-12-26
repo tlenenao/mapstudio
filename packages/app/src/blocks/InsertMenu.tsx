@@ -6,8 +6,8 @@ import styles from './blocks.module.css';
 import type { WrittenRole } from './data-blocks.ts';
 import type { ObjectKind } from './objects.ts';
 
-/** A table is one of the answers of a chart. */
-export type Insertion = Exclude<DataBlock['type'], 'table'> | 'map' | WrittenRole | ObjectKind;
+/** `table`: typed on the page. One of the catalogue is among the answers of a chart. */
+export type Insertion = DataBlock['type'] | 'map' | WrittenRole | ObjectKind;
 
 export function InsertMenu({
   groups,

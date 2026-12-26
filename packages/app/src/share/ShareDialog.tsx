@@ -8,7 +8,7 @@ import { keepFocus } from '../focus.ts';
 import { codeOf, createApiClient, mayBeCreated } from '../persistence/api.ts';
 import { createSharesClient } from '../persistence/shares.ts';
 import { useAnswer } from '../SignedIn.tsx';
-import { causeOf } from '../save/cause.ts';
+import { causeOf } from '../save/cause.tsx';
 import type { Session } from '../session.ts';
 import { shareTexts as say } from '../texts/share.ts';
 import { texts } from '../texts.ts';

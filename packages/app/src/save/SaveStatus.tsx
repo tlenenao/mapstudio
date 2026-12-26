@@ -8,7 +8,7 @@ import { useHolder } from '../reader/holder.ts';
 import { readerTexts } from '../texts/reader.ts';
 import { texts } from '../texts.ts';
 import type { Choice, ChoiceDialog } from './ChoiceDialog.tsx';
-import { causeOf } from './cause.ts';
+import { causeOf } from './cause.tsx';
 import { copyFailure, makeOnce } from './making.ts';
 import { momentOf, useNow } from './moment.ts';
 import styles from './save.module.css';

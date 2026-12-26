@@ -198,3 +198,38 @@ test('a curve by month is not cut either', () => {
   expect(over('2024-01-15', '2024-06-30')).toBeNull();
   expect(over('2024-01-01', '2024-06-10')).toBeNull();
 });
+
+test('with a threshold, only what the page asks, by a known list', () => {
+  const page = { period: CHOICE.period, entity: null };
+  const kept = indicatorOf('kept', { ...FULL, id: 'kept', disclosureThreshold: 5 });
+  // Its groups are not known to everyone, but those of a zoning are.
+  expect(askFor('who-leads', kept, page)?.groupBy).toMatchObject({ dimension: 'sector' });
+  expect(askFor('what-share', kept, page)?.groupBy).toMatchObject({ dimension: 'sector' });
+  expect(askFor('against', kept, page)).toMatchObject({ reference: null });
+  expect(askFor('related', kept, page)).toBeNull();
+  // The month of the page has a single point, and another period would be another question.
+  expect(askFor('over-time', kept, page)).toBeNull();
+  const year = { kind: 'last-complete', unit: 'year' } as const;
+  expect(askFor('over-time', kept, { ...page, period: year })).not.toHaveProperty('period');
+  // Nor the peers of the entity.
+  const entity = { level: 'sector', code: 'S1' };
+  expect(askFor('who-leads', kept, { ...page, entity })).toBeNull();
+  const colours = { ...kept, measure: { kind: 'distinct', field: 'colour' } } as const;
+  expect(askFor('how-much', colours, page)).toBeNull();
+});
+test('the threshold of one indicator holds for its whole layer', () => {
+  const layer = (name: string) => ({
+    ...{ label: 'Atelier', layerUrl: `https://portal.example/server/rest/services/${name}/FeatureServer/0` },
+  });
+  const indicators = [
+    indicatorOf('open', { source: layer('one') }),
+    // Of another subject.
+    indicatorOf('kept', { source: layer('one'), subject: 'stock', disclosureThreshold: 5 }),
+    indicatorOf('apart', { source: layer('two') }),
+  ];
+  const found = usableOf(CHOICE, { ...CATALOGUE, indicators });
+  expect(found.map(({ id, disclosureThreshold }) => [id, disclosureThreshold])).toEqual([
+    ['open', 5],
+    ['apart', null],
+  ]);
+});

@@ -7,7 +7,7 @@ import type { ActionProps } from '../editor/ActionsMenu.tsx';
 import { keepFocus } from '../focus.ts';
 import { codeOf, createApiClient, createRequest, mayBeCreated } from '../persistence/api.ts';
 import { createVersions, nameVersion, restoreVersion, store } from '../persistence/versions.ts';
-import { causeOf } from '../save/cause.ts';
+import { causeOf } from '../save/cause.tsx';
 import { momentOf, useNow } from '../save/moment.ts';
 import { texts } from '../texts/versions.ts';
 import { PagePreview } from './PagePreview.tsx';

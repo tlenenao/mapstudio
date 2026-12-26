@@ -16,8 +16,9 @@ import { createFakeCatalogue } from '../src/admin/testing/catalogue.ts';
 import { dataBlock } from '../src/blocks/data-blocks.ts';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { test } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { type Portal, signIn } from './portal.ts';
+import { openWorkshop } from './workshop.ts';
 
 // What a tool can see, on each screen and in each state: part of the faults only. It does not replace an audit.
 
@@ -210,11 +211,11 @@ const field = (page: Page, name: string) => page.getByRole('textbox', { name, ex
 /** A list of the settings, by the end of its name, which starts with what is chosen. */
 const openList = (page: Page, name: string) =>
   settings(page)
-    .getByRole('button', { name: new RegExp(`(^| )${name}$`) })
+    .getByRole('combobox', { name: new RegExp(`(^| )${name}$`) })
     .click();
 async function choose(page: Page, name: string, option: string) {
   await openList(page, name);
-  await page.getByRole('option', { name: option, exact: true }).click();
+  await listbox(page).getByRole('option', { name: option, exact: true }).click();
 }
 /** Everything that the settings of the editor can offer: two indicators, references, and zonings with contours. */
 function equip(portal: Portal) {
@@ -314,6 +315,32 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
     },
   ],
   [
+    '/new',
+    'the creation',
+    async ({ page, portal }) => {
+      await enter(page, '/new');
+      await says(page, /^Aucun sujet/);
+      await check(page, 'no subject');
+      openWorkshop(portal);
+      await page.reload();
+      await titled(page, 'Ce que vous voulez montrer');
+      await check(page, 'the subjects');
+      await page.getByRole('link', { name: /Atelier vélo/ }).click();
+      await titled(page, 'Où et quand');
+      await check(page, 'the place');
+      await press(page, 'Suivant');
+      await titled(page, 'Sur quel support');
+      await check(page, 'the formats');
+      await page.getByRole('link', { name: 'Suivant' }).click();
+      await says(page, '3 points de départ sont prêts.');
+      await check(page, 'the pages');
+      portal.down.layers = true;
+      await page.reload();
+      await says(page, /^Non disponible/);
+      await check(page, 'without the figures');
+    },
+  ],
+  [
     '/',
     'the library',
     async ({ page, context, portal, service }) => {
@@ -355,7 +382,7 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
       await choose(page, 'Territoire', 'Un territoire choisi');
       await choose(page, 'Découpage', 'Zone');
       await page.getByRole('combobox', { name: 'Zone' }).press('ArrowDown');
-      await expect(page.getByRole('listbox')).toBeVisible();
+      await expect(listbox(page)).toBeVisible();
       // The open list hides the rest from a screen reader, and its field keeps the focus. axe refuses what is hidden and
       // could take the focus: what counts is that nothing hidden takes it, in both directions.
       const except = ['aria-hidden-focus'];
@@ -370,16 +397,16 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
       const taken = () => page.evaluate(() => (window as unknown as { taken: boolean[] }).taken);
       const territory = page.getByRole('combobox', { name: 'Zone' });
       await page.keyboard.press('Tab');
-      await expect(page.getByRole('listbox')).toHaveCount(0);
+      await expect(listbox(page)).toHaveCount(0);
       await territory.press('ArrowDown');
-      await expect(page.getByRole('listbox')).toBeVisible();
+      await expect(listbox(page)).toBeVisible();
       await page.keyboard.press('Shift+Tab');
-      await expect(page.getByRole('listbox')).toHaveCount(0);
+      await expect(listbox(page)).toHaveCount(0);
       const seen = await taken();
       expect(seen).toContain(false);
       expect(seen).not.toContain(true);
       await territory.press('ArrowDown');
-      await page.getByRole('option', { name: 'Émeraude' }).click();
+      await listbox(page).getByRole('option', { name: 'Émeraude' }).click();
       await press(page, 'Chiffre clé');
       await expect(page.getByRole('img', { name: /^Réparations : 20/ })).toBeVisible();
       await field(page, 'Libellé').fill('x'.repeat(201));
@@ -425,7 +452,7 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
       await check(page, 'two groupings, a mark and the form of another, with errors');
       await press(page, 'Bloc graphique');
       await openList(page, 'Regroupement');
-      await expect(page.getByRole('listbox')).toBeVisible();
+      await expect(listbox(page)).toBeVisible();
       await check(page, 'an open list', { walks: false });
       await page.keyboard.press('Escape');
       await press(page, 'Graphique');
@@ -463,9 +490,11 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
       await start.click();
       await says(page, /^Export non lancé/);
       await check(page, 'refused, with what to correct');
-      await dialog.getByRole('button', { name: /Fichier$/ }).click();
+      await dialog.getByRole('combobox', { name: /Fichier$/ }).click();
       await check(page, 'the list of the files', { walks: false });
-      await page.getByRole('option', { name: /imprimeur/ }).click();
+      await listbox(page)
+        .getByRole('option', { name: /imprimeur/ })
+        .click();
       await says(page, /^Avec fond perdu/);
       await page.locator('[data-frame="long"]').press('Delete');
       await expect(dialog).not.toContainText('À corriger avant l’export');

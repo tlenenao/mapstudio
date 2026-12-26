@@ -551,7 +551,7 @@ test.describe('the library', () => {
     const answer = Promise.withResolvers<'served'>();
     service.fate = ({ name }) => (name === 'POST /' ? answer.promise : 'served');
     await page.getByRole('combobox', { name: 'Format' }).selectOption('A3 paysage');
-    await button(page, 'Nouvelle infographie').dblclick();
+    await button(page, 'Page vide').dblclick();
     await says(page, 'Création en cours…');
     answer.resolve('served');
     await expect(page).toHaveURL(/\/e\/[0-9a-f-]{36}$/);
@@ -566,7 +566,7 @@ test.describe('the library', () => {
     service.definitions.clear();
     await signedIn(page);
     service.fate = ({ name }) => (name === 'POST /' ? 'lost' : 'served');
-    await press(page, 'Nouvelle infographie');
+    await press(page, 'Page vide');
     await expect(page.getByRole('alert')).toContainText('existe peut-être déjà');
     await expect(page.getByRole('link', { name: 'Sans titre' })).toBeVisible();
     await expectAccessible(page);
@@ -575,7 +575,7 @@ test.describe('the library', () => {
   test('says that nothing was created when the service refuses', async ({ page, service }) => {
     await signedIn(page);
     service.fate = ({ name }) => (name === 'POST /' ? 429 : 'served');
-    await press(page, 'Nouvelle infographie');
+    await press(page, 'Page vide');
     await expect(page.getByRole('alert')).toContainText(
       'n’a pas été créée : MapStudio reçoit trop de demandes',
     );
@@ -584,7 +584,7 @@ test.describe('the library', () => {
     await signedIn(page);
     const answer = Promise.withResolvers<'served'>();
     service.fate = ({ name }) => (name === 'POST /' ? answer.promise : 'served');
-    await press(page, 'Nouvelle infographie');
+    await press(page, 'Page vide');
     await page.getByRole('link', { name: 'Bilan' }).click();
     await expect(heading(page)).toHaveText('Éditeur');
     const created = page.waitForResponse((response) => response.request().method() === 'POST');
@@ -616,7 +616,7 @@ test.describe('the library', () => {
     await signedIn(page);
     await asked.promise;
     service.fate = ({ name }) => (name === 'POST /' ? 'lost' : 'served');
-    await press(page, 'Nouvelle infographie');
+    await press(page, 'Page vide');
     await expect(page.getByRole('link', { name: 'Sans titre' })).toBeVisible();
     late.resolve();
     await answered.promise;
@@ -630,7 +630,7 @@ test.describe('the library', () => {
   }) => {
     await signedIn(page);
     service.fate = ({ name }) => (name === 'POST /' ? 'lost' : 'unreachable');
-    await press(page, 'Nouvelle infographie');
+    await press(page, 'Page vide');
     await expect(page.getByText(/existe peut-être déjà/)).toBeVisible();
     // The list is read again after the message: not before that has failed.
     await expect(button(page, 'Réessayer')).toBeVisible();

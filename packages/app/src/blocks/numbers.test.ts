@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { numberIn, placeIn } from './ChartOptionsFields.tsx';
+import { numberIn } from '../numbers.ts';
+import { placeIn } from './ChartOptionsFields.tsx';
 
 test.each([
   ['12,5', 12.5],

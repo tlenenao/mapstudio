@@ -2,7 +2,7 @@ import {
   type Cell,
   ImportError,
   MAX_COLUMNS,
-  MAX_ROWS,
+  MAX_READ,
   MAX_TEXT,
   numberOf,
   type ReadResult,
@@ -103,7 +103,7 @@ function tableOf({ separator, text, ambiguous }: Reading, name: string, keepBlan
   const found = { rows: 0, columns: 0 };
   let count = 0;
   for (const row of rowsOf(text, separator, keepBlanks)) {
-    if (count++ < MAX_ROWS) rows.push(row.slice(0, MAX_COLUMNS));
+    if (count++ < MAX_READ) rows.push(row.slice(0, MAX_COLUMNS));
     const width = row.findLastIndex((cell) => cell !== null) + 1;
     // The blank rows at the end are not part of the table.
     if (width > 0) found.rows = count;
@@ -112,7 +112,12 @@ function tableOf({ separator, text, ambiguous }: Reading, name: string, keepBlan
   if (found.columns === 0) throw new ImportError('empty');
   const sheet = sheetOf(name, rows.slice(0, found.rows), found, keepBlanks);
   const typed = typeColumns(sheet.rows);
-  return { ...sheet, rows: typed.rows, ambiguous: [...new Set([...ambiguous, ...typed.ambiguous])] };
+  return {
+    ...sheet,
+    rows: typed.rows,
+    texts: sheet.rows,
+    ambiguous: [...new Set([...ambiguous, ...typed.ambiguous])],
+  };
 }
 
 /** The cells that a spreadsheet program copies: between tabulations only, blank rows kept in their place. */

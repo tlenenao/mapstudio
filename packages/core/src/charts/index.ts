@@ -33,6 +33,7 @@ export type {
   Icon,
   Question,
   Shape,
+  TypedCells,
   ZoneShapes,
 } from './shape.ts';
 export { PROBLEMS } from './shape.ts';

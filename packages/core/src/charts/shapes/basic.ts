@@ -34,7 +34,9 @@ const shares =
       return drawn && { nodes: drawn.nodes, keyAt: (point) => keys[drawn.partAt(point)] ?? null };
     };
   };
-const overTime = (input: ChartInput): ChartProblem[] => (isOrdered(input) ? [] : ['not-ordered']);
+// The rows of a table typed on the page are in the order of its author.
+const overTime = (input: ChartInput): ChartProblem[] =>
+  isOrdered(input) || input.result.typed ? [] : ['not-ordered'];
 
 /** The forms of most pages. */
 export const BASIC = {
