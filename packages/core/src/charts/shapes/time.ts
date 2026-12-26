@@ -20,7 +20,6 @@ import {
   type Pen,
   round,
   shorten,
-  TOGETHER,
   wrap,
 } from '../draw.ts';
 import { formatNumber, formatPeriodKey } from '../numbers.ts';
@@ -911,8 +910,6 @@ function drawPictograms(input: ChartInput) {
     const words = 1.1 * large + 1.3 * line;
     const space = height - words - 0.6 * em;
     if (large < em || !rest.startsWith(exact) || space < 1.5 * em) return null;
-    // Without its last word, the share of a group would be read as that of the one put forward.
-    if (name.endsWith(TOGETHER) && !rest.endsWith(TOGETHER)) return null;
     // On the number of rows that makes them the largest.
     const [columns, pitch] = [1, 2]
       .map(
