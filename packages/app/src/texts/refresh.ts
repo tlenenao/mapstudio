@@ -1,18 +1,9 @@
-const every = {
-  month: 'tous les mois',
-  quarter: 'tous les trimestres',
-  'half-year': 'tous les semestres',
-  year: 'tous les ans',
-} as const;
-
 export const refreshTexts = {
   title: 'Actualiser',
   home: 'Bibliothèque',
   intro: 'Rien n’est enregistré avant votre accord.',
   none: 'Rien à actualiser pour le moment.',
   untitled: 'Sans titre',
-  /** The link of the library. Without any due: those whose period is fixed. */
-  link: (due: number) => (due > 0 ? `${due} à actualiser` : 'Actualisations à régler'),
   retry: 'Réessayer',
   notListed: (cause: string) => `La liste n’a pas pu être lue : ${cause}.`,
   notRead: (cause: string) => `L’infographie n’a pas pu être ouverte : ${cause}.`,
@@ -29,10 +20,6 @@ export const refreshTexts = {
   },
   lastFrozen: (moment: string) => `Dernière édition ${moment}`,
   neverFrozen: 'Jamais figée',
-  every: 'Actualiser',
-  everyOptions: { ...every, never: 'jamais' },
-  everyChanged: (value: keyof typeof every | null) =>
-    `Actualiser : ${value === null ? 'jamais' : every[value]}`,
   set: 'Le réglage est enregistré.',
   notSet: (cause: string) => `Le réglage n’a pas été enregistré : ${cause}.`,
   openElsewhere: 'l’infographie est ouverte ailleurs, fermez-la d’abord',
@@ -90,9 +77,3 @@ export const refreshTexts = {
     'Une autre édition a été figée depuis l’ouverture de cette page, peut-être dans un autre onglet. Rechargez cette page pour comparer avec elle.',
   storage: 'Vous n’avez plus de place pour une nouvelle édition.',
 } as const;
-
-/** For a list to choose from. */
-export const EVERY = Object.entries(refreshTexts.everyOptions).map(([value, label]) => ({
-  value: value as keyof typeof refreshTexts.everyOptions,
-  label,
-}));

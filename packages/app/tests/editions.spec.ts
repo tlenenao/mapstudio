@@ -302,7 +302,7 @@ test('two pages with their maps: the steps are told, and another try does not pr
   service.fate = () => 'served';
   const download = page.waitForEvent('download');
   const freeze = page.waitForRequest(
-    (request) => /editions$/.test(request.url()) && request.method() === 'POST',
+    (request) => /editions\?id=/.test(request.url()) && request.method() === 'POST',
   );
   await button(freezing(page), 'Réessayer').press('Enter');
   // As for an export: the service judges what its maps were printed from.

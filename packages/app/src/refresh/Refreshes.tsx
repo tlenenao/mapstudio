@@ -11,8 +11,8 @@ import { readRefreshes } from '../persistence/refreshes.ts';
 import { causeOf, problemOf } from '../save/cause.tsx';
 import { dateOf } from '../save/moment.ts';
 import type { Session } from '../session.ts';
-import { EVERY, refreshTexts as say } from '../texts/refresh.ts';
-import { texts } from '../texts.ts';
+import { refreshTexts as say } from '../texts/refresh.ts';
+import { EVERY, everyTexts, texts } from '../texts.ts';
 import { learnSkins } from '../theme.ts';
 import { type Clients, Draft } from './Draft.tsx';
 import styles from './refresh.module.css';
@@ -125,7 +125,7 @@ function Due({
   const [every, setEvery] = useState<ReadonlyMap<string, Every>>(new Map());
   const [turn, setTurn] = useState(0);
   const chooseEvery = (item: Refresh, value: Every) =>
-    void set(item, say.everyChanged(value), { path: '/refresh/every', value }, () => {
+    void set(item, everyTexts.everyChanged(value), { path: '/refresh/every', value }, () => {
       setEvery((old) => new Map([...old, [item.id, value]]));
       if (value === null) return end(item.id, 'never', say.set);
       tell(say.set);
@@ -194,7 +194,7 @@ function Due({
           <>
             <div className={styles.every}>
               <Select
-                label={say.every}
+                label={everyTexts.every}
                 value={(every.has(open.id) ? every.get(open.id) : open.every) ?? 'never'}
                 options={EVERY}
                 onChange={(value) => chooseEvery(open, value === 'never' ? null : value)}

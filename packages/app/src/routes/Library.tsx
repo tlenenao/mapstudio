@@ -15,8 +15,7 @@ import type { Session } from '../session.ts';
 import type ShareDialogComponent from '../share/ShareDialog.tsx';
 import { binTexts } from '../texts/bin.ts';
 import { libraryTexts as say } from '../texts/library.ts';
-import { refreshTexts } from '../texts/refresh.ts';
-import { texts } from '../texts.ts';
+import { everyTexts, texts } from '../texts.ts';
 import styles from './library.module.css';
 
 // That of the service, which gives more when several have the date of the last one.
@@ -278,7 +277,7 @@ export default function Library({
           </select>
         </label>
         <Button onPress={() => void create()}>{say.blank}</Button>
-        {due !== null && <Link href="/refresh">{refreshTexts.link(due)}</Link>}
+        {due !== null && <Link href="/refresh">{everyTexts.link(due)}</Link>}
         {rights.length > 0 && <Link href="/admin">{say.manage}</Link>}
         <Examples api={api} open={open} />
       </div>

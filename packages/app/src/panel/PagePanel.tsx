@@ -25,8 +25,7 @@ import { EntityFields } from '../data/EntityFields.tsx';
 import type { EditorActions } from '../editor/store.ts';
 import type { MapSession } from '../map/open.ts';
 import { OnDemand } from '../OnDemand.tsx';
-import { EVERY, refreshTexts } from '../texts/refresh.ts';
-import { texts } from '../texts.ts';
+import { EVERY, everyTexts, texts } from '../texts.ts';
 import { learnSkins, skinOf, skinsOffered, skinTheme } from '../theme.ts';
 import styles from './panel.module.css';
 import { pageRecipes } from './recipes.ts';
@@ -187,12 +186,12 @@ export function PagePanel({
         }
       />
       <Select
-        label={refreshTexts.every}
+        label={everyTexts.every}
         value={definition.refresh.every ?? 'never'}
         options={EVERY}
         onChange={(value) => {
           const every = value === 'never' ? null : value;
-          change(refreshTexts.everyChanged(every), pageRecipes.every(every));
+          change(everyTexts.everyChanged(every), pageRecipes.every(every));
         }}
       />
       <div role="radiogroup" aria-labelledby={id} className={styles.skins}>
