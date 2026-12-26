@@ -112,12 +112,8 @@ test('a web map chosen with the subject is in its place, on the entity, and noth
   await page.getByRole('button', { name: 'Exporter…' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  // No map can be in a file yet, wherever it comes from. Nothing else is to correct.
-  const others = dialog
-    .getByRole('list', { name: 'À corriger avant l’export' })
-    .getByRole('listitem')
-    .filter({ hasNotText: 'ne peut pas être exportée' });
-  await expect(others).toHaveCount(0);
+  await expect(dialog.getByRole('combobox', { name: 'Fichier' })).toBeVisible();
+  await expect(dialog.getByRole('list', { name: 'À corriger avant l’export' })).toHaveCount(0);
 });
 
 test('a web map with a protected layer is not taken, from the list or from an address', async ({

@@ -175,6 +175,7 @@ const Card = memo(function Card({
             <maps.LiveMap
               {...{ live: maps.live, block: { ...map, id: keyOf(variant, id) }, rect, alt, zoom: 1 }}
               extent={composition.extents.get(id)}
+              where={composition.wheres.get(id) ?? {}}
               background={composition.document.theme.colors.background}
               onDone={() => {}}
             />

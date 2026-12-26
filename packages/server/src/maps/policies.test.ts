@@ -352,12 +352,10 @@ describeWithDatabase('the policies of the layers', () => {
     expect((await exported(reader, old, 4)).status).toBe(200);
 
     // The same with blank ones: it opens, can be changed, and is exported once repaired.
-    const { body: made } = await reader('POST', '/api/definitions', {
-      definition: { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks: blank(0, 5) }] },
-      layout: null,
+    const five = await saved({
+      ...newDefinition('page-1'),
+      pages: [{ id: 'page-1', blocks: blank(0, 5) }],
     });
-    const five = `/api/definitions/${made.id}`;
-    await reader('PUT', `${five}/lock`, {});
     expect((await reader('GET', five)).status).toBe(200);
     expect(await exported(reader, five)).toMatchObject({ status: 422, body: { ...fifth, block: 'map-4' } });
     const turned = [{ op: 'replace', path: '/pages/0/blocks/0/rotation', value: 10 }];
