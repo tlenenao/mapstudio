@@ -52,7 +52,7 @@ export const createTexts = {
     remove: 'Retirer la carte',
     checking: 'Vérification de la carte…',
     // The pages come without waiting for it.
-    late: 'Le Portal n’a pas encore montré votre carte. Voici les pages sans elle : choisissez-en une, ou attendez encore.',
+    late: 'Le Portal n’a pas encore montré votre carte. Voici les pages sans elle : choisissez-en une, attendez encore, ou réessayez.',
     take: 'Voir les pages avec cette carte',
     chosen: (title: string) => `Carte choisie : ${title || 'sans titre'}.`,
     refused: {
@@ -63,7 +63,7 @@ export const createTexts = {
       'too-large':
         'Cette carte n’est pas reprise : elle est trop grande pour être vérifiée. Dans le Portal, retirez-en des couches ou des dessins, ou choisissez une autre carte.',
       unread:
-        'Cette carte n’est pas reprise : le Portal ne la donne pas. Choisissez-la de nouveau, ou continuez sans elle.',
+        'Cette carte n’est pas reprise : le Portal ne la donne pas. Réessayez, choisissez-en une autre, ou continuez sans elle.',
     },
   },
   notLoaded: 'Les points de départ n’ont pas pu être préparés.',

@@ -62,9 +62,10 @@ function useEntityName(data: DataClient, zonings: readonly Zoning[], entity: Ent
   return { entities, name, isWaiting: entity !== null && rows === undefined };
 }
 
-/** What the Portal says of the web map chosen. Null: none, or not known yet. */
-function useWebmap(session: DataSession, webmap: string | null): Checked | null {
+/** What the Portal says of the web map chosen. Null: none, or not known yet. The function asks again. */
+function useWebmap(session: DataSession, webmap: string | null): [Checked | null, () => void] {
   const [known, setKnown] = useState<{ webmap: string; checked: Checked } | null>(null);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (webmap === null) return;
     const stop = new AbortController();
@@ -75,8 +76,12 @@ function useWebmap(session: DataSession, webmap: string | null): Checked | null 
       .catch((): Checked => ({ refused: 'unread' }))
       .then((checked) => stop.signal.aborted || setKnown({ webmap, checked }));
     return () => stop.abort();
-  }, [session, webmap]);
-  return known && known.webmap === webmap ? known.checked : null;
+  }, [session, webmap, tries]);
+  const again = () => {
+    setKnown(null);
+    setTries((count) => count + 1);
+  };
+  return [known && known.webmap === webmap ? known.checked : null, again];
 }
 
 function Steps({ session }: { session: DataSession }): ReactNode {
@@ -103,7 +108,7 @@ function Steps({ session }: { session: DataSession }): ReactNode {
         () => {},
       );
   }, [subject]);
-  const checked = useWebmap(session, flow.webmap);
+  const [checked, checkAgain] = useWebmap(session, flow.webmap);
   // The choices whose pages came without their map. They stay so until the person asks: one may be being chosen.
   const [late, setLate] = useState<string | null>(null);
   const isLate = late === search;
@@ -144,7 +149,11 @@ function Steps({ session }: { session: DataSession }): ReactNode {
         <SubjectStep
           {...{ session, flow }}
           offered={settings}
-          onMap={(webmap) => go({ webmap, back: 'subject' }, true)}
+          onMap={(webmap) => {
+            // The same one, chosen again: its address does not change.
+            if (webmap === flow.webmap) checkAgain();
+            go({ webmap, back: 'subject' }, true);
+          }}
         />
       );
     if (step === 'place')
@@ -218,6 +227,18 @@ function Steps({ session }: { session: DataSession }): ReactNode {
                     ? say.map.chosen(checked.title)
                     : say.map.refused[checked.refused]}
               </p>
+            )}
+            {(checked ? 'refused' in checked && checked.refused === 'unread' : isLate) && (
+              <Button
+                onPress={() => {
+                  // The pages that are there stay.
+                  if (step === 'variant') setLate(search);
+                  checkAgain();
+                  focus(document.querySelector('main h1'));
+                }}
+              >
+                {say.retry}
+              </Button>
             )}
             {isLate && checked && 'title' in checked && (
               <Button

@@ -156,6 +156,44 @@ test('a Portal that says nothing of the map: the pages come without it, then wit
   await expect(page.getByRole('heading', { name: 'Choisissez un point de départ' })).toBeFocused();
   await expect(pictures(page).first()).toBeVisible({ timeout: 60_000 });
 });
+test('a map that the Portal did not give is asked for again, by the button or by choosing it again', async ({
+  page,
+  maps,
+}) => {
+  const refused = page.getByText(/Cette carte n’est pas reprise : le Portal ne la donne pas/);
+  const chosen = page.getByText('Carte choisie : Synthetic map: simple.');
+  const retry = page.getByRole('button', { name: 'Réessayer', exact: true });
+  maps.fail.add('webmap');
+  await open(page, `/new?level=zone&code=Z01&webmap=${WEBMAPS.simple}`);
+  await expect(refused).toBeVisible({ timeout: 20_000 });
+  maps.fail.delete('webmap');
+  await page.getByRole('button', { name: 'Choisir une autre carte' }).click();
+  await page.getByRole('button', { name: /Synthetic map: simple/ }).click();
+  await expect(chosen).toBeVisible();
+  await expect(retry).toHaveCount(0);
+
+  maps.fail.add('webmap');
+  await page.goto(at('a4-portrait', WEBMAPS.simple));
+  await expect(refused).toBeVisible({ timeout: 20_000 });
+  await expect(cards(page)).toHaveCount(3, { timeout: 30_000 });
+  maps.fail.delete('webmap');
+  await retry.click();
+  await expect(chosen).toBeVisible();
+  // The pages did not go away meanwhile.
+  await expect(cards(page)).toHaveCount(3);
+  await expect(page.getByRole('button', { name: 'Voir les pages avec cette carte' })).toBeVisible();
+
+  // A Portal that never answers, then does.
+  maps.before = ({ pathname }) =>
+    /\/content\/items\/\w+\/data$/.test(pathname) ? new Promise(() => {}) : undefined;
+  await page.goto(at('a4-portrait', WEBMAPS.simple));
+  await expect(page.getByText(/Le Portal n’a pas encore montré votre carte/)).toBeVisible({
+    timeout: 20_000,
+  });
+  maps.before = () => undefined;
+  await retry.click();
+  await expect(chosen).toBeVisible();
+});
 test('a map that is not drawn says why in its page, and is tried again there', async ({ page, maps }) => {
   await open(page, at('a4-portrait', WEBMAPS.simple));
   await expect(page.getByText('Carte choisie : Synthetic map: simple.')).toBeVisible();
