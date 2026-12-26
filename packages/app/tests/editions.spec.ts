@@ -271,7 +271,8 @@ test('an answer that is lost never makes two editions', async ({ page, service }
   await button(freezing(page), 'Réessayer').press('Enter');
   await download;
   await expect(frozen(page, 'Bilan')).toBeVisible();
-  expect(posts(service)).toHaveLength(1);
+  // Asked twice with one identifier.
+  expect(posts(service)).toHaveLength(2);
   expect(service.editions).toHaveLength(1);
 });
 

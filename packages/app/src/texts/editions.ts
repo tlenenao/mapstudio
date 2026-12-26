@@ -23,7 +23,7 @@ export const editionsTexts = {
       hasFile ? 'Son PDF est téléchargé.' : 'Son PDF est gardé avec elle, mais n’a pas été téléchargé.'
     } Pour la revoir, choisissez « Éditions » dans le menu « Actions ».`,
   unsure:
-    'MapStudio n’a pas confirmé l’édition : elle existe peut-être déjà. Réessayez : MapStudio la cherchera avant d’en créer une.',
+    'MapStudio n’a pas confirmé l’édition : elle existe peut-être déjà. Réessayez : elle ne sera pas faite deux fois.',
   storage: 'Vous n’avez plus de place pour une nouvelle édition. Prévenez la personne qui gère MapStudio.',
   list: 'Éditions figées',
   empty: 'Aucune édition pour l’instant.',

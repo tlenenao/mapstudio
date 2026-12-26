@@ -8,7 +8,7 @@ import {
   type Refresh,
 } from '@mapstudio/core';
 import { type LayerRow, REPAIRS } from '@mapstudio/data/testing';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { addSources, dataBlock } from '../src/blocks/data-blocks.ts';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { pageThemeOf } from '../src/theme.ts';
@@ -99,10 +99,12 @@ function seed(
     ...due,
   });
 }
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const button = (page: Page | Locator, name: string) => page.getByRole('button', { name, exact: true });
 const draft = (page: Page) => page.getByRole('region', { name: 'Brouillon du jour' });
 const changes = (page: Page) =>
   page.getByRole('list', { name: 'Chiffres qui changent' }).getByRole('listitem');
+const missed = (page: Page) =>
+  page.getByRole('list', { name: 'Ce qui n’est pas comparé' }).getByRole('listitem');
 const due = (page: Page, name: string) =>
   page.getByRole('list', { name: 'Infographies à actualiser' }).getByRole('button', { name });
 const opened = (page: Page, name: string) => page.getByRole('heading', { level: 2, name, exact: true });
@@ -115,6 +117,36 @@ async function shoot(page: Page, name: string) {
 async function open(page: Page): Promise<void> {
   await page.goto('/refresh');
   await signIn(page);
+}
+async function freeze(page: Page): Promise<void> {
+  await button(page, 'Figer et exporter').click();
+  await dialog(page).getByRole('button', { name: 'Figer et exporter' }).click();
+}
+/** Frozen by the screen itself, whose pages are then real, and due again. */
+async function round(page: Page, service: FakeService): Promise<void> {
+  await open(page);
+  await expect(page.getByText('Aucune édition avant celle-ci : il n’y a rien à comparer.')).toBeVisible();
+  await freeze(page);
+  await expect(page.getByText(/est figée/)).toBeVisible();
+  service.refreshes.push({
+    ...{ id: idOf(0), title: 'Bilan Ateliers', every: 'year', isRolling: true },
+    lastEdition: { id: service.editions[0]?.id as string, createdAt: '2025-01-15T09:00:00.000Z' },
+  });
+}
+/** Still signed in. */
+async function reopen(page: Page): Promise<void> {
+  await page.goto('/refresh');
+  await expect(draft(page)).toBeVisible();
+}
+const noChange = (page: Page) => page.getByText(/^(Aucun chiffre ne change|Données inchangées)/);
+/** Two indicators side by side, in place of the figure. */
+function table(definition: Definition): void {
+  const page = pageOf(definition);
+  const block = dataBlock('table', 'table', indicators[0] as Indicator);
+  if (block.data.from === 'catalogue') block.data.request.with = ['figure-1@1'];
+  const title = page.blocks[1];
+  if (title) title.placement = { mode: 'grid', slot: 'banner', order: 0, span: null };
+  page.blocks.splice(0, 1, block);
 }
 /** Whatever writes. */
 const written = (service: FakeService) =>
@@ -179,7 +211,12 @@ test('three are due: counted in the library, compared, then frozen with the keyb
   // The next one takes its place, from the cache.
   await expect(opened(page, 'Bilan Vélos')).toBeFocused();
   await expect(due(page, 'Bilan Ateliers')).toBeDisabled();
-  await expect(page.getByText(/^(Aucun chiffre ne change|Données inchangées)/)).toBeVisible();
+  // The page of that edition does not hold this block: it is said.
+  await expect(page.getByText('Aucun des chiffres comparés ne change.')).toBeVisible();
+  await expect(missed(page)).toHaveText([
+    'Vélos : une partie des données n’a pas pu être comparée.',
+    /ce bloc n’est pas dans l’édition précédente/,
+  ]);
   await button(page, 'Plus tard').press('Enter');
   await expect(changes(page)).toHaveText(['Lampes : non diffusé → 1 308']);
   await button(page, 'Plus tard').press('Enter');
@@ -296,6 +333,102 @@ test('changed elsewhere meanwhile: nothing is frozen, and it is computed again',
   await dialog(page).getByRole('button', { name: 'Figer et exporter' }).click();
   await expect(page.getByText(/est figée, et son PDF est téléchargé/)).toBeVisible();
   expect(service.editions[0]?.revision).toBe(2);
+});
+
+test('the second column of a table changes, then does not come', async ({
+  page,
+  context,
+  portal,
+  service,
+}) => {
+  seed(service, 0, null, table);
+  await round(page, service);
+  await reopen(page);
+  await expect(noChange(page)).toBeVisible();
+  portal.tables = { ...portal.tables, [layer(1)]: rows(400) };
+  await reopen(page);
+  await expect(changes(page).first()).toHaveText(/^Vélos : 1\s309 → 400$/);
+  await expect(noChange(page)).toHaveCount(0);
+  await shoot(page, 'second-column');
+  await context.route(`${layer(1)}/query`, (route) =>
+    route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: { error: { code: 403, message: 'secret of the server', details: [] } },
+    }),
+  );
+  await reopen(page);
+  await expect(missed(page)).toHaveText(['Ateliers : une partie des données n’a pas pu être comparée.']);
+  await expect(due(page, 'Bilan Ateliers')).toContainText('Une source ne répond pas');
+  await expect(noChange(page)).toHaveCount(0);
+  await expectAccessible(page);
+  await shoot(page, 'not-compared');
+});
+
+test('the year before is corrected: what is worked out from it changes too', async ({
+  page,
+  portal,
+  service,
+}) => {
+  const with2023 = (count: number) => [
+    ...rows(1310),
+    ...rows(count).map((row, i) => ({
+      ...row,
+      ...{ OBJECTID: 5000 + i, repaired_on: Date.UTC(2023, 5, 1 + (i % 28)) },
+    })),
+  ];
+  portal.tables = { ...portal.tables, [layer(0)]: with2023(1000) };
+  seed(service, 0, null, (definition) => {
+    const [block] = pageOf(definition).blocks;
+    if (block?.type === 'kpi' && block.data.from === 'catalogue')
+      block.data.request.compare = 'previous-year';
+  });
+  await round(page, service);
+  portal.tables = { ...portal.tables, [layer(0)]: with2023(1500) };
+  await reopen(page);
+  await expect(changes(page).filter({ hasText: /\+31\s%.*−12,7\s%/ })).toHaveCount(1);
+  await expect(noChange(page)).toHaveCount(0);
+});
+
+test('an indicator that was replaced is not compared, and it is said', async ({ page, service }) => {
+  seed(service, 0, { total: 1240 });
+  const [block] = pageOf(service.find(idOf(0)).definition).blocks;
+  if (block?.type === 'kpi' && block.data.from === 'catalogue') block.data.request.indicator = 'figure-1@1';
+  await open(page);
+  await expect(missed(page).first()).toHaveText(
+    'Vélos : cet indicateur remplace « Ateliers », les chiffres ne sont pas comparés.',
+  );
+  await expect(noChange(page)).toHaveCount(0);
+});
+
+test('an answer that is lost, then pressed again: one edition', async ({ page, service }) => {
+  seed(service, 0, { total: 1240 });
+  await open(page);
+  await expect(changes(page)).toHaveCount(1);
+  let isDown = false;
+  service.fate = ({ name }) => {
+    isDown ||= name === 'POST editions';
+    return isDown ? 'lost' : 'served';
+  };
+  await freeze(page);
+  await expect(dialog(page).getByRole('alert')).toContainText('elle ne sera pas faite deux fois');
+  service.fate = () => 'served';
+  // Closed, then opened again: still the same one.
+  await button(dialog(page), 'Fermer').click();
+  await freeze(page);
+  await expect(page.getByText(/est figée/)).toBeVisible();
+  expect(service.editions).toHaveLength(2);
+});
+
+test('frozen in another tab meanwhile: it is said, and not made twice', async ({ page, service }) => {
+  seed(service, 0, { total: 1240 });
+  await open(page);
+  await expect(changes(page)).toHaveCount(1);
+  const [last] = service.editions;
+  if (last) service.editions.unshift({ ...last, id: idOf(9) });
+  await freeze(page);
+  await expect(dialog(page).getByRole('alert')).toContainText('Une autre édition a été figée');
+  expect(service.editions).toHaveLength(2);
+  expect(written(service)).toEqual([]);
 });
 
 test('how often, never again, and a fixed period that is made to move', async ({ page, service }) => {

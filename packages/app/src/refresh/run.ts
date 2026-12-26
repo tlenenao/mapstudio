@@ -15,20 +15,27 @@ import { type ApiClient, ApiFailure, mayBeCreated } from '../persistence/api.ts'
 
 export type Every = Refresh['every'] | null;
 
+/** All or a part of its data did not come: a second column, for example. */
+export const isBroken = (data: BlockData): boolean =>
+  data.status === 'error' || (data.status === 'ready' && !!data.failed?.length);
+
 /** Of a draft whose data are asked for. `failed`: one of them at least did not come, and the others did. */
 export function statusOf(results: ReadonlyMap<string, BlockData>): 'computing' | 'ready' | 'failed' {
   const all = [...results.values()];
   if (all.some(({ status }) => status === 'loading')) return 'computing';
-  return all.some(({ status }) => status === 'error') ? 'failed' : 'ready';
+  return all.some(isBroken) ? 'failed' : 'ready';
 }
 
-/** What an edition keeps of the data: the main figures of each block, already masked. */
+/** What an edition keeps of the data: the figures of each block, already masked. */
 export function figuresOf(definition: Definition, results: ReadonlyMap<string, BlockData>): EditionResults {
   return definition.pages
     .flatMap(({ blocks }) => blocks)
     .flatMap((block) => {
       const data = isData(block) ? results.get(block.id) : undefined;
-      return data?.status === 'ready' ? [{ block: block.id, result: data.loaded.result }] : [];
+      if (data?.status !== 'ready') return [];
+      const { result, others, reference } = data.loaded;
+      const kept = { ...(others?.length && { others: [...others] }), ...(reference && { reference }) };
+      return [{ block: block.id, result, ...kept }];
     });
 }
 

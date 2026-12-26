@@ -11,7 +11,14 @@ export const MAX_RESULTS_BYTES = 2 * 1024 * 1024;
 // Aggregated and already masked. A list, so that no block name is ever the key of an object.
 export const editionResultsSchema = bounded(
   z
-    .array(z.strictObject({ block: idSchema, result: dataResultSchema }))
+    .array(
+      z.strictObject({
+        ...{ block: idSchema, result: dataResultSchema },
+        // Of its other indicators and of what it is compared with. The oldest editions do not have them.
+        others: z.array(dataResultSchema).max(2).optional(),
+        reference: dataResultSchema.optional(),
+      }),
+    )
     .max(200)
     .refine((results) => new Set(results.map(({ block }) => block)).size === results.length, {
       error: 'duplicate block',

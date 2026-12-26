@@ -193,7 +193,9 @@ export function createFakeService() {
       .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
       .slice(0, PAGE);
   const editionOf = ({ definitionId: _, definition: __, results: ___, ...summary }: EditionRecord) => summary;
-  function freeze(id: string, { name, document, results }: FreezeRequest) {
+  function freeze(id: string, { name, document, results }: FreezeRequest, chosen?: string | null) {
+    const known = editions.find((one) => one.id === chosen);
+    if (known) return editionOf(known);
     const { revision, definition } = mine(id, 'own');
     if ((document.metadata?.revision ?? revision) !== revision)
       throw new Refusal(409, { error: 'conflict', revision });
@@ -203,7 +205,7 @@ export function createFakeService() {
       return file;
     };
     const edition: EditionRecord = {
-      ...{ id: crypto.randomUUID(), name, revision, createdAt: now(), author: 'demo' },
+      ...{ id: chosen ?? crypto.randomUUID(), name, revision, createdAt: now(), author: 'demo' },
       files: [
         keep('document', new Blob([JSON.stringify(document)], { type: 'application/json' })),
         keep('pdf-accessible', new Blob(['%PDF-'], { type: 'application/pdf' })),
@@ -248,7 +250,7 @@ export function createFakeService() {
       edition.files.push(file);
       return [201, file];
     }
-    if (name === 'POST editions') return [201, freeze(id, body as FreezeRequest)];
+    if (name === 'POST editions') return [201, freeze(id, body as FreezeRequest, query.get('id'))];
     if (name === 'GET edition' || name === 'GET file') {
       const found = name === 'GET file' ? files.get(id) : editions.find((one) => one.id === id);
       if (!found) throw new Refusal(404, { error: 'not-found' });

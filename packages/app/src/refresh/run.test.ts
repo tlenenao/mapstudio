@@ -40,6 +40,9 @@ test('one that fails does not hide that the others are still asked for', () => {
   const loading: BlockData = { status: 'loading' };
   const of = (...all: BlockData[]) => statusOf(new Map(all.map((one, i) => [`${i}`, one])));
   expect([of(), of(error), of(error, loading)]).toEqual(['ready', 'failed', 'computing']);
+  // A second column that did not come, beside the first one.
+  const partly = { status: 'ready', failed: ['Vélos'] } as unknown as BlockData;
+  expect(of(partly)).toBe('failed');
 });
 
 test('the data are only said to be the same when every layer says so', async () => {
@@ -115,5 +118,10 @@ test('an edition keeps the figures that came, by block', () => {
     ['b', { status: 'error', message: '' }],
     ['c', ready],
   ]);
-  expect(figuresOf({ ...definition, pages: [page] } as never, results)).toEqual([figure]);
+  const whole = { ...definition, pages: [page] } as never;
+  expect(figuresOf(whole, results)).toEqual([figure]);
+  // With all that is beside the first one.
+  const [result, others] = [figure?.result, [figure?.result]];
+  results.set('a', { status: 'ready', loaded: { result, others, reference: result } } as BlockData);
+  expect(figuresOf(whole, results)).toEqual([{ ...figure, others, reference: result }]);
 });

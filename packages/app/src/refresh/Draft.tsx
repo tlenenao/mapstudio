@@ -7,16 +7,16 @@ import { fingerprintQuery } from '../data/useBlockData.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
 import { type ApiClient, ApiFailure } from '../persistence/api.ts';
-import { type EditionsClient, Unsure } from '../persistence/editions.ts';
+import { type EditionsClient, Newer, Unsure } from '../persistence/editions.ts';
 import { LiveSheets, Sheets, selectIn } from '../reader/Sheets.tsx';
 import { mayRetry, retryAll, useReading, useStill, warningsOf } from '../reader/useReading.ts';
 import { problemOf } from '../save/cause.tsx';
 import { refreshTexts as say } from '../texts/refresh.ts';
 import { texts } from '../texts.ts';
 import { useSkin } from '../useSkin.tsx';
-import { type Change, changesBetween, lockedCiting } from './changes.ts';
+import { type Change, compare, lockedCiting } from './changes.ts';
 import styles from './refresh.module.css';
-import { figuresOf, isUntouched, layersOf, nameFor, statusOf } from './run.ts';
+import { figuresOf, isBroken, isUntouched, layersOf, nameFor, statusOf } from './run.ts';
 
 export type Clients = { api: ApiClient; editions: EditionsClient };
 type Told = {
@@ -58,7 +58,7 @@ function Compared({
   data,
   clients,
   opened: { record, edition, document },
-  hasUnread,
+  last,
   onConflict,
   onState,
   onFrozen,
@@ -67,20 +67,28 @@ function Compared({
   data: DataSession;
   clients: Clients;
   opened: Opened;
-  /** There is an edition, and it could not be read. */
-  hasUnread: boolean;
+  /** Its last edition, read or not. */
+  last: string | null;
   onConflict: () => void;
 }): ReactNode {
   const { id, definition } = record;
+  const hasUnread = last !== null && !edition;
   const reading = useReading(data, record);
   const { results, versions, ofMaps, composer, composition } = reading;
   const status = statusOf(results);
   useEffect(() => onState(status), [status, onState]);
   const figures = useMemo(() => figuresOf(definition, results), [definition, results]);
-  const changes = useMemo(
-    () => (edition && status !== 'computing' ? changesBetween(edition.results, figures) : []),
-    [edition, status, figures],
-  );
+  // Of the page as it is composed: its automatic texts, and the data that they were written from.
+  const compared = useMemo(() => {
+    const { document: now, results: shown, isWaiting } = composition ?? { isWaiting: true };
+    if (!edition || !now || !shown || isWaiting || statusOf(shown) === 'computing') return null;
+    return compare({
+      ...{ definition, before: edition.results, after: figuresOf(definition, shown) },
+      broken: new Set([...shown].flatMap(([block, data]) => (isBroken(data) ? [block] : []))),
+      pages: { before: document, after: now },
+    });
+  }, [edition, definition, document, composition]);
+  const { changes, others, missed } = compared ?? { changes: [], others: [], missed: [] };
   const citing = lockedCiting(definition, changes);
 
   const [isSame, setIsSame] = useState(false);
@@ -132,6 +140,7 @@ function Compared({
     );
   };
   const given = name.trim();
+  const frozen = useRef('');
   const warnings = [
     ...(status === 'failed' ? [say.failed] : []),
     ...(hasUnread ? [say.notCompared] : []),
@@ -139,13 +148,25 @@ function Compared({
   ];
   return (
     <>
-      {status !== 'computing' && edition && (
+      {compared && edition && (
         <div className={styles.told}>
           {edition.revision !== record.revision && <p>{say.pageChanged}</p>}
-          {changes.length > 0 ? (
-            <Changes changes={changes} />
-          ) : (
-            status === 'ready' && <p>{isSame ? say.untouched : say.noChange}</p>
+          {changes.length > 0 && <Changes changes={changes} />}
+          {others.map((text) => (
+            <p key={text}>{text}</p>
+          ))}
+          {changes.length === 0 && others.length === 0 && (
+            <p>{missed.length > 0 ? say.noKnownChange : isSame ? say.untouched : say.noChange}</p>
+          )}
+          {missed.length > 0 && (
+            <>
+              <h3>{say.missed}</h3>
+              <ul aria-label={say.missed}>
+                {missed.map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+              </ul>
+            </>
           )}
           {citing.length > 0 && (
             <>
@@ -205,21 +226,26 @@ function Compared({
                 // Those of the pages that are sent, not of what came meanwhile.
                 const results = figuresOf(sent.definition, sent.results ?? new Map());
                 const made = await editions
-                  .freeze(id, { name: given, document, results }, signal)
+                  .freeze(id, { name: given, document, results }, signal, last)
                   .catch((error) => {
                     if (error instanceof ApiFailure && error.code === 'conflict') onConflict();
                     throw error;
                   });
                 const file = signal.aborted ? null : await editions.pdf(made.edition);
+                // That of a first try, if its answer was lost.
+                frozen.current = made.edition.name;
                 return { file, warnings: made.warnings };
               },
               failureOf: (error) =>
-                error instanceof Unsure
-                  ? say.unsure
-                  : error instanceof ApiFailure && error.code === 'storage-quota'
-                    ? say.storage
-                    : null,
-              onMade: (warnings, hasFile) => onFrozen([say.frozen(given, hasFile), ...warnings].join(' ')),
+                error instanceof Newer
+                  ? say.newer
+                  : error instanceof Unsure
+                    ? say.unsure
+                    : error instanceof ApiFailure && error.code === 'storage-quota'
+                      ? say.storage
+                      : null,
+              onMade: (warnings, hasFile) =>
+                onFrozen([say.frozen(frozen.current, hasFile), ...warnings].join(' ')),
             }}
           />
         )}
@@ -286,7 +312,7 @@ export function Draft({
       <Compared
         key={tries}
         {...{ data, clients, opened, ...told }}
-        hasUnread={last !== undefined && !opened.edition}
+        last={last ?? null}
         onConflict={() => {
           onTold(say.conflict, true);
           again();

@@ -51,6 +51,18 @@ export const refreshTexts = {
   change: (name: string, from: string, to: string) => `${name} : ${from} → ${to}`,
   moreChanges: (count: number) => (count > 1 ? `${count} autres changements` : '1 autre changement'),
   noChange: 'Aucun chiffre ne change.',
+  noKnownChange: 'Aucun des chiffres comparés ne change.',
+  previous: (name: string) => `${name}, valeur de comparaison`,
+  others: (name: string) => `${name} : d’autres valeurs affichées changent, à comparer sur les deux pages.`,
+  missed: 'Ce qui n’est pas comparé',
+  partly: (name: string) => `${name} : une partie des données n’a pas pu être comparée.`,
+  notCame: (name: string) => `${name} : les données ne sont pas arrivées, rien n’est comparé.`,
+  newBlock: (name: string) => `${name} : ce bloc n’est pas dans l’édition précédente.`,
+  replaced: (name: string, before: string) =>
+    `${name} : cet indicateur remplace « ${before} », les chiffres ne sont pas comparés.`,
+  noMaps: 'Les cartes ne sont pas comparées.',
+  noPages:
+    'Les pages de l’édition précédente n’ont pas pu être lues : seuls les principaux chiffres sont comparés.',
   untouched: 'Données inchangées depuis cette édition. Vous pouvez quand même en figer une nouvelle.',
   first: 'Aucune édition avant celle-ci : il n’y a rien à comparer.',
   pageChanged: 'La page a été modifiée depuis cette édition : tout ce qui change ne vient pas des données.',
@@ -72,8 +84,10 @@ export const refreshTexts = {
       ? `L’édition « ${name} » est figée, et son PDF est téléchargé.`
       : `L’édition « ${name} » est figée. Son PDF est gardé avec elle, mais n’a pas été téléchargé.`,
   unsure:
-    'MapStudio n’a pas confirmé l’édition : elle existe peut-être déjà. Rechargez cette page : si l’infographie n’y est plus, l’édition est faite.',
+    'MapStudio n’a pas confirmé l’édition : elle existe peut-être déjà. Réessayez : elle ne sera pas faite deux fois.',
   conflict: 'L’infographie a été modifiée pendant ce temps : elle est calculée de nouveau. Relisez-la.',
+  newer:
+    'Une autre édition a été figée depuis l’ouverture de cette page, peut-être dans un autre onglet. Rechargez cette page pour comparer avec elle.',
   storage: 'Vous n’avez plus de place pour une nouvelle édition.',
 } as const;
 

@@ -1,15 +1,15 @@
 import { newDefinition } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { createRequest } from './api.ts';
-import { createEditions, Unsure } from './editions.ts';
+import { createEditions, Newer, Unsure } from './editions.ts';
 import { createFakeService } from './testing/service.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const fresh = async () => ({ token: 'secret', username: 'demo', expiresAt: 0 });
+const auth = { freshToken: fresh, refresh: fresh };
 function begin() {
   const service = createFakeService();
   service.seed(ID, newDefinition('page-1'));
-  const auth = { freshToken: fresh, refresh: fresh };
   return { service, editions: createEditions(createRequest({ auth, fetch: service.fetch, tab: 'tab' })) };
 }
 const signal = new AbortController().signal;
@@ -30,10 +30,38 @@ test('tried again after an answer that nobody could look for, it is found, not m
   await editions.freeze(ID, body, signal);
   expect(await editions.list(ID)).toHaveLength(2);
 });
+test('pressed again under another name after a lost answer, it is still that one', async () => {
+  const { service, editions } = begin();
+  service.fate = ({ name }) => (name === 'POST editions' ? 'lost' : 'unreachable');
+  await expect(editions.freeze(ID, body, signal)).rejects.toBeInstanceOf(Unsure);
+  service.fate = () => 'served';
+  const again = { ...(body as object), name: 'Autre' } as never;
+  // The dialog was closed meanwhile: another client.
+  const reopened = createEditions(createRequest({ auth, fetch: service.fetch, tab: 'tab' }));
+  expect((await reopened.freeze(ID, again, signal)).edition.name).toBe('Janvier');
+  expect(await editions.list(ID)).toHaveLength(1);
+});
+test('an answer that is lost is found by its identifier, not by its name', async () => {
+  const { service, editions } = begin();
+  await editions.freeze(ID, body, signal);
+  service.fate = ({ name }) => (name === 'POST editions' ? 'unreachable' : 'served');
+  // Another one of the same name is there: this one was not made.
+  await expect(editions.freeze(ID, body, signal)).rejects.toMatchObject({ code: 'offline' });
+  service.fate = ({ name }) => (name === 'POST editions' ? 'lost' : 'served');
+  const { edition } = await editions.freeze(ID, body, signal);
+  expect((await editions.list(ID))[0]?.id).toBe(edition.id);
+});
+test('one made elsewhere since is told, not doubled', async () => {
+  const { editions } = begin();
+  const { edition } = await editions.freeze(ID, body, signal, null);
+  // Another tab, which compared with nothing.
+  await expect(editions.freeze(ID, body, signal, null)).rejects.toBeInstanceOf(Newer);
+  await editions.freeze(ID, body, signal, edition.id);
+  expect(await editions.list(ID)).toHaveLength(2);
+});
 test('after a page changed meanwhile, it is another edition', async () => {
   const { service, editions } = begin();
-  let lists = 0;
-  service.fate = ({ name }) => (name === 'GET editions' ? (lists++ ? 'lost' : 'served') : 'lost');
+  service.fate = () => 'lost';
   await expect(editions.freeze(ID, body, signal)).rejects.toBeInstanceOf(Unsure);
   service.fate = () => 'served';
   service.find(ID).revision = 2;
