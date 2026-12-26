@@ -18,7 +18,7 @@ const replaced = (source: string, parts: readonly Part[]): string =>
   parts.reduce((text, [what, by]) => instead(text, what, by), source);
 // The methods of the schemas of Zod that no schema of ours calls. The formats also have their function: `z.uuid()`.
 const METHODS =
-  'and catch exactOptional nonoptional prefault readonly describe meta exactPartial required encode decode encodeAsync decodeAsync safeEncode safeDecode safeEncodeAsync safeDecodeAsync email jwt emoji guid uuid uuidv4 uuidv6 uuidv7 nanoid cuid cuid2 ulid base64 base64url xid ksuid ipv4 ipv6 cidrv4 cidrv6 e164 datetime duration'.split(
+  'and catch exactOptional nonoptional prefault readonly describe meta exactPartial required encode decode encodeAsync decodeAsync safeEncode safeDecode safeEncodeAsync safeDecodeAsync email jwt emoji guid uuid uuidv4 uuidv6 uuidv7 nanoid cuid cuid2 ulid base64 base64url xid ksuid ipv4 ipv6 cidrv4 cidrv6 e164 datetime duration time lowercase uppercase normalize toUpperCase slugify includes startsWith endsWith isOptional isNullable nullish or with apply brand register overwrite parseAsync safeParseAsync validateAsync keyof passthrough loose strict strip catchall merge safeExtend omit rest step safe finite'.split(
     ' ',
   );
 // The commands of TipTap that neither its keys nor ours ask for.
@@ -52,6 +52,20 @@ export const UNUSED: [RegExp, (source: string) => string][] = [
         source,
         /^export default function \(\) \{\s*return \{\s*localeError: error\(\),\s*\};\s*\}/m,
         'export default () => ({ localeError: ({ code }) => code });',
+      ),
+  ],
+  // Its two other forms of the problems: ours reads the list.
+  [
+    /[/\\]zod[/\\]v4[/\\]core[/\\]errors\.js$/,
+    (source) =>
+      replaced(
+        source,
+        ['flattenError', 'formatError'].map(
+          (name): Part => [
+            new RegExp(`^export function ${name}\\([\\s\\S]*?^}`, 'm'),
+            `export function ${name}() ${REFUSE}`,
+          ],
+        ),
       ),
   ],
   // Its schemas of objects that write their own code: `jitless`, in core, already turns them into the plain ones. And what
@@ -100,6 +114,91 @@ export const UNUSED: [RegExp, (source: string) => string][] = [
         refuse(['hasNextPage', 'hasPreviousPage', 'infiniteQueryBehavior']),
       ),
   ],
+  // What is dropped in a text, which its editor refuses.
+  [
+    /[/\\]prosemirror-view[/\\]dist[/\\]index\.js$/,
+    (source) => instead(source, /^function handleDrop\([\s\S]*?^}/m, `function handleDrop() ${REFUSE}`),
+  ],
+  // The steps that change one attribute, or the marks of a whole node. The commands of TipTap write the node again.
+  [
+    /[/\\]prosemirror-transform[/\\]dist[/\\]index\.js$/,
+    (source) =>
+      replaced(source, [
+        ...['AddNodeMarkStep', 'RemoveNodeMarkStep', 'AttrStep', 'DocAttrStep'].flatMap((name): Part[] => [
+          [new RegExp(`^class ${name} extends Step \\{[\\s\\S]*?^}`, 'm'), `class ${name} {}`],
+          [new RegExp(`^Step\\.jsonID\\("\\w+", ${name}\\);\\n`, 'm'), ''],
+        ]),
+        ...['setNodeAttribute', 'setDocAttribute', 'addNodeMark', 'removeNodeMark'].map(
+          (name): Part => [new RegExp(`^ {4}${name}\\(.*\\) \\{\\n[\\s\\S]*?^ {4}\\}\\n`, 'm'), ''],
+        ),
+      ]),
+  ],
+  // Requests of the REST library: only `rawRequest` is called, with none of its former options, and the list of the servers
+  // that need a first request for their cookies, which only `request` fills, stays empty.
+  [
+    /[/\\]arcgis-rest-request[/\\]dist[/\\]esm[/\\]utils[/\\]warn-deprecated-request-options\.js$/,
+    (source) =>
+      only(
+        source,
+        /^export function warnOnDeprecatedRequestOptions\(/m,
+        'export const warnOnDeprecatedRequestOptions = () => {};',
+      ),
+  ],
+  [
+    /[/\\]arcgis-rest-request[/\\]dist[/\\]esm[/\\]utils[/\\]normalize-deprecated-request-options\.js$/,
+    (source) =>
+      only(
+        source,
+        /^export function normalizeDeprecatedRequestOptions\(/m,
+        'export const normalizeDeprecatedRequestOptions = (options) => options;',
+      ),
+  ],
+  [
+    /[/\\]arcgis-rest-request[/\\]dist[/\\]esm[/\\]utils[/\\]sendNoCorsRequest\.js$/,
+    (source) =>
+      only(
+        source,
+        /^export function isNoCorsDomain\(/m,
+        [
+          'export const isNoCorsDomain = () => false;',
+          'export const isNoCorsRequestRequired = () => false;',
+          refuse(['getRegisteredNoCorsDomains', 'registerNoCorsDomains', 'sendNoCorsRequest']),
+        ].join('\n'),
+      ),
+  ],
+  // What React Aria does for a list whose lines are dragged, or that asks for more of them at its end: ours have neither. And
+  // the menus that open with a long press or with the right button.
+  [
+    /[/\\]react-aria-components[/\\]dist[/\\]private[/\\]ListBox\.mjs$/,
+    (source) =>
+      replaced(source, [
+        [
+          /^ {4}if \(isListDraggable && dragAndDropHooks\) \{\n[\s\S]*?^ {4}\}\n/m,
+          `    if (dragAndDropHooks) ${REFUSE}\n`,
+        ],
+        [/^ {4}if \(isListDroppable && dragAndDropHooks\) \{\n[\s\S]*?^ {4}\}\n/m, ''],
+        [/(?<=function [$\w]+\$var\$ListBoxDropIndicatorWrapper\(.*\) )\{[\s\S]*?^}/m, REFUSE],
+        [/(?<=function ListBoxLoadingIndicator\(.*\) )\{[\s\S]*?^}/m, REFUSE],
+      ]),
+  ],
+  [
+    /[/\\]react-aria[/\\]dist[/\\]private[/\\]interactions[/\\]useLongPress\.mjs$/,
+    (source) =>
+      only(
+        source,
+        /^export \{[$\w]+ as useLongPress\};/m,
+        `export function useLongPress({ isDisabled }) { if (!isDisabled) ${REFUSE} return { longPressProps: {} }; }`,
+      ),
+  ],
+  [
+    /[/\\]react-aria[/\\]dist[/\\]private[/\\]interactions[/\\]useContextMenu\.mjs$/,
+    (source) =>
+      only(
+        source,
+        /^export \{[$\w]+ as useContextMenu\};/m,
+        'export const useContextMenu = () => ({ contextMenuProps: {} });',
+      ),
+  ],
   // The rules of typing and of pasting, and the <style> element: the editor of a text turns them off. Its lists are its own.
   [
     /[/\\]@tiptap[/\\]core[/\\]dist[/\\]index\.js$/,
@@ -126,6 +225,29 @@ export const UNUSED: [RegExp, (source: string) => string][] = [
       ]),
   ],
 ];
+// The messages of these packages, in English: no screen shows them. The class of an error and where it comes from remain in
+// the console. Kept: those of the classes of ProseMirror, whose text says that a step failed, and those that TipTap compares.
+const READ = /^(?:not in this build$|\[tiptap error\]: Invalid )/;
+const TALKATIVE =
+  /[/\\]node_modules[/\\](?:prosemirror-|@tiptap[/\\]|@tanstack[/\\]|react-(?:aria|stately)|@esri[/\\]arcgis-rest)[^\0]*\.m?js$/;
+type Syntax = { type: string; start: number; end: number; [key: string]: unknown };
+/** The parts of a file that only tell something to a developer. */
+function messagesOf(node: unknown): (readonly [start: number, end: number, by: string])[] {
+  if (Array.isArray(node)) return node.flatMap(messagesOf);
+  if (typeof node !== 'object' || node === null) return [];
+  const { type, start, end, callee, arguments: given } = node as Syntax & Record<'callee', Syntax>;
+  const args = given as Syntax[] | undefined;
+  if (type === 'NewExpression' && /^(?:Range|Reference|Syntax|Type)?Error$/.test(`${callee.name}`)) {
+    const [first] = args ?? [];
+    return args?.length === 1 && first && !READ.test(`${first.value}`) ? [[first.start, first.end, '']] : [];
+  }
+  if (type === 'CallExpression' && callee.type === 'MemberExpression') {
+    const { object, property } = callee as Syntax & Record<'object' | 'property', Syntax>;
+    if (object.name === 'console' && /^(?:warn|error)$/.test(`${property.name}`))
+      return [[start, end, 'void 0']];
+  }
+  return Object.values(node).flatMap(messagesOf);
+}
 export function withoutUnused(unused = UNUSED): Plugin {
   const left = new Set(unused);
   return {
@@ -135,7 +257,16 @@ export function withoutUnused(unused = UNUSED): Plugin {
       const part = unused.find(([file]) => file.test(id));
       if (!part) return null;
       left.delete(part);
-      return part[1](readFileSync(id, 'utf8'));
+      try {
+        return part[1](readFileSync(id, 'utf8'));
+      } catch (error) {
+        throw new Error(`${id}: ${(error as Error).message}`, { cause: error });
+      }
+    },
+    transform(code, id) {
+      if (!TALKATIVE.test(id)) return null;
+      const parts = messagesOf(this.parse(code).body).toSorted(([a], [b]) => b - a);
+      return parts.reduce((text, [start, end, by]) => text.slice(0, start) + by + text.slice(end), code);
     },
     generateBundle() {
       if (left.size > 0)

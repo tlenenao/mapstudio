@@ -289,6 +289,39 @@ test.describe('a conflict', () => {
       'Ma version',
     ]);
   });
+  test('a conflict after a newer version of the application was installed: the choice still opens', async ({
+    page,
+    service,
+  }) => {
+    const file = /\/assets\/ChoiceDialog-.*\.js/;
+    const loaded = page.waitForResponse(file);
+    await open(page);
+    await loaded;
+    await page.route(file, (route) => route.fulfill({ status: 404 }));
+    elsewhere(service);
+    await field(page).fill('Ma version');
+    await says(page, 'Enregistré sur cet appareil');
+    await online(page);
+    await press(page, 'Reprendre ici');
+    await button(page, 'Choisir la version à garder').press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Quelle version garder ?' })).toBeVisible();
+  });
+  test('a choice that cannot be loaded: said, and the same button tries again', async ({ page, service }) => {
+    const file = /\/assets\/ChoiceDialog-.*\.js/;
+    await page.route(file, (route) => route.abort());
+    await openInConflict(page, service);
+    const choose = button(page, 'Choisir la version à garder');
+    await choose.press('Enter');
+    await expect(page.getByRole('alert').last()).toContainText('Vérifiez votre connexion, puis réessayez');
+    await expect(choose).toBeFocused();
+    await expectAccessible(page);
+    await page.unroute(file);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Quelle version garder ?' })).toBeVisible();
+    await expect(page.getByText('Vérifiez votre connexion')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(choose).toBeFocused();
+  });
   test('a copy whose answer is lost: said as it is, and nothing is given up', async ({ page, service }) => {
     await openInConflict(page, service);
     service.fate = ({ name }) => (name === 'POST /' ? 'lost' : 'served');
@@ -501,7 +534,7 @@ test.describe('the library', () => {
     service.seed('00000000-0000-4000-8000-000000000002', titled('Plus ancien'));
     service.find('00000000-0000-4000-8000-000000000002').updatedAt = '2025-12-31T23:30:00.000Z';
     await signedIn(page);
-    const items = page.getByRole('list', { name: 'Vos infographies' }).getByRole('listitem');
+    const items = page.getByRole('list', { name: 'Mes infographies' }).getByRole('listitem');
     await expect(items).toHaveText([
       /^BilanA4 portrait, modifiée à 08:42/,
       /^Plus ancienA4 portrait, modifiée le 1er janvier 2026 à 00:30/,
@@ -519,7 +552,7 @@ test.describe('the library', () => {
     service.fate = ({ name }) => (name === 'POST /' ? answer.promise : 'served');
     await page.getByRole('combobox', { name: 'Format' }).selectOption('A3 paysage');
     await button(page, 'Page vide').dblclick();
-    await expect(page.getByRole('main').getByRole('status')).toHaveText('Création en cours…');
+    await says(page, 'Création en cours…');
     answer.resolve('served');
     await expect(page).toHaveURL(/\/e\/[0-9a-f-]{36}$/);
     expect(count(service, 'POST /')).toBe(1);
@@ -564,24 +597,29 @@ test.describe('the library', () => {
     page,
     service,
   }) => {
-    const [late, asked] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const [late, asked, answered] = Array.from({ length: 3 }, () => Promise.withResolvers<void>()) as [
+      PromiseWithResolvers<void>,
+      PromiseWithResolvers<void>,
+      PromiseWithResolvers<void>,
+    ];
     let first = true;
-    await page.route('**/api/definitions', async (route) => {
+    await page.route(/\/api\/definitions(\?|$)/, async (route) => {
       if (route.request().method() !== 'GET' || !first) return route.fallback();
       first = false;
       const response = await route.fetch();
       asked.resolve();
       await late.promise;
-      await route.fulfill({ response });
+      // The page may have given it up for the newer one.
+      await route.fulfill({ response }).catch(() => {});
+      answered.resolve();
     });
     await signedIn(page);
     await asked.promise;
     service.fate = ({ name }) => (name === 'POST /' ? 'lost' : 'served');
     await press(page, 'Page vide');
     await expect(page.getByRole('link', { name: 'Sans titre' })).toBeVisible();
-    const answered = page.waitForResponse((response) => response.request().method() === 'GET');
     late.resolve();
-    await (await answered).finished();
+    await answered.promise;
     await page.waitForTimeout(200);
     await expect(page.getByRole('alert')).toContainText('existe peut-être déjà');
     await expect(page.getByRole('link', { name: 'Sans titre' })).toBeVisible();
@@ -602,35 +640,6 @@ test.describe('the library', () => {
     await expect(page.getByText(/existe peut-être déjà/)).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(1);
   });
-  test('a removal under way is said, and is not cancelled', async ({ page, service }) => {
-    await signedIn(page);
-    await press(page, 'Supprimer « Bilan »');
-    const answer = Promise.withResolvers<'served'>();
-    service.fate = ({ name }) => (name === 'DELETE' ? answer.promise : 'served');
-    const dialog = page.getByRole('dialog');
-    await dialog.getByRole('button', { name: 'Supprimer' }).press('Enter');
-    await expect(dialog.getByRole('status')).toHaveText('Suppression en cours…');
-    await dialog.getByRole('button', { name: 'Annuler' }).press('Enter');
-    await expect(dialog).toBeVisible();
-    answer.resolve('served');
-    await expect(dialog).toHaveCount(0);
-  });
-  test('a creation under way does not hold the dialog of a removal', async ({ page, service }) => {
-    await signedIn(page);
-    const answer = Promise.withResolvers<'served'>();
-    service.fate = ({ name }) => (name === 'POST /' ? answer.promise : 'served');
-    await press(page, 'Page vide');
-    await press(page, 'Supprimer « Bilan »');
-    const dialog = page.getByRole('dialog');
-    await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
-    await press(page, 'Supprimer « Bilan »');
-    await dialog.getByRole('button', { name: 'Supprimer' }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Bilan' })).toHaveCount(0);
-    answer.resolve('served');
-    await expect(heading(page)).toHaveText('Éditeur');
-  });
   test('a title of spaces still has a name, and a long word stays inside', async ({ page, service }) => {
     service.seed(ID, titled('   '));
     const long = '00000000-0000-4000-8000-000000000002';
@@ -639,15 +648,12 @@ test.describe('the library', () => {
     await expect(page.getByRole('link', { name: 'Sans titre' })).toBeVisible();
     await expect(button(page, 'Supprimer « Sans titre »')).toBeVisible();
     await page.setViewportSize({ width: 360, height: 700 });
+    const isWider = () =>
+      page.locator('main').evaluate((element) => element.scrollWidth > element.clientWidth);
+    expect(await isWider()).toBe(false);
     await press(page, `Supprimer « ${'m'.repeat(200)} »`);
-    const dialog = page.getByRole('dialog');
-    const isWider = (selector: string) =>
-      page.locator(selector).evaluate((element) => element.scrollWidth > element.clientWidth);
-    expect(await isWider('[role=dialog]')).toBe(false);
-    await dialog.getByRole('button', { name: 'Supprimer' }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole('main').getByRole('status')).toContainText('est supprimée');
-    expect(await isWider('main')).toBe(false);
+    await says(page, /mmm » : déplacée dans la corbeille/);
+    expect(await isWider()).toBe(false);
   });
   test.describe('late in the evening', () => {
     test.use({ fixedClock: false });
@@ -658,24 +664,6 @@ test.describe('the library', () => {
       await page.clock.runFor(70_000);
       await says(page, /modifiée le 15 janvier 2026 à 08:42/);
     });
-  });
-  test('removes one, once confirmed, with the keyboard only', async ({ page, service }) => {
-    await signedIn(page);
-    const remove = button(page, 'Supprimer « Bilan »');
-    await remove.press('Enter');
-    const dialog = page.getByRole('dialog', { name: 'Supprimer cette infographie ?' });
-    await expect(dialog).toContainText('« Bilan » disparaîtra');
-    await expectAccessible(page);
-    await page.keyboard.press('Escape');
-    await expect(remove).toBeFocused();
-    expect(service.definitions.size).toBe(1);
-    await page.keyboard.press('Enter');
-    await dialog.getByRole('button', { name: 'Supprimer' }).press('Enter');
-    await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole('main').getByRole('status')).toHaveText('« Bilan » est supprimée.');
-    await expect(remove).toHaveCount(0);
-    await expect(heading(page)).toBeFocused();
-    expect(service.definitions.size).toBe(0);
   });
   test('says that the service is silent, then reads again', async ({ page, service }) => {
     service.fate = () => 'unreachable';
@@ -689,20 +677,6 @@ test.describe('the library', () => {
     await expect(page.getByRole('alert')).toHaveCount(0);
     // Its button is gone.
     await expect(heading(page)).toBeFocused();
-  });
-  test('gives the oldest ones on request', async ({ page, service }) => {
-    for (let i = 0; i < 60; i++) {
-      const id = `00000000-0000-4000-9000-0000000000${i + 10}`;
-      service.seed(id, titled(`Fiche ${i}`));
-      service.find(id).updatedAt = new Date(Date.UTC(2025, 0, 1, 0, i)).toISOString();
-    }
-    await signedIn(page);
-    const links = page.getByRole('listitem').getByRole('link');
-    await expect(links).toHaveCount(50);
-    await press(page, 'Afficher la suite');
-    await expect(links).toHaveCount(61);
-    await expect(links.last()).toHaveText('Fiche 0');
-    await expect(button(page, 'Afficher la suite')).toHaveCount(0);
   });
 });
 

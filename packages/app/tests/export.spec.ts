@@ -3,7 +3,7 @@ import { apiErrorCodeSchema, exportRequestSchema } from '@mapstudio/core';
 import type { Page, Request, Route } from '@playwright/test';
 import { blockOf, lineOf, paragraphOf, textOf } from '../../render/src/testing/documents.ts';
 import { texts } from '../src/texts.ts';
-import { expect, expectAccessible, test } from './fixtures.ts';
+import { expect, expectAccessible, listbox, test } from './fixtures.ts';
 import type { Kit } from './pages/export.tsx';
 
 const ROUTE = '**/api/definitions/*/exports';
@@ -59,9 +59,9 @@ const openAddresses = (page: Page) =>
   page.evaluate(() => (window as unknown as { open: Set<string> }).open.size);
 async function choose(page: Page, name: RegExp) {
   await dialog(page)
-    .getByRole('button', { name: /Fichier/ })
+    .getByRole('combobox', { name: /Fichier/ })
     .click();
-  await page.getByRole('option', { name }).click();
+  await listbox(page).getByRole('option', { name }).click();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -94,12 +94,12 @@ test.describe('the file', () => {
     const files = await watchFiles(page);
     await page.route(ROUTE, (route) => give(route));
     await dialog(page)
-      .getByRole('button', { name: /Fichier/ })
+      .getByRole('combobox', { name: /Fichier/ })
       .click();
-    await expect(page.getByRole('option')).toHaveText([
+    await expect(listbox(page).getByRole('option')).toHaveText([
       ...[/^PDF, pour/, /^PDF accessible/, /^PDF pour un imprimeur/, /^PNG/, /^SVG/],
     ]);
-    await page.getByRole('option', { name: /^PNG/ }).click();
+    await listbox(page).getByRole('option', { name: /^PNG/ }).click();
     await button(page, 'Exporter').click();
     await expect.poll(() => files).toEqual(['Bilan ateliers 2025.png']);
     await choose(page, /^SVG/);
@@ -229,7 +229,6 @@ test.describe('a page that is not ready', () => {
       problem('missing-source', 'Atelier'),
       problem('missing-map'),
       problem('map-overlap'),
-      problem('not-drawn'),
     ];
     const warnings = [problem('no-data', '', 'visits'), problem('missing-alt', '', 'visits')];
     await set(page, { problems: [...blocking, ...warnings] });
@@ -247,7 +246,6 @@ test.describe('a page that is not ready', () => {
       /^Bloc Réparations : .*« Atelier ».* Ajoutez/,
       /^Bloc Réparations : .*carte.* Retirez/,
       /^Bloc Réparations : .*sur une carte et sous une autre.* Déplacez/,
-      /^Bloc Réparations : .*ce type de bloc.* Retirez/,
     ]);
     await expect(notes.getByRole('listitem')).toHaveText([
       /^Bloc Visites : aucune donnée.* Vérifiez/,
@@ -448,11 +446,17 @@ test.describe('a failure', () => {
     unavailable: /Réessayez dans un instant/,
     unreadable: /Signalez-la/,
     'export-quota': /Revenez demain/,
-    'asset-quota': /Prévenez la personne/,
+    'assistant-quota': /Revenez demain/,
+    'asset-quota': /place permise.* Prévenez la personne/,
+    'asset-count': /200 images.* Prévenez la personne/,
     busy: /Réessayez dans quelques secondes/,
     'export-timeout': /Retirez des blocs/,
     unsupported: /Choisissez un autre/,
     'map-refused': /cartes.* trop lourdes.* Simplifiez/,
+    'in-use': /sert encore ailleurs\. Rechargez/,
+    'storage-quota': /fichiers gardés.* Prévenez la personne/,
+    'job-running': /Attendez sa fin ou annulez-le/,
+    'jobs-off': /Demandez-les à la personne/,
     'style-refused': /gestionnaire.* Changez son style ou retirez-la/,
   };
   test('says what to do next, for every code', async ({ page }) => {
@@ -542,19 +546,19 @@ test.describe('the dialog', () => {
   test('is accessible, closed list and open list', async ({ page }) => {
     await expectAccessible(page);
     await dialog(page)
-      .getByRole('button', { name: /Fichier/ })
+      .getByRole('combobox', { name: /Fichier/ })
       .click();
-    await expect(page.getByRole('listbox')).toBeVisible();
+    await expect(listbox(page)).toBeVisible();
     await expectAccessible(page);
     // Of the list only.
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('listbox')).toBeHidden();
+    await expect(listbox(page)).toBeHidden();
     await expect(dialog(page)).toBeVisible();
   });
   test('takes the focus, lets it go, and gives it back', async ({ page }) => {
     await expect(dialog(page).getByRole('heading', { name: 'Exporter la page' })).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(dialog(page).getByRole('button', { name: /Fichier/ })).toBeFocused();
+    await expect(dialog(page).getByRole('combobox', { name: /Fichier/ })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(button(page, 'Fermer')).toBeFocused();
     await page.keyboard.press('Tab');
@@ -579,7 +583,10 @@ test.describe('the dialog', () => {
     await set(page, { problems: [problem('no-data')] });
     await button(page, 'Exporter').click();
     await expect.poll(() => routes.length).toBe(1);
-    const targets = await dialog(page).getByRole('button').all();
+    const targets = [
+      ...(await dialog(page).getByRole('button').all()),
+      ...(await dialog(page).getByRole('combobox').all()),
+    ];
     expect(targets).toHaveLength(4);
     for (const target of targets) {
       const box = await target.boundingBox();

@@ -3,6 +3,7 @@ import {
   hexColorSchema,
   idSchema,
   isoDateSchema,
+  MAX_DEFINITION_VALUES,
   rectSchema,
   refSchema,
   rotationSchema,
@@ -17,6 +18,7 @@ import {
   periodSchema,
 } from './data.ts';
 import { formatIdSchema } from './format.ts';
+import { mapContentSchema } from './map.ts';
 import { richTextSchema, textRoleSchema } from './text.ts';
 import { z } from './zod.ts';
 
@@ -25,7 +27,7 @@ declare const URL: new (url: string) => { username: string; password: string };
 
 // Any added, changed or removed field raises this number and adds a migration: an older version of the
 // application then answers `too-recent` instead of `invalid`, and leaves the work untouched.
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 4;
 
 export const slotIdSchema = z.enum(['banner', 'hero', 'main', 'side', 'footer']);
 export type SlotId = z.infer<typeof slotIdSchema>;
@@ -153,8 +155,12 @@ export const paintSchema = z.discriminatedUnion('kind', [
 ]);
 export type Paint = z.infer<typeof paintSchema>;
 
-const MAX_TABLES = 10;
-const MAX_TABLES_LENGTH = 300_000;
+export const MAX_TABLES = 10;
+export const MAX_TABLES_LENGTH = 300_000;
+/** Of a page. The editor and the service refuse one more. Not the schema: what has more must still open. */
+export const MAX_MAPS = 4;
+// Of the drawings of all the layers, as JSON: some hundred styles of seven classes.
+const MAX_RENDERERS_LENGTH = 200_000;
 // Entered by hand: the only data allowed in a definition. Its source and its date are required.
 export const typedTableSchema = z.strictObject({
   id: idSchema,
@@ -210,21 +216,7 @@ export const blockSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...base,
     type: z.literal('map'),
-    // Item identifier of the web map in the target Portal.
-    webmap: z
-      .string()
-      .regex(/^[0-9a-f]{32}$/)
-      .nullable(),
-    style: refSchema.nullable(),
-    extent: z.union([
-      z.literal('auto'),
-      z.strictObject({
-        x: z.number(),
-        y: z.number(),
-        wkid: z.int().positive(),
-        scale: z.number().positive(),
-      }),
-    ]),
+    ...mapContentSchema.shape,
   }),
   z.strictObject({
     ...base,
@@ -288,6 +280,8 @@ export type BlockOf<T extends BlockType> = Extract<Block, { type: T }>;
 export const pageSchema = z.strictObject({ id: idSchema, blocks: z.array(blockSchema).max(200) });
 export type Page = z.infer<typeof pageSchema>;
 
+export const MAX_PAGES = 4;
+
 export const definitionSchema = bounded(
   z
     .strictObject({
@@ -308,8 +302,7 @@ export const definitionSchema = bounded(
       }),
       template: z.strictObject({ ref: refSchema, density: z.union([z.literal('auto'), densitySchema]) }),
       tables: z.array(typedTableSchema).max(MAX_TABLES),
-      // Exactly one page until multi-page documents exist.
-      pages: z.array(pageSchema).length(1),
+      pages: z.array(pageSchema).min(1).max(MAX_PAGES),
       refresh: z.strictObject({ every: z.enum(['month', 'quarter', 'half-year', 'year']).nullable() }),
       export: z.strictObject({
         formats: z
@@ -342,11 +335,41 @@ export const definitionSchema = bounded(
       });
       if (length > MAX_TABLES_LENGTH) refuse('the tables are too long', ['tables']);
       const seen = new Set<string>();
+      const pageIds = new Set<string>();
+      let hasSummary = false;
+      let drawn = 0;
       definition.pages.forEach((page, p) => {
+        if (pageIds.has(page.id)) refuse('duplicate page id', ['pages', p, 'id']);
+        pageIds.add(page.id);
+        const maps = page.blocks.filter((block) => block.type === 'map');
         page.blocks.forEach((block, b) => {
           const path = ['pages', p, 'blocks', b];
           if (seen.has(block.id)) refuse('duplicate block id', [...path, 'id']);
           seen.add(block.id);
+          if (block.type === 'text' && (block.role === 'summary' || block.role === 'method')) {
+            const at = [...path, 'role'];
+            if (block.mode === 'locked') refuse('only written by the application', at);
+            if (block.role === 'summary' && hasSummary) refuse('another summary', at);
+            hasSummary ||= block.role === 'summary';
+          }
+          if (block.type === 'map') {
+            const { link } = block;
+            // Never a chain: each map is linked to one that stands by itself.
+            if (link && !maps.some((map) => map !== block && map.id === link.block && !map.link))
+              refuse('not another map that is linked to none', [...path, 'link', 'block']);
+            block.layers.forEach(({ style }, l) => {
+              const before = drawn;
+              if (style) drawn += JSON.stringify(style.renderer).length;
+              if (before <= MAX_RENDERERS_LENGTH && drawn > MAX_RENDERERS_LENGTH)
+                refuse('the drawings of the layers are too long', [
+                  ...path,
+                  'layers',
+                  l,
+                  'style',
+                  'renderer',
+                ]);
+            });
+          }
           if (!('data' in block) || block.data.from !== 'table') return;
           const { data } = block;
           const table = tables.get(data.table);
@@ -363,10 +386,12 @@ export const definitionSchema = bounded(
         });
       });
     }),
+  MAX_DEFINITION_VALUES,
 );
 export type Definition = z.infer<typeof definitionSchema>;
 
-export const pageOf = (definition: Definition): Page => definition.pages[0] as Page;
+/** The first one by default. `index` is one of its pages. */
+export const pageOf = (definition: Definition, index = 0): Page => definition.pages[index] as Page;
 
 export function newDefinition(
   pageId: string,

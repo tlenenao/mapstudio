@@ -95,6 +95,8 @@ export const texts = {
     takeBack: 'Reprendre ma saisie',
     takenBack: 'Votre saisie est de nouveau dans le formulaire.',
     notLoaded: 'Le formulaire n’a pas pu être chargé. Rechargez la page : ce que vous avez saisi est gardé.',
+    raisedThreshold:
+      'Ce seuil s’appliquera aussi aux infographies existantes, dès leur prochaine ouverture. Les fichiers déjà exportés ne changent pas.',
     noSubject: 'Aucun sujet n’est proposé : publiez d’abord un sujet dans l’onglet « Sujets ».',
     subjectsNotLoaded: 'Les sujets n’ont pas pu être lus : écrivez l’identifiant du sujet, ou réessayez.',
   },

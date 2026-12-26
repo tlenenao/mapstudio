@@ -1,24 +1,31 @@
 import { frozenLayoutOf, pageOf, prepareBlocks } from '@mapstudio/core';
-import { memo, type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
+import { lazy, memo, type ReactNode, Suspense, useLayoutEffect, useMemo, useState } from 'react';
 import { useLocation, useParams } from 'wouter';
 import { useStore } from 'zustand';
 import { mayWork } from '../blocks/SidePanel.tsx';
 import type { DataSession } from '../data/open.ts';
 import { retryFailed, useBlockData, useVersions } from '../data/useBlockData.ts';
 import { Account } from '../editor/Account.tsx';
+import { ActionsButton } from '../editor/ActionsButton.tsx';
 import { EditorScreen } from '../editor/EditorScreen.tsx';
 import styles from '../editor/editor.module.css';
 import { createEditorStore } from '../editor/store.ts';
+import { noteOpen } from '../measures.ts';
 import type { Composition } from '../page/compose.ts';
 import { type SaveView, type Saving, useSync } from '../persistence/useSync.ts';
 import { Unavailable, useAnswer } from '../SignedIn.tsx';
 import { SaveStatus } from '../save/SaveStatus.tsx';
-import { isKept } from '../save/status.ts';
+import { isGone, isKept } from '../save/status.ts';
 import type { Session } from '../session.ts';
+import { BrowserNotice } from '../shell/BrowserNotice.tsx';
 import { texts } from '../texts.ts';
+
+// Only for who may not write.
+const Reader = lazy(() => import('../reader/Reader.tsx'));
 
 /** One definition, from its opening to the next one, which takes a new `key`. Not rendered at each step of a save. */
 const Page = memo(function Page({
+  id,
   saving,
   content,
   readOnly,
@@ -27,6 +34,7 @@ const Page = memo(function Page({
   account,
   onExportLost,
 }: {
+  id: string;
   saving: Saving;
   content: NonNullable<SaveView['content']>;
   readOnly: boolean;
@@ -54,13 +62,15 @@ const Page = memo(function Page({
   const results = useBlockData(data, definition);
   const versions = useVersions(data, definition);
   const [onComposed] = useState(() => (composition: Composition) => {
+    noteOpen();
     // The page of an older definition, or without the lines of its data yet: what is saved is better.
     const isPartial = composition.problems.some((problem) => problem.kind === 'loading' || mayWork(problem));
     if (isPartial || composition.definition !== store.getState().history.definition) return;
-    saving.composed(frozenLayoutOf(composition.document));
+    saving.composed(frozenLayoutOf(composition.document, composition.definition));
   });
   return (
     <EditorScreen
+      definitionId={id}
       store={store}
       settings={data.settings}
       session={data}
@@ -78,7 +88,8 @@ const Page = memo(function Page({
   );
 });
 
-function Opened({ id, session: { auth }, data }: { id: string; session: Session; data: DataSession }) {
+function Opened({ id, session, data }: { id: string; session: Session; data: DataSession }) {
+  const { auth } = session;
   const [, navigate] = useLocation();
   const { saving, view } = useSync(id, auth);
   const state = auth.getState();
@@ -86,18 +97,33 @@ function Opened({ id, session: { auth }, data }: { id: string; session: Session;
   const account = useMemo(() => <Account auth={auth} isKept={kept} />, [auth, kept]);
   // Said here: this outlives the page, and the dialog that went with it.
   const [isExportLost, setExportLost] = useState(false);
+  // The service says the same of an infographic to read only, for who asks to write, and of one that does not exist.
+  const [unread, setUnread] = useState<string | null>(null);
+  const isRefused = view?.phase === 'failed' ? view.failure === 'not-found' : !!view && isGone(view);
+  if (view && isRefused && view.state.pending === 0 && unread !== id)
+    return (
+      <Suspense fallback={<p role="status">{texts.loading}</p>}>
+        <Reader key={id} id={id} data={data} account={account} onGone={() => setUnread(id)} />
+      </Suspense>
+    );
   return (
     <div className={styles.editor}>
-      <SaveStatus
-        saving={saving}
-        view={view}
-        onCopied={(copy) => navigate(`/e/${copy}`)}
-        message={isExportLost ? texts.export.lost : ''}
-        onMessageClosed={() => setExportLost(false)}
-      />
+      <BrowserNotice />
+      <div className={styles.top}>
+        <SaveStatus
+          saving={saving}
+          view={view}
+          onCopied={(copy) => navigate(`/e/${copy}`)}
+          message={isExportLost ? texts.export.lost : ''}
+          onMessageClosed={() => setExportLost(false)}
+        />
+        {/* Not in the page: a restoration opens it again, and its panel must stay to undo it. */}
+        {saving && view?.content && <ActionsButton key={id} id={id} session={session} saving={saving} />}
+      </div>
       {saving && view?.content ? (
         <Page
           key={view.content.key}
+          id={id}
           saving={saving}
           content={view.content}
           readOnly={view.state.readOnly}

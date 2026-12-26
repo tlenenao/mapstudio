@@ -22,6 +22,7 @@ import {
 import { hashKey, type UseQueryOptions, useQueries } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { shallow } from 'zustand/shallow';
+import { note } from '../measures.ts';
 import { ApiFailure, createRequest } from '../persistence/api.ts';
 import { texts } from '../texts.ts';
 import { type Ask, asksOf, type BlockData, isData, type Loaded, shownIn } from './bindings.ts';
@@ -53,6 +54,18 @@ const TOGETHER: Query<Pick<typeof import('./together.ts'), 'togetherOf'>> = {
     ),
   staleTime: Number.POSITIVE_INFINITY,
   gcTime: Number.POSITIVE_INFINITY,
+};
+
+// The same for the tables typed on the page, which few pages have.
+const TYPED: Query<Pick<typeof import('./typed.ts'), 'typedOf'>> = {
+  ...{ queryKey: ['typed'], staleTime: Number.POSITIVE_INFINITY, gcTime: Number.POSITIVE_INFINITY },
+  queryFn: () =>
+    import('./typed.ts').then(
+      ({ typedOf }) => ({ typedOf }),
+      () => {
+        throw new DataError('unreachable');
+      },
+    ),
 };
 
 /** What is asked cannot be computed: the same question has the same answer. */
@@ -123,8 +136,8 @@ export const todayIn = (timeZone: string): Temporal.PlainDate =>
 
 const dataBlocksOf = (definition: Definition) => pageOf(definition).blocks.filter(isData);
 
-/** `retired`: the whole indicator is no longer offered. */
-type Version = { indicator: Indicator; retired: boolean };
+/** `retired`: the whole indicator is no longer offered. `isRaised`: a later version made it hide more. */
+type Version = { indicator: Indicator; retired: boolean; isRaised: boolean };
 const VERSION_TIMEOUT_MS = 10_000;
 /** The one that `id@version` names, whatever was published since. Null: the service does not know it. */
 async function readVersion(auth: Auth, ref: string, signal: AbortSignal): Promise<Version | null> {
@@ -133,10 +146,10 @@ async function readVersion(auth: Auth, ref: string, signal: AbortSignal): Promis
     const response = await request('GET', `/api/catalogue/indicator/${ref.replace('@', '/')}`, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(VERSION_TIMEOUT_MS)]),
     });
-    const { content, retired } = await response.json();
+    const { content, retired, raisedThreshold } = await response.json();
     const indicator = catalogueContentSchemas.indicator.parse(content);
     if (`${indicator.id}@${indicator.version}` !== ref) throw new ApiFailure('unavailable');
-    return { indicator, retired: retired === true };
+    return { indicator, retired: retired === true, isRaised: raisedThreshold === true };
   } catch (error) {
     // Cut midway, or of another shape: not an answer of the service.
     if (!(error instanceof ApiFailure)) throw new ApiFailure('unavailable');
@@ -164,7 +177,7 @@ export function useVersions(session: DataSession, definition: Definition): Reado
       return {
         queryKey: ['version', ref],
         queryFn: ({ signal }: { signal: AbortSignal }) => readVersion(session.auth, ref, signal),
-        // It never changes: once for the session.
+        // Once for the session. Only a raised threshold changes it: the next loading of the page takes it.
         staleTime: Number.POSITIVE_INFINITY,
         gcTime: Number.POSITIVE_INFINITY,
         // Whatever failed: once more alone, then on return to the tab or on demand.
@@ -176,7 +189,7 @@ export function useVersions(session: DataSession, definition: Definition): Reado
   const now = new Map(
     refs.map((ref, i): [string, VersionState] => {
       const indicator = offered[i];
-      if (indicator) return [ref, { status: 'ready', indicator, retired: false }];
+      if (indicator) return [ref, { status: 'ready', indicator, retired: false, isRaised: false }];
       const { data, error } = read[i] ?? {};
       if (data) return [ref, { status: 'ready', ...data }];
       if (data === null)
@@ -263,10 +276,14 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
       queryKey: isReference
         ? referenceKey(indicator, request, scope, fingerprint)
         : queryKey(indicator, request, scope, fingerprint, keys),
-      queryFn: ({ signal }) =>
-        isReference
-          ? data.reference(indicator, request, scope, signal)
-          : data.run(indicator, request, scope, signal, keys),
+      queryFn: async ({ signal }) => {
+        const start = performance.now();
+        const answer = isReference
+          ? await data.reference(indicator, request, scope, signal)
+          : await data.run(indicator, request, scope, signal, keys);
+        note('query', performance.now() - start);
+        return answer;
+      },
       // The fingerprint is a part of the key: it alone says that a result is out of date.
       staleTime: Number.POSITIVE_INFINITY,
     };
@@ -348,6 +365,7 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   );
 
   const [masking = null] = useShared(session, [asked.some(({ role }) => role === 'with') ? TOGETHER : null]);
+  const [typing] = useShared(session, [blocks.some(({ data }) => data.from === 'table') ? TYPED : null]);
 
   // A tab that stays visible: one screen must not show two states of a layer. What is asked is the key, not the
   // definition, which changes at each edit. One renewal on its way serves the next questions too.
@@ -381,8 +399,15 @@ export function useBlockData(session: DataSession, definition: Definition): Resu
   };
   const now = blocks.map((block, i): [string, BlockData, string, boolean?] => {
     const { id, data } = block;
-    if (data.from === 'table')
-      return [id, { status: 'error', message: texts.data.typedTable, isLasting: true }, ''];
+    if (data.from === 'table') {
+      const loaded = typing?.data?.typedOf(block, definition);
+      if (loaded) return [id, { status: 'ready', loaded }, loaded.result.indicator];
+      return [
+        id,
+        typing?.error ? { status: 'error', message: messageOf(typing.error) } : { status: 'loading' },
+        '',
+      ];
+    }
     if (rooms.get(id) === 'none')
       return [id, { status: 'error', message: texts.data.tooManyMaps, isLasting: true }, ''];
     const states = asked.flatMap(({ block, role, indicator }, i) =>

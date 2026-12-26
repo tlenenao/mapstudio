@@ -1,18 +1,23 @@
+import type { Entity } from '@mapstudio/core';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import type { Shown } from './live.ts';
+import type { EntityPlace, SeenMap } from '../page/maps.ts';
 import type { MapSession } from './open.ts';
 
 // On demand: a page without a map never asks for it.
 export const loadMaps = () => import('./open.ts');
 const open = async (session: MapSession) => {
-  const kit = await loadMaps();
+  // The first page with a map is composed with the second one, which says by itself that it did not come.
+  const [kit] = await Promise.all([loadMaps(), import('../page/maps.ts').catch(() => {})]);
   return () => ({ ...kit, ...kit.openPageMaps(session) });
 };
 export type PageMaps = ReturnType<Awaited<ReturnType<typeof open>>>;
-const NONE: ReadonlyMap<string, Shown> = new Map();
+const NONE: ReadonlyMap<string, never> = new Map<string, never>();
 
-/** The maps of the page shown, once their code is there. `shown`: by block, what each one shows. */
-export function useMaps(session: MapSession | undefined, isWanted: boolean) {
+/**
+ * The maps of the page shown, once their code is there. `shown`: by block, what each one shows. `seen`: what each one
+ * says of itself. `place`: where the entity of the page is.
+ */
+export function useMaps(session: MapSession | undefined, isWanted: boolean, entity: Entity | null) {
   const [maps, setMaps] = useState<PageMaps | null>(null);
   const [failed, setFailed] = useState(false);
   const [tries, setTries] = useState(0);
@@ -36,8 +41,23 @@ export function useMaps(session: MapSession | undefined, isWanted: boolean) {
       setFailed(false);
     };
   }, [session, isWanted, tries]);
+  const [place, setPlace] = useState<EntityPlace | null>(null);
+  const [asks, setAsks] = useState(0);
+  useEffect(() => {
+    if (!maps || !session || !entity) return;
+    const stop = new AbortController();
+    void maps.placeOf(session, entity, stop.signal).then((found) => {
+      if (!stop.signal.aborted) setPlace(found);
+    });
+    return () => stop.abort();
+  }, [maps, session, entity, asks]);
   const live = maps?.live;
   const subscribe = useCallback((listener: () => void) => live?.subscribe(listener) ?? (() => {}), [live]);
   const shown = useSyncExternalStore(subscribe, () => live?.all() ?? NONE);
-  return { maps, shown, failed, retry: () => setTries((count) => count + 1) };
+  const seen: ReadonlyMap<string, SeenMap> = useSyncExternalStore(subscribe, () => live?.seen() ?? NONE);
+  const retry = () => {
+    if (failed) setTries((count) => count + 1);
+    else if (place?.status === 'failed') setAsks((count) => count + 1);
+  };
+  return { maps, shown, seen, place, failed, retry };
 }

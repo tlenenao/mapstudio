@@ -1,6 +1,7 @@
 import type { LayerFacts, MapExtent } from '@mapstudio/core';
 import { convert } from '@mapstudio/core';
 import type { MapState, OpenMap, openMap } from '@mapstudio/map';
+import type { SeenMap } from '../page/maps.ts';
 import { type MapProblem, mapTexts } from '../texts/map.ts';
 import type { Calm } from './calm.ts';
 
@@ -27,20 +28,31 @@ type Entry = {
   /** Of the page on the screen. */
   zoom: number;
   shown: Shown;
+  /** What it says of itself, since it was first open. The same one until something changes. */
+  seen: SeenMap | null;
+  /** Where it said it. */
+  spot: string;
   /** Of what is in the picture, then in the live map, then of what failed. */
   pictured: string | null;
   drawn: string | null;
   failed: string | null;
   map: OpenMap | null;
+  /** Another number at each change of the web map, of the filters, or of the data: never one that was used before. */
+  version: number;
+  /** That of the live map. */
+  drawnVersion: number;
 };
 type Job = () => Promise<void>;
 
 /** ADR-71: with more of them, a gesture is no longer smooth. */
 const MOST = 2;
+/** For the page to be composed with what a map says. Later than that, the map is only photographed twice. */
+const composing = () => new Promise<void>((resolve) => setTimeout(resolve, 100));
 const NOTHING: Shown = { picture: null, isLive: false, problem: null, lacks: [], lacksBackground: false };
 const keyOf = ({ wanted }: Entry) => JSON.stringify(wanted);
 // A picture is the same at any zoom of the page.
-const liveKeyOf = (entry: Entry) => `${entry.zoom} ${keyOf(entry)}`;
+// A filter put back is drawn again: the live map then always gets the last version.
+const liveKeyOf = (entry: Entry) => `${entry.zoom} ${entry.version} ${keyOf(entry)}`;
 const codeOf = (error: unknown): MapProblem => {
   const { code } = (error ?? {}) as { code?: string };
   return code && Object.hasOwn(mapTexts.problems, code) ? (code as MapProblem) : 'unreachable';
@@ -57,7 +69,15 @@ export type Live = ReturnType<typeof createLive>;
  * The maps of a page: at most two are live, those that the person chose last, and the others are pictures. One thing is
  * done at a time, and only when the person has finished what they are doing.
  */
-export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; calm: Calm }) {
+export function createLive({
+  maps,
+  calm,
+  composed = composing,
+}: {
+  maps: { openMap: typeof openMap };
+  calm: Calm;
+  composed?: () => Promise<void>;
+}) {
   const closed = new AbortController();
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
@@ -67,6 +87,7 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
   let mover: { id: string } | null = null;
   // Of the last one that asked to be moved.
   let turn = 0;
+  let versions = 0;
   // What is being done, and what gives it up.
   let doing: { entry: Entry; isDrawing: boolean; stop: AbortController } | null = null;
   // Resolved after each thing done.
@@ -74,8 +95,11 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
   let running: Promise<void> | null = null;
 
   let all: ReadonlyMap<string, Shown> = new Map();
+  let seen: ReadonlyMap<string, SeenMap> = new Map();
   const notify = () => {
     all = new Map([...entries].map(([id, { shown }]) => [id, shown]));
+    const now = new Map([...entries].flatMap(([id, { seen }]) => (seen ? [[id, seen] as const] : [])));
+    if (now.size !== seen.size || [...now].some(([id, one]) => seen.get(id) !== one)) seen = now;
     for (const listener of listeners) listener();
   };
   const say = (entry: Entry, changes: Partial<Shown>) => {
@@ -94,6 +118,30 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
     lacks: map.layers().flatMap(({ title, problem }) => (problem ? [{ title, problem }] : [])),
     lacksBackground: !map.hasBackground(),
   });
+  /** True: it says something new. Told with the next change of what is shown. */
+  function look(entry: Entry, map: OpenMap): boolean {
+    const { extent } = entry.wanted;
+    const spot = JSON.stringify([extent?.x, extent?.y]);
+    // A credit takes room from the map, whose scale then changes, and with it perhaps the layers to credit. Around the
+    // same place, one that was needed stays, or the two would change each other without end.
+    const before = entry.spot === spot ? (entry.seen?.attributions ?? []) : [];
+    entry.spot = spot;
+    const now: SeenMap = {
+      layers: map.layers().map((facts) => ({ facts, original: map.original(facts.key) })),
+      attributions: [...new Set([...before, ...map.attributions()])],
+      home: map.home(),
+    };
+    if (JSON.stringify(now) === JSON.stringify(entry.seen)) return false;
+    entry.seen = now;
+    return true;
+  }
+  /** The page is already drawn for another place: under it, this picture would lie. */
+  function drop(entry: Entry): void {
+    if (!entry.shown.picture) return;
+    forget(entry);
+    entry.pictured = null;
+    say(entry, { picture: null });
+  }
   const fail = (entry: Entry, error: unknown, key: string) => {
     entry.failed = key;
     say(entry, { problem: codeOf(error) });
@@ -114,7 +162,7 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
 
   async function photograph(entry: Entry, map: OpenMap, key: string): Promise<void> {
     const picture = URL.createObjectURL(await map.picture());
-    if (!isThere(entry)) return URL.revokeObjectURL(picture);
+    if (!isThere(entry) || keyOf(entry) !== key) return URL.revokeObjectURL(picture);
     forget(entry);
     entry.pictured = key;
     entry.failed = null;
@@ -151,9 +199,23 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
 
   const takePicture = (entry: Entry) => () =>
     during(entry, false, async (signal) => {
-      const key = keyOf(entry);
+      let key = keyOf(entry);
       try {
-        await borrow(entry, signal, (map) => photograph(entry, map, key));
+        await borrow(entry, signal, async (map) => {
+          for (;;) {
+            if (look(entry, map)) {
+              // The page makes room for the legend: the map is drawn at that size before its picture is taken.
+              notify();
+              await composed();
+              signal.throwIfAborted();
+            }
+            if (keyOf(entry) === key) break;
+            key = keyOf(entry);
+            fit(entry.places.picture, entry.wanted, 1);
+            await map.update(entry.wanted, signal);
+          }
+          await photograph(entry, map, key);
+        });
       } catch (error) {
         if (!signal.aborted) fail(entry, error, key);
       }
@@ -175,6 +237,7 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
     during(entry, true, async (signal) => {
       const key = keyOf(entry);
       const drawn = liveKeyOf(entry);
+      const drawnVersion = entry.version;
       const before = entry.map;
       fit(entry.places.live, entry.wanted, entry.zoom);
       try {
@@ -186,10 +249,15 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
         }
         // Shut meanwhile, to be opened again.
         if (!entry.map) return;
-        Object.assign(entry, { drawn, failed: null });
+        Object.assign(entry, { drawn, drawnVersion, failed: null });
+        look(entry, entry.map);
         say(entry, { ...lacksOf(entry.map), isLive: true, problem: null });
       } catch (error) {
-        if (!signal.aborted && isThere(entry) && entry.map === before) fail(entry, error, key);
+        if (signal.aborted || !isThere(entry) || entry.map !== before) return;
+        // Perhaps still at the place before.
+        shut(entry);
+        say(entry, { isLive: false });
+        fail(entry, error, key);
       }
     });
   function nextJob(): Job | null {
@@ -252,12 +320,23 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
     }
     if (entry) {
       // Nobody waits for the web map before.
-      if (doing?.entry === entry && entry.wanted.webmap !== wanted.webmap) doing.stop.abort();
+      const isOther = entry.wanted.webmap !== wanted.webmap;
+      if (doing?.entry === entry && isOther) doing.stop.abort();
+      const dataOf = ({ webmap, where }: Place) => JSON.stringify([webmap, where]);
+      if (dataOf(entry.wanted) !== dataOf(wanted)) entry.version = ++versions;
+      const before = keyOf(entry);
       Object.assign(entry, { places, wanted, zoom });
+      if (keyOf(entry) !== before) drop(entry);
+      if (isOther && entry.seen) {
+        // What the one before said would lie.
+        entry.seen = null;
+        notify();
+      }
     } else
       entries.set(id, {
-        ...{ id, places, wanted, zoom, shown: NOTHING },
+        ...{ id, places, wanted, zoom, shown: NOTHING, seen: null, spot: '' },
         ...{ pictured: null, drawn: null, failed: null, map: null },
+        ...{ version: ++versions, drawnVersion: 0 },
       });
     void run();
   }
@@ -276,8 +355,15 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
     /** Makes a map live, or keeps it so. Resolves once it is, or has failed: the other maps may not be ready. */
     activate,
     shownOf: (id: string): Shown => entries.get(id)?.shown ?? NOTHING,
+    /** What the page asks for, drawn or not yet. `version` changes with the data. Undefined: the block is gone. */
+    dataOf(id: string): { webmap: string | null; version: number } | undefined {
+      const entry = entries.get(id);
+      return entry && { webmap: entry.wanted.webmap, version: entry.version };
+    },
     /** By block. The same one until something changes. */
     all: () => all,
+    /** By block, what each map says of itself, once it was open. The same one until something changes. */
+    seen: () => seen,
     pictureOf: (id: string): string | null => entries.get(id)?.shown.picture ?? null,
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
@@ -304,10 +390,11 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
         if (!entry) return;
         const { wanted } = entry;
         const extent = { x, y, wkid, scale };
-        // Before the page asks for it: the map is there already.
+        // Before the page asks for it: the map is there already. It may still lack another change of the page.
+        const hasAll = entry.drawn === liveKeyOf(entry);
         entry.wanted = { ...wanted, extent };
-        entry.drawn = liveKeyOf(entry);
-        if (onMove(extent)) return;
+        if (hasAll) entry.drawn = liveKeyOf(entry);
+        if (onMove(extent)) return drop(entry);
         entry.wanted = wanted;
         void run();
       });
@@ -318,7 +405,7 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
       const entry = entries.get(id);
       if (!entry) return;
       shut(entry);
-      Object.assign(entry, { failed: null, pictured: null });
+      Object.assign(entry, { failed: null, pictured: null, version: ++versions });
       say(entry, { isLive: false, problem: null, lacks: [], lacksBackground: false });
       await run();
     },
@@ -336,20 +423,27 @@ export function createLive({ maps, calm }: { maps: { openMap: typeof openMap }; 
           shut(entry);
           say(entry, { isLive: false });
           fail(entry, { code: 'context-lost' }, keyOf(entry));
-        } else say(entry, lacksOf(entry.map));
+        } else {
+          look(entry, entry.map);
+          say(entry, lacksOf(entry.map));
+        }
       }
     },
     /** A move that still slides ends now, before what comes next. */
     settle(): void {
       if (mover) entries.get(mover.id)?.map?.settle();
     },
-    /** The live map of a block, or one opened for this work only, at its turn. */
-    withMap<T>(id: string, use: (map: OpenMap) => Promise<T>): Promise<T> {
+    /** The live map of a block, or one opened for this work only, at its turn. `version`: that of its data. */
+    withMap<T>(id: string, use: (map: OpenMap, version: number) => Promise<T>): Promise<T> {
       const { promise, resolve, reject } = Promise.withResolvers<T>();
       const work = async () => {
         const entry = entries.get(id);
         if (!entry) return reject(new Error('No such map'));
-        await (entry.map ? use(entry.map) : borrow(entry, closed.signal, use)).then(resolve, reject);
+        const { map, version, drawnVersion } = entry;
+        await (map
+          ? use(map, drawnVersion)
+          : borrow(entry, closed.signal, (opened) => use(opened, version))
+        ).then(resolve, reject);
       };
       borrowers.push(work);
       void run();

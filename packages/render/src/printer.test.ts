@@ -3,7 +3,6 @@ import { getEventListeners } from 'node:events';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Worker } from 'node:worker_threads';
 import { deflateSync } from 'node:zlib';
 import { convert, MAX_FILE_BYTES } from '@mapstudio/core';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, type PDFRef, PDFString } from 'pdf-lib';
@@ -11,6 +10,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { blackenPdf, pageDrawing } from './printer/black.ts';
 import { DEFAULT_PROFILE, printerOptions } from './printer/intent.ts';
 import { prepare, toPrinterPdf } from './printer.ts';
+import { nextChild } from './testing/child.ts';
 import { documentOf } from './testing/documents.ts';
 import { HEADER, printerPdf, sheetPdf } from './testing/printer-pdf.ts';
 
@@ -283,7 +283,7 @@ test('a page that takes too much memory is refused, before and after the convers
     refusal,
   );
 }, 60_000);
-test('a page with more open states than any drawing is refused, from its thread too', async () => {
+test('a page with more open states than any drawing is refused, from its process too', async () => {
   const sheet = await sheetPdf({ size, content: `${'q '.repeat(4_000_000)}${'Q '.repeat(4_000_000)}` });
   await expect(toPrinterPdf(making, await sheet.save(), document)).rejects.toMatchObject({
     message: expect.stringContaining('too many'),
@@ -317,25 +317,23 @@ test('a result that Ghostscript made too long is refused, packed or by its size'
   await expect(toPrinterPdf(making, printed, document)).rejects.toMatchObject({ statusCode: 413 });
   expect(await readdir(join(folder, 'tmp'))).toEqual([]);
 }, 60_000);
-test('stops its thread at the signal', async () => {
+test('stops its process at the signal', async () => {
   // Each digit starts a number that is read to the end again: more than 10 s.
   const printed = await (await sheetPdf({ size })).save();
   const endless = Buffer.concat([printed, Buffer.alloc(40_000, '1'), Buffer.from('\n%%EOF')]);
-  const started = new Promise<Worker>((resolve) => process.once('worker', resolve));
+  const started = nextChild();
   const stop = new AbortController();
   const late = new Error('too long');
   setTimeout(() => stop.abort(late), 1000);
   const start = performance.now();
   await expect(toPrinterPdf(stop, endless, document)).rejects.toBe(late);
   expect(performance.now() - start).toBeLessThan(5000);
-  expect((await started).threadId).toBe(-1);
+  expect((await started).signalCode).toBe('SIGKILL');
 }, 60_000);
-test('says so when its thread ends by itself', async () => {
-  process.once('worker', (worker) => worker.terminate());
+test('refuses the file when its process is killed', async () => {
+  void nextChild().then((child) => child.kill());
   const printed = await (await sheetPdf({ size })).save();
-  await expect(toPrinterPdf(making, printed, document)).rejects.toThrow(
-    'The thread of the printer PDF stopped',
-  );
+  await expect(toPrinterPdf(making, printed, document)).rejects.toMatchObject({ statusCode: 422 });
 });
 test('leaves nothing on a signal that goes on', async () => {
   const { signal } = new AbortController();

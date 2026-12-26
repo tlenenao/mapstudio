@@ -32,6 +32,7 @@ const versionSchema = entrySchema.extend({
     .regex(/^[1-9]\d{0,5}$/)
     .transform(Number),
 });
+const readSchema = z.strictObject({ published: z.literal('true').optional() });
 const kindOf = (request: FastifyRequest) => parse(kindSchema, request.params, 'not-found').kind;
 
 type Path = readonly PropertyKey[];
@@ -85,7 +86,10 @@ export function catalogueRoutes(
   }));
   app.get('/catalogue/:kind/:id/:version', async (request) => {
     const { kind, id, version } = parse(versionSchema, request.params, 'not-found');
-    return catalogue.read(kind, id, version, request.log);
+    const asPublished = parse(readSchema, request.query).published !== undefined;
+    // Nobody else needs it, and a page drawn with it would show what is hidden since.
+    if (asPublished && !request.user.rights.includes(NEEDED[kind])) throw new ApiFailure('forbidden');
+    return catalogue.read(kind, id, version, request.log, asPublished);
   });
   app.post('/catalogue/:kind', { onRequest }, async (request) => {
     const kind = kindOf(request);

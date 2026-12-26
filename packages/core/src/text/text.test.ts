@@ -6,16 +6,20 @@ import {
   computedDocumentSchema,
   contrastRatio,
   DEFAULT_THEME,
+  type Definition,
   type FrozenLine,
   type FrozenParagraph,
   frozenLayoutSchema,
+  newDefinition,
   type PageTheme,
   type Paragraph,
+  pageOf,
   type TextRole,
   type TextRun,
 } from '../schema/index.ts';
 import { DEFAULT_CHARTER, SKINS, themeOf } from '../theme/index.ts';
 import {
+  authoredLayout,
   canReuse,
   frozenLayoutOf,
   hyphenate,
@@ -532,13 +536,14 @@ describe('savedLines', () => {
 
 describe('frozenLayoutOf', () => {
   const withParagraphs = (paragraphs: FrozenParagraph[]): ComputedDocument => ({
-    version: 1,
+    version: 2,
     title: 'Bilan',
     language: 'fr',
     bleed: 0,
     theme: DEFAULT_THEME,
     pages: [
       {
+        title: 'Page 1',
         format: 'a4-portrait',
         blocks: [
           {
@@ -571,12 +576,23 @@ describe('frozenLayoutOf', () => {
       },
     ],
     files: [],
-    metadata: { author: '', date: '2026-01-15T10:00:00Z', revision: 1 },
+    metadata: { author: '', date: '2026-01-15T10:00:00Z', revision: 1, sources: [], dataDate: null },
   });
   const one = (key: string): FrozenParagraph => ({ tag: 'p', style: body, y: 0, key, ...frozen });
+  const said = (text: string): FrozenParagraph => ({ ...one('said'), lines: [line([{ text }], 0)] });
+  const withText = (text: string): Definition => {
+    const definition = newDefinition('page-1');
+    pageOf(definition).blocks.push({
+      ...{ id: 'a', type: 'text', role: 'body', mode: 'locked', alt: null, text: [paragraph(text)] },
+      placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+    });
+    return definition;
+  };
+  // The one of `frozen`, as it was typed.
+  const written = withText('La fréquentation : forte');
   test('keeps each key once, captions included', () => {
     const document = computedDocumentSchema.parse(withParagraphs([one('k1'), one('k2'), one('k1')]));
-    const layout = frozenLayoutOf(document);
+    const layout = frozenLayoutOf(document, written);
     expect(layout.paragraphs.map(({ key }) => key)).toEqual(['k1', 'k2', 'caption']);
     expect(layout.paragraphs[0]).toEqual({ key: 'k1', ...frozen });
     expect(frozenLayoutSchema.parse(layout)).toEqual(layout);
@@ -587,7 +603,7 @@ describe('frozenLayoutOf', () => {
     if (content?.kind !== 'drawing') throw new Error(content?.kind);
     // « Son secteur : 35 », or the message of an error.
     content.caption.push(one('note'));
-    expect(frozenLayoutOf(document).paragraphs.map(({ key }) => key)).toEqual(['k1', 'caption']);
+    expect(frozenLayoutOf(document, written).paragraphs.map(({ key }) => key)).toEqual(['k1', 'caption']);
   });
   test('saves the lines of a caption without the room that its panel leaves beside them', () => {
     const plain = withParagraphs([one('k1')]);
@@ -598,10 +614,27 @@ describe('frozenLayoutOf', () => {
       ...caption,
       lines: caption.lines.map((line) => ({ ...line, x: line.x + 4.2 })),
     }));
-    expect(frozenLayoutOf(moved)).toEqual(frozenLayoutOf(plain));
+    expect(frozenLayoutOf(moved, written).paragraphs).toHaveLength(2);
+    expect(frozenLayoutOf(moved, written)).toEqual(frozenLayoutOf(plain, written));
+  });
+  test('leaves out what the page wrote from the data: other people read these lines', () => {
+    const page = withParagraphs([one('k1'), said('Zone 0 : 4\u202f217 dossiers')]);
+    expect(frozenLayoutOf(page, written).paragraphs.map(({ key }) => key)).toEqual(['k1', 'caption']);
+    // The author removed that text since.
+    expect(frozenLayoutOf(page, newDefinition('page-1')).paragraphs).toEqual([]);
+  });
+  test('finds a text that the author wrote, whatever its typography, its cuts and its bullet', () => {
+    const [bullet, ...rest] = ['•', "L'ate", 'lier : 1 200'].map(typeset).map((text) => line([{ text }], 0));
+    rest[0]?.runs.push({ text: '-' });
+    const layout = {
+      version: 1 as const,
+      paragraphs: [{ key: 'a', height: 5, lines: [bullet as FrozenLine, ...rest] }],
+    };
+    expect(authoredLayout(withText("L'ate\u00adlier : 1 200"), layout)).toEqual(layout);
+    expect(authoredLayout(withText('atelier'), layout).paragraphs).toEqual([]);
   });
   test('stays within what can be saved', () => {
     const many = Array.from({ length: 2500 }, (_, i) => ({ ...one(`k${i}`), lines: [] }));
-    expect(frozenLayoutSchema.safeParse(frozenLayoutOf(withParagraphs(many))).success).toBe(true);
+    expect(frozenLayoutSchema.safeParse(frozenLayoutOf(withParagraphs(many), written)).success).toBe(true);
   });
 });

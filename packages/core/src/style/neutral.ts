@@ -1,4 +1,5 @@
-import type { LayerSetting } from '../schema/map.ts';
+import type { BlockOf, Placement } from '../schema/definition.ts';
+import type { LayerSetting, MapContent } from '../schema/map.ts';
 import type { StyleSpec, StyleType } from '../schema/style.ts';
 
 // New objects each time: definitions are changed in place by recipes.
@@ -33,4 +34,21 @@ export const neutralLayer = (key: string, url: string | null): LayerSetting => (
   filters: [],
   style: null,
   labels: null,
+});
+
+/** What is behind a map before any choice: that of its web map, or that of the organisation for a blank one. */
+export const neutralBasemap = (webmap: string | null): MapContent['basemap']['source'] => ({
+  from: webmap === null ? 'default' : 'web-map',
+});
+
+/** A map before any choice. `webmap` null: a blank one. */
+export const newMapBlock = (
+  id: string,
+  placement: Placement,
+  webmap: string | null = null,
+): BlockOf<'map'> => ({
+  ...{ id, type: 'map', mode: 'locked', alt: null, placement, webmap, extent: 'auto' },
+  ...{ rotation: 0, projection: 'web-map', link: null, layers: [] },
+  basemap: { source: neutralBasemap(webmap), opacity: 1, grey: false },
+  decor: { legend: 'below', scaleBar: true, north: false, locator: false },
 });

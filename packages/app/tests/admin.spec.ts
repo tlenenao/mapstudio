@@ -4,7 +4,7 @@ import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { answerQuery, type LayerRow } from '../../data/src/testing/layer.ts';
 import { createFakeCatalogue, type FakeCatalogue } from '../src/admin/testing/catalogue.ts';
 import { test as served } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { expectNoLeak, type Portal, signIn } from './portal.ts';
 
 const WORKSHOP: Subject = { id: 'workshop', version: 1, name: 'Atelier', description: '', icon: null };
@@ -309,8 +309,8 @@ test.describe('an indicator', () => {
     await page.goto('/');
     await press(page, 'Page vide');
     await press(page, 'Chiffre clé');
-    await page.getByRole('button', { name: 'Indicateur' }).click();
-    await expect(page.getByRole('option')).toHaveText(names);
+    await page.getByRole('combobox', { name: 'Indicateur' }).click();
+    await expect(listbox(page).getByRole('option')).toHaveText(names);
     await page.keyboard.press('Escape');
   }
 
@@ -710,6 +710,28 @@ test.describe('the versions', () => {
     expect(catalogue.written).toEqual([]);
     await press(page, 'Publier la version 3');
     await says(page, /« Atelier » : version 3 publiée/);
+  });
+  test('a raised threshold: what it changes is said first', async ({ page, catalogue }) => {
+    const APPLIES = /Ce seuil s’appliquera aussi aux infographies existantes/;
+    catalogue.rows.length = 0;
+    catalogue.seed('subject', WORKSHOP);
+    catalogue.seed('indicator', { ...REPAIRS, disclosureThreshold: 5 });
+    await edit(page, 'Réparations');
+    await field(page, 'Seuil').fill('4');
+    await expect(page.getByText(APPLIES)).toHaveCount(0);
+    await field(page, 'Seuil').fill('11');
+    await says(page, APPLIES);
+    await expectAccessible(page);
+  });
+  test('each version keeps its own threshold', async ({ page, catalogue }) => {
+    catalogue.rows.length = 0;
+    catalogue.seed('subject', WORKSHOP);
+    catalogue.seed('indicator', { ...REPAIRS, disclosureThreshold: 5 });
+    catalogue.seed('indicator', { ...REPAIRS, version: 2, disclosureThreshold: 11 });
+    await edit(page, 'Réparations');
+    await choice(page, 'Version').selectOption('1');
+    await press(page, 'Revenir à la version 1');
+    await expect(field(page, 'Seuil')).toHaveValue('5');
   });
   test('a version that cannot be read is not said to be missing', async ({ page, catalogue }) => {
     catalogue.rows.length = 0;

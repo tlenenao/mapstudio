@@ -28,12 +28,13 @@ import { type BlockData, inputIn, isData } from '../data/bindings.ts';
 import type { DataSession } from '../data/open.ts';
 import { retryFailed, useBlockData, useVersions } from '../data/useBlockData.ts';
 import { focusHeading } from '../focus.ts';
-import { type Composition, compose } from '../page/compose.ts';
+import { type ComposeInput, type Composition, compose } from '../page/compose.ts';
 import { PageView } from '../page/PageView.tsx';
 import { ApiFailure, createApiClient, mayBeCreated } from '../persistence/api.ts';
 import { problemOf } from '../save/cause.tsx';
 import { createMeasurer, type Measurer } from '../text/freeze.ts';
 import { createTexts as say } from '../texts/create.ts';
+import { libraryTexts } from '../texts/library.ts';
 import { texts } from '../texts.ts';
 import { FIRST_SKIN, pageThemeOf, ranked } from '../theme.ts';
 import styles from './create.module.css';
@@ -74,7 +75,7 @@ function createTurns() {
 type Page = {
   session: DataSession;
   entityName: string | undefined;
-  metadata: Composition['document']['metadata'];
+  metadata: ComposeInput['metadata'];
   measurer: Measurer | null;
   // Nothing can be asked again before a new sign-in.
   isLost: boolean;
@@ -208,7 +209,7 @@ export function VariantStep({
   const [measurer, setMeasurer] = useState<Measurer | null>(null);
   const [message, setMessage] = useState<{ text: string; action?: ReactNode } | null>(null);
   const isLost = useSyncExternalStore(auth.subscribe, auth.getState).status === 'lost';
-  const shown = isLost ? problemOf(new ApiFailure('unauthenticated'), texts.library.notCreated) : message;
+  const shown = isLost ? problemOf(new ApiFailure('unauthenticated'), libraryTexts.notCreated) : message;
   const [isCreating, setIsCreating] = useState(false);
   const [drawn, setDrawn] = useState(0);
   const onDrawn = useCallback(() => setDrawn((count) => count + 1), []);
@@ -234,14 +235,14 @@ export function VariantStep({
       try {
         // The lines of a page that waits for some of its data are not worth keeping.
         const isWhole = !problems.some(({ kind }) => kind === 'error' || kind === 'partial');
-        const { id } = await api.create(definition, isWhole ? frozenLayoutOf(document) : null);
+        const { id } = await api.create(definition, isWhole ? frozenLayoutOf(document, definition) : null);
         if (isShown.current) navigate(`/e/${id}`);
       } catch (error) {
         const seeIt = <Link href="/">{say.toLibrary}</Link>;
         setMessage(
           mayBeCreated(error)
             ? { text: say.perhapsCreated, action: seeIt }
-            : problemOf(error, texts.library.notCreated),
+            : problemOf(error, libraryTexts.notCreated),
         );
       }
       busy.current = false;

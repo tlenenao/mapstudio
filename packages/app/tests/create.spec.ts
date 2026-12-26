@@ -2,7 +2,7 @@ import type { AppSettings } from '@mapstudio/core';
 import { LOCATED, PARTS } from '@mapstudio/data/testing';
 import type { Locator, Page } from '@playwright/test';
 import { test } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { expectNoLeak, type Portal, signIn } from './portal.ts';
 import { openWorkshop, WORKSHOP } from './workshop.ts';
 
@@ -157,7 +157,7 @@ test('another place stops what was asked for the first, and shows nothing of it'
   const zone = page.getByRole('combobox', { name: 'Zone' });
   const first = await zone.inputValue();
   await zone.fill('');
-  await page.getByRole('option').filter({ hasNotText: first }).first().click();
+  await listbox(page).getByRole('option').filter({ hasNotText: first }).first().click();
   const chosen = await zone.inputValue();
   expect(chosen).not.toBe(first);
   await expect

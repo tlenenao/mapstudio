@@ -3,19 +3,22 @@ import {
   createRequestSchema,
   type Definition,
   lockRequestSchema,
+  pointerOf,
+  sharesSchema,
   tabSchema,
   versionRequestSchema,
+  withinLimits,
 } from '@mapstudio/core';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { parse } from '../failure.ts';
+import { ApiFailure, parse } from '../failure.ts';
 import type { Judge } from '../maps/judge.ts';
 import type { createStore } from './store.ts';
 
 const uuidSchema = z.uuid();
 const paramsSchema = z.object({ id: uuidSchema });
 const versionParamsSchema = z.object({ id: uuidSchema, version: uuidSchema });
-const listSchema = z.strictObject({
+export const listSchema = z.strictObject({
   limit: z
     .string()
     .regex(/^[1-9]\d{0,2}$/)
@@ -26,6 +29,9 @@ const listSchema = z.strictObject({
     .datetime()
     .transform((date) => new Date(date))
     .optional(),
+  scope: z.enum(['mine', 'shared']).default('mine'),
+  // In the title.
+  search: z.string().max(200).refine(withinLimits).default(''),
 });
 
 // An identifier in another format is that of no infographic.
@@ -54,6 +60,22 @@ export function definitionRoutes(
   app.delete('/definitions/:id', async (request, reply) => {
     await store.remove(request.user, idOf(request));
     return reply.code(204).send();
+  });
+
+  app.post('/definitions/:id/copy', async (request, reply) =>
+    reply.code(201).send(await store.copy(request.user, idOf(request))),
+  );
+
+  app.get('/definitions/:id/shares', async (request) => ({
+    shares: await store.shares(request.user, idOf(request)),
+  }));
+  app.put('/definitions/:id/shares', async (request) => {
+    const id = idOf(request);
+    const result = sharesSchema.safeParse(request.body);
+    // Only the path of the first problem: the messages of Zod may repeat a text.
+    if (!result.success)
+      throw new ApiFailure('invalid', { path: pointerOf(result.error.issues[0]?.path ?? []) });
+    return { shares: await store.share(request.user, id, result.data.shares) };
   });
 
   app.get('/definitions/:id/versions', async (request) => ({

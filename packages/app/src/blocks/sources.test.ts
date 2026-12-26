@@ -74,3 +74,14 @@ test('says last what holds for all of them', () => {
   );
   expect(sourcesText([], 'Etc/UTC', ['Licence Exemple'])).toEqual([]);
 });
+
+test('a table typed on the page has its own day, whatever the time zone, once', () => {
+  const typed = {
+    typed: true as const,
+    source: { label: 'Comptage', updatedAt: '2026-01-10T00:00:00Z', queriedAt: '2026-01-10T00:00:00Z' },
+  };
+  const written = sourcesText([typed, typed], 'America/Lima');
+  expect(written.map(({ runs }) => runs[0]?.text)).toEqual([
+    'Source : Comptage (donnée saisie, 10 janvier 2026).',
+  ]);
+});

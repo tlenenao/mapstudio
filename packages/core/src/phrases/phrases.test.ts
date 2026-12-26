@@ -147,8 +147,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     trend('2023-Q1', '2024-Q1'),
     WAIT,
     [
-      'Entre le 1er trim. 2023 et le 1er trim. 2024, l’attente moyenne affiche une tendance à la baisse.',
-      'L’attente moyenne suit une tendance à la baisse sur 5~trimestres, entre le 1er trim. 2023 et le 1er trim. 2024.',
+      'Entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024, l’attente moyenne affiche une tendance à la baisse.',
+      'L’attente moyenne suit une tendance à la baisse sur 5~trimestres, entre le 1ᵉʳ trim. 2023 et le 1ᵉʳ trim. 2024.',
     ],
   ],
   [
@@ -290,8 +290,8 @@ const LIST: [string, FactKind, Fact['word'], Fact['values'], Sentence | null, st
     record('2024-Q2', number(12, 'min')),
     WAIT,
     [
-      'Avec 12,0~min au 2e trim. 2024, l’attente moyenne dépasse son niveau de chacun des 3~trimestres précédents.',
-      'L’attente moyenne atteint 12,0~min au 2e trim. 2024, plus que lors de chacun des 3~trimestres précédents.',
+      'Avec 12,0~min au 2ᵉ trim. 2024, l’attente moyenne dépasse son niveau de chacun des 3~trimestres précédents.',
+      'L’attente moyenne atteint 12,0~min au 2ᵉ trim. 2024, plus que lors de chacun des 3~trimestres précédents.',
     ],
   ],
   [

@@ -12,14 +12,14 @@ const mapOf = (id: string): ComputedBlock => ({
   content: { kind: 'map', files: { pdf: 'pdf', svg: id }, background: '#ffffff' },
 });
 const documentOf = (...drawings: string[]): ComputedDocument => ({
-  ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME },
-  pages: [{ format: 'a4-portrait', blocks: drawings.map((_, i) => mapOf(`m${i}`)) }],
+  ...{ version: 2, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME },
+  pages: [{ title: 'Page 1', format: 'a4-portrait', blocks: drawings.map((_, i) => mapOf(`m${i}`)) }],
   files: drawings.map((svg, i) => ({
     id: `m${i}`,
     type: 'image/svg+xml' as const,
     base64: new Uint8Array(Array.from(svg, (char) => char.charCodeAt(0))).toBase64(),
   })),
-  metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+  metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1, sources: [], dataDate: null },
 });
 const citing = (inside: string) =>
   remotePictureMap(documentOf('<svg/>', `<svg xmlns="http://www.w3.org/2000/svg">${inside}</svg>`));

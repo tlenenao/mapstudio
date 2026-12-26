@@ -3,11 +3,20 @@ import { z } from '../schema/zod.ts';
 import { refusalKindSchema } from '../style/policy.ts';
 import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
 import { revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.ts';
+import { accessSchema } from './sharing.ts';
 
 export * from './assets.ts';
+export * from './bin.ts';
 export * from './catalogue.ts';
+export * from './editions.ts';
 export * from './export.ts';
+export * from './jobs.ts';
+export * from './measures.ts';
+export * from './notices.ts';
+export * from './ops.ts';
+export * from './quotas.ts';
 export * from './requests.ts';
+export * from './sharing.ts';
 export * from './styles.ts';
 
 const momentSchema = z.iso.datetime();
@@ -26,12 +35,18 @@ const isTimeZone = (timeZone: string) => {
 // Once signed in: addresses of layers, filters and thresholds need not be public.
 export const appSettingsSchema = z.strictObject({
   trustedUrls: z.array(z.string()),
+  // Never sent a token: only the maps need to know them.
+  publicUrls: z.array(z.string()),
   // An unknown one throws at each use.
   timeZone: z.string().refine(isTimeZone),
   ...catalogueFields,
   ...deploymentFields,
   // Those of the person who asks.
   rights: z.array(rightSchema),
+  // Null: off, and nothing on the screen speaks of it. `simulated`: no model answers.
+  assistant: z.strictObject({ provider: z.enum(['simulated', 'model']) }).nullable(),
+  // Whether this service takes long jobs.
+  jobs: z.boolean(),
 });
 export type AppSettings = z.infer<typeof appSettingsSchema>;
 
@@ -41,6 +56,11 @@ export const definitionSummarySchema = z.strictObject({
   format: formatIdSchema,
   revision: revisionSchema,
   updatedAt: momentSchema,
+  // Of the person who asks.
+  access: accessSchema,
+  owner: z.string(),
+  /** With a group, at least. */
+  shared: z.boolean(),
 });
 export type DefinitionSummary = z.infer<typeof definitionSummarySchema>;
 
@@ -51,6 +71,11 @@ export const definitionRecordSchema = z.strictObject({
   updatedAt: momentSchema,
   definition: storedDefinitionSchema,
   layout: frozenLayoutSchema.nullable(),
+  access: accessSchema,
+  owner: z.string(),
+  // Who else changes it now. Null: nobody, or the person who asks.
+  editor: z.string().nullable(),
+  editingSince: momentSchema.nullable(),
 });
 export type DefinitionRecord = z.infer<typeof definitionRecordSchema>;
 
@@ -61,6 +86,8 @@ export const versionSummarySchema = z.strictObject({
   id: uuidSchema,
   name: z.string(),
   revision: revisionSchema,
+  // The username of who named it.
+  author: z.string(),
   createdAt: momentSchema,
 });
 export type VersionSummary = z.infer<typeof versionSummarySchema>;
@@ -78,6 +105,8 @@ export const apiErrorCodeSchema = z.enum([
   'forbidden',
   'not-found',
   'conflict',
+  // Something else still needs it: it only goes when the person asks for both.
+  'in-use',
   'locked',
   'too-large',
   'quota',
@@ -86,9 +115,14 @@ export const apiErrorCodeSchema = z.enum([
   'unreadable',
   // The exports of the day are spent.
   'export-quota',
-  // No room for one more image of the person.
+  // The calls of the assistant of the day are spent.
+  'assistant-quota',
+  // No room for one more image of the person: too many megabytes, which a quota sets, or too many images.
   'asset-quota',
-  // Too many exports at this moment: try again soon.
+  'asset-count',
+  // No room for one more file of the person.
+  'storage-quota',
+  // Too many exports, or calls of the assistant, at this moment: try again soon.
   'busy',
   // The page took too long to make: it would again.
   'export-timeout',
@@ -96,6 +130,10 @@ export const apiErrorCodeSchema = z.enum([
   'unsupported',
   // The file of a map cannot be laid on the page: it would fail again.
   'map-refused',
+  // The person already has a job in progress.
+  'job-running',
+  // This service takes no long job: it has no key to keep their tokens.
+  'jobs-off',
   // A layer of a map is not drawn as its policy allows, or may show what an indicator hides.
   'style-refused',
 ]);

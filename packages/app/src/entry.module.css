@@ -1,0 +1,14 @@
+.entry {
+  display: grid;
+  gap: var(--ms-space-2);
+  justify-items: start;
+  padding: var(--ms-space-3);
+  border: 1px dashed var(--ms-color-control);
+  border-radius: var(--ms-radius);
+
+  & p {
+    margin: 0;
+    color: var(--ms-color-muted);
+    font-size: var(--ms-text-small);
+  }
+}

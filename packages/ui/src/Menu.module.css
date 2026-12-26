@@ -1,0 +1,38 @@
+.menu {
+  position-area: bottom span-left;
+  position-try-fallbacks: flip-block, flip-inline;
+  max-height: 100%;
+  margin: 0;
+  padding: var(--ms-space-1);
+  overflow: auto;
+  border: 1px solid var(--ms-color-control);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-surface);
+  color: var(--ms-color-text);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 10rem;
+  min-height: 2.75rem;
+  padding: var(--ms-space-1) var(--ms-space-3);
+  border: 0;
+  border-radius: var(--ms-radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  outline: none;
+
+  &:hover {
+    background: var(--ms-color-hover);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ms-color-focus);
+    outline-offset: -2px;
+  }
+}

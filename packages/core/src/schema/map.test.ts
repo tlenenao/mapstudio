@@ -103,7 +103,10 @@ test.each([
   ['7 classes', classes(7), classes(8)],
 ])('a style of the panel draws %s at most, an expert more', (_, most, beyond) => {
   const styled = (spec: object | null, renderer: object) =>
-    paths(layerSettingSchema, { ...neutralLayer('repairs', URL), style: { from: null, spec, renderer } });
+    paths(layerSettingSchema, {
+      ...neutralLayer('repairs', URL),
+      style: { from: null, spec, renderer, edited: false },
+    });
   const spec = neutralSpec('single');
   expect(styled(spec, most)).toEqual([]);
   expect(styled(spec, beyond)).toEqual(['style.renderer']);
@@ -111,7 +114,7 @@ test.each([
 });
 
 test.each<[string, object, string]>([
-  ['drawn without an address', { style: { from: null, spec: null, renderer: SIMPLE } }, 'url'],
+  ['drawn without an address', { style: { from: null, spec: null, renderer: SIMPLE, edited: false } }, 'url'],
   ['filtered without an address', { filters: [{ field: 'zone', test: { is: 'entity' } }] }, 'url'],
   ['added without an address', { added: true }, 'url'],
   ['with a key that is not one', { key: '__proto__' }, 'key'],
@@ -121,6 +124,11 @@ test.each<[string, object, string]>([
   expect(paths(layerSettingSchema, { ...neutralLayer('tiles', null), ...change })).toEqual([path]);
 });
 
+test('the labels of a layer are those of the web map, none, or its own', () => {
+  const having = (labels: unknown) => paths(layerSettingSchema, { ...neutralLayer('a', URL), labels });
+  expect([null, 'none'].map(having)).toEqual([[], []]);
+  expect(having('all')).toEqual(['labels']);
+});
 test('a map is closed, and its layers have one key each', () => {
   expect(mapContentSchema.parse(MAP)).toEqual(MAP);
   const layers = [neutralLayer('a', URL), neutralLayer('b', URL), neutralLayer('a', null)];

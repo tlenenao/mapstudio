@@ -8,7 +8,7 @@ const serve = (port: number, mode = '', env = '') => ({
   url: `http://127.0.0.1:${port}`,
 });
 
-const SPEED = '**/*-performance.spec.ts';
+const SPEED = ['**/*-performance.spec.ts', '**/map-restyle.spec.ts'];
 
 export default defineConfig({
   testDir: 'packages/app/tests',
@@ -29,7 +29,7 @@ export default defineConfig({
     launchOptions: { args: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'] },
   },
   projects: [
-    { name: 'parts', testIgnore: ['**/scenarios/**', SPEED] },
+    { name: 'parts', testIgnore: ['**/scenarios/**', ...SPEED] },
     // A test beside it would be measured too: CI runs it on its own machine.
     { name: 'speed', testMatch: SPEED },
     // The whole application, as it is delivered: the other build also holds the pages of the tests.

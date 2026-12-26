@@ -6,7 +6,9 @@ import {
   chartKindSchema,
   type Definition,
   loadedFigures,
+  MAX_MAPS,
   missingCharts,
+  type PageLayout,
   pageOf,
   prepareCharts,
   tableProblem,
@@ -27,6 +29,7 @@ import type { BlockData, BlockProblem } from '../page/compose.ts';
 import { texts } from '../texts.ts';
 import { ranked } from '../theme.ts';
 import styles from './blocks.module.css';
+import type { ChartSettings } from './ChartPanel.tsx';
 import type { Edit } from './DataFields.tsx';
 import {
   addSources,
@@ -40,12 +43,16 @@ import {
 } from './data-blocks.ts';
 import type { SpaceOf } from './FormFields.tsx';
 import { type Insertion, InsertMenu } from './InsertMenu.tsx';
+import type { ObjectKind } from './objects.ts';
 
 // Written by the build: false without the SDK of the maps, which would only be a frame.
 declare const WITH_MAPS: boolean;
-const MAX_MAPS = 4;
 const DATA = ['kpi', 'chart'] as const;
-const WRITTEN = ['title', 'subtitle', 'body'] as const;
+const OBJECTS = ['pictogram', 'image', 'shape', 'qr'] as const;
+const isObject = (type: string): type is ObjectKind => OBJECTS.some((kind) => kind === type);
+
+const isObjectBlock = (block: Block | undefined): block is BlockOf<ObjectKind> =>
+  block !== undefined && isObject(block.type);
 
 /** Data or a form of chart that did not come, and that another try may bring. */
 export const mayWork = ({ kind, detail, isLasting }: BlockProblem) =>
@@ -54,22 +61,25 @@ export const mayWork = ({ kind, detail, isLasting }: BlockProblem) =>
 export const isUncited = ({ kind, detail }: BlockProblem) => kind === 'missing-source' && detail !== '';
 
 // On demand: the lists and the fields weigh more than the page, which is shown first.
-type Panel = typeof import('./BlockPanel.tsx') & { choices: typeof import('./choices.ts') | null };
+type Panel = typeof import('./BlockPanel.tsx') & { choices: ChartSettings['choices'] | null };
 const loadPanel = async (): Promise<Panel> => ({ ...(await import('./BlockPanel.tsx')), choices: null });
 const loadChoices = () => import('./choices.ts');
 // With every form of chart, or the panel would change once shown. When a file does not come, the panel says so.
 const loadChartPanel = async (): Promise<Panel> => {
   const forms = prepareCharts(chartKindSchema.options).catch(() => {});
-  const [panel, choices] = await Promise.all([loadPanel(), loadChoices()]);
+  const [panel, choices, options] = await Promise.all([loadPanel(), loadChoices(), import('./options.ts')]);
   await forms;
-  return { ...panel, choices };
+  return { ...panel, choices: { ...choices, ...options } };
 };
+const loadObjects = () => import('./ObjectPanel.tsx');
+// The tables typed on the page: their dialog, and the settings of the blocks that show them.
+const loadTables = () => import('../import/TablePanel.tsx');
 const loadPagePanel = () => import('../panel/PagePanel.tsx');
 
 /** Beside the page, never over it: what to insert, the settings of the selected block, and what is wrong. */
 export function SidePanel({
   store,
-  settings: { indicators, timeZone, zonings },
+  settings: { indicators, timeZone, zonings, subjects },
   entities,
   versions,
   results,
@@ -80,11 +90,12 @@ export function SidePanel({
   mayRetry,
   onRetry,
   spaceOf,
+  layout,
   announce,
   children,
 }: {
   store: EditorStore;
-  settings: Pick<AppSettings, 'indicators' | 'timeZone' | 'zonings'>;
+  settings: Pick<AppSettings, 'indicators' | 'timeZone' | 'zonings' | 'subjects'>;
   entities: DataClient['entities'];
   versions: ReadonlyMap<string, VersionState>;
   results: ReadonlyMap<string, BlockData>;
@@ -99,6 +110,8 @@ export function SidePanel({
   mayRetry: boolean;
   onRetry: () => void;
   spaceOf: SpaceOf;
+  // Of the page shown.
+  layout: PageLayout | undefined;
   announce: (text: string) => void;
   // The warnings, before the buttons that solve them.
   children: ReactNode;
@@ -113,7 +126,7 @@ export function SidePanel({
   // A new chart starts with a question, a map with its web map: asked until a block is selected. `into`: the block that
   // takes another web map.
   const [choosing, setChoosing] = useState<{
-    type: 'chart' | 'map';
+    type: 'chart' | 'map' | 'qr';
     selected: string | undefined;
     into?: string;
   } | null>(null);
@@ -124,6 +137,10 @@ export function SidePanel({
   // Without the forms of chart, which many pages never need.
   useEffect(() => void loadPanel().catch(() => {}), []);
   const [tries, setTries] = useState(0);
+  // The dialog of the tables. `edited`: one of the page.
+  const [tables, setTables] = useState<{ edited: string | null } | null>(null);
+  // Asked for: the text alternative of the block selected.
+  const [describe, setDescribe] = useState(0);
   // The next step after an insertion is the first field of the new block.
   useEffect(() => {
     if (!inserted.current) return;
@@ -146,6 +163,7 @@ export function SidePanel({
   }, [readOnly]);
 
   const { actions, announce: says } = texts.editor;
+  const { families } = texts.blocks;
   const { change, select, edit: write } = store.getState();
   /** `recipe` adds the block that it is given the name of. */
   const add = useCallback(
@@ -156,10 +174,10 @@ export function SidePanel({
       } catch {
         // Over a limit of the definition.
         announce(texts.blocks.notInserted);
-        return;
+        return false;
       }
       const block = blockOf(store.getState().history.definition, id);
-      if (!block) return;
+      if (!block) return false;
       setChoosing(null);
       select([id]);
       // The next step after a text is to write it.
@@ -169,36 +187,58 @@ export function SidePanel({
         write(id);
       } else inserted.current = true;
       announce(says.inserted(nameOf(block)));
+      return true;
     },
     [store, announce],
   );
   const insert = useCallback(
     (type: Insertion) => {
-      if (type === 'chart' || type === 'map') {
+      if (type === 'chart' || type === 'map' || type === 'qr') {
         // Its heading takes the focus.
         inserted.current = true;
         setChoosing({ type, selected: store.getState().selection[0] });
         return;
       }
+      if (type === 'table') return setTables({ edited: null });
       const [indicator] = indicators;
+      if (isObject(type)) {
+        const { definition } = store.getState().history;
+        loadObjects()
+          .then(async ({ firstIcon, insertObject, objectBlock }) => {
+            const icon = type === 'pictogram' ? await firstIcon(definition, indicators, subjects) : '';
+            add((draft, id) => insertObject(draft, objectBlock(type, id, { icon, url: '' })));
+          })
+          .catch(() => announce(texts.blocks.notLoaded));
+        return;
+      }
       add((draft, id) => {
-        if (type !== 'kpi') append(draft, emptyText(type, id));
+        if (type === 'sources' && !hasAutoSources(draft)) addSources(draft, id);
+        else if (type !== 'kpi') append(draft, emptyText(type, id));
         else if (indicator) insertData(draft, dataBlock(type, id, indicator), crypto.randomUUID());
       });
     },
-    [store, indicators, add],
+    [store, indicators, subjects, add, announce],
   );
   const isFull = pageOf(definition).blocks.filter(({ type }) => type === 'map').length >= MAX_MAPS;
   // Slow to render, and the same at each press of a key on the page.
   const menu = useMemo(
     () => (
       <InsertMenu
-        types={[
-          ...(indicators.length > 0 ? DATA : []),
-          ...(session && WITH_MAPS ? (['map'] as const) : []),
-          ...WRITTEN,
-          ...(indicators.length > 0 ? (['takeaways'] as const) : []),
-        ]}
+        groups={{
+          [families.data]: [
+            ...(indicators.length > 0 ? DATA : []),
+            'table' as const,
+            ...(session && WITH_MAPS ? (['map'] as const) : []),
+          ],
+          [families.written]: [
+            ...(['title', 'subtitle', 'overline', 'standfirst', 'body'] as const),
+            ...(indicators.length > 0 ? (['takeaways'] as const) : []),
+            ...(['quote', 'note', 'sources'] as const),
+          ],
+          [families.pictures]: ['pictogram', 'image'],
+          [families.shapes]: ['shape'],
+          [families.codes]: ['qr'],
+        }}
         refused={isFull ? 'map' : null}
         insert={insert}
       />
@@ -282,6 +322,20 @@ export function SidePanel({
         )}
       </OnDemand>,
     );
+  const typedPanel = (block: DataBlock, table: string) =>
+    section(
+      block.id,
+      texts.blocks[block.type],
+      <OnDemand load={loadTables} notLoaded={texts.blocks.notLoaded}>
+        {({ TypedPanel }) => (
+          <TypedPanel
+            {...{ block, definition, edit }}
+            data={results.get(block.id) ?? null}
+            onOpen={() => setTables({ edited: table })}
+          />
+        )}
+      </OnDemand>,
+    );
   const picker = () =>
     section(
       'question',
@@ -321,13 +375,13 @@ export function SidePanel({
         )}
       </OnDemand>,
     );
-  const mapPanel = (block: BlockOf<'map'>) =>
+  const mapPanel = (session: MapSession, block: BlockOf<'map'>) =>
     section(
       block.id,
       texts.blocks.map,
       maps ? (
         <maps.MapSettings
-          {...{ live: maps.live, store, block, announce }}
+          {...{ maps, session, store, block, announce }}
           onPick={() => {
             inserted.current = true;
             setChoosing({ type: 'map', selected, into: block.id });
@@ -337,6 +391,30 @@ export function SidePanel({
         <p>{mayRetry ? '' : texts.loading}</p>
       ),
     );
+  const objectPanel = (block: BlockOf<ObjectKind>, auth: MapSession['auth']) =>
+    section(
+      block.id,
+      texts.blocks[block.type],
+      <OnDemand load={loadObjects} notLoaded={texts.blocks.notLoaded}>
+        {({ ObjectPanel }) => <ObjectPanel {...{ store, block, auth, layout, describe }} />}
+      </OnDemand>,
+    );
+  const newQr = () =>
+    section(
+      'new-qr',
+      texts.blocks.qr,
+      <OnDemand load={loadObjects} notLoaded={texts.blocks.notLoaded}>
+        {({ NewQr, insertObject, objectBlock }) => (
+          <NewQr
+            onAdd={(url) => add((draft, id) => insertObject(draft, objectBlock('qr', id, { icon: '', url })))}
+            onCancel={solve(() => setChoosing(null))}
+          />
+        )}
+      </OnDemand>,
+    );
+  const undescribed = problems.find(
+    ({ block: id, kind }) => kind === 'missing-alt' && isObject(blockOf(definition, id)?.type ?? ''),
+  );
   const pagePanel = () =>
     section(
       'page',
@@ -418,6 +496,17 @@ export function SidePanel({
           {texts.blocks.reopen(reopenable)}
         </Button>
       )}
+      {undescribed && !readOnly && (
+        <Button
+          onPress={() => {
+            setChoosing(null);
+            select([undescribed.block]);
+            setDescribe(describe + 1);
+          }}
+        >
+          {texts.blocks.describe}
+        </Button>
+      )}
       {problems.some(isUncited) && !hasAutoSources(definition) && !readOnly && (
         <Button
           onPress={solve(() => change(actions.sources, (draft) => addSources(draft, crypto.randomUUID())))}
@@ -427,9 +516,31 @@ export function SidePanel({
       )}
       {isChoosing && choosing.type === 'chart' && picker()}
       {isChoosing && choosing.type === 'map' && session && mapPicker(session, choosing.into)}
+      {isChoosing && choosing.type === 'qr' && newQr()}
       {!readOnly && !isChoosing && !block && pagePanel()}
-      {!readOnly && !isChoosing && isData(block) && panelOf(block)}
-      {!readOnly && !isChoosing && session && block?.type === 'map' && mapPanel(block)}
+      {!readOnly &&
+        !isChoosing &&
+        isData(block) &&
+        (block.data.from === 'table' ? typedPanel(block, block.data.table) : panelOf(block))}
+      {tables && !readOnly && (
+        <OnDemand load={loadTables} notLoaded={texts.blocks.notLoaded}>
+          {({ ImportDialog, blockOfTable }) => (
+            <ImportDialog
+              store={store}
+              edited={tables.edited}
+              onAdd={(table, form) =>
+                add((draft, id) => {
+                  if (!draft.tables.some((one) => one.id === table.id)) draft.tables.push(table);
+                  insertData(draft, blockOfTable(form, id, table), crypto.randomUUID());
+                })
+              }
+              onClose={() => setTables(null)}
+            />
+          )}
+        </OnDemand>
+      )}
+      {!readOnly && !isChoosing && session && block?.type === 'map' && mapPanel(session, block)}
+      {!readOnly && !isChoosing && session && isObjectBlock(block) && objectPanel(block, session.auth)}
     </aside>
   );
 }

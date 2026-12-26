@@ -10,6 +10,7 @@ import { Button, Select, TextField } from '@mapstudio/ui';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { type BlockData, chartInputOf, markOf, shownIn } from '../data/bindings.ts';
 import { focusHeading } from '../focus.ts';
+import { numberIn } from '../numbers.ts';
 import { chartTexts as say } from '../texts/charts.ts';
 import { texts } from '../texts.ts';
 import styles from './choices.module.css';
@@ -23,11 +24,6 @@ const MAX = 8;
 // No key of a group is that long.
 const NONE = ' '.repeat(201);
 
-/** As it is written in French. Null: not a number. */
-export function numberIn(text: string): number | null {
-  const plain = text.replace(/\s/g, '').replace(',', '.');
-  return /^[-−]?\d{1,15}(\.\d{1,6})?$/.test(plain) ? Number(plain.replace('−', '-')) : null;
-}
 const writtenIn = (value: number) => `${value}`.replace('.', ',');
 const normal = (text: string) => {
   const value = numberIn(text);

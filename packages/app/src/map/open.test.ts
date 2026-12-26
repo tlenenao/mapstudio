@@ -5,7 +5,7 @@ const setups: unknown[] = [];
 const session = {
   auth: { subscribe: () => () => {} },
   portalUrl: 'https://portal.example/portal',
-  settings: { trustedUrls: ['https://layers.example/server'] },
+  settings: { trustedUrls: ['https://layers.example/server'], publicUrls: ['https://open.example'] },
 } as unknown as MapSession;
 const canvas = (context: object | null) =>
   class {
@@ -25,7 +25,7 @@ test('the maps start with the session, and the files of the application', async 
   expect(setups).toMatchObject([
     { ...{ auth: session.auth, portalUrl: session.portalUrl, assetsUrl: '/sdk/', fontsUrl: '/glyphs/' } },
   ]);
-  expect(setups).toMatchObject([{ trustedUrls: session.settings.trustedUrls }]);
+  expect(setups).toMatchObject([session.settings]);
 });
 test('a browser without WebGL does not even ask for the maps', async () => {
   vi.stubGlobal('OffscreenCanvas', canvas(null));

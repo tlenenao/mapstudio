@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { buildServer } from './app.ts';
+import { startPurge } from './bin/purge.ts';
 import { createCatalogue } from './catalogue/store.ts';
 import { loadConfig, loadIndicators } from './config.ts';
 import { openDatabase } from './database.ts';
 import { reasonOf } from './failure.ts';
+import { createGrants } from './jobs/grants.ts';
 import { migrate } from './migrate.ts';
 
 const TIMEOUT_MS = 2000;
@@ -21,6 +23,9 @@ const now = () => new Date();
 // On failure the process stops, as above.
 await createCatalogue({ database, now }).seed(() => loadIndicators(process.env));
 
+const { jobsKey: key, publicUrl } = config;
+const grants = key && publicUrl ? createGrants({ ...config, database, fetch, now, key, publicUrl }) : null;
+
 const app = buildServer(
   {
     ping: async () => {
@@ -36,6 +41,7 @@ const app = buildServer(
     fetch,
     now,
     newId: randomUUID,
+    ...(grants && { grants }),
   },
   {},
 );
@@ -44,9 +50,13 @@ pool.on('error', (error) => {
   app.log.warn({ reason: reasonOf(error) }, 'idle database connection lost');
 });
 
+// Works on its own, beside the requests.
+const background = [startPurge({ database, now, log: app.log })];
+
 process.once('SIGTERM', async () => {
   // Docker kills the container after 10 s. The pool waits for PostgreSQL to close idle connections, for ever if it is frozen.
   setTimeout(() => process.exit(1), STOP_TIMEOUT_MS).unref();
+  for (const work of background) work.stop();
   await app.close();
   // Not `database.destroy()`, which leaves the pool open when no request has used the database yet.
   await pool.end();

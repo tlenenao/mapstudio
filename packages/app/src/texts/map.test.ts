@@ -5,6 +5,9 @@ test('a layer that is missing is named, with the reason and what to do', () => {
   expect(mapTexts.layer('Zones', 'redirected')).toMatch(
     /« Zones ».*renvoie vers une autre adresse.*Demandez/,
   );
+  expect(mapTexts.layer('Arbres', 'sign-in-needed')).toMatch(
+    /demande une connexion.*Demandez.*ouvrir à tous/,
+  );
   expect(mapTexts.layer('', 'unsupported')).toMatch(/« sans nom ».*KML.*Publiez/);
 });
 test('what waiting does not mend is not said to be tried again', () => {

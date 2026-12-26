@@ -1,0 +1,129 @@
+import { entitySchema, idSchema } from '../schema/index.ts';
+import { z } from '../schema/zod.ts';
+import { request, revisionSchema, uuidSchema } from './envelope.ts';
+import { exportOutputSchema } from './export.ts';
+
+const coordinate = z.number().min(-1e9).max(1e9);
+export const extentSchema = z
+  .strictObject({
+    ...{ xmin: coordinate, ymin: coordinate, xmax: coordinate, ymax: coordinate },
+    wkid: z.int().positive(),
+  })
+  .refine(({ xmin, ymin, xmax, ymax }) => xmin < xmax && ymin < ymax);
+export type Extent = z.infer<typeof extentSchema>;
+
+const TOKEN_KEY = /^(access_?|refresh_?)?token$/i;
+// A key given twice: `JSON.parse` only shows the last one.
+const TOKEN_TEXT = /[?&;]token=[^&;\s"]|"token"\s*:\s*(?!""|null)\S/i;
+/** An object in JSON, without any token at any depth. Iterative: a recursion would overflow the stack. */
+function isTokenless(template: string): boolean {
+  const stack: unknown[] = [];
+  const read = (text: string) => {
+    if (TOKEN_TEXT.test(text)) return false;
+    stack.push(JSON.parse(text));
+    return true;
+  };
+  try {
+    if (!read(template)) return false;
+  } catch {
+    return false;
+  }
+  if (typeof stack[0] !== 'object' || stack[0] === null || Array.isArray(stack[0])) return false;
+  while (stack.length > 0) {
+    const value = stack.pop();
+    if (typeof value === 'string') {
+      try {
+        if (/^\s*[[{]/.test(value) ? !read(value) : TOKEN_TEXT.test(value)) return false;
+      } catch {
+        // A text that only looks like JSON.
+      }
+    } else if (typeof value === 'object' && value !== null) {
+      for (const [key, child] of Object.entries(value)) {
+        if (TOKEN_KEY.test(key) && child !== '' && child !== null) return false;
+        stack.push(child);
+      }
+    }
+  }
+  return true;
+}
+/** `template`: the `Web_Map_as_JSON` of the print service. */
+export const printTemplateSchema = z.strictObject({
+  block: idSchema,
+  template: z.string().max(1_000_000, { abort: true }).refine(isTokenless, { error: 'not JSON, or a token' }),
+});
+export type PrintTemplate = z.infer<typeof printTemplateSchema>;
+
+const common = {
+  definition: uuidSchema,
+  revision: revisionSchema,
+  prints: z.array(printTemplateSchema).max(4, { abort: true }),
+};
+export const jobPlanSchema = request(
+  z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('export'), ...common, output: exportOutputSchema }),
+    z.strictObject({
+      kind: z.literal('series'),
+      ...common,
+      entities: z
+        .array(
+          z.strictObject({
+            entity: entitySchema,
+            name: z.string().max(120),
+            extent: extentSchema.nullable(),
+          }),
+        )
+        .min(1)
+        .max(30, { abort: true }),
+    }),
+  ]),
+);
+export type JobPlan = z.infer<typeof jobPlanSchema>;
+
+export const jobStateSchema = z.enum(['prepared', 'queued', 'running', 'done', 'failed', 'cancelled']);
+export type JobState = z.infer<typeof jobStateSchema>;
+export const jobStepSchema = z.enum(['data', 'maps', 'page', 'file']);
+export type JobStep = z.infer<typeof jobStepSchema>;
+export const jobFailureSchema = z.enum([
+  // The person refused, or the Portal did.
+  'not-authorised',
+  // Another account than that of the author answered the Portal.
+  'other-person',
+  // The Portal does not grant the two hours of a job.
+  'too-short',
+  // Prepared, and not authorised in time.
+  'expired',
+  // The Portal no longer renews the token of the job.
+  'session',
+  'source',
+  'print',
+  'render',
+  // Its process died three times.
+  'lost',
+  // Two hours have passed.
+  'stopped',
+  // The service was started again without the key of the long jobs.
+  'switched-off',
+  'too-many-rows',
+]);
+export type JobFailure = z.infer<typeof jobFailureSchema>;
+export const jobResultSchema = z.strictObject({ file: uuidSchema.optional(), series: uuidSchema.optional() });
+export type JobResult = z.infer<typeof jobResultSchema>;
+
+export const jobViewSchema = z.strictObject({
+  id: uuidSchema,
+  kind: z.enum(['export', 'series']),
+  state: jobStateSchema,
+  // That of the infographic when the job was asked for.
+  title: z.string(),
+  done: z.int().min(0),
+  total: z.int().min(1),
+  step: jobStepSchema.nullable(),
+  failure: jobFailureSchema.nullable(),
+  createdAt: z.iso.datetime(),
+  endedAt: z.iso.datetime().nullable(),
+  result: jobResultSchema.nullable(),
+});
+export type JobView = z.infer<typeof jobViewSchema>;
+/** `authorize`: the address to open, on this service. */
+export const jobCreatedSchema = z.strictObject({ id: uuidSchema, authorize: z.string() });
+export type JobCreated = z.infer<typeof jobCreatedSchema>;

@@ -17,7 +17,8 @@ import {
 import { type DataBlock, isData } from '../data/bindings.ts';
 import { insertBlock } from '../editor/placement.ts';
 
-export type WrittenRole = Extract<BlockOf<'text'>['role'], 'title' | 'subtitle' | 'body' | 'takeaways'>;
+/** The summary and the method of a publication are not written block by block. */
+export type WrittenRole = Exclude<BlockOf<'text'>['role'], 'summary' | 'method'>;
 export const refOf = ({ id, version }: Indicator) => `${id}@${version}`;
 
 function groupFor({ dimensions: [dimension], date }: Indicator): GroupBy {
@@ -52,7 +53,10 @@ export function dataBlock(type: DataBlock['type'], id: string, indicator: Indica
       };
 }
 
-const SLOTS = { title: 'banner', subtitle: 'banner', body: 'main', takeaways: 'side' } as const;
+const SLOTS: Record<WrittenRole, SlotId> = {
+  ...{ overline: 'banner', title: 'banner', subtitle: 'banner', standfirst: 'banner' },
+  ...{ body: 'main', quote: 'main', takeaways: 'side', note: 'footer', sources: 'footer' },
+};
 export const emptyText = (role: WrittenRole, id: string): Block => ({
   // The takeaways come from the data. The others are written by the author, who may ask for the automatic one.
   ...{ id, type: 'text', role, mode: role === 'takeaways' ? 'auto' : 'locked', alt: null, text: [] },
@@ -131,6 +135,18 @@ export function tidy(data: DataRequest, indicator: Indicator): void {
   if (splitBy && !canSplit(indicator, groupBy, splitBy)) data.splitBy = null;
   if (!['count', 'sum'].includes(kind)) data.normaliseBy = null;
   if (groupBy.kind === 'none' || ['count', 'distinct', 'rate'].includes(kind)) data.spread = false;
+}
+
+/** Keeps what the new groups can still answer. */
+export function changeGrouping(data: DataRequest, groupBy: GroupBy, indicator: Indicator): void {
+  const zoningOf = (by: GroupBy) =>
+    by.kind === 'dimension' ? indicator.dimensions.find(({ id }) => id === by.dimension)?.zoning : null;
+  const zoning = zoningOf(data.groupBy);
+  // What enters a definition is frozen.
+  data.groupBy = { ...groupBy };
+  tidy(data, indicator);
+  // A denominator belongs to a zoning.
+  if (zoningOf(groupBy) !== zoning) data.normaliseBy = null;
 }
 
 /** Keeps what the new indicator can still answer. */

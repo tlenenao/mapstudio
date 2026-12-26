@@ -6,7 +6,7 @@ import { expect, test } from 'vitest';
 const root = resolve(import.meta.dirname, '..');
 const names = ['app', 'auth', 'core', 'data', 'map', 'render', 'server', 'ui'];
 const read = (file: string) => readFileSync(resolve(root, file), 'utf8');
-const tracked = execFileSync('git', ['ls-files', '-z', 'package.json', 'packages'], {
+const tracked = execFileSync('git', ['ls-files', '-z', 'package.json', 'packages', 'widget'], {
   cwd: root,
   encoding: 'utf8',
 })
@@ -24,13 +24,18 @@ test('every package is named after its folder and exports its source', () => {
   const files = globSync('packages/*/package.json', { cwd: root }).sort();
   expect(files).toEqual(names.map((name) => `packages/${name}/package.json`));
   // `schema`: for the Worker of the data, which cannot load the charts on demand.
-  const more: Record<string, string> = { auth: 'testing', core: 'schema', data: 'testing' };
+  const more: Record<string, string[]> = {
+    ...{ auth: ['testing'], core: ['schema', 'testing'], data: ['testing'] },
+  };
   for (const name of names) {
     const { name: named, exports } = JSON.parse(read(`packages/${name}/package.json`));
     expect(named).toBe(`@mapstudio/${name}`);
     expect(exports, name).toEqual(
       more[name]
-        ? { '.': './src/index.ts', [`./${more[name]}`]: `./src/${more[name]}/index.ts` }
+        ? {
+            '.': './src/index.ts',
+            ...Object.fromEntries(more[name].map((part) => [`./${part}`, `./src/${part}/index.ts`])),
+          }
         : './src/index.ts',
     );
   }

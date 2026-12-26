@@ -6,6 +6,10 @@ import { PDFDict, type PDFDocument, PDFHexString, PDFName } from 'pdf-lib';
 // same document gives the same file.
 type Described = Pick<ComputedDocument, 'title' | 'metadata'>;
 
+export const SOURCES_BETWEEN = ' ; ';
+// Empty without a source.
+export const sourcesText = ({ sources }: ComputedDocument['metadata']) => sources.join(SOURCES_BETWEEN);
+
 export function setPdfMetadata(pdf: PDFDocument, { title, metadata }: Described): void {
   const date = new Date(metadata.date);
   pdf.setTitle(title);
@@ -14,6 +18,8 @@ export function setPdfMetadata(pdf: PDFDocument, { title, metadata }: Described)
   pdf.setModificationDate(date);
   const info = pdf.context.lookup(pdf.context.trailerInfo.Info, PDFDict);
   info.set(PDFName.of('Revision'), PDFHexString.fromText(String(metadata.revision)));
+  const sources = sourcesText(metadata);
+  if (sources) info.set(PDFName.of('Sources'), PDFHexString.fromText(sources));
 }
 
 const SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');

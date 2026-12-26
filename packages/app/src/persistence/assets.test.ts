@@ -46,6 +46,17 @@ test('what is stored comes back as an image or as a drawing', async () => {
   expect(fetch.mock.calls[0]?.[0]).toBe(`/api/assets/${ID}`);
   expect(await assets.read(ID)).toEqual(DRAWING);
 });
+test('the image of someone else is read through the infographic that shows it', async () => {
+  const missing = () => Response.json({ error: 'not-found' }, { status: 404 });
+  const { fetch, assets } = answering(missing, () => file('image/png'), missing);
+  expect(await assets.read(ID, 'shared')).toBeInstanceOf(Blob);
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+    `/api/assets/${ID}`,
+    `/api/definitions/shared/assets/${ID}`,
+  ]);
+  await expect(assets.read(ID)).rejects.toMatchObject({ code: 'not-found' });
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
 test.each([
   ['the page of a proxy', () => file('text/html', '<html>')],
   ['an SVG file', () => file('image/svg+xml', '<svg/>')],
@@ -63,6 +74,7 @@ test.each([
   ['unsupported', 400],
   ['too-large', 413],
   ['asset-quota', 409],
+  ['asset-count', 409],
 ])('a refusal says why: %s', async (error, status) => {
   const { assets } = answering(() => Response.json({ error }, { status }));
   await expect(assets.add(new Blob(['x']))).rejects.toMatchObject({ code: error });

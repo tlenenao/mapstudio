@@ -20,7 +20,7 @@ export function FormatStep({ flow }: { flow: Flow }): ReactNode {
         {formatIdSchema.options.map((format) => {
           const { width, height } = FORMATS[format];
           const side = sideOf(format);
-          const [name, size] = texts.library.formats[format].split(', ');
+          const [name, size] = texts.formats[format].split(', ');
           return (
             <li key={format}>
               <Link

@@ -1,7 +1,7 @@
 import type { Change, ComputedBlock, Definition, frozenLayoutOf } from '@mapstudio/core';
 import type { Locator, Page } from '@playwright/test';
 import type { BlockData, Composer, Composition } from '../src/page/compose.ts';
-import { expect, expectAccessible, test } from './fixtures.ts';
+import { expect, expectAccessible, listbox, test } from './fixtures.ts';
 import { recordFrames } from './frames.ts';
 
 type Demo = {
@@ -103,7 +103,7 @@ test.describe('the pointer', () => {
     await page.mouse.down();
     // The press selects the block, whose settings come on demand: only what the drag changes is looked at.
     const settings = page.getByRole('complementary', { name: 'Réglages' });
-    await expect(settings.getByRole('button', { name: 'Question' })).toBeVisible();
+    await expect(settings.getByRole('combobox', { name: 'Question' })).toBeVisible();
     await image(page);
     const requests: string[] = [];
     page.on('request', (request) => requests.push(request.url()));
@@ -717,7 +717,7 @@ test('opens with the lines saved with the page', async ({ page }) => {
   // As another browser may have cut it: the last word of the first line goes down.
   const saved = await page.evaluate(async () => {
     const { composeNow, frozenLayoutOf } = (window as unknown as Demo).editor;
-    const { document } = await composeNow(null);
+    const { document, definition } = await composeNow(null);
     const content = document.pages[0]?.blocks.find(({ id }) => id === 'intro')?.content;
     const lines = content?.kind === 'text' ? content.paragraphs[0]?.lines : undefined;
     const [first, second] = [lines?.[0]?.runs[0], lines?.[1]?.runs[0]];
@@ -725,7 +725,7 @@ test('opens with the lines saved with the page', async ({ page }) => {
     const at = first.text.trimEnd().lastIndexOf(' ') + 1;
     second.text = first.text.slice(at) + second.text;
     first.text = first.text.slice(0, at);
-    return frozenLayoutOf(document);
+    return frozenLayoutOf(document, definition);
   });
   await page.addInitScript((layout) => Object.assign(window, { saved: layout }), saved);
   await open(page);
@@ -890,13 +890,10 @@ test('names a dimension that the indicator lost', async ({ page }) => {
     });
   });
   await frame(page, 'repairs').click();
-  const group = page.getByRole('button', { name: /Regroupement$/ });
-  await expect(group).toContainText('Dimension supprimée');
+  const group = page.getByRole('combobox', { name: /Regroupement$/ });
+  await expect(group.locator('option:checked')).toHaveText('Dimension supprimée');
   await group.click();
-  await expect(page.getByRole('option', { name: 'Dimension supprimée' })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  );
+  await expect(listbox(page).getByRole('option', { name: 'Dimension supprimée' })).toBeDisabled();
 });
 test('only offers to try again what can work', async ({ page }) => {
   await open(page);

@@ -13,15 +13,14 @@ import {
   neutralOptions,
   type Period,
   pageOf,
+  type TypedCells,
   type ZoneShapes,
 } from '@mapstudio/core';
 
-/** A block that asks for data. Not a table typed on the page, which no screen draws yet. */
+/** A block that shows data, asked for or typed on the page. */
 export type DataBlock = BlockOf<'kpi' | 'chart' | 'table'>;
 export const isData = (block: Block | undefined): block is DataBlock =>
-  block?.type === 'kpi' ||
-  block?.type === 'chart' ||
-  (block?.type === 'table' && block.data.from === 'catalogue');
+  block?.type === 'kpi' || block?.type === 'chart' || block?.type === 'table';
 
 /** All that decides of the results of a page. */
 export const questionOf = (definition: Definition): string => {
@@ -41,6 +40,8 @@ export type Loaded = {
   reference: DataResult | null;
   // The contours of the zones of a map. Without them: it is not one, or they failed.
   shapes?: ZoneShapes;
+  // The cells of a table typed on the page.
+  typed?: TypedCells;
 };
 
 export type BlockData =
@@ -124,9 +125,10 @@ export const markOf = (one: ChartOptions['annotations'][number]) => {
 };
 
 export const chartInputOf = (
-  { result, others, reference, shapes }: Loaded,
+  { result, others, reference, shapes, typed }: Loaded,
   options: ChartOptions,
-): ChartInput => inputOf(result, { others, reference, shapes: shapes ?? null, options });
+): ChartInput =>
+  inputOf(result, { others, reference, shapes: shapes ?? null, options, ...(typed && { typed }) });
 /** What a block draws: only a chart has every option, and the target of a key figure is one of them. */
 export const inputIn = (block: DataBlock, loaded: Loaded): ChartInput =>
   chartInputOf(

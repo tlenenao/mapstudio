@@ -4,6 +4,7 @@ import {
   type Format,
   formatOf,
   ImportError,
+  isStorable,
   type Loss,
   MAX_COLUMNS,
   percentOf,
@@ -241,12 +242,25 @@ export async function readWorkbook(ask: Ask, pause: Pause): Promise<ReadResult> 
       else if (row > 0) plain.add(column);
       return format === 'percent' ? percentOf(serial) : serial;
     };
+    // Beside texts, "12 %" must not become "12".
+    const writtenOf = (cell: Raw, value: Cell): Cell =>
+      typeof value === 'number' &&
+      isStorable(value) &&
+      typeof cell === 'object' &&
+      cell !== null &&
+      'style' in cell &&
+      formats.get(cell.style) === 'percent'
+        ? `${value} %`.replace('.', ',')
+        : value;
     const cells = rows.map((row, i) => row.cells.map((cell, column) => cellOf(cell, column, i)));
     const read = sheetOf(sheet.name, cells, total);
+    const writtenCells = () =>
+      cells.map((row, i) => row.map((value, column) => writtenOf(rows[i]?.cells[column] ?? null, value)));
     for (const column of percents) if (plain.has(column)) ambiguous.add(column);
     const width = read.rows[0]?.length ?? 0;
     return {
       ...read,
+      ...(percents.size > 0 && { texts: sheetOf(sheet.name, writtenCells(), total).rows }),
       ambiguous: [...ambiguous].sort((a, b) => a - b),
       hidden: {
         sheet: sheet.hidden.sheet,

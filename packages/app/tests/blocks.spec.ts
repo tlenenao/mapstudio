@@ -2,7 +2,7 @@ import { type ChartKind, neutralOptions, neutralRequest, newDefinition } from '@
 import type { Locator, Page } from '@playwright/test';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { test as served } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { expectNoLeak, signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -41,8 +41,8 @@ async function open(page: Page) {
 }
 async function choose(page: Page, label: string, option: string) {
   // Its value, then its label: « Indicateur » is not « Deuxième indicateur ».
-  await page.getByRole('button', { name: new RegExp(`${label}$`) }).click();
-  await page.getByRole('option', { name: option, exact: true }).click();
+  await page.getByRole('combobox', { name: new RegExp(`${label}$`) }).click();
+  await listbox(page).getByRole('option', { name: option, exact: true }).click();
 }
 /** What a new chart starts with. Its settings are there after it. */
 async function ask(page: Page, question: string) {
@@ -184,7 +184,7 @@ test('the last letters typed are found again when the page is left at once', asy
     'Bilan de fin',
   );
 });
-test('without an indicator, only maps and texts can be inserted', async ({ page, portal }) => {
+test('without an indicator, neither a figure nor a chart can be inserted', async ({ page, portal }) => {
   portal.indicators = [];
   await page.goto(`/e/${ID}`);
   await signIn(page);
@@ -192,10 +192,9 @@ test('without an indicator, only maps and texts can be inserted', async ({ page,
     'Aucun indicateur n’est configuré : ni chiffre clé ni graphique ne peuvent être insérés.',
   );
   await expect(settings(page).getByRole('toolbar').getByRole('button')).toHaveText([
-    'Carte',
-    'Titre',
-    'Sous-titre',
-    'Texte',
+    ...['Tableau', 'Carte'],
+    ...['Titre', 'Sous-titre', 'Sur-titre', 'Chapô', 'Texte', 'Citation', 'Note de méthode', 'Sources'],
+    ...['Pictogramme', 'Image', 'Forme', 'QR code'],
   ]);
 });
 test('two blocks that ask the same thing send one request', async ({ page, portal }) => {
@@ -330,9 +329,9 @@ test.describe('the settings', () => {
     await choose(page, 'Regroupement', 'mois');
     await choose(page, 'Indicateur', 'Stock');
     await expect(settings(page)).toContainText('Cet indicateur n’a pas de date');
-    await expect(page.getByRole('button', { name: 'Période' })).toHaveCount(0);
-    await page.getByRole('button', { name: /Regroupement$/ }).click();
-    await expect(page.getByRole('option')).toHaveText(['Aucun, le total seul', 'Zone', 'Issue']);
+    await expect(page.getByRole('combobox', { name: 'Période' })).toHaveCount(0);
+    await page.getByRole('combobox', { name: /Regroupement$/ }).click();
+    await expect(listbox(page).getByRole('option')).toHaveText(['Aucun, le total seul', 'Zone', 'Issue']);
   });
   test('keep the block selected, and the focus when an undo takes it away', async ({ page }) => {
     await open(page);
@@ -353,7 +352,7 @@ test.describe('the settings', () => {
     await open(page);
     await button(page, 'Chiffre clé').click();
     await choose(page, 'Indicateur', 'Réparations');
-    const period = page.getByRole('button', { name: 'Période' });
+    const period = page.getByRole('combobox', { name: 'Période' });
     await period.focus();
     await page.keyboard.press('Control+z');
     await expect(period).toHaveCount(0);
@@ -368,18 +367,18 @@ test.describe('the settings', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { level: 2 })).toBeFocused();
     // The settings may still be loading.
-    await expect(page.getByRole('button', { name: 'Indicateur' })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Indicateur' })).toBeVisible();
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Indicateur' })).toBeFocused();
+    await expect(page.getByRole('combobox', { name: 'Indicateur' })).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Période' })).toBeFocused();
+    await expect(page.getByRole('combobox', { name: 'Période' })).toBeFocused();
     await page.keyboard.press('Enter');
     await page.keyboard.press('End');
-    await expect(page.getByRole('option', { name: 'Entre deux jours' })).toBeFocused();
+    await expect(listbox(page).getByRole('option', { name: 'Entre deux jours' })).toBeFocused();
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');
     // The list gives the focus back once it is closed.
-    await expect(page.getByRole('button', { name: 'Période' })).toBeFocused();
+    await expect(page.getByRole('combobox', { name: 'Période' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(field(page, 'Année')).toBeFocused();
     await page.keyboard.type('2024');

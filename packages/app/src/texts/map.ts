@@ -6,7 +6,9 @@ export type MapProblem = MapErrorCode | 'absent' | 'no-webgl';
 type LayerProblem = NonNullable<LayerFacts['problem']>;
 const layerProblems: Record<LayerProblem, string> = {
   forbidden:
-    'vous n’y avez pas accès, ou son serveur n’est pas autorisé dans MapStudio. Demandez l’accès à la personne qui gère la couche ou MapStudio.',
+    'vous n’avez pas accès à cette source, ou son serveur n’est pas autorisé dans MapStudio. Demandez l’accès à la personne qui gère la couche ou MapStudio.',
+  'sign-in-needed':
+    'son serveur demande une connexion, alors que MapStudio le lit comme un serveur public. Demandez à la personne qui gère la couche de l’ouvrir à tous, ou choisissez-en une autre.',
   redirected:
     'son serveur renvoie vers une autre adresse, que MapStudio ne suit pas. Demandez à la personne qui gère la carte d’y mettre l’adresse finale du service.',
   missing:
@@ -29,6 +31,17 @@ export const mapTexts = {
     moved: 'déplacer la carte',
     picked: 'choisir une autre carte',
     scale: (scale: string) => `Carte déplacée, échelle 1 : ${scale}`,
+  },
+  /** What is around a map on the page. */
+  page: {
+    credits: (names: string) => `Cartes : ${names.replace(/\.$/, '')}.`,
+    refused: (title: string) => `Vous n’avez pas accès à cette source : ${title || 'sans nom'}.`,
+    noRoom:
+      'Le cadre est trop petit : une partie de la légende, l’échelle, le nord ou la carte de localisation manque. Agrandissez le bloc.',
+    placeFailed: 'La carte n’a pas pu être cadrée sur le territoire de la page : il n’a pas été lu.',
+    noLocator: 'La carte de localisation manque : les contours des territoires n’ont pas été lus.',
+    noPlace:
+      'Le territoire de la page n’a pas de contour : la carte garde son propre cadrage. Déplacez-la si besoin.',
   },
   picker: {
     search: 'Chercher une carte du Portal',
@@ -54,7 +67,9 @@ export const mapTexts = {
   problems: {
     'session-lost': 'Votre session est terminée. Reconnectez-vous pour revoir la carte.',
     forbidden:
-      'Vous n’avez pas accès à cette carte. Demandez-le à la personne qui la gère, ou choisissez une autre carte.',
+      'Vous n’avez pas accès à cette source. Demandez l’accès à la personne qui gère la carte, ou choisissez une autre carte.',
+    'sign-in-needed':
+      'Le serveur de cette carte demande une connexion, alors que MapStudio le lit comme un serveur public. Demandez à la personne qui gère MapStudio de vérifier ses réglages, ou choisissez une autre carte.',
     redirected:
       'Le serveur de cette carte renvoie vers une autre adresse, que MapStudio ne suit pas. Demandez à la personne qui gère MapStudio de mettre l’adresse finale dans ses réglages.',
     'not-found': 'Cette carte n’existe plus dans le Portal. Choisissez une autre carte.',
