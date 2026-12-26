@@ -5,6 +5,7 @@ import { addEdition } from './testing/bin.ts';
 import { describeWithDatabase, useDatabase } from './testing/database.ts';
 import { jobsFor } from './testing/jobs.ts';
 import { config, open, startService, titled, withImages } from './testing/service.ts';
+import { LEFT, TRANSFERRED } from './transfer.ts';
 
 const idOf = (url: string) => url.split('/').at(-1) as string;
 
@@ -43,6 +44,11 @@ describeWithDatabase('the transfer of contents', () => {
     for (const call of [amber, basil, jade]) await call('GET', '/api/settings');
   });
 
+  test('knows every table where a row belongs to someone', async () => {
+    const { rows } = await sql<{ name: string }>`select table_name as name from information_schema.columns
+      where table_schema = 'public' and column_name = 'owner'`.execute(database);
+    expect(rows.map(({ name }) => name).sort()).toEqual([...TRANSFERRED, ...LEFT].sort());
+  });
   test('gives all of it, the bin too, counted before and after', async () => {
     const urls: string[] = [];
     for (let i = 0; i < 12; i++) urls.push(await open(amber, titled(`Fiche ${i}`)));

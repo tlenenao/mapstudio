@@ -14,6 +14,11 @@ import type { User } from './identity.ts';
 import { createJobs, type Grants } from './jobs/store.ts';
 import { notify } from './notifications/store.ts';
 
+/** Every table where a row belongs to a person goes with a transfer, and is named here: a test looks for the others. */
+export const TRANSFERRED = ['definitions', 'map_styles', 'files', 'assets'] as const;
+/** Those that stay. An entry of the catalogue belongs to the organisation, whoever wrote it. */
+export const LEFT = ['catalogue_entries'];
+
 export async function remember(database: Kysely<Database>, { username }: User): Promise<void> {
   await database
     .insertInto('people')
@@ -78,14 +83,14 @@ export function transferRoutes(
       const at = now();
       const counts = await countsOf(trx, from, at);
       await trx.deleteFrom('edit_locks').where('holder', '=', from).execute();
-      for (const table of ['definitions', 'map_styles', 'files'] as const)
-        await trx.updateTable(table).set({ owner: to }).where('owner', '=', from).execute();
       // An image that both have stays twice: its identifier is in versions, patches and editions that never change. Its
       // own mark keeps the two apart, and the purge removes the one that is no longer used.
       await sql`update assets set owner = ${to}, sha256 = case
           when exists (select from assets as other where other.owner = ${to} and other.sha256 = assets.sha256)
           then sha256 || '/' || id else sha256 end
         where owner = ${from}`.execute(trx);
+      for (const table of TRANSFERRED)
+        await trx.updateTable(table).set({ owner: to }).where('owner', '=', from).execute();
       const { definitions } = counts;
       const notice = { id: newId(), person: to, target: null, at };
       await notify(trx, { ...notice, kind: 'transferred-to-you', detail: { definitions } });
