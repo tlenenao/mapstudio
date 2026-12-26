@@ -31,7 +31,7 @@ import { outline, piecesOf, readOnce, release } from './body.ts';
 
 // The memory of the service holds no more: scripts/pdf-checks/run.mjs measures it.
 const EXPORTS_AT_ONCE = 2;
-// The renderer gives itself 60 seconds for an A3 page. It answers before this.
+// The renderer gives itself 60 seconds for an A3 page, or for a printer with maps. It answers before this.
 const TIMEOUT_MS = 75_000;
 // To take the file. A proxy takes it at once; without a limit, one person would keep both places.
 const TAKING_MS = 60_000;
