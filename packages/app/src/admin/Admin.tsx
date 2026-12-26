@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { Link, useLocation } from 'wouter';
+import { OnDemand } from '../OnDemand.tsx';
 import { createRequest } from '../persistence/api.ts';
 import { signInAgain } from '../persistence/leave.ts';
 import { useAnswer } from '../SignedIn.tsx';
@@ -25,19 +26,21 @@ import { type Message, reloading } from './Notice.tsx';
 
 // On demand: the lists are shown first.
 const loadForms = () => import('./forms.tsx');
+const loadOperations = () => import('./operations/Operations.tsx');
 type Forms = Awaited<ReturnType<typeof loadForms>>;
 
 /** Each part of the catalogue that a person can manage: and the right it asks for. */
-export const TABS: readonly {
-  kind: CatalogueKind & keyof typeof texts.sorts;
-  right: Right;
-}[] = [
+type Listed = CatalogueKind & keyof typeof texts.sorts;
+export const TABS: readonly { kind: Listed | 'operations'; right: Right }[] = [
   { kind: 'subject', right: 'indicators' },
   { kind: 'indicator', right: 'indicators' },
   { kind: 'layer-policy', right: 'settings' },
+  { kind: 'operations', right: 'settings' },
 ];
 
 const UNTOUCHED = { aside: [], isTyped: false, isDirty: false, unsure: null };
+// One for all the tabs of the browser: there is one form.
+const QUOTA = 'operations:quota';
 const HOME = '/';
 const PANEL = 'admin-panel';
 const tabId = (kind: string) => `admin-tab-${kind}`;
@@ -97,7 +100,9 @@ function Manager({
     ),
   );
   // Never empty: without a right, this screen is not shown.
-  const current = tabs[rank] as (typeof TABS)[number];
+  const current = tabs[rank] as { kind: Listed };
+  // Neither a list nor a form of the catalogue.
+  const isOperations = tabs[rank]?.kind === 'operations';
   const [message, setMessage] = useState<Message | null>(null);
   // After a form, its button is gone: the keyboard goes on from the title of the list.
   const [isBack, setIsBack] = useState(false);
@@ -116,7 +121,7 @@ function Manager({
   );
   useEffect(load, []);
   const isLoaded = forms !== null && forms !== 'failed';
-  const isWaiting = edited !== null && forms === null;
+  const isWaiting = edited !== null && !isOperations && forms === null;
 
   const open = (next: Edited, isKept = false) => {
     if (forms === 'failed') {
@@ -144,7 +149,7 @@ function Manager({
   const choose = (next: number) => {
     if (next === rank) {
       // From a form, or from what says that it did not load, its own tab leads back to the list.
-      if (edited) leave(() => close(null));
+      if (edited && !isOperations) leave(() => close(null));
       return;
     }
     leave(() => {
@@ -186,6 +191,15 @@ function Manager({
     const key = `${current.kind}:new:${crypto.randomUUID()}`;
     open({ key, kind: current.kind, base: null, draft: {}, ...UNTOUCHED });
   };
+  const keepQuota = (draft: Draft | null) => {
+    if (!draft) {
+      keeper.forget(QUOTA);
+      return setEdited(null);
+    }
+    const next: Edited = { ...UNTOUCHED, key: QUOTA, kind: 'operations', base: null, draft, isDirty: true };
+    keeper.keep(next);
+    setEdited(next);
+  };
   const Form = isLoaded ? forms.FORMS[current.kind] : undefined;
   return (
     <>
@@ -224,12 +238,12 @@ function Manager({
               onClick={() => choose(i)}
               onKeyDown={move}
             >
-              {texts.sorts[tab.kind].tab}
+              {(tab.kind === 'operations' ? texts.operations : texts.sorts[tab.kind]).tab}
             </button>
           ))}
         </div>
         <div role="tabpanel" id={PANEL} aria-labelledby={tabId(current.kind)} className={styles.panel}>
-          {edited && forms === 'failed' && (
+          {edited && !isOperations && forms === 'failed' && (
             // The button that asked for the form is gone.
             <div ref={takeFocus} tabIndex={-1}>
               <Banner tone="error" action={reloading}>
@@ -241,7 +255,7 @@ function Manager({
           <p role="status" className={isWaiting ? '' : styles.hidden}>
             {isWaiting && common.loading}
           </p>
-          {edited && Form && (
+          {edited && edited.kind !== 'operations' && Form && (
             <Form
               session={session}
               api={api}
@@ -257,7 +271,19 @@ function Manager({
               onClose={() => leave(() => close(null))}
             />
           )}
-          {!edited && (
+          {isOperations && (
+            <OnDemand load={loadOperations} notLoaded={texts.operations.notLoaded}>
+              {({ Operations }) => (
+                <Operations
+                  session={session}
+                  draft={edited?.draft ?? null}
+                  onDraft={keepQuota}
+                  onSending={setIsSending}
+                />
+              )}
+            </OnDemand>
+          )}
+          {!edited && !isOperations && (
             <EntryList
               key={current.kind}
               kind={current.kind}

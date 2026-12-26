@@ -7,7 +7,7 @@ import type { Session } from '../session.ts';
 import { texts } from '../texts/admin.ts';
 import styles from './admin.module.css';
 import type { Base, Catalogue, Entry } from './api.ts';
-import type { Edited, Sent } from './draft.ts';
+import type { EditedEntry, Sent } from './draft.ts';
 import {
   changedFields,
   check,
@@ -26,10 +26,10 @@ const say = texts.form;
 export type FormProps = {
   session: Session;
   api: Catalogue;
-  edited: Edited;
+  edited: EditedEntry;
   /** Taken back after a reload. */
   isRestored: boolean;
-  onEdit: (edited: Edited) => void;
+  onEdit: (edited: EditedEntry) => void;
   /** Nobody leaves meanwhile. */
   isSending: boolean;
   onSending: (isSending: boolean) => void;
