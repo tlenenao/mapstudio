@@ -268,7 +268,12 @@ export function SidePanel({
     setTries(tries + 1);
   };
   const section = (key: string, title: string, settings: ReactNode) => (
-    <section key={key} className={styles.panel} aria-labelledby="block-settings">
+    <section
+      key={key}
+      className={styles.panel}
+      aria-labelledby="block-settings"
+      data-tour={key === block?.id ? block.type : key}
+    >
       <h2 id="block-settings" ref={heading} tabIndex={-1} className={styles.title}>
         {title}
       </h2>

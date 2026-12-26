@@ -1,6 +1,7 @@
 import type { Auth } from '@mapstudio/auth';
 import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useState, useSyncExternalStore } from 'react';
+import { HelpButton } from '../onboarding/HelpButton.tsx';
 import { signInAgain } from '../persistence/leave.ts';
 import { SignOut } from '../SignOut.tsx';
 import { texts } from '../texts.ts';
@@ -30,6 +31,7 @@ export function Account({ auth, isKept }: { auth: Auth; isKept: boolean }): Reac
           {failed && ` ${session.failures.unavailable}`}
         </Banner>
       )}
+      <HelpButton auth={auth} />
       <SignOut auth={auth} />
     </div>
   );

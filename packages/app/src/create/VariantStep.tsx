@@ -276,6 +276,7 @@ export function VariantStep({
       )}
       <ul
         className={styles.variants}
+        data-tour="variant"
         data-shape={width > 2 * height ? 'band' : width > height ? 'wide' : 'tall'}
       >
         {variants.map((variant) => (
