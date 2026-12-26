@@ -648,7 +648,11 @@ test('another background is not taken for a change of the web map while the page
   await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toHaveProperty('document');
 });
 
-const { basemap: BASEMAP } = newMapBlock('a', { mode: 'free', rect, rotation: 0, z: 1 }, 'a'.repeat(32));
+const { basemap: BASEMAP } = newMapBlock(
+  'a',
+  { mode: 'free', rect, rotation: 0, z: 1, slot: null, density: null },
+  'a'.repeat(32),
+);
 const NONE = { basemap: { source: { from: 'none' as const }, opacity: 1, grey: false } };
 /** Two others are chosen while the person is still busy, and `first` leaves the live maps. */
 async function chooseTwoOthers(page: ReturnType<typeof pageWith>, before = () => {}) {

@@ -306,7 +306,11 @@ test('a background undone, then two other maps chosen at once: the preview ends'
   const maps = names.map((alt, i): Block => {
     const rect = { x: 20, y: 30 + i * 80, width: 100, height: 70 };
     return {
-      ...newMapBlock(`m${i}`, { mode: 'free', rect, rotation: 0, z: i + 1 }, WEBMAPS.simple),
+      ...newMapBlock(
+        `m${i}`,
+        { mode: 'free', rect, rotation: 0, z: i + 1, slot: null, density: null },
+        WEBMAPS.simple,
+      ),
       alt,
     };
   });
