@@ -8,6 +8,7 @@ import type { PageMaps } from '../map/useMaps.ts';
 import type { Composition } from '../page/compose.ts';
 import { PageView } from '../page/PageView.tsx';
 import { printerSheet } from '../page/printer-sheet.tsx';
+import { exportTexts } from '../texts/export.ts';
 import { pagesTexts } from '../texts/pages.ts';
 import { printTexts } from '../texts/print.ts';
 import { texts } from '../texts.ts';
@@ -117,7 +118,7 @@ export default function PrintPreview({
   const tell = (id: string, problem: string, page = numberOf(definition, id)) => {
     const block = blockOf(definition, id);
     const said = block ? texts.editor.problem(nameOf(block), problem) : problem;
-    return pages.length > 1 && page > 0 ? texts.export.onPage(page, said) : said;
+    return pages.length > 1 && page > 0 ? exportTexts.onPage(page, said) : said;
   };
   const received = prints?.of === composition ? prints.byId : null;
   const failures = ids.flatMap((id) => {

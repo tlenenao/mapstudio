@@ -3,16 +3,16 @@ import { Banner, Button, Dialog } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { codeOf, type FailureCode } from '../persistence/api.ts';
 import type { JobsClient } from '../persistence/jobs.ts';
+import { exportTexts } from '../texts/export.ts';
 import { jobTexts } from '../texts/jobs.ts';
-import { texts } from '../texts.ts';
 import styles from './jobs.module.css';
 import { tellJobs, useJob } from './useJob.ts';
 
 const say = jobTexts.launch;
 const REFUSALS: Partial<Record<FailureCode, string>> = {
-  'job-running': texts.export.failures['job-running'],
-  'jobs-off': texts.export.failures['jobs-off'],
-  unauthenticated: texts.export.failures.unauthenticated,
+  'job-running': exportTexts.failures['job-running'],
+  'jobs-off': exportTexts.failures['jobs-off'],
+  unauthenticated: exportTexts.failures.unauthenticated,
 };
 
 const focus = (link: HTMLAnchorElement | null) => link?.focus();

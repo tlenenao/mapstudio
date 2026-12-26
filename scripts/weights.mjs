@@ -210,6 +210,13 @@ const budgets = [
     modules: ['src/page/locator.ts'],
     with: [...editor, basicCharts, choices, 'src/map/open.ts', 'src/page/maps.ts'],
   },
+  // The legend of the sizes, the colours and the densities: for the layers that are not drawn by classes.
+  {
+    screen: 'the ramps of a legend',
+    limit: 3,
+    modules: ['src/page/ramps.ts'],
+    with: [...editor, basicCharts, choices, 'src/map/open.ts', 'src/page/maps.ts'],
+  },
   // Once a map is selected.
   {
     screen: 'map panel',
@@ -230,6 +237,20 @@ const budgets = [
     limit: 15,
     modules: ['src/themes/ThemeImport.tsx'],
     with: [...editor, basicCharts],
+  },
+  // Once an application is chosen there.
+  {
+    screen: 'the reading of a theme',
+    limit: 2,
+    modules: ['src/themes/charter.ts'],
+    with: [...editor, basicCharts, 'src/themes/ThemeImport.tsx'],
+  },
+  // For the layers whose time zone has a name of Windows.
+  {
+    screen: 'the names of the time zones',
+    limit: 2,
+    modules: ['../data/src/planner/windows-zones.json'],
+    with: ['index.html'],
   },
   // Only where the service makes long jobs, whatever the screen.
   { screen: 'long jobs', limit: 10, modules: ['src/jobs/Progress.tsx'], with: editor },

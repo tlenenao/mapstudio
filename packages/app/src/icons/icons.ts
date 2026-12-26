@@ -1,5 +1,4 @@
 import type { SvgNode } from '@mapstudio/core';
-import ids from './ids.json' with { type: 'json' };
 
 /**
  * Lines in a square of 24, without the group that must hold them: no fill, a colour, a width of 1 or more, round
@@ -7,8 +6,6 @@ import ids from './ids.json' with { type: 'json' };
  */
 export type Icon = { id: string; name: string; nodes: SvgNode[] };
 type Entry = Icon & { keywords: string[] };
-
-export const ICON_IDS: readonly string[] = ids;
 
 // On demand: the drawings and their words. As the default export, so that the build keeps the notices beside them.
 const entries = async () =>

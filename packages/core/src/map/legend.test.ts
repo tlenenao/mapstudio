@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { DEFAULT_THEME, type Renderer, rendererSchema, type StyleSpec } from '../schema/index.ts';
 import { neutralSpec, resolve, type Statistics } from '../style/index.ts';
 import { type Legend, type LegendEntry, legendOf } from './legend.ts';
+import { ramps } from './ramps.ts';
 import {
   classes,
   colorInfo,
@@ -17,7 +18,13 @@ import {
 } from './testing/index.ts';
 
 const read = (renderer: Renderer, ...rest: [Parameters<typeof withRenderer>[1]?, object?]) =>
-  legendOf({ setting: withRenderer(renderer, ...rest), facts: ZONES, original: null }, DEFAULT_THEME);
+  legendOf(
+    { setting: withRenderer(renderer, ...rest), facts: ZONES, original: null },
+    DEFAULT_THEME,
+    null,
+    null,
+    ramps,
+  );
 const labels = (legend: Legend | null) =>
   legend?.entries.map((entry) => ('label' in entry ? entry.label : null));
 const RED: [number, number, number, number] = [255, 0, 0, 255];
@@ -46,6 +53,15 @@ test('a class that starts after the one before leaves a hole, one that starts be
   Object.assign(renderer.classBreakInfos[1] as object, { classMinValue: 12 });
   Object.assign(renderer.classBreakInfos[2] as object, { classMinValue: 5 });
   expect(labels(read(renderer, null))).toEqual(['de 0 à 10', 'de 12 à 20', 'de 20 à 30']);
+});
+test('without the part that tells the variables and the densities, the legend says that they are not told', () => {
+  const without = (renderer: Renderer) =>
+    legendOf({ setting: withRenderer(renderer, null), facts: ZONES, original: null }, DEFAULT_THEME);
+  const untold = [{ kind: 'note', label: expect.stringContaining('non repris') }];
+  expect(without({ type: 'simple', symbol: fill(RED), visualVariables: [colorInfo] })?.entries).toEqual(
+    untold,
+  );
+  expect(without(LIMITS_10_20_40)?.entries).toHaveLength(4);
 });
 test('the title says how the values were made', () => {
   const by = { normalizationType: 'esriNormalizeByField', normalizationField: 'people' } as const;
@@ -149,6 +165,8 @@ test('the value of a dot follows the scale of the map', () => {
       { setting: withRenderer({ ...renderer, ...changes }, null), facts: ZONES, original: null },
       DEFAULT_THEME,
       scale,
+      null,
+      ramps,
     );
   expect(at(100_000)).toMatchObject({
     ...{ title: 'Habitants', entries: [{ kind: 'swatch', label: '1 point = 200 personnes' }] },
@@ -168,7 +186,13 @@ test('the value of a dot follows the scale of the map', () => {
 test('a layer that is not drawn has no legend, one that cannot be read has its name', () => {
   const setting = withRenderer(LIMITS_10_20_40);
   const legend = (changes: object, facts = {}, original: unknown = null) =>
-    legendOf({ setting: { ...setting, ...changes }, facts: { ...ZONES, ...facts }, original }, DEFAULT_THEME);
+    legendOf(
+      { setting: { ...setting, ...changes }, facts: { ...ZONES, ...facts }, original },
+      DEFAULT_THEME,
+      null,
+      null,
+      ramps,
+    );
   expect(legend({ visible: false })).toBeNull();
   expect(legend({ opacity: 0 })).toBeNull();
   expect(legend({}, { problem: 'forbidden' })).toBeNull();
@@ -202,6 +226,7 @@ const readDrawing = (original: unknown, scale: number | null = null) =>
     DEFAULT_THEME,
     scale,
     (_, opacity) => ({ width: 1, height: 1, href: `${opacity}` }),
+    ramps,
   );
 test('a symbol that only the SDK draws is told by its picture', () => {
   const infos = Array.from({ length: 12 }, (_, i) => ({ value: `${i}`, label: `${i}`, symbol: PICTURE }));
@@ -271,7 +296,7 @@ const drawn = (changes: Partial<StyleSpec>, statistics: Statistics, facts = ZONE
   const renderer = resolve(spec, statistics, facts, DEFAULT_THEME);
   expect(rendererSchema.safeParse(renderer).success).toBe(true);
   const setting = withRenderer(renderer, spec);
-  const legend = legendOf({ setting, facts, original: null }, DEFAULT_THEME, scale);
+  const legend = legendOf({ setting, facts, original: null }, DEFAULT_THEME, scale, null, ramps);
   // Of the class that has no end.
   expect(JSON.stringify(legend)).not.toMatch(/9.007|10\^|E15/);
   const missing = 'defaultSymbol' in renderer ? renderer.defaultSymbol : null;

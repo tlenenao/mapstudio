@@ -43,6 +43,7 @@ export const themeTexts = {
       token: 'Votre session est terminée. Rechargez la page, puis connectez-vous.',
       unpublished: 'Publiez d’abord cette application, puis réessayez.',
       notTheme: 'MapStudio n’a pas trouvé de thème dans cette application. Choisissez-en une autre.',
+      notLoaded: 'La lecture du thème n’a pas pu être chargée. Rechargez la page, puis réessayez.',
       other: 'Le portail n’a pas répondu. Vérifiez votre connexion, puis réessayez.',
     },
   },

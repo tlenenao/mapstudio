@@ -305,6 +305,14 @@ test('what cannot be imported says why', async ({ page, service, skins }) => {
     'Vous n’avez pas accès à cette application',
   );
   await search.fill('');
+  // After an update, the file that reads the themes may be gone.
+  const file = /\/assets\/charter-.*\.js/;
+  await page.route(file, (route) => route.abort());
+  await dialog(page)
+    .getByRole('button', { name: /Suivi des ateliers/ })
+    .click();
+  await expect(dialog(page).getByRole('alert').first()).toContainText('Rechargez la page');
+  await page.unroute(file);
   await dialog(page)
     .getByRole('button', { name: /Brouillon/ })
     .click();

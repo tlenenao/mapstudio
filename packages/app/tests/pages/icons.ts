@@ -1,4 +1,5 @@
-import { ICON_IDS, loadIcon } from '../../src/icons/icons.ts';
+import { loadIcon } from '../../src/icons/icons.ts';
+import { ICON_IDS } from '../../src/icons/ids.ts';
 
 /** The ids of the pictograms that a line of 2 takes out of their square of 24. */
 async function outside(): Promise<string[]> {

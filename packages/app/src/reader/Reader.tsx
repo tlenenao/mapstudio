@@ -15,6 +15,7 @@ import { type ApiClient, codeOf, createApiClient } from '../persistence/api.ts';
 import type { SaveView } from '../persistence/useSync.ts';
 import { causeOf } from '../save/cause.tsx';
 import { copyFailure, makeOnce } from '../save/making.ts';
+import { exportTexts } from '../texts/export.ts';
 import { pagesTexts } from '../texts/pages.ts';
 import { readerTexts as say } from '../texts/reader.ts';
 import { texts } from '../texts.ts';
@@ -97,7 +98,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
     if (ExportDialog) return document.querySelector('dialog')?.focus();
     import('../export/ExportDialog.tsx').then(
       (loaded) => setExportDialog(() => loaded.default),
-      () => tell(texts.export.notLoaded, true),
+      () => tell(exportTexts.notLoaded, true),
     );
   };
   // Nothing is ever saved from here: the page is the one of the service.
@@ -153,7 +154,7 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
       <div className={styles.tools}>
         <Link href="/">{say.home}</Link>
         <Button ref={opener} onPress={openExport}>
-          {texts.export.open}
+          {exportTexts.open}
         </Button>
         <Button onPress={() => void copy()}>{say.copy}</Button>
         <p role="status" className={styles.mode}>
