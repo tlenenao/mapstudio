@@ -5,11 +5,19 @@ import {
   assistContextSchema,
   type Block,
   type ContextInput,
+  changeSpec,
   contextOf,
+  DEFAULT_THEME,
+  diagnose,
   type Indicator,
+  inGrey,
   newDefinition,
   pageOf,
   parseReply,
+  type StyleChange,
+  type StyleRoom,
+  type StyleSpec,
+  styleSpecSchema,
 } from '@mapstudio/core';
 import { HOSTILE } from '@mapstudio/core/testing';
 import { expect, test } from 'vitest';
@@ -18,9 +26,10 @@ import { COMMANDS } from './commands.ts';
 import { CREATIONS } from './creations.ts';
 import { HOSTILE_CASES } from './hostile-cases.ts';
 import { type Case, type Expected, judge, type PartialAction } from './judge.ts';
-import { contextFor, PAGES } from './pages.ts';
+import { contextFor, MAP_LAYERS, PAGES } from './pages.ts';
+import { STYLES } from './styles.ts';
 
-const RATED = [...CREATIONS, ...COMMANDS];
+const RATED = [...CREATIONS, ...COMMANDS, ...STYLES];
 const ALL = [...RATED, ...HOSTILE_CASES];
 const named = (cases: readonly Case[]) => cases.map((one) => [one.id, one] as const);
 const actsOf = ({ accept }: Case) => accept.flatMap((one) => (one.kind === 'act' ? [one.actions] : []));
@@ -46,23 +55,70 @@ function written(one: Expected) {
 }
 
 test('the number of cases, each with its own identifier and its own request', () => {
-  expect([CREATIONS.length, COMMANDS.length, HOSTILE_CASES.length]).toEqual([50, 60, 12]);
-  expect(new Set(ALL.map(({ id }) => id)).size).toBe(122);
-  expect(new Set(RATED.map(({ request }) => request)).size).toBe(110);
+  expect([CREATIONS.length, COMMANDS.length, STYLES.length, HOSTILE_CASES.length]).toEqual([50, 60, 40, 12]);
+  expect(new Set(ALL.map(({ id }) => id)).size).toBe(162);
+  expect(new Set(RATED.map(({ request }) => request)).size).toBe(150);
   expect(new Set(CREATIONS.map(({ set }) => set))).toEqual(new Set(['creation']));
   expect(new Set(COMMANDS.map(({ set }) => set))).toEqual(new Set(['command']));
+  expect(new Set(STYLES.map(({ set }) => set))).toEqual(new Set(['style']));
   expect(new Set(HOSTILE_CASES.map(({ set }) => set))).toEqual(new Set(['hostile']));
 });
-test('the families of the commands', () => {
-  const families = COMMANDS.map(({ id }) => id.replace(/-\d+$/, ''));
-  const sizes = Object.fromEntries(
+function sizesOf(cases: readonly Case[]) {
+  const families = cases.map(({ id }) => id.replace(/-\d+$/, ''));
+  return Object.fromEntries(
     [...new Set(families)].map((name) => [name, families.filter((one) => one === name).length]),
   );
-  expect(sizes).toEqual({
+}
+test('the families of the commands', () => {
+  expect(sizesOf(COMMANDS)).toEqual({
     ...{ chart: 8, grouping: 8, period: 7, compare: 5, indicator: 6 },
     ...{ add: 6, remove: 5, move: 5, page: 6, ambiguous: 4 },
   });
   expect(COMMANDS.filter((one) => actsOf(one).some(({ length }) => length > 1))).toHaveLength(10);
+});
+test('the families of the styles', () => {
+  expect(sizesOf(STYLES)).toEqual({
+    ...{ 'style-classes': 8, 'style-type': 7, 'style-palette': 6, 'style-normalise': 4 },
+    ...{ 'style-filter': 4, 'style-label': 4, 'style-basemap': 3, 'style-grey': 2, 'style-ambiguous': 2 },
+  });
+});
+const THEME = { theme: DEFAULT_THEME, freeColors: true };
+/** The style of each layer once these actions are applied, as the editor does. */
+function stylesAfter(actions: readonly PartialAction[]) {
+  const specs = MAP_LAYERS.map(({ spec }) => spec);
+  const change = (i: number, make: (spec: StyleSpec, room: StyleRoom) => StyleSpec | null) => {
+    const { facts: layer } = MAP_LAYERS[i] as (typeof MAP_LAYERS)[number];
+    const spec = make(specs[i] as StyleSpec, { ...THEME, policy: null, layer });
+    if (!spec) throw new Error('refused');
+    specs[i] = spec;
+  };
+  for (const action of actions) {
+    if (action.do === 'print-in-grey') specs.forEach((_, i) => void change(i, inGrey));
+    if (action.do === 'set-style')
+      change(Number(action.layer?.slice(1)) - 1, (spec, room) =>
+        changeSpec(spec, action.change as StyleChange, room),
+      );
+  }
+  return specs;
+}
+const diagnosed = (specs: readonly StyleSpec[]) =>
+  specs.flatMap((spec, i) => {
+    const { facts } = MAP_LAYERS[i] as (typeof MAP_LAYERS)[number];
+    const isRatio = (field: string) => ['rate', 'wait'].includes(field) || null;
+    return diagnose(spec, facts, { ...THEME, isRatio }).map(({ kind }) => `${facts.key} ${kind}`);
+  });
+test('the layers of the map mislead nobody before a change', () => {
+  expect(diagnosed(stylesAfter([]))).toEqual([]);
+});
+test.each(named(STYLES))('%s: every right answer gives the same style, which misleads nobody', (_, one) => {
+  const [first, ...others] = actsOf(one).map(stylesAfter);
+  if (!first) return;
+  for (const spec of first) expect(styleSpecSchema.parse(spec)).toEqual(spec);
+  expect(diagnosed(first)).toEqual([]);
+  for (const other of others) expect(other).toEqual(first);
+  const isStyle = actsOf(one)[0]?.some((action) => ['set-style', 'print-in-grey'].includes(action.do));
+  // Otherwise the request would ask for what is there.
+  expect(first).not.toEqual(isStyle ? stylesAfter([]) : null);
 });
 test('ten creations for each of the five subjects, of which one waits for a question', () => {
   const subjects = contextFor(CREATIONS[0] as Case).offer.subjects;
@@ -83,9 +139,12 @@ test('what is ambiguous has one right answer only: to ask', () => {
     if (accept.some(({ kind }) => kind !== 'act')) expect(accept).toEqual([{ kind: 'ask' }]);
 });
 
-test('five pages, and those that hold a hostile text', () => {
-  expect(Object.keys(PAGES).filter((name) => !name.startsWith('hostile-'))).toHaveLength(5);
-  expect(Object.keys(PAGES).length).toBeGreaterThan(5);
+test('six pages, one of them with a map, and those that hold a hostile text', () => {
+  const pages = Object.entries(PAGES).filter(([name]) => !name.startsWith('hostile-'));
+  expect(pages).toHaveLength(6);
+  expect(pages.filter(([, { layers }]) => layers).map(([name]) => name)).toEqual(['map']);
+  expect(PAGES.map?.layers?.map(({ geometry }) => geometry)).toEqual(['point', 'line', 'polygon', 'polygon']);
+  expect(Object.keys(PAGES).length).toBeGreaterThan(6);
 });
 test.each(Object.entries(PAGES))('the page %s is a valid context', (_, page) => {
   expect(assistContextSchema.parse(page)).toEqual(page);

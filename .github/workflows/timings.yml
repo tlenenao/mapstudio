@@ -31,6 +31,9 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       # Alone on the machine. Each repetition has its own browser, and plays all the scenarios in turn.
       - run: pnpm exec playwright test --project scenarios --workers 1 --repeat-each 5 --reporter list,./packages/app/tests/scenarios/report.ts
+      # The first words of the assistant and its preview, with a model that is simulated.
+      - run: pnpm exec playwright test --project speed assistant-performance --workers 1 --repeat-each 5 --reporter list,./packages/app/tests/scenarios/report.ts
+        if: ${{ !cancelled() }}
       - run: docker compose build
         if: ${{ !cancelled() }}
       - run: PORT=21100 docker compose up --detach --wait
