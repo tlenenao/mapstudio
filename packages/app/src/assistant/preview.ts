@@ -135,7 +135,7 @@ export const isLoading = (definition: Definition, results: Results): boolean =>
 const isMissing = (data: BlockData | undefined) =>
   data?.status === 'error' || (data?.status === 'ready' && !!data.failed);
 export const hasFailed = (definition: Definition, results: Results): boolean =>
-  pageOf(definition).blocks.some(({ id }) => isMissing(results.get(id)));
+  blocksIn(definition).some(({ id }) => isMissing(results.get(id)));
 /** What the page says in the place of the data, or beside them. */
 export const missingOf = (definition: Definition, results: Results, names: Names): readonly string[] =>
   blocksIn(definition).flatMap((block) => {

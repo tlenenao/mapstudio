@@ -2,9 +2,11 @@ import {
   type Action,
   type BlockOf,
   changeSpec,
+  DEFAULT_CHARTER,
   DEFAULT_THEME,
   type Definition,
   edit,
+  type Label,
   type LayerFacts,
   type LayerFilter,
   type LayerPolicy,
@@ -13,6 +15,7 @@ import {
   neutralLayer,
   neutralSpec,
   newMapBlock,
+  type PageTheme,
   parseDefinition,
   resolve,
   rgbOf,
@@ -35,6 +38,7 @@ import { libraryTexts } from '../texts/map-library.ts';
 import { panelTexts } from '../texts/map-panel.ts';
 import { printTexts } from '../texts/print.ts';
 import { sentence } from '../texts.ts';
+import { learnSkins, skinTheme } from '../theme.ts';
 import { type Applied, applierOf, type Refused, type Tools } from './apply.ts';
 import { type Answer, MAP_APPLIERS, type MapTools, type Question } from './map-actions.ts';
 import { isApplied, stepsOf } from './preview.ts';
@@ -101,9 +105,14 @@ const classed: StyleSpec = {
   method: 'natural-breaks',
   classes: 5,
 };
-const styled = (spec: StyleSpec, facts = ZONES, statistics: Statistics = CLASSES) => ({
+const styled = (
+  spec: StyleSpec,
+  facts = ZONES,
+  statistics: Statistics = CLASSES,
+  theme: PageTheme = DEFAULT_THEME,
+) => ({
   ...neutralLayer(facts.key, facts.url),
-  style: { from: null, spec, renderer: resolve(spec, statistics, facts, DEFAULT_THEME), edited: false },
+  style: { from: null, spec, renderer: resolve(spec, statistics, facts, theme), edited: false },
 });
 const CLASSED = pageWith({ layers: [styled(classed)] });
 
@@ -217,6 +226,50 @@ describe('a style', () => {
     expect(refusal(set({ set: 'classes', to: 4 }, 'roads'), CLASSED, toolsOf(answered()))).toEqual(
       impossible,
     );
+  });
+  describe('on a page in the charter of the organisation', () => {
+    const colors = { ...DEFAULT_CHARTER.colors, primary: '#7a1fa2' };
+    const charter = { ...DEFAULT_CHARTER, colors };
+    learnSkins([{ id: 'charter', version: 3, name: 'Charte', base: 'institutional', charter }]);
+    const theme = skinTheme('charter@3') as PageTheme;
+    const LABELS: Label = {
+      ...{ text: { from: 'field', field: 'kind' }, font: 'Noto Sans', size: 9, bold: true, color: '#222222' },
+      ...{ halo: { color: '#ffffff', width: 1 }, placement: 'center' },
+      ...{ scales: { min: null, max: null }, once: true },
+    };
+    const decor = { legend: 'right', scaleBar: true, north: true, locator: false } as const;
+    const inCharter = (spec: StyleSpec, by = theme): Definition => {
+      const words = { ...spec, title: 'Pannes', unit: '%' };
+      const setting = { ...styled(words, ZONES, CLASSES, by), labels: LABELS };
+      const definition = pageWith({ layers: [setting], decor });
+      definition.parameters.theme = 'charter@3';
+      return parseDefinition(definition);
+    };
+    it.each<[string, MapAction]>([
+      ['quantiles', QUANTILES],
+      ['the other way round', set({ set: 'reversed', to: true })],
+      ['half seen through', set({ set: 'opacity', to: 0.5 })],
+      ['in grey', GREY],
+    ])('%s: its colours, and the labels and the legend stay', (_, action) => {
+      const base = inCharter(classed);
+      const { after } = applied(action, base, toolsOf(answered()));
+      const [before, now] = [mapIn(base), mapIn(after)];
+      expect(after.parameters.theme).toBe('charter@3');
+      expect(now.decor).toEqual(decor);
+      expect(now.layers[0]?.labels).toEqual(LABELS);
+      const spec = now.layers[0]?.style?.spec as StyleSpec;
+      expect(spec).not.toEqual(before.layers[0]?.style?.spec);
+      expect(spec).toMatchObject({ title: 'Pannes', unit: '%' });
+      expect(now.layers[0]?.style?.renderer).toEqual(resolve(spec, CLASSES, ZONES, theme));
+    });
+    it('the same palette again takes the colours of a skin that came since, as in the panel', () => {
+      const spec: StyleSpec = { ...classed, palette: { ...classed.palette, kind: 'sequential' } as never };
+      const old = inCharter(spec, DEFAULT_THEME);
+      const { after } = applied(set({ set: 'palette', to: 'sequential' }), old, toolsOf());
+      expect(mapIn(after).layers[0]?.style?.renderer).toEqual(
+        mapIn(inCharter(spec)).layers[0]?.style?.renderer,
+      );
+    });
   });
   it('tells what could mislead, without refusing it', () => {
     const { notes } = applied(set({ set: 'field', to: 'repairs' }), pageWith(), toolsOf(answered()));

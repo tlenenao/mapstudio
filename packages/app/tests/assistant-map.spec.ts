@@ -2,6 +2,7 @@
 import {
   type BlockOf,
   changeSpec,
+  DEFAULT_CHARTER,
   DEFAULT_THEME,
   type LayerFacts,
   type MapStyle,
@@ -12,8 +13,10 @@ import {
   type Renderer,
   resolve,
   rgbOf,
+  type Skin,
   type StyleSpec,
   type TurnRequest,
+  themeOf,
 } from '@mapstudio/core';
 import type { Page } from '@playwright/test';
 import { mapNotes, mapReasons } from '../src/texts/assistant-maps.ts';
@@ -344,4 +347,80 @@ test('the map changes after the request: the steps are those of the map as it is
   await expect.poll(() => layerIn(service)?.style?.spec?.method).toBe('quantile');
   expect(layerIn(service)?.filters).toEqual([]);
   expect(spreadOf(service)).toBeLessThan(0.1);
+});
+
+test('the map of the second page, in the charter: its style changes, its labels and its legend stay', async ({
+  page,
+  portal,
+  service,
+  assistant,
+}, info) => {
+  const colors = { ...DEFAULT_CHARTER.colors, primary: '#7a1fa2' };
+  const charter: Skin = {
+    ...{ id: 'charter', version: 1, name: 'Charte de l’atelier', base: 'institutional' },
+    charter: { ...DEFAULT_CHARTER, colors },
+  };
+  const { settings } = portal;
+  portal.settings = () => ({ ...settings(), skins: [charter] });
+  const definition = pageOf(1);
+  definition.parameters.theme = 'charter@1';
+  const second = mapBlock('map-2', 0);
+  const [layer] = second.layers;
+  if (!layer) throw new Error('no layer');
+  const labels = {
+    ...{ text: { from: 'field', field: 'ratio' } as const, font: 'Noto Sans', size: 9, bold: true },
+    ...{ color: '#222222', halo: null, placement: 'center' as const, once: true },
+    scales: { min: null, max: null },
+  };
+  layer.labels = labels;
+  second.decor = { legend: 'right', scaleBar: true, north: false, locator: false };
+  definition.pages.push({ id: 'page-2', blocks: [second] });
+  service.seed(ID, definition);
+  await open(page);
+  const pages = page.getByRole('region', { name: 'Pages', exact: true }).getByRole('option');
+  await pages.nth(1).click();
+  await expect(page.locator('[data-map="picture"]')).toHaveCount(1, { timeout: 60_000 });
+  const written = Promise.withResolvers<void>();
+  assistant.answers = [
+    async ({ context }) => {
+      await written.promise;
+      const key = context.layers?.find(({ block }) => block === 'map-2')?.key ?? '';
+      return act('Voici.', [
+        { do: 'set-style', block: 'map-2', layer: key, change: { set: 'method', to: 'quantile' } },
+      ]);
+    },
+  ];
+  await tell(page, 'passe en 5 quantiles');
+  await expect.poll(() => assistant.turns.length).toBe(1);
+  const [turn] = assistant.turns;
+  expect(new Set(turn?.context.layers?.map(({ block }) => block))).toEqual(new Set(['map-2']));
+  expect(turn?.context.offer.themes[0]).toEqual({ key: 'charter@1', name: charter.name });
+  // Its map is closed meanwhile: the statistics need it again.
+  await pages.nth(0).click();
+  written.resolve();
+  await expect(picture(page)).toBeVisible({ timeout: 60_000 });
+  await drawn(page);
+  await info.attach('charter', { body: await page.screenshot(), contentType: 'image/png' });
+  await apply(page);
+  await send(page);
+  const now = () => {
+    const [, two] = service.find(ID).definition.pages;
+    const block = two?.blocks[0];
+    if (block?.type !== 'map') throw new Error('no map');
+    return block;
+  };
+  await expect.poll(() => now().layers[0]?.style?.spec?.method).toBe('quantile');
+  expect(now().decor).toEqual(second.decor);
+  expect(now().layers[0]?.labels).toEqual(labels);
+  expect(layerIn(service)?.style?.spec).toEqual(CLASSED);
+  const { renderer } = now().layers[0]?.style ?? {};
+  if (renderer?.type !== 'classBreaks') throw new Error('no classes');
+  const limits = renderer.classBreakInfos.slice(0, -1).map(({ classMaxValue }) => classMaxValue);
+  const theme = themeOf('charter@1', [charter]);
+  if (!theme) throw new Error('no theme');
+  const same = resolve(CLASSED, { kind: 'classes', limits, min: 0, max: 60 }, FACTS, theme);
+  const colorsOf = (one: Renderer) =>
+    one.type === 'classBreaks' ? one.classBreakInfos.map(({ symbol }) => symbol) : [];
+  expect(colorsOf(renderer)).toEqual(colorsOf(same));
+  expect(colorsOf(renderer)).not.toEqual(colorsOf(drawingOf(CLASSED)));
 });

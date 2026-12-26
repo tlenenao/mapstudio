@@ -29,6 +29,7 @@ import { MOST, wordsOf } from '../map/FilterFields.tsx';
 import { changeLayer, settingOf } from '../map/layer-styles.ts';
 import { applyStyle, obstacleOf } from '../map/library.ts';
 import { ratiosOf } from '../map/recipes.ts';
+import { recoloured } from '../map/redraw.ts';
 import type { SeenMap } from '../page/maps.ts';
 import { mapLabels as labels, mapNotes, mapReasons } from '../texts/assistant-maps.ts';
 import { obstacleText } from '../texts/map-library.ts';
@@ -280,7 +281,9 @@ export const MAP_APPLIERS: Appliers = {
       return refusalOf(label, mapReasons.ownStyle(title));
     const spec = changeSpec(old ?? neutralSpec('single'), change, at.room);
     // Nothing to change, as in the panel.
-    if (!spec || (old && same(spec, old) && !isStale)) return null;
+    const isSame = !!old && !!spec && same(spec, old);
+    // The skin of the page may have changed since: the same choice then takes its colours.
+    if (!spec || (isSame && !isStale && !(style && recoloured(style, at.room.theme)))) return null;
     const drawn = drawnFor(at, spec, definition);
     if ('why' in drawn) return refusalOf(label, drawn.why);
     const changes = [withStyle(at, drawn.style)];

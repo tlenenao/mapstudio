@@ -73,13 +73,16 @@ describe('a whole page', () => {
   it('is the one that the first steps offer for the same choice, in the skin of this page', () => {
     const variant = variants().find(({ angle }) => angle === 'change');
     if (!variant) throw new Error('no such page');
-    const page = after({ do: 'set-theme', theme: 'editorial@1' });
+    const themed = after({ do: 'set-theme', theme: 'editorial@1' });
+    const page = { ...themed, pages: [{ ...pageOf(themed), id: 'kept' }] };
     const next = after(create(), page);
     expect(unnamed(next)).toEqual(unnamed(variant.definition));
     expect(next.title).toEqual(variant.definition.title);
     expect(next.template).toEqual(variant.definition.template);
     expect(next.parameters).toEqual({ ...variant.definition.parameters, theme: 'editorial@1' });
     expect(parseDefinition(next)).toEqual(next);
+    // The same page for what follows it, such as the words of the assistant.
+    expect(pageOf(next).id).toBe('kept');
   });
   it('says that the texts go, and the angle that is not possible', () => {
     expect(applied(create()).label).toBe(
