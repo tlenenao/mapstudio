@@ -41,6 +41,7 @@ import { pagesTexts } from '../texts/pages.ts';
 import { texts } from '../texts.ts';
 import { blockOf, nameOf, placeOf } from './announce.ts';
 import styles from './editor.module.css';
+import type { FreeKind, Keys } from './free.ts';
 import { dropTarget, type Point, type Tracking, track } from './gesture.ts';
 import { type Command, commandOf, runCommand, type ZoomTo } from './keyboard.ts';
 import type { PagesBar as PagesBarComponent } from './PagesBar.tsx';
@@ -78,9 +79,12 @@ const KEEPS_KEYS = [
 type Step = {
   // The place of the block, in millimetres.
   at: Rect;
+  // When the gesture turns it.
+  rotation?: number;
   marks: readonly Rect[];
   write: (() => void) | null;
 };
+type Place = Pick<Step, 'at' | 'rotation'>;
 
 // On demand: it weighs more than the page.
 const loadTextEditor = () => import('../blocks/TextEditor.tsx');
@@ -89,6 +93,8 @@ const loadAsking = () => import('../assistant/command.ts');
 const loadExportDialog = () => import('../export/ExportDialog.tsx');
 // Most documents have one page.
 const loadPagesBar = () => import('./PagesBar.tsx');
+// Once the page has a detached block.
+const loadFree = () => import('./Handles.tsx');
 const loadPreview = () => import('../export/PrintPreview.tsx');
 
 function hide(marks: Element) {
@@ -149,7 +155,7 @@ export function Canvas({
   const session = useRef(0);
   // The blocks dropped since the page shown was asked for. They stay where they were dropped until a page that knows
   // the drop arrives, or they would jump back meanwhile.
-  const dropped = useRef(new Map<string, { at: Rect; age: number }>());
+  const dropped = useRef(new Map<string, Place & { age: number }>());
   // The definitions in the order of their arrival: a page in progress may be older than a drop.
   const ages = useRef({ last: 0, of: new WeakMap<Definition, number>() });
   const { id: pageId } = pageOf(definition, current);
@@ -164,7 +170,8 @@ export function Canvas({
   const { width, height } = FORMATS[definition.parameters.format];
 
   // Shows a block elsewhere than on the page, or back on it. The only styles that a gesture writes.
-  const put = useCallback((id: string, at: Rect | null) => {
+  const put = useCallback((id: string, place: Place | null) => {
+    const at = place?.at;
     const { page, layout } = shown.current;
     const block = page?.blocks.find((other) => other.id === id);
     if (!block) return;
@@ -175,10 +182,11 @@ export function Canvas({
     const all = `[data-block="${id}"], [data-block="${decor}"], [data-frame="${id}"]`;
     for (const element of scroller.current?.querySelectorAll<HTMLElement>(all) ?? []) {
       const base = placeStyle(element.dataset.block === id ? block : whole);
+      const turned = placeStyle({ ...block, rotation: place?.rotation ?? block.rotation }).transform;
       const style = at
         ? {
             ...base,
-            transform: `translate(${(at.x - whole.rect.x) * PX_PER_MM}px, ${(at.y - whole.rect.y) * PX_PER_MM}px) ${base.transform}`,
+            transform: `translate(${(at.x - whole.rect.x) * PX_PER_MM}px, ${(at.y - whole.rect.y) * PX_PER_MM}px) ${turned}`,
             ...((!isApart || element.dataset.frame) && {
               width: boxOf(at).width,
               height: boxOf(at).height,
@@ -195,7 +203,7 @@ export function Canvas({
     const age = ages.current.of.get(composition.definition) ?? 0;
     for (const [id, drop] of dropped.current) {
       if (drop.age <= age) dropped.current.delete(id);
-      put(id, dropped.current.get(id)?.at ?? null);
+      put(id, dropped.current.get(id) ?? null);
     }
     gesture.current?.refresh();
   }, [composition, put]);
@@ -249,6 +257,16 @@ export function Canvas({
     return () => cancelAnimationFrame(request);
   }, [zoomBy, isAlone, PagesBar]);
 
+  const [free, setFree] = useState<Awaited<ReturnType<typeof loadFree>> | null>(null);
+  const hasFree = pageOf(definition, current).blocks.some(({ placement }) => placement.mode === 'free');
+  useEffect(() => {
+    if (!hasFree || readOnly || free) return;
+    loadFree().then(
+      (loaded) => setFree(loaded),
+      () => announce(texts.blocks.notLoaded),
+    );
+  }, [hasFree, readOnly, free, announce]);
+
   const focus = useCallback((id: string | null) => {
     const frame = id && overlay.current?.querySelector<HTMLElement>(`[data-frame="${id}"]`);
     (frame || scroller.current)?.focus();
@@ -258,11 +276,12 @@ export function Canvas({
       runCommand(command, {
         store,
         shown: { definition: shown.current.composition.definition, layout: shown.current.layout },
+        free,
         announce,
         focus: focuses ? focus : () => {},
       });
     },
-    [store, announce, focus],
+    [store, announce, focus, free],
   );
   useEffect(() => {
     const view = scroller.current;
@@ -439,13 +458,22 @@ export function Canvas({
     return store.getState().history !== history;
   };
 
-  const stepOf = (id: string, kind: 'move' | 'resize', from: Rect, by: Point, point: Point): Step | null => {
+  const stepOf = (
+    id: string,
+    kind: 'move' | 'resize' | FreeKind,
+    from: Rect,
+    by: Point,
+    point: Point,
+    keys: Keys | undefined,
+  ): Step | null => {
     const { layout } = shown.current;
     const { history, change } = store.getState();
     const { definition } = history;
     const block = blockOf(definition, id);
     if (!block || !Object.hasOwn(layout.rects, id)) return null;
     const { actions } = texts.editor;
+    if (kind !== 'move' && kind !== 'resize')
+      return (free && keys && free.stepOf(block, kind, by, point, keys, { store, announce })) ?? null;
     if (kind === 'resize' && block.placement.mode === 'grid') {
       const at = {
         ...from,
@@ -485,10 +513,18 @@ export function Canvas({
         },
       };
     }
+    // As the eye sees it, when it is turned.
+    const uprightOf = (other: string, rect: Rect) => {
+      const placement = blockOf(definition, other)?.placement;
+      const rotation = placement?.mode === 'free' ? placement.rotation : 0;
+      return free && rotation !== 0 ? free.boundsOf({ rect, rotation }) : rect;
+    };
     const line = 1 / (shown.current.zoom * PX_PER_MM);
-    const others = Object.entries(layout.rects).flatMap(([other, box]) => (other === id ? [] : [box]));
+    const others = Object.entries(layout.rects).flatMap(([other, box]) =>
+      other === id ? [] : [uprightOf(other, box)],
+    );
     const kept = clampFree(definition, near);
-    const aligned = snap(kept, [{ x: 0, y: 0, width, height }, ...others], SNAP_PX * line);
+    const aligned = snap(uprightOf(id, kept), [{ x: 0, y: 0, width, height }, ...others], SNAP_PX * line);
     const at = clampFree(definition, { ...kept, x: kept.x + aligned.dx, y: kept.y + aligned.dy });
     return {
       at,
@@ -504,7 +540,7 @@ export function Canvas({
     };
   };
 
-  const begin = (event: PointerEvent<HTMLElement>, id: string, kind: 'move' | 'resize') => {
+  const begin = (event: PointerEvent<HTMLElement>, id: string, kind: 'move' | 'resize' | FreeKind) => {
     if (!event.isPrimary || event.button !== 0) return;
     select(id);
     const sheet = overlay.current;
@@ -524,17 +560,20 @@ export function Canvas({
     const start = onPage({ x: event.clientX, y: event.clientY });
     // Where the block was seen when it began to move. The page may change under it since.
     let from: Rect | undefined;
+    const keys = free?.watchKeys(event.nativeEvent, () => gesture.current?.refresh());
     const stepAt = (pointer: Point) => {
       const { rects } = shown.current.layout;
       from ??= dropped.current.get(id)?.at ?? (Object.hasOwn(rects, id) ? rects[id] : undefined);
       const point = onPage(pointer);
-      return from ? stepOf(id, kind, from, { x: point.x - start.x, y: point.y - start.y }, point) : null;
+      return from
+        ? stepOf(id, kind, from, { x: point.x - start.x, y: point.y - start.y }, point, keys)
+        : null;
     };
     gesture.current = track(event.nativeEvent, frame, {
       frame(pointer) {
         const step = stepAt(pointer);
         if (!step) return;
-        put(id, step.at);
+        put(id, step);
         show(spots, step.marks);
       },
       end(pointer) {
@@ -544,7 +583,7 @@ export function Canvas({
         step?.write?.();
         const { definition } = store.getState().history;
         if (step && store.getState().history !== history) {
-          const drop = { at: step.at, age: ages.current.of.get(definition) ?? 0 };
+          const drop = { ...step, age: ages.current.of.get(definition) ?? 0 };
           dropped.current.set(id, drop);
           // No page will come: back to its place on the last one.
           settled().catch(() => {
@@ -553,7 +592,7 @@ export function Canvas({
             put(id, null);
           });
         }
-        put(id, dropped.current.get(id)?.at ?? null);
+        put(id, dropped.current.get(id) ?? null);
       },
     });
   };
@@ -692,6 +731,13 @@ export function Canvas({
               event.stopPropagation();
               begin(event, id, 'resize');
             }}
+          />
+        )}
+        {free && isSelected && !isTyped && !readOnly && block.placement.mode === 'free' && (
+          <free.Handles
+            {...{ rect, rotation, zoom }}
+            turns={block.type !== 'map'}
+            onBegin={(event, kind) => begin(event, id, kind)}
           />
         )}
       </button>

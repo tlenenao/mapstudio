@@ -1,6 +1,7 @@
 import { pageOf } from '@mapstudio/core';
 import { plain } from '@mapstudio/ui';
 import { exportTexts } from '../texts/export.ts';
+import { placementTexts } from '../texts/placement.ts';
 import { texts } from '../texts.ts';
 import type { Command, ZoomTo } from './keyboard.ts';
 import type { EditorStore } from './store.ts';
@@ -31,6 +32,21 @@ const zoomEntry = (to: ZoomTo, keys: string): CommandEntry => ({
   isOffered: () => true,
   run: (context) => context.zoom(to),
 });
+const freeEntry = (
+  id: string,
+  label: string,
+  keys: string | null,
+  command: Extract<Command, { kind: 'attach' | 'turn' | 'stack' }>,
+): CommandEntry => ({
+  ...{ id, label, keys },
+  isOffered: (context) => {
+    const block = chosen(context);
+    const isStraight = command.kind === 'turn' && block?.type === 'map';
+    return !context.store.getState().readOnly && block?.placement.mode === 'free' && !isStraight;
+  },
+  run: ({ run }) => run(command),
+});
+const { stack, turnLeft, turnRight, attach } = placementTexts;
 
 /** All that the palette can do, in the order to show it. */
 export const COMMANDS: readonly CommandEntry[] = [
@@ -54,6 +70,13 @@ export const COMMANDS: readonly CommandEntry[] = [
     isOffered: (context) => !!chosen(context),
     run: ({ run }) => run({ kind: 'deselect' }),
   },
+  freeEntry('front', stack.front, 'Ctrl+Maj+]', { kind: 'stack', to: 'front' }),
+  freeEntry('forward', stack.forward, 'Ctrl+]', { kind: 'stack', to: 'forward' }),
+  freeEntry('backward', stack.backward, 'Ctrl+[', { kind: 'stack', to: 'backward' }),
+  freeEntry('back', stack.back, 'Ctrl+Maj+[', { kind: 'stack', to: 'back' }),
+  freeEntry('turn-right', turnRight, 'Ctrl+Alt+Maj+→', { kind: 'turn', by: 15 }),
+  freeEntry('turn-left', turnLeft, 'Ctrl+Alt+Maj+←', { kind: 'turn', by: -15 }),
+  freeEntry('attach', attach, null, { kind: 'attach' }),
   zoomEntry('in', 'Ctrl++'),
   zoomEntry('out', 'Ctrl+−'),
   zoomEntry('actual', 'Ctrl+1'),

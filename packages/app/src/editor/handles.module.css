@@ -1,0 +1,31 @@
+/* As the one of the grid, above every frame. `--ms-zoom` gives them their size on the screen. */
+.handle,
+.turn {
+  position: absolute;
+  z-index: 1;
+  width: calc(24px / var(--ms-zoom));
+  height: calc(24px / var(--ms-zoom));
+  translate: -50% -50%;
+  touch-action: none;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: calc(7px / var(--ms-zoom));
+    border: calc(2px / var(--ms-zoom)) solid var(--ms-color-primary);
+    background: var(--ms-color-surface);
+  }
+}
+.turn {
+  top: calc(-30px / var(--ms-zoom));
+  left: 50%;
+  cursor: grab;
+
+  &::after {
+    border-radius: 50%;
+  }
+}
+/* The map that is moved goes up to its own corner. */
+:root:has([data-moving]) .handle {
+  display: none;
+}

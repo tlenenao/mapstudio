@@ -37,7 +37,8 @@ export function clampSpan(
   };
 }
 
-const number = (blocks: ReturnType<typeof blocksOfSlot>) =>
+/** From 0, without gaps. */
+export const renumber = (blocks: ReturnType<typeof blocksOfSlot>) =>
   blocks.forEach(({ placement }, order) => {
     if (placement.order !== order) placement.order = order;
   });
@@ -53,9 +54,9 @@ function place(draft: Definition, block: Block, slot: SlotId, index: number): vo
   others.splice(rank, 0, block as (typeof others)[number]);
   const left = block.placement.slot;
   if (left !== slot) block.placement.slot = slot;
-  number(others);
+  renumber(others);
   // Without the gap, the same page is the same definition, whatever the path of the block.
-  if (left !== slot) number(blocksOfSlot(page, left));
+  if (left !== slot) renumber(blocksOfSlot(page, left));
 }
 
 export function moveBlock(draft: Definition, id: string, slot: SlotId, index: number): void {

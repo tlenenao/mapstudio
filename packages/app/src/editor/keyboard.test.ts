@@ -42,6 +42,15 @@ describe('commandOf', () => {
     ['0', { ...ctrl, code: 'Numpad0' }, { kind: 'zoom', to: 'fit' }],
     // On that keyboard, the minus sign is on the key 6.
     ['-', { ...ctrl, code: 'Digit6' }, { kind: 'zoom', to: 'out' }],
+    ['ArrowRight', { altKey: true, shiftKey: true }, { kind: 'turn', by: 1 }],
+    ['ArrowLeft', { ...ctrl, altKey: true, shiftKey: true }, { kind: 'turn', by: -15 }],
+    [']', ctrl, { kind: 'stack', to: 'forward' }],
+    ['[', ctrl, { kind: 'stack', to: 'backward' }],
+    ['}', { ...ctrl, shiftKey: true, code: 'BracketRight' }, { kind: 'stack', to: 'front' }],
+    ['{', { ...ctrl, shiftKey: true, code: 'BracketLeft' }, { kind: 'stack', to: 'back' }],
+    // With AltGr, or by its place, on a French keyboard.
+    [']', { ...ctrl, altKey: true, code: 'Minus' }, { kind: 'stack', to: 'forward' }],
+    ['$', { ...ctrl, code: 'BracketRight' }, { kind: 'stack', to: 'forward' }],
   ])('%s with %o gives %o', (key, options, expected) => {
     expect(press(key, options)).toEqual(expected);
   });
@@ -53,6 +62,8 @@ describe('commandOf', () => {
     // AltGr is Ctrl and Alt on Windows; Alt and an arrow go back in the history of the browser.
     ['à', { ...ctrl, altKey: true, code: 'Digit0' }],
     ['ArrowLeft', { altKey: true }],
+    ['ArrowUp', { altKey: true, shiftKey: true }],
+    [']', {}],
     // Held down, it would empty the page.
     ['Delete', { repeat: true }],
     ['constructor', ctrl],

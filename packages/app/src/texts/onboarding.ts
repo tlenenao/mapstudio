@@ -71,6 +71,10 @@ const topics = {
     'Texte',
     'Un double-clic sur le bloc l’ouvre pour l’écrire. Un texte automatique suit les données tant que vous ne le changez pas.',
   ],
+  placement: [
+    'Position sur la page',
+    'Un bloc détaché de la grille se pose, s’agrandit et tourne avec ses poignées, sans gêner les autres. Ctrl+] l’avance d’un rang, Ctrl+[ le recule, Ctrl+Alt+Maj+→ le tourne de 15°.',
+  ],
   kpi: [
     'Chiffre clé',
     'Il montre un seul indicateur, pour un lieu et une période. Gardez-le pour ce qu’il faut retenir en premier.',

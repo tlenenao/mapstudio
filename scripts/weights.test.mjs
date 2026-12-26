@@ -75,6 +75,8 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/page/ramps.ts': {},
     'src/themes/charter.ts': {},
     '../data/src/planner/windows-zones.json': {},
+    'src/editor/Handles.tsx': { imports: ['index.html'] },
+    'src/editor/PlacementFields.tsx': { imports: ['index.html'] },
     'src/editor/Palette.tsx': { imports: ['index.html'] },
     'src/assistant/command.ts': { imports: ['index.html'] },
     'src/assistant/Assistant.tsx': { imports: ['index.html'] },

@@ -72,7 +72,18 @@ const loadChartPanel = async (): Promise<Panel> => {
 const loadObjects = () => import('./ObjectPanel.tsx');
 // The tables typed on the page: their dialog, and the settings of the blocks that show them.
 const loadTables = () => import('../import/TablePanel.tsx');
+const loadPlacement = () => import('../editor/PlacementFields.tsx');
 const loadPagePanel = () => import('../panel/PagePanel.tsx');
+
+// Of the person, on this computer: never in the document.
+const ADVANCED = 'mapstudio:advanced';
+const isAdvancedKept = () => {
+  try {
+    return localStorage.getItem(ADVANCED) !== null;
+  } catch {
+    return false;
+  }
+};
 
 /** Beside the page, never over it: what to insert, the settings of the selected block, and what is wrong. */
 export function SidePanel({
@@ -136,6 +147,16 @@ export function SidePanel({
   // Without the forms of chart, which many pages never need.
   useEffect(() => void loadPanel().catch(() => {}), []);
   const [tries, setTries] = useState(0);
+  const [isAdvanced, setIsAdvanced] = useState(isAdvancedKept);
+  const toggleAdvanced = () => {
+    setIsAdvanced(!isAdvanced);
+    try {
+      if (isAdvanced) localStorage.removeItem(ADVANCED);
+      else localStorage.setItem(ADVANCED, '1');
+    } catch {
+      // Refused by the browser: closed again at the next load.
+    }
+  };
   // The dialog of the tables. `edited`: one of the page.
   const [tables, setTables] = useState<{ edited: string | null } | null>(null);
   // Asked for: the text alternative of the block selected.
@@ -582,6 +603,20 @@ export function SidePanel({
       )}
       {!readOnly && !isChoosing && session && block?.type === 'map' && mapPanel(session, block)}
       {!readOnly && !isChoosing && session && isObjectBlock(block) && objectPanel(block, session)}
+      {!readOnly && !isChoosing && block && (
+        <>
+          <Button aria-expanded={isAdvanced} onPress={toggleAdvanced}>
+            {texts.blocks.advanced}
+          </Button>
+          {isAdvanced && (
+            <OnDemand load={loadPlacement} notLoaded={texts.blocks.notLoaded}>
+              {({ PlacementFields }) => (
+                <PlacementFields key={block.id} {...{ store, block, definition, layout, announce }} />
+              )}
+            </OnDemand>
+          )}
+        </>
+      )}
     </aside>
   );
 }

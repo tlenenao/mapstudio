@@ -161,6 +161,13 @@ const budgets = [
     modules: ['src/map/open.ts'],
     with: [...editor, basicCharts, choices],
   },
+  // The advanced mode: the handles of a detached block, and the settings of its place.
+  {
+    screen: 'advanced mode',
+    limit: 15,
+    modules: ['src/editor/Handles.tsx', 'src/editor/PlacementFields.tsx'],
+    with: editor,
+  },
   // Once Ctrl+K is pressed.
   {
     screen: 'palette of commands',
