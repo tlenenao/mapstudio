@@ -12,7 +12,17 @@ import { test as served } from './definitions.ts';
 import { expect, listbox } from './fixtures.ts';
 import { enter, isHere, reach, withOnlyKeys } from './keyboard.ts';
 import { expectNoLeak, signIn } from './portal.ts';
-import { cut, differenceOf, fileOf, HALF_MM, previewOf, shiftOf } from './printed.ts';
+import {
+  coloursAt,
+  cut,
+  differenceOf,
+  fileOf,
+  HALF_MM,
+  legendOf,
+  previewOf,
+  shiftOf,
+  spotsOf,
+} from './printed.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const test = served.extend<{ maps: Maps }>({
@@ -86,6 +96,78 @@ const coloursIn = (renderer: unknown): string[] => {
   });
   return [...found].toSorted();
 };
+type Drawn = NonNullable<NonNullable<BlockOf<'map'>['layers'][number]['style']>['renderer']>;
+/** What a legend must show of a style: its colours in their order, once where several sizes have the same, and the
+ * stops of its scale of colours, from 0 to 1. */
+function toldBy(style: Drawn): { swatches: number[][]; stops: { at: number; color: number[] }[] } {
+  const { type, ...all } = style as unknown as {
+    type: string;
+    symbol: { color: number[] };
+    uniqueValueInfos: { symbol: { color: number[] } }[];
+    classBreakInfos: { symbol: { color: number[]; outline: { color: number[] } } }[];
+    defaultSymbol?: { color: number[] };
+    attributes: { color: number[] }[];
+    colorStops: { ratio: number; color: number[] }[];
+    visualVariables?: { type: string; stops: { value: number; color: number[] }[] }[];
+  };
+  const none = all.defaultSymbol ? [all.defaultSymbol.color] : [];
+  if (type === 'simple') return { swatches: [all.symbol.color], stops: [] };
+  if (type === 'dotDensity') return { swatches: all.attributes.map(({ color }) => color), stops: [] };
+  if (type === 'heatmap')
+    return { swatches: [], stops: all.colorStops.map(({ ratio, color }) => ({ at: ratio, color })) };
+  if (type === 'uniqueValue')
+    return { swatches: [...all.uniqueValueInfos.map(({ symbol }) => symbol.color), ...none], stops: [] };
+  const variables = all.visualVariables ?? [];
+  const isSized = variables.some((one) => one.type === 'sizeInfo');
+  const scale = variables.find((one) => one.type === 'colorInfo')?.stops ?? [];
+  const [first, last] = [scale[0]?.value ?? 0, scale.at(-1)?.value ?? 1];
+  const classes = all.classBreakInfos.map(({ symbol }) =>
+    // Where the colour says something else, the sizes have that of the edge.
+    scale.length > 0 ? symbol.outline.color : symbol.color,
+  );
+  return {
+    swatches: [...(isSized || scale.length === 0 ? classes : []), ...none],
+    stops: scale.map(({ value, color }) => ({ at: (value - first) / (last - first), color })),
+  };
+}
+const onPaper = ([red = 0, green = 0, blue = 0, alpha = 255]: number[]) =>
+  [red, green, blue].map((part) => Math.round((part * alpha + 255 * (255 - alpha)) / 255));
+/** The legend on the page, in its true size, and in the file. `rect`: of its block. */
+async function expectLegend(
+  page: Page,
+  engine: Page,
+  id: string,
+  style: Drawn,
+  file: string,
+  rect: typeof RECT,
+) {
+  const { swatches, ramp } = await legendOf(page, id);
+  const told = toldBy(style);
+  const block = page.locator(`[data-block="${id}-decor"]`);
+  const pictures = {
+    screen: (await block.screenshot({ animations: 'disabled' })).toString('base64'),
+    file: await cut(engine, file, rect),
+  };
+  for (const [where, picture] of Object.entries(pictures)) {
+    const seen = await coloursAt(engine, picture, swatches);
+    const once = seen.filter((color, i) => `${color}` !== `${seen[i - 1]}`);
+    expect(once, `the legend, ${where}`).toEqual(told.swatches.map(onPaper));
+    const steps = await coloursAt(engine, picture, ramp);
+    expect(steps.length > 0).toBe(told.stops.length > 0);
+    for (const { at, color } of told.stops)
+      for (const [part, value] of onPaper(color).entries()) {
+        const step = steps[Math.round(at * (steps.length - 1))] ?? [];
+        expect(Math.abs((step[part] ?? 999) - value), `the scale at ${at}, ${where}`).toBeLessThan(5);
+      }
+  }
+}
+
+/** What the last print draws under the layers of the map. */
+function backgroundOf({ prints }: Maps) {
+  const { baseMap, operationalLayers = [] } = prints.at(-1)?.webMap ?? {};
+  const own = operationalLayers.filter(({ id }) => !['zones', 'repairs'].includes(`${id}`));
+  return [...(baseMap?.baseMapLayers ?? []), ...own];
+}
 const PIXELS = 0.02;
 // Of the mean colour of a square of 5 mm.
 const INK = 0.15;
@@ -151,6 +233,7 @@ for (const { type, name, layer = 'Zones', field = 'Repairs', random = false, rec
     expect(coloursIn(style).length).toBeGreaterThan(0);
     expect(coloursIn(printed?.layerDefinition?.drawingInfo?.renderer)).toEqual(coloursIn(style));
     expect(printed?.layerDefinition?.drawingInfo?.renderer).toMatchObject({ type: style?.type });
+    expect(backgroundOf(maps)).not.toEqual([]);
     const map = await cut(engine, file, rect);
     const place = { preview: await shiftOf(engine, seen, file), screen: await shiftOf(engine, screen, map) };
     const differs = {
@@ -158,6 +241,7 @@ for (const { type, name, layer = 'Zones', field = 'Repairs', random = false, rec
       screen: await differenceOf(engine, screen, map),
       before: await differenceOf(engine, before, map),
     };
+    if (style) await expectLegend(page, engine, 'nord', style, file, rect);
     await info.attach('measures', {
       body: JSON.stringify({ place, differs }),
       contentType: 'application/json',
@@ -178,6 +262,17 @@ for (const { type, name, layer = 'Zones', field = 'Repairs', random = false, rec
     const [measure, limit] = random ? (['ink', INK] as const) : (['pixels', PIXELS] as const);
     expect(differs.preview[measure]).toBeLessThan(limit);
     expect(differs.screen[measure]).toBeLessThan(limit);
+    if (style?.type === 'dotDensity') {
+      const [color = []] = style.attributes.map(({ color }) => color);
+      const [dots, inPreview, inFile] = [
+        await spotsOf(engine, screen, color),
+        await spotsOf(engine, await cut(engine, seen, rect), color),
+        await spotsOf(engine, map, color),
+      ];
+      expect(dots).toBeGreaterThan(100);
+      // Two dots that touch count for one, and not at the same places.
+      for (const many of [inPreview, inFile]) expect(Math.abs(many / dots - 1)).toBeLessThan(0.15);
+    }
     // The same measure, of the map before its style.
     expect(differs.before[measure]).toBeGreaterThan(limit);
   });
@@ -209,6 +304,11 @@ test('from an empty page to the file with the keyboard: map, style, limit, label
       .find(ID)
       .definition.pages[0]?.blocks.find((block): block is BlockOf<'map'> => block.type === 'map');
   const layer = () => map()?.layers.find(({ key }) => key === 'zones');
+  const limitsIn = (renderer: unknown) =>
+    ((renderer ?? {}) as { classBreakInfos?: { classMaxValue: number }[] }).classBreakInfos?.map(
+      ({ classMaxValue }) => classMaxValue,
+    ) ?? [];
+  const limits = () => limitsIn(layer()?.style?.renderer);
   const kept = <T>(read: () => T) =>
     expect.poll(
       async () => {
@@ -257,10 +357,6 @@ test('from an empty page to the file with the keyboard: map, style, limit, label
       await page.keyboard.press('Enter');
       await kept(() => layer()?.style?.spec?.type).toBe('classes');
     });
-    const limits = () => {
-      const renderer = layer()?.style?.renderer;
-      return renderer?.type === 'classBreaks' ? renderer.classBreakInfos.map((one) => one.classMaxValue) : [];
-    };
     const before = limits();
     await reach(page, settings(page).getByRole('slider', { name: 'Limite 1' }));
     await page.keyboard.press('ArrowRight');
@@ -294,8 +390,22 @@ test('from an empty page to the file with the keyboard: map, style, limit, label
       await file;
     });
   });
-  const printed = JSON.stringify(maps.prints.at(-1)?.webMap);
-  for (const limit of layer()?.style?.renderer?.type === 'classBreaks' ? [FONT, 'classBreaks'] : ['?'])
-    expect(printed).toContain(limit);
+  // What was asked for with the keys is in the print, and in the file.
+  const { webMap } = maps.prints.at(-1) ?? {};
+  const printed = webMap?.operationalLayers.find(({ id }) => id === 'zones');
+  expect(JSON.stringify(printed)).toContain(FONT);
+  expect(limits()).toHaveLength(5);
+  expect(limitsIn(printed?.layerDefinition?.drawingInfo?.renderer)).toEqual(limits());
+  expect(backgroundOf(maps)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Taille réelle/ }).click();
+  const engine = await context.newPage();
+  const { drawn, document } = await fileOf(page, engine);
+  await page.keyboard.press('Escape');
+  const decor = document.pages[0]?.blocks.find(({ id }) => id === `${map()?.id}-decor`);
+  const style = layer()?.style?.renderer;
+  if (!decor || !style) throw new Error('no legend');
+  expect(JSON.stringify(decor.content)).toContain(`moins de ${limits()[0]?.toLocaleString('fr')}`);
+  await expectLegend(page, engine, `${map()?.id}`, style, drawn.toString('base64'), decor.rect);
   await info.attach('milliseconds', { body: JSON.stringify(times), contentType: 'application/json' });
 });

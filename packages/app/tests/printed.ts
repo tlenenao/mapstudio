@@ -36,7 +36,10 @@ export async function previewOf(page: Page): Promise<Buffer> {
 }
 
 /** Exports the page. What the application sends goes to the engine itself, in place of the service. */
-export async function fileOf(page: Page, engine: Page): Promise<{ pdf: Uint8Array; drawn: Buffer }> {
+export async function fileOf(
+  page: Page,
+  engine: Page,
+): Promise<{ pdf: Uint8Array; drawn: Buffer; document: ExportRequest['document'] }> {
   let sent: ExportRequest | null = null;
   await page.route('**/api/definitions/*/exports', (route) => {
     sent = route.request().postDataJSON() as ExportRequest;
@@ -57,7 +60,7 @@ export async function fileOf(page: Page, engine: Page): Promise<{ pdf: Uint8Arra
   // Written in JavaScript, without types.
   const reader = new URL('../../../scripts/pdf-checks/fidelity.mjs', import.meta.url).href;
   const { drawPdf } = await import(reader);
-  return { pdf, drawn: await drawPdf(pdf, 96) };
+  return { pdf, drawn: await drawPdf(pdf, 96), document };
 }
 
 const FAR = 8;
@@ -158,4 +161,80 @@ export const differenceOf = (page: Page, first: string, second: string) =>
       return { pixels: different / count, ink };
     },
     [first, second, inPixels(5)] as const,
+  );
+
+type Spot = { x: number; y: number };
+/**
+ * Where the legend of a map shows its colours, in its order and in pixels of the whole block: `swatches`, then the
+ * steps of its `ramp`.
+ */
+export const legendOf = (page: Page, id: string): Promise<{ swatches: Spot[]; ramp: Spot[] }> =>
+  page.locator(`[data-block="${id}-decor"]`).evaluate((block, id) => {
+    const whole = block.getBoundingClientRect();
+    const map = document.querySelector(`[data-block="${id}"]`)?.getBoundingClientRect() ?? whole;
+    const drawn = [...block.querySelectorAll('rect, circle, path')]
+      .filter((one) => (one.getAttribute('fill') ?? 'none') !== 'none')
+      .map((one) => one.getBoundingClientRect())
+      .filter(({ left, top }) => top >= map.bottom || left >= map.right);
+    // Each step goes on under the next ones.
+    const isUnder = (one?: DOMRect, next?: DOMRect) =>
+      !!one && !!next && next.left > one.left && Math.abs(next.right - one.right) < 0.1;
+    const [swatches, ramp]: Spot[][] = [[], []];
+    for (const [i, one] of drawn.entries()) {
+      const next = drawn[i + 1];
+      const right = isUnder(one, next) ? (next as DOMRect).left : one.right;
+      const isStep = isUnder(one, next) || isUnder(drawn[i - 1], one);
+      (isStep ? ramp : swatches)?.push({
+        x: (one.left + right) / 2 - whole.left,
+        y: (one.top + one.bottom) / 2 - whole.top,
+      });
+    }
+    return { swatches: swatches ?? [], ramp: ramp ?? [] };
+  }, id);
+
+/** The colours of a picture at these places. */
+export const coloursAt = (page: Page, base64: string, places: readonly Spot[]) =>
+  page.evaluate(
+    async ([base64, places]) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.fromBase64(base64)]));
+      const pen = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      pen?.drawImage(image, 0, 0);
+      return places.map(({ x, y }) => [...(pen?.getImageData(x, y, 1, 1).data ?? [])].slice(0, 3));
+    },
+    [base64, places] as const,
+  );
+
+/** How many spots of a picture lean to this colour: smaller than a pixel or so, none has it whole. */
+export const spotsOf = (page: Page, base64: string, color: readonly number[]) =>
+  page.evaluate(
+    async ([base64, color]) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.fromBase64(base64)]));
+      const { width, height } = image;
+      const pen = new OffscreenCanvas(width, height).getContext('2d') as OffscreenCanvasRenderingContext2D;
+      pen.drawImage(image, 0, 0);
+      const { data } = pen.getImageData(0, 0, width, height);
+      const tint = (at: ArrayLike<number>, i: number) => {
+        const parts = [0, 1, 2].map((part) => at[i + part] ?? 0);
+        const mean = parts.reduce((sum, value) => sum + value, 0) / 3;
+        return parts.map((value) => value - mean);
+      };
+      const wanted = tint(color, 0);
+      const whole = wanted.reduce((sum, value) => sum + value * value, 0);
+      const left = new Set<number>();
+      for (let i = 0; i < width * height; i++)
+        if (
+          tint(data, 4 * i).reduce((sum, value, part) => sum + value * (wanted[part] ?? 0), 0) >
+          0.3 * whole
+        )
+          left.add(i);
+      let spots = 0;
+      for (const first of left) {
+        spots++;
+        const near = [first];
+        for (let i = near.pop(); i !== undefined; i = near.pop())
+          if (left.delete(i)) near.push(i - 1, i + 1, i - width, i + width);
+      }
+      return spots;
+    },
+    [base64, color] as const,
   );
