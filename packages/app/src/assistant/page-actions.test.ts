@@ -8,7 +8,9 @@ import {
   prepareCharts,
   SKINS,
   type Subject,
+  slotsOf,
   TEMPLATES,
+  templateIn,
   variantsOf,
 } from '@mapstudio/core';
 import { REPAIRS } from '@mapstudio/data/testing';
@@ -228,6 +230,35 @@ describe('with several pages', () => {
     expect(blocks).not.toContain('second-1');
     expect([next.pages[0], next.pages[2]]).toEqual([pages.pages[0], pages.pages[2]]);
     expect(next.title).toEqual(pages.title);
+  });
+  it('a whole page leaves what every page shares, and says so', () => {
+    const asked = { ...create(), entity: 'e1', period: { kind: 'year', year: 2023 } } as const;
+    const { label, recipe } = applied(asked, pages, toolsOf({ page: 1 }));
+    expect(label).toBe(
+      'Remplacer toute la page, textes compris, par « Réparations » : évolution, avec la période, l’entité et le format du document',
+    );
+    const next = edit(pages, recipe).next;
+    expect(next).toEqual({ ...pages, pages: next.pages });
+    // Its blocks are where the template of the document expects them.
+    for (const { ref } of TEMPLATES) {
+      const other = { ...pages, template: { ...pages.template, ref } };
+      const moved = edit(other, applied(asked, other, toolsOf({ page: 1 })).recipe).next;
+      expect(moved.template).toEqual(other.template);
+      const slots = slotsOf(pageOf(moved, 1), templateIn(moved), moved.parameters.format);
+      for (const { placement } of pageOf(moved, 1).blocks)
+        expect(placement.mode === 'grid' && slots[placement.slot].rows, ref).toBeGreaterThan(0);
+    }
+  });
+  it('a whole page about another subject says which, as the document keeps its own', () => {
+    const titleOf = (subject: string) => {
+      const other = { ...pages, parameters: { ...pages.parameters, subject } };
+      const { next } = edit(other, applied(create(), other, toolsOf({ page: 1 })).recipe);
+      return pageOf(next, 1).blocks.find((block) => block.type === 'text' && block.role === 'title');
+    };
+    expect(titleOf(SUBJECT.id)).toMatchObject({ mode: 'auto' });
+    expect(titleOf('other')).toMatchObject({
+      ...{ mode: 'locked', text: [{ runs: [{ text: 'Réparations' }] }] },
+    });
   });
   it('the period names the blocks of every page that follow it', () => {
     const period = { kind: 'year', year: 2023 } as const;
