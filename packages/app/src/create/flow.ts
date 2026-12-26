@@ -1,6 +1,7 @@
 import {
   type AppSettings,
   type Catalogue,
+  DOSSIER_TEMPLATE,
   defaultsFor,
   type Entity,
   type FormatId,
@@ -46,7 +47,7 @@ export const catalogueOf = (
   webmap: string | null = null,
 ): Catalogue => ({
   ...{ subjects, indicators, zonings, thresholds },
-  templates: webmap === null ? TEMPLATES : [...TEMPLATES, ...MAP_TEMPLATES],
+  templates: [...TEMPLATES, ...(webmap === null ? [] : MAP_TEMPLATES), DOSSIER_TEMPLATE],
 });
 /** Those that have something to show, from this layer if there is one. */
 export const subjectsOf = ({ subjects, indicators }: Offered, layer: string | null = null) =>

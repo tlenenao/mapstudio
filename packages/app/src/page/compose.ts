@@ -56,6 +56,7 @@ import {
   contentOf,
   isPlain,
   needOf,
+  onOneLine,
   paler,
   spaceOf,
   titleTop,
@@ -221,11 +222,16 @@ async function layOut(
     }),
   };
   const { even } = template;
+  // On the line of the titles beside them. In a page alone, a summary stays where it has always been.
+  const isLowered = (block: Block) =>
+    even &&
+    block.type === 'text' &&
+    (block.role === 'takeaways' || (!!template.pages && block.role === 'summary'));
   type Asked = { text: RichText; role: TextRole; width: number; body: number; more: number };
   const askedBy = (block: Block, width: number, grid: Grid): Asked | null => {
     if (block.type === 'text') {
       const { text, role } = block;
-      const more = even && role === 'takeaways' ? titleTop(theme, grid) : 0;
+      const more = isLowered(block) ? titleTop(theme, grid) : 0;
       return { text, role: roleOf(definition, role), width, body: bodyOf(definition, block.id, grid), more };
     }
     if (!even || !isData(block)) return null;
@@ -244,13 +250,12 @@ async function layOut(
     if (unknown.length === 0) {
       const texts = page.blocks.filter(({ type }) => type === 'text');
       const rects = { ...layout.rects };
-      if (even)
-        for (const block of texts) {
-          const rect = rects[block.id];
-          if (!rect || block.type !== 'text' || block.role !== 'takeaways') continue;
-          const down = Math.min(titleTop(theme, layout.grid), rect.height / 2);
-          rects[block.id] = { ...rect, y: rect.y + down, height: rect.height - down };
-        }
+      for (const { id } of texts.filter(isLowered)) {
+        const rect = rects[id];
+        if (!rect) continue;
+        const down = Math.min(titleTop(theme, layout.grid), rect.height / 2);
+        rects[id] = { ...rect, y: rect.y + down, height: rect.height - down };
+      }
       // A drawing says by itself that it has no room.
       const overflowing = layout.overflowing.filter((id) => texts.some((block) => block.id === id));
       return { ...layout, rects, overflowing };
@@ -507,8 +512,7 @@ export async function composePage(
     content.kind === 'drawing' ? spaceOf(content.drawing)?.context : undefined;
   const computed: { block: Block; shown: ComputedBlock; problem: Omit<BlockProblem, 'block'> | null }[] = [];
   const add = (block: Block, next: ComputedBlock, problem: Omit<BlockProblem, 'block'> | null) => {
-    const old = before.get(next.id);
-    computed.push({ block, shown: old && same(old, next) ? old : next, problem });
+    computed.push({ block, shown: next, problem });
   };
   const extents = new Map<string, MapExtent | null>();
   const shows = new Map<string, MapExtent | null>();
@@ -608,6 +612,23 @@ export async function composePage(
       );
   }
 
+  // Those of one slot, side by side. Not in the grid of the first pages, where nothing moves.
+  const rows = Map.groupBy(
+    computed.filter(
+      ({ block: { type, placement } }) => template.even && type === 'kpi' && placement.mode === 'grid',
+    ),
+    ({ block: { placement }, shown: { rect } }) =>
+      `${placement.mode === 'grid' && placement.slot} ${rect.y.toFixed(2)} ${rect.height.toFixed(2)}`,
+  );
+  for (const row of rows.values())
+    onOneLine(row.map(({ shown }) => shown.content)).forEach((content, i) => {
+      const one = row[i] as (typeof row)[number];
+      one.shown = { ...one.shown, content };
+    });
+  for (const one of computed) {
+    const old = before.get(one.shown.id);
+    if (old && same(old, one.shown)) one.shown = old;
+  }
   const blocks = computed.map(({ shown }) => shown);
   const cited = citedIn(written, blocks);
   const problems: BlockProblem[] = [

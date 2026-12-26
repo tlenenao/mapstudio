@@ -40,7 +40,7 @@ MapStudio n'a été essayé qu'avec un Portal simulé. Cette liste réunit ce qu
 
 Il faut un poste qui joint le Portal, sans rien y installer d'autre que Node :
 
-1. **Le dépôt.** Sur sa page GitHub, « Code » puis « Download ZIP », et décompresser  ; ou `git clone`, avec l'adresse que ce même bouton montre. Ouvrir un terminal dans ce dossier, celui qui contient `package.json`.
+1. **Le dépôt.** Sur sa page GitHub, « Code » puis « Download ZIP », et décompresser ; ou `git clone`, avec l'adresse que ce même bouton montre. Ouvrir un terminal dans ce dossier, celui qui contient `package.json`.
 2. **Node**, à la version écrite dans le fichier `.nvmrc`, depuis [nodejs.org](https://nodejs.org/fr/download). `node --version` la montre. Une version plus ancienne s'arrête sur `Unknown file extension ".ts"` ou ne fait rien.
 3. **Lancer** :
 

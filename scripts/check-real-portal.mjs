@@ -756,7 +756,8 @@ async function main() {
       );
       const lines = createInterface({ input: process.stdin, output: process.stdout });
       lines.on('SIGINT', () => stop.abort());
-      lines.on('close', () => setImmediate(() => stop.abort()).unref());
+      const onClose = () => setImmediate(() => stop.abort()).unref();
+      lines.on('close', onClose);
       try {
         return await new Promise((resolve, reject) => {
           signal.addEventListener('abort', () => reject(signal.reason), { once: true });
@@ -770,7 +771,9 @@ async function main() {
           lines.prompt();
         });
       } finally {
-        lines.removeAllListeners('close').close();
+        // Only ours: Node has its own, without which this question would go on listening.
+        lines.off('close', onClose);
+        lines.close();
       }
     } catch (error) {
       if (stop.signal.aborted || !signal.aborted) throw error;

@@ -3,10 +3,9 @@ import {
   checkPage,
   computedDocumentSchema,
   exportOutputSchema,
-  GRID_TEMPLATE,
-  pageOf,
   parseDefinition,
   SKINS,
+  templateIn,
   themeOf,
 } from '@mapstudio/core';
 import { createRoot } from 'react-dom/client';
@@ -27,10 +26,12 @@ const definition = parseDefinition(await example.load());
 const theme = themeOf(definition.parameters.theme, SKINS);
 if (!theme) throw new Error('No such theme');
 const loaded = new Map(
-  pageOf(definition).blocks.flatMap((block) => {
-    const own = 'data' in block ? typedOf(block, definition) : null;
-    return own ? [[block.id, own] as const] : [];
-  }),
+  definition.pages.flatMap(({ blocks }) =>
+    blocks.flatMap((block) => {
+      const own = 'data' in block ? typedOf(block, definition) : null;
+      return own ? [[block.id, own] as const] : [];
+    }),
+  ),
 );
 const metadata = { author: '', date: '2026-01-15T09:00:00.000Z', revision: 1 };
 const composition = await compose(
@@ -42,7 +43,9 @@ const composition = await compose(
   null,
 );
 const document_ = computedDocumentSchema.parse(composition.document);
-const { layout, problems } = composition;
+const { layouts, problems } = composition;
+const template = templateIn(definition);
+if (!template) throw new Error('No such template');
 // What the service would send to have the same page.
 const request: ComposeRequest = {
   ...{ definition, theme, metadata, timeZone: 'UTC', layout: null },
@@ -58,18 +61,21 @@ const found = {
     const { blocking, warnings } = preflight(composition, output);
     return [...blocking, ...warnings].map((problem) => ({ output, ...problem }));
   }),
-  findings: checkPage({
-    ...{ definition, document: document_, layout },
-    results: new Map([...loaded].map(([id, { result }]) => [id, result])),
-    ...{ template: GRID_TEMPLATE, images: new Map() },
-  }),
-  // The sentences that take the place of a drawing.
-  drawn: document_.pages[0]?.blocks.flatMap(({ id, content }) =>
-    content.kind === 'drawing' ? [`${id} ${JSON.stringify(content.drawing)}`] : [],
+  findings: layouts.flatMap((layout, page) =>
+    checkPage({
+      ...{ definition, document: document_, layout, page, template, images: new Map() },
+      results: new Map([...loaded].map(([id, { result }]) => [id, result])),
+    }),
   ),
+  // The sentences that take the place of a drawing.
+  drawn: document_.pages
+    .flatMap(({ blocks }) => blocks)
+    .flatMap(({ id, content }) =>
+      content.kind === 'drawing' ? [`${id} ${JSON.stringify(content.drawing)}`] : [],
+    ),
 };
 Object.assign(window, { found });
 export type Found = typeof found;
-const [page] = document_.pages;
-if (!page) throw new Error('No page');
-createRoot(root).render(<PageView page={page} document={document_} edges="trim" />);
+createRoot(root).render(
+  document_.pages.map((page) => <PageView key={page.title} page={page} document={document_} edges="trim" />),
+);

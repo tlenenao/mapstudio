@@ -334,7 +334,7 @@ const SCREENS: readonly (readonly [path: string, name: string, visit: (stage: St
       await titled(page, 'Sur quel support');
       await check(page, 'the formats');
       await page.getByRole('link', { name: 'Suivant' }).click();
-      await says(page, '3 points de départ sont prêts.');
+      await says(page, '4 points de départ sont prêts.');
       await check(page, 'the pages');
       portal.down.layers = true;
       await page.reload();

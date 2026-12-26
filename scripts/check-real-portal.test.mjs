@@ -563,8 +563,10 @@ test('elsewhere, the person pastes the address where the browser came back', asy
 });
 
 test('a blank line is not an answer', async (t) => {
-  const { text } = await command(t, ({ child, back }) => child.stdin.write(`\n${back()}\n`), true);
-  assert.match(text, /Rien n’a été collé[\s\S]*ok +Connexion 1/);
+  const { text, portal } = await command(t, ({ child, back }) => child.stdin.write(`\n${back()}\n`), true);
+  // Twice: the first question must not listen to the second one.
+  assert.match(text, /Rien n’a été collé[\s\S]*ok +Connexion 1[\s\S]*Rien n’a été collé[\s\S]*Bilan/);
+  assert.equal(portal.refreshTokens.size, 0);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])

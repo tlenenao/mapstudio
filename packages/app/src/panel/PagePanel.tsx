@@ -159,7 +159,12 @@ export function PagePanel({
           ...(ref === GRID_TEMPLATE.ref ? [GRID_TEMPLATE] : []),
         ].map((template) => ({
           ...{ ...look, template, value: template.ref, name: template.name },
-          note: template.wants.length === 0 ? say.grid : say.templates[template.angle],
+          note:
+            template.wants.length === 0
+              ? say.grid
+              : template.pages
+                ? say.dossier
+                : say.templates[template.angle],
         }))}
         onChange={({ value, name }) =>
           change(say.set(say.template, name), (draft) => changeTemplate(draft, value))
