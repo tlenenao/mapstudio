@@ -59,6 +59,8 @@ export const composeRequestSchema = z
       layout: frozenLayoutSchema.nullable(),
       theme: pageThemeSchema,
       timeZone: timeZoneSchema,
+      // Its own tables only list the pages of an atlas: they are not data, and have no source to cite.
+      isList: z.boolean().optional(),
       metadata: writtenSchema,
       results: z
         .unknown()

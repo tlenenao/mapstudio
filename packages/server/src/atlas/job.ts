@@ -143,7 +143,10 @@ export const atlasKind =
           ? entityDefinition(definition, plan.level, page.entity)
           : serviceDefinition(definition, page, words);
       const { document, problems } = await makePage(
-        { definition: own, layout: null, run: { ...run, done } },
+        {
+          ...{ definition: own, layout: null, run: { ...run, done } },
+          ...((page.kind === 'summary' || page.kind === 'index') && { isList: true }),
+        },
         deps,
       );
       // An entity without data keeps its page, which says so.

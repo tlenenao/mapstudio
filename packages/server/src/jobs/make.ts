@@ -104,7 +104,12 @@ export async function indicatorsOf(
  * figures that the page shows. No partial page: a block that fails stops it, and names itself.
  */
 export async function makePage(
-  { definition, layout, run }: { definition: Definition; layout: FrozenLayout | null; run: JobRun },
+  {
+    definition,
+    layout,
+    run,
+    isList,
+  }: { definition: Definition; layout: FrozenLayout | null; run: JobRun; isList?: boolean },
   deps: MakeDeps,
 ): Promise<Made> {
   const { catalogue, config, log } = deps;
@@ -141,7 +146,7 @@ export async function makePage(
 
     await run.step(run.done, 'page');
     const request = composeRequestSchema.parse({
-      ...{ definition, layout, results, timeZone: config.timeZone },
+      ...{ definition, layout, results, timeZone: config.timeZone, isList },
       theme: themeOf(definition.parameters.theme, SKINS) ?? (themeOf(FALLBACK, SKINS) as PageTheme),
       metadata: { author: run.author, date: now.toISOString(), revision: run.plan.revision },
       about: {

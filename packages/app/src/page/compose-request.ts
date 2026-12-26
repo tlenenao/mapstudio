@@ -14,7 +14,7 @@ import { compose } from './compose.ts';
 
 /** Composes a page as the editor does, without anything of the editor. The renderer adds the thumbnail. */
 export async function composeRequest(request: ComposeRequest): Promise<Omit<ComposeResponse, 'thumbnail'>> {
-  const { definition: asked, theme, timeZone, metadata } = request;
+  const { definition: asked, theme, timeZone, metadata, isList = false } = request;
   const { indicators, ...about } = request.about;
   const results = new Map(
     request.results.map(({ block, shapes, ...loaded }): [string, BlockData] => [
@@ -25,7 +25,10 @@ export async function composeRequest(request: ComposeRequest): Promise<Omit<Comp
   // Those of its own tables are in the definition.
   for (const block of pageOf(asked).blocks) {
     const loaded = isData(block) ? typedOf(block, asked) : null;
-    if (loaded) results.set(block.id, { status: 'ready', loaded });
+    if (!loaded) continue;
+    // The page of a list does not say that its lines were typed by someone.
+    const { typed: _, ...result } = loaded.result;
+    results.set(block.id, { status: 'ready', loaded: isList ? { ...loaded, result } : loaded });
   }
   const versions: About['versions'] = new Map(
     indicators.map(({ ref, ...indicator }) => [ref, { status: 'ready', indicator }]),
@@ -36,7 +39,7 @@ export async function composeRequest(request: ComposeRequest): Promise<Omit<Comp
   try {
     const composition = await compose(
       {
-        ...{ definition: asked, theme, timeZone, metadata },
+        ...{ definition: asked, theme, timeZone, metadata, isList },
         results: ranked(asked, results),
         about: { ...about, versions },
       },
