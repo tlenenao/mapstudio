@@ -201,7 +201,13 @@ describeWithDatabase('the worker of the long jobs', () => {
   test('keeps the reason that a kind gives', async () => {
     const id = await queued('amber');
     work({ series: async () => Promise.reject(new JobFailed('print')) });
-    await reaches(id, { state: 'failed', failure: 'print' });
+    await reaches(id, { state: 'failed', failure: 'print', result: null });
+    // The code of the entity, for the author: never in the logs.
+    const other = await queued('basil');
+    await workers[0]?.stop();
+    work({ series: async () => Promise.reject(new JobFailed('page', 'Z05')) });
+    await reaches(other, { state: 'failed', failure: 'page', result: { entity: 'Z05' } });
+    expect(lines.join('')).not.toContain('Z05');
   });
   test('a session refused by the Portal is told, whatever the reader of the layers makes of it', async () => {
     const id = await queued('amber');

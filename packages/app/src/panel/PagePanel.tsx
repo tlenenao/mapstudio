@@ -4,7 +4,6 @@ import {
   type Definition,
   type Density,
   densitySchema,
-  type Entity,
   EVEN_GRID,
   FORMATS,
   type FormatId,
@@ -27,11 +26,11 @@ import { type ReactNode, useId, useState } from 'react';
 import { EntityFields } from '../data/EntityFields.tsx';
 import type { EditorActions } from '../editor/store.ts';
 import type { MapSession } from '../map/open.ts';
-import { followSkin } from '../map/redraw.ts';
 import { OnDemand } from '../OnDemand.tsx';
 import { texts } from '../texts.ts';
-import { learnSkins, pageThemeOf, skinOf, skinTheme } from '../theme.ts';
+import { learnSkins, skinOf, skinTheme } from '../theme.ts';
 import styles from './panel.module.css';
+import { pageRecipes } from './recipes.ts';
 import { Thumbnail } from './Thumbnail.tsx';
 
 const say = texts.page;
@@ -115,23 +114,6 @@ function Sketches({
     </div>
   );
 }
-
-/** What the choices of this panel do, here and for the assistant. */
-export const pageRecipes = {
-  entity: (entity: Entity | null) => (draft: Definition) => {
-    draft.parameters.entity = entity;
-  },
-  format: (format: FormatId) => (draft: Definition) => {
-    draft.parameters.format = format;
-  },
-  density: (density: Definition['template']['density']) => (draft: Definition) => {
-    draft.template.density = density;
-  },
-  theme: (ref: string) => (draft: Definition) => {
-    draft.parameters.theme = ref;
-    followSkin(draft, pageThemeOf(draft).theme);
-  },
-};
 
 /** The settings of the page, when no block is selected. */
 export function PagePanel({

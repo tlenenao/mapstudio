@@ -15,7 +15,7 @@ import {
 } from '@mapstudio/core';
 import { type BlockData, type DataBlock, inputIn, isData } from '../data/bindings.ts';
 import { preview as words } from '../texts/assistant.ts';
-import { type Applied, applierOf, type ListTools, type Refused, toolsAt } from './apply.ts';
+import { type Applied, applierOf, type ListTools, protectionOf, type Refused, toolsAt } from './apply.ts';
 import { indicatorOf, type Names, named } from './names.ts';
 import type { Keys, Look } from './turns.ts';
 
@@ -24,24 +24,25 @@ const blocksIn = ({ pages }: Definition): Block[] => pages.flatMap(({ blocks }) 
 type Results = ReadonlyMap<string, BlockData>;
 
 /** `off`: the person left it out. */
-export type Step = { index: number } & (Applied | { refused: Refused['refused'] | 'off' });
+export type Step = { index: number } & (Applied | Refused | { refused: 'off' });
 export type Steps = { steps: readonly Step[]; definition: Definition };
 export const isApplied = (step: Step): step is { index: number } & Applied => 'recipe' in step;
 
 /**
  * What a proposal does to a page, action after action, on a history of its own: the same checks as in the editor, whose
- * store does not move. One that is refused does not stop the next ones.
+ * store does not move. One that is refused does not stop the next ones. `isJudged`: as for `applyActions`.
  */
 export function stepsOf(
   actions: readonly Action[],
   base: Definition,
   tools: ListTools,
   isOff: (index: number) => boolean = () => false,
+  isJudged = false,
 ): Steps {
   let history = createHistory(base);
   const steps = actions.map((action, index): Step => {
     if (isOff(index)) return { index, refused: 'off' };
-    const result = applierOf(action, history.definition, toolsAt(index, tools));
+    const result = applierOf(action, history.definition, toolsAt(index, tools), isJudged);
     if ('refused' in result) return { index, ...result };
     const { label, recipe } = result;
     try {
@@ -53,6 +54,8 @@ export function stepsOf(
     }
     return { index, ...result };
   });
+  if (!isJudged && protectionOf(base, history.definition, tools))
+    return stepsOf(actions, base, tools, isOff, true);
   return { steps, definition: history.definition };
 }
 

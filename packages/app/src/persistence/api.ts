@@ -140,8 +140,15 @@ export function createRequest(deps: RequestDeps): SignedRequest {
     const { body, keepalive = false, signal, tab = deps.tab } = options;
     const isFile = body instanceof Blob;
     const content = isFile ? body : JSON.stringify(body);
+    // The renewal of the token takes no signal, and goes on for the others: only this call stops waiting for it.
+    const stopped = Promise.withResolvers<never>();
+    stopped.promise.catch(() => {});
+    const stop = () => stopped.reject(new ApiFailure('offline'));
+    // Already over: a token at hand still goes to `fetch`, which refuses.
+    if (signal?.aborted) setTimeout(stop);
+    signal?.addEventListener('abort', stop, { once: true });
     const send = async (fresh: Promise<{ token: string }>) => {
-      const { token } = await fresh.catch((error: AuthError) => {
+      const { token } = await Promise.race([fresh, stopped.promise]).catch((error: AuthError) => {
         throw new ApiFailure(error.code === 'session-lost' ? 'unauthenticated' : 'offline');
       });
       const response = await fetch(path, {
@@ -161,13 +168,17 @@ export function createRequest(deps: RequestDeps): SignedRequest {
       });
       return { response, token };
     };
-    let { response, token } = await send(tokenOf(keepalive));
-    if (response.status === 401) {
-      last = null;
-      ({ response } = await send(auth.refresh(token)));
+    try {
+      let { response, token } = await send(tokenOf(keepalive));
+      if (response.status === 401) {
+        last = null;
+        ({ response } = await send(auth.refresh(token)));
+      }
+      if (!response.ok) throw await failureOf(response);
+      return response;
+    } finally {
+      signal?.removeEventListener('abort', stop);
     }
-    if (!response.ok) throw await failureOf(response);
-    return response;
   };
 }
 

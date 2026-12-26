@@ -5,6 +5,7 @@ import {
   type ExportOutput,
   FORMATS,
   type FrozenParagraph,
+  PAGE_WARNINGS,
   type Rect,
   remotePictureMap,
   type SvgNode,
@@ -14,15 +15,7 @@ import { type BlockProblem, type Composition, decorIdOf } from '../page/compose.
 import { stopsAtEdge } from '../page/edges.ts';
 import { covers, shapeOf } from '../page/layers.ts';
 
-// The others stop the export: something is missing on the page, or it would tell something false.
-const WARNINGS: readonly BlockProblem['kind'][] = [
-  'no-data',
-  'annotation',
-  'map-legend',
-  'map-image',
-  'missing-alt',
-  'no-bleed',
-];
+const WARNINGS: readonly BlockProblem['kind'][] = PAGE_WARNINGS;
 // Each use of a map has its own file: the drawing in what is read, the PDF laid over the page in what is printed.
 const WITH_SVG: readonly ExportOutput[] = ['svg', 'pdf-accessible'];
 export const fileOf = (output: ExportOutput) => (WITH_SVG.includes(output) ? 'svg' : 'pdf');
@@ -135,6 +128,7 @@ export function onlyPage(composition: Composition, page: number): Composition {
   return {
     ...composition,
     definition: { ...definition, pages: alone(definition.pages) },
+    pages: alone(composition.pages),
     document: { ...document, pages, files: document.files.filter(({ id }) => used.has(id)) },
     problems: problems.filter((problem) => problem.page === undefined || problem.page === at + 1),
   };

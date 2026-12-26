@@ -1,0 +1,79 @@
+.launch {
+  display: grid;
+  gap: var(--ms-space-3);
+
+  & p {
+    margin: 0;
+  }
+}
+
+/* In the flow, above every screen: laid over the page, it would hide what has the focus. */
+.panel {
+  padding: var(--ms-space-2) var(--ms-space-3);
+  border-bottom: 1px solid var(--ms-color-line);
+  background: var(--ms-color-info);
+  color: var(--ms-color-on-info);
+  font-size: var(--ms-text-small);
+  overflow-wrap: anywhere;
+}
+.failed {
+  background: var(--ms-color-error);
+  color: var(--ms-color-on-error);
+}
+.line,
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ms-space-2) var(--ms-space-3);
+
+  & > strong {
+    max-width: 24rem;
+  }
+  & > progress {
+    flex: 1 1 8rem;
+    max-width: 20rem;
+    accent-color: var(--ms-color-primary);
+  }
+  & > :is(button, .fold) {
+    margin-left: auto;
+  }
+}
+.details {
+  padding-top: var(--ms-space-2);
+
+  &[hidden] {
+    display: none;
+  }
+  & > p {
+    margin: 0;
+  }
+}
+.fold {
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: var(--ms-space-1) var(--ms-space-3);
+  border: 1px solid var(--ms-color-control);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-surface);
+  color: var(--ms-color-text);
+  font: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--ms-color-focus);
+    outline-offset: 2px;
+  }
+}
+.note {
+  margin: 0;
+
+  &:not(:empty) {
+    padding-top: var(--ms-space-2);
+  }
+}
+
+/* One line of this panel, and its border: the editor takes what is left of the window. */
+:global(:root):has(.panel) {
+  --ms-above: calc(3rem + 1px);
+}

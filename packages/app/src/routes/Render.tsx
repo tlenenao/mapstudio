@@ -70,6 +70,9 @@ export default function Render() {
     window.mapstudioRender = (computed, layer, marks) => {
       window.mapstudioReady = draw(computed, layer, marks);
     };
+    // On demand: an export only draws what is already composed.
+    window.mapstudioCompose = async (request) =>
+      (await import('../page/compose-request.ts')).composeRequest(request);
   }, []);
   return <main ref={main} />;
 }

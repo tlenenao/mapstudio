@@ -1,4 +1,5 @@
 import {
+  type ComposeRequest,
   checkPage,
   computedDocumentSchema,
   exportOutputSchema,
@@ -31,19 +32,27 @@ const loaded = new Map(
     return own ? [[block.id, own] as const] : [];
   }),
 );
+const metadata = { author: '', date: '2026-01-15T09:00:00.000Z', revision: 1 };
 const composition = await compose(
   {
-    ...{ definition, theme, timeZone: 'UTC' },
+    ...{ definition, theme, metadata, timeZone: 'UTC' },
     results: new Map([...loaded].map(([id, own]) => [id, { status: 'ready', loaded: own }])),
-    metadata: { author: '', date: '2026-01-15T09:00:00.000Z', revision: 1 },
   },
   await createMeasurer(host, null),
   null,
 );
 const document_ = computedDocumentSchema.parse(composition.document);
 const { layout, problems } = composition;
+// What the service would send to have the same page.
+const request: ComposeRequest = {
+  ...{ definition, theme, metadata, timeZone: 'UTC', layout: null },
+  // The tables are in the definition.
+  results: [],
+  about: { indicators: [], subjects: [], entityName: null, licences: [], defaultLicence: null },
+};
 const found = {
   problems,
+  ...{ request, document: document_ },
   // Whatever the file asked for.
   exports: exportOutputSchema.options.flatMap((output) => {
     const { blocking, warnings } = preflight(composition, output);

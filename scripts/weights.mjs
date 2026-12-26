@@ -106,6 +106,13 @@ const budgets = [
     modules: ['src/editor/ActionsMenu.tsx', 'src/versions/VersionsPanel.tsx'],
     with: editor,
   },
+  // The panel of the atlas, then the agreement.
+  {
+    screen: 'atlas',
+    limit: 25,
+    modules: ['src/editor/ActionsMenu.tsx', 'src/atlas/AtlasPanel.tsx'],
+    with: editor,
+  },
   { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
   // Asked for as soon as the list is there: on demand, but not free.
   {
@@ -135,6 +142,20 @@ const budgets = [
     limit: 15,
     modules: ['src/map/open.ts'],
     with: [...editor, basicCharts, choices],
+  },
+  // Once Ctrl+K is pressed.
+  {
+    screen: 'palette of commands',
+    limit: 10,
+    modules: ['src/editor/Palette.tsx', 'src/assistant/command.ts'],
+    with: editor,
+  },
+  // Once it is asked for.
+  {
+    screen: 'assistant',
+    limit: 45,
+    modules: ['src/assistant/Assistant.tsx'],
+    with: [...editor, basicCharts],
   },
   // Once the page has one of them, and once one is selected.
   {
@@ -178,6 +199,8 @@ const budgets = [
     modules: ['src/themes/ThemeImport.tsx'],
     with: [...editor, basicCharts],
   },
+  // Only where the service makes long jobs, whatever the screen.
+  { screen: 'long jobs', limit: 10, modules: ['src/jobs/Progress.tsx'], with: editor },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];
 const maps = '../map/src/index.ts';

@@ -24,6 +24,8 @@ export type Session = {
   lacksProjection: boolean;
   /** The skin of a new infographic: the charter of the organisation, if there is one. */
   firstSkin: string;
+  /** The service makes long jobs. Without it, nothing of them is loaded, asked for or shown. */
+  jobs: boolean;
   /**
    * To call at each opening. Loads the data client and its cache, once, and reads the settings each time: a threshold
    * may have been published. Rejects if they cannot be read, and after a sign-out, even one that came meanwhile.
@@ -143,8 +145,8 @@ export async function openSession({ auth, config }: Pick<Started, 'auth' | 'conf
     });
     return opening;
   };
-  const { rights, projection, zonings, skins } = settings;
+  const { rights, projection, zonings, skins, jobs } = settings;
   const firstSkin = firstSkinOf(skins);
   const lacksProjection = projection === null && zonings.some(({ hasShapes }) => hasShapes);
-  return { auth, rights, lacksProjection, firstSkin, openData };
+  return { auth, rights, lacksProjection, firstSkin, jobs, openData };
 }

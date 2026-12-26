@@ -6,6 +6,7 @@ import type { DataSession } from '../data/open.ts';
 import { useBlockData, useVersions } from '../data/useBlockData.ts';
 import { type ComposeInput, type Composer, type Composition, createComposer } from '../page/compose.ts';
 import { PageView, placeStyle } from '../page/PageView.tsx';
+import { useObjects } from '../page/useComposition.ts';
 import { createMeasurer } from '../text/freeze.ts';
 import { preview as say } from '../texts/assistant.ts';
 import { pageThemeOf, ranked } from '../theme.ts';
@@ -80,6 +81,7 @@ export function Preview({
   session,
   proposed: { definition, results, marks, missing, isReady },
   page: rank,
+  definitionId,
   metadata,
   entityName,
   onReady,
@@ -88,6 +90,7 @@ export function Preview({
   /** From 0, the page shown by the editor. */
   page: number;
   proposed: Proposed;
+  definitionId?: string | undefined;
   metadata: ComposeInput['metadata'];
   entityName: (entity: Entity) => string | undefined;
   /** The same one for the life of the preview. Each page once whole, with its data. */
@@ -95,6 +98,7 @@ export function Preview({
 }): ReactNode {
   const { settings } = session;
   const versions = useVersions(session, definition);
+  const objects = useObjects({ auth: session.auth, definition: definitionId });
   const host = useRef<HTMLDivElement>(null);
   const [composer, setComposer] = useState<Composer | null>(null);
   const [composition, setComposition] = useState<Composition | null>(null);
@@ -119,7 +123,7 @@ export function Preview({
     let isLast = true;
     composer.request({
       ...{ definition, metadata, timeZone: settings.timeZone },
-      ...{ theme: pageThemeOf(definition).theme, results: ranked(definition, results) },
+      ...{ theme: pageThemeOf(definition).theme, results: ranked(definition, results), objects },
       about: { ...settings, versions, entityName: name, isBehind: false },
     });
     composer.settled().then(
@@ -133,7 +137,7 @@ export function Preview({
     return () => {
       isLast = false;
     };
-  }, [composer, isReady, definition, results, metadata, settings, versions, name, onReady]);
+  }, [composer, isReady, definition, results, objects, metadata, settings, versions, name, onReady]);
 
   const page = composition?.document.pages[rank];
   const { width, height } = FORMATS[page?.format ?? definition.parameters.format];

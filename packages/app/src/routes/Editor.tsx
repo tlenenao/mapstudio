@@ -53,6 +53,7 @@ const Page = memo(function Page({
       onChange: (change) => void saving.add(change, created.getState().history.definition),
     });
     created.getState().setReadOnly(readOnly);
+    saving.beforeLeaving(created.getState().release);
     // Meanwhile come the data and the fonts: the first page does not wait for its drawings after them.
     prepareBlocks(content.definition.pages.flatMap(({ blocks }) => blocks)).catch(() => {});
     return created;

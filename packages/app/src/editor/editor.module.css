@@ -19,7 +19,8 @@
 .editor {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  /* Less what the panel of the long jobs takes above it. */
+  height: calc(100vh - var(--ms-above, 0rem));
 
   & > .screen {
     flex: 1;
@@ -94,6 +95,9 @@
 .title {
   margin: 0;
   font-size: var(--ms-text-title);
+}
+.under {
+  display: contents;
 }
 /* The last button of the bar, at its other end: what it opens leaves most of the page in view. */
 .end {

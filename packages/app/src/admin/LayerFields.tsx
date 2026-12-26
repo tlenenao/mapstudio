@@ -1,8 +1,8 @@
 import type { LayerCapabilities } from '@mapstudio/data';
 import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { messageOf } from '../data/messages.ts';
 import type { DataSession } from '../data/open.ts';
-import { messageOf } from '../data/useBlockData.ts';
 import { texts } from '../texts/admin.ts';
 import { type Choice, focusAnswer } from './SchemaForm.tsx';
 

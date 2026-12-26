@@ -43,6 +43,17 @@ test.each([
   ['Le key=abc', 'Le …'],
   ['Le sig=abc', 'Le …'],
   ['Le username: x', 'Le …'],
+  ['La clé: SEKRET99 fin', 'La … fin'],
+  ['La clé: SEKRET fin', 'La … fin'],
+  ['La clé: sekRet fin', 'La … fin'],
+  ['La clé: "abc" fin', 'La … fin'],
+  ['La clé=abc fin', 'La … fin'],
+  ['La signature: ab-cd fin', 'La … fin'],
+  ['La clé: abcdefghijklmnopqrst fin', 'La … fin'],
+  ['Le user=camille fin', 'Le … fin'],
+  ['Voir gisserveur.atelier', 'Voir …'],
+  ['Voir été.atelier.example', 'Voir …'],
+  ['Voir 2024.workshop.example', 'Voir …'],
   ['Bearer abc.def fin', '… fin'],
   ['Bearer:abc fin', '… fin'],
   ['Bearer%20abc fin', '… fin'],
@@ -62,6 +73,9 @@ test.each([
   ...['Taux 2024/2023', 'Logements / habitants', 'Lot n° 3', 'T3/T4', '€/m²', '24h/24', 'Secret : dossiers'],
   ...['Pannes 24/7, vélos et/ou trottinettes', 'S.A.V. de l’atelier, taux de 1.5 %', 'repairs@2', 'Réunion'],
   ...['Vélos/motos/autos', 'De 8:30 à 12:30', 'Hausse de 100 %', 'Fait. Voici la suite…', ''],
+  ...['je veux le chiffre clé: total des réparations', 'Chiffre clé: Total', 'mets la clé: durée moyenne'],
+  ...['filtre user: tous', 'Mets la signature: bas de page', 'une carte ; légende key: droite'],
+  ...['compare janvier.février', 'mets le titre à gauche.enlève la carte', 'montre 2024.puis 2025'],
 ])('« %s » is a name like another', (text) => {
   expect(withoutAddress(text)).toBe(text);
   expect(holdsAddress(text)).toBe(false);

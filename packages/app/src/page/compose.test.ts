@@ -16,6 +16,7 @@ import {
   pageOf,
   type SlotId,
   type SvgNode,
+  serviceDefinition,
   TEMPLATES,
   type TypedTable,
 } from '@mapstudio/core';
@@ -567,6 +568,25 @@ describe('an automatic block of sources', () => {
     );
     expect(composition.definition).toBe(page);
     expect(dataKinds(composition)).toEqual([]);
+  });
+  it('has nothing to cite for a list of pages, but still cites its other data', async () => {
+    const lines = { kind: 'summary', rows: [{ name: 'Nord', page: 3 }] } as const;
+    const list = serviceDefinition(definitionOf(), lines, {
+      title: 'Vélos',
+      date: '2026-01-15',
+      ranking: null,
+    });
+    const table = pageOf(list).blocks.find(({ type }) => type === 'table') as BlockOf<'table'>;
+    const results = {
+      table: { status: 'ready', loaded: typedOf(table, list) as Loaded } as const,
+      k: ready(),
+    };
+    const problemsOf = async (definition: Definition, isList: boolean) =>
+      dataKinds(await compose({ ...inputOf(definition, results), isList }, fakeMeasurer().measurer, null));
+    expect(await problemsOf(list, true)).toEqual([]);
+    expect(await problemsOf(list, false)).toEqual([['table', 'missing-source', 'Vélos']]);
+    const more = { ...list, pages: [{ id: 'page-1', blocks: [...pageOf(list).blocks, kpi('k')] }] };
+    expect(await problemsOf(more, true)).toEqual([['k', 'missing-source', 'Atelier d’exemple']]);
   });
   it('follows the data, and keeps the source of a figure that is being read again', async () => {
     const { measurer } = fakeMeasurer();

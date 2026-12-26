@@ -20,7 +20,16 @@ const LEAVE_MS = 10_000;
 const atMost = (work: Promise<unknown>) =>
   Promise.race([work, new Promise((resolve) => setTimeout(resolve, LEAVE_MS))]);
 
-/** False: changes are written nowhere, and the person stays. */
+/**
+ * Set by the panel of the long jobs, which loads only where the service makes some. `settle` asks what becomes of the
+ * job in progress; false: the person stays. `farewell`: what to say of it once signed out.
+ */
+export const leaving: { settle: (() => Promise<boolean>) | null; farewell: string } = {
+  settle: null,
+  farewell: '',
+};
+
+/** False: changes are written nowhere, or a job is in progress, and the person stays. */
 export async function signOut(
   auth: Pick<Auth, 'getState' | 'signOut'>,
   { mayLose = () => confirm(texts.save.signOutAnyway), drafts = createDrafts() } = {},
@@ -33,6 +42,8 @@ export async function signOut(
   await atMost(flushAll(worth));
   const open = [...savings];
   if (open.some((saving) => saving.getView().state.unwritten > 0) && !mayLose()) return false;
+  // While the token is still there: a cancellation is signed.
+  if ((await leaving.settle?.()) === false) return false;
   const closed = Promise.all(open.map((saving) => saving.close()));
   await atMost(closed);
   const state = auth.getState();

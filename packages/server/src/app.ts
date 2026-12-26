@@ -5,6 +5,7 @@ import type { Kysely } from 'kysely';
 import { assetRoutes } from './assets/routes.ts';
 import { createAssets } from './assets/store.ts';
 import { assistantRoutes } from './assistant/routes.ts';
+import { atlasKind } from './atlas/job.ts';
 import { auditRoutes } from './audit.ts';
 import { binRoutes } from './bin/routes.ts';
 import { createBin } from './bin/store.ts';
@@ -66,7 +67,7 @@ export type Dependencies = {
   fetch: typeof fetch;
   now: () => Date;
   newId: () => string;
-  /** What the long jobs make. None yet. */
+  /** What the long jobs make, in place of ours. */
   jobKinds?: JobKinds;
   /** The vault of their tokens. Without it, no long job. */
   grants?: Grants;
@@ -124,7 +125,13 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
         return { portalUrl: config.portalUrl, clientId: config.clientId };
       });
       const catalogue = createCatalogue(dependencies);
-      const { grants, jobKinds: kinds = {} } = dependencies;
+      const { grants } = dependencies;
+      const quotas = createQuotas(dependencies.database);
+      const {
+        jobKinds: kinds = grants
+          ? { atlas: atlasKind({ ...dependencies, catalogue, quotas, log: app.log }) }
+          : {},
+      } = dependencies;
       api.get('/settings', async ({ user, log }): Promise<AppSettings> => {
         const { trustedUrls, publicUrls, timeZone, deployment } = config;
         const assistant = config.assistant && {
@@ -144,7 +151,6 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
           jobs: !!grants && Object.keys(kinds).length > 0,
         };
       });
-      const quotas = createQuotas(dependencies.database);
       const assets = createAssets({ ...dependencies, quotas });
       catalogueRoutes(api, catalogue, config.deployment, assets);
       skinRoutes(api, catalogue, dependencies.newId);
@@ -166,13 +172,23 @@ export function buildServer(dependencies: Dependencies, logger: object | false =
       noticeRoutes(api, dependencies);
       binRoutes(api, createBin(dependencies));
       if (!grants) {
-        app.addHook('onListen', async () => {
+        const left = createJobs({ ...dependencies, destroy: eraseGrant });
+        let retry: NodeJS.Timeout | undefined;
+        let isClosing = false;
+        // Until it is done: the tokens of these jobs must not stay in the database.
+        const switchOff = async () => {
           try {
-            const left = await createJobs({ ...dependencies, destroy: eraseGrant }).switchOff();
-            if (left > 0) app.log.warn({ jobs: left }, 'jobs stopped: JOBS_KEY is no longer set');
+            const count = await left.switchOff();
+            if (count > 0) app.log.warn({ jobs: count }, 'jobs stopped: JOBS_KEY is no longer set');
           } catch (error) {
             app.log.error({ reason: reasonOf(error) }, 'jobs not stopped: JOBS_KEY is no longer set');
+            if (!isClosing) retry = setTimeout(switchOff, 60_000);
           }
+        };
+        app.addHook('onListen', switchOff);
+        app.addHook('preClose', async () => {
+          isClosing = true;
+          clearTimeout(retry);
         });
         return jobRoutes(api, null);
       }

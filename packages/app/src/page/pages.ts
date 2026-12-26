@@ -4,7 +4,6 @@ import {
   type Definition,
   FORMATS,
   folioBlock,
-  type Indicator,
   methodText,
   type Page,
   pageOf,
@@ -59,7 +58,7 @@ function notesOf(definition: Definition, about: ComposeInput['about']) {
     data.from === 'catalogue' ? [data.request.indicator, ...data.request.with] : [],
   );
   return methodText(
-    refs.flatMap((ref): Indicator[] => {
+    refs.flatMap((ref) => {
       const version = about?.versions.get(ref);
       return version?.status === 'ready' ? [version.indicator] : [];
     }),
@@ -200,6 +199,7 @@ export async function composePages(
         dataDate: dates.toSorted()[0] ?? null,
       },
     },
+    pages: all.flatMap(({ pages }) => pages),
     layouts: all.map(({ layout }) => layout),
     layout: first.layout,
     problems: all.flatMap(({ problems }, i) => {

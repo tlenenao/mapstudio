@@ -56,6 +56,8 @@ export type DataClientDeps = {
   zonings?: readonly Zoning[];
   // By default, a Worker beyond MAX_INLINE_ROWS.
   compute?: ComputeRunner;
+  // That one request may read. `MAX_ROWS` without it.
+  maxRows?: number;
 };
 /** What tells the layer to watch. A zoning has no date. */
 export type Dated = Pick<Indicator, 'source' | 'date'>;
@@ -273,6 +275,7 @@ export function createDataClient({
   thresholds,
   zonings: configured,
   compute: runner = runByDefault,
+  maxRows = MAX_ROWS,
 }: DataClientDeps): DataClient {
   const zonings = configured ?? [];
   const send = createRequester(tokens, trustedUrls);
@@ -318,7 +321,7 @@ export function createDataClient({
     layer: LayerCapabilities,
     queries: readonly PlannedQuery[],
     signal: AbortSignal,
-    most = MAX_ROWS,
+    most = maxRows,
   ): Promise<Table[]> {
     const count = async ({ params }: PlannedQuery) => {
       const {
@@ -520,7 +523,9 @@ export function createDataClient({
       return reading(url, stop, async (layer, inner) => {
         const query = entityQuery(zoning, layer, everyRow(layer));
         const [found = []] = await load(url, layer, [query], inner, MAX_ENTITIES);
-        if (found.length <= MAX_INLINE_ROWS) return entitiesOf(zoning, found);
+        // The service has no `Worker`.
+        if (found.length <= MAX_INLINE_ROWS || typeof Worker === 'undefined')
+          return entitiesOf(zoning, found);
         return (await inWorker([found], { zoning }, inner)).entities;
       }).catch((error: DataError) => {
         // The figures may be allowed, and a shorter period would change nothing.

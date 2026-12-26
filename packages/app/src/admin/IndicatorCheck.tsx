@@ -11,8 +11,9 @@ import {
 import type { LayerCapabilities } from '@mapstudio/data';
 import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { messageOf } from '../data/messages.ts';
 import type { DataSession } from '../data/open.ts';
-import { messageOf, todayIn } from '../data/useBlockData.ts';
+import { todayIn } from '../data/useBlockData.ts';
 import { texts } from '../texts/admin.ts';
 import { labels } from '../texts/admin-labels.ts';
 import type { Entry } from './api.ts';

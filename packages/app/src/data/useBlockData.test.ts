@@ -17,15 +17,9 @@ import { ready } from '../page/testing.ts';
 import { ApiFailure } from '../persistence/api.ts';
 import { texts } from '../texts.ts';
 import type { BlockData } from './bindings.ts';
+import { messageOf } from './messages.ts';
 import { openData } from './open.ts';
-import {
-  follow,
-  messageOf,
-  retryFailed,
-  useBlockData,
-  useVersions,
-  type VersionState,
-} from './useBlockData.ts';
+import { follow, retryFailed, useBlockData, useVersions, type VersionState } from './useBlockData.ts';
 
 const result = (total: number) =>
   ({

@@ -28,6 +28,7 @@ import { note } from '../measures.ts';
 import { ApiFailure, createRequest } from '../persistence/api.ts';
 import { texts } from '../texts.ts';
 import { type Ask, asksOf, type BlockData, dataBlocksOf, type Loaded, shownIn } from './bindings.ts';
+import { messageOf } from './messages.ts';
 import type { DataSession } from './open.ts';
 
 export type { BlockData } from './bindings.ts';
@@ -35,14 +36,6 @@ export type { BlockData } from './bindings.ts';
 type Results = ReadonlyMap<string, BlockData>;
 
 const FINGERPRINT_MS = 60_000;
-
-/** Never the message of the server: only what the code says. */
-export function messageOf(error: unknown): string {
-  const { errors, refusals, unread } = texts.data;
-  if (error instanceof ApiFailure) return error.code === 'unauthenticated' ? errors.token : unread;
-  if (!(error instanceof DataError)) return errors.unexpected;
-  return error.reason ? refusals[error.reason] : errors[error.code];
-}
 
 // On demand: few pages have tables typed on them.
 const TYPED: Query<Pick<typeof import('./typed.ts'), 'typedOf'>> = {
@@ -122,6 +115,11 @@ const onVisibility = (changed: () => void) => {
 export const todayIn = (timeZone: string): Temporal.PlainDate =>
   Temporal.Instant.fromEpochMilliseconds(Date.now()).toZonedDateTimeISO(timeZone).toPlainDate();
 
+const refsIn = (definition: Definition) =>
+  dataBlocksOf(definition).flatMap(({ data }) =>
+    data.from === 'catalogue' ? [data.request.indicator, ...data.request.with] : [],
+  );
+
 // Another opening, or an export, may have read them again.
 const useThresholds = ({ subscribe, settings }: DataSession) =>
   useSyncExternalStore(subscribe, () => settings.thresholds);
@@ -156,9 +154,7 @@ export type VersionState =
 /** By reference, the indicators that the blocks name, each at its exact version. */
 export function useVersions(session: DataSession, definition: Definition): ReadonlyMap<string, VersionState> {
   const thresholds = useThresholds(session);
-  const refs = dataBlocksOf(definition).flatMap(({ data }) =>
-    data.from === 'catalogue' ? [data.request.indicator, ...data.request.with] : [],
-  );
+  const refs = refsIn(definition);
   const offered = refs.map((ref) =>
     session.settings.indicators.find(({ id, version }) => `${id}@${version}` === ref),
   );
@@ -200,6 +196,44 @@ export function useVersions(session: DataSession, definition: Definition): Reado
   return now;
 }
 
+const verdictsOf = (
+  asks: readonly (readonly Ask[])[],
+  scope: DataScope,
+  thresholds: DataSession['settings']['thresholds'],
+) =>
+  judgePage(
+    asks.map((some) =>
+      some.flatMap(({ ref, indicator, request, period, entity }) =>
+        indicator ? [{ ref, indicator, request: { ...request, period, entity } }] : [],
+      ),
+    ),
+    scope,
+    thresholds,
+  );
+export type Protection = Extract<keyof typeof texts.data.refusals, `protected-${string}`>;
+/** Of a page that is not shown yet: the blocks that its thresholds would refuse, and why. */
+export function protectedIn(
+  definition: Definition,
+  indicatorOf: (ref: string) => Indicator | undefined,
+  { timeZone, thresholds }: Pick<DataSession['settings'], 'timeZone' | 'thresholds'>,
+): ReadonlyMap<string, Protection> {
+  const blocks = dataBlocksOf(definition);
+  const known = new Map(
+    refsIn(definition).flatMap((ref): [string, Indicator][] => {
+      const indicator = indicatorOf(ref);
+      return indicator ? [[ref, indicator]] : [];
+    }),
+  );
+  const scope = { ...definition.parameters, today: todayIn(timeZone).toString(), timeZone };
+  const asks = blocks.map((block) => asksOf(block, definition, known));
+  const verdicts = verdictsOf(asks, scope, thresholds);
+  return new Map(
+    verdicts.flatMap((one, i): [string, Protection][] =>
+      'reason' in one ? [[blocks[i]?.id as string, one.reason]] : [],
+    ),
+  );
+}
+
 /** `frame`: what the whole page asks of its layer. Null: the layer has no threshold. */
 type Asked = Ask & { block: string; frame: Frame | null };
 /**
@@ -217,15 +251,7 @@ function judgedIn(
   const known = new Map(all.flatMap(([ref, one]) => (one.status === 'ready' ? [[ref, one.indicator]] : [])));
   const isWhole = all.every(([, { status }]) => status !== 'loading');
   const asks = blocks.map((block) => asksOf(block, definition, isWhole ? known : new Map()));
-  const verdicts = judgePage(
-    asks.map((some) =>
-      some.flatMap(({ ref, indicator, request, period, entity }) =>
-        indicator ? [{ ref, indicator, request: { ...request, period, entity } }] : [],
-      ),
-    ),
-    scope,
-    thresholds,
-  );
+  const verdicts = verdictsOf(asks, scope, thresholds);
   const refused = new Map<string, string>();
   const asked = blocks.flatMap(({ id }, i): Asked[] => {
     const verdict = verdicts[i];

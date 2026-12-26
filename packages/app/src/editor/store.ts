@@ -22,9 +22,14 @@ export type EditorState = {
   // The selected block whose text is being typed.
   editing: string | null;
   readOnly: boolean;
+  // A proposal is over the page: only the assistant writes, once it is applied.
+  isHeld: boolean;
 };
 export type EditorActions = {
-  /** `author`: the person, unless said. To undo is always a gesture of the person. */
+  /**
+   * `author`: the person, unless said. To undo is always a gesture of the person. Under a proposal, what the person
+   * began before is kept, such as an image being sent: see `release`.
+   */
   change(label: string, recipe: (draft: Definition) => void, mergeKey?: string, author?: Author): void;
   undo(): void;
   redo(): void;
@@ -34,6 +39,10 @@ export type EditorActions = {
   // Null: ends the typing. Of a block that is not selected, or read only, does the same.
   edit(id: string | null): void;
   setReadOnly(value: boolean): void;
+  /** False: something kept meanwhile no longer fits, and is given up. */
+  setHeld(value: boolean): boolean;
+  /** Writes what was kept: before the page goes away too. A proposal that is shown is then made again. */
+  release(): void;
 };
 export type EditorDeps = {
   now: () => string;
@@ -62,24 +71,34 @@ export function createEditorStore(definition: Definition, deps: EditorDeps): Edi
       set({ history, page, ...withSelection(existing(history, page, selection)) });
       deps.onChange(emitted);
     };
+    // Fails over a limit of the page.
+    const stepOf = (
+      ...[label, recipe, mergeKey, author = deps.author]: Parameters<EditorActions['change']>
+    ): Step => commit(get().history, { ...info(), author, label, ...(mergeKey && { mergeKey }) }, recipe);
+    let kept: Parameters<EditorActions['change']>[] = [];
     return {
       history: createHistory(definition),
       page: 0,
       selection: [],
       editing: null,
       readOnly: false,
+      isHeld: false,
       change(label, recipe, mergeKey, author = deps.author) {
-        if (get().readOnly) return;
-        apply(commit(get().history, { ...info(), author, label, ...(mergeKey && { mergeKey }) }, recipe));
+        const { readOnly, isHeld } = get();
+        if (readOnly) return;
+        const step = stepOf(label, recipe, mergeKey, author);
+        if (isHeld && author.kind !== 'assistant') kept.push([label, recipe, mergeKey, author]);
+        else apply(step);
       },
       undo() {
-        if (!get().readOnly) apply(undo(get().history, info()), true);
+        if (!get().readOnly && !get().isHeld) apply(undo(get().history, info()), true);
       },
       redo() {
-        if (!get().readOnly) apply(redo(get().history, info()), true);
+        if (!get().readOnly && !get().isHeld) apply(redo(get().history, info()), true);
       },
       select(ids) {
-        const { history, selection, page: shown } = get();
+        const { history, selection, isHeld, page: shown } = get();
+        if (isHeld) return;
         const at = history.definition.pages.findIndex(({ blocks }) => blocks.some(({ id }) => id === ids[0]));
         const page = at < 0 ? shown : at;
         const next = existing(history, page, ids);
@@ -87,14 +106,34 @@ export function createEditorStore(definition: Definition, deps: EditorDeps): Edi
           set({ page, ...withSelection(next) });
       },
       setPage(page) {
-        const { history, page: shown } = get();
-        if (page !== shown && history.definition.pages[page]) set({ page, ...withSelection([]) });
+        const { history, page: shown, isHeld } = get();
+        if (!isHeld && page !== shown && history.definition.pages[page]) set({ page, ...withSelection([]) });
       },
       edit(id) {
-        const { selection, readOnly } = get();
-        set({ editing: id !== null && !readOnly && selection.includes(id) ? id : null });
+        const { selection, readOnly, isHeld } = get();
+        set({ editing: id !== null && !readOnly && !isHeld && selection.includes(id) ? id : null });
       },
       setReadOnly: (readOnly) => set({ readOnly, ...(readOnly && { editing: null }) }),
+      setHeld(isHeld) {
+        set({ isHeld, ...(isHeld && { editing: null }) });
+        if (isHeld) return true;
+        get().release();
+        const isWhole = kept.length === 0;
+        kept = [];
+        return isWhole;
+      },
+      release() {
+        if (get().readOnly) return;
+        const waiting = kept;
+        kept = [];
+        for (const one of waiting)
+          try {
+            apply(stepOf(...one));
+          } catch {
+            // Over a limit of the page as it is now: perhaps not once the proposal is closed.
+            kept.push(one);
+          }
+      },
     };
   });
 }

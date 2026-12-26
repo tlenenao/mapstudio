@@ -1,7 +1,7 @@
 import { sampleContext } from '@mapstudio/core/testing';
 import { expect, test, vi } from 'vitest';
 import { ApiFailure, type SignedRequest } from '../persistence/api.ts';
-import { createAsk } from './client.ts';
+import { BUSY_MS, createAsk } from './client.ts';
 
 const turn = { request: 'en courbe', context: sampleContext(), history: [], step: 1, repair: null };
 const live = () => new AbortController().signal;
@@ -126,4 +126,31 @@ test('once stopped, what still comes is not told', async () => {
   await expect(end).rejects.toThrow();
   expect(says).toEqual(['Un']);
   expect(cancel).toHaveBeenCalledTimes(1);
+});
+test('busy, as just after a call that was stopped: asked once more, a moment later', async () => {
+  vi.useFakeTimers();
+  const answers = [
+    () => Promise.reject(new ApiFailure('busy')),
+    async () => new Response(bytes(lines({ text: 'fin' }))),
+  ];
+  const request = vi.fn<SignedRequest>(() => (answers.shift() ?? answers[0])?.() as Promise<Response>);
+  const end = heard(createAsk(request));
+  await vi.advanceTimersByTimeAsync(BUSY_MS);
+  expect((await end).text).toBe('fin');
+  expect(request).toHaveBeenCalledTimes(2);
+
+  const always = vi.fn<SignedRequest>(() => Promise.reject(new ApiFailure('busy')));
+  const refused = expect(heard(createAsk(always))).rejects.toMatchObject({ code: 'busy' });
+  await vi.advanceTimersByTimeAsync(BUSY_MS);
+  await refused;
+  expect(always).toHaveBeenCalledTimes(2);
+
+  // Stopped meanwhile: nothing is sent any more.
+  const stop = new AbortController();
+  const stopped = expect(heard(createAsk(always), stop.signal)).rejects.toThrow();
+  stop.abort();
+  await vi.advanceTimersByTimeAsync(BUSY_MS);
+  await stopped;
+  expect(always).toHaveBeenCalledTimes(3);
+  vi.useRealTimers();
 });

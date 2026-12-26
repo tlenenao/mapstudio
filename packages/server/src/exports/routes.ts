@@ -18,6 +18,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Dependencies } from '../app.ts';
 import { audit } from '../audit.ts';
+import type { Config } from '../config.ts';
 import type { Database } from '../database.ts';
 import { idOf } from '../definitions/routes.ts';
 import type { createStore } from '../definitions/store.ts';
@@ -35,7 +36,7 @@ const EXPORTS_AT_ONCE = 2;
 const TIMEOUT_MS = 75_000;
 // To take the file. A proxy takes it at once; without a limit, one person would keep both places.
 const TAKING_MS = 60_000;
-const KEPT_MS = 90 * 24 * 3_600_000;
+export const KEPT_MS = 90 * 24 * 3_600_000;
 const LEFT = 'CLIENT_LEFT';
 // Refused as they should be: nothing for the person who looks after the service.
 const NOT_FAILED = new Set<ApiErrorCode>([
@@ -68,6 +69,24 @@ function read(body: Buffer) {
   return { output, ...summaryOf(document) };
 }
 
+// In the audit, where each file has one line, written with it: the trace goes with its infographic, not this.
+export async function exportsToday(
+  username: string,
+  { database, config, now }: Pick<Dependencies, 'database' | 'now'> & { config: Pick<Config, 'timeZone'> },
+): Promise<number> {
+  const dayOf = new Intl.DateTimeFormat('en', { timeZone: config.timeZone, dateStyle: 'short' });
+  const at = now();
+  const lately = await database
+    .selectFrom('audit')
+    .select('at')
+    .where('actor', '=', username)
+    .where('action', 'in', ['export', 'edition'])
+    // The longest day, when the clocks go back.
+    .where('at', '>', new Date(at.getTime() - 25 * 3_600_000))
+    .execute();
+  return lately.filter((line) => dayOf.format(line.at) === dayOf.format(at)).length;
+}
+
 export type Place = {
   /** Aborted when the client leaves, or by `stop`. */
   signal: AbortSignal;
@@ -86,7 +105,6 @@ export const exportRoutes =
     quotas: QuotaStore,
   ): ((app: FastifyInstance) => Promise<void>) =>
   async (app) => {
-    const dayOf = new Intl.DateTimeFormat('en', { timeZone: config.timeZone, dateStyle: 'short' });
     // An error in the middle of a file may also reach the hook: once is enough.
     const counted = new WeakSet<object>();
     function failed(error: unknown): void {
@@ -96,20 +114,6 @@ export const exportRoutes =
       void counters.add(`export-failed-${failure.code}`);
     }
     const files = createFiles({ database, now, newId });
-
-    // In the audit, where each file has one line, written with it: the trace goes with its infographic, not this.
-    async function countToday(username: string): Promise<number> {
-      const at = now();
-      const lately = await database
-        .selectFrom('audit')
-        .select('at')
-        .where('actor', '=', username)
-        .where('action', 'in', ['export', 'edition'])
-        // The longest day, when the clocks go back.
-        .where('at', '>', new Date(at.getTime() - 25 * 3_600_000))
-        .execute();
-      return lately.filter((line) => dayOf.format(line.at) === dayOf.format(at)).length;
-    }
 
     // The file as it comes: held here, two of them would not fit in the memory beside the requests.
     async function render(body: AsyncIterable<Uint8Array>, signal: AbortSignal) {
@@ -230,7 +234,8 @@ export const exportRoutes =
       const quota = await quotas.of(username, 'exports');
       // Tomorrow would change nothing.
       if (quota === 0) throw new ApiFailure('forbidden');
-      if ((await countToday(username)) >= quota) throw new ApiFailure('export-quota');
+      if ((await exportsToday(username, { database, config, now })) >= quota)
+        throw new ApiFailure('export-quota');
       return judge.forExport(request, definition);
     }
     /** Only the present revision is judged, and only the maps that it holds. */

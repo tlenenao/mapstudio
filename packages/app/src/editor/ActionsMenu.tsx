@@ -3,6 +3,7 @@ import { type ComponentType, type ReactNode, type RefObject, useState } from 're
 import { keepFocus } from '../focus.ts';
 import type { Saving } from '../persistence/useSync.ts';
 import type { Session } from '../session.ts';
+import { texts as atlas } from '../texts/atlas.ts';
 import { texts } from '../texts/versions.ts';
 
 export type ActionProps = { id: string; session: Session; saving: Saving; onClose: () => void };
@@ -13,12 +14,20 @@ export type Action = {
   /** The access to the infographic. Whoever opens one today owns it: nothing is hidden yet. */
   needs: 'read' | 'edit' | 'own';
   load: () => Promise<{ default: ComponentType<ActionProps> }>;
+  /** Without it: always there. */
+  isOffered?: (session: Session) => boolean;
 };
 
 const ACTIONS: readonly Action[] = [
   {
     ...{ id: 'versions', label: texts.title, needs: 'read' },
     load: () => import('../versions/VersionsPanel.tsx'),
+  },
+  {
+    ...{ id: 'atlas', label: atlas.action, needs: 'own' },
+    load: () => import('../atlas/AtlasPanel.tsx'),
+    // A long job: only where the service makes them.
+    isOffered: ({ jobs }) => jobs,
   },
 ];
 
@@ -47,7 +56,7 @@ export default function ActionsMenu({
       <Menu
         label={texts.actions}
         {...{ trigger, isOpen, onOpenChange }}
-        items={ACTIONS}
+        items={ACTIONS.filter(({ isOffered }) => isOffered?.(props.session) ?? true)}
         onAction={(id) => void choose(id)}
       />
       {Panel && (

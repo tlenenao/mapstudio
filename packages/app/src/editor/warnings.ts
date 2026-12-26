@@ -5,12 +5,10 @@ import { texts } from '../texts.ts';
 import { blockOf, nameOf } from './announce.ts';
 import { reducedOf } from './placement.ts';
 
-const MAX_WARNINGS = 3;
-
 // The problems, then what the author asked for and the layout could not give.
 export function warningsOf(composition: Composition, page: number, ofMaps: string[]): string[] {
   const { definition, layouts, problems } = composition;
-  const { reduced, unplaced, tooLong, crowded, others, problem, missingGlyphs, missingAlt, missingSources } =
+  const { reduced, unplaced, tooLong, crowded, problem, missingGlyphs, missingAlt, missingSources } =
     texts.editor;
   const ofPage = (rank: number, layout: PageLayout): string[] => {
     const own = problems.filter((problem) => (problem.page ?? 1) === rank + 1);
@@ -54,12 +52,10 @@ export function warningsOf(composition: Composition, page: number, ofMaps: strin
     ];
   };
   // The page shown first: the others are not under the eyes.
-  const all = [
+  return [
     ...layouts.flatMap((layout, i) => (i === page ? ofPage(i, layout) : [])),
     ...layouts.flatMap((layout, i) =>
       i === page ? [] : ofPage(i, layout).map((warning) => texts.export.onPage(i + 1, warning)),
     ),
   ];
-  const left = all.length - MAX_WARNINGS;
-  return left > 0 ? [...all.slice(0, MAX_WARNINGS), others(left)] : all;
 }

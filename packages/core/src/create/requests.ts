@@ -184,7 +184,7 @@ function isAligned(unit: TimeUnit, { from, to }: { from: string; to: string }): 
 /** The entity of the page is shown among the others of its level. */
 export const isAmongPeers = (
   { groupBy }: DataRequest,
-  { dimensions }: Indicator,
+  { dimensions }: { dimensions: readonly Pick<Indicator['dimensions'][number], 'id' | 'zoning'>[] },
   entity: Choice['entity'],
 ): boolean =>
   groupBy.kind === 'dimension' &&
@@ -207,7 +207,11 @@ export function framed(
   entity: Choice['entity'],
 ): Frame | null {
   const by = groupBy.kind === 'dimension' && dimensions.find(({ id }) => id === groupBy.dimension);
-  const groups = by ? `${by.field} ${by.zoning}` : groupBy.kind === 'time' ? groupBy.unit : null;
+  const groups = by
+    ? JSON.stringify([by.field, by.zoning, by.values])
+    : groupBy.kind === 'time'
+      ? groupBy.unit
+      : null;
   const fields = JSON.stringify([date?.field, date?.precision, entity && entityFields[entity.level]]);
   const conditions = new Set(frame?.conditions);
   for (const term of termsOf(measure)) {
@@ -237,8 +241,9 @@ export function askFor(
 ): DataRequest | null {
   const isProtected = asked.disclosureThreshold !== null;
   if (isProtected && termsOf(asked.measure).some(({ kind }) => kind === 'distinct')) return null;
-  const isListed = ({ zoning }: Indicator['dimensions'][number]) =>
-    zoning !== null && zoning !== entity?.level;
+  // Its groups are those of a zoning, or of the list of the catalogue.
+  const isListed = ({ zoning, values }: Indicator['dimensions'][number]) =>
+    (zoning !== null || values !== undefined) && zoning !== entity?.level;
   const indicator = isProtected
     ? { ...asked, references: [], dimensions: asked.dimensions.filter(isListed) }
     : asked;

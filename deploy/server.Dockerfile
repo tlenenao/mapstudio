@@ -32,6 +32,7 @@ RUN if [ "$MAP_RESOURCES" != included ]; then rm -r packages/map; fi \
 
 FROM pnpm AS dependencies
 COPY packages/core/package.json packages/core/
+COPY packages/data/package.json packages/data/
 COPY packages/server/package.json packages/server/
 RUN /opt/pnpm/node_modules/.bin/pnpm install --frozen-lockfile --prod --filter "@mapstudio/server..."
 
@@ -71,6 +72,7 @@ COPY --from=chosen-glyphs /out /app/packages/app/dist
 COPY --from=licenses /licenses.txt /usr/share/doc/mapstudio/licenses.txt
 WORKDIR /app/packages/server
 COPY packages/core/src ../core/src
+COPY packages/data/src ../data/src
 COPY packages/server/src src
 # node
 USER 1000:1000

@@ -10,11 +10,10 @@ import {
   Text,
 } from 'react-aria-components/ComboBox';
 import styles from './ComboBox.module.css';
+import { plain } from './plain.ts';
 
 // More rows would hold the page at each letter, and nobody reads them.
 const MAX_ROWS = 100;
-// « emeraude » finds « Émeraude ».
-const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /** A list too long for a `Select`: what is typed filters it. */
 export function ComboBox({

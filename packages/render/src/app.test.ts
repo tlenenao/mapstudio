@@ -4,16 +4,18 @@ import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MAX_FILE_BYTES } from '@mapstudio/core';
+import { type ComposeRequest, DEFAULT_THEME, MAX_FILE_BYTES, newDefinition } from '@mapstudio/core';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { buildRender } from './app.ts';
 import type { Browsers, Making } from './browsers.ts';
+import { composePage } from './compose.ts';
 import { exportFile, exportPrinterFile } from './export.ts';
 import { failure } from './failure.ts';
 import { MAX_JOINED_BYTES, MAX_PARTS } from './join.ts';
 import { documentOf } from './testing/documents.ts';
 
+vi.mock('./compose.ts', () => ({ composePage: vi.fn() }));
 vi.mock('./export.ts', () => ({ exportFile: vi.fn(), exportPrinterFile: vi.fn() }));
 beforeEach(() => void vi.mocked(exportFile).mockReset().mockResolvedValue(Buffer.from('file')));
 afterEach(() => {
@@ -100,8 +102,8 @@ test('serves the page to print and its files, under the policy of the applicatio
   expect((await app.inject('/assets/other.js')).statusCode).toBe(404);
 });
 
-const send = (app: ReturnType<typeof appOf>, payload: string | object) =>
-  app.inject({ method: 'POST', url: '/render', headers: { 'content-type': 'application/json' }, payload });
+const send = (app: ReturnType<typeof appOf>, payload: string | object, url = '/render') =>
+  app.inject({ method: 'POST', url, headers: { 'content-type': 'application/json' }, payload });
 const logged = () => {
   const lines: string[] = [];
   return { logger: { stream: { write: (line: string) => lines.push(line) } }, log: () => lines.join('') };
@@ -243,6 +245,79 @@ test('a client that leaves stops the export, which is no failure', async () => {
   await vi.waitFor(() => expect(signal.aborted).toBe(true));
   await app.close();
   expect(log()).not.toContain('"level":50');
+});
+
+const page: ComposeRequest = {
+  ...{
+    definition: newDefinition('page-1'),
+    layout: null,
+    theme: DEFAULT_THEME,
+    timeZone: 'UTC',
+    results: [],
+  },
+  metadata: { author: 'Zoé', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+  about: { indicators: [], subjects: [], entityName: null, licences: [], defaultLicence: null },
+};
+test('composes a page, for as long as somebody waits for it', async () => {
+  const composed = { problems: [], thumbnail: 'AAAA' } as unknown as Awaited<ReturnType<typeof composePage>>;
+  vi.mocked(composePage).mockResolvedValue(composed);
+  const response = await send(appOf(), page, '/compose');
+  expect([response.statusCode, response.json()]).toEqual([200, composed]);
+  const [, asked = '', signal] = vi.mocked(composePage).mock.lastCall ?? [];
+  expect(JSON.parse(asked)).toEqual(page);
+  expect(signal).toBeInstanceOf(AbortSignal);
+});
+test('one composition at a time: another is refused before its body is read, then taken', async () => {
+  const app = appOf();
+  const works: PromiseWithResolvers<never>[] = [];
+  vi.mocked(composePage)
+    .mockReset()
+    .mockImplementation(() => {
+      const work = Promise.withResolvers<never>();
+      works.push(work);
+      return work.promise;
+    });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = app.server.address() as AddressInfo;
+  // The longest that is taken: more than what a socket holds by itself.
+  const body = `${JSON.stringify(page)}${' '.repeat(30 * 1024 * 1024)}`;
+  const headers = { 'content-type': 'application/json' };
+  const ask = (signal?: AbortSignal) =>
+    fetch(`http://127.0.0.1:${port}/compose`, { method: 'POST', headers, body, signal: signal ?? null });
+  const leaving = new AbortController();
+  const first = ask(leaving.signal).catch(() => 'left');
+  await vi.waitFor(() => expect(works).toHaveLength(1), 10_000);
+  expect((await Promise.all([ask(), ask(), ask()])).map(({ status }) => status)).toEqual([503, 503, 503]);
+  // Its browser still works: the place is not free yet.
+  leaving.abort();
+  expect(await first).toBe('left');
+  expect((await ask()).status).toBe(503);
+  works[0]?.reject(failure(499, 'The client left'));
+  await vi.waitFor(async () => {
+    const next = ask();
+    await vi.waitFor(() => expect(works).toHaveLength(2));
+    works[1]?.resolve({ problems: [] } as never);
+    expect((await next).status).toBe(200);
+  }, 10_000);
+  // One that is refused, or whose body is cut, frees it too.
+  for (const wrong of ['{', '{}'])
+    await vi.waitFor(async () => expect((await send(app, wrong, '/compose')).statusCode).toBe(400));
+  await app.close();
+});
+test('refuses what is not a page to compose, without repeating it', async () => {
+  vi.mocked(composePage).mockClear();
+  const { logger, log } = logged();
+  const app = appOf(undefined, logger);
+  for (const payload of [
+    { ...page, token: 'Zoé' },
+    { ...page, timeZone: 'Zoé' },
+    { document: documentOf() },
+  ]) {
+    const response = await send(app, payload, '/compose');
+    expect(response.statusCode).toBe(400);
+    expect(response.body + log()).not.toContain('Zoé');
+  }
+  expect(composePage).not.toHaveBeenCalled();
 });
 
 async function pdfOf(title: string): Promise<Buffer> {

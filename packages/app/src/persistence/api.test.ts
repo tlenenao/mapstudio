@@ -41,6 +41,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+test('the signal of a call covers the token too: a Portal that says nothing does not hold it', async () => {
+  const never = () => new Promise<never>(() => {});
+  const send = vi.fn(async () => new Response(null, { status: 401 }));
+  const signal = () => AbortSignal.timeout(20);
+  const silent = createRequest({ auth: { freshToken: never, refresh: never }, fetch: send, tab: TAB });
+  await expect(silent('GET', '/api/jobs', { signal: signal() })).rejects.toMatchObject({ code: 'offline' });
+  expect(send).not.toHaveBeenCalled();
+  const refused = createRequest({
+    auth: { freshToken: async () => fresh('first'), refresh: never },
+    ...{ fetch: send, tab: TAB },
+  });
+  await expect(refused('GET', '/api/jobs', { signal: signal() })).rejects.toMatchObject({ code: 'offline' });
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
 test('every route', async () => {
   const { service, api } = setup();
   expect(await api.list()).toMatchObject([{ id: ID, title: 'Sans titre', format: 'a4-portrait' }]);

@@ -108,6 +108,7 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
   show();
   const compose = (): Composition => ({
     definition: definitionOf(...blocks),
+    pages: [],
     document: {
       ...{ version: 2, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
       pages: [

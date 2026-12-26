@@ -76,12 +76,16 @@ export function runCommand(
   command: Exclude<Command, { kind: 'zoom' }>,
   { store, shown, announce, focus }: CommandContext,
 ): void {
-  const { history, page, selection, readOnly, change, undo, redo, select } = store.getState();
+  const { history, page, selection, readOnly, isHeld, change, undo, redo, select } = store.getState();
   const { definition } = history;
   const current = () => store.getState().history.definition;
   const { actions, announce: says } = texts.editor;
   const [id] = selection;
 
+  if (isHeld) {
+    announce(says.held);
+    return;
+  }
   if (command.kind === 'deselect') {
     if (id === undefined) return;
     select([]);

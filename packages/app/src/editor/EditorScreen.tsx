@@ -1,10 +1,11 @@
 import { pageOf, templateOf } from '@mapstudio/core';
-import { Banner } from '@mapstudio/ui';
-import { type ReactNode, useCallback, useState } from 'react';
+import { Banner, Button } from '@mapstudio/ui';
+import { type ReactNode, useCallback, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { SidePanel } from '../blocks/SidePanel.tsx';
-import type { MapSession } from '../map/open.ts';
+import type { DataSession } from '../data/open.ts';
 import { useMaps } from '../map/useMaps.ts';
+import { OnDemand } from '../OnDemand.tsx';
 import { spaceOf } from '../page/content.ts';
 import { type PageSource, useComposition } from '../page/useComposition.ts';
 import type { Saving } from '../persistence/useSync.ts';
@@ -13,6 +14,9 @@ import { pageThemeOf } from '../theme.ts';
 import { Canvas } from './Canvas.tsx';
 import styles from './editor.module.css';
 import { warningsOf } from './warnings.ts';
+
+const MAX_WARNINGS = 3;
+const loadAssistant = () => import('../assistant/Assistant.tsx');
 
 export function EditorScreen({
   store,
@@ -32,8 +36,8 @@ export function EditorScreen({
   onComposed,
   measurer,
 }: Omit<PageSource, 'images' | 'maps' | 'place'> & {
-  // For the maps. Without it, they are only a frame.
-  session?: MapSession;
+  // For the maps and the assistant. Without it, the maps are only a frame.
+  session?: DataSession;
   // Where it is stored: the images of someone else are read through it.
   definitionId?: string;
   // Reads again the data that failed. The forms of chart are asked for again here.
@@ -52,7 +56,7 @@ export function EditorScreen({
   );
   const entity = useStore(store, ({ history }) => history.definition.parameters.entity);
   const { maps, shown, seen, place, ...ofMaps } = useMaps(session, hasMap, entity);
-  const { host, composer, composition, failed, again } = useComposition({
+  const { host, composer, composition, failed, again, entityName } = useComposition({
     ...{ maps: maps ? seen : undefined, place },
     ...{ store, settings, entities, versions, results, metadata, saved, composerRef, onComposed, measurer },
     images: session && { auth: session.auth, definition: definitionId },
@@ -71,6 +75,19 @@ export function EditorScreen({
   const current = useStore(store, (state) => state.page);
   // It may be older than the page added or removed.
   const page = Math.min(current, (composition?.definition.pages.length ?? 1) - 1);
+  // The request to start with, often empty: another object each time that one is made. Null: closed.
+  const [asked, setAsked] = useState<{ text: string } | null>(null);
+  const openAssistant = useCallback((text: string) => setAsked({ text }), []);
+  const isHeld = useStore(store, (state) => state.isHeld);
+  const opener = useRef<HTMLButtonElement>(null);
+  const ofPage = composition
+    ? warningsOf(
+        composition,
+        page,
+        maps?.warningsOf(pageOf(composition.definition, page).blocks, shown) ?? [],
+      )
+    : [];
+  const left = ofPage.length - MAX_WARNINGS;
   const warnings = [
     ...(ofMaps.failed ? [texts.blocks.mapsNotLoaded] : []),
     ...(failed ? [composition ? texts.editor.failed : texts.editor.notShown] : []),
@@ -79,31 +96,46 @@ export function EditorScreen({
       : []),
     ...(composition && pageThemeOf(composition.definition).unknown ? [texts.page.goneSkin] : []),
     ...(composition && !templateOf(composition.definition.template.ref) ? [texts.page.goneTemplate] : []),
-    ...(composition
-      ? warningsOf(
-          composition,
-          page,
-          maps?.warningsOf(pageOf(composition.definition, page).blocks, shown) ?? [],
-        )
-      : []),
+    ...ofPage.slice(0, MAX_WARNINGS),
+    ...(left > 0 ? [texts.editor.others(left)] : []),
   ];
+  const notices = (
+    <Banner tone="warning">
+      {warnings.map((warning, i) => (
+        <div key={i}>{warning}</div>
+      ))}
+    </Banner>
+  );
   return (
     <main className={styles.screen}>
       <header className={styles.header}>
         <h1 className={styles.title}>{texts.editor.title}</h1>
+        {session?.settings.assistant && (
+          <Button
+            ref={opener}
+            aria-expanded={asked !== null}
+            onPress={() => (asked ? setAsked(null) : openAssistant(''))}
+          >
+            {texts.editor.assistant}
+          </Button>
+        )}
         {account}
       </header>
-      {composer && composition ? (
-        <Canvas
-          {...{ store, composition, saving, onExportLost, maps, announce }}
-          renew={session?.renew}
-          settled={composer.settled}
-          projection={session?.settings.projection ?? null}
-        />
-      ) : (
-        // The other region says what failed.
-        <p className={failed ? undefined : styles.waiting}>{failed ? '' : texts.loading}</p>
-      )}
+      {/* A proposal is shown over the page, which waits below. */}
+      <div className={styles.under} inert={isHeld}>
+        {composer && composition ? (
+          <Canvas
+            {...{ store, composition, saving, onExportLost, maps, announce }}
+            renew={session?.renew}
+            settled={composer.settled}
+            projection={session?.settings.projection ?? null}
+            onAsk={session?.settings.assistant ? openAssistant : undefined}
+          />
+        ) : (
+          // The other region says what failed.
+          <p className={failed ? undefined : styles.waiting}>{failed ? '' : texts.loading}</p>
+        )}
+      </div>
       <div className={styles.message}>
         <div className={message.text ? '' : styles.empty}>
           <Banner tone="info">
@@ -112,35 +144,52 @@ export function EditorScreen({
           </Banner>
         </div>
       </div>
-      <SidePanel
-        store={store}
-        settings={settings}
-        entities={entities}
-        versions={versions}
-        results={results}
-        problems={composition?.problems ?? []}
-        session={session}
-        maps={maps}
-        reopenable={maps ? [...shown.values()].filter(maps.mayReopen).length : 0}
-        mayRetry={ofMaps.failed}
-        onRetry={() => {
-          ofMaps.retry();
-          onRetry();
-          again();
-        }}
-        spaceOf={blockSpace}
-        layout={composition?.layouts[page]}
-        announce={announce}
-      >
-        {/* Always mounted, as the other region: one added with its text may not be announced. */}
-        <div className={warnings.length > 0 ? '' : styles.empty}>
-          <Banner tone="warning">
-            {warnings.map((warning, i) => (
-              <div key={i}>{warning}</div>
-            ))}
-          </Banner>
-        </div>
-      </SidePanel>
+      {session && asked !== null ? (
+        <OnDemand load={loadAssistant} notLoaded={texts.editor.assistantNotLoaded}>
+          {({ Assistant }) => (
+            <Assistant
+              {...{ session, store, results, versions, definitionId, metadata, entityName }}
+              request={asked}
+              onClose={() => {
+                setAsked(null);
+                opener.current?.focus();
+              }}
+            >
+              {/* Their number is always seen. */}
+              {warnings.length > 0 && (
+                <details>
+                  <summary>{texts.editor.warnings(warnings.length + Math.max(left - 1, 0))}</summary>
+                  {notices}
+                </details>
+              )}
+            </Assistant>
+          )}
+        </OnDemand>
+      ) : (
+        <SidePanel
+          store={store}
+          settings={settings}
+          entities={entities}
+          versions={versions}
+          results={results}
+          problems={composition?.problems ?? []}
+          session={session}
+          maps={maps}
+          reopenable={maps ? [...shown.values()].filter(maps.mayReopen).length : 0}
+          mayRetry={ofMaps.failed}
+          onRetry={() => {
+            ofMaps.retry();
+            onRetry();
+            again();
+          }}
+          spaceOf={blockSpace}
+          layout={composition?.layouts[page]}
+          announce={announce}
+        >
+          {/* Always mounted, as the other region: one added with its text may not be announced. */}
+          <div className={warnings.length > 0 ? '' : styles.empty}>{notices}</div>
+        </SidePanel>
+      )}
       <div ref={host} className={styles.host} aria-hidden="true" />
     </main>
   );

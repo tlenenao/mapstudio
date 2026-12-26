@@ -46,6 +46,7 @@ const compositionOf = (
     ],
     metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1, sources: [], dataDate: null },
   },
+  pages: [],
   layouts: [],
   layout: {} as Composition['layout'],
   problems,

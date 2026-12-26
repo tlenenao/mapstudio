@@ -135,6 +135,64 @@ describe('createEditorStore', () => {
     setReadOnly(false);
     expect(editing()).toBeNull();
   });
+  it('under a proposal, lets the assistant alone write', () => {
+    const { store, ids } = setup();
+    const { change, select, edit, undo, redo, setHeld } = store.getState();
+    const all = ids();
+    select(['a']);
+    edit('a');
+    setHeld(true);
+    expect(store.getState().editing).toBeNull();
+    select([]);
+    edit('a');
+    expect([ids(), store.getState().selection, store.getState().editing]).toEqual([all, ['a'], null]);
+    change('supprimer', drop, undefined, { kind: 'assistant' });
+    const left = ids();
+    expect(left).not.toEqual(all);
+    undo();
+    expect(ids()).toEqual(left);
+    setHeld(false);
+    undo();
+    setHeld(true);
+    redo();
+    expect(ids()).toEqual(all);
+  });
+  it('keeps what ends under a proposal, such as an image being sent, and writes it afterwards', () => {
+    const { store, changes, ids } = setup();
+    const { change, setHeld, release } = store.getState();
+    const without = (id: string) => (draft: Definition) => removeBlocks(draft, [id]);
+    setHeld(true);
+    change('supprimer', drop);
+    // A limit is told at once to who asks.
+    const wrong = (draft: Definition) => void Object.assign(draft, { title: 3 });
+    expect(() => change('casser', wrong)).toThrow();
+    expect(changes).toEqual([]);
+    change('proposer', without('f'), undefined, { kind: 'assistant' });
+    expect(ids()).toEqual(['a', 'b']);
+    expect(setHeld(false)).toBe(true);
+    expect(ids()).toEqual(['b']);
+    expect(changes.map(({ author }) => author.kind)).toEqual(['assistant', 'person']);
+    // Once only, and before the page goes away.
+    setHeld(true);
+    change('supprimer', without('b'));
+    release();
+    expect(ids()).toEqual([]);
+    setHeld(false);
+    expect(changes).toHaveLength(3);
+  });
+  it('says when what it kept no longer fits', () => {
+    const { store, ids } = setup();
+    const { change, setHeld } = store.getState();
+    setHeld(true);
+    change('ajouter', (draft) => {
+      if (pageOf(draft).blocks.length < 3) throw new Error('no room');
+      removeBlocks(draft, ['b']);
+    });
+    change('proposer', drop, undefined, { kind: 'assistant' });
+    expect(setHeld(false)).toBe(false);
+    expect(ids()).toEqual(['b', 'f']);
+    expect(setHeld(false)).toBe(true);
+  });
   it('changes nothing in read-only mode, by undo and redo either', () => {
     const { store, changes, ids } = setup();
     store.getState().change('supprimer', drop);

@@ -61,6 +61,54 @@ export const preview = {
   missing: 'Non disponible',
 };
 
+/** In the palette of commands. */
+export const bar = {
+  ask: (request: string) => `Demander à l’assistant : « ${request} »`,
+  about: (names: string) => `À propos de : ${names}`,
+};
+
+/** Beside the page, where the person writes. */
+export const panel = {
+  title: 'Assistant',
+  about: 'Assistant automatique. Il peut se tromper : relisez avant d’exporter.',
+  simulated: 'Réponses d’exemple.',
+  request: 'Votre demande',
+  send: 'Envoyer',
+  tooLong: (max: number) => `Votre demande est trop longue : ${max} caractères au plus.`,
+  thinking: 'L’assistant prépare sa réponse…',
+  stop: 'Arrêter',
+  close: 'Fermer l’assistant',
+  unproven: 'Phrase de l’assistant, non vérifiée.',
+  proposal: 'Proposition',
+  incomplete: 'La proposition est incomplète. Appliquez-la, puis demandez la suite.',
+  asksNext: 'L’assistant demandera ensuite :',
+  apply: 'Appliquer',
+  oneByOne: 'Action par action',
+  allAtOnce: 'Toutes les actions',
+  cancel: 'Annuler',
+  impossible: (rank: number) => `Action ${rank}`,
+  refused: 'Ne peut plus s’appliquer',
+  nothing: 'Aucune de ces actions ne peut s’appliquer à la page.',
+  noneChosen: 'Cochez au moins une action.',
+  readOnly: 'Lecture seule : la proposition ne peut pas être appliquée.',
+  removed: (count: number) => (count > 1 ? `${count} blocs supprimés :` : 'Bloc supprimé :'),
+  changes: 'Chiffres qui changent :',
+  change: (name: string, before: string, after: string) => `${name} : ${before} → ${after}`,
+  protected: 'Donnée protégée',
+  applied: (count: number) =>
+    count > 1
+      ? `${count} modifications appliquées. Elles s’annulent une par une.`
+      : 'Modification appliquée. Elle peut s’annuler.',
+  notKept: 'La page a trop changé : ce qui était en cours n’a pas pu y être ajouté. Recommencez.',
+  failures: {
+    address: 'Votre demande semble contenir une adresse ou un mot de passe : retirez-le.',
+    unavailable: 'L’assistant ne répond pas.',
+    quota: 'Vous avez atteint la limite du jour.',
+    'not-understood': 'L’assistant n’a pas trouvé comment répondre à cette demande.',
+  },
+  instead: 'Voici ce que MapStudio peut proposer.',
+};
+
 /** Labels of the history, 200 characters at most. Never a word of the model. */
 export const labels = {
   addData: (type: DataBlock['type'], indicator: string, kind: ChartKind | null) =>

@@ -6,6 +6,7 @@ import {
   type FactInput,
   factsOf,
   formatRange,
+  type Indicator,
   isAmongPeers,
   type Page,
   type PageLayout,
@@ -20,15 +21,18 @@ import {
   type Written,
 } from '@mapstudio/core';
 import { type BlockData, type DataBlock, type Loaded, shownIn } from '../data/bindings.ts';
-import type { VersionState } from '../data/useBlockData.ts';
 import { texts } from '../texts.ts';
 import type { BlockProblem, ComposeInput, Composition } from './compose.ts';
 
+/** What the texts say of an indicator: the renderer is given no more. */
+type Named = Pick<Indicator, 'id' | 'name' | 'definition' | 'sentence'> & {
+  dimensions: readonly Pick<Indicator['dimensions'][number], 'id' | 'zoning'>[];
+};
 /** What the texts need beside the data. */
 export type About = {
   // By reference, the indicators of the blocks.
-  versions: ReadonlyMap<string, VersionState>;
-  subjects: AppSettings['subjects'];
+  versions: ReadonlyMap<string, { status: 'ready'; indicator: Named } | { status: 'loading' | 'error' }>;
+  subjects: readonly Pick<AppSettings['subjects'][number], 'id' | 'name'>[];
   // Of the page. Missing: not known yet.
   entityName?: string | null | undefined;
   // The page has changed, and the results are still those of before.
