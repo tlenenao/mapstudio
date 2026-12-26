@@ -473,7 +473,8 @@ export async function openMap(
           const [width, height] = [view.width, view.height].map((side) => Math.round(side * density));
           const { data } = await view.takeScreenshot({ width: width as number, height: height as number });
           const canvas = new OffscreenCanvas(data.width, data.height);
-          canvas.getContext('2d')?.putImageData(data, 0, 0);
+          // Without the graphics card, which would have to give the image back at once.
+          canvas.getContext('2d', { willReadFrequently: true })?.putImageData(data, 0, 0);
           return canvas.convertToBlob();
         },
       );

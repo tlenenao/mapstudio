@@ -930,6 +930,23 @@ test('a legend given up while it is drawn is drawn by the next state', async ({ 
   expect(await view.replace(seen, { ...seen, basemap }, 600)).toEqual(['AbortError', 'done']);
   expect(await sizesIn(view)).toEqual([38]);
 });
+test('the picture of a map does not go through the graphics card to be written', async ({ page }) => {
+  await page.addInitScript(() => {
+    const written: unknown[] = [];
+    Object.assign(window, { written });
+    const { convertToBlob } = OffscreenCanvas.prototype;
+    OffscreenCanvas.prototype.convertToBlob = function (...options) {
+      // Not in the types of TypeScript yet.
+      const context = this.getContext('2d') as unknown as CanvasRenderingContext2D;
+      written.push(context.getContextAttributes().willReadFrequently);
+      return convertToBlob.apply(this, options);
+    };
+  });
+  const view = await begin(page);
+  expect(await view.open(STATE)).toBe('done');
+  await view.picture();
+  expect(await page.evaluate(() => (window as unknown as { written: unknown[] }).written)).toEqual([true]);
+});
 test('a slow picture does not hold the map, and comes in the legend later', async ({ page, maps }) => {
   await slowly(page, 9000);
   const view = await begin(page);
