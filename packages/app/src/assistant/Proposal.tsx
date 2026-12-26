@@ -11,6 +11,7 @@ import { panel as say } from '../texts/assistant.ts';
 import { texts } from '../texts.ts';
 import type { ListTools } from './apply.ts';
 import styles from './assistant.module.css';
+import type { OpenedMaps } from './map-pictures.ts';
 import { named } from './names.ts';
 import { Preview, useProposal } from './Preview.tsx';
 import { isApplied, stepsOf } from './preview.ts';
@@ -34,6 +35,7 @@ export function Proposal({
   stage,
   isWhole,
   readOnly,
+  opened,
   isLed,
   onReady,
   onApplied,
@@ -53,6 +55,7 @@ export function Proposal({
   /** False: the assistant has not finished, and goes on from the page that is `onReady`. */
   isWhole: boolean;
   readOnly: boolean;
+  opened: OpenedMaps | null;
   /** Asked from the palette: « Appliquer » takes the focus from the field as soon as it can be pressed. */
   isLed: boolean;
   onReady: ((ready: Ready) => void) | undefined;
@@ -61,7 +64,7 @@ export function Proposal({
 }): ReactNode {
   const [off, setOff] = useState<ReadonlySet<number> | null>(null);
   const isOff = useCallback((index: number) => off?.has(index) ?? false, [off]);
-  const proposed = useProposal(session, base, actions, isOff, tools);
+  const proposed = useProposal(session, base, actions, isOff, tools, opened);
   const { definition, steps, results, marks, changes, isReady } = proposed;
   // With all of them: one that is left out keeps its name.
   const names = useMemo(
@@ -98,7 +101,7 @@ export function Proposal({
   return (
     <section aria-label={say.proposal} className={styles.proposal}>
       {createPortal(
-        <Preview {...{ session, proposed, definitionId, metadata, entityName }} onReady={onDrawn} />,
+        <Preview {...{ session, proposed, definitionId, metadata, entityName, opened }} onReady={onDrawn} />,
         stage,
       )}
       <ol className={styles.list}>
@@ -121,9 +124,20 @@ export function Proposal({
               )}
               {refused && (
                 <div className={styles.note}>
-                  {'label' in refused ? texts.data.refusals[refused.refused] : say.refused}
+                  {refused.refused === 'map'
+                    ? refused.why
+                    : 'label' in refused
+                      ? texts.data.refusals[refused.refused]
+                      : say.refused}
                 </div>
               )}
+              {step &&
+                isApplied(step) &&
+                step.notes?.map((note) => (
+                  <div key={note} className={styles.note}>
+                    {note}
+                  </div>
+                ))}
             </li>
           );
         })}

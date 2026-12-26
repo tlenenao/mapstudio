@@ -184,7 +184,18 @@ export function EditorScreen({
         <OnDemand load={loadAssistant} notLoaded={texts.editor.assistantNotLoaded}>
           {({ Assistant }) => (
             <Assistant
-              {...{ session, store, results, versions, definitionId, metadata, entityName }}
+              {...{
+                session,
+                store,
+                results,
+                versions,
+                definitionId,
+                metadata,
+                entityName,
+                maps,
+                seen,
+                place,
+              }}
               request={asked}
               onClose={() => {
                 setAsked(null);

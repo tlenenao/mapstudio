@@ -11,7 +11,7 @@ import {
 import { ApiFailure, codeOf } from '../persistence/api.ts';
 
 /** What the short keys of the words and of the actions stand for, those of all the turns together. */
-export type Keys = Pick<Known, 'entities' | 'facts'>;
+export type Keys = Pick<Known, 'entities' | 'facts' | 'layers' | 'values'>;
 /** Resolves with the whole text of the model. `onSay`: a piece of its words; an empty one is a sign of life. */
 export type Ask = (turn: TurnRequest, onSay: (piece: string) => void, signal: AbortSignal) => Promise<string>;
 export type Exchange = { request: string; say: string };
@@ -78,11 +78,17 @@ async function hear(ask: Ask, turn: TurnRequest, onSay: (piece: string) => void,
   }
 }
 
+type AllKeys = {
+  entities: Map<string, Entity>;
+  facts: Map<string, Fact>;
+  layers: Map<string, { block: string; layer: string }>;
+  values: Map<string, string | number>;
+};
 /**
  * A key may stand for something else in the context of another turn: it then takes another name. Gives the function
  * that renames those of this turn, for words with holes and for actions.
  */
-function join(keys: { entities: Map<string, Entity>; facts: Map<string, Fact> }, known: Known, step: number) {
+function join(keys: AllKeys, known: Known, step: number) {
   const add = <T>(all: Map<string, T>, mine: ReadonlyMap<string, T>) => {
     const names = new Map<string, string>();
     for (const [key, value] of mine) {
@@ -95,10 +101,17 @@ function join(keys: { entities: Map<string, Entity>; facts: Map<string, Fact> },
   };
   const entity = add(keys.entities, known.entities);
   const fact = add(keys.facts, known.facts);
+  const layer = add(keys.layers, known.layers ?? new Map());
+  const value = add(keys.values, known.values ?? new Map());
   return {
     say: (text: string) => text.replace(/\{([^{}.]*)(?=\.)/g, (_, key: string) => `{${fact(key)}`),
-    action: (action: Action): Action =>
-      'entity' in action && action.entity !== null ? { ...action, entity: entity(action.entity) } : action,
+    action: (action: Action): Action => {
+      if ('entity' in action && action.entity !== null) return { ...action, entity: entity(action.entity) };
+      if (!('layer' in action)) return action;
+      const named = { ...action, layer: layer(action.layer) };
+      if (named.do !== 'filter-layer' || named.test.is !== 'one-of') return named;
+      return { ...named, test: { ...named.test, values: named.test.values.map(value) } };
+    },
   };
 }
 
@@ -117,9 +130,12 @@ export async function talk(
   },
 ): Promise<Talk> {
   const { ask, look, history, onChange, signal } = deps;
-  const all = { entities: new Map<string, Entity>(), facts: new Map<string, Fact>() };
+  const all: AllKeys = { entities: new Map(), facts: new Map(), layers: new Map(), values: new Map() };
   // A copy: a state that was given does not change.
-  const keysNow = (): Keys => ({ entities: new Map(all.entities), facts: new Map(all.facts) });
+  const keysNow = (): Keys => ({
+    ...{ entities: new Map(all.entities), facts: new Map(all.facts) },
+    ...{ layers: new Map(all.layers), values: new Map(all.values) },
+  });
   let shown: Talk = { status: 'thinking', say: '', keys: keysNow() };
   const show = (state: Talk): Talk => {
     if (!signal.aborted) {

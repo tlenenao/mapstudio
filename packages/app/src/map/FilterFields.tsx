@@ -8,7 +8,7 @@ import styles from './map-panel.module.css';
 import type { MapSection } from './section.ts';
 
 const say = panelTexts.filter;
-const MOST = 5;
+export const MOST = 5;
 type Test = LayerFilter['test'];
 type Kind = LayerFacts['fields'][number]['kind'];
 /** What the server can be asked for each kind of field. */

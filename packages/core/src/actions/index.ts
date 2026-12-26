@@ -5,6 +5,7 @@ export * from './context.ts';
 export {
   changeSpec,
   HUES,
+  type Hue,
   inGrey,
   type KnownMaps,
   MAP_ACTION_NAMES,

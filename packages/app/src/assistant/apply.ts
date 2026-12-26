@@ -9,6 +9,7 @@ import {
   type Entity,
   edit,
   type Fact,
+  MAP_ACTION_NAMES,
   type MapAction,
   parseDefinition,
   type Variant,
@@ -27,14 +28,20 @@ import { type Protection, protectedIn } from '../data/useBlockData.ts';
 import { blockOf } from '../editor/announce.ts';
 import { clampSpan, moveBlock, removeBlocks, resizeBlock } from '../editor/placement.ts';
 import { labels } from '../texts/assistant.ts';
+import type { MapTools } from './map-actions.ts';
 import { clean, indicatorOf, type Names, named, offered } from './names.ts';
 import { PAGE_APPLIERS, setPageEntity, setPagePeriod } from './page-actions.ts';
+import type { Keys } from './turns.ts';
 
 export type Tools = Names & {
   settings: Pick<AppSettings, 'subjects' | 'zonings' | 'skins' | 'timeZone'>;
   // What the short keys of the context stand for.
   entities: ReadonlyMap<string, Entity>;
   facts: ReadonlyMap<string, Fact>;
+  layers?: Keys['layers'];
+  values?: Keys['values'];
+  /** Absent: no map is open, and none can be changed. */
+  maps?: MapTools | undefined;
   newId: () => string;
   /** The page of `create`, with the form of each block once its data are there. */
   settle: (variant: Variant) => Definition;
@@ -57,13 +64,26 @@ export function toolsAt(index: number, { idOf, ...tools }: ListTools): Tools {
   let count = 0;
   return { ...tools, newId: () => idOf(`${index} ${count++}`) };
 }
-export type Applied = { label: string; blocks: readonly string[]; recipe: (draft: Definition) => void };
-/** `label`: what it would have done, for a refusal of the thresholds alone. */
-export type Refused = { refused: 'gone' | 'impossible' } | { refused: Protection; label: string };
+export type Applied = {
+  label: string;
+  blocks: readonly string[];
+  recipe: (draft: Definition) => void;
+  /** What a reader of the page could take wrong once it is applied. */
+  notes?: readonly string[];
+};
+/** `label`: what it would have done, for a refusal that has its reason. `why`: that of a map, in words. */
+export type Refused =
+  | { refused: 'gone' | 'impossible' }
+  | { refused: Protection; label: string }
+  | { refused: 'map'; label: string; why: string };
 
 export type Named<N extends ActionName> = Extract<Action, { do: N }>;
 // Null: impossible. The blocks that the action names are there.
-export type Applier<A extends Action> = (action: A, definition: Definition, tools: Tools) => Applied | null;
+export type Applier<A extends Action> = (
+  action: A,
+  definition: Definition,
+  tools: Tools,
+) => Applied | Refused | null;
 
 // Undefined: the panel would not offer it, or `prepareCharts` did not load it yet.
 const formOf = (kind: string) => availableCharts().find((one) => one === kind);
@@ -83,9 +103,7 @@ const onRequest = (id: string, label: string, change: (request: DataRequest) => 
   },
 });
 
-// Those of the maps are not offered yet.
-type Applicable = Exclude<ActionName, MapAction['do']>;
-const APPLIERS: { [N in Applicable]: Applier<Named<N>> } = {
+const APPLIERS: { [N in Exclude<ActionName, MapAction['do']>]: Applier<Named<N>> } = {
   ...PAGE_APPLIERS,
   'add-data': ({ as, indicator: ref, slot, kind }, _, tools) => {
     const indicator = offered(ref, tools);
@@ -209,7 +227,7 @@ const APPLIERS: { [N in Applicable]: Applier<Named<N>> } = {
   },
 };
 /** For `can`: what the assistant may offer. */
-export const APPLIED = Object.keys(APPLIERS) as readonly ActionName[];
+export const APPLIED = [...Object.keys(APPLIERS), ...MAP_ACTION_NAMES] as readonly ActionName[];
 
 function blocksNamedBy(action: Action): readonly string[] {
   if ('blocks' in action) return action.blocks;
@@ -262,9 +280,10 @@ export function applierOf(
   isJudged = true,
 ): Applied | Refused {
   if (blocksNamedBy(action).some((id) => !blockOf(definition, id))) return { refused: 'gone' };
-  const applier = APPLIERS[action.do as Applicable] as Applier<Action> | undefined;
-  const applied = applier?.(action, definition, tools);
+  const appliers: Record<string, unknown> = { ...APPLIERS, ...tools.maps?.appliers };
+  const applied = (appliers[action.do] as Applier<Action> | undefined)?.(action, definition, tools);
   if (!applied) return { refused: 'impossible' };
+  if ('refused' in applied) return 'label' in applied ? { ...applied, label: cut(applied.label) } : applied;
   const { next, patches } = edit(definition, applied.recipe);
   if (patches.length === 0 || !isValid(withoutRows(next))) return { refused: 'impossible' };
   const label = cut(applied.label);

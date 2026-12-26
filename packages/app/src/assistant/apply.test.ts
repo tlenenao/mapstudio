@@ -266,11 +266,11 @@ describe('an action does what the panel, the button or the keyboard does', () =>
   it('covers every action that is applied', () => {
     const ofPage = ['create', 'set-template', 'set-density', 'set-theme', 'set-format'];
     const tested = new Set([...CASES.map(([, action]) => action.do), ...ofPage]);
-    // Those of the maps are neither offered nor applied yet.
+    // Those of the maps have their own tests.
     const ofMaps: readonly string[] = MAP_ACTION_NAMES;
     const others = ACTION_NAMES.filter((name) => !ofMaps.includes(name)).sort();
     expect([...tested].sort()).toEqual(others);
-    expect([...APPLIED].sort()).toEqual(others);
+    expect([...APPLIED].sort()).toEqual([...ACTION_NAMES].sort());
     const grey: Action = { do: 'print-in-grey', block: 'main-1' };
     expect(applierOf(grey, base, toolsOf())).toEqual({ refused: 'impossible' });
   });

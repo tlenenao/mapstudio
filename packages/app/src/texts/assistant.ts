@@ -32,7 +32,7 @@ export const angles: Record<Angle, string> = {
   reference: 'référence complète',
 };
 
-function periodText(period: Period): string {
+export function periodText(period: Period): string {
   switch (period.kind) {
     case 'last-complete':
       return periods[period.unit].toLowerCase();

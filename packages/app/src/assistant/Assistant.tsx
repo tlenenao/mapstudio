@@ -6,6 +6,7 @@ import {
   type Definition,
   type Entity,
   type Fact,
+  type MapStyle,
   pageOf,
   prepareCharts,
   SKINS,
@@ -19,12 +20,14 @@ import { type BlockData, isData } from '../data/bindings.ts';
 import type { DataSession } from '../data/open.ts';
 import type { VersionState } from '../data/useBlockData.ts';
 import type { EditorStore } from '../editor/store.ts';
+import type { PageMaps } from '../map/useMaps.ts';
 import type { ComposeInput } from '../page/compose.ts';
 import { createRequest } from '../persistence/api.ts';
 import { panel as say } from '../texts/assistant.ts';
 import { APPLIED, applierOf, type ListTools, stableIds, toolsAt } from './apply.ts';
 import styles from './assistant.module.css';
 import { createAsk } from './client.ts';
+import type { OpenedMaps } from './map-pictures.ts';
 import { Proposal, type Ready } from './Proposal.tsx';
 import { createLook, isLoading, type Shown, stepsOf } from './preview.ts';
 import { suggestionsFor } from './suggest.ts';
@@ -36,13 +39,22 @@ const MAX_REQUEST = 1000;
 // The lists of entities are read once for the session. A slow one serves the next request.
 const ENTITIES_MS = 2000;
 const PAGE_ENTITY = 'page';
+/** Of the page with maps only: null for the others, or when it does not come. */
+const loadKit = () => import('./open-maps.ts').catch(() => null);
+const tooLate = () => new Promise<[]>((resolve) => setTimeout(() => resolve([]), ENTITIES_MS));
 
-/** Of one request: the identifiers of its new blocks, and the names of the entities it speaks of. */
-type Asked = { id: string; idOf: ListTools['idOf']; names: Map<string, string> };
+/** Of one request: the identifiers of its new blocks, the names of the entities and the styles it may speak of. */
+type Asked = {
+  id: string;
+  idOf: ListTools['idOf'];
+  names: Map<string, string>;
+  styles: Map<string, MapStyle>;
+};
 const newAsked = (): Asked => ({
   id: crypto.randomUUID(),
   idOf: stableIds(() => crypto.randomUUID()),
   names: new Map(),
+  styles: new Map(),
 });
 const keyOf = ({ level, code }: Entity) => JSON.stringify([level, code]);
 /** The page after the first actions, which the next turn looks at. */
@@ -57,6 +69,9 @@ export function Assistant({
   definitionId,
   metadata,
   entityName,
+  maps,
+  seen,
+  place,
   request,
   onClose,
   children,
@@ -70,6 +85,10 @@ export function Assistant({
   metadata: ComposeInput['metadata'];
   /** Of the entity of the page. */
   entityName: string | undefined;
+  /** The maps of the page, once they are open. */
+  maps: PageMaps | null;
+  seen: OpenedMaps['seen'];
+  place: OpenedMaps['place'];
   /** Sent at once, unless it is empty. The same object for the same request. */
   request: { text: string };
   onClose: () => void;
@@ -90,9 +109,17 @@ export function Assistant({
   const [applied, setApplied] = useState('');
   const [stage, setStage] = useState<HTMLElement | null>(null);
   const side = useRef<HTMLElement>(null);
+  const [api] = useState(() => createRequest({ auth, fetch, tab: crypto.randomUUID() }));
+  const [kit, setKit] = useState<OpenedMaps['kit'] | null>(null);
+  const hasMaps = maps !== null;
+  useEffect(() => {
+    if (hasMaps) loadKit().then(setKit);
+  }, [hasMaps]);
+  // Asked once for each layer.
+  const library = useRef<ReturnType<OpenedMaps['kit']['createStyleClient']> | null>(null);
   const [conversation] = useState(() =>
     createConversation({
-      ask: createAsk(createRequest({ auth, fetch, tab: crypto.randomUUID() })),
+      ask: createAsk(api),
       onChange: setTalk,
     }),
   );
@@ -121,7 +148,7 @@ export function Assistant({
     return autoTexts(definition, shown, results, { versions, subjects: settings.subjects }).facts;
   };
   const findEntities = async (request: string) => {
-    const late = new Promise<[]>((resolve) => setTimeout(() => resolve([]), ENTITIES_MS));
+    const late = tooLate();
     const lists = settings.zonings.map(async (zoning) => {
       const rows = await data.entities(zoning, reading.signal).catch(() => []);
       return rows.map(({ code, name }) => ({ level: zoning.id, code, name }));
@@ -140,8 +167,18 @@ export function Assistant({
     const mine = newAsked();
     setAsked(mine);
     let entities: (Entity & { name: string })[] = [];
+    let styles: Awaited<ReturnType<OpenedMaps['kit']['stylesFor']>> = [];
+    // Asked from the palette, it may come after the request.
+    let mapKit = kit;
+    const asksStyles = async () => {
+      if (hasMaps) mapKit ??= await loadKit();
+      if (!mapKit) return [];
+      library.current ??= mapKit.createStyleClient(api);
+      return mapKit.stylesFor(library.current, seen, tooLate());
+    };
     const first = async (definition: Definition): Promise<Shown> => {
-      [entities] = await Promise.all([findEntities(request), loadForms()]);
+      [entities, styles] = await Promise.all([findEntities(request), asksStyles(), loadForms()]);
+      for (const { style } of styles) if (mapKit) mine.styles.set(mapKit.refOf(style), style);
       for (const one of entities) mine.names.set(keyOf(one), one.name);
       return { definition, facts: await factsOf({ definition, results, versions }) };
     };
@@ -149,7 +186,13 @@ export function Assistant({
       change: (actions, keys) => {
         const { definition } = store.getState().history;
         if (actions.length === 0) return { definition, shown: first(definition) };
-        const tools = { ...keys, settings, versions, idOf: mine.idOf };
+        const tools = {
+          ...keys,
+          settings,
+          versions,
+          idOf: mine.idOf,
+          maps: mapKit ? { seen, settings, styles: mine.styles, appliers: mapKit.MAP_APPLIERS } : undefined,
+        };
         const made = stepsOf(actions, definition, { ...tools, settle: ({ definition }) => definition });
         const shown = new Promise<Ready>((onReady) => setBegun({ actions, keys, onReady }));
         return {
@@ -164,6 +207,7 @@ export function Assistant({
           can: APPLIED,
           templates: TEMPLATES,
           kinds: availableCharts(),
+          ...(mapKit && seen.size > 0 && { maps: mapKit.mapsInput(seen, settings, styles) }),
         }),
     });
     void conversation.tell(request, look);
@@ -207,9 +251,17 @@ export function Assistant({
   const keys = proposal?.keys;
   const base = useMemo(() => ({ definition, results }), [definition, results]);
   const tools = useMemo(
-    () => keys && { ...keys, settings, versions, idOf: asked.idOf },
-    [keys, settings, versions, asked],
+    () =>
+      keys && {
+        ...keys,
+        settings,
+        versions,
+        idOf: asked.idOf,
+        maps: kit ? { seen, settings, styles: asked.styles, appliers: kit.MAP_APPLIERS } : undefined,
+      },
+    [keys, settings, versions, asked, seen, kit],
   );
+  const opened = useMemo(() => (maps && kit ? { maps, seen, place, kit } : null), [maps, seen, place, kit]);
   useLayoutEffect(() => {
     // Such as an image that was being sent.
     if (!store.getState().setHeld(isShown)) setError(say.notKept);
@@ -317,7 +369,7 @@ export function Assistant({
         {proposal && tools && stage && (
           <Proposal
             key={asked.id}
-            {...{ session, store, base, tools, definitionId, metadata, stage, readOnly }}
+            {...{ session, store, base, tools, definitionId, metadata, stage, readOnly, opened }}
             actions={proposal.actions}
             entityName={(entity) => asked.names.get(keyOf(entity)) ?? entityName ?? entity.code}
             isWhole={!isThinking}
