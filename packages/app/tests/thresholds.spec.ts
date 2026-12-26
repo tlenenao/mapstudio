@@ -168,9 +168,18 @@ test('of several pages under a threshold: judged together, and the picture of on
   portal,
   service,
 }) => {
-  portal.indicators = [{ ...REPAIRS, disclosureThreshold: 5 }];
+  // Published with the list of its values, or the first grouping would be refused too, for want of it.
+  const values = [
+    { code: 'fixed', label: 'Réparé' },
+    { code: 'failed', label: 'Échec' },
+  ];
+  const dimensions = REPAIRS.dimensions.map((one) => (one.id === 'outcome' ? { ...one, values } : one));
+  portal.indicators = [{ ...REPAIRS, disclosureThreshold: 5, dimensions }];
   portal.tables = {
-    [LAYER]: Array.from({ length: 40 }, (_, i) => ({ ...(rows[0] as LayerRow), OBJECTID: i + 1 })),
+    [LAYER]: Array.from({ length: 40 }, (_, i) => ({
+      ...{ ...(rows[0] as LayerRow), OBJECTID: i + 1 },
+      outcome: i % 2 ? 'failed' : 'fixed',
+    })),
   };
   const { definition } = service.find(ID);
   const chart = (id: string, groupBy: object): Block => {
@@ -179,19 +188,21 @@ test('of several pages under a threshold: judged together, and the picture of on
     return { ...block, placement: { mode: 'grid', slot: 'main', order: 0, span: null } } as Block;
   };
   definition.pages = [
-    { id: 'page-1', blocks: [chart('zones', { kind: 'dimension', dimension: 'zone', limit: 4 })] },
+    { id: 'page-1', blocks: [chart('outcomes', { kind: 'dimension', dimension: 'outcome', limit: 4 })] },
     { id: 'page-2', blocks: [chart('months', { kind: 'time', unit: 'month' })] },
   ];
   addSources(definition, 'sources');
   const asked = await exportsOf(page);
   await page.goto(`/e/${ID}`);
   await signIn(page);
-  await expect(sheet(page).locator('[data-block="zones"] svg')).toBeVisible();
+  // The drawing of the chart, with its numbers: a refusal has an icon too.
+  await expect(sheet(page).getByRole('img', { name: /Réparations par issue.* Total : 40\./ })).toBeVisible();
+  await expect(sheet(page)).not.toContainText('protègent les petits effectifs');
   // The two together would tell a small number: the second one is refused, wherever it is shown.
   await bar(page).getByRole('option').nth(1).click();
-  await expect(sheet(page).locator('[data-block="months"]')).toContainText(
-    'Toutes les pages du document comptent ensemble',
-  );
+  const months = sheet(page).locator('[data-block="months"]');
+  await expect(months).toContainText('un seul regroupement pour toute la page');
+  await expect(months).toContainText('Toutes les pages du document comptent ensemble');
   await page.getByRole('button', { name: 'Exporter…', exact: true }).click();
   await choose(page, /^PNG/);
   await start(page).click();
