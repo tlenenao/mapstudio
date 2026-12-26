@@ -301,7 +301,7 @@ function LayerPanel({
                 {say.original}
               </Button>
             )}
-            <Button onPress={() => document.querySelector<HTMLElement>('[data-style-field] button')?.focus()}>
+            <Button onPress={() => document.querySelector<HTMLElement>('[data-style-field] select')?.focus()}>
               {say.otherField}
             </Button>
           </div>

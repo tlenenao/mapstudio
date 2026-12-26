@@ -979,3 +979,18 @@ test.describe('the images during a gesture', () => {
     expect(slowShare, 'the measure does not see a slow drag: it is worth nothing').toBeGreaterThan(0.2);
   });
 });
+test('the keys work in a browser that does not know `:open`', async ({ page }) => {
+  await page.addInitScript(() => {
+    const known = CSS.supports.bind(CSS) as (...asked: string[]) => boolean;
+    CSS.supports = (...asked: string[]) => !asked[0]?.includes(':open') && known(...asked);
+    const { closest } = Element.prototype;
+    Element.prototype.closest = function (selector: string) {
+      if (selector.includes(':open')) throw new SyntaxError(selector);
+      return closest.call(this, selector);
+    };
+  });
+  await open(page);
+  await frame(page, 'note').click();
+  await page.keyboard.press('Delete');
+  await expect(frame(page, 'note')).toHaveCount(0);
+});
