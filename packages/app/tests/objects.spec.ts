@@ -282,6 +282,10 @@ test('a drawing is shown in one tint', async ({ page }) => {
 test('a shape goes behind what is already in its slot', async ({ page, service }) => {
   await open(page);
   await insert(page, 'Texte');
+  // It takes the keys once it is loaded: a key pressed before would go to the text.
+  await expect(
+    page.getByRole('textbox', { name: /^Texte/ }).and(page.locator('[contenteditable]')),
+  ).toBeFocused();
   await insert(page, 'Forme');
   await choose(page, 'Remplissage', 'Motif');
   await choose(page, 'Motif', 'Points');

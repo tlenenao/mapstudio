@@ -264,6 +264,10 @@ function LayerPanel({
     rows: JSON.stringify([layer?.filters ?? [], readings]),
   });
 
+  // None until the classes are drawn: another type may be drawn as one class. Null: nothing to set.
+  const drawn = isClassed ? renderer.classBreakInfos.slice(0, -1).map((one) => one.classMaxValue) : [];
+  const limits = spec?.type === 'classes' && (waiting || drawn.length > 0) ? drawn : null;
+
   const refused = refusal(chosen);
   if (refused)
     return <p role="note">{refused === 'protected' ? say.refused.protected : say.refused.other}</p>;
@@ -324,23 +328,43 @@ function LayerPanel({
           }}
         />
       </div>
-      {/* Always there, or what comes in it may not be told. */}
-      <div role="status">
-        {waiting?.isLong ? <p>{mapStyleTexts.computing}</p> : isDropped && <p>{say.dropped}</p>}
-      </div>
-      {error && (
-        <p className={styles.alert} role="alert">
-          {error}
-        </p>
-      )}
       <h3>{say.suggestions.title}</h3>
-      {original}
-      <Suggestions
-        layer={chosen}
-        field={field !== null && fieldsShown.some(({ name }) => name === field) ? field : null}
-        context={context}
-        spec={spec}
-        onChoose={(offer, name) => choose((spec) => void Object.assign(spec, structuredClone(offer)), name)}
+      {/* As high whatever comes in it, and whenever: the lists under it must not move while one is open. */}
+      <div className={styles.suggested}>
+        <div>
+          {original}
+          <Suggestions
+            layer={chosen}
+            field={field !== null && fieldsShown.some(({ name }) => name === field) ? field : null}
+            context={context}
+            spec={spec}
+            onChoose={(offer, name) =>
+              choose((spec) => void Object.assign(spec, structuredClone(offer)), name)
+            }
+          />
+        </div>
+        {/* Always there, or what comes in it may not be told. */}
+        <div role="status">
+          {waiting?.isLong ? <p>{mapStyleTexts.computing}</p> : isDropped && <p>{say.dropped}</p>}
+        </div>
+        {error && (
+          <p className={styles.alert} role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      <Select
+        label={say.legend.place}
+        value={block.decor.legend}
+        options={(['below', 'right', 'none'] as const).map((place) => ({
+          value: place,
+          label: say.legend.places[place],
+        }))}
+        onChange={(place) =>
+          edit(say.steps.legend, (block) => {
+            block.decor.legend = place;
+          })
+        }
       />
       {spec && renderer && !lost && (
         <>
@@ -357,13 +381,12 @@ function LayerPanel({
             </Button>
           )}
           <StyleFields {...{ spec, renderer, chosen, field, policy, theme, context }} onChange={choose}>
-            {isClassed && renderer.classBreakInfos.length > 1 && (
+            {limits && (
               <>
                 <h3>{say.breaks.title}</h3>
-                {hasFailed && <p>{say.breaks.failed}</p>}
                 <BreaksField
-                  {...{ bins, renderer, theme }}
-                  limits={renderer.classBreakInfos.slice(0, -1).map(({ classMaxValue }) => classMaxValue)}
+                  {...{ bins, hasFailed, limits, renderer, theme }}
+                  count={spec.classes - 1}
                   preview={(limits) => {
                     try {
                       return restyle.preview(
@@ -382,6 +405,16 @@ function LayerPanel({
           </StyleFields>
         </>
       )}
+      <details>
+        <summary>{say.advanced.title}</summary>
+        <div className={styles.group}>
+          <BasemapSection {...section} />
+          <LayersSection {...section} />
+          <RenderSection {...section} />
+          <LabelsSection {...section} />
+        </div>
+      </details>
+      {/* The last one: what it reads comes later. */}
       <Library
         // Unfolded from the start when the layer has a style of the library: a new version of it may be told.
         isOpen={style?.from != null}
@@ -396,28 +429,6 @@ function LayerPanel({
           )}
         </OnDemand>
       </Library>
-      <Select
-        label={say.legend.place}
-        value={block.decor.legend}
-        options={(['below', 'right', 'none'] as const).map((place) => ({
-          value: place,
-          label: say.legend.places[place],
-        }))}
-        onChange={(place) =>
-          edit(say.steps.legend, (block) => {
-            block.decor.legend = place;
-          })
-        }
-      />
-      <details>
-        <summary>{say.advanced.title}</summary>
-        <div className={styles.group}>
-          <BasemapSection {...section} />
-          <LayersSection {...section} />
-          <RenderSection {...section} />
-          <LabelsSection {...section} />
-        </div>
-      </details>
     </>
   );
 }
