@@ -66,8 +66,9 @@ function fit({ style }: HTMLElement, { widthMm, heightMm }: Place, zoom: number)
 
 export type Live = ReturnType<typeof createLive>;
 /**
- * The maps of a page: at most two are live, those that the person chose last, and the others are pictures. One thing is
- * done at a time, and only when the person has finished what they are doing.
+ * The maps of a page: at most two are live, those that the person chose last, and the others are pictures. One that is
+ * opened for its picture counts too: it takes the place of the older of the two. One thing is done at a time, and only
+ * when the person has finished what they are doing.
  */
 export function createLive({
   maps,
@@ -83,7 +84,7 @@ export function createLive({
   // What was said by the maps of the page that was left: it is composed without them, and they come back.
   const left = new Map<string, Pick<Entry, 'seen' | 'spot'> & { webmap: string | null }>();
   const listeners = new Set<() => void>();
-  const borrowers: Job[] = [];
+  const borrowers: { id: string; work: Job }[] = [];
   // The last one chosen is the last one.
   let active: string[] = [];
   let mover: { id: string } | null = null;
@@ -271,16 +272,29 @@ export function createLive({
     // The last one chosen comes first.
     const chosen = entries.get(active.findLast((id) => !isSettled(id)) ?? '');
     if (chosen) return draw(chosen);
+    // Before another one is opened, the older of the two live maps becomes a picture. Never the one that moves.
+    const [oldest] = active.length === MOST ? active : [];
+    const older = oldest !== undefined && entries.get(oldest);
+    const isFull = known.filter(({ map }) => map).length === MOST;
+    const withRoom = (job: Job): Job =>
+      older && isFull
+        ? () => {
+            active = active.filter((id) => id !== older.id);
+            return retire(older)();
+          }
+        : job;
     const [borrower] = borrowers;
-    if (borrower)
-      return () => {
+    if (borrower) {
+      const job = () => {
         borrowers.shift();
-        return borrower();
+        return borrower.work();
       };
+      return entries.get(borrower.id)?.map ? job : withRoom(job);
+    }
     const next = known.find(
       (entry) => !active.includes(entry.id) && ![entry.failed, entry.pictured].includes(keyOf(entry)),
     );
-    return next ? takePicture(next) : null;
+    return next ? withRoom(takePicture(next)) : null;
   }
   async function work(): Promise<void> {
     // Never over before `running` is set.
@@ -457,7 +471,7 @@ export function createLive({
           : borrow(entry, closed.signal, (opened) => use(opened, version))
         ).then(resolve, reject);
       };
-      borrowers.push(work);
+      borrowers.push({ id, work });
       void run();
       return promise;
     },
