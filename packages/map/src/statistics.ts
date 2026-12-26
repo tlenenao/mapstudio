@@ -30,8 +30,10 @@ type Reading = {
 const BINS = 30;
 // The SDK keeps six decimals of a limit.
 const NARROWEST = 1e-4;
+// The person waits for it: less than for a map.
+const LONGEST = 20_000;
 
-/** As long as the map itself at most. The requests end with it. */
+/** The requests end with it. */
 const read = <T>(
   map: OpenMap,
   source: StatisticsSource,
@@ -42,6 +44,7 @@ const read = <T>(
     signal,
     () => source.key,
     (all) => attempt(map, source, all, work),
+    LONGEST,
   );
 
 async function attempt<T>(

@@ -28,6 +28,8 @@ function liveWith(count: number) {
     moved: new Map<string, (extent: MapExtent) => void>(),
     /** By name: their browser has stopped drawing them. */
     lost: new Set<string>(),
+    /** By name, the pictures of its legend that come after it. */
+    symbols: new Map<string, Promise<void>>(),
     /** By name, what it credits where it is. */
     credits: new Map<string, (state: MapState) => string[]>(),
     homes: new Map<string, NonNullable<ReturnType<OpenMap['home']>>>(),
@@ -84,6 +86,7 @@ function liveWith(count: number) {
       attributions: () => world.credits.get(name)?.(state) ?? [],
       home: () => world.homes.get(name) ?? null,
       written: () => '',
+      symbols: async () => world.symbols.get(name),
       picture: async () => {
         calls.push(`picture ${name}`);
         return new Blob([name]);
@@ -131,6 +134,20 @@ test('never more than two live maps, the oldest one becomes a picture', async ()
   await settled();
   expect(most()).toBe(2);
   expect(live.pictureOf('d')).not.toBeNull();
+});
+test('the pictures of a legend that come late change what a live map says, and are waited for', async () => {
+  const { live, credits, symbols } = liveWith(1);
+  const gate = Promise.withResolvers<void>();
+  symbols.set('a', gate.promise);
+  await live.activate('a');
+  expect([live.shownOf('a').isLive, live.dataOf('a')?.isStale]).toEqual([true, true]);
+  credits.set('a', () => ['whole']);
+  const told = vi.fn();
+  live.subscribe(told);
+  gate.resolve();
+  await settled();
+  expect(live.seen().get('a')?.attributions).toEqual(['whole']);
+  expect([told.mock.calls.length, live.dataOf('a')?.isStale]).toEqual([1, false]);
 });
 test('a gesture stops what is next, not what has begun', async () => {
   const { live, show, calls, gesture, gates } = liveWith(2);

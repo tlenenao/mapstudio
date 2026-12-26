@@ -48,6 +48,11 @@ export const texts = {
   loading: 'Chargement…',
   formats,
   about: 'À propos',
+  help: {
+    open: 'Aide',
+    tour: 'Découvrir en une minute',
+    notLoaded: 'L’aide n’a pas pu être chargée. Rechargez la page, puis réessayez.',
+  },
   save: {
     at: (time: string) => `à ${time}`,
     on: (day: string, time: string) => `le ${day} à ${time}`,
@@ -303,7 +308,6 @@ export const texts = {
     sources: 'Sources',
     addSources: 'Ajouter les sources',
     retry: 'Réessayer',
-    reopen: (count: number) => (count > 1 ? 'Rouvrir les cartes' : 'Rouvrir la carte'),
     mapsNotLoaded: 'Les cartes n’ont pas pu être chargées. Vérifiez votre connexion, puis réessayez.',
     fullOfMaps: 'Quatre cartes au plus par page. Supprimez-en une pour en insérer une autre.',
     notLoaded: 'Les réglages n’ont pas pu être chargés.',

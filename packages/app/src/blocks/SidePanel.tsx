@@ -281,6 +281,8 @@ export function SidePanel({
     [store, selected],
   );
   // The button goes away once it has worked: the focus must not go with it.
+  const retries = mayRetry || problems.some(mayWork);
+  const reopens = !!maps && reopenable > 0;
   const solve = (action: () => void) => () => {
     side.current?.focus();
     action();
@@ -290,7 +292,12 @@ export function SidePanel({
     setTries(tries + 1);
   };
   const section = (key: string, title: string, settings: ReactNode) => (
-    <section key={key} className={styles.panel} aria-labelledby="block-settings">
+    <section
+      key={key}
+      className={styles.panel}
+      aria-labelledby="block-settings"
+      data-tour={key === block?.id ? block.type : key}
+    >
       <h2 id="block-settings" ref={heading} tabIndex={-1} className={styles.title}>
         {title}
       </h2>
@@ -497,7 +504,9 @@ export function SidePanel({
           {indicators.length === 0 && <p>{texts.blocks.noIndicator}</p>}
           {pageOf(definition, page).blocks.length === 0 && !isChoosing && <p>{texts.blocks.empty}</p>}
           {block?.type === 'text' && editing !== block.id && (
-            <p>{isAutoSources(block) ? texts.blocks.automatic : texts.blocks.write}</p>
+            <p data-tour={isAutoSources(block) ? undefined : 'text'}>
+              {isAutoSources(block) ? texts.blocks.automatic : texts.blocks.write}
+            </p>
           )}
           {block && canBeAuto(block) && block.mode !== 'auto' && (
             <Button
@@ -524,10 +533,14 @@ export function SidePanel({
           <ul className={styles.lost}>{lost.map(lostOne)}</ul>
         </section>
       )}
-      {(mayRetry || problems.some(mayWork)) && <Button onPress={solve(onRetry)}>{texts.blocks.retry}</Button>}
-      {maps && reopenable > 0 && (
-        <Button onPress={solve(() => void maps.live.reopenFailed())}>
-          {texts.blocks.reopen(reopenable)}
+      {(retries || reopens) && (
+        <Button
+          onPress={solve(() => {
+            if (retries) onRetry();
+            if (reopens) void maps?.live.reopenFailed();
+          })}
+        >
+          {texts.blocks.retry}
         </Button>
       )}
       {undescribed && !readOnly && (

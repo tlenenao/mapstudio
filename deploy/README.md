@@ -28,7 +28,7 @@ Toutes les commandes se lancent depuis la racine du dépôt.
    ```
 
 6. **Publier par un proxy inverse** en HTTPS (section suivante). Sans HTTPS, le navigateur refuse la connexion au Portal, sauf sur la machine même, à `http://127.0.0.1:21000`.
-7. **Remplir le catalogue** : se connecter avec un membre d'un des groupes, ouvrir « Gérer les sujets… » dans la bibliothèque, créer un sujet, puis un indicateur, qu'un essai lit avant sa publication. Recharger la page : « Nouvelle infographie » propose alors ce sujet.
+7. **Remplir le catalogue** : se connecter avec un membre d'un des groupes, ouvrir « Gérer le catalogue » dans la bibliothèque, créer un sujet, puis un indicateur, qu'un essai lit avant sa publication. Recharger la page : « Nouvelle infographie » propose alors ce sujet.
 
 ### Un second fichier de composition
 
@@ -164,7 +164,7 @@ Deux groupes du Portal donnent le droit de publier. Leur identifiant est dans l'
 | `ADMIN_GROUP_ID` | les habillages, les règles des couches, les sujets et les indicateurs |
 | `DATA_GROUP_ID` | les sujets et les indicateurs |
 
-L'écran de gestion a quatre onglets : sujets, indicateurs, habillages et politiques des couches. Chaque personne y voit ceux que ses groupes permettent.
+L'écran de gestion a cinq onglets : sujets, indicateurs, habillages, politiques des couches et exploitation. Chaque personne y voit ceux que ses groupes permettent.
 
 Un réglage vide ne donne ce droit à personne. Choisir des groupes où l'on entre **sur invitation seulement** : dans un groupe ouvert, chacun se donnerait le droit en le rejoignant. Toute personne connectée lit le catalogue.
 
@@ -275,6 +275,13 @@ Si l'horloge du serveur recule de plus d'une heure, le journal le dit une fois (
 Ce peut être encore plus court : si aucun nettoyage n'a eu lieu pendant un retard plus long que le délai, les copies d'export et les lignes d'audit partent dès le nettoyage suivant.
 
 PostgreSQL réutilise la place rendue, mais le volume ne rétrécit pas. **Ce qui est effacé reste dans les sauvegardes déjà faites, jusqu'à ce qu'elles soient elles-mêmes supprimées.**
+
+## Départ d'une personne et journal
+
+Dans « Gestion du catalogue », la personne qui a le droit de changer les réglages trouve deux onglets :
+
+- **Transfert.** Tout ce que possède un compte passe à un autre, ou rien : infographies, corbeille comprise, styles de carte, images et fichiers gardés. L'écran compte avant, puis demande une confirmation qui nomme les deux comptes. Si les nombres ont changé entre-temps, rien n'est transféré et l'écran demande de nouveau. Il ne montre aucun contenu. Le compte qui reçoit doit avoir ouvert MapStudio au moins une fois, et les majuscules comptent. Un travail long du compte qui donne s'arrête. Un export ou une édition en cours s'achève, et son fichier va au compte qui reçoit. Une infographie partagée avec un groupe du compte qui donne lui reste accessible par ce groupe. Les quotas ne bloquent pas un transfert : au-dessus de sa limite, la personne qui reçoit ne peut simplement plus rien ajouter.
+- **Journal.** Qui a fait quoi, et quand : exports, partages, éditions, transferts, suppressions définitives. Ni titre, ni donnée. Aucun écran ne permet de le modifier.
 
 ## Fichiers gardés et éditions
 
@@ -452,11 +459,11 @@ git checkout <commit d'avant>
 docker compose -f deploy/compose.yaml up --build --detach
 ```
 
-**Défaire les migrations** garde les infographies, mais **l'ancienne version peut ne plus ouvrir celles que la nouvelle a enregistrées** : elle dit alors « MapStudio ne répond pas », et son journal `too-recent`. Dans cet ordre :
+**Défaire les migrations** garde les infographies, mais **l'ancienne version peut ne plus ouvrir celles que la nouvelle a enregistrées** : elle dit alors « MapStudio ne répond pas », et son journal `too-recent`. Une version d'avant les pages multiples n'en montre que la première, et remplace un habillage de l'organisation par le sien ; les autres pages et ce choix restent enregistrés. Dans cet ordre :
 
 1. Arrêter le service : `docker compose -f deploy/compose.yaml stop server`.
 2. Sauvegarder dans un **autre** dossier, comme `/sauvegardes/mapstudio/avant-retour` : `down` perd ce que contenaient les colonnes et les tables qu'il retire.
-3. Avec la **nouvelle** image, une fois par migration ajoutée depuis l'ancienne version, que donne `git diff --name-only --diff-filter=A <commit d'avant> -- packages/server/src/migrations` :
+3. Avec la **nouvelle** image, une fois par migration ajoutée depuis l'ancienne version, que donne `git diff --name-only --diff-filter=A <commit d'avant> -- packages/server/src/migrations` ; s'il ne donne rien, passer à l'étape 4 :
 
    ```sh
    docker compose -f deploy/compose.yaml run --rm server node src/migrate.ts down
@@ -464,7 +471,7 @@ docker compose -f deploy/compose.yaml up --build --detach
 
 4. Démarrer l'ancienne image : `git checkout <commit d'avant>`, puis `docker compose -f deploy/compose.yaml up --build --detach`.
 
-Défaire `0002-exports` efface la trace des exports. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire `0005-map-styles` efface tous les styles enregistrés, partagés ou non ; les infographies gardent leur copie. Les règles des couches restent dans le catalogue, mais une version du service qui ne les connaît pas ne les applique plus : **elle laisse exporter les couches protégées**. Défaire `0006-assistant-changes` oublie quelles modifications l'assistant avait proposées. Défaire `0007-counters` efface les mesures anonymes, `0008-quotas` les quotas réglés. Défaire la migration `editions` efface toutes les éditions figées et leurs fichiers ; défaire la migration `files`, toutes les copies d'export. Défaire la migration `audit` efface le journal d'audit et remet à zéro le compte des exports du jour, et `notifications` les notifications. Défaire `bin` ne perd aucun travail : une ancienne image n'efface rien, et la montée de version suivante redonne 30 jours à toute la corbeille. Défaire `job-grants` fait échouer les travaux en cours. Défaire `jobs` efface les travaux longs, en cours ou terminés, mais pas les fichiers qu'ils ont faits. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde d'avant, comme ci-dessus.
+Défaire `0002-exports` efface la trace des exports. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire `0005-map-styles` efface tous les styles enregistrés, partagés ou non ; les infographies gardent leur copie. Les règles des couches restent dans le catalogue, mais une version du service qui ne les connaît pas ne les applique plus : **elle laisse exporter les couches protégées**. Défaire `0006-assistant-changes` oublie quelles modifications l'assistant avait proposées. Défaire `0007-counters` efface les mesures anonymes, `0008-quotas` les quotas réglés. Défaire la migration `editions` efface toutes les éditions figées et leurs fichiers ; défaire la migration `files`, toutes les copies d'export. Défaire la migration `audit` efface le journal d'audit et remet à zéro le compte des exports du jour, et `notifications` les notifications. Défaire `bin` ne perd aucun travail : une ancienne image n'efface rien, et la montée de version suivante redonne 30 jours à toute la corbeille. Défaire `job-grants` fait échouer les travaux en cours. Défaire `assistant-calls` efface la trace des appels à l'assistant. Défaire `jobs` efface les travaux longs, en cours ou terminés, mais pas les fichiers qu'ils ont faits. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde d'avant, comme ci-dessus.
 
 ## Images publiées
 

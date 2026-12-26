@@ -2,6 +2,7 @@ import {
   type Action,
   type DataResult,
   type Definition,
+  type Fact,
   pageOf,
   parseDefinition,
   prepareCharts,
@@ -21,6 +22,7 @@ import {
   changesOf,
   createLook,
   isLoading,
+  isOutdated,
   LOOK_MS,
   marksOf,
   type Shown,
@@ -223,4 +225,29 @@ it('marks, counts and names what changes on every page', () => {
   const all = new Map(['kpi-1', 'chart-1'].map((id) => [id, ready(resultOf())]));
   expect(isLoading(after.definition, all)).toBe(true);
   expect(isLoading(after.definition, new Map([...all, ...total(5)]))).toBe(false);
+});
+
+describe('the facts of the texts that are written', () => {
+  const fact: Fact = {
+    ...{ id: 'change:repairs@1', kind: 'change', indicator: 'repairs@1', word: 'up', sense: 'neutral' },
+    ...{ subject: { name: 'Réparations', sentence: null }, provisional: false, score: 1 },
+    values: {
+      change: { kind: 'number', value: 12, unit: '%', decimals: 0 },
+      compared: { kind: 'name', text: 'previous-period' },
+    },
+  };
+  const text = '{f1.subject} : {f1.direction} de {f1.change} {f1.compared}';
+  const { steps } = proposal(YEAR, { do: 'write-text', block: 'text-1', text })(base, {
+    facts: new Map([['f1', fact]]),
+  });
+  it('are still those of the page', () => {
+    expect(refusals(steps)).toEqual([null, null]);
+    // Its rank may change with the others.
+    expect(isOutdated(steps, [{ ...fact, score: 0.5 }])).toBe(false);
+    const other = { ...fact.values, change: { ...fact.values.change, value: 13 } } as Fact['values'];
+    expect(isOutdated(steps, [{ ...fact, values: other }])).toBe(true);
+    // Masked since, or without its block.
+    expect(isOutdated(steps, [])).toBe(true);
+    expect(isOutdated(steps.slice(0, 1), [])).toBe(false);
+  });
 });

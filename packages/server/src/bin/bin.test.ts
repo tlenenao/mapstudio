@@ -79,12 +79,19 @@ describeWithDatabase('the bin', () => {
     await amber('DELETE', url);
     expect(await list()).toMatchObject([{ id, editions: 1, purgedAt: null }]);
     expect(await amber('DELETE', path)).toMatchObject({ status: 409, body: { error: 'in-use' } });
-    expect(await amber('DELETE', `${path}?editions=yes`)).toMatchObject({ status: 400 });
+    for (const wrong of ['yes', 'delete', '-1', '1.5', ''])
+      expect(await amber('DELETE', `${path}?editions=${wrong}`)).toMatchObject({ status: 400 });
+    // One was announced: three more came meanwhile.
+    for (const name of ['Deux', 'Trois', 'Quatre']) await addEdition(database, id, titled(name));
+    for (const told of [0, 1, 5])
+      expect(await amber('DELETE', `${path}?editions=${told}`)).toMatchObject({
+        ...{ status: 409, body: { error: 'in-use' } },
+      });
     expect(await list()).toHaveLength(1);
     expect(await lines()).toEqual([]);
-    expect((await amber('DELETE', `${path}?editions=delete`)).status).toBe(204);
+    expect((await amber('DELETE', `${path}?editions=4`)).status).toBe(204);
     expect((await sql`select id from editions`.execute(database)).rows).toEqual([]);
-    expect(await lines()).toMatchObject([{ action: 'delete-forever', detail: { editions: 1 } }]);
+    expect(await lines()).toMatchObject([{ action: 'delete-forever', detail: { editions: 4 } }]);
   });
   test('without its line in the audit, nothing is deleted', async () => {
     const url = await open(amber);
@@ -103,7 +110,7 @@ describeWithDatabase('the bin', () => {
       for (const [method, end] of [
         ['POST', '/restore'],
         ['DELETE', ''],
-        ['DELETE', '?editions=delete'],
+        ['DELETE', '?editions=1'],
       ] as const)
         expect(await jade(method, `/api/bin/${id}${end}`)).toMatchObject(missing);
     expect((await amber('POST', `${path}/restore`)).status).toBe(204);

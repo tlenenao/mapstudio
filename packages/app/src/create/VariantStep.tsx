@@ -58,7 +58,7 @@ function settledOf(variant: Variant, results: Results): Definition | null {
 }
 /** What the key figure says when it is not there. */
 function heroProblem(definition: Definition, results: Results) {
-  for (const block of pageOf(definition).blocks) {
+  for (const block of pageOf(definition, 0).blocks) {
     const data = results.get(block.id);
     if (block.type === 'kpi' && block.placement.mode === 'grid' && block.placement.slot === 'hero')
       if (data?.status === 'error') return data;
@@ -111,7 +111,7 @@ const Card = memo(function Card({
   const results = useBlockData(session, definition ?? variant.definition);
   const versions = useVersions(session, definition ?? variant.definition);
   // Only the first page is shown here.
-  const map = pageOf(variant.definition).blocks.find((block) => block.type === 'map');
+  const map = pageOf(variant.definition, 0).blocks.find((block) => block.type === 'map');
   const own = map && seen.get(keyOf(variant, map.id));
   const ofMaps = useMemo(
     () =>
@@ -366,6 +366,7 @@ export function VariantStep({
       )}
       <ul
         className={styles.variants}
+        data-tour="variant"
         data-shape={width > 2 * height ? 'band' : width > height ? 'wide' : 'tall'}
       >
         {variants.map((variant) => (

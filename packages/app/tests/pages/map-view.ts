@@ -85,8 +85,15 @@ const view = {
   /** At once, without waiting for one another. */
   update: (...states: MapState[]): Promise<Ended[]> =>
     Promise.all(states.map((state) => ended(opened().update(state, NEVER)))),
+  /** The second one after this time, in milliseconds. */
+  async replace(first: MapState, second: MapState, after: number): Promise<Ended[]> {
+    const one = ended(opened().update(first, NEVER));
+    await new Promise((resolve) => setTimeout(resolve, after));
+    return [...(await Promise.all([one, ended(opened().update(second, NEVER))]))];
+  },
   layers: () => opened().layers(),
   original: (key: string) => opened().original(key),
+  symbols: () => opened().symbols(),
   printFacts: () => opened().printFacts(),
   backdrop: () => opened().backdrop(),
   attributions: () => opened().attributions(),
@@ -131,6 +138,14 @@ const view = {
         .map?.allLayers.toArray()
         .map(({ loadError }) => loadError),
     );
+  },
+  /** How the background is drawn. */
+  async looks() {
+    const { viewOf } = await import('../../../map/src/view.ts');
+    const layers = viewOf(opened()).map?.basemap?.baseLayers.toArray() ?? [];
+    return layers.map((layer) => ({
+      ...{ opacity: layer.opacity, effect: (layer as { effect?: unknown }).effect, loaded: layer.loaded },
+    }));
   },
   logged: () => logged,
   left: () => container.childElementCount,

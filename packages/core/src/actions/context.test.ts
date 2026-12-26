@@ -3,6 +3,7 @@ import { variantsOf } from '../create/index.ts';
 import { CATALOGUE, CHOICE, INDICATORS, indicatorOf, subjectOf } from '../create/testing/index.ts';
 import { type Fact, factsOf } from '../facts/index.ts';
 import { inputOf } from '../facts/testing/index.ts';
+import type { LayerFacts } from '../map/layer.ts';
 import {
   type Block,
   blockSchema,
@@ -19,7 +20,7 @@ import {
   type RichText,
 } from '../schema/index.ts';
 import { TWO_TABLES, VERSION_1 } from '../schema/testing/version-1.ts';
-import { newMapBlock } from '../style/index.ts';
+import { type LayerPolicy, neutralSpec, newMapBlock } from '../style/index.ts';
 import { HOSTILE } from '../testing/index.ts';
 import { DEFAULT_CHARTER, SKINS, type Skin, skinSchema } from '../theme/index.ts';
 import {
@@ -27,7 +28,10 @@ import {
   assistContextSchema,
   type ContextInput,
   contextOf,
+  HUES,
+  MAP_ACTION_NAMES,
   MAX_CONTEXT,
+  type MapsInput,
   replyJsonSchema,
 } from './index.ts';
 
@@ -569,4 +573,214 @@ test('of several pages, the blocks of the one shown', () => {
   const definition = pageWith(chart('main-1'));
   definition.pages.push({ id: 'page-2', blocks: [chart('main-2')] });
   expect(contextWith({ definition, page: 1 }).blocks.map(({ id }) => id)).toEqual(['main-2']);
+});
+
+// ---- The layers of the maps
+
+const ZONES_URL = 'https://server.example/arcgis/rest/services/zones/FeatureServer/0';
+const LAYER: LayerFacts = {
+  ...{ key: 'layer-1', url: ZONES_URL, title: 'Zones', geometry: 'polygon', nameField: 'kind' },
+  fields: [
+    { name: 'people', alias: 'Habitants', kind: 'number' },
+    { name: 'rate', alias: 'Taux de réparation', kind: 'number' },
+    { name: 'kind', alias: 'Type d’atelier', kind: 'text' },
+    { name: 'shape', alias: 'Forme', kind: 'other' },
+  ],
+  ...{ sublayers: [], problem: null },
+};
+const POLICY: LayerPolicy = {
+  ...{ id: 'zones', version: 1, layer: ZONES_URL, types: null, palettes: null, size: null },
+  ...{ labelFields: null, filterFields: null, expert: true, showsProtected: [] },
+};
+const DOMAIN = {
+  ...{ block: 'map-1', layer: 'layer-1', field: 'kind' },
+  values: [
+    { code: 'CODE-1', name: 'Vélos' },
+    { code: 'CODE-2', name: 'Petit matériel' },
+    { code: 'CODE-3', name: 'à' },
+  ],
+};
+const STYLE = {
+  ...{ block: 'map-1', layer: 'layer-1' },
+  style: { id: 'zones', version: 4, name: 'Zones en bleu', layer: ZONES_URL },
+};
+const maps = (changes: Partial<MapsInput> = {}): MapsInput => ({
+  ...{ facts: new Map([['map-1', [LAYER]]]), policies: [], protectedLayers: [], freeColors: true },
+  ...{ labelFonts: ['Atelier Sans'], styles: [], domains: [], ...changes },
+});
+const mapPage = () => pageWith(chart('main-1'), newMapBlock('map-1', base('map-1').placement));
+const mapsWith = (changes: Partial<MapsInput> = {}, request = 'montre à vélo', definition = mapPage()) =>
+  contextOf(inputWith({ definition, request, maps: maps(changes) }));
+const layersWith = (...given: Parameters<typeof mapsWith>) => mapsWith(...given).context.layers ?? [];
+const withFacts = (...layers: Partial<LayerFacts>[]) => ({
+  facts: new Map([['map-1', layers.map((one) => ({ ...LAYER, ...one }))]]),
+});
+
+test('a layer of a map, under a short key', () => {
+  const known = mapsWith({ styles: [STYLE] });
+  expect(errorOf(known.context)).toBeUndefined();
+  expect(known.context.layers).toEqual([
+    {
+      ...{ key: 'l1', block: 'map-1', name: 'Zones', geometry: 'polygon' },
+      fields: [
+        { key: 'people', name: 'Habitants', kind: 'number' },
+        { key: 'rate', name: 'Taux de réparation', kind: 'number' },
+        { key: 'kind', name: 'Type d’atelier', kind: 'text' },
+      ],
+      types: ['single', 'categories', 'classes', 'gradient', 'size', 'color-size', 'dot-density'],
+      palettes: ['sequential', 'diverging', 'series', ...HUES],
+      ...{ labels: ['people', 'rate', 'kind'], filters: ['people', 'rate', 'kind'], style: null },
+      ...{ styles: [{ key: 'zones@4', name: 'Zones en bleu' }], values: [] },
+    },
+  ]);
+  expect(known.layers?.get('l1')).toEqual({ block: 'map-1', layer: 'layer-1' });
+});
+test('a page without a map, or whose maps are not known: nothing more than before', () => {
+  const others = ACTION_NAMES.filter((name) => !(MAP_ACTION_NAMES as readonly string[]).includes(name));
+  const before = contextWith({ can: others });
+  for (const context of [contextWith(), contextWith({ maps: maps() })]) {
+    expect(context).toEqual(before);
+    expect(context).not.toHaveProperty('layers');
+    expect(replyJsonSchema(context)).toEqual(replyJsonSchema(before));
+  }
+  expect(contextWith({ definition: mapPage() }).can).toEqual(others);
+});
+test('of a layer, a style, a policy and a domain, only these fields leave the browser', () => {
+  const sentBy = <T>(source: T, given: (one: T) => Partial<MapsInput>, request = 'montre') =>
+    sentFrom(source, (one) => inputWith({ definition: mapPage(), request, maps: maps(given(one)) }));
+  const whole = { ...LAYER, visible: true, opacity: 0.5, scales: { min: 10, max: 5000 } };
+  expect(sentBy<LayerFacts>(whole, (one) => withFacts(one))).toEqual([
+    'fields.*.alias',
+    'fields.*.kind',
+    'fields.*.name',
+    'geometry',
+    'title',
+  ]);
+  expect(sentBy(STYLE, (one) => ({ styles: [one] }))).toEqual(['style.id', 'style.name', 'style.version']);
+  expect(sentBy(POLICY, (one) => ({ policies: [one] }))).toEqual([]);
+  // Even if the request holds the mark: a value has a name, and a code that stays here.
+  expect(sentBy(DOMAIN, (one) => ({ domains: [one] }))).toEqual([]);
+  expect(sentBy(DOMAIN, (one) => ({ domains: [one] }), `montre ${MARK}`)).toEqual(['values.*.name']);
+});
+test('of the setting of a layer, the style without its colours, its limits nor its words', () => {
+  const definition = mapPage();
+  const spec = {
+    ...{ ...neutralSpec('classes'), field: 'rate', normalise: { by: 'field' as const, field: 'people' } },
+    ...{ method: 'manual' as const, classes: 3, limits: [4217, 5217], title: MARK, unit: MARK },
+    palette: { kind: 'custom' as const, colors: ['#112233'] },
+  };
+  const block = pageOf(definition).blocks[1] as Extract<Block, { type: 'map' }>;
+  const symbol = { type: 'esriSFS' as const, style: 'esriSFSSolid' as const, color: null };
+  block.layers = [
+    {
+      ...{ key: 'layer-1', url: ZONES_URL, added: false, visible: null, opacity: null, labels: null },
+      filters: [{ field: 'kind', test: { is: 'one-of', values: [MARK] } }],
+      style: { from: null, spec, renderer: { type: 'simple', symbol }, edited: false },
+    },
+  ];
+  const { context } = mapsWith({}, 'montre', definition);
+  expect(context.layers?.[0]?.style).toEqual({
+    ...{ type: 'classes', field: 'rate', normalise: 'people', method: 'manual', classes: 3 },
+    ...{ palette: 'custom', reversed: false, opacity: 1 },
+  });
+  // Those of the style first.
+  expect(context.layers?.[0]?.fields.map(({ key }) => key)).toEqual(['people', 'rate', 'kind']);
+  expect(isSent(context)).toBe(false);
+  for (const wrong of ['112233', '4217', '5217']) expect(JSON.stringify(context)).not.toContain(wrong);
+});
+test('a value is found by the words of the request, whole', () => {
+  const found = (request: string) => {
+    const known = mapsWith({ domains: [DOMAIN] }, request);
+    return known.context.layers?.[0]?.values.map(({ key, name }) => [key, name, known.values?.get(key)]);
+  };
+  expect(found('seulement les VELOS et le petit matériel')).toEqual([
+    ['v1', 'Vélos', 'CODE-1'],
+    ['v2', 'Petit matériel', 'CODE-2'],
+  ]);
+  expect(found('vélosolex, à petit prix')).toEqual([]);
+  expect(found("vélo'); DROP TABLE")).toEqual([]);
+  expect(layersWith({ domains: [{ ...DOMAIN, layer: 'layer-9' }] }, 'vélos')[0]?.values).toEqual([]);
+});
+test('a layer that an indicator protects is not there, even signed for its map', () => {
+  const protectedLayers = [{ url: ZONES_URL, indicator: 'repairs', name: 'Réparations', threshold: 11 }];
+  const signed = { ...POLICY, showsProtected: [{ indicator: 'repairs', threshold: 11 }] };
+  for (const policies of [[], [signed]]) {
+    const { context } = mapsWith({ protectedLayers, policies });
+    expect(context.layers).toEqual([]);
+    expect(errorOf(context)).toBeUndefined();
+  }
+  // The same layer by its other door.
+  const url = ZONES_URL.replace('FeatureServer', 'MapServer');
+  expect(layersWith({ protectedLayers, ...withFacts({ url }) })).toEqual([]);
+});
+test.each<[string, Partial<LayerFacts>]>([
+  ['that could not be read', { problem: 'forbidden' }],
+  ['without an address', { url: null }],
+  ['that draws others', { sublayers: null }],
+])('a layer %s is not there', (_, facts) => {
+  expect(layersWith(withFacts(facts))).toEqual([]);
+});
+test('the policy of a layer: what it closes is not there', () => {
+  const [layer] = layersWith({
+    policies: [
+      {
+        ...{ ...POLICY, types: ['classes', 'size'], palettes: ['sequential'] },
+        ...{ labelFields: ['kind'], filterFields: ['rate'] },
+      },
+    ],
+  });
+  expect(layer).toMatchObject({ types: ['classes', 'size'], labels: ['kind'], filters: ['rate'] });
+  // « people » is in neither list.
+  expect(layer?.fields.map(({ key }) => key)).toEqual(['rate', 'kind']);
+  expect(layer?.palettes).toEqual(['sequential', ...HUES]);
+  expect(layersWith({ labelFonts: [] })[0]?.labels).toEqual([]);
+  // A closed filter has no value either.
+  const policies = [{ ...POLICY, filterFields: ['rate'] }];
+  expect(layersWith({ policies, domains: [DOMAIN] }, 'vélos')[0]?.values).toEqual([]);
+});
+test('twenty styles and twenty values at most, for all the layers together', () => {
+  const layers = [{}, { key: 'layer-2', url: ZONES_URL.replace('/0', '/2') }];
+  const each = <T>(make: (layer: string, i: number) => T) =>
+    ['layer-1', 'layer-2'].flatMap((layer) => range(15, (i) => make(layer, i)));
+  const styles = each((layer, i) => ({ ...STYLE, layer, style: { ...STYLE.style, id: `style-${i}` } }));
+  const domains = ['layer-1', 'layer-2'].map((layer) => ({
+    ...{ ...DOMAIN, layer },
+    values: range(15, (i) => ({ code: `${layer}-${i}`, name: `vélo ${i}` })),
+  }));
+  const request = range(15, (i) => `vélo ${i}`).join(', ');
+  const found = layersWith({ ...withFacts(...layers), styles, domains }, request);
+  expect(found.map((one) => one.styles.length)).toEqual([15, 5]);
+  expect(found.map((one) => one.values.length)).toEqual([15, 5]);
+});
+test('beside a map, 36 blocks: the chosen ones first, then the maps', () => {
+  const ids = range(50, (i) => `main-${i}`);
+  const map = newMapBlock('map-1', base('map-1', 'side').placement);
+  const definition = pageWith(...ids.map((id) => chart(id)), map);
+  const input = inputWith({ definition, selection: ['main-49'], maps: maps() });
+  const { context } = contextOf(input);
+  expect(errorOf(context)).toBeUndefined();
+  expect(context.blocks.map(({ id }) => id).sort()).toEqual([...ids.slice(0, 34), 'main-49', 'map-1'].sort());
+});
+test('the fields that the request names come first, on a page that has too many', () => {
+  const fields = range(60, (i) => ({ name: `f_${i}`, alias: `Champ ${i}`, kind: 'number' as const }));
+  const layers = range(12, (i) => ({
+    ...{ key: `layer-${i}`, url: ZONES_URL.replace('/0', `/${i}`) },
+    fields: fields.map((field) => ({ ...field, name: `${field.name}_${i % 3}` })),
+  }));
+  const { context } = mapsWith(withFacts(...layers), 'colore selon le champ 42');
+  expect(context.layers).toHaveLength(10);
+  expect(context.layers?.[0]?.fields[0]?.key).toBe('f_42_0');
+  expect(new Set(context.layers?.flatMap((one) => one.fields.map(({ key }) => key))).size).toBe(20);
+  expect(errorOf(context)).toBeUndefined();
+});
+test.each(HOSTILE)('the schema accepts the hostile name of a layer %.40s', (name) => {
+  const { context } = mapsWith(
+    {
+      ...withFacts({ title: name, fields: LAYER.fields.map((field) => ({ ...field, alias: name })) }),
+      styles: [{ ...STYLE, style: { ...STYLE.style, name } }],
+      domains: [{ ...DOMAIN, values: [{ code: 'x', name }] }],
+    },
+    name.slice(0, 1000),
+  );
+  expect(errorOf(context)).toBeUndefined();
 });

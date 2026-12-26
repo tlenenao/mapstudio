@@ -1,0 +1,16 @@
+/* Under the buttons beside it, over their whole width. */
+.examples {
+  flex: 1 0 100%;
+
+  & p {
+    margin: 0 0 var(--ms-space-2);
+  }
+  & ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ms-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}

@@ -4,7 +4,12 @@ import { idOf, listSchema } from '../definitions/routes.ts';
 import { parse } from '../failure.ts';
 import type { createBin } from './store.ts';
 
-const deletionSchema = z.strictObject({ editions: z.literal('delete').optional() });
+const deletionSchema = z.strictObject({
+  editions: z
+    .string()
+    .regex(/^\d{1,9}$/)
+    .default('0'),
+});
 
 /** Only for the owner: what others deleted does not exist. */
 export function binRoutes(app: FastifyInstance, bin: ReturnType<typeof createBin>): void {
@@ -16,7 +21,7 @@ export function binRoutes(app: FastifyInstance, bin: ReturnType<typeof createBin
   app.delete('/bin/:id', async (request, reply) => {
     const id = idOf(request);
     const { editions } = parse(deletionSchema, request.query);
-    await bin.deleteForever(request.user, id, editions === 'delete');
+    await bin.deleteForever(request.user, id, Number(editions));
     return reply.code(204).send();
   });
 }

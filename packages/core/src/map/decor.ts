@@ -15,11 +15,10 @@ import type { Rect } from '../schema/common.ts';
 import type { SvgAttributes, SvgNode } from '../schema/computed.ts';
 import type { MapContent, MapExtent } from '../schema/map.ts';
 import type { PageTheme } from '../schema/page-theme.ts';
-import type { MapSymbol } from '../schema/renderer.ts';
 import { contrastRatio } from '../schema/theme.ts';
 import { convert } from '../schema/units.ts';
 import { groundFactor } from './ground.ts';
-import { hexOf, type Legend, type LegendEntry, titlesOf } from './legend.ts';
+import { hexOf, type Legend, type LegendEntry, type LegendSymbol, titlesOf } from './legend.ts';
 import { scaleBar, writeDistance, writeScale } from './scale-bar.ts';
 
 export type DecorInput = {
@@ -121,7 +120,8 @@ function hatchOf(signs: string, { x, y, width, height }: Rect): string {
 }
 
 // Of the place that a symbol takes. An area or a line has a size of its own in a legend.
-function sizeOf(symbol: MapSymbol, em: number): DrawingSize {
+function sizeOf(symbol: LegendSymbol, em: number): DrawingSize {
+  if (symbol.type === 'picture') return symbol.image;
   if (symbol.type === 'esriSFS') return { width: 1.8 * em, height: 1.05 * em };
   if (symbol.type === 'esriSLS') return { width: 2.6 * em, height: mm(Math.max(THINNEST, symbol.width)) };
   const edge = symbol.outline?.color ? mm(Math.max(THINNEST, symbol.outline.width ?? 0)) : 0;
@@ -166,8 +166,10 @@ const CORNERS = {
   ],
 } as const;
 /** A symbol around a place. Its colours are opaque. */
-function drawSymbol(symbol: MapSymbol, cx: number, cy: number, em: number, theme: PageTheme): SvgNode[] {
+function drawSymbol(symbol: LegendSymbol, cx: number, cy: number, em: number, theme: PageTheme): SvgNode[] {
   const { width, height } = sizeOf(symbol, em);
+  if (symbol.type === 'picture')
+    return [element('image', { ...symbol.image, x: round(cx - width / 2), y: round(cy - height / 2) })];
   if (symbol.type === 'esriSLS') {
     const line = lineOf(symbol, width);
     const ends: Point[] = [
@@ -222,7 +224,7 @@ function drawSymbol(symbol: MapSymbol, cx: number, cy: number, em: number, theme
 // ---- Legend
 
 type Piece = DrawingSize & { nodes: SvgNode[] };
-type Row = { symbol: MapSymbol; label: string };
+type Row = { symbol: LegendSymbol; label: string };
 const moved = (nodes: SvgNode[], x: number, y: number): SvgNode =>
   element('g', { transform: `translate(${round(x)} ${round(y)})` }, nodes);
 function pile(pieces: readonly Piece[], space: number): Piece {
@@ -258,7 +260,8 @@ function rowsOf(pen: Pen, given: readonly Row[], width: number, stacked: boolean
   const { em, line, theme } = pen;
   const [before, space] = [0.5 * em, 1.4 * em];
   const widest = max(given.map(({ symbol }) => sizeOf(symbol, em).width));
-  const rows: { symbol: MapSymbol; size: DrawingSize; lines: string[]; text: number; height: number }[] = [];
+  const rows: { symbol: LegendSymbol; size: DrawingSize; lines: string[]; text: number; height: number }[] =
+    [];
   const read = new Map<string, string>();
   for (const { symbol, label } of given) {
     const lines = label === '' ? [] : linesOf(pen, label, width - widest - before);
