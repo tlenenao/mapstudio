@@ -1,4 +1,4 @@
-import type { Step } from '../create/flow.ts';
+import type { LeftOut, Step } from '../create/flow.ts';
 
 /** The way to a new infographic: loaded with it. */
 export const createTexts = {
@@ -31,7 +31,19 @@ export const createTexts = {
   period: 'Période',
   lastMonths: 'Les 12 derniers mois',
   everywhere: 'Sans choix, toute l’étendue des données est prise.',
-  unknownPlace: 'Le lieu demandé par ce lien n’existe pas ici : toute l’étendue des données est prise.',
+  leftOut: {
+    link: 'Le lien suivi n’a pas pu être lu : rien n’en est repris, ni la couche, ni le lieu, ni le filtre.',
+    layer: 'La couche de votre carte n’a pas pu être reprise.',
+    indicator: 'Aucun indicateur n’est publié pour cette couche.',
+    place: 'Le lieu demandé par ce lien n’existe pas ici : toute l’étendue des données est prise.',
+  } satisfies Record<LeftOut, string>,
+  /** `name`: null while it is not known. */
+  filterLeft: (entity: { name: string | null } | null) => {
+    const place = entity?.name ? `« ${entity.name} »` : 'tout le lieu choisi';
+    return `Le filtre de votre carte n’est pas repris : les chiffres portent sur ${entity ? place : 'toute l’étendue des données'}.`;
+  },
+  ofLayer: 'Ces sujets viennent de la couche de votre carte.',
+  allSubjects: 'Voir tous les sujets',
   notLoaded: 'Les points de départ n’ont pas pu être préparés.',
   preparing: 'Préparation en cours…',
   ready: (count: number) =>
