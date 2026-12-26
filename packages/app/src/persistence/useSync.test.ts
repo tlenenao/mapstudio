@@ -37,6 +37,7 @@ function begin(store: DraftStore = drafts()): Saving {
     newId: () => crypto.randomUUID(),
     username: 'demo',
     tab,
+    isGone: async () => false,
   });
 }
 const full = async () => {

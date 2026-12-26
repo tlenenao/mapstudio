@@ -1,6 +1,7 @@
 import type { Auth } from '@mapstudio/auth';
 import type { Change, Definition, ExportRequest, FrozenLayout } from '@mapstudio/core';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { holdTab, isGone } from './alive.ts';
 import { ApiFailure, codeOf, createApiClient, type ExportedFile, type FailureCode } from './api.ts';
 import { createDrafts } from './draft.ts';
 import { forgetEdited, savings, wasEdited } from './leave.ts';
@@ -172,6 +173,7 @@ export function useSync(id: string, auth: Auth): { saving: Saving | null; view: 
   useEffect(() => {
     const state = auth.getState();
     const tab = crypto.randomUUID();
+    const releaseTab = holdTab(tab);
     const saving = openSaving(id, {
       api: createApiClient({ auth, fetch, tab }),
       drafts: createDrafts(),
@@ -179,6 +181,7 @@ export function useSync(id: string, auth: Auth): { saving: Saving | null; view: 
       newId: () => crypto.randomUUID(),
       username: state.status === 'signed-out' ? '' : state.username,
       tab,
+      isGone,
     });
     setCurrent(saving);
     const flush = () => void saving.flush();
@@ -195,6 +198,7 @@ export function useSync(id: string, auth: Auth): { saving: Saving | null; view: 
     return () => {
       // The page may be closed while the last send is still on its way.
       void saving.close().finally(() => {
+        releaseTab();
         document.removeEventListener('visibilitychange', onHidden);
         removeEventListener('online', flush);
         removeEventListener('beforeunload', onLeaving);
