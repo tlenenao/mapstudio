@@ -11,6 +11,7 @@ import {
   neutralOptions,
   neutralRequest,
   newDefinition,
+  newMapBlock,
   pageOf,
   type SlotId,
   type TextRole,
@@ -62,6 +63,11 @@ export const ORDERS = {
     ['chart', 'over-time'],
     ['chart', 'what-share'],
   ],
+  many: [['title'], ['sources'], ...Array.from({ length: 16 }, (): Added => ['chart', 'who-leads'])],
+  mixed: [
+    ...(['title', 'sources', 'chart', 'figure', 'figure', 'figure', 'figure', 'figure'] as const),
+    ...(['takeaways', 'table', 'webmap', 'chart'] as const),
+  ].map((kind): Added => [kind]),
 } satisfies Record<string, Added[]>;
 // Where the editor adds them.
 const OWN_SLOT: Partial<Record<Added[0], SlotId>> = {
@@ -223,16 +229,7 @@ function contentOf({ template, content, added }: Shown): {
       );
       const decor = { bars: true, arrows: false, heat: false, sparkline: false };
       blocks.push({ ...base, placement, type: 'table', title: null, data: data('i0'), decor });
-    } else if (kind === 'webmap')
-      blocks.push({
-        ...base,
-        alt: 'La carte',
-        placement,
-        type: 'map',
-        webmap: null,
-        style: null,
-        extent: 'auto',
-      });
+    } else if (kind === 'webmap') blocks.push({ ...newMapBlock(id, placement), alt: 'La carte' });
     else if (kind !== 'image' && kind !== 'pictogram') blocks.push({ ...text(id, kind, isLong), placement });
   };
   if (added) for (const one of ORDERS[added.order].slice(0, added.count)) add(...(one as Added));

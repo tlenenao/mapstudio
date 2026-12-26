@@ -37,6 +37,9 @@ export type Template = {
   // As they are read on the page: each one before those under it and on its right. All of them, even the empty ones.
   order(format: FormatId, isEmpty?: (slot: SlotId) => boolean): readonly SlotId[];
   preferred(block: Block, shape: PageShape): Span;
+  // Under it, a block of an automatic size is not readable. With it, a slot never holds more blocks than when every
+  // other one is used: a block that is added takes the place of no other.
+  least?(block: Block, shape: PageShape): Span;
   // Here each text takes a row of its own, if there are enough rows.
   stacked: readonly SlotId[];
   // Blocks of one kind share the width and the rows of their slot in equal parts, which may be parts of a cell, and

@@ -118,6 +118,40 @@ test('even grid: the blocks added one by one always reach both sides of the page
     }
 });
 
+test('even grid: a block that is added takes the place of no other', () => {
+  const several = (kind: Want['block'], count: number, slot: SlotId) =>
+    Array.from({ length: count }, (_, i) => block(kind, `${kind}-${i}`, slot, i));
+  const first = [block('title', 'title', 'banner'), block('sources', 'sources', 'footer')];
+  for (const format of formatIdSchema.options)
+    for (const [figures, charts] of [
+      [5, 1],
+      [2, 20],
+      [0, 20],
+    ] as const) {
+      const before = [...first, ...several('figure', figures, 'hero'), ...several('chart', charts, 'main')];
+      const lost = (blocks: Block[]) =>
+        layoutPage(pageOf(definitionOf(blocks)), EVEN_GRID, format, 'auto', () => 0).unplaced;
+      const at = `${format}, ${figures} figures, ${charts} charts`;
+      const was = lost(before);
+      if (charts === 1) expect(was, at).toEqual([]);
+      for (const slot of ['side', 'hero'] as const) {
+        const kind = slot === 'side' ? 'takeaways' : 'figure';
+        if (slot === 'hero' && figures > 4) continue;
+        expect(lost([...before, block(kind, 'added', slot, 99)]), `${at}, ${kind}`).toEqual(was);
+      }
+    }
+});
+
+test('even grid: on a banner, the charts that would be too small have no place', () => {
+  const charts = Array.from({ length: 9 }, (_, i) => block('chart', `chart-${i}`, 'main', i));
+  const page = pageOf(definitionOf([block('title', 'title', 'banner'), ...charts]));
+  const { rects, unplaced, grid } = layoutPage(page, EVEN_GRID, 'banner', 'auto', () => 0);
+  expect(unplaced.length).toBeGreaterThan(0);
+  expect(Object.keys(rects).length + unplaced.length).toBe(10);
+  for (const [id, { height }] of Object.entries(rects))
+    if (id !== 'title') expect(height).toBeGreaterThanOrEqual(2 * grid.cellHeight);
+});
+
 test('even grid: a size chosen by hand stays', () => {
   const sized = block('chart', 'sized', 'main', 0);
   sized.placement = { mode: 'grid', slot: 'main', order: 0, span: { cols: 5, rows: 3 } };

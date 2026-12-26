@@ -68,6 +68,27 @@ guarded('the grid of a new page: every block added fits, in every format', async
   expect(wrong).toEqual([]);
 });
 
+guarded(
+  'the grid of a new page: five figures with the key points, and no chart too small on a banner',
+  async ({ page }) => {
+    guarded.setTimeout(180_000);
+    await page.goto('/tests/pages/templates.html');
+    await page.waitForFunction(() => 'show' in window);
+    const grid = { template: 'grid@2', density: 'auto', skin: 'default@1', content: 'long' } as const;
+    const wrong: string[] = [];
+    for (const format of formatIdSchema.options)
+      for (const count of [8, 9, 12]) {
+        const { problems } = await show(page, { ...grid, format, added: { order: 'mixed', count } });
+        for (const { block, kind } of problems)
+          if (kind !== 'missing-source') wrong.push(`${format} ${count}: ${block} ${kind}`);
+      }
+    expect(wrong).toEqual([]);
+    const { problems } = await show(page, { ...grid, format: 'banner', added: { order: 'many', count: 11 } });
+    expect(problems.some(({ kind }) => kind === 'unplaced')).toBe(true);
+    await expect(page.getByText('trop petit')).toHaveCount(0);
+  },
+);
+
 const ID = '00000000-0000-4000-8000-000000000001';
 const text = (id: string, slot: SlotId, order: number, role: 'title' | 'body' = 'body'): Block => ({
   ...{ id, mode: 'locked', alt: null, type: 'text', role },

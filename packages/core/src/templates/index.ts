@@ -250,12 +250,13 @@ const evenGrid = template(
     // Side by side over the main slot, which keeps the whole width.
     tall: () => under(2, rows(3, figures(7), 0, 'main')),
     square: () => under(2, rows(3, figures(7), 0, 'main')),
-    // A low page has no height to give: they are under the title, beside the main slot.
-    wide: (isEmpty, count) =>
-      isEmpty('hero') && isEmpty('side')
-        ? underLow(count, 'main')
-        : rows(0, cols(4, rows(count > 8 ? 3 : 2, 'banner', 0, 'hero', 3, 'side'), 0, 'main'), 1, 'footer'),
-    strip: (isEmpty) => strip(isEmpty('side') ? 2 : 3, rows(1.6, 'hero', 0, 'side'), 0, 'main'),
+    // A low page has no height to give: the figures are under the title, beside the rest.
+    wide: (isEmpty, count) => {
+      const body = rows(0, 'main', 2, 'side');
+      if (isEmpty('hero')) return underLow(count, body);
+      return rows(0, cols(4, rows(count > 8 ? 3 : 2, 'banner', 0, 'hero'), 0, body), 1, 'footer');
+    },
+    strip: () => strip(4, rows(2.4, 'hero', 0, 'side'), 0, 'main'),
   },
   [],
   TWO,
@@ -269,6 +270,12 @@ export const EVEN_GRID: Template = {
   preferred: (block, shape) =>
     // On a high page, a map leads the rest over the whole width.
     block.type === 'map' && shape === 'tall' ? { cols: 12, rows: 6 } : evenGrid.preferred(block, shape),
+  least: (block, shape) => {
+    const isStrip = shape === 'strip';
+    if (block.type === 'kpi') return { cols: isStrip ? 1 : 2, rows: shape === 'wide' ? 1.6 : 1 };
+    const { cols } = evenGrid.preferred(block, shape);
+    return isStrip && block.type !== 'text' ? { cols, rows: 2 } : { cols: Math.ceil(cols / 2), rows: 1 };
+  },
 };
 
 // Large enough beside a figure that takes half of the page.
