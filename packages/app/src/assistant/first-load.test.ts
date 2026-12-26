@@ -4,7 +4,7 @@ import { expect, test } from 'vitest';
 
 const src = join(import.meta.dirname, '..');
 const isOfAssistant = (file: string) =>
-  file.startsWith('assistant/') || /^texts\/(?:assistant|suggestions)\.ts$/.test(file);
+  file.startsWith('assistant/') || /^texts\/(?:assistant(?:-maps)?|suggestions)\.ts$/.test(file);
 
 test('the screens load the assistant on demand only: it weighs nothing until it is opened', () => {
   const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter(

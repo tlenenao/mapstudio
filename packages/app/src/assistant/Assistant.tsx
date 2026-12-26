@@ -6,6 +6,7 @@ import {
   type Definition,
   type Entity,
   type Fact,
+  type MapStyle,
   pageOf,
   prepareCharts,
   SKINS,
@@ -19,34 +20,58 @@ import { type BlockData, isData } from '../data/bindings.ts';
 import type { DataSession } from '../data/open.ts';
 import type { VersionState } from '../data/useBlockData.ts';
 import type { EditorStore } from '../editor/store.ts';
+import type { PageMaps } from '../map/useMaps.ts';
 import type { ComposeInput } from '../page/compose.ts';
 import { createRequest } from '../persistence/api.ts';
 import { panel as say } from '../texts/assistant.ts';
 import { APPLIED, applierOf, type ListTools, stableIds, toolsAt } from './apply.ts';
 import styles from './assistant.module.css';
 import { createAsk } from './client.ts';
+import type { OpenedMaps } from './map-pictures.ts';
 import { Proposal, type Ready } from './Proposal.tsx';
-import { createLook, isLoading, type Shown, stepsOf } from './preview.ts';
+import { createLook, hasChanged, hasFailed, isLoading, NOT_YET, type Shown, stepsOf } from './preview.ts';
 import { suggestionsFor } from './suggest.ts';
 import { createConversation, type Keys, type Talk } from './turns.ts';
-import { entitiesNamed, spoken } from './words.ts';
+import { useFacts } from './useFacts.ts';
+import { answered, citedIn, entitiesNamed, spoken } from './words.ts';
 
 // The limit of the service.
 const MAX_REQUEST = 1000;
 // The lists of entities are read once for the session. A slow one serves the next request.
 const ENTITIES_MS = 2000;
 const PAGE_ENTITY = 'page';
+const NO_FACT: ReadonlyMap<string, Fact> = new Map();
+/** Of the page with maps only: null for the others, or when it does not come. */
+const loadKit = () => import('./open-maps.ts').catch(() => null);
+const tooLate = () => new Promise<[]>((resolve) => setTimeout(() => resolve([]), ENTITIES_MS));
 
-/** Of one request: the identifiers of its new blocks, and the names of the entities it speaks of. */
-type Asked = { id: string; idOf: ListTools['idOf']; names: Map<string, string> };
+/** Of one request: the identifiers of its new blocks, the names of the entities and the styles it may speak of. */
+type Asked = {
+  id: string;
+  idOf: ListTools['idOf'];
+  names: Map<string, string>;
+  styles: Map<string, MapStyle>;
+  // Of the last look: it came before the data of the page, or some had failed. Written before the answer to it, which draws the panel again.
+  lack: 'early' | 'failed' | null;
+};
 const newAsked = (): Asked => ({
   id: crypto.randomUUID(),
   idOf: stableIds(() => crypto.randomUUID()),
   names: new Map(),
+  styles: new Map(),
+  lack: null,
 });
 const keyOf = ({ level, code }: Entity) => JSON.stringify([level, code]);
 /** The page after the first actions, which the next turn looks at. */
 type Begun = { actions: readonly Action[]; keys: Keys; onReady: (ready: Ready) => void };
+
+/** The only way to show words of the model: what nobody checked says so. */
+const Words = ({ isProven, children }: { isProven: boolean; children: ReactNode }) => (
+  <>
+    {children}
+    {!isProven && <p className={styles.note}>{say.unproven}</p>}
+  </>
+);
 
 /** Beside the page, instead of its settings: a request, then what the assistant proposes. */
 export function Assistant({
@@ -57,6 +82,9 @@ export function Assistant({
   definitionId,
   metadata,
   entityName,
+  maps,
+  seen,
+  place,
   request,
   onClose,
   children,
@@ -70,6 +98,10 @@ export function Assistant({
   metadata: ComposeInput['metadata'];
   /** Of the entity of the page. */
   entityName: string | undefined;
+  /** The maps of the page, once they are open. */
+  maps: PageMaps | null;
+  seen: OpenedMaps['seen'];
+  place: OpenedMaps['place'];
   /** Sent at once, unless it is empty. The same object for the same request. */
   request: { text: string };
   onClose: () => void;
@@ -91,9 +123,17 @@ export function Assistant({
   const [applied, setApplied] = useState('');
   const [stage, setStage] = useState<HTMLElement | null>(null);
   const side = useRef<HTMLElement>(null);
+  const [api] = useState(() => createRequest({ auth, fetch, tab: crypto.randomUUID() }));
+  const [kit, setKit] = useState<OpenedMaps['kit'] | null>(null);
+  const hasMaps = maps !== null;
+  useEffect(() => {
+    if (hasMaps) loadKit().then(setKit);
+  }, [hasMaps]);
+  // Asked once for each layer.
+  const library = useRef<ReturnType<OpenedMaps['kit']['createStyleClient']> | null>(null);
   const [conversation] = useState(() =>
     createConversation({
-      ask: createAsk(createRequest({ auth, fetch, tab: crypto.randomUUID() })),
+      ask: createAsk(api),
       onChange: setTalk,
     }),
   );
@@ -116,7 +156,7 @@ export function Assistant({
   }, [auth, conversation]);
 
   const factsOf = async ({ definition, results, versions }: Ready): Promise<readonly Fact[]> => {
-    if (isLoading(definition, results)) return [];
+    if (isLoading(definition, results)) return NOT_YET;
     const { autoTexts } = await import('../page/auto-text.ts');
     // Those of the page shown: the only one that the assistant is told.
     const shown = pageOf(definition, store.getState().page);
@@ -124,8 +164,12 @@ export function Assistant({
     return autoTexts(alone, shown.blocks.filter(isData), results, { versions, subjects: settings.subjects })
       .facts;
   };
+  const lookAt = async (ready: Ready): Promise<Shown> => ({
+    ...{ definition: ready.definition, facts: await factsOf(ready) },
+    hasFailed: hasFailed(ready.definition, ready.results),
+  });
   const findEntities = async (request: string) => {
-    const late = new Promise<[]>((resolve) => setTimeout(() => resolve([]), ENTITIES_MS));
+    const late = tooLate();
     const lists = settings.zonings.map(async (zoning) => {
       const rows = await data.entities(zoning, reading.signal).catch(() => []);
       return rows.map(({ code, name }) => ({ level: zoning.id, code, name }));
@@ -144,33 +188,49 @@ export function Assistant({
     const mine = newAsked();
     setAsked(mine);
     let entities: (Entity & { name: string })[] = [];
+    let styles: Awaited<ReturnType<OpenedMaps['kit']['stylesFor']>> = [];
+    // Asked from the palette, it may come after the request.
+    let mapKit = kit;
+    const asksStyles = async () => {
+      if (hasMaps) mapKit ??= await loadKit();
+      if (!mapKit) return [];
+      library.current ??= mapKit.createStyleClient(api);
+      return mapKit.stylesFor(library.current, seen, tooLate());
+    };
     const first = async (definition: Definition): Promise<Shown> => {
-      [entities] = await Promise.all([findEntities(request), loadForms()]);
+      [entities, styles] = await Promise.all([findEntities(request), asksStyles(), loadForms()]);
+      for (const { style } of styles) if (mapKit) mine.styles.set(mapKit.refOf(style), style);
       for (const one of entities) mine.names.set(keyOf(one), one.name);
-      return { definition, facts: await factsOf({ definition, results, versions }) };
+      return lookAt({ definition, results, versions });
     };
     const look = createLook({
       change: (actions, keys) => {
         const { definition } = store.getState().history;
         if (actions.length === 0) return { definition, shown: first(definition) };
         const { page } = store.getState();
-        const tools = { ...keys, page, settings, versions, idOf: mine.idOf };
+        const tools = {
+          ...{ ...keys, page, settings, versions, idOf: mine.idOf },
+          maps: mapKit ? { seen, settings, styles: mine.styles, appliers: mapKit.MAP_APPLIERS } : undefined,
+        };
         const made = stepsOf(actions, definition, { ...tools, settle: ({ definition }) => definition });
         const shown = new Promise<Ready>((onReady) => setBegun({ actions, keys, onReady }));
         return {
           definition: made.definition,
-          shown: shown.then(async (ready) => ({ ...ready, facts: await factsOf(ready) })),
+          shown: shown.then(lookAt),
         };
       },
-      contextOf: ({ definition, facts }) =>
-        contextOf({
+      contextOf: ({ definition, facts, hasFailed }) => {
+        mine.lack = facts === NOT_YET ? 'early' : hasFailed ? 'failed' : null;
+        return contextOf({
           ...{ definition, facts, request, settings, entities },
           selection: store.getState().selection,
           page: store.getState().page,
           can: APPLIED,
           templates: TEMPLATES,
           kinds: availableCharts(),
-        }),
+          ...(mapKit && seen.size > 0 && { maps: mapKit.mapsInput(seen, settings, styles) }),
+        });
+      },
     });
     void conversation.tell(request, look);
   };
@@ -213,9 +273,14 @@ export function Assistant({
   const keys = proposal?.keys;
   const base = useMemo(() => ({ definition, results }), [definition, results]);
   const tools = useMemo(
-    () => keys && { ...keys, page, settings, versions, idOf: asked.idOf },
-    [keys, page, settings, versions, asked],
+    () =>
+      keys && {
+        ...{ ...keys, page, settings, versions, idOf: asked.idOf },
+        maps: kit ? { seen, settings, styles: asked.styles, appliers: kit.MAP_APPLIERS } : undefined,
+      },
+    [keys, page, settings, versions, asked, seen, kit],
   );
+  const opened = useMemo(() => (maps && kit ? { maps, seen, place, kit } : null), [maps, seen, place, kit]);
   useLayoutEffect(() => {
     // Such as an image that was being sent.
     if (!store.getState().setHeld(isShown)) setError(say.notKept);
@@ -229,9 +294,18 @@ export function Assistant({
     if (here === document.body || (isShown && !side.current?.contains(here))) focusField();
   }, [talk, isShown]);
 
-  const said = talk && 'say' in talk && talk.say ? spoken(talk.say, talk.keys.facts) : null;
-  const question =
-    talk && 'question' in talk && talk.question ? spoken(talk.question, talk.keys.facts).text : null;
+  const facts = talk && 'keys' in talk ? talk.keys.facts : NO_FACT;
+  const written = (talk && 'say' in talk && talk.say) || '';
+  const asks = (talk && 'question' in talk && talk.question) || '';
+  const read = talk?.status === 'answered' ? answered : spoken;
+  const said = written ? read(written, facts, asked.lack) : null;
+  const question = asks ? spoken(asks, facts) : null;
+  // A figure stays that of the page when it was told: beside another one, it says so.
+  const cited = useMemo(() => citedIn(`${written}\n${asks}`, facts), [written, asks, facts]);
+  const isCited = cited.length > 0 && !isShown;
+  const isArriving = isCited && isLoading(definition, results);
+  const current = useFacts({ definition, results, versions }, factsOf, isCited && !isArriving);
+  const stale = isArriving ? say.arriving : isCited && current && hasChanged(cited, current) && say.changed;
   return (
     <>
       <div ref={setStage} className={styles.stage} />
@@ -270,8 +344,10 @@ export function Assistant({
         {/* Not announced: only the whole sentence is. */}
         {isThinking && said && (
           <div className={styles.words}>
-            <p>{said.text}</p>
-            <p className={styles.note}>{say.unproven}</p>
+            {/* Until its end, a sentence of ours may still become another one. */}
+            <Words isProven={false}>
+              <p>{said.text}</p>
+            </Words>
           </div>
         )}
         {/* Always there: a region added with its words may not be announced. */}
@@ -279,17 +355,19 @@ export function Assistant({
           {applied}
           {isThinking && say.thinking}
           {!isThinking && said && (
-            <>
+            <Words isProven={said.isProven}>
               <p>{said.text}</p>
-              {!said.isProven && <p className={styles.note}>{say.unproven}</p>}
-            </>
+            </Words>
           )}
           {talk?.status === 'proposed' && talk.isIncomplete && <p>{say.incomplete}</p>}
           {question && (
-            <p>
-              {talk?.status === 'proposed' && say.asksNext} {question}
-            </p>
+            <Words isProven={question.isProven}>
+              <p>
+                {talk?.status === 'proposed' && say.asksNext} {question.text}
+              </p>
+            </Words>
           )}
+          {stale && <p>{stale}</p>}
           {talk?.status === 'fallback' && (
             <p>
               {say.failures[talk.reason]} {suggestions.length > 0 && say.instead}
@@ -297,19 +375,23 @@ export function Assistant({
           )}
         </div>
         {talk?.status === 'asked' && (
-          <div className={styles.buttons}>
-            {talk.choices.map((choice, i) => (
-              <Button
-                key={i}
-                onPress={() => {
-                  setWords(choice);
-                  send(choice);
-                }}
-              >
-                {choice}
-              </Button>
-            ))}
-          </div>
+          <section aria-label={say.choices} className={styles.words}>
+            <Words isProven={false}>
+              <div className={styles.buttons}>
+                {talk.choices.map((choice, i) => (
+                  <Button
+                    key={i}
+                    onPress={() => {
+                      setWords(choice);
+                      send(choice);
+                    }}
+                  >
+                    {choice}
+                  </Button>
+                ))}
+              </div>
+            </Words>
+          </section>
         )}
         {suggestions.length > 0 && (
           <div className={styles.buttons}>
@@ -323,7 +405,19 @@ export function Assistant({
         {proposal && tools && stage && (
           <Proposal
             key={asked.id}
-            {...{ session, store, base, tools, definitionId, metadata, stage, readOnly }}
+            {...{
+              session,
+              store,
+              base,
+              tools,
+              definitionId,
+              metadata,
+              stage,
+              readOnly,
+              opened,
+              factsOf,
+              cited,
+            }}
             actions={proposal.actions}
             entityName={(entity) => asked.names.get(keyOf(entity)) ?? entityName ?? entity.code}
             isWhole={!isThinking}

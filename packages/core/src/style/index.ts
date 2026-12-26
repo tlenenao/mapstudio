@@ -1,3 +1,4 @@
+export * from './change.ts';
 export * from './clean.ts';
 export { type Bin, drawHistogram } from './histogram.ts';
 export {

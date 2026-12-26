@@ -11,8 +11,9 @@ import {
 import type { StatisticsSource, statisticsOf } from '@mapstudio/map';
 import type { MapProblem } from '../texts/map.ts';
 import type { Calm, Hold } from './calm.ts';
+import { drawnNow, same } from './drawing.ts';
 import type { Live } from './live.ts';
-import { type LayerStyle, recoloured, redraw } from './redraw.ts';
+import { type LayerStyle, recoloured } from './redraw.ts';
 
 export type { LayerStyle } from './redraw.ts';
 
@@ -36,13 +37,6 @@ const LONG = 200;
 const NEXT = 300;
 const LONGEST_REFRESH = 10_000;
 const failure = (code: MapProblem) => Object.assign(new Error(code), { code });
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-
-/** Whether the statistics of the first one are enough for the second one. Limits by hand need the values only. */
-function sameNeeds(before: StyleSpec, after: StyleSpec): boolean {
-  const { method, classes } = before;
-  return same(needsOf(before), needsOf(after.method === 'manual' ? { ...after, method, classes } : after));
-}
 /**
  * Changes the style of a layer, and never gets in the way: what needs no statistics is one step at once, the rest is
  * asked once the person is calm. A style always goes with its own drawing.
@@ -124,17 +118,8 @@ export function createRestyle({
     change(spec);
     return spec;
   }
-  /** Null: statistics are needed. */
-  function drawnNow(before: LayerStyle | null, spec: StyleSpec, facts: LayerFacts) {
-    const draw = (from: StyleSpec, read: Statistics) => resolve(from, read, facts, theme());
-    if (spec.type === 'single') return { renderer: draw(spec, { kind: 'none' }), statistics: undefined };
-    if (!before?.spec || !sameNeeds(before.spec, spec)) return null;
-    const statistics = known.get(nameOf(before));
-    if (statistics) return { renderer: draw(spec, statistics), statistics };
-    // Not all that the statistics said: not kept as such.
-    const renderer = redraw(before, spec, facts, theme());
-    return renderer && { renderer, statistics };
-  }
+  const drawnFor = (before: LayerStyle | null, spec: StyleSpec, facts: LayerFacts) =>
+    drawnNow(before, spec, facts, theme(), before ? known.get(nameOf(before)) : undefined);
   function choose(
     block: string,
     key: string,
@@ -198,7 +183,7 @@ export function createRestyle({
       const before = styles.get(block, key);
       // The skin of the page may have changed since: the same choice then takes its colours.
       const isSame = same(spec, before?.spec) && !(before && recoloured(before, theme()));
-      const drawn = isSame ? null : drawnNow(before, spec, facts);
+      const drawn = isSame ? null : drawnFor(before, spec, facts);
       computing.get(idOf(block, key))?.stop.abort();
       if (isSame) return true;
       if (!drawn) return compute(block, key, spec, signal);
@@ -208,7 +193,7 @@ export function createRestyle({
     },
     /** The drawing of a change that is still held, and changes nothing. Null: it needs statistics. */
     preview: (block: string, key: string, change: Change): Renderer | null =>
-      drawnNow(styles.get(block, key), specOf(block, key, change), factsOf(block, key))?.renderer ?? null,
+      drawnFor(styles.get(block, key), specOf(block, key, change), factsOf(block, key))?.renderer ?? null,
     /**
      * Asks again for the statistics of a style that follows the data, at the opening and at each refresh. False:
      * nothing had to change. The person never waits for it, and what they choose meanwhile is kept.
