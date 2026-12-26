@@ -1,5 +1,5 @@
 import type { ChartOptions, DataResult } from '../../schema/index.ts';
-import { clean, type LegendItem } from '../draw.ts';
+import { clean, type LegendItem, type Pen, shorten, wrap } from '../draw.ts';
 import { formatExact, formatNumber } from '../numbers.ts';
 import type { Mark } from '../points.ts';
 
@@ -38,6 +38,27 @@ export const titleWith = (title: string, { unitName }: Reading): string =>
   unitName === '' || title.toLowerCase().includes(`(${unitName.toLowerCase()})`)
     ? title
     : `${title} (${unitName})`;
+/** The same on these lines at most: a long title is cut before its unit, never the unit. */
+export function titleIn(
+  title: string,
+  reading: Reading,
+  width: number,
+  lines: number,
+  measure: Pen['measure'],
+) {
+  const { unitName } = reading;
+  const full = titleWith(title, reading);
+  const isWhole = (text: string) => wrap(text, width, lines, measure).join(' ') === text;
+  if (unitName === '' || isWhole(full)) return full;
+  const [unit, at] = [`(${unitName})`, title.toLowerCase().indexOf(`(${unitName.toLowerCase()})`)];
+  // The author wrote it, maybe in the middle.
+  const name = at < 0 ? title : clean(title.slice(0, at) + title.slice(at + unit.length));
+  for (let room = lines * width - measure(unit); room > 0; room -= measure('n')) {
+    const text = `${shorten(name, room, measure)} ${unit}`;
+    if (!text.startsWith('…') && isWhole(text)) return text;
+  }
+  return full;
+}
 export function notesOf(marks: readonly Mark[], reading: Reading, pair: boolean): LegendItem[] {
   const missing = marks.some(({ value, previous }) => value === null || (pair && previous === null));
   const items: LegendItem[] = [];

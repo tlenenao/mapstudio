@@ -98,6 +98,25 @@ test('the title of the axis is written with the unit, once', () => {
     'Coût (euros)',
   );
 });
+test('two axes: a long name is cut before its unit, chosen by the author or not', () => {
+  const long = 'Coût des réparations faites dans tous les ateliers de la zone et de ses communes voisines';
+  const said = (unit: string, title: string | null, kind: 'scatter' | 'bubble') => {
+    const result = resultOf({ name: long, unit, points: groups(60, 72, 65, 90), total: null });
+    const sides = [...others, ...others] as never[];
+    const options = title ? titled(title) : neutralOptions();
+    return textsOf(draw(kind, inputWith(result, options, sides), 60, 90)).join(' ');
+  };
+  for (const kind of ['scatter', 'bubble'] as const) {
+    for (const title of [null, long.slice(0, 80)])
+      expect(said('milliers d’euros', title, kind)).toMatch(/Coût.*… \(milliers d’euros\)/);
+    expect(said('euros', `Coût (euros) ${long}`.slice(0, 80), kind)).toMatch(/Coût.*… \(euros\)/);
+  }
+  // Too long for the two lines of a name: alone, as for a line.
+  const unit = 'réparations pour mille habitants et par an, hors reprises';
+  const result = resultOf({ name: long, unit, points: groups(60, 72, 65, 90), total: null });
+  const texts = textsOf(draw('scatter', inputWith(result, neutralOptions(), others), 45, 90)).join(' ');
+  expect(texts).toContain(unit);
+});
 test('a title that no axis takes is told', () => {
   expect(chartProblems('bar', inputWith(MONTHS, titled('Coût')))).toEqual(['axis-ignored']);
   expect(chartProblems('line', inputWith(MONTHS, titled('Coût')))).toEqual([]);

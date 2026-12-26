@@ -1,4 +1,4 @@
-import { type DataResult, type SvgNode, TOGETHER } from '../../schema/index.ts';
+import { type SvgNode, TOGETHER } from '../../schema/index.ts';
 import { tint } from '../../theme/colors.ts';
 import { endsIn, isOutside, outsideNote } from '../axis.ts';
 import { ASCENT, clean, element, legend, MIDDLE, max, namesOf, type Pen, round, shorten } from '../draw.ts';
@@ -18,7 +18,7 @@ import {
   short,
   write,
 } from './axes.ts';
-import { type Reading, readingOf, titleWith, withEnds } from './reading.ts';
+import { type Reading, readingOf, titleIn, titleWith, withEnds } from './reading.ts';
 
 type Joined = {
   outside: number;
@@ -67,11 +67,7 @@ const unrelated =
     return [dots.length + outside > 1 ? 'axis-too-short' : 'not-enough-points'];
   };
 const RANKS = ['Premier indicateur', 'Deuxième indicateur', 'Troisième indicateur'];
-const titlesOf = (measures: readonly DataResult[]) =>
-  measures.map((measure, i) => {
-    const { unitName } = readingOf(measure);
-    return `${clean(measure.name) || RANKS[i]}${unitName ? ` (${unitName})` : ''}`;
-  });
+const UNITS = ['Unité horizontale', 'Unité verticale', 'Unité de l’aire'];
 const disc = (x: number, y: number, radius: number) => {
   const [left, right, middle, r] = [x - radius, x + radius, y, radius].map(round);
   return `M${left},${middle}A${r},${r} 0 1 0 ${right},${middle}A${r},${r} 0 1 0 ${left},${middle}Z`;
@@ -196,13 +192,14 @@ const NOT_FROM_ZERO = {
 };
 const relation = (sized: boolean) => (input: ChartInput) => {
   const measures = [input.result, ...input.others.slice(0, sized ? 2 : 1)];
-  const [forX, forY, forSize] = measures.map(readingOf) as [Reading, Reading, Reading | undefined];
-  const titles = titlesOf(measures);
-  const { dots, notes: said, outside } = join(input, sized);
-  const notes = outside > 0 ? [...said, outsideNote(outside)] : said;
+  const readings = measures.map(readingOf);
+  const [forX, forY, forSize] = readings as [Reading, Reading, Reading | undefined];
+  const titles = measures.map(({ name }, i) => `${i === 2 ? 'Aire : ' : ''}${clean(name) || RANKS[i]}`);
+  const { dots, notes: counted, outside } = join(input, sized);
+  const said = outside > 0 ? [...counted, outsideNote(outside)] : counted;
   const ends = endsIn(sized ? 'bubble' : 'scatter', input.options);
   const { title } = input.options.axis;
-  if (title) titles[0] = titleWith(clean(title, 80), forX);
+  if (title) titles[0] = clean(title, 80);
   const column = (i: number) => dots.map(({ values }) => values[i] as number);
   const largest = sized ? max(column(2)) : 0;
   const sizes = forSize ? sizesOf(largest, forSize.unit) : [];
@@ -229,11 +226,15 @@ const relation = (sized: boolean) => (input: ChartInput) => {
     const keyHeight = sized ? Math.max(line, 2 * radiusOf(sizes[0] as number) + 0.6) : 0;
     const beside = width - keyWidth - em >= 0.35 * width;
     const room = sized && beside ? width - keyWidth - em : width;
-    const names = namesOf(
-      titles.map((title, i) => (i === 2 ? `Aire : ${title}` : title)),
-      ...([room, 2, pen] as const),
-    );
+    const full = titles.map((title, i) => titleWith(title, readings[i] as Reading));
+    const cut = titles.map((title, i) => titleIn(title, readings[i] as Reading, room, 2, pen.measure));
+    // Once cut, two names may read the same: `namesOf` then tells them apart, or refuses.
+    const names = namesOf(new Set(cut).size < new Set(full).size ? full : cut, room, 2, pen);
     if (!names || keyWidth > width) return null;
+    const lost = readings.flatMap(({ unitName }, i) =>
+      names[i]?.join(' ').toLowerCase().includes(unitName.toLowerCase()) ? [] : [`${UNITS[i]} : ${unitName}`],
+    );
+    const notes = [...lost, ...said];
     const [nameX, nameY, nameSize] = names as [string[], string[], string[] | undefined];
 
     const layout = (reserved: readonly string[]): { fits: boolean; drawn: Drawn } | null => {
