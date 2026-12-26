@@ -237,7 +237,8 @@ test('a web map that does not name its layers is printed, with their settings', 
   await exportAs(page);
   expect(bodies).toHaveLength(1);
   const { operationalLayers } = maps.prints[0]?.webMap ?? {};
-  expect(operationalLayers).toMatchObject([{ id: 'layer-0', opacity: 0.4 }]);
+  // Over its background.
+  expect(operationalLayers?.at(-1)).toMatchObject({ id: 'layer-0', url: ADDRESSES.zones, opacity: 0.4 });
 });
 
 test('cancelled during a print, nothing more is asked and the dialog is ready', async ({
