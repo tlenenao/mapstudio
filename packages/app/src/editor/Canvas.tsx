@@ -399,6 +399,7 @@ export function Canvas({
   const select = (id: string) => {
     const { selection } = store.getState();
     if (selection.length === 1 && selection[0] === id) return;
+    if (many) return many.selectMany({ store, announce }, [id]);
     store.getState().select([id]);
     announce(placeOf(store.getState().history.definition, id));
   };
@@ -906,6 +907,7 @@ export function Canvas({
             zoom: zoomBy,
             openExport: saving && openExport,
             many,
+            origin: freezing,
             announce,
           }}
           asking={palette.asking}

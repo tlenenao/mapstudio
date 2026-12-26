@@ -15,6 +15,8 @@ export type PaletteContext = {
   openExport: ((block?: string) => void) | undefined;
   /** Of the advanced mode. Null out of it. */
   many: typeof import('./ManyLayer.tsx') | null;
+  /** Where the page is stored. */
+  origin?: import('./many.ts').Origin;
   announce: (text: string) => void;
 };
 export type CommandEntry = {
@@ -100,6 +102,21 @@ export const COMMANDS: readonly CommandEntry[] = [
     // The browser gives the clipboard to who asks for it by a press, as with the keys.
     if (!document.execCommand('copy')) announce(many.announce.notReachable);
   }),
+  manyEntry('paste', many.paste, 'Ctrl+V', { least: 0, writes: true }, (tools, context) =>
+    tools.pasteKept(context, context.origin),
+  ),
+  {
+    ...manyEntry('group', many.group, 'Ctrl+G', { least: 2, writes: true }, (tools, context) =>
+      tools.groupMany(context),
+    ),
+    isOffered: (context) => !!context.many?.mayGroup(context) && !context.store.getState().readOnly,
+  },
+  {
+    ...manyEntry('ungroup', many.ungroup, 'Ctrl+Maj+G', { least: 1, writes: true }, (tools, context) =>
+      tools.ungroupMany(context),
+    ),
+    isOffered: (context) => !!context.many?.mayUngroup(context) && !context.store.getState().readOnly,
+  },
   manyEntry('copy-style', many.copyStyle, 'Ctrl+Alt+C', { least: 1, writes: false }, (tools, context) =>
     tools.copyStyle(context),
   ),

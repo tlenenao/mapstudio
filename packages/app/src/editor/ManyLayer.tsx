@@ -9,12 +9,16 @@ import type { Command } from './keyboard.ts';
 import {
   copyStyle,
   duplicate,
+  groupMany,
+  keep,
   type Origin,
   pasteFrom,
   putStyle,
   selectAll,
   selectMany,
+  selectOnly,
   toggle,
+  ungroupMany,
   type Writing,
 } from './many.ts';
 
@@ -129,6 +133,15 @@ export function ManyLayer(props: {
       options,
     );
 
+    view.addEventListener(
+      'dblclick',
+      (event) => {
+        const id = frameOf(event.target)?.dataset.frame;
+        if (id !== undefined && !event.shiftKey && isIdle()) selectOnly(latest.current.writing, [id]);
+      },
+      options,
+    );
+
     /** On the page, as the keys of one block: not in a field, nor in an open text. */
     const isOurs = ({ target, defaultPrevented }: Event) =>
       !defaultPrevented &&
@@ -143,22 +156,33 @@ export function ManyLayer(props: {
         const { selection } = now();
         const frame = frameOf(event.target)?.dataset.frame;
         const isCtrl = event.ctrlKey || event.metaKey;
+        // As a double click: this one alone, of all those that are selected.
+        if (event.key === 'Enter' && frame !== undefined && selection.length > 1) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) selectOnly(writing, [frame]);
+          return;
+        }
         // Caps lock changes the letter, and Alt the character.
         const letter = event.altKey ? event.code.replace('Key', '').toLowerCase() : event.key.toLowerCase();
         const action =
           event.key === ' ' && event.shiftKey && frame !== undefined
             ? () => toggle(writing, frame)
             : !isCtrl || event.shiftKey
-              ? undefined
+              ? isCtrl && !event.altKey && letter === 'g'
+                ? () => ungroupMany(writing)
+                : undefined
               : event.altKey
                 ? selection.length > 0
                   ? { c: () => copyStyle(writing), v: () => putStyle(writing) }[letter]
                   : undefined
                 : letter === 'a'
                   ? () => selectAll(writing)
-                  : letter === 'd' && selection.length > 0
-                    ? () => duplicate(writing)
-                    : undefined;
+                  : letter === 'g'
+                    ? () => groupMany(writing)
+                    : letter === 'd' && selection.length > 0
+                      ? () => duplicate(writing)
+                      : undefined;
         if (!action) return;
         event.preventDefault();
         if (!event.repeat && !now().isHeld) action();
@@ -174,8 +198,10 @@ export function ManyLayer(props: {
       const clip = clipOf(history.definition, selection, origin?.id ?? null);
       const { length } = clip.blocks;
       if (length === 0) return writing.announce(selectionTexts.announce.notCopied);
-      event.clipboardData?.setData(CLIPBOARD_TYPE, JSON.stringify(clip));
-      event.clipboardData?.setData('text/plain', wordsOf(clip));
+      const [ours, words] = [JSON.stringify(clip), wordsOf(clip)];
+      keep(ours, words);
+      event.clipboardData?.setData(CLIPBOARD_TYPE, ours);
+      event.clipboardData?.setData('text/plain', words);
       if (event.type === 'cut' && !readOnly) run({ kind: 'delete' });
       else writing.announce(selectionTexts.announce.copied(length));
     };

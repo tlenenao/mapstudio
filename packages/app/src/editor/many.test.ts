@@ -147,3 +147,67 @@ test('an image of another infographic is kept in the name of who pastes it, or a
   const found = store.getState().history.definition.pages[0]?.blocks;
   expect(found?.map((block) => block.type === 'image' && block.asset)).toEqual(['mine', null]);
 });
+
+test('a group is selected as one, takes in another block, and is undone in one step', () => {
+  const { writing, store, steps, announce } = setup([...three, textBlock('t', 'main', 0)], ['a', 'b']);
+  const { getState } = store;
+  const groups = () => getState().history.definition.pages[0]?.blocks.map(({ group }) => group);
+  many.groupMany(writing);
+  expect(announce).toHaveBeenLastCalledWith('2 blocs groupés');
+  expect(many.mayGroup(writing)).toBe(false);
+  many.selectMany(writing, ['c']);
+  many.groupMany(writing);
+  expect(steps()).toBe(1);
+  many.toggle(writing, 'a');
+  expect(getState().selection).toEqual(['c', 'a', 'b']);
+  many.toggle(writing, 'b');
+  expect(getState().selection).toEqual(['c']);
+  many.toggle(writing, 'b');
+  many.groupMany(writing);
+  const [a, b, c, t] = groups() ?? [];
+  expect(a).toBeTruthy();
+  expect([b, c, t]).toEqual([a, a, null]);
+  many.selectOnly(writing, ['b']);
+  expect(getState().selection).toEqual(['b']);
+  many.selectMany(writing, ['b']);
+  many.ungroupMany(writing);
+  expect(groups()).toEqual([null, null, null, null]);
+  getState().undo();
+  expect(groups()).toEqual([a, a, a, null]);
+  getState().setReadOnly(true);
+  many.ungroupMany(writing);
+  expect(groups()).toEqual([a, a, a, null]);
+});
+
+test('the copy of a group is another group, and that of one of its blocks is in none', () => {
+  const { writing, store } = setup(three, ['a', 'b']);
+  const groupOf = (id: string) => blockOf(store.getState().history.definition, id)?.group;
+  many.groupMany(writing);
+  many.duplicate(writing);
+  const [one, two] = store.getState().selection.map(groupOf);
+  expect(one).toBeTruthy();
+  expect(two).toBe(one);
+  expect(one).not.toBe(groupOf('a'));
+  many.selectOnly(writing, ['a']);
+  many.duplicate(writing);
+  expect(store.getState().selection.map(groupOf)).toEqual([null]);
+});
+
+test('the palette pastes the blocks copied last, or the words copied since elsewhere', async () => {
+  const { writing, store, announce } = setup(three, ['a']);
+  const readText = vi.fn();
+  vi.stubGlobal('navigator', { clipboard: { readText } });
+  const clip = clipOf(store.getState().history.definition, ['a'], null);
+  many.keep(JSON.stringify(clip), 'un\ndeux');
+  const last = () => blockOf(store.getState().history.definition, store.getState().selection[0] ?? '')?.type;
+  readText.mockResolvedValue('un\r\ndeux');
+  await many.pasteKept(writing, undefined);
+  expect(last()).toBe(three[0]?.type);
+  readText.mockResolvedValue('autre');
+  await many.pasteKept(writing, undefined);
+  expect(last()).toBe('text');
+  readText.mockRejectedValue(new Error('denied'));
+  await many.pasteKept(writing, undefined);
+  expect(announce).toHaveBeenLastCalledWith('Le navigateur a refusé la lecture. Appuyez sur Ctrl+V.');
+  vi.unstubAllGlobals();
+});

@@ -27,7 +27,7 @@ import {
 import { setFree } from './free.ts';
 import type { Point } from './gesture.ts';
 import type { Command } from './keyboard.ts';
-import { clampFree, removeBlocks } from './placement.ts';
+import { clampFree, pageWith, removeBlocks } from './placement.ts';
 import type { EditorStore } from './store.ts';
 
 export type Writing = { store: EditorStore; announce: (text: string) => void };
@@ -53,7 +53,18 @@ export const freeOf = (definition: Definition, ids: readonly string[]): Item[] =
     return placement?.mode === 'free' ? [{ id, rect: placement.rect, rotation: placement.rotation }] : [];
   });
 
-export function selectMany({ store, announce }: Writing, ids: readonly string[]): void {
+/** The blocks that go with this one, itself among them: they say the same `group`. */
+export function groupOf(definition: Definition, id: string): string[] {
+  const group = blockOf(definition, id)?.group;
+  if (!group) return [id];
+  return pageWith(definition, id).blocks.flatMap((block) => (block.group === group ? [block.id] : []));
+}
+/** With the whole of their groups. */
+export function selectMany(writing: Writing, ids: readonly string[]): void {
+  selectOnly(writing, [...new Set(ids.flatMap((id) => groupOf(now(writing), id)))]);
+}
+/** Without the others of its group. */
+export function selectOnly({ store, announce }: Writing, ids: readonly string[]): void {
   store.getState().select(ids);
   const { selection } = store.getState();
   const [first] = selection;
@@ -72,10 +83,36 @@ export const selectAll = (writing: Writing): void =>
   );
 export function toggle(writing: Writing, id: string): void {
   const { selection } = writing.store.getState();
-  selectMany(
-    writing,
-    selection.includes(id) ? selection.filter((other) => other !== id) : [...selection, id],
-  );
+  const group = groupOf(now(writing), id);
+  if (selection.includes(id))
+    selectOnly(
+      writing,
+      selection.filter((other) => !group.includes(other)),
+    );
+  else selectMany(writing, [...selection, id]);
+}
+const groupsOf = (writing: Writing) =>
+  writing.store.getState().selection.map((id) => blockOf(now(writing), id)?.group ?? null);
+export const mayGroup = (writing: Writing): boolean => {
+  const groups = groupsOf(writing);
+  return groups.length > 1 && (groups.includes(null) || new Set(groups).size > 1);
+};
+export const mayUngroup = (writing: Writing): boolean => groupsOf(writing).some((group) => group !== null);
+/** One group for all of them, whatever those they had. */
+export const groupMany = (writing: Writing): void =>
+  mayGroup(writing) ? putGroup(writing, crypto.randomUUID()) : writing.announce(says.notGrouped);
+export const ungroupMany = (writing: Writing): void =>
+  mayUngroup(writing) ? putGroup(writing, null) : writing.announce(says.noGroup);
+function putGroup(writing: Writing, group: string | null) {
+  if (!mayWrite(writing)) return;
+  const { selection, change } = writing.store.getState();
+  change(group ? say.actions.group : say.actions.ungroup, (draft) => {
+    for (const id of selection) {
+      const block = blockOf(draft, id);
+      if (block) block.group = group;
+    }
+  });
+  writing.announce(group ? says.grouped(selection.length) : says.ungrouped);
 }
 
 const shifted = ({ rect }: Item, { x, y }: Point): Rect => ({ ...rect, x: rect.x + x, y: rect.y + y });
@@ -241,6 +278,18 @@ export async function pasteFrom(writing: Writing, ours: string, words: string, h
   const recipe = (draft: Definition, page: number) => paste(draft, clip, newId, OFFSET, page);
   if (!add(writing, say.actions.paste, recipe, length)) return;
   writing.announce([says.pasted(length), ...(lost > 0 ? [says.lostImages(lost)] : [])].join('. '));
+}
+
+// What was copied last, for the palette: a page reads only the words of the clipboard without its keys.
+let kept = { ours: '', words: '' };
+export const keep = (ours: string, words: string): void => {
+  kept = { ours, words };
+};
+const plainly = (words: string) => words.replaceAll('\r\n', '\n');
+export async function pasteKept(writing: Writing, here: Origin) {
+  const words = await navigator.clipboard.readText().catch(() => null);
+  if (words === null) return writing.announce(says.notRead);
+  await pasteFrom(writing, plainly(words) === plainly(kept.words) ? kept.ours : '', words, here);
 }
 
 // Of this window: the clipboard keeps its blocks.
