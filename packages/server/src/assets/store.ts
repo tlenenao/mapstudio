@@ -147,12 +147,15 @@ export function createAssets({
       return row;
     },
 
-    /** One that was put in a model, for whoever reads it: also that of an older version. */
+    /** One that the last version of a model names, for whoever reads it: no other version is given. */
     async findInModel(user: User, model: string, id: string): Promise<{ type: AssetType; size: number }> {
       const row = await imagesFor(database, user, { in: 'model', id: model })
         .where('assets.id', '=', id)
         .where(
-          sql<boolean>`exists (select from model_assets where model_id = ${model}::uuid and asset_id = assets.id)`,
+          sql<boolean>`exists (select from model_assets where model_id = ${model}::uuid and asset_id = assets.id)
+            and jsonb_path_exists(
+              (select definition from model_versions where model_id = ${model}::uuid order by version desc limit 1),
+              '$.pages[*].blocks[*] ? (@.type == "image" && @.asset == $id)', jsonb_build_object('id', ${id}::text))`,
         )
         .select(['assets.type', sql<number>`octet_length(bytes)`.as('size')])
         .executeTakeFirst();

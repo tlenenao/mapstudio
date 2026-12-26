@@ -17,7 +17,10 @@ export const auditDetailSchemas = {
   edition: z.strictObject({ revision: revisionSchema }),
   series: z.strictObject({ pages: countSchema }),
   'model-share': z.strictObject({ group: groupSchema }),
-  'model-promote': z.strictObject({}),
+  // Of the organisation: given to everyone at this version, taken back from them, put in the bin.
+  'model-promote': z.strictObject({ version: revisionSchema }),
+  'model-withdraw': z.strictObject({ version: revisionSchema }),
+  'model-delete': z.strictObject({ version: revisionSchema }),
   transfer: z.strictObject({ from: accountSchema, to: accountSchema }),
   // `editions`: how many frozen editions went with the infographic.
   'delete-forever': z.strictObject({ editions: countSchema }),

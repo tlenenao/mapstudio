@@ -68,6 +68,15 @@ describeWithDatabase('the models', () => {
   const { database } = context.open();
   const service = startService(database);
   const { clock } = service;
+  const assets = createAssets({
+    ...{ database, now: () => new Date(clock.now), newId: randomUUID, quotas: createQuotas(database) },
+  });
+  const add = async (owner: string, bytes: string) =>
+    (
+      await assets.add({ username: owner } as User, {
+        ...{ type: 'image/png', width: 1, height: 1, bytes: Buffer.from(bytes) },
+      })
+    ).id;
   Object.assign(service.portal.groups, {
     amber: [ONE],
     jade: [ONE],
@@ -84,11 +93,10 @@ describeWithDatabase('the models', () => {
     ...{ definition: idOf(url), revision: 1, name: 'Fiche', description: '', asks: ['entity', 'period'] },
     ...changes,
   });
-  /** Of amber. */
-  async function made(definition = page(), changes: object = {}) {
+  async function made(definition = page(), changes: object = {}, call = amber) {
     clock.now += 60_000;
-    const source = await open(amber, definition);
-    const { status, body } = await amber('POST', '/api/models', bodyFor(source, changes));
+    const source = await open(call, definition);
+    const { status, body } = await call('POST', '/api/models', bodyFor(source, changes));
     expect([status, body]).toEqual([201, { id: body.id, version: 1 }]);
     return { source, url: `/api/models/${body.id}`, id: body.id as string };
   }
@@ -101,9 +109,13 @@ describeWithDatabase('the models', () => {
   const namesFor = async (call: Call) =>
     modelListSchema.parse((await call('GET', '/api/models')).body).items.map(({ name }) => name);
   const audited = async () =>
-    (await database.selectFrom('audit').select(['actor', 'action', 'target', 'detail']).execute()).map(
-      ({ actor, action, target, detail }) => [actor, action, target, detail],
-    );
+    (
+      await database
+        .selectFrom('audit')
+        .select(['actor', 'action', 'target', 'detail'])
+        .orderBy('id')
+        .execute()
+    ).map(({ actor, action, target, detail }) => [actor, action, target, detail]);
 
   beforeEach(async () => {
     await sql`truncate models, definitions, assets, audit, purge_clock cascade`.execute(database);
@@ -169,7 +181,7 @@ describeWithDatabase('the models', () => {
     expect((await ruby('GET', url)).body).toMatchObject({ scope: 'organisation', group: null });
     expect(await audited()).toEqual([
       ['amber', 'model-share', id, { group: ONE }],
-      ['boss', 'model-promote', id, {}],
+      ['boss', 'model-promote', id, { version: 1 }],
     ]);
   });
   test('a reader changes nothing', async () => {
@@ -190,10 +202,21 @@ describeWithDatabase('the models', () => {
     expect(await amber('DELETE', url)).toMatchObject(forbidden);
     const mine = await open(boss, page());
     expect((await boss('POST', `${url}/versions`, bodyFor(mine))).body).toEqual({ id, version: 2 });
-    expect((await audited()).filter(([, action]) => action === 'model-promote')).toHaveLength(2);
     expect((await boss('DELETE', url)).status).toBe(204);
     expect(await amber('POST', `${url}/restore`)).toMatchObject(notFound);
     expect((await boss('POST', `${url}/restore`)).status).toBe(204);
+    expect((await boss('PUT', `${url}/scope`, { scope: 'personal' })).status).toBe(204);
+    // Given to everyone, or taken back from them: each time a line, with the version that they had.
+    expect((await audited()).slice(1)).toEqual([
+      ['boss', 'model-promote', id, { version: 1 }],
+      ['boss', 'model-promote', id, { version: 2 }],
+      ['boss', 'model-delete', id, { version: 2 }],
+      ['boss', 'model-promote', id, { version: 2 }],
+      ['boss', 'model-withdraw', id, { version: 2 }],
+    ]);
+    // That of a person is their own business.
+    await amber('DELETE', url);
+    expect(await audited()).toHaveLength(6);
   });
   test('only the version that was checked is given to everyone', async () => {
     const { url, source } = await made();
@@ -321,17 +344,8 @@ describeWithDatabase('the models', () => {
   });
 
   test('its images are read by those who read it, and copied to those who use it', async () => {
-    const assets = createAssets({
-      ...{ database, now: () => new Date(clock.now), newId: randomUUID, quotas: createQuotas(database) },
-    });
-    const add = async (owner: string, bytes: string) =>
-      (
-        await assets.add({ username: owner } as User, {
-          ...{ type: 'image/png', width: 1, height: 1, bytes: Buffer.from(bytes) },
-        })
-      ).id;
-    const [photo, strange] = [await add('amber', 'one'), await add('ruby', 'two')];
-    const { url, source } = await made(withImages('Un', [photo, strange]));
+    const photo = await add('amber', 'one');
+    const { url, source } = await made(withImages('Un', [photo]));
     const place = `${url}/assets/${photo}`;
     expect((await jade('GET', place)).status).toBe(404);
     await share(url);
@@ -340,18 +354,14 @@ describeWithDatabase('the models', () => {
     });
     expect([answer.statusCode, answer.body]).toEqual([200, 'one']);
     expect((await ruby('GET', place)).status).toBe(404);
-    // Named by amber, never opened by it.
-    for (const call of [amber, jade])
-      expect((await call('GET', `${url}/assets/${strange}`)).status).toBe(404);
     // Another image of amber is not that of the model.
     const other = await add('amber', 'three');
     expect((await jade('GET', `${url}/assets/${other}`)).status).toBe(404);
 
     const { body } = await use(jade, url);
     const { definition } = (await jade('GET', `/api/definitions/${body.id}`)).body;
-    const [mine, unknown] = pageOf(definition).blocks.map((block) => block.type === 'image' && block.asset);
+    const [mine] = pageOf(definition).blocks.map((block) => block.type === 'image' && block.asset);
     expect(mine).not.toBe(photo);
-    expect(unknown).toBe(strange);
     const { rows } = await sql`select owner from assets where id = ${mine}::uuid`.execute(database);
     expect(rows).toEqual([{ owner: 'jade' }]);
     // The model still needs them when the infographic goes.
@@ -361,6 +371,34 @@ describeWithDatabase('the models', () => {
       await purge({ database, now: () => new Date(clock.now), log: { info() {}, warn() {}, error() {} } });
     }
     expect((await sql`select from assets where id = ${photo}::uuid`.execute(database)).rows).toHaveLength(1);
+  });
+
+  test('an image that the infographic does not show is refused, even to the one it belongs to', async () => {
+    // Named by amber, who never saw it.
+    const secret = await add('boss', 'secret');
+    const trap = await open(amber, withImages('Un', [secret]));
+    await amber('PUT', `${trap}/shares`, { shares: [{ group: ONE, canEdit: false }] });
+    for (const call of [amber, boss])
+      expect(await call('POST', '/api/models', bodyFor(trap))).toMatchObject({
+        ...{ status: 400, body: { error: 'invalid', block: 'photo-0' } },
+      });
+    expect((await sql`select from models`.execute(database)).rows).toEqual([]);
+    // In a page of theirs, it is.
+    expect((await made(withImages('Un', [secret]), {}, boss)).id).toBeTruthy();
+  });
+  test('only the images of the last version are read', async () => {
+    const [old, kept] = [await add('amber', 'old'), await add('amber', 'kept')];
+    const { url } = await made(withImages('Un', [old, kept]));
+    await share(url);
+    const read = async (id: string) =>
+      (
+        await service.app.inject({
+          ...{ url: `${url}/assets/${id}`, headers: { 'x-esri-authorization': 'Bearer token-jade' } },
+        })
+      ).statusCode;
+    expect([await read(old), await read(kept)]).toEqual([200, 200]);
+    await amber('POST', `${url}/versions`, bodyFor(await open(amber, withImages('Deux', [kept]))));
+    expect([await read(old), await read(kept)]).toEqual([404, 200]);
   });
 
   test('a model written before is read in the form of today, and one of tomorrow is not lost', async () => {

@@ -129,6 +129,21 @@ export function createModels({
     if (!row) throw new ApiFailure('not-found');
     if (row.revision !== revision) throw new ApiFailure('conflict', { revision: row.revision });
     const definition = modelOf(readStored(source, row.definition), asks);
+    // Its author could name the image of anyone: through a model, the one it belongs to would open it to others.
+    const shown = await trx
+      .selectFrom('definition_assets')
+      .select('asset_id')
+      .where('definition_id', '=', source)
+      .execute();
+    const hidden = definition.pages
+      .flatMap(({ blocks }) => blocks)
+      .find(
+        (block) =>
+          block.type === 'image' &&
+          block.asset !== null &&
+          !shown.some(({ asset_id }) => asset_id === block.asset),
+      );
+    if (hidden) throw new ApiFailure('invalid', { block: hidden.id });
     await store.takeImages(trx, user, { in: 'definition', id: source }, definition);
     await trx
       .insertInto('model_versions')
@@ -141,8 +156,15 @@ export function createModels({
     await store.giveToModel(trx, user, id, definition);
     return { id, version };
   }
-  const promoted = (trx: Transaction<Database>, { username }: User, id: string) =>
-    audit(trx, { at: now(), actor: username, action: 'model-promote', target: id });
+  const told = async (
+    trx: Transaction<Database>,
+    { username }: User,
+    id: string,
+    action: 'model-promote' | 'model-withdraw' | 'model-delete',
+  ) =>
+    audit(trx, {
+      ...{ at: now(), actor: username, action, target: id, detail: { version: await lastOf(trx, id) } },
+    });
 
   return {
     read,
@@ -172,7 +194,7 @@ export function createModels({
     publish: (user: User, id: string, request: SaveModel): Promise<SavedModel> =>
       writing(user, id, async (trx, { scope }) => {
         const saved = await writeVersion(trx, user, id, (await lastOf(trx, id)) + 1, request);
-        if (scope === 'organisation') await promoted(trx, user, id);
+        if (scope === 'organisation') await told(trx, user, id, 'model-promote');
         return saved;
       }),
 
@@ -180,7 +202,7 @@ export function createModels({
       writing(
         user,
         id,
-        async (trx) => {
+        async (trx, before) => {
           const group = request.scope === 'group' ? request.group : null;
           if (group && !user.groups.includes(group)) throw new ApiFailure('invalid', { path: '/group' });
           if (request.scope === 'organisation') {
@@ -190,7 +212,8 @@ export function createModels({
           }
           const { scope } = request;
           await trx.updateTable('models').set({ scope, group_id: group }).where('id', '=', id).execute();
-          if (scope === 'organisation') await promoted(trx, user, id);
+          if (scope === 'organisation') await told(trx, user, id, 'model-promote');
+          else if (before.scope === 'organisation') await told(trx, user, id, 'model-withdraw');
           if (group)
             await audit(trx, {
               ...{ at: now(), actor: user.username, action: 'model-share', target: id, detail: { group } },
@@ -202,9 +225,10 @@ export function createModels({
 
     // As an infographic: see bin/purge.ts.
     remove: (user: User, id: string): Promise<void> =>
-      writing(user, id, async (trx) => {
+      writing(user, id, async (trx, { scope }) => {
         const deleted_at = sql<Date>`greatest(${now()}::timestamptz, (select trusted_at from purge_clock))`;
         await trx.updateTable('models').set({ deleted_at }).where('id', '=', id).execute();
+        if (scope === 'organisation') await told(trx, user, id, 'model-delete');
       }),
 
     /** What this person deleted, or anyone else among those who may. */
@@ -230,6 +254,7 @@ export function createModels({
           .executeTakeFirst();
         if (!row || !mayEdit(user, row)) throw new ApiFailure('not-found');
         await trx.updateTable('models').set({ deleted_at: null }).where('id', '=', id).execute();
+        if (row.scope === 'organisation') await told(trx, user, id, 'model-promote');
       }),
 
     /** What `use` will write, to be judged first as any change. */
