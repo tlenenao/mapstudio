@@ -1,5 +1,6 @@
 import { type ChartKind, type ChartOptions, DEFAULT_THEME, type SvgNode } from '../schema/index.ts';
 import { readable } from '../theme/colors.ts';
+import { endsIn, isOutside } from './axis.ts';
 import { ASCENT, clean, type DrawContext, element, fitChart, type Pen, round, wrap } from './draw.ts';
 import { formatNumber, formatPeriodKey } from './numbers.ts';
 import { type Mark, marksOf, NONE, OTHERS } from './points.ts';
@@ -32,11 +33,18 @@ const WITHOUT_MEAN: readonly ChartKind[] = ['scatter', 'bubble', 'box-plot'];
 /**
  * The mean of the groups drawn. Null when the form does not draw these values.
  */
-function meanOf(kind: ChartKind, { result }: ChartInput, { anchors, valueAt, along }: Drawn): number | null {
+function meanOf(
+  kind: ChartKind,
+  { result, options }: ChartInput,
+  { anchors, valueAt, along }: Drawn,
+): number | null {
   // Slopes between two series draw these, not their sums.
   if (WITHOUT_MEAN.includes(kind) || (kind === 'slope' && result.series)) return null;
   const marks = marksOf(result);
   if (!anchors || !valueAt || !along) return null;
+  // It would be that of what the axis shows, under the name of the whole.
+  const ends = endsIn(kind, options);
+  if (ends && marks.some(({ value }) => value !== null && isOutside(ends, value))) return null;
   const values: number[] = [];
   for (const { key, value } of marks) {
     const at = anchors.get(key)?.[along];

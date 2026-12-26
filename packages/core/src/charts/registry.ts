@@ -6,6 +6,7 @@ import {
   type DataResult,
   neutralOptions,
 } from '../schema/index.ts';
+import { isAxisIgnored } from './axis.ts';
 import type { DrawContext, Pen } from './draw.ts';
 import type { FigureKind } from './figures.ts';
 import { marksOf, valuesOf } from './points.ts';
@@ -185,8 +186,15 @@ export const panelsText = ({ result }: ChartInput): string => extras?.describePa
  */
 export function chartProblems(kind: ChartKind, input: ChartInput, context?: DrawContext): ChartProblem[] {
   const problems = problemsOf(kind, input);
-  const advice = !problems.some(isAdvice) && hiddenAnnotations(kind, input, context).length > 0;
-  return advice ? [...problems, 'annotation-hidden'] : problems;
+  if (problems.length > 0 && !problems.every(isAdvice)) return problems;
+  return [
+    ...problems,
+    ...(isAxisIgnored(kind, input.options) ? (['axis-ignored'] as const) : []),
+    ...(outsideOf(kind, input) > 0 ? (['values-outside'] as const) : []),
+    ...(!problems.includes('annotation-hidden') && hiddenAnnotations(kind, input, context).length > 0
+      ? (['annotation-hidden'] as const)
+      : []),
+  ];
 }
 function problemsOf(kind: ChartKind, input: ChartInput): ChartProblem[] {
   const shape = shapeOf(kind);
@@ -206,7 +214,10 @@ function problemsOf(kind: ChartKind, input: ChartInput): ChartProblem[] {
 }
 
 // The drawing stays, without one of its details.
-export const isAdvice = (problem: string): boolean => problem === 'annotation-hidden';
+export const isAdvice = (problem: string): boolean =>
+  ['annotation-hidden', 'values-outside', 'axis-ignored'].includes(problem);
+/** How many values are not drawn, out of the axis that the author chose. */
+export const outsideOf = (kind: ChartKind, input: ChartInput): number => shapeOf(kind)?.outside?.(input) ?? 0;
 /** Why this form cannot show these data: what is said in the place of the drawing. */
 export const chartRefusal = (kind: ChartKind, input: ChartInput): ChartProblem | null =>
   problemsOf(kind, input).find((problem) => !isAdvice(problem)) ?? null;

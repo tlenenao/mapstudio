@@ -1,4 +1,5 @@
-import type { SvgNode } from '../../schema/index.ts';
+import type { ChartOptions, SvgNode } from '../../schema/index.ts';
+import { unwrittenNote } from '../axis.ts';
 import {
   ASCENT,
   bar,
@@ -18,6 +19,7 @@ import {
 import type { Mark } from '../points.ts';
 import { axisOf, domainOf, drawAxis, drawLabels, labelRows } from '../scales.ts';
 import type { Drawn } from '../shape.ts';
+import { note } from './axes.ts';
 import { notesOf, type Reading } from './reading.ts';
 
 export type BarOptions = {
@@ -29,6 +31,7 @@ export type BarOptions = {
   ordered: boolean;
   // Key of the bar in the accent colour.
   accent?: string | null;
+  labels?: ChartOptions['labels'];
 };
 type Entry = { index: number; side: number; value: number };
 type Rectangle = {
@@ -96,17 +99,31 @@ function drawBars(pen: Pen, rectangles: readonly Rectangle[], separated: boolean
 }
 
 export function bars(pen: Pen, marks: readonly Mark[], reading: Reading, options: BarOptions): Drawn | null {
-  const notes = legend(pen, notesOf(marks, reading, options.pair));
+  const { labels, ordered, pair } = options;
+  const items = notesOf(marks, reading, pair);
+  const notes = legend(pen, items);
   if (!notes) return null;
-  const drawn =
-    vertical(pen, marks, reading, options, notes.height) ??
-    (options.ordered
-      ? null
-      : (horizontal(pen, marks, reading, options, notes.height, true) ??
-        horizontal(pen, marks, reading, options, notes.height, false)));
-  return drawn && { ...drawn, nodes: [...notes.nodes, ...drawn.nodes] };
+  const upright = (written: Written, top = notes.height) =>
+    vertical(pen, marks, reading, options, top, written);
+  const lying = (direct: boolean, top = notes.height) =>
+    ordered ? null : horizontal(pen, marks, reading, options, top, direct);
+  const under = (above: typeof notes, drawn: Drawn | null) =>
+    drawn && { ...drawn, nodes: [...above.nodes, ...drawn.nodes] };
+  if (labels === 'none') return under(notes, upright('none') ?? lying(false));
+  if (labels !== 'all') return under(notes, upright('auto') ?? lying(true) ?? lying(false));
+  const whole = under(notes, upright('every') ?? lying(true));
+  if (whole) return whole;
+  // The longest that the note can be: what is written only takes less.
+  const { length } = entriesOf(marks, pair);
+  const counted = (n: number) => legend(pen, n > 0 ? [...items, note(unwrittenNote(n))] : items);
+  const kept = counted(length);
+  const some = kept && upright('some', kept.height);
+  if (some) return under(counted(length - some.written) ?? kept, some);
+  return kept && under(kept, lying(false, kept.height));
 }
 
+// The values: all of them or an axis; all of them; those that fit, beside an axis; an axis alone.
+type Written = 'auto' | 'every' | 'some' | 'none';
 // Null: a label does not fit under its bar, or the frame is too small.
 function vertical(
   pen: Pen,
@@ -114,7 +131,8 @@ function vertical(
   { unit, format }: Reading,
   { pair, joined, ordered, accent }: BarOptions,
   notes: number,
-): Drawn | null {
+  written: Written,
+): (Drawn & { written: number }) | null {
   const { em, line, width, height, head = 0 } = pen;
   const top = notes + head;
   // Below the axis, clear of the figure written beside its lowest tick.
@@ -126,12 +144,15 @@ function vertical(
   const fill = joined ? 1 : 0.72;
   // A bar as wide as the page would be a slab.
   const thicknessIn = (step: number) => Math.min((step * fill) / (pair ? 2 : 1), joined ? step : 20);
-  const direct = widestValue <= (pair ? thicknessIn(width / marks.length) : width / marks.length);
+  const isRoomy = widestValue <= (pair ? thicknessIn(width / marks.length) : width / marks.length);
+  const direct = written !== 'none' && written !== 'some' && isRoomy;
+  if (written === 'every' && !direct) return null;
   const bottom = height - (ordered ? labelRows(marks) : 1) * line - gap;
   const values = entries.map(({ value }) => value);
   const domain = domainOf(values, unit);
-  const above = direct ? line : 0.6 * em;
-  const below = direct && domain.low < 0 ? line : 0;
+  const beside = direct || written === 'some';
+  const above = beside ? line : 0.6 * em;
+  const below = beside && domain.low < 0 ? line : 0;
   const room = bottom - top - above - below;
   if (room < 2 * line) return null;
   const axis = direct ? null : axisOf(pen, domain, unit, room, format);
@@ -155,14 +176,24 @@ function vertical(
   const missing = missingOf(marks, pair).map(({ index, side }) =>
     cross(start(index, side) + thickness / 2, y(0) - 0.5 * em, Math.min(em, 2 * thickness)),
   );
+  let end = left;
+  // One after the other, as long as one does not touch the one before.
+  const labels = entries.flatMap((entry, i) => {
+    const text = texts[i] ?? '';
+    const half = pen.measure(text) / 2;
+    const x = start(entry.index, entry.side) + thickness / 2;
+    if (!direct && (written !== 'some' || x - half < end || x + half > width)) return [];
+    end = x + half + 0.3 * em;
+    return [{ ...entry, text, x }];
+  });
   const nodes = [
     ...(axis ? drawAxis(pen, axis, y, axis.width, width) : []),
     ...drawBars(pen, rectangles, joined && step > 1),
     drawBaseline(`M${round(left)},${round(y(0))}H${round(width)}`, muted),
     ...(missing.length > 0 ? [crosses(missing.join(''), muted)] : []),
-    ...(direct ? entries : []).map(({ index, side, value }, i) => {
+    ...labels.map(({ value, text, x }) => {
       const baseline = value < 0 ? y(value) + ASCENT * em : y(value) - 0.3 * em;
-      return pen.write(start(index, side) + thickness / 2, baseline, texts[i] ?? '', { anchor: 'middle' });
+      return pen.write(x, baseline, text, { anchor: 'middle' });
     }),
     ...(ordered
       ? drawLabels(pen, marks, (index) => left + (index + 0.5) * step, bottom + gap)
@@ -174,7 +205,7 @@ function vertical(
   const anchors = new Map(
     marks.map(({ key, value }, index) => [key, { x: start(index, 0) + thickness / 2, y: y(value ?? 0) }]),
   );
-  return { nodes, plot, anchors, valueAt: y, along: 'y' };
+  return { nodes, plot, anchors, valueAt: y, along: 'y', written: labels.length };
 }
 
 function horizontal(

@@ -25,9 +25,12 @@ export const PROBLEMS = {
   'mixed-slices': 'les tranches n’ont pas toutes la même unité',
   'not-two-periods': 'il faut deux périodes',
   'not-enough-points': 'pas assez de valeurs pour cette forme de graphique',
+  'axis-too-short': 'les bornes choisies pour l’axe laissent moins de deux valeurs',
   'not-a-share': 'ces valeurs ne sont pas les parts d’un tout',
   'masked-values': 'des valeurs protégées empêchent ce graphique',
   'annotation-hidden': 'un repère ne peut pas être affiché',
+  'values-outside': 'des valeurs sont hors de l’axe',
+  'axis-ignored': 'cette forme ne suit pas les réglages choisis pour l’axe',
   // Its file did not come: another try may bring it.
   'not-loaded': 'ce graphique n’a pas pu être chargé',
   // Not delivered yet.
@@ -83,8 +86,7 @@ export type Shape = {
   // For the text alternative: « Graphique en barres ».
   name: string;
   question: Question;
-  // Of this form only: the lack of data and what is protected are checked before. `annotation-hidden` is only an
-  // advice: the form is drawn all the same.
+  // Of this form only: the lack of data and what is protected are checked before. Never one of `isAdvice`.
   problems(input: ChartInput): ChartProblem[];
   // From 0, not advised, to 1, the best.
   score(input: ChartInput): number;
@@ -92,6 +94,8 @@ export type Shape = {
   draw(input: ChartInput): (pen: Pen) => Drawn | null;
   // Of the codes that differ: what follows the sentence, or nothing. Never a protected group.
   example?(input: ChartInput): string;
+  // How many of its values are out of the axis that the author chose.
+  outside?(input: ChartInput): number;
   // What its marks say, in sentences, when the highest and the lowest do not tell it. Never a protected value.
   describe?(input: ChartInput): string;
 };

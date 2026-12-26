@@ -209,19 +209,33 @@ const budgets = [
     modules: ['src/map/MapPicker.tsx'],
     with: [...editor, basicCharts, choices, 'src/map/open.ts'],
   },
-  // The advanced mode: the handles of a detached block, and the settings of its place.
+  // The advanced mode: the handles of a detached block.
   {
     screen: 'advanced mode',
-    limit: 15,
-    modules: ['src/editor/Handles.tsx', 'src/editor/PlacementFields.tsx'],
+    limit: 5,
+    modules: ['src/editor/Handles.tsx'],
     with: editor,
+  },
+  // Once « Avancé » is pressed, which may be without a detached block.
+  {
+    screen: 'panel of the advanced mode',
+    limit: 16,
+    modules: ['src/advanced/AdvancedPanel.tsx'],
+    with: editor,
+  },
+  // Its tab of a chart.
+  {
+    screen: 'panel of the advanced mode, chart',
+    limit: 5,
+    modules: ['src/advanced/ChartTab.tsx'],
+    with: [...editor, 'src/advanced/AdvancedPanel.tsx'],
   },
   // Several blocks: to select, to align and to copy them.
   {
     screen: 'advanced mode, several blocks',
     limit: 12,
     modules: ['src/editor/ManyLayer.tsx', 'src/editor/ArrangeBar.tsx'],
-    with: [...editor, 'src/editor/Handles.tsx', 'src/editor/PlacementFields.tsx'],
+    with: [...editor, 'src/editor/Handles.tsx', 'src/advanced/AdvancedPanel.tsx'],
   },
   // Once Ctrl+K is pressed.
   {

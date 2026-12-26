@@ -121,6 +121,10 @@ test('a map says where it is by itself, unless its page says where', async () =>
   show('a', { extent: null, widthMm: 100, heightMm: 50 });
   await settled();
   expect(live.homeOf('a')).toEqual({ x: 10, y: 20, wkid: 3857, scale: 50_000 });
+  // Turned, it is as wide as the frame is high.
+  show('a', { extent: null, widthMm: 100, heightMm: 50, rotation: 90 });
+  await settled();
+  expect(live.homeOf('a')?.scale).toBeCloseTo(100_000);
   show('a', { extent: EXTENT, widthMm: 100, heightMm: 50 });
   await settled();
   expect(live.homeOf('a')).toBeNull();

@@ -10,6 +10,7 @@ import {
   neutralLayer,
   newMapBlock,
   type Period,
+  type Rect,
   type SvgNode,
 } from '@mapstudio/core';
 import { expect, test, vi } from 'vitest';
@@ -156,6 +157,23 @@ test('the entity of the page frames the map, and is not written in the definitio
   const chosen = { x: 1, y: 2, wkid: 3857, scale: 5000 };
   const moved = await composed([mapBlock({ extent: chosen }), sources('Relevé')], { entity: place() });
   expect(moved.map?.alt?.replace(/\s/g, ' ')).toContain('1:5 000 environ');
+});
+test('turned, the ground of an automatic map is still whole, and what the author framed does not move', async () => {
+  const scaleOf = async (changes: Partial<BlockOf<'map'>>, entity?: EntityPlace) => {
+    const { extents, map } = await composed([mapBlock(changes), sources('Relevé')], entity ? { entity } : {});
+    return { asked: extents.get('m')?.scale, alt: map?.alt?.replace(/\s/g, ' '), rect: map?.rect as Rect };
+  };
+  // 100 km by 1 km, in 120 mm by less than 97.
+  expect((await scaleOf({ rotation: 0 }, place())).asked).toBe(880_000);
+  const turned = await scaleOf({ rotation: -90 }, place());
+  expect((100_000 / (turned.asked ?? 0)) * 1000).toBeLessThan(turned.rect.height);
+  expect((100_000 / (turned.asked ?? 0)) * 1000).toBeGreaterThan(turned.rect.height * 0.85);
+  // That of the web map, 60 km by 10 km: the map frames itself, and the page says the same scale.
+  const own = await scaleOf({ rotation: 90 });
+  expect(own.asked).toBeUndefined();
+  expect(own.alt).not.toContain('1:500 000 environ');
+  const chosen = { x: 1, y: 2, wkid: 3857, scale: 5000 };
+  expect((await scaleOf({ rotation: 90, extent: chosen }, place())).asked).toBe(5000);
 });
 test('until the place of the entity is known, the map waits; without it, it says so', async () => {
   const blocks = [mapBlock(), sources('Relevé')];
@@ -465,6 +483,43 @@ test('a linked map takes the extent of the other one, and keeps its filters', as
   // That of the web map of the other one, as soon as it says it.
   const home = await composed([mapBlock(), linked, sources('Relevé')], { others });
   expect(home.extents.get('n')).toMatchObject({ x: 0, y: 0, wkid: 3857 });
+});
+test('a linked map that cuts what the other one holds says so, and stays where it is', async () => {
+  const told = async (
+    changes: { rotation?: number; width?: number },
+    main = mapBlock(),
+    entity = place(),
+  ) => {
+    const { rotation = 0, width = 120 } = changes;
+    const linked = mapBlock({
+      ...{ id: 'n', link: { block: 'm', as: 'same' }, rotation },
+      placement: {
+        ...{ mode: 'free', slot: null, density: null, rotation: 0, z: 2 },
+        rect: { x: 20, y: 150, width, height: 100 },
+      },
+    });
+    const others = { n: seen() };
+    const { problems, extents } = await composed([main, linked, sources('Relevé')], { others, entity });
+    expect(extents.get('n')).toMatchObject({
+      x: expect.any(Number),
+      scale: extents.get('m')?.scale ?? 500_000,
+    });
+    return problems.map(({ block, kind, detail }) => [block, kind, detail]);
+  };
+  const cut = [['n', 'annotation', expect.stringMatching(/agrandissez.*rotation.*retirez le lien/i)]];
+  expect(await told({})).toEqual([]);
+  expect(await told({ rotation: 180 })).toEqual([]);
+  expect(await told({ rotation: 90 })).toEqual(cut);
+  expect(await told({ width: 60 })).toEqual(cut);
+  // Both turned: the first one is then drawn from farther.
+  expect(await told({ rotation: 90 }, mapBlock({ rotation: 90 }))).toEqual([]);
+  // Without an entity, that of the web map: 60 km by 10 km.
+  expect(await told({ width: 60 }, mapBlock(), null as never)).toEqual(cut);
+  // The author framed the first one: closer than the entity, beside its middle, then around it all.
+  const framed = (x: number, scale: number) => mapBlock({ extent: { x, y: 500, wkid: 3857, scale } });
+  expect(await told({ width: 60 }, framed(50_000, 100_000))).toEqual([]);
+  expect(await told({ width: 100 }, framed(60_000, 1_000_000))).toEqual(cut);
+  expect(await told({ width: 100 }, framed(50_000, 1_000_000))).toEqual([]);
 });
 test('a map shows where its inset is', async () => {
   const inset = mapBlock({

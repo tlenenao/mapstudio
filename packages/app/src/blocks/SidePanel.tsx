@@ -17,12 +17,14 @@ import type { DataClient } from '@mapstudio/data';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import type { countOf } from '../advanced/defaults.ts';
 import { type DataBlock, isData } from '../data/bindings.ts';
 import type { VersionState } from '../data/useBlockData.ts';
 import { blockOf, nameOf } from '../editor/announce.ts';
 import { addPage } from '../editor/pages.ts';
 import { moveBlock, removeBlocks, roomFor } from '../editor/placement.ts';
 import type { EditorStore } from '../editor/store.ts';
+import { whenIdle } from '../idle.ts';
 import type { MapSession } from '../map/open.ts';
 import { loadMaps, type PageMaps } from '../map/useMaps.ts';
 import { OnDemand } from '../OnDemand.tsx';
@@ -77,7 +79,7 @@ const loadPickerAndMaps = async () => {
   return { ...picker, ...maps };
 };
 const loadSettings = () => import('../map/MapSettings.tsx');
-const loadPlacement = () => import('../editor/PlacementFields.tsx');
+const loadAdvanced = () => import('../advanced/AdvancedPanel.tsx');
 const loadPagePanel = () => import('../panel/PagePanel.tsx');
 
 const loadArrange = () => import('../editor/ArrangeBar.tsx');
@@ -85,7 +87,7 @@ const loadArrange = () => import('../editor/ArrangeBar.tsx');
 /** Beside the page, never over it: what to insert, the settings of the selected block, and what is wrong. */
 export function SidePanel({
   store,
-  settings: { indicators, timeZone, zonings, subjects },
+  settings: { indicators, timeZone, zonings, subjects, licences, defaultLicence },
   entities,
   versions,
   results,
@@ -101,7 +103,10 @@ export function SidePanel({
   children,
 }: {
   store: EditorStore;
-  settings: Pick<AppSettings, 'indicators' | 'timeZone' | 'zonings' | 'subjects'>;
+  settings: Pick<
+    AppSettings,
+    'indicators' | 'timeZone' | 'zonings' | 'subjects' | 'licences' | 'defaultLicence'
+  >;
   entities: DataClient['entities'];
   versions: ReadonlyMap<string, VersionState>;
   results: ReadonlyMap<string, BlockData>;
@@ -147,6 +152,18 @@ export function SidePanel({
   useEffect(() => void loadPanel().catch(() => {}), []);
   const [tries, setTries] = useState(0);
   const isAdvanced = useStore(store, (state) => state.isAdvanced);
+  // What is set there is told even when it is closed. Without its file, only the number is missing.
+  const [counter, setCounter] = useState<{ of: typeof countOf } | null>(null);
+  useEffect(
+    () =>
+      whenIdle(() => {
+        import('../advanced/defaults.ts').then(
+          ({ countOf }) => setCounter({ of: countOf }),
+          () => {},
+        );
+      }),
+    [],
+  );
   // The dialog of the tables. `edited`: one of the page.
   const [tables, setTables] = useState<{ edited: string | null } | null>(null);
   // Asked for: the text alternative of the block selected.
@@ -271,6 +288,7 @@ export function SidePanel({
     [indicators, session, isFull, hasPages, hasSummary, insert],
   );
   const block = selected === undefined ? undefined : blockOf(definition, selected);
+  const settings = counter?.of(definition, selected ?? null, page) ?? 0;
   const edit: Edit = useCallback(
     (recipe, field) =>
       change(
@@ -462,7 +480,7 @@ export function SidePanel({
       'page',
       texts.page.title,
       <OnDemand load={loadPagePanel} notLoaded={texts.page.notLoaded}>
-        {({ PagePanel }) => <PagePanel {...{ definition, change, zonings, entities, session }} />}
+        {({ PagePanel }) => <PagePanel {...{ definition, change, announce, zonings, entities, session }} />}
       </OnDemand>,
     );
   // The others are told with the number of their page.
@@ -554,7 +572,7 @@ export function SidePanel({
         <Button
           onPress={() => {
             setChoosing(null);
-            select([undescribed.block]);
+            select([undescribed.block], true);
             setDescribe(describe + 1);
           }}
         >
@@ -609,15 +627,21 @@ export function SidePanel({
       )}
       {!readOnly && !isChoosing && session && block?.type === 'map' && mapPanel(session, block)}
       {!readOnly && !isChoosing && session && isObjectBlock(block) && objectPanel(block, session)}
-      {!readOnly && !isChoosing && block && (
+      {!readOnly && !isChoosing && (block || count === 0) && (
         <>
           <Button aria-expanded={isAdvanced} onPress={() => store.getState().setAdvanced(!isAdvanced)}>
             {texts.blocks.advanced}
+            {settings > 0 && ` · ${settings}`}
           </Button>
           {isAdvanced && (
-            <OnDemand load={loadPlacement} notLoaded={texts.blocks.notLoaded}>
-              {({ PlacementFields }) => (
-                <PlacementFields key={block.id} {...{ store, block, definition, layout, announce }} />
+            <OnDemand load={loadAdvanced} notLoaded={texts.blocks.notLoaded}>
+              {({ AdvancedPanel }) => (
+                <AdvancedPanel
+                  key={block?.id ?? `page-${page}`}
+                  {...{ store, definition, page, layout, announce }}
+                  block={block ?? null}
+                  licences={{ licences, defaultLicence }}
+                />
               )}
             </OnDemand>
           )}

@@ -8,8 +8,11 @@ import {
   distributeMany,
   duplicate,
   freeOf,
+  groupMany,
+  mayGroup,
   removeMany,
   selectMany,
+  ungroupMany,
   type Writing,
 } from './many.ts';
 import styles from './placement-fields.module.css';
@@ -27,6 +30,7 @@ export function ArrangeBar({
 }): ReactNode {
   const { store } = writing;
   const free = useStore(store, ({ history, selection }) => freeOf(history.definition, selection).length);
+  const isGroupable = useStore(store, () => mayGroup(writing));
   return (
     <div className={styles.fields}>
       <p>{say.together}</p>
@@ -50,6 +54,9 @@ export function ArrangeBar({
           ))}
         </fieldset>
       )}
+      <Button onPress={() => (isGroupable ? groupMany : ungroupMany)(writing)}>
+        {isGroupable ? say.group : say.ungroup}
+      </Button>
       <Button onPress={() => duplicate(writing)}>{say.duplicate}</Button>
       <Button
         onPress={() => {

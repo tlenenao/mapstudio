@@ -234,6 +234,9 @@ export const texts = {
       free: (name: string, x: string, y: string) =>
         `Bloc ${name}, à ${x} mm du bord gauche et ${y} mm du haut`,
       size: (name: string, span: { cols: number; rows: number }) => `Bloc ${name}, ${size(span)}`,
+      inGroup: 'Dans un groupe',
+      movedAlone:
+        'Ce bloc fait partie d’un groupe : seul lui a bougé. Le mode avancé bouge le groupe entier.',
       removed: (name: string) => `Bloc ${name} supprimé`,
       inserted: (name: string) => `Bloc ${name} inséré`,
       deselected: 'Aucun bloc sélectionné',
@@ -315,6 +318,7 @@ export const texts = {
     fullOfMaps: 'Quatre cartes au plus par page. Supprimez-en une pour en insérer une autre.',
     notLoaded: 'Les réglages n’ont pas pu être chargés.',
     objectsNotLoaded: 'ce bloc n’a pas pu être dessiné.',
+    iconNotLoaded: 'le pictogramme de ce graphique n’a pas pu être chargé.',
     formsNotLoaded: 'Certaines formes n’ont pas pu être chargées.',
     reloadForms: 'Recharger les formes',
     notInserted:
@@ -423,6 +427,10 @@ export const texts = {
       callout: 'Commentaire',
     },
     cutName: 'son nom est coupé. Raccourcissez-le, ou agrandissez le bloc.',
+    outsideAxis: (count: number) =>
+      `${count > 1 ? `${count} valeurs sont` : '1 valeur est'} hors de l’axe. Changez ses bornes dans les réglages avancés du bloc.`,
+    axisIgnored:
+      'cette forme ne suit pas les réglages choisis pour l’axe. Changez de forme, ou rétablissez l’onglet « Graphique » des réglages avancés.',
     hiddenMarks: (names: readonly string[], fix: 'room' | 'panels' | 'form') =>
       `${names.length > 1 ? 'des repères ne sont pas affichés' : 'un repère n’est pas affiché'} (${names.join(', ')}). ${
         {
@@ -468,6 +476,7 @@ export const texts = {
     // Of several, one without a title.
     numbered: (page: number) => `Page ${page}`,
     title: 'Réglages généraux',
+    wideGroup: 'Un groupe est plus grand que la page : ses blocs ont été ramenés au bord un par un',
     template: 'Gabarit',
     templates: {
       overview: 'Tout un thème en une page',

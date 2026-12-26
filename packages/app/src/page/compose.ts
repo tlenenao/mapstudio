@@ -18,10 +18,12 @@ import {
   followed,
   type Grid,
   hiddenAnnotations,
+  isAxisIgnored,
   layoutPage,
   type MapExtent,
   MIN_BODY,
   missingGlyphs,
+  outsideOf,
   type Page,
   type PageLayout,
   type PageTheme,
@@ -40,6 +42,7 @@ import {
   type TextRole,
   tableProblem,
   templateIn,
+  WITH_ICON,
   withinPage,
 } from '@mapstudio/core';
 import { isAutoSources, isAutoText } from '../blocks/automatic.ts';
@@ -176,6 +179,15 @@ export type Composition = {
 };
 
 // A plain rectangle or line needs no drawing.
+/** Undefined: its file did not come, and the chart is drawn without it. Null: there is none of this name. */
+const iconOf = async (id: string) => {
+  try {
+    const found = await (await import('../icons/icons.ts')).loadIcon(id);
+    return found && { ...found, size: 24 };
+  } catch {
+    return undefined;
+  }
+};
 const needsObjects = (block: Block): block is ObjectBlock =>
   ['pictogram', 'image', 'qr'].includes(block.type) ||
   (block.type === 'shape' && !(block.paint.kind === 'solid' && isPlain(block.shape)));
@@ -349,36 +361,48 @@ function annotationProblem(
   return { kind: 'annotation', detail: texts.blocks.hiddenMarks(names, fix) };
 }
 
-function dataProblem(
+// The ends that the author chose for the axis.
+function axisProblem({ kind }: BlockOf<'chart'>, input: ChartInput): Said | null {
+  const outside = outsideOf(kind, input);
+  if (outside > 0) return { kind: 'annotation', detail: texts.blocks.outsideAxis(outside) };
+  return isAxisIgnored(kind, input.options) ? { kind: 'annotation', detail: texts.blocks.axisIgnored } : null;
+}
+
+type Said = Omit<BlockProblem, 'block'>;
+/** The first one says why there is no drawing, or each one a detail that is not drawn. */
+function dataProblems(
   block: Block,
   data: BlockData,
   // Of the drawing: an annotation may find no room in it.
   context?: DrawContext,
-): Omit<BlockProblem, 'block'> | null {
-  if (data.status === 'loading') return { kind: 'loading', detail: '' };
+): Said[] {
+  if (data.status === 'loading') return [{ kind: 'loading', detail: '' }];
   const lasting = data.isLasting && { isLasting: data.isLasting };
-  if (data.status === 'error') return { kind: 'error', detail: data.message, ...lasting };
+  if (data.status === 'error') return [{ kind: 'error', detail: data.message, ...lasting }];
   const { loaded, failed } = data;
   const { result } = loaded;
   // Before the form of a chart, which would only say that it lacks what failed.
-  if (failed) return { kind: 'partial', detail: failed.join(' '), ...lasting };
+  if (failed) return [{ kind: 'partial', detail: failed.join(' '), ...lasting }];
   if (block.type === 'chart') {
     const input = inputIn(block, loaded);
     const problem = chartRefusal(block.kind, input);
-    if (!problem) return annotationProblem(block, input, context);
-    return problem === 'no-data' ? { kind: 'no-data', detail: '' } : { kind: 'chart', detail: problem };
+    if (!problem)
+      return [axisProblem(block, input), annotationProblem(block, input, context)].flatMap(
+        (one) => one ?? [],
+      );
+    return [problem === 'no-data' ? { kind: 'no-data', detail: '' } : { kind: 'chart', detail: problem }];
   }
   if (block.type === 'kpi') {
     const problem = figureProblem(block.kind, inputIn(block, loaded));
-    if (problem) return { kind: 'chart', detail: problem };
+    if (problem) return [{ kind: 'chart', detail: problem }];
   }
   if (block.type === 'table') {
     const problem = tableProblem();
-    if (problem) return { kind: 'chart', detail: problem };
+    if (problem) return [{ kind: 'chart', detail: problem }];
     // Its rows are there, even without a total.
-    if (result.points.length > 0) return null;
+    if (result.points.length > 0) return [];
   }
-  return result.total === null && !result.totalMasked ? { kind: 'no-data', detail: '' } : null;
+  return result.total === null && !result.totalMasked ? [{ kind: 'no-data', detail: '' }] : [];
 }
 
 // As long as the schema allows, without half a character.
@@ -494,9 +518,10 @@ export async function composePage(
     return { page, layout: await layOut(page, template, input, measurer) };
   };
   const last = previous?.written ?? new Map();
+  const reasonOf = (block: Block, data: BlockData) => dataProblems(block, data)[0] ?? null;
   const { now, isWaiting, page, layout } = (await auto
     // A block that fails has nothing to say. It says so in its frame.
-    ?.fitted(input, previous, inTurn.filter(isAsked), dataOf, dataProblem, layOutWith)
+    ?.fitted(input, previous, inTurn.filter(isAsked), dataOf, reasonOf, layOutWith)
     .catch(() => null)) ?? {
     ...{ now: { texts: last, facts: [], said: new Map() }, isWaiting: false },
     ...(await layOutWith(last)),
@@ -510,9 +535,9 @@ export async function composePage(
   const before = new Map(previous?.document.pages[0]?.blocks.map((block) => [block.id, block]));
   const contextOf = (content: ComputedBlock['content']) =>
     content.kind === 'drawing' ? spaceOf(content.drawing)?.context : undefined;
-  const computed: { block: Block; shown: ComputedBlock; problem: Omit<BlockProblem, 'block'> | null }[] = [];
-  const add = (block: Block, next: ComputedBlock, problem: Omit<BlockProblem, 'block'> | null) => {
-    computed.push({ block, shown: next, problem });
+  const computed: { block: Block; shown: ComputedBlock; said: readonly Said[] }[] = [];
+  const add = (block: Block, next: ComputedBlock, ...said: Said[]) => {
+    computed.push({ block, shown: next, said });
   };
   const extents = new Map<string, MapExtent | null>();
   const shows = new Map<string, MapExtent | null>();
@@ -529,16 +554,16 @@ export async function composePage(
   for (const block of inOrder.toSorted((a, b) => rankOf(a) - rankOf(b))) {
     const seen = maps?.get(block.id);
     const own = followed(block, written.blocks);
-    const source = own === block ? null : composed.get(block.link?.block ?? '')?.shows;
+    const other = own === block ? undefined : composed.get(block.link?.block ?? '');
     const insets = inOrder.flatMap(({ id, link, rotation }) => {
       const inset = link?.as === 'inset' && link.block === block.id ? composed.get(id) : null;
       return inset?.shows ? [{ ...inset.rect, extent: inset.shows, rotation }] : [];
     });
     const map = await kit?.composeMap(
-      source ? { ...own, extent: source } : own,
+      other?.shows ? { ...own, extent: other.shows } : own,
       layout.rects[block.id] as Rect,
       {
-        ...{ seen, entity, place, period, today, insets, theme, measurer },
+        ...{ seen, entity, place, period, today, insets, other, theme, measurer },
         body: bodyOf(definition, block.id, layout.grid),
         credits: isCredited ? [] : (kit?.creditsOf([seen]) ?? []),
       },
@@ -574,23 +599,25 @@ export async function composePage(
     };
     const draw = async () => {
       const object = needsObjects(block) ? await drawer?.draw(block, context) : undefined;
-      const content = object?.content ?? (await contentOf(block, context));
-      const problem = !needsObjects(block)
-        ? data && dataProblem(block, data, contextOf(content))
-        : drawer
-          ? (object?.problem ?? null)
-          : { kind: 'error' as const, detail: texts.blocks.objectsNotLoaded };
+      const asked = block.type === 'chart' && WITH_ICON.includes(block.kind) ? block.options.icon : null;
+      const icon = asked === null ? null : await iconOf(asked);
+      const content = object?.content ?? (await contentOf(block, { ...context, ...(icon && { icon }) }));
+      const said = data && !needsObjects(block) ? dataProblems(block, data, contextOf(content)) : [];
+      if (icon === undefined && said.every(({ kind }) => kind === 'annotation'))
+        said.push({ kind: 'error', detail: texts.blocks.iconNotLoaded });
+      if (object?.problem) said.push(object.problem);
+      if (needsObjects(block) && !drawer) said.push({ kind: 'error', detail: texts.blocks.objectsNotLoaded });
       const alt =
         (needsObjects(block) && objects?.altOfObject(block)) || altOf(block, data, contextOf(content));
-      return { content, problem, alt };
+      return { content, said, alt };
     };
     // A block that fails leaves the page, and can still be changed or removed.
-    const { content, problem, alt } = await draw().catch(async () => {
+    const { content, said, alt } = await draw().catch(async () => {
       // Without any measure, the whole page fails: the last one is better than one of empty frames.
       await measurer.freeze({ ...PROBE, theme });
       return {
         content: blank(rect, theme),
-        problem: { kind: 'error' as const, detail: texts.blocks.objectsNotLoaded, isLasting: true as const },
+        said: [{ kind: 'error', detail: texts.blocks.objectsNotLoaded, isLasting: true } satisfies Said],
         alt: block.alt,
       };
     });
@@ -599,17 +626,13 @@ export async function composePage(
     const more = now.said.get(block.id);
     // One written by the author says all there is to say.
     const full = own && more && !block.alt ? `${own} ${more}` : own;
-    add(block, { id: block.id, rect: { ...rect }, rotation, alt: full, content }, problem);
+    add(block, { id: block.id, rect: { ...rect }, rotation, alt: full, content }, ...said);
     // Told by the alternative of the map.
     if (map?.decor)
-      add(
-        block,
-        {
-          ...{ id: decorIdOf(block.id), rect: { ...whole }, rotation, alt: null },
-          content: map.decor,
-        },
-        null,
-      );
+      add(block, {
+        ...{ id: decorIdOf(block.id), rect: { ...whole }, rotation, alt: null },
+        content: map.decor,
+      });
   }
 
   // Those of one slot, side by side. Not in the grid of the first pages, where nothing moves.
@@ -636,14 +659,18 @@ export async function composePage(
     ...layout.overflowing.map((block) => ({ block, kind: 'too-long' as const, detail: '' })),
     ...ofMaps,
   ];
-  for (const { block, shown, problem } of computed) {
+  for (const { block, shown, said } of computed) {
     const add = (kind: BlockProblem['kind'], detail = '') => problems.push({ block: block.id, kind, detail });
     // Neither saved nor exported so.
     if (isWaiting && isAutoText(block)) add('loading');
     const data = dataOf(block);
-    if (problem) problems.push({ block: block.id, ...problem });
+    problems.push(...said.map((one) => ({ block: block.id, ...one })));
     // Told as the marks that find no room.
-    else if (block.type === 'kpi' && isCut(shown.content, block.label || (shownIn(data)?.result.name ?? '')))
+    if (
+      said.length === 0 &&
+      block.type === 'kpi' &&
+      isCut(shown.content, block.label || (shownIn(data)?.result.name ?? ''))
+    )
       add('annotation', texts.blocks.cutName);
     const missing = missingIn(shown.content, theme);
     if (missing) add('missing-glyph', missing);
@@ -657,7 +684,7 @@ export async function composePage(
       !data &&
       !isOrnament &&
       shown.id === block.id &&
-      problem?.kind !== 'error'
+      !said.some(({ kind }) => kind === 'error')
     )
       add('missing-alt');
     if (!data || (input.isList && isData(block) && block.data.from === 'table')) continue;
