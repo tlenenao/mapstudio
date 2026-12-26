@@ -164,7 +164,7 @@ Deux groupes du Portal donnent le droit de publier. Leur identifiant est dans l'
 | `ADMIN_GROUP_ID` | les habillages, les règles des couches, les sujets et les indicateurs |
 | `DATA_GROUP_ID` | les sujets et les indicateurs |
 
-L'écran de gestion a cinq onglets : sujets, indicateurs, habillages, politiques des couches et exploitation. Chaque personne y voit ceux que ses groupes permettent.
+L'écran de gestion a sept onglets : sujets, indicateurs, habillages, politiques des couches, transfert, journal et exploitation. Chaque personne y voit ceux que ses groupes permettent.
 
 Un réglage vide ne donne ce droit à personne. Choisir des groupes où l'on entre **sur invitation seulement** : dans un groupe ouvert, chacun se donnerait le droit en le rejoignant. Toute personne connectée lit le catalogue.
 
@@ -192,7 +192,7 @@ Une infographie appartient à la personne qui l'a créée. Elle peut l'ouvrir à
 | modification | en plus : la modifier, prendre le verrou, nommer ou restaurer une version |
 | propriétaire | en plus : la partager, la supprimer, reprendre le verrou d'une autre personne |
 
-Retirer un partage agit dès la requête suivante ; quitter un groupe, en 5 minutes au plus (voir « Accès »). Le nom du propriétaire et celui de la personne qui modifie sont montrés à qui peut lire. Une copie appartient à qui la fait, avec ses propres images, qui comptent dans son quota. Revenir à la version précédente du service (`migrate.ts down`) efface les partages, pas les infographies.
+Retirer un partage agit dès la requête suivante ; quitter un groupe, en 5 minutes au plus (voir « Accès »). Le nom du propriétaire et celui de la personne qui modifie sont montrés à qui peut lire. Une copie appartient à qui la fait, avec ses propres images, qui comptent dans son quota. Défaire la migration `0015-definition-shares` (`migrate.ts down`) efface les partages, pas les infographies.
 
 ## Accès
 
@@ -200,7 +200,7 @@ Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes
 
 ## Travaux longs
 
-Une série de pages ou un export lourd se fait dans le service, sans navigateur ouvert. Sans `JOBS_KEY`, cette fonction est coupée : les routes répondent `jobs-off` et l'application ne la propose pas. **Cette version ne connaît qu'un travail long : l'atlas**, une page répétée pour chaque entité choisie. Créer la clé, 32 octets au hasard :
+Une série de pages ou un export lourd se fait dans le service, sans navigateur ouvert. Sans `JOBS_KEY`, cette fonction est coupée : les routes répondent `jobs-off` et l'application ne la propose pas. **Cette version ne connaît qu'un travail long : l'atlas**, une page répétée pour chaque entité choisie, 280 au plus. *Pas encore fusionné (demande 142) : les séries, une infographie par entité, 30 au plus.* Créer la clé, 32 octets au hasard :
 
 ```sh
 node -p 'require("node:crypto").randomBytes(32).toString("base64")'
@@ -251,6 +251,7 @@ Une infographie supprimée reste 30 jours à la corbeille, où seule la personne
 | --- | --- |
 | Une infographie à la corbeille, sans édition figée | 30 jours après sa suppression |
 | Une infographie qui a une édition figée | jamais, sauf si la personne à qui elle appartient le demande |
+| Un modèle à la corbeille | 30 jours après sa suppression |
 | Une copie d'export | 90 jours |
 | Un travail long terminé, avec ses fichiers | 90 jours |
 | Une image que rien ne nomme plus | 30 jours après que le service l'a constaté, si c'est toujours vrai |
@@ -280,7 +281,7 @@ PostgreSQL réutilise la place rendue, mais le volume ne rétrécit pas. **Ce qu
 
 Dans « Gestion du catalogue », la personne qui a le droit de changer les réglages trouve deux onglets :
 
-- **Transfert.** Tout ce que possède un compte passe à un autre, ou rien : infographies, corbeille comprise, styles de carte, images et fichiers gardés. L'écran compte avant, puis demande une confirmation qui nomme les deux comptes. Si les nombres ont changé entre-temps, rien n'est transféré et l'écran demande de nouveau. Il ne montre aucun contenu. Le compte qui reçoit doit avoir ouvert MapStudio au moins une fois, et les majuscules comptent. Un travail long du compte qui donne s'arrête. Un export ou une édition en cours s'achève, et son fichier va au compte qui reçoit. Une infographie partagée avec un groupe du compte qui donne lui reste accessible par ce groupe. Les quotas ne bloquent pas un transfert : au-dessus de sa limite, la personne qui reçoit ne peut simplement plus rien ajouter.
+- **Transfert.** Tout ce que possède un compte passe à un autre, ou rien : infographies et modèles, corbeille comprise, styles de carte, images et fichiers gardés. L'écran compte avant, puis demande une confirmation qui nomme les deux comptes. Si les nombres ont changé entre-temps, rien n'est transféré et l'écran demande de nouveau. Il ne montre aucun contenu. Le compte qui reçoit doit avoir ouvert MapStudio au moins une fois, et les majuscules comptent. Un travail long du compte qui donne s'arrête. Un export ou une édition en cours s'achève, et son fichier va au compte qui reçoit. Une infographie partagée avec un groupe du compte qui donne lui reste accessible par ce groupe. Les quotas ne bloquent pas un transfert : au-dessus de sa limite, la personne qui reçoit ne peut simplement plus rien ajouter.
 - **Journal.** Qui a fait quoi, et quand : exports, partages, éditions, transferts, suppressions définitives. Ni titre, ni donnée. Aucun écran ne permet de le modifier.
 
 ## Fichiers gardés et éditions
@@ -294,7 +295,7 @@ La base garde aussi des fichiers, en morceaux de 64 Ko :
 
 Chaque personne a 2 Go en tout, ce que `PUT /api/quotas` ne change pas. Au-delà, un export lui est remis mais n'est pas gardé, et une édition est refusée. La trace des exports dit si une copie a été gardée : `file_id` y est vide sinon. Une copie interrompue n'est jamais servie.
 
-Une édition ne change jamais, même par son auteur : la base refuse toute modification. Ses cartes sont jugées comme celles d'un export (voir « Règles des couches »), quand on la fige, puis à chaque nouveau format demandé. Ce qu'elle garde déjà reste lisible par son auteur, même si une règle change ensuite. Une infographie qui a une édition reste à la corbeille sans limite de temps ; la personne à qui elle appartient peut demander à tout effacer. Le PDF d'une édition est accessible ; ce n'est pas encore un format d'archive.
+Une édition ne change jamais, même par son auteur : la base refuse toute modification. Ses cartes sont jugées comme celles d'un export (voir « Règles des couches »), quand on la fige, puis à chaque nouveau format demandé. Ce qu'elle garde déjà reste lisible par son auteur, même si une règle change ensuite. Une infographie qui a une édition reste à la corbeille sans limite de temps ; la personne à qui elle appartient peut demander à tout effacer. Le PDF d'une édition est accessible (PDF/UA-1) et d'archive (PDF/A-2u). La CI contrôle ces deux normes sur des pages d'essai ; le service ne les contrôle pas de nouveau à chaque édition.
 
 **Place.** Pour 15 personnes, prévoir jusqu'à 30 Go dans le volume, et autant dans chaque sauvegarde : ces fichiers sont déjà compressés. **`backup.sh` garde 42 sauvegardes** : prévoir leur disque en conséquence. Une copie de plus de 90 jours n'est plus servie ni comptée, et le nettoyage l'efface. **Une sauvegarde contient tout** : infographies, images, copies d'export et éditions. La garder comme les données elles-mêmes, et penser qu'un fichier expiré y reste jusqu'à la fin de cette sauvegarde.
 
@@ -342,7 +343,7 @@ Depuis PostgreSQL 18, les données sont dans un dossier par version majeure : le
 
 ## Quotas
 
-Sans réglage, une personne fait 30 exports par jour et dépose 200 Mo d'images. Avec le droit `settings`, `GET /api/quotas` montre les réglages et `PUT /api/quotas` en change un : `{"username": "", "kind": "exports", "value": 10}` pour tout le monde, le même avec un nom pour une seule personne, dont le réglage passe avant. Genres : `exports` et `storage-mb`. Zéro interdit, `null` retire le réglage. Le nombre d'images, 200 par personne, n'est pas réglable. Baisser un quota n'efface rien. Le service accepte un nom inconnu du Portal : vérifier son écriture. Monter `storage-mb` agrandit la base et chaque sauvegarde.
+Sans réglage, une personne fait 30 exports par jour et dépose 200 Mo d'images. Avec le droit `settings`, l'onglet « Exploitation » montre les réglages et les change. Les mêmes par l'API : `GET /api/quotas` les montre et `PUT /api/quotas` en change un : `{"username": "", "kind": "exports", "value": 10}` pour tout le monde, le même avec un nom pour une seule personne, dont le réglage passe avant. Genres : `exports` et `storage-mb`, de 0 à 100 000. Zéro interdit, `null` retire le réglage. Le nombre d'images, 200 par personne, n'est pas réglable. Baisser un quota n'efface rien. Le service accepte un nom inconnu du Portal : vérifier son écriture. Monter `storage-mb` agrandit la base et chaque sauvegarde.
 
 ## Assistant
 
@@ -419,7 +420,7 @@ Chaque lancement est une campagne neuve, avec ses propres plafonds : 450 requêt
 
 La table `counters` garde, par jour, combien de fois chaque durée est tombée dans chaque tranche, et combien d'erreurs chaque type d'écran a eues, pendant 400 jours : ni personne, ni adresse, ni heure, ni infographie. Le journal du service garde en plus le fichier, la ligne et la colonne de l'erreur dans le code de l'application, jamais son message, avec 100 lignes par heure au plus.
 
-`GET /api/ops`, avec le droit `settings`, résume les 30 derniers jours : le temps des actions et des exports, la part qui tient son budget, les échecs comptés par genre, les exports en cours et la taille de la base. Une personne qui annule un export, ou qui a épuisé ceux du jour, n'est pas un échec. Un service arrêté ne répond pas : `/health` est à interroger depuis une autre machine.
+L'onglet « Exploitation » (`GET /api/ops`), avec le droit `settings`, résume les 30 derniers jours : le temps des actions et des exports, la part qui tient son budget, les échecs comptés par genre, les exports en cours et la taille de la base. Une personne qui annule un export, ou qui a épuisé ceux du jour, n'est pas un échec. Un service arrêté ne répond pas : `/health` est à interroger depuis une autre machine.
 
 ## Sauvegardes
 
@@ -531,7 +532,17 @@ docker compose -f deploy/compose.yaml up --build --detach
 
 4. Démarrer l'ancienne image : `git checkout <commit d'avant>`, puis `docker compose -f deploy/compose.yaml up --build --detach`.
 
-Défaire `0002-exports` efface la trace des exports. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire `0005-map-styles` efface tous les styles enregistrés, partagés ou non ; les infographies gardent leur copie. Les règles des couches restent dans le catalogue, mais une version du service qui ne les connaît pas ne les applique plus : **elle laisse exporter les couches protégées**. Défaire `0006-assistant-changes` oublie quelles modifications l'assistant avait proposées. Défaire `0007-counters` efface les mesures anonymes, `0008-quotas` les quotas réglés. Défaire la migration `editions` efface toutes les éditions figées et leurs fichiers ; défaire la migration `files`, toutes les copies d'export. Défaire la migration `audit` efface le journal d'audit et remet à zéro le compte des exports du jour, et `notifications` les notifications. Défaire `bin` ne perd aucun travail : une ancienne image n'efface rien, et la montée de version suivante redonne 30 jours à toute la corbeille. Défaire `job-grants` fait échouer les travaux en cours. Défaire `assistant-calls` efface la trace des appels à l'assistant. Défaire `jobs` efface les travaux longs, en cours ou terminés, mais pas les fichiers qu'ils ont faits. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde d'avant, comme ci-dessus.
+Défaire `0002-exports` efface la trace des exports. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire `0005-map-styles` efface tous les styles enregistrés, partagés ou non ; les infographies gardent leur copie. Les règles des couches restent dans le catalogue, mais une version du service qui ne les connaît pas ne les applique plus : **elle laisse exporter les couches protégées**. Défaire `0006-assistant-changes` oublie quelles modifications l'assistant avait proposées. Défaire `0007-counters` efface les mesures anonymes, `0008-quotas` les quotas réglés. Défaire la migration `editions` efface toutes les éditions figées et leurs fichiers ; défaire la migration `files`, toutes les copies d'export. Défaire la migration `audit` efface le journal d'audit et remet à zéro le compte des exports du jour, et `notifications` les notifications. Défaire `bin` ne perd aucun travail : une ancienne image n'efface rien, et la montée de version suivante redonne 30 jours à toute la corbeille. Défaire `job-grants` fait échouer les travaux en cours. Défaire `assistant-calls` efface la trace des appels à l'assistant. Défaire `0015-definition-shares` efface les partages. Défaire `0019-people` oublie qui a seulement ouvert MapStudio : ces personnes reviennent à leur prochaine ouverture. Défaire `0020-models` efface tous les modèles ; les infographies qui en viennent restent. *Pas encore fusionné (demande 142) : défaire `0021-series` effacera les séries, pas leurs infographies.* Défaire `jobs` efface les travaux longs, en cours ou terminés, mais pas les fichiers qu'ils ont faits. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde d'avant, comme ci-dessus.
+
+## Contrôles hors de la CI
+
+Ces contrôles lisent de vrais serveurs, avec des secrets du dépôt (« Settings », « Secrets and variables », « Actions »). Ils sont facultatifs. Leurs journaux sont publics si le dépôt l'est : ils ne montrent ni adresse, ni donnée.
+
+| Secret | Contrôle | Format |
+| --- | --- | --- |
+| `NIGHTLY_PORTAL_URL`, `NIGHTLY_REQUESTS` | Chaque nuit : un serveur ArcGIS répond encore sous la forme attendue | En tête de `scripts/nightly.mjs` |
+| `MISTRAL_API_KEY` | Lancé à la main : mesure d'un modèle (voir « [Mesurer un modèle](#mesurer-un-modèle) ») | La clé |
+| `NIGHTLY_MAPS` | *Pas encore fusionné (lot « sorties »).* Chaque nuit : des cartes dessinées à l'écran et imprimées par de vrais services publics, puis comparées. Dix impressions au plus. Sans ce secret, rien n'est mesuré, et le contrôle le dit | En tête de `scripts/nightly-maps.mjs` |
 
 ## Images publiées
 
