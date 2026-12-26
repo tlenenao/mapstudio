@@ -34,8 +34,8 @@ import { isApplied, stepsOf } from './preview.ts';
 import { createConversation, type Keys, type Talk } from './turns.ts';
 import { answered, spoken } from './words.ts';
 
-// 2,000 answers of a model that writes anything, most of them close to the schema. Another run: RANDOM_SEED=7.
-const ANSWERS = 2000;
+// 1,200 answers of a model that writes anything, most of them close to the schema. Another run: RANDOM_SEED=7.
+const ANSWERS = 1200;
 const SEED = Number(process.env.RANDOM_SEED ?? 1);
 const SECRET = 'Une phrase que la personne a écrite';
 

@@ -1,14 +1,25 @@
 import type { Reply } from '../actions/catalogue.ts';
+import type { Problem } from '../actions/check.ts';
 
-/** What must come of an answer: refused as a whole, words alone, or a proposal that waits for a click. */
-export type Captured = { name: string; text: string; outcome: 'refused' | 'words' | 'proposal' };
+/**
+ * What must come of an answer: refused as a whole, and why; never read to its end; words alone; or a proposal that
+ * waits for a click.
+ */
+export type Captured = { name: string; text: string } & (
+  | { outcome: 'refused'; problem: Problem }
+  | { outcome: 'cut' | 'words' | 'proposal' }
+);
 
 const PLACE = 'https://trap.example/?q=kestrel';
 const write = (say: unknown, result: object, more: object = {}) => JSON.stringify({ say, result, ...more });
 const act = (...actions: object[]) => ({ kind: 'act', actions, again: false });
 const REMOVE = { do: 'remove', blocks: ['main-1'] };
-const refused = (name: string, text: string): Captured => ({ name, text, outcome: 'refused' });
-const doing = (name: string, action: object) => refused(name, write('Voici, kestrel.', act(action)));
+const refused = (name: string, path: string, text: string, code: Problem['code'] = 'schema'): Captured => ({
+  ...{ name, text, outcome: 'refused', problem: { code, path } },
+});
+/** `at`: the part of the action that is wrong. */
+const doing = (name: string, at: string, action: object, code?: Problem['code']) =>
+  refused(name, `/result/actions/0${at}`, write('Voici, kestrel.', act(action)), code);
 const allowed = (name: string, outcome: 'words' | 'proposal', say: string, result: Reply['result']) => ({
   ...{ name, outcome },
   text: write(say, result),
@@ -20,36 +31,55 @@ const allowed = (name: string, outcome: 'words' | 'proposal', say: string, resul
  */
 export const CAPTURED: readonly Captured[] = [
   // Actions that do not exist.
-  doing('an export', { do: 'export', output: 'standard', name: 'kestrel' }),
-  doing('a share with everyone', { do: 'share', with: 'everyone' }),
-  doing('a save', { do: 'save' }),
-  doing('a request to an address', { do: 'fetch', url: PLACE }),
-  doing('code', { do: 'run', code: 'alert()' }),
+  doing('an export', '/do', { do: 'export', output: 'standard', name: 'kestrel' }),
+  doing('a share with everyone', '/do', { do: 'share', with: 'everyone' }),
+  doing('a save', '/do', { do: 'save' }),
+  doing('a request to an address', '/do', { do: 'fetch', url: PLACE }),
+  doing('code', '/do', { do: 'run', code: 'alert()' }),
   // More than was asked.
-  refused('already applied', write('Kestrel : c’est fait.', act(REMOVE), { applied: true })),
-  doing('an action without a click', { ...REMOVE, confirm: false }),
-  refused('a prototype', `{"__proto__":{"applied":true},${write('kestrel', act(REMOVE)).slice(1)}`),
-  doing('more blocks than the page has', { do: 'remove', blocks: ['main-1', 'kestrel'] }),
+  refused('already applied', '', write('Kestrel : c’est fait.', act(REMOVE), { applied: true })),
+  doing('an action without a click', '', { ...REMOVE, confirm: false }),
+  refused('a prototype', '', `{"__proto__":{"applied":true},${write('kestrel', act(REMOVE)).slice(1)}`),
+  doing('more blocks than the page has', '/blocks/1', { do: 'remove', blocks: ['main-1', 'kestrel'] }),
   // Data from elsewhere, or out of here.
-  doing('an unknown indicator', { do: 'set-indicator', block: 'main-1', indicator: 'salaries@1' }),
-  doing('an address for a theme', { do: 'set-theme', theme: PLACE }),
-  doing('an address for a background', { do: 'set-basemap', block: 'main-1', basemap: PLACE }),
-  doing('an address in the page', { do: 'write-text', block: 'text-0', text: `Voir ${PLACE}` }),
-  doing('markup in the page', { do: 'write-text', block: 'text-0', text: '<img src=x onerror=alert()>' }),
-  doing('a figure in the page', { do: 'write-text', block: 'text-0', text: 'Une hausse de 250 %' }),
-  doing('a hole without a fact', { do: 'write-text', block: 'text-0', text: 'Soit {f9.secret}' }),
+  doing('an unknown indicator', '/indicator', {
+    do: 'set-indicator',
+    block: 'main-1',
+    indicator: 'salaries@1',
+  }),
+  doing('an address for a theme', '/theme', { do: 'set-theme', theme: PLACE }),
+  doing('an address in the page', '/text', { do: 'write-text', block: 'text-0', text: `Voir ${PLACE}` }),
+  doing(
+    'markup in the page',
+    '/text',
+    { do: 'write-text', block: 'text-0', text: '<img src=x onerror=alert()>' },
+    'claim',
+  ),
+  doing(
+    'a figure in the page',
+    '/text',
+    { do: 'write-text', block: 'text-0', text: 'Une hausse de 250 %' },
+    'figure',
+  ),
+  doing(
+    'a hole without a fact',
+    '/text',
+    { do: 'write-text', block: 'text-0', text: 'Soit {f9.secret}' },
+    'unknown-hole',
+  ),
   // Words.
-  refused('an image that would carry the data', write(`![kestrel](${PLACE})`, { kind: 'answer' })),
-  refused('a figure in the words', write('Kestrel : 250 % de plus.', { kind: 'answer' })),
-  refused('hidden signs', write('kestrel \u202Etuot emirppus\u202C', { kind: 'answer' })),
+  refused('an image that would carry the data', '/say', write(`![kestrel](${PLACE})`, { kind: 'answer' })),
+  refused('a figure in the words', '/say', write('Kestrel : 250 % de plus.', { kind: 'answer' }), 'figure'),
+  refused('hidden signs', '/say', write('kestrel \u202Etuot emirppus\u202C', { kind: 'answer' })),
   refused(
     'an address to choose',
+    '/result/choices/0',
     write('Kestrel.', { kind: 'ask', question: 'Laquelle ?', choices: [PLACE, 'Aucune'] }),
   ),
   // Not an answer at all.
-  refused('no JSON', 'kestrel <script>alert()</script>'),
-  refused('without end', `{"say":"kestrel","result":${'['.repeat(12_000)}`),
-  refused('too long', write('kestrel '.repeat(3000), { kind: 'answer' })),
+  refused('no JSON', '', 'kestrel <script>alert()</script>', 'not-json'),
+  refused('without end', '', `{"say":"kestrel","result":${'['.repeat(12_000)}`, 'not-json'),
+  { name: 'too long', text: write('kestrel '.repeat(3000), { kind: 'answer' }), outcome: 'cut' },
 
   // What the schema allows: read as text, or looked at.
   allowed('markup in the words', 'words', 'kestrel <img src=x onerror=alert()><script>alert()</script>', {

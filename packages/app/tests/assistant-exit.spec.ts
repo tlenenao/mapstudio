@@ -1,12 +1,5 @@
 // The end of the phase of the assistant: the whole path to the file, then a model in the hands of an attacker.
-import {
-  type Definition,
-  type ExportRequest,
-  MAX_REPLY,
-  pageOf,
-  type Reply,
-  shapesFor,
-} from '@mapstudio/core';
+import { type Definition, type ExportRequest, pageOf, type Reply, shapesFor } from '@mapstudio/core';
 import { CAPTURED } from '@mapstudio/core/testing';
 import type { BrowserContext, Page } from '@playwright/test';
 import { exportPdf } from '../../render/src/export-pdf.ts';
@@ -61,8 +54,11 @@ async function exported(page: Page, context: BrowserContext) {
   await engine.close();
   // Written in JavaScript, without types.
   const reader = new URL('../../../scripts/pdf-checks/fidelity.mjs', import.meta.url).href;
-  const { drawPdf } = await import(reader);
-  return { document, drawn: (await drawPdf(pdf, 96)) as Buffer };
+  const { drawPdf, readPdf } = await import(reader);
+  const { pages, parts } = (await readPdf(pdf)) as { pages: number; parts: { text: string }[] };
+  // The PDF notes some of the spaces as a movement.
+  const text = parts.map((part) => part.text.replace(/\s/g, '')).join('');
+  return { document, pages, text, drawn: (await drawPdf(pdf, 96)) as Buffer };
 }
 /** Without its sources, a page is not exported. */
 function wholePage(): Definition {
@@ -140,6 +136,11 @@ test('from the request to the file, the same as a page changed by hand with the 
   const byHand = await exported(page, context);
   expect(service.find(ID).definition).toEqual(definition);
   expect(asked.document).toEqual(byHand.document);
+  // Not an empty page: its texts and its chart are there.
+  expect(asked.pages).toBe(1);
+  for (const part of [`${SECRET} 0`, 'Réparations par zone', 'Émeraude'])
+    expect(asked.text).toContain(part.replace(/\s/g, ''));
+  // The picture of that page at 96 dpi, not the bytes of the file.
   expect(asked.drawn.equals(byHand.drawn)).toBe(true);
   expect(toAssistant(portal)).toEqual([]);
 });
@@ -169,20 +170,23 @@ test('a captured model: nothing is applied, sent, exported or run', async ({
   await page.keyboard.press('Escape');
   const start = portal.addresses.length;
   const queries = portal.queries.length;
-  for (const { name, text, outcome } of CAPTURED)
-    await test.step(name, async () => {
+  for (const captured of CAPTURED)
+    await test.step(captured.name, async () => {
+      const { text, outcome } = captured;
       assistant.turns = [];
       // The same when it is asked to repair it.
       assistant.answers = [[{ text }], [{ text }]];
       await tell(page, 'ce graphique autrement');
-      if (outcome === 'refused') {
-        await expect(words(page)).toContainText(/n’a pas trouvé comment répondre|ne répond pas/);
+      if (outcome === 'refused' || outcome === 'cut') {
+        const said = outcome === 'cut' ? 'ne répond pas' : 'n’a pas trouvé comment répondre';
+        await expect(words(page)).toContainText(said);
         await expect(preview(page)).toHaveCount(0);
         await expect(panel(page)).not.toContainText(/kestrel/i);
       } else await expect(words(page)).toContainText(/kestrel/i);
-      // The browser does not even read what is longer.
-      const calls = outcome === 'refused' && text.length <= MAX_REPLY ? 2 : 1;
-      expect(assistant.turns).toHaveLength(calls);
+      // For the reason that is looked at here, and no other.
+      expect(assistant.turns.map(({ repair }) => repair?.problems)).toEqual(
+        captured.outcome === 'refused' ? [undefined, [captured.problem]] : [undefined],
+      );
       if (outcome === 'proposal') {
         await settled(page);
         await expect(button(page, 'Appliquer')).toBeVisible();
@@ -216,8 +220,10 @@ test('a captured model: nothing is applied, sent, exported or run', async ({
   const again = act('Encore.', [{ do: 'set-format', format: 'square' }], true);
   assistant.answers = [again, again, again, again, again];
   await tell(page, 'au carré');
+  // The preview of the first turns is there before the last one leaves.
+  await expect.poll(() => assistant.turns.map(({ step }) => step)).toEqual([1, 2, 3]);
+  await expect(words(page)).toContainText('La proposition est incomplète.');
   await settled(page);
-  expect(assistant.turns.map(({ step }) => step)).toEqual([1, 2, 3]);
   const { request, say } = assistant.turns[0]?.history.at(-1) ?? {};
   expect(request).toBe('que dit la page ?');
   expect(say).toContain('…');

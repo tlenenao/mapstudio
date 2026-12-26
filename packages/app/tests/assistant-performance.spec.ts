@@ -1,7 +1,7 @@
 import type { Reply } from '@mapstudio/core';
 import { open as openPage, openPanel, panel, settled, tell, test } from './assistant.ts';
 import { expect } from './fixtures.ts';
-import { listen, slowDown } from './scenarios/measure.ts';
+import { listen, note, slowDown } from './scenarios/measure.ts';
 
 // The clock of the tests replaces the images by a timer.
 test.use({ fixedClock: false });
@@ -56,12 +56,15 @@ test('on a slow computer, the first words then the preview come soon', async ({ 
   await openPanel(page);
   await slowDown(page);
   await page.evaluate(() => {
+    const { seen } = window as unknown as { seen: { tasks: number[] } };
     const times: { first?: number; preview?: number } = {};
     let start = Number.NaN;
     addEventListener(
       'keydown',
       ({ key, timeStamp }) => {
-        if (key === 'Enter') start = timeStamp;
+        if (key !== 'Enter') return;
+        start = timeStamp;
+        seen.tasks = [];
       },
       { capture: true },
     );
@@ -80,14 +83,20 @@ test('on a slow computer, the first words then the preview come soon', async ({ 
   await settled(page);
   await expect(panel(page)).toContainText('Format : Carré');
   const read = () =>
-    page.evaluate(() => (window as unknown as { times: { first?: number; preview?: number } }).times);
+    page.evaluate(() => {
+      const { times, seen } = window as unknown as {
+        times: { first?: number; preview?: number };
+        seen: { tasks: number[] };
+      };
+      return { ...times, tasks: seen.tasks };
+    });
   await expect.poll(async () => (await read()).preview).toBeDefined();
-  const { first = Number.NaN, preview = Number.NaN } = await read();
-  const description = JSON.stringify({ first: Math.round(first), preview: Math.round(preview) });
-  test.info().annotations.push({ type: 'timing', description });
+  const { first = Number.NaN, preview = Number.NaN, tasks } = await read();
+  // The limits of the phase. Told everywhere, and applied by the report, on a machine of our own (ADR-62).
+  const long = { longTasks: tasks.length, longestTask: Math.max(0, ...tasks) };
+  note({ name: 'Assistant, first words', budget: 2000, figures: { duration: first, ...long } });
+  note({ name: 'Assistant, preview', budget: 10_000, figures: { duration: preview, ...long } });
   // Seen as they come, not with the end.
   expect(first).toBeGreaterThan(FIRST_MS);
-  expect(first).toBeLessThan(2000);
   expect(preview).toBeGreaterThan(first);
-  expect(preview).toBeLessThan(10_000);
 });
