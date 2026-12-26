@@ -8,10 +8,10 @@ import {
   newDefinition,
   newMapBlock,
   type Renderer,
+  type WebMap,
 } from '@mapstudio/core';
 import { expect, test } from 'vitest';
 import { type Rules, refusalsOf } from './check.ts';
-import type { WebMap } from './web-map.ts';
 
 const HOST = 'https://server.example/arcgis/rest/services';
 const [REPAIRS, TOOLS] = [`${HOST}/Repairs/FeatureServer/0`, `${HOST}/Tools/FeatureServer/0`];

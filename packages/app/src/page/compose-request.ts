@@ -4,7 +4,6 @@ import {
   type ComputedDocument,
   followed,
   frozenLayoutOf,
-  pageOf,
 } from '@mapstudio/core';
 import { type BlockData, isData } from '../data/bindings.ts';
 import { typedOf } from '../data/typed.ts';
@@ -48,7 +47,7 @@ export async function composeRequest(request: ComposeRequest): Promise<Omit<Comp
     ]),
   );
   // Those of its own tables are in the definition.
-  for (const block of pageOf(asked).blocks) {
+  for (const block of asked.pages.flatMap(({ blocks }) => blocks)) {
     const loaded = isData(block) ? typedOf(block, asked) : null;
     if (!loaded) continue;
     // The page of a list does not say that its lines were typed by someone.
@@ -56,7 +55,10 @@ export async function composeRequest(request: ComposeRequest): Promise<Omit<Comp
     results.set(block.id, { status: 'ready', loaded: isList ? { ...loaded, result } : loaded });
   }
   const versions: About['versions'] = new Map(
-    indicators.map(({ ref, ...indicator }) => [ref, { status: 'ready', indicator }]),
+    indicators.map(({ ref, ...indicator }) => [
+      ref,
+      { status: 'ready', indicator: { ...indicator, id: ref.split('@')[0] as string } },
+    ]),
   );
   const host = document.body.appendChild(document.createElement('div'));
   // As that of the editor: measured there, never drawn.
@@ -76,7 +78,9 @@ export async function composeRequest(request: ComposeRequest): Promise<Omit<Comp
       }),
     };
     const measurer = await createMeasurer(host, request.layout);
-    const pictures = new Set(pageOf(asked).blocks.flatMap(({ id, type }) => (type === 'image' ? [id] : [])));
+    const pictures = new Set(
+      asked.pages.flatMap(({ blocks }) => blocks).flatMap(({ id, type }) => (type === 'image' ? [id] : [])),
+    );
     let composition = await compose(input, measurer, null);
     // Each image is read, then drawn at its size: the page says so meanwhile.
     while (composition.problems.some(({ block, kind }) => kind === 'loading' && pictures.has(block))) {
@@ -84,18 +88,18 @@ export async function composeRequest(request: ComposeRequest): Promise<Omit<Comp
       came = Promise.withResolvers();
       composition = await compose(input, measurer, composition);
     }
-    const { definition, page, problems } = composition;
+    const { definition, pages, problems } = composition;
     const composed: ComputedDocument = composition.document;
-    const { blocks } = pageOf(asked);
-    const maps = blocks.flatMap((block) => {
+    const all = asked.pages.flatMap(({ blocks }) => blocks);
+    const maps = all.flatMap((block) => {
       if (block.type !== 'map') return [];
       const extent =
-        followed(block, blocks).extent === 'auto' ? (composition.shows?.get(block.id) ?? null) : null;
+        followed(block, all).extent === 'auto' ? (composition.shows?.get(block.id) ?? null) : null;
       const filters = Object.entries(composition.wheres.get(block.id) ?? {});
       return [{ block: block.id, extent, filters: filters.map(([layer, sql]) => ({ layer, sql })) }];
     });
     return {
-      definition: { ...definition, pages: [page] },
+      definition: { ...definition, pages: [...pages] },
       document: composed,
       layout: frozenLayoutOf(composed, definition),
       problems: [...problems, ...(request.maps ? overlaps(composition) : [])].map(

@@ -12,7 +12,7 @@ import {
   type Period,
   type SvgNode,
 } from '@mapstudio/core';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { definitionOf, freeBlock, textBlock } from '../editor/testing.ts';
 import { type ComposeInput, compose } from './compose.ts';
 import type { EntityPlace, SeenMap } from './maps.ts';
@@ -77,6 +77,7 @@ type Given = {
 async function composed(
   blocks: Block[],
   { maps = seen(), entity = null, about = entity?.entity ?? null, others = {}, period }: Given = {},
+  composer = compose,
 ) {
   const definition = definitionOf(...blocks);
   const input: ComposeInput = {
@@ -89,7 +90,7 @@ async function composed(
     maps: new Map([...(maps ? [['m', maps] as const] : []), ...Object.entries(others)]),
     place: entity,
   };
-  const composition = await compose(input, fakeMeasurer().measurer, null);
+  const composition = await composer(input, fakeMeasurer().measurer, null);
   computedDocumentSchema.parse(composition.document);
   const shown = composition.document.pages[0]?.blocks as ComputedBlock[];
   const of = (id: string) => shown.find((block) => block.id === id);
@@ -232,6 +233,35 @@ test('a locator that could not be read is told, wherever the author has put the 
   const none = await composed(chosen, { entity: place({ area: null, shapes: null }) });
   expect(none.problems).toEqual([]);
 });
+test('without the file of the filters or of the locator, the map says so, and its filtered layer stays empty', async () => {
+  const missing = () => {
+    throw new Error('not loaded');
+  };
+  vi.resetModules();
+  vi.doMock('@mapstudio/map/where', missing);
+  vi.doMock('./locator.ts', missing);
+  try {
+    const { compose: again } = await import('./compose.ts');
+    const filters = [{ field: 'CODE', test: { is: 'entity' as const } }];
+    const maps = seen({ layers: [layer('Zones', DATED)] });
+    const filtered = [mapBlock({ layers: [setting('Zones', { filters })] }), sources('Relevé')];
+    const lost = await composed(filtered, { maps, entity: place() }, again);
+    expect(lost.wheres.get('m')).toEqual({});
+    expect(lost.problems).toMatchObject([
+      { block: 'm', kind: 'error', detail: expect.stringContaining('chargées') },
+      { block: 'm', kind: 'annotation', detail: expect.stringContaining('localisation') },
+    ]);
+    expect(decorWords(lost.decor)).toContain('Zones');
+    // Neither filters nor locator: nothing is missing.
+    const decor = { legend: 'below', scaleBar: true, north: true, locator: false } as const;
+    const plain = await composed([mapBlock({ decor }), sources('Relevé')], { maps, entity: place() }, again);
+    expect(plain.problems).toEqual([]);
+  } finally {
+    vi.doUnmock('@mapstudio/map/where');
+    vi.doUnmock('./locator.ts');
+    vi.resetModules();
+  }
+});
 const OLD = { legend: 'none', scaleBar: false, north: false, locator: false } as const;
 const EXTENT = { x: 0, y: 0, wkid: 3857, scale: 500_000 };
 const ZONES = 'https://maps.example/rest/services/Zones/FeatureServer/0';
@@ -297,6 +327,60 @@ test('the settings of the layers make the legend, and say what is missing', asyn
     },
   );
   expect(decorWords(back.decor)).toContain('Zones');
+});
+
+test('a layer whose group is hidden is not in the legend', async () => {
+  const layers = [
+    layer('Groupe', { geometry: null }),
+    layer('Zones', { ...DATED, group: 'Groupe', isOn: true }),
+  ];
+  const wordsWith = async (visible: boolean | null) =>
+    decorWords(
+      (
+        await composed([mapBlock({ layers: [setting('Groupe', { visible }, null)] }), sources('Relevé')], {
+          maps: seen({ layers }),
+        })
+      ).decor,
+    );
+  expect(await wordsWith(null)).toContain('Zones');
+  expect(await wordsWith(false)).not.toContain('Zones');
+});
+test('a legend tells what is at the limit of its scales, wherever the map is', async () => {
+  const symbol = { type: 'picture', columns: 1, rows: 1, pixels: '/wAA/w==', outline: '' };
+  const wrong: unknown[] = [];
+  // Not random twice: a failure can be tried again.
+  let seed = 7;
+  const random = (from: number, to: number) => {
+    seed = (seed * 16_807) % 2_147_483_647;
+    return from + ((to - from) * seed) / 2_147_483_647;
+  };
+  for (let i = 0; i < 200; i++) {
+    const scale = Math.round(random(500, 2_000_000));
+    const extent = { x: 0, y: random(-8e6, 8e6), wkid: 3857, scale };
+    for (const [beside, isTold] of [
+      [1, true],
+      [1.0001, true],
+      [0.9999, false],
+    ] as const) {
+      const [max, min] = [scale * beside, scale / beside];
+      for (const scales of [{ max }, { min }]) {
+        const own = layer('Zones', {}, { type: 'simple', symbol: { ...symbol, scales } });
+        const whole = layer('Zones', { scales: { min: null, max: null, ...scales } });
+        for (const one of [own, whole]) {
+          const { decor } = await composed([mapBlock({ extent })], { maps: seen({ layers: [one] }) });
+          if (Boolean(decorWords(decor)?.includes('Zones')) !== isTold) wrong.push([extent, scales]);
+        }
+      }
+    }
+  }
+  expect(wrong).toEqual([]);
+});
+test('a symbol that the SDK drew is a picture in the document', async () => {
+  const symbol = { type: 'picture', columns: 1, rows: 1, pixels: '/wAA/w==', outline: '' };
+  const maps = seen({ layers: [{ ...layer('Zones'), original: { type: 'simple', symbol } }] });
+  const { decor } = await composed([mapBlock({})], { maps });
+  expect(JSON.stringify(decor?.content)).toContain('"tag":"image"');
+  expect(decorWords(decor)).toContain('Zones');
 });
 test('the filters follow the page, and one that cannot be written leaves its layer empty, and says so', async () => {
   const filters = [

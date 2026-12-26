@@ -33,7 +33,7 @@ const ZONE_A = { level: 'zone', code: 'A' };
 function toolsOf(changes: Partial<Tools> = {}): Tools {
   let count = 0;
   return {
-    ...{ settings, entities: new Map([['e1', ZONE_A]]), facts: new Map() },
+    ...{ settings, entities: new Map([['e1', ZONE_A]]), facts: new Map(), page: 0 },
     newId: () => `new-${++count}`,
     settle: ({ definition }) => definition,
     ...changes,
@@ -208,5 +208,32 @@ describe('the settings of the page', () => {
     expect(pageOf(next).blocks).toHaveLength(pageOf(base).blocks.length);
     // Already so.
     expect(applierOf(action, next, toolsOf())).toEqual({ refused: 'impossible' });
+  });
+});
+
+describe('with several pages', () => {
+  const pages = parseDefinition({
+    ...base,
+    pages: [
+      base.pages[0],
+      { id: 'page-2', blocks: [dataBlock('chart', 'second-1', REPAIRS)] },
+      { id: 'page-3', blocks: [textBlock('third-1', 'banner', 0)] },
+    ],
+  });
+  it('a whole page takes the place of the one shown: the title and the other pages stay', () => {
+    const { recipe, blocks } = applied(create(), pages, toolsOf({ page: 1 }));
+    const next = parseDefinition(edit(pages, recipe).next);
+    expect(next.pages[1]?.id).toBe('page-2');
+    expect(next.pages[1]?.blocks.map(({ id }) => id)).toEqual(blocks);
+    expect(blocks).not.toContain('second-1');
+    expect([next.pages[0], next.pages[2]]).toEqual([pages.pages[0], pages.pages[2]]);
+    expect(next.title).toEqual(pages.title);
+  });
+  it('the period names the blocks of every page that follow it', () => {
+    const period = { kind: 'year', year: 2023 } as const;
+    expect(applied({ do: 'set-period', target: 'page', period }, pages).blocks).toEqual([
+      'main-1',
+      'second-1',
+    ]);
   });
 });

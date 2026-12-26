@@ -172,14 +172,95 @@ test('a layer that is not drawn has no legend, one that cannot be read has its n
   expect(legend({ visible: false })).toBeNull();
   expect(legend({ opacity: 0 })).toBeNull();
   expect(legend({}, { problem: 'forbidden' })).toBeNull();
-  const picture = { type: 'simple', symbol: { type: 'esriPMS' } };
-  for (const geometry of ['point', 'line', 'polygon', null])
-    expect(legend({ style: null }, { geometry }, picture)).toMatchObject({
-      ...{ title: 'Zones', entries: [{ kind: 'swatch', label: '' }] },
+  // A symbol of our own would tell a colour that the map does not have.
+  const drawings = [
+    { type: 'simple', symbol: { type: 'esriPMS' } },
+    {
+      ...{ type: 'uniqueValue', field1: 'kind' },
+      uniqueValueInfos: ['a', 'b'].map((value) => ({
+        ...{ value, label: value },
+        symbol: { type: 'CIMSymbolReference', symbol: { type: 'CIMPointSymbol', symbolLayers: [] } },
+      })),
+    },
+    null,
+  ];
+  for (const drawing of drawings)
+    expect(legend({ style: null }, { geometry: 'point' }, drawing)).toEqual({
+      ...{ title: 'Zones', layer: 'Zones' },
+      entries: [{ kind: 'note', label: 'symboles non repris dans cette légende' }],
     });
   // As the service writes it, with what draws nothing.
   const served = { ...LIMITS_10_20_40, defaultSymbol: null, authoringInfo: { type: 'classedColor' } };
   expect(legend({ style: null }, {}, served)?.entries).toHaveLength(4);
+});
+
+// A red dot, then nothing.
+const PICTURE = { type: 'picture', columns: 2, rows: 1, pixels: '/wAA/wAAAAA=', outline: '' };
+const readDrawing = (original: unknown, scale: number | null = null) =>
+  legendOf(
+    { setting: { ...withRenderer(LIMITS_10_20_40), style: null }, facts: ZONES, original },
+    DEFAULT_THEME,
+    scale,
+    (_, opacity) => ({ width: 1, height: 1, href: `${opacity}` }),
+  );
+test('a symbol that only the SDK draws is told by its picture', () => {
+  const infos = Array.from({ length: 12 }, (_, i) => ({ value: `${i}`, label: `${i}`, symbol: PICTURE }));
+  const kinds = { type: 'uniqueValue', field1: 'kind', uniqueValueInfos: infos };
+  const [first, ...rest] = readDrawing(kinds)?.entries ?? [];
+  expect(first).toEqual({
+    kind: 'swatch',
+    label: '0',
+    symbol: { type: 'picture', image: { width: 1, height: 1, href: '1' } },
+  });
+  expect(rest).toHaveLength(9);
+  expect(rest.at(-1)).toEqual({ kind: 'note', label: 'et 3 autres valeurs' });
+});
+test('a picture that would not say the truth, or is not one, gives way to a note', () => {
+  const note = [{ kind: 'note', label: 'symboles non repris dans cette légende' }];
+  const simple = { type: 'simple', symbol: PICTURE };
+  const kinds = {
+    ...{ type: 'uniqueValue', field1: 'kind' },
+    uniqueValueInfos: [{ value: 'a', symbol: PICTURE }],
+  };
+  expect(readDrawing({ ...simple, visualVariables: [sizeInfo] })?.entries).toEqual(note);
+  expect(readDrawing({ ...kinds, visualVariables: [colorInfo] })?.entries).toEqual(note);
+  for (const changes of [{ columns: 3 }, { pixels: 'x' }, { rows: 1000 }, { url: 'https://example.org' }])
+    expect(readDrawing({ ...simple, symbol: { ...PICTURE, ...changes } })?.entries).toEqual(note);
+  // The scale of colours says all of it.
+  expect(readDrawing({ ...simple, visualVariables: [colorInfo] })?.entries).toMatchObject([{ kind: 'ramp' }]);
+});
+test('a picture that the map does not draw at its scale is not told', () => {
+  const near = { ...PICTURE, scales: { min: null, max: 50_000 } };
+  const far = { ...PICTURE, scales: { min: 50_000, max: null } };
+  const simple = { type: 'simple', symbol: near };
+  for (const original of [simple, { ...simple, visualVariables: [{ ...colorInfo }] }]) {
+    expect(readDrawing(original, 50_001)).toBeNull();
+    for (const scale of [50_000, 1000, null]) expect(readDrawing(original, scale)?.entries).toHaveLength(1);
+  }
+  const labels = (original: unknown, scale: number) =>
+    readDrawing(original, scale)?.entries.map(({ kind, ...entry }) => 'label' in entry && entry.label);
+  const uniqueValueInfos = ['a', 'b', 'c'].map((value) => ({ value, symbol: value === 'a' ? near : far }));
+  const kinds = {
+    type: 'uniqueValue',
+    field1: 'kind',
+    uniqueValueInfos,
+    defaultSymbol: near,
+    defaultLabel: 'z',
+  };
+  expect([1000, 400_000].map((scale) => labels(kinds, scale))).toEqual([
+    ['a', 'z'],
+    ['b', 'c'],
+  ]);
+  const classBreakInfos = [near, far].map((symbol, i) => ({ classMaxValue: i + 1, symbol }));
+  const classes = {
+    type: 'classBreaks',
+    field: 'rate',
+    minValue: 0,
+    classBreakInfos,
+    defaultSymbol: far,
+    defaultLabel: 'z',
+  };
+  expect([1000, 400_000].map((scale) => labels(classes, scale))).toEqual([['de 0 à 1'], ['de 1 à 2', 'z']]);
 });
 
 // ---- The drawings that our own styles make.
@@ -396,7 +477,8 @@ test('whatever is drawn, the legend says it', () => {
         near(from, start, classMaxValue - start);
         near(to, classMaxValue, classMaxValue - start);
         end = classMaxValue;
-        if (!color && symbol.color) expect(swatches[i]?.symbol.color).toEqual([...over(symbol.color), 255]);
+        if (!color && symbol.color)
+          expect(swatches[i]?.symbol).toMatchObject({ color: [...over(symbol.color), 255] });
       });
     }
   }

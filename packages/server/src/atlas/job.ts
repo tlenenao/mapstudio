@@ -16,6 +16,7 @@ import {
   parseDefinition,
   planAtlas,
   serviceDefinition,
+  undrawnIn,
 } from '@mapstudio/core';
 import { createDataClient, createTrust } from '@mapstudio/data';
 import type { Kysely } from 'kysely';
@@ -85,6 +86,7 @@ export const atlasKind =
     if ((await exportsToday(author, deps)) >= (await quotas.of(author, 'exports')))
       throw new JobFailed('export-quota');
     const definition = await baseOf(database, author, plan);
+    if (undrawnIn(definition)) throw new JobFailed('pages');
     const drawn = pageIn(definition).blocks.flatMap(({ id, type }) => (type === 'map' ? [id] : []));
     const { prints = [] } = plan;
     // The author agreed to these ones.

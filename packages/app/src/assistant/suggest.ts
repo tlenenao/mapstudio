@@ -24,6 +24,8 @@ import { type Names, named } from './names.ts';
 export type Suggestion = { label: string; actions: readonly Action[] };
 export type SuggestInput = {
   definition: Definition;
+  /** From 0, the page shown. */
+  page: number;
   selection: readonly string[];
   results: ReadonlyMap<string, BlockData>;
   settings: Pick<AppSettings, 'subjects' | 'indicators' | 'zonings' | 'thresholds'>;
@@ -100,6 +102,7 @@ function comparisonFor(block: DataBlock, data: BlockData | undefined, tools: Nam
 /** At most four, by rules alone, always in the same order: for when no model answers. */
 export function suggestionsFor({
   definition,
+  page,
   selection,
   results,
   settings,
@@ -109,7 +112,7 @@ export function suggestionsFor({
 }: SuggestInput): readonly Suggestion[] {
   const { subjects } = settings;
   const { entity, period, format } = definition.parameters;
-  const { blocks } = pageOf(definition);
+  const { blocks } = pageOf(definition, page);
   const chosen = blocks.filter(({ id }) => selection.includes(id));
   const [only] = chosen;
   const compared = (selection.length > 0 ? chosen : blocks).filter(

@@ -4,7 +4,7 @@ import { MapError } from './errors.ts';
 import type { AnyLayer } from './facts.ts';
 import { finished, type PrintRequest, parametersOf, printError, tokenless } from './print.ts';
 import { renewCredentials } from './session.ts';
-import { drawn, type OpenMap, viewOf, within } from './view.ts';
+import { drawn, type OpenMap, shownBy, viewOf, within } from './view.ts';
 
 export type TemplateRequest = Pick<PrintRequest, 'widthMm' | 'heightMm' | 'url'>;
 type Range = { minScale: number; maxScale: number };
@@ -64,7 +64,9 @@ export function templateOf(map: OpenMap, request: TemplateRequest, signal: Abort
       parametersOf(map, { ...request, dpi: 300, format: 'pdf' }),
       service,
     );
-    const written = tokenless(finished(String(Web_Map_as_JSON))) as { operationalLayers?: WrittenLayer[] };
+    const written = tokenless(finished(String(Web_Map_as_JSON), shownBy(map).labels)) as {
+      operationalLayers?: WrittenLayer[];
+    };
     const found = new Set<string>();
     for (const layer of written.operationalLayers ?? []) {
       const id = String(layer.id ?? '');

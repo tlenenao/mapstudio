@@ -33,13 +33,13 @@ const marks = (page: Page) => preview(page).locator('[data-mark]');
 test.beforeEach(({ portal }) => {
   portal.tables[LAYER] = ROWS;
 });
-async function open(page: Page) {
-  await page.goto(HOLDER);
+async function open(page: Page, address = HOLDER, before = 'kpi ready | chart ready') {
+  await page.goto(address);
   await signIn(page);
   // The address of the test page belongs to another document.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page introuvable');
-  await page.goto(HOLDER);
-  await expect(page.getByTestId('before')).toHaveText('kpi ready | chart ready');
+  await page.goto(address);
+  await expect(page.getByTestId('before')).toHaveText(before);
 }
 
 test('three actions, one of them refused: the two others are shown on the page', async ({ page }, info) => {
@@ -59,6 +59,16 @@ test('three actions, one of them refused: the two others are shown on the page',
   await info.attach('preview', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
   await press(page, 'Annuler');
   await expect(preview(page)).toHaveCount(0);
+});
+
+test('of two pages, the one shown is drawn, and every change is counted', async ({ page }) => {
+  await open(page, `${HOLDER}?page=1`, 'first ready | kpi ready | chart ready');
+  await press(page, 'Trois actions');
+  await settled(page);
+  await expect(marks(page)).toHaveText(['Modifié', 'Modifié', 'Ajouté']);
+  await expect(preview(page).locator('[data-block="first"]')).toHaveCount(0);
+  await expect(page.getByTestId('changes')).toHaveText('first 100 → 60 | kpi 100 → 60 | chart 100 → 60');
+  await expectAccessible(page);
 });
 
 test('another form asks nothing of the layer', async ({ page, portal }) => {

@@ -1,4 +1,4 @@
-import type { ComputedDocument, ComputedPage } from '@mapstudio/core';
+import type { ComputedDocument } from '@mapstudio/core';
 import { useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -22,12 +22,12 @@ export default function Render() {
     });
     const draw = async (computed: ComputedDocument, layer?: Layer, marks = 0) => {
       failure = null;
-      const page = computed.pages[0] as ComputedPage;
       // The application stops such an export. Printed, the block would be over both maps, without a word.
-      const conflicts = layer ? layersOf(page).conflicts : [];
+      const conflicts = layer ? computed.pages.flatMap((page) => layersOf(page).conflicts) : [];
       if (conflicts.length > 0) throw new Error(`Between two maps: ${conflicts.join(', ')}`);
+      const blocks = computed.pages.flatMap((page) => page.blocks);
       const drawings = new Map(
-        page.blocks.flatMap(({ id, content }) => {
+        blocks.flatMap(({ id, content }) => {
           const file = content.kind === 'map' && computed.files.find((file) => file.id === content.files.svg);
           if (!file) return [];
           // Never released: the page goes with its export.
@@ -37,17 +37,21 @@ export default function Render() {
       );
       flushSync(() =>
         root.render(
-          <PageView
-            page={page}
-            document={computed}
-            edges="trim"
-            {...(marks > 0 && printerSheet(page, computed, marks))}
-            // The layer above is laid over it.
-            {...(layer === 'above' && { under: null })}
-            printing
-            layer={layer}
-            drawings={drawings}
-          />,
+          computed.pages.map((page, i) => (
+            <PageView
+              key={i}
+              page={page}
+              document={computed}
+              number={i + 1}
+              edges="trim"
+              {...(marks > 0 && printerSheet(page, computed, marks))}
+              // The layer above is laid over it.
+              {...(layer === 'above' && { under: null })}
+              printing
+              layer={layer}
+              drawings={drawings}
+            />
+          )),
         ),
       );
       if (failure) throw (failure as { error: unknown }).error;

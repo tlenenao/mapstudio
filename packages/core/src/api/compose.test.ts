@@ -7,7 +7,15 @@ const request: ComposeRequest = {
   metadata: { author: 'Zoé Exemple', date: '2026-01-15T10:00:00.000Z', revision: 1 },
   results: [],
   about: {
-    indicators: [{ ref: 'repairs@1', name: 'Réparations', sentence: null, dimensions: [] }],
+    indicators: [
+      {
+        ref: 'repairs@1',
+        name: 'Réparations',
+        definition: 'Réparations terminées.',
+        sentence: null,
+        dimensions: [],
+      },
+    ],
     ...{ subjects: [], entityName: null, licences: [], defaultLicence: null },
   },
 };

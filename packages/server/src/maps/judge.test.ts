@@ -1,9 +1,11 @@
 import {
   type Definition,
   type Indicator,
+  type Label,
   type LayerFilter,
   type LayerPolicy,
   type LayerSetting,
+  labelingInfoOf,
   neutralLayer,
   newDefinition,
   newMapBlock,
@@ -75,16 +77,21 @@ type Given = {
   isAtlas?: boolean;
   usual?: object;
   now?: string;
+  /** The same map, on this page of four with four maps each. */
+  page?: number;
 };
+const PAGES = [0, 1, 2, 3].map((page) => [0, 1, 2, 3].map((map) => `map-${page}-${map}`));
+const EMPTY = JSON.stringify({ operationalLayers: [] });
 async function judged(operationalLayers: unknown[], given: Given = {}, more: object = {}): Promise<string> {
   const { webMap = WEB_MAP, webmap = ITEM, layers = [], source = { from: 'web-map' } } = given;
   const block = newMapBlock('map', { mode: 'grid', slot: 'main', order: 0, span: null }, webmap);
   const definition: Definition = {
     ...newDefinition('page'),
-    pages: [
-      { id: 'page', blocks: [{ ...block, layers, basemap: { source, opacity: 1, grey: false } as never }] },
-    ],
   };
+  const map = { ...block, layers, basemap: { source, opacity: 1, grey: false } as never };
+  const ids = given.page === undefined ? [['map']] : PAGES;
+  definition.pages = ids.map((page, i) => ({ id: `page-${i}`, blocks: page.map((id) => ({ ...map, id })) }));
+  const at = PAGES[given.page ?? 0]?.[3] ?? '';
   definition.parameters.entity = { level: 'zone', code: "Z'1" };
   const policies = (given.policies ?? []).map((one) => ({
     ...{ id: 'p', version: 1, layer: TOOLS, types: null, palettes: null, size: null, labelFields: null },
@@ -97,7 +104,7 @@ async function judged(operationalLayers: unknown[], given: Given = {}, more: obj
     { protection: async () => ({ indicators, policies, isWhole: true }) } as unknown as Parameters<
       typeof createJudge
     >[0],
-    config.deployment,
+    { ...config.deployment, maps: { ...config.deployment.maps, labelFonts: ['Noto Sans'] } },
     () => new Date(given.now ?? '2026-01-15T10:00:00Z'),
   );
   const seeMap = async (item: string) => webMapOf(item === ITEM ? webMap : (given.usual ?? null));
@@ -106,12 +113,16 @@ async function judged(operationalLayers: unknown[], given: Given = {}, more: obj
     await judge.forExport(
       { log: { warn() {} }, seeMap } as unknown as Parameters<typeof judge.forExport>[0],
       definition,
-      [{ block: 'map', template }],
+      given.page === undefined
+        ? [{ block: 'map', template }]
+        : PAGES.flat().map((block) => ({ block, template: block === at ? template : EMPTY })),
       { isAtlas: given.isAtlas ?? false },
     );
     return 'passes';
   } catch (error) {
-    return (error as { body: { kind: string } }).body.kind;
+    const { kind, block } = (error as { body: { kind: string; block: string } }).body;
+    expect(block).toBe(given.page === undefined ? 'map' : at);
+    return kind;
   }
 }
 const plain = { id: 'plain', layerType: 'ArcGISFeatureLayer', url: TOOLS };
@@ -414,4 +425,51 @@ test('a map that the Portal does not show is judged alone', async () => {
   expect(await judged([{ ...plain, popupInfo: {} }], { webMap })).toBe('label');
   expect(await judged([labelled({ labelExpression: '[secret]' })], { webMap, ...NAMES })).toBe('label');
   expect(await judged([plain], { webMap, hidden: [REPAIRS] })).toBe('map-not-seen');
+});
+
+test.each([0, 1, 2, 3])(
+  'sixteen maps on four pages: that of page %s is judged as an only one',
+  async (page) => {
+    expect(await judged([plain, kept(KEPT)], { page })).toBe('passes');
+    expect(await judged([kept('1=1')], { page })).toBe('filter');
+    expect(await judged([{ ...plain, url: REPAIRS }], { page })).toBe('other-layer');
+  },
+);
+
+const LABEL: Label = {
+  ...{
+    text: { from: 'field', field: 'Full "name"' },
+    font: 'Noto Sans',
+    bold: false,
+    size: 9,
+  },
+  ...{ color: '#000000', halo: null, placement: 'auto', scales: { min: null, max: null }, once: false },
+};
+test('the labels that the page writes are printed as it writes them', async () => {
+  const setting = (labels: LayerSetting['labels']) => ({
+    layers: [{ ...neutralLayer('plain', TOOLS), labels }],
+  });
+  const written = labelingInfoOf(LABEL, 'point', 2) as object[];
+  const other = { labelExpressionInfo: { expression: '$feature.secret' } };
+  expect(await judged([labelled(...written)], setting(LABEL))).toBe('passes');
+  expect(await judged([{ ...plain, showLabels: false }], setting(LABEL))).toBe('passes');
+  expect(await judged([labelled(other)], setting(LABEL))).toBe('label');
+  expect(await judged([labelled(...written, other)], setting(LABEL))).toBe('label');
+  expect(await judged([labelled({ labelExpression: '[secret]' })], setting(LABEL))).toBe('label');
+  const arcade: Label = { ...LABEL, text: { from: 'arcade', expression: 'Upper($feature.name)' } };
+  expect(await judged([labelled(...(labelingInfoOf(arcade, 'point') as object[]))], setting(arcade))).toBe(
+    'passes',
+  );
+  // None at all.
+  expect(await judged([{ ...labelled(...written), showLabels: false }], setting('none'))).toBe('passes');
+  expect(await judged([labelled(...written)], setting('none'))).toBe('label');
+  // Those of the web map, or of its service.
+  expect(await judged([labelled(other)], setting(null))).toBe('passes');
+});
+test('a legend tells nothing more than its layers', async () => {
+  const legend = (id: string) => ({
+    layoutOptions: { legendOptions: { operationalLayers: [{ id }] } },
+  });
+  expect(await judged([plain], {}, legend('plain'))).toBe('passes');
+  expect(await judged([plain], {}, legend('hidden'))).toBe('other-layer');
 });

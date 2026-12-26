@@ -43,6 +43,12 @@ test('takes the version of Ghostscript that the image holds', () => {
   const [, version] = /ghostscript-([\d.]+)\.tar/.exec(dockerfile);
   assert.ok(check({ MIT: [mit] }).stdout.includes(`\nghostscript ${version} `));
 });
+test('takes the version of the font of the labels of maps', () => {
+  const [, version] = /Noto Sans ([\d.]+),/.exec(
+    readFileSync(join(import.meta.dirname, 'glyphs.mjs'), 'utf8'),
+  );
+  assert.ok(check({ MIT: [mit] }).stdout.includes(`\nnoto-sans ${version} OFL-1.1\n`));
+});
 test('takes the version of the pictograms that is installed', () => {
   const manifest = readFileSync(join(import.meta.dirname, '../package.json'), 'utf8');
   const version = JSON.parse(manifest).devDependencies['lucide-static'];

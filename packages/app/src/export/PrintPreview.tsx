@@ -1,4 +1,4 @@
-import { type ComputedBlock, MARKS, pageOf } from '@mapstudio/core';
+import { type ComputedBlock, MARKS } from '@mapstudio/core';
 import { Button, Dialog } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { blockOf, nameOf } from '../editor/announce.ts';
@@ -8,6 +8,7 @@ import type { PageMaps } from '../map/useMaps.ts';
 import type { Composition } from '../page/compose.ts';
 import { PageView } from '../page/PageView.tsx';
 import { printerSheet } from '../page/printer-sheet.tsx';
+import { pagesTexts } from '../texts/pages.ts';
 import { printTexts } from '../texts/print.ts';
 import { texts } from '../texts.ts';
 import { adviceOf } from './advice.ts';
@@ -17,6 +18,11 @@ import styles from './print-preview.module.css';
 const say = printTexts.preview;
 // Before the page is asked for again, when a map is still being drawn.
 const PAUSE = 100;
+const mapsOf = ({ definition }: Composition) =>
+  definition.pages.flatMap(({ blocks }) => blocks.flatMap(({ id, type }) => (type === 'map' ? [id] : [])));
+/** The number of the page of a block, from 1. */
+const numberOf = ({ pages }: Composition['definition'], id: string) =>
+  pages.findIndex(({ blocks }) => blocks.some((block) => block.id === id)) + 1;
 /** What the print service gave of a map. Undefined: nothing yet. */
 type Received = { url: string } | { failure: string } | undefined;
 
@@ -52,7 +58,7 @@ function PrintedMap({
   );
 }
 
-/** The page as it will be printed: its maps come from the print service. Nothing can be changed here. */
+/** The pages as they will be printed: their maps come from the print service. Nothing can be changed here. */
 export default function PrintPreview({
   composition,
   maps,
@@ -70,7 +76,7 @@ export default function PrintPreview({
   // Until the closing: another opening prints again, and so does an export, whose files are not these ones.
   const kept = useRef<KeptPrints>(new Map());
   const { definition, document } = composition;
-  const ids = pageOf(definition).blocks.flatMap(({ id, type }) => (type === 'map' ? [id] : []));
+  const ids = mapsOf(composition);
   useEffect(() => {
     if (!maps) return;
     const stop = new AbortController();
@@ -100,20 +106,23 @@ export default function PrintPreview({
       }
     };
     // Rejects only once cancelled.
-    for (const { id, type } of pageOf(composition.definition).blocks)
-      if (type === 'map') ask(id).catch(() => {});
+    for (const id of mapsOf(composition)) ask(id).catch(() => {});
     return () => {
       stop.abort();
       for (const url of urls) URL.revokeObjectURL(url);
     };
   }, [composition, maps]);
 
-  const [page] = document.pages;
+  const { pages } = document;
+  const tell = (id: string, problem: string, page = numberOf(definition, id)) => {
+    const block = blockOf(definition, id);
+    const said = block ? texts.editor.problem(nameOf(block), problem) : problem;
+    return pages.length > 1 && page > 0 ? texts.export.onPage(page, said) : said;
+  };
   const received = prints?.of === composition ? prints.byId : null;
   const failures = ids.flatMap((id) => {
     const one = received?.get(id);
-    const block = blockOf(definition, id);
-    return one && 'failure' in one && block ? [texts.editor.problem(nameOf(block), one.failure)] : [];
+    return one && 'failure' in one ? [tell(id, one.failure)] : [];
   });
   // The same judge as the export, so that a page told ready is never refused there.
   const { blocking } = preflight(
@@ -122,12 +131,9 @@ export default function PrintPreview({
     undefined,
     maps?.prints.problemsOf(composition) ?? [],
   );
-  const refused = blocking.flatMap((problem) => {
-    if (problem.kind === 'loading') return [];
-    const block = blockOf(definition, problem.block);
-    const advice = adviceOf(problem);
-    return [block ? texts.editor.problem(nameOf(block), advice) : advice];
-  });
+  const refused = blocking.flatMap((problem) =>
+    problem.kind === 'loading' ? [] : [tell(problem.block, adviceOf(problem), problem.page)],
+  );
   // Some are told by both: the map that cannot be printed, and its print.
   const told = [...new Set([...refused, ...failures])];
   const isWaiting = blocking.some(({ kind }) => kind === 'loading') || ids.some((id) => !received?.has(id));
@@ -162,8 +168,12 @@ export default function PrintPreview({
       </p>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, also from the keyboard. */}
       <section className={styles.page} aria-label={say.page} tabIndex={0}>
-        <div className={isGrey ? styles.grey : ''}>
-          {page && (
+        {pages.map((page, i) => (
+          <div
+            key={definition.pages[i]?.id}
+            {...(pages.length > 1 && { role: 'group', 'aria-label': pagesTexts.place(i + 1, pages.length) })}
+            className={isGrey ? styles.grey : ''}
+          >
             <PageView
               page={page}
               document={document}
@@ -180,8 +190,8 @@ export default function PrintPreview({
                 ) : null
               }
             />
-          )}
-        </div>
+          </div>
+        ))}
       </section>
     </Dialog>
   );

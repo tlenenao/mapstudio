@@ -18,12 +18,16 @@ const layerFactsSchema: z.ZodType<LayerFacts> = z.strictObject({
   isFiltered: z.exactOptional(z.boolean()),
   sublayers: z.array(text).max(2000).nullable(),
   visible: z.exactOptional(z.boolean()),
+  group: z.exactOptional(text),
+  isOn: z.exactOptional(z.boolean()),
+  added: z.exactOptional(z.literal(true)),
   opacity: z.exactOptional(z.number().min(0).max(1)),
   scales: z.exactOptional(z.strictObject({ min: scale, max: scale })),
   problem: z
     .enum(['forbidden', 'sign-in-needed', 'redirected', 'missing', 'unreachable', 'unsupported'])
     .nullable(),
-});
+  // None is left out, or the map that has it could not be printed.
+} satisfies Record<keyof LayerFacts, z.ZodType>);
 const { x, y, wkid } = mapExtentSchema.shape;
 const size = z.number().min(0);
 export const seenMapSchema = z.strictObject({

@@ -12,6 +12,7 @@ import {
   type LayerFacts,
   neutralLayer,
   newMapBlock,
+  USUAL_BASEMAP,
 } from '@mapstudio/core';
 import { drawn, LOCATED, layerAnswer, ZONES } from '@mapstudio/data/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
@@ -20,7 +21,7 @@ import { ApiFailure } from '../failure.ts';
 import { JobFailed } from '../jobs/store.ts';
 import type { JobRun } from '../jobs/worker.ts';
 import { createJudge } from '../maps/judge.ts';
-import { USUAL_BASEMAP, webMapOf } from '../maps/web-map.ts';
+import { webMapOf } from '../maps/web-map.ts';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
 import { chart, kpi, layersOf, pageWith, ZONINGS } from '../testing/figures.ts';
 import { config } from '../testing/service.ts';
@@ -240,6 +241,12 @@ describeWithDatabase('the atlas of a page', () => {
     render = () => (failures-- > 0 ? new Response(null, { status: 500 }) : null);
     expect(await atlasKind(deps())(runOf(definition))).toHaveProperty('file');
     expect(joined[0]?.body.match(/\[/g)).toHaveLength(6);
+  });
+  test('refused before any page: a model of several pages, none of which is chosen in silence', async () => {
+    const definition = model();
+    definition.pages.push({ id: 'page-2', blocks: [] });
+    expect(await failureOf(atlasKind(deps())(runOf(await stored(definition))))).toEqual(['pages', undefined]);
+    expect(composed).toEqual([]);
   });
   test('refused before any page: a code that is not in the list, another revision, the quota', async () => {
     const definition = await stored(model());

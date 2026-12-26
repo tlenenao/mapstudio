@@ -68,3 +68,16 @@ test('a page made before the skins keeps one colour for all', () => {
   const results = new Map([['b', shown]]);
   expect(ranked(definition, results)).toBe(results);
 });
+test('one indicator has one colour in all the pages', () => {
+  const definition = themed('editorial@1', chart('a', 'repairs@1', 'main'));
+  definition.pages.push({
+    id: 'page-2',
+    blocks: [chart('b', 'delay@1', 'main'), chart('c', 'repairs@1', 'main', 1)],
+  });
+  const results = ranked(definition, new Map(['a', 'b', 'c'].map((id) => [id, shown])));
+  expect([...results].map(([id, { rank }]) => [id, rank])).toEqual([
+    ['a', 0],
+    ['b', 1],
+    ['c', 0],
+  ]);
+});

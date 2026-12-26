@@ -1,4 +1,5 @@
 import { inflateSync } from 'node:zlib';
+import { MAX_PAGES } from '@mapstudio/core';
 import {
   PDFArray,
   type PDFContext,
@@ -11,12 +12,18 @@ import {
 } from 'pdf-lib';
 import { failure } from '../failure.ts';
 
-// Characters, for all the drawings of a file. The largest real page holds 1.9 million.
+// Characters, for all the drawings of a page. The largest real one holds 1.9 million.
 export const MAX_READ = 20_000_000;
-export const tooLong = () =>
-  failure(
-    422,
-    'The page and its maps hold more than 20 million characters of drawing in all: show fewer objects or layers',
+/** Of the refusals that trying again with fewer maps would only make slower. */
+export const TOO_LONG = 'TOO_LONG';
+/** `page`: from 0, if it is known. */
+export const tooLong = (page?: number) =>
+  Object.assign(
+    failure(
+      422,
+      'The page and its maps hold more than 20 million characters of drawing in all: show fewer objects or layers',
+    ),
+    { code: TOO_LONG, page },
   );
 
 export type Operator = { name: string; operands: { text: string; at: number }[]; start: number; end: number };
@@ -187,7 +194,13 @@ export function isRgbSpace(space: PDFObject | undefined): boolean {
 // Unpacked data is outside the heap, whose limit does not hold it: each stream is unpacked once, and never beyond
 // what is left for its file.
 const texts = new WeakMap<PDFRawStream, string>();
+// Of a file: as many times the limit of a page as it has pages.
 const used = new WeakMap<PDFContext, number>();
+const pagesOf = (context: PDFContext): number => {
+  const tree = dictOf(dictOf(context.lookup(context.trailerInfo.Root))?.lookup(name('Pages')));
+  const count = tree?.lookup(name('Count'));
+  return count instanceof PDFNumber ? Math.min(Math.max(count.asNumber(), 1), MAX_PAGES) : 1;
+};
 const read = (stream: PDFObject | undefined): string => {
   if (!(stream instanceof PDFRawStream)) throw new Error('A drawing is missing');
   const known = texts.get(stream);
@@ -200,7 +213,8 @@ const read = (stream: PDFObject | undefined): string => {
   // What Chromium, `overlay` and Ghostscript write.
   if ((filter && filter !== name('FlateDecode')) || dictOf(parms)?.has(name('Predictor')))
     throw failure(422, 'A drawing is compressed in a way that is not supported');
-  const left = MAX_READ - (used.get(dict.context) ?? 0);
+  const before = used.get(dict.context) ?? 0;
+  const left = Math.min(MAX_READ, MAX_READ * pagesOf(dict.context) - before);
   let data = contents;
   try {
     if (filter) data = inflateSync(contents, { maxOutputLength: Math.max(left, 1) });
@@ -208,15 +222,15 @@ const read = (stream: PDFObject | undefined): string => {
     throw (error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE' ? tooLong() : error;
   }
   if (data.length > left) throw tooLong();
-  used.set(dict.context, MAX_READ - left + data.length);
+  used.set(dict.context, before + data.length);
   const text = Buffer.from(data).toString('latin1');
   texts.set(stream, text);
   return text;
 };
 export type Drawing = { source: string; resources: PDFDict | undefined };
-/** The only page. Its parts are read as if a space was between them. */
-export function pageDrawing(pdf: PDFDocument): Drawing {
-  const { node } = pdf.getPage(0);
+/** `at`: a page, from 0. Its parts are read as if a space was between them. */
+export function pageDrawing(pdf: PDFDocument, at = 0): Drawing {
+  const { node } = pdf.getPage(at);
   const contents = node.Contents();
   const parts =
     contents instanceof PDFArray ? contents.asArray().map((_, i) => contents.lookup(i)) : [contents];
@@ -232,8 +246,35 @@ export const isDrawing = (object: PDFObject | undefined): object is PDFRawStream
   object instanceof PDFRawStream &&
   (object.dict.lookup(name('Subtype')) === name('Form') || object.dict.has(name('PatternType')));
 
-/** Moves the pure black of the page, and of all it draws, to the black ink. */
+/** Refuses at once a page that holds too much, each drawing counted once. */
+function checkLengths(pdf: PDFDocument): void {
+  for (const at of pdf.getPageIndices()) {
+    let total = 0;
+    const seen = new Set<PDFObject>();
+    try {
+      const page = pageDrawing(pdf, at);
+      const left = [page];
+      for (let drawing = left.pop(); drawing; drawing = left.pop()) {
+        total += drawing.source.length;
+        if (total > MAX_READ) throw tooLong();
+        for (const kind of ['XObject', 'Pattern']) {
+          const objects = dictOf(drawing.resources?.lookup(name(kind)));
+          for (const key of objects?.keys() ?? []) {
+            const object = objects?.lookup(key);
+            if (!isDrawing(object) || seen.has(object)) continue;
+            seen.add(object);
+            left.push(drawingOf(object, page));
+          }
+        }
+      }
+    } catch (error) {
+      throw (error as { code?: string }).code === TOO_LONG ? tooLong(at) : error;
+    }
+  }
+}
+/** Moves the pure black of the pages, and of all they draw, to the black ink. */
 export function blackenPdf(pdf: PDFDocument): void {
+  checkLengths(pdf);
   const { context } = pdf;
   const blacken = ({ source, resources }: Drawing) =>
     Buffer.from(
@@ -244,14 +285,18 @@ export function blackenPdf(pdf: PDFDocument): void {
       ),
       'latin1',
     );
-  const page = pageDrawing(pdf);
+  const pages = pdf.getPages().map((_, i) => pageDrawing(pdf, i));
+  const [first] = pages as [Drawing];
   // Each object once, however often it is drawn.
+  // ponytail: a form of a later page, without resources, looks for its colours in those of the first one. Neither
+  // Chromium nor `overlay` writes any.
   for (const [ref, object] of context.enumerateIndirectObjects()) {
     if (!isDrawing(object)) continue;
-    const stream = context.flateStream(blacken(drawingOf(object, page)));
+    const stream = context.flateStream(blacken(drawingOf(object, first)));
     for (const [key, value] of object.dict.entries())
       if (!['Length', 'Filter', 'DecodeParms'].some((own) => key === name(own))) stream.dict.set(key, value);
     context.assign(ref, stream);
   }
-  pdf.getPage(0).node.set(name('Contents'), context.register(context.flateStream(blacken(page))));
+  for (const [i, { node }] of pdf.getPages().entries())
+    node.set(name('Contents'), context.register(context.flateStream(blacken(pages[i] as Drawing))));
 }

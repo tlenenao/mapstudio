@@ -2,19 +2,91 @@
 
 Trois conteneurs : le service, le rendu et PostgreSQL. Il faut Docker 28 ou plus récent.
 
+## Installer
+
+Toutes les commandes se lancent depuis la racine du dépôt.
+
+1. **Déclarer l'application dans le Portal** : ajouter un élément « Application », puis l'enregistrer. Son adresse de redirection est l'adresse publique de MapStudio suivie de `/auth/callback`, par exemple `https://mapstudio.example/auth/callback`. L'identifiant obtenu va dans `OAUTH_CLIENT_ID` ; le secret ne sert pas.
+2. **Créer les deux groupes** de personnes qui publient (voir « Catalogue »). Sans `ADMIN_GROUP_ID` ni `DATA_GROUP_ID`, personne ne peut remplir le catalogue.
+3. **Écrire les réglages**, au moins `DATABASE_PASSWORD`, `PORTAL_URL`, `OAUTH_CLIENT_ID`, `TIME_ZONE`, `TRUSTED_URLS` et les groupes :
+
+   ```sh
+   cp deploy/.env.example deploy/.env
+   ```
+
+4. **Construire et démarrer**, en quelques minutes :
+
+   ```sh
+   docker compose -f deploy/compose.yaml up --build --detach
+   docker compose -f deploy/compose.yaml ps    # trois fois « healthy »
+   ```
+
+5. **Facultatif, et seulement sur une installation encore vide** : le contrôle de bout en bout. Il demande Node (version de `.nvmrc`). Il arrête et fige un instant chaque conteneur, puis sauvegarde la base, l'efface et la restaure : **jamais sur une installation en service**.
+
+   ```sh
+   node scripts/smoke.mjs
+   ```
+
+6. **Publier par un proxy inverse** en HTTPS (section suivante). Sans HTTPS, le navigateur refuse la connexion au Portal, sauf sur la machine même, à `http://127.0.0.1:21000`.
+7. **Remplir le catalogue** : se connecter avec un membre d'un des groupes, ouvrir « Gérer le catalogue » dans la bibliothèque, créer un sujet, puis un indicateur, qu'un essai lit avant sa publication. Recharger la page : « Nouvelle infographie » propose alors ce sujet.
+
+### Un second fichier de composition
+
+Monter un fichier dans un conteneur ou lui donner une variable de plus se fait dans un second fichier, par exemple `deploy/compose.local.yaml`, passé après le premier. **Le donner à chaque commande `up` et `run` de cette page** : sans lui, `up` recrée le conteneur sans ces réglages.
+
 ```sh
-cp deploy/.env.example deploy/.env    # puis renseigner chaque variable
-docker compose -f deploy/compose.yaml up --build --detach
-node scripts/smoke.mjs                # contrôle de bout en bout ; arrête et fige un instant chaque conteneur
+docker compose -f deploy/compose.yaml -f deploy/compose.local.yaml up --build --detach
 ```
 
-`smoke.mjs` sauvegarde aussi la base, l'efface et la restaure : jamais sur une installation en service.
+### Portal signé par une autorité interne
+
+Le service interroge le Portal. Si le certificat du Portal vient d'une autorité interne, le service le refuse : la connexion échoue avec « MapStudio ne répond pas », et son journal dit `UNABLE_TO_VERIFY_LEAF_SIGNATURE` ou `SELF_SIGNED_CERT_IN_CHAIN`. Lui donner le certificat de cette autorité, dans le second fichier :
+
+```yaml
+services:
+  server:
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/mapstudio/authority.pem
+    volumes:
+      - /chemin/authority.pem:/etc/mapstudio/authority.pem:ro
+```
+
+## Proxy inverse
+
+Pour nginx, avec les raisons plus bas :
+
+```nginx
+# Sans la chaîne de requête, où le Portal passe un code.
+log_format sans_requete '$remote_addr [$time_local] $request_method $uri $status $body_bytes_sent';
+server {
+  listen 443 ssl;
+  server_name mapstudio.example;
+  ssl_certificate     /etc/nginx/mapstudio.pem;
+  ssl_certificate_key /etc/nginx/mapstudio.key;
+  access_log /var/log/nginx/access.log sans_requete;
+  client_max_body_size 40m;
+  gzip on;
+  gzip_types application/json;
+  location / {
+    proxy_pass http://127.0.0.1:21000;
+    proxy_read_timeout 90s;
+  }
+  location /auth/callback {
+    proxy_pass http://127.0.0.1:21000;
+    error_log /dev/null crit;
+  }
+  location /api/jobs/return {
+    proxy_pass http://127.0.0.1:21000;
+    error_log /dev/null crit;
+  }
+}
+```
 
 Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TLS, le publie. Le régler pour qu'il reçoive chaque corps en entier avant de le transmettre (`proxy_request_buffering on` pour nginx, sa valeur par défaut) : des clients lents ne retiennent alors ni les 30 Mo de corps que le service accepte à la fois, ni les deux places d'export, dont le corps va jusqu'à 40 Mo chacun. Il faut donc laisser passer des corps de 40 Mo (`client_max_body_size 40m`) et attendre la réponse d'un export plus de 75 s (`proxy_read_timeout 90s`). Il doit aussi prendre la réponse sans attendre le navigateur (`proxy_buffering on`, la valeur par défaut de nginx) : un fichier d'export ou une image qui n'est pas pris en 60 s perd sa connexion. Le proxy doit aussi laisser passer `Accept-Encoding` vers le service et `Content-Encoding` vers le navigateur : le service envoie des fichiers déjà compressés. Les réponses de l'API, elles, ne le sont pas, et les réglages peuvent dépasser 1 Mo avec un long catalogue : les faire compresser par le proxy (`gzip on; gzip_types application/json;` pour nginx).
 
 ## Réglages
 
-`deploy/.env.example` décrit chaque variable. Une valeur refusée arrête le service au démarrage : `docker compose -f deploy/compose.yaml logs server` nomme la variable, jamais sa valeur. `PORTAL_URL`, `TRUSTED_URLS` et `PUBLIC_URLS` commencent par `http://` ou `https://` en minuscules, puis un nom d'hôte ou une adresse IPv4 : la politique de sécurité ne sait pas écrire une adresse IPv6. Écrire l'adresse finale de chaque serveur : l'application ne suit aucune redirection, qui emporterait le jeton de la personne vers une adresse non prévue.
+`deploy/.env.example` décrit chaque variable. Une valeur refusée arrête le service au démarrage : `docker compose -f deploy/compose.yaml logs server` nomme la variable, jamais sa valeur. `PORTAL_URL`, `TRUSTED_URLS` et `PUBLIC_URLS` commencent par `http://` ou `https://` en minuscules (`https://` est nécessaire pour les cartes et les règles des couches), puis un nom d'hôte ou une adresse IPv4 : la politique de sécurité ne sait pas écrire une adresse IPv6. Écrire l'adresse finale de chaque serveur : l'application ne suit aucune redirection, qui emporterait le jeton de la personne vers une adresse non prévue.
 
 Deux listes disent quels serveurs, en plus du Portal, les cartes et les données peuvent lire :
 
@@ -23,7 +95,7 @@ Deux listes disent quels serveurs, en plus du Portal, les cartes et les données
 
 Une adresse ne peut pas être sous les deux listes, ni une liste contenir un dossier de l'autre : le service refuse alors de démarrer et nomme les deux variables. `.env.example` propose les serveurs des fonds de carte publics d'Esri. Une carte dont un serveur n'est dans aucune liste s'ouvre sans la couche de ce serveur, et le dit.
 
-`INDICATORS_FILE` et `DEPLOYMENT_FILE` sont des chemins **dans** le conteneur. Monter ces fichiers par un second fichier de composition, passé après le premier avec `-f` :
+`INDICATORS_FILE` et `DEPLOYMENT_FILE` sont des chemins **dans** le conteneur. Monter ces fichiers par le second fichier de composition :
 
 ```yaml
 services:
@@ -33,6 +105,8 @@ services:
       - /chemin/indicators.json:/etc/mapstudio/indicators.json:ro
 ```
 
+Le service ne lit ces fichiers qu'à son démarrage. Après chaque changement, recréer le conteneur avec les mêmes fichiers de composition, `up --detach --force-recreate --no-deps server` : un simple `restart` peut échouer, car beaucoup d'éditeurs remplacent le fichier monté.
+
 `DEPLOYMENT_FILE` porte ce que le catalogue ne porte pas : les zonages, les licences proposées et celle par défaut, la projection des petites cartes (son numéro ArcGIS), la charte et le réglage des cartes (`maps`). Ce fichier n'a pas de versions : quand les infographies utiliseront les dénominateurs d'un zonage, en changer un ici changera aussi celles qui existent. Partir de [`deployment.example.json`](deployment.example.json), qui décrit un atelier fictif. Chaque partie est facultative. Une erreur arrête le service au démarrage et le journal dit où elle est : `DEPLOYMENT_FILE: invalid at zonings.0.parent.zoning: no such zoning`.
 
 `maps` a quatre parties :
@@ -41,7 +115,7 @@ services:
 | --- | --- |
 | `printUrl` | l'adresse du service d'impression, qui doit être sous l'une des adresses de `TRUSTED_URLS` : il reçoit le jeton de la personne. `null` : celui de l'organisation |
 | `basemap` | l'identifiant de la carte web dont le fond est proposé d'abord. `null` : aucun |
-| `labelFonts` | les polices des étiquettes, installées sur le serveur d'impression **et** servies au navigateur. Vide : pas d'étiquettes |
+| `labelFonts` | les polices des étiquettes, installées sur le serveur d'impression **et** servies au navigateur. L'image avec les cartes sert `"Noto Sans"`, à écrire ainsi, et aucune autre. Vide : pas d'étiquettes |
 | `freeColors` | `true` : chacun choisit ses couleurs, et peut écrire un style à la main pour une couche sans règle |
 
 `PRINTER_ICC_FILE` est le profil ICC, en quatre encres, que demande l'imprimeur. Vide, le PDF pour un imprimeur utilise FOGRA39 (papier couché). C'est un chemin dans le conteneur du **rendu** :
@@ -59,11 +133,11 @@ Un profil illisible, ou qui n'est pas celui d'un imprimeur en quatre encres, n'a
 
 La liste des territoires d'un zonage est lue une fois par ouverture de l'application. Un territoire recodé, renommé ou supprimé dans la couche pendant ce temps n'est vu qu'après un rechargement de la page.
 
-## Cartes
+## Image avec ou sans les cartes
 
 L'image se construit par défaut **sans les cartes** (`MAP_RESOURCES=absent`), et l'image publiée est toujours ainsi : le droit de redistribuer le SDK des cartes n'est pas établi ([ADR-74](../docs/adr/0074-map-sdk-redistribution.md)).
 
-Pour les avoir, mettre `MAP_RESOURCES=included` dans `deploy/.env`, puis construire l'image ici, avec `up --build`. **En choisissant `included`, vous téléchargez `@arcgis/core` et le mettez dans votre image sous votre propre accord-cadre avec Esri, dont vous acceptez les conditions** ; vous acceptez aussi la licence d'amCharts, qui vient avec. Ne transmettez cette image à personne sans avoir vérifié que votre accord le permet. Les mentions sont dans `/usr/share/doc/mapstudio/licenses.txt`, et aussi sous `/sdk/LICENSE.md` pour Esri et `/sdk/amcharts5/LICENSE` pour amCharts. L'image pèse une cinquantaine de mégaoctets de plus et demande une à deux minutes de construction de plus. Prévoir 1,5 Go de mémoire libre pour la construire.
+Pour les avoir, mettre `MAP_RESOURCES=included` dans `deploy/.env`, puis construire l'image ici, avec `up --build`. **En choisissant `included`, vous téléchargez `@arcgis/core` et le mettez dans votre image sous votre propre accord-cadre avec Esri, dont vous acceptez les conditions** ; vous acceptez aussi la licence d'amCharts, qui vient avec. Ne transmettez cette image à personne sans avoir vérifié que votre accord le permet. Les mentions sont dans `/usr/share/doc/mapstudio/licenses.txt`, et aussi sous `/sdk/LICENSE.md` pour Esri et `/sdk/amcharts5/LICENSE` pour amCharts. L'image pèse une cinquantaine de mégaoctets de plus et demande quelques minutes de construction de plus. Les caractères des étiquettes, dessinés à partir de Noto Sans, demandent aussi, pendant la construction seulement, l'image de Playwright (plusieurs gigaoctets) et l'accès à `raw.githubusercontent.com` ; leur licence est sous `/glyphs/LICENSE`. Prévoir 1,5 Go de mémoire libre pour la construire.
 
 ## Catalogue
 
@@ -77,7 +151,7 @@ Avec un seuil, un regroupement qui n'est pas un zonage doit donner la liste de s
 
 **Un `disclosureThreshold` relevé vaut aussi pour les infographies existantes**, dès leur prochaine ouverture : pour une couche, le plus grand seuil publié compte, quelles que soient la version et l'indicateur lus. Un seuil ne baisse donc plus, même en publiant une version sans seuil ou en retirant l'indicateur : vérifier la valeur avant de publier.
 
-Deux choses restent hors d'atteinte : un onglet déjà ouvert garde l'ancien seuil jusqu'à son rechargement, et les fichiers déjà exportés ne changent pas. Une signature donnée pour l'ancien seuil est à revoir (« Cartes »).
+Deux choses restent hors d'atteinte : un onglet déjà ouvert montre l'ancien seuil jusqu'à la prochaine ouverture d'une infographie, mais son export relit les seuils et s'arrête s'ils ont été relevés ; et les fichiers déjà exportés ne changent pas. Une signature donnée pour l'ancien seuil est à revoir (« Règles des couches »).
 
 **Ordre de mise à jour : le service d'abord, l'application ensuite.** L'image du service contient l'application : les mettre à jour ensemble suffit. Si l'application est servie à part, attendre que le nouveau service réponde : un service sans catalogue ferait passer les anciennes versions pour supprimées. Ne rien publier ni retirer avant que les deux soient en place, et recharger les onglets restés ouverts : l'ancienne application ne connaît que la dernière version de chaque indicateur non retiré.
 
@@ -90,9 +164,11 @@ Deux groupes du Portal donnent le droit de publier. Leur identifiant est dans l'
 | `ADMIN_GROUP_ID` | les habillages, les règles des couches, les sujets et les indicateurs |
 | `DATA_GROUP_ID` | les sujets et les indicateurs |
 
+L'écran de gestion a cinq onglets : sujets, indicateurs, habillages, politiques des couches et exploitation. Chaque personne y voit ceux que ses groupes permettent.
+
 Un réglage vide ne donne ce droit à personne. Choisir des groupes où l'on entre **sur invitation seulement** : dans un groupe ouvert, chacun se donnerait le droit en le rejoignant. Toute personne connectée lit le catalogue.
 
-## Cartes
+## Règles des couches
 
 Une règle de couche dit ce qui est permis pour une couche : types de style, palettes, tailles, champs. Elle signe aussi les indicateurs dont cette couche peut montrer les lignes, alors qu'ils cachent leurs petits nombres (`disclosureThreshold`). **Sans signature, une couche lue par un tel indicateur ne peut être ni ajoutée à une infographie existante, ni exportée.** Créer, copier ou restaurer une infographie qui la contient reste possible, pour ne perdre aucun travail : c’est son export qui est refusé. La couche y reste visible à l'écran pour qui en a déjà le droit dans le Portal. Masquer ou retirer une couche devenue protégée s'enregistre toujours ; seulement masquée, elle arrête encore l'export. Une seule règle proposée par adresse ; `MapServer` et `FeatureServer` ont chacun la leur.
 
@@ -138,14 +214,7 @@ Chaque travail reçoit du Portal son propre accord, distinct de la session du na
 
 1. **Seconde adresse de retour.** Dans le Portal, ajouter aux adresses de redirection de l'application `PUBLIC_URL` suivie de `/api/jobs/return`, à l'identique, à côté de celle de la connexion, `PUBLIC_URL` suivie de `/auth/callback`.
 2. **Durée.** Le service demande un accord de 130 minutes. Si l'organisation limite les jetons de rafraîchissement à moins de 2 heures, ou si le Portal ne dit pas la durée accordée, chaque travail est refusé avec cette raison.
-3. **Journaux du proxy.** Le Portal passe un code dans l'adresse de retour. Le proxy ne doit garder la chaîne de requête d'aucune des deux adresses de retour, `/auth/callback` et `/api/jobs/return`. Pour nginx, `$uri` à la place de `$request` et sans `$http_referer` :
-
-   ```nginx
-   log_format sans_requete '$remote_addr [$time_local] $request_method $uri $status $body_bytes_sent';
-   access_log /var/log/nginx/access.log sans_requete;
-   ```
-
-   Le journal d'erreurs de nginx écrit la ligne de requête entière quand le service ne répond pas : pour ces deux adresses, `error_log /dev/null crit;`.
+3. **Journaux du proxy.** Le Portal passe un code dans l'adresse de retour. Le proxy ne doit garder la chaîne de requête d'aucune des deux adresses de retour, `/auth/callback` et `/api/jobs/return`. L'exemple de « Proxy inverse » le fait déjà ; le journal d'erreurs de nginx y est coupé pour ces deux adresses, car il écrit la ligne de requête entière quand le service ne répond pas.
 
 Le jeton d'un travail est fermé par la clé dans la table `job_grants`, et effacé dès que le travail se termine. Il n'est **pas révoqué** auprès du Portal : il reste valable jusqu'à sa date, 130 minutes au plus, et le dernier jeton d'accès 30 minutes. Si le Portal ne répond pas, un travail attend 20 minutes, puis échoue. **Rien de tout cela n'a encore été essayé avec un Portal réel.**
 
@@ -218,7 +287,7 @@ La base garde aussi des fichiers, en morceaux de 64 Ko :
 
 Chaque personne a 2 Go en tout, ce que `PUT /api/quotas` ne change pas. Au-delà, un export lui est remis mais n'est pas gardé, et une édition est refusée. La trace des exports dit si une copie a été gardée : `file_id` y est vide sinon. Une copie interrompue n'est jamais servie.
 
-Une édition ne change jamais, même par son auteur : la base refuse toute modification. Ses cartes sont jugées comme celles d'un export (voir « Cartes »), quand on la fige, puis à chaque nouveau format demandé. Ce qu'elle garde déjà reste lisible par son auteur, même si une règle change ensuite. Une infographie qui a une édition reste à la corbeille sans limite de temps ; la personne à qui elle appartient peut demander à tout effacer. Le PDF d'une édition est accessible ; ce n'est pas encore un format d'archive.
+Une édition ne change jamais, même par son auteur : la base refuse toute modification. Ses cartes sont jugées comme celles d'un export (voir « Règles des couches »), quand on la fige, puis à chaque nouveau format demandé. Ce qu'elle garde déjà reste lisible par son auteur, même si une règle change ensuite. Une infographie qui a une édition reste à la corbeille sans limite de temps ; la personne à qui elle appartient peut demander à tout effacer. Le PDF d'une édition est accessible ; ce n'est pas encore un format d'archive.
 
 **Place.** Pour 15 personnes, prévoir jusqu'à 30 Go dans le volume, et autant dans chaque sauvegarde : ces fichiers sont déjà compressés. **`backup.sh` garde 42 sauvegardes** : prévoir leur disque en conséquence. Une copie de plus de 90 jours n'est plus servie ni comptée, et le nettoyage l'efface. **Une sauvegarde contient tout** : infographies, images, copies d'export et éditions. La garder comme les données elles-mêmes, et penser qu'un fichier expiré y reste jusqu'à la fin de cette sauvegarde.
 
@@ -355,6 +424,13 @@ mkdir -p /sauvegardes/mapstudio/avant-mise-a-jour
 sh deploy/backup.sh /sauvegardes/mapstudio/avant-mise-a-jour
 ```
 
+Puis prendre la nouvelle version du dépôt, garder `deploy/.env`, y ajouter les variables nouvelles de `.env.example`, et reconstruire. Noter d'abord le commit présent, `git rev-parse HEAD` : le retour arrière en a besoin.
+
+```sh
+git pull
+docker compose -f deploy/compose.yaml up --build --detach
+```
+
 Après chaque montée de version, depuis un poste qui a Node (version de `.nvmrc`) et qui passe par la même adresse que les personnes :
 
 ```sh
@@ -363,23 +439,32 @@ node scripts/check-deployment.mjs https://mapstudio.example
 
 Ce contrôle ne fait que lire, sans session : `/health`, attendu une minute au plus, la politique de sécurité, chaque fichier de la page d'accueil, et `/api/settings`, qui doit rester fermé. En cas de défaut, le code de sortie est 1, chaque défaut est nommé et les étapes ci-dessous sont rappelées. Si le certificat vient d'une autorité interne, donner son fichier dans `NODE_EXTRA_CA_CERTS`.
 
-Une ancienne image refuse de démarrer sur une base plus récente (« previously executed migration … is missing »). Pour revenir en arrière, dans cet ordre :
+Une ancienne image refuse de démarrer sur une base plus récente (« previously executed migration … is missing »). Il y a deux façons de revenir en arrière.
+
+**Restaurer la sauvegarde d'avant** rend tout comme avant, et perd le travail fait depuis. C'est la voie sûre : arrêter le service, sauvegarder le présent dans un autre dossier, restaurer, puis démarrer l'ancienne image.
+
+```sh
+docker compose -f deploy/compose.yaml stop server
+mkdir -p /sauvegardes/mapstudio/avant-retour
+sh deploy/backup.sh /sauvegardes/mapstudio/avant-retour
+sh deploy/restore.sh replace /sauvegardes/mapstudio/avant-mise-a-jour/daily/2026-12-24.dump.gz
+git checkout <commit d'avant>
+docker compose -f deploy/compose.yaml up --build --detach
+```
+
+**Défaire les migrations** garde les infographies, mais **l'ancienne version peut ne plus ouvrir celles que la nouvelle a enregistrées** : elle dit alors « MapStudio ne répond pas », et son journal `too-recent`. Dans cet ordre :
 
 1. Arrêter le service : `docker compose -f deploy/compose.yaml stop server`.
 2. Sauvegarder dans un **autre** dossier, comme `/sauvegardes/mapstudio/avant-retour` : `down` perd ce que contenaient les colonnes et les tables qu'il retire.
-3. Avec la **nouvelle** image, une fois par migration ajoutée depuis l'ancienne version :
+3. Avec la **nouvelle** image, une fois par migration ajoutée depuis l'ancienne version, que donne `git diff --name-only --diff-filter=A <commit d'avant> -- packages/server/src/migrations` :
 
    ```sh
    docker compose -f deploy/compose.yaml run --rm server node src/migrate.ts down
    ```
 
-4. Démarrer l'ancienne image.
+4. Démarrer l'ancienne image : `git checkout <commit d'avant>`, puis `docker compose -f deploy/compose.yaml up --build --detach`.
 
-Défaire `0002-exports` efface la trace des exports. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire `0005-map-styles` efface tous les styles enregistrés, partagés ou non ; les infographies gardent leur copie. Les règles des couches restent dans le catalogue, mais une version du service qui ne les connaît pas ne les applique plus : **elle laisse exporter les couches protégées**. Défaire `0006-assistant-changes` oublie quelles modifications l'assistant avait proposées. Défaire `0007-counters` efface les mesures anonymes, `0008-quotas` les quotas réglés. Défaire la migration `editions` efface toutes les éditions figées et leurs fichiers ; défaire la migration `files`, toutes les copies d'export. Défaire la migration `audit` efface le journal d'audit et remet à zéro le compte des exports du jour, et `notifications` les notifications. Défaire `bin` ne perd aucun travail : une ancienne image n'efface rien, et la montée de version suivante redonne 30 jours à toute la corbeille. Défaire `job-grants` fait échouer les travaux en cours. Défaire `jobs` efface les travaux longs, en cours ou terminés, mais pas les fichiers qu'ils ont faits. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde d'avant la montée de version, service arrêté, puis démarrer l'ancienne image :
-
-```sh
-sh deploy/restore.sh replace /sauvegardes/mapstudio/avant-mise-a-jour/daily/2026-12-24.dump.gz
-```
+Défaire `0002-exports` efface la trace des exports. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire `0005-map-styles` efface tous les styles enregistrés, partagés ou non ; les infographies gardent leur copie. Les règles des couches restent dans le catalogue, mais une version du service qui ne les connaît pas ne les applique plus : **elle laisse exporter les couches protégées**. Défaire `0006-assistant-changes` oublie quelles modifications l'assistant avait proposées. Défaire `0007-counters` efface les mesures anonymes, `0008-quotas` les quotas réglés. Défaire la migration `editions` efface toutes les éditions figées et leurs fichiers ; défaire la migration `files`, toutes les copies d'export. Défaire la migration `audit` efface le journal d'audit et remet à zéro le compte des exports du jour, et `notifications` les notifications. Défaire `bin` ne perd aucun travail : une ancienne image n'efface rien, et la montée de version suivante redonne 30 jours à toute la corbeille. Défaire `job-grants` fait échouer les travaux en cours. Défaire `jobs` efface les travaux longs, en cours ou terminés, mais pas les fichiers qu'ils ont faits. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde d'avant, comme ci-dessus.
 
 ## Images publiées
 

@@ -15,6 +15,8 @@ export type AnyLayer = Layer & {
   renderer?: { type: string; toJSON(): unknown } | null;
   minScale?: number;
   maxScale?: number;
+  // Of what is cut in tiles.
+  tileInfo?: { spatialReference?: { wkid?: number | null; latestWkid?: number | null } | null } | null;
   layers?: Iterable<AnyLayer>;
   allSublayers?: Iterable<{ id: number; url: string | null; source?: { type: string; mapLayerId?: number } }>;
   sourceJSON?: { layers?: { id: number; type?: string; subLayerIds?: number[] | null }[] } | null;
@@ -40,10 +42,11 @@ export type Original = {
   maxScale: number;
   filter: string | null;
   renderer: AnyLayer['renderer'];
+  labels: Pick<AnyLayer, 'labelingInfo' | 'labelsVisible'>;
   place: number;
 };
 
-const GEOMETRIES: Record<string, LayerFacts['geometry']> = {
+export const GEOMETRIES: Record<string, LayerFacts['geometry']> = {
   ...{ point: 'point', multipoint: 'point', polyline: 'line', polygon: 'polygon' },
 };
 const NUMBERS = ['small-integer', 'integer', 'big-integer', 'long', 'single', 'double'];

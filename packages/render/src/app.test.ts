@@ -216,6 +216,10 @@ test('a map that is refused is named by its block only, and its reason is in the
   const { logger, log } = logged();
   const response = await send(appOf(undefined, logger), { output: 'pdf', document: documentOf() });
   expect([response.statusCode, response.json()]).toEqual([422, { statusCode: 422, block: '4f' }]);
+  // One more reason, that the person must hear.
+  vi.mocked(exportFile).mockRejectedValue(Object.assign(refused, { code: 'TOO_LONG' }));
+  const long = await send(appOf(undefined, logger), { output: 'pdf', document: documentOf() });
+  expect(long.json()).toEqual({ statusCode: 422, block: '4f', kind: 'too-long' });
   expect(log()).toContain('Map 4f: damaged');
   // The words of a parser can hold a piece of the file.
   expect(log()).not.toContain('secret');

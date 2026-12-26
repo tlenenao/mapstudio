@@ -10,7 +10,10 @@ const SECRETS = [
   String.raw`(?<!\p{L})bearer(?:\s*[=:]|\s|%20|\+)\s*\S*`,
   String.raw`(?<!\p{L})(?:basic|negotiate)\s*[ :]\s*\S{4,}`,
   String.raw`(?:token|password|passwd|mot de passe|api[ _-]?key)(?=["']?\s*[=:])${VALUE}`,
-  String.raw`(?<!\p{L})(?:pwd|mdp|jeton|key|cl[ée]|sig|signature|secret|user(?:name)?|login)(?=["']?(?:\s*=|:))${VALUE}`,
+  String.raw`(?<!\p{L})(?:pwd|mdp|jeton|secret|username|login)(?=["']?(?:\s*=|:))${VALUE}`,
+  // Everyday words too: « le chiffre clé: total des réparations », « filtre user: tous ». After a colon, one plain word
+  // of the language is not a secret. A digit, a sign, or a capital in the middle may be one.
+  String.raw`(?<!\p{L})(?:key|cl[ée]|sig|signature|user)(?=["']?(?:\s*=|:))(?!:\s*(?-i:\p{L}\p{Ll}{0,14})[.,;!?]?(?!\S))${VALUE}`,
 ];
 // Addresses with spaces inside, or with too few slashes.
 const SPACED = [
@@ -40,9 +43,13 @@ const WORDS = [
 ];
 const WORD = new RegExp(WORDS.join('|'), 'iu');
 // « St.Denis », « p.ex. » and « Eff.moyen » are abbreviations, "srv.workshop" is not.
+// Nor is a sentence without its space: « compare janvier.février », « 2024.puis 2025 ». No machine has an accent.
 const MACHINE = /[\p{L}\p{N}-]{2}\.\p{Ll}[\p{L}\p{N}-]/u;
 const ABBREVIATION = /(?<![\p{L}\p{N}-])\p{Lu}\p{Ll}{1,3}\.\p{Ll}+(?![\p{L}\p{N}.-])/gu;
-const isAddress = (word: string) => WORD.test(word) || MACHINE.test(word.replace(ABBREVIATION, ''));
+const UNSPACED =
+  /^(?:\d{4}|[\p{L}’']{2,}(?=\.\p{L}*[^\p{ASCII}])|(?=\p{L}*[^\p{ASCII}’'])[\p{L}’']{2,})\.\p{Ll}[\p{L}’']*[.,;:!?]?$/u;
+const isAddress = (word: string) =>
+  WORD.test(word) || (!UNSPACED.test(word) && MACHINE.test(word.replace(ABBREVIATION, '')));
 
 /**
  * A text without its addresses, those of a person and of a folder included, nor its tokens and passwords: « … » takes

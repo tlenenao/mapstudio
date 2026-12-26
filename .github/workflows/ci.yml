@@ -92,6 +92,16 @@ jobs:
         run: node scripts/weights.mjs packages/app/dist --pending src/icons/data.json
       - if: matrix.part != 'speed'
         run: pnpm exec playwright test --project=parts --project=scenarios --shard=${{ matrix.part }}/8
+      # The pages of a document, on the keyboard alone: to look at. One of the machines has them.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && matrix.part != 'speed' }}
+        with:
+          {
+            name: "films-${{ matrix.part }}",
+            path: test-results/pages-*/video.webm,
+            if-no-files-found: ignore,
+            retention-days: 14,
+          }
       - if: matrix.part == 'speed'
         run: pnpm exec playwright test --project=speed --workers=1
       # The screen when a test failed. Invented data only: anyone can download it.
@@ -173,13 +183,13 @@ jobs:
       - run: docker compose up --detach --wait
       - run: node scripts/pdf-checks/run.mjs pdf-checks
       # What a screen reader is told, then the automatic checks of the standards. No person has listened to these files.
-      - run: node scripts/pdf-checks/tags.mjs pdf-checks/accessible/{a4,a3,square,maps}.pdf
+      - run: node scripts/pdf-checks/tags.mjs pdf-checks/accessible/{a4,a3,square,maps,report}.pdf
         if: ${{ !cancelled() }}
       # An atlas of a hundred pages: veraPDF does not see the tags that a joining loses.
       - run: node scripts/pdf-checks/join.mjs pdf-checks/accessible/atlas.pdf 100 pdf-checks/accessible/{a4,maps,a3,square}.pdf
         if: ${{ !cancelled() }}
       - run: >-
-          node scripts/pdf-checks/verapdf.mjs pdf-checks/accessible/{a4,a3,square,maps,atlas,varied-*}.pdf
+          node scripts/pdf-checks/verapdf.mjs pdf-checks/accessible/{a4,a3,square,maps,report,atlas,varied-*}.pdf
           --refused pdf-checks/accessible/raw.pdf
         if: ${{ !cancelled() }}
       - run: cat pdf-checks/summary.md >> "$GITHUB_STEP_SUMMARY"

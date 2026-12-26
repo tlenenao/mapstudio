@@ -1,29 +1,28 @@
 import {
+  addressesIn,
   canReadAddress,
+  FEATURES,
   type FilterContext,
+  hostOnly,
+  isExact,
   isLayerAddress,
+  KINDS,
   type LayerFacts,
   type LayerPolicy,
   type LayerSetting,
+  labelingInfoOf,
   layerId,
   NO_ROWS,
-  policyFor,
-  type RefusalKind,
-  whereOf,
-} from '@mapstudio/core';
-import {
-  addressesIn,
-  FEATURES,
-  hostOnly,
-  isExact,
-  KINDS,
-  markOf,
   PUBLIC_KINDS,
   picturesIn,
+  policyFor,
+  type RefusalKind,
   type Source,
   serviceOf,
   sublayersOf,
-} from './web-map.ts';
+  whereOf,
+} from '@mapstudio/core';
+import { markOf } from './web-map.ts';
 
 // The names that the print service gives to what a web map has under another one.
 const PRINTED_KINDS: Partial<Record<string, string>> = {
@@ -262,6 +261,19 @@ function labelledFields(layer: unknown): string[] | null {
   }
   return fields.includes(null) ? null : fields.flatMap((some) => some ?? []);
 }
+/** Whether the labels are those that the page writes. Those of the web map, or of its service, follow the policy only. */
+function isAsWritten({ kind, layer }: Printed, labels: LayerSetting['labels']): boolean {
+  if (!labels || kind !== FEATURES || layer.showLabels === false) return true;
+  const { labelingInfo } = objectIn(objectIn(layer.layerDefinition).drawingInfo);
+  // Their text does not change with the shape, nor with the scale.
+  const written = labels === 'none' ? [] : labelingInfoOf(labels, 'point');
+  const [wanted] = written.map((one) => objectIn(objectIn(one).labelExpressionInfo).expression);
+  return [labelingInfo ?? []].flat().every((one) => {
+    const { labelExpressionInfo, labelExpression } = objectIn(one);
+    const { expression, value } = objectIn(labelExpressionInfo);
+    return wanted !== undefined && expression === wanted && !labelExpression && !value;
+  });
+}
 function isLabelled({ kind, layer }: Printed, address: string, policies: Rules['policies']): boolean {
   if (layer.showLabels === false) return true;
   const url = textOf(layer.url);
@@ -308,6 +320,8 @@ export function printProblem(printed: Printed, address: string, rules: Rules): R
   }
   if (isAsked && Object.keys(objectIn(layer.customParameters)).some((key) => QUESTIONS.test(key)))
     return 'filter';
+  const setting = rules.settings.get(printed.id);
+  if (setting && !isPicture && !isAsWritten(printed, setting.labels)) return 'label';
   return isLabelled(printed, textOf(layer.url) || address, rules.policies) ? null : 'label';
 }
 

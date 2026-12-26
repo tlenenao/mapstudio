@@ -441,6 +441,8 @@ export function compute({
   }
   const rows = arrange(rowAxis);
   const columns = columnAxis && arrange(columnAxis);
+  const shown = new Set(rows.current);
+  const folded = shown.has(OTHERS) ? [...rowAxis.labels.keys()].filter((key) => !shown.has(key)).length : 0;
 
   function ratio(tallyIn: (term: string) => Tally): number | null {
     const [value = null, divisor] = terms.map(({ term, simple }) => resultOf(tallyIn(term), simple));
@@ -518,6 +520,8 @@ export function compute({
           ...(compare === 'none' ? {} : { previousTotal: totalOf('previous') }),
         }),
     ...(plan.provisional ? { provisional: true as const } : {}),
+    // With a threshold, their number and their sum could give a small value away.
+    ...(shared === undefined && folded > 0 ? { foldedGroups: folded } : {}),
     ...(splitBy && columnAxis && columns
       ? {
           split: groupingOf(splitBy),

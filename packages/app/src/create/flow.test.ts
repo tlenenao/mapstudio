@@ -32,7 +32,7 @@ const trusted = createTrust([new URL(LAYER).origin]);
 const read = (search: string, offered = settings) => readFlow(search, offered, trusted);
 const NOTHING: Flow = {
   ...{ subject: null, entity: null, period: null, format: null, back: null },
-  ...{ layer: null, isFilterLeft: false },
+  ...{ layer: null, webmap: null, isFilterLeft: false },
 };
 
 test('an address leads to the first step without an answer', () => {
@@ -55,13 +55,16 @@ test('what is not valid is not there', () => {
     'period=constructor',
     'format=toString',
     'step=away',
+    'webmap=https://elsewhere.example',
+    `webmap=${'a'.repeat(32)}&webmap=${'b'.repeat(32)}`,
   ];
   for (const one of wrong) expect(read(`subject=${id}&${one}`)).toEqual({ ...NOTHING, subject: id });
 });
 test('the address gives the same answers back', () => {
   const flow: Flow = {
     ...{ subject: id, entity: { level: ZONES.id, code: 'Z 1&x=é' }, period: '12-months' },
-    ...{ format: 'story', back: 'place', layer: LAYER, isFilterLeft: true },
+    ...{ format: 'story', back: 'place', layer: LAYER },
+    ...{ webmap: 'a1'.repeat(16), isFilterLeft: true },
   };
   const address = addressOf(flow);
   expect(address).toMatch(/^\/new\?/);
@@ -151,7 +154,11 @@ test('a hostile, too long or repeated address chooses nothing', () => {
   expect(read(`subject=${id}&period=month&period=year`).period).toBeNull();
 });
 
-test('no page is proposed that the rule of the thresholds refuses', () => {
+test.each([
+  ['no list of values', () => undefined],
+  ['one list of values', () => ['a', 'b']],
+  ['a list for each indicator', (rank: number) => ['a', `b${rank}`]],
+])('no page is proposed that the rule of the thresholds refuses: %s', (_, listOf) => {
   const { entityFields, dimensions, references } = LOCATED;
   const located = (one: Indicator) => ({ ...one, entityFields, dimensions, references });
   const people = { kind: 'distinct', field: 'person' } as const;
@@ -159,7 +166,11 @@ test('no page is proposed that the rule of the thresholds refuses', () => {
     LOCATED,
     ...[PARTS, WAIT_TIME, FAILURE_RATE].map(located),
     { ...located(REPAIRS), id: 'people', measure: people },
-  ];
+  ].map((one, rank) => {
+    const values = listOf(rank)?.map((code) => ({ code, label: code }));
+    const listed = one.dimensions.map((by) => (by.zoning === null && values ? { ...by, values } : by));
+    return { ...one, dimensions: listed };
+  });
   // Said by the catalogue only: the threshold of an old version, or of a retired indicator.
   const thresholds = [{ layer: LAYER, threshold: 11 }];
   const catalogue = catalogueOf({ ...settings, indicators, thresholds });
@@ -171,6 +182,7 @@ test('no page is proposed that the rule of the thresholds refuses', () => {
     { kind: 'between', from: '2024-02-10', to: '2024-03-20' },
   ];
   let pages = 0;
+  const groups = new Set<string>();
   for (const entity of [null, { level: ZONES.id, code: 'Z01' }, { level: SECTORS.id, code: 'S1' }])
     for (const period of periods)
       for (const { angle, definition } of variantsOf(
@@ -179,6 +191,7 @@ test('no page is proposed that the rule of the thresholds refuses', () => {
       )) {
         pages++;
         const blocks = requestsIn(definition).map((request) => {
+          if (request.groupBy.kind === 'dimension') groups.add(request.groupBy.dimension);
           const indicator = indicators.find((one) => `${one.id}@${one.version}` === request.indicator);
           return [{ indicator: indicator as Indicator, request }];
         });
@@ -187,4 +200,7 @@ test('no page is proposed that the rule of the thresholds refuses', () => {
         expect(refused, JSON.stringify([angle, entity, period])).toEqual([]);
       }
   expect(pages).toBeGreaterThan(10);
+  // Chosen when its list is known, and only then.
+  const lists = LOCATED.dimensions.filter(({ zoning }) => zoning === null).map((by) => by.id);
+  expect(lists.some((one) => groups.has(one))).toBe(listOf(0) !== undefined);
 });

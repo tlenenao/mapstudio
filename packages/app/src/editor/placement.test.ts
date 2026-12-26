@@ -256,6 +256,9 @@ describe('insertBlock and removeBlocks', () => {
     );
     const { next } = run(page, (draft) => removeBlocks(draft, ['a']));
     expect(pageOf(next).blocks).toEqual([map('b', 1), map('c', 3)]);
+    const second = { ...page, pages: [{ id: 'page-0', blocks: [] }, ...page.pages] };
+    const { next: other } = run(second, (draft) => removeBlocks(draft, ['a']));
+    expect(pageOf(other, 1).blocks).toEqual([map('b', 1), map('c', 3)]);
   });
 });
 
@@ -318,4 +321,26 @@ it('a size is in whole rows, even where a slot ends within one', () => {
   definition.template.ref = 'change@1';
   definition.parameters.format = 'banner';
   expect(clampSpan(definition, 'hero', { cols: 12, rows: 9 }).rows).toBe(1);
+});
+
+describe('on another page than the first one', () => {
+  const two: Definition = {
+    ...page,
+    pages: [
+      { id: 'p1', blocks: [textBlock('a', 'main', 0), textBlock('b', 'main', 1)] },
+      { id: 'p2', blocks: [textBlock('c', 'main', 0), textBlock('d', 'main', 1)] },
+    ],
+  };
+  const orderOn = ({ pages }: Definition, rank: number) =>
+    blocksOfSlot(pages[rank] as Definition['pages'][number], 'main').map(({ id }) => id);
+  it.each<[string, (draft: Definition) => void, string[]]>([
+    ['moves', (draft) => moveBlock(draft, 'd', 'main', 0), ['d', 'c']],
+    ['steps', (draft) => stepBlock(draft, 'c', 1), ['d', 'c']],
+    ['removes', (draft) => removeBlocks(draft, ['c']), ['d']],
+    ['inserts', (draft) => insertBlock(draft, textBlock('e', 'main', 1), 1), ['c', 'e', 'd']],
+  ])('%s a block there, and leaves the first one as it is', (_, recipe, expected) => {
+    const { next } = run(two, recipe);
+    expect(orderOn(next, 1)).toEqual(expected);
+    expect(next.pages[0]).toBe(two.pages[0]);
+  });
 });

@@ -18,6 +18,7 @@ import {
 import { LOCATED } from '@mapstudio/data/testing';
 import type { Page } from '@playwright/test';
 import { composeIn } from '../../render/src/compose.ts';
+import { loadPdf } from '../../render/src/pdf.ts';
 import { blockOf, documentOf, lineOf, paragraphOf, textOf } from '../../render/src/testing/documents.ts';
 import { dataBlock } from '../src/blocks/data-blocks.ts';
 import { EXAMPLES } from '../src/examples/index.ts';
@@ -212,6 +213,52 @@ test('draws another document in place of the first one', async ({ page }) => {
   await draw(page, documentOf([blockOf(said('Après'))]));
   await expect(page.locator('body')).toHaveText('Après');
 });
+test('draws each page of a document on its own sheet, at the size of a page alone', async ({ page }) => {
+  await page.goto('/tests/pages/reference.html');
+  await page.waitForFunction(() => 'report' in window);
+  const report = await page.evaluate(() => (window as unknown as { report: ComputedDocument }).report);
+  await page.goto('/render');
+  const drawn = async (document: ComputedDocument) => {
+    await draw(page, document);
+    return page
+      .locator('[data-page]')
+      .evaluateAll((sheets) =>
+        sheets.map((sheet) => [sheet.clientWidth, sheet.clientHeight, sheet.innerHTML]),
+      );
+  };
+  const together = await drawn(report);
+  expect(together).toHaveLength(3);
+  const numbers = page.locator('[data-page] [data-block^="folio-"]');
+  await expect(numbers).toHaveText(['Page\u00a01\u00a0sur\u00a03', /2.sur.3/, /3.sur.3/]);
+  const printed = await loadPdf(await page.pdf({ width: '210mm', height: '297mm' }));
+  expect(printed.getPageCount()).toBe(3);
+  // As if each one was alone.
+  for (const [i, one] of report.pages.entries())
+    expect(await drawn({ ...report, pages: [one] })).toEqual([together[i]]);
+});
+test('for a printer, each page has its own marks and its own bleed', async ({ page }) => {
+  const shape = (id: string, x: number) =>
+    blockOf(
+      { kind: 'shape', shape: 'rectangle', fill: '#b4470f' },
+      { id, rect: { x, y: 40, width: 60, height: 20 } },
+    );
+  const [touching, inside] = [documentOf([shape('one', 0)]), documentOf([shape('two', 30)])];
+  const both = { ...touching, bleed: 3, pages: [...touching.pages, ...inside.pages] };
+  const partsOf = () =>
+    page.locator('[data-page]').evaluateAll((sheets) =>
+      sheets.map((sheet) => [
+        sheet.querySelectorAll('svg path').length,
+        // What goes on in the bleed is one more, drawn under the shape itself.
+        sheet.querySelectorAll('[aria-hidden]:not(svg)').length,
+      ]),
+    );
+  await draw(page, both, undefined, 7);
+  // The band of each one, and what goes on in the bleed of the first one only.
+  expect(await partsOf()).toEqual([
+    [1, 2],
+    [1, 1],
+  ]);
+});
 test('says that it cannot draw, then draws the next document', async ({ page }) => {
   const document = documentOf([blockOf(said('Après'))]);
   const broken = {
@@ -277,7 +324,8 @@ test('writes the automatic texts for the entity of the page, and leaves those of
     total: 20,
     source: { label: 'Atelier d’exemple', updatedAt: null, queriedAt: '2026-01-15T09:00:00.000Z' },
   };
-  const indicator = { ref: 'repairs@1', name: LOCATED.name, sentence };
+  const { name, definition } = LOCATED;
+  const indicator = { ref: 'repairs@1', name, definition, sentence };
   const answer = await composed(page, {
     ...request,
     results: [{ ...{ block: 'kpi', result, others: [], reference: null, shapes: null } }],

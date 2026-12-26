@@ -1,6 +1,7 @@
 import type { Change, Definition } from '@mapstudio/core';
 import { pageOf } from '@mapstudio/core';
 import { describe, expect, it } from 'vitest';
+import { addPage } from './pages.ts';
 import { moveFreeBlock, removeBlocks } from './placement.ts';
 import { createEditorStore } from './store.ts';
 import { definitionOf, freeBlock, textBlock } from './testing.ts';
@@ -134,6 +135,64 @@ describe('createEditorStore', () => {
     setReadOnly(false);
     expect(editing()).toBeNull();
   });
+  it('under a proposal, lets the assistant alone write', () => {
+    const { store, ids } = setup();
+    const { change, select, edit, undo, redo, setHeld } = store.getState();
+    const all = ids();
+    select(['a']);
+    edit('a');
+    setHeld(true);
+    expect(store.getState().editing).toBeNull();
+    select([]);
+    edit('a');
+    expect([ids(), store.getState().selection, store.getState().editing]).toEqual([all, ['a'], null]);
+    change('supprimer', drop, undefined, { kind: 'assistant' });
+    const left = ids();
+    expect(left).not.toEqual(all);
+    undo();
+    expect(ids()).toEqual(left);
+    setHeld(false);
+    undo();
+    setHeld(true);
+    redo();
+    expect(ids()).toEqual(all);
+  });
+  it('keeps what ends under a proposal, such as an image being sent, and writes it afterwards', () => {
+    const { store, changes, ids } = setup();
+    const { change, setHeld, release } = store.getState();
+    const without = (id: string) => (draft: Definition) => removeBlocks(draft, [id]);
+    setHeld(true);
+    change('supprimer', drop);
+    // A limit is told at once to who asks.
+    const wrong = (draft: Definition) => void Object.assign(draft, { title: 3 });
+    expect(() => change('casser', wrong)).toThrow();
+    expect(changes).toEqual([]);
+    change('proposer', without('f'), undefined, { kind: 'assistant' });
+    expect(ids()).toEqual(['a', 'b']);
+    expect(setHeld(false)).toBe(true);
+    expect(ids()).toEqual(['b']);
+    expect(changes.map(({ author }) => author.kind)).toEqual(['assistant', 'person']);
+    // Once only, and before the page goes away.
+    setHeld(true);
+    change('supprimer', without('b'));
+    release();
+    expect(ids()).toEqual([]);
+    setHeld(false);
+    expect(changes).toHaveLength(3);
+  });
+  it('says when what it kept no longer fits', () => {
+    const { store, ids } = setup();
+    const { change, setHeld } = store.getState();
+    setHeld(true);
+    change('ajouter', (draft) => {
+      if (pageOf(draft).blocks.length < 3) throw new Error('no room');
+      removeBlocks(draft, ['b']);
+    });
+    change('proposer', drop, undefined, { kind: 'assistant' });
+    expect(setHeld(false)).toBe(false);
+    expect(ids()).toEqual(['b', 'f']);
+    expect(setHeld(false)).toBe(true);
+  });
   it('changes nothing in read-only mode, by undo and redo either', () => {
     const { store, changes, ids } = setup();
     store.getState().change('supprimer', drop);
@@ -160,5 +219,50 @@ describe('createEditorStore', () => {
     ).toThrow('invalid');
     expect(store.getState()).toBe(before);
     expect(changes).toEqual([]);
+  });
+});
+
+describe('the page shown', () => {
+  const three: Definition = {
+    ...start,
+    pages: [
+      { id: 'p1', blocks: [textBlock('a', 'main', 0)] },
+      { id: 'p2', blocks: [] },
+      { id: 'p3', blocks: [textBlock('c', 'main', 0)] },
+    ],
+  };
+  const setup = () =>
+    createEditorStore(three, {
+      ...{ now: () => '2026-01-15T09:00:00.000Z', newId: () => 'change' },
+      ...{ author: { kind: 'person', name: '' }, onChange: () => {} },
+    });
+  it('holds the selection, and is that of the block chosen', () => {
+    const store = setup();
+    store.getState().select(['a']);
+    store.getState().edit('a');
+    store.getState().setPage(2);
+    expect(store.getState()).toMatchObject({ page: 2, selection: [], editing: null });
+    store.getState().select(['a', 'c']);
+    expect(store.getState()).toMatchObject({ page: 0, selection: ['a'] });
+    store.getState().setPage(3);
+    expect(store.getState().page).toBe(0);
+  });
+  it('is that of the change undone, or done again', () => {
+    const store = setup();
+    store.getState().change('supprimer', (draft) => removeBlocks(draft, ['a']));
+    store.getState().setPage(2);
+    store.getState().undo();
+    expect(store.getState().page).toBe(0);
+    store.getState().setPage(1);
+    store.getState().redo();
+    expect(store.getState().page).toBe(0);
+  });
+  it('is the one added, then the next one when it goes', () => {
+    const store = setup();
+    store.getState().change('ajouter', (draft) => addPage(draft, 0, 'n'));
+    expect(store.getState().page).toBe(1);
+    store.getState().undo();
+    expect(store.getState().page).toBe(1);
+    expect(store.getState().history.definition.pages[1]?.id).toBe('p2');
   });
 });

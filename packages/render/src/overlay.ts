@@ -1,4 +1,4 @@
-// Lays printed maps, as vectors, between two prints of a page (ADR-11).
+// Lays printed maps, as vectors, between two prints of the same pages (ADR-11).
 // Map files come from outside. They are read in a process of their own, with limits on its time and memory.
 import { deflateSync, inflateSync } from 'node:zlib';
 import { convert, type Rect } from '@mapstudio/core';
@@ -20,6 +20,8 @@ import { runThread } from './thread.ts';
 export type MapFrame = {
   // Of the block: names the map in the errors.
   id: string;
+  // From 0.
+  page: number;
   // Millimetres from the top left corner of the trimmed page, and degrees clockwise: those of the block.
   rect: Rect;
   rotation: number;
@@ -28,10 +30,10 @@ export type MapFrame = {
   pdf: Uint8Array;
 };
 export type OverlayInput = {
-  // Two prints of the same page, on sheets of the same size. `above` has a transparent background.
+  // Two prints of the same pages, on sheets of the same size. `above` has a transparent background.
   below: Uint8Array;
   above: Uint8Array | null;
-  // In painting order.
+  // In painting order, page after page.
   maps: readonly MapFrame[];
   // Millimetres between the edge of the sheet and that of the trimmed page: the bleed and the band, or 0.
   offset: number;
@@ -258,7 +260,7 @@ type Sheet = {
 };
 
 const INHERITED = ['Resources', 'MediaBox', 'CropBox', 'Rotate'];
-function sheetOf(context: PDFContext): Sheet {
+function sheetsOf(context: PDFContext): Sheet[] {
   const found: { node: PDFDict; inherited: Map<string, PDFObject> }[] = [];
   const seen = new Set<PDFDict>();
   const walk = (node: PDFDict, above: Map<string, PDFObject>) => {
@@ -275,10 +277,15 @@ function sheetOf(context: PDFContext): Sheet {
     else for (let i = 0; i < kids.size(); i++) walk(kids.lookup(i, PDFDict), inherited);
   };
   walk(context.lookup(context.trailerInfo.Root, PDFDict).lookup(name('Pages'), PDFDict), new Map());
-  const [page] = found;
-  if (!page || found.length > 1) throw new MapError(`${found.length} pages instead of one`);
-
-  const { node, inherited } = page;
+  return found.map(({ node, inherited }) => sheetOf(context, node, inherited));
+}
+function onlySheet(context: PDFContext): Sheet {
+  const [sheet, ...others] = sheetsOf(context);
+  if (!sheet || others.length > 0)
+    throw new MapError(`${sheet ? 1 + others.length : 0} pages instead of one`);
+  return sheet;
+}
+function sheetOf(context: PDFContext, node: PDFDict, inherited: Map<string, PDFObject>): Sheet {
   const get = (key: string) => (INHERITED.includes(key) ? inherited.get(key) : node.lookup(name(key)));
   const number = (key: string, otherwise: number) => {
     const value = get(key) ?? PDFNumber.of(otherwise);
@@ -347,11 +354,16 @@ function leftBehind(object: PDFObject | undefined): boolean {
 }
 
 type Copy = (object: PDFObject) => PDFObject;
-// Copies an object with all it refers to, without what is active. The same object is copied only once.
-function copierOf(parser: Parser, { context: from, get }: Sheet, to: PDFContext): Copy {
+// Copies an object with all it refers to, without what is active. The same object is copied only once: `copied` is for
+// all the pages of a file.
+function copierOf(
+  parser: Parser,
+  { context: from, get }: Sheet,
+  to: PDFContext,
+  copied = new Map<PDFRef, PDFObject>(),
+): Copy {
   const resources = get('Resources');
   const inherited = resources instanceof PDFDict ? resources : undefined;
-  const copied = new Map<PDFRef, PDFObject>();
   const copyDict = (dict: PDFDict, without: ReadonlySet<unknown>) => {
     const result = PDFDict.withContext(to);
     for (const [key, value] of dict.entries()) if (!without.has(key)) result.set(key, copy(value));
@@ -437,7 +449,7 @@ function turn(degrees: number, scale = 1): string {
   return `${[cos, sin, -sin, cos].map(decimal).join(' ')} 0 0 cm`;
 }
 
-async function read(bytes: Uint8Array): Promise<{ parser: Parser; sheet: Sheet }> {
+async function read(bytes: Uint8Array): Promise<{ parser: Parser; context: PDFContext }> {
   if (bytes.length > MAX_FILE) throw new MapError('too large');
   // The end of a file that was cut is missing. Readers look for it in the last 1024 bytes.
   const end = Buffer.from(bytes.subarray(-1024)).includes('%%EOF');
@@ -445,7 +457,7 @@ async function read(bytes: Uint8Array): Promise<{ parser: Parser; sheet: Sheet }
   const context = await parser.parseDocument();
   if (context.trailerInfo.Encrypt) throw new MapError('encrypted');
   if (!end) throw new Error('The end of the file is missing');
-  return { parser, sheet: sheetOf(context) };
+  return { parser, context };
 }
 
 // The drawing of a page, as an object to draw in another file.
@@ -499,31 +511,36 @@ async function named<T>(
 export async function compose({ below, above, maps, offset, band = 0 }: OverlayInput): Promise<Uint8Array> {
   const pdf = await loadPdf(below);
   const { context } = pdf;
-  const page = await named(500, 'Page', below, () => {
-    const sheet = sheetOf(context);
+  const pages = await named(500, 'Page', below, () => {
+    const sheets = sheetsOf(context);
     if (hasLayers(context)) throw new MapError('it has layers of its own');
-    if (sheet.rotate !== 0 || sheet.unit !== 1) throw new MapError('turned, or in another unit');
-    return sheet;
+    if (sheets.some(({ rotate, unit }) => rotate !== 0 || unit !== 1))
+      throw new MapError('turned, or in another unit');
+    // From the top: Chromium rounds the height of the sheet.
+    return sheets.map(({ box }, i) => {
+      const content: string[] = [];
+      if (band > 0 && maps.some(({ page }) => page === i)) {
+        const [width, height] = [box.width, box.height].map((side) => side - 2 * band * MM);
+        const inside = [box.x + band * MM, box.y + band * MM, width as number, height as number];
+        content.push('q', `${inside.map(decimal).join(' ')} re W n`);
+      }
+      return { node: pdf.getPage(i).node, box, left: box.x, top: box.y + box.height, content };
+    });
   });
-  const { node } = pdf.getPage(0);
-  // From the top: Chromium rounds the height of the sheet.
-  const [left, top] = [page.box.x, page.box.y + page.box.height];
   const layers: Layers = { OCGs: [], OFF: [], Order: [], Locked: [], RBGroups: [], AS: [] };
-  const content: string[] = [];
-  if (band > 0) {
-    const [width, height] = [page.box.width, page.box.height].map((side) => side - 2 * band * MM);
-    const inside = [left + band * MM, page.box.y + band * MM, width as number, height as number];
-    content.push('q', `${inside.map(decimal).join(' ')} re W n`);
-  }
 
   // One after the other: only one map is unpacked at a time.
-  for (const { id, rect, rotation, background, pdf: bytes } of maps)
+  for (const { id, page: at, rect, rotation, background, pdf: bytes } of maps) {
+    const page = pages[at];
+    if (!page) throw new Error(`Map ${id} is on page ${at + 1} of ${pages.length}`);
+    const { node, left, top, content } = page;
     await named(
       422,
       `Map ${id}`,
       bytes,
       async () => {
-        const { parser, sheet } = await read(bytes);
+        const { parser, context: from } = await read(bytes);
+        const sheet = onlySheet(from);
         const [width, height] = [sheet.size.width / MM, sheet.size.height / MM];
         const limit = SIZE_TOLERANCE + 1e-6;
         if (!(Math.abs(width - rect.width) <= limit && Math.abs(height - rect.height) <= limit)) {
@@ -551,22 +568,33 @@ export async function compose({ below, above, maps, offset, band = 0 }: OverlayI
       },
       id,
     );
-  if (band > 0) content.push('Q');
+  }
+  for (const { content } of pages) if (content.length > 0 && band > 0) content.push('Q');
   if (above)
     await named(500, 'Page above the maps', above, async () => {
-      const { parser, sheet } = await read(above);
-      const { width, height } = sheet.size;
-      if (Math.max(Math.abs(width - page.box.width), Math.abs(height - page.box.height)) > NOISE * MM)
-        throw new MapError('not the same size as the page below');
-      if (hasLayers(sheet.context)) throw new MapError('it has layers of its own');
-      const { ref } = embed(parser, sheet, copierOf(parser, sheet, context), context);
-      const key = node.newXObject('Above', ref);
-      content.push('q', move(left + width / 2, top - height / 2), ...draw(sheet, key), 'Q');
+      const { parser, context: from } = await read(above);
+      const sheets = sheetsOf(from);
+      if (sheets.length !== pages.length)
+        throw new MapError(`${sheets.length} pages instead of ${pages.length}`);
+      if (hasLayers(from)) throw new MapError('it has layers of its own');
+      const copied = new Map<PDFRef, PDFObject>();
+      for (const [i, { node, box, left, top, content }] of pages.entries()) {
+        const sheet = sheets[i] as Sheet;
+        const { width, height } = sheet.size;
+        if (Math.max(Math.abs(width - box.width), Math.abs(height - box.height)) > NOISE * MM)
+          throw new MapError('not the same size as the page below');
+        const { ref, painted } = embed(parser, sheet, copierOf(parser, sheet, context, copied), context);
+        // Nothing covers a map there.
+        if (!painted && pages.length > 1) continue;
+        const key = node.newXObject('Above', ref);
+        content.push('q', move(left + width / 2, top - height / 2), ...draw(sheet, key), 'Q');
+      }
     });
 
   const { OCGs, ...state } = layers;
   if (OCGs.length > 0) pdf.catalog.set(name('OCProperties'), context.obj({ OCGs, D: state }));
-  if (content.length > 0) node.addContentStream(context.register(context.flateStream(content.join('\n'))));
+  for (const { node, content } of pages)
+    if (content.length > 0) node.addContentStream(context.register(context.flateStream(content.join('\n'))));
   return pdf.save();
 }
 

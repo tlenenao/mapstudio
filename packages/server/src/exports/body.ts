@@ -126,7 +126,7 @@ export function memberOf(body: Buffer, name: string): Buffer {
   return found;
 }
 
-// Four templates of a million letters, whose signs may each take two.
+// Of all the pages. A heavy map has a template of 50,000 letters, and four of the heaviest (`MAX_TEMPLATE`) fit.
 const MAX_PRINTS = 8.5 * 1024 * 1024;
 /** What a request says (`outline`), and apart what its maps were printed from: the renderer has nothing to do with it. */
 export function withPrints(body: Buffer): { asked: unknown; prints: PrintTemplate[] | null } {

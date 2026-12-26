@@ -22,14 +22,17 @@ import {
   insertData,
 } from '../blocks/data-blocks.ts';
 import { isData } from '../data/bindings.ts';
+import { type Protection, protectedIn } from '../data/useBlockData.ts';
 import { blockOf } from '../editor/announce.ts';
-import { clampSpan, moveBlock, removeBlocks, resizeBlock } from '../editor/placement.ts';
+import { clampSpan, moveBlock, pageWith, removeBlocks, resizeBlock } from '../editor/placement.ts';
 import { labels } from '../texts/assistant.ts';
 import { clean, indicatorOf, type Names, named, offered } from './names.ts';
 import { PAGE_APPLIERS, setPageEntity, setPagePeriod } from './page-actions.ts';
 
 export type Tools = Names & {
   settings: Pick<AppSettings, 'subjects' | 'zonings' | 'skins' | 'timeZone'>;
+  /** From 0, the page shown: what is added goes there. */
+  page: number;
   // What the short keys of the context stand for.
   entities: ReadonlyMap<string, Entity>;
   facts: ReadonlyMap<string, Fact>;
@@ -56,7 +59,8 @@ export function toolsAt(index: number, { idOf, ...tools }: ListTools): Tools {
   return { ...tools, newId: () => idOf(`${index} ${count++}`) };
 }
 export type Applied = { label: string; blocks: readonly string[]; recipe: (draft: Definition) => void };
-export type Refused = { refused: 'gone' | 'impossible' };
+/** `label`: what it would have done, for a refusal of the thresholds alone. */
+export type Refused = { refused: 'gone' | 'impossible' } | { refused: Protection; label: string };
 
 export type Named<N extends ActionName> = Extract<Action, { do: N }>;
 // Null: impossible. The blocks that the action names are there.
@@ -94,18 +98,18 @@ const APPLIERS: { [N in ActionName]: Applier<Named<N>> } = {
       recipe: (draft) => {
         const block = dataBlock(as, id, indicator);
         if (form && block.type === 'chart') draw(block, form, indicator);
-        insertData(draft, block, sourcesId);
+        insertData(draft, block, sourcesId, tools.page);
         // The template chose the slot of the block: the one that was asked for comes after, as by hand.
         if (slot) moveBlock(draft, id, slot, Number.POSITIVE_INFINITY);
       },
     };
   },
-  'add-text': ({ role }, _, { newId }) => {
+  'add-text': ({ role }, _, { newId, page }) => {
     const id = newId();
     return {
       label: labels.addText(role),
       blocks: [id],
-      recipe: (draft) => append(draft, emptyText(role, id)),
+      recipe: (draft) => append(draft, emptyText(role, id), page),
     };
   },
   remove: (action, definition, tools) => {
@@ -130,7 +134,7 @@ const APPLIERS: { [N in ActionName]: Applier<Named<N>> } = {
   resize: ({ block: id, cols, rows }, definition, tools) => {
     const block = blockOf(definition, id);
     if (block?.placement.mode !== 'grid') return null;
-    const span = clampSpan(definition, block.placement.slot, { cols, rows });
+    const span = clampSpan(definition, block.placement.slot, { cols, rows }, pageWith(definition, id));
     return {
       label: labels.resize(named(block, tools), span),
       blocks: [id],
@@ -235,53 +239,74 @@ const withoutRows = (definition: Definition): Definition => ({
   tables: definition.tables.map((table) => ({ ...table, rows: [] })),
 });
 
+/** Why the thresholds refuse more blocks after than before. Null: they do not. */
+export function protectionOf(before: Definition, after: Definition, tools: Names & Pick<Tools, 'settings'>) {
+  const [old, now] = [before, after].map((page) =>
+    protectedIn(page, (ref) => indicatorOf(ref, tools), tools.settings),
+  ) as [ReadonlyMap<string, Protection>, ReadonlyMap<string, Protection>];
+  if (now.size <= old.size) return null;
+  return [...now].find(([id]) => !old.has(id))?.[1] ?? null;
+}
+
 /**
  * What an action does, by the functions of the panels and of the keyboard. It changes nothing itself: `recipe` is for
  * `change`, at once. `definition` is that of the moment, not that of the request. Whether the page is too large with
- * its tables is only known by `applyActions` and by `change`, which throws.
+ * its tables is only known by `applyActions` and by `change`, which throws. `isJudged`: false, whoever calls it asks
+ * `protectionOf` for the last page.
  */
-export function applierOf(action: Action, definition: Definition, tools: Tools): Applied | Refused {
+export function applierOf(
+  action: Action,
+  definition: Definition,
+  tools: Tools,
+  isJudged = true,
+): Applied | Refused {
   if (blocksNamedBy(action).some((id) => !blockOf(definition, id))) return { refused: 'gone' };
   const applier = APPLIERS[action.do] as Applier<Action>;
   const applied = applier(action, definition, tools);
   if (!applied) return { refused: 'impossible' };
   const { next, patches } = edit(definition, applied.recipe);
   if (patches.length === 0 || !isValid(withoutRows(next))) return { refused: 'impossible' };
-  return { ...applied, label: cut(applied.label) };
+  const label = cut(applied.label);
+  const protection = isJudged && protectionOf(definition, next, tools);
+  return protection ? { refused: protection, label } : { ...applied, label };
 }
 
 /** `index`: its rank in the list. */
 export type Refusal = Refused & { index: number };
 /**
  * Several actions, each on the page that the one before leaves: a single change, thus a single step to undo. Those
- * refused are left out, and told. Null: none is left, or the page would be too large with them.
+ * refused are left out, and told. Null: none is left, or the page would be too large with them. `isJudged`: each page
+ * on the way, and not only the last one: two blocks may be regrouped one after the other.
  */
 export function applyActions(
   actions: readonly Action[],
   definition: Definition,
   tools: ListTools,
+  isJudged = false,
 ): { applied: Applied | null; refused: readonly Refusal[] } {
   const done: Applied[] = [];
   // Of a whole page that takes the place of this one: whatever comes with it, the person must read it.
   let replaced: string | null = null;
   const refused: Refusal[] = [];
-  const reasons = actions.map((): Refused['refused'] => 'impossible');
+  const reasons = actions.map((): Refused => ({ refused: 'impossible' }));
   let page = definition;
   actions.forEach((action, index) => {
-    const result = applierOf(action, page, toolsAt(index, tools));
+    const result = applierOf(action, page, toolsAt(index, tools), isJudged);
     if ('refused' in result) {
       refused.push({ index, ...result });
-      reasons[index] = result.refused;
+      reasons[index] = result;
       return;
     }
     done.push(result);
     if (action.do === 'create') replaced = result.label;
     page = edit(page, result.recipe).next;
   });
+  if (!isJudged && protectionOf(definition, page, tools))
+    return applyActions(actions, definition, tools, true);
   const [first] = done;
   if (!first) return { applied: null, refused };
   if (!isValid(page))
-    return { applied: null, refused: reasons.map((reason, index) => ({ index, refused: reason })) };
+    return { applied: null, refused: reasons.map((reason, index) => ({ index, ...reason })) };
   if (done.length === 1) return { applied: first, refused };
   const applied = {
     label: cut(replaced ? labels.andOthers(replaced, done.length - 1) : labels.several(done.length)),

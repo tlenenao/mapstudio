@@ -1,4 +1,4 @@
-import { type ExportOutput, type PrintTemplate, pageOf } from '@mapstudio/core';
+import type { ExportOutput, PrintTemplate } from '@mapstudio/core';
 import { Banner, Button, Select } from '@mapstudio/ui';
 import {
   type ReactNode,
@@ -22,7 +22,7 @@ import { texts } from '../texts.ts';
 import { adviceOf } from './advice.ts';
 import styles from './export.module.css';
 import { download, fileNameOf } from './file.ts';
-import { preflight } from './preflight.ts';
+import { onlyPage, preflight } from './preflight.ts';
 
 const say = texts.export;
 // Before the page is asked for again, when a map is still being drawn.
@@ -55,6 +55,9 @@ function whyNotSaved(view: SaveView): string {
   return say.notSaved(say.retry(causeOf(failure)));
 }
 
+// The files that hold one page: that shown.
+const PICTURES: readonly ExportOutput[] = ['png', 'svg'];
+
 function nameIn(definition: Composition['definition'], id: string): string {
   const block = blockOf(definition, id);
   return block ? nameOf(block) : say.unknownBlock;
@@ -80,7 +83,7 @@ function Problems({
 }): ReactNode {
   const id = useId();
   if (problems.length === 0) return null;
-  const keys = problems.map(({ block, kind, detail }) => `${block} ${kind} ${detail}`);
+  const keys = problems.map(({ block, kind, detail, page }) => `${page} ${block} ${kind} ${detail}`);
   return (
     <>
       <h3 id={id}>{title}</h3>
@@ -88,10 +91,11 @@ function Problems({
         {problems.map((problem, i) => {
           // Empty: a problem of the page.
           const name = problem.block && nameIn(definition, problem.block);
+          const said = name ? texts.editor.problem(name, adviceOf(problem)) : adviceOf(problem);
           const same = keys.slice(0, i).filter((key) => key === keys[i]).length;
           return (
             <li key={`${keys[i]} ${same}`} ref={keepFocus}>
-              <span>{name ? texts.editor.problem(name, adviceOf(problem)) : adviceOf(problem)}</span>
+              <span>{problem.page ? say.onPage(problem.page, said) : said}</span>
               {name && (
                 <Button aria-label={say.selectOne(name)} onPress={() => onSelect(problem.block)}>
                   {say.select}
@@ -126,7 +130,8 @@ function Elapsed(): ReactNode {
 
 /** Not modal: the page can be changed meanwhile. It goes with its export: mounted only while it is open. */
 export default function ExportDialog({
-  composition,
+  composition: whole,
+  page = 0,
   settled,
   saving,
   renew,
@@ -140,6 +145,8 @@ export default function ExportDialog({
 }: {
   /** The page shown, for its problems. */
   composition: Composition;
+  /** That shown, from 0: the one that a picture holds. */
+  page?: number;
   /** The page once nothing waits any more: the one that is judged and sent. */
   settled: () => Promise<Composition>;
   /** The page is saved first: the service refuses a revision that it does not have. */
@@ -239,7 +246,7 @@ export default function ExportDialog({
   }, [isStored]);
   // Otherwise they cannot be sent: the export says why.
   const waits = !state.readOnly && state.pending > 0 && ['saving', 'offline'].includes(state.status);
-  const { definition } = composition;
+  const { definition } = whole;
   // The block may be removed while the dialog is open: nothing is left to export.
   const isLost = block !== undefined && !blockOf(definition, block);
   useLayoutEffect(() => {
@@ -249,10 +256,17 @@ export default function ExportDialog({
   useLayoutEffect(() => {
     shown.current = definition;
   }, [definition]);
+  // The picture of a block is that of its page, whichever is shown.
+  const isPicture = PICTURES.includes(output);
+  const total = whole.document.pages.length;
+  const inFile = (all: Composition) => {
+    const own = all.definition.pages.findIndex(({ blocks }) => blocks.some(({ id }) => id === block));
+    return isPicture ? onlyPage(all, own < 0 ? page : own) : all;
+  };
   // Alone, a block leaves behind what is around it: a map would lose its legend and its credits, and is refused.
   const prints = block === undefined ? ofPage : undefined;
-  const judge = (page: Composition) => preflight(page, output, block, prints?.problemsOf(page));
-  const { blocking, warnings } = judge(composition);
+  const judge = (file: Composition) => preflight(file, output, block, prints?.problemsOf(file));
+  const { blocking, warnings } = judge(inFile(whole));
   const isBlocked = blocking.length > 0;
   useEffect(() => {
     if (!isBlocked) setMessage((message) => (message === say.refused ? '' : message));
@@ -302,25 +316,27 @@ export default function ExportDialog({
       }
       if (isRaised === 'unread') return end(stop, { failed: say.thresholdsUnread });
       if (isRaised) return end(stop, { failed: say.raised });
-      let page: Composition;
+      let sent: Composition;
+      let file: Composition;
       let document: Composition['document'];
       // What its maps were printed from: the service judges it.
       let printed: PrintTemplate[] | undefined;
       const step = (text: string) => running.current === stop && setMessage(text);
-      // Again when it has changed meanwhile: the file and its revision are those of one page.
+      // Again when it has changed meanwhile: the file and its revision are those of one state.
       for (;;) {
-        page = await settled();
-        const hasMaps = pageOf(page.definition).blocks.some(({ type }) => type === 'map');
+        sent = await settled();
+        file = inFile(sent);
+        const hasMaps = file.definition.pages.some(({ blocks }) => blocks.some(({ type }) => type === 'map'));
         if (stop.signal.aborted) return;
-        if (block !== undefined && !blockOf(page.definition, block)) return onClose();
-        if (judge(page).blocking.length > 0) return end(stop, { said: say.refused });
+        if (block !== undefined && !blockOf(sent.definition, block)) return onClose();
+        if (judge(file).blocking.length > 0) return end(stop, { said: say.refused });
         const view = saving.getView();
         if (isSaved(view)) {
-          ({ document } = page);
+          ({ document } = file);
           if (!prints || !hasMaps) break;
           step(printTexts.steps.page);
           const made = await prints.print(
-            page,
+            file,
             output,
             (at, of) => step(printTexts.steps.map(at, of)),
             stop.signal,
@@ -337,10 +353,10 @@ export default function ExportDialog({
           }
           step(printTexts.steps.compose);
           // Its maps are kept: another turn only prints what changed meanwhile.
-          if ((await settled()) !== page || !isSaved(saving.getView())) continue;
+          if ((await settled()) !== sent || !isSaved(saving.getView())) continue;
           ({ document, prints: printed } = made);
           // Now that the files are there: a map without its own stops here.
-          const [problem] = preflight({ ...page, document }, output, block).blocking;
+          const [problem] = preflight({ ...file, document }, output, block).blocking;
           if (problem) return end(stop, { failed: adviceOf(problem), block: problem.block || null });
           break;
         }
@@ -353,7 +369,13 @@ export default function ExportDialog({
         if (!isSaved(now) && now.state.revision === view.state.revision)
           return end(stop, { failed: whyNotSaved(now) });
       }
-      setMessage(document.files.length > 0 ? `${printTexts.steps.file} ${say.running}` : say.running);
+      setMessage(
+        prints && document.files.length > 0 ? `${printTexts.steps.file} ${say.running}` : say.running,
+      );
+      const { definition } = file;
+      const [first] = definition.pages;
+      // Not that shown now: it may have moved.
+      const rank = isPicture && first ? sent.definition.pages.indexOf(first) : 0;
       const { revision } = saving.getView().state;
       const metadata = { ...document.metadata, date: new Date().toISOString(), revision };
       const request = {
@@ -361,12 +383,16 @@ export default function ExportDialog({
         ...(block !== undefined && { block }),
         ...(printed && { prints: printed }),
       };
-      const { file, warnings } = await saving.exportFile(request, stop.signal);
+      const { file: made, warnings } = await saving.exportFile(request, stop.signal);
       if (stop.signal.aborted) return;
-      const name = fileNameOf(block === undefined ? document.title : nameIn(page.definition, block), output);
-      download(file, name);
+      const isOne = isPicture && sent.document.pages.length > 1;
+      const name =
+        block === undefined
+          ? fileNameOf(document.title, output, isOne ? rank + 1 : undefined)
+          : fileNameOf(nameIn(definition, block), output);
+      download(made, name);
       const said = [say.done(name), ...warnings.map((warning) => say.printer.warnings[warning])];
-      if (shown.current !== page.definition) said.push(say.changed);
+      if (shown.current !== sent.definition) said.push(say.changed);
       end(stop, { said: said.join(' ') });
     } catch (error) {
       if (!(error instanceof ApiFailure)) return end(stop, { failed: say.notMade });
@@ -375,11 +401,13 @@ export default function ExportDialog({
         output === 'pdf-printer' ? say.printer.failures : {};
       const failed =
         block === null
-          ? (printer[code] ?? FAILURES[code])
+          ? kind === 'too-long'
+            ? say.printer.tooLongPage
+            : (printer[code] ?? FAILURES[code])
           : code === 'style-refused'
             ? (STYLE_REFUSED[kind ?? ''] ?? say.styleRefused.other)
             : output === 'pdf-printer'
-              ? say.printer.mapRefused
+              ? say.printer[kind === 'too-long' ? 'tooLong' : 'mapRefused']
               : say.problems.mapRefused;
       end(stop, { failed, block });
     }
@@ -405,6 +433,7 @@ export default function ExportDialog({
       ) : (
         <p>{say.ofBlock(nameIn(definition, block))}</p>
       )}
+      {block === undefined && isPicture && total > 1 && <p>{say.onlyPage(page + 1)}</p>}
       {output === 'pdf-accessible' && <p>{say.accessible}</p>}
       {output === 'pdf-printer' && <p>{say.printer.note}</p>}
       <Problems

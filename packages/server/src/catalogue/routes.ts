@@ -5,15 +5,18 @@ import {
   catalogueKindSchema,
   type Indicator,
   idSchema,
+  OWN_SKIN,
   pointerOf,
   publishRequestSchema,
   type Right,
   retireRequestSchema,
   SKINS,
+  type Skin,
   signaturesToReview,
 } from '@mapstudio/core';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { createAssets } from '../assets/store.ts';
 import type { Deployment } from '../deployment.ts';
 import { ApiFailure, parse } from '../failure.ts';
 import type { createCatalogue } from './store.ts';
@@ -48,11 +51,15 @@ export function catalogueRoutes(
   app: FastifyInstance,
   catalogue: ReturnType<typeof createCatalogue>,
   { zonings }: Deployment,
+  assets: Pick<ReturnType<typeof createAssets>, 'find'>,
 ): void {
   /** The path of what a publication may not hold, though it can be read. */
   function problemOf(kind: CatalogueKind, content: CatalogueContent[CatalogueKind]): Path | undefined {
     // The application has its own ones, under the same references.
-    if (kind === 'skin') return SKINS.some(({ id }) => id === content.id) ? ['id'] : undefined;
+    if (kind === 'skin')
+      return content.id.startsWith(OWN_SKIN) || SKINS.some(({ id }) => id === content.id)
+        ? ['id']
+        : undefined;
     if (kind !== 'indicator') return;
     const indicator = content as Indicator;
     // Null in a file written before the subjects.
@@ -85,7 +92,7 @@ export function catalogueRoutes(
   }));
   app.get('/catalogue/:kind/:id/:version', async (request) => {
     const { kind, id, version } = parse(versionSchema, request.params, 'not-found');
-    return catalogue.read(kind, id, version, request.log);
+    return catalogue.withoutName(request.user, await catalogue.read(kind, id, version, request.log));
   });
   app.post('/catalogue/:kind', { onRequest }, async (request) => {
     const kind = kindOf(request);
@@ -100,6 +107,12 @@ export function catalogueRoutes(
     const version = (base?.version ?? 0) + 1;
     const problem = content.version === version ? problemOf(kind, content) : ['version'];
     if (problem) throw invalid(['content', ...problem]);
+    const { logo } = content as Partial<Skin>;
+    // It opens to everyone: only an image of this person, or one that a skin already shows.
+    if (kind === 'skin' && logo)
+      await assets.find(request.user, logo).catch((error) => {
+        throw error instanceof ApiFailure ? invalid(['content', 'logo']) : error;
+      });
     return { version, retired: await catalogue.publish(request.user, kind, base?.version ?? null, content) };
   });
   app.post('/catalogue/:kind/:id/retire', { onRequest }, async (request) => {

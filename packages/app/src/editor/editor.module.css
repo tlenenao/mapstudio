@@ -96,6 +96,9 @@
   margin: 0;
   font-size: var(--ms-text-title);
 }
+.under {
+  display: contents;
+}
 /* The last button of the bar, at its other end: what it opens leaves most of the page in view. */
 .end {
   margin-inline-start: auto;
@@ -118,8 +121,8 @@
 .waiting {
   @media (max-width: 45rem) {
     box-sizing: border-box;
-    /* The page, under its bar on one line. */
-    height: calc(60vh + var(--ms-space-2) + 2.625rem);
+    /* The page, under its bar on two lines. */
+    height: calc(60vh + var(--ms-space-2) + 4.875rem);
     margin: 0;
     flex: none;
   }
@@ -240,4 +243,15 @@
   width: 1px;
   height: 1px;
   clip-path: inset(50%);
+}
+/* The pages, under the one shown. */
+.screen:has(> [data-pages]) {
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+
+  & > .message {
+    grid-row: 5;
+  }
+  & > [data-panel] {
+    grid-row-end: 6;
+  }
 }

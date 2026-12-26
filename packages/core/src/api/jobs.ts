@@ -1,4 +1,4 @@
-import { entitySchema, idSchema } from '../schema/index.ts';
+import { entitySchema, idSchema, MAX_MAPS, MAX_PAGES } from '../schema/index.ts';
 import { z } from '../schema/zod.ts';
 import { request, revisionSchema, uuidSchema } from './envelope.ts';
 import { exportOutputSchema } from './export.ts';
@@ -60,7 +60,7 @@ export type PrintTemplate = z.infer<typeof printTemplateSchema>;
 /** One for each map that is drawn. */
 export const printTemplatesSchema = z
   .array(printTemplateSchema)
-  .max(4, { abort: true })
+  .max(MAX_PAGES * MAX_MAPS, { abort: true })
   .refine((prints) => new Set(prints.map(({ block }) => block)).size === prints.length, {
     error: 'duplicate block',
   });
@@ -160,6 +160,8 @@ export const jobFailureSchema = z.enum([
   'no-place',
   // A printed map is too heavy, or all those of a page together.
   'heavy-map',
+  // The model of an atlas is one page: none of several is chosen, nor left out, in silence.
+  'pages',
   // One file cannot hold all the pages.
   'too-large',
   // The exports of the day are spent.

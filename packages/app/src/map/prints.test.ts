@@ -7,7 +7,6 @@ import {
   neutralLayer,
   newMapBlock,
   type PrintFacts,
-  pageOf,
 } from '@mapstudio/core';
 import type { MapState, OpenMap, PrintRequest } from '@mapstudio/map';
 import { expect, test, vi } from 'vitest';
@@ -31,6 +30,7 @@ const drawing = (changes = {}): PrintFacts['layers'][number] => ({
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 const rect = { x: 0, y: 0, width: 100, height: 60 };
 const step = () => {};
+const LOCAL = 2154;
 const A = { x: 1, y: 1, wkid: 3857, scale: 1000 };
 const B = { ...A, x: 9 };
 const never = new AbortController().signal;
@@ -60,6 +60,8 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
     },
     /** Waited for by each print. */
     gate: Promise.resolve() as Promise<unknown>,
+    /** The pictures of a legend are there. */
+    onSymbols: () => {},
     /** Waited for by each opening. */
     openGate: Promise.resolve() as Promise<unknown>,
     fails: new Set<string>(),
@@ -85,6 +87,7 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
       ...{ background: () => [], attributions: () => [], home: () => world.home, original: () => null },
       ...{ hasBackground: () => true, isLost: () => false, settle() {} },
       written: () => world.written,
+      symbols: async () => world.onSymbols(),
       movable: (listener: typeof world.onMove) => {
         world.onMove = listener;
       },
@@ -103,12 +106,12 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
   const places = { live: element(), picture: element() } as unknown as Places;
   const show = () => {
     for (const block of blocks)
-      live.show(block.id, places, placeOf(block, null, rect, wheres.get(block.id) ?? {}), 1);
+      live.show(block.id, places, placeOf(block, null, rect, wheres.get(block.id) ?? {}, LOCAL), 1);
   };
   show();
   const compose = (): Composition => ({
     definition: definitionOf(...blocks),
-    page: pageOf(definitionOf(...blocks)),
+    pages: [],
     document: {
       ...{ version: 2, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
       pages: [
@@ -126,11 +129,18 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
         ...{ sources: [], dataDate: null },
       },
     },
-    ...{ layout: {} as Composition['layout'], problems: [], facts: [], written: new Map(), isWaiting: false },
+    ...{
+      layout: {} as Composition['layout'],
+      layouts: [],
+      problems: [],
+      facts: [],
+      written: new Map(),
+      isWaiting: false,
+    },
     ...{ extents: new Map(blocks.map(({ id }) => [id, null])), wheres: new Map(wheres), maps: live.seen() },
   });
   const settings = {
-    ...{ policies: [], indicators: [] },
+    ...{ policies: [], protectedLayers: [], projection: LOCAL },
     maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
     ...given,
   };
@@ -154,18 +164,24 @@ function pageWith(names: string[], given: Partial<AppSettings> = {}) {
   };
   return Object.assign(world, { live, prints, compose, change });
 }
-const protects = (name: string) =>
-  ({
-    indicators: [
-      {
-        id: 'cases',
-        name: 'Cas',
-        source: { layerUrl: URL_OF(name) },
-        references: [],
-        disclosureThreshold: 5,
-      },
-    ],
-  }) as unknown as Partial<AppSettings>;
+/** By any version of an indicator, even if the last one hides nothing. */
+const protects = (name: string): Partial<AppSettings> => ({
+  protectedLayers: [{ url: URL_OF(name), indicator: 'cases', name: 'Cas', threshold: 5 }],
+});
+/** The same blocks, each on its own page. */
+const spread = (composition: Composition): Composition => {
+  const { definition, document } = composition;
+  const [own, sheet] = [definition.pages[0]?.blocks ?? [], document.pages[0]];
+  if (!sheet) throw new Error('no page');
+  return {
+    ...composition,
+    definition: {
+      ...definition,
+      pages: own.map((block, i) => ({ id: `page-${i + 1}`, blocks: [block] })),
+    },
+    document: { ...document, pages: sheet.blocks.map((block) => ({ ...sheet, blocks: [block] })) },
+  };
+};
 const namesOf = ({ asked }: { asked: { name: string }[] }) => asked.map(({ name }) => name).join('');
 
 test('three maps never chosen are printed at each export, and no view is left', async () => {
@@ -195,6 +211,67 @@ test('three maps never chosen are printed at each export, and no view is left', 
   expect(page.asked[0]?.request).toEqual({
     ...{ widthMm: 100, heightMm: 60, dpi: 300, format: 'pdf', url: 'https://print.example' },
   });
+});
+test('the maps of every page are printed, beside the images that are there already', async () => {
+  const page = pageWith(['a', 'b', 'c']);
+  await settled();
+  const all = spread(page.compose());
+  const image = { id: 'photo', type: 'image/png' as const, base64: 'AAAA' };
+  all.document.files.push(image);
+  const printed = await page.prints.print(all, 'pdf', step, never);
+  expect(namesOf(page)).toBe('abc');
+  const fileOf = (id: string) => ({ blocks: [{ content: { files: { pdf: id } } }] });
+  expect(printed).toMatchObject({
+    document: {
+      files: [image, { id: 'map-1' }, { id: 'map-2' }, { id: 'map-3' }],
+      pages: ['map-1', 'map-2', 'map-3'].map(fileOf),
+    },
+  });
+  await expect(page.prints.preview(all, 'c', never, new Map())).resolves.toHaveProperty('bytes');
+});
+test('a protected layer, or a block between two maps, is told on any page', async () => {
+  const page = pageWith(['a', 'b'], protects('b'));
+  await settled();
+  const all = spread(page.compose());
+  expect(page.prints.problemsOf(all)).toMatchObject([{ block: 'b', kind: 'map-print' }]);
+  const [first, second] = all.document.pages;
+  const [under] = second?.blocks ?? [];
+  if (!first || !second || !under) throw new Error('no block');
+  // One over the map of its page, under no other: the map of the other page is not over it.
+  second.blocks.push({ ...under, id: 'note' });
+  expect(page.prints.problemsOf(all)).toHaveLength(1);
+});
+test('a map whose page is left is printed once its page, or its export, shows it again', async () => {
+  const page = pageWith(['a', 'b']);
+  await settled();
+  const all = spread(page.compose());
+  page.live.show('b', null);
+  await expect(page.prints.print(all, 'pdf', step, never)).resolves.toEqual({ late: true });
+  // What it said of before is not trusted until it is open again.
+  page.change('b', {});
+  expect(page.live.dataOf('b')?.isStale).toBe(true);
+  await settled();
+  await expect(page.prints.print(spread(page.compose()), 'pdf', step, never)).resolves.toHaveProperty(
+    'document.files.length',
+    2,
+  );
+});
+test('a map in the local projection is printed in it', async () => {
+  const page = pageWith(['a']);
+  page.change('a', { projection: 'local' });
+  await settled();
+  await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toHaveProperty('document');
+  expect(page.asked.map(({ state }) => state.wkid)).toEqual([LOCAL]);
+});
+test('a print waits for the pictures of the legend, or it would find another map', async () => {
+  const page = pageWith(['a']);
+  await settled();
+  // Until they come.
+  page.told = (name) => ({ ...facts(name), title: 'half' });
+  page.onSymbols = () => {
+    page.told = facts;
+  };
+  await expect(page.prints.print(page.compose(), 'pdf', step, never)).resolves.toHaveProperty('document');
 });
 test('the turns of one export print again only what changed, and never give an old filter', async () => {
   const page = pageWith(['a', 'b']);

@@ -1,12 +1,17 @@
 import { setImmediate as pause } from 'node:timers/promises';
 import {
   type Definition,
+  type DrawnLayer,
   type FilterContext,
   MAX_MAPS,
+  type Page,
   type PrintTemplate,
   protectedLayers,
   type RefusalKind,
   refSchema,
+  type Source,
+  USUAL_BASEMAP,
+  type WebMap,
 } from '@mapstudio/core';
 import type { FastifyRequest } from 'fastify';
 import type { createCatalogue } from '../catalogue/store.ts';
@@ -14,7 +19,7 @@ import type { Deployment } from '../deployment.ts';
 import { ApiFailure } from '../failure.ts';
 import { itemsOf, mapsOf, type Rules, refusalsOf } from './check.ts';
 import { addedSource, holdsPopup, printedLayer, printProblem } from './printed.ts';
-import { type Drawn, type Source, USUAL_BASEMAP, type WebMap, webMapOf } from './web-map.ts';
+import { webMapOf } from './web-map.ts';
 
 /** The exact versions of the indicators that a definition reads, wherever they are in it. */
 function indicatorsOf(value: unknown, found = new Set<string>()): Set<string> {
@@ -46,12 +51,11 @@ export function createJudge(
     definition: Definition,
     isFresh: boolean,
   ): Promise<Rules & { isWhole: boolean }> {
-    const items = new Set(
-      itemsOf(definition, maps)
-        // It bounds what one request asks of the Portal: 4 maps and 4 basemaps, with 10 items each.
-        .slice(0, MAX_MAPS)
-        .flatMap(({ items }) => items),
+    // It bounds what one request asks of the Portal: for each page, 4 maps and 4 basemaps, with 10 items each.
+    const shown = definition.pages.flatMap((page) =>
+      itemsOf({ ...definition, pages: [page] }, maps).slice(0, MAX_MAPS),
     );
+    const items = new Set(shown.flatMap(({ items }) => items));
     const seen = await Promise.all(
       [...items].map(async (item) => [item, await seeMap(item, isFresh)] as const),
     );
@@ -59,15 +63,19 @@ export function createJudge(
     const { policies, indicators, isWhole } = await catalogue.protection(indicatorsOf(definition.pages), log);
     return { policies, maps, isWhole, protectedLayers: protectedLayers(indicators), seen: new Map(seen) };
   }
-  /** More maps than the editor allows, blank or not, unless `before` had as many: removing one is always allowed. */
+  /** More maps in a page than the editor allows, blank or not, unless it had as many `before`: one can always go. */
   function refuseMany(definition: Definition, before: Definition | null): void {
-    const shown = mapsOf(definition);
-    const [first] = shown.slice(MAX_MAPS);
-    if (first && !(before && shown.length <= mapsOf(before).length))
-      throw new ApiFailure('style-refused', { block: first.id, path: '/webmap', kind: 'too-many-maps' });
+    const mapsIn = (page: Page) => mapsOf({ ...definition, pages: [page] });
+    for (const page of definition.pages) {
+      const shown = mapsIn(page);
+      const [first] = shown.slice(MAX_MAPS);
+      const old = before?.pages.find(({ id }) => id === page.id);
+      if (first && !(old && shown.length <= mapsIn(old).length))
+        throw new ApiFailure('style-refused', { block: first.id, path: '/webmap', kind: 'too-many-maps' });
+    }
   }
   async function refuse(definition: Definition, rules: Rules, before: Definition | null): Promise<void> {
-    const passed = new Set<Drawn>();
+    const passed = new Set<DrawnLayer>();
     for (const page of definition.pages)
       for (const block of page.blocks) {
         if (block.type !== 'map') continue;
@@ -121,8 +129,9 @@ export function createJudge(
         today: new Date(now().getTime() + more).toISOString().slice(0, 10),
       }),
     );
-    const [page = { id: '', blocks: [] }] = definition.pages;
-    for (const block of page.blocks) {
+    for (const { page, block } of definition.pages.flatMap((page) =>
+      page.blocks.map((block) => ({ page, block })),
+    )) {
       const print = prints.find((one) => one.block === block.id);
       if (block.type !== 'map' || !print) continue;
       await pause();
@@ -140,6 +149,10 @@ export function createJudge(
       const layers = [...operationalLayers, ...base, ...tables].map(
         (layer) => printedLayer(layer) ?? refuse('unknown-source', textOf(layer?.id)),
       );
+      // It draws the symbols of layers that it names: only those that are printed.
+      const legend = written.layoutOptions?.legendOptions?.operationalLayers ?? [];
+      const ids = new Set(layers.map(({ id }) => id));
+      if (!Array.isArray(legend) || legend.some((one) => !ids.has(one?.id))) refuse('other-layer');
       const drawn = webMapOf({ operationalLayers: layers.flatMap(({ shown }) => shown ?? []) });
       if (!drawn) return refuse('map-too-large');
       const alone = {

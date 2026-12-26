@@ -23,16 +23,19 @@ function squaresOf({ width, data }, columns, rows) {
  */
 export function comparePictures({ standard, inked, accessible, printer }) {
   compareWith(standard, { accessible });
-  compareWith(inked, { printer });
+  compareWith(inked, { printer }, true);
 }
-function compareWith(standard, others) {
+function compareWith(standard, others, isInked = false) {
   const [columns, rows] = [standard.width, standard.height].map((side) => Math.floor(side / SCALE / SIDE));
   const wanted = squaresOf(standard, columns, rows);
   const rangeOf = (values) => Math.max(...values) - Math.min(...values);
   // Chromium moves the edge of a map by a pixel at most, 0.26 mm: a share of what differs between it and what is around.
   const allowed = (i) => {
+    // A grey changes by 17 at most in inks, a bright colour by more.
+    const inInks = isInked ? 20 + 0.25 * rangeOf(wanted[i]) : Number.POSITIVE_INFINITY;
     const around = [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => wanted[i + y * columns + x] ?? wanted[i]));
-    return 3 + 0.25 * Math.max(...[0, 1, 2].map((channel) => rangeOf(around.map((one) => one[channel]))));
+    const gaps = [0, 1, 2].map((channel) => rangeOf(around.map((one) => one[channel])));
+    return Math.min(inInks, 3 + 0.25 * Math.max(...gaps));
   };
   for (const [name, picture] of Object.entries(others)) {
     // The sizes of the pages are rounded.

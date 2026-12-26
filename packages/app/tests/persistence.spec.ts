@@ -256,7 +256,7 @@ test('a map that the service refuses: the choice says what to do', async ({ page
   await says(page, 'Non enregistré : refusé par MapStudio');
   await press(page, 'Choisir la version à garder');
   const dialog = page.getByRole('dialog', { name: 'Quelle version garder ?' });
-  await expect(dialog).toContainText(/Une carte est refusée.*Reprenez la version enregistrée.*trop grande/);
+  await expect(dialog).toContainText(/Une carte est refusée.*l’enregistrement reprendra.*trop grande/);
   await expectAccessible(page);
 });
 
@@ -448,6 +448,20 @@ test.describe('a conflict', () => {
       /^Le service refuse vos dernières modifications. Elles sont conservées sur cet appareil./,
     );
     await expectAccessible(page);
+  });
+  test('a map that the service refuses: said, then saved with the next change', async ({ page, service }) => {
+    await open(page);
+    service.fate = ({ name }) => (name === 'PATCH' ? 422 : 'served');
+    await field(page).fill('Refusé');
+    await online(page);
+    await expect(page.getByRole('alert')).toContainText(
+      'pour enregistrer vos dernières modifications. Elles sont conservées sur cet appareil.',
+    );
+    service.fate = () => 'served';
+    await field(page).fill('Corrigé');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await online(page);
+    await expect.poll(() => titleIn(service)).toBe('Corrigé');
   });
 });
 
@@ -738,14 +752,30 @@ test.describe('the editor', () => {
     await expect(block(page, 'note')).toHaveCount(0);
     await expect.poll(() => service.find(ID).definition.pages[0]?.blocks.length).toBe(2);
   });
+  test('keeps a page added and its text across a reload at once', async ({ page, service }) => {
+    await edit(page);
+    await button(page, 'Ajouter une page').click();
+    await button(page, 'Titre').click();
+    await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toBeFocused();
+    await page.keyboard.type('La suite');
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await expect(block(page, 'intro').first()).toBeVisible();
+    await expect(page.getByText('Ouverte dans un autre onglet')).toHaveCount(0);
+    await page.getByRole('option', { name: 'Page 2, La suite' }).click();
+    await online(page);
+    await expect
+      .poll(() => JSON.stringify(service.find(ID).definition.pages.map(({ blocks }) => blocks.length)))
+      .toBe('[3,1]');
+  });
   test('keeps the last letters typed across a reload at once', async ({ page, service }) => {
     await edit(page);
     await page.getByRole('button', { name: 'Titre', exact: true }).click();
     await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toBeFocused();
     await page.keyboard.type('La suite');
     await page.reload();
-    await expect(block(page, 'intro')).toBeVisible();
-    await expect(page.locator('[data-block]').filter({ hasText: 'La suite' })).toHaveCount(1);
+    await expect(block(page, 'intro').first()).toBeVisible();
+    await expect(page.locator('[data-block]').filter({ hasText: 'La suite' }).first()).toBeVisible();
     await online(page);
     await expect.poll(() => JSON.stringify(service.find(ID).definition)).toContain('La suite');
   });

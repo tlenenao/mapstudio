@@ -248,11 +248,20 @@ test.each([
   ['unavailable', new ApiFailure('offline')],
   ['unavailable', new ApiFailure('unauthenticated')],
   ['unavailable', new TypeError('cut')],
+  ['unavailable', new ApiFailure('invalid', null, null, '/context')],
+  ['address', new ApiFailure('invalid', null, null, '/request')],
 ] as const)('%s, after %s: one call, and no exception', async (reason, error) => {
   const { calls, states, run } = setup(error);
   expect(await run()).toEqual({ status: 'fallback', reason });
   expect(states.at(-1)).toEqual({ status: 'fallback', reason });
   expect(calls).toHaveLength(1);
+});
+test('a request with an address or a password never leaves, and the person is told why', async () => {
+  const { deps, look, ask } = setup();
+  const end = { status: 'fallback', reason: 'address' };
+  expect(await talk('le fichier https://server.example/data?token=abc123', deps)).toEqual(end);
+  expect(look).not.toHaveBeenCalled();
+  expect(ask).not.toHaveBeenCalled();
 });
 test('a function that throws at once, or a page that cannot be read: no exception', async () => {
   const { deps, look, ask } = setup();

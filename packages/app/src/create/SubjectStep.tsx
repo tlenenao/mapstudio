@@ -1,9 +1,15 @@
 import type { Subject } from '@mapstudio/core';
+import { Button } from '@mapstudio/ui';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'wouter';
+import type { DataSession } from '../data/open.ts';
+import { focusHeading } from '../focus.ts';
 import { type Icon, loadIcon } from '../icons/icons.ts';
+import { loadMaps } from '../map/useMaps.ts';
+import { OnDemand } from '../OnDemand.tsx';
 import { Drawing } from '../page/Drawing.tsx';
 import { createTexts as say } from '../texts/create.ts';
+import { texts } from '../texts.ts';
 import styles from './create.module.css';
 import { addressOf, type Flow, type Offered, subjectsOf } from './flow.ts';
 
@@ -31,7 +37,58 @@ function Badge({ subject: { name, icon: id } }: { subject: Subject }): ReactNode
   );
 }
 
-export function SubjectStep({ offered, flow }: { offered: Offered; flow: Flow }): ReactNode {
+function MapChoice({
+  session,
+  webmap,
+  onChange,
+}: {
+  session: DataSession;
+  webmap: string | null;
+  onChange: (webmap: string | null) => void;
+}): ReactNode {
+  const [isChoosing, setChoosing] = useState(false);
+  return (
+    <section className={styles.panel} aria-label={say.map.title}>
+      <h2 tabIndex={-1}>{say.map.title}</h2>
+      <p className={styles.note}>{say.map.hint}</p>
+      {isChoosing ? (
+        <OnDemand load={loadMaps} notLoaded={texts.blocks.mapsNotLoaded}>
+          {({ MapPicker }) => (
+            <MapPicker
+              {...{ session, isStart: true }}
+              onChoose={(id) => {
+                focusHeading();
+                setChoosing(false);
+                onChange(id);
+              }}
+              onCancel={() => {
+                focusHeading();
+                setChoosing(false);
+              }}
+            />
+          )}
+        </OnDemand>
+      ) : (
+        <div className={styles.choices}>
+          <Button onPress={() => setChoosing(true)}>{webmap ? say.map.other : say.map.choose}</Button>
+          {webmap && <Button onPress={() => onChange(null)}>{say.map.remove}</Button>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function SubjectStep({
+  session,
+  offered,
+  flow,
+  onMap,
+}: {
+  session: DataSession;
+  offered: Offered;
+  flow: Flow;
+  onMap: (webmap: string | null) => void;
+}): ReactNode {
   const { subject: chosen, layer } = flow;
   // What was chosen after it stays with the same subject only.
   const after = addressOf({ ...flow, back: 'place' });
@@ -66,6 +123,7 @@ export function SubjectStep({ offered, flow }: { offered: Offered; flow: Flow })
           <Link href={addressOf({ ...flow, layer: null, back: 'subject' })}>{say.allSubjects}</Link>
         </p>
       )}
+      <MapChoice {...{ session, webmap: flow.webmap }} onChange={onMap} />
       {chosen && (
         <Link href={after} className={styles.next}>
           {say.next}

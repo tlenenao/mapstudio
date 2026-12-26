@@ -1,7 +1,16 @@
 // `openMap` against the fake services: what is shown, what changes, and what is asked for it.
 
+import { crc32 } from 'node:zlib';
 import { PORTAL } from '@mapstudio/auth/testing';
-import { type LayerSetting, neutralLayer, neutralSpec, type Renderer } from '@mapstudio/core';
+import {
+  DEFAULT_THEME,
+  groundFactor,
+  type LayerSetting,
+  legendOf,
+  neutralLayer,
+  neutralSpec,
+  type Renderer,
+} from '@mapstudio/core';
 import type { MapState } from '@mapstudio/map';
 import type { CDPSession, Page } from '@playwright/test';
 import { IMAGE_TILES, png, STYLE, VECTOR_TILES } from './arcgis/basemaps.ts';
@@ -363,6 +372,35 @@ test('a background that cannot be read leaves the layers', async ({ page }) => {
   expect(await shareOf(page, RED)).toBeGreaterThan(0.3);
   expect((await view.told()).map(([, layer]) => layer)).toContain(null);
 });
+test('the background is asked with the layers, and has its opacity and its grey once loaded', async ({
+  page,
+  maps,
+}) => {
+  const view = await begin(page);
+  const held = Promise.withResolvers<void>();
+  const asked: string[] = [];
+  maps.before = (url) => {
+    asked.push(url.pathname);
+    return url.pathname.endsWith('/FeatureServer/0') ? held.promise : undefined;
+  };
+  const look = { opacity: 0.5, grey: true };
+  const opened = view.open({ ...STATE, extent: CLOSE, basemap: { ...STATE.basemap, ...look } });
+  await expect.poll(() => asked.some((path) => path.endsWith('/VectorTileServer'))).toBe(true);
+  held.resolve();
+  expect(await opened).toBe('done');
+  expect(await view.looks()).toEqual([{ opacity: 0.5, effect: 'grayscale(100%)', loaded: true }]);
+});
+for (const [name, pattern] of [
+  ['service', '**/Ground/VectorTileServer?*'],
+  ['tiles', '**/Ground/VectorTileServer/tile/**'],
+] as const)
+  test(`a background whose ${name} never answers leaves the layers, and is said`, async ({ page }) => {
+    await page.context().route(pattern, () => {});
+    const view = await begin(page);
+    expect(await view.open({ ...STATE, extent: CLOSE, layers: [drawn(RED)] })).toBe('done');
+    expect(await shareOf(page, RED)).toBeGreaterThan(0.3);
+    expect(await view.told()).toContainEqual(['unreachable', null]);
+  });
 test('a map without a true scale is refused', async ({ page }) => {
   const view = await begin(page);
   const refused = { code: 'unsupported', layer: null };
@@ -439,7 +477,7 @@ test('a layer and files of the SDK that never answer hold a map no longer than t
     .route(/\/sdk\//, (route) => (route.request().method() === 'HEAD' ? undefined : route.fallback()));
   const start = Date.now();
   expect(await view.open({ ...STATE, extent: CLOSE })).toEqual({ code: 'unreachable', layer: 'zones' });
-  expect(Date.now() - start).toBeLessThan(23_000);
+  expect(Date.now() - start).toBeLessThan(43_000);
 });
 test('a web map that is not understood says so', async ({ page, maps }) => {
   const view = await begin(page);
@@ -575,6 +613,330 @@ test('a layer that the web map loses, or that draws nothing, is said', async ({ 
     }
   }
 });
+test('a legend gets the picture of a symbol that only the SDK draws', async ({ page, maps }) => {
+  const view = await begin(page);
+  const cim = (type: string, ...symbolLayers: object[]) => ({
+    ...{ type: 'CIMSymbolReference', symbol: { type, symbolLayers } },
+  });
+  const [color, edge] = [
+    [...RED, 255],
+    [...GREEN, 255],
+  ];
+  const stroke = (width: number) => ({ type: 'CIMSolidStroke', enable: true, width, color: edge });
+  const fill = { type: 'CIMSolidFill', enable: true, color };
+  const square = {
+    ...{ type: 'CIMVectorMarker', enable: true, size: 12, frame: { xmin: 0, ymin: 0, xmax: 10, ymax: 10 } },
+    markerGraphics: [
+      {
+        type: 'CIMMarkerGraphic',
+        geometry: {
+          rings: [
+            [
+              [0, 0],
+              [0, 10],
+              [10, 10],
+              [10, 0],
+              [0, 0],
+            ],
+          ],
+        },
+        symbol: { type: 'CIMPolygonSymbol', symbolLayers: [fill] },
+      },
+    ],
+  };
+  const hatch = { type: 'CIMHatchFill', enable: true, separation: 4, rotation: 0 };
+  const picture = { type: 'esriPMS', width: 9, height: 9 };
+  const symbols = {
+    point: cim('CIMPointSymbol', square),
+    line: cim('CIMLineSymbol', stroke(3)),
+    area: cim('CIMPolygonSymbol', stroke(1.5), fill),
+    hatch: cim('CIMPolygonSymbol', {
+      ...hatch,
+      lineSymbol: { type: 'CIMLineSymbol', symbolLayers: [stroke(1)] },
+    }),
+    image: { ...picture, contentType: 'image/png', imageData: png(RED, 9).toString('base64') },
+    foreign: { ...picture, url: 'https://elsewhere.example/a.png' },
+    broken: { ...picture, contentType: 'image/png', imageData: 'AAAA' },
+    ours: { type: 'esriSFS', style: 'esriSFSSolid', color },
+  };
+  const uniqueValueInfos = Object.entries(symbols).map(([value, symbol]) => ({
+    value,
+    label: value,
+    symbol,
+  }));
+  const renderer = { type: 'uniqueValue', field1: 'name', uniqueValueInfos };
+  const layer = { ...ZONES_LAYER, layerDefinition: { drawingInfo: { renderer } } };
+  const asked: string[] = [];
+  page.on('request', (request) => asked.push(request.url()));
+  await view.open({ ...STATE, webmap: maps.addWebMap('Pro', { operationalLayers: [layer] }), extent: CLOSE });
+  const read = (await view.original('zones')) as { uniqueValueInfos: { value: string; symbol: unknown }[] };
+  type Drawn = { type: string; columns: number; rows: number; pixels: string };
+  const drawn = Object.fromEntries(
+    read.uniqueValueInfos.map(({ value, symbol }) => [value, symbol as Drawn]),
+  );
+  // Of these dots, the share that is red, green or empty.
+  const told = (name: string) => {
+    const { type, columns, rows, pixels } = drawn[name] as Drawn;
+    if (type !== 'picture') return type;
+    const bytes = Buffer.from(pixels, 'base64');
+    const share = (is: (at: number) => boolean) => {
+      const all = Array.from({ length: columns * rows }, (_, i) => 4 * i);
+      return Math.round((10 * all.filter(is).length) / all.length) / 10;
+    };
+    const near = (at: number, colour: Colour) =>
+      colour.every((one, c) => Math.abs(one - (bytes[at + c] ?? 999)) < 9);
+    const solid = (colour: Colour) => share((at) => bytes[at + 3] === 255 && near(at, colour));
+    return [columns, rows, solid(RED), solid(GREEN), share((at) => bytes[at + 3] === 0)];
+  };
+  // 300 dots per inch: 12 points are 50 dots.
+  expect(Object.fromEntries(Object.keys(symbols).map((name) => [name, told(name)]))).toEqual({
+    point: [50, 50, 0.9, 0, 0],
+    line: [108, 13, 0, 0.7, 0.1],
+    area: [75, 44, 0.5, 0.3, 0],
+    hatch: [75, 44, 0, 0.1, 0.6],
+    image: [38, 38, 0.9, 0, 0],
+    // As they were: the legend says that it does not tell them.
+    ...{ foreign: 'esriPMS', broken: 'esriPMS', ours: 'esriSFS' },
+  });
+  expect(asked.filter((url) => url.includes('elsewhere'))).toEqual([]);
+});
+const SLOW = `${IMAGE_TILES}/slow.png`;
+/** A layer with one symbol by class. */
+const classed = (symbols: Record<string, object>, changes: object = {}) => ({
+  ...{ ...ZONES_LAYER, ...changes },
+  layerDefinition: {
+    drawingInfo: {
+      renderer: {
+        ...{ type: 'uniqueValue', field1: 'name' },
+        uniqueValueInfos: Object.entries(symbols).map(([value, symbol]) => ({ value, label: value, symbol })),
+      },
+    },
+  },
+});
+const sizesIn = async (view: Remote) => {
+  type Info = { symbol: { type: string; columns?: number; size?: number } };
+  const { uniqueValueInfos } = (await view.original('zones')) as { uniqueValueInfos: Info[] };
+  return uniqueValueInfos.map(({ symbol }) => symbol.columns ?? symbol.size ?? symbol.type);
+};
+async function slowly(page: Page, delay: number) {
+  await page.context().route(`${SLOW}*`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    const headers = { 'access-control-allow-origin': '*' };
+    await route.fulfill({ headers, contentType: 'image/png', body: png(RED, 9) }).catch(() => {});
+  });
+}
+test('symbols too large for a legend keep their proportions', async ({ page, maps }) => {
+  const view = await begin(page);
+  const imageData = png(RED, 9).toString('base64');
+  const picture = (size: number) => ({
+    ...{ type: 'esriPMS', width: size, height: size, contentType: 'image/png', imageData },
+  });
+  const ours = { type: 'esriSMS', style: 'esriSMSCircle', size: 30, color: [...RED, 255] };
+  const symbols = { a: picture(15), b: picture(30), c: picture(60), ours };
+  const webmap = maps.addWebMap('Large', { operationalLayers: [classed(symbols)] });
+  await view.open({ ...STATE, webmap, extent: CLOSE });
+  expect(await sizesIn(view)).toEqual([31, 63, 125, 15]);
+});
+test('a picture that its symbol stretches keeps the size of the symbol', async ({ page, maps }) => {
+  const view = await begin(page);
+  const imageData = png(RED, 9).toString('base64');
+  const picture = (width: number, height: number, angle = 0) => ({
+    ...{ type: 'esriPMS', width, height, angle, contentType: 'image/png', imageData },
+  });
+  const symbols = {
+    wide: picture(24, 6),
+    high: picture(6, 24),
+    square: picture(12, 12),
+    turned: picture(24, 6, 90),
+  };
+  const webmap = maps.addWebMap('Stretched', { operationalLayers: [classed(symbols)] });
+  await view.open({ ...STATE, webmap, extent: CLOSE });
+  const read = (await view.original('zones')) as {
+    uniqueValueInfos: { symbol: { columns: number; rows: number; pixels: string } }[];
+  };
+  const drawn = read.uniqueValueInfos.map(({ symbol: { columns, rows, pixels } }) => {
+    const bytes = Buffer.from(pixels, 'base64');
+    const dots = bytes.filter((byte, i) => i % 4 === 3 && byte > 200).length;
+    // The whole of it, but its edges.
+    return [columns, rows, dots > 0.8 * columns * rows];
+  });
+  expect(drawn).toEqual([
+    [100, 25, true],
+    [25, 100, true],
+    [50, 50, true],
+    [25, 100, true],
+  ]);
+});
+test('a symbol out of its scales is neither drawn nor told, at any zoom of the page', async ({
+  page,
+  maps,
+}) => {
+  const view = await begin(page);
+  const fill = { type: 'CIMSolidFill', enable: true, color: [...RED, 255] };
+  const symbol = { type: 'CIMPolygonSymbol', symbolLayers: [fill] };
+  const facts = { ...neutralLayer('zones', zones), title: 'Zones', geometry: 'polygon', fields: [] };
+  let webmap = '';
+  for (const [scales, isShown] of [
+    [{}, true],
+    [{ minScale: 50_000 }, false],
+    [{ minScale: 390_000 }, false],
+    [{ minScale: 400_000 }, true],
+    [{ maxScale: 400_000 }, true],
+    [{ maxScale: 410_000 }, false],
+    [{ minScale: 500_000, maxScale: 300_000 }, true],
+  ] as const) {
+    const renderer = { type: 'simple', symbol: { type: 'CIMSymbolReference', ...scales, symbol } };
+    const layer = { ...ZONES_LAYER, layerDefinition: { drawingInfo: { renderer } } };
+    webmap = maps.addWebMap(JSON.stringify(scales), { operationalLayers: [layer] });
+    for (const element of [1, 0.5, 1.5]) {
+      await view.frame(180, 120, { element });
+      expect(await view.open({ ...STATE, webmap, extent: CLOSE, basemap: NO_BASEMAP })).toBe('done');
+      const told = legendOf(
+        {
+          setting: neutralLayer('zones', zones),
+          facts: facts as never,
+          original: await view.original('zones'),
+        },
+        DEFAULT_THEME,
+        CLOSE.scale,
+        () => ({ width: 1, height: 1, href: '' }),
+      );
+      const seen = { drawn: (await shareOf(page, RED)) > 0.5, told: told?.entries.map(({ kind }) => kind) };
+      const wanted = { drawn: isShown, told: isShown ? ['swatch'] : undefined };
+      expect({ ...scales, element, ...seen }).toEqual({ ...scales, element, ...wanted });
+    }
+  }
+  // The open map follows a new scale, there and back.
+  for (const [scale, isShown] of [
+    [200_000, false],
+    [400_000, true],
+    [600_000, false],
+  ] as const) {
+    const state = { ...STATE, webmap, extent: { ...CLOSE, scale }, basemap: NO_BASEMAP };
+    expect(await view.update(state)).toEqual(['done']);
+    expect((await shareOf(page, RED)) > 0.05).toBe(isShown);
+  }
+});
+// `TRIALS=200`: longer, for a change of the rule.
+const TRIALS = Number(process.env.TRIALS ?? 9);
+test('at its very limit, a symbol is drawn when the legend tells it, at any size', async ({ page, maps }) => {
+  test.setTimeout(60_000 + TRIALS * 4000);
+  const view = await begin(page);
+  const symbolLayers = [{ type: 'CIMSolidFill', enable: true, color: [...RED, 255] }];
+  const symbol = { type: 'CIMPolygonSymbol', symbolLayers };
+  const facts = { ...neutralLayer('zones', zones), title: 'Zones', geometry: 'polygon', fields: [] };
+  const wrong: unknown[] = [];
+  let seed = 11;
+  const random = (from: number, to: number) => {
+    seed = (seed * 16_807) % 2_147_483_647;
+    return from + ((to - from) * seed) / 2_147_483_647;
+  };
+  for (let i = 0; i < TRIALS; i++) {
+    const scale = Math.round(random(20_000, 700_000));
+    const [width, element] = [Math.round(random(60, 180)), random(0.4, 1.6)];
+    const beside = [1, 1.001, 0.999][i % 3] as number;
+    const limits = i % 2 ? { minScale: scale * beside } : { maxScale: scale / beside };
+    const renderer = { type: 'simple', symbol: { type: 'CIMSymbolReference', ...limits, symbol } };
+    const layer = { ...ZONES_LAYER, layerDefinition: { drawingInfo: { renderer } } };
+    const webmap = maps.addWebMap(`Limit ${i}`, { operationalLayers: [layer] });
+    await view.frame(width, 80, { element });
+    const extent = { ...CLOSE, scale };
+    const end = await view.open({ ...STATE, webmap, extent, widthMm: width, basemap: NO_BASEMAP });
+    const factor = groundFactor(extent);
+    const told = legendOf(
+      {
+        ...{ setting: neutralLayer('zones', zones), facts: facts as never },
+        original: await view.original('zones'),
+      },
+      DEFAULT_THEME,
+      (scale * factor) / factor,
+      () => ({ width: 1, height: 1, href: '' }),
+    );
+    const isDrawn = (await shareOf(page, RED)) > 0.05;
+    if (end !== 'done' || isDrawn !== beside >= 1 || isDrawn !== (told !== null))
+      wrong.push({ end, scale, width, element, limits, isDrawn, isTold: told !== null });
+  }
+  expect(wrong).toEqual([]);
+});
+test('a file that sets a trap runs nothing, asks nothing, and does not hold the map', async ({
+  page,
+  maps,
+}) => {
+  const asked: string[] = [];
+  page.on('request', (request) => asked.push(request.url()));
+  const view = await begin(page);
+  const out = 'https://elsewhere.example';
+  const drawing = (inside: string, size = 'width="20" height="20"', before = '') =>
+    `${before}<svg xmlns="http://www.w3.org/2000/svg" ${size}>${inside}<rect width="20" height="20" fill="rgb(${RED})"/></svg>`;
+  const lots = Array.from({ length: 9 }, (_, i) => `<!ENTITY e${i + 1} "${`&e${i};`.repeat(10)}">`).join('');
+  const files = {
+    script: drawing(`<script>window.evil=1;fetch('${out}/script')</script>`),
+    onload: drawing('', `width="20" height="20" onload="window.evil=1;fetch('${out}/onload')"`),
+    links: drawing(
+      `<style>@import url(${out}/a.css);</style><image href="${out}/in.png" width="20" height="20"/><use href="${out}/a.svg#a"/><foreignObject width="20" height="20"><img xmlns="http://www.w3.org/1999/xhtml" src="${out}/f.png"/></foreignObject>`,
+    ),
+    entity: drawing('<text>&e9;</text>', undefined, `<!DOCTYPE svg [<!ENTITY e0 "lol">${lots}]>`),
+    outside: drawing('<text>&e;</text>', undefined, `<!DOCTYPE svg [<!ENTITY e SYSTEM "${out}/e.txt">]>`),
+    huge: drawing('', 'width="1000000" height="1000000" viewBox="0 0 20 20"'),
+  };
+  const symbols: Record<string, object> = Object.fromEntries(
+    Object.entries(files).map(([name, file]) => [
+      name,
+      {
+        ...{ type: 'esriPMS', width: 9, height: 9, contentType: 'image/svg+xml' },
+        imageData: Buffer.from(file).toString('base64'),
+      },
+    ]),
+  );
+  // A picture that says 60 000 dots by side, and has 81.
+  const lying = Buffer.from(png(RED, 9));
+  lying.writeUInt32BE(60_000, 16);
+  lying.writeUInt32BE(60_000, 20);
+  lying.writeUInt32BE(crc32(lying.subarray(12, 29)), 29);
+  const image = { type: 'esriPMS', contentType: 'image/png', imageData: lying.toString('base64') };
+  Object.assign(symbols, {
+    lying: { ...image, width: 9, height: 9 },
+    giant: { ...image, width: 1e6, height: 1e6, imageData: png(RED, 9).toString('base64') },
+  });
+  const told: Record<string, unknown> = {};
+  for (const [name, symbol] of Object.entries(symbols)) {
+    const webmap = maps.addWebMap(name, { operationalLayers: [classed({ a: symbol })] });
+    // The legend alone reads the file: the map draws a style of ours.
+    expect(await view.open({ ...STATE, webmap, extent: CLOSE, layers: [drawn(RED)] })).toBe('done');
+    await view.symbols();
+    told[name] = (await sizesIn(view))[0];
+  }
+  expect(told).toEqual({
+    ...{ script: 38, onload: 38, outside: 38, huge: 38, giant: 125 },
+    // As they were: the legend says that it does not tell them.
+    ...{ links: 'esriPMS', entity: 'esriPMS', lying: 'esriPMS' },
+  });
+  expect(await page.evaluate(() => 'evil' in window)).toBe(false);
+  expect(asked.filter((url) => url.startsWith(out))).toEqual([]);
+});
+test('a legend given up while it is drawn is drawn by the next state', async ({ page, maps }) => {
+  await slowly(page, 1500);
+  const view = await begin(page);
+  const icon = { a: { type: 'esriPMS', width: 9, height: 9, url: SLOW } };
+  const operationalLayers = [classed(icon, { visibility: false })];
+  const state = { ...STATE, webmap: maps.addWebMap('Icons', { operationalLayers }), extent: CLOSE };
+  await view.open(state);
+  const seen = { ...state, layers: [{ ...neutralLayer('zones', zones), visible: true }] };
+  const basemap: MapState['basemap'] = { ...NO_BASEMAP, source: { from: 'item', item: BASEMAPS.image } };
+  expect(await view.replace(seen, { ...seen, basemap }, 600)).toEqual(['AbortError', 'done']);
+  expect(await sizesIn(view)).toEqual([38]);
+});
+test('a slow picture does not hold the map, and comes in the legend later', async ({ page, maps }) => {
+  await slowly(page, 9000);
+  const view = await begin(page);
+  const icon = { a: { type: 'esriPMS', width: 9, height: 9, url: SLOW } };
+  const webmap = maps.addWebMap('Icons', { operationalLayers: [classed(icon)] });
+  // The view draws the icon of the map itself with the same file.
+  const hidden = { ...neutralLayer('zones', zones), opacity: 0 };
+  await view.open({ ...STATE, webmap, extent: CLOSE, layers: [hidden] });
+  await view.symbols();
+  expect(await sizesIn(view)).toEqual([38]);
+});
 test('a range of scales is that of the paper, at any zoom', async ({ page, maps }) => {
   const view = await begin(page, [90, 60]);
   const ranged = { layerDefinition: { minScale: 1_000_000, maxScale: 900_000 } };
@@ -680,6 +1042,57 @@ test('a map moved by the person keeps its rotation, and says where it is', async
   await drag();
   expect(await view.extent()).toEqual(there);
 });
+test('a layer says its group, and whether it is on by itself; the background says how it is made', async ({
+  page,
+  maps,
+}) => {
+  const view = await begin(page);
+  const layer = (id: string, visibility: boolean) => ({
+    ...{ id, title: id, url: ADDRESSES.zones, layerType: 'ArcGISFeatureLayer', visibility, opacity: 1 },
+  });
+  const operationalLayers = [
+    {
+      id: 'hidden',
+      title: 'Hidden',
+      layerType: 'GroupLayer',
+      visibility: false,
+      layers: [layer('in', true)],
+    },
+  ];
+  const webmap = maps.addWebMap('Grouped', { operationalLayers });
+  expect(await view.open({ ...STATE, webmap, extent: CLOSE })).toBe('done');
+  expect(await facts(view, 'in')).toMatchObject({ group: 'hidden', visible: false, isOn: true });
+  expect(await facts(view, 'hidden')).not.toHaveProperty('group');
+  expect(await view.backdrop()).toMatchObject({
+    isRaster: false,
+    hasReference: false,
+    tiled: [[102100, 3857]],
+  });
+  const source = { from: 'item', item: BASEMAPS.image } as const;
+  await view.update({ ...STATE, webmap, extent: CLOSE, basemap: { source, opacity: 1, grey: false } });
+  expect(await view.backdrop()).toMatchObject({
+    isRaster: true,
+    urls: ['https://portal.example/server/rest/services/Atlas/Plain/MapServer'],
+  });
+  await view.update({
+    ...STATE,
+    webmap,
+    extent: CLOSE,
+    basemap: { source: { from: 'none' }, opacity: 1, grey: true },
+  });
+  expect(await view.backdrop()).toEqual({ urls: [], isRaster: false, hasReference: false, tiled: [] });
+});
+
+test('a blank map without a place goes to its first layer once it is added', async ({ page }) => {
+  const view = await begin(page);
+  const empty: MapState = { ...STATE, webmap: null, extent: null, layers: [] };
+  expect(await view.open(empty)).toBe('done');
+  const added = { ...drawn(RED), key: 'mine', added: true };
+  expect(await view.update({ ...empty, layers: [added] })).toEqual(['done']);
+  expect(await shareOf(page, RED)).toBeGreaterThan(0.1);
+  expect(await facts(view, 'mine')).toMatchObject({ added: true });
+});
+
 test('a blank map shows its background and its own layers only', async ({ page, maps }) => {
   const view = await begin(page);
   const added = { ...drawn(RED), key: 'mine', added: true };

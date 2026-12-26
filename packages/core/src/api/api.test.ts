@@ -154,6 +154,7 @@ test('the other messages accept what they describe, and nothing more', () => {
       subjects: [],
       indicators: [],
       skins: [],
+      ownSkins: [],
       policies: [],
       thresholds: [
         { layer: 'https://portal.example/server/rest/services/Repairs/MapServer/0', threshold: 5 },

@@ -21,3 +21,4 @@ export function createPortalContents(deps: PortalContentsDeps): PortalContents {
     readGallery: (signal) => readGallery(client, deps, deps.trustedUrls, signal),
   };
 }
+export { createPortalThemes, type PortalApp, type PortalTheme, type PortalThemes } from './themes.ts';

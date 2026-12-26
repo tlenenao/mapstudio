@@ -147,7 +147,7 @@ test('what a page leaves stands for its draft, until the next claim', async () =
   drafts.leave(draftOf('a', 'demo', 'left'));
   expect(titleOf(await drafts.read(ID, 'demo'))).toBe('left');
   expect(titleOf(await drafts.claim(ID, 'demo', 'b'))).toBe('left');
-  expect(localStorage.getItem(`mapstudio:leaving:${ID}:demo`)).toBeNull();
+  expect(localStorage.getItem(`mapstudio:leaving:${ID}:demo:a`)).toBeNull();
   expect(await drafts.read(ID, 'demo')).toEqual({ ...draftOf('a', 'demo', 'left'), tab: 'b' });
 });
 test('a write made after it replaces it, and not one made before', async () => {
@@ -181,9 +181,32 @@ test('signing out empties what a page left, unless a change waits there', async 
 test('no room to leave anything, or something unreadable there: the draft stands', async () => {
   const drafts = open();
   await drafts.write(draftOf('a'));
-  localStorage.setItem(`mapstudio:leaving:${ID}:demo`, '{');
+  localStorage.setItem(`mapstudio:leaving:${ID}:demo:a`, '{');
   expect(titleOf(await drafts.read(ID, 'demo'))).toBe('a');
   vi.stubGlobal('localStorage', undefined);
   drafts.leave(draftOf('a', 'demo', 'left'));
   expect(titleOf(await drafts.claim(ID, 'demo', 'b'))).toBe('a');
+});
+test('a tab that lost the draft does not replace what the other one left', async () => {
+  const drafts = open();
+  await drafts.write(draftOf('a'));
+  await drafts.claim(ID, 'demo', 'b');
+  drafts.leave(draftOf('b', 'demo', 'left'));
+  drafts.leave(draftOf('a', 'demo', 'evicted'));
+  expect(titleOf(await drafts.claim(ID, 'demo', 'c'))).toBe('left');
+});
+test('signing out forgets what a tab left once it had lost the draft, and only that of the person', async () => {
+  const drafts = open();
+  const change = { id: 'c', at: '', author: { kind: 'assistant' as const }, label: 'c', patches: [] };
+  for (const username of ['demo', 'demo:x']) {
+    await drafts.write({ ...draftOf('a', username), pending: [change] });
+    await drafts.claim(ID, username, 'b');
+    drafts.leave(draftOf('a', username, 'evicted'));
+  }
+  await drafts.strip('demo', ID);
+  expect(localStorage).toHaveLength(2);
+  await drafts.strip('demo');
+  expect(localStorage).toHaveLength(1);
+  await drafts.strip('demo:x');
+  expect(localStorage).toHaveLength(0);
 });

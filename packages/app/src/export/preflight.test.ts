@@ -10,7 +10,7 @@ import {
 import { expect, test } from 'vitest';
 import { definitionOf, freeBlock } from '../editor/testing.ts';
 import type { BlockProblem, Composition } from '../page/compose.ts';
-import { preflight } from './preflight.ts';
+import { onlyPage, preflight } from './preflight.ts';
 
 const OUTPUTS: ExportOutput[] = ['pdf', 'png', 'svg', 'pdf-accessible', 'pdf-printer'];
 const computed = (id: string, content: ComputedBlock['content']): ComputedBlock => ({
@@ -46,7 +46,8 @@ const compositionOf = (
     ],
     metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1, sources: [], dataDate: null },
   },
-  page: {} as Composition['page'],
+  pages: [],
+  layouts: [],
   layout: {} as Composition['layout'],
   problems,
   facts: [],
@@ -406,4 +407,71 @@ test('with their print to come, the maps say themselves what stops it', () => {
       warnings: [image],
     });
   }
+});
+// Three pages, each with its block; the folio of each is not in the definition.
+const pagesOf = (problems: BlockProblem[], ...drawn: ComputedBlock[][]): Composition => {
+  const one = compositionOf(problems);
+  return {
+    ...one,
+    definition: {
+      ...one.definition,
+      pages: drawn.map((blocks, i) => ({
+        id: `page-${i + 1}`,
+        blocks: blocks.map(({ id }) => (id === 'map' ? map : freeBlock(id, 0, 0))),
+      })),
+    },
+    document: {
+      ...one.document,
+      pages: drawn.map((blocks, i) => ({
+        ...{ title: `Page ${i + 1}`, format: 'a4-portrait' },
+        blocks: [...blocks, textBlock(`folio-${i + 1}`, ['p', `${i + 1} / ${drawn.length}`])],
+      })),
+    },
+  };
+};
+test('a PDF is judged on all its pages, a picture on the one that it shows', () => {
+  const found: BlockProblem = { ...problem('error', 'Refusé'), page: 3 };
+  const composition = pagesOf(
+    [found],
+    [textBlock('title', ['h1', 'Titre'])],
+    [drawnMap(null, 's')],
+    [textBlock('one', ['p', 'Notes'])],
+  );
+  const missing: BlockProblem = { block: 'map', page: 2, kind: 'missing-map', detail: '' };
+  expect(preflight(composition, 'pdf').blocking).toEqual([found, missing]);
+  expect(preflight(composition, 'pdf-accessible').blocking).toEqual([found]);
+  const blocking = [0, 1, 2, 9].map((page) => preflight(onlyPage(composition, page), 'png').blocking);
+  expect(blocking).toMatchObject([[], [{ block: 'map', kind: 'missing-map' }], [found], [found]]);
+});
+test('what the maps say of their print is told with the page of each', () => {
+  const composition = pagesOf([], [textBlock('one', ['p', 'Notes'])], [drawnMap(null, null)]);
+  const lost: BlockProblem = { block: 'map', kind: 'map-print', detail: 'xor' };
+  expect(preflight(composition, 'pdf', undefined, []).blocking).toEqual([]);
+  expect(preflight(composition, 'pdf', undefined, [lost]).blocking).toEqual([{ ...lost, page: 2 }]);
+});
+test('a picture is sent with its page and the files of its page only', () => {
+  const other = { ...drawnMap('q', null), id: 'other' };
+  const composition = pagesOf([], [drawnMap('p', 's')], [other]);
+  const type = 'application/pdf' as const;
+  composition.document.files.push(...['p', 's', 'q'].map((id) => ({ id, type, base64: 'AAAA' })));
+  const { definition, document } = onlyPage(composition, 1);
+  expect(definition.pages.map(({ id }) => id)).toEqual(['page-2']);
+  expect(document.pages.map(({ title }) => title)).toEqual(['Page 2']);
+  expect(document.files.map(({ id }) => id)).toEqual(['q']);
+  const alone = compositionOf([]);
+  expect(onlyPage(alone, 0)).toBe(alone);
+});
+test('one main title is enough for all the pages, and a folio is nothing to read', () => {
+  const blocking = (...drawn: ComputedBlock[][]) => {
+    const composition = pagesOf([], ...drawn);
+    composition.definition.title.mode = 'auto';
+    return preflight(composition, 'pdf-accessible').blocking.map(({ kind, page }) => [kind, page]);
+  };
+  const [first, notes] = [textBlock('title', ['h1', 'Titre']), textBlock('one', ['p', 'Notes'])];
+  expect(blocking([notes], [first])).toEqual([]);
+  expect(blocking([notes], [])).toEqual([['no-title', undefined]]);
+  expect(blocking([], [])).toEqual([['nothing-to-read', undefined]]);
+  // Each page is heard on its own.
+  const late = textBlock('late', ['h2', 'Avant'], ['h1', 'Après']);
+  expect(blocking([first], [late])).toEqual([['title-order', 2]]);
 });

@@ -6,10 +6,10 @@ import { type Draft, recordOf } from './fields.ts';
 
 /** What the person fills in. */
 export type Sent = { id: string; version: number };
-export type Edited = {
+type Of<Kind> = {
   /** Two tabs may each have theirs: that of the entry, or its own for a new one. */
   key: string;
-  kind: CatalogueKind;
+  kind: Kind;
   base: Base;
   draft: Draft;
   /** What the form held before it took another version, the last one at the end. */
@@ -21,6 +21,9 @@ export type Edited = {
   /** The content of a publication that was sent, and whose outcome is unknown. */
   unsure: Sent | null;
 };
+export type EditedEntry = Of<CatalogueKind>;
+/** An entry of the catalogue, or a quota. */
+export type Edited = EditedEntry | Of<'operations'>;
 /** `stamp`: another one at each write. */
 type Kept = { username: string; at: number; stamp: string; edited: unknown };
 
@@ -32,7 +35,7 @@ function editedOf(found: unknown): Edited | null {
   const { key, kind, base, draft, aside, isTyped, isDirty, unsure } = recordOf(found);
   const isReadable =
     typeof key === 'string' &&
-    target.safeParse({ base, content: kind }).success &&
+    (kind === 'operations' || target.safeParse({ base, content: kind }).success) &&
     [draft, ...(Array.isArray(aside) ? aside : [null])].every(isDraft) &&
     [isTyped, isDirty].every((flag) => typeof flag === 'boolean');
   if (!isReadable) return null;

@@ -1,6 +1,7 @@
+import type { WebMap } from '@mapstudio/core';
 import { describe, expect, test, vi } from 'vitest';
 import { FORBIDDEN_ITEM, INVALID_TOKEN, json, MISSING_ITEM } from '../testing/service.ts';
-import { createMapReader, type WebMap, webMapOf } from './web-map.ts';
+import { createMapReader, webMapOf } from './web-map.ts';
 
 const turns = async () => {
   for (let i = 0; i < 20; i++) await new Promise(setImmediate);

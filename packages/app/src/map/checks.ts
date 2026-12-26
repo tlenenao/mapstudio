@@ -4,16 +4,14 @@ import {
   type LayerFacts,
   neutralLayer,
   type PolicyProblem,
-  pageOf,
   policyProblems,
   printableProblems,
-  protectedLayers,
 } from '@mapstudio/core';
 import type { BlockProblem, Composition } from '../page/compose.ts';
 import type { SeenMap } from '../page/maps.ts';
 import { printTexts } from '../texts/print.ts';
 
-export type CheckSettings = Pick<AppSettings, 'policies' | 'indicators' | 'maps'>;
+export type CheckSettings = Pick<AppSettings, 'policies' | 'protectedLayers' | 'maps'>;
 
 /**
  * What stops the print of a map, and what the person should only know. A layer that a policy refuses stops it even when
@@ -22,9 +20,9 @@ export type CheckSettings = Pick<AppSettings, 'policies' | 'indicators' | 'maps'
 export function mapProblems(
   { id, layers }: Pick<BlockOf<'map'>, 'id' | 'layers'>,
   seen: Pick<SeenMap, 'layers' | 'background' | 'print'>,
-  { policies, indicators, maps }: CheckSettings,
+  { policies, protectedLayers, maps }: CheckSettings,
 ): BlockProblem[] {
-  const limits = { ...maps, protectedLayers: protectedLayers(indicators) };
+  const limits = { ...maps, protectedLayers };
   const refusalsOf = (facts: LayerFacts, name: string) => {
     const own = layers.find(({ key }) => key === facts.key);
     const found = policyProblems({ setting: own ?? neutralLayer(facts.key, null), facts }, policies, limits);
@@ -60,9 +58,11 @@ export function mapProblems(
   return all.filter(({ detail }, i) => i === all.findIndex((other) => other.detail === detail));
 }
 
-/** Of all the maps of a page. One that has not said what it holds yet is waited for by the print. */
+/** Of all the maps of the pages. One that has not said what it holds yet is waited for by the print. */
 export const pageProblems = ({ definition, maps }: Composition, settings: CheckSettings): BlockProblem[] =>
-  pageOf(definition).blocks.flatMap((block) => {
-    const seen = block.type === 'map' && maps?.get(block.id);
-    return seen ? mapProblems(block, seen, settings) : [];
-  });
+  definition.pages
+    .flatMap(({ blocks }) => blocks)
+    .flatMap((block) => {
+      const seen = block.type === 'map' && maps?.get(block.id);
+      return seen ? mapProblems(block, seen, settings) : [];
+    });

@@ -161,6 +161,7 @@ export function planAtlas(
   });
 }
 
-/** The service cannot draw a web map by itself yet. */
+/** What the service cannot repeat: an atlas has one page for each entity. Null: the page can be repeated. */
+export const undrawnIn = ({ pages }: Definition): 'pages' | null => (pages.length > 1 ? 'pages' : null);
 export const hasMap = ({ pages }: Definition): boolean =>
   pages.some(({ blocks }) => blocks.some(({ type }) => type === 'map'));

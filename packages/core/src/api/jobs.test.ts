@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { extentSchema, jobPlanSchema, jobViewSchema } from '../index.ts';
+import { extentSchema, jobPlanSchema, jobViewSchema, printTemplatesSchema } from '../index.ts';
 
 const definition = '00000000-0000-4000-8000-000000000001';
 const withTemplate = (template: string) => ({
@@ -75,6 +75,9 @@ test('an atlas with maps: one template for each, without a token anywhere', () =
   };
   const drawn = (original: unknown) => ({ ...print, seen: { ...seen, layers: [{ facts, original }] } });
   expect(accepts(atlas(drawn({ type: 'simple' })))).toBe(true);
+  // In a group, or added by its setting.
+  const all = [{ facts: { ...facts, group: 'g', isOn: true, added: true }, original: null }];
+  expect(accepts(atlas({ ...print, seen: { ...seen, layers: all } }))).toBe(true);
   expect(accepts(atlas(drawn({ url: 'https://a.example/x?token=abc' })))).toBe(false);
 });
 test('the view of a job holds no plan', () => {
@@ -84,4 +87,12 @@ test('the view of a job holds no plan', () => {
   };
   expect(jobViewSchema.parse(view)).toEqual(view);
   expect(jobViewSchema.safeParse({ ...view, plan: {} }).success).toBe(false);
+});
+
+test('an export: one template for each of its maps, four for each of four pages', () => {
+  const prints = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ block: `map-${i}`, template: '{"operationalLayers":[]}' }));
+  const accepted = [0, 16, 17].map((count) => printTemplatesSchema.safeParse(prints(count)).success);
+  expect(accepted).toEqual([true, true, false]);
+  expect(printTemplatesSchema.safeParse([...prints(1), ...prints(1)]).success).toBe(false);
 });

@@ -45,6 +45,8 @@ export const texts = {
       'Un seul fichier ne peut pas contenir toutes ces pages. Choisissez moins d’entités, ou un format plus grand.',
     protected:
       'Ces données ont un seuil de protection : elles ne peuvent pas être réunies dans un atlas. En comparant ses pages, on retrouverait les petits nombres masqués.',
+    pages:
+      'Cette infographie a plusieurs pages, et un atlas n’en répète qu’une. Dupliquez-la, gardez dans la copie la seule page à répéter, puis créez l’atlas depuis cette copie.',
     'no-zoning': 'Les indicateurs de cette page ne se répartissent dans aucun zonage.',
     'no-outlines': (zoning: string) =>
       `Les cartes doivent être cadrées sur chaque entité, et le zonage « ${zoning} » n’a pas de contours. Choisissez un autre zonage, ou retirez les cartes de la page.`,

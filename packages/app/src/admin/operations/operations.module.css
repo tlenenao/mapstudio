@@ -1,0 +1,31 @@
+.table {
+  width: 100%;
+  border-collapse: collapse;
+
+  & caption {
+    padding-bottom: var(--ms-space-2);
+    font-weight: 700;
+    text-align: left;
+  }
+  & th,
+  & td {
+    padding: var(--ms-space-2);
+    border-bottom: 1px solid var(--ms-color-line);
+    text-align: left;
+    vertical-align: baseline;
+  }
+  & th[scope="row"] {
+    /* A name has no space. A number is never cut. */
+    overflow-wrap: anywhere;
+    font-weight: 400;
+  }
+}
+@media (max-width: 30rem) {
+  .table :is(th, td) {
+    padding-inline: var(--ms-space-1);
+  }
+}
+.beyond {
+  color: var(--ms-color-danger);
+  font-weight: 700;
+}

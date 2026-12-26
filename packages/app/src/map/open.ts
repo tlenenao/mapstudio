@@ -22,7 +22,10 @@ let last: { auth: MapSession['auth']; maps: Promise<Maps> } | null = null;
  * The SDK, started for this person. It weighs more than the editor: only once a map is to be drawn. Without
  * `onProblem`: as it was already started, for the maps of the page go on being told of theirs.
  */
-export async function mapsOf(session: MapSession, onProblem?: () => void): Promise<Maps> {
+export async function mapsOf(
+  session: MapSession,
+  onProblem?: (problem: { font: string | null }) => void,
+): Promise<Maps> {
   if (!onProblem && last?.auth === session.auth) return last.maps;
   const mine = { auth: session.auth, maps: startedFor(session, onProblem) };
   last = mine;
@@ -34,7 +37,7 @@ export async function mapsOf(session: MapSession, onProblem?: () => void): Promi
 }
 async function startedFor(
   { auth, portalUrl, settings: { trustedUrls, publicUrls } }: MapSession,
-  onProblem: (() => void) | undefined,
+  onProblem?: (problem: { font: string | null }) => void,
 ): Promise<Maps> {
   if (!new OffscreenCanvas(1, 1).getContext('webgl2')) throw failure('no-webgl');
   const maps = await import('@mapstudio/map').catch(() => Promise.reject(failure('sdk-missing')));
@@ -46,12 +49,31 @@ async function startedFor(
   return maps;
 }
 
+// The files of fonts that the server does not have. Told once, until the page is loaded again.
+let absent: readonly string[] = [];
+const waiting = new Set<() => void>();
+const fonts = {
+  subscribe(listener: () => void): () => void {
+    waiting.add(listener);
+    return () => void waiting.delete(listener);
+  },
+  /** As the SDK names them: `noto-sans-bold`. */
+  lacks: (font: string, isBold: boolean): boolean =>
+    absent.includes(`${font.toLowerCase().replaceAll(' ', '-')}-${isBold ? 'bold' : 'regular'}`),
+};
+
 export type OpenMaps = ReturnType<typeof openPageMaps>;
 /** The maps of one page, until `close`. */
 export function openPageMaps(session: MapSession) {
   let started: Promise<Maps> | null = null;
   const start = () => {
-    started ??= mapsOf(session, () => live.refresh()).catch((error) => {
+    started ??= mapsOf(session, ({ font }) => {
+      if (font) {
+        absent = [...absent, font];
+        for (const listener of waiting) listener();
+      }
+      live.refresh();
+    }).catch((error) => {
       // Another try may work.
       started = null;
       throw error;
@@ -81,7 +103,7 @@ export function openPageMaps(session: MapSession) {
     wasAway = isAway;
   });
   return {
-    ...{ live, calm, prints },
+    ...{ live, calm, fonts, prints },
     /** The SDK, once it has started. */
     start,
     close(): void {

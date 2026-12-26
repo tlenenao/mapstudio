@@ -11,6 +11,10 @@
     margin-inline: auto;
     /* The band of the marks has no colour of its own. */
     background: #ffffff;
+
+    & + div {
+      margin-block-start: var(--ms-space-5);
+    }
   }
 }
 .grey {

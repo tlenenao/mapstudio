@@ -8,7 +8,7 @@ import { fixApostrophes } from './apostrophe.ts';
 import type { Making } from './browsers.ts';
 import { exportPdf, printPage } from './export-pdf.ts';
 import { overlay } from './overlay.ts';
-import { blockOf, documentOf } from './testing/documents.ts';
+import { blockOf, documentOf, documentOfPages } from './testing/documents.ts';
 import { LABEL, mapPdf } from './testing/map-pdf.ts';
 
 vi.mock('./accessible.ts', { spy: true });
@@ -173,6 +173,35 @@ test('corrects the apostrophes of the file it gives', async () => {
 test('refuses a page that spills over a second sheet', async () => {
   await expect(exportPdf(pageOf({ pages: 2 }).making, documentOf(), 'standard')).rejects.toThrow('2 pages');
 });
+test('prints the pages of a document in one go, each cut from its top, with a bookmark for each', async () => {
+  const { making, prints } = pageOf({ pages: 3 });
+  const document = documentOfPages([], [], []);
+  const file = await exportPdf(making, document, 'standard');
+  // The bookmarks are ours: those of Chromium would name every title of a page.
+  expect(prints).toMatchObject([{ drawn: document, options: { outline: false, tagged: true } }]);
+  const pdf = await PDFDocument.load(file);
+  for (const page of pdf.getPages()) {
+    const { x, y, width, height } = page.getMediaBox();
+    expect([x, y + height, width]).toEqual([0, expect.closeTo(847, 3), expect.closeTo((210 * 72) / 25.4, 3)]);
+  }
+  const task = getDocument({ data: file.slice(), verbosity: 0 });
+  const read = await task.promise;
+  const outline = await read.getOutline();
+  const pages = await Promise.all(outline.map(({ dest }) => read.getPageIndex((dest as [never])[0])));
+  expect(outline.map(({ title }) => title)).toEqual(['Page 1', 'Page 2', 'Page 3']);
+  expect(pages).toEqual([0, 1, 2]);
+  await task.destroy();
+});
+test('refuses a file with fewer pages than the document, and pages of several formats', async () => {
+  const document = documentOfPages([], [], []);
+  await expect(exportPdf(pageOf({ pages: 2 }).making, document, 'standard')).rejects.toThrow('instead of 3');
+  const { making, prints } = pageOf({ pages: 3 });
+  const pages = document.pages.map((page, i) => (i === 2 ? { ...page, format: 'square' as const } : page));
+  await expect(exportPdf(making, { ...document, pages }, 'standard')).rejects.toMatchObject({
+    statusCode: 400,
+  });
+  expect(prints).toEqual([]);
+});
 
 const MAP = { x: 20, y: 30, width: 90, height: 60 };
 const mapOf = (id: string, pdf: string | null, changes: Partial<ComputedBlock> = {}): ComputedBlock =>
@@ -212,7 +241,7 @@ test('lays the maps between two prints of the page, made in one browser', async 
   const [input, signal] = vi.mocked(overlay).mock.calls[0] as Parameters<typeof overlay>;
   expect(signal).toBe(making.signal);
   expect(input.offset).toBe(0);
-  const frame = { rect: MAP, rotation: 0, background: '#dfe7ec' };
+  const frame = { page: 0, rect: MAP, rotation: 0, background: '#dfe7ec' };
   // In their painting order.
   expect(input.maps.map(({ pdf, ...map }) => ({ ...map, pdf: Buffer.from(pdf) }))).toEqual([
     { ...frame, id: 'one', pdf: Buffer.from(second) },
@@ -225,6 +254,24 @@ test('lays the maps between two prints of the page, made in one browser', async 
   expect([read.getPageCount(), read.getTitle(), read.getAuthor()]).toEqual([
     ...[1, document.title, document.metadata.author],
   ]);
+});
+test('lays the maps of every page, and gives their drawings to the accessible PDF', async () => {
+  vi.mocked(accessible).mockImplementation(async (pdf) => pdf);
+  const mapWith = (id: string, pdf: string, svg: string) =>
+    mapOf(id, pdf, { content: { kind: 'map', files: { pdf, svg }, background: '#dfe7ec' } });
+  const files = [fileOf('a', await mapPdf(MAP)), fileOf('b', await mapPdf(MAP)), svgOf('c'), svgOf('d')];
+  const blocks = [[], [mapWith('one', 'a', 'c')], [mapWith('two', 'b', 'd')]];
+  const { pages, ...rest } = documentOfPages([], [], []);
+  const document = { ...rest, pages: pages.map((page, i) => ({ ...page, blocks: blocks[i] ?? [] })), files };
+  await exportPdf(pageOf({ pages: 3 }).making, document, 'standard');
+  const [input] = vi.mocked(overlay).mock.calls[0] as Parameters<typeof overlay>;
+  expect(input.maps.map(({ id, page }) => [id, page])).toEqual([
+    ['one', 1],
+    ['two', 2],
+  ]);
+  const { making, prints } = pageOf({ pages: 3 });
+  await exportPdf(making, document, 'accessible');
+  expect(prints).toMatchObject([{ drawn: { files: [svgOf('c'), svgOf('d')] } }]);
 });
 test('corrects the apostrophes of both prints, never those of a map', async () => {
   const document = documentOf([mapOf('one', 'a')], { files: [fileOf('a', await mapPdf(MAP))] });

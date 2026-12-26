@@ -89,8 +89,11 @@ export async function readPrints(
       const where = Object.fromEntries(
         block.layers.flatMap(({ key, filters }) => (filters.length > 0 ? [[key, '1=0']] : [])),
       );
-      const map = await maps.openMap(place, placeOf(own, null, FRAME, where), signal);
+      const map = await maps.openMap(place, placeOf(own, null, FRAME, where, settings.projection), signal);
       try {
+        // For the legend.
+        await map.symbols();
+        signal.throwIfAborted();
         // ponytail: the credits are those of this first place. A background that credits others elsewhere needs a map
         // opened for each entity.
         const seen = toldBy(map);

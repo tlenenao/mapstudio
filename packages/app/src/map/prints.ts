@@ -1,10 +1,10 @@
 import {
+  type AppSettings,
   type BlockOf,
   type ComputedDocument,
   type ExportOutput,
   followed,
   type PrintTemplate,
-  pageOf,
   type Rect,
   withMapFiles,
 } from '@mapstudio/core';
@@ -66,7 +66,7 @@ function inTurn<T>(locks: Pick<LockManager, 'request'>, signal: AbortSignal, wor
 }
 
 export type Prints = ReturnType<typeof createPrints>;
-/** The files of the maps of a page, for its export. */
+/** The files of the maps of the pages, for their export. */
 export function createPrints({
   live,
   settings,
@@ -75,7 +75,7 @@ export function createPrints({
   locks,
 }: {
   live: Pick<Live, 'withCopy' | 'dataOf' | 'wantedOf' | 'seen' | 'shownOf' | 'settle' | 'reopen'>;
-  settings: CheckSettings;
+  settings: CheckSettings & Pick<AppSettings, 'projection'>;
   /** The address of a print service that may receive a token. Null: there is none. */
   service: (signal: AbortSignal) => Promise<string | null>;
   printMap: typeof printMap;
@@ -83,14 +83,14 @@ export function createPrints({
 }) {
   /** The state that the page shows for a map. Undefined: the map is still to be drawn, or the page to be composed. */
   function stateOf({ definition, extents, wheres, maps }: Composition, id: string, rect: Rect) {
-    const { blocks } = pageOf(definition);
+    const blocks = definition.pages.flatMap(({ blocks }) => blocks);
     const block = blocks.find((one): one is BlockOf<'map'> => one.id === id && one.type === 'map');
     const seen = maps?.get(id);
     if (!block || !seen || live.seen().get(id) !== seen) return;
     const own = followed(block, blocks);
     const extent = extents.get(id);
     if (own.extent === 'auto' && extent === undefined) return;
-    const place = placeOf(own, extent ?? null, rect, wheres.get(id) ?? {});
+    const place = placeOf(own, extent ?? null, rect, wheres.get(id) ?? {}, settings.projection);
     const isWanted = () => JSON.stringify(live.wantedOf(id)) === JSON.stringify(place);
     return isWanted() ? { block, seen, place, isWanted } : undefined;
   }
@@ -120,6 +120,9 @@ export function createPrints({
     if (old?.key === key) return { bytes: old.bytes, template: old.template };
     if (old && old.tries >= TRIES) return failed(printTexts.moving, true);
     const use = async (url: string, map: OpenMap): Promise<Outcome> => {
+      // The page shows them.
+      await map.symbols();
+      signal.throwIfAborted();
       const told = toldBy(map);
       const [refusal] = mapProblems(block, told, settings).filter(({ kind }) => kind === 'map-print');
       if (refusal) return failed(refusal.detail);
@@ -174,7 +177,7 @@ export function createPrints({
       signal: AbortSignal,
       kept: KeptPrints,
     ): Promise<Outcome> {
-      const block = composition.document.pages[0]?.blocks.find((one) => one.id === id);
+      const block = composition.document.pages.flatMap(({ blocks }) => blocks).find((one) => one.id === id);
       return block ? printOne(composition, { id, rect: block.rect, format: 'png' }, signal, kept) : LATE;
     },
     /** The same document, with the file of each map. Rejects only once cancelled. `onStep`: from the first map, 1.

@@ -49,6 +49,10 @@ export type Saving = {
   duplicate(): Promise<string>;
   dropUnreadable(): Promise<void>;
   flush(): Promise<void>;
+  /** Called before each send and before the page goes: what the screen still keeps is added then. */
+  beforeLeaving(release: () => void): void;
+  /** Does what `beforeLeaving` was given. */
+  release(): void;
   /** `ApiClient.exportFile`, for this infographic. */
   exportFile(request: AskedExport, signal: AbortSignal): Promise<ExportedFile>;
   /** On `pagehide`. */
@@ -66,6 +70,7 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
   let lines: FrozenLayout | null = null;
   let definition: Definition | null = null;
   let closing: Promise<void> | null = null;
+  let release = () => {};
   // Otherwise it would find the lock of its own page, or give up the lock that it has just taken.
   const before = [...savings].filter((saving) => saving.id === id).map((saving) => saving.close());
 
@@ -108,7 +113,28 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
     set({ phase: 'opening' });
     await sync.discard();
   }
+  /** Without what the service refuses in it: lines can be cut again, and a map chosen again, not the work. */
+  async function copyOf(shown: Definition, kept: FrozenLayout | null): Promise<string> {
+    try {
+      return (await deps.api.create(shown, kept, id)).id;
+    } catch (error) {
+      if (!(error instanceof ApiFailure)) throw error;
+      const { code, block } = error;
+      if (kept && (code === 'invalid' || code === 'too-large')) return copyOf(shown, null);
+      if (
+        code !== 'style-refused' ||
+        !shown.pages.some(({ blocks }) => blocks.some((one) => one.id === block))
+      )
+        throw error;
+      const pages = shown.pages.map((page) => ({
+        ...page,
+        blocks: page.blocks.filter((one) => one.id !== block),
+      }));
+      return copyOf({ ...shown, pages }, null);
+    }
+  }
   async function close(): Promise<void> {
+    release();
     const { pending, readOnly, status, unwritten } = sync.getState();
     // Offline, `sync.close()` tries once more: enough for what this device keeps.
     if (pending > 0 && !readOnly && (status !== 'offline' || unwritten > 0)) await sync.flush();
@@ -141,12 +167,7 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
       if (!definition) throw new ApiFailure('invalid');
       const shown = definition;
       const kept = lines ?? view.content?.layout ?? null;
-      const { id: copy } = await deps.api.create(shown, kept).catch((error) => {
-        // Refused for its lines, perhaps: they can be cut again, the work cannot be done again.
-        const refused = error.code === 'invalid' || error.code === 'too-large';
-        if (!kept || !refused) throw error;
-        return deps.api.create(shown, null);
-      });
+      const copy = await copyOf(shown, kept);
       const { status } = sync.getState();
       if (status === 'conflict' || status === 'rejected') await discard();
       return copy;
@@ -154,9 +175,19 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
     read: () => deps.api.read(id),
     duplicate: () => deps.api.copy(id),
     dropUnreadable: sync.dropUnreadable,
-    flush: sync.flush,
+    flush() {
+      release();
+      return sync.flush();
+    },
+    beforeLeaving(next) {
+      release = next;
+    },
+    release: () => release(),
     exportFile: (request, signal) => deps.api.exportFile(id, request, signal),
-    leavePage: () => void sync.close(),
+    leavePage() {
+      release();
+      void sync.close();
+    },
     close: () => {
       if (!closing) {
         closing = close();
@@ -198,6 +229,8 @@ export function useSync(id: string, auth: Auth): { saving: Saving | null; view: 
       if (document.visibilityState === 'hidden') flush();
     };
     const onLeaving = (event: BeforeUnloadEvent) => {
+      // Before it is asked whether something would be lost.
+      saving.release();
       if (saving.getView().state.unwritten > 0) event.preventDefault();
     };
     document.addEventListener('visibilitychange', onHidden);

@@ -53,7 +53,13 @@ const pageWith = (...blocks: Block[]): Definition => {
   return definition;
 };
 const inputWith = (changes: Partial<ContextInput> = {}): ContextInput => ({
-  ...{ definition: pageWith(chart('main-1')), selection: [], request: 'en barres', can: ACTION_NAMES },
+  ...{
+    definition: pageWith(chart('main-1')),
+    page: 0,
+    selection: [],
+    request: 'en barres',
+    can: ACTION_NAMES,
+  },
   settings: { subjects: [...CATALOGUE.subjects], indicators: INDICATORS, skins: SKINS as Skin[] },
   ...{ entities: [], templates: [{ ref: 'grid@1', name: 'Grille' }], kinds: ['bar', 'line'], facts: [] },
   ...changes,
@@ -557,4 +563,10 @@ test('the largest page is trimmed, never what it is about', () => {
   expect(context.offer.indicators[0]?.name.length).toBeGreaterThan(100);
   expect(context.offer.subjects[0]?.key).toBe(id('subject', 49));
   expect(context.offer.themes[0]?.key).toBe(`${id('skin', 39)}@1`);
+});
+
+test('of several pages, the blocks of the one shown', () => {
+  const definition = pageWith(chart('main-1'));
+  definition.pages.push({ id: 'page-2', blocks: [chart('main-2')] });
+  expect(contextWith({ definition, page: 1 }).blocks.map(({ id }) => id)).toEqual(['main-2']);
 });

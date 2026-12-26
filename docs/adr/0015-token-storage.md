@@ -5,6 +5,7 @@
 - **Décision** : le jeton d'accès reste en mémoire. Le jeton de rafraîchissement va en sessionStorage et disparaît à la déconnexion ou à la fermeture de l'onglet.
 - **Conséquences** : un rechargement reconnecte sans interaction, un nouvel onglet demande une connexion ; une politique de sécurité du contenu stricte protège contre l'injection de script. Le spike S5 vérifie l'ensemble.
 - **Écartées** : mémoire uniquement ; localStorage.
+- **Portée** : cette décision vise le jeton. localStorage ne sert qu'au brouillon d'une page qui se ferme avant la fin de son écriture dans IndexedDB ; il ne contient aucun jeton et disparaît à la reprise du brouillon.
 
 ## Résultat du spike S5 (2026-12-24)
 

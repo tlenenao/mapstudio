@@ -28,6 +28,8 @@ const failures: Record<JobFailure, string> = {
     'Une carte n’a pas pu être cadrée sur une entité : ses contours manquent. Le travail s’est arrêté. Retirez cette entité du choix, ou retirez les cartes de la page.',
   'heavy-map':
     'Les cartes imprimées d’une page sont trop lourdes : plus de 8 Mo pour une carte, ou 28 Mo ensemble. Le travail s’est arrêté. Réduisez les cartes, ou choisissez un fond plus simple.',
+  pages:
+    'Cette infographie a plusieurs pages, et un atlas n’en répète qu’une. Gardez une seule page dans une copie, puis relancez-le.',
   'too-large': 'Un seul fichier ne peut pas contenir toutes ces pages. Choisissez moins d’entités.',
   'export-quota': 'Vous avez atteint votre nombre d’exports du jour. Relancez ce travail demain.',
   'storage-quota': 'Vos fichiers gardés prennent toute la place permise. Exportez moins de pages à la fois.',

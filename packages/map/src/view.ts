@@ -9,9 +9,9 @@ import type WebMap from '@arcgis/core/WebMap.js';
 import { groundFactor, type LayerFacts, type MapExtent, type PrintFacts, viewScale } from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
 import type { AnyLayer } from './facts.ts';
-import { openSheet, type Sheet, writtenOf } from './layers.ts';
+import { type Backdrop, openSheet, type Sheet, writtenOf } from './layers.ts';
 import { afterSeen } from './seen.ts';
-import { isSilent, lacksFiles, onReturn, tell } from './session.ts';
+import { lacksFiles, onReturn, tell, trafficNow } from './session.ts';
 import { fittingScale, isTrueToScale, type MapState } from './state.ts';
 
 export type OpenMap = {
@@ -35,9 +35,12 @@ export type OpenMap = {
   isLost(): boolean;
   /** `drawingInfo.renderer` of the web map, or of the service. Null: none. */
   original(key: string): unknown;
+  /** Once `original` has the pictures of the symbols that came after the map, or that never will. */
+  symbols(): Promise<void>;
   /** Another text when the web map was saved with anything else. Says nothing of it. */
   written(): string;
   printFacts(): PrintFacts;
+  backdrop(): Backdrop;
   attributions(): readonly string[];
   picture(): Promise<Blob>;
   close(): void;
@@ -51,18 +54,24 @@ export type MapHome = Pick<MapExtent, 'x' | 'y' | 'wkid'> & {
 // `size`: in pixels, when the place was last given.
 type Live = { root: HTMLDivElement; view: MapView; sheet: Sheet; size: string; home: MapHome | null };
 
-const LONGEST = 20_000;
+// Some public servers need 20 s for a first map.
+const LONGEST = 40_000;
+// Then a file of the SDK that does not come is looked for.
+const LATE_FILE = 10_000;
+// Then a background whose server does not answer is given up: the layers have the rest of the time.
+const SILENT_BACKGROUND = 25_000;
 // One gesture may stop and go on, as the steps of a wheel.
 const STILL = 150;
 const WEB_MERCATOR = 3857;
 
-const views = new WeakMap<OpenMap, () => { view: MapView; state: MapState | null }>();
+type Shown = { view: MapView; state: MapState | null; labels: ReturnType<Sheet['labels']> };
+const views = new WeakMap<OpenMap, () => Shown>();
 /** For the other files of this package: never given out of it. */
 export function viewOf(map: OpenMap): MapView {
   return shownBy(map).view;
 }
 /** With its state, which is another object after each change. Null once closed. */
-export function shownBy(map: OpenMap): { view: MapView; state: MapState | null } {
+export function shownBy(map: OpenMap): Shown {
   const shown = views.get(map);
   if (!shown) throw new Error('Not an open map');
   return shown();
@@ -85,15 +94,17 @@ export async function within<T>(
   // The SDK waits for ever for a file that is not there.
   const asking = setTimeout(async () => {
     if (await lacksFiles(all)) reject(new MapError('sdk-missing'));
-  }, longest / 2);
+  }, LATE_FILE);
   try {
     signal.throwIfAborted();
     return await Promise.race([work(all), stopped]);
   } catch (error) {
     signal.throwIfAborted();
     if (!limit.signal.aborted) throw mapError(error);
+    const why = trafficNow();
+    if (why === 'silent') throw new MapError('unreachable', waiting(), 'too long');
     // No layer is to blame for the weight of them all.
-    throw isSilent() ? new MapError('unreachable', waiting(), 'too long') : new MapError('too-heavy');
+    throw new MapError(why === 'slow' ? 'too-slow' : 'too-heavy');
   } finally {
     stopCounting();
     clearTimeout(asking);
@@ -143,6 +154,7 @@ async function wantedPlace(state: MapState, sheet: Sheet, view: MapView): Promis
   const frame = { width: state.widthMm, height: (state.widthMm * view.height) / view.width };
   return { ...home, scale: home.scale ?? fittingScale({ width, height }, frame) };
 }
+const firstOf = ({ layers }: MapState) => layers.find(({ added }) => added)?.url;
 const WHOLE = { width: 0, height: 0, scale: 50_000_000 };
 async function homeOf({ map }: Sheet, view: MapView): Promise<MapHome> {
   const wkid = wkidOf(view);
@@ -169,7 +181,7 @@ const sizeOf = ({ width, height }: MapView) => `${width} ${height}`;
 const ratioOf = (extent: MapExtent, widthMm: number, { width }: MapView) =>
   viewScale({ ...extent, scale: 1 }, widthMm, width);
 function go(view: MapView, sheet: Sheet, extent: MapExtent, { rotation, widthMm }: MapState): void {
-  sheet.fit(ratioOf(extent, widthMm, view));
+  sheet.fit(ratioOf(extent, widthMm, view), extent.scale);
   const { x, y } = extent;
   const targetGeometry = new Point({ x, y, spatialReference: view.spatialReference });
   const scale = viewScale(extent, widthMm, view.width);
@@ -185,6 +197,35 @@ export async function drawn(view: MapView, signal: AbortSignal): Promise<void> {
 }
 const busy = (view: MapView, sheet: Sheet) =>
   sheet.waiting() ?? view.allLayerViews.find(({ updating }) => updating)?.layer.id ?? null;
+
+/** Does this, without the background if its server does not answer. `silent`: once it does not. */
+async function sparing<T>(
+  live: () => { view: MapView | undefined; sheet: Sheet | undefined },
+  work: (silent: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const silent = new AbortController();
+  let asking: ReturnType<typeof setInterval> | undefined;
+  const look = () => {
+    if (trafficNow() !== 'silent') return;
+    silent.abort();
+    const { view, sheet } = live();
+    const isAwaited = (layer: AnyLayer) => {
+      if (layer.loadStatus === 'failed' || sheet?.failed.has(layer)) return false;
+      return view?.allLayerViews.find((one) => (one.layer as unknown) === layer)?.updating ?? true;
+    };
+    if (sheet?.bases().some(isAwaited)) sheet.dropBackground();
+  };
+  const stop = afterSeen(SILENT_BACKGROUND, () => {
+    clearInterval(asking);
+    asking = setInterval(look, 1000);
+  });
+  try {
+    return await work(silent.signal);
+  } finally {
+    stop();
+    clearInterval(asking);
+  }
+}
 
 async function openLive(container: HTMLElement, state: MapState, signal: AbortSignal) {
   const root = document.createElement('div');
@@ -202,48 +243,52 @@ async function openLive(container: HTMLElement, state: MapState, signal: AbortSi
     return await within(
       signal,
       () => (sheet && (view ? busy(view, sheet) : sheet.waiting())) ?? null,
-      async (signal) => {
-        const opened = await openSheet(state, signal);
-        sheet = opened;
-        const { map, failed } = opened;
-        const own = (map as WebMap).initialViewProperties?.spatialReference;
-        const wkid = state.wkid ?? state.extent?.wkid ?? WEB_MERCATOR;
-        const spatialReference = state.wkid === null && own ? own : new SpatialReference({ wkid });
-        refuseWithoutScale(spatialReference);
-        const apply = await opened.prepare(state, signal);
-        signal.throwIfAborted();
-        apply();
-        // Under the map that it replaces, which hides it until it is drawn.
-        container.prepend(root);
-        const made = new MapView({
-          ...{ container: root, spatialReference, popupEnabled: false },
-          ui: { components: [] },
-          // Any scale, and never another rotation than that of the block.
-          constraints: { snapToZoom: false, rotationEnabled: false },
-        });
-        view = made;
-        made.on('layerview-create-error', ({ layer, error }) => failed.set(layer, error));
-        await reactiveUtils.whenOnce(() => made.width > 0 && made.height > 0, signal);
-        const place = await placeOf(state, opened, made);
-        signal.throwIfAborted();
-        go(made, opened, place, state);
-        // Not in the constructor: its type refuses a WebMap under `exactOptionalPropertyTypes`.
-        (made as { map: unknown }).map = map;
-        await made.when();
-        go(made, opened, place, state);
-        await drawn(made, signal);
-        made.addHandles(
-          reactiveUtils.when(
-            () => made.fatalError,
-            () => tell(new MapError('context-lost')),
-          ),
-        );
-        const home = await homeOf(opened, made).catch(() => null);
-        signal.throwIfAborted();
-        const lacking = [...failed.values()].map((error) => mapError(error));
-        for (const error of lacking) if (error.code === 'sdk-missing') throw error;
-        return { live: { root, view: made, sheet: opened, size: sizeOf(made), home }, place };
-      },
+      (signal) =>
+        sparing(
+          () => ({ view, sheet }),
+          async (silent) => {
+            const opened = await openSheet(state, signal);
+            sheet = opened;
+            const { map, failed } = opened;
+            const own = (map as WebMap).initialViewProperties?.spatialReference;
+            const wkid = state.wkid ?? state.extent?.wkid ?? WEB_MERCATOR;
+            const spatialReference = state.wkid === null && own ? own : new SpatialReference({ wkid });
+            refuseWithoutScale(spatialReference);
+            const apply = await opened.prepare(state, signal, silent);
+            signal.throwIfAborted();
+            apply();
+            // Under the map that it replaces, which hides it until it is drawn.
+            container.prepend(root);
+            const made = new MapView({
+              ...{ container: root, spatialReference, popupEnabled: false },
+              ui: { components: [] },
+              // Any scale, and never another rotation than that of the block.
+              constraints: { snapToZoom: false, rotationEnabled: false },
+            });
+            view = made;
+            made.on('layerview-create-error', ({ layer, error }) => failed.set(layer, error));
+            await reactiveUtils.whenOnce(() => made.width > 0 && made.height > 0, signal);
+            const place = await placeOf(state, opened, made);
+            signal.throwIfAborted();
+            go(made, opened, place, state);
+            // Not in the constructor: its type refuses a WebMap under `exactOptionalPropertyTypes`.
+            (made as { map: unknown }).map = map;
+            await made.when();
+            go(made, opened, place, state);
+            await drawn(made, signal);
+            made.addHandles(
+              reactiveUtils.when(
+                () => made.fatalError,
+                () => tell(new MapError('context-lost')),
+              ),
+            );
+            const home = await homeOf(opened, made).catch(() => null);
+            signal.throwIfAborted();
+            const lacking = [...failed.values()].map((error) => mapError(error));
+            for (const error of lacking) if (error.code === 'sdk-missing') throw error;
+            return { live: { root, view: made, sheet: opened, size: sizeOf(made), home }, place };
+          },
+        ),
     );
   } catch (error) {
     destroy();
@@ -287,6 +332,7 @@ export async function openMap(
     if (!moved) return;
     shown = { ...shown, x: center.x, y: center.y, scale: nominal };
     applied = { ...applied, extent: shown };
+    live.sheet.fit(ratioOf(shown, applied.widthMm, live.view), nominal);
     onMove?.(shown);
   }
   function listen(): void {
@@ -313,7 +359,9 @@ export async function openMap(
     // Of several calls at once, only the last one goes on.
     await Promise.resolve();
     all.throwIfAborted();
-    if (stale || state.webmap !== applied.webmap || state.wkid !== applied.wkid) {
+    // A blank map without a place is framed on its first layer, which only an opening looks for.
+    const isElsewhere = state.webmap === null && state.extent === null && firstOf(state) !== firstOf(applied);
+    if (stale || isElsewhere || state.webmap !== applied.webmap || state.wkid !== applied.wkid) {
       const next = await openLive(container, state, all);
       const old = live;
       ({ live, place: shown } = next);
@@ -324,31 +372,34 @@ export async function openMap(
       old.sheet.destroy();
       old.root.remove();
     } else {
-      const { view, sheet } = live;
+      const { root, view, sheet } = live;
       await within(
         all,
         () => busy(view, sheet),
-        async (signal) => {
-          const apply = await sheet.prepare(state, signal);
-          const changes = (from: MapState) => JSON.stringify([from.extent, from.rotation, from.widthMm]);
-          // The element may have been given another size just before: the view sees it between two images, or later
-          // when the machine is busy.
-          const { root } = live;
-          const isBehind = () => view.width !== root.clientWidth || view.height !== root.clientHeight;
-          for (let image = 0; image < 2 || (image < 120 && isBehind()); image++)
-            await new Promise(requestAnimationFrame);
-          const stays = changes(state) === changes(applied) && sizeOf(view) === live.size;
-          const place = stays ? null : await placeOf(state, sheet, view);
-          signal.throwIfAborted();
-          apply();
-          applied = state;
-          if (place) {
-            shown = place;
-            live.size = sizeOf(view);
-            go(view, sheet, place, state);
-          }
-          await drawn(view, signal);
-        },
+        (signal) =>
+          sparing(
+            () => live,
+            async (silent) => {
+              const apply = await sheet.prepare(state, signal, silent);
+              const changes = (from: MapState) => JSON.stringify([from.extent, from.rotation, from.widthMm]);
+              // The element may have been given another size just before: the view only measures it at a later image.
+              const isMeasured = () =>
+                root.clientWidth === 0 ||
+                (view.width === root.clientWidth && view.height === root.clientHeight);
+              await reactiveUtils.whenOnce(isMeasured, signal);
+              const stays = changes(state) === changes(applied) && sizeOf(view) === live.size;
+              const place = stays ? null : await placeOf(state, sheet, view);
+              signal.throwIfAborted();
+              apply();
+              applied = state;
+              if (place) {
+                shown = place;
+                live.size = sizeOf(view);
+                go(view, sheet, place, state);
+              }
+              await drawn(view, signal);
+            },
+          ),
       );
     }
     sayBackground();
@@ -380,8 +431,10 @@ export async function openMap(
     hasBackground: () => live.sheet.backgroundProblem() === null,
     isLost: () => !!live.view.fatalError,
     original: (key) => live.sheet.original(key),
+    symbols: () => live.sheet.symbols(),
     written: () => live.sheet.written,
     printFacts: () => live.sheet.printFacts(),
+    backdrop: () => live.sheet.backdrop(),
     // Words only: some services write them in HTML.
     attributions: () =>
       live.view.attributionItems.map(
@@ -415,7 +468,10 @@ export async function openMap(
       live.root.remove();
     },
   };
-  views.set(map, () => ({ view: live.view, state: closed.signal.aborted ? null : applied }));
+  views.set(map, () => ({
+    ...{ view: live.view, labels: live.sheet.labels() },
+    state: closed.signal.aborted ? null : applied,
+  }));
   sayBackground();
   return map;
 }

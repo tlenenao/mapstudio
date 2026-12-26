@@ -1,8 +1,18 @@
 import type { Rect } from '@mapstudio/core';
 import { type Composition, readingOrder } from '../page/compose.ts';
+import { pagesTexts } from '../texts/pages.ts';
 import { texts } from '../texts.ts';
 import { blockOf, nameOf, placeOf } from './announce.ts';
-import { clampSpan, moveFreeBlock, removeBlocks, resizeBlock, spanOf, stepBlock } from './placement.ts';
+import { alone } from './pages.ts';
+import {
+  clampSpan,
+  moveFreeBlock,
+  pageWith,
+  removeBlocks,
+  resizeBlock,
+  spanOf,
+  stepBlock,
+} from './placement.ts';
 import type { EditorStore } from './store.ts';
 
 export type ZoomTo = 'fit' | 'actual' | 'in' | 'out';
@@ -66,12 +76,16 @@ export function runCommand(
   command: Exclude<Command, { kind: 'zoom' }>,
   { store, shown, announce, focus }: CommandContext,
 ): void {
-  const { history, selection, readOnly, change, undo, redo, select } = store.getState();
+  const { history, page, selection, readOnly, isHeld, change, undo, redo, select } = store.getState();
   const { definition } = history;
   const current = () => store.getState().history.definition;
   const { actions, announce: says } = texts.editor;
   const [id] = selection;
 
+  if (isHeld) {
+    announce(says.held);
+    return;
+  }
   if (command.kind === 'deselect') {
     if (id === undefined) return;
     select([]);
@@ -84,11 +98,18 @@ export function runCommand(
   }
   // When the selected block is gone, the next one takes over, or else the last one.
   const sayAndGoOn = (text: string) => {
+    const now = store.getState();
+    // The change was of another page: there is nothing left under the focus.
+    if (now.page !== page) {
+      focus(null);
+      announce(`${text}. ${pagesTexts.place(now.page + 1, now.history.definition.pages.length)}`);
+      return;
+    }
     if (id === undefined || blockOf(current(), id)) {
       announce(text);
       return;
     }
-    const order = readingOrder(definition).map((other) => other.id);
+    const order = readingOrder(alone(definition, page)).map((other) => other.id);
     const left = order.filter((other) => blockOf(current(), other));
     const next = left.find((other) => order.indexOf(other) > order.indexOf(id)) ?? left.at(-1) ?? null;
     select(next === null ? [] : [next]);
@@ -141,7 +162,8 @@ export function runCommand(
   // From what the author sees, as with the pointer, unless the page is late.
   const from = shown.definition === definition ? (obtained ?? placement.span) : (placement.span ?? obtained);
   if (!from) return;
-  const span = clampSpan(definition, placement.slot, { cols: from.cols + dx, rows: from.rows + dy });
+  const wanted = { cols: from.cols + dx, rows: from.rows + dy };
+  const span = clampSpan(definition, placement.slot, wanted, pageWith(definition, block.id));
   if (span.cols !== from.cols || span.rows !== from.rows)
     change(actions.resize, (draft) => resizeBlock(draft, block.id, span));
   announce(says.size(nameOf(block), span));
