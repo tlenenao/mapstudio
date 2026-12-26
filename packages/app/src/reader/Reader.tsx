@@ -3,11 +3,15 @@ import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import type { DataSession } from '../data/open.ts';
+import type EditionsPanelComponent from '../editions/EditionsPanel.tsx';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
+import { keepFocus } from '../focus.ts';
 import { type ApiClient, codeOf, createApiClient } from '../persistence/api.ts';
 import { causeOf } from '../save/cause.tsx';
 import { copyFailure, makeOnce } from '../save/making.ts';
+import { editionsTexts } from '../texts/editions.ts';
 import { readerTexts as say } from '../texts/reader.ts';
+import { texts as versionsTexts } from '../texts/versions.ts';
 import { texts } from '../texts.ts';
 import { useSkin } from '../useSkin.tsx';
 import styles from './reader.module.css';
@@ -50,6 +54,13 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
       () => tell(texts.export.notLoaded, true),
     );
   };
+  const [EditionsPanel, setEditionsPanel] = useState<typeof EditionsPanelComponent | null>(null);
+  const editions = useRef<HTMLButtonElement>(null);
+  const openEditions = () =>
+    void import('../editions/EditionsPanel.tsx').then(
+      (loaded) => setEditionsPanel(() => loaded.default),
+      () => tell(versionsTexts.panelNotLoaded, true),
+    );
   const warnings = warningsOf(reading, definition);
   return (
     <main className={styles.reader} data-tour="reader">
@@ -64,6 +75,9 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
         <Link href="/">{say.home}</Link>
         <Button ref={opener} onPress={openExport}>
           {texts.export.open}
+        </Button>
+        <Button ref={editions} onPress={openEditions}>
+          {editionsTexts.title}
         </Button>
         <Button onPress={() => void copy()}>{say.copy}</Button>
         <p role="status" className={styles.mode}>
@@ -97,6 +111,16 @@ function Page({ data, account, api, record }: ReaderProps): ReactNode {
         )}
         <LiveSheets {...{ canvas, data, record, reading, select }} label={say.page} />
       </div>
+      {EditionsPanel && (
+        <EditionsPanel
+          id={id}
+          session={data}
+          onClose={() => {
+            setEditionsPanel(null);
+            keepFocus(editions);
+          }}
+        />
+      )}
       <div ref={reading.host} className={styles.host} aria-hidden="true" />
     </main>
   );

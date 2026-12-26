@@ -4,9 +4,17 @@ import { keepFocus } from '../focus.ts';
 import type { Saving } from '../persistence/useSync.ts';
 import type { Session } from '../session.ts';
 import { texts as atlas } from '../texts/atlas.ts';
+import { editionsTexts } from '../texts/editions.ts';
 import { texts } from '../texts/versions.ts';
 
-export type ActionProps = { id: string; session: Session; saving: Saving; onClose: () => void };
+export type ActionProps = {
+  id: string;
+  session: Session;
+  saving: Saving;
+  /** Opens the dialog of a new edition over the page, once the panel is closed. */
+  onFreeze: () => void;
+  onClose: () => void;
+};
 /** One entry for each screen. `load`: the import() of its panel, which must export it by default. */
 export type Action = {
   id: string;
@@ -22,6 +30,10 @@ const ACTIONS: readonly Action[] = [
   {
     ...{ id: 'versions', label: texts.title, needs: 'read' },
     load: () => import('../versions/VersionsPanel.tsx'),
+  },
+  {
+    ...{ id: 'editions', label: editionsTexts.title, needs: 'read' },
+    load: () => import('../editions/EditionsPanel.tsx'),
   },
   {
     ...{ id: 'atlas', label: atlas.action, needs: 'own' },

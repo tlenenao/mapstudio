@@ -9,6 +9,8 @@ import {
   type Definition,
   DefinitionError,
   type EditionRecord,
+  type EditionSummary,
+  editionFileRequestSchema,
   type FreezeRequest,
   type FrozenLayout,
   type JsonPatch,
@@ -72,6 +74,8 @@ export function createFakeService() {
   /** The newest first. */
   const editions: EditionRecord[] = [];
   const files = new Map<string, Blob>();
+  /** Those that a person who does not own them may not open, and why. */
+  const closed = new Map<string, EditionSummary['closed']>();
   /** Those to refresh: one goes with its next edition. */
   const refreshes: Refresh[] = [];
   const calls: Call[] = [];
@@ -221,8 +225,28 @@ export function createFakeService() {
   ): [number, unknown] {
     if (name === 'GET refreshes') return [200, { items: refreshes }];
     if (name === 'GET editions') {
-      mine(id, 'own');
-      return [200, { items: editions.filter(({ definitionId }) => definitionId === id).map(editionOf) }];
+      const { access } = find(id);
+      const closedFor = (edition: string) => (access === 'own' ? undefined : closed.get(edition));
+      const items = editions
+        .filter(({ definitionId }) => definitionId === id)
+        .map((one) => {
+          const reason = closedFor(one.id);
+          return { ...editionOf(one), ...(reason && { files: [], closed: reason }) };
+        });
+      return [200, { items }];
+    }
+    if (name === 'POST edition files') {
+      const { output } = editionFileRequestSchema.parse(body);
+      const edition = editions.find((one) => one.id === id);
+      if (!edition) throw new Refusal(404, { error: 'not-found' });
+      mine(edition.definitionId, 'own');
+      const known = edition.files.find((file) => file.output === output);
+      if (known) return [200, known];
+      const blob = new Blob([output], { type: output === 'png' ? 'image/png' : 'image/svg+xml' });
+      const file = { id: crypto.randomUUID(), output, size: blob.size };
+      files.set(file.id, blob);
+      edition.files.push(file);
+      return [201, file];
     }
     if (name === 'POST editions') return [201, freeze(id, body as FreezeRequest)];
     if (name === 'GET edition' || name === 'GET file') {
@@ -305,7 +329,7 @@ export function createFakeService() {
 
   const service = {
     definitions,
-    ...{ bin, editions, files, refreshes, freeze },
+    ...{ bin, editions, files, refreshes, freeze, closed },
     calls,
     log,
     seed,
@@ -329,12 +353,12 @@ export function createFakeService() {
     names: () => calls.map(({ name }) => name),
     fetch: (async (input: string, init: RequestInit = {}) => {
       const [, id = '', group, version = ''] =
-        /^\/api\/(?:definitions|bin|editions|files|refreshes)(?:\/([^/?]+))?(?:\/(lock|copy|restore|shares|versions|editions))?(?:\/([^/?]+))?/.exec(
+        /^\/api\/(?:definitions|bin|editions|files|refreshes)(?:\/([^/?]+))?(?:\/(lock|copy|restore|shares|versions|editions|files))?(?:\/([^/?]+))?/.exec(
           input,
         ) ?? [];
       const [, root = ''] = /^\/api\/(\w+)/.exec(input) ?? [];
       const whole = { bin: 'bin', editions: 'edition', files: 'file', refreshes: 'refreshes' }[root];
-      const part = version ? 'version' : (group ?? whole);
+      const part = version ? 'version' : group === 'files' ? 'edition files' : (group ?? whole);
       const query = new URL(input, 'http://service.example').searchParams;
       const headers = new Headers(init.headers);
       const name = [init.method, id || part ? part : '/'].filter(Boolean).join(' ');

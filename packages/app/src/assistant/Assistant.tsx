@@ -180,7 +180,7 @@ export function Assistant({
     const mine = alone(definition, rank);
     if (isLoading(mine, results)) return NOT_YET;
     const { autoTexts } = await import('../page/auto-text.ts');
-    const drawn = pageOf(mine).blocks.filter(isData);
+    const drawn = pageOf(mine, 0).blocks.filter(isData);
     return autoTexts(mine, drawn, results, { versions, subjects: settings.subjects }).facts;
   };
   const lookAt = async (ready: Ready, id: string): Promise<Shown> => ({

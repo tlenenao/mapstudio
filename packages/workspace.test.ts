@@ -64,6 +64,27 @@ test('only tests use the test tools', () => {
   expect(sources).toContain('packages/app/src/App.tsx');
   expect(sources.filter((file) => importsTesting(read(file)))).toEqual([]);
 });
+// `pageOf` gives the first page to a test that names none. In the application, it was a page forgotten.
+const forgetsPage = (text: string) =>
+  [...text.matchAll(/\bpageOf\(/g)].some(({ index, 0: { length } }) => {
+    let depth = 1;
+    for (const sign of text.slice(index + length)) {
+      if ('([{'.includes(sign)) depth++;
+      else if (')]}'.includes(sign)) depth--;
+      else if (sign === ',' && depth === 1) return false;
+      if (depth === 0) return true;
+    }
+    return true;
+  });
+test('every source names the page that it reads', () => {
+  expect(forgetsPage('pageOf(edit(page, recipe).next).blocks')).toBe(true);
+  expect(forgetsPage('pageOf(edit(page, recipe).next, 0).blocks')).toBe(false);
+  const sources = tracked.filter(
+    (file) =>
+      /^packages\/[^/]+\/src\/.*\.tsx?$/.test(file) && !/\.test\.tsx?$|\/testing\/|\/testing\.ts/.test(file),
+  );
+  expect(sources.filter((file) => forgetsPage(read(file)))).toEqual([]);
+});
 test('versions are exact', () => {
   for (const file of ['package.json', ...names.map((name) => `packages/${name}/package.json`)]) {
     const manifest = JSON.parse(read(file));

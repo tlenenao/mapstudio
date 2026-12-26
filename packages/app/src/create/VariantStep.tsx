@@ -45,12 +45,12 @@ import { catalogueOf } from './flow.ts';
 
 type Results = ReadonlyMap<string, BlockData>;
 const isWaiting = (definition: Definition, results: Results) =>
-  pageOf(definition).blocks.some((block) => isData(block) && results.get(block.id)?.status === 'loading');
+  pageOf(definition, 0).blocks.some((block) => isData(block) && results.get(block.id)?.status === 'loading');
 
 /** The page with the best form for each of its data, once each has come or failed. Null: not yet. */
 function settledOf(variant: Variant, results: Results): Definition | null {
   if (isWaiting(variant.definition, results)) return null;
-  const inputs = pageOf(variant.definition).blocks.flatMap((block) => {
+  const inputs = pageOf(variant.definition, 0).blocks.flatMap((block) => {
     const data = isData(block) && results.get(block.id);
     return data && data.status === 'ready' && isData(block)
       ? [[block.id, inputIn(block, data.loaded)] as const]
@@ -60,7 +60,7 @@ function settledOf(variant: Variant, results: Results): Definition | null {
 }
 /** What the key figure says when it is not there. */
 function heroProblem(definition: Definition, results: Results) {
-  for (const block of pageOf(definition).blocks) {
+  for (const block of pageOf(definition, 0).blocks) {
     const data = results.get(block.id);
     if (block.type === 'kpi' && block.placement.mode === 'grid' && block.placement.slot === 'hero')
       if (data?.status === 'error') return data;
@@ -112,7 +112,7 @@ const Card = memo(function Card({
   // Another form may ask for more: a map wants its contours. What is the same is asked once.
   const results = useBlockData(session, definition ?? variant.definition);
   const versions = useVersions(session, definition ?? variant.definition);
-  const map = pageOf(variant.definition).blocks.find((block) => block.type === 'map');
+  const map = pageOf(variant.definition, 0).blocks.find((block) => block.type === 'map');
   const own = map && seen.get(keyOf(variant, map.id));
   const ofMaps = useMemo(
     () =>

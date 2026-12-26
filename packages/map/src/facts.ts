@@ -75,6 +75,8 @@ export function isEmptyDrawing(json: unknown): boolean {
 const ALONE = ['feature', 'vector-tile', 'geojson', 'csv', 'graphics'];
 function sublayersOf(layer: AnyLayer): LayerFacts['sublayers'] {
   if (ALONE.includes(layer.type)) return [];
+  // Its layers have facts of their own, and so do those that the SDK could not read.
+  if (layer.type === 'group' && [...(layer.layers ?? [])].length > 0) return [];
   const described = layer.sourceJSON?.layers;
   if (layer.type !== 'map-image' || !layer.allSublayers || !described) return null;
   const urls: string[] = [];
