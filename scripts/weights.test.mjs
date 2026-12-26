@@ -38,9 +38,15 @@ function weigh(kilobytes, changes = {}, ...args) {
     'src/blocks/TextEditor.tsx': { imports: ['_react.js'] },
     'src/blocks/BlockPanel.tsx': { imports: ['_react.js'] },
     'src/data/open.ts': {},
+    'src/create/Create.tsx': { imports: ['index.html'] },
+    'src/create/VariantStep.tsx': { imports: ['index.html'] },
     'src/admin/Admin.tsx': { imports: ['index.html'] },
     'src/admin/forms.tsx': { imports: ['index.html'] },
+    'src/admin/IndicatorCheck.tsx': { imports: ['index.html'] },
+    'src/admin/PoliciesTab.tsx': { imports: ['index.html'] },
     'src/export/ExportDialog.tsx': { imports: ['_react.js'] },
+    'src/reader/Reader.tsx': { imports: ['_react.js'] },
+    'src/share/ShareDialog.tsx': { imports: ['_react.js'] },
     '../core/src/charts/annotate.ts': { imports: ['index.html'] },
     '../core/src/charts/shapes/basic.ts': { imports: ['index.html'] },
     '../core/src/charts/shapes/amounts.ts': { imports: ['index.html'] },
@@ -51,11 +57,19 @@ function weigh(kilobytes, changes = {}, ...args) {
     '../core/src/charts/table.ts': { imports: ['index.html'] },
     '../core/src/charts/figures.ts': { imports: ['index.html'] },
     'src/blocks/choices.ts': { imports: ['src/blocks/BlockPanel.tsx'] },
+    'src/blocks/options.ts': { imports: ['src/blocks/BlockPanel.tsx'] },
     'src/panel/PagePanel.tsx': {},
+    'src/editor/ActionsMenu.tsx': { imports: ['_react.js', '_shared.js'] },
+    'src/versions/VersionsPanel.tsx': { imports: ['_react.js', '_shared.js'] },
     'src/data/EntityPicker.tsx': {},
     'src/Map.tsx': {},
     'src/page/auto-text.ts': { imports: ['index.html'] },
+    'src/blocks/ObjectPanel.tsx': { imports: ['index.html'] },
+    'src/import/TablePanel.tsx': { imports: ['index.html'] },
+    'src/data/typed.ts': { imports: ['index.html'] },
     'src/map/open.ts': { imports: ['index.html'] },
+    'src/page/maps.ts': {},
+    'src/map/MapPanel.tsx': { imports: ['index.html'] },
     'src/icons/data.json': {},
     ...changes,
   };
@@ -98,11 +112,11 @@ test('counts a shared import once, and what loads on demand in the editor', () =
 });
 test('counts the forms of chart beyond what is already there', () => {
   const forms = (kilobytes) =>
-    weigh({ '_react.js': 60, '../core/src/charts/table.ts': kilobytes, 'src/blocks/choices.ts': 90 });
+    weigh({ '_react.js': 60, '../core/src/charts/table.ts': kilobytes, 'src/blocks/choices.ts': 20 });
   const { status, stdout } = forms(20);
   assert.equal(status, 0);
   assert.match(stdout, /^chart forms: 25\.\d KB of 40$/m);
-  assert.match(stdout, /^editor, with the choice of a chart: 15\d\.\d KB of 350$/m);
+  assert.match(stdout, /^editor, with the choice of a chart: 8\d\.\d KB of 350$/m);
   assert.equal(forms(36).status, 1);
 });
 test('ignores a dynamic import that is not on the list', () => {
@@ -157,6 +171,15 @@ test('fails above the budget of the management screen alone', () => {
   assert.match(stderr, /^admin: 20\d\.\d KB of 200/m);
   assert.doesNotMatch(stderr, /library|editor/);
 });
+test('weighs the versions, with their menu, over what the editor already holds', () => {
+  const sizes = { '_shared.js': 100, 'src/editor/ActionsMenu.tsx': 10, 'src/versions/VersionsPanel.tsx': 10 };
+  const { status, stdout } = weigh(sizes);
+  assert.equal(status, 0);
+  assert.match(stdout, /^versions: 20\.\d KB of 25$/m);
+  const heavy = weigh({ ...sizes, 'src/versions/VersionsPanel.tsx': 16 });
+  assert.equal(heavy.status, 1);
+  assert.match(heavy.stderr, /^versions: 26\.\d KB of 25, over budget/m);
+});
 test('fails above the budget of the editor alone', () => {
   const { status, stderr } = weigh({ 'src/blocks/TextEditor.tsx': 351 });
   assert.equal(status, 1);
@@ -173,25 +196,37 @@ test('counts the choice of a chart with the basic charts, which load on demand',
   assert.match(stdout, /^editor: 30\d\.\d KB of 350$/m);
   assert.match(stderr, /^editor, with the choice of a chart: 36\d\.\d KB of 350, over budget/m);
 });
-test('tells the weight of the options of a chart, without a limit', () => {
-  const { status, stdout } = weigh({ '../core/src/charts/annotate.ts': 400 });
+test('limits what the panel of a selected chart adds to the editor', () => {
+  const panel = (kilobytes) =>
+    weigh({
+      'src/blocks/TextEditor.tsx': 300,
+      'src/blocks/options.ts': kilobytes,
+      'src/blocks/choices.ts': 10,
+    });
+  const { status, stdout } = panel(10);
   assert.equal(status, 0);
-  assert.match(stdout, /^editor, with the choice of a chart: 1\d\.\d KB of 350$/m);
-  assert.match(stdout, /^editor, with a basic chart and its options: 41\d\.\d KB, no limit$/m);
+  assert.match(stdout, /^a selected chart: 2\d\.\d KB of 25$/m);
+  const heavy = panel(30);
+  assert.equal(heavy.status, 1);
+  assert.match(heavy.stderr, /^a selected chart: 4\d\.\d KB of 25, over budget/m);
 });
 test('tells the weight with every form of chart, without a limit', () => {
   // Without the options, the forms alone have a limit.
   const { status, stdout } = weigh({
+    'src/blocks/TextEditor.tsx': 325,
     '../core/src/charts/shapes/time.ts': 20,
-    '../core/src/charts/annotate.ts': 400,
+    '../core/src/charts/annotate.ts': 20,
   });
   assert.equal(status, 0);
-  assert.match(stdout, /^editor, with every chart: 43\d\.\d KB, no limit$/m);
+  assert.match(stdout, /^editor, with every chart: 38\d\.\d KB, no limit$/m);
 });
 test('tells the weight with the choice of an entity, without a limit', () => {
-  const { status, stdout } = weigh({ 'src/data/EntityPicker.tsx': 400 });
-  assert.equal(status, 0);
+  const { status, stdout, stderr } = weigh({ 'src/data/EntityPicker.tsx': 400 });
   assert.match(stdout, /^editor, with the choice of an entity: 41\d\.\d KB, no limit$/m);
+  assert.doesNotMatch(stderr, /editor/);
+  // The creation always offers it, within its own limit.
+  assert.equal(status, 1);
+  assert.match(stderr, /^creation: 40\d\.\d KB of 270, over budget/m);
 });
 test('weighs the pictograms alone', () => {
   const { status, stdout } = weigh({ 'src/icons/data.json': 40 });

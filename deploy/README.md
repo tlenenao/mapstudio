@@ -14,7 +14,14 @@ Le service n'écoute que sur l'interface locale : un proxy inverse, qui gère TL
 
 ## Réglages
 
-`deploy/.env.example` décrit chaque variable. Une valeur refusée arrête le service au démarrage : `docker compose -f deploy/compose.yaml logs server` nomme la variable, jamais sa valeur. `PORTAL_URL` et `TRUSTED_URLS` commencent par `http://` ou `https://` en minuscules, puis un nom d'hôte ou une adresse IPv4 : la politique de sécurité ne sait pas écrire une adresse IPv6. Écrire l'adresse finale de chaque serveur : l'application ne suit aucune redirection, qui emporterait le jeton de la personne vers une adresse non prévue.
+`deploy/.env.example` décrit chaque variable. Une valeur refusée arrête le service au démarrage : `docker compose -f deploy/compose.yaml logs server` nomme la variable, jamais sa valeur. `PORTAL_URL`, `TRUSTED_URLS` et `PUBLIC_URLS` commencent par `http://` ou `https://` en minuscules, puis un nom d'hôte ou une adresse IPv4 : la politique de sécurité ne sait pas écrire une adresse IPv6. Écrire l'adresse finale de chaque serveur : l'application ne suit aucune redirection, qui emporterait le jeton de la personne vers une adresse non prévue.
+
+Deux listes disent quels serveurs, en plus du Portal, les cartes et les données peuvent lire :
+
+- `TRUSTED_URLS` : vos serveurs fédérés. Ils reçoivent le jeton de la personne. N'y mettre que des serveurs que vous gérez.
+- `PUBLIC_URLS` : les serveurs publics, fonds de carte d'Esri ou données ouvertes. Ils ne reçoivent ni jeton ni cookie. Beaucoup refusent d'ailleurs une requête qui porte un jeton : leurs couches ne s'affichent que depuis cette liste. Une couche qui demande une connexion y est refusée, avec un message.
+
+Une adresse ne peut pas être sous les deux listes, ni une liste contenir un dossier de l'autre : le service refuse alors de démarrer et nomme les deux variables. `.env.example` propose les serveurs des fonds de carte publics d'Esri. Une carte dont un serveur n'est dans aucune liste s'ouvre sans la couche de ce serveur, et le dit.
 
 `INDICATORS_FILE` et `DEPLOYMENT_FILE` sont des chemins **dans** le conteneur. Monter ces fichiers par un second fichier de composition, passé après le premier avec `-f` :
 
@@ -66,7 +73,9 @@ Une infographie lit toujours la version exacte de ses indicateurs, même ancienn
 
 **Ne pas déployer pour l'instant avec un indicateur qui a un seuil (`disclosureThreshold`).** Le masquage est jugé bloc par bloc : une valeur masquée dans un bloc peut se retrouver en combinant plusieurs blocs de la page, par exemple un total, ses autres groupes et une référence. MapStudio ne contrôle pas encore la page entière et n'avertit pas la personne qui la compose. Tant que ce contrôle n'existe pas, ne publier que des indicateurs dont toutes les valeurs peuvent être diffusées, avec `disclosureThreshold` à `null`.
 
-**Changer `disclosureThreshold` ne corrige pas les infographies existantes** : chacune garde le seuil de la version qu'elle lit, jusqu'à ce qu'une personne choisisse la nouvelle version dans les réglages de chaque bloc.
+**Seule exception : relever `disclosureThreshold` s'applique tout de suite, partout.** Le service donne une ancienne version avec le plus élevé de deux seuils, le sien et celui de la dernière version publiée, même si l'indicateur est retiré. Aucune infographie n'est réécrite, et l'éditeur prévient l'auteur. Un seuil **abaissé** ou enlevé ne vaut que pour les blocs où une personne choisit la nouvelle version.
+
+Deux choses restent hors d'atteinte : un onglet déjà ouvert garde l'ancien seuil jusqu'à son rechargement, et les fichiers déjà exportés ne changent pas. Une signature donnée pour l'ancien seuil est à revoir (« Cartes »).
 
 **Ordre de mise à jour : le service d'abord, l'application ensuite.** L'image du service contient l'application : les mettre à jour ensemble suffit. Si l'application est servie à part, attendre que le nouveau service réponde : un service sans catalogue ferait passer les anciennes versions pour supprimées. Ne rien publier ni retirer avant que les deux soient en place, et recharger les onglets restés ouverts : l'ancienne application ne connaît que la dernière version de chaque indicateur non retiré.
 
@@ -95,19 +104,48 @@ Quand le seuil ou la source d'un indicateur change, `GET /api/signatures` donne 
 
 Un style enregistré pour une couche n'est vu que de son auteur, et des membres des groupes du Portal avec qui il le partage. Une infographie garde sa propre copie : retirer un style ne change aucune infographie.
 
+## Partage
+
+Une infographie appartient à la personne qui l'a créée. Elle peut l'ouvrir à des groupes du Portal dont elle est membre, 20 au plus, en lecture ou en modification. Personne d'autre ne l'atteint, administrateurs compris : le service répond comme si elle n'existait pas.
+
+| Droit | Permet |
+| --- | --- |
+| lecture | lire l'infographie, ses versions et ses images, l'exporter, la copier |
+| modification | en plus : la modifier, prendre le verrou, nommer ou restaurer une version |
+| propriétaire | en plus : la partager, la supprimer, reprendre le verrou d'une autre personne |
+
+Retirer un partage agit dès la requête suivante ; quitter un groupe, en 5 minutes au plus (voir « Accès »). Le nom du propriétaire et celui de la personne qui modifie sont montrés à qui peut lire. Une copie appartient à qui la fait, avec ses propres images, qui comptent dans son quota. Revenir à la version précédente du service (`migrate.ts down`) efface les partages, pas les infographies.
+
 ## Accès
 
-Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes. Un jeton révoqué ou un compte désactivé ouvre donc encore ses infographies pendant 5 minutes au plus ; redémarrer le service l'arrête aussitôt. Il en va de même du droit de publier d'une personne retirée de son groupe, et des styles partagés avec ce groupe. Les données ArcGIS ne sont pas concernées : ArcGIS contrôle le jeton à chaque requête. Le nom d'utilisateur est comparé tel que le Portal le donne : un compte renommé, même pour une majuscule, est une autre personne.
+Le service demande au Portal à qui est un jeton, et garde la réponse 5 minutes. Un jeton révoqué ou un compte désactivé ouvre donc encore ses infographies pendant 5 minutes au plus ; redémarrer le service l'arrête aussitôt. Il en va de même du droit de publier d'une personne retirée de son groupe, et des infographies et styles partagés avec ce groupe. Les données ArcGIS ne sont pas concernées : ArcGIS contrôle le jeton à chaque requête. Le nom d'utilisateur est comparé tel que le Portal le donne : un compte renommé, même pour une majuscule, est une autre personne.
 
 ## Travaux longs
 
-Une série de pages ou un export lourd se fait dans le service, sans navigateur ouvert. Sans `JOBS_KEY`, cette fonction est coupée : les routes répondent `jobs-off` et l'application ne la propose pas. **Cette version ne sait encore faire aucun travail long : la clé est contrôlée au démarrage, mais la fonction reste coupée.** Créer la clé, 32 octets au hasard :
+Une série de pages ou un export lourd se fait dans le service, sans navigateur ouvert. Sans `JOBS_KEY`, cette fonction est coupée : les routes répondent `jobs-off` et l'application ne la propose pas. **Cette version sait garder l'accord d'une personne, mais ne sait encore faire aucun travail long : même avec la clé, l'application ne propose rien.** Créer la clé, 32 octets au hasard :
 
 ```sh
 node -p 'require("node:crypto").randomBytes(32).toString("base64")'
 ```
 
-La garder **hors de la base et de ses sauvegardes** : elle ferme les jetons des travaux en cours. La changer fait échouer ces travaux, et rien d'autre.
+La garder **hors de la base et de ses sauvegardes** : elle ferme les jetons des travaux en cours. La changer fait échouer ces travaux, et rien d'autre. La retirer aussi : au démarrage suivant, le service efface les accords qui restent et arrête ces travaux avec la raison `switched-off`, « les travaux longs ont été désactivés ».
+
+Avec elle, donner `PUBLIC_URL`, l'adresse de l'application telle que les navigateurs la voient, par exemple `https://studio.example` : en https, en minuscules, sans dossier, sans `/` à la fin et sans `:443`. Toute autre écriture arrête le service au démarrage. L'une sans l'autre arrête le service au démarrage.
+
+Chaque travail reçoit du Portal son propre accord, distinct de la session du navigateur. À préparer avant d'activer la fonction :
+
+1. **Seconde adresse de retour.** Dans le Portal, ajouter aux adresses de redirection de l'application `PUBLIC_URL` suivie de `/api/jobs/return`, à l'identique, à côté de celle de la connexion, `PUBLIC_URL` suivie de `/auth/callback`.
+2. **Durée.** Le service demande un accord de 130 minutes. Si l'organisation limite les jetons de rafraîchissement à moins de 2 heures, ou si le Portal ne dit pas la durée accordée, chaque travail est refusé avec cette raison.
+3. **Journaux du proxy.** Le Portal passe un code dans l'adresse de retour. Le proxy ne doit garder la chaîne de requête d'aucune des deux adresses de retour, `/auth/callback` et `/api/jobs/return`. Pour nginx, `$uri` à la place de `$request` et sans `$http_referer` :
+
+   ```nginx
+   log_format sans_requete '$remote_addr [$time_local] $request_method $uri $status $body_bytes_sent';
+   access_log /var/log/nginx/access.log sans_requete;
+   ```
+
+   Le journal d'erreurs de nginx écrit la ligne de requête entière quand le service ne répond pas : pour ces deux adresses, `error_log /dev/null crit;`.
+
+Le jeton d'un travail est fermé par la clé dans la table `job_grants`, et effacé dès que le travail se termine. Il n'est **pas révoqué** auprès du Portal : il reste valable jusqu'à sa date, 130 minutes au plus, et le dernier jeton d'accès 30 minutes. Si le Portal ne répond pas, un travail attend 20 minutes, puis échoue. **Rien de tout cela n'a encore été essayé avec un Portal réel.**
 
 Un travail au plus par personne, deux en même temps dans tout le service, deux heures au plus chacun à partir de l'accord. Si le service s'arrête proprement, ses travaux reprennent au démarrage. S'il est tué, ils reprennent une minute après son dernier signe de vie ; tués trois fois, ils sont déclarés perdus. Un travail terminé est effacé après 90 jours, avec les fichiers qu'il a faits. Ce qu'un travail annulé ou échoué avait commencé est effacé aussitôt.
 
@@ -173,7 +211,7 @@ La base garde aussi des fichiers, en morceaux de 64 Ko :
 
 | Ce qui est gardé | Combien de temps |
 | --- | --- |
-| Une copie de chaque export réussi | 90 jours |
+| Une copie de chaque export réussi, du propriétaire seul : l'export d'une personne avec qui l'infographie est partagée n'est pas gardé | 90 jours |
 | Chaque édition figée : la définition, les chiffres (des agrégats déjà masqués, jamais une ligne d'une couche), les adresses des couches lues, le document calculé, le PDF accessible et les autres formats demandés | sans limite |
 
 Chaque personne a 2 Go en tout, ce que `PUT /api/quotas` ne change pas. Au-delà, un export lui est remis mais n'est pas gardé, et une édition est refusée. La trace des exports dit si une copie a été gardée : `file_id` y est vide sinon. Une copie interrompue n'est jamais servie.
@@ -335,7 +373,7 @@ Une ancienne image refuse de démarrer sur une base plus récente (« previously
 
 4. Démarrer l'ancienne image.
 
-Défaire `0002-exports` efface la trace des exports. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire `0005-map-styles` efface tous les styles enregistrés, partagés ou non ; les infographies gardent leur copie. Les règles des couches restent dans le catalogue, mais une version du service qui ne les connaît pas ne les applique plus : **elle laisse exporter les couches protégées**. Défaire `0006-assistant-changes` oublie quelles modifications l'assistant avait proposées. Défaire `0007-counters` efface les mesures anonymes, `0008-quotas` les quotas réglés. Défaire la migration `editions` efface toutes les éditions figées et leurs fichiers ; défaire la migration `files`, toutes les copies d'export. Défaire la migration `audit` efface le journal d'audit et remet à zéro le compte des exports du jour, et `notifications` les notifications. Défaire `bin` ne perd aucun travail : une ancienne image n'efface rien, et la montée de version suivante redonne 30 jours à toute la corbeille. Défaire `jobs` efface les travaux longs, en cours ou terminés, mais pas les fichiers qu'ils ont faits. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde d'avant la montée de version, service arrêté, puis démarrer l'ancienne image :
+Défaire `0002-exports` efface la trace des exports. Défaire `0003-catalogue` efface tout le catalogue, versions comprises : les infographies ne trouvent plus leurs indicateurs. **Après avoir défait `0003-catalogue`, restaurer la sauvegarde avant de publier quoi que ce soit.** Sinon, la montée de version suivante remplit de nouveau le catalogue depuis `INDICATORS_FILE`, et les numéros de version repartent de ceux du fichier : publier un autre `repairs@2` changerait sans rien dire les infographies qui lisaient l'ancien. Ne jamais publier sur un catalogue rempli de nouveau. Défaire `0004-assets` efface toutes les images de tout le monde. Défaire `0005-map-styles` efface tous les styles enregistrés, partagés ou non ; les infographies gardent leur copie. Les règles des couches restent dans le catalogue, mais une version du service qui ne les connaît pas ne les applique plus : **elle laisse exporter les couches protégées**. Défaire `0006-assistant-changes` oublie quelles modifications l'assistant avait proposées. Défaire `0007-counters` efface les mesures anonymes, `0008-quotas` les quotas réglés. Défaire la migration `editions` efface toutes les éditions figées et leurs fichiers ; défaire la migration `files`, toutes les copies d'export. Défaire la migration `audit` efface le journal d'audit et remet à zéro le compte des exports du jour, et `notifications` les notifications. Défaire `bin` ne perd aucun travail : une ancienne image n'efface rien, et la montée de version suivante redonne 30 jours à toute la corbeille. Défaire `job-grants` fait échouer les travaux en cours. Défaire `jobs` efface les travaux longs, en cours ou terminés, mais pas les fichiers qu'ils ont faits. **Ne jamais défaire `0001-definitions`** sur une base utilisée : toutes les infographies seraient effacées. Si `down` ne suffit pas, restaurer la sauvegarde d'avant la montée de version, service arrêté, puis démarrer l'ancienne image :
 
 ```sh
 sh deploy/restore.sh replace /sauvegardes/mapstudio/avant-mise-a-jour/daily/2026-12-24.dump.gz

@@ -2,6 +2,7 @@ import {
   type CatalogueContent,
   type CatalogueKind,
   catalogueContentSchemas,
+  effectiveThreshold,
   pointerOf,
   publishRequestSchema,
   type Right,
@@ -21,7 +22,12 @@ export function createFakeCatalogue(rights: readonly Right[] = ['indicators']) {
   const versionsOf = (kind: string, id: string) => rows.filter((row) => row.kind === kind && row.id === id);
   const entryOf = ({ content, ...row }: Row) => {
     const { data } = catalogueContentSchemas[row.kind].safeParse(content);
-    return { ...row, createdAt: '2026-01-10T08:00:00.000Z', content: data ?? null };
+    const thresholdOf = (of: unknown) =>
+      (of as { disclosureThreshold?: number | null }).disclosureThreshold ?? null;
+    const own = thresholdOf(content);
+    const raisedThreshold =
+      effectiveThreshold(own, thresholdOf(versionsOf(row.kind, row.id).at(-1)?.content)) !== own;
+    return { ...row, createdAt: '2026-01-10T08:00:00.000Z', raisedThreshold, content: data ?? null };
   };
   const latest = (kind: string) =>
     [...new Set(rows.filter((row) => row.kind === kind).map(({ id }) => id))]
@@ -41,17 +47,21 @@ export function createFakeCatalogue(rights: readonly Right[] = ['indicators']) {
         .filter(({ retired }) => !retired)
         .flatMap((row) => entryOf(row).content ?? []) as CatalogueContent[K][],
     fetch: (async (input: string, init: RequestInit = {}) => {
-      const [, , , kind = '', id = '', last = ''] = new URL(input, 'https://app.example').pathname.split('/');
+      const { pathname, searchParams } = new URL(input, 'https://app.example');
+      const [, , , kind = '', id = '', last = ''] = pathname.split('/');
       if ((init.method ?? 'GET') === 'GET') {
         if (!id) return Response.json({ items: latest(kind).map(entryOf) });
         const row = versionsOf(kind, id).find(({ version }) => String(version) === last);
         if (!row) return refuse(404, 'not-found');
+        // The application of the catalogue always asks for what was published.
+        if (searchParams.get('published') !== 'true') return refuse(400, 'invalid');
         const entry = entryOf(row);
         return entry.content ? Response.json(entry) : refuse(503, 'unavailable');
       }
       const body = JSON.parse(String(init.body));
       written.push({ path: input, body });
-      if (!fake.rights.includes(kind === 'skin' ? 'settings' : 'indicators')) return refuse(403, 'forbidden');
+      if (!fake.rights.includes(['skin', 'layer-policy'].includes(kind) ? 'settings' : 'indicators'))
+        return refuse(403, 'forbidden');
       if (last === 'retire') {
         const { base, retired } = retireRequestSchema.parse(body);
         const versions = versionsOf(kind, id);

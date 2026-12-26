@@ -1,8 +1,6 @@
 import { createHash } from 'node:crypto';
 import { getEventListeners } from 'node:events';
 import { readFileSync } from 'node:fs';
-import thisProcess from 'node:process';
-import type { Worker } from 'node:worker_threads';
 import type { ComputedBlock } from '@mapstudio/core';
 import {
   decodePDFRawStream,
@@ -17,8 +15,9 @@ import {
 } from 'pdf-lib';
 import { getDocument, VerbosityLevel } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { expect, test } from 'vitest';
-import { type ArchiveFacts, accessible, makeAccessible, markArtifacts } from './accessible.ts';
+import { accessible, makeAccessible, markArtifacts } from './accessible.ts';
 import { failure } from './failure.ts';
+import { nextChild } from './testing/child.ts';
 import { blockOf, documentOf, documentOfPages, lineOf, paragraphOf, textOf } from './testing/documents.ts';
 
 const name = PDFName.of;
@@ -256,8 +255,11 @@ test('says nothing of an author without a name', async () => {
   expect(xmp).toContain('dc:title');
   expect(xmp).not.toContain('dc:creator');
 });
-const archived = async (facts?: ArchiveFacts) => {
-  const file = await makeAccessible(await printed(), documentOf(), facts);
+const archived = async (facts: object = {}) => {
+  const document = documentOf();
+  // Not parsed: the schema refuses the characters that some of them have.
+  const told = { ...document, metadata: { ...document.metadata, ...facts } };
+  const file = await makeAccessible(await printed(), told);
   const xmp = Buffer.from(xmpOf(await load(file)), 'latin1').toString('utf8');
   // As another program reads both.
   const task = getDocument({ data: file.slice(), verbosity: VerbosityLevel.ERRORS });
@@ -283,15 +285,12 @@ test('an archive tells its sources and the date of its data, apart from that of 
   const idOf = async (bytes: Uint8Array) => String((await load(bytes)).context.trailerInfo.ID);
   expect(await idOf(file)).not.toBe(await idOf((await archived()).file));
 });
-test.each([undefined, { sources: [], dataDate: null }])(
-  'an archive without facts says none',
-  async (facts) => {
-    const { xmp, custom, metadata } = await archived(facts);
-    expect(xmp).not.toMatch(/dc:(source|date)/);
-    expect(custom).toEqual({ Revision: '7' });
-    expect(metadata.get('dc:title')).toBe(documentOf().title);
-  },
-);
+test('an archive without a source says none', async () => {
+  const { xmp, custom, metadata } = await archived();
+  expect(xmp).not.toMatch(/dc:(source|date)/);
+  expect(custom).toEqual({ Revision: '7' });
+  expect(metadata.get('dc:title')).toBe(documentOf().title);
+});
 test('any source leaves the description readable', async () => {
   const { xmp, metadata } = await archived({ sources: ['<b>&"\u0001\ud800'], dataDate: null });
   expect(xmp).toContain('<dc:source>&lt;b&gt;&amp;"\ufffd</dc:source>');
@@ -641,24 +640,22 @@ const drawn = (id: string, bytes: number) => ({
   block: blockOf({ kind: 'map', files: { pdf: null, svg: id }, background: '#dfe7ec' }, { id }),
   file: { id, type: 'image/svg+xml' as const, base64: 'AAAA'.repeat(bytes / 3) },
 });
-test('stops its thread at the signal, and answers meanwhile', async () => {
+test('stops its process at the signal, and answers meanwhile', async () => {
   const content = await printed({ content: heavy(30) });
-  const started = new Promise<Worker>((resolve) => thisProcess.once('worker', resolve));
+  const started = nextChild();
   const stop = new AbortController();
   const late = failure(504, 'too long');
   setTimeout(() => stop.abort(late), 300);
   const start = performance.now();
   await expect(accessible(content, documentOf(), stop.signal)).rejects.toBe(late);
   expect(performance.now() - start).toBeLessThan(1000);
-  expect((await started).threadId).toBe(-1);
+  expect((await started).signalCode).toBe('SIGKILL');
   // Already stopped, it starts nothing.
   await expect(accessible(content, documentOf(), stop.signal)).rejects.toBe(late);
 });
-test('says so when its thread ends by itself', async () => {
-  thisProcess.once('worker', (worker) => worker.terminate());
-  await expect(accessible(await printed(), documentOf(), NEVER)).rejects.toThrow(
-    'The thread of the accessible PDF stopped',
-  );
+test('refuses the file when its process is killed', async () => {
+  void nextChild().then((child) => child.kill());
+  await expect(accessible(await printed(), documentOf(), NEVER)).rejects.toMatchObject({ statusCode: 422 });
 });
 test('leaves nothing on a signal that goes on', async () => {
   const { signal } = new AbortController();
@@ -668,7 +665,7 @@ test('leaves nothing on a signal that goes on', async () => {
   );
   expect(getEventListeners(signal, 'abort')).toHaveLength(0);
 });
-test('gives the same file from its thread, which leaves the print as it was', async () => {
+test('gives the same file from its process, which leaves the print as it was', async () => {
   const pdf = await printed();
   const before = pdf.slice();
   const file = await accessible(pdf, documentOf(), NEVER);
@@ -695,7 +692,7 @@ test('refuses pages that are too heavy together, not each', { timeout: HEAVY_MS 
   await expect(accessible(pdf, twoPages, NEVER)).rejects.toMatchObject({ statusCode: 422 });
 });
 // The pages of an atlas, by lots of ten. As heavy as those of the reference: 26 pieces and 100 KB each.
-test('describes ten pages in less than 5 s, within the memory of its thread', {
+test('describes ten pages in less than 5 s, within the memory of its process', {
   timeout: HEAVY_MS,
 }, async () => {
   const lines = Array.from({ length: 25 }, (_line, i) => paragraph('p', [`Ligne ${i}`]));

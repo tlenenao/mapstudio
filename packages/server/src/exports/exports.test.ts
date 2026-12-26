@@ -4,7 +4,7 @@ import { createServer, request as httpRequest, type IncomingMessage } from 'node
 import type { AddressInfo } from 'node:net';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { DEFAULT_THEME, type Definition, type ExportOutput } from '@mapstudio/core';
+import { DEFAULT_THEME, type ExportOutput, newMapBlock } from '@mapstudio/core';
 import { sql } from 'kysely';
 import { afterEach, expect, test, vi } from 'vitest';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
@@ -15,14 +15,20 @@ const FILE = Buffer.from('%PDF-file');
 const HOUR = 3_600_000;
 
 const documentOf = (changes: object = {}) => ({
-  version: 1,
+  version: 2,
   title: 'Titre',
   language: 'fr',
   bleed: 0,
   theme: DEFAULT_THEME,
-  pages: [{ format: 'square', blocks: [] }],
+  pages: [{ title: 'Page 1', format: 'square', blocks: [] }],
   files: [],
-  metadata: { author: 'Zoé Exemple', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+  metadata: {
+    author: 'Zoé Exemple',
+    date: '2026-01-15T10:00:00.000Z',
+    revision: 1,
+    sources: [],
+    dataDate: null,
+  },
   ...changes,
 });
 // A document as heavy as asked.
@@ -512,13 +518,8 @@ describeWithDatabase('the exports', () => {
 
   test('a client that leaves while the Portal is slow keeps its place until its export is over', async () => {
     const { app, start } = await connected();
-    const blocks = [
-      {
-        ...{ id: 'map', mode: 'auto', alt: null, type: 'map', webmap: 'a'.repeat(32), style: null },
-        ...{ extent: 'auto', placement: { mode: 'grid', slot: 'main', order: 0, span: null } },
-      },
-    ];
-    const definition = { ...titled('Carte'), pages: [{ id: 'page-1', blocks }] } as Definition;
+    const blocks = [newMapBlock('map', { mode: 'grid', slot: 'main', order: 0, span: null }, 'a'.repeat(32))];
+    const definition = { ...titled('Carte'), pages: [{ id: 'page-1', blocks }] };
     const people = Array.from({ length: 2 }, () => `person-${randomUUID()}`);
     const urls = await Promise.all(people.map((one) => open(service.as(one), definition)));
     const portalSays = Promise.withResolvers<Response>();

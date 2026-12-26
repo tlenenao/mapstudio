@@ -1,6 +1,6 @@
 import { contrastRatio } from '@mapstudio/core';
-import type { Page } from '@playwright/test';
-import { expect, expectAccessible, test } from './fixtures.ts';
+import type { Locator, Page } from '@playwright/test';
+import { expect, expectAccessible, listbox, test } from './fixtures.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 // A change of the title that does not come from its field.
@@ -18,10 +18,11 @@ test.beforeEach(async ({ page }) => {
 
 test.describe('every component', () => {
   test('is accessible, closed and open', async ({ page }) => {
-    await expect(page.getByRole('button')).toHaveCount(11);
+    await expect(page.getByRole('button')).toHaveCount(10);
+    await expect(page.getByRole('combobox')).toHaveCount(1);
     await expectAccessible(page);
-    await page.getByRole('button', { name: 'Période' }).click();
-    await expect(page.getByRole('listbox')).toBeVisible();
+    await page.getByRole('combobox', { name: 'Période' }).click();
+    await expect(listbox(page)).toBeVisible();
     await expectAccessible(page);
     await page.keyboard.press('Escape');
     await button(page, 'Ouvrir').click();
@@ -41,11 +42,13 @@ test.describe('every component', () => {
     }
     expect(reached).toEqual([
       ...['Enregistrer', 'Dupliquer', 'Supprimer', '−'],
-      ...['Rapport annuel', '', 'Année', 'Gras', 'Ouvrir', 'Réessayer'],
+      ...['Rapport annuel', '', 'year', 'Gras', 'Ouvrir', 'Réessayer'],
     ]);
   });
   test('offers targets of 24 px or more', async ({ page }) => {
-    const targets = [...(await page.getByRole('button').all()), ...(await page.getByRole('textbox').all())];
+    const targets: Locator[] = [];
+    for (const role of ['button', 'textbox', 'combobox'] as const)
+      targets.push(...(await page.getByRole(role).all()));
     expect(targets.length).toBe(13);
     for (const target of targets) {
       const box = await target.boundingBox();
@@ -57,7 +60,7 @@ test.describe('every component', () => {
     for (const target of [
       button(page, 'Enregistrer'),
       page.getByRole('textbox', { name: 'Titre' }),
-      page.getByRole('button', { name: 'Période' }),
+      page.getByRole('combobox', { name: 'Période' }),
     ]) {
       await expect(target).toHaveCSS('outline-style', 'none');
       while (!(await target.evaluate((element) => element === document.activeElement))) {
@@ -157,23 +160,24 @@ test.describe('TextField', () => {
 
 test.describe('Select', () => {
   test('follows the arrows, the first letter and Escape', async ({ page }) => {
-    const select = page.getByRole('button', { name: 'Période' });
-    const focused = page.locator('[role=option]:focus');
+    const select = page.getByRole('combobox', { name: 'Période', exact: true });
+    const focused = page.locator('option:focus');
+    const chosen = select.locator('option:checked');
     await select.press('ArrowDown');
     await expect(focused).toHaveText('Année');
     await page.keyboard.press('ArrowDown');
     await expect(focused).toHaveText('Trimestre');
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('listbox')).toBeHidden();
-    await expect(select).toHaveText('Trimestre');
+    await expect(listbox(page)).toBeHidden();
+    await expect(chosen).toHaveText('Trimestre');
     await expect(select).toBeFocused();
 
     await page.keyboard.press('Enter');
     await page.keyboard.press('m');
     await expect(focused).toHaveText('Mois');
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('listbox')).toBeHidden();
-    await expect(select).toHaveText('Trimestre');
+    await expect(listbox(page)).toBeHidden();
+    await expect(chosen).toHaveText('Trimestre');
     await expect(select).toBeFocused();
   });
 });

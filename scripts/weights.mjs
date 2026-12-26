@@ -14,8 +14,9 @@ const otherCharts = ['amounts', 'time', 'relations', 'dots', 'maps'].map(
 // The highlight, the annotations and the small multiples.
 const tables = '../core/src/charts/table.ts';
 const figures = '../core/src/charts/figures.ts';
-// The questions, the forms with their thumbnails, and the options, once a chart is asked for or selected.
+// The questions and the forms with their thumbnails, once a chart is asked for. Its options, once it is selected.
 const choices = 'src/blocks/choices.ts';
+const options = 'src/blocks/options.ts';
 const chartOptions = '../core/src/charts/annotate.ts';
 const editor = [
   ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/blocks/BlockPanel.tsx'],
@@ -25,20 +26,52 @@ const editor = [
 // `with`: what is there before, and is not counted.
 const budgets = [
   { screen: 'library', limit: 150, modules: ['index.html', 'src/routes/Library.tsx'] },
+  // On demand, but not free: over the library.
+  {
+    screen: 'the shares',
+    limit: 100,
+    modules: ['src/share/ShareDialog.tsx', 'src/data/open.ts'],
+    with: ['index.html', 'src/routes/Library.tsx'],
+  },
+  // Who only reads: neither the panels nor the editor of texts.
+  {
+    screen: 'reader',
+    limit: 350,
+    modules: [
+      ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/reader/Reader.tsx'],
+      ...['src/export/ExportDialog.tsx', basicCharts],
+    ],
+  },
   { screen: 'editor', limit: 350, modules: editor },
+  // With the choice of an entity, and its last step, which draws real pages.
+  {
+    screen: 'creation',
+    limit: 270,
+    modules: [
+      ...['index.html', 'src/create/Create.tsx', 'src/create/VariantStep.tsx', 'src/data/open.ts'],
+      ...['src/data/EntityPicker.tsx', 'src/page/auto-text.ts', basicCharts],
+    ],
+  },
   // On demand, but not free: every chart is chosen there. It has the basic charts too.
   { screen: 'editor, with the choice of a chart', limit: 350, modules: [...editor, basicCharts, choices] },
   // Only told: few pages ask for them.
   {
     screen: 'editor, with a basic chart and its options',
     limit: Number.POSITIVE_INFINITY,
-    modules: [...editor, basicCharts, chartOptions],
+    modules: [...editor, basicCharts, choices, options, chartOptions],
   },
   // Once a chart is selected. Only told: what a page needs is above.
   {
     screen: 'editor, with every chart',
     limit: Number.POSITIVE_INFINITY,
-    modules: [...editor, basicCharts, chartOptions, ...otherCharts],
+    modules: [...editor, basicCharts, choices, options, chartOptions, ...otherCharts],
+  },
+  // What the panel of a selected chart adds to the editor, beside the forms, which have their own limit.
+  {
+    screen: 'a selected chart',
+    limit: 25,
+    modules: [choices, options, chartOptions],
+    with: [...editor, basicCharts],
   },
   // A page that has them all, beyond the editor.
   {
@@ -66,12 +99,30 @@ const budgets = [
     limit: Number.POSITIVE_INFINITY,
     modules: [...editor, basicCharts, 'src/data/EntityPicker.tsx'],
   },
+  // On demand, but not free: the menu of the actions, and the panel that it opens.
+  {
+    screen: 'versions',
+    limit: 25,
+    modules: ['src/editor/ActionsMenu.tsx', 'src/versions/VersionsPanel.tsx'],
+    with: editor,
+  },
   { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
   // Asked for as soon as the list is there: on demand, but not free.
   {
-    screen: 'admin, a form open',
+    screen: 'admin, an indicator open',
     limit: 200,
-    modules: ['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+    modules: [
+      ...['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+      'src/admin/IndicatorCheck.tsx',
+    ],
+  },
+  {
+    screen: 'admin, the policy of a layer open',
+    limit: 200,
+    modules: [
+      ...['index.html', 'src/admin/Admin.tsx', 'src/admin/forms.tsx', 'src/data/open.ts'],
+      'src/admin/PoliciesTab.tsx',
+    ],
   },
   // Once the page has a map, without the SDK, which comes after it.
   {
@@ -86,6 +137,34 @@ const budgets = [
     limit: 45,
     modules: ['src/assistant/Assistant.tsx'],
     with: [...editor, basicCharts],
+  },
+  // Once the page has one of them, and once one is selected.
+  {
+    screen: 'pictograms, images, shapes and QR codes',
+    limit: 20,
+    modules: ['src/blocks/ObjectPanel.tsx'],
+    with: [...editor, basicCharts],
+  },
+  // Comes with them: the legend, the scale bar, the north and the locator.
+  {
+    screen: 'what is around a map',
+    limit: 12,
+    modules: ['src/page/maps.ts'],
+    with: [...editor, basicCharts, choices, 'src/map/open.ts'],
+  },
+  // Once a map is selected.
+  {
+    screen: 'map panel',
+    limit: 45,
+    modules: ['src/map/MapPanel.tsx'],
+    with: [...editor, basicCharts, choices, 'src/map/open.ts'],
+  },
+  // Once a table is typed or read from a file, or selected.
+  {
+    screen: 'tables typed on the page',
+    limit: 30,
+    modules: ['src/import/TablePanel.tsx', 'src/data/typed.ts'],
+    with: [...editor, basicCharts, choices],
   },
   { screen: 'pictograms', limit: 45, modules: [pictograms] },
 ];

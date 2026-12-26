@@ -13,12 +13,15 @@ export type Config = {
   portalUrl: string;
   clientId: string;
   trustedUrls: string[];
+  publicUrls: string[];
   timeZone: string;
   adminGroupId: string | null;
   dataGroupId: string | null;
   deployment: Deployment;
   /** Closes the tokens of the long jobs. An object that never shows its bytes. Null: no long job. */
   jobsKey: KeyObject | null;
+  /** Of this service, as browsers see it: the Portal comes back there. Set with `jobsKey`. */
+  publicUrl: string | null;
   appDir: string;
   /** Null: off. */
   assistant: AssistantConfig | null;
@@ -45,6 +48,18 @@ const ADDRESS =
 // What the security policy accepts: found at the start, not at the first page.
 const isAddress = (value: string) =>
   !/[?#]/.test(value) && URL.canParse(value) && passes(() => securityHeaders([value]));
+const addressesSchema = z
+  .string()
+  .default('')
+  .transform((value) => (value === '' ? [] : value.split(',').map((address) => address.trim())))
+  .refine((addresses) => addresses.every(isAddress), { error: `each address, between commas, ${ADDRESS}` });
+/** Whether one holds the other. In any case: a server may not tell one from the other. */
+const overlap = (a: string, b: string) => {
+  const [one = '', other = ''] = [a, b].map((address) =>
+    `${withoutEnd(new URL(address).href)}/`.toLowerCase(),
+  );
+  return one.startsWith(other) || other.startsWith(one);
+};
 const withoutEnd = (address: string) => address.replace(/\/+$/, '');
 
 const jsonFile = <T extends z.ZodType>(schema: T) =>
@@ -93,9 +108,8 @@ const envSchema = z.object({
     .transform(Number),
   PORTAL_URL: required.refine(isAddress, { error: ADDRESS }).transform(withoutEnd),
   OAUTH_CLIENT_ID: required,
-  TRUSTED_URLS: list.refine((addresses) => addresses.every(isAddress), {
-    error: `each address, between commas, ${ADDRESS}`,
-  }),
+  TRUSTED_URLS: addressesSchema,
+  PUBLIC_URLS: addressesSchema,
   TIME_ZONE: required.refine((value) => passes(() => new Intl.DateTimeFormat('en', { timeZone: value })), {
     error: 'must be an IANA time zone, such as Etc/UTC',
   }),
@@ -109,7 +123,27 @@ const envSchema = z.object({
       error: 'must be 32 bytes in base64',
       abort: true,
     })
+    // All zeros, for example: a key left to fill.
+    .refine((value) => new Set(Buffer.from(value, 'base64')).size > 1, {
+      error: 'must be 32 bytes at random, not the same one repeated',
+      abort: true,
+    })
     .transform((value) => createSecretKey(value, 'base64'))
+    .optional(),
+  PUBLIC_URL: z
+    .string()
+    // One spelling only: the Portal compares the address of return letter by letter.
+    // The cookie of a job only travels over TLS, or on the machine itself.
+    .refine(
+      (value) =>
+        isAddress(value) &&
+        new URL(value).origin === value &&
+        /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:|$))/.test(value),
+      {
+        error:
+          'must be the https address of the application as a browser writes it, in lower case, without a folder, a final slash or :443, such as https://studio.example or https://studio.example:8443',
+      },
+    )
     .optional(),
   APP_DIR: required.refine((value) => existsSync(resolve(value, 'index.html')), {
     error: 'must be the folder of the built application',
@@ -174,10 +208,22 @@ function isUnder(address: string, trusted: string): boolean {
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const values = read(envSchema, env);
+  for (const [name, addresses] of [
+    ['PORTAL_URL', [values.PORTAL_URL]],
+    ['TRUSTED_URLS', values.TRUSTED_URLS],
+  ] as const)
+    if (addresses.some((one) => values.PUBLIC_URLS.some((other) => overlap(one, other))))
+      throw new ConfigurationError(
+        `Configuration refused\nPUBLIC_URLS: an address is under ${name} too, which receives the token`,
+      );
   const printUrl = values.DEPLOYMENT_FILE?.maps.printUrl;
   if (printUrl && !values.TRUSTED_URLS.some((trusted) => isUnder(printUrl, trusted)))
     throw new ConfigurationError(
       'Configuration refused\nDEPLOYMENT_FILE: invalid at maps.printUrl: not under one of TRUSTED_URLS',
+    );
+  if (!values.JOBS_KEY !== !values.PUBLIC_URL)
+    throw new ConfigurationError(
+      `Configuration refused\n${values.JOBS_KEY ? 'PUBLIC_URL' : 'JOBS_KEY'}: missing, the long jobs need both JOBS_KEY and PUBLIC_URL, or neither`,
     );
   return {
     databaseUrl: values.DATABASE_URL,
@@ -186,11 +232,13 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     portalUrl: values.PORTAL_URL,
     clientId: values.OAUTH_CLIENT_ID,
     trustedUrls: values.TRUSTED_URLS,
+    publicUrls: values.PUBLIC_URLS,
     timeZone: values.TIME_ZONE,
     adminGroupId: values.ADMIN_GROUP_ID,
     dataGroupId: values.DATA_GROUP_ID,
     deployment: values.DEPLOYMENT_FILE ?? deploymentSchema.parse({}),
     jobsKey: values.JOBS_KEY ?? null,
+    publicUrl: values.PUBLIC_URL ?? null,
     appDir: resolve(values.APP_DIR),
     assistant: values.ASSISTANT ? loadAssistant(env) : null,
   };

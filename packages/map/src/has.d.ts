@@ -14,3 +14,14 @@ declare module '@arcgis/core/request/preferredHosts.js' {
   /** The address, with the host that its server named in an answer. */
   export function getPreferredUrl(url: string): string;
 }
+declare module '@arcgis/core/rest/print.js' {
+  // The two halves of its `execute`, which cannot stop a job that it follows.
+  /** What the service says of itself, read once. */
+  export function getPrintCache(url: string, options?: { signal?: AbortSignal }): Promise<object>;
+  export function getMode(url: string): Promise<'sync' | 'async'>;
+  /** The parameters of the task, with the map as the service reads it. */
+  export function getGpPrintParams(
+    parameters: import('@arcgis/core/rest/support/PrintParameters.js').default,
+    cache: object,
+  ): Promise<Record<string, unknown>>;
+}

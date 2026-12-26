@@ -1,4 +1,4 @@
-import type { Action, ComputedDocument, Definition, Entity } from '@mapstudio/core';
+import type { Action, Definition, Entity } from '@mapstudio/core';
 import { Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -6,7 +6,7 @@ import type { BlockData } from '../data/bindings.ts';
 import type { DataSession } from '../data/open.ts';
 import { useVersions, type VersionState } from '../data/useBlockData.ts';
 import type { EditorStore } from '../editor/store.ts';
-import type { Composition } from '../page/compose.ts';
+import type { ComposeInput, Composition } from '../page/compose.ts';
 import { panel as say } from '../texts/assistant.ts';
 import type { ListTools } from './apply.ts';
 import styles from './assistant.module.css';
@@ -27,6 +27,7 @@ export function Proposal({
   base,
   actions,
   tools,
+  definitionId,
   metadata,
   entityName,
   stage,
@@ -42,7 +43,8 @@ export function Proposal({
   base: { definition: Definition; results: ReadonlyMap<string, BlockData> };
   actions: readonly Action[];
   tools: Omit<ListTools, 'settle'>;
-  metadata: ComputedDocument['metadata'];
+  definitionId: string | undefined;
+  metadata: ComposeInput['metadata'];
   entityName: (entity: Entity) => string | undefined;
   /** Where the page is shown. */
   stage: HTMLElement;
@@ -86,7 +88,10 @@ export function Proposal({
   };
   return (
     <section aria-label={say.proposal} className={styles.proposal}>
-      {createPortal(<Preview {...{ session, proposed, metadata, entityName }} onReady={onDrawn} />, stage)}
+      {createPortal(
+        <Preview {...{ session, proposed, definitionId, metadata, entityName }} onReady={onDrawn} />,
+        stage,
+      )}
       <ol className={styles.list}>
         {names.map((name, i) => {
           const step = steps[i];

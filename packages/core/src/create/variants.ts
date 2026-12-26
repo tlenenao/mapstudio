@@ -12,6 +12,7 @@ import {
   type Entity,
   type FormatId,
   type Indicator,
+  layerId,
   neutralOptions,
   newDefinition,
   type Period,
@@ -23,7 +24,7 @@ import {
   type Zoning,
 } from '../schema/index.ts';
 import { anglesOf } from './angles.ts';
-import { askFor, isAmongPeers, unitOf, usableOf } from './requests.ts';
+import { askFor, type Frame, framed, isAmongPeers, unitOf, usableOf } from './requests.ts';
 
 export type Choice = { subject: string; entity: Entity | null; period: Period; format: FormatId };
 export type Catalogue = {
@@ -119,6 +120,8 @@ function fill(
   const { entity } = choice;
   const asked = new Set<string>();
   const used = new Set<string>();
+  // By layer with a threshold.
+  const frames = new Map<string, Frame>();
   let fresh = elsewhere.size === 0 ? MAX_REQUESTS : MAX_MORE;
   const slots = template.wants.map((want) => ({ want, made: [] as Made[] }));
 
@@ -139,6 +142,12 @@ function fill(
       const isNew = !elsewhere.has(key);
       if (asked.has(key) || asked.size >= MAX_REQUESTS || (isNew && fresh === 0)) continue;
       if (!used.has(indicator.id) && used.size >= MAX_INDICATORS) continue;
+      if (indicator.disclosureThreshold !== null) {
+        const layer = layerId(indicator.source.layerUrl);
+        const frame = framed(frames.get(layer), request, indicator, entity);
+        if (!frame) continue;
+        frames.set(layer, frame);
+      }
       if (isNew) fresh--;
       asked.add(key);
       used.add(indicator.id);
@@ -154,7 +163,10 @@ function fill(
       takeData(type, first, want, optional) ??
       // A map without zones is sorted bars.
       (first === 'where' ? takeData(type, 'who-leads', want, optional) : null) ??
-      (optional ? null : takeData('figure', 'how-much', want, optional));
+      // A page about change is nothing without its curve.
+      (optional || (template.angle === 'change' && first === 'over-time')
+        ? null
+        : takeData('figure', 'how-much', want, optional));
     switch (block) {
       case 'figure':
         return takeData('figure', 'how-much', want, optional);
@@ -281,26 +293,36 @@ export function asksFor(choice: Omit<Choice, 'format'>, catalogue: Catalogue): D
   return [...new Map([...requestsOf(true), ...requestsOf(false)]).values()];
 }
 
-/** The best form for these data. Null: none, not even bars or a curve. */
-function formOf(question: Question, input: ChartInput): ChartKind | null {
+/** The best form for these data. Null: none, not even bars or a curve. `mayBeAlone`: a figure cannot replace it. */
+function formOf(question: Question, input: ChartInput, mayBeAlone: boolean): ChartKind | null {
   const { grouping } = input.result;
   const marks = marksOf(input.result);
   // Some forms only show where a place is, whatever the values.
   if (valuesOf(marks).length === 0) return null;
   if (grouping.kind === 'none') return adviseCharts(question, input)[0] ?? null;
   // A single group says no more than a figure.
-  if (marks.length < 2) return null;
+  if (marks.length < 2 && !mayBeAlone) return null;
   const plain = grouping.kind === 'time' ? 'over-time' : 'who-leads';
   return adviseCharts(question, input)[0] ?? adviseCharts(plain, input)[0] ?? null;
 }
 // The data show the total, but it is that of the only masked group.
 const givesAway = ({ result }: ChartInput) => result.points.filter(({ masked }) => masked).length === 1;
 
+/** What a chart that is not a map shows, and of which groups. */
+function barsOf(block: Block): string | null {
+  if (block.type !== 'chart' || block.data.from !== 'catalogue' || block.kind.endsWith('-map')) return null;
+  const { indicator, groupBy } = block.data.request;
+  return JSON.stringify([indicator, groupBy.kind === 'dimension' ? groupBy.dimension : groupBy.kind]);
+}
+
 /**
  * The page once every answer is there, by identifier of block; one that is missing has failed. Await
  * `prepareCharts` before, with every form: only the loaded ones are chosen. The requests stay the same.
  */
 export function settle({ definition, wants }: Variant, results: ReadonlyMap<string, ChartInput>): Definition {
+  const figures = pageOf(definition).blocks.flatMap((block) =>
+    block.type === 'kpi' && block.data.from === 'catalogue' ? [block.data.request.indicator] : [],
+  );
   const settled = (block: Block): Block | null => {
     const role = Object.hasOwn(wants, block.id) ? wants[block.id] : undefined;
     if (!role || block.mode === 'locked' || !('data' in block) || block.data.from !== 'catalogue')
@@ -311,18 +333,26 @@ export function settle({ definition, wants }: Variant, results: ReadonlyMap<stri
     if (!input) return asIs;
     if (block.type === 'kpi') return input.result.total === null ? asIs : block;
     if (block.type === 'table' && valuesOf(marksOf(input.result)).length > 0) return block;
-    const kind = block.type === 'chart' ? formOf(role.question, input) : null;
-    if (block.type === 'chart' && kind) return { ...block, kind };
     // A figure does not say that it is that of every place, or of a longer period, as a chart does.
-    const { entity, period } = block.data.request;
-    const isOther = entity !== undefined || period !== undefined;
-    if (role.optional || givesAway(input) || isOther) return asIs;
+    const { entity, period, indicator } = block.data.request;
+    // Nor is the same figure written twice.
+    const isLeft = entity !== undefined || period !== undefined || figures.includes(indicator);
+    const kind = block.type === 'chart' ? formOf(role.question, input, isLeft && !role.optional) : null;
+    if (block.type === 'chart' && kind) return { ...block, kind };
+    if (role.optional || givesAway(input) || isLeft) return asIs;
     const { id, mode, alt, placement, data } = block;
     return { id, mode, alt, placement, ...figure(data) };
   };
   const page = pageOf(definition);
   const blocks = page.blocks.flatMap((block) => settled(block) ?? []);
-  return { ...definition, pages: [{ ...page, blocks }] };
+  // A map without contours became bars, as the chart beside it.
+  const repeats = (block: Block) => {
+    const role = Object.hasOwn(wants, block.id) ? wants[block.id] : undefined;
+    const bars = barsOf(block);
+    if (!role?.optional || role.question !== 'where' || bars === null) return false;
+    return blocks.some((other) => other !== block && barsOf(other) === bars);
+  };
+  return { ...definition, pages: [{ ...page, blocks: blocks.filter((block) => !repeats(block)) }] };
 }
 
 /** `today` is not needed: the last whole period is found again each time the page is opened. */

@@ -1,4 +1,4 @@
-import { isLayerAddress, isPlainAddress } from './address.ts';
+import { isLayerAddress } from './address.ts';
 import { idSchema, refSchema, rotationSchema } from './common.ts';
 import { periodSchema } from './data.ts';
 import { fieldSchema } from './indicator.ts';
@@ -57,6 +57,8 @@ export const layerSettingSchema = z
         from: refSchema.nullable(),
         spec: styleSpecSchema.nullable(),
         renderer: rendererSchema,
+        // Symbols were changed by hand since `spec` drew them: drawing it again loses that.
+        edited: z.boolean(),
       })
       .refine(
         ({ spec, renderer }) =>
@@ -69,7 +71,8 @@ export const layerSettingSchema = z
         { error: 'too many classes or categories', path: ['renderer'] },
       )
       .nullable(),
-    labels: labelSchema.nullable(),
+    // Null: as in the web map.
+    labels: z.union([z.literal('none'), labelSchema]).nullable(),
   })
   .refine(({ url, added, filters, style, labels }) => url || !(added || filters.length || style || labels), {
     error: 'only a feature layer can be added, filtered, drawn or labelled',
@@ -128,14 +131,3 @@ export const mapContentSchema = z.strictObject({
   }),
 });
 export type MapContent = z.infer<typeof mapContentSchema>;
-
-// Of the deployment.
-export const mapSettingsSchema = z.strictObject({
-  // Null: the print service of the organisation. Neither credentials nor a query, as for the layers.
-  printUrl: z.string().refine(isPlainAddress, { error: 'not a plain https address' }).nullable(),
-  basemap: itemIdSchema.nullable(),
-  // On the print server AND served to the SDK. Empty: no labels.
-  labelFonts: z.array(z.string().min(1).max(60)).max(10),
-  freeColors: z.boolean(),
-});
-export type MapSettings = z.infer<typeof mapSettingsSchema>;

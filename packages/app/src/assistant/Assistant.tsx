@@ -1,7 +1,6 @@
 import {
   type Action,
   availableCharts,
-  type ComputedDocument,
   chartKindSchema,
   contextOf,
   type Definition,
@@ -20,6 +19,7 @@ import { type BlockData, isData } from '../data/bindings.ts';
 import type { DataSession } from '../data/open.ts';
 import type { VersionState } from '../data/useBlockData.ts';
 import type { EditorStore } from '../editor/store.ts';
+import type { ComposeInput } from '../page/compose.ts';
 import { createRequest } from '../persistence/api.ts';
 import { panel as say } from '../texts/assistant.ts';
 import { APPLIED, applierOf, type ListTools, stableIds, toolsAt } from './apply.ts';
@@ -54,6 +54,7 @@ export function Assistant({
   store,
   results,
   versions,
+  definitionId,
   metadata,
   entityName,
   request,
@@ -64,7 +65,9 @@ export function Assistant({
   store: EditorStore;
   results: ReadonlyMap<string, BlockData>;
   versions: ReadonlyMap<string, VersionState>;
-  metadata: ComputedDocument['metadata'];
+  /** Where it is stored, for its images. */
+  definitionId: string | undefined;
+  metadata: ComposeInput['metadata'];
   /** Of the entity of the page. */
   entityName: string | undefined;
   /** Sent at once, unless it is empty. */
@@ -303,7 +306,7 @@ export function Assistant({
         {proposal && tools && stage && (
           <Proposal
             key={asked.id}
-            {...{ session, store, base, tools, metadata, stage, readOnly }}
+            {...{ session, store, base, tools, definitionId, metadata, stage, readOnly }}
             actions={proposal.actions}
             entityName={(entity) => asked.names.get(keyOf(entity)) ?? entityName ?? entity.code}
             isWhole={!isThinking}

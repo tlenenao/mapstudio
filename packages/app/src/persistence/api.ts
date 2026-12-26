@@ -5,6 +5,7 @@ import {
   type ChangeRequest,
   type ChangeResponse,
   changeResponseSchema,
+  copyResponseSchema,
   type Definition,
   type DefinitionRecord,
   type DefinitionSummary,
@@ -31,15 +32,24 @@ const FILE_TYPES: Record<ExportOutput, string> = {
 /** `warnings`: what changed in it although it was made. */
 export type ExportedFile = { file: Blob; warnings: ExportWarning[] };
 
+/** `shared`: those of the others. `search`: in the title. */
+export type ListQuery = { before?: string; scope?: 'mine' | 'shared'; search?: string };
 export type ApiClient = {
-  list(before?: string): Promise<DefinitionSummary[]>;
+  /** `signal`: the answer is no longer wanted. */
+  list(query?: ListQuery, signal?: AbortSignal): Promise<DefinitionSummary[]>;
   create(definition: Definition, layout: FrozenLayout | null): Promise<DefinitionRecord>;
   read(id: string): Promise<DefinitionRecord>;
   /** `keepalive`: goes on after the page has closed. The browser then takes 64 KB at most. */
   change(id: string, request: ChangeRequest, options?: { keepalive?: boolean }): Promise<ChangeResponse>;
   lock(id: string, takeOver?: boolean): Promise<LockResponse>;
-  unlock(id: string): Promise<void>;
+  /** Resolves with the identifier of the copy, which belongs to the person. */
+  copy(id: string): Promise<string>;
+  /** Into the bin. */
+  /** `of`: the tab that held it, when it is not this one. Without effect on the lock of any other. */
+  unlock(id: string, of?: string): Promise<void>;
   remove(id: string): Promise<void>;
+  /** Out of the bin, as it was. */
+  restore(id: string): Promise<void>;
   /** The whole file, or a failure: also when its connection is cut midway. `signal`: the person gave up. */
   exportFile(id: string, request: ExportRequest, signal: AbortSignal): Promise<ExportedFile>;
 };
@@ -105,14 +115,19 @@ export const mayBeCreated = (error: unknown) => !(error instanceof ApiFailure) |
 
 type RequestDeps = { auth: Pick<Auth, 'freshToken' | 'refresh'>; fetch: typeof fetch; tab: string };
 /** `body`: a `Blob` leaves as it is, under its own type. Anything else is written in JSON. */
-export type RequestOptions = { body?: unknown; keepalive?: boolean; signal?: AbortSignal };
+export type RequestOptions = {
+  body?: unknown;
+  keepalive?: boolean;
+  signal?: AbortSignal;
+  tab?: string | undefined;
+};
 /** Resolves with an accepted answer only. Rejects with an `ApiFailure`. `path`: from the root, `/api/…`. */
 export type SignedRequest = (method: string, path: string, options?: RequestOptions) => Promise<Response>;
 
 /** The signed calls to the service, for the client of each group of routes. Of one session: see `createApiClient`. */
 export function createRequest(deps: RequestDeps): SignedRequest {
   // Called without a receiver: browsers refuse `deps.fetch(...)`.
-  const { auth, fetch, tab } = deps;
+  const { auth, fetch } = deps;
 
   let last: FreshToken | null = null;
   // A page that closes cannot wait for a renewal: the last token is used until its very end.
@@ -122,7 +137,7 @@ export function createRequest(deps: RequestDeps): SignedRequest {
   };
 
   return async (method, path, options = {}) => {
-    const { body, keepalive = false, signal } = options;
+    const { body, keepalive = false, signal, tab = deps.tab } = options;
     const isFile = body instanceof Blob;
     const content = isFile ? body : JSON.stringify(body);
     const send = async (fresh: Promise<{ token: string }>) => {
@@ -185,18 +200,28 @@ export function createApiClient(deps: RequestDeps): ApiClient {
   };
 
   return {
-    list: (before) => ask(itemsSchema, 'GET', before ? `?${new URLSearchParams({ before })}` : ''),
+    list: (query = {}, signal) => {
+      const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value));
+      const timeout = AbortSignal.timeout(TIMEOUT_MS);
+      return ask(itemsSchema, 'GET', params.size > 0 ? `?${params}` : '', {
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+    },
     create: (definition, layout) => ask(definitionRecordSchema, 'POST', '', { body: { definition, layout } }),
     read: (id) => ask(definitionRecordSchema, 'GET', `/${id}`),
     change: (id, request, options) =>
       ask(changeResponseSchema, 'PATCH', `/${id}`, { body: request, ...options }),
     lock: (id, takeOver) =>
       ask(lockResponseSchema, 'PUT', `/${id}/lock`, takeOver ? { body: { takeOver } } : {}),
-    unlock: async (id) => {
-      await call('DELETE', `/${id}/lock`, { keepalive: true });
+    unlock: async (id, of) => {
+      await call('DELETE', `/${id}/lock`, { keepalive: true, tab: of });
     },
+    copy: async (id) => (await ask(copyResponseSchema, 'POST', `/${id}/copy`)).id,
     remove: async (id) => {
       await call('DELETE', `/${id}`);
+    },
+    restore: async (id) => {
+      await request('POST', `/api/bin/${id}/restore`);
     },
     exportFile: async (id, request, stopped) => {
       const signal = AbortSignal.any([stopped, AbortSignal.timeout(EXPORT_TIMEOUT_MS)]);

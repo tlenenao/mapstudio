@@ -94,7 +94,7 @@ export const PAGE_APPLIERS: { [N in OfPage]: Applier<Named<N>> } = {
     return { label: say.chosen(skin.name), blocks: [], recipe: pageRecipes.theme(ref) };
   },
   'set-format': ({ format }) => ({
-    label: say.set(say.format, texts.library.formats[format]),
+    label: say.set(say.format, texts.formats[format]),
     blocks: [],
     recipe: pageRecipes.format(format),
   }),

@@ -1,4 +1,4 @@
-import type { CatalogueKind } from '@mapstudio/core';
+import { type CatalogueKind, effectiveThreshold } from '@mapstudio/core';
 import { Banner, Button } from '@mapstudio/ui';
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import { keepFocus } from '../focus.ts';
@@ -118,7 +118,7 @@ function History({
 
 type Trial = { status: 'running' | 'passed' | 'failed'; text: string };
 
-export function EntryForm<T extends { id: string; name: string }>({
+export function EntryForm<T extends { id: string; name?: string }>({
   api,
   edited,
   isRestored,
@@ -147,7 +147,8 @@ export function EntryForm<T extends { id: string; name: string }>({
   // That of the arrival: a title does not follow each letter.
   const [heading] = useState(() => {
     if (!base) return texts.sorts[kind as keyof typeof texts.sorts].creating;
-    const name = own(draft, 'name');
+    // Only its identifier: a version that nobody could read.
+    const name = own(draft, 'name') ?? (Object.keys(draft).length > 1 ? base.id : undefined);
     return name === undefined ? say.repairing(base.id) : say.editing(String(name) || base.id);
   });
   const trying = useRef<AbortController | null>(null);
@@ -288,7 +289,12 @@ export function EntryForm<T extends { id: string; name: string }>({
       const done = ({ version, retired }: { version: number; retired: boolean }) =>
         isShown.current &&
         onPublished({
-          text: say.published(content.name, version, changed ? labelsOf(changed) : null, retired),
+          text: say.published(
+            content.name ?? content.id,
+            version,
+            changed ? labelsOf(changed) : null,
+            retired,
+          ),
           tone: 'info',
           ...(retired ? {} : { action: reloading }),
         });
@@ -334,6 +340,11 @@ export function EntryForm<T extends { id: string; name: string }>({
     }
   };
 
+  // The form keeps a number as it is typed.
+  const thresholdOf = (from: object | null) =>
+    Number(String(own(from, 'disclosureThreshold') ?? '').replaceAll(/\s/g, '')) || null;
+  const [typed, published] = [thresholdOf(draft), thresholdOf(previous)];
+  const isRaised = previous !== null && effectiveThreshold(typed, published) !== published;
   const mayPublish = !trial || (tried && tried.status !== 'running');
   return (
     <>
@@ -361,6 +372,7 @@ export function EntryForm<T extends { id: string; name: string }>({
           {...(choices ? { choices } : {})}
           {...(notes ? { notes } : {})}
         />
+        <p role="status">{isRaised && say.raisedThreshold}</p>
         {base && (
           <History
             key={base.version}

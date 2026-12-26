@@ -44,6 +44,7 @@ test('reads the variables', () => {
     portalUrl: 'https://portal.example/portal',
     clientId: 'mapstudio',
     trustedUrls: [],
+    publicUrls: [],
     timeZone: 'Etc/UTC',
     adminGroupId: null,
     dataGroupId: null,
@@ -52,6 +53,7 @@ test('reads the variables', () => {
       maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
     },
     jobsKey: null,
+    publicUrl: null,
     appDir: env.APP_DIR,
     assistant: null,
   });
@@ -59,6 +61,7 @@ test('reads the variables', () => {
     ...env,
     PORT: '21031',
     TRUSTED_URLS: ' https://a.example/arcgis , http://b.example:6080 ',
+    PUBLIC_URLS: 'https://open.example,https://a.example/other',
     ADMIN_GROUP_ID: 'a'.repeat(32),
     DATA_GROUP_ID: 'd'.repeat(32),
     DEPLOYMENT_FILE: fileOf('deployment.json', '{"projection":3857}'),
@@ -66,6 +69,7 @@ test('reads the variables', () => {
   expect(loadConfig(more)).toMatchObject({
     port: 21031,
     trustedUrls: ['https://a.example/arcgis', 'http://b.example:6080'],
+    publicUrls: ['https://open.example', 'https://a.example/other'],
     adminGroupId: 'a'.repeat(32),
     dataGroupId: 'd'.repeat(32),
     deployment: { zonings: [], projection: 3857 },
@@ -102,17 +106,49 @@ test('an empty variable counts as a missing one', () => {
   expect(loadConfig({ ...env, TRUSTED_URLS: '', INDICATORS_FILE: '', PORT: '' }).port).toBe(21000);
   expect(() => loadConfig({ ...env, TIME_ZONE: '' })).toThrow('TIME_ZONE');
 });
+const JOBS_KEY = Buffer.from(Array.from({ length: 32 }, (_, i) => i)).toString('base64');
 test('the key of the jobs never shows, even when it is refused', () => {
-  const text = Buffer.alloc(32, 7).toString('base64');
-  const { jobsKey } = loadConfig({ ...env, JOBS_KEY: text });
-  expect(jobsKey?.export()).toEqual(Buffer.alloc(32, 7));
+  const text = Buffer.alloc(32, '\x07\x08').toString('base64');
+  const { jobsKey } = loadConfig({ ...env, JOBS_KEY: text, PUBLIC_URL: 'https://studio.example' });
+  expect(jobsKey?.export()).toEqual(Buffer.alloc(32, '\x07\x08'));
   expect(`${inspect(jobsKey, { depth: 9, showHidden: true })}${JSON.stringify(jobsKey)}`).not.toMatch(
-    /BwcH|0707|07 07|7, 7/,
+    /BwgH|0708|07 08|7, 8/,
   );
   for (const wrong of [text.slice(4), `${text}AAAA`, `${text.slice(0, -2)}!=`, 'x'.repeat(44)]) {
     const start = () => loadConfig({ ...env, JOBS_KEY: wrong });
     expect(start).toThrow('JOBS_KEY: must be 32 bytes in base64');
     expect(start).not.toThrow(wrong);
+  }
+});
+test.each([0, 7, 255])('refuses a key made of the byte %i alone', (byte) => {
+  const wrong = Buffer.alloc(32, byte).toString('base64');
+  const start = () => loadConfig({ ...env, JOBS_KEY: wrong, PUBLIC_URL: 'https://studio.example' });
+  expect(start).toThrow('JOBS_KEY: must be 32 bytes at random');
+  expect(start).not.toThrow(wrong);
+});
+test('the long jobs need their key and the address of the application, or neither', () => {
+  expect(() => loadConfig({ ...env, JOBS_KEY })).toThrow('PUBLIC_URL: missing');
+  expect(() => loadConfig({ ...env, PUBLIC_URL: 'https://studio.example' })).toThrow('JOBS_KEY: missing');
+  for (const url of ['https://studio.example', 'https://studio.example:8443', 'http://localhost:21000'])
+    expect(loadConfig({ ...env, JOBS_KEY, PUBLIC_URL: url }).publicUrl).toBe(url);
+  // The cookie would not travel, or the routes would not be there.
+  for (const wrong of [
+    'http://studio.example',
+    'http://localhost.example',
+    'https://studio.example/maps',
+    'studio',
+    // Other spellings: the Portal compares the address of return letter by letter.
+    'https://studio.example/',
+    'https://studio.example/maps/..',
+    'https://studio.example:443',
+    'https://STUDIO.example',
+    'https://studio.example\\maps',
+    ' https://studio.example',
+    'https://amber:secret@studio.example',
+  ]) {
+    const start = () => loadConfig({ ...env, JOBS_KEY, PUBLIC_URL: wrong });
+    expect(start, wrong).toThrow(/PUBLIC_URL: must be .* such as https:\/\/studio\.example or/);
+    expect(start).not.toThrow('secret');
   }
 });
 test('names every variable at fault at once', () => {
@@ -136,6 +172,7 @@ test.each([
   ['TRUSTED_URLS', `https://a.example,HTTPS://b.example/${secret}`],
   ['TRUSTED_URLS', `https://a.example,,https://b.example/${secret}`],
   ['TRUSTED_URLS', `https://a.example https://b.example/${secret}`],
+  ['PUBLIC_URLS', `https://a.example,https://[::1]/${secret}`],
   ['PORT', secret],
   ['PORT', '70000'],
   ['TIME_ZONE', secret],
@@ -159,6 +196,18 @@ test.each([
   expect(error?.message).toContain(name);
   expect(error?.message.match(/[A-Z]+_[A-Z_]+|PORT\b/g)).toEqual([name]);
   expect(`${error?.stack}${JSON.stringify(error)}${error?.cause}`).not.toContain(secret);
+});
+// A server that may receive the token, or never: not both.
+test.each([
+  ['TRUSTED_URLS', 'https://server.example/arcgis', 'https://server.example/arcgis/'],
+  ['TRUSTED_URLS', 'https://a.example,https://server.example/arcgis', 'https://server.example'],
+  ['TRUSTED_URLS', 'https://server.example', 'https://open.example,https://server.example/open'],
+  ['TRUSTED_URLS', 'https://server.example/arcgis', 'https://server.example:443/ArcGIS'],
+  ['PORTAL_URL', 'https://portal.example/portal', 'https://portal.example/portal/sharing'],
+])('an address under %s and PUBLIC_URLS stops the start (%#)', (name, value, open) => {
+  const start = () => loadConfig({ ...env, [name]: value, PUBLIC_URLS: open });
+  expect(start).toThrow(new RegExp(`PUBLIC_URLS.*${name}`));
+  expect(start).not.toThrow(/example/);
 });
 test('says what is wrong with an address', () => {
   expect(() => loadConfig({ ...env, PORTAL_URL: 'https://[::1]' })).toThrow(

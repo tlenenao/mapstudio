@@ -16,7 +16,7 @@ import type { Live } from './live.ts';
 
 export type LayerStyle = NonNullable<LayerSetting['style']>;
 type Change = (spec: StyleSpec) => void;
-/** Where the styles are kept. The definition has no place for them yet: it will be the store of the editor. */
+/** Where the styles are kept: `createStyles`, over the store of the editor. */
 export type Styles = {
   /** What its map says of a layer, once it was open. */
   facts(block: string, key: string): LayerFacts | undefined;
@@ -170,7 +170,7 @@ export function createRestyle({
     renderer: Renderer,
     from: Statistics | undefined,
   ): void {
-    const style = { from: null, spec, renderer };
+    const style = { from: null, spec, renderer, edited: false };
     if (from) known.set(nameOf(style), from);
     styles.set(block, key, style, 'choice');
   }
@@ -239,10 +239,13 @@ export function createRestyle({
     /**
      * Asks again for the statistics of a style that follows the data, at the opening and at each refresh. False:
      * nothing had to change. The person never waits for it, and what they choose meanwhile is kept.
+     * `erase`: the person was told that it draws again the symbols changed by hand. Without it, they are left alone.
      */
-    async refresh(block: string, key: string, signal: AbortSignal): Promise<boolean> {
-      const asked = styles.get(block, key)?.spec;
+    async refresh(block: string, key: string, signal: AbortSignal, erase = false): Promise<boolean> {
+      const first = styles.get(block, key);
+      const asked = first?.spec;
       if (asked?.breaks !== 'recompute' || asked.type === 'single') return false;
+      if (first?.edited && !erase) return false;
       factsOf(block, key);
       // At once: several layers refreshed together are then forgotten before the first of them is asked.
       forgetStatistics();
@@ -260,7 +263,13 @@ export function createRestyle({
         // A choice that waits brings its own.
         if (computing.has(idOf(block, key)) || now?.spec?.breaks !== 'recompute') return false;
         if (!same(needsOf(now.spec), needsOf(asked))) return false;
-        const style = { ...now, renderer: resolve(now.spec, statistics, factsOf(block, key), theme()) };
+        // Changed by hand meanwhile: nobody was told that it would be lost.
+        if (now.edited && !erase) return false;
+        const style = {
+          ...now,
+          edited: false,
+          renderer: resolve(now.spec, statistics, factsOf(block, key), theme()),
+        };
         known.set(nameOf(style), statistics);
         if (same(style.renderer, now.renderer)) return false;
         styles.set(block, key, style, 'refresh');

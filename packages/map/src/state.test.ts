@@ -9,7 +9,7 @@ const drawing = (color: [number, number, number, number]): Renderer => ({
   symbol: { type: 'esriSFS', style: 'esriSFSSolid', color },
 });
 const RED = drawing([255, 0, 0, 255]);
-const STYLE = { from: null, spec: neutralSpec('single'), renderer: drawing([0, 0, 255, 255]) };
+const STYLE = { from: null, spec: neutralSpec('single'), renderer: drawing([0, 0, 255, 255]), edited: false };
 const STATE: MapState = {
   ...{ webmap: '0'.repeat(32), rotation: 0, extent: null, wkid: null, widthMm: 180, where: {} },
   basemap: { source: { from: 'web-map' }, opacity: 1, grey: false },

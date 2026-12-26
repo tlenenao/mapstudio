@@ -3,6 +3,7 @@ import { z } from '../schema/zod.ts';
 import { refusalKindSchema } from '../style/policy.ts';
 import { catalogueFields, deploymentFields, rightSchema } from './catalogue.ts';
 import { revisionSchema, storedDefinitionSchema, uuidSchema } from './envelope.ts';
+import { accessSchema } from './sharing.ts';
 
 export * from './assets.ts';
 export * from './bin.ts';
@@ -15,6 +16,7 @@ export * from './notices.ts';
 export * from './ops.ts';
 export * from './quotas.ts';
 export * from './requests.ts';
+export * from './sharing.ts';
 export * from './styles.ts';
 
 const momentSchema = z.iso.datetime();
@@ -33,6 +35,8 @@ const isTimeZone = (timeZone: string) => {
 // Once signed in: addresses of layers, filters and thresholds need not be public.
 export const appSettingsSchema = z.strictObject({
   trustedUrls: z.array(z.string()),
+  // Never sent a token: only the maps need to know them.
+  publicUrls: z.array(z.string()),
   // An unknown one throws at each use.
   timeZone: z.string().refine(isTimeZone),
   ...catalogueFields,
@@ -52,6 +56,11 @@ export const definitionSummarySchema = z.strictObject({
   format: formatIdSchema,
   revision: revisionSchema,
   updatedAt: momentSchema,
+  // Of the person who asks.
+  access: accessSchema,
+  owner: z.string(),
+  /** With a group, at least. */
+  shared: z.boolean(),
 });
 export type DefinitionSummary = z.infer<typeof definitionSummarySchema>;
 
@@ -62,6 +71,11 @@ export const definitionRecordSchema = z.strictObject({
   updatedAt: momentSchema,
   definition: storedDefinitionSchema,
   layout: frozenLayoutSchema.nullable(),
+  access: accessSchema,
+  owner: z.string(),
+  // Who else changes it now. Null: nobody, or the person who asks.
+  editor: z.string().nullable(),
+  editingSince: momentSchema.nullable(),
 });
 export type DefinitionRecord = z.infer<typeof definitionRecordSchema>;
 
@@ -72,6 +86,8 @@ export const versionSummarySchema = z.strictObject({
   id: uuidSchema,
   name: z.string(),
   revision: revisionSchema,
+  // The username of who named it.
+  author: z.string(),
   createdAt: momentSchema,
 });
 export type VersionSummary = z.infer<typeof versionSummarySchema>;

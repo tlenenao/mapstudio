@@ -7,7 +7,8 @@ import { askPortal, createMemory } from './portal.ts';
 export type User = { username: string; rights: Right[]; groups: string[] };
 
 // Kept 5 minutes. What it means: a token revoked, or an account disabled, still opens the infographics of that person
-// here for 5 minutes at most. So does a right, or a style shared with a group, for someone who left the group.
+// here for 5 minutes at most. So does a right, or an infographic or a style shared with a group, for someone who left
+// the group.
 // ArcGIS checks the token itself at each request for data.
 const KEPT_ANSWERS = 1000;
 const MAX_QUESTIONS = 50;

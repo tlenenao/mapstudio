@@ -33,7 +33,8 @@ export function openTab(
   {
     drafts = createDrafts(createStore('test', 'drafts')),
     id: infographic = ID,
-  }: { drafts?: DraftStore; id?: string } = {},
+    isGone = async () => false,
+  }: { drafts?: DraftStore; id?: string; isGone?: (tab: string) => Promise<boolean> } = {},
 ): Tab {
   const id = crypto.randomUUID();
   let dead = false;
@@ -75,6 +76,7 @@ export function openTab(
       newId: () => crypto.randomUUID(),
       username: 'demo',
       tab: id,
+      isGone,
       layout: () => tab.layout,
     }),
   };

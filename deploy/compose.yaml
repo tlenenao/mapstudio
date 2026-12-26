@@ -30,6 +30,7 @@ services:
       PORTAL_URL: ${PORTAL_URL:?required}
       OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:?required}
       TRUSTED_URLS: ${TRUSTED_URLS:-}
+      PUBLIC_URLS: ${PUBLIC_URLS:-}
       TIME_ZONE: ${TIME_ZONE:?required}
       ADMIN_GROUP_ID: ${ADMIN_GROUP_ID:-}
       DATA_GROUP_ID: ${DATA_GROUP_ID:-}
@@ -44,6 +45,7 @@ services:
       ASSISTANT_AGREEMENT: ${ASSISTANT_AGREEMENT:-}
       ASSISTANT_PER_DAY: ${ASSISTANT_PER_DAY:-}
       JOBS_KEY: ${JOBS_KEY:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
     # The service migrates the database when it starts. Not required: Docker calls a database unhealthy for up
     # to 30 s after a pause, and that must not prevent the service from starting.
     depends_on:

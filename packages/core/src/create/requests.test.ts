@@ -1,13 +1,16 @@
 import { expect, test } from 'vitest';
 import type { Question } from '../charts/index.ts';
+import { kpiBlock } from '../quality/testing/index.ts';
 import {
   type ChartKind,
   chartKindSchema,
   dataRequestSchema,
   type Indicator,
+  neutralRequest,
+  newDefinition,
   type Period,
 } from '../schema/index.ts';
-import { askFor, requestFor, usableOf } from './requests.ts';
+import { askFor, requestFor, requestsIn, usableOf } from './requests.ts';
 import { CATALOGUE, CHOICE, dimensionOf, indicatorOf, REFERENCE } from './testing/index.ts';
 
 const date = { field: 'day', precision: 'day', finest: 'month' } as const;
@@ -31,6 +34,26 @@ const QUESTIONS: Question[] = [
 const ask = (question: Question, kind: ChartKind | null = null, changes: Partial<Indicator> = {}) =>
   requestFor(question, kind, { ...FULL, ...changes });
 
+test('what several pages ask, each request once, in their order', () => {
+  const asking = (id: string, indicator: string) => {
+    const request = { ...neutralRequest(), indicator, groupBy: { kind: 'none' }, compare: 'none' } as const;
+    const block = kpiBlock(id, { mode: 'grid', slot: 'hero', order: 0, span: null });
+    return { ...block, data: { from: 'catalogue' as const, request } };
+  };
+  const definition = {
+    ...newDefinition('p'),
+    pages: [
+      { id: 'p', blocks: [asking('a', 'stock@1'), asking('b', 'repairs@1')] },
+      { id: 'q', blocks: [asking('c', 'members@1')] },
+      { id: 'r', blocks: [asking('d', 'stock@1')] },
+    ],
+  };
+  expect(requestsIn(definition).map(({ indicator }) => indicator)).toEqual([
+    'stock@1',
+    'repairs@1',
+    'members@1',
+  ]);
+});
 test('every question and every form has a valid request when the indicator allows it', () => {
   const all = [
     ...QUESTIONS.map((question) => ask(question)),
@@ -174,4 +197,39 @@ test('a curve by month is not cut either', () => {
   expect(over('2024-01-01', '2024-06-30')).not.toBeNull();
   expect(over('2024-01-15', '2024-06-30')).toBeNull();
   expect(over('2024-01-01', '2024-06-10')).toBeNull();
+});
+
+test('with a threshold, only what the page asks, by a known list', () => {
+  const page = { period: CHOICE.period, entity: null };
+  const kept = indicatorOf('kept', { ...FULL, id: 'kept', disclosureThreshold: 5 });
+  // Its groups are not known to everyone, but those of a zoning are.
+  expect(askFor('who-leads', kept, page)?.groupBy).toMatchObject({ dimension: 'sector' });
+  expect(askFor('what-share', kept, page)?.groupBy).toMatchObject({ dimension: 'sector' });
+  expect(askFor('against', kept, page)).toMatchObject({ reference: null });
+  expect(askFor('related', kept, page)).toBeNull();
+  // The month of the page has a single point, and another period would be another question.
+  expect(askFor('over-time', kept, page)).toBeNull();
+  const year = { kind: 'last-complete', unit: 'year' } as const;
+  expect(askFor('over-time', kept, { ...page, period: year })).not.toHaveProperty('period');
+  // Nor the peers of the entity.
+  const entity = { level: 'sector', code: 'S1' };
+  expect(askFor('who-leads', kept, { ...page, entity })).toBeNull();
+  const colours = { ...kept, measure: { kind: 'distinct', field: 'colour' } } as const;
+  expect(askFor('how-much', colours, page)).toBeNull();
+});
+test('the threshold of one indicator holds for its whole layer', () => {
+  const layer = (name: string) => ({
+    ...{ label: 'Atelier', layerUrl: `https://portal.example/server/rest/services/${name}/FeatureServer/0` },
+  });
+  const indicators = [
+    indicatorOf('open', { source: layer('one') }),
+    // Of another subject.
+    indicatorOf('kept', { source: layer('one'), subject: 'stock', disclosureThreshold: 5 }),
+    indicatorOf('apart', { source: layer('two') }),
+  ];
+  const found = usableOf(CHOICE, { ...CATALOGUE, indicators });
+  expect(found.map(({ id, disclosureThreshold }) => [id, disclosureThreshold])).toEqual([
+    ['open', 5],
+    ['apart', null],
+  ]);
 });

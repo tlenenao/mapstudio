@@ -1,7 +1,7 @@
 import type { SyncState } from '../persistence/sync.ts';
 import type { SaveView } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';
-import { causeOf } from './cause.ts';
+import { causeOf } from './cause.tsx';
 import { momentOf } from './moment.ts';
 
 const say = texts.save;

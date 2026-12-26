@@ -1,6 +1,5 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { type ComputedDocument, type ExportWarning, MAX_FILE_BYTES } from '@mapstudio/core';
 import { PDFArray, PDFDict, type PDFDocument, PDFName, PDFNumber, PDFString } from 'pdf-lib';
 import type { Making } from './browsers.ts';
@@ -113,16 +112,16 @@ export async function prepare(printed: Uint8Array, document: ComputedDocument) {
   return { before, warnings: warnings.sort() };
 }
 
-// The maps come from outside: their files are read in a thread of their own, with a limit on its memory. `signal` is
+// The maps come from outside: their files are read in a process of their own, with a limit on its memory. `signal` is
 // the only limit on its time.
 const TASKS = { prepare, verify: verifyPrinterPdf };
 type Tasks = typeof TASKS;
-async function inThread<Name extends keyof Tasks>(
+async function inProcess<Name extends keyof Tasks>(
   signal: AbortSignal,
   task: Name,
   ...input: Parameters<Tasks[Name]>
 ): Promise<Awaited<ReturnType<Tasks[Name]>>> {
-  return runThread<Awaited<ReturnType<Tasks[Name]>>>(import.meta.url, { printer: { task, input } }, signal, {
+  return runThread<Awaited<ReturnType<Tasks[Name]>>>(import.meta.url, { task, input }, signal, {
     label: 'the printer PDF',
     refuse: (code) =>
       code === 'ERR_WORKER_OUT_OF_MEMORY'
@@ -153,7 +152,7 @@ export async function toPrinterPdf(
   profile = DEFAULT_PROFILE,
 ): Promise<PrinterResult> {
   await checkProfile(profile);
-  const { before, warnings } = await inThread(signal, 'prepare', printed, document);
+  const { before, warnings } = await inProcess(signal, 'prepare', printed, document);
   const pdf = await withTempFolder(async (folder) => {
     const [from, to] = [join(folder, 'page.pdf'), join(folder, 'printer.pdf')];
     await writeFile(from, before);
@@ -161,13 +160,12 @@ export async function toPrinterPdf(
     if ((await stat(to)).size > MAX_FILE_BYTES) throw tooLarge();
     return readFile(to);
   });
-  const problems = await inThread(signal, 'verify', before, pdf);
+  const problems = await inProcess(signal, 'verify', before, pdf);
   if (problems.length > 0)
     throw new Error('The printer PDF is not as expected', { cause: new Error(problems.join('; ')) });
   return { pdf, warnings };
 }
 
-if (!isMainThread && workerData?.printer) {
-  const { task, input } = workerData.printer;
-  parentPort?.postMessage(await (TASKS[task as keyof Tasks] as (...input: unknown[]) => unknown)(...input));
-}
+// For `runThread`.
+export const apart = ({ task, input }: { task: keyof Tasks; input: unknown[] }) =>
+  (TASKS[task] as (...input: unknown[]) => unknown)(...input);

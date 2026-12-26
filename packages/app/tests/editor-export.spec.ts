@@ -2,7 +2,7 @@ import { type Block, type ExportRequest, newDefinition } from '@mapstudio/core';
 import type { Page, Request, Route } from '@playwright/test';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { test as served } from './definitions.ts';
-import { expect, expectAccessible } from './fixtures.ts';
+import { expect, expectAccessible, listbox } from './fixtures.ts';
 import { signIn } from './portal.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -392,12 +392,12 @@ test.describe('the dialog in the editor', () => {
     await dialog(page).click({ position: { x: 4, y: 4 } });
     for (const key of KEYS) await page.keyboard.press(key);
     await dialog(page)
-      .getByRole('button', { name: /Fichier/ })
+      .getByRole('combobox', { name: /Fichier/ })
       .click();
-    await expect(page.getByRole('listbox')).toBeVisible();
+    await expect(listbox(page)).toBeVisible();
     for (const key of KEYS) await page.keyboard.press(key);
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await expect(listbox(page)).toHaveCount(0);
     expect(await words()).toEqual(['À noter', 'Les ateliers']);
     await expect(zoom).toHaveText(before);
     await expect(frame(page, 'note')).toHaveAttribute('aria-pressed', 'true');

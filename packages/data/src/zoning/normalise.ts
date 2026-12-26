@@ -66,7 +66,8 @@ export function normalise(
     unknown.delete(code);
     all = plus(all, value);
     if (shown.has(code)) known.set(code, value);
-    else others = plus(others, value);
+    // No row can be its own: the rows without a code are never a part of a value for the others.
+    else if (code) others = plus(others, value);
     if (code === entity) known.set(code, value);
   }
   for (const code of unknown) {
@@ -92,12 +93,14 @@ export function normalise(
     };
   };
   const { series, previousTotal } = result;
+  const uncodedZones = entity === null ? rows.filter(({ code }) => !code).length : 0;
   return {
     ...result,
     unit,
     // ponytail: a denominator declares no decimals. One is enough as long as `per` is well chosen.
     decimals: Math.max(result.decimals, 1),
     additivity: 'ratio',
+    ...(uncodedZones > 0 ? { uncodedZones } : {}),
     points: result.points.map(pointOf),
     total: divide(result.total, whole),
     ...(previousTotal === undefined ? {} : { previousTotal: divide(previousTotal, whole) }),

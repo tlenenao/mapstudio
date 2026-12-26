@@ -24,6 +24,7 @@ export const config: Config = {
   portalUrl: 'https://portal.example/portal',
   clientId: 'mapstudio',
   trustedUrls: ['https://server.example:6443/arcgis'],
+  publicUrls: ['https://open.example/arcgis'],
   timeZone: 'Etc/UTC',
   adminGroupId: 'a'.repeat(32),
   dataGroupId: 'd'.repeat(32),
@@ -36,6 +37,7 @@ export const config: Config = {
     maps: { printUrl: null, basemap: null, labelFonts: [], freeColors: false },
   },
   jobsKey: null,
+  publicUrl: null,
   appDir: resolve(import.meta.dirname, 'app'),
   assistant: null,
 };
@@ -129,10 +131,21 @@ export const titled = (text: string): Definition => ({
   ...newDefinition('page-1'),
   title: { mode: 'locked', text },
 });
-export const layoutOf = (key: string) => ({
+/** With these texts, each in its block: only their lines are saved. */
+export function written(title: string, ...texts: string[]): Definition {
+  const definition = titled(title);
+  const blocks = texts.map((text, order) => ({
+    ...{ id: `text-${order}`, type: 'text', role: 'body', mode: 'locked', alt: null },
+    text: [{ kind: 'body', align: 'left', runs: [{ text }] }],
+    placement: { mode: 'grid', slot: 'main', order, span: null },
+  }));
+  definition.pages[0]?.blocks.push(...(blocks as Definition['pages'][number]['blocks']));
+  return definition;
+}
+export const layoutOf = (key: string, text = 'a') => ({
   version: 1 as const,
   paragraphs: [
-    { key, height: 5, lines: [{ runs: [{ text: 'a' }], x: 0, width: 9, baseline: 4, wordSpacing: -0.1 }] },
+    { key, height: 5, lines: [{ runs: [{ text }], x: 0, width: 9, baseline: 4, wordSpacing: -0.1 }] },
   ],
 });
 export const retitle = (text: string, baseRevision: number, changes: object = {}) => ({
@@ -149,4 +162,15 @@ export async function open(call: Call, definition = titled('Un')): Promise<strin
   const { body } = await call('POST', '/api/definitions', { definition, layout: null });
   await call('PUT', `/api/definitions/${body.id}/lock`, {});
   return `/api/definitions/${body.id}`;
+}
+/** With one image block for each of these. */
+export function withImages(title: string, assets: readonly string[]): Definition {
+  const definition = titled(title);
+  const blocks = assets.map((asset, order) => ({
+    ...{ id: `photo-${order}`, type: 'image', mode: 'locked', alt: 'Un atelier', asset, tone: 'original' },
+    placement: { mode: 'grid', slot: 'main', order, span: null },
+    crop: { x: 0, y: 0, width: 1, height: 1 },
+  }));
+  definition.pages[0]?.blocks.push(...(blocks as Definition['pages'][number]['blocks']));
+  return definition;
 }

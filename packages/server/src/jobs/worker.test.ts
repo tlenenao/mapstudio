@@ -40,7 +40,7 @@ describeWithDatabase('the worker of the long jobs', () => {
   beforeAll(() => pool.query('create table pages (id uuid, job uuid, n int)'));
   afterEach(async () => {
     await Promise.all(workers.splice(0).map((worker) => worker.stop()));
-    await pool.query('truncate jobs, files, file_pieces, notifications');
+    await pool.query('truncate jobs, files, file_pieces, notifications cascade');
     lines.length = 0;
   });
 

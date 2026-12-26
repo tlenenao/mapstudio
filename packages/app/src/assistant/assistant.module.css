@@ -29,9 +29,9 @@
   outline: 1px solid var(--ms-color-line);
   background: var(--ms-color-background);
 
-  /* At its real size, or as wide as the room. */
+  /* At its real size: the room scrolls. */
   [data-large] > & {
-    width: min(94cqw, var(--width));
+    width: var(--width);
   }
 }
 .page {

@@ -2,6 +2,7 @@ import {
   bounded,
   type ComputedDocument,
   convert,
+  type Definition,
   type FrozenLayout,
   type FrozenLine,
   type FrozenParagraph,
@@ -55,6 +56,10 @@ export const plainText = (text: RichText): string => text.map(({ runs }) => text
 export const readableText = ({ tag, lines }: Pick<FrozenParagraph, 'tag' | 'lines'>): string =>
   textOf(joinLines(tag === 'li' ? lines.slice(1) : lines));
 
+/** The runs of the author as their lines give them back. */
+const shownRuns = (runs: readonly TextRun[]): TextRun[] =>
+  mapRuns(runs, typesetUnits).map((run) => ({ ...run, text: run.text.replaceAll('\u00ad', '') }));
+
 const spelling = (runs: readonly TextRun[]) =>
   JSON.stringify(
     mergeRuns(runs, Number.POSITIVE_INFINITY).map((run) => [
@@ -87,10 +92,7 @@ export function canReuse(
 ): boolean {
   const bullet = kind === 'bullet' ? lines[0] : undefined;
   const rows = kind === 'bullet' ? lines.slice(1) : lines;
-  const text = mapRuns(runs, typesetUnits).map((run) => ({
-    ...run,
-    text: run.text.replaceAll('\u00ad', ''),
-  }));
+  const text = shownRuns(runs);
   if (spelling(joinLines(rows)) !== spelling(text.filter((run) => run.text !== ''))) return false;
   const em = convert(style.size, 'pt', 'mm');
   const row = em * style.lineHeight;
@@ -129,8 +131,29 @@ export function savedLines(saved: unknown): Map<string, FrozenLayout['paragraphs
 
 // Largest number of paragraphs in the schema. Beyond it, the others are measured again.
 const MAX_PARAGRAPHS = 2000;
-// One entry for each key, to save next to the definition. Never a value of the data, nor what is said of them.
-export function frozenLayoutOf(document: ComputedDocument): FrozenLayout {
+/**
+ * Of saved lines, those of the texts that the definition itself holds. The page writes the others from the data, with
+ * the rights of one person: other people who read the infographic must not find them here.
+ */
+export function authoredLayout({ pages }: Definition, layout: FrozenLayout): FrozenLayout {
+  const authored = new Set(
+    pages
+      .flatMap(({ blocks }) => blocks)
+      .flatMap((block) => {
+        if (block.type === 'text') return block.text.map(({ runs }) => textOf(shownRuns(runs)));
+        return 'title' in block && block.title ? textOf(shownRuns([{ text: block.title }])) : [];
+      }),
+  );
+  const paragraphs = layout.paragraphs.filter(({ lines }) => {
+    const isItem = lines[0]?.runs.length === 1 && lines[0].runs[0]?.text === BULLET;
+    return (
+      authored.has(textOf(joinLines(lines))) || (isItem && authored.has(textOf(joinLines(lines.slice(1)))))
+    );
+  });
+  return { ...layout, paragraphs };
+}
+// One entry for each key, to save next to the definition that was composed.
+export function frozenLayoutOf(document: ComputedDocument, definition: Definition): FrozenLayout {
   const paragraphs = document.pages
     .flatMap((page) => page.blocks)
     .flatMap(({ content }) => {
@@ -142,5 +165,9 @@ export function frozenLayoutOf(document: ComputedDocument): FrozenLayout {
       );
     });
   const byKey = new Map(paragraphs.map(({ key, height, lines }) => [key, { key, height, lines }]));
-  return { version: 1, paragraphs: [...byKey.values()].slice(0, MAX_PARAGRAPHS) };
+  const { paragraphs: authored } = authoredLayout(definition, {
+    version: 1,
+    paragraphs: [...byKey.values()],
+  });
+  return { version: 1, paragraphs: authored.slice(0, MAX_PARAGRAPHS) };
 }

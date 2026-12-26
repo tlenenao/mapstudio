@@ -1,6 +1,7 @@
 import type { Auth } from '@mapstudio/auth';
-import type { Change, Definition, ExportRequest, FrozenLayout } from '@mapstudio/core';
+import type { Change, Definition, DefinitionRecord, ExportRequest, FrozenLayout } from '@mapstudio/core';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { holdTab, isGone } from './alive.ts';
 import { ApiFailure, codeOf, createApiClient, type ExportedFile, type FailureCode } from './api.ts';
 import { createDrafts } from './draft.ts';
 import { forgetEdited, savings, wasEdited } from './leave.ts';
@@ -24,6 +25,8 @@ export type SaveView = {
 };
 export type Saving = {
   id: string;
+  /** The one that holds the lock: what else writes on this infographic is refused under another. */
+  tab: string;
   /** With the definition that the change gives. */
   add(change: Change, definition: Definition): Promise<void>;
   /** At each composition: the lines that it froze. */
@@ -40,6 +43,10 @@ export type Saving = {
    * then. Rejects with an `ApiFailure`: `mayBeCreated` tells whether the copy may exist all the same.
    */
   copy(): Promise<string>;
+  /** What the service has, whoever may write it. */
+  read(): Promise<DefinitionRecord>;
+  /** What the service has becomes another infographic, with its images: `ApiClient.copy`. */
+  duplicate(): Promise<string>;
   dropUnreadable(): Promise<void>;
   flush(): Promise<void>;
   /** `ApiClient.exportFile`, for this infographic. */
@@ -111,6 +118,7 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
 
   const saving: Saving = {
     id,
+    tab: deps.tab,
     add(change, next) {
       definition = next;
       return sync.add(change);
@@ -143,6 +151,8 @@ export function openSaving(id: string, deps: Omit<Parameters<typeof createSync>[
       if (status === 'conflict' || status === 'rejected') await discard();
       return copy;
     },
+    read: () => deps.api.read(id),
+    duplicate: () => deps.api.copy(id),
     dropUnreadable: sync.dropUnreadable,
     flush: sync.flush,
     exportFile: (request, signal) => deps.api.exportFile(id, request, signal),
@@ -172,6 +182,7 @@ export function useSync(id: string, auth: Auth): { saving: Saving | null; view: 
   useEffect(() => {
     const state = auth.getState();
     const tab = crypto.randomUUID();
+    const releaseTab = holdTab(tab);
     const saving = openSaving(id, {
       api: createApiClient({ auth, fetch, tab }),
       drafts: createDrafts(),
@@ -179,6 +190,7 @@ export function useSync(id: string, auth: Auth): { saving: Saving | null; view: 
       newId: () => crypto.randomUUID(),
       username: state.status === 'signed-out' ? '' : state.username,
       tab,
+      isGone,
     });
     setCurrent(saving);
     const flush = () => void saving.flush();
@@ -195,6 +207,7 @@ export function useSync(id: string, auth: Auth): { saving: Saving | null; view: 
     return () => {
       // The page may be closed while the last send is still on its way.
       void saving.close().finally(() => {
+        releaseTab();
         document.removeEventListener('visibilitychange', onHidden);
         removeEventListener('online', flush);
         removeEventListener('beforeunload', onLeaving);

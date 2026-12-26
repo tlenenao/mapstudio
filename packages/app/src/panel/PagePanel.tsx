@@ -170,7 +170,7 @@ export function PagePanel({
         title={say.format}
         value={format}
         options={formatIdSchema.options.map((format) => ({
-          ...{ ...look, format, value: format, name: texts.library.formats[format] },
+          ...{ ...look, format, value: format, name: texts.formats[format] },
         }))}
         onChange={({ format, name }) => change(say.set(say.format, name), pageRecipes.format(format))}
       />

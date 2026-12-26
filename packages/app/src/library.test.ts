@@ -43,6 +43,10 @@ test('the editor loads the panels, the dialog and the writing of a text on deman
   expect([...loadedBy(['blocks/TextEditor.tsx'])].filter((module) => heavy.test(module))).not.toEqual([]);
   expect([...loadedBy(['routes/Editor.tsx'])].filter((module) => heavy.test(module))).toEqual([]);
 });
+test('the editor loads the choice between two versions on demand', () => {
+  const dialog = resolve(import.meta.dirname, 'save/ChoiceDialog.tsx');
+  expect(loadedBy(['save/SaveStatus.tsx'])).not.toContain(dialog);
+});
 test('no form of chart is loaded before a page has it', () => {
   const drawings = /charts\/shapes\/|charts\/paths/;
   expect([...loadedBy(['../../core/src/charts/shapes/basic.ts'])].filter((m) => drawings.test(m))).toContain(

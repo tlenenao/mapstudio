@@ -23,7 +23,7 @@ export type Portal = {
   logs: string[];
   indicators: Indicator[];
   /** Those that the catalogue of the service keeps, beside the ones that the settings offer. */
-  versions: Pick<CatalogueEntry<Indicator>, 'content' | 'retired'>[];
+  versions: (Pick<CatalogueEntry<Indicator>, 'content' | 'retired'> & { raisedThreshold?: boolean })[];
   /** By address, the layers answered from these rows instead of the recordings. Null: this one does not answer. */
   tables: Record<string, readonly LayerRow[] | null>;
   /** What else the settings say. */
@@ -90,6 +90,7 @@ export async function simulatePortal(context: BrowserContext): Promise<Portal> {
       return json({
         ...SETTINGS,
         trustedUrls: [SERVER],
+        publicUrls: [],
         indicators,
         ...portal.settings(),
       } satisfies AppSettings);
@@ -113,7 +114,7 @@ export async function simulatePortal(context: BrowserContext): Promise<Portal> {
       if (!entry?.content) return json({ error: 'not-found' }, 404);
       return json({
         ...{ kind: 'indicator', id: entry.content.id, version: entry.content.version },
-        ...{ createdAt: '2026-01-01T00:00:00.000Z', ...entry },
+        ...{ createdAt: '2026-01-01T00:00:00.000Z', raisedThreshold: false, ...entry },
       } satisfies CatalogueEntry<Indicator>);
     }),
   );

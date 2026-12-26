@@ -1,7 +1,7 @@
 import type { Zoning } from '@mapstudio/core/schema';
 import type { LayerCapabilities } from '../planner/capabilities.ts';
 import { DataError, type PlannedQuery } from '../planner/plan.ts';
-import { cellOf, NONE, numberOf, OTHERS, type Table } from '../runtime/compute.ts';
+import { cellOf, isBlank, NONE, numberOf, OTHERS, type Table } from '../runtime/compute.ts';
 import type { EntityRow } from './reference.ts';
 
 export const MAX_ENTITIES = 40_000;
@@ -35,9 +35,10 @@ export function entityQuery(
   };
 }
 
+/** Null: empty, or made of spaces. */
 const textOf = (row: Table[number], field: string) => {
   const cell = cellOf(row, field);
-  return cell === null ? null : String(cell);
+  return isBlank(cell) ? null : String(cell);
 };
 const { compare } = new Intl.Collator('fr');
 
@@ -46,13 +47,14 @@ export function entitiesOf(
   { codeField, nameField, parent, denominators }: Zoning,
   table: Table,
 ): readonly EntityRow[] {
-  const codes = new Set<string | null>([null, '', NONE, OTHERS]);
+  const codes = new Set<string>([NONE, OTHERS]);
   const rows = table.map((row): EntityRow => {
-    const code = textOf(row, codeField);
+    // One zone without a code must not take the others away.
+    const code = textOf(row, codeField) ?? '';
     // Two rows with one code: nobody knows which denominator is the right one.
     // Many databases ignore the spaces at the end: a condition would find both.
-    if (code === null || codes.has(code.trim())) throw new DataError('unexpected');
-    codes.add(code.trim());
+    if (codes.has(code.trim())) throw new DataError('unexpected');
+    if (code) codes.add(code.trim());
     return {
       code,
       name: textOf(row, nameField)?.trim() || code,

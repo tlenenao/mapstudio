@@ -13,6 +13,7 @@ import type { Page } from '@playwright/test';
 import { RECORDINGS } from '../../server/src/assistant/recordings.ts';
 import { createSimulated } from '../../server/src/assistant/simulated.ts';
 import { dataBlock, emptyText } from '../src/blocks/data-blocks.ts';
+import { objectBlock } from '../src/blocks/objects.ts';
 import type { FakeService } from '../src/persistence/testing/service.ts';
 import { test as served } from './definitions.ts';
 import { expect, expectAccessible } from './fixtures.ts';
@@ -345,6 +346,27 @@ test('an address or a password: said clearly, and nothing leaves', async ({ page
   expect(assistant.turns).toHaveLength(3);
   await tell(page, 'a'.repeat(1001));
   await expect(panel(page)).toContainText('Votre demande est trop longue');
+});
+
+test('the images of the page are in the preview too', async ({ page, images, service, assistant }) => {
+  const asset = '00000000-0000-4000-8000-00000000000a';
+  const body = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1"><path d="M0 0h2v1z"/></svg>',
+  );
+  // Those of someone else: they are read through the definition.
+  images.shared.set(asset, { type: 'image/svg+xml', body });
+  const definition = pageOfBlocks();
+  const image = objectBlock('image', 'image-1', { icon: '', url: '' });
+  pageOf(definition).blocks = [{ ...image, asset, alt: 'Le logo' } as Block];
+  service.seed(ID, definition);
+  await page.goto(`/e/${ID}`);
+  await signIn(page);
+  await expect(page.locator('[data-block] img')).toHaveCount(1);
+  await openPanel(page);
+  assistant.answers = [act('Au carré.', [{ do: 'set-format', format: 'square' }])];
+  await tell(page, 'au carré');
+  await settled(page);
+  await expect(preview(page).locator('img')).toHaveCount(1);
 });
 
 test('a question: its choices are buttons, and the field stays free', async ({ page, assistant }) => {
