@@ -343,13 +343,10 @@ test('--record keeps the answers that are valid and right, in the form of the re
 });
 
 const GITHUB = new URL('../../../../../.github/', import.meta.url);
-test('the job on GitHub: by hand or each week, with the key for one step only', () => {
+test('the job on GitHub: by hand only, with the key for one step only', () => {
   const text = (name: string) => readFileSync(new URL(name, GITHUB), 'utf8');
   const job = text('workflows/evals.yml');
-  expect(/^on:\n((?: {2}.*\n)+)/m.exec(job)?.[1]?.match(/^ {2}\S+/gm)).toEqual([
-    '  schedule:',
-    '  workflow_dispatch:',
-  ]);
+  expect(/^on:\n((?: {2}.*\n)+)/m.exec(job)?.[1]?.match(/^ {2}\S+/gm)).toEqual(['  workflow_dispatch:']);
   expect(job).toContain('permissions: { contents: read }\n');
   expect(job).toContain('timeout-minutes: 30\n');
   expect(job).toContain('concurrency: evals\n');

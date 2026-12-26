@@ -1,9 +1,8 @@
 # Never a required check: it depends on a model that is not ours, and it costs money. The key reaches one step only.
-# Without it, or when the provider does not answer, the report says that nothing was measured and the job is red.
+# By hand only: a cost that comes back each week is for the person in charge to decide (deploy/README.md).
+# Without the key, or when the provider does not answer, the report says that nothing was measured and the job is red.
 name: evals
 on:
-  schedule:
-    - cron: "41 3 * * 1"
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: evals

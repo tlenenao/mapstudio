@@ -398,7 +398,12 @@ node packages/server/src/assistant/testing/run.ts
 | 2 | Mesuré, et une limite au moins est manquée |
 | 3 | Commande mal écrite, autre commande en cours ou réponses gardées d'une autre version : rien n'est parti |
 
-Le travail GitHub `evals` lance la même commande chaque lundi et à la demande, avec le secret `MISTRAL_API_KEY` du dépôt. Sans ce secret il est rouge, et ne bloque rien.
+Le travail GitHub `evals` lance la même commande, **à la main seulement**. Pour l'activer :
+
+1. Dans les réglages du dépôt, « Secrets and variables », puis « Actions », créer le secret `MISTRAL_API_KEY`. Pour un autre modèle, créer aussi les variables `EVAL_MODEL` et `EVAL_PRICE`.
+2. Dans l'onglet « Actions », choisir `evals`, puis « Run workflow ». Le rapport paraît dans le résumé du travail.
+
+Chaque lancement est une campagne neuve, avec ses propres plafonds : 450 requêtes et 2 dollars au plus. Sans le secret, le travail est rouge et rien n'est dépensé. Le lancer chaque semaine serait une dépense qui revient : c'est à la personne responsable de le décider, puis d'ajouter un `schedule` dans `.github/workflows/evals.yml` et dans le test qui l'interdit (`run.test.ts`).
 
 ## Mesures anonymes
 
