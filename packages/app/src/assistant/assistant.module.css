@@ -1,0 +1,94 @@
+.preview {
+  position: relative;
+  box-sizing: border-box;
+  /* The place where it is gives its height: the page cannot, being drawn at the scale of the room. */
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--ms-color-line);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-hover);
+}
+.room {
+  container-type: size;
+  display: grid;
+  place-items: safe center;
+  height: 100%;
+  overflow: auto;
+}
+.zoom {
+  position: absolute;
+  top: var(--ms-space-2);
+  right: var(--ms-space-2);
+}
+/* The whole page, in the room that there is. */
+.sheet {
+  container-type: inline-size;
+  width: calc(0.94 * min(100cqw, 100cqh * var(--ratio)));
+  aspect-ratio: var(--ratio);
+  overflow: hidden;
+  outline: 1px solid var(--ms-color-line);
+  background: var(--ms-color-background);
+
+  /* At its real size, or as wide as the room. */
+  [data-large] > & {
+    width: min(94cqw, var(--width));
+  }
+}
+.page {
+  width: var(--width);
+  transform: scale(tan(atan2(100cqw, var(--width))));
+  transform-origin: 0 0;
+
+  &[data-behind] {
+    opacity: 0.5;
+  }
+}
+/* At the scale of the page: divided by it, a length has its size on the screen. */
+.mark {
+  --px: calc(1px / tan(atan2(100cqw, var(--width))));
+  position: absolute;
+
+  & span {
+    display: inline-block;
+    padding: 0 calc(6 * var(--px));
+    background: var(--ms-color-primary);
+    color: var(--ms-color-on-primary);
+    font: 700 calc(12 * var(--px)) / 1.6 var(--ms-text-font);
+  }
+  /* Above the block: it must not hide what it is about. */
+  &[data-mark] > :first-child {
+    position: absolute;
+    right: calc(-2 * var(--px));
+    bottom: 100%;
+  }
+}
+.touched {
+  outline: calc(2 * var(--px)) solid var(--ms-color-primary);
+}
+.state {
+  position: absolute;
+  inset: auto 0 var(--ms-space-3);
+  width: fit-content;
+  margin: 0 auto;
+  padding: var(--ms-space-2) var(--ms-space-3);
+  border-radius: var(--ms-radius);
+  background: var(--ms-color-surface);
+  color: var(--ms-color-text);
+  box-shadow: 0 0 0 1px var(--ms-color-line);
+}
+.unseen {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  clip-path: inset(50%);
+}
+/* Where the lines are measured. */
+.host {
+  position: absolute;
+  overflow: hidden;
+  width: 0;
+  height: 0;
+  visibility: hidden;
+}
