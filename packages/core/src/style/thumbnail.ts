@@ -1,6 +1,6 @@
 import { element, max, round } from '../charts/draw.ts';
 import type { LayerFacts } from '../map/index.ts';
-import { blend, drawnAt, hexOf, type Stop, sizeStops } from '../map/legend.ts';
+import { blend, drawnAt, hexOf, type Stop, sizeStops } from '../map/values.ts';
 import {
   convert,
   type MapSymbol,

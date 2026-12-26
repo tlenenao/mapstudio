@@ -111,7 +111,9 @@ export function EditorScreen({
   return (
     <main className={styles.screen}>
       <header className={styles.header}>
-        <h1 className={styles.title}>{texts.editor.title}</h1>
+        <h1 className={styles.title} tabIndex={-1}>
+          {texts.editor.title}
+        </h1>
         {session?.settings.assistant && (
           <Button
             ref={opener}

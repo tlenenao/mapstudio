@@ -1,5 +1,5 @@
 import { DataError } from './plan.ts';
-import { layerTimeZone } from './time-zone.ts';
+import { layerTimeZone, type Zones } from './time-zone.ts';
 
 export type LayerCapabilities = {
   objectIdField: string;
@@ -53,20 +53,25 @@ function readDomains({ fields }: Json): LayerCapabilities['domains'] {
   return domains;
 }
 
-function readTimeZones(json: Json, fields: ReadonlyMap<string, string>): Map<string, string | null> {
+function readTimeZones(
+  json: Json,
+  fields: ReadonlyMap<string, string>,
+  zones?: Zones,
+): Map<string, string | null> {
   const edits = objectOf(json.editFieldsInfo);
   const editZone = edits.dateFieldsTimeReference;
-  const zone = json.datesInUnknownTimezone === true ? 'unknown' : layerTimeZone(json.dateFieldsTimeReference);
+  const zone =
+    json.datesInUnknownTimezone === true ? 'unknown' : layerTimeZone(json.dateFieldsTimeReference, zones);
   const zoneOf = (name: string) =>
     isObject(editZone) && (name === edits.creationDateField || name === edits.editDateField)
-      ? layerTimeZone(editZone)
+      ? layerTimeZone(editZone, zones)
       : zone;
   const dates = [...fields].filter(([, type]) => type === 'esriFieldTypeDate');
   return new Map(dates.map(([name]) => [name, zoneOf(name)]));
 }
 
 /** Reads the description of a layer. Throws a DataError if it is not one, or if it cannot be queried. */
-export function parseCapabilities(json: unknown): LayerCapabilities {
+export function parseCapabilities(json: unknown, zones?: Zones): LayerCapabilities {
   if (!isObject(json) || 'error' in json) throw new DataError('unexpected');
   const fields = readFields(json);
   // The layer of a map service has no `objectIdField`.
@@ -100,6 +105,6 @@ export function parseCapabilities(json: unknown): LayerCapabilities {
     aggregatedPagination: orderBy && advanced.supportsPaginationOnAggregatedQueries === true,
     lastEditDate: edited,
     dataEditDate: typeof dataLastEditDate === 'number' ? dataLastEditDate : edited,
-    timeZones: readTimeZones(json, fields),
+    timeZones: readTimeZones(json, fields, zones),
   };
 }

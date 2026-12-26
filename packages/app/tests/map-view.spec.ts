@@ -10,6 +10,7 @@ import {
   neutralLayer,
   neutralSpec,
   type Renderer,
+  ramps,
 } from '@mapstudio/core';
 import type { MapState } from '@mapstudio/map';
 import type { CDPSession, Page } from '@playwright/test';
@@ -801,6 +802,7 @@ test('a symbol out of its scales is neither drawn nor told, at any zoom of the p
         DEFAULT_THEME,
         CLOSE.scale,
         () => ({ width: 1, height: 1, href: '' }),
+        ramps,
       );
       const seen = { drawn: (await shareOf(page, RED)) > 0.5, told: told?.entries.map(({ kind }) => kind) };
       const wanted = { drawn: isShown, told: isShown ? ['swatch'] : undefined };
@@ -852,6 +854,7 @@ test('at its very limit, a symbol is drawn when the legend tells it, at any size
       DEFAULT_THEME,
       (scale * factor) / factor,
       () => ({ width: 1, height: 1, href: '' }),
+      ramps,
     );
     const isDrawn = (await shareOf(page, RED)) > 0.05;
     if (end !== 'done' || isDrawn !== beside >= 1 || isDrawn !== (told !== null))
@@ -1082,6 +1085,29 @@ test('a layer says its group, and whether it is on by itself; the background say
     basemap: { source: { from: 'none' }, opacity: 1, grey: true },
   });
   expect(await view.backdrop()).toEqual({ urls: [], isRaster: false, hasReference: false, tiled: [] });
+});
+
+test('the layers of a background in several parts are told one by one', async ({ page, maps }) => {
+  const view = await begin(page);
+  const part = (id: string) => ({
+    id,
+    layerDefinition: {
+      ...{ name: id, type: 'Feature Layer', geometryType: 'esriGeometryPolygon', objectIdField: 'OBJECTID' },
+      fields: [{ name: 'OBJECTID', type: 'esriFieldTypeOID' }],
+    },
+    featureSet: { geometryType: 'esriGeometryPolygon', features: [] },
+  });
+  const collection = {
+    ...{ id: 'parts', title: 'Parts', layerType: 'ArcGISFeatureLayer', visibility: true, opacity: 1 },
+    featureCollection: { layers: [part('one'), { ...part('two'), url: ADDRESSES.zones }] },
+  };
+  const webmap = maps.addWebMap('In parts', {
+    operationalLayers: [],
+    baseMap: { title: 'Parts', baseMapLayers: [collection] },
+  });
+  expect(await view.open({ ...STATE, webmap, extent: CLOSE })).toBe('done');
+  // A protected layer is found by its address.
+  expect((await view.background()).map(({ url }) => url)).toContain(ADDRESSES.zones);
 });
 
 test('a blank map without a place goes to its first layer once it is added', async ({ page }) => {

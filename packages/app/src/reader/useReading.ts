@@ -1,4 +1,4 @@
-import { type Definition, type DefinitionRecord, type ExportRequest, prepareBlocks } from '@mapstudio/core';
+import { type AskedExport, type Definition, type DefinitionRecord, prepareBlocks } from '@mapstudio/core';
 import { useState } from 'react';
 import type { DataSession } from '../data/open.ts';
 import { retryFailed, useBlockData, useVersions } from '../data/useBlockData.ts';
@@ -88,7 +88,7 @@ export function useStill(api: ApiClient, { id, revision }: DefinitionRecord) {
       getView: () => view,
       subscribe: never,
       flush: async () => {},
-      exportFile: (request: ExportRequest, signal: AbortSignal) => api.exportFile(id, request, signal),
+      exportFile: (request: AskedExport, signal: AbortSignal) => api.exportFile(id, request, signal),
     };
   });
   return saving;

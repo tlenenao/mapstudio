@@ -3,8 +3,6 @@ import { type ComponentType, type ReactNode, type RefObject, useState } from 're
 import { keepFocus } from '../focus.ts';
 import type { Saving } from '../persistence/useSync.ts';
 import type { Session } from '../session.ts';
-import { texts as atlas } from '../texts/atlas.ts';
-import { editionsTexts } from '../texts/editions.ts';
 import { texts } from '../texts/versions.ts';
 
 export type ActionProps = {
@@ -32,14 +30,18 @@ const ACTIONS: readonly Action[] = [
     load: () => import('../versions/VersionsPanel.tsx'),
   },
   {
-    ...{ id: 'editions', label: editionsTexts.title, needs: 'read' },
+    ...{ id: 'editions', label: texts.editions, needs: 'read' },
     load: () => import('../editions/EditionsPanel.tsx'),
   },
   {
-    ...{ id: 'atlas', label: atlas.action, needs: 'own' },
+    ...{ id: 'atlas', label: texts.atlas, needs: 'own' },
     load: () => import('../atlas/AtlasPanel.tsx'),
     // A long job: only where the service makes them.
     isOffered: ({ jobs }) => jobs,
+  },
+  {
+    ...{ id: 'model', label: texts.saveModel, needs: 'edit' },
+    load: () => import('../models/SaveModel.tsx'),
   },
 ];
 

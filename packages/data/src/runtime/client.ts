@@ -23,6 +23,7 @@ import {
   planRequest,
   rangesOf,
 } from '../planner/plan.ts';
+import { zonesOf } from '../planner/zones.ts';
 import { entitiesOf, entityQuery, MAX_ENTITIES } from '../zoning/entities.ts';
 import type { ZoneExtent } from '../zoning/extent.ts';
 import { type Basis, basisOf, normalise } from '../zoning/normalise.ts';
@@ -296,7 +297,12 @@ export function createDataClient({
   const trimmed = (layerUrl: string) => layerUrl.replace(/\/+$/, '');
   const addressOf = ({ source }: Pick<Indicator, 'source'>) => trimmed(source.layerUrl);
   async function describe(url: string, signal: AbortSignal) {
-    const read = parseCapabilities(await send(url, {}, signal));
+    const json = await send(url, {}, signal);
+    // Without the table of the time zones, the days would be others: nothing is read, and the block offers to try again.
+    const zones = await zonesOf(json).catch(() => {
+      throw new DataError('unreachable');
+    });
+    const read = parseCapabilities(json, zones);
     const layer = failing.has(url) ? { ...read, percentiles: false } : read;
     known.set(url, layer);
     return layer;

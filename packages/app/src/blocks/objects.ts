@@ -13,7 +13,8 @@ import {
   templateIn,
 } from '@mapstudio/core';
 import { insertBlock } from '../editor/placement.ts';
-import { ICON_IDS, iconFor } from '../icons/icons.ts';
+import { iconFor } from '../icons/icons.ts';
+import { ICON_IDS } from '../icons/ids.ts';
 import type { ObjectBlock } from '../page/objects.ts';
 import { objectTexts } from '../texts/objects.ts';
 import { append } from './data-blocks.ts';

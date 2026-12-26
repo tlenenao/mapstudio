@@ -4,6 +4,7 @@ import {
   convert,
   type Definition,
   FORMATS,
+  followed,
   pageOf,
   type Rect,
   type RichText,
@@ -26,7 +27,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { useStore } from 'zustand';
-import { isAutoSources, isAutoText, isListing } from '../blocks/data-blocks.ts';
+import { isAutoSources, isAutoText, isListing } from '../blocks/automatic.ts';
 import { writeText } from '../blocks/rich-text.ts';
 import type TextEditorComponent from '../blocks/TextEditor.tsx';
 import { questionOf } from '../data/bindings.ts';
@@ -34,9 +35,10 @@ import type { DataSession } from '../data/open.ts';
 import type { FreezeDialogProps, Freezer } from '../editions/FreezeDialog.tsx';
 import type PrintPreviewComponent from '../export/PrintPreview.tsx';
 import type { PageMaps } from '../map/useMaps.ts';
-import { type Composition, decorIdOf, followed } from '../page/compose.ts';
+import { type Composition, decorIdOf } from '../page/compose.ts';
 import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
 import type { Saving } from '../persistence/useSync.ts';
+import { exportTexts } from '../texts/export.ts';
 import { pagesTexts } from '../texts/pages.ts';
 import { texts } from '../texts.ts';
 import { blockOf, nameOf, placeOf } from './announce.ts';
@@ -602,7 +604,7 @@ export function Canvas({
         () => {
           exporting.current = false;
           isFreezing.current = false;
-          announce(texts.export.notLoaded);
+          announce(exportTexts.notLoaded);
         },
       );
     },
@@ -625,7 +627,7 @@ export function Canvas({
         setPrintPreview(() => loaded.default);
         announce('');
       },
-      () => announce(texts.export.notLoaded),
+      () => announce(exportTexts.notLoaded),
     );
   }, [store, announce]);
   // While it is open.
@@ -798,13 +800,13 @@ export function Canvas({
               would move the page under the pointer, or the block that has the focus out of a small window. */}
           {saving && (
             <span style={{ visibility: alone === undefined ? 'hidden' : undefined }}>
-              <Button onPress={() => openExport(alone)}>{texts.export.openBlock}</Button>
+              <Button onPress={() => openExport(alone)}>{exportTexts.openBlock}</Button>
             </span>
           )}
-          <Button onPress={openPreview}>{texts.export.preview}</Button>
+          <Button onPress={openPreview}>{exportTexts.preview}</Button>
           {saving && (
             <Button ref={opener} data-tour="export" onPress={() => openExport()}>
-              {texts.export.open}
+              {exportTexts.open}
             </Button>
           )}
         </div>

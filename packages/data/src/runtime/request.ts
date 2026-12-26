@@ -114,7 +114,7 @@ function readAnswer(text: string): Json {
   return json as Json;
 }
 
-const readJson = async (response: Response, room: Room = { left: MAX_BYTES }) =>
+export const readJson = async (response: Response, room: Room = { left: MAX_BYTES }) =>
   readAnswer(await textOf(response, room));
 /** Only an image of points: a drawing may hold a script. */
 async function readPicture(response: Response): Promise<Blob> {
@@ -131,20 +131,34 @@ async function readPicture(response: Response): Promise<Blob> {
   return new Blob(parts, { type });
 }
 
+/** The bytes of a file. Null: it has more than `most`. Its content is for the caller to check. */
+export async function readFile(response: Response, most: number): Promise<Uint8Array | null> {
+  const room = { left: most };
+  const parts = [];
+  try {
+    for await (const part of partsOf(response, room)) parts.push(part);
+  } catch (error) {
+    if (room.left < 0) return null;
+    throw error;
+  }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+
 /**
  * `rawRequest` and not `request`: the latter reports an answer that is not an object as a network failure. The
  * token goes in the parameters: given as an authentication, it would be sent wherever the library decides. In a GET,
  * the library moves it to a header: it never is in an address.
  */
-async function exchange<T>(
+export async function exchange<T>(
   method: 'GET' | 'POST',
   url: string,
   params: Json,
   signal: AbortSignal,
   read: (response: Response) => Promise<T>,
+  longest = TIMEOUT_MS,
 ): Promise<T> {
   const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => timeout.abort(), longest);
   const either = AbortSignal.any([signal, timeout.signal]);
   try {
     return await abortable(either, async () => {
@@ -169,7 +183,7 @@ async function exchange<T>(
 }
 
 /** Sends with the token, and once more with a new one if it is refused. */
-async function withToken<T>(
+export async function withToken<T>(
   gate: TokenGate,
   url: string,
   params: Json,

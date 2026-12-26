@@ -11,6 +11,7 @@ import { readColor } from './color.ts';
 import { find, own } from './read.ts';
 
 export { parseColor } from './color.ts';
+export { themeNameOf } from './read.ts';
 
 /**
  * A token whose value is not the one of the theme, at most one note for each. `from` is empty when the theme gives
@@ -150,10 +151,4 @@ function fontName(value: unknown): string {
   const name = (value.split(',')[0] as string).replace(/["']/g, '').trim();
   // Some letters are invisible, such as the Hangul filler.
   return /^[\p{L}\p{N} _-]{1,60}$/u.test(name) && !/\p{Default_Ignorable_Code_Point}/u.test(name) ? name : '';
-}
-
-/** The name in `themes/<name>/`, or null: the address of the theme is built with it. */
-export function themeNameOf(item: unknown): string | null {
-  const theme = own(item, 'theme');
-  return typeof theme === 'string' ? (/^themes\/([a-z0-9][\w-]{0,63})\/$/i.exec(theme)?.[1] ?? null) : null;
 }

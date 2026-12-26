@@ -1,5 +1,5 @@
 import { ASCENT, createPen, type DrawContext, element, frame, max, message, round } from '../charts/draw.ts';
-import { drawnAt, written } from '../map/legend.ts';
+import { drawnAt, written } from '../map/values.ts';
 import type { Renderer, SvgNode } from '../schema/index.ts';
 import { colorStops, opaque } from './thumbnail.ts';
 

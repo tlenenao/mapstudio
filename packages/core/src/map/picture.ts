@@ -1,6 +1,7 @@
 import { PICTURE_DOTS } from '../schema/renderer.ts';
 import { convert } from '../schema/units.ts';
-import { blend, type Paint } from './legend.ts';
+import type { Paint } from './legend.ts';
+import { blend } from './values.ts';
 
 const TABLE = Array.from({ length: 256 }, (_, byte) => {
   let value = byte;

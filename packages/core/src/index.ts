@@ -12,6 +12,7 @@ export * from './facts/index.ts';
 export * from './history/index.ts';
 export * from './layout/index.ts';
 export * from './map/index.ts';
+export * from './models/index.ts';
 export * from './phrases/index.ts';
 export * from './qr/index.ts';
 export * from './quality/index.ts';

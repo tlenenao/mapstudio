@@ -76,13 +76,14 @@ jobs:
     timeout-minutes: 10
     strategy:
       fail-fast: false
-      # Eight parts, then what measures a time, with nothing beside it.
-      matrix: { part: [1, 2, 3, 4, 5, 6, 7, 8, speed] }
+      # Five parts, five for the maps, then what measures a time, with nothing beside it.
+      matrix: { part: [1, 2, 3, 4, 5, maps-1, maps-2, maps-3, maps-4, maps-5, speed] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: ./.github/actions/setup
-      - run: pnpm exec playwright install --with-deps chromium
+      # Not `--with-deps`: the machine has the libraries, and the fonts of the system are slow to come and not used.
+      - run: pnpm exec playwright install chromium
       # With the SDK of the maps, to weigh it and to see that no screen loads it at first. It stays on this machine.
       - if: matrix.part == 1
         run: pnpm exec vite build packages/app
@@ -90,8 +91,11 @@ jobs:
       # Until the editor shows them. Their join to it removes the option.
       - if: matrix.part == 1
         run: node scripts/weights.mjs packages/app/dist --pending src/icons/data.json
-      - if: matrix.part != 'speed'
-        run: pnpm exec playwright test --project=parts --project=scenarios --shard=${{ matrix.part }}/8
+      - if: matrix.part != 'speed' && !startsWith(matrix.part, 'maps')
+        run: pnpm exec playwright test --project=parts --project=scenarios --shard=${{ matrix.part }}/5
+      - if: startsWith(matrix.part, 'maps')
+        env: { PART: "${{ matrix.part }}" }
+        run: pnpm exec playwright test --project=maps --shard=${PART#maps-}/5
       # The pages of a document, on the keyboard alone: to look at. One of the machines has them.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && matrix.part != 'speed' }}

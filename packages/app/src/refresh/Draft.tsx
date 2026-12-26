@@ -11,6 +11,7 @@ import { type EditionsClient, Newer, Unsure } from '../persistence/editions.ts';
 import { LiveSheets, Sheets, selectIn } from '../reader/Sheets.tsx';
 import { mayRetry, retryAll, useReading, useStill, warningsOf } from '../reader/useReading.ts';
 import { problemOf } from '../save/cause.tsx';
+import { exportTexts } from '../texts/export.ts';
 import { refreshTexts as say } from '../texts/refresh.ts';
 import { texts } from '../texts.ts';
 import { useSkin } from '../useSkin.tsx';
@@ -136,7 +137,7 @@ function Compared({
     setName(nameFor(figures, new Date(), data.settings.timeZone));
     import('../export/ExportDialog.tsx').then(
       (loaded) => setExportDialog(() => loaded.default),
-      () => setFailure(texts.export.notLoaded),
+      () => setFailure(exportTexts.notLoaded),
     );
   };
   const given = name.trim();
@@ -221,12 +222,12 @@ function Compared({
               running: say.freezing,
               children: <TextField label={say.name} value={name} onChange={setName} />,
               refusal: () => (given && given.length <= MAX_NAME ? '' : say.noName),
-              make: async (document, sent, signal) => {
+              make: async ({ document, prints }, sent, signal) => {
                 const { editions } = clients;
                 // Those of the pages that are sent, not of what came meanwhile.
                 const results = figuresOf(sent.definition, sent.results ?? new Map());
                 const made = await editions
-                  .freeze(id, { name: given, document, results }, signal, last)
+                  .freeze(id, { name: given, document, results, ...(prints && { prints }) }, signal, last)
                   .catch((error) => {
                     if (error instanceof ApiFailure && error.code === 'conflict') onConflict();
                     throw error;

@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { buffer } from 'node:stream/consumers';
 import { createFakeService, type FakeService } from '../src/persistence/testing/service.ts';
 import { expect, test as guarded } from './fixtures.ts';
+import { createFakeModels, type FakeModels } from './models.ts';
 import { type Portal, simulatePortal } from './portal.ts';
 
 type Asset = { type: string; body: Buffer<ArrayBuffer> };
@@ -12,6 +13,7 @@ export type Images = { stored: Map<string, Asset>; shared: Map<string, Asset>; s
 const noAsset: Asset = { type: '', body: Buffer.alloc(0) };
 type Front = {
   service: FakeService;
+  models: FakeModels;
   images: Images;
   portal: Portal | null;
   application: string;
@@ -39,9 +41,9 @@ function serveImage(
 }
 
 async function answer(front: Front, request: IncomingMessage): Promise<Response> {
-  const { service, images, portal, application } = front;
+  const { service, models, images, portal, application } = front;
   const { method = 'GET', url = '/' } = request;
-  if (!/^\/api\/(?:definitions|bin|assets|editions|files|refreshes)/.test(url)) {
+  if (!/^\/api\/(?:definitions|models|bin|assets|editions|files|refreshes)/.test(url)) {
     const response = await fetch(application + url, { method });
     const { publicUrls = [] } = portal?.settings() ?? {};
     const policy = response.headers.get('content-security-policy');
@@ -65,6 +67,9 @@ async function answer(front: Front, request: IncomingMessage): Promise<Response>
   if (url.startsWith('/api/assets'))
     return serveImage(images, method, url, { type: headers.get('content-type') ?? '', body: sent });
   const body = sent.toString();
+  // Apart: the calls of `service` are those of an infographic.
+  const ofModel = models.fetch(method, url, body);
+  if (ofModel) return ofModel;
   return service.fetch(url, { method, headers, ...(body ? { body } : {}) });
 }
 async function send(response: Response, to: ServerResponse): Promise<void> {
@@ -85,12 +90,15 @@ export const test = guarded.extend<{
   front: Front;
   portal: Portal;
   service: FakeService;
+  models: FakeModels;
   images: Images;
 }>({
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the names of the fixtures here.
   front: async ({}, use) => {
     const images: Images = { stored: new Map(), shared: new Map(), sent: [] };
-    const front: Front = { service: createFakeService(), images, portal: null, application: '', origin: '' };
+    const service = createFakeService();
+    const models = createFakeModels(service);
+    const front: Front = { service, models, images, portal: null, application: '', origin: '' };
     const server = createServer((request, to) => {
       // Unreachable, or an answer lost.
       answer(front, request).then(
@@ -116,6 +124,9 @@ export const test = guarded.extend<{
   },
   images: async ({ front }, use) => {
     await use(front.images);
+  },
+  models: async ({ front }, use) => {
+    await use(front.models);
   },
   service: async ({ front, portal: _ }, use) => {
     await use(front.service);

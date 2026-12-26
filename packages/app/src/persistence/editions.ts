@@ -12,6 +12,7 @@ import {
   editionSummarySchema,
   exportWarningsOf,
   type FreezeRequest,
+  type PrintTemplate,
 } from '@mapstudio/core';
 import { ApiFailure, mayBeCreated, type RequestOptions, type SignedRequest } from './api.ts';
 
@@ -41,7 +42,8 @@ export type EditionsClient = {
    */
   freeze(
     definition: string,
-    request: FreezeRequest,
+    /** `prints`: as for an export. */
+    request: FreezeRequest & { prints?: PrintTemplate[] },
     signal: AbortSignal,
     last?: string | null,
   ): Promise<Made>;

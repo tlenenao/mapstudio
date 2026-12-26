@@ -4,11 +4,11 @@ import {
   convert,
   type DefinitionRecord,
   FORMATS,
+  followed,
 } from '@mapstudio/core';
 import { type ReactNode, type RefObject, useLayoutEffect, useState } from 'react';
 import type { DataSession } from '../data/open.ts';
 import { blockOf } from '../editor/announce.ts';
-import { followed } from '../page/compose.ts';
 import { PageView } from '../page/PageView.tsx';
 import { pagesTexts } from '../texts/pages.ts';
 import { texts } from '../texts.ts';

@@ -301,7 +301,13 @@ test('two pages with their maps: the steps are told, and another try does not pr
   expect(maps.prints).toHaveLength(2);
   service.fate = () => 'served';
   const download = page.waitForEvent('download');
+  const freeze = page.waitForRequest(
+    (request) => /editions$/.test(request.url()) && request.method() === 'POST',
+  );
   await button(freezing(page), 'Réessayer').press('Enter');
+  // As for an export: the service judges what its maps were printed from.
+  const { prints } = (await freeze).postDataJSON() as { prints?: { block: string }[] };
+  expect(prints?.map(({ block }) => block)).toEqual(['nord', 'sud']);
   await download;
   expect(Date.now() - begun).toBeLessThan(20_000);
   expect(maps.prints).toHaveLength(2);

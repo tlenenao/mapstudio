@@ -18,12 +18,19 @@ export default defineConfig({
     timezoneId: 'Europe/Berlin',
     serviceWorkers: 'block',
     actionTimeout: 15_000,
-    launchOptions: { args: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'] },
+    launchOptions: {
+      args: [
+        '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+        // For the maps: no graphics card on the machines of the tests.
+        ...['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+      ],
+    },
   },
   webServer: {
     // The application, then the renderer that opens it.
     command: 'vite build packages/app && exec node packages/render/src/main.ts',
-    env: { PORT: `${RENDER_PORT}` },
+    // With the SDK of the maps, for this machine only.
+    env: { PORT: `${RENDER_PORT}`, MAP_RESOURCES: 'included' },
     url: `http://127.0.0.1:${RENDER_PORT}/health`,
     timeout: 180_000,
   },

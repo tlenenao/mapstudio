@@ -1,5 +1,5 @@
 import type { AuditAction } from '@mapstudio/core';
-import { texts } from '../texts.ts';
+import { outputs } from './outputs.ts';
 
 const acts: Record<AuditAction, string> = {
   export: 'Export',
@@ -9,11 +9,12 @@ const acts: Record<AuditAction, string> = {
   series: 'Série',
   'model-share': 'Partage d’un modèle',
   'model-promote': 'Modèle de l’organisation',
+  'model-withdraw': 'Retrait d’un modèle de l’organisation',
+  'model-delete': 'Suppression d’un modèle de l’organisation',
   transfer: 'Transfert',
   'delete-forever': 'Suppression définitive',
 };
 type Value = string | number | boolean;
-const { outputs } = texts.export;
 const details: Record<string, (value: Value) => string> = {
   output: (value) =>
     Object.hasOwn(outputs, String(value)) ? outputs[value as keyof typeof outputs] : `${value}`,

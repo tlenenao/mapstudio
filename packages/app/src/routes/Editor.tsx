@@ -1,5 +1,15 @@
 import { frozenLayoutOf, prepareBlocks } from '@mapstudio/core';
-import { lazy, memo, type ReactNode, Suspense, useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import {
+  lazy,
+  memo,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { useLocation, useParams } from 'wouter';
 import { useStore } from 'zustand';
 import { mayWork } from '../blocks/SidePanel.tsx';
@@ -11,6 +21,7 @@ import type { Freeze } from '../editor/Canvas.tsx';
 import { EditorScreen } from '../editor/EditorScreen.tsx';
 import styles from '../editor/editor.module.css';
 import { createEditorStore } from '../editor/store.ts';
+import { whenIdle } from '../idle.ts';
 import { noteOpen } from '../measures.ts';
 import type { Composition } from '../page/compose.ts';
 import { type SaveView, type Saving, useSync } from '../persistence/useSync.ts';
@@ -19,12 +30,15 @@ import { SaveStatus } from '../save/SaveStatus.tsx';
 import { isGone, isKept } from '../save/status.ts';
 import type { Session } from '../session.ts';
 import { BrowserNotice } from '../shell/BrowserNotice.tsx';
+import { exportTexts } from '../texts/export.ts';
 import { texts } from '../texts.ts';
 import { learnSkins } from '../theme.ts';
 import { useSkin } from '../useSkin.tsx';
 
 // Only for who may not write.
 const Reader = lazy(() => import('../reader/Reader.tsx'));
+// It only tells that there is something newer: without it, the page is whole.
+const ModelBanner = lazy(() => import('../models/ModelBanner.tsx').catch(() => ({ default: () => null })));
 
 /** One definition, from its opening to the next one, which takes a new `key`. Not rendered at each step of a save. */
 const Page = memo(function Page({
@@ -74,24 +88,33 @@ const Page = memo(function Page({
     if (isPartial || composition.definition !== store.getState().history.definition) return;
     saving.composed(frozenLayoutOf(composition.document, composition.definition));
   });
+  const [isIdle, setIdle] = useState(false);
+  useEffect(() => whenIdle(() => setIdle(true)), []);
   return (
-    <EditorScreen
-      definitionId={id}
-      store={store}
-      settings={data.settings}
-      session={data}
-      entities={data.data.entities}
-      versions={versions}
-      results={results}
-      onRetry={() => void retryFailed(data)}
-      metadata={metadata}
-      saved={content.layout}
-      account={account}
-      saving={saving}
-      onExportLost={onExportLost}
-      freeze={freeze}
-      onComposed={onComposed}
-    />
+    <>
+      {isIdle && !readOnly && (
+        <Suspense>
+          <ModelBanner id={id} auth={data.auth} saving={saving} editor={store} />
+        </Suspense>
+      )}
+      <EditorScreen
+        definitionId={id}
+        store={store}
+        settings={data.settings}
+        session={data}
+        entities={data.data.entities}
+        versions={versions}
+        results={results}
+        onRetry={() => void retryFailed(data)}
+        metadata={metadata}
+        saved={content.layout}
+        account={account}
+        saving={saving}
+        onExportLost={onExportLost}
+        freeze={freeze}
+        onComposed={onComposed}
+      />
+    </>
   );
 });
 
@@ -131,7 +154,7 @@ function Opened({ id, session, data }: { id: string; session: Session; data: Dat
           saving={saving}
           view={view}
           onCopied={(copy) => navigate(`/e/${copy}`)}
-          message={isExportLost ? texts.export.lost : ''}
+          message={isExportLost ? exportTexts.lost : ''}
           onMessageClosed={() => setExportLost(false)}
         />
         {/* Not in the page: a restoration opens it again, and its panel must stay to undo it. */}

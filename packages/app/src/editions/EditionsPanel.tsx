@@ -12,7 +12,7 @@ import { causeOf } from '../save/cause.tsx';
 import { momentOf, useNow } from '../save/moment.ts';
 import type { Session } from '../session.ts';
 import { editionsTexts as say } from '../texts/editions.ts';
-import { texts } from '../texts.ts';
+import { exportTexts } from '../texts/export.ts';
 import styles from './editions.module.css';
 
 type Task = keyof typeof say.failed | 'make';
@@ -22,7 +22,7 @@ type Kept = EditionFile & { output: ExportOutput };
 function reasonOf(task: Task, error: unknown): string {
   const code = codeOf(error);
   if (code === 'no-source-access') return say.closed.refused;
-  return task === 'make' ? texts.export.failures[code] : say.failed[task](causeOf(code));
+  return task === 'make' ? exportTexts.failures[code] : say.failed[task](causeOf(code));
 }
 /** The document itself is for « Voir ». */
 const isKept = (file: EditionFile): file is Kept => file.output !== 'document';
@@ -164,7 +164,7 @@ export default function EditionsPanel({
         const blob = await editions.file(file.id, signal);
         if (signal.aborted) return;
         save(edition, { ...file, output }, blob);
-        const told = warnings.map((warning) => texts.export.printer.warnings[warning]);
+        const told = warnings.map((warning) => exportTexts.printer.warnings[warning]);
         setMessage([say.made(output), ...told].join(' '));
       },
       document.activeElement,

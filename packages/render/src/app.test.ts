@@ -4,6 +4,7 @@ import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { type ComposeRequest, DEFAULT_THEME, MAX_FILE_BYTES, newDefinition } from '@mapstudio/core';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -302,6 +303,37 @@ test('one composition at a time: another is refused before its body is read, the
   // One that is refused, or whose body is cut, frees it too.
   for (const wrong of ['{', '{}'])
     await vi.waitFor(async () => expect((await send(app, wrong, '/compose')).statusCode).toBe(400));
+  await app.close();
+});
+test('a heavy file waits for the page that is being composed, and no other begins meanwhile', async () => {
+  const app = appOf();
+  const composing = Promise.withResolvers<never>();
+  vi.mocked(composePage).mockReset().mockReturnValue(composing.promise);
+  const made = Promise.withResolvers<Buffer>();
+  vi.mocked(exportFile).mockReset().mockReturnValue(made.promise);
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = app.server.address() as AddressInfo;
+  const headers = { 'content-type': 'application/json' };
+  const ask = (path: string, body: unknown, blanks = 0) =>
+    fetch(`http://127.0.0.1:${port}${path}`, {
+      ...{ method: 'POST', headers, body: JSON.stringify(body) + ' '.repeat(blanks) },
+    });
+  const file = { output: 'pdf', document: documentOf() };
+  const page1 = ask('/compose', page);
+  await vi.waitFor(() => expect(composePage).toHaveBeenCalledOnce());
+  // A light one does not wait.
+  const light = ask('/render', file);
+  await vi.waitFor(() => expect(exportFile).toHaveBeenCalledOnce());
+  const heavy = ask('/render', file, 10 * 1024 * 1024);
+  await sleep(300);
+  expect(exportFile).toHaveBeenCalledOnce();
+  composing.resolve({ problems: [] } as never);
+  expect((await page1).status).toBe(200);
+  await vi.waitFor(() => expect(exportFile).toHaveBeenCalledTimes(2));
+  expect((await ask('/compose', page)).status).toBe(503);
+  made.resolve(Buffer.from('file'));
+  expect([(await light).status, (await heavy).status]).toEqual([200, 200]);
+  await vi.waitFor(async () => expect((await ask('/compose', page)).status).toBe(200));
   await app.close();
 });
 test('refuses what is not a page to compose, without repeating it', async () => {

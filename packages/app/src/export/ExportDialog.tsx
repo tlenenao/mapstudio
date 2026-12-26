@@ -1,4 +1,4 @@
-import type { ExportOutput, ExportRequest } from '@mapstudio/core';
+import type { AskedExport, ExportOutput, PrintTemplate } from '@mapstudio/core';
 import { Banner, Button, Select } from '@mapstudio/ui';
 import {
   type ReactNode,
@@ -17,6 +17,7 @@ import { ApiFailure, type ExportedFile, type FailureCode, mayBeCreated } from '.
 import type { SaveView, Saving } from '../persistence/useSync.ts';
 import { causeOf } from '../save/cause.tsx';
 import { isGone } from '../save/status.ts';
+import { exportTexts } from '../texts/export.ts';
 import { printTexts } from '../texts/print.ts';
 import { texts } from '../texts.ts';
 import { adviceOf } from './advice.ts';
@@ -24,7 +25,7 @@ import styles from './export.module.css';
 import { download, fileNameOf } from './file.ts';
 import { onlyPage, preflight } from './preflight.ts';
 
-const say = texts.export;
+const say = exportTexts;
 // Before the page is asked for again, when a map is still being drawn.
 const PAUSE = 100;
 // Typed here: a new code without its text does not compile.
@@ -139,7 +140,7 @@ export type Freezing = {
   refusal: () => string;
   /** Without its PDF, if that one did not come: the edition is made all the same. */
   make: (
-    document: ExportRequest['document'],
+    request: AskedExport,
     sent: Composition,
     signal: AbortSignal,
   ) => Promise<{ file: Blob | null; warnings: ExportedFile['warnings'] }>;
@@ -347,6 +348,8 @@ export default function ExportDialog({
       let sent: Composition;
       let file: Composition;
       let document: Composition['document'];
+      // What its maps were printed from: the service judges it.
+      let printed: PrintTemplate[] | undefined;
       const step = (text: string) => running.current === stop && setMessage(text);
       // Again when it has changed meanwhile: the file and its revision are those of one state.
       for (;;) {
@@ -361,7 +364,7 @@ export default function ExportDialog({
           ({ document } = file);
           if (!prints || !hasMaps) break;
           step(printTexts.steps.page);
-          const printed = await prints.print(
+          const made = await prints.print(
             file,
             output,
             (at, of) => step(printTexts.steps.map(at, of)),
@@ -369,18 +372,18 @@ export default function ExportDialog({
             kept,
           );
           if (stop.signal.aborted) return;
-          if ('failed' in printed) {
-            const { block, detail, mayRetry } = printed.failed;
+          if ('failed' in made) {
+            const { block, detail, mayRetry } = made.failed;
             return end(stop, { failed: detail, block, retry: mayRetry });
           }
-          if ('late' in printed) {
+          if ('late' in made) {
             await new Promise((resolve) => setTimeout(resolve, PAUSE));
             continue;
           }
           step(printTexts.steps.compose);
           // Its maps are kept: another turn only prints what changed meanwhile.
           if ((await settled()) !== sent || !isSaved(saving.getView())) continue;
-          ({ document } = printed);
+          ({ document, prints: printed } = made);
           // Now that the files are there: a map without its own stops here.
           const [problem] = preflight({ ...file, document }, output, block).blocking;
           if (problem) return end(stop, { failed: adviceOf(problem), block: problem.block || null });
@@ -404,9 +407,13 @@ export default function ExportDialog({
       const rank = isPicture && first ? sent.definition.pages.indexOf(first) : 0;
       const { revision } = saving.getView().state;
       const metadata = { ...document.metadata, date: new Date().toISOString(), revision };
-      const request = { output, document: { ...document, metadata }, ...(block !== undefined && { block }) };
+      const request = {
+        ...{ output, document: { ...document, metadata } },
+        ...(block !== undefined && { block }),
+        ...(printed && { prints: printed }),
+      };
       const { file: made, warnings } = await (freezing
-        ? freezing.make(request.document, sent, stop.signal)
+        ? freezing.make(request, sent, stop.signal)
         : saving.exportFile(request, stop.signal));
       // An edition is made even for who gave up too late.
       if (stop.signal.aborted && !freezing) return;

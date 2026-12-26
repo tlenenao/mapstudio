@@ -42,10 +42,14 @@ export default function FreezeDialog({ freezer, onFrozen, ...props }: FreezeDial
           </>
         ),
         refusal: () => (given && given.length <= MAX_NAME ? '' : say.noName),
-        make: async (document, sent, signal) => {
+        make: async ({ document, prints }, sent, signal) => {
           // Those of the pages that are sent, not of what came meanwhile.
           const results = figuresOf(sent.definition, sent.results ?? new Map());
-          const made = await editions.freeze(id, { name: given, document, results }, signal);
+          const made = await editions.freeze(
+            id,
+            { name: given, document, results, ...(prints && { prints }) },
+            signal,
+          );
           // That of a first try, if its answer was lost.
           frozen.current = made.edition.name;
           const file = signal.aborted ? null : await editions.pdf(made.edition);

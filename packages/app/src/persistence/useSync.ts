@@ -1,5 +1,5 @@
 import type { Auth } from '@mapstudio/auth';
-import type { Change, Definition, DefinitionRecord, ExportRequest, FrozenLayout } from '@mapstudio/core';
+import type { AskedExport, Change, Definition, DefinitionRecord, FrozenLayout } from '@mapstudio/core';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { holdTab, isGone } from './alive.ts';
 import { ApiFailure, codeOf, createApiClient, type ExportedFile, type FailureCode } from './api.ts';
@@ -54,7 +54,7 @@ export type Saving = {
   /** Does what `beforeLeaving` was given. */
   release(): void;
   /** `ApiClient.exportFile`, for this infographic. */
-  exportFile(request: ExportRequest, signal: AbortSignal): Promise<ExportedFile>;
+  exportFile(request: AskedExport, signal: AbortSignal): Promise<ExportedFile>;
   /** On `pagehide`. */
   leavePage(): void;
   /** When the screen goes and the page stays: sends what waits, whatever its size. */

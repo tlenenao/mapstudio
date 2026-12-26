@@ -18,6 +18,10 @@ const figures = '../core/src/charts/figures.ts';
 const choices = 'src/blocks/choices.ts';
 const options = 'src/blocks/options.ts';
 const chartOptions = '../core/src/charts/annotate.ts';
+const creation = [
+  ...['index.html', 'src/create/Create.tsx', 'src/create/VariantStep.tsx', 'src/data/open.ts'],
+  ...['src/data/EntityPicker.tsx', 'src/page/auto-text.ts', basicCharts],
+];
 const editor = [
   ...['index.html', 'src/routes/Editor.tsx', 'src/data/open.ts', 'src/blocks/BlockPanel.tsx'],
   ...['src/blocks/TextEditor.tsx', 'src/export/ExportDialog.tsx', 'src/panel/PagePanel.tsx'],
@@ -67,10 +71,14 @@ const budgets = [
   {
     screen: 'creation',
     limit: 270,
-    modules: [
-      ...['index.html', 'src/create/Create.tsx', 'src/create/VariantStep.tsx', 'src/data/open.ts'],
-      ...['src/data/EntityPicker.tsx', 'src/page/auto-text.ts', basicCharts],
-    ],
+    modules: creation,
+  },
+  // On demand, but not free: the list of the models, then the questions of one.
+  {
+    screen: 'creation, from a model',
+    limit: 25,
+    modules: ['src/models/ModelList.tsx', 'src/models/UseModel.tsx'],
+    with: creation,
   },
   // On demand, but not free: every chart is chosen there. It has the basic charts too.
   { screen: 'editor, with the choice of a chart', limit: 350, modules: [...editor, basicCharts, choices] },
@@ -135,13 +143,28 @@ const budgets = [
   },
   // Its dialog, with that of the export.
   { screen: 'new edition', limit: 10, modules: ['src/editions/FreezeDialog.tsx'], with: editor },
-  // The panel of the atlas, then the agreement.
+  // The panel of the atlas, then the agreement. Offered only where the follow-up of the long jobs is there: see `long jobs`.
   {
     screen: 'atlas',
     limit: 25,
     modules: ['src/editor/ActionsMenu.tsx', 'src/atlas/AtlasPanel.tsx'],
+    with: [...editor, 'src/jobs/Progress.tsx'],
+  },
+  {
+    screen: 'model',
+    limit: 25,
+    modules: ['src/editor/ActionsMenu.tsx', 'src/models/SaveModel.tsx'],
     with: editor,
   },
+  // Only for a model of the organisation.
+  {
+    screen: 'model, with its check',
+    limit: 5,
+    modules: ['src/models/Check.tsx'],
+    with: [...editor, 'src/editor/ActionsMenu.tsx', 'src/models/SaveModel.tsx'],
+  },
+  // Read once the editor is idle.
+  { screen: 'a newer model', limit: 10, modules: ['src/models/ModelBanner.tsx'], with: editor },
   { screen: 'admin', limit: 200, modules: ['index.html', 'src/admin/Admin.tsx', 'src/data/open.ts'] },
   // Asked for as soon as the list is there: on demand, but not free.
   {
@@ -228,6 +251,13 @@ const budgets = [
     modules: ['src/page/locator.ts'],
     with: [...editor, basicCharts, choices, 'src/map/open.ts', 'src/page/maps.ts'],
   },
+  // The legend of the sizes, the colours and the densities: for the layers that are not drawn by classes.
+  {
+    screen: 'the ramps of a legend',
+    limit: 3,
+    modules: ['src/page/ramps.ts'],
+    with: [...editor, basicCharts, choices, 'src/map/open.ts', 'src/page/maps.ts'],
+  },
   // Once a map is selected.
   {
     screen: 'map panel',
@@ -248,6 +278,20 @@ const budgets = [
     limit: 15,
     modules: ['src/themes/ThemeImport.tsx'],
     with: [...editor, basicCharts],
+  },
+  // Once an application is chosen there.
+  {
+    screen: 'the reading of a theme',
+    limit: 2,
+    modules: ['src/themes/charter.ts'],
+    with: [...editor, basicCharts, 'src/themes/ThemeImport.tsx'],
+  },
+  // For the layers whose time zone has a name of Windows.
+  {
+    screen: 'the names of the time zones',
+    limit: 2,
+    modules: ['../data/src/planner/windows-zones.json'],
+    with: ['index.html'],
   },
   // Only where the service makes long jobs, whatever the screen.
   { screen: 'long jobs', limit: 10, modules: ['src/jobs/Progress.tsx'], with: editor },

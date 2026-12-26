@@ -13,7 +13,9 @@ export * from './compose.ts';
 export * from './editions.ts';
 export * from './export.ts';
 export * from './jobs.ts';
+export * from './maps.ts';
 export * from './measures.ts';
+export * from './models.ts';
 export * from './notices.ts';
 export * from './ops.ts';
 export * from './quotas.ts';
@@ -143,7 +145,7 @@ export const apiErrorCodeSchema = z.enum([
 ]);
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
 // `revision`: the current one, with `conflict` only. `block`: that of the map, with `map-refused`, if it is known, and
-// `style-refused`.
+// `style-refused`. With `invalid`, that of an image which the infographic does not show, for a model.
 export const apiErrorSchema = z.strictObject({
   error: apiErrorCodeSchema,
   // A JSON Pointer. With `invalid`, of what is refused in the body. With `style-refused`, inside the block:

@@ -14,6 +14,7 @@ import type {
   OpenMap,
   PrintRequest,
   StatisticsSource,
+  TemplateRequest,
 } from '@mapstudio/map';
 import { auth, signIn, start, told } from './person.ts';
 
@@ -92,6 +93,7 @@ const view = {
     return [...(await Promise.all([one, ended(opened().update(second, NEVER))]))];
   },
   layers: () => opened().layers(),
+  background: () => opened().background(),
   original: (key: string) => opened().original(key),
   symbols: () => opened().symbols(),
   printFacts: () => opened().printFacts(),
@@ -121,6 +123,14 @@ const view = {
         failure: error.name === 'AbortError' ? error.name : { code: error.code, layer: error.layer },
         said: whole(error),
       }),
+    );
+  },
+  /** The map as a server will print it. The map is no longer good for anything else. */
+  async template(request: TemplateRequest) {
+    const { templateOf } = await import('@mapstudio/map');
+    return templateOf(opened(), request, NEVER).then(
+      (template) => ({ template }),
+      (error) => ({ failure: { code: error.code as MapErrorCode, layer: error.layer as string | null } }),
     );
   },
   /** Ends the question that waits. */

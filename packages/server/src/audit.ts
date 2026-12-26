@@ -29,12 +29,12 @@ export type AuditEntry = {
     action: Action;
     /** An identifier. */
     target: string | null;
-    detail?: AuditDetail[Action];
+    detail: AuditDetail[Action];
   };
 }[AuditAction];
 
 /** In the transaction of the act, so that neither stays without the other. Rejects a detail that its schema refuses. */
-export async function audit(db: Kysely<Database>, { detail = {}, ...entry }: AuditEntry): Promise<void> {
+export async function audit(db: Kysely<Database>, { detail, ...entry }: AuditEntry): Promise<void> {
   const kept = auditDetailSchemas[entry.action].parse(detail);
   await db
     .insertInto('audit')
