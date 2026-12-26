@@ -33,7 +33,7 @@ export const advancedTexts = {
       'La police de ces étiquettes n’est plus proposée : l’export est bloqué. Choisissez une autre police.',
     missingFont: (font: string) =>
       `Les fichiers de la police ${font} manquent : les étiquettes attendent. Choisissez une autre police, ou prévenez la personne qui gère MapStudio.`,
-    text: 'Texte',
+    text: 'Texte de l’étiquette',
     formula: 'Une formule',
     expression: 'Formule Arcade',
     expressionHelp:
@@ -89,6 +89,7 @@ export const advancedTexts = {
     unknown: (path: string) => `${path} : propriété inconnue.`,
     missing: (path: string) => `${path} : propriété absente.`,
     wrong: (path: string) => `${path} : valeur refusée.`,
+    noField: (path: string, name: string) => `${path} : la couche n’a pas de champ « ${name} ».`,
     others: (count: number) => `Et ${count} ${count > 1 ? 'autres erreurs' : 'autre erreur'}.`,
     theme: (themes: readonly string[]) =>
       `authoringInfo : le thème « ${themes.join(', ')} » ne s’imprime pas comme à l’écran.`,

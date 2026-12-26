@@ -295,15 +295,17 @@ export async function openMap(
       old.sheet.destroy();
       old.root.remove();
     } else {
-      const { view, sheet } = live;
+      const { root, view, sheet } = live;
       await within(
         all,
         () => busy(view, sheet),
         async (signal) => {
           const apply = await sheet.prepare(state, signal);
           const changes = (from: MapState) => JSON.stringify([from.extent, from.rotation, from.widthMm]);
-          // The element may have been given another size just before: the view sees it between two images.
-          for (let image = 0; image < 2; image++) await new Promise(requestAnimationFrame);
+          // The element may have been given another size just before: the view only measures it at a later image.
+          const isMeasured = () =>
+            root.clientWidth === 0 || (view.width === root.clientWidth && view.height === root.clientHeight);
+          await reactiveUtils.whenOnce(isMeasured, signal);
           const stays = changes(state) === changes(applied) && view.width === live.width;
           const place = stays ? null : await placeOf(state, sheet, view);
           signal.throwIfAborted();

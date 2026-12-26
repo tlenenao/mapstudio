@@ -53,7 +53,9 @@ test('a text of 2 MB is not even read, nor one that is not a drawing', () => {
   for (const json of ['null', '[1]', '7']) expect(refusals(json)[0], json).toMatch(/n’est pas un rendu/);
 });
 test('a field that the layer lacks, another shape, and what the policies refuse', () => {
-  expect(refusals({ ...values({ value: 'a', symbol }), field1: 'gone' })[0]).toMatch(/champ/);
+  expect(refusals({ ...values({ value: 'a', symbol }), field1: 'gone' })).toEqual([
+    'field1 : la couche n’a pas de champ « gone ».',
+  ]);
   const circle = { type: 'esriSMS', style: 'esriSMSCircle', color: [1, 2, 3, 255], size: 8 };
   expect(refusals({ type: 'simple', symbol: circle })[0]).toMatch(/forme/);
   expect(refusals(SIMPLE, () => 'protected')).toEqual(['Une règle de MapStudio protège cette couche.']);

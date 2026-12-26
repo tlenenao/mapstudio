@@ -33,6 +33,18 @@ const isThere = (json: unknown, path: readonly PropertyKey[]): boolean => {
   return true;
 };
 
+/** Where a drawing reads a field that is not in `names`, in lower case. */
+const lackingIn = (json: unknown, names: ReadonlySet<string>, path: readonly PropertyKey[] = []): string[] =>
+  isObject(json)
+    ? Object.entries(json).flatMap(([key, value]) => {
+        const at = [...path, Array.isArray(json) ? Number(key) : key];
+        if (typeof value !== 'string') return lackingIn(value, names, at);
+        return /field\d?$/i.test(key) && !names.has(value.toLowerCase())
+          ? [say.noField(written(at), value)]
+          : [];
+      })
+    : [];
+
 /** The drawing that a text says, or why it is refused: where, and what. `judge`: what the policies say. */
 export function readExpert(
   text: string,
@@ -84,6 +96,11 @@ export function readExpert(
   const obstacle = obstacleOf({ spec: null, renderer, edited: false, labels: null } as never, layer, judge);
   if (!obstacle) return { renderer };
   const { obstacles } = say;
+  if (obstacle === 'field') {
+    const names = new Set(layer.fields.map(({ name }) => name.toLowerCase()));
+    const all = lackingIn(renderer, names);
+    if (all.length > 0) return { refusals: all.slice(0, MOST) };
+  }
   return {
     refusals: [
       Object.hasOwn(obstacles, obstacle) ? obstacles[obstacle as keyof typeof obstacles] : say.otherObstacle,

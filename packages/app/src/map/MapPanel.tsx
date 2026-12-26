@@ -227,10 +227,23 @@ function LayerPanel({
       },
     );
   };
-  const onChange: MapSection['onChange'] = (label, recipe) => {
+  /** For what is not a style: the one that was being computed is lost, and it is said. */
+  const giveUpStyle = () => {
+    const isWaiting = restyle.waitingOf(id, key) !== null;
     begin().giveUp();
+    setDropped(isWaiting);
+  };
+  const onChange: MapSection['onChange'] = (label, recipe) => {
+    giveUpStyle();
     try {
-      edit(label, (block) => changeLayer(block, facts, key, recipe));
+      edit(label, (block) =>
+        changeLayer(block, facts, key, (setting) => {
+          const before = JSON.stringify(setting.style);
+          recipe(setting);
+          // Another style takes its place: nothing is lost.
+          if (JSON.stringify(setting.style) !== before) setDropped(false);
+        }),
+      );
       return true;
     } catch (error) {
       // Over a limit of the definition.
@@ -243,6 +256,8 @@ function LayerPanel({
     onChange(say.steps.original, (setting) => {
       setting.style = null;
     });
+    // Even when it was there already.
+    setDropped(false);
   };
   const refresh = () => {
     const { signal, isLast, giveUp } = begin();
@@ -329,7 +344,7 @@ function LayerPanel({
             ...fieldsShown.map(({ name, alias }) => ({ value: name, label: alias || name })),
           ]}
           onChange={(name) => {
-            begin().giveUp();
+            giveUpStyle();
             setField(name === NONE ? null : name);
           }}
         />

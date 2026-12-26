@@ -404,7 +404,7 @@ test('a filter, the legend and the labels of a layer', async ({ page, service })
   await pick(page, 'Légende', 'À droite de la carte');
   await poll(page, () => mapOf(service)?.decor.legend).toBe('right');
   await settings(page).locator('summary').filter({ hasText: 'Étiquettes' }).click();
-  await pick(page, 'Étiquettes', 'Sans étiquettes');
+  await pick(page, 'Étiquettes montrées', 'Sans étiquettes');
   await poll(page, () => mapOf(service)?.layers.find(({ key }) => key === 'zones')?.labels).toBe('none');
 });
 
@@ -463,6 +463,7 @@ test('what the person does next gives up the style that is being computed', asyn
   await expect(settings(page)).toContainText('Calcul…');
   await button(page, 'Rendu d’origine').click();
   await expect(settings(page)).not.toContainText('Calcul…');
+  await expect(settings(page)).not.toContainText('n’a pas été appliqué');
   original.release();
   await page.waitForTimeout(1500);
   await expect(button(page, 'Rendu d’origine')).toHaveAttribute('aria-pressed', 'true');
@@ -478,6 +479,32 @@ test('what the person does next gives up the style that is being computed', asyn
   legend.release();
   await page.waitForTimeout(1500);
   await poll(page, () => mapOf(service)?.decor.legend).toBe('none');
+  expect(styleOf(service)).toBeNull();
+});
+
+test('another field, or the labels, while a style is computed: the style is said to be lost', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, pageOf(block()));
+  await open(page);
+  await settings(page).getByText('Réglages avancés').click();
+  await settings(page).locator('summary').filter({ hasText: 'Étiquettes' }).click();
+  await pick(page, 'Champ à montrer', 'Repairs per 100 bicycles');
+  const answers = holdZones(maps);
+  const lost = 'Le style demandé n’a pas été appliqué';
+  await button(page, 'Classes de couleurs 1').click();
+  await expect(settings(page)).toContainText('Calcul…');
+  await pick(page, 'Étiquettes montrées', 'Sans étiquettes');
+  await expect(settings(page)).toContainText(lost);
+  await button(page, 'Classes de couleurs 1').click();
+  await expect(settings(page)).toContainText('Calcul…');
+  await expect(settings(page)).not.toContainText(lost);
+  await pick(page, 'Champ à montrer', 'Repairs');
+  await expect(settings(page)).toContainText(lost);
+  answers.release();
+  await poll(page, () => mapOf(service)?.layers.find(({ key }) => key === 'zones')?.labels).toBe('none');
   expect(styleOf(service)).toBeNull();
 });
 

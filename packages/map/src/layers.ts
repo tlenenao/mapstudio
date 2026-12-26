@@ -206,12 +206,16 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   function write(layer: AnyLayer): void {
     const known = labels.get(layer);
     if (!known) return;
-    const { text } = known.label;
+    const { text, scales } = known.label;
+    // At its limit, a label is written, whatever the rounding.
+    const wide = {
+      min: scales.min && scales.min * (1 - 1e-6),
+      max: scales.max && scales.max * (1 + 1e-6),
+    };
+    const label = { ...known.label, scales: wide };
     // The server would refuse the whole question for a field that is gone.
     const isThere = text.from === 'arcade' || fieldIn(layer, text.field);
-    const info = isThere
-      ? labelingInfoOf(known.label, GEOMETRIES[layer.geometryType ?? ''] ?? null, ratio)
-      : [];
+    const info = isThere ? labelingInfoOf(label, GEOMETRIES[layer.geometryType ?? ''] ?? null, ratio) : [];
     const given = JSON.stringify(info);
     // Not without need: they would all be placed again.
     if (given === known.given) return;
