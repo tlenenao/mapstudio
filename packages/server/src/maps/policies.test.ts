@@ -316,9 +316,10 @@ describeWithDatabase('the policies of the layers', () => {
     const many = await reader('PATCH', url, retitle('', 2, { patches: patches(maps(4, 100)) }));
     expect(many).toMatchObject({ status: 422, body: fifth });
     expect(asked).toBeLessThanOrEqual(4);
-    // One without a web map draws nothing.
-    const empty = [{ ...block(null), id: 'empty' }];
-    expect((await reader('PATCH', url, retitle('', 2, { patches: patches(empty) }))).status).toBe(200);
+    // A blank one counts too.
+    const blank = (from: number, count: number) => maps(from, count).map((one) => ({ ...one, webmap: null }));
+    const one = await reader('PATCH', url, retitle('', 2, { patches: patches(blank(4, 1)) }));
+    expect(one).toMatchObject({ status: 422, body: fifth });
 
     // Written before this limit, or copied.
     const { body } = await reader('POST', '/api/definitions', {
@@ -337,6 +338,49 @@ describeWithDatabase('the policies of the layers', () => {
     expect((await exported(reader, old, 3)).status).toBe(422);
     expect((await reader('PATCH', old, retitle('', 3, { patches: remove }))).status).toBe(200);
     expect((await exported(reader, old, 4)).status).toBe(200);
+
+    // The same with blank ones: it opens, can be changed, and is exported once repaired.
+    const { body: made } = await reader('POST', '/api/definitions', {
+      definition: { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks: blank(0, 5) }] },
+      layout: null,
+    });
+    const five = `/api/definitions/${made.id}`;
+    await reader('PUT', `${five}/lock`, {});
+    expect((await reader('GET', five)).status).toBe(200);
+    expect(await exported(reader, five)).toMatchObject({ status: 422, body: { ...fifth, block: 'map-4' } });
+    const turned = [{ op: 'replace', path: '/pages/0/blocks/0/rotation', value: 10 }];
+    expect((await reader('PATCH', five, retitle('', 1, { patches: turned }))).status).toBe(200);
+    expect((await reader('PATCH', five, retitle('', 2, { patches: remove }))).status).toBe(200);
+    expect((await exported(reader, five, 3)).status).toBe(200);
+  });
+  test('4 maps in each page: another page has its own', async () => {
+    portal.item = async () => Response.json(mapOf(TOOLS));
+    const maps = (page: number, count: number) =>
+      Array.from({ length: count }, (_, i) => ({ ...block(PLAIN_MAP), id: `map-${page}-${i}` }));
+    const url = await open(reader, {
+      ...newDefinition('page-1'),
+      pages: [1, 2, 3, 4].map((page) => ({ id: `page-${page}`, blocks: maps(page, 4) })),
+    });
+    expect((await exported(reader, url)).status).toBe(200);
+    const add = [{ op: 'add', path: '/pages/2/blocks/4', value: { ...block(PLAIN_MAP), id: 'fifth' } }];
+    const refused = { error: 'style-refused', kind: 'too-many-maps', path: '/webmap' };
+    expect(await reader('PATCH', url, retitle('', 1, { patches: add }))).toMatchObject({
+      ...{ status: 422, body: { ...refused, block: 'fifth' } },
+    });
+    // Named by its own place, not by that in the infographic.
+    const { body } = await reader('POST', '/api/definitions', {
+      definition: {
+        ...newDefinition('page-1'),
+        pages: [
+          { id: 'page-1', blocks: maps(1, 1) },
+          { id: 'page-2', blocks: maps(2, 5) },
+        ],
+      },
+      layout: null,
+    });
+    expect(await exported(reader, `/api/definitions/${body.id}`)).toMatchObject({
+      ...{ status: 422, body: { ...refused, block: 'map-2-4' } },
+    });
   });
   test('an infographic without a map asks nothing of the Portal', async () => {
     let asked = 0;

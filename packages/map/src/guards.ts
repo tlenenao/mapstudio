@@ -346,7 +346,7 @@ export function signing(identity: Identity, setup: MapSetup, request: Request, t
       const font = decodeURIComponent(first === 'woff2' ? file.replace(/\.woff2$/, '') : first);
       if (missing.has(font)) return;
       missing.add(font);
-      setup.onProblem?.(new MapError('not-found', null, `font ${font}`));
+      setup.onProblem?.(new MapError('not-found', null, `font ${font}`, font));
     },
   };
 }

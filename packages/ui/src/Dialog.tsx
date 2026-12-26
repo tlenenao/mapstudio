@@ -12,8 +12,8 @@ export function Dialog({
 }: {
   title: string;
   isOpen: boolean;
-  /** For what has columns. */
-  isWide?: boolean;
+  /** For what has columns. `full`: nearly the whole window. */
+  isWide?: boolean | 'full';
   onClose: () => void;
   children: ReactNode;
   actions: ReactNode;
@@ -26,7 +26,9 @@ export function Dialog({
         if (!open) onClose();
       }}
     >
-      <Modal className={`${styles.modal} ${isWide ? styles.wide : ''}`}>
+      <Modal
+        className={`${styles.modal} ${isWide ? styles.wide : ''} ${isWide === 'full' ? styles.full : ''}`}
+      >
         <AriaDialog className={`${styles.dialog}`}>
           <Heading slot="title" className={`${styles.title}`}>
             {title}

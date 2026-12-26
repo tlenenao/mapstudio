@@ -660,7 +660,8 @@ test('what the real service prints wrongly fails the test', () => {
   expect(print(webMap([zones({ type: 'pieChart' })]))).toThrow('no drawing for the renderer');
   const theme = { type: 'colorInfo', field: 'ratio', theme: 'above-and-below', stops: [] };
   expect(print(webMap([zones({ ...simple, visualVariables: [theme] })]))).toThrow('variable.theme');
-  expect(print(webMap([]), 'PNG32')).toThrow('Print not known');
+  // PNG32 is that of the preview, and known.
+  for (const other of ['PNG8', 'JPG', 'GIF']) expect(print(webMap([]), other)).toThrow('Print not known');
   // Nothing that is sent and not drawn passes in silence.
   const drawn = (symbol: object) => print(webMap([zones({ type: 'simple', symbol })]));
   expect(print(webMap([{ ...zones(simple), effect: 'blur(2px)', visibility: false }]))).toThrow('effect');

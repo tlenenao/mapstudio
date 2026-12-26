@@ -29,7 +29,7 @@ export type Change =
   | { kind: 'layers' }
   // Null: the original one.
   | { kind: 'renderer'; key: string; renderer: Renderer | null }
-  // Its visibility, its opacity, its filter, its range of scales.
+  // Its visibility, its opacity, its filter, its range of scales, its labels.
   | { kind: 'layer'; key: string };
 
 // The order of the properties counts: at worst, something is drawn again for nothing.
@@ -42,6 +42,7 @@ const dressOf = (state: MapState, setting: LayerSetting) => [
   setting.visible,
   setting.opacity,
   setting.style?.spec?.scales,
+  setting.labels,
   whereIn(state, setting),
 ];
 

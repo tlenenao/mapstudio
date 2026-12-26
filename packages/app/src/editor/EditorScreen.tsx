@@ -139,6 +139,7 @@ export function EditorScreen({
           {...{ store, composition, saving, onExportLost, maps, announce }}
           renew={session?.renew}
           settled={composer.settled}
+          projection={session?.settings.projection ?? null}
         />
       ) : (
         // The other region says what failed.

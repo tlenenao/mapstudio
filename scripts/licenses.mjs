@@ -23,6 +23,8 @@ const isAllowed = (license) =>
     .replace(/^\((.*)\)$/, '$1')
     .split(/ AND | OR /)
     .every((part) => allowed.has(part));
+// The images without the maps are built without their package.
+const hasMaps = existsSync(new URL('../packages/map/package.json', import.meta.url));
 // What is distributed without being an npm dependency: { name, version, license, notice }. The fonts are dependencies.
 // `notice`: a file of `packages`, that follows the inventory.
 const embedded = [
@@ -48,6 +50,8 @@ const embedded = [
   // Drawings of the pictograms, with both notices in the same file: packages/app/src/icons/data.json. Some come from
   // Feather, under the MIT licence.
   { name: 'lucide-static', version: '1.96.0', license: '(ISC AND MIT)' },
+  // Characters of the labels of maps, made by scripts/glyphs.mjs, with its notice beside them: /glyphs/LICENSE.
+  ...(hasMaps ? [{ name: 'noto-sans', version: '2.015', license: 'OFL-1.1' }] : []),
 ];
 // A program of its own, unmodified, that the renderer starts as a separate process: its licence does not reach the
 // code of the project. Its text and the address of its source are beside it in the image (deploy/render.Dockerfile).
@@ -55,7 +59,6 @@ const separate = [{ name: 'ghostscript', version: '10.08.1', license: 'AGPL-3.0-
 // The SDK of the maps, and what it brings under a licence of its maker: each package by its name and exact version,
 // for each one was read. Only in an image built with MAP_RESOURCES=included, never published as long as ADR-74 does
 // not allow it. Their notices follow the inventory. The other images have no package of the maps, and refuse them.
-const hasMaps = existsSync(new URL('../packages/map/package.json', import.meta.url));
 const mapSdk = !hasMaps
   ? {}
   : {

@@ -1,4 +1,5 @@
 import type { LayerFacts, MapExtent } from '@mapstudio/core';
+import { neutralLayer } from '@mapstudio/core';
 import type { MapState, OpenMap } from '@mapstudio/map';
 import { expect, test, vi } from 'vitest';
 import type { Calm } from './calm.ts';
@@ -29,6 +30,7 @@ function liveWith(count: number) {
     lost: new Set<string>(),
     /** By name, what it credits where it is. */
     credits: new Map<string, (state: MapState) => string[]>(),
+    homes: new Map<string, NonNullable<ReturnType<OpenMap['home']>>>(),
     opened: () => [...open.values()],
     most: () => most,
     /** The person starts something, until what it returns is called. */
@@ -72,13 +74,16 @@ function liveWith(count: number) {
         if (listener) world.moved.set(name, listener);
         else world.moved.delete(name);
       },
+      backdrop: () => ({ urls: [], isRaster: false, hasReference: false, tiled: [] }),
       layers: () => [{ title: 'Zones', problem: world.lacking.get(name) ?? null }] as unknown as LayerFacts[],
+      background: () => [],
       hasBackground: () => true,
       isLost: () => world.lost.has(name),
       settle: () => void calls.push(`settle ${name}`),
       ...{ original: () => null, printFacts: () => ({}) as never },
       attributions: () => world.credits.get(name)?.(state) ?? [],
-      home: () => null,
+      home: () => world.homes.get(name) ?? null,
+      written: () => '',
       picture: async () => {
         calls.push(`picture ${name}`);
         return new Blob([name]);
@@ -104,6 +109,18 @@ test('the maps of a page become pictures, one after the other, and none stays op
   expect(calls.filter((call) => call.startsWith('open'))).toEqual(['open a', 'open b', 'open c', 'open d']);
   for (const id of ['a', 'b', 'c', 'd']) expect(live.pictureOf(id)).toMatch(/^blob:/);
   expect([most(), opened()]).toEqual([1, []]);
+});
+test('a map says where it is by itself, unless its page says where', async () => {
+  const { live, show, homes } = liveWith(1);
+  await settled();
+  expect(live.homeOf('a')).toBeNull();
+  homes.set('a', { x: 10, y: 20, wkid: 3857, width: 5000, height: 100, scale: null });
+  show('a', { extent: null, widthMm: 100, heightMm: 50 });
+  await settled();
+  expect(live.homeOf('a')).toEqual({ x: 10, y: 20, wkid: 3857, scale: 50_000 });
+  show('a', { extent: EXTENT, widthMm: 100, heightMm: 50 });
+  await settled();
+  expect(live.homeOf('a')).toBeNull();
 });
 test('never more than two live maps, the oldest one becomes a picture', async () => {
   const { live, opened, most } = liveWith(4);
@@ -431,4 +448,21 @@ test.each(['picture', 'live'])('a %s whose credit changes its own scale comes to
   await settled();
   live.refresh();
   expect(live.seen().get('a')?.attributions).toEqual(['Base']);
+});
+test('a style changed keeps the picture before until the next one, another place does not', async () => {
+  const { live, show, gesture } = liveWith(1);
+  await settled();
+  const before = live.pictureOf('a');
+  const release = gesture();
+  const style = { ...neutralLayer('z', null), opacity: 0.5 };
+  show('a', { layers: [style] });
+  await settled();
+  expect(live.pictureOf('a')).toBe(before);
+  release();
+  await settled();
+  expect(live.pictureOf('a')).not.toBe(before);
+  gesture();
+  // Other data: under the name of another entity, it would lie.
+  show('a', { layers: [style], where: { z: '1=1' } });
+  expect(live.pictureOf('a')).toBeNull();
 });

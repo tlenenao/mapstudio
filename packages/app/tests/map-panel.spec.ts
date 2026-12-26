@@ -160,8 +160,8 @@ test('a field, a suggestion: the map is styled, in one step of undo', async ({ p
   await button(page, 'Classes de couleurs 1').click();
   await expect(announced(page)).toHaveText('Style appliqué : Classes de couleurs 1', { timeout: 15_000 });
   await kept(page, service).toMatchObject({ type: 'classes', field: 'ratio' });
-  // The hidden layer over this one keeps its place.
-  expect(mapOf(service)?.layers.map(({ key }) => key)).toEqual(['zones', 'repairs']);
+  // The hidden layer over this one gets no setting.
+  expect(mapOf(service)?.layers.map(({ key }) => key)).toEqual(['zones']);
   await expect.poll(async () => (await map.screenshot()).equals(before)).toBe(false);
   await expect(button(page, 'Classes de couleurs 1')).toHaveAttribute('aria-pressed', 'true');
 
@@ -174,6 +174,29 @@ test('a field, a suggestion: the map is styled, in one step of undo', async ({ p
   await page.keyboard.press('Control+Shift+z');
   await button(page, 'Rendu d’origine').click();
   await poll(page, () => styleOf(service)).toBeNull();
+});
+
+test('a style chosen in the panel is the one of the exported file', async ({ page, service, maps }) => {
+  service.seed(ID, pageOf(block()));
+  await page.route('**/api/definitions/*/exports', (route) =>
+    route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7' }),
+  );
+  await open(page);
+  await pick(page, 'Champ à montrer', 'Repairs per 100 bicycles');
+  await button(page, 'Classes de couleurs 1').click();
+  await expect(announced(page)).toHaveText('Style appliqué : Classes de couleurs 1', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Exporter…', exact: true }).click();
+  const file = page.waitForEvent('download', { timeout: 60_000 });
+  const dialog = page.getByRole('dialog', { name: 'Exporter la page' });
+  await dialog.getByRole('button', { name: 'Exporter', exact: true }).click();
+  await file;
+  const chosen = styleOf(service)?.renderer;
+  if (chosen?.type !== 'classBreaks') throw new Error('No classes');
+  const printed = maps.prints.at(-1)?.webMap.operationalLayers.find(({ id }) => id === 'zones');
+  const { renderer } = printed?.layerDefinition?.drawingInfo ?? {};
+  const classesOf = ({ classBreakInfos }: typeof chosen) =>
+    classBreakInfos.map(({ classMaxValue, symbol }) => [classMaxValue, symbol.color]);
+  expect(classesOf(renderer as typeof chosen)).toEqual(classesOf(chosen));
 });
 
 test('the eight types one after the other: each is drawn, without a setting that it does not use', async ({
@@ -484,7 +507,7 @@ test('a filter, the legend and the labels of a layer', async ({ page, service })
   await pick(page, 'Légende', 'À droite de la carte');
   await poll(page, () => mapOf(service)?.decor.legend).toBe('right');
   await settings(page).locator('summary').filter({ hasText: 'Étiquettes' }).click();
-  await pick(page, 'Étiquettes', 'Sans étiquettes');
+  await pick(page, 'Étiquettes montrées', 'Sans étiquettes');
   await poll(page, () => mapOf(service)?.layers.find(({ key }) => key === 'zones')?.labels).toBe('none');
 });
 
@@ -498,8 +521,9 @@ test('is accessible, with every section unfolded, also at 200 %', async ({ page,
   await pick(page, 'Type', 'Classes de couleurs');
   await expect(slider(page, 1)).toBeVisible({ timeout: 15_000 });
   await settings(page).getByText('Réglages avancés').click();
-  for (const name of ['Fond de carte', 'Filtres de la couche', 'Rendu', 'Étiquettes'])
+  for (const name of ['Filtres de la couche', 'Rendu', 'Étiquettes'])
     await settings(page).locator('details details > summary').filter({ hasText: name }).click();
+  await settings(page).locator('summary').filter({ hasText: 'Fond de carte' }).click();
   await expectAccessible(page);
   await page.setViewportSize({ width: 640, height: 400 });
   await expectAccessible(page);
@@ -543,6 +567,7 @@ test('what the person does next gives up the style that is being computed', asyn
   await expect(settings(page)).toContainText('Calcul…');
   await button(page, 'Rendu d’origine').click();
   await expect(settings(page)).not.toContainText('Calcul…');
+  await expect(settings(page)).not.toContainText('n’a pas été appliqué');
   original.release();
   await page.waitForTimeout(1500);
   await expect(button(page, 'Rendu d’origine')).toHaveAttribute('aria-pressed', 'true');
@@ -558,6 +583,32 @@ test('what the person does next gives up the style that is being computed', asyn
   legend.release();
   await page.waitForTimeout(1500);
   await poll(page, () => mapOf(service)?.decor.legend).toBe('none');
+  expect(styleOf(service)).toBeNull();
+});
+
+test('another field, or the labels, while a style is computed: the style is said to be lost', async ({
+  page,
+  service,
+  maps,
+}) => {
+  service.seed(ID, pageOf(block()));
+  await open(page);
+  await settings(page).getByText('Réglages avancés').click();
+  await settings(page).locator('summary').filter({ hasText: 'Étiquettes' }).click();
+  await pick(page, 'Champ à montrer', 'Repairs per 100 bicycles');
+  const answers = holdZones(maps);
+  const lost = 'Le style demandé n’a pas été appliqué';
+  await button(page, 'Classes de couleurs 1').click();
+  await expect(settings(page)).toContainText('Calcul…');
+  await pick(page, 'Étiquettes montrées', 'Sans étiquettes');
+  await expect(settings(page)).toContainText(lost);
+  await button(page, 'Classes de couleurs 1').click();
+  await expect(settings(page)).toContainText('Calcul…');
+  await expect(settings(page)).not.toContainText(lost);
+  await pick(page, 'Champ à montrer', 'Repairs');
+  await expect(settings(page)).toContainText(lost);
+  answers.release();
+  await poll(page, () => mapOf(service)?.layers.find(({ key }) => key === 'zones')?.labels).toBe('none');
   expect(styleOf(service)).toBeNull();
 });
 
@@ -738,7 +789,8 @@ test('too many layers, or none of its fields to filter: the true reason is said'
     ...{ id: `l${i}`, title: `Layer ${i}`, url: i === 31 ? bare : ADDRESSES.zones },
     ...{ layerType: 'ArcGISFeatureLayer', visibility: i === 0, opacity: 1 },
   }));
-  service.seed(ID, pageOf(block({}, maps.addWebMap('Many', { operationalLayers }))));
+  const layers = operationalLayers.slice(1, 31).map(({ id }) => neutralLayer(id, ADDRESSES.zones));
+  service.seed(ID, pageOf(block({ layers }, maps.addWebMap('Many', { operationalLayers }))));
   await open(page);
   await pick(page, 'Couche', 'Layer 0');
   await button(page, /^Symbole unique/)

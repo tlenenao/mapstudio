@@ -9,7 +9,7 @@ import type WebMap from '@arcgis/core/WebMap.js';
 import { groundFactor, type LayerFacts, type MapExtent, type PrintFacts, viewScale } from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
 import type { AnyLayer } from './facts.ts';
-import { openSheet, type Sheet, writtenOf } from './layers.ts';
+import { type Backdrop, openSheet, type Sheet, writtenOf } from './layers.ts';
 import { afterSeen } from './seen.ts';
 import { isSilent, lacksFiles, onReturn, tell } from './session.ts';
 import { fittingScale, isTrueToScale, type MapState } from './state.ts';
@@ -27,13 +27,18 @@ export type OpenMap = {
   settle(): void;
   /** From the bottom to the top, groups included, then those of the state that are not there. */
   layers(): readonly LayerFacts[];
+  /** Those of the background, which no setting names. */
+  background(): readonly LayerFacts[];
   /** False: it has one, which is not there or not whole. */
   hasBackground(): boolean;
   /** The browser no longer draws it: `onProblem` has just said so. To be closed. */
   isLost(): boolean;
   /** `drawingInfo.renderer` of the web map, or of the service. Null: none. */
   original(key: string): unknown;
+  /** Another text when the web map was saved with anything else. Says nothing of it. */
+  written(): string;
   printFacts(): PrintFacts;
+  backdrop(): Backdrop;
   attributions(): readonly string[];
   picture(): Promise<Blob>;
   close(): void;
@@ -52,13 +57,14 @@ const LONGEST = 20_000;
 const STILL = 150;
 const WEB_MERCATOR = 3857;
 
-const views = new WeakMap<OpenMap, () => { view: MapView; state: MapState | null }>();
+type Shown = { view: MapView; state: MapState | null; labels: ReturnType<Sheet['labels']> };
+const views = new WeakMap<OpenMap, () => Shown>();
 /** For the other files of this package: never given out of it. */
 export function viewOf(map: OpenMap): MapView {
   return shownBy(map).view;
 }
 /** With its state, which is another object after each change. Null once closed. */
-export function shownBy(map: OpenMap): { view: MapView; state: MapState | null } {
+export function shownBy(map: OpenMap): Shown {
   const shown = views.get(map);
   if (!shown) throw new Error('Not an open map');
   return shown();
@@ -139,6 +145,7 @@ async function wantedPlace(state: MapState, sheet: Sheet, view: MapView): Promis
   const frame = { width: state.widthMm, height: (state.widthMm * view.height) / view.width };
   return { ...home, scale: home.scale ?? fittingScale({ width, height }, frame) };
 }
+const firstOf = ({ layers }: MapState) => layers.find(({ added }) => added)?.url;
 const WHOLE = { width: 0, height: 0, scale: 50_000_000 };
 async function homeOf({ map }: Sheet, view: MapView): Promise<MapHome> {
   const wkid = wkidOf(view);
@@ -309,7 +316,9 @@ export async function openMap(
     // Of several calls at once, only the last one goes on.
     await Promise.resolve();
     all.throwIfAborted();
-    if (stale || state.webmap !== applied.webmap || state.wkid !== applied.wkid) {
+    // A blank map without a place is framed on its first layer, which only an opening looks for.
+    const isElsewhere = state.webmap === null && state.extent === null && firstOf(state) !== firstOf(applied);
+    if (stale || isElsewhere || state.webmap !== applied.webmap || state.wkid !== applied.wkid) {
       const next = await openLive(container, state, all);
       const old = live;
       ({ live, place: shown } = next);
@@ -320,19 +329,17 @@ export async function openMap(
       old.sheet.destroy();
       old.root.remove();
     } else {
-      const { view, sheet } = live;
+      const { root, view, sheet } = live;
       await within(
         all,
         () => busy(view, sheet),
         async (signal) => {
           const apply = await sheet.prepare(state, signal);
           const changes = (from: MapState) => JSON.stringify([from.extent, from.rotation, from.widthMm]);
-          // The element may have been given another size just before: the view sees it between two images, or later
-          // when the machine is busy.
-          const { root } = live;
-          const isBehind = () => view.width !== root.clientWidth || view.height !== root.clientHeight;
-          for (let image = 0; image < 2 || (image < 120 && isBehind()); image++)
-            await new Promise(requestAnimationFrame);
+          // The element may have been given another size just before: the view only measures it at a later image.
+          const isMeasured = () =>
+            root.clientWidth === 0 || (view.width === root.clientWidth && view.height === root.clientHeight);
+          await reactiveUtils.whenOnce(isMeasured, signal);
           const stays = changes(state) === changes(applied) && sizeOf(view) === live.size;
           const place = stays ? null : await placeOf(state, sheet, view);
           signal.throwIfAborted();
@@ -372,10 +379,13 @@ export async function openMap(
       live.view.viewpoint = live.view.viewpoint.clone() as never;
     },
     layers: () => live.sheet.facts(),
+    background: () => live.sheet.backgroundFacts(),
     hasBackground: () => live.sheet.backgroundProblem() === null,
     isLost: () => !!live.view.fatalError,
     original: (key) => live.sheet.original(key),
+    written: () => live.sheet.written,
     printFacts: () => live.sheet.printFacts(),
+    backdrop: () => live.sheet.backdrop(),
     // Words only: some services write them in HTML.
     attributions: () =>
       live.view.attributionItems.map(
@@ -409,7 +419,10 @@ export async function openMap(
       live.root.remove();
     },
   };
-  views.set(map, () => ({ view: live.view, state: closed.signal.aborted ? null : applied }));
+  views.set(map, () => ({
+    ...{ view: live.view, labels: live.sheet.labels() },
+    state: closed.signal.aborted ? null : applied,
+  }));
   sayBackground();
   return map;
 }

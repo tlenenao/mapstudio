@@ -1,13 +1,24 @@
 import Basemap from '@arcgis/core/Basemap.js';
 import FeatureLayer from '@arcgis/core/layers/FeatureLayer.js';
+import LabelClass from '@arcgis/core/layers/support/LabelClass.js';
 import SdkMap from '@arcgis/core/Map.js';
 import Portal from '@arcgis/core/portal/Portal.js';
 import { fromJSON } from '@arcgis/core/renderers/support/jsonUtils.js';
 import WebMap from '@arcgis/core/WebMap.js';
-import type { LayerFacts, LayerSetting, PrintFacts } from '@mapstudio/core';
-import { isLayerAddress, rendererSchema, sameExactAddress } from '@mapstudio/core';
+import type { Label, LayerFacts, LayerSetting, PrintFacts } from '@mapstudio/core';
+import { inOrder, isLayerAddress, labelingInfoOf, rendererSchema, sameExactAddress } from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
-import { type AnyLayer, addressOf, factsOf, isEmptyDrawing, type Original, printFactsOf } from './facts.ts';
+import {
+  type AnyLayer,
+  addressOf,
+  factsOf,
+  fingerprint,
+  GEOMETRIES,
+  isEmptyDrawing,
+  nameLayers,
+  type Original,
+  printFactsOf,
+} from './facts.ts';
 import { onAnswer, tell } from './session.ts';
 import { differences, fieldsOf, type MapState, plainAddress, whereIn } from './state.ts';
 
@@ -17,20 +28,39 @@ export type Sheet = {
   /** Loads what a state needs, and changes nothing. What it returns applies it, at once and whole. */
   prepare(state: MapState, signal: AbortSignal): Promise<() => void>;
   /**
-   * The ranges of scales are those of the paper, and a view has another scale at another zoom. `ratio`: from the first
-   * to the second.
+   * The ranges of scales and the texts are those of the paper, and a view has another scale at another zoom. `ratio`:
+   * from the first to the second.
    */
   fit(ratio: number): void;
+  /** The layers whose labels are those of MapStudio, and the ratio that these are written for. */
+  labels(): { ratio: number; keys: readonly string[] };
   /** The layers that the view could not draw. */
   failed: Map<unknown, unknown>;
   facts(): LayerFacts[];
+  /** Those of the background. */
+  backgroundFacts(): LayerFacts[];
   printFacts(): PrintFacts;
+  backdrop(): Backdrop;
   original(key: string): unknown;
+  /** Another text when the web map is saved with anything else: a filter, a label, a place. */
+  written: string;
   /** Why the background is not there, or not whole. */
   backgroundProblem(): MapError | null;
   /** The layer that is still loading. */
   waiting(): string | null;
   destroy(): void;
+};
+
+/** What is known of the background shown. */
+export type Backdrop = {
+  /** Its addresses, as those of `LayerFacts`. */
+  urls: readonly string[];
+  /** Printed as an image. */
+  isRaster: boolean;
+  /** Some of its layers, such as names, are drawn over every layer of the map. */
+  hasReference: boolean;
+  /** Of each of its layers in tiles, the numbers of its projection: it is only drawn in that one. */
+  tiled: readonly (readonly number[])[];
 };
 
 const childrenOf = (layers: Iterable<AnyLayer>): AnyLayer[] =>
@@ -91,11 +121,9 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   const top = map.layers as unknown as Iterable<AnyLayer>;
   const own = childrenOf(top);
   const { operationalLayers } = writtenOf(map);
-  // The SDK gives another name to a layer whose kind it does not know, and may keep a number as it is.
-  for (const layer of own) {
-    const { id, title } = (layer.type === 'unknown' && layer.resourceInfo) || {};
-    Object.assign(layer, { id: String(id ?? layer.id) }, typeof title === 'string' && { title });
-  }
+  // Not itself: some hold their drawings.
+  const written = fingerprint(JSON.stringify(writtenOf(map)));
+  const twins = nameLayers(own, writtenIn(operationalLayers));
   const lost = writtenIn(operationalLayers).filter(
     ({ id }) => id != null && !own.some((layer) => layer.id === String(id)),
   );
@@ -111,6 +139,8 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   const looks = new Map<object, { opacity: number; effect: unknown }>();
   // Of the paper: closest, then farthest. 0: no limit.
   const ranges = new Map<AnyLayer, [number, number]>();
+  // Those that MapStudio writes, and what the layer was given for them.
+  const labels = new Map<AnyLayer, { label: Label; given: string }>();
   let ratio = 1;
   let backgroundError: unknown = null;
   let applied: MapState = {
@@ -126,6 +156,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       opacity: layer.opacity,
       ...{ minScale: layer.minScale ?? 0, maxScale: layer.maxScale ?? 0, place },
       ...{ filter: layer.definitionExpression ?? null, renderer: layer.renderer ?? null },
+      labels: { labelingInfo: layer.labelingInfo ?? null, labelsVisible: layer.labelsVisible !== false },
     });
   }
   async function loadAll(layers: AnyLayer[], signal: AbortSignal): Promise<void> {
@@ -143,7 +174,8 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   function layerOf({ key, url, added: isAdded }: LayerSetting): AnyLayer | null {
     if (isAdded) return added.get(key) ?? null;
     const layer = own.find(({ id }) => id === key);
-    if (!layer) return null;
+    // Nothing tells which one of its twins it was.
+    if (!layer || twins.has(layer)) return null;
     const address = layer.type === 'feature' ? addressOf(layer) : null;
     // A layer whose address could not be written in a setting is as those that have none.
     if (address === null || !isLayerAddress(address)) return url === null ? layer : null;
@@ -191,6 +223,32 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     // Not without need: tiles have limits of their own.
     if (closest || farthest || layer.maxScale || layer.minScale) Object.assign(layer, wanted);
   }
+  function write(layer: AnyLayer): void {
+    const known = labels.get(layer);
+    if (!known) return;
+    const { text, scales } = known.label;
+    // At its limit, a label is written, whatever the rounding.
+    const wide = {
+      min: scales.min && scales.min * (1 - 1e-6),
+      max: scales.max && scales.max * (1 + 1e-6),
+    };
+    const label = { ...known.label, scales: wide };
+    // The server would refuse the whole question for a field that is gone.
+    const isThere = text.from === 'arcade' || fieldIn(layer, text.field);
+    const info = isThere ? labelingInfoOf(label, GEOMETRIES[layer.geometryType ?? ''] ?? null, ratio) : [];
+    const given = JSON.stringify(info);
+    // Not without need: they would all be placed again.
+    if (given === known.given) return;
+    known.given = given;
+    layer.labelingInfo = info.map((one) => LabelClass.fromJSON(one));
+  }
+  function label(layer: AnyLayer, wanted: LayerSetting['labels'], original: Original): void {
+    if (wanted && wanted !== 'none') {
+      labels.set(layer, { label: wanted, given: labels.get(layer)?.given ?? '' });
+      write(layer);
+    } else if (labels.delete(layer)) layer.labelingInfo = original.labels.labelingInfo ?? null;
+    layer.labelsVisible = wanted === null ? original.labels.labelsVisible !== false : wanted !== 'none';
+  }
   function dress(layer: AnyLayer, setting: LayerSetting | undefined, state: MapState): void {
     const original = originals.get(layer);
     if (!original) return;
@@ -200,23 +258,22 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     if (layer.type !== 'feature') return;
     ranges.set(layer, scales ? [scales.min ?? 0, scales.max ?? 0] : [original.maxScale, original.minScale]);
     setRange(layer);
+    label(layer, setting?.labels ?? null, original);
     const where = setting ? whereIn(state, setting) : '';
     const both = [original.filter, where].filter(Boolean);
     // Without its filter, a layer would show too much.
     layer.definitionExpression = where === null ? '1=0' : both.map((sql) => `(${sql})`).join(' AND ') || null;
   }
-  // The settings give the order from the bottom to the top. What they do not name stays under them.
+  // The settings give the order from the bottom to the top. What they do not name stays at its place.
   function sort(state: MapState): void {
     const rank = (layer: AnyLayer) => state.layers.findIndex((setting) => layerOf(setting) === layer);
     const place = (layer: AnyLayer) => originals.get(layer)?.place ?? 0;
     for (const holder of [map as { layers?: unknown }, ...own.filter(({ type }) => type === 'group')]) {
       const layers = holder.layers as { toArray(): AnyLayer[]; reorder(layer: AnyLayer, to: number): void };
-      layers
-        .toArray()
-        .toSorted((a, b) => rank(a) - rank(b) || place(a) - place(b))
-        .forEach((layer, i) => {
-          if (layers.toArray()[i] !== layer) layers.reorder(layer, i);
-        });
+      const asInWebMap = layers.toArray().toSorted((a, b) => place(a) - place(b));
+      inOrder(asInWebMap, rank).forEach((layer, i) => {
+        if (layers.toArray()[i] !== layer) layers.reorder(layer, i);
+      });
     }
   }
   function look({ opacity, grey }: MapState['basemap']): void {
@@ -287,6 +344,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
         if (next.get(key) === layer) continue;
         map.remove(layer as never);
         ranges.delete(layer);
+        labels.delete(layer);
         layer.destroy();
       }
       added.clear();
@@ -347,6 +405,15 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     const original = parent && originals.get(parent);
     return original ? [original, ...parentsOf(parent)] : [];
   };
+  const placed = (layer: AnyLayer, facts: LayerFacts): LayerFacts => {
+    const parent = layer.parent as AnyLayer | null;
+    const group = parent && originals.has(parent) ? { group: parent.id } : {};
+    const isOn = originals.get(layer)?.visible;
+    return {
+      ...{ ...facts, ...group, ...(isOn === undefined ? {} : { isOn }) },
+      ...(added.get(layer.id) === layer ? { added: true as const } : {}),
+    };
+  };
   const shown = (layer: AnyLayer): boolean => {
     const parent = layer.parent as AnyLayer | null;
     return layer.visible && (!parent || !originals.has(parent) || shown(parent));
@@ -356,15 +423,17 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
     [...(map.basemap?.baseLayers ?? []), ...(map.basemap?.referenceLayers ?? [])] as AnyLayer[];
 
   return {
-    ...{ map, prepare, failed },
+    ...{ map, prepare, failed, written },
     fit(next) {
       if (next === ratio) return;
       ratio = next;
       for (const layer of ranges.keys()) setRange(layer);
+      for (const layer of labels.keys()) write(layer);
     },
+    labels: () => ({ ratio, keys: [...labels.keys()].map(({ id }) => id) }),
     facts() {
       const known = all().map((layer) =>
-        factsOf(layer, layer.id, originals.get(layer), parentsOf(layer), problemOf(layer)),
+        placed(layer, factsOf(layer, layer.id, originals.get(layer), parentsOf(layer), problemOf(layer))),
       );
       const nothing = { title: '', geometry: null, fields: [], nameField: null, sublayers: null };
       for (const { id = '', title = '', url } of lost)
@@ -380,6 +449,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       }
       return known;
     },
+    backgroundFacts: () => basesOf().map((layer, i) => factsOf(layer, String(i), undefined, [], null)),
     printFacts() {
       const bases = basesOf();
       return {
@@ -391,6 +461,19 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
           raster: bases.some(({ type }) => type !== 'vector-tile'),
           grey: applied.basemap.grey && bases.length > 0,
         },
+      };
+    },
+    backdrop() {
+      const bases = basesOf();
+      return {
+        urls: bases.flatMap((layer) => addressOf(layer) ?? []),
+        isRaster: bases.some(({ type }) => type !== 'vector-tile'),
+        hasReference: (map.basemap?.referenceLayers.length ?? 0) > 0,
+        tiled: bases.flatMap(({ tileInfo }) => {
+          const { wkid, latestWkid } = tileInfo?.spatialReference ?? {};
+          const numbers = [wkid, latestWkid].filter((number) => number != null);
+          return numbers.length > 0 ? [numbers] : [];
+        }),
       };
     },
     original(key) {
