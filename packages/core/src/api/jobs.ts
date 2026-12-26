@@ -156,6 +156,8 @@ export const jobFailureSchema = z.enum([
   'export-quota',
   // No room for one more file of the person.
   'storage-quota',
+  // No room for the images of the infographic among those of the person.
+  'image-quota',
 ]);
 export type JobFailure = z.infer<typeof jobFailureSchema>;
 export const jobResultSchema = z.strictObject({

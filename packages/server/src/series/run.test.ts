@@ -404,6 +404,36 @@ describeWithDatabase('the series of an infographic', () => {
       expect(given.map(({ asset_id }) => asset_id).toSorted()).toEqual(amber.toSorted());
     }
   });
+  test('no room for the images of the original: said as such', async () => {
+    const own = { ...deps(), quotas: { of: async () => 0 } as unknown as SeriesDeps['quotas'] };
+    const { id: asset } = await createAssets(deps()).add(
+      { username: 'basil', groups: [] } as unknown as User,
+      {
+        ...{ type: 'image/png', width: 1, height: 1, bytes: randomBytes(100) },
+      },
+    );
+    const definition = await stored(
+      model({
+        ...{ id: 'theirs', type: 'image', asset, alt: 'Emblème', mode: 'locked', tone: 'original' },
+        crop: { x: 0, y: 0, width: 1, height: 1 },
+        placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+      }),
+    );
+    await pool.query('insert into definition_assets values ($1, $2)', [definition, asset]);
+    expect(await failureOf(play(own)(runOf(definition, ['Z01'])))).toBe('image-quota');
+    expect((await pool.query('select id from series')).rows).toEqual([]);
+  });
+  test('a page that another run has written meanwhile is done, and not made twice', async () => {
+    const run = runOf(await stored(model()), ['Z01', 'Z02']);
+    compose = async (code) => {
+      if (code === 'Z01')
+        await pool.query("update series_items set state = 'failed', failure = 'render' where code = 'Z01'");
+      return {};
+    };
+    expect(await play(deps())(run)).toEqual({});
+    expect(await statesOf(run.id)).toEqual(['failed', 'ready']);
+    expect(await born()).toHaveLength(1);
+  });
   test('cancelled, or given away, while a page is composed: this page is not born', async () => {
     const [cancel, give] = [
       `update jobs set state = 'cancelled', run = null, beat_at = null, ended_at = now() where state = 'running'`,

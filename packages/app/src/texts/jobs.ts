@@ -33,6 +33,8 @@ const failures: Record<JobFailure, string> = {
   'too-large': 'Un seul fichier ne peut pas contenir toutes ces pages. Choisissez moins d’entités.',
   'export-quota': 'Vous avez atteint votre nombre d’exports du jour. Relancez ce travail demain.',
   'storage-quota': 'Vos fichiers gardés prennent toute la place permise. Exportez moins de pages à la fois.',
+  'image-quota':
+    'Il n’y a plus de place pour vos images : celles de cette infographie n’ont pas pu être copiées. Prévenez la personne qui gère MapStudio.',
 };
 const steps: Record<JobStep, string> = {
   data: 'Lecture des données',

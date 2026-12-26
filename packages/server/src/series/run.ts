@@ -179,7 +179,7 @@ export const seriesKind =
     async function withImages(trx: Transaction<Database>, definition: Definition): Promise<Definition> {
       const place = { in: 'definition', id: plan.definition } as const;
       const copies = await assets.copyTo(trx, user, place, imagesOf(definition)).catch((error) => {
-        throw error instanceof ApiFailure ? new JobFailed('storage-quota') : error;
+        throw error instanceof ApiFailure ? new JobFailed('image-quota') : error;
       });
       const pages = definition.pages.map((page) => ({
         ...page,
@@ -245,9 +245,17 @@ export const seriesKind =
     const write = (n: number, { state, failure, problems }: Outcome, made: Made | null) =>
       database.transaction().execute(async (trx) => {
         await requireOwn(trx);
+        const ofItem = trx
+          .selectFrom('series_items')
+          .select('n')
+          .where('series_id', '=', id)
+          .where('n', '=', n);
+        // Already made by a run that is not dead after all: done.
+        if (!(await ofItem.where('job_id', '=', job).where('state', '=', 'waiting').executeTakeFirst()))
+          return;
         const isBorn = made !== null && state !== 'failed';
         const definition_id = isBorn ? await born(trx, made) : null;
-        const { numUpdatedRows } = await trx
+        await trx
           .updateTable('series_items')
           .set({
             ...{ state, failure, definition_id, problems: JSON.stringify(problems) },
@@ -255,12 +263,8 @@ export const seriesKind =
           })
           .where('series_id', '=', id)
           .where('n', '=', n)
-          .where('job_id', '=', job)
-          .where('state', '=', 'waiting')
-          .executeTakeFirst();
+          .execute();
         signal.throwIfAborted();
-        // Already made by a run that is not dead after all.
-        if (numUpdatedRows === 0n) throw new Error('page already written');
       });
     async function born(trx: Transaction<Database>, { definition, layout }: Made): Promise<string> {
       const infographic = await store.insert(trx, user, { definition, layout });
