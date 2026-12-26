@@ -41,12 +41,12 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
     ]);
     return { policies, maps, isWhole, protectedLayers: protectedLayers(indicators), seen: new Map(seen) };
   }
-  /** More maps than the editor allows, unless `before` had as many: removing one is always allowed. */
+  /** More maps than the editor allows, blank or not, unless `before` had as many: removing one is always allowed. */
   function refuseMany(definition: Definition, before: Definition | null): void {
-    const shown = itemsOf(definition, maps);
+    const shown = mapsOf(definition);
     const [first] = shown.slice(MAX_MAPS);
-    if (first && !(before && shown.length <= itemsOf(before, maps).length))
-      throw new ApiFailure('style-refused', { block: first.block, path: '/webmap', kind: 'too-many-maps' });
+    if (first && !(before && shown.length <= mapsOf(before).length))
+      throw new ApiFailure('style-refused', { block: first.id, path: '/webmap', kind: 'too-many-maps' });
   }
   async function refuse(definition: Definition, rules: Rules, before: Definition | null): Promise<void> {
     const passed = new Set<Drawn>();
