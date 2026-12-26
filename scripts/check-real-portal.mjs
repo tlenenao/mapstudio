@@ -1,13 +1,17 @@
 // Tries what MapStudio needs from a real Portal, before or after its installation (docs/real-portal.md):
-//   node --use-system-ca --env-file=deploy/.env scripts/check-real-portal.mjs
+//   node --use-system-ca --env-file=.env.portal scripts/check-real-portal.mjs
 // It changes nothing in the Portal. The person signs in there, in their own browser, twice. The two authorisations
 // only live in the memory of this process, are never written nor shown, and are revoked at the end.
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { createInterface } from 'node:readline/promises';
+import { createInterface } from 'node:readline';
+// These two files import nothing: the script runs without any installation.
+import { isLayerAddress, isPlainAddress } from '../packages/core/src/schema/address.ts';
+import { securityHeaders } from '../packages/core/src/security.ts';
 
-const TIMEOUT_MS = 20_000;
+// As the application: packages/auth/src/auth.ts and packages/server/src/jobs/grants.ts.
+const TIMEOUT_MS = 10_000;
 const SIGN_IN_MS = 10 * 60_000;
 // What the application asks for: packages/auth/src/auth.ts and packages/server/src/jobs/grants.ts.
 const SESSION_MINUTES = 600;
@@ -23,13 +27,13 @@ class Problem extends Error {
     this.advice = advice;
     this.code = code;
   }
+  /** The request may have been obeyed: nobody read the whole answer. */
+  isUnsure = false;
 }
+const unsure = (problem) => Object.assign(problem, { isUnsure: true });
+/** The Portal knows this authorisation no more, unlike a breakdown. */
+const isRefusal = ({ code }) => code >= 400 && code < 500 && code !== 429;
 
-const listOf = (text = '') =>
-  text
-    .split(',')
-    .map((part) => part.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
 const objectOf = (value) => (typeof value === 'object' && value !== null ? value : {});
 const arrayOf = (value) => (Array.isArray(value) ? value : []);
 const isLocal = ({ protocol, hostname }) =>
@@ -44,46 +48,82 @@ const isUnder = (address, bases) => {
   });
 };
 
-function settingsOf(env) {
-  const address = (name) => {
-    const text = (env[name] ?? '').trim().replace(/\/+$/, '');
-    const url = URL.parse(text);
-    if (!url || !(url.protocol === 'https:' || isLocal(url)) || url.search || url.hash || url.username)
-      throw new Problem(
-        `le réglage ${name} manque ou n’est pas une adresse https`,
-        `donner par exemple ${name}=https://${name === 'PORTAL_URL' ? 'portal.example/portal' : 'mapstudio.example'}`,
-      );
-    return text;
+const withoutEnd = (address) => address.replace(/\/+$/, '');
+
+/** Refuses what the service refuses: scripts/real-portal-config.test.mjs compares it with `loadConfig`. */
+export function settingsOf(env) {
+  const isAddress = (text) => {
+    try {
+      securityHeaders([text]);
+      return URL.canParse(text) && !/[?#]/.test(text);
+    } catch {
+      return false;
+    }
   };
-  const optional = (name) => (env[name]?.trim() ? address(name) : '');
-  const listed = (name) => listOf(env[name]).map((one) => (URL.canParse(one) ? one : address(name)));
-  const settings = {
-    portal: address('PORTAL_URL'),
-    client: env.OAUTH_CLIENT_ID?.trim(),
-    app: address('PUBLIC_URL'),
-    trusted: listed('TRUSTED_URLS'),
-    open: listed('PUBLIC_URLS'),
-    layer: optional('LAYER_URL'),
-    print: optional('PRINT_URL'),
-    map: env.WEB_MAP_ID?.trim(),
+  const need = (isRight, message, advice) => {
+    if (!isRight) throw new Problem(message, advice);
   };
-  if (!settings.client)
-    throw new Problem(
-      'le réglage OAUTH_CLIENT_ID manque',
-      'enregistrer l’application dans le Portal, puis copier son identifiant (jamais son secret)',
+  const { PORTAL_URL = '', OAUTH_CLIENT_ID = '', PUBLIC_URL = '', PRINT_URL, LAYER_URL, WEB_MAP_ID } = env;
+  need(
+    // Stricter than the service: the token would travel in clear.
+    isAddress(PORTAL_URL) && (PORTAL_URL.startsWith('https:') || isLocal(new URL(PORTAL_URL))),
+    'le réglage PORTAL_URL manque ou n’est pas une adresse https',
+    'donner par exemple PORTAL_URL=https://portal.example/portal : https:// et le serveur en minuscules, sans « ? », « # » ni nom de compte',
+  );
+  need(
+    OAUTH_CLIENT_ID.trim(),
+    'le réglage OAUTH_CLIENT_ID manque',
+    'enregistrer l’application dans le Portal, puis copier son identifiant (jamais son secret)',
+  );
+  need(
+    isAddress(PUBLIC_URL) &&
+      new URL(PUBLIC_URL).origin === PUBLIC_URL &&
+      (PUBLIC_URL.startsWith('https:') || isLocal(new URL(PUBLIC_URL))),
+    'le réglage PUBLIC_URL manque, ou n’est pas écrit comme dans un navigateur',
+    'donner par exemple PUBLIC_URL=https://mapstudio.example : en minuscules, sans dossier, sans « / » à la fin ni :443',
+  );
+  const [trusted, open] = ['TRUSTED_URLS', 'PUBLIC_URLS'].map((name) => {
+    const list = env[name] ? env[name].split(',').map((one) => one.trim()) : [];
+    const wrong = list.findIndex((one) => !isAddress(one));
+    need(
+      wrong < 0,
+      `${name} : l’adresse numéro ${wrong + 1} est vide ou mal écrite`,
+      'commencer chaque adresse par https://, serveur en minuscules, et mettre une seule virgule entre deux adresses, aucune à la fin',
     );
-  if (settings.map && !/^[0-9a-f]{32}$/i.test(settings.map))
-    throw new Problem('WEB_MAP_ID n’est pas un identifiant', 'le copier depuis l’adresse de la carte web');
-  if (settings.app !== new URL(settings.app).origin)
-    throw new Problem('PUBLIC_URL contient un dossier', 'garder seulement https:// et le nom');
-  return settings;
+    return list;
+  });
+  const folder = (address) => `${withoutEnd(new URL(address).href)}/`.toLowerCase();
+  for (const [name, addresses] of [
+    ['PORTAL_URL', [PORTAL_URL]],
+    ['TRUSTED_URLS', trusted],
+  ])
+    for (const one of addresses.map(folder))
+      need(
+        !open.map(folder).some((other) => one.startsWith(other) || other.startsWith(one)),
+        `une adresse de PUBLIC_URLS est aussi sous ${name}`,
+        'la garder dans une seule liste : TRUSTED_URLS si le serveur est fédéré avec le Portal, sinon PUBLIC_URLS',
+      );
+  need(
+    !PRINT_URL || (isPlainAddress(PRINT_URL) && isUnder(PRINT_URL, trusted)),
+    'PRINT_URL n’est pas une adresse https sous TRUSTED_URLS',
+    'ajouter son serveur à TRUSTED_URLS s’il est à vous, ou laisser PRINT_URL vide pour prendre le service de l’organisation',
+  );
+  need(
+    !WEB_MAP_ID || /^[0-9a-f]{32}$/i.test(WEB_MAP_ID),
+    'WEB_MAP_ID n’est pas un identifiant',
+    'le copier depuis l’adresse de la carte web',
+  );
+  return {
+    ...{ portal: withoutEnd(PORTAL_URL), client: OAUTH_CLIENT_ID, app: PUBLIC_URL, trusted, open },
+    ...{ layer: withoutEnd(LAYER_URL ?? ''), print: PRINT_URL, map: WEB_MAP_ID },
+  };
 }
 
 const UNREACHABLE = {
   ENOTFOUND: ['ce nom de serveur est inconnu', 'vérifier l’adresse, et que ce poste est sur le bon réseau'],
   ECONNREFUSED: ['le serveur refuse la connexion', 'vérifier l’adresse et le port, puis le pare-feu'],
   TimeoutError: [
-    'pas de réponse en 20 secondes',
+    `pas de réponse en ${TIMEOUT_MS / 1000} secondes`,
     'vérifier le réseau et le proxy de ce poste, puis recommencer',
   ],
 };
@@ -95,7 +135,8 @@ function unreachable(error) {
       'relancer avec node --use-system-ca, ou donner l’autorité interne par NODE_EXTRA_CA_CERTS',
     );
   const [message, advice] = UNREACHABLE[code] ?? [`serveur injoignable (${code})`, UNREACHABLE.ENOTFOUND[1]];
-  return new Problem(message, advice);
+  const problem = new Problem(message, advice);
+  return ['ENOTFOUND', 'ECONNREFUSED'].includes(code) ? problem : unsure(problem);
 }
 function refusal(code) {
   if (code === 498 || code === 499)
@@ -111,6 +152,12 @@ function refusal(code) {
       code,
     );
   if (code === 429) return new Problem('trop de demandes (code 429)', 'attendre une minute', code);
+  if (code >= 500)
+    return new Problem(
+      `le serveur est en panne (code ${code})`,
+      'attendre quelques minutes, puis recommencer',
+      code,
+    );
   return new Problem(`demande refusée (code ${code || 'non dit'})`, 'noter ce code', code);
 }
 
@@ -183,9 +230,20 @@ export async function checkRealPortal(
       throw new Problem(
         'le serveur renvoie vers une autre adresse',
         'écrire dans les réglages l’adresse finale, celle que montre le navigateur',
+        response.status,
       );
     }
-    return response;
+    const text = await response.text().catch((error) => {
+      all.throwIfAborted();
+      if (error.name === 'TimeoutError') throw unreachable(error);
+      throw unsure(
+        new Problem(
+          'la réponse s’est arrêtée au milieu',
+          'recommencer ; si cela se répète, regarder le proxy devant ce serveur',
+        ),
+      );
+    });
+    return { text, status: response.status, ok: response.ok, headers: response.headers };
   };
   /** The JSON object of ArcGIS, whose errors often come with a status of 200. */
   const ask = async (url, { token, form, query, all } = {}) => {
@@ -200,7 +258,12 @@ export async function checkRealPortal(
           token ? { headers: { 'x-esri-authorization': `Bearer ${token}` } } : {},
           all,
         );
-    const json = await response.json().catch(() => null);
+    let json = null;
+    try {
+      json = JSON.parse(response.text);
+    } catch {
+      // Told below.
+    }
     if (response.headers.get('www-authenticate') && response.status === 401)
       throw new Problem(
         'le serveur web demande une session Windows ou un mot de passe avant ArcGIS',
@@ -208,9 +271,11 @@ export async function checkRealPortal(
       );
     if (json?.error) throw refusal(Number(json.error.code));
     if (typeof json !== 'object' || json === null || !response.ok)
-      throw new Problem(
-        `la réponse n’est pas celle d’ArcGIS (HTTP ${response.status})`,
-        'vérifier l’adresse, dossier compris, et le proxy',
+      throw unsure(
+        new Problem(
+          `la réponse n’est pas celle d’ArcGIS (HTTP ${response.status})`,
+          'vérifier l’adresse, dossier compris, et le proxy',
+        ),
       );
     return { json, headers: response.headers };
   };
@@ -225,13 +290,18 @@ export async function checkRealPortal(
   };
   /** What the browser asks first, for a reading whose token is in a header. */
   const checkPreflight = async (url) => {
-    const { headers } = await send(url, {
+    const { headers, ok, status } = await send(url, {
       method: 'OPTIONS',
       headers: {
         'access-control-request-method': 'GET',
         'access-control-request-headers': 'x-esri-authorization',
       },
     });
+    if (!ok)
+      throw new Problem(
+        `la demande OPTIONS, que le navigateur envoie d’abord, est refusée (HTTP ${status})`,
+        'demander que le proxy ou le pare-feu laisse passer OPTIONS jusqu’à ArcGIS, sans connexion',
+      );
     checkOrigin(headers);
     const names = (headers.get('access-control-allow-headers') ?? '').toLowerCase().split(/\s*,\s*/);
     if (!names.includes('*') && !names.includes('x-esri-authorization'))
@@ -240,23 +310,50 @@ export async function checkRealPortal(
         'chercher le proxy ou le pare-feu qui répond à la place d’ArcGIS aux demandes OPTIONS',
       );
   };
-  const tokens = async (form) => {
-    const { json } = await ask(`${rest}/oauth2/token`, { form: { client_id: client, ...form } });
+  // Each authorisation: its latest refresh token.
+  const held = new Map();
+  // All those that may still work: a renewal can give another one without ending the former.
+  const alive = new Set();
+  let isLost = false;
+  // An interruption does not stop these: what the Portal gives must be known, to be revoked.
+  const whole = new AbortController().signal;
+  const tokens = async (name, form) => {
+    signal.throwIfAborted();
+    const { json } = await ask(`${rest}/oauth2/token`, {
+      form: { client_id: client, ...form },
+      all: whole,
+    }).catch((error) => {
+      isLost ||= error.isUnsure;
+      throw error;
+    });
     for (const secret of [json.access_token, json.refresh_token]) if (secret) secrets.add(secret);
-    if (!json.access_token)
-      throw new Problem('le Portal n’a pas donné de jeton', 'vérifier le proxy devant le Portal');
+    if (json.refresh_token) {
+      held.set(name, json.refresh_token);
+      alive.add(json.refresh_token);
+    }
+    signal.throwIfAborted();
+    const missing = [
+      ['le jeton', json.access_token],
+      ['le nom de la personne', json.username],
+      ['la durée du jeton', json.expires_in > 0],
+    ].flatMap(([what, has]) => (has ? [] : [what]));
+    if (missing.length > 0)
+      throw new Problem(
+        `il manque dans la réponse du Portal : ${missing.join(', ')}`,
+        'vérifier le proxy devant le Portal, et noter sa version : MapStudio ne peut pas s’y connecter ainsi',
+      );
     return json;
   };
-  // Each authorisation: its latest refresh token, until it is revoked.
-  const held = new Map();
-  const renew = async (name) => {
-    const fresh = await tokens({ grant_type: 'refresh_token', refresh_token: held.get(name) });
-    if (fresh.refresh_token) held.set(name, fresh.refresh_token);
-    return fresh;
-  };
-  const revoke = async (name, all = signal) => {
-    const form = { client_id: client, auth_token: held.get(name), token_type_hint: 'refresh_token' };
-    await ask(`${rest}/oauth2/revokeToken`, { form, all });
+  const renew = (name) => tokens(name, { grant_type: 'refresh_token', refresh_token: held.get(name) });
+  const revoke = async (token, all = signal) => {
+    const form = { client_id: client, auth_token: token, token_type_hint: 'refresh_token' };
+    const { json } = await ask(`${rest}/oauth2/revokeToken`, { form, all });
+    if (json.success === false)
+      throw new Problem(
+        'le Portal répond qu’il a refusé de fermer la connexion',
+        'le signaler : la déconnexion ne ferme pas la session',
+      );
+    alive.delete(token);
   };
   const readPerson = async (token) => (await ask(`${rest}/community/self`, { token })).json;
 
@@ -275,10 +372,10 @@ export async function checkRealPortal(
     const fix = `dans le Portal, ouvrir l’élément de l’application et ajouter exactement cette adresse de redirection : ${redirectUri}`;
     // The page of the Portal says it to the person only, and never sends them back.
     const page = await send(address)
-      .then((response) => response.text())
+      .then(({ text }) => text)
       .catch((error) => {
         // Many Portals send to their own sign-in page.
-        if (error instanceof Problem) return '';
+        if (error.code >= 300 && error.code < 400) return '';
         throw error;
       });
     if (/invalid client_id/i.test(page))
@@ -300,13 +397,12 @@ export async function checkRealPortal(
       redirect_uri: redirectUri,
       code_verifier: verifier,
     };
-    const given = await tokens(form);
+    const given = await tokens(name, form);
     if (!given.refresh_token)
       throw new Problem(
         'le Portal ne donne pas de jeton de rafraîchissement',
         'vérifier que l’application est enregistrée pour un navigateur, avec OAuth 2.0',
       );
-    held.set(name, given.refresh_token);
     return given;
   }
 
@@ -389,9 +485,9 @@ export async function checkRealPortal(
       );
     else
       await check('Couche', async () => {
-        if (!/\/(?:Map|Feature)Server\/\d+$/i.test(layer))
+        if (!isLayerAddress(layer))
           throw new Problem(
-            'LAYER_URL ne finit pas par le numéro de la couche',
+            'ce n’est pas l’adresse https d’une couche, avec son numéro à la fin',
             'écrire par exemple …/FeatureServer/0',
           );
         // Only then is the token sent, as in the application.
@@ -439,13 +535,14 @@ export async function checkRealPortal(
           'l’organisation n’a pas de service d’impression',
           'en déclarer un dans les services utilitaires du Portal, ou donner PRINT_URL',
         );
-      if (!isUnder(task, lists))
+      if (!isPlainAddress(task) || !isUnder(task, lists))
         throw new Problem(
-          `le service d’impression (${new URL(task).origin}) n’est pas sous TRUSTED_URLS`,
+          `le service d’impression (${new URL(task).origin}) n’est pas une adresse https sous TRUSTED_URLS`,
           'ajouter son serveur à TRUSTED_URLS s’il est à vous, ou en choisir un autre : il reçoit le jeton de la personne',
         );
       await checkPreflight(task);
-      const { json } = await ask(task, { token });
+      const { json, headers } = await ask(task, { token });
+      checkOrigin(headers);
       const parameter = (name) => arrayOf(json.parameters).find((one) => one?.name === name);
       const choices = (name) => arrayOf(parameter(name)?.choiceList).map(String);
       if (!parameter('Web_Map_as_JSON'))
@@ -472,12 +569,10 @@ export async function checkRealPortal(
     if (!answers) return say('pas essayé', 'La suite', 'le Portal ne répond pas comme prévu');
     await check('Origine', async () => {
       await checkPreflight(`${rest}/portals/self`);
-      // Without a code: always refused. Only its headers count.
-      const { headers } = await send(`${rest}/oauth2/token`, {
-        method: 'POST',
-        body: new URLSearchParams({ f: 'json', client_id: client }),
-      });
-      checkOrigin(headers);
+      // Without a token nor a code: they may be refused. Only their headers count.
+      checkOrigin((await send(`${rest}/portals/self?f=json`)).headers);
+      const body = new URLSearchParams({ f: 'json', client_id: client });
+      checkOrigin((await send(`${rest}/oauth2/token`, { method: 'POST', body })).headers);
       return { text: `les pages de ${app} peuvent lire le Portal` };
     });
 
@@ -548,12 +643,11 @@ export async function checkRealPortal(
     if (!both) return say('pas essayé', 'Révocation', 'il faut deux connexions qui se renouvellent');
     // What signing out of the application does, while a job of the same person goes on.
     const isRevoked = await check('Révocation de la première', async () => {
-      await revoke('first');
+      await revoke(held.get('first'));
       const isAlive = await renew('first').then(
         () => true,
         (error) => {
-          if (error instanceof Problem && error.code >= 400 && error.code < 500 && error.code !== 429)
-            return false;
+          if (isRefusal(error)) return false;
           throw error;
         },
       );
@@ -562,7 +656,6 @@ export async function checkRealPortal(
           'elle fonctionne encore après sa révocation',
           'le signaler : la déconnexion ne ferme pas la session',
         );
-      held.delete('first');
       return { text: 'elle ne fonctionne plus' };
     });
     if (!isRevoked)
@@ -572,7 +665,7 @@ export async function checkRealPortal(
         const { access_token: token } = await renew('second');
         await readPerson(token);
       } catch (error) {
-        if (!(error instanceof Problem) || !error.code) throw error;
+        if (!isRefusal(error)) throw error;
         throw new Problem(
           'elle est tombée avec la première',
           'le signaler : se déconnecter de MapStudio arrêtera un travail long en cours',
@@ -586,14 +679,16 @@ export async function checkRealPortal(
     await run();
   } finally {
     // Even after an interruption, whose signal must not stop this.
-    for (const name of held.keys())
-      await revoke(name, new AbortController().signal).catch(() =>
-        say(
-          'à savoir',
-          'Fin',
-          'une connexion de cet essai n’a pas pu être fermée ; elle finira seule',
-          'pour la fermer tout de suite : se déconnecter du Portal, puis y retirer l’accès de l’application',
-        ),
+    const ends = await Promise.allSettled([...alive].map((token) => revoke(token, whole)));
+    const isLeft = ends.some(({ status }) => status === 'rejected');
+    if (isLeft || isLost)
+      say(
+        'à savoir',
+        'Fin',
+        isLeft
+          ? 'une connexion de cet essai n’a pas pu être fermée ; elle finira seule, en 10 heures au plus'
+          : 'une réponse du Portal s’est perdue : une connexion est peut-être restée ouverte ; elle finira seule, en 10 heures au plus',
+        'pour ne pas attendre, la personne qui administre le Portal peut y supprimer l’application, puis en enregistrer une autre, avec un nouvel identifiant ; ne pas le faire si MapStudio se sert déjà de celle-ci',
       );
   }
   return finish();
@@ -636,7 +731,11 @@ async function receive({ redirectUri, state }, shown, signal) {
 
 async function main() {
   const stop = new AbortController();
-  process.once('SIGINT', () => stop.abort());
+  // Each time: a second Ctrl+C must not cut the revocation, which has its own limit.
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => stop.abort());
+  stop.signal.addEventListener('abort', () =>
+    console.log('\nInterruption reçue : fermeture des connexions, 20 secondes au plus.'),
+  );
   const open = async (request) => {
     const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(SIGN_IN_MS)]);
     const show = (then) =>
@@ -659,7 +758,17 @@ async function main() {
       lines.on('SIGINT', () => stop.abort());
       lines.on('close', () => setImmediate(() => stop.abort()).unref());
       try {
-        return (await lines.question('Adresse : ', { signal })).trim();
+        return await new Promise((resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+          // Not `question`: it would lose a line pasted along with a blank one.
+          lines.on('line', (line) => {
+            if (line.trim()) return resolve(line.trim());
+            console.log('Rien n’a été collé. Copiez l’adresse entière de la barre du navigateur.');
+            lines.prompt();
+          });
+          lines.setPrompt('Adresse : ');
+          lines.prompt();
+        });
       } finally {
         lines.removeAllListeners('close').close();
       }
