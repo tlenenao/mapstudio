@@ -52,7 +52,9 @@ test.each(Object.keys(TYPES))('%s: clean in every skin, below and beside', (type
     }
 });
 test('a picture is laid at its size, mixed with the page', () => {
-  const symbol = { type: 'picture', columns: 2, rows: 1, pixels: '/wAA/wAAAAA=', opacity: 0.5 } as const;
+  const outline = 'M0,0H0.085V0.085H0Z';
+  const picture = { type: 'picture', columns: 2, rows: 1, pixels: '/wAA/wAAAAA=', outline } as const;
+  const symbol = { ...picture, opacity: 0.5 };
   const legends: Legend[] = [
     { title: 'Sites', layer: 'Sites', entries: [{ kind: 'swatch', label: '', symbol }] },
   ];
@@ -71,7 +73,7 @@ test('a picture is laid at its size, mixed with the page', () => {
   expect([width, height]).toEqual([expect.closeTo(0.169, 3), expect.closeTo(0.085, 3)]);
   // The empty dot is cut: over a coloured shape, its white would be seen.
   const clip = image?.attributes['clip-path'];
-  expect(clip).toBe("path('M0,0H0.085V0.085H0Z')");
+  expect(clip).toBe(`path('${outline}')`);
   for (const other of ["path('M0,0')url(#a)", 'url(#a)', "path('M0,0');fill:url(#a)"])
     expect(
       svgNodeSchema.safeParse({ ...image, attributes: { ...image?.attributes, 'clip-path': other } }).success,

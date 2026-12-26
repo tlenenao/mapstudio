@@ -7,6 +7,7 @@ import { getCIMSymbolSize, scaleCIMSymbolTo } from '@arcgis/core/symbols/support
 import { fromJSON } from '@arcgis/core/symbols/support/jsonUtils.js';
 import { renderPreviewHTML } from '@arcgis/core/symbols/support/symbolUtils.js';
 import { MAX_PICTURE_SIDE, PICTURE_DOTS, type SymbolPicture } from '@mapstudio/core';
+import { outlineOf } from './outline.ts';
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null;
@@ -96,7 +97,8 @@ async function drawn(
   context.drawImage(image, 0, 0, columns, rows);
   const { data } = context.getImageData(0, 0, columns, rows);
   if (data.every((byte, i) => i % 4 !== 3 || byte === 0)) throw new Error('nothing drawn');
-  return { type: 'picture', columns, rows, pixels: new Uint8Array(data).toBase64() };
+  const outline = outlineOf(columns, rows, data);
+  return { type: 'picture', columns, rows, pixels: new Uint8Array(data).toBase64(), outline };
 }
 
 /**

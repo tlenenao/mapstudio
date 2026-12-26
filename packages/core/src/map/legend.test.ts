@@ -195,7 +195,7 @@ test('a layer that is not drawn has no legend, one that cannot be read has its n
 });
 
 // A red dot, then nothing.
-const PICTURE = { type: 'picture', columns: 2, rows: 1, pixels: '/wAA/wAAAAA=' };
+const PICTURE = { type: 'picture', columns: 2, rows: 1, pixels: '/wAA/wAAAAA=', outline: '' };
 const readDrawing = (original: unknown) =>
   legendOf(
     { setting: { ...withRenderer(LIMITS_10_20_40), style: null }, facts: ZONES, original },
