@@ -628,6 +628,21 @@ test.each(FIXABLE)('the proposed fix of %s removes it', (rule, page) => {
   expect(after).toEqual([]);
 });
 
+test.each(FIXABLE)('on the second page, %s is found and fixed there only', (_, alone) => {
+  const { definition, document } = alone;
+  const first = { id: 'page-0', blocks: [kpiBlock('c', inSlot('hero')), kpiBlock('d', inSlot('hero', 1))] };
+  const page = {
+    ...{ ...alone, page: 1 },
+    definition: { ...definition, pages: [first, ...definition.pages] },
+    document: { ...document, pages: [...input(first.blocks).document.pages, ...document.pages] },
+  };
+  expect(checkPage(page)).toEqual(checkPage(alone));
+  const [finding] = checkPage(alone);
+  const fixed = (one: CheckInput) =>
+    produce(one.definition, (draft) => fixOf(finding as Finding, one)?.(draft)).pages;
+  expect(fixed(page)).toEqual([first, ...fixed(alone)]);
+});
+
 test('no fix is proposed when it would not help, or would cost something else', () => {
   const fixes = (page: CheckInput) =>
     checkPage(page).map((finding) => [finding.rule, fixOf(finding, page) !== null]);

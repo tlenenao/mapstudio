@@ -472,6 +472,46 @@ test('a print goes in a body: its map holds the tokens of the layers', async () 
   });
   expect(request.mock.calls[0]?.[1]).toMatchObject({ method: 'post' });
 });
+test('only the servers of the settings get a token in a printed map, that of now', async () => {
+  const foreign = 'https://foreign.example/server/rest/services/B/FeatureServer/0';
+  const map = {
+    operationalLayers: [
+      { url: LAYER, token: 'before' },
+      { url: `${foreign}?token=before&a=1`, token: 'before' },
+      {
+        styleUrl: `${foreign}/root.json`,
+        additionalTokens: [{ url: LAYER, token: 'before' }, { token: 'before' }],
+      },
+      { url: LAYER, title: 'without' },
+      { url: OPEN, token: 'before' },
+      { url: `${LAYER}?Token=before&a=1#token=before`, Token: 'before' },
+      { url: foreign, styleUrl: LAYER, token: 'before' },
+      { url: LAYER, styleUrl: foreign, token: 'before' },
+    ],
+  };
+  const { sdk, auth, request } = sending(['good']);
+  request.mockRejectedValue({ details: { httpStatus: 500 } });
+  const query = { Web_Map_as_JSON: JSON.stringify(map) };
+  const params = {
+    url: 'https://portal.example/server/rest/services/P/GPServer/E/execute',
+    requestOptions: { query },
+  };
+  await expect(signing(sdk, { ...SETUP, auth }, request).before(params)).rejects.toBeDefined();
+  const sent = request.mock.calls[0]?.[1] as { query: typeof query };
+  expect(JSON.parse(sent.query.Web_Map_as_JSON).operationalLayers).toEqual([
+    { url: LAYER, token: 'good' },
+    { url: `${foreign}?a=1` },
+    { styleUrl: `${foreign}/root.json`, additionalTokens: [{ url: LAYER, token: 'good' }, {}] },
+    { url: LAYER, title: 'without' },
+    // A public one is read by the print service without any.
+    { url: OPEN },
+    { url: `${LAYER}?a=1`, Token: 'good' },
+    { url: foreign, styleUrl: LAYER },
+    { url: LAYER, styleUrl: foreign },
+  ]);
+  // What an error of the SDK keeps.
+  expect(JSON.stringify(params)).not.toMatch(/before|good/);
+});
 test('the credential of a service follows the token, for the print', async () => {
   const { auth, sdk, send } = sending(['good', 'next']);
   const service = LAYER.replace('/0', '');

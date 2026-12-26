@@ -11,13 +11,14 @@ import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { crc32 } from 'node:zlib';
 import { chromium } from '@playwright/test';
-import { FORMATS, newDefinition } from '../../packages/core/src/index.ts';
+import { FORMATS, newDefinition, newMapBlock } from '../../packages/core/src/index.ts';
 import { comparePictures, crossCheck } from './cross.mjs';
 import { coloursOf, compare, drawPdf, mapColoursOf, operatorsOf, pictureOf, readPdf } from './fidelity.mjs';
 import { readReferences } from './fixtures.mjs';
 import { heaviestParts, joinDuring } from './join.mjs';
 import {
   crossesOf,
+  fourMaps,
   gapsOf,
   gradientMap,
   heavyMap,
@@ -83,10 +84,7 @@ async function post(who, path, body, type = 'application/json') {
 const ids = {};
 // A file shows only the maps of its infographic: here, those of the references and of `manyMaps`.
 const maps = ['map', 'plain', 'turned', 'one', 'two', ...Array.from({ length: 20 }, (_, i) => `many-${i}`)];
-const blocks = maps.map((id, order) => ({
-  ...{ id, mode: 'auto', alt: null, type: 'map', webmap: null, style: null, extent: 'auto' },
-  placement: { mode: 'grid', slot: 'main', order, span: null },
-}));
+const blocks = maps.map((id, order) => newMapBlock(id, { mode: 'grid', slot: 'main', order, span: null }));
 const drawn = { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks }] };
 for (const who of ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth']) {
   const definition = JSON.stringify({ definition: drawn, layout: null });
@@ -720,6 +718,24 @@ try {
     await check(`memory, two A3 for a printer with ${label} at once`, PRINTER_LIMITS, async () =>
       printing(await withMaps(heavy, ({ rect }) => heavyMap(rect, points, noise)), null),
     );
+  // What the page to export allows at most: four maps as large as an A3, each a picture of 300 dpi that weighs 6 MB.
+  const four = await withMaps(fourMaps(heavy), ({ rect }) => heavyMap(rect, 4961 * 3508, 2.07e6));
+  for (const output of ['pdf', 'png'])
+    await check(
+      `memory, two A3 ${output} with four maps of 6 MB at once`,
+      '300 and 1536 MB, 60 s',
+      async () => {
+        const answers = await twoAtOnce(four, output);
+        const [server, render] = ['server', 'render'].map((service) => Math.round(peakOf(service)));
+        const seconds = Math.max(...answers.map((answer) => answer.seconds));
+        const figures = `service ${server} MB, renderer ${render} MB, ${seconds.toFixed(1)} s`;
+        assert.ok(server < 300 && render < 1536 && seconds < 60, figures);
+        return figures;
+      },
+    );
+  await check('memory, two A3 for a printer with four maps of 6 MB at once', PRINTER_LIMITS, () =>
+    printing(four, null),
+  );
   // A joining takes the place of an export: there is never more than one beside it.
   await check(
     'memory, the heaviest files joined beside an A3 for a printer with 40 MB of maps',

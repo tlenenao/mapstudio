@@ -65,12 +65,21 @@ test('the next page of the list', async () => {
   const fetch = vi.fn(async () =>
     Response.json({
       items: [
-        { id: ID, title: 'a', format: 'a4-portrait', revision: 1, updatedAt: '2026-01-01T00:00:00.000Z' },
+        {
+          ...{
+            id: ID,
+            title: 'a',
+            format: 'a4-portrait',
+            revision: 1,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+          ...{ access: 'own', owner: 'demo', shared: false },
+        },
       ],
     }),
   );
   const api = createApiClient({ auth: setup().auth, fetch, tab: TAB });
-  expect(await api.list('2026-01-02T00:00:00.000Z')).toHaveLength(1);
+  expect(await api.list({ before: '2026-01-02T00:00:00.000Z' })).toHaveLength(1);
   expect(fetch).toHaveBeenCalledWith(
     '/api/definitions?before=2026-01-02T00%3A00%3A00.000Z',
     expect.anything(),
@@ -183,7 +192,10 @@ test.each([
   [0, 'unavailable'],
 ])('a definition of version %i', async (schemaVersion, code) => {
   const definition = { ...newDefinition('page-1'), schemaVersion } as unknown as Definition;
-  const record = { id: ID, revision: 1, updatedAt: '2026-01-01T00:00:00.000Z', definition, layout: null };
+  const record = {
+    ...{ id: ID, revision: 1, updatedAt: '2026-01-01T00:00:00.000Z', definition, layout: null },
+    ...{ access: 'own', owner: 'demo', editor: null, editingSince: null },
+  };
   await expect(answering(() => Response.json(record)).read(ID)).rejects.toMatchObject({ code });
 });
 // A renewal takes seconds, and the page is going away.
@@ -218,9 +230,9 @@ test('after a failed creation, what may exist all the same', () => {
 const toExport: ExportRequest = {
   output: 'pdf',
   document: {
-    ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
-    pages: [{ format: 'square', blocks: [] }],
-    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 3 },
+    ...{ version: 2, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
+    pages: [{ title: 'Page 1', format: 'square', blocks: [] }],
+    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 3, sources: [], dataDate: null },
   },
 };
 const fileOf = (type = 'application/pdf', body: BodyInit = '%PDF-') =>

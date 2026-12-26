@@ -16,6 +16,7 @@ import {
   slotIdSchema,
   textRoleSchema,
 } from '../schema/index.ts';
+import { newMapBlock } from '../style/index.ts';
 import {
   blocksOfSlot,
   GRID_TEMPLATE,
@@ -368,7 +369,7 @@ const randomPage = (seed: number): Page => {
     { type: 'text', role: 'body', text: [] },
     { type: 'kpi', kind: 'figure', target: null, data, label: null },
     { type: 'chart', kind: 'bar', data, options: neutralOptions(), title: null },
-    { type: 'map', webmap: null, style: null, extent: 'auto' },
+    newMapBlock('map', { mode: 'grid', slot: 'main', order: 0, span: null }),
     {
       type: 'table',
       title: null,

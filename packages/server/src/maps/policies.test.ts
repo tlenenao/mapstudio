@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { DEFAULT_THEME, type Definition, type LayerPolicy, newDefinition } from '@mapstudio/core';
+import {
+  DEFAULT_THEME,
+  type Definition,
+  type LayerPolicy,
+  newDefinition,
+  newMapBlock,
+} from '@mapstudio/core';
 import { sql } from 'kysely';
 import { afterEach, expect, test, vi } from 'vitest';
 import { describeWithDatabase, useDatabase } from '../testing/database.ts';
@@ -22,12 +28,12 @@ const indicator = (changes: object = {}) => ({
   ...{ entityFields: {}, dimensions: [], unit: '', decimals: 0, additivity: 'sum', direction: 'neutral' },
   ...{ disclosureThreshold: 5, ...changes },
 });
-const block = (webmap: string | null) => ({
-  ...{ id: 'map-1', mode: 'auto', alt: null, type: 'map', webmap, style: null, extent: 'auto' },
-  placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+const block = (webmap: string | null) =>
+  newMapBlock('map-1', { mode: 'grid', slot: 'main', order: 0, span: null }, webmap);
+const withMap = (webmap: string | null): Definition => ({
+  ...newDefinition('page-1'),
+  pages: [{ id: 'page-1', blocks: [block(webmap)] }],
 });
-const withMap = (webmap: string | null): Definition =>
-  ({ ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks: [block(webmap)] }] }) as Definition;
 const addMap = (webmap: string, baseRevision: number) =>
   retitle('', baseRevision, {
     label: 'Ajouter une carte',
@@ -79,9 +85,9 @@ describeWithDatabase('the policies of the layers', () => {
         payload: JSON.stringify({
           output: 'pdf',
           document: {
-            ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
-            pages: [{ format: 'square', blocks }],
-            metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision },
+            ...{ version: 2, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
+            pages: [{ title: 'Page 1', format: 'square', blocks }],
+            metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision, sources: [], dataDate: null },
           },
         }),
       })
@@ -212,6 +218,12 @@ describeWithDatabase('the policies of the layers', () => {
     expect(await exported(reader, await made('repairs@1'))).toEqual(
       refused({ kind: 'protected', layer: 'one' }),
     );
+    // Raised, then retired: a page on a version without a threshold is protected too.
+    await publish(dana, indicator({ version: 3 }), 'indicator');
+    await dana('POST', '/api/catalogue/indicator/repairs/retire', { base: 3, retired: true });
+    expect(await exported(reader, await made('repairs@2'))).toEqual(
+      refused({ kind: 'protected', layer: 'one' }),
+    );
   });
   test('an indicator that cannot be read may protect any layer: no export of a map, and no work is lost', async () => {
     await publish(dana, indicator(), 'indicator');
@@ -292,9 +304,10 @@ describeWithDatabase('the policies of the layers', () => {
     const many = await reader('PATCH', url, retitle('', 2, { patches: patches(maps(4, 100)) }));
     expect(many).toMatchObject({ status: 422, body: fifth });
     expect(asked).toBeLessThanOrEqual(4);
-    // One without a web map draws nothing.
-    const empty = [{ ...block(null), id: 'empty' }];
-    expect((await reader('PATCH', url, retitle('', 2, { patches: patches(empty) }))).status).toBe(200);
+    // A blank one counts too.
+    const blank = (from: number, count: number) => maps(from, count).map((one) => ({ ...one, webmap: null }));
+    const one = await reader('PATCH', url, retitle('', 2, { patches: patches(blank(4, 1)) }));
+    expect(one).toMatchObject({ status: 422, body: fifth });
 
     // Written before this limit, or copied.
     const { body } = await reader('POST', '/api/definitions', {
@@ -313,6 +326,20 @@ describeWithDatabase('the policies of the layers', () => {
     expect((await exported(reader, old, 3)).status).toBe(422);
     expect((await reader('PATCH', old, retitle('', 3, { patches: remove }))).status).toBe(200);
     expect((await exported(reader, old, 4)).status).toBe(200);
+
+    // The same with blank ones: it opens, can be changed, and is exported once repaired.
+    const { body: made } = await reader('POST', '/api/definitions', {
+      definition: { ...newDefinition('page-1'), pages: [{ id: 'page-1', blocks: blank(0, 5) }] },
+      layout: null,
+    });
+    const five = `/api/definitions/${made.id}`;
+    await reader('PUT', `${five}/lock`, {});
+    expect((await reader('GET', five)).status).toBe(200);
+    expect(await exported(reader, five)).toMatchObject({ status: 422, body: { ...fifth, block: 'map-4' } });
+    const turned = [{ op: 'replace', path: '/pages/0/blocks/0/rotation', value: 10 }];
+    expect((await reader('PATCH', five, retitle('', 1, { patches: turned }))).status).toBe(200);
+    expect((await reader('PATCH', five, retitle('', 2, { patches: remove }))).status).toBe(200);
+    expect((await exported(reader, five, 3)).status).toBe(200);
   });
   test('an infographic without a map asks nothing of the Portal', async () => {
     let asked = 0;
@@ -328,9 +355,9 @@ describeWithDatabase('the policies of the layers', () => {
   });
 
   const documentWith = (blocks: object[]) => ({
-    ...{ version: 1, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
-    pages: [{ format: 'square', blocks }],
-    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1 },
+    ...{ version: 2, title: 'Titre', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
+    pages: [{ title: 'Page 1', format: 'square', blocks }],
+    metadata: { author: '', date: '2026-01-15T10:00:00.000Z', revision: 1, sources: [], dataDate: null },
   });
   const freeze = (url: string, blocks: object[] = []) =>
     reader('POST', `${url}/editions`, { name: 'Janvier', results: [], document: documentWith(blocks) });

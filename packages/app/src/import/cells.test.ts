@@ -181,12 +181,12 @@ test('texts can be stored, and what cannot be read stays visible', () => {
   expect(cleanText('Été 🚲')).toBe('Été 🚲');
 });
 
-test('a sheet keeps 500 rows and 20 columns, and tells the rest', () => {
-  const rows = Array.from({ length: 501 }, (_, row) =>
+test('a sheet keeps 500 rows under their names and 20 columns, and tells the rest', () => {
+  const rows = Array.from({ length: 502 }, (_, row) =>
     Array.from({ length: 21 }, (_, column) => row + column),
   );
-  const sheet = sheetOf('Feuille', rows, { rows: 501, columns: 21 });
-  expect([sheet.rows.length, sheet.rows[0]?.length, sheet.cut]).toEqual([500, 20, { rows: 1, columns: 1 }]);
+  const sheet = sheetOf('Feuille', rows, { rows: 502, columns: 21 });
+  expect([sheet.rows.length, sheet.rows[0]?.length, sheet.cut]).toEqual([501, 20, { rows: 1, columns: 1 }]);
   expect(withinLimits(sheet)).toBe(true);
 });
 test('a sheet is a rectangle of cells that can be stored', () => {

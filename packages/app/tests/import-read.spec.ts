@@ -141,6 +141,14 @@ test('percentages, codes, durations, and what is lost', async ({ page }) => {
   // A percentage is no header.
   expect(await ambiguous(share + year)).toEqual([0]);
 });
+test('beside texts, a percentage keeps its sign', async ({ page }) => {
+  const styles = '<cellXfs><xf numFmtId="0"/><xf numFmtId="10"/></cellXfs>';
+  const a =
+    '<row><c s="1"><v>0.125</v></c></row><row/><row><c t="inlineStr"><is><t>n.d.</t></is></c></row><row><c><v>5</v></c></row>';
+  expect(await sheetsOf(page, { sheets: { a }, styles })).toMatchObject([
+    { rows: [[12.5], ['n.d.'], [5]], texts: [['12,5 %'], ['n.d.'], [5]], ambiguous: [0] },
+  ]);
+});
 test('a format that is not applied is told', async ({ page }) => {
   const formats = ['00\\-000', '0# ## ## ## ##', '[&lt;1]0%;0'];
   const styles =
@@ -203,9 +211,11 @@ test('a file that is gone, and a Worker that does not load', async ({ page }, in
   await page.route(/read\.worker/, (route) => route.fulfill({ status: 404, body: '' }));
   expect(await codeOf()).toBe('unavailable');
 });
-test('501 rows, 21 columns and 21 sheets', async ({ page }) => {
+test('502 rows, 21 columns and 21 sheets: the first row may hold the names of the columns', async ({
+  page,
+}) => {
   const row = `<row>${'<c><v>1</v></c>'.repeat(21)}</row>`;
-  const names = Array.from({ length: 21 }, (_, i) => [`f${i}`, i ? row : row.repeat(501)]);
+  const names = Array.from({ length: 21 }, (_, i) => [`f${i}`, i ? row : row.repeat(502)]);
   const found = (await read(page, zip(workbook({ sheets: Object.fromEntries(names) })))) as {
     sheets: Sheet[];
     leftOut: number;
@@ -213,7 +223,7 @@ test('501 rows, 21 columns and 21 sheets', async ({ page }) => {
   expect([found.sheets.length, found.leftOut]).toEqual([20, 1]);
   const [first] = found.sheets;
   expect([first?.rows.length, first?.rows[0]?.length, first?.cut]).toEqual([
-    500,
+    501,
     20,
     { rows: 1, columns: 1 },
   ]);

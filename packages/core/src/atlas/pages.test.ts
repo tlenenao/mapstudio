@@ -16,6 +16,7 @@ import {
   newDefinition,
   parseDefinition,
 } from '../schema/index.ts';
+import { newMapBlock } from '../style/index.ts';
 import { capacityOf, entityDefinition, numbered, type ServiceWords, serviceDefinition } from './pages.ts';
 import type { AtlasPage } from './plan.ts';
 
@@ -170,8 +171,7 @@ test('an entity without a readable name is named by its code', () => {
 
 test('each map is framed on the entity, and the other blocks stay', () => {
   const map = (id: string): Block => ({
-    ...{ id, mode: 'auto', alt: null, type: 'map', webmap: 'a'.repeat(32), style: null },
-    placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+    ...newMapBlock(id, { mode: 'grid', slot: 'main', order: 0, span: null }, 'a'.repeat(32)),
     extent: { x: 1, y: 2, wkid: 3857, scale: 25_000 },
   });
   const base = baseOf({ pages: [{ id: 'page-1', blocks: [title, map('a'), map('b')] }] });
@@ -349,9 +349,10 @@ const shapeOf = (id: string): ComputedBlock => ({
 const file = (id: string, type: 'application/pdf' | 'image/svg+xml') => ({ id, type, base64: 'AAAA' });
 // Identifiers too long for a prefix, and short ones that look like their ranks.
 const DOCUMENT: ComputedDocument = freeze({
-  ...{ version: 1, title: 'Atlas', language: 'fr', bleed: 3, theme: DEFAULT_THEME },
+  ...{ version: 2, title: 'Atlas', language: 'fr', bleed: 3, theme: DEFAULT_THEME },
   pages: [
     {
+      title: 'Page 1',
       format: 'a4-portrait',
       blocks: [
         shapeOf(LONG),
@@ -368,7 +369,7 @@ const DOCUMENT: ComputedDocument = freeze({
     file(LONG, 'application/pdf'),
     file('svg-2', 'image/svg+xml'),
   ],
-  metadata: { author: '', date: '2026-01-15T00:00:00Z', revision: 1 },
+  metadata: { author: '', date: '2026-01-15T00:00:00Z', revision: 1, sources: [], dataDate: null },
 });
 
 test('ten numbered pages share no identifier, and each map keeps its files', () => {
@@ -402,7 +403,9 @@ test('a map without files stays without', () => {
   const empty = { ...content, files: { pdf: null, svg: null } } as ComputedBlock['content'];
   const document: ComputedDocument = {
     ...DOCUMENT,
-    pages: [{ format: 'a4-portrait', blocks: [{ ...mapOf('map', 'a', 'b'), content: empty }] }],
+    pages: [
+      { title: 'Page 1', format: 'a4-portrait', blocks: [{ ...mapOf('map', 'a', 'b'), content: empty }] },
+    ],
     files: [],
   };
   expect(numbered(document, 1).pages[0]?.blocks[0]).toMatchObject({ id: 'p1-map', content: empty });

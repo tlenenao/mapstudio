@@ -65,7 +65,9 @@ function write(
     dimensions: [],
     ...indicator,
   } as unknown as Indicator;
-  const versions = new Map([['repairs@1', { status: 'ready' as const, indicator: one, retired: false }]]);
+  const versions = new Map([
+    ['repairs@1', { status: 'ready' as const, indicator: one, retired: false, isRaised: false }],
+  ]);
   const { texts, facts, said } = autoTexts(definition, blocks, results, {
     ...{ versions, subjects: [], entityName: definition.parameters.entity && entityName },
   });

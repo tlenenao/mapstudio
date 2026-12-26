@@ -68,6 +68,13 @@ describe('refuses, with the reason', () => {
     ['a use of nothing', 'external', [raw('use', { href: '#constructor' })]],
     ['a use without an address', 'external', [raw('use')]],
     ['an external paint', 'external', [path({ fill: 'url(https://data.example/a#b)' })]],
+    ['an external background', 'external', [path({ style: 'background:url(https://data.example/a.png)' })]],
+    [
+      'an external background image',
+      'external',
+      [path({ style: "background-image: url( 'https://data.example/a.png')" })],
+    ],
+    ['an external filter', 'external', [path({ filter: 'url(https://data.example/a.svg#b)' })]],
     ['an external sheet', 'external', [raw('style', {}, ['@import url(https://data.example/a.css);'])]],
     ['a gradient', 'gradient', [raw('linearGradient', { id: 'a' }), path({ fill: 'url(#a)' })]],
     [
@@ -181,10 +188,11 @@ describe('limits', () => {
   });
   test('as many levels as a page can hold', () => {
     const documentOf = (drawing: SvgNode) => ({
-      ...{ version: 1, title: 'A', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
-      metadata: { author: '', date: '2025-01-15T10:20:30.000Z', revision: 1 },
+      ...{ version: 2, title: 'A', language: 'fr', bleed: 0, theme: DEFAULT_THEME, files: [] },
+      metadata: { author: '', date: '2025-01-15T10:20:30.000Z', revision: 1, sources: [], dataDate: null },
       pages: [
         {
+          title: 'Page 1',
           format: 'a4-portrait',
           blocks: [
             {

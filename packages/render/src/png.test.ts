@@ -51,7 +51,7 @@ test.each([
   const pdf = await pdfOf(...sheet);
   const png = await pdfToPng(pdf, document, signal);
   const { args, input } = await read();
-  // Holds the maps, which are read only in their own thread.
+  // Holds the maps, which are read only in their own process.
   expect(input.equals(pdf)).toBe(true);
   expect(args).toEqual(
     expect.arrayContaining([

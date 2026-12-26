@@ -1,4 +1,5 @@
 import type { LayerFacts, MapExtent } from '@mapstudio/core';
+import { neutralLayer } from '@mapstudio/core';
 import type { MapState, OpenMap } from '@mapstudio/map';
 import { expect, test, vi } from 'vitest';
 import type { Calm } from './calm.ts';
@@ -27,6 +28,10 @@ function liveWith(count: number) {
     moved: new Map<string, (extent: MapExtent) => void>(),
     /** By name: their browser has stopped drawing them. */
     lost: new Set<string>(),
+    /** By name, the pictures of its legend that come after it. */
+    symbols: new Map<string, Promise<void>>(),
+    /** By name, what it credits where it is. */
+    credits: new Map<string, (state: MapState) => string[]>(),
     opened: () => [...open.values()],
     most: () => most,
     /** The person starts something, until what it returns is called. */
@@ -60,22 +65,26 @@ function liveWith(count: number) {
       throw error;
     }
     return {
-      update: async () => void calls.push(`update ${name}`),
+      update: async (next) => {
+        calls.push(`update ${name}`);
+        if (world.fails.has(name)) throw world.fails.get(name);
+        state = next;
+      },
       extent: () => EXTENT,
       movable: (listener) => {
         if (listener) world.moved.set(name, listener);
         else world.moved.delete(name);
       },
       layers: () => [{ title: 'Zones', problem: world.lacking.get(name) ?? null }] as unknown as LayerFacts[],
+      background: () => [],
       hasBackground: () => true,
       isLost: () => world.lost.has(name),
       settle: () => void calls.push(`settle ${name}`),
-      ...{
-        original: () => null,
-        symbols: async () => {},
-        printFacts: () => ({}) as never,
-        attributions: () => [],
-      },
+      ...{ original: () => null, printFacts: () => ({}) as never },
+      attributions: () => world.credits.get(name)?.(state) ?? [],
+      home: () => null,
+      written: () => '',
+      symbols: async () => world.symbols.get(name),
       picture: async () => {
         calls.push(`picture ${name}`);
         return new Blob([name]);
@@ -86,7 +95,7 @@ function liveWith(count: number) {
       },
     };
   };
-  const live = createLive({ maps: { openMap }, calm });
+  const live = createLive({ maps: { openMap }, calm, composed: async () => {} });
   const names = ['a', 'b', 'c', 'd'].slice(0, count);
   const places = { live: { style: {} }, picture: { style: {} } } as Places;
   const show = (name: string, changes: Partial<Place> = {}, zoom = 1) =>
@@ -109,6 +118,20 @@ test('never more than two live maps, the oldest one becomes a picture', async ()
   expect(live.pictureOf('a')).not.toBeNull();
   // The two, and the one that is being photographed.
   expect(most()).toBeLessThanOrEqual(3);
+});
+test('the pictures of a legend that come late change what a live map says, and are waited for', async () => {
+  const { live, credits, symbols } = liveWith(1);
+  const gate = Promise.withResolvers<void>();
+  symbols.set('a', gate.promise);
+  await live.activate('a');
+  expect([live.shownOf('a').isLive, live.dataOf('a')?.isStale]).toEqual([true, true]);
+  credits.set('a', () => ['whole']);
+  const told = vi.fn();
+  live.subscribe(told);
+  gate.resolve();
+  await settled();
+  expect(live.seen().get('a')?.attributions).toEqual(['whole']);
+  expect([told.mock.calls.length, live.dataOf('a')?.isStale]).toEqual([1, false]);
 });
 test('a gesture stops what is next, not what has begun', async () => {
   const { live, show, calls, gesture, gates } = liveWith(2);
@@ -171,14 +194,13 @@ test('the map that is chosen does not wait for the pictures', async () => {
   expect(live.shownOf('a')).toMatchObject({ problem: null });
   expect(live.pictureOf('a')).not.toBeNull();
 });
-test('a failure is told once, keeps the picture, and is tried again only when asked', async () => {
+test('a failure is told once, keeps the picture of the same place, and is tried again only when asked', async () => {
   const { live, show, fails, calls } = liveWith(1);
   await settled();
   const before = live.pictureOf('a');
   fails.set('a', { code: 'not-found' });
-  show('a', { widthMm: 120 });
-  await settled();
-  show('a', { widthMm: 120 });
+  await live.reopen('a');
+  show('a');
   await settled();
   expect(live.shownOf('a')).toMatchObject({ problem: 'not-found', picture: before });
   expect(calls.filter((call) => call === 'open a')).toHaveLength(2);
@@ -371,4 +393,79 @@ test('the picture of a map that was live is taken again at the size of the paper
     'picture a',
     'close a',
   ]);
+});
+test('a map that makes the page change is photographed once, at its last size', async () => {
+  const { live, show, calls } = liveWith(0);
+  // The page makes room for a legend as soon as it knows of it.
+  live.subscribe(() => live.seen().has('a') && show('a', { heightMm: 40 }));
+  show('a');
+  await settled();
+  expect(live.pictureOf('a')).not.toBeNull();
+  expect(calls).toEqual(['open a', 'update a', 'picture a', 'close a']);
+  const seen = live.seen();
+  // Nothing new to compose with.
+  await live.activate('a');
+  expect(live.seen()).toBe(seen);
+  // Another web map: what the first one said is forgotten.
+  show('a', { webmap: 'z'.repeat(32) });
+  expect(live.seen().has('a')).toBe(false);
+});
+test.each(['picture', 'live'])(
+  'a %s never stays at a place that is no longer the one of the page',
+  async (kind) => {
+    const { live, show, fails, opened } = liveWith(1);
+    await settled();
+    if (kind === 'live') await live.activate('a');
+    fails.set('a', { code: 'unreachable' });
+    show('a', { extent: EXTENT });
+    expect(live.pictureOf('a')).toBeNull();
+    await settled();
+    expect(live.shownOf('a')).toMatchObject({ picture: null, isLive: false, problem: 'unreachable' });
+    expect(opened()).toEqual([]);
+  },
+);
+test.each(['picture', 'live'])('a %s whose credit changes its own scale comes to rest', async (kind) => {
+  const { live, show, credits, calls } = liveWith(0);
+  // Shown in a high frame only, where its credit makes the frame lower.
+  credits.set('a', (state) => ((state as Place).heightMm > 50 ? ['Base', 'Zones'] : ['Base']));
+  let extent: MapExtent | null = null;
+  const compose = () => {
+    const cited = live.seen().get('a')?.attributions.includes('Zones');
+    show('a', { heightMm: cited ? 40 : 60, extent });
+  };
+  live.subscribe(compose);
+  compose();
+  if (kind === 'live') await live.activate('a');
+  await settled();
+  // As an editor does when something was drawn.
+  for (let i = 0; i < 3; i++) {
+    live.refresh();
+    await settled();
+  }
+  expect(live.seen().get('a')?.attributions).toEqual(['Base', 'Zones']);
+  expect(calls.filter((call) => call === 'update a')).toHaveLength(1);
+  // Elsewhere, it is another list.
+  credits.set('a', () => ['Base']);
+  extent = EXTENT;
+  compose();
+  await settled();
+  live.refresh();
+  expect(live.seen().get('a')?.attributions).toEqual(['Base']);
+});
+test('a style changed keeps the picture before until the next one, another place does not', async () => {
+  const { live, show, gesture } = liveWith(1);
+  await settled();
+  const before = live.pictureOf('a');
+  const release = gesture();
+  const style = { ...neutralLayer('z', null), opacity: 0.5 };
+  show('a', { layers: [style] });
+  await settled();
+  expect(live.pictureOf('a')).toBe(before);
+  release();
+  await settled();
+  expect(live.pictureOf('a')).not.toBe(before);
+  gesture();
+  // Other data: under the name of another entity, it would lie.
+  show('a', { layers: [style], where: { z: '1=1' } });
+  expect(live.pictureOf('a')).toBeNull();
 });

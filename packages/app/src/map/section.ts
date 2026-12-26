@@ -1,0 +1,14 @@
+import type { BlockOf, LayerFacts, LayerPolicy, LayerSetting } from '@mapstudio/core';
+
+/** What each part of the panel gets. */
+export type MapSection = {
+  block: BlockOf<'map'>;
+  /** Null: it is as in the web map. */
+  layer: LayerSetting | null;
+  facts: readonly LayerFacts[];
+  /** The chosen one, among `facts`. */
+  chosen: LayerFacts;
+  policy: LayerPolicy | null;
+  /** One step of undo. The setting of the chosen layer, made if there was none. */
+  onChange: (label: string, recipe: (layer: LayerSetting) => void) => void;
+};

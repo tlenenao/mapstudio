@@ -7,6 +7,7 @@ import {
   layerSettingSchema,
   neutralLayer,
   neutralSpec,
+  newMapBlock,
   type Palette,
   type ProtectedLayer,
   policyProblems,
@@ -86,7 +87,7 @@ function undo(): void {
   for (const listener of undone) listener();
   tell();
 }
-// `LiveMap` asks for no layer yet.
+// The blocks of this page hold no layer.
 const withLayers: Live = {
   ...live,
   show: ((id: string, places, wanted, zoom) =>
@@ -99,9 +100,8 @@ const withLayers: Live = {
 };
 
 const block = (id: string, webmap: string): BlockOf<'map'> => ({
-  ...{ id, type: 'map', mode: 'locked', alt: id, webmap, style: null },
-  extent: { x: -4_000_000, y: 5_000_000, wkid: 3857, scale: 200_000 },
-  placement: { mode: 'grid', slot: 'main', order: 0, span: null },
+  ...newMapBlock(id, { mode: 'grid', slot: 'main', order: 0, span: null }, webmap),
+  ...{ alt: id, extent: { x: -4_000_000, y: 5_000_000, wkid: 3857, scale: 200_000 } },
 });
 const RECT = { x: 0, y: 0, width: 120, height: 80 };
 const PALETTES: readonly Palette[] = [
@@ -218,6 +218,10 @@ function Demo({ webmaps }: { webmaps: readonly [string, string] }) {
               live={withLayers}
               block={block(i === 0 ? 'one' : 'two', webmap)}
               rect={RECT}
+              alt={null}
+              extent={undefined}
+              where={{}}
+              background="#ffffff"
               zoom={1}
               onDone={() => {}}
             />

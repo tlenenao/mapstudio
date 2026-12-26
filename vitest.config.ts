@@ -16,7 +16,7 @@ export default defineConfig({
         test: {
           name: 'application',
           include: [BUILT + TESTS],
-          server: { deps: { inline: [/[/\\](zod|@tiptap|prosemirror-[a-z]+|@tanstack)[/\\]/] } },
+          server: { deps: { inline: [/[/\\](zod|@tiptap|prosemirror-[a-z]+|@tanstack|@esri)[/\\]/] } },
         },
       },
       // The service has the whole packages.

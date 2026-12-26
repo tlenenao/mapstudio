@@ -7,6 +7,7 @@ import {
   formatIdSchema,
   GRID_TEMPLATE,
   layoutPage,
+  newMapBlock,
   pageOf,
   type SlotId,
   slotIdSchema,
@@ -235,6 +236,26 @@ describe('insertBlock and removeBlocks', () => {
   it('removes several blocks', () => {
     const { next } = run(page, (draft) => removeBlocks(draft, ['a', 'f', 'constructor']));
     expect(pageOf(next).blocks.map(({ id }) => id)).toEqual(['b', 'c', 's', 't']);
+  });
+  it('removes a map that others are linked to: they stay, without their link', () => {
+    const map = (id: string) => newMapBlock(id, { mode: 'grid', slot: 'main', order: 0, span: null });
+    const linked = { ...map('b'), link: { block: 'a', as: 'same' as const } };
+    const { next } = run(definitionOf(map('a'), linked), (draft) => removeBlocks(draft, ['a']));
+    expect(pageOf(next).blocks).toEqual([map('b')]);
+  });
+  it('leaves to a linked map what it showed: the extent of the one removed, not that of an inset', () => {
+    const at = (x: number) => ({ x, y: 0, wkid: 3857, scale: 60_000 });
+    const map = (id: string, x: number) => ({
+      ...newMapBlock(id, { mode: 'grid', slot: 'main', order: 0, span: null }),
+      extent: at(x),
+    });
+    const page = definitionOf(
+      map('a', 1),
+      { ...map('b', 2), link: { block: 'a', as: 'same' } },
+      { ...map('c', 3), link: { block: 'a', as: 'inset' } },
+    );
+    const { next } = run(page, (draft) => removeBlocks(draft, ['a']));
+    expect(pageOf(next).blocks).toEqual([map('b', 1), map('c', 3)]);
   });
 });
 

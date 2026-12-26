@@ -22,6 +22,7 @@ import {
   type SvgNode,
   type TextRole,
 } from '@mapstudio/core';
+import { typedDay } from '../blocks/sources.ts';
 import { type BlockData, type DataBlock, inputIn, isData, type Loaded, shownIn } from '../data/bindings.ts';
 import { heightOf, type Measurer } from '../text/freeze.ts';
 import { texts } from '../texts.ts';
@@ -53,6 +54,15 @@ const surface = ({ width, height }: Pick<Rect, 'width' | 'height'>, theme: PageT
   children: [],
 });
 
+/** An empty area, where something will be, or should have been. */
+export function blank({ width, height }: Rect, theme: PageTheme): ComputedBlock['content'] {
+  const attributes = { viewBox: `0 0 ${width} ${height}` };
+  return {
+    ...{ kind: 'drawing', caption: [], drawingRect: { x: 0, y: 0, width, height } },
+    drawing: { tag: 'svg', attributes, children: [surface({ width, height }, theme)] },
+  };
+}
+
 // "Zone" becomes "zone", but an acronym stays as it is.
 const lower = (name: string) =>
   /^\p{Lu}\p{Lu}/u.test(name) ? name : name.replace(/^./u, (first) => first.toLowerCase());
@@ -67,11 +77,12 @@ function titleOf(block: DataBlock, { name, grouping }: DataResult): string {
 
 /** What must be said beside the values. One that is protected says that it is, instead of being left out. */
 function mentionsOf({ type }: DataBlock, { result, others, reference, shapes }: Loaded): string {
-  const { provisional, masked, against } = texts.blocks.mentions;
+  const { provisional, masked, against, typed } = texts.blocks.mentions;
   const isProvisional = [result, ...others, reference].some((one) => one?.provisional);
   // A map draws them, without a value.
   const left = shapes ? 0 : Math.max(...[result, ...others].map(({ uncodedZones = 0 }) => uncodedZones));
   return [
+    result.typed ? typed(typedDay(result)) : '',
     isProvisional ? provisional : '',
     left > 0 ? texts.entities.withoutCode(left).replace(/\.$/, '') : '',
     reference?.totalMasked ? masked : '',
@@ -334,7 +345,7 @@ export const titleTop = (theme: PageTheme, { body }: Grid): number =>
 
 // As wide as most values.
 const USUAL = '88,8 %';
-const isPlain = (shape: BlockOf<'shape'>['shape']) => shape === 'rectangle' || shape === 'line';
+export const isPlain = (shape: BlockOf<'shape'>['shape']) => shape === 'rectangle' || shape === 'line';
 export async function contentOf(block: Block, context: ContentContext): Promise<ComputedBlock['content']> {
   const { rect, grid, theme, measurer, role: shown } = context;
   if (block.type === 'text') {

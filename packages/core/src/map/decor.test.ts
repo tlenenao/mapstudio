@@ -1,7 +1,14 @@
 import { crc32, inflateSync } from 'node:zlib';
 import { expect, test } from 'vitest';
 import { faults, measureText, nodesOf, read, textsOf } from '../charts/testing/index.ts';
-import { DEFAULT_THEME, type Rect, type Renderer, type SvgNode, svgNodeSchema } from '../schema/index.ts';
+import {
+  contrastRatio,
+  DEFAULT_THEME,
+  type Rect,
+  type Renderer,
+  type SvgNode,
+  svgNodeSchema,
+} from '../schema/index.ts';
 import { SKINS, themeOf } from '../theme/index.ts';
 import { type DecorInput, drawDecor } from './decor.ts';
 import { type Legend, legendOf } from './legend.ts';
@@ -84,7 +91,7 @@ test('a picture is laid at its size, mixed with the page', () => {
 });
 test('nothing asked, nothing drawn', () => {
   expect(drawDecor(inputOf({ legends: [legendFor(LIMITS_10_20_40)] }))).toEqual({
-    ...{ frame: { x: 0, y: 0, width: 120, height: 90 }, decor: null, overflow: false },
+    ...{ frame: { x: 0, y: 0, width: 120, height: 90 }, decor: null, boxes: [], overflow: false },
   });
 });
 test('three layers: the names go from the top one to the bottom one', () => {
@@ -94,6 +101,19 @@ test('three layers: the names go from the top one to the bottom one', () => {
     const titles = textsOf(decor).filter((text) => /bas|milieu|haut/.test(text));
     expect(titles).toEqual(['haut', 'milieu', 'bas']);
   }
+});
+test('it says where it draws, and not the map between', () => {
+  const extent = { ...EXTENT, x: 2000, y: EXTENT.y + 1000, scale: 25_000 };
+  const { boxes, frame } = drawn({
+    legends: [legendFor(LIMITS_10_20_40)],
+    decor: { ...NOTHING, legend: 'below', scaleBar: true },
+    insets: [{ extent, width: 80, height: 40 }],
+  });
+  expect(boxes).toHaveLength(3);
+  const [inset, scale, legend] = boxes;
+  expect(inset?.width).toBeCloseTo(20);
+  expect((scale?.y ?? 0) + (scale?.height ?? 0)).toBeLessThan(frame.height);
+  expect(legend?.y).toBeGreaterThan(frame.height);
 });
 test('two layers with the same title have their names', () => {
   const one = legendFor(LIMITS_10_20_40);
@@ -215,6 +235,24 @@ test('lines are never thinner than a quarter of a point', () => {
   const legends = [legendFor({ type: 'simple', symbol: line(RED, 0.01) })];
   const { decor } = drawn({ legends, decor: { ...NOTHING, legend: 'below' } });
   expect(nodesOf(decor, 'path')[0]?.attributes['stroke-width']).toBeCloseTo(0.088, 3);
+});
+test('a light area is closed by a line that can be seen, whatever its own outline', () => {
+  const white = { ...line([255, 255, 255, 255], 1) };
+  const area = (color: typeof RED | null, outline: typeof white) =>
+    ({ type: 'esriSFS', style: 'esriSFSSolid', color, outline }) as const;
+  const edgeOf = (symbol: ReturnType<typeof area>, theme = DEFAULT_THEME) => {
+    const legends = [legendFor({ type: 'simple', symbol }, theme)];
+    const { decor } = drawn({ legends, theme, decor: { ...NOTHING, legend: 'below' } });
+    return nodesOf(decor, 'rect')[0]?.attributes ?? {};
+  };
+  for (const theme of themes) {
+    const { stroke, ...edge } = edgeOf(area([250, 250, 250, 255], white), theme);
+    expect(contrastRatio(String(stroke), theme.colors.background)).toBeGreaterThan(3);
+    expect(edge['stroke-width']).toBeCloseTo(0.088, 3);
+  }
+  // Its own, when it is seen, or when it is the whole drawing.
+  expect(edgeOf(area(RED, line([0, 0, 0, 255], 1))).stroke).toBe('#000000');
+  expect(edgeOf(area(null, line([255, 220, 0, 255], 1))).stroke).toBe('#ffdc00');
 });
 test('a turned marker turns against the clock, as in ArcGIS', () => {
   const symbol = { ...marker(RED, 20), style: 'esriSMSTriangle' as const, angle: 90 };

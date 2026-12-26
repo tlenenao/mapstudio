@@ -4,6 +4,7 @@ import {
   type Block,
   type Definition,
   type JsonPatch,
+  migrate,
   newDefinition,
   parseDefinition,
   SCHEMA_VERSION,
@@ -12,7 +13,7 @@ import { sql } from 'kysely';
 import { expect, test } from 'vitest';
 import { VERSION_1, version1 } from '../../core/src/schema/testing/version-1.ts';
 import { describeWithDatabase, useDatabase } from './testing/database.ts';
-import { layoutOf, open, retitle, startService, titled } from './testing/service.ts';
+import { layoutOf, open, retitle, startService, titled, written } from './testing/service.ts';
 
 type Table = Definition['tables'][number];
 const table = (id: string, cell: string | number | null, rows = 500, columns = 20): Table => ({
@@ -51,7 +52,7 @@ describeWithDatabase('definitions', () => {
     ).rows;
 
   test('creates, then reads the same thing', async () => {
-    const definition = titled('Bilan');
+    const definition = written('Bilan', 'a');
     const created = await amber('POST', '/api/definitions', { definition, layout: layoutOf('a') });
     expect(created.status).toBe(201);
     expect(created.body).toEqual({
@@ -60,6 +61,7 @@ describeWithDatabase('definitions', () => {
       updatedAt: '2026-01-15T10:00:00.000Z',
       definition,
       layout: layoutOf('a'),
+      ...{ access: 'own', owner: 'amber', editor: null, editingSince: null },
     });
     const read = await amber('GET', `/api/definitions/${created.body.id}`);
     expect([read.status, read.body]).toEqual([200, created.body]);
@@ -131,7 +133,7 @@ describeWithDatabase('definitions', () => {
       });
   });
   test('keeps the lines through a change without lines, a version and a restoration', async () => {
-    const url = await open(amber);
+    const url = await open(amber, written('Un', 'a'));
     const layout = async () => (await amber('GET', url)).body.layout;
     await amber('PATCH', url, retitle('Deux', 1, { layout: layoutOf('a') }));
     await amber('PATCH', url, retitle('Trois', 2));
@@ -155,7 +157,7 @@ describeWithDatabase('definitions', () => {
   test('restores revision 1 from revision 5 as revision 6, without erasing anything', async () => {
     const url = await open(amber);
     const version = await amber('POST', `${url}/versions`, { name: 'Première' });
-    expect(version).toMatchObject({ status: 201, body: { name: 'Première', revision: 1 } });
+    expect(version).toMatchObject({ status: 201, body: { name: 'Première', revision: 1, author: 'amber' } });
     for (let i = 1; i < 5; i++) await amber('PATCH', url, retitle(`Titre ${i}`, i));
     const before = await changesOf(url);
     service.clock.now += 1000;
@@ -194,7 +196,10 @@ describeWithDatabase('definitions', () => {
       'is one too many',
       Array.from({ length: 501 }, () => ({ op: 'replace', path: '/title/text', value: 'a' })),
     ],
-    ['raises the version of the schema', [{ op: 'replace', path: '/schemaVersion', value: 3 }]],
+    [
+      'raises the version of the schema',
+      [{ op: 'replace', path: '/schemaVersion', value: SCHEMA_VERSION + 1 }],
+    ],
   ])('refuses a patch that %s, and keeps the revision', async (_, patches) => {
     const url = await open(amber);
     const answer = await amber('PATCH', url, retitle('Deux', 1, { patches }));
@@ -255,7 +260,10 @@ describeWithDatabase('definitions', () => {
   test.each([
     ['a token among the properties', { definition: { ...titled('a'), token: 'x' }, layout: null }],
     ['no layout', { definition: titled('a') }],
-    ['a more recent definition', { definition: { ...titled('a'), schemaVersion: 3 }, layout: null }],
+    [
+      'a more recent definition',
+      { definition: { ...titled('a'), schemaVersion: SCHEMA_VERSION + 1 }, layout: null },
+    ],
     ['a text', 'x'],
     ['nothing', undefined],
     ['a list', []],
@@ -302,7 +310,10 @@ describeWithDatabase('definitions', () => {
     }
     const first = (await jade('GET', '/api/definitions?limit=2')).body.items;
     expect(first).toEqual([
-      { id: ids[0], title: 'N4', format: 'a4-portrait', revision: 1, updatedAt: expect.any(String) },
+      {
+        ...{ id: ids[0], title: 'N4', format: 'a4-portrait', revision: 1, updatedAt: expect.any(String) },
+        ...{ access: 'own', owner: 'jade', shared: false },
+      },
       expect.objectContaining({ id: ids[1] }),
     ]);
     const next = (await jade('GET', `/api/definitions?limit=50&before=${first[1].updatedAt}`)).body.items;
@@ -515,7 +526,8 @@ describeWithDatabase('definitions', () => {
       ).rows[0]?.definition;
 
     test('is read as the current version, several at a time, and the row stays as it was', async () => {
-      for (const definition of Object.values(VERSION_1)) {
+      const second = migrate(VERSION_1['every-type'], undefined, 2) as Definition;
+      for (const definition of [...Object.values(VERSION_1), second]) {
         const url = await stored(definition);
         const answers = await Promise.all([coral('GET', url), coral('GET', url), coral('GET', url)]);
         for (const { status, body } of answers)
@@ -543,7 +555,9 @@ describeWithDatabase('definitions', () => {
       const { schemaVersion: _, ...old } = retitle('Deux', 1);
       const conflict = { status: 409, body: { error: 'conflict', revision: 1 } };
       expect(await coral('PATCH', url, old)).toMatchObject(conflict);
-      expect(await coral('PATCH', url, { ...old, schemaVersion: 3 })).toMatchObject(conflict);
+      expect(await coral('PATCH', url, { ...old, schemaVersion: SCHEMA_VERSION + 1 })).toMatchObject(
+        conflict,
+      );
       expect(await rowOf(url)).toEqual(version1());
       expect(await changesOf(url)).toEqual([]);
     });

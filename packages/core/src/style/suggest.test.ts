@@ -322,7 +322,7 @@ test('whatever the field, the policy and the values: what is offered has no faul
       const renderer = resolve(spec, statisticsOf(spec, rows), layer, context.theme);
       const setting: LayerSetting = {
         ...neutralLayer(layer.key, layer.url),
-        style: { from: null, spec, renderer },
+        style: { from: null, spec, renderer, edited: false },
       };
       const found = [
         ...(styleSpecSchema.safeParse(spec).error?.issues ?? []),

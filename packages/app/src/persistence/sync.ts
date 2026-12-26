@@ -78,7 +78,7 @@ export type Sync = {
 const SEND_MS = 30_000;
 const RETRY_MS = 1000;
 const MAX_RETRY_MS = 60_000;
-// Below the 2 MB of the service. MAX_VALUES is that of `api/index.ts` in core.
+// Below what the service takes: 2 MB, and the values of `api/envelope.ts` in core.
 const MAX_BYTES = 1_500_000;
 const MAX_VALUES = 105_000;
 const MAX_KEEPALIVE_BYTES = 64 * 1024;

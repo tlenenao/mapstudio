@@ -4,22 +4,27 @@ import { type ReactNode, useState, useSyncExternalStore } from 'react';
 import { Checked, words } from '../blocks/DataFields.tsx';
 import { blockOf } from '../editor/announce.ts';
 import type { EditorStore } from '../editor/store.ts';
+import { OnDemand } from '../OnDemand.tsx';
 import { mapTexts } from '../texts/map.ts';
 import { texts } from '../texts.ts';
 import { useWait } from './LiveMap.tsx';
-import type { Live } from './live.ts';
+import type { MapSession, OpenMaps } from './open.ts';
 
 const say = mapTexts.settings;
+// On demand: nothing of it is there before a map is selected.
+const loadPanel = () => import('./MapPanel.tsx');
 const whole = new Intl.NumberFormat('fr-FR', { maximumSignificantDigits: 3 });
 /** Beside the page, for the selected map. */
 export function MapSettings({
-  live,
+  maps,
+  session,
   store,
   block,
   announce,
   onPick,
 }: {
-  live: Live;
+  maps: Pick<OpenMaps, 'live' | 'calm' | 'start'>;
+  session: MapSession;
   store: EditorStore;
   block: BlockOf<'map'>;
   announce: (text: string) => void;
@@ -27,15 +32,16 @@ export function MapSettings({
   onPick: () => void;
 }): ReactNode {
   const { id } = block;
+  const { live } = maps;
   const isMoving = useSyncExternalStore(live.subscribe, () => live.moving() === id);
   const [isOpening, setOpening] = useState(false);
   const waits = useWait(isOpening);
   const { change } = store.getState();
-  const edit = (label: string, recipe: (block: BlockOf<'map'>) => void, group?: string) =>
+  const edit = (label: string, recipe: (block: BlockOf<'map'>) => void, group?: string, of = id) =>
     change(
       label,
       (draft: Definition) => {
-        const target = blockOf(draft, id);
+        const target = blockOf(draft, of);
         if (target?.type === 'map') recipe(target);
       },
       group,
@@ -43,9 +49,15 @@ export function MapSettings({
   const onMove = (extent: MapExtent): boolean => {
     const { history } = store.getState();
     try {
-      edit(say.moved, (target) => {
-        target.extent = extent;
-      });
+      edit(
+        say.moved,
+        (target) => {
+          target.extent = extent;
+        },
+        undefined,
+        // The other one, and all that follow it.
+        block.link?.as === 'same' ? block.link.block : id,
+      );
     } catch {
       // Over a limit of the definition.
     }
@@ -82,6 +94,11 @@ export function MapSettings({
           )
         }
       />
+      <OnDemand load={loadPanel} notLoaded={texts.blocks.notLoaded}>
+        {({ MapPanel }) => (
+          <MapPanel {...{ maps, store, block, announce, edit }} settings={session.settings} />
+        )}
+      </OnDemand>
     </>
   );
 }

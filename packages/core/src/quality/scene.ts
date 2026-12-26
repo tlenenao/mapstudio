@@ -196,15 +196,12 @@ function drawnBy(shown: ComputedBlock, { type }: Block, isJudged: boolean): Draw
   return drawn;
 }
 
-const needsData = (block: Block) =>
-  block.type === 'kpi' ||
-  block.type === 'chart' ||
-  (block.type === 'table' && block.data.from === 'catalogue');
+const needsData = (block: Block) => block.type === 'kpi' || block.type === 'chart' || block.type === 'table';
 
 export function sceneOf(input: CheckInput): Scene {
-  const { definition, document, results } = input;
-  const blocks = new Map(pageOf(definition).blocks.map((block) => [block.id, block]));
-  const items = (document.pages[0]?.blocks ?? []).flatMap((shown): Item[] => {
+  const { definition, document, results, page = 0 } = input;
+  const blocks = new Map(pageOf(definition, page).blocks.map((block) => [block.id, block]));
+  const items = (document.pages[page]?.blocks ?? []).flatMap((shown): Item[] => {
     const block = blocks.get(shown.id);
     if (!block) return [];
     const { x, y, width, height } = shown.rect;

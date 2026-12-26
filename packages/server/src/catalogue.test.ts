@@ -99,6 +99,7 @@ describeWithDatabase('the catalogue', () => {
     const createdAt = new Date(service.clock.now).toISOString();
     expect(await read(reader, 'indicator', 'repairs', 1)).toEqual({
       ...{ kind: 'indicator', id: 'repairs', version: 1, retired: false, createdAt },
+      raisedThreshold: false,
       content: REPAIRS,
     });
     expect((await settings(reader)).indicators).toEqual([renamed]);
@@ -309,6 +310,64 @@ describeWithDatabase('the catalogue', () => {
     for (const body of [{}, { base: null, retired: true }, { base: 2, retired: 'yes' }])
       expect((await dataManager('POST', `/api/catalogue/indicator/${id}/retire`, body)).status).toBe(400);
   });
+  test.each([
+    [5, 11, 11],
+    [11, 5, 11],
+    [null, 5, 5],
+    [5, null, 5],
+    [null, null, null],
+  ])('threshold %s, then %s: the first version is given with %s', async (asked, latest, applied) => {
+    const content = fresh({ disclosureThreshold: asked });
+    const { id } = content;
+    const next = { ...content, version: 2, name: 'Suite', disclosureThreshold: latest };
+    await publish(dataManager, 'indicator', { base: null, content });
+    await publish(dataManager, 'indicator', { base: from(id, 1), content: next });
+    const raisedThreshold = applied !== asked;
+    const given = { raisedThreshold, content: { ...content, disclosureThreshold: applied } };
+    const first = await read(reader, 'indicator', id, 1);
+    expect(first).toMatchObject(given);
+    expect(catalogueEntrySchema(indicatorSchema).parse(first)).toEqual(first);
+    // The last one is as it was published.
+    expect(await read(reader, 'indicator', id, 2)).toMatchObject({ raisedThreshold: false, content: next });
+    // Retired: the same rule.
+    await retire(dataManager, id, 2);
+    expect(await read(reader, 'indicator', id, 1)).toMatchObject({ ...given, retired: true });
+    // Nothing is written again.
+    const rows = await sql<{ content: unknown }>`select content from catalogue_entries
+      where id = ${id} order by version`.execute(database);
+    expect(rows.rows.map((row) => row.content)).toEqual([content, next]);
+  });
+  test('only who publishes reads an old version as it was published', async () => {
+    const content = fresh({ disclosureThreshold: 5 });
+    const { id } = content;
+    await publish(dataManager, 'indicator', { base: null, content });
+    const next = { ...content, version: 2, disclosureThreshold: 11 };
+    await publish(dataManager, 'indicator', { base: from(id, 1), content: next });
+    const path = `/api/catalogue/indicator/${id}/1`;
+    expect(await dataManager('GET', `${path}?published=true`)).toMatchObject({
+      status: 200,
+      body: { raisedThreshold: true, content },
+    });
+    expect((await reader('GET', `${path}?published=true`)).status).toBe(403);
+    for (const query of ['published=false', 'published=', 'published=true&published=true'])
+      expect([query, (await dataManager('GET', `${path}?${query}`)).status]).toEqual([query, 400]);
+  });
+  test('a last version that cannot be read still raises the threshold that it holds', async () => {
+    const content = fresh({ disclosureThreshold: 5 });
+    const { id } = content;
+    await insert('indicator', id, 1, content);
+    await insert('indicator', id, 2, { disclosureThreshold: 11 });
+    expect((await read(reader, 'indicator', id, 1)).content.disclosureThreshold).toBe(11);
+    // What is no threshold changes nothing.
+    await insert('indicator', id, 3, { disclosureThreshold: 'beaucoup' });
+    expect(await read(reader, 'indicator', id, 1)).toMatchObject({ raisedThreshold: false, content });
+  });
+  test('the entry of another kind raises nothing', async () => {
+    const content = fresh({ disclosureThreshold: 5 });
+    await publish(dataManager, 'indicator', { base: null, content });
+    await insert('subject', content.id, 9, { disclosureThreshold: 11 });
+    expect(await read(reader, 'indicator', content.id, 1)).toMatchObject({ raisedThreshold: false, content });
+  });
   test('retiring and publishing at once: neither is lost', async () => {
     for (let i = 0; i < 10; i++) {
       const content = fresh();
@@ -341,8 +400,13 @@ describeWithDatabase('the catalogue', () => {
     expect(answer.status).toBe(200);
     expect(answer.body.indicators.length).toBeGreaterThan(0);
     expect(JSON.stringify(answer.body)).not.toContain(id);
-    const lines = service.lines.map((line) => JSON.parse(line)).filter((line) => line.id === id);
-    expect(lines.map(({ kind, version }) => [kind, version]).toSorted()).toEqual([
+    // Those of the other tests are not counted.
+    const named = () => service.lines.map((line) => JSON.parse(line)).filter((line) => line.id === id);
+    expect(
+      named()
+        .map(({ kind, version }) => [kind, version])
+        .toSorted(),
+    ).toEqual([
       ['indicator', 1],
       ['skin', 1],
       ['subject', 1],
@@ -351,12 +415,12 @@ describeWithDatabase('the catalogue', () => {
     const { body } = await reader('GET', '/api/catalogue/indicator');
     expect(body.items).toContainEqual({
       ...{ kind: 'indicator', id, version: 1, retired: false },
-      ...{ createdAt: expect.any(String), content: null },
+      ...{ createdAt: expect.any(String), raisedThreshold: false, content: null },
     });
     expect(catalogueEntrySchema(indicatorSchema).array().parse(body.items)).toEqual(body.items);
     expect((await reader('GET', `/api/catalogue/indicator/${id}/1`)).status).toBe(503);
     await reader('GET', '/api/settings');
-    expect(service.log().split('unreadable entry').length - 1).toBe(3);
+    expect(named()).toHaveLength(3);
     expect(service.log()).not.toContain('hidden-value');
     // The next version repairs it.
     expect(

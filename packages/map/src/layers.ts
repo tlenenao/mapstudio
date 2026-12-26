@@ -7,7 +7,16 @@ import WebMap from '@arcgis/core/WebMap.js';
 import type { LayerFacts, LayerSetting, PrintFacts } from '@mapstudio/core';
 import { isLayerAddress, rendererSchema, sameExactAddress } from '@mapstudio/core';
 import { MapError, mapError } from './errors.ts';
-import { type AnyLayer, addressOf, factsOf, isEmptyDrawing, type Original, printFactsOf } from './facts.ts';
+import {
+  type AnyLayer,
+  addressOf,
+  factsOf,
+  fingerprint,
+  isEmptyDrawing,
+  nameLayers,
+  type Original,
+  printFactsOf,
+} from './facts.ts';
 import { withPictures } from './pictures.ts';
 import { onAnswer, tell } from './session.ts';
 import { differences, fieldsOf, type MapState, plainAddress, whereIn } from './state.ts';
@@ -28,6 +37,8 @@ export type Sheet = {
   /** The layers that the view could not draw. */
   failed: Map<unknown, unknown>;
   facts(): LayerFacts[];
+  /** Those of the background. */
+  backgroundFacts(): LayerFacts[];
   printFacts(): PrintFacts;
   /** The drawing of a layer in its web map or its service. A symbol that is not one of ours is a picture. */
   original(key: string): unknown;
@@ -37,6 +48,8 @@ export type Sheet = {
   bases(): AnyLayer[];
   /** Its server does not answer: the map goes on without it. */
   dropBackground(): void;
+  /** Another text when the web map is saved with anything else: a filter, a label, a place. */
+  written: string;
   /** Why the background is not there, or not whole. */
   backgroundProblem(): MapError | null;
   /** The layer that is still loading. */
@@ -114,11 +127,9 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   const top = map.layers as unknown as Iterable<AnyLayer>;
   const own = childrenOf(top);
   const { operationalLayers } = writtenOf(map);
-  // The SDK gives another name to a layer whose kind it does not know, and may keep a number as it is.
-  for (const layer of own) {
-    const { id, title } = (layer.type === 'unknown' && layer.resourceInfo) || {};
-    Object.assign(layer, { id: String(id ?? layer.id) }, typeof title === 'string' && { title });
-  }
+  // Not itself: some hold their drawings.
+  const written = fingerprint(JSON.stringify(writtenOf(map)));
+  const twins = nameLayers(own, writtenIn(operationalLayers));
   const lost = writtenIn(operationalLayers).filter(
     ({ id }) => id != null && !own.some((layer) => layer.id === String(id)),
   );
@@ -170,7 +181,8 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   function layerOf({ key, url, added: isAdded }: LayerSetting): AnyLayer | null {
     if (isAdded) return added.get(key) ?? null;
     const layer = own.find(({ id }) => id === key);
-    if (!layer) return null;
+    // Nothing tells which one of its twins it was.
+    if (!layer || twins.has(layer)) return null;
     const address = layer.type === 'feature' ? addressOf(layer) : null;
     // A layer whose address could not be written in a setting is as those that have none.
     if (address === null || !isLayerAddress(address)) return url === null ? layer : null;
@@ -418,7 +430,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
   const basesOf = () => layersOf(map.basemap);
 
   return {
-    ...{ map, prepare, failed, bases: basesOf },
+    ...{ map, prepare, failed, written, bases: basesOf },
     fit(next) {
       if (next === ratio) return;
       ratio = next;
@@ -442,6 +454,7 @@ function createSheet(map: SdkMap, first: MapState): Sheet {
       }
       return known;
     },
+    backgroundFacts: () => basesOf().map((layer, i) => factsOf(layer, String(i), undefined, [], null)),
     printFacts() {
       const bases = basesOf();
       return {

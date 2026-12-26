@@ -101,6 +101,8 @@ export const jobFailureSchema = z.enum([
   'lost',
   // Two hours have passed.
   'stopped',
+  // The service was started again without the key of the long jobs.
+  'switched-off',
   'too-many-rows',
 ]);
 export type JobFailure = z.infer<typeof jobFailureSchema>;

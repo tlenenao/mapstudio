@@ -13,6 +13,7 @@ import {
   templateIn,
   withinPage,
 } from '@mapstudio/core';
+import { followed } from '../page/compose.ts';
 
 export type Span = { cols: number; rows: number };
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
@@ -138,6 +139,13 @@ export function insertBlock(draft: Definition, block: Block): void {
 
 export function removeBlocks(draft: Definition, ids: readonly string[]): void {
   const { blocks } = pageOf(draft);
+  for (const block of blocks) {
+    if (block.type !== 'map' || !block.link || !ids.includes(block.link.block)) continue;
+    // What it showed was that of the other one.
+    const { extent } = followed(block, blocks);
+    block.extent = extent === 'auto' ? extent : { ...extent };
+    block.link = null;
+  }
   for (let at = blocks.length - 1; at >= 0; at--)
     if (ids.includes((blocks[at] as Block).id)) blocks.splice(at, 1);
 }

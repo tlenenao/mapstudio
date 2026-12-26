@@ -1,10 +1,10 @@
 import { setImmediate as pause } from 'node:timers/promises';
-import { type Definition, protectedLayers, refSchema } from '@mapstudio/core';
+import { type Definition, MAX_MAPS, protectedLayers, refSchema } from '@mapstudio/core';
 import type { FastifyRequest } from 'fastify';
 import type { createCatalogue } from '../catalogue/store.ts';
 import type { Deployment } from '../deployment.ts';
 import { ApiFailure } from '../failure.ts';
-import { itemsOf, MAX_MAPS, mapsOf, type Rules, refusalsOf } from './check.ts';
+import { itemsOf, mapsOf, type Rules, refusalsOf } from './check.ts';
 import type { Drawn } from './web-map.ts';
 
 /** The exact versions of the indicators that a definition reads, wherever they are in it. */
@@ -29,6 +29,7 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
   ): Promise<Rules & { isWhole: boolean }> {
     const items = new Set(
       itemsOf(definition, maps)
+        // It bounds what one request asks of the Portal: 4 maps and 4 basemaps, with 10 items each.
         .slice(0, MAX_MAPS)
         .flatMap(({ items }) => items),
     );
@@ -40,12 +41,12 @@ export function createJudge(catalogue: ReturnType<typeof createCatalogue>, { map
     ]);
     return { policies, maps, isWhole, protectedLayers: protectedLayers(indicators), seen: new Map(seen) };
   }
-  /** More maps than the editor allows, unless `before` had as many: removing one is always allowed. */
+  /** More maps than the editor allows, blank or not, unless `before` had as many: removing one is always allowed. */
   function refuseMany(definition: Definition, before: Definition | null): void {
-    const shown = itemsOf(definition, maps);
+    const shown = mapsOf(definition);
     const [first] = shown.slice(MAX_MAPS);
-    if (first && !(before && shown.length <= itemsOf(before, maps).length))
-      throw new ApiFailure('style-refused', { block: first.block, path: '/webmap', kind: 'too-many-maps' });
+    if (first && !(before && shown.length <= mapsOf(before).length))
+      throw new ApiFailure('style-refused', { block: first.id, path: '/webmap', kind: 'too-many-maps' });
   }
   async function refuse(definition: Definition, rules: Rules, before: Definition | null): Promise<void> {
     const passed = new Set<Drawn>();

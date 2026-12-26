@@ -45,33 +45,8 @@ export const size = ({ cols, rows }: { cols: number; rows: number }) =>
 // Every text of the interface.
 export const texts = {
   loading: 'Chargement…',
+  formats,
   about: 'À propos',
-  library: {
-    title: 'Bibliothèque',
-    format: 'Format',
-    formats,
-    create: 'Nouvelle infographie',
-    creating: 'Création en cours…',
-    manage: 'Gérer les sujets et les indicateurs',
-    empty: 'Aucune infographie pour l’instant. Choisissez un format, puis créez la première.',
-    list: 'Vos infographies',
-    changed: (at: string) => `modifiée ${at}`,
-    more: 'Afficher la suite',
-    remove: 'Supprimer',
-    removeOne: (title: string) => `Supprimer « ${title} »`,
-    removeTitle: 'Supprimer cette infographie ?',
-    removeText: (title: string) => `« ${title} » disparaîtra de votre bibliothèque.`,
-    removed: (title: string) => `« ${title} » est supprimée.`,
-    cancel: 'Annuler',
-    retry: 'Réessayer',
-    removing: 'Suppression en cours…',
-    untitled: 'Sans titre',
-    notLoaded: (cause: string) => `La bibliothèque n’a pas pu être lue : ${cause}.`,
-    notRemoved: (cause: string) => `La suppression n’a pas été confirmée : ${cause}.`,
-    notCreated: (cause: string) => `L’infographie n’a pas été créée : ${cause}.`,
-    perhapsCreated:
-      'MapStudio n’a pas confirmé la création : l’infographie existe peut-être déjà. Regardez la liste avant de recommencer.',
-  },
   save: {
     at: (time: string) => `à ${time}`,
     on: (day: string, time: string) => `le ${day} à ${time}`,
@@ -153,6 +128,7 @@ export const texts = {
     chooseTitle: 'Quelle version garder ?',
     keepTitle: 'Garder votre version ?',
     keep: 'Garder ma version',
+    notLoaded: 'Les choix possibles n’ont pas pu être chargés. Vérifiez votre connexion, puis réessayez.',
     copyMeans: 'La copie contient tout ce que vous voyez. La version enregistrée ne change pas.',
     styleRefused:
       'Une carte est refusée : une de ses couches est montrée d’une façon que son gestionnaire ne permet pas, ou MapStudio n’a pas pu la vérifier. Reprenez la version enregistrée. Ensuite, choisissez un autre style ou retirez la couche ; si la carte est trop grande, retirez-en des couches dans le Portal.',
@@ -209,6 +185,8 @@ export const texts = {
     notShown: 'La page n’a pas pu être affichée. Rechargez l’application.',
     failed: 'La page n’a pas pu être mise à jour. Vos modifications sont conservées.',
     tools: 'Outils de la page',
+    menu: 'Actions',
+    menuNotLoaded: 'Le menu n’a pas pu être chargé. Vérifiez votre connexion, puis réessayez.',
     undo: 'Annuler',
     redo: 'Rétablir',
     zoom: {
@@ -268,6 +246,22 @@ export const texts = {
     subtitle: 'Sous-titre',
     body: 'Texte',
     takeaways: 'À retenir',
+    overline: 'Sur-titre',
+    standfirst: 'Chapô',
+    quote: 'Citation',
+    note: 'Note de méthode',
+    pictogram: 'Pictogramme',
+    image: 'Image',
+    shape: 'Forme',
+    qr: 'QR code',
+    families: {
+      data: 'Chiffres et graphiques',
+      written: 'Textes',
+      pictures: 'Images et pictogrammes',
+      shapes: 'Formes',
+      codes: 'QR code',
+    },
+    describe: 'Décrire l’image',
     empty: 'La page est vide. Commencez par insérer un bloc.',
     noIndicator: 'Aucun indicateur n’est configuré : ni chiffre clé ni graphique ne peuvent être insérés.',
     write: 'Pour modifier ce texte, double-cliquez dessus ou appuyez sur Entrée.',
@@ -285,12 +279,13 @@ export const texts = {
     noFacts: 'Des données n’ont pas pu être lues. Vous pouvez écrire ce texte vous-même.',
     toAutomatic: 'Revenir au texte automatique',
     side: 'Réglages',
-    sources: 'sources',
+    sources: 'Sources',
     addSources: 'Ajouter les sources',
     retry: 'Réessayer',
     mapsNotLoaded: 'Les cartes n’ont pas pu être chargées. Vérifiez votre connexion, puis réessayez.',
     fullOfMaps: 'Quatre cartes au plus par page. Supprimez-en une pour en insérer une autre.',
     notLoaded: 'Les réglages n’ont pas pu être chargés.',
+    objectsNotLoaded: 'ce bloc n’a pas pu être dessiné.',
     formsNotLoaded: 'Certaines formes n’ont pas pu être chargées.',
     reloadForms: 'Recharger les formes',
     notInserted:
@@ -299,6 +294,7 @@ export const texts = {
     by: (name: string, group: string) => `${name} par ${group}`,
     units: { year: 'année', quarter: 'trimestre', month: 'mois' },
     mentions: {
+      typed: (day: string) => `Donnée saisie, ${day}`,
       provisional: 'Données provisoires',
       masked: 'Référence masquée',
       against: (name: string, value: string) => `${name} : ${value}`,
@@ -479,7 +475,11 @@ export const texts = {
     notLoaded: 'Les réglages de la page n’ont pas pu être chargés.',
   },
   export: {
+    openBlock: 'Exporter ce bloc en SVG',
+    blockTitle: 'Exporter un bloc',
+    ofBlock: (name: string) => `Le bloc « ${name} » seul, en SVG, à sa taille et avec son texte.`,
     open: 'Exporter…',
+    preview: 'Aperçu…',
     notLoaded: 'La fenêtre d’export n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.',
     title: 'Exporter la page',
     output: 'Fichier',
@@ -497,7 +497,7 @@ export const texts = {
         'gradient-rasterized':
           'Un dégradé d’une carte est devenu une image : ses bords peuvent être moins nets une fois imprimés.',
         'transparency-shift':
-          'Une carte a une transparence : ses couleurs peuvent un peu changer, et le noir placé dessous peut s’imprimer en plusieurs encres.',
+          'Une carte ou une image a une transparence : ses couleurs peuvent un peu changer, et le noir placé dessous peut s’imprimer en plusieurs encres.',
         'hidden-content':
           'Une carte a des calques masqués ou du texte invisible. Ils sont dans le fichier : l’imprimeur peut les voir. Retirez-les de la carte avant d’envoyer le fichier, s’ils ne doivent pas sortir.',
       },
@@ -553,9 +553,9 @@ export const texts = {
       partial: (problem: string, isLasting = false) =>
         `${problem} ${isLasting ? 'Changez' : 'Réessayez, ou changez'} les réglages du bloc.`,
       unknownIndicator: 'Choisissez-en un autre, ou retirez le bloc.',
-      typedTable: 'Retirez le bloc pour l’instant.',
       unknownEntity: 'Choisissez un autre territoire, ou retirez le bloc.',
       token: 'Reconnectez-vous, puis exportez de nouveau.',
+      denied: 'Demandez l’accès à la personne qui la gère, ou retirez le bloc.',
       missingSource: (source: string) =>
         `${source ? `la source « ${source} » n’est pas citée` : 'aucune source n’est citée'} sur la page. Ajoutez les sources.`,
       missingMap: 'la carte ne peut pas être exportée. Retirez le bloc pour l’instant.',
@@ -566,7 +566,6 @@ export const texts = {
       mapOverlap: 'il est sur une carte et sous une autre. Déplacez-le, ou changez l’ordre des blocs.',
       mapRefused:
         'la carte ne peut pas être mise dans le fichier. Si son cadre a changé de taille, ouvrez-la de nouveau, puis exportez. Sinon, elle est endommagée ou trop lourde : simplifiez-la ou retirez-la.',
-      notDrawn: 'MapStudio ne dessine pas encore ce type de bloc. Retirez-le pour l’instant.',
       noData: 'aucune donnée pour cette période. Vérifiez la période : le bloc sera exporté ainsi.',
       noBleed:
         'il touche le bord de la page, et ce qu’il dessine s’arrête là où l’imprimeur coupe : un filet blanc peut apparaître. Faites-le dépasser de la page de 3 mm, ou éloignez-le du bord.',
@@ -608,6 +607,8 @@ export const texts = {
       unavailable: 'MapStudio n’a pas pu faire le fichier. Réessayez dans un instant.',
       'export-quota':
         'Vous avez fait tous les exports permis aujourd’hui. Revenez demain, ou prévenez la personne qui gère MapStudio.',
+      'assistant-quota':
+        'Vous avez fait toutes les demandes permises aujourd’hui à l’assistant. Revenez demain.',
       'asset-quota':
         'Vos images prennent toute la place permise. Prévenez la personne qui gère MapStudio : elle peut l’agrandir.',
       'asset-count':
@@ -654,8 +655,8 @@ export const texts = {
   },
   data: {
     unknownIndicator: 'Cet indicateur n’est plus disponible.',
+    raisedThreshold: 'Le seuil de diffusion a été relevé : certaines valeurs ne sont plus montrées.',
     unread: 'MapStudio n’a pas pu lire la définition de cet indicateur.',
-    typedTable: 'Ce tableau ne peut pas encore être affiché.',
     // Then the cause, a whole sentence.
     noReference: (cause: string) => `La référence n’a pas pu être calculée. ${cause}`,
     noOther: (name: string | undefined, cause: string) =>
@@ -672,7 +673,7 @@ export const texts = {
       unreachable: 'Le serveur de données ne répond pas.',
       timeout: 'Le serveur de données met trop de temps à répondre.',
       token: 'Votre session ne permet plus de lire ces données.',
-      denied: 'Vous n’avez pas accès à ces données.',
+      denied: 'Vous n’avez pas accès à cette source.',
       'sign-in-needed':
         'Le serveur de ces données demande une connexion, et MapStudio ne lui envoie pas la vôtre. Demandez à la personne qui gère MapStudio de vérifier ses réglages.',
       query: 'Le serveur de données a refusé la demande.',
@@ -706,6 +707,7 @@ export const texts = {
   sources: {
     updated: (label: string, day: string) => `Source : ${label} (données du ${day}).`,
     queried: (label: string, day: string) => `Source : ${label} (données interrogées le ${day}).`,
+    typed: (label: string, day: string) => `Source : ${label} (donnée saisie, ${day}).`,
   },
   notFound: { title: 'Page introuvable', home: 'Revenir à la bibliothèque' },
 } as const;

@@ -1,7 +1,7 @@
 import { Banner, Button } from '@mapstudio/ui';
 import { type ReactNode, useCallback, useState } from 'react';
 import { codeOf } from '../persistence/api.ts';
-import { causeOf } from '../save/cause.ts';
+import { causeOf } from '../save/cause.tsx';
 import { texts } from '../texts/admin.ts';
 import styles from './admin.module.css';
 

@@ -103,6 +103,8 @@ const contentSchema = z.discriminatedUnion('kind', [
     files: z.strictObject({ pdf: idSchema.nullable(), svg: idSchema.nullable() }),
     background: hexColorSchema,
   }),
+  // A PNG or a JPEG of the document, already cut, in its tint and at its size: laid whole in the middle of the block.
+  z.strictObject({ kind: z.literal('image'), file: idSchema }),
   z.strictObject({ kind: z.literal('shape'), shape: z.enum(['rectangle', 'line']), fill: hexColorSchema }),
 ]);
 
@@ -118,35 +120,40 @@ export const computedBlockSchema = z.strictObject({
 export type ComputedBlock = z.infer<typeof computedBlockSchema>;
 
 export const computedPageSchema = z.strictObject({
+  // For the outline and the summary.
+  title: z.string().min(1).max(200),
   format: formatIdSchema,
   // Painting order, which is also the reading order.
   blocks: z.array(computedBlockSchema).max(200),
 });
 export type ComputedPage = z.infer<typeof computedPageSchema>;
 
-export const computedDocumentSchema = bounded(
+const currentSchema = bounded(
   z
     .strictObject({
-      version: z.literal(1),
+      version: z.literal(2),
       title: z.string().min(1).max(200),
       language: z.literal('fr'),
       bleed: z.number().min(0).max(10),
       theme: pageThemeSchema,
-      // Exactly one page until multi-page documents exist, as in the definition.
-      pages: z.array(computedPageSchema).length(1),
+      // More than a definition: an atlas is sent in lots.
+      pages: z.array(computedPageSchema).min(1).max(10),
       files: z
         .array(
           z.strictObject({
             id: idSchema,
-            type: z.enum(['application/pdf', 'image/svg+xml']),
+            type: z.enum(['application/pdf', 'image/svg+xml', 'image/png', 'image/jpeg']),
             base64: z.base64().min(1),
           }),
         )
-        .max(20),
+        .max(40),
       metadata: z.strictObject({
         author: z.string().max(200),
         date: z.iso.datetime(),
         revision: z.int().min(1),
+        // Of the data: each source once, and the oldest of their dates. Null: none has any.
+        sources: z.array(z.string().min(1).max(300)).max(50),
+        dataDate: z.iso.datetime().nullable(),
       }),
     })
     .superRefine((document, context) => {
@@ -164,6 +171,8 @@ export const computedDocumentSchema = bounded(
           const path = ['pages', p, 'blocks', b];
           if (seen.has(id)) issue('duplicate block id', [...path, 'id']);
           seen.add(id);
+          if (content.kind === 'image' && !/^image\/(?:png|jpeg)$/.test(types.get(content.file) ?? ''))
+            issue('file missing or of another type', [...path, 'content', 'file']);
           if (content.kind !== 'map') return;
           const { pdf, svg } = content.files;
           const check = (use: 'pdf' | 'svg', file: string | null, type: string) => {
@@ -180,4 +189,18 @@ export const computedDocumentSchema = bounded(
       });
     }),
 );
+type Json = Record<string, unknown>;
+const isObject = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+// Every value is written here, as in `migrate.ts`. A part of the wrong form is left as it is, for the schema to refuse.
+const toVersion2 = ({ title, pages, metadata, ...rest }: Json): Json => ({
+  ...{ ...rest, version: 2, title },
+  pages: Array.isArray(pages) ? pages.map((page) => (isObject(page) ? { title, ...page } : page)) : pages,
+  metadata: isObject(metadata) ? { sources: [], dataDate: null, ...metadata } : metadata,
+});
+/** The editions keep, for ever, documents of any version. */
+export const computedDocumentSchema = z
+  .unknown()
+  .transform((input) => (isObject(input) && input.version === 1 ? toVersion2(input) : input))
+  .pipe(currentSchema);
 export type ComputedDocument = z.infer<typeof computedDocumentSchema>;

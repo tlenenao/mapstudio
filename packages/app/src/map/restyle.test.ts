@@ -72,7 +72,7 @@ function world(first: LayerStyle | null = null) {
     live: {
       activate: async () => {},
       shownOf: () => ({ isLive: it.isLive, problem: it.isLive ? null : 'too-heavy' }) as Shown,
-      dataOf: () => it.data,
+      dataOf: () => it.data && { ...it.data, isStale: false },
       withMap: async (_, use) => {
         await quiet;
         return use({} as OpenMap, it.data?.version ?? 0);
@@ -372,4 +372,29 @@ test('a refresh asks again for what follows the data, and for nothing else', asy
   it.asked[3]?.answer(CLASSES);
   expect(await chosen).toBe(true);
   expect(it.set).toHaveBeenCalledTimes(3);
+});
+test('a refresh never erases what was changed by hand without having said it', async () => {
+  const it = world();
+  await drawnWith(it);
+  const edited = { ...(it.style as LayerStyle), edited: true };
+  it.style = edited;
+  it.asked.length = 0;
+  expect(await it.refresh('map', 'zones', NEVER)).toBe(false);
+  expect(it.asked).toEqual([]);
+  expect(it.style).toBe(edited);
+
+  const told = it.refresh('map', 'zones', NEVER, true);
+  await settled();
+  it.asked[0]?.answer({ ...CLASSES, limits: [30, 70] });
+  expect(await told).toBe(true);
+  expect(it.style).toMatchObject({ edited: false });
+
+  // Changed by hand while the server answers.
+  const late = it.refresh('map', 'zones', NEVER);
+  await settled();
+  const now = { ...(it.style as LayerStyle), edited: true };
+  it.style = now;
+  it.asked[1]?.answer(CLASSES);
+  expect(await late).toBe(false);
+  expect(it.style).toBe(now);
 });

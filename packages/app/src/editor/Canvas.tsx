@@ -30,8 +30,9 @@ import { writeText } from '../blocks/rich-text.ts';
 import type TextEditorComponent from '../blocks/TextEditor.tsx';
 import { questionOf } from '../data/bindings.ts';
 import type ExportDialogComponent from '../export/ExportDialog.tsx';
+import type PrintPreviewComponent from '../export/PrintPreview.tsx';
 import type { PageMaps } from '../map/useMaps.ts';
-import type { Composition } from '../page/compose.ts';
+import { type Composition, decorIdOf, followed } from '../page/compose.ts';
 import { boxOf, PageView, placeStyle } from '../page/PageView.tsx';
 import type { Saving } from '../persistence/useSync.ts';
 import { texts } from '../texts.ts';
@@ -50,8 +51,14 @@ const clampZoom = (zoom: number) => Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM)
 const percent = new Intl.NumberFormat('fr-FR', { style: 'percent' });
 // A field where one writes keeps its own keys, and so does a dialog, with the lists that it opens elsewhere.
 // What is only ticked has no use for the shortcuts with Ctrl; its arrows and its space are not commands beside the page.
-const KEEPS_KEYS =
-  'input:not([type="radio"], [type="checkbox"], [type="range"]), textarea, select, [contenteditable=""], [contenteditable="true"], dialog, [role="dialog"], [role="alertdialog"], [role="listbox"]';
+// A browser without `:open` refuses the whole selector: there, a list keeps its keys closed too.
+const KEEPS_KEYS = [
+  'input:not([type="radio"], [type="checkbox"], [type="range"])',
+  'textarea',
+  CSS.supports('selector(:open)') ? 'select:open' : 'select',
+  '[contenteditable=""], [contenteditable="true"]',
+  'dialog, [role="dialog"], [role="alertdialog"], [role="listbox"]',
+].join();
 
 // What a gesture shows at one position of the pointer, and what its release writes. Null: nothing would change.
 type Step = {
@@ -64,6 +71,7 @@ type Step = {
 // On demand: it weighs more than the page.
 const loadTextEditor = () => import('../blocks/TextEditor.tsx');
 const loadExportDialog = () => import('../export/ExportDialog.tsx');
+const loadPreview = () => import('../export/PrintPreview.tsx');
 
 function hide(marks: Element) {
   for (const mark of marks.children) (mark as HTMLElement).style.display = 'none';
@@ -125,21 +133,30 @@ export function Canvas({
 
   // Shows a block elsewhere than on the page, or back on it. The only styles that a gesture writes.
   const put = useCallback((id: string, at: Rect | null) => {
-    const block = shown.current.composition.document.pages[0]?.blocks.find((other) => other.id === id);
+    const { document, layout } = shown.current.composition;
+    const block = document.pages[0]?.blocks.find((other) => other.id === id);
     if (!block) return;
-    const base = placeStyle(block);
-    const style = at
-      ? {
-          transform: `translate(${(at.x - block.rect.x) * PX_PER_MM}px, ${(at.y - block.rect.y) * PX_PER_MM}px) ${base.transform}`,
-          width: boxOf(at).width,
-          height: boxOf(at).height,
-          willChange: 'transform',
-          zIndex: '1',
-        }
-      : { ...base, willChange: '', zIndex: '' };
-    const both = `[data-block="${id}"], [data-frame="${id}"]`;
-    for (const element of scroller.current?.querySelectorAll<HTMLElement>(both) ?? [])
+    // What is drawn around a map moves with it. The size of both only changes with the next page.
+    const decor = decorIdOf(id);
+    const whole = { ...block, rect: layout.rects[id] ?? block.rect };
+    const isApart = document.pages[0]?.blocks.some((other) => other.id === decor);
+    const all = `[data-block="${id}"], [data-block="${decor}"], [data-frame="${id}"]`;
+    for (const element of scroller.current?.querySelectorAll<HTMLElement>(all) ?? []) {
+      const base = placeStyle(element.dataset.block === id ? block : whole);
+      const style = at
+        ? {
+            ...base,
+            transform: `translate(${(at.x - whole.rect.x) * PX_PER_MM}px, ${(at.y - whole.rect.y) * PX_PER_MM}px) ${base.transform}`,
+            ...((!isApart || element.dataset.frame) && {
+              width: boxOf(at).width,
+              height: boxOf(at).height,
+            }),
+            willChange: 'transform',
+            zIndex: '1',
+          }
+        : { ...base, willChange: '', zIndex: '' };
       Object.assign(element.style, style);
+    }
   }, []);
   // Before the new page is painted.
   useLayoutEffect(() => {
@@ -498,32 +515,54 @@ export function Canvas({
     },
     [onExportLost],
   );
-  const openExport = useCallback(() => {
-    exporting.current = true;
-    onExportLost?.(false);
-    // Its toolbar would cover the dialog.
+  // A block alone, or the page.
+  const [exported, setExported] = useState<string>();
+  const openExport = useCallback(
+    (block?: string) => {
+      exporting.current = true;
+      setExported(block);
+      onExportLost?.(false);
+      // Its toolbar would cover the dialog.
+      store.getState().edit(null);
+      if (ExportDialog) return document.querySelector('dialog')?.focus();
+      announce(texts.loading);
+      loadExportDialog().then(
+        (loaded) => {
+          setExportDialog(() => loaded.default);
+          announce('');
+        },
+        () => {
+          exporting.current = false;
+          announce(texts.export.notLoaded);
+        },
+      );
+    },
+    [store, announce, onExportLost, ExportDialog],
+  );
+
+  const [PrintPreview, setPrintPreview] = useState<typeof PrintPreviewComponent | null>(null);
+  const openPreview = useCallback(() => {
+    // What is typed is not on the page yet.
     store.getState().edit(null);
-    if (ExportDialog) return document.querySelector('dialog')?.focus();
     announce(texts.loading);
-    loadExportDialog().then(
+    loadPreview().then(
       (loaded) => {
-        setExportDialog(() => loaded.default);
+        setPrintPreview(() => loaded.default);
         announce('');
       },
-      () => {
-        exporting.current = false;
-        announce(texts.export.notLoaded);
-      },
+      () => announce(texts.export.notLoaded),
     );
-  }, [store, announce, onExportLost, ExportDialog]);
+  }, [store, announce]);
 
   const typed = TextEditor && editing;
   const invitation = composition.problems.some(({ kind }) => kind === 'error')
     ? texts.blocks.noFacts
     : texts.blocks.nothingToSay;
-  const frameOf = ({ id, rect, rotation, content }: ComputedBlock) => {
+  const frameOf = ({ id, rotation, content, ...shown }: ComputedBlock) => {
     const block = blockOf(definition, id);
     if (!block) return null;
+    // A map is smaller than its block.
+    const rect = composition.layout.rects[id] ?? shown.rect;
     const isSelected = selection.includes(id);
     const isAuto = isAutoText(block);
     // The words of older data cannot be taken up: it opens with the next ones.
@@ -595,12 +634,22 @@ export function Canvas({
 
   const renderMap =
     maps &&
-    (({ id, rect }: ComputedBlock) => {
+    (({ id, rect, alt }: ComputedBlock) => {
       const block = blockOf(definition, id) ?? blockOf(composition.definition, id);
       if (block?.type !== 'map') return null;
-      return <maps.LiveMap {...{ live: maps.live, block, rect, zoom }} onDone={() => focus(id)} />;
+      return (
+        <maps.LiveMap
+          {...{ live: maps.live, rect, alt, zoom }}
+          block={followed(block, pageOf(definition).blocks)}
+          extent={composition.extents.get(id)}
+          where={composition.wheres.get(id) ?? {}}
+          background={composition.document.theme.colors.background}
+          onDone={() => focus(id)}
+        />
+      );
     });
   // Slow to render, and the same at each press of a key on the page.
+  const alone = selection.length === 1 ? selection[0] : undefined;
   const toolbar = useMemo(() => {
     const { zoom: labels, tools } = texts.editor;
     // Never disabled: a button that goes out under the focus loses it.
@@ -629,25 +678,42 @@ export function Canvas({
         {zoomButton('actual', 'Ctrl+1', percent.format(zoom))}
         {zoomButton('in', 'Ctrl++', '+')}
         {zoomButton('fit', 'Ctrl+0', '⤢')}
-        {saving && (
-          <div className={styles.end}>
-            <Button ref={opener} onPress={openExport}>
+        <div className={styles.end}>
+          <Button onPress={openPreview}>{texts.export.preview}</Button>
+          {/* Of the block selected: the bar of the page is the one it has. */}
+          {saving && alone !== undefined && (
+            <Button onPress={() => openExport(alone)}>{texts.export.openBlock}</Button>
+          )}
+          {saving && (
+            <Button ref={opener} onPress={() => openExport()}>
               {texts.export.open}
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </Toolbar>
     );
-  }, [run, zoomBy, zoom, saving, openExport]);
+  }, [run, zoomBy, zoom, saving, openExport, openPreview, alone]);
   return (
     <>
       {toolbar}
+      {PrintPreview && (
+        <PrintPreview composition={composition} maps={maps} onClose={() => setPrintPreview(null)} />
+      )}
       {ExportDialog && saving && (
         <ExportDialog
+          // Another choice starts again.
+          key={exported}
+          block={exported}
           composition={composition}
           settled={settled}
           saving={saving}
-          opener={opener}
+          prints={maps?.prints}
+          onHide={
+            maps && !readOnly
+              ? (id, layer) => maps.hideLayer(store, id, layer, composition.maps?.get(id))
+              : undefined
+          }
+          {...(exported === undefined && { opener })}
           // The bar of an open text would cover it.
           onFocus={() => store.getState().edit(null)}
           onSelect={(id) => {

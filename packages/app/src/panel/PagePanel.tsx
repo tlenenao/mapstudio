@@ -3,6 +3,7 @@ import {
   type Definition,
   type Density,
   densitySchema,
+  type Entity,
   FORMATS,
   type FormatId,
   formatIdSchema,
@@ -120,6 +121,22 @@ function Sketches({
   );
 }
 
+/** What the choices of this panel do, here and for the assistant. */
+export const pageRecipes = {
+  entity: (entity: Entity | null) => (draft: Definition) => {
+    draft.parameters.entity = entity;
+  },
+  format: (format: FormatId) => (draft: Definition) => {
+    draft.parameters.format = format;
+  },
+  density: (density: Definition['template']['density']) => (draft: Definition) => {
+    draft.template.density = density;
+  },
+  theme: (ref: string) => (draft: Definition) => {
+    draft.parameters.theme = ref;
+  },
+};
+
 /** The settings of the page, when no block is selected. */
 export function PagePanel({
   definition,
@@ -150,11 +167,7 @@ export function PagePanel({
         <EntityFields
           {...{ zonings, entities }}
           value={entity}
-          onChange={(entity) =>
-            change(texts.entities.changed, (draft) => {
-              draft.parameters.entity = entity ?? null;
-            })
-          }
+          onChange={(entity) => change(texts.entities.changed, pageRecipes.entity(entity ?? null))}
         />
       )}
       <Sketches
@@ -173,13 +186,9 @@ export function PagePanel({
         title={say.format}
         value={format}
         options={formatIdSchema.options.map((format) => ({
-          ...{ ...look, format, value: format, name: texts.library.formats[format] },
+          ...{ ...look, format, value: format, name: texts.formats[format] },
         }))}
-        onChange={({ format, name }) =>
-          change(say.set(say.format, name), (draft) => {
-            draft.parameters.format = format;
-          })
-        }
+        onChange={({ format, name }) => change(say.set(say.format, name), pageRecipes.format(format))}
       />
       <Sketches
         title={say.density}
@@ -189,9 +198,7 @@ export function PagePanel({
           density: value === 'auto' ? 'standard' : value,
         }))}
         onChange={({ value, name }) =>
-          change(say.set(say.density, name), (draft) => {
-            draft.template.density = value as typeof density;
-          })
+          change(say.set(say.density, name), pageRecipes.density(value as typeof density))
         }
       />
       <div role="radiogroup" aria-labelledby={id} className={styles.skins}>
@@ -208,11 +215,7 @@ export function PagePanel({
               aria-labelledby={`${id}-${theme.ref}`}
               aria-describedby={`${id}-${theme.ref}-look`}
               checked={theme.ref === chosen}
-              onChange={() =>
-                change(say.chosen(name), (draft) => {
-                  draft.parameters.theme = theme.ref;
-                })
-              }
+              onChange={() => change(say.chosen(name), pageRecipes.theme(theme.ref))}
             />
             <Thumbnail theme={theme} />
             <span id={`${id}-${theme.ref}`} className={styles.name}>
