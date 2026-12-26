@@ -64,6 +64,12 @@ export function createAssets({
       .returning(['id', 'width', 'height'])
       .executeTakeFirst();
 
+  /** Its own owner put it there. */
+  const attached = ({ in: kind, id }: Place) => {
+    const { table, key } = PLACES[kind];
+    return sql<boolean>`exists (select from ${sql.table(table)}
+      where ${sql.ref(key)} = ${id}::uuid and asset_id = assets.id)`;
+  };
   /**
    * Those of this person, and those that their own owner put in the infographic. Without this, naming the image of
    * someone else in an infographic would open it. The same for a model.
@@ -73,14 +79,10 @@ export function createAssets({
       kind === 'definition'
         ? reachable(db, user, id, 'read').select('definitions.id')
         : readable(db, user, id).select('models.id');
-    const { table, key } = PLACES[kind];
     return db
       .selectFrom('assets')
       .where(sql<boolean>`exists (${reached})`)
-      .where(
-        sql<boolean>`(assets.owner = ${user.username} or exists (select from ${sql.table(table)}
-          where ${sql.ref(key)} = ${id}::uuid and asset_id = assets.id))`,
-      );
+      .where(sql<boolean>`(assets.owner = ${user.username} or ${attached({ in: kind, id })})`);
   };
 
   return {
@@ -152,8 +154,7 @@ export function createAssets({
       const row = await imagesFor(database, user, { in: 'model', id: model })
         .where('assets.id', '=', id)
         .where(
-          sql<boolean>`exists (select from model_assets where model_id = ${model}::uuid and asset_id = assets.id)
-            and jsonb_path_exists(
+          sql<boolean>`${attached({ in: 'model', id: model })} and jsonb_path_exists(
               (select definition from model_versions where model_id = ${model}::uuid order by version desc limit 1),
               '$.pages[*].blocks[*] ? (@.type == "image" && @.asset == $id)', jsonb_build_object('id', ${id}::text))`,
         )
@@ -164,8 +165,9 @@ export function createAssets({
     },
 
     /**
-     * Gives this person their own copy of the images of an infographic or a model, and tells the new identifier of each. Those
-     * that are theirs, or that it may not show, are left out.
+     * Gives this person their own copy of the images of an infographic or a model, and tells the new identifier of each:
+     * the same one when it is theirs. Those that it may not show are left out, those of this person too: someone else
+     * named them there, and the copy would open them to its readers.
      */
     async copyTo(
       trx: Transaction<Database>,
@@ -178,11 +180,16 @@ export function createAssets({
       if (ids.length === 0) return copies;
       const images = await imagesFor(trx, user, place)
         .where('assets.id', 'in', ids)
-        .where('assets.owner', '<>', user.username)
-        .select(['assets.id', 'assets.sha256', sql<number>`octet_length(bytes)`.as('size')])
+        .where(attached(place))
+        .select(['assets.id', 'assets.owner', 'assets.sha256'])
+        .select(sql<number>`octet_length(bytes)`.as('size'))
         .execute();
-      if (images.length > 0) await holdImages(user, trx);
-      for (const { id, sha256, size } of images) {
+      if (images.some(({ owner }) => owner !== user.username)) await holdImages(user, trx);
+      for (const { id, owner, sha256, size } of images) {
+        if (owner === user.username) {
+          copies.set(id, id);
+          continue;
+        }
         const known = await knownAs(user, sha256, trx);
         if (!known) await requireRoom(user, size, trx);
         const copy = known?.id ?? newId();

@@ -168,8 +168,7 @@ export function createStore({
     const copies = await assets.copyTo(trx, user, from, imagesOf(definition));
     for (const { blocks } of definition.pages)
       for (const block of blocks)
-        if (block.type === 'image' && block.asset !== null)
-          block.asset = copies.get(block.asset) ?? block.asset;
+        if (block.type === 'image' && block.asset !== null) block.asset = copies.get(block.asset) ?? null;
   }
 
   // Expired but taken by nobody, the lock is still that of its tab: a long pause does not stop the work.

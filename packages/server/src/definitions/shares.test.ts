@@ -385,6 +385,52 @@ describeWithDatabase('sharing', () => {
     expect(blocks[0].asset).not.toBe(theirs);
     expect(await see('amber', `/api/definitions/${body.id}`, blocks[0].asset)).toBe('theirs');
   });
+  /** The first image of a copy that this person makes and shares with a group of theirs. */
+  async function copyOf(call: Call, url: string) {
+    const { body } = await call('POST', `${url}/copy`);
+    const copy = `/api/definitions/${body.id}`;
+    const shares = [{ group: call === ruby ? TWO : ONE, canEdit: false }];
+    expect((await call('PUT', `${copy}/shares`, { shares })).status).toBe(200);
+    const blocks = (await call('GET', copy)).body.definition.pages[0].blocks;
+    return { copy, image: blocks[0].asset as string | null };
+  }
+  test('a page names the private image of whoever copies it: the copy does not have it', async () => {
+    const secret = await image('ruby', 'secret');
+    const trap = await shared(withImages('Un', [secret]));
+    const { copy, image: named } = await copyOf(ruby, trap);
+    expect(named).toBeNull();
+    for (const who of ['amber', 'both']) expect(await see(who, copy, secret)).toBe(404);
+    // Nor an image that is gone.
+    expect((await copyOf(ruby, await shared(withImages('Un', [randomUUID()])))).image).toBeNull();
+  });
+  test('an editor names the private image of the owner: neither a copy nor a version gives it', async () => {
+    const [shown, secret] = [await image('amber', 'shown'), await image('amber', 'secret')];
+    const url = await shared(withImages('Un', [shown]));
+    await amber('DELETE', `${url}/lock`);
+    await jade('PUT', `${url}/lock`, {});
+    await jade('PATCH', url, place(1, secret));
+    const { body: version } = await jade('POST', `${url}/versions`, { name: 'V' });
+    const { copy, image: named } = await copyOf(amber, url);
+    expect(named).toBeNull();
+    expect(await see('jade', copy, secret)).toBe(404);
+    await jade('DELETE', `${url}/lock`);
+    await amber('PUT', `${url}/lock`, {});
+    expect((await amber('POST', `${url}/versions/${version.id}/restore`)).status).toBe(200);
+    expect(await see('jade', url, secret)).toBe(404);
+  });
+  test('whoever put their image in a page keeps it in their copy', async () => {
+    const [ofAmber, ofJade] = [await image('amber', 'of amber'), await image('jade', 'of jade')];
+    const url = await shared(withImages('Un', [ofAmber]));
+    const first = await copyOf(amber, url);
+    expect(first.image).toBe(ofAmber);
+    expect(await see('jade', first.copy, ofAmber)).toBe('of amber');
+    await amber('DELETE', `${url}/lock`);
+    await jade('PUT', `${url}/lock`, {});
+    await jade('PATCH', url, place(1, ofJade));
+    const second = await copyOf(jade, url);
+    expect(second.image).toBe(ofJade);
+    expect(await see('coral', second.copy, ofJade)).toBe('of jade');
+  });
   test('without room for the images, nothing is created', async () => {
     const url = await shared(withImages('Un', [await image('amber', 'x1'), await image('amber', 'x2')]));
     await sql`insert into assets (id, owner, type, width, height, bytes, sha256, created_at)
